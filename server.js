@@ -1,0 +1,1521 @@
+import express from 'express';
+import crypto from 'crypto';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
+const SPREADSHEET_ID =
+  process.env.GOOGLE_SPREADSHEET_ID || '10vcytT5HBxjuqau3Um5BGbWct0_Ax6ad4o5xIjgS5y0';
+const DRIVE_FOLDER_ID =
+  process.env.GOOGLE_DRIVE_FOLDER_ID || '1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny';
+
+const SHEETS_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;
+const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const SERVICE_SCOPES = [
+  'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/drive',
+].join(' ');
+
+const SHEET_TABS = {
+  players: 'Players',
+  teams: 'Teams',
+  maps: 'Maps',
+  categories: 'Categories',
+  matches: 'Matches',
+  rounds: 'Rounds',
+  lobby: 'Lobby',
+};
+
+const SHEET_HEADERS = {
+  Players: ['id', 'name', 'teamId', 'image', 'createdAt'],
+  Teams: ['id', 'name', 'tag', 'image', 'createdAt'],
+  Maps: ['id', 'name', 'image', 'active', 'createdAt'],
+  Categories: ['id', 'name', 'description', 'createdAt'],
+  Matches: [
+    'id',
+    'date',
+    'mapId',
+    'mapName',
+    'team1Id',
+    'team1Name',
+    'team2Id',
+    'team2Name',
+    'score1',
+    'score2',
+    'winnerId',
+    'notes',
+    'statsJson',
+    'createdAt',
+    'categoryId',
+  ],
+  Rounds: ['id', 'matchId', 'roundNo', 'winnerId', 'createdAt'],
+  Lobby: ['id', 'stateJson', 'updatedAt'],
+};
+
+const DEFAULT_TEAMS = [
+  { id: 'team-fartang', name: 'فرتنگ / Fartang', tag: 'Fartang', image: '' },
+  { id: 'team-bahare', name: 'بهاره / Bahare', tag: 'Bahare', image: '' },
+];
+
+const DEFAULT_MAPS = [
+  ['map-dust-ii', 'Dust II'],
+  ['map-mirage', 'Mirage'],
+  ['map-train', 'Train'],
+  ['map-nuke', 'Nuke'],
+  ['map-overpass', 'Overpass'],
+  ['map-inferno', 'Inferno'],
+  ['map-ancient', 'Ancient'],
+  ['map-cache', 'Cache'],
+  ['map-anubis', 'Anubis'],
+].map(([id, name]) => ({
+  id,
+  name,
+  image: id === 'map-cache' ? '/assets/aistudio/images_6c288211.jpeg' : '',
+  active: true,
+}));
+
+const BO3_MAP_NAMES = ['Mirage', 'Dust II', 'Inferno', 'Anubis', 'Nuke', 'Ancient', 'Cache'];
+
+function uid() {
+  return crypto.randomUUID();
+}
+
+function clean(value, max) {
+  return String(value ?? '').trim().replace(/[<>]/g, '').slice(0, max);
+}
+
+function num(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, n) : 0;
+}
+
+function safeJson(str, fallback) {
+  try {
+    return JSON.parse(str || '');
+  } catch {
+    return fallback;
+  }
+}
+
+function createError(message, status = 400) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function requireAdmin(pin) {
+  if (!pin || String(pin) !== ADMIN_PIN) {
+    throw createError('کد ادمین صحیح نیست.', 401);
+  }
+}
+
+function base64Url(input) {
+  return Buffer.from(input)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+function getServiceAccountCreds() {
+  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed?.client_email && parsed?.private_key) {
+      return parsed;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+let cachedServiceToken = { token: null, expiresAt: 0 };
+
+async function getServiceAccessToken() {
+  const creds = getServiceAccountCreds();
+  if (!creds) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (cachedServiceToken.token && cachedServiceToken.expiresAt > nowSec + 60) {
+    return cachedServiceToken.token;
+  }
+
+  const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claimSet = base64Url(
+    JSON.stringify({
+      iss: creds.client_email,
+      scope: SERVICE_SCOPES,
+      aud: TOKEN_URL,
+      iat: nowSec,
+      exp: nowSec + 3600,
+    })
+  );
+  const unsigned = `${header}.${claimSet}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsigned);
+  const signature = base64Url(signer.sign(creds.private_key));
+  const assertion = `${unsigned}.${signature}`;
+
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw createError(`خطا در احراز هویت سرویس‌اکانت گوگل: ${text || res.status}`, 500);
+  }
+  const data = await res.json();
+  cachedServiceToken = {
+    token: data.access_token,
+    expiresAt: nowSec + (Number(data.expires_in) || 3600),
+  };
+  return cachedServiceToken.token;
+}
+
+async function googleApiFetch(url, token, options = {}, serviceName = 'Google Workspace') {
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    ...(options.headers || {}),
+  };
+  const res = await fetch(url, { ...options, headers });
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const json = await res.json();
+      detail = json?.error?.message || '';
+    } catch {
+      detail = await res.text().catch(() => '');
+    }
+    throw createError(detail || `خطا در ارتباط با ${serviceName}`, res.status);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+function sheetsFetch(token, suffix, options = {}) {
+  return googleApiFetch(
+    `${SHEETS_BASE}${suffix}`,
+    token,
+    {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+      },
+    },
+    'Google Sheets'
+  );
+}
+
+function validateImageDataUrl(dataUrl) {
+  if (!dataUrl) return '';
+  if (typeof dataUrl === 'string' && /^https?:\/\//i.test(dataUrl)) {
+    return dataUrl;
+  }
+  if (
+    typeof dataUrl !== 'string' ||
+    dataUrl.length > 2200000 ||
+    !/^data:image\/(png|jpeg|webp|gif);base64,/.test(dataUrl)
+  ) {
+    throw createError('تصویر معتبر نیست یا حجم آن زیاد است (حداکثر حدود ۱.۵ مگابایت).', 400);
+  }
+  return dataUrl;
+}
+
+async function uploadImageToDrive(token, dataUrl) {
+  const valid = validateImageDataUrl(dataUrl);
+  if (!valid || /^https?:\/\//i.test(valid)) return valid;
+
+  const parts = valid.split(',');
+  const mimeMatch = parts[0].match(/data:(.*);base64/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  const ext = mime.split('/')[1] === 'jpeg' ? 'jpg' : mime.split('/')[1] || 'png';
+  const bytes = Buffer.from(parts[1], 'base64');
+
+  const boundary = `-------cs2lobby-${uid()}`;
+  const metadata = JSON.stringify({
+    name: `cs2-${uid()}.${ext}`,
+    parents: [DRIVE_FOLDER_ID],
+  });
+
+  const prefix = Buffer.from(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`,
+    'utf8'
+  );
+  const suffix = Buffer.from(`\r\n--${boundary}--`, 'utf8');
+  const body = Buffer.concat([prefix, bytes, suffix]);
+
+  const uploaded = await googleApiFetch(
+    `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,webViewLink`,
+    token,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    },
+    'Google Drive'
+  );
+
+  return `https://drive.google.com/thumbnail?id=${uploaded.id}&sz=w400`;
+}
+
+function parseSheetRows(values) {
+  if (!Array.isArray(values) || values.length < 2) return [];
+  const headers = values[0].map((h) => String(h || '').trim());
+  return values
+    .slice(1)
+    .filter((row) => Array.isArray(row) && row[0])
+    .map((row) => {
+      const obj = {};
+      headers.forEach((h, idx) => {
+        if (h) obj[h] = row[idx] !== undefined ? row[idx] : '';
+      });
+      return obj;
+    });
+}
+
+function createInitialLobby(mode = 'bo5', extra = {}) {
+  const safeMode = mode === 'bo3' ? 'bo3' : 'bo5';
+  const first = Math.random() < 0.5 ? 'A' : 'B';
+  if (safeMode === 'bo3') {
+    return {
+      mode: 'bo3',
+      vetoVersion: 2,
+      step: 'ban1',
+      turn: first,
+      firstPicker: first,
+      picks: { A: [], B: [] },
+      bans: [],
+      bannedBy: {},
+      actions: [],
+      ...extra,
+    };
+  }
+  return {
+    mode: 'bo5',
+    step: 'pick',
+    turn: first,
+    firstPicker: first,
+    submitted: { A: false, B: false },
+    secretPicks: {},
+    picks: { A: [], B: [] },
+    bans: [],
+    ...extra,
+  };
+}
+
+function publicLobby(state) {
+  if (!state || !state.step) return {};
+  const out = JSON.parse(JSON.stringify(state));
+  if (out.mode === 'bo3') {
+    if (out.vetoVersion !== 2) {
+      const first = out.firstPicker === 'B' ? 'B' : 'A';
+      return {
+        mode: 'bo3',
+        vetoVersion: 2,
+        step: 'ban1',
+        turn: first,
+        firstPicker: first,
+        picks: { A: [], B: [] },
+        bans: [],
+        bannedBy: {},
+        actions: [],
+      };
+    }
+    delete out.secretPicks;
+    delete out.secretBans;
+    return out;
+  }
+  if (out.step === 'pick' && !(out.submitted && out.submitted.A && out.submitted.B)) {
+    out.picks = { A: [], B: [] };
+    out.bans = [];
+    delete out.secretPicks;
+  }
+  return out;
+}
+
+function weightedDraw(items, weight) {
+  const total = items.reduce((sum, item) => sum + weight(item), 0);
+  if (!items.length || total <= 0) return null;
+  let roll = Math.random() * total;
+  for (let i = 0; i < items.length; i++) {
+    roll -= weight(items[i]);
+    if (roll < 0) return items[i];
+  }
+  return items[items.length - 1];
+}
+
+function resolveLobby(s) {
+  const picks = s.picks;
+  const bans = s.bans || [];
+  const unique = (side) =>
+    picks[side].filter((id) => !picks[side === 'A' ? 'B' : 'A'].includes(id) && !bans.includes(id));
+  const drawTwo = (side) => {
+    const pool = unique(side);
+    const out = [];
+    while (pool.length && out.length < 2) {
+      const id = weightedDraw(pool, (x) => 5 - picks[side].indexOf(x));
+      out.push(id);
+      pool.splice(pool.indexOf(id), 1);
+    }
+    return out.sort((x, y) => picks[side].indexOf(x) - picks[side].indexOf(y));
+  };
+  const a = drawTwo('A');
+  const b = drawTwo('B');
+  const shared = picks.A.filter((id) => picks.B.includes(id) && !bans.includes(id));
+  if (a.length !== 2 || b.length !== 2 || !shared.length) {
+    throw createError('ترکیب باقی‌مانده برای 5 مپ کامل نیست.', 400);
+  }
+  const common = weightedDraw(shared, (id) => 5 - picks.A.indexOf(id) + (5 - picks.B.indexOf(id)));
+  const start = Math.random() < 0.5 ? 'A' : 'B';
+  const other = start === 'A' ? 'B' : 'A';
+  const first = start === 'A' ? a : b;
+  const second = start === 'A' ? b : a;
+  s.result = [first[0], second[0], first[1], second[1], common];
+  s.resultSides = [start, other, start, other, 'shared'];
+  s.orderStart = start;
+  s.step = 'done';
+}
+
+function resolveBo3Lobby(s, bo3MapIds) {
+  const first = s.firstPicker === 'B' ? 'B' : 'A';
+  const second = first === 'A' ? 'B' : 'A';
+  const pickFirst = s.picks?.[first]?.[0];
+  const pickSecond = s.picks?.[second]?.[0];
+  const bans = s.bans || [];
+  const remaining = bo3MapIds.filter(
+    (id) => id !== pickFirst && id !== pickSecond && !bans.includes(id)
+  );
+  if (!pickFirst || !pickSecond || pickFirst === pickSecond || remaining.length !== 1) {
+    throw createError('ترکیب باقی‌مانده برای 3 مپ کامل نیست.', 400);
+  }
+  const decider = remaining[0];
+  s.result = [pickFirst, pickSecond, decider];
+  s.resultSides = [first, second, 'decider'];
+  s.orderStart = first;
+  s.decider = decider;
+  s.step = 'done';
+}
+
+function lobbyAction(current, action, activeMaps) {
+  const activeMapsList = (Array.isArray(activeMaps) ? activeMaps : []).map((m) =>
+    typeof m === 'string' ? { id: String(m), name: String(m) } : { id: String(m.id), name: String(m.name || '') }
+  );
+  const activeMapIds = activeMapsList.map((m) => m.id);
+  const bo3Set = new Set(BO3_MAP_NAMES.map((n) => n.toLowerCase()));
+  const bo3Matched = activeMapsList
+    .filter((m) => bo3Set.has(m.name.toLowerCase()) || bo3Set.has(m.id.toLowerCase()))
+    .map((m) => m.id);
+  const bo3MapIds = bo3Matched.length >= 7 ? bo3Matched.slice(0, 7) : activeMapIds;
+
+  let s = JSON.parse(JSON.stringify(current || {}));
+  const act = action?.action;
+
+  if (act === 'reset') {
+    const nextMode = action?.mode || s.mode || 'bo5';
+    return createInitialLobby(nextMode);
+  }
+
+  if (s.mode === 'bo3') {
+    if (s.vetoVersion !== 2) {
+      const first = s.firstPicker === 'B' ? 'B' : 'A';
+      s = {
+        mode: 'bo3',
+        vetoVersion: 2,
+        step: 'ban1',
+        turn: first,
+        firstPicker: first,
+        picks: { A: [], B: [] },
+        bans: [],
+        bannedBy: {},
+        actions: [],
+      };
+    }
+
+    const side = action.side;
+    if (!['A', 'B'].includes(side)) {
+      throw createError('تیم انتخاب‌شده معتبر نیست.', 400);
+    }
+    if (side !== s.turn) {
+      throw createError('اکنون نوبت تیم دیگر است.', 400);
+    }
+
+    const pickedSet = new Set([...(s.picks?.A || []), ...(s.picks?.B || [])]);
+    const bannedSet = new Set(s.bans || []);
+    const mapId = String(action.mapId || action.picks?.[0] || '');
+
+    if (!bo3MapIds.includes(mapId)) {
+      throw createError('مپ انتخاب‌شده در استخر ۷ مپ معتبر نیست.', 400);
+    }
+    if (pickedSet.has(mapId) || bannedSet.has(mapId)) {
+      throw createError('این مپ قبلاً انتخاب یا بن شده است.', 400);
+    }
+
+    s.picks = s.picks || { A: [], B: [] };
+    s.bans = s.bans || [];
+    s.bannedBy = s.bannedBy || {};
+    s.actions = s.actions || [];
+    const first = s.firstPicker === 'B' ? 'B' : 'A';
+    const other = side === 'A' ? 'B' : 'A';
+
+    if (act === 'ban') {
+      if (s.step !== 'ban1' && s.step !== 'ban2') {
+        throw createError('در این مرحله امکان بن وجود ندارد.', 400);
+      }
+      s.bans.push(mapId);
+      s.bannedBy[mapId] = side;
+      s.actions.push({ step: s.step, side, mapId });
+
+      if (s.step === 'ban1') {
+        if (s.bans.length === 1) {
+          s.turn = other;
+        } else {
+          s.step = 'pick';
+          s.turn = first;
+        }
+      } else {
+        if (s.bans.length === 3) {
+          s.turn = other;
+        } else {
+          resolveBo3Lobby(s, bo3MapIds);
+        }
+      }
+      return s;
+    }
+
+    if (act === 'pick' || act === 'submit') {
+      if (s.step !== 'pick') {
+        throw createError('در این مرحله نوبت پیک مپ نیست.', 400);
+      }
+      if (s.picks[side]?.length) {
+        throw createError('این تیم قبلاً مپ خود را انتخاب کرده است.', 400);
+      }
+      s.picks[side] = [mapId];
+      s.actions.push({ step: 'pick', side, mapId });
+      if (!s.picks.A.length || !s.picks.B.length) {
+        s.turn = other;
+      } else {
+        s.step = 'ban2';
+        s.turn = first;
+      }
+      return s;
+    }
+
+    throw createError('درخواست درفت نامعتبر است.', 400);
+  }
+
+  if (act === 'submit') {
+    const side = action.side;
+    const p = action.picks;
+    if (
+      !['A', 'B'].includes(side) ||
+      !Array.isArray(p) ||
+      p.length !== 5 ||
+      new Set(p).size !== 5 ||
+      p.some((id) => !activeMapIds.includes(String(id)))
+    ) {
+      throw createError('برای هر تیم باید 5 مپ یکتای معتبر ثبت شود.', 400);
+    }
+    if (s.step && s.step !== 'pick') {
+      throw createError('مرحله انتخاب تمام شده است.', 400);
+    }
+    if (s.turn && side !== s.turn) {
+      throw createError('نوبت انتخاب تیم دیگر است.', 400);
+    }
+    s.mode = 'bo5';
+    s.step = 'pick';
+    s.secretPicks = s.secretPicks || {};
+    s.submitted = s.submitted || { A: false, B: false };
+    if (s.submitted[side]) {
+      throw createError('انتخاب این تیم قبلا ثبت شده است.', 400);
+    }
+    s.firstPicker = s.firstPicker || s.turn || side;
+    s.secretPicks[side] = p.map(String);
+    s.submitted[side] = true;
+    s.turn = side === 'A' ? 'B' : 'A';
+
+    if (s.submitted.A && s.submitted.B) {
+      s.picks = s.secretPicks;
+      s.overlap = s.picks.A.filter((id) => s.picks.B.includes(id)).length;
+      s.bans = [];
+      s.bannedBy = {};
+      if (s.overlap > 3) {
+        s.step = 'repair';
+        s.repairRemaining = s.overlap - 3;
+        const other = s.firstPicker === 'A' ? 'B' : 'A';
+        s.repairQueue = s.overlap === 4 ? [s.firstPicker] : [s.firstPicker, other];
+        s.replaceTurn = s.repairQueue[0];
+      } else {
+        s.step = 'ban';
+        s.turn = s.firstPicker;
+      }
+    }
+  } else if (act === 'replace') {
+    if (s.step !== 'repair' || action.side !== s.replaceTurn) {
+      throw createError('جایگزینی در این مرحله مجاز نیست.', 400);
+    }
+    const i = s.picks[s.replaceTurn].indexOf(action.remove);
+    const shared = s.picks.A.includes(action.remove) && s.picks.B.includes(action.remove);
+    if (
+      i < 0 ||
+      !shared ||
+      !activeMapIds.includes(String(action.add)) ||
+      s.picks.A.includes(action.add) ||
+      s.picks.B.includes(action.add)
+    ) {
+      throw createError('یک مپ مشترک و یک مپ انتخاب‌نشده را انتخاب کنید.', 400);
+    }
+    s.picks[s.replaceTurn][i] = String(action.add);
+    s.repairQueue.shift();
+    s.repairRemaining--;
+    s.overlap = s.picks.A.filter((id) => s.picks.B.includes(id)).length;
+    if (!s.repairRemaining) {
+      s.step = 'ban';
+      s.turn = s.firstPicker;
+      delete s.replaceTurn;
+    } else {
+      s.replaceTurn = s.repairQueue[0];
+    }
+  } else if (act === 'ban') {
+    if (s.step !== 'ban' || action.side !== s.turn) {
+      throw createError('اکنون نوبت این تیم برای بن نیست.', 400);
+    }
+    const id = String(action.mapId);
+    const shared = s.picks.A.filter((x) => s.picks.B.includes(x));
+    const other = s.turn === 'A' ? 'B' : 'A';
+    const opponentOnly = s.picks[other].filter((x) => !s.picks[s.turn].includes(x));
+    const commonBans = s.bans.filter((x) => shared.includes(x)).length;
+    const legal =
+      shared.length === 1
+        ? opponentOnly.includes(id)
+        : shared.length === 2
+          ? opponentOnly.includes(id) || (shared.includes(id) && commonBans < 1)
+          : shared.includes(id);
+    if (!legal || s.bans.includes(id)) {
+      throw createError('این بن ترکیب نهایی را نامتوازن می‌کند.', 400);
+    }
+    s.bans.push(id);
+    s.bannedBy[id] = s.turn;
+    if (s.bans.length === 1) {
+      s.turn = other;
+    } else {
+      resolveLobby(s);
+    }
+  } else {
+    throw createError('درخواست درفت نامعتبر است.', 400);
+  }
+
+  return s;
+}
+
+// --- Google Sheets backend (when GOOGLE_SERVICE_ACCOUNT_JSON is configured) ---
+
+async function getSpreadsheetMeta(token) {
+  return sheetsFetch(token, '?fields=properties.title,sheets(properties(sheetId,title))');
+}
+
+async function ensureTabsAndSetup(token) {
+  let meta = await getSpreadsheetMeta(token);
+  const existingSheets = new Map(
+    (meta.sheets || []).map((s) => [s.properties.title, s.properties.sheetId])
+  );
+  const requiredTabs = Object.keys(SHEET_HEADERS);
+  const missingTabs = requiredTabs.filter((t) => !existingSheets.has(t));
+
+  if (missingTabs.length) {
+    await sheetsFetch(token, ':batchUpdate', {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: missingTabs.map((title) => ({ addSheet: { properties: { title } } })),
+      }),
+    });
+    meta = await getSpreadsheetMeta(token);
+  }
+
+  const sheetIds = new Map(
+    (meta.sheets || []).map((s) => [s.properties.title, s.properties.sheetId])
+  );
+
+  const query = requiredTabs.map((t) => `ranges=${encodeURIComponent(`${t}!A:Z`)}`).join('&');
+  const batch = await sheetsFetch(token, `/values:batchGet?${query}`);
+  const tabValues = {};
+  (batch.valueRanges || []).forEach((vr, idx) => {
+    tabValues[requiredTabs[idx]] = vr.values || [];
+  });
+
+  for (const tab of requiredTabs) {
+    const vals = tabValues[tab] || [];
+    if (!vals.length) {
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent(`${tab}!A1`)}?valueInputOption=RAW`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ values: [SHEET_HEADERS[tab]] }),
+        }
+      );
+      tabValues[tab] = [SHEET_HEADERS[tab]];
+    }
+  }
+
+  const matchHeader = tabValues.Matches?.[0] || [];
+  if (matchHeader.length && !matchHeader.includes('categoryId')) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Matches!O1')}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [['categoryId']] }),
+      }
+    );
+  }
+
+  const now = new Date().toISOString();
+  const teamRows = parseSheetRows(tabValues.Teams);
+  for (const defTeam of DEFAULT_TEAMS) {
+    if (!teamRows.some((t) => String(t.id) === defTeam.id)) {
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent('Teams!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ values: [[defTeam.id, defTeam.name, defTeam.tag, '', now]] }),
+        }
+      );
+    }
+  }
+
+  const rawMapValues = tabValues.Maps || [];
+  const vertigoRowIndices = [];
+  for (let i = 1; i < rawMapValues.length; i++) {
+    const rowId = String(rawMapValues[i][0] || '');
+    const rowName = String(rawMapValues[i][1] || '').toLowerCase();
+    if (rowId === 'map-vertigo' || rowName === 'vertigo') {
+      vertigoRowIndices.push(i);
+    }
+  }
+  if (vertigoRowIndices.length) {
+    const mapSheetId = sheetIds.get('Maps');
+    await sheetsFetch(token, ':batchUpdate', {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: vertigoRowIndices
+          .sort((a, b) => b - a)
+          .map((rowIndex) => ({
+            deleteDimension: {
+              range: {
+                sheetId: mapSheetId,
+                dimension: 'ROWS',
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1,
+              },
+            },
+          })),
+      }),
+    });
+  }
+
+  const currentMaps = parseSheetRows(rawMapValues).filter(
+    (m) => String(m.id) !== 'map-vertigo' && String(m.name).toLowerCase() !== 'vertigo'
+  );
+  for (const defMap of DEFAULT_MAPS) {
+    const exists = currentMaps.some(
+      (m) => String(m.id) === defMap.id || String(m.name).toLowerCase() === defMap.name.toLowerCase()
+    );
+    if (!exists) {
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent('Maps!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            values: [[defMap.id, defMap.name, defMap.image || '', true, now]],
+          }),
+        }
+      );
+    }
+  }
+
+  const lobbyRows = parseSheetRows(tabValues.Lobby);
+  if (!lobbyRows.length) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Lobby!A:C')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          values: [['active', JSON.stringify(createInitialLobby()), now]],
+        }),
+      }
+    );
+  }
+}
+
+let sheetsBootstrapped = false;
+
+async function getAppDataFromSheets(token) {
+  if (!sheetsBootstrapped) {
+    await ensureTabsAndSetup(token);
+    sheetsBootstrapped = true;
+  }
+
+  const tabs = Object.values(SHEET_TABS);
+  const query = tabs.map((t) => `ranges=${encodeURIComponent(`${t}!A:Z`)}`).join('&');
+  const batch = await sheetsFetch(token, `/values:batchGet?${query}`);
+  const tabValues = {};
+  (batch.valueRanges || []).forEach((vr, idx) => {
+    tabValues[tabs[idx]] = vr.values || [];
+  });
+
+  const players = parseSheetRows(tabValues[SHEET_TABS.players]);
+  const rawTeams = parseSheetRows(tabValues[SHEET_TABS.teams]);
+  const rawMaps = parseSheetRows(tabValues[SHEET_TABS.maps]).map((m) => ({
+    ...m,
+    active: String(m.active).toLowerCase() !== 'false',
+  }));
+  const categories = parseSheetRows(tabValues[SHEET_TABS.categories]);
+  const matches = parseSheetRows(tabValues[SHEET_TABS.matches]).map((m) => ({
+    ...m,
+    score1: num(m.score1),
+    score2: num(m.score2),
+    categoryId: String(m.categoryId || ''),
+    stats: safeJson(m.statsJson, []),
+  }));
+  const rounds = parseSheetRows(tabValues[SHEET_TABS.rounds]).map((r) => ({
+    ...r,
+    roundNo: num(r.roundNo),
+  }));
+  const lobbyRows = parseSheetRows(tabValues[SHEET_TABS.lobby]);
+  const lobbyState = lobbyRows.length ? publicLobby(safeJson(lobbyRows[0].stateJson, {})) : {};
+
+  return {
+    players,
+    teams: rawTeams.length ? rawTeams : DEFAULT_TEAMS,
+    maps: rawMaps.length ? rawMaps : DEFAULT_MAPS,
+    categories,
+    matches,
+    rounds,
+    lobbyState,
+  };
+}
+
+async function savePlayerToSheet(token, item) {
+  const name = clean(item.name, 60);
+  const teamId = clean(item.teamId, 80);
+  if (!name) throw createError('نام بازیکن را وارد کنید.', 400);
+
+  const res = await sheetsFetch(token, `/values/${encodeURIComponent('Players!A:E')}`);
+  const rows = res.values || [];
+  const now = new Date().toISOString();
+
+  if (item.id) {
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === String(item.id)) {
+        const image = item.image ? await uploadImageToDrive(token, item.image) : rows[i][3] || '';
+        const createdAt = rows[i][4] || now;
+        const rowNum = i + 1;
+        await sheetsFetch(
+          token,
+          `/values/${encodeURIComponent(`Players!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              values: [[rows[i][0], name, teamId, image, createdAt]],
+            }),
+          }
+        );
+        return;
+      }
+    }
+  }
+
+  const imageUrl = await uploadImageToDrive(token, item.image);
+  await sheetsFetch(
+    token,
+    `/values/${encodeURIComponent('Players!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        values: [[uid(), name, teamId, imageUrl, now]],
+      }),
+    }
+  );
+}
+
+async function saveCategoryToSheet(token, item) {
+  const name = clean(item.name, 80);
+  const description = clean(item.description, 300);
+  if (!name) throw createError('نام دسته را وارد کنید.', 400);
+
+  const res = await sheetsFetch(token, `/values/${encodeURIComponent('Categories!A:D')}`);
+  const rows = res.values || [];
+  const now = new Date().toISOString();
+  let catId = item.id ? clean(item.id, 80) : '';
+  let updatedExisting = false;
+
+  if (catId) {
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '') === catId) {
+        const createdAt = rows[i][3] || now;
+        const rowNum = i + 1;
+        await sheetsFetch(
+          token,
+          `/values/${encodeURIComponent(`Categories!A${rowNum}:D${rowNum}`)}?valueInputOption=RAW`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              values: [[catId, name, description, createdAt]],
+            }),
+          }
+        );
+        updatedExisting = true;
+        break;
+      }
+    }
+  }
+
+  if (!updatedExisting) {
+    catId = catId || uid();
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Categories!A:D')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          values: [[catId, name, description, now]],
+        }),
+      }
+    );
+  }
+
+  if (Array.isArray(item.matchIds)) {
+    const selected = new Set(item.matchIds.map((x) => String(x)));
+    const matchRes = await sheetsFetch(token, `/values/${encodeURIComponent('Matches!A:O')}`);
+    const matchRows = matchRes.values || [];
+    const data = [];
+    for (let i = 1; i < matchRows.length; i++) {
+      const mId = String(matchRows[i][0] || '');
+      const currentCat = String(matchRows[i][14] || '');
+      if (selected.has(mId) && currentCat !== catId) {
+        data.push({ range: `Matches!O${i + 1}`, values: [[catId]] });
+      } else if (!selected.has(mId) && currentCat === catId) {
+        data.push({ range: `Matches!O${i + 1}`, values: [['']] });
+      }
+    }
+    if (data.length) {
+      await sheetsFetch(token, '/values:batchUpdate', {
+        method: 'POST',
+        body: JSON.stringify({ valueInputOption: 'RAW', data }),
+      });
+    }
+  }
+}
+
+async function saveMatchToSheet(token, m) {
+  const isEdit = Boolean(m.id);
+  const id = isEdit ? clean(m.id, 80) : uid();
+  const t1 = clean(m.team1Id, 80);
+  const t2 = clean(m.team2Id, 80);
+  const categoryId = clean(m.categoryId, 80);
+  const score1 = num(m.score1);
+  const score2 = num(m.score2);
+  const players = Array.isArray(m.players) ? m.players : [];
+  const stats = players.map((p) => ({
+    playerId: clean(p.playerId, 80),
+    kills: num(p.kills),
+    deaths: num(p.deaths),
+    assists: num(p.assists),
+    hs: num(p.hs),
+    damage: num(p.damage),
+    adr: num(p.adr),
+    ef: num(p.ef),
+    ud: num(p.ud),
+    mvp: typeof p.mvp === 'boolean' ? (p.mvp ? 1 : 0) : num(p.mvp),
+    teamId: clean(p.teamId, 80),
+  }));
+  const now = new Date().toISOString();
+  const parsedDate = new Date(m.date || Date.now());
+  const matchDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate.toISOString();
+  const winnerId = score1 === score2 ? '' : score1 > score2 ? t1 : t2;
+  const rounds = Array.isArray(m.rounds) ? m.rounds : [];
+
+  if (isEdit) {
+    const existingRes = await sheetsFetch(token, `/values/${encodeURIComponent('Matches!A:O')}`);
+    const rows = existingRes.values || [];
+    let foundRowIndex = -1;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '') === id) {
+        foundRowIndex = i;
+        break;
+      }
+    }
+    if (foundRowIndex < 0) {
+      throw createError('مسابقه مورد نظر برای ویرایش پیدا نشد.', 404);
+    }
+    const createdAt = rows[foundRowIndex][13] || now;
+    const rowNum = foundRowIndex + 1;
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent(`Matches!A${rowNum}:O${rowNum}`)}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          values: [
+            [
+              id,
+              matchDate,
+              clean(m.mapId, 80),
+              clean(m.mapName, 60),
+              t1,
+              clean(m.team1Name, 60),
+              t2,
+              clean(m.team2Name, 60),
+              score1,
+              score2,
+              winnerId,
+              clean(m.notes, 300),
+              JSON.stringify(stats),
+              createdAt,
+              categoryId,
+            ],
+          ],
+        }),
+      }
+    );
+
+    const meta = await getSpreadsheetMeta(token);
+    const roundsSheetId = (meta.sheets || []).find(
+      (s) => s.properties.title === SHEET_TABS.rounds
+    )?.properties?.sheetId;
+    if (roundsSheetId !== undefined) {
+      const roundsCol = await sheetsFetch(token, `/values/${encodeURIComponent('Rounds!A:B')}`);
+      const rRows = roundsCol.values || [];
+      const roundIndices = [];
+      for (let i = 1; i < rRows.length; i++) {
+        if (String(rRows[i][1] || '') === id) {
+          roundIndices.push(i);
+        }
+      }
+      if (roundIndices.length) {
+        await sheetsFetch(token, ':batchUpdate', {
+          method: 'POST',
+          body: JSON.stringify({
+            requests: roundIndices
+              .sort((a, b) => b - a)
+              .map((rowIndex) => ({
+                deleteDimension: {
+                  range: {
+                    sheetId: roundsSheetId,
+                    dimension: 'ROWS',
+                    startIndex: rowIndex,
+                    endIndex: rowIndex + 1,
+                  },
+                },
+              })),
+          }),
+        });
+      }
+    }
+
+    if (rounds.length) {
+      const roundValues = rounds.map((r, i) => [uid(), id, i + 1, clean(r.winnerId, 80), now]);
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent('Rounds!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ values: roundValues }),
+        }
+      );
+    }
+    return;
+  }
+
+  await sheetsFetch(
+    token,
+    `/values/${encodeURIComponent('Matches!A:O')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        values: [
+          [
+            id,
+            matchDate,
+            clean(m.mapId, 80),
+            clean(m.mapName, 60),
+            t1,
+            clean(m.team1Name, 60),
+            t2,
+            clean(m.team2Name, 60),
+            score1,
+            score2,
+            winnerId,
+            clean(m.notes, 300),
+            JSON.stringify(stats),
+            now,
+            categoryId,
+          ],
+        ],
+      }),
+    }
+  );
+
+  if (rounds.length) {
+    const roundValues = rounds.map((r, i) => [uid(), id, i + 1, clean(r.winnerId, 80), now]);
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Rounds!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ values: roundValues }),
+      }
+    );
+  }
+}
+
+async function deleteFromSheet(token, key, targetId) {
+  const tabName = SHEET_TABS[key];
+  const meta = await getSpreadsheetMeta(token);
+  const sheetMap = new Map(
+    (meta.sheets || []).map((s) => [s.properties.title, s.properties.sheetId])
+  );
+  const sheetId = sheetMap.get(tabName);
+  if (sheetId === undefined) return;
+
+  const colRes = await sheetsFetch(token, `/values/${encodeURIComponent(`${tabName}!A:A`)}`);
+  const rows = colRes.values || [];
+  const rowIndices = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '') === String(targetId)) {
+      rowIndices.push(i);
+    }
+  }
+
+  if (rowIndices.length) {
+    await sheetsFetch(token, ':batchUpdate', {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: rowIndices
+          .sort((a, b) => b - a)
+          .map((rowIndex) => ({
+            deleteDimension: {
+              range: {
+                sheetId,
+                dimension: 'ROWS',
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1,
+              },
+            },
+          })),
+      }),
+    });
+  }
+
+  if (key === 'categories' && sheetMap.has(SHEET_TABS.matches)) {
+    const matchRes = await sheetsFetch(token, `/values/${encodeURIComponent('Matches!A:O')}`);
+    const mRows = matchRes.values || [];
+    const data = [];
+    for (let i = 1; i < mRows.length; i++) {
+      if (String(mRows[i][14] || '') === String(targetId)) {
+        data.push({ range: `Matches!O${i + 1}`, values: [['']] });
+      }
+    }
+    if (data.length) {
+      await sheetsFetch(token, '/values:batchUpdate', {
+        method: 'POST',
+        body: JSON.stringify({ valueInputOption: 'RAW', data }),
+      });
+    }
+  }
+
+  if (key === 'matches' && sheetMap.has(SHEET_TABS.rounds)) {
+    const roundsCol = await sheetsFetch(token, `/values/${encodeURIComponent('Rounds!A:B')}`);
+    const rRows = roundsCol.values || [];
+    const roundIndices = [];
+    for (let i = 1; i < rRows.length; i++) {
+      if (String(rRows[i][1] || '') === String(targetId)) {
+        roundIndices.push(i);
+      }
+    }
+    if (roundIndices.length) {
+      const roundsSheetId = sheetMap.get(SHEET_TABS.rounds);
+      await sheetsFetch(token, ':batchUpdate', {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: roundIndices
+            .sort((a, b) => b - a)
+            .map((rowIndex) => ({
+              deleteDimension: {
+                range: {
+                  sheetId: roundsSheetId,
+                  dimension: 'ROWS',
+                  startIndex: rowIndex,
+                  endIndex: rowIndex + 1,
+                },
+              },
+            })),
+        }),
+      });
+    }
+  }
+}
+
+async function saveLobbyToSheet(token, action) {
+  if (!sheetsBootstrapped) {
+    await ensureTabsAndSetup(token);
+    sheetsBootstrapped = true;
+  }
+
+  const query = [`${SHEET_TABS.lobby}!A:C`, `${SHEET_TABS.maps}!A:E`]
+    .map((r) => `ranges=${encodeURIComponent(r)}`)
+    .join('&');
+  const batch = await sheetsFetch(token, `/values:batchGet?${query}`);
+
+  const lobbyVals = batch.valueRanges?.[0]?.values || [];
+  const mapVals = batch.valueRanges?.[1]?.values || [];
+  const parsedMaps = parseSheetRows(mapVals).filter(
+    (m) => String(m.active).toLowerCase() !== 'false'
+  );
+  const activeMaps = parsedMaps.length ? parsedMaps : DEFAULT_MAPS;
+
+  const currentLobby = lobbyVals.length > 1 ? safeJson(lobbyVals[1][1], {}) : {};
+  const next = lobbyAction(currentLobby, action || {}, activeMaps);
+  const now = new Date().toISOString();
+  const json = JSON.stringify(next);
+
+  if (lobbyVals.length > 1) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Lobby!A2:C2')}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [['active', json, now]] }),
+      }
+    );
+  } else {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Lobby!A:C')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ values: [['active', json, now]] }),
+      }
+    );
+  }
+
+  return getAppDataFromSheets(token);
+}
+
+// --- In-memory fallback store (used if GOOGLE_SERVICE_ACCOUNT_JSON is not configured) ---
+
+const memoryStore = {
+  players: [],
+  teams: DEFAULT_TEAMS.map((t) => ({ ...t, createdAt: new Date().toISOString() })),
+  maps: DEFAULT_MAPS.map((m) => ({ ...m, createdAt: new Date().toISOString() })),
+  categories: [],
+  matches: [],
+  rounds: [],
+  lobby: createInitialLobby(),
+};
+
+function getMemoryAppData() {
+  return {
+    players: memoryStore.players,
+    teams: memoryStore.teams,
+    maps: memoryStore.maps,
+    categories: memoryStore.categories,
+    matches: memoryStore.matches,
+    rounds: memoryStore.rounds,
+    lobbyState: publicLobby(memoryStore.lobby),
+  };
+}
+
+function saveCategoryInMemory(item) {
+  const name = clean(item.name, 80);
+  const description = clean(item.description, 300);
+  if (!name) throw createError('نام دسته را وارد کنید.', 400);
+  let catId = item.id ? clean(item.id, 80) : '';
+  const existing = catId ? memoryStore.categories.find((c) => String(c.id) === catId) : null;
+  if (existing) {
+    existing.name = name;
+    existing.description = description;
+  } else {
+    catId = catId || uid();
+    memoryStore.categories.push({
+      id: catId,
+      name,
+      description,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  if (Array.isArray(item.matchIds)) {
+    const selected = new Set(item.matchIds.map((x) => String(x)));
+    memoryStore.matches.forEach((m) => {
+      if (selected.has(String(m.id))) m.categoryId = catId;
+      else if (String(m.categoryId || '') === catId) m.categoryId = '';
+    });
+  }
+}
+
+function savePlayerInMemory(item) {
+  const name = clean(item.name, 60);
+  const teamId = clean(item.teamId, 80);
+  if (!name) throw createError('نام بازیکن را وارد کنید.', 400);
+  if (item.id) {
+    const existing = memoryStore.players.find((p) => String(p.id) === String(item.id));
+    if (existing) {
+      existing.name = name;
+      existing.teamId = teamId;
+      if (item.image) existing.image = validateImageDataUrl(item.image);
+      return;
+    }
+  }
+  memoryStore.players.push({
+    id: uid(),
+    name,
+    teamId,
+    image: validateImageDataUrl(item.image),
+    createdAt: new Date().toISOString(),
+  });
+}
+
+function saveMatchInMemory(m) {
+  const isEdit = Boolean(m.id);
+  const id = isEdit ? clean(m.id, 80) : uid();
+  const t1 = clean(m.team1Id, 80);
+  const t2 = clean(m.team2Id, 80);
+  const categoryId = clean(m.categoryId, 80);
+  const score1 = num(m.score1);
+  const score2 = num(m.score2);
+  const players = Array.isArray(m.players) ? m.players : [];
+  const stats = players.map((p) => ({
+    playerId: clean(p.playerId, 80),
+    kills: num(p.kills),
+    deaths: num(p.deaths),
+    assists: num(p.assists),
+    hs: num(p.hs),
+    damage: num(p.damage),
+    adr: num(p.adr),
+    ef: num(p.ef),
+    ud: num(p.ud),
+    mvp: typeof p.mvp === 'boolean' ? (p.mvp ? 1 : 0) : num(p.mvp),
+    teamId: clean(p.teamId, 80),
+  }));
+  const parsedDate = new Date(m.date || Date.now());
+  const matchDate = Number.isNaN(parsedDate.getTime()) ? new Date().toISOString() : parsedDate.toISOString();
+  const nextMatch = {
+    id,
+    date: matchDate,
+    mapId: clean(m.mapId, 80),
+    mapName: clean(m.mapName, 60),
+    team1Id: t1,
+    team1Name: clean(m.team1Name, 60),
+    team2Id: t2,
+    team2Name: clean(m.team2Name, 60),
+    score1,
+    score2,
+    winnerId: score1 === score2 ? '' : score1 > score2 ? t1 : t2,
+    notes: clean(m.notes, 300),
+    stats,
+    createdAt: new Date().toISOString(),
+    categoryId,
+  };
+
+  if (isEdit) {
+    const idx = memoryStore.matches.findIndex((item) => String(item.id) === id);
+    if (idx < 0) {
+      throw createError('مسابقه مورد نظر برای ویرایش پیدا نشد.', 404);
+    }
+    nextMatch.createdAt = memoryStore.matches[idx].createdAt || nextMatch.createdAt;
+    memoryStore.matches[idx] = nextMatch;
+    memoryStore.rounds = memoryStore.rounds.filter((r) => String(r.matchId) !== id);
+  } else {
+    memoryStore.matches.push(nextMatch);
+  }
+
+  const rounds = Array.isArray(m.rounds) ? m.rounds : [];
+  rounds.forEach((r, i) => {
+    memoryStore.rounds.push({
+      id: uid(),
+      matchId: id,
+      roundNo: i + 1,
+      winnerId: clean(r.winnerId, 80),
+      createdAt: new Date().toISOString(),
+    });
+  });
+}
+
+// --- Express routes ---
+
+const app = express();
+app.use(express.json({ limit: '5mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+app.get(['/', '/Index.html', '/index.html'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'Index.html'));
+});
+
+app.get('/api/data', async (req, res, next) => {
+  try {
+    const token = await getServiceAccessToken();
+    if (token) {
+      res.json(await getAppDataFromSheets(token));
+    } else {
+      res.json(getMemoryAppData());
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/verify', (req, res) => {
+  requireAdmin(req.body?.pin);
+  res.json(true);
+});
+
+app.post('/api/save', async (req, res, next) => {
+  try {
+    const payload = req.body || {};
+    requireAdmin(payload.pin);
+    const type = payload.type;
+    const item = payload.item || {};
+    if (!['players', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
+      throw createError('نوع اطلاعات نامعتبر است.', 400);
+    }
+
+    const token = await getServiceAccessToken();
+    if (token) {
+      if (!sheetsBootstrapped) {
+        await ensureTabsAndSetup(token);
+        sheetsBootstrapped = true;
+      }
+      if (type === 'players') {
+        await savePlayerToSheet(token, item);
+      } else if (type === 'categories') {
+        await saveCategoryToSheet(token, item);
+      } else if (type === 'teams') {
+        const imageUrl = await uploadImageToDrive(token, item.image);
+        await sheetsFetch(
+          token,
+          `/values/${encodeURIComponent('Teams!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              values: [[uid(), clean(item.name, 60), clean(item.tag, 8), imageUrl, new Date().toISOString()]],
+            }),
+          }
+        );
+      } else if (type === 'maps') {
+        const imageUrl = await uploadImageToDrive(token, item.image);
+        await sheetsFetch(
+          token,
+          `/values/${encodeURIComponent('Maps!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              values: [[uid(), clean(item.name, 60), imageUrl, true, new Date().toISOString()]],
+            }),
+          }
+        );
+      } else if (type === 'matches') {
+        await saveMatchToSheet(token, item);
+      }
+      res.json(await getAppDataFromSheets(token));
+    } else {
+      if (type === 'players') savePlayerInMemory(item);
+      else if (type === 'categories') saveCategoryInMemory(item);
+      else if (type === 'teams') {
+        memoryStore.teams.push({
+          id: uid(),
+          name: clean(item.name, 60),
+          tag: clean(item.tag, 8),
+          image: validateImageDataUrl(item.image),
+          createdAt: new Date().toISOString(),
+        });
+      } else if (type === 'maps') {
+        memoryStore.maps.push({
+          id: uid(),
+          name: clean(item.name, 60),
+          image: validateImageDataUrl(item.image),
+          active: true,
+          createdAt: new Date().toISOString(),
+        });
+      } else if (type === 'matches') {
+        saveMatchInMemory(item);
+      }
+      res.json(getMemoryAppData());
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/delete', async (req, res, next) => {
+  try {
+    const payload = req.body || {};
+    requireAdmin(payload.pin);
+    const key = payload.type;
+    if (!['players', 'teams', 'maps', 'matches', 'categories'].includes(key)) {
+      throw createError('درخواست نامعتبر است.', 400);
+    }
+
+    const token = await getServiceAccessToken();
+    if (token) {
+      await deleteFromSheet(token, key, payload.id);
+      res.json(await getAppDataFromSheets(token));
+    } else {
+      memoryStore[key] = memoryStore[key].filter((entry) => String(entry.id) !== String(payload.id));
+      if (key === 'categories') {
+        memoryStore.matches.forEach((m) => {
+          if (String(m.categoryId || '') === String(payload.id)) m.categoryId = '';
+        });
+      }
+      if (key === 'matches') {
+        memoryStore.rounds = memoryStore.rounds.filter(
+          (r) => String(r.matchId) !== String(payload.id)
+        );
+      }
+      res.json(getMemoryAppData());
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/lobby', async (req, res, next) => {
+  try {
+    const token = await getServiceAccessToken();
+    if (token) {
+      res.json(await saveLobbyToSheet(token, req.body?.state || {}));
+    } else {
+      const activeMaps = memoryStore.maps.filter((x) => x.active !== false);
+      memoryStore.lobby = lobbyAction(memoryStore.lobby, req.body?.state || {}, activeMaps);
+      res.json(getMemoryAppData());
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.use((err, req, res, next) => {
+  const status = err.status || 400;
+  res.status(status).json({ error: err.message || 'خطای سرور' });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`CS2 Lobby server running at http://0.0.0.0:${PORT}`);
+});
