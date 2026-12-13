@@ -58,6 +58,9 @@ TypeScript
 Vite
 Google Sheets/Drive integration (when configured)
 Gemini API integration for scoreboard OCR (when configured)
+
+
+
 لابی CS2
 یک مرکز مدیریت مسابقه برای برگزاری بازی‌های دوستانه‌ی Counter-Strike 2 (CS2) به‌صورت 5v5 است. این برنامه به دو تیم کمک می‌کند پیش از شروع مسابقه مپ‌ها را انتخاب کنند، ترکیب تیم‌ها را تنظیم کنند و نتایج و آمار بازی‌ها را نگه دارند.
 
