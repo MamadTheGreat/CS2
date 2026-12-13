@@ -2,6 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -319,7 +320,7 @@ function createInitialLobby(mode = 'bo5', extra = {}) {
 }
 
 function publicLobby(state) {
-  if (!state || !state.step) return {};
+  if (!state || (!state.step && !state.teamAssignment)) return {};
   const out = JSON.parse(JSON.stringify(state));
   if (out.mode === 'bo3') {
     if (out.vetoVersion !== 2) {
@@ -334,6 +335,7 @@ function publicLobby(state) {
         bans: [],
         bannedBy: {},
         actions: [],
+        ...(out.teamAssignment ? { teamAssignment: out.teamAssignment } : {}),
       };
     }
     delete out.secretPicks;
@@ -427,7 +429,41 @@ function lobbyAction(current, action, activeMaps) {
 
   if (act === 'reset') {
     const nextMode = action?.mode || s.mode || 'bo5';
-    return createInitialLobby(nextMode);
+    return createInitialLobby(nextMode, s.teamAssignment ? { teamAssignment: s.teamAssignment } : {});
+  }
+
+  if (act === 'assignTeams') {
+    const base = s.step ? s : createInitialLobby(s.mode || 'bo5');
+    const a = Array.isArray(action?.teamA) ? action.teamA.map((id) => clean(id, 80)).filter(Boolean).slice(0, 5) : [];
+    const b = Array.isArray(action?.teamB) ? action.teamB.map((id) => clean(id, 80)).filter(Boolean).slice(0, 5) : [];
+    if (!a.length || a.length !== b.length) {
+      throw createError('تعداد بازیکنان دو تیم باید برابر و حداقل یک نفر باشد.', 400);
+    }
+    const overlap = a.some((id) => b.includes(id));
+    if (overlap) {
+      throw createError('یک بازیکن نمی‌تواند هم‌زمان در هر دو تیم باشد.', 400);
+    }
+    base.teamAssignment = {
+      teamA: a,
+      teamB: b,
+      weightLabel: clean(action?.weightLabel, 80),
+      weekLabel: clean(action?.weekLabel, 80),
+      avgCombinedA: num(action?.avgCombinedA),
+      avgCombinedB: num(action?.avgCombinedB),
+      avgWeeklyA: num(action?.avgWeeklyA),
+      avgWeeklyB: num(action?.avgWeeklyB),
+      avgOverallA: num(action?.avgOverallA),
+      avgOverallB: num(action?.avgOverallB),
+      balancePct: Math.min(100, Math.round(num(action?.balancePct))),
+      updatedAt: new Date().toISOString(),
+    };
+    return base;
+  }
+
+  if (act === 'clearTeams') {
+    const base = s.step ? s : createInitialLobby(s.mode || 'bo5');
+    delete base.teamAssignment;
+    return base;
   }
 
   if (s.mode === 'bo3') {
@@ -1362,7 +1398,7 @@ function saveMatchInMemory(m) {
 // --- Express routes ---
 
 const app = express();
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '12mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get(['/', '/Index.html', '/index.html'], (req, res) => {
@@ -1506,6 +1542,159 @@ app.post('/api/lobby', async (req, res, next) => {
       memoryStore.lobby = lobbyAction(memoryStore.lobby, req.body?.state || {}, activeMaps);
       res.json(getMemoryAppData());
     }
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/parse-scoreboard', async (req, res, next) => {
+  try {
+    const payload = req.body || {};
+    requireAdmin(payload.pin);
+
+    const dataUrl = String(payload.image || '');
+    const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) {
+      throw createError('فرمت تصویر معتبر نیست. لطفاً تصویر PNG، JPG یا WebP آپلود کنید.', 400);
+    }
+    const mimeType = match[1];
+    const base64Data = match[2];
+    const approxBytes = Math.floor((base64Data.length * 3) / 4);
+    if (approxBytes > 9 * 1024 * 1024) {
+      throw createError('حجم تصویر بیش از حد مجاز است (حداکثر ۹ مگابایت).', 400);
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw createError('کلید GEMINI_API_KEY در تنظیمات سرور ثبت نشده است.', 503);
+    }
+
+    const knownPlayers = Array.isArray(payload.knownPlayers)
+      ? payload.knownPlayers.map((p) => clean(p, 60)).filter(Boolean).slice(0, 60)
+      : [];
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const playerRowSchema = {
+      type: Type.OBJECT,
+      properties: {
+        name: { type: Type.STRING },
+        kills: { type: Type.INTEGER },
+        deaths: { type: Type.INTEGER },
+        assists: { type: Type.INTEGER },
+        hs: { type: Type.INTEGER },
+        damage: { type: Type.INTEGER },
+        adr: { type: Type.NUMBER },
+        ef: { type: Type.INTEGER },
+        ud: { type: Type.INTEGER },
+        mvp: { type: Type.INTEGER },
+      },
+      required: ['name', 'kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'],
+    };
+
+    const promptText = [
+      'You are reading a Counter-Strike 2 (CS2) match scoreboard screenshot.',
+      'Extract exact numeric stats from the image cleanly into JSON.',
+      'Rules:',
+      '1. Top team section in the scoreboard is team1 (team1Score and team1Players). Bottom team section is team2 (team2Score and team2Players).',
+      '2. Normalize mapName if visible to one of: Dust II, Mirage, Train, Nuke, Overpass, Inferno, Ancient, Cache, Anubis. Otherwise empty string "".',
+      '3. For each player row, read exact numbers for: name (exact in-game text), kills (K), deaths (D), assists (A), hs (HS% integer 0-100 without % sign), damage (DMG total damage integer), adr (ADR number), ef (Enemies Flashed integer), ud (Utility Damage integer), mvp (count of MVP stars, integer).',
+      '4. Note: In standard CS2 Tab scoreboard, sometimes DMG is shown and ADR is not (or vice versa), or EF/UD are hidden in compact view. If a column is not visible at all in this screenshot, output 0 for that field and add one short Persian sentence in warnings explaining which columns were not visible in the screenshot.',
+      '5. If damage > 0 and adr is not shown while total rounds (team1Score + team2Score) > 0, keep adr as 0 or do not guess wildly; let warnings note missing columns.',
+      knownPlayers.length
+        ? `6. Known community player names for spelling reference (only use to disambiguate noisy OCR characters, still output what appears): ${knownPlayers.join(', ')}.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [
+        { inlineData: { mimeType, data: base64Data } },
+        { text: promptText },
+      ],
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            mapName: { type: Type.STRING },
+            team1Score: { type: Type.INTEGER },
+            team2Score: { type: Type.INTEGER },
+            team1Label: { type: Type.STRING },
+            team2Label: { type: Type.STRING },
+            team1Players: { type: Type.ARRAY, items: playerRowSchema },
+            team2Players: { type: Type.ARRAY, items: playerRowSchema },
+            warnings: { type: Type.ARRAY, items: Type.STRING },
+          },
+          required: ['mapName', 'team1Score', 'team2Score', 'team1Players', 'team2Players', 'warnings'],
+        },
+      },
+    });
+
+    const rawText = typeof response.text === 'string' ? response.text : '';
+    const parsed = safeJson(rawText, null);
+    if (!parsed || typeof parsed !== 'object') {
+      throw createError('تشخیص ساختار اسکوربورد از این تصویر ناموفق بود.', 422);
+    }
+
+    const mapRaw = clean(parsed.mapName, 40).toLowerCase().replace(/^de_/, '').trim();
+    const mapAliases = {
+      dust2: 'Dust II',
+      'dust 2': 'Dust II',
+      'dust ii': 'Dust II',
+      mirage: 'Mirage',
+      train: 'Train',
+      nuke: 'Nuke',
+      overpass: 'Overpass',
+      inferno: 'Inferno',
+      ancient: 'Ancient',
+      cache: 'Cache',
+      anubis: 'Anubis',
+    };
+    const resolvedMapName =
+      mapAliases[mapRaw] ||
+      DEFAULT_MAPS.find((m) => m.name.toLowerCase() === mapRaw)?.name ||
+      clean(parsed.mapName, 40);
+
+    const team1Score = Math.round(num(parsed.team1Score));
+    const team2Score = Math.round(num(parsed.team2Score));
+    const totalRounds = team1Score + team2Score;
+
+    const sanitizePlayer = (p) => {
+      const damage = Math.round(num(p?.damage));
+      let adr = Math.round(num(p?.adr) * 10) / 10;
+      if (adr === 0 && damage > 0 && totalRounds > 0) {
+        adr = Math.round((damage / totalRounds) * 10) / 10;
+      }
+      return {
+        name: clean(p?.name, 60),
+        kills: Math.round(num(p?.kills)),
+        deaths: Math.round(num(p?.deaths)),
+        assists: Math.round(num(p?.assists)),
+        hs: Math.min(100, Math.round(num(p?.hs))),
+        damage,
+        adr,
+        ef: Math.round(num(p?.ef)),
+        ud: Math.round(num(p?.ud)),
+        mvp: Math.round(num(p?.mvp)),
+      };
+    };
+
+    res.json({
+      mapName: resolvedMapName,
+      team1Score,
+      team2Score,
+      team1Label: clean(parsed.team1Label, 40),
+      team2Label: clean(parsed.team2Label, 40),
+      team1Players: (Array.isArray(parsed.team1Players) ? parsed.team1Players : []).map(sanitizePlayer).filter((p) => p.name),
+      team2Players: (Array.isArray(parsed.team2Players) ? parsed.team2Players : []).map(sanitizePlayer).filter((p) => p.name),
+      warnings: Array.isArray(parsed.warnings) ? parsed.warnings.map((w) => clean(w, 200)).filter(Boolean) : [],
+    });
   } catch (err) {
     next(err);
   }
