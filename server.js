@@ -1888,7 +1888,16 @@ function saveMatchInMemory(m) {
 // --- Express routes ---
 
 const app = express();
-app.use(express.json({ limit: '12mb' }));
+app.use(express.json({ limit: '18mb' }));
+app.get('/manifest.webmanifest', (req, res) => {
+  res.type('application/manifest+json');
+  res.sendFile(path.join(__dirname, 'public', 'manifest.webmanifest'));
+});
+app.get('/sw.js', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.type('application/javascript');
+  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get(['/', '/Index.html', '/index.html'], (req, res) => {
@@ -2051,21 +2060,43 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
     const payload = req.body || {};
     requireAdmin(payload.pin);
 
-    const dataUrl = String(payload.image || '');
-    const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
-    if (!match) {
-      throw createError('فرمت تصویر معتبر نیست. لطفاً تصویر PNG، JPG یا WebP آپلود کنید.', 400);
+    const rawImages = Array.isArray(payload.images)
+      ? payload.images.filter((x) => typeof x === 'string' && x.trim())
+      : payload.image
+        ? [String(payload.image)]
+        : [];
+
+    if (!rawImages.length) {
+      throw createError('حداقل یک تصویر اسکوربورد انتخاب کنید.', 400);
     }
-    const mimeType = match[1];
-    const base64Data = match[2];
-    const approxBytes = Math.floor((base64Data.length * 3) / 4);
-    if (approxBytes > 9 * 1024 * 1024) {
-      throw createError('حجم تصویر بیش از حد مجاز است (حداکثر ۹ مگابایت).', 400);
+    if (rawImages.length > 2) {
+      throw createError('حداکثر ۲ تصویر (صفحه اول و صفحه Cycle stats) قابل ارسال است.', 400);
+    }
+
+    let totalApproxBytes = 0;
+    const validatedImages = rawImages.map((item, idx) => {
+      const dataUrl = String(item || '').trim();
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) {
+        throw createError(`فرمت تصویر شماره ${idx + 1} معتبر نیست. لطفاً PNG، JPG یا WebP آپلود کنید.`, 400);
+      }
+      const mimeType = match[1];
+      const base64Data = match[2];
+      const approxBytes = Math.floor((base64Data.length * 3) / 4);
+      if (approxBytes > 8 * 1024 * 1024) {
+        throw createError(`حجم تصویر شماره ${idx + 1} بیش از ۸ مگابایت است.`, 400);
+      }
+      totalApproxBytes += approxBytes;
+      return { mimeType, base64Data };
+    });
+
+    if (totalApproxBytes > 16 * 1024 * 1024) {
+      throw createError('مجموع حجم تصاویر بیش از حد مجاز است (حداکثر ۱۶ مگابایت).', 400);
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      throw createError('کلید GEMINI_API_KEY در تنظیمات سرور ثبت نشده است.', 503);
+      throw createError('کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است.', 503);
     }
 
     const knownPlayers = Array.isArray(payload.knownPlayers)
@@ -2095,27 +2126,35 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
     };
 
     const promptText = [
-      'You are reading a Counter-Strike 2 (CS2) match scoreboard screenshot.',
-      'Extract exact numeric stats from the image cleanly into JSON.',
-      'Rules:',
+      `You are reading ${validatedImages.length === 2 ? 'two screenshots' : 'a screenshot'} of the SAME Counter-Strike 2 (CS2) end-of-match scoreboard.`,
+      'CS2 splits match stats across two views using the "Cycle stats" button:',
+      '- Standard view shows columns: Kills, Deaths, Assists, HS%, DMG.',
+      '- Cycle stats view shows columns: MVPs, UD (Utility Damage), EF (Enemies Flashed), KDR, ADR, DMG.',
+      'The user may upload both screenshots in ANY order (Standard first + Cycle stats second, or Cycle stats first + Standard second), or only one screenshot.',
+      'Your task is to read all visible columns accurately and merge every player across the images into ONE unified JSON object.',
+      'Strict rules:',
       '1. Top team section in the scoreboard is team1 (team1Score and team1Players). Bottom team section is team2 (team2Score and team2Players).',
-      '2. Normalize mapName if visible to one of: Dust II, Mirage, Train, Nuke, Overpass, Inferno, Ancient, Cache, Anubis. Otherwise empty string "".',
-      '3. For each player row, read exact numbers for: name (exact in-game text), kills (K), deaths (D), assists (A), hs (HS% integer 0-100 without % sign), damage (DMG total damage integer), adr (ADR number), ef (Enemies Flashed integer), ud (Utility Damage integer), mvp (count of MVP stars, integer).',
-      '4. Note: In standard CS2 Tab scoreboard, sometimes DMG is shown and ADR is not (or vice versa), or EF/UD are hidden in compact view. If a column is not visible at all in this screenshot, output 0 for that field and add one short Persian sentence in warnings explaining which columns were not visible in the screenshot.',
-      '5. If damage > 0 and adr is not shown while total rounds (team1Score + team2Score) > 0, keep adr as 0 or do not guess wildly; let warnings note missing columns.',
+      '2. Cross-match each player across the two screenshots using their team section (top vs bottom), row order, player name, and the shared DMG column (which appears in both views). Output each player ONCE in team1Players or team2Players with all merged fields.',
+      '3. Read exact numbers for: name (exact in-game text including clan tag if shown; if a player name is completely unreadable/obscured, output "" for name instead of guessing, while STILL extracting all numeric stats for that row), kills (Kills), deaths (Deaths), assists (Assists), hs (HS% integer 0-100 without % sign), damage (DMG total damage integer), adr (ADR number), ef (EF integer), ud (UD integer), mvp (integer).',
+      '4. CRITICAL for MVPs column in Cycle stats view: each star icon has a small white superscript digit at its top-right corner (e.g. star with 3 = 3, star with 4 = 4, star with 2 = 2, star with 1 = 1). If the MVPs cell is completely empty (no star), output 0. Never ignore the superscript digit!',
+      '5. Normalize mapName if visible to one of: Dust II, Mirage, Train, Nuke, Overpass, Inferno, Ancient, Cache, Anubis. Otherwise empty string "".',
+      '6. Set detectedStandardPage=true if Kills/Deaths/Assists/HS% columns are visible in at least one image; set detectedCycleStatsPage=true if MVPs/UD/EF/ADR columns are visible in at least one image.',
+      '7. If a column is missing (for instance only one of the two pages was uploaded), output 0 for those unseen fields and add one concise Persian sentence in warnings noting which scoreboard page/columns were not visible. If both views are present and readable, keep warnings empty [].',
       knownPlayers.length
-        ? `6. Known community player names for spelling reference (only use to disambiguate noisy OCR characters, still output what appears): ${knownPlayers.join(', ')}.`
+        ? `8. Known community player names for reference to disambiguate blurry characters (only use to resolve noisy OCR letters, preserve actual scoreboard names): ${knownPlayers.join(', ')}.`
         : '',
     ]
       .filter(Boolean)
       .join('\n');
 
+    const contents = [
+      ...validatedImages.map((img) => ({ inlineData: { mimeType: img.mimeType, data: img.base64Data } })),
+      { text: promptText },
+    ];
+
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
-      contents: [
-        { inlineData: { mimeType, data: base64Data } },
-        { text: promptText },
-      ],
+      contents,
       config: {
         responseMimeType: 'application/json',
         responseSchema: {
@@ -2126,11 +2165,22 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
             team2Score: { type: Type.INTEGER },
             team1Label: { type: Type.STRING },
             team2Label: { type: Type.STRING },
+            detectedStandardPage: { type: Type.BOOLEAN },
+            detectedCycleStatsPage: { type: Type.BOOLEAN },
             team1Players: { type: Type.ARRAY, items: playerRowSchema },
             team2Players: { type: Type.ARRAY, items: playerRowSchema },
-            warnings: { type: Type.ARRAY, items: Type.STRING },
+            warnings: { type: Type.ARRAY, items: { type: Type.STRING } },
           },
-          required: ['mapName', 'team1Score', 'team2Score', 'team1Players', 'team2Players', 'warnings'],
+          required: [
+            'mapName',
+            'team1Score',
+            'team2Score',
+            'detectedStandardPage',
+            'detectedCycleStatsPage',
+            'team1Players',
+            'team2Players',
+            'warnings',
+          ],
         },
       },
     });
@@ -2138,7 +2188,7 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
     const rawText = typeof response.text === 'string' ? response.text : '';
     const parsed = safeJson(rawText, null);
     if (!parsed || typeof parsed !== 'object') {
-      throw createError('تشخیص ساختار اسکوربورد از این تصویر ناموفق بود.', 422);
+      throw createError('تشخیص ساختار اسکوربورد از این تصاویر ناموفق بود.', 422);
     }
 
     const mapRaw = clean(parsed.mapName, 40).toLowerCase().replace(/^de_/, '').trim();
@@ -2172,15 +2222,15 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
       }
       return {
         name: clean(p?.name, 60),
-        kills: Math.round(num(p?.kills)),
-        deaths: Math.round(num(p?.deaths)),
-        assists: Math.round(num(p?.assists)),
-        hs: Math.min(100, Math.round(num(p?.hs))),
-        damage,
-        adr,
-        ef: Math.round(num(p?.ef)),
-        ud: Math.round(num(p?.ud)),
-        mvp: Math.round(num(p?.mvp)),
+        kills: Math.max(0, Math.round(num(p?.kills))),
+        deaths: Math.max(0, Math.round(num(p?.deaths))),
+        assists: Math.max(0, Math.round(num(p?.assists))),
+        hs: Math.max(0, Math.min(100, Math.round(num(p?.hs)))),
+        damage: Math.max(0, damage),
+        adr: Math.max(0, adr),
+        ef: Math.max(0, Math.round(num(p?.ef))),
+        ud: Math.max(0, Math.round(num(p?.ud))),
+        mvp: Math.max(0, Math.round(num(p?.mvp))),
       };
     };
 
@@ -2190,13 +2240,21 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
       team2Score,
       team1Label: clean(parsed.team1Label, 40),
       team2Label: clean(parsed.team2Label, 40),
-      team1Players: (Array.isArray(parsed.team1Players) ? parsed.team1Players : []).map(sanitizePlayer).filter((p) => p.name),
-      team2Players: (Array.isArray(parsed.team2Players) ? parsed.team2Players : []).map(sanitizePlayer).filter((p) => p.name),
-      warnings: Array.isArray(parsed.warnings) ? parsed.warnings.map((w) => clean(w, 200)).filter(Boolean) : [],
+      detectedPages: {
+        standard: Boolean(parsed.detectedStandardPage),
+        cycleStats: Boolean(parsed.detectedCycleStatsPage),
+      },
+      team1Players: (Array.isArray(parsed.team1Players) ? parsed.team1Players : []).map(sanitizePlayer).filter((p) => p.name || p.kills || p.deaths || p.assists || p.damage || p.adr || p.ef || p.ud || p.mvp || p.hs),
+      team2Players: (Array.isArray(parsed.team2Players) ? parsed.team2Players : []).map(sanitizePlayer).filter((p) => p.name || p.kills || p.deaths || p.assists || p.damage || p.adr || p.ef || p.ud || p.mvp || p.hs),
+      warnings: Array.isArray(parsed.warnings) ? parsed.warnings.map((w) => clean(w, 220)).filter(Boolean) : [],
     });
   } catch (err) {
     next(err);
   }
+});
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'مسیر API یافت نشد.' });
 });
 
 app.use((err, req, res, next) => {
