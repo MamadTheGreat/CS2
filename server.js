@@ -30,6 +30,7 @@ const SHEET_TABS = {
   matches: 'Matches',
   rounds: 'Rounds',
   lobby: 'Lobby',
+  medals: 'Medals',
 };
 
 const SHEET_HEADERS = {
@@ -56,6 +57,7 @@ const SHEET_HEADERS = {
   ],
   Rounds: ['id', 'matchId', 'roundNo', 'winnerId', 'createdAt'],
   Lobby: ['id', 'stateJson', 'updatedAt'],
+  Medals: ['id', 'medalKey', 'scope', 'playerId', 'refId', 'refLabel', 'refDate', 'awardedAt', 'valueLabel'],
 };
 
 const DEFAULT_TEAMS = [
@@ -93,6 +95,246 @@ function clean(value, max) {
 function num(value) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(0, n) : 0;
+}
+
+function mvpVal(val) {
+  return val === true ? 1 : num(val);
+}
+
+function scoreForMatchServer(stat) {
+  const kills = num(stat?.kills);
+  const deaths = num(stat?.deaths);
+  const kd = deaths ? kills / deaths : kills;
+  const hsPct = Math.min(100, num(stat?.hs));
+  const assists = num(stat?.assists);
+  const damage = num(stat?.damage);
+  const adr = num(stat?.adr);
+  const ud = num(stat?.ud);
+  const mvp = mvpVal(stat?.mvp);
+  const score =
+    Math.min(kd / 2, 1) * 3 +
+    Math.min(damage / 3000, 1) * 2.2 +
+    Math.min(mvp / 5, 1) * 1.5 +
+    Math.min(adr / 150, 1) * 1.2 +
+    Math.min(assists / 10, 1) * 0.8 +
+    Math.min(ud / 350, 1) * 0.8 +
+    (hsPct / 100) * 0.5;
+  return Math.round(score * 10) / 10;
+}
+
+function computeMatchMedalRecords(match, existingMedals = []) {
+  if (!match || !match.id) return [];
+  const stats = (Array.isArray(match.stats) ? match.stats : [])
+    .filter((s) => s && s.playerId)
+    .map((s) => {
+      const kills = num(s.kills);
+      const deaths = num(s.deaths);
+      const hsVal = Math.min(100, num(s.hs));
+      const ud = num(s.ud);
+      const ef = num(s.ef);
+      return {
+        playerId: String(s.playerId),
+        kills,
+        deaths,
+        assists: num(s.assists),
+        hsVal,
+        damage: num(s.damage),
+        adr: num(s.adr),
+        ud,
+        ef,
+        utilTotal: ud + ef,
+        mvp: mvpVal(s.mvp),
+        score: scoreForMatchServer(s),
+      };
+    });
+  if (!stats.length) return [];
+
+  const existingById = new Map(existingMedals.map((m) => [String(m.id), m]));
+  const now = new Date().toISOString();
+  const refLabel = `${clean(match.mapName, 60) || 'Match'} (${num(match.score1)}:${num(match.score2)})`;
+  const refDate = String(match.date || now);
+  const mkRecord = (medalKey, row, valueLabel) => {
+    const id = `match:${match.id}:${medalKey}`;
+    const prev = existingById.get(id);
+    const awardedAt = prev && String(prev.playerId) === String(row.playerId) && prev.awardedAt ? prev.awardedAt : now;
+    return {
+      id,
+      medalKey,
+      scope: 'match',
+      playerId: String(row.playerId),
+      refId: String(match.id),
+      refLabel,
+      refDate,
+      awardedAt,
+      valueLabel,
+    };
+  };
+
+  const records = [];
+  const mvpWinner = [...stats].sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.mvp - a.mvp ||
+      b.kills - a.kills ||
+      b.adr - a.adr ||
+      b.damage - a.damage ||
+      a.deaths - b.deaths ||
+      a.playerId.localeCompare(b.playerId)
+  )[0];
+  if (mvpWinner && mvpWinner.score > 0) {
+    records.push(mkRecord('match_mvp', mvpWinner, `${mvpWinner.score.toFixed(1)}/10`));
+  }
+
+  const hsWinner = [...stats].sort(
+    (a, b) =>
+      b.hsVal - a.hsVal ||
+      b.kills - a.kills ||
+      b.score - a.score ||
+      a.deaths - b.deaths ||
+      a.playerId.localeCompare(b.playerId)
+  )[0];
+  if (hsWinner && hsWinner.hsVal > 0) {
+    records.push(mkRecord('match_headshot_ace', hsWinner, `${Math.round(hsWinner.hsVal)}% HS`));
+  }
+
+  const utilWinner = [...stats].sort(
+    (a, b) =>
+      b.utilTotal - a.utilTotal ||
+      b.ud - a.ud ||
+      b.ef - a.ef ||
+      b.assists - a.assists ||
+      b.score - a.score ||
+      a.playerId.localeCompare(b.playerId)
+  )[0];
+  if (utilWinner && utilWinner.utilTotal > 0) {
+    records.push(mkRecord('utility_impact', utilWinner, `${utilWinner.utilTotal} (UD ${utilWinner.ud} + EF ${utilWinner.ef})`));
+  }
+
+  return records;
+}
+
+function aggregateWeeklyStats(matches, teamFilter = '') {
+  const byPlayer = new Map();
+  matches.forEach((m) => {
+    const stats = Array.isArray(m.stats) ? m.stats : [];
+    stats.forEach((s) => {
+      if (!s || !s.playerId) return;
+      if (teamFilter && String(s.teamId || '') !== String(teamFilter)) return;
+      const pid = String(s.playerId);
+      const cur = byPlayer.get(pid) || {
+        playerId: pid,
+        games: 0,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        ef: 0,
+        ud: 0,
+        ratingSum: 0,
+      };
+      cur.games += 1;
+      cur.kills += num(s.kills);
+      cur.deaths += num(s.deaths);
+      cur.assists += num(s.assists);
+      cur.ef += num(s.ef);
+      cur.ud += num(s.ud);
+      cur.ratingSum += scoreForMatchServer(s);
+      byPlayer.set(pid, cur);
+    });
+  });
+  return Array.from(byPlayer.values()).map((a) => ({
+    ...a,
+    avgScoreRaw: a.games > 0 ? a.ratingSum / a.games : 0,
+    kdRaw: a.deaths > 0 ? a.kills / a.deaths : a.kills,
+  }));
+}
+
+function computeWeeklyMedalRecords(category, weekMatches, existingMedals = []) {
+  if (!category || !category.id || !Array.isArray(weekMatches) || !weekMatches.length) return [];
+  const existingById = new Map(existingMedals.map((m) => [String(m.id), m]));
+  const now = new Date().toISOString();
+  const latestMatchDate = weekMatches
+    .map((m) => m.date)
+    .filter(Boolean)
+    .sort()
+    .slice(-1)[0];
+  const refDate = String(latestMatchDate || category.createdAt || now);
+  const refLabel = clean(category.name, 80) || String(category.id);
+
+  const mkRecord = (medalKey, row, valueLabel) => {
+    const id = `weekly:${category.id}:${medalKey}`;
+    const prev = existingById.get(id);
+    const awardedAt = prev && String(prev.playerId) === String(row.playerId) && prev.awardedAt ? prev.awardedAt : now;
+    return {
+      id,
+      medalKey,
+      scope: 'weekly',
+      playerId: String(row.playerId),
+      refId: String(category.id),
+      refLabel,
+      refDate,
+      awardedAt,
+      valueLabel,
+    };
+  };
+
+  const sortByAvg = (list) =>
+    [...list].sort(
+      (a, b) =>
+        b.avgScoreRaw - a.avgScoreRaw ||
+        b.games - a.games ||
+        b.kdRaw - a.kdRaw ||
+        b.kills - a.kills ||
+        a.playerId.localeCompare(b.playerId)
+    )[0];
+
+  const records = [];
+  const fartangWinner = sortByAvg(aggregateWeeklyStats(weekMatches, 'team-fartang'));
+  if (fartangWinner && fartangWinner.avgScoreRaw > 0) {
+    records.push(
+      mkRecord('fartang_weekly_mvp', fartangWinner, `${fartangWinner.avgScoreRaw.toFixed(1)}/10 (${fartangWinner.games} بازی)`)
+    );
+  }
+
+  const baharehWinner = sortByAvg(aggregateWeeklyStats(weekMatches, 'team-bahare'));
+  if (baharehWinner && baharehWinner.avgScoreRaw > 0) {
+    records.push(
+      mkRecord('bahare_weekly_mvp', baharehWinner, `${baharehWinner.avgScoreRaw.toFixed(1)}/10 (${baharehWinner.games} بازی)`)
+    );
+  }
+
+  const allAgg = aggregateWeeklyStats(weekMatches, '');
+  const kdWinner = [...allAgg].sort(
+    (a, b) =>
+      b.kdRaw - a.kdRaw ||
+      b.kills - a.kills ||
+      b.avgScoreRaw - a.avgScoreRaw ||
+      b.games - a.games ||
+      a.playerId.localeCompare(b.playerId)
+  )[0];
+  if (kdWinner && kdWinner.kills > 0) {
+    records.push(mkRecord('kd_specialist', kdWinner, `K/D ${kdWinner.kdRaw.toFixed(2)} (${kdWinner.kills}/${kdWinner.deaths})`));
+  }
+
+  const assistWinner = [...allAgg].sort(
+    (a, b) =>
+      b.assists - a.assists ||
+      b.ef + b.ud - (a.ef + a.ud) ||
+      b.avgScoreRaw - a.avgScoreRaw ||
+      b.games - a.games ||
+      a.playerId.localeCompare(b.playerId)
+  )[0];
+  if (assistWinner && assistWinner.assists > 0) {
+    records.push(mkRecord('assist_leader', assistWinner, `${assistWinner.assists} اسیست`));
+  }
+
+  return records;
+}
+
+function upsertMedalsScope(existingMedals, scope, refId, nextRecords) {
+  const filtered = (Array.isArray(existingMedals) ? existingMedals : []).filter(
+    (m) => !(String(m.scope) === String(scope) && String(m.refId) === String(refId))
+  );
+  return [...filtered, ...nextRecords];
 }
 
 function safeJson(str, fallback) {
@@ -837,6 +1079,58 @@ async function getAppDataFromSheets(token) {
   }));
   const lobbyRows = parseSheetRows(tabValues[SHEET_TABS.lobby]);
   const lobbyState = lobbyRows.length ? publicLobby(safeJson(lobbyRows[0].stateJson, {})) : {};
+  let medals = parseSheetRows(tabValues[SHEET_TABS.medals]);
+
+  // Backfill persisted medal rows for pre-existing matches/categories once without duplicating.
+  const existingMedalKeys = new Set(medals.map((m) => String(m.id)));
+  const missingMedals = [];
+  matches.forEach((match) => {
+    const hasMatchMedal = medals.some((m) => m.scope === 'match' && String(m.refId) === String(match.id));
+    if (!hasMatchMedal) {
+      computeMatchMedalRecords(match, medals).forEach((rec) => {
+        if (!existingMedalKeys.has(rec.id)) {
+          existingMedalKeys.add(rec.id);
+          missingMedals.push(rec);
+        }
+      });
+    }
+  });
+  categories.forEach((cat) => {
+    const catMatches = matches.filter((m) => String(m.categoryId || '') === String(cat.id));
+    if (!catMatches.length) return;
+    const hasWeeklyMedal = medals.some((m) => m.scope === 'weekly' && String(m.refId) === String(cat.id));
+    if (!hasWeeklyMedal) {
+      computeWeeklyMedalRecords(cat, catMatches, medals).forEach((rec) => {
+        if (!existingMedalKeys.has(rec.id)) {
+          existingMedalKeys.add(rec.id);
+          missingMedals.push(rec);
+        }
+      });
+    }
+  });
+  if (missingMedals.length) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Medals!A:I')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          values: missingMedals.map((r) => [
+            r.id,
+            r.medalKey,
+            r.scope,
+            r.playerId,
+            r.refId,
+            r.refLabel,
+            r.refDate,
+            r.awardedAt,
+            r.valueLabel,
+          ]),
+        }),
+      }
+    );
+    medals = [...medals, ...missingMedals];
+  }
 
   return {
     players,
@@ -845,6 +1139,7 @@ async function getAppDataFromSheets(token) {
     categories,
     matches,
     rounds,
+    medals,
     lobbyState,
   };
 }
@@ -890,6 +1185,97 @@ async function savePlayerToSheet(token, item) {
       }),
     }
   );
+}
+
+async function syncScopesToMedalsSheet(token, scopeRefs) {
+  const validRefs = (scopeRefs || []).filter((x) => x && x.scope && x.refId);
+  if (!validRefs.length) return;
+
+  const query = ['Matches!A:O', 'Categories!A:D', 'Medals!A:I']
+    .map((r) => `ranges=${encodeURIComponent(r)}`)
+    .join('&');
+  const batch = await sheetsFetch(token, `/values:batchGet?${query}`);
+  const matchRows = parseSheetRows(batch.valueRanges?.[0]?.values || []).map((m) => ({
+    ...m,
+    score1: num(m.score1),
+    score2: num(m.score2),
+    categoryId: String(m.categoryId || ''),
+    stats: safeJson(m.statsJson, []),
+  }));
+  const catRows = parseSheetRows(batch.valueRanges?.[1]?.values || []);
+  const rawMedalValues = batch.valueRanges?.[2]?.values || [];
+  const existingMedals = parseSheetRows(rawMedalValues);
+
+  let nextMedals = [...existingMedals];
+  const replaceSet = new Set(validRefs.map((x) => `${x.scope}:${x.refId}`));
+
+  validRefs.forEach(({ scope, refId }) => {
+    if (scope === 'match') {
+      const m = matchRows.find((item) => String(item.id) === String(refId));
+      const computed = m ? computeMatchMedalRecords(m, existingMedals) : [];
+      nextMedals = upsertMedalsScope(nextMedals, 'match', refId, computed);
+    } else if (scope === 'weekly') {
+      const cat = catRows.find((c) => String(c.id) === String(refId));
+      const catMatches = cat ? matchRows.filter((item) => String(item.categoryId || '') === String(cat.id)) : [];
+      const computed = cat ? computeWeeklyMedalRecords(cat, catMatches, existingMedals) : [];
+      nextMedals = upsertMedalsScope(nextMedals, 'weekly', refId, computed);
+    }
+  });
+
+  // Delete existing rows for updated scope+refId cleanly, then append updated rows for those scopes.
+  const meta = await getSpreadsheetMeta(token);
+  const medalsSheetId = (meta.sheets || []).find((s) => s.properties.title === SHEET_TABS.medals)?.properties?.sheetId;
+  const deleteIndices = [];
+  for (let i = 1; i < rawMedalValues.length; i++) {
+    const rScope = String(rawMedalValues[i][2] || '');
+    const rRefId = String(rawMedalValues[i][4] || '');
+    if (replaceSet.has(`${rScope}:${rRefId}`)) {
+      deleteIndices.push(i);
+    }
+  }
+  if (medalsSheetId !== undefined && deleteIndices.length) {
+    await sheetsFetch(token, ':batchUpdate', {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: deleteIndices
+          .sort((a, b) => b - a)
+          .map((rowIndex) => ({
+            deleteDimension: {
+              range: {
+                sheetId: medalsSheetId,
+                dimension: 'ROWS',
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1,
+              },
+            },
+          })),
+      }),
+    });
+  }
+
+  const toAppend = nextMedals.filter((m) => replaceSet.has(`${m.scope}:${m.refId}`));
+  if (toAppend.length) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Medals!A:I')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          values: toAppend.map((r) => [
+            r.id,
+            r.medalKey,
+            r.scope,
+            r.playerId,
+            r.refId,
+            r.refLabel,
+            r.refDate,
+            r.awardedAt,
+            r.valueLabel,
+          ]),
+        }),
+      }
+    );
+  }
 }
 
 async function saveCategoryToSheet(token, item) {
@@ -938,6 +1324,7 @@ async function saveCategoryToSheet(token, item) {
     );
   }
 
+  const affectedCats = new Set([catId]);
   if (Array.isArray(item.matchIds)) {
     const selected = new Set(item.matchIds.map((x) => String(x)));
     const matchRes = await sheetsFetch(token, `/values/${encodeURIComponent('Matches!A:O')}`);
@@ -947,6 +1334,7 @@ async function saveCategoryToSheet(token, item) {
       const mId = String(matchRows[i][0] || '');
       const currentCat = String(matchRows[i][14] || '');
       if (selected.has(mId) && currentCat !== catId) {
+        if (currentCat) affectedCats.add(currentCat);
         data.push({ range: `Matches!O${i + 1}`, values: [[catId]] });
       } else if (!selected.has(mId) && currentCat === catId) {
         data.push({ range: `Matches!O${i + 1}`, values: [['']] });
@@ -959,6 +1347,10 @@ async function saveCategoryToSheet(token, item) {
       });
     }
   }
+  await syncScopesToMedalsSheet(
+    token,
+    Array.from(affectedCats).map((id) => ({ scope: 'weekly', refId: id }))
+  );
 }
 
 async function saveMatchToSheet(token, m) {
@@ -976,6 +1368,7 @@ async function saveMatchToSheet(token, m) {
     deaths: num(p.deaths),
     assists: num(p.assists),
     hs: num(p.hs),
+    ...(p.headshots != null ? { headshots: num(p.headshots) } : {}),
     damage: num(p.damage),
     adr: num(p.adr),
     ef: num(p.ef),
@@ -1002,6 +1395,7 @@ async function saveMatchToSheet(token, m) {
     if (foundRowIndex < 0) {
       throw createError('مسابقه مورد نظر برای ویرایش پیدا نشد.', 404);
     }
+    const prevCategoryId = String(rows[foundRowIndex][14] || '');
     const createdAt = rows[foundRowIndex][13] || now;
     const rowNum = foundRowIndex + 1;
     await sheetsFetch(
@@ -1078,6 +1472,11 @@ async function saveMatchToSheet(token, m) {
         }
       );
     }
+
+    const medalScopes = [{ scope: 'match', refId: id }];
+    if (categoryId) medalScopes.push({ scope: 'weekly', refId: categoryId });
+    if (prevCategoryId && prevCategoryId !== categoryId) medalScopes.push({ scope: 'weekly', refId: prevCategoryId });
+    await syncScopesToMedalsSheet(token, medalScopes);
     return;
   }
 
@@ -1121,6 +1520,10 @@ async function saveMatchToSheet(token, m) {
       }
     );
   }
+
+  const medalScopes = [{ scope: 'match', refId: id }];
+  if (categoryId) medalScopes.push({ scope: 'weekly', refId: categoryId });
+  await syncScopesToMedalsSheet(token, medalScopes);
 }
 
 async function deleteFromSheet(token, key, targetId) {
@@ -1138,6 +1541,18 @@ async function deleteFromSheet(token, key, targetId) {
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0] || '') === String(targetId)) {
       rowIndices.push(i);
+    }
+  }
+
+  let deletedMatchCategoryId = '';
+  if (key === 'matches' && sheetMap.has(SHEET_TABS.matches)) {
+    const mRes = await sheetsFetch(token, `/values/${encodeURIComponent('Matches!A:O')}`);
+    const mRows = mRes.values || [];
+    for (let i = 1; i < mRows.length; i++) {
+      if (String(mRows[i][0] || '') === String(targetId)) {
+        deletedMatchCategoryId = String(mRows[i][14] || '');
+        break;
+      }
     }
   }
 
@@ -1176,28 +1591,69 @@ async function deleteFromSheet(token, key, targetId) {
         body: JSON.stringify({ valueInputOption: 'RAW', data }),
       });
     }
+    if (sheetMap.has(SHEET_TABS.medals)) {
+      await syncScopesToMedalsSheet(token, [{ scope: 'weekly', refId: targetId }]);
+    }
   }
 
-  if (key === 'matches' && sheetMap.has(SHEET_TABS.rounds)) {
-    const roundsCol = await sheetsFetch(token, `/values/${encodeURIComponent('Rounds!A:B')}`);
-    const rRows = roundsCol.values || [];
-    const roundIndices = [];
-    for (let i = 1; i < rRows.length; i++) {
-      if (String(rRows[i][1] || '') === String(targetId)) {
-        roundIndices.push(i);
+  if (key === 'matches') {
+    if (sheetMap.has(SHEET_TABS.rounds)) {
+      const roundsCol = await sheetsFetch(token, `/values/${encodeURIComponent('Rounds!A:B')}`);
+      const rRows = roundsCol.values || [];
+      const roundIndices = [];
+      for (let i = 1; i < rRows.length; i++) {
+        if (String(rRows[i][1] || '') === String(targetId)) {
+          roundIndices.push(i);
+        }
+      }
+      if (roundIndices.length) {
+        const roundsSheetId = sheetMap.get(SHEET_TABS.rounds);
+        await sheetsFetch(token, ':batchUpdate', {
+          method: 'POST',
+          body: JSON.stringify({
+            requests: roundIndices
+              .sort((a, b) => b - a)
+              .map((rowIndex) => ({
+                deleteDimension: {
+                  range: {
+                    sheetId: roundsSheetId,
+                    dimension: 'ROWS',
+                    startIndex: rowIndex,
+                    endIndex: rowIndex + 1,
+                  },
+                },
+              })),
+          }),
+        });
       }
     }
-    if (roundIndices.length) {
-      const roundsSheetId = sheetMap.get(SHEET_TABS.rounds);
+    if (sheetMap.has(SHEET_TABS.medals)) {
+      const medalScopes = [{ scope: 'match', refId: targetId }];
+      if (deletedMatchCategoryId) medalScopes.push({ scope: 'weekly', refId: deletedMatchCategoryId });
+      await syncScopesToMedalsSheet(token, medalScopes);
+    }
+  }
+
+  if (key === 'players' && sheetMap.has(SHEET_TABS.medals)) {
+    const medalsSheetId = sheetMap.get(SHEET_TABS.medals);
+    const mRes = await sheetsFetch(token, `/values/${encodeURIComponent('Medals!A:D')}`);
+    const mRows = mRes.values || [];
+    const medalIndices = [];
+    for (let i = 1; i < mRows.length; i++) {
+      if (String(mRows[i][3] || '') === String(targetId)) {
+        medalIndices.push(i);
+      }
+    }
+    if (medalIndices.length) {
       await sheetsFetch(token, ':batchUpdate', {
         method: 'POST',
         body: JSON.stringify({
-          requests: roundIndices
+          requests: medalIndices
             .sort((a, b) => b - a)
             .map((rowIndex) => ({
               deleteDimension: {
                 range: {
-                  sheetId: roundsSheetId,
+                  sheetId: medalsSheetId,
                   dimension: 'ROWS',
                   startIndex: rowIndex,
                   endIndex: rowIndex + 1,
@@ -1265,8 +1721,27 @@ const memoryStore = {
   categories: [],
   matches: [],
   rounds: [],
+  medals: [],
   lobby: createInitialLobby(),
 };
+
+function syncMedalsInMemory(scopeRefs) {
+  (scopeRefs || []).forEach(({ scope, refId }) => {
+    if (!scope || !refId) return;
+    if (scope === 'match') {
+      const m = memoryStore.matches.find((item) => String(item.id) === String(refId));
+      const computed = m ? computeMatchMedalRecords(m, memoryStore.medals) : [];
+      memoryStore.medals = upsertMedalsScope(memoryStore.medals, 'match', refId, computed);
+    } else if (scope === 'weekly') {
+      const cat = memoryStore.categories.find((c) => String(c.id) === String(refId));
+      const catMatches = cat
+        ? memoryStore.matches.filter((item) => String(item.categoryId || '') === String(cat.id))
+        : [];
+      const computed = cat ? computeWeeklyMedalRecords(cat, catMatches, memoryStore.medals) : [];
+      memoryStore.medals = upsertMedalsScope(memoryStore.medals, 'weekly', refId, computed);
+    }
+  });
+}
 
 function getMemoryAppData() {
   return {
@@ -1276,6 +1751,7 @@ function getMemoryAppData() {
     categories: memoryStore.categories,
     matches: memoryStore.matches,
     rounds: memoryStore.rounds,
+    medals: memoryStore.medals,
     lobbyState: publicLobby(memoryStore.lobby),
   };
 }
@@ -1298,13 +1774,19 @@ function saveCategoryInMemory(item) {
       createdAt: new Date().toISOString(),
     });
   }
+  const affectedCats = new Set([catId]);
   if (Array.isArray(item.matchIds)) {
     const selected = new Set(item.matchIds.map((x) => String(x)));
     memoryStore.matches.forEach((m) => {
-      if (selected.has(String(m.id))) m.categoryId = catId;
-      else if (String(m.categoryId || '') === catId) m.categoryId = '';
+      if (selected.has(String(m.id))) {
+        if (m.categoryId && String(m.categoryId) !== catId) affectedCats.add(String(m.categoryId));
+        m.categoryId = catId;
+      } else if (String(m.categoryId || '') === catId) {
+        m.categoryId = '';
+      }
     });
   }
+  syncMedalsInMemory(Array.from(affectedCats).map((id) => ({ scope: 'weekly', refId: id })));
 }
 
 function savePlayerInMemory(item) {
@@ -1344,6 +1826,7 @@ function saveMatchInMemory(m) {
     deaths: num(p.deaths),
     assists: num(p.assists),
     hs: num(p.hs),
+    ...(p.headshots != null ? { headshots: num(p.headshots) } : {}),
     damage: num(p.damage),
     adr: num(p.adr),
     ef: num(p.ef),
@@ -1371,11 +1854,13 @@ function saveMatchInMemory(m) {
     categoryId,
   };
 
+  let prevCategoryId = '';
   if (isEdit) {
     const idx = memoryStore.matches.findIndex((item) => String(item.id) === id);
     if (idx < 0) {
       throw createError('مسابقه مورد نظر برای ویرایش پیدا نشد.', 404);
     }
+    prevCategoryId = String(memoryStore.matches[idx].categoryId || '');
     nextMatch.createdAt = memoryStore.matches[idx].createdAt || nextMatch.createdAt;
     memoryStore.matches[idx] = nextMatch;
     memoryStore.rounds = memoryStore.rounds.filter((r) => String(r.matchId) !== id);
@@ -1393,6 +1878,11 @@ function saveMatchInMemory(m) {
       createdAt: new Date().toISOString(),
     });
   });
+
+  const medalScopes = [{ scope: 'match', refId: id }];
+  if (categoryId) medalScopes.push({ scope: 'weekly', refId: categoryId });
+  if (prevCategoryId && prevCategoryId !== categoryId) medalScopes.push({ scope: 'weekly', refId: prevCategoryId });
+  syncMedalsInMemory(medalScopes);
 }
 
 // --- Express routes ---
@@ -1402,6 +1892,7 @@ app.use(express.json({ limit: '12mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get(['/', '/Index.html', '/index.html'], (req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'Index.html'));
 });
 
@@ -1514,16 +2005,24 @@ app.post('/api/delete', async (req, res, next) => {
       await deleteFromSheet(token, key, payload.id);
       res.json(await getAppDataFromSheets(token));
     } else {
+      const deletedMatch = key === 'matches' ? memoryStore.matches.find((m) => String(m.id) === String(payload.id)) : null;
       memoryStore[key] = memoryStore[key].filter((entry) => String(entry.id) !== String(payload.id));
       if (key === 'categories') {
         memoryStore.matches.forEach((m) => {
           if (String(m.categoryId || '') === String(payload.id)) m.categoryId = '';
         });
+        syncMedalsInMemory([{ scope: 'weekly', refId: payload.id }]);
       }
       if (key === 'matches') {
         memoryStore.rounds = memoryStore.rounds.filter(
           (r) => String(r.matchId) !== String(payload.id)
         );
+        const scopes = [{ scope: 'match', refId: payload.id }];
+        if (deletedMatch?.categoryId) scopes.push({ scope: 'weekly', refId: deletedMatch.categoryId });
+        syncMedalsInMemory(scopes);
+      }
+      if (key === 'players') {
+        memoryStore.medals = memoryStore.medals.filter((m) => String(m.playerId) !== String(payload.id));
       }
       res.json(getMemoryAppData());
     }
