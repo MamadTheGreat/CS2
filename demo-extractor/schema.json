@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cs2-demo-extraction:schema:1.0.0",
+  "title": "CS2 Demo Extraction Payload",
+  "description": "Raw, structured output produced by the standalone CS2 demo extractor.",
+  "type": "object",
+  "required": ["contract", "contract_version", "extraction", "demo"],
+  "properties": {
+    "contract": { "const": "cs2-demo-extraction" },
+    "contract_version": { "const": "1.0.0" },
+    "extraction": {
+      "type": "object",
+      "required": ["tool", "tool_version", "decoder", "decoder_version", "source_files", "warnings"],
+      "properties": {
+        "tool": { "const": "cs2-demo-extractor" },
+        "tool_version": { "type": "string" },
+        "decoder": { "const": "Awpy" },
+        "decoder_version": { "type": "string" },
+        "extracted_at_utc": { "type": "string", "format": "date-time" },
+        "multipart_recording": { "type": "boolean" },
+        "source_files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file_name", "file_size_bytes", "sha256"],
+            "properties": {
+              "file_name": { "type": "string" },
+              "file_size_bytes": { "type": "integer", "minimum": 0 },
+              "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "dataset_names_requested": { "type": "array", "items": { "type": "string" } },
+        "snapshot_sampling_seconds": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    },
+    "demo": {
+      "type": "object",
+      "required": ["header", "part_headers", "datasets", "dataset_categories", "events", "snapshots"],
+      "properties": {
+        "header": { "type": "object" },
+        "part_headers": { "type": "array", "items": { "type": "object" } },
+        "tick_rate": { "type": ["number", "null"] },
+        "datasets": { "type": "object", "additionalProperties": true },
+        "dataset_categories": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "events": {
+          "type": "object",
+          "required": ["names", "counts", "tables"],
+          "properties": {
+            "names": { "type": "array", "items": { "type": "string" } },
+            "counts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+            "tables": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "object" } } }
+          },
+          "additionalProperties": true
+        },
+        "snapshots": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["sampling_seconds", "rows"],
+              "properties": {
+                "sampling_seconds": { "type": "number", "exclusiveMinimum": 0 },
+                "rows": { "type": "array", "items": { "type": "object" } }
+              },
+              "additionalProperties": true
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cs2-match-dossier:schema:2.0.0",
+  "title": "CS2 Match Dossier",
+  "description": "The compact, normalized, factual analysis input emitted as *.match.json by CS2 Demo Extractor.",
+  "type": "object",
+  "required": ["contract", "contract_version", "provenance", "match", "summary", "teams", "players", "rounds", "event_timeline", "derived_metrics", "coverage", "raw_archive_reference"],
+  "properties": {
+    "contract": { "const": "cs2-match-dossier" },
+    "contract_version": { "const": "2.0.0" },
+    "provenance": {
+      "type": "object",
+      "required": ["tool", "tool_version", "decoder", "decoder_version", "source_files", "raw_archive"],
+      "properties": {
+        "tool": { "type": ["string", "null"] },
+        "tool_version": { "type": ["string", "null"] },
+        "decoder": { "type": ["string", "null"] },
+        "decoder_version": { "type": ["string", "null"] },
+        "extracted_at_utc": { "type": ["string", "null"], "format": "date-time" },
+        "source_files": { "type": "array", "items": { "$ref": "#/$defs/sourceFile" } },
+        "raw_archive": { "$ref": "#/$defs/archiveReference" },
+        "calculation_policy": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "match": {
+      "type": "object",
+      "required": ["map_name", "tick_rate", "round_count", "rounds_won_by_round_end_side", "team_identity", "team_score", "site_match_id"],
+      "properties": {
+        "map_name": { "type": ["string", "null"] },
+        "tick_rate": { "type": ["number", "null"] },
+        "playback_ticks": { "type": ["integer", "null"] },
+        "playback_time_seconds": { "type": ["number", "null"] },
+        "round_count": { "type": "integer", "minimum": 0 },
+        "rounds_won_by_round_end_side": { "$ref": "#/$defs/sideTotals" },
+        "team_identity": { "type": "string" },
+        "team_score": { "type": ["object", "null"] },
+        "site_match_id": { "type": ["string", "integer", "null"] },
+        "header": { "type": "object", "additionalProperties": true }
+      },
+      "additionalProperties": true
+    },
+    "summary": {
+      "type": "object",
+      "required": ["rounds_recorded", "rounds_with_winner", "rounds_without_winner", "score_by_side", "team_performance_by_side", "player_count", "event_counts"],
+      "properties": {
+        "rounds_recorded": { "type": "integer", "minimum": 0 },
+        "rounds_with_winner": { "type": "integer", "minimum": 0 },
+        "rounds_without_winner": { "type": "integer", "minimum": 0 },
+        "score_by_side": { "$ref": "#/$defs/sideTotals" },
+        "team_performance_by_side": { "$ref": "#/$defs/sidePerformance" },
+        "player_count": { "type": "integer", "minimum": 0 },
+        "event_counts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } }
+      },
+      "additionalProperties": true
+    },
+    "teams": { "type": "array", "items": { "$ref": "#/$defs/sideTeam" } },
+    "players": { "type": "array", "items": { "$ref": "#/$defs/player" } },
+    "rounds": { "type": "array", "items": { "$ref": "#/$defs/round" } },
+    "event_timeline": { "type": "array", "items": { "$ref": "#/$defs/timelineEvent" } },
+    "derived_metrics": { "type": "object", "additionalProperties": true },
+    "coverage": {
+      "type": "object",
+      "required": ["dataset_record_counts", "generic_event_types", "generic_event_rows", "round_assignment", "warnings", "unresolved_fields"],
+      "properties": {
+        "dataset_record_counts": { "type": "object", "additionalProperties": { "type": ["integer", "null"], "minimum": 0 } },
+        "generic_event_types": { "type": "integer", "minimum": 0 },
+        "generic_event_rows": { "type": "integer", "minimum": 0 },
+        "grenade_trajectory_points": { "type": "integer", "minimum": 0 },
+        "grenade_throws_compacted": { "type": "integer", "minimum": 0 },
+        "round_assignment": {
+          "type": "object",
+          "properties": {
+            "assigned_rows_by_dataset": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+            "unassigned_rows_by_dataset": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+            "unassigned_total_rows": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": true
+        },
+        "snapshots_in_raw_archive": { "type": "boolean" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "unmapped_players": { "type": "integer", "minimum": 0 },
+        "unresolved_fields": { "type": "array", "items": { "type": "string" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "raw_archive_reference": { "$ref": "#/$defs/archiveReference" }
+  },
+  "$defs": {
+    "sourceFile": {
+      "type": "object",
+      "required": ["file_name", "file_size_bytes", "sha256"],
+      "properties": {
+        "file_name": { "type": "string" },
+        "file_size_bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      },
+      "additionalProperties": true
+    },
+    "archiveReference": {
+      "type": "object",
+      "required": ["file_name", "sha256"],
+      "properties": {
+        "file_name": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "file_size_bytes": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "sideTotals": {
+      "type": "object",
+      "properties": { "CT": { "type": "integer", "minimum": 0 }, "T": { "type": "integer", "minimum": 0 } },
+      "required": ["CT", "T"],
+      "additionalProperties": true
+    },
+    "sidePerformance": {
+      "type": "object",
+      "properties": { "CT": { "$ref": "#/$defs/performance" }, "T": { "$ref": "#/$defs/performance" } },
+      "required": ["CT", "T"],
+      "additionalProperties": true
+    },
+    "performance": {
+      "type": "object",
+      "properties": {
+        "rounds_won": { "type": "integer", "minimum": 0 },
+        "kills": { "type": "integer", "minimum": 0 },
+        "deaths": { "type": "integer", "minimum": 0 },
+        "damage_dealt": { "type": "number", "minimum": 0 },
+        "average_equipment_value": { "type": ["number", "null"], "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "sideTeam": {
+      "type": "object",
+      "required": ["team_id", "display_name", "site_team_id", "identity_match_status", "rounds_won", "kills", "deaths", "damage_dealt", "average_equipment_value"],
+      "properties": {
+        "team_id": { "type": "string" },
+        "display_name": { "type": "string" },
+        "site_team_id": { "type": ["string", "integer", "null"] },
+        "identity_match_status": { "type": "string" },
+        "rounds_won": { "type": "integer", "minimum": 0 },
+        "kills": { "type": "integer", "minimum": 0 },
+        "deaths": { "type": "integer", "minimum": 0 },
+        "damage_dealt": { "type": "number", "minimum": 0 },
+        "average_equipment_value": { "type": ["number", "null"], "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "player": {
+      "type": "object",
+      "required": ["player_id", "steamid", "names_seen", "display_name", "sides_seen", "site_player_id", "identity_match_status", "rounds_played_from_decoder", "match_aggregate_from_decoder", "rounds"],
+      "properties": {
+        "player_id": { "type": "string" },
+        "steamid": { "type": "string" },
+        "names_seen": { "type": "array", "items": { "type": "string" } },
+        "display_name": { "type": ["string", "null"] },
+        "sides_seen": { "type": "array", "items": { "type": "string" } },
+        "site_player_id": { "type": ["string", "integer", "null"] },
+        "identity_match_status": { "type": "string" },
+        "rounds_played_from_decoder": { "type": ["integer", "null"], "minimum": 0 },
+        "match_aggregate_from_decoder": { "type": ["object", "null"], "additionalProperties": true },
+        "rounds": { "type": "array", "items": { "$ref": "#/$defs/playerRound" } }
+      },
+      "additionalProperties": true
+    },
+    "playerRound": {
+      "type": "object",
+      "required": ["round_number", "side", "stats"],
+      "properties": {
+        "round_number": { "type": "integer", "minimum": 1 },
+        "side": { "type": ["string", "null"] },
+        "stats": { "$ref": "#/$defs/statMap" }
+      },
+      "additionalProperties": true
+    },
+    "statMap": { "type": "object", "additionalProperties": { "type": ["number", "object", "string", "null"] } },
+    "round": {
+      "type": "object",
+      "required": ["round_number", "ticks", "duration_seconds_live", "result", "economy_by_side", "players", "timeline"],
+      "properties": {
+        "round_number": { "type": "integer", "minimum": 1 },
+        "ticks": { "type": "object", "properties": { "start": { "type": ["integer", "null"] }, "live_start": { "type": ["integer", "null"] }, "end": { "type": ["integer", "null"] } }, "additionalProperties": true },
+        "duration_seconds_live": { "type": ["number", "null"], "minimum": 0 },
+        "result": { "type": "object", "properties": { "winner_side": { "type": ["string", "null"] }, "winner_side_raw": { "type": ["string", "null"] }, "winner_value": { "type": ["integer", "null"] }, "reason": { "type": ["string", "integer", "null"] }, "is_knife_round": { "type": ["boolean", "null"] } }, "additionalProperties": true },
+        "economy_by_side": { "type": "array", "items": { "type": "object", "properties": { "side": { "type": ["string", "null"] }, "equipment_value": { "type": ["number", "null"] }, "buy_type": { "type": ["string", "null"] }, "player_count": { "type": ["integer", "null"] } }, "additionalProperties": true } },
+        "players": { "type": "array", "items": { "type": "object", "required": ["player_id", "steamid", "name", "side", "observation_status", "stats"], "additionalProperties": true } },
+        "timeline": { "type": "array", "items": { "$ref": "#/$defs/timelineEvent" } }
+      },
+      "additionalProperties": true
+    },
+    "timelineEvent": {
+      "type": "object",
+      "required": ["round_number", "type"],
+      "properties": {
+        "round_number": { "type": "integer", "minimum": 1 },
+        "type": { "enum": ["kill", "damage", "bomb", "grenade", "fire", "smoke", "blind"] },
+        "tick": { "type": ["integer", "null"] },
+        "end_tick": { "type": ["integer", "null"] },
+        "attacker_id": { "type": ["string", "null"] },
+        "victim_id": { "type": ["string", "null"] },
+        "assister_id": { "type": ["string", "null"] },
+        "player_id": { "type": ["string", "null"] },
+        "attacker_side": { "type": ["string", "null"] },
+        "victim_side": { "type": ["string", "null"] },
+        "headshot": { "type": ["boolean", "null"] },
+        "credits_player_kill_stat": { "type": "boolean" },
+        "elimination_kind": { "type": "string" },
+        "weapon": { "type": ["string", "null"] },
+        "damage_health": { "type": ["number", "null"] },
+        "damage_armor": { "type": ["number", "null"] },
+        "event": { "type": ["string", "null"] },
+        "bombsite": { "type": ["string", "integer", "null"] },
+        "utility": { "type": ["string", "null"] },
+        "trajectory_point_count": { "type": "integer", "minimum": 0 },
+        "start_position": { "$ref": "#/$defs/position" },
+        "end_position": { "$ref": "#/$defs/position" },
+        "position": { "$ref": "#/$defs/position" }
+      },
+      "additionalProperties": true
+    },
+    "position": {
+      "type": ["object", "null"],
+      "properties": { "x": { "type": ["number", "null"] }, "y": { "type": ["number", "null"] }, "z": { "type": ["number", "null"] } },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}
