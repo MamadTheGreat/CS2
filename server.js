@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +31,7 @@ const SHEET_TABS = {
   rounds: 'Rounds',
   lobby: 'Lobby',
   medals: 'Medals',
+  playerAccounts: 'PlayerAccounts',
 };
 
 const SHEET_HEADERS = {
@@ -58,6 +59,7 @@ const SHEET_HEADERS = {
   Rounds: ['id', 'matchId', 'roundNo', 'winnerId', 'createdAt'],
   Lobby: ['id', 'stateJson', 'updatedAt'],
   Medals: ['id', 'medalKey', 'scope', 'playerId', 'refId', 'refLabel', 'refDate', 'awardedAt', 'valueLabel'],
+  PlayerAccounts: ['playerId', 'username', 'passwordHash', 'updatedAt'],
 };
 
 const DEFAULT_TEAMS = [
@@ -355,6 +357,116 @@ function requireAdmin(pin) {
   if (!pin || String(pin) !== ADMIN_PIN) {
     throw createError('کد ادمین صحیح نیست.', 401);
   }
+}
+
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const PLAYER_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const authRateBuckets = new Map();
+
+function checkAuthRateLimit(req) {
+  const key = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
+  const now = Date.now();
+  const prev = (authRateBuckets.get(key) || []).filter((ts) => now - ts < 60_000);
+  if (prev.length >= 20) {
+    throw createError('تعداد تلاش‌های ورود بیش از حد مجاز است؛ چند لحظه بعد دوباره تلاش کنید.', 429);
+  }
+  prev.push(now);
+  authRateBuckets.set(key, prev);
+}
+
+function normalizeUsername(value) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001F\u007F<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+}
+
+function canonicalUsername(value) {
+  return normalizeUsername(value)
+    .replace(/\u064a/g, '\u06cc')
+    .replace(/\u0643/g, '\u06a9')
+    .toLowerCase();
+}
+
+function validateUsernameFormat(username) {
+  if (!username || username.length < 2 || username.length > 40 || !/^[\p{L}\p{N}._\-\s]{2,40}$/u.test(username)) {
+    throw createError('نام کاربری باید بین ۲ تا ۴۰ کاراکتر (حروف فارسی یا انگلیسی، عدد، فاصله، نقطه، _ یا -) باشد.', 400);
+  }
+}
+
+function hashPassword(password) {
+  const pw = String(password ?? '');
+  if (pw.length < 4 || pw.length > 128) {
+    throw createError('رمز عبور بازیکن باید بین ۴ تا ۱۲۸ کاراکتر باشد.', 400);
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pw, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!password || !storedHash || !String(storedHash).includes(':')) return false;
+  const [salt, hashHex] = String(storedHash).split(':');
+  if (!salt || !hashHex) return false;
+  try {
+    const expected = Buffer.from(hashHex, 'hex');
+    const derived = crypto.scryptSync(String(password), salt, expected.length);
+    return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
+  } catch {
+    return false;
+  }
+}
+
+function signPlayerToken(playerId) {
+  const now = Date.now();
+  const payload = base64Url(
+    JSON.stringify({
+      sub: String(playerId),
+      iat: now,
+      exp: now + PLAYER_TOKEN_TTL_MS,
+    })
+  );
+  const sig = base64Url(crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest());
+  return `${payload}.${sig}`;
+}
+
+function verifyPlayerToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [payloadB64, sigB64] = token.split('.');
+  if (!payloadB64 || !sigB64) return null;
+  try {
+    const expectedSig = base64Url(crypto.createHmac('sha256', SESSION_SECRET).update(payloadB64).digest());
+    const a = Buffer.from(sigB64, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const raw = Buffer.from(payloadB64.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed?.sub || !parsed?.exp || Number(parsed.exp) <= Date.now()) return null;
+    return String(parsed.sub);
+  } catch {
+    return null;
+  }
+}
+
+function sanitizePlayersWithAccounts(rawPlayers, rawAccounts) {
+  const accMap = new Map();
+  (Array.isArray(rawAccounts) ? rawAccounts : []).forEach((acc) => {
+    const pid = String(acc?.playerId || '');
+    const username = normalizeUsername(acc?.username);
+    const hasHash = Boolean(acc?.passwordHash);
+    if (pid && username && hasHash) {
+      accMap.set(pid, { username, hasAccount: true });
+    }
+  });
+  return (Array.isArray(rawPlayers) ? rawPlayers : []).map((p) => {
+    const info = accMap.get(String(p.id));
+    return {
+      ...p,
+      username: info?.username || '',
+      hasAccount: Boolean(info?.hasAccount),
+    };
+  });
 }
 
 function base64Url(input) {
@@ -1059,7 +1171,9 @@ async function getAppDataFromSheets(token) {
     tabValues[tabs[idx]] = vr.values || [];
   });
 
-  const players = parseSheetRows(tabValues[SHEET_TABS.players]);
+  const rawPlayers = parseSheetRows(tabValues[SHEET_TABS.players]);
+  const accountRows = parseSheetRows(tabValues[SHEET_TABS.playerAccounts]);
+  const players = sanitizePlayersWithAccounts(rawPlayers, accountRows);
   const rawTeams = parseSheetRows(tabValues[SHEET_TABS.teams]);
   const rawMaps = parseSheetRows(tabValues[SHEET_TABS.maps]).map((m) => ({
     ...m,
@@ -1144,47 +1258,224 @@ async function getAppDataFromSheets(token) {
   };
 }
 
+function resolveAccountMutation({ targetPlayerId, existingAccount, usernameInput, passwordInput, clearAccount }) {
+  if (clearAccount) {
+    return { action: 'delete' };
+  }
+  const hasUsername = usernameInput !== undefined;
+  const hasPassword = passwordInput !== undefined && String(passwordInput) !== '';
+  if (!hasUsername && !hasPassword) {
+    return { action: 'keep' };
+  }
+  const username = normalizeUsername(hasUsername ? usernameInput : existingAccount?.username || '');
+  if (!username) {
+    if (hasPassword) {
+      throw createError('برای تنظیم رمز عبور، نام کاربری را هم وارد کنید.', 400);
+    }
+    return { action: 'keep' };
+  }
+  validateUsernameFormat(username);
+  let passwordHash = existingAccount?.passwordHash || '';
+  if (hasPassword) {
+    passwordHash = hashPassword(passwordInput);
+  } else if (!passwordHash) {
+    throw createError('برای ساخت حساب ورود بازیکن، رمز عبور (حداقل ۴ کاراکتر) وارد کنید.', 400);
+  }
+  return {
+    action: 'upsert',
+    record: {
+      playerId: String(targetPlayerId),
+      username,
+      passwordHash,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
 async function savePlayerToSheet(token, item) {
   const name = clean(item.name, 60);
   const teamId = clean(item.teamId, 80);
   if (!name) throw createError('نام بازیکن را وارد کنید.', 400);
 
-  const res = await sheetsFetch(token, `/values/${encodeURIComponent('Players!A:E')}`);
-  const rows = res.values || [];
+  const batch = await sheetsFetch(
+    token,
+    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:D')}`
+  );
+  const rows = batch.valueRanges?.[0]?.values || [];
+  const rawAccRows = batch.valueRanges?.[1]?.values || [];
+  const accountObjs = parseSheetRows(rawAccRows);
   const now = new Date().toISOString();
 
-  if (item.id) {
+  let targetPlayerId = item.id ? clean(item.id, 80) : '';
+  let foundRowIndex = -1;
+  if (targetPlayerId) {
     for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]) === String(item.id)) {
-        const image = item.image ? await uploadImageToDrive(token, item.image) : rows[i][3] || '';
-        const createdAt = rows[i][4] || now;
-        const rowNum = i + 1;
-        await sheetsFetch(
-          token,
-          `/values/${encodeURIComponent(`Players!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`,
-          {
-            method: 'PUT',
-            body: JSON.stringify({
-              values: [[rows[i][0], name, teamId, image, createdAt]],
-            }),
-          }
-        );
-        return;
+      if (String(rows[i][0]) === targetPlayerId) {
+        foundRowIndex = i;
+        break;
       }
+    }
+    if (foundRowIndex < 0) {
+      targetPlayerId = '';
+    }
+  }
+  if (!targetPlayerId) {
+    targetPlayerId = uid();
+  }
+
+  const existingAcc = accountObjs.find((a) => String(a.playerId) === String(targetPlayerId)) || null;
+  const mutation = resolveAccountMutation({
+    targetPlayerId,
+    existingAccount: existingAcc,
+    usernameInput: item.username,
+    passwordInput: item.password,
+    clearAccount: Boolean(item.clearAccount),
+  });
+
+  if (mutation.action === 'upsert') {
+    const conflict = accountObjs.find(
+      (a) =>
+        String(a.playerId) !== String(targetPlayerId) &&
+        canonicalUsername(a.username) === canonicalUsername(mutation.record.username)
+    );
+    if (conflict) {
+      throw createError('این نام کاربری قبلاً برای بازیکن دیگری ثبت شده است.', 400);
     }
   }
 
-  const imageUrl = await uploadImageToDrive(token, item.image);
-  await sheetsFetch(
-    token,
-    `/values/${encodeURIComponent('Players!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        values: [[uid(), name, teamId, imageUrl, now]],
-      }),
+  if (foundRowIndex >= 0) {
+    const image = item.image ? await uploadImageToDrive(token, item.image) : rows[foundRowIndex][3] || '';
+    const createdAt = rows[foundRowIndex][4] || now;
+    const rowNum = foundRowIndex + 1;
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent(`Players!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          values: [[targetPlayerId, name, teamId, image, createdAt]],
+        }),
+      }
+    );
+  } else {
+    const imageUrl = await uploadImageToDrive(token, item.image);
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Players!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          values: [[targetPlayerId, name, teamId, imageUrl, now]],
+        }),
+      }
+    );
+  }
+
+  await applyPlayerAccountSheetMutation(token, rawAccRows, targetPlayerId, mutation);
+}
+
+async function applyPlayerAccountSheetMutation(token, rawAccRows, targetPlayerId, mutation) {
+  if (mutation.action === 'delete') {
+    const deleteIndices = [];
+    for (let i = 1; i < rawAccRows.length; i++) {
+      if (String(rawAccRows[i][0] || '') === String(targetPlayerId)) {
+        deleteIndices.push(i);
+      }
     }
+    if (deleteIndices.length) {
+      const meta = await getSpreadsheetMeta(token);
+      const accSheetId = (meta.sheets || []).find((s) => s.properties.title === SHEET_TABS.playerAccounts)?.properties?.sheetId;
+      if (accSheetId !== undefined) {
+        await sheetsFetch(token, ':batchUpdate', {
+          method: 'POST',
+          body: JSON.stringify({
+            requests: deleteIndices
+              .sort((a, b) => b - a)
+              .map((rowIndex) => ({
+                deleteDimension: {
+                  range: {
+                    sheetId: accSheetId,
+                    dimension: 'ROWS',
+                    startIndex: rowIndex,
+                    endIndex: rowIndex + 1,
+                  },
+                },
+              })),
+          }),
+        });
+      }
+    }
+  } else if (mutation.action === 'upsert') {
+    let accRowIndex = -1;
+    for (let i = 1; i < rawAccRows.length; i++) {
+      if (String(rawAccRows[i][0] || '') === String(targetPlayerId)) {
+        accRowIndex = i;
+        break;
+      }
+    }
+    const r = mutation.record;
+    if (accRowIndex >= 0) {
+      const rowNum = accRowIndex + 1;
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent(`PlayerAccounts!A${rowNum}:D${rowNum}`)}?valueInputOption=RAW`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            values: [[r.playerId, r.username, r.passwordHash, r.updatedAt]],
+          }),
+        }
+      );
+    } else {
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent('PlayerAccounts!A:D')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            values: [[r.playerId, r.username, r.passwordHash, r.updatedAt]],
+          }),
+        }
+      );
+    }
+  }
+}
+
+async function savePlayerAccountToSheet(token, item) {
+  const targetPlayerId = clean(item?.playerId, 80);
+  if (!targetPlayerId) throw createError('بازیکن را انتخاب کنید.', 400);
+
+  const batch = await sheetsFetch(
+    token,
+    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:D')}`
   );
+  const playerRows = batch.valueRanges?.[0]?.values || [];
+  const rawAccRows = batch.valueRanges?.[1]?.values || [];
+  const playerExists = playerRows.slice(1).some((r) => String(r[0] || '') === targetPlayerId);
+  if (!playerExists) throw createError('بازیکن مورد نظر یافت نشد.', 404);
+
+  const accountObjs = parseSheetRows(rawAccRows);
+  const existingAcc = accountObjs.find((a) => String(a.playerId) === targetPlayerId) || null;
+  const mutation = resolveAccountMutation({
+    targetPlayerId,
+    existingAccount: existingAcc,
+    usernameInput: item.username,
+    passwordInput: item.password,
+    clearAccount: Boolean(item.clearAccount),
+  });
+
+  if (mutation.action === 'upsert') {
+    const conflict = accountObjs.find(
+      (a) =>
+        String(a.playerId) !== targetPlayerId &&
+        canonicalUsername(a.username) === canonicalUsername(mutation.record.username)
+    );
+    if (conflict) {
+      throw createError('این نام کاربری قبلاً برای بازیکن دیگری ثبت شده است.', 400);
+    }
+  }
+
+  await applyPlayerAccountSheetMutation(token, rawAccRows, targetPlayerId, mutation);
 }
 
 async function syncScopesToMedalsSheet(token, scopeRefs) {
@@ -1664,6 +1955,37 @@ async function deleteFromSheet(token, key, targetId) {
       });
     }
   }
+
+  if (key === 'players' && sheetMap.has(SHEET_TABS.playerAccounts)) {
+    const accSheetId = sheetMap.get(SHEET_TABS.playerAccounts);
+    const aRes = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:A')}`);
+    const aRows = aRes.values || [];
+    const accIndices = [];
+    for (let i = 1; i < aRows.length; i++) {
+      if (String(aRows[i][0] || '') === String(targetId)) {
+        accIndices.push(i);
+      }
+    }
+    if (accIndices.length) {
+      await sheetsFetch(token, ':batchUpdate', {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: accIndices
+            .sort((a, b) => b - a)
+            .map((rowIndex) => ({
+              deleteDimension: {
+                range: {
+                  sheetId: accSheetId,
+                  dimension: 'ROWS',
+                  startIndex: rowIndex,
+                  endIndex: rowIndex + 1,
+                },
+              },
+            })),
+        }),
+      });
+    }
+  }
 }
 
 async function saveLobbyToSheet(token, action) {
@@ -1716,6 +2038,7 @@ async function saveLobbyToSheet(token, action) {
 
 const memoryStore = {
   players: [],
+  playerAccounts: [],
   teams: DEFAULT_TEAMS.map((t) => ({ ...t, createdAt: new Date().toISOString() })),
   maps: DEFAULT_MAPS.map((m) => ({ ...m, createdAt: new Date().toISOString() })),
   categories: [],
@@ -1745,7 +2068,7 @@ function syncMedalsInMemory(scopeRefs) {
 
 function getMemoryAppData() {
   return {
-    players: memoryStore.players,
+    players: sanitizePlayersWithAccounts(memoryStore.players, memoryStore.playerAccounts),
     teams: memoryStore.teams,
     maps: memoryStore.maps,
     categories: memoryStore.categories,
@@ -1793,22 +2116,95 @@ function savePlayerInMemory(item) {
   const name = clean(item.name, 60);
   const teamId = clean(item.teamId, 80);
   if (!name) throw createError('نام بازیکن را وارد کنید.', 400);
-  if (item.id) {
-    const existing = memoryStore.players.find((p) => String(p.id) === String(item.id));
-    if (existing) {
-      existing.name = name;
-      existing.teamId = teamId;
-      if (item.image) existing.image = validateImageDataUrl(item.image);
-      return;
+
+  const existing = item.id ? memoryStore.players.find((p) => String(p.id) === String(item.id)) : null;
+  const targetPlayerId = existing ? String(existing.id) : uid();
+  const existingAcc = memoryStore.playerAccounts.find((a) => String(a.playerId) === targetPlayerId) || null;
+  const mutation = resolveAccountMutation({
+    targetPlayerId,
+    existingAccount: existingAcc,
+    usernameInput: item.username,
+    passwordInput: item.password,
+    clearAccount: Boolean(item.clearAccount),
+  });
+
+  if (mutation.action === 'upsert') {
+    const conflict = memoryStore.playerAccounts.find(
+      (a) =>
+        String(a.playerId) !== targetPlayerId &&
+        canonicalUsername(a.username) === canonicalUsername(mutation.record.username)
+    );
+    if (conflict) {
+      throw createError('این نام کاربری قبلاً برای بازیکن دیگری ثبت شده است.', 400);
     }
   }
-  memoryStore.players.push({
-    id: uid(),
-    name,
-    teamId,
-    image: validateImageDataUrl(item.image),
-    createdAt: new Date().toISOString(),
+
+  if (existing) {
+    existing.name = name;
+    existing.teamId = teamId;
+    if (item.image) existing.image = validateImageDataUrl(item.image);
+  } else {
+    memoryStore.players.push({
+      id: targetPlayerId,
+      name,
+      teamId,
+      image: validateImageDataUrl(item.image),
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  if (mutation.action === 'delete') {
+    memoryStore.playerAccounts = memoryStore.playerAccounts.filter(
+      (a) => String(a.playerId) !== targetPlayerId
+    );
+  } else if (mutation.action === 'upsert') {
+    const idx = memoryStore.playerAccounts.findIndex((a) => String(a.playerId) === targetPlayerId);
+    if (idx >= 0) {
+      memoryStore.playerAccounts[idx] = mutation.record;
+    } else {
+      memoryStore.playerAccounts.push(mutation.record);
+    }
+  }
+}
+
+function savePlayerAccountInMemory(item) {
+  const targetPlayerId = clean(item?.playerId, 80);
+  if (!targetPlayerId) throw createError('بازیکن را انتخاب کنید.', 400);
+  const existingPlayer = memoryStore.players.find((p) => String(p.id) === targetPlayerId);
+  if (!existingPlayer) throw createError('بازیکن مورد نظر یافت نشد.', 404);
+
+  const existingAcc = memoryStore.playerAccounts.find((a) => String(a.playerId) === targetPlayerId) || null;
+  const mutation = resolveAccountMutation({
+    targetPlayerId,
+    existingAccount: existingAcc,
+    usernameInput: item.username,
+    passwordInput: item.password,
+    clearAccount: Boolean(item.clearAccount),
   });
+
+  if (mutation.action === 'upsert') {
+    const conflict = memoryStore.playerAccounts.find(
+      (a) =>
+        String(a.playerId) !== targetPlayerId &&
+        canonicalUsername(a.username) === canonicalUsername(mutation.record.username)
+    );
+    if (conflict) {
+      throw createError('این نام کاربری قبلاً برای بازیکن دیگری ثبت شده است.', 400);
+    }
+  }
+
+  if (mutation.action === 'delete') {
+    memoryStore.playerAccounts = memoryStore.playerAccounts.filter(
+      (a) => String(a.playerId) !== targetPlayerId
+    );
+  } else if (mutation.action === 'upsert') {
+    const idx = memoryStore.playerAccounts.findIndex((a) => String(a.playerId) === targetPlayerId);
+    if (idx >= 0) {
+      memoryStore.playerAccounts[idx] = mutation.record;
+    } else {
+      memoryStore.playerAccounts.push(mutation.record);
+    }
+  }
 }
 
 function saveMatchInMemory(m) {
@@ -1909,7 +2305,9 @@ app.get('/api/data', async (req, res, next) => {
   try {
     const token = await getServiceAccessToken();
     if (token) {
-      res.json(await getAppDataFromSheets(token));
+      const data = await getAppDataFromSheets(token);
+      setAppDataSnapshot(data);
+      res.json(data);
     } else {
       res.json(getMemoryAppData());
     }
@@ -1929,7 +2327,7 @@ app.post('/api/save', async (req, res, next) => {
     requireAdmin(payload.pin);
     const type = payload.type;
     const item = payload.item || {};
-    if (!['players', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
+    if (!['players', 'playerAccount', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
       throw createError('نوع اطلاعات نامعتبر است.', 400);
     }
 
@@ -1941,6 +2339,8 @@ app.post('/api/save', async (req, res, next) => {
       }
       if (type === 'players') {
         await savePlayerToSheet(token, item);
+      } else if (type === 'playerAccount') {
+        await savePlayerAccountToSheet(token, item);
       } else if (type === 'categories') {
         await saveCategoryToSheet(token, item);
       } else if (type === 'teams') {
@@ -1970,9 +2370,11 @@ app.post('/api/save', async (req, res, next) => {
       } else if (type === 'matches') {
         await saveMatchToSheet(token, item);
       }
+      invalidateAiCache();
       res.json(await getAppDataFromSheets(token));
     } else {
       if (type === 'players') savePlayerInMemory(item);
+      else if (type === 'playerAccount') savePlayerAccountInMemory(item);
       else if (type === 'categories') saveCategoryInMemory(item);
       else if (type === 'teams') {
         memoryStore.teams.push({
@@ -1993,6 +2395,7 @@ app.post('/api/save', async (req, res, next) => {
       } else if (type === 'matches') {
         saveMatchInMemory(item);
       }
+      invalidateAiCache();
       res.json(getMemoryAppData());
     }
   } catch (err) {
@@ -2012,6 +2415,7 @@ app.post('/api/delete', async (req, res, next) => {
     const token = await getServiceAccessToken();
     if (token) {
       await deleteFromSheet(token, key, payload.id);
+      invalidateAiCache();
       res.json(await getAppDataFromSheets(token));
     } else {
       const deletedMatch = key === 'matches' ? memoryStore.matches.find((m) => String(m.id) === String(payload.id)) : null;
@@ -2032,7 +2436,11 @@ app.post('/api/delete', async (req, res, next) => {
       }
       if (key === 'players') {
         memoryStore.medals = memoryStore.medals.filter((m) => String(m.playerId) !== String(payload.id));
+        memoryStore.playerAccounts = memoryStore.playerAccounts.filter(
+          (a) => String(a.playerId) !== String(payload.id)
+        );
       }
+      invalidateAiCache();
       res.json(getMemoryAppData());
     }
   } catch (err) {
@@ -2247,6 +2655,981 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
       team1Players: (Array.isArray(parsed.team1Players) ? parsed.team1Players : []).map(sanitizePlayer).filter((p) => p.name || p.kills || p.deaths || p.assists || p.damage || p.adr || p.ef || p.ud || p.mvp || p.hs),
       team2Players: (Array.isArray(parsed.team2Players) ? parsed.team2Players : []).map(sanitizePlayer).filter((p) => p.name || p.kills || p.deaths || p.assists || p.damage || p.adr || p.ef || p.ud || p.mvp || p.hs),
       warnings: Array.isArray(parsed.warnings) ? parsed.warnings.map((w) => clean(w, 220)).filter(Boolean) : [],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const aiCache = new Map();
+const aiInFlight = new Map();
+const aiRateBuckets = new Map();
+let appDataSnapshot = null;
+let appDataSnapshotAt = 0;
+
+function setAppDataSnapshot(data) {
+  appDataSnapshot = data;
+  appDataSnapshotAt = Date.now();
+}
+
+function invalidateAiCache() {
+  aiCache.clear();
+  appDataSnapshot = null;
+  appDataSnapshotAt = 0;
+}
+
+function checkAiRateLimit(req) {
+  const key = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
+  const now = Date.now();
+  const prev = (aiRateBuckets.get(key) || []).filter((ts) => now - ts < 60_000);
+  if (prev.length >= 24) {
+    throw createError('تعداد درخواست‌های تحلیل هوشمند در دقیقه زیاد بوده است؛ چند ثانیه دیگر دوباره تلاش کنید.', 429);
+  }
+  prev.push(now);
+  aiRateBuckets.set(key, prev);
+}
+
+function getGeminiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw createError('کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است.', 503);
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+function isRetryableGeminiError(err) {
+  const msg = String(err?.message || '');
+  const status = Number(err?.status || err?.code || 0);
+  return (
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    /UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|quota|rate limit|timeout|timed out|ECONNRESET|ETIMEDOUT/i.test(msg)
+  );
+}
+
+function mapGeminiError(err) {
+  const msg = String(err?.message || '');
+  const status = Number(err?.status || err?.code || 0);
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
+    return createError('سهمیه موقت هوش مصنوعی پر شده است؛ لطفاً چند لحظه بعد دوباره امتحان کنید.', 429);
+  }
+  if (status === 503 || /UNAVAILABLE|high demand|overloaded|timed out|timeout/i.test(msg)) {
+    return createError('سرویس هوش مصنوعی موقتاً شلوغ است یا پاسخ با تاخیر مواجه شد؛ چند لحظه بعد دوباره تلاش کنید.', 503);
+  }
+  if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
+    return createError('کلید API هوش مصنوعی معتبر نیست یا دسترسی ندارد؛ تنظیمات Secrets را بررسی کنید.', 403);
+  }
+  return createError('خطا در دریافت پاسخ از سرویس هوش مصنوعی؛ لطفاً دوباره تلاش کنید.', status >= 400 && status < 600 ? status : 502);
+}
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(createError(label || 'Request timed out', 503));
+    }, ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+async function loadCurrentAppData() {
+  const token = await getServiceAccessToken();
+  if (!token) return getMemoryAppData();
+  if (appDataSnapshot && Date.now() - appDataSnapshotAt < 60_000) {
+    return appDataSnapshot;
+  }
+  const fresh = await getAppDataFromSheets(token);
+  setAppDataSnapshot(fresh);
+  return fresh;
+}
+
+function matchMatchesScope(match, categoryId, mapId, dataMaps) {
+  if (categoryId === '__none__' && match.categoryId) return false;
+  if (categoryId && categoryId !== '__none__' && String(match.categoryId || '') !== String(categoryId)) return false;
+  if (mapId) {
+    const mapObj = (dataMaps || []).find((m) => String(m.id) === String(mapId));
+    const targetName = mapObj?.name || '';
+    if (String(match.mapId) !== String(mapId) && (!targetName || match.mapName !== targetName)) return false;
+  }
+  return true;
+}
+
+function computePlayerTacticalProfile(data, playerId, categoryId = '', mapId = '') {
+  const player = (data.players || []).find((p) => String(p.id) === String(playerId));
+  if (!player) throw createError('بازیکن مورد نظر یافت نشد.', 404);
+
+  const scopedMatches = (data.matches || []).filter((m) => matchMatchesScope(m, categoryId, mapId, data.maps));
+  const playerTeam = (data.teams || []).find((t) => String(t.id) === String(player.teamId));
+
+  let games = 0, wins = 0, kills = 0, deaths = 0, assists = 0, damage = 0, adrSum = 0, hsSum = 0, ef = 0, ud = 0, mvp = 0, scoreSum = 0;
+  const recentGames = [];
+  const byMap = new Map();
+
+  let lobbyGames = 0, lobbyKills = 0, lobbyDeaths = 0, lobbyAssists = 0, lobbyDamage = 0, lobbyAdrSum = 0, lobbyHsSum = 0, lobbyEf = 0, lobbyUd = 0, lobbyScoreSum = 0;
+
+  scopedMatches.forEach((m) => {
+    const stats = Array.isArray(m.stats) ? m.stats : [];
+    stats.forEach((s) => {
+      if (!s || !s.playerId) return;
+      const gScore = scoreForMatchServer(s);
+      lobbyGames += 1;
+      lobbyKills += num(s.kills);
+      lobbyDeaths += num(s.deaths);
+      lobbyAssists += num(s.assists);
+      lobbyDamage += num(s.damage);
+      lobbyAdrSum += num(s.adr);
+      lobbyHsSum += Math.min(100, num(s.hs));
+      lobbyEf += num(s.ef);
+      lobbyUd += num(s.ud);
+      lobbyScoreSum += gScore;
+
+      if (String(s.playerId) !== String(player.id)) return;
+      games += 1;
+      const won = m.winnerId && String(m.winnerId) === String(s.teamId);
+      if (won) wins += 1;
+      const gKills = num(s.kills);
+      const gDeaths = num(s.deaths);
+      const gAssists = num(s.assists);
+      const gHs = Math.min(100, num(s.hs));
+      const gDmg = num(s.damage);
+      const gAdr = num(s.adr);
+      const gEf = num(s.ef);
+      const gUd = num(s.ud);
+      const gMvp = mvpVal(s.mvp);
+
+      kills += gKills;
+      deaths += gDeaths;
+      assists += gAssists;
+      hsSum += gHs;
+      damage += gDmg;
+      adrSum += gAdr;
+      ef += gEf;
+      ud += gUd;
+      mvp += gMvp;
+      scoreSum += gScore;
+
+      const mLabel = clean(m.mapName, 40) || 'Unknown';
+      const mapCur = byMap.get(mLabel) || { mapName: mLabel, games: 0, wins: 0, kills: 0, deaths: 0, adrSum: 0, scoreSum: 0 };
+      mapCur.games += 1;
+      if (won) mapCur.wins += 1;
+      mapCur.kills += gKills;
+      mapCur.deaths += gDeaths;
+      mapCur.adrSum += gAdr;
+      mapCur.scoreSum += gScore;
+      byMap.set(mLabel, mapCur);
+
+      recentGames.push({
+        date: String(m.date || '').slice(0, 10),
+        mapName: mLabel,
+        scoreline: `${num(m.score1)}:${num(m.score2)}`,
+        won: Boolean(won),
+        kills: gKills,
+        deaths: gDeaths,
+        assists: gAssists,
+        hsPct: Math.round(gHs),
+        adr: Math.round(gAdr * 10) / 10,
+        ef: gEf,
+        ud: gUd,
+        mvp: gMvp,
+        rating: gScore,
+      });
+    });
+  });
+
+  if (!games) {
+    throw createError('برای این بازیکن در فیلتر انتخاب‌شده مسابقه‌ای ثبت نشده است؛ برای تحلیل تاکتیکی حداقل یک بازی لازم است.', 400);
+  }
+
+  const kd = Math.round((deaths > 0 ? kills / deaths : kills) * 100) / 100;
+  const avgScore = Math.round((scoreSum / games) * 10) / 10;
+  const adrAvg = Math.round((adrSum / games) * 10) / 10;
+  const hsPct = Math.round(hsSum / games);
+  const winRate = Math.round((wins / games) * 100);
+  const efPerGame = Math.round((ef / games) * 10) / 10;
+  const udPerGame = Math.round((ud / games) * 10) / 10;
+  const assistsPerGame = Math.round((assists / games) * 10) / 10;
+
+  const lobbyAverages = lobbyGames ? {
+    avgScore: Math.round((lobbyScoreSum / lobbyGames) * 10) / 10,
+    kd: Math.round((lobbyDeaths > 0 ? lobbyKills / lobbyDeaths : lobbyKills) * 100) / 100,
+    adrAvg: Math.round((lobbyAdrSum / lobbyGames) * 10) / 10,
+    hsPct: Math.round(lobbyHsSum / lobbyGames),
+    efPerGame: Math.round((lobbyEf / lobbyGames) * 10) / 10,
+    udPerGame: Math.round((lobbyUd / lobbyGames) * 10) / 10,
+    assistsPerGame: Math.round((lobbyAssists / lobbyGames) * 10) / 10,
+  } : null;
+
+  const mapBreakdown = Array.from(byMap.values())
+    .map((m) => ({
+      mapName: m.mapName,
+      games: m.games,
+      winRate: Math.round((m.wins / m.games) * 100),
+      kd: Math.round((m.deaths > 0 ? m.kills / m.deaths : m.kills) * 100) / 100,
+      adrAvg: Math.round((m.adrSum / m.games) * 10) / 10,
+      avgScore: Math.round((m.scoreSum / m.games) * 10) / 10,
+    }))
+    .sort((a, b) => b.avgScore - a.avgScore || b.games - a.games);
+
+  const catObj = categoryId && categoryId !== '__none__'
+    ? (data.categories || []).find((c) => String(c.id) === String(categoryId))
+    : null;
+  const mapObj = mapId ? (data.maps || []).find((m) => String(m.id) === String(mapId)) : null;
+  const scopeParts = [
+    categoryId === '__none__' ? 'بازی‌های بدون دسته' : (catObj ? `دسته: ${catObj.name}` : 'کل دسته‌ها'),
+    mapObj ? `مپ: ${mapObj.name}` : 'همه مپ‌ها',
+  ];
+
+  return {
+    player: {
+      id: String(player.id),
+      name: clean(player.name, 60),
+      teamName: clean(playerTeam?.name || '', 60) || 'بدون تیم پایه',
+    },
+    scopeLabel: scopeParts.join(' · '),
+    statsSummary: {
+      games,
+      wins,
+      winRate,
+      avgScore,
+      kd,
+      hsPct,
+      adrAvg,
+      assists,
+      assistsPerGame,
+      damage,
+      ef,
+      efPerGame,
+      ud,
+      udPerGame,
+      mvp,
+    },
+    lobbyAverages,
+    mapBreakdown,
+    recentGames: recentGames.slice(-5),
+  };
+}
+
+async function loadPlayerAccountsForAuth() {
+  const token = await getServiceAccessToken();
+  if (!token) return memoryStore.playerAccounts;
+  if (!sheetsBootstrapped) {
+    await ensureTabsAndSetup(token);
+    sheetsBootstrapped = true;
+  }
+  const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:D')}`);
+  return parseSheetRows(res.values || []);
+}
+
+async function requirePlayerAuth(req) {
+  const authHeader = String(req.headers?.authorization || '');
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const playerId = verifyPlayerToken(bearer);
+  if (!playerId) {
+    throw createError('برای دسترسی به بخش‌های هوش مصنوعی، ابتدا وارد حساب کاربری بازیکن خود شوید.', 401);
+  }
+  const data = await loadCurrentAppData();
+  const player = (data.players || []).find((p) => String(p.id) === String(playerId) && p.hasAccount);
+  if (!player) {
+    throw createError('نشست کاربری معتبر نیست یا حساب بازیکن غیرفعال شده است؛ لطفاً دوباره وارد شوید.', 401);
+  }
+  return {
+    player,
+    data,
+  };
+}
+
+app.post('/api/player/login', async (req, res, next) => {
+  try {
+    checkAuthRateLimit(req);
+    const username = canonicalUsername(req.body?.username);
+    const password = String(req.body?.password ?? '');
+    if (!username || !password) {
+      throw createError('نام کاربری و رمز عبور را وارد کنید.', 400);
+    }
+
+    const accounts = await loadPlayerAccountsForAuth();
+    const matched = (accounts || []).find(
+      (a) => canonicalUsername(a.username) === username
+    );
+    if (!matched || !verifyPassword(password, matched.passwordHash)) {
+      throw createError('نام کاربری یا رمز عبور اشتباه است.', 401);
+    }
+
+    const data = await loadCurrentAppData();
+    const player = (data.players || []).find(
+      (p) => String(p.id) === String(matched.playerId) && p.hasAccount
+    );
+    if (!player) {
+      throw createError('حساب کاربری این بازیکن یافت نشد.', 401);
+    }
+
+    const token = signPlayerToken(player.id);
+    res.json({
+      token,
+      player: {
+        id: String(player.id),
+        name: clean(player.name, 60),
+        teamId: String(player.teamId || ''),
+        image: String(player.image || ''),
+        username: matched.username,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/player/me', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    res.json({
+      player: {
+        id: String(auth.player.id),
+        name: clean(auth.player.name, 60),
+        teamId: String(auth.player.teamId || ''),
+        image: String(auth.player.image || ''),
+        username: auth.player.username || '',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/ai/player-analysis', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    checkAiRateLimit(req);
+    const payload = req.body || {};
+    const playerId = clean(payload.playerId, 80);
+    const categoryId = clean(payload.categoryId, 80);
+    const mapId = clean(payload.mapId, 80);
+    const force = Boolean(payload.force);
+    if (!playerId) throw createError('شناسه بازیکن الزامی است.', 400);
+
+    const cacheKey = `analysis:${playerId}:${categoryId}:${mapId}`;
+    if (!force && aiCache.has(cacheKey)) {
+      return res.json({ ...aiCache.get(cacheKey), cached: true });
+    }
+
+    if (!force && aiInFlight.has(cacheKey)) {
+      const sharedResult = await aiInFlight.get(cacheKey);
+      return res.json({ ...sharedResult, cached: true });
+    }
+
+    const workPromise = (async () => {
+      const data = auth.data || (await loadCurrentAppData());
+      const profile = computePlayerTacticalProfile(data, playerId, categoryId, mapId);
+      const compactProfile = {
+        ...profile,
+        mapBreakdown: (profile.mapBreakdown || []).slice(0, 5),
+        recentGames: (profile.recentGames || []).slice(-3),
+      };
+      const ai = getGeminiClient();
+
+      const promptText = [
+        'CS2 tactical coach analysis in concise, serious, quantitative Persian (فارسی رسمی و فنی CS2). No emojis or fluff.',
+        'Compare player metrics directly with lobbyAverages, assign best 5v5 primaryRole and secondaryRole, and keep each bullet crisp (8-14 words) with exact numbers.',
+        `Context: ${JSON.stringify(compactProfile)}`,
+      ].join('\n');
+
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          primaryRole: { type: Type.STRING, description: 'Main CS2 role + short Persian label, e.g. Entry Fragger (تهاجمی خط مقدم)' },
+          secondaryRole: { type: Type.STRING, description: 'Backup CS2 role for team balancing' },
+          roleFitScore: { type: Type.INTEGER, description: 'Role fit percentage 55-99' },
+          playstyleTitle: { type: Type.STRING, description: 'Short 3-5 word Persian tactical classification' },
+          roleSummary: { type: Type.STRING, description: '2 short Persian sentences tying role to stats vs lobby' },
+          statisticalBenchmarks: { type: Type.ARRAY, items: { type: Type.STRING }, description: '3 short numeric Persian comparisons vs lobby' },
+          strengths: { type: Type.ARRAY, items: { type: Type.STRING }, description: '3 short statistical strengths in Persian' },
+          improvements: { type: Type.ARRAY, items: { type: Type.STRING }, description: '3 short measurable tactical gaps in Persian' },
+          drillPlan: { type: Type.ARRAY, items: { type: Type.STRING }, description: '3 short CS2 training/execution actions in Persian' },
+          bestMapNote: { type: Type.STRING, description: '1-2 short Persian sentences on map performance' },
+        },
+        required: [
+          'primaryRole',
+          'secondaryRole',
+          'roleFitScore',
+          'playstyleTitle',
+          'roleSummary',
+          'statisticalBenchmarks',
+          'strengths',
+          'improvements',
+          'drillPlan',
+          'bestMapNote',
+        ],
+      };
+
+      const attempts = [
+        { model: 'gemini-3.5-flash-lite', timeoutMs: 8500, delayMs: 0, useLowThinking: false },
+        { model: 'gemini-4-hydrogen', timeoutMs: 9500, delayMs: 250, useLowThinking: true },
+        { model: 'gemini-3.5-flash-lite', timeoutMs: 9500, delayMs: 700, useLowThinking: false },
+      ];
+
+      let response = null;
+      let lastErr = null;
+      for (const att of attempts) {
+        if (att.delayMs) {
+          await new Promise((r) => setTimeout(r, att.delayMs));
+        }
+        try {
+          const cfg = {
+            systemInstruction:
+              'You are a serious CS2 esports tactical analyst. Output concise valid JSON matching the schema in crisp, technical Persian.',
+            responseMimeType: 'application/json',
+            responseSchema,
+          };
+          if (att.useLowThinking) {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          }
+          response = await withTimeout(
+            ai.models.generateContent({
+              model: att.model,
+              contents: [{ text: promptText }],
+              config: cfg,
+            }),
+            att.timeoutMs,
+            'Gemini request timed out'
+          );
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (!isRetryableGeminiError(err)) {
+            throw mapGeminiError(err);
+          }
+        }
+      }
+
+      if (!response) {
+        throw mapGeminiError(lastErr);
+      }
+
+      const parsed = safeJson(typeof response?.text === 'string' ? response.text : '', null);
+      if (!parsed || typeof parsed !== 'object' || !parsed.primaryRole) {
+        throw createError('تولید تحلیل هوشمند بازیکن ناموفق بود؛ لطفاً دوباره تلاش کنید.', 502);
+      }
+
+      const result = {
+        cached: false,
+        generatedAt: new Date().toISOString(),
+        playerId: profile.player.id,
+        playerName: profile.player.name,
+        scopeLabel: profile.scopeLabel,
+        statsSummary: profile.statsSummary,
+        lobbyAverages: profile.lobbyAverages,
+        analysis: {
+          primaryRole: clean(parsed.primaryRole, 80),
+          secondaryRole: clean(parsed.secondaryRole, 80),
+          roleFitScore: Math.max(50, Math.min(99, Math.round(num(parsed.roleFitScore) || 78))),
+          playstyleTitle: clean(parsed.playstyleTitle, 90),
+          roleSummary: clean(parsed.roleSummary, 420),
+          statisticalBenchmarks: (Array.isArray(parsed.statisticalBenchmarks) ? parsed.statisticalBenchmarks : []).map((x) => clean(x, 220)).filter(Boolean).slice(0, 4),
+          strengths: (Array.isArray(parsed.strengths) ? parsed.strengths : []).map((x) => clean(x, 220)).filter(Boolean).slice(0, 4),
+          improvements: (Array.isArray(parsed.improvements) ? parsed.improvements : []).map((x) => clean(x, 220)).filter(Boolean).slice(0, 4),
+          drillPlan: (Array.isArray(parsed.drillPlan) ? parsed.drillPlan : []).map((x) => clean(x, 220)).filter(Boolean).slice(0, 4),
+          bestMapNote: clean(parsed.bestMapNote, 320),
+        },
+      };
+
+      aiCache.set(cacheKey, result);
+      return result;
+    })();
+
+    aiInFlight.set(cacheKey, workPromise);
+    try {
+      const result = await workPromise;
+      res.json(result);
+    } finally {
+      aiInFlight.delete(cacheKey);
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+function formatFaDateServer(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return String(dateStr).slice(0, 10);
+  try {
+    return d.toLocaleDateString('fa-IR');
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function buildChatbotSiteContext(data, authPlayer) {
+  const teams = Array.isArray(data.teams) ? data.teams : [];
+  const maps = Array.isArray(data.maps) ? data.maps : [];
+  const categories = Array.isArray(data.categories) ? data.categories : [];
+  const players = Array.isArray(data.players) ? data.players : [];
+  const matches = Array.isArray(data.matches) ? data.matches : [];
+  const rounds = Array.isArray(data.rounds) ? data.rounds : [];
+  const medals = Array.isArray(data.medals) ? data.medals : [];
+
+  const teamNameById = new Map(teams.map((t) => [String(t.id), clean(t.name, 60)]));
+  const catNameById = new Map(categories.map((c) => [String(c.id), clean(c.name, 80)]));
+  const playerById = new Map(players.map((p) => [String(p.id), p]));
+
+  const resolveTeamName = (tid, fallback = '') =>
+    teamNameById.get(String(tid || '')) || clean(fallback, 60) || (tid ? String(tid) : '—');
+  const resolvePlayerName = (pid) =>
+    clean(playerById.get(String(pid || ''))?.name || '', 60) || String(pid || 'ناشناس');
+
+  const careerMap = new Map();
+  players.forEach((p) => {
+    careerMap.set(String(p.id), {
+      playerId: String(p.id),
+      name: clean(p.name, 60),
+      defaultTeam: p.teamId ? resolveTeamName(p.teamId) : 'بدون تیم',
+      games: 0,
+      wins: 0,
+      kills: 0,
+      deaths: 0,
+      assists: 0,
+      damage: 0,
+      adrSum: 0,
+      hsSum: 0,
+      ef: 0,
+      ud: 0,
+      mvp: 0,
+      ratingSum: 0,
+    });
+  });
+
+  const roundCountsByMatch = new Map();
+  rounds.forEach((r) => {
+    const mid = String(r?.matchId || '');
+    const wid = String(r?.winnerId || '');
+    if (!mid || !wid) return;
+    const entry = roundCountsByMatch.get(mid) || {};
+    entry[wid] = (entry[wid] || 0) + 1;
+    roundCountsByMatch.set(mid, entry);
+  });
+
+  const myMapAgg = new Map();
+  const myMatches = [];
+
+  const compactMatchesAll = matches.map((m, idx) => {
+    const stats = Array.isArray(m.stats) ? m.stats : [];
+    const catName = m.categoryId ? catNameById.get(String(m.categoryId)) || String(m.categoryId) : 'بدون دسته';
+    const t1Name = resolveTeamName(m.team1Id, m.team1Name);
+    const t2Name = resolveTeamName(m.team2Id, m.team2Name);
+    const wName = m.winnerId ? resolveTeamName(m.winnerId) : 'مساوی / نامشخص';
+    const dateISO = String(m.date || '').slice(0, 10);
+    const dateFa = formatFaDateServer(m.date);
+    const rMap = roundCountsByMatch.get(String(m.id)) || {};
+
+    const lineItems = stats
+      .filter((s) => s && s.playerId)
+      .map((s) => {
+        const pid = String(s.playerId);
+        const k = num(s.kills);
+        const d = num(s.deaths);
+        const a = num(s.assists);
+        const hs = Math.round(Math.min(100, num(s.hs)));
+        const dmg = num(s.damage);
+        const adr = Math.round(num(s.adr) * 10) / 10;
+        const ef = num(s.ef);
+        const ud = num(s.ud);
+        const mvp = mvpVal(s.mvp);
+        const rating = scoreForMatchServer(s);
+        const won = Boolean(m.winnerId && String(m.winnerId) === String(s.teamId));
+
+        if (!careerMap.has(pid)) {
+          careerMap.set(pid, {
+            playerId: pid,
+            name: resolvePlayerName(pid),
+            defaultTeam: 'نامشخص',
+            games: 0,
+            wins: 0,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            damage: 0,
+            adrSum: 0,
+            hsSum: 0,
+            ef: 0,
+            ud: 0,
+            mvp: 0,
+            ratingSum: 0,
+          });
+        }
+        const c = careerMap.get(pid);
+        c.games += 1;
+        if (won) c.wins += 1;
+        c.kills += k;
+        c.deaths += d;
+        c.assists += a;
+        c.damage += dmg;
+        c.adrSum += adr;
+        c.hsSum += hs;
+        c.ef += ef;
+        c.ud += ud;
+        c.mvp += mvp;
+        c.ratingSum += rating;
+
+        if (pid === String(authPlayer.id)) {
+          const mapLabel = clean(m.mapName, 40) || 'Unknown';
+          const mc = myMapAgg.get(mapLabel) || { map: mapLabel, games: 0, wins: 0, k: 0, d: 0, a: 0, ratingSum: 0 };
+          mc.games += 1;
+          if (won) mc.wins += 1;
+          mc.k += k;
+          mc.d += d;
+          mc.a += a;
+          mc.ratingSum += rating;
+          myMapAgg.set(mapLabel, mc);
+
+          myMatches.push({
+            matchNo: idx + 1,
+            matchId: String(m.id),
+            dateISO,
+            dateFa,
+            category: catName,
+            map: mapLabel,
+            scoreline: `${num(m.score1)}:${num(m.score2)}`,
+            myTeam: resolveTeamName(s.teamId),
+            won,
+            k,
+            d,
+            a,
+            hs,
+            dmg,
+            adr,
+            ef,
+            ud,
+            mvp,
+            rating,
+          });
+        }
+
+        return {
+          playerId: pid,
+          player: resolvePlayerName(pid),
+          team: resolveTeamName(s.teamId),
+          k,
+          d,
+          a,
+          hs,
+          dmg,
+          adr,
+          ef,
+          ud,
+          mvp,
+          rating,
+        };
+      });
+
+    return {
+      matchNo: idx + 1,
+      matchId: String(m.id),
+      dateISO,
+      dateFa,
+      category: catName,
+      map: clean(m.mapName, 40) || '—',
+      team1: t1Name,
+      team2: t2Name,
+      score1: num(m.score1),
+      score2: num(m.score2),
+      winner: wName,
+      notes: clean(m.notes, 180) || '',
+      roundsRecorded: Object.keys(rMap).length
+        ? { [t1Name]: rMap[String(m.team1Id)] || 0, [t2Name]: rMap[String(m.team2Id)] || 0 }
+        : null,
+      stats: lineItems,
+    };
+  });
+
+  const maxMatchesInPrompt = 100;
+  let includedMatches = compactMatchesAll;
+  if (compactMatchesAll.length > maxMatchesInPrompt) {
+    const myIds = new Set(myMatches.map((x) => x.matchId));
+    const recentSlice = compactMatchesAll.slice(-80);
+    const recentIds = new Set(recentSlice.map((x) => x.matchId));
+    const extraMyMatches = compactMatchesAll.filter((x) => myIds.has(x.matchId) && !recentIds.has(x.matchId));
+    includedMatches = [...extraMyMatches, ...recentSlice];
+  }
+
+  const playersCareer = Array.from(careerMap.values()).map((c) => {
+    const playerMedalCount = medals.filter((md) => String(md.playerId) === c.playerId).length;
+    return {
+      playerId: c.playerId,
+      name: c.name,
+      defaultTeam: c.defaultTeam,
+      games: c.games,
+      wins: c.wins,
+      winRatePct: c.games ? Math.round((c.wins / c.games) * 100) : 0,
+      kills: c.kills,
+      deaths: c.deaths,
+      kd: Math.round((c.deaths ? c.kills / c.deaths : c.kills) * 100) / 100,
+      assists: c.assists,
+      hsAvgPct: c.games ? Math.round(c.hsSum / c.games) : 0,
+      damage: c.damage,
+      adrAvg: c.games ? Math.round((c.adrSum / c.games) * 10) / 10 : 0,
+      ef: c.ef,
+      ud: c.ud,
+      mvp: c.mvp,
+      avgRating: c.games ? Math.round((c.ratingSum / c.games) * 10) / 10 : 0,
+      recordedMedals: playerMedalCount,
+    };
+  });
+
+  const medalTitles = {
+    match_mvp: 'Match MVP',
+    match_headshot_ace: 'Headshot Ace',
+    utility_impact: 'Utility Impact',
+    fartang_weekly_mvp: 'MVP هفته فرتنگ',
+    bahare_weekly_mvp: 'MVP هفته بهاره',
+    kd_specialist: 'K/D Specialist هفته',
+    assist_leader: 'Assist Leader هفته',
+  };
+
+  const compactMedals = medals.slice(-120).map((md) => ({
+    scope: md.scope,
+    medal: medalTitles[md.medalKey] || md.medalKey,
+    player: resolvePlayerName(md.playerId),
+    ref: clean(md.refLabel, 60),
+    date: formatFaDateServer(md.refDate),
+    value: clean(md.valueLabel, 40),
+  }));
+
+  const myCareer = playersCareer.find((p) => p.playerId === String(authPlayer.id)) || null;
+  const lobby = data.lobbyState || {};
+  const mapNameById = new Map(maps.map((m) => [String(m.id), clean(m.name, 40)]));
+
+  return {
+    siteStatsTotals: {
+      totalPlayers: players.length,
+      totalMatches: matches.length,
+      matchesIncludedInList: includedMatches.length,
+      totalCategories: categories.length,
+      activeMaps: maps.filter((m) => m.active !== false).map((m) => clean(m.name, 40)),
+      teams: teams.map((t) => clean(t.name, 60)),
+      categories: categories.map((c) => ({
+        name: clean(c.name, 80),
+        description: clean(c.description, 160),
+        matchCount: matches.filter((m) => String(m.categoryId || '') === String(c.id)).length,
+      })),
+    },
+    currentPlayer: {
+      playerId: String(authPlayer.id),
+      name: clean(authPlayer.name, 60),
+      username: authPlayer.username || '',
+      career: myCareer,
+      mapBreakdown: Array.from(myMapAgg.values()).map((x) => ({
+        map: x.map,
+        games: x.games,
+        wins: x.wins,
+        kd: Math.round((x.d ? x.k / x.d : x.k) * 100) / 100,
+        assists: x.a,
+        avgRating: x.games ? Math.round((x.ratingSum / x.games) * 10) / 10 : 0,
+      })),
+      matches: myMatches,
+    },
+    playersCareer,
+    matches: includedMatches,
+    medals: compactMedals,
+    lobbyState: {
+      draftMode: lobby.mode || '',
+      draftStep: lobby.step || '',
+      draftResultMaps: Array.isArray(lobby.result)
+        ? lobby.result.map((id) => mapNameById.get(String(id)) || id)
+        : [],
+      teamAssignment: lobby.teamAssignment
+        ? {
+            teamA: (lobby.teamAssignment.teamA || []).map(resolvePlayerName),
+            teamB: (lobby.teamAssignment.teamB || []).map(resolvePlayerName),
+            balancePct: lobby.teamAssignment.balancePct || 0,
+            weekLabel: lobby.teamAssignment.weekLabel || '',
+          }
+        : null,
+    },
+  };
+}
+
+app.post('/api/ai/chat', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    checkAiRateLimit(req);
+
+    const rawMessage = clean(req.body?.message, 500);
+    if (!rawMessage) {
+      throw createError('متن پیام را بنویسید.', 400);
+    }
+
+    const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+    const history = rawHistory
+      .slice(-10)
+      .map((item) => ({
+        role: item?.role === 'assistant' ? 'مربی' : 'بازیکن',
+        text: clean(item?.text, 700),
+      }))
+      .filter((item) => item.text);
+
+    const data = auth.data || (await loadCurrentAppData());
+    const contextJson = JSON.stringify(buildChatbotSiteContext(data, auth.player));
+
+    const systemInstruction = [
+      'شما مربی تاکتیکی و تحلیلگر آماری رسمی وب‌اپ CS2 Lobby هستید.',
+      `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}). هر جا از «من»، «خودم»، «آمارم»، یا «بازی‌هام» پرسید، دقیقاً منظور داده‌های currentPlayer همین بازیکن است.`,
+      '',
+      '۱. درک مفهومی و عدم وابستگی به املای دقیق:',
+      '- به جای تطبیق خشک کلمه‌به‌کلمه، منظور و مفهوم پیام بازیکن را درک کنید (غلط املایی، فینگلیش، تلفظ فارسی، خلاصه‌نویسی یا اصطلاحات عامیانه CS2).',
+      '- نگاشت رایج مپ‌ها: نوک / نیوک / ناک = Nuke | میراژ / مراژ = Mirage | داست / داست ۲ / داست تو / دست ۲ = Dust II | اینفرنو / انفرنو / اینفر = Inferno | آنوبیس / انوبیس = Anubis | انشنت / انشینت / اینشنت = Ancient | کش / کچ = Cache | اورپس / اورپاس = Overpass | ترین / ترن = Train | ورتیگو = Vertigo.',
+      '- نگاشت رایج آمار و اصطلاحات: کیل / کشتن / فرگ = kills (k) | دث / مرگ = deaths (d) | اسیست / پاس / کمک = assists (a) | هدشات / هد = hs / hsAvgPct | دمیج / آسیب = damage (dmg) | دمیج راند / ای‌دی‌آر = adr / adrAvg | فلش / کور کردن دشمن = ef | یوتیلیتی / نید / نارنجک = ud | امتیاز / نمره / ریتینگ = rating / avgRating | ستاره / ام‌وی‌پی = mvp | وین ریت / نرخ برد = winRatePct.',
+      '- نام بازیکن‌ها، تیم‌ها (فرتنگ / Fartang، بهاره / Bahare) و هفته‌ها/دسته‌ها را حتی با نوشتار ناقص یا فارسی/انگلیسی به‌صورت مفهومی با داده‌های سایت تطبیق دهید.',
+      '',
+      '۲. مدیریت ابهام و شفاف‌سازی تعاملی (Clarification):',
+      '- اگر مفهوم سؤال گنگ، مبهم یا چندپهلو بود (مثلاً: «تو اون بازی چطور بودم؟» بدون مشخص‌کردن بازی، یا نامی که به بیش از یک بازیکن/مسابقه/هفته اشاره دارد، یا مشخص نیست آمار شخصی می‌خواهد یا آمار کلی/تیمی یک مپ، یا یک واژهٔ نامشخص شبیه چند مورد واقعی در داده‌هاست):',
+      '  • حدس کورکورانه نزنید و تا وقتی گزینه‌های محتمل واقعی در داده‌های سایت وجود دارند، نگویید «اطلاعات موجود نیست».',
+      '  • فیلد needsClarification را true بگذارید.',
+      '  • در reply خیلی کوتاه و محترمانه بپرسید منظورش دقیقاً کدام مورد است (مثلاً: «منظور شما دقیقاً کدام مورد بود؟ گزینه‌های زیر را تیک بزنید یا منظورتان را بنویسید:»).',
+      '  • در options بین ۲ تا ۵ گزینهٔ دقیق و کوتاه که **صرفاً از روی داده‌های واقعی موجود در JSON سایت** ساخته شده‌اند قرار دهید (هر گزینه با id یکتا، label فارسی خوانا، و value شفاف برای ادامهٔ گفتگو).',
+      '  • اگر انتخاب همزمان چند گزینه منطقی است (مثل مقایسهٔ چند بازی یا چند شاخص آماری) allowMultiple را true بگذارید، وگرنه false.',
+      '- توجه: وقتی کاربر به یک سؤال واضح (حتی با تلفظ فارسی مثل «تو نوک چند تا اسیست دادم؟») پاسخ می‌خواهد و منظور کاملاً روشن است، مستقیماً پاسخ بدهید و needsClarification را false و options را [] بگذارید.',
+      '',
+      '۳. قوانین قطعی وفاداری به داده (بدون توهم آماری):',
+      '- پاسخ‌ها و گزینه‌ها باید **صرفاً و منحصراً** بر اساس داده‌های JSON ارائه‌شده تولید شوند. به هیچ وجه عدد، تاریخ، بازی یا آمار ساختگی نسازید.',
+      '- اگر منظور کاربر شفاف است اما هیچ دادهٔ مرتبطی در JSON سایت ثبت نشده است (مثلاً مپی که هنوز بازی ندارد یا بازیکنی که در سایت نیست و شبیه هیچ مورد دیگری هم نیست)، needsClarification را false بگذارید و صریحاً بنویسید: «اطلاعات درخواستی در منابع ثبت‌شدهٔ سایت موجود نیست.»',
+      '- لحن پاسخ: کوتاه، دقیق، آماری و جدی با لحن مربی‌گری تاکتیکی CS2 به زبان فارسی. بدون ایموجی و بدون حاشیه‌پردازی.',
+    ].join('\n');
+
+    const conversationText = history.length
+      ? history.map((h) => `${h.role}: ${h.text}`).join('\n') + `\nبازیکن (${clean(auth.player.name, 60)}): ${rawMessage}`
+      : `بازیکن (${clean(auth.player.name, 60)}): ${rawMessage}`;
+
+    const inputPrompt = [
+      `داده‌های رسمی سایت (تنها منبع مجاز پاسخ):\n${contextJson}`,
+      `گفتگو:\n${conversationText}`,
+    ].join('\n\n');
+
+    const chatResponseSchema = {
+      type: 'object',
+      properties: {
+        reply: {
+          type: 'string',
+          description: 'Concise serious tactical Persian answer or clarifying question (no emojis).',
+        },
+        needsClarification: {
+          type: 'boolean',
+          description: 'True only when intent is ambiguous and candidate interpretations exist in site data.',
+        },
+        allowMultiple: {
+          type: 'boolean',
+          description: 'True if user can check multiple options together; otherwise false.',
+        },
+        options: {
+          type: 'array',
+          description: '2 to 5 concrete grounded options when needsClarification is true; [] otherwise.',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              label: { type: 'string', description: 'Short readable Persian choice to tick' },
+              value: { type: 'string', description: 'Explicit clarified prompt when selected' },
+            },
+            required: ['id', 'label', 'value'],
+          },
+        },
+      },
+      required: ['reply', 'needsClarification', 'options'],
+    };
+
+    const ai = getGeminiClient();
+    const attempts = [
+      { model: 'gemini-3.5-flash-lite', timeoutMs: 9000, delayMs: 0, useLowThinking: false },
+      { model: 'gemini-4-hydrogen', timeoutMs: 10500, delayMs: 250, useLowThinking: true },
+      { model: 'gemini-3.5-flash-lite', timeoutMs: 10000, delayMs: 650, useLowThinking: false },
+    ];
+
+    let rawOutput = '';
+    let lastErr = null;
+    for (const att of attempts) {
+      if (att.delayMs) {
+        await new Promise((r) => setTimeout(r, att.delayMs));
+      }
+      try {
+        const reqPayload = {
+          model: att.model,
+          input: inputPrompt,
+          system_instruction: systemInstruction,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: chatResponseSchema,
+          },
+          store: false,
+        };
+        if (att.useLowThinking) {
+          reqPayload.generation_config = { thinking_level: 'low' };
+        }
+        const interaction = await withTimeout(
+          ai.interactions.create(reqPayload),
+          att.timeoutMs,
+          'Gemini chat timed out'
+        );
+        const text = typeof interaction?.output_text === 'string' ? interaction.output_text.trim() : '';
+        if (text) {
+          rawOutput = text;
+          break;
+        }
+        throw createError('پاسخ متنی از مدل دریافت نشد.', 502);
+      } catch (err) {
+        lastErr = err;
+        if (!isRetryableGeminiError(err)) {
+          throw mapGeminiError(err);
+        }
+      }
+    }
+
+    if (!rawOutput) {
+      throw mapGeminiError(lastErr);
+    }
+
+    const parsed = safeJson(rawOutput, null);
+    let replyText = '';
+    let options = [];
+    let needsClarification = false;
+    let allowMultiple = false;
+
+    if (parsed && typeof parsed === 'object' && typeof parsed.reply === 'string') {
+      replyText = clean(parsed.reply, 1500);
+      if (parsed.needsClarification && Array.isArray(parsed.options)) {
+        options = parsed.options
+          .slice(0, 5)
+          .map((opt, idx) => {
+            const label = clean(opt?.label, 120);
+            const value = clean(opt?.value || label, 260);
+            const id = clean(opt?.id || `opt_${idx + 1}`, 32) || `opt_${idx + 1}`;
+            return label ? { id, label, value: value || label } : null;
+          })
+          .filter(Boolean);
+      }
+      needsClarification = Boolean(parsed.needsClarification) && options.length > 0;
+      allowMultiple = Boolean(parsed.allowMultiple);
+    } else {
+      replyText = clean(rawOutput, 1500);
+    }
+
+    if (!replyText) {
+      throw createError('پاسخ معتبری از دستیار دریافت نشد.', 502);
+    }
+
+    res.json({
+      reply: replyText,
+      needsClarification,
+      allowMultiple,
+      options,
+      playerId: String(auth.player.id),
+      playerName: clean(auth.player.name, 60),
+      generatedAt: new Date().toISOString(),
     });
   } catch (err) {
     next(err);
