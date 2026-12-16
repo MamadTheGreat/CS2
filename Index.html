@@ -1339,6 +1339,27 @@ main{position:relative}
 .ai-chat-login-box{padding:16px;display:grid;gap:12px;align-content:center;flex:1}
 .ai-chat-login-box h4{margin:0;font-size:14px;color:var(--ink)}
 .ai-chat-login-box p{margin:0;font-size:11px;line-height:1.65;color:var(--muted)}
+.ai-chat-scope-bar{background:#0e1620;border-bottom:1px solid #233444;padding:8px 10px;display:grid;gap:6px;flex-shrink:0}
+.ai-scope-tabs{display:flex;gap:3px;background:#090e14;padding:3px;border-radius:8px;border:1px solid #1c2b38}
+.ai-scope-tab{flex:1;min-height:27px;padding:3px 5px;font-size:10.5px;font-weight:700;border-radius:6px;border:none;background:transparent;color:#8fa5b8;cursor:pointer;text-align:center;white-space:nowrap;transition:all .14s ease}
+.ai-scope-tab:hover{color:var(--ink);background:#131e28}
+.ai-scope-tab.active{background:#182736;color:var(--acid);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.ai-scope-subbar{display:flex;align-items:center;gap:7px;min-height:26px}
+.ai-scope-subbar.all{justify-content:center;padding:2px 0}
+.ai-scope-label{font-size:10px;color:var(--muted);white-space:nowrap;flex-shrink:0}
+.ai-scope-select{flex:1;min-width:0;min-height:27px;height:27px;padding:1px 8px;font-size:11px;border-radius:6px;background:#121c26;border:1px solid #283a4c;color:#e1ebf2;outline:none;cursor:pointer}
+.ai-scope-select:focus{border-color:var(--acid)}
+.ai-scope-hint{font-size:9.5px;color:#7e95a7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-chat-stage-indicator{display:flex;align-items:center;gap:9px;padding:9px 13px;align-self:flex-start;max-width:92%;background:#131d27;border:1px solid #28394a;border-radius:11px;border-bottom-left-radius:3px;box-shadow:0 4px 12px rgba(0,0,0,.22)}
+.ai-stage-spinner{width:15px;height:15px;position:relative;flex-shrink:0}
+.ai-stage-spinner svg{width:100%;height:100%;animation:aiSpin 1s linear infinite;transform-origin:center}
+.ai-stage-spinner-track{fill:none;stroke:#233545;stroke-width:2.5}
+.ai-stage-spinner-head{fill:none;stroke:var(--acid);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:20 38}
+.ai-stage-content{display:flex;align-items:center;gap:6px;min-width:0}
+.ai-stage-label{font-size:11px;color:#dbe6ef;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-stage-dots{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}
+.ai-stage-dots .ai-chat-typing-dot{width:4.5px;height:4.5px;border-radius:50%;background:var(--acid);opacity:.4}
+@keyframes aiSpin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
 .ai-chat-typing{display:flex;align-items:center;gap:5px;padding:10px 14px;align-self:flex-end;background:#131d27;border:1px solid #283846;border-radius:11px}
 .ai-chat-typing-dot{width:6px;height:6px;border-radius:50%;background:var(--acid);opacity:.35;animation:aiChatPulse 1s ease-in-out infinite}
 .ai-chat-typing-dot:nth-child(2){animation-delay:.18s}
@@ -6615,6 +6636,46 @@ let aiChatLoading = false;
 let aiChatError = '';
 let aiChatMessages = [];
 let aiChatLastFailedInput = '';
+let aiChatScopeMode = 'all'; // 'all' | 'category' | 'match'
+let aiChatScopeCategoryId = '';
+let aiChatScopeMatchId = '';
+let aiChatStageText = '';
+let aiChatStageTimer = null;
+
+function ensureAiChatScopeDefaults() {
+  const cats = Array.isArray(db.categories) ? db.categories : [];
+  if (!aiChatScopeCategoryId && cats.length > 0) {
+    aiChatScopeCategoryId = String(cats[0].id);
+  }
+  const allM = Array.isArray(db.matches) ? db.matches : [];
+  if (!aiChatScopeMatchId && allM.length > 0) {
+    aiChatScopeMatchId = String(allM[allM.length - 1].id);
+  }
+}
+
+function setAiChatScopeMode(mode) {
+  aiChatScopeMode = mode === 'category' ? 'category' : mode === 'match' ? 'match' : 'all';
+  ensureAiChatScopeDefaults();
+  renderAiChatWidget();
+}
+
+function setAiChatScopeCategory(catId) {
+  aiChatScopeCategoryId = String(catId || '');
+  renderAiChatWidget();
+}
+
+function setAiChatScopeMatch(matchId) {
+  aiChatScopeMatchId = String(matchId || '');
+  renderAiChatWidget();
+}
+
+function updateAiChatStageDom(text) {
+  aiChatStageText = text;
+  const labelEl = document.getElementById('aiChatStageLabel');
+  if (labelEl) {
+    labelEl.textContent = text;
+  }
+}
 
 function loadAiFabPos() {
   try {
@@ -6827,18 +6888,129 @@ async function sendAiChatMessage(presetText = '') {
     aiChatMessages.push({ role: 'user', text });
   }
   if (inputEl && !presetText) inputEl.value = '';
+
+  ensureAiChatScopeDefaults();
   aiChatLoading = true;
   aiChatError = '';
   aiChatLastFailedInput = text;
+  aiChatStageText = 'در حال بررسی پرسش و تعیین دامنه منابع...';
   renderAiChatWidget();
 
+  if (aiChatStageTimer) clearInterval(aiChatStageTimer);
+  const stageSeq = [
+    { at: 1200, text: aiChatScopeMode === 'match' ? 'در حال استخراج و تحلیل داده‌های دمو مسابقه...' : 'در حال جمع‌آوری داده‌ها و آمار مسابقات...' },
+    { at: 3000, text: 'در حال تحلیل تاکتیکی و مربی‌گری مسابقه...' },
+    { at: 5500, text: 'در حال جمع‌بندی نکات و تنظیم راهکارهای بهبود...' },
+  ];
+  const startTs = Date.now();
+  aiChatStageTimer = setInterval(() => {
+    if (!aiChatLoading) {
+      clearInterval(aiChatStageTimer);
+      return;
+    }
+    const elapsed = Date.now() - startTs;
+    for (let i = stageSeq.length - 1; i >= 0; i--) {
+      if (elapsed >= stageSeq[i].at) {
+        if (aiChatStageText !== stageSeq[i].text) {
+          updateAiChatStageDom(stageSeq[i].text);
+        }
+        break;
+      }
+    }
+  }, 350);
+
   try {
-    const res = await rpc('aiChat', { message: text, history: historySnapshot });
-    const opts = Array.isArray(res?.options) ? res.options.filter(o => o && o.label) : [];
-    const needsClarify = Boolean(res?.needsClarification && opts.length);
+    const response = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+        ...(playerSession.token ? { 'Authorization': `Bearer ${playerSession.token}` } : {}),
+      },
+      body: JSON.stringify({
+        message: text,
+        history: historySnapshot,
+        scope: {
+          mode: aiChatScopeMode,
+          categoryId: aiChatScopeCategoryId,
+          matchId: aiChatScopeMatchId,
+        },
+        stream: true,
+      }),
+    });
+
+    if (!response.ok) {
+      let errPayload;
+      try {
+        errPayload = await response.json();
+      } catch {
+        const txt = await response.text().catch(() => '');
+        errPayload = { error: txt || `خطای سرور (${response.status})` };
+      }
+      throw new Error(errPayload.error || 'خطا در ارتباط با سرور.');
+    }
+
+    const ctype = response.headers.get('content-type') || '';
+    let finalResult = null;
+
+    if (ctype.includes('text/event-stream') && response.body) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let streamBuf = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        streamBuf += decoder.decode(value, { stream: true });
+
+        const blocks = streamBuf.split('\n\n');
+        streamBuf = blocks.pop() || '';
+
+        for (const block of blocks) {
+          if (!block.trim()) continue;
+          let eventType = 'message';
+          let eventDataRaw = '';
+
+          for (const line of block.split('\n')) {
+            if (line.startsWith('event:')) {
+              eventType = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              eventDataRaw += line.slice(5).trim();
+            }
+          }
+
+          if (!eventDataRaw) continue;
+          try {
+            const dataObj = JSON.parse(eventDataRaw);
+            if (eventType === 'stage') {
+              if (dataObj.label) {
+                updateAiChatStageDom(dataObj.label);
+              }
+            } else if (eventType === 'result') {
+              finalResult = dataObj;
+            } else if (eventType === 'error') {
+              throw new Error(dataObj.error || 'خطای سرور در پردازش هوش مصنوعی.');
+            }
+          } catch (jsonErr) {
+            if (jsonErr.message && !jsonErr.message.includes('Unexpected')) {
+              throw jsonErr;
+            }
+          }
+        }
+      }
+    } else {
+      finalResult = await response.json();
+    }
+
+    if (!finalResult) {
+      throw new Error('پاسخی از دستیار هوشمند دریافت نشد.');
+    }
+
+    const opts = Array.isArray(finalResult?.options) ? finalResult.options.filter(o => o && o.label) : [];
+    const needsClarify = Boolean(finalResult?.needsClarification && opts.length);
     aiChatMessages.push({
       role: 'assistant',
-      text: res?.reply || 'پاسخی دریافت نشد.',
+      text: finalResult?.reply || 'پاسخی دریافت نشد.',
       clarification: needsClarify
         ? {
             options: opts.map((o, i) => ({
@@ -6846,7 +7018,7 @@ async function sendAiChatMessage(presetText = '') {
               label: String(o.label),
               value: String(o.value || o.label),
             })),
-            allowMultiple: Boolean(res?.allowMultiple),
+            allowMultiple: Boolean(finalResult?.allowMultiple),
             selectedIndices: [],
             resolved: false,
           }
@@ -6860,7 +7032,9 @@ async function sendAiChatMessage(presetText = '') {
       openChangePasswordModal({ forced: true });
     }
   } finally {
+    if (aiChatStageTimer) clearInterval(aiChatStageTimer);
     aiChatLoading = false;
+    aiChatStageText = '';
     renderAiChatWidget();
     setTimeout(() => {
       const msgsEl = $('#aiChatMsgs');
@@ -6932,11 +7106,59 @@ function renderAiChatWidget() {
     return;
   }
 
+  ensureAiChatScopeDefaults();
   const panelStyle = computeDesktopPanelStyle();
   const isLogged = Boolean(playerSession.token && playerSession.player);
   const headSub = isLogged
     ? `متصل به حساب ${playerSession.player.name}`
     : 'ورود بازیکن برای گفتگو با مربی';
+
+  let scopeBarHtml = '';
+  if (isLogged && !playerSession.player?.mustChangePassword) {
+    let subbarHtml = '';
+    if (aiChatScopeMode === 'category') {
+      const cats = Array.isArray(db.categories) ? db.categories : [];
+      const optsHtml = cats.map(c => {
+        const count = (db.matches || []).filter(m => String(m.categoryId || '') === String(c.id)).length;
+        const sel = String(c.id) === String(aiChatScopeCategoryId) ? 'selected' : '';
+        return `<option value="${esc(c.id)}" ${sel}>${esc(c.name)} (${count} بازی)</option>`;
+      }).join('');
+      subbarHtml = `<div class="ai-scope-subbar">
+        <label for="aiScopeCategorySelect" class="ai-scope-label">دسته / هفته:</label>
+        <select id="aiScopeCategorySelect" class="ai-scope-select" onchange="setAiChatScopeCategory(this.value)">${optsHtml || '<option value="">بدون دسته</option>'}</select>
+      </div>`;
+    } else if (aiChatScopeMode === 'match') {
+      const allM = Array.isArray(db.matches) ? db.matches : [];
+      const optsHtml = [...allM].reverse().map((m, revIdx) => {
+        const matchNo = allM.length - revIdx;
+        const map = clean(m.mapName, 30) || 'Unknown';
+        const score = `${num(m.score1)}:${num(m.score2)}`;
+        const t1 = teamName(m.team1Id, m.team1Name);
+        const t2 = teamName(m.team2Id, m.team2Name);
+        const hasDemo = Boolean(demoArchiveForMatch(m.id));
+        const label = `بازی #${matchNo}: ${map} (${score}) - ${t1} vs ${t2}${hasDemo ? ' [دارای دمو]' : ''}`;
+        const sel = String(m.id) === String(aiChatScopeMatchId) ? 'selected' : '';
+        return `<option value="${esc(m.id)}" ${sel}>${esc(label)}</option>`;
+      }).join('');
+      subbarHtml = `<div class="ai-scope-subbar">
+        <label for="aiScopeMatchSelect" class="ai-scope-label">بازی مد نظر:</label>
+        <select id="aiScopeMatchSelect" class="ai-scope-select" onchange="setAiChatScopeMatch(this.value)">${optsHtml || '<option value="">بدون مسابقه</option>'}</select>
+      </div>`;
+    } else {
+      subbarHtml = `<div class="ai-scope-subbar all">
+        <span class="ai-scope-hint">منبع: تمام ${(db.matches || []).length} مسابقه ثبت‌شده، آمار کلی بازیکنان و آرشیوهای دمو</span>
+      </div>`;
+    }
+
+    scopeBarHtml = `<div class="ai-chat-scope-bar">
+      <div class="ai-scope-tabs" role="tablist" aria-label="دامنه منابع هوش مصنوعی">
+        <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'all' ? 'active' : ''}" onclick="setAiChatScopeMode('all')">کل اطلاعات</button>
+        <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'category' ? 'active' : ''}" onclick="setAiChatScopeMode('category')">دسته / هفته</button>
+        <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'match' ? 'active' : ''}" onclick="setAiChatScopeMode('match')">یک بازی مشخص</button>
+      </div>
+      ${subbarHtml}
+    </div>`;
+  }
 
   const bodyHtml = !isLogged
     ? `<div class="ai-chat-body">
@@ -6983,21 +7205,59 @@ function renderAiChatWidget() {
             </div>
           </div>`;
         }).join('');
+
+        let startersHtml = '';
+        if (aiChatScopeMode === 'match') {
+          startersHtml = `
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در این مسابقه نقاط ضعف من (اپنینگ، ترید، فلش، یوتیلیتی و راندهای باخته) چی بود و چه اشتباهی کردم؟')">تحلیل عملکرد، اشتباهات و نقاط ضعف من در این مسابقه</button>
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد تیمی ما در CT و T، تریدهای دونفره و فلش هم‌تیمی در این بازی چطور بود؟')">بررسی تاکتیکی تیم در این بازی (CT در برابر T، یوتیلیتی و ترید)</button>
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('چرا این بازی به این نتیجه ختم شد؟ راندهای کلیدی کدام بودند و چه درسی برای بازی بعدی بگیریم؟')">علت نتیجه مسابقه و درس‌های کلیدی از راندهای حساس</button>
+          `;
+        } else if (aiChatScopeMode === 'category') {
+          startersHtml = `
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد و ثبات آماری من در مسابقات این دسته/هفته چطور بوده و کجا بیشترین افت را داشتم؟')">بررسی عملکرد و افت‌وخیز من در این دسته/هفته</button>
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در مسابقات این هفته، تیم ما روی چه مپ‌هایی ضعیف عمل کرد و چه تغییر تاکتیکی لازم است؟')">بررسی نقاط ضعف تیمی ما در مسابقات این هفته</button>
+          `;
+        } else {
+          startersHtml = `
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس فایل‌های دمو و آمار سایت، بزرگ‌ترین نقاط ضعف من (اپنینگ، ترید، فلش و یوتیلیتی) چیست و چه تمرینی انجام دهم؟')">تحلیل حرفه‌ای نقاط ضعف من در دموها و برنامه تمرین</button>
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در آخرین دموی ثبت‌شده، عملکرد تیم ما در CT و T، فلش هم‌تیمی و راندهای ازدست‌رفته چطور بوده و چه تغییری برای بازی بعد بدهیم؟')">بررسی تاکتیکی تیم (CT در برابر T، یوتیلیتی و راندهای کلیدی)</button>
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس آمار برد و عملکرد تیم‌ها روی مپ‌های سایت، در درفت BO3/BO5 چه مپ‌هایی را پیک یا بن کنیم؟')">استراتژی پیک و بن مپ برای بازی بعدی تیم</button>
+          `;
+        }
+
+        const placeholderText = hasPendingClarify
+          ? 'گزینه را تیک بزنید یا منظورتان را بنویسید...'
+          : aiChatScopeMode === 'match'
+            ? 'سؤالت را دربارهٔ این مسابقه یا راندهای آن بپرس...'
+            : aiChatScopeMode === 'category'
+              ? 'سؤالت را دربارهٔ این دسته/هفته بپرس...'
+              : 'سؤالت را دربارهٔ دمو، تاکتیک تیم یا بهبود بازیت بپرس...';
+
         return `<div class="ai-chat-body">
         <div class="ai-chat-msgs" id="aiChatMsgs">
           ${aiChatMessages.length === 0 ? `<div class="ai-chat-empty">
-            <div class="ai-chat-empty-note">مربی حرفه‌ای CS2 پاسخ‌ها را فقط بر اساس فایل‌های دمو و آمار واقعی سایت می‌دهد (بدون حدس یا آمار ساختگی). می‌توانید دربارهٔ عملکرد فردی، اشتباهات راند به راند، فلش و یوتیلیتی، یا تاکتیک تیمی بپرسید.</div>
+            <div class="ai-chat-empty-note">مربی حرفه‌ای CS2 پاسخ‌ها را فقط بر اساس فایل‌های دمو و آمار واقعی سایت می‌دهد (بدون حدس یا آمار ساختگی). می‌توانید از نوار بالای صفحه، دامنه منابع را روی «کل اطلاعات»، «دسته/هفته» یا «یک بازی مشخص» قرار دهید.</div>
             <div class="ai-chat-starters">
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس فایل‌های دمو و آمار سایت، بزرگ‌ترین نقاط ضعف من (اپنینگ، ترید، فلش و یوتیلیتی) چیست و چه تمرینی انجام دهم؟')">تحلیل حرفه‌ای نقاط ضعف من در دموها و برنامه تمرین</button>
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در آخرین دموی ثبت‌شده، عملکرد تیم ما در CT و T، فلش هم‌تیمی و راندهای ازدست‌رفته چطور بوده و چه تغییری برای بازی بعد بدهیم؟')">بررسی تاکتیکی تیم (CT در برابر T، یوتیلیتی و راندهای کلیدی)</button>
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس آمار برد و عملکرد تیم‌ها روی مپ‌های سایت، در درفت BO3/BO5 چه مپ‌هایی را پیک یا بن کنیم؟')">استراتژی پیک و بن مپ برای بازی بعدی تیم</button>
+              ${startersHtml}
             </div>
           </div>` : messagesHtml}
-          ${aiChatLoading ? `<div class="ai-chat-typing" aria-label="در حال پاسخ‌گویی"><span class="ai-chat-typing-dot"></span><span class="ai-chat-typing-dot"></span><span class="ai-chat-typing-dot"></span></div>` : ''}
+          ${aiChatLoading ? `<div class="ai-chat-stage-indicator" id="aiChatStageBox" aria-live="polite">
+            <div class="ai-stage-spinner">
+              <svg viewBox="0 0 24 24">
+                <circle class="ai-stage-spinner-track" cx="12" cy="12" r="9"></circle>
+                <circle class="ai-stage-spinner-head" cx="12" cy="12" r="9"></circle>
+              </svg>
+            </div>
+            <div class="ai-stage-content">
+              <span class="ai-stage-label" id="aiChatStageLabel">${esc(aiChatStageText || 'در حال آماده‌سازی پاسخ...')}</span>
+              <span class="ai-stage-dots"><span class="ai-chat-typing-dot"></span><span class="ai-chat-typing-dot"></span><span class="ai-chat-typing-dot"></span></span>
+            </div>
+          </div>` : ''}
           ${aiChatError ? `<div class="ai-chat-msg err"><div>${esc(aiChatError)}</div>${aiChatLastFailedInput ? `<button type="button" class="btn gray" style="margin-top:8px" onclick="retryLastAiChat()">تلاش مجدد</button>` : ''}</div>` : ''}
         </div>
         <form class="ai-chat-form" onsubmit="event.preventDefault();sendAiChatMessage();">
-          <textarea id="aiChatInput" rows="1" maxlength="900" placeholder="${hasPendingClarify ? 'گزینه را تیک بزنید یا منظورتان را بنویسید...' : 'سؤالت را دربارهٔ دمو، تاکتیک تیم یا بهبود بازیت بپرس...'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiChatMessage();}"></textarea>
+          <textarea id="aiChatInput" rows="1" maxlength="900" placeholder="${placeholderText}" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiChatMessage();}"></textarea>
           <button type="submit" class="btn" ${aiChatLoading ? 'disabled' : ''}>ارسال</button>
         </form>
       </div>`;
@@ -7015,6 +7275,7 @@ function renderAiChatWidget() {
         <button type="button" class="ai-chat-icon-btn" onclick="closeFloatingAiChat()" aria-label="بستن چت‌بات" title="بستن و برگشت به دایره">×</button>
       </div>
     </header>
+    ${scopeBarHtml}
     ${bodyHtml}
   </section>`;
 

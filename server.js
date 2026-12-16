@@ -7872,14 +7872,15 @@ function formatFaDateServer(dateStr) {
   }
 }
 
-function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
+function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope = {}, scopedMatchDemoCoaching = null) {
   const teams = Array.isArray(data.teams) ? data.teams : [];
   const maps = Array.isArray(data.maps) ? data.maps : [];
   const categories = Array.isArray(data.categories) ? data.categories : [];
   const players = Array.isArray(data.players) ? data.players : [];
-  const matches = Array.isArray(data.matches) ? data.matches : [];
-  const rounds = Array.isArray(data.rounds) ? data.rounds : [];
-  const medals = Array.isArray(data.medals) ? data.medals : [];
+  const allMatches = Array.isArray(data.matches) ? data.matches : [];
+  const allRounds = Array.isArray(data.rounds) ? data.rounds : [];
+  const allMedals = Array.isArray(data.medals) ? data.medals : [];
+  const allDemoArchives = Array.isArray(demoArchivesList) ? demoArchivesList : [];
 
   const teamNameById = new Map(teams.map((t) => [String(t.id), clean(t.name, 60)]));
   const catNameById = new Map(categories.map((c) => [String(c.id), clean(c.name, 80)]));
@@ -7889,6 +7890,63 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
     teamNameById.get(String(tid || '')) || clean(fallback, 60) || (tid ? String(tid) : '—');
   const resolvePlayerName = (pid) =>
     clean(playerById.get(String(pid || ''))?.name || '', 60) || String(pid || 'ناشناس');
+
+  const scopeMode = scope?.mode === 'category' ? 'category' : scope?.mode === 'match' ? 'match' : 'all';
+  let activeScope = { mode: scopeMode };
+
+  let matches = allMatches;
+  let rounds = allRounds;
+  let medals = allMedals;
+  let demoArchives = allDemoArchives;
+
+  if (scopeMode === 'category') {
+    const targetCatId = String(scope.categoryId || '');
+    const matchedCategory = categories.find((c) => String(c.id) === targetCatId);
+    const catMatches = allMatches.filter((m) => String(m.categoryId || '') === targetCatId);
+    if (catMatches.length > 0) {
+      matches = catMatches;
+      const matchIdSet = new Set(matches.map((m) => String(m.id)));
+      rounds = allRounds.filter((r) => matchIdSet.has(String(r?.matchId || '')));
+      medals = allMedals.filter((md) => matchIdSet.has(String(md.refMatchId || '')) || String(md.categoryId || '') === targetCatId);
+      demoArchives = allDemoArchives.filter((da) => matchIdSet.has(String(da.siteMatchId || '')));
+      activeScope = {
+        mode: 'category',
+        categoryId: targetCatId,
+        categoryName: matchedCategory?.name || catNameById.get(targetCatId) || 'دسته انتخابی',
+        matchesCount: matches.length,
+      };
+    } else {
+      activeScope = {
+        mode: 'category',
+        categoryId: targetCatId,
+        categoryName: matchedCategory?.name || 'دسته نامشخص',
+        matchesCount: 0,
+        notice: 'هیچ مسابقه‌ای در این دسته یافت نشد، لذا تمام داده‌ها در اختیار شماست.',
+      };
+    }
+  } else if (scopeMode === 'match') {
+    const targetMatchId = String(scope.matchId || '');
+    const matchedMatch = allMatches.find((m) => String(m.id) === targetMatchId) || allMatches[allMatches.length - 1];
+    if (matchedMatch) {
+      matches = [matchedMatch];
+      rounds = allRounds.filter((r) => String(r?.matchId || '') === String(matchedMatch.id));
+      medals = allMedals.filter((md) => String(md.refMatchId || '') === String(matchedMatch.id));
+      demoArchives = allDemoArchives.filter((da) => String(da.siteMatchId || '') === String(matchedMatch.id));
+      const mIdx = allMatches.findIndex((m) => String(m.id) === String(matchedMatch.id));
+      activeScope = {
+        mode: 'match',
+        matchId: String(matchedMatch.id),
+        matchNo: mIdx >= 0 ? mIdx + 1 : 1,
+        mapName: clean(matchedMatch.mapName, 40) || 'Unknown',
+        scoreline: `${num(matchedMatch.score1)}:${num(matchedMatch.score2)}`,
+        team1: resolveTeamName(matchedMatch.team1Id, matchedMatch.team1Name),
+        team2: resolveTeamName(matchedMatch.team2Id, matchedMatch.team2Name),
+        winner: matchedMatch.winnerId ? resolveTeamName(matchedMatch.winnerId) : 'مساوی / نامشخص',
+        matchSummary: `بازی #${mIdx + 1}: ${clean(matchedMatch.mapName, 40)} (${num(matchedMatch.score1)}:${num(matchedMatch.score2)})`,
+        hasDemoArchive: demoArchives.length > 0,
+      };
+    }
+  }
 
   const careerMap = new Map();
   players.forEach((p) => {
@@ -8054,11 +8112,11 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
     };
   });
 
-  const maxMatchesInPrompt = 100;
+  const maxMatchesInPrompt = scopeMode === 'match' ? 1 : scopeMode === 'category' ? 30 : 80;
   let includedMatches = compactMatchesAll;
   if (compactMatchesAll.length > maxMatchesInPrompt) {
     const myIds = new Set(myMatches.map((x) => x.matchId));
-    const recentSlice = compactMatchesAll.slice(-80);
+    const recentSlice = compactMatchesAll.slice(-maxMatchesInPrompt);
     const recentIds = new Set(recentSlice.map((x) => x.matchId));
     const extraMyMatches = compactMatchesAll.filter((x) => myIds.has(x.matchId) && !recentIds.has(x.matchId));
     includedMatches = [...extraMyMatches, ...recentSlice];
@@ -8098,7 +8156,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
     assist_leader: 'Assist Leader هفته',
   };
 
-  const compactMedals = medals.slice(-120).map((md) => ({
+  const compactMedals = medals.slice(-100).map((md) => ({
     scope: md.scope,
     medal: medalTitles[md.medalKey] || md.medalKey,
     player: resolvePlayerName(md.playerId),
@@ -8157,6 +8215,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
   }));
 
   return {
+    activeScope,
     siteStatsTotals: {
       totalPlayers: players.length,
       totalMatches: matches.length,
@@ -8165,9 +8224,10 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
       activeMaps: maps.filter((m) => m.active !== false).map((m) => clean(m.name, 40)),
       teams: teams.map((t) => clean(t.name, 60)),
       categories: categories.map((c) => ({
+        id: String(c.id),
         name: clean(c.name, 80),
         description: clean(c.description, 160),
-        matchCount: matches.filter((m) => String(m.categoryId || '') === String(c.id)).length,
+        matchCount: allMatches.filter((m) => String(m.categoryId || '') === String(c.id)).length,
       })),
     },
     teamsOverview,
@@ -8189,7 +8249,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
     playersCareer,
     matches: includedMatches,
     medals: compactMedals,
-    demoArchives: (Array.isArray(demoArchivesList) ? demoArchivesList : []).map((da) => ({
+    demoArchives: demoArchives.map((da) => ({
       folderName: da.folderName,
       siteMatchId: da.siteMatchId || '',
       mapName: da.mapName || '',
@@ -8199,6 +8259,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
       hasDeep: Boolean(da.rawFileId),
       createdAt: da.createdAt || '',
     })),
+    ...(scopedMatchDemoCoaching ? { scopedMatchDemoCoaching } : {}),
     lobbyState: {
       draftMode: lobby.mode || '',
       draftStep: lobby.step || '',
@@ -8235,6 +8296,18 @@ function extractInteractionText(interaction) {
 }
 
 app.post('/api/ai/chat', async (req, res, next) => {
+  const wantsStream = Boolean(
+    req.body?.stream ||
+    (typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream'))
+  );
+
+  const emitStage = (stage, label) => {
+    if (wantsStream && !res.writableEnded) {
+      res.write(`event: stage\ndata: ${JSON.stringify({ stage, label })}\n\n`);
+      if (typeof res.flush === 'function') res.flush();
+    }
+  };
+
   try {
     const auth = await requirePlayerAuth(req);
     if (auth.mustChangePassword) {
@@ -8247,6 +8320,24 @@ app.post('/api/ai/chat', async (req, res, next) => {
       throw createError('متن پیام را بنویسید.', 400);
     }
 
+    if (wantsStream) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+    }
+
+    emitStage('init', 'در حال بررسی پرسش و تعیین دامنه منابع...');
+
+    const scope = req.body?.scope && typeof req.body.scope === 'object'
+      ? {
+          mode: req.body.scope.mode === 'category' ? 'category' : req.body.scope.mode === 'match' ? 'match' : 'all',
+          categoryId: clean(req.body.scope.categoryId, 64),
+          matchId: clean(req.body.scope.matchId, 64),
+        }
+      : { mode: 'all' };
+
     const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
     const history = rawHistory
       .slice(-10)
@@ -8258,11 +8349,59 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
     const data = auth.data || (await loadCurrentAppData());
     const demoArchivesList = await getDemoArchivesList(data).catch(() => []);
-    const contextJson = JSON.stringify(buildChatbotSiteContext(data, auth.player, demoArchivesList));
+
+    let scopedMatchDemoCoaching = null;
+    if (scope.mode === 'match' && scope.matchId) {
+      const matchArchive = demoArchivesList.find((da) => String(da.siteMatchId) === String(scope.matchId));
+      if (matchArchive?.matchFileId) {
+        emitStage('loading_demo', `در حال خواندن و استخراج فایل دمو (${clean(matchArchive.mapName, 40) || 'مسابقه'})...`);
+        try {
+          const token = await getServiceAccessToken();
+          const primaryDoc = await downloadDriveJsonFile(token, matchArchive.matchFileId);
+          if (primaryDoc) {
+            const isOv = primaryDoc.contract === 'cs2-ai-overview';
+            const [secondaryDoc, reportDoc] = await Promise.all([
+              isOv && matchArchive.rawFileId ? downloadDriveJsonFile(token, matchArchive.rawFileId).catch(() => null) : Promise.resolve(null),
+              matchArchive.reportFileId ? downloadDriveJsonFile(token, matchArchive.reportFileId).catch(() => null) : Promise.resolve(null),
+            ]);
+            scopedMatchDemoCoaching = {
+              folderName: matchArchive.folderName,
+              fileName: matchArchive.matchFileName,
+              ...queryMatchDossierSection(primaryDoc, { section: 'coaching' }, data.players || [], data.matches || [], secondaryDoc, reportDoc),
+            };
+          }
+        } catch (demoErr) {
+          console.warn('[AIChat] Pre-fetching match demo coaching warning:', demoErr.message);
+        }
+      }
+    }
+
+    emitStage('gathering', 'در حال جمع‌آوری و ساختاربندی داده‌های مسابقه...');
+    const contextObj = buildChatbotSiteContext(data, auth.player, demoArchivesList, scope, scopedMatchDemoCoaching);
+    const contextJson = JSON.stringify(contextObj);
+
+    let scopeInstruction = '';
+    if (scope.mode === 'match' && contextObj.activeScope?.matchSummary) {
+      scopeInstruction = [
+        `\n[دامنه فعال: مسابقه مشخص]`,
+        `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.matchSummary}» محدود کرده است.`,
+        scopedMatchDemoCoaching
+          ? `خلاصه کامل مربی‌گری و اطلاعات فایل دمو از پیش استخراج شده و در کلید scopedMatchDemoCoaching موجود است. مستقیماً بر اساس آن تحلیل کنید (نیازی به فراخوانی read_match_overview نیست).`
+          : `برای این مسابقه فایل دمو در آرشیو یافت نشد؛ تحلیل را بر اساس جدول رسمی مسابقه انجام دهید و نبود فایل دمو را بیان کنید.`,
+      ].join('\n');
+    } else if (scope.mode === 'category' && contextObj.activeScope?.categoryName) {
+      scopeInstruction = [
+        `\n[دامنه فعال: دسته/هفته مشخص]`,
+        `کاربر تحلیل را مشخصاً به دسته/هفته «${contextObj.activeScope.categoryName}» محدود کرده است. تمام آمارها و مسابقات موجود در contextJson مربوط به همین دسته هستند.`,
+      ].join('\n');
+    } else {
+      scopeInstruction = '\n[دامنه فعال: کل اطلاعات سایت و تمام آرشیوهای دمو]';
+    }
 
     const systemInstruction = [
       'شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ CS2 Lobby هستید.',
       `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}). هر جا از «من»، «خودم»، «آمارم»، «بازی‌هام»، یا «چطور بهتر شم» پرسید، دقیقاً منظور داده‌های currentPlayer همین بازیکن و فایل‌های دموی مرتبط با اوست.`,
+      scopeInstruction,
       '',
       '۱. هویت مربی‌گری حرفه‌ای (فراتر از آمار خام):',
       '- اگر بازیکن سؤال ساده و مشخصی پرسید (مثلاً تعداد کیل یا برد در یک بازی)، دقیق، کوتاه و مستند به شماره راند/تیک پاسخ دهید.',
@@ -8275,21 +8414,21 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
       '- تیم‌ها: فرتنگ (Fartang) و بهاره (Bahare). اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds.',
       '',
-      '۳. دسترسی الزامی و اصولی به فایل‌های دمو (`.overview.json` / `.deep.json` و آرشیوهای قبلی `.match.json`):',
+      '۳. دسترسی به فایل‌های دمو (`.overview.json` / `.deep.json` و آرشیوهای قبلی `.match.json`):',
       '- فهرست دموهای موجود در `demoArchives` آمده است.',
+      '- در صورتی که `scopedMatchDemoCoaching` در contextJson وجود دارد، اطلاعات کلیدی مسابقه از قبل در دسترس است. برای بررسی جزئی‌تر راندها یا اسنپ‌شات‌ها می‌توانید از `read_match_deep` استفاده کنید.',
       '- ابتدا با `read_match_overview` (معمولاً `section: "coaching"` یا `"overview"`) زمینهٔ کل مسابقه، امتیاز تیم‌ها، `quality` و `coverage` را بررسی کنید.',
-      '- برای سؤال‌های جزئی دربارهٔ یک راند، بازیکن خاص، رویداد (کیل، دمیج، فلش، بمب، شلیک)، مسیر یوتیلیتی، خرید/اکونومی یا اسنپ‌شات پوزیشن در بازهٔ تیک، فقط بخش متناظر را با `read_match_deep` و فیلترهای دقیق (`roundNumber`, `playerQuery`, `eventType`, `tickMin`, `tickMax`, `view`) بخوانید. اگر `has_more: true` بود و نتیجه جزئی بود، با `next_cursor` صفحهٔ بعدی را بخوانید یا صریحاً بگویید نتیجهٔ فعلی جزئی است.',
+      '- برای سؤال‌های جزئی دربارهٔ یک راند، رویدادها، تیک‌ها، یوتیلیتی یا اکونومی از `read_match_deep` استفاده کنید.',
       '- قوانین حیاتی مسترپرامپت دمو:',
-      '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false` (عدم تطابق `match_id` یا `source_sha256`), دو فایل را ترکیب نکنید و اعلام کنید جفت فایل ناهمساز است.',
-      '  (ب) بررسی کیفیت و پوشش (`quality` و `coverage`): اگر `quality_status` برابر `invalid` یا `degraded` است، در تحلیل هشدار دهید که زمان‌بندی یا آمار آن راندها قطعی نیست. مقدار `null` هرگز به معنی صفر نیست بلکه ثبت‌نشده است.',
-      '  (ج) تفکیک CT/T بر اساس راند: تیم‌ها بین نیمه‌ها و اورتایم جابه‌جا می‌شوند؛ هرگز آمار CT را برای کل بازی به اسم یک تیم جمع نزنید و همیشه بر اساس `side_by_team` و `teams_tactical_report` تحلیل کنید.',
-      '  (د) جلوگیری از شمارش مضاعف: هر `key_moment` تنها اشاره به یک رویداد داخل `deep` است؛ آن را به عنوان رویداد جداگانه یا کیل اضافی نشمارید.',
+      '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false`، دو فایل را ترکیب نکنید.',
+      '  (ب) کیفیت و پوشش: اگر `quality_status` برابر `invalid` یا `degraded` است هشدار دهید.',
+      '  (ج) تفکیک CT/T بر اساس راند: تیم‌ها بین نیمه‌ها جابه‌جا می‌شوند؛ همیشه بر اساس `side_by_team` تحلیل کنید.',
+      '  (د) جلوگیری از شمارش مضاعف: `key_moment` اشاره به رویداد داخل deep است و کیل جداگانه نیست.',
       '',
       '۴. وفاداری مطلق به منابع و عدم توهم:',
-      '- **صرفاً و منحصراً** بر اساس داده‌های واقعی سایت (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
-      '- هرگز دید خط مستقیم (line of sight)، مکان کراس‌هیر، صدای پا/ارتباط صوتی (Voice Comms)، یا نیت ذهنی بازیکن را صرفاً از نتیجه یا مختصات اختراع نکنید. اگر `snapshots`، `economy`، `shots` یا `utility_paths` در `coverage` به عنوان `unavailable`/`not_requested` ثبت شده‌اند، صریحاً بگویید این داده‌ها در فایل دمو موجود نیستند.',
-      '- اگر مسابقه‌ای هنوز دمویی در `demoArchives` ندارد، فقط بر اساس آمار جدول رسمی سایت تحلیل کنید و نبود فایل دمو را اطلاع دهید.',
-      '- اگر پرسش گنگ است (مثلاً «بازی دیشبم چطور بود؟» در حالی که چند دمو روی مپ‌های مختلف هست)، `needsClarification` را true بگذارید و ۲ تا ۵ گزینهٔ واقعی در `options` بدهید. در غیر این صورت مستقیماً پاسخ دهید (`needsClarification: false`, `options: []`).',
+      '- صرفاً و منحصراً بر اساس داده‌های واقعی سایت (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
+      '- هرگز دید خط مستقیم، صدای پا یا نیت ذهنی اختراع نکنید.',
+      '- اگر پرسش کاملاً گنگ است، `needsClarification` را true بگذارید و گزینه‌های شفاف در `options` ارائه دهید.',
     ].join('\n');
 
     const conversationText = history.length
@@ -8511,10 +8650,12 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
     const ai = getGeminiClient();
     const attempts = [
-      { model: 'gemini-4-hydrogen', timeoutMs: 24000, delayMs: 0, thinkingLevel: 'medium' },
-      { model: 'gemini-4-hydrogen', timeoutMs: 20000, delayMs: 300, thinkingLevel: 'low' },
-      { model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 700, thinkingLevel: null },
+      { model: 'gemini-4-hydrogen', timeoutMs: 18000, delayMs: 0, thinkingLevel: 'low' },
+      { model: 'gemini-4-hydrogen', timeoutMs: 22000, delayMs: 200, thinkingLevel: 'medium' },
+      { model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 500, thinkingLevel: null },
     ];
+
+    emitStage('analyzing', 'در حال تحلیل تاکتیکی و مربی‌گری مسابقه...');
 
     let rawOutput = '';
     let lastErr = null;
@@ -8555,6 +8696,9 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
           const fnCalls = (interaction?.steps || []).filter((s) => s && s.type === 'function_call');
           if (fnCalls.length > 0) {
+            const toolLabels = fnCalls.map((c) => (c.name === 'read_match_deep' ? 'بررسی تیک‌ها و رویدادها' : 'بررسی مربی‌گری')).join('، ');
+            emitStage('tool_call', `در حال استخراج اطلاعات تکمیلی از فایل دمو (${toolLabels})...`);
+
             const resultSteps = await Promise.all(
               fnCalls.map(async (call) => {
                 let output;
@@ -8571,6 +8715,8 @@ app.post('/api/ai/chat', async (req, res, next) => {
                 };
               })
             );
+
+            emitStage('synthesizing', 'در حال جمع‌بندی نکات و تنظیم راهکارهای بهبود...');
             const prevItems = Array.isArray(turnInput)
               ? turnInput
               : [{ type: 'user_input', content: [{ type: 'text', text: inputPrompt }] }];
@@ -8632,17 +8778,36 @@ app.post('/api/ai/chat', async (req, res, next) => {
       throw createError('پاسخ معتبری از دستیار دریافت نشد.', 502);
     }
 
-    res.json({
+    const responsePayload = {
       reply: replyText,
       needsClarification,
       allowMultiple,
       options,
       playerId: String(auth.player.id),
       playerName: clean(auth.player.name, 60),
+      scope,
       generatedAt: new Date().toISOString(),
-    });
+    };
+
+    if (wantsStream) {
+      res.write(`event: result\ndata: ${JSON.stringify(responsePayload)}\n\n`);
+      res.end();
+    } else {
+      res.json(responsePayload);
+    }
   } catch (err) {
-    next(err);
+    if (wantsStream) {
+      const mapped = mapGeminiError(err);
+      if (!res.headersSent) {
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      }
+      if (!res.writableEnded) {
+        res.write(`event: error\ndata: ${JSON.stringify({ error: mapped?.message || err?.message || 'خطا در پردازش هوش مصنوعی' })}\n\n`);
+        res.end();
+      }
+    } else {
+      next(err);
+    }
   }
 });
 
