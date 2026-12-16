@@ -1,0 +1,2976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CS2 — Complete Call Flow &amp; Architecture Documentation</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<style>
+:root {
+  --bg: #0f172a; --surface: #1e293b; --border: #334155;
+  --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+  --warn: #fbbf24; --err: #f87171; --ok: #34d399;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+.container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+h1 { font-size: 2.4rem; margin-bottom: 8px; background: linear-gradient(135deg, var(--accent), #a78bfa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+h2 { font-size: 1.7rem; margin: 48px 0 16px; padding-bottom: 8px; border-bottom: 2px solid var(--accent); }
+h3 { font-size: 1.25rem; margin: 32px 0 12px; color: var(--accent); }
+h4 { font-size: 1.05rem; margin: 20px 0 8px; color: var(--warn); }
+p { margin: 8px 0; color: var(--muted); }
+.subtitle { color: var(--muted); font-size: 1.1rem; margin-bottom: 32px; }
+.mermaid { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin: 20px 0; overflow-x: auto; position: relative; }
+.mermaid.is-enhanced { padding: 0; overflow: hidden; min-height: 260px; }
+.mermaid-viewport { padding: 54px 24px 24px; overflow: hidden; cursor: grab; touch-action: none; min-height: 260px; }
+.mermaid-viewport.is-dragging { cursor: grabbing; }
+.mermaid-viewport svg { max-width: none !important; height: auto; transform-origin: 0 0; transition: transform 120ms ease; }
+.mermaid-toolbar { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 6px; background: rgba(15,23,42,0.92); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.28); }
+.mermaid-toolbar button, .mermaid-toolbar .zoom-level { height: 28px; min-width: 32px; border: 1px solid var(--border); border-radius: 6px; background: #1e293b; color: var(--text); font: 600 0.78rem system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center; }
+.mermaid-toolbar button { cursor: pointer; }
+.mermaid-toolbar button:hover { border-color: var(--accent); color: var(--accent); }
+.mermaid-toolbar .zoom-level { min-width: 52px; color: var(--muted); background: transparent; }
+.call-table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 0.92rem; }
+.call-table th { background: #1a2744; color: var(--accent); text-align: left; padding: 10px 14px; border: 1px solid var(--border); }
+.call-table td { padding: 8px 14px; border: 1px solid var(--border); vertical-align: top; }
+.call-table tr:nth-child(even) { background: rgba(255,255,255,0.02); }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; }
+.tag-async { background: #7c3aed33; color: #a78bfa; }
+.tag-class { background: #05966933; color: var(--ok); }
+.tag-func { background: #2563eb33; color: var(--accent); }
+.tag-cmd { background: #d9770633; color: var(--warn); }
+.tag-endpoint { background: #dc262633; color: var(--err); }
+.tag-hook { background: #db277733; color: #f472b6; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin: 16px 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin: 16px 0; }
+.arrow-chain { font-family: 'Fira Code', monospace; font-size: 0.85rem; color: var(--accent); padding: 10px; background: rgba(56,189,248,0.06); border-radius: 6px; }
+code { font-family: 'Fira Code', 'Cascadia Code', monospace; background: rgba(255,255,255,0.06); padding: 1px 6px; border-radius: 3px; font-size: 0.88em; }
+ul, ol { margin: 8px 0 8px 24px; color: var(--muted); }
+li { margin: 4px 0; }
+a { color: var(--accent); }
+hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
+.nav { position: sticky; top: 0; background: var(--bg); z-index: 10; padding: 12px 0; border-bottom: 1px solid var(--border); display: flex; gap: 20px; flex-wrap: wrap; font-size: 0.9rem; }
+.nav a { text-decoration: none; }
+.nav a:hover { text-decoration: underline; }
+@media (max-width: 768px) { .container { padding: 16px; } h1 { font-size: 1.8rem; } }
+
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>CS2 — Complete Call Flow &amp; Architecture Documentation</h1>
+<p class="subtitle">Generated from graphify knowledge graph: 235 nodes, 578 edges, 14 communities. Commit: 9dd3caf</p>
+
+<div class="nav">
+    <a href="#overview">Architecture Overview</a>
+    <a href="#extract-pipeline">Extraction Pipeline</a>
+    <a href="#build-graph">Graph Build</a>
+    <a href="#serverjs-ref-default">Serverjs Ref Default</a>
+    <a href="#serverjs-base64url-commitdemoarchiverecord">Serverjs Base64Url Commitdemoarchiverecord</a>
+    <a href="#serverjs-aggregateweeklystats-buildchatbotsiteco">Serverjs Aggregateweeklystats Buildchatbotsitecontext</a>
+    <a href="#serverjs-checkairatelimit-checkauthratelimit">Serverjs Checkairatelimit Checkauthratelimit</a>
+    <a href="#serverjs-applyplayeraccountsheetmutation-canonic">Serverjs Applyplayeraccountsheetmutation Canonicalusername</a>
+    <a href="#serverjs-cleanupexpireddemojobs-cleanuserdriveto">Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken</a>
+    <a href="#serverjs-bootstrapdemovenv-computedemooverallpct">Serverjs Bootstrapdemovenv Computedemooverallpct</a>
+    <a href="#serverjs-escapedrivequeryvalue-findorcreatedrive">Serverjs Escapedrivequeryvalue Findorcreatedrivefolder</a>
+    <a href="#serverjs-savecategoryinmemory-savematchinmemory">Serverjs Savecategoryinmemory Savematchinmemory</a>
+    <a href="#swjs-public-assets">Swjs Public Assets</a>
+</div>
+
+<!-- ====== Architecture Overview ====== -->
+<h2 id="overview">1. Architecture Overview</h2>
+
+<div class="mermaid">
+
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    EXTRACT_PIPELINE_5F350230("Extraction Pipeline<br/><small>55 nodes</small>")
+    class EXTRACT_PIPELINE_5F350230 module;
+    BUILD_GRAPH_321CBB04("Graph Build<br/><small>42 nodes</small>")
+    class BUILD_GRAPH_321CBB04 module;
+    SERVERJS_REF_DEFAULT_AF60287C("Serverjs Ref Default<br/><small>30 nodes</small>")
+    class SERVERJS_REF_DEFAULT_AF60287C module;
+    SERVERJS_BASE64URL_COMMITDEMOARCHIVERECORD_04CC5FA3("Serverjs Base64Url Commitdemoarchiverecord<br/><small>25 nodes</small>")
+    class SERVERJS_BASE64URL_COMMITDEMOARCHIVERECORD_04CC5FA3 module;
+    SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996("Serverjs Aggregateweeklystats Buildchatbotsitecontext<br/><small>21 nodes</small>")
+    class SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996 module;
+    SERVERJS_CHECKAIRATELIMIT_CHECKAUTHRATELIMIT_F786CC6E("Serverjs Checkairatelimit Checkauthratelimit<br/><small>14 nodes</small>")
+    class SERVERJS_CHECKAIRATELIMIT_CHECKAUTHRATELIMIT_F786CC6E module;
+    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_CANONIC_EC5238DE("Serverjs Applyplayeraccountsheetmutation Canonicalusername<br/><small>13 nodes</small>")
+    class SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_CANONIC_EC5238DE module;
+    SERVERJS_CLEANUPEXPIREDDEMOJOBS_CLEANUSERDRIVETO_56A82E1F("Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken<br/><small>11 nodes</small>")
+    class SERVERJS_CLEANUPEXPIREDDEMOJOBS_CLEANUSERDRIVETO_56A82E1F module;
+    SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB("Serverjs Bootstrapdemovenv Computedemooverallpct<br/><small>10 nodes</small>")
+    class SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB module;
+    SERVERJS_ESCAPEDRIVEQUERYVALUE_FINDORCREATEDRIVE_24270AB1("Serverjs Escapedrivequeryvalue Findorcreatedrivefolder<br/><small>7 nodes</small>")
+    class SERVERJS_ESCAPEDRIVEQUERYVALUE_FINDORCREATEDRIVE_24270AB1 module;
+    SERVERJS_SAVECATEGORYINMEMORY_SAVEMATCHINMEMORY_C3367A6A("Serverjs Savecategoryinmemory Savematchinmemory<br/><small>5 nodes</small>")
+    class SERVERJS_SAVECATEGORYINMEMORY_SAVEMATCHINMEMORY_C3367A6A module;
+    SWJS_PUBLIC_ASSETS_EE2CB4E8("Swjs Public Assets<br/><small>2 nodes</small>")
+    class SWJS_PUBLIC_ASSETS_EE2CB4E8 module;
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x25| SERVERJS_BASE64URL_COMMITDEMOARCHIVERECORD_04CC5FA3
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x21| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x14| SERVERJS_CHECKAIRATELIMIT_CHECKAUTHRATELIMIT_F786CC6E
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x13| SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_CANONIC_EC5238DE
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x11| SERVERJS_CLEANUPEXPIREDDEMOJOBS_CLEANUSERDRIVETO_56A82E1F
+    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_CANONIC_EC5238DE -->|calls x10| SERVERJS_BASE64URL_COMMITDEMOARCHIVERECORD_04CC5FA3
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x10| SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB
+    SERVERJS_BASE64URL_COMMITDEMOARCHIVERECORD_04CC5FA3 -->|calls x9| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
+    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_CANONIC_EC5238DE -->|calls x9| SERVERJS_CHECKAIRATELIMIT_CHECKAUTHRATELIMIT_F786CC6E
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x7| SERVERJS_ESCAPEDRIVEQUERYVALUE_FINDORCREATEDRIVE_24270AB1
+    SERVERJS_BASE64URL_COMMITDEMOARCHIVERECORD_04CC5FA3 -->|calls x6| SERVERJS_CHECKAIRATELIMIT_CHECKAUTHRATELIMIT_F786CC6E
+    SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB -->|calls x5| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h4>Architecture Layers</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>Layer</th><th>Nodes</th><th>Communities</th></tr>
+      <tr><td>Extraction Pipeline</td><td>55</td><td><code>0, 6</code></td></tr><tr><td>Graph Build</td><td>42</td><td><code>3, 5</code></td></tr><tr><td>Serverjs Ref Default</td><td>30</td><td><code>1</code></td></tr><tr><td>Serverjs Base64Url Commitdemoarchiverecord</td><td>25</td><td><code>2</code></td></tr><tr><td>Serverjs Aggregateweeklystats Buildchatbotsitecontext</td><td>21</td><td><code>4</code></td></tr><tr><td>Serverjs Checkairatelimit Checkauthratelimit</td><td>14</td><td><code>7</code></td></tr><tr><td>Serverjs Applyplayeraccountsheetmutation Canonicalusername</td><td>13</td><td><code>8</code></td></tr><tr><td>Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken</td><td>11</td><td><code>9</code></td></tr><tr><td>Serverjs Bootstrapdemovenv Computedemooverallpct</td><td>10</td><td><code>10</code></td></tr><tr><td>Serverjs Escapedrivequeryvalue Findorcreatedrivefolder</td><td>7</td><td><code>11</code></td></tr><tr><td>Serverjs Savecategoryinmemory Savematchinmemory</td><td>5</td><td><code>12</code></td></tr><tr><td>Swjs Public Assets</td><td>2</td><td><code>13</code></td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Core Flow</h4>
+    <div class="arrow-chain">Extraction Pipeline -&gt; Graph Build -&gt; Serverjs Ref Default -&gt; Serverjs Base64Url Commitdemoarchiverecord -&gt; Serverjs Aggregateweeklystats Buildchatbotsitecontext -&gt; Serverjs Checkairatelimit Checkauthratelimit -&gt; Serverjs Applyplayeraccountsheetmutation Canonicalusername</div>
+  </div>
+</div>
+<div class="grid">
+  <div class="card">
+    <h4>Graph Report Highlights</h4>
+    <ul>
+      <li>235 nodes · 578 edges · 14 communities (13 shown, 1 thin omitted)</li>
+      <li>Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS</li>
+      <li>Token cost: 0 input · 0 output</li>
+      <li>1. `createError()` - 37 edges</li>
+      <li>2. `clean()` - 25 edges</li>
+      <li>3. `sheetsFetch()` - 16 edges</li>
+    </ul>
+  </div>
+</div>
+<hr>
+<!-- ====== 2. Extraction Pipeline ====== -->
+<h2 id="extract-pipeline">2. Extraction Pipeline</h2>
+<p>Extraction Pipeline groups implementation around demo, extractor, extractorpy, dossier, mostly in demo-extractor/extractor.py, demo-extractor/dossier_builder.py, demo-extractor/web_pipeline.py. This section covers 55 nodes and 135 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Extraction Pipeline (55 nodes, 135 edges)
+    subgraph extract_pipeline_demo_extractor_extractor_py_1ab2652f["demo-extractor/extractor.py"]
+        demo_extractor_extractor_6e20e691("extractor.py")
+        demo_extractor_extractor_main_81268ef8("main()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_extract_one_8683de9b("extract_one()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_dataset_value_56e2a510("dataset_value()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_json_safe_fc7a406a("json_safe()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_parse_args_07c0f821("parse_args()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_dataframe_rows_ab6d943d("dataframe_rows()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_dataset_category_566933e9("dataset_category()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_sha256_file_514fa65c("sha256_file()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_import_decoder_cf421493("import_decoder()<br/><small>demo-extractor/extractor.py</small>")
+        demo_extractor_extractor_collect_inputs_e5b3d03b("collect_inputs()<br/><small>demo-extractor/extractor.py</small>")
+    end
+    subgraph extract_pipeline_External_generated_e23197dc["External / generated"]
+        math_7a488390("math")
+        base64_8095e159("base64")
+        argparse_e750ee7c("argparse")
+        time_714eea0f("time")
+    end
+    subgraph extract_pipeline_demo_extractor_web_pipeline_py_05e6b583["demo-extractor/web_pipeline.py"]
+        demo_extractor_web_pipeline_b0169213("web_pipeline.py")
+        demo_extractor_web_pipeline_decode_and_generate_e49b06ce("decode_and_generate()<br/><small>demo-extractor/web_pipeline.py</small>")
+        demo_extractor_web_pipeline_main_dfdc7d94("main()<br/><small>demo-extractor/web_pipeline.py</small>")
+    end
+    demo_extractor_extractor_dataset_value_56e2a510 -->|calls| demo_extractor_extractor_json_safe_fc7a406a
+    demo_extractor_extractor_json_safe_fc7a406a -->|calls| math_7a488390
+    demo_extractor_extractor_json_safe_fc7a406a -->|calls| base64_8095e159
+    demo_extractor_extractor_json_safe_fc7a406a -->|calls| demo_extractor_extractor_json_safe_fc7a406a
+    demo_extractor_extractor_parse_args_07c0f821 -->|calls| argparse_e750ee7c
+    demo_extractor_extractor_dataframe_rows_ab6d943d -->|calls| demo_extractor_extractor_json_safe_fc7a406a
+    demo_extractor_extractor_extract_one_8683de9b -->|calls| demo_extractor_extractor_dataset_value_56e2a510
+    demo_extractor_extractor_extract_one_8683de9b -->|calls| demo_extractor_extractor_json_safe_fc7a406a
+    demo_extractor_extractor_extract_one_8683de9b -->|calls| demo_extractor_extractor_dataframe_rows_ab6d943d
+    demo_extractor_extractor_extract_one_8683de9b -->|calls| demo_extractor_extractor_dataset_category_566933e9
+    demo_extractor_extractor_extract_one_8683de9b -->|calls| demo_extractor_extractor_sha256_file_514fa65c
+    demo_extractor_extractor_extract_one_8683de9b -->|calls| demo_extractor_extractor_import_decoder_cf421493
+    demo_extractor_extractor_extract_one_8683de9b -->|calls| time_714eea0f
+    demo_extractor_extractor_main_81268ef8 -->|calls| demo_extractor_extractor_parse_args_07c0f821
+    demo_extractor_extractor_main_81268ef8 -->|calls| demo_extractor_extractor_collect_inputs_e5b3d03b
+    demo_extractor_extractor_main_81268ef8 -->|calls| demo_extractor_extractor_extract_one_8683de9b
+    demo_extractor_extractor_main_81268ef8 -->|calls| demo_extractor_extractor_sha256_file_514fa65c
+    demo_extractor_web_pipeline_decode_and_generate_e49b06ce -->|calls| demo_extractor_extractor_dataset_value_56e2a510
+    demo_extractor_web_pipeline_decode_and_generate_e49b06ce -->|calls| demo_extractor_extractor_json_safe_fc7a406a
+    demo_extractor_web_pipeline_decode_and_generate_e49b06ce -->|calls| demo_extractor_extractor_dataframe_rows_ab6d943d
+    demo_extractor_web_pipeline_decode_and_generate_e49b06ce -->|calls| demo_extractor_extractor_dataset_category_566933e9
+    demo_extractor_web_pipeline_decode_and_generate_e49b06ce -->|calls| demo_extractor_extractor_sha256_file_514fa65c
+    demo_extractor_web_pipeline_decode_and_generate_e49b06ce -->|calls| time_714eea0f
+    demo_extractor_web_pipeline_decode_and_generate_e49b06ce -->|calls| demo_extractor_extractor_import_decoder_cf421493
+    %% Omitted for readability: 37 nodes, 9 edges
+    class demo_extractor_extractor_6e20e691 module;
+    class demo_extractor_extractor_main_81268ef8 function;
+    class demo_extractor_extractor_extract_one_8683de9b function;
+    class demo_extractor_extractor_dataset_value_56e2a510 function;
+    class demo_extractor_extractor_json_safe_fc7a406a function;
+    class demo_extractor_extractor_parse_args_07c0f821 function;
+    class demo_extractor_extractor_dataframe_rows_ab6d943d function;
+    class demo_extractor_extractor_dataset_category_566933e9 function;
+    class demo_extractor_extractor_sha256_file_514fa65c function;
+    class demo_extractor_extractor_import_decoder_cf421493 function;
+    class demo_extractor_extractor_collect_inputs_e5b3d03b function;
+    class math_7a488390 function;
+    class base64_8095e159 function;
+    class argparse_e750ee7c function;
+    class time_714eea0f function;
+    class demo_extractor_web_pipeline_b0169213 module;
+    class demo_extractor_web_pipeline_decode_and_generate_e49b06ce function;
+    class demo_extractor_web_pipeline_main_dfdc7d94 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>dataset_value()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>extract_one()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><code>json_safe()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td>dataset_value() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>json_safe()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>dataframe_rows()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>dataset_value()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br>+2 more</td>
+  <td><code>base64</code><br><code>json_safe()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>math</code></td>
+  <td>json_safe() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>parse_args()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>main()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><code>argparse</code></td>
+  <td>parse_args() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>collect_inputs()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>main()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>collect_inputs() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>dataframe_rows()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>extract_one()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><code>json_safe()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td>dataframe_rows() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>dataset_category()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>extract_one()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>dataset_category() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>extract_one()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>main()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><code>dataframe_rows()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>dataset_category()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>dataset_value()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br>+4 more</td>
+  <td>extract_one() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>import_decoder()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>extract_one()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>import_decoder() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>main()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>build_dossier()</code><br><small style="color:var(--muted)">demo-extractor/dossier_builder.py</small><br><code>collect_inputs()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>extract_one()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br>+5 more</td>
+  <td>main() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>sha256_file()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>extract_one()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>main()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><code>hashlib</code></td>
+  <td>sha256_file() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>write_json()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>main()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><code>json</code></td>
+  <td>write_json() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>write_payload()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>main()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><code>json</code></td>
+  <td>write_payload() node in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>main()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><code>build_dossier()</code><br><small style="color:var(--muted)">demo-extractor/dossier_builder.py</small><br><code>dataframe_rows()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>dataset_category()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br>+9 more</td>
+  <td>decode_and_generate() node in demo-extractor/web_pipeline.py.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>decompress_bz2_with_progress()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>main()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><code>bz2</code><br><code>emit_progress()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>time</code></td>
+  <td>decompress_bz2_with_progress() node in demo-extractor/web_pipeline.py.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>emit_progress()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>bz2 with progress()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><code>json</code></td>
+  <td>emit_progress() node in demo-extractor/web_pipeline.py.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>main()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>argparse</code><br><code>bz2 with progress()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>decode_and_generate()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td>main() node in demo-extractor/web_pipeline.py.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>extractor.py</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>web_pipeline.py</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><code>argparse</code><br><code>base64</code><br><code>build_dossier()</code><br><small style="color:var(--muted)">demo-extractor/dossier_builder.py</small><br>+9 more</td>
+  <td>Module file in demo-extractor/extractor.py.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>Any</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Any node in project.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>Path</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Path node in project.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>web_pipeline.py</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>argparse</code><br><code>build_dossier()</code><br><small style="color:var(--muted)">demo-extractor/dossier_builder.py</small><br><code>bz2</code><br>+10 more</td>
+  <td>Module file in demo-extractor/web_pipeline.py.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>Path</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Path node in project.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>Namespace</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Namespace node in project.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>Extract structured, non-analytical data from Counter-Strike 2 .dem files.</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Extract structured, non-analytical data from Counter-Strike 2 .dem files..</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>Return independent demos. Explicit multipart grouping is handled by CLI.</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Return independent demos. Explicit multipart grouping is handled by CLI..</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>Atomically write JSON and return only after it is fully on disk.</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Atomically write JSON and return only after it is fully on disk..</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>Convert decoder values to standard JSON types without dropping fields.</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Convert decoder values to standard JSON types without dropping fields..</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>Preserve dataframe tables as rows and preserve Awpy metadata values as-is.</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Preserve dataframe tables as rows and preserve Awpy metadata values as-is..</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>Web pipeline runner for .dem and .dem.bz2 with real-time stage progress.</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Web pipeline runner for .dem and .dem.bz2 with real-time stage progress..</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>argparse</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>extractor.py</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>main()</code><br><small style="color:var(--muted)">demo-extractor/web_pipeline.py</small><br><code>parse_args()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br>+1 more</td>
+  <td>No direct outbound edge</td>
+  <td>argparse node in project.</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>base64</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>extractor.py</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small><br><code>json_safe()</code><br><small style="color:var(--muted)">demo-extractor/extractor.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>base64 node in project.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>demo-extractor/extractor.py</code></td><td>18 nodes</td></tr>
+<tr><td><code>demo-extractor/dossier_builder.py</code></td><td>12 nodes</td></tr>
+<tr><td><code>demo-extractor/web_pipeline.py</code></td><td>6 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x53, contains x26, references x22, imports x18. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 3. Graph Build ====== -->
+<h2 id="build-graph">3. Graph Build</h2>
+<p>Graph Build groups implementation around node, packagejson, pipelinemjs, demo, mostly in package.json, demo-extractor/node_pipeline.mjs. This section covers 42 nodes and 62 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Graph Build (42 nodes, 62 edges)
+    subgraph build_graph_demo_extractor_node_pipeline_mjs_8202500a["demo-extractor/node_pipeline.mjs"]
+        demo_extractor_node_pipeline_764a5396("node_pipeline.mjs")
+        demo_extractor_node_pipeline_computedemodossiera_899a0fcf("computeDemoDossierAndRaw()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_runpipeline_8c3e55ce("runPipeline()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_decompressbz2withpr_fef00ab8("decompressBz2WithProgress()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_maincli_6ceb4c93("mainCli()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_emitprogress_372829e1("emitProgress()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_normalizedemheader_eeb16a0e("normalizeDemHeader()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_num_abe9588f("num()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_sidefromteamnum_01c3633b("sideFromTeamNum()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_isknifeweapon_8aefef09("isKnifeWeapon()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_sidstr_e939ce9c("sidStr()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_tryfastnativebz2dec_94585936("tryFastNativeBz2Decompress()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_bititerator_96f3d379("bitIterator<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_sha256file_a5b7ea8a("sha256File()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+        demo_extractor_node_pipeline_writejsonatomic_7084d0b1("writeJsonAtomic()<br/><small>demo-extractor/node_pipeline.mjs</small>")
+    end
+    subgraph build_graph_package_json_4e40bfbd["package.json"]
+        package_582681c2("package.json")
+        ref_unbzip2_stream_18e36889("unbzip2-stream<br/><small>package.json</small>")
+    end
+    ref_node_fs_b768bf73("ref_node_fs")
+    demo_extractor_node_pipeline_computedemodossiera_899a0fcf -->|calls| demo_extractor_node_pipeline_emitprogress_372829e1
+    demo_extractor_node_pipeline_computedemodossiera_899a0fcf -->|calls| demo_extractor_node_pipeline_normalizedemheader_eeb16a0e
+    demo_extractor_node_pipeline_computedemodossiera_899a0fcf -->|calls| demo_extractor_node_pipeline_num_abe9588f
+    demo_extractor_node_pipeline_computedemodossiera_899a0fcf -->|calls| demo_extractor_node_pipeline_sidefromteamnum_01c3633b
+    demo_extractor_node_pipeline_computedemodossiera_899a0fcf -->|calls| demo_extractor_node_pipeline_isknifeweapon_8aefef09
+    demo_extractor_node_pipeline_computedemodossiera_899a0fcf -->|calls| demo_extractor_node_pipeline_sidstr_e939ce9c
+    demo_extractor_node_pipeline_decompressbz2withpr_fef00ab8 -->|calls| demo_extractor_node_pipeline_emitprogress_372829e1
+    demo_extractor_node_pipeline_decompressbz2withpr_fef00ab8 -->|calls| demo_extractor_node_pipeline_tryfastnativebz2dec_94585936
+    demo_extractor_node_pipeline_decompressbz2withpr_fef00ab8 -->|calls| demo_extractor_node_pipeline_bititerator_96f3d379
+    demo_extractor_node_pipeline_maincli_6ceb4c93 -->|calls| demo_extractor_node_pipeline_runpipeline_8c3e55ce
+    demo_extractor_node_pipeline_runpipeline_8c3e55ce -->|calls| demo_extractor_node_pipeline_decompressbz2withpr_fef00ab8
+    demo_extractor_node_pipeline_runpipeline_8c3e55ce -->|calls| demo_extractor_node_pipeline_emitprogress_372829e1
+    demo_extractor_node_pipeline_runpipeline_8c3e55ce -->|calls| demo_extractor_node_pipeline_computedemodossiera_899a0fcf
+    demo_extractor_node_pipeline_runpipeline_8c3e55ce -->|calls| demo_extractor_node_pipeline_sha256file_a5b7ea8a
+    demo_extractor_node_pipeline_runpipeline_8c3e55ce -->|calls| demo_extractor_node_pipeline_writejsonatomic_7084d0b1
+    demo_extractor_node_pipeline_tryfastnativebz2dec_94585936 -->|calls| demo_extractor_node_pipeline_emitprogress_372829e1
+    demo_extractor_node_pipeline_764a5396 -->|imports| ref_unbzip2_stream_18e36889
+    demo_extractor_node_pipeline_764a5396 -->|imports| ref_node_fs_b768bf73
+    package_582681c2 -->|imports| ref_unbzip2_stream_18e36889
+    %% Omitted for readability: 24 nodes, 0 edges
+    class demo_extractor_node_pipeline_764a5396 function;
+    class demo_extractor_node_pipeline_computedemodossiera_899a0fcf function;
+    class demo_extractor_node_pipeline_runpipeline_8c3e55ce function;
+    class demo_extractor_node_pipeline_decompressbz2withpr_fef00ab8 function;
+    class demo_extractor_node_pipeline_maincli_6ceb4c93 entry;
+    class demo_extractor_node_pipeline_emitprogress_372829e1 function;
+    class demo_extractor_node_pipeline_normalizedemheader_eeb16a0e function;
+    class demo_extractor_node_pipeline_num_abe9588f function;
+    class demo_extractor_node_pipeline_sidefromteamnum_01c3633b function;
+    class demo_extractor_node_pipeline_isknifeweapon_8aefef09 function;
+    class demo_extractor_node_pipeline_sidstr_e939ce9c function;
+    class demo_extractor_node_pipeline_tryfastnativebz2dec_94585936 function;
+    class demo_extractor_node_pipeline_bititerator_96f3d379 function;
+    class demo_extractor_node_pipeline_sha256file_a5b7ea8a function;
+    class demo_extractor_node_pipeline_writejsonatomic_7084d0b1 function;
+    class package_582681c2 function;
+    class ref_unbzip2_stream_18e36889 async;
+    class ref_node_fs_b768bf73 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>computeDemoDossierAndRaw()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runPipeline()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><code>emitProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br><code>isKnifeWeapon()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br><code>normalizeDemHeader()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br>+3 more</td>
+  <td>computeDemoDossierAndRaw() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>decompressBz2WithProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runPipeline()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><code>bitIterator</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br><code>emitProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br><code>tryFastNativeBz2Decompress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>decompressBz2WithProgress() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>emitProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeDemoDossierAndRaw()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br><code>decompressBz2WithProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br><code>runPipeline()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br>+1 more</td>
+  <td>No direct outbound edge</td>
+  <td>emitProgress() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>isKnifeWeapon()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeDemoDossierAndRaw()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>isKnifeWeapon() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>mainCli()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-cmd">Entry</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>runPipeline()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>mainCli() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>normalizeDemHeader()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeDemoDossierAndRaw()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>normalizeDemHeader() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>num()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeDemoDossierAndRaw()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>num() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>runPipeline()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>mainCli()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><code>computeDemoDossierAndRaw()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br><code>decompressBz2WithProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br><code>emitProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small><br>+2 more</td>
+  <td>runPipeline() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>sha256File()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runPipeline()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>sha256File() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>sideFromTeamNum()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeDemoDossierAndRaw()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>sideFromTeamNum() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>sidStr()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeDemoDossierAndRaw()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>sidStr() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>tryFastNativeBz2Decompress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decompressBz2WithProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><code>emitProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>tryFastNativeBz2Decompress() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>writeJsonAtomic()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runPipeline()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>writeJsonAtomic() node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>node_pipeline.mjs</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>@laihoe/demoparser2</code><br><small style="color:var(--muted)">package.json</small><br><code>ref_node_child_process</code><br><code>ref_node_crypto</code><br>+4 more</td>
+  <td>node_pipeline.mjs node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>bitIterator</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>decompressBz2WithProgress()</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>bitIterator node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>bz2Codec</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>bz2Codec node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>demoparser2</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>demoparser2 node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>require</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>require node in demo-extractor/node_pipeline.mjs.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>ref_node_child_process</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>node_pipeline.mjs</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_node_child_process node in project.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>ref_node_crypto</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>node_pipeline.mjs</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_node_crypto node in project.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>ref_node_fs</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>node_pipeline.mjs</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_node_fs node in project.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>ref_node_module</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>node_pipeline.mjs</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_node_module node in project.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>ref_node_path</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>node_pipeline.mjs</code><br><small style="color:var(--muted)">demo-extractor/node_pipeline.mjs</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_node_path node in project.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>package.json</code><br><small style="color:var(--muted)">package.json</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>@google/genai</code><br><small style="color:var(--muted)">package.json</small><br><code>@laihoe/demoparser2</code><br><small style="color:var(--muted)">package.json</small><br><code>express</code><br><small style="color:var(--muted)">package.json</small><br>+1 more</td>
+  <td>package.json node in package.json.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>dependencies</code><br><small style="color:var(--muted)">package.json</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>dependencies node in package.json.</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>express@^4.21.2</code><br><small style="color:var(--muted)">package.json</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>express@^4.21.2 node in package.json.</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>@google/genai@^3.9.0</code><br><small style="color:var(--muted)">package.json</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>@google/genai@^3.9.0 node in package.json.</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>@laihoe/demoparser2@^0.42.3</code><br><small style="color:var(--muted)">package.json</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>@laihoe/demoparser2@^0.42.3 node in package.json.</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>unbzip2-stream@^1.4.3</code><br><small style="color:var(--muted)">package.json</small></td>
+  <td><span class="tag tag-async">Async</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>unbzip2-stream@^1.4.3 node in package.json.</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>name</code><br><small style="color:var(--muted)">package.json</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>name node in package.json.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>package.json</code></td><td>19 nodes</td></tr>
+<tr><td><code>demo-extractor/node_pipeline.mjs</code></td><td>18 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: contains x31, calls x16, imports x7, imports x4. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 4. Serverjs Ref Default ====== -->
+<h2 id="serverjs-ref-default">4. Serverjs Ref Default</h2>
+<p>Serverjs Ref Default groups implementation around serverjs, ref, default, sheet, mostly in server.js. This section covers 30 nodes and 30 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Ref Default (30 nodes, 30 edges)
+    subgraph serverjs_ref_default_server_js_96c7a3a4["server.js"]
+        server_3de4f901("server.js")
+        server_invalidateaicache_9a521bbf("invalidateAiCache()<br/><small>server.js</small>")
+        server_invalidatedemocaches_36727bcf("invalidateDemoCaches()<br/><small>server.js</small>")
+        server_bo3_map_names_3ffae601("BO3_MAP_NAMES<br/><small>server.js</small>")
+        server_default_maps_a193cb58("DEFAULT_MAPS<br/><small>server.js</small>")
+        server_default_teams_8b364266("DEFAULT_TEAMS<br/><small>server.js</small>")
+        server_demo_extractor_dir_39334649("DEMO_EXTRACTOR_DIR<br/><small>server.js</small>")
+        server_service_scopes_e0e9af5f("SERVICE_SCOPES<br/><small>server.js</small>")
+        server_sheet_headers_fd44f52d("SHEET_HEADERS<br/><small>server.js</small>")
+        server_sheet_tabs_764b416b("SHEET_TABS<br/><small>server.js</small>")
+        server_dirname_ba83dca5("__dirname<br/><small>server.js</small>")
+        server_filename_c8e2764c("__filename<br/><small>server.js</small>")
+        server_aicache_6746f67f("aiCache<br/><small>server.js</small>")
+    end
+    subgraph serverjs_ref_default_External_generated_80cda4db["External / generated"]
+        ref_crypto_55ead47e("ref_crypto")
+        ref_fs_8204e0dd("ref_fs")
+        ref_path_6ea4f7de("ref_path")
+        ref_child_process_a097a181("ref_child_process")
+        ref_url_342f0f57("ref_url")
+    end
+    server_invalidateaicache_9a521bbf -->|calls| server_invalidatedemocaches_36727bcf
+    server_3de4f901 -->|imports| ref_crypto_55ead47e
+    server_3de4f901 -->|imports| ref_fs_8204e0dd
+    server_3de4f901 -->|imports| ref_path_6ea4f7de
+    server_3de4f901 -->|imports| ref_child_process_a097a181
+    server_3de4f901 -->|imports| ref_url_342f0f57
+    %% Omitted for readability: 12 nodes, 0 edges
+    class server_3de4f901 module;
+    class server_invalidateaicache_9a521bbf function;
+    class server_invalidatedemocaches_36727bcf function;
+    class server_bo3_map_names_3ffae601 klass;
+    class server_default_maps_a193cb58 klass;
+    class server_default_teams_8b364266 klass;
+    class server_demo_extractor_dir_39334649 klass;
+    class server_service_scopes_e0e9af5f klass;
+    class server_sheet_headers_fd44f52d klass;
+    class server_sheet_tabs_764b416b klass;
+    class server_dirname_ba83dca5 function;
+    class server_filename_c8e2764c function;
+    class server_aicache_6746f67f function;
+    class ref_crypto_55ead47e function;
+    class ref_fs_8204e0dd function;
+    class ref_path_6ea4f7de function;
+    class ref_child_process_a097a181 function;
+    class ref_url_342f0f57 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>extractInteractionText()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>extractInteractionText() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>invalidateAiCache()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>invalidateDemoCaches()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>invalidateDemoCaches()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small><br><code>invalidateAiCache()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>isRetryableGeminiError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>isRetryableGeminiError() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>server.js</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>@google/genai</code><br><small style="color:var(--muted)">package.json</small><br><code>express</code><br><small style="color:var(--muted)">package.json</small><br><code>ref_child_process</code><br>+4 more</td>
+  <td>server.js node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>aiCache</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>aiInFlight</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>aiInFlight node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>aiRateBuckets</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>aiRateBuckets node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>app</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>app node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>authRateBuckets</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>authRateBuckets node in server.js.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>BO3_MAP_NAMES</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>BO3_MAP_NAMES node in server.js.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>cachedServiceToken</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>DEFAULT_MAPS</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>DEFAULT_MAPS node in server.js.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>DEFAULT_TEAMS</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>DEFAULT_TEAMS node in server.js.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>DEMO_EXTRACTOR_DIR</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>DEMO_EXTRACTOR_DIR node in server.js.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>demoDriveJsonCache</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>demoJobs</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>demoJobs node in server.js.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>__dirname</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>__dirname node in server.js.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>driveDemoIndexCache</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>__filename</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>__filename node in server.js.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>httpServer</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>httpServer node in server.js.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>memoryStore</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-hook">UI</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>memoryStore node in server.js.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>SERVICE_SCOPES</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>SERVICE_SCOPES node in server.js.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>SHEET_HEADERS</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>SHEET_HEADERS node in server.js.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>SHEET_TABS</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>SHEET_TABS node in server.js.</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>ref_child_process</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>server.js</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_child_process node in project.</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>ref_crypto</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>server.js</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_crypto node in project.</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>ref_fs</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>server.js</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_fs node in project.</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>ref_path</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>server.js</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_path node in project.</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>ref_url</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>server.js</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>ref_url node in project.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>25 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: contains x24, imports x5, calls x1. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 5. Serverjs Base64Url Commitdemoarchiverecord ====== -->
+<h2 id="serverjs-base64url-commitdemoarchiverecord">5. Serverjs Base64Url Commitdemoarchiverecord</h2>
+<p>Serverjs Base64Url Commitdemoarchiverecord groups implementation around serverjs, base64url, commitdemoarchiverecord, computeweeklymedalrecords, mostly in server.js. This section covers 25 nodes and 48 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Base64Url Commitdemoarchiverecord (25 nodes, 48 edges)
+    server_getappdatafromsheets_7d8fc178("getAppDataFromSheets()<br/><small>server.js</small>")
+    server_savelobbytosheet_f2de197e("saveLobbyToSheet()<br/><small>server.js</small>")
+    server_savematchtosheet_82ae3d4c("saveMatchToSheet()<br/><small>server.js</small>")
+    server_loadcurrentappdata_411e476a("loadCurrentAppData()<br/><small>server.js</small>")
+    server_loadplayeraccountsforauth_f3f32141("loadPlayerAccountsForAuth()<br/><small>server.js</small>")
+    server_deletefromsheet_e3644da5("deleteFromSheet()<br/><small>server.js</small>")
+    server_commitdemoarchiverecord_4b6f268c("commitDemoArchiveRecord()<br/><small>server.js</small>")
+    server_sheetsfetch_1136b9b2("sheetsFetch()<br/><small>server.js</small>")
+    server_getspreadsheetmeta_031487a9("getSpreadsheetMeta()<br/><small>server.js</small>")
+    server_syncscopestomedalssheet_231f281e("syncScopesToMedalsSheet()<br/><small>server.js</small>")
+    server_ensuretabsandsetup_b0f93f50("ensureTabsAndSetup()<br/><small>server.js</small>")
+    server_parsesheetrows_6a325ecf("parseSheetRows()<br/><small>server.js</small>")
+    server_sanitizeplayerswithaccounts_26e5b93c("sanitizePlayersWithAccounts()<br/><small>server.js</small>")
+    server_safejson_206f0bd1("safeJson()<br/><small>server.js</small>")
+    server_publiclobby_76a1cd73("publicLobby()<br/><small>server.js</small>")
+    server_computeweeklymedalrecords_316dc8dc("computeWeeklyMedalRecords()<br/><small>server.js</small>")
+    server_getmemoryappdata_4b0d915f("getMemoryAppData()<br/><small>server.js</small>")
+    server_getserviceaccesstoken_a6030de9("getServiceAccessToken()<br/><small>server.js</small>")
+    server_commitdemoarchiverecord_4b6f268c -->|calls| server_sheetsfetch_1136b9b2
+    server_deletefromsheet_e3644da5 -->|calls| server_getspreadsheetmeta_031487a9
+    server_deletefromsheet_e3644da5 -->|calls| server_sheetsfetch_1136b9b2
+    server_deletefromsheet_e3644da5 -->|calls| server_syncscopestomedalssheet_231f281e
+    server_ensuretabsandsetup_b0f93f50 -->|calls| server_getspreadsheetmeta_031487a9
+    server_ensuretabsandsetup_b0f93f50 -->|calls| server_sheetsfetch_1136b9b2
+    server_ensuretabsandsetup_b0f93f50 -->|calls| server_parsesheetrows_6a325ecf
+    server_getappdatafromsheets_7d8fc178 -->|calls| server_ensuretabsandsetup_b0f93f50
+    server_getappdatafromsheets_7d8fc178 -->|calls| server_sheetsfetch_1136b9b2
+    server_getappdatafromsheets_7d8fc178 -->|calls| server_parsesheetrows_6a325ecf
+    server_getappdatafromsheets_7d8fc178 -->|calls| server_sanitizeplayerswithaccounts_26e5b93c
+    server_getappdatafromsheets_7d8fc178 -->|calls| server_safejson_206f0bd1
+    server_getappdatafromsheets_7d8fc178 -->|calls| server_publiclobby_76a1cd73
+    server_getappdatafromsheets_7d8fc178 -->|calls| server_computeweeklymedalrecords_316dc8dc
+    server_getmemoryappdata_4b0d915f -->|calls| server_sanitizeplayerswithaccounts_26e5b93c
+    server_getmemoryappdata_4b0d915f -->|calls| server_publiclobby_76a1cd73
+    server_getspreadsheetmeta_031487a9 -->|calls| server_sheetsfetch_1136b9b2
+    server_loadcurrentappdata_411e476a -->|calls| server_getserviceaccesstoken_a6030de9
+    server_loadcurrentappdata_411e476a -->|calls| server_getmemoryappdata_4b0d915f
+    server_loadcurrentappdata_411e476a -->|calls| server_getappdatafromsheets_7d8fc178
+    server_loadplayeraccountsforauth_f3f32141 -->|calls| server_getserviceaccesstoken_a6030de9
+    server_loadplayeraccountsforauth_f3f32141 -->|calls| server_ensuretabsandsetup_b0f93f50
+    server_loadplayeraccountsforauth_f3f32141 -->|calls| server_sheetsfetch_1136b9b2
+    server_loadplayeraccountsforauth_f3f32141 -->|calls| server_parsesheetrows_6a325ecf
+    %% Omitted for readability: 7 nodes, 14 edges
+    class server_getappdatafromsheets_7d8fc178 function;
+    class server_savelobbytosheet_f2de197e function;
+    class server_savematchtosheet_82ae3d4c function;
+    class server_loadcurrentappdata_411e476a function;
+    class server_loadplayeraccountsforauth_f3f32141 function;
+    class server_deletefromsheet_e3644da5 function;
+    class server_commitdemoarchiverecord_4b6f268c function;
+    class server_sheetsfetch_1136b9b2 function;
+    class server_getspreadsheetmeta_031487a9 function;
+    class server_syncscopestomedalssheet_231f281e function;
+    class server_ensuretabsandsetup_b0f93f50 function;
+    class server_parsesheetrows_6a325ecf function;
+    class server_sanitizeplayerswithaccounts_26e5b93c function;
+    class server_safejson_206f0bd1 function;
+    class server_publiclobby_76a1cd73 function;
+    class server_computeweeklymedalrecords_316dc8dc function;
+    class server_getmemoryappdata_4b0d915f function;
+    class server_getserviceaccesstoken_a6030de9 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>base64Url()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>signPlayerToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>verifyPlayerToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>base64Url() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>finalizeDemoJobForMatch()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveMatchToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>invalidateDemoCaches()</code><br><small style="color:var(--muted)">server.js</small><br><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>commitDemoArchiveRecord() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>computeWeeklyMedalRecords() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>deleteFromSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>getSpreadsheetMeta()</code><br><small style="color:var(--muted)">server.js</small><br><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>deleteFromSheet() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadPlayerAccountsForAuth()</code><br><small style="color:var(--muted)">server.js</small><br><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>createInitialLobby()</code><br><small style="color:var(--muted)">server.js</small><br><code>getSpreadsheetMeta()</code><br><small style="color:var(--muted)">server.js</small><br><code>parseSheetRows()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>ensureTabsAndSetup() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveLobbyToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br>+6 more</td>
+  <td>getAppDataFromSheets() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>getMemoryAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>publicLobby()</code><br><small style="color:var(--muted)">server.js</small><br><code>sanitizePlayersWithAccounts()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getMemoryAppData() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td><code>base64Url()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>getServiceAccountCreds()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getServiceAccessToken() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>getServiceAccountCreds()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>getServiceAccountCreds() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>getSpreadsheetMeta()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>deleteFromSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getSpreadsheetMeta() node in server.js.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small><br><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>getMemoryAppData()</code><br><small style="color:var(--muted)">server.js</small><br><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>loadCurrentAppData() node in server.js.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>loadPlayerAccountsForAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small><br><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>parseSheetRows()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>loadPlayerAccountsForAuth() node in server.js.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>parseSheetRows()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadPlayerAccountsForAuth()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
+  <td>No direct outbound edge</td>
+  <td>parseSheetRows() node in server.js.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>publicLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>getMemoryAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>publicLobby() node in server.js.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadPlayerAccountsForAuth()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>requirePlayerAuth() node in server.js.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>safeJson()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveLobbyToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>safeJson() node in server.js.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>sanitizePlayersWithAccounts()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>getMemoryAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>sanitizePlayersWithAccounts() node in server.js.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>saveCategoryToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td>saveCategoryToSheet() node in server.js.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>saveLobbyToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>saveLobbyToSheet() node in server.js.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>saveMatchToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+6 more</td>
+  <td>saveMatchToSheet() node in server.js.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>setAppDataSnapshot()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>setAppDataSnapshot() node in server.js.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small><br><code>deleteFromSheet()</code><br><small style="color:var(--muted)">server.js</small><br>+11 more</td>
+  <td><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>sheetsFetch() node in server.js.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>signPlayerToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>base64Url()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>signPlayerToken() node in server.js.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>deleteFromSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveCategoryToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveMatchToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>getSpreadsheetMeta()</code><br><small style="color:var(--muted)">server.js</small><br>+5 more</td>
+  <td>syncScopesToMedalsSheet() node in server.js.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>verifyPlayerToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>base64Url()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>verifyPlayerToken() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>25 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x48. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 6. Serverjs Aggregateweeklystats Buildchatbotsitecontext ====== -->
+<h2 id="serverjs-aggregateweeklystats-buildchatbotsiteco">6. Serverjs Aggregateweeklystats Buildchatbotsitecontext</h2>
+<p>Serverjs Aggregateweeklystats Buildchatbotsitecontext groups implementation around serverjs, aggregateweeklystats, buildchatbotsitecontext, builddossierplayerlookup, mostly in server.js. This section covers 21 nodes and 38 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Aggregateweeklystats Buildchatbotsitecontext (21 nodes, 38 edges)
+    server_buildchatbotsitecontext_501df7c0("buildChatbotSiteContext()<br/><small>server.js</small>")
+    server_computeplayertacticalprofile_928540bc("computePlayerTacticalProfile()<br/><small>server.js</small>")
+    server_querymatchdossiersection_e985e80f("queryMatchDossierSection()<br/><small>server.js</small>")
+    server_buildmatchpreviewfromextraction_f59327d3("buildMatchPreviewFromExtraction()<br/><small>server.js</small>")
+    server_computematchmedalrecords_e5d6b458("computeMatchMedalRecords()<br/><small>server.js</small>")
+    server_extractdemotacticalsummaryforplayer_b2e84b2c("extractDemoTacticalSummaryForPlayer()<br/><small>server.js</small>")
+    server_aggregateweeklystats_433687a8("aggregateWeeklyStats()<br/><small>server.js</small>")
+    server_num_befc2f00("num()<br/><small>server.js</small>")
+    server_scoreformatchserver_d9a6433e("scoreForMatchServer()<br/><small>server.js</small>")
+    server_clean_5644b172("clean()<br/><small>server.js</small>")
+    server_formatfadateserver_23e5e38d("formatFaDateServer()<br/><small>server.js</small>")
+    server_mvpval_e357e780("mvpVal()<br/><small>server.js</small>")
+    server_builddossierplayerlookup_311cd493("buildDossierPlayerLookup()<br/><small>server.js</small>")
+    server_normalizedemomapname_9dff8f40("normalizeDemoMapName()<br/><small>server.js</small>")
+    server_suggestsiteplayerid_b9ac0a4f("suggestSitePlayerId()<br/><small>server.js</small>")
+    server_matchmatchesscope_f23db719("matchMatchesScope()<br/><small>server.js</small>")
+    server_downloaddrivejsonfile_93524c69("downloadDriveJsonFile()<br/><small>server.js</small>")
+    server_matchdossierplayer_72d0451f("matchDossierPlayer()<br/><small>server.js</small>")
+    server_aggregateweeklystats_433687a8 -->|calls| server_num_befc2f00
+    server_aggregateweeklystats_433687a8 -->|calls| server_scoreformatchserver_d9a6433e
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_clean_5644b172
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_formatfadateserver_23e5e38d
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_num_befc2f00
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_mvpval_e357e780
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_scoreformatchserver_d9a6433e
+    server_builddossierplayerlookup_311cd493 -->|calls| server_clean_5644b172
+    server_buildmatchpreviewfromextraction_f59327d3 -->|calls| server_normalizedemomapname_9dff8f40
+    server_buildmatchpreviewfromextraction_f59327d3 -->|calls| server_num_befc2f00
+    server_buildmatchpreviewfromextraction_f59327d3 -->|calls| server_clean_5644b172
+    server_buildmatchpreviewfromextraction_f59327d3 -->|calls| server_suggestsiteplayerid_b9ac0a4f
+    server_computematchmedalrecords_e5d6b458 -->|calls| server_num_befc2f00
+    server_computematchmedalrecords_e5d6b458 -->|calls| server_mvpval_e357e780
+    server_computematchmedalrecords_e5d6b458 -->|calls| server_scoreformatchserver_d9a6433e
+    server_computematchmedalrecords_e5d6b458 -->|calls| server_clean_5644b172
+    server_computeplayertacticalprofile_928540bc -->|calls| server_matchmatchesscope_f23db719
+    server_computeplayertacticalprofile_928540bc -->|calls| server_scoreformatchserver_d9a6433e
+    server_computeplayertacticalprofile_928540bc -->|calls| server_num_befc2f00
+    server_computeplayertacticalprofile_928540bc -->|calls| server_mvpval_e357e780
+    server_computeplayertacticalprofile_928540bc -->|calls| server_clean_5644b172
+    server_extractdemotacticalsummaryforplayer_b2e84b2c -->|calls| server_downloaddrivejsonfile_93524c69
+    server_extractdemotacticalsummaryforplayer_b2e84b2c -->|calls| server_matchdossierplayer_72d0451f
+    server_extractdemotacticalsummaryforplayer_b2e84b2c -->|calls| server_num_befc2f00
+    %% Omitted for readability: 3 nodes, 9 edges
+    class server_buildchatbotsitecontext_501df7c0 function;
+    class server_computeplayertacticalprofile_928540bc function;
+    class server_querymatchdossiersection_e985e80f function;
+    class server_buildmatchpreviewfromextraction_f59327d3 function;
+    class server_computematchmedalrecords_e5d6b458 function;
+    class server_extractdemotacticalsummaryforplayer_b2e84b2c function;
+    class server_aggregateweeklystats_433687a8 function;
+    class server_num_befc2f00 function;
+    class server_scoreformatchserver_d9a6433e function;
+    class server_clean_5644b172 function;
+    class server_formatfadateserver_23e5e38d function;
+    class server_mvpval_e357e780 function;
+    class server_builddossierplayerlookup_311cd493 function;
+    class server_normalizedemomapname_9dff8f40 function;
+    class server_suggestsiteplayerid_b9ac0a4f function;
+    class server_matchmatchesscope_f23db719 function;
+    class server_downloaddrivejsonfile_93524c69 function;
+    class server_matchdossierplayer_72d0451f function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small><br><code>scoreForMatchServer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>aggregateWeeklyStats() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>formatFaDateServer()</code><br><small style="color:var(--muted)">server.js</small><br><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td>Supports retrieval-augmented Q&amp;A or streaming chat.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>buildDossierPlayerLookup() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>normalizeDemoMapName()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>buildMatchPreviewFromExtraction() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br>+21 more</td>
+  <td>No direct outbound edge</td>
+  <td>clean() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>computeMatchMedalRecords() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>computePlayerTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchMatchesScope()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>computePlayerTacticalProfile() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>downloadDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>downloadDriveJsonFile() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>downloadDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small><br><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small><br><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td>extractDemoTacticalSummaryForPlayer() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>formatFaDateServer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>formatFaDateServer() node in server.js.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>normMatchToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>matchDossierPlayer() node in server.js.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>matchMatchesScope()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computePlayerTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>matchMatchesScope() node in server.js.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>computePlayerTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>mvpVal() node in server.js.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>normalizeDemoMapName()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>normalizeDemoMapName() node in server.js.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>normMatchToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>suggestSitePlayerId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>normMatchToken() node in server.js.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small><br>+12 more</td>
+  <td>No direct outbound edge</td>
+  <td>num() node in server.js.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td>queryMatchDossierSection() node in server.js.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>queryRawArchiveSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>queryRawArchiveSection() node in server.js.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>resolveDossierActorLabel()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>resolveDossierActorLabel() node in server.js.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>scoreForMatchServer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>scoreForMatchServer() node in server.js.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>suggestSitePlayerId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>normMatchToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>suggestSitePlayerId() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>21 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x38. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 7. Serverjs Checkairatelimit Checkauthratelimit ====== -->
+<h2 id="serverjs-checkairatelimit-checkauthratelimit">7. Serverjs Checkairatelimit Checkauthratelimit</h2>
+<p>Serverjs Checkairatelimit Checkauthratelimit groups implementation around serverjs, checkairatelimit, checkauthratelimit, createerror, mostly in server.js. This section covers 14 nodes and 15 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Checkairatelimit Checkauthratelimit (14 nodes, 15 edges)
+    server_lobbyaction_c05008ad("lobbyAction()<br/><small>server.js</small>")
+    server_resolvelobby_e246d229("resolveLobby()<br/><small>server.js</small>")
+    server_checkairatelimit_51734403("checkAiRateLimit()<br/><small>server.js</small>")
+    server_checkauthratelimit_14a58878("checkAuthRateLimit()<br/><small>server.js</small>")
+    server_getgeminiclient_322681db("getGeminiClient()<br/><small>server.js</small>")
+    server_mapgeminierror_66b62e49("mapGeminiError()<br/><small>server.js</small>")
+    server_createerror_9d99966d("createError()<br/><small>server.js</small>")
+    server_createinitiallobby_a386788f("createInitialLobby()<br/><small>server.js</small>")
+    server_resolvebo3lobby_269d17dd("resolveBo3Lobby()<br/><small>server.js</small>")
+    server_requireadmin_83d54403("requireAdmin()<br/><small>server.js</small>")
+    server_weighteddraw_95c18ca1("weightedDraw()<br/><small>server.js</small>")
+    server_sanitizedemouploadname_6cbeba95("sanitizeDemoUploadName()<br/><small>server.js</small>")
+    server_validateusernameformat_f9e0bcc6("validateUsernameFormat()<br/><small>server.js</small>")
+    server_withtimeout_94271a73("withTimeout()<br/><small>server.js</small>")
+    server_checkairatelimit_51734403 -->|calls| server_createerror_9d99966d
+    server_checkauthratelimit_14a58878 -->|calls| server_createerror_9d99966d
+    server_getgeminiclient_322681db -->|calls| server_createerror_9d99966d
+    server_lobbyaction_c05008ad -->|calls| server_createinitiallobby_a386788f
+    server_lobbyaction_c05008ad -->|calls| server_createerror_9d99966d
+    server_lobbyaction_c05008ad -->|calls| server_resolvebo3lobby_269d17dd
+    server_lobbyaction_c05008ad -->|calls| server_resolvelobby_e246d229
+    server_mapgeminierror_66b62e49 -->|calls| server_createerror_9d99966d
+    server_requireadmin_83d54403 -->|calls| server_createerror_9d99966d
+    server_resolvebo3lobby_269d17dd -->|calls| server_createerror_9d99966d
+    server_resolvelobby_e246d229 -->|calls| server_weighteddraw_95c18ca1
+    server_resolvelobby_e246d229 -->|calls| server_createerror_9d99966d
+    server_sanitizedemouploadname_6cbeba95 -->|calls| server_createerror_9d99966d
+    server_validateusernameformat_f9e0bcc6 -->|calls| server_createerror_9d99966d
+    server_withtimeout_94271a73 -->|calls| server_createerror_9d99966d
+    class server_lobbyaction_c05008ad function;
+    class server_resolvelobby_e246d229 function;
+    class server_checkairatelimit_51734403 function;
+    class server_checkauthratelimit_14a58878 function;
+    class server_getgeminiclient_322681db entry;
+    class server_mapgeminierror_66b62e49 function;
+    class server_createerror_9d99966d function;
+    class server_createinitiallobby_a386788f function;
+    class server_resolvebo3lobby_269d17dd function;
+    class server_requireadmin_83d54403 function;
+    class server_weighteddraw_95c18ca1 function;
+    class server_sanitizedemouploadname_6cbeba95 function;
+    class server_validateusernameformat_f9e0bcc6 function;
+    class server_withtimeout_94271a73 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>checkAiRateLimit()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>checkAiRateLimit() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>checkAuthRateLimit()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>checkAuthRateLimit() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>checkAiRateLimit()</code><br><small style="color:var(--muted)">server.js</small><br><code>checkAuthRateLimit()</code><br><small style="color:var(--muted)">server.js</small><br>+33 more</td>
+  <td>No direct outbound edge</td>
+  <td>createError() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>createInitialLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>createInitialLobby() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>getGeminiClient()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-cmd">Entry</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getGeminiClient() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>saveLobbyToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>createInitialLobby()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>lobbyAction() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>mapGeminiError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>mapGeminiError() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>requireAdmin()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>requireAdmin() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>resolveBo3Lobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveBo3Lobby() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>resolveLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>weightedDraw()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveLobby() node in server.js.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>sanitizeDemoUploadName()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>sanitizeDemoUploadName() node in server.js.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>validateUsernameFormat()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>validateUsernameFormat() node in server.js.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>weightedDraw()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>resolveLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>weightedDraw() node in server.js.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>withTimeout()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>withTimeout() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>14 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x15. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 8. Serverjs Applyplayeraccountsheetmutation Canonicalusername ====== -->
+<h2 id="serverjs-applyplayeraccountsheetmutation-canonic">8. Serverjs Applyplayeraccountsheetmutation Canonicalusername</h2>
+<p>Serverjs Applyplayeraccountsheetmutation Canonicalusername groups implementation around serverjs, applyplayeraccountsheetmutation, canonicalusername, hashpassword, mostly in server.js. This section covers 13 nodes and 19 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Applyplayeraccountsheetmutation Canonicalusername (13 nodes, 19 edges)
+    server_saveplayertosheet_4d26be6c("savePlayerToSheet()<br/><small>server.js</small>")
+    server_persistplayerpasswordupdate_a6d76a7e("persistPlayerPasswordUpdate()<br/><small>server.js</small>")
+    server_saveplayeraccounttosheet_7f9137ba("savePlayerAccountToSheet()<br/><small>server.js</small>")
+    server_saveplayerinmemory_34658e48("savePlayerInMemory()<br/><small>server.js</small>")
+    server_saveplayeraccountinmemory_7f13db3b("savePlayerAccountInMemory()<br/><small>server.js</small>")
+    server_uploadimagetodrive_1c91dbad("uploadImageToDrive()<br/><small>server.js</small>")
+    server_canonicalusername_83731d82("canonicalUsername()<br/><small>server.js</small>")
+    server_normalizeusername_70d9b507("normalizeUsername()<br/><small>server.js</small>")
+    server_verifypassword_d14f6f16("verifyPassword()<br/><small>server.js</small>")
+    server_hashpassword_30a61861("hashPassword()<br/><small>server.js</small>")
+    server_applyplayeraccountsheetmutation_7fad1935("applyPlayerAccountSheetMutation()<br/><small>server.js</small>")
+    server_resolveaccountmutation_67fc17fd("resolveAccountMutation()<br/><small>server.js</small>")
+    server_validateimagedataurl_29b7adf6("validateImageDataUrl()<br/><small>server.js</small>")
+    server_canonicalusername_83731d82 -->|calls| server_normalizeusername_70d9b507
+    server_persistplayerpasswordupdate_a6d76a7e -->|calls| server_verifypassword_d14f6f16
+    server_persistplayerpasswordupdate_a6d76a7e -->|calls| server_hashpassword_30a61861
+    server_persistplayerpasswordupdate_a6d76a7e -->|calls| server_applyplayeraccountsheetmutation_7fad1935
+    server_resolveaccountmutation_67fc17fd -->|calls| server_normalizeusername_70d9b507
+    server_resolveaccountmutation_67fc17fd -->|calls| server_hashpassword_30a61861
+    server_saveplayeraccountinmemory_7f13db3b -->|calls| server_resolveaccountmutation_67fc17fd
+    server_saveplayeraccountinmemory_7f13db3b -->|calls| server_canonicalusername_83731d82
+    server_saveplayeraccounttosheet_7f9137ba -->|calls| server_resolveaccountmutation_67fc17fd
+    server_saveplayeraccounttosheet_7f9137ba -->|calls| server_canonicalusername_83731d82
+    server_saveplayeraccounttosheet_7f9137ba -->|calls| server_applyplayeraccountsheetmutation_7fad1935
+    server_saveplayerinmemory_34658e48 -->|calls| server_resolveaccountmutation_67fc17fd
+    server_saveplayerinmemory_34658e48 -->|calls| server_canonicalusername_83731d82
+    server_saveplayerinmemory_34658e48 -->|calls| server_validateimagedataurl_29b7adf6
+    server_saveplayertosheet_4d26be6c -->|calls| server_resolveaccountmutation_67fc17fd
+    server_saveplayertosheet_4d26be6c -->|calls| server_canonicalusername_83731d82
+    server_saveplayertosheet_4d26be6c -->|calls| server_uploadimagetodrive_1c91dbad
+    server_saveplayertosheet_4d26be6c -->|calls| server_applyplayeraccountsheetmutation_7fad1935
+    server_uploadimagetodrive_1c91dbad -->|calls| server_validateimagedataurl_29b7adf6
+    class server_saveplayertosheet_4d26be6c function;
+    class server_persistplayerpasswordupdate_a6d76a7e function;
+    class server_saveplayeraccounttosheet_7f9137ba function;
+    class server_saveplayerinmemory_34658e48 function;
+    class server_saveplayeraccountinmemory_7f13db3b function;
+    class server_uploadimagetodrive_1c91dbad function;
+    class server_canonicalusername_83731d82 function;
+    class server_normalizeusername_70d9b507 function;
+    class server_verifypassword_d14f6f16 function;
+    class server_hashpassword_30a61861 function;
+    class server_applyplayeraccountsheetmutation_7fad1935 function;
+    class server_resolveaccountmutation_67fc17fd function;
+    class server_validateimagedataurl_29b7adf6 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>getSpreadsheetMeta()</code><br><small style="color:var(--muted)">server.js</small><br><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>applyPlayerAccountSheetMutation() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>savePlayerAccountInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>canonicalUsername() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>hashPassword()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>sanitizePlayersWithAccounts()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>normalizeUsername() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br>+5 more</td>
+  <td>persistPlayerPasswordUpdate() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>savePlayerAccountInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>hashPassword()</code><br><small style="color:var(--muted)">server.js</small><br><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>resolveAccountMutation() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>savePlayerAccountInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>savePlayerAccountInMemory() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
+  <td>savePlayerAccountToSheet() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>savePlayerInMemory() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>savePlayerToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br>+6 more</td>
+  <td>savePlayerToSheet() node in server.js.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>uploadImageToDrive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>savePlayerToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small><br><code>uid()</code><br><small style="color:var(--muted)">server.js</small><br><code>validateImageDataUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>uploadImageToDrive() node in server.js.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>validateImageDataUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>uploadImageToDrive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>validateImageDataUrl() node in server.js.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>verifyPassword()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>verifyPassword() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>13 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x19. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 9. Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken ====== -->
+<h2 id="serverjs-cleanupexpireddemojobs-cleanuserdriveto">9. Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken</h2>
+<p>Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken groups implementation around serverjs, cleanupexpireddemojobs, cleanuserdrivetoken, finalizedemojobformatch, mostly in server.js. This section covers 11 nodes and 12 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken (11 nodes, 12 edges)
+    server_prepareanduploaddemoarchive_9c03e09c("prepareAndUploadDemoArchive()<br/><small>server.js</small>")
+    server_cleanupexpireddemojobs_52a48279("cleanupExpiredDemoJobs()<br/><small>server.js</small>")
+    server_finalizedemojobformatch_ed1c637f("finalizeDemoJobForMatch()<br/><small>server.js</small>")
+    server_findlatestreadydemojob_b7785a5e("findLatestReadyDemoJob()<br/><small>server.js</small>")
+    server_getorrestoredemojob_17f0f911("getOrRestoreDemoJob()<br/><small>server.js</small>")
+    server_getdirsizebytes_36c54102("getDirSizeBytes()<br/><small>server.js</small>")
+    server_ispathinsidedir_9ebe282e("isPathInsideDir()<br/><small>server.js</small>")
+    server_validatedemojobid_0228e84c("validateDemoJobId()<br/><small>server.js</small>")
+    server_cleanuserdrivetoken_f147f649("cleanUserDriveToken()<br/><small>server.js</small>")
+    server_uploadjsontodrive_7becfe23("uploadJsonToDrive()<br/><small>server.js</small>")
+    server_isdriveauthorquotaerror_e01ce87a("isDriveAuthOrQuotaError()<br/><small>server.js</small>")
+    server_cleanupexpireddemojobs_52a48279 -->|calls| server_getdirsizebytes_36c54102
+    server_cleanupexpireddemojobs_52a48279 -->|calls| server_ispathinsidedir_9ebe282e
+    server_finalizedemojobformatch_ed1c637f -->|calls| server_prepareanduploaddemoarchive_9c03e09c
+    server_findlatestreadydemojob_b7785a5e -->|calls| server_getorrestoredemojob_17f0f911
+    server_getdirsizebytes_36c54102 -->|calls| server_getdirsizebytes_36c54102
+    server_getorrestoredemojob_17f0f911 -->|calls| server_validatedemojobid_0228e84c
+    server_getorrestoredemojob_17f0f911 -->|calls| server_ispathinsidedir_9ebe282e
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_validatedemojobid_0228e84c
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_getorrestoredemojob_17f0f911
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_cleanuserdrivetoken_f147f649
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_uploadjsontodrive_7becfe23
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_isdriveauthorquotaerror_e01ce87a
+    class server_prepareanduploaddemoarchive_9c03e09c function;
+    class server_cleanupexpireddemojobs_52a48279 function;
+    class server_finalizedemojobformatch_ed1c637f function;
+    class server_findlatestreadydemojob_b7785a5e function;
+    class server_getorrestoredemojob_17f0f911 ui;
+    class server_getdirsizebytes_36c54102 function;
+    class server_ispathinsidedir_9ebe282e function;
+    class server_validatedemojobid_0228e84c function;
+    class server_cleanuserdrivetoken_f147f649 function;
+    class server_uploadjsontodrive_7becfe23 function;
+    class server_isdriveauthorquotaerror_e01ce87a function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small><br><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>cleanupExpiredDemoJobs() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>cleanUserDriveToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>cleanUserDriveToken() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>finalizeDemoJobForMatch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>finalizeDemoJobForMatch() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>findLatestReadyDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>Verifies imports, entry points, or version behavior.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small><br><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getDirSizeBytes() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-hook">UI</span></td>
+  <td><code>findLatestReadyDemoJob()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small><br><code>validateDemoJobId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getOrRestoreDemoJob() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>isDriveAuthOrQuotaError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>isDriveAuthOrQuotaError() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small><br><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>isPathInsideDir() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>finalizeDemoJobForMatch()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveMatchToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>cleanUserDriveToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+8 more</td>
+  <td>prepareAndUploadDemoArchive() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>uploadJsonToDrive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>uid()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>uploadJsonToDrive() node in server.js.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>validateDemoJobId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>validateDemoJobId() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>11 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x12. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 10. Serverjs Bootstrapdemovenv Computedemooverallpct ====== -->
+<h2 id="serverjs-bootstrapdemovenv-computedemooverallpct">10. Serverjs Bootstrapdemovenv Computedemooverallpct</h2>
+<p>Serverjs Bootstrapdemovenv Computedemooverallpct groups implementation around serverjs, bootstrapdemovenv, computedemooverallpct, persistdemojobmeta, mostly in server.js. This section covers 10 nodes and 13 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Bootstrapdemovenv Computedemooverallpct (10 nodes, 13 edges)
+    server_rundemopipeline_bd424605("runDemoPipeline()<br/><small>server.js</small>")
+    server_processdemojobinbackground_5c5547e3("processDemoJobInBackground()<br/><small>server.js</small>")
+    server_bootstrapdemovenv_9f80ebfe("bootstrapDemoVenv()<br/><small>server.js</small>")
+    server_resolvedemopython_7712967b("resolveDemoPython()<br/><small>server.js</small>")
+    server_rundemopipelinenode_59141dbe("runDemoPipelineNode()<br/><small>server.js</small>")
+    server_spawnpipelineprocess_40323d1b("spawnPipelineProcess()<br/><small>server.js</small>")
+    server_testpythoncandidate_4100ab2a("testPythonCandidate()<br/><small>server.js</small>")
+    server_updatejobprogress_c565b100("updateJobProgress()<br/><small>server.js</small>")
+    server_persistdemojobmeta_4bb14e16("persistDemoJobMeta()<br/><small>server.js</small>")
+    server_computedemooverallpct_8233fe0d("computeDemoOverallPct()<br/><small>server.js</small>")
+    server_bootstrapdemovenv_9f80ebfe -->|calls| server_testpythoncandidate_4100ab2a
+    server_bootstrapdemovenv_9f80ebfe -->|calls| server_updatejobprogress_c565b100
+    server_processdemojobinbackground_5c5547e3 -->|calls| server_rundemopipeline_bd424605
+    server_processdemojobinbackground_5c5547e3 -->|calls| server_updatejobprogress_c565b100
+    server_processdemojobinbackground_5c5547e3 -->|calls| server_persistdemojobmeta_4bb14e16
+    server_resolvedemopython_7712967b -->|calls| server_testpythoncandidate_4100ab2a
+    server_rundemopipeline_bd424605 -->|calls| server_resolvedemopython_7712967b
+    server_rundemopipeline_bd424605 -->|calls| server_spawnpipelineprocess_40323d1b
+    server_rundemopipeline_bd424605 -->|calls| server_updatejobprogress_c565b100
+    server_rundemopipeline_bd424605 -->|calls| server_rundemopipelinenode_59141dbe
+    server_rundemopipelinenode_59141dbe -->|calls| server_spawnpipelineprocess_40323d1b
+    server_spawnpipelineprocess_40323d1b -->|calls| server_updatejobprogress_c565b100
+    server_updatejobprogress_c565b100 -->|calls| server_computedemooverallpct_8233fe0d
+    class server_rundemopipeline_bd424605 function;
+    class server_processdemojobinbackground_5c5547e3 function;
+    class server_bootstrapdemovenv_9f80ebfe function;
+    class server_resolvedemopython_7712967b function;
+    class server_rundemopipelinenode_59141dbe function;
+    class server_spawnpipelineprocess_40323d1b function;
+    class server_testpythoncandidate_4100ab2a function;
+    class server_updatejobprogress_c565b100 function;
+    class server_persistdemojobmeta_4bb14e16 function;
+    class server_computedemooverallpct_8233fe0d function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>testPythonCandidate()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>bootstrapDemoVenv() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>computeDemoOverallPct()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>updateJobProgress()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>computeDemoOverallPct() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>persistDemoJobMeta()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>persistDemoJobMeta() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
+  <td>processDemoJobInBackground() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>resolveDemoPython()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>testPythonCandidate()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveDemoPython() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>resolveDemoPython()</code><br><small style="color:var(--muted)">server.js</small><br><code>runDemoPipelineNode()</code><br><small style="color:var(--muted)">server.js</small><br><code>spawnPipelineProcess()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>runDemoPipeline() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>runDemoPipelineNode()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>spawnPipelineProcess()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>runDemoPipelineNode() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>spawnPipelineProcess()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small><br><code>runDemoPipelineNode()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>updateJobProgress()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>spawnPipelineProcess() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>testPythonCandidate()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveDemoPython()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>Verifies imports, entry points, or version behavior.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>updateJobProgress()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small><br><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeDemoOverallPct()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>updateJobProgress() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>10 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x13. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 11. Serverjs Escapedrivequeryvalue Findorcreatedrivefolder ====== -->
+<h2 id="serverjs-escapedrivequeryvalue-findorcreatedrive">11. Serverjs Escapedrivequeryvalue Findorcreatedrivefolder</h2>
+<p>Serverjs Escapedrivequeryvalue Findorcreatedrivefolder groups implementation around serverjs, escapedrivequeryvalue, findorcreatedrivefolder, getdemoarchiveslist, mostly in server.js. This section covers 7 nodes and 7 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Escapedrivequeryvalue Findorcreatedrivefolder (7 nodes, 7 edges)
+    server_findorcreatedrivefolder_9a6ceef3("findOrCreateDriveFolder()<br/><small>server.js</small>")
+    server_listdrivedemoarchives_734f25b2("listDriveDemoArchives()<br/><small>server.js</small>")
+    server_resolvedemoarchivebyfolder_bc7c4713("resolveDemoArchiveByFolder()<br/><small>server.js</small>")
+    server_getdemoarchiveslist_40793b87("getDemoArchivesList()<br/><small>server.js</small>")
+    server_sanitizedrivefoldername_41fe53aa("sanitizeDriveFolderName()<br/><small>server.js</small>")
+    server_escapedrivequeryvalue_d7e68b87("escapeDriveQueryValue()<br/><small>server.js</small>")
+    server_googleapifetch_bb3aab20("googleApiFetch()<br/><small>server.js</small>")
+    server_findorcreatedrivefolder_9a6ceef3 -->|calls| server_sanitizedrivefoldername_41fe53aa
+    server_findorcreatedrivefolder_9a6ceef3 -->|calls| server_escapedrivequeryvalue_d7e68b87
+    server_findorcreatedrivefolder_9a6ceef3 -->|calls| server_googleapifetch_bb3aab20
+    server_getdemoarchiveslist_40793b87 -->|calls| server_listdrivedemoarchives_734f25b2
+    server_listdrivedemoarchives_734f25b2 -->|calls| server_escapedrivequeryvalue_d7e68b87
+    server_listdrivedemoarchives_734f25b2 -->|calls| server_googleapifetch_bb3aab20
+    server_resolvedemoarchivebyfolder_bc7c4713 -->|calls| server_getdemoarchiveslist_40793b87
+    class server_findorcreatedrivefolder_9a6ceef3 function;
+    class server_listdrivedemoarchives_734f25b2 function;
+    class server_resolvedemoarchivebyfolder_bc7c4713 function;
+    class server_getdemoarchiveslist_40793b87 function;
+    class server_sanitizedrivefoldername_41fe53aa function;
+    class server_escapedrivequeryvalue_d7e68b87 function;
+    class server_googleapifetch_bb3aab20 api;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>escapeDriveQueryValue() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small><br><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small><br><code>sanitizeDriveFolderName()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>findOrCreateDriveFolder() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveDemoArchiveByFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getDemoArchivesList() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-endpoint">API</span></td>
+  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small><br><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>googleApiFetch() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small><br><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>listDriveDemoArchives() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>resolveDemoArchiveByFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveDemoArchiveByFolder() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>sanitizeDriveFolderName()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>sanitizeDriveFolderName() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>7 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x7. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 12. Serverjs Savecategoryinmemory Savematchinmemory ====== -->
+<h2 id="serverjs-savecategoryinmemory-savematchinmemory">12. Serverjs Savecategoryinmemory Savematchinmemory</h2>
+<p>Serverjs Savecategoryinmemory Savematchinmemory groups implementation around serverjs, savecategoryinmemory, savematchinmemory, syncmedalsinmemory, mostly in server.js. This section covers 5 nodes and 5 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Savecategoryinmemory Savematchinmemory (5 nodes, 5 edges)
+    server_savecategoryinmemory_dce7352d("saveCategoryInMemory()<br/><small>server.js</small>")
+    server_savematchinmemory_70b607a4("saveMatchInMemory()<br/><small>server.js</small>")
+    server_syncmedalsinmemory_d583dddf("syncMedalsInMemory()<br/><small>server.js</small>")
+    server_uid_19da4ce2("uid()<br/><small>server.js</small>")
+    server_upsertmedalsscope_566e9236("upsertMedalsScope()<br/><small>server.js</small>")
+    server_savecategoryinmemory_dce7352d -->|calls| server_uid_19da4ce2
+    server_savecategoryinmemory_dce7352d -->|calls| server_syncmedalsinmemory_d583dddf
+    server_savematchinmemory_70b607a4 -->|calls| server_uid_19da4ce2
+    server_savematchinmemory_70b607a4 -->|calls| server_syncmedalsinmemory_d583dddf
+    server_syncmedalsinmemory_d583dddf -->|calls| server_upsertmedalsscope_566e9236
+    class server_savecategoryinmemory_dce7352d function;
+    class server_savematchinmemory_70b607a4 function;
+    class server_syncmedalsinmemory_d583dddf function;
+    class server_uid_19da4ce2 function;
+    class server_upsertmedalsscope_566e9236 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>saveCategoryInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>saveCategoryInMemory() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>saveMatchInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td>saveMatchInMemory() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>saveCategoryInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveMatchInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>upsertMedalsScope()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>syncMedalsInMemory() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>uid()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveCategoryInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveCategoryToSheet()</code><br><small style="color:var(--muted)">server.js</small><br>+6 more</td>
+  <td>No direct outbound edge</td>
+  <td>uid() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>upsertMedalsScope()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>upsertMedalsScope() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>5 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x5. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 13. Swjs Public Assets ====== -->
+<h2 id="swjs-public-assets">13. Swjs Public Assets</h2>
+<p>Swjs Public Assets groups implementation around swjs, public, assets, mostly in public/sw.js. This section covers 2 nodes and 1 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Swjs Public Assets (2 nodes, 1 edges)
+    public_sw_be7f98ee("sw.js")
+    public_sw_core_assets_93027821("CORE_ASSETS<br/><small>public/sw.js</small>")
+    public_sw_be7f98ee -->|contains| public_sw_core_assets_93027821
+    class public_sw_be7f98ee module;
+    class public_sw_core_assets_93027821 async;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>sw.js</code><br><small style="color:var(--muted)">public/sw.js</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>sw.js node in public/sw.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>CORE_ASSETS</code><br><small style="color:var(--muted)">public/sw.js</small></td>
+  <td><span class="tag tag-async">Async</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>CORE_ASSETS node in public/sw.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>public/sw.js</code></td><td>2 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: contains x1. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<h2 id="stats">Project Statistics</h2>
+
+<div class="grid">
+  <div class="card">
+    <h4>Graph</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><td>Nodes</td><td>235</td></tr>
+      <tr><td>Edges</td><td>578</td></tr>
+      <tr><td>Hyperedges</td><td>0</td></tr>
+      <tr><td>Communities</td><td>14</td></tr>
+      <tr><td>Documented Sections</td><td>12</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Edge Confidence</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><td>EXTRACTED</td><td>578</td></tr>
+      <tr><td>INFERRED</td><td>0</td></tr>
+      <tr><td>AMBIGUOUS</td><td>0</td></tr>
+    </table>
+  </div>
+</div>
+
+<div style="text-align:center; padding:40px 0; color: var(--muted); font-size:0.9rem;">
+  <p>CS2 — Architecture Documentation</p>
+  <p>Generated: 2026-12-16 16:07 UTC · graphify callflow-html</p>
+</div>
+
+</div><!-- .container -->
+
+<script>
+(function () {
+  const mermaidConfig = {
+    startOnLoad: false,
+    theme: 'dark',
+    securityLevel: 'loose',
+    flowchart: { htmlLabels: true, useMaxWidth: true },
+    themeVariables: {
+      primaryColor: '#1e293b',
+      primaryTextColor: '#e2e8f0',
+      primaryBorderColor: '#38bdf8',
+      secondaryColor: '#0f172a',
+      tertiaryColor: '#334155',
+      lineColor: '#64748b',
+      textColor: '#e2e8f0',
+    }
+  };
+
+  mermaid.initialize(mermaidConfig);
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function enhanceMermaidDiagrams() {
+    document.querySelectorAll('.mermaid').forEach((container) => {
+      if (container.dataset.zoomReady === 'true') return;
+      const svg = container.querySelector('svg');
+      if (!svg) return;
+
+      container.dataset.zoomReady = 'true';
+      container.classList.add('is-enhanced');
+
+      const viewport = document.createElement('div');
+      viewport.className = 'mermaid-viewport';
+      svg.parentNode.insertBefore(viewport, svg);
+      viewport.appendChild(svg);
+
+      const toolbar = document.createElement('div');
+      toolbar.className = 'mermaid-toolbar';
+      toolbar.innerHTML = [
+        '<button type="button" data-action="zoom-out" title="Zoom out">-</button>',
+        '<span class="zoom-level" data-role="level">100%</span>',
+        '<button type="button" data-action="zoom-in" title="Zoom in">+</button>',
+        '<button type="button" data-action="fit" title="Fit width">Fit</button>',
+        '<button type="button" data-action="reset" title="Reset view">Reset</button>'
+      ].join('');
+      container.insertBefore(toolbar, viewport);
+
+      const state = { scale: 1, x: 0, y: 0, dragging: false, startX: 0, startY: 0, originX: 0, originY: 0 };
+      const level = toolbar.querySelector('[data-role="level"]');
+
+      function applyTransform() {
+        svg.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
+        level.textContent = `${Math.round(state.scale * 100)}%`;
+      }
+
+      function zoomBy(delta) {
+        state.scale = clamp(state.scale + delta, 0.25, 3);
+        applyTransform();
+      }
+
+      function reset() {
+        state.scale = 1;
+        state.x = 0;
+        state.y = 0;
+        applyTransform();
+      }
+
+      function fitWidth() {
+        const rawWidth = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width
+          ? svg.viewBox.baseVal.width
+          : svg.getBoundingClientRect().width / state.scale;
+        if (!rawWidth) {
+          reset();
+          return;
+        }
+        state.scale = clamp((viewport.clientWidth - 48) / rawWidth, 0.25, 1.4);
+        state.x = 0;
+        state.y = 0;
+        applyTransform();
+      }
+
+      toolbar.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-action]');
+        if (!button) return;
+        const action = button.dataset.action;
+        if (action === 'zoom-in') zoomBy(0.15);
+        if (action === 'zoom-out') zoomBy(-0.15);
+        if (action === 'fit') fitWidth();
+        if (action === 'reset') reset();
+      });
+
+      viewport.addEventListener('wheel', (event) => {
+        if (!event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        zoomBy(event.deltaY < 0 ? 0.1 : -0.1);
+      }, { passive: false });
+
+      viewport.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        state.dragging = true;
+        state.startX = event.clientX;
+        state.startY = event.clientY;
+        state.originX = state.x;
+        state.originY = state.y;
+        viewport.classList.add('is-dragging');
+        viewport.setPointerCapture(event.pointerId);
+      });
+
+      viewport.addEventListener('pointermove', (event) => {
+        if (!state.dragging) return;
+        state.x = state.originX + event.clientX - state.startX;
+        state.y = state.originY + event.clientY - state.startY;
+        applyTransform();
+      });
+
+      function endDrag(event) {
+        if (!state.dragging) return;
+        state.dragging = false;
+        viewport.classList.remove('is-dragging');
+        if (viewport.hasPointerCapture(event.pointerId)) {
+          viewport.releasePointerCapture(event.pointerId);
+        }
+      }
+
+      viewport.addEventListener('pointerup', endDrag);
+      viewport.addEventListener('pointercancel', endDrag);
+      applyTransform();
+    });
+  }
+
+  function renderMermaid() {
+    const result = mermaid.run
+      ? mermaid.run({ querySelector: '.mermaid' })
+      : Promise.resolve();
+    Promise.resolve(result)
+      .then(enhanceMermaidDiagrams)
+      .catch((error) => {
+        console.error('Mermaid render failed:', error);
+        enhanceMermaidDiagrams();
+      });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', renderMermaid);
+  } else {
+    renderMermaid();
+  }
+})();
+</script>
+
+</body>
+</html>
