@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v1';
+const CACHE_NAME = 'cs2-lobby-pwa-v2';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',

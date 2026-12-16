@@ -34,9 +34,9 @@ def _side(value: Any) -> str | None:
     if value is None:
         return None
     text = str(value).strip().casefold().replace("_", "-").replace(" ", "-")
-    if text in {"ct", "counter-terrorist", "counterterrorist", "counter-terrorists"}:
+    if text in {"ct", "counter-terrorist", "counterterrorist", "counter-terrorists", "3", "team-3", "team3", "team-ct"}:
         return "CT"
-    if text in {"t", "terrorist", "terrorists"}:
+    if text in {"t", "terrorist", "terrorists", "2", "team-2", "team2", "team-t"}:
         return "T"
     return str(value)
 
@@ -52,6 +52,9 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
     rounds = sorted(_rows(demo, "rounds"), key=lambda r: _num(r.get("round_num")))
     stats = _rows(demo, "stats")
     roster = _rows(demo, "players")
+    snapshots = demo.get("snapshots") or datasets.get("snapshots") or []
+    if not isinstance(snapshots, list):
+        snapshots = []
     kills = _rows(demo, "kills")
     damages = _rows(demo, "damages")
     assists = _rows(demo, "kill_assists")
@@ -180,13 +183,13 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
             continue
         attacker = _sid(row, "attacker_steamid")
         victim = _sid(row, "victim_steamid")
-        amount = _num(row.get("dmg_health"))
+        amount = _num(_first(row, "dmg_health", "damage", "dmg", "damage_health"))
         if attacker:
             per_round[rn][attacker]["damage_dealt"] += amount
         if victim:
             per_round[rn][victim]["damage_received"] += amount
         round_events[rn].append({"type": "damage", "tick": row.get("tick"), "attacker_id": f"steam:{attacker}" if attacker else None,
-                                 "victim_id": f"steam:{victim}" if victim else None, "weapon": row.get("weapon"), "damage_health": row.get("dmg_health"),
+                                 "victim_id": f"steam:{victim}" if victim else None, "weapon": row.get("weapon"), "damage_health": amount,
                                  "damage_armor": row.get("dmg_armor"), "hitgroup": row.get("hitgroup"),
                                  "attacker_side": _side(row.get("attacker_side")), "victim_side": _side(row.get("victim_side"))})
     for row in assists:
@@ -261,9 +264,17 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
         round_players = []
         for sid, person in player_rows.items():
             c = per_round[rn].get(sid, Counter())
-            side = next((e.get("attacker_side") for e in round_events[rn] if e.get("attacker_id") == f"steam:{sid}"), None)
+            side = next((_side(e.get("attacker_side")) for e in round_events[rn] if e.get("attacker_id") == f"steam:{sid}" and _side(e.get("attacker_side")) in ("CT", "T")), None)
             if not side:
-                side = next((e.get("victim_side") for e in round_events[rn] if e.get("victim_id") == f"steam:{sid}"), None)
+                side = next((_side(e.get("victim_side")) for e in round_events[rn] if e.get("victim_id") == f"steam:{sid}" and _side(e.get("victim_side")) in ("CT", "T")), None)
+            if not side and snapshots:
+                snap = next((s for s in snapshots if _sid(s, "steamid", "steam_id") == sid and round_num_for(s) == rn), None)
+                if snap:
+                    side = _side(_first(snap, "side", "team_num", "team"))
+            if not side and person.get("sides_seen"):
+                side = next((_side(s) for s in person["sides_seen"] if _side(s) in ("CT", "T")), None)
+            if side and side in ("CT", "T") and side not in person["sides_seen"]:
+                person["sides_seen"].append(side)
             round_players.append({"player_id": person["player_id"], "steamid": sid, "name": preferred_name_by_sid.get(sid) or (person["names_seen"][0] if person["names_seen"] else None),
                                  "side": side, "observation_status": "events_observed" if bool(c) else "no_player_event_observed",
                                  "stats": _plain_counter(c)})

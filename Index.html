@@ -63,6 +63,8 @@ let matchFilters = { categoryId: '', mapId: '', teamId: '' };
 let activeMatchDetailId = '';
 let playerSession = { token: '', player: null };
 let postPlayerLoginAction = null;
+let postPasswordChangeAction = null;
+let editingMatchId = '';
 function confirmDeleteModal(title, description, confirmLabel = 'تأیید و حذف', btnClass = 'red') {
   return new Promise(resolve => {
     const done = result => {
@@ -96,6 +98,7 @@ function rpc(name, arg) {
     parseScoreboard: ['POST', '/api/parse-scoreboard', arg],
     playerLogin: ['POST', '/api/player/login', arg],
     playerMe: ['GET', '/api/player/me', null],
+    playerChangePassword: ['POST', '/api/player/change-password', arg],
     aiPlayerAnalysis: ['POST', '/api/ai/player-analysis', arg],
     aiChat: ['POST', '/api/ai/chat', arg]
   };
@@ -103,11 +106,15 @@ function rpc(name, arg) {
   if (!route) return Promise.reject(Error('تابع ناشناخته: ' + name));
   const headers = { 'Content-Type': 'application/json' };
   if (playerSession.token) headers['Authorization'] = `Bearer ${playerSession.token}`;
+  if (name === 'adminSave' && typeof window.getGoogleDriveAccessToken === 'function') {
+    const driveTok = window.getGoogleDriveAccessToken();
+    if (driveTok) headers['X-Google-Drive-Token'] = driveTok;
+  }
   return fetch(route[1], { method: route[0], cache: 'no-store', credentials: 'same-origin', headers, body: route[2] ? JSON.stringify(route[2]) : undefined }).then(async response => {
     const rawText = await response.text();
     let data = null;
     try { data = rawText ? JSON.parse(rawText) : null; } catch {}
-    if (response.status === 401 && ['playerMe', 'aiPlayerAnalysis', 'aiChat'].includes(name)) {
+    if (response.status === 401 && ['playerMe', 'playerChangePassword', 'aiPlayerAnalysis', 'aiChat'].includes(name)) {
       if (typeof clearPlayerSession === 'function') clearPlayerSession(false);
     }
     if (data === null || (typeof data !== 'object' && data !== true)) {
@@ -122,7 +129,12 @@ function rpc(name, arg) {
       }
       throw Error(`پاسخ نامعتبر از سرور دریافت شد (کد ${response.status}).`);
     }
-    if (!response.ok) throw Error(data.error || 'خطا در ارتباط با سرور');
+    if (!response.ok) {
+      const rpcErr = Error(data.error || 'خطا در ارتباط با سرور');
+      if (data.code) rpcErr.code = data.code;
+      rpcErr.httpStatus = response.status;
+      throw rpcErr;
+    }
     return data;
   });
 }
@@ -214,8 +226,20 @@ function go(nextPage) {
 $('#nav').addEventListener('click', event => { const button = event.target.closest('[data-page]'); if (button) go(button.dataset.page); });
 $('#mobileNav')?.addEventListener('click', event => { const button = event.target.closest('[data-page]'); if (button) go(button.dataset.page); });
 function openAdmin() { if (adminPin) { go('admin'); return; } $('#modal-root').innerHTML = '<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal"><h2>ورود مدیر</h2><p>کد ادمین را برای ثبت یا مدیریت اطلاعات وارد کنید.</p><div class="field"><label>کد دسترسی</label><input id="pin" type="password" autocomplete="current-password" placeholder="••••••••"></div><div class="actions"><button class="btn" onclick="loginAdmin()">ورود به پنل ←</button><button class="btn gray" onclick="closeModal()">انصراف</button></div></div></div>'; $('#pin').focus(); }
-function closeModal() { postPlayerLoginAction = null; $('#modal-root').innerHTML = ''; }
-function loginAdmin() { const pin = $('#pin').value; if (!pin) return; rpc('verifyAdmin', pin).then(() => { adminPin = pin; closeModal(); go('admin'); }).catch(error => { adminPin = ''; toast(error.message, true); }); }
+function closeModal() { postPlayerLoginAction = null; postPasswordChangeAction = null; $('#modal-root').innerHTML = ''; }
+function loginAdmin() {
+  const pin = $('#pin').value;
+  if (!pin) return;
+  rpc('verifyAdmin', pin).then(() => {
+    adminPin = pin;
+    closeModal();
+    go('admin');
+    if (typeof syncCachedDemoWithServer === 'function') syncCachedDemoWithServer();
+  }).catch(error => {
+    adminPin = '';
+    toast(error.message, true);
+  });
+}
 function logoutAdmin() { adminPin = ''; go('draft'); toast('از پنل خارج شدید.'); }
 function togglePasswordVis(inputId, btn) {
   const input = document.getElementById(inputId);
@@ -262,7 +286,53 @@ function openMyProfileFromAuth(openCoach = false) {
 function openPlayerAccountModal() {
   if (!playerSession.token || !playerSession.player) { openPlayerLoginModal(); return; }
   const p = playerSession.player;
-  $('#modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal"><h2>حساب بازیکن</h2><p>شما با حساب کاربری رسمی خود وارد سایت شده‌اید و به پروفایل، تحلیل هوشمند و چت‌بات مربی دسترسی دارید.</p><div style="display:grid;gap:8px;background:#0b1117;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span class="muted" style="margin:0">نام بازیکن:</span><b>${esc(p.name)}</b></div><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span class="muted" style="margin:0">نام کاربری:</span><b class="entity-name-ltr" style="color:var(--acid)">${esc(p.username || '')}</b></div></div><div class="actions"><button type="button" class="btn" onclick="openMyProfileFromAuth(false)">پروفایل و آمار من</button><button type="button" class="btn gray" onclick="closeModal();if(typeof openFloatingAiChat==='function')openFloatingAiChat()">چت‌بات مربی</button><button type="button" class="btn red" onclick="logoutPlayer()">خروج از حساب</button><button type="button" class="btn gray" onclick="closeModal()">بستن</button></div></div></div>`;
+  const mustChange = Boolean(p.mustChangePassword);
+  $('#modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal"><h2>حساب بازیکن</h2><p>شما با حساب کاربری رسمی خود وارد سایت شده‌اید و به پروفایل، تحلیل هوشمند و چت‌بات مربی دسترسی دارید.</p><div style="display:grid;gap:8px;background:#0b1117;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span class="muted" style="margin:0">نام بازیکن:</span><b>${esc(p.name)}</b></div><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span class="muted" style="margin:0">نام کاربری:</span><b class="entity-name-ltr" style="color:var(--acid)">${esc(p.username || '')}</b></div></div>${mustChange ? `<div class="ocr-warn" style="margin-bottom:14px">برای استفاده از دستیار هوشمند و تحلیل مربی، لازم است رمز عبور موقت فعلی را تغییر دهید.</div>` : ''}<div class="actions"><button type="button" class="btn" onclick="openMyProfileFromAuth(false)">پروفایل و آمار من</button><button type="button" class="btn gray" onclick="openChangePasswordModal({ forced: ${mustChange} })">${mustChange ? 'تغییر رمز موقت' : 'تغییر رمز عبور'}</button><button type="button" class="btn gray" onclick="closeModal();if(typeof openFloatingAiChat==='function')openFloatingAiChat()">چت‌بات مربی</button><button type="button" class="btn red" onclick="logoutPlayer()">خروج از حساب</button><button type="button" class="btn gray" onclick="closeModal()">بستن</button></div></div></div>`;
+}
+function openChangePasswordModal(opts = {}) {
+  if (!playerSession.token || !playerSession.player) { openPlayerLoginModal(); return; }
+  const forced = Boolean(opts?.forced || playerSession.player?.mustChangePassword);
+  postPasswordChangeAction = typeof opts?.onSuccess === 'function' ? opts.onSuccess : null;
+  $('#modal-root').innerHTML = `<div class="modal-bg" onclick="${forced ? '' : 'if(event.target===this)closeModal()'}"><div class="modal"><h2>${forced ? 'تغییر رمز عبور در اولین ورود' : 'تغییر رمز عبور حساب'}</h2><p>${forced ? `ادمین برای حساب «${esc(playerSession.player.name)}» یک رمز موقت ثبت یا تغییر داده است. پیش از استفاده از امکانات هوش مصنوعی، رمز عبور دلخواه جدید خود را تنظیم کنید.` : 'برای تغییر رمز عبور، رمز فعلی و رمز جدید خود را وارد کنید.'}</p><form onsubmit="submitChangePasswordModal(event, ${forced})"><div class="fields" style="grid-template-columns:1fr">${forced ? '' : `<div class="field"><label>رمز عبور فعلی</label><div class="pw-input-wrap"><input id="cpCurrentPassword" type="password" dir="ltr" autocomplete="current-password" placeholder="••••••••" required><button type="button" class="pw-toggle-btn" onclick="togglePasswordVis('cpCurrentPassword', this)">نمایش</button></div></div>`}<div class="field"><label>رمز عبور جدید</label><div class="pw-input-wrap"><input id="cpNewPassword" type="password" dir="ltr" minlength="4" maxlength="128" autocomplete="new-password" placeholder="حداقل ۴ کاراکتر" required><button type="button" class="pw-toggle-btn" onclick="togglePasswordVis('cpNewPassword', this)">نمایش</button></div></div><div class="field"><label>تکرار رمز عبور جدید</label><div class="pw-input-wrap"><input id="cpConfirmPassword" type="password" dir="ltr" minlength="4" maxlength="128" autocomplete="new-password" placeholder="تکرار رمز جدید" required><button type="button" class="pw-toggle-btn" onclick="togglePasswordVis('cpConfirmPassword', this)">نمایش</button></div></div></div><div id="cpModalErr" class="muted" style="color:#ff9da1;margin-top:8px;min-height:16px"></div><div class="actions"><button type="submit" class="btn" id="cpSubmitBtn">${forced ? 'ثبت رمز جدید و ادامه ←' : 'ذخیرهٔ رمز جدید ←'}</button>${forced ? '<button type="button" class="btn red" onclick="logoutPlayer()">خروج از حساب</button>' : '<button type="button" class="btn gray" onclick="closeModal()">انصراف</button>'}</div></form></div></div>`;
+  setTimeout(() => $(forced ? '#cpNewPassword' : '#cpCurrentPassword')?.focus(), 20);
+}
+async function submitChangePasswordModal(event, forced = false) {
+  if (event) event.preventDefault();
+  const currentPassword = forced ? '' : ($('#cpCurrentPassword')?.value || '');
+  const newPassword = $('#cpNewPassword')?.value || '';
+  const confirmPassword = $('#cpConfirmPassword')?.value || '';
+  const errEl = $('#cpModalErr');
+  const btn = $('#cpSubmitBtn');
+  if (!forced && !currentPassword) {
+    if (errEl) errEl.textContent = 'رمز عبور فعلی را وارد کنید.';
+    return;
+  }
+  if (!newPassword || newPassword.length < 4 || newPassword.length > 128) {
+    if (errEl) errEl.textContent = 'رمز عبور جدید باید بین ۴ تا ۱۲۸ کاراکتر باشد.';
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    if (errEl) errEl.textContent = 'تکرار رمز عبور جدید با رمز عبور جدید مطابقت ندارد.';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  if (errEl) errEl.textContent = '';
+  try {
+    const res = await rpc('playerChangePassword', { currentPassword, newPassword, confirmPassword });
+    playerSession = { token: res.token, player: res.player };
+    const cb = postPasswordChangeAction;
+    closeModal();
+    renderPlayerAuthSlot();
+    if (typeof renderPlayers === 'function' && page === 'players') renderPlayers();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+    if (selectedPlayerId) renderPlayerProfile();
+    toast('رمز عبور جدید شما با موفقیت ثبت شد.');
+    if (cb) cb();
+  } catch (err) {
+    if (errEl) errEl.textContent = err?.message || 'تغییر رمز عبور ناموفق بود.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 function openPlayerLoginModal(onSuccess = null) {
   postPlayerLoginAction = typeof onSuccess === 'function' ? onSuccess : null;
@@ -292,6 +362,11 @@ async function submitPlayerLoginModal(event) {
     if (typeof renderPlayers === 'function' && page === 'players') renderPlayers();
     if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
     if (selectedPlayerId) renderPlayerProfile();
+    if (res.player?.mustChangePassword) {
+      toast('در اولین ورود لازم است رمز عبور جدیدی انتخاب کنید.');
+      openChangePasswordModal({ forced: true, onSuccess: cb });
+      return;
+    }
     toast(`خوش آمدید ${res.player?.name || ''}!`);
     if (cb) cb();
   } catch (err) {
@@ -493,6 +568,30 @@ localStyle.textContent += `
 .ocr-edit-num{width:46px;padding:4px 5px;font-size:11px;text-align:center}
 .ocr-edit-num.wide{width:56px}
 .ocr-skeleton{height:58px;border-radius:9px;background:linear-gradient(90deg,#101922 25%,#1a2733 50%,#101922 75%);background-size:200% 100%;animation:shimmer 1.2s infinite}
+.demo-box{background:#091119;border:1px dashed #375567;border-radius:12px;padding:14px;display:grid;gap:12px;transition:border-color .18s,background .18s}
+.demo-box.dragover{border-color:var(--acid);background:#c8f36b0d}
+.demo-progress-wrap{height:9px;border-radius:99px;background:#0e1923;border:1px solid #263948;overflow:hidden}
+.demo-progress-bar{height:100%;background:linear-gradient(90deg,#7ec943,var(--acid));transition:width .2s ease}
+.demo-progress-panel{background:#0c1620;border:1px solid #243849;border-radius:10px;padding:12px;display:grid;gap:10px}
+.demo-stage-bar-wrap{height:6px;border-radius:99px;background:#091119;border:1px solid #1e303e;overflow:hidden}
+.demo-stage-bar{height:100%;background:linear-gradient(90deg,#3fa9f5,#69d2ff);transition:width .2s ease}
+.demo-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px}
+.demo-step{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:7px;background:#091119;border:1px solid #1d2d3b;font-size:10px;color:#8ba0b3}
+.demo-step.active{border-color:#4b7999;background:#102130;color:#e6f2ff;font-weight:700}
+.demo-step.done{border-color:#537a2b;background:#c8f36b14;color:var(--acid)}
+.demo-step-pct{font-variant-numeric:tabular-nums;font-weight:700}
+.demo-detail-line{font-size:10px;color:#9bb0c2;min-height:15px}
+.demo-folder-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:#0c1620;border:1px solid #243849}
+.demo-folder-row label{display:block;font-size:11px;color:var(--acid);margin-bottom:5px;font-weight:700}
+.demo-chip{font-size:10px;padding:3px 8px;border-radius:6px;background:#101c26;border:1px solid #2a3d4e;color:#c3d2df}
+.demo-chip.acid{border-color:#537a2b;background:#c8f36b14;color:var(--acid)}
+.demo-drive-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:#0c1620;border:1px solid #2a3d4e;font-size:11px}
+.demo-drive-bar.connected{border-color:#537a2b;background:#c8f36b12}
+.demo-drive-bar.needed{border-color:#d18739;background:#f7931a12}
+.google-signin-btn{display:inline-flex;align-items:center;gap:9px;padding:7px 14px;border-radius:8px;border:1px solid #dadce0;background:#fff;color:#1f1f1f;font:inherit;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:background .15s,transform .1s}
+.google-signin-btn:hover{background:#f7f8f8}
+.google-signin-btn:active{transform:translateY(1px)}
+.google-signin-btn:disabled{opacity:.65;cursor:wait}
 @media(max-width:680px){.ocr-slots{grid-template-columns:1fr}}
 @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 .bal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:9px;margin-bottom:16px}
@@ -2335,6 +2434,20 @@ function matchForm() {
   return `<div class="fields" id="matchForm">
     <div class="field full"><h3 id="matchFormTitle">ثبت مسابقه جدید</h3></div>
     <div class="field full">
+      <div class="demo-box" id="demoImportBox">
+        <div class="ocr-head">
+          <div>
+            <b style="font-size:12px;color:var(--acid)">آپلود فایل دمو بازی (<span class="entity-name-ltr">.dem / .bz2</span>) — تکمیل خودکار جدول اصلی و آرشیو در گوگل درایو</b>
+            <div class="muted" style="margin-top:2px">فایل <span class="entity-name-ltr">.dem</span> یا آرشیو فشرده <span class="entity-name-ltr">.bz2 / .dem.bz2</span> را انتخاب یا رها کنید؛ اطلاعات مستقیم در جدول اصلی و باکس‌های پایین قرار می‌گیرد و فایل‌های <span class="entity-name-ltr">JSON</span> در پوشهٔ مشخص‌شدهٔ گوگل درایو ذخیره می‌شوند.</div>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap">
+            <label class="btn" style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">انتخاب فایل دمو (.dem / .bz2)<input id="demoFileInput" type="file" accept=".dem,.bz2,.dem.bz2" style="display:none" onchange="handleDemoFileSelect(this.files);this.value=''"></label>
+          </div>
+        </div>
+        <div id="demoPreviewHost">${renderDemoPreview()}</div>
+      </div>
+    </div>
+    <div class="field full">
       <div class="ocr-box" id="ocrImportBox">
         <div class="ocr-head">
           <div>
@@ -2358,7 +2471,7 @@ function matchForm() {
     <div class="field full"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px"><label style="margin:0">آمار بازیکن‌ها</label>${draft.teamAssignment?.teamA?.length ? `<button type="button" class="btn gray admin-edit" onclick="applyLobbyTeamsToMatchForm()">اعمال ترکیب رسمی لابی (${draft.teamAssignment.teamA.length}v${draft.teamAssignment.teamB.length})</button>` : ''}</div><div class="table-box"><table style="min-width:650px"><thead><tr><th>بازیکن</th><th>تیم</th><th>K</th><th>D</th><th>AST</th><th>HS%</th><th>DMG</th><th>ADR</th><th>EF</th><th>UD</th><th>MVP</th></tr></thead><tbody id="matchPlayersTbody">${playerRows || '<tr><td colspan="11" class="empty">ابتدا بازیکن اضافه کنید.</td></tr>'}</tbody></table></div></div>
     <div class="field full"><label>نتیجهٔ راندها (با کاما جدا کنید)</label><input id="mRounds" placeholder="1, 2, 1, 1, 2"><small class="muted">1 = تیم اول، 2 = تیم دوم</small></div>
     <div class="field full"><label>یادداشت</label><textarea id="mNotes" rows="2"></textarea></div>
-    <div class="field full"><div class="actions" style="margin-top:0"><button class="btn" id="matchSave" onclick="saveMatch()">ذخیرهٔ نتیجهٔ بازی</button><button type="button" class="btn gray hidden" id="matchCancelEdit" onclick="renderAdmin()">انصراف از ویرایش</button></div></div>
+    <div class="field full"><div class="actions" style="margin-top:0"><button class="btn" id="matchSave" onclick="saveMatch()">ذخیرهٔ نتیجهٔ بازی</button><button type="button" class="btn gray hidden" id="matchCancelEdit" onclick="cancelEditMatch()">انصراف از ویرایش</button></div></div>
   </div>`;
 }
 function categoryMatchChecklist(selectedCatId = '') {
@@ -2502,7 +2615,7 @@ async function savePlayerAccount() {
     if (playerSession.player && String(playerSession.player.id) === String(playerId)) {
       const updated = db.players.find(p => String(p.id) === String(playerId));
       if (!updated || !updated.hasAccount) clearPlayerSession(false);
-      else playerSession.player = { ...playerSession.player, name: updated.name, teamId: updated.teamId, image: updated.image, username: updated.username };
+      else playerSession.player = { ...playerSession.player, name: updated.name, teamId: updated.teamId, image: updated.image, username: updated.username, mustChangePassword: password ? true : Boolean(playerSession.player.mustChangePassword) };
     }
     selectedAccountPlayerId = String(playerId);
     toast(`حساب ورود برای ${player.name} (${username}) ذخیره شد.`);
@@ -2544,7 +2657,10 @@ function adminList() {
   if (adminTab === 'match') {
     const matches = [...db.matches].reverse();
     if (!matches.length) return '';
-    return `<div class="table-box" style="margin-top:18px"><table><thead><tr><th>تاریخ</th><th>دسته</th><th>مپ</th><th>نتیجه</th><th>عملیات</th></tr></thead><tbody>${matches.map(match => `<tr><td class="tnum">${formatFaDate(match.date)}</td><td>${categoryName(match.categoryId) ? `<span class="cat-label">${esc(categoryName(match.categoryId))}</span>` : '—'}</td><td>${mapInline(match.mapId, match.mapName)}</td><td>${teamInline(match.team1Id, match.team1Name)} <b class="tnum score-pair" style="margin:0 4px"><span>${match.score1}</span><span>:</span><span>${match.score2}</span></b> ${teamInline(match.team2Id, match.team2Name)}</td><td><button class="btn admin-edit" onclick="editMatch('${esc(match.id)}')">ویرایش</button> <button class="btn red admin-edit" onclick="deleteEntity('matches','${esc(match.id)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="table-box" style="margin-top:18px"><table><thead><tr><th>تاریخ</th><th>دسته</th><th>مپ</th><th>نتیجه</th><th>آرشیو دمو</th><th>عملیات</th></tr></thead><tbody>${matches.map(match => {
+      const arch = demoArchiveForMatch(match.id);
+      return `<tr><td class="tnum">${formatFaDate(match.date)}</td><td>${categoryName(match.categoryId) ? `<span class="cat-label">${esc(categoryName(match.categoryId))}</span>` : '—'}</td><td>${mapInline(match.mapId, match.mapName)}</td><td>${teamInline(match.team1Id, match.team1Name)} <b class="tnum score-pair" style="margin:0 4px"><span>${match.score1}</span><span>:</span><span>${match.score2}</span></b> ${teamInline(match.team2Id, match.team2Name)}</td><td>${arch ? `<span class="demo-chip acid entity-name-ltr">${esc(arch.folderName)}</span>` : '<span class="muted">—</span>'}</td><td><button class="btn admin-edit" onclick="editMatch('${esc(match.id)}')">ویرایش</button> <button class="btn red admin-edit" onclick="deleteEntity('matches','${esc(match.id)}')">حذف</button></td></tr>`;
+    }).join('')}</tbody></table></div>`;
   }
   if (adminTab === 'categories') {
     const cats = [...(db.categories || [])].reverse();
@@ -2564,10 +2680,58 @@ function adminList() {
 function renderAdmin() {
   const labels = { match: 'ثبت مسابقه', categories: 'دسته‌ها / هفته‌ها', maps: 'مدیریت مپ‌ها', players: 'بازیکن‌ها', accounts: 'حساب‌های ورود بازیکنان' };
   const listHtml = adminList();
-  $('#page-admin').innerHTML = `<h2 class="title">کنسول ادمین</h2><div class="admin-grid"><div class="admin-nav">${Object.entries(labels).map(([key, label]) => `<button class="${adminTab === key ? 'active' : ''}" onclick="adminTab='${key}';renderAdmin()">${label}</button>`).join('')}<button onclick="logoutAdmin()">خروج از پنل</button></div><div class="card"><div class="head"><div><h2>${labels[adminTab]}</h2><div class="muted">داده‌ها، اکانت بازیکنان و تصاویر در Google Sheets و Google Drive ذخیره می‌شوند.</div></div><span class="pill">ADMIN</span></div>${adminTab === 'match' ? matchForm() : entityForm(adminTab)}${listHtml ? `<div style="margin-top:16px">${mobSecWrap('admin-list-' + adminTab, 'لیست موارد ثبت‌شده', listHtml, { defaultOpen: adminTab === 'players', badge: adminTab === 'players' ? `${db.players.length} نفر` : '' })}</div>` : ''}</div></div>`;
-  if (adminTab === 'match') refreshOcrPreview();
+  $('#page-admin').innerHTML = `<h2 class="title">کنسول ادمین</h2><div class="admin-grid"><div class="admin-nav">${Object.entries(labels).map(([key, label]) => `<button class="${adminTab === key ? 'active' : ''}" onclick="if(adminTab==='match'&&'${key}'!=='match')editingMatchId='';adminTab='${key}';renderAdmin()">${label}</button>`).join('')}<button onclick="logoutAdmin()">خروج از پنل</button></div><div class="card"><div class="head"><div><h2>${labels[adminTab]}</h2><div class="muted">داده‌ها، اکانت بازیکنان، دموها و تصاویر در Google Sheets و Google Drive ذخیره می‌شوند.</div></div><span class="pill">ADMIN</span></div>${adminTab === 'match' ? matchForm() : entityForm(adminTab)}${listHtml ? `<div style="margin-top:16px">${mobSecWrap('admin-list-' + adminTab, 'لیست موارد ثبت‌شده', listHtml, { defaultOpen: adminTab === 'players', badge: adminTab === 'players' ? `${db.players.length} نفر` : '' })}</div>` : ''}</div></div>`;
+  if (adminTab === 'match') {
+    if (!editingMatchId && demoState.status === 'ready' && demoState.data) {
+      applyExtractedDemo({ silentToast: true, noScroll: true });
+      restoreDemoFormDraft();
+    }
+    refreshDemoPreview();
+    refreshOcrPreview();
+    const mf = $('#matchForm');
+    if (mf) {
+      const syncFormDraft = (ev) => {
+        if (editingMatchId || demoState.status !== 'ready') return;
+        const tgt = ev?.target;
+        if (tgt && (tgt.id === 'mTeam1' || tgt.id === 'mTeam2')) {
+          applyExtractedDemo({ silentToast: true, noScroll: true });
+          refreshDemoPreview();
+        } else if (tgt && tgt.dataset?.p && demoState.matchMap?.length) {
+          const entryIdx = demoState.matchMap.findIndex(x => String(x.playerId) === String(tgt.dataset.p));
+          if (entryIdx >= 0) {
+            if (tgt.classList?.contains('pTeam')) {
+              const { t1Id, t2Id } = resolveMatchTeamSideIds();
+              demoState.matchMap[entryIdx].teamOverride = tgt.value || '';
+              if (tgt.value === t1Id) demoState.matchMap[entryIdx].side = 1;
+              else if (tgt.value === t2Id) demoState.matchMap[entryIdx].side = 2;
+              refreshDemoPreview();
+            } else {
+              const statKey = ['kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'].find(k => tgt.classList?.contains(`p-${k}`));
+              if (statKey && demoState.matchMap[entryIdx].row) {
+                const nv = Math.max(0, Number(tgt.value) || 0);
+                demoState.matchMap[entryIdx].row[statKey] = statKey === 'hs'
+                  ? Math.min(100, Math.round(nv))
+                  : statKey === 'adr'
+                    ? Math.round(nv * 10) / 10
+                    : Math.round(nv);
+              }
+            }
+          }
+        }
+        saveDemoCache();
+      };
+      mf.addEventListener('input', syncFormDraft);
+      mf.addEventListener('change', syncFormDraft);
+    }
+    if (!editingMatchId && adminPin) syncCachedDemoWithServer();
+  }
+}
+function cancelEditMatch() {
+  editingMatchId = '';
+  renderAdmin();
 }
 function editCategory(id) {
+  editingMatchId = '';
   adminTab = 'categories'; renderAdmin();
   const cat = (db.categories || []).find(c => String(c.id) === String(id)); if (!cat) return;
   $('#catName').value = cat.name || '';
@@ -2583,6 +2747,7 @@ function editCategory(id) {
   $('#categoryForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function editMatch(id) {
+  editingMatchId = String(id || '');
   adminTab = 'match'; renderAdmin();
   const match = db.matches.find(item => String(item.id) === String(id)); if (!match) return;
   if ($('#mCategory')) $('#mCategory').value = match.categoryId || '';
@@ -2599,6 +2764,8 @@ function editMatch(id) {
   const matchRounds = (db.rounds || []).filter(r => String(r.matchId) === String(match.id)).sort((a, b) => (a.roundNo || 0) - (b.roundNo || 0));
   $('#mRounds').value = matchRounds.map(r => r.winnerId === match.team1Id ? '1' : r.winnerId === match.team2Id ? '2' : '').filter(Boolean).join(', ');
   document.querySelectorAll('[data-ocr-unmatched]').forEach(tr => tr.remove());
+  document.querySelectorAll('[data-demo-unmatched]').forEach(tr => tr.remove());
+  document.querySelectorAll('.demo-inline-note').forEach(el => el.remove());
   document.querySelectorAll('[data-player-row]').forEach(tr => tr.classList.remove('ocr-filled-row'));
   db.players.forEach(player => {
     const stat = (match.stats || []).find(s => String(s.playerId) === String(player.id));
@@ -2707,7 +2874,7 @@ async function savePlayer(id = '') {
     if (id && playerSession.player && String(playerSession.player.id) === String(id)) {
       const updated = db.players.find(p => String(p.id) === String(id));
       if (!updated || !updated.hasAccount) clearPlayerSession(false);
-      else playerSession.player = { ...playerSession.player, name: updated.name, teamId: updated.teamId, image: updated.image, username: updated.username };
+      else playerSession.player = { ...playerSession.player, name: updated.name, teamId: updated.teamId, image: updated.image, username: updated.username, mustChangePassword: password ? true : Boolean(playerSession.player.mustChangePassword) };
     }
     toast(id ? 'مشخصات بازیکن به‌روزرسانی شد.' : 'بازیکن ذخیره شد.'); render();
   } catch (error) { toast(error.message, true); }
@@ -2715,31 +2882,97 @@ async function savePlayer(id = '') {
 
 async function saveMatch(id = '') {
   try {
+    if (demoState.status === 'uploading' || demoState.status === 'processing') {
+      throw Error('پردازش فایل دمو هنوز تمام نشده است؛ لطفاً چند لحظه صبر کنید.');
+    }
     const team1Id = $('#mTeam1').value, team2Id = $('#mTeam2').value;
     if (!team1Id || !team2Id || team1Id === team2Id) throw Error('دو تیم متفاوت انتخاب کنید.');
     const map = db.maps.find(item => item.id === $('#mMap').value);
     const categoryId = $('#mCategory')?.value || '';
     const players = db.players.map(player => ({
       playerId: player.id,
-      teamId: document.querySelector(`.pTeam[data-p="${player.id}"]`)?.value || '',
-      kills: document.querySelector(`.p-kills[data-p="${player.id}"]`)?.value || 0,
-      deaths: document.querySelector(`.p-deaths[data-p="${player.id}"]`)?.value || 0,
-      assists: document.querySelector(`.p-assists[data-p="${player.id}"]`)?.value || 0,
-      hs: document.querySelector(`.p-hs[data-p="${player.id}"]`)?.value || 0,
-      damage: document.querySelector(`.p-damage[data-p="${player.id}"]`)?.value || 0,
-      adr: document.querySelector(`.p-adr[data-p="${player.id}"]`)?.value || 0,
-      ef: document.querySelector(`.p-ef[data-p="${player.id}"]`)?.value || 0,
-      ud: document.querySelector(`.p-ud[data-p="${player.id}"]`)?.value || 0,
-      mvp: Math.max(0, Number(document.querySelector(`.p-mvp[data-p="${player.id}"]`)?.value || 0))
+      teamId: findMatchPlayerInput('.pTeam', player.id)?.value || '',
+      kills: findMatchPlayerInput('.p-kills', player.id)?.value || 0,
+      deaths: findMatchPlayerInput('.p-deaths', player.id)?.value || 0,
+      assists: findMatchPlayerInput('.p-assists', player.id)?.value || 0,
+      hs: findMatchPlayerInput('.p-hs', player.id)?.value || 0,
+      damage: findMatchPlayerInput('.p-damage', player.id)?.value || 0,
+      adr: findMatchPlayerInput('.p-adr', player.id)?.value || 0,
+      ef: findMatchPlayerInput('.p-ef', player.id)?.value || 0,
+      ud: findMatchPlayerInput('.p-ud', player.id)?.value || 0,
+      mvp: Math.max(0, Number(findMatchPlayerInput('.p-mvp', player.id)?.value || 0))
     })).filter(player => player.teamId);
     const rounds = asciiDigits($('#mRounds').value).split(/[،,\s]+/).map(value => value.trim()).filter(Boolean)
       .map(value => value === '1' ? { winnerId: team1Id } : value === '2' ? { winnerId: team2Id } : null);
     if (rounds.some(round => !round)) throw Error('نتیجهٔ راندها را فقط با 1 یا 2 وارد کنید.');
-    const item = { id, categoryId, date: $('#mDate').value, mapId: map?.id, mapName: map?.name, team1Id, team1Name: teamName(team1Id), team2Id, team2Name: teamName(team2Id), score1: $('#mScore1').value, score2: $('#mScore2').value, players, rounds, notes: $('#mNotes').value };
-    const data = await rpc('adminSave', { pin: adminPin, type: 'matches', item });
+
+    let demoExtras = {};
+    const hasReadyDemo = demoState.status === 'ready' && Boolean(demoState.jobId);
+    if (hasReadyDemo) {
+      if (!players.length) {
+        const hasUnmatched = document.querySelectorAll('#matchPlayersTbody [data-demo-unmatched]').length > 0;
+        throw Error(hasUnmatched
+          ? 'هنوز بازیکن‌های فایل دمو با بازیکنان سایت تطبیق داده نشده‌اند؛ نام هر بازیکن را در ردیف‌های بالای جدول اصلی انتخاب کنید.'
+          : 'حداقل برای یک بازیکن در جدول پایین تیم انتخاب کنید.');
+      }
+      const folderName = ($('#demoFolderName')?.value || demoState.folderName || '').trim();
+      if (folderName.length < 2) {
+        throw Error('نام پوشه گوگل درایو برای ذخیرهٔ خروجی دمو باید حداقل ۲ کاراکتر باشد.');
+      }
+
+      const demoPlayerMap = {};
+      (demoState.matchMap || []).forEach(entry => {
+        if (entry?.steamid && entry?.playerId) {
+          demoPlayerMap[String(entry.steamid)] = String(entry.playerId);
+        }
+      });
+      demoExtras = {
+        demoJobId: demoState.jobId,
+        demoFolderName: folderName,
+        demoPlayerMap,
+      };
+    }
+
+    const item = { id, categoryId, date: $('#mDate').value, mapId: map?.id, mapName: map?.name, team1Id, team1Name: teamName(team1Id), team2Id, team2Name: teamName(team2Id), score1: $('#mScore1').value, score2: $('#mScore2').value, players, rounds, notes: $('#mNotes').value, ...demoExtras };
+    const callAdminSave = () => rpc('adminSave', { pin: adminPin, type: 'matches', item });
+    let data;
+    try {
+      data = await callAdminSave();
+    } catch (firstErr) {
+      if (
+        hasReadyDemo &&
+        firstErr?.code === 'DRIVE_TOKEN_EXPIRED' &&
+        typeof window.tryRefreshGoogleDriveTokenSilent === 'function'
+      ) {
+        const refreshed = await window.tryRefreshGoogleDriveTokenSilent();
+        if (refreshed) {
+          data = await callAdminSave();
+        } else {
+          throw firstErr;
+        }
+      } else {
+        throw firstErr;
+      }
+    }
     ocrState = { loading: false, slots: ['', ''], swapSides: false, data: null, error: '', matchMap: [] };
-    db = withMapAssets(data); toast(id ? 'مشخصات مسابقه به‌روزرسانی شد.' : 'نتیجهٔ بازی ثبت شد.'); render();
-  } catch (error) { toast(error.message, true); }
+    demoState = createEmptyDemoState();
+    clearDemoCache();
+    editingMatchId = '';
+    db = withMapAssets(data);
+    toast(hasReadyDemo
+      ? 'نتیجهٔ بازی ثبت شد و فایل‌های استخراج‌شده دمو در گوگل درایو ذخیره شدند.'
+      : (id ? 'مشخصات مسابقه به‌روزرسانی شد.' : 'نتیجهٔ بازی ثبت شد.'));
+    render();
+  } catch (error) {
+    if (error?.code === 'DRIVE_AUTH_REQUIRED' || error?.code === 'DRIVE_TOKEN_EXPIRED' || error?.code === 'DRIVE_SCOPE_MISSING') {
+      if (typeof window.clearGoogleDriveToken === 'function') window.clearGoogleDriveToken();
+      refreshDemoPreview();
+      document.getElementById('demoDriveBar')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (error?.code === 'DRIVE_FOLDER_FORBIDDEN') {
+      document.getElementById('demoDriveBar')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    toast(error.message, true);
+  }
 }
 
 function openInfo(kind) {
@@ -4610,6 +4843,8 @@ function applyParsedScoreboard(opts = {}) {
   if (matchedMap && $('#mMap')) $('#mMap').value = matchedMap.id;
 
   document.querySelectorAll('[data-ocr-unmatched]').forEach(tr => tr.remove());
+  document.querySelectorAll('[data-demo-unmatched]').forEach(tr => tr.remove());
+  document.querySelectorAll('.demo-inline-note').forEach(el => el.remove());
   document.querySelectorAll('[data-player-row]').forEach(tr => tr.classList.remove('ocr-filled-row'));
   db.players.forEach(p => {
     const tSel = document.querySelector(`.pTeam[data-p="${p.id}"]`);
@@ -4682,19 +4917,1018 @@ function applyParsedScoreboard(opts = {}) {
 
 document.addEventListener('input', event => {
   const el = event.target;
-  if (!el || !el.closest('#matchForm') || !ocrState.matchMap?.length) return;
+  if (!el || !el.closest('#matchForm')) return;
   const pid = el.dataset?.p;
   if (!pid) return;
   const m = String(el.className || '').match(/\bp-(kills|deaths|assists|hs|damage|adr|ef|ud|mvp)\b/);
   if (!m) return;
   const key = m[1];
-  const idx = ocrState.matchMap.findIndex(x => String(x.playerId) === String(pid));
-  if (idx < 0) return;
   const numVal = Math.max(0, Number(el.value) || 0);
-  ocrState.matchMap[idx].row[key] = key === 'hs' ? Math.min(100, Math.round(numVal)) : key === 'adr' ? Math.round(numVal * 10) / 10 : Math.round(numVal);
-  const ocrInp = document.querySelector(`[data-ocr-stat="${idx}:${key}"]`);
-  if (ocrInp) ocrInp.value = ocrState.matchMap[idx].row[key];
+  const cleanVal = key === 'hs' ? Math.min(100, Math.round(numVal)) : key === 'adr' ? Math.round(numVal * 10) / 10 : Math.round(numVal);
+
+  if (ocrState.matchMap?.length) {
+    const idx = ocrState.matchMap.findIndex(x => String(x.playerId) === String(pid));
+    if (idx >= 0) {
+      ocrState.matchMap[idx].row[key] = cleanVal;
+      const ocrInp = document.querySelector(`[data-ocr-stat="${idx}:${key}"]`);
+      if (ocrInp) ocrInp.value = cleanVal;
+    }
+  }
+  if (demoState.matchMap?.length) {
+    const idx = demoState.matchMap.findIndex(x => String(x.playerId) === String(pid));
+    if (idx >= 0) {
+      demoState.matchMap[idx].row[key] = cleanVal;
+      const demoInp = document.querySelector(`[data-demo-stat="${idx}:${key}"]`);
+      if (demoInp) demoInp.value = cleanVal;
+      if (!editingMatchId && demoState.status === 'ready') saveDemoCache();
+    }
+  }
 });
+
+// === CS2 Demo (.dem / .bz2) Importer ===
+const DEMO_CACHE_STORAGE_KEY = 'cs2_demo_cache_v1';
+let demoCacheSyncInFlight = false;
+
+function createEmptyDemoState() {
+  return {
+    status: 'idle', // idle | uploading | processing | ready | error
+    jobId: '',
+    fileName: '',
+    fileSize: 0,
+    isCompressed: false,
+    uploadPct: 0,
+    receivedChunks: 0,
+    totalChunks: 0,
+    stage: 'idle', // uploading | decompressing | decoding | generating | finalizing | ready | error
+    stagePct: 0,
+    overallPct: 0,
+    stageDetail: '',
+    stagesProgress: { uploading: 0, decompressing: 0, decoding: 0, generating: 0, finalizing: 0 },
+    folderName: '',
+    swapSides: false,
+    data: null,
+    error: '',
+    matchMap: [],
+    formDraft: null,
+  };
+}
+let demoState = createEmptyDemoState();
+
+function resolveMatchTeamSideIds() {
+  const teams = Array.isArray(db.teams) ? db.teams : [];
+  const baseA = teams.some(t => String(t.id) === String(SIDE_IDS.A)) ? SIDE_IDS.A : (teams[0]?.id || SIDE_IDS.A);
+  const baseB = teams.some(t => String(t.id) === String(SIDE_IDS.B) && String(t.id) !== String(baseA))
+    ? SIDE_IDS.B
+    : (teams.find(t => String(t.id) !== String(baseA))?.id || SIDE_IDS.B);
+  return {
+    t1Id: demoState.swapSides ? baseB : baseA,
+    t2Id: demoState.swapSides ? baseA : baseB,
+    baseA,
+    baseB,
+  };
+}
+
+function buildDemoMatchMapFromPreview(extractRes) {
+  const aliases = loadPlayerAliases();
+  const usedPids = new Set();
+  return (extractRes?.players || []).map(p => {
+    let resolvedPid = '';
+    const candidateNames = [p.displayName, ...(Array.isArray(p.namesSeen) ? p.namesSeen : [])].filter(Boolean);
+
+    for (const nm of candidateNames) {
+      const localMatch = matchExtractedPlayer(nm, aliases);
+      if (localMatch.playerId && !usedPids.has(String(localMatch.playerId))) {
+        resolvedPid = String(localMatch.playerId);
+        break;
+      }
+    }
+    if (!resolvedPid && candidateNames.length) {
+      for (const nm of candidateNames) {
+        const nmNorm = normTag(nm);
+        if (!nmNorm) continue;
+        const userHit = db.players.find(sp => (normTag(sp.name) === nmNorm || normTag(sp.username) === nmNorm) && !usedPids.has(String(sp.id)));
+        if (userHit) {
+          resolvedPid = String(userHit.id);
+          break;
+        }
+      }
+    }
+    if (!resolvedPid && p.suggestedSitePlayerId && db.players.some(sp => String(sp.id) === String(p.suggestedSitePlayerId))) {
+      const pid = String(p.suggestedSitePlayerId);
+      if (!usedPids.has(pid)) resolvedPid = pid;
+    }
+    if (resolvedPid) usedPids.add(resolvedPid);
+
+    return {
+      steamid: p.steamid,
+      rawName: p.displayName,
+      namesSeen: p.namesSeen || [p.displayName],
+      playerId: resolvedPid,
+      side: p.group === 2 ? 2 : 1,
+      teamOverride: '',
+      dismissed: false,
+      row: {
+        kills: p.kills ?? 0,
+        deaths: p.deaths ?? 0,
+        assists: p.assists ?? 0,
+        hs: p.hs ?? 0,
+        damage: p.damage ?? 0,
+        adr: p.adr ?? 0,
+        ef: p.ef ?? 0,
+        ud: p.ud ?? 0,
+        mvp: p.mvp ?? 0,
+        openingKills: p.openingKills ?? 0,
+        tradeKills: p.tradeKills ?? 0,
+        flashAssists: p.flashAssists ?? 0,
+        clutchesWon: p.clutchesWon ?? 0,
+        kast: p.kast,
+      },
+    };
+  });
+}
+
+function saveDemoCache() {
+  if (demoState.status !== 'ready' || !demoState.jobId || !demoState.data) return;
+  try {
+    const prevDraft = demoState.formDraft || {};
+    const formDraft = (!editingMatchId && $('#matchForm'))
+      ? {
+          categoryId: $('#mCategory')?.value ?? prevDraft.categoryId ?? '',
+          date: $('#mDate')?.value ?? prevDraft.date ?? '',
+          notes: $('#mNotes')?.value ?? prevDraft.notes ?? '',
+          mapId: $('#mMap')?.value ?? prevDraft.mapId ?? '',
+          team1Id: $('#mTeam1')?.value ?? prevDraft.team1Id ?? '',
+          team2Id: $('#mTeam2')?.value ?? prevDraft.team2Id ?? '',
+          score1: $('#mScore1')?.value ?? prevDraft.score1 ?? '',
+          score2: $('#mScore2')?.value ?? prevDraft.score2 ?? '',
+          rounds: $('#mRounds')?.value ?? prevDraft.rounds ?? '',
+        }
+      : prevDraft;
+    demoState.formDraft = formDraft;
+    localStorage.setItem(DEMO_CACHE_STORAGE_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      jobId: demoState.jobId,
+      fileName: demoState.fileName || '',
+      fileSize: Number(demoState.fileSize || 0),
+      isCompressed: Boolean(demoState.isCompressed),
+      folderName: ($('#demoFolderName')?.value ?? demoState.folderName ?? ''),
+      swapSides: Boolean(demoState.swapSides),
+      data: demoState.data,
+      matchMap: demoState.matchMap || [],
+      formDraft,
+    }));
+  } catch {}
+}
+
+function clearDemoCache() {
+  try { localStorage.removeItem(DEMO_CACHE_STORAGE_KEY); } catch {}
+}
+
+function restoreDemoCacheFromStorage() {
+  try {
+    const raw = localStorage.getItem(DEMO_CACHE_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.jobId || !parsed.data) return false;
+    demoState = {
+      ...createEmptyDemoState(),
+      status: 'ready',
+      stage: 'ready',
+      stagePct: 100,
+      overallPct: 100,
+      jobId: String(parsed.jobId),
+      fileName: String(parsed.fileName || ''),
+      fileSize: Number(parsed.fileSize || 0),
+      isCompressed: Boolean(parsed.isCompressed),
+      folderName: String(parsed.folderName || parsed.data?.defaultFolderName || 'CS2 Match'),
+      swapSides: Boolean(parsed.swapSides),
+      data: parsed.data,
+      matchMap: Array.isArray(parsed.matchMap) ? parsed.matchMap : [],
+      formDraft: parsed.formDraft || null,
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function restoreDemoFormDraft() {
+  const fd = demoState.formDraft;
+  if (!fd || editingMatchId || demoState.status !== 'ready') return;
+  if ($('#mCategory') && fd.categoryId) $('#mCategory').value = fd.categoryId;
+  if ($('#mDate') && fd.date) $('#mDate').value = fd.date;
+  if ($('#mNotes') && fd.notes) $('#mNotes').value = fd.notes;
+  if ($('#mMap') && fd.mapId) $('#mMap').value = fd.mapId;
+  if ($('#mTeam1') && fd.team1Id) $('#mTeam1').value = fd.team1Id;
+  if ($('#mTeam2') && fd.team2Id) $('#mTeam2').value = fd.team2Id;
+  if ($('#mScore1') && fd.score1 !== '' && fd.score1 !== undefined) $('#mScore1').value = fd.score1;
+  if ($('#mScore2') && fd.score2 !== '' && fd.score2 !== undefined) $('#mScore2').value = fd.score2;
+  if ($('#mRounds') && fd.rounds && String(fd.rounds).trim()) $('#mRounds').value = fd.rounds;
+}
+
+async function resumeProcessingDemoJob(job) {
+  if (!job?.jobId || !adminPin) return;
+  const activeJobId = String(job.jobId);
+  demoState = {
+    ...createEmptyDemoState(),
+    status: 'processing',
+    jobId: activeJobId,
+    fileName: String(job.sourceFileName || ''),
+    fileSize: Number(job.fileSize || 0),
+    isCompressed: Boolean(job.isCompressed),
+  };
+  if (job.progress) applyDemoProgressSnapshot(job.progress);
+  if (page === 'admin' && adminTab === 'match' && !editingMatchId) {
+    refreshDemoPreview();
+  }
+  try {
+    const statusRes = await pollDemoUntilReady(activeJobId);
+    const extractRes = statusRes?.preview;
+    if (!extractRes || demoState.jobId !== activeJobId || demoState.status === 'idle') return;
+    const matchMap = buildDemoMatchMapFromPreview(extractRes);
+    demoState = {
+      ...demoState,
+      status: 'ready',
+      stage: 'ready',
+      stagePct: 100,
+      overallPct: 100,
+      folderName: extractRes.defaultFolderName || 'CS2 Match',
+      swapSides: false,
+      data: extractRes,
+      error: '',
+      matchMap,
+      formDraft: null,
+    };
+    applyExtractedDemo({ silentToast: true, noScroll: true });
+    saveDemoCache();
+    refreshDemoPreview();
+    toast('پردازش فایل دمو تکمیل شد و از سرور بازیابی گردید.');
+  } catch (err) {
+    if (demoState.jobId !== activeJobId || demoState.status === 'idle') return;
+    demoState = {
+      ...createEmptyDemoState(),
+      status: 'error',
+      fileName: String(job.sourceFileName || ''),
+      error: err?.message || 'خطا در پردازش فایل دمو',
+    };
+    refreshDemoPreview();
+    toast(demoState.error, true);
+  }
+}
+
+async function syncCachedDemoWithServer() {
+  if (!adminPin || demoCacheSyncInFlight) return;
+  if (demoState.status === 'uploading' || demoState.status === 'processing') return;
+  demoCacheSyncInFlight = true;
+  try {
+    if (demoState.status === 'ready' && demoState.jobId) {
+      const res = await fetch(`/api/demo/status/${encodeURIComponent(demoState.jobId)}`, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { 'x-admin-pin': adminPin },
+      });
+      if (res.status === 404) {
+        demoState = createEmptyDemoState();
+        clearDemoCache();
+        if (page === 'admin' && adminTab === 'match' && !editingMatchId) {
+          refreshDemoPreview();
+          toast('کش موقت دمو روی سرور منقضی یا پاک شده است.', true);
+        }
+      }
+      return;
+    }
+
+    if (demoState.status !== 'idle') return;
+    const res = await fetch('/api/demo/cached', {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { 'x-admin-pin': adminPin },
+    });
+    if (!res.ok) return;
+    const payload = await res.json().catch(() => null);
+    const job = payload?.job;
+    if (!job || demoState.status !== 'idle') return;
+
+    if (job.status === 'processing') {
+      void resumeProcessingDemoJob(job);
+      return;
+    }
+    if (job.status !== 'ready' || !job.preview) return;
+
+    const matchMap = buildDemoMatchMapFromPreview(job.preview);
+    demoState = {
+      ...createEmptyDemoState(),
+      status: 'ready',
+      stage: 'ready',
+      stagePct: 100,
+      overallPct: 100,
+      jobId: String(job.jobId),
+      fileName: String(job.sourceFileName || ''),
+      fileSize: Number(job.fileSize || 0),
+      isCompressed: Boolean(job.isCompressed),
+      folderName: job.preview.defaultFolderName || 'CS2 Match',
+      swapSides: false,
+      data: job.preview,
+      error: '',
+      matchMap,
+    };
+    saveDemoCache();
+    if (page === 'admin' && adminTab === 'match' && !editingMatchId) {
+      applyExtractedDemo({ silentToast: true, noScroll: true });
+      saveDemoCache();
+      refreshDemoPreview();
+      toast('فایل دمو پردازش‌شدهٔ قبلی از کش موقت سرور بازیابی شد.');
+    }
+  } catch {
+  } finally {
+    demoCacheSyncInFlight = false;
+  }
+}
+
+function getDemoPipelineStages(isCompressed) {
+  const list = [{ key: 'uploading', label: 'آپلود فایل' }];
+  if (isCompressed) list.push({ key: 'decompressing', label: 'استخراج .bz2' });
+  list.push(
+    { key: 'decoding', label: 'دیکدینگ دمو' },
+    { key: 'generating', label: 'تولید فایل‌های JSON' },
+    { key: 'finalizing', label: 'آماده‌سازی جدول' },
+  );
+  return list;
+}
+
+function demoStageLabel(stage, isCompressed) {
+  if (stage === 'uploading') return '۱. آپلود فایل دمو به سرور';
+  if (stage === 'decompressing') return '۲. استخراج فایل .dem از آرشیو .bz2';
+  if (stage === 'decoding') return isCompressed ? '۳. دیکدینگ دمو توسط demo-extractor' : '۲. دیکدینگ دمو توسط demo-extractor';
+  if (stage === 'generating') return isCompressed ? '۴. تولید فایل‌های خروجی match و raw' : '۳. تولید فایل‌های خروجی match و raw';
+  if (stage === 'finalizing') return isCompressed ? '۵. آماده‌سازی جدول آمار و تطبیق بازیکنان' : '۴. آماده‌سازی جدول آمار و تطبیق بازیکنان';
+  if (stage === 'ready') return 'تکمیل شد';
+  return 'در حال پردازش...';
+}
+
+function applyDemoProgressSnapshot(progress) {
+  if (!progress || typeof progress !== 'object') return;
+  const stage = String(progress.stage || demoState.stage || 'decoding');
+  const stagePct = Math.max(0, Math.min(100, Math.round(Number(progress.stagePct) || 0)));
+  const overallPct = Math.max(demoState.overallPct || 0, Math.min(100, Math.round(Number(progress.overallPct) || 0)));
+  const stages = { ...(demoState.stagesProgress || {}), ...(progress.stages || {}) };
+  const orderedKeys = getDemoPipelineStages(demoState.isCompressed).map(s => s.key);
+  const activeIdx = orderedKeys.indexOf(stage);
+  if (activeIdx >= 0) {
+    for (let i = 0; i < activeIdx; i++) stages[orderedKeys[i]] = 100;
+    stages[stage] = Math.max(Number(stages[stage] || 0), stagePct);
+  } else if (stage === 'ready') {
+    orderedKeys.forEach(k => { stages[k] = 100; });
+  }
+  demoState.stage = stage;
+  demoState.stagePct = stagePct;
+  demoState.overallPct = overallPct;
+  demoState.stageDetail = String(progress.detail || '');
+  demoState.stagesProgress = stages;
+}
+
+function demoArchiveForMatch(matchId) {
+  return (db.demoArchives || []).find(a => String(a.siteMatchId || '') === String(matchId || '')) || null;
+}
+
+function fmtBytesShort(bytes) {
+  const b = Number(bytes || 0);
+  if (!b) return '0 B';
+  if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+  return `${b} B`;
+}
+
+async function postDemoJson(url, bodyObj) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyObj),
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(120_000) : undefined,
+      });
+      const text = await res.text();
+      let parsed = null;
+      try { parsed = text ? JSON.parse(text) : null; } catch {}
+      if (!res.ok) {
+        const err = Error(parsed?.error || `خطا در سرور دمو (کد ${res.status})`);
+        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+          throw err;
+        }
+        throw Object.assign(err, { retryable: true });
+      }
+      return parsed;
+    } catch (err) {
+      lastErr = err;
+      const retryable = err?.retryable || err instanceof TypeError || err?.name === 'TimeoutError' || /network|fetch|timeout/i.test(String(err?.message || ''));
+      if (!retryable || attempt >= 3) throw err;
+      await new Promise(r => setTimeout(r, attempt * 1000));
+    }
+  }
+  throw lastErr || Error('خطا در ارتباط با سرور دمو');
+}
+
+async function getDemoStatus(jobId) {
+  const res = await fetch(`/api/demo/status/${encodeURIComponent(jobId)}`, {
+    method: 'GET',
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: { 'x-admin-pin': adminPin },
+    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30_000) : undefined,
+  });
+  const text = await res.text();
+  let parsed = null;
+  try { parsed = text ? JSON.parse(text) : null; } catch {}
+  if (!res.ok) {
+    const err = Error(parsed?.error || `خطا در دریافت وضعیت پردازش دمو (کد ${res.status})`);
+    err.httpStatus = res.status;
+    throw err;
+  }
+  return parsed;
+}
+
+async function pollDemoUntilReady(activeJobId, initialStatusRes = null) {
+  let statusRes = initialStatusRes || await getDemoStatus(activeJobId);
+  if (statusRes?.progress) {
+    applyDemoProgressSnapshot(statusRes.progress);
+    refreshDemoPreview();
+  }
+  let consecutiveFailures = 0;
+  while (statusRes && statusRes.status === 'processing') {
+    await new Promise(r => setTimeout(r, 1000));
+    if (demoState.jobId !== activeJobId || demoState.status === 'idle') return null;
+    try {
+      statusRes = await getDemoStatus(activeJobId);
+      consecutiveFailures = 0;
+      if (demoState.jobId !== activeJobId || demoState.status === 'idle') return null;
+      if (statusRes?.progress) {
+        applyDemoProgressSnapshot(statusRes.progress);
+        refreshDemoPreview();
+      }
+    } catch (pollErr) {
+      if (pollErr?.httpStatus && pollErr.httpStatus >= 400 && pollErr.httpStatus < 500 && pollErr.httpStatus !== 408 && pollErr.httpStatus !== 429) {
+        throw pollErr;
+      }
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= 120) {
+        throw pollErr;
+      }
+      await new Promise(r => setTimeout(r, Math.min(5000, consecutiveFailures * 600)));
+    }
+  }
+  if (statusRes?.status === 'error') {
+    const err = Error(statusRes.error || 'خطا در پردازش فایل دمو');
+    err.terminalDemoError = true;
+    throw err;
+  }
+  return statusRes;
+}
+
+async function uploadDemoChunkWithRetry(activeJobId, idx, slice) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    try {
+      const chunkRes = await fetch('/api/demo/upload-chunk', {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'x-admin-pin': adminPin,
+          'x-demo-job-id': activeJobId,
+          'x-chunk-index': String(idx),
+        },
+        body: slice,
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(180_000) : undefined,
+      });
+      const chunkText = await chunkRes.text();
+      let chunkData = null;
+      try { chunkData = chunkText ? JSON.parse(chunkText) : null; } catch {}
+      if (!chunkRes.ok) {
+        const err = Error(chunkData?.error || `خطا در آپلود بخش ${idx + 1} فایل دمو`);
+        if (chunkRes.status >= 400 && chunkRes.status < 500 && chunkRes.status !== 408 && chunkRes.status !== 429) {
+          throw err;
+        }
+        throw Object.assign(err, { retryable: true });
+      }
+      return chunkData;
+    } catch (err) {
+      lastErr = err;
+      const isNetworkOrRetryable = err?.retryable || err instanceof TypeError || err?.name === 'TimeoutError' || /network|fetch|timeout/i.test(String(err?.message || ''));
+      if (!isNetworkOrRetryable || attempt >= 8) throw err;
+      await new Promise(r => setTimeout(r, Math.min(6000, attempt * 1000)));
+    }
+  }
+  throw lastErr || Error(`خطا در آپلود بخش ${idx + 1} فایل دمو`);
+}
+
+async function handleDemoFileSelect(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length) return;
+  const file = files[0];
+  if (!/\.(?:dem|bz2)$/i.test(file.name)) {
+    return toast('لطفاً یک فایل معتبر با پسوند .dem یا .bz2 (.dem.bz2) انتخاب کنید.', true);
+  }
+  if (!adminPin) {
+    return toast('ابتدا وارد پنل ادمین شوید.', true);
+  }
+  if (demoState.status === 'uploading' || demoState.status === 'processing') {
+    return toast('در حال حاضر یک فایل دمو در حال پردازش است.', true);
+  }
+  if (demoState.jobId) {
+    await postDemoJson('/api/demo/discard', { pin: adminPin, jobId: demoState.jobId }).catch(() => {});
+  }
+
+  const isCompressed = /\.bz2$/i.test(file.name);
+  const chunkBytes = 4 * 1024 * 1024;
+  const totalChunks = Math.ceil(file.size / chunkBytes);
+  demoState = {
+    ...createEmptyDemoState(),
+    status: 'uploading',
+    fileName: file.name,
+    fileSize: file.size,
+    isCompressed,
+    totalChunks,
+    stage: 'uploading',
+    stagePct: 0,
+    overallPct: 0,
+    stageDetail: 'در حال آماده‌سازی برای آپلود فایل دمو...',
+  };
+  refreshDemoPreview();
+
+  let activeJobId = '';
+  try {
+    const initRes = await postDemoJson('/api/demo/upload-init', {
+      pin: adminPin,
+      fileName: file.name,
+      fileSize: file.size,
+      totalChunks,
+    });
+    activeJobId = initRes.jobId;
+    if (demoState.status === 'idle') return;
+    demoState.jobId = activeJobId;
+    demoState.isCompressed = Boolean(initRes.isCompressed);
+    if (initRes.progress) applyDemoProgressSnapshot(initRes.progress);
+    const serverChunkBytes = initRes.chunkBytes || chunkBytes;
+
+    for (let idx = 0; idx < totalChunks; idx++) {
+      if (demoState.jobId !== activeJobId || demoState.status === 'idle') return;
+      const start = idx * serverChunkBytes;
+      const end = Math.min(file.size, start + serverChunkBytes);
+      const slice = file.slice(start, end);
+      const chunkData = await uploadDemoChunkWithRetry(activeJobId, idx, slice);
+      if (demoState.jobId !== activeJobId || demoState.status === 'idle') return;
+
+      demoState.receivedChunks = idx + 1;
+      demoState.uploadPct = Math.round(((idx + 1) / totalChunks) * 100);
+      if (chunkData?.progress) {
+        applyDemoProgressSnapshot(chunkData.progress);
+      } else {
+        applyDemoProgressSnapshot({
+          stage: 'uploading',
+          stagePct: demoState.uploadPct,
+          overallPct: Math.round(demoState.uploadPct * (demoState.isCompressed ? 0.25 : 0.30)),
+          detail: `آپلود بخش ${idx + 1} از ${totalChunks}`,
+        });
+      }
+      refreshDemoPreview();
+    }
+
+    if (demoState.jobId !== activeJobId || demoState.status === 'idle') return;
+    demoState.status = 'processing';
+    applyDemoProgressSnapshot({
+      stage: demoState.isCompressed ? 'decompressing' : 'decoding',
+      stagePct: 0,
+      overallPct: demoState.isCompressed ? 25 : 30,
+      detail: demoState.isCompressed
+        ? 'آپلود کامل شد؛ در حال استخراج فایل .dem از .bz2...'
+        : 'آپلود کامل شد؛ در حال شروع دیکدینگ دمو...',
+    });
+    refreshDemoPreview();
+
+    const extractInit = await postDemoJson('/api/demo/extract', {
+      pin: adminPin,
+      jobId: activeJobId,
+    });
+    const statusRes = await pollDemoUntilReady(activeJobId, extractInit);
+    if (!statusRes || demoState.jobId !== activeJobId || demoState.status === 'idle') return;
+
+    const extractRes = statusRes?.preview;
+    if (!extractRes) {
+      throw Error('نتیجه استخراج فایل دمو دریافت نشد.');
+    }
+
+    const matchMap = buildDemoMatchMapFromPreview(extractRes);
+
+    demoState = {
+      ...demoState,
+      status: 'ready',
+      stage: 'ready',
+      stagePct: 100,
+      overallPct: 100,
+      folderName: extractRes.defaultFolderName || 'CS2 Match',
+      swapSides: false,
+      data: extractRes,
+      error: '',
+      matchMap,
+      formDraft: null,
+    };
+    applyExtractedDemo({ silentToast: true, noScroll: true });
+    saveDemoCache();
+    refreshDemoPreview();
+    toast('فایل دمو با موفقیت پردازش شد و جدول مسابقه و راندها خودکار پر شدند؛ تا زمان ثبت نتیجه در کش موقت باقی می‌ماند.');
+  } catch (err) {
+    if (demoState.status === 'idle') return;
+    if (activeJobId && err?.terminalDemoError) {
+      postDemoJson('/api/demo/discard', { pin: adminPin, jobId: activeJobId }).catch(() => {});
+    }
+    clearDemoCache();
+    demoState = {
+      ...createEmptyDemoState(),
+      status: 'error',
+      fileName: file.name,
+      error: err?.message || 'خطا در پردازش فایل دمو',
+    };
+    refreshDemoPreview();
+    toast(demoState.error, true);
+  }
+}
+
+async function discardDemoImport() {
+  const jid = demoState.jobId;
+  demoState = createEmptyDemoState();
+  clearDemoCache();
+  document.querySelectorAll('[data-demo-unmatched]').forEach(tr => tr.remove());
+  document.querySelectorAll('.demo-inline-note').forEach(el => el.remove());
+  document.querySelectorAll('[data-player-row]').forEach(tr => tr.classList.remove('ocr-filled-row'));
+  refreshDemoPreview();
+  if (jid && adminPin) {
+    await postDemoJson('/api/demo/discard', { pin: adminPin, jobId: jid }).catch(() => {});
+  }
+  toast('فایل دمو موقت پاک شد.');
+}
+
+function findMatchPlayerInput(selector, playerId) {
+  const target = String(playerId || '');
+  if (!target) return null;
+  const list = document.querySelectorAll(selector);
+  for (let i = 0; i < list.length; i++) {
+    if (String(list[i].dataset?.p || '') === target) return list[i];
+  }
+  return null;
+}
+
+function toggleDemoSides() {
+  if (!demoState.data) return;
+  const { baseA, baseB } = resolveMatchTeamSideIds();
+  demoState.swapSides = !demoState.swapSides;
+  (demoState.matchMap || []).forEach(entry => {
+    if (!entry) return;
+    if (entry.teamOverride === baseA) entry.teamOverride = baseB;
+    else if (entry.teamOverride === baseB) entry.teamOverride = baseA;
+  });
+  if (demoState.formDraft) {
+    delete demoState.formDraft.team1Id;
+    delete demoState.formDraft.team2Id;
+    delete demoState.formDraft.score1;
+    delete demoState.formDraft.score2;
+    delete demoState.formDraft.rounds;
+  }
+  applyExtractedDemo({ silentToast: true, noScroll: true });
+  saveDemoCache();
+  refreshDemoPreview();
+}
+
+function updateDemoPlayerTeam(idx, teamId) {
+  const entry = demoState.matchMap?.[idx];
+  if (!entry) return;
+  const { t1Id, t2Id } = resolveMatchTeamSideIds();
+  entry.teamOverride = String(teamId || '');
+  if (entry.teamOverride === t1Id) entry.side = 1;
+  else if (entry.teamOverride === t2Id) entry.side = 2;
+
+  if (entry.playerId) {
+    const tSel = findMatchPlayerInput('.pTeam', entry.playerId);
+    if (tSel) tSel.value = entry.teamOverride || (entry.side === 1 ? t1Id : t2Id);
+  } else {
+    const uTeamSel = document.querySelector(`[data-demo-unmatched="${idx}"] .demo-unmatched-team`);
+    if (uTeamSel) uTeamSel.value = entry.teamOverride || (entry.side === 1 ? t1Id : t2Id);
+  }
+  const upperSel = document.querySelector(`[data-demo-team="${idx}"]`);
+  if (upperSel) upperSel.value = entry.teamOverride || (entry.side === 1 ? t1Id : t2Id);
+
+  saveDemoCache();
+  refreshDemoPreview();
+}
+
+function updateDemoPlayerMapping(idx, playerId) {
+  const entry = demoState.matchMap?.[idx];
+  if (!entry) return;
+  const pid = String(playerId || '');
+  if (pid) {
+    demoState.matchMap.forEach((other, oIdx) => {
+      if (oIdx !== idx && String(other?.playerId || '') === pid) {
+        other.playerId = '';
+      }
+    });
+  }
+  entry.playerId = pid;
+  entry.dismissed = false;
+  applyExtractedDemo({ silentToast: true, noScroll: true });
+  saveDemoCache();
+  refreshDemoPreview();
+}
+
+function assignUnmatchedDemoPlayer(idx, playerId) {
+  const entry = demoState.matchMap?.[idx];
+  if (!entry) return;
+  const pid = String(playerId || '');
+  const rowEl = document.querySelector(`[data-demo-unmatched="${idx}"]`);
+  if (rowEl) {
+    const teamSel = rowEl.querySelector('.demo-unmatched-team');
+    if (teamSel) entry.teamOverride = teamSel.value;
+    ['kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'].forEach(k => {
+      const inp = rowEl.querySelector(`.demo-u-${k}`);
+      if (inp) {
+        const v = Math.max(0, Number(inp.value) || 0);
+        entry.row[k] = k === 'hs' ? Math.min(100, Math.round(v)) : k === 'adr' ? Math.round(v * 10) / 10 : Math.round(v);
+      }
+    });
+  }
+  if (pid) {
+    demoState.matchMap.forEach((other, oIdx) => {
+      if (oIdx !== idx && String(other?.playerId || '') === pid) {
+        other.playerId = '';
+      }
+    });
+  }
+  entry.playerId = pid;
+  applyExtractedDemo({ silentToast: true, noScroll: true });
+  saveDemoCache();
+  refreshDemoPreview();
+}
+
+function dismissUnmatchedDemoRow(idx) {
+  if (!demoState.matchMap?.[idx]) return;
+  demoState.matchMap[idx].dismissed = true;
+  document.querySelector(`[data-demo-unmatched="${idx}"]`)?.remove();
+  saveDemoCache();
+}
+
+function updateDemoStat(idx, key, val) {
+  const entry = demoState.matchMap?.[idx];
+  if (!entry || !entry.row) return;
+  const numVal = Math.max(0, Number(val) || 0);
+  entry.row[key] = key === 'hs' ? Math.min(100, Math.round(numVal)) : key === 'adr' ? Math.round(numVal * 10) / 10 : Math.round(numVal);
+  if (entry.playerId) {
+    const inp = findMatchPlayerInput(`.p-${key}`, entry.playerId);
+    if (inp) inp.value = entry.row[key];
+  } else {
+    const uInp = document.querySelector(`[data-demo-unmatched="${idx}"] .demo-u-${key}`);
+    if (uInp) uInp.value = entry.row[key];
+  }
+  const demoInp = document.querySelector(`[data-demo-stat="${idx}:${key}"]`);
+  if (demoInp && String(demoInp.value) !== String(entry.row[key])) demoInp.value = entry.row[key];
+  saveDemoCache();
+}
+
+function unmapDemoPlayerFromMain(idx) {
+  const entry = demoState.matchMap?.[idx];
+  if (!entry) return;
+  entry.playerId = '';
+  entry.dismissed = false;
+  applyExtractedDemo({ silentToast: true, noScroll: true });
+  saveDemoCache();
+  refreshDemoPreview();
+}
+
+function applyExtractedDemo(opts = {}) {
+  const d = demoState.data;
+  if (!d) return;
+  const { t1Id, t2Id } = resolveMatchTeamSideIds();
+  if ($('#mTeam1')) $('#mTeam1').value = t1Id;
+  if ($('#mTeam2')) $('#mTeam2').value = t2Id;
+  if ($('#mScore1')) $('#mScore1').value = demoState.swapSides ? d.group2Score : d.group1Score;
+  if ($('#mScore2')) $('#mScore2').value = demoState.swapSides ? d.group1Score : d.group2Score;
+  if ($('#mDate') && d.matchTimeIso && !demoState.formDraft?.date) {
+    $('#mDate').value = d.matchTimeIso;
+  }
+  const matchedMap = db.maps.find(m => m.name.toLowerCase() === (d.mapName || '').toLowerCase());
+  if (matchedMap && $('#mMap')) $('#mMap').value = matchedMap.id;
+
+  if ($('#mRounds')) {
+    if (Array.isArray(d.roundWinners) && d.roundWinners.length) {
+      $('#mRounds').value = d.roundWinners
+        .map(w => (demoState.swapSides ? (w === 1 ? '2' : '1') : String(w)))
+        .join(', ');
+    }
+  }
+
+  document.querySelectorAll('[data-ocr-unmatched]').forEach(tr => tr.remove());
+  document.querySelectorAll('[data-demo-unmatched]').forEach(tr => tr.remove());
+  document.querySelectorAll('.demo-inline-note').forEach(el => el.remove());
+  document.querySelectorAll('[data-player-row]').forEach(tr => tr.classList.remove('ocr-filled-row'));
+  db.players.forEach(p => {
+    const tSel = findMatchPlayerInput('.pTeam', p.id);
+    if (tSel) tSel.value = '';
+    ['kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'].forEach(k => {
+      const inp = findMatchPlayerInput(`.p-${k}`, p.id);
+      if (inp) inp.value = 0;
+    });
+  });
+
+  const aliases = loadPlayerAliases();
+  let appliedCount = 0;
+  let unmatchedCount = 0;
+  const unmatchedRowsHtml = [];
+
+  (demoState.matchMap || []).forEach((entry, idx) => {
+    const defaultTeam = entry.side === 1 ? t1Id : t2Id;
+    const targetTeam = entry.teamOverride || defaultTeam;
+    const r = entry.row || {};
+    if (!entry.playerId) {
+      if (entry.dismissed) return;
+      unmatchedCount++;
+      const statKeys = ['kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'];
+      unmatchedRowsHtml.push(`<tr class="ocr-row-warn" data-demo-unmatched="${idx}">
+        <td>
+          <div style="display:grid;gap:4px">
+            <div style="display:flex;align-items:center;gap:4px">
+              <select class="demo-unmatched-select" data-demo-idx="${idx}" onchange="assignUnmatchedDemoPlayer(${idx},this.value)" style="min-width:140px">
+                <option value="">— انتخاب نام بازیکن —</option>
+                ${db.players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
+              </select>
+              <button type="button" class="ocr-btn-mini danger" title="نادیده گرفتن این ردیف" onclick="dismissUnmatchedDemoRow(${idx})">×</button>
+            </div>
+            <small class="muted entity-name-ltr" style="margin:0">دمو: ${esc(entry.rawName)} (${esc(entry.steamid)})</small>
+          </div>
+        </td>
+        <td><select class="demo-unmatched-team" data-demo-idx="${idx}" onchange="updateDemoPlayerTeam(${idx},this.value)"><option value="">—</option>${teamOptions(targetTeam)}</select></td>
+        ${statKeys.map(key => `<td><input class="demo-u-${key}" data-demo-idx="${idx}" type="number" min="0" ${key === 'hs' ? 'max="100"' : ''} ${key === 'adr' ? 'step="0.1"' : ''} value="${esc(String(r[key] ?? 0))}" oninput="updateDemoStat(${idx},'${key}',this.value)" style="width:${key === 'damage' ? '56px' : '48px'};padding:5px"></td>`).join('')}
+      </tr>`);
+      return;
+    }
+    aliases[`steam:${entry.steamid}`] = entry.playerId;
+    if (normTag(entry.rawName)) aliases[normTag(entry.rawName)] = entry.playerId;
+    const tSel = findMatchPlayerInput('.pTeam', entry.playerId);
+    if (tSel) tSel.value = targetTeam;
+    const rowEl = document.querySelectorAll('[data-player-row]');
+    for (let i = 0; i < rowEl.length; i++) {
+      if (String(rowEl[i].dataset?.playerRow || '') === String(entry.playerId)) {
+        rowEl[i].classList.add('ocr-filled-row');
+        const firstTd = rowEl[i].querySelector('td');
+        if (firstTd) {
+          firstTd.insertAdjacentHTML('beforeend', `<div class="demo-inline-note muted" style="font-size:9px;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="entity-name-ltr">دمو: ${esc(entry.rawName)}</span><button type="button" class="ocr-btn-mini" style="padding:1px 6px;font-size:9px" onclick="unmapDemoPlayerFromMain(${idx})">تغییر تطبیق</button></div>`);
+        }
+        break;
+      }
+    }
+    const fields = { kills: r.kills, deaths: r.deaths, assists: r.assists, hs: r.hs, damage: r.damage, adr: r.adr, ef: r.ef, ud: r.ud, mvp: r.mvp };
+    Object.entries(fields).forEach(([k, val]) => {
+      const inp = findMatchPlayerInput(`.p-${k}`, entry.playerId);
+      if (inp) inp.value = val ?? 0;
+    });
+    appliedCount++;
+  });
+
+  const tbody = $('#matchPlayersTbody');
+  if (tbody && unmatchedRowsHtml.length) {
+    tbody.insertAdjacentHTML('afterbegin', unmatchedRowsHtml.join(''));
+  }
+
+  savePlayerAliases(aliases);
+  if (!opts.silentToast) {
+    toast(unmatchedCount
+      ? `آمار ${appliedCount} بازیکن مستقیم در جدول اصلی پر شد و ${unmatchedCount} بازیکن تطبیق‌نشده در بالای جدول اصلی برای انتخاب نام قرار گرفت.`
+      : `آمار ${appliedCount} بازیکن و نتیجهٔ ${d.roundWinners?.length || 0} راند مستقیم در جدول اصلی و باکس راندها قرار گرفت.`);
+  }
+  if (!opts.noScroll) {
+    document.querySelector('#mScore1')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+function renderDemoDriveAuthBar() {
+  return '';
+}
+
+function renderDemoPreview() {
+  if (demoState.status === 'idle') {
+    return `<div style="display:grid;gap:8px">
+      ${renderDemoDriveAuthBar()}
+      <div class="muted" style="margin:0">فایل دمو <span class="entity-name-ltr">.dem</span> یا آرشیو فشرده <span class="entity-name-ltr">.bz2 / .dem.bz2</span> را اینجا رها کنید یا دکمهٔ «انتخاب فایل دمو» را بزنید.</div>
+    </div>`;
+  }
+  if (demoState.status === 'uploading' || demoState.status === 'processing') {
+    const stages = getDemoPipelineStages(demoState.isCompressed);
+    const activeIdx = Math.max(0, stages.findIndex(s => s.key === demoState.stage));
+    const stepBadges = stages.map((st, idx) => {
+      const done = idx < activeIdx || Number(demoState.stagesProgress?.[st.key] || 0) >= 100;
+      const active = !done && st.key === demoState.stage;
+      const pct = done ? 100 : (active ? demoState.stagePct : Number(demoState.stagesProgress?.[st.key] || 0));
+      return `<div class="demo-step ${done ? 'done' : active ? 'active' : ''}">
+        <span>${esc(st.label)}</span>
+        <span class="demo-step-pct tnum">${done ? '۱۰۰٪ ✓' : `${pct}%`}</span>
+      </div>`;
+    }).join('');
+    return `<div class="demo-progress-panel">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px">
+        <span>فایل: <b class="entity-name-ltr">${esc(demoState.fileName)}</b> (${esc(fmtBytesShort(demoState.fileSize))})</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <b class="tnum" style="color:var(--acid)">پیشرفت کل: ${demoState.overallPct}%</b>
+          <button type="button" class="ocr-btn-mini danger" onclick="discardDemoImport()">لغو پردازش</button>
+        </div>
+      </div>
+      <div class="demo-progress-wrap"><div class="demo-progress-bar" style="width:${demoState.overallPct}%"></div></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px">
+        <span style="color:#d6e9ff;font-weight:700">${esc(demoStageLabel(demoState.stage, demoState.isCompressed))}</span>
+        <b class="tnum" style="color:#69d2ff">${demoState.stagePct}%</b>
+      </div>
+      <div class="demo-stage-bar-wrap"><div class="demo-stage-bar" style="width:${demoState.stagePct}%"></div></div>
+      <div class="demo-detail-line">${esc(demoState.stageDetail || 'در حال اجرا...')}</div>
+      <div class="demo-steps">${stepBadges}</div>
+    </div>`;
+  }
+  if (demoState.status === 'error') {
+    return `<div style="display:grid;gap:8px">
+      <div class="ocr-warn">${esc(demoState.error)}</div>
+      <div><button type="button" class="btn gray" onclick="discardDemoImport()">بستن خطا</button></div>
+    </div>`;
+  }
+
+  const d = demoState.data;
+  if (!d) return '';
+  const { t1Id, t2Id } = resolveMatchTeamSideIds();
+  const s1 = demoState.swapSides ? d.group2Score : d.group1Score;
+  const s2 = demoState.swapSides ? d.group1Score : d.group2Score;
+  const rep = d.reportSummary || {};
+  const listMap = demoState.matchMap || [];
+  let team1Count = 0;
+  let team2Count = 0;
+  let mappedCount = 0;
+  listMap.forEach(entry => {
+    const effTeam = entry.teamOverride || (entry.side === 1 ? t1Id : t2Id);
+    if (effTeam === t1Id) team1Count++;
+    else if (effTeam === t2Id) team2Count++;
+    if (entry.playerId) mappedCount++;
+  });
+
+  return `<div style="display:grid;gap:10px">
+    ${renderDemoDriveAuthBar()}
+    <div class="demo-folder-row">
+      <div style="flex:1;min-width:220px">
+        <label for="demoFolderName">نام پوشه در گوگل درایو (پوشهٔ مشخص‌شدهٔ دموهای ادمین / نام پوشه)</label>
+        <input id="demoFolderName" dir="auto" maxlength="80" value="${esc(demoState.folderName)}" oninput="demoState.folderName=this.value;saveDemoCache()" placeholder="مثلاً: 2026-12-15 Nuke Week4">
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="demo-chip acid">فایل match: ${esc(fmtBytesShort(rep.matchFileSizeBytes))}</span>
+        <span class="demo-chip">فایل raw: ${esc(fmtBytesShort(rep.rawFileSizeBytes))}</span>
+        <span class="demo-chip acid">تیم‌ها: ${esc(teamShortName(t1Id))} (${team1Count}) / ${esc(teamShortName(t2Id))} (${team2Count})</span>
+        <span class="demo-chip ${mappedCount === listMap.length && listMap.length ? 'acid' : ''}">تطبیق نام: ${mappedCount}/${listMap.length}</span>
+        ${rep.elapsedSeconds != null ? `<span class="demo-chip tnum">پردازش: ${esc(String(rep.elapsedSeconds))}s</span>` : ''}
+      </div>
+    </div>
+
+    <div class="ocr-drop" style="padding-top:4px;border-top:1px solid #1c2834">
+      <div style="display:grid;gap:6px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <div><b>مپ:</b> <span class="entity-name-ltr" style="color:var(--acid)">${esc(d.mapName || 'نامشخص')}</span></div>
+          <div class="tnum">${teamInline(t1Id, teamShortName(t1Id))} <b class="score-pair" style="margin:0 6px;color:var(--acid)"><span>${s1}</span><span>:</span><span>${s2}</span></b> ${teamInline(t2Id, teamShortName(t2Id))}</div>
+          <span class="demo-chip tnum">${d.totalRoundsRecorded || 0} راند${d.knifeRoundsSkipped ? ` (${d.knifeRoundsSkipped} راند چاقو حذف شد)` : ''}</span>
+        </div>
+        <div class="muted" style="margin:0;color:#b8d7a8">اطلاعات کامل بازیکنان (K, D, AST, HS%, DMG, ADR, EF, UD, MVP) و راندها مستقیم در <b>جدول اصلی پایین</b> و باکس راندها قرار گرفت؛ تمام اصلاحات، تغییر تیم و تطبیق نام‌ها را مستقیم در جدول پایین انجام دهید.</div>
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        <button type="button" class="btn gray" onclick="toggleDemoSides()">جابه‌جایی دو تیم ↔</button>
+        <button type="button" class="btn" onclick="applyExtractedDemo()">بازنشانی جدول پایین از دمو ↓</button>
+        <button type="button" class="btn red" onclick="discardDemoImport()">لغو / حذف دمو</button>
+      </div>
+    </div>
+
+    ${(d.warnings || []).length ? `<div class="ocr-warn">${d.warnings.map(w => esc(w)).join('<br>')}</div>` : ''}
+  </div>`;
+}
+
+function refreshDemoPreview() {
+  const host = $('#demoPreviewHost');
+  if (host) host.innerHTML = renderDemoPreview();
+  const box = $('#demoImportBox');
+  if (box && !box.dataset.boundDrop) {
+    box.dataset.boundDrop = '1';
+    box.ondragover = e => { e.preventDefault(); box.classList.add('dragover'); };
+    box.ondragleave = e => { if (!box.contains(e.relatedTarget)) box.classList.remove('dragover'); };
+    box.ondrop = e => {
+      e.preventDefault();
+      box.classList.remove('dragover');
+      if (e.dataTransfer?.files?.length) handleDemoFileSelect(e.dataTransfer.files);
+    };
+  }
+}
 
 document.addEventListener('paste', event => {
   if (page !== 'admin' || adminTab !== 'match') return;
@@ -5045,6 +6279,10 @@ function requestPlayerAiAnalysis(playerId, force = false) {
     openPlayerLoginModal(() => requestPlayerAiAnalysis(playerId, force));
     return;
   }
+  if (playerSession.player?.mustChangePassword) {
+    openChangePasswordModal({ forced: true, onSuccess: () => requestPlayerAiAnalysis(playerId, force) });
+    return;
+  }
   const categoryId = selectedPlayerFilters.categoryId || '';
   const mapId = selectedPlayerFilters.mapId || '';
   const key = aiAnalysisKey(playerId, categoryId, mapId);
@@ -5091,6 +6329,16 @@ function renderPlayerAiCoachPanel(player, agg) {
         <span>برای مشاهدهٔ تحلیل مربی هوش مصنوعی و پیشنهاد نقش تیمی ${esc(player.name)}، با نام کاربری و رمز عبور بازیکن وارد شوید.</span>
       </div>
       <button type="button" class="btn" onclick="openPlayerLoginModal(() => { profileTab='coach'; requestPlayerAiAnalysis('${esc(player.id)}', false); })">ورود به حساب بازیکن</button>
+    </div>`;
+  }
+
+  if (playerSession.player?.mustChangePassword) {
+    return `<div class="ai-lock-card">
+      <div class="ai-lock-text">
+        <b>نیازمند تغییر رمز عبور در اولین ورود</b>
+        <span>ادمین یک رمز موقت برای حساب شما تعیین کرده است. پس از تغییر رمز عبور، تحلیل هوشمند فعال می‌شود.</span>
+      </div>
+      <button type="button" class="btn" onclick="openChangePasswordModal({ forced: true, onSuccess: () => { profileTab='coach'; requestPlayerAiAnalysis('${esc(player.id)}', false); } })">تغییر رمز عبور و ادامه</button>
     </div>`;
   }
 
@@ -5299,6 +6547,17 @@ async function submitChatInlineLogin(event) {
     renderPlayerAuthSlot();
     renderAiChatWidget();
     if (selectedPlayerId) renderPlayerProfile();
+    if (res.player?.mustChangePassword) {
+      toast('در اولین ورود لازم است رمز عبور جدیدی انتخاب کنید.');
+      openChangePasswordModal({
+        forced: true,
+        onSuccess: () => {
+          renderAiChatWidget();
+          setTimeout(() => $('#aiChatInput')?.focus(), 40);
+        }
+      });
+      return;
+    }
     toast(`خوش آمدید ${res.player?.name || ''}!`);
     setTimeout(() => $('#aiChatInput')?.focus(), 40);
   } catch (err) {
@@ -5364,6 +6623,16 @@ async function sendAiChatMessage(presetText = '') {
     renderAiChatWidget();
     return;
   }
+  if (playerSession.player?.mustChangePassword) {
+    openChangePasswordModal({
+      forced: true,
+      onSuccess: () => {
+        renderAiChatWidget();
+        setTimeout(() => $('#aiChatInput')?.focus(), 40);
+      }
+    });
+    return;
+  }
   if (aiChatLoading) return;
   const inputEl = $('#aiChatInput');
   const text = String(presetText || inputEl?.value || '').trim();
@@ -5418,6 +6687,10 @@ async function sendAiChatMessage(presetText = '') {
     aiChatLastFailedInput = '';
   } catch (err) {
     aiChatError = err?.message || 'خطا در ارتباط با دستیار هوشمند.';
+    if (err?.message?.includes('رمز عبور موقت')) {
+      if (playerSession.player) playerSession.player.mustChangePassword = true;
+      openChangePasswordModal({ forced: true });
+    }
   } finally {
     aiChatLoading = false;
     renderAiChatWidget();
@@ -5510,7 +6783,15 @@ function renderAiChatWidget() {
           </form>
         </div>
       </div>`
-    : (() => {
+    : playerSession.player?.mustChangePassword
+      ? `<div class="ai-chat-body">
+          <div class="ai-chat-login-box">
+            <h4>تغییر رمز عبور در اولین ورود</h4>
+            <p>ادمین یک رمز عبور موقت برای حساب «${esc(playerSession.player.name)}» تنظیم کرده است. پیش از گفتگو با مربی هوش مصنوعی، رمز عبور دلخواه جدید خود را ثبت کنید.</p>
+            <button type="button" class="btn" onclick="openChangePasswordModal({ forced: true, onSuccess: () => { renderAiChatWidget(); setTimeout(() => $('#aiChatInput')?.focus(), 40); } })">تغییر رمز عبور و شروع گفتگو ←</button>
+          </div>
+        </div>`
+      : (() => {
         const hasPendingClarify = aiChatMessages.some(m => m.clarification && !m.clarification.resolved);
         const messagesHtml = aiChatMessages.map((m, idx) => {
           const bubble = `<div class="ai-chat-msg ${m.role === 'user' ? 'user' : 'assistant'}">${esc(m.text).replace(/\n/g, '<br>')}</div>`;
@@ -5583,7 +6864,292 @@ window.addEventListener('resize', () => {
   }
 });
 
+restoreDemoCacheFromStorage();
 renderPlayerAuthSlot();
 renderAiChatWidget();
+</script>
+<script type="module">
+  import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
+  import {
+    getAuth,
+    GoogleAuthProvider,
+    onAuthStateChanged,
+    signInWithPopup,
+    signOut,
+  } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
+
+  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+  const driveAuthState = {
+    initialized: false,
+    auth: null,
+    cfg: null,
+    driveAuthRequired: false,
+    user: null,
+    accessToken: '', // In-memory only (never persisted to localStorage/sessionStorage)
+    connecting: false,
+    silentAttemptedForEmail: '',
+  };
+  let initPromise = null;
+  let gisLoadPromise = null;
+  let silentRefreshPromise = null;
+
+  function loadGisScript() {
+    if (window.google?.accounts?.oauth2) return Promise.resolve(true);
+    if (!gisLoadPromise) {
+      gisLoadPromise = new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.src = 'https://accounts.google.com/gsi/client';
+        s.async = true;
+        s.defer = true;
+        s.onload = () => resolve(Boolean(window.google?.accounts?.oauth2));
+        s.onerror = () => resolve(false);
+        document.head.appendChild(s);
+        setTimeout(() => resolve(Boolean(window.google?.accounts?.oauth2)), 4000);
+      });
+    }
+    return gisLoadPromise;
+  }
+
+  async function verifyDriveTokenAccess(token) {
+    if (!token) return { ok: false, reason: 'missing' };
+    try {
+      const res = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const info = await res.json().catch(() => null);
+        return { ok: true, email: info?.user?.emailAddress || '' };
+      }
+      const errJson = await res.json().catch(() => null);
+      const errMsg = errJson?.error?.message || '';
+      const errReason = errJson?.error?.errors?.[0]?.reason || '';
+      if (res.status === 403 && /insufficient/i.test(`${errReason} ${errMsg}`)) {
+        return { ok: false, reason: 'scope_missing' };
+      }
+      return { ok: false, reason: res.status === 401 ? 'expired' : 'error', message: errMsg };
+    } catch {
+      return { ok: true };
+    }
+  }
+
+  async function tryRefreshGoogleDriveTokenSilent(hintEmail = '') {
+    if (silentRefreshPromise) return silentRefreshPromise;
+    silentRefreshPromise = (async () => {
+      try {
+        await ensureFirebaseAuth();
+        const clientId = driveAuthState.cfg?.oAuthClientId;
+        const email = hintEmail || driveAuthState.user?.email || '';
+        if (!clientId || !email) return false;
+        const gisReady = await loadGisScript();
+        if (!gisReady || !window.google?.accounts?.oauth2?.initTokenClient) return false;
+
+        const token = await new Promise((resolve) => {
+          let settled = false;
+          const finish = (val) => {
+            if (!settled) {
+              settled = true;
+              resolve(val || '');
+            }
+          };
+          const timer = setTimeout(() => finish(''), 4500);
+          try {
+            const client = window.google.accounts.oauth2.initTokenClient({
+              client_id: clientId,
+              scope: DRIVE_SCOPE,
+              hint: email,
+              callback: (resp) => {
+                clearTimeout(timer);
+                finish(resp?.access_token || '');
+              },
+              error_callback: () => {
+                clearTimeout(timer);
+                finish('');
+              },
+            });
+            client.requestAccessToken({ prompt: '' });
+          } catch {
+            clearTimeout(timer);
+            finish('');
+          }
+        });
+        if (!token) return false;
+        const check = await verifyDriveTokenAccess(token);
+        if (!check.ok) return false;
+        driveAuthState.accessToken = token;
+        if (check.email && driveAuthState.user && !driveAuthState.user.email) {
+          driveAuthState.user.email = check.email;
+        }
+        if (typeof window.refreshDemoPreview === 'function') window.refreshDemoPreview();
+        return true;
+      } catch {
+        return false;
+      } finally {
+        silentRefreshPromise = null;
+      }
+    })();
+    return silentRefreshPromise;
+  }
+
+  async function ensureFirebaseAuth() {
+    if (driveAuthState.auth) return driveAuthState.auth;
+    if (!initPromise) {
+      initPromise = (async () => {
+        const cfg = await fetch('/api/firebase-config', { cache: 'no-store' }).then(r => r.json());
+        driveAuthState.cfg = cfg;
+        driveAuthState.driveAuthRequired = Boolean(cfg?.driveAuthRequired);
+        if (!cfg?.apiKey || !cfg?.projectId) {
+          driveAuthState.initialized = true;
+          return null;
+        }
+        const app = getApps().length ? getApp() : initializeApp(cfg);
+        const auth = getAuth(app);
+        driveAuthState.auth = auth;
+        onAuthStateChanged(auth, (user) => {
+          if (!user) {
+            driveAuthState.user = null;
+            driveAuthState.accessToken = '';
+            driveAuthState.silentAttemptedForEmail = '';
+          } else {
+            driveAuthState.user = {
+              uid: user.uid,
+              email: user.email || '',
+              displayName: user.displayName || '',
+            };
+            if (!driveAuthState.accessToken && user.email && driveAuthState.silentAttemptedForEmail !== user.email) {
+              driveAuthState.silentAttemptedForEmail = user.email;
+              void tryRefreshGoogleDriveTokenSilent(user.email);
+            }
+          }
+          driveAuthState.initialized = true;
+          if (typeof window.refreshDemoPreview === 'function') {
+            window.refreshDemoPreview();
+          }
+        });
+        return auth;
+      })().catch((err) => {
+        console.warn('Firebase Drive auth init warning:', err);
+        driveAuthState.initialized = true;
+        return null;
+      });
+    }
+    return initPromise;
+  }
+
+  window.getGoogleDriveAccessToken = () => driveAuthState.accessToken || '';
+  window.isGoogleDriveAuthRequired = () => Boolean(driveAuthState.driveAuthRequired);
+  window.tryRefreshGoogleDriveTokenSilent = tryRefreshGoogleDriveTokenSilent;
+  window.clearGoogleDriveToken = () => {
+    driveAuthState.accessToken = '';
+    if (typeof window.refreshDemoPreview === 'function') window.refreshDemoPreview();
+  };
+  window.getGoogleDriveAuthState = () => ({
+    hasToken: Boolean(driveAuthState.accessToken),
+    hasSignedInUser: Boolean(driveAuthState.user),
+    email: driveAuthState.user?.email || '',
+    displayName: driveAuthState.user?.displayName || '',
+    connecting: Boolean(driveAuthState.connecting),
+    driveAuthRequired: Boolean(driveAuthState.driveAuthRequired),
+  });
+
+  window.connectGoogleDriveForDemo = async (switchAccount = false) => {
+    if (driveAuthState.connecting) return false;
+    driveAuthState.connecting = true;
+    if (typeof window.refreshDemoPreview === 'function') window.refreshDemoPreview();
+    try {
+      const auth = await ensureFirebaseAuth();
+      if (!auth) {
+        if (typeof window.toast === 'function') {
+          window.toast('تنظیمات اتصال به گوگل در سرور کامل نیست.', true);
+        }
+        return false;
+      }
+      if (!switchAccount && driveAuthState.user?.email) {
+        const silentOk = await tryRefreshGoogleDriveTokenSilent(driveAuthState.user.email);
+        if (silentOk && driveAuthState.accessToken) {
+          if (typeof window.toast === 'function') {
+            window.toast(`گوگل درایو متصل است (${driveAuthState.user.email}).`);
+          }
+          return true;
+        }
+      }
+      const provider = new GoogleAuthProvider();
+      provider.addScope(DRIVE_SCOPE);
+      if (switchAccount) {
+        provider.setCustomParameters({ prompt: 'select_account consent' });
+      } else if (driveAuthState.user?.email) {
+        provider.setCustomParameters({ login_hint: driveAuthState.user.email });
+      } else {
+        provider.setCustomParameters({ prompt: 'select_account' });
+      }
+      let result = await signInWithPopup(auth, provider);
+      let credential = GoogleAuthProvider.credentialFromResult(result);
+      let token = credential?.accessToken || '';
+      if (!token) {
+        throw new Error('توکن دسترسی گوگل درایو دریافت نشد؛ لطفاً اجازهٔ دسترسی به Google Drive را تأیید کنید.');
+      }
+      let check = await verifyDriveTokenAccess(token);
+      if (!check.ok && check.reason === 'scope_missing') {
+        const consentProvider = new GoogleAuthProvider();
+        consentProvider.addScope(DRIVE_SCOPE);
+        consentProvider.setCustomParameters({
+          prompt: 'consent',
+          ...(result.user?.email ? { login_hint: result.user.email } : {}),
+        });
+        result = await signInWithPopup(auth, consentProvider);
+        credential = GoogleAuthProvider.credentialFromResult(result);
+        token = credential?.accessToken || '';
+        check = await verifyDriveTokenAccess(token);
+        if (!check.ok && check.reason === 'scope_missing') {
+          throw new Error('تیک اجازهٔ دسترسی به Google Drive انتخاب نشده است؛ لطفاً هنگام ورود تیک دسترسی درایو را بزنید.');
+        }
+      }
+      driveAuthState.accessToken = token;
+      driveAuthState.user = result.user
+        ? {
+            uid: result.user.uid,
+            email: result.user.email || check?.email || '',
+            displayName: result.user.displayName || '',
+          }
+        : null;
+      if (typeof window.toast === 'function') {
+        window.toast(`گوگل درایو متصل شد (${driveAuthState.user?.email || 'حساب گوگل'}).`);
+      }
+      return true;
+    } catch (err) {
+      const msg = err?.code === 'auth/popup-closed-by-user'
+        ? 'پنجرهٔ ورود به گوگل بسته شد.'
+        : err?.code === 'auth/popup-blocked'
+          ? 'مرورگر پنجرهٔ ورود به گوگل را مسدود کرد؛ لطفاً اجازهٔ باز شدن پاپ‌آپ را بدهید و دوباره روی دکمه بزنید.'
+          : (err?.message || 'خطا در اتصال به گوگل درایو');
+      if (typeof window.toast === 'function') window.toast(msg, true);
+      return false;
+    } finally {
+      driveAuthState.connecting = false;
+      if (typeof window.refreshDemoPreview === 'function') window.refreshDemoPreview();
+    }
+  };
+
+  window.ensureGoogleDriveTokenForSave = async () => {
+    if (driveAuthState.accessToken) return true;
+    if (driveAuthState.user?.email) {
+      const ok = await tryRefreshGoogleDriveTokenSilent(driveAuthState.user.email);
+      if (ok && driveAuthState.accessToken) return true;
+    }
+    return window.connectGoogleDriveForDemo(false);
+  };
+
+  window.disconnectGoogleDriveForDemo = async () => {
+    driveAuthState.accessToken = '';
+    driveAuthState.silentAttemptedForEmail = '';
+    try {
+      const auth = await ensureFirebaseAuth();
+      if (auth) await signOut(auth);
+    } catch {}
+    driveAuthState.user = null;
+    if (typeof window.refreshDemoPreview === 'function') window.refreshDemoPreview();
+    if (typeof window.toast === 'function') window.toast('اتصال گوگل درایو قطع شد.');
+  };
+
+  ensureFirebaseAuth();
 </script>
 </body></html>

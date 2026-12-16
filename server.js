@@ -1,11 +1,18 @@
 import express from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
+import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const DEMO_EXTRACTOR_DIR = path.join(__dirname, 'demo-extractor');
+const DEMO_TEMP_ROOT = '/tmp/cs2-demo-jobs';
+const DEMO_MAX_BYTES = 600 * 1024 * 1024;
+const DEMO_CHUNK_BYTES = 4 * 1024 * 1024;
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
@@ -13,9 +20,13 @@ const SPREADSHEET_ID =
   process.env.GOOGLE_SPREADSHEET_ID || '10vcytT5HBxjuqau3Um5BGbWct0_Ax6ad4o5xIjgS5y0';
 const DRIVE_FOLDER_ID =
   process.env.GOOGLE_DRIVE_FOLDER_ID || '1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny';
+const DRIVE_DEMO_FOLDER_ID =
+  process.env.GOOGLE_DRIVE_DEMO_FOLDER_ID || '1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E';
 
 const SHEETS_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;
+const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
+const DRIVE_DEMO_ROOT_NAME = 'demo-extractor';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const SERVICE_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
@@ -32,6 +43,7 @@ const SHEET_TABS = {
   lobby: 'Lobby',
   medals: 'Medals',
   playerAccounts: 'PlayerAccounts',
+  demoArchives: 'DemoArchives',
 };
 
 const SHEET_HEADERS = {
@@ -59,7 +71,21 @@ const SHEET_HEADERS = {
   Rounds: ['id', 'matchId', 'roundNo', 'winnerId', 'createdAt'],
   Lobby: ['id', 'stateJson', 'updatedAt'],
   Medals: ['id', 'medalKey', 'scope', 'playerId', 'refId', 'refLabel', 'refDate', 'awardedAt', 'valueLabel'],
-  PlayerAccounts: ['playerId', 'username', 'passwordHash', 'updatedAt'],
+  PlayerAccounts: ['playerId', 'username', 'passwordHash', 'updatedAt', 'mustChangePassword'],
+  DemoArchives: [
+    'id',
+    'folderName',
+    'folderId',
+    'matchFileId',
+    'matchFileName',
+    'rawFileId',
+    'rawFileName',
+    'reportFileId',
+    'siteMatchId',
+    'mapName',
+    'scoreSummary',
+    'createdAt',
+  ],
 };
 
 const DEFAULT_TEAMS = [
@@ -547,13 +573,18 @@ async function googleApiFetch(url, token, options = {}, serviceName = 'Google Wo
   const res = await fetch(url, { ...options, headers });
   if (!res.ok) {
     let detail = '';
+    let driveReason = '';
     try {
       const json = await res.json();
       detail = json?.error?.message || '';
+      driveReason = json?.error?.errors?.[0]?.reason || json?.error?.status || '';
     } catch {
       detail = await res.text().catch(() => '');
     }
-    throw createError(detail || `خطا در ارتباط با ${serviceName}`, res.status);
+    const err = createError(detail || `خطا در ارتباط با ${serviceName}`, res.status);
+    err.driveReason = driveReason;
+    err.rawDetail = detail;
+    throw err;
   }
   if (res.status === 204) return null;
   return res.json();
@@ -626,6 +657,2010 @@ async function uploadImageToDrive(token, dataUrl) {
   );
 
   return `https://drive.google.com/thumbnail?id=${uploaded.id}&sz=w400`;
+}
+
+function sanitizeDriveFolderName(value) {
+  const s = String(value ?? '')
+    .replace(/[\u0000-\u001F\u007F<>:"/\\|?*]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+|\.+$/g, '')
+    .trim()
+    .slice(0, 80);
+  if (!s || s.length < 2) {
+    throw createError('نام پوشه گوگل درایو باید حداقل ۲ کاراکتر معتبر داشته باشد.', 400);
+  }
+  return s;
+}
+
+function escapeDriveQueryValue(str) {
+  return String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+async function findOrCreateDriveFolder(token, folderName, parentId) {
+  const safeName = sanitizeDriveFolderName(folderName);
+  const q = `name = '${escapeDriveQueryValue(safeName)}' and '${escapeDriveQueryValue(parentId)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+  const searchRes = await googleApiFetch(
+    `${DRIVE_FILES_URL}?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+    token,
+    { method: 'GET' },
+    'Google Drive'
+  );
+  if (Array.isArray(searchRes?.files) && searchRes.files.length) {
+    return searchRes.files[0].id;
+  }
+  const created = await googleApiFetch(
+    `${DRIVE_FILES_URL}?fields=id,name&supportsAllDrives=true`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: safeName,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: [parentId],
+      }),
+    },
+    'Google Drive'
+  );
+  return created.id;
+}
+
+async function uploadJsonToDrive(token, { fileName, jsonData, parentId }) {
+  const text = typeof jsonData === 'string' ? jsonData : JSON.stringify(jsonData);
+  const bytes = Buffer.from(text, 'utf8');
+  const metadata = JSON.stringify({
+    name: fileName,
+    parents: [parentId],
+    mimeType: 'application/json',
+  });
+
+  if (bytes.length < 5 * 1024 * 1024) {
+    const boundary = `-------cs2demo-${uid()}`;
+    const prefix = Buffer.from(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
+      'utf8'
+    );
+    const suffix = Buffer.from(`\r\n--${boundary}--`, 'utf8');
+    const body = Buffer.concat([prefix, bytes, suffix]);
+
+    const res = await fetch(
+      `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,webViewLink&supportsAllDrives=true`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      let parsedErr = null;
+      try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
+      const msg = parsedErr?.error?.message || errText || String(res.status);
+      const e = createError(`خطا در آپلود فایل ${fileName} به گوگل درایو: ${msg}`, res.status);
+      e.driveReason = parsedErr?.error?.errors?.[0]?.reason || '';
+      e.rawDetail = errText;
+      throw e;
+    }
+    return res.json();
+  }
+
+  const initRes = await fetch(
+    `${DRIVE_UPLOAD_URL}?uploadType=resumable&fields=id,name,webViewLink&supportsAllDrives=true`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': 'application/json',
+        'X-Upload-Content-Length': String(bytes.length),
+      },
+      body: metadata,
+    }
+  );
+  if (!initRes.ok) {
+    const errText = await initRes.text().catch(() => '');
+    let parsedErr = null;
+    try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
+    const msg = parsedErr?.error?.message || errText || String(initRes.status);
+    const e = createError(`خطا در شروع آپلود فایل ${fileName} به گوگل درایو: ${msg}`, initRes.status);
+    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || '';
+    e.rawDetail = errText;
+    throw e;
+  }
+  const uploadUrl = initRes.headers.get('location');
+  if (!uploadUrl) {
+    throw createError(`آدرس آپلود گوگل درایو برای ${fileName} دریافت نشد.`, 500);
+  }
+
+  const putRes = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'Content-Length': String(bytes.length),
+    },
+    body: bytes,
+  });
+  if (!putRes.ok) {
+    const errText = await putRes.text().catch(() => '');
+    let parsedErr = null;
+    try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
+    const msg = parsedErr?.error?.message || errText || String(putRes.status);
+    const e = createError(`خطا در ذخیره فایل ${fileName} در گوگل درایو: ${msg}`, putRes.status);
+    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || '';
+    e.rawDetail = errText;
+    throw e;
+  }
+  return putRes.json();
+}
+
+const demoDriveJsonCache = new Map();
+let driveDemoIndexCache = { items: null, at: 0 };
+
+function invalidateDemoCaches() {
+  driveDemoIndexCache = { items: null, at: 0 };
+  demoDriveJsonCache.clear();
+}
+
+async function downloadDriveJsonFile(token, fileId) {
+  if (!fileId) return null;
+  const localFile = memoryStore.localDemoFiles?.get(String(fileId));
+  if (localFile) return localFile;
+  if (!token) return null;
+
+  const cached = demoDriveJsonCache.get(String(fileId));
+  if (cached && Date.now() - cached.at < 15 * 60_000) {
+    return cached.data;
+  }
+
+  const res = await fetch(
+    `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw createError(`خطا در خواندن فایل دمو از گوگل درایو: ${errText || res.status}`, res.status);
+  }
+  const parsed = await res.json();
+  if (demoDriveJsonCache.size >= 8) {
+    const oldestKey = demoDriveJsonCache.keys().next().value;
+    if (oldestKey) demoDriveJsonCache.delete(oldestKey);
+  }
+  demoDriveJsonCache.set(String(fileId), { data: parsed, at: Date.now() });
+  return parsed;
+}
+
+async function listDriveDemoArchives(token, sheetDemoArchives = []) {
+  const fromSheet = (Array.isArray(sheetDemoArchives) ? sheetDemoArchives : []).map((row) => ({
+    id: String(row.id || ''),
+    folderName: String(row.folderName || ''),
+    folderId: String(row.folderId || ''),
+    matchFileId: String(row.matchFileId || ''),
+    matchFileName: String(row.matchFileName || ''),
+    rawFileId: String(row.rawFileId || ''),
+    rawFileName: String(row.rawFileName || ''),
+    reportFileId: String(row.reportFileId || ''),
+    siteMatchId: String(row.siteMatchId || ''),
+    mapName: String(row.mapName || ''),
+    scoreSummary: String(row.scoreSummary || ''),
+    createdAt: String(row.createdAt || ''),
+  }));
+
+  if (!token) {
+    return fromSheet;
+  }
+
+  if (driveDemoIndexCache.items && Date.now() - driveDemoIndexCache.at < 60_000) {
+    return driveDemoIndexCache.items;
+  }
+
+  try {
+    const folders = [];
+    const seenFolderIds = new Set();
+    const pushFolders = (list) => {
+      (Array.isArray(list) ? list : []).forEach((f) => {
+        if (f?.id && !seenFolderIds.has(f.id)) {
+          seenFolderIds.add(f.id);
+          folders.push(f);
+        }
+      });
+    };
+
+    try {
+      const directQ = `'${escapeDriveQueryValue(DRIVE_DEMO_FOLDER_ID)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+      const directRes = await googleApiFetch(
+        `${DRIVE_FILES_URL}?q=${encodeURIComponent(directQ)}&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+        token,
+        { method: 'GET' },
+        'Google Drive'
+      );
+      pushFolders(directRes?.files);
+    } catch {}
+
+    try {
+      const rootQ = `name = '${escapeDriveQueryValue(DRIVE_DEMO_ROOT_NAME)}' and '${escapeDriveQueryValue(DRIVE_FOLDER_ID)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+      const rootRes = await googleApiFetch(
+        `${DRIVE_FILES_URL}?q=${encodeURIComponent(rootQ)}&fields=files(id,name)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+        token,
+        { method: 'GET' },
+        'Google Drive'
+      );
+      const rootFolder = rootRes?.files?.[0];
+      if (rootFolder?.id) {
+        const subQ = `'${escapeDriveQueryValue(rootFolder.id)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+        const subRes = await googleApiFetch(
+          `${DRIVE_FILES_URL}?q=${encodeURIComponent(subQ)}&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+          token,
+          { method: 'GET' },
+          'Google Drive'
+        );
+        pushFolders(subRes?.files);
+      }
+    } catch {}
+
+    const byFolderId = new Map(fromSheet.filter((x) => x.folderId).map((x) => [x.folderId, { ...x }]));
+    const byFolderName = new Map(fromSheet.filter((x) => x.folderName).map((x) => [x.folderName.toLowerCase(), { ...x }]));
+
+    const merged = [...fromSheet];
+    const missingFolders = folders.filter(
+      (f) => !byFolderId.has(f.id) && !byFolderName.has(String(f.name || '').toLowerCase())
+    );
+
+    for (const folder of missingFolders.slice(0, 25)) {
+      const filesQ = `'${escapeDriveQueryValue(folder.id)}' in parents and trashed = false`;
+      const filesRes = await googleApiFetch(
+        `${DRIVE_FILES_URL}?q=${encodeURIComponent(filesQ)}&fields=files(id,name,mimeType)&pageSize=20&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+        token,
+        { method: 'GET' },
+        'Google Drive'
+      );
+      const files = Array.isArray(filesRes?.files) ? filesRes.files : [];
+      const matchFile = files.find((x) => String(x.name || '').endsWith('.match.json'));
+      const rawFile = files.find((x) => String(x.name || '').endsWith('.raw.json'));
+      const reportFile = files.find((x) => String(x.name || '') === 'extraction-report.json');
+      if (matchFile || rawFile) {
+        merged.push({
+          id: `drive-${folder.id}`,
+          folderName: folder.name,
+          folderId: folder.id,
+          matchFileId: matchFile?.id || '',
+          matchFileName: matchFile?.name || '',
+          rawFileId: rawFile?.id || '',
+          rawFileName: rawFile?.name || '',
+          reportFileId: reportFile?.id || '',
+          siteMatchId: '',
+          mapName: '',
+          scoreSummary: '',
+          createdAt: folder.createdTime || '',
+        });
+      }
+    }
+
+    driveDemoIndexCache = { items: merged, at: Date.now() };
+    return merged;
+  } catch {
+    return fromSheet;
+  }
+}
+
+const DEMO_JOB_TTL_MS = 24 * 60 * 60 * 1000;
+const DEMO_READY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const DEMO_PIPELINE_MAX_MS = 60 * 60 * 1000;
+const DEMO_PIPELINE_STALL_MS = 25 * 60 * 1000;
+const DEMO_MAX_READY_CACHE_JOBS = 8;
+const DEMO_MAX_TOTAL_CACHE_BYTES = 180 * 1024 * 1024;
+const DEMO_BOOTSTRAP_VENV_DIR = '/tmp/cs2-demo-venv';
+let demoVenvSetupPromise = null;
+const demoJobs = new Map();
+
+function validateDemoJobId(jobId) {
+  const id = String(jobId ?? '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw createError('شناسه پردازش دمو معتبر نیست.', 400);
+  }
+  return id;
+}
+
+function sanitizeDemoUploadName(name) {
+  const base = path.basename(String(name ?? '').trim());
+  if (!/\.(?:dem|bz2)$/i.test(base)) {
+    throw createError('فقط فایل با پسوند .dem یا .bz2 (.dem.bz2) مجاز است.', 400);
+  }
+  const isCompressed = /\.bz2$/i.test(base);
+  const stem = base
+    .replace(/(?:\.dem)?\.bz2$/i, '')
+    .replace(/\.dem$/i, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/^\.+|\.+$/g, '')
+    .slice(0, 48) || 'match';
+  const safeDemFileName = `${stem}.dem`;
+  const uploadFileName = isCompressed ? `${stem}.dem.bz2` : safeDemFileName;
+  return { isCompressed, safeDemFileName, uploadFileName };
+}
+
+function computeDemoOverallPct({ isCompressed, stage, stagePct }) {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(stagePct) || 0)));
+  if (stage === 'ready') return 100;
+  if (isCompressed) {
+    if (stage === 'uploading') return Math.round(pct * 0.25);
+    if (stage === 'decompressing') return 25 + Math.round(pct * 0.20);
+    if (stage === 'decoding') return 45 + Math.round(pct * 0.35);
+    if (stage === 'generating') return 80 + Math.round(pct * 0.15);
+    if (stage === 'finalizing') return 95 + Math.round(pct * 0.05);
+  } else {
+    if (stage === 'uploading') return Math.round(pct * 0.30);
+    if (stage === 'decoding') return 30 + Math.round(pct * 0.48);
+    if (stage === 'generating') return 78 + Math.round(pct * 0.17);
+    if (stage === 'finalizing') return 95 + Math.round(pct * 0.05);
+  }
+  return pct;
+}
+
+function updateJobProgress(job, { stage, stagePct, detail }) {
+  const cleanStage = String(stage || 'decoding');
+  const clampedStagePct = Math.max(0, Math.min(100, Math.round(Number(stagePct) || 0)));
+  const prev = job.progress || {};
+  const stages = { ...(prev.stages || {}) };
+  if (cleanStage !== 'error' && cleanStage !== 'ready') {
+    stages[cleanStage] = Math.max(Number(stages[cleanStage] || 0), clampedStagePct);
+  }
+  const computedOverall = computeDemoOverallPct({
+    isCompressed: Boolean(job.isCompressed),
+    stage: cleanStage,
+    stagePct: clampedStagePct,
+  });
+  const overallPct = cleanStage === 'error'
+    ? Number(prev.overallPct || 0)
+    : Math.max(Number(prev.overallPct || 0), computedOverall);
+
+  job.progress = {
+    stage: cleanStage,
+    stagePct: clampedStagePct,
+    overallPct,
+    detail: clean(detail || prev.detail || '', 220),
+    stages,
+  };
+  job.updatedAt = Date.now();
+  return job.progress;
+}
+
+function isPathInsideDir(targetPath, baseDir) {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(targetPath);
+  return resolvedTarget.startsWith(resolvedBase + path.sep);
+}
+
+async function persistDemoJobMeta(job) {
+  if (!job?.dir || !job?.id) return;
+  const metaPath = path.join(job.dir, 'job.json');
+  const tmpPath = `${metaPath}.tmp`;
+  const snapshot = {
+    id: job.id,
+    dir: job.dir,
+    uploadPath: job.uploadPath,
+    demPath: job.demPath,
+    outDir: job.outDir,
+    isCompressed: Boolean(job.isCompressed),
+    sourceFileName: job.sourceFileName || '',
+    fileSize: Number(job.fileSize || 0),
+    totalChunks: Number(job.totalChunks || 0),
+    receivedChunks: Number(job.receivedChunks || 0),
+    receivedBytes: Number(job.receivedBytes || 0),
+    status: job.status,
+    error: job.error || '',
+    matchPath: job.matchPath || '',
+    rawPath: job.rawPath || '',
+    reportPath: job.reportPath || '',
+    defaultFolderName: job.defaultFolderName || '',
+    preview: job.preview || null,
+    progress: job.progress || null,
+    createdAt: Number(job.createdAt || Date.now()),
+    updatedAt: Number(job.updatedAt || Date.now()),
+  };
+  try {
+    await fs.promises.writeFile(tmpPath, JSON.stringify(snapshot), 'utf8');
+    await fs.promises.rename(tmpPath, metaPath);
+  } catch {}
+}
+
+async function getOrRestoreDemoJob(jobId) {
+  const validId = validateDemoJobId(jobId);
+  const mem = demoJobs.get(validId);
+  if (mem) return mem;
+
+  const jobDir = path.join(DEMO_TEMP_ROOT, validId);
+  const metaPath = path.join(jobDir, 'job.json');
+  if (!fs.existsSync(metaPath)) return null;
+
+  try {
+    const rawMeta = JSON.parse(await fs.promises.readFile(metaPath, 'utf8'));
+    if (!rawMeta) return null;
+
+    if (rawMeta.status === 'ready') {
+      if (
+        !rawMeta.matchPath ||
+        !rawMeta.rawPath ||
+        !rawMeta.reportPath ||
+        !isPathInsideDir(rawMeta.matchPath, jobDir) ||
+        !isPathInsideDir(rawMeta.rawPath, jobDir) ||
+        !isPathInsideDir(rawMeta.reportPath, jobDir)
+      ) {
+        return null;
+      }
+      if (!fs.existsSync(rawMeta.matchPath) || !fs.existsSync(rawMeta.rawPath) || !fs.existsSync(rawMeta.reportPath)) {
+        return null;
+      }
+    } else if (rawMeta.status === 'uploading') {
+      if (!rawMeta.uploadPath || !isPathInsideDir(rawMeta.uploadPath, jobDir) || !fs.existsSync(rawMeta.uploadPath)) {
+        return null;
+      }
+      const st = await fs.promises.stat(rawMeta.uploadPath).catch(() => null);
+      if (!st || st.size !== Number(rawMeta.receivedBytes || 0)) {
+        return null;
+      }
+    } else if (rawMeta.status === 'processing') {
+      // Server restarted while a background worker was active; mark cleanly as recoverable error instead of vanishing with 404.
+      rawMeta.status = 'error';
+      rawMeta.error = 'سرور در حین پردازش ری‌استارت شد؛ لطفاً دوباره فایل دمو را انتخاب کنید.';
+    }
+
+    const restored = {
+      ...rawMeta,
+      dir: jobDir,
+      aborted: false,
+      childProcess: null,
+      chunkLock: Promise.resolve(),
+    };
+    demoJobs.set(validId, restored);
+    return restored;
+  } catch {
+    return null;
+  }
+}
+
+async function findLatestReadyDemoJob() {
+  let latest = null;
+  for (const job of demoJobs.values()) {
+    if ((job?.status === 'ready' || job?.status === 'processing') && !job.aborted) {
+      if (job.status === 'processing' || job.preview) {
+        if (!latest || Number(job.updatedAt || 0) > Number(latest.updatedAt || 0)) {
+          latest = job;
+        }
+      }
+    }
+  }
+  if (fs.existsSync(DEMO_TEMP_ROOT)) {
+    const entries = await fs.promises.readdir(DEMO_TEMP_ROOT, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.name)) continue;
+      const restored = await getOrRestoreDemoJob(entry.name);
+      if (restored?.status === 'ready' && restored.preview) {
+        if (!latest || Number(restored.updatedAt || 0) > Number(latest.updatedAt || 0)) {
+          latest = restored;
+        }
+      }
+    }
+  }
+  return latest;
+}
+
+async function getDirSizeBytes(dirPath) {
+  let total = 0;
+  const entries = await fs.promises.readdir(dirPath, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      total += await getDirSizeBytes(full);
+    } else {
+      const st = await fs.promises.stat(full).catch(() => null);
+      if (st) total += st.size;
+    }
+  }
+  return total;
+}
+
+async function cleanupExpiredDemoJobs() {
+  const now = Date.now();
+  for (const [id, job] of demoJobs.entries()) {
+    const ttl = job.status === 'ready' ? DEMO_READY_TTL_MS : DEMO_JOB_TTL_MS;
+    if (now - Number(job.updatedAt || job.createdAt || 0) > ttl) {
+      job.aborted = true;
+      if (job.childProcess && !job.childProcess.killed) {
+        try { job.childProcess.kill('SIGKILL'); } catch {}
+      }
+      demoJobs.delete(id);
+      if (job.dir) {
+        await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  }
+
+  // Also sweep orphaned directories on disk & enforce memory/disk cap for long-term stability
+  if (!fs.existsSync(DEMO_TEMP_ROOT)) return;
+  const entries = await fs.promises.readdir(DEMO_TEMP_ROOT, { withFileTypes: true }).catch(() => []);
+  const readyDirs = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const jobDir = path.join(DEMO_TEMP_ROOT, entry.name);
+    const activeMem = demoJobs.get(entry.name);
+    if (activeMem && !activeMem.aborted) {
+      if (activeMem.status === 'ready') {
+        readyDirs.push({ id: entry.name, dir: jobDir, updatedAt: Number(activeMem.updatedAt || 0), size: await getDirSizeBytes(jobDir) });
+      }
+      continue;
+    }
+    const metaPath = path.join(jobDir, 'job.json');
+    let meta = null;
+    try {
+      if (fs.existsSync(metaPath)) {
+        meta = JSON.parse(await fs.promises.readFile(metaPath, 'utf8'));
+      }
+    } catch {}
+    const st = await fs.promises.stat(jobDir).catch(() => null);
+    const updatedAt = Number(meta?.updatedAt || st?.mtimeMs || 0);
+    const isReady = meta?.status === 'ready';
+    const ttl = isReady ? DEMO_READY_TTL_MS : DEMO_JOB_TTL_MS;
+    if (!meta || (now - updatedAt > ttl)) {
+      await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+      continue;
+    }
+    if (isReady) {
+      // Ensure no leftover raw binaries remain inside a ready cache folder
+      if (meta.uploadPath && isPathInsideDir(meta.uploadPath, jobDir)) {
+        await fs.promises.rm(meta.uploadPath, { force: true }).catch(() => {});
+      }
+      if (meta.demPath && isPathInsideDir(meta.demPath, jobDir)) {
+        await fs.promises.rm(meta.demPath, { force: true }).catch(() => {});
+      }
+      readyDirs.push({ id: entry.name, dir: jobDir, updatedAt, size: await getDirSizeBytes(jobDir) });
+    }
+  }
+
+  readyDirs.sort((a, b) => b.updatedAt - a.updatedAt);
+  let cumulativeBytes = 0;
+  for (let i = 0; i < readyDirs.length; i++) {
+    const item = readyDirs[i];
+    cumulativeBytes += item.size;
+    if (i >= DEMO_MAX_READY_CACHE_JOBS || cumulativeBytes > DEMO_MAX_TOTAL_CACHE_BYTES) {
+      demoJobs.delete(item.id);
+      await fs.promises.rm(item.dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+function testPythonCandidate(candidate) {
+  if (!candidate) return { ok: false, hasAwpy: false };
+  try {
+    if (candidate.includes('/') && !fs.existsSync(candidate)) {
+      return { ok: false, hasAwpy: false };
+    }
+    const ver = spawnSync(candidate, ['-c', 'import sys; sys.exit(0)'], {
+      stdio: 'ignore',
+      timeout: 4000,
+    });
+    if (ver.error || ver.status !== 0) {
+      return { ok: false, hasAwpy: false };
+    }
+    const awpyCheck = spawnSync(candidate, ['-c', 'import awpy, polars; sys.exit(0)'], {
+      stdio: 'ignore',
+      timeout: 12000,
+    });
+    return { ok: true, hasAwpy: !awpyCheck.error && awpyCheck.status === 0 };
+  } catch {
+    return { ok: false, hasAwpy: false };
+  }
+}
+
+async function bootstrapDemoVenv(basePython, job) {
+  const venvPy = path.join(DEMO_BOOTSTRAP_VENV_DIR, 'bin', 'python');
+  if (testPythonCandidate(venvPy).hasAwpy) return venvPy;
+
+  if (!demoVenvSetupPromise) {
+    demoVenvSetupPromise = (async () => {
+      const reqFile = path.join(DEMO_EXTRACTOR_DIR, 'requirements.txt');
+      if (!fs.existsSync(reqFile)) {
+        throw createError('فایل demo-extractor/requirements.txt یافت نشد.', 500);
+      }
+      await fs.promises.rm(DEMO_BOOTSTRAP_VENV_DIR, { recursive: true, force: true }).catch(() => {});
+      const venvRes = spawnSync(basePython, ['-m', 'venv', DEMO_BOOTSTRAP_VENV_DIR], {
+        cwd: DEMO_EXTRACTOR_DIR,
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      if (venvRes.error || venvRes.status !== 0) {
+        throw createError(`ایجاد محیط پایتون دمو ناموفق بود: ${clean(venvRes.stderr || venvRes.error?.message || '', 200)}`, 500);
+      }
+      const pipRes = spawnSync(venvPy, ['-m', 'pip', 'install', '--no-cache-dir', '-r', reqFile], {
+        cwd: DEMO_EXTRACTOR_DIR,
+        encoding: 'utf8',
+        timeout: 180_000,
+      });
+      if (pipRes.error || pipRes.status !== 0) {
+        throw createError(`نصب کتابخانه‌های demo-extractor ناموفق بود: ${clean(pipRes.stderr || pipRes.error?.message || '', 220)}`, 500);
+      }
+      return venvPy;
+    })().finally(() => {
+      demoVenvSetupPromise = null;
+    });
+  }
+
+  if (job) {
+    updateJobProgress(job, {
+      stage: job.progress?.stage || 'decoding',
+      stagePct: job.progress?.stagePct || 2,
+      detail: 'در حال آماده‌سازی محیط Python و Awpy برای اولین بار...',
+    });
+  }
+  return demoVenvSetupPromise;
+}
+
+let cachedPythonBin = null;
+let cachedPythonChecked = false;
+
+async function resolveDemoPython() {
+  if (cachedPythonChecked) {
+    if (cachedPythonBin && (!cachedPythonBin.includes('/') || fs.existsSync(cachedPythonBin))) {
+      return cachedPythonBin;
+    }
+    return null;
+  }
+
+  const candidates = [
+    process.env.DEMO_PYTHON_BIN,
+    path.join(DEMO_EXTRACTOR_DIR, '.venv', 'bin', 'python'),
+    path.join(DEMO_EXTRACTOR_DIR, '.venv', 'bin', 'python3'),
+    path.join(DEMO_EXTRACTOR_DIR, 'venv', 'bin', 'python'),
+    path.join(DEMO_EXTRACTOR_DIR, 'venv', 'bin', 'python3'),
+    path.join(DEMO_BOOTSTRAP_VENV_DIR, 'bin', 'python'),
+    path.join(DEMO_BOOTSTRAP_VENV_DIR, 'bin', 'python3'),
+    '/usr/bin/python3',
+    '/usr/bin/python3.11',
+    '/usr/bin/python3.10',
+    '/usr/local/bin/python3',
+    '/usr/bin/python',
+    'python3',
+    'python',
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    const check = testPythonCandidate(candidate);
+    if (check.hasAwpy) {
+      cachedPythonBin = candidate;
+      cachedPythonChecked = true;
+      return candidate;
+    }
+  }
+
+  cachedPythonChecked = true;
+  cachedPythonBin = null;
+  return null;
+}
+
+function spawnPipelineProcess({ bin, args, cwd, env, job }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, {
+      cwd,
+      shell: false,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    job.childProcess = child;
+    let stdoutTail = '';
+    let stdoutLineBuf = '';
+    let stderr = '';
+    let settled = false;
+    let lastActivityAt = Date.now();
+
+    const hardTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      clearInterval(stallCheckInterval);
+      try { child.kill('SIGKILL'); } catch {}
+      reject(createError('زمان پردازش فایل دمو بیش از سقف ۶۰ دقیقه طول کشید.', 504));
+    }, DEMO_PIPELINE_MAX_MS);
+
+    const stallCheckInterval = setInterval(() => {
+      if (settled) return;
+      if (Date.now() - lastActivityAt > DEMO_PIPELINE_STALL_MS) {
+        settled = true;
+        clearTimeout(hardTimer);
+        clearInterval(stallCheckInterval);
+        try { child.kill('SIGKILL'); } catch {}
+        reject(createError('پردازشگر دمو بیش از ۲۵ دقیقه هیچ پاسخی ارسال نکرد و متوقف شد.', 504));
+      }
+    }, 15_000);
+
+    const handleProgressLine = (line) => {
+      if (!line) return;
+      lastActivityAt = Date.now();
+      if (line.startsWith('PROGRESS:')) {
+        try {
+          const parsed = JSON.parse(line.slice(9));
+          if (parsed && typeof parsed.stage === 'string') {
+            updateJobProgress(job, {
+              stage: parsed.stage,
+              stagePct: parsed.stagePct,
+              detail: parsed.detail,
+            });
+          }
+        } catch {}
+        return;
+      }
+      if (stdoutTail.length < 4000) stdoutTail += `${line}\n`;
+    };
+
+    child.stdout.on('data', (chunk) => {
+      lastActivityAt = Date.now();
+      stdoutLineBuf += chunk.toString('utf8');
+      const lines = stdoutLineBuf.split(/\r?\n/);
+      stdoutLineBuf = lines.pop() ?? '';
+      for (const line of lines) handleProgressLine(line.trim());
+    });
+    child.stderr.on('data', (chunk) => {
+      lastActivityAt = Date.now();
+      if (stderr.length < 16000) stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      job.childProcess = null;
+      clearTimeout(hardTimer);
+      clearInterval(stallCheckInterval);
+      reject(createError(`خطا در اجرای پردازشگر دمو: ${err.message}`, 500));
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      job.childProcess = null;
+      clearTimeout(hardTimer);
+      clearInterval(stallCheckInterval);
+      if (stdoutLineBuf.trim()) handleProgressLine(stdoutLineBuf.trim());
+      if (job.aborted) {
+        reject(createError('پردازش دمو توسط ادمین لغو شد.', 499));
+        return;
+      }
+      if (code !== 0) {
+        const pipeErrMatch = stderr.match(/PIPELINE_ERROR:(.+)/);
+        const detail = clean(pipeErrMatch ? pipeErrMatch[1] : (stderr || stdoutTail), 300);
+        const err = createError(`استخراج فایل دمو ناموفق بود${detail ? `: ${detail}` : ` (کد ${code})`}`, 422);
+        err.rawStderr = stderr;
+        reject(err);
+        return;
+      }
+      resolve({ stdout: stdoutTail, stderr });
+    });
+  });
+}
+
+async function runDemoPipelineNode(job) {
+  const nodeScriptPath = path.join(DEMO_EXTRACTOR_DIR, 'node_pipeline.mjs');
+  if (!fs.existsSync(nodeScriptPath)) {
+    throw createError('اسکریپت پردازشگر داخلی Node.js یافت نشد.', 500);
+  }
+  const args = [nodeScriptPath, job.uploadPath, '--dem-out', job.demPath, '--out', job.outDir];
+  if (job.isCompressed) args.push('--bz2');
+  return spawnPipelineProcess({
+    bin: process.execPath,
+    args,
+    cwd: DEMO_EXTRACTOR_DIR,
+    env: { ...process.env },
+    job,
+  });
+}
+
+async function runDemoPipeline(job) {
+  const pythonBin = await resolveDemoPython();
+  const pyScriptPath = path.join(DEMO_EXTRACTOR_DIR, 'web_pipeline.py');
+  if (pythonBin && fs.existsSync(pyScriptPath)) {
+    const args = [pyScriptPath, job.uploadPath, '--dem-out', job.demPath, '--out', job.outDir];
+    if (job.isCompressed) args.push('--bz2');
+    const safePath = [
+      pythonBin.includes('/') ? path.dirname(pythonBin) : '',
+      '/usr/local/bin',
+      '/usr/bin',
+      '/bin',
+      process.env.PATH || '',
+    ].filter(Boolean).join(':');
+    try {
+      return await spawnPipelineProcess({
+        bin: pythonBin,
+        args,
+        cwd: DEMO_EXTRACTOR_DIR,
+        env: { ...process.env, PATH: safePath },
+        job,
+      });
+    } catch (pyErr) {
+      if (job.aborted) throw pyErr;
+      const errText = `${pyErr?.message || ''} ${pyErr?.rawStderr || ''}`;
+      const isEnvFailure = /ENOENT|No module named|ModuleNotFoundError|ImportError|awpy|polars|اجرای پردازشگر/i.test(errText);
+      if (!isEnvFailure) throw pyErr;
+      // Clear cached Python binary and seamlessly fall back to built-in Node.js Rust demoparser2 pipeline
+      cachedPythonBin = null;
+      cachedPythonChecked = true;
+      await fs.promises.rm(job.demPath, { force: true }).catch(() => {});
+      await fs.promises.rm(job.outDir, { recursive: true, force: true }).catch(() => {});
+      await fs.promises.mkdir(job.outDir, { recursive: true });
+      updateJobProgress(job, {
+        stage: job.isCompressed ? 'decompressing' : 'decoding',
+        stagePct: 2,
+        detail: 'در حال ادامه پردازش با موتور داخلی پرسرعت Node.js...',
+      });
+    }
+  }
+  return runDemoPipelineNode(job);
+}
+
+async function processDemoJobInBackground(job) {
+  try {
+    try {
+      await runDemoPipeline(job);
+    } finally {
+      // Never retain compressed .bz2 or raw .dem binaries after extraction completes or fails.
+      await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
+      await fs.promises.rm(job.demPath, { force: true }).catch(() => {});
+    }
+
+    if (job.aborted) return;
+
+    updateJobProgress(job, {
+      stage: 'finalizing',
+      stagePct: 35,
+      detail: 'در حال خواندن فایل‌های خروجی JSON و تطبیق بازیکنان...',
+    });
+
+    const files = await fs.promises.readdir(job.outDir);
+    const matchName = files.find((f) => f.endsWith('.match.json'));
+    const rawName = files.find((f) => f.endsWith('.raw.json'));
+    const reportName = files.find((f) => f === 'extraction-report.json');
+
+    if (!matchName || !rawName || !reportName) {
+      throw createError('خروجی‌های استاندارد برنامه demo-extractor تولید نشدند.', 500);
+    }
+
+    const matchPath = path.join(job.outDir, matchName);
+    const rawPath = path.join(job.outDir, rawName);
+    const reportPath = path.join(job.outDir, reportName);
+
+    const [matchStat, rawStat, dossier, raw, report, appData] = await Promise.all([
+      fs.promises.stat(matchPath),
+      fs.promises.stat(rawPath),
+      fs.promises.readFile(matchPath, 'utf8').then((t) => JSON.parse(t)),
+      fs.promises.readFile(rawPath, 'utf8').then((t) => JSON.parse(t)),
+      fs.promises.readFile(reportPath, 'utf8').then((t) => JSON.parse(t)),
+      loadCurrentAppData().catch(() => ({ players: [] })),
+    ]);
+
+    if (job.aborted) return;
+
+    updateJobProgress(job, {
+      stage: 'finalizing',
+      stagePct: 80,
+      detail: 'در حال آماده‌سازی جدول آمار مسابقه و راندها...',
+    });
+
+    const preview = buildMatchPreviewFromExtraction({
+      jobId: job.id,
+      dossier,
+      raw,
+      report,
+      sourceFileName: job.sourceFileName,
+      sitePlayers: appData.players || [],
+      matchFileSizeBytes: matchStat?.size || 0,
+      rawFileSizeBytes: rawStat?.size || 0,
+    });
+
+    job.matchPath = matchPath;
+    job.rawPath = rawPath;
+    job.reportPath = reportPath;
+    job.defaultFolderName = preview.defaultFolderName;
+    job.preview = preview;
+    job.status = 'ready';
+    updateJobProgress(job, {
+      stage: 'ready',
+      stagePct: 100,
+      detail: 'فایل دمو با موفقیت پردازش شد و تا زمان ثبت نتایج در کش موقت نگه داشته می‌شود.',
+    });
+    await persistDemoJobMeta(job);
+  } catch (err) {
+    if (job.aborted) {
+      demoJobs.delete(job.id);
+      if (job.dir) {
+        await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+      }
+      return;
+    }
+    job.status = 'error';
+    job.error = clean(err?.message || 'خطا در پردازش فایل دمو', 300);
+    updateJobProgress(job, {
+      stage: 'error',
+      stagePct: 0,
+      detail: job.error,
+    });
+    await persistDemoJobMeta(job);
+  }
+}
+
+function normalizeDemoMapName(rawMap) {
+  const cleaned = clean(rawMap, 60);
+  const key = cleaned.toLowerCase().replace(/^(?:de_|cs_|ar_)/, '').trim();
+  const aliases = {
+    dust2: 'Dust II',
+    'dust 2': 'Dust II',
+    'dust ii': 'Dust II',
+    mirage: 'Mirage',
+    train: 'Train',
+    nuke: 'Nuke',
+    overpass: 'Overpass',
+    inferno: 'Inferno',
+    ancient: 'Ancient',
+    cache: 'Cache',
+    anubis: 'Anubis',
+  };
+  return aliases[key] || DEFAULT_MAPS.find((m) => m.name.toLowerCase() === key)?.name || cleaned;
+}
+
+function normMatchToken(str) {
+  const s = String(str || '')
+    .replace(/[Ξξ]/g, 'e').replace(/[Λλ]/g, 'a').replace(/[Øø]/g, 'o')
+    .toLowerCase()
+    .replace(/^\[[^\]]+\]\s*/, '')
+    .replace(/^(?:dr\.|cpt\.|general_|mr\.|pro_)/i, '');
+  return s.replace(/[^a-z0-9\u0600-\u06ff]+/g, '').trim();
+}
+
+function suggestSitePlayerId(names, sitePlayers) {
+  const candidates = (Array.isArray(names) ? names : [names]).map((x) => String(x || '').trim()).filter(Boolean);
+  if (!candidates.length || !Array.isArray(sitePlayers) || !sitePlayers.length) return '';
+  for (const name of candidates) {
+    const nNorm = normMatchToken(name);
+    if (!nNorm) continue;
+    const exact = sitePlayers.find((p) => normMatchToken(p.name) === nNorm || normMatchToken(p.username) === nNorm);
+    if (exact) return String(exact.id);
+  }
+  for (const name of candidates) {
+    const nNorm = normMatchToken(name);
+    if (nNorm.length < 3) continue;
+    const nNoDigits = nNorm.replace(/\d+$/, '');
+    const partial = sitePlayers.find((p) => {
+      const pNorm = normMatchToken(p.name);
+      const pNoDigits = pNorm.replace(/\d+$/, '');
+      return (
+        (pNorm.length >= 3 && (pNorm.includes(nNorm) || nNorm.includes(pNorm))) ||
+        (nNoDigits.length >= 3 && pNoDigits.length >= 3 && (pNoDigits.includes(nNoDigits) || nNoDigits.includes(pNoDigits)))
+      );
+    });
+    if (partial) return String(partial.id);
+  }
+  return '';
+}
+
+function buildMatchPreviewFromExtraction({
+  jobId,
+  dossier,
+  raw,
+  report,
+  sourceFileName,
+  sitePlayers,
+  matchFileSizeBytes = 0,
+  rawFileSizeBytes = 0,
+}) {
+  const mapName = normalizeDemoMapName(dossier?.match?.map_name || report?.map_name || '');
+  const resolveRoundSide = (r) => {
+    let ws = String(r?.result?.winner_side || '').trim().toUpperCase();
+    if (ws === 'CT' || ws === 'COUNTER-TERRORIST' || ws === 'COUNTERTERRORIST' || ws === '3') return 'CT';
+    if (ws === 'T' || ws === 'TERRORIST' || ws === '2') return 'T';
+    const wRaw = String(r?.result?.winner ?? r?.result?.winner_value ?? r?.result?.winner_side_raw ?? '').trim().toUpperCase();
+    if (wRaw === '3' || wRaw === 'CT' || /COUNTER/i.test(wRaw)) return 'CT';
+    if (wRaw === '2' || wRaw === 'T' || /TERROR/i.test(wRaw)) return 'T';
+    const reason = String(r?.result?.reason || r?.result?.reason_name || '').toUpperCase();
+    if (/CT|DEFUSED|SAVED|RESCUED/i.test(reason)) return 'CT';
+    if (/TERRORIST|BOMBED/i.test(reason)) return 'T';
+    return '';
+  };
+  const allRounds = [...(Array.isArray(dossier?.rounds) ? dossier.rounds : [])].sort(
+    (a, b) => num(a?.round_number) - num(b?.round_number)
+  );
+  const knifeRoundsSkipped = allRounds.filter((r) => Boolean(r?.result?.is_knife_round)).length;
+  let liveRounds = allRounds.filter((r) => {
+    if (r?.result?.is_knife_round) return false;
+    const ws = resolveRoundSide(r);
+    if (ws) {
+      r.result = r.result || {};
+      r.result.winner_side = ws;
+      return true;
+    }
+    return false;
+  });
+  if (!liveRounds.length && allRounds.length) {
+    liveRounds = allRounds.filter((r) => !r?.result?.is_knife_round);
+  }
+
+  const group1Sids = new Set();
+  const group2Sids = new Set();
+  const groupVotes = new Map(); // sid -> { g1: number, g2: number }
+  const addVote = (sid, g) => {
+    if (!sid || (g !== 1 && g !== 2)) return;
+    let v = groupVotes.get(sid);
+    if (!v) {
+      v = { g1: 0, g2: 0 };
+      groupVotes.set(sid, v);
+    }
+    if (g === 1) v.g1 += 1;
+    else v.g2 += 1;
+  };
+
+  const getRoundSidePairs = (r) => {
+    const out = [];
+    (r?.players || []).forEach((p) => {
+      const sid = String(p?.steamid || '');
+      const s = String(p?.side || '').trim().toUpperCase();
+      const normSide = s === 'CT' || s === '3' ? 'CT' : (s === 'T' || s === '2' ? 'T' : '');
+      if (sid && normSide) {
+        out.push({ sid, side: normSide });
+      }
+    });
+    return out;
+  };
+
+  // Pick the most complete early live round with both CT and T players as anchor
+  const roundsWithBoth = liveRounds.filter((r) => {
+    const pairs = getRoundSidePairs(r);
+    return pairs.some((x) => x.side === 'CT') && pairs.some((x) => x.side === 'T');
+  });
+  const anchorRound =
+    roundsWithBoth.find((r) => getRoundSidePairs(r).length >= 6) ||
+    roundsWithBoth[0] ||
+    liveRounds.find((r) => getRoundSidePairs(r).length > 0);
+
+  if (anchorRound) {
+    getRoundSidePairs(anchorRound).forEach(({ sid, side }) => {
+      if (side === 'CT') group1Sids.add(sid);
+      else if (side === 'T') group2Sids.add(sid);
+    });
+  }
+
+  if (!group1Sids.size && !group2Sids.size) {
+    (Array.isArray(raw?.demo?.datasets?.players) ? raw.demo.datasets.players : []).forEach((rp) => {
+      const sid = String(rp?.steamid || '').trim();
+      const s = String(rp?.side || '').trim().toUpperCase();
+      if (sid && (s === 'CT' || s === '3')) group1Sids.add(sid);
+      else if (sid && (s === 'T' || s === '2')) group2Sids.add(sid);
+    });
+  }
+  if (!group1Sids.size && !group2Sids.size) {
+    (Array.isArray(dossier?.players) ? dossier.players : []).forEach((dp) => {
+      const sid = String(dp?.steamid || '').trim();
+      const s = String(dp?.sides_seen?.[0] || '').trim().toUpperCase();
+      if (sid && (s === 'CT' || s === '3')) group1Sids.add(sid);
+      else if (sid && (s === 'T' || s === '2')) group2Sids.add(sid);
+    });
+  }
+
+  let group1Score = 0;
+  let group2Score = 0;
+  const roundWinners = [];
+  let lastCtGroup = 1;
+
+  liveRounds.forEach((r, roundIdx) => {
+    const pairs = getRoundSidePairs(r);
+    let sameScore = 0;
+    let swapScore = 0;
+    pairs.forEach(({ sid, side }) => {
+      if ((side === 'CT' && group1Sids.has(sid)) || (side === 'T' && group2Sids.has(sid))) {
+        sameScore += 1;
+      } else if ((side === 'CT' && group2Sids.has(sid)) || (side === 'T' && group1Sids.has(sid))) {
+        swapScore += 1;
+      }
+    });
+
+    let ctGroup = lastCtGroup;
+    if (sameScore > swapScore) {
+      ctGroup = 1;
+    } else if (swapScore > sameScore) {
+      ctGroup = 2;
+    } else if (!sameScore && !swapScore) {
+      ctGroup = roundIdx < 12 ? 1 : 2;
+    }
+    lastCtGroup = ctGroup;
+    const tGroup = ctGroup === 1 ? 2 : 1;
+
+    pairs.forEach(({ sid, side }) => {
+      const g = side === 'CT' ? ctGroup : tGroup;
+      addVote(sid, g);
+      if (sameScore !== swapScore && !group1Sids.has(sid) && !group2Sids.has(sid)) {
+        if (g === 1) group1Sids.add(sid);
+        else group2Sids.add(sid);
+      }
+    });
+
+    const ws = resolveRoundSide(r) || r.result?.winner_side || (roundIdx % 2 === 0 ? 'CT' : 'T');
+    const winnerGroup = ws === 'CT' ? ctGroup : (ws === 'T' ? tGroup : 1);
+    if (winnerGroup === 1) group1Score += 1;
+    else group2Score += 1;
+    roundWinners.push(winnerGroup);
+  });
+
+  if (!liveRounds.length && dossier?.match?.rounds_won_by_round_end_side) {
+    group1Score = Math.round(num(dossier.match.rounds_won_by_round_end_side.CT));
+    group2Score = Math.round(num(dossier.match.rounds_won_by_round_end_side.T));
+  }
+
+  const timeline = Array.isArray(dossier?.event_timeline) ? dossier.event_timeline : [];
+  const utilWeaponRe = /hegrenade|inferno|molotov|incgrenade|flashbang|smokegrenade|decoy/i;
+  const liveRoundNums = new Set(liveRounds.map((r) => Number(r.round_number)));
+  const blindFallbackBySid = new Map();
+  const utilDmgFallbackBySid = new Map();
+  const mvpFallbackBySid = new Map();
+
+  timeline.forEach((ev) => {
+    if (liveRoundNums.size && !liveRoundNums.has(Number(ev?.round_number))) return;
+    if (ev?.type === 'blind' && ev.attacker_id && ev.attacker_side && ev.victim_side && ev.attacker_side !== ev.victim_side) {
+      if (num(ev.duration_seconds) >= 0.45) {
+        const sid = String(ev.attacker_id).replace(/^steam:/, '');
+        blindFallbackBySid.set(sid, (blindFallbackBySid.get(sid) || 0) + 1);
+      }
+    } else if (ev?.type === 'damage' && ev.attacker_id && ev.attacker_side !== ev.victim_side && utilWeaponRe.test(String(ev.weapon || ''))) {
+      const sid = String(ev.attacker_id).replace(/^steam:/, '');
+      utilDmgFallbackBySid.set(sid, (utilDmgFallbackBySid.get(sid) || 0) + num(ev.damage_health));
+    }
+  });
+
+  const mvpRows = raw?.demo?.events?.tables?.round_mvp || [];
+  if (Array.isArray(mvpRows)) {
+    mvpRows.forEach((row) => {
+      const sid = String(row?.userid_steamid || row?.steamid || row?.user_steamid || '').trim();
+      if (sid && sid !== '0') {
+        mvpFallbackBySid.set(sid, (mvpFallbackBySid.get(sid) || 0) + 1);
+      }
+    });
+  }
+
+  const rawPlayerSideBySid = new Map();
+  (Array.isArray(raw?.demo?.datasets?.players) ? raw.demo.datasets.players : []).forEach((rp) => {
+    const rsid = String(rp?.steamid || '').trim();
+    const rside = String(rp?.side || '').toUpperCase();
+    if (rsid && (rside === 'CT' || rside === 'T') && !rawPlayerSideBySid.has(rsid)) {
+      rawPlayerSideBySid.set(rsid, rside);
+    }
+  });
+
+  const liveRoundsCount = liveRounds.length || Math.max(1, group1Score + group2Score);
+  const players = (Array.isArray(dossier?.players) ? dossier.players : []).map((p) => {
+    const sid = String(p?.steamid || '');
+    const agg = p?.match_aggregate_from_decoder && typeof p.match_aggregate_from_decoder === 'object'
+      ? p.match_aggregate_from_decoder
+      : {};
+    let rKills = 0;
+    let rDeaths = 0;
+    let rAssists = 0;
+    let rHs = 0;
+    let rDmg = 0;
+    let rOpen = 0;
+    let rTrade = 0;
+    let rFlash = 0;
+    (Array.isArray(p?.rounds) ? p.rounds : []).forEach((r) => {
+      if (liveRoundNums.size && !liveRoundNums.has(Number(r.round_number))) return;
+      const st = r?.stats || {};
+      rKills += num(st.kills);
+      rDeaths += num(st.deaths);
+      rAssists += num(st.assists);
+      rHs += num(st.headshot_kills);
+      rDmg += num(st.damage_dealt);
+      rOpen += num(st.opening_kills);
+      rTrade += num(st.trade_kills);
+      rFlash += num(st.flash_assists);
+    });
+
+    const kills = Math.round(num(agg.kills ?? rKills));
+    const deaths = Math.round(num(agg.deaths ?? rDeaths));
+    const assists = Math.round(num(agg.assists ?? rAssists));
+    const headshots = Math.round(num(agg.headshots ?? agg.hs_kills ?? rHs));
+    let hs = kills > 0 ? Math.min(100, Math.round((headshots / kills) * 100)) : 0;
+    if (agg.headshots == null && agg.hs_percent != null && kills > 0) {
+      const rawHs = num(agg.hs_percent);
+      hs = Math.min(100, Math.round(rawHs <= 1 ? rawHs * 100 : rawHs));
+    }
+    const damage = Math.round(num(agg.dmg ?? agg.damage ?? agg.total_damage ?? rDmg));
+    const adr = agg.adr != null
+      ? Math.round(num(agg.adr) * 10) / 10
+      : (liveRoundsCount > 0 ? Math.round((damage / liveRoundsCount) * 10) / 10 : 0);
+    const ef = Math.round(num(agg.enemies_flashed ?? agg.ef ?? blindFallbackBySid.get(sid) ?? 0));
+    const ud = Math.round(num(agg.utility_damage ?? agg.ud ?? utilDmgFallbackBySid.get(sid) ?? 0));
+    const mvp = Math.round(num(agg.mvps ?? agg.mvp ?? mvpFallbackBySid.get(sid) ?? 0));
+
+    const votes = groupVotes.get(sid);
+    let group = 1;
+    if (votes && votes.g2 !== votes.g1) {
+      group = votes.g2 > votes.g1 ? 2 : 1;
+    } else if (group2Sids.has(sid) && !group1Sids.has(sid)) {
+      group = 2;
+    } else if (group1Sids.has(sid) && !group2Sids.has(sid)) {
+      group = 1;
+    } else {
+      const fallbackSide = String(p?.sides_seen?.[0] || rawPlayerSideBySid.get(sid) || '').trim().toUpperCase();
+      group = (fallbackSide === 'T' || fallbackSide === '2') ? 2 : 1;
+    }
+    const displayName = clean(p?.display_name || p?.names_seen?.[0] || sid, 60);
+
+    return {
+      steamid: sid,
+      playerId: String(p?.player_id || `steam:${sid}`),
+      displayName,
+      namesSeen: Array.isArray(p?.names_seen) ? p.names_seen : [displayName],
+      group,
+      kills,
+      deaths,
+      assists,
+      hs,
+      headshots,
+      damage,
+      adr,
+      ef,
+      ud,
+      mvp,
+      openingKills: Math.round(num(agg.opening_kills ?? rOpen)),
+      tradeKills: Math.round(num(agg.trade_kills ?? rTrade)),
+      flashAssists: Math.round(num(agg.flash_assists ?? rFlash)),
+      clutchesWon: Math.round(num(agg.clutches_won ?? 0)),
+      kast: agg.kast != null ? Math.round(num(agg.kast <= 1 ? agg.kast * 100 : agg.kast)) : null,
+      suggestedSitePlayerId: suggestSitePlayerId([displayName, ...(p?.names_seen || [])], sitePlayers),
+    };
+  });
+
+  const g1Count = players.filter((p) => p.group === 1).length;
+  const g2Count = players.filter((p) => p.group === 2).length;
+  if (players.length >= 6 && (g1Count === 0 || g2Count === 0)) {
+    const half = Math.ceil(players.length / 2);
+    players.forEach((p, idx) => {
+      p.group = idx < half ? 1 : 2;
+    });
+  }
+
+  players.sort((a, b) => a.group - b.group || b.kills - a.kills || a.displayName.localeCompare(b.displayName));
+
+  const datePart = String(dossier?.provenance?.extracted_at_utc || new Date().toISOString()).slice(0, 10);
+  const rawDefaultFolder = `${datePart} ${mapName || 'CS2'}`.replace(/[<>:"/\\|?*]+/g, ' ').trim();
+  const fnDateMatch = String(sourceFileName || '').match(/(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})(?:[-_.T ]?(\d{2})[-_.]?(\d{2}))?/);
+  let matchTimeIso = null;
+  if (fnDateMatch) {
+    const [, y, mo, d, hh = '00', mm = '00'] = fnDateMatch;
+    const candidate = new Date(`${y}-${mo}-${d}T${hh}:${mm}:00`);
+    if (!Number.isNaN(candidate.getTime())) {
+      matchTimeIso = `${y}-${mo}-${d}T${hh}:${mm}`;
+    }
+  }
+
+  return {
+    jobId,
+    sourceFileName,
+    defaultFolderName: rawDefaultFolder.slice(0, 80),
+    matchTimeIso,
+    mapName,
+    group1Score,
+    group2Score,
+    roundWinners,
+    totalRoundsRecorded: liveRounds.length,
+    knifeRoundsSkipped,
+    players,
+    reportSummary: {
+      elapsedSeconds: report?.elapsed_seconds ?? null,
+      warningsCount: Array.isArray(report?.warnings) ? report.warnings.length : 0,
+      matchFileSizeBytes: matchFileSizeBytes || 0,
+      rawFileSizeBytes: rawFileSizeBytes || dossier?.provenance?.raw_archive?.file_size_bytes || 0,
+    },
+    warnings: Array.isArray(dossier?.coverage?.warnings) ? dossier.coverage.warnings.slice(0, 10) : [],
+  };
+}
+
+function cleanUserDriveToken(raw) {
+  let s = String(raw || '').trim();
+  if (/^Bearer\s+/i.test(s)) s = s.slice(7).trim();
+  if (!s || s.length < 16 || s.length > 4096 || /\s/.test(s)) return '';
+  return s;
+}
+
+function isDriveAuthOrQuotaError(err) {
+  const status = Number(err?.status || 0);
+  const msg = String(err?.message || '');
+  return (
+    status === 401 ||
+    status === 403 ||
+    /storageQuotaExceeded|insufficientPermissions|insufficientFilePermissions|invalid_token|UNAUTHENTICATED|Invalid Credentials|Service Accounts do not have storage quota/i.test(msg)
+  );
+}
+
+async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, matchInput, score1, score2, t1, t2, matchDate }) {
+  const jobId = validateDemoJobId(matchInput?.demoJobId);
+  const job = await getOrRestoreDemoJob(jobId);
+  if (!job || job.status !== 'ready') {
+    throw createError('پروندهٔ استخراج‌شده دمو یافت نشد یا منقضی شده است؛ لطفاً فایل دمو را دوباره پردازش کنید.', 400);
+  }
+
+  const safeFolderName = sanitizeDriveFolderName(matchInput.demoFolderName || job.defaultFolderName || 'CS2 Match');
+  const dossier = JSON.parse(await fs.promises.readFile(job.matchPath, 'utf8'));
+  const rawText = await fs.promises.readFile(job.rawPath, 'utf8');
+  const report = JSON.parse(await fs.promises.readFile(job.reportPath, 'utf8'));
+
+  const playerMap = matchInput?.demoPlayerMap && typeof matchInput.demoPlayerMap === 'object' ? matchInput.demoPlayerMap : {};
+  let unmappedCount = 0;
+  if (Array.isArray(dossier.players)) {
+    dossier.players.forEach((p) => {
+      const sid = String(p?.steamid || '');
+      const sitePid = clean(playerMap[sid] || '', 80);
+      if (sitePid) {
+        p.site_player_id = sitePid;
+        p.identity_match_status = 'matched_by_admin';
+      } else {
+        p.site_player_id = null;
+        p.identity_match_status = 'unmatched';
+        unmappedCount += 1;
+      }
+    });
+  }
+
+  dossier.match = dossier.match || {};
+  dossier.match.site_match_id = String(matchId);
+  dossier.match.team_identity = 'resolved_by_admin';
+  dossier.match.team_score = {
+    [t1]: score1,
+    [t2]: score2,
+    team1_id: t1,
+    team1_name: clean(matchInput.team1Name, 60),
+    team2_id: t2,
+    team2_name: clean(matchInput.team2Name, 60),
+    date: matchDate,
+  };
+  dossier.coverage = dossier.coverage || {};
+  dossier.coverage.unmapped_players = unmappedCount;
+  dossier.coverage.unresolved_fields = unmappedCount > 0 ? ['remaining_unmapped_players'] : [];
+
+  const archiveId = uid();
+  const matchFileName = path.basename(job.matchPath);
+  const rawFileName = path.basename(job.rawPath);
+  const mapLabel = normalizeDemoMapName(dossier.match?.map_name) || clean(matchInput.mapName, 60);
+  const scoreSummary = `${score1}:${score2}`;
+  const createdAt = new Date().toISOString();
+
+  let targetFolderId = '';
+  let matchUpload = null;
+  let rawUpload = null;
+  let reportUpload = null;
+
+  if (token) {
+    const effectiveDriveToken = token;
+    try {
+      targetFolderId = await findOrCreateDriveFolder(effectiveDriveToken, safeFolderName, DRIVE_DEMO_FOLDER_ID);
+
+      matchUpload = await uploadJsonToDrive(effectiveDriveToken, {
+        fileName: matchFileName,
+        jsonData: dossier,
+        parentId: targetFolderId,
+      });
+      rawUpload = await uploadJsonToDrive(effectiveDriveToken, {
+        fileName: rawFileName,
+        jsonData: rawText,
+        parentId: targetFolderId,
+      });
+      reportUpload = await uploadJsonToDrive(effectiveDriveToken, {
+        fileName: 'extraction-report.json',
+        jsonData: { ...report, site_match_id: String(matchId), drive_folder_name: safeFolderName },
+        parentId: targetFolderId,
+      });
+    } catch (driveErr) {
+      const status = Number(driveErr?.status || 0);
+      const reason = String(driveErr?.driveReason || '');
+      const msg = String(driveErr?.message || '');
+
+      let verifiedValidToken = false;
+      let tokenEmail = '';
+      if (userDriveToken) {
+        try {
+          const tInfoRes = await fetch(
+            `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(userDriveToken)}`
+          );
+          if (tInfoRes.ok) {
+            const tInfo = await tInfoRes.json();
+            tokenEmail = tInfo?.email || '';
+            const scopes = String(tInfo?.scope || '');
+            if (scopes.includes('https://www.googleapis.com/auth/drive')) {
+              verifiedValidToken = true;
+            } else {
+              const err = createError(
+                'تیک اجازهٔ دسترسی به Google Drive در پنجرهٔ گوگل تأیید نشده است؛ لطفاً دوباره متصل شوید و تیک دسترسی درایو را بزنید.',
+                401
+              );
+              err.code = 'DRIVE_SCOPE_MISSING';
+              throw err;
+            }
+          } else {
+            const err = createError(
+              'نشست گوگل درایو منقضی شده است؛ لطفاً دوباره روی دکمهٔ اتصال به گوگل درایو بزنید.',
+              401
+            );
+            err.code = 'DRIVE_TOKEN_EXPIRED';
+            throw err;
+          }
+        } catch (tErr) {
+          if (tErr?.code === 'DRIVE_SCOPE_MISSING' || tErr?.code === 'DRIVE_TOKEN_EXPIRED') {
+            throw tErr;
+          }
+        }
+      }
+
+      if (verifiedValidToken) {
+        const err = createError(
+          `خطای دسترسی در پوشهٔ گوگل درایو (${clean(msg, 180)}). اکانت گوگل متصل (${tokenEmail || 'شما'}) به پوشهٔ مشخص‌شده دسترسی ویرایش ندارد.`,
+          403
+        );
+        err.code = 'DRIVE_FOLDER_FORBIDDEN';
+        throw err;
+      }
+
+      if (!userDriveToken && isDriveAuthOrQuotaError(driveErr)) {
+        const err = createError(
+          'حساب سرویس سرور سهمیهٔ ذخیره‌سازی درایو ندارد؛ لطفاً در کادر دمو با دکمهٔ «اتصال به گوگل درایو» وارد حساب گوگل خود شوید.',
+          401
+        );
+        err.code = 'DRIVE_AUTH_REQUIRED';
+        throw err;
+      }
+      if (status === 401 || /invalid_token|UNAUTHENTICATED|Invalid Credentials/i.test(msg)) {
+        const err = createError(
+          'نشست گوگل درایو منقضی شده است؛ لطفاً دوباره روی دکمهٔ اتصال به گوگل درایو بزنید.',
+          401
+        );
+        err.code = 'DRIVE_TOKEN_EXPIRED';
+        throw err;
+      }
+      if (
+        reason === 'insufficientPermissions' ||
+        /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes|insufficientPermissions/i.test(`${reason} ${msg}`)
+      ) {
+        const err = createError(
+          'تیک اجازهٔ دسترسی به Google Drive در پنجرهٔ گوگل تأیید نشده است؛ لطفاً دوباره متصل شوید و تیک دسترسی درایو را بزنید.',
+          401
+        );
+        err.code = 'DRIVE_SCOPE_MISSING';
+        throw err;
+      }
+      if (status === 403 || status === 404) {
+        const err = createError(
+          `خطای دسترسی یا یافت‌نشدن پوشهٔ مقصد در گوگل درایو (${clean(msg, 180)}). مطمئن شوید اکانت گوگل متصل‌شده، دسترسی ویرایش به پوشهٔ مقصد دارد.`,
+          403
+        );
+        err.code = 'DRIVE_FOLDER_FORBIDDEN';
+        throw err;
+      }
+      throw driveErr;
+    }
+  }
+
+  return {
+    jobId,
+    job,
+    archiveId,
+    safeFolderName,
+    targetFolderId,
+    matchUpload,
+    rawUpload,
+    reportUpload,
+    matchFileName,
+    rawFileName,
+    mapLabel,
+    scoreSummary,
+    createdAt,
+    dossier,
+    rawText,
+    report,
+    matchId: String(matchId),
+  };
+}
+
+async function commitDemoArchiveRecord({ token, prepared }) {
+  if (!prepared) return;
+  const {
+    jobId,
+    job,
+    archiveId,
+    safeFolderName,
+    targetFolderId,
+    matchUpload,
+    rawUpload,
+    reportUpload,
+    matchFileName,
+    rawFileName,
+    mapLabel,
+    scoreSummary,
+    createdAt,
+    dossier,
+    rawText,
+    report,
+    matchId,
+  } = prepared;
+
+  if (token) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('DemoArchives!A:L')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          values: [
+            [
+              archiveId,
+              safeFolderName,
+              targetFolderId,
+              matchUpload.id,
+              matchFileName,
+              rawUpload.id,
+              rawFileName,
+              reportUpload.id,
+              String(matchId),
+              mapLabel,
+              scoreSummary,
+              createdAt,
+            ],
+          ],
+        }),
+      }
+    );
+  } else {
+    const matchFileId = `local-match-${archiveId}`;
+    const rawFileId = `local-raw-${archiveId}`;
+    const reportFileId = `local-report-${archiveId}`;
+    memoryStore.localDemoFiles.set(matchFileId, dossier);
+    memoryStore.localDemoFiles.set(rawFileId, JSON.parse(rawText));
+    memoryStore.localDemoFiles.set(reportFileId, report);
+    memoryStore.demoArchives = memoryStore.demoArchives.filter((da) => String(da.siteMatchId) !== String(matchId));
+    memoryStore.demoArchives.push({
+      id: archiveId,
+      folderName: safeFolderName,
+      folderId: `local-folder-${archiveId}`,
+      matchFileId,
+      matchFileName,
+      rawFileId,
+      rawFileName,
+      reportFileId,
+      siteMatchId: String(matchId),
+      mapName: mapLabel,
+      scoreSummary,
+      createdAt,
+    });
+  }
+
+  // Only clear cached demo job after match + archive persistence has succeeded.
+  demoJobs.delete(jobId);
+  if (job?.dir) {
+    await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+  }
+  invalidateDemoCaches();
+}
+
+async function finalizeDemoJobForMatch(params) {
+  const prepared = await prepareAndUploadDemoArchive(params);
+  await commitDemoArchiveRecord({ token: params.token, prepared });
+}
+
+async function getDemoArchivesList(data) {
+  const token = await getServiceAccessToken();
+  return listDriveDemoArchives(token, data?.demoArchives || []);
+}
+
+async function resolveDemoArchiveByFolder(data, folderQuery) {
+  const list = await getDemoArchivesList(data);
+  const q = String(folderQuery || '').trim().toLowerCase();
+  if (!q) return null;
+  return (
+    list.find((x) => x.folderName.toLowerCase() === q || String(x.siteMatchId) === String(folderQuery || '').trim()) ||
+    list.find((x) => x.folderName.toLowerCase().includes(q) || x.mapName.toLowerCase().includes(q)) ||
+    null
+  );
+}
+
+function buildDossierPlayerLookup(dossier, dataPlayers = []) {
+  const sitePlayerMap = new Map((dataPlayers || []).map((p) => [String(p.id), clean(p.name, 60)]));
+  const bySteam = new Map();
+  (dossier?.players || []).forEach((p) => {
+    const steamid = String(p?.steamid || '');
+    const pid = String(p?.player_id || `steam:${steamid}`);
+    const siteName = p?.site_player_id ? sitePlayerMap.get(String(p.site_player_id)) : '';
+    const entry = {
+      playerId: pid,
+      steamid,
+      displayName: siteName || p?.display_name || p?.names_seen?.[0] || steamid,
+      demoDisplayName: p?.display_name || '',
+      sitePlayerId: p?.site_player_id || null,
+      namesSeen: p?.names_seen || [],
+    };
+    if (steamid) bySteam.set(steamid, entry);
+    bySteam.set(pid, entry);
+  });
+  return bySteam;
+}
+
+function matchDossierPlayer(dossier, playerQuery, dataPlayers = []) {
+  const q = String(playerQuery || '').trim();
+  if (!q) return null;
+  const qNorm = normMatchToken(q);
+  const siteNameMap = new Map((dataPlayers || []).map((p) => [String(p.id), clean(p.name, 60)]));
+  const players = Array.isArray(dossier?.players) ? dossier.players : [];
+
+  return (
+    players.find(
+      (p) =>
+        String(p?.site_player_id || '') === q ||
+        String(p?.steamid || '') === q ||
+        String(p?.player_id || '') === q
+    ) ||
+    players.find((p) => {
+      const siteName = p?.site_player_id ? siteNameMap.get(String(p.site_player_id)) || '' : '';
+      const allNames = [siteName, p?.display_name, ...(p?.names_seen || [])].filter(Boolean);
+      return allNames.some((n) => {
+        const nn = normMatchToken(n);
+        return nn && (nn === qNorm || (qNorm.length >= 3 && (nn.includes(qNorm) || qNorm.includes(nn))));
+      });
+    }) ||
+    null
+  );
+}
+
+function resolveDossierActorLabel(idOrSteam, playerLookup) {
+  if (!idOrSteam) return null;
+  const entry = playerLookup.get(String(idOrSteam));
+  return entry ? `${entry.displayName} (${entry.playerId})` : String(idOrSteam);
+}
+
+function queryMatchDossierSection(dossier, args = {}, dataPlayers = []) {
+  if (!dossier) return { error: 'فایل match.json برای این دمو یافت نشد.' };
+  const section = String(args.section || 'overview').toLowerCase();
+  const lookup = buildDossierPlayerLookup(dossier, dataPlayers);
+
+  if (section === 'overview') {
+    const playersCompact = (dossier.players || []).map((p) => {
+      const info = lookup.get(String(p.steamid)) || {};
+      return {
+        player_id: p.player_id,
+        steamid: p.steamid,
+        site_player_id: p.site_player_id || null,
+        site_name: info.displayName || p.display_name,
+        demo_display_name: p.display_name,
+        names_seen: p.names_seen,
+        sides_seen: p.sides_seen,
+        identity_match_status: p.identity_match_status,
+        rounds_played_from_decoder: p.rounds_played_from_decoder,
+        match_aggregate_from_decoder: p.match_aggregate_from_decoder || null,
+      };
+    });
+    const roundsSummary = (dossier.rounds || []).map((r) => ({
+      round_number: r.round_number,
+      duration_seconds_live: r.duration_seconds_live,
+      result: r.result,
+      economy_by_side: r.economy_by_side,
+      kill_count: (r.timeline || []).filter((e) => e.type === 'kill').length,
+      bomb_events: (r.timeline || []).filter((e) => e.type === 'bomb').map((e) => ({
+        event: e.event,
+        bombsite: e.bombsite,
+        player: resolveDossierActorLabel(e.player_id, lookup),
+      })),
+    }));
+    return {
+      contract: dossier.contract,
+      contract_version: dossier.contract_version,
+      provenance: dossier.provenance,
+      match: dossier.match,
+      summary: dossier.summary,
+      teams: dossier.teams,
+      players: playersCompact,
+      rounds_summary: roundsSummary,
+      coverage: dossier.coverage,
+      raw_archive_reference: dossier.raw_archive_reference,
+    };
+  }
+
+  if (section === 'round') {
+    const rn = Math.round(num(args.roundNumber));
+    const roundObj = (dossier.rounds || []).find((r) => Number(r.round_number) === rn);
+    if (!roundObj) {
+      return { error: `راند شماره ${rn} در dossier یافت نشد.`, available_rounds: (dossier.rounds || []).map((r) => r.round_number) };
+    }
+    return {
+      contract_version: dossier.contract_version,
+      map_name: dossier.match?.map_name || null,
+      round: {
+        ...roundObj,
+        players: (roundObj.players || []).map((rp) => ({
+          ...rp,
+          resolved_name: (lookup.get(String(rp.steamid)) || {}).displayName || rp.name,
+        })),
+        timeline: (roundObj.timeline || []).slice(0, 120).map((ev) => ({
+          ...ev,
+          attacker_label: resolveDossierActorLabel(ev.attacker_id, lookup),
+          victim_label: resolveDossierActorLabel(ev.victim_id, lookup),
+          assister_label: resolveDossierActorLabel(ev.assister_id, lookup),
+          player_label: resolveDossierActorLabel(ev.player_id, lookup),
+        })),
+      },
+    };
+  }
+
+  if (section === 'player') {
+    const playerObj = matchDossierPlayer(dossier, args.playerQuery, dataPlayers);
+    if (!playerObj) {
+      return {
+        error: `بازیکن «${clean(args.playerQuery, 60)}» در این dossier یافت نشد.`,
+        available_players: Array.from(lookup.values()).filter((v, i, a) => a.findIndex((x) => x.steamid === v.steamid) === i),
+      };
+    }
+    const splitBySide = {
+      CT: { rounds: 0, kills: 0, deaths: 0, assists: 0, damage_dealt: 0, opening_kills: 0, opening_deaths: 0, headshot_kills: 0 },
+      T: { rounds: 0, kills: 0, deaths: 0, assists: 0, damage_dealt: 0, opening_kills: 0, opening_deaths: 0, headshot_kills: 0 },
+    };
+    const roundByNo = new Map((dossier.rounds || []).map((r) => [Number(r.round_number), r]));
+    (playerObj.rounds || []).forEach((pr) => {
+      const rMeta = roundByNo.get(Number(pr.round_number));
+      if (rMeta?.result?.is_knife_round) return;
+      if (pr.side !== 'CT' && pr.side !== 'T') return;
+      const bucket = splitBySide[pr.side];
+      const st = pr.stats || {};
+      bucket.rounds += 1;
+      bucket.kills += num(st.kills);
+      bucket.deaths += num(st.deaths);
+      bucket.assists += num(st.assists);
+      bucket.damage_dealt += num(st.damage_dealt);
+      bucket.opening_kills += num(st.opening_kills);
+      bucket.opening_deaths += num(st.opening_deaths);
+      bucket.headshot_kills += num(st.headshot_kills);
+    });
+
+    const killsByWeapon = {};
+    (dossier.event_timeline || []).forEach((ev) => {
+      if (ev?.type === 'kill' && ev.credits_player_kill_stat && ev.attacker_id === playerObj.player_id) {
+        const w = String(ev.weapon || 'unknown');
+        killsByWeapon[w] = (killsByWeapon[w] || 0) + 1;
+      }
+    });
+
+    return {
+      contract_version: dossier.contract_version,
+      map_name: dossier.match?.map_name || null,
+      team_score: dossier.match?.team_score || null,
+      player: {
+        player_id: playerObj.player_id,
+        steamid: playerObj.steamid,
+        site_player_id: playerObj.site_player_id || null,
+        resolved_name: (lookup.get(String(playerObj.steamid)) || {}).displayName || playerObj.display_name,
+        demo_display_name: playerObj.display_name,
+        names_seen: playerObj.names_seen,
+        sides_seen: playerObj.sides_seen,
+        rounds_played_from_decoder: playerObj.rounds_played_from_decoder,
+        match_aggregate_from_decoder: playerObj.match_aggregate_from_decoder,
+        side_split_excluding_knife: splitBySide,
+        credited_kills_by_weapon: killsByWeapon,
+        rounds: playerObj.rounds,
+      },
+    };
+  }
+
+  if (section === 'events') {
+    const evType = clean(args.eventType, 30).toLowerCase();
+    const rn = args.roundNumber != null ? Math.round(num(args.roundNumber)) : null;
+    const playerObj = args.playerQuery ? matchDossierPlayer(dossier, args.playerQuery, dataPlayers) : null;
+    const limit = Math.min(120, Math.max(1, Math.round(num(args.limit) || 60)));
+
+    let items = Array.isArray(dossier.event_timeline) ? dossier.event_timeline : [];
+    if (evType) items = items.filter((e) => String(e.type || '').toLowerCase() === evType);
+    if (rn != null && rn > 0) items = items.filter((e) => Number(e.round_number) === rn);
+    if (playerObj) {
+      items = items.filter(
+        (e) =>
+          e.attacker_id === playerObj.player_id ||
+          e.victim_id === playerObj.player_id ||
+          e.assister_id === playerObj.player_id ||
+          e.player_id === playerObj.player_id
+      );
+    }
+
+    return {
+      total_matched: items.length,
+      showing: Math.min(items.length, limit),
+      events: items.slice(0, limit).map((ev) => ({
+        ...ev,
+        attacker_label: resolveDossierActorLabel(ev.attacker_id, lookup),
+        victim_label: resolveDossierActorLabel(ev.victim_id, lookup),
+        assister_label: resolveDossierActorLabel(ev.assister_id, lookup),
+        player_label: resolveDossierActorLabel(ev.player_id, lookup),
+      })),
+    };
+  }
+
+  return { error: 'بخش درخواستی معتبر نیست (overview | round | player | events).' };
+}
+
+function queryRawArchiveSection(raw, dossier, args = {}) {
+  if (!raw) return { error: 'فایل raw.json برای این دمو یافت نشد.' };
+  const datasets = raw.demo?.datasets || {};
+  const eventsTables = raw.demo?.events?.tables || {};
+  const datasetName = clean(args.datasetName, 60);
+  const eventName = clean(args.eventName, 60);
+  const rn = args.roundNumber != null ? Math.round(num(args.roundNumber)) : null;
+  const playerQuery = String(args.playerQuery || '').trim().toLowerCase();
+  const limit = Math.min(120, Math.max(1, Math.round(num(args.limit) || 60)));
+
+  let provenanceMatch = null;
+  if (dossier?.raw_archive_reference) {
+    provenanceMatch = {
+      dossier_ref_file: dossier.raw_archive_reference.file_name,
+      dossier_ref_sha256: dossier.raw_archive_reference.sha256,
+      raw_source_files: raw.extraction?.source_files || [],
+    };
+  }
+
+  if (!datasetName && !eventName) {
+    return {
+      contract: raw.contract,
+      contract_version: raw.contract_version,
+      provenance_check: provenanceMatch,
+      dataset_categories: raw.demo?.dataset_categories || {},
+      dataset_counts: Object.fromEntries(
+        Object.entries(datasets).map(([k, v]) => [k, Array.isArray(v) ? v.length : typeof v])
+      ),
+      event_counts: raw.demo?.events?.counts || {},
+      snapshots_present: Boolean(raw.demo?.snapshots),
+      warnings: raw.extraction?.warnings || [],
+    };
+  }
+
+  let rows = null;
+  let sourceKind = '';
+  let sourceKey = '';
+  if (datasetName && Array.isArray(datasets[datasetName])) {
+    rows = datasets[datasetName];
+    sourceKind = 'dataset';
+    sourceKey = datasetName;
+  } else if (eventName && Array.isArray(eventsTables[eventName])) {
+    rows = eventsTables[eventName];
+    sourceKind = 'event_table';
+    sourceKey = eventName;
+  } else {
+    return {
+      error: `جدول «${datasetName || eventName}» در raw.json موجود نیست.`,
+      available_datasets: Object.keys(datasets),
+      available_event_tables: Object.keys(eventsTables),
+    };
+  }
+
+  let filtered = rows;
+  if (rn != null && rn > 0) {
+    const rounds = Array.isArray(datasets.rounds) ? [...datasets.rounds].sort((a, b) => num(a.round_num) - num(b.round_num)) : [];
+    const targetRound = rounds.find((r) => Number(r.round_num) === rn);
+    const nextRound = rounds.find((r) => Number(r.round_num) > rn);
+    const lo = targetRound ? num(targetRound.start_tick ?? targetRound.freeze_end_tick) : null;
+    const hi = nextRound ? num(nextRound.start_tick ?? nextRound.freeze_end_tick) : (targetRound ? num(targetRound.official_end_tick ?? targetRound.end_tick) : null);
+
+    filtered = filtered.filter((row) => {
+      if (row?.round_num != null) return Number(row.round_num) === rn;
+      const tick = row?.tick ?? row?.start_tick;
+      if (tick != null && lo != null && hi != null && hi >= lo) {
+        const t = num(tick);
+        return nextRound ? t >= lo && t < hi : t >= lo && t <= hi;
+      }
+      return false;
+    });
+  }
+
+  if (playerQuery) {
+    filtered = filtered.filter((row) => JSON.stringify(row).toLowerCase().includes(playerQuery));
+  }
+
+  return {
+    source_kind: sourceKind,
+    source_name: sourceKey,
+    provenance_check: provenanceMatch,
+    total_matched: filtered.length,
+    showing: Math.min(filtered.length, limit),
+    rows: filtered.slice(0, limit),
+  };
+}
+
+async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches) {
+  try {
+    const archives = await getDemoArchivesList(data);
+    if (!archives.length || !scopedMatches.length) return null;
+    const token = await getServiceAccessToken();
+    const scopedById = new Map(scopedMatches.map((m) => [String(m.id), m]));
+    const matchingArchives = archives
+      .filter((a) => a.siteMatchId && scopedById.has(String(a.siteMatchId)) && a.matchFileId)
+      .slice(-3);
+
+    if (!matchingArchives.length) return null;
+
+    const ctAgg = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, openKills: 0, openDeaths: 0 };
+    const tAgg = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, openKills: 0, openDeaths: 0 };
+    const extras = { openingKills: 0, tradeKills: 0, flashAssists: 0, clutchesWon: 0, kastSum: 0, kastCount: 0, k2: 0, k3: 0, k4: 0, k5: 0 };
+    const weaponKills = {};
+    let demosCount = 0;
+
+    for (const arch of matchingArchives) {
+      const dossier = await downloadDriveJsonFile(token, arch.matchFileId).catch(() => null);
+      if (!dossier) continue;
+      const playerObj = matchDossierPlayer(dossier, playerId, data.players) ||
+        matchDossierPlayer(dossier, data.players?.find((x) => String(x.id) === String(playerId))?.name, data.players);
+      if (!playerObj) continue;
+
+      demosCount += 1;
+      const agg = playerObj.match_aggregate_from_decoder || {};
+      extras.clutchesWon += Math.round(num(agg.clutches_won));
+      if (agg.kast != null) {
+        const kv = num(agg.kast);
+        extras.kastSum += kv <= 1 ? kv * 100 : kv;
+        extras.kastCount += 1;
+      }
+
+      const roundMeta = new Map((dossier.rounds || []).map((r) => [Number(r.round_number), r]));
+      (playerObj.rounds || []).forEach((pr) => {
+        if (roundMeta.get(Number(pr.round_number))?.result?.is_knife_round) return;
+        const st = pr.stats || {};
+        extras.openingKills += num(st.opening_kills);
+        extras.tradeKills += num(st.trade_kills);
+        extras.flashAssists += num(st.flash_assists);
+        extras.k2 += num(st['2k_rounds']);
+        extras.k3 += num(st['3k_rounds']);
+        extras.k4 += num(st['4k_rounds']);
+        extras.k5 += num(st['5k_rounds']);
+        const bucket = pr.side === 'CT' ? ctAgg : pr.side === 'T' ? tAgg : null;
+        if (bucket) {
+          bucket.rounds += 1;
+          bucket.kills += num(st.kills);
+          bucket.deaths += num(st.deaths);
+          bucket.assists += num(st.assists);
+          bucket.dmg += num(st.damage_dealt);
+          bucket.openKills += num(st.opening_kills);
+          bucket.openDeaths += num(st.opening_deaths);
+        }
+      });
+
+      (dossier.event_timeline || []).forEach((ev) => {
+        if (ev?.type === 'kill' && ev.credits_player_kill_stat && ev.attacker_id === playerObj.player_id) {
+          const w = String(ev.weapon || 'unknown');
+          weaponKills[w] = (weaponKills[w] || 0) + 1;
+        }
+      });
+    }
+
+    if (!demosCount) return null;
+    const topWeapons = Object.entries(weaponKills)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([weapon, kills]) => ({ weapon, kills }));
+
+    return {
+      demosAnalyzedCount: demosCount,
+      ctSide: {
+        ...ctAgg,
+        adr: ctAgg.rounds ? Math.round((ctAgg.dmg / ctAgg.rounds) * 10) / 10 : 0,
+        kd: ctAgg.deaths ? Math.round((ctAgg.kills / ctAgg.deaths) * 100) / 100 : ctAgg.kills,
+      },
+      tSide: {
+        ...tAgg,
+        adr: tAgg.rounds ? Math.round((tAgg.dmg / tAgg.rounds) * 10) / 10 : 0,
+        kd: tAgg.deaths ? Math.round((tAgg.kills / tAgg.deaths) * 100) / 100 : tAgg.kills,
+      },
+      openingKills: extras.openingKills,
+      tradeKills: extras.tradeKills,
+      flashAssists: extras.flashAssists,
+      clutchesWon: extras.clutchesWon,
+      avgKastPct: extras.kastCount ? Math.round(extras.kastSum / extras.kastCount) : null,
+      multikills: { k2: extras.k2, k3: extras.k3, k4: extras.k4, k5: extras.k5 },
+      topWeapons,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function parseSheetRows(values) {
@@ -1074,6 +3109,18 @@ async function ensureTabsAndSetup(token) {
     );
   }
 
+  const accHeader = tabValues.PlayerAccounts?.[0] || [];
+  if (accHeader.length && !accHeader.includes('mustChangePassword')) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('PlayerAccounts!E1')}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [['mustChangePassword']] }),
+      }
+    );
+  }
+
   const now = new Date().toISOString();
   const teamRows = parseSheetRows(tabValues.Teams);
   for (const defTeam of DEFAULT_TEAMS) {
@@ -1246,6 +3293,8 @@ async function getAppDataFromSheets(token) {
     medals = [...medals, ...missingMedals];
   }
 
+  const demoArchives = parseSheetRows(tabValues[SHEET_TABS.demoArchives]);
+
   return {
     players,
     teams: rawTeams.length ? rawTeams : DEFAULT_TEAMS,
@@ -1254,6 +3303,7 @@ async function getAppDataFromSheets(token) {
     matches,
     rounds,
     medals,
+    demoArchives,
     lobbyState,
   };
 }
@@ -1276,8 +3326,11 @@ function resolveAccountMutation({ targetPlayerId, existingAccount, usernameInput
   }
   validateUsernameFormat(username);
   let passwordHash = existingAccount?.passwordHash || '';
+  let mustChangePassword =
+    String(existingAccount?.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false';
   if (hasPassword) {
     passwordHash = hashPassword(passwordInput);
+    mustChangePassword = 'true';
   } else if (!passwordHash) {
     throw createError('برای ساخت حساب ورود بازیکن، رمز عبور (حداقل ۴ کاراکتر) وارد کنید.', 400);
   }
@@ -1288,6 +3341,7 @@ function resolveAccountMutation({ targetPlayerId, existingAccount, usernameInput
       username,
       passwordHash,
       updatedAt: new Date().toISOString(),
+      mustChangePassword,
     },
   };
 }
@@ -1299,7 +3353,7 @@ async function savePlayerToSheet(token, item) {
 
   const batch = await sheetsFetch(
     token,
-    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:D')}`
+    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:E')}`
   );
   const rows = batch.valueRanges?.[0]?.values || [];
   const rawAccRows = batch.valueRanges?.[1]?.values || [];
@@ -1418,22 +3472,22 @@ async function applyPlayerAccountSheetMutation(token, rawAccRows, targetPlayerId
       const rowNum = accRowIndex + 1;
       await sheetsFetch(
         token,
-        `/values/${encodeURIComponent(`PlayerAccounts!A${rowNum}:D${rowNum}`)}?valueInputOption=RAW`,
+        `/values/${encodeURIComponent(`PlayerAccounts!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`,
         {
           method: 'PUT',
           body: JSON.stringify({
-            values: [[r.playerId, r.username, r.passwordHash, r.updatedAt]],
+            values: [[r.playerId, r.username, r.passwordHash, r.updatedAt, r.mustChangePassword || 'false']],
           }),
         }
       );
     } else {
       await sheetsFetch(
         token,
-        `/values/${encodeURIComponent('PlayerAccounts!A:D')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        `/values/${encodeURIComponent('PlayerAccounts!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
         {
           method: 'POST',
           body: JSON.stringify({
-            values: [[r.playerId, r.username, r.passwordHash, r.updatedAt]],
+            values: [[r.playerId, r.username, r.passwordHash, r.updatedAt, r.mustChangePassword || 'false']],
           }),
         }
       );
@@ -1447,7 +3501,7 @@ async function savePlayerAccountToSheet(token, item) {
 
   const batch = await sheetsFetch(
     token,
-    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:D')}`
+    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:E')}`
   );
   const playerRows = batch.valueRanges?.[0]?.values || [];
   const rawAccRows = batch.valueRanges?.[1]?.values || [];
@@ -1644,7 +3698,7 @@ async function saveCategoryToSheet(token, item) {
   );
 }
 
-async function saveMatchToSheet(token, m) {
+async function saveMatchToSheet(token, m, driveToken = '') {
   const isEdit = Boolean(m.id);
   const id = isEdit ? clean(m.id, 80) : uid();
   const t1 = clean(m.team1Id, 80);
@@ -1686,6 +3740,21 @@ async function saveMatchToSheet(token, m) {
     if (foundRowIndex < 0) {
       throw createError('مسابقه مورد نظر برای ویرایش پیدا نشد.', 404);
     }
+
+    const preparedDemo = m.demoJobId
+      ? await prepareAndUploadDemoArchive({
+          token,
+          driveToken,
+          matchId: id,
+          matchInput: m,
+          score1,
+          score2,
+          t1,
+          t2,
+          matchDate,
+        })
+      : null;
+
     const prevCategoryId = String(rows[foundRowIndex][14] || '');
     const createdAt = rows[foundRowIndex][13] || now;
     const rowNum = foundRowIndex + 1;
@@ -1768,8 +3837,26 @@ async function saveMatchToSheet(token, m) {
     if (categoryId) medalScopes.push({ scope: 'weekly', refId: categoryId });
     if (prevCategoryId && prevCategoryId !== categoryId) medalScopes.push({ scope: 'weekly', refId: prevCategoryId });
     await syncScopesToMedalsSheet(token, medalScopes);
+    if (preparedDemo) {
+      await commitDemoArchiveRecord({ token, prepared: preparedDemo });
+    }
     return;
   }
+
+  // Upload demo JSON files to Google Drive BEFORE appending match rows so auth/quota errors never leave duplicate/orphan match records in Sheets.
+  const preparedDemo = m.demoJobId
+    ? await prepareAndUploadDemoArchive({
+        token,
+        driveToken,
+        matchId: id,
+        matchInput: m,
+        score1,
+        score2,
+        t1,
+        t2,
+        matchDate,
+      })
+    : null;
 
   await sheetsFetch(
     token,
@@ -1815,6 +3902,10 @@ async function saveMatchToSheet(token, m) {
   const medalScopes = [{ scope: 'match', refId: id }];
   if (categoryId) medalScopes.push({ scope: 'weekly', refId: categoryId });
   await syncScopesToMedalsSheet(token, medalScopes);
+
+  if (preparedDemo) {
+    await commitDemoArchiveRecord({ token, prepared: preparedDemo });
+  }
 }
 
 async function deleteFromSheet(token, key, targetId) {
@@ -1922,6 +4013,36 @@ async function deleteFromSheet(token, key, targetId) {
       const medalScopes = [{ scope: 'match', refId: targetId }];
       if (deletedMatchCategoryId) medalScopes.push({ scope: 'weekly', refId: deletedMatchCategoryId });
       await syncScopesToMedalsSheet(token, medalScopes);
+    }
+    if (sheetMap.has(SHEET_TABS.demoArchives)) {
+      const daSheetId = sheetMap.get(SHEET_TABS.demoArchives);
+      const daRes = await sheetsFetch(token, `/values/${encodeURIComponent('DemoArchives!A:I')}`);
+      const daRows = daRes.values || [];
+      const daIndices = [];
+      for (let i = 1; i < daRows.length; i++) {
+        if (String(daRows[i][8] || '') === String(targetId)) {
+          daIndices.push(i);
+        }
+      }
+      if (daIndices.length) {
+        await sheetsFetch(token, ':batchUpdate', {
+          method: 'POST',
+          body: JSON.stringify({
+            requests: daIndices
+              .sort((a, b) => b - a)
+              .map((rowIndex) => ({
+                deleteDimension: {
+                  range: {
+                    sheetId: daSheetId,
+                    dimension: 'ROWS',
+                    startIndex: rowIndex,
+                    endIndex: rowIndex + 1,
+                  },
+                },
+              })),
+          }),
+        });
+      }
     }
   }
 
@@ -2045,6 +4166,8 @@ const memoryStore = {
   matches: [],
   rounds: [],
   medals: [],
+  demoArchives: [],
+  localDemoFiles: new Map(),
   lobby: createInitialLobby(),
 };
 
@@ -2075,6 +4198,7 @@ function getMemoryAppData() {
     matches: memoryStore.matches,
     rounds: memoryStore.rounds,
     medals: memoryStore.medals,
+    demoArchives: memoryStore.demoArchives,
     lobbyState: publicLobby(memoryStore.lobby),
   };
 }
@@ -2279,6 +4403,7 @@ function saveMatchInMemory(m) {
   if (categoryId) medalScopes.push({ scope: 'weekly', refId: categoryId });
   if (prevCategoryId && prevCategoryId !== categoryId) medalScopes.push({ scope: 'weekly', refId: prevCategoryId });
   syncMedalsInMemory(medalScopes);
+  return id;
 }
 
 // --- Express routes ---
@@ -2299,6 +4424,22 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get(['/', '/Index.html', '/index.html'], (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'Index.html'));
+});
+
+app.get('/api/firebase-config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
+    const cfg = JSON.parse(raw);
+    res.json({
+      ...cfg,
+      driveAuthRequired: Boolean(getServiceAccountCreds()),
+    });
+  } catch {
+    res.json({
+      driveAuthRequired: Boolean(getServiceAccountCreds()),
+    });
+  }
 });
 
 app.get('/api/data', async (req, res, next) => {
@@ -2327,6 +4468,13 @@ app.post('/api/save', async (req, res, next) => {
     requireAdmin(payload.pin);
     const type = payload.type;
     const item = payload.item || {};
+    const driveToken = cleanUserDriveToken(
+      req.headers['x-google-drive-token'] ||
+      item?.driveAccessToken ||
+      payload?.driveAccessToken ||
+      item?.driveToken ||
+      payload?.driveToken
+    );
     if (!['players', 'playerAccount', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
       throw createError('نوع اطلاعات نامعتبر است.', 400);
     }
@@ -2368,7 +4516,7 @@ app.post('/api/save', async (req, res, next) => {
           }
         );
       } else if (type === 'matches') {
-        await saveMatchToSheet(token, item);
+        await saveMatchToSheet(token, item, driveToken);
       }
       invalidateAiCache();
       res.json(await getAppDataFromSheets(token));
@@ -2393,7 +4541,19 @@ app.post('/api/save', async (req, res, next) => {
           createdAt: new Date().toISOString(),
         });
       } else if (type === 'matches') {
-        saveMatchInMemory(item);
+        const savedMatchId = saveMatchInMemory(item);
+        if (item.demoJobId) {
+          await finalizeDemoJobForMatch({
+            token: null,
+            matchId: savedMatchId,
+            matchInput: item,
+            score1: num(item.score1),
+            score2: num(item.score2),
+            t1: clean(item.team1Id, 80),
+            t2: clean(item.team2Id, 80),
+            matchDate: new Date(item.date || Date.now()).toISOString(),
+          });
+        }
       }
       invalidateAiCache();
       res.json(getMemoryAppData());
@@ -2433,6 +4593,9 @@ app.post('/api/delete', async (req, res, next) => {
         const scopes = [{ scope: 'match', refId: payload.id }];
         if (deletedMatch?.categoryId) scopes.push({ scope: 'weekly', refId: deletedMatch.categoryId });
         syncMedalsInMemory(scopes);
+        memoryStore.demoArchives = memoryStore.demoArchives.filter(
+          (da) => String(da.siteMatchId) !== String(payload.id)
+        );
       }
       if (key === 'players') {
         memoryStore.medals = memoryStore.medals.filter((m) => String(m.playerId) !== String(payload.id));
@@ -2661,6 +4824,255 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
   }
 });
 
+app.post('/api/demo/upload-init', async (req, res, next) => {
+  try {
+    await cleanupExpiredDemoJobs();
+    const payload = req.body || {};
+    requireAdmin(payload.pin);
+
+    const { isCompressed, safeDemFileName, uploadFileName } = sanitizeDemoUploadName(payload.fileName);
+    const fileSize = Number(payload.fileSize || 0);
+    const totalChunks = Number(payload.totalChunks || 0);
+
+    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > DEMO_MAX_BYTES) {
+      throw createError('حجم فایل دمو باید بین ۱ بایت تا ۶۰۰ مگابایت باشد.', 400);
+    }
+    const expectedChunks = Math.ceil(fileSize / DEMO_CHUNK_BYTES);
+    if (!Number.isInteger(totalChunks) || totalChunks !== expectedChunks || totalChunks > 200) {
+      throw createError('تعداد تکه‌های آپلود دمو معتبر نیست.', 400);
+    }
+
+    const jobId = uid();
+    const dir = path.join(DEMO_TEMP_ROOT, jobId);
+    const uploadPath = path.join(dir, uploadFileName);
+    const demPath = path.join(dir, safeDemFileName);
+    const outDir = path.join(dir, 'out');
+    await fs.promises.mkdir(outDir, { recursive: true });
+    await fs.promises.writeFile(uploadPath, Buffer.alloc(0));
+
+    const now = Date.now();
+    const job = {
+      id: jobId,
+      dir,
+      uploadPath,
+      demPath,
+      outDir,
+      isCompressed,
+      sourceFileName: safeDemFileName,
+      fileSize,
+      totalChunks,
+      receivedChunks: 0,
+      receivedBytes: 0,
+      status: 'uploading',
+      aborted: false,
+      childProcess: null,
+      chunkLock: Promise.resolve(),
+      preview: null,
+      error: '',
+      progress: {
+        stage: 'uploading',
+        stagePct: 0,
+        overallPct: 0,
+        detail: 'آماده دریافت تکه‌های فایل دمو...',
+        stages: { uploading: 0 },
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+    demoJobs.set(jobId, job);
+    await persistDemoJobMeta(job);
+
+    res.json({
+      jobId,
+      chunkBytes: DEMO_CHUNK_BYTES,
+      totalChunks,
+      isCompressed,
+      progress: job.progress,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post(
+  '/api/demo/upload-chunk',
+  express.raw({ type: 'application/octet-stream', limit: '6mb' }),
+  async (req, res, next) => {
+    try {
+      requireAdmin(req.headers['x-admin-pin']);
+      const jobId = validateDemoJobId(req.headers['x-demo-job-id']);
+      const chunkIndex = Number(req.headers['x-chunk-index']);
+      const job = await getOrRestoreDemoJob(jobId);
+      if (!job) {
+        throw createError('نشست آپلود دمو یافت نشد یا منقضی شده است.', 404);
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0 || req.body.length > DEMO_CHUNK_BYTES + 4096) {
+        throw createError('محتوای تکه دمو نامعتبر است.', 400);
+      }
+
+      const writeChunk = async () => {
+        if (job.aborted) {
+          throw createError('آپلود فایل دمو لغو شده است.', 499);
+        }
+        if (job.status !== 'uploading') {
+          throw createError('این فایل دمو در حال آپلود نیست.', 400);
+        }
+        if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= job.totalChunks) {
+          throw createError('شماره تکه آپلود دمو نامعتبر است.', 400);
+        }
+        // Idempotent retry handling for mobile/Chrome network drops
+        if (chunkIndex < job.receivedChunks) {
+          job.updatedAt = Date.now();
+          return;
+        }
+        if (chunkIndex !== job.receivedChunks) {
+          throw createError('ترتیب تکه‌های آپلود دمو نامعتبر است.', 400);
+        }
+        if (job.receivedBytes + req.body.length > DEMO_MAX_BYTES) {
+          throw createError('مجموع حجم فایل از حد مجاز بیشتر است.', 413);
+        }
+
+        await fs.promises.appendFile(job.uploadPath, req.body);
+        job.receivedChunks += 1;
+        job.receivedBytes += req.body.length;
+        const uploadPct = Math.round((job.receivedChunks / job.totalChunks) * 100);
+        updateJobProgress(job, {
+          stage: 'uploading',
+          stagePct: uploadPct,
+          detail: `آپلود بخش ${job.receivedChunks} از ${job.totalChunks}`,
+        });
+        if (job.receivedChunks === job.totalChunks || job.receivedChunks % 4 === 0) {
+          await persistDemoJobMeta(job);
+        }
+      };
+
+      const run = (job.chunkLock || Promise.resolve()).then(writeChunk);
+      job.chunkLock = run.catch(() => {});
+      await run;
+
+      res.json({
+        ok: true,
+        receivedChunks: job.receivedChunks,
+        totalChunks: job.totalChunks,
+        receivedBytes: job.receivedBytes,
+        progress: job.progress,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post('/api/demo/extract', async (req, res, next) => {
+  try {
+    const payload = req.body || {};
+    requireAdmin(payload.pin);
+    const jobId = validateDemoJobId(payload.jobId);
+    const job = await getOrRestoreDemoJob(jobId);
+    if (!job) {
+      throw createError('پرونده دمو یافت نشد یا منقضی شده است.', 404);
+    }
+    if (job.status === 'uploading') {
+      if (job.receivedChunks !== job.totalChunks) {
+        throw createError('آپلود فایل دمو هنوز کامل نشده است.', 400);
+      }
+      job.status = 'processing';
+      updateJobProgress(job, {
+        stage: job.isCompressed ? 'decompressing' : 'decoding',
+        stagePct: 0,
+        detail: job.isCompressed
+          ? 'شروع استخراج فایل .dem از آرشیو .bz2...'
+          : 'شروع دیکدینگ فایل دمو توسط پردازشگر...',
+      });
+      await persistDemoJobMeta(job);
+      void processDemoJobInBackground(job);
+    }
+
+    res.json({
+      ok: true,
+      jobId: job.id,
+      status: job.status,
+      isCompressed: job.isCompressed,
+      progress: job.progress,
+      preview: job.status === 'ready' ? job.preview : null,
+      error: job.status === 'error' ? job.error : '',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/demo/status/:jobId', async (req, res, next) => {
+  try {
+    requireAdmin(req.headers['x-admin-pin']);
+    const jobId = validateDemoJobId(req.params.jobId);
+    const job = await getOrRestoreDemoJob(jobId);
+    if (!job) {
+      throw createError('پرونده دمو یافت نشد یا منقضی شده است.', 404);
+    }
+    if (job.status === 'processing' || job.status === 'ready') {
+      job.updatedAt = Date.now();
+    }
+    res.json({
+      ok: true,
+      jobId: job.id,
+      status: job.status,
+      isCompressed: job.isCompressed,
+      progress: job.progress,
+      preview: job.status === 'ready' ? job.preview : null,
+      error: job.status === 'error' ? job.error : '',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/demo/cached', async (req, res, next) => {
+  try {
+    requireAdmin(req.headers['x-admin-pin']);
+    await cleanupExpiredDemoJobs();
+    const job = await findLatestReadyDemoJob();
+    if (!job) {
+      return res.json({ ok: true, job: null });
+    }
+    res.json({
+      ok: true,
+      job: {
+        jobId: job.id,
+        status: job.status,
+        isCompressed: Boolean(job.isCompressed),
+        sourceFileName: job.sourceFileName || '',
+        fileSize: Number(job.fileSize || 0),
+        progress: job.progress || null,
+        preview: job.status === 'ready' ? (job.preview || null) : null,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/demo/discard', async (req, res, next) => {
+  try {
+    const payload = req.body || {};
+    requireAdmin(payload.pin);
+    const jobId = validateDemoJobId(payload.jobId);
+    const job = await getOrRestoreDemoJob(jobId);
+    const targetDir = job?.dir || path.join(DEMO_TEMP_ROOT, jobId);
+    if (job) {
+      job.aborted = true;
+      if (job.childProcess && !job.childProcess.killed) {
+        try { job.childProcess.kill('SIGKILL'); } catch {}
+      }
+      demoJobs.delete(jobId);
+    }
+    await fs.promises.rm(targetDir, { recursive: true, force: true }).catch(() => {});
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 const aiCache = new Map();
 const aiInFlight = new Map();
 const aiRateBuckets = new Map();
@@ -2676,6 +5088,7 @@ function invalidateAiCache() {
   aiCache.clear();
   appDataSnapshot = null;
   appDataSnapshotAt = 0;
+  invalidateDemoCaches();
 }
 
 function checkAiRateLimit(req) {
@@ -2922,8 +5335,56 @@ async function loadPlayerAccountsForAuth() {
     await ensureTabsAndSetup(token);
     sheetsBootstrapped = true;
   }
-  const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:D')}`);
+  const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:E')}`);
   return parseSheetRows(res.values || []);
+}
+
+async function persistPlayerPasswordUpdate({ playerId, currentPassword, newPassword }) {
+  const cleanPid = String(playerId || '');
+  const accounts = await loadPlayerAccountsForAuth();
+  const matched = (accounts || []).find((a) => String(a.playerId) === cleanPid);
+  if (!matched) {
+    throw createError('حساب کاربری بازیکن یافت نشد.', 404);
+  }
+  const mustChange = String(matched.mustChangePassword || '').toLowerCase() === 'true';
+  if (!mustChange) {
+    if (!currentPassword || !verifyPassword(currentPassword, matched.passwordHash)) {
+      throw createError('رمز عبور فعلی اشتباه است.', 400);
+    }
+  } else if (currentPassword && !verifyPassword(currentPassword, matched.passwordHash)) {
+    throw createError('رمز عبور فعلی اشتباه است.', 400);
+  }
+  if (verifyPassword(newPassword, matched.passwordHash)) {
+    throw createError('رمز عبور جدید نمی‌تواند با رمز فعلی یکسان باشد.', 400);
+  }
+
+  const nextHash = hashPassword(newPassword);
+  const now = new Date().toISOString();
+  const updatedRecord = {
+    playerId: cleanPid,
+    username: matched.username,
+    passwordHash: nextHash,
+    updatedAt: now,
+    mustChangePassword: 'false',
+  };
+
+  const token = await getServiceAccessToken();
+  if (token) {
+    if (!sheetsBootstrapped) {
+      await ensureTabsAndSetup(token);
+      sheetsBootstrapped = true;
+    }
+    const rawRes = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:E')}`);
+    await applyPlayerAccountSheetMutation(token, rawRes.values || [], cleanPid, {
+      action: 'upsert',
+      record: updatedRecord,
+    });
+  } else {
+    const idx = memoryStore.playerAccounts.findIndex((a) => String(a.playerId) === cleanPid);
+    if (idx >= 0) memoryStore.playerAccounts[idx] = updatedRecord;
+    else memoryStore.playerAccounts.push(updatedRecord);
+  }
+  return updatedRecord;
 }
 
 async function requirePlayerAuth(req) {
@@ -2933,14 +5394,20 @@ async function requirePlayerAuth(req) {
   if (!playerId) {
     throw createError('برای دسترسی به بخش‌های هوش مصنوعی، ابتدا وارد حساب کاربری بازیکن خود شوید.', 401);
   }
-  const data = await loadCurrentAppData();
+  const [data, accounts] = await Promise.all([
+    loadCurrentAppData(),
+    loadPlayerAccountsForAuth(),
+  ]);
   const player = (data.players || []).find((p) => String(p.id) === String(playerId) && p.hasAccount);
   if (!player) {
     throw createError('نشست کاربری معتبر نیست یا حساب بازیکن غیرفعال شده است؛ لطفاً دوباره وارد شوید.', 401);
   }
+  const acc = (accounts || []).find((a) => String(a.playerId) === String(playerId)) || null;
+  const mustChangePassword = String(acc?.mustChangePassword || '').toLowerCase() === 'true';
   return {
     player,
     data,
+    mustChangePassword,
   };
 }
 
@@ -2969,6 +5436,7 @@ app.post('/api/player/login', async (req, res, next) => {
       throw createError('حساب کاربری این بازیکن یافت نشد.', 401);
     }
 
+    const mustChangePassword = String(matched.mustChangePassword || '').toLowerCase() === 'true';
     const token = signPlayerToken(player.id);
     res.json({
       token,
@@ -2978,6 +5446,7 @@ app.post('/api/player/login', async (req, res, next) => {
         teamId: String(player.teamId || ''),
         image: String(player.image || ''),
         username: matched.username,
+        mustChangePassword,
       },
     });
   } catch (err) {
@@ -2995,6 +5464,46 @@ app.get('/api/player/me', async (req, res, next) => {
         teamId: String(auth.player.teamId || ''),
         image: String(auth.player.image || ''),
         username: auth.player.username || '',
+        mustChangePassword: Boolean(auth.mustChangePassword),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/change-password', async (req, res, next) => {
+  try {
+    checkAuthRateLimit(req);
+    const auth = await requirePlayerAuth(req);
+    const currentPassword = String(req.body?.currentPassword ?? '');
+    const newPassword = String(req.body?.newPassword ?? '');
+    const confirmPassword = String(req.body?.confirmPassword ?? '');
+
+    if (!newPassword || newPassword.length < 4 || newPassword.length > 128) {
+      throw createError('رمز عبور جدید باید بین ۴ تا ۱۲۸ کاراکتر باشد.', 400);
+    }
+    if (newPassword !== confirmPassword) {
+      throw createError('تکرار رمز عبور جدید با رمز عبور جدید مطابقت ندارد.', 400);
+    }
+
+    await persistPlayerPasswordUpdate({
+      playerId: auth.player.id,
+      currentPassword,
+      newPassword,
+    });
+
+    const token = signPlayerToken(auth.player.id);
+    res.json({
+      ok: true,
+      token,
+      player: {
+        id: String(auth.player.id),
+        name: clean(auth.player.name, 60),
+        teamId: String(auth.player.teamId || ''),
+        image: String(auth.player.image || ''),
+        username: auth.player.username || '',
+        mustChangePassword: false,
       },
     });
   } catch (err) {
@@ -3005,6 +5514,9 @@ app.get('/api/player/me', async (req, res, next) => {
 app.post('/api/ai/player-analysis', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+    }
     checkAiRateLimit(req);
     const payload = req.body || {};
     const playerId = clean(payload.playerId, 80);
@@ -3026,16 +5538,19 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
     const workPromise = (async () => {
       const data = auth.data || (await loadCurrentAppData());
       const profile = computePlayerTacticalProfile(data, playerId, categoryId, mapId);
+      const scopedMatches = (data.matches || []).filter((m) => matchMatchesScope(m, categoryId, mapId, data.maps));
+      const demoTacticalSummary = await extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches);
       const compactProfile = {
         ...profile,
         mapBreakdown: (profile.mapBreakdown || []).slice(0, 5),
         recentGames: (profile.recentGames || []).slice(-3),
+        ...(demoTacticalSummary ? { demoTacticalSummary } : {}),
       };
       const ai = getGeminiClient();
 
       const promptText = [
         'CS2 tactical coach analysis in concise, serious, quantitative Persian (فارسی رسمی و فنی CS2). No emojis or fluff.',
-        'Compare player metrics directly with lobbyAverages, assign best 5v5 primaryRole and secondaryRole, and keep each bullet crisp (8-14 words) with exact numbers.',
+        'Compare player metrics directly with lobbyAverages (and use demoTacticalSummary CT/T split, opening duels, trade kills, clutches, KAST, topWeapons when present), assign best 5v5 primaryRole and secondaryRole, and keep each bullet crisp (8-14 words) with exact numbers.',
         `Context: ${JSON.stringify(compactProfile)}`,
       ].join('\n');
 
@@ -3165,7 +5680,7 @@ function formatFaDateServer(dateStr) {
   }
 }
 
-function buildChatbotSiteContext(data, authPlayer) {
+function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
   const teams = Array.isArray(data.teams) ? data.teams : [];
   const maps = Array.isArray(data.maps) ? data.maps : [];
   const categories = Array.isArray(data.categories) ? data.categories : [];
@@ -3436,6 +5951,15 @@ function buildChatbotSiteContext(data, authPlayer) {
     playersCareer,
     matches: includedMatches,
     medals: compactMedals,
+    demoArchives: (Array.isArray(demoArchivesList) ? demoArchivesList : []).map((da) => ({
+      folderName: da.folderName,
+      siteMatchId: da.siteMatchId || '',
+      mapName: da.mapName || '',
+      scoreSummary: da.scoreSummary || '',
+      hasMatchDossier: Boolean(da.matchFileId),
+      hasRawArchive: Boolean(da.rawFileId),
+      createdAt: da.createdAt || '',
+    })),
     lobbyState: {
       draftMode: lobby.mode || '',
       draftStep: lobby.step || '',
@@ -3454,9 +5978,29 @@ function buildChatbotSiteContext(data, authPlayer) {
   };
 }
 
+function extractInteractionText(interaction) {
+  if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
+  }
+  const parts = [];
+  for (const step of interaction?.steps || []) {
+    if (step?.type === 'model_output' && Array.isArray(step.content)) {
+      for (const block of step.content) {
+        if (block?.type === 'text' && typeof block.text === 'string') {
+          parts.push(block.text);
+        }
+      }
+    }
+  }
+  return parts.join('\n').trim();
+}
+
 app.post('/api/ai/chat', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+    }
     checkAiRateLimit(req);
 
     const rawMessage = clean(req.body?.message, 500);
@@ -3474,7 +6018,8 @@ app.post('/api/ai/chat', async (req, res, next) => {
       .filter((item) => item.text);
 
     const data = auth.data || (await loadCurrentAppData());
-    const contextJson = JSON.stringify(buildChatbotSiteContext(data, auth.player));
+    const demoArchivesList = await getDemoArchivesList(data).catch(() => []);
+    const contextJson = JSON.stringify(buildChatbotSiteContext(data, auth.player, demoArchivesList));
 
     const systemInstruction = [
       'شما مربی تاکتیکی و تحلیلگر آماری رسمی وب‌اپ CS2 Lobby هستید.',
@@ -3483,21 +6028,22 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '۱. درک مفهومی و عدم وابستگی به املای دقیق:',
       '- به جای تطبیق خشک کلمه‌به‌کلمه، منظور و مفهوم پیام بازیکن را درک کنید (غلط املایی، فینگلیش، تلفظ فارسی، خلاصه‌نویسی یا اصطلاحات عامیانه CS2).',
       '- نگاشت رایج مپ‌ها: نوک / نیوک / ناک = Nuke | میراژ / مراژ = Mirage | داست / داست ۲ / داست تو / دست ۲ = Dust II | اینفرنو / انفرنو / اینفر = Inferno | آنوبیس / انوبیس = Anubis | انشنت / انشینت / اینشنت = Ancient | کش / کچ = Cache | اورپس / اورپاس = Overpass | ترین / ترن = Train | ورتیگو = Vertigo.',
-      '- نگاشت رایج آمار و اصطلاحات: کیل / کشتن / فرگ = kills (k) | دث / مرگ = deaths (d) | اسیست / پاس / کمک = assists (a) | هدشات / هد = hs / hsAvgPct | دمیج / آسیب = damage (dmg) | دمیج راند / ای‌دی‌آر = adr / adrAvg | فلش / کور کردن دشمن = ef | یوتیلیتی / نید / نارنجک = ud | امتیاز / نمره / ریتینگ = rating / avgRating | ستاره / ام‌وی‌پی = mvp | وین ریت / نرخ برد = winRatePct.',
+      '- نگاشت رایج آمار و اصطلاحات: کیل / کشتن / فرگ = kills (k) | دث / مرگ = deaths (d) | اسیست / پاس / کمک = assists (a) | هدشات / هد = hs / hsAvgPct | دمیج / آسیب = damage (dmg) | دمیج راند / ای‌دی‌آر = adr / adrAvg | فلش / کور کردن دشمن = ef | یوتیلیتی / نید / نارنجک = ud | امتیاز / نمره / ریتینگ = rating / avgRating | ستاره / ام‌وی‌پی = mvp | وین ریت / نرخ برد = winRatePct | اپنینگ / کیل اول = opening_kills | ترید = trade_kills | کلاچ = clutches_won.',
       '- نام بازیکن‌ها، تیم‌ها (فرتنگ / Fartang، بهاره / Bahare) و هفته‌ها/دسته‌ها را حتی با نوشتار ناقص یا فارسی/انگلیسی به‌صورت مفهومی با داده‌های سایت تطبیق دهید.',
       '',
-      '۲. مدیریت ابهام و شفاف‌سازی تعاملی (Clarification):',
-      '- اگر مفهوم سؤال گنگ، مبهم یا چندپهلو بود (مثلاً: «تو اون بازی چطور بودم؟» بدون مشخص‌کردن بازی، یا نامی که به بیش از یک بازیکن/مسابقه/هفته اشاره دارد، یا مشخص نیست آمار شخصی می‌خواهد یا آمار کلی/تیمی یک مپ، یا یک واژهٔ نامشخص شبیه چند مورد واقعی در داده‌هاست):',
-      '  • حدس کورکورانه نزنید و تا وقتی گزینه‌های محتمل واقعی در داده‌های سایت وجود دارند، نگویید «اطلاعات موجود نیست».',
-      '  • فیلد needsClarification را true بگذارید.',
-      '  • در reply خیلی کوتاه و محترمانه بپرسید منظورش دقیقاً کدام مورد است (مثلاً: «منظور شما دقیقاً کدام مورد بود؟ گزینه‌های زیر را تیک بزنید یا منظورتان را بنویسید:»).',
-      '  • در options بین ۲ تا ۵ گزینهٔ دقیق و کوتاه که **صرفاً از روی داده‌های واقعی موجود در JSON سایت** ساخته شده‌اند قرار دهید (هر گزینه با id یکتا، label فارسی خوانا، و value شفاف برای ادامهٔ گفتگو).',
-      '  • اگر انتخاب همزمان چند گزینه منطقی است (مثل مقایسهٔ چند بازی یا چند شاخص آماری) allowMultiple را true بگذارید، وگرنه false.',
-      '- توجه: وقتی کاربر به یک سؤال واضح (حتی با تلفظ فارسی مثل «تو نوک چند تا اسیست دادم؟») پاسخ می‌خواهد و منظور کاملاً روشن است، مستقیماً پاسخ بدهید و needsClarification را false و options را [] بگذارید.',
+      '۲. دسترسی به آرشیو دموهای Google Drive (پوشه demo-extractor) طبق مسترپرامپت:',
+      '- فهرست دموهای موجود در Google Drive در demoArchives آمده است. هر دمو شامل فایل مرجع *.match.json و فایل خام تکمیلی *.raw.json است.',
+      '- برای سؤالات جزئیات دمو (راند به راند، اقتصاد راند، اسلحه، عملکرد در CT در برابر T، اپنینگ دوئل، ترید کیل، فلش اسیست، کلاچ، مالتی‌کیل، رویدادهای بمب/نارنجک/اسموک/مولوتوف یا رفرنس تیک)، **حتماً ابتدا ابزار `read_match_dossier` (*.match.json) را صدا بزنید**.',
+      '- **فقط اگر** پاسخ دقیق در `*.match.json` موجود نبود (مثل مختصات کامل مسیر نارنجک در grenades، خرید آیتم در item_events، جدول خام shot/chat یا جداول عمومی events)، به عنوان پشتیبان ابزار `read_raw_archive` (*.raw.json) را فراخوانی کنید.',
+      '- قوانین مسترپرامپت دمو: (الف) `rounds_won_by_round_end_side` و `teams` با برچسب `side:CT`/`side:T` در طول بازی (بین دو نیمه و اورتایم) جابه‌جا می‌شوند؛ هرگز آمار CT/T خام را بدون تطبیق با راند/تیم یا `match.team_score` به اسم تیم ثابت فرتنگ/بهاره جمع نزنید. (ب) برای آمار کلی بازیکن در مچ از `match_aggregate_from_decoder` استفاده کنید و رویدادهای محیطی/خودکشی را با کیل اعتبارداده‌شده (`credits_player_kill_stat`) قاطی نکنید. (ج) `event_timeline` و `rounds[].timeline` کپی یکدیگرند؛ هرگز هر دو را با هم جمع نزنید. (د) مقدار `null`/ناموجود به معنای صفر نیست بلکه نامشخص است. (هـ) با استناد به راند و تیک پاسخ دهید و هرگز علت‌سازی تاییدنشده (مثل «باید می‌دید/می‌شنید») نسازید.',
       '',
-      '۳. قوانین قطعی وفاداری به داده (بدون توهم آماری):',
-      '- پاسخ‌ها و گزینه‌ها باید **صرفاً و منحصراً** بر اساس داده‌های JSON ارائه‌شده تولید شوند. به هیچ وجه عدد، تاریخ، بازی یا آمار ساختگی نسازید.',
-      '- اگر منظور کاربر شفاف است اما هیچ دادهٔ مرتبطی در JSON سایت ثبت نشده است (مثلاً مپی که هنوز بازی ندارد یا بازیکنی که در سایت نیست و شبیه هیچ مورد دیگری هم نیست)، needsClarification را false بگذارید و صریحاً بنویسید: «اطلاعات درخواستی در منابع ثبت‌شدهٔ سایت موجود نیست.»',
+      '۳. مدیریت ابهام و شفاف‌سازی تعاملی (Clarification):',
+      '- اگر مفهوم سؤال گنگ، مبهم یا چندپهلو بود (مثلاً «تو اون بازی چطور بودم؟» یا چند مچ دمو روی یک مپ داریم و مشخص نیست کدام)، `needsClarification` را true بگذارید و ۲ تا ۵ گزینه واقعی در `options` بدهید.',
+      '- وقتی منظور کاربر کاملاً روشن است (یا خودش جواب شفاف‌سازی را انتخاب کرده)، مستقیماً پاسخ دهید و needsClarification را false و options را [] بگذارید.',
+      '',
+      '۴. قوانین قطعی وفاداری به داده (بدون توهم آماری):',
+      '- پاسخ‌ها و گزینه‌ها باید **صرفاً و منحصراً** بر اساس داده‌های سایت و فایل‌های دمو (`*.match.json` / `*.raw.json`) تولید شوند.',
+      '- اگر منظور کاربر شفاف است اما هیچ دادهٔ مرتبطی نه در آمار سایت و نه در آرشیو دموها وجود ندارد، needsClarification را false بگذارید و صریحاً بنویسید: «اطلاعات درخواستی در منابع ثبت‌شدهٔ سایت و آرشیو دموها موجود نیست.»',
       '- لحن پاسخ: کوتاه، دقیق، آماری و جدی با لحن مربی‌گری تاکتیکی CS2 به زبان فارسی. بدون ایموجی و بدون حاشیه‌پردازی.',
     ].join('\n');
 
@@ -3506,9 +6052,156 @@ app.post('/api/ai/chat', async (req, res, next) => {
       : `بازیکن (${clean(auth.player.name, 60)}): ${rawMessage}`;
 
     const inputPrompt = [
-      `داده‌های رسمی سایت (تنها منبع مجاز پاسخ):\n${contextJson}`,
+      `داده‌های رسمی سایت (و فهرست دموهای demoArchives):\n${contextJson}`,
       `گفتگو:\n${conversationText}`,
     ].join('\n\n');
+
+    const chatTools = demoArchivesList.length
+      ? [
+          {
+            type: 'function',
+            name: 'list_demo_archives',
+            description: 'List all CS2 demo archive folders available in Google Drive demo-extractor/.',
+            parameters: {
+              type: 'object',
+              properties: {},
+            },
+          },
+          {
+            type: 'function',
+            name: 'read_match_dossier',
+            description:
+              'Primary source (*.match.json). Read normalized match dossier data for a demo folder: match overview, specific round timeline & economy, specific player stats/CT-T splits/weapons, or filtered timeline events.',
+            parameters: {
+              type: 'object',
+              properties: {
+                folderName: {
+                  type: 'string',
+                  description: 'Exact folderName or siteMatchId from demoArchives.',
+                },
+                section: {
+                  type: 'string',
+                  enum: ['overview', 'round', 'player', 'events'],
+                  description: 'Which section of *.match.json to inspect.',
+                },
+                roundNumber: {
+                  type: 'integer',
+                  description: 'Required when section is round; optional filter when section is events.',
+                },
+                playerQuery: {
+                  type: 'string',
+                  description: 'Player site ID, SteamID, or name when section is player or filtering events.',
+                },
+                eventType: {
+                  type: 'string',
+                  description: 'Optional filter for section=events: kill, damage, bomb, grenade, fire, smoke, blind.',
+                },
+                limit: {
+                  type: 'integer',
+                  description: 'Max timeline events to return when section is events (default 60, max 120).',
+                },
+              },
+              required: ['folderName', 'section'],
+            },
+          },
+          {
+            type: 'function',
+            name: 'read_raw_archive',
+            description:
+              'Fallback audit source (*.raw.json). Call ONLY if the requested fact is not present in *.match.json (e.g., item_events/buys, full grenade point clouds, raw generic events like round_mvp/player_ping, chat, or raw decoder columns).',
+            parameters: {
+              type: 'object',
+              properties: {
+                folderName: {
+                  type: 'string',
+                  description: 'Exact folderName or siteMatchId from demoArchives.',
+                },
+                datasetName: {
+                  type: 'string',
+                  description: 'Specialized Awpy dataset under raw.demo.datasets (e.g. item_events, grenades, shots, round_economy, chat, players, rounds, stats). Omit both datasetName and eventName to inspect inventory.',
+                },
+                eventName: {
+                  type: 'string',
+                  description: 'Generic event table under raw.demo.events.tables (e.g. round_mvp, item_purchase, player_ping).',
+                },
+                roundNumber: {
+                  type: 'integer',
+                  description: 'Optional round number filter.',
+                },
+                playerQuery: {
+                  type: 'string',
+                  description: 'Optional substring filter by SteamID or player name.',
+                },
+                limit: {
+                  type: 'integer',
+                  description: 'Max rows to return (default 60, max 120).',
+                },
+              },
+              required: ['folderName'],
+            },
+          },
+        ]
+      : [];
+
+    const executeChatTool = async (call) => {
+      const fnName = call?.name;
+      const args = call?.arguments && typeof call.arguments === 'object' ? call.arguments : {};
+      if (fnName === 'list_demo_archives') {
+        const list = await getDemoArchivesList(data);
+        return {
+          archives: list.map((da) => ({
+            folderName: da.folderName,
+            siteMatchId: da.siteMatchId,
+            mapName: da.mapName,
+            scoreSummary: da.scoreSummary,
+            hasMatchDossier: Boolean(da.matchFileId),
+            hasRawArchive: Boolean(da.rawFileId),
+          })),
+        };
+      }
+      if (fnName === 'read_match_dossier') {
+        const archive = await resolveDemoArchiveByFolder(data, args.folderName);
+        if (!archive) {
+          return {
+            error: `پوشه دمو «${clean(args.folderName, 80)}» یافت نشد.`,
+            available_folders: demoArchivesList.map((a) => a.folderName),
+          };
+        }
+        if (!archive.matchFileId) {
+          return { error: `فایل *.match.json در پوشه «${archive.folderName}» موجود نیست.` };
+        }
+        const token = await getServiceAccessToken();
+        const dossier = await downloadDriveJsonFile(token, archive.matchFileId);
+        return {
+          folderName: archive.folderName,
+          matchFileName: archive.matchFileName,
+          ...queryMatchDossierSection(dossier, args, data.players || []),
+        };
+      }
+      if (fnName === 'read_raw_archive') {
+        const archive = await resolveDemoArchiveByFolder(data, args.folderName);
+        if (!archive) {
+          return {
+            error: `پوشه دمو «${clean(args.folderName, 80)}» یافت نشد.`,
+            available_folders: demoArchivesList.map((a) => a.folderName),
+          };
+        }
+        if (!archive.rawFileId) {
+          return { error: `فایل *.raw.json در پوشه «${archive.folderName}» موجود نیست.` };
+        }
+        const token = await getServiceAccessToken();
+        const [raw, dossier] = await Promise.all([
+          downloadDriveJsonFile(token, archive.rawFileId),
+          archive.matchFileId ? downloadDriveJsonFile(token, archive.matchFileId).catch(() => null) : Promise.resolve(null),
+        ]);
+        return {
+          folderName: archive.folderName,
+          rawFileName: archive.rawFileName,
+          ...queryRawArchiveSection(raw, dossier, args),
+        };
+      }
+      return { error: `ابزار ناشناخته: ${fnName}` };
+    };
 
     const chatResponseSchema = {
       type: 'object',
@@ -3544,9 +6237,9 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
     const ai = getGeminiClient();
     const attempts = [
-      { model: 'gemini-3.5-flash-lite', timeoutMs: 9000, delayMs: 0, useLowThinking: false },
-      { model: 'gemini-4-hydrogen', timeoutMs: 10500, delayMs: 250, useLowThinking: true },
-      { model: 'gemini-3.5-flash-lite', timeoutMs: 10000, delayMs: 650, useLowThinking: false },
+      { model: 'gemini-3.5-flash-lite', timeoutMs: 14000, delayMs: 0, useLowThinking: false },
+      { model: 'gemini-4-hydrogen', timeoutMs: 16000, delayMs: 250, useLowThinking: true },
+      { model: 'gemini-3.5-flash-lite', timeoutMs: 15000, delayMs: 650, useLowThinking: false },
     ];
 
     let rawOutput = '';
@@ -3556,31 +6249,74 @@ app.post('/api/ai/chat', async (req, res, next) => {
         await new Promise((r) => setTimeout(r, att.delayMs));
       }
       try {
-        const reqPayload = {
-          model: att.model,
-          input: inputPrompt,
-          system_instruction: systemInstruction,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: chatResponseSchema,
-          },
-          store: false,
-        };
-        if (att.useLowThinking) {
-          reqPayload.generation_config = { thinking_level: 'low' };
+        let turnInput = chatTools.length
+          ? [{ type: 'user_input', content: [{ type: 'text', text: inputPrompt }] }]
+          : inputPrompt;
+
+        let finalInteractionText = '';
+        for (let hop = 0; hop < 4; hop++) {
+          const reqPayload = {
+            model: att.model,
+            input: turnInput,
+            system_instruction: systemInstruction,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: chatResponseSchema,
+            },
+            store: false,
+          };
+          if (chatTools.length) {
+            reqPayload.tools = chatTools;
+          }
+          if (att.useLowThinking) {
+            reqPayload.generation_config = { thinking_level: 'low' };
+          }
+
+          const interaction = await withTimeout(
+            ai.interactions.create(reqPayload),
+            att.timeoutMs,
+            'Gemini chat timed out'
+          );
+
+          const fnCalls = (interaction?.steps || []).filter((s) => s && s.type === 'function_call');
+          if (fnCalls.length > 0) {
+            const resultSteps = await Promise.all(
+              fnCalls.map(async (call) => {
+                let output;
+                try {
+                  output = await executeChatTool(call);
+                } catch (toolErr) {
+                  output = { error: toolErr?.message || 'خطا در خواندن فایل دمو' };
+                }
+                return {
+                  type: 'function_result',
+                  call_id: call.id,
+                  name: call.name,
+                  result: JSON.stringify(output),
+                };
+              })
+            );
+            const prevItems = Array.isArray(turnInput)
+              ? turnInput
+              : [{ type: 'user_input', content: [{ type: 'text', text: inputPrompt }] }];
+            turnInput = [...prevItems, ...(interaction.steps || []), ...resultSteps];
+            continue;
+          }
+
+          const text = extractInteractionText(interaction);
+          if (text) {
+            finalInteractionText = text;
+            break;
+          }
+          throw createError('پاسخ متنی از مدل دریافت نشد.', 502);
         }
-        const interaction = await withTimeout(
-          ai.interactions.create(reqPayload),
-          att.timeoutMs,
-          'Gemini chat timed out'
-        );
-        const text = typeof interaction?.output_text === 'string' ? interaction.output_text.trim() : '';
-        if (text) {
-          rawOutput = text;
+
+        if (finalInteractionText) {
+          rawOutput = finalInteractionText;
           break;
         }
-        throw createError('پاسخ متنی از مدل دریافت نشد.', 502);
+        throw createError('دستیار پس از بررسی فایل‌های دمو پاسخ نهایی تولید نکرد.', 502);
       } catch (err) {
         lastErr = err;
         if (!isRetryableGeminiError(err)) {
@@ -3600,7 +6336,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
     let allowMultiple = false;
 
     if (parsed && typeof parsed === 'object' && typeof parsed.reply === 'string') {
-      replyText = clean(parsed.reply, 1500);
+      replyText = clean(parsed.reply, 2000);
       if (parsed.needsClarification && Array.isArray(parsed.options)) {
         options = parsed.options
           .slice(0, 5)
@@ -3615,7 +6351,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       needsClarification = Boolean(parsed.needsClarification) && options.length > 0;
       allowMultiple = Boolean(parsed.allowMultiple);
     } else {
-      replyText = clean(rawOutput, 1500);
+      replyText = clean(rawOutput, 2000);
     }
 
     if (!replyText) {
@@ -3642,9 +6378,16 @@ app.use('/api', (req, res) => {
 
 app.use((err, req, res, next) => {
   const status = err.status || 400;
-  res.status(status).json({ error: err.message || 'خطای سرور' });
+  res.status(status).json({
+    error: err.message || 'خطای سرور',
+    ...(err.code ? { code: err.code } : {}),
+  });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
+const httpServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`CS2 Lobby server running at http://0.0.0.0:${PORT}`);
 });
+httpServer.requestTimeout = 60 * 60 * 1000;
+httpServer.timeout = 60 * 60 * 1000;
+httpServer.headersTimeout = 5 * 60 * 1000;
+httpServer.keepAliveTimeout = 120 * 1000;
