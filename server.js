@@ -1606,6 +1606,8 @@ function normalizeDemoMapName(rawMap) {
 
 function normMatchToken(str) {
   const s = String(str || '')
+    .replace(/\u064a/g, '\u06cc')
+    .replace(/\u0643/g, '\u06a9')
     .replace(/[Ξξ]/g, 'e').replace(/[Λλ]/g, 'a').replace(/[Øø]/g, 'o')
     .toLowerCase()
     .replace(/^\[[^\]]+\]\s*/, '')
@@ -1613,30 +1615,64 @@ function normMatchToken(str) {
   return s.replace(/[^a-z0-9\u0600-\u06ff]+/g, '').trim();
 }
 
+function splitNamePartsForMatch(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return [];
+  const out = [raw];
+  raw.split(/[\/|()\[\]\-]+/).forEach((seg) => {
+    const t = seg.trim();
+    if (t && !out.includes(t)) out.push(t);
+  });
+  return out;
+}
+
 function suggestSitePlayerId(names, sitePlayers) {
-  const candidates = (Array.isArray(names) ? names : [names]).map((x) => String(x || '').trim()).filter(Boolean);
+  const candidates = (Array.isArray(names) ? names : [names]).flatMap((x) => splitNamePartsForMatch(x)).filter(Boolean);
   if (!candidates.length || !Array.isArray(sitePlayers) || !sitePlayers.length) return '';
+
+  const siteTokensList = sitePlayers.map((p) => {
+    const parts = [
+      ...splitNamePartsForMatch(p?.name),
+      ...splitNamePartsForMatch(p?.username),
+    ];
+    const tokens = Array.from(new Set(parts.map(normMatchToken).filter(Boolean)));
+    return { id: String(p.id), tokens };
+  });
+
+  // Pass 1: exact normalized name match (full name, segment, or username)
   for (const name of candidates) {
     const nNorm = normMatchToken(name);
     if (!nNorm) continue;
-    const exact = sitePlayers.find((p) => normMatchToken(p.name) === nNorm || normMatchToken(p.username) === nNorm);
-    if (exact) return String(exact.id);
+    const exact = siteTokensList.find((sp) => sp.tokens.includes(nNorm));
+    if (exact) return exact.id;
   }
+
+  // Pass 2: best partial / stem overlap (at least 3 chars)
+  let bestId = '';
+  let bestLen = 0;
   for (const name of candidates) {
     const nNorm = normMatchToken(name);
     if (nNorm.length < 3) continue;
     const nNoDigits = nNorm.replace(/\d+$/, '');
-    const partial = sitePlayers.find((p) => {
-      const pNorm = normMatchToken(p.name);
-      const pNoDigits = pNorm.replace(/\d+$/, '');
-      return (
-        (pNorm.length >= 3 && (pNorm.includes(nNorm) || nNorm.includes(pNorm))) ||
-        (nNoDigits.length >= 3 && pNoDigits.length >= 3 && (pNoDigits.includes(nNoDigits) || nNoDigits.includes(pNoDigits)))
-      );
-    });
-    if (partial) return String(partial.id);
+    for (const sp of siteTokensList) {
+      for (const pNorm of sp.tokens) {
+        if (pNorm.length < 3) continue;
+        const pNoDigits = pNorm.replace(/\d+$/, '');
+        const matched =
+          pNorm.includes(nNorm) ||
+          nNorm.includes(pNorm) ||
+          (nNoDigits.length >= 3 && pNoDigits.length >= 3 && (pNoDigits.includes(nNoDigits) || nNoDigits.includes(pNoDigits)));
+        if (matched) {
+          const scoreLen = Math.min(nNorm.length, pNorm.length);
+          if (scoreLen > bestLen) {
+            bestLen = scoreLen;
+            bestId = sp.id;
+          }
+        }
+      }
+    }
   }
-  return '';
+  return bestId;
 }
 
 function buildMatchPreviewFromExtraction({
@@ -1666,19 +1702,16 @@ function buildMatchPreviewFromExtraction({
     (a, b) => num(a?.round_number) - num(b?.round_number)
   );
   const knifeRoundsSkipped = allRounds.filter((r) => Boolean(r?.result?.is_knife_round)).length;
-  let liveRounds = allRounds.filter((r) => {
+  const nonKnifeRounds = allRounds.filter((r) => {
     if (r?.result?.is_knife_round) return false;
     const ws = resolveRoundSide(r);
     if (ws) {
       r.result = r.result || {};
       r.result.winner_side = ws;
-      return true;
     }
-    return false;
+    return true;
   });
-  if (!liveRounds.length && allRounds.length) {
-    liveRounds = allRounds.filter((r) => !r?.result?.is_knife_round);
-  }
+  const liveRounds = nonKnifeRounds.filter((r) => Boolean(resolveRoundSide(r)));
 
   const group1Sids = new Set();
   const group2Sids = new Set();
@@ -1708,14 +1741,15 @@ function buildMatchPreviewFromExtraction({
   };
 
   // Pick the most complete early live round with both CT and T players as anchor
-  const roundsWithBoth = liveRounds.filter((r) => {
+  const roundsForGrouping = nonKnifeRounds.length ? nonKnifeRounds : allRounds;
+  const roundsWithBoth = roundsForGrouping.filter((r) => {
     const pairs = getRoundSidePairs(r);
     return pairs.some((x) => x.side === 'CT') && pairs.some((x) => x.side === 'T');
   });
   const anchorRound =
     roundsWithBoth.find((r) => getRoundSidePairs(r).length >= 6) ||
     roundsWithBoth[0] ||
-    liveRounds.find((r) => getRoundSidePairs(r).length > 0);
+    roundsForGrouping.find((r) => getRoundSidePairs(r).length > 0);
 
   if (anchorRound) {
     getRoundSidePairs(anchorRound).forEach(({ sid, side }) => {
@@ -1746,7 +1780,7 @@ function buildMatchPreviewFromExtraction({
   const roundWinners = [];
   let lastCtGroup = 1;
 
-  liveRounds.forEach((r, roundIdx) => {
+  nonKnifeRounds.forEach((r, roundIdx) => {
     const pairs = getRoundSidePairs(r);
     let sameScore = 0;
     let swapScore = 0;
@@ -1778,19 +1812,17 @@ function buildMatchPreviewFromExtraction({
       }
     });
 
-    const ws = resolveRoundSide(r) || r.result?.winner_side || (roundIdx % 2 === 0 ? 'CT' : 'T');
-    const winnerGroup = ws === 'CT' ? ctGroup : (ws === 'T' ? tGroup : 1);
-    if (winnerGroup === 1) group1Score += 1;
-    else group2Score += 1;
-    roundWinners.push(winnerGroup);
+    const ws = resolveRoundSide(r);
+    if (ws === 'CT' || ws === 'T') {
+      const winnerGroup = ws === 'CT' ? ctGroup : tGroup;
+      if (winnerGroup === 1) group1Score += 1;
+      else group2Score += 1;
+      roundWinners.push(winnerGroup);
+    }
   });
 
-  if (!liveRounds.length) {
-    const scoreObj = dossier?.summary?.score_by_side || dossier?.match?.rounds_won_by_round_end_side;
-    if (scoreObj && (num(scoreObj.CT) > 0 || num(scoreObj.T) > 0)) {
-      group1Score = Math.round(num(scoreObj.CT));
-      group2Score = Math.round(num(scoreObj.T));
-    } else if (Array.isArray(raw?.demo?.datasets?.rounds) && raw.demo.datasets.rounds.length) {
+  if (group1Score === 0 && group2Score === 0) {
+    if (Array.isArray(raw?.demo?.datasets?.rounds) && raw.demo.datasets.rounds.length) {
       raw.demo.datasets.rounds.forEach((rr, idx) => {
         if (rr?.is_knife_round) return;
         const wsRaw = String(rr?.winner_side || rr?.winner || '').trim().toUpperCase();
@@ -1803,11 +1835,25 @@ function buildMatchPreviewFromExtraction({
         roundWinners.push(wg);
       });
     }
+    if (group1Score === 0 && group2Score === 0) {
+      const scoreObj = dossier?.summary?.score_by_side || dossier?.match?.rounds_won_by_round_end_side;
+      if (scoreObj && (num(scoreObj.CT) > 0 || num(scoreObj.T) > 0)) {
+        const ctEndScore = Math.round(num(scoreObj.CT));
+        const tEndScore = Math.round(num(scoreObj.T));
+        if (lastCtGroup === 2) {
+          group1Score = tEndScore;
+          group2Score = ctEndScore;
+        } else {
+          group1Score = ctEndScore;
+          group2Score = tEndScore;
+        }
+      }
+    }
   }
 
   const timeline = Array.isArray(dossier?.event_timeline) ? dossier.event_timeline : [];
   const utilWeaponRe = /hegrenade|inferno|molotov|incgrenade|flashbang|smokegrenade|decoy/i;
-  const liveRoundNums = new Set(liveRounds.map((r) => Number(r.round_number)));
+  const liveRoundNums = new Set((nonKnifeRounds.length ? nonKnifeRounds : allRounds).filter((r) => !r?.result?.is_knife_round).map((r) => Number(r.round_number)));
   const tlFallbackBySid = new Map();
   const ensureTl = (sid) => {
     let entry = tlFallbackBySid.get(sid);
@@ -1954,7 +2000,8 @@ function buildMatchPreviewFromExtraction({
     return 0;
   };
 
-  const liveRoundsCount = liveRounds.length || Math.max(1, group1Score + group2Score);
+  const liveRoundsCount = Math.max(nonKnifeRounds.length, liveRounds.length, group1Score + group2Score, 1);
+  const preferAgg = knifeRoundsSkipped === 0;
   const players = (Array.isArray(dossier?.players) ? dossier.players : []).map((p) => {
     const sid = String(p?.steamid || '');
     const agg = p?.match_aggregate_from_decoder && typeof p.match_aggregate_from_decoder === 'object'
@@ -1983,24 +2030,36 @@ function buildMatchPreviewFromExtraction({
       rFlash += num(st.flash_assists);
     });
 
-    const kills = Math.round(pickPositive(liveRounds.length ? rKills : 0, agg.kills, rKills, tl.kills, rw.kills));
-    const deaths = Math.round(pickPositive(liveRounds.length ? rDeaths : 0, agg.deaths, rDeaths, tl.deaths, rw.deaths));
-    const assists = Math.round(pickPositive(liveRounds.length ? rAssists : 0, agg.assists, rAssists, tl.assists, rw.assists));
-    const headshots = Math.round(pickPositive(liveRounds.length ? rHs : 0, agg.headshots, agg.hs_kills, rHs, tl.headshots, rw.headshots));
+    const kills = Math.round(preferAgg
+      ? pickPositive(agg.kills, rKills, tl.kills, rw.kills)
+      : pickPositive(rKills, agg.kills, tl.kills, rw.kills));
+    const deaths = Math.round(preferAgg
+      ? pickPositive(agg.deaths, rDeaths, tl.deaths, rw.deaths)
+      : pickPositive(rDeaths, agg.deaths, tl.deaths, rw.deaths));
+    const assists = Math.round(preferAgg
+      ? pickPositive(agg.assists, rAssists, tl.assists, rw.assists)
+      : pickPositive(rAssists, agg.assists, tl.assists, rw.assists));
+    const headshots = Math.round(preferAgg
+      ? pickPositive(agg.headshots, agg.hs_kills, rHs, tl.headshots, rw.headshots)
+      : pickPositive(rHs, agg.headshots, agg.hs_kills, tl.headshots, rw.headshots));
     let hs = kills > 0 ? Math.min(100, Math.round((headshots / kills) * 100)) : 0;
     if (hs === 0 && agg.hs_percent != null && num(agg.hs_percent) > 0 && kills > 0) {
       const rawHs = num(agg.hs_percent);
       hs = Math.min(100, Math.round(rawHs <= 1 ? rawHs * 100 : rawHs));
     }
-    const damage = Math.round(pickPositive(liveRounds.length ? rDmg : 0, agg.dmg, agg.damage, agg.total_damage, rDmg, tl.dmg, rw.dmg));
+    const damage = Math.round(preferAgg
+      ? pickPositive(agg.dmg, agg.damage, agg.total_damage, rDmg, tl.dmg, rw.dmg)
+      : pickPositive(rDmg, agg.dmg, agg.damage, agg.total_damage, tl.dmg, rw.dmg));
     const aggAdr = num(agg.adr);
-    const adr = (liveRounds.length === 0 || damage === 0) && aggAdr > 0
-      ? Math.round(aggAdr * 10) / 10
-      : (liveRoundsCount > 0 && damage > 0
-          ? Math.round((damage / liveRoundsCount) * 10) / 10
-          : (aggAdr > 0 ? Math.round(aggAdr * 10) / 10 : 0));
-    const ef = Math.round(pickPositive(agg.enemies_flashed, agg.ef, tl.ef, rw.ef));
-    const ud = Math.round(pickPositive(agg.utility_damage, agg.ud, tl.ud, rw.ud));
+    const adr = liveRoundsCount > 0 && damage > 0
+      ? Math.round((damage / liveRoundsCount) * 10) / 10
+      : (aggAdr > 0 ? Math.round(aggAdr * 10) / 10 : 0);
+    const ef = Math.round(preferAgg
+      ? pickPositive(agg.enemies_flashed, agg.ef, tl.ef, rw.ef)
+      : pickPositive(tl.ef, rw.ef, agg.enemies_flashed, agg.ef));
+    const ud = Math.round(preferAgg
+      ? pickPositive(agg.utility_damage, agg.ud, tl.ud, rw.ud)
+      : pickPositive(tl.ud, rw.ud, agg.utility_damage, agg.ud));
     const mvp = Math.round(pickPositive(agg.mvps, agg.mvp, mvpFallbackBySid.get(sid)));
 
     const votes = groupVotes.get(sid);
@@ -2077,7 +2136,7 @@ function buildMatchPreviewFromExtraction({
     group1Score,
     group2Score,
     roundWinners,
-    totalRoundsRecorded: liveRounds.length,
+    totalRoundsRecorded: nonKnifeRounds.length || liveRounds.length || (group1Score + group2Score),
     knifeRoundsSkipped,
     players,
     reportSummary: {
@@ -2086,7 +2145,9 @@ function buildMatchPreviewFromExtraction({
       matchFileSizeBytes: matchFileSizeBytes || 0,
       rawFileSizeBytes: rawFileSizeBytes || dossier?.provenance?.raw_archive?.file_size_bytes || 0,
     },
-    warnings: Array.isArray(dossier?.coverage?.warnings) ? dossier.coverage.warnings.slice(0, 10) : [],
+    warnings: (Array.isArray(dossier?.coverage?.warnings) ? dossier.coverage.warnings : [])
+      .filter((w) => !/round boundaries reconstructed|warmup.*relaxed|warmup flag bypassed|parseEvents extra props/i.test(String(w || '')))
+      .slice(0, 10),
   };
 }
 
@@ -4657,13 +4718,12 @@ app.post('/api/save', async (req, res, next) => {
     requireAdmin(payload.pin);
     const type = payload.type;
     const item = payload.item || {};
-    const driveToken = cleanUserDriveToken(
-      req.headers['x-google-drive-token'] ||
-      item?.driveAccessToken ||
-      payload?.driveAccessToken ||
-      item?.driveToken ||
-      payload?.driveToken
-    );
+    const driveToken =
+      cleanUserDriveToken(req.headers['x-google-drive-token']) ||
+      cleanUserDriveToken(item?.driveAccessToken) ||
+      cleanUserDriveToken(payload?.driveAccessToken) ||
+      cleanUserDriveToken(item?.driveToken) ||
+      cleanUserDriveToken(payload?.driveToken);
     if (!['players', 'playerAccount', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
       throw createError('نوع اطلاعات نامعتبر است.', 400);
     }
@@ -4734,6 +4794,7 @@ app.post('/api/save', async (req, res, next) => {
         if (item.demoJobId) {
           await finalizeDemoJobForMatch({
             token: null,
+            driveToken,
             matchId: savedMatchId,
             matchInput: item,
             score1: num(item.score1),

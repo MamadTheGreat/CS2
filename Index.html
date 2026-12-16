@@ -106,11 +106,23 @@ function rpc(name, arg) {
   if (!route) return Promise.reject(Error('تابع ناشناخته: ' + name));
   const headers = { 'Content-Type': 'application/json' };
   if (playerSession.token) headers['Authorization'] = `Bearer ${playerSession.token}`;
+  let bodyPayload = route[2];
   if (name === 'adminSave' && typeof window.getGoogleDriveAccessToken === 'function') {
     const driveTok = window.getGoogleDriveAccessToken();
-    if (driveTok) headers['X-Google-Drive-Token'] = driveTok;
+    if (driveTok) {
+      headers['X-Google-Drive-Token'] = driveTok;
+      if (bodyPayload && typeof bodyPayload === 'object') {
+        bodyPayload = {
+          ...bodyPayload,
+          driveAccessToken: driveTok,
+          ...(bodyPayload.item && typeof bodyPayload.item === 'object'
+            ? { item: { ...bodyPayload.item, driveAccessToken: driveTok } }
+            : {}),
+        };
+      }
+    }
   }
-  return fetch(route[1], { method: route[0], cache: 'no-store', credentials: 'same-origin', headers, body: route[2] ? JSON.stringify(route[2]) : undefined }).then(async response => {
+  return fetch(route[1], { method: route[0], cache: 'no-store', credentials: 'same-origin', headers, body: bodyPayload ? JSON.stringify(bodyPayload) : undefined }).then(async response => {
     const rawText = await response.text();
     let data = null;
     try { data = rawText ? JSON.parse(rawText) : null; } catch {}
@@ -2937,11 +2949,17 @@ async function saveMatch(id = '') {
     if (
       hasReadyDemo &&
       typeof window.getGoogleDriveAccessToken === 'function' &&
-      !window.getGoogleDriveAccessToken() &&
-      window.getGoogleDriveAuthState?.()?.hasSignedInUser &&
-      typeof window.tryRefreshGoogleDriveTokenSilent === 'function'
+      !window.getGoogleDriveAccessToken()
     ) {
-      await window.tryRefreshGoogleDriveTokenSilent().catch(() => false);
+      if (
+        window.getGoogleDriveAuthState?.()?.hasSignedInUser &&
+        typeof window.tryRefreshGoogleDriveTokenSilent === 'function'
+      ) {
+        await window.tryRefreshGoogleDriveTokenSilent().catch(() => false);
+      }
+      if (!window.getGoogleDriveAccessToken() && window.isGoogleDriveAuthRequired?.() && typeof window.ensureGoogleDriveTokenForSave === 'function') {
+        await window.ensureGoogleDriveTokenForSave().catch(() => false);
+      }
     }
     const callAdminSave = () => rpc('adminSave', { pin: adminPin, type: 'matches', item });
     let data;
@@ -2973,11 +2991,11 @@ async function saveMatch(id = '') {
       : (id ? 'مشخصات مسابقه به‌روزرسانی شد.' : 'نتیجهٔ بازی ثبت شد.'));
     render();
   } catch (error) {
-    if (error?.code === 'DRIVE_AUTH_REQUIRED' || error?.code === 'DRIVE_TOKEN_EXPIRED' || error?.code === 'DRIVE_SCOPE_MISSING') {
+    if (error?.code === 'DRIVE_TOKEN_EXPIRED' || error?.code === 'DRIVE_SCOPE_MISSING' || (error?.code === 'DRIVE_AUTH_REQUIRED' && !window.getGoogleDriveAccessToken?.())) {
       if (typeof window.clearGoogleDriveToken === 'function') window.clearGoogleDriveToken();
       refreshDemoPreview();
       document.getElementById('demoDriveBar')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else if (error?.code === 'DRIVE_FOLDER_FORBIDDEN') {
+    } else if (error?.code === 'DRIVE_AUTH_REQUIRED' || error?.code === 'DRIVE_FOLDER_FORBIDDEN') {
       document.getElementById('demoDriveBar')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     toast(error.message, true);
@@ -4519,7 +4537,24 @@ function savePlayerAliases(mapObj) {
   try { localStorage.setItem(ALIAS_STORAGE_KEY, JSON.stringify(mapObj)); } catch {}
 }
 function normTag(str) {
-  return String(str || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '').trim();
+  return String(str || '')
+    .replace(/\u064a/g, '\u06cc')
+    .replace(/\u0643/g, '\u06a9')
+    .replace(/[Ξξ]/g, 'e').replace(/[Λλ]/g, 'a').replace(/[Øø]/g, 'o')
+    .toLowerCase()
+    .replace(/^\[[^\]]+\]\s*/, '')
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, '')
+    .trim();
+}
+function splitPlayerNameCandidates(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return [];
+  const out = [raw];
+  raw.split(/[\/|()\[\]\-]+/).forEach(seg => {
+    const t = seg.trim();
+    if (t && !out.includes(t)) out.push(t);
+  });
+  return out;
 }
 function strSimilarity(a, b) {
   const s1 = normTag(a), s2 = normTag(b);
@@ -4538,14 +4573,22 @@ function strSimilarity(a, b) {
   return Math.max(0, 1 - dp[s1.length][s2.length] / Math.max(s1.length, s2.length));
 }
 function matchExtractedPlayer(rawName, aliases) {
-  const key = normTag(rawName);
-  if (aliases[key] && db.players.some(p => String(p.id) === String(aliases[key]))) {
-    return { playerId: String(aliases[key]), confidence: 1 };
+  const rawParts = splitPlayerNameCandidates(rawName);
+  for (const part of rawParts) {
+    const key = normTag(part);
+    if (key && !key.startsWith('steam') && aliases[key] && db.players.some(p => String(p.id) === String(aliases[key]))) {
+      return { playerId: String(aliases[key]), confidence: 1 };
+    }
   }
   let bestId = '', bestScore = 0;
   db.players.forEach(p => {
-    const score = strSimilarity(rawName, p.name);
-    if (score > bestScore) { bestScore = score; bestId = String(p.id); }
+    const siteParts = [...splitPlayerNameCandidates(p.name), ...splitPlayerNameCandidates(p.username)];
+    for (const rPart of rawParts) {
+      for (const sPart of siteParts) {
+        const score = strSimilarity(rPart, sPart);
+        if (score > bestScore) { bestScore = score; bestId = String(p.id); }
+      }
+    }
   });
   return bestScore >= 0.55 ? { playerId: bestId, confidence: bestScore } : { playerId: '', confidence: bestScore };
 }
@@ -4998,51 +5041,85 @@ function resolveMatchTeamSideIds() {
 }
 
 function buildDemoMatchMapFromPreview(extractRes) {
-  const aliases = loadPlayerAliases();
+  const rawAliases = loadPlayerAliases();
+  const nameAliases = {};
+  Object.entries(rawAliases).forEach(([k, v]) => {
+    if (k && !String(k).startsWith('steam:') && v) nameAliases[k] = v;
+  });
+
+  const demoPlayers = Array.isArray(extractRes?.players) ? extractRes.players : [];
+  const sitePlayers = Array.isArray(db.players) ? db.players : [];
+  const siteById = new Map(sitePlayers.map(sp => [String(sp.id), sp]));
+
+  const siteCandidates = sitePlayers.map(sp => {
+    const rawParts = [
+      ...splitPlayerNameCandidates(sp.name),
+      ...splitPlayerNameCandidates(sp.username),
+    ];
+    const normParts = Array.from(new Set(rawParts.map(normTag).filter(Boolean)));
+    return { id: String(sp.id), rawParts, normParts };
+  });
+
+  // Global 1-to-1 matching strictly by player names (never SteamID)
+  const pairs = [];
+  demoPlayers.forEach((p, dIdx) => {
+    const candidateNames = Array.from(new Set(
+      [p.displayName, ...(Array.isArray(p.namesSeen) ? p.namesSeen : [])]
+        .flatMap(n => splitPlayerNameCandidates(n))
+        .filter(Boolean)
+    ));
+    const candidateNorms = Array.from(new Set(candidateNames.map(normTag).filter(Boolean)));
+
+    siteCandidates.forEach(sc => {
+      let bestScore = 0;
+      for (const cn of candidateNorms) {
+        if (sc.normParts.includes(cn)) {
+          bestScore = 1.0;
+          break;
+        }
+      }
+      if (bestScore < 1.0) {
+        for (const cn of candidateNorms) {
+          if (nameAliases[cn] && String(nameAliases[cn]) === sc.id) {
+            bestScore = Math.max(bestScore, 0.95);
+          }
+        }
+      }
+      if (bestScore < 0.95) {
+        for (const cRaw of candidateNames) {
+          for (const sRaw of sc.rawParts) {
+            const s = strSimilarity(cRaw, sRaw);
+            if (s > bestScore) bestScore = s;
+          }
+        }
+      }
+      if (bestScore < 0.58 && p.suggestedSitePlayerId && String(p.suggestedSitePlayerId) === sc.id) {
+        bestScore = 0.58;
+      }
+      if (bestScore >= 0.58 && siteById.has(sc.id)) {
+        pairs.push({ dIdx, pid: sc.id, score: bestScore });
+      }
+    });
+  });
+
+  pairs.sort((a, b) => b.score - a.score);
+  const assignedByDemoIdx = new Map();
   const usedPids = new Set();
-  return (extractRes?.players || []).map(p => {
-    let resolvedPid = '';
-    const steamAliasPid = p.steamid ? String(aliases[`steam:${p.steamid}`] || '') : '';
-    if (steamAliasPid && !usedPids.has(steamAliasPid) && db.players.some(sp => String(sp.id) === steamAliasPid)) {
-      resolvedPid = steamAliasPid;
-    }
-    const candidateNames = [p.displayName, ...(Array.isArray(p.namesSeen) ? p.namesSeen : [])].filter(Boolean);
+  for (const pair of pairs) {
+    if (assignedByDemoIdx.has(pair.dIdx) || usedPids.has(pair.pid)) continue;
+    assignedByDemoIdx.set(pair.dIdx, pair.pid);
+    usedPids.add(pair.pid);
+  }
 
-    if (!resolvedPid) {
-      for (const nm of candidateNames) {
-        const localMatch = matchExtractedPlayer(nm, aliases);
-        if (localMatch.playerId && !usedPids.has(String(localMatch.playerId))) {
-          resolvedPid = String(localMatch.playerId);
-          break;
-        }
-      }
-    }
-    if (!resolvedPid && candidateNames.length) {
-      for (const nm of candidateNames) {
-        const nmNorm = normTag(nm);
-        if (!nmNorm) continue;
-        const userHit = db.players.find(sp => (normTag(sp.name) === nmNorm || normTag(sp.username) === nmNorm) && !usedPids.has(String(sp.id)));
-        if (userHit) {
-          resolvedPid = String(userHit.id);
-          break;
-        }
-      }
-    }
-    if (!resolvedPid && p.suggestedSitePlayerId && db.players.some(sp => String(sp.id) === String(p.suggestedSitePlayerId))) {
-      const pid = String(p.suggestedSitePlayerId);
-      if (!usedPids.has(pid)) resolvedPid = pid;
-    }
-    if (resolvedPid) usedPids.add(resolvedPid);
-
-    return {
-      steamid: p.steamid,
-      rawName: p.displayName,
-      namesSeen: p.namesSeen || [p.displayName],
-      playerId: resolvedPid,
-      side: p.group === 2 ? 2 : 1,
-      teamOverride: '',
-      dismissed: false,
-      row: {
+  return demoPlayers.map((p, dIdx) => ({
+    steamid: p.steamid,
+    rawName: p.displayName,
+    namesSeen: p.namesSeen || [p.displayName],
+    playerId: assignedByDemoIdx.get(dIdx) || '',
+    side: p.group === 2 ? 2 : 1,
+    teamOverride: '',
+    dismissed: false,
+    row: {
         kills: p.kills ?? 0,
         deaths: p.deaths ?? 0,
         assists: p.assists ?? 0,
@@ -5058,8 +5135,7 @@ function buildDemoMatchMapFromPreview(extractRes) {
         clutchesWon: p.clutchesWon ?? 0,
         kast: p.kast,
       },
-    };
-  });
+  }));
 }
 
 function saveDemoCache() {
@@ -5791,7 +5867,7 @@ function applyExtractedDemo(opts = {}) {
       </tr>`);
       return;
     }
-    aliases[`steam:${entry.steamid}`] = entry.playerId;
+    delete aliases[`steam:${entry.steamid}`];
     if (normTag(entry.rawName)) aliases[normTag(entry.rawName)] = entry.playerId;
     const tSel = findMatchPlayerInput('.pTeam', entry.playerId);
     if (tSel) tSel.value = targetTeam;
