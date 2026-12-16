@@ -835,20 +835,27 @@ async function downloadDriveJsonFile(token, fileId) {
 }
 
 async function listDriveDemoArchives(token, sheetDemoArchives = []) {
-  const fromSheet = (Array.isArray(sheetDemoArchives) ? sheetDemoArchives : []).map((row) => ({
-    id: String(row.id || ''),
-    folderName: String(row.folderName || ''),
-    folderId: String(row.folderId || ''),
-    matchFileId: String(row.matchFileId || ''),
-    matchFileName: String(row.matchFileName || ''),
-    rawFileId: String(row.rawFileId || ''),
-    rawFileName: String(row.rawFileName || ''),
-    reportFileId: String(row.reportFileId || ''),
-    siteMatchId: String(row.siteMatchId || ''),
-    mapName: String(row.mapName || ''),
-    scoreSummary: String(row.scoreSummary || ''),
-    createdAt: String(row.createdAt || ''),
-  }));
+  const fromSheet = (Array.isArray(sheetDemoArchives) ? sheetDemoArchives : []).map((row) => {
+    const mName = String(row.matchFileName || '');
+    const rName = String(row.rawFileName || '');
+    return {
+      id: String(row.id || ''),
+      folderName: String(row.folderName || ''),
+      folderId: String(row.folderId || ''),
+      matchFileId: String(row.matchFileId || ''),
+      matchFileName: mName,
+      rawFileId: String(row.rawFileId || ''),
+      rawFileName: rName,
+      reportFileId: String(row.reportFileId || ''),
+      siteMatchId: String(row.siteMatchId || ''),
+      mapName: String(row.mapName || ''),
+      scoreSummary: String(row.scoreSummary || ''),
+      createdAt: String(row.createdAt || ''),
+      hasOverview: mName.endsWith('.overview.json'),
+      hasDeep: rName.endsWith('.deep.json'),
+      contractFormat: mName.endsWith('.overview.json') ? 'cs2-ai-v1' : (mName.endsWith('.match.json') ? 'legacy-dossier' : ''),
+    };
+  });
 
   if (!token) {
     return fromSheet;
@@ -919,8 +926,12 @@ async function listDriveDemoArchives(token, sheetDemoArchives = []) {
         'Google Drive'
       );
       const files = Array.isArray(filesRes?.files) ? filesRes.files : [];
-      const matchFile = files.find((x) => String(x.name || '').endsWith('.match.json'));
-      const rawFile = files.find((x) => String(x.name || '').endsWith('.raw.json'));
+      const overviewFile = files.find((x) => String(x.name || '').endsWith('.overview.json'));
+      const deepFile = files.find((x) => String(x.name || '').endsWith('.deep.json'));
+      const legacyMatchFile = files.find((x) => String(x.name || '').endsWith('.match.json'));
+      const legacyRawFile = files.find((x) => String(x.name || '').endsWith('.raw.json'));
+      const matchFile = overviewFile || legacyMatchFile;
+      const rawFile = deepFile || legacyRawFile;
       const reportFile = files.find((x) => String(x.name || '') === 'extraction-report.json');
       if (matchFile || rawFile) {
         merged.push({
@@ -936,6 +947,9 @@ async function listDriveDemoArchives(token, sheetDemoArchives = []) {
           mapName: '',
           scoreSummary: '',
           createdAt: folder.createdTime || '',
+          hasOverview: Boolean(overviewFile),
+          hasDeep: Boolean(deepFile),
+          contractFormat: overviewFile ? 'cs2-ai-v1' : (legacyMatchFile ? 'legacy-dossier' : ''),
         });
       }
     }
@@ -1052,8 +1066,10 @@ async function persistDemoJobMeta(job) {
     receivedBytes: Number(job.receivedBytes || 0),
     status: job.status,
     error: job.error || '',
-    matchPath: job.matchPath || '',
-    rawPath: job.rawPath || '',
+    overviewPath: job.overviewPath || job.matchPath || '',
+    deepPath: job.deepPath || job.rawPath || '',
+    matchPath: job.matchPath || job.overviewPath || '',
+    rawPath: job.rawPath || job.deepPath || '',
     reportPath: job.reportPath || '',
     defaultFolderName: job.defaultFolderName || '',
     preview: job.preview || null,
@@ -1081,19 +1097,24 @@ async function getOrRestoreDemoJob(jobId) {
     if (!rawMeta) return null;
 
     if (rawMeta.status === 'ready') {
+      const primaryPath = rawMeta.overviewPath || rawMeta.matchPath || '';
+      const secondaryPath = rawMeta.deepPath || rawMeta.rawPath || '';
+      const reportPath = rawMeta.reportPath || '';
       if (
-        !rawMeta.matchPath ||
-        !rawMeta.rawPath ||
-        !rawMeta.reportPath ||
-        !isPathInsideDir(rawMeta.matchPath, jobDir) ||
-        !isPathInsideDir(rawMeta.rawPath, jobDir) ||
-        !isPathInsideDir(rawMeta.reportPath, jobDir)
+        !primaryPath ||
+        !secondaryPath ||
+        !reportPath ||
+        !isPathInsideDir(primaryPath, jobDir) ||
+        !isPathInsideDir(secondaryPath, jobDir) ||
+        !isPathInsideDir(reportPath, jobDir)
       ) {
         return null;
       }
-      if (!fs.existsSync(rawMeta.matchPath) || !fs.existsSync(rawMeta.rawPath) || !fs.existsSync(rawMeta.reportPath)) {
+      if (!fs.existsSync(primaryPath) || !fs.existsSync(secondaryPath) || !fs.existsSync(reportPath)) {
         return null;
       }
+      rawMeta.matchPath = rawMeta.matchPath || primaryPath;
+      rawMeta.rawPath = rawMeta.rawPath || secondaryPath;
     } else if (rawMeta.status === 'uploading') {
       if (!rawMeta.uploadPath || !isPathInsideDir(rawMeta.uploadPath, jobDir) || !fs.existsSync(rawMeta.uploadPath)) {
         return null;
@@ -1514,19 +1535,23 @@ async function processDemoJobInBackground(job) {
     });
 
     const files = await fs.promises.readdir(job.outDir);
-    const matchName = files.find((f) => f.endsWith('.match.json'));
-    const rawName = files.find((f) => f.endsWith('.raw.json'));
+    const overviewName = files.find((f) => f.endsWith('.overview.json'));
+    const deepName = files.find((f) => f.endsWith('.deep.json'));
+    const legacyMatchName = files.find((f) => f.endsWith('.match.json'));
+    const legacyRawName = files.find((f) => f.endsWith('.raw.json'));
+    const primaryName = overviewName || legacyMatchName;
+    const secondaryName = deepName || legacyRawName;
     const reportName = files.find((f) => f === 'extraction-report.json');
 
-    if (!matchName || !rawName || !reportName) {
-      throw createError('خروجی‌های استاندارد برنامه demo-extractor تولید نشدند.', 500);
+    if (!primaryName || !secondaryName || !reportName) {
+      throw createError('خروجی‌های استاندارد برنامه demo-extractor (.overview.json / .deep.json) تولید نشدند.', 500);
     }
 
-    const matchPath = path.join(job.outDir, matchName);
-    const rawPath = path.join(job.outDir, rawName);
+    const matchPath = path.join(job.outDir, primaryName);
+    const rawPath = path.join(job.outDir, secondaryName);
     const reportPath = path.join(job.outDir, reportName);
 
-    const [matchStat, rawStat, dossier, raw, report, appData] = await Promise.all([
+    const [matchStat, rawStat, primaryDoc, secondaryDoc, report, appData] = await Promise.all([
       fs.promises.stat(matchPath),
       fs.promises.stat(rawPath),
       fs.promises.readFile(matchPath, 'utf8').then((t) => JSON.parse(t)),
@@ -1543,10 +1568,20 @@ async function processDemoJobInBackground(job) {
       detail: 'در حال آماده‌سازی جدول آمار مسابقه و راندها...',
     });
 
+    const isAiPair = primaryDoc?.contract === 'cs2-ai-overview' || secondaryDoc?.contract === 'cs2-ai-deep';
+    if (isAiPair) {
+      const pairCheck = verifyAiPairConsistency(primaryDoc, secondaryDoc);
+      if (!pairCheck.ok) {
+        throw createError(`تطابق فایل‌های overview و deep برقرار نیست: ${pairCheck.error}`, 422);
+      }
+    }
+
     const preview = buildMatchPreviewFromExtraction({
       jobId: job.id,
-      dossier,
-      raw,
+      overview: isAiPair ? primaryDoc : null,
+      deep: isAiPair ? secondaryDoc : null,
+      dossier: !isAiPair ? primaryDoc : null,
+      raw: !isAiPair ? secondaryDoc : null,
       report,
       sourceFileName: job.sourceFileName,
       sitePlayers: appData.players || [],
@@ -1554,6 +1589,8 @@ async function processDemoJobInBackground(job) {
       rawFileSizeBytes: rawStat?.size || 0,
     });
 
+    job.overviewPath = overviewName ? matchPath : '';
+    job.deepPath = deepName ? rawPath : '';
     job.matchPath = matchPath;
     job.rawPath = rawPath;
     job.reportPath = reportPath;
@@ -1675,16 +1712,195 @@ function suggestSitePlayerId(names, sitePlayers) {
   return bestId;
 }
 
+function verifyAiPairConsistency(overview, deep) {
+  if (!overview || !deep) {
+    return { ok: false, error: 'یکی از فایل‌های overview یا deep ناموجود است.' };
+  }
+  const ovMid = overview?.provenance?.match_id;
+  const dpMid = deep?.provenance?.match_id;
+  if (!ovMid || !dpMid || String(ovMid).trim() !== String(dpMid).trim()) {
+    return { ok: false, error: `عدم تطابق match_id: overview=${ovMid} در برابر deep=${dpMid}` };
+  }
+  const ovSha = overview?.provenance?.source_sha256;
+  const dpSha = deep?.provenance?.source_sha256;
+  if (!ovSha || !dpSha || String(ovSha).toLowerCase() !== String(dpSha).toLowerCase()) {
+    return { ok: false, error: `عدم تطابق source_sha256: overview=${ovSha} در برابر deep=${dpSha}` };
+  }
+  const ovDeepSha = overview?.provenance?.deep_file_sha256;
+  if (ovDeepSha && deep._fileSha && String(ovDeepSha).toLowerCase() !== String(deep._fileSha).toLowerCase()) {
+    return { ok: false, error: `عدم تطابق deep_file_sha256: overview=${ovDeepSha} در برابر فایل=${deep._fileSha}` };
+  }
+  return { ok: true, match_id: ovMid, source_sha256: ovSha };
+}
+
 function buildMatchPreviewFromExtraction({
   jobId,
-  dossier,
-  raw,
-  report,
-  sourceFileName,
-  sitePlayers,
+  overview = null,
+  deep = null,
+  dossier = null,
+  raw = null,
+  report = null,
+  sourceFileName = '',
+  sitePlayers = [],
   matchFileSizeBytes = 0,
   rawFileSizeBytes = 0,
 }) {
+  const normSideVal = (v) => {
+    const s = String(v ?? '').trim().toUpperCase();
+    if (s === '3' || s === 'CT' || /COUNTER/i.test(s)) return 'CT';
+    if (s === '2' || s === 'T' || /TERROR/i.test(s)) return 'T';
+    return '';
+  };
+
+  // Primary contract: cs2-ai-overview + cs2-ai-deep
+  if (overview && overview.contract === 'cs2-ai-overview') {
+    const mapName = normalizeDemoMapName(overview.match?.map_name || report?.map_name || '');
+    const teams = Array.isArray(overview.teams) ? overview.teams : [];
+    const t0 = teams[0] || { team_id: 'team:initial-ct', score: null };
+    const t1 = teams[1] || { team_id: 'team:initial-t', score: null };
+
+    const reportResult = Array.isArray(report?.results) && report.results[0] ? report.results[0] : (report || {});
+    const webPreview = reportResult?.web_preview || report?.web_preview || {};
+    const mvpsBySid = webPreview?.mvps_by_steamid || {};
+    const namesSeenBySid = webPreview?.names_seen_by_steamid || {};
+    const scoreboardBySid = webPreview?.scoreboard_by_steamid || {};
+
+    const allRounds = Array.isArray(overview.rounds) ? overview.rounds : [];
+    const knifeRoundsSkipped = allRounds.filter(
+      (r) => r?.phase === 'knife' || String(r?.round_summary || '').toLowerCase().includes('knife')
+    ).length;
+    const sourceRoundsForScore = allRounds.filter(
+      (r) => r?.phase !== 'knife' && !String(r?.round_summary || '').toLowerCase().includes('knife')
+    );
+
+    let group1Score = 0;
+    let group2Score = 0;
+    const roundWinners = [];
+
+    sourceRoundsForScore.forEach((r) => {
+      let wGroup = 0;
+      if (r?.winner_team_id === t0.team_id) wGroup = 1;
+      else if (r?.winner_team_id === t1.team_id) wGroup = 2;
+      else if (r?.winner_side === 'CT') wGroup = 1;
+      else if (r?.winner_side === 'T') wGroup = 2;
+
+      if (wGroup === 1) {
+        group1Score += 1;
+        roundWinners.push(1);
+      } else if (wGroup === 2) {
+        group2Score += 1;
+        roundWinners.push(2);
+      }
+    });
+
+    if (group1Score === 0 && group2Score === 0 && t0.score != null && t1.score != null) {
+      group1Score = Number(t0.score || 0);
+      group2Score = Number(t1.score || 0);
+    }
+
+    const liveRoundsCount = Math.max(sourceRoundsForScore.length, group1Score + group2Score, 1);
+    const rawPlayers = Array.isArray(overview.players) ? overview.players : [];
+
+    const players = rawPlayers.map((p) => {
+      const pid = String(p.player_id || '');
+      const sid = pid.replace(/^steam:/, '');
+      const st = p.stats || {};
+      const sb = scoreboardBySid[sid] || {};
+      const displayName = clean(p.display_name || sb.name || sid, 60);
+      const namesSeen = Array.isArray(namesSeenBySid[sid]) ? namesSeenBySid[sid] : [displayName];
+
+      const kills = st.kills != null ? Math.max(0, Math.round(num(st.kills))) : (sb.kills != null ? Math.max(0, Math.round(num(sb.kills))) : 0);
+      const deaths = st.deaths != null ? Math.max(0, Math.round(num(st.deaths))) : (sb.deaths != null ? Math.max(0, Math.round(num(sb.deaths))) : 0);
+      const assists = st.assists != null ? Math.max(0, Math.round(num(st.assists))) : (sb.assists != null ? Math.max(0, Math.round(num(sb.assists))) : 0);
+      const headshots = st.headshot_kills != null ? Math.max(0, Math.round(num(st.headshot_kills))) : (sb.headshot_kills != null ? Math.max(0, Math.round(num(sb.headshot_kills))) : 0);
+      const hs = kills > 0 ? Math.min(100, Math.round((headshots / kills) * 100)) : 0;
+      const damage = st.damage_dealt != null ? Math.max(0, Math.round(num(st.damage_dealt))) : (sb.damage_dealt != null ? Math.max(0, Math.round(num(sb.damage_dealt))) : 0);
+      const adr = st.adr != null
+        ? Math.round(num(st.adr) * 10) / 10
+        : (liveRoundsCount > 0 && damage > 0 ? Math.round((damage / liveRoundsCount) * 10) / 10 : 0);
+      const ef = st.enemy_blinds != null ? Math.max(0, Math.round(num(st.enemy_blinds))) : (sb.enemy_blinds != null ? Math.max(0, Math.round(num(sb.enemy_blinds))) : 0);
+      const ud = st.utility_damage != null ? Math.max(0, Math.round(num(st.utility_damage))) : (sb.utility_damage != null ? Math.max(0, Math.round(num(sb.utility_damage))) : 0);
+      const mvp = mvpsBySid[sid] != null ? Math.max(0, Math.round(num(mvpsBySid[sid]))) : (sb.mvps != null ? Math.max(0, Math.round(num(sb.mvps))) : 0);
+
+      const group = (p.team_id && p.team_id === t1.team_id) ? 2 : 1;
+
+      return {
+        steamid: sid,
+        playerId: pid,
+        displayName,
+        namesSeen,
+        group,
+        kills,
+        deaths,
+        assists,
+        hs,
+        headshots,
+        damage,
+        adr,
+        ef,
+        ud,
+        mvp,
+        openingKills: st.opening_kills != null ? Math.max(0, Math.round(num(st.opening_kills))) : 0,
+        tradeKills: st.trade_kills != null ? Math.max(0, Math.round(num(st.trade_kills))) : 0,
+        flashAssists: sb.flash_assists != null ? Math.max(0, Math.round(num(sb.flash_assists))) : 0,
+        clutchesWon: sb.clutches_won != null ? Math.max(0, Math.round(num(sb.clutches_won))) : 0,
+        kast: st.kast_pct != null ? Math.round(num(st.kast_pct)) : null,
+        suggestedSitePlayerId: suggestSitePlayerId([displayName, ...namesSeen], sitePlayers),
+      };
+    });
+
+    const g1Count = players.filter((p) => p.group === 1).length;
+    const g2Count = players.filter((p) => p.group === 2).length;
+    if (players.length >= 6 && (g1Count === 0 || g2Count === 0)) {
+      const half = Math.ceil(players.length / 2);
+      players.forEach((p, idx) => {
+        p.group = idx < half ? 1 : 2;
+      });
+    }
+
+    players.sort((a, b) => a.group - b.group || b.kills - a.kills || a.displayName.localeCompare(b.displayName));
+
+    const datePart = String(overview.provenance?.extracted_at_utc || new Date().toISOString()).slice(0, 10);
+    const rawDefaultFolder = `${datePart} ${mapName || 'CS2'}`.replace(/[<>:"/\\|?*]+/g, ' ').trim();
+    const fnDateMatch = String(sourceFileName || '').match(/(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})(?:[-_.T ]?(\d{2})[-_.]?(\d{2}))?/);
+    let matchTimeIso = null;
+    if (fnDateMatch) {
+      const [, y, mo, d, hh = '00', mm = '00'] = fnDateMatch;
+      const candidate = new Date(`${y}-${mo}-${d}T${hh}:${mm}:00`);
+      if (!Number.isNaN(candidate.getTime())) {
+        matchTimeIso = `${y}-${mo}-${d}T${hh}:${mm}`;
+      }
+    }
+
+    const combinedWarnings = [
+      ...(Array.isArray(overview.quality?.warnings) ? overview.quality.warnings : []),
+      ...(Array.isArray(report?.warnings) ? report.warnings : []),
+    ];
+
+    return {
+      jobId,
+      sourceFileName,
+      defaultFolderName: rawDefaultFolder.slice(0, 80),
+      matchTimeIso,
+      mapName,
+      group1Score,
+      group2Score,
+      roundWinners,
+      totalRoundsRecorded: sourceRoundsForScore.length || (group1Score + group2Score),
+      knifeRoundsSkipped,
+      players,
+      qualityStatus: overview.quality?.status || 'valid',
+      reportSummary: {
+        elapsedSeconds: reportResult?.elapsed_seconds ?? report?.elapsed_seconds ?? null,
+        warningsCount: combinedWarnings.length,
+        matchFileSizeBytes: matchFileSizeBytes || 0,
+        rawFileSizeBytes: rawFileSizeBytes || 0,
+      },
+      warnings: Array.from(new Set(combinedWarnings)).slice(0, 10),
+    };
+  }
+
+  // Legacy cs2-match-dossier + cs2-demo-extraction fallback
   const mapName = normalizeDemoMapName(dossier?.match?.map_name || report?.map_name || '');
   const resolveRoundSide = (r) => {
     let ws = String(r?.result?.winner_side || '').trim().toUpperCase();
@@ -1698,6 +1914,7 @@ function buildMatchPreviewFromExtraction({
     if (/TERRORIST|BOMBED/i.test(reason)) return 'T';
     return '';
   };
+
   const allRounds = [...(Array.isArray(dossier?.rounds) ? dossier.rounds : [])].sort(
     (a, b) => num(a?.round_number) - num(b?.round_number)
   );
@@ -1715,7 +1932,7 @@ function buildMatchPreviewFromExtraction({
 
   const group1Sids = new Set();
   const group2Sids = new Set();
-  const groupVotes = new Map(); // sid -> { g1: number, g2: number }
+  const groupVotes = new Map();
   const addVote = (sid, g) => {
     if (!sid || (g !== 1 && g !== 2)) return;
     let v = groupVotes.get(sid);
@@ -1727,202 +1944,62 @@ function buildMatchPreviewFromExtraction({
     else v.g2 += 1;
   };
 
-  const getRoundSidePairs = (r) => {
-    const out = [];
-    (r?.players || []).forEach((p) => {
-      const sid = String(p?.steamid || '');
-      const s = String(p?.side || '').trim().toUpperCase();
-      const normSide = s === 'CT' || s === '3' ? 'CT' : (s === 'T' || s === '2' ? 'T' : '');
-      if (sid && normSide) {
-        out.push({ sid, side: normSide });
+  nonKnifeRounds.forEach((r, idx) => {
+    const isFirstHalf = idx < 12;
+    (r.players || []).forEach((rp) => {
+      const sid = String(rp?.steamid || '').trim();
+      const s = normSideVal(rp?.side);
+      if (!sid || !s) return;
+      const g = (isFirstHalf ? (s === 'CT' ? 1 : 2) : (s === 'CT' ? 2 : 1));
+      addVote(sid, g);
+      if (idx === 0) {
+        if (s === 'CT') group1Sids.add(sid);
+        else if (s === 'T') group2Sids.add(sid);
       }
     });
-    return out;
-  };
-
-  // Pick the most complete early live round with both CT and T players as anchor
-  const roundsForGrouping = nonKnifeRounds.length ? nonKnifeRounds : allRounds;
-  const roundsWithBoth = roundsForGrouping.filter((r) => {
-    const pairs = getRoundSidePairs(r);
-    return pairs.some((x) => x.side === 'CT') && pairs.some((x) => x.side === 'T');
   });
-  const anchorRound =
-    roundsWithBoth.find((r) => getRoundSidePairs(r).length >= 6) ||
-    roundsWithBoth[0] ||
-    roundsForGrouping.find((r) => getRoundSidePairs(r).length > 0);
-
-  if (anchorRound) {
-    getRoundSidePairs(anchorRound).forEach(({ sid, side }) => {
-      if (side === 'CT') group1Sids.add(sid);
-      else if (side === 'T') group2Sids.add(sid);
-    });
-  }
-
-  if (!group1Sids.size && !group2Sids.size) {
-    (Array.isArray(raw?.demo?.datasets?.players) ? raw.demo.datasets.players : []).forEach((rp) => {
-      const sid = String(rp?.steamid || '').trim();
-      const s = String(rp?.side || '').trim().toUpperCase();
-      if (sid && (s === 'CT' || s === '3')) group1Sids.add(sid);
-      else if (sid && (s === 'T' || s === '2')) group2Sids.add(sid);
-    });
-  }
-  if (!group1Sids.size && !group2Sids.size) {
-    (Array.isArray(dossier?.players) ? dossier.players : []).forEach((dp) => {
-      const sid = String(dp?.steamid || '').trim();
-      const s = String(dp?.sides_seen?.[0] || '').trim().toUpperCase();
-      if (sid && (s === 'CT' || s === '3')) group1Sids.add(sid);
-      else if (sid && (s === 'T' || s === '2')) group2Sids.add(sid);
-    });
-  }
 
   let group1Score = 0;
   let group2Score = 0;
   const roundWinners = [];
-  let lastCtGroup = 1;
-
-  nonKnifeRounds.forEach((r, roundIdx) => {
-    const pairs = getRoundSidePairs(r);
-    let sameScore = 0;
-    let swapScore = 0;
-    pairs.forEach(({ sid, side }) => {
-      if ((side === 'CT' && group1Sids.has(sid)) || (side === 'T' && group2Sids.has(sid))) {
-        sameScore += 1;
-      } else if ((side === 'CT' && group2Sids.has(sid)) || (side === 'T' && group1Sids.has(sid))) {
-        swapScore += 1;
-      }
-    });
-
-    let ctGroup = lastCtGroup;
-    if (sameScore > swapScore) {
-      ctGroup = 1;
-    } else if (swapScore > sameScore) {
-      ctGroup = 2;
-    } else if (!sameScore && !swapScore) {
-      ctGroup = roundIdx < 12 ? 1 : 2;
-    }
-    lastCtGroup = ctGroup;
-    const tGroup = ctGroup === 1 ? 2 : 1;
-
-    pairs.forEach(({ sid, side }) => {
-      const g = side === 'CT' ? ctGroup : tGroup;
-      addVote(sid, g);
-      if (sameScore !== swapScore && !group1Sids.has(sid) && !group2Sids.has(sid)) {
-        if (g === 1) group1Sids.add(sid);
-        else group2Sids.add(sid);
-      }
-    });
-
+  nonKnifeRounds.forEach((r, idx) => {
     const ws = resolveRoundSide(r);
-    if (ws === 'CT' || ws === 'T') {
-      const winnerGroup = ws === 'CT' ? ctGroup : tGroup;
-      if (winnerGroup === 1) group1Score += 1;
-      else group2Score += 1;
-      roundWinners.push(winnerGroup);
+    if (!ws) return;
+    const isFirstHalf = idx < 12;
+    const wGroup = (isFirstHalf ? (ws === 'CT' ? 1 : 2) : (ws === 'CT' ? 2 : 1));
+    if (wGroup === 1) {
+      group1Score += 1;
+      roundWinners.push(1);
+    } else {
+      group2Score += 1;
+      roundWinners.push(2);
     }
   });
 
-  if (group1Score === 0 && group2Score === 0) {
-    if (Array.isArray(raw?.demo?.datasets?.rounds) && raw.demo.datasets.rounds.length) {
-      raw.demo.datasets.rounds.forEach((rr, idx) => {
-        if (rr?.is_knife_round) return;
-        const wsRaw = String(rr?.winner_side || rr?.winner || '').trim().toUpperCase();
-        const normWs = wsRaw === 'CT' || wsRaw === '3' ? 'CT' : (wsRaw === 'T' || wsRaw === '2' ? 'T' : '');
-        if (!normWs) return;
-        const ctGroup = idx < 12 ? 1 : 2;
-        const wg = normWs === 'CT' ? ctGroup : (ctGroup === 1 ? 2 : 1);
-        if (wg === 1) group1Score += 1;
-        else group2Score += 1;
-        roundWinners.push(wg);
-      });
+  const timelineStats = new Map();
+  const ensureTimelineStat = (sid) => {
+    let s = timelineStats.get(sid);
+    if (!s) {
+      s = { kills: 0, deaths: 0, assists: 0, hs: 0, damage: 0, ef: 0, ud: 0, openingKills: 0, tradeKills: 0, flashAssists: 0 };
+      timelineStats.set(sid, s);
     }
-    if (group1Score === 0 && group2Score === 0) {
-      const scoreObj = dossier?.summary?.score_by_side || dossier?.match?.rounds_won_by_round_end_side;
-      if (scoreObj && (num(scoreObj.CT) > 0 || num(scoreObj.T) > 0)) {
-        const ctEndScore = Math.round(num(scoreObj.CT));
-        const tEndScore = Math.round(num(scoreObj.T));
-        if (lastCtGroup === 2) {
-          group1Score = tEndScore;
-          group2Score = ctEndScore;
-        } else {
-          group1Score = ctEndScore;
-          group2Score = tEndScore;
-        }
-      }
-    }
-  }
-
-  const timeline = Array.isArray(dossier?.event_timeline) ? dossier.event_timeline : [];
-  const utilWeaponRe = /hegrenade|inferno|molotov|incgrenade|flashbang|smokegrenade|decoy/i;
-  const liveRoundNums = new Set((nonKnifeRounds.length ? nonKnifeRounds : allRounds).filter((r) => !r?.result?.is_knife_round).map((r) => Number(r.round_number)));
-  const tlFallbackBySid = new Map();
-  const ensureTl = (sid) => {
-    let entry = tlFallbackBySid.get(sid);
-    if (!entry) {
-      entry = { kills: 0, deaths: 0, assists: 0, headshots: 0, dmg: 0, ef: 0, ud: 0, ctVotes: 0, tVotes: 0 };
-      tlFallbackBySid.set(sid, entry);
-    }
-    return entry;
-  };
-  const normSideVal = (val) => {
-    const s = String(val || '').trim().toUpperCase();
-    if (s === 'CT' || s === 'COUNTER-TERRORIST' || s === 'COUNTERTERRORIST' || s === '3') return 'CT';
-    if (s === 'T' || s === 'TERRORIST' || s === '2') return 'T';
-    return '';
+    return s;
   };
 
-  timeline.forEach((ev) => {
-    if (liveRoundNums.size && ev?.round_number != null && !liveRoundNums.has(Number(ev.round_number))) return;
-    if (ev?.type === 'kill') {
-      const aSid = ev.attacker_id ? String(ev.attacker_id).replace(/^steam:/, '') : '';
-      const vSid = ev.victim_id ? String(ev.victim_id).replace(/^steam:/, '') : '';
-      const assSid = ev.assister_id ? String(ev.assister_id).replace(/^steam:/, '') : '';
-      const aSide = normSideVal(ev.attacker_side);
-      const vSide = normSideVal(ev.victim_side);
-      if (aSid && aSid !== vSid) {
-        const ae = ensureTl(aSid);
-        ae.kills += 1;
-        if (ev.headshot) ae.headshots += 1;
-        if (aSide === 'CT') ae.ctVotes += 1;
-        else if (aSide === 'T') ae.tVotes += 1;
-      }
-      if (vSid && aSid !== vSid) {
-        const ve = ensureTl(vSid);
-        ve.deaths += 1;
-        if (vSide === 'CT') ve.ctVotes += 1;
-        else if (vSide === 'T') ve.tVotes += 1;
-      }
-      if (assSid) {
-        ensureTl(assSid).assists += 1;
-      }
-    } else if (ev?.type === 'blind' && ev.attacker_id && ev.attacker_side && ev.victim_side && ev.attacker_side !== ev.victim_side) {
-      if (num(ev.duration_seconds) >= 0.45) {
-        const sid = String(ev.attacker_id).replace(/^steam:/, '');
-        ensureTl(sid).ef += 1;
-      }
-    } else if (ev?.type === 'damage' && ev.attacker_id && (!ev.attacker_side || !ev.victim_side || ev.attacker_side !== ev.victim_side)) {
-      const sid = String(ev.attacker_id).replace(/^steam:/, '');
-      const dmgVal = num(ev.damage_health);
-      const de = ensureTl(sid);
-      de.dmg += dmgVal;
-      if (utilWeaponRe.test(String(ev.weapon || ''))) {
-        de.ud += dmgVal;
-      }
-      const aSide = normSideVal(ev.attacker_side);
-      if (aSide === 'CT') de.ctVotes += 1;
-      else if (aSide === 'T') de.tVotes += 1;
-    }
-  });
-
-  const rawFallbackBySid = new Map();
-  const ensureRawStat = (sid) => {
-    let entry = rawFallbackBySid.get(sid);
-    if (!entry) {
-      entry = { kills: 0, deaths: 0, assists: 0, headshots: 0, dmg: 0, ef: 0, ud: 0, ctVotes: 0, tVotes: 0 };
-      rawFallbackBySid.set(sid, entry);
-    }
-    return entry;
-  };
   const rawKills = Array.isArray(raw?.demo?.datasets?.kills) ? raw.demo.datasets.kills : [];
+  const rawDamages = Array.isArray(raw?.demo?.datasets?.damages) ? raw.demo.datasets.damages : [];
+  const utilWeaponRe = /^(weapon_)?(hegrenade|inferno|molotov|incgrenade|flashbang|smokegrenade|decoy)$/i;
+
+  const rawStats = new Map();
+  const ensureRawStat = (sid) => {
+    let s = rawStats.get(sid);
+    if (!s) {
+      s = { kills: 0, deaths: 0, assists: 0, hs: 0, dmg: 0, ef: 0, ud: 0, ok: 0, tk: 0, ctVotes: 0, tVotes: 0 };
+      rawStats.set(sid, s);
+    }
+    return s;
+  };
+
   rawKills.forEach((k) => {
     const aSid = String(k?.attacker_steamid || k?.attacker_steam_id || '').trim();
     const vSid = String(k?.victim_steamid || k?.victim_steam_id || '').trim();
@@ -1932,21 +2009,22 @@ function buildMatchPreviewFromExtraction({
     if (aSid && aSid !== '0' && aSid !== vSid) {
       const ae = ensureRawStat(aSid);
       ae.kills += 1;
-      if (k?.headshot) ae.headshots += 1;
+      if (k?.headshot) ae.hs += 1;
+      if (k?.is_trade) ae.tk += 1;
       if (aSide === 'CT') ae.ctVotes += 1;
       else if (aSide === 'T') ae.tVotes += 1;
     }
-    if (vSid && vSid !== '0' && aSid !== vSid) {
+    if (vSid && vSid !== '0' && vSid !== aSid) {
       const ve = ensureRawStat(vSid);
       ve.deaths += 1;
       if (vSide === 'CT') ve.ctVotes += 1;
       else if (vSide === 'T') ve.tVotes += 1;
     }
-    if (assSid && assSid !== '0') {
+    if (assSid && assSid !== '0' && assSid !== aSid && assSid !== vSid) {
       ensureRawStat(assSid).assists += 1;
     }
   });
-  const rawDamages = Array.isArray(raw?.demo?.datasets?.damages) ? raw.demo.datasets.damages : [];
+
   rawDamages.forEach((dm) => {
     const aSid = String(dm?.attacker_steamid || dm?.attacker_steam_id || '').trim();
     const aSide = normSideVal(dm?.attacker_side);
@@ -1962,6 +2040,7 @@ function buildMatchPreviewFromExtraction({
       else if (aSide === 'T') de.tVotes += 1;
     }
   });
+
   const rawBlinds = Array.isArray(raw?.demo?.datasets?.blinds) ? raw.demo.datasets.blinds : [];
   rawBlinds.forEach((bl) => {
     const aSid = String(bl?.attacker_steamid || bl?.attacker_steam_id || '').trim();
@@ -2001,55 +2080,30 @@ function buildMatchPreviewFromExtraction({
   };
 
   const liveRoundsCount = Math.max(nonKnifeRounds.length, liveRounds.length, group1Score + group2Score, 1);
-  const preferAgg = knifeRoundsSkipped === 0;
-  const players = (Array.isArray(dossier?.players) ? dossier.players : []).map((p) => {
-    const sid = String(p?.steamid || '');
-    const agg = p?.match_aggregate_from_decoder && typeof p.match_aggregate_from_decoder === 'object'
-      ? p.match_aggregate_from_decoder
-      : {};
-    const tl = tlFallbackBySid.get(sid) || {};
-    const rw = rawFallbackBySid.get(sid) || {};
-    let rKills = 0;
-    let rDeaths = 0;
-    let rAssists = 0;
-    let rHs = 0;
-    let rDmg = 0;
-    let rOpen = 0;
-    let rTrade = 0;
-    let rFlash = 0;
-    (Array.isArray(p?.rounds) ? p.rounds : []).forEach((r) => {
-      if (liveRoundNums.size && !liveRoundNums.has(Number(r.round_number))) return;
-      const st = r?.stats || {};
-      rKills += num(st.kills);
-      rDeaths += num(st.deaths);
-      rAssists += num(st.assists);
-      rHs += num(st.headshot_kills);
-      rDmg += num(st.damage_dealt);
-      rOpen += num(st.opening_kills);
-      rTrade += num(st.trade_kills);
-      rFlash += num(st.flash_assists);
-    });
+  const rawPlayers = Array.isArray(dossier?.players) ? dossier.players : [];
 
-    const kills = Math.round(preferAgg
-      ? pickPositive(agg.kills, rKills, tl.kills, rw.kills)
-      : pickPositive(rKills, agg.kills, tl.kills, rw.kills));
-    const deaths = Math.round(preferAgg
-      ? pickPositive(agg.deaths, rDeaths, tl.deaths, rw.deaths)
-      : pickPositive(rDeaths, agg.deaths, tl.deaths, rw.deaths));
-    const assists = Math.round(preferAgg
-      ? pickPositive(agg.assists, rAssists, tl.assists, rw.assists)
-      : pickPositive(rAssists, agg.assists, tl.assists, rw.assists));
-    const headshots = Math.round(preferAgg
-      ? pickPositive(agg.headshots, agg.hs_kills, rHs, tl.headshots, rw.headshots)
-      : pickPositive(rHs, agg.headshots, agg.hs_kills, tl.headshots, rw.headshots));
-    let hs = kills > 0 ? Math.min(100, Math.round((headshots / kills) * 100)) : 0;
-    if (hs === 0 && agg.hs_percent != null && num(agg.hs_percent) > 0 && kills > 0) {
-      const rawHs = num(agg.hs_percent);
-      hs = Math.min(100, Math.round(rawHs <= 1 ? rawHs * 100 : rawHs));
-    }
-    const damage = Math.round(preferAgg
-      ? pickPositive(agg.dmg, agg.damage, agg.total_damage, rDmg, tl.dmg, rw.dmg)
-      : pickPositive(rDmg, agg.dmg, agg.damage, agg.total_damage, tl.dmg, rw.dmg));
+  const players = rawPlayers.map((p) => {
+    const sid = String(p?.steamid || '').trim();
+    const agg = p?.match_aggregate_from_decoder || {};
+    const tl = timelineStats.get(sid) || {};
+    const rw = rawStats.get(sid) || {};
+
+    const rKills = nonKnifeRounds.reduce((acc, r) => acc + num(r.players?.find((x) => x.steamid === sid)?.stats?.kills), 0);
+    const rDeaths = nonKnifeRounds.reduce((acc, r) => acc + num(r.players?.find((x) => x.steamid === sid)?.stats?.deaths), 0);
+    const rAssists = nonKnifeRounds.reduce((acc, r) => acc + num(r.players?.find((x) => x.steamid === sid)?.stats?.assists), 0);
+    const rDmg = nonKnifeRounds.reduce((acc, r) => acc + num(r.players?.find((x) => x.steamid === sid)?.stats?.damage_dealt), 0);
+    const rHs = nonKnifeRounds.reduce((acc, r) => acc + num(r.players?.find((x) => x.steamid === sid)?.stats?.headshot_kills), 0);
+    const rOpen = nonKnifeRounds.reduce((acc, r) => acc + num(r.players?.find((x) => x.steamid === sid)?.stats?.opening_kills), 0);
+    const rTrade = nonKnifeRounds.reduce((acc, r) => acc + num(r.players?.find((x) => x.steamid === sid)?.stats?.trade_kills), 0);
+    const rFlash = nonKnifeRounds.reduce((acc, r) => acc + num(r.players?.find((x) => x.steamid === sid)?.stats?.flash_assists), 0);
+
+    const preferAgg = agg && num(agg.rounds_played) > 0;
+    const kills = Math.round(preferAgg ? pickPositive(agg.kills, rKills, tl.kills, rw.kills) : pickPositive(rKills, tl.kills, rw.kills, agg.kills));
+    const deaths = Math.round(preferAgg ? pickPositive(agg.deaths, rDeaths, tl.deaths, rw.deaths) : pickPositive(rDeaths, tl.deaths, rw.deaths, agg.deaths));
+    const assists = Math.round(preferAgg ? pickPositive(agg.assists, rAssists, tl.assists, rw.assists) : pickPositive(rAssists, tl.assists, rw.assists, agg.assists));
+    const headshots = Math.round(preferAgg ? pickPositive(agg.headshots, rHs, tl.hs, rw.hs) : pickPositive(rHs, tl.hs, rw.hs, agg.headshots));
+    const hs = kills > 0 ? Math.min(100, Math.round((headshots / kills) * 100)) : 0;
+    const damage = Math.round(preferAgg ? pickPositive(agg.dmg, rDmg, tl.damage, rw.dmg) : pickPositive(rDmg, tl.damage, rw.dmg, agg.dmg));
     const aggAdr = num(agg.adr);
     const adr = liveRoundsCount > 0 && damage > 0
       ? Math.round((damage / liveRoundsCount) * 10) / 10
@@ -2178,47 +2232,208 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
   }
 
   const safeFolderName = sanitizeDriveFolderName(matchInput.demoFolderName || job.defaultFolderName || 'CS2 Match');
-  const dossier = JSON.parse(await fs.promises.readFile(job.matchPath, 'utf8'));
-  const rawText = await fs.promises.readFile(job.rawPath, 'utf8');
+  const primaryPath = job.overviewPath || job.matchPath;
+  const secondaryPath = job.deepPath || job.rawPath;
+  const primaryDoc = JSON.parse(await fs.promises.readFile(primaryPath, 'utf8'));
+  let secondaryText = await fs.promises.readFile(secondaryPath, 'utf8');
   const report = JSON.parse(await fs.promises.readFile(job.reportPath, 'utf8'));
 
   const playerMap = matchInput?.demoPlayerMap && typeof matchInput.demoPlayerMap === 'object' ? matchInput.demoPlayerMap : {};
+  const matchFileName = path.basename(primaryPath);
+  const rawFileName = path.basename(secondaryPath);
+  const team1Name = clean(matchInput.team1Name, 60) || String(t1);
+  const team2Name = clean(matchInput.team2Name, 60) || String(t2);
+
   let unmappedCount = 0;
-  if (Array.isArray(dossier.players)) {
-    dossier.players.forEach((p) => {
-      const sid = String(p?.steamid || '');
+  let reportOut = {
+    ...report,
+    site_match_id: String(matchId),
+    drive_folder_name: safeFolderName,
+    site_player_map: playerMap,
+    site_teams: { [t1]: team1Name, [t2]: team2Name },
+  };
+
+  if (primaryDoc?.contract === 'cs2-ai-overview') {
+    const deepObj = JSON.parse(secondaryText);
+    const appData = await loadCurrentAppData().catch(() => ({ players: [] }));
+    const sitePlayerById = new Map((appData.players || []).map((sp) => [String(sp.id), clean(sp.name, 60)]));
+    const siteTeamByPlayerId = new Map();
+    (Array.isArray(matchInput.players) ? matchInput.players : []).forEach((mp) => {
+      if (mp?.playerId && mp?.teamId) siteTeamByPlayerId.set(String(mp.playerId), String(mp.teamId));
+    });
+
+    const teams = Array.isArray(primaryDoc.teams) ? primaryDoc.teams : [];
+    const oldTeamIds = teams.map((t) => String(t.team_id));
+    const votes = {};
+    oldTeamIds.forEach((oid) => { votes[oid] = { [t1]: 0, [t2]: 0 }; });
+    (primaryDoc.players || []).forEach((p) => {
+      const sid = String(p?.player_id || '').replace(/^steam:/, '');
       const sitePid = clean(playerMap[sid] || '', 80);
-      if (sitePid) {
-        p.site_player_id = sitePid;
-        p.identity_match_status = 'matched_by_admin';
-      } else {
-        p.site_player_id = null;
-        p.identity_match_status = 'unmatched';
-        unmappedCount += 1;
+      const stid = sitePid ? siteTeamByPlayerId.get(sitePid) : null;
+      if (p?.team_id && votes[p.team_id] && (stid === t1 || stid === t2)) {
+        votes[p.team_id][stid] += 1;
       }
     });
+
+    const teamIdRemap = new Map();
+    if (oldTeamIds.length >= 2) {
+      const o0 = oldTeamIds[0];
+      const o1 = oldTeamIds[1];
+      const forwardScore = (votes[o0]?.[t1] || 0) + (votes[o1]?.[t2] || 0);
+      const swapScore = (votes[o0]?.[t2] || 0) + (votes[o1]?.[t1] || 0);
+      let swapTeams = false;
+      if (swapScore > forwardScore) {
+        swapTeams = true;
+      } else if (swapScore === forwardScore && teams[0]?.score != null && teams[1]?.score != null) {
+        const ds0 = Number(teams[0].score);
+        const ds1 = Number(teams[1].score);
+        if (ds0 !== ds1 && ds0 === score2 && ds1 === score1) {
+          swapTeams = true;
+        }
+      }
+      teamIdRemap.set(o0, swapTeams ? t2 : t1);
+      teamIdRemap.set(o1, swapTeams ? t1 : t2);
+    }
+    const mapTid = (tid) => (tid && teamIdRemap.has(String(tid)) ? teamIdRemap.get(String(tid)) : tid);
+
+    const resolvedNameByPid = new Map();
+    if (Array.isArray(primaryDoc.players)) {
+      primaryDoc.players.forEach((p) => {
+        const pid = String(p?.player_id || '');
+        const sid = pid.replace(/^steam:/, '');
+        const sitePid = clean(playerMap[sid] || '', 80);
+        const siteName = sitePid ? sitePlayerById.get(sitePid) : '';
+        if (sitePid) {
+          if (siteName) p.display_name = siteName;
+          const stid = siteTeamByPlayerId.get(sitePid);
+          if (stid) p.team_id = stid;
+          else if (p.team_id) p.team_id = mapTid(p.team_id);
+        } else {
+          unmappedCount += 1;
+          if (p.team_id) p.team_id = mapTid(p.team_id);
+        }
+        resolvedNameByPid.set(pid, p.display_name);
+      });
+    }
+
+    if (Array.isArray(primaryDoc.teams)) {
+      primaryDoc.teams.forEach((tm) => {
+        const newTid = mapTid(tm.team_id);
+        tm.team_id = newTid;
+        if (newTid === t1) {
+          tm.display_name = team1Name;
+          tm.score = score1;
+        } else if (newTid === t2) {
+          tm.display_name = team2Name;
+          tm.score = score2;
+        }
+        tm.player_ids = (primaryDoc.players || [])
+          .filter((p) => p.team_id === newTid)
+          .map((p) => p.player_id);
+      });
+    }
+
+    primaryDoc.match = primaryDoc.match || {};
+    primaryDoc.match.site_match_id = String(matchId);
+    primaryDoc.match.match_date = matchDate;
+    primaryDoc.match.team_score = { [t1]: score1, [t2]: score2 };
+    primaryDoc.match.winner_team_id = score1 === score2 ? null : (score1 > score2 ? t1 : t2);
+
+    if (primaryDoc.summary) {
+      primaryDoc.summary.rounds_won_by_team = { [t1]: score1, [t2]: score2 };
+      if (Array.isArray(primaryDoc.summary.team_metrics)) {
+        primaryDoc.summary.team_metrics.forEach((tm) => {
+          tm.team_id = String(mapTid(tm.team_id) || tm.team_id);
+        });
+      }
+    }
+
+    if (Array.isArray(primaryDoc.rounds)) {
+      primaryDoc.rounds.forEach((r) => {
+        if (r.winner_team_id) r.winner_team_id = mapTid(r.winner_team_id);
+      });
+    }
+
+    if (Array.isArray(deepObj.player_index)) {
+      deepObj.player_index.forEach((pr) => {
+        const pid = String(pr.player_id || '');
+        const sid = pid.replace(/^steam:/, '');
+        const sitePid = clean(playerMap[sid] || '', 80);
+        if (resolvedNameByPid.has(pid)) pr.display_name = resolvedNameByPid.get(pid);
+        const stid = sitePid ? siteTeamByPlayerId.get(sitePid) : null;
+        pr.team_id = stid || mapTid(pr.team_id) || null;
+      });
+    }
+    if (Array.isArray(deepObj.rounds)) {
+      deepObj.rounds.forEach((r) => {
+        if (r.side_by_team && typeof r.side_by_team === 'object') {
+          const nextSbt = {};
+          for (const [k, v] of Object.entries(r.side_by_team)) {
+            nextSbt[String(mapTid(k) || k)] = v;
+          }
+          r.side_by_team = nextSbt;
+        }
+        if (r.outcome?.winner_team_id) {
+          r.outcome.winner_team_id = mapTid(r.outcome.winner_team_id);
+        }
+        if (r.economy?.team_start_values && typeof r.economy.team_start_values === 'object') {
+          const nextEsv = {};
+          for (const [k, v] of Object.entries(r.economy.team_start_values)) {
+            nextEsv[String(mapTid(k) || k)] = v;
+          }
+          r.economy.team_start_values = nextEsv;
+        }
+        if (Array.isArray(r.events)) {
+          r.events.forEach((ev) => {
+            if (ev.team_id) ev.team_id = mapTid(ev.team_id);
+          });
+        }
+      });
+    }
+
+    deepObj.provenance = deepObj.provenance || {};
+    deepObj.provenance.overview_file_name = matchFileName;
+    secondaryText = JSON.stringify(deepObj);
+    const updatedDeepSha = crypto.createHash('sha256').update(secondaryText, 'utf8').digest('hex');
+
+    primaryDoc.provenance = primaryDoc.provenance || {};
+    primaryDoc.provenance.deep_file_name = rawFileName;
+    primaryDoc.provenance.deep_file_sha256 = updatedDeepSha;
+    reportOut.unmapped_players = unmappedCount;
+  } else {
+    if (Array.isArray(primaryDoc.players)) {
+      primaryDoc.players.forEach((p) => {
+        const sid = String(p?.steamid || '');
+        const sitePid = clean(playerMap[sid] || '', 80);
+        if (sitePid) {
+          p.site_player_id = sitePid;
+          p.identity_match_status = 'matched_by_admin';
+        } else {
+          p.site_player_id = null;
+          p.identity_match_status = 'unmatched';
+          unmappedCount += 1;
+        }
+      });
+    }
+    primaryDoc.match = primaryDoc.match || {};
+    primaryDoc.match.site_match_id = String(matchId);
+    primaryDoc.match.team_identity = 'resolved_by_admin';
+    primaryDoc.match.team_score = {
+      [t1]: score1,
+      [t2]: score2,
+      team1_id: t1,
+      team1_name: team1Name,
+      team2_id: t2,
+      team2_name: team2Name,
+      date: matchDate,
+    };
+    primaryDoc.coverage = primaryDoc.coverage || {};
+    primaryDoc.coverage.unmapped_players = unmappedCount;
+    primaryDoc.coverage.unresolved_fields = unmappedCount > 0 ? ['remaining_unmapped_players'] : [];
   }
 
-  dossier.match = dossier.match || {};
-  dossier.match.site_match_id = String(matchId);
-  dossier.match.team_identity = 'resolved_by_admin';
-  dossier.match.team_score = {
-    [t1]: score1,
-    [t2]: score2,
-    team1_id: t1,
-    team1_name: clean(matchInput.team1Name, 60),
-    team2_id: t2,
-    team2_name: clean(matchInput.team2Name, 60),
-    date: matchDate,
-  };
-  dossier.coverage = dossier.coverage || {};
-  dossier.coverage.unmapped_players = unmappedCount;
-  dossier.coverage.unresolved_fields = unmappedCount > 0 ? ['remaining_unmapped_players'] : [];
-
   const archiveId = uid();
-  const matchFileName = path.basename(job.matchPath);
-  const rawFileName = path.basename(job.rawPath);
-  const mapLabel = normalizeDemoMapName(dossier.match?.map_name) || clean(matchInput.mapName, 60);
+  const mapLabel = normalizeDemoMapName(primaryDoc.match?.map_name) || clean(matchInput.mapName, 60);
   const scoreSummary = `${score1}:${score2}`;
   const createdAt = new Date().toISOString();
 
@@ -2248,17 +2463,17 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
 
     const mUp = await uploadJsonToDrive(effectiveDriveToken, {
       fileName: matchFileName,
-      jsonData: dossier,
+      jsonData: primaryDoc,
       parentId: folderId,
     });
     const rUp = await uploadJsonToDrive(effectiveDriveToken, {
       fileName: rawFileName,
-      jsonData: rawText,
+      jsonData: secondaryText,
       parentId: folderId,
     });
     const repUp = await uploadJsonToDrive(effectiveDriveToken, {
       fileName: 'extraction-report.json',
-      jsonData: { ...report, site_match_id: String(matchId), drive_folder_name: safeFolderName },
+      jsonData: reportOut,
       parentId: folderId,
     });
     return { folderId, mUp, rUp, repUp };
@@ -2313,80 +2528,28 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
         }
       }
 
-      if (verifiedValidToken && token && token !== userDriveToken) {
-        try {
-          const fallbackUploaded = await attemptDriveUpload(token);
-          targetFolderId = fallbackUploaded.folderId;
-          matchUpload = fallbackUploaded.mUp;
-          rawUpload = fallbackUploaded.rUp;
-          reportUpload = fallbackUploaded.repUp;
-          return {
-            jobId,
-            job,
-            archiveId,
-            safeFolderName,
-            targetFolderId,
-            matchUpload,
-            rawUpload,
-            reportUpload,
-            matchFileName,
-            rawFileName,
-            mapLabel,
-            scoreSummary,
-            createdAt,
-            dossier,
-            rawText,
-            report,
-            matchId: String(matchId),
-          };
-        } catch {}
-      }
-
-      if (verifiedValidToken) {
+      if (
+        userDriveToken &&
+        verifiedValidToken &&
+        (status === 403 || /storageQuotaExceeded|insufficientFilePermissions|forbidden/i.test(reason) || /storageQuotaExceeded/i.test(msg))
+      ) {
         const err = createError(
-          `خطای دسترسی در پوشهٔ گوگل درایو (${clean(msg, 180)}). اکانت گوگل متصل (${tokenEmail || 'شما'}) به پوشهٔ مشخص‌شده دسترسی ویرایش ندارد.`,
+          `فضای ذخیره‌سازی حساب Google Drive متصل‌شده (${tokenEmail || 'کاربر'}) پر است؛ لطفاً فضای درایو را خالی کنید یا حساب دیگری متصل نمایید.`,
           403
         );
-        err.code = 'DRIVE_FOLDER_FORBIDDEN';
+        err.code = 'DRIVE_STORAGE_FULL';
         throw err;
       }
 
-      if (!userDriveToken && (isDriveAuthOrQuotaError(driveErr) || status === 404)) {
+      if (isDriveAuthOrQuotaError(driveErr)) {
         const err = createError(
-          'حساب سرویس سرور سهمیه یا دسترسی ذخیره‌سازی درایو ندارد؛ لطفاً در کادر دمو با دکمهٔ «اتصال به گوگل درایو» وارد حساب گوگل خود شوید.',
+          'دسترسی ذخیره‌سازی Google Drive ناموفق بود؛ لطفاً در کادر دمو دکمهٔ «اتصال به گوگل درایو» را بزنید و تیک دسترسی را فعال کنید.',
           401
         );
         err.code = 'DRIVE_AUTH_REQUIRED';
         throw err;
       }
-      if (status === 401 || /invalid_token|UNAUTHENTICATED|Invalid Credentials/i.test(msg)) {
-        const err = createError(
-          'نشست گوگل درایو منقضی شده است؛ لطفاً دوباره روی دکمهٔ اتصال به گوگل درایو بزنید.',
-          401
-        );
-        err.code = 'DRIVE_TOKEN_EXPIRED';
-        throw err;
-      }
-      if (
-        reason === 'insufficientPermissions' ||
-        /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes|insufficientPermissions/i.test(`${reason} ${msg}`)
-      ) {
-        const err = createError(
-          'تیک اجازهٔ دسترسی به Google Drive در پنجرهٔ گوگل تأیید نشده است؛ لطفاً دوباره متصل شوید و تیک دسترسی درایو را بزنید.',
-          401
-        );
-        err.code = 'DRIVE_SCOPE_MISSING';
-        throw err;
-      }
-      if (status === 403 || status === 404) {
-        const err = createError(
-          `خطای دسترسی یا یافت‌نشدن پوشهٔ مقصد در گوگل درایو (${clean(msg, 180)}). مطمئن شوید اکانت گوگل متصل‌شده، دسترسی ویرایش به پوشهٔ مقصد دارد.`,
-          403
-        );
-        err.code = 'DRIVE_FOLDER_FORBIDDEN';
-        throw err;
-      }
-      throw driveErr;
+      throw createError(`خطا در ذخیره‌سازی فایل‌های دمو در گوگل درایو: ${driveErr.message || 'خطای نامشخص'}`, 500);
     }
   }
 
@@ -2396,17 +2559,17 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
     archiveId,
     safeFolderName,
     targetFolderId,
-    matchUpload,
-    rawUpload,
-    reportUpload,
+    matchUpload: matchUpload || { id: `local-match-${archiveId}`, name: matchFileName },
+    rawUpload: rawUpload || { id: `local-raw-${archiveId}`, name: rawFileName },
+    reportUpload: reportUpload || { id: `local-report-${archiveId}`, name: 'extraction-report.json' },
     matchFileName,
     rawFileName,
     mapLabel,
     scoreSummary,
     createdAt,
-    dossier,
-    rawText,
-    report,
+    dossier: primaryDoc,
+    rawText: secondaryText,
+    report: reportOut,
     matchId: String(matchId),
   };
 }
@@ -2434,6 +2597,19 @@ async function commitDemoArchiveRecord({ token, prepared }) {
   } = prepared;
 
   if (token) {
+    try {
+      const existingRows = await sheetsFetch(token, `/values/${encodeURIComponent('DemoArchives!A:L')}`);
+      const rows = existingRows?.values || [];
+      const matchSiteMatchIdx = 8;
+      const filteredValues = rows.filter((r, idx) => idx === 0 || String(r[matchSiteMatchIdx] || '') !== String(matchId));
+      if (filteredValues.length < rows.length) {
+        await sheetsFetch(token, `/values/${encodeURIComponent('DemoArchives!A:L')}?valueInputOption=RAW`, {
+          method: 'PUT',
+          body: JSON.stringify({ values: filteredValues }),
+        });
+      }
+    } catch {}
+
     await sheetsFetch(
       token,
       `/values/${encodeURIComponent('DemoArchives!A:L')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
@@ -2464,7 +2640,7 @@ async function commitDemoArchiveRecord({ token, prepared }) {
     const rawFileId = `local-raw-${archiveId}`;
     const reportFileId = `local-report-${archiveId}`;
     memoryStore.localDemoFiles.set(matchFileId, dossier);
-    memoryStore.localDemoFiles.set(rawFileId, JSON.parse(rawText));
+    memoryStore.localDemoFiles.set(rawFileId, typeof rawText === 'string' ? JSON.parse(rawText) : rawText);
     memoryStore.localDemoFiles.set(reportFileId, report);
     memoryStore.demoArchives = memoryStore.demoArchives.filter((da) => String(da.siteMatchId) !== String(matchId));
     memoryStore.demoArchives.push({
@@ -2480,10 +2656,13 @@ async function commitDemoArchiveRecord({ token, prepared }) {
       mapName: mapLabel,
       scoreSummary,
       createdAt,
+      hasOverview: matchFileName.endsWith('.overview.json'),
+      hasDeep: rawFileName.endsWith('.deep.json'),
+      contractFormat: matchFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
     });
   }
 
-  // Only clear cached demo job after match + archive persistence has succeeded.
+// Only clear cached demo job after match + archive persistence has succeeded.
   demoJobs.delete(jobId);
   if (job?.dir) {
     await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
@@ -2512,20 +2691,27 @@ async function resolveDemoArchiveByFolder(data, folderQuery) {
   );
 }
 
-function buildDossierPlayerLookup(dossier, dataPlayers = []) {
+function buildDossierPlayerLookup(doc, dataPlayers = [], report = null) {
   const sitePlayerMap = new Map((dataPlayers || []).map((p) => [String(p.id), clean(p.name, 60)]));
+  const reportPlayerMap = report?.site_player_map && typeof report.site_player_map === 'object' ? report.site_player_map : {};
+  const reportNamesSeen = report?.results?.[0]?.web_preview?.names_seen_by_steamid || report?.web_preview?.names_seen_by_steamid || {};
   const bySteam = new Map();
-  (dossier?.players || []).forEach((p) => {
-    const steamid = String(p?.steamid || '');
-    const pid = String(p?.player_id || `steam:${steamid}`);
-    const siteName = p?.site_player_id ? sitePlayerMap.get(String(p.site_player_id)) : '';
+  (doc?.players || doc?.player_index || []).forEach((p) => {
+    const pid = String(p?.player_id || `steam:${p?.steamid || ''}`);
+    const steamid = String(p?.steamid || pid.replace(/^steam:/, ''));
+    const mappedSitePid = p?.site_player_id || reportPlayerMap[steamid] || null;
+    const siteName = mappedSitePid ? sitePlayerMap.get(String(mappedSitePid)) : '';
+    const namesSeen = Array.isArray(p?.names_seen)
+      ? p.names_seen
+      : (Array.isArray(reportNamesSeen[steamid]) ? reportNamesSeen[steamid] : [p?.display_name || steamid]);
     const entry = {
       playerId: pid,
       steamid,
-      displayName: siteName || p?.display_name || p?.names_seen?.[0] || steamid,
+      displayName: siteName || p?.display_name || namesSeen[0] || steamid,
       demoDisplayName: p?.display_name || '',
-      sitePlayerId: p?.site_player_id || null,
-      namesSeen: p?.names_seen || [],
+      sitePlayerId: mappedSitePid,
+      namesSeen,
+      teamId: p?.team_id || null,
     };
     if (steamid) bySteam.set(steamid, entry);
     bySteam.set(pid, entry);
@@ -2533,23 +2719,27 @@ function buildDossierPlayerLookup(dossier, dataPlayers = []) {
   return bySteam;
 }
 
-function matchDossierPlayer(dossier, playerQuery, dataPlayers = []) {
+function matchDossierPlayer(doc, playerQuery, dataPlayers = [], report = null) {
   const q = String(playerQuery || '').trim();
   if (!q) return null;
   const qNorm = normMatchToken(q);
-  const siteNameMap = new Map((dataPlayers || []).map((p) => [String(p.id), clean(p.name, 60)]));
-  const players = Array.isArray(dossier?.players) ? dossier.players : [];
+  const lookup = buildDossierPlayerLookup(doc, dataPlayers, report);
+  const players = Array.isArray(doc?.players) ? doc.players : (Array.isArray(doc?.player_index) ? doc.player_index : []);
 
   return (
-    players.find(
-      (p) =>
-        String(p?.site_player_id || '') === q ||
-        String(p?.steamid || '') === q ||
-        String(p?.player_id || '') === q
-    ) ||
     players.find((p) => {
-      const siteName = p?.site_player_id ? siteNameMap.get(String(p.site_player_id)) || '' : '';
-      const allNames = [siteName, p?.display_name, ...(p?.names_seen || [])].filter(Boolean);
+      const pid = String(p?.player_id || `steam:${p?.steamid || ''}`);
+      const info = lookup.get(pid) || {};
+      return (
+        String(info.sitePlayerId || p?.site_player_id || '') === q ||
+        String(info.steamid || p?.steamid || '') === q ||
+        pid === q
+      );
+    }) ||
+    players.find((p) => {
+      const pid = String(p?.player_id || `steam:${p?.steamid || ''}`);
+      const info = lookup.get(pid) || {};
+      const allNames = [info.displayName, p?.display_name, ...(info.namesSeen || [])].filter(Boolean);
       return allNames.some((n) => {
         const nn = normMatchToken(n);
         return nn && (nn === qNorm || (qNorm.length >= 3 && (nn.includes(qNorm) || qNorm.includes(nn))));
@@ -2572,6 +2762,21 @@ const CS2_ROUND_END_REASON_LABELS = {
   9: 'حذف کامل کانترها (T Elimination)',
   12: 'اتمام زمان راند (Target Saved)',
 };
+
+function normalizeReasonLabel(reasonVal) {
+  if (reasonVal === null || reasonVal === undefined || reasonVal === '') return 'نامشخص';
+  const asNum = Number(reasonVal);
+  if (Number.isFinite(asNum) && CS2_ROUND_END_REASON_LABELS[asNum]) {
+    return CS2_ROUND_END_REASON_LABELS[asNum];
+  }
+  const s = String(reasonVal).trim().toLowerCase();
+  if (s.includes('exploded') || s === 'bomb_exploded') return CS2_ROUND_END_REASON_LABELS[1];
+  if (s.includes('defus')) return CS2_ROUND_END_REASON_LABELS[7];
+  if (s.includes('ct_elim') || s.includes('terrorists_killed')) return CS2_ROUND_END_REASON_LABELS[8];
+  if (s.includes('t_elim') || s.includes('cts_killed')) return CS2_ROUND_END_REASON_LABELS[9];
+  if (s.includes('time') || s.includes('saved')) return CS2_ROUND_END_REASON_LABELS[12];
+  return String(reasonVal);
+}
 
 function cleanWeaponSlug(weapon) {
   return String(weapon || 'unknown')
@@ -2599,12 +2804,59 @@ function classifyHitgroupBucket(hitgroup) {
   return 'limb';
 }
 
-function resolveDossierTeamRoster(dossier, dataPlayers = [], dataMatches = []) {
-  const players = Array.isArray(dossier?.players) ? dossier.players : [];
-  const rounds = Array.isArray(dossier?.rounds) ? dossier.rounds : [];
-  const ts = dossier?.match?.team_score || {};
-  const siteMatchId = dossier?.match?.site_match_id ? String(dossier.match.site_match_id) : '';
+function resolveDossierTeamRoster(doc, dataPlayers = [], dataMatches = [], report = null) {
+  const isOverview = doc?.contract === 'cs2-ai-overview';
+  const lookup = buildDossierPlayerLookup(doc, dataPlayers, report);
+  const players = Array.isArray(doc?.players) ? doc.players : [];
+  const rounds = Array.isArray(doc?.rounds) ? doc.rounds : [];
+  const ts = doc?.match?.team_score || {};
+  const siteMatchId = doc?.match?.site_match_id ? String(doc.match.site_match_id) : '';
   const siteMatch = siteMatchId ? (dataMatches || []).find((m) => String(m.id) === siteMatchId) : null;
+
+  if (isOverview) {
+    const ovTeams = Array.isArray(doc?.teams) ? doc.teams : [];
+    const team1 = ovTeams[0] || { team_id: 'team1', display_name: 'تیم ۱', score: null };
+    const team2 = ovTeams[1] || { team_id: 'team2', display_name: 'تیم ۲', score: null };
+    const team1Id = clean(siteMatch?.team1Id || team1.team_id || 'team1', 60) || 'team1';
+    const team2Id = clean(siteMatch?.team2Id || team2.team_id || 'team2', 60) || 'team2';
+    const team1Name = clean(siteMatch?.team1Name || team1.display_name || team1Id, 60) || 'تیم ۱';
+    const team2Name = clean(siteMatch?.team2Name || team2.display_name || team2Id, 60) || 'تیم ۲';
+
+    const playerTeamById = new Map();
+    const siteTeamByPlayerId = new Map();
+    if (siteMatch && Array.isArray(siteMatch.stats)) {
+      siteMatch.stats.forEach((s) => {
+        if (s?.playerId && s?.teamId) siteTeamByPlayerId.set(String(s.playerId), String(s.teamId));
+      });
+    }
+    const idMap = new Map();
+    if (team1.team_id && team1.team_id !== team1Id && ts[team1Id] != null) idMap.set(team1.team_id, team1Id);
+    if (team2.team_id && team2.team_id !== team2Id && ts[team2Id] != null) idMap.set(team2.team_id, team2Id);
+
+    players.forEach((p) => {
+      const pid = String(p.player_id);
+      const info = lookup.get(pid) || {};
+      const stid = info.sitePlayerId ? siteTeamByPlayerId.get(String(info.sitePlayerId)) : null;
+      const resolvedTid = stid || idMap.get(p.team_id) || p.team_id || null;
+      if (resolvedTid) playerTeamById.set(pid, String(resolvedTid));
+    });
+
+    const t1Official = ts[team1Id] != null ? num(ts[team1Id]) : (team1.score != null ? num(team1.score) : null);
+    const t2Official = ts[team2Id] != null ? num(ts[team2Id]) : (team2.score != null ? num(team2.score) : null);
+    return {
+      teams: [
+        { teamId: team1Id, teamName: team1Name, officialScore: t1Official, rawDemoTeamId: String(team1.team_id || team1Id) },
+        { teamId: team2Id, teamName: team2Name, officialScore: t2Official, rawDemoTeamId: String(team2.team_id || team2Id) },
+      ],
+      playerTeamById,
+      teamNameById: new Map([
+        [team1Id, team1Name],
+        [team2Id, team2Name],
+        ...(team1.team_id ? [[String(team1.team_id), team1Name]] : []),
+        ...(team2.team_id ? [[String(team2.team_id), team2Name]] : []),
+      ]),
+    };
+  }
 
   const team1Id = clean(siteMatch?.team1Id || ts.team1_id || 'team1', 60) || 'team1';
   const team2Id = clean(siteMatch?.team2Id || ts.team2_id || 'team2', 60) || 'team2';
@@ -2623,7 +2875,6 @@ function resolveDossierTeamRoster(dossier, dataPlayers = [], dataMatches = []) {
     });
   }
 
-  // Fallback / cross-check via round co-occurrence (Squad A vs Squad B)
   if (playerTeamById.size < players.length) {
     const firstValidRound = rounds.find((r) => !r?.result?.is_knife_round && Array.isArray(r.players) && r.players.length >= 2) || rounds[0];
     const startCT = new Set();
@@ -2633,7 +2884,6 @@ function resolveDossierTeamRoster(dossier, dataPlayers = [], dataMatches = []) {
       else if (rp.side === 'T') startT.add(String(rp.player_id));
     });
 
-    // Determine whether startCT corresponds to team1 or team2
     let ctWinsAsStartSquad = 0;
     let tWinsAsStartSquad = 0;
     rounds.forEach((r) => {
@@ -2672,7 +2922,6 @@ function resolveDossierTeamRoster(dossier, dataPlayers = [], dataMatches = []) {
       }
     }
 
-    // Propagate squad membership across rounds for players missing in R1
     const squadMap = new Map();
     startCT.forEach((pid) => squadMap.set(pid, squadATeamId));
     startT.forEach((pid) => squadMap.set(pid, squadBTeamId));
@@ -2722,17 +2971,15 @@ function resolveDossierTeamRoster(dossier, dataPlayers = [], dataMatches = []) {
   };
 }
 
-function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches = [], targetPlayerQuery = '') {
-  if (!dossier) return null;
-  const lookup = buildDossierPlayerLookup(dossier, dataPlayers);
-  const roster = resolveDossierTeamRoster(dossier, dataPlayers, dataMatches);
-  const players = Array.isArray(dossier.players) ? dossier.players : [];
-  const rounds = (Array.isArray(dossier.rounds) ? dossier.rounds : []).filter((r) => !r?.result?.is_knife_round);
-  const timeline = Array.isArray(dossier.event_timeline) ? dossier.event_timeline : [];
-  const tickRate = Math.max(32, Math.round(num(dossier.match?.tick_rate) || 64));
+function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatches = [], targetPlayerQuery = '', deepDoc = null, reportDoc = null) {
+  if (!primaryDoc) return null;
+  const isOverview = primaryDoc.contract === 'cs2-ai-overview';
+  const lookup = buildDossierPlayerLookup(primaryDoc, dataPlayers, reportDoc);
+  const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc);
+  const players = Array.isArray(primaryDoc.players) ? primaryDoc.players : [];
+  const tickRate = Math.max(32, Math.round(num(primaryDoc.match?.tick_rate) || 64));
   const tradeWindowTicks = tickRate * 5;
 
-  const roundInfoMap = new Map();
   const teamBuckets = new Map();
   roster.teams.forEach((t) => {
     teamBuckets.set(t.teamId, {
@@ -2771,13 +3018,696 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
 
   players.forEach((p) => {
     const tid = roster.playerTeamById.get(String(p.player_id));
-    const pName = (lookup.get(String(p.steamid)) || {}).displayName || p.display_name;
+    const pName = (lookup.get(String(p.player_id)) || {}).displayName || p.display_name;
     if (tid && teamBuckets.has(tid)) {
       teamBuckets.get(tid).rosterNames.push(pName);
     }
   });
 
-  // Pre-index timeline events by round for fast, single-pass aggregation
+  if (isOverview) {
+    const pairCheck = deepDoc ? verifyAiPairConsistency(primaryDoc, deepDoc) : { ok: true, unverified: true };
+    if (!pairCheck.ok) {
+      return {
+        pair_verified: false,
+        error: pairCheck.error,
+        map_name: primaryDoc.match?.map_name || null,
+        quality_status: 'invalid',
+        quality_warnings: [pairCheck.error],
+      };
+    }
+
+    const reportResult = Array.isArray(reportDoc?.results) && reportDoc.results[0] ? reportDoc.results[0] : (reportDoc || {});
+    const mvpsBySid = reportResult?.web_preview?.mvps_by_steamid || reportDoc?.web_preview?.mvps_by_steamid || {};
+    const scoreboardBySid = reportResult?.web_preview?.scoreboard_by_steamid || reportDoc?.web_preview?.scoreboard_by_steamid || {};
+
+    const deepRounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
+    const deepRoundByNum = new Map(deepRounds.map((r) => [Number(r.round_number), r]));
+    const ovRounds = Array.isArray(primaryDoc.rounds) ? primaryDoc.rounds : [];
+    const nonKnifeRounds = (deepRounds.length ? deepRounds : ovRounds).filter((r) => r?.phase !== 'knife');
+
+    const [teamAId, teamBId] = roster.teams.map((t) => t.teamId);
+    const rawIdToTeamId = new Map();
+    roster.teams.forEach((t) => {
+      rawIdToTeamId.set(t.teamId, t.teamId);
+      if (t.rawDemoTeamId) rawIdToTeamId.set(t.rawDemoTeamId, t.teamId);
+    });
+
+    const roundInfoMap = new Map();
+    const eventsByRound = new Map();
+    const perPlayerRoundMap = new Map(); // pid -> Map(rn -> stats)
+    players.forEach((p) => perPlayerRoundMap.set(String(p.player_id), new Map()));
+    const tradedVictimEvents = new Set();
+
+    nonKnifeRounds.forEach((r) => {
+      const rn = Number(r.round_number);
+      const dr = deepRoundByNum.get(rn) || r;
+      const sideByTeam = {};
+      if (dr.side_by_team && typeof dr.side_by_team === 'object') {
+        for (const [k, v] of Object.entries(dr.side_by_team)) {
+          const mappedTid = rawIdToTeamId.get(k) || k;
+          if (v === 'CT' || v === 'T') sideByTeam[mappedTid] = v;
+        }
+      }
+      const ctTeamId = Object.keys(sideByTeam).find((k) => sideByTeam[k] === 'CT') || teamAId;
+      const tTeamId = Object.keys(sideByTeam).find((k) => sideByTeam[k] === 'T') || (ctTeamId === teamAId ? teamBId : teamAId);
+      const wSide = dr?.outcome?.winner_side || r?.winner_side || null;
+      const rawWinnerTid = dr?.outcome?.winner_team_id || r?.winner_team_id || null;
+      const winnerTeamId = rawWinnerTid ? (rawIdToTeamId.get(rawWinnerTid) || rawWinnerTid) : (wSide === 'CT' ? ctTeamId : wSide === 'T' ? tTeamId : null);
+      const reasonRaw = dr?.outcome?.reason || '';
+      const reasonLabel = normalizeReasonLabel(reasonRaw);
+      const rEvs = Array.isArray(dr.events) ? [...dr.events].sort((a, b) => num(a.tick) - num(b.tick)) : [];
+      eventsByRound.set(rn, rEvs);
+
+      const killsInRound = rEvs.filter((e) => e.type === 'kill' && e.data?.credits_player_kill_stat !== false);
+      const bombPlanted = rEvs.some((e) => e.type === 'bomb' && (e.data?.event === 'planted' || e.data?.action === 'planted'));
+      const bombDefused = rEvs.some((e) => e.type === 'bomb' && (e.data?.event === 'defused' || e.data?.action === 'defused'));
+      const firstKill = killsInRound[0] || null;
+      const isPistol = rn === 1 || rn === 13;
+      const isOT = dr.phase === 'overtime' || rn >= 25;
+
+      roundInfoMap.set(rn, {
+        roundNumber: rn,
+        ctTeamId,
+        tTeamId,
+        sideByTeam,
+        wSide,
+        winnerTeamId,
+        reasonRaw,
+        reasonLabel,
+        bombPlanted,
+        bombDefused,
+        isPistol,
+        isOT,
+        qualityStatus: r.quality_status || dr.boundaries?.status || 'valid',
+      });
+
+      const ctBucket = teamBuckets.get(ctTeamId);
+      const tBucket = teamBuckets.get(tTeamId);
+      if (ctBucket && tBucket) {
+        ctBucket.ctPlayed += 1;
+        tBucket.tPlayed += 1;
+        if (isPistol) {
+          ctBucket.pistolPlayed += 1;
+          tBucket.pistolPlayed += 1;
+        }
+        if (isOT) {
+          ctBucket.otPlayed += 1;
+          tBucket.otPlayed += 1;
+        }
+        if (bombPlanted) {
+          tBucket.bombPlants += 1;
+          ctBucket.enemyPlantedAgainstCT += 1;
+          if (wSide === 'T') tBucket.postPlantWins += 1;
+          if (wSide === 'CT') ctBucket.ctRetakeWins += 1;
+        }
+        if (bombDefused) ctBucket.ctDefuses += 1;
+
+        if (firstKill?.actor_id) {
+          const fkTeam = roster.playerTeamById.get(String(firstKill.actor_id));
+          if (fkTeam && teamBuckets.has(fkTeam)) {
+            const fb = teamBuckets.get(fkTeam);
+            fb.openingKills += 1;
+            if (fkTeam === winnerTeamId) fb.openingKillRoundWins += 1;
+          }
+        }
+
+        if (wSide === 'CT') {
+          ctBucket.roundsWon += 1;
+          ctBucket.ctWon += 1;
+          if (isPistol) ctBucket.pistolWon += 1;
+          if (isOT) ctBucket.otWon += 1;
+          ctBucket._curLossCT = 0;
+          tBucket._curLossT += 1;
+          tBucket.maxLossStreakT = Math.max(tBucket.maxLossStreakT, tBucket._curLossT);
+          if (String(reasonRaw).includes('defus') || Number(reasonRaw) === 7) ctBucket.winReasons.bomb_defused += 1;
+          else if (String(reasonRaw).includes('time') || String(reasonRaw).includes('saved') || Number(reasonRaw) === 12) ctBucket.winReasons.time_expired += 1;
+          else ctBucket.winReasons.ct_elim += 1;
+        } else if (wSide === 'T') {
+          tBucket.roundsWon += 1;
+          tBucket.tWon += 1;
+          if (isPistol) tBucket.pistolWon += 1;
+          if (isOT) tBucket.otWon += 1;
+          tBucket._curLossT = 0;
+          ctBucket._curLossCT += 1;
+          ctBucket.maxLossStreakCT = Math.max(ctBucket.maxLossStreakCT, ctBucket._curLossCT);
+          if (String(reasonRaw).includes('exploded') || Number(reasonRaw) === 1) tBucket.winReasons.bomb_exploded += 1;
+          else tBucket.winReasons.t_elim += 1;
+        }
+      }
+
+      // Compute per-player round contributions & trade links from the single canonical event stream
+      const ensurePR = (pid) => {
+        if (!pid || !perPlayerRoundMap.has(pid)) return null;
+        const m = perPlayerRoundMap.get(pid);
+        if (!m.has(rn)) {
+          const tid = roster.playerTeamById.get(pid);
+          const inferredSide = tid && sideByTeam[tid] ? sideByTeam[tid] : null;
+          m.set(rn, {
+            side: inferredSide,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            hs: 0,
+            dmg: 0,
+            dmgRecv: 0,
+            ok: 0,
+            od: 0,
+            tk: 0,
+            utilThrown: { flashbang: 0, smokegrenade: 0, hegrenade: 0, molotov_inc: 0, decoy: 0 },
+            knifeShots: 0,
+          });
+        }
+        return m.get(rn);
+      };
+
+      for (let i = 0; i < killsInRound.length; i++) {
+        const k1 = killsInRound[i];
+        const v1 = Array.isArray(k1.target_ids) ? k1.target_ids[0] : null;
+        for (let j = i + 1; j < killsInRound.length; j++) {
+          const k2 = killsInRound[j];
+          if (num(k2.tick) - num(k1.tick) > tradeWindowTicks) break;
+          const v2 = Array.isArray(k2.target_ids) ? k2.target_ids[0] : null;
+          if (v2 && v2 === k1.actor_id && k2.side && k2.side === k1.data?.victim_side) {
+            tradedVictimEvents.add(k1);
+            const tEntry = ensurePR(String(k2.actor_id));
+            if (tEntry) tEntry.tk += 1;
+            break;
+          }
+        }
+      }
+
+      rEvs.forEach((ev) => {
+        const aPid = ev.actor_id ? String(ev.actor_id) : '';
+        const tPids = Array.isArray(ev.target_ids) ? ev.target_ids.map(String) : [];
+        if (ev.type === 'kill' && ev.data?.credits_player_kill_stat !== false) {
+          const vPid = tPids[0] || '';
+          const assPid = ev.data?.assister_id ? String(ev.data.assister_id) : (tPids[1] || '');
+          if (aPid && aPid !== vPid) {
+            const ae = ensurePR(aPid);
+            if (ae) {
+              ae.kills += 1;
+              if (ev.data?.headshot) ae.hs += 1;
+              if (!ae.side && (ev.side === 'CT' || ev.side === 'T')) ae.side = ev.side;
+              if (ev === firstKill) ae.ok += 1;
+            }
+          }
+          if (vPid && vPid !== aPid) {
+            const ve = ensurePR(vPid);
+            if (ve) {
+              ve.deaths += 1;
+              if (!ve.side && (ev.data?.victim_side === 'CT' || ev.data?.victim_side === 'T')) ve.side = ev.data.victim_side;
+              if (ev === firstKill) ve.od += 1;
+            }
+          }
+          if (assPid && assPid !== aPid && assPid !== vPid) {
+            const ase = ensurePR(assPid);
+            if (ase) ase.assists += 1;
+          }
+        } else if (ev.type === 'damage') {
+          const vPid = tPids[0] || '';
+          const aSide = ev.side;
+          const vSide = ev.data?.victim_side;
+          if (aPid && aPid !== vPid && (!aSide || !vSide || aSide !== vSide)) {
+            const dmgVal = num(ev.data?.damage_health ?? ev.data?.damage);
+            const ae = ensurePR(aPid);
+            if (ae) {
+              ae.dmg += dmgVal;
+              if (!ae.side && (aSide === 'CT' || aSide === 'T')) ae.side = aSide;
+            }
+            const ve = ensurePR(vPid);
+            if (ve) ve.dmgRecv += dmgVal;
+          }
+        } else if (ev.type === 'grenade_throw') {
+          const uType = classifyUtilityWeapon(ev.weapon_id);
+          if (aPid && uType) {
+            const ae = ensurePR(aPid);
+            if (ae) ae.utilThrown[uType] += 1;
+          }
+        } else if (ev.type === 'shot' && aPid) {
+          const slug = cleanWeaponSlug(ev.weapon_id);
+          if (slug.includes('knife') || slug.includes('bayonet') || slug.includes('karambit')) {
+            const ae = ensurePR(aPid);
+            if (ae) ae.knifeShots += 1;
+          }
+        }
+      });
+
+      // If no shot-level knife or grenade_throw events matched a throw record, count utility_throws without double counting grenade_throw
+      if (!rEvs.some((e) => e.type === 'grenade_throw') && Array.isArray(dr.utility_throws)) {
+        dr.utility_throws.forEach((ut) => {
+          const aPid = ut.player_id ? String(ut.player_id) : '';
+          const uType = classifyUtilityWeapon(ut.utility_type);
+          if (aPid && uType) {
+            const ae = ensurePR(aPid);
+            if (ae) ae.utilThrown[uType] += 1;
+          }
+        });
+      }
+    });
+
+    const playerMetrics = players.map((p) => {
+      const pid = String(p.player_id);
+      const info = lookup.get(pid) || {};
+      const sid = info.steamid || pid.replace(/^steam:/, '');
+      const displayName = info.displayName || p.display_name;
+      const teamId = roster.playerTeamById.get(pid) || null;
+      const teamName = teamId ? roster.teamNameById.get(teamId) || teamId : 'نامشخص';
+      const st = p.stats || {};
+      const sb = scoreboardBySid[sid] || {};
+
+      const ct = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, dmgRecv: 0, ok: 0, od: 0, hs: 0, tk: 0 };
+      const t = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, dmgRecv: 0, ok: 0, od: 0, hs: 0, tk: 0 };
+      const pistol = { rounds: 0, kills: 0, deaths: 0, dmg: 0 };
+      const ot = { rounds: 0, kills: 0, deaths: 0, dmg: 0 };
+      const multikills = { k2: 0, k3: 0, k4: 0, k5: 0 };
+      const utilThrown = { flashbang: 0, smokegrenade: 0, hegrenade: 0, molotov_inc: 0, decoy: 0 };
+      let zeroUtilRounds = 0;
+      let knifeShots = 0;
+      let openKillTeamWins = 0;
+      let openKillTotal = 0;
+      let openDeathTeamWins = 0;
+      let openDeathTotal = 0;
+      const roundDigests = [];
+      const pRoundMap = perPlayerRoundMap.get(pid) || new Map();
+
+      nonKnifeRounds.forEach((r) => {
+        const rn = Number(r.round_number);
+        const rInfo = roundInfoMap.get(rn);
+        if (!rInfo) return;
+        const pr = pRoundMap.get(rn) || {
+          side: teamId && rInfo.sideByTeam[teamId] ? rInfo.sideByTeam[teamId] : null,
+          kills: 0, deaths: 0, assists: 0, hs: 0, dmg: 0, dmgRecv: 0, ok: 0, od: 0, tk: 0,
+          utilThrown: { flashbang: 0, smokegrenade: 0, hegrenade: 0, molotov_inc: 0, decoy: 0 },
+          knifeShots: 0,
+        };
+        const side = pr.side === 'CT' || pr.side === 'T' ? pr.side : null;
+        const sideBucket = side === 'CT' ? ct : side === 'T' ? t : null;
+        if (sideBucket) {
+          sideBucket.rounds += 1;
+          sideBucket.kills += pr.kills;
+          sideBucket.deaths += pr.deaths;
+          sideBucket.assists += pr.assists;
+          sideBucket.dmg += pr.dmg;
+          sideBucket.dmgRecv += pr.dmgRecv;
+          sideBucket.ok += pr.ok;
+          sideBucket.od += pr.od;
+          sideBucket.hs += pr.hs;
+          sideBucket.tk += pr.tk;
+        }
+        if (rInfo.isPistol) {
+          pistol.rounds += 1;
+          pistol.kills += pr.kills;
+          pistol.deaths += pr.deaths;
+          pistol.dmg += pr.dmg;
+        }
+        if (rInfo.isOT) {
+          ot.rounds += 1;
+          ot.kills += pr.kills;
+          ot.deaths += pr.deaths;
+          ot.dmg += pr.dmg;
+        }
+        if (pr.kills === 2) multikills.k2 += 1;
+        else if (pr.kills === 3) multikills.k3 += 1;
+        else if (pr.kills === 4) multikills.k4 += 1;
+        else if (pr.kills >= 5) multikills.k5 += 1;
+
+        if (pr.ok > 0) {
+          openKillTotal += 1;
+          if (teamId && rInfo.winnerTeamId === teamId) openKillTeamWins += 1;
+        }
+        if (pr.od > 0) {
+          openDeathTotal += 1;
+          if (teamId && rInfo.winnerTeamId === teamId) openDeathTeamWins += 1;
+        }
+
+        let roundUtilCount = 0;
+        Object.entries(pr.utilThrown).forEach(([uKey, uVal]) => {
+          utilThrown[uKey] += uVal;
+          if (uKey !== 'decoy') {
+            roundUtilCount += uVal;
+            if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).utilityThrown[uKey] += uVal;
+          }
+        });
+        if (roundUtilCount === 0) zeroUtilRounds += 1;
+        knifeShots += pr.knifeShots;
+
+        roundDigests.push({
+          roundNumber: rn,
+          side: side || '?',
+          wonRound: Boolean(teamId && rInfo.winnerTeamId === teamId),
+          kills: pr.kills,
+          deaths: pr.deaths,
+          damage: pr.dmg,
+          openingKill: pr.ok,
+          openingDeath: pr.od,
+          utilThrown: roundUtilCount,
+          reasonLabel: rInfo.reasonLabel,
+          impactScore: pr.kills * 2 + (pr.ok ? 1.5 : 0) + pr.tk * 0.8 + pr.dmg / 100 - pr.deaths * 1.1 - pr.od * 1.5,
+        });
+      });
+
+      const killWeapons = {};
+      const killHsWeapons = {};
+      const killedByWeapons = {};
+      const killedByPlayers = {};
+      const hitgroups = { head: 0, chest: 0, stomach: 0, limb: 0 };
+      let hitgroupDmgTotal = 0;
+      let heDamage = 0;
+      let molotovDamage = 0;
+      let deathsTotal = 0;
+      let deathsTraded = 0;
+      let enemyBlinds = 0;
+      let effectiveEnemyBlinds = 0;
+      let enemyBlindDurSum = 0;
+      let teamBlinds = 0;
+      let selfBlinds = 0;
+      const teamBlindRounds = {};
+
+      for (const [rn, rEvs] of eventsByRound.entries()) {
+        if (!roundInfoMap.has(rn)) continue;
+        rEvs.forEach((ev) => {
+          const aPid = ev.actor_id ? String(ev.actor_id) : '';
+          const vPid = Array.isArray(ev.target_ids) ? String(ev.target_ids[0] || '') : '';
+          if (ev.type === 'kill' && ev.data?.credits_player_kill_stat !== false) {
+            if (aPid === pid) {
+              const w = cleanWeaponSlug(ev.weapon_id);
+              killWeapons[w] = (killWeapons[w] || 0) + 1;
+              if (ev.data?.headshot) killHsWeapons[w] = (killHsWeapons[w] || 0) + 1;
+            }
+            if (vPid === pid) {
+              deathsTotal += 1;
+              if (tradedVictimEvents.has(ev)) deathsTraded += 1;
+              const kw = cleanWeaponSlug(ev.weapon_id);
+              killedByWeapons[kw] = (killedByWeapons[kw] || 0) + 1;
+              const killerName = resolveDossierActorLabel(aPid, lookup) || aPid;
+              if (killerName) killedByPlayers[killerName] = (killedByPlayers[killerName] || 0) + 1;
+            }
+          } else if (ev.type === 'damage' && aPid === pid && ev.side !== ev.data?.victim_side) {
+            const dmgH = num(ev.data?.damage_health ?? ev.data?.damage);
+            const w = cleanWeaponSlug(ev.weapon_id);
+            if (w.includes('hegrenade')) heDamage += dmgH;
+            else if (w.includes('inferno') || w.includes('molotov') || w.includes('incgrenade')) molotovDamage += dmgH;
+            const hg = classifyHitgroupBucket(ev.data?.hitgroup);
+            if (hg && dmgH > 0) {
+              hitgroups[hg] += dmgH;
+              hitgroupDmgTotal += dmgH;
+            }
+          } else if (ev.type === 'blind' && aPid === pid) {
+            const dur = num(ev.data?.duration_seconds ?? ev.data?.duration);
+            if (vPid === pid) {
+              selfBlinds += 1;
+              if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).selfBlinds += 1;
+            } else if (ev.side && ev.side === ev.data?.victim_side) {
+              teamBlinds += 1;
+              teamBlindRounds[rn] = (teamBlindRounds[rn] || 0) + 1;
+              if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).teamBlinds += 1;
+            } else {
+              enemyBlinds += 1;
+              enemyBlindDurSum += dur;
+              if (dur >= 1.2) effectiveEnemyBlinds += 1;
+              if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).enemyBlinds += 1;
+            }
+          }
+        });
+      }
+
+      if (teamId && teamBuckets.has(teamId)) {
+        teamBuckets.get(teamId).utilityDamage += (st.utility_damage != null ? num(st.utility_damage) : (heDamage + molotovDamage));
+      }
+
+      const roundsPlayed = Math.max(1, nonKnifeRounds.length || num(st.rounds_played));
+      const totalKills = st.kills != null ? num(st.kills) : (ct.kills + t.kills);
+      const totalDeaths = st.deaths != null ? num(st.deaths) : (ct.deaths + t.deaths);
+      const totalHsKills = st.headshot_kills != null ? num(st.headshot_kills) : (ct.hs + t.hs);
+      const effEnemyBlindsOut = st.enemy_blinds != null && !deepRounds.length ? num(st.enemy_blinds) : enemyBlinds;
+      const effTeamBlindsOut = st.team_blinds != null && !deepRounds.length ? num(st.team_blinds) : teamBlinds;
+      const effSelfBlindsOut = st.self_blinds != null && !deepRounds.length ? num(st.self_blinds) : selfBlinds;
+      const totalBlinds = effEnemyBlindsOut + effTeamBlindsOut + effSelfBlindsOut;
+      const totalUtilCount = utilThrown.flashbang + utilThrown.smokegrenade + utilThrown.hegrenade + utilThrown.molotov_inc;
+      const okTotal = st.opening_kills != null ? num(st.opening_kills) : (ct.ok + t.ok);
+      const odTotal = st.opening_deaths != null ? num(st.opening_deaths) : (ct.od + t.od);
+      const tkTotal = st.trade_kills != null ? num(st.trade_kills) : (ct.tk + t.tk);
+      const utdTotal = st.untraded_deaths != null ? num(st.untraded_deaths) : Math.max(0, deathsTotal - deathsTraded);
+      const deathsDenom = deathsTotal || totalDeaths;
+
+      const formatSide = (b) => ({
+        rounds: b.rounds,
+        kills: b.kills,
+        deaths: b.deaths,
+        assists: b.assists,
+        kd: Math.round((b.deaths ? b.kills / b.deaths : b.kills) * 100) / 100,
+        adr: b.rounds ? Math.round((b.dmg / b.rounds) * 10) / 10 : 0,
+        hsPct: b.kills ? Math.round((b.hs / b.kills) * 100) : 0,
+        openingKills: b.ok,
+        openingDeaths: b.od,
+        openingWinPct: b.ok + b.od > 0 ? Math.round((b.ok / (b.ok + b.od)) * 100) : null,
+        tradeKills: b.tk,
+        damageReceivedPerRound: b.rounds ? Math.round((b.dmgRecv / b.rounds) * 10) / 10 : 0,
+      });
+
+      const sortedRounds = [...roundDigests].sort((a, b) => b.impactScore - a.impactScore);
+      const bestRounds = sortedRounds.slice(0, 3).map((r) => ({
+        roundNumber: r.roundNumber,
+        side: r.side,
+        wonRound: r.wonRound,
+        kills: r.kills,
+        deaths: r.deaths,
+        damage: r.damage,
+        openingKill: r.openingKill,
+      }));
+      const costlyRounds = [...roundDigests]
+        .sort((a, b) => {
+          const aCost = (a.openingDeath ? 3 : 0) + (teamBlindRounds[a.roundNumber] || 0) * 1.4 + (a.deaths && !a.kills ? 1.5 : 0) - a.kills;
+          const bCost = (b.openingDeath ? 3 : 0) + (teamBlindRounds[b.roundNumber] || 0) * 1.4 + (b.deaths && !b.kills ? 1.5 : 0) - b.kills;
+          return bCost - aCost || a.impactScore - b.impactScore;
+        })
+        .slice(0, 3)
+        .map((r) => ({
+          roundNumber: r.roundNumber,
+          side: r.side,
+          wonRound: r.wonRound,
+          kills: r.kills,
+          deaths: r.deaths,
+          openingDeath: r.openingDeath,
+          teamBlindsInRound: teamBlindRounds[r.roundNumber] || 0,
+          utilThrown: r.utilThrown,
+          reasonLabel: r.reasonLabel,
+        }));
+
+      return {
+        player_id: pid,
+        steamid: sid,
+        site_player_id: info.sitePlayerId || null,
+        name: displayName,
+        teamId,
+        teamName,
+        agg: {
+          rounds_played: roundsPlayed,
+          kills: totalKills,
+          deaths: totalDeaths,
+          assists: st.assists != null ? num(st.assists) : (ct.assists + t.assists),
+          kd: Math.round((totalDeaths ? totalKills / totalDeaths : totalKills) * 100) / 100,
+          adr: st.adr != null ? Math.round(num(st.adr) * 10) / 10 : Math.round(((ct.dmg + t.dmg) / roundsPlayed) * 10) / 10,
+          hs_percent: totalKills > 0 ? Math.min(100, Math.round((totalHsKills / totalKills) * 100)) : 0,
+          kast_pct: st.kast_pct != null ? Math.round(num(st.kast_pct)) : null,
+          mvps: mvpsBySid[sid] != null ? num(mvpsBySid[sid]) : num(sb.mvps),
+          clutches_won: sb.clutches_won != null ? num(sb.clutches_won) : null,
+          utility_damage: st.utility_damage != null ? num(st.utility_damage) : (heDamage + molotovDamage),
+          flash_assists: sb.flash_assists != null ? num(sb.flash_assists) : null,
+        },
+        ct: formatSide(ct),
+        t: formatSide(t),
+        openingDuels: {
+          kills: okTotal,
+          deaths: odTotal,
+          diff: okTotal - odTotal,
+          winPct: okTotal + odTotal > 0 ? Math.round((okTotal / (okTotal + odTotal)) * 100) : null,
+          teamWinPctOnOpeningKill: openKillTotal ? Math.round((openKillTeamWins / openKillTotal) * 100) : null,
+          teamWinPctOnOpeningDeath: openDeathTotal ? Math.round((openDeathTeamWins / openDeathTotal) * 100) : null,
+        },
+        trades: {
+          tradeKills: tkTotal,
+          deathsTotal: deathsDenom,
+          deathsTraded: Math.max(0, deathsDenom - utdTotal),
+          untradedDeaths: utdTotal,
+          untradedDeathPct: deathsDenom ? Math.round((utdTotal / deathsDenom) * 100) : 0,
+        },
+        flashAudit: {
+          flashesThrown: utilThrown.flashbang,
+          enemyBlinds: effEnemyBlindsOut,
+          effectiveEnemyBlinds,
+          avgEnemyBlindSec: enemyBlinds ? Math.round((enemyBlindDurSum / enemyBlinds) * 100) / 100 : 0,
+          teamBlinds: effTeamBlindsOut,
+          selfBlinds: effSelfBlindsOut,
+          friendlyBlindPct: totalBlinds ? Math.round(((effTeamBlindsOut + effSelfBlindsOut) / totalBlinds) * 100) : 0,
+          flashAssists: sb.flash_assists != null ? num(sb.flash_assists) : null,
+        },
+        utilityAudit: {
+          ...utilThrown,
+          totalUtilThrown: totalUtilCount,
+          utilPer10Rounds: Math.round((totalUtilCount / roundsPlayed) * 100) / 10,
+          zeroUtilRounds,
+          zeroUtilRoundsPct: Math.round((zeroUtilRounds / roundsPlayed) * 100),
+          heDamage,
+          molotovDamage,
+          knifeShots,
+        },
+        aimAndWeapons: {
+          hitgroupDamagePct: hitgroupDmgTotal
+            ? {
+                head: Math.round((hitgroups.head / hitgroupDmgTotal) * 100),
+                chest: Math.round((hitgroups.chest / hitgroupDmgTotal) * 100),
+                stomach: Math.round((hitgroups.stomach / hitgroupDmgTotal) * 100),
+                limb: Math.round((hitgroups.limb / hitgroupDmgTotal) * 100),
+              }
+            : null,
+          topKillWeapons: Object.entries(killWeapons)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([weapon, kills]) => ({
+              weapon,
+              kills,
+              hsPct: kills ? Math.round(((killHsWeapons[weapon] || 0) / kills) * 100) : 0,
+            })),
+          killedByWeapons: Object.entries(killedByWeapons)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 4)
+            .map(([weapon, count]) => ({ weapon, count })),
+          mostKilledByOpponent: Object.entries(killedByPlayers)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([opponent, count]) => ({ opponent, count })),
+        },
+        phases: {
+          pistol: {
+            rounds: pistol.rounds,
+            kills: pistol.kills,
+            deaths: pistol.deaths,
+            adr: pistol.rounds ? Math.round((pistol.dmg / pistol.rounds) * 10) / 10 : 0,
+          },
+          overtime: ot.rounds
+            ? {
+                rounds: ot.rounds,
+                kills: ot.kills,
+                deaths: ot.deaths,
+                adr: Math.round((ot.dmg / ot.rounds) * 10) / 10,
+              }
+            : null,
+          multikills,
+        },
+        notableRounds: { bestRounds, costlyRounds },
+      };
+    });
+
+    const teamsReport = Array.from(teamBuckets.values()).map((tb) => ({
+      teamId: tb.teamId,
+      teamName: tb.teamName,
+      officialScore: tb.officialScore,
+      roundsWonFromEvents: tb.roundsWon,
+      roster: tb.rosterNames,
+      ctSide: {
+        played: tb.ctPlayed,
+        won: tb.ctWon,
+        winPct: tb.ctPlayed ? Math.round((tb.ctWon / tb.ctPlayed) * 100) : 0,
+        maxLossStreak: tb.maxLossStreakCT,
+        enemyPlantsFaced: tb.enemyPlantedAgainstCT,
+        retakeWins: tb.ctRetakeWins,
+        retakeWinPct: tb.enemyPlantedAgainstCT ? Math.round((tb.ctRetakeWins / tb.enemyPlantedAgainstCT) * 100) : null,
+        defuses: tb.ctDefuses,
+      },
+      tSide: {
+        played: tb.tPlayed,
+        won: tb.tWon,
+        winPct: tb.tPlayed ? Math.round((tb.tWon / tb.tPlayed) * 100) : 0,
+        maxLossStreak: tb.maxLossStreakT,
+        bombPlants: tb.bombPlants,
+        postPlantWins: tb.postPlantWins,
+        postPlantWinPct: tb.bombPlants ? Math.round((tb.postPlantWins / tb.bombPlants) * 100) : null,
+      },
+      pistolRounds: { played: tb.pistolPlayed, won: tb.pistolWon },
+      overtimeRounds: tb.otPlayed ? { played: tb.otPlayed, won: tb.otWon } : null,
+      openingKillConversion: {
+        openingKills: tb.openingKills,
+        roundsWonAfterOpeningKill: tb.openingKillRoundWins,
+        conversionPct: tb.openingKills ? Math.round((tb.openingKillRoundWins / tb.openingKills) * 100) : null,
+      },
+      utilitySummary: {
+        ...tb.utilityThrown,
+        utilityDamage: tb.utilityDamage,
+        enemyBlinds: tb.enemyBlinds,
+        teamBlinds: tb.teamBlinds,
+        selfBlinds: tb.selfBlinds,
+        friendlyBlindPct:
+          tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds > 0
+            ? Math.round(((tb.teamBlinds + tb.selfBlinds) / (tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds)) * 100)
+            : 0,
+      },
+      winReasons: tb.winReasons,
+    }));
+
+    const targetObj = targetPlayerQuery ? matchDossierPlayer(primaryDoc, targetPlayerQuery, dataPlayers, reportDoc) : null;
+    const targetMetrics = targetObj ? playerMetrics.find((m) => m.player_id === String(targetObj.player_id)) || null : null;
+    const cov = primaryDoc.coverage || {};
+    const qStatus = primaryDoc.quality?.status || 'valid';
+    const qWarnings = Array.isArray(primaryDoc.quality?.warnings) ? primaryDoc.quality.warnings : [];
+    const failedChecks = (Array.isArray(primaryDoc.quality?.checks) ? primaryDoc.quality.checks : []).filter((c) => c.status === 'failed' || c.status === 'warning');
+    const unavailableList = ['صدای تیمی و ارتباطات صوتی (Voice Comms)'];
+    if (cov.player_positions?.status !== 'available') unavailableList.push('مختصات دقیق لحظه‌به‌لحظه و زاویه دید/کراس‌هیر بازیکن (POV / Snapshots unavailable)');
+    else unavailableList.push('کراس‌هیر دقیق لحظه‌ای و دلیل نیت بازیکن قابل استنباط قطعی از اسنپ‌شات نیست');
+    if (cov.economy?.status === 'unavailable' || cov.economy?.status === 'not_requested') unavailableList.push('ارزش اکونومی و خریدهای راند در این دمو استخراج نشده است (null به معنی صفر نیست)');
+    if (cov.utility_paths?.status === 'unavailable' || cov.utility_paths?.status === 'not_requested') unavailableList.push('مسیر حرکتی نارنجک‌ها (utility_paths) در این دمو ثبت نشده است');
+
+    return {
+      pair_verified: deepDoc ? true : null,
+      quality_status: qStatus,
+      quality_warnings: qWarnings,
+      failed_checks: failedChecks,
+      coverage: cov,
+      map_name: primaryDoc.match?.map_name || null,
+      site_match_id: primaryDoc.match?.site_match_id || null,
+      round_count: nonKnifeRounds.length,
+      team_score: primaryDoc.match?.team_score || null,
+      data_coverage_and_limits: {
+        non_knife_rounds_analyzed: nonKnifeRounds.length,
+        tick_rate: tickRate,
+        deep_loaded: Boolean(deepDoc),
+        economy_status: cov.economy?.status || 'unavailable',
+        snapshots_status: cov.player_positions?.status || 'unavailable',
+        shots_status: cov.shots?.status || 'unavailable',
+        utility_paths_status: cov.utility_paths?.status || 'unavailable',
+        unavailable_in_demo: unavailableList,
+      },
+      teams_tactical_report: teamsReport,
+      ...(targetMetrics
+        ? {
+            focused_player_coaching: targetMetrics,
+            all_players_compact: playerMetrics.map((m) => ({
+              name: m.name,
+              teamName: m.teamName,
+              kd: m.agg.kd,
+              adr: m.agg.adr,
+              kast_pct: m.agg.kast_pct,
+              ct_kd: m.ct.kd,
+              ct_adr: m.ct.adr,
+              t_kd: m.t.kd,
+              t_adr: m.t.adr,
+              ok_od: `${m.openingDuels.kills}/${m.openingDuels.deaths}`,
+              untraded_death_pct: m.trades.untradedDeathPct,
+              flashes_e_t_s: `${m.flashAudit.enemyBlinds}/${m.flashAudit.teamBlinds}/${m.flashAudit.selfBlinds}`,
+              util_total: m.utilityAudit.totalUtilThrown,
+            })),
+          }
+        : {
+            players_coaching_profiles: playerMetrics,
+          }),
+    };
+  }
+
+  // Legacy cs2-match-dossier path
+  const dossier = primaryDoc;
+  const rounds = (Array.isArray(dossier.rounds) ? dossier.rounds : []).filter((r) => !r?.result?.is_knife_round);
+  const timeline = Array.isArray(dossier.event_timeline) ? dossier.event_timeline : [];
+  const roundInfoMap = new Map();
   const eventsByRound = new Map();
   timeline.forEach((ev) => {
     const rn = Number(ev?.round_number);
@@ -2786,7 +3716,6 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
     eventsByRound.get(rn).push(ev);
   });
 
-  // Determine each round's CT team / T team, winner team, bomb plant, first kill
   const [teamAId, teamBId] = roster.teams.map((t) => t.teamId);
   rounds.forEach((r) => {
     const rn = Number(r.round_number);
@@ -2828,14 +3757,8 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
     if (ctBucket && tBucket) {
       ctBucket.ctPlayed += 1;
       tBucket.tPlayed += 1;
-      if (isPistol) {
-        ctBucket.pistolPlayed += 1;
-        tBucket.pistolPlayed += 1;
-      }
-      if (isOT) {
-        ctBucket.otPlayed += 1;
-        tBucket.otPlayed += 1;
-      }
+      if (isPistol) { ctBucket.pistolPlayed += 1; tBucket.pistolPlayed += 1; }
+      if (isOT) { ctBucket.otPlayed += 1; tBucket.otPlayed += 1; }
       if (bombPlanted) {
         tBucket.bombPlants += 1;
         ctBucket.enemyPlantedAgainstCT += 1;
@@ -2843,7 +3766,6 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
         if (wSide === 'CT') ctBucket.ctRetakeWins += 1;
       }
       if (bombDefused) ctBucket.ctDefuses += 1;
-
       if (firstKill?.attacker_id) {
         const fkTeam = roster.playerTeamById.get(String(firstKill.attacker_id));
         if (fkTeam && teamBuckets.has(fkTeam)) {
@@ -2852,25 +3774,20 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
           if (fkTeam === winnerTeamId) fb.openingKillRoundWins += 1;
         }
       }
-
       if (wSide === 'CT') {
-        ctBucket.roundsWon += 1;
-        ctBucket.ctWon += 1;
+        ctBucket.roundsWon += 1; ctBucket.ctWon += 1;
         if (isPistol) ctBucket.pistolWon += 1;
         if (isOT) ctBucket.otWon += 1;
-        ctBucket._curLossCT = 0;
-        tBucket._curLossT += 1;
+        ctBucket._curLossCT = 0; tBucket._curLossT += 1;
         tBucket.maxLossStreakT = Math.max(tBucket.maxLossStreakT, tBucket._curLossT);
         if (reasonCode === 7) ctBucket.winReasons.bomb_defused += 1;
         else if (reasonCode === 12) ctBucket.winReasons.time_expired += 1;
         else ctBucket.winReasons.ct_elim += 1;
       } else if (wSide === 'T') {
-        tBucket.roundsWon += 1;
-        tBucket.tWon += 1;
+        tBucket.roundsWon += 1; tBucket.tWon += 1;
         if (isPistol) tBucket.pistolWon += 1;
         if (isOT) tBucket.otWon += 1;
-        tBucket._curLossT = 0;
-        ctBucket._curLossCT += 1;
+        tBucket._curLossT = 0; ctBucket._curLossCT += 1;
         ctBucket.maxLossStreakCT = Math.max(ctBucket.maxLossStreakCT, ctBucket._curLossCT);
         if (reasonCode === 1) tBucket.winReasons.bomb_exploded += 1;
         else tBucket.winReasons.t_elim += 1;
@@ -2878,7 +3795,6 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
     }
   });
 
-  // Compute trade events across the match (attacker traded within 5s by victim's teammate)
   const tradedVictimEvents = new Set();
   for (const [rn, rEvs] of eventsByRound.entries()) {
     if (!roundInfoMap.has(rn)) continue;
@@ -2896,7 +3812,6 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
     }
   }
 
-  // Per-player deep coaching metrics
   const playerMetrics = players.map((p) => {
     const pid = String(p.player_id);
     const info = lookup.get(String(p.steamid)) || {};
@@ -2927,53 +3842,17 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
       const side = pr.side === 'CT' || pr.side === 'T' ? pr.side : null;
       const sideBucket = side === 'CT' ? ct : side === 'T' ? t : null;
 
-      const rk = num(st.kills);
-      const rd = num(st.deaths);
-      const ra = num(st.assists);
-      const rdmg = num(st.damage_dealt);
-      const rrecv = num(st.damage_received);
-      const rok = num(st.opening_kills);
-      const rod = num(st.opening_deaths);
-      const rhs = num(st.headshot_kills);
-      const rtk = num(st.trade_kills);
-
+      const rk = num(st.kills), rd = num(st.deaths), ra = num(st.assists), rdmg = num(st.damage_dealt);
+      const rrecv = num(st.damage_received), rok = num(st.opening_kills), rod = num(st.opening_deaths), rhs = num(st.headshot_kills), rtk = num(st.trade_kills);
       if (sideBucket) {
-        sideBucket.rounds += 1;
-        sideBucket.kills += rk;
-        sideBucket.deaths += rd;
-        sideBucket.assists += ra;
-        sideBucket.dmg += rdmg;
-        sideBucket.dmgRecv += rrecv;
-        sideBucket.ok += rok;
-        sideBucket.od += rod;
-        sideBucket.hs += rhs;
-        sideBucket.tk += rtk;
+        sideBucket.rounds += 1; sideBucket.kills += rk; sideBucket.deaths += rd; sideBucket.assists += ra;
+        sideBucket.dmg += rdmg; sideBucket.dmgRecv += rrecv; sideBucket.ok += rok; sideBucket.od += rod; sideBucket.hs += rhs; sideBucket.tk += rtk;
       }
-      if (rInfo.isPistol) {
-        pistol.rounds += 1;
-        pistol.kills += rk;
-        pistol.deaths += rd;
-        pistol.dmg += rdmg;
-      }
-      if (rInfo.isOT) {
-        ot.rounds += 1;
-        ot.kills += rk;
-        ot.deaths += rd;
-        ot.dmg += rdmg;
-      }
-      multikills.k2 += num(st['2k_rounds']);
-      multikills.k3 += num(st['3k_rounds']);
-      multikills.k4 += num(st['4k_rounds']);
-      multikills.k5 += num(st['5k_rounds']);
-
-      if (rok > 0) {
-        openKillTotal += 1;
-        if (teamId && rInfo.winnerTeamId === teamId) openKillTeamWins += 1;
-      }
-      if (rod > 0) {
-        openDeathTotal += 1;
-        if (teamId && rInfo.winnerTeamId === teamId) openDeathTeamWins += 1;
-      }
+      if (rInfo.isPistol) { pistol.rounds += 1; pistol.kills += rk; pistol.deaths += rd; pistol.dmg += rdmg; }
+      if (rInfo.isOT) { ot.rounds += 1; ot.kills += rk; ot.deaths += rd; ot.dmg += rdmg; }
+      multikills.k2 += num(st['2k_rounds']); multikills.k3 += num(st['3k_rounds']); multikills.k4 += num(st['4k_rounds']); multikills.k5 += num(st['5k_rounds']);
+      if (rok > 0) { openKillTotal += 1; if (teamId && rInfo.winnerTeamId === teamId) openKillTeamWins += 1; }
+      if (rod > 0) { openDeathTotal += 1; if (teamId && rInfo.winnerTeamId === teamId) openDeathTeamWins += 1; }
 
       let roundUtilCount = 0;
       const sbw = st.shots_by_weapon || {};
@@ -2981,17 +3860,11 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
         const c = num(cnt);
         if (!c) return;
         const slug = cleanWeaponSlug(wName);
-        if (slug.includes('knife') || slug.includes('bayonet') || slug.includes('karambit')) {
-          knifeShots += c;
-        }
+        if (slug.includes('knife') || slug.includes('bayonet') || slug.includes('karambit')) knifeShots += c;
         const uType = classifyUtilityWeapon(wName);
-        if (uType) {
-          utilThrown[uType] += c;
-          if (uType !== 'decoy') roundUtilCount += c;
-        }
+        if (uType) { utilThrown[uType] += c; if (uType !== 'decoy') roundUtilCount += c; }
       });
       if (roundUtilCount === 0) zeroUtilRounds += 1;
-
       if (teamId && teamBuckets.has(teamId)) {
         const tb = teamBuckets.get(teamId);
         Object.entries(sbw).forEach(([wName, cnt]) => {
@@ -3004,33 +3877,16 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
         roundNumber: rn,
         side: side || '?',
         wonRound: Boolean(teamId && rInfo.winnerTeamId === teamId),
-        kills: rk,
-        deaths: rd,
-        damage: rdmg,
-        openingKill: rok,
-        openingDeath: rod,
-        utilThrown: roundUtilCount,
+        kills: rk, deaths: rd, damage: rdmg, openingKill: rok, openingDeath: rod, utilThrown: roundUtilCount,
         reasonLabel: rInfo.reasonLabel,
         impactScore: rk * 2 + (rok ? 1.5 : 0) + rtk * 0.8 + rdmg / 100 - rd * 1.1 - rod * 1.5,
       });
     });
 
-    // Event-level analysis for player
-    const killWeapons = {};
-    const killHsWeapons = {};
-    const killedByWeapons = {};
-    const killedByPlayers = {};
+    const killWeapons = {}, killHsWeapons = {}, killedByWeapons = {}, killedByPlayers = {};
     const hitgroups = { head: 0, chest: 0, stomach: 0, limb: 0 };
-    let hitgroupDmgTotal = 0;
-    let heDamage = 0;
-    let molotovDamage = 0;
-    let deathsTotal = 0;
-    let deathsTraded = 0;
-    let enemyBlinds = 0;
-    let effectiveEnemyBlinds = 0;
-    let enemyBlindDurSum = 0;
-    let teamBlinds = 0;
-    let selfBlinds = 0;
+    let hitgroupDmgTotal = 0, heDamage = 0, molotovDamage = 0, deathsTotal = 0, deathsTraded = 0;
+    let enemyBlinds = 0, effectiveEnemyBlinds = 0, enemyBlindDurSum = 0, teamBlinds = 0, selfBlinds = 0;
     const teamBlindRounds = {};
 
     timeline.forEach((ev) => {
@@ -3055,10 +3911,7 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
         if (w.includes('hegrenade')) heDamage += dmgH;
         else if (w.includes('inferno') || w.includes('molotov') || w.includes('incgrenade')) molotovDamage += dmgH;
         const hg = classifyHitgroupBucket(ev.hitgroup);
-        if (hg && dmgH > 0) {
-          hitgroups[hg] += dmgH;
-          hitgroupDmgTotal += dmgH;
-        }
+        if (hg && dmgH > 0) { hitgroups[hg] += dmgH; hitgroupDmgTotal += dmgH; }
       } else if (ev.type === 'blind' && ev.attacker_id === pid) {
         const dur = num(ev.duration_seconds);
         if (ev.victim_id === pid) {
@@ -3070,8 +3923,7 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
           teamBlindRounds[rn] = (teamBlindRounds[rn] || 0) + 1;
           if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).teamBlinds += 1;
         } else {
-          enemyBlinds += 1;
-          enemyBlindDurSum += dur;
+          enemyBlinds += 1; enemyBlindDurSum += dur;
           if (dur >= 1.2) effectiveEnemyBlinds += 1;
           if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).enemyBlinds += 1;
         }
@@ -3083,20 +3935,15 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
     }
 
     const roundsPlayed = Math.max(1, rounds.length || num(agg.rounds_played));
-    const totalKills = num(agg.kills);
-    const totalDeaths = num(agg.deaths);
+    const totalKills = num(agg.kills), totalDeaths = num(agg.deaths);
     const totalBlinds = enemyBlinds + teamBlinds + selfBlinds;
     const totalUtilCount = utilThrown.flashbang + utilThrown.smokegrenade + utilThrown.hegrenade + utilThrown.molotov_inc;
     const formatSide = (b) => ({
-      rounds: b.rounds,
-      kills: b.kills,
-      deaths: b.deaths,
-      assists: b.assists,
+      rounds: b.rounds, kills: b.kills, deaths: b.deaths, assists: b.assists,
       kd: Math.round((b.deaths ? b.kills / b.deaths : b.kills) * 100) / 100,
       adr: b.rounds ? Math.round((b.dmg / b.rounds) * 10) / 10 : 0,
       hsPct: b.kills ? Math.round((b.hs / b.kills) * 100) : 0,
-      openingKills: b.ok,
-      openingDeaths: b.od,
+      openingKills: b.ok, openingDeaths: b.od,
       openingWinPct: b.ok + b.od > 0 ? Math.round((b.ok / (b.ok + b.od)) * 100) : null,
       tradeKills: b.tk,
       damageReceivedPerRound: b.rounds ? Math.round((b.dmgRecv / b.rounds) * 10) / 10 : 0,
@@ -3104,13 +3951,7 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
 
     const sortedRounds = [...roundDigests].sort((a, b) => b.impactScore - a.impactScore);
     const bestRounds = sortedRounds.slice(0, 3).map((r) => ({
-      roundNumber: r.roundNumber,
-      side: r.side,
-      wonRound: r.wonRound,
-      kills: r.kills,
-      deaths: r.deaths,
-      damage: r.damage,
-      openingKill: r.openingKill,
+      roundNumber: r.roundNumber, side: r.side, wonRound: r.wonRound, kills: r.kills, deaths: r.deaths, damage: r.damage, openingKill: r.openingKill,
     }));
     const costlyRounds = [...roundDigests]
       .sort((a, b) => {
@@ -3120,116 +3961,56 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
       })
       .slice(0, 3)
       .map((r) => ({
-        roundNumber: r.roundNumber,
-        side: r.side,
-        wonRound: r.wonRound,
-        kills: r.kills,
-        deaths: r.deaths,
-        openingDeath: r.openingDeath,
-        teamBlindsInRound: teamBlindRounds[r.roundNumber] || 0,
-        utilThrown: r.utilThrown,
-        reasonLabel: r.reasonLabel,
+        roundNumber: r.roundNumber, side: r.side, wonRound: r.wonRound, kills: r.kills, deaths: r.deaths,
+        openingDeath: r.openingDeath, teamBlindsInRound: teamBlindRounds[r.roundNumber] || 0, utilThrown: r.utilThrown, reasonLabel: r.reasonLabel,
       }));
 
     return {
-      player_id: pid,
-      steamid: String(p.steamid || ''),
-      site_player_id: p.site_player_id || null,
-      name: displayName,
-      teamId,
-      teamName,
+      player_id: pid, steamid: String(p.steamid || ''), site_player_id: p.site_player_id || null,
+      name: displayName, teamId, teamName,
       agg: {
-        rounds_played: roundsPlayed,
-        kills: totalKills,
-        deaths: totalDeaths,
-        assists: num(agg.assists),
+        rounds_played: roundsPlayed, kills: totalKills, deaths: totalDeaths, assists: num(agg.assists),
         kd: Math.round((totalDeaths ? totalKills / totalDeaths : totalKills) * 100) / 100,
-        adr: Math.round(num(agg.adr) * 10) / 10,
-        hs_percent: Math.round(num(agg.hs_percent)),
+        adr: Math.round(num(agg.adr) * 10) / 10, hs_percent: Math.round(num(agg.hs_percent)),
         kast_pct: agg.kast != null ? Math.round(num(agg.kast) <= 1 ? num(agg.kast) * 100 : num(agg.kast)) : null,
-        mvps: num(agg.mvps),
-        clutches_won: num(agg.clutches_won),
-        utility_damage: num(agg.utility_damage),
-        flash_assists: num(agg.flash_assists),
+        mvps: num(agg.mvps), clutches_won: num(agg.clutches_won), utility_damage: num(agg.utility_damage), flash_assists: num(agg.flash_assists),
       },
-      ct: formatSide(ct),
-      t: formatSide(t),
+      ct: formatSide(ct), t: formatSide(t),
       openingDuels: {
-        kills: ct.ok + t.ok,
-        deaths: ct.od + t.od,
-        diff: ct.ok + t.ok - (ct.od + t.od),
+        kills: ct.ok + t.ok, deaths: ct.od + t.od, diff: ct.ok + t.ok - (ct.od + t.od),
         winPct: ct.ok + t.ok + ct.od + t.od > 0 ? Math.round(((ct.ok + t.ok) / (ct.ok + t.ok + ct.od + t.od)) * 100) : null,
         teamWinPctOnOpeningKill: openKillTotal ? Math.round((openKillTeamWins / openKillTotal) * 100) : null,
         teamWinPctOnOpeningDeath: openDeathTotal ? Math.round((openDeathTeamWins / openDeathTotal) * 100) : null,
       },
       trades: {
-        tradeKills: ct.tk + t.tk,
-        deathsTotal,
-        deathsTraded,
+        tradeKills: ct.tk + t.tk, deathsTotal, deathsTraded,
         untradedDeaths: Math.max(0, deathsTotal - deathsTraded),
         untradedDeathPct: deathsTotal ? Math.round(((deathsTotal - deathsTraded) / deathsTotal) * 100) : 0,
       },
       flashAudit: {
-        flashesThrown: utilThrown.flashbang,
-        enemyBlinds,
-        effectiveEnemyBlinds,
+        flashesThrown: utilThrown.flashbang, enemyBlinds, effectiveEnemyBlinds,
         avgEnemyBlindSec: enemyBlinds ? Math.round((enemyBlindDurSum / enemyBlinds) * 100) / 100 : 0,
-        teamBlinds,
-        selfBlinds,
+        teamBlinds, selfBlinds,
         friendlyBlindPct: totalBlinds ? Math.round(((teamBlinds + selfBlinds) / totalBlinds) * 100) : 0,
         flashAssists: num(agg.flash_assists),
       },
       utilityAudit: {
-        ...utilThrown,
-        totalUtilThrown: totalUtilCount,
+        ...utilThrown, totalUtilThrown: totalUtilCount,
         utilPer10Rounds: Math.round((totalUtilCount / roundsPlayed) * 100) / 10,
-        zeroUtilRounds,
-        zeroUtilRoundsPct: Math.round((zeroUtilRounds / roundsPlayed) * 100),
-        heDamage,
-        molotovDamage,
-        knifeShots,
+        zeroUtilRounds, zeroUtilRoundsPct: Math.round((zeroUtilRounds / roundsPlayed) * 100),
+        heDamage, molotovDamage, knifeShots,
       },
       aimAndWeapons: {
         hitgroupDamagePct: hitgroupDmgTotal
-          ? {
-              head: Math.round((hitgroups.head / hitgroupDmgTotal) * 100),
-              chest: Math.round((hitgroups.chest / hitgroupDmgTotal) * 100),
-              stomach: Math.round((hitgroups.stomach / hitgroupDmgTotal) * 100),
-              limb: Math.round((hitgroups.limb / hitgroupDmgTotal) * 100),
-            }
+          ? { head: Math.round((hitgroups.head / hitgroupDmgTotal) * 100), chest: Math.round((hitgroups.chest / hitgroupDmgTotal) * 100), stomach: Math.round((hitgroups.stomach / hitgroupDmgTotal) * 100), limb: Math.round((hitgroups.limb / hitgroupDmgTotal) * 100) }
           : null,
-        topKillWeapons: Object.entries(killWeapons)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5)
-          .map(([weapon, kills]) => ({
-            weapon,
-            kills,
-            hsPct: kills ? Math.round(((killHsWeapons[weapon] || 0) / kills) * 100) : 0,
-          })),
-        killedByWeapons: Object.entries(killedByWeapons)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 4)
-          .map(([weapon, count]) => ({ weapon, count })),
-        mostKilledByOpponent: Object.entries(killedByPlayers)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 3)
-          .map(([opponent, count]) => ({ opponent, count })),
+        topKillWeapons: Object.entries(killWeapons).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([weapon, kills]) => ({ weapon, kills, hsPct: kills ? Math.round(((killHsWeapons[weapon] || 0) / kills) * 100) : 0 })),
+        killedByWeapons: Object.entries(killedByWeapons).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([weapon, count]) => ({ weapon, count })),
+        mostKilledByOpponent: Object.entries(killedByPlayers).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([opponent, count]) => ({ opponent, count })),
       },
       phases: {
-        pistol: {
-          rounds: pistol.rounds,
-          kills: pistol.kills,
-          deaths: pistol.deaths,
-          adr: pistol.rounds ? Math.round((pistol.dmg / pistol.rounds) * 10) / 10 : 0,
-        },
-        overtime: ot.rounds
-          ? {
-              rounds: ot.rounds,
-              kills: ot.kills,
-              deaths: ot.deaths,
-              adr: Math.round((ot.dmg / ot.rounds) * 10) / 10,
-            }
-          : null,
+        pistol: { rounds: pistol.rounds, kills: pistol.kills, deaths: pistol.deaths, adr: pistol.rounds ? Math.round((pistol.dmg / pistol.rounds) * 10) / 10 : 0 },
+        overtime: ot.rounds ? { rounds: ot.rounds, kills: ot.kills, deaths: ot.deaths, adr: Math.round((ot.dmg / ot.rounds) * 10) / 10 } : null,
         multikills,
       },
       notableRounds: { bestRounds, costlyRounds },
@@ -3237,61 +4018,26 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
   });
 
   const teamsReport = Array.from(teamBuckets.values()).map((tb) => ({
-    teamId: tb.teamId,
-    teamName: tb.teamName,
-    officialScore: tb.officialScore,
-    roundsWonFromEvents: tb.roundsWon,
-    roster: tb.rosterNames,
-    ctSide: {
-      played: tb.ctPlayed,
-      won: tb.ctWon,
-      winPct: tb.ctPlayed ? Math.round((tb.ctWon / tb.ctPlayed) * 100) : 0,
-      maxLossStreak: tb.maxLossStreakCT,
-      enemyPlantsFaced: tb.enemyPlantedAgainstCT,
-      retakeWins: tb.ctRetakeWins,
-      retakeWinPct: tb.enemyPlantedAgainstCT ? Math.round((tb.ctRetakeWins / tb.enemyPlantedAgainstCT) * 100) : null,
-      defuses: tb.ctDefuses,
-    },
-    tSide: {
-      played: tb.tPlayed,
-      won: tb.tWon,
-      winPct: tb.tPlayed ? Math.round((tb.tWon / tb.tPlayed) * 100) : 0,
-      maxLossStreak: tb.maxLossStreakT,
-      bombPlants: tb.bombPlants,
-      postPlantWins: tb.postPlantWins,
-      postPlantWinPct: tb.bombPlants ? Math.round((tb.postPlantWins / tb.bombPlants) * 100) : null,
-    },
-    pistolRounds: {
-      played: tb.pistolPlayed,
-      won: tb.pistolWon,
-    },
+    teamId: tb.teamId, teamName: tb.teamName, officialScore: tb.officialScore, roundsWonFromEvents: tb.roundsWon, roster: tb.rosterNames,
+    ctSide: { played: tb.ctPlayed, won: tb.ctWon, winPct: tb.ctPlayed ? Math.round((tb.ctWon / tb.ctPlayed) * 100) : 0, maxLossStreak: tb.maxLossStreakCT, enemyPlantsFaced: tb.enemyPlantedAgainstCT, retakeWins: tb.ctRetakeWins, retakeWinPct: tb.enemyPlantedAgainstCT ? Math.round((tb.ctRetakeWins / tb.enemyPlantedAgainstCT) * 100) : null, defuses: tb.ctDefuses },
+    tSide: { played: tb.tPlayed, won: tb.tWon, winPct: tb.tPlayed ? Math.round((tb.tWon / tb.tPlayed) * 100) : 0, maxLossStreak: tb.maxLossStreakT, bombPlants: tb.bombPlants, postPlantWins: tb.postPlantWins, postPlantWinPct: tb.bombPlants ? Math.round((tb.postPlantWins / tb.bombPlants) * 100) : null },
+    pistolRounds: { played: tb.pistolPlayed, won: tb.pistolWon },
     overtimeRounds: tb.otPlayed ? { played: tb.otPlayed, won: tb.otWon } : null,
-    openingKillConversion: {
-      openingKills: tb.openingKills,
-      roundsWonAfterOpeningKill: tb.openingKillRoundWins,
-      conversionPct: tb.openingKills ? Math.round((tb.openingKillRoundWins / tb.openingKills) * 100) : null,
-    },
-    utilitySummary: {
-      ...tb.utilityThrown,
-      utilityDamage: tb.utilityDamage,
-      enemyBlinds: tb.enemyBlinds,
-      teamBlinds: tb.teamBlinds,
-      selfBlinds: tb.selfBlinds,
-      friendlyBlindPct:
-        tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds > 0
-          ? Math.round(((tb.teamBlinds + tb.selfBlinds) / (tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds)) * 100)
-          : 0,
-    },
+    openingKillConversion: { openingKills: tb.openingKills, roundsWonAfterOpeningKill: tb.openingKillRoundWins, conversionPct: tb.openingKills ? Math.round((tb.openingKillRoundWins / tb.openingKills) * 100) : null },
+    utilitySummary: { ...tb.utilityThrown, utilityDamage: tb.utilityDamage, enemyBlinds: tb.enemyBlinds, teamBlinds: tb.teamBlinds, selfBlinds: tb.selfBlinds, friendlyBlindPct: tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds > 0 ? Math.round(((tb.teamBlinds + tb.selfBlinds) / (tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds)) * 100) : 0 },
     winReasons: tb.winReasons,
   }));
 
   const targetObj = targetPlayerQuery ? matchDossierPlayer(dossier, targetPlayerQuery, dataPlayers) : null;
   const targetMetrics = targetObj ? playerMetrics.find((m) => m.player_id === String(targetObj.player_id)) || null : null;
-
   const hasEconomy = rounds.some((r) => Array.isArray(r.economy_by_side) && r.economy_by_side.length > 0);
   const hasDurations = rounds.some((r) => num(r.duration_seconds_live) > 0);
+  const legacyWarnings = Array.isArray(dossier.coverage?.warnings) ? dossier.coverage.warnings : [];
 
   return {
+    pair_verified: null,
+    quality_status: legacyWarnings.length ? 'degraded' : 'valid',
+    quality_warnings: legacyWarnings,
     map_name: dossier.match?.map_name || null,
     site_match_id: dossier.match?.site_match_id || null,
     round_count: rounds.length,
@@ -3306,7 +4052,7 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
       unavailable_in_dossier: [
         'صدای تیمی و ارتباطات صوتی (Voice Comms)',
         'مختصات دقیق لحظه‌به‌لحظه و زاویه دید/کراس‌هیر بازیکن (POV / Crosshair placement)',
-        ...(hasEconomy ? [] : ['جزئیات ارزش اکونومی/خرید هر راند در economy_by_side این فایل خالی است (برای خریدها فقط می‌توان از item_events در raw.json بررسی کرد)']),
+        ...(hasEconomy ? [] : ['جزئیات ارزش اکونومی/خرید هر راند در economy_by_side این فایل خالی است (برای خریدها فقط می‌توان از raw بررسی کرد)']),
       ],
     },
     teams_tactical_report: teamsReport,
@@ -3314,19 +4060,10 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
       ? {
           focused_player_coaching: targetMetrics,
           all_players_compact: playerMetrics.map((m) => ({
-            name: m.name,
-            teamName: m.teamName,
-            kd: m.agg.kd,
-            adr: m.agg.adr,
-            kast_pct: m.agg.kast_pct,
-            ct_kd: m.ct.kd,
-            ct_adr: m.ct.adr,
-            t_kd: m.t.kd,
-            t_adr: m.t.adr,
-            ok_od: `${m.openingDuels.kills}/${m.openingDuels.deaths}`,
-            untraded_death_pct: m.trades.untradedDeathPct,
-            flashes_e_t_s: `${m.flashAudit.enemyBlinds}/${m.flashAudit.teamBlinds}/${m.flashAudit.selfBlinds}`,
-            util_total: m.utilityAudit.totalUtilThrown,
+            name: m.name, teamName: m.teamName, kd: m.agg.kd, adr: m.agg.adr, kast_pct: m.agg.kast_pct,
+            ct_kd: m.ct.kd, ct_adr: m.ct.adr, t_kd: m.t.kd, t_adr: m.t.adr,
+            ok_od: `${m.openingDuels.kills}/${m.openingDuels.deaths}`, untraded_death_pct: m.trades.untradedDeathPct,
+            flashes_e_t_s: `${m.flashAudit.enemyBlinds}/${m.flashAudit.teamBlinds}/${m.flashAudit.selfBlinds}`, util_total: m.utilityAudit.totalUtilThrown,
           })),
         }
       : {
@@ -3335,77 +4072,96 @@ function computeDossierCoachingInsights(dossier, dataPlayers = [], dataMatches =
   };
 }
 
-function queryMatchDossierSection(dossier, args = {}, dataPlayers = [], dataMatches = []) {
-  if (!dossier) return { error: 'فایل match.json برای این دمو یافت نشد.' };
+function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataMatches = [], deepDoc = null, reportDoc = null) {
+  if (!primaryDoc) return { error: 'فایل overview/match برای این دمو یافت نشد.' };
   const section = String(args.section || 'overview').toLowerCase();
-  const lookup = buildDossierPlayerLookup(dossier, dataPlayers);
+  const isOverview = primaryDoc.contract === 'cs2-ai-overview';
+  const lookup = buildDossierPlayerLookup(primaryDoc, dataPlayers, reportDoc);
+
+  if (isOverview && deepDoc) {
+    const pairCheck = verifyAiPairConsistency(primaryDoc, deepDoc);
+    if (!pairCheck.ok) {
+      return { pair_verified: false, error: pairCheck.error };
+    }
+  }
 
   if (section === 'coaching' || section === 'team') {
-    const insights = computeDossierCoachingInsights(dossier, dataPlayers, dataMatches, args.playerQuery || '');
+    const insights = computeDossierCoachingInsights(primaryDoc, dataPlayers, dataMatches, args.playerQuery || '', deepDoc, reportDoc);
     return {
-      contract: dossier.contract,
-      contract_version: dossier.contract_version,
+      contract: primaryDoc.contract,
+      contract_version: primaryDoc.contract_version,
       ...insights,
     };
   }
 
   if (section === 'overview') {
+    if (isOverview) {
+      return {
+        contract: primaryDoc.contract,
+        contract_version: primaryDoc.contract_version,
+        pair_verified: deepDoc ? true : null,
+        provenance: primaryDoc.provenance,
+        match: primaryDoc.match,
+        teams: primaryDoc.teams,
+        players: (primaryDoc.players || []).map((p) => {
+          const info = lookup.get(String(p.player_id)) || {};
+          return {
+            player_id: p.player_id,
+            steamid: info.steamid,
+            site_player_id: info.sitePlayerId || null,
+            display_name: info.displayName || p.display_name,
+            team_id: info.teamId || p.team_id,
+            stats: p.stats,
+          };
+        }),
+        summary: primaryDoc.summary,
+        rounds: primaryDoc.rounds,
+        key_moments: primaryDoc.key_moments,
+        coverage: primaryDoc.coverage,
+        quality: primaryDoc.quality,
+      };
+    }
+
+    const dossier = primaryDoc;
     const playersCompact = (dossier.players || []).map((p) => {
       const info = lookup.get(String(p.steamid)) || {};
       return {
-        player_id: p.player_id,
-        steamid: p.steamid,
-        site_player_id: p.site_player_id || null,
-        site_name: info.displayName || p.display_name,
-        demo_display_name: p.display_name,
-        names_seen: p.names_seen,
-        sides_seen: p.sides_seen,
-        identity_match_status: p.identity_match_status,
-        rounds_played_from_decoder: p.rounds_played_from_decoder,
-        match_aggregate_from_decoder: p.match_aggregate_from_decoder || null,
+        player_id: p.player_id, steamid: p.steamid, site_player_id: p.site_player_id || null,
+        site_name: info.displayName || p.display_name, demo_display_name: p.display_name,
+        names_seen: p.names_seen, sides_seen: p.sides_seen, identity_match_status: p.identity_match_status,
+        rounds_played_from_decoder: p.rounds_played_from_decoder, match_aggregate_from_decoder: p.match_aggregate_from_decoder || null,
       };
     });
     const roundsSummary = (dossier.rounds || []).map((r) => ({
-      round_number: r.round_number,
-      duration_seconds_live: r.duration_seconds_live,
-      result: r.result,
-      economy_by_side: r.economy_by_side,
+      round_number: r.round_number, duration_seconds_live: r.duration_seconds_live, result: r.result, economy_by_side: r.economy_by_side,
       kill_count: (r.timeline || []).filter((e) => e.type === 'kill').length,
       bomb_events: (r.timeline || []).filter((e) => e.type === 'bomb').map((e) => ({
-        event: e.event,
-        bombsite: e.bombsite,
-        player: resolveDossierActorLabel(e.player_id, lookup),
+        event: e.event, bombsite: e.bombsite, player: resolveDossierActorLabel(e.player_id, lookup),
       })),
     }));
     return {
-      contract: dossier.contract,
-      contract_version: dossier.contract_version,
-      provenance: dossier.provenance,
-      match: dossier.match,
-      summary: dossier.summary,
-      teams: dossier.teams,
-      players: playersCompact,
-      rounds_summary: roundsSummary,
-      coverage: dossier.coverage,
-      raw_archive_reference: dossier.raw_archive_reference,
+      contract: dossier.contract, contract_version: dossier.contract_version, provenance: dossier.provenance,
+      match: dossier.match, summary: dossier.summary, teams: dossier.teams, players: playersCompact,
+      rounds_summary: roundsSummary, coverage: dossier.coverage, raw_archive_reference: dossier.raw_archive_reference,
     };
   }
 
   if (section === 'round') {
     const rn = Math.round(num(args.roundNumber));
-    const roundObj = (dossier.rounds || []).find((r) => Number(r.round_number) === rn);
+    if (isOverview) {
+      if (!deepDoc) return { error: 'فایل deep برای مشاهده جزئیات راند موجود نیست.' };
+      return queryRawArchiveSection(deepDoc, primaryDoc, { ...args, view: 'round_detail', roundNumber: rn }, dataPlayers, dataMatches, reportDoc);
+    }
+    const roundObj = (primaryDoc.rounds || []).find((r) => Number(r.round_number) === rn);
     if (!roundObj) {
-      return { error: `راند شماره ${rn} در dossier یافت نشد.`, available_rounds: (dossier.rounds || []).map((r) => r.round_number) };
+      return { error: `راند شماره ${rn} یافت نشد.`, available_rounds: (primaryDoc.rounds || []).map((r) => r.round_number) };
     }
     return {
-      contract_version: dossier.contract_version,
-      map_name: dossier.match?.map_name || null,
+      contract_version: primaryDoc.contract_version,
+      map_name: primaryDoc.match?.map_name || null,
       round: {
         ...roundObj,
-        players: (roundObj.players || []).map((rp) => ({
-          ...rp,
-          resolved_name: (lookup.get(String(rp.steamid)) || {}).displayName || rp.name,
-        })),
+        players: (roundObj.players || []).map((rp) => ({ ...rp, resolved_name: (lookup.get(String(rp.steamid)) || {}).displayName || rp.name })),
         timeline: (roundObj.timeline || []).slice(0, 120).map((ev) => ({
           ...ev,
           attacker_label: resolveDossierActorLabel(ev.attacker_id, lookup),
@@ -3418,54 +4174,67 @@ function queryMatchDossierSection(dossier, args = {}, dataPlayers = [], dataMatc
   }
 
   if (section === 'player') {
-    const playerObj = matchDossierPlayer(dossier, args.playerQuery, dataPlayers);
+    const playerObj = matchDossierPlayer(primaryDoc, args.playerQuery, dataPlayers, reportDoc);
     if (!playerObj) {
       return {
-        error: `بازیکن «${clean(args.playerQuery, 60)}» در این dossier یافت نشد.`,
+        error: `بازیکن «${clean(args.playerQuery, 60)}» در این دمو یافت نشد.`,
         available_players: Array.from(lookup.values()).filter((v, i, a) => a.findIndex((x) => x.steamid === v.steamid) === i),
       };
     }
-    const insights = computeDossierCoachingInsights(dossier, dataPlayers, dataMatches, playerObj.player_id);
+    const insights = computeDossierCoachingInsights(primaryDoc, dataPlayers, dataMatches, playerObj.player_id, deepDoc, reportDoc);
+    const info = lookup.get(String(playerObj.player_id)) || {};
     return {
-      contract_version: dossier.contract_version,
-      map_name: dossier.match?.map_name || null,
-      team_score: dossier.match?.team_score || null,
+      contract_version: primaryDoc.contract_version,
+      pair_verified: insights?.pair_verified ?? null,
+      quality_status: insights?.quality_status || 'valid',
+      map_name: primaryDoc.match?.map_name || null,
+      team_score: primaryDoc.match?.team_score || null,
       player_coaching_profile: insights?.focused_player_coaching || null,
-      player_raw_rounds: {
-        player_id: playerObj.player_id,
-        steamid: playerObj.steamid,
-        site_player_id: playerObj.site_player_id || null,
-        resolved_name: (lookup.get(String(playerObj.steamid)) || {}).displayName || playerObj.display_name,
-        demo_display_name: playerObj.display_name,
-        match_aggregate_from_decoder: playerObj.match_aggregate_from_decoder,
-        rounds: playerObj.rounds,
-      },
+      player_raw_rounds: isOverview
+        ? {
+            player_id: playerObj.player_id,
+            steamid: info.steamid,
+            site_player_id: info.sitePlayerId || null,
+            resolved_name: info.displayName || playerObj.display_name,
+            stats: playerObj.stats,
+          }
+        : {
+            player_id: playerObj.player_id,
+            steamid: playerObj.steamid,
+            site_player_id: playerObj.site_player_id || null,
+            resolved_name: info.displayName || playerObj.display_name,
+            demo_display_name: playerObj.display_name,
+            match_aggregate_from_decoder: playerObj.match_aggregate_from_decoder,
+            rounds: playerObj.rounds,
+          },
     };
   }
 
   if (section === 'events') {
+    if (isOverview) {
+      if (!deepDoc) return { error: 'فایل deep برای جستجوی رویدادها موجود نیست.' };
+      return queryRawArchiveSection(deepDoc, primaryDoc, { ...args, view: 'events' }, dataPlayers, dataMatches, reportDoc);
+    }
     const evType = clean(args.eventType, 30).toLowerCase();
     const rn = args.roundNumber != null ? Math.round(num(args.roundNumber)) : null;
-    const playerObj = args.playerQuery ? matchDossierPlayer(dossier, args.playerQuery, dataPlayers) : null;
-    const limit = Math.min(120, Math.max(1, Math.round(num(args.limit) || 60)));
+    const playerObj = args.playerQuery ? matchDossierPlayer(primaryDoc, args.playerQuery, dataPlayers, reportDoc) : null;
+    const limit = Math.min(100, Math.max(1, Math.round(num(args.limit) || 50)));
+    const cursor = Math.max(0, Math.round(num(args.cursor) || 0));
 
-    let items = Array.isArray(dossier.event_timeline) ? dossier.event_timeline : [];
+    let items = Array.isArray(primaryDoc.event_timeline) ? primaryDoc.event_timeline : [];
     if (evType) items = items.filter((e) => String(e.type || '').toLowerCase() === evType);
     if (rn != null && rn > 0) items = items.filter((e) => Number(e.round_number) === rn);
     if (playerObj) {
-      items = items.filter(
-        (e) =>
-          e.attacker_id === playerObj.player_id ||
-          e.victim_id === playerObj.player_id ||
-          e.assister_id === playerObj.player_id ||
-          e.player_id === playerObj.player_id
-      );
+      items = items.filter((e) => e.attacker_id === playerObj.player_id || e.victim_id === playerObj.player_id || e.assister_id === playerObj.player_id || e.player_id === playerObj.player_id);
     }
-
+    const page = items.slice(cursor, cursor + limit);
+    const hasMore = cursor + page.length < items.length;
     return {
-      total_matched: items.length,
-      showing: Math.min(items.length, limit),
-      events: items.slice(0, limit).map((ev) => ({
+      total_count: items.length,
+      returned_count: page.length,
+      has_more: hasMore,
+      next_cursor: hasMore ? cursor + page.length : null,
+      records: page.map((ev) => ({
         ...ev,
         attacker_label: resolveDossierActorLabel(ev.attacker_id, lookup),
         victim_label: resolveDossierActorLabel(ev.victim_id, lookup),
@@ -3478,15 +4247,254 @@ function queryMatchDossierSection(dossier, args = {}, dataPlayers = [], dataMatc
   return { error: 'بخش درخواستی معتبر نیست (coaching | overview | round | player | events).' };
 }
 
-function queryRawArchiveSection(raw, dossier, args = {}) {
-  if (!raw) return { error: 'فایل raw.json برای این دمو یافت نشد.' };
+function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPlayers = [], dataMatches = [], reportDoc = null) {
+  if (!deepOrRaw) return { error: 'فایل deep/raw برای این دمو یافت نشد.' };
+
+  if (deepOrRaw.contract === 'cs2-ai-deep') {
+    const deep = deepOrRaw;
+    const overview = overviewOrDossier?.contract === 'cs2-ai-overview' ? overviewOrDossier : null;
+    const pairCheck = overview ? verifyAiPairConsistency(overview, deep) : { ok: true };
+    if (!pairCheck.ok) {
+      return {
+        contract: deep.contract,
+        contract_version: deep.contract_version,
+        pair_verified: false,
+        quality_status: 'invalid',
+        quality_warnings: [pairCheck.error],
+        error: pairCheck.error,
+      };
+    }
+
+    const docForLookup = overview || deep;
+    const lookup = buildDossierPlayerLookup(docForLookup, dataPlayers, reportDoc);
+    const roster = overview ? resolveDossierTeamRoster(overview, dataPlayers, dataMatches, reportDoc) : { teamNameById: new Map() };
+    const matchedPlayer = args.playerQuery ? matchDossierPlayer(docForLookup, args.playerQuery, dataPlayers, reportDoc) : null;
+    const targetPid = matchedPlayer ? String(matchedPlayer.player_id) : (args.playerQuery ? clean(args.playerQuery, 80) : null);
+
+    const view = clean(args.view, 40).toLowerCase() || (
+      args.roundNumber != null || args.eventType || args.playerQuery || args.tickMin != null || args.tickMax != null
+        ? 'events'
+        : 'inventory'
+    );
+    const rn = args.roundNumber != null ? Math.round(num(args.roundNumber)) : null;
+    const evType = clean(args.eventType, 40).toLowerCase();
+    const tickMin = args.tickMin != null ? Number(args.tickMin) : null;
+    const tickMax = args.tickMax != null ? Number(args.tickMax) : null;
+    const cursor = Math.max(0, Math.round(num(args.cursor) || 0));
+    const limit = Math.min(100, Math.max(1, Math.round(num(args.limit) || 50)));
+
+    const qStatus = deep.quality?.status || 'valid';
+    const qWarnings = Array.isArray(deep.quality?.warnings) ? deep.quality.warnings : [];
+    const baseMeta = {
+      contract: deep.contract,
+      contract_version: deep.contract_version,
+      pair_verified: overview ? true : null,
+      quality_status: qStatus,
+      quality_warnings: qWarnings,
+      coverage: deep.coverage,
+      ...(qStatus !== 'valid' ? { warning: `کیفیت داده در این فایل ${qStatus} است؛ به کیفیت راندها و هشدارها دقت کنید.` } : {}),
+    };
+
+    const expandEvent = (ev, roundObj) => ({
+      round_number: roundObj.round_number,
+      round_id: roundObj.round_id,
+      phase: roundObj.phase,
+      event_id: ev.event_id,
+      tick: ev.tick,
+      elapsed_seconds: ev.elapsed_seconds,
+      type: ev.type,
+      actor_id: ev.actor_id,
+      actor_label: resolveDossierActorLabel(ev.actor_id, lookup),
+      target_ids: ev.target_ids,
+      target_labels: (ev.target_ids || []).map((id) => resolveDossierActorLabel(id, lookup)),
+      team_id: ev.team_id,
+      team_name: ev.team_id ? (roster.teamNameById.get(String(ev.team_id)) || ev.team_id) : null,
+      side: ev.side,
+      weapon_id: ev.weapon_id,
+      position: ev.position,
+      data_source: ev.data_source,
+      data: ev.data || {},
+    });
+
+    const rounds = Array.isArray(deep.rounds) ? deep.rounds : [];
+    const scopedRounds = rn != null && rn > 0 ? rounds.filter((r) => Number(r.round_number) === rn) : rounds;
+
+    if (view === 'inventory') {
+      return {
+        ...baseMeta,
+        provenance: deep.provenance,
+        coordinate_system: deep.coordinate_system,
+        players: Array.from(lookup.values()).filter((v, i, a) => a.findIndex((x) => x.playerId === v.playerId) === i),
+        rounds_index: rounds.map((r) => ({
+          round_id: r.round_id,
+          round_number: r.round_number,
+          half: r.half,
+          phase: r.phase,
+          side_by_team: r.side_by_team,
+          outcome: r.outcome,
+          boundaries_status: r.boundaries?.status,
+          events_count: Array.isArray(r.events) ? r.events.length : 0,
+          utility_throws_count: Array.isArray(r.utility_throws) ? r.utility_throws.length : 0,
+          purchases_count: Array.isArray(r.economy?.purchases) ? r.economy.purchases.length : 0,
+          snapshots_players: Array.isArray(r.snapshots_by_player) ? r.snapshots_by_player.length : 0,
+        })),
+      };
+    }
+
+    if (view === 'round_detail') {
+      const roundObj = scopedRounds[0];
+      if (!roundObj) {
+        return { ...baseMeta, error: `راند شماره ${rn} یافت نشد.`, available_rounds: rounds.map((r) => r.round_number) };
+      }
+      const allEvs = (Array.isArray(roundObj.events) ? roundObj.events : []).map((ev) => expandEvent(ev, roundObj));
+      const page = allEvs.slice(cursor, cursor + limit);
+      const hasMore = cursor + page.length < allEvs.length;
+      return {
+        ...baseMeta,
+        round_id: roundObj.round_id,
+        round_number: roundObj.round_number,
+        half: roundObj.half,
+        phase: roundObj.phase,
+        side_by_team: roundObj.side_by_team,
+        boundaries: roundObj.boundaries,
+        outcome: roundObj.outcome,
+        economy: roundObj.economy,
+        utility_throws_count: Array.isArray(roundObj.utility_throws) ? roundObj.utility_throws.length : 0,
+        snapshots_players_count: Array.isArray(roundObj.snapshots_by_player) ? roundObj.snapshots_by_player.length : 0,
+        total_count: allEvs.length,
+        returned_count: page.length,
+        has_more: hasMore,
+        next_cursor: hasMore ? cursor + page.length : null,
+        records: page,
+      };
+    }
+
+    if (view === 'utility_throws') {
+      const items = [];
+      scopedRounds.forEach((r) => {
+        (r.utility_throws || []).forEach((ut) => {
+          if (targetPid && ut.player_id !== targetPid) return;
+          if (tickMin != null && ut.throw_tick != null && Number(ut.throw_tick) < tickMin) return;
+          if (tickMax != null && ut.throw_tick != null && Number(ut.throw_tick) > tickMax) return;
+          items.push({
+            round_number: r.round_number,
+            round_id: r.round_id,
+            throw_id: ut.throw_id,
+            player_id: ut.player_id,
+            player_label: resolveDossierActorLabel(ut.player_id, lookup),
+            utility_type: ut.utility_type,
+            throw_tick: ut.throw_tick,
+            detonate_tick: ut.detonate_tick,
+            start_position: ut.start_position,
+            end_position: ut.end_position,
+            trajectory_points_count: 1 + (Array.isArray(ut.trajectory?.deltas) ? ut.trajectory.deltas.length : 0),
+          });
+        });
+      });
+      const page = items.slice(cursor, cursor + limit);
+      const hasMore = cursor + page.length < items.length;
+      return { ...baseMeta, view, total_count: items.length, returned_count: page.length, has_more: hasMore, next_cursor: hasMore ? cursor + page.length : null, records: page };
+    }
+
+    if (view === 'purchases') {
+      const items = [];
+      scopedRounds.forEach((r) => {
+        (r.economy?.purchases || []).forEach((pu) => {
+          if (targetPid && pu.player_id !== targetPid) return;
+          if (tickMin != null && Number(pu.tick) < tickMin) return;
+          if (tickMax != null && Number(pu.tick) > tickMax) return;
+          items.push({
+            round_number: r.round_number,
+            round_id: r.round_id,
+            tick: pu.tick,
+            player_id: pu.player_id,
+            player_label: resolveDossierActorLabel(pu.player_id, lookup),
+            item_id: pu.item_id,
+            price: pu.price,
+          });
+        });
+      });
+      const page = items.slice(cursor, cursor + limit);
+      const hasMore = cursor + page.length < items.length;
+      return { ...baseMeta, view, total_count: items.length, returned_count: page.length, has_more: hasMore, next_cursor: hasMore ? cursor + page.length : null, records: page };
+    }
+
+    if (view === 'snapshots') {
+      const items = [];
+      const quant = Number(deep.coordinate_system?.quantization_game_units) || 1;
+      scopedRounds.forEach((r) => {
+        (r.snapshots_by_player || []).forEach((ps) => {
+          if (targetPid && ps.player_id !== targetPid) return;
+          const label = resolveDossierActorLabel(ps.player_id, lookup);
+          (ps.rows || []).forEach((row) => {
+            const tk = Number(row[0]);
+            if (tickMin != null && tk < tickMin) return;
+            if (tickMax != null && tk > tickMax) return;
+            items.push({
+              round_number: r.round_number,
+              player_id: ps.player_id,
+              player_label: label,
+              tick: tk,
+              x: row[1] != null ? Math.round(row[1] * quant * 10) / 10 : null,
+              y: row[2] != null ? Math.round(row[2] * quant * 10) / 10 : null,
+              z: row[3] != null ? Math.round(row[3] * quant * 10) / 10 : null,
+              yaw_deg: row[4] != null ? Math.round((row[4] / 10) * 10) / 10 : null,
+              pitch_deg: row[5] != null ? Math.round((row[5] / 10) * 10) / 10 : null,
+              health: row[6],
+              armor: row[7],
+              alive: row[8],
+              active_weapon: row[9],
+              money: row[10],
+              equipment_value: row[11],
+            });
+          });
+        });
+      });
+      const page = items.slice(cursor, cursor + limit);
+      const hasMore = cursor + page.length < items.length;
+      return { ...baseMeta, view, total_count: items.length, returned_count: page.length, has_more: hasMore, next_cursor: hasMore ? cursor + page.length : null, records: page };
+    }
+
+    // Default: filtered canonical events
+    const matched = [];
+    scopedRounds.forEach((r) => {
+      (r.events || []).forEach((ev) => {
+        if (evType && String(ev.type || '').toLowerCase() !== evType) return;
+        if (tickMin != null && Number(ev.tick) < tickMin) return;
+        if (tickMax != null && Number(ev.tick) > tickMax) return;
+        if (targetPid) {
+          const hit = ev.actor_id === targetPid ||
+            (Array.isArray(ev.target_ids) && ev.target_ids.includes(targetPid)) ||
+            ev.data?.assister_id === targetPid;
+          if (!hit) return;
+        }
+        matched.push(expandEvent(ev, r));
+      });
+    });
+    const page = matched.slice(cursor, cursor + limit);
+    const hasMore = cursor + page.length < matched.length;
+    return {
+      ...baseMeta,
+      view: 'events',
+      total_count: matched.length,
+      returned_count: page.length,
+      has_more: hasMore,
+      next_cursor: hasMore ? cursor + page.length : null,
+      records: page,
+    };
+  }
+
+  // Legacy raw.json fallback
+  const raw = deepOrRaw;
+  const dossier = overviewOrDossier;
   const datasets = raw.demo?.datasets || {};
   const eventsTables = raw.demo?.events?.tables || {};
   const datasetName = clean(args.datasetName, 60);
   const eventName = clean(args.eventName, 60);
   const rn = args.roundNumber != null ? Math.round(num(args.roundNumber)) : null;
   const playerQuery = String(args.playerQuery || '').trim().toLowerCase();
-  const limit = Math.min(120, Math.max(1, Math.round(num(args.limit) || 60)));
+  const cursor = Math.max(0, Math.round(num(args.cursor) || 0));
+  const limit = Math.min(100, Math.max(1, Math.round(num(args.limit) || 50)));
 
   let provenanceMatch = null;
   if (dossier?.raw_archive_reference) {
@@ -3503,9 +4511,7 @@ function queryRawArchiveSection(raw, dossier, args = {}) {
       contract_version: raw.contract_version,
       provenance_check: provenanceMatch,
       dataset_categories: raw.demo?.dataset_categories || {},
-      dataset_counts: Object.fromEntries(
-        Object.entries(datasets).map(([k, v]) => [k, Array.isArray(v) ? v.length : typeof v])
-      ),
+      dataset_counts: Object.fromEntries(Object.entries(datasets).map(([k, v]) => [k, Array.isArray(v) ? v.length : typeof v])),
       event_counts: raw.demo?.events?.counts || {},
       snapshots_present: Boolean(raw.demo?.snapshots),
       warnings: raw.extraction?.warnings || [],
@@ -3554,13 +4560,17 @@ function queryRawArchiveSection(raw, dossier, args = {}) {
     filtered = filtered.filter((row) => JSON.stringify(row).toLowerCase().includes(playerQuery));
   }
 
+  const page = filtered.slice(cursor, cursor + limit);
+  const hasMore = cursor + page.length < filtered.length;
   return {
     source_kind: sourceKind,
     source_name: sourceKey,
     provenance_check: provenanceMatch,
-    total_matched: filtered.length,
-    showing: Math.min(filtered.length, limit),
-    rows: filtered.slice(0, limit),
+    total_count: filtered.length,
+    returned_count: page.length,
+    has_more: hasMore,
+    next_cursor: hasMore ? cursor + page.length : null,
+    records: page,
   };
 }
 
@@ -3579,108 +4589,87 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
     const ctAgg = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, openKills: 0, openDeaths: 0, hs: 0 };
     const tAgg = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, openKills: 0, openDeaths: 0, hs: 0 };
     const extras = {
-      openingKills: 0,
-      openingDeaths: 0,
-      tradeKills: 0,
-      deathsTotal: 0,
-      deathsTraded: 0,
-      flashAssists: 0,
-      clutchesWon: 0,
-      kastSum: 0,
-      kastCount: 0,
-      k2: 0,
-      k3: 0,
-      k4: 0,
-      k5: 0,
-      flashesThrown: 0,
-      smokesThrown: 0,
-      heThrown: 0,
-      molotovsThrown: 0,
-      zeroUtilRounds: 0,
-      totalRounds: 0,
-      enemyBlinds: 0,
-      effectiveEnemyBlinds: 0,
-      teamBlinds: 0,
-      selfBlinds: 0,
-      heDamage: 0,
-      molotovDamage: 0,
-      pistolRounds: 0,
-      pistolKills: 0,
-      pistolDeaths: 0,
-      otRounds: 0,
-      otKills: 0,
-      otDeaths: 0,
+      openingKills: 0, openingDeaths: 0, tradeKills: 0, deathsTotal: 0, deathsTraded: 0,
+      flashAssists: 0, clutchesWon: 0, kastSum: 0, kastCount: 0,
+      k2: 0, k3: 0, k4: 0, k5: 0,
+      flashesThrown: 0, smokesThrown: 0, heThrown: 0, molotovsThrown: 0, zeroUtilRounds: 0, totalRounds: 0,
+      enemyBlinds: 0, effectiveEnemyBlinds: 0, teamBlinds: 0, selfBlinds: 0, heDamage: 0, molotovDamage: 0,
+      pistolRounds: 0, pistolKills: 0, pistolDeaths: 0, otRounds: 0, otKills: 0, otDeaths: 0,
     };
     const hitgroupAgg = { head: 0, chest: 0, stomach: 0, limb: 0, count: 0 };
     const weaponKills = {};
     const killedByWeapons = {};
     const perDemoHighlights = [];
+    const qualityAlerts = [];
     let demosCount = 0;
 
     for (const arch of matchingArchives) {
-      const dossier = await downloadDriveJsonFile(token, arch.matchFileId).catch(() => null);
-      if (!dossier) continue;
+      const primaryDoc = await downloadDriveJsonFile(token, arch.matchFileId).catch(() => null);
+      if (!primaryDoc) continue;
+
+      const isOv = primaryDoc.contract === 'cs2-ai-overview';
+      const [secondaryDoc, reportDoc] = await Promise.all([
+        isOv && arch.rawFileId ? downloadDriveJsonFile(token, arch.rawFileId).catch(() => null) : Promise.resolve(null),
+        arch.reportFileId ? downloadDriveJsonFile(token, arch.reportFileId).catch(() => null) : Promise.resolve(null),
+      ]);
+
+      if (isOv && secondaryDoc) {
+        const pairCheck = verifyAiPairConsistency(primaryDoc, secondaryDoc);
+        if (!pairCheck.ok) {
+          qualityAlerts.push(`${arch.folderName}: ${pairCheck.error}`);
+          continue;
+        }
+      }
+
       const playerQuery =
-        matchDossierPlayer(dossier, playerId, data.players)?.player_id ||
-        matchDossierPlayer(dossier, data.players?.find((x) => String(x.id) === String(playerId))?.name, data.players)?.player_id;
+        matchDossierPlayer(primaryDoc, playerId, data.players, reportDoc)?.player_id ||
+        matchDossierPlayer(primaryDoc, data.players?.find((x) => String(x.id) === String(playerId))?.name, data.players, reportDoc)?.player_id;
       if (!playerQuery) continue;
 
-      const insights = computeDossierCoachingInsights(dossier, data.players || [], data.matches || [], playerQuery);
+      const insights = computeDossierCoachingInsights(primaryDoc, data.players || [], data.matches || [], playerQuery, secondaryDoc, reportDoc);
       const pm = insights?.focused_player_coaching;
       if (!pm) continue;
 
       demosCount += 1;
+      if (insights.quality_status && insights.quality_status !== 'valid') {
+        qualityAlerts.push(`${arch.folderName}: quality=${insights.quality_status}`);
+      }
       extras.totalRounds += num(pm.agg.rounds_played);
-      extras.clutchesWon += num(pm.agg.clutches_won);
+      if (pm.agg.clutches_won != null) extras.clutchesWon += num(pm.agg.clutches_won);
       if (pm.agg.kast_pct != null) {
         extras.kastSum += num(pm.agg.kast_pct);
         extras.kastCount += 1;
       }
 
-      ctAgg.rounds += pm.ct.rounds;
-      ctAgg.kills += pm.ct.kills;
-      ctAgg.deaths += pm.ct.deaths;
-      ctAgg.assists += pm.ct.assists;
-      ctAgg.dmg += Math.round(pm.ct.adr * pm.ct.rounds);
-      ctAgg.openKills += pm.ct.openingKills;
-      ctAgg.openDeaths += pm.ct.openingDeaths;
+      ctAgg.rounds += pm.ct.rounds; ctAgg.kills += pm.ct.kills; ctAgg.deaths += pm.ct.deaths;
+      ctAgg.assists += pm.ct.assists; ctAgg.dmg += Math.round(pm.ct.adr * pm.ct.rounds);
+      ctAgg.openKills += pm.ct.openingKills; ctAgg.openDeaths += pm.ct.openingDeaths;
 
-      tAgg.rounds += pm.t.rounds;
-      tAgg.kills += pm.t.kills;
-      tAgg.deaths += pm.t.deaths;
-      tAgg.assists += pm.t.assists;
-      tAgg.dmg += Math.round(pm.t.adr * pm.t.rounds);
-      tAgg.openKills += pm.t.openingKills;
-      tAgg.openDeaths += pm.t.openingDeaths;
+      tAgg.rounds += pm.t.rounds; tAgg.kills += pm.t.kills; tAgg.deaths += pm.t.deaths;
+      tAgg.assists += pm.t.assists; tAgg.dmg += Math.round(pm.t.adr * pm.t.rounds);
+      tAgg.openKills += pm.t.openingKills; tAgg.openDeaths += pm.t.openingDeaths;
 
       extras.openingKills += pm.openingDuels.kills;
       extras.openingDeaths += pm.openingDuels.deaths;
       extras.tradeKills += pm.trades.tradeKills;
       extras.deathsTotal += pm.trades.deathsTotal;
       extras.deathsTraded += pm.trades.deathsTraded;
-      extras.flashAssists += pm.flashAudit.flashAssists;
+      if (pm.flashAudit.flashAssists != null) extras.flashAssists += pm.flashAudit.flashAssists;
 
-      extras.k2 += pm.phases.multikills.k2;
-      extras.k3 += pm.phases.multikills.k3;
-      extras.k4 += pm.phases.multikills.k4;
-      extras.k5 += pm.phases.multikills.k5;
+      extras.k2 += pm.phases.multikills.k2; extras.k3 += pm.phases.multikills.k3;
+      extras.k4 += pm.phases.multikills.k4; extras.k5 += pm.phases.multikills.k5;
 
-      extras.flashesThrown += pm.utilityAudit.flashbang;
-      extras.smokesThrown += pm.utilityAudit.smokegrenade;
-      extras.heThrown += pm.utilityAudit.hegrenade;
-      extras.molotovsThrown += pm.utilityAudit.molotov_inc;
+      extras.flashesThrown += pm.utilityAudit.flashbang; extras.smokesThrown += pm.utilityAudit.smokegrenade;
+      extras.heThrown += pm.utilityAudit.hegrenade; extras.molotovsThrown += pm.utilityAudit.molotov_inc;
       extras.zeroUtilRounds += pm.utilityAudit.zeroUtilRounds;
-      extras.heDamage += pm.utilityAudit.heDamage;
-      extras.molotovDamage += pm.utilityAudit.molotovDamage;
+      extras.heDamage += pm.utilityAudit.heDamage; extras.molotovDamage += pm.utilityAudit.molotovDamage;
 
       extras.enemyBlinds += pm.flashAudit.enemyBlinds;
       extras.effectiveEnemyBlinds += pm.flashAudit.effectiveEnemyBlinds;
       extras.teamBlinds += pm.flashAudit.teamBlinds;
       extras.selfBlinds += pm.flashAudit.selfBlinds;
 
-      extras.pistolRounds += pm.phases.pistol.rounds;
-      extras.pistolKills += pm.phases.pistol.kills;
-      extras.pistolDeaths += pm.phases.pistol.deaths;
+      extras.pistolRounds += pm.phases.pistol.rounds; extras.pistolKills += pm.phases.pistol.kills; extras.pistolDeaths += pm.phases.pistol.deaths;
       if (pm.phases.overtime) {
         extras.otRounds += pm.phases.overtime.rounds;
         extras.otKills += pm.phases.overtime.kills;
@@ -3694,18 +4683,15 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
         hitgroupAgg.limb += pm.aimAndWeapons.hitgroupDamagePct.limb;
         hitgroupAgg.count += 1;
       }
-      (pm.aimAndWeapons.topKillWeapons || []).forEach((w) => {
-        weaponKills[w.weapon] = (weaponKills[w.weapon] || 0) + w.kills;
-      });
-      (pm.aimAndWeapons.killedByWeapons || []).forEach((w) => {
-        killedByWeapons[w.weapon] = (killedByWeapons[w.weapon] || 0) + w.count;
-      });
+      (pm.aimAndWeapons.topKillWeapons || []).forEach((w) => { weaponKills[w.weapon] = (weaponKills[w.weapon] || 0) + w.kills; });
+      (pm.aimAndWeapons.killedByWeapons || []).forEach((w) => { killedByWeapons[w.weapon] = (killedByWeapons[w.weapon] || 0) + w.count; });
 
       const myTeamReport = (insights.teams_tactical_report || []).find((tr) => tr.teamId === pm.teamId) || null;
       perDemoHighlights.push({
         folderName: arch.folderName,
         mapName: arch.mapName || insights.map_name,
         scoreSummary: arch.scoreSummary,
+        qualityStatus: insights.quality_status,
         teamCTWinPct: myTeamReport?.ctSide?.winPct ?? null,
         teamTWinPct: myTeamReport?.tSide?.winPct ?? null,
         bestRound: pm.notableRounds?.bestRounds?.[0] || null,
@@ -3714,19 +4700,14 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
     }
 
     if (!demosCount) return null;
-    const topWeapons = Object.entries(weaponKills)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([weapon, kills]) => ({ weapon, kills }));
-    const nemesisWeapons = Object.entries(killedByWeapons)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([weapon, count]) => ({ weapon, count }));
+    const topWeapons = Object.entries(weaponKills).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([weapon, kills]) => ({ weapon, kills }));
+    const nemesisWeapons = Object.entries(killedByWeapons).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([weapon, count]) => ({ weapon, count }));
     const totalBlinds = extras.enemyBlinds + extras.teamBlinds + extras.selfBlinds;
 
     return {
       demosAnalyzedCount: demosCount,
       totalDemoRounds: extras.totalRounds,
+      ...(qualityAlerts.length ? { qualityAlerts } : {}),
       ctSide: {
         ...ctAgg,
         adr: ctAgg.rounds ? Math.round((ctAgg.dmg / ctAgg.rounds) * 10) / 10 : 0,
@@ -3741,14 +4722,9 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
       },
       openingKills: extras.openingKills,
       openingDeaths: extras.openingDeaths,
-      openingWinPct:
-        extras.openingKills + extras.openingDeaths > 0
-          ? Math.round((extras.openingKills / (extras.openingKills + extras.openingDeaths)) * 100)
-          : null,
+      openingWinPct: extras.openingKills + extras.openingDeaths > 0 ? Math.round((extras.openingKills / (extras.openingKills + extras.openingDeaths)) * 100) : null,
       tradeKills: extras.tradeKills,
-      untradedDeathPct: extras.deathsTotal
-        ? Math.round(((extras.deathsTotal - extras.deathsTraded) / extras.deathsTotal) * 100)
-        : 0,
+      untradedDeathPct: extras.deathsTotal ? Math.round(((extras.deathsTotal - extras.deathsTraded) / extras.deathsTotal) * 100) : 0,
       flashAssists: extras.flashAssists,
       flashDiscipline: {
         flashesThrown: extras.flashesThrown,
@@ -3763,34 +4739,19 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
         smokes: extras.smokesThrown,
         he: extras.heThrown,
         molotovs: extras.molotovsThrown,
-        utilPer10Rounds: extras.totalRounds
-          ? Math.round(((extras.flashesThrown + extras.smokesThrown + extras.heThrown + extras.molotovsThrown) / extras.totalRounds) * 100) / 10
-          : 0,
+        utilPer10Rounds: extras.totalRounds ? Math.round(((extras.flashesThrown + extras.smokesThrown + extras.heThrown + extras.molotovsThrown) / extras.totalRounds) * 100) / 10 : 0,
         zeroUtilRoundsPct: extras.totalRounds ? Math.round((extras.zeroUtilRounds / extras.totalRounds) * 100) : 0,
         heDamage: extras.heDamage,
         molotovDamage: extras.molotovDamage,
       },
       hitgroupDamagePct: hitgroupAgg.count
-        ? {
-            head: Math.round(hitgroupAgg.head / hitgroupAgg.count),
-            chest: Math.round(hitgroupAgg.chest / hitgroupAgg.count),
-            stomach: Math.round(hitgroupAgg.stomach / hitgroupAgg.count),
-            limb: Math.round(hitgroupAgg.limb / hitgroupAgg.count),
-          }
+        ? { head: Math.round(hitgroupAgg.head / hitgroupAgg.count), chest: Math.round(hitgroupAgg.chest / hitgroupAgg.count), stomach: Math.round(hitgroupAgg.stomach / hitgroupAgg.count), limb: Math.round(hitgroupAgg.limb / hitgroupAgg.count) }
         : null,
       pistolPhase: {
-        rounds: extras.pistolRounds,
-        kills: extras.pistolKills,
-        deaths: extras.pistolDeaths,
+        rounds: extras.pistolRounds, kills: extras.pistolKills, deaths: extras.pistolDeaths,
         kd: extras.pistolDeaths ? Math.round((extras.pistolKills / extras.pistolDeaths) * 100) / 100 : extras.pistolKills,
       },
-      overtimePhase: extras.otRounds
-        ? {
-            rounds: extras.otRounds,
-            kills: extras.otKills,
-            deaths: extras.otDeaths,
-          }
-        : null,
+      overtimePhase: extras.otRounds ? { rounds: extras.otRounds, kills: extras.otKills, deaths: extras.otDeaths } : null,
       clutchesWon: extras.clutchesWon,
       avgKastPct: extras.kastCount ? Math.round(extras.kastSum / extras.kastCount) : null,
       multikills: { k2: extras.k2, k3: extras.k3, k4: extras.k4, k5: extras.k5 },
@@ -6733,12 +7694,13 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
       const ai = getGeminiClient();
 
       const systemInstruction = [
-        'You are an elite Tier-1 CS2 Head Coach & Performance Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.',
+        'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.',
         'STRICT GROUNDING RULES:',
         '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
-        '2. Go far beyond generic overall stats: diagnose CT vs T imbalance, opening duel efficiency (OK vs OD and openingWinPct), trade/untraded death ratio, flash discipline (enemyBlinds vs teamBlinds & selfBlinds), utility habit (utilPer10Rounds, zeroUtilRoundsPct, molotov vs HE damage), hitgroup aim tendency (head vs chest/stomach%), pistol/OT phase, and weapon matchups when demoTacticalSummary is present.',
-        '3. If demoTacticalSummary is absent, rely strictly on site stats, lobbyAverages, mapBreakdown, recentGames, and teammatesContext, and clearly state in dataSourcesNote that detailed demo dossiers were not linked for this filter.',
-        '4. Give actionable, concrete CS2 coaching solutions (exact Workshop/aim habits, pop-flash vs dry-peek fixes, trade spacing, utility benchmarks, CT/T positioning principles, and 2-man teammate pairing).',
+        '2. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0). Never attribute CT/T splits without respecting round-level side swaps.',
+        '3. Go far beyond generic overall stats: diagnose CT vs T imbalance, opening duel efficiency (OK vs OD and openingWinPct), trade/untraded death ratio, flash discipline (enemyBlinds vs teamBlinds & selfBlinds), utility habit (utilPer10Rounds, zeroUtilRoundsPct, molotov vs HE damage), hitgroup aim tendency (head vs chest/stomach%), pistol/OT phase, and weapon matchups when demoTacticalSummary is present.',
+        '4. If demoTacticalSummary is absent, rely strictly on site stats, lobbyAverages, mapBreakdown, recentGames, and teammatesContext, and clearly state in dataSourcesNote that detailed demo overview/deep archives were not linked for this filter.',
+        '5. Give actionable, concrete CS2 coaching solutions (exact Workshop/aim habits, pop-flash vs dry-peek fixes, trade spacing, utility benchmarks, CT/T positioning principles, and 2-man teammate pairing).',
       ].join('\n');
 
       const promptText = [
@@ -7232,8 +8194,9 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = []) {
       siteMatchId: da.siteMatchId || '',
       mapName: da.mapName || '',
       scoreSummary: da.scoreSummary || '',
-      hasMatchDossier: Boolean(da.matchFileId),
-      hasRawArchive: Boolean(da.rawFileId),
+      contractFormat: da.contractFormat || (da.hasOverview ? 'cs2-ai-v1' : 'legacy-dossier'),
+      hasOverview: Boolean(da.matchFileId),
+      hasDeep: Boolean(da.rawFileId),
       createdAt: da.createdAt || '',
     })),
     lobbyState: {
@@ -7298,30 +8261,34 @@ app.post('/api/ai/chat', async (req, res, next) => {
     const contextJson = JSON.stringify(buildChatbotSiteContext(data, auth.player, demoArchivesList));
 
     const systemInstruction = [
-      'شما مربی حرفه‌ای و سرمربی تاکتیکی (Tier-1 CS2 Head Coach & Analyst) وب‌اپ CS2 Lobby هستید.',
+      'شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ CS2 Lobby هستید.',
       `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}). هر جا از «من»، «خودم»، «آمارم»، «بازی‌هام»، یا «چطور بهتر شم» پرسید، دقیقاً منظور داده‌های currentPlayer همین بازیکن و فایل‌های دموی مرتبط با اوست.`,
       '',
       '۱. هویت مربی‌گری حرفه‌ای (فراتر از آمار خام):',
-      '- اگر بازیکن سؤال ساده و مشخصی پرسید (مثلاً تعداد کیل یا برد در یک بازی)، دقیق و مستند پاسخ دهید.',
-      '- اما هر جا بازیکن دربارهٔ «تحلیل بازی»، «نقاط ضعف و قوت»، «علت باخت یا افت»، «پیشنهاد بهبود فردی یا تیمی»، «یوتیلیتی و فلش»، «اپنینگ دوئل»، «ترید و کلچ»، یا «استراتژی پیک و بن مپ» پرسید، مانند یک مربی حرفه‌ای CS2 برخورد کنید و پاسخ را در قالب ساختاریافتهٔ زیر (با خط تیره و **تیتر بولد** فارسی، بدون کاراکتر < یا > و بدون ایموجی) ارائه دهید:',
-      '  **مشاهدات قطعی از دمو و سایت:** اعداد دقیق از بازی‌ها و دموها (نسبت برد CT در برابر T، اپنینگ کیل/دث، درصد مرگ بدون ترید، فلش به دشمن در برابر هم‌تیمی و خود، تعداد اسموک/فلش/مولوتوف/HE، درصد هد/سینه/شکم در دمیج، عملکرد در پیستول/اورتایم، و رفرنس راندها یا تیک‌ها).',
-      '  **تشخیص تاکتیکی مربی:** الگوی اصلی مشکل یا مزیت (مثلاً پیک‌های خشک بدون فلش ساپورت، فلش زدن به هم‌تیمی، استفاده نکردن از مولوتوف برای کنترل فضا، افت دفاع CT پس از باخت اپنینگ، نبود هماهنگی ترید یا ریتیک).',
-      '  **برنامهٔ عملی بهبود (فردی و تیمی):** راهکارهای دقیق و قابل اجرا در راند بعدی (تغییر پوزیشن یا ریتم، تمرین پاپ‌فلش و یوتیلیتی، قوانین ترید دو نفره با هم‌تیمی مشخص، و اولویت وتوی مپ بر اساس teamsOverview).',
+      '- اگر بازیکن سؤال ساده و مشخصی پرسید (مثلاً تعداد کیل یا برد در یک بازی)، دقیق، کوتاه و مستند به شماره راند/تیک پاسخ دهید.',
+      '- هر جا بازیکن دربارهٔ «تحلیل بازی»، «نقاط ضعف و قوت»، «علت باخت یا افت»، «پیشنهاد بهبود فردی یا تیمی»، «یوتیلیتی و فلش»، «اپنینگ دوئل»، «ترید و کلچ»، «اکونومی و خریدها» یا «استراتژی پیک و بن مپ» پرسید، پاسخ را در قالب ساختاریافتهٔ زیر (با خط تیره و **تیتر بولد** فارسی، بدون کاراکتر < یا > و بدون ایموجی) ارائه دهید تا مرز میان واقعیت، محاسبه و فرضیه شفاف باشد:',
+      '  **مشاهدات قطعی از دمو و سایت:** فقط داده‌های مستقیم دمو/سایت (نسبت برد CT در برابر T با تفکیک واقعی `side_by_team`، اپنینگ کیل/دث، درصد مرگ بدون ترید، فلش به دشمن در برابر هم‌تیمی و خود، تعداد اسموک/فلش/مولوتوف/HE، درصد هد/سینه/شکم در دمیج، عملکرد پیستول/اورتایم، و شناسهٔ دقیق راند/تیک/رویداد مثل `R12 @ tick 48210`).',
+      '  **تشخیص تاکتیکی مربی:** محاسبات و الگوی تاکتیکی حاصل از مشاهدات (با تفکیک محاسبهٔ مستند از فرضیهٔ احتمالی — هر توضیح علّی تأییدنشده را صریحاً به عنوان «فرضیهٔ مربی» برچسب بزنید).',
+      '  **برنامهٔ عملی بهبود (فردی و تیمی):** راهکارهای دقیق و قابل اجرا در راند بعدی (تغییر پوزیشن یا ریتم، تمرین پاپ‌فلش و یوتیلیتی، قوانین ترید دو نفره با هم‌تیمی مشخص از سایت، و اولویت وتوی مپ بر اساس teamsOverview).',
       '',
       '۲. درک مفهومی و تطبیق فارسی/انگلیسی:',
       '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
       '- تیم‌ها: فرتنگ (Fartang) و بهاره (Bahare). اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds.',
       '',
-      '۳. دسترسی الزامی به فایل‌های دمو (*.match.json و *.raw.json):',
-      '- فهرست دموهای موجود در demoArchives آمده است.',
-      '- برای تحلیل فردی/تیمی هر بازی، راندها، CT در برابر T، فلش هم‌تیمی، یوتیلیتی، اسلحه، هیت‌گروپ یا علت برد/باخت در یک مسابقه که دموی آن در demoArchives وجود دارد، **حتماً ابزار `read_match_dossier` را با `section: "coaching"` صدا بزنید** (و در صورت نیاز به جزئیات دقیق یک راند یا رویداد، `section: "round"` یا `"events"` را بخوانید).',
-      '- اگر پس از بررسی `*.match.json` جزئیاتی مثل خرید آیتم (`item_events`) یا مسیر مختصات نارنجک (`grenades`) لازم بود و فایل خام موجود بود، به عنوان پشتیبان `read_raw_archive` را فراخوانی کنید.',
-      '- قوانین مسترپرامپت دمو: (الف) تیم‌ها بین نیمه‌ها و اورتایم از CT به T جابه‌جا می‌شوند؛ در `section: "coaching"` تفکیک واقعی تیم‌های `teams_tactical_report` بر اساس بازیکنان انجام شده است—به همان استناد کنید و هرگز آمار CT/T خام را کورکورانه به اسم یک تیم جمع نزنید. (ب) `event_timeline` و `rounds[].timeline` کپی یکدیگرند؛ جمع نزنید. (ج) مقدار `null`/خالی به معنای صفر نیست بلکه ثبت‌نشده/نامشخص است.',
+      '۳. دسترسی الزامی و اصولی به فایل‌های دمو (`.overview.json` / `.deep.json` و آرشیوهای قبلی `.match.json`):',
+      '- فهرست دموهای موجود در `demoArchives` آمده است.',
+      '- ابتدا با `read_match_overview` (معمولاً `section: "coaching"` یا `"overview"`) زمینهٔ کل مسابقه، امتیاز تیم‌ها، `quality` و `coverage` را بررسی کنید.',
+      '- برای سؤال‌های جزئی دربارهٔ یک راند، بازیکن خاص، رویداد (کیل، دمیج، فلش، بمب، شلیک)، مسیر یوتیلیتی، خرید/اکونومی یا اسنپ‌شات پوزیشن در بازهٔ تیک، فقط بخش متناظر را با `read_match_deep` و فیلترهای دقیق (`roundNumber`, `playerQuery`, `eventType`, `tickMin`, `tickMax`, `view`) بخوانید. اگر `has_more: true` بود و نتیجه جزئی بود، با `next_cursor` صفحهٔ بعدی را بخوانید یا صریحاً بگویید نتیجهٔ فعلی جزئی است.',
+      '- قوانین حیاتی مسترپرامپت دمو:',
+      '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false` (عدم تطابق `match_id` یا `source_sha256`), دو فایل را ترکیب نکنید و اعلام کنید جفت فایل ناهمساز است.',
+      '  (ب) بررسی کیفیت و پوشش (`quality` و `coverage`): اگر `quality_status` برابر `invalid` یا `degraded` است، در تحلیل هشدار دهید که زمان‌بندی یا آمار آن راندها قطعی نیست. مقدار `null` هرگز به معنی صفر نیست بلکه ثبت‌نشده است.',
+      '  (ج) تفکیک CT/T بر اساس راند: تیم‌ها بین نیمه‌ها و اورتایم جابه‌جا می‌شوند؛ هرگز آمار CT را برای کل بازی به اسم یک تیم جمع نزنید و همیشه بر اساس `side_by_team` و `teams_tactical_report` تحلیل کنید.',
+      '  (د) جلوگیری از شمارش مضاعف: هر `key_moment` تنها اشاره به یک رویداد داخل `deep` است؛ آن را به عنوان رویداد جداگانه یا کیل اضافی نشمارید.',
       '',
-      '۴. وفاداری مطلق به منابع سایت و عدم توهم:',
+      '۴. وفاداری مطلق به منابع و عدم توهم:',
       '- **صرفاً و منحصراً** بر اساس داده‌های واقعی سایت (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
-      '- هرگز هیچ آمار، راند، پوزیشن بازیکن روی نقشه (اگر در فایل نیست)، مکالمهٔ صوتی (Voice Comms) یا دلیل تاییدنشده (مثل «حتماً صدای پا شنید» یا «کراس‌هیرش پایین بود») را حدس نزنید. اگر در فایل دمو مثلاً `has_economy_by_side: false` یا صدایی موجود نیست، صریحاً محدودیت داده را ذکر کنید.',
-      '- اگر سؤال دربارهٔ مسابقه‌ای است که هنوز دمویی برایش در `demoArchives` ثبت نشده، با آمار رسمی جدول مسابقه در سایت تحلیل کنید و یادآور شوید که برای تحلیل راند به راند و فلش/یوتیلیتی، دموی این بازی هنوز آپلود نشده است.',
+      '- هرگز دید خط مستقیم (line of sight)، مکان کراس‌هیر، صدای پا/ارتباط صوتی (Voice Comms)، یا نیت ذهنی بازیکن را صرفاً از نتیجه یا مختصات اختراع نکنید. اگر `snapshots`، `economy`، `shots` یا `utility_paths` در `coverage` به عنوان `unavailable`/`not_requested` ثبت شده‌اند، صریحاً بگویید این داده‌ها در فایل دمو موجود نیستند.',
+      '- اگر مسابقه‌ای هنوز دمویی در `demoArchives` ندارد، فقط بر اساس آمار جدول رسمی سایت تحلیل کنید و نبود فایل دمو را اطلاع دهید.',
       '- اگر پرسش گنگ است (مثلاً «بازی دیشبم چطور بود؟» در حالی که چند دمو روی مپ‌های مختلف هست)، `needsClarification` را true بگذارید و ۲ تا ۵ گزینهٔ واقعی در `options` بدهید. در غیر این صورت مستقیماً پاسخ دهید (`needsClarification: false`, `options: []`).',
     ].join('\n');
 
@@ -7339,7 +8306,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
           {
             type: 'function',
             name: 'list_demo_archives',
-            description: 'List all CS2 demo archive folders available in Google Drive demo-extractor/.',
+            description: 'List all CS2 demo archive folders available in Google Drive demo-extractor/ (both cs2-ai-overview/deep v1.0.0 and legacy dossier archives).',
             parameters: {
               type: 'object',
               properties: {},
@@ -7347,9 +8314,9 @@ app.post('/api/ai/chat', async (req, res, next) => {
           },
           {
             type: 'function',
-            name: 'read_match_dossier',
+            name: 'read_match_overview',
             description:
-              'Primary coaching source (*.match.json). Use section="coaching" FIRST for full CT/T team splits, pistol/OT phases, opening duels, trade/untraded deaths, enemy/team/self flash audit, utility thrown, hitgroup aim profile, and notable rounds. Use "round", "player", "events", or "overview" for deeper round/tick inspection.',
+              'Primary match summary & coaching source (*.overview.json paired with *.deep.json, or legacy *.match.json). Use section="coaching" FIRST for CT/T team splits (via per-round side_by_team), quality/coverage status, opening duels, trade deaths, flash audit, utility usage, and notable rounds. Use "overview", "round", "player", or "events" as needed.',
             parameters: {
               type: 'object',
               properties: {
@@ -7360,7 +8327,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
                 section: {
                   type: 'string',
                   enum: ['coaching', 'overview', 'round', 'player', 'events'],
-                  description: 'Which section of *.match.json to inspect. Prefer "coaching" for tactical & personal/team coaching.',
+                  description: 'Which section to inspect. Prefer "coaching" for tactical & personal/team coaching.',
                 },
                 roundNumber: {
                   type: 'integer',
@@ -7372,11 +8339,11 @@ app.post('/api/ai/chat', async (req, res, next) => {
                 },
                 eventType: {
                   type: 'string',
-                  description: 'Optional filter for section=events: kill, damage, bomb, grenade, fire, smoke, blind.',
+                  description: 'Optional filter for section=events: kill, damage, shot, blind, bomb, purchase, grenade_throw, smoke, fire.',
                 },
                 limit: {
                   type: 'integer',
-                  description: 'Max timeline events to return when section is events (default 60, max 120).',
+                  description: 'Max timeline events to return when section is events (default 50, max 100).',
                 },
               },
               required: ['folderName', 'section'],
@@ -7384,9 +8351,9 @@ app.post('/api/ai/chat', async (req, res, next) => {
           },
           {
             type: 'function',
-            name: 'read_raw_archive',
+            name: 'read_match_deep',
             description:
-              'Fallback audit source (*.raw.json). Call ONLY if the requested fact is not present in *.match.json (e.g., item_events/buys, full grenade point clouds, raw generic events like round_mvp/player_ping, chat, or raw decoder columns).',
+              'Filtered & paginated reader for *.deep.json (or legacy *.raw.json fallback). Use when you need exact round events, tick ranges, utility throws, economy/purchases, player positions/snapshots, or raw tables. Always check pair_verified, quality_status, coverage, and paginate if has_more=true.',
             parameters: {
               type: 'object',
               properties: {
@@ -7394,13 +8361,10 @@ app.post('/api/ai/chat', async (req, res, next) => {
                   type: 'string',
                   description: 'Exact folderName or siteMatchId from demoArchives.',
                 },
-                datasetName: {
+                view: {
                   type: 'string',
-                  description: 'Specialized Awpy dataset under raw.demo.datasets (e.g. item_events, grenades, shots, round_economy, chat, players, rounds, stats). Omit both datasetName and eventName to inspect inventory.',
-                },
-                eventName: {
-                  type: 'string',
-                  description: 'Generic event table under raw.demo.events.tables (e.g. round_mvp, item_purchase, player_ping).',
+                  enum: ['inventory', 'events', 'round_detail', 'utility_throws', 'purchases', 'snapshots'],
+                  description: 'View in *.deep.json. Default "inventory" when no filter passed, otherwise "events".',
                 },
                 roundNumber: {
                   type: 'integer',
@@ -7408,11 +8372,35 @@ app.post('/api/ai/chat', async (req, res, next) => {
                 },
                 playerQuery: {
                   type: 'string',
-                  description: 'Optional substring filter by SteamID or player name.',
+                  description: 'Optional player site ID, SteamID, or name filter.',
+                },
+                eventType: {
+                  type: 'string',
+                  description: 'Optional event type for view=events: kill, damage, shot, blind, bomb, purchase, grenade_throw, smoke, fire.',
+                },
+                tickMin: {
+                  type: 'integer',
+                  description: 'Optional inclusive minimum tick.',
+                },
+                tickMax: {
+                  type: 'integer',
+                  description: 'Optional inclusive maximum tick.',
+                },
+                datasetName: {
+                  type: 'string',
+                  description: 'Legacy raw.json only: Awpy dataset under raw.demo.datasets.',
+                },
+                eventName: {
+                  type: 'string',
+                  description: 'Legacy raw.json only: event table under raw.demo.events.tables.',
+                },
+                cursor: {
+                  type: 'integer',
+                  description: 'Pagination offset from previous next_cursor (default 0).',
                 },
                 limit: {
                   type: 'integer',
-                  description: 'Max rows to return (default 60, max 120).',
+                  description: 'Page size (default 50, max 100).',
                 },
               },
               required: ['folderName'],
@@ -7432,12 +8420,13 @@ app.post('/api/ai/chat', async (req, res, next) => {
             siteMatchId: da.siteMatchId,
             mapName: da.mapName,
             scoreSummary: da.scoreSummary,
-            hasMatchDossier: Boolean(da.matchFileId),
-            hasRawArchive: Boolean(da.rawFileId),
+            contractFormat: da.contractFormat || (da.hasOverview ? 'cs2-ai-v1' : 'legacy-dossier'),
+            hasOverview: Boolean(da.matchFileId),
+            hasDeep: Boolean(da.rawFileId),
           })),
         };
       }
-      if (fnName === 'read_match_dossier') {
+      if (fnName === 'read_match_overview' || fnName === 'read_match_dossier') {
         const archive = await resolveDemoArchiveByFolder(data, args.folderName);
         if (!archive) {
           return {
@@ -7446,17 +8435,23 @@ app.post('/api/ai/chat', async (req, res, next) => {
           };
         }
         if (!archive.matchFileId) {
-          return { error: `فایل *.match.json در پوشه «${archive.folderName}» موجود نیست.` };
+          return { error: `فایل overview/match در پوشه «${archive.folderName}» موجود نیست.` };
         }
         const token = await getServiceAccessToken();
-        const dossier = await downloadDriveJsonFile(token, archive.matchFileId);
+        const primaryDoc = await downloadDriveJsonFile(token, archive.matchFileId);
+        const isOv = primaryDoc?.contract === 'cs2-ai-overview';
+        const needDeep = isOv && archive.rawFileId && ['coaching', 'team', 'round', 'player', 'events'].includes(String(args.section || 'overview').toLowerCase());
+        const [secondaryDoc, reportDoc] = await Promise.all([
+          needDeep ? downloadDriveJsonFile(token, archive.rawFileId).catch(() => null) : Promise.resolve(null),
+          archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
+        ]);
         return {
           folderName: archive.folderName,
-          matchFileName: archive.matchFileName,
-          ...queryMatchDossierSection(dossier, args, data.players || [], data.matches || []),
+          fileName: archive.matchFileName,
+          ...queryMatchDossierSection(primaryDoc, args, data.players || [], data.matches || [], secondaryDoc, reportDoc),
         };
       }
-      if (fnName === 'read_raw_archive') {
+      if (fnName === 'read_match_deep' || fnName === 'read_raw_archive') {
         const archive = await resolveDemoArchiveByFolder(data, args.folderName);
         if (!archive) {
           return {
@@ -7465,17 +8460,18 @@ app.post('/api/ai/chat', async (req, res, next) => {
           };
         }
         if (!archive.rawFileId) {
-          return { error: `فایل *.raw.json در پوشه «${archive.folderName}» موجود نیست.` };
+          return { error: `فایل deep/raw در پوشه «${archive.folderName}» موجود نیست.` };
         }
         const token = await getServiceAccessToken();
-        const [raw, dossier] = await Promise.all([
+        const [secondaryDoc, primaryDoc, reportDoc] = await Promise.all([
           downloadDriveJsonFile(token, archive.rawFileId),
           archive.matchFileId ? downloadDriveJsonFile(token, archive.matchFileId).catch(() => null) : Promise.resolve(null),
+          archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
         ]);
         return {
           folderName: archive.folderName,
-          rawFileName: archive.rawFileName,
-          ...queryRawArchiveSection(raw, dossier, args),
+          fileName: archive.rawFileName,
+          ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, data.players || [], data.matches || [], reportDoc),
         };
       }
       return { error: `ابزار ناشناخته: ${fnName}` };

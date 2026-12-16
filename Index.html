@@ -2696,8 +2696,13 @@ function renderAdmin() {
   $('#page-admin').innerHTML = `<h2 class="title">کنسول ادمین</h2><div class="admin-grid"><div class="admin-nav">${Object.entries(labels).map(([key, label]) => `<button class="${adminTab === key ? 'active' : ''}" onclick="if(adminTab==='match'&&'${key}'!=='match')editingMatchId='';adminTab='${key}';renderAdmin()">${label}</button>`).join('')}<button onclick="logoutAdmin()">خروج از پنل</button></div><div class="card"><div class="head"><div><h2>${labels[adminTab]}</h2><div class="muted">داده‌ها، اکانت بازیکنان، دموها و تصاویر در Google Sheets و Google Drive ذخیره می‌شوند.</div></div><span class="pill">ADMIN</span></div>${adminTab === 'match' ? matchForm() : entityForm(adminTab)}${listHtml ? `<div style="margin-top:16px">${mobSecWrap('admin-list-' + adminTab, 'لیست موارد ثبت‌شده', listHtml, { defaultOpen: adminTab === 'players', badge: adminTab === 'players' ? `${db.players.length} نفر` : '' })}</div>` : ''}</div></div>`;
   if (adminTab === 'match') {
     if (!editingMatchId && demoState.status === 'ready' && demoState.data) {
-      applyExtractedDemo({ silentToast: true, noScroll: true });
       restoreDemoFormDraft();
+      applyExtractedDemo({
+        silentToast: true,
+        noScroll: true,
+        preserveTeamSelects: Boolean(demoState.formDraft?.team1Id && demoState.formDraft?.team2Id),
+        preserveDraft: Boolean(demoState.formDraft),
+      });
     }
     refreshDemoPreview();
     refreshOcrPreview();
@@ -2707,16 +2712,23 @@ function renderAdmin() {
         if (editingMatchId || demoState.status !== 'ready') return;
         const tgt = ev?.target;
         if (tgt && (tgt.id === 'mTeam1' || tgt.id === 'mTeam2')) {
-          applyExtractedDemo({ silentToast: true, noScroll: true });
+          const sel1El = $('#mTeam1');
+          const sel2El = $('#mTeam2');
+          const teams = Array.isArray(db.teams) ? db.teams : [];
+          if (sel1El && sel2El && sel1El.value && sel1El.value === sel2El.value && teams.length >= 2) {
+            const alt = teams.find(t => String(t.id) !== String(sel1El.value));
+            if (alt) {
+              if (tgt.id === 'mTeam1') sel2El.value = alt.id;
+              else sel1El.value = alt.id;
+            }
+          }
+          applyExtractedDemo({ silentToast: true, noScroll: true, preserveTeamSelects: true, teamsOnly: true });
           refreshDemoPreview();
         } else if (tgt && tgt.dataset?.p && demoState.matchMap?.length) {
           const entryIdx = demoState.matchMap.findIndex(x => String(x.playerId) === String(tgt.dataset.p));
           if (entryIdx >= 0) {
             if (tgt.classList?.contains('pTeam')) {
-              const { t1Id, t2Id } = resolveMatchTeamSideIds();
               demoState.matchMap[entryIdx].teamOverride = tgt.value || '';
-              if (tgt.value === t1Id) demoState.matchMap[entryIdx].side = 1;
-              else if (tgt.value === t2Id) demoState.matchMap[entryIdx].side = 2;
               refreshDemoPreview();
             } else {
               const statKey = ['kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'].find(k => tgt.classList?.contains(`p-${k}`));
@@ -5027,18 +5039,31 @@ function createEmptyDemoState() {
 }
 let demoState = createEmptyDemoState();
 
-function resolveMatchTeamSideIds() {
+function resolveMatchTeamSideIds(preferFormSelects = false) {
   const teams = Array.isArray(db.teams) ? db.teams : [];
   const baseA = teams.some(t => String(t.id) === String(SIDE_IDS.A)) ? SIDE_IDS.A : (teams[0]?.id || SIDE_IDS.A);
   const baseB = teams.some(t => String(t.id) === String(SIDE_IDS.B) && String(t.id) !== String(baseA))
     ? SIDE_IDS.B
     : (teams.find(t => String(t.id) !== String(baseA))?.id || SIDE_IDS.B);
+  if (preferFormSelects) {
+    const sel1 = $('#mTeam1')?.value || demoState.formDraft?.team1Id || '';
+    const sel2 = $('#mTeam2')?.value || demoState.formDraft?.team2Id || '';
+    if (sel1 && sel2 && sel1 !== sel2) {
+      return { t1Id: sel1, t2Id: sel2, baseA, baseB };
+    }
+  }
   return {
-    t1Id: demoState.swapSides ? baseB : baseA,
-    t2Id: demoState.swapSides ? baseA : baseB,
+    t1Id: baseA,
+    t2Id: baseB,
     baseA,
     baseB,
   };
+}
+
+function resolveDemoEntryTeamId(entry, t1Id, t2Id) {
+  if (entry?.teamOverride) return entry.teamOverride;
+  const isSlot1 = demoState.swapSides ? (entry?.side === 2) : (entry?.side !== 2);
+  return isSlot1 ? t1Id : t2Id;
 }
 
 function buildDemoMatchMapFromPreview(extractRes) {
@@ -5354,7 +5379,7 @@ function demoStageLabel(stage, isCompressed) {
   if (stage === 'uploading') return '۱. آپلود فایل دمو به سرور';
   if (stage === 'decompressing') return '۲. استخراج فایل .dem از آرشیو .bz2';
   if (stage === 'decoding') return isCompressed ? '۳. دیکدینگ دمو توسط demo-extractor' : '۲. دیکدینگ دمو توسط demo-extractor';
-  if (stage === 'generating') return isCompressed ? '۴. تولید فایل‌های خروجی match و raw' : '۳. تولید فایل‌های خروجی match و raw';
+  if (stage === 'generating') return isCompressed ? '۴. تولید فایل‌های overview و deep' : '۳. تولید فایل‌های overview و deep';
   if (stage === 'finalizing') return isCompressed ? '۵. آماده‌سازی جدول آمار و تطبیق بازیکنان' : '۴. آماده‌سازی جدول آمار و تطبیق بازیکنان';
   if (stage === 'ready') return 'تکمیل شد';
   return 'در حال پردازش...';
@@ -5678,21 +5703,19 @@ function findMatchPlayerInput(selector, playerId) {
 
 function toggleDemoSides() {
   if (!demoState.data) return;
-  const { baseA, baseB } = resolveMatchTeamSideIds();
+  const { t1Id, t2Id } = resolveMatchTeamSideIds(true);
   demoState.swapSides = !demoState.swapSides;
   (demoState.matchMap || []).forEach(entry => {
     if (!entry) return;
-    if (entry.teamOverride === baseA) entry.teamOverride = baseB;
-    else if (entry.teamOverride === baseB) entry.teamOverride = baseA;
+    if (entry.teamOverride === t1Id) entry.teamOverride = t2Id;
+    else if (entry.teamOverride === t2Id) entry.teamOverride = t1Id;
   });
   if (demoState.formDraft) {
-    delete demoState.formDraft.team1Id;
-    delete demoState.formDraft.team2Id;
     delete demoState.formDraft.score1;
     delete demoState.formDraft.score2;
     delete demoState.formDraft.rounds;
   }
-  applyExtractedDemo({ silentToast: true, noScroll: true });
+  applyExtractedDemo({ silentToast: true, noScroll: true, preserveTeamSelects: true });
   saveDemoCache();
   refreshDemoPreview();
 }
@@ -5700,20 +5723,19 @@ function toggleDemoSides() {
 function updateDemoPlayerTeam(idx, teamId) {
   const entry = demoState.matchMap?.[idx];
   if (!entry) return;
-  const { t1Id, t2Id } = resolveMatchTeamSideIds();
+  const { t1Id, t2Id } = resolveMatchTeamSideIds(true);
   entry.teamOverride = String(teamId || '');
-  if (entry.teamOverride === t1Id) entry.side = 1;
-  else if (entry.teamOverride === t2Id) entry.side = 2;
+  const effTeam = resolveDemoEntryTeamId(entry, t1Id, t2Id);
 
   if (entry.playerId) {
     const tSel = findMatchPlayerInput('.pTeam', entry.playerId);
-    if (tSel) tSel.value = entry.teamOverride || (entry.side === 1 ? t1Id : t2Id);
+    if (tSel) tSel.value = effTeam;
   } else {
     const uTeamSel = document.querySelector(`[data-demo-unmatched="${idx}"] .demo-unmatched-team`);
-    if (uTeamSel) uTeamSel.value = entry.teamOverride || (entry.side === 1 ? t1Id : t2Id);
+    if (uTeamSel) uTeamSel.value = effTeam;
   }
   const upperSel = document.querySelector(`[data-demo-team="${idx}"]`);
-  if (upperSel) upperSel.value = entry.teamOverride || (entry.side === 1 ? t1Id : t2Id);
+  if (upperSel) upperSel.value = effTeam;
 
   saveDemoCache();
   refreshDemoPreview();
@@ -5732,7 +5754,7 @@ function updateDemoPlayerMapping(idx, playerId) {
   }
   entry.playerId = pid;
   entry.dismissed = false;
-  applyExtractedDemo({ silentToast: true, noScroll: true });
+  applyExtractedDemo({ silentToast: true, noScroll: true, preserveTeamSelects: true, preserveDraft: Boolean(demoState.formDraft) });
   saveDemoCache();
   refreshDemoPreview();
 }
@@ -5761,7 +5783,7 @@ function assignUnmatchedDemoPlayer(idx, playerId) {
     });
   }
   entry.playerId = pid;
-  applyExtractedDemo({ silentToast: true, noScroll: true });
+  applyExtractedDemo({ silentToast: true, noScroll: true, preserveTeamSelects: true, preserveDraft: Boolean(demoState.formDraft) });
   saveDemoCache();
   refreshDemoPreview();
 }
@@ -5795,7 +5817,7 @@ function unmapDemoPlayerFromMain(idx) {
   if (!entry) return;
   entry.playerId = '';
   entry.dismissed = false;
-  applyExtractedDemo({ silentToast: true, noScroll: true });
+  applyExtractedDemo({ silentToast: true, noScroll: true, preserveTeamSelects: true, preserveDraft: Boolean(demoState.formDraft) });
   saveDemoCache();
   refreshDemoPreview();
 }
@@ -5803,18 +5825,40 @@ function unmapDemoPlayerFromMain(idx) {
 function applyExtractedDemo(opts = {}) {
   const d = demoState.data;
   if (!d) return;
-  const { t1Id, t2Id } = resolveMatchTeamSideIds();
-  if ($('#mTeam1')) $('#mTeam1').value = t1Id;
-  if ($('#mTeam2')) $('#mTeam2').value = t2Id;
-  if ($('#mScore1')) $('#mScore1').value = demoState.swapSides ? d.group2Score : d.group1Score;
-  if ($('#mScore2')) $('#mScore2').value = demoState.swapSides ? d.group1Score : d.group2Score;
-  if ($('#mDate') && d.matchTimeIso && !demoState.formDraft?.date) {
+  const { t1Id, t2Id } = resolveMatchTeamSideIds(Boolean(opts.preserveTeamSelects || opts.preserveDraft));
+  if (!opts.preserveTeamSelects) {
+    if ($('#mTeam1')) $('#mTeam1').value = t1Id;
+    if ($('#mTeam2')) $('#mTeam2').value = t2Id;
+  }
+
+  if (opts.teamsOnly) {
+    (demoState.matchMap || []).forEach((entry, idx) => {
+      const targetTeam = resolveDemoEntryTeamId(entry, t1Id, t2Id);
+      if (entry.playerId) {
+        const tSel = findMatchPlayerInput('.pTeam', entry.playerId);
+        if (tSel) tSel.value = targetTeam;
+      } else {
+        const uTeamSel = document.querySelector(`[data-demo-unmatched="${idx}"] .demo-unmatched-team`);
+        if (uTeamSel) uTeamSel.value = targetTeam;
+      }
+    });
+    return;
+  }
+
+  const fd = opts.preserveDraft ? demoState.formDraft : null;
+  if ($('#mScore1') && !(fd && fd.score1 !== '' && fd.score1 !== undefined)) {
+    $('#mScore1').value = demoState.swapSides ? d.group2Score : d.group1Score;
+  }
+  if ($('#mScore2') && !(fd && fd.score2 !== '' && fd.score2 !== undefined)) {
+    $('#mScore2').value = demoState.swapSides ? d.group1Score : d.group2Score;
+  }
+  if ($('#mDate') && d.matchTimeIso && !(fd && fd.date)) {
     $('#mDate').value = d.matchTimeIso;
   }
   const matchedMap = db.maps.find(m => m.name.toLowerCase() === (d.mapName || '').toLowerCase());
-  if (matchedMap && $('#mMap')) $('#mMap').value = matchedMap.id;
+  if (matchedMap && $('#mMap') && !(fd && fd.mapId)) $('#mMap').value = matchedMap.id;
 
-  if ($('#mRounds')) {
+  if ($('#mRounds') && !(fd && fd.rounds && String(fd.rounds).trim())) {
     if (Array.isArray(d.roundWinners) && d.roundWinners.length) {
       $('#mRounds').value = d.roundWinners
         .map(w => (demoState.swapSides ? (w === 1 ? '2' : '1') : String(w)))
@@ -5843,8 +5887,7 @@ function applyExtractedDemo(opts = {}) {
   const unmatchedRowsHtml = [];
 
   (demoState.matchMap || []).forEach((entry, idx) => {
-    const defaultTeam = entry.side === 1 ? t1Id : t2Id;
-    const targetTeam = entry.teamOverride || defaultTeam;
+    const targetTeam = resolveDemoEntryTeamId(entry, t1Id, t2Id);
     const r = entry.row || {};
     if (!entry.playerId) {
       if (entry.dismissed) return;
@@ -5933,7 +5976,7 @@ function renderDemoDriveAuthBar() {
   return `<div id="demoDriveBar" class="demo-drive-bar needed">
     <div style="display:grid;gap:2px">
       <div style="color:#f6b26b;font-weight:700">اتصال Google Drive برای ذخیرهٔ فایل‌های JSON دمو</div>
-      <div class="muted" style="margin:0;font-size:10px">برای ذخیرهٔ خودکار فایل‌های <span class="entity-name-ltr">.match.json</span> و <span class="entity-name-ltr">.raw.json</span> در گوگل درایو، حساب گوگل دارای دسترسی به پوشه را متصل کنید و تیک اجازهٔ Drive را بزنید.</div>
+      <div class="muted" style="margin:0;font-size:10px">برای ذخیرهٔ خودکار فایل‌های <span class="entity-name-ltr">.overview.json</span> و <span class="entity-name-ltr">.deep.json</span> در گوگل درایو، حساب گوگل دارای دسترسی به پوشه را متصل کنید و تیک اجازهٔ Drive را بزنید.</div>
     </div>
     <button type="button" class="google-signin-btn" onclick="connectGoogleDriveForDemo(false)">${googleSvg}<span>اتصال به گوگل درایو</span></button>
   </div>`;
@@ -5985,7 +6028,7 @@ function renderDemoPreview() {
 
   const d = demoState.data;
   if (!d) return '';
-  const { t1Id, t2Id } = resolveMatchTeamSideIds();
+  const { t1Id, t2Id } = resolveMatchTeamSideIds(true);
   const s1 = demoState.swapSides ? d.group2Score : d.group1Score;
   const s2 = demoState.swapSides ? d.group1Score : d.group2Score;
   const rep = d.reportSummary || {};
@@ -5994,7 +6037,7 @@ function renderDemoPreview() {
   let team2Count = 0;
   let mappedCount = 0;
   listMap.forEach(entry => {
-    const effTeam = entry.teamOverride || (entry.side === 1 ? t1Id : t2Id);
+    const effTeam = resolveDemoEntryTeamId(entry, t1Id, t2Id);
     if (effTeam === t1Id) team1Count++;
     else if (effTeam === t2Id) team2Count++;
     if (entry.playerId) mappedCount++;
@@ -6008,8 +6051,8 @@ function renderDemoPreview() {
         <input id="demoFolderName" dir="auto" maxlength="80" value="${esc(demoState.folderName)}" oninput="demoState.folderName=this.value;saveDemoCache()" placeholder="مثلاً: 2026-12-15 Nuke Week4">
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-        <span class="demo-chip acid">فایل match: ${esc(fmtBytesShort(rep.matchFileSizeBytes))}</span>
-        <span class="demo-chip">فایل raw: ${esc(fmtBytesShort(rep.rawFileSizeBytes))}</span>
+        <span class="demo-chip acid">فایل overview: ${esc(fmtBytesShort(rep.matchFileSizeBytes))}</span>
+        <span class="demo-chip">فایل deep: ${esc(fmtBytesShort(rep.rawFileSizeBytes))}</span>
         <span class="demo-chip acid">تیم‌ها: ${esc(teamShortName(t1Id))} (${team1Count}) / ${esc(teamShortName(t2Id))} (${team2Count})</span>
         <span class="demo-chip ${mappedCount === listMap.length && listMap.length ? 'acid' : ''}">تطبیق نام: ${mappedCount}/${listMap.length}</span>
         ${rep.elapsedSeconds != null ? `<span class="demo-chip tnum">پردازش: ${esc(String(rep.elapsedSeconds))}s</span>` : ''}

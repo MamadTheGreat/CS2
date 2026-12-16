@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import extractor
-from dossier_builder import build_dossier
+from ai_export_builder import build_ai_pair, build_web_preview, validate_ai_pair
 
 MAX_DECOMPRESSED_DEM_BYTES = 1024 * 1024 * 1024  # 1 GB decompression bomb guard
 CHUNK_READ_BYTES = 512 * 1024
@@ -200,30 +200,34 @@ def decode_and_generate(dem_path: Path, out_dir: Path) -> None:
         "event_rows": sum(
             value for value in events_payload["counts"].values() if isinstance(value, (int, float))
         ) if isinstance(events_payload["counts"], dict) else 0,
-        "snapshot_rows": 0,
+        "snapshot_rows": len(snapshots_rows),
         "warnings": warnings,
         "elapsed_seconds": 0.0,
     }
     emit_progress("decoding", 100, "دیکدینگ کامل شد.")
 
-    emit_progress("generating", 10, "در حال تولید فایل کم‌حجم raw.json...")
+    emit_progress("generating", 10, "در حال ساخت و بسته‌بندی فایل شواهد عمیق deep.json...")
     group_key = hashlib.sha256(str(resolved_dem).encode("utf-8")).hexdigest()[:10]
-    raw_target = out_dir / f"{resolved_dem.stem}-{group_key}.raw.json"
-    dossier_target = out_dir / f"{resolved_dem.stem}-{group_key}.match.json"
-    extractor.write_payload(raw_target, payload, False)
-    emit_progress("generating", 45, "فایل raw.json آماده شد؛ در حال ساخت پرونده خلاصه match.json...")
+    deep_target = out_dir / f"{resolved_dem.stem}-{group_key}.deep.json"
+    overview_target = out_dir / f"{resolved_dem.stem}-{group_key}.overview.json"
+    overview, deep = build_ai_pair(payload, overview_file=overview_target.name, deep_file=deep_target.name)
 
-    dossier = build_dossier(
-        payload,
-        raw_target.name,
-        extractor.sha256_file(raw_target),
-        raw_target.stat().st_size,
-    )
-    emit_progress("generating", 75, "در حال ذخیره نهایی فایل match.json...")
-    extractor.write_payload(dossier_target, dossier, False)
+    extractor.write_payload(deep_target, deep, False)
+    emit_progress("generating", 45, "فایل deep.json آماده شد؛ در حال محاسبه SHA-256 و ساخت فایل overview.json...")
 
-    report["raw_archive_file"] = raw_target.name
-    report["match_dossier_file"] = dossier_target.name
+    overview["provenance"]["deep_file_sha256"] = extractor.sha256_file(deep_target)
+    try:
+        validate_ai_pair(overview, deep)
+    except Exception as exc:
+        warnings.append(f"AI contract validation warning: {exc}")
+        overview["quality"]["warnings"] = list(dict.fromkeys(list(overview["quality"].get("warnings") or []) + [f"Schema validation notice: {exc}"]))
+
+    emit_progress("generating", 75, "در حال ذخیره نهایی فایل overview.json...")
+    extractor.write_payload(overview_target, overview, False)
+
+    report["overview_file"] = overview_target.name
+    report["deep_file"] = deep_target.name
+    report["web_preview"] = build_web_preview(payload, overview, deep)
     report["elapsed_seconds"] = round(time.monotonic() - started, 2)
 
     extractor.write_json(

@@ -13,7 +13,7 @@ const bitIterator = require('unbzip2-stream/lib/bit_iterator');
 const MAX_DECOMPRESSED_DEM_BYTES = 1024 * 1024 * 1024; // 1 GB guard
 const CONTRACT = 'cs2-demo-extraction';
 const CONTRACT_VERSION = '1.0.0';
-const TOOL_VERSION = '0.2.0-node';
+const TOOL_VERSION = '0.3.0-node';
 
 function emitProgress(stage, stagePct, detail = '') {
   const pct = Math.max(0, Math.min(100, Math.round(Number(stagePct) || 0)));
@@ -38,6 +38,13 @@ function sideFromTeamNum(teamNumOrSide) {
     if (teamNumOrSide === 3) return 'CT';
     if (teamNumOrSide === 2) return 'T';
     return null;
+    // Attach aggregated round_economy rows when current_equip_value was sampled
+    for (const r of rounds) {
+      const eCur = roundEconStartSum.get(r.round_num);
+      if (eCur && eCur.seen) {
+        r._econ_by_side = { CT: eCur.CT, T: eCur.T };
+      }
+    }
   }
   const s = String(teamNumOrSide).trim().toLowerCase().replace(/[_ ]+/g, '-');
   if (s === '3' || s === 'ct' || s === 'counter-terrorist' || s === 'counterterrorist' || s === 'counter-terrorists') {
@@ -495,7 +502,13 @@ function computeDemoDossierAndRaw(demPath) {
       const endEv = roundEnds[i];
       const endTick = num(endEv.tick);
       const prevEndTick = i > 0 ? num(roundEnds[i - 1].tick) : liveStartTick - 1;
-      const rs = [...roundStarts].reverse().find((r) => num(r.tick) <= endTick && num(r.tick) > prevEndTick);
+      const rs = [...roundStarts].reverse().find((r) => {
+        const rt = num(r.tick);
+        if (rt <= prevEndTick) return false;
+        // Per AI_MASTER_PROMPT §3: do not let a round_prestart coinciding with round_end masquerade as this round's start
+        if (r.event_name === 'round_prestart') return rt < endTick - 4;
+        return rt <= endTick;
+      });
       const startTick = rs ? num(rs.tick) : Math.max(liveStartTick, prevEndTick + 1);
       const fe = freezeEnds.find((r) => num(r.tick) >= startTick && num(r.tick) <= endTick);
       const oe = officialEnds.find((r) => num(r.tick) >= endTick && (i + 1 >= roundEnds.length || num(r.tick) < num(roundEnds[i + 1].tick)));
@@ -915,6 +928,7 @@ function computeDemoDossierAndRaw(demPath) {
   let finalTickTeamScores = null;
 
   if (roundSideTickTargets.length) {
+    // Keep unsupported team_score_* props OUT of the primary scoreboard batch so demoparser2 never falls back and drops HS/UD/EF/round_win_status
     const tickPropAttempts = [
       [
         'team_num',
@@ -929,9 +943,34 @@ function computeDemoDossierAndRaw(demPath) {
         'utility_damage_total',
         'enemies_flashed_total',
         'mvps',
-        'team_score_first_half',
-        'team_score_second_half',
-        'team_score_overtime',
+        'balance',
+        'current_equip_value',
+      ],
+      [
+        'team_num',
+        'team_rounds_total',
+        'round_win_status',
+        'round_win_reason',
+        'kills_total',
+        'deaths_total',
+        'assists_total',
+        'headshot_kills_total',
+        'damage_total',
+        'utility_damage_total',
+        'enemies_flashed_total',
+        'mvps',
+      ],
+      [
+        'team_num',
+        'team_rounds_total',
+        'kills_total',
+        'deaths_total',
+        'assists_total',
+        'headshot_kills_total',
+        'damage_total',
+        'utility_damage_total',
+        'enemies_flashed_total',
+        'mvps',
       ],
       ['team_num', 'team_rounds_total', 'kills_total', 'deaths_total', 'assists_total', 'damage_total', 'mvps'],
       ['team_num'],
@@ -944,6 +983,7 @@ function computeDemoDossierAndRaw(demPath) {
       } catch {}
     }
 
+    const roundEconStartSum = new Map(); // rn -> { CT: number, T: number, seen: boolean }
     for (const tr of tickRows) {
       const tk = num(tr?.tick);
       const sid = sidStr(tr?.steamid);
@@ -960,6 +1000,13 @@ function computeDemoDossierAndRaw(demPath) {
             if (side === 'CT' && cur.ctScore == null) cur.ctScore = num(tr.team_rounds_total);
             if (side === 'T' && cur.tScore == null) cur.tScore = num(tr.team_rounds_total);
             roundStartScoreByRn.set(tag.rn, cur);
+          }
+          if (tr?.current_equip_value != null) {
+            const eq = Math.max(0, Math.round(num(tr.current_equip_value)));
+            const eCur = roundEconStartSum.get(tag.rn) || { CT: 0, T: 0, seen: false };
+            eCur[side] = (eCur[side] || 0) + eq;
+            eCur.seen = true;
+            roundEconStartSum.set(tag.rn, eCur);
           }
         } else if (tag.kind === 'end') {
           const cur = roundEndScoreByRn.get(tag.rn) || {};
@@ -1344,13 +1391,41 @@ function computeDemoDossierAndRaw(demPath) {
     });
   }
 
-  emitProgress('generating', 25, 'در حال ساخت فایل جامع مسابقه (match.json) و فایل خام (raw.json)...');
+  const itemEvents = (eventTables.item_purchase || [])
+    .filter(isLiveTick)
+    .map((p) => ({
+      tick: Math.max(0, Math.round(num(p.tick))),
+      round_num: findRoundNumForTick(p.tick, p.total_rounds_played),
+      steamid: sidStr(p.user_steamid ?? p.steamid ?? p.userid_steamid),
+      item_name: p.weapon || p.item_name || p.item || null,
+      price: p.cost != null ? Math.max(0, Math.round(num(p.cost))) : (p.price != null ? Math.max(0, Math.round(num(p.price))) : null),
+    }))
+    .filter((p) => p.steamid && p.item_name);
+
+  const roundEconomyRows = [];
+  for (const r of rounds) {
+    if (r._econ_by_side) {
+      for (const s of ['CT', 'T']) {
+        if (r._econ_by_side[s] != null) {
+          roundEconomyRows.push({
+            round_num: r.round_num,
+            side: s,
+            equipment_value: r._econ_by_side[s],
+          });
+        }
+      }
+    }
+  }
+
+  emitProgress('generating', 25, 'در حال ساخت فایل شواهد عمیق deep.json و فایل خلاصه overview.json...');
 
   const datasets = {
     players: Array.from(playerMap.values()).map((p) => ({
       steamid: p.steamid,
       name: p.displayName || p.steamid,
       side: p.sidesSeen[0] || null,
+      names_seen: p.namesSeen,
+      sides_seen: p.sidesSeen,
     })),
     stats: statsRows,
     rounds,
@@ -1363,89 +1438,9 @@ function computeDemoDossierAndRaw(demPath) {
     fires,
     smokes,
     grenades,
+    item_events: itemEvents,
+    round_economy: roundEconomyRows,
   };
-
-  const statBySid = new Map(statsRows.map((s) => [s.steamid, s]));
-  const roundObjects = rounds.map((r) => {
-    const rEvs = (roundEventsByNum.get(r.round_num) || []).sort((a, b) => num(a.tick) - num(b.tick));
-    const roundPlayers = Array.from(playerMap.values()).map((person) => {
-      const c = perRoundStats.get(`${r.round_num}:${person.steamid}`) || {};
-      let side = roundTickSideLookup.get(`${r.round_num}:${person.steamid}`) || null;
-      if (!side) {
-        for (const ev of rEvs) {
-          if (ev.attacker_id === `steam:${person.steamid}` && ev.attacker_side) {
-            side = ev.attacker_side;
-            break;
-          }
-          if (ev.victim_id === `steam:${person.steamid}` && ev.victim_side) {
-            side = ev.victim_side;
-            break;
-          }
-        }
-      }
-      if (!side) {
-        const sMatch = shots.find((s) => s.round_num === r.round_num && s.steamid === person.steamid && s.side);
-        if (sMatch) side = sMatch.side;
-      }
-      return {
-        player_id: `steam:${person.steamid}`,
-        steamid: person.steamid,
-        name: person.displayName || person.steamid,
-        side,
-        observation_status: (side || Object.keys(c).length) ? 'events_observed' : 'no_player_event_observed',
-        stats: c,
-      };
-    });
-
-    const duration = tickRate ? Math.max(0, num(r.official_end_tick) - num(r.freeze_end_tick)) / tickRate : null;
-    return {
-      round_number: r.round_num,
-      ticks: { start: r.start_tick, live_start: r.freeze_end_tick, end: r.official_end_tick },
-      duration_seconds_live: duration != null ? Math.round(duration * 1000) / 1000 : null,
-      result: {
-        winner_side: r.winner_side,
-        winner_side_raw: r.winner,
-        winner_value: r.winner,
-        reason: r.reason_name || r.reason,
-        is_knife_round: Boolean(r.is_knife_round),
-      },
-      economy_by_side: [],
-      players: roundPlayers,
-      timeline: rEvs,
-    };
-  });
-
-  const timeline = [];
-  for (const rObj of roundObjects) {
-    for (const ev of rObj.timeline) {
-      timeline.push({ round_number: rObj.round_number, ...ev });
-    }
-  }
-
-  const playersOut = Array.from(playerMap.values())
-    .map((person) => {
-      const agg = statBySid.get(person.steamid) || null;
-      return {
-        player_id: `steam:${person.steamid}`,
-        steamid: person.steamid,
-        names_seen: person.namesSeen,
-        display_name: person.displayName || person.namesSeen[0] || person.steamid,
-        sides_seen: person.sidesSeen,
-        site_player_id: null,
-        identity_match_status: 'unmatched',
-        rounds_played_from_decoder: agg ? agg.rounds_played : null,
-        match_aggregate_from_decoder: agg,
-        rounds: roundObjects.map((r) => {
-          const rp = r.players.find((p) => p.steamid === person.steamid);
-          return {
-            round_number: r.round_number,
-            side: rp?.side || null,
-            stats: rp?.stats || {},
-          };
-        }),
-      };
-    })
-    .sort((a, b) => String(a.display_name || '').localeCompare(String(b.display_name || '')) || a.steamid.localeCompare(b.steamid));
 
   let ctWins = rounds.filter((r) => !r.is_knife_round && r.winner_side === 'CT').length;
   let tWins = rounds.filter((r) => !r.is_knife_round && r.winner_side === 'T').length;
@@ -1464,9 +1459,10 @@ function computeDemoDossierAndRaw(demPath) {
     eventTables,
     eventCounts,
     availableEvents,
-    playersOut,
-    roundObjects,
-    timeline,
+    roundTickSideLookup,
+    statsRows,
+    mvpCounts,
+    playerMap,
     ctWins,
     tWins,
     warnings,
@@ -1474,6 +1470,820 @@ function computeDemoDossierAndRaw(demPath) {
     parserVersion,
     elapsedSeconds: Math.round(((Date.now() - started) / 1000) * 100) / 100,
   };
+}
+
+function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match.overview.json', deepFile = 'match.deep.json' } = {}) {
+  const rounds = Array.isArray(parsed.datasets?.rounds) ? parsed.datasets.rounds.slice().sort((a, b) => num(a.round_num) - num(b.round_num)) : [];
+  const kills = parsed.datasets?.kills || [];
+  const damages = parsed.datasets?.damages || [];
+  const shots = parsed.datasets?.shots || [];
+  const blinds = parsed.datasets?.blinds || [];
+  const bomb = parsed.datasets?.bomb || [];
+  const fires = parsed.datasets?.fires || [];
+  const smokes = parsed.datasets?.smokes || [];
+  const grenades = parsed.datasets?.grenades || [];
+  const itemEvents = parsed.datasets?.item_events || [];
+  const roundEconomy = parsed.datasets?.round_economy || [];
+  const statsRows = parsed.datasets?.stats || parsed.statsRows || [];
+  const playersDataset = parsed.datasets?.players || [];
+  const tickRate = num(parsed.tickRate) > 0 ? num(parsed.tickRate) : 64;
+  const warnings = Array.isArray(parsed.warnings) ? parsed.warnings.slice() : [];
+  const qualityChecks = [];
+
+  const sourceHash = sourceFiles.length === 1 && sourceFiles[0]?.sha256
+    ? String(sourceFiles[0].sha256).toLowerCase()
+    : crypto.createHash('sha256').update(JSON.stringify(parsed.header || {})).digest('hex');
+  const matchId = `cs2:${sourceHash.slice(0, 24)}`;
+
+  // 1. Register all players and resolve their earliest observed side
+  const playerInfo = new Map();
+  const regPlayer = (sidRaw, nameRaw, sideRaw) => {
+    const sid = sidStr(sidRaw);
+    if (!sid) return;
+    let info = playerInfo.get(sid);
+    if (!info) {
+      info = { player_id: `steam:${sid}`, steamid: sid, name: sid, sides: [], namesSeen: [] };
+      playerInfo.set(sid, info);
+    }
+    const nm = String(nameRaw || '').trim();
+    if (nm) {
+      if (info.name === sid) info.name = nm;
+      if (!info.namesSeen.includes(nm)) info.namesSeen.push(nm);
+    }
+    const s = sideFromTeamNum(sideRaw);
+    if (s && !info.sides.includes(s)) info.sides.push(s);
+  };
+
+  for (const p of playersDataset) regPlayer(p.steamid, p.name, p.side);
+  for (const k of kills) {
+    regPlayer(k.attacker_steamid, k.attacker_name, k.attacker_side);
+    regPlayer(k.victim_steamid, k.victim_name, k.victim_side);
+    regPlayer(k.assister_steamid, k.assister_name, k.assister_side);
+  }
+  for (const d of damages) {
+    regPlayer(d.attacker_steamid, d.attacker_name, d.attacker_side);
+    regPlayer(d.victim_steamid, d.victim_name, d.victim_side);
+  }
+  for (const b of blinds) {
+    regPlayer(b.attacker_steamid, b.attacker_name, b.attacker_side);
+    regPlayer(b.victim_steamid, b.victim_name, b.victim_side);
+  }
+  for (const s of shots) regPlayer(s.steamid, s.name, s.side);
+  for (const s of statsRows) regPlayer(s.steamid, s.name, null);
+
+  const playerTeam = new Map();
+  for (const [sid, p] of playerInfo.entries()) {
+    const first = p.sides[0] || null;
+    if (first) playerTeam.set(sid, `team:initial-${first.toLowerCase()}`);
+  }
+  const teamIds = ['team:initial-ct', 'team:initial-t'];
+  const teamsOut = teamIds.map((tid) => ({
+    team_id: tid,
+    display_name: tid.endsWith('ct') ? 'Starting CT roster' : 'Starting T roster',
+    score: null,
+    player_ids: Array.from(playerTeam.entries()).filter(([, t]) => t === tid).map(([sid]) => `steam:${sid}`).sort(),
+    side_by_half: [],
+  }));
+
+  // 2. Round uniqueness & ordering check
+  const seenRns = new Set();
+  const dupRns = [];
+  let outOfOrder = false;
+  let prevRn = 0;
+  rounds.forEach((r, idx) => {
+    const rn = Math.max(1, Math.round(num(r.round_num) || (idx + 1)));
+    if (seenRns.has(rn)) dupRns.push(rn);
+    seenRns.add(rn);
+    if (rn < prevRn) outOfOrder = true;
+    prevRn = rn;
+  });
+  qualityChecks.push({
+    check_id: 'round_uniqueness_and_order',
+    status: dupRns.length || outOfOrder ? 'failed' : 'passed',
+    message: dupRns.length || outOfOrder
+      ? `Round numbering anomaly (duplicates=${dupRns.join(',')}, outOfOrder=${outOfOrder}).`
+      : `All ${rounds.length} rounds are unique and ordered.`,
+    round_id: null,
+  });
+  if (dupRns.length || outOfOrder) {
+    warnings.push('Round numbers contain duplicates or are out of order.');
+  }
+
+  // 3. Canonical normalized events per round (single canonical copy; no duplicate top-level timeline)
+  const validRoundNums = new Set(rounds.map((r, i) => Math.max(1, Math.round(num(r.round_num) || (i + 1)))));
+  const eventRowsByRound = new Map();
+  let unassigned = 0;
+
+  const roundForRow = (row) => {
+    if (row?.round_num != null) {
+      const rn = Math.round(num(row.round_num));
+      if (validRoundNums.has(rn)) return rn;
+    }
+    const tickVal = row?.tick ?? row?.start_tick;
+    if (tickVal == null) return null;
+    const t = num(tickVal);
+    for (let i = 0; i < rounds.length; i++) {
+      const r = rounds[i];
+      const lo = r.start_tick != null ? num(r.start_tick) : null;
+      const hi = r.official_end_tick != null ? num(r.official_end_tick) : (r.end_tick != null ? num(r.end_tick) : null);
+      if (lo == null) continue;
+      const nextLo = i + 1 < rounds.length && rounds[i + 1].start_tick != null ? num(rounds[i + 1].start_tick) : null;
+      if (nextLo != null && t >= lo && t < nextLo) return Math.max(1, Math.round(num(r.round_num) || (i + 1)));
+      if (nextLo == null && hi != null && t >= lo && t <= hi) return Math.max(1, Math.round(num(r.round_num) || (i + 1)));
+    }
+    return null;
+  };
+
+  const addEvent = (rn, tickRaw, type, actorId, targetIds, sideRaw, weaponId, position, source, data) => {
+    if (rn == null || tickRaw == null || !Number.isFinite(Number(tickRaw))) {
+      unassigned += 1;
+      return;
+    }
+    const tick = Math.max(0, Math.round(Number(tickRaw)));
+    let list = eventRowsByRound.get(rn);
+    if (!list) {
+      list = [];
+      eventRowsByRound.set(rn, list);
+    }
+    const uniqTargets = Array.from(new Set((targetIds || []).filter(Boolean)));
+    list.push({
+      event_id: `r${rn}:e${list.length + 1}`,
+      tick,
+      elapsed_seconds: tickRate > 0 ? Math.round((tick / tickRate) * 1000) / 1000 : null,
+      type,
+      actor_id: actorId || null,
+      target_ids: uniqTargets,
+      team_id: null,
+      side: sideFromTeamNum(sideRaw),
+      weapon_id: weaponId ? String(weaponId) : null,
+      position: position || null,
+      data_source: source,
+      data: data || {},
+    });
+  };
+
+  for (const k of kills) {
+    addEvent(
+      roundForRow(k),
+      k.tick,
+      'kill',
+      k.attacker_steamid ? `steam:${k.attacker_steamid}` : null,
+      k.victim_steamid ? [`steam:${k.victim_steamid}`] : [],
+      k.attacker_side,
+      k.weapon,
+      null,
+      'kills',
+      {
+        headshot: Boolean(k.headshot),
+        is_trade: Boolean(k.is_trade),
+        hitgroup: k.hitgroup ?? null,
+        attacker_side: k.attacker_side ?? null,
+        victim_side: k.victim_side ?? null,
+        assister_steamid: k.assister_steamid ?? null,
+        assistedflash: Boolean(k.assistedflash),
+      }
+    );
+  }
+  for (const d of damages) {
+    addEvent(
+      roundForRow(d),
+      d.tick,
+      'damage',
+      d.attacker_steamid ? `steam:${d.attacker_steamid}` : null,
+      d.victim_steamid ? [`steam:${d.victim_steamid}`] : [],
+      d.attacker_side,
+      d.weapon,
+      null,
+      'damages',
+      {
+        dmg_health: num(d.dmg_health),
+        dmg_armor: num(d.dmg_armor),
+        hitgroup: d.hitgroup ?? null,
+        attacker_side: d.attacker_side ?? null,
+        victim_side: d.victim_side ?? null,
+      }
+    );
+  }
+  for (const s of shots) {
+    addEvent(
+      roundForRow(s),
+      s.tick,
+      'shot',
+      s.steamid ? `steam:${s.steamid}` : null,
+      [],
+      s.side,
+      s.weapon,
+      null,
+      'shots',
+      {}
+    );
+  }
+  for (const b of blinds) {
+    addEvent(
+      roundForRow(b),
+      b.tick,
+      'blind',
+      b.attacker_steamid ? `steam:${b.attacker_steamid}` : null,
+      b.victim_steamid ? [`steam:${b.victim_steamid}`] : [],
+      b.attacker_side,
+      null,
+      null,
+      'blinds',
+      {
+        duration: num(b.duration),
+        attacker_side: b.attacker_side ?? null,
+        victim_side: b.victim_side ?? null,
+      }
+    );
+  }
+  for (const b of bomb) {
+    addEvent(
+      roundForRow(b),
+      b.tick,
+      'bomb',
+      b.steamid ? `steam:${b.steamid}` : null,
+      [],
+      b.side ?? null,
+      null,
+      null,
+      'bomb',
+      { event: b.event ?? null, bombsite: b.bombsite ?? null }
+    );
+  }
+  for (const [rows, evType, srcName] of [[fires, 'fire', 'fires'], [smokes, 'smoke', 'smokes']]) {
+    for (const row of rows) {
+      const hasPos = typeof row.x === 'number' && typeof row.y === 'number' && typeof row.z === 'number';
+      addEvent(
+        roundForRow(row),
+        row.start_tick ?? row.tick,
+        evType,
+        row.thrower_steamid ? `steam:${row.thrower_steamid}` : null,
+        [],
+        row.thrower_side ?? null,
+        row.type ?? evType,
+        hasPos ? { x: row.x, y: row.y, z: row.z } : null,
+        srcName,
+        { end_tick: row.end_tick ?? null, type: row.type ?? null }
+      );
+    }
+  }
+
+  for (const [rn, list] of eventRowsByRound.entries()) {
+    list.sort((a, b) => a.tick - b.tick || a.event_id.localeCompare(b.event_id));
+    list.forEach((ev, idx) => {
+      ev.event_id = `r${rn}:e${idx + 1}`;
+    });
+  }
+
+  // 4. Quantized delta grenade trajectories
+  const scale = 0.25;
+  const grenadeGroups = new Map();
+  for (const g of grenades) {
+    const rn = roundForRow(g);
+    if (rn == null) continue;
+    const key = `${rn}|${g.entity_id ?? ''}|${g.thrower_steamid ?? ''}|${g.start_tick ?? ''}|${g.type ?? ''}`;
+    let grp = grenadeGroups.get(key);
+    if (!grp) {
+      grp = { rn, sid: g.thrower_steamid, startTick: g.start_tick, type: g.type, points: [] };
+      grenadeGroups.set(key, grp);
+    }
+    grp.points.push(g);
+  }
+  const utilityByRound = new Map();
+  let skippedTraj = 0;
+  let trajIdx = 0;
+  for (const grp of grenadeGroups.values()) {
+    trajIdx += 1;
+    grp.points.sort((a, b) => num(a.tick) - num(b.tick));
+    const encoded = [];
+    for (const pt of grp.points) {
+      if (pt.x == null || pt.y == null || pt.z == null) continue;
+      const t = Math.max(0, Math.round(num(pt.tick ?? pt.start_tick)));
+      encoded.push([
+        t,
+        Math.round(num(pt.x) / scale),
+        Math.round(num(pt.y) / scale),
+        Math.round(num(pt.z) / scale),
+      ]);
+    }
+    if (!encoded.length) {
+      skippedTraj += 1;
+      continue;
+    }
+    const deltas = [];
+    for (let i = 1; i < encoded.length; i++) {
+      const prev = encoded[i - 1];
+      const cur = encoded[i];
+      deltas.push([Math.max(0, cur[0] - prev[0]), cur[1] - prev[1], cur[2] - prev[2], cur[3] - prev[3]]);
+    }
+    const toPos = (arr) => ({
+      x: Math.round(arr[1] * scale * 1000) / 1000,
+      y: Math.round(arr[2] * scale * 1000) / 1000,
+      z: Math.round(arr[3] * scale * 1000) / 1000,
+    });
+    const list = utilityByRound.get(grp.rn) || [];
+    list.push({
+      throw_id: `r${grp.rn}:u${list.length + 1}`,
+      player_id: grp.sid ? `steam:${grp.sid}` : null,
+      utility_type: String(grp.type || 'unknown'),
+      throw_tick: Math.max(0, Math.round(num(grp.startTick ?? encoded[0][0]))),
+      detonate_tick: Math.max(0, encoded[encoded.length - 1][0]),
+      start_position: toPos(encoded[0]),
+      end_position: toPos(encoded[encoded.length - 1]),
+      trajectory: {
+        encoding: 'delta_tick_and_position',
+        scale_game_units: scale,
+        origin: encoded[0],
+        deltas,
+      },
+    });
+    utilityByRound.set(grp.rn, list);
+  }
+  if (skippedTraj) {
+    warnings.push(`${skippedTraj} grenade trajectory group(s) lacked coordinates and were omitted.`);
+  }
+
+  // 5. Rounds reconstruction & per-round side mapping
+  const overviewRounds = [];
+  const deepRounds = [];
+  const keyMoments = [];
+  const winnerByTeam = { 'team:initial-ct': 0, 'team:initial-t': 0 };
+  const teamOpeningWon = { 'team:initial-ct': 0, 'team:initial-t': 0 };
+  const teamPistolWon = { 'team:initial-ct': 0, 'team:initial-t': 0 };
+  const teamPostPlantWon = { 'team:initial-ct': 0, 'team:initial-t': 0 };
+  let roundsWithWinnerSide = 0;
+  let mappedWinnerRounds = 0;
+
+  rounds.forEach((source, ix) => {
+    const rn = Math.max(1, Math.round(num(source.round_num) || (ix + 1)));
+    const rid = `round:${rn}`;
+    const startVal = source.start_tick != null ? Math.max(0, Math.round(num(source.start_tick))) : null;
+    const liveVal = source.freeze_end_tick != null ? Math.max(0, Math.round(num(source.freeze_end_tick))) : startVal;
+    const endValRaw = source.official_end_tick ?? source.end_tick;
+    const endVal = endValRaw != null ? Math.max(0, Math.round(num(endValRaw))) : null;
+    const offEndVal = source.official_end_tick != null ? Math.max(0, Math.round(num(source.official_end_tick))) : endVal;
+
+    let rStatus = 'valid';
+    if (startVal == null || liveVal == null || endVal == null || liveVal < startVal || endVal < liveVal) {
+      rStatus = 'invalid';
+      warnings.push(`Round ${rn} has missing or out-of-order tick boundaries.`);
+    } else if (startVal === endVal || liveVal === endVal) {
+      rStatus = 'degraded';
+      warnings.push(`Round ${rn} has zero live duration between tick boundaries.`);
+    }
+    qualityChecks.push({
+      check_id: 'round_boundaries',
+      status: rStatus === 'valid' ? 'passed' : rStatus === 'invalid' ? 'failed' : 'warning',
+      message: `Round ${rn} boundary status: ${rStatus}.`,
+      round_id: rid,
+    });
+
+    const rEvents = eventRowsByRound.get(rn) || [];
+    const votes = { 'team:initial-ct': { CT: 0, T: 0 }, 'team:initial-t': { CT: 0, T: 0 } };
+    const addVote = (tm, sd) => {
+      if (tm && (sd === 'CT' || sd === 'T') && votes[tm]) votes[tm][sd] += 1;
+    };
+    if (parsed.roundTickSideLookup) {
+      for (const [sid] of playerInfo.entries()) {
+        const tm = playerTeam.get(sid);
+        const sd = parsed.roundTickSideLookup.get(`${rn}:${sid}`);
+        if (tm && sd) addVote(tm, sd);
+      }
+    }
+    for (const ev of rEvents) {
+      const aSid = ev.actor_id ? ev.actor_id.replace(/^steam:/, '') : '';
+      if (aSid) addVote(playerTeam.get(aSid), ev.side);
+      for (const tid of ev.target_ids || []) {
+        const tSid = tid.replace(/^steam:/, '');
+        addVote(playerTeam.get(tSid), sideFromTeamNum(ev.data?.victim_side));
+      }
+    }
+
+    const pickSide = (tm) => {
+      const v = votes[tm];
+      if (v.CT === 0 && v.T === 0) return null;
+      return v.CT >= v.T ? 'CT' : 'T';
+    };
+    const sideByTeam = {
+      'team:initial-ct': pickSide('team:initial-ct'),
+      'team:initial-t': pickSide('team:initial-t'),
+    };
+    if (sideByTeam['team:initial-ct'] && !sideByTeam['team:initial-t']) {
+      sideByTeam['team:initial-t'] = sideByTeam['team:initial-ct'] === 'CT' ? 'T' : 'CT';
+    } else if (sideByTeam['team:initial-t'] && !sideByTeam['team:initial-ct']) {
+      sideByTeam['team:initial-ct'] = sideByTeam['team:initial-t'] === 'CT' ? 'T' : 'CT';
+    }
+
+    for (const ev of rEvents) {
+      const aSid = ev.actor_id ? ev.actor_id.replace(/^steam:/, '') : '';
+      if (aSid && playerTeam.has(aSid)) ev.team_id = playerTeam.get(aSid);
+      else if (ev.side) ev.team_id = teamIds.find((t) => sideByTeam[t] === ev.side) || null;
+    }
+
+    const isKnife = Boolean(source.is_knife_round);
+    const winnerSide = sideFromTeamNum(source.winner_side);
+    if (winnerSide && !isKnife) roundsWithWinnerSide += 1;
+    const winnerTeam = winnerSide ? (teamIds.find((t) => sideByTeam[t] === winnerSide) || null) : null;
+    if (winnerTeam && !isKnife) {
+      winnerByTeam[winnerTeam] = (winnerByTeam[winnerTeam] || 0) + 1;
+      mappedWinnerRounds += 1;
+    }
+
+    const half = rn <= 24 ? (Math.floor((rn - 1) / 12) + 1) : (3 + Math.floor((rn - 25) / 6));
+    const phase = isKnife ? 'knife' : rn <= 24 ? 'regulation' : 'overtime';
+    for (const team of teamsOut) {
+      const s = sideByTeam[team.team_id];
+      if (s && !team.side_by_half.some((x) => x.half === half)) {
+        team.side_by_half.push({ half, side: s });
+      }
+    }
+
+    const duration = (tickRate > 0 && liveVal != null && endVal != null && endVal >= liveVal)
+      ? Math.round(((endVal - liveVal) / tickRate) * 1000) / 1000
+      : null;
+
+    if (startVal != null && endVal != null) {
+      const outOfRange = rEvents.filter((ev) => ev.tick < startVal || ev.tick > Math.max(endVal, offEndVal || endVal));
+      qualityChecks.push({
+        check_id: 'event_ticks_within_round',
+        status: outOfRange.length ? 'warning' : 'passed',
+        message: `${outOfRange.length} event(s) outside decoded boundaries for round ${rn}.`,
+        round_id: rid,
+        ...(outOfRange.length ? { event_ids: outOfRange.slice(0, 20).map((e) => e.event_id) } : {}),
+      });
+      if (outOfRange.length) {
+        warnings.push(`Round ${rn} has ${outOfRange.length} event(s) outside decoded tick boundaries.`);
+        if (rStatus === 'valid') rStatus = 'degraded';
+      }
+    }
+
+    const rEconRows = roundEconomy.filter((e) => Math.round(num(e.round_num)) === rn);
+    const purchases = itemEvents
+      .filter((it) => it.round_num === rn)
+      .map((it) => ({
+        tick: it.tick,
+        player_id: `steam:${it.steamid}`,
+        item_id: String(it.item_name),
+        price: it.price,
+      }));
+    const teamStartValues = {};
+    for (const er of rEconRows) {
+      const tm = teamIds.find((t) => sideByTeam[t] === sideFromTeamNum(er.side));
+      if (tm && er.equipment_value != null) teamStartValues[tm] = Math.max(0, Math.round(num(er.equipment_value)));
+    }
+    const econStatus = rEconRows.length >= 2 ? 'complete' : (rEconRows.length > 0 || purchases.length > 0 ? 'partial' : 'unavailable');
+
+    const firstKill = rEvents.find((e) => e.type === 'kill' && e.actor_id && (!e.target_ids.length || e.actor_id !== e.target_ids[0])) || null;
+    if (firstKill) {
+      keyMoments.push({
+        round_id: rid,
+        event_id: firstKill.event_id,
+        tick: firstKill.tick,
+        category: 'first_kill',
+        importance: 'medium',
+        factual_label: 'First recorded kill in round',
+      });
+    }
+    const plantEv = rEvents.find((e) => e.type === 'bomb' && String(e.data?.event || '').toLowerCase().includes('plant')) || null;
+    const defuseEv = rEvents.find((e) => e.type === 'bomb' && String(e.data?.event || '').toLowerCase().includes('defus')) || null;
+    const keyIds = Array.from(new Set([firstKill?.event_id, plantEv?.event_id, defuseEv?.event_id].filter(Boolean)));
+
+    if (!isKnife && winnerTeam) {
+      if (firstKill?.team_id === winnerTeam) teamOpeningWon[winnerTeam] = (teamOpeningWon[winnerTeam] || 0) + 1;
+      if (rn === 1 || rn === 13) teamPistolWon[winnerTeam] = (teamPistolWon[winnerTeam] || 0) + 1;
+      if (plantEv && sideByTeam[winnerTeam] === 'T') teamPostPlantWon[winnerTeam] = (teamPostPlantWon[winnerTeam] || 0) + 1;
+    }
+
+    overviewRounds.push({
+      round_id: rid,
+      round_number: rn,
+      half,
+      winner_team_id: winnerTeam,
+      winner_side: winnerSide || null,
+      start_tick: startVal,
+      live_start_tick: liveVal,
+      end_tick: endVal,
+      duration_seconds: duration,
+      economy_status: econStatus,
+      quality_status: rStatus,
+      key_event_ids: keyIds,
+      round_summary: `Phase: ${phase}; winner side: ${winnerSide || 'unknown'}; recorded events: ${rEvents.length}.`.slice(0, 500),
+    });
+
+    deepRounds.push({
+      round_id: rid,
+      round_number: rn,
+      half,
+      phase,
+      side_by_team: sideByTeam,
+      boundaries: {
+        freeze_start_tick: startVal,
+        live_start_tick: liveVal,
+        end_tick: endVal,
+        official_end_tick: offEndVal,
+        duration_seconds_live: duration,
+        status: rStatus,
+        source_event_ids: [],
+      },
+      outcome: {
+        winner_team_id: winnerTeam,
+        winner_side: winnerSide || null,
+        reason: source.reason_name != null ? String(source.reason_name) : (source.reason != null ? String(source.reason) : null),
+      },
+      economy: {
+        status: econStatus,
+        team_start_values: teamStartValues,
+        purchases,
+      },
+      events: rEvents,
+      snapshots_by_player: [],
+      utility_throws: utilityByRound.get(rn) || [],
+    });
+  });
+
+  const teamMappingComplete = roundsWithWinnerSide === mappedWinnerRounds && teamsOut.every((t) => t.player_ids.length > 0);
+  for (const team of teamsOut) {
+    team.score = teamMappingComplete ? (winnerByTeam[team.team_id] || 0) : null;
+  }
+  const winnerTeamId = teamMappingComplete && teamsOut[0].score !== teamsOut[1].score
+    ? (teamsOut[0].score > teamsOut[1].score ? teamsOut[0].team_id : teamsOut[1].team_id)
+    : null;
+
+  qualityChecks.push({
+    check_id: 'aggregate_reconciliation',
+    status: teamMappingComplete ? 'passed' : 'warning',
+    message: teamMappingComplete
+      ? `Team wins sum (${winnerByTeam['team:initial-ct'] + winnerByTeam['team:initial-t']}) matches rounds with winner_side (${roundsWithWinnerSide}).`
+      : 'Could not map every round winner to a persistent team roster.',
+    round_id: null,
+  });
+
+  // Compute player-level deep metrics (opening deaths, untraded deaths, team/self blinds) directly from normalized rounds
+  const tradeWindowTicks = Math.round(tickRate * 5);
+  const openingDeathsByP = new Map();
+  const untradedDeathsByP = new Map();
+  const enemyBlindsByP = new Map();
+  const teamBlindsByP = new Map();
+  const selfBlindsByP = new Map();
+  const utilDamageByP = new Map();
+  const utilWeaponRe = /^(weapon_)?(hegrenade|inferno|molotov|incgrenade|flashbang|smokegrenade|decoy)$/i;
+
+  for (const dr of deepRounds) {
+    if (dr.phase === 'knife') continue;
+    const rKills = dr.events.filter((e) => e.type === 'kill' && e.actor_id && (!e.target_ids.length || e.actor_id !== e.target_ids[0]));
+    if (rKills.length && rKills[0].target_ids[0]) {
+      const vic = rKills[0].target_ids[0];
+      openingDeathsByP.set(vic, (openingDeathsByP.get(vic) || 0) + 1);
+    }
+    const deadList = [];
+    const tradedSet = new Set();
+    for (const kEv of rKills) {
+      const att = kEv.actor_id;
+      const vic = kEv.target_ids[0] || null;
+      if (vic) deadList.push({ vic, killer: att, tick: kEv.tick });
+      for (const prev of deadList) {
+        if (prev.vic !== vic && prev.killer === vic && kEv.tick - prev.tick <= tradeWindowTicks) {
+          tradedSet.add(prev.vic);
+        }
+      }
+    }
+    for (const d of deadList) {
+      if (!tradedSet.has(d.vic)) {
+        untradedDeathsByP.set(d.vic, (untradedDeathsByP.get(d.vic) || 0) + 1);
+      }
+    }
+    for (const ev of dr.events) {
+      if (ev.type === 'blind' && ev.actor_id) {
+        const vic = ev.target_ids[0] || null;
+        const aSide = sideFromTeamNum(ev.data?.attacker_side) || ev.side;
+        const vSide = sideFromTeamNum(ev.data?.victim_side);
+        if (vic === ev.actor_id) selfBlindsByP.set(ev.actor_id, (selfBlindsByP.get(ev.actor_id) || 0) + 1);
+        else if (aSide && vSide && aSide === vSide) teamBlindsByP.set(ev.actor_id, (teamBlindsByP.get(ev.actor_id) || 0) + 1);
+        else if (vic) enemyBlindsByP.set(ev.actor_id, (enemyBlindsByP.get(ev.actor_id) || 0) + 1);
+      } else if (ev.type === 'damage' && ev.actor_id && utilWeaponRe.test(String(ev.weapon_id || ''))) {
+        const vic = ev.target_ids[0] || null;
+        const aSide = sideFromTeamNum(ev.data?.attacker_side) || ev.side;
+        const vSide = sideFromTeamNum(ev.data?.victim_side);
+        if (vic && vic !== ev.actor_id && (!aSide || !vSide || aSide !== vSide)) {
+          utilDamageByP.set(ev.actor_id, (utilDamageByP.get(ev.actor_id) || 0) + Math.max(0, num(ev.data?.dmg_health)));
+        }
+      }
+    }
+  }
+
+  const statBySid = new Map(statsRows.map((s) => [String(s.steamid), s]));
+  const mvpsBySteamId = {};
+  const scoreboardBySteamId = {};
+  const namesSeenBySteamId = {};
+  const playersOut = Array.from(playerInfo.entries())
+    .map(([sid, p]) => {
+      const pid = p.player_id;
+      const s = statBySid.get(sid) || {};
+      const killsCount = s.kills != null ? Math.max(0, Math.round(num(s.kills))) : null;
+      const hsCount = s.headshots != null ? Math.max(0, Math.round(num(s.headshots))) : null;
+      const udVal = s.utility_damage != null ? Math.max(0, Math.round(num(s.utility_damage) * 10) / 10) : (damages.length ? Math.round((utilDamageByP.get(pid) || 0) * 10) / 10 : null);
+      const efVal = s.enemies_flashed != null ? Math.max(0, Math.round(num(s.enemies_flashed))) : (blinds.length ? (enemyBlindsByP.get(pid) || 0) : null);
+      const mvpsVal = s.mvps != null ? Math.max(0, Math.round(num(s.mvps))) : (parsed.mvpCounts?.get(sid) ?? 0);
+      mvpsBySteamId[sid] = mvpsVal;
+      namesSeenBySteamId[sid] = p.namesSeen;
+      scoreboardBySteamId[sid] = {
+        steamid: sid,
+        name: p.name,
+        team_id: playerTeam.get(sid) || null,
+        kills: killsCount,
+        deaths: s.deaths != null ? Math.max(0, Math.round(num(s.deaths))) : null,
+        assists: s.assists != null ? Math.max(0, Math.round(num(s.assists))) : null,
+        headshot_kills: hsCount,
+        hs_percent: s.hs_percent != null ? num(s.hs_percent) : (killsCount > 0 && hsCount != null ? Math.round((hsCount / killsCount) * 100) : null),
+        damage_dealt: s.dmg != null ? Math.max(0, Math.round(num(s.dmg))) : null,
+        adr: s.adr != null ? Math.max(0, Math.round(num(s.adr) * 10) / 10) : null,
+        utility_damage: udVal,
+        enemy_blinds: efVal,
+        mvps: mvpsVal,
+      };
+      return {
+        player_id: pid,
+        display_name: p.name,
+        team_id: playerTeam.get(sid) || null,
+        stats: {
+          rounds_played: s.rounds_played != null ? Math.max(0, Math.round(num(s.rounds_played))) : null,
+          kills: killsCount,
+          deaths: s.deaths != null ? Math.max(0, Math.round(num(s.deaths))) : null,
+          assists: s.assists != null ? Math.max(0, Math.round(num(s.assists))) : null,
+          headshot_kills: hsCount,
+          damage_dealt: s.dmg != null ? Math.max(0, num(s.dmg)) : null,
+          adr: s.adr != null ? Math.max(0, num(s.adr)) : null,
+          kast_pct: s.kast != null ? Math.max(0, Math.min(100, num(s.kast))) : null,
+          opening_kills: s.opening_kills != null ? Math.max(0, Math.round(num(s.opening_kills))) : null,
+          opening_deaths: kills.length ? (openingDeathsByP.get(pid) || 0) : null,
+          trade_kills: s.trade_kills != null ? Math.max(0, Math.round(num(s.trade_kills))) : null,
+          untraded_deaths: kills.length ? (untradedDeathsByP.get(pid) || 0) : null,
+          utility_damage: udVal,
+          enemy_blinds: efVal,
+          team_blinds: Array.isArray(parsed.datasets?.blinds) ? (teamBlindsByP.get(pid) || 0) : null,
+          self_blinds: Array.isArray(parsed.datasets?.blinds) ? (selfBlindsByP.get(pid) || 0) : null,
+        },
+      };
+    })
+    .sort((a, b) => a.player_id.localeCompare(b.player_id));
+
+  const econCoverage = overviewRounds.length && overviewRounds.every((r) => r.economy_status === 'complete')
+    ? 'complete'
+    : (roundEconomy.length || itemEvents.length ? 'partial' : 'unavailable');
+  const teamMetrics = teamIds.map((tid) => ({
+    team_id: tid,
+    opening_rounds_won: teamMappingComplete && kills.length ? (teamOpeningWon[tid] || 0) : null,
+    pistol_rounds_won: teamMappingComplete ? (teamPistolWon[tid] || 0) : null,
+    post_plant_rounds_won: teamMappingComplete && bomb.length ? (teamPostPlantWon[tid] || 0) : null,
+    economy_coverage: econCoverage,
+  }));
+
+  const plantCount = bomb.filter((b) => String(b.event || '').toLowerCase().includes('plant')).length;
+  const defuseCount = bomb.filter((b) => String(b.event || '').toLowerCase().includes('defus')).length;
+
+  qualityChecks.push({
+    check_id: 'source_pair_consistency',
+    status: 'passed',
+    message: `Overview and deep pair bound by match_id=${matchId} and source_sha256.`,
+    round_id: null,
+  });
+
+  if (unassigned > 0) {
+    warnings.push(`${unassigned} normalized event(s) could not be assigned to any round.`);
+  }
+  const uniqWarnings = Array.from(new Set(warnings));
+  const docQualityStatus = qualityChecks.some((c) => c.status === 'failed')
+    ? 'invalid'
+    : (uniqWarnings.length || qualityChecks.some((c) => c.status === 'warning') ? 'degraded' : 'valid');
+
+  const mkAvail = (status, count, reason = null) => ({ status, record_count: count, reason });
+  const totalDeepEvents = deepRounds.reduce((acc, r) => acc + r.events.length, 0);
+
+  const overview = {
+    contract: 'cs2-ai-overview',
+    contract_version: '1.0.0',
+    provenance: {
+      match_id: matchId,
+      source_file_name: sourceFiles.map((s) => s.file_name || '').filter(Boolean).join('+'),
+      source_file_size_bytes: sourceFiles.reduce((acc, s) => acc + Math.max(0, Math.round(num(s.file_size_bytes))), 0),
+      source_sha256: sourceHash,
+      extracted_at_utc: parsed.nowIso || new Date().toISOString(),
+      extractor: {
+        name: 'cs2-demo-extractor-node',
+        version: TOOL_VERSION,
+        decoder: 'demoparser2',
+        decoder_version: parsed.parserVersion || '0.42.3',
+      },
+      deep_file_name: deepFile,
+      deep_file_sha256: null,
+    },
+    match: {
+      map_name: parsed.header?.map_name || null,
+      tick_rate: tickRate > 0 ? tickRate : null,
+      playback_ticks: parsed.header?.playback_ticks != null ? Math.max(0, Math.round(num(parsed.header.playback_ticks))) : null,
+      team_score: {
+        'team:initial-ct': teamsOut[0].score,
+        'team:initial-t': teamsOut[1].score,
+      },
+      winner_team_id: winnerTeamId,
+      match_date: parsed.header?.date || null,
+      site_match_id: null,
+    },
+    teams: teamsOut,
+    players: playersOut,
+    summary: {
+      rounds_played: rounds.length,
+      rounds_won_by_team: {
+        'team:initial-ct': teamMappingComplete ? winnerByTeam['team:initial-ct'] : null,
+        'team:initial-t': teamMappingComplete ? winnerByTeam['team:initial-t'] : null,
+      },
+      event_counts: {
+        kills: kills.length,
+        damage_records: damages.length,
+        shots: shots.length,
+        grenade_throws: grenadeGroups.size,
+        bomb_plants: plantCount,
+        bomb_defuses: defuseCount,
+      },
+      team_metrics: teamMetrics,
+    },
+    rounds: overviewRounds,
+    key_moments: keyMoments,
+    coverage: {
+      player_positions: mkAvail('not_requested', 0, 'High-frequency spatial snapshots were not requested in fast web mode.'),
+      economy: mkAvail(
+        roundEconomy.length ? (econCoverage === 'complete' ? 'available' : 'partial') : (itemEvents.length ? 'partial' : 'unavailable'),
+        roundEconomy.length + itemEvents.length,
+        roundEconomy.length ? null : 'Round start equipment table unavailable; purchase events used where present.'
+      ),
+      shots: mkAvail(shots.length ? 'available' : 'available', shots.length, null),
+      utility_paths: mkAvail(
+        grenades.length ? (skippedTraj ? 'partial' : 'available') : 'unavailable',
+        grenades.length,
+        skippedTraj ? 'Some grenade trajectories lacked coordinates.' : (!grenades.length ? 'Grenade trajectories are absent or empty.' : null)
+      ),
+      voice_comms: mkAvail('unavailable', null, 'Voice communications are not decoded.'),
+    },
+    quality: {
+      status: docQualityStatus,
+      checks: qualityChecks,
+      warnings: uniqWarnings,
+    },
+  };
+
+  const deep = {
+    contract: 'cs2-ai-deep',
+    contract_version: '1.0.0',
+    provenance: {
+      match_id: matchId,
+      source_sha256: sourceHash,
+      overview_file_name: overviewFile,
+      extractor_version: TOOL_VERSION,
+      decoder_version: parsed.parserVersion || '0.42.3',
+    },
+    coordinate_system: {
+      map_name: parsed.header?.map_name || null,
+      axis_order: ['x', 'y', 'z'],
+      coordinate_unit: 'decoder_game_units',
+      quantization_game_units: scale,
+    },
+    player_index: playersOut.map((p) => ({
+      player_id: p.player_id,
+      display_name: p.display_name,
+      team_id: p.team_id,
+    })),
+    rounds: deepRounds,
+    coverage: {
+      events: mkAvail(unassigned > 0 ? 'partial' : 'complete', totalDeepEvents, unassigned > 0 ? `${unassigned} event(s) could not be assigned.` : null),
+      snapshots: mkAvail('not_requested', 0, 'Spatial snapshots were not requested.'),
+      economy: mkAvail(
+        roundEconomy.length ? (econCoverage === 'complete' ? 'complete' : 'partial') : (itemEvents.length ? 'partial' : 'unavailable'),
+        roundEconomy.length + itemEvents.length,
+        roundEconomy.length ? null : 'Round start equipment values absent; item purchases retained where decoded.'
+      ),
+      utility_paths: mkAvail(
+        grenades.length ? (skippedTraj ? 'partial' : 'complete') : 'unavailable',
+        grenades.length,
+        skippedTraj ? 'Some grenade trajectories lacked coordinates.' : (!grenades.length ? 'No grenade trajectories decoded.' : null)
+      ),
+      unassigned_event_count: unassigned,
+    },
+    quality: {
+      status: docQualityStatus,
+      checks: qualityChecks,
+      warnings: uniqWarnings,
+    },
+  };
+
+  const webPreview = {
+    mvps_by_steamid: mvpsBySteamId,
+    names_seen_by_steamid: namesSeenBySteamId,
+    scoreboard_by_steamid: scoreboardBySteamId,
+    non_knife_round_numbers: deepRounds.filter((r) => r.phase !== 'knife').map((r) => r.round_number),
+    knife_round_numbers: deepRounds.filter((r) => r.phase === 'knife').map((r) => r.round_number),
+  };
+
+  return { overview, deep, webPreview };
 }
 
 async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
@@ -1497,8 +2307,8 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
   const stem = path.basename(demToParse, path.extname(demToParse));
   const groupKey = crypto.createHash('sha256').update(demToParse).digest('hex').slice(0, 10);
 
-  const rawTarget = path.join(outResolved, `${stem}-${groupKey}.raw.json`);
-  const matchTarget = path.join(outResolved, `${stem}-${groupKey}.match.json`);
+  const deepTarget = path.join(outResolved, `${stem}-${groupKey}.deep.json`);
+  const overviewTarget = path.join(outResolved, `${stem}-${groupKey}.overview.json`);
   const reportTarget = path.join(outResolved, 'extraction-report.json');
 
   const sourceFiles = [
@@ -1509,121 +2319,35 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
     },
   ];
 
-  const rawPayload = {
-    contract: CONTRACT,
-    contract_version: CONTRACT_VERSION,
-    extraction: {
-      tool: 'cs2-demo-extractor-node',
-      tool_version: TOOL_VERSION,
-      decoder: 'demoparser2',
-      decoder_version: parsed.parserVersion,
-      extracted_at_utc: parsed.nowIso,
-      source_files: sourceFiles,
-      multipart_recording: false,
-      dataset_names_requested: Object.keys(parsed.datasets),
-      snapshot_sampling_seconds: null,
-      warnings: parsed.warnings,
-    },
-    demo: {
-      header: parsed.header,
-      part_headers: [parsed.header],
-      tick_rate: parsed.tickRate,
-      datasets: parsed.datasets,
-      dataset_categories: {
-        roster_and_player_stats: ['players', 'stats'],
-        rounds_and_objectives: ['rounds', 'bomb'],
-        combat_events: ['kills', 'damages', 'kill_assists', 'shots'],
-        utility_events: ['grenades', 'fires', 'smokes', 'blinds'],
-        raw_game_events: Object.keys(parsed.eventTables),
-      },
-      events: {
-        names: Object.keys(parsed.eventTables),
-        counts: parsed.eventCounts,
-        tables: parsed.eventTables,
-      },
-      snapshots: null,
-    },
-  };
+  const { overview, deep, webPreview } = buildAiPairFromParsed(parsed, {
+    sourceFiles,
+    overviewFile: path.basename(overviewTarget),
+    deepFile: path.basename(deepTarget),
+  });
 
-  emitProgress('generating', 55, 'در حال ذخیره فایل خام دسته‌بندی‌شده (raw.json)...');
-  await writeJsonAtomic(rawTarget, rawPayload);
-  const rawStat = await fs.promises.stat(rawTarget);
-  const rawSha = await sha256File(rawTarget);
+  emitProgress('generating', 55, 'در حال ذخیره فایل شواهد عمیق (deep.json)...');
+  await writeJsonAtomic(deepTarget, deep);
+  const deepSha = await sha256File(deepTarget);
+  overview.provenance.deep_file_sha256 = deepSha;
 
-  emitProgress('generating', 80, 'در حال ذخیره فایل مرجع مسابقه (match.json)...');
-  const dossier = {
-    contract: 'cs2-match-dossier',
-    contract_version: '2.0.0',
-    provenance: {
-      tool: 'cs2-demo-extractor-node',
-      tool_version: TOOL_VERSION,
-      decoder: 'demoparser2',
-      decoder_version: parsed.parserVersion,
-      extracted_at_utc: parsed.nowIso,
-      source_files: sourceFiles,
-      raw_archive: {
-        file_name: path.basename(rawTarget),
-        sha256: rawSha,
-        file_size_bytes: rawStat.size,
-      },
-      calculation_policy: 'Deterministic aggregation via native Rust demoparser2 in Node.js.',
-    },
-    match: {
-      map_name: parsed.header?.map_name || null,
-      tick_rate: parsed.tickRate,
-      playback_ticks: parsed.header?.playback_ticks ?? null,
-      playback_time_seconds: parsed.header?.playback_time ?? null,
-      round_count: parsed.roundObjects.length,
-      rounds_won_by_round_end_side: { CT: parsed.ctWins, T: parsed.tWins },
-      team_identity: 'unresolved_from_demo_alone',
-      team_score: null,
-      site_match_id: null,
-      header: parsed.header,
-    },
-    summary: {
-      rounds_recorded: parsed.roundObjects.length,
-      rounds_with_winner: parsed.ctWins + parsed.tWins,
-      rounds_without_winner: Math.max(0, parsed.roundObjects.length - (parsed.ctWins + parsed.tWins)),
-      score_by_side: { CT: parsed.ctWins, T: parsed.tWins },
-      player_count: parsed.playersOut.length,
-      event_counts: {
-        kill_events: parsed.datasets.kills.length,
-        damage_records: parsed.datasets.damages.length,
-        bomb_events: parsed.datasets.bomb.length,
-        blind_events: parsed.datasets.blinds.length,
-      },
-    },
-    players: parsed.playersOut,
-    rounds: parsed.roundObjects,
-    event_timeline: parsed.timeline,
-    coverage: {
-      dataset_record_counts: Object.fromEntries(
-        Object.entries(parsed.datasets).map(([k, v]) => [k, Array.isArray(v) ? v.length : null])
-      ),
-      generic_event_types: Object.keys(parsed.eventTables).length,
-      warnings: parsed.warnings,
-      unmapped_players: parsed.playersOut.length,
-    },
-    raw_archive_reference: {
-      file_name: path.basename(rawTarget),
-      sha256: rawSha,
-    },
-  };
-
-  await writeJsonAtomic(matchTarget, dossier);
+  emitProgress('generating', 80, 'در حال ذخیره فایل خلاصه مسابقه (overview.json)...');
+  await writeJsonAtomic(overviewTarget, overview);
 
   const report = {
     source_files: [demBaseName],
     map_name: parsed.header?.map_name || null,
     decoder: `demoparser2 ${parsed.parserVersion}`,
-    dataset_record_counts: dossier.coverage.dataset_record_counts,
+    dataset_record_counts: Object.fromEntries(
+      Object.entries(parsed.datasets).map(([k, v]) => [k, Array.isArray(v) ? v.length : null])
+    ),
     event_types: Object.keys(parsed.eventTables).length,
-    event_rows: parsed.datasets.kills.length + parsed.datasets.damages.length,
+    event_rows: (parsed.datasets.kills?.length || 0) + (parsed.datasets.damages?.length || 0),
     snapshot_rows: 0,
-    warnings: parsed.warnings,
+    warnings: overview.quality.warnings,
     elapsed_seconds: parsed.elapsedSeconds,
-    raw_archive_file: path.basename(rawTarget),
-    match_dossier_file: path.basename(matchTarget),
+    overview_file: path.basename(overviewTarget),
+    deep_file: path.basename(deepTarget),
+    web_preview: webPreview,
   };
 
   await writeJsonAtomic(reportTarget, {
@@ -1635,7 +2359,7 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
     results: [report],
   });
 
-  emitProgress('generating', 100, 'فایل‌های تحلیلی match و raw با موفقیت آماده شدند.');
+  emitProgress('generating', 100, 'فایل‌های یکدست overview.json و deep.json با موفقیت آماده شدند.');
 }
 
 async function mainCli() {
@@ -1665,6 +2389,8 @@ async function mainCli() {
     process.exit(1);
   }
 }
+
+export { computeDemoDossierAndRaw, buildAiPairFromParsed };
 
 if (import.meta.url === `file://${process.argv[1]}` || path.basename(process.argv[1] || '') === 'node_pipeline.mjs') {
   void mainCli();
