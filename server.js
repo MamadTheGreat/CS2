@@ -740,7 +740,7 @@ async function uploadJsonToDrive(token, { fileName, jsonData, parentId }) {
       try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
       const msg = parsedErr?.error?.message || errText || String(res.status);
       const e = createError(`خطا در آپلود فایل ${fileName} به گوگل درایو: ${msg}`, res.status);
-      e.driveReason = parsedErr?.error?.errors?.[0]?.reason || '';
+      e.driveReason = parsedErr?.error?.errors?.[0]?.reason || parsedErr?.error?.status || '';
       e.rawDetail = errText;
       throw e;
     }
@@ -766,7 +766,7 @@ async function uploadJsonToDrive(token, { fileName, jsonData, parentId }) {
     try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
     const msg = parsedErr?.error?.message || errText || String(initRes.status);
     const e = createError(`خطا در شروع آپلود فایل ${fileName} به گوگل درایو: ${msg}`, initRes.status);
-    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || '';
+    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || parsedErr?.error?.status || '';
     e.rawDetail = errText;
     throw e;
   }
@@ -789,7 +789,7 @@ async function uploadJsonToDrive(token, { fileName, jsonData, parentId }) {
     try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
     const msg = parsedErr?.error?.message || errText || String(putRes.status);
     const e = createError(`خطا در ذخیره فایل ${fileName} در گوگل درایو: ${msg}`, putRes.status);
-    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || '';
+    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || parsedErr?.error?.status || '';
     e.rawDetail = errText;
     throw e;
   }
@@ -1785,31 +1785,148 @@ function buildMatchPreviewFromExtraction({
     roundWinners.push(winnerGroup);
   });
 
-  if (!liveRounds.length && dossier?.match?.rounds_won_by_round_end_side) {
-    group1Score = Math.round(num(dossier.match.rounds_won_by_round_end_side.CT));
-    group2Score = Math.round(num(dossier.match.rounds_won_by_round_end_side.T));
+  if (!liveRounds.length) {
+    const scoreObj = dossier?.summary?.score_by_side || dossier?.match?.rounds_won_by_round_end_side;
+    if (scoreObj && (num(scoreObj.CT) > 0 || num(scoreObj.T) > 0)) {
+      group1Score = Math.round(num(scoreObj.CT));
+      group2Score = Math.round(num(scoreObj.T));
+    } else if (Array.isArray(raw?.demo?.datasets?.rounds) && raw.demo.datasets.rounds.length) {
+      raw.demo.datasets.rounds.forEach((rr, idx) => {
+        if (rr?.is_knife_round) return;
+        const wsRaw = String(rr?.winner_side || rr?.winner || '').trim().toUpperCase();
+        const normWs = wsRaw === 'CT' || wsRaw === '3' ? 'CT' : (wsRaw === 'T' || wsRaw === '2' ? 'T' : '');
+        if (!normWs) return;
+        const ctGroup = idx < 12 ? 1 : 2;
+        const wg = normWs === 'CT' ? ctGroup : (ctGroup === 1 ? 2 : 1);
+        if (wg === 1) group1Score += 1;
+        else group2Score += 1;
+        roundWinners.push(wg);
+      });
+    }
   }
 
   const timeline = Array.isArray(dossier?.event_timeline) ? dossier.event_timeline : [];
   const utilWeaponRe = /hegrenade|inferno|molotov|incgrenade|flashbang|smokegrenade|decoy/i;
   const liveRoundNums = new Set(liveRounds.map((r) => Number(r.round_number)));
-  const blindFallbackBySid = new Map();
-  const utilDmgFallbackBySid = new Map();
-  const mvpFallbackBySid = new Map();
+  const tlFallbackBySid = new Map();
+  const ensureTl = (sid) => {
+    let entry = tlFallbackBySid.get(sid);
+    if (!entry) {
+      entry = { kills: 0, deaths: 0, assists: 0, headshots: 0, dmg: 0, ef: 0, ud: 0, ctVotes: 0, tVotes: 0 };
+      tlFallbackBySid.set(sid, entry);
+    }
+    return entry;
+  };
+  const normSideVal = (val) => {
+    const s = String(val || '').trim().toUpperCase();
+    if (s === 'CT' || s === 'COUNTER-TERRORIST' || s === 'COUNTERTERRORIST' || s === '3') return 'CT';
+    if (s === 'T' || s === 'TERRORIST' || s === '2') return 'T';
+    return '';
+  };
 
   timeline.forEach((ev) => {
-    if (liveRoundNums.size && !liveRoundNums.has(Number(ev?.round_number))) return;
-    if (ev?.type === 'blind' && ev.attacker_id && ev.attacker_side && ev.victim_side && ev.attacker_side !== ev.victim_side) {
+    if (liveRoundNums.size && ev?.round_number != null && !liveRoundNums.has(Number(ev.round_number))) return;
+    if (ev?.type === 'kill') {
+      const aSid = ev.attacker_id ? String(ev.attacker_id).replace(/^steam:/, '') : '';
+      const vSid = ev.victim_id ? String(ev.victim_id).replace(/^steam:/, '') : '';
+      const assSid = ev.assister_id ? String(ev.assister_id).replace(/^steam:/, '') : '';
+      const aSide = normSideVal(ev.attacker_side);
+      const vSide = normSideVal(ev.victim_side);
+      if (aSid && aSid !== vSid) {
+        const ae = ensureTl(aSid);
+        ae.kills += 1;
+        if (ev.headshot) ae.headshots += 1;
+        if (aSide === 'CT') ae.ctVotes += 1;
+        else if (aSide === 'T') ae.tVotes += 1;
+      }
+      if (vSid && aSid !== vSid) {
+        const ve = ensureTl(vSid);
+        ve.deaths += 1;
+        if (vSide === 'CT') ve.ctVotes += 1;
+        else if (vSide === 'T') ve.tVotes += 1;
+      }
+      if (assSid) {
+        ensureTl(assSid).assists += 1;
+      }
+    } else if (ev?.type === 'blind' && ev.attacker_id && ev.attacker_side && ev.victim_side && ev.attacker_side !== ev.victim_side) {
       if (num(ev.duration_seconds) >= 0.45) {
         const sid = String(ev.attacker_id).replace(/^steam:/, '');
-        blindFallbackBySid.set(sid, (blindFallbackBySid.get(sid) || 0) + 1);
+        ensureTl(sid).ef += 1;
       }
-    } else if (ev?.type === 'damage' && ev.attacker_id && ev.attacker_side !== ev.victim_side && utilWeaponRe.test(String(ev.weapon || ''))) {
+    } else if (ev?.type === 'damage' && ev.attacker_id && (!ev.attacker_side || !ev.victim_side || ev.attacker_side !== ev.victim_side)) {
       const sid = String(ev.attacker_id).replace(/^steam:/, '');
-      utilDmgFallbackBySid.set(sid, (utilDmgFallbackBySid.get(sid) || 0) + num(ev.damage_health));
+      const dmgVal = num(ev.damage_health);
+      const de = ensureTl(sid);
+      de.dmg += dmgVal;
+      if (utilWeaponRe.test(String(ev.weapon || ''))) {
+        de.ud += dmgVal;
+      }
+      const aSide = normSideVal(ev.attacker_side);
+      if (aSide === 'CT') de.ctVotes += 1;
+      else if (aSide === 'T') de.tVotes += 1;
     }
   });
 
+  const rawFallbackBySid = new Map();
+  const ensureRawStat = (sid) => {
+    let entry = rawFallbackBySid.get(sid);
+    if (!entry) {
+      entry = { kills: 0, deaths: 0, assists: 0, headshots: 0, dmg: 0, ef: 0, ud: 0, ctVotes: 0, tVotes: 0 };
+      rawFallbackBySid.set(sid, entry);
+    }
+    return entry;
+  };
+  const rawKills = Array.isArray(raw?.demo?.datasets?.kills) ? raw.demo.datasets.kills : [];
+  rawKills.forEach((k) => {
+    const aSid = String(k?.attacker_steamid || k?.attacker_steam_id || '').trim();
+    const vSid = String(k?.victim_steamid || k?.victim_steam_id || '').trim();
+    const assSid = String(k?.assister_steamid || k?.assister_steam_id || '').trim();
+    const aSide = normSideVal(k?.attacker_side);
+    const vSide = normSideVal(k?.victim_side);
+    if (aSid && aSid !== '0' && aSid !== vSid) {
+      const ae = ensureRawStat(aSid);
+      ae.kills += 1;
+      if (k?.headshot) ae.headshots += 1;
+      if (aSide === 'CT') ae.ctVotes += 1;
+      else if (aSide === 'T') ae.tVotes += 1;
+    }
+    if (vSid && vSid !== '0' && aSid !== vSid) {
+      const ve = ensureRawStat(vSid);
+      ve.deaths += 1;
+      if (vSide === 'CT') ve.ctVotes += 1;
+      else if (vSide === 'T') ve.tVotes += 1;
+    }
+    if (assSid && assSid !== '0') {
+      ensureRawStat(assSid).assists += 1;
+    }
+  });
+  const rawDamages = Array.isArray(raw?.demo?.datasets?.damages) ? raw.demo.datasets.damages : [];
+  rawDamages.forEach((dm) => {
+    const aSid = String(dm?.attacker_steamid || dm?.attacker_steam_id || '').trim();
+    const aSide = normSideVal(dm?.attacker_side);
+    const vSide = normSideVal(dm?.victim_side);
+    if (aSid && aSid !== '0' && (!aSide || !vSide || aSide !== vSide)) {
+      const amount = num(dm?.dmg_health ?? dm?.damage ?? dm?.dmg ?? dm?.damage_health);
+      const de = ensureRawStat(aSid);
+      de.dmg += amount;
+      if (utilWeaponRe.test(String(dm?.weapon || ''))) {
+        de.ud += amount;
+      }
+      if (aSide === 'CT') de.ctVotes += 1;
+      else if (aSide === 'T') de.tVotes += 1;
+    }
+  });
+  const rawBlinds = Array.isArray(raw?.demo?.datasets?.blinds) ? raw.demo.datasets.blinds : [];
+  rawBlinds.forEach((bl) => {
+    const aSid = String(bl?.attacker_steamid || bl?.attacker_steam_id || '').trim();
+    const aSide = normSideVal(bl?.attacker_side);
+    const vSide = normSideVal(bl?.victim_side);
+    if (aSid && aSid !== '0' && aSide && vSide && aSide !== vSide && num(bl?.duration) >= 0.45) {
+      ensureRawStat(aSid).ef += 1;
+    }
+  });
+
+  const mvpFallbackBySid = new Map();
   const mvpRows = raw?.demo?.events?.tables?.round_mvp || [];
   if (Array.isArray(mvpRows)) {
     mvpRows.forEach((row) => {
@@ -1823,11 +1940,19 @@ function buildMatchPreviewFromExtraction({
   const rawPlayerSideBySid = new Map();
   (Array.isArray(raw?.demo?.datasets?.players) ? raw.demo.datasets.players : []).forEach((rp) => {
     const rsid = String(rp?.steamid || '').trim();
-    const rside = String(rp?.side || '').toUpperCase();
+    const rside = normSideVal(rp?.side);
     if (rsid && (rside === 'CT' || rside === 'T') && !rawPlayerSideBySid.has(rsid)) {
       rawPlayerSideBySid.set(rsid, rside);
     }
   });
+
+  const pickPositive = (...vals) => {
+    for (const v of vals) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return 0;
+  };
 
   const liveRoundsCount = liveRounds.length || Math.max(1, group1Score + group2Score);
   const players = (Array.isArray(dossier?.players) ? dossier.players : []).map((p) => {
@@ -1835,6 +1960,8 @@ function buildMatchPreviewFromExtraction({
     const agg = p?.match_aggregate_from_decoder && typeof p.match_aggregate_from_decoder === 'object'
       ? p.match_aggregate_from_decoder
       : {};
+    const tl = tlFallbackBySid.get(sid) || {};
+    const rw = rawFallbackBySid.get(sid) || {};
     let rKills = 0;
     let rDeaths = 0;
     let rAssists = 0;
@@ -1856,22 +1983,25 @@ function buildMatchPreviewFromExtraction({
       rFlash += num(st.flash_assists);
     });
 
-    const kills = Math.round(num(agg.kills ?? rKills));
-    const deaths = Math.round(num(agg.deaths ?? rDeaths));
-    const assists = Math.round(num(agg.assists ?? rAssists));
-    const headshots = Math.round(num(agg.headshots ?? agg.hs_kills ?? rHs));
+    const kills = Math.round(pickPositive(liveRounds.length ? rKills : 0, agg.kills, rKills, tl.kills, rw.kills));
+    const deaths = Math.round(pickPositive(liveRounds.length ? rDeaths : 0, agg.deaths, rDeaths, tl.deaths, rw.deaths));
+    const assists = Math.round(pickPositive(liveRounds.length ? rAssists : 0, agg.assists, rAssists, tl.assists, rw.assists));
+    const headshots = Math.round(pickPositive(liveRounds.length ? rHs : 0, agg.headshots, agg.hs_kills, rHs, tl.headshots, rw.headshots));
     let hs = kills > 0 ? Math.min(100, Math.round((headshots / kills) * 100)) : 0;
-    if (agg.headshots == null && agg.hs_percent != null && kills > 0) {
+    if (hs === 0 && agg.hs_percent != null && num(agg.hs_percent) > 0 && kills > 0) {
       const rawHs = num(agg.hs_percent);
       hs = Math.min(100, Math.round(rawHs <= 1 ? rawHs * 100 : rawHs));
     }
-    const damage = Math.round(num(agg.dmg ?? agg.damage ?? agg.total_damage ?? rDmg));
-    const adr = agg.adr != null
-      ? Math.round(num(agg.adr) * 10) / 10
-      : (liveRoundsCount > 0 ? Math.round((damage / liveRoundsCount) * 10) / 10 : 0);
-    const ef = Math.round(num(agg.enemies_flashed ?? agg.ef ?? blindFallbackBySid.get(sid) ?? 0));
-    const ud = Math.round(num(agg.utility_damage ?? agg.ud ?? utilDmgFallbackBySid.get(sid) ?? 0));
-    const mvp = Math.round(num(agg.mvps ?? agg.mvp ?? mvpFallbackBySid.get(sid) ?? 0));
+    const damage = Math.round(pickPositive(liveRounds.length ? rDmg : 0, agg.dmg, agg.damage, agg.total_damage, rDmg, tl.dmg, rw.dmg));
+    const aggAdr = num(agg.adr);
+    const adr = (liveRounds.length === 0 || damage === 0) && aggAdr > 0
+      ? Math.round(aggAdr * 10) / 10
+      : (liveRoundsCount > 0 && damage > 0
+          ? Math.round((damage / liveRoundsCount) * 10) / 10
+          : (aggAdr > 0 ? Math.round(aggAdr * 10) / 10 : 0));
+    const ef = Math.round(pickPositive(agg.enemies_flashed, agg.ef, tl.ef, rw.ef));
+    const ud = Math.round(pickPositive(agg.utility_damage, agg.ud, tl.ud, rw.ud));
+    const mvp = Math.round(pickPositive(agg.mvps, agg.mvp, mvpFallbackBySid.get(sid)));
 
     const votes = groupVotes.get(sid);
     let group = 1;
@@ -1882,7 +2012,10 @@ function buildMatchPreviewFromExtraction({
     } else if (group1Sids.has(sid) && !group2Sids.has(sid)) {
       group = 1;
     } else {
-      const fallbackSide = String(p?.sides_seen?.[0] || rawPlayerSideBySid.get(sid) || '').trim().toUpperCase();
+      const rawSideVote = (rw.ctVotes || 0) !== (rw.tVotes || 0)
+        ? ((rw.tVotes || 0) > (rw.ctVotes || 0) ? 'T' : 'CT')
+        : '';
+      const fallbackSide = String(p?.sides_seen?.[0] || rawPlayerSideBySid.get(sid) || rawSideVote || '').trim().toUpperCase();
       group = (fallbackSide === 'T' || fallbackSide === '2') ? 2 : 1;
     }
     const displayName = clean(p?.display_name || p?.names_seen?.[0] || sid, 60);
@@ -1903,9 +2036,9 @@ function buildMatchPreviewFromExtraction({
       ef,
       ud,
       mvp,
-      openingKills: Math.round(num(agg.opening_kills ?? rOpen)),
-      tradeKills: Math.round(num(agg.trade_kills ?? rTrade)),
-      flashAssists: Math.round(num(agg.flash_assists ?? rFlash)),
+      openingKills: Math.round(pickPositive(rOpen, agg.opening_kills)),
+      tradeKills: Math.round(pickPositive(rTrade, agg.trade_kills)),
+      flashAssists: Math.round(pickPositive(rFlash, agg.flash_assists)),
       clutchesWon: Math.round(num(agg.clutches_won ?? 0)),
       kast: agg.kast != null ? Math.round(num(agg.kast <= 1 ? agg.kast * 100 : agg.kast)) : null,
       suggestedSitePlayerId: suggestSitePlayerId([displayName, ...(p?.names_seen || [])], sitePlayers),
@@ -1966,10 +2099,12 @@ function cleanUserDriveToken(raw) {
 
 function isDriveAuthOrQuotaError(err) {
   const status = Number(err?.status || 0);
+  const reason = String(err?.driveReason || '');
   const msg = String(err?.message || '');
   return (
     status === 401 ||
     status === 403 ||
+    /storageQuotaExceeded|insufficientPermissions|insufficientFilePermissions|authError|unauthorized/i.test(reason) ||
     /storageQuotaExceeded|insufficientPermissions|insufficientFilePermissions|invalid_token|UNAUTHENTICATED|Invalid Credentials|Service Accounts do not have storage quota/i.test(msg)
   );
 }
@@ -2031,26 +2166,51 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
   let rawUpload = null;
   let reportUpload = null;
 
-  if (token) {
-    const effectiveDriveToken = token;
+  const userDriveToken = cleanUserDriveToken(driveToken);
+  const attemptDriveUpload = async (effectiveDriveToken) => {
+    let parentDemoRootId = DRIVE_DEMO_FOLDER_ID;
+    let folderId = '';
     try {
-      targetFolderId = await findOrCreateDriveFolder(effectiveDriveToken, safeFolderName, DRIVE_DEMO_FOLDER_ID);
+      folderId = await findOrCreateDriveFolder(effectiveDriveToken, safeFolderName, parentDemoRootId);
+    } catch (parentErr) {
+      if (
+        Number(parentErr?.status || 0) === 404 &&
+        DRIVE_FOLDER_ID &&
+        DRIVE_FOLDER_ID !== DRIVE_DEMO_FOLDER_ID
+      ) {
+        parentDemoRootId = await findOrCreateDriveFolder(effectiveDriveToken, DRIVE_DEMO_ROOT_NAME, DRIVE_FOLDER_ID);
+        folderId = await findOrCreateDriveFolder(effectiveDriveToken, safeFolderName, parentDemoRootId);
+      } else {
+        throw parentErr;
+      }
+    }
 
-      matchUpload = await uploadJsonToDrive(effectiveDriveToken, {
-        fileName: matchFileName,
-        jsonData: dossier,
-        parentId: targetFolderId,
-      });
-      rawUpload = await uploadJsonToDrive(effectiveDriveToken, {
-        fileName: rawFileName,
-        jsonData: rawText,
-        parentId: targetFolderId,
-      });
-      reportUpload = await uploadJsonToDrive(effectiveDriveToken, {
-        fileName: 'extraction-report.json',
-        jsonData: { ...report, site_match_id: String(matchId), drive_folder_name: safeFolderName },
-        parentId: targetFolderId,
-      });
+    const mUp = await uploadJsonToDrive(effectiveDriveToken, {
+      fileName: matchFileName,
+      jsonData: dossier,
+      parentId: folderId,
+    });
+    const rUp = await uploadJsonToDrive(effectiveDriveToken, {
+      fileName: rawFileName,
+      jsonData: rawText,
+      parentId: folderId,
+    });
+    const repUp = await uploadJsonToDrive(effectiveDriveToken, {
+      fileName: 'extraction-report.json',
+      jsonData: { ...report, site_match_id: String(matchId), drive_folder_name: safeFolderName },
+      parentId: folderId,
+    });
+    return { folderId, mUp, rUp, repUp };
+  };
+
+  if (token) {
+    const primaryToken = userDriveToken || token;
+    try {
+      const uploaded = await attemptDriveUpload(primaryToken);
+      targetFolderId = uploaded.folderId;
+      matchUpload = uploaded.mUp;
+      rawUpload = uploaded.rUp;
+      reportUpload = uploaded.repUp;
     } catch (driveErr) {
       const status = Number(driveErr?.status || 0);
       const reason = String(driveErr?.driveReason || '');
@@ -2092,6 +2252,35 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
         }
       }
 
+      if (verifiedValidToken && token && token !== userDriveToken) {
+        try {
+          const fallbackUploaded = await attemptDriveUpload(token);
+          targetFolderId = fallbackUploaded.folderId;
+          matchUpload = fallbackUploaded.mUp;
+          rawUpload = fallbackUploaded.rUp;
+          reportUpload = fallbackUploaded.repUp;
+          return {
+            jobId,
+            job,
+            archiveId,
+            safeFolderName,
+            targetFolderId,
+            matchUpload,
+            rawUpload,
+            reportUpload,
+            matchFileName,
+            rawFileName,
+            mapLabel,
+            scoreSummary,
+            createdAt,
+            dossier,
+            rawText,
+            report,
+            matchId: String(matchId),
+          };
+        } catch {}
+      }
+
       if (verifiedValidToken) {
         const err = createError(
           `خطای دسترسی در پوشهٔ گوگل درایو (${clean(msg, 180)}). اکانت گوگل متصل (${tokenEmail || 'شما'}) به پوشهٔ مشخص‌شده دسترسی ویرایش ندارد.`,
@@ -2101,9 +2290,9 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
         throw err;
       }
 
-      if (!userDriveToken && isDriveAuthOrQuotaError(driveErr)) {
+      if (!userDriveToken && (isDriveAuthOrQuotaError(driveErr) || status === 404)) {
         const err = createError(
-          'حساب سرویس سرور سهمیهٔ ذخیره‌سازی درایو ندارد؛ لطفاً در کادر دمو با دکمهٔ «اتصال به گوگل درایو» وارد حساب گوگل خود شوید.',
+          'حساب سرویس سرور سهمیه یا دسترسی ذخیره‌سازی درایو ندارد؛ لطفاً در کادر دمو با دکمهٔ «اتصال به گوگل درایو» وارد حساب گوگل خود شوید.',
           401
         );
         err.code = 'DRIVE_AUTH_REQUIRED';

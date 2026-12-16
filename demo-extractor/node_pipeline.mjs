@@ -291,10 +291,14 @@ function computeDemoDossierAndRaw(demPath) {
 
   const coreEventsWanted = [
     'begin_new_match',
+    'round_announce_match_start',
+    'round_prestart',
+    'round_poststart',
     'round_start',
     'round_freeze_end',
     'round_end',
     'round_officially_ended',
+    'cs_win_panel_round',
     'round_mvp',
     'announce_phase_end',
     'cs_win_panel_match',
@@ -302,6 +306,8 @@ function computeDemoDossierAndRaw(demPath) {
     'player_hurt',
     'player_blind',
     'weapon_fire',
+    'player_team',
+    'player_spawn',
     'bomb_planted',
     'bomb_defused',
     'bomb_exploded',
@@ -322,17 +328,28 @@ function computeDemoDossierAndRaw(demPath) {
 
   emitProgress('decoding', 32, 'در حال دیکدینگ کامل کیل‌ها، دمیج‌ها، یوتیلیتی و راندها...');
   let parsedEventsRaw = [];
-  try {
-    parsedEventsRaw = demoparser2.parseEvents(
-      resolvedDem,
-      eventsToParse,
-      ['team_num', 'name', 'steamid', 'is_alive'],
-      ['total_rounds_played', 'is_warmup_period', 'game_phase']
-    ) || [];
-  } catch (err) {
-    // Fallback without extra props in case older demo lacks one prop
-    warnings.push(`parseEvents extra props fallback: ${err?.message || err}`);
-    parsedEventsRaw = demoparser2.parseEvents(resolvedDem, eventsToParse, ['team_num', 'name'], ['total_rounds_played']) || [];
+  const parsePropAttempts = [
+    [['team_num', 'name', 'steamid', 'is_alive'], ['total_rounds_played', 'is_warmup_period', 'game_phase']],
+    [['team_num', 'name', 'steamid'], ['total_rounds_played', 'is_warmup_period']],
+    [['team_num', 'name', 'steamid'], ['total_rounds_played']],
+    [['team_num', 'name'], []],
+  ];
+  let parsePropErr = null;
+  for (let i = 0; i < parsePropAttempts.length; i++) {
+    const [pExtra, oExtra] = parsePropAttempts[i];
+    try {
+      parsedEventsRaw = demoparser2.parseEvents(resolvedDem, eventsToParse, pExtra, oExtra) || [];
+      if (i > 0 && parsePropErr) {
+        warnings.push(`parseEvents extra props fallback (#${i}): ${parsePropErr?.message || parsePropErr}`);
+      }
+      parsePropErr = null;
+      break;
+    } catch (err) {
+      parsePropErr = err;
+    }
+  }
+  if (parsePropErr) {
+    throw parsePropErr;
   }
 
   emitProgress('decoding', 64, 'در حال استخراج مسیر حرکت نیدها و اسموک‌ها...');
@@ -356,30 +373,109 @@ function computeDemoDossierAndRaw(demPath) {
     eventCounts[k] = rows.length;
   }
 
-  // Filter out warmup if begin_new_match is present (take last begin_new_match that still has rounds after it)
-  const beginMatches = (eventTables.begin_new_match || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
+  const isRowWarmup = (row) => row?.is_warmup_period === true || row?.is_warmup_period === 1;
+
+  // Identify live match start tick robustly without letting a stray late restart erase the whole match
+  const beginMatches = [
+    ...(eventTables.begin_new_match || []),
+    ...(eventTables.round_announce_match_start || []),
+  ].sort((a, b) => num(a.tick) - num(b.tick));
   const rawRoundEndsAll = (eventTables.round_end || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
+  const rawOfficialEndsAll = (eventTables.round_officially_ended || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
+  const rawWinPanelsAll = (eventTables.cs_win_panel_round || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
+  const rawRoundStartsAll = [
+    ...(eventTables.round_start || []),
+    ...(eventTables.round_prestart || []),
+  ].sort((a, b) => num(a.tick) - num(b.tick));
+
+  const endReferenceTicks = (
+    rawRoundEndsAll.length
+      ? rawRoundEndsAll
+      : rawOfficialEndsAll.length
+        ? rawOfficialEndsAll
+        : rawWinPanelsAll
+  ).map((r) => num(r.tick));
+
   let liveStartTick = 0;
-  for (let i = beginMatches.length - 1; i >= 0; i--) {
-    const t = num(beginMatches[i].tick);
-    if (rawRoundEndsAll.some((r) => num(r.tick) > t)) {
-      liveStartTick = t;
-      break;
+  if (beginMatches.length) {
+    // Prefer the latest begin_new_match where total_rounds_played is 0 (or <= 1) and has the bulk of rounds after it
+    const candidates = beginMatches
+      .map((bm) => {
+        const t = num(bm.tick);
+        const roundsAfter = endReferenceTicks.filter((et) => et > t).length;
+        const trp = bm.total_rounds_played != null ? num(bm.total_rounds_played) : 0;
+        return { t, roundsAfter, trp };
+      })
+      .filter((c) => c.roundsAfter > 0);
+    const maxRoundsAfter = candidates.reduce((mx, c) => Math.max(mx, c.roundsAfter), 0);
+    const mainCandidates = candidates.filter((c) => c.trp === 0 || c.roundsAfter >= Math.max(2, Math.floor(maxRoundsAfter * 0.5)));
+    const chosen = (mainCandidates.length ? mainCandidates : candidates).pop();
+    if (chosen) {
+      liveStartTick = chosen.t;
     }
   }
 
   const isLiveTick = (row) => {
-    if (row?.is_warmup_period === true) return false;
+    if (isRowWarmup(row)) return false;
     if (liveStartTick > 0 && num(row?.tick) < liveStartTick) return false;
     return true;
   };
 
-  const roundStarts = (eventTables.round_start || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
+  let roundStarts = rawRoundStartsAll.filter(isLiveTick);
+  if (!roundStarts.length && rawRoundStartsAll.length) {
+    roundStarts = rawRoundStartsAll.filter((r) => num(r.tick) >= liveStartTick && (!isRowWarmup(r) || num(r.total_rounds_played) > 0));
+  }
   const freezeEnds = (eventTables.round_freeze_end || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
-  const roundEnds = rawRoundEndsAll.filter(isLiveTick);
-  const officialEnds = (eventTables.round_officially_ended || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
+  let roundEnds = rawRoundEndsAll.filter(isLiveTick);
+  // If every round_end was marked is_warmup_period=true (common CS2 server quirk when warmup flag lags), keep live-tick rounds that have non-warmup evidence
+  if (!roundEnds.length && rawRoundEndsAll.length) {
+    const nonWarmupByMsg = rawRoundEndsAll.filter((r) => {
+      if (liveStartTick > 0 && num(r.tick) < liveStartTick) return false;
+      const msg = String(r.message || '').toLowerCase();
+      if (msg.includes('warmup')) return false;
+      return num(r.total_rounds_played) > 0 || !isRowWarmup(r) || rawRoundEndsAll.length >= 2;
+    });
+    if (nonWarmupByMsg.length) {
+      roundEnds = nonWarmupByMsg;
+      warnings.push('round_end warmup flag bypassed due to empty live round_end filter');
+    }
+  }
+  let officialEnds = rawOfficialEndsAll.filter(isLiveTick);
+  if (!officialEnds.length && rawOfficialEndsAll.length) {
+    officialEnds = rawOfficialEndsAll.filter((r) => num(r.tick) >= liveStartTick);
+  }
+  const winPanels = rawWinPanelsAll.filter((r) => num(r.tick) >= liveStartTick && (!isRowWarmup(r) || num(r.total_rounds_played) > 0));
 
-  // Build authoritative round boundaries
+  const inferWinnerSide = (ev, startTick = 0, endTick = 0) => {
+    if (ev) {
+      let ws = sideFromTeamNum(ev.winner ?? ev.winner_team ?? ev.team ?? ev.winning_team);
+      if (!ws && ev.message) {
+        const msg = String(ev.message);
+        if (/CTs_Win|Bomb_Defused|Target_Saved|Hostages_Rescued/i.test(msg)) ws = 'CT';
+        else if (/Terrorists_Win|Target_Bombed/i.test(msg)) ws = 'T';
+      }
+      if (!ws && ev.reason != null) {
+        const rNum = Number(ev.reason);
+        if ([8, 9, 10, 12].includes(rNum)) ws = 'CT';
+        else if ([1, 7].includes(rNum)) ws = 'T';
+      }
+      if (ws) return ws;
+    }
+    if (endTick > 0) {
+      const panel = winPanels.find((p) => Math.abs(num(p.tick) - endTick) <= 128);
+      if (panel) {
+        const pws = sideFromTeamNum(panel.winner ?? panel.winning_team ?? panel.team);
+        if (pws) return pws;
+      }
+      const defused = (eventTables.bomb_defused || []).some((b) => num(b.tick) >= startTick && num(b.tick) <= endTick + 64);
+      if (defused) return 'CT';
+      const exploded = (eventTables.bomb_exploded || []).some((b) => num(b.tick) >= startTick && num(b.tick) <= endTick + 64);
+      if (exploded) return 'T';
+    }
+    return null;
+  };
+
+  // Build authoritative round boundaries with multi-signal fallbacks
   const rounds = [];
   if (roundEnds.length) {
     for (let i = 0; i < roundEnds.length; i++) {
@@ -390,17 +486,7 @@ function computeDemoDossierAndRaw(demPath) {
       const startTick = rs ? num(rs.tick) : Math.max(liveStartTick, prevEndTick + 1);
       const fe = freezeEnds.find((r) => num(r.tick) >= startTick && num(r.tick) <= endTick);
       const oe = officialEnds.find((r) => num(r.tick) >= endTick && (i + 1 >= roundEnds.length || num(r.tick) < num(roundEnds[i + 1].tick)));
-      let winnerSide = sideFromTeamNum(endEv.winner ?? endEv.winner_team ?? endEv.team);
-      if (!winnerSide && endEv.message) {
-        const msg = String(endEv.message);
-        if (/CTs_Win|Bomb_Defused|Target_Saved|Hostages_Rescued/i.test(msg)) winnerSide = 'CT';
-        else if (/Terrorists_Win|Target_Bombed/i.test(msg)) winnerSide = 'T';
-      }
-      if (!winnerSide && endEv.reason != null) {
-        const rNum = Number(endEv.reason);
-        if ([8, 9, 10, 12].includes(rNum)) winnerSide = 'CT';
-        else if ([1, 7].includes(rNum)) winnerSide = 'T';
-      }
+      const winnerSide = inferWinnerSide(endEv, startTick, endTick);
       const rn = i + 1;
       rounds.push({
         round_num: rn,
@@ -415,9 +501,124 @@ function computeDemoDossierAndRaw(demPath) {
         is_knife_round: false,
       });
     }
+  } else if (winPanels.length || officialEnds.length) {
+    const endCandidates = winPanels.length ? winPanels : officialEnds;
+    for (let i = 0; i < endCandidates.length; i++) {
+      const endEv = endCandidates[i];
+      const endTick = num(endEv.tick);
+      const prevEndTick = i > 0 ? num(endCandidates[i - 1].tick) : liveStartTick - 1;
+      const rs = [...roundStarts].reverse().find((r) => num(r.tick) <= endTick && num(r.tick) > prevEndTick);
+      const startTick = rs ? num(rs.tick) : Math.max(liveStartTick, prevEndTick + 1);
+      const fe = freezeEnds.find((r) => num(r.tick) >= startTick && num(r.tick) <= endTick);
+      const winnerSide = inferWinnerSide(endEv, startTick, endTick);
+      rounds.push({
+        round_num: i + 1,
+        start_tick: startTick,
+        freeze_end_tick: fe ? num(fe.tick) : startTick,
+        end_tick: endTick,
+        official_end_tick: endTick,
+        winner: endEv.winner ?? null,
+        winner_side: winnerSide,
+        reason: endEv.reason ?? null,
+        reason_name: endEv.message ?? null,
+        is_knife_round: false,
+      });
+    }
+    if (rounds.length) {
+      warnings.push('round boundaries reconstructed from win_panel/official_end fallback');
+    }
+  } else if (roundStarts.length || freezeEnds.length) {
+    const starts = roundStarts.length ? roundStarts : freezeEnds;
+    const allEvMaxTick = Math.max(
+      ...parsedEventsRaw.map((e) => num(e?.tick)),
+      num(starts[starts.length - 1]?.tick)
+    );
+    for (let i = 0; i < starts.length; i++) {
+      const startTick = num(starts[i].tick);
+      const nextStartTick = i + 1 < starts.length ? num(starts[i + 1].tick) - 1 : Math.max(startTick, allEvMaxTick);
+      const fe = freezeEnds.find((r) => num(r.tick) >= startTick && num(r.tick) <= nextStartTick);
+      const winnerSide = inferWinnerSide(null, startTick, nextStartTick);
+      rounds.push({
+        round_num: i + 1,
+        start_tick: startTick,
+        freeze_end_tick: fe ? num(fe.tick) : startTick,
+        end_tick: nextStartTick,
+        official_end_tick: nextStartTick,
+        winner: null,
+        winner_side: winnerSide,
+        reason: null,
+        reason_name: null,
+        is_knife_round: false,
+      });
+    }
+    if (rounds.length) {
+      warnings.push('round boundaries reconstructed from round_start fallback');
+    }
   }
 
-  const findRoundNumForTick = (tickVal) => {
+  // Normalize kills, damages, blinds, shots, bomb, fires, smokes
+  let rawDeaths = (eventTables.player_death || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
+  let rawHurts = (eventTables.player_hurt || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
+  let rawBlinds = (eventTables.player_blind || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
+  let rawFires = (eventTables.weapon_fire || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
+  let rawMvps = (eventTables.round_mvp || []).filter(isLiveTick);
+
+  // If is_warmup_period was stuck true across the whole demo (no live deaths/hurts survived), relax warmup filter after liveStartTick
+  if (!rawDeaths.length && (eventTables.player_death || []).length) {
+    rawDeaths = (eventTables.player_death || []).filter((r) => num(r.tick) >= liveStartTick).sort((a, b) => num(a.tick) - num(b.tick));
+    rawHurts = (eventTables.player_hurt || []).filter((r) => num(r.tick) >= liveStartTick).sort((a, b) => num(a.tick) - num(b.tick));
+    rawBlinds = (eventTables.player_blind || []).filter((r) => num(r.tick) >= liveStartTick).sort((a, b) => num(a.tick) - num(b.tick));
+    rawFires = (eventTables.weapon_fire || []).filter((r) => num(r.tick) >= liveStartTick).sort((a, b) => num(a.tick) - num(b.tick));
+    rawMvps = (eventTables.round_mvp || []).filter((r) => num(r.tick) >= liveStartTick);
+    if (rawDeaths.length) {
+      warnings.push('warmup filter relaxed because all combat events had is_warmup_period=true');
+    }
+  }
+
+  // Last-resort round reconstruction from total_rounds_played transitions if still no rounds
+  if (!rounds.length) {
+    const trpBuckets = new Map();
+    for (const ev of [...rawDeaths, ...rawHurts, ...rawFires, ...rawBlinds]) {
+      if (ev?.total_rounds_played == null) continue;
+      const trp = Math.max(0, Math.round(num(ev.total_rounds_played)));
+      const t = num(ev.tick);
+      let b = trpBuckets.get(trp);
+      if (!b) {
+        b = { trp, minTick: t, maxTick: t };
+        trpBuckets.set(trp, b);
+      } else {
+        if (t < b.minTick) b.minTick = t;
+        if (t > b.maxTick) b.maxTick = t;
+      }
+    }
+    const orderedBuckets = Array.from(trpBuckets.values()).sort((a, b) => a.trp - b.trp);
+    if (orderedBuckets.length) {
+      orderedBuckets.forEach((b, idx) => {
+        rounds.push({
+          round_num: idx + 1,
+          start_tick: b.minTick,
+          freeze_end_tick: b.minTick,
+          end_tick: b.maxTick,
+          official_end_tick: b.maxTick,
+          winner: null,
+          winner_side: inferWinnerSide(null, b.minTick, b.maxTick),
+          reason: null,
+          reason_name: null,
+          is_knife_round: false,
+          _trp: b.trp,
+        });
+      });
+      warnings.push('round boundaries reconstructed from total_rounds_played transitions');
+    }
+  }
+
+  const findRoundNumForTick = (tickVal, totalRoundsPlayedVal = null) => {
+    if (!rounds.length) return null;
+    if (totalRoundsPlayedVal != null) {
+      const targetTrp = Math.round(num(totalRoundsPlayedVal));
+      const matchedBucket = rounds.find((r) => r._trp === targetTrp);
+      if (matchedBucket) return matchedBucket.round_num;
+    }
     const t = num(tickVal);
     for (let i = 0; i < rounds.length; i++) {
       const r = rounds[i];
@@ -426,15 +627,12 @@ function computeDemoDossierAndRaw(demPath) {
       if (t >= lo && t < hi) return r.round_num;
       if (i + 1 === rounds.length && t >= lo && t <= num(r.official_end_tick)) return r.round_num;
     }
-    return null;
+    // If event happened between liveStartTick and rounds[0].start_tick (e.g. round_start fired slightly after begin_new_match), assign to round 1
+    if (t >= liveStartTick && t < num(rounds[0].start_tick)) {
+      return rounds[0].round_num;
+    }
+    return rounds[rounds.length - 1].round_num;
   };
-
-  // Normalize kills, damages, blinds, shots, bomb, fires, smokes
-  const rawDeaths = (eventTables.player_death || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
-  const rawHurts = (eventTables.player_hurt || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
-  const rawBlinds = (eventTables.player_blind || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
-  const rawFires = (eventTables.weapon_fire || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
-  const rawMvps = (eventTables.round_mvp || []).filter(isLiveTick);
 
   // Compute approximate tick_rate (CS2 uses 64 tick subtick)
   let tickRate = 64;
@@ -447,8 +645,8 @@ function computeDemoDossierAndRaw(demPath) {
   // Identify knife round (round 1 only having knife kills & no firearm kills when match has >1 rounds)
   if (rounds.length > 1) {
     const r1 = rounds[0];
-    const r1Deaths = rawDeaths.filter((d) => findRoundNumForTick(d.tick) === r1.round_num);
-    const r1Shots = rawFires.filter((f) => findRoundNumForTick(f.tick) === r1.round_num && !isKnifeWeapon(f.weapon));
+    const r1Deaths = rawDeaths.filter((d) => findRoundNumForTick(d.tick, d.total_rounds_played) === r1.round_num);
+    const r1Shots = rawFires.filter((f) => findRoundNumForTick(f.tick, f.total_rounds_played) === r1.round_num && !isKnifeWeapon(f.weapon));
     if (r1Deaths.length > 0 && r1Deaths.every((d) => isKnifeWeapon(d.weapon)) && r1Shots.length === 0) {
       r1.is_knife_round = true;
     }
@@ -459,7 +657,7 @@ function computeDemoDossierAndRaw(demPath) {
   const recentDeathsByVictimSide = [];
 
   const kills = rawDeaths.map((d) => {
-    const rn = findRoundNumForTick(d.tick);
+    const rn = findRoundNumForTick(d.tick, d.total_rounds_played);
     const attackerSid = sidStr(d.attacker_steamid);
     const victimSid = sidStr(d.user_steamid ?? d.victim_steamid);
     const assisterSid = sidStr(d.assister_steamid);
@@ -508,7 +706,7 @@ function computeDemoDossierAndRaw(demPath) {
     .filter((d) => sidStr(d.assister_steamid))
     .map((d) => ({
       tick: num(d.tick),
-      round_num: findRoundNumForTick(d.tick),
+      round_num: findRoundNumForTick(d.tick, d.total_rounds_played),
       steamid: sidStr(d.assister_steamid),
       assister_steamid: sidStr(d.assister_steamid),
       name: d.assister_name || null,
@@ -517,7 +715,7 @@ function computeDemoDossierAndRaw(demPath) {
 
   const damages = rawHurts.map((h) => ({
     tick: num(h.tick),
-    round_num: findRoundNumForTick(h.tick),
+    round_num: findRoundNumForTick(h.tick, h.total_rounds_played),
     attacker_steamid: sidStr(h.attacker_steamid),
     attacker_name: h.attacker_name || null,
     attacker_side: sideFromTeamNum(h.attacker_team_num),
@@ -532,7 +730,7 @@ function computeDemoDossierAndRaw(demPath) {
 
   const blinds = rawBlinds.map((b) => ({
     tick: num(b.tick),
-    round_num: findRoundNumForTick(b.tick),
+    round_num: findRoundNumForTick(b.tick, b.total_rounds_played),
     attacker_steamid: sidStr(b.attacker_steamid),
     attacker_name: b.attacker_name || null,
     attacker_side: sideFromTeamNum(b.attacker_team_num),
@@ -544,7 +742,7 @@ function computeDemoDossierAndRaw(demPath) {
 
   const shots = rawFires.map((s) => ({
     tick: num(s.tick),
-    round_num: findRoundNumForTick(s.tick),
+    round_num: findRoundNumForTick(s.tick, s.total_rounds_played),
     steamid: sidStr(s.user_steamid),
     name: s.user_name || null,
     side: sideFromTeamNum(s.user_team_num),
@@ -560,7 +758,7 @@ function computeDemoDossierAndRaw(demPath) {
     .sort((a, b) => num(a.tick) - num(b.tick))
     .map((b) => ({
       tick: num(b.tick),
-      round_num: findRoundNumForTick(b.tick),
+      round_num: findRoundNumForTick(b.tick, b.total_rounds_played),
       event: b.event,
       steamid: sidStr(b.user_steamid),
       bombsite: b.site != null ? String(b.site) : null,
@@ -572,7 +770,7 @@ function computeDemoDossierAndRaw(demPath) {
       tick: num(s.tick),
       start_tick: num(s.tick),
       end_tick: num(s.tick) + 20 * tickRate,
-      round_num: findRoundNumForTick(s.tick),
+      round_num: findRoundNumForTick(s.tick, s.total_rounds_played),
       thrower_steamid: sidStr(s.user_steamid),
       type: 'smoke',
       x: s.x ?? null,
@@ -586,7 +784,7 @@ function computeDemoDossierAndRaw(demPath) {
       tick: num(f.tick),
       start_tick: num(f.tick),
       end_tick: num(f.tick) + 7 * tickRate,
-      round_num: findRoundNumForTick(f.tick),
+      round_num: findRoundNumForTick(f.tick, f.total_rounds_played),
       thrower_steamid: sidStr(f.user_steamid),
       type: 'inferno',
       x: f.x ?? null,
@@ -708,6 +906,18 @@ function computeDemoDossierAndRaw(demPath) {
       s.side = roundTickSideLookup.get(`${s.round_num}:${s.steamid}`) || null;
     }
     ensurePlayer(s.steamid, s.name, s.side);
+  }
+
+  for (const m of rawMvps) {
+    ensurePlayer(m.user_steamid ?? m.userid_steamid ?? m.steamid, m.user_name ?? m.name, m.user_team_num ?? m.team_num);
+  }
+  for (const pt of (eventTables.player_team || [])) {
+    if (!isLiveTick(pt)) continue;
+    ensurePlayer(pt.user_steamid ?? pt.steamid, pt.user_name ?? pt.name, pt.team ?? pt.user_team_num ?? pt.team_num);
+  }
+  for (const ps of (eventTables.player_spawn || [])) {
+    if (!isLiveTick(ps)) continue;
+    ensurePlayer(ps.user_steamid ?? ps.steamid, ps.user_name ?? ps.name, ps.teamnum ?? ps.user_team_num ?? ps.team_num);
   }
 
   // Per-player & per-round stats
@@ -857,13 +1067,17 @@ function computeDemoDossierAndRaw(demPath) {
 
   const mvpCounts = new Map();
   for (const m of rawMvps) {
-    const rn = findRoundNumForTick(m.tick);
+    const rn = findRoundNumForTick(m.tick, m.total_rounds_played);
     if (rn != null && liveRoundNums.size && !liveRoundNums.has(rn)) continue;
     const mSid = sidStr(m.user_steamid ?? m.userid_steamid ?? m.steamid);
     if (mSid) mvpCounts.set(mSid, (mvpCounts.get(mSid) || 0) + 1);
   }
 
   const utilWeaponRe = /hegrenade|inferno|molotov|incgrenade|flashbang|smokegrenade|decoy/i;
+  const maxObservedTrps = [...rawDeaths, ...rawHurts, ...rawFires]
+    .reduce((mx, ev) => (ev?.total_rounds_played != null ? Math.max(mx, num(ev.total_rounds_played) + 1) : mx), 0);
+  const effectiveMatchRounds = Math.max(1, liveRoundNums.size || rounds.length || maxObservedTrps || 1);
+
   const statsRows = [];
   for (const [sid, person] of playerMap.entries()) {
     let totalKills = 0;
@@ -905,6 +1119,32 @@ function computeDemoDossierAndRaw(demPath) {
       }
     }
 
+    // Direct event-table fallback: guarantees K/D/A/HS%/DMG/ADR never drop to 0 when rounds/round_num are missing
+    if (!rounds.length || perRoundStats.size === 0) {
+      for (const k of kills) {
+        if (liveRoundNums.size && k.round_num != null && !liveRoundNums.has(k.round_num)) continue;
+        const creditedKill = Boolean(k.attacker_steamid && k.attacker_steamid !== k.victim_steamid);
+        if (creditedKill && k.attacker_steamid === sid) {
+          totalKills += 1;
+          if (k.headshot) totalHs += 1;
+          if (k.is_trade) totalTrade += 1;
+        }
+        if (k.victim_steamid === sid && k.attacker_steamid !== k.victim_steamid) {
+          totalDeaths += 1;
+        }
+        if (k.assister_steamid === sid && k.assister_steamid !== k.victim_steamid) {
+          totalAssists += 1;
+          if (k.assistedflash) totalFlashAssists += 1;
+        }
+      }
+      for (const d of damages) {
+        if (liveRoundNums.size && d.round_num != null && !liveRoundNums.has(d.round_num)) continue;
+        if (d.attacker_steamid === sid && d.attacker_steamid !== d.victim_steamid && (!d.attacker_side || !d.victim_side || d.attacker_side !== d.victim_side)) {
+          totalDmg += d.dmg_health;
+        }
+      }
+    }
+
     for (const d of damages) {
       if (liveRoundNums.size && d.round_num != null && !liveRoundNums.has(d.round_num)) continue;
       if (d.attacker_steamid === sid && d.attacker_steamid !== d.victim_steamid && (!d.attacker_side || !d.victim_side || d.attacker_side !== d.victim_side) && utilWeaponRe.test(String(d.weapon || ''))) {
@@ -913,16 +1153,16 @@ function computeDemoDossierAndRaw(demPath) {
     }
     for (const b of blinds) {
       if (liveRoundNums.size && b.round_num != null && !liveRoundNums.has(b.round_num)) continue;
-      if (b.attacker_steamid === sid && b.attacker_steamid !== b.victim_steamid && b.attacker_side && b.victim_side && b.attacker_side !== b.victim_side && b.duration >= 0.45) {
+      if (b.attacker_steamid === sid && b.attacker_steamid !== b.victim_steamid && (!b.attacker_side || !b.victim_side || b.attacker_side !== b.victim_side) && b.duration >= 0.45) {
         totalEf += 1;
       }
     }
 
-    const effectiveRounds = Math.max(1, roundsPlayed || totalLiveRounds);
+    const effectiveRounds = Math.max(1, roundsPlayed || effectiveMatchRounds);
     statsRows.push({
       steamid: sid,
       name: person.displayName || sid,
-      rounds_played: roundsPlayed,
+      rounds_played: roundsPlayed || effectiveMatchRounds,
       kills: totalKills,
       deaths: totalDeaths,
       assists: totalAssists,
@@ -936,7 +1176,7 @@ function computeDemoDossierAndRaw(demPath) {
       opening_kills: totalOpen,
       trade_kills: totalTrade,
       flash_assists: totalFlashAssists,
-      kast: Math.round((kastRounds / effectiveRounds) * 100),
+      kast: roundsPlayed > 0 ? Math.round((kastRounds / effectiveRounds) * 100) : null,
     });
   }
 

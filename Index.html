@@ -2934,6 +2934,15 @@ async function saveMatch(id = '') {
     }
 
     const item = { id, categoryId, date: $('#mDate').value, mapId: map?.id, mapName: map?.name, team1Id, team1Name: teamName(team1Id), team2Id, team2Name: teamName(team2Id), score1: $('#mScore1').value, score2: $('#mScore2').value, players, rounds, notes: $('#mNotes').value, ...demoExtras };
+    if (
+      hasReadyDemo &&
+      typeof window.getGoogleDriveAccessToken === 'function' &&
+      !window.getGoogleDriveAccessToken() &&
+      window.getGoogleDriveAuthState?.()?.hasSignedInUser &&
+      typeof window.tryRefreshGoogleDriveTokenSilent === 'function'
+    ) {
+      await window.tryRefreshGoogleDriveTokenSilent().catch(() => false);
+    }
     const callAdminSave = () => rpc('adminSave', { pin: adminPin, type: 'matches', item });
     let data;
     try {
@@ -4993,13 +5002,19 @@ function buildDemoMatchMapFromPreview(extractRes) {
   const usedPids = new Set();
   return (extractRes?.players || []).map(p => {
     let resolvedPid = '';
+    const steamAliasPid = p.steamid ? String(aliases[`steam:${p.steamid}`] || '') : '';
+    if (steamAliasPid && !usedPids.has(steamAliasPid) && db.players.some(sp => String(sp.id) === steamAliasPid)) {
+      resolvedPid = steamAliasPid;
+    }
     const candidateNames = [p.displayName, ...(Array.isArray(p.namesSeen) ? p.namesSeen : [])].filter(Boolean);
 
-    for (const nm of candidateNames) {
-      const localMatch = matchExtractedPlayer(nm, aliases);
-      if (localMatch.playerId && !usedPids.has(String(localMatch.playerId))) {
-        resolvedPid = String(localMatch.playerId);
-        break;
+    if (!resolvedPid) {
+      for (const nm of candidateNames) {
+        const localMatch = matchExtractedPlayer(nm, aliases);
+        if (localMatch.playerId && !usedPids.has(String(localMatch.playerId))) {
+          resolvedPid = String(localMatch.playerId);
+          break;
+        }
       }
     }
     if (!resolvedPid && candidateNames.length) {
@@ -5727,6 +5742,8 @@ function applyExtractedDemo(opts = {}) {
       $('#mRounds').value = d.roundWinners
         .map(w => (demoState.swapSides ? (w === 1 ? '2' : '1') : String(w)))
         .join(', ');
+    } else {
+      $('#mRounds').value = '';
     }
   }
 
@@ -5814,7 +5831,35 @@ function applyExtractedDemo(opts = {}) {
 }
 
 function renderDemoDriveAuthBar() {
-  return '';
+  if (typeof window.getGoogleDriveAuthState !== 'function') return '';
+  const st = window.getGoogleDriveAuthState();
+  if (!st || (!st.driveAuthRequired && !st.hasToken && !st.hasSignedInUser)) return '';
+  const googleSvg = `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/><path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/></svg>`;
+  if (st.connecting) {
+    return `<div id="demoDriveBar" class="demo-drive-bar needed">
+      <div>در حال اتصال به حساب Google Drive... لطفاً پنجرهٔ ورود گوگل را تأیید کنید.</div>
+      <button type="button" class="google-signin-btn" disabled>${googleSvg}<span>در حال اتصال...</span></button>
+    </div>`;
+  }
+  if (st.hasToken) {
+    return `<div id="demoDriveBar" class="demo-drive-bar connected">
+      <div style="display:grid;gap:2px">
+        <div style="color:var(--acid);font-weight:700">✓ گوگل درایو متصل است${st.email ? ` (<span class="entity-name-ltr">${esc(st.email)}</span>)` : ''}</div>
+        <div class="muted" style="margin:0;font-size:10px">هنگام ثبت نتیجه، فایل‌های JSON دمو مستقیم در پوشهٔ گوگل درایو ذخیره می‌شوند.</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn gray" onclick="connectGoogleDriveForDemo(true)">تغییر حساب گوگل</button>
+        <button type="button" class="btn red" onclick="disconnectGoogleDriveForDemo()">قطع اتصال</button>
+      </div>
+    </div>`;
+  }
+  return `<div id="demoDriveBar" class="demo-drive-bar needed">
+    <div style="display:grid;gap:2px">
+      <div style="color:#f6b26b;font-weight:700">اتصال Google Drive برای ذخیرهٔ فایل‌های JSON دمو</div>
+      <div class="muted" style="margin:0;font-size:10px">برای ذخیرهٔ خودکار فایل‌های <span class="entity-name-ltr">.match.json</span> و <span class="entity-name-ltr">.raw.json</span> در گوگل درایو، حساب گوگل دارای دسترسی به پوشه را متصل کنید و تیک اجازهٔ Drive را بزنید.</div>
+    </div>
+    <button type="button" class="google-signin-btn" onclick="connectGoogleDriveForDemo(false)">${googleSvg}<span>اتصال به گوگل درایو</span></button>
+  </div>`;
 }
 
 function renderDemoPreview() {

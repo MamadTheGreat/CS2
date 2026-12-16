@@ -80,11 +80,14 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
                 item["names_seen"].append(name)
             if side and side not in item["sides_seen"]:
                 item["sides_seen"].append(side)
-    preferred_name_by_sid = {
-        sid: _first(row, "name", "player_name")
-        for row in stats
-        if (sid := _sid(row, "steamid", "steam_id")) and _first(row, "name", "player_name")
-    }
+    preferred_name_by_sid: dict[str, Any] = {}
+    for row in stats:
+        sid = _sid(row, "steamid", "steam_id")
+        name = _first(row, "name", "player_name")
+        if sid and name:
+            side_norm = str(row.get("side") or "").strip().casefold()
+            if sid not in preferred_name_by_sid or side_norm in ("", "all", "overall"):
+                preferred_name_by_sid[sid] = name
     for row in kills + damages + shots + blinds:
         for sid_keys, name_keys, side_keys in (
             (("attacker_steamid", "attacker_steam_id"), ("attacker_name",), ("attacker_side",)),
@@ -103,7 +106,7 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
                     item["sides_seen"].append(side)
 
     def round_for_tick(tick: Any) -> dict[str, Any] | None:
-        if tick is None:
+        if tick is None or not rounds:
             return None
         t = _num(tick)
         for index, rnd in enumerate(rounds):
@@ -113,9 +116,15 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
                 inside = lo <= t < hi
             else:
                 hi = _num(_first(rnd, "official_end_tick", "end_tick"))
+                if hi <= lo:
+                    hi = float("inf")
                 inside = lo <= t <= hi
             if inside and hi >= lo:
                 return rnd
+        last_rnd = rounds[-1]
+        last_lo = _num(_first(last_rnd, "start_tick", "freeze_end_tick"))
+        if t >= last_lo:
+            return last_rnd
         return None
 
     def round_num_for(row: dict[str, Any]) -> int | None:
@@ -136,19 +145,29 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
     round_events: dict[int, list[dict[str, Any]]] = defaultdict(list)
     assigned_rows: Counter = Counter()
     unassigned_rows: Counter = Counter()
+    direct_player_totals: dict[str, Counter] = defaultdict(Counter)
 
     def record_assignment(dataset_name: str, round_number: int | None) -> None:
         (assigned_rows if round_number is not None else unassigned_rows)[dataset_name] += 1
 
     for row in kills:
+        attacker = _sid(row, "attacker_steamid", "attacker_steam_id")
+        victim = _sid(row, "victim_steamid", "victim_steam_id")
+        assister = _sid(row, "assister_steamid", "assister_steam_id")
+        credited_player_kill = bool(attacker and attacker != victim)
+        if credited_player_kill:
+            direct_player_totals[attacker]["kills"] += 1
+            direct_player_totals[attacker]["headshots"] += int(bool(row.get("headshot")))
+            direct_player_totals[attacker]["trade_kills"] += int(bool(row.get("is_trade")))
+        if victim and attacker != victim:
+            direct_player_totals[victim]["deaths"] += 1
+        if assister:
+            direct_player_totals[assister]["assists"] += 1
+
         rn = round_num_for(row)
         record_assignment("kills", rn)
         if rn is None:
             continue
-        attacker = _sid(row, "attacker_steamid")
-        victim = _sid(row, "victim_steamid")
-        assister = _sid(row, "assister_steamid")
-        credited_player_kill = bool(attacker and attacker != victim)
         if credited_player_kill:
             per_round[rn][attacker]["kills"] += 1
             per_round[rn][attacker]["headshot_kills"] += int(bool(row.get("headshot")))
@@ -177,13 +196,21 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
                 if n == threshold:
                     counts[f"{threshold}k_rounds"] += 1
     for row in damages:
+        attacker = _sid(row, "attacker_steamid", "attacker_steam_id")
+        victim = _sid(row, "victim_steamid", "victim_steam_id")
+        amount = _num(_first(row, "dmg_health", "damage", "dmg", "damage_health"))
+        a_side = _side(row.get("attacker_side"))
+        v_side = _side(row.get("victim_side"))
+        weapon_name = str(row.get("weapon") or "").casefold()
+        if attacker and (not a_side or not v_side or a_side != v_side):
+            direct_player_totals[attacker]["dmg"] += amount
+            if any(w in weapon_name for w in ("hegrenade", "inferno", "molotov", "incgrenade", "flashbang", "smokegrenade", "decoy")):
+                direct_player_totals[attacker]["utility_damage"] += amount
+
         rn = round_num_for(row)
         record_assignment("damages", rn)
         if rn is None:
             continue
-        attacker = _sid(row, "attacker_steamid")
-        victim = _sid(row, "victim_steamid")
-        amount = _num(_first(row, "dmg_health", "damage", "dmg", "damage_health"))
         if attacker:
             per_round[rn][attacker]["damage_dealt"] += amount
         if victim:
@@ -191,11 +218,13 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
         round_events[rn].append({"type": "damage", "tick": row.get("tick"), "attacker_id": f"steam:{attacker}" if attacker else None,
                                  "victim_id": f"steam:{victim}" if victim else None, "weapon": row.get("weapon"), "damage_health": amount,
                                  "damage_armor": row.get("dmg_armor"), "hitgroup": row.get("hitgroup"),
-                                 "attacker_side": _side(row.get("attacker_side")), "victim_side": _side(row.get("victim_side"))})
+                                 "attacker_side": a_side, "victim_side": v_side})
     for row in assists:
+        sid = _sid(row, "steamid", "assister_steamid")
+        if sid and row.get("flash"):
+            direct_player_totals[sid]["flash_assists"] += 1
         rn = round_num_for(row)
         record_assignment("kill_assists", rn)
-        sid = _sid(row, "steamid", "assister_steamid")
         if rn is not None and sid and row.get("flash"):
             per_round[rn][sid]["flash_assists"] += 1
 
@@ -235,12 +264,17 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
         rn = grenade.pop("round_number")
         round_events[rn].append({"type": "grenade", **grenade})
     for row in blinds:
+        a_sid = _sid(row, "attacker_steamid", "attacker_steam_id")
+        a_side = _side(row.get("attacker_side"))
+        v_side = _side(row.get("victim_side"))
+        if a_sid and a_side and v_side and a_side != v_side and _num(row.get("duration")) >= 0.45:
+            direct_player_totals[a_sid]["enemies_flashed"] += 1
         rn = round_num_for(row)
         record_assignment("blinds", rn)
         if rn is not None:
-            round_events[rn].append({"type": "blind", "tick": row.get("tick"), "attacker_id": (f"steam:{_sid(row, 'attacker_steamid')}" if _sid(row, 'attacker_steamid') else None),
+            round_events[rn].append({"type": "blind", "tick": row.get("tick"), "attacker_id": (f"steam:{a_sid}" if a_sid else None),
                                      "victim_id": (f"steam:{_sid(row, 'victim_steamid')}" if _sid(row, 'victim_steamid') else None), "duration_seconds": row.get("duration"),
-                                     "attacker_side": _side(row.get("attacker_side")), "victim_side": _side(row.get("victim_side"))})
+                                     "attacker_side": a_side, "victim_side": v_side})
     for row in shots:
         rn = round_num_for(row)
         record_assignment("shots", rn)
@@ -286,10 +320,69 @@ def build_dossier(raw: dict[str, Any], raw_file: str, raw_sha256: str, raw_bytes
                               "timeline": sorted(round_events[rn], key=lambda e: _num(e.get("tick")))})
 
     # Per-player round sequence and decoder-provided match aggregates are both retained.
-    stat_by_sid = {_sid(r, "steamid", "steam_id"): r for r in stats if _sid(r, "steamid", "steam_id")}
+    # Awpy's stats table can include separate 'all', 'CT', and 'T' rows per SteamID.
+    # Prefer the 'all'/'overall' row; otherwise sum numeric fields across side rows.
+    stat_rows_by_sid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in stats:
+        sid = _sid(r, "steamid", "steam_id")
+        if sid:
+            stat_rows_by_sid[sid].append(r)
+
+    stat_by_sid: dict[str, dict[str, Any]] = {}
+    sum_stat_keys = ("kills", "deaths", "assists", "headshots", "hs_kills", "dmg", "damage", "total_damage", "utility_damage", "enemies_flashed", "mvps", "mvp", "opening_kills", "trade_kills", "flash_assists", "clutches_won", "rounds_played")
+    for sid, rows_list in stat_rows_by_sid.items():
+        all_row = next((r for r in rows_list if str(r.get("side") or "").strip().casefold() in ("", "all", "overall")), None)
+        if all_row is not None:
+            chosen = dict(all_row)
+        elif len(rows_list) == 1:
+            chosen = dict(rows_list[0])
+        else:
+            chosen = dict(rows_list[0])
+            chosen["side"] = "all"
+            for sk in sum_stat_keys:
+                vals = [r.get(sk) for r in rows_list if r.get(sk) is not None]
+                if vals:
+                    total_v = sum(_num(v) for v in vals)
+                    chosen[sk] = int(round(total_v)) if all(isinstance(v, int) or float(v).is_integer() for v in vals) else round(total_v, 2)
+            rp_val = _num(chosen.get("rounds_played")) or len(rounds)
+            dmg_val = _num(_first(chosen, "dmg", "damage", "total_damage"))
+            if rp_val > 0 and dmg_val > 0:
+                chosen["adr"] = round(dmg_val / rp_val, 1)
+            k_val = _num(chosen.get("kills"))
+            hs_val = _num(_first(chosen, "headshots", "hs_kills"))
+            if k_val > 0:
+                chosen["hs_percent"] = round((hs_val / k_val) * 100)
+        stat_by_sid[sid] = chosen
+
     players_out = []
     for sid, person in player_rows.items():
-        aggregate = stat_by_sid.get(sid)
+        raw_agg = stat_by_sid.get(sid)
+        aggregate = dict(raw_agg) if isinstance(raw_agg, dict) else None
+        dtot = direct_player_totals.get(sid)
+        if dtot and (not rounds or assigned_rows.get("kills", 0) == 0):
+            aggregate = dict(aggregate) if aggregate else {"steamid": sid, "name": preferred_name_by_sid.get(sid) or (person["names_seen"][0] if person["names_seen"] else sid)}
+            if not _num(aggregate.get("kills")) and dtot.get("kills"):
+                aggregate["kills"] = int(dtot["kills"])
+            if not _num(aggregate.get("deaths")) and dtot.get("deaths"):
+                aggregate["deaths"] = int(dtot["deaths"])
+            if not _num(aggregate.get("assists")) and dtot.get("assists"):
+                aggregate["assists"] = int(dtot["assists"])
+            if not _num(_first(aggregate, "headshots", "hs_kills")) and dtot.get("headshots"):
+                aggregate["headshots"] = int(dtot["headshots"])
+            if not _num(_first(aggregate, "dmg", "damage", "total_damage")) and dtot.get("dmg"):
+                aggregate["dmg"] = int(round(dtot["dmg"]))
+            if not _num(aggregate.get("utility_damage")) and dtot.get("utility_damage"):
+                aggregate["utility_damage"] = int(round(dtot["utility_damage"]))
+            if not _num(aggregate.get("enemies_flashed")) and dtot.get("enemies_flashed"):
+                aggregate["enemies_flashed"] = int(dtot["enemies_flashed"])
+            if not _num(aggregate.get("trade_kills")) and dtot.get("trade_kills"):
+                aggregate["trade_kills"] = int(dtot["trade_kills"])
+            if not _num(aggregate.get("flash_assists")) and dtot.get("flash_assists"):
+                aggregate["flash_assists"] = int(dtot["flash_assists"])
+            k_tot = _num(aggregate.get("kills"))
+            hs_tot = _num(_first(aggregate, "headshots", "hs_kills"))
+            if k_tot > 0 and not _num(aggregate.get("hs_percent")):
+                aggregate["hs_percent"] = min(100, round((hs_tot / k_tot) * 100))
         players_out.append({"player_id": person["player_id"], "steamid": sid, "names_seen": person["names_seen"],
                             "display_name": preferred_name_by_sid.get(sid) or (person["names_seen"][0] if person["names_seen"] else None),
                             "sides_seen": person["sides_seen"], "site_player_id": None, "identity_match_status": "unmatched",
