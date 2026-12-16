@@ -1313,7 +1313,7 @@ main{position:relative}
 .ai-chat-fab.is-dragging{cursor:grabbing;transform:scale(1.08);transition:none!important;box-shadow:0 16px 36px rgba(0,0,0,.78),0 0 28px rgba(200,243,107,.42)}
 .ai-chat-fab svg{width:22px;height:22px;pointer-events:none;flex-shrink:0}
 .ai-fab-label{font-size:9px;font-weight:800;line-height:1;letter-spacing:.08em;color:var(--acid);pointer-events:none;font-family:Inter,system-ui,sans-serif}
-.ai-chat-panel{position:fixed;z-index:63;width:min(380px,calc(100vw - 24px));height:min(540px,calc(100dvh - 48px));background:#0e151d;border:1px solid #304150;border-radius:15px;box-shadow:0 24px 64px rgba(0,0,0,.76);display:flex;flex-direction:column;overflow:hidden}
+.ai-chat-panel{position:fixed;z-index:63;width:min(440px,calc(100vw - 24px));height:min(600px,calc(100dvh - 48px));background:#0e151d;border:1px solid #304150;border-radius:15px;box-shadow:0 24px 64px rgba(0,0,0,.76);display:flex;flex-direction:column;overflow:hidden}
 .ai-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;background:linear-gradient(135deg,#15212b,#0f171f);border-bottom:1px solid #263542}
 .ai-chat-head-info{min-width:0;display:grid;gap:2px}
 .ai-chat-head-info b{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1323,9 +1323,10 @@ main{position:relative}
 .ai-chat-icon-btn:hover{border-color:var(--acid);color:var(--acid)}
 .ai-chat-body{flex:1;min-height:0;display:flex;flex-direction:column}
 .ai-chat-msgs{flex:1;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
-.ai-chat-msg{max-width:88%;padding:9px 12px;border-radius:11px;font-size:12px;line-height:1.72;word-break:break-word;font-variant-numeric:tabular-nums}
+.ai-chat-msg{max-width:90%;padding:10px 13px;border-radius:11px;font-size:12px;line-height:1.75;word-break:break-word;font-variant-numeric:tabular-nums}
 .ai-chat-msg.user{align-self:flex-start;background:#1d2b1f;border:1px solid #c8f36b45;color:#f3f9e8;border-bottom-right-radius:3px}
 .ai-chat-msg.assistant{align-self:flex-end;background:#131d27;border:1px solid #283846;color:#e3ebf1;border-bottom-left-radius:3px}
+.ai-chat-msg.assistant strong{color:var(--acid);font-weight:800}
 .ai-chat-msg.err{align-self:stretch;max-width:100%;background:#261417;border:1px solid #7d363d;color:#ffb4b8}
 .ai-chat-empty{display:grid;gap:10px;padding:6px 2px}
 .ai-chat-empty-note{font-size:11.5px;line-height:1.7;color:#b8c7d4;background:#111a23;border:1px solid #243340;border-radius:10px;padding:10px 12px}
@@ -6517,8 +6518,9 @@ function renderPlayerAiCoachPanel(player, agg) {
   return `<section class="ai-coach-card" id="ai-coach-panel">
     <div class="ai-coach-head">
       <div class="ai-coach-title">
-        <h3>تحلیل مربی تاکتیکی CS2</h3>
+        <h3>تحلیل مربی حرفه‌ای CS2</h3>
         <span class="ai-scope-tag">${esc(cached.scopeLabel || scopeText)}</span>
+        ${cached.demosAnalyzedCount ? `<span class="ai-scope-tag">${esc(String(cached.demosAnalyzedCount))} دمو تحلیل‌شده</span>` : ''}
       </div>
       <button type="button" class="btn gray" onclick="requestPlayerAiAnalysis('${esc(player.id)}', true)">تحلیل مجدد</button>
     </div>
@@ -6535,12 +6537,12 @@ function renderPlayerAiCoachPanel(player, agg) {
           <b>${esc(String(an.roleFitScore || 80))}%</b>
         </div>
       </div>
-      <div style="font-size:12px;line-height:1.7;color:#dde6ee">${esc(an.roleSummary || '')}</div>
+      <div style="font-size:12px;line-height:1.75;color:#dde6ee">${esc(an.roleSummary || '')}</div>
     </div>
 
     <div class="ai-coach-grid">
       <div class="ai-coach-box">
-        <h4>مقایسه آماری با لابی</h4>
+        <h4>مقایسه آماری با لابی و دمو</h4>
         ${listHtml(an.statisticalBenchmarks)}
       </div>
       <div class="ai-coach-box good-box">
@@ -6548,16 +6550,18 @@ function renderPlayerAiCoachPanel(player, agg) {
         ${listHtml(an.strengths)}
       </div>
       <div class="ai-coach-box warn-box">
-        <h4>نقاط قابل بهبود</h4>
+        <h4>نقص‌های تاکتیکی و قابل اصلاح</h4>
         ${listHtml(an.improvements)}
       </div>
       <div class="ai-coach-box drill-box">
-        <h4>برنامه تمرین و اجرای داخل بازی</h4>
+        <h4>برنامه تمرین و قوانین اجرای داخل بازی</h4>
         ${listHtml(an.drillPlan)}
       </div>
     </div>
 
-    ${an.bestMapNote ? `<div class="ai-map-note"><strong style="color:var(--acid)">تحلیل مپ‌ها:</strong> ${esc(an.bestMapNote)}</div>` : ''}
+    ${an.teamSynergyNote ? `<div class="ai-map-note"><strong style="color:var(--acid)">هماهنگی تیمی و یارگیری:</strong> ${esc(an.teamSynergyNote)}</div>` : ''}
+    ${an.bestMapNote ? `<div class="ai-map-note"><strong style="color:var(--acid)">تحلیل مپ‌ها و وتو:</strong> ${esc(an.bestMapNote)}</div>` : ''}
+    ${an.dataSourcesNote ? `<div class="ai-map-note" style="color:var(--muted)"><strong style="color:#cfd9e2">منابع و محدودیت داده:</strong> ${esc(an.dataSourcesNote)}</div>` : ''}
   </section>`;
 }
 
@@ -6614,8 +6618,8 @@ function applyAiFabCoords(el, pos) {
 function computeDesktopPanelStyle() {
   if (window.innerWidth <= 640) return '';
   const fab = clampAiFabPos(aiChatFabPos);
-  const panelW = Math.min(380, window.innerWidth - 24);
-  const panelH = Math.min(540, window.innerHeight - 48);
+  const panelW = Math.min(440, window.innerWidth - 24);
+  const panelH = Math.min(600, window.innerHeight - 48);
   let left = fab.x;
   if (left + panelW > window.innerWidth - 12) left = window.innerWidth - panelW - 12;
   if (left < 12) left = 12;
@@ -6913,9 +6917,11 @@ function renderAiChatWidget() {
           </div>
         </div>`
       : (() => {
+        const formatAiChatText = (raw) => esc(raw).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
         const hasPendingClarify = aiChatMessages.some(m => m.clarification && !m.clarification.resolved);
         const messagesHtml = aiChatMessages.map((m, idx) => {
-          const bubble = `<div class="ai-chat-msg ${m.role === 'user' ? 'user' : 'assistant'}">${esc(m.text).replace(/\n/g, '<br>')}</div>`;
+          const renderedText = m.role === 'assistant' ? formatAiChatText(m.text) : esc(m.text).replace(/\n/g, '<br>');
+          const bubble = `<div class="ai-chat-msg ${m.role === 'user' ? 'user' : 'assistant'}">${renderedText}</div>`;
           const cl = m.clarification;
           if (!cl || cl.resolved || !cl.options?.length) return bubble;
           const selSet = new Set(cl.selectedIndices || []);
@@ -6937,18 +6943,18 @@ function renderAiChatWidget() {
         return `<div class="ai-chat-body">
         <div class="ai-chat-msgs" id="aiChatMsgs">
           ${aiChatMessages.length === 0 ? `<div class="ai-chat-empty">
-            <div class="ai-chat-empty-note">پاسخ‌ها صرفاً از روی اطلاعات ثبت‌شده در سایت داده می‌شوند. با اسم فارسی مپ‌ها (مثل نوک یا میراژ) هم می‌توانید بپرسید؛ اگر منظورتان مبهم باشد گزینه‌های شفاف‌سازی نمایش داده می‌شود.</div>
+            <div class="ai-chat-empty-note">مربی حرفه‌ای CS2 پاسخ‌ها را فقط بر اساس فایل‌های دمو و آمار واقعی سایت می‌دهد (بدون حدس یا آمار ساختگی). می‌توانید دربارهٔ عملکرد فردی، اشتباهات راند به راند، فلش و یوتیلیتی، یا تاکتیک تیمی بپرسید.</div>
             <div class="ai-chat-starters">
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('آمار کلی و میانگین ADR و K/D من در کل بازی‌های سایت چقدر است؟')">آمار کلی و میانگین ADR و K/D من چقدر است؟</button>
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('تعداد اسیست‌ها و کیل‌های من در آخرین مسابقه‌ای که بازی کردم چقدر بود؟')">تعداد اسیست‌ها و کیل‌های من در آخرین بازی چقدر بود؟</button>
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بهترین مپ من از نظر عملکرد و آمار برد در سایت کدام است؟')">بهترین مپ من بر اساس آمار سایت کدام است؟</button>
+              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس فایل‌های دمو و آمار سایت، بزرگ‌ترین نقاط ضعف من (اپنینگ، ترید، فلش و یوتیلیتی) چیست و چه تمرینی انجام دهم؟')">تحلیل حرفه‌ای نقاط ضعف من در دموها و برنامه تمرین</button>
+              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در آخرین دموی ثبت‌شده، عملکرد تیم ما در CT و T، فلش هم‌تیمی و راندهای ازدست‌رفته چطور بوده و چه تغییری برای بازی بعد بدهیم؟')">بررسی تاکتیکی تیم (CT در برابر T، یوتیلیتی و راندهای کلیدی)</button>
+              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس آمار برد و عملکرد تیم‌ها روی مپ‌های سایت، در درفت BO3/BO5 چه مپ‌هایی را پیک یا بن کنیم؟')">استراتژی پیک و بن مپ برای بازی بعدی تیم</button>
             </div>
           </div>` : messagesHtml}
           ${aiChatLoading ? `<div class="ai-chat-typing" aria-label="در حال پاسخ‌گویی"><span class="ai-chat-typing-dot"></span><span class="ai-chat-typing-dot"></span><span class="ai-chat-typing-dot"></span></div>` : ''}
           ${aiChatError ? `<div class="ai-chat-msg err"><div>${esc(aiChatError)}</div>${aiChatLastFailedInput ? `<button type="button" class="btn gray" style="margin-top:8px" onclick="retryLastAiChat()">تلاش مجدد</button>` : ''}</div>` : ''}
         </div>
         <form class="ai-chat-form" onsubmit="event.preventDefault();sendAiChatMessage();">
-          <textarea id="aiChatInput" rows="1" maxlength="500" placeholder="${hasPendingClarify ? 'گزینه را تیک بزنید یا منظورتان را بنویسید...' : 'سؤالت را دربارهٔ آمارت یا بازی‌های سایت بپرس...'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiChatMessage();}"></textarea>
+          <textarea id="aiChatInput" rows="1" maxlength="900" placeholder="${hasPendingClarify ? 'گزینه را تیک بزنید یا منظورتان را بنویسید...' : 'سؤالت را دربارهٔ دمو، تاکتیک تیم یا بهبود بازیت بپرس...'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAiChatMessage();}"></textarea>
           <button type="submit" class="btn" ${aiChatLoading ? 'disabled' : ''}>ارسال</button>
         </form>
       </div>`;
@@ -6957,7 +6963,7 @@ function renderAiChatWidget() {
   root.innerHTML = `<section class="ai-chat-panel" id="aiChatPanel" style="${panelStyle}" role="dialog" aria-label="چت‌بات مربی CS2">
     <header class="ai-chat-head">
       <div class="ai-chat-head-info">
-        <b>مربی آماری CS2 Lobby</b>
+        <b>مربی حرفه‌ای CS2 Lobby</b>
         <small>${esc(headSub)}</small>
       </div>
       <div class="ai-chat-head-actions">
