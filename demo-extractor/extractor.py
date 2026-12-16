@@ -18,7 +18,7 @@ from typing import Any
 
 CONTRACT = "cs2-demo-extraction"
 CONTRACT_VERSION = "1.0.0"
-TOOL_VERSION = "0.1.0"
+TOOL_VERSION = "0.2.0"
 
 
 def json_safe(value: Any) -> Any:
@@ -287,20 +287,22 @@ def main() -> int:
     for index, paths in enumerate(groups, 1):
         source = paths[0]
         group_key = hashlib.sha256("|".join(str(p) for p in paths).encode("utf-8")).hexdigest()[:10]
-        raw_target = args.out / f"{source.stem}-{group_key}.raw.json"
-        dossier_target = args.out / f"{source.stem}-{group_key}.match.json"
+        overview_target = args.out / f"{source.stem}-{group_key}.overview.json"
+        deep_target = args.out / f"{source.stem}-{group_key}.deep.json"
         print(f"[{index}/{len(groups)}] Extracting {source.name}...", flush=True)
         try:
             payload, report = extract_one(paths, args.snapshots_every_seconds)
-            write_payload(raw_target, payload, args.pretty)
-            from dossier_builder import build_dossier
-            dossier = build_dossier(payload, raw_target.name, sha256_file(raw_target), raw_target.stat().st_size)
-            write_payload(dossier_target, dossier, args.pretty)
-            report["raw_archive_file"] = raw_target.name
-            report["match_dossier_file"] = dossier_target.name
+            from ai_export_builder import build_ai_pair, validate_ai_pair
+            overview, deep = build_ai_pair(payload, overview_file=overview_target.name, deep_file=deep_target.name)
+            write_payload(deep_target, deep, args.pretty)
+            overview["provenance"]["deep_file_sha256"] = sha256_file(deep_target)
+            validate_ai_pair(overview, deep)
+            write_payload(overview_target, overview, args.pretty)
+            report["overview_file"] = overview_target.name
+            report["deep_file"] = deep_target.name
             reports.append(report)
             print(
-                f"  Saved {dossier_target.name} and {raw_target.name} | map={report['map_name'] or 'unknown'} | "
+                f"  Saved {overview_target.name} and {deep_target.name} | map={report['map_name'] or 'unknown'} | "
                 f"datasets={len(report['dataset_record_counts'])} | events={report['event_types']} types"
             )
             if report["warnings"]:

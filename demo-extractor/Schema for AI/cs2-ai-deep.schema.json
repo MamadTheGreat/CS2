@@ -1,0 +1,327 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-deep-1.0.0.json",
+  "title": "CS2 AI Deep Match Data",
+  "description": "Round-indexed evidence for detailed AI questions. Store each event once, sample player states, and return only requested round/player/tick windows to the model.",
+  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "contract_version", "provenance", "coordinate_system", "player_index", "rounds", "coverage", "quality"],
+  "properties": {
+    "contract": { "const": "cs2-ai-deep" },
+    "contract_version": { "const": "1.0.0" },
+    "provenance": { "$ref": "#/$defs/provenance" },
+    "coordinate_system": { "$ref": "#/$defs/coordinateSystem" },
+    "player_index": { "type": "array", "items": { "$ref": "#/$defs/playerRef" }, "uniqueItems": true },
+    "rounds": { "type": "array", "items": { "$ref": "#/$defs/roundDetail" } },
+    "coverage": { "$ref": "#/$defs/coverage" },
+    "quality": { "$ref": "#/$defs/quality" }
+  },
+  "$defs": {
+    "nullableString": { "type": ["string", "null"] },
+    "nullableNumber": { "type": ["number", "null"] },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["match_id", "source_sha256", "overview_file_name", "extractor_version", "decoder_version"],
+      "properties": {
+        "match_id": { "type": "string", "minLength": 1 },
+        "source_sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "overview_file_name": { "type": "string" },
+        "extractor_version": { "type": "string" },
+        "decoder_version": { "type": "string" }
+      }
+    },
+    "coordinateSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["map_name", "axis_order", "coordinate_unit", "quantization_game_units"],
+      "properties": {
+        "map_name": { "type": ["string", "null"] },
+        "axis_order": { "const": ["x", "y", "z"] },
+        "coordinate_unit": { "type": "string", "description": "Decoder/map coordinate unit; do not call it meters unless verified." },
+        "quantization_game_units": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+      }
+    },
+    "playerRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["player_id", "display_name", "team_id"],
+      "properties": {
+        "player_id": { "type": "string" },
+        "display_name": { "type": "string" },
+        "team_id": { "type": ["string", "null"] }
+      }
+    },
+    "roundDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["round_id", "round_number", "half", "phase", "side_by_team", "boundaries", "outcome", "economy", "events", "snapshots_by_player", "utility_throws"],
+      "properties": {
+        "round_id": { "type": "string" },
+        "round_number": { "type": "integer", "minimum": 1 },
+        "half": { "type": ["integer", "null"], "minimum": 1 },
+        "phase": { "type": "string", "enum": ["regulation", "overtime", "knife", "unknown"] },
+        "side_by_team": {
+          "type": "object",
+          "additionalProperties": { "enum": ["CT", "T", null] },
+          "description": "Map persistent team_id to its CT/T side for this round."
+        },
+        "boundaries": { "$ref": "#/$defs/boundaries" },
+        "outcome": { "$ref": "#/$defs/outcome" },
+        "economy": { "$ref": "#/$defs/economy" },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/event" } },
+        "snapshots_by_player": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/playerSnapshots" },
+          "description": "Columnar snapshots reduce repeated JSON keys. Sampling cadence and event-triggered windows must be stated in sampling."
+        },
+        "utility_throws": { "type": "array", "items": { "$ref": "#/$defs/utilityThrow" } },
+        "round_metrics": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/roundMetric" },
+          "description": "Derived facts only. Include formula/source and event references; do not put coaching conclusions here."
+        }
+      }
+    },
+    "boundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["freeze_start_tick", "live_start_tick", "end_tick", "official_end_tick", "duration_seconds_live", "status"],
+      "properties": {
+        "freeze_start_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "live_start_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "end_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "official_end_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "duration_seconds_live": { "type": ["number", "null"], "minimum": 0 },
+        "status": { "type": "string", "enum": ["valid", "degraded", "invalid"] },
+        "source_event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["winner_team_id", "winner_side", "reason"],
+      "properties": {
+        "winner_team_id": { "type": ["string", "null"] },
+        "winner_side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "reason": { "type": ["string", "null"] }
+      }
+    },
+    "economy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "team_start_values", "purchases"],
+      "properties": {
+        "status": { "type": "string", "enum": ["complete", "partial", "unavailable"] },
+        "team_start_values": {
+          "type": "object",
+          "additionalProperties": { "type": ["integer", "null"], "minimum": 0 }
+        },
+        "purchases": { "type": "array", "items": { "$ref": "#/$defs/purchase" } }
+      }
+    },
+    "purchase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tick", "player_id", "item_id", "price"],
+      "properties": {
+        "tick": { "type": "integer", "minimum": 0 },
+        "player_id": { "type": "string" },
+        "item_id": { "type": "string" },
+        "price": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "tick", "elapsed_seconds", "type", "actor_id", "target_ids", "team_id", "side", "weapon_id", "position", "data_source"],
+      "properties": {
+        "event_id": { "type": "string" },
+        "tick": { "type": "integer", "minimum": 0 },
+        "elapsed_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "type": { "enum": ["kill", "damage", "shot", "blind", "bomb", "purchase", "grenade_throw", "smoke", "fire", "player_state", "round_result", "other"] },
+        "actor_id": { "type": ["string", "null"] },
+        "target_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "team_id": { "type": ["string", "null"] },
+        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "weapon_id": { "type": ["string", "null"] },
+        "position": { "$ref": "#/$defs/position" },
+        "data_source": { "type": "string", "description": "Dataset or decoder event from which this normalized event was built." },
+        "data": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Type-specific facts only: damage, hitgroup, headshot, bombsite, duration, result, and similar decoded fields."
+        }
+      }
+    },
+    "position": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y", "z"],
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "z": { "type": "number" }
+          }
+        }
+      ]
+    },
+    "playerSnapshots": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["player_id", "sampling", "columns", "rows"],
+      "properties": {
+        "player_id": { "type": "string" },
+        "sampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["base_interval_ticks", "event_window_sampling"],
+          "properties": {
+            "base_interval_ticks": { "type": ["integer", "null"], "minimum": 1 },
+            "event_window_sampling": { "type": "string", "enum": ["none", "enabled"] }
+          }
+        },
+        "columns": {
+          "const": ["tick", "x_q", "y_q", "z_q", "yaw_tenths", "pitch_tenths", "health", "armor", "alive", "active_weapon", "money", "equipment_value"]
+        },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/snapshotRow" } }
+      }
+    },
+    "snapshotRow": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "integer", "minimum": 0 },
+        { "type": ["integer", "null"] },
+        { "type": ["integer", "null"] },
+        { "type": ["integer", "null"] },
+        { "type": ["integer", "null"] },
+        { "type": ["integer", "null"] },
+        { "type": ["integer", "null"], "minimum": 0 },
+        { "type": ["integer", "null"], "minimum": 0 },
+        { "type": ["boolean", "null"] },
+        { "type": ["string", "null"] },
+        { "type": ["integer", "null"], "minimum": 0 },
+        { "type": ["integer", "null"], "minimum": 0 }
+      ],
+      "items": false,
+      "minItems": 12,
+      "maxItems": 12,
+      "description": "Column order is fixed by snapshots_by_player[].columns. x_q/y_q/z_q use coordinate_system.quantization_game_units; yaw_tenths/pitch_tenths are degrees multiplied by 10."
+    },
+    "utilityThrow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["throw_id", "player_id", "utility_type", "throw_tick", "detonate_tick", "start_position", "end_position", "trajectory"],
+      "properties": {
+        "throw_id": { "type": "string" },
+        "player_id": { "type": ["string", "null"] },
+        "utility_type": { "type": "string" },
+        "throw_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "detonate_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "start_position": { "$ref": "#/$defs/position" },
+        "end_position": { "$ref": "#/$defs/position" },
+        "trajectory": { "$ref": "#/$defs/trajectory" }
+      }
+    },
+    "trajectory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["encoding", "scale_game_units", "origin", "deltas"],
+      "properties": {
+        "encoding": { "const": "delta_tick_and_position" },
+        "scale_game_units": { "type": "number", "exclusiveMinimum": 0, "description": "Coordinate units represented by one integer step." },
+        "origin": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer" },
+            { "type": "integer" },
+            { "type": "integer" }
+          ],
+          "items": false,
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[tick, x_q, y_q, z_q] absolute first sample."
+        },
+        "deltas": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              { "type": "integer", "minimum": 0 },
+              { "type": "integer" },
+              { "type": "integer" },
+              { "type": "integer" }
+            ],
+            "items": false,
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "[delta_tick, delta_x_q, delta_y_q, delta_z_q] from the previous sample."
+          }
+        }
+      }
+    },
+    "roundMetric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["metric_id", "subject_id", "value", "definition", "event_ids"],
+      "properties": {
+        "metric_id": { "type": "string" },
+        "subject_id": { "type": "string" },
+        "value": { "type": ["number", "integer", "boolean", "string", "null"] },
+        "definition": { "type": "string" },
+        "event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["events", "snapshots", "economy", "utility_paths", "unassigned_event_count"],
+      "properties": {
+        "events": { "$ref": "#/$defs/coverageStatus" },
+        "snapshots": { "$ref": "#/$defs/coverageStatus" },
+        "economy": { "$ref": "#/$defs/coverageStatus" },
+        "utility_paths": { "$ref": "#/$defs/coverageStatus" },
+        "unassigned_event_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "coverageStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "record_count"],
+      "properties": {
+        "status": { "type": "string", "enum": ["complete", "partial", "unavailable", "not_requested"] },
+        "record_count": { "type": ["integer", "null"], "minimum": 0 },
+        "reason": { "type": ["string", "null"] }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "checks", "warnings"],
+      "properties": {
+        "status": { "type": "string", "enum": ["valid", "degraded", "invalid"] },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["check_id", "status", "message"],
+            "properties": {
+              "check_id": { "type": "string" },
+              "status": { "type": "string", "enum": ["passed", "warning", "failed", "not_applicable"] },
+              "message": { "type": "string" },
+              "round_id": { "type": ["string", "null"] },
+              "event_ids": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

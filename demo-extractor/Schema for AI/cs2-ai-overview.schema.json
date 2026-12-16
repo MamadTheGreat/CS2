@@ -1,0 +1,270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-overview-1.0.0.json",
+  "title": "CS2 AI Match Overview",
+  "description": "Compact factual source for match-level questions. Generated for one demo and paired with exactly one cs2-ai-deep document using the same match_id and source SHA-256.",
+  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "provenance",
+    "match",
+    "teams",
+    "players",
+    "summary",
+    "rounds",
+    "key_moments",
+    "coverage",
+    "quality"
+  ],
+  "properties": {
+    "contract": { "const": "cs2-ai-overview" },
+    "contract_version": { "const": "1.0.0" },
+    "provenance": { "$ref": "#/$defs/provenance" },
+    "match": { "$ref": "#/$defs/match" },
+    "teams": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "$ref": "#/$defs/team" },
+      "description": "Persistent website teams. CT/T are round sides and must be recorded separately because teams switch sides."
+    },
+    "players": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/player" }
+    },
+    "summary": { "$ref": "#/$defs/summary" },
+    "rounds": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/roundOverview" },
+      "description": "One compact record per round. Detailed events and snapshots live only in the paired deep file."
+    },
+    "key_moments": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/momentRef" },
+      "description": "Evidence pointers into the deep file, not duplicated event payloads."
+    },
+    "coverage": { "$ref": "#/$defs/coverage" },
+    "quality": { "$ref": "#/$defs/quality" }
+  },
+  "$defs": {
+    "nullableString": { "type": ["string", "null"] },
+    "nullableNumber": { "type": ["number", "null"] },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["match_id", "source_file_name", "source_file_size_bytes", "source_sha256", "extracted_at_utc", "extractor", "deep_file_name"],
+      "properties": {
+        "match_id": { "type": "string", "minLength": 1 },
+        "source_file_name": { "type": "string" },
+        "source_file_size_bytes": { "type": "integer", "minimum": 0 },
+        "source_sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "extracted_at_utc": { "type": "string", "format": "date-time" },
+        "extractor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version", "decoder", "decoder_version"],
+          "properties": {
+            "name": { "type": "string" },
+            "version": { "type": "string" },
+            "decoder": { "type": "string" },
+            "decoder_version": { "type": "string" }
+          }
+        },
+        "deep_file_name": { "type": "string" },
+        "deep_file_sha256": { "type": ["string", "null"], "pattern": "^[A-Fa-f0-9]{64}$" }
+      }
+    },
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["map_name", "tick_rate", "playback_ticks", "team_score", "winner_team_id", "match_date"],
+      "properties": {
+        "map_name": { "$ref": "#/$defs/nullableString" },
+        "tick_rate": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "playback_ticks": { "type": ["integer", "null"], "minimum": 0 },
+        "team_score": {
+          "type": "object",
+          "additionalProperties": { "type": ["integer", "null"], "minimum": 0 },
+          "description": "Scores keyed by persistent team_id; leave null if attribution cannot be verified."
+        },
+        "winner_team_id": { "$ref": "#/$defs/nullableString" },
+        "match_date": { "$ref": "#/$defs/nullableString" },
+        "site_match_id": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["team_id", "display_name", "score", "player_ids", "side_by_half"],
+      "properties": {
+        "team_id": { "type": "string", "minLength": 1 },
+        "display_name": { "type": "string" },
+        "score": { "type": ["integer", "null"], "minimum": 0 },
+        "player_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "side_by_half": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["half", "side"],
+            "properties": {
+              "half": { "type": "integer", "minimum": 1 },
+              "side": { "enum": ["CT", "T"] }
+            }
+          }
+        }
+      }
+    },
+    "player": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["player_id", "display_name", "team_id", "stats"],
+      "properties": {
+        "player_id": { "type": "string", "minLength": 1 },
+        "display_name": { "type": "string" },
+        "team_id": { "$ref": "#/$defs/nullableString" },
+        "stats": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rounds_played", "kills", "deaths", "assists", "headshot_kills", "damage_dealt", "adr", "kast_pct", "opening_kills", "opening_deaths", "trade_kills", "utility_damage"],
+          "properties": {
+            "rounds_played": { "type": ["integer", "null"], "minimum": 0 },
+            "kills": { "type": ["integer", "null"], "minimum": 0 },
+            "deaths": { "type": ["integer", "null"], "minimum": 0 },
+            "assists": { "type": ["integer", "null"], "minimum": 0 },
+            "headshot_kills": { "type": ["integer", "null"], "minimum": 0 },
+            "damage_dealt": { "type": ["number", "null"], "minimum": 0 },
+            "adr": { "type": ["number", "null"], "minimum": 0 },
+            "kast_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "opening_kills": { "type": ["integer", "null"], "minimum": 0 },
+            "opening_deaths": { "type": ["integer", "null"], "minimum": 0 },
+            "trade_kills": { "type": ["integer", "null"], "minimum": 0 },
+            "untraded_deaths": { "type": ["integer", "null"], "minimum": 0 },
+            "utility_damage": { "type": ["number", "null"], "minimum": 0 },
+            "enemy_blinds": { "type": ["integer", "null"], "minimum": 0 },
+            "team_blinds": { "type": ["integer", "null"], "minimum": 0 },
+            "self_blinds": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rounds_played", "rounds_won_by_team", "event_counts", "team_metrics"],
+      "properties": {
+        "rounds_played": { "type": "integer", "minimum": 0 },
+        "rounds_won_by_team": { "type": "object", "additionalProperties": { "type": ["integer", "null"], "minimum": 0 } },
+        "event_counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kills", "damage_records", "shots", "grenade_throws", "bomb_plants", "bomb_defuses"],
+          "properties": {
+            "kills": { "type": ["integer", "null"], "minimum": 0 },
+            "damage_records": { "type": ["integer", "null"], "minimum": 0 },
+            "shots": { "type": ["integer", "null"], "minimum": 0 },
+            "grenade_throws": { "type": ["integer", "null"], "minimum": 0 },
+            "bomb_plants": { "type": ["integer", "null"], "minimum": 0 },
+            "bomb_defuses": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        },
+        "team_metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["team_id", "opening_rounds_won", "pistol_rounds_won", "post_plant_rounds_won", "economy_coverage"],
+            "properties": {
+              "team_id": { "type": "string" },
+              "opening_rounds_won": { "type": ["integer", "null"], "minimum": 0 },
+              "pistol_rounds_won": { "type": ["integer", "null"], "minimum": 0 },
+              "post_plant_rounds_won": { "type": ["integer", "null"], "minimum": 0 },
+              "economy_coverage": { "type": "string", "enum": ["complete", "partial", "unavailable"] }
+            }
+          }
+        }
+      }
+    },
+    "roundOverview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["round_id", "round_number", "half", "winner_team_id", "winner_side", "start_tick", "live_start_tick", "end_tick", "duration_seconds", "economy_status", "quality_status", "key_event_ids"],
+      "properties": {
+        "round_id": { "type": "string" },
+        "round_number": { "type": "integer", "minimum": 1 },
+        "half": { "type": ["integer", "null"], "minimum": 1 },
+        "winner_team_id": { "$ref": "#/$defs/nullableString" },
+        "winner_side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "start_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "live_start_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "end_tick": { "type": ["integer", "null"], "minimum": 0 },
+        "duration_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "economy_status": { "type": "string", "enum": ["complete", "partial", "unavailable"] },
+        "quality_status": { "type": "string", "enum": ["valid", "degraded", "invalid"] },
+        "key_event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "round_summary": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "momentRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["round_id", "event_id", "tick", "category", "importance"],
+      "properties": {
+        "round_id": { "type": "string" },
+        "event_id": { "type": "string" },
+        "tick": { "type": "integer", "minimum": 0 },
+        "category": { "type": "string" },
+        "importance": { "type": "string", "enum": ["high", "medium"] },
+        "factual_label": { "type": "string", "maxLength": 180 }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["player_positions", "economy", "shots", "utility_paths", "voice_comms"],
+      "properties": {
+        "player_positions": { "$ref": "#/$defs/availability" },
+        "economy": { "$ref": "#/$defs/availability" },
+        "shots": { "$ref": "#/$defs/availability" },
+        "utility_paths": { "$ref": "#/$defs/availability" },
+        "voice_comms": { "$ref": "#/$defs/availability" }
+      }
+    },
+    "availability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "record_count"],
+      "properties": {
+        "status": { "type": "string", "enum": ["available", "partial", "unavailable", "not_requested"] },
+        "record_count": { "type": ["integer", "null"], "minimum": 0 },
+        "reason": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "checks", "warnings"],
+      "properties": {
+        "status": { "type": "string", "enum": ["valid", "degraded", "invalid"] },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["check_id", "status", "message"],
+            "properties": {
+              "check_id": { "type": "string" },
+              "status": { "type": "string", "enum": ["passed", "warning", "failed", "not_applicable"] },
+              "message": { "type": "string" },
+              "round_id": { "$ref": "#/$defs/nullableString" }
+            }
+          }
+        },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
