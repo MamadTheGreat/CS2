@@ -259,8 +259,7 @@
               "check_id": { "type": "string" },
               "status": { "type": "string", "enum": ["passed", "warning", "failed", "not_applicable"] },
               "message": { "type": "string" },
-              "round_id": { "$ref": "#/$defs/nullableString" },
-              "event_ids": { "type": "array", "items": { "type": "string" } }
+              "round_id": { "$ref": "#/$defs/nullableString" }
             }
           }
         },

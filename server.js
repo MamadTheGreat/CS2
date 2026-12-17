@@ -43,6 +43,7 @@ const SHEET_TABS = {
   lobby: 'Lobby',
   medals: 'Medals',
   playerAccounts: 'PlayerAccounts',
+  personalSummaries: 'PersonalSummaries',
   demoArchives: 'DemoArchives',
 };
 
@@ -72,6 +73,7 @@ const SHEET_HEADERS = {
   Lobby: ['id', 'stateJson', 'updatedAt'],
   Medals: ['id', 'medalKey', 'scope', 'playerId', 'refId', 'refLabel', 'refDate', 'awardedAt', 'valueLabel'],
   PlayerAccounts: ['playerId', 'username', 'passwordHash', 'updatedAt', 'mustChangePassword'],
+  PersonalSummaries: ['playerId', 'enabled', 'summaryJson', 'updatedAt'],
   DemoArchives: [
     'id',
     'folderName',
@@ -475,7 +477,78 @@ function verifyPlayerToken(token) {
   }
 }
 
-function sanitizePlayersWithAccounts(rawPlayers, rawAccounts) {
+function sanitizePersonalSummaryPayload(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const games = Math.min(100000, Math.round(num(src.games)));
+  const wins = Math.min(games, Math.round(num(src.wins)));
+  const ties = Math.min(Math.max(0, games - wins), Math.round(num(src.ties)));
+  const losses = src.losses != null ? Math.min(Math.max(0, games - wins), Math.round(num(src.losses))) : Math.max(0, games - wins - ties);
+  const winRate = games > 0
+    ? Math.min(100, Math.round((src.winRate != null ? num(src.winRate) : (wins / games) * 100)))
+    : 0;
+  const kills = Math.round(num(src.kills));
+  const deaths = Math.round(num(src.deaths));
+  const assists = Math.round(num(src.assists));
+  const kd = src.kd != null
+    ? Math.round(num(src.kd) * 100) / 100
+    : Math.round((deaths > 0 ? kills / deaths : kills) * 100) / 100;
+
+  const topMaps = (Array.isArray(src.topMaps) ? src.topMaps : []).slice(0, 6).map((m) => {
+    const mg = Math.min(100000, Math.round(num(m?.games)));
+    const mw = Math.min(mg, Math.round(num(m?.wins)));
+    return {
+      mapName: clean(m?.mapName, 40),
+      games: mg,
+      wins: mw,
+      winRate: mg > 0 ? Math.min(100, Math.round(m?.winRate != null ? num(m.winRate) : (mw / mg) * 100)) : 0,
+      kd: Math.round(num(m?.kd) * 100) / 100,
+      adrAvg: Math.round(num(m?.adrAvg) * 10) / 10,
+    };
+  }).filter((m) => m.mapName && m.games > 0);
+
+  const recentForm = (Array.isArray(src.recentForm) ? src.recentForm : []).slice(0, 10).map((r) => {
+    const resRaw = String(r?.result || '').trim().toUpperCase();
+    const result = ['W', 'L', 'T'].includes(resRaw) ? resRaw : 'L';
+    return {
+      result,
+      mapName: clean(r?.mapName, 40),
+      scoreline: clean(r?.scoreline, 16),
+      kd: Math.round(num(r?.kd) * 100) / 100,
+      adr: Math.round(num(r?.adr) * 10) / 10,
+      date: clean(r?.date, 24),
+    };
+  }).filter((r) => r.mapName || r.scoreline);
+
+  const modesBreakdown = (Array.isArray(src.modesBreakdown) ? src.modesBreakdown : []).slice(0, 6).map((mb) => ({
+    mode: clean(mb?.mode, 32),
+    games: Math.min(100000, Math.round(num(mb?.games))),
+    winRate: Math.min(100, Math.round(num(mb?.winRate))),
+  })).filter((mb) => mb.mode && mb.games > 0);
+
+  return {
+    games,
+    wins,
+    losses,
+    ties,
+    winRate,
+    kills,
+    deaths,
+    assists,
+    kd,
+    adrAvg: Math.round(num(src.adrAvg) * 10) / 10,
+    hsPct: Math.min(100, Math.round(num(src.hsPct))),
+    ef: Math.round(num(src.ef)),
+    ud: Math.round(num(src.ud)),
+    mvp: Math.round(num(src.mvp)),
+    avgScore: Math.min(10, Math.round(num(src.avgScore) * 10) / 10),
+    favoriteMap: clean(src.favoriteMap, 40),
+    topMaps,
+    recentForm,
+    modesBreakdown,
+  };
+}
+
+function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummaries = []) {
   const accMap = new Map();
   (Array.isArray(rawAccounts) ? rawAccounts : []).forEach((acc) => {
     const pid = String(acc?.playerId || '');
@@ -485,12 +558,29 @@ function sanitizePlayersWithAccounts(rawPlayers, rawAccounts) {
       accMap.set(pid, { username, hasAccount: true });
     }
   });
+  const summaryMap = new Map();
+  (Array.isArray(rawPersonalSummaries) ? rawPersonalSummaries : []).forEach((row) => {
+    const pid = String(row?.playerId || '');
+    const enabled = row?.enabled === true || String(row?.enabled || '').toLowerCase() === 'true';
+    if (!pid || !enabled) return;
+    const rawObj = row?.summary && typeof row.summary === 'object'
+      ? row.summary
+      : safeJson(row?.summaryJson, null);
+    if (!rawObj || typeof rawObj !== 'object') return;
+    summaryMap.set(pid, {
+      enabled: true,
+      updatedAt: String(row?.updatedAt || ''),
+      summary: sanitizePersonalSummaryPayload(rawObj),
+    });
+  });
   return (Array.isArray(rawPlayers) ? rawPlayers : []).map((p) => {
-    const info = accMap.get(String(p.id));
+    const pid = String(p.id);
+    const info = accMap.get(pid);
     return {
       ...p,
       username: info?.username || '',
       hasAccount: Boolean(info?.hasAccount),
+      personalSummary: summaryMap.get(pid) || null,
     };
   });
 }
@@ -1048,12 +1138,29 @@ function isPathInsideDir(targetPath, baseDir) {
   return resolvedTarget.startsWith(resolvedBase + path.sep);
 }
 
+function demoJobMatchesOwner(job, ownerKey = 'admin') {
+  const jobOwner = String(job?.ownerKey || 'admin');
+  return jobOwner === String(ownerKey || 'admin');
+}
+
+function assertDemoJobAccess(job, auth) {
+  if (!job) return;
+  if (auth?.role === 'admin' && (!job.ownerKey || job.ownerKey === 'admin')) {
+    return;
+  }
+  if (auth?.ownerKey && String(job.ownerKey || 'admin') === String(auth.ownerKey)) {
+    return;
+  }
+  throw createError('شما دسترسی به این پروندهٔ دمو ندارید.', 403);
+}
+
 async function persistDemoJobMeta(job) {
   if (!job?.dir || !job?.id) return;
   const metaPath = path.join(job.dir, 'job.json');
   const tmpPath = `${metaPath}.tmp`;
   const snapshot = {
     id: job.id,
+    ownerKey: job.ownerKey || 'admin',
     dir: job.dir,
     uploadPath: job.uploadPath,
     demPath: job.demPath,
@@ -1131,6 +1238,7 @@ async function getOrRestoreDemoJob(jobId) {
 
     const restored = {
       ...rawMeta,
+      ownerKey: rawMeta.ownerKey || 'admin',
       dir: jobDir,
       aborted: false,
       childProcess: null,
@@ -1143,10 +1251,10 @@ async function getOrRestoreDemoJob(jobId) {
   }
 }
 
-async function findLatestReadyDemoJob() {
+async function findLatestReadyDemoJob(ownerKey = 'admin') {
   let latest = null;
   for (const job of demoJobs.values()) {
-    if ((job?.status === 'ready' || job?.status === 'processing') && !job.aborted) {
+    if ((job?.status === 'ready' || job?.status === 'processing') && !job.aborted && demoJobMatchesOwner(job, ownerKey)) {
       if (job.status === 'processing' || job.preview) {
         if (!latest || Number(job.updatedAt || 0) > Number(latest.updatedAt || 0)) {
           latest = job;
@@ -1160,7 +1268,7 @@ async function findLatestReadyDemoJob() {
       if (!entry.isDirectory()) continue;
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.name)) continue;
       const restored = await getOrRestoreDemoJob(entry.name);
-      if (restored?.status === 'ready' && restored.preview) {
+      if (restored?.status === 'ready' && restored.preview && demoJobMatchesOwner(restored, ownerKey)) {
         if (!latest || Number(restored.updatedAt || 0) > Number(latest.updatedAt || 0)) {
           latest = restored;
         }
@@ -1442,7 +1550,7 @@ function spawnPipelineProcess({ bin, args, cwd, env, job }) {
       clearInterval(stallCheckInterval);
       if (stdoutLineBuf.trim()) handleProgressLine(stdoutLineBuf.trim());
       if (job.aborted) {
-        reject(createError('پردازش دمو توسط ادمین لغو شد.', 499));
+        reject(createError('پردازش دمو لغو شد.', 499));
         return;
       }
       if (code !== 0) {
@@ -2503,7 +2611,7 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
             const tInfo = await tInfoRes.json();
             tokenEmail = tInfo?.email || '';
             const scopes = String(tInfo?.scope || '');
-            if (scopes.includes('https://www.googleapis.com/auth/drive')) {
+            if (scopes.includes('https://www.googleapis.com/auth/drive') || scopes.includes('https://www.googleapis.com/auth/drive.file')) {
               verifiedValidToken = true;
             } else {
               const err = createError(
@@ -5321,7 +5429,8 @@ async function getAppDataFromSheets(token) {
 
   const rawPlayers = parseSheetRows(tabValues[SHEET_TABS.players]);
   const accountRows = parseSheetRows(tabValues[SHEET_TABS.playerAccounts]);
-  const players = sanitizePlayersWithAccounts(rawPlayers, accountRows);
+  const personalSummaryRows = parseSheetRows(tabValues[SHEET_TABS.personalSummaries]);
+  const players = sanitizePlayersWithAccounts(rawPlayers, accountRows, personalSummaryRows);
   const rawTeams = parseSheetRows(tabValues[SHEET_TABS.teams]);
   const rawMaps = parseSheetRows(tabValues[SHEET_TABS.maps]).map((m) => ({
     ...m,
@@ -6208,6 +6317,37 @@ async function deleteFromSheet(token, key, targetId) {
       });
     }
   }
+
+  if (key === 'players' && sheetMap.has(SHEET_TABS.personalSummaries)) {
+    const psSheetId = sheetMap.get(SHEET_TABS.personalSummaries);
+    const psRes = await sheetsFetch(token, `/values/${encodeURIComponent('PersonalSummaries!A:A')}`);
+    const psRows = psRes.values || [];
+    const psIndices = [];
+    for (let i = 1; i < psRows.length; i++) {
+      if (String(psRows[i][0] || '') === String(targetId)) {
+        psIndices.push(i);
+      }
+    }
+    if (psIndices.length) {
+      await sheetsFetch(token, ':batchUpdate', {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: psIndices
+            .sort((a, b) => b - a)
+            .map((rowIndex) => ({
+              deleteDimension: {
+                range: {
+                  sheetId: psSheetId,
+                  dimension: 'ROWS',
+                  startIndex: rowIndex,
+                  endIndex: rowIndex + 1,
+                },
+              },
+            })),
+        }),
+      });
+    }
+  }
 }
 
 async function saveLobbyToSheet(token, action) {
@@ -6261,6 +6401,7 @@ async function saveLobbyToSheet(token, action) {
 const memoryStore = {
   players: [],
   playerAccounts: [],
+  personalSummaries: [],
   teams: DEFAULT_TEAMS.map((t) => ({ ...t, createdAt: new Date().toISOString() })),
   maps: DEFAULT_MAPS.map((m) => ({ ...m, createdAt: new Date().toISOString() })),
   categories: [],
@@ -6292,7 +6433,7 @@ function syncMedalsInMemory(scopeRefs) {
 
 function getMemoryAppData() {
   return {
-    players: sanitizePlayersWithAccounts(memoryStore.players, memoryStore.playerAccounts),
+    players: sanitizePlayersWithAccounts(memoryStore.players, memoryStore.playerAccounts, memoryStore.personalSummaries),
     teams: memoryStore.teams,
     maps: memoryStore.maps,
     categories: memoryStore.categories,
@@ -6534,11 +6675,13 @@ app.get('/api/firebase-config', (req, res) => {
     const cfg = JSON.parse(raw);
     res.json({
       ...cfg,
-      driveAuthRequired: Boolean(getServiceAccountCreds()),
+      driveAuthRequired: false,
+      personalDriveEnabled: Boolean(cfg?.oAuthClientId),
     });
   } catch {
     res.json({
-      driveAuthRequired: Boolean(getServiceAccountCreds()),
+      driveAuthRequired: false,
+      personalDriveEnabled: false,
     });
   }
 });
@@ -6569,12 +6712,6 @@ app.post('/api/save', async (req, res, next) => {
     requireAdmin(payload.pin);
     const type = payload.type;
     const item = payload.item || {};
-    const driveToken =
-      cleanUserDriveToken(req.headers['x-google-drive-token']) ||
-      cleanUserDriveToken(item?.driveAccessToken) ||
-      cleanUserDriveToken(payload?.driveAccessToken) ||
-      cleanUserDriveToken(item?.driveToken) ||
-      cleanUserDriveToken(payload?.driveToken);
     if (!['players', 'playerAccount', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
       throw createError('نوع اطلاعات نامعتبر است.', 400);
     }
@@ -6616,7 +6753,7 @@ app.post('/api/save', async (req, res, next) => {
           }
         );
       } else if (type === 'matches') {
-        await saveMatchToSheet(token, item, driveToken);
+        await saveMatchToSheet(token, item, null);
       }
       invalidateAiCache();
       res.json(await getAppDataFromSheets(token));
@@ -6645,7 +6782,7 @@ app.post('/api/save', async (req, res, next) => {
         if (item.demoJobId) {
           await finalizeDemoJobForMatch({
             token: null,
-            driveToken,
+            driveToken: null,
             matchId: savedMatchId,
             matchInput: item,
             score1: num(item.score1),
@@ -6703,6 +6840,9 @@ app.post('/api/delete', async (req, res, next) => {
         memoryStore.playerAccounts = memoryStore.playerAccounts.filter(
           (a) => String(a.playerId) !== String(payload.id)
         );
+        memoryStore.personalSummaries = memoryStore.personalSummaries.filter(
+          (ps) => String(ps.playerId) !== String(payload.id)
+        );
       }
       invalidateAiCache();
       res.json(getMemoryAppData());
@@ -6727,10 +6867,25 @@ app.post('/api/lobby', async (req, res, next) => {
   }
 });
 
+const toolsRateBuckets = new Map();
+
+function checkToolsRateLimit(req, ownerKey, kind = 'ocr', maxCount = 15, windowMs = 60_000) {
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
+  const bucketKey = `${kind}:${ownerKey || ip}:${ip}`;
+  const now = Date.now();
+  const prev = (toolsRateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
+  if (prev.length >= maxCount) {
+    throw createError('تعداد درخواست‌های پردازش بیش از حد مجاز است؛ لطفاً چند لحظه بعد دوباره تلاش کنید.', 429);
+  }
+  prev.push(now);
+  toolsRateBuckets.set(bucketKey, prev);
+}
+
 app.post('/api/parse-scoreboard', async (req, res, next) => {
   try {
     const payload = req.body || {};
-    requireAdmin(payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin);
+    checkToolsRateLimit(req, auth.ownerKey, 'ocr', 18, 60_000);
 
     const rawImages = Array.isArray(payload.images)
       ? payload.images.filter((x) => typeof x === 'string' && x.trim())
@@ -6929,7 +7084,22 @@ app.post('/api/demo/upload-init', async (req, res, next) => {
   try {
     await cleanupExpiredDemoJobs();
     const payload = req.body || {};
-    requireAdmin(payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin);
+    checkToolsRateLimit(req, auth.ownerKey, 'demo_init', 12, 10 * 60_000);
+
+    let activeOwnerJobs = 0;
+    for (const j of demoJobs.values()) {
+      if (
+        !j.aborted &&
+        (j.status === 'uploading' || j.status === 'processing') &&
+        demoJobMatchesOwner(j, auth.ownerKey)
+      ) {
+        activeOwnerJobs += 1;
+      }
+    }
+    if (activeOwnerJobs >= 3) {
+      throw createError('تعداد پردازش‌های فعال شما به حد مجاز رسیده است؛ ابتدا پردازش قبلی را تکمیل یا لغو کنید.', 429);
+    }
 
     const { isCompressed, safeDemFileName, uploadFileName } = sanitizeDemoUploadName(payload.fileName);
     const fileSize = Number(payload.fileSize || 0);
@@ -6954,6 +7124,7 @@ app.post('/api/demo/upload-init', async (req, res, next) => {
     const now = Date.now();
     const job = {
       id: jobId,
+      ownerKey: auth.ownerKey,
       dir,
       uploadPath,
       demPath,
@@ -7000,13 +7171,14 @@ app.post(
   express.raw({ type: 'application/octet-stream', limit: '6mb' }),
   async (req, res, next) => {
     try {
-      requireAdmin(req.headers['x-admin-pin']);
+      const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
       const jobId = validateDemoJobId(req.headers['x-demo-job-id']);
       const chunkIndex = Number(req.headers['x-chunk-index']);
       const job = await getOrRestoreDemoJob(jobId);
       if (!job) {
         throw createError('نشست آپلود دمو یافت نشد یا منقضی شده است.', 404);
       }
+      assertDemoJobAccess(job, auth);
       if (!Buffer.isBuffer(req.body) || req.body.length === 0 || req.body.length > DEMO_CHUNK_BYTES + 4096) {
         throw createError('محتوای تکه دمو نامعتبر است.', 400);
       }
@@ -7067,13 +7239,15 @@ app.post(
 app.post('/api/demo/extract', async (req, res, next) => {
   try {
     const payload = req.body || {};
-    requireAdmin(payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin);
     const jobId = validateDemoJobId(payload.jobId);
     const job = await getOrRestoreDemoJob(jobId);
     if (!job) {
       throw createError('پرونده دمو یافت نشد یا منقضی شده است.', 404);
     }
+    assertDemoJobAccess(job, auth);
     if (job.status === 'uploading') {
+      checkToolsRateLimit(req, auth.ownerKey, 'demo_extract', 12, 10 * 60_000);
       if (job.receivedChunks !== job.totalChunks) {
         throw createError('آپلود فایل دمو هنوز کامل نشده است.', 400);
       }
@@ -7105,12 +7279,13 @@ app.post('/api/demo/extract', async (req, res, next) => {
 
 app.get('/api/demo/status/:jobId', async (req, res, next) => {
   try {
-    requireAdmin(req.headers['x-admin-pin']);
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
     const jobId = validateDemoJobId(req.params.jobId);
     const job = await getOrRestoreDemoJob(jobId);
     if (!job) {
       throw createError('پرونده دمو یافت نشد یا منقضی شده است.', 404);
     }
+    assertDemoJobAccess(job, auth);
     if (job.status === 'processing' || job.status === 'ready') {
       job.updatedAt = Date.now();
     }
@@ -7128,11 +7303,103 @@ app.get('/api/demo/status/:jobId', async (req, res, next) => {
   }
 });
 
+app.get('/api/demo/files/:jobId', async (req, res, next) => {
+  try {
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+    const jobId = validateDemoJobId(req.params.jobId);
+    const job = await getOrRestoreDemoJob(jobId);
+    if (!job) {
+      throw createError('پرونده دمو یافت نشد یا منقضی شده است.', 404);
+    }
+    assertDemoJobAccess(job, auth);
+    if (job.status !== 'ready') {
+      throw createError('فایل‌های خروجی این دمو هنوز آماده نشده‌اند.', 400);
+    }
+
+    const primaryPath = job.overviewPath || job.matchPath || '';
+    const secondaryPath = job.deepPath || job.rawPath || '';
+    const reportPath = job.reportPath || '';
+    if (
+      !primaryPath ||
+      !secondaryPath ||
+      !reportPath ||
+      !isPathInsideDir(primaryPath, job.dir) ||
+      !isPathInsideDir(secondaryPath, job.dir) ||
+      !isPathInsideDir(reportPath, job.dir)
+    ) {
+      throw createError('مسیر فایل‌های خروجی دمو معتبر نیست.', 500);
+    }
+
+    const [stPrimary, stSecondary, stReport] = await Promise.all([
+      fs.promises.stat(primaryPath).catch(() => null),
+      fs.promises.stat(secondaryPath).catch(() => null),
+      fs.promises.stat(reportPath).catch(() => null),
+    ]);
+    if (!stPrimary || !stSecondary || !stReport) {
+      throw createError('یکی از فایل‌های خروجی دمو روی سرور یافت نشد.', 404);
+    }
+
+    const primaryFileName = path.basename(primaryPath);
+    const secondaryFileName = path.basename(secondaryPath);
+    const reportFileName = path.basename(reportPath);
+
+    res.json({
+      ok: true,
+      jobId: job.id,
+      defaultFolderName: job.defaultFolderName || job.preview?.defaultFolderName || 'CS2 Match',
+      contractFormat: primaryFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
+      files: [
+        { kind: 'primary', fileName: primaryFileName, sizeBytes: stPrimary.size },
+        { kind: 'secondary', fileName: secondaryFileName, sizeBytes: stSecondary.size },
+        { kind: 'report', fileName: reportFileName, sizeBytes: stReport.size },
+      ],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/demo/files/:jobId/:kind', async (req, res, next) => {
+  try {
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+    const jobId = validateDemoJobId(req.params.jobId);
+    const kind = String(req.params.kind || '').trim();
+    if (!['primary', 'secondary', 'report'].includes(kind)) {
+      throw createError('نوع فایل درخواستی معتبر نیست.', 400);
+    }
+    const job = await getOrRestoreDemoJob(jobId);
+    if (!job) {
+      throw createError('پرونده دمو یافت نشد یا منقضی شده است.', 404);
+    }
+    assertDemoJobAccess(job, auth);
+    if (job.status !== 'ready') {
+      throw createError('فایل‌های خروجی این دمو هنوز آماده نشده‌اند.', 400);
+    }
+
+    const targetPath = kind === 'primary'
+      ? (job.overviewPath || job.matchPath || '')
+      : kind === 'secondary'
+        ? (job.deepPath || job.rawPath || '')
+        : (job.reportPath || '');
+
+    if (!targetPath || !isPathInsideDir(targetPath, job.dir) || !fs.existsSync(targetPath)) {
+      throw createError('فایل خروجی مورد نظر یافت نشد.', 404);
+    }
+
+    job.updatedAt = Date.now();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.resolve(targetPath));
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.get('/api/demo/cached', async (req, res, next) => {
   try {
-    requireAdmin(req.headers['x-admin-pin']);
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
     await cleanupExpiredDemoJobs();
-    const job = await findLatestReadyDemoJob();
+    const job = await findLatestReadyDemoJob(auth.ownerKey);
     if (!job) {
       return res.json({ ok: true, job: null });
     }
@@ -7156,18 +7423,23 @@ app.get('/api/demo/cached', async (req, res, next) => {
 app.post('/api/demo/discard', async (req, res, next) => {
   try {
     const payload = req.body || {};
-    requireAdmin(payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin);
     const jobId = validateDemoJobId(payload.jobId);
     const job = await getOrRestoreDemoJob(jobId);
-    const targetDir = job?.dir || path.join(DEMO_TEMP_ROOT, jobId);
     if (job) {
+      assertDemoJobAccess(job, auth);
       job.aborted = true;
       if (job.childProcess && !job.childProcess.killed) {
         try { job.childProcess.kill('SIGKILL'); } catch {}
       }
       demoJobs.delete(jobId);
+      if (job.dir) {
+        await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+      }
+    } else if (auth.role === 'admin') {
+      const targetDir = path.join(DEMO_TEMP_ROOT, jobId);
+      await fs.promises.rm(targetDir, { recursive: true, force: true }).catch(() => {});
     }
-    await fs.promises.rm(targetDir, { recursive: true, force: true }).catch(() => {});
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -7493,7 +7765,7 @@ async function requirePlayerAuth(req) {
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const playerId = verifyPlayerToken(bearer);
   if (!playerId) {
-    throw createError('برای دسترسی به بخش‌های هوش مصنوعی، ابتدا وارد حساب کاربری بازیکن خود شوید.', 401);
+    throw createError('برای دسترسی به این بخش، ابتدا وارد حساب کاربری بازیکن خود شوید.', 401);
   }
   const [data, accounts] = await Promise.all([
     loadCurrentAppData(),
@@ -7509,6 +7781,139 @@ async function requirePlayerAuth(req) {
     player,
     data,
     mustChangePassword,
+  };
+}
+
+async function requireAdminOrPlayer(req, explicitPin) {
+  const hasPin = explicitPin !== undefined && explicitPin !== null && String(explicitPin).trim() !== '';
+  if (hasPin) {
+    requireAdmin(explicitPin);
+    return {
+      role: 'admin',
+      ownerKey: 'admin',
+      player: null,
+      mustChangePassword: false,
+    };
+  }
+  const auth = await requirePlayerAuth(req);
+  if (auth.mustChangePassword) {
+    throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+  }
+  return {
+    role: 'player',
+    ownerKey: `player:${String(auth.player.id)}`,
+    player: auth.player,
+    data: auth.data,
+    mustChangePassword: false,
+  };
+}
+
+async function loadPersonalSummaryForPlayer(playerId) {
+  const pid = String(playerId || '');
+  const token = await getServiceAccessToken();
+  if (token) {
+    if (!sheetsBootstrapped) {
+      await ensureTabsAndSetup(token);
+      sheetsBootstrapped = true;
+    }
+    const res = await sheetsFetch(token, `/values/${encodeURIComponent('PersonalSummaries!A:D')}`);
+    const rows = parseSheetRows(res.values || []);
+    const matched = rows.find((r) => String(r.playerId || '') === pid);
+    if (!matched) {
+      return { playerId: pid, enabled: false, updatedAt: '', summary: null };
+    }
+    const enabled = String(matched.enabled || '').toLowerCase() === 'true';
+    const rawObj = safeJson(matched.summaryJson, null);
+    return {
+      playerId: pid,
+      enabled,
+      updatedAt: String(matched.updatedAt || ''),
+      summary: rawObj && typeof rawObj === 'object' ? sanitizePersonalSummaryPayload(rawObj) : null,
+    };
+  }
+  const mem = memoryStore.personalSummaries.find((r) => String(r.playerId) === pid);
+  if (!mem) {
+    return { playerId: pid, enabled: false, updatedAt: '', summary: null };
+  }
+  return {
+    playerId: pid,
+    enabled: Boolean(mem.enabled),
+    updatedAt: String(mem.updatedAt || ''),
+    summary: mem.summary ? sanitizePersonalSummaryPayload(mem.summary) : null,
+  };
+}
+
+async function savePersonalSummaryForPlayer(playerId, { enabled, summary, clear = false }) {
+  const pid = clean(playerId, 80);
+  if (!pid) throw createError('شناسه بازیکن الزامی است.', 400);
+  const now = new Date().toISOString();
+  const existing = await loadPersonalSummaryForPlayer(pid);
+
+  const nextEnabled = Boolean(enabled);
+  const nextSummary = clear
+    ? null
+    : summary && typeof summary === 'object'
+      ? sanitizePersonalSummaryPayload(summary)
+      : existing.summary;
+  const summaryJson = nextSummary ? JSON.stringify(nextSummary) : '';
+
+  const token = await getServiceAccessToken();
+  if (token) {
+    if (!sheetsBootstrapped) {
+      await ensureTabsAndSetup(token);
+      sheetsBootstrapped = true;
+    }
+    const rawRes = await sheetsFetch(token, `/values/${encodeURIComponent('PersonalSummaries!A:D')}`);
+    const rows = rawRes.values || [];
+    let foundRowIndex = -1;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '') === pid) {
+        foundRowIndex = i;
+        break;
+      }
+    }
+    if (foundRowIndex >= 0) {
+      const rowNum = foundRowIndex + 1;
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent(`PersonalSummaries!A${rowNum}:D${rowNum}`)}?valueInputOption=RAW`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            values: [[pid, nextEnabled ? 'true' : 'false', summaryJson, now]],
+          }),
+        }
+      );
+    } else {
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent('PersonalSummaries!A:D')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            values: [[pid, nextEnabled ? 'true' : 'false', summaryJson, now]],
+          }),
+        }
+      );
+    }
+  } else {
+    const idx = memoryStore.personalSummaries.findIndex((r) => String(r.playerId) === pid);
+    const rec = {
+      playerId: pid,
+      enabled: nextEnabled,
+      summary: nextSummary,
+      updatedAt: now,
+    };
+    if (idx >= 0) memoryStore.personalSummaries[idx] = rec;
+    else memoryStore.personalSummaries.push(rec);
+  }
+
+  invalidateAiCache();
+  return {
+    playerId: pid,
+    enabled: nextEnabled,
+    updatedAt: now,
+    summary: nextSummary,
   };
 }
 
@@ -7568,6 +7973,37 @@ app.get('/api/player/me', async (req, res, next) => {
         mustChangePassword: Boolean(auth.mustChangePassword),
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/player/personal-summary', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    const result = await loadPersonalSummaryForPlayer(auth.player.id);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/personal-summary', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+    }
+    const payload = req.body || {};
+    if (typeof payload.enabled !== 'boolean') {
+      throw createError('وضعیت نمایش عمومی (enabled) باید مشخص شود.', 400);
+    }
+    const result = await savePersonalSummaryForPlayer(auth.player.id, {
+      enabled: payload.enabled,
+      summary: payload.summary,
+      clear: Boolean(payload.clear),
+    });
+    res.json({ ok: true, ...result });
   } catch (err) {
     next(err);
   }
