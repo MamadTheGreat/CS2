@@ -1,7 +1,10 @@
 import express from 'express';
 import crypto from 'crypto';
+import dns from 'dns';
+import net from 'net';
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
@@ -924,6 +927,44 @@ async function downloadDriveJsonFile(token, fileId) {
   return parsed;
 }
 
+function isValidDriveFileId(fileId) {
+  return typeof fileId === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(fileId.trim());
+}
+
+async function downloadPersonalDriveJsonFile(personalToken, fileId, requestCacheMap = null) {
+  const safeToken = typeof personalToken === 'string' ? personalToken.trim() : '';
+  const safeId = isValidDriveFileId(fileId) ? fileId.trim() : '';
+  if (!safeToken || !safeId) return null;
+
+  if (requestCacheMap && requestCacheMap.has(safeId)) {
+    return requestCacheMap.get(safeId);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14000);
+  try {
+    const res = await fetch(
+      `${DRIVE_FILES_URL}/${encodeURIComponent(safeId)}?alt=media`,
+      {
+        headers: { Authorization: `Bearer ${safeToken}` },
+        signal: controller.signal,
+      }
+    );
+    if (res.status === 401 || res.status === 403) {
+      throw createError('نشست گوگل درایو شخصی منقضی شده یا مجوز فایل کافی نیست؛ لطفاً دوباره به گوگل درایو متصل شوید.', res.status);
+    }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw createError(`خطا در خواندن فایل دمو از درایو شخصی: ${errText || res.status}`, res.status);
+    }
+    const parsed = await res.json();
+    if (requestCacheMap) requestCacheMap.set(safeId, parsed);
+    return parsed;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function listDriveDemoArchives(token, sheetDemoArchives = []) {
   const fromSheet = (Array.isArray(sheetDemoArchives) ? sheetDemoArchives : []).map((row) => {
     const mName = String(row.matchFileName || '');
@@ -1727,6 +1768,307 @@ async function processDemoJobInBackground(job) {
       detail: job.error,
     });
     await persistDemoJobMeta(job);
+  }
+}
+
+const DEMO_URL_IDLE_TIMEOUT_MS = 120_000;
+const DEMO_URL_TOTAL_TIMEOUT_MS = 15 * 60_000;
+const DEMO_URL_MAX_REDIRECTS = 3;
+
+function isPrivateOrReservedIpv4(ip) {
+  const parts = String(ip || '').split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a === 169 && b === 254) return true; // Link-local & cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && parts[2] === 0) return true;
+  if (a === 192 && b === 0 && parts[2] === 2) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true; // Multicast / reserved
+  return false;
+}
+
+function isPrivateOrReservedIp(ip) {
+  const raw = String(ip || '').trim().toLowerCase();
+  const v = net.isIP(raw);
+  if (!v) return true;
+  if (v === 4) return isPrivateOrReservedIpv4(raw);
+  if (raw === '::' || raw === '::1') return true;
+  if (raw.startsWith('::ffff:')) {
+    const mapped = raw.slice(7);
+    if (net.isIP(mapped) === 4) return isPrivateOrReservedIpv4(mapped);
+  }
+  if (raw.startsWith('fc') || raw.startsWith('fd')) return true; // Unique local
+  if (/^fe[89ab][0-9a-f]:/.test(raw) || raw.startsWith('fe80:')) return true; // Link-local
+  if (raw.startsWith('ff')) return true; // Multicast
+  return false;
+}
+
+function isAllowedDemoRemoteHost(hostname) {
+  const host = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');
+  if (!host || net.isIP(host)) return false;
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  const extraHosts = String(process.env.DEMO_ALLOWED_URL_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  if (extraHosts.includes(host)) return true;
+  return (
+    /^replay[a-z0-9-]*\.valve\.net$/.test(host) ||
+    /^[a-z0-9-]+\.valve\.net$/.test(host)
+  );
+}
+
+async function validateDemoDownloadUrl(rawUrl, { skipDnsLookup = false } = {}) {
+  const input = String(rawUrl || '').trim();
+  if (!input || input.length > 2048) {
+    throw createError('لینک فایل دمو معتبر نیست.', 400);
+  }
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    throw createError('فرمت لینک دمو نامعتبر است؛ لطفاً لینک کامل http یا https را وارد کنید.', 400);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw createError('فقط لینک‌های با پروتکل http یا https مجاز هستند.', 400);
+  }
+  if (parsed.username || parsed.password) {
+    throw createError('لینک دمو نباید شامل نام کاربری یا رمز عبور باشد.', 400);
+  }
+  if (parsed.port && parsed.port !== '80' && parsed.port !== '443') {
+    throw createError('پورت لینک دمو مجاز نیست.', 400);
+  }
+  if (!isAllowedDemoRemoteHost(parsed.hostname)) {
+    throw createError('فقط لینک‌های دانلود دمو استیم (سرورهای replay*.valve.net) پشتیبانی می‌شوند.', 400);
+  }
+  const { isCompressed, safeDemFileName, uploadFileName } = sanitizeDemoUploadName(parsed.pathname || '');
+  if (!skipDnsLookup) {
+    let records;
+    try {
+      records = await dns.promises.lookup(parsed.hostname, { all: true });
+    } catch {
+      throw createError('آدرس سرور دانلود دمو قابل شناسایی نیست؛ لطفاً لینک را بررسی کنید.', 400);
+    }
+    if (!Array.isArray(records) || !records.length) {
+      throw createError('آدرس شبکه سرور دانلود دمو یافت نشد.', 400);
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec?.address)) {
+        throw createError('دسترسی به آدرس شبکه غیرمجاز مسدود شد.', 400);
+      }
+    }
+  }
+  return {
+    url: parsed.toString(),
+    isCompressed,
+    safeDemFileName,
+    uploadFileName,
+  };
+}
+
+async function fetchDemoUrlFollowingSafeRedirects(initialUrl, signal) {
+  let currentUrl = initialUrl;
+  for (let hop = 0; hop <= DEMO_URL_MAX_REDIRECTS; hop++) {
+    await validateDemoDownloadUrl(currentUrl);
+    const res = await fetch(currentUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal,
+      headers: {
+        'User-Agent': 'Valve/Steam HTTP Client 1.0 (730)',
+        Accept: 'application/octet-stream, application/x-bzip2, */*',
+      },
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      try { await res.body?.cancel(); } catch {}
+      if (!loc || hop >= DEMO_URL_MAX_REDIRECTS) {
+        throw createError('تغییر مسیر بیش از حد یا نامعتبر هنگام دانلود دمو از استیم.', 502);
+      }
+      currentUrl = new URL(loc, currentUrl).toString();
+      continue;
+    }
+    return res;
+  }
+  throw createError('دریافت فایل دمو از لینک استیم ناموفق بود.', 502);
+}
+
+async function downloadAndProcessDemoFromUrl(job, initialUrl) {
+  const controller = new AbortController();
+  job.downloadAbortController = controller;
+  let totalTimer = null;
+  let idleTimer = null;
+  const resetIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(createError('زمان انتظار برای دریافت داده از سرور استیم به پایان رسید.', 504)), DEMO_URL_IDLE_TIMEOUT_MS);
+  };
+  totalTimer = setTimeout(() => controller.abort(createError('دانلود فایل دمو بیش از حد مجاز طول کشید.', 504)), DEMO_URL_TOTAL_TIMEOUT_MS);
+  resetIdleTimer();
+
+  try {
+    updateJobProgress(job, {
+      stage: 'uploading',
+      stagePct: 2,
+      detail: 'در حال برقراری ارتباط با سرور دانلود استیم...',
+    });
+    await persistDemoJobMeta(job);
+
+    const res = await fetchDemoUrlFollowingSafeRedirects(initialUrl, controller.signal);
+    if (!res.ok) {
+      try { await res.body?.cancel(); } catch {}
+      if (res.status === 404 || res.status === 410) {
+        throw createError('فایل دمو در این لینک استیم یافت نشد یا منقضی شده است (لینک‌های استیم معمولاً حدود ۲ هفته فعال می‌مانند).', 404);
+      }
+      throw createError(`سرور استیم نتوانست فایل دمو را ارسال کند (کد ${res.status}).`, 502);
+    }
+    const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html') || contentType.includes('application/json') || contentType.includes('text/xml')) {
+      try { await res.body?.cancel(); } catch {}
+      throw createError('لینک واردشده به جای فایل دمو یک صفحه متنی برگرداند؛ احتمالاً دمو در استیم منقضی شده است.', 422);
+    }
+
+    const contentLengthHeader = Number(res.headers.get('content-length') || 0);
+    const totalBytes = Number.isFinite(contentLengthHeader) && contentLengthHeader > 0 ? contentLengthHeader : 0;
+    if (totalBytes > DEMO_MAX_BYTES) {
+      try { await res.body?.cancel(); } catch {}
+      throw createError('حجم فایل دمو بیشتر از سقف مجاز ۶۰۰ مگابایت است.', 413);
+    }
+    if (totalBytes > 0) {
+      job.fileSize = totalBytes;
+    }
+
+    if (!res.body) {
+      throw createError('پاسخ دریافتی از سرور استیم بدون بدنهٔ فایل بود.', 502);
+    }
+
+    const nodeStream = Readable.fromWeb(res.body);
+    const writeStream = fs.createWriteStream(job.uploadPath);
+    let downloadedBytes = 0;
+    let headerChecked = false;
+    let headerChunks = [];
+    let lastProgressAt = 0;
+
+    await new Promise((resolve, reject) => {
+      let done = false;
+      const fail = (err) => {
+        if (done) return;
+        done = true;
+        try { nodeStream.destroy(); } catch {}
+        try { writeStream.destroy(); } catch {}
+        reject(err);
+      };
+
+      writeStream.on('error', (err) => fail(createError(`خطا در ذخیره موقت فایل دمو: ${err.message}`, 500)));
+      writeStream.on('finish', () => {
+        if (done) return;
+        done = true;
+        resolve();
+      });
+
+      nodeStream.on('error', (err) => {
+        if (job.aborted) return fail(createError('دریافت فایل دمو لغو شد.', 499));
+        const reason = controller.signal.reason;
+        fail(reason instanceof Error ? reason : createError(`خطا در دانلود فایل از استیم: ${err?.message || 'ارتباط قطع شد'}`, 502));
+      });
+
+      nodeStream.on('data', (chunk) => {
+        resetIdleTimer();
+        if (job.aborted) {
+          fail(createError('دریافت فایل دمو لغو شد.', 499));
+          return;
+        }
+        downloadedBytes += chunk.length;
+        if (downloadedBytes > DEMO_MAX_BYTES) {
+          fail(createError('حجم فایل دریافتی از حد مجاز ۶۰۰ مگابایت بیشتر شد.', 413));
+          return;
+        }
+
+        if (!headerChecked) {
+          headerChunks.push(chunk);
+          const merged = Buffer.concat(headerChunks);
+          if (merged.length >= 8) {
+            headerChecked = true;
+            headerChunks = [];
+            if (job.isCompressed) {
+              if (merged[0] !== 0x42 || merged[1] !== 0x5a || merged[2] !== 0x68) {
+                fail(createError('فایل دانلودشده یک آرشیو معتبر .bz2 نیست؛ احتمالاً لینک دمو خراب یا منقضی شده است.', 422));
+                return;
+              }
+            } else {
+              const sig = merged.subarray(0, 7).toString('ascii');
+              if (sig !== 'PBDEMS2' && sig !== 'HL2DEMO') {
+                fail(createError('فایل دانلودشده فرمت معتبر دمو (.dem) ندارد.', 422));
+                return;
+              }
+            }
+          }
+        }
+
+        if (!writeStream.write(chunk)) {
+          nodeStream.pause();
+          writeStream.once('drain', () => nodeStream.resume());
+        }
+
+        const now = Date.now();
+        if (now - lastProgressAt >= 350) {
+          lastProgressAt = now;
+          const dlMb = (downloadedBytes / (1024 * 1024)).toFixed(1);
+          const pct = totalBytes > 0
+            ? Math.min(99, Math.max(2, Math.round((downloadedBytes / totalBytes) * 100)))
+            : Math.min(90, 5 + Math.round((downloadedBytes / (1024 * 1024)) * 0.7));
+          const detail = totalBytes > 0
+            ? `در حال دانلود از سرور استیم: ${dlMb} از ${(totalBytes / (1024 * 1024)).toFixed(1)} مگابایت`
+            : `در حال دانلود از سرور استیم: ${dlMb} مگابایت دریافت شد...`;
+          updateJobProgress(job, { stage: 'uploading', stagePct: pct, detail });
+        }
+      });
+
+      nodeStream.on('end', () => {
+        if (done) return;
+        writeStream.end();
+      });
+    });
+
+    if (downloadedBytes <= 0) {
+      throw createError('فایل دریافت‌شده از لینک استیم خالی بود.', 422);
+    }
+
+    job.fileSize = totalBytes || downloadedBytes;
+    job.receivedBytes = downloadedBytes;
+    job.receivedChunks = 1;
+    job.totalChunks = 1;
+    updateJobProgress(job, {
+      stage: job.isCompressed ? 'decompressing' : 'decoding',
+      stagePct: 0,
+      detail: job.isCompressed
+        ? 'دانلود از استیم کامل شد؛ در حال استخراج فایل .dem از .bz2...'
+        : 'دانلود از استیم کامل شد؛ در حال دیکدینگ دمو...',
+    });
+    await persistDemoJobMeta(job);
+    await processDemoJobInBackground(job);
+  } catch (err) {
+    await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
+    if (job.aborted) {
+      demoJobs.delete(job.id);
+      if (job.dir) await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+      return;
+    }
+    job.status = 'error';
+    job.error = clean(err?.message || 'خطا در دانلود یا پردازش لینک دمو', 300);
+    updateJobProgress(job, {
+      stage: 'error',
+      stagePct: 0,
+      detail: job.error,
+    });
+    await persistDemoJobMeta(job);
+  } finally {
+    job.downloadAbortController = null;
+    if (idleTimer) clearTimeout(idleTimer);
+    if (totalTimer) clearTimeout(totalTimer);
   }
 }
 
@@ -4872,6 +5214,453 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
   }
 }
 
+function sanitizePersonalMatchesInput(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const allowedModes = new Set(['competitive', 'premier', 'faceit', 'wingman', 'casual', 'other']);
+  const allowedSources = new Set(['manual', 'ocr', 'demo']);
+  const out = [];
+  const seenIds = new Set();
+
+  for (const item of rawList.slice(0, 100)) {
+    if (!item || typeof item !== 'object') continue;
+    const id = clean(item.id || '', 80);
+    if (!id || seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const s1 = Math.max(0, Math.round(num(item.team1Score ?? item.score1)));
+    const s2 = Math.max(0, Math.round(num(item.team2Score ?? item.score2)));
+    let result = clean(String(item.result || '').toUpperCase(), 4);
+    if (!['W', 'L', 'T'].includes(result)) {
+      result = s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T';
+    }
+
+    const stRaw = item.stats && typeof item.stats === 'object' ? item.stats : {};
+    const stats = {
+      kills: Math.max(0, Math.round(num(stRaw.kills))),
+      deaths: Math.max(0, Math.round(num(stRaw.deaths))),
+      assists: Math.max(0, Math.round(num(stRaw.assists))),
+      hs: Math.max(0, Math.min(100, Math.round(num(stRaw.hs)))),
+      damage: Math.max(0, Math.round(num(stRaw.damage))),
+      adr: Math.max(0, Math.round(num(stRaw.adr) * 10) / 10),
+      ef: Math.max(0, Math.round(num(stRaw.ef))),
+      ud: Math.max(0, Math.round(num(stRaw.ud))),
+      mvp: Math.max(0, Math.round(num(stRaw.mvp))),
+    };
+
+    const rawArch = item.demoArchive && typeof item.demoArchive === 'object' ? item.demoArchive : null;
+    const ovId = rawArch ? clean(rawArch.overviewFileId || rawArch.matchFileId || '', 128) : '';
+    const deepId = rawArch ? clean(rawArch.deepFileId || rawArch.rawFileId || '', 128) : '';
+    const repId = rawArch ? clean(rawArch.reportFileId || '', 128) : '';
+    const archFolderId = rawArch ? clean(rawArch.folderId || '', 128) : '';
+    const demoArchive = (ovId && isValidDriveFileId(ovId)) || (deepId && isValidDriveFileId(deepId)) || archFolderId
+      ? {
+          folderId: isValidDriveFileId(archFolderId) ? archFolderId : '',
+          folderName: clean(rawArch?.folderName || '', 120),
+          overviewFileId: isValidDriveFileId(ovId) ? ovId : '',
+          overviewFileName: clean(rawArch?.overviewFileName || '', 120),
+          deepFileId: isValidDriveFileId(deepId) ? deepId : '',
+          deepFileName: clean(rawArch?.deepFileName || '', 120),
+          reportFileId: isValidDriveFileId(repId) ? repId : '',
+          contractFormat: clean(rawArch?.contractFormat || 'cs2-ai-v1', 40),
+        }
+      : null;
+
+    const mode = clean(item.mode || 'premier', 24);
+    const source = clean(item.source || (demoArchive ? 'demo' : 'manual'), 16);
+    out.push({
+      id,
+      date: clean(item.date || '', 40),
+      mapName: clean(item.mapName || 'Unknown', 40) || 'Unknown',
+      mode: allowedModes.has(mode) ? mode : 'premier',
+      team1Score: s1,
+      team2Score: s2,
+      result,
+      source: allowedSources.has(source) ? source : (demoArchive ? 'demo' : 'manual'),
+      myTeamSide: Number(item.myTeamSide) === 2 ? 2 : 1,
+      stats,
+      score10: Math.round(scoreForMatchServer(stats) * 100) / 100,
+      notes: clean(item.notes || '', 260),
+      demoArchive,
+    });
+  }
+
+  out.sort((a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime());
+  return out;
+}
+
+function buildPersonalDemoArchivesList(personalMatches = []) {
+  return (Array.isArray(personalMatches) ? personalMatches : [])
+    .filter((m) => m?.demoArchive && (m.demoArchive.overviewFileId || m.demoArchive.deepFileId))
+    .map((m) => ({
+      isPersonal: true,
+      folderId: m.demoArchive.folderId || '',
+      folderName: m.demoArchive.folderName || `${String(m.date || '').slice(0, 10)}_${m.mapName}`,
+      siteMatchId: String(m.id),
+      personalMatchId: String(m.id),
+      mapName: m.mapName || 'Unknown',
+      scoreSummary: `${num(m.team1Score)}:${num(m.team2Score)} (${m.result})`,
+      contractFormat: m.demoArchive.contractFormat || 'cs2-ai-v1',
+      matchFileId: m.demoArchive.overviewFileId || '',
+      matchFileName: m.demoArchive.overviewFileName || 'overview.json',
+      rawFileId: m.demoArchive.deepFileId || '',
+      rawFileName: m.demoArchive.deepFileName || 'deep.json',
+      reportFileId: m.demoArchive.reportFileId || '',
+      createdAt: m.date || '',
+    }));
+}
+
+function computePersonalTacticalProfile(player, personalMatches = [], mapFilterName = '') {
+  const mapNorm = normMatchToken(mapFilterName);
+  const scoped = (Array.isArray(personalMatches) ? personalMatches : []).filter((m) => {
+    if (!mapNorm) return true;
+    return normMatchToken(m.mapName) === mapNorm;
+  });
+
+  let games = 0, wins = 0, losses = 0, ties = 0;
+  let kills = 0, deaths = 0, assists = 0, damage = 0, adrSum = 0, hsSum = 0, ef = 0, ud = 0, mvp = 0, scoreSum = 0;
+  const byMap = new Map();
+  const byMode = new Map();
+  const recentGames = [];
+
+  scoped.forEach((m) => {
+    games += 1;
+    if (m.result === 'W') wins += 1;
+    else if (m.result === 'L') losses += 1;
+    else ties += 1;
+
+    const st = m.stats || {};
+    const gScore = scoreForMatchServer(st);
+    const k = num(st.kills), d = num(st.deaths), a = num(st.assists);
+    const dmg = num(st.damage), adr = num(st.adr), hs = Math.min(100, num(st.hs));
+    const gEf = num(st.ef), gUd = num(st.ud), gMvp = mvpVal(st.mvp);
+
+    kills += k;
+    deaths += d;
+    assists += a;
+    damage += dmg;
+    adrSum += adr;
+    hsSum += hs;
+    ef += gEf;
+    ud += gUd;
+    mvp += gMvp;
+    scoreSum += gScore;
+
+    const mLabel = clean(m.mapName, 40) || 'Unknown';
+    const mc = byMap.get(mLabel) || { mapName: mLabel, games: 0, wins: 0, kills: 0, deaths: 0, adrSum: 0, scoreSum: 0 };
+    mc.games += 1;
+    if (m.result === 'W') mc.wins += 1;
+    mc.kills += k;
+    mc.deaths += d;
+    mc.adrSum += adr;
+    mc.scoreSum += gScore;
+    byMap.set(mLabel, mc);
+
+    const modeKey = m.mode || 'premier';
+    const md = byMode.get(modeKey) || { mode: modeKey, games: 0, wins: 0, kills: 0, deaths: 0 };
+    md.games += 1;
+    if (m.result === 'W') md.wins += 1;
+    md.kills += k;
+    md.deaths += d;
+    byMode.set(modeKey, md);
+
+    recentGames.push({
+      id: m.id,
+      date: String(m.date || '').slice(0, 10),
+      mapName: mLabel,
+      mode: modeKey,
+      source: m.source,
+      scoreline: `${m.team1Score}:${m.team2Score}`,
+      result: m.result,
+      won: m.result === 'W',
+      kills: k,
+      deaths: d,
+      assists: a,
+      hsPct: Math.round(hs),
+      adr: Math.round(adr * 10) / 10,
+      ef: gEf,
+      ud: gUd,
+      mvp: gMvp,
+      rating: gScore,
+      hasDemoArchive: Boolean(m.demoArchive?.overviewFileId),
+    });
+  });
+
+  if (!games) {
+    return null;
+  }
+
+  return {
+    player: {
+      id: String(player.id),
+      name: clean(player.name, 60),
+    },
+    scopeLabel: mapFilterName ? `بازی‌های شخصی استیم · مپ: ${mapFilterName}` : 'بازی‌های شخصی استیم (CS2 Data)',
+    statsSummary: {
+      games,
+      wins,
+      losses,
+      ties,
+      winRatePct: Math.round((wins / games) * 100),
+      avgScore: Math.round((scoreSum / games) * 10) / 10,
+      kd: Math.round((deaths > 0 ? kills / deaths : kills) * 100) / 100,
+      adrAvg: Math.round((adrSum / games) * 10) / 10,
+      hsPct: Math.round(hsSum / games),
+      kills,
+      deaths,
+      assists,
+      assistsPerGame: Math.round((assists / games) * 10) / 10,
+      efPerGame: Math.round((ef / games) * 10) / 10,
+      udPerGame: Math.round((ud / games) * 10) / 10,
+      mvpTotal: mvp,
+      demosCount: scoped.filter((m) => m.demoArchive?.overviewFileId).length,
+    },
+    modeBreakdown: Array.from(byMode.values()).map((md) => ({
+      mode: md.mode,
+      games: md.games,
+      winRate: Math.round((md.wins / md.games) * 100),
+      kd: Math.round((md.deaths > 0 ? md.kills / md.deaths : md.kills) * 100) / 100,
+    })),
+    mapBreakdown: Array.from(byMap.values())
+      .map((mc) => ({
+        mapName: mc.mapName,
+        games: mc.games,
+        winRate: Math.round((mc.wins / mc.games) * 100),
+        kd: Math.round((mc.deaths > 0 ? mc.kills / mc.deaths : mc.kills) * 100) / 100,
+        adrAvg: Math.round((mc.adrSum / mc.games) * 10) / 10,
+        avgScore: Math.round((mc.scoreSum / mc.games) * 10) / 10,
+      }))
+      .sort((a, b) => b.avgScore - a.avgScore || b.games - a.games),
+    recentGames: recentGames.slice(-8),
+  };
+}
+
+function resolvePersonalMetricsFromInsights(insights, primaryDoc, player, personalMatch, reportDoc = null) {
+  if (!insights) return null;
+  if (insights.focused_player_coaching) return insights.focused_player_coaching;
+  const list = Array.isArray(insights.players_coaching_profiles) ? insights.players_coaching_profiles : [];
+  if (!list.length) return null;
+
+  const queries = [player?.id, player?.name, player?.username].filter(Boolean);
+  for (const q of queries) {
+    const matched = matchDossierPlayer(primaryDoc, String(q), [player], reportDoc);
+    if (matched) {
+      const found = list.find((m) => String(m.player_id) === String(matched.player_id));
+      if (found) return found;
+    }
+  }
+
+  // Fallback for Steam personal demos where Steam nickname differs from site name: match by recorded kills/deaths
+  const st = personalMatch?.stats;
+  if (st && (num(st.kills) > 0 || num(st.deaths) > 0)) {
+    const targetK = num(st.kills);
+    const targetD = num(st.deaths);
+    const targetA = num(st.assists);
+    let best = null;
+    let bestScore = Infinity;
+    for (const pm of list) {
+      const mk = num(pm.agg?.kills);
+      const md = num(pm.agg?.deaths);
+      const ma = num(pm.agg?.assists);
+      const diff = Math.abs(mk - targetK) * 3 + Math.abs(md - targetD) * 3 + Math.abs(ma - targetA);
+      if (diff < bestScore) {
+        bestScore = diff;
+        best = pm;
+      }
+    }
+    if (best && bestScore <= 6) return best;
+  }
+  return null;
+}
+
+async function extractPersonalDemoTacticalSummary(player, personalMatches = [], personalDriveToken = '', requestCacheMap = null) {
+  if (!personalDriveToken || !Array.isArray(personalMatches) || !personalMatches.length) return null;
+  const matchingDemos = personalMatches
+    .filter((m) => m?.demoArchive && isValidDriveFileId(m.demoArchive.overviewFileId))
+    .slice(-6);
+  if (!matchingDemos.length) return null;
+
+  const ctAgg = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, openKills: 0, openDeaths: 0, hs: 0 };
+  const tAgg = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, openKills: 0, openDeaths: 0, hs: 0 };
+  const extras = {
+    openingKills: 0, openingDeaths: 0, tradeKills: 0, deathsTotal: 0, deathsTraded: 0,
+    flashAssists: 0, clutchesWon: 0, kastSum: 0, kastCount: 0,
+    k2: 0, k3: 0, k4: 0, k5: 0,
+    flashesThrown: 0, smokesThrown: 0, heThrown: 0, molotovsThrown: 0, zeroUtilRounds: 0, totalRounds: 0,
+    enemyBlinds: 0, effectiveEnemyBlinds: 0, teamBlinds: 0, selfBlinds: 0, heDamage: 0, molotovDamage: 0,
+    pistolRounds: 0, pistolKills: 0, pistolDeaths: 0, otRounds: 0, otKills: 0, otDeaths: 0,
+  };
+  const hitgroupAgg = { head: 0, chest: 0, stomach: 0, limb: 0, count: 0 };
+  const weaponKills = {};
+  const killedByWeapons = {};
+  const perDemoHighlights = [];
+  const qualityAlerts = [];
+  let demosCount = 0;
+
+  for (const pmMatch of matchingDemos) {
+    const arch = pmMatch.demoArchive;
+    let primaryDoc = null;
+    try {
+      primaryDoc = await downloadPersonalDriveJsonFile(personalDriveToken, arch.overviewFileId, requestCacheMap);
+    } catch (dlErr) {
+      if (dlErr?.status === 401 || dlErr?.status === 403) {
+        qualityAlerts.push('توکن گوگل درایو شخصی منقضی شده بود؛ تحلیل بر اساس آمار فهرست matches-index انجام شد.');
+        break;
+      }
+      continue;
+    }
+    if (!primaryDoc) continue;
+
+    const isOv = primaryDoc.contract === 'cs2-ai-overview';
+    const [secondaryDoc, reportDoc] = await Promise.all([
+      isOv && arch.deepFileId ? downloadPersonalDriveJsonFile(personalDriveToken, arch.deepFileId, requestCacheMap).catch(() => null) : Promise.resolve(null),
+      arch.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, arch.reportFileId, requestCacheMap).catch(() => null) : Promise.resolve(null),
+    ]);
+
+    if (isOv && secondaryDoc) {
+      const pairCheck = verifyAiPairConsistency(primaryDoc, secondaryDoc);
+      if (!pairCheck.ok) {
+        qualityAlerts.push(`${arch.folderName || pmMatch.mapName}: ${pairCheck.error}`);
+        continue;
+      }
+    }
+
+    const insights = computeDossierCoachingInsights(primaryDoc, [player], [], '', secondaryDoc, reportDoc);
+    const pm = resolvePersonalMetricsFromInsights(insights, primaryDoc, player, pmMatch, reportDoc);
+    if (!pm) continue;
+
+    demosCount += 1;
+    if (insights.quality_status && insights.quality_status !== 'valid') {
+      qualityAlerts.push(`${arch.folderName || pmMatch.mapName}: quality=${insights.quality_status}`);
+    }
+    extras.totalRounds += num(pm.agg.rounds_played);
+    if (pm.agg.clutches_won != null) extras.clutchesWon += num(pm.agg.clutches_won);
+    if (pm.agg.kast_pct != null) {
+      extras.kastSum += num(pm.agg.kast_pct);
+      extras.kastCount += 1;
+    }
+
+    ctAgg.rounds += pm.ct.rounds; ctAgg.kills += pm.ct.kills; ctAgg.deaths += pm.ct.deaths;
+    ctAgg.assists += pm.ct.assists; ctAgg.dmg += Math.round(pm.ct.adr * pm.ct.rounds);
+    ctAgg.openKills += pm.ct.openingKills; ctAgg.openDeaths += pm.ct.openingDeaths;
+
+    tAgg.rounds += pm.t.rounds; tAgg.kills += pm.t.kills; tAgg.deaths += pm.t.deaths;
+    tAgg.assists += pm.t.assists; tAgg.dmg += Math.round(pm.t.adr * pm.t.rounds);
+    tAgg.openKills += pm.t.openingKills; tAgg.openDeaths += pm.t.openingDeaths;
+
+    extras.openingKills += pm.openingDuels.kills;
+    extras.openingDeaths += pm.openingDuels.deaths;
+    extras.tradeKills += pm.trades.tradeKills;
+    extras.deathsTotal += pm.trades.deathsTotal;
+    extras.deathsTraded += pm.trades.deathsTraded;
+    if (pm.flashAudit.flashAssists != null) extras.flashAssists += pm.flashAudit.flashAssists;
+
+    extras.k2 += pm.phases.multikills.k2; extras.k3 += pm.phases.multikills.k3;
+    extras.k4 += pm.phases.multikills.k4; extras.k5 += pm.phases.multikills.k5;
+
+    extras.flashesThrown += pm.utilityAudit.flashbang; extras.smokesThrown += pm.utilityAudit.smokegrenade;
+    extras.heThrown += pm.utilityAudit.hegrenade; extras.molotovsThrown += pm.utilityAudit.molotov_inc;
+    extras.zeroUtilRounds += pm.utilityAudit.zeroUtilRounds;
+    extras.heDamage += pm.utilityAudit.heDamage; extras.molotovDamage += pm.utilityAudit.molotovDamage;
+
+    extras.enemyBlinds += pm.flashAudit.enemyBlinds;
+    extras.effectiveEnemyBlinds += pm.flashAudit.effectiveEnemyBlinds;
+    extras.teamBlinds += pm.flashAudit.teamBlinds;
+    extras.selfBlinds += pm.flashAudit.selfBlinds;
+
+    extras.pistolRounds += pm.phases.pistol.rounds; extras.pistolKills += pm.phases.pistol.kills; extras.pistolDeaths += pm.phases.pistol.deaths;
+    if (pm.phases.overtime) {
+      extras.otRounds += pm.phases.overtime.rounds;
+      extras.otKills += pm.phases.overtime.kills;
+      extras.otDeaths += pm.phases.overtime.deaths;
+    }
+
+    if (pm.aimAndWeapons.hitgroupDamagePct) {
+      hitgroupAgg.head += pm.aimAndWeapons.hitgroupDamagePct.head;
+      hitgroupAgg.chest += pm.aimAndWeapons.hitgroupDamagePct.chest;
+      hitgroupAgg.stomach += pm.aimAndWeapons.hitgroupDamagePct.stomach;
+      hitgroupAgg.limb += pm.aimAndWeapons.hitgroupDamagePct.limb;
+      hitgroupAgg.count += 1;
+    }
+    (pm.aimAndWeapons.topKillWeapons || []).forEach((w) => { weaponKills[w.weapon] = (weaponKills[w.weapon] || 0) + w.kills; });
+    (pm.aimAndWeapons.killedByWeapons || []).forEach((w) => { killedByWeapons[w.weapon] = (killedByWeapons[w.weapon] || 0) + w.count; });
+
+    const myTeamReport = (insights.teams_tactical_report || []).find((tr) => tr.teamId === pm.teamId) || null;
+    perDemoHighlights.push({
+      folderName: arch.folderName || pmMatch.mapName,
+      mapName: pmMatch.mapName || insights.map_name,
+      mode: pmMatch.mode,
+      scoreSummary: `${pmMatch.team1Score}:${pmMatch.team2Score} (${pmMatch.result})`,
+      qualityStatus: insights.quality_status,
+      teamCTWinPct: myTeamReport?.ctSide?.winPct ?? null,
+      teamTWinPct: myTeamReport?.tSide?.winPct ?? null,
+      bestRound: pm.notableRounds?.bestRounds?.[0] || null,
+      costlyRound: pm.notableRounds?.costlyRounds?.[0] || null,
+    });
+  }
+
+  if (!demosCount) return null;
+  const topWeapons = Object.entries(weaponKills).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([weapon, kills]) => ({ weapon, kills }));
+  const nemesisWeapons = Object.entries(killedByWeapons).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([weapon, count]) => ({ weapon, count }));
+  const totalBlinds = extras.enemyBlinds + extras.teamBlinds + extras.selfBlinds;
+
+  return {
+    source: 'personal-steam-drive',
+    demosAnalyzedCount: demosCount,
+    totalDemoRounds: extras.totalRounds,
+    ...(qualityAlerts.length ? { qualityAlerts } : {}),
+    ctSide: {
+      ...ctAgg,
+      adr: ctAgg.rounds ? Math.round((ctAgg.dmg / ctAgg.rounds) * 10) / 10 : 0,
+      kd: ctAgg.deaths ? Math.round((ctAgg.kills / ctAgg.deaths) * 100) / 100 : ctAgg.kills,
+      openingWinPct: ctAgg.openKills + ctAgg.openDeaths > 0 ? Math.round((ctAgg.openKills / (ctAgg.openKills + ctAgg.openDeaths)) * 100) : null,
+    },
+    tSide: {
+      ...tAgg,
+      adr: tAgg.rounds ? Math.round((tAgg.dmg / tAgg.rounds) * 10) / 10 : 0,
+      kd: tAgg.deaths ? Math.round((tAgg.kills / tAgg.deaths) * 100) / 100 : tAgg.kills,
+      openingWinPct: tAgg.openKills + tAgg.openDeaths > 0 ? Math.round((tAgg.openKills / (tAgg.openKills + tAgg.openDeaths)) * 100) : null,
+    },
+    openingKills: extras.openingKills,
+    openingDeaths: extras.openingDeaths,
+    openingWinPct: extras.openingKills + extras.openingDeaths > 0 ? Math.round((extras.openingKills / (extras.openingKills + extras.openingDeaths)) * 100) : null,
+    tradeKills: extras.tradeKills,
+    untradedDeathPct: extras.deathsTotal ? Math.round(((extras.deathsTotal - extras.deathsTraded) / extras.deathsTotal) * 100) : 0,
+    flashAssists: extras.flashAssists,
+    flashDiscipline: {
+      flashesThrown: extras.flashesThrown,
+      enemyBlinds: extras.enemyBlinds,
+      effectiveEnemyBlinds: extras.effectiveEnemyBlinds,
+      teamBlinds: extras.teamBlinds,
+      selfBlinds: extras.selfBlinds,
+      friendlyBlindPct: totalBlinds ? Math.round(((extras.teamBlinds + extras.selfBlinds) / totalBlinds) * 100) : 0,
+    },
+    utilityDiscipline: {
+      flashes: extras.flashesThrown,
+      smokes: extras.smokesThrown,
+      he: extras.heThrown,
+      molotovs: extras.molotovsThrown,
+      utilPer10Rounds: extras.totalRounds ? Math.round(((extras.flashesThrown + extras.smokesThrown + extras.heThrown + extras.molotovsThrown) / extras.totalRounds) * 100) / 10 : 0,
+      zeroUtilRoundsPct: extras.totalRounds ? Math.round((extras.zeroUtilRounds / extras.totalRounds) * 100) : 0,
+      heDamage: extras.heDamage,
+      molotovDamage: extras.molotovDamage,
+    },
+    hitgroupDamagePct: hitgroupAgg.count
+      ? { head: Math.round(hitgroupAgg.head / hitgroupAgg.count), chest: Math.round(hitgroupAgg.chest / hitgroupAgg.count), stomach: Math.round(hitgroupAgg.stomach / hitgroupAgg.count), limb: Math.round(hitgroupAgg.limb / hitgroupAgg.count) }
+      : null,
+    pistolPhase: {
+      rounds: extras.pistolRounds, kills: extras.pistolKills, deaths: extras.pistolDeaths,
+      kd: extras.pistolDeaths ? Math.round((extras.pistolKills / extras.pistolDeaths) * 100) / 100 : extras.pistolKills,
+    },
+    overtimePhase: extras.otRounds ? { rounds: extras.otRounds, kills: extras.otKills, deaths: extras.otDeaths } : null,
+    clutchesWon: extras.clutchesWon,
+    avgKastPct: extras.kastCount ? Math.round(extras.kastSum / extras.kastCount) : null,
+    multikills: { k2: extras.k2, k3: extras.k3, k4: extras.k4, k5: extras.k5 },
+    topWeapons,
+    nemesisWeapons,
+    recentDemoHighlights: perDemoHighlights.slice(-3),
+  };
+}
+
 function parseSheetRows(values) {
   if (!Array.isArray(values) || values.length < 2) return [];
   const headers = values[0].map((h) => String(h || '').trim());
@@ -6670,7 +7459,10 @@ app.get(['/', '/Index.html', '/index.html'], (req, res) => {
 
 app.get('/api/firebase-config', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const personalDriveOAuthClientId = String(process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || '').trim();
+  const personalDriveOAuthClientId = String(process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
   try {
     const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
     const cfg = JSON.parse(raw);
@@ -7169,6 +7961,86 @@ app.post('/api/demo/upload-init', async (req, res, next) => {
   }
 });
 
+app.post('/api/demo/from-url', async (req, res, next) => {
+  try {
+    await cleanupExpiredDemoJobs();
+    const payload = req.body || {};
+    const auth = await requireAdminOrPlayer(req, payload.pin);
+    await validateDemoDownloadUrl(payload.url, { skipDnsLookup: true });
+    checkToolsRateLimit(req, auth.ownerKey, 'demo_url', 12, 10 * 60_000);
+
+    let activeOwnerJobs = 0;
+    for (const j of demoJobs.values()) {
+      if (
+        !j.aborted &&
+        (j.status === 'uploading' || j.status === 'processing') &&
+        demoJobMatchesOwner(j, auth.ownerKey)
+      ) {
+        activeOwnerJobs += 1;
+      }
+    }
+    if (activeOwnerJobs >= 3) {
+      throw createError('تعداد پردازش‌های فعال شما به حد مجاز رسیده است؛ ابتدا پردازش قبلی را تکمیل یا لغو کنید.', 429);
+    }
+
+    const validated = await validateDemoDownloadUrl(payload.url);
+
+    const jobId = uid();
+    const dir = path.join(DEMO_TEMP_ROOT, jobId);
+    const uploadPath = path.join(dir, validated.uploadFileName);
+    const demPath = path.join(dir, validated.safeDemFileName);
+    const outDir = path.join(dir, 'out');
+    await fs.promises.mkdir(outDir, { recursive: true });
+
+    const now = Date.now();
+    const job = {
+      id: jobId,
+      ownerKey: auth.ownerKey,
+      dir,
+      uploadPath,
+      demPath,
+      outDir,
+      isCompressed: validated.isCompressed,
+      sourceFileName: validated.uploadFileName,
+      fileSize: 0,
+      totalChunks: 1,
+      receivedChunks: 0,
+      receivedBytes: 0,
+      status: 'processing',
+      aborted: false,
+      downloadAbortController: null,
+      childProcess: null,
+      chunkLock: Promise.resolve(),
+      preview: null,
+      error: '',
+      progress: {
+        stage: 'uploading',
+        stagePct: 0,
+        overallPct: 0,
+        detail: 'در حال آماده‌سازی دانلود مستقیم دمو از سرور استیم...',
+        stages: { uploading: 0 },
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+    demoJobs.set(jobId, job);
+    await persistDemoJobMeta(job);
+
+    void downloadAndProcessDemoFromUrl(job, validated.url);
+
+    res.json({
+      ok: true,
+      jobId: job.id,
+      status: job.status,
+      isCompressed: job.isCompressed,
+      sourceFileName: job.sourceFileName,
+      progress: job.progress,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.post(
   '/api/demo/upload-chunk',
   express.raw({ type: 'application/octet-stream', limit: '6mb' }),
@@ -7297,6 +8169,8 @@ app.get('/api/demo/status/:jobId', async (req, res, next) => {
       jobId: job.id,
       status: job.status,
       isCompressed: job.isCompressed,
+      sourceFileName: job.sourceFileName || '',
+      fileSize: Number(job.fileSize || 0),
       progress: job.progress,
       preview: job.status === 'ready' ? job.preview : null,
       error: job.status === 'error' ? job.error : '',
@@ -7432,6 +8306,9 @@ app.post('/api/demo/discard', async (req, res, next) => {
     if (job) {
       assertDemoJobAccess(job, auth);
       job.aborted = true;
+      if (job.downloadAbortController) {
+        try { job.downloadAbortController.abort(createError('دریافت فایل دمو لغو شد.', 499)); } catch {}
+      }
       if (job.childProcess && !job.childProcess.killed) {
         try { job.childProcess.kill('SIGKILL'); } catch {}
       }
@@ -8062,84 +8939,157 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
     const playerId = clean(payload.playerId, 80);
     const categoryId = clean(payload.categoryId, 80);
     const mapId = clean(payload.mapId, 80);
+    const rawDataSource = clean(payload.dataSource || 'group', 16).toLowerCase();
+    const dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
     const force = Boolean(payload.force);
     if (!playerId) throw createError('شناسه بازیکن الزامی است.', 400);
 
-    const cacheKey = `analysis:v2:${playerId}:${categoryId}:${mapId}`;
-    if (!force && aiCache.has(cacheKey)) {
+    if (dataSource !== 'group' && String(playerId) !== String(auth.player.id)) {
+      throw createError('تحلیل بازی‌های شخصی فقط برای پروفایل خود شما مجاز است.', 403);
+    }
+
+    const personalMatchesAll = dataSource !== 'group' ? sanitizePersonalMatchesInput(payload.personalMatches) : [];
+    const personalDriveToken = dataSource !== 'group' && typeof payload.personalDriveToken === 'string'
+      ? payload.personalDriveToken.trim().slice(0, 2048)
+      : '';
+
+    const cacheKey = dataSource === 'group' ? `analysis:v2:${playerId}:${categoryId}:${mapId}:group` : '';
+    if (cacheKey && !force && aiCache.has(cacheKey)) {
       return res.json({ ...aiCache.get(cacheKey), cached: true });
     }
 
-    if (!force && aiInFlight.has(cacheKey)) {
+    if (cacheKey && !force && aiInFlight.has(cacheKey)) {
       const sharedResult = await aiInFlight.get(cacheKey);
       return res.json({ ...sharedResult, cached: true });
     }
 
     const workPromise = (async () => {
       const data = auth.data || (await loadCurrentAppData());
-      const profile = computePlayerTacticalProfile(data, playerId, categoryId, mapId);
-      const scopedMatches = (data.matches || []).filter((m) => matchMatchesScope(m, categoryId, mapId, data.maps));
-      const demoTacticalSummary = await extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches);
+      const targetPlayer = (data.players || []).find((p) => String(p.id) === String(playerId)) || (String(playerId) === String(auth.player.id) ? auth.player : null);
+      if (!targetPlayer) throw createError('بازیکن مورد نظر یافت نشد.', 404);
 
-      // Build lightweight teammate context for synergy recommendations
-      const targetPlayer = (data.players || []).find((p) => String(p.id) === String(playerId));
-      const teammateMap = new Map();
-      scopedMatches.forEach((m) => {
-        const myRow = (m.stats || []).find((s) => String(s?.playerId) === String(playerId));
-        const myMatchTeam = myRow?.teamId || targetPlayer?.teamId || '';
-        (m.stats || []).forEach((s) => {
-          if (!s?.playerId || String(s.playerId) === String(playerId)) return;
-          if (myMatchTeam && String(s.teamId) !== String(myMatchTeam)) return;
-          const pid = String(s.playerId);
-          const cur = teammateMap.get(pid) || {
-            name: clean((data.players || []).find((p) => String(p.id) === pid)?.name || pid, 40),
-            gamesTogether: 0,
-            k: 0,
-            d: 0,
-            a: 0,
-            adrSum: 0,
-            ef: 0,
-            ud: 0,
-          };
-          cur.gamesTogether += 1;
-          cur.k += num(s.kills);
-          cur.d += num(s.deaths);
-          cur.a += num(s.assists);
-          cur.adrSum += num(s.adr);
-          cur.ef += num(s.ef);
-          cur.ud += num(s.ud);
-          teammateMap.set(pid, cur);
-        });
-      });
-      const teammatesContext = Array.from(teammateMap.values())
-        .sort((a, b) => b.gamesTogether - a.gamesTogether)
-        .slice(0, 6)
-        .map((tm) => ({
-          name: tm.name,
-          gamesTogether: tm.gamesTogether,
-          kd: Math.round((tm.d ? tm.k / tm.d : tm.k) * 100) / 100,
-          adrAvg: tm.gamesTogether ? Math.round((tm.adrSum / tm.gamesTogether) * 10) / 10 : 0,
-          efPerGame: tm.gamesTogether ? Math.round((tm.ef / tm.gamesTogether) * 10) / 10 : 0,
-          udPerGame: tm.gamesTogether ? Math.round((tm.ud / tm.gamesTogether) * 10) / 10 : 0,
-        }));
+      const mapObj = mapId ? (data.maps || []).find((m) => String(m.id) === String(mapId)) : null;
+      const mapFilterName = mapObj?.name || '';
+
+      let groupProfile = null;
+      let groupDemoSummary = null;
+      let teammatesContext = [];
+
+      if (dataSource === 'group' || dataSource === 'both') {
+        try {
+          groupProfile = computePlayerTacticalProfile(data, playerId, categoryId, mapId);
+        } catch (err) {
+          if (dataSource === 'group') throw err;
+        }
+        if (groupProfile) {
+          const scopedMatches = (data.matches || []).filter((m) => matchMatchesScope(m, categoryId, mapId, data.maps));
+          groupDemoSummary = await extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches);
+
+          const teammateMap = new Map();
+          scopedMatches.forEach((m) => {
+            const myRow = (m.stats || []).find((s) => String(s?.playerId) === String(playerId));
+            const myMatchTeam = myRow?.teamId || targetPlayer?.teamId || '';
+            (m.stats || []).forEach((s) => {
+              if (!s?.playerId || String(s.playerId) === String(playerId)) return;
+              if (myMatchTeam && String(s.teamId) !== String(myMatchTeam)) return;
+              const pid = String(s.playerId);
+              const cur = teammateMap.get(pid) || {
+                name: clean((data.players || []).find((p) => String(p.id) === pid)?.name || pid, 40),
+                gamesTogether: 0,
+                k: 0,
+                d: 0,
+                a: 0,
+                adrSum: 0,
+                ef: 0,
+                ud: 0,
+              };
+              cur.gamesTogether += 1;
+              cur.k += num(s.kills);
+              cur.d += num(s.deaths);
+              cur.a += num(s.assists);
+              cur.adrSum += num(s.adr);
+              cur.ef += num(s.ef);
+              cur.ud += num(s.ud);
+              teammateMap.set(pid, cur);
+            });
+          });
+          teammatesContext = Array.from(teammateMap.values())
+            .sort((a, b) => b.gamesTogether - a.gamesTogether)
+            .slice(0, 6)
+            .map((tm) => ({
+              name: tm.name,
+              gamesTogether: tm.gamesTogether,
+              kd: Math.round((tm.d ? tm.k / tm.d : tm.k) * 100) / 100,
+              adrAvg: tm.gamesTogether ? Math.round((tm.adrSum / tm.gamesTogether) * 10) / 10 : 0,
+              efPerGame: tm.gamesTogether ? Math.round((tm.ef / tm.gamesTogether) * 10) / 10 : 0,
+              udPerGame: tm.gamesTogether ? Math.round((tm.ud / tm.gamesTogether) * 10) / 10 : 0,
+            }));
+        }
+      }
+
+      let personalProfile = null;
+      let personalDemoSummary = null;
+      if (dataSource === 'personal' || dataSource === 'both') {
+        personalProfile = computePersonalTacticalProfile(targetPlayer, personalMatchesAll, mapFilterName);
+        if (!personalProfile && dataSource === 'personal') {
+          throw createError('هیچ بازی شخصی استیم در پوشه CS2 Data (با فیلتر فعلی) یافت نشد؛ ابتدا یک بازی شخصی ثبت یا گوگل درایو را متصل کنید.', 400);
+        }
+        if (personalProfile && personalDriveToken) {
+          const mapNorm = normMatchToken(mapFilterName);
+          const scopedPersonal = personalMatchesAll.filter((m) => !mapNorm || normMatchToken(m.mapName) === mapNorm);
+          const reqLocalCache = new Map(); // Request-scoped only; never shared across users
+          personalDemoSummary = await extractPersonalDemoTacticalSummary(targetPlayer, scopedPersonal, personalDriveToken, reqLocalCache);
+        }
+      }
+
+      if (!groupProfile && !personalProfile) {
+        throw createError('برای تحلیل در این منبع و فیلتر، حداقل یک مسابقه لازم است.', 400);
+      }
 
       const compactProfile = {
-        ...profile,
-        mapBreakdown: (profile.mapBreakdown || []).slice(0, 7),
-        recentGames: (profile.recentGames || []).slice(-6),
-        teammatesContext,
-        ...(demoTacticalSummary ? { demoTacticalSummary } : {}),
+        dataSource,
+        player: {
+          id: String(targetPlayer.id),
+          name: clean(targetPlayer.name, 60),
+          defaultTeam: groupProfile?.player?.defaultTeam || '',
+        },
+        ...(groupProfile ? {
+          group5v5Profile: {
+            scopeLabel: groupProfile.scopeLabel,
+            statsSummary: groupProfile.statsSummary,
+            lobbyAverages: groupProfile.lobbyAverages,
+            mapBreakdown: (groupProfile.mapBreakdown || []).slice(0, 7),
+            recentGames: (groupProfile.recentGames || []).slice(-6),
+            teammatesContext,
+            ...(groupDemoSummary ? { demoTacticalSummary: groupDemoSummary } : {}),
+          },
+        } : {}),
+        ...(personalProfile ? {
+          personalSteamProfile: {
+            ...personalProfile,
+            mapBreakdown: (personalProfile.mapBreakdown || []).slice(0, 7),
+            recentGames: (personalProfile.recentGames || []).slice(-6),
+            ...(personalDemoSummary ? { demoTacticalSummary: personalDemoSummary } : {}),
+          },
+        } : {}),
       };
-      const ai = getGeminiClient();
 
+      const sourceRule = dataSource === 'personal'
+        ? 'ACTIVE DATA SOURCE = PERSONAL STEAM WORKSPACE ONLY (CS2 Data Google Drive). Focus exclusively on personalSteamProfile (Premier/Competitive/FACEIT solo or stack performance, personal map pool, and personal demo telemetry). Do NOT invent 5v5 group teammates or group league stats.'
+        : dataSource === 'both'
+          ? 'ACTIVE DATA SOURCE = COMBINED DUAL-MODE (group5v5Profile + personalSteamProfile). Compare how the player performs in 5v5 friendly lobby vs personal Steam/Premier/FACEIT matches, keeping the two pools strictly labeled and never mixing their win rates or medals.'
+          : 'ACTIVE DATA SOURCE = GROUP 5v5 LOBBY ONLY. Focus strictly on group5v5Profile, lobbyAverages, teammatesContext, and group demoTacticalSummary.';
+
+      const ai = getGeminiClient();
       const systemInstruction = [
         'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.',
+        sourceRule,
         'STRICT GROUNDING RULES:',
         '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
-        '2. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0). Never attribute CT/T splits without respecting round-level side swaps.',
-        '3. Go far beyond generic overall stats: diagnose CT vs T imbalance, opening duel efficiency (OK vs OD and openingWinPct), trade/untraded death ratio, flash discipline (enemyBlinds vs teamBlinds & selfBlinds), utility habit (utilPer10Rounds, zeroUtilRoundsPct, molotov vs HE damage), hitgroup aim tendency (head vs chest/stomach%), pistol/OT phase, and weapon matchups when demoTacticalSummary is present.',
-        '4. If demoTacticalSummary is absent, rely strictly on site stats, lobbyAverages, mapBreakdown, recentGames, and teammatesContext, and clearly state in dataSourcesNote that detailed demo overview/deep archives were not linked for this filter.',
-        '5. Give actionable, concrete CS2 coaching solutions (exact Workshop/aim habits, pop-flash vs dry-peek fixes, trade spacing, utility benchmarks, CT/T positioning principles, and 2-man teammate pairing).',
+        '2. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0).',
+        '3. Go far beyond generic overall stats: diagnose CT vs T imbalance, opening duel efficiency (OK vs OD and openingWinPct), trade/untraded death ratio, flash discipline (enemyBlinds vs teamBlinds & selfBlinds), utility habit (utilPer10Rounds, zeroUtilRoundsPct, molotov vs HE damage), hitgroup aim tendency, pistol/OT phase, and weapon matchups whenever demoTacticalSummary is present.',
+        '4. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
+        '5. Give actionable, concrete CS2 coaching solutions (exact aim/positioning habits, pop-flash vs dry-peek fixes, trade spacing, utility benchmarks, CT/T positioning, and 2-man pairing when 5v5 group teammates are present).',
       ].join('\n');
 
       const promptText = [
@@ -8151,24 +9101,24 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         type: 'object',
         properties: {
           primaryRole: { type: 'string', description: 'Main CS2 role + concise Persian label, e.g. Entry Fragger (تهاجمی خط مقدم)' },
-          secondaryRole: { type: 'string', description: 'Secondary/backup CS2 role for 5v5 flexibility' },
+          secondaryRole: { type: 'string', description: 'Secondary/backup CS2 role for tactical flexibility' },
           roleFitScore: { type: 'integer', description: 'Role fit percentage 55-99' },
           playstyleTitle: { type: 'string', description: 'Short 3-6 word Persian tactical playstyle title' },
-          roleSummary: { type: 'string', description: '3-4 detailed Persian sentences explaining tactical identity, CT vs T contrast, and impact vs lobby with exact numbers.' },
+          roleSummary: { type: 'string', description: '3-4 detailed Persian sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).' },
           statisticalBenchmarks: {
             type: 'array',
             items: { type: 'string' },
-            description: '4-5 precise numeric Persian comparisons vs lobby (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes).',
+            description: '4-5 precise numeric Persian comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).',
           },
           strengths: {
             type: 'array',
             items: { type: 'string' },
-            description: '3-4 proven strengths backed by exact site/demo numbers and notable rounds.',
+            description: '3-4 proven strengths backed by exact match/demo numbers and notable rounds.',
           },
           improvements: {
             type: 'array',
             items: { type: 'string' },
-            description: '3-4 concrete tactical/mechanical/utility leaks with exact numbers (e.g., team-flashes, CT opening deaths, zero-util rounds, untraded deaths, low HS/molotov damage).',
+            description: '3-4 concrete tactical/mechanical/utility leaks with exact numbers.',
           },
           drillPlan: {
             type: 'array',
@@ -8177,15 +9127,15 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
           },
           teamSynergyNote: {
             type: 'string',
-            description: '2-3 Persian sentences on how this player fits into their team, naming specific teammates from teammatesContext to pair/flash/trade with.',
+            description: '2-3 Persian sentences on 5v5 team pairing (naming specific teammates if group data exists) or solo-queue/duo adaptation habits for personal Steam matches.',
           },
           bestMapNote: {
             type: 'string',
-            description: '2-3 Persian sentences analyzing mapBreakdown strengths, weak maps, and BO3/BO5 veto priority.',
+            description: '2-3 Persian sentences analyzing mapBreakdown strengths, weak maps, and map pool / veto priority.',
           },
           dataSourcesNote: {
             type: 'string',
-            description: '1-2 Persian sentences citing exact match/demo counts analyzed and explicitly noting what is not recorded (e.g. voice comms, crosshair POV).',
+            description: '1-2 Persian sentences citing exact match/demo counts analyzed per source and explicitly noting unrecorded limitations (voice comms, crosshair POV).',
           },
         },
         required: [
@@ -8259,15 +9209,25 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         throw createError('تولید تحلیل هوشمند بازیکن ناموفق بود؛ لطفاً دوباره تلاش کنید.', 502);
       }
 
+      const scopeLabelText = dataSource === 'personal'
+        ? (personalProfile?.scopeLabel || 'بازی‌های شخصی استیم')
+        : dataSource === 'both'
+          ? `ترکیب گروهی و شخصی${mapFilterName ? ` · مپ: ${mapFilterName}` : ''}`
+          : (groupProfile?.scopeLabel || 'مسابقات گروهی ۵v۵');
+
+      const totalDemosAnalyzed = (groupDemoSummary?.demosAnalyzedCount || 0) + (personalDemoSummary?.demosAnalyzedCount || 0);
+
       const result = {
         cached: false,
+        dataSource,
         generatedAt: new Date().toISOString(),
-        playerId: profile.player.id,
-        playerName: profile.player.name,
-        scopeLabel: profile.scopeLabel,
-        statsSummary: profile.statsSummary,
-        lobbyAverages: profile.lobbyAverages,
-        demosAnalyzedCount: demoTacticalSummary?.demosAnalyzedCount || 0,
+        playerId: targetPlayer.id,
+        playerName: targetPlayer.name,
+        scopeLabel: scopeLabelText,
+        statsSummary: groupProfile?.statsSummary || personalProfile?.statsSummary || null,
+        personalStatsSummary: personalProfile?.statsSummary || null,
+        lobbyAverages: groupProfile?.lobbyAverages || null,
+        demosAnalyzedCount: totalDemosAnalyzed,
         analysis: {
           primaryRole: clean(parsed.primaryRole, 100),
           secondaryRole: clean(parsed.secondaryRole, 100),
@@ -8284,16 +9244,22 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         },
       };
 
-      aiCache.set(cacheKey, result);
+      if (cacheKey) {
+        aiCache.set(cacheKey, result);
+      }
       return result;
     })();
 
-    aiInFlight.set(cacheKey, workPromise);
+    if (cacheKey) {
+      aiInFlight.set(cacheKey, workPromise);
+    }
     try {
       const result = await workPromise;
       res.json(result);
     } finally {
-      aiInFlight.delete(cacheKey);
+      if (cacheKey) {
+        aiInFlight.delete(cacheKey);
+      }
     }
   } catch (err) {
     next(err);
@@ -8311,7 +9277,11 @@ function formatFaDateServer(dateStr) {
   }
 }
 
-function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope = {}, scopedMatchDemoCoaching = null) {
+function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope = {}, scopedMatchDemoCoaching = null, personalOpt = null) {
+  const dataSource = ['group', 'personal', 'both'].includes(personalOpt?.dataSource) ? personalOpt.dataSource : 'group';
+  const includeGroup = dataSource !== 'personal';
+  const includePersonal = dataSource !== 'group';
+
   const teams = Array.isArray(data.teams) ? data.teams : [];
   const maps = Array.isArray(data.maps) ? data.maps : [];
   const categories = Array.isArray(data.categories) ? data.categories : [];
@@ -8320,6 +9290,8 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
   const allRounds = Array.isArray(data.rounds) ? data.rounds : [];
   const allMedals = Array.isArray(data.medals) ? data.medals : [];
   const allDemoArchives = Array.isArray(demoArchivesList) ? demoArchivesList : [];
+  const personalMatchesAll = Array.isArray(personalOpt?.personalMatches) ? personalOpt.personalMatches : [];
+  const personalArchivesAll = Array.isArray(personalOpt?.personalArchives) ? personalOpt.personalArchives : [];
 
   const teamNameById = new Map(teams.map((t) => [String(t.id), clean(t.name, 60)]));
   const catNameById = new Map(categories.map((c) => [String(c.id), clean(c.name, 80)]));
@@ -8331,59 +9303,107 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
     clean(playerById.get(String(pid || ''))?.name || '', 60) || String(pid || 'ناشناس');
 
   const scopeMode = scope?.mode === 'category' ? 'category' : scope?.mode === 'match' ? 'match' : 'all';
-  let activeScope = { mode: scopeMode };
+  let activeScope = { mode: scopeMode, dataSource };
 
-  let matches = allMatches;
-  let rounds = allRounds;
-  let medals = allMedals;
-  let demoArchives = allDemoArchives;
+  let matches = includeGroup ? allMatches : [];
+  let rounds = includeGroup ? allRounds : [];
+  let medals = includeGroup ? allMedals : [];
+  let demoArchives = includeGroup ? allDemoArchives : [];
+  let scopedPersonalMatches = includePersonal ? personalMatchesAll : [];
+  let scopedPersonalArchives = includePersonal ? personalArchivesAll : [];
 
   if (scopeMode === 'category') {
-    const targetCatId = String(scope.categoryId || '');
-    const matchedCategory = categories.find((c) => String(c.id) === targetCatId);
-    const catMatches = allMatches.filter((m) => String(m.categoryId || '') === targetCatId);
-    if (catMatches.length > 0) {
-      matches = catMatches;
-      const matchIdSet = new Set(matches.map((m) => String(m.id)));
-      rounds = allRounds.filter((r) => matchIdSet.has(String(r?.matchId || '')));
-      medals = allMedals.filter((md) => matchIdSet.has(String(md.refMatchId || '')) || String(md.categoryId || '') === targetCatId);
-      demoArchives = allDemoArchives.filter((da) => matchIdSet.has(String(da.siteMatchId || '')));
+    if (dataSource === 'personal') {
+      const targetMode = clean(scope.categoryId || '', 32);
+      const modeMatches = targetMode ? personalMatchesAll.filter((pm) => String(pm.mode) === targetMode) : personalMatchesAll;
+      scopedPersonalMatches = modeMatches;
+      const pmIds = new Set(modeMatches.map((pm) => String(pm.id)));
+      scopedPersonalArchives = personalArchivesAll.filter((pa) => pmIds.has(String(pa.personalMatchId || '')));
       activeScope = {
         mode: 'category',
-        categoryId: targetCatId,
-        categoryName: matchedCategory?.name || catNameById.get(targetCatId) || 'دسته انتخابی',
-        matchesCount: matches.length,
+        dataSource,
+        categoryId: targetMode,
+        categoryName: targetMode ? `حالت شخصی: ${targetMode}` : 'همه حالات شخصی',
+        personalMatchesCount: scopedPersonalMatches.length,
       };
     } else {
-      activeScope = {
-        mode: 'category',
-        categoryId: targetCatId,
-        categoryName: matchedCategory?.name || 'دسته نامشخص',
-        matchesCount: 0,
-        notice: 'هیچ مسابقه‌ای در این دسته یافت نشد، لذا تمام داده‌ها در اختیار شماست.',
-      };
+      const targetCatId = String(scope.categoryId || '');
+      const matchedCategory = categories.find((c) => String(c.id) === targetCatId);
+      const catMatches = allMatches.filter((m) => String(m.categoryId || '') === targetCatId);
+      if (catMatches.length > 0) {
+        matches = catMatches;
+        const matchIdSet = new Set(matches.map((m) => String(m.id)));
+        rounds = allRounds.filter((r) => matchIdSet.has(String(r?.matchId || '')));
+        medals = allMedals.filter((md) => matchIdSet.has(String(md.refMatchId || '')) || String(md.categoryId || '') === targetCatId);
+        demoArchives = allDemoArchives.filter((da) => matchIdSet.has(String(da.siteMatchId || '')));
+        activeScope = {
+          mode: 'category',
+          dataSource,
+          categoryId: targetCatId,
+          categoryName: matchedCategory?.name || catNameById.get(targetCatId) || 'دسته انتخابی',
+          matchesCount: matches.length,
+        };
+      } else {
+        activeScope = {
+          mode: 'category',
+          dataSource,
+          categoryId: targetCatId,
+          categoryName: matchedCategory?.name || 'دسته نامشخص',
+          matchesCount: 0,
+          notice: 'هیچ مسابقه‌ای در این دسته یافت نشد، لذا داده‌های کلی در اختیار شماست.',
+        };
+      }
     }
   } else if (scopeMode === 'match') {
     const targetMatchId = String(scope.matchId || '');
-    const matchedMatch = allMatches.find((m) => String(m.id) === targetMatchId) || allMatches[allMatches.length - 1];
-    if (matchedMatch) {
-      matches = [matchedMatch];
-      rounds = allRounds.filter((r) => String(r?.matchId || '') === String(matchedMatch.id));
-      medals = allMedals.filter((md) => String(md.refMatchId || '') === String(matchedMatch.id));
-      demoArchives = allDemoArchives.filter((da) => String(da.siteMatchId || '') === String(matchedMatch.id));
-      const mIdx = allMatches.findIndex((m) => String(m.id) === String(matchedMatch.id));
+    const matchedPersonal = includePersonal
+      ? (personalMatchesAll.find((pm) => String(pm.id) === targetMatchId) || (dataSource === 'personal' ? personalMatchesAll[personalMatchesAll.length - 1] : null))
+      : null;
+
+    if (matchedPersonal) {
+      matches = [];
+      rounds = [];
+      medals = [];
+      demoArchives = [];
+      scopedPersonalMatches = [matchedPersonal];
+      scopedPersonalArchives = personalArchivesAll.filter((pa) => String(pa.personalMatchId || '') === String(matchedPersonal.id));
       activeScope = {
         mode: 'match',
-        matchId: String(matchedMatch.id),
-        matchNo: mIdx >= 0 ? mIdx + 1 : 1,
-        mapName: clean(matchedMatch.mapName, 40) || 'Unknown',
-        scoreline: `${num(matchedMatch.score1)}:${num(matchedMatch.score2)}`,
-        team1: resolveTeamName(matchedMatch.team1Id, matchedMatch.team1Name),
-        team2: resolveTeamName(matchedMatch.team2Id, matchedMatch.team2Name),
-        winner: matchedMatch.winnerId ? resolveTeamName(matchedMatch.winnerId) : 'مساوی / نامشخص',
-        matchSummary: `بازی #${mIdx + 1}: ${clean(matchedMatch.mapName, 40)} (${num(matchedMatch.score1)}:${num(matchedMatch.score2)})`,
-        hasDemoArchive: demoArchives.length > 0,
+        dataSource,
+        isPersonalMatch: true,
+        matchId: String(matchedPersonal.id),
+        mapName: matchedPersonal.mapName,
+        modeLabel: matchedPersonal.mode,
+        scoreline: `${matchedPersonal.team1Score}:${matchedPersonal.team2Score}`,
+        result: matchedPersonal.result,
+        matchSummary: `بازی شخصی (${matchedPersonal.mode}): ${matchedPersonal.mapName} (${matchedPersonal.team1Score}:${matchedPersonal.team2Score} - ${matchedPersonal.result})`,
+        hasDemoArchive: scopedPersonalArchives.length > 0,
       };
+    } else if (includeGroup) {
+      const matchedMatch = allMatches.find((m) => String(m.id) === targetMatchId) || allMatches[allMatches.length - 1];
+      if (matchedMatch) {
+        matches = [matchedMatch];
+        rounds = allRounds.filter((r) => String(r?.matchId || '') === String(matchedMatch.id));
+        medals = allMedals.filter((md) => String(md.refMatchId || '') === String(matchedMatch.id));
+        demoArchives = allDemoArchives.filter((da) => String(da.siteMatchId || '') === String(matchedMatch.id));
+        scopedPersonalMatches = [];
+        scopedPersonalArchives = [];
+        const mIdx = allMatches.findIndex((m) => String(m.id) === String(matchedMatch.id));
+        activeScope = {
+          mode: 'match',
+          dataSource,
+          isPersonalMatch: false,
+          matchId: String(matchedMatch.id),
+          matchNo: mIdx >= 0 ? mIdx + 1 : 1,
+          mapName: clean(matchedMatch.mapName, 40) || 'Unknown',
+          scoreline: `${num(matchedMatch.score1)}:${num(matchedMatch.score2)}`,
+          team1: resolveTeamName(matchedMatch.team1Id, matchedMatch.team1Name),
+          team2: resolveTeamName(matchedMatch.team2Id, matchedMatch.team2Name),
+          winner: matchedMatch.winnerId ? resolveTeamName(matchedMatch.winnerId) : 'مساوی / نامشخص',
+          matchSummary: `بازی گروهی #${mIdx + 1}: ${clean(matchedMatch.mapName, 40)} (${num(matchedMatch.score1)}:${num(matchedMatch.score2)})`,
+          hasDemoArchive: demoArchives.length > 0,
+        };
+      }
     }
   }
 
@@ -8653,42 +9673,28 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
     recent5: tb.recentResults.slice(-5),
   }));
 
-  return {
-    activeScope,
-    siteStatsTotals: {
-      totalPlayers: players.length,
-      totalMatches: matches.length,
-      matchesIncludedInList: includedMatches.length,
-      totalCategories: categories.length,
-      activeMaps: maps.filter((m) => m.active !== false).map((m) => clean(m.name, 40)),
-      teams: teams.map((t) => clean(t.name, 60)),
-      categories: categories.map((c) => ({
-        id: String(c.id),
-        name: clean(c.name, 80),
-        description: clean(c.description, 160),
-        matchCount: allMatches.filter((m) => String(m.categoryId || '') === String(c.id)).length,
-      })),
-    },
-    teamsOverview,
-    currentPlayer: {
-      playerId: String(authPlayer.id),
-      name: clean(authPlayer.name, 60),
-      username: authPlayer.username || '',
-      career: myCareer,
-      mapBreakdown: Array.from(myMapAgg.values()).map((x) => ({
-        map: x.map,
-        games: x.games,
-        wins: x.wins,
-        kd: Math.round((x.d ? x.k / x.d : x.k) * 100) / 100,
-        assists: x.a,
-        avgRating: x.games ? Math.round((x.ratingSum / x.games) * 10) / 10 : 0,
-      })),
-      matches: myMatches,
-    },
-    playersCareer,
-    matches: includedMatches,
-    medals: compactMedals,
-    demoArchives: demoArchives.map((da) => ({
+  const personalProfile = includePersonal
+    ? computePersonalTacticalProfile(authPlayer, scopedPersonalMatches, '')
+    : null;
+  const maxPersonalInPrompt = scopeMode === 'match' ? 1 : 45;
+  const includedPersonalMatches = scopedPersonalMatches.slice(-maxPersonalInPrompt).map((pm) => ({
+    personalMatchId: pm.id,
+    dateISO: String(pm.date || '').slice(0, 10),
+    dateFa: formatFaDateServer(pm.date),
+    map: pm.mapName,
+    mode: pm.mode,
+    scoreline: `${pm.team1Score}:${pm.team2Score}`,
+    result: pm.result,
+    source: pm.source,
+    stats: pm.stats,
+    rating: pm.score10,
+    notes: pm.notes || '',
+    demoFolder: pm.demoArchive?.folderName || '',
+  }));
+
+  const combinedDemoArchives = [
+    ...demoArchives.map((da) => ({
+      source: 'group',
       folderName: da.folderName,
       siteMatchId: da.siteMatchId || '',
       mapName: da.mapName || '',
@@ -8696,24 +9702,85 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
       contractFormat: da.contractFormat || (da.hasOverview ? 'cs2-ai-v1' : 'legacy-dossier'),
       hasOverview: Boolean(da.matchFileId),
       hasDeep: Boolean(da.rawFileId),
-      createdAt: da.createdAt || '',
     })),
+    ...scopedPersonalArchives.map((pa) => ({
+      source: 'personal',
+      folderName: pa.folderName,
+      siteMatchId: pa.personalMatchId,
+      mapName: pa.mapName,
+      scoreSummary: pa.scoreSummary,
+      contractFormat: pa.contractFormat || 'cs2-ai-v1',
+      hasOverview: Boolean(pa.matchFileId),
+      hasDeep: Boolean(pa.rawFileId),
+    })),
+  ];
+
+  return {
+    dataSource,
+    activeScope,
+    ...(includeGroup ? {
+      siteStatsTotals: {
+        totalPlayers: players.length,
+        totalMatches: matches.length,
+        matchesIncludedInList: includedMatches.length,
+        totalCategories: categories.length,
+        activeMaps: maps.filter((m) => m.active !== false).map((m) => clean(m.name, 40)),
+        teams: teams.map((t) => clean(t.name, 60)),
+        categories: categories.map((c) => ({
+          id: String(c.id),
+          name: clean(c.name, 80),
+          description: clean(c.description, 160),
+          matchCount: allMatches.filter((m) => String(m.categoryId || '') === String(c.id)).length,
+        })),
+      },
+      teamsOverview,
+      currentPlayerGroup: {
+        playerId: String(authPlayer.id),
+        name: clean(authPlayer.name, 60),
+        username: authPlayer.username || '',
+        career: myCareer,
+        mapBreakdown: Array.from(myMapAgg.values()).map((x) => ({
+          map: x.map,
+          games: x.games,
+          wins: x.wins,
+          kd: Math.round((x.d ? x.k / x.d : x.k) * 100) / 100,
+          assists: x.a,
+          avgRating: x.games ? Math.round((x.ratingSum / x.games) * 10) / 10 : 0,
+        })),
+        matches: myMatches,
+      },
+      playersCareer,
+      matches: includedMatches,
+      medals: compactMedals,
+      lobbyState: {
+        draftMode: lobby.mode || '',
+        draftStep: lobby.step || '',
+        draftResultMaps: Array.isArray(lobby.result)
+          ? lobby.result.map((id) => mapNameById.get(String(id)) || id)
+          : [],
+        teamAssignment: lobby.teamAssignment
+          ? {
+              teamA: (lobby.teamAssignment.teamA || []).map(resolvePlayerName),
+              teamB: (lobby.teamAssignment.teamB || []).map(resolvePlayerName),
+              balancePct: lobby.teamAssignment.balancePct || 0,
+              weekLabel: lobby.teamAssignment.weekLabel || '',
+            }
+          : null,
+      },
+    } : {}),
+    ...(includePersonal ? {
+      personalSteamWorkspace: {
+        connectedIndexProvided: personalMatchesAll.length > 0,
+        hasPersonalDriveToken: Boolean(personalOpt?.hasPersonalDriveToken),
+        totalPersonalMatches: scopedPersonalMatches.length,
+        statsSummary: personalProfile?.statsSummary || null,
+        modeBreakdown: personalProfile?.modeBreakdown || [],
+        mapBreakdown: personalProfile?.mapBreakdown || [],
+        matches: includedPersonalMatches,
+      },
+    } : {}),
+    demoArchives: combinedDemoArchives,
     ...(scopedMatchDemoCoaching ? { scopedMatchDemoCoaching } : {}),
-    lobbyState: {
-      draftMode: lobby.mode || '',
-      draftStep: lobby.step || '',
-      draftResultMaps: Array.isArray(lobby.result)
-        ? lobby.result.map((id) => mapNameById.get(String(id)) || id)
-        : [],
-      teamAssignment: lobby.teamAssignment
-        ? {
-            teamA: (lobby.teamAssignment.teamA || []).map(resolvePlayerName),
-            teamB: (lobby.teamAssignment.teamB || []).map(resolvePlayerName),
-            balancePct: lobby.teamAssignment.balancePct || 0,
-            weekLabel: lobby.teamAssignment.weekLabel || '',
-          }
-        : null,
-    },
   };
 }
 
@@ -8769,11 +9836,20 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
     emitStage('init', 'در حال بررسی پرسش و تعیین دامنه منابع...');
 
+    const rawDataSource = clean(req.body?.dataSource || 'group', 16).toLowerCase();
+    const dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+    const personalMatches = dataSource !== 'group' ? sanitizePersonalMatchesInput(req.body?.personalMatches) : [];
+    const personalDriveToken = dataSource !== 'group' && typeof req.body?.personalDriveToken === 'string'
+      ? req.body.personalDriveToken.trim().slice(0, 2048)
+      : '';
+    const personalArchivesList = dataSource !== 'group' ? buildPersonalDemoArchivesList(personalMatches) : [];
+    const reqPersonalJsonCache = new Map(); // Request-scoped only; never persisted or shared
+
     const scope = req.body?.scope && typeof req.body.scope === 'object'
       ? {
           mode: req.body.scope.mode === 'category' ? 'category' : req.body.scope.mode === 'match' ? 'match' : 'all',
           categoryId: clean(req.body.scope.categoryId, 64),
-          matchId: clean(req.body.scope.matchId, 64),
+          matchId: clean(req.body.scope.matchId, 80),
         }
       : { mode: 'all' };
 
@@ -8787,27 +9863,59 @@ app.post('/api/ai/chat', async (req, res, next) => {
       .filter((item) => item.text);
 
     const data = auth.data || (await loadCurrentAppData());
-    const demoArchivesList = await getDemoArchivesList(data).catch(() => []);
+    const groupArchivesList = dataSource !== 'personal' ? await getDemoArchivesList(data).catch(() => []) : [];
+    const allAvailableArchives = [...groupArchivesList, ...personalArchivesList];
 
     let scopedMatchDemoCoaching = null;
     if (scope.mode === 'match' && scope.matchId) {
-      const matchArchive = demoArchivesList.find((da) => String(da.siteMatchId) === String(scope.matchId));
+      const personalMatchArch = dataSource !== 'group'
+        ? personalArchivesList.find((pa) => String(pa.personalMatchId) === String(scope.matchId))
+        : null;
+      const groupMatchArch = dataSource !== 'personal'
+        ? groupArchivesList.find((da) => String(da.siteMatchId) === String(scope.matchId))
+        : null;
+      const matchArchive = personalMatchArch || groupMatchArch;
+
       if (matchArchive?.matchFileId) {
         emitStage('loading_demo', `در حال خواندن و استخراج فایل دمو (${clean(matchArchive.mapName, 40) || 'مسابقه'})...`);
         try {
-          const token = await getServiceAccessToken();
-          const primaryDoc = await downloadDriveJsonFile(token, matchArchive.matchFileId);
-          if (primaryDoc) {
-            const isOv = primaryDoc.contract === 'cs2-ai-overview';
-            const [secondaryDoc, reportDoc] = await Promise.all([
-              isOv && matchArchive.rawFileId ? downloadDriveJsonFile(token, matchArchive.rawFileId).catch(() => null) : Promise.resolve(null),
-              matchArchive.reportFileId ? downloadDriveJsonFile(token, matchArchive.reportFileId).catch(() => null) : Promise.resolve(null),
-            ]);
-            scopedMatchDemoCoaching = {
-              folderName: matchArchive.folderName,
-              fileName: matchArchive.matchFileName,
-              ...queryMatchDossierSection(primaryDoc, { section: 'coaching' }, data.players || [], data.matches || [], secondaryDoc, reportDoc),
-            };
+          if (matchArchive.isPersonal) {
+            if (personalDriveToken) {
+              const primaryDoc = await downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.matchFileId, reqPersonalJsonCache);
+              if (primaryDoc) {
+                const isOv = primaryDoc.contract === 'cs2-ai-overview';
+                const [secondaryDoc, reportDoc] = await Promise.all([
+                  isOv && matchArchive.rawFileId ? downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+                  matchArchive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+                ]);
+                const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc);
+                const pmRow = personalMatches.find((x) => String(x.id) === String(matchArchive.personalMatchId));
+                const focused = resolvePersonalMetricsFromInsights(insights, primaryDoc, auth.player, pmRow, reportDoc);
+                scopedMatchDemoCoaching = {
+                  source: 'personal-drive',
+                  folderName: matchArchive.folderName,
+                  fileName: matchArchive.matchFileName,
+                  ...insights,
+                  ...(focused ? { focused_player_coaching: focused } : {}),
+                };
+              }
+            }
+          } else {
+            const token = await getServiceAccessToken();
+            const primaryDoc = await downloadDriveJsonFile(token, matchArchive.matchFileId);
+            if (primaryDoc) {
+              const isOv = primaryDoc.contract === 'cs2-ai-overview';
+              const [secondaryDoc, reportDoc] = await Promise.all([
+                isOv && matchArchive.rawFileId ? downloadDriveJsonFile(token, matchArchive.rawFileId).catch(() => null) : Promise.resolve(null),
+                matchArchive.reportFileId ? downloadDriveJsonFile(token, matchArchive.reportFileId).catch(() => null) : Promise.resolve(null),
+              ]);
+              scopedMatchDemoCoaching = {
+                source: 'group-drive',
+                folderName: matchArchive.folderName,
+                fileName: matchArchive.matchFileName,
+                ...queryMatchDossierSection(primaryDoc, { section: 'coaching' }, data.players || [], data.matches || [], secondaryDoc, reportDoc),
+              };
+            }
           }
         } catch (demoErr) {
           console.warn('[AIChat] Pre-fetching match demo coaching warning:', demoErr.message);
@@ -8816,30 +9924,48 @@ app.post('/api/ai/chat', async (req, res, next) => {
     }
 
     emitStage('gathering', 'در حال جمع‌آوری و ساختاربندی داده‌های مسابقه...');
-    const contextObj = buildChatbotSiteContext(data, auth.player, demoArchivesList, scope, scopedMatchDemoCoaching);
+    const contextObj = buildChatbotSiteContext(data, auth.player, groupArchivesList, scope, scopedMatchDemoCoaching, {
+      dataSource,
+      personalMatches,
+      personalArchives: personalArchivesList,
+      hasPersonalDriveToken: Boolean(personalDriveToken),
+    });
     const contextJson = JSON.stringify(contextObj);
+
+    const sourceModeDesc = dataSource === 'personal'
+      ? 'فقط بازی‌های شخصی استیم (Google Drive: CS2 Data)'
+      : dataSource === 'both'
+        ? 'ترکیب دو منبع مجزا: مسابقات گروهی ۵v۵ + بازی‌های شخصی استیم (CS2 Data)'
+        : 'فقط مسابقات گروهی ۵v۵ لابی';
 
     let scopeInstruction = '';
     if (scope.mode === 'match' && contextObj.activeScope?.matchSummary) {
       scopeInstruction = [
-        `\n[دامنه فعال: مسابقه مشخص]`,
+        `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: مسابقه مشخص]`,
         `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.matchSummary}» محدود کرده است.`,
         scopedMatchDemoCoaching
           ? `خلاصه کامل مربی‌گری و اطلاعات فایل دمو از پیش استخراج شده و در کلید scopedMatchDemoCoaching موجود است. مستقیماً بر اساس آن تحلیل کنید (نیازی به فراخوانی read_match_overview نیست).`
-          : `برای این مسابقه فایل دمو در آرشیو یافت نشد؛ تحلیل را بر اساس جدول رسمی مسابقه انجام دهید و نبود فایل دمو را بیان کنید.`,
+          : (contextObj.activeScope?.isPersonalMatch && contextObj.activeScope?.hasDemoArchive && !personalDriveToken)
+            ? `این بازی شخصی دارای فایل دمو است، اما توکن اتصال به گوگل درایو شخصی در حال حاضر ارسال نشده؛ ضمن تحلیل آمار index یادآوری کنید کاربر برای خواندن فایل دمو، دکمهٔ اتصال گوگل درایو را بزند.`
+            : `برای این مسابقه فایل دمو در آرشیو یافت نشد؛ تحلیل را بر اساس جدول آمار ثبت‌شده انجام دهید و نبود فایل دمو را بیان کنید.`,
       ].join('\n');
     } else if (scope.mode === 'category' && contextObj.activeScope?.categoryName) {
       scopeInstruction = [
-        `\n[دامنه فعال: دسته/هفته مشخص]`,
-        `کاربر تحلیل را مشخصاً به دسته/هفته «${contextObj.activeScope.categoryName}» محدود کرده است. تمام آمارها و مسابقات موجود در contextJson مربوط به همین دسته هستند.`,
+        `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: دسته/حالت مشخص]`,
+        `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.categoryName}» محدود کرده است. تمام آمارها و مسابقات موجود در contextJson مربوط به همین دامنه هستند.`,
       ].join('\n');
     } else {
-      scopeInstruction = '\n[دامنه فعال: کل اطلاعات سایت و تمام آرشیوهای دمو]';
+      scopeInstruction = `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: کل اطلاعات منبع انتخابی و آرشیوهای دمو مرتبط]`;
     }
 
     const systemInstruction = [
       'شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ CS2 Lobby هستید.',
-      `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}). هر جا از «من»، «خودم»، «آمارم»، «بازی‌هام»، یا «چطور بهتر شم» پرسید، دقیقاً منظور داده‌های currentPlayer همین بازیکن و فایل‌های دموی مرتبط با اوست.`,
+      `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}).`,
+      dataSource === 'personal'
+        ? 'منبع فعال فقط بازی‌های شخصی استیم (`personalSteamWorkspace`) است. روی آمار فردی، مپ‌پول شخصی، مودهای Premier/Competitive/FACEIT و دموهای درایو شخصی متمرکز شوید و آمار لیگ گروهی ۵v۵ نسازید.'
+        : dataSource === 'both'
+          ? 'هر دو منبع `currentPlayerGroup` (لابی ۵v۵) و `personalSteamWorkspace` (استیم شخصی) در اختیار شماست. هرگز آمار و برد/باخت این دو را در هم جمع نبندید؛ اگر کاربر مقایسه خواست یا پاسخ کلی پرسید، این دو کارنامه را کنار هم و با برچسب شفاف تفکیک و مقایسه کنید.'
+          : 'منبع فعال مسابقات گروهی ۵v۵ لابی (`currentPlayerGroup`، `teamsOverview`، `playersCareer` و `medals`) است.',
       scopeInstruction,
       '',
       '۱. هویت مربی‌گری حرفه‌ای (فراتر از آمار خام):',
@@ -8847,16 +9973,16 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '- هر جا بازیکن دربارهٔ «تحلیل بازی»، «نقاط ضعف و قوت»، «علت باخت یا افت»، «پیشنهاد بهبود فردی یا تیمی»، «یوتیلیتی و فلش»، «اپنینگ دوئل»، «ترید و کلچ»، «اکونومی و خریدها» یا «استراتژی پیک و بن مپ» پرسید، پاسخ را در قالب ساختاریافتهٔ زیر (با خط تیره و **تیتر بولد** فارسی، بدون کاراکتر < یا > و بدون ایموجی) ارائه دهید تا مرز میان واقعیت، محاسبه و فرضیه شفاف باشد:',
       '  **مشاهدات قطعی از دمو و سایت:** فقط داده‌های مستقیم دمو/سایت (نسبت برد CT در برابر T با تفکیک واقعی `side_by_team`، اپنینگ کیل/دث، درصد مرگ بدون ترید، فلش به دشمن در برابر هم‌تیمی و خود، تعداد اسموک/فلش/مولوتوف/HE، درصد هد/سینه/شکم در دمیج، عملکرد پیستول/اورتایم، و شناسهٔ دقیق راند/تیک/رویداد مثل `R12 @ tick 48210`).',
       '  **تشخیص تاکتیکی مربی:** محاسبات و الگوی تاکتیکی حاصل از مشاهدات (با تفکیک محاسبهٔ مستند از فرضیهٔ احتمالی — هر توضیح علّی تأییدنشده را صریحاً به عنوان «فرضیهٔ مربی» برچسب بزنید).',
-      '  **برنامهٔ عملی بهبود (فردی و تیمی):** راهکارهای دقیق و قابل اجرا در راند بعدی (تغییر پوزیشن یا ریتم، تمرین پاپ‌فلش و یوتیلیتی، قوانین ترید دو نفره با هم‌تیمی مشخص از سایت، و اولویت وتوی مپ بر اساس teamsOverview).',
+      '  **برنامهٔ عملی بهبود (فردی و تیمی):** راهکارهای دقیق و قابل اجرا در راند بعدی (تغییر پوزیشن یا ریتم، تمرین پاپ‌فلش و یوتیلیتی، قوانین ترید دو نفره، و اولویت مپ بر اساس آمار واقعی).',
       '',
       '۲. درک مفهومی و تطبیق فارسی/انگلیسی:',
       '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
       '- تیم‌ها: فرتنگ (Fartang) و بهاره (Bahare). اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds.',
       '',
-      '۳. دسترسی به فایل‌های دمو (`.overview.json` / `.deep.json` و آرشیوهای قبلی `.match.json`):',
-      '- فهرست دموهای موجود در `demoArchives` آمده است.',
+      '۳. دسترسی به فایل‌های دمو (گروهی یا درایو شخصی `CS2 Data`):',
+      '- فهرست دموهای موجود در `demoArchives` آمده است (با فیلد `source: "group" | "personal"`).',
       '- در صورتی که `scopedMatchDemoCoaching` در contextJson وجود دارد، اطلاعات کلیدی مسابقه از قبل در دسترس است. برای بررسی جزئی‌تر راندها یا اسنپ‌شات‌ها می‌توانید از `read_match_deep` استفاده کنید.',
-      '- ابتدا با `read_match_overview` (معمولاً `section: "coaching"` یا `"overview"`) زمینهٔ کل مسابقه، امتیاز تیم‌ها، `quality` و `coverage` را بررسی کنید.',
+      '- ابتدا با `read_match_overview` (`section: "coaching"` یا `"overview"`) زمینهٔ کل مسابقه، امتیاز تیم‌ها، `quality` و `coverage` را بررسی کنید.',
       '- برای سؤال‌های جزئی دربارهٔ یک راند، رویدادها، تیک‌ها، یوتیلیتی یا اکونومی از `read_match_deep` استفاده کنید.',
       '- قوانین حیاتی مسترپرامپت دمو:',
       '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false`، دو فایل را ترکیب نکنید.',
@@ -8865,7 +9991,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '  (د) جلوگیری از شمارش مضاعف: `key_moment` اشاره به رویداد داخل deep است و کیل جداگانه نیست.',
       '',
       '۴. وفاداری مطلق به منابع و عدم توهم:',
-      '- صرفاً و منحصراً بر اساس داده‌های واقعی سایت (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
+      '- صرفاً و منحصراً بر اساس داده‌های واقعی (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
       '- هرگز دید خط مستقیم، صدای پا یا نیت ذهنی اختراع نکنید.',
       '- اگر پرسش کاملاً گنگ است، `needsClarification` را true بگذارید و گزینه‌های شفاف در `options` ارائه دهید.',
     ].join('\n');
@@ -8875,16 +10001,16 @@ app.post('/api/ai/chat', async (req, res, next) => {
       : `بازیکن (${clean(auth.player.name, 60)}): ${rawMessage}`;
 
     const inputPrompt = [
-      `داده‌های رسمی سایت (آمار تیم‌ها، بازیکنان، مسابقات، مدال‌ها، لابی و فهرست دموهای demoArchives):\n${contextJson}`,
+      `داده‌های رسمی (آمار منتخب منبع ${dataSource} و فهرست دموهای demoArchives):\n${contextJson}`,
       `گفتگو:\n${conversationText}`,
     ].join('\n\n');
 
-    const chatTools = demoArchivesList.length
+    const chatTools = allAvailableArchives.length
       ? [
           {
             type: 'function',
             name: 'list_demo_archives',
-            description: 'List all CS2 demo archive folders available in Google Drive demo-extractor/ (both cs2-ai-overview/deep v1.0.0 and legacy dossier archives).',
+            description: 'List CS2 demo archive folders available for the active source (group 5v5 lobby and/or personal Steam CS2 Data Drive).',
             parameters: {
               type: 'object',
               properties: {},
@@ -8987,13 +10113,25 @@ app.post('/api/ai/chat', async (req, res, next) => {
         ]
       : [];
 
+    const resolveArchiveFromAll = async (folderQuery) => {
+      const q = String(folderQuery || '').trim().toLowerCase();
+      if (!q) return null;
+      const fromPersonal = personalArchivesList.find((x) => x.folderName.toLowerCase() === q || String(x.siteMatchId) === String(folderQuery || '').trim()) ||
+        personalArchivesList.find((x) => x.folderName.toLowerCase().includes(q) || x.mapName.toLowerCase().includes(q));
+      if (fromPersonal) return fromPersonal;
+      if (dataSource !== 'personal') {
+        return resolveDemoArchiveByFolder(data, folderQuery);
+      }
+      return null;
+    };
+
     const executeChatTool = async (call) => {
       const fnName = call?.name;
       const args = call?.arguments && typeof call.arguments === 'object' ? call.arguments : {};
       if (fnName === 'list_demo_archives') {
-        const list = await getDemoArchivesList(data);
         return {
-          archives: list.map((da) => ({
+          archives: allAvailableArchives.map((da) => ({
+            source: da.isPersonal ? 'personal' : 'group',
             folderName: da.folderName,
             siteMatchId: da.siteMatchId,
             mapName: da.mapName,
@@ -9005,16 +10143,41 @@ app.post('/api/ai/chat', async (req, res, next) => {
         };
       }
       if (fnName === 'read_match_overview' || fnName === 'read_match_dossier') {
-        const archive = await resolveDemoArchiveByFolder(data, args.folderName);
+        const archive = await resolveArchiveFromAll(args.folderName);
         if (!archive) {
           return {
             error: `پوشه دمو «${clean(args.folderName, 80)}» یافت نشد.`,
-            available_folders: demoArchivesList.map((a) => a.folderName),
+            available_folders: allAvailableArchives.map((a) => a.folderName),
           };
         }
         if (!archive.matchFileId) {
           return { error: `فایل overview/match در پوشه «${archive.folderName}» موجود نیست.` };
         }
+        if (archive.isPersonal) {
+          if (!personalDriveToken) {
+            return { error: 'برای خواندن فایل دمو از درایو شخصی، کاربر باید ابتدا با دکمهٔ اتصال گوگل درایو متصل شود.' };
+          }
+          const primaryDoc = await downloadPersonalDriveJsonFile(personalDriveToken, archive.matchFileId, reqPersonalJsonCache);
+          const isOv = primaryDoc?.contract === 'cs2-ai-overview';
+          const needDeep = isOv && archive.rawFileId && ['coaching', 'team', 'round', 'player', 'events'].includes(String(args.section || 'overview').toLowerCase());
+          const [secondaryDoc, reportDoc] = await Promise.all([
+            needDeep ? downloadPersonalDriveJsonFile(personalDriveToken, archive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+            archive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+          ]);
+          const qRes = queryMatchDossierSection(primaryDoc, args, [auth.player], [], secondaryDoc, reportDoc);
+          if (String(args.section || '').toLowerCase() === 'coaching' && !qRes.focused_player_coaching) {
+            const pmRow = personalMatches.find((x) => String(x.id) === String(archive.personalMatchId));
+            const resolvedPm = resolvePersonalMetricsFromInsights(qRes, primaryDoc, auth.player, pmRow, reportDoc);
+            if (resolvedPm) qRes.focused_player_coaching = resolvedPm;
+          }
+          return {
+            source: 'personal-drive',
+            folderName: archive.folderName,
+            fileName: archive.matchFileName,
+            ...qRes,
+          };
+        }
+
         const token = await getServiceAccessToken();
         const primaryDoc = await downloadDriveJsonFile(token, archive.matchFileId);
         const isOv = primaryDoc?.contract === 'cs2-ai-overview';
@@ -9024,22 +10187,40 @@ app.post('/api/ai/chat', async (req, res, next) => {
           archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
         ]);
         return {
+          source: 'group-drive',
           folderName: archive.folderName,
           fileName: archive.matchFileName,
           ...queryMatchDossierSection(primaryDoc, args, data.players || [], data.matches || [], secondaryDoc, reportDoc),
         };
       }
       if (fnName === 'read_match_deep' || fnName === 'read_raw_archive') {
-        const archive = await resolveDemoArchiveByFolder(data, args.folderName);
+        const archive = await resolveArchiveFromAll(args.folderName);
         if (!archive) {
           return {
             error: `پوشه دمو «${clean(args.folderName, 80)}» یافت نشد.`,
-            available_folders: demoArchivesList.map((a) => a.folderName),
+            available_folders: allAvailableArchives.map((a) => a.folderName),
           };
         }
         if (!archive.rawFileId) {
           return { error: `فایل deep/raw در پوشه «${archive.folderName}» موجود نیست.` };
         }
+        if (archive.isPersonal) {
+          if (!personalDriveToken) {
+            return { error: 'برای خواندن فایل deep از درایو شخصی، کاربر باید ابتدا با دکمهٔ اتصال گوگل درایو متصل شود.' };
+          }
+          const [secondaryDoc, primaryDoc, reportDoc] = await Promise.all([
+            downloadPersonalDriveJsonFile(personalDriveToken, archive.rawFileId, reqPersonalJsonCache),
+            archive.matchFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.matchFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+            archive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+          ]);
+          return {
+            source: 'personal-drive',
+            folderName: archive.folderName,
+            fileName: archive.rawFileName,
+            ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, [auth.player], [], reportDoc),
+          };
+        }
+
         const token = await getServiceAccessToken();
         const [secondaryDoc, primaryDoc, reportDoc] = await Promise.all([
           downloadDriveJsonFile(token, archive.rawFileId),
@@ -9047,6 +10228,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
           archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
         ]);
         return {
+          source: 'group-drive',
           folderName: archive.folderName,
           fileName: archive.rawFileName,
           ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, data.players || [], data.matches || [], reportDoc),
@@ -9224,6 +10406,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       options,
       playerId: String(auth.player.id),
       playerName: clean(auth.player.name, 60),
+      dataSource,
       scope,
       generatedAt: new Date().toISOString(),
     };

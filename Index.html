@@ -57,18 +57,36 @@ main{padding:16px 0 48px}
 .pw-empty-hero{display:grid;gap:12px;justify-items:start;background:linear-gradient(145deg,#121d26,#0c1218);border:1px solid var(--line);border-radius:12px;padding:22px}
 .pw-skel-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .pw-match-list{display:grid;gap:8px}
-.pw-match-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0b1117;border:1px solid #22303c;border-radius:9px;padding:9px 12px;flex-wrap:wrap;cursor:pointer;transition:border-color .15s,background .15s}
+.pw-match-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0b1117;border:1px solid #22303c;border-radius:9px;padding:9px 12px;flex-wrap:wrap;cursor:pointer;transition:border-color .15s,background .15s;min-width:0;max-width:100%}
 .pw-match-item:hover,.pw-match-item.active{border-color:var(--acid);background:#111d1a}
 .pw-res-tag{display:inline-flex;align-items:center;justify-content:center;min-width:44px;padding:3px 7px;border-radius:6px;font-size:10px;font-weight:800;white-space:nowrap}
 .pw-res-tag.win{color:var(--acid);background:#c8f36b18;border:1px solid #c8f36b44}
 .pw-res-tag.loss{color:#ff9ba2;background:#ff626918;border:1px solid #ff626944}
 .pw-res-tag.tie{color:#cbd5e1;background:#33415533;border:1px solid #47556966}
-.pw-meta-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.pw-pager{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid #1d2833}
+.pw-meta-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pw-pager{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid #1d2833}
 .profile-focus-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #1e2a35}
 .player-steam-box{background:linear-gradient(155deg,#101c22,#0b1117);border:1px solid #2a3e46;border-radius:11px;padding:13px;display:grid;gap:10px;margin-bottom:12px}
+.p-pick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:4px}
+.p-pick-team{background:#0b1218;border:1px solid #233342;border-radius:10px;padding:10px;display:grid;gap:7px}
+.p-pick-team-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;border-bottom:1px solid #1b2834;font-size:11.5px;font-weight:800;color:#dbe7f0}
+.p-pick-list{display:grid;gap:6px}
+.p-pick-row{width:100%;text-align:right;background:#0e1720;border:1px solid #22313f;border-radius:8px;padding:8px 10px;display:grid;gap:5px;color:var(--ink);cursor:pointer;transition:border-color .15s,background .15s,transform .08s}
+.p-pick-row:hover{border-color:#537a2b;background:#111d24}
+.p-pick-row.selected{border-color:var(--acid);background:#122119;box-shadow:0 0 0 1px rgba(200,243,107,.25)}
+.p-pick-row-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.p-pick-name{font-size:12px;font-weight:800;color:#f1f6fa;direction:ltr;unicode-bidi:plaintext}
+.p-pick-tag{font-size:9.5px;padding:2px 7px;border-radius:5px;border:1px solid #355029;background:#c8f36b18;color:var(--acid);font-weight:700}
+.p-pick-stats{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:10.5px;color:#9bb0c2;font-variant-numeric:tabular-nums}
+.p-pick-stats b{color:#e6eef4}
+.p-pick-kpis{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;background:#0b131a;border:1px solid #223444;font-size:10.5px;color:#b8c8d6}
+.p-pick-kpis span{padding:2px 8px;border-radius:6px;background:#111c26;border:1px solid #263949;font-variant-numeric:tabular-nums}
+.p-match-confirm-box{background:#0b1117;border:1px solid #243646;border-radius:11px;padding:13px;display:grid;gap:12px}
+.demo-url-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px dashed #223242}
+.demo-url-row input{flex:1;min-width:220px;direction:ltr;text-align:left;unicode-bidi:plaintext}
+.demo-url-hint{font-size:10.5px;color:var(--muted);line-height:1.6}
 @media(max-width:1100px){.pw-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pw-split{grid-template-columns:1fr}}
-@media(max-width:859px){.wrap{padding:0 12px}.layout{grid-template-columns:1fr}.stack{grid-template-columns:1fr}.maps{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.map{height:108px}.admin-grid{grid-template-columns:1fr}.admin-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;overflow:visible}.admin-nav button{min-height:42px;white-space:normal}.fields{grid-template-columns:1fr}.field.full{grid-column:auto}.masthead-dock{margin:6px 0 0;border-radius:10px}.hero.compact-masthead{min-height:52px;padding:8px 11px;gap:8px}.hero.compact-masthead h1{font-size:15.5px}.masthead-sub{display:none}.masthead-stats{gap:8px;font-size:10px}.masthead-stat-item b{font-size:12.5px}.workspace-bar{padding:6px 8px;gap:6px}.mode-switch{width:100%}.mode-btn{min-height:40px;font-size:11px;padding:5px 8px}.mode-context{width:100%;justify-content:space-between;font-size:10px}.pw-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pw-method-grid{grid-template-columns:1fr}.pw-skel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.seg-tabs{width:100%}.seg-tab{flex:1;justify-content:center;min-height:42px;padding:6px 7px;font-size:10.5px}.selectors{display:grid;grid-template-columns:1fr 1fr;gap:7px}.selectors label{grid-column:1/-1}.selectors select{min-width:0;width:100%;min-height:44px;font-size:14px}.field input,.field select,.field textarea,.tools select,.tools input{font-size:14px;min-height:44px}.actions .btn{min-height:44px}.tip{width:100%;margin:0}.winner{min-height:150px}.foot{display:block}.foot span{display:block;margin:4px 0}}
+@media(max-width:859px){.wrap{padding:0 12px}.layout{grid-template-columns:1fr}.stack{grid-template-columns:1fr}.maps{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.map{height:108px}.admin-grid{grid-template-columns:1fr}.admin-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;overflow:visible}.admin-nav button{min-height:42px;white-space:normal}.fields{grid-template-columns:1fr}.field.full{grid-column:auto}.field input,.field select,.field textarea{min-width:0;max-width:100%}.masthead-dock{margin:6px 0 0;border-radius:10px}.hero.compact-masthead{min-height:52px;padding:8px 11px;gap:8px}.hero.compact-masthead h1{font-size:15.5px}.masthead-sub{display:none}.masthead-stats{gap:8px;font-size:10px}.masthead-stat-item b{font-size:12.5px}.workspace-bar{padding:6px 8px;gap:6px}.mode-switch{width:100%}.mode-btn{min-height:40px;font-size:11px;padding:5px 8px}.mode-context{width:100%;justify-content:space-between;font-size:10px}.pw-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pw-method-grid,.p-pick-grid{grid-template-columns:1fr}.pw-skel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.seg-tabs{width:100%}.seg-tab{flex:1;justify-content:center;min-height:42px;padding:6px 7px;font-size:10.5px}.selectors{display:grid;grid-template-columns:1fr 1fr;gap:7px}.selectors label{grid-column:1/-1}.selectors select{min-width:0;width:100%;min-height:44px;font-size:14px}.field input,.field select,.field textarea,.tools select,.tools input,.demo-url-row input{font-size:14px;min-height:44px}.actions .btn,.demo-url-row .btn{min-height:44px}.demo-url-row{flex-direction:column;align-items:stretch}.demo-url-row input,.demo-url-row .btn{width:100%;min-width:0}.google-signin-btn{min-height:44px;max-width:100%}.pdrive-modal{padding:16px}.pdrive-row{flex-wrap:wrap}.tip{width:100%;margin:0}.winner{min-height:150px}.foot{display:block}.foot span{display:block;margin:4px 0}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
 <style>body{font-family:'Digikala','Vazirmatn',Arial,sans-serif}</style>
@@ -424,7 +442,8 @@ function ensurePersonalWorkspaceLoaded() {
     window.personalDrive?.loadServerSummaryStatus?.().catch(() => {});
   }
   const pd = window.personalDrive?.getState?.();
-  if (pd && !pd.indexData && !pd.loading && !pd.error && (pd.auth?.hasToken || pd.auth?.hasSignedInUser)) {
+  const canTryAutoSync = Boolean(pd?.auth?.hasToken || (pd?.auth?.hasSignedInUser && !pd?.auth?.silentAttempted));
+  if (pd && !pd.indexData && !pd.loading && !pd.error && canTryAutoSync) {
     window.personalDrive.loadMatchesIndex({ forceReload: false, createIfMissing: false }).catch(() => {});
   }
 }
@@ -460,6 +479,8 @@ window.onPersonalDriveStateChange = () => {
   renderMasthead();
   renderWorkspaceModeBar();
   if (PERSONAL_PAGE_SET.has(page)) renderActivePersonalPage();
+  if (selectedPlayerId && profileTab === 'coach' && typeof renderPlayerProfile === 'function') renderPlayerProfile();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof renderAiChatWidget === 'function') renderAiChatWidget();
 };
 
 function go(nextPage) {
@@ -501,7 +522,10 @@ function go(nextPage) {
   else if (nextPage === 'teams') renderTeams();
   else if (nextPage === 'matches') renderMatches();
   else if (nextPage === 'personal-dashboard' && typeof renderPersonalDashboard === 'function') renderPersonalDashboard();
-  else if (nextPage === 'personal-log' && typeof renderPersonalLog === 'function') renderPersonalLog();
+  else if (nextPage === 'personal-log' && typeof renderPersonalLog === 'function') {
+    renderPersonalLog();
+    if (personalLogMethod === 'demo' && typeof syncPersonalCachedDemo === 'function') syncPersonalCachedDemo();
+  }
   else if (nextPage === 'personal-matches' && typeof renderPersonalMatches === 'function') renderPersonalMatches();
   const activeSec = $('#page-' + nextPage);
   if (activeSec) {
@@ -561,6 +585,7 @@ function clearPlayerSession(showMsg = false) {
   const hadSession = Boolean(playerSession.token);
   playerSession = { token: '', player: null };
   _personalBootSyncedUser = '';
+  if (typeof resetPersonalLogStates === 'function') resetPersonalLogStates();
   if (typeof aiChatMessages !== 'undefined') aiChatMessages = [];
   if (typeof aiChatError !== 'undefined') aiChatError = '';
   if (window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
@@ -933,7 +958,7 @@ localStyle.textContent += `
 .demo-folder-row label{display:block;font-size:11px;color:var(--acid);margin-bottom:5px;font-weight:700}
 .demo-chip{font-size:10px;padding:3px 8px;border-radius:6px;background:#101c26;border:1px solid #2a3d4e;color:#c3d2df}
 .demo-chip.acid{border-color:#537a2b;background:#c8f36b14;color:var(--acid)}
-.demo-drive-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:#0c1620;border:1px solid #2a3d4e;font-size:11px}
+.demo-drive-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:#0c1620;border:1px solid #2a3d4e;font-size:11px;min-width:0;max-width:100%}
 .demo-drive-bar.connected{border-color:#537a2b;background:#c8f36b12}
 .demo-drive-bar.needed{border-color:#d18739;background:#f7931a12}
 .google-signin-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:8px 14px;border-radius:8px;border:1px solid #dadce0;background:#fff;color:#1f1f1f;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:background .15s,transform .1s}
@@ -941,19 +966,19 @@ localStyle.textContent += `
 .google-signin-btn:active{transform:translateY(1px)}
 .google-signin-btn:disabled{opacity:.65;cursor:wait}
 .pdrive-modal{width:min(640px,100%);max-height:min(88vh,760px);overflow:auto;display:grid;gap:14px}
-.pdrive-section{background:#0b1117;border:1px solid var(--line);border-radius:11px;padding:13px;display:grid;gap:10px}
-.pdrive-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pdrive-section{background:#0b1117;border:1px solid var(--line);border-radius:11px;padding:13px;display:grid;gap:10px;min-width:0}
+.pdrive-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0}
 .pdrive-section-title{font-size:12px;font-weight:800;color:var(--ink);margin:0}
-.pdrive-status-line{display:flex;align-items:center;gap:8px;font-size:11px;flex-wrap:wrap}
+.pdrive-status-line{display:flex;align-items:center;gap:8px;font-size:11px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
 .pdrive-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:#64748b}
 .pdrive-dot.ok{background:var(--acid);box-shadow:0 0 8px #c8f36b66}
 .pdrive-dot.warn{background:#f59e0b}
 .pdrive-dot.err{background:#ef4444}
 .pdrive-skel{height:38px;border-radius:8px;background:linear-gradient(90deg,#101922 25%,#192531 50%,#101922 75%);background-size:200% 100%;animation:shimmer 1.2s infinite}
 .pdrive-list{display:grid;gap:7px;max-height:240px;overflow:auto}
-.pdrive-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid #1e2a36;border-radius:8px;background:#0f1720;font-size:11px}
+.pdrive-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid #1e2a36;border-radius:8px;background:#0f1720;font-size:11px;min-width:0}
 .pdrive-row:hover{border-color:#2f4050}
-.pdrive-row-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.pdrive-row-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:1;overflow-wrap:anywhere}
 .pdrive-row-tag{font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid #2b3c4b;background:#121d28;color:#cbd5e1;white-space:nowrap}
 .pdrive-row-tag.win{border-color:#446427;color:var(--acid);background:#c8f36b12}
 .pdrive-row-tag.loss{border-color:#693237;color:#ff9da1;background:#ff626912}
@@ -1666,6 +1691,20 @@ main{position:relative}
 .ai-lock-text b{font-size:13px;color:var(--ink)}
 .ai-lock-text span{font-size:11px;color:var(--muted);line-height:1.6}
 .ai-error-box{background:#241417;border:1px solid #7d363d;border-radius:10px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;color:#ffb4b8}
+.ai-coach-source-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#091016;border:1px solid #1f2e3b;border-radius:10px;padding:6px 8px}
+.ai-coach-source-label{font-size:10.5px;color:#9eb2c2;font-weight:700;padding:0 4px}
+.ai-source-tabs{display:flex;gap:3px;background:#090e14;padding:3px;border-radius:8px;border:1px solid #1c2b38}
+.ai-source-tab{flex:1;min-height:27px;padding:3px 9px;font-size:10.5px;font-weight:700;border-radius:6px;border:none;background:transparent;color:#8fa5b8;cursor:pointer;text-align:center;white-space:nowrap;transition:all .14s ease}
+.ai-source-tab:hover{color:var(--ink);background:#131e28}
+.ai-source-tab.active{background:#1c2d20;color:var(--acid);box-shadow:inset 0 0 0 1px #c8f36b44}
+.ai-drive-mini-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#111a24;border:1px dashed #33485a;border-radius:9px;padding:8px 11px;font-size:11px;color:#c3d2de}
+.ai-chat-drive-strip{display:flex;align-items:center;justify-content:space-between;gap:7px;background:#121b25;border:1px dashed #314557;border-radius:7px;padding:5px 8px;font-size:10px;color:#c1d0dc}
+.ai-chat-drive-btn{padding:3px 8px;min-height:24px;border-radius:5px;border:1px solid #c8f36b55;background:#1a291d;color:var(--acid);font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer}
+.ai-chat-drive-btn:hover{background:#233727;border-color:var(--acid)}
+.pw-coach-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:linear-gradient(135deg,#12201a,#0d151d);border:1px solid #c8f36b42;border-radius:12px;padding:12px 15px;margin-bottom:14px}
+.pw-coach-banner-copy{display:grid;gap:3px;min-width:0;flex:1}
+.pw-coach-banner-copy b{font-size:13px;color:var(--ink)}
+.pw-coach-banner-copy span{font-size:11px;color:#b2c3d1}
 .top-actions{flex-wrap:nowrap}
 .top-actions .outline{white-space:nowrap}
 .player-auth-chip{border-color:#c8f36b66!important;color:var(--acid)!important;background:#c8f36b12!important;display:inline-flex;align-items:center;gap:6px;max-width:140px}
@@ -1675,7 +1714,7 @@ main{position:relative}
 .ai-chat-fab.is-dragging{cursor:grabbing;transform:scale(1.08);transition:none!important;box-shadow:0 16px 36px rgba(0,0,0,.78),0 0 28px rgba(200,243,107,.42)}
 .ai-chat-fab svg{width:22px;height:22px;pointer-events:none;flex-shrink:0}
 .ai-fab-label{font-size:9px;font-weight:800;line-height:1;letter-spacing:.08em;color:var(--acid);pointer-events:none;font-family:Inter,system-ui,sans-serif}
-.ai-chat-panel{position:fixed;z-index:63;width:min(440px,calc(100vw - 24px));height:min(600px,calc(100dvh - 48px));background:#0e151d;border:1px solid #304150;border-radius:15px;box-shadow:0 24px 64px rgba(0,0,0,.76);display:flex;flex-direction:column;overflow:hidden}
+.ai-chat-panel{position:fixed;z-index:63;width:min(440px,calc(100vw - 24px));height:min(620px,calc(100dvh - 48px));background:#0e151d;border:1px solid #304150;border-radius:15px;box-shadow:0 24px 64px rgba(0,0,0,.76);display:flex;flex-direction:column;overflow:hidden}
 .ai-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;background:linear-gradient(135deg,#15212b,#0f171f);border-bottom:1px solid #263542}
 .ai-chat-head-info{min-width:0;display:grid;gap:2px}
 .ai-chat-head-info b{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1761,6 +1800,11 @@ main{position:relative}
   .ai-chat-starter{min-height:44px}
   .ai-chat-form textarea,.ai-chat-login-box input{font-size:16px}
   .ai-chat-form .btn,.ai-chat-login-box .btn{min-height:44px}
+  .ai-coach-source-bar{flex-direction:column;align-items:stretch}
+  .ai-source-tabs{width:100%;flex-wrap:wrap}
+  .ai-source-tab{min-height:36px;white-space:normal;line-height:1.35;padding:5px 8px}
+  .ai-scope-tabs{flex-wrap:wrap}
+  .ai-scope-tab{min-height:32px;white-space:normal;line-height:1.3}
   .acc-summary-strip{grid-template-columns:1fr}
   .player-session-actions .btn{min-height:40px}
 }
@@ -2912,6 +2956,11 @@ function matchForm() {
             <label class="btn" style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">انتخاب فایل دمو (.dem / .bz2)<input id="demoFileInput" type="file" accept=".dem,.bz2,.dem.bz2" style="display:none" onchange="handleDemoFileSelect(this.files);this.value=''"></label>
           </div>
         </div>
+        <div class="demo-url-row">
+          <input id="demoUrlInput" type="url" dir="ltr" value="${esc(demoState.urlInput || '')}" placeholder="http://replay185.valve.net/730/....dem.bz2" oninput="demoState.urlInput=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();handleDemoUrlSubmit();}">
+          <button type="button" class="btn gray" onclick="handleDemoUrlSubmit()">دریافت و پردازش از لینک استیم</button>
+        </div>
+        <div class="demo-url-hint">یا لینک مستقیم دانلود دمو از استیم (<span class="entity-name-ltr">replay*.valve.net / .dem.bz2</span>) را بالا بچسبانید تا سرور خودش دانلود و استخراج کند.</div>
         <div id="demoPreviewHost">${renderDemoPreview()}</div>
       </div>
     </div>
@@ -5824,7 +5873,7 @@ async function syncCachedDemoWithServer() {
 }
 
 function getDemoPipelineStages(isCompressed) {
-  const list = [{ key: 'uploading', label: 'آپلود فایل' }];
+  const list = [{ key: 'uploading', label: 'دریافت فایل' }];
   if (isCompressed) list.push({ key: 'decompressing', label: 'استخراج .bz2' });
   list.push(
     { key: 'decoding', label: 'دیکدینگ دمو' },
@@ -5835,7 +5884,7 @@ function getDemoPipelineStages(isCompressed) {
 }
 
 function demoStageLabel(stage, isCompressed) {
-  if (stage === 'uploading') return '۱. آپلود فایل دمو به سرور';
+  if (stage === 'uploading') return '۱. دریافت و آماده‌سازی فایل دمو روی سرور';
   if (stage === 'decompressing') return '۲. استخراج فایل .dem از آرشیو .bz2';
   if (stage === 'decoding') return isCompressed ? '۳. دیکدینگ دمو توسط demo-extractor' : '۲. دیکدینگ دمو توسط demo-extractor';
   if (stage === 'generating') return isCompressed ? '۴. تولید فایل‌های overview و deep' : '۳. تولید فایل‌های overview و deep';
@@ -5958,18 +6007,25 @@ async function getDemoStatus(jobId, authOpts = null) {
 
 async function pollDemoUntilReady(activeJobId, initialStatusRes = null, authOpts = null) {
   const onProgress = typeof authOpts?.onProgress === 'function' ? authOpts.onProgress : null;
+  const onStatus = typeof authOpts?.onStatus === 'function' ? authOpts.onStatus : null;
   const shouldAbort = typeof authOpts?.shouldAbort === 'function'
     ? authOpts.shouldAbort
     : () => (demoState.jobId !== activeJobId || demoState.status === 'idle');
   let statusRes = initialStatusRes || await getDemoStatus(activeJobId, authOpts);
-  if (statusRes?.progress) {
-    if (onProgress) {
-      onProgress(statusRes.progress);
-    } else {
-      applyDemoProgressSnapshot(statusRes.progress);
-      refreshDemoPreview();
+  const applyStatus = (res) => {
+    if (!res) return;
+    if (onStatus) onStatus(res);
+    else if (Number(res.fileSize || 0) > 0) demoState.fileSize = Number(res.fileSize);
+    if (res.progress) {
+      if (onProgress) {
+        onProgress(res.progress);
+      } else {
+        applyDemoProgressSnapshot(res.progress);
+        refreshDemoPreview();
+      }
     }
-  }
+  };
+  applyStatus(statusRes);
   let consecutiveFailures = 0;
   while (statusRes && statusRes.status === 'processing') {
     await new Promise(r => setTimeout(r, 1000));
@@ -5978,14 +6034,7 @@ async function pollDemoUntilReady(activeJobId, initialStatusRes = null, authOpts
       statusRes = await getDemoStatus(activeJobId, authOpts);
       consecutiveFailures = 0;
       if (shouldAbort()) return null;
-      if (statusRes?.progress) {
-        if (onProgress) {
-          onProgress(statusRes.progress);
-        } else {
-          applyDemoProgressSnapshot(statusRes.progress);
-          refreshDemoPreview();
-        }
-      }
+      applyStatus(statusRes);
     } catch (pollErr) {
       if (pollErr?.httpStatus && pollErr.httpStatus >= 400 && pollErr.httpStatus < 500 && pollErr.httpStatus !== 408 && pollErr.httpStatus !== 429) {
         throw pollErr;
@@ -6227,6 +6276,118 @@ async function handleDemoFileSelect(fileList) {
       status: 'error',
       fileName: file.name,
       error: err?.message || 'خطا در پردازش فایل دمو',
+    };
+    refreshDemoPreview();
+    toast(demoState.error, true);
+  }
+}
+
+function validateClientDemoUrl(rawUrl) {
+  const val = String(rawUrl || '').trim();
+  if (!val) throw Error('لطفاً لینک دانلود فایل دمو استیم را وارد کنید.');
+  let parsed;
+  try {
+    parsed = new URL(val);
+  } catch {
+    throw Error('لینک واردشده معتبر نیست؛ لطفاً لینک کامل http یا https را وارد کنید.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw Error('فقط لینک‌های http و https پشتیبانی می‌شوند.');
+  }
+  if (!/\.(?:dem|bz2)$/i.test(parsed.pathname || '')) {
+    throw Error('لینک دمو باید به فایل .dem یا .dem.bz2 ختم شود.');
+  }
+  return parsed.toString();
+}
+
+async function handleDemoUrlSubmit(rawUrl) {
+  const urlInput = $('#demoUrlInput');
+  const candidate = rawUrl !== undefined ? rawUrl : (urlInput ? urlInput.value : demoState.urlInput || '');
+  let cleanUrl = '';
+  try {
+    cleanUrl = validateClientDemoUrl(candidate);
+  } catch (err) {
+    return toast(err.message, true);
+  }
+  if (!adminPin) {
+    return toast('ابتدا وارد پنل ادمین شوید.', true);
+  }
+  if (demoState.status === 'uploading' || demoState.status === 'processing') {
+    return toast('در حال حاضر یک فایل دمو در حال پردازش است.', true);
+  }
+  if (demoState.jobId) {
+    await postDemoJson('/api/demo/discard', { pin: adminPin, jobId: demoState.jobId }).catch(() => {});
+  }
+
+  const guessName = cleanUrl.split('?')[0].split('/').pop() || 'steam_match.dem.bz2';
+  const isCompressed = /\.bz2$/i.test(guessName);
+  demoState = {
+    ...createEmptyDemoState(),
+    urlInput: cleanUrl,
+    status: 'processing',
+    fileName: guessName,
+    fileSize: 0,
+    isCompressed,
+    stage: 'uploading',
+    stagePct: 0,
+    overallPct: 0,
+    stageDetail: 'در حال ارسال لینک به سرور برای دانلود مستقیم دمو از استیم...',
+  };
+  refreshDemoPreview();
+
+  let activeJobId = '';
+  try {
+    const startRes = await postDemoJson('/api/demo/from-url', {
+      pin: adminPin,
+      url: cleanUrl,
+    });
+    activeJobId = startRes.jobId;
+    if (demoState.status === 'idle') return;
+    demoState.jobId = activeJobId;
+    demoState.isCompressed = Boolean(startRes.isCompressed);
+    if (startRes.sourceFileName) demoState.fileName = startRes.sourceFileName;
+    if (startRes.progress) applyDemoProgressSnapshot(startRes.progress);
+    refreshDemoPreview();
+
+    const statusRes = await pollDemoUntilReady(activeJobId, startRes);
+    if (!statusRes || demoState.jobId !== activeJobId || demoState.status === 'idle') return;
+
+    const extractRes = statusRes?.preview;
+    if (!extractRes) {
+      throw Error('نتیجه استخراج فایل دمو دریافت نشد.');
+    }
+
+    const matchMap = buildDemoMatchMapFromPreview(extractRes);
+    demoState = {
+      ...demoState,
+      status: 'ready',
+      stage: 'ready',
+      stagePct: 100,
+      overallPct: 100,
+      fileSize: Number(statusRes.fileSize || demoState.fileSize || 0),
+      folderName: extractRes.defaultFolderName || 'CS2 Match',
+      swapSides: false,
+      data: extractRes,
+      error: '',
+      matchMap,
+      formDraft: null,
+    };
+    applyExtractedDemo({ silentToast: true, noScroll: true });
+    saveDemoCache();
+    refreshDemoPreview();
+    toast('دمو مستقیم از لینک استیم دانلود و پردازش شد و جدول مسابقه تکمیل گردید.');
+  } catch (err) {
+    if (demoState.status === 'idle') return;
+    if (activeJobId && err?.terminalDemoError) {
+      postDemoJson('/api/demo/discard', { pin: adminPin, jobId: activeJobId }).catch(() => {});
+    }
+    clearDemoCache();
+    demoState = {
+      ...createEmptyDemoState(),
+      urlInput: cleanUrl,
+      status: 'error',
+      fileName: guessName,
+      error: err?.message || 'خطا در دریافت یا پردازش لینک دمو',
     };
     refreshDemoPreview();
     toast(demoState.error, true);
@@ -6531,7 +6692,7 @@ function renderDemoPreview() {
     }).join('');
     return `<div class="demo-progress-panel">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px">
-        <span>فایل: <b class="entity-name-ltr">${esc(demoState.fileName)}</b> (${esc(fmtBytesShort(demoState.fileSize))})</span>
+        <span>فایل: <b class="entity-name-ltr">${esc(demoState.fileName)}</b> (${esc(demoState.fileSize > 0 ? fmtBytesShort(demoState.fileSize) : 'در حال دریافت...')})</span>
         <div style="display:flex;align-items:center;gap:8px">
           <b class="tnum" style="color:var(--acid)">پیشرفت کل: ${demoState.overallPct}%</b>
           <button type="button" class="ocr-btn-mini danger" onclick="discardDemoImport()">لغو پردازش</button>
@@ -6623,7 +6784,9 @@ function refreshDemoPreview() {
 }
 
 document.addEventListener('paste', event => {
-  if (page !== 'admin' || adminTab !== 'match') return;
+  const isAdminOcr = page === 'admin' && adminTab === 'match';
+  const isPersonalOcr = page === 'personal-log' && personalLogMethod === 'ocr' && Boolean(playerSession.token) && !playerSession.player?.mustChangePassword;
+  if (!isAdminOcr && !isPersonalOcr) return;
   const items = Array.from(event.clipboardData?.items || []);
   const imgFiles = items
     .filter(it => it.type?.startsWith('image/'))
@@ -6631,7 +6794,11 @@ document.addEventListener('paste', event => {
     .filter(Boolean);
   if (imgFiles.length) {
     event.preventDefault();
-    handleScoreboardFiles(imgFiles);
+    if (isPersonalOcr && typeof handlePersonalScoreboardFiles === 'function') {
+      handlePersonalScoreboardFiles(imgFiles);
+    } else {
+      handleScoreboardFiles(imgFiles);
+    }
   }
 });
 
@@ -6943,13 +7110,63 @@ Promise.all([windowLoadedPromise, initialDataPromise]).then(() => {
   requestAnimationFrame(hideSiteLoader);
 });
 
-// === AI Tactical Player Coach (Gated by Player Auth) ===
+// === AI Tactical Player Coach (Dual-Mode: Group / Personal / Both) ===
 const aiAnalysisCache = {};
 const aiAnalysisLoading = {};
 const aiAnalysisError = {};
+let aiCoachDataSource = 'group'; // 'group' | 'personal' | 'both'
 
-function aiAnalysisKey(playerId, categoryId = '', mapId = '') {
-  return `${playerId || ''}:${categoryId || ''}:${mapId || ''}`;
+function getPersonalAiPayload() {
+  const pd = window.personalDrive?.getState?.() || { auth: {}, matches: [] };
+  const auth = pd.auth || {};
+  const tok = typeof window.getGoogleDriveAccessToken === 'function' ? (window.getGoogleDriveAccessToken() || '') : '';
+  return {
+    personalMatches: Array.isArray(pd.matches) ? pd.matches : [],
+    personalDriveToken: tok,
+    hasToken: Boolean(tok && auth.hasToken),
+    hasSignedInUser: Boolean(auth.hasSignedInUser),
+    connecting: Boolean(auth.connecting),
+    indexExists: Boolean(pd.indexExists),
+    loading: Boolean(pd.loading),
+    email: auth.email || '',
+  };
+}
+
+async function connectDriveForAiPanel() {
+  if (typeof window.connectPersonalDrive !== 'function') return;
+  const ok = await window.connectPersonalDrive(false);
+  if (ok && playerSession.token && !playerSession.player?.mustChangePassword) {
+    await window.personalDrive?.loadMatchesIndex?.({ forceReload: true, createIfMissing: false }).catch(() => {});
+  }
+  if (selectedPlayerId && profileTab === 'coach') renderPlayerProfile();
+  if (aiChatOpen) renderAiChatWidget();
+}
+
+function aiAnalysisKey(playerId, categoryId = '', mapId = '', dataSource = 'group') {
+  return `${playerId || ''}:${categoryId || ''}:${mapId || ''}:${dataSource || 'group'}`;
+}
+
+function setPlayerCoachDataSource(src, playerId) {
+  aiCoachDataSource = ['group', 'personal', 'both'].includes(src) ? src : 'group';
+  if (aiCoachDataSource !== 'group') {
+    ensurePersonalWorkspaceLoaded();
+  }
+  renderPlayerProfile();
+}
+
+function openMyPersonalCoach() {
+  if (!playerSession.token || !playerSession.player) {
+    openPlayerLoginModal(() => openMyPersonalCoach());
+    return;
+  }
+  if (playerSession.player.mustChangePassword) {
+    openChangePasswordModal({ forced: true, onSuccess: () => openMyPersonalCoach() });
+    return;
+  }
+  aiCoachDataSource = 'personal';
+  profileTab = 'coach';
+  go('players');
+  openPlayer(playerSession.player.id, true);
 }
 
 function openPlayerCoach(playerId) {
@@ -6958,15 +7175,25 @@ function openPlayerCoach(playerId) {
     renderPlayerProfile();
     return;
   }
-  const key = aiAnalysisKey(playerId, selectedPlayerFilters.categoryId, selectedPlayerFilters.mapId);
+  const isOwn = Boolean(playerSession.player && String(playerId) === String(playerSession.player.id));
+  const effSource = isOwn ? aiCoachDataSource : 'group';
+  if (effSource !== 'group') {
+    ensurePersonalWorkspaceLoaded();
+  }
+  const key = aiAnalysisKey(playerId, selectedPlayerFilters.categoryId, selectedPlayerFilters.mapId, effSource);
   if (!aiAnalysisCache[key] && !aiAnalysisLoading[key]) {
-    requestPlayerAiAnalysis(playerId, false);
-    return;
+    const pInfo = getPersonalAiPayload();
+    const mapFilterName = selectedPlayerFilters.mapId ? mapName(selectedPlayerFilters.mapId) : '';
+    const pMatches = mapFilterName ? pInfo.personalMatches.filter(m => String(m.mapName || '').toLowerCase() === mapFilterName.toLowerCase()) : pInfo.personalMatches;
+    if (effSource === 'group' || (effSource === 'personal' && pMatches.length > 0) || effSource === 'both') {
+      requestPlayerAiAnalysis(playerId, false);
+      return;
+    }
   }
   renderPlayerProfile();
 }
 
-function requestPlayerAiAnalysis(playerId, force = false) {
+async function requestPlayerAiAnalysis(playerId, force = false) {
   if (!playerSession.token) {
     openPlayerLoginModal(() => requestPlayerAiAnalysis(playerId, force));
     return;
@@ -6975,19 +7202,42 @@ function requestPlayerAiAnalysis(playerId, force = false) {
     openChangePasswordModal({ forced: true, onSuccess: () => requestPlayerAiAnalysis(playerId, force) });
     return;
   }
-  const categoryId = selectedPlayerFilters.categoryId || '';
+  const isOwn = Boolean(playerSession.player && String(playerId) === String(playerSession.player.id));
+  const dataSource = isOwn ? aiCoachDataSource : 'group';
+  const categoryId = dataSource === 'personal' ? '' : (selectedPlayerFilters.categoryId || '');
   const mapId = selectedPlayerFilters.mapId || '';
-  const key = aiAnalysisKey(playerId, categoryId, mapId);
+  const key = aiAnalysisKey(playerId, categoryId, mapId, dataSource);
   if (aiAnalysisLoading[key]) return;
   if (!force && aiAnalysisCache[key]) {
     renderPlayerProfile();
     return;
   }
+
   aiAnalysisLoading[key] = true;
   aiAnalysisError[key] = '';
   renderPlayerProfile();
 
-  rpc('aiPlayerAnalysis', { playerId, categoryId, mapId, force })
+  if (dataSource !== 'group') {
+    const authSt = window.getPersonalDriveAuthState?.();
+    if (authSt?.hasSignedInUser && !authSt.hasToken && !authSt.silentAttempted && typeof window.tryRefreshPersonalDriveTokenSilent === 'function') {
+      await window.tryRefreshPersonalDriveTokenSilent(authSt.email || '').catch(() => false);
+    }
+  }
+
+  const pInfo = dataSource !== 'group' ? getPersonalAiPayload() : null;
+  const body = {
+    playerId,
+    categoryId,
+    mapId,
+    dataSource,
+    force,
+    ...(dataSource !== 'group' && pInfo ? {
+      personalMatches: pInfo.personalMatches,
+      ...(pInfo.personalDriveToken ? { personalDriveToken: pInfo.personalDriveToken } : {}),
+    } : {}),
+  };
+
+  rpc('aiPlayerAnalysis', body)
     .then(res => {
       aiAnalysisCache[key] = res;
       aiAnalysisError[key] = '';
@@ -7004,15 +7254,28 @@ function requestPlayerAiAnalysis(playerId, force = false) {
 }
 
 function renderPlayerAiCoachPanel(player, agg) {
-  const key = aiAnalysisKey(player.id, selectedPlayerFilters.categoryId, selectedPlayerFilters.mapId);
+  const isOwnProfile = Boolean(playerSession.player && String(player.id) === String(playerSession.player.id));
+  const effSource = isOwnProfile ? aiCoachDataSource : 'group';
+  const catFilter = effSource === 'personal' ? '' : (selectedPlayerFilters.categoryId || '');
+  const key = aiAnalysisKey(player.id, catFilter, selectedPlayerFilters.mapId, effSource);
   const loading = Boolean(aiAnalysisLoading[key]);
   const error = aiAnalysisError[key] || '';
   const cached = aiAnalysisCache[key] || null;
-  const catLabel = selectedPlayerFilters.categoryId === '__none__'
-    ? 'بازی‌های بدون دسته'
-    : (selectedPlayerFilters.categoryId ? categoryName(selectedPlayerFilters.categoryId) : 'همه دسته‌ها');
-  const mapLabel = selectedPlayerFilters.mapId ? mapName(selectedPlayerFilters.mapId) : 'همه مپ‌ها';
-  const scopeText = `${catLabel} · ${mapLabel}`;
+
+  const pInfo = isOwnProfile ? getPersonalAiPayload() : { personalMatches: [], hasToken: false, loading: false };
+  const mapFilterName = selectedPlayerFilters.mapId ? mapName(selectedPlayerFilters.mapId) : '';
+  const filteredPersonalMatches = mapFilterName
+    ? pInfo.personalMatches.filter(m => String(m.mapName || '').toLowerCase() === mapFilterName.toLowerCase())
+    : pInfo.personalMatches;
+
+  const catLabel = effSource === 'personal'
+    ? 'استیم شخصی (CS2 Data)'
+    : (selectedPlayerFilters.categoryId === '__none__'
+        ? 'بازی‌های بدون دسته'
+        : (selectedPlayerFilters.categoryId ? categoryName(selectedPlayerFilters.categoryId) : 'همه دسته‌ها'));
+  const mapLabel = mapFilterName ? mapFilterName : 'همه مپ‌ها';
+  const sourceLabel = effSource === 'personal' ? 'شخصی استیم' : effSource === 'both' ? 'گروهی + شخصی' : 'گروهی ۵v۵';
+  const scopeText = `${sourceLabel} · ${catLabel} · ${mapLabel}`;
 
   if (!playerSession.token) {
     return `<div class="ai-lock-card">
@@ -7034,50 +7297,91 @@ function renderPlayerAiCoachPanel(player, agg) {
     </div>`;
   }
 
-  if (!agg.games) {
-    return `<div class="ai-coach-card">
+  const sourceSelectorHtml = isOwnProfile ? `<div class="ai-coach-source-bar">
+    <span class="ai-coach-source-label">منبع تحلیل مربی:</span>
+    <div class="ai-source-tabs" role="tablist" aria-label="انتخاب منبع تحلیل هوش مصنوعی">
+      <button type="button" class="ai-source-tab ${effSource === 'group' ? 'active' : ''}" onclick="setPlayerCoachDataSource('group', '${esc(player.id)}')">مسابقات گروهی ۵v۵ (${agg.games})</button>
+      <button type="button" class="ai-source-tab ${effSource === 'personal' ? 'active' : ''}" onclick="setPlayerCoachDataSource('personal', '${esc(player.id)}')">بازی‌های شخصی استیم (${filteredPersonalMatches.length})</button>
+      <button type="button" class="ai-source-tab ${effSource === 'both' ? 'active' : ''}" onclick="setPlayerCoachDataSource('both', '${esc(player.id)}')">ترکیب هر دو</button>
+    </div>
+  </div>` : '';
+
+  const drivePromptHtml = (effSource !== 'group' && !pInfo.hasToken)
+    ? `<div class="ai-drive-mini-bar">
+        <span>${pInfo.loading ? 'در حال همگام‌سازی گوگل درایو شخصی (CS2 Data)...' : 'برای تحلیل بازی‌های شخصی استیم و دموهای درایو خودتان، گوگل درایو (CS2 Data) را متصل کنید.'}</span>
+        <button type="button" class="btn gray" ${pInfo.connecting ? 'disabled' : ''} onclick="connectDriveForAiPanel()">${pInfo.connecting ? 'در حال اتصال...' : 'اتصال به گوگل درایو'}</button>
+      </div>`
+    : (effSource !== 'group' && pInfo.loading)
+      ? `<div class="ai-drive-mini-bar"><span>در حال بارگذاری فایل matches-index.json از پوشهٔ CS2 Data...</span></div>`
+      : '';
+
+  const hasGamesForSource = effSource === 'group'
+    ? agg.games > 0
+    : effSource === 'personal'
+      ? filteredPersonalMatches.length > 0
+      : (agg.games > 0 || filteredPersonalMatches.length > 0);
+
+  if (!hasGamesForSource) {
+    const emptyMsg = effSource === 'personal'
+      ? (pInfo.hasToken ? 'هیچ بازی شخصی استیم (متناظر با فیلتر فعلی) در پوشهٔ CS2 Data یافت نشد.' : 'ابتدا گوگل درایو شخصی را متصل کنید یا یک بازی استیم ثبت نمایید.')
+      : 'برای دریافت تحلیل تاکتیکی و پیشنهاد نقش تیمی، حداقل یک بازی در این فیلتر ثبت شده باشد.';
+    return `<section class="ai-coach-card">
       <div class="ai-coach-head">
         <div class="ai-coach-title"><h3>تحلیل مربی تاکتیکی CS2</h3><span class="ai-scope-tag">${esc(scopeText)}</span></div>
       </div>
-      <div class="muted" style="margin:0">برای دریافت تحلیل تاکتیکی و پیشنهاد نقش تیمی، حداقل یک بازی در این فیلتر برای بازیکن ثبت شده باشد.</div>
-    </div>`;
+      ${sourceSelectorHtml}
+      ${drivePromptHtml}
+      <div class="muted" style="margin:0">${esc(emptyMsg)}</div>
+    </section>`;
   }
 
   if (loading) {
-    return `<div class="ai-coach-card" aria-busy="true">
+    return `<section class="ai-coach-card" aria-busy="true">
       <div class="ai-coach-head">
         <div class="ai-coach-title"><h3>تحلیل مربی تاکتیکی CS2</h3><span class="ai-scope-tag">${esc(scopeText)}</span></div>
-        <span class="muted tnum" style="margin:0">در حال تحلیل سریع آمار بازیکن...</span>
+        <span class="muted tnum" style="margin:0">${effSource !== 'group' ? 'در حال خواندن درایو شخصی و تحلیل مربی...' : 'در حال تحلیل سریع آمار بازیکن...'}</span>
       </div>
+      ${sourceSelectorHtml}
       <div class="ai-skel-wrap">
         <div class="ai-skel" style="width:62%;height:20px"></div>
         <div class="ai-skel" style="width:94%"></div>
         <div class="ai-skel" style="width:82%"></div>
         <div class="ai-skel" style="width:70%"></div>
       </div>
-    </div>`;
+    </section>`;
   }
 
   if (error) {
-    return `<div class="ai-coach-card">
+    return `<section class="ai-coach-card">
       <div class="ai-coach-head">
         <div class="ai-coach-title"><h3>تحلیل مربی تاکتیکی CS2</h3><span class="ai-scope-tag">${esc(scopeText)}</span></div>
       </div>
+      ${sourceSelectorHtml}
+      ${drivePromptHtml}
       <div class="ai-error-box">
         <span>${esc(error)}</span>
         <button type="button" class="btn gray" onclick="requestPlayerAiAnalysis('${esc(player.id)}', true)">تلاش مجدد</button>
       </div>
-    </div>`;
+    </section>`;
   }
 
   if (!cached) {
-    return `<div class="ai-cta-strip">
-      <div style="display:grid;gap:4px">
-        <b style="font-size:13px;color:var(--ink)">تحلیل هوشمند عملکرد و پیشنهاد نقش در تیم ۵v۵</b>
-        <span class="muted" style="margin:0">مقایسه عددی K/D، ADR، یوتیلیتی و هدشات ${esc(player.name)} با میانگین لابی (${esc(scopeText)})</span>
+    const ctaTitle = effSource === 'personal'
+      ? 'تحلیل حرفه‌ای کارنامه و دموهای شخصی استیم'
+      : effSource === 'both'
+        ? 'مقایسه و تحلیل ترکیبی مسابقات گروهی ۵v۵ و استیم شخصی'
+        : 'تحلیل هوشمند عملکرد و پیشنهاد نقش در تیم ۵v۵';
+    return `<section class="ai-coach-card">
+      ${sourceSelectorHtml}
+      ${drivePromptHtml}
+      <div class="ai-cta-strip" style="border:none;padding:4px 2px;background:transparent">
+        <div style="display:grid;gap:4px">
+          <b style="font-size:13px;color:var(--ink)">${ctaTitle}</b>
+          <span class="muted" style="margin:0">تحلیل K/D، ADR، یوتیلیتی، هدشات و دموهای ${esc(player.name)} (${esc(scopeText)})</span>
+        </div>
+        <button type="button" class="btn" onclick="requestPlayerAiAnalysis('${esc(player.id)}', false)">دریافت تحلیل تاکتیکی مربی</button>
       </div>
-      <button type="button" class="btn" onclick="openPlayerCoach('${esc(player.id)}')">دریافت تحلیل تاکتیکی مربی</button>
-    </div>`;
+    </section>`;
   }
 
   const an = cached.analysis || {};
@@ -7094,11 +7398,13 @@ function renderPlayerAiCoachPanel(player, agg) {
       </div>
       <button type="button" class="btn gray" onclick="requestPlayerAiAnalysis('${esc(player.id)}', true)">تحلیل مجدد</button>
     </div>
+    ${sourceSelectorHtml}
+    ${drivePromptHtml}
 
     <div class="ai-role-banner">
       <div class="ai-role-top">
         <div style="min-width:0;flex:1">
-          <div style="font-size:10px;color:var(--muted)">نقش اصلی پیشنهادی در ترکیب ۵v۵</div>
+          <div style="font-size:10px;color:var(--muted)">${effSource === 'personal' ? 'نقش اصلی پیشنهادی در استیم / Premier' : 'نقش اصلی پیشنهادی در ترکیب'}</div>
           <div class="ai-role-primary">${esc(an.primaryRole || '—')}</div>
           <div class="ai-role-secondary">نقش دوم / جایگزین: <strong style="color:var(--ink)">${esc(an.secondaryRole || '—')}</strong> · سبک بازی: <strong style="color:var(--acid)">${esc(an.playstyleTitle || '—')}</strong></div>
         </div>
@@ -7112,7 +7418,7 @@ function renderPlayerAiCoachPanel(player, agg) {
 
     <div class="ai-coach-grid">
       <div class="ai-coach-box">
-        <h4>مقایسه آماری با لابی و دمو</h4>
+        <h4>مقایسه آماری و دمو</h4>
         ${listHtml(an.statisticalBenchmarks)}
       </div>
       <div class="ai-coach-box good-box">
@@ -7135,13 +7441,14 @@ function renderPlayerAiCoachPanel(player, agg) {
   </section>`;
 }
 
-// === Floating Draggable AI Chatbot ===
+// === Floating Draggable AI Chatbot (Dual-Mode) ===
 const AI_CHAT_FAB_POS_KEY = 'cs2_ai_fab_pos';
 let aiChatOpen = false;
 let aiChatLoading = false;
 let aiChatError = '';
 let aiChatMessages = [];
 let aiChatLastFailedInput = '';
+let aiChatDataSource = 'group'; // 'group' | 'personal' | 'both'
 let aiChatScopeMode = 'all'; // 'all' | 'category' | 'match'
 let aiChatScopeCategoryId = '';
 let aiChatScopeMatchId = '';
@@ -7149,14 +7456,46 @@ let aiChatStageText = '';
 let aiChatStageTimer = null;
 
 function ensureAiChatScopeDefaults() {
+  const pInfo = getPersonalAiPayload();
+  if (aiChatDataSource === 'personal') {
+    const pModes = Array.from(new Set(pInfo.personalMatches.map(m => String(m.mode || 'premier'))));
+    if (aiChatScopeCategoryId && !pModes.includes(aiChatScopeCategoryId)) {
+      aiChatScopeCategoryId = pModes[0] || '';
+    } else if (!aiChatScopeCategoryId && pModes.length > 0) {
+      aiChatScopeCategoryId = pModes[0];
+    }
+    const pIds = new Set(pInfo.personalMatches.map(m => String(m.id)));
+    if (!aiChatScopeMatchId || !pIds.has(String(aiChatScopeMatchId))) {
+      aiChatScopeMatchId = pInfo.personalMatches.length > 0 ? String(pInfo.personalMatches[0].id) : '';
+    }
+    return;
+  }
+
   const cats = Array.isArray(db.categories) ? db.categories : [];
-  if (!aiChatScopeCategoryId && cats.length > 0) {
+  const catIds = new Set(cats.map(c => String(c.id)));
+  if ((!aiChatScopeCategoryId || !catIds.has(String(aiChatScopeCategoryId))) && cats.length > 0) {
     aiChatScopeCategoryId = String(cats[0].id);
   }
   const allM = Array.isArray(db.matches) ? db.matches : [];
-  if (!aiChatScopeMatchId && allM.length > 0) {
-    aiChatScopeMatchId = String(allM[allM.length - 1].id);
+  const groupIds = new Set(allM.map(m => String(m.id)));
+  const personalIds = new Set(pInfo.personalMatches.map(m => String(m.id)));
+  const validMatch = aiChatScopeMatchId && (groupIds.has(String(aiChatScopeMatchId)) || (aiChatDataSource === 'both' && personalIds.has(String(aiChatScopeMatchId))));
+  if (!validMatch) {
+    if (allM.length > 0) aiChatScopeMatchId = String(allM[allM.length - 1].id);
+    else if (aiChatDataSource === 'both' && pInfo.personalMatches.length > 0) aiChatScopeMatchId = String(pInfo.personalMatches[0].id);
+    else aiChatScopeMatchId = '';
   }
+}
+
+function setAiChatDataSource(src) {
+  aiChatDataSource = ['group', 'personal', 'both'].includes(src) ? src : 'group';
+  if (aiChatDataSource !== 'group') {
+    ensurePersonalWorkspaceLoaded();
+  }
+  aiChatScopeCategoryId = '';
+  aiChatScopeMatchId = '';
+  ensureAiChatScopeDefaults();
+  renderAiChatWidget();
 }
 
 function setAiChatScopeMode(mode) {
@@ -7229,7 +7568,7 @@ function computeDesktopPanelStyle() {
   if (window.innerWidth <= 640) return '';
   const fab = clampAiFabPos(aiChatFabPos);
   const panelW = Math.min(440, window.innerWidth - 24);
-  const panelH = Math.min(600, window.innerHeight - 48);
+  const panelH = Math.min(620, window.innerHeight - 48);
   let left = fab.x;
   if (left + panelW > window.innerWidth - 12) left = window.innerWidth - panelW - 12;
   if (left < 12) left = 12;
@@ -7239,7 +7578,17 @@ function computeDesktopPanelStyle() {
   return `left:${Math.round(left)}px;top:${Math.round(top)}px;`;
 }
 
-function openFloatingAiChat() {
+function openFloatingAiChat(forceSource = '') {
+  if (['group', 'personal', 'both'].includes(forceSource)) {
+    aiChatDataSource = forceSource;
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = '';
+  } else if (aiChatMessages.length === 0 && typeof workspaceMode !== 'undefined' && workspaceMode === 'personal') {
+    aiChatDataSource = 'personal';
+  }
+  if (aiChatDataSource !== 'group') {
+    ensurePersonalWorkspaceLoaded();
+  }
   aiChatOpen = true;
   renderAiChatWidget();
   setTimeout(() => {
@@ -7275,11 +7624,23 @@ async function submitChatInlineLogin(event) {
   if (btn) btn.disabled = true;
   if (errEl) errEl.textContent = '';
   try {
+    const prevPlayerId = String(playerSession.player?.id || '');
     const res = await rpc('playerLogin', { username, password });
+    const nextPlayerId = String(res.player?.id || '');
+    if (prevPlayerId && prevPlayerId !== nextPlayerId && typeof window.disconnectPersonalDrive === 'function') {
+      void window.disconnectPersonalDrive({ silent: true });
+    }
+    if (window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
+      window.personalDrive.resetCache();
+    }
+    _personalBootSyncedUser = '';
     playerSession = { token: res.token, player: res.player };
     aiChatMessages = [];
     aiChatError = '';
     renderPlayerAuthSlot();
+    renderMasthead();
+    renderWorkspaceModeBar();
+    renderNavigation();
     renderAiChatWidget();
     if (selectedPlayerId) renderPlayerProfile();
     if (res.player?.mustChangePassword) {
@@ -7287,12 +7648,14 @@ async function submitChatInlineLogin(event) {
       openChangePasswordModal({
         forced: true,
         onSuccess: () => {
+          ensurePersonalWorkspaceLoaded();
           renderAiChatWidget();
           setTimeout(() => $('#aiChatInput')?.focus(), 40);
         }
       });
       return;
     }
+    ensurePersonalWorkspaceLoaded();
     toast(`خوش آمدید ${res.player?.name || ''}!`);
     setTimeout(() => $('#aiChatInput')?.focus(), 40);
   } catch (err) {
@@ -7426,6 +7789,13 @@ async function sendAiChatMessage(presetText = '') {
   }, 350);
 
   try {
+    if (aiChatDataSource !== 'group') {
+      const authSt = window.getPersonalDriveAuthState?.();
+      if (authSt?.hasSignedInUser && !authSt.hasToken && !authSt.silentAttempted && typeof window.tryRefreshPersonalDriveTokenSilent === 'function') {
+        await window.tryRefreshPersonalDriveTokenSilent(authSt.email || '').catch(() => false);
+      }
+    }
+    const pInfo = aiChatDataSource !== 'group' ? getPersonalAiPayload() : null;
     const response = await fetch('/api/ai/chat', {
       method: 'POST',
       headers: {
@@ -7436,6 +7806,11 @@ async function sendAiChatMessage(presetText = '') {
       body: JSON.stringify({
         message: text,
         history: historySnapshot,
+        dataSource: aiChatDataSource,
+        ...(aiChatDataSource !== 'group' && pInfo ? {
+          personalMatches: pInfo.personalMatches,
+          ...(pInfo.personalDriveToken ? { personalDriveToken: pInfo.personalDriveToken } : {}),
+        } : {}),
         scope: {
           mode: aiChatScopeMode,
           categoryId: aiChatScopeCategoryId,
@@ -7452,6 +7827,9 @@ async function sendAiChatMessage(presetText = '') {
       } catch {
         const txt = await response.text().catch(() => '');
         errPayload = { error: txt || `خطای سرور (${response.status})` };
+      }
+      if (response.status === 401 && typeof clearPlayerSession === 'function') {
+        clearPlayerSession(false);
       }
       throw new Error(errPayload.error || 'خطا در ارتباط با سرور.');
     }
@@ -7619,47 +7997,98 @@ function renderAiChatWidget() {
     ? `متصل به حساب ${playerSession.player.name}`
     : 'ورود بازیکن برای گفتگو با مربی';
 
+  const pInfo = isLogged ? getPersonalAiPayload() : { personalMatches: [], hasToken: false, connecting: false, loading: false };
+
   let scopeBarHtml = '';
   if (isLogged && !playerSession.player?.mustChangePassword) {
     let subbarHtml = '';
     if (aiChatScopeMode === 'category') {
-      const cats = Array.isArray(db.categories) ? db.categories : [];
-      const optsHtml = cats.map(c => {
-        const count = (db.matches || []).filter(m => String(m.categoryId || '') === String(c.id)).length;
-        const sel = String(c.id) === String(aiChatScopeCategoryId) ? 'selected' : '';
-        return `<option value="${esc(c.id)}" ${sel}>${esc(c.name)} (${count} بازی)</option>`;
-      }).join('');
-      subbarHtml = `<div class="ai-scope-subbar">
-        <label for="aiScopeCategorySelect" class="ai-scope-label">دسته / هفته:</label>
-        <select id="aiScopeCategorySelect" class="ai-scope-select" onchange="setAiChatScopeCategory(this.value)">${optsHtml || '<option value="">بدون دسته</option>'}</select>
-      </div>`;
+      if (aiChatDataSource === 'personal') {
+        const modesList = Array.from(new Set(pInfo.personalMatches.map(m => String(m.mode || 'premier'))));
+        const optsHtml = modesList.map(md => {
+          const count = pInfo.personalMatches.filter(m => String(m.mode || 'premier') === md).length;
+          const sel = md === String(aiChatScopeCategoryId) ? 'selected' : '';
+          return `<option value="${esc(md)}" ${sel}>${esc(personalModeLabel(md))} (${count} بازی)</option>`;
+        }).join('');
+        subbarHtml = `<div class="ai-scope-subbar">
+          <label for="aiScopeCategorySelect" class="ai-scope-label">حالت بازی:</label>
+          <select id="aiScopeCategorySelect" class="ai-scope-select" onchange="setAiChatScopeCategory(this.value)">${optsHtml || '<option value="">بدون بازی</option>'}</select>
+        </div>`;
+      } else {
+        const cats = Array.isArray(db.categories) ? db.categories : [];
+        const optsHtml = cats.map(c => {
+          const count = (db.matches || []).filter(m => String(m.categoryId || '') === String(c.id)).length;
+          const sel = String(c.id) === String(aiChatScopeCategoryId) ? 'selected' : '';
+          return `<option value="${esc(c.id)}" ${sel}>${esc(c.name)} (${count} بازی)</option>`;
+        }).join('');
+        subbarHtml = `<div class="ai-scope-subbar">
+          <label for="aiScopeCategorySelect" class="ai-scope-label">دسته / هفته:</label>
+          <select id="aiScopeCategorySelect" class="ai-scope-select" onchange="setAiChatScopeCategory(this.value)">${optsHtml || '<option value="">بدون دسته</option>'}</select>
+        </div>`;
+      }
     } else if (aiChatScopeMode === 'match') {
-      const allM = Array.isArray(db.matches) ? db.matches : [];
-      const optsHtml = [...allM].reverse().map((m, revIdx) => {
-        const matchNo = allM.length - revIdx;
-        const map = clean(m.mapName, 30) || 'Unknown';
-        const score = `${num(m.score1)}:${num(m.score2)}`;
-        const t1 = teamName(m.team1Id, m.team1Name);
-        const t2 = teamName(m.team2Id, m.team2Name);
-        const hasDemo = Boolean(demoArchiveForMatch(m.id));
-        const label = `بازی #${matchNo}: ${map} (${score}) - ${t1} vs ${t2}${hasDemo ? ' [دارای دمو]' : ''}`;
-        const sel = String(m.id) === String(aiChatScopeMatchId) ? 'selected' : '';
-        return `<option value="${esc(m.id)}" ${sel}>${esc(label)}</option>`;
+      const renderGroupOpts = () => {
+        const allM = Array.isArray(db.matches) ? db.matches : [];
+        return [...allM].reverse().map((m, revIdx) => {
+          const matchNo = allM.length - revIdx;
+          const map = clean(m.mapName, 30) || 'Unknown';
+          const score = `${num(m.score1)}:${num(m.score2)}`;
+          const t1 = teamName(m.team1Id, m.team1Name);
+          const t2 = teamName(m.team2Id, m.team2Name);
+          const hasDemo = Boolean(demoArchiveForMatch(m.id));
+          const label = `بازی #${matchNo}: ${map} (${score}) - ${t1} vs ${t2}${hasDemo ? ' [دارای دمو]' : ''}`;
+          const sel = String(m.id) === String(aiChatScopeMatchId) ? 'selected' : '';
+          return `<option value="${esc(m.id)}" ${sel}>${esc(label)}</option>`;
+        }).join('');
+      };
+      const renderPersonalOpts = () => pInfo.personalMatches.map(pm => {
+        const hasDemo = Boolean(pm.demoArchive?.overviewFileId);
+        const label = `${pm.mapName} (${pm.team1Score}:${pm.team2Score} ${pm.result === 'W' ? 'برد' : pm.result === 'L' ? 'باخت' : 'مساوی'}) · ${personalModeLabel(pm.mode)}${hasDemo ? ' [دمو JSON]' : ''}`;
+        const sel = String(pm.id) === String(aiChatScopeMatchId) ? 'selected' : '';
+        return `<option value="${esc(pm.id)}" ${sel}>${esc(label)}</option>`;
       }).join('');
+
+      let matchOptsHtml = '';
+      if (aiChatDataSource === 'personal') {
+        matchOptsHtml = renderPersonalOpts() || '<option value="">بدون بازی شخصی</option>';
+      } else if (aiChatDataSource === 'both') {
+        const pOpts = renderPersonalOpts();
+        const gOpts = renderGroupOpts();
+        matchOptsHtml = `${pOpts ? `<optgroup label="بازی‌های شخصی استیم (CS2 Data)">${pOpts}</optgroup>` : ''}${gOpts ? `<optgroup label="مسابقات گروهی ۵v۵">${gOpts}</optgroup>` : ''}` || '<option value="">بدون مسابقه</option>';
+      } else {
+        matchOptsHtml = renderGroupOpts() || '<option value="">بدون مسابقه</option>';
+      }
+
       subbarHtml = `<div class="ai-scope-subbar">
         <label for="aiScopeMatchSelect" class="ai-scope-label">بازی مد نظر:</label>
-        <select id="aiScopeMatchSelect" class="ai-scope-select" onchange="setAiChatScopeMatch(this.value)">${optsHtml || '<option value="">بدون مسابقه</option>'}</select>
+        <select id="aiScopeMatchSelect" class="ai-scope-select" onchange="setAiChatScopeMatch(this.value)">${matchOptsHtml}</select>
       </div>`;
     } else {
-      subbarHtml = `<div class="ai-scope-subbar all">
-        <span class="ai-scope-hint">منبع: تمام ${(db.matches || []).length} مسابقه ثبت‌شده، آمار کلی بازیکنان و آرشیوهای دمو</span>
-      </div>`;
+      const hintText = aiChatDataSource === 'personal'
+        ? `منبع: ${pInfo.personalMatches.length} بازی شخصی استیم در CS2 Data`
+        : aiChatDataSource === 'both'
+          ? `منبع: ${(db.matches || []).length} بازی گروهی + ${pInfo.personalMatches.length} بازی شخصی استیم`
+          : `منبع: تمام ${(db.matches || []).length} مسابقه ثبت‌شده، آمار بازیکنان و دموها`;
+      subbarHtml = `<div class="ai-scope-subbar all"><span class="ai-scope-hint">${esc(hintText)}</span></div>`;
     }
 
+    const driveStripHtml = (aiChatDataSource !== 'group' && !pInfo.hasToken)
+      ? `<div class="ai-chat-drive-strip">
+          <span>${pInfo.loading ? 'در حال خواندن CS2 Data...' : 'برای تحلیل دموهای شخصی، گوگل درایو را متصل کنید'}</span>
+          <button type="button" class="ai-chat-drive-btn" ${pInfo.connecting ? 'disabled' : ''} onclick="connectDriveForAiPanel()">${pInfo.connecting ? '...' : 'اتصال درایو شخصی'}</button>
+        </div>`
+      : '';
+
     scopeBarHtml = `<div class="ai-chat-scope-bar">
+      <div class="ai-source-tabs" role="tablist" aria-label="انتخاب منبع اطلاعات چت‌بات">
+        <button type="button" class="ai-source-tab ${aiChatDataSource === 'group' ? 'active' : ''}" onclick="setAiChatDataSource('group')">گروهی ۵v۵</button>
+        <button type="button" class="ai-source-tab ${aiChatDataSource === 'personal' ? 'active' : ''}" onclick="setAiChatDataSource('personal')">شخصی استیم</button>
+        <button type="button" class="ai-source-tab ${aiChatDataSource === 'both' ? 'active' : ''}" onclick="setAiChatDataSource('both')">هر دو</button>
+      </div>
+      ${driveStripHtml}
       <div class="ai-scope-tabs" role="tablist" aria-label="دامنه منابع هوش مصنوعی">
         <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'all' ? 'active' : ''}" onclick="setAiChatScopeMode('all')">کل اطلاعات</button>
-        <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'category' ? 'active' : ''}" onclick="setAiChatScopeMode('category')">دسته / هفته</button>
+        <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'category' ? 'active' : ''}" onclick="setAiChatScopeMode('category')">${aiChatDataSource === 'personal' ? 'حالت بازی' : 'دسته / هفته'}</button>
         <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'match' ? 'active' : ''}" onclick="setAiChatScopeMode('match')">یک بازی مشخص</button>
       </div>
       ${subbarHtml}
@@ -7713,7 +8142,24 @@ function renderAiChatWidget() {
         }).join('');
 
         let startersHtml = '';
-        if (aiChatScopeMode === 'match') {
+        if (aiChatDataSource === 'personal') {
+          if (aiChatScopeMode === 'match') {
+            startersHtml = `
+              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در این بازی شخصی نقاط ضعف من (اپنینگ، ترید، فلش، یوتیلیتی و راندهای باخته) چه بود؟')">تحلیل دقیق اشتباهات و نقاط ضعف من در این بازی شخصی</button>
+              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد من در ساید CT در برابر T و دقت شلیک و یوتیلیتی‌ام در این بازی چطور بود؟')">بررسی تفکیک CT و T، دقت شلیک و یوتیلیتی در این بازی</button>
+            `;
+          } else {
+            startersHtml = `
+              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس بازی‌های شخصی استیم و دموهای درایو، بزرگ‌ترین نقاط ضعف من چیست و چه تمرینی انجام دهم؟')">تحلیل نقاط ضعف من در بازی‌های شخصی استیم و برنامه تمرین</button>
+              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بهترین و ضعیف‌ترین مپ‌های من در بازی‌های استیم کدامند و چطور نرخ برد را بالا ببرم؟')">بررسی مپ‌پول شخصی استیم و پیشنهاد بهبود نرخ برد</button>
+            `;
+          }
+        } else if (aiChatDataSource === 'both') {
+          startersHtml = `
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد من در بازی‌های گروهی ۵v۵ در مقایسه با بازی‌های شخصی استیم چه تفاوتی دارد و کجا بهتر بازی می‌کنم؟')">مقایسه عملکرد من در لابی ۵v۵ با بازی‌های شخصی استیم</button>
+            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('با ترکیب دموها و آمار هر دو منبع، بزرگ‌ترین ایراد فنی و تاکتیکی من چیست؟')">تشخیص نقاط ضعف مشترک من در هر دو حالت بازی</button>
+          `;
+        } else if (aiChatScopeMode === 'match') {
           startersHtml = `
             <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در این مسابقه نقاط ضعف من (اپنینگ، ترید، فلش، یوتیلیتی و راندهای باخته) چی بود و چه اشتباهی کردم؟')">تحلیل عملکرد، اشتباهات و نقاط ضعف من در این مسابقه</button>
             <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد تیمی ما در CT و T، تریدهای دونفره و فلش هم‌تیمی در این بازی چطور بود؟')">بررسی تاکتیکی تیم در این بازی (CT در برابر T، یوتیلیتی و ترید)</button>
@@ -7737,13 +8183,13 @@ function renderAiChatWidget() {
           : aiChatScopeMode === 'match'
             ? 'سؤالت را دربارهٔ این مسابقه یا راندهای آن بپرس...'
             : aiChatScopeMode === 'category'
-              ? 'سؤالت را دربارهٔ این دسته/هفته بپرس...'
+              ? (aiChatDataSource === 'personal' ? 'سؤالت را دربارهٔ این حالت بازی بپرس...' : 'سؤالت را دربارهٔ این دسته/هفته بپرس...')
               : 'سؤالت را دربارهٔ دمو، تاکتیک تیم یا بهبود بازیت بپرس...';
 
         return `<div class="ai-chat-body">
         <div class="ai-chat-msgs" id="aiChatMsgs">
           ${aiChatMessages.length === 0 ? `<div class="ai-chat-empty">
-            <div class="ai-chat-empty-note">مربی حرفه‌ای CS2 پاسخ‌ها را فقط بر اساس فایل‌های دمو و آمار واقعی سایت می‌دهد (بدون حدس یا آمار ساختگی). می‌توانید از نوار بالای صفحه، دامنه منابع را روی «کل اطلاعات»، «دسته/هفته» یا «یک بازی مشخص» قرار دهید.</div>
+            <div class="ai-chat-empty-note">مربی حرفه‌ای CS2 پاسخ‌ها را فقط بر اساس دموها و آمار واقعی منبع انتخابی می‌دهد. از نوار بالا می‌توانید بین «گروهی ۵v۵»، «شخصی استیم» و «هر دو» جابه‌جا شوید.</div>
             <div class="ai-chat-starters">
               ${startersHtml}
             </div>
@@ -7825,6 +8271,9 @@ const personalDrive = (() => {
     summaryUpdatedAt: '',
     serverSummary: null,
   };
+  let rootFolderPromise = null;
+  let loadIndexPromise = null;
+  let summaryStatusPromise = null;
 
   function driveQueryEscape(val) {
     return String(val || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -7849,6 +8298,9 @@ const personalDrive = (() => {
   }
 
   function resetCache() {
+    rootFolderPromise = null;
+    loadIndexPromise = null;
+    summaryStatusPromise = null;
     state.rootFolderId = '';
     state.indexFileId = '';
     state.indexExists = false;
@@ -7896,7 +8348,8 @@ const personalDrive = (() => {
       throw err;
     }
     const activePlayerId = String(playerSession.player.id || '');
-    if (driveAuthState.accessToken && driveAuthState.playerId !== activePlayerId) {
+    const authSt0 = typeof window.getPersonalDriveAuthState === 'function' ? window.getPersonalDriveAuthState() : null;
+    if (authSt0?.playerId && authSt0.playerId !== activePlayerId) {
       window.clearPersonalDriveSession?.();
       if (window.personalDrive?.resetCache) window.personalDrive.resetCache();
     }
@@ -8039,11 +8492,11 @@ const personalDrive = (() => {
     return res.json();
   }
 
-  async function driveResumableUpload({ metadata = {}, blob, contentType = 'application/json', onProgress = null }) {
+  async function driveResumableUpload({ metadata = {}, blob, contentType = 'application/json', onProgress = null }, _retried = false) {
     const tok = await resolveDriveToken({ interactive: false });
     const totalSize = Number(blob?.size || 0);
     if (!totalSize) {
-      return driveMultipartUpload({ metadata, blobOrText: blob, contentType });
+      return driveMultipartUpload({ metadata, blobOrText: blob, contentType }, _retried);
     }
     const initRes = await fetch(`${DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,size,modifiedTime,parents,trashed`, {
       method: 'POST',
@@ -8057,6 +8510,12 @@ const personalDrive = (() => {
     });
     if (initRes.status === 401) {
       if (typeof window.clearGoogleDriveToken === 'function') window.clearGoogleDriveToken();
+      if (!_retried && typeof window.tryRefreshPersonalDriveTokenSilent === 'function') {
+        const ok = await window.tryRefreshPersonalDriveTokenSilent().catch(() => false);
+        if (ok && window.getGoogleDriveAccessToken?.()) {
+          return driveResumableUpload({ metadata, blob, contentType, onProgress }, true);
+        }
+      }
       const err = Error('نشست گوگل درایو منقضی شده است؛ لطفاً دوباره متصل شوید.');
       err.code = 'DRIVE_AUTH_REQUIRED';
       err.httpStatus = 401;
@@ -8073,14 +8532,31 @@ const personalDrive = (() => {
     while (offset < totalSize) {
       const end = Math.min(totalSize, offset + CHUNK_SIZE);
       const chunk = blob.slice(offset, end);
-      const putRes = await fetch(uploadUri, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': contentType,
-          'Content-Range': `bytes ${offset}-${end - 1}/${totalSize}`,
-        },
-        body: chunk,
-      });
+      let putRes = null;
+      let lastChunkErr = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          putRes = await fetch(uploadUri, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': contentType,
+              'Content-Range': `bytes ${offset}-${end - 1}/${totalSize}`,
+            },
+            body: chunk,
+          });
+          if (putRes.status < 500) break;
+          lastChunkErr = null;
+        } catch (netErr) {
+          lastChunkErr = netErr;
+          putRes = null;
+        }
+        if (attempt < 2) {
+          await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
+        }
+      }
+      if (!putRes) {
+        throw lastChunkErr || Error('خطای موقت شبکه هنگام آپلود به گوگل درایو.');
+      }
       if (putRes.status === 308) {
         const rangeHdr = putRes.headers.get('Range') || '';
         const m = rangeHdr.match(/bytes=0-(\d+)/i);
@@ -8100,39 +8576,52 @@ const personalDrive = (() => {
     throw Error('آپلود فایل به گوگل درایو ناقص ماند.');
   }
 
-  async function driveSmartUpload({ fileId = '', metadata = {}, blobOrText, contentType = 'application/json', onProgress = null }) {
-    const blob = blobOrText instanceof Blob
-      ? blobOrText
-      : new Blob([typeof blobOrText === 'string' ? blobOrText : JSON.stringify(blobOrText)], { type: contentType });
-    if (!fileId && blob.size >= CHUNK_SIZE) {
-      return driveResumableUpload({ metadata, blob, contentType, onProgress });
+  async function driveSmartUpload({ fileId = '', metadata = {}, blobOrText, blob = null, contentType = 'application/json', onProgress = null }) {
+    const rawContent = blobOrText !== undefined ? blobOrText : blob;
+    const resolvedBlob = rawContent instanceof Blob
+      ? rawContent
+      : new Blob([typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent)], { type: contentType });
+    if (!fileId && resolvedBlob.size >= CHUNK_SIZE) {
+      return driveResumableUpload({ metadata, blob: resolvedBlob, contentType, onProgress });
     }
-    const out = await driveMultipartUpload({ fileId, metadata, blobOrText: blob, contentType });
+    const out = await driveMultipartUpload({ fileId, metadata, blobOrText: resolvedBlob, contentType });
     if (onProgress) onProgress(100);
     return out;
   }
 
   async function ensureCs2DataRootFolder(forceVerify = false) {
     if (state.rootFolderId && !forceVerify) return state.rootFolderId;
-    const q = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-    const list = await driveFetch(`/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=createdTime%20asc&pageSize=10&fields=files(id,name,modifiedTime)`);
-    const existing = Array.isArray(list?.files) ? list.files[0] : null;
-    if (existing?.id) {
-      state.rootFolderId = existing.id;
-      return existing.id;
+    if (rootFolderPromise) {
+      const id = await rootFolderPromise;
+      if (!forceVerify || state.rootFolderId === id) return id;
     }
-    const created = await driveFetch('/files?fields=id,name,modifiedTime', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: ROOT_FOLDER_NAME,
-        mimeType: 'application/vnd.google-apps.folder',
-        parents: ['root'],
-      }),
-    });
-    if (!created?.id) throw Error('ساخت پوشه CS2 Data در گوگل درایو ناموفق بود.');
-    state.rootFolderId = created.id;
-    return created.id;
+    const run = (async () => {
+      const q = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+      const list = await driveFetch(`/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=createdTime%20asc&pageSize=10&fields=files(id,name,modifiedTime)`);
+      const existing = Array.isArray(list?.files) ? list.files[0] : null;
+      if (existing?.id) {
+        state.rootFolderId = existing.id;
+        return existing.id;
+      }
+      const created = await driveFetch('/files?fields=id,name,modifiedTime', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: ROOT_FOLDER_NAME,
+          mimeType: 'application/vnd.google-apps.folder',
+          parents: ['root'],
+        }),
+      });
+      if (!created?.id) throw Error('ساخت پوشه CS2 Data در گوگل درایو ناموفق بود.');
+      state.rootFolderId = created.id;
+      return created.id;
+    })();
+    rootFolderPromise = run;
+    try {
+      return await run;
+    } finally {
+      if (rootFolderPromise === run) rootFolderPromise = null;
+    }
   }
 
   async function resolveUniqueSubfolderName(rootId, desiredName) {
@@ -8265,76 +8754,97 @@ const personalDrive = (() => {
     if (!forceReload && state.indexData && state.rootFolderId && (!createIfMissing || state.indexFileId)) {
       return { status: 'ready', indexExists: state.indexExists, folderId: state.rootFolderId, indexFileId: state.indexFileId, index: state.indexData, matches: state.indexData.matches };
     }
-    state.loading = true;
-    state.error = '';
-    state.errorCode = '';
-    notifyUi();
-    try {
-      const tok = await resolveDriveToken({ interactive: false }).catch(e => {
-        if (e?.code === 'DRIVE_AUTH_REQUIRED') return '';
-        throw e;
-      });
-      if (!tok) {
-        state.loading = false;
-        notifyUi();
-        return { status: 'needs_auth', indexExists: false, folderId: '', indexFileId: '', index: null, matches: [] };
+    if (loadIndexPromise) {
+      const prior = loadIndexPromise;
+      const priorRes = await prior.promise;
+      if (!forceReload && (!createIfMissing || state.indexFileId || priorRes?.status === 'needs_auth')) {
+        return priorRes;
       }
+      if (forceReload && prior.forceReload && (!createIfMissing || state.indexFileId || priorRes?.status === 'needs_auth')) {
+        return priorRes;
+      }
+    }
 
-      const rootId = await ensureCs2DataRootFolder(forceReload);
-      const q = `'${driveQueryEscape(rootId)}' in parents and name = '${driveQueryEscape(INDEX_FILE_NAME)}' and trashed = false`;
-      let list;
+    const work = (async () => {
+      state.loading = true;
+      state.error = '';
+      state.errorCode = '';
+      notifyUi();
       try {
-        list = await driveFetch(`/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,name,modifiedTime)`);
-      } catch (err) {
-        if (Number(err?.httpStatus) === 404) {
-          state.rootFolderId = '';
-          const freshRoot = await ensureCs2DataRootFolder(true);
-          const q2 = `'${driveQueryEscape(freshRoot)}' in parents and name = '${driveQueryEscape(INDEX_FILE_NAME)}' and trashed = false`;
-          list = await driveFetch(`/files?q=${encodeURIComponent(q2)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,name,modifiedTime)`);
-        } else {
-          throw err;
-        }
-      }
-
-      const found = Array.isArray(list?.files) ? list.files[0] : null;
-      if (!found?.id) {
-        const emptyIdx = createEmptyIndexObj();
-        if (createIfMissing) {
-          const saved = await saveMatchesIndex(emptyIdx);
+        const tok = await resolveDriveToken({ interactive: false }).catch(e => {
+          if (e?.code === 'DRIVE_AUTH_REQUIRED') return '';
+          throw e;
+        });
+        if (!tok) {
           state.loading = false;
           notifyUi();
-          return { status: 'ready', indexExists: true, created: true, folderId: state.rootFolderId, indexFileId: state.indexFileId, index: saved, matches: saved.matches };
+          return { status: 'needs_auth', indexExists: false, folderId: '', indexFileId: '', index: null, matches: [] };
         }
-        state.indexFileId = '';
-        state.indexExists = false;
-        state.indexData = emptyIdx;
+
+        const rootId = await ensureCs2DataRootFolder(forceReload);
+        const q = `'${driveQueryEscape(rootId)}' in parents and name = '${driveQueryEscape(INDEX_FILE_NAME)}' and trashed = false`;
+        let list;
+        try {
+          list = await driveFetch(`/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,name,modifiedTime)`);
+        } catch (err) {
+          if (Number(err?.httpStatus) === 404) {
+            state.rootFolderId = '';
+            const freshRoot = await ensureCs2DataRootFolder(true);
+            const q2 = `'${driveQueryEscape(freshRoot)}' in parents and name = '${driveQueryEscape(INDEX_FILE_NAME)}' and trashed = false`;
+            list = await driveFetch(`/files?q=${encodeURIComponent(q2)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,name,modifiedTime)`);
+          } else {
+            throw err;
+          }
+        }
+
+        const found = Array.isArray(list?.files) ? list.files[0] : null;
+        if (!found?.id) {
+          const emptyIdx = createEmptyIndexObj();
+          if (createIfMissing) {
+            const saved = await saveMatchesIndex(emptyIdx);
+            state.loading = false;
+            notifyUi();
+            return { status: 'ready', indexExists: true, created: true, folderId: state.rootFolderId, indexFileId: state.indexFileId, index: saved, matches: saved.matches };
+          }
+          state.indexFileId = '';
+          state.indexExists = false;
+          state.indexData = emptyIdx;
+          state.lastSyncedAt = new Date().toISOString();
+          state.loading = false;
+          notifyUi();
+          return { status: 'ready', indexExists: false, folderId: state.rootFolderId, indexFileId: '', index: emptyIdx, matches: [] };
+        }
+
+        const rawText = await driveFetch(`/files/${encodeURIComponent(found.id)}?alt=media`, { responseType: 'text' });
+        let parsed = null;
+        try {
+          parsed = rawText ? JSON.parse(rawText) : createEmptyIndexObj();
+        } catch {
+          throw Error('فایل matches-index.json در پوشه CS2 Data ساختار JSON معتبر ندارد.');
+        }
+        const normalized = normalizeMatchesIndex(parsed);
+        state.indexFileId = found.id;
+        state.indexExists = true;
+        state.indexData = normalized;
         state.lastSyncedAt = new Date().toISOString();
         state.loading = false;
         notifyUi();
-        return { status: 'ready', indexExists: false, folderId: state.rootFolderId, indexFileId: '', index: emptyIdx, matches: [] };
+        return { status: 'ready', indexExists: true, folderId: state.rootFolderId, indexFileId: found.id, index: normalized, matches: normalized.matches };
+      } catch (err) {
+        state.loading = false;
+        state.error = err?.message || 'خطا در خواندن پوشه CS2 Data';
+        state.errorCode = err?.code || '';
+        notifyUi();
+        throw err;
       }
+    })();
 
-      const rawText = await driveFetch(`/files/${encodeURIComponent(found.id)}?alt=media`, { responseType: 'text' });
-      let parsed = null;
-      try {
-        parsed = rawText ? JSON.parse(rawText) : createEmptyIndexObj();
-      } catch {
-        throw Error('فایل matches-index.json در پوشه CS2 Data ساختار JSON معتبر ندارد.');
-      }
-      const normalized = normalizeMatchesIndex(parsed);
-      state.indexFileId = found.id;
-      state.indexExists = true;
-      state.indexData = normalized;
-      state.lastSyncedAt = new Date().toISOString();
-      state.loading = false;
-      notifyUi();
-      return { status: 'ready', indexExists: true, folderId: state.rootFolderId, indexFileId: found.id, index: normalized, matches: normalized.matches };
-    } catch (err) {
-      state.loading = false;
-      state.error = err?.message || 'خطا در خواندن پوشه CS2 Data';
-      state.errorCode = err?.code || '';
-      notifyUi();
-      throw err;
+    const entry = { promise: work, forceReload: Boolean(forceReload) };
+    loadIndexPromise = entry;
+    try {
+      return await work;
+    } finally {
+      if (loadIndexPromise === entry) loadIndexPromise = null;
     }
   }
 
@@ -8531,17 +9041,26 @@ const personalDrive = (() => {
 
   async function loadServerSummaryStatus() {
     requirePlayerSessionActive();
+    if (summaryStatusPromise) return summaryStatusPromise;
     state.summaryLoading = true;
     notifyUi();
+    const run = (async () => {
+      try {
+        const res = await rpc('playerGetPersonalSummary');
+        state.summaryEnabled = Boolean(res?.enabled);
+        state.summaryUpdatedAt = String(res?.updatedAt || '');
+        state.serverSummary = res?.summary || null;
+        return res;
+      } finally {
+        state.summaryLoading = false;
+        notifyUi();
+      }
+    })();
+    summaryStatusPromise = run;
     try {
-      const res = await rpc('playerGetPersonalSummary');
-      state.summaryEnabled = Boolean(res?.enabled);
-      state.summaryUpdatedAt = String(res?.updatedAt || '');
-      state.serverSummary = res?.summary || null;
-      return res;
+      return await run;
     } finally {
-      state.summaryLoading = false;
-      notifyUi();
+      if (summaryStatusPromise === run) summaryStatusPromise = null;
     }
   }
 
@@ -8830,7 +9349,7 @@ const personalDrive = (() => {
           parents: [targetParentId],
           appProperties: { cs2LegacySourceId: String(file.id) },
         },
-        blob,
+        blobOrText: blob,
         contentType: 'application/json',
       });
       idMap.set(String(file.id), uploaded.id);
@@ -9341,6 +9860,17 @@ function renderPersonalDashboard() {
       <div class="pw-kpi"><small>نمره میانگین</small><b class="good tnum">${summary.avgScore}</b><span class="pw-kpi-sub entity-name-ltr">${esc(summary.favoriteMap || '—')}</span></div>
     </div>
 
+    <div class="pw-coach-banner">
+      <div class="pw-coach-banner-copy">
+        <b>مربی هوش مصنوعی برای بازی‌های شخصی استیم</b>
+        <span>تحلیل نقاط ضعف، مقایسه مپ‌پول و بررسی فایل‌های دمو ذخیره‌شده در <span class="entity-name-ltr">CS2 Data</span></span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn" onclick="openMyPersonalCoach()">تحلیل کامل مربی AI</button>
+        <button type="button" class="btn gray" onclick="openFloatingAiChat('personal')">گفتگو در حالت شخصی</button>
+      </div>
+    </div>
+
     <div class="subtab-bar">
       <div class="seg-tabs" role="tablist" aria-label="بخش‌های داشبورد شخصی">
         <button type="button" class="seg-tab ${activeTab === 'overview' ? 'active' : ''}" onclick="personalDashTab='overview';renderPersonalDashboard()">نمای کلی و روند</button>
@@ -9352,6 +9882,1213 @@ function renderPersonalDashboard() {
     ${tabBodyHtml}
   `;
   if (typeof normalizeDigits === 'function') normalizeDigits(host);
+}
+
+const PERSONAL_STEAM_ALIAS_KEY = 'cs2_personal_steam_aliases_v1';
+
+function createEmptyPersonalDemoState() {
+  return {
+    status: 'idle',
+    jobId: '',
+    fileName: '',
+    fileSize: 0,
+    isCompressed: false,
+    stage: '',
+    stagePct: 0,
+    overallPct: 0,
+    stageDetail: '',
+    stagesProgress: {},
+    folderName: '',
+    data: null,
+    players: [],
+    selectedIdx: -1,
+    matchInfo: null,
+    mode: 'premier',
+    mapName: 'Mirage',
+    date: new Date().toISOString().slice(0, 10),
+    myScore: 0,
+    oppScore: 0,
+    stats: { kills: 0, deaths: 0, assists: 0, hs: 0, damage: 0, adr: 0, ef: 0, ud: 0, mvp: 0 },
+    notes: '',
+    error: '',
+    saving: false,
+    driveUploadPct: 0,
+    driveUploadDetail: '',
+  };
+}
+
+function createEmptyPersonalOcrState() {
+  return {
+    loading: false,
+    slots: ['', ''],
+    data: null,
+    players: [],
+    selectedIdx: -1,
+    matchInfo: null,
+    mode: 'premier',
+    mapName: 'Mirage',
+    date: new Date().toISOString().slice(0, 10),
+    myScore: 0,
+    oppScore: 0,
+    stats: { kills: 0, deaths: 0, assists: 0, hs: 0, damage: 0, adr: 0, ef: 0, ud: 0, mvp: 0 },
+    notes: '',
+    error: '',
+    saving: false,
+  };
+}
+
+let personalDemoState = createEmptyPersonalDemoState();
+let personalOcrState = createEmptyPersonalOcrState();
+let personalManualPrefill = null;
+let _personalDemoSyncInFlight = false;
+
+function resetPersonalLogStates() {
+  personalDemoState = createEmptyPersonalDemoState();
+  personalOcrState = createEmptyPersonalOcrState();
+  personalManualPrefill = null;
+  _personalDemoSyncInFlight = false;
+}
+
+function loadPersonalSteamAliases(playerId = '') {
+  const pid = String(playerId || playerSession.player?.id || '');
+  if (!pid) return { names: [], steamIds: [] };
+  try {
+    const raw = JSON.parse(localStorage.getItem(PERSONAL_STEAM_ALIAS_KEY) || '{}') || {};
+    const entry = raw[pid];
+    return {
+      names: Array.isArray(entry?.names) ? entry.names : [],
+      steamIds: Array.isArray(entry?.steamIds) ? entry.steamIds : [],
+    };
+  } catch {
+    return { names: [], steamIds: [] };
+  }
+}
+
+function savePersonalSteamAlias({ name = '', steamid = '' } = {}) {
+  const pid = String(playerSession.player?.id || '');
+  if (!pid) return;
+  try {
+    const raw = JSON.parse(localStorage.getItem(PERSONAL_STEAM_ALIAS_KEY) || '{}') || {};
+    const prev = raw[pid] && typeof raw[pid] === 'object' ? raw[pid] : { names: [], steamIds: [] };
+    const names = Array.isArray(prev.names) ? [...prev.names] : [];
+    const steamIds = Array.isArray(prev.steamIds) ? [...prev.steamIds] : [];
+    const cleanName = String(name || '').trim();
+    const cleanSid = String(steamid || '').trim();
+    if (cleanName && !names.includes(cleanName)) names.unshift(cleanName);
+    if (cleanSid && !steamIds.includes(cleanSid)) steamIds.unshift(cleanSid);
+    raw[pid] = {
+      names: names.slice(0, 12),
+      steamIds: steamIds.slice(0, 6),
+    };
+    localStorage.setItem(PERSONAL_STEAM_ALIAS_KEY, JSON.stringify(raw));
+  } catch {}
+}
+
+function matchPersonalRowIndex(rows = [], playerObj = null) {
+  if (!Array.isArray(rows) || !rows.length) return { index: -1, matchedBy: 'none', confidence: 0 };
+  const p = playerObj || playerSession.player;
+  if (!p) return { index: 0, matchedBy: 'none', confidence: 0 };
+  const pid = String(p.id || '');
+  const aliases = loadPersonalSteamAliases(pid);
+  const myCandidatesRaw = Array.from(new Set([
+    ...splitPlayerNameCandidates(p.name),
+    ...splitPlayerNameCandidates(p.username),
+    ...aliases.names.flatMap(n => splitPlayerNameCandidates(n)),
+  ].filter(Boolean)));
+  const myNorms = new Set(myCandidatesRaw.map(normTag).filter(Boolean));
+  const savedSids = new Set(aliases.steamIds.map(s => String(s || '').trim()).filter(Boolean));
+
+  let bestIdx = 0;
+  let bestScore = 0;
+  let bestReason = 'none';
+
+  rows.forEach((row, idx) => {
+    let score = 0;
+    let reason = 'none';
+    const sid = String(row.steamid || '').trim();
+    if (sid && savedSids.has(sid)) {
+      score = 1.0;
+      reason = 'steamid';
+    } else if (row.suggestedSitePlayerId && pid && String(row.suggestedSitePlayerId) === pid) {
+      score = 0.96;
+      reason = 'site-match';
+    } else {
+      const rowNames = Array.from(new Set([
+        row.displayName,
+        row.name,
+        ...(Array.isArray(row.namesSeen) ? row.namesSeen : []),
+      ].flatMap(n => splitPlayerNameCandidates(n)).filter(Boolean)));
+      for (const rn of rowNames) {
+        const rnNorm = normTag(rn);
+        if (rnNorm && myNorms.has(rnNorm)) {
+          score = 0.98;
+          reason = aliases.names.some(an => normTag(an) === rnNorm) ? 'alias' : 'name';
+          break;
+        }
+        for (const mn of myCandidatesRaw) {
+          const sim = strSimilarity(rn, mn);
+          if (sim > score) {
+            score = sim;
+            reason = sim >= 0.62 ? 'similar' : 'none';
+          }
+        }
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = idx;
+      bestReason = reason;
+    }
+  });
+
+  return bestScore >= 0.60
+    ? { index: bestIdx, matchedBy: bestReason, confidence: bestScore }
+    : { index: 0, matchedBy: 'none', confidence: bestScore };
+}
+
+function applyPersonalDemoProgress(progress) {
+  if (!progress || typeof progress !== 'object') return;
+  const stage = String(progress.stage || personalDemoState.stage || 'decoding');
+  const stagePct = Math.max(0, Math.min(100, Math.round(Number(progress.stagePct) || 0)));
+  const overallPct = Math.max(personalDemoState.overallPct || 0, Math.min(100, Math.round(Number(progress.overallPct) || 0)));
+  const stages = { ...(personalDemoState.stagesProgress || {}), ...(progress.stages || {}) };
+  const orderedKeys = getDemoPipelineStages(personalDemoState.isCompressed).map(s => s.key);
+  const activeIdx = orderedKeys.indexOf(stage);
+  if (activeIdx >= 0) {
+    for (let i = 0; i < activeIdx; i++) stages[orderedKeys[i]] = 100;
+    stages[stage] = Math.max(Number(stages[stage] || 0), stagePct);
+  } else if (stage === 'ready') {
+    orderedKeys.forEach(k => { stages[k] = 100; });
+  }
+  personalDemoState.stage = stage;
+  personalDemoState.stagePct = stagePct;
+  personalDemoState.overallPct = overallPct;
+  personalDemoState.stageDetail = String(progress.detail || '');
+  personalDemoState.stagesProgress = stages;
+}
+
+function hydratePersonalDemoReady(preview, meta = {}) {
+  const players = (Array.isArray(preview?.players) ? preview.players : []).map((p, idx) => ({
+    idx,
+    steamid: String(p.steamid || ''),
+    displayName: String(p.displayName || p.steamid || `بازیکن ${idx + 1}`),
+    namesSeen: Array.isArray(p.namesSeen) ? p.namesSeen : [p.displayName],
+    suggestedSitePlayerId: p.suggestedSitePlayerId || '',
+    side: p.group === 2 ? 2 : 1,
+    stats: {
+      kills: Math.max(0, Math.round(Number(p.kills) || 0)),
+      deaths: Math.max(0, Math.round(Number(p.deaths) || 0)),
+      assists: Math.max(0, Math.round(Number(p.assists) || 0)),
+      hs: Math.max(0, Math.min(100, Math.round(Number(p.hs) || 0))),
+      damage: Math.max(0, Math.round(Number(p.damage) || 0)),
+      adr: Math.max(0, Math.round((Number(p.adr) || 0) * 10) / 10),
+      ef: Math.max(0, Math.round(Number(p.ef) || 0)),
+      ud: Math.max(0, Math.round(Number(p.ud) || 0)),
+      mvp: Math.max(0, Math.round(Number(p.mvp) || 0)),
+    },
+    bonus: {
+      openingKills: Math.max(0, Math.round(Number(p.openingKills) || 0)),
+      tradeKills: Math.max(0, Math.round(Number(p.tradeKills) || 0)),
+      flashAssists: Math.max(0, Math.round(Number(p.flashAssists) || 0)),
+      clutchesWon: Math.max(0, Math.round(Number(p.clutchesWon) || 0)),
+      kast: p.kast != null ? Math.round(Number(p.kast)) : null,
+    },
+  }));
+
+  const matchInfo = matchPersonalRowIndex(players, playerSession.player);
+  const selectedIdx = matchInfo.index >= 0 && matchInfo.index < players.length ? matchInfo.index : (players.length ? 0 : -1);
+  const picked = selectedIdx >= 0 ? players[selectedIdx] : null;
+  const g1 = Math.max(0, Math.round(Number(preview?.group1Score) || 0));
+  const g2 = Math.max(0, Math.round(Number(preview?.group2Score) || 0));
+  const myScore = picked ? (picked.side === 2 ? g2 : g1) : g1;
+  const oppScore = picked ? (picked.side === 2 ? g1 : g2) : g2;
+  const dateStr = (preview?.matchTimeIso && /^\d{4}-\d{2}-\d{2}/.test(preview.matchTimeIso))
+    ? preview.matchTimeIso.slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  const mapName = String(preview?.mapName || '').trim() || 'Mirage';
+  const defaultFolder = String(preview?.defaultFolderName || `${dateStr} ${mapName}`).trim();
+
+  personalDemoState = {
+    ...personalDemoState,
+    ...meta,
+    status: 'ready',
+    stage: 'ready',
+    stagePct: 100,
+    overallPct: 100,
+    folderName: defaultFolder,
+    data: preview,
+    players,
+    selectedIdx,
+    matchInfo,
+    mode: personalDemoState.mode || 'premier',
+    mapName,
+    date: dateStr,
+    myScore,
+    oppScore,
+    stats: picked ? { ...picked.stats } : { kills: 0, deaths: 0, assists: 0, hs: 0, damage: 0, adr: 0, ef: 0, ud: 0, mvp: 0 },
+    notes: '',
+    error: '',
+    saving: false,
+    driveUploadPct: 0,
+    driveUploadDetail: '',
+  };
+}
+
+async function syncPersonalCachedDemo() {
+  if (!playerSession.token || !playerSession.player || playerSession.player.mustChangePassword) return;
+  if (_personalDemoSyncInFlight) return;
+  if (personalDemoState.status === 'uploading' || personalDemoState.status === 'processing' || personalDemoState.status === 'ready') return;
+  _personalDemoSyncInFlight = true;
+  try {
+    const res = await fetch('/api/demo/cached', {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: buildDemoAuthHeaders({ mode: 'player' }),
+    });
+    if (!res.ok) return;
+    const payload = await res.json().catch(() => null);
+    const job = payload?.job;
+    if (!job || personalDemoState.status !== 'idle') return;
+    if (job.status === 'processing') {
+      const activeJobId = String(job.jobId);
+      personalDemoState = {
+        ...createEmptyPersonalDemoState(),
+        status: 'processing',
+        jobId: activeJobId,
+        fileName: String(job.sourceFileName || ''),
+        fileSize: Number(job.fileSize || 0),
+        isCompressed: Boolean(job.isCompressed),
+      };
+      if (job.progress) applyPersonalDemoProgress(job.progress);
+      if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+      const statusRes = await pollDemoUntilReady(activeJobId, null, {
+        mode: 'player',
+        shouldAbort: () => personalDemoState.jobId !== activeJobId || personalDemoState.status === 'idle',
+        onProgress: prog => {
+          applyPersonalDemoProgress(prog);
+          if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+        },
+      });
+      if (statusRes?.preview && personalDemoState.jobId === activeJobId && personalDemoState.status !== 'idle') {
+        hydratePersonalDemoReady(statusRes.preview, { jobId: activeJobId });
+        if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+        toast('پردازش دمو شخصی تکمیل شد.');
+      }
+      return;
+    }
+    if (job.status === 'ready' && job.preview) {
+      hydratePersonalDemoReady(job.preview, {
+        jobId: String(job.jobId),
+        fileName: String(job.sourceFileName || ''),
+        fileSize: Number(job.fileSize || 0),
+        isCompressed: Boolean(job.isCompressed),
+      });
+      if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+    }
+  } catch {
+  } finally {
+    _personalDemoSyncInFlight = false;
+  }
+}
+
+async function handlePersonalDemoFileSelect(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length) return;
+  const file = files[0];
+  if (!/\.(?:dem|bz2)$/i.test(file.name)) {
+    return toast('لطفاً یک فایل معتبر با پسوند .dem یا .bz2 (.dem.bz2) انتخاب کنید.', true);
+  }
+  if (!playerSession.token || !playerSession.player) {
+    return openPlayerLoginModal(() => go('personal-log'));
+  }
+  if (personalDemoState.status === 'uploading' || personalDemoState.status === 'processing') {
+    return toast('در حال حاضر یک فایل دمو شخصی در حال پردازش است.', true);
+  }
+  if (personalDemoState.jobId) {
+    await discardPersonalDemoJob(personalDemoState.jobId).catch(() => {});
+  }
+
+  const isCompressed = /\.bz2$/i.test(file.name);
+  const chunkBytes = 4 * 1024 * 1024;
+  const totalChunks = Math.ceil(file.size / chunkBytes);
+  personalDemoState = {
+    ...createEmptyPersonalDemoState(),
+    status: 'uploading',
+    fileName: file.name,
+    fileSize: file.size,
+    isCompressed,
+    stage: 'uploading',
+    stagePct: 0,
+    overallPct: 0,
+    stageDetail: 'در حال آماده‌سازی آپلود فایل دمو شخصی...',
+  };
+  if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+
+  let activeJobId = '';
+  try {
+    const initRes = await postDemoJson('/api/demo/upload-init', {
+      fileName: file.name,
+      fileSize: file.size,
+      totalChunks,
+    }, { mode: 'player' });
+    activeJobId = initRes.jobId;
+    if (personalDemoState.status === 'idle') return;
+    personalDemoState.jobId = activeJobId;
+    personalDemoState.isCompressed = Boolean(initRes.isCompressed);
+    if (initRes.progress) applyPersonalDemoProgress(initRes.progress);
+    const serverChunkBytes = initRes.chunkBytes || chunkBytes;
+
+    for (let idx = 0; idx < totalChunks; idx++) {
+      if (personalDemoState.jobId !== activeJobId || personalDemoState.status === 'idle') return;
+      const start = idx * serverChunkBytes;
+      const end = Math.min(file.size, start + serverChunkBytes);
+      const slice = file.slice(start, end);
+      const chunkData = await uploadDemoChunkWithRetry(activeJobId, idx, slice, { mode: 'player' });
+      if (personalDemoState.jobId !== activeJobId || personalDemoState.status === 'idle') return;
+
+      const upPct = Math.round(((idx + 1) / totalChunks) * 100);
+      if (chunkData?.progress) {
+        applyPersonalDemoProgress(chunkData.progress);
+      } else {
+        applyPersonalDemoProgress({
+          stage: 'uploading',
+          stagePct: upPct,
+          overallPct: Math.round(upPct * (personalDemoState.isCompressed ? 0.25 : 0.30)),
+          detail: `آپلود بخش ${idx + 1} از ${totalChunks}`,
+        });
+      }
+      if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+    }
+
+    if (personalDemoState.jobId !== activeJobId || personalDemoState.status === 'idle') return;
+    personalDemoState.status = 'processing';
+    applyPersonalDemoProgress({
+      stage: personalDemoState.isCompressed ? 'decompressing' : 'decoding',
+      stagePct: 0,
+      overallPct: personalDemoState.isCompressed ? 25 : 30,
+      detail: personalDemoState.isCompressed
+        ? 'آپلود کامل شد؛ در حال استخراج فایل .dem از .bz2...'
+        : 'آپلود کامل شد؛ در حال دیکدینگ دمو...',
+    });
+    if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+
+    const extractInit = await postDemoJson('/api/demo/extract', { jobId: activeJobId }, { mode: 'player' });
+    const statusRes = await pollDemoUntilReady(activeJobId, extractInit, {
+      mode: 'player',
+      shouldAbort: () => personalDemoState.jobId !== activeJobId || personalDemoState.status === 'idle',
+      onProgress: prog => {
+        applyPersonalDemoProgress(prog);
+        if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+      },
+    });
+    if (!statusRes || personalDemoState.jobId !== activeJobId || personalDemoState.status === 'idle') return;
+
+    const preview = statusRes?.preview;
+    if (!preview) throw Error('نتیجهٔ استخراج دمو از سرور دریافت نشد.');
+
+    hydratePersonalDemoReady(preview, { jobId: activeJobId });
+    if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+    toast('دمو پردازش شد؛ نام استیم خود را بررسی یا تأیید کرده و در گوگل درایو ذخیره کنید.');
+  } catch (err) {
+    if (personalDemoState.status === 'idle') return;
+    if (activeJobId && err?.terminalDemoError) {
+      discardPersonalDemoJob(activeJobId).catch(() => {});
+    }
+    personalDemoState = {
+      ...createEmptyPersonalDemoState(),
+      status: 'error',
+      fileName: file.name,
+      error: err?.message || 'خطا در پردازش فایل دمو',
+    };
+    if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+    toast(personalDemoState.error, true);
+  }
+}
+
+async function handlePersonalDemoUrlSubmit(rawUrl) {
+  const urlInput = $('#personalDemoUrlInput');
+  const candidate = rawUrl !== undefined ? rawUrl : (urlInput ? urlInput.value : personalDemoState.urlInput || '');
+  let cleanUrl = '';
+  try {
+    cleanUrl = validateClientDemoUrl(candidate);
+  } catch (err) {
+    return toast(err.message, true);
+  }
+  if (!playerSession.token || !playerSession.player) {
+    return openPlayerLoginModal(() => go('personal-log'));
+  }
+  if (personalDemoState.status === 'uploading' || personalDemoState.status === 'processing') {
+    return toast('در حال حاضر یک فایل دمو شخصی در حال پردازش است.', true);
+  }
+  if (personalDemoState.jobId) {
+    await discardPersonalDemoJob(personalDemoState.jobId).catch(() => {});
+  }
+
+  const guessName = cleanUrl.split('?')[0].split('/').pop() || 'steam_match.dem.bz2';
+  const isCompressed = /\.bz2$/i.test(guessName);
+  personalDemoState = {
+    ...createEmptyPersonalDemoState(),
+    urlInput: cleanUrl,
+    status: 'processing',
+    fileName: guessName,
+    fileSize: 0,
+    isCompressed,
+    stage: 'uploading',
+    stagePct: 0,
+    overallPct: 0,
+    stageDetail: 'در حال ارسال لینک به سرور برای دانلود مستقیم دمو از استیم...',
+  };
+  if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+
+  let activeJobId = '';
+  try {
+    const startRes = await postDemoJson('/api/demo/from-url', { url: cleanUrl }, { mode: 'player' });
+    activeJobId = startRes.jobId;
+    if (personalDemoState.status === 'idle') return;
+    personalDemoState.jobId = activeJobId;
+    personalDemoState.isCompressed = Boolean(startRes.isCompressed);
+    if (startRes.sourceFileName) personalDemoState.fileName = startRes.sourceFileName;
+    if (startRes.progress) applyPersonalDemoProgress(startRes.progress);
+    if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+
+    const statusRes = await pollDemoUntilReady(activeJobId, startRes, {
+      mode: 'player',
+      shouldAbort: () => personalDemoState.jobId !== activeJobId || personalDemoState.status === 'idle',
+      onStatus: res => {
+        if (Number(res?.fileSize || 0) > 0) personalDemoState.fileSize = Number(res.fileSize);
+        if (res?.sourceFileName) personalDemoState.fileName = String(res.sourceFileName);
+      },
+      onProgress: prog => {
+        applyPersonalDemoProgress(prog);
+        if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+      },
+    });
+    if (!statusRes || personalDemoState.jobId !== activeJobId || personalDemoState.status === 'idle') return;
+
+    const preview = statusRes?.preview;
+    if (!preview) throw Error('نتیجهٔ استخراج دمو از سرور دریافت نشد.');
+
+    hydratePersonalDemoReady(preview, {
+      jobId: activeJobId,
+      fileName: String(statusRes.sourceFileName || personalDemoState.fileName || ''),
+      fileSize: Number(statusRes.fileSize || personalDemoState.fileSize || 0),
+    });
+    if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+    toast('دمو مستقیم از لینک استیم دانلود و پردازش شد؛ نام استیم خود را بررسی و در درایو ذخیره کنید.');
+  } catch (err) {
+    if (personalDemoState.status === 'idle') return;
+    if (activeJobId && err?.terminalDemoError) {
+      discardPersonalDemoJob(activeJobId).catch(() => {});
+    }
+    personalDemoState = {
+      ...createEmptyPersonalDemoState(),
+      urlInput: cleanUrl,
+      status: 'error',
+      fileName: guessName,
+      error: err?.message || 'خطا در دریافت یا پردازش لینک دمو',
+    };
+    if (page === 'personal-log' && personalLogMethod === 'demo') renderPersonalLog();
+    toast(personalDemoState.error, true);
+  }
+}
+
+function syncPersonalDemoFormDraft() {
+  if (personalDemoState.status !== 'ready') return;
+  if ($('#pdMap')) personalDemoState.mapName = $('#pdMap').value;
+  if ($('#pdMode')) personalDemoState.mode = $('#pdMode').value;
+  if ($('#pdDate')) personalDemoState.date = $('#pdDate').value;
+  if ($('#pdScore1')) personalDemoState.myScore = Math.max(0, Math.round(Number($('#pdScore1').value) || 0));
+  if ($('#pdScore2')) personalDemoState.oppScore = Math.max(0, Math.round(Number($('#pdScore2').value) || 0));
+  if ($('#pdFolderName')) personalDemoState.folderName = $('#pdFolderName').value;
+  if ($('#pdNotes')) personalDemoState.notes = $('#pdNotes').value;
+  const st = { ...(personalDemoState.stats || {}) };
+  ['kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'].forEach(k => {
+    const inp = document.getElementById(`pdStat_${k}`);
+    if (inp) {
+      const v = Math.max(0, Number(inp.value) || 0);
+      st[k] = k === 'hs' ? Math.min(100, Math.round(v)) : k === 'adr' ? Math.round(v * 10) / 10 : Math.round(v);
+    }
+  });
+  personalDemoState.stats = st;
+  const prevEl = $('#pdScorePreview');
+  if (prevEl && typeof scoreForMatch === 'function') {
+    prevEl.value = `${scoreForMatch(st).toFixed(2)} / 10`;
+  }
+}
+
+function selectPersonalDemoPlayer(idx) {
+  syncPersonalDemoFormDraft();
+  const list = personalDemoState.players || [];
+  if (idx < 0 || idx >= list.length) return;
+  const picked = list[idx];
+  const d = personalDemoState.data || {};
+  const g1 = Math.max(0, Math.round(Number(d.group1Score) || 0));
+  const g2 = Math.max(0, Math.round(Number(d.group2Score) || 0));
+  personalDemoState.selectedIdx = idx;
+  personalDemoState.myScore = picked.side === 2 ? g2 : g1;
+  personalDemoState.oppScore = picked.side === 2 ? g1 : g2;
+  personalDemoState.stats = { ...picked.stats };
+  personalDemoState.matchInfo = { index: idx, matchedBy: 'manual', confidence: 1 };
+  renderPersonalLog();
+}
+
+async function discardPersonalDemoImport(silent = false) {
+  const jid = personalDemoState.jobId;
+  personalDemoState = createEmptyPersonalDemoState();
+  renderPersonalLog();
+  if (jid) {
+    await discardPersonalDemoJob(jid).catch(() => {});
+  }
+  if (!silent) toast('فایل دمو موقت پاک شد.');
+}
+
+async function savePersonalDemoMatch(event) {
+  event.preventDefault();
+  if (!window.personalDrive || personalDemoState.status !== 'ready' || !personalDemoState.jobId) return;
+  syncPersonalDemoFormDraft();
+  const picked = personalDemoState.players?.[personalDemoState.selectedIdx] || null;
+  if (!picked) {
+    return toast('لطفاً ابتدا ردیف بازیکن خود را از جدول استخراج‌شده انتخاب کنید.', true);
+  }
+  if (picked.displayName || picked.steamid) {
+    savePersonalSteamAlias({ name: picked.displayName, steamid: picked.steamid });
+  }
+
+  const s1 = Math.max(0, Math.round(Number(personalDemoState.myScore) || 0));
+  const s2 = Math.max(0, Math.round(Number(personalDemoState.oppScore) || 0));
+  const dateVal = String(personalDemoState.date || '').trim();
+  const previewIso = String(personalDemoState.data?.matchTimeIso || '').trim();
+  const dateIso = previewIso && previewIso.startsWith(dateVal)
+    ? new Date(previewIso.length === 16 ? `${previewIso}:00` : previewIso).toISOString()
+    : (dateVal ? new Date(`${dateVal}T18:00:00.000Z`).toISOString() : new Date().toISOString());
+
+  const desiredFolder = String(personalDemoState.folderName || '').trim()
+    || `${dateVal || new Date().toISOString().slice(0, 10)} ${personalDemoState.mapName || 'CS2'} (${s1}-${s2})`;
+
+  const rawRounds = Array.isArray(personalDemoState.data?.roundWinners) ? personalDemoState.data.roundWinners : [];
+  const orientedRounds = rawRounds.map(w => (picked.side === 2 ? (Number(w) === 1 ? 2 : 1) : (Number(w) === 2 ? 2 : 1)));
+
+  const payload = {
+    mapName: personalDemoState.mapName || 'Dust II',
+    mode: personalDemoState.mode || 'premier',
+    date: dateIso,
+    team1Score: s1,
+    team2Score: s2,
+    rounds: orientedRounds,
+    myTeamSide: picked.side === 2 ? 2 : 1,
+    result: s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T',
+    source: 'demo',
+    steamPlayerName: picked.displayName,
+    stats: { ...personalDemoState.stats },
+    notes: personalDemoState.notes || '',
+  };
+
+  personalDemoState.saving = true;
+  personalDemoState.driveUploadPct = 5;
+  personalDemoState.driveUploadDetail = 'در حال اتصال به گوگل درایو و آماده‌سازی CS2 Data...';
+  renderPersonalLog();
+
+  try {
+    const res = await window.personalDrive.savePersonalMatch(payload, {
+      interactiveAuth: true,
+      demoJobId: personalDemoState.jobId,
+      demoFolderName: desiredFolder,
+      onProgress: prog => {
+        personalDemoState.driveUploadPct = Math.max(5, Math.min(100, Math.round(Number(prog?.pct) || 0)));
+        personalDemoState.driveUploadDetail = String(prog?.detail || 'در حال آپلود فایل‌های JSON دمو...');
+        const barEl = $('#pdDriveProgBar');
+        const txtEl = $('#pdDriveProgTxt');
+        if (barEl) barEl.style.width = `${personalDemoState.driveUploadPct}%`;
+        if (txtEl) txtEl.textContent = personalDemoState.driveUploadDetail;
+      },
+    });
+    if (res?.ok) {
+      personalDemoState = createEmptyPersonalDemoState();
+      activePersonalMatchId = res.match?.id || '';
+      toast('بازی شخصی + ۳ فایل JSON دمو با موفقیت در گوگل درایو (CS2 Data) ذخیره شدند.');
+      go('personal-matches');
+    }
+  } catch (err) {
+    personalDemoState.saving = false;
+    personalDemoState.driveUploadPct = 0;
+    personalDemoState.driveUploadDetail = '';
+    renderPersonalLog();
+    toast(err?.message || 'ذخیرهٔ بازی دمو در گوگل درایو ناموفق بود.', true);
+  }
+}
+
+async function handlePersonalScoreboardFiles(fileList, targetSlot = null) {
+  const files = Array.from(fileList || []).filter(f => f && f.type?.startsWith('image/'));
+  if (!files.length) return toast('لطفاً حداقل یک فایل تصویر معتبر انتخاب کنید.', true);
+  if (!playerSession.token || !playerSession.player) {
+    return openPlayerLoginModal(() => go('personal-log'));
+  }
+  try {
+    const picked = files.slice(0, 2);
+    const compressedList = await Promise.all(picked.map(compressScoreboardImage));
+    const nextSlots = [...(personalOcrState.slots || ['', ''])];
+    if (compressedList.length === 2) {
+      nextSlots[0] = compressedList[0];
+      nextSlots[1] = compressedList[1];
+    } else if (targetSlot === 0 || targetSlot === 1) {
+      nextSlots[targetSlot] = compressedList[0];
+    } else if (!nextSlots[0]) {
+      nextSlots[0] = compressedList[0];
+    } else if (!nextSlots[1]) {
+      nextSlots[1] = compressedList[0];
+    } else {
+      nextSlots[0] = compressedList[0];
+      nextSlots[1] = '';
+    }
+    personalOcrState = {
+      ...createEmptyPersonalOcrState(),
+      slots: nextSlots,
+      mode: personalOcrState.mode || 'premier',
+      date: personalOcrState.date || new Date().toISOString().slice(0, 10),
+    };
+    if (page === 'personal-log' && personalLogMethod === 'ocr') renderPersonalLog();
+    if (nextSlots[0] && nextSlots[1]) {
+      await analyzePersonalScoreboardPhotos();
+    } else {
+      toast('عکس اول اضافه شد؛ می‌توانید عکس صفحهٔ دوم (Cycle stats) را هم اضافه کنید یا با همین عکس تحلیل را بزنید.');
+    }
+  } catch (err) {
+    personalOcrState.loading = false;
+    personalOcrState.error = err?.message || 'خطا در آماده‌سازی تصویر اسکوربورد';
+    if (page === 'personal-log' && personalLogMethod === 'ocr') renderPersonalLog();
+    toast(personalOcrState.error, true);
+  }
+}
+
+async function analyzePersonalScoreboardPhotos() {
+  const images = (personalOcrState.slots || []).filter(Boolean);
+  if (!images.length) return toast('ابتدا حداقل یک عکس اسکوربورد آپلود کنید.', true);
+  if (!playerSession.token || !playerSession.player) {
+    return openPlayerLoginModal(() => go('personal-log'));
+  }
+  const aliases = loadPersonalSteamAliases(playerSession.player.id);
+  const knownPlayers = Array.from(new Set([
+    playerSession.player.name,
+    playerSession.player.username,
+    ...aliases.names,
+  ].filter(Boolean)));
+
+  personalOcrState = {
+    ...personalOcrState,
+    loading: true,
+    data: null,
+    players: [],
+    selectedIdx: -1,
+    error: '',
+  };
+  if (page === 'personal-log' && personalLogMethod === 'ocr') renderPersonalLog();
+
+  try {
+    const res = await rpc('parseScoreboard', {
+      images,
+      knownPlayers,
+    });
+    const rows = [
+      ...(res.team1Players || []).map(p => ({ ...p, side: 1 })),
+      ...(res.team2Players || []).map(p => ({ ...p, side: 2 })),
+    ].map((p, idx) => ({
+      idx,
+      side: p.side,
+      displayName: String(p.name || `ردیف ${idx + 1}`),
+      stats: {
+        kills: Math.max(0, Math.round(Number(p.kills) || 0)),
+        deaths: Math.max(0, Math.round(Number(p.deaths) || 0)),
+        assists: Math.max(0, Math.round(Number(p.assists) || 0)),
+        hs: Math.max(0, Math.min(100, Math.round(Number(p.hs) || 0))),
+        damage: Math.max(0, Math.round(Number(p.damage) || 0)),
+        adr: Math.max(0, Math.round((Number(p.adr) || 0) * 10) / 10),
+        ef: Math.max(0, Math.round(Number(p.ef) || 0)),
+        ud: Math.max(0, Math.round(Number(p.ud) || 0)),
+        mvp: Math.max(0, Math.round(Number(p.mvp) || 0)),
+      },
+    }));
+
+    const matchInfo = matchPersonalRowIndex(rows, playerSession.player);
+    const selectedIdx = matchInfo.index >= 0 && matchInfo.index < rows.length ? matchInfo.index : (rows.length ? 0 : -1);
+    const picked = selectedIdx >= 0 ? rows[selectedIdx] : null;
+    const s1 = Math.max(0, Math.round(Number(res.team1Score) || 0));
+    const s2 = Math.max(0, Math.round(Number(res.team2Score) || 0));
+    const myScore = picked ? (picked.side === 2 ? s2 : s1) : s1;
+    const oppScore = picked ? (picked.side === 2 ? s1 : s2) : s2;
+
+    personalOcrState = {
+      ...personalOcrState,
+      loading: false,
+      data: res,
+      players: rows,
+      selectedIdx,
+      matchInfo,
+      mapName: String(res.mapName || '').trim() || 'Mirage',
+      date: personalOcrState.date || new Date().toISOString().slice(0, 10),
+      myScore,
+      oppScore,
+      stats: picked ? { ...picked.stats } : { kills: 0, deaths: 0, assists: 0, hs: 0, damage: 0, adr: 0, ef: 0, ud: 0, mvp: 0 },
+      error: '',
+    };
+    if (page === 'personal-log' && personalLogMethod === 'ocr') renderPersonalLog();
+    toast(images.length === 2
+      ? 'هر ۲ صفحهٔ اسکوربورد تحلیل شد؛ ردیف خود را بررسی و ذخیره کنید.'
+      : 'تصویر اسکوربورد تحلیل شد؛ ردیف خود را بررسی و ذخیره کنید.');
+  } catch (err) {
+    personalOcrState.loading = false;
+    personalOcrState.error = err?.message || 'خطا در تحلیل تصویر اسکوربورد';
+    if (page === 'personal-log' && personalLogMethod === 'ocr') renderPersonalLog();
+    toast(personalOcrState.error, true);
+  }
+}
+
+function removePersonalScoreboardSlot(idx) {
+  const nextSlots = [...(personalOcrState.slots || ['', ''])];
+  nextSlots[idx] = '';
+  personalOcrState = { ...createEmptyPersonalOcrState(), slots: nextSlots };
+  renderPersonalLog();
+}
+
+function clearPersonalScoreboardImport() {
+  personalOcrState = createEmptyPersonalOcrState();
+  renderPersonalLog();
+}
+
+function syncPersonalOcrFormDraft() {
+  if (!personalOcrState.data) return;
+  if ($('#poMap')) personalOcrState.mapName = $('#poMap').value;
+  if ($('#poMode')) personalOcrState.mode = $('#poMode').value;
+  if ($('#poDate')) personalOcrState.date = $('#poDate').value;
+  if ($('#poScore1')) personalOcrState.myScore = Math.max(0, Math.round(Number($('#poScore1').value) || 0));
+  if ($('#poScore2')) personalOcrState.oppScore = Math.max(0, Math.round(Number($('#poScore2').value) || 0));
+  if ($('#poNotes')) personalOcrState.notes = $('#poNotes').value;
+  const st = { ...(personalOcrState.stats || {}) };
+  ['kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'].forEach(k => {
+    const inp = document.getElementById(`poStat_${k}`);
+    if (inp) {
+      const v = Math.max(0, Number(inp.value) || 0);
+      st[k] = k === 'hs' ? Math.min(100, Math.round(v)) : k === 'adr' ? Math.round(v * 10) / 10 : Math.round(v);
+    }
+  });
+  personalOcrState.stats = st;
+  const prevEl = $('#poScorePreview');
+  if (prevEl && typeof scoreForMatch === 'function') {
+    prevEl.value = `${scoreForMatch(st).toFixed(2)} / 10`;
+  }
+}
+
+function selectPersonalOcrPlayer(idx) {
+  syncPersonalOcrFormDraft();
+  const list = personalOcrState.players || [];
+  if (idx < 0 || idx >= list.length) return;
+  const picked = list[idx];
+  const d = personalOcrState.data || {};
+  const s1 = Math.max(0, Math.round(Number(d.team1Score) || 0));
+  const s2 = Math.max(0, Math.round(Number(d.team2Score) || 0));
+  personalOcrState.selectedIdx = idx;
+  personalOcrState.myScore = picked.side === 2 ? s2 : s1;
+  personalOcrState.oppScore = picked.side === 2 ? s1 : s2;
+  personalOcrState.stats = { ...picked.stats };
+  personalOcrState.matchInfo = { index: idx, matchedBy: 'manual', confidence: 1 };
+  renderPersonalLog();
+}
+
+function transferPersonalOcrToManual() {
+  syncPersonalOcrFormDraft();
+  const picked = personalOcrState.players?.[personalOcrState.selectedIdx] || null;
+  if (picked?.displayName) {
+    savePersonalSteamAlias({ name: picked.displayName });
+  }
+  personalManualPrefill = {
+    mapName: personalOcrState.mapName || 'Mirage',
+    mode: personalOcrState.mode || 'premier',
+    date: personalOcrState.date || new Date().toISOString().slice(0, 10),
+    team1Score: Number(personalOcrState.myScore || 0),
+    team2Score: Number(personalOcrState.oppScore || 0),
+    source: 'ocr',
+    notes: personalOcrState.notes || '',
+    stats: { ...(personalOcrState.stats || {}) },
+  };
+  personalLogMethod = 'manual';
+  renderPersonalLog();
+  toast('آمار ردیف انتخاب‌شده به فرم تک‌نفره منتقل شد؛ در صورت نیاز ویرایش و ذخیره کنید.');
+}
+
+async function savePersonalOcrMatch(event) {
+  event.preventDefault();
+  if (!window.personalDrive || !personalOcrState.data) return;
+  syncPersonalOcrFormDraft();
+  const picked = personalOcrState.players?.[personalOcrState.selectedIdx] || null;
+  if (picked?.displayName) {
+    savePersonalSteamAlias({ name: picked.displayName });
+  }
+  const s1 = Math.max(0, Math.round(Number(personalOcrState.myScore) || 0));
+  const s2 = Math.max(0, Math.round(Number(personalOcrState.oppScore) || 0));
+  const dateVal = String(personalOcrState.date || '').trim();
+  const dateIso = dateVal ? new Date(`${dateVal}T18:00:00.000Z`).toISOString() : new Date().toISOString();
+
+  const payload = {
+    mapName: personalOcrState.mapName || 'Dust II',
+    mode: personalOcrState.mode || 'premier',
+    date: dateIso,
+    team1Score: s1,
+    team2Score: s2,
+    myTeamSide: picked?.side === 2 ? 2 : 1,
+    result: s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T',
+    source: 'ocr',
+    steamPlayerName: picked?.displayName || playerSession.player?.name || '',
+    stats: { ...personalOcrState.stats },
+    notes: personalOcrState.notes || '',
+  };
+
+  personalOcrState.saving = true;
+  renderPersonalLog();
+  try {
+    const res = await window.personalDrive.savePersonalMatch(payload, { interactiveAuth: true });
+    if (res?.ok) {
+      personalOcrState = createEmptyPersonalOcrState();
+      activePersonalMatchId = res.match?.id || '';
+      toast('بازی شخصی از روی اسکوربورد در گوگل درایو (CS2 Data) ذخیره شد.');
+      go('personal-matches');
+    }
+  } catch (err) {
+    personalOcrState.saving = false;
+    renderPersonalLog();
+    toast(err?.message || 'ذخیرهٔ بازی اسکوربورد در گوگل درایو ناموفق بود.', true);
+  }
+}
+
+function renderPersonalRosterPicker({ players = [], team1Score = 0, team2Score = 0, selectedIdx = -1, onPickFn = '', matchInfo = null }) {
+  const g1 = players.filter(p => p.side === 1);
+  const g2 = players.filter(p => p.side !== 1);
+  const renderTeam = (teamTitle, score, list) => `
+    <div class="p-pick-team">
+      <div class="p-pick-team-head">
+        <span>${esc(teamTitle)}</span>
+        <span class="tnum" style="color:var(--acid)">${score} راند</span>
+      </div>
+      <div class="p-pick-list">
+        ${list.length ? list.map(p => {
+          const isSel = p.idx === selectedIdx;
+          const isAuto = isSel && matchInfo && matchInfo.matchedBy && matchInfo.matchedBy !== 'none' && matchInfo.matchedBy !== 'manual';
+          return `<button type="button" class="p-pick-row ${isSel ? 'selected' : ''}" onclick="${onPickFn}(${p.idx})">
+            <div class="p-pick-row-top">
+              <span class="p-pick-name">${esc(p.displayName)}</span>
+              ${isSel ? `<span class="p-pick-tag">${isAuto ? 'تطبیق خودکار با شما ✓' : 'بازیکن انتخاب‌شده ✓'}</span>` : ''}
+            </div>
+            <div class="p-pick-stats">
+              <span>K/D/A: <b>${p.stats.kills}/${p.stats.deaths}/${p.stats.assists}</b></span>
+              <span>ADR: <b>${p.stats.adr}</b></span>
+              <span>HS%: <b>${p.stats.hs}%</b></span>
+              <span>DMG: <b>${p.stats.damage}</b></span>
+              <span>EF/UD: <b>${p.stats.ef}/${p.stats.ud}</b></span>
+              <span>MVP: <b>${p.stats.mvp}</b></span>
+            </div>
+          </button>`;
+        }).join('') : '<div class="muted" style="font-size:10.5px;margin:0">بازیکنی در این تیم یافت نشد.</div>'}
+      </div>
+    </div>`;
+
+  return `<div class="p-pick-grid">
+    ${renderTeam('تیم ۱ (شروع CT / بالا)', team1Score, g1)}
+    ${renderTeam('تیم ۲ (شروع T / پایین)', team2Score, g2)}
+  </div>`;
+}
+
+function renderPersonalDemoSection() {
+  const st = personalDemoState;
+  const headerHtml = `<div class="head">
+    <div>
+      <h2>۱. استخراج از فایل دمو استیم (<span class="entity-name-ltr">.dem / .bz2</span>)</h2>
+      <div class="muted">پردازش خودکار آمار فردی <b style="color:var(--acid)">${esc(playerSession.player.name)}</b> + آرشیو ۳ فایل JSON در <span class="entity-name-ltr">CS2 Data</span></div>
+    </div>
+    ${st.jobId ? `<button type="button" class="btn gray" ${st.saving ? 'disabled' : ''} onclick="discardPersonalDemoImport()">لغو و پاک‌سازی</button>` : ''}
+  </div>`;
+
+  if (st.status === 'uploading' || st.status === 'processing') {
+    const stages = getDemoPipelineStages(st.isCompressed);
+    const activeIdx = Math.max(0, stages.findIndex(s => s.key === st.stage));
+    return `<section class="card">
+      ${headerHtml}
+      <div class="demo-progress-panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="font-size:12px;font-weight:800;color:var(--acid)">${esc(demoStageLabel(st.stage, st.isCompressed))}</div>
+          <div class="tnum" style="font-size:12px;font-weight:800;color:var(--ink)">کل فرآیند: ${st.overallPct}%</div>
+        </div>
+        <div class="demo-progress-wrap"><div class="demo-progress-bar" style="width:${st.overallPct}%"></div></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;color:#9bb0c2">
+          <span>فایل: <b class="entity-name-ltr">${esc(st.fileName)}</b> (${esc(st.fileSize > 0 ? fmtBytesShort(st.fileSize) : 'در حال دریافت...')})</span>
+          <span class="tnum">مرحله جاری: ${st.stagePct}%</span>
+        </div>
+        <div class="demo-stage-bar-wrap"><div class="demo-stage-bar" style="width:${st.stagePct}%"></div></div>
+        <div class="demo-steps">
+          ${stages.map((s, idx) => {
+            const cls = idx < activeIdx || st.stage === 'ready' ? 'done' : idx === activeIdx ? 'active' : '';
+            const pct = cls === 'done' ? 100 : (st.stagesProgress?.[s.key] ?? 0);
+            return `<div class="demo-step ${cls}"><span>${esc(s.label)}</span><span class="demo-step-pct">${pct}%</span></div>`;
+          }).join('')}
+        </div>
+        <div class="demo-detail-line">${esc(st.stageDetail || '')}</div>
+      </div>
+    </section>`;
+  }
+
+  if (st.status === 'ready' && st.data) {
+    const d = st.data;
+    const picked = st.players?.[st.selectedIdx] || null;
+    const mapChoices = Array.from(new Set([...MAP_NAMES, ...(st.mapName ? [st.mapName] : [])]));
+    const modeChoices = [
+      ['premier', 'Premier'],
+      ['competitive', 'Competitive'],
+      ['faceit', 'FACEIT'],
+      ['wingman', 'Wingman'],
+      ['other', 'سایر'],
+    ];
+    const estScore = typeof scoreForMatch === 'function' ? scoreForMatch(st.stats || {}).toFixed(2) : '—';
+    const matchNotice = st.matchInfo?.matchedBy && st.matchInfo.matchedBy !== 'none'
+      ? `ردیف «${picked?.displayName || ''}» انتخاب شده است؛ در صورت مغایرت با نام استیم خودتان، روی نام دلخواه کلیک کنید.`
+      : 'نام استیم شما به‌طور قطعی تطابق نیافت؛ لطفاً روی نام استیم خود در لیست زیر کلیک کنید تا امتیاز تیم‌ها و آمار دقیقاً تنظیم شوند.';
+
+    return `<section class="card">
+      ${headerHtml}
+      <div style="display:grid;gap:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="demo-chip acid">مپ: <b class="entity-name-ltr">${esc(d.mapName || 'نامشخص')}</b></span>
+            <span class="demo-chip">نتیجه کل: <b class="tnum">${d.group1Score} : ${d.group2Score}</b></span>
+            <span class="demo-chip">راندها: <b class="tnum">${d.totalRoundsRecorded || (d.group1Score + d.group2Score)}</b></span>
+            ${d.knifeRoundsSkipped ? `<span class="demo-chip">${d.knifeRoundsSkipped} راند نایف حذف شد</span>` : ''}
+          </div>
+          <label class="btn gray" style="cursor:pointer">آپلود دموی دیگر<input type="file" accept=".dem,.bz2" style="display:none" onchange="handlePersonalDemoFileSelect(this.files);this.value=''"></label>
+        </div>
+
+        ${(d.warnings || []).length ? `<div class="ocr-warn">${d.warnings.map(w => esc(w)).join('<br>')}</div>` : ''}
+
+        <div class="ocr-badge ${st.matchInfo?.matchedBy !== 'none' ? 'ok' : 'miss'}" style="font-size:11px;padding:7px 10px">${esc(matchNotice)}</div>
+
+        ${renderPersonalRosterPicker({
+          players: st.players,
+          team1Score: d.group1Score,
+          team2Score: d.group2Score,
+          selectedIdx: st.selectedIdx,
+          onPickFn: 'selectPersonalDemoPlayer',
+          matchInfo: st.matchInfo,
+        })}
+
+        ${picked ? `<div class="p-pick-kpis">
+          <span>Opening Kills: <b>${picked.bonus.openingKills}</b></span>
+          <span>Trade Kills: <b>${picked.bonus.tradeKills}</b></span>
+          <span>Flash Assists: <b>${picked.bonus.flashAssists}</b></span>
+          <span>Clutches: <b>${picked.bonus.clutchesWon}</b></span>
+          ${picked.bonus.kast != null ? `<span>KAST: <b>${picked.bonus.kast}%</b></span>` : ''}
+        </div>` : ''}
+
+        <form class="p-match-confirm-box" onsubmit="savePersonalDemoMatch(event)">
+          <div style="font-size:12px;font-weight:800;color:var(--acid)">تأیید مشخصات بازی و آمار فردی پیش از ذخیره در گوگل درایو</div>
+          <div class="fields">
+            <div class="field"><label>نقشه (Map)</label><select id="pdMap" onchange="syncPersonalDemoFormDraft()">${mapChoices.map(m => `<option value="${esc(m)}" ${m === st.mapName ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+            <div class="field"><label>حالت بازی (Mode)</label><select id="pdMode" onchange="syncPersonalDemoFormDraft()">${modeChoices.map(([v, l]) => `<option value="${v}" ${v === st.mode ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+            <div class="field"><label>تاریخ مسابقه</label><input id="pdDate" type="date" value="${esc(st.date)}" oninput="syncPersonalDemoFormDraft()" required></div>
+            <div class="field"><label>نتیجهٔ راندها (تیم شما : حریف)</label><div style="display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center"><input id="pdScore1" type="number" min="0" max="60" value="${st.myScore}" oninput="syncPersonalDemoFormDraft()" required><b style="color:var(--acid)">:</b><input id="pdScore2" type="number" min="0" max="60" value="${st.oppScore}" oninput="syncPersonalDemoFormDraft()" required></div></div>
+            <div class="field"><label>Kills</label><input id="pdStat_kills" type="number" min="0" max="200" value="${st.stats.kills}" oninput="syncPersonalDemoFormDraft()" required></div>
+            <div class="field"><label>Deaths</label><input id="pdStat_deaths" type="number" min="0" max="200" value="${st.stats.deaths}" oninput="syncPersonalDemoFormDraft()" required></div>
+            <div class="field"><label>Assists</label><input id="pdStat_assists" type="number" min="0" max="200" value="${st.stats.assists}" oninput="syncPersonalDemoFormDraft()" required></div>
+            <div class="field"><label>HS %</label><input id="pdStat_hs" type="number" min="0" max="100" value="${st.stats.hs}" oninput="syncPersonalDemoFormDraft()" required></div>
+            <div class="field"><label>Total Damage (DMG)</label><input id="pdStat_damage" type="number" min="0" max="25000" value="${st.stats.damage}" oninput="syncPersonalDemoFormDraft()"></div>
+            <div class="field"><label>ADR</label><input id="pdStat_adr" type="number" min="0" max="400" step="0.1" value="${st.stats.adr}" oninput="syncPersonalDemoFormDraft()" required></div>
+            <div class="field"><label>Enemies Flashed (EF)</label><input id="pdStat_ef" type="number" min="0" max="200" value="${st.stats.ef}" oninput="syncPersonalDemoFormDraft()"></div>
+            <div class="field"><label>Utility Damage (UD)</label><input id="pdStat_ud" type="number" min="0" max="5000" value="${st.stats.ud}" oninput="syncPersonalDemoFormDraft()"></div>
+            <div class="field"><label>MVP</label><input id="pdStat_mvp" type="number" min="0" max="30" value="${st.stats.mvp}" oninput="syncPersonalDemoFormDraft()"></div>
+            <div class="field"><label>نمرهٔ برآوردی عملکرد</label><input id="pdScorePreview" type="text" readonly value="${esc(estScore)} / 10" style="color:var(--acid);font-weight:800"></div>
+            <div class="field full"><label>نام پوشهٔ آرشیو دمو در <span class="entity-name-ltr">My Drive / CS2 Data</span></label><input id="pdFolderName" type="text" maxlength="80" value="${esc(st.folderName)}" oninput="syncPersonalDemoFormDraft()" placeholder="مثلاً 2026-12-17 Mirage"></div>
+            <div class="field full"><label>یادداشت شخصی (اختیاری)</label><textarea id="pdNotes" rows="2" maxlength="450" oninput="syncPersonalDemoFormDraft()" placeholder="مثلاً: نکات راندهای کلیدی یا عملکرد ساید T/CT...">${esc(st.notes)}</textarea></div>
+          </div>
+          ${st.saving ? `<div class="demo-progress-panel">
+            <div id="pdDriveProgTxt" style="font-size:11px;font-weight:700;color:var(--acid)">${esc(st.driveUploadDetail || 'در حال انتقال فایل‌های JSON به گوگل درایو...')}</div>
+            <div class="demo-progress-wrap"><div id="pdDriveProgBar" class="demo-progress-bar" style="width:${st.driveUploadPct}%"></div></div>
+          </div>` : ''}
+          <div class="actions">
+            <button type="submit" class="btn" ${st.saving ? 'disabled' : ''}>${st.saving ? 'در حال آپلود ۳ فایل JSON و ذخیره در درایو...' : 'ذخیره در گوگل درایو + آپلود ۳ فایل JSON دمو'}</button>
+            <button type="button" class="btn gray" ${st.saving ? 'disabled' : ''} onclick="discardPersonalDemoImport()">لغو و پاک‌سازی</button>
+          </div>
+        </form>
+      </div>
+    </section>`;
+  }
+
+  return `<section class="card">
+    ${headerHtml}
+    <div id="pDemoDropBox" class="demo-box">
+      <div class="muted" style="margin:0;line-height:1.85">
+        فایل <b class="entity-name-ltr">.dem</b> یا <b class="entity-name-ltr">.dem.bz2</b> مسابقهٔ استیم خود را اینجا رها کنید، انتخاب نمایید یا لینک مستقیم دانلود دمو از استیم را وارد کنید. سرور فایل دمو را پردازش می‌کند، ردیف متناظر با <b style="color:var(--acid)">${esc(playerSession.player.name)}</b> را استخراج می‌کند و ۳ فایل خروجی JSON را مستقیماً در پوشهٔ شخصی <b class="entity-name-ltr">CS2 Data</b> شما ذخیره می‌سازد.
+      </div>
+      ${st.error ? `<div class="ocr-warn">${esc(st.error)}</div>` : ''}
+      <div class="actions" style="margin-top:2px">
+        <label class="btn" style="cursor:pointer">انتخاب فایل دمو (.dem / .bz2)<input type="file" accept=".dem,.bz2" style="display:none" onchange="handlePersonalDemoFileSelect(this.files);this.value=''"></label>
+        <button type="button" class="btn gray" onclick="openPersonalDriveModal()">بررسی پوشهٔ CS2 Data</button>
+      </div>
+      <div class="demo-url-row">
+        <input id="personalDemoUrlInput" type="url" dir="ltr" value="${esc(st.urlInput || '')}" placeholder="http://replay185.valve.net/730/....dem.bz2" oninput="personalDemoState.urlInput=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();handlePersonalDemoUrlSubmit();}">
+        <button type="button" class="btn gray" onclick="handlePersonalDemoUrlSubmit()">دریافت و پردازش از لینک استیم</button>
+      </div>
+      <div class="demo-url-hint">لینک دانلود دمو از استیم (<span class="entity-name-ltr">replay*.valve.net / .dem.bz2</span>) را بچسبانید تا مستقیماً دانلود و پردازش شود.</div>
+    </div>
+  </section>`;
+}
+
+function renderPersonalOcrSection() {
+  const st = personalOcrState;
+  const slots = st.slots || ['', ''];
+  const loadedCount = slots.filter(Boolean).length;
+  const slotLabels = [
+    { title: 'عکس صفحه ۱ (آمار K/D/A و HS%)', hint: 'تصویر اول اسکوربورد استیم را بکشید یا انتخاب کنید' },
+    { title: 'عکس صفحه ۲ (Cycle stats: MVP، UD، EF، ADR)', hint: 'تصویر دوم اسکوربورد استیم را بکشید یا انتخاب کنید' },
+  ];
+  const slotsHtml = `<div class="ocr-slots">${slotLabels.map((meta, idx) => {
+    const img = slots[idx];
+    return `<div class="ocr-slot ${img ? 'filled' : ''}" data-pocr-slot="${idx}">
+      ${img ? `<img class="ocr-thumb" src="${esc(img)}" alt="${esc(meta.title)}">` : ''}
+      <div class="ocr-slot-meta">
+        <div class="ocr-slot-title">${esc(meta.title)}</div>
+        <div class="muted" style="margin:0;font-size:10px">${img ? 'تصویر آمادهٔ تحلیل است.' : esc(meta.hint)}</div>
+        <div class="ocr-slot-actions">
+          <label class="ocr-btn-mini">${img ? 'تعویض عکس' : 'انتخاب عکس'}<input type="file" accept="image/*" style="display:none" onchange="handlePersonalScoreboardFiles(this.files,${idx});this.value=''"></label>
+          ${img ? `<button type="button" class="ocr-btn-mini danger" onclick="removePersonalScoreboardSlot(${idx})">حذف</button>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+
+  const actionRow = loadedCount > 0 ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+    <span class="muted" style="margin:0">${loadedCount === 2 ? 'هر دو عکس آماده است.' : '۱ عکس آپلود شده؛ می‌توانید عکس دوم را هم اضافه کنید یا با همین ۱ عکس تحلیل را بزنید.'}</span>
+    <div style="display:flex;gap:7px;flex-wrap:wrap">
+      <button type="button" class="btn ${st.loading ? 'gray' : ''}" ${st.loading ? 'disabled' : ''} onclick="analyzePersonalScoreboardPhotos()">${st.data ? 'تحلیل مجدد عکس‌ها' : `تحلیل ${loadedCount === 2 ? '۲ عکس و استخراج آمار' : 'عکس فعلی'}`}</button>
+      <button type="button" class="btn gray" ${st.loading ? 'disabled' : ''} onclick="clearPersonalScoreboardImport()">پاک کردن همه</button>
+    </div>
+  </div>` : `<div class="muted" style="margin:0">فایل اسکرین‌شات اسکوربورد استیم را اینجا رها کنید، دکمهٔ انتخاب همزمان ۲ عکس را بزنید یا با <span class="entity-name-ltr">Ctrl+V</span> بچسبانید.</div>`;
+
+  let bodyInner = '';
+  if (st.loading) {
+    bodyInner = `<div style="display:grid;gap:6px"><div class="ocr-skeleton"></div><span class="muted">در حال خواندن تصویر اسکوربورد و تطبیق ردیف بازیکن شما...</span></div>`;
+  } else if (st.error) {
+    bodyInner = `<div class="ocr-warn">${esc(st.error)}</div>`;
+  } else if (st.data) {
+    const d = st.data;
+    const picked = st.players?.[st.selectedIdx] || null;
+    const pages = d.detectedPages || {};
+    const mapChoices = Array.from(new Set([...MAP_NAMES, ...(st.mapName ? [st.mapName] : [])]));
+    const modeChoices = [
+      ['premier', 'Premier'],
+      ['competitive', 'Competitive'],
+      ['faceit', 'FACEIT'],
+      ['wingman', 'Wingman'],
+      ['other', 'سایر'],
+    ];
+    const estScore = typeof scoreForMatch === 'function' ? scoreForMatch(st.stats || {}).toFixed(2) : '—';
+    const matchNotice = st.matchInfo?.matchedBy && st.matchInfo.matchedBy !== 'none'
+      ? `ردیف «${picked?.displayName || ''}» انتخاب شد؛ در صورت نیاز می‌توانید روی نام دلخواه کلیک کنید تا نتیجه و آمار تیم شما دقیق محاسبه شود.`
+      : 'نام استیم شما به‌طور خودکار تطابق نیافت؛ لطفاً روی ردیف خود در جدول زیر کلیک کنید.';
+
+    bodyInner = `<div style="display:grid;gap:10px;padding-top:8px;border-top:1px solid #1c2834">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="demo-chip acid">مپ: <b class="entity-name-ltr">${esc(d.mapName || 'نامشخص')}</b></span>
+          <span class="demo-chip">نتیجه کل اسکوربورد: <b class="tnum">${d.team1Score} : ${d.team2Score}</b></span>
+        </div>
+        <div class="ocr-badges">
+          <span class="ocr-badge ${pages.standard ? 'ok' : 'miss'}">صفحه K/D/A و HS%: ${pages.standard ? 'خوانده شد ✓' : 'مشخص نبود'}</span>
+          <span class="ocr-badge ${pages.cycleStats ? 'ok' : 'miss'}">صفحه Cycle stats: ${pages.cycleStats ? 'خوانده شد ✓' : 'مشخص نبود'}</span>
+        </div>
+      </div>
+      ${(d.warnings || []).length ? `<div class="ocr-warn">${d.warnings.map(w => esc(w)).join('<br>')}</div>` : ''}
+      <div class="ocr-badge ${st.matchInfo?.matchedBy !== 'none' ? 'ok' : 'miss'}" style="font-size:11px;padding:7px 10px">${esc(matchNotice)}</div>
+      ${renderPersonalRosterPicker({
+        players: st.players,
+        team1Score: d.team1Score,
+        team2Score: d.team2Score,
+        selectedIdx: st.selectedIdx,
+        onPickFn: 'selectPersonalOcrPlayer',
+        matchInfo: st.matchInfo,
+      })}
+      <form class="p-match-confirm-box" onsubmit="savePersonalOcrMatch(event)">
+        <div style="font-size:12px;font-weight:800;color:var(--acid)">بازبینی آمار استخراج‌شده برای <span class="entity-name-ltr">${esc(picked?.displayName || playerSession.player.name)}</span></div>
+        <div class="fields">
+          <div class="field"><label>نقشه (Map)</label><select id="poMap" onchange="syncPersonalOcrFormDraft()">${mapChoices.map(m => `<option value="${esc(m)}" ${m === st.mapName ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+          <div class="field"><label>حالت بازی (Mode)</label><select id="poMode" onchange="syncPersonalOcrFormDraft()">${modeChoices.map(([v, l]) => `<option value="${v}" ${v === st.mode ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label>تاریخ مسابقه</label><input id="poDate" type="date" value="${esc(st.date)}" oninput="syncPersonalOcrFormDraft()" required></div>
+          <div class="field"><label>نتیجهٔ راندها (تیم شما : حریف)</label><div style="display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center"><input id="poScore1" type="number" min="0" max="60" value="${st.myScore}" oninput="syncPersonalOcrFormDraft()" required><b style="color:var(--acid)">:</b><input id="poScore2" type="number" min="0" max="60" value="${st.oppScore}" oninput="syncPersonalOcrFormDraft()" required></div></div>
+          <div class="field"><label>Kills</label><input id="poStat_kills" type="number" min="0" max="200" value="${st.stats.kills}" oninput="syncPersonalOcrFormDraft()" required></div>
+          <div class="field"><label>Deaths</label><input id="poStat_deaths" type="number" min="0" max="200" value="${st.stats.deaths}" oninput="syncPersonalOcrFormDraft()" required></div>
+          <div class="field"><label>Assists</label><input id="poStat_assists" type="number" min="0" max="200" value="${st.stats.assists}" oninput="syncPersonalOcrFormDraft()" required></div>
+          <div class="field"><label>HS %</label><input id="poStat_hs" type="number" min="0" max="100" value="${st.stats.hs}" oninput="syncPersonalOcrFormDraft()" required></div>
+          <div class="field"><label>Total Damage (DMG)</label><input id="poStat_damage" type="number" min="0" max="25000" value="${st.stats.damage}" oninput="syncPersonalOcrFormDraft()"></div>
+          <div class="field"><label>ADR</label><input id="poStat_adr" type="number" min="0" max="400" step="0.1" value="${st.stats.adr}" oninput="syncPersonalOcrFormDraft()" required></div>
+          <div class="field"><label>Enemies Flashed (EF)</label><input id="poStat_ef" type="number" min="0" max="200" value="${st.stats.ef}" oninput="syncPersonalOcrFormDraft()"></div>
+          <div class="field"><label>Utility Damage (UD)</label><input id="poStat_ud" type="number" min="0" max="5000" value="${st.stats.ud}" oninput="syncPersonalOcrFormDraft()"></div>
+          <div class="field"><label>MVP</label><input id="poStat_mvp" type="number" min="0" max="30" value="${st.stats.mvp}" oninput="syncPersonalOcrFormDraft()"></div>
+          <div class="field"><label>نمرهٔ برآوردی عملکرد</label><input id="poScorePreview" type="text" readonly value="${esc(estScore)} / 10" style="color:var(--acid);font-weight:800"></div>
+          <div class="field full"><label>یادداشت شخصی (اختیاری)</label><textarea id="poNotes" rows="2" maxlength="450" oninput="syncPersonalOcrFormDraft()" placeholder="مثلاً: نکات بازی یا تنظیمات مپ...">${esc(st.notes)}</textarea></div>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn" ${st.saving ? 'disabled' : ''}>${st.saving ? 'در حال ذخیره در گوگل درایو...' : 'تأیید و ذخیره در گوگل درایو (CS2 Data)'}</button>
+          <button type="button" class="btn gray" ${st.saving ? 'disabled' : ''} onclick="transferPersonalOcrToManual()">انتقال به فرم دستی</button>
+        </div>
+      </form>
+    </div>`;
+  }
+
+  return `<section class="card">
+    <div class="head">
+      <div>
+        <h2>۲. خواندن اسکرین‌شات اسکوربورد استیم با AI</h2>
+        <div class="muted">تشخیص خودکار ردیف <b style="color:var(--acid)">${esc(playerSession.player.name)}</b> از ۱ یا ۲ تصویر اسکوربورد</div>
+      </div>
+      <label class="btn gray" style="cursor:pointer">انتخاب همزمان ۲ عکس<input type="file" accept="image/*" multiple style="display:none" onchange="handlePersonalScoreboardFiles(this.files);this.value=''"></label>
+    </div>
+    <div id="pOcrImportBox" class="ocr-box">
+      ${slotsHtml}
+      ${actionRow}
+      ${bodyInner}
+    </div>
+  </section>`;
+}
+
+function bindPersonalUploadDropzones() {
+  const demoBox = $('#pDemoDropBox');
+  if (demoBox && !demoBox.dataset.boundDrop) {
+    demoBox.dataset.boundDrop = '1';
+    demoBox.ondragover = e => { e.preventDefault(); demoBox.classList.add('dragover'); };
+    demoBox.ondragleave = e => { if (!demoBox.contains(e.relatedTarget)) demoBox.classList.remove('dragover'); };
+    demoBox.ondrop = e => {
+      e.preventDefault();
+      demoBox.classList.remove('dragover');
+      if (e.dataTransfer?.files?.length) handlePersonalDemoFileSelect(e.dataTransfer.files);
+    };
+  }
+  const ocrBox = $('#pOcrImportBox');
+  if (ocrBox && !ocrBox.dataset.boundDrop) {
+    ocrBox.dataset.boundDrop = '1';
+    ocrBox.ondragover = e => { e.preventDefault(); ocrBox.classList.add('dragover'); };
+    ocrBox.ondragleave = e => { if (!ocrBox.contains(e.relatedTarget)) ocrBox.classList.remove('dragover'); };
+    ocrBox.ondrop = e => {
+      e.preventDefault();
+      ocrBox.classList.remove('dragover');
+      if (e.target.closest('[data-pocr-slot]')) return;
+      if (e.dataTransfer?.files?.length) handlePersonalScoreboardFiles(e.dataTransfer.files);
+    };
+  }
+  document.querySelectorAll('[data-pocr-slot]').forEach(el => {
+    const idx = Number(el.dataset.pocrSlot);
+    el.ondragover = e => { e.preventDefault(); e.stopPropagation(); el.classList.add('dragover'); };
+    el.ondragleave = () => el.classList.remove('dragover');
+    el.ondrop = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.remove('dragover');
+      if (e.dataTransfer?.files?.length) handlePersonalScoreboardFiles(e.dataTransfer.files, idx);
+    };
+  });
 }
 
 function renderPersonalLog() {
@@ -9379,50 +11116,48 @@ function renderPersonalLog() {
 
   let methodBodyHtml = '';
   if (activeMethod === 'demo') {
-    methodBodyHtml = `<section class="card">
-      <div class="head"><div><h2>۱. استخراج از فایل دمو استیم (<span class="entity-name-ltr">.dem / .bz2</span>)</h2><div class="muted">پردازش خودکار فقط برای آمار فردی شما + آرشیو JSON در پوشهٔ CS2 Data درایو شخصی</div></div></div>
-      <div class="demo-box">
-        <div class="muted" style="margin:0;line-height:1.85">در این حالت به جای ورود دستی ۱۰ بازیکن، کافی است فایل <b class="entity-name-ltr">.dem</b> یا <b class="entity-name-ltr">.dem.bz2</b> مسابقهٔ استیم خود را انتخاب کنید تا فقط بازیکن مرتبط با حساب <b style="color:var(--acid)">${esc(playerSession.player.name)}</b> استخراج و فایل‌های JSON کامل بازی در پوشهٔ شخصی درایو ذخیره شوند.</div>
-        <div class="actions" style="margin-top:4px">
-          <button type="button" class="btn" onclick="personalLogMethod='manual';renderPersonalLog()">ورود فوری آمار در فرم تک‌نفره</button>
-          <button type="button" class="btn gray" onclick="openPersonalDriveModal()">بررسی پوشهٔ CS2 Data</button>
-        </div>
-      </div>
-    </section>`;
+    methodBodyHtml = renderPersonalDemoSection();
   } else if (activeMethod === 'ocr') {
-    methodBodyHtml = `<section class="card">
-      <div class="head"><div><h2>۲. خواندن اسکرین‌شات اسکوربورد استیم با AI</h2><div class="muted">تشخیص خودکار ردیف بازیکن شما از تصویر پایان بازی (تک‌نفره)</div></div></div>
-      <div class="ocr-box">
-        <div class="muted" style="margin:0;line-height:1.85">عکسی از اسکوربورد پایان بازی استیم بارگذاری کنید تا ردیف شما بدون نیاز به پرکردن ۹ بازیکن دیگر استخراج و در <b class="entity-name-ltr">CS2 Data / matches-index.json</b> ذخیره شود.</div>
-        <div class="actions" style="margin-top:4px">
-          <button type="button" class="btn" onclick="personalLogMethod='manual';renderPersonalLog()">تکمیل دستی آمار تک‌نفره</button>
-          <button type="button" class="btn gray" onclick="go('personal-matches')">مشاهدهٔ بازی‌های ثبت‌شده</button>
-        </div>
-      </div>
-    </section>`;
+    methodBodyHtml = renderPersonalOcrSection();
   } else {
+    const pf = personalManualPrefill;
+    const pfMap = pf?.mapName || 'Dust II';
+    const pfMode = pf?.mode || 'premier';
+    const pfDate = pf?.date || todayIso;
+    const pfS1 = pf?.team1Score ?? 13;
+    const pfS2 = pf?.team2Score ?? 9;
+    const pfSt = pf?.stats || {};
+    const mapChoices = Array.from(new Set([...MAP_NAMES, ...(pfMap ? [pfMap] : [])]));
+    const modeChoices = [
+      ['premier', 'Premier'],
+      ['competitive', 'Competitive'],
+      ['faceit', 'FACEIT'],
+      ['wingman', 'Wingman'],
+      ['other', 'سایر'],
+    ];
     methodBodyHtml = `<section class="card">
       <div class="head"><div><h2>۳. ثبت دستی آمار تک‌نفره</h2><div class="muted">فقط مشخصات مسابقه و آمار فردی شما (${esc(playerSession.player.name)}) در CS2 Data ذخیره می‌شود</div></div></div>
+      ${pf ? `<div class="ocr-badge ok" style="margin-bottom:10px;padding:7px 10px;font-size:11px">مقادیر از اسکن اسکوربورد انتقال یافتند؛ پس از بررسی، دکمهٔ ذخیره را بزنید.</div>` : ''}
       <form id="personalManualForm" class="fields" onsubmit="savePersonalManualMatch(event)">
-        <div class="field"><label>نقشه (Map)</label><select id="pmMap" required>${MAP_NAMES.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}</select></div>
-        <div class="field"><label>حالت بازی (Mode)</label><select id="pmMode"><option value="premier">Premier</option><option value="competitive">Competitive</option><option value="faceit">FACEIT</option><option value="wingman">Wingman</option><option value="other">سایر</option></select></div>
-        <div class="field"><label>تاریخ مسابقه</label><input id="pmDate" type="date" value="${todayIso}" required></div>
-        <div class="field"><label>نتیجهٔ راندها (تیم شما : حریف)</label><div style="display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center"><input id="pmScore1" type="number" min="0" max="60" value="13" required><b style="color:var(--acid)">:</b><input id="pmScore2" type="number" min="0" max="60" value="9" required></div></div>
-        <div class="field"><label>Kills</label><input id="pmKills" type="number" min="0" max="200" value="18" required></div>
-        <div class="field"><label>Deaths</label><input id="pmDeaths" type="number" min="0" max="200" value="14" required></div>
-        <div class="field"><label>Assists</label><input id="pmAssists" type="number" min="0" max="200" value="5" required></div>
-        <div class="field"><label>HS %</label><input id="pmHs" type="number" min="0" max="100" value="48" required></div>
-        <div class="field"><label>Total Damage (DMG)</label><input id="pmDamage" type="number" min="0" max="20000" value="2100"></div>
-        <div class="field"><label>ADR</label><input id="pmAdr" type="number" min="0" max="400" step="0.1" value="88" required></div>
-        <div class="field"><label>Enemies Flashed (EF)</label><input id="pmEf" type="number" min="0" max="200" value="4"></div>
-        <div class="field"><label>Utility Damage (UD)</label><input id="pmUd" type="number" min="0" max="5000" value="120"></div>
-        <div class="field"><label>MVP</label><input id="pmMvp" type="number" min="0" max="30" value="3"></div>
+        <div class="field"><label>نقشه (Map)</label><select id="pmMap" required>${mapChoices.map(m => `<option value="${esc(m)}" ${m === pfMap ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+        <div class="field"><label>حالت بازی (Mode)</label><select id="pmMode">${modeChoices.map(([v, l]) => `<option value="${v}" ${v === pfMode ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label>تاریخ مسابقه</label><input id="pmDate" type="date" value="${esc(pfDate)}" required></div>
+        <div class="field"><label>نتیجهٔ راندها (تیم شما : حریف)</label><div style="display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center"><input id="pmScore1" type="number" min="0" max="60" value="${pfS1}" required><b style="color:var(--acid)">:</b><input id="pmScore2" type="number" min="0" max="60" value="${pfS2}" required></div></div>
+        <div class="field"><label>Kills</label><input id="pmKills" type="number" min="0" max="200" value="${pfSt.kills ?? 18}" required></div>
+        <div class="field"><label>Deaths</label><input id="pmDeaths" type="number" min="0" max="200" value="${pfSt.deaths ?? 14}" required></div>
+        <div class="field"><label>Assists</label><input id="pmAssists" type="number" min="0" max="200" value="${pfSt.assists ?? 5}" required></div>
+        <div class="field"><label>HS %</label><input id="pmHs" type="number" min="0" max="100" value="${pfSt.hs ?? 48}" required></div>
+        <div class="field"><label>Total Damage (DMG)</label><input id="pmDamage" type="number" min="0" max="25000" value="${pfSt.damage ?? 2100}"></div>
+        <div class="field"><label>ADR</label><input id="pmAdr" type="number" min="0" max="400" step="0.1" value="${pfSt.adr ?? 88}" required></div>
+        <div class="field"><label>Enemies Flashed (EF)</label><input id="pmEf" type="number" min="0" max="200" value="${pfSt.ef ?? 4}"></div>
+        <div class="field"><label>Utility Damage (UD)</label><input id="pmUd" type="number" min="0" max="5000" value="${pfSt.ud ?? 120}"></div>
+        <div class="field"><label>MVP</label><input id="pmMvp" type="number" min="0" max="30" value="${pfSt.mvp ?? 3}"></div>
         <div class="field"><label>نمرهٔ برآوردی عملکرد</label><input id="pmScorePreview" type="text" readonly value="—" style="color:var(--acid);font-weight:800"></div>
-        <div class="field full"><label>یادداشت شخصی (اختیاری)</label><textarea id="pmNotes" rows="2" maxlength="450" placeholder="مثلاً: عملکرد روی CT خوب بود، نکات راندهای اقتصادی..."></textarea></div>
+        <div class="field full"><label>یادداشت شخصی (اختیاری)</label><textarea id="pmNotes" rows="2" maxlength="450" placeholder="مثلاً: عملکرد روی CT خوب بود، نکات راندهای اقتصادی...">${esc(pf?.notes || '')}</textarea></div>
         <div class="field full">
           <div class="actions" style="margin-top:4px">
             <button type="submit" class="btn" id="pmSubmitBtn" ${pd.saving ? 'disabled' : ''}>${pd.saving ? 'در حال ذخیره در گوگل درایو...' : 'ذخیره در گوگل درایو (CS2 Data)'}</button>
-            <button type="button" class="btn gray" onclick="go('personal-dashboard')">بازگشت به داشبورد</button>
+            <button type="button" class="btn gray" onclick="personalManualPrefill=null;go('personal-dashboard')">بازگشت به داشبورد</button>
           </div>
         </div>
       </form>
@@ -9438,7 +11173,7 @@ function renderPersonalLog() {
     </div>
     ${driveBarHtml}
     <div class="pw-method-grid" role="tablist" aria-label="انتخاب روش ثبت بازی شخصی">
-      <button type="button" class="pw-method-card ${activeMethod === 'demo' ? 'active' : ''}" onclick="personalLogMethod='demo';renderPersonalLog()">
+      <button type="button" class="pw-method-card ${activeMethod === 'demo' ? 'active' : ''}" onclick="personalLogMethod='demo';renderPersonalLog();syncPersonalCachedDemo()">
         <strong>۱. آپلود فایل دمو (.dem / .bz2)</strong>
         <span>استخراج خودکار آمار شما + ذخیرهٔ JSON دمو در CS2 Data</span>
       </button>
@@ -9453,6 +11188,8 @@ function renderPersonalLog() {
     </div>
     ${methodBodyHtml}
   `;
+
+  bindPersonalUploadDropzones();
 
   if (activeMethod === 'manual') {
     const updatePreview = () => {
@@ -9490,6 +11227,7 @@ async function savePersonalManualMatch(event) {
     const s2 = Number($('#pmScore2')?.value || 0);
     const dateVal = String($('#pmDate')?.value || '').trim();
     const dateIso = dateVal ? new Date(`${dateVal}T18:00:00.000Z`).toISOString() : new Date().toISOString();
+    const usedSource = personalManualPrefill?.source === 'ocr' ? 'ocr' : 'manual';
     const payload = {
       mapName: $('#pmMap')?.value || 'Dust II',
       mode: $('#pmMode')?.value || 'premier',
@@ -9497,7 +11235,7 @@ async function savePersonalManualMatch(event) {
       team1Score: s1,
       team2Score: s2,
       result: s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T',
-      source: 'manual',
+      source: usedSource,
       stats: {
         kills: Number($('#pmKills')?.value || 0),
         deaths: Number($('#pmDeaths')?.value || 0),
@@ -9513,6 +11251,7 @@ async function savePersonalManualMatch(event) {
     };
     const res = await window.personalDrive.savePersonalMatch(payload, { interactiveAuth: true });
     if (res?.ok) {
+      personalManualPrefill = null;
       toast('بازی شخصی در گوگل درایو (CS2 Data) ذخیره شد.');
       activePersonalMatchId = res.match?.id || '';
       go('personal-matches');
@@ -9688,16 +11427,20 @@ renderAiChatWidget();
 </script>
 <script type="module">
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  const TOKEN_EXPIRY_MARGIN_MS = 45_000;
   const driveAuthState = {
     initialized: false,
     cfg: null,
     personalDriveEnabled: false,
     user: null,
     accessToken: '', // In-memory only (never persisted to localStorage/sessionStorage)
+    expiresAt: 0,
     playerId: '',
     connecting: false,
+    silentAttempted: false,
   };
   let gisLoadPromise = null;
+  let silentRefreshPromise = null;
 
   function notifyDriveListeners() {
     if (window.personalDrive && typeof window.personalDrive.notifyUi === 'function') {
@@ -9767,27 +11510,46 @@ renderAiChatWidget();
     }
   }
 
-  function requestDriveAccessToken(clientId, { prompt = '', hint = '' } = {}) {
+  function requestDriveTokenResponse(clientId, { prompt = '', hint = '', timeoutMs = 0 } = {}) {
     if (!window.google?.accounts?.oauth2?.initTokenClient || !clientId) {
       return Promise.reject(new Error('اتصال Google آماده نیست؛ صفحه را تازه‌سازی کنید و دوباره تلاش کنید.'));
     }
     return new Promise((resolve, reject) => {
       let settled = false;
+      let timerId = null;
       const finish = (fn, value) => {
         if (settled) return;
         settled = true;
+        if (timerId) clearTimeout(timerId);
         fn(value);
       };
+      if (timeoutMs > 0) {
+        timerId = setTimeout(() => {
+          const timeoutErr = new Error('زمان پاسخ‌دهی اتصال Google به پایان رسید.');
+          timeoutErr.type = 'timeout';
+          finish(reject, timeoutErr);
+        }, timeoutMs);
+      }
       try {
         const client = window.google.accounts.oauth2.initTokenClient({
           client_id: clientId,
           scope: `openid email ${DRIVE_SCOPE}`,
           hint,
           callback: (response) => {
-            if (response?.access_token) finish(resolve, response.access_token);
-            else finish(reject, new Error(response?.error_description || 'از Google Drive توکنی دریافت نشد.'));
+            if (response?.access_token) {
+              const expiresInSec = Math.max(60, Number(response.expires_in) || 3600);
+              finish(resolve, { token: response.access_token, expiresInSec });
+            } else {
+              const e = new Error(response?.error_description || response?.error || 'از Google Drive توکنی دریافت نشد.');
+              e.type = response?.error || 'token_missing';
+              finish(reject, e);
+            }
           },
-          error_callback: (error) => finish(reject, new Error(error?.message || 'پنجرهٔ ورود گوگل باز نشد.')),
+          error_callback: (error) => {
+            const e = new Error(error?.message || 'پنجرهٔ ورود گوگل باز نشد.');
+            e.type = error?.type || 'oauth_error';
+            finish(reject, e);
+          },
         });
         client.requestAccessToken(prompt ? { prompt } : {});
       } catch (err) {
@@ -9796,20 +11558,39 @@ renderAiChatWidget();
     });
   }
 
-  function clearDriveSession({ clearPlayer = true } = {}) {
+  function clearDriveSession({ clearPlayer = true, clearUser = true } = {}) {
     driveAuthState.accessToken = '';
-    driveAuthState.user = null;
-    if (clearPlayer) driveAuthState.playerId = '';
+    driveAuthState.expiresAt = 0;
+    if (clearUser) driveAuthState.user = null;
+    if (clearPlayer) {
+      driveAuthState.playerId = '';
+      driveAuthState.silentAttempted = false;
+    }
   }
   window.clearPersonalDriveSession = clearDriveSession;
 
+  window.getGoogleDriveAccessToken = () => {
+    if (!driveAuthState.accessToken) return '';
+    const currentPid = String(playerSession.player?.id || '');
+    if (driveAuthState.playerId && currentPid && driveAuthState.playerId !== currentPid) {
+      return '';
+    }
+    if (driveAuthState.expiresAt && Date.now() >= driveAuthState.expiresAt - TOKEN_EXPIRY_MARGIN_MS) {
+      return '';
+    }
+    return driveAuthState.accessToken;
+  };
+  window.isGoogleDriveAuthRequired = () => false;
+
   const readPersonalAuthState = () => ({
-    hasToken: Boolean(driveAuthState.accessToken),
+    hasToken: Boolean(window.getGoogleDriveAccessToken()),
     hasSignedInUser: Boolean(driveAuthState.user?.email),
     email: driveAuthState.user?.email || '',
     displayName: driveAuthState.user?.displayName || '',
+    playerId: driveAuthState.playerId || '',
     connecting: Boolean(driveAuthState.connecting),
     initialized: Boolean(driveAuthState.initialized),
+    silentAttempted: Boolean(driveAuthState.silentAttempted),
     personalDriveEnabled: Boolean(driveAuthState.personalDriveEnabled),
     legacyMigrationAvailable: Boolean(
       driveAuthState.cfg?.oAuthClientId &&
@@ -9818,12 +11599,47 @@ renderAiChatWidget();
     ),
   });
 
-  window.getGoogleDriveAccessToken = () => driveAuthState.accessToken || '';
-  window.isGoogleDriveAuthRequired = () => false;
-  window.tryRefreshGoogleDriveTokenSilent = async () => false;
-  window.tryRefreshPersonalDriveTokenSilent = async () => false;
+  window.tryRefreshPersonalDriveTokenSilent = async (emailHint = '') => {
+    const existingTok = window.getGoogleDriveAccessToken();
+    if (existingTok) return true;
+    if (!playerSession.token || !playerSession.player || playerSession.player.mustChangePassword) return false;
+    if (!driveAuthState.initialized || !window.google?.accounts?.oauth2?.initTokenClient) return false;
+    const clientId = String(driveAuthState.cfg?.personalDriveOAuthClientId || '').trim();
+    const hint = String(emailHint || driveAuthState.user?.email || '').trim();
+    if (!clientId || !hint) return false;
+    if (silentRefreshPromise) return silentRefreshPromise;
+
+    const targetPlayerId = String(playerSession.player.id || '');
+    silentRefreshPromise = (async () => {
+      driveAuthState.silentAttempted = true;
+      try {
+        const res = await requestDriveTokenResponse(clientId, {
+          prompt: 'none',
+          hint,
+          timeoutMs: 5500,
+        });
+        if (String(playerSession.player?.id || '') !== targetPlayerId) return false;
+        driveAuthState.accessToken = res.token;
+        driveAuthState.expiresAt = Date.now() + res.expiresInSec * 1000;
+        driveAuthState.playerId = targetPlayerId;
+        driveAuthState.silentAttempted = false;
+        notifyDriveListeners();
+        return true;
+      } catch {
+        driveAuthState.accessToken = '';
+        driveAuthState.expiresAt = 0;
+        notifyDriveListeners();
+        return false;
+      } finally {
+        silentRefreshPromise = null;
+      }
+    })();
+    return silentRefreshPromise;
+  };
+  window.tryRefreshGoogleDriveTokenSilent = window.tryRefreshPersonalDriveTokenSilent;
+
   window.clearGoogleDriveToken = () => {
-    clearDriveSession({ clearPlayer: false });
+    clearDriveSession({ clearPlayer: false, clearUser: false });
     notifyDriveListeners();
   };
   window.getGoogleDriveAuthState = readPersonalAuthState;
@@ -9837,7 +11653,7 @@ renderAiChatWidget();
     if (!legacyClientId || legacyClientId === newClientId) {
       return Promise.reject(new Error('شناسهٔ OAuth قدیمی برای انتقال داده‌ها در دسترس نیست.'));
     }
-    return requestDriveAccessToken(legacyClientId, { prompt: 'select_account consent' }).then(async (token) => {
+    return requestDriveTokenResponse(legacyClientId, { prompt: 'select_account consent' }).then(async ({ token }) => {
       const check = await verifyDriveTokenAccess(token);
       if (!check.ok) throw new Error(check.message || 'اتصال OAuth قدیمی اجازهٔ خواندن فایل‌های Drive را نداد.');
       return { token, email: String(check.email || '').trim().toLowerCase() };
@@ -9861,11 +11677,12 @@ renderAiChatWidget();
       const cfg = driveAuthState.cfg;
       const clientId = String(cfg.personalDriveOAuthClientId || '').trim();
       if (!clientId) throw new Error('شناسهٔ OAuth شخصی Google Drive روی سرور تنظیم نشده است.');
-      const token = await requestDriveAccessToken(clientId, {
+      const res = await requestDriveTokenResponse(clientId, {
         prompt: switchAccount ? 'select_account' : '',
         hint: switchAccount ? '' : (driveAuthState.user?.email || ''),
+        timeoutMs: 120_000,
       });
-      const check = await verifyDriveTokenAccess(token);
+      const check = await verifyDriveTokenAccess(res.token);
       if (!check.ok) throw new Error(check.reason === 'scope_missing'
         ? 'مجوز Drive اعطا نشد؛ اتصال را دوباره انجام دهید و دسترسی فایل‌ها را تأیید کنید.'
         : (check.message || 'اعتبارسنجی دسترسی Google Drive ناموفق بود.'));
@@ -9873,15 +11690,23 @@ renderAiChatWidget();
         throw new Error('حساب بازیکن هنگام اتصال تغییر کرد؛ دوباره تلاش کنید.');
       }
       if (switchAccount && window.personalDrive?.resetCache) window.personalDrive.resetCache();
-      driveAuthState.accessToken = token;
+      driveAuthState.accessToken = res.token;
+      driveAuthState.expiresAt = Date.now() + res.expiresInSec * 1000;
       driveAuthState.playerId = currentPlayerId;
+      driveAuthState.silentAttempted = false;
       driveAuthState.user = { email: check.email || '', displayName: check.displayName || '' };
       if (typeof window.toast === 'function') {
         window.toast(`گوگل درایو شخصی متصل شد${driveAuthState.user.email ? ` (${driveAuthState.user.email})` : ''}.`);
       }
       return true;
     } catch (err) {
-      const msg = err?.type === 'popup_closed' ? 'پنجرهٔ ورود به گوگل بسته شد.' : (err?.message || 'خطا در اتصال به گوگل درایو');
+      const msg = err?.type === 'popup_closed'
+        ? 'پنجرهٔ ورود به گوگل بسته شد.'
+        : err?.type === 'popup_failed_to_open'
+          ? 'مرورگر اجازهٔ باز شدن پنجرهٔ گوگل را نداد؛ لطفاً Pop-up را برای این سایت فعال کنید.'
+          : err?.type === 'timeout'
+            ? 'زمان انتظار برای ورود گوگل تمام شد؛ دوباره تلاش کنید.'
+            : (err?.message || 'خطا در اتصال به گوگل درایو');
       if (typeof window.toast === 'function') window.toast(msg, true);
       return false;
     } finally {
@@ -9891,12 +11716,12 @@ renderAiChatWidget();
   };
   window.connectGoogleDriveForDemo = window.connectPersonalDrive;
 
-  window.ensurePersonalDriveToken = async () => Boolean(driveAuthState.accessToken && driveAuthState.playerId === String(playerSession.player?.id || ''));
+  window.ensurePersonalDriveToken = async () => Boolean(window.getGoogleDriveAccessToken());
   window.ensureGoogleDriveTokenForSave = window.ensurePersonalDriveToken;
 
   window.disconnectPersonalDrive = async (opts = {}) => {
     const silent = Boolean(opts?.silent);
-    clearDriveSession();
+    clearDriveSession({ clearPlayer: true, clearUser: true });
     if (window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
       window.personalDrive.resetCache();
     }
