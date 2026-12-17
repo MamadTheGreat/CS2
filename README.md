@@ -1,6 +1,6 @@
 # CS2 Lobby
 
-A private match hub for organizing friendly **Counter-Strike 2 (CS2) 5v5** games. It helps two teams prepare a match, choose maps fairly, balance rosters, and keep a record of match and player performance.
+A two-mode **Counter-Strike 2 (CS2)** web app: a shared 5v5 community lobby for match setup and records, plus a player workspace for privately recording individual matches in that player's Google Drive.
 
 ## What it does
 
@@ -11,6 +11,7 @@ A private match hub for organizing friendly **Counter-Strike 2 (CS2) 5v5** games
 - **Match records:** Save match results, rounds, maps, and player statistics.
 - **Player and team stats:** Review individual performance, team results, and map-by-map history.
 - **Admin tools:** Manage players, teams, and match data.
+- **Personal workspace:** Sign in to the player account, connect a personal Google Drive, and manage private individual match records separately from community match data.
 
 ## Run locally
 
@@ -28,36 +29,37 @@ A private match hub for organizing friendly **Counter-Strike 2 (CS2) 5v5** games
 2. Install dependencies:
    npm install
    
-3. Create a .env.local file in the project root for local environment variables, if needed. Use the variable names referenced by the application, such as the Google Sheets/Drive settings and Gemini API key. Keep private keys out of Git and never commit .env.local.
+3. Configure server environment variables from `.env.example` in your hosting environment. The Node server does not automatically load `.env`, `.env.local`, or `.env.example`; set variables in the shell or hosting dashboard before starting it. For local PowerShell, for example:
+
+   ```powershell
+   $env:GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID = "your-web-oauth-client-id.apps.googleusercontent.com"
+   $env:ADMIN_PIN = "choose-a-private-pin"
+   npm run dev
+   ```
+
+   The personal Drive client ID is public browser configuration, but its client secret must never be added to the app. Keep service-account credentials and API keys out of Git.
 
 4. Start the development server:
    npm run dev
    
-5. Open the local URL printed by Vite in your browser.
-Build
-To create a production build:
-npm run build
+5. Open `http://localhost:3000` in your browser. This project runs the Express server directly; it does not use Vite's dev or preview server.
 
-To preview the production build locally:
-npm run preview
+To run the configured server in production, set the same required environment variables in the hosting provider and run `npm start`. `npm run build` currently performs a syntax check of `server.js`; there is no separate frontend build or `npm run preview` command.
 
 
 # Google Sheets and Drive
-The app can be configured to use Google services for shared data and file storage. Set the required IDs and credentials in the environment variables expected by the project. A Google Apps Script deployment may also be used as a backend, depending on the configured project setup.
+
+Shared/admin data uses the server's Google service account and configured spreadsheet/Drive folders. Set `GOOGLE_SERVICE_ACCOUNT_JSON` to the service-account JSON (as a single-line JSON value) for persistent shared storage. Without it, the app falls back to in-memory data, which is lost when the server restarts. The spreadsheet and shared Drive folder IDs have code defaults but can be overridden with `GOOGLE_SPREADSHEET_ID`, `GOOGLE_DRIVE_FOLDER_ID`, and `GOOGLE_DRIVE_DEMO_FOLDER_ID`.
+
+Player-owned match data uses a separate Google OAuth web client configured through `GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID` and the `drive.file` scope. Configure the web client with the app's JavaScript origins (for local testing, `http://localhost:3000`; add the deployed site origin for production) and enable the Google Drive API in that Google Cloud project. The OAuth client ID is public configuration; never place its client secret in browser code. Previous files created through the Firebase OAuth client require a one-time, account-matched copy migration; see `DRIVE_MIGRATION_PLAN.md`.
 
 Do not publish private keys, API keys, or service credentials in the repository. Configure access and sharing permissions in your own Google account.
 
 # Data and configuration notes
-If Google Sheets or Drive is not configured, the app may use its local or in-memory fallback. Such data may not be shared and may not persist after a restart.
-The default admin PIN, if enabled in the current configuration, is intended only for local testing. Change it before sharing the app.
-Vite does not automatically load a plain .env file in every mode; use the environment-file name and variable prefix required by the project configuration.
+Set `ADMIN_PIN` before sharing or deploying the app; the server otherwise uses the weak default `1234`. Set `GEMINI_API_KEY` if you need the server-side Gemini features. Do not add secrets to client-side config or commit local environment files.
 
 # Tech stack
-React
-TypeScript
-Vite
-Google Sheets/Drive integration (when configured)
-Gemini API integration for scoreboard OCR (when configured)
+Node.js, Express, browser JavaScript, Google Sheets/Drive, Google Identity Services, and optional Gemini API integration.
 
 
 

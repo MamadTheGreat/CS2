@@ -7890,6 +7890,16 @@ const personalDrive = (() => {
   }
 
   async function resolveDriveToken({ interactive = false } = {}) {
+    if (!playerSession.token || !playerSession.player) {
+      const err = Error('ابتدا وارد حساب بازیکن شوید.');
+      err.code = 'PLAYER_AUTH_REQUIRED';
+      throw err;
+    }
+    const activePlayerId = String(playerSession.player.id || '');
+    if (driveAuthState.accessToken && driveAuthState.playerId !== activePlayerId) {
+      window.clearPersonalDriveSession?.();
+      if (window.personalDrive?.resetCache) window.personalDrive.resetCache();
+    }
     let tok = typeof window.getGoogleDriveAccessToken === 'function' ? window.getGoogleDriveAccessToken() : '';
     if (tok) return tok;
     const authSt = typeof window.getPersonalDriveAuthState === 'function' ? window.getPersonalDriveAuthState() : null;
@@ -8656,6 +8666,198 @@ const personalDrive = (() => {
     return JSON.parse(rawText);
   }
 
+  async function migrateLegacyDriveData({ token: legacyToken, email: legacyEmail } = {}) {
+    requirePlayerSessionActive();
+    await resolveDriveToken({ interactive: false });
+    const targetPlayerId = String(playerSession.player.id || '');
+    const targetEmail = String(getState().auth?.email || '').trim().toLowerCase();
+    if (!legacyToken || !legacyEmail || !targetEmail || legacyEmail !== targetEmail) {
+      throw new Error('حساب Google اتصال قدیمی و جدید یکسان نیست یا ایمیل یکی از حساب‌ها قابل‌تأیید نیست. انتقال انجام نشد.');
+    }
+
+    const legacyFetch = async (url) => {
+      const res = await fetch(url.startsWith('http') ? url : `https://www.googleapis.com/drive/v3${url}`, {
+        headers: { Authorization: `Bearer ${legacyToken}` },
+      });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => null);
+        throw new Error(payload?.error?.message || `خواندن فایل قدیمی از Drive ناموفق بود (${res.status}).`);
+      }
+      return res;
+    };
+    const searchLegacyFiles = async ({ parentId, name, mimeType, orderBy = '' }) => {
+      const params = new URLSearchParams({
+        q: `'${driveQueryEscape(parentId)}' in parents and name = '${driveQueryEscape(name)}' and mimeType = '${driveQueryEscape(mimeType)}' and trashed = false`,
+        spaces: 'drive',
+        pageSize: '10',
+        fields: 'files(id,name,mimeType)',
+      });
+      if (orderBy) params.set('orderBy', orderBy);
+      const response = await legacyFetch(`https://www.googleapis.com/drive/v3/files?${params}`);
+      const result = await response.json();
+      return Array.isArray(result?.files) ? result.files : [];
+    };
+    const oldRoots = await searchLegacyFiles({ parentId: 'root', name: ROOT_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder', orderBy: 'createdTime asc' });
+    if (!oldRoots.length) throw new Error('پوشهٔ قدیمی CS2 Data در حساب Google Drive پیدا نشد.');
+    let oldRoot = null;
+    let oldIndexFile = null;
+    for (const root of oldRoots) {
+      const indexFiles = await searchLegacyFiles({ parentId: root.id, name: INDEX_FILE_NAME, mimeType: 'application/json', orderBy: 'modifiedTime desc' });
+      if (indexFiles.length) {
+        oldRoot = root;
+        oldIndexFile = indexFiles[0];
+        break;
+      }
+    }
+    if (!oldRoot || !oldIndexFile) throw new Error('فایل matches-index.json قدیمی در پوشهٔ CS2 Data پیدا نشد.');
+    let oldIndex;
+    try {
+      oldIndex = JSON.parse(await legacyFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(oldIndexFile.id)}?alt=media`).then((res) => res.text()));
+    } catch (err) {
+      throw new Error(err?.message || 'فایل قدیمی matches-index.json معتبر نیست.');
+    }
+    if (!oldIndex?.playerId || String(oldIndex.playerId) !== targetPlayerId) {
+      throw new Error('شناسهٔ بازیکن در فایل قدیمی با حساب بازیکن فعلی یکسان نیست یا ثبت نشده؛ برای جلوگیری از انتقال اطلاعات بازیکن دیگر، انتقال متوقف شد.');
+    }
+
+    const current = await loadMatchesIndex({ forceReload: true, createIfMissing: false });
+    const existingIds = new Set((current.matches || []).map((match) => String(match.id)));
+    const seenLegacyIds = new Set();
+    const candidates = (Array.isArray(oldIndex?.matches) ? oldIndex.matches : [])
+      .filter((raw) => raw && typeof raw === 'object' && raw.id)
+      .filter((raw) => {
+        const id = String(raw.id);
+        if (seenLegacyIds.has(id)) return false;
+        seenLegacyIds.add(id);
+        return !existingIds.has(id);
+      });
+
+    const folderMime = 'application/vnd.google-apps.folder';
+    const folderMetadataCache = new Map();
+    const filesToCopy = new Map();
+    const foldersToCopy = new Map();
+    const getLegacyMetadata = async (id) => {
+      const meta = await legacyFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,parents`)
+        .then((res) => res.json());
+      return meta;
+    };
+    for (const raw of candidates) {
+      const archive = raw.demoArchive && typeof raw.demoArchive === 'object' ? raw.demoArchive : null;
+      const folderId = String(archive?.folderId || '');
+      if (!folderId) continue;
+      if (!folderMetadataCache.has(folderId)) {
+        const folder = await getLegacyMetadata(folderId);
+        if (folder.mimeType !== folderMime) throw new Error(`پوشهٔ آرشیو مسابقه «${String(raw.mapName || raw.id)}» معتبر نیست؛ انتقال بدون تغییر فهرست متوقف شد.`);
+        folderMetadataCache.set(folderId, folder);
+        foldersToCopy.set(folderId, folder);
+      }
+      for (const key of ['overviewFileId', 'deepFileId', 'reportFileId']) {
+        const fileId = String(archive?.[key] || '');
+        if (!fileId) continue;
+        const file = filesToCopy.get(fileId) || await getLegacyMetadata(fileId);
+        if (!(file.parents || []).map(String).includes(folderId) || file.mimeType === folderMime || !(file.mimeType === 'application/json' || /\.json$/i.test(file.name || ''))) {
+          throw new Error(`فایل JSON ارجاع‌شده در آرشیو مسابقه «${String(raw.mapName || raw.id)}» قابل‌تأیید نیست؛ انتقال بدون تغییر فهرست متوقف شد.`);
+        }
+        if (!filesToCopy.has(fileId)) filesToCopy.set(fileId, file);
+      }
+    }
+
+    const copiedFileCount = filesToCopy.size;
+    const copiedFolderCount = foldersToCopy.size;
+    const skippedCount = Math.max(0, (Array.isArray(oldIndex?.matches) ? oldIndex.matches.length : 0) - candidates.length);
+    const approved = await confirmPersonalDriveModal({
+      title: 'بررسی و تأیید انتقال داده‌های قدیمی',
+      description: 'این پیش‌نمایش شامل فقط مسابقه‌هایی است که هنوز در Drive جدید نیستند، به‌همراه پوشه‌ها و فایل‌های JSON مشخص‌شده در demoArchive. انتقال نسخه می‌سازد و فایل‌های قدیمی را حذف نمی‌کند.',
+      details: [
+        { label: 'حساب Google', value: legacyEmail, ltr: true },
+        { label: 'بازی جدید برای انتقال', value: String(candidates.length) },
+        { label: 'بازی تکراری/نامعتبر ردشده', value: String(skippedCount) },
+        { label: 'پوشهٔ آرشیو ارجاع‌شده', value: String(copiedFolderCount) },
+        { label: 'فایل JSON ارجاع‌شده', value: String(copiedFileCount) },
+      ],
+      confirmLabel: 'کپی همین موارد',
+      btnClass: 'primary',
+    });
+    if (!approved) return { cancelled: true };
+    if (!candidates.length) return { copiedMatches: 0, copiedFolders: 0, copiedFiles: 0, skippedMatches: skippedCount };
+
+    const newRootId = await ensureCs2DataRootFolder();
+    const idMap = new Map();
+    const targetFolderBySourceId = new Map();
+    const findPreviousCopy = async (sourceId) => {
+      const q = `appProperties has { key='cs2LegacySourceId' and value='${driveQueryEscape(sourceId)}' } and trashed = false`;
+      const found = await driveFetch(`/files?q=${encodeURIComponent(q)}&spaces=drive&pageSize=1&fields=files(id,name)`);
+      return found?.files?.[0] || null;
+    };
+    const createTargetFolder = async (source) => {
+      const existing = await findPreviousCopy(source.id);
+      if (existing?.id) {
+        idMap.set(String(source.id), existing.id);
+        const target = { id: existing.id, name: existing.name || source.name || 'CS2 Match' };
+        targetFolderBySourceId.set(String(source.id), target);
+        return target;
+      }
+      const name = await resolveUniqueSubfolderName(newRootId, source.name || 'CS2 Match');
+      const created = await driveFetch('/files?fields=id,name', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name, mimeType: folderMime, parents: [newRootId],
+          appProperties: { cs2LegacySourceId: String(source.id) },
+        }),
+      });
+      idMap.set(String(source.id), created.id);
+      const target = { id: created.id, name: created.name || name };
+      targetFolderBySourceId.set(String(source.id), target);
+      return target;
+    };
+    for (const folder of foldersToCopy.values()) await createTargetFolder(folder);
+
+    for (const file of filesToCopy.values()) {
+      const existing = await findPreviousCopy(file.id);
+      if (existing?.id) {
+        idMap.set(String(file.id), existing.id);
+        continue;
+      }
+      const media = await legacyFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?alt=media`);
+      const blob = await media.blob();
+      const targetParentId = idMap.get(String(file.parents?.[0] || ''));
+      if (!targetParentId) throw new Error(`پوشهٔ مقصد برای فایل ${file.name || ''} ساخته نشد؛ شاخص بازی‌ها هنوز ذخیره نشده است.`);
+      const uploaded = await driveSmartUpload({
+        metadata: {
+          name: file.name,
+          mimeType: 'application/json',
+          parents: [targetParentId],
+          appProperties: { cs2LegacySourceId: String(file.id) },
+        },
+        blob,
+        contentType: 'application/json',
+      });
+      idMap.set(String(file.id), uploaded.id);
+    }
+
+    const imported = candidates.map((raw) => {
+      const match = normalizeMatchRecord(raw);
+      if (match.demoArchive?.folderId) {
+        const sourceFolderId = String(match.demoArchive.folderId);
+        match.demoArchive.folderId = idMap.get(sourceFolderId) || sourceFolderId;
+        match.demoArchive.folderName = targetFolderBySourceId.get(sourceFolderId)?.name || match.demoArchive.folderName;
+        for (const key of ['overviewFileId', 'deepFileId', 'reportFileId']) {
+          if (match.demoArchive[key]) match.demoArchive[key] = idMap.get(String(match.demoArchive[key])) || match.demoArchive[key];
+        }
+      }
+      return match;
+    });
+    if (String(playerSession.player?.id || '') !== targetPlayerId) {
+      throw new Error('حساب بازیکن هنگام انتقال تغییر کرد؛ فایل قدیمی حفظ شد و فهرست مقصد به‌روزرسانی نشد.');
+    }
+    const latest = await loadMatchesIndex({ forceReload: true, createIfMissing: false });
+    const merged = new Map((latest.matches || []).map((match) => [String(match.id), match]));
+    for (const match of imported) if (!merged.has(String(match.id))) merged.set(String(match.id), match);
+    await saveMatchesIndex({ ...(latest.index || {}), matches: [...merged.values()] });
+    return { copiedMatches: imported.length, copiedFolders: copiedFolderCount, copiedFiles: copiedFileCount, skippedMatches: skippedCount };
+  }
+
   return {
     ROOT_FOLDER_NAME,
     INDEX_FILE_NAME,
@@ -8668,6 +8870,7 @@ const personalDrive = (() => {
     savePersonalMatch,
     deletePersonalMatch,
     readPersonalDemoFileJson,
+    migrateLegacyDriveData,
     computePersonalSummary,
     loadServerSummaryStatus,
     setPersonalSummarySharing,
@@ -8689,6 +8892,22 @@ async function connectPersonalDriveAndSync(switchAccount = false) {
     await window.personalDrive.loadMatchesIndex({ forceReload: true, createIfMissing: false }).catch(() => {});
   }
   refreshPersonalDriveModal();
+}
+
+async function startPersonalDriveMigration() {
+  if (!window.requestLegacyPersonalDriveAccessToken || !window.personalDrive?.migrateLegacyDriveData) return;
+  try {
+    // GIS must open its account-consent window directly from this button click.
+    const legacyAccessPromise = window.requestLegacyPersonalDriveAccessToken();
+    const legacyAccess = await legacyAccessPromise;
+    const result = await window.personalDrive.migrateLegacyDriveData(legacyAccess);
+    if (result?.cancelled) return;
+    toast(`انتقال انجام شد: ${result.copiedMatches} مسابقه، ${result.copiedFolders} پوشه و ${result.copiedFiles} فایل JSON کپی شد؛ ${result.skippedMatches} مسابقهٔ تکراری یا نامعتبر رد شد.`);
+  } catch (err) {
+    toast(err?.message || 'انتقال داده‌های Drive قدیمی ناموفق بود.', true);
+  } finally {
+    refreshPersonalDriveModal();
+  }
 }
 
 async function initializePersonalDriveIndex() {
@@ -8744,6 +8963,7 @@ function buildPersonalDriveModalInnerHtml() {
       <div class="pdrive-status-line"><span class="pdrive-dot ok"></span><span>متصل به گوگل درایو${auth.email ? ` (<b class="entity-name-ltr">${esc(auth.email)}</b>)` : ''}</span></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button type="button" class="btn gray" onclick="window.personalDrive.loadMatchesIndex({forceReload:true}).catch(()=>{});refreshPersonalDriveModal()">همگام‌سازی درایو</button>
+        ${auth.legacyMigrationAvailable ? `<button type="button" class="btn gray" onclick="startPersonalDriveMigration()">کپی داده‌های Drive قدیمی</button>` : ''}
         <button type="button" class="btn gray" onclick="connectPersonalDriveAndSync(true)">تغییر حساب</button>
         <button type="button" class="btn red" onclick="window.disconnectPersonalDrive().then(()=>refreshPersonalDriveModal())">قطع اتصال</button>
       </div>
@@ -9467,29 +9687,17 @@ renderPlayerAuthSlot();
 renderAiChatWidget();
 </script>
 <script type="module">
-  import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
-  import {
-    getAuth,
-    GoogleAuthProvider,
-    onAuthStateChanged,
-    signInWithPopup,
-    signOut,
-  } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
-
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
   const driveAuthState = {
     initialized: false,
-    auth: null,
     cfg: null,
     personalDriveEnabled: false,
     user: null,
     accessToken: '', // In-memory only (never persisted to localStorage/sessionStorage)
+    playerId: '',
     connecting: false,
-    silentAttemptedForEmail: '',
   };
-  let initPromise = null;
   let gisLoadPromise = null;
-  let silentRefreshPromise = null;
 
   function notifyDriveListeners() {
     if (window.personalDrive && typeof window.personalDrive.notifyUi === 'function') {
@@ -9516,222 +9724,164 @@ renderAiChatWidget();
     return gisLoadPromise;
   }
 
+  const configPromise = fetch('/api/firebase-config', { cache: 'no-store' })
+    .then((res) => {
+      if (!res.ok) throw new Error('تنظیمات Google Drive دریافت نشد.');
+      return res.json();
+    })
+    .then((cfg) => {
+      driveAuthState.cfg = cfg || {};
+      driveAuthState.personalDriveEnabled = Boolean(cfg?.personalDriveOAuthClientId);
+      driveAuthState.initialized = true;
+      return cfg;
+    })
+    .catch((err) => {
+      driveAuthState.initialized = true;
+      console.warn('Personal Drive configuration could not be loaded:', err);
+      return null;
+    });
+  const gisReadyPromise = loadGisScript();
+
   async function verifyDriveTokenAccess(token) {
     if (!token) return { ok: false, reason: 'missing' };
     try {
-      const res = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const info = await res.json().catch(() => null);
-        return { ok: true, email: info?.user?.emailAddress || '' };
-      }
-      const errJson = await res.json().catch(() => null);
+      const [driveRes, profileRes] = await Promise.all([
+        fetch('https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      ]);
+      const profile = profileRes.ok ? await profileRes.json().catch(() => null) : null;
+      if (driveRes.ok) return { ok: true, email: profile?.email || '', displayName: profile?.name || '' };
+      const errJson = await driveRes.json().catch(() => null);
       const errMsg = errJson?.error?.message || '';
       const errReason = errJson?.error?.errors?.[0]?.reason || '';
-      if (res.status === 403 && /insufficient/i.test(`${errReason} ${errMsg}`)) {
+      if (driveRes.status === 403 && /insufficient/i.test(`${errReason} ${errMsg}`)) {
         return { ok: false, reason: 'scope_missing' };
       }
-      return { ok: false, reason: res.status === 401 ? 'expired' : 'error', message: errMsg };
+      return { ok: false, reason: driveRes.status === 401 ? 'expired' : 'error', message: errMsg };
     } catch {
-      return { ok: true };
+      return { ok: false, reason: 'network' };
     }
   }
 
-  async function tryRefreshGoogleDriveTokenSilent(hintEmail = '') {
-    if (silentRefreshPromise) return silentRefreshPromise;
-    silentRefreshPromise = (async () => {
+  function requestDriveAccessToken(clientId, { prompt = '', hint = '' } = {}) {
+    if (!window.google?.accounts?.oauth2?.initTokenClient || !clientId) {
+      return Promise.reject(new Error('اتصال Google آماده نیست؛ صفحه را تازه‌سازی کنید و دوباره تلاش کنید.'));
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        fn(value);
+      };
       try {
-        await ensureFirebaseAuth();
-        const clientId = driveAuthState.cfg?.oAuthClientId;
-        const email = hintEmail || driveAuthState.user?.email || '';
-        if (!clientId || !email) return false;
-        const gisReady = await loadGisScript();
-        if (!gisReady || !window.google?.accounts?.oauth2?.initTokenClient) return false;
-
-        const token = await new Promise((resolve) => {
-          let settled = false;
-          const finish = (val) => {
-            if (!settled) {
-              settled = true;
-              resolve(val || '');
-            }
-          };
-          const timer = setTimeout(() => finish(''), 4500);
-          try {
-            const client = window.google.accounts.oauth2.initTokenClient({
-              client_id: clientId,
-              scope: DRIVE_SCOPE,
-              hint: email,
-              callback: (resp) => {
-                clearTimeout(timer);
-                finish(resp?.access_token || '');
-              },
-              error_callback: () => {
-                clearTimeout(timer);
-                finish('');
-              },
-            });
-            client.requestAccessToken({ prompt: '' });
-          } catch {
-            clearTimeout(timer);
-            finish('');
-          }
+        const client = window.google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: `openid email ${DRIVE_SCOPE}`,
+          hint,
+          callback: (response) => {
+            if (response?.access_token) finish(resolve, response.access_token);
+            else finish(reject, new Error(response?.error_description || 'از Google Drive توکنی دریافت نشد.'));
+          },
+          error_callback: (error) => finish(reject, new Error(error?.message || 'پنجرهٔ ورود گوگل باز نشد.')),
         });
-        if (!token) return false;
-        const check = await verifyDriveTokenAccess(token);
-        if (!check.ok) return false;
-        driveAuthState.accessToken = token;
-        if (check.email && driveAuthState.user && !driveAuthState.user.email) {
-          driveAuthState.user.email = check.email;
-        }
-        notifyDriveListeners();
-        return true;
-      } catch {
-        return false;
-      } finally {
-        silentRefreshPromise = null;
+        client.requestAccessToken(prompt ? { prompt } : {});
+      } catch (err) {
+        finish(reject, err);
       }
-    })();
-    return silentRefreshPromise;
+    });
   }
 
-  async function ensureFirebaseAuth() {
-    if (driveAuthState.auth) return driveAuthState.auth;
-    if (!initPromise) {
-      initPromise = (async () => {
-        const cfg = await fetch('/api/firebase-config', { cache: 'no-store' }).then(r => r.json());
-        driveAuthState.cfg = cfg;
-        driveAuthState.personalDriveEnabled = Boolean(cfg?.personalDriveEnabled ?? cfg?.oAuthClientId);
-        if (!cfg?.apiKey || !cfg?.projectId) {
-          driveAuthState.initialized = true;
-          return null;
-        }
-        const app = getApps().length ? getApp() : initializeApp(cfg);
-        const auth = getAuth(app);
-        driveAuthState.auth = auth;
-        onAuthStateChanged(auth, (user) => {
-          if (!user) {
-            driveAuthState.user = null;
-            driveAuthState.accessToken = '';
-            driveAuthState.silentAttemptedForEmail = '';
-          } else {
-            driveAuthState.user = {
-              uid: user.uid,
-              email: user.email || '',
-              displayName: user.displayName || '',
-            };
-            if (!driveAuthState.accessToken && user.email && driveAuthState.silentAttemptedForEmail !== user.email) {
-              driveAuthState.silentAttemptedForEmail = user.email;
-              void tryRefreshGoogleDriveTokenSilent(user.email);
-            }
-          }
-          driveAuthState.initialized = true;
-          notifyDriveListeners();
-        });
-        return auth;
-      })().catch((err) => {
-        console.warn('Firebase Drive auth init warning:', err);
-        driveAuthState.initialized = true;
-        return null;
-      });
-    }
-    return initPromise;
+  function clearDriveSession({ clearPlayer = true } = {}) {
+    driveAuthState.accessToken = '';
+    driveAuthState.user = null;
+    if (clearPlayer) driveAuthState.playerId = '';
   }
+  window.clearPersonalDriveSession = clearDriveSession;
 
   const readPersonalAuthState = () => ({
     hasToken: Boolean(driveAuthState.accessToken),
-    hasSignedInUser: Boolean(driveAuthState.user),
+    hasSignedInUser: Boolean(driveAuthState.user?.email),
     email: driveAuthState.user?.email || '',
     displayName: driveAuthState.user?.displayName || '',
     connecting: Boolean(driveAuthState.connecting),
+    initialized: Boolean(driveAuthState.initialized),
     personalDriveEnabled: Boolean(driveAuthState.personalDriveEnabled),
+    legacyMigrationAvailable: Boolean(
+      driveAuthState.cfg?.oAuthClientId &&
+      driveAuthState.cfg?.oAuthClientId !== driveAuthState.cfg?.personalDriveOAuthClientId &&
+      window.google?.accounts?.oauth2?.initTokenClient
+    ),
   });
 
   window.getGoogleDriveAccessToken = () => driveAuthState.accessToken || '';
   window.isGoogleDriveAuthRequired = () => false;
-  window.tryRefreshGoogleDriveTokenSilent = tryRefreshGoogleDriveTokenSilent;
-  window.tryRefreshPersonalDriveTokenSilent = tryRefreshGoogleDriveTokenSilent;
+  window.tryRefreshGoogleDriveTokenSilent = async () => false;
+  window.tryRefreshPersonalDriveTokenSilent = async () => false;
   window.clearGoogleDriveToken = () => {
-    driveAuthState.accessToken = '';
+    clearDriveSession({ clearPlayer: false });
     notifyDriveListeners();
   };
   window.getGoogleDriveAuthState = readPersonalAuthState;
   window.getPersonalDriveAuthState = readPersonalAuthState;
+  window.requestLegacyPersonalDriveAccessToken = () => {
+    const legacyClientId = String(driveAuthState.cfg?.oAuthClientId || '').trim();
+    const newClientId = String(driveAuthState.cfg?.personalDriveOAuthClientId || '').trim();
+    if (!driveAuthState.initialized || !window.google?.accounts?.oauth2?.initTokenClient) {
+      return Promise.reject(new Error('اتصال Google هنوز آماده نیست؛ چند لحظه صبر کنید و دوباره تلاش کنید.'));
+    }
+    if (!legacyClientId || legacyClientId === newClientId) {
+      return Promise.reject(new Error('شناسهٔ OAuth قدیمی برای انتقال داده‌ها در دسترس نیست.'));
+    }
+    return requestDriveAccessToken(legacyClientId, { prompt: 'select_account consent' }).then(async (token) => {
+      const check = await verifyDriveTokenAccess(token);
+      if (!check.ok) throw new Error(check.message || 'اتصال OAuth قدیمی اجازهٔ خواندن فایل‌های Drive را نداد.');
+      return { token, email: String(check.email || '').trim().toLowerCase() };
+    });
+  };
 
   window.connectPersonalDrive = async (switchAccount = false) => {
     if (driveAuthState.connecting) return false;
+    if (!playerSession.token || !playerSession.player || playerSession.player.mustChangePassword) {
+      if (typeof window.toast === 'function') window.toast('ابتدا وارد حساب بازیکن شوید.', true);
+      return false;
+    }
+    if (!driveAuthState.cfg || !window.google?.accounts?.oauth2?.initTokenClient) {
+      if (typeof window.toast === 'function') window.toast('اتصال گوگل هنوز آماده نیست؛ چند لحظه صبر کنید و دوباره بزنید.', true);
+      return false;
+    }
+    const currentPlayerId = String(playerSession.player.id || '');
     driveAuthState.connecting = true;
     notifyDriveListeners();
     try {
-      const auth = await ensureFirebaseAuth();
-      if (!auth) {
-        if (typeof window.toast === 'function') {
-          window.toast('تنظیمات اتصال به گوگل در سرور کامل نیست.', true);
-        }
-        return false;
+      const cfg = driveAuthState.cfg;
+      const clientId = String(cfg.personalDriveOAuthClientId || '').trim();
+      if (!clientId) throw new Error('شناسهٔ OAuth شخصی Google Drive روی سرور تنظیم نشده است.');
+      const token = await requestDriveAccessToken(clientId, {
+        prompt: switchAccount ? 'select_account' : '',
+        hint: switchAccount ? '' : (driveAuthState.user?.email || ''),
+      });
+      const check = await verifyDriveTokenAccess(token);
+      if (!check.ok) throw new Error(check.reason === 'scope_missing'
+        ? 'مجوز Drive اعطا نشد؛ اتصال را دوباره انجام دهید و دسترسی فایل‌ها را تأیید کنید.'
+        : (check.message || 'اعتبارسنجی دسترسی Google Drive ناموفق بود.'));
+      if (String(playerSession.player?.id || '') !== currentPlayerId) {
+        throw new Error('حساب بازیکن هنگام اتصال تغییر کرد؛ دوباره تلاش کنید.');
       }
-      if (!switchAccount && driveAuthState.user?.email) {
-        const silentOk = await tryRefreshGoogleDriveTokenSilent(driveAuthState.user.email);
-        if (silentOk && driveAuthState.accessToken) {
-          if (typeof window.toast === 'function') {
-            window.toast(`گوگل درایو متصل است (${driveAuthState.user.email}).`);
-          }
-          return true;
-        }
-      }
-      const provider = new GoogleAuthProvider();
-      provider.addScope(DRIVE_SCOPE);
-      if (switchAccount) {
-        provider.setCustomParameters({ prompt: 'select_account consent' });
-      } else if (driveAuthState.user?.email) {
-        provider.setCustomParameters({ login_hint: driveAuthState.user.email });
-      } else {
-        provider.setCustomParameters({ prompt: 'select_account' });
-      }
-      let result = await signInWithPopup(auth, provider);
-      let credential = GoogleAuthProvider.credentialFromResult(result);
-      let token = credential?.accessToken || '';
-      if (!token) {
-        throw new Error('توکن دسترسی گوگل درایو دریافت نشد؛ لطفاً اجازهٔ دسترسی به Google Drive را تأیید کنید.');
-      }
-      let check = await verifyDriveTokenAccess(token);
-      if (!check.ok && check.reason === 'scope_missing') {
-        const consentProvider = new GoogleAuthProvider();
-        consentProvider.addScope(DRIVE_SCOPE);
-        consentProvider.setCustomParameters({
-          prompt: 'consent',
-          ...(result.user?.email ? { login_hint: result.user.email } : {}),
-        });
-        result = await signInWithPopup(auth, consentProvider);
-        credential = GoogleAuthProvider.credentialFromResult(result);
-        token = credential?.accessToken || '';
-        check = await verifyDriveTokenAccess(token);
-        if (!check.ok && check.reason === 'scope_missing') {
-          throw new Error('تیک اجازهٔ دسترسی به Google Drive انتخاب نشده است؛ لطفاً هنگام ورود تیک دسترسی درایو را بزنید.');
-        }
-      }
-      if (switchAccount && window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
-        window.personalDrive.resetCache();
-      }
+      if (switchAccount && window.personalDrive?.resetCache) window.personalDrive.resetCache();
       driveAuthState.accessToken = token;
-      driveAuthState.user = result.user
-        ? {
-            uid: result.user.uid,
-            email: result.user.email || check?.email || '',
-            displayName: result.user.displayName || '',
-          }
-        : null;
+      driveAuthState.playerId = currentPlayerId;
+      driveAuthState.user = { email: check.email || '', displayName: check.displayName || '' };
       if (typeof window.toast === 'function') {
-        window.toast(`گوگل درایو شخصی متصل شد (${driveAuthState.user?.email || 'حساب گوگل'}).`);
+        window.toast(`گوگل درایو شخصی متصل شد${driveAuthState.user.email ? ` (${driveAuthState.user.email})` : ''}.`);
       }
       return true;
     } catch (err) {
-      const msg = err?.code === 'auth/popup-closed-by-user'
-        ? 'پنجرهٔ ورود به گوگل بسته شد.'
-        : err?.code === 'auth/popup-blocked'
-          ? 'مرورگر پنجرهٔ ورود به گوگل را مسدود کرد؛ لطفاً اجازهٔ باز شدن پاپ‌آپ را بدهید و دوباره روی دکمه بزنید.'
-          : (err?.message || 'خطا در اتصال به گوگل درایو');
+      const msg = err?.type === 'popup_closed' ? 'پنجرهٔ ورود به گوگل بسته شد.' : (err?.message || 'خطا در اتصال به گوگل درایو');
       if (typeof window.toast === 'function') window.toast(msg, true);
       return false;
     } finally {
@@ -9741,25 +9891,12 @@ renderAiChatWidget();
   };
   window.connectGoogleDriveForDemo = window.connectPersonalDrive;
 
-  window.ensurePersonalDriveToken = async () => {
-    if (driveAuthState.accessToken) return true;
-    if (driveAuthState.user?.email) {
-      const ok = await tryRefreshGoogleDriveTokenSilent(driveAuthState.user.email);
-      if (ok && driveAuthState.accessToken) return true;
-    }
-    return window.connectPersonalDrive(false);
-  };
+  window.ensurePersonalDriveToken = async () => Boolean(driveAuthState.accessToken && driveAuthState.playerId === String(playerSession.player?.id || ''));
   window.ensureGoogleDriveTokenForSave = window.ensurePersonalDriveToken;
 
   window.disconnectPersonalDrive = async (opts = {}) => {
     const silent = Boolean(opts?.silent);
-    driveAuthState.accessToken = '';
-    driveAuthState.silentAttemptedForEmail = '';
-    try {
-      const auth = await ensureFirebaseAuth();
-      if (auth) await signOut(auth);
-    } catch {}
-    driveAuthState.user = null;
+    clearDriveSession();
     if (window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
       window.personalDrive.resetCache();
     }
@@ -9769,7 +9906,6 @@ renderAiChatWidget();
     }
   };
   window.disconnectGoogleDriveForDemo = window.disconnectPersonalDrive;
-
-  ensureFirebaseAuth();
+  void Promise.all([configPromise, gisReadyPromise]).then(() => notifyDriveListeners());
 </script>
 </body></html>

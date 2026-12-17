@@ -1,6 +1,6 @@
 # sheetsFetch()
 
-> God node · 16 connections · `server.js`
+> God node · 18 connections · `server.js`
 
 **Community:** [Community 2](Community_2.md)
 
@@ -9,10 +9,12 @@
 ### calls
 - [getAppDataFromSheets()](getAppDataFromSheets.md) `EXTRACTED`
 - [syncScopesToMedalsSheet()](syncScopesToMedalsSheet.md) `EXTRACTED`
+- ensureTabsAndSetup() `EXTRACTED`
 - saveMatchToSheet() `EXTRACTED`
 - savePlayerToSheet() `EXTRACTED`
-- ensureTabsAndSetup() `EXTRACTED`
 - persistPlayerPasswordUpdate() `EXTRACTED`
+- savePersonalSummaryForPlayer() `EXTRACTED`
+- loadPersonalSummaryForPlayer() `EXTRACTED`
 - savePlayerAccountToSheet() `EXTRACTED`
 - getSpreadsheetMeta() `EXTRACTED`
 - loadPlayerAccountsForAuth() `EXTRACTED`

@@ -1,8 +1,8 @@
 # prepareAndUploadDemoArchive()
 
-> God node · 14 connections · `server.js`
+> God node · 15 connections · `server.js`
 
-**Community:** [Community 9](Community_9.md)
+**Community:** [Community 7](Community_7.md)
 
 ## Connections by Relation
 
@@ -11,6 +11,7 @@
 - [clean()](clean.md) `EXTRACTED`
 - uid() `EXTRACTED`
 - saveMatchToSheet() `EXTRACTED`
+- loadCurrentAppData() `EXTRACTED`
 - getOrRestoreDemoJob() `EXTRACTED`
 - findOrCreateDriveFolder() `EXTRACTED`
 - validateDemoJobId() `EXTRACTED`

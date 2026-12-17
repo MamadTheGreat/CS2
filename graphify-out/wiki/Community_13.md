@@ -1,6 +1,6 @@
 # Community 13
 
-> 2 nodes · cohesion 1.00
+> 2 nodes
 
 ## Key Concepts
 

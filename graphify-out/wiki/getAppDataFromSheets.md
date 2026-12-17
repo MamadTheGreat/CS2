@@ -7,16 +7,16 @@
 ## Connections by Relation
 
 ### calls
-- [sheetsFetch()](sheetsFetch.md) `EXTRACTED`
 - [num()](num.md) `EXTRACTED`
+- [sheetsFetch()](sheetsFetch.md) `EXTRACTED`
 - ensureTabsAndSetup() `EXTRACTED`
 - parseSheetRows() `EXTRACTED`
 - computeMatchMedalRecords() `EXTRACTED`
 - loadCurrentAppData() `EXTRACTED`
 - saveLobbyToSheet() `EXTRACTED`
-- computeWeeklyMedalRecords() `EXTRACTED`
 - sanitizePlayersWithAccounts() `EXTRACTED`
 - safeJson() `EXTRACTED`
+- computeWeeklyMedalRecords() `EXTRACTED`
 - publicLobby() `EXTRACTED`
 
 ### contains

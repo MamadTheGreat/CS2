@@ -1,33 +1,27 @@
 # Community 11
 
-> 7 nodes · cohesion 0.33
+> 6 nodes
 
 ## Key Concepts
 
-- **googleApiFetch()** (6 connections) — `server.js`
-- **findOrCreateDriveFolder()** (5 connections) — `server.js`
-- **getDemoArchivesList()** (5 connections) — `server.js`
-- **listDriveDemoArchives()** (4 connections) — `server.js`
-- **sanitizeDriveFolderName()** (4 connections) — `server.js`
-- **escapeDriveQueryValue()** (3 connections) — `server.js`
-- **resolveDemoArchiveByFolder()** (2 connections) — `server.js`
+- **برنامهٔ انتقال داده‌های قدیمی Google Drive** (5 connections) — `DRIVE_MIGRATION_PLAN.md`
+- **DRIVE_MIGRATION_PLAN.md** (1 connections) — `DRIVE_MIGRATION_PLAN.md`
+- **حفاظت از داده** (1 connections) — `DRIVE_MIGRATION_PLAN.md`
+- **روش انتقال پیشنهادی** (1 connections) — `DRIVE_MIGRATION_PLAN.md`
+- **شرایط اجرای انتقال** (1 connections) — `DRIVE_MIGRATION_PLAN.md`
+- **مدل مقصد** (1 connections) — `DRIVE_MIGRATION_PLAN.md`
 
 ## Relationships
 
-- [Community 1](Community_1.md) (7 shared connections)
-- [Community 9](Community_9.md) (2 shared connections)
-- [Community 2](Community_2.md) (2 shared connections)
-- [Community 7](Community_7.md) (2 shared connections)
-- [Community 4](Community_4.md) (1 shared connections)
-- [Community 8](Community_8.md) (1 shared connections)
+- No strong cross-community connections detected
 
 ## Source Files
 
-- `server.js`
+- `DRIVE_MIGRATION_PLAN.md`
 
 ## Audit Trail
 
-- EXTRACTED: 22 (100%)
+- EXTRACTED: 5 (100%)
 - INFERRED: 0 (0%)
 - AMBIGUOUS: 0 (0%)
 

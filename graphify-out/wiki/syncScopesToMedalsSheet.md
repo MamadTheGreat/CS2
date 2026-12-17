@@ -7,16 +7,16 @@
 ## Connections by Relation
 
 ### calls
-- [sheetsFetch()](sheetsFetch.md) `EXTRACTED`
 - [num()](num.md) `EXTRACTED`
+- [sheetsFetch()](sheetsFetch.md) `EXTRACTED`
 - saveMatchToSheet() `EXTRACTED`
 - parseSheetRows() `EXTRACTED`
 - computeMatchMedalRecords() `EXTRACTED`
 - getSpreadsheetMeta() `EXTRACTED`
 - saveCategoryToSheet() `EXTRACTED`
+- safeJson() `EXTRACTED`
 - computeWeeklyMedalRecords() `EXTRACTED`
 - deleteFromSheet() `EXTRACTED`
-- safeJson() `EXTRACTED`
 - upsertMedalsScope() `EXTRACTED`
 
 ### contains

@@ -6670,18 +6670,21 @@ app.get(['/', '/Index.html', '/index.html'], (req, res) => {
 
 app.get('/api/firebase-config', (req, res) => {
   res.set('Cache-Control', 'no-store');
+  const personalDriveOAuthClientId = String(process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || '').trim();
   try {
     const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
     const cfg = JSON.parse(raw);
     res.json({
       ...cfg,
+      personalDriveOAuthClientId,
       driveAuthRequired: false,
-      personalDriveEnabled: Boolean(cfg?.oAuthClientId),
+      personalDriveEnabled: Boolean(personalDriveOAuthClientId),
     });
   } catch {
     res.json({
+      personalDriveOAuthClientId,
       driveAuthRequired: false,
-      personalDriveEnabled: false,
+      personalDriveEnabled: Boolean(personalDriveOAuthClientId),
     });
   }
 });

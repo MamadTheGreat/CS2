@@ -1,20 +1,21 @@
 # decode_and_generate()
 
-> God node · 15 connections · `demo-extractor/web_pipeline.py`
+> God node · 16 connections · `demo-extractor/web_pipeline.py`
 
 **Community:** [Community 0](Community_0.md)
 
 ## Connections by Relation
 
 ### calls
-- [build_dossier()](build_dossier.md) `EXTRACTED`
-- [json_safe()](json_safe.md) `EXTRACTED`
+- [build_ai_pair()](build_ai_pair.md) `EXTRACTED`
+- json_safe() `EXTRACTED`
 - write_payload() `EXTRACTED`
+- validate_ai_pair() `EXTRACTED`
 - dataset_value() `EXTRACTED`
 - sha256_file() `EXTRACTED`
+- hashlib `EXTRACTED`
 - write_json() `EXTRACTED`
 - dataframe_rows() `EXTRACTED`
-- hashlib `EXTRACTED`
 - time `EXTRACTED`
 - emit_progress() `EXTRACTED`
 - main() `EXTRACTED`

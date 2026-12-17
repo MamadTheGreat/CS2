@@ -1,34 +1,30 @@
 # Community 10
 
-> 10 nodes · cohesion 0.29
+> 9 nodes
 
 ## Key Concepts
 
-- **processDemoJobInBackground()** (8 connections) — `server.js`
-- **updateJobProgress()** (7 connections) — `server.js`
-- **runDemoPipeline()** (6 connections) — `server.js`
-- **spawnPipelineProcess()** (6 connections) — `server.js`
-- **bootstrapDemoVenv()** (5 connections) — `server.js`
-- **runDemoPipelineNode()** (4 connections) — `server.js`
-- **resolveDemoPython()** (3 connections) — `server.js`
-- **testPythonCandidate()** (3 connections) — `server.js`
-- **computeDemoOverallPct()** (2 connections) — `server.js`
-- **persistDemoJobMeta()** (2 connections) — `server.js`
+- **وضعیت و نقشه راه پروژه CS2 Lobby & Personal Steam Workspace** (6 connections) — `STATUS.md`
+- **۲. معماری، تفکیک داده‌ها و امنیت (Architecture & Data Boundary)** (3 connections) — `STATUS.md`
+- **STATUS.md** (1 connections) — `STATUS.md`
+- **اصول محرمانگی و دسترسی:** (1 connections) — `STATUS.md`
+- **ساختار پوشه `CS2 Data` در گوگل درایو بازیکن:** (1 connections) — `STATUS.md`
+- **۱. اهداف بنیادین پروژه (Project Mission & Core Vision)** (1 connections) — `STATUS.md`
+- **۳. جدول وضعیت گام‌های اجرایی (Implementation Checklist)** (1 connections) — `STATUS.md`
+- **۴. آخرین تغییرات اعمال‌شده در پروژه (Recent Key Updates)** (1 connections) — `STATUS.md`
+- **۵. نقشه راه اقدامات بعدی (Immediate Next Steps)** (1 connections) — `STATUS.md`
 
 ## Relationships
 
-- [Community 1](Community_1.md) (10 shared connections)
-- [Community 4](Community_4.md) (5 shared connections)
-- [Community 7](Community_7.md) (4 shared connections)
-- [Community 2](Community_2.md) (1 shared connections)
+- No strong cross-community connections detected
 
 ## Source Files
 
-- `server.js`
+- `STATUS.md`
 
 ## Audit Trail
 
-- EXTRACTED: 33 (100%)
+- EXTRACTED: 8 (100%)
 - INFERRED: 0 (0%)
 - AMBIGUOUS: 0 (0%)
 

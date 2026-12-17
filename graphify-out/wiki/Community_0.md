@@ -1,48 +1,49 @@
 # Community 0
 
-> 40 nodes · cohesion 0.13
+> 56 nodes
 
 ## Key Concepts
 
-- **extractor.py** (26 connections) — `demo-extractor/extractor.py`
-- **web_pipeline.py** (18 connections) — `demo-extractor/web_pipeline.py`
-- **decode_and_generate()** (15 connections) — `demo-extractor/web_pipeline.py`
-- **extract_one()** (11 connections) — `demo-extractor/extractor.py`
+- **extractor.py** (27 connections) — `demo-extractor/extractor.py`
+- **web_pipeline.py** (19 connections) — `demo-extractor/web_pipeline.py`
+- **ai_export_builder.py** (17 connections) — `demo-extractor/ai_export_builder.py`
+- **build_ai_pair()** (16 connections) — `demo-extractor/ai_export_builder.py`
+- **decode_and_generate()** (16 connections) — `demo-extractor/web_pipeline.py`
 - **json_safe()** (11 connections) — `demo-extractor/extractor.py`
-- **main()** (9 connections) — `demo-extractor/extractor.py`
+- **extract_one()** (11 connections) — `demo-extractor/extractor.py`
+- **main()** (10 connections) — `demo-extractor/extractor.py`
+- **Any** (8 connections)
+- **validate_ai_pair()** (7 connections) — `demo-extractor/ai_export_builder.py`
 - **write_payload()** (7 connections) — `demo-extractor/extractor.py`
 - **dataset_value()** (6 connections) — `demo-extractor/extractor.py`
-- **Any** (6 connections)
 - **sha256_file()** (6 connections) — `demo-extractor/extractor.py`
 - **write_json()** (6 connections) — `demo-extractor/extractor.py`
 - **decompress_bz2_with_progress()** (6 connections) — `demo-extractor/web_pipeline.py`
+- **Any** (6 connections)
+- **hashlib** (6 connections)
+- **json** (6 connections)
+- **_num()** (5 connections) — `demo-extractor/ai_export_builder.py`
 - **dataframe_rows()** (5 connections) — `demo-extractor/extractor.py`
 - **Path** (5 connections)
-- **hashlib** (5 connections)
-- **json** (5 connections)
 - **time** (5 connections)
-- **argparse** (4 connections)
-- **collect_inputs()** (4 connections) — `demo-extractor/extractor.py`
 - **parse_args()** (4 connections) — `demo-extractor/extractor.py`
-- **emit_progress()** (4 connections) — `demo-extractor/web_pipeline.py`
-- **main()** (4 connections) — `demo-extractor/web_pipeline.py`
-- **dataset_category()** (3 connections) — `demo-extractor/extractor.py`
-- **import_decoder()** (3 connections) — `demo-extractor/extractor.py`
-- **typing** (3 connections)
-- *... and 15 more nodes in this community*
+- **_availability()** (4 connections) — `demo-extractor/ai_export_builder.py`
+- **_deep_availability()** (4 connections) — `demo-extractor/ai_export_builder.py`
+- *... and 31 more nodes in this community*
 
 ## Relationships
 
-- [Community 6](Community_6.md) (6 shared connections)
+- [Community 6](Community_6.md) (4 shared connections)
 
 ## Source Files
 
+- `demo-extractor/ai_export_builder.py`
 - `demo-extractor/extractor.py`
 - `demo-extractor/web_pipeline.py`
 
 ## Audit Trail
 
-- EXTRACTED: 105 (100%)
+- EXTRACTED: 148 (100%)
 - INFERRED: 0 (0%)
 - AMBIGUOUS: 0 (0%)
 
