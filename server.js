@@ -7450,6 +7450,10 @@ app.get('/sw.js', (req, res) => {
   res.type('application/javascript');
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
+app.get('/privacy', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'public', 'privacy.html'));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get(['/', '/Index.html', '/index.html'], (req, res) => {
