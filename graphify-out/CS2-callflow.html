@@ -60,19 +60,23 @@ hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
 <div class="container">
 
 <h1>CS2-latest — Complete Call Flow &amp; Architecture Documentation</h1>
-<p class="subtitle">Generated from graphify knowledge graph: 312 nodes, 732 edges, 14 communities. Commit: 7abb89a</p>
+<p class="subtitle">Generated from graphify knowledge graph: 328 nodes, 783 edges, 18 communities. Commit: bb4ddea</p>
 
 <div class="nav">
     <a href="#overview">Architecture Overview</a>
     <a href="#extract-pipeline">Extraction Pipeline</a>
     <a href="#build-graph">Graph Build</a>
     <a href="#serverjs-ref-default">Serverjs Ref Default</a>
-    <a href="#serverjs-assertdemojobaccess-bootstrapdemovenv">Serverjs Assertdemojobaccess Bootstrapdemovenv</a>
-    <a href="#serverjs-applyplayeraccountsheetmutation-commitd">Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord</a>
     <a href="#serverjs-aggregateweeklystats-buildchatbotsiteco">Serverjs Aggregateweeklystats Buildchatbotsitecontext</a>
+    <a href="#serverjs-applyplayeraccountsheetmutation-commitd">Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord</a>
+    <a href="#serverjs-assertdemojobaccess-canonicalusername">Serverjs Assertdemojobaccess Canonicalusername</a>
+    <a href="#serverjs-cleanupexpireddemojobs-cleanuserdriveto">Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken</a>
+    <a href="#serverjs-bootstrapdemovenv-computedemooverallpct">Serverjs Bootstrapdemovenv Computedemooverallpct</a>
     <a href="#statusmd-cs2">Statusmd پروژه Cs2</a>
     <a href="#readmemd-cs2-lobby">Readmemd Cs2 Lobby</a>
     <a href="#drive-migration-planmd">Drive Migration Planmd</a>
+    <a href="#serverjs-createinitiallobby-lobbyaction">Serverjs Createinitiallobby Lobbyaction</a>
+    <a href="#serverjs-escapedrivequeryvalue-getdemoarchivesli">Serverjs Escapedrivequeryvalue Getdemoarchiveslist</a>
     <a href="#swjs-public-assets">Swjs Public Assets</a>
 </div>
 
@@ -87,33 +91,42 @@ flowchart LR
     class EXTRACT_PIPELINE_5F350230 module;
     BUILD_GRAPH_321CBB04("Graph Build<br/><small>57 nodes</small>")
     class BUILD_GRAPH_321CBB04 module;
-    SERVERJS_REF_DEFAULT_AF60287C("Serverjs Ref Default<br/><small>66 nodes</small>")
+    SERVERJS_REF_DEFAULT_AF60287C("Serverjs Ref Default<br/><small>41 nodes</small>")
     class SERVERJS_REF_DEFAULT_AF60287C module;
-    SERVERJS_ASSERTDEMOJOBACCESS_BOOTSTRAPDEMOVENV_3FA721D6("Serverjs Assertdemojobaccess Bootstrapdemovenv<br/><small>45 nodes</small>")
-    class SERVERJS_ASSERTDEMOJOBACCESS_BOOTSTRAPDEMOVENV_3FA721D6 module;
-    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9("Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord<br/><small>29 nodes</small>")
-    class SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9 module;
-    SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996("Serverjs Aggregateweeklystats Buildchatbotsitecontext<br/><small>13 nodes</small>")
+    SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996("Serverjs Aggregateweeklystats Buildchatbotsitecontext<br/><small>40 nodes</small>")
     class SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996 module;
+    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9("Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord<br/><small>31 nodes</small>")
+    class SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9 module;
+    SERVERJS_ASSERTDEMOJOBACCESS_CANONICALUSERNAME_4DFEF255("Serverjs Assertdemojobaccess Canonicalusername<br/><small>23 nodes</small>")
+    class SERVERJS_ASSERTDEMOJOBACCESS_CANONICALUSERNAME_4DFEF255 module;
+    SERVERJS_CLEANUPEXPIREDDEMOJOBS_CLEANUSERDRIVETO_56A82E1F("Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken<br/><small>14 nodes</small>")
+    class SERVERJS_CLEANUPEXPIREDDEMOJOBS_CLEANUSERDRIVETO_56A82E1F module;
+    SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB("Serverjs Bootstrapdemovenv Computedemooverallpct<br/><small>11 nodes</small>")
+    class SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB module;
     STATUSMD_CS2_F20CA1F3("Statusmd پروژه Cs2<br/><small>9 nodes</small>")
     class STATUSMD_CS2_F20CA1F3 module;
     READMEMD_CS2_LOBBY_A7E6E466("Readmemd Cs2 Lobby<br/><small>9 nodes</small>")
     class READMEMD_CS2_LOBBY_A7E6E466 module;
     DRIVE_MIGRATION_PLANMD_ABDCEDB9("Drive Migration Planmd<br/><small>6 nodes</small>")
     class DRIVE_MIGRATION_PLANMD_ABDCEDB9 module;
+    SERVERJS_CREATEINITIALLOBBY_LOBBYACTION_D0684FCA("Serverjs Createinitiallobby Lobbyaction<br/><small>5 nodes</small>")
+    class SERVERJS_CREATEINITIALLOBBY_LOBBYACTION_D0684FCA module;
+    SERVERJS_ESCAPEDRIVEQUERYVALUE_GETDEMOARCHIVESLI_8DA09170("Serverjs Escapedrivequeryvalue Getdemoarchiveslist<br/><small>4 nodes</small>")
+    class SERVERJS_ESCAPEDRIVEQUERYVALUE_GETDEMOARCHIVESLI_8DA09170 module;
     SWJS_PUBLIC_ASSETS_EE2CB4E8("Swjs Public Assets<br/><small>2 nodes</small>")
     class SWJS_PUBLIC_ASSETS_EE2CB4E8 module;
-    SERVERJS_REF_DEFAULT_AF60287C -->|contains x56| SERVERJS_ASSERTDEMOJOBACCESS_BOOTSTRAPDEMOVENV_3FA721D6
-    SERVERJS_REF_DEFAULT_AF60287C -->|contains x33| SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9
-    SERVERJS_REF_DEFAULT_AF60287C -->|contains x18| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
-    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9 -->|calls x17| SERVERJS_ASSERTDEMOJOBACCESS_BOOTSTRAPDEMOVENV_3FA721D6
-    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9 -->|calls x9| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
-    SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996 -->|calls x8| SERVERJS_ASSERTDEMOJOBACCESS_BOOTSTRAPDEMOVENV_3FA721D6
-    SERVERJS_ASSERTDEMOJOBACCESS_BOOTSTRAPDEMOVENV_3FA721D6 -->|calls x8| SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9
-    SERVERJS_ASSERTDEMOJOBACCESS_BOOTSTRAPDEMOVENV_3FA721D6 -->|calls x7| SERVERJS_REF_DEFAULT_AF60287C
-    SERVERJS_ASSERTDEMOJOBACCESS_BOOTSTRAPDEMOVENV_3FA721D6 -->|calls x3| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
-    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9 -->|calls x2| SERVERJS_REF_DEFAULT_AF60287C
-    SERVERJS_REF_DEFAULT_AF60287C -->|imports x2| BUILD_GRAPH_321CBB04
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x40| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x31| SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x23| SERVERJS_ASSERTDEMOJOBACCESS_CANONICALUSERNAME_4DFEF255
+    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9 -->|calls x16| SERVERJS_ASSERTDEMOJOBACCESS_CANONICALUSERNAME_4DFEF255
+    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9 -->|calls x15| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x14| SERVERJS_CLEANUPEXPIREDDEMOJOBS_CLEANUSERDRIVETO_56A82E1F
+    SERVERJS_REF_DEFAULT_AF60287C -->|contains x11| SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB
+    SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB -->|calls x7| SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996
+    SERVERJS_BOOTSTRAPDEMOVENV_COMPUTEDEMOOVERALLPCT_F461FFCB -->|calls x6| SERVERJS_ASSERTDEMOJOBACCESS_CANONICALUSERNAME_4DFEF255
+    SERVERJS_CLEANUPEXPIREDDEMOJOBS_CLEANUSERDRIVETO_56A82E1F -->|calls x5| SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9
+    SERVERJS_APPLYPLAYERACCOUNTSHEETMUTATION_COMMITD_9095EDA9 -->|calls x5| SERVERJS_REF_DEFAULT_AF60287C
+    SERVERJS_AGGREGATEWEEKLYSTATS_BUILDCHATBOTSITECO_30FFC996 -->|calls x5| SERVERJS_ASSERTDEMOJOBACCESS_CANONICALUSERNAME_4DFEF255
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -130,24 +143,24 @@ flowchart LR
     <h4>Architecture Layers</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>Layer</th><th>Nodes</th><th>Communities</th></tr>
-      <tr><td>Extraction Pipeline</td><td>76</td><td><code>0, 6, 12</code></td></tr><tr><td>Graph Build</td><td>57</td><td><code>3, 5, 8</code></td></tr><tr><td>Serverjs Ref Default</td><td>66</td><td><code>1</code></td></tr><tr><td>Serverjs Assertdemojobaccess Bootstrapdemovenv</td><td>45</td><td><code>7</code></td></tr><tr><td>Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord</td><td>29</td><td><code>2</code></td></tr><tr><td>Serverjs Aggregateweeklystats Buildchatbotsitecontext</td><td>13</td><td><code>4</code></td></tr><tr><td>Statusmd پروژه Cs2</td><td>9</td><td><code>10</code></td></tr><tr><td>Readmemd Cs2 Lobby</td><td>9</td><td><code>9</code></td></tr><tr><td>Drive Migration Planmd</td><td>6</td><td><code>11</code></td></tr><tr><td>Swjs Public Assets</td><td>2</td><td><code>13</code></td></tr>
+      <tr><td>Extraction Pipeline</td><td>76</td><td><code>0, 6, 12</code></td></tr><tr><td>Graph Build</td><td>57</td><td><code>3, 5, 8</code></td></tr><tr><td>Serverjs Ref Default</td><td>41</td><td><code>1</code></td></tr><tr><td>Serverjs Aggregateweeklystats Buildchatbotsitecontext</td><td>40</td><td><code>4</code></td></tr><tr><td>Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord</td><td>31</td><td><code>2</code></td></tr><tr><td>Serverjs Assertdemojobaccess Canonicalusername</td><td>23</td><td><code>7</code></td></tr><tr><td>Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken</td><td>14</td><td><code>14</code></td></tr><tr><td>Serverjs Bootstrapdemovenv Computedemooverallpct</td><td>11</td><td><code>15</code></td></tr><tr><td>Statusmd پروژه Cs2</td><td>9</td><td><code>10</code></td></tr><tr><td>Readmemd Cs2 Lobby</td><td>9</td><td><code>9</code></td></tr><tr><td>Drive Migration Planmd</td><td>6</td><td><code>11</code></td></tr><tr><td>Serverjs Createinitiallobby Lobbyaction</td><td>5</td><td><code>16</code></td></tr><tr><td>Serverjs Escapedrivequeryvalue Getdemoarchiveslist</td><td>4</td><td><code>17</code></td></tr><tr><td>Swjs Public Assets</td><td>2</td><td><code>13</code></td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Core Flow</h4>
-    <div class="arrow-chain">Extraction Pipeline -&gt; Graph Build -&gt; Serverjs Ref Default -&gt; Serverjs Assertdemojobaccess Bootstrapdemovenv -&gt; Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord -&gt; Serverjs Aggregateweeklystats Buildchatbotsitecontext -&gt; Statusmd پروژه Cs2</div>
+    <div class="arrow-chain">Extraction Pipeline -&gt; Graph Build -&gt; Serverjs Ref Default -&gt; Serverjs Aggregateweeklystats Buildchatbotsitecontext -&gt; Serverjs Assertdemojobaccess Canonicalusername -&gt; Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord -&gt; Serverjs Createinitiallobby Lobbyaction</div>
   </div>
 </div>
 <div class="grid">
   <div class="card">
     <h4>Graph Report Highlights</h4>
     <ul>
-      <li>312 nodes · 732 edges · 14 communities (13 shown, 1 thin omitted)</li>
-      <li>Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 1 edges (avg confidence: 0.85)</li>
+      <li>328 nodes · 783 edges · 18 communities (17 shown, 1 thin omitted)</li>
+      <li>Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 2 edges (avg confidence: 0.9)</li>
       <li>Token cost: 0 input · 0 output</li>
-      <li>1. `createError()` - 41 edges</li>
-      <li>2. `clean()` - 27 edges</li>
-      <li>3. `num()` - 19 edges</li>
+      <li>1. `createError()` - 45 edges</li>
+      <li>2. `clean()` - 30 edges</li>
+      <li>3. `num()` - 24 edges</li>
     </ul>
   </div>
 </div>
@@ -864,73 +877,64 @@ flowchart LR
 
 <!-- ====== 4. Serverjs Ref Default ====== -->
 <h2 id="serverjs-ref-default">4. Serverjs Ref Default</h2>
-<p>Serverjs Ref Default groups implementation around serverjs, ref, default, sheet, mostly in server.js. This section covers 66 nodes and 114 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Serverjs Ref Default groups implementation around serverjs, ref, default, sheet, mostly in server.js. This section covers 41 nodes and 43 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Serverjs Ref Default (66 nodes, 114 edges)
-    server_computedossiercoachinginsights_230e996c("computeDossierCoachingInsights()<br/><small>server.js</small>")
-    server_querymatchdossiersection_e985e80f("queryMatchDossierSection()<br/><small>server.js</small>")
-    server_3de4f901("server.js")
-    server_queryrawarchivesection_6abe470e("queryRawArchiveSection()<br/><small>server.js</small>")
-    server_extractdemotacticalsummaryforplayer_b2e84b2c("extractDemoTacticalSummaryForPlayer()<br/><small>server.js</small>")
-    server_findorcreatedrivefolder_9a6ceef3("findOrCreateDriveFolder()<br/><small>server.js</small>")
-    server_classifyutilityweapon_59246c4d("classifyUtilityWeapon()<br/><small>server.js</small>")
-    server_cleanweaponslug_ae204316("cleanWeaponSlug()<br/><small>server.js</small>")
-    server_cleanupexpireddemojobs_52a48279("cleanupExpiredDemoJobs()<br/><small>server.js</small>")
-    server_getdirsizebytes_36c54102("getDirSizeBytes()<br/><small>server.js</small>")
-    server_ispathinsidedir_9ebe282e("isPathInsideDir()<br/><small>server.js</small>")
-    server_builddossierplayerlookup_311cd493("buildDossierPlayerLookup()<br/><small>server.js</small>")
-    server_resolvedossierteamroster_84d5d659("resolveDossierTeamRoster()<br/><small>server.js</small>")
-    server_verifyaipairconsistency_9b18408b("verifyAiPairConsistency()<br/><small>server.js</small>")
-    server_normalizereasonlabel_f14147a5("normalizeReasonLabel()<br/><small>server.js</small>")
-    server_resolvedossieractorlabel_b6ebeb74("resolveDossierActorLabel()<br/><small>server.js</small>")
-    server_classifyhitgroupbucket_9c2e1ea1("classifyHitgroupBucket()<br/><small>server.js</small>")
-    server_matchdossierplayer_72d0451f("matchDossierPlayer()<br/><small>server.js</small>")
-    server_classifyutilityweapon_59246c4d -->|calls| server_cleanweaponslug_ae204316
-    server_cleanupexpireddemojobs_52a48279 -->|calls| server_getdirsizebytes_36c54102
-    server_cleanupexpireddemojobs_52a48279 -->|calls| server_ispathinsidedir_9ebe282e
-    server_computedossiercoachinginsights_230e996c -->|calls| server_builddossierplayerlookup_311cd493
-    server_computedossiercoachinginsights_230e996c -->|calls| server_resolvedossierteamroster_84d5d659
-    server_computedossiercoachinginsights_230e996c -->|calls| server_verifyaipairconsistency_9b18408b
-    server_computedossiercoachinginsights_230e996c -->|calls| server_normalizereasonlabel_f14147a5
-    server_computedossiercoachinginsights_230e996c -->|calls| server_classifyutilityweapon_59246c4d
-    server_computedossiercoachinginsights_230e996c -->|calls| server_cleanweaponslug_ae204316
-    server_computedossiercoachinginsights_230e996c -->|calls| server_resolvedossieractorlabel_b6ebeb74
-    server_computedossiercoachinginsights_230e996c -->|calls| server_classifyhitgroupbucket_9c2e1ea1
-    server_computedossiercoachinginsights_230e996c -->|calls| server_matchdossierplayer_72d0451f
-    server_extractdemotacticalsummaryforplayer_b2e84b2c -->|calls| server_verifyaipairconsistency_9b18408b
-    server_extractdemotacticalsummaryforplayer_b2e84b2c -->|calls| server_matchdossierplayer_72d0451f
-    server_extractdemotacticalsummaryforplayer_b2e84b2c -->|calls| server_computedossiercoachinginsights_230e996c
-    server_getdirsizebytes_36c54102 -->|calls| server_getdirsizebytes_36c54102
-    server_matchdossierplayer_72d0451f -->|calls| server_builddossierplayerlookup_311cd493
-    server_querymatchdossiersection_e985e80f -->|calls| server_builddossierplayerlookup_311cd493
-    server_querymatchdossiersection_e985e80f -->|calls| server_verifyaipairconsistency_9b18408b
-    server_querymatchdossiersection_e985e80f -->|calls| server_computedossiercoachinginsights_230e996c
-    server_querymatchdossiersection_e985e80f -->|calls| server_resolvedossieractorlabel_b6ebeb74
-    server_querymatchdossiersection_e985e80f -->|calls| server_queryrawarchivesection_6abe470e
-    server_querymatchdossiersection_e985e80f -->|calls| server_matchdossierplayer_72d0451f
-    server_queryrawarchivesection_6abe470e -->|calls| server_verifyaipairconsistency_9b18408b
-    %% Omitted for readability: 48 nodes, 5 edges
-    class server_computedossiercoachinginsights_230e996c function;
-    class server_querymatchdossiersection_e985e80f function;
+    %% Section: Serverjs Ref Default (41 nodes, 43 edges)
+    subgraph serverjs_ref_default_server_js_96c7a3a4["server.js"]
+        server_3de4f901("server.js")
+        server_isprivateorreservedip_d75bb854("isPrivateOrReservedIp()<br/><small>server.js</small>")
+        server_signplayertoken_bfe43dec("signPlayerToken()<br/><small>server.js</small>")
+        server_verifyplayertoken_42de2caf("verifyPlayerToken()<br/><small>server.js</small>")
+        server_isprivateorreservedipv4_01db7396("isPrivateOrReservedIpv4()<br/><small>server.js</small>")
+        server_base64url_b0cc2f24("base64Url()<br/><small>server.js</small>")
+        server_bo3_map_names_3ffae601("BO3_MAP_NAMES<br/><small>server.js</small>")
+        server_cs2_round_end_reason_labels_de62bc3a("CS2_ROUND_END_REASON_LABELS<br/><small>server.js</small>")
+        server_default_maps_a193cb58("DEFAULT_MAPS<br/><small>server.js</small>")
+        server_default_teams_8b364266("DEFAULT_TEAMS<br/><small>server.js</small>")
+    end
+    subgraph serverjs_ref_default_External_generated_80cda4db["External / generated"]
+        ref_crypto_55ead47e("ref_crypto")
+        ref_dns_99266f30("ref_dns")
+        ref_net_b199e324("ref_net")
+        ref_fs_8204e0dd("ref_fs")
+        ref_path_6ea4f7de("ref_path")
+        ref_stream_737fba85("ref_stream")
+        ref_child_process_a097a181("ref_child_process")
+        ref_url_342f0f57("ref_url")
+    end
+    server_isprivateorreservedip_d75bb854 -->|calls| server_isprivateorreservedipv4_01db7396
+    server_signplayertoken_bfe43dec -->|calls| server_base64url_b0cc2f24
+    server_verifyplayertoken_42de2caf -->|calls| server_base64url_b0cc2f24
+    server_3de4f901 -->|imports| ref_crypto_55ead47e
+    server_3de4f901 -->|imports| ref_dns_99266f30
+    server_3de4f901 -->|imports| ref_net_b199e324
+    server_3de4f901 -->|imports| ref_fs_8204e0dd
+    server_3de4f901 -->|imports| ref_path_6ea4f7de
+    server_3de4f901 -->|imports| ref_stream_737fba85
+    server_3de4f901 -->|imports| ref_child_process_a097a181
+    server_3de4f901 -->|imports| ref_url_342f0f57
+    %% Omitted for readability: 23 nodes, 0 edges
     class server_3de4f901 module;
-    class server_queryrawarchivesection_6abe470e function;
-    class server_extractdemotacticalsummaryforplayer_b2e84b2c function;
-    class server_findorcreatedrivefolder_9a6ceef3 function;
-    class server_classifyutilityweapon_59246c4d function;
-    class server_cleanweaponslug_ae204316 function;
-    class server_cleanupexpireddemojobs_52a48279 function;
-    class server_getdirsizebytes_36c54102 function;
-    class server_ispathinsidedir_9ebe282e function;
-    class server_builddossierplayerlookup_311cd493 function;
-    class server_resolvedossierteamroster_84d5d659 function;
-    class server_verifyaipairconsistency_9b18408b function;
-    class server_normalizereasonlabel_f14147a5 function;
-    class server_resolvedossieractorlabel_b6ebeb74 function;
-    class server_classifyhitgroupbucket_9c2e1ea1 function;
-    class server_matchdossierplayer_72d0451f function;
+    class server_isprivateorreservedip_d75bb854 function;
+    class server_signplayertoken_bfe43dec function;
+    class server_verifyplayertoken_42de2caf function;
+    class server_isprivateorreservedipv4_01db7396 function;
+    class server_base64url_b0cc2f24 function;
+    class server_bo3_map_names_3ffae601 klass;
+    class server_cs2_round_end_reason_labels_de62bc3a klass;
+    class server_default_maps_a193cb58 klass;
+    class server_default_teams_8b364266 klass;
+    class ref_crypto_55ead47e function;
+    class ref_dns_99266f30 function;
+    class ref_net_b199e324 function;
+    class ref_fs_8204e0dd function;
+    class ref_path_6ea4f7de function;
+    class ref_stream_737fba85 async;
+    class ref_child_process_a097a181 function;
+    class ref_url_342f0f57 function;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -962,78 +966,6 @@ flowchart LR
 </tr>
 <tr>
   <td>2</td>
-  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
-  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>buildDossierPlayerLookup() node in server.js.</td>
-</tr>
-<tr>
-  <td>3</td>
-  <td><code>classifyHitgroupBucket()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>classifyHitgroupBucket() node in server.js.</td>
-</tr>
-<tr>
-  <td>4</td>
-  <td><code>classifyUtilityWeapon()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>cleanWeaponSlug()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>classifyUtilityWeapon() node in server.js.</td>
-</tr>
-<tr>
-  <td>5</td>
-  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small><br><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>cleanupExpiredDemoJobs() node in server.js.</td>
-</tr>
-<tr>
-  <td>6</td>
-  <td><code>cleanWeaponSlug()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>classifyUtilityWeapon()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>cleanWeaponSlug() node in server.js.</td>
-</tr>
-<tr>
-  <td>7</td>
-  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>classifyHitgroupBucket()</code><br><small style="color:var(--muted)">server.js</small><br><code>classifyUtilityWeapon()</code><br><small style="color:var(--muted)">server.js</small><br>+7 more</td>
-  <td>computeDossierCoachingInsights() node in server.js.</td>
-</tr>
-<tr>
-  <td>8</td>
-  <td><code>demoJobMatchesOwner()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>findLatestReadyDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>demoJobMatchesOwner() node in server.js.</td>
-</tr>
-<tr>
-  <td>9</td>
-  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>escapeDriveQueryValue() node in server.js.</td>
-</tr>
-<tr>
-  <td>10</td>
-  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>downloadDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small><br><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
-  <td>extractDemoTacticalSummaryForPlayer() node in server.js.</td>
-</tr>
-<tr>
-  <td>11</td>
   <td><code>extractInteractionText()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
@@ -1041,63 +973,31 @@ flowchart LR
   <td>extractInteractionText() node in server.js.</td>
 </tr>
 <tr>
-  <td>12</td>
-  <td><code>findLatestReadyDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>3</td>
+  <td><code>getServiceAccountCreds()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>demoJobMatchesOwner()</code><br><small style="color:var(--muted)">server.js</small><br><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>Verifies imports, entry points, or version behavior.</td>
-</tr>
-<tr>
-  <td>13</td>
-  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small><br><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small><br><code>sanitizeDriveFolderName()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>findOrCreateDriveFolder() node in server.js.</td>
-</tr>
-<tr>
-  <td>14</td>
-  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveDemoArchiveByFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>getDemoArchivesList() node in server.js.</td>
-</tr>
-<tr>
-  <td>15</td>
-  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small><br><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>getDirSizeBytes() node in server.js.</td>
-</tr>
-<tr>
-  <td>16</td>
-  <td><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-hook">UI</span></td>
-  <td><code>findLatestReadyDemoJob()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small><br><code>validateDemoJobId()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>getOrRestoreDemoJob() node in server.js.</td>
-</tr>
-<tr>
-  <td>17</td>
-  <td><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-endpoint">API</span></td>
-  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small><br><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>googleApiFetch() node in server.js.</td>
-</tr>
-<tr>
-  <td>18</td>
-  <td><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small><br><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td>No direct outbound edge</td>
-  <td>isPathInsideDir() node in server.js.</td>
+  <td>getServiceAccountCreds() node in server.js.</td>
 </tr>
 <tr>
-  <td>19</td>
+  <td>4</td>
+  <td><code>isPrivateOrReservedIp()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>validateDemoDownloadUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>isPrivateOrReservedIpv4()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>isPrivateOrReservedIp() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>isPrivateOrReservedIpv4()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>isPrivateOrReservedIp()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>isPrivateOrReservedIpv4() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
   <td><code>isRetryableGeminiError()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
@@ -1105,92 +1005,196 @@ flowchart LR
   <td>isRetryableGeminiError() node in server.js.</td>
 </tr>
 <tr>
-  <td>20</td>
-  <td><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>7</td>
+  <td><code>setAppDataSnapshot()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small><br><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>listDriveDemoArchives() node in server.js.</td>
+  <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>setAppDataSnapshot() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>signPlayerToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>base64Url()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>signPlayerToken() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>verifyPassword()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>verifyPassword() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>verifyPlayerToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>base64Url()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>verifyPlayerToken() node in server.js.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>server.js</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>@google/genai</code><br><small style="color:var(--muted)">package.json</small><br><code>express</code><br><small style="color:var(--muted)">package.json</small><br><code>ref_child_process</code><br>+7 more</td>
+  <td>server.js node in server.js.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>aiCache</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>aiInFlight</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>aiInFlight node in server.js.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>aiRateBuckets</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>aiRateBuckets node in server.js.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>app</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>app node in server.js.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>authRateBuckets</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>authRateBuckets node in server.js.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>BO3_MAP_NAMES</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>BO3_MAP_NAMES node in server.js.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>cachedServiceToken</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Caches analysis results or computes cache keys.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>CS2_ROUND_END_REASON_LABELS</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>CS2_ROUND_END_REASON_LABELS node in server.js.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>DEFAULT_MAPS</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>DEFAULT_MAPS node in server.js.</td>
 </tr>
 <tr>
   <td>21</td>
-  <td><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>normMatchToken()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>matchDossierPlayer() node in server.js.</td>
+  <td><code>DEFAULT_TEAMS</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>DEFAULT_TEAMS node in server.js.</td>
 </tr>
 <tr>
   <td>22</td>
-  <td><code>normalizeReasonLabel()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>DEMO_EXTRACTOR_DIR</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
   <td>No direct outbound edge</td>
-  <td>normalizeReasonLabel() node in server.js.</td>
+  <td>DEMO_EXTRACTOR_DIR node in server.js.</td>
 </tr>
 <tr>
   <td>23</td>
-  <td><code>normMatchToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>demoDriveJsonCache</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>suggestSitePlayerId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>External entry / no inbound edge</td>
   <td>No direct outbound edge</td>
-  <td>normMatchToken() node in server.js.</td>
+  <td>Caches analysis results or computes cache keys.</td>
 </tr>
 <tr>
   <td>24</td>
-  <td><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>demoJobs</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br>+5 more</td>
-  <td>queryMatchDossierSection() node in server.js.</td>
+  <td>No direct outbound edge</td>
+  <td>demoJobs node in server.js.</td>
 </tr>
 <tr>
   <td>25</td>
-  <td><code>queryRawArchiveSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>__dirname</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
-  <td>queryRawArchiveSection() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>__dirname node in server.js.</td>
 </tr>
 <tr>
   <td>26</td>
-  <td><code>requireAdmin()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>driveDemoIndexCache</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>requireAdminOrPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>requireAdmin() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Caches analysis results or computes cache keys.</td>
 </tr>
 <tr>
   <td>27</td>
-  <td><code>requireAdminOrPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>__filename</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>requireAdmin()</code><br><small style="color:var(--muted)">server.js</small><br><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>requireAdminOrPlayer() node in server.js.</td>
+  <td>No direct outbound edge</td>
+  <td>__filename node in server.js.</td>
 </tr>
 <tr>
   <td>28</td>
-  <td><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>httpServer</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>requireAdminOrPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadPlayerAccountsForAuth()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td>requirePlayerAuth() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>httpServer node in server.js.</td>
 </tr>
 <tr>
   <td>29</td>
-  <td><code>resolveDemoArchiveByFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
+  <td><code>memoryStore</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-hook">UI</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>resolveDemoArchiveByFolder() node in server.js.</td>
+  <td>No direct outbound edge</td>
+  <td>memoryStore node in server.js.</td>
 </tr>
 <tr>
   <td>30</td>
-  <td><code>resolveDossierActorLabel()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryRawArchiveSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>SERVICE_SCOPES</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
   <td>No direct outbound edge</td>
-  <td>resolveDossierActorLabel() node in server.js.</td>
+  <td>SERVICE_SCOPES node in server.js.</td>
 </tr>
 </table>
 
@@ -1199,85 +1203,85 @@ flowchart LR
     <h4>Key Files</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
-      <tr><td><code>server.js</code></td><td>61 nodes</td></tr>
+      <tr><td><code>server.js</code></td><td>33 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: contains x60, calls x48, imports x5, indirect call x1. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: contains x32, imports x8, calls x3. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
-<!-- ====== 5. Serverjs Assertdemojobaccess Bootstrapdemovenv ====== -->
-<h2 id="serverjs-assertdemojobaccess-bootstrapdemovenv">5. Serverjs Assertdemojobaccess Bootstrapdemovenv</h2>
-<p>Serverjs Assertdemojobaccess Bootstrapdemovenv groups implementation around serverjs, assertdemojobaccess, bootstrapdemovenv, buildmatchpreviewfromextraction, mostly in server.js. This section covers 45 nodes and 84 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<!-- ====== 5. Serverjs Aggregateweeklystats Buildchatbotsitecontext ====== -->
+<h2 id="serverjs-aggregateweeklystats-buildchatbotsiteco">5. Serverjs Aggregateweeklystats Buildchatbotsitecontext</h2>
+<p>Serverjs Aggregateweeklystats Buildchatbotsitecontext groups implementation around serverjs, aggregateweeklystats, buildchatbotsitecontext, builddossierplayerlookup, mostly in server.js. This section covers 40 nodes and 92 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Serverjs Assertdemojobaccess Bootstrapdemovenv (45 nodes, 84 edges)
-    server_prepareanduploaddemoarchive_9c03e09c("prepareAndUploadDemoArchive()<br/><small>server.js</small>")
-    server_processdemojobinbackground_5c5547e3("processDemoJobInBackground()<br/><small>server.js</small>")
-    server_saveplayerinmemory_34658e48("savePlayerInMemory()<br/><small>server.js</small>")
-    server_saveplayertosheet_4d26be6c("savePlayerToSheet()<br/><small>server.js</small>")
-    server_lobbyaction_c05008ad("lobbyAction()<br/><small>server.js</small>")
-    server_bootstrapdemovenv_9f80ebfe("bootstrapDemoVenv()<br/><small>server.js</small>")
-    server_assertdemojobaccess_c4b87880("assertDemoJobAccess()<br/><small>server.js</small>")
-    server_createerror_9d99966d("createError()<br/><small>server.js</small>")
-    server_testpythoncandidate_4100ab2a("testPythonCandidate()<br/><small>server.js</small>")
+    %% Section: Serverjs Aggregateweeklystats Buildchatbotsitecontext (40 nodes, 92 edges)
+    server_querymatchdossiersection_e985e80f("queryMatchDossierSection()<br/><small>server.js</small>")
+    server_computedossiercoachinginsights_230e996c("computeDossierCoachingInsights()<br/><small>server.js</small>")
+    server_queryrawarchivesection_6abe470e("queryRawArchiveSection()<br/><small>server.js</small>")
+    server_buildchatbotsitecontext_501df7c0("buildChatbotSiteContext()<br/><small>server.js</small>")
+    server_extractpersonaldemotacticalsummary_c8cdde3b("extractPersonalDemoTacticalSummary()<br/><small>server.js</small>")
+    server_computeplayertacticalprofile_928540bc("computePlayerTacticalProfile()<br/><small>server.js</small>")
+    server_aggregateweeklystats_433687a8("aggregateWeeklyStats()<br/><small>server.js</small>")
+    server_num_befc2f00("num()<br/><small>server.js</small>")
+    server_scoreformatchserver_d9a6433e("scoreForMatchServer()<br/><small>server.js</small>")
     server_clean_5644b172("clean()<br/><small>server.js</small>")
-    server_updatejobprogress_c565b100("updateJobProgress()<br/><small>server.js</small>")
+    server_formatfadateserver_23e5e38d("formatFaDateServer()<br/><small>server.js</small>")
+    server_mvpval_e357e780("mvpVal()<br/><small>server.js</small>")
+    server_computepersonaltacticalprofile_dce21006("computePersonalTacticalProfile()<br/><small>server.js</small>")
+    server_builddossierplayerlookup_311cd493("buildDossierPlayerLookup()<br/><small>server.js</small>")
     server_buildmatchpreviewfromextraction_f59327d3("buildMatchPreviewFromExtraction()<br/><small>server.js</small>")
     server_normalizedemomapname_9dff8f40("normalizeDemoMapName()<br/><small>server.js</small>")
-    server_canonicalusername_83731d82("canonicalUsername()<br/><small>server.js</small>")
-    server_normalizeusername_70d9b507("normalizeUsername()<br/><small>server.js</small>")
-    server_checkairatelimit_51734403("checkAiRateLimit()<br/><small>server.js</small>")
-    server_checkauthratelimit_14a58878("checkAuthRateLimit()<br/><small>server.js</small>")
-    server_checktoolsratelimit_d0880bd1("checkToolsRateLimit()<br/><small>server.js</small>")
-    server_assertdemojobaccess_c4b87880 -->|calls| server_createerror_9d99966d
-    server_bootstrapdemovenv_9f80ebfe -->|calls| server_testpythoncandidate_4100ab2a
-    server_bootstrapdemovenv_9f80ebfe -->|calls| server_createerror_9d99966d
-    server_bootstrapdemovenv_9f80ebfe -->|calls| server_clean_5644b172
-    server_bootstrapdemovenv_9f80ebfe -->|calls| server_updatejobprogress_c565b100
+    server_suggestsiteplayerid_b9ac0a4f("suggestSitePlayerId()<br/><small>server.js</small>")
+    server_buildpersonaldemoarchiveslist_54043ada("buildPersonalDemoArchivesList()<br/><small>server.js</small>")
+    server_aggregateweeklystats_433687a8 -->|calls| server_num_befc2f00
+    server_aggregateweeklystats_433687a8 -->|calls| server_scoreformatchserver_d9a6433e
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_clean_5644b172
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_num_befc2f00
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_formatfadateserver_23e5e38d
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_mvpval_e357e780
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_scoreformatchserver_d9a6433e
+    server_buildchatbotsitecontext_501df7c0 -->|calls| server_computepersonaltacticalprofile_dce21006
+    server_builddossierplayerlookup_311cd493 -->|calls| server_clean_5644b172
     server_buildmatchpreviewfromextraction_f59327d3 -->|calls| server_normalizedemomapname_9dff8f40
     server_buildmatchpreviewfromextraction_f59327d3 -->|calls| server_clean_5644b172
-    server_canonicalusername_83731d82 -->|calls| server_normalizeusername_70d9b507
-    server_checkairatelimit_51734403 -->|calls| server_createerror_9d99966d
-    server_checkauthratelimit_14a58878 -->|calls| server_createerror_9d99966d
-    server_checktoolsratelimit_d0880bd1 -->|calls| server_createerror_9d99966d
-    server_lobbyaction_c05008ad -->|calls| server_clean_5644b172
-    server_lobbyaction_c05008ad -->|calls| server_createerror_9d99966d
-    server_normalizedemomapname_9dff8f40 -->|calls| server_clean_5644b172
-    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_createerror_9d99966d
-    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_clean_5644b172
-    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_normalizedemomapname_9dff8f40
-    server_processdemojobinbackground_5c5547e3 -->|calls| server_updatejobprogress_c565b100
-    server_processdemojobinbackground_5c5547e3 -->|calls| server_createerror_9d99966d
-    server_processdemojobinbackground_5c5547e3 -->|calls| server_buildmatchpreviewfromextraction_f59327d3
-    server_processdemojobinbackground_5c5547e3 -->|calls| server_clean_5644b172
-    server_saveplayerinmemory_34658e48 -->|calls| server_clean_5644b172
-    server_saveplayerinmemory_34658e48 -->|calls| server_createerror_9d99966d
-    server_saveplayerinmemory_34658e48 -->|calls| server_canonicalusername_83731d82
-    %% Omitted for readability: 27 nodes, 4 edges
-    class server_prepareanduploaddemoarchive_9c03e09c function;
-    class server_processdemojobinbackground_5c5547e3 function;
-    class server_saveplayerinmemory_34658e48 function;
-    class server_saveplayertosheet_4d26be6c function;
-    class server_lobbyaction_c05008ad function;
-    class server_bootstrapdemovenv_9f80ebfe function;
-    class server_assertdemojobaccess_c4b87880 async;
-    class server_createerror_9d99966d function;
-    class server_testpythoncandidate_4100ab2a function;
+    server_buildmatchpreviewfromextraction_f59327d3 -->|calls| server_num_befc2f00
+    server_buildmatchpreviewfromextraction_f59327d3 -->|calls| server_suggestsiteplayerid_b9ac0a4f
+    server_buildpersonaldemoarchiveslist_54043ada -->|calls| server_num_befc2f00
+    server_computedossiercoachinginsights_230e996c -->|calls| server_builddossierplayerlookup_311cd493
+    server_computedossiercoachinginsights_230e996c -->|calls| server_num_befc2f00
+    server_computepersonaltacticalprofile_dce21006 -->|calls| server_scoreformatchserver_d9a6433e
+    server_computepersonaltacticalprofile_dce21006 -->|calls| server_num_befc2f00
+    server_computepersonaltacticalprofile_dce21006 -->|calls| server_mvpval_e357e780
+    server_computepersonaltacticalprofile_dce21006 -->|calls| server_clean_5644b172
+    server_computeplayertacticalprofile_928540bc -->|calls| server_scoreformatchserver_d9a6433e
+    server_computeplayertacticalprofile_928540bc -->|calls| server_num_befc2f00
+    server_computeplayertacticalprofile_928540bc -->|calls| server_mvpval_e357e780
+    server_computeplayertacticalprofile_928540bc -->|calls| server_clean_5644b172
+    %% Omitted for readability: 22 nodes, 14 edges
+    class server_querymatchdossiersection_e985e80f function;
+    class server_computedossiercoachinginsights_230e996c function;
+    class server_queryrawarchivesection_6abe470e function;
+    class server_buildchatbotsitecontext_501df7c0 function;
+    class server_extractpersonaldemotacticalsummary_c8cdde3b function;
+    class server_computeplayertacticalprofile_928540bc function;
+    class server_aggregateweeklystats_433687a8 function;
+    class server_num_befc2f00 function;
+    class server_scoreformatchserver_d9a6433e function;
     class server_clean_5644b172 function;
-    class server_updatejobprogress_c565b100 function;
+    class server_formatfadateserver_23e5e38d function;
+    class server_mvpval_e357e780 function;
+    class server_computepersonaltacticalprofile_dce21006 function;
+    class server_builddossierplayerlookup_311cd493 function;
     class server_buildmatchpreviewfromextraction_f59327d3 function;
     class server_normalizedemomapname_9dff8f40 function;
-    class server_canonicalusername_83731d82 function;
-    class server_normalizeusername_70d9b507 function;
-    class server_checkairatelimit_51734403 function;
-    class server_checkauthratelimit_14a58878 function;
-    class server_checktoolsratelimit_d0880bd1 function;
+    class server_suggestsiteplayerid_b9ac0a4f function;
+    class server_buildpersonaldemoarchiveslist_54043ada function;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -1301,22 +1305,30 @@ flowchart LR
 </tr>
 <tr>
   <td>1</td>
-  <td><code>assertDemoJobAccess()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-async">Async</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>assertDemoJobAccess() node in server.js.</td>
+  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small><br><code>scoreForMatchServer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>aggregateWeeklyStats() node in server.js.</td>
 </tr>
 <tr>
   <td>2</td>
-  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>testPythonCandidate()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td>bootstrapDemoVenv() node in server.js.</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>computePersonalTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small><br><code>formatFaDateServer()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>Supports retrieval-augmented Q&amp;A or streaming chat.</td>
 </tr>
 <tr>
   <td>3</td>
+  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>buildDossierPlayerLookup() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
   <td><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1324,127 +1336,151 @@ flowchart LR
   <td>buildMatchPreviewFromExtraction() node in server.js.</td>
 </tr>
 <tr>
-  <td>4</td>
-  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>savePlayerAccountInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>canonicalUsername() node in server.js.</td>
-</tr>
-<tr>
   <td>5</td>
-  <td><code>checkAiRateLimit()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>buildPersonalDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>checkAiRateLimit() node in server.js.</td>
+  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>buildPersonalDemoArchivesList() node in server.js.</td>
 </tr>
 <tr>
   <td>6</td>
-  <td><code>checkAuthRateLimit()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>classifyHitgroupBucket()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>checkAuthRateLimit() node in server.js.</td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>classifyHitgroupBucket() node in server.js.</td>
 </tr>
 <tr>
   <td>7</td>
-  <td><code>checkToolsRateLimit()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>classifyUtilityWeapon()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>checkToolsRateLimit() node in server.js.</td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>cleanWeaponSlug()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>classifyUtilityWeapon() node in server.js.</td>
 </tr>
 <tr>
   <td>8</td>
   <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br>+23 more</td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br>+26 more</td>
   <td>No direct outbound edge</td>
   <td>clean() node in server.js.</td>
 </tr>
 <tr>
   <td>9</td>
-  <td><code>cleanUserDriveToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>cleanWeaponSlug()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>classifyUtilityWeapon()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td>No direct outbound edge</td>
-  <td>cleanUserDriveToken() node in server.js.</td>
+  <td>cleanWeaponSlug() node in server.js.</td>
 </tr>
 <tr>
   <td>10</td>
-  <td><code>computeDemoOverallPct()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>updateJobProgress()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>computeDemoOverallPct() node in server.js.</td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>extractPersonalDemoTacticalSummary()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>classifyHitgroupBucket()</code><br><small style="color:var(--muted)">server.js</small><br><code>classifyUtilityWeapon()</code><br><small style="color:var(--muted)">server.js</small><br>+7 more</td>
+  <td>computeDossierCoachingInsights() node in server.js.</td>
 </tr>
 <tr>
   <td>11</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>assertDemoJobAccess()</code><br><small style="color:var(--muted)">server.js</small><br><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>checkAiRateLimit()</code><br><small style="color:var(--muted)">server.js</small><br>+37 more</td>
-  <td>No direct outbound edge</td>
-  <td>createError() node in server.js.</td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>computeMatchMedalRecords() node in server.js.</td>
 </tr>
 <tr>
   <td>12</td>
-  <td><code>createInitialLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>computePersonalTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>createInitialLobby() node in server.js.</td>
+  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small><br><code>normMatchToken()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td>computePersonalTacticalProfile() node in server.js.</td>
 </tr>
 <tr>
   <td>13</td>
-  <td><code>downloadDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>computePlayerTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>downloadDriveJsonFile() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchMatchesScope()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>computePlayerTacticalProfile() node in server.js.</td>
 </tr>
 <tr>
   <td>14</td>
-  <td><code>getGeminiClient()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-cmd">Entry</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>getGeminiClient() node in server.js.</td>
+  <td><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>computeWeeklyMedalRecords() node in server.js.</td>
 </tr>
 <tr>
   <td>15</td>
-  <td><code>hashPassword()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>downloadPersonalDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>Caches analysis results or computes cache keys.</td>
+  <td><code>extractPersonalDemoTacticalSummary()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>isValidDriveFileId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>downloadPersonalDriveJsonFile() node in server.js.</td>
 </tr>
 <tr>
   <td>16</td>
-  <td><code>isDriveAuthOrQuotaError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>isDriveAuthOrQuotaError() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>downloadDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small><br><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
+  <td>extractDemoTacticalSummaryForPlayer() node in server.js.</td>
 </tr>
 <tr>
   <td>17</td>
-  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>extractPersonalDemoTacticalSummary()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>saveLobbyToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>createInitialLobby()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
-  <td>lobbyAction() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>downloadPersonalDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small><br><code>isValidDriveFileId()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>extractPersonalDemoTacticalSummary() node in server.js.</td>
 </tr>
 <tr>
   <td>18</td>
-  <td><code>mapGeminiError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>formatFaDateServer()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>mapGeminiError() node in server.js.</td>
+  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>formatFaDateServer() node in server.js.</td>
 </tr>
 <tr>
   <td>19</td>
+  <td><code>isValidDriveFileId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>downloadPersonalDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small><br><code>extractPersonalDemoTacticalSummary()</code><br><small style="color:var(--muted)">server.js</small><br><code>sanitizePersonalMatchesInput()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>isValidDriveFileId() node in server.js.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>normMatchToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>matchDossierPlayer() node in server.js.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>matchMatchesScope()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>computePlayerTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>matchMatchesScope() node in server.js.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>computePersonalTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>mvpVal() node in server.js.</td>
+</tr>
+<tr>
+  <td>23</td>
   <td><code>normalizeDemoMapName()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1452,92 +1488,60 @@ flowchart LR
   <td>normalizeDemoMapName() node in server.js.</td>
 </tr>
 <tr>
-  <td>20</td>
-  <td><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>sanitizePlayersWithAccounts()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>normalizeUsername() node in server.js.</td>
-</tr>
-<tr>
-  <td>21</td>
-  <td><code>persistDemoJobMeta()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>persistDemoJobMeta() node in server.js.</td>
-</tr>
-<tr>
-  <td>22</td>
-  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>finalizeDemoJobForMatch()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveMatchToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>cleanUserDriveToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+9 more</td>
-  <td>prepareAndUploadDemoArchive() node in server.js.</td>
-</tr>
-<tr>
-  <td>23</td>
-  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+5 more</td>
-  <td>processDemoJobInBackground() node in server.js.</td>
-</tr>
-<tr>
   <td>24</td>
-  <td><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>normalizeReasonLabel()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>savePlayerAccountInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>hashPassword()</code><br><small style="color:var(--muted)">server.js</small><br><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td>resolveAccountMutation() node in server.js.</td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>normalizeReasonLabel() node in server.js.</td>
 </tr>
 <tr>
   <td>25</td>
-  <td><code>resolveBo3Lobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>normMatchToken()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>resolveBo3Lobby() node in server.js.</td>
+  <td><code>computePersonalTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>suggestSitePlayerId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>normMatchToken() node in server.js.</td>
 </tr>
 <tr>
   <td>26</td>
-  <td><code>resolveDemoPython()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>testPythonCandidate()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>resolveDemoPython() node in server.js.</td>
+  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small><br>+20 more</td>
+  <td>No direct outbound edge</td>
+  <td>num() node in server.js.</td>
 </tr>
 <tr>
   <td>27</td>
-  <td><code>resolveLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>weightedDraw()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>resolveLobby() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br>+5 more</td>
+  <td>queryMatchDossierSection() node in server.js.</td>
 </tr>
 <tr>
   <td>28</td>
-  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>queryRawArchiveSection()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>resolveDemoPython()</code><br><small style="color:var(--muted)">server.js</small><br><code>runDemoPipelineNode()</code><br><small style="color:var(--muted)">server.js</small><br><code>spawnPipelineProcess()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td>runDemoPipeline() node in server.js.</td>
+  <td><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchDossierPlayer()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
+  <td>queryRawArchiveSection() node in server.js.</td>
 </tr>
 <tr>
   <td>29</td>
-  <td><code>runDemoPipelineNode()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>resolveDossierActorLabel()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>spawnPipelineProcess()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>runDemoPipelineNode() node in server.js.</td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryMatchDossierSection()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryRawArchiveSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>resolveDossierActorLabel() node in server.js.</td>
 </tr>
 <tr>
   <td>30</td>
-  <td><code>sanitizeDemoUploadName()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>resolveDossierTeamRoster()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>sanitizeDemoUploadName() node in server.js.</td>
+  <td><code>computeDossierCoachingInsights()</code><br><small style="color:var(--muted)">server.js</small><br><code>queryRawArchiveSection()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>buildDossierPlayerLookup()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveDossierTeamRoster() node in server.js.</td>
 </tr>
 </table>
 
@@ -1546,30 +1550,30 @@ flowchart LR
     <h4>Key Files</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
-      <tr><td><code>server.js</code></td><td>45 nodes</td></tr>
+      <tr><td><code>server.js</code></td><td>40 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: calls x84. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x91, indirect call x1. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
 <!-- ====== 6. Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord ====== -->
 <h2 id="serverjs-applyplayeraccountsheetmutation-commitd">6. Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord</h2>
-<p>Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord groups implementation around serverjs, applyplayeraccountsheetmutation, commitdemoarchiverecord, deletefromsheet, mostly in server.js. This section covers 29 nodes and 65 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord groups implementation around serverjs, applyplayeraccountsheetmutation, commitdemoarchiverecord, deletefromsheet, mostly in server.js. This section covers 31 nodes and 76 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord (29 nodes, 65 edges)
-    server_persistplayerpasswordupdate_a6d76a7e("persistPlayerPasswordUpdate()<br/><small>server.js</small>")
+    %% Section: Serverjs Applyplayeraccountsheetmutation Commitdemoarchiverecord (31 nodes, 76 edges)
     server_savepersonalsummaryforplayer_618c16d1("savePersonalSummaryForPlayer()<br/><small>server.js</small>")
     server_loadpersonalsummaryforplayer_fd3605a5("loadPersonalSummaryForPlayer()<br/><small>server.js</small>")
+    server_persistplayerpasswordupdate_a6d76a7e("persistPlayerPasswordUpdate()<br/><small>server.js</small>")
     server_savelobbytosheet_f2de197e("saveLobbyToSheet()<br/><small>server.js</small>")
-    server_getappdatafromsheets_7d8fc178("getAppDataFromSheets()<br/><small>server.js</small>")
-    server_loadcurrentappdata_411e476a("loadCurrentAppData()<br/><small>server.js</small>")
+    server_savematchtosheet_82ae3d4c("saveMatchToSheet()<br/><small>server.js</small>")
+    server_saveplayertosheet_4d26be6c("savePlayerToSheet()<br/><small>server.js</small>")
     server_applyplayeraccountsheetmutation_7fad1935("applyPlayerAccountSheetMutation()<br/><small>server.js</small>")
     server_getspreadsheetmeta_031487a9("getSpreadsheetMeta()<br/><small>server.js</small>")
     server_sheetsfetch_1136b9b2("sheetsFetch()<br/><small>server.js</small>")
@@ -1579,7 +1583,7 @@ flowchart LR
     server_syncscopestomedalssheet_231f281e("syncScopesToMedalsSheet()<br/><small>server.js</small>")
     server_ensuretabsandsetup_b0f93f50("ensureTabsAndSetup()<br/><small>server.js</small>")
     server_parsesheetrows_6a325ecf("parseSheetRows()<br/><small>server.js</small>")
-    server_finalizedemojobformatch_ed1c637f("finalizeDemoJobForMatch()<br/><small>server.js</small>")
+    server_getappdatafromsheets_7d8fc178("getAppDataFromSheets()<br/><small>server.js</small>")
     server_sanitizeplayerswithaccounts_26e5b93c("sanitizePlayersWithAccounts()<br/><small>server.js</small>")
     server_safejson_206f0bd1("safeJson()<br/><small>server.js</small>")
     server_applyplayeraccountsheetmutation_7fad1935 -->|calls| server_getspreadsheetmeta_031487a9
@@ -1592,27 +1596,27 @@ flowchart LR
     server_ensuretabsandsetup_b0f93f50 -->|calls| server_getspreadsheetmeta_031487a9
     server_ensuretabsandsetup_b0f93f50 -->|calls| server_sheetsfetch_1136b9b2
     server_ensuretabsandsetup_b0f93f50 -->|calls| server_parsesheetrows_6a325ecf
-    server_finalizedemojobformatch_ed1c637f -->|calls| server_commitdemoarchiverecord_4b6f268c
     server_getappdatafromsheets_7d8fc178 -->|calls| server_ensuretabsandsetup_b0f93f50
     server_getappdatafromsheets_7d8fc178 -->|calls| server_sheetsfetch_1136b9b2
     server_getappdatafromsheets_7d8fc178 -->|calls| server_parsesheetrows_6a325ecf
     server_getappdatafromsheets_7d8fc178 -->|calls| server_sanitizeplayerswithaccounts_26e5b93c
     server_getappdatafromsheets_7d8fc178 -->|calls| server_safejson_206f0bd1
     server_getspreadsheetmeta_031487a9 -->|calls| server_sheetsfetch_1136b9b2
-    server_loadcurrentappdata_411e476a -->|calls| server_getappdatafromsheets_7d8fc178
     server_loadpersonalsummaryforplayer_fd3605a5 -->|calls| server_ensuretabsandsetup_b0f93f50
     server_loadpersonalsummaryforplayer_fd3605a5 -->|calls| server_sheetsfetch_1136b9b2
     server_loadpersonalsummaryforplayer_fd3605a5 -->|calls| server_parsesheetrows_6a325ecf
     server_loadpersonalsummaryforplayer_fd3605a5 -->|calls| server_safejson_206f0bd1
     server_persistplayerpasswordupdate_a6d76a7e -->|calls| server_ensuretabsandsetup_b0f93f50
     server_persistplayerpasswordupdate_a6d76a7e -->|calls| server_sheetsfetch_1136b9b2
-    %% Omitted for readability: 11 nodes, 14 edges
-    class server_persistplayerpasswordupdate_a6d76a7e function;
+    server_persistplayerpasswordupdate_a6d76a7e -->|calls| server_applyplayeraccountsheetmutation_7fad1935
+    server_sanitizeplayerswithaccounts_26e5b93c -->|calls| server_safejson_206f0bd1
+    %% Omitted for readability: 13 nodes, 19 edges
     class server_savepersonalsummaryforplayer_618c16d1 function;
     class server_loadpersonalsummaryforplayer_fd3605a5 function;
+    class server_persistplayerpasswordupdate_a6d76a7e function;
     class server_savelobbytosheet_f2de197e function;
-    class server_getappdatafromsheets_7d8fc178 function;
-    class server_loadcurrentappdata_411e476a function;
+    class server_savematchtosheet_82ae3d4c function;
+    class server_saveplayertosheet_4d26be6c function;
     class server_applyplayeraccountsheetmutation_7fad1935 function;
     class server_getspreadsheetmeta_031487a9 function;
     class server_sheetsfetch_1136b9b2 function;
@@ -1622,7 +1626,7 @@ flowchart LR
     class server_syncscopestomedalssheet_231f281e function;
     class server_ensuretabsandsetup_b0f93f50 function;
     class server_parsesheetrows_6a325ecf function;
-    class server_finalizedemojobformatch_ed1c637f function;
+    class server_getappdatafromsheets_7d8fc178 function;
     class server_sanitizeplayerswithaccounts_26e5b93c function;
     class server_safejson_206f0bd1 function;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
@@ -1680,14 +1684,6 @@ flowchart LR
 </tr>
 <tr>
   <td>5</td>
-  <td><code>finalizeDemoJobForMatch()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>finalizeDemoJobForMatch() node in server.js.</td>
-</tr>
-<tr>
-  <td>6</td>
   <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveLobbyToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1695,7 +1691,7 @@ flowchart LR
   <td>getAppDataFromSheets() node in server.js.</td>
 </tr>
 <tr>
-  <td>7</td>
+  <td>6</td>
   <td><code>getMemoryAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1703,7 +1699,7 @@ flowchart LR
   <td>getMemoryAppData() node in server.js.</td>
 </tr>
 <tr>
-  <td>8</td>
+  <td>7</td>
   <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
@@ -1711,15 +1707,7 @@ flowchart LR
   <td>getServiceAccessToken() node in server.js.</td>
 </tr>
 <tr>
-  <td>9</td>
-  <td><code>getServiceAccountCreds()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>getServiceAccountCreds() node in server.js.</td>
-</tr>
-<tr>
-  <td>10</td>
+  <td>8</td>
   <td><code>getSpreadsheetMeta()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>deleteFromSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
@@ -1727,7 +1715,15 @@ flowchart LR
   <td>getSpreadsheetMeta() node in server.js.</td>
 </tr>
 <tr>
-  <td>11</td>
+  <td>9</td>
+  <td><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-endpoint">API</span></td>
+  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small><br><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>googleApiFetch() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
   <td><code>invalidateAiCache()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>savePersonalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1735,7 +1731,7 @@ flowchart LR
   <td>Caches analysis results or computes cache keys.</td>
 </tr>
 <tr>
-  <td>12</td>
+  <td>11</td>
   <td><code>invalidateDemoCaches()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small><br><code>invalidateAiCache()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1743,7 +1739,7 @@ flowchart LR
   <td>Caches analysis results or computes cache keys.</td>
 </tr>
 <tr>
-  <td>13</td>
+  <td>12</td>
   <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small><br><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small><br><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1751,7 +1747,7 @@ flowchart LR
   <td>loadCurrentAppData() node in server.js.</td>
 </tr>
 <tr>
-  <td>14</td>
+  <td>13</td>
   <td><code>loadPersonalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>savePersonalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1759,7 +1755,7 @@ flowchart LR
   <td>loadPersonalSummaryForPlayer() node in server.js.</td>
 </tr>
 <tr>
-  <td>15</td>
+  <td>14</td>
   <td><code>loadPlayerAccountsForAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small><br><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1767,7 +1763,7 @@ flowchart LR
   <td>loadPlayerAccountsForAuth() node in server.js.</td>
 </tr>
 <tr>
-  <td>16</td>
+  <td>15</td>
   <td><code>parseSheetRows()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadPersonalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br>+5 more</td>
@@ -1775,7 +1771,7 @@ flowchart LR
   <td>parseSheetRows() node in server.js.</td>
 </tr>
 <tr>
-  <td>17</td>
+  <td>16</td>
   <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
@@ -1783,12 +1779,20 @@ flowchart LR
   <td>persistPlayerPasswordUpdate() node in server.js.</td>
 </tr>
 <tr>
-  <td>18</td>
+  <td>17</td>
   <td><code>publicLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>getMemoryAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td>No direct outbound edge</td>
   <td>publicLobby() node in server.js.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>requireAdminOrPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small><br><code>loadPlayerAccountsForAuth()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>requirePlayerAuth() node in server.js.</td>
 </tr>
 <tr>
   <td>19</td>
@@ -1848,14 +1852,22 @@ flowchart LR
 </tr>
 <tr>
   <td>26</td>
-  <td><code>setAppDataSnapshot()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>loadCurrentAppData()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>setAppDataSnapshot() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br>+4 more</td>
+  <td>savePlayerAccountToSheet() node in server.js.</td>
 </tr>
 <tr>
   <td>27</td>
+  <td><code>savePlayerToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br>+6 more</td>
+  <td>savePlayerToSheet() node in server.js.</td>
+</tr>
+<tr>
+  <td>28</td>
   <td><code>sheetsFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>applyPlayerAccountSheetMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small><br><code>deleteFromSheet()</code><br><small style="color:var(--muted)">server.js</small><br>+13 more</td>
@@ -1863,7 +1875,7 @@ flowchart LR
   <td>sheetsFetch() node in server.js.</td>
 </tr>
 <tr>
-  <td>28</td>
+  <td>29</td>
   <td><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>deleteFromSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveCategoryToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveMatchToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
@@ -1871,12 +1883,12 @@ flowchart LR
   <td>syncScopesToMedalsSheet() node in server.js.</td>
 </tr>
 <tr>
-  <td>29</td>
-  <td><code>verifyPassword()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>30</td>
+  <td><code>uid()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveCategoryInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveCategoryToSheet()</code><br><small style="color:var(--muted)">server.js</small><br>+6 more</td>
   <td>No direct outbound edge</td>
-  <td>verifyPassword() node in server.js.</td>
+  <td>uid() node in server.js.</td>
 </tr>
 </table>
 
@@ -1885,72 +1897,85 @@ flowchart LR
     <h4>Key Files</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
-      <tr><td><code>server.js</code></td><td>29 nodes</td></tr>
+      <tr><td><code>server.js</code></td><td>31 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: calls x65. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x76. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
-<!-- ====== 7. Serverjs Aggregateweeklystats Buildchatbotsitecontext ====== -->
-<h2 id="serverjs-aggregateweeklystats-buildchatbotsiteco">7. Serverjs Aggregateweeklystats Buildchatbotsitecontext</h2>
-<p>Serverjs Aggregateweeklystats Buildchatbotsitecontext groups implementation around serverjs, aggregateweeklystats, buildchatbotsitecontext, computematchmedalrecords, mostly in server.js. This section covers 13 nodes and 22 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<!-- ====== 7. Serverjs Assertdemojobaccess Canonicalusername ====== -->
+<h2 id="serverjs-assertdemojobaccess-canonicalusername">7. Serverjs Assertdemojobaccess Canonicalusername</h2>
+<p>Serverjs Assertdemojobaccess Canonicalusername groups implementation around serverjs, assertdemojobaccess, canonicalusername, checkairatelimit, mostly in server.js. This section covers 23 nodes and 32 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Serverjs Aggregateweeklystats Buildchatbotsitecontext (13 nodes, 22 edges)
-    server_buildchatbotsitecontext_501df7c0("buildChatbotSiteContext()<br/><small>server.js</small>")
-    server_computeplayertacticalprofile_928540bc("computePlayerTacticalProfile()<br/><small>server.js</small>")
-    server_computematchmedalrecords_e5d6b458("computeMatchMedalRecords()<br/><small>server.js</small>")
-    server_syncmedalsinmemory_d583dddf("syncMedalsInMemory()<br/><small>server.js</small>")
-    server_savematchinmemory_70b607a4("saveMatchInMemory()<br/><small>server.js</small>")
-    server_aggregateweeklystats_433687a8("aggregateWeeklyStats()<br/><small>server.js</small>")
-    server_num_befc2f00("num()<br/><small>server.js</small>")
-    server_scoreformatchserver_d9a6433e("scoreForMatchServer()<br/><small>server.js</small>")
-    server_formatfadateserver_23e5e38d("formatFaDateServer()<br/><small>server.js</small>")
-    server_mvpval_e357e780("mvpVal()<br/><small>server.js</small>")
-    server_matchmatchesscope_f23db719("matchMatchesScope()<br/><small>server.js</small>")
-    server_computeweeklymedalrecords_316dc8dc("computeWeeklyMedalRecords()<br/><small>server.js</small>")
-    server_upsertmedalsscope_566e9236("upsertMedalsScope()<br/><small>server.js</small>")
-    server_aggregateweeklystats_433687a8 -->|calls| server_num_befc2f00
-    server_aggregateweeklystats_433687a8 -->|calls| server_scoreformatchserver_d9a6433e
-    server_buildchatbotsitecontext_501df7c0 -->|calls| server_num_befc2f00
-    server_buildchatbotsitecontext_501df7c0 -->|calls| server_formatfadateserver_23e5e38d
-    server_buildchatbotsitecontext_501df7c0 -->|calls| server_mvpval_e357e780
-    server_buildchatbotsitecontext_501df7c0 -->|calls| server_scoreformatchserver_d9a6433e
-    server_computematchmedalrecords_e5d6b458 -->|calls| server_num_befc2f00
-    server_computematchmedalrecords_e5d6b458 -->|calls| server_mvpval_e357e780
-    server_computematchmedalrecords_e5d6b458 -->|calls| server_scoreformatchserver_d9a6433e
-    server_computeplayertacticalprofile_928540bc -->|calls| server_matchmatchesscope_f23db719
-    server_computeplayertacticalprofile_928540bc -->|calls| server_scoreformatchserver_d9a6433e
-    server_computeplayertacticalprofile_928540bc -->|calls| server_num_befc2f00
-    server_computeplayertacticalprofile_928540bc -->|calls| server_mvpval_e357e780
-    server_computeweeklymedalrecords_316dc8dc -->|calls| server_aggregateweeklystats_433687a8
-    server_mvpval_e357e780 -->|calls| server_num_befc2f00
-    server_savematchinmemory_70b607a4 -->|calls| server_num_befc2f00
-    server_savematchinmemory_70b607a4 -->|calls| server_syncmedalsinmemory_d583dddf
-    server_scoreformatchserver_d9a6433e -->|calls| server_num_befc2f00
-    server_scoreformatchserver_d9a6433e -->|calls| server_mvpval_e357e780
-    server_syncmedalsinmemory_d583dddf -->|calls| server_computematchmedalrecords_e5d6b458
-    server_syncmedalsinmemory_d583dddf -->|calls| server_upsertmedalsscope_566e9236
-    server_syncmedalsinmemory_d583dddf -->|calls| server_computeweeklymedalrecords_316dc8dc
-    class server_buildchatbotsitecontext_501df7c0 function;
-    class server_computeplayertacticalprofile_928540bc function;
-    class server_computematchmedalrecords_e5d6b458 function;
-    class server_syncmedalsinmemory_d583dddf function;
-    class server_savematchinmemory_70b607a4 function;
-    class server_aggregateweeklystats_433687a8 function;
-    class server_num_befc2f00 function;
-    class server_scoreformatchserver_d9a6433e function;
-    class server_formatfadateserver_23e5e38d function;
-    class server_mvpval_e357e780 function;
-    class server_matchmatchesscope_f23db719 function;
-    class server_computeweeklymedalrecords_316dc8dc function;
-    class server_upsertmedalsscope_566e9236 function;
+    %% Section: Serverjs Assertdemojobaccess Canonicalusername (23 nodes, 32 edges)
+    server_saveplayerinmemory_34658e48("savePlayerInMemory()<br/><small>server.js</small>")
+    server_saveplayeraccountinmemory_7f13db3b("savePlayerAccountInMemory()<br/><small>server.js</small>")
+    server_resolveaccountmutation_67fc17fd("resolveAccountMutation()<br/><small>server.js</small>")
+    server_validatedemodownloadurl_5a50cff6("validateDemoDownloadUrl()<br/><small>server.js</small>")
+    server_fetchdemourlfollowingsaferedirects_dc12ac94("fetchDemoUrlFollowingSafeRedirects()<br/><small>server.js</small>")
+    server_requireadminorplayer_aea0ab2f("requireAdminOrPlayer()<br/><small>server.js</small>")
+    server_assertdemojobaccess_c4b87880("assertDemoJobAccess()<br/><small>server.js</small>")
+    server_createerror_9d99966d("createError()<br/><small>server.js</small>")
+    server_canonicalusername_83731d82("canonicalUsername()<br/><small>server.js</small>")
+    server_normalizeusername_70d9b507("normalizeUsername()<br/><small>server.js</small>")
+    server_checkairatelimit_51734403("checkAiRateLimit()<br/><small>server.js</small>")
+    server_checkauthratelimit_14a58878("checkAuthRateLimit()<br/><small>server.js</small>")
+    server_checktoolsratelimit_d0880bd1("checkToolsRateLimit()<br/><small>server.js</small>")
+    server_downloaddrivejsonfile_93524c69("downloadDriveJsonFile()<br/><small>server.js</small>")
+    server_getgeminiclient_322681db("getGeminiClient()<br/><small>server.js</small>")
+    server_hashpassword_30a61861("hashPassword()<br/><small>server.js</small>")
+    server_mapgeminierror_66b62e49("mapGeminiError()<br/><small>server.js</small>")
+    server_requireadmin_83d54403("requireAdmin()<br/><small>server.js</small>")
+    server_assertdemojobaccess_c4b87880 -->|calls| server_createerror_9d99966d
+    server_canonicalusername_83731d82 -->|calls| server_normalizeusername_70d9b507
+    server_checkairatelimit_51734403 -->|calls| server_createerror_9d99966d
+    server_checkauthratelimit_14a58878 -->|calls| server_createerror_9d99966d
+    server_checktoolsratelimit_d0880bd1 -->|calls| server_createerror_9d99966d
+    server_downloaddrivejsonfile_93524c69 -->|calls| server_createerror_9d99966d
+    server_fetchdemourlfollowingsaferedirects_dc12ac94 -->|calls| server_validatedemodownloadurl_5a50cff6
+    server_fetchdemourlfollowingsaferedirects_dc12ac94 -->|calls| server_createerror_9d99966d
+    server_getgeminiclient_322681db -->|calls| server_createerror_9d99966d
+    server_hashpassword_30a61861 -->|calls| server_createerror_9d99966d
+    server_mapgeminierror_66b62e49 -->|calls| server_createerror_9d99966d
+    server_requireadmin_83d54403 -->|calls| server_createerror_9d99966d
+    server_requireadminorplayer_aea0ab2f -->|calls| server_requireadmin_83d54403
+    server_requireadminorplayer_aea0ab2f -->|calls| server_createerror_9d99966d
+    server_resolveaccountmutation_67fc17fd -->|calls| server_normalizeusername_70d9b507
+    server_resolveaccountmutation_67fc17fd -->|calls| server_createerror_9d99966d
+    server_resolveaccountmutation_67fc17fd -->|calls| server_hashpassword_30a61861
+    server_saveplayeraccountinmemory_7f13db3b -->|calls| server_createerror_9d99966d
+    server_saveplayeraccountinmemory_7f13db3b -->|calls| server_resolveaccountmutation_67fc17fd
+    server_saveplayeraccountinmemory_7f13db3b -->|calls| server_canonicalusername_83731d82
+    server_saveplayerinmemory_34658e48 -->|calls| server_createerror_9d99966d
+    server_saveplayerinmemory_34658e48 -->|calls| server_resolveaccountmutation_67fc17fd
+    server_saveplayerinmemory_34658e48 -->|calls| server_canonicalusername_83731d82
+    server_validatedemodownloadurl_5a50cff6 -->|calls| server_createerror_9d99966d
+    %% Omitted for readability: 5 nodes, 0 edges
+    class server_saveplayerinmemory_34658e48 function;
+    class server_saveplayeraccountinmemory_7f13db3b function;
+    class server_resolveaccountmutation_67fc17fd function;
+    class server_validatedemodownloadurl_5a50cff6 function;
+    class server_fetchdemourlfollowingsaferedirects_dc12ac94 function;
+    class server_requireadminorplayer_aea0ab2f function;
+    class server_assertdemojobaccess_c4b87880 async;
+    class server_createerror_9d99966d function;
+    class server_canonicalusername_83731d82 function;
+    class server_normalizeusername_70d9b507 function;
+    class server_checkairatelimit_51734403 function;
+    class server_checkauthratelimit_14a58878 function;
+    class server_checktoolsratelimit_d0880bd1 function;
+    class server_downloaddrivejsonfile_93524c69 function;
+    class server_getgeminiclient_322681db entry;
+    class server_hashpassword_30a61861 function;
+    class server_mapgeminierror_66b62e49 function;
+    class server_requireadmin_83d54403 function;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -1974,107 +1999,187 @@ flowchart LR
 </tr>
 <tr>
   <td>1</td>
-  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small><br><code>scoreForMatchServer()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>aggregateWeeklyStats() node in server.js.</td>
+  <td><code>assertDemoJobAccess()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-async">Async</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>assertDemoJobAccess() node in server.js.</td>
 </tr>
 <tr>
   <td>2</td>
-  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>formatFaDateServer()</code><br><small style="color:var(--muted)">server.js</small><br><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
-  <td>Supports retrieval-augmented Q&amp;A or streaming chat.</td>
+  <td><code>savePlayerAccountInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>canonicalUsername() node in server.js.</td>
 </tr>
 <tr>
   <td>3</td>
-  <td><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>checkAiRateLimit()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td>computeMatchMedalRecords() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>checkAiRateLimit() node in server.js.</td>
 </tr>
 <tr>
   <td>4</td>
-  <td><code>computePlayerTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>checkAuthRateLimit()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>matchMatchesScope()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
-  <td>computePlayerTacticalProfile() node in server.js.</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>checkAuthRateLimit() node in server.js.</td>
 </tr>
 <tr>
   <td>5</td>
-  <td><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>checkToolsRateLimit()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>getAppDataFromSheets()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>computeWeeklyMedalRecords() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>checkToolsRateLimit() node in server.js.</td>
 </tr>
 <tr>
   <td>6</td>
-  <td><code>formatFaDateServer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>assertDemoJobAccess()</code><br><small style="color:var(--muted)">server.js</small><br><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>checkAiRateLimit()</code><br><small style="color:var(--muted)">server.js</small><br>+41 more</td>
   <td>No direct outbound edge</td>
-  <td>formatFaDateServer() node in server.js.</td>
+  <td>createError() node in server.js.</td>
 </tr>
 <tr>
   <td>7</td>
-  <td><code>matchMatchesScope()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>downloadDriveJsonFile()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>computePlayerTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>No direct outbound edge</td>
-  <td>matchMatchesScope() node in server.js.</td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>downloadDriveJsonFile() node in server.js.</td>
 </tr>
 <tr>
   <td>8</td>
-  <td><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>fetchDemoUrlFollowingSafeRedirects()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>computePlayerTacticalProfile()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>mvpVal() node in server.js.</td>
+  <td><code>downloadAndProcessDemoFromUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>validateDemoDownloadUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>fetchDemoUrlFollowingSafeRedirects() node in server.js.</td>
 </tr>
 <tr>
   <td>9</td>
-  <td><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small><br>+15 more</td>
-  <td>No direct outbound edge</td>
-  <td>num() node in server.js.</td>
+  <td><code>getGeminiClient()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-cmd">Entry</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getGeminiClient() node in server.js.</td>
 </tr>
 <tr>
   <td>10</td>
-  <td><code>saveMatchInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>hashPassword()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
-  <td>saveMatchInMemory() node in server.js.</td>
+  <td><code>persistPlayerPasswordUpdate()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>Caches analysis results or computes cache keys.</td>
 </tr>
 <tr>
   <td>11</td>
-  <td><code>scoreForMatchServer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>isAllowedDemoRemoteHost()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>aggregateWeeklyStats()</code><br><small style="color:var(--muted)">server.js</small><br><code>buildChatbotSiteContext()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
-  <td><code>mvpVal()</code><br><small style="color:var(--muted)">server.js</small><br><code>num()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>scoreForMatchServer() node in server.js.</td>
+  <td><code>validateDemoDownloadUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>isAllowedDemoRemoteHost() node in server.js.</td>
 </tr>
 <tr>
   <td>12</td>
-  <td><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>mapGeminiError()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>saveCategoryInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveMatchInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td><code>computeMatchMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeWeeklyMedalRecords()</code><br><small style="color:var(--muted)">server.js</small><br><code>upsertMedalsScope()</code><br><small style="color:var(--muted)">server.js</small></td>
-  <td>syncMedalsInMemory() node in server.js.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>mapGeminiError() node in server.js.</td>
 </tr>
 <tr>
   <td>13</td>
-  <td><code>upsertMedalsScope()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>syncMedalsInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>syncScopesToMedalsSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small><br><code>sanitizePlayersWithAccounts()</code><br><small style="color:var(--muted)">server.js</small></td>
   <td>No direct outbound edge</td>
-  <td>upsertMedalsScope() node in server.js.</td>
+  <td>normalizeUsername() node in server.js.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>requireAdmin()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>requireAdminOrPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>requireAdmin() node in server.js.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>requireAdminOrPlayer()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>requireAdmin()</code><br><small style="color:var(--muted)">server.js</small><br><code>requirePlayerAuth()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>requireAdminOrPlayer() node in server.js.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>savePlayerAccountInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerAccountToSheet()</code><br><small style="color:var(--muted)">server.js</small><br><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>hashPassword()</code><br><small style="color:var(--muted)">server.js</small><br><code>normalizeUsername()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>resolveAccountMutation() node in server.js.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>sanitizeDemoUploadName()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>validateDemoDownloadUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>sanitizeDemoUploadName() node in server.js.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>savePlayerAccountInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>savePlayerAccountInMemory() node in server.js.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>canonicalUsername()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>savePlayerInMemory() node in server.js.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>validateDemoDownloadUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>fetchDemoUrlFollowingSafeRedirects()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>isAllowedDemoRemoteHost()</code><br><small style="color:var(--muted)">server.js</small><br><code>isPrivateOrReservedIp()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>validateDemoDownloadUrl() node in server.js.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>validateImageDataUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>savePlayerInMemory()</code><br><small style="color:var(--muted)">server.js</small><br><code>uploadImageToDrive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>validateImageDataUrl() node in server.js.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>validateUsernameFormat()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>resolveAccountMutation()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>validateUsernameFormat() node in server.js.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>withTimeout()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>withTimeout() node in server.js.</td>
 </tr>
 </table>
 
@@ -2083,18 +2188,392 @@ flowchart LR
     <h4>Key Files</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
-      <tr><td><code>server.js</code></td><td>13 nodes</td></tr>
+      <tr><td><code>server.js</code></td><td>23 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: calls x22. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x32. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
-<!-- ====== 8. Statusmd پروژه Cs2 ====== -->
-<h2 id="statusmd-cs2">8. Statusmd پروژه Cs2</h2>
+<!-- ====== 8. Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken ====== -->
+<h2 id="serverjs-cleanupexpireddemojobs-cleanuserdriveto">8. Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken</h2>
+<p>Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken groups implementation around serverjs, cleanupexpireddemojobs, cleanuserdrivetoken, demojobmatchesowner, mostly in server.js. This section covers 14 nodes and 16 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Cleanupexpireddemojobs Cleanuserdrivetoken (14 nodes, 16 edges)
+    server_prepareanduploaddemoarchive_9c03e09c("prepareAndUploadDemoArchive()<br/><small>server.js</small>")
+    server_cleanupexpireddemojobs_52a48279("cleanupExpiredDemoJobs()<br/><small>server.js</small>")
+    server_findlatestreadydemojob_b7785a5e("findLatestReadyDemoJob()<br/><small>server.js</small>")
+    server_finalizedemojobformatch_ed1c637f("finalizeDemoJobForMatch()<br/><small>server.js</small>")
+    server_getorrestoredemojob_17f0f911("getOrRestoreDemoJob()<br/><small>server.js</small>")
+    server_findorcreatedrivefolder_9a6ceef3("findOrCreateDriveFolder()<br/><small>server.js</small>")
+    server_getdirsizebytes_36c54102("getDirSizeBytes()<br/><small>server.js</small>")
+    server_ispathinsidedir_9ebe282e("isPathInsideDir()<br/><small>server.js</small>")
+    server_demojobmatchesowner_746d9e93("demoJobMatchesOwner()<br/><small>server.js</small>")
+    server_sanitizedrivefoldername_41fe53aa("sanitizeDriveFolderName()<br/><small>server.js</small>")
+    server_validatedemojobid_0228e84c("validateDemoJobId()<br/><small>server.js</small>")
+    server_cleanuserdrivetoken_f147f649("cleanUserDriveToken()<br/><small>server.js</small>")
+    server_uploadjsontodrive_7becfe23("uploadJsonToDrive()<br/><small>server.js</small>")
+    server_isdriveauthorquotaerror_e01ce87a("isDriveAuthOrQuotaError()<br/><small>server.js</small>")
+    server_cleanupexpireddemojobs_52a48279 -->|calls| server_getdirsizebytes_36c54102
+    server_cleanupexpireddemojobs_52a48279 -->|calls| server_ispathinsidedir_9ebe282e
+    server_finalizedemojobformatch_ed1c637f -->|calls| server_prepareanduploaddemoarchive_9c03e09c
+    server_findlatestreadydemojob_b7785a5e -->|calls| server_demojobmatchesowner_746d9e93
+    server_findlatestreadydemojob_b7785a5e -->|calls| server_getorrestoredemojob_17f0f911
+    server_findorcreatedrivefolder_9a6ceef3 -->|calls| server_sanitizedrivefoldername_41fe53aa
+    server_getdirsizebytes_36c54102 -->|calls| server_getdirsizebytes_36c54102
+    server_getorrestoredemojob_17f0f911 -->|calls| server_validatedemojobid_0228e84c
+    server_getorrestoredemojob_17f0f911 -->|calls| server_ispathinsidedir_9ebe282e
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_validatedemojobid_0228e84c
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_getorrestoredemojob_17f0f911
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_sanitizedrivefoldername_41fe53aa
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_cleanuserdrivetoken_f147f649
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_findorcreatedrivefolder_9a6ceef3
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_uploadjsontodrive_7becfe23
+    server_prepareanduploaddemoarchive_9c03e09c -->|calls| server_isdriveauthorquotaerror_e01ce87a
+    class server_prepareanduploaddemoarchive_9c03e09c function;
+    class server_cleanupexpireddemojobs_52a48279 function;
+    class server_findlatestreadydemojob_b7785a5e function;
+    class server_finalizedemojobformatch_ed1c637f function;
+    class server_getorrestoredemojob_17f0f911 ui;
+    class server_findorcreatedrivefolder_9a6ceef3 function;
+    class server_getdirsizebytes_36c54102 function;
+    class server_ispathinsidedir_9ebe282e function;
+    class server_demojobmatchesowner_746d9e93 function;
+    class server_sanitizedrivefoldername_41fe53aa function;
+    class server_validatedemojobid_0228e84c function;
+    class server_cleanuserdrivetoken_f147f649 function;
+    class server_uploadjsontodrive_7becfe23 function;
+    class server_isdriveauthorquotaerror_e01ce87a function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small><br><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>cleanupExpiredDemoJobs() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>cleanUserDriveToken()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>cleanUserDriveToken() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>demoJobMatchesOwner()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>findLatestReadyDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>demoJobMatchesOwner() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>finalizeDemoJobForMatch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>commitDemoArchiveRecord()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>finalizeDemoJobForMatch() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>findLatestReadyDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>demoJobMatchesOwner()</code><br><small style="color:var(--muted)">server.js</small><br><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>Verifies imports, entry points, or version behavior.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small><br><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small><br><code>sanitizeDriveFolderName()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>findOrCreateDriveFolder() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small><br><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>getDirSizeBytes()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getDirSizeBytes() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-hook">UI</span></td>
+  <td><code>findLatestReadyDemoJob()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small><br><code>validateDemoJobId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getOrRestoreDemoJob() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>isDriveAuthOrQuotaError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>isDriveAuthOrQuotaError() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>isPathInsideDir()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>cleanupExpiredDemoJobs()</code><br><small style="color:var(--muted)">server.js</small><br><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>isPathInsideDir() node in server.js.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>finalizeDemoJobForMatch()</code><br><small style="color:var(--muted)">server.js</small><br><code>saveMatchToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>cleanUserDriveToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+9 more</td>
+  <td>prepareAndUploadDemoArchive() node in server.js.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>sanitizeDriveFolderName()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>sanitizeDriveFolderName() node in server.js.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>uploadJsonToDrive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>uid()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>uploadJsonToDrive() node in server.js.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>validateDemoJobId()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getOrRestoreDemoJob()</code><br><small style="color:var(--muted)">server.js</small><br><code>prepareAndUploadDemoArchive()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>validateDemoJobId() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>14 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x16. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 9. Serverjs Bootstrapdemovenv Computedemooverallpct ====== -->
+<h2 id="serverjs-bootstrapdemovenv-computedemooverallpct">9. Serverjs Bootstrapdemovenv Computedemooverallpct</h2>
+<p>Serverjs Bootstrapdemovenv Computedemooverallpct groups implementation around serverjs, bootstrapdemovenv, computedemooverallpct, downloadandprocessdemofromurl, mostly in server.js. This section covers 11 nodes and 16 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Bootstrapdemovenv Computedemooverallpct (11 nodes, 16 edges)
+    server_rundemopipeline_bd424605("runDemoPipeline()<br/><small>server.js</small>")
+    server_downloadandprocessdemofromurl_4949c2e5("downloadAndProcessDemoFromUrl()<br/><small>server.js</small>")
+    server_processdemojobinbackground_5c5547e3("processDemoJobInBackground()<br/><small>server.js</small>")
+    server_bootstrapdemovenv_9f80ebfe("bootstrapDemoVenv()<br/><small>server.js</small>")
+    server_resolvedemopython_7712967b("resolveDemoPython()<br/><small>server.js</small>")
+    server_rundemopipelinenode_59141dbe("runDemoPipelineNode()<br/><small>server.js</small>")
+    server_testpythoncandidate_4100ab2a("testPythonCandidate()<br/><small>server.js</small>")
+    server_updatejobprogress_c565b100("updateJobProgress()<br/><small>server.js</small>")
+    server_persistdemojobmeta_4bb14e16("persistDemoJobMeta()<br/><small>server.js</small>")
+    server_spawnpipelineprocess_40323d1b("spawnPipelineProcess()<br/><small>server.js</small>")
+    server_computedemooverallpct_8233fe0d("computeDemoOverallPct()<br/><small>server.js</small>")
+    server_bootstrapdemovenv_9f80ebfe -->|calls| server_testpythoncandidate_4100ab2a
+    server_bootstrapdemovenv_9f80ebfe -->|calls| server_updatejobprogress_c565b100
+    server_downloadandprocessdemofromurl_4949c2e5 -->|calls| server_updatejobprogress_c565b100
+    server_downloadandprocessdemofromurl_4949c2e5 -->|calls| server_persistdemojobmeta_4bb14e16
+    server_downloadandprocessdemofromurl_4949c2e5 -->|calls| server_processdemojobinbackground_5c5547e3
+    server_processdemojobinbackground_5c5547e3 -->|calls| server_rundemopipeline_bd424605
+    server_processdemojobinbackground_5c5547e3 -->|calls| server_updatejobprogress_c565b100
+    server_processdemojobinbackground_5c5547e3 -->|calls| server_persistdemojobmeta_4bb14e16
+    server_resolvedemopython_7712967b -->|calls| server_testpythoncandidate_4100ab2a
+    server_rundemopipeline_bd424605 -->|calls| server_resolvedemopython_7712967b
+    server_rundemopipeline_bd424605 -->|calls| server_spawnpipelineprocess_40323d1b
+    server_rundemopipeline_bd424605 -->|calls| server_updatejobprogress_c565b100
+    server_rundemopipeline_bd424605 -->|calls| server_rundemopipelinenode_59141dbe
+    server_rundemopipelinenode_59141dbe -->|calls| server_spawnpipelineprocess_40323d1b
+    server_spawnpipelineprocess_40323d1b -->|calls| server_updatejobprogress_c565b100
+    server_updatejobprogress_c565b100 -->|calls| server_computedemooverallpct_8233fe0d
+    class server_rundemopipeline_bd424605 function;
+    class server_downloadandprocessdemofromurl_4949c2e5 function;
+    class server_processdemojobinbackground_5c5547e3 function;
+    class server_bootstrapdemovenv_9f80ebfe function;
+    class server_resolvedemopython_7712967b function;
+    class server_rundemopipelinenode_59141dbe function;
+    class server_testpythoncandidate_4100ab2a function;
+    class server_updatejobprogress_c565b100 function;
+    class server_persistdemojobmeta_4bb14e16 function;
+    class server_spawnpipelineprocess_40323d1b function;
+    class server_computedemooverallpct_8233fe0d function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>testPythonCandidate()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>bootstrapDemoVenv() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>computeDemoOverallPct()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>updateJobProgress()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>computeDemoOverallPct() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>downloadAndProcessDemoFromUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>fetchDemoUrlFollowingSafeRedirects()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>downloadAndProcessDemoFromUrl() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>persistDemoJobMeta()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>downloadAndProcessDemoFromUrl()</code><br><small style="color:var(--muted)">server.js</small><br><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>persistDemoJobMeta() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>downloadAndProcessDemoFromUrl()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>buildMatchPreviewFromExtraction()</code><br><small style="color:var(--muted)">server.js</small><br><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br>+5 more</td>
+  <td>processDemoJobInBackground() node in server.js.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>resolveDemoPython()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>testPythonCandidate()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveDemoPython() node in server.js.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>resolveDemoPython()</code><br><small style="color:var(--muted)">server.js</small><br><code>runDemoPipelineNode()</code><br><small style="color:var(--muted)">server.js</small><br><code>spawnPipelineProcess()</code><br><small style="color:var(--muted)">server.js</small><br>+1 more</td>
+  <td>runDemoPipeline() node in server.js.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>runDemoPipelineNode()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>spawnPipelineProcess()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>runDemoPipelineNode() node in server.js.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>spawnPipelineProcess()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>runDemoPipeline()</code><br><small style="color:var(--muted)">server.js</small><br><code>runDemoPipelineNode()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>updateJobProgress()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>spawnPipelineProcess() node in server.js.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>testPythonCandidate()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveDemoPython()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>Verifies imports, entry points, or version behavior.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>updateJobProgress()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>bootstrapDemoVenv()</code><br><small style="color:var(--muted)">server.js</small><br><code>downloadAndProcessDemoFromUrl()</code><br><small style="color:var(--muted)">server.js</small><br><code>processDemoJobInBackground()</code><br><small style="color:var(--muted)">server.js</small><br>+2 more</td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>computeDemoOverallPct()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>updateJobProgress() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>11 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x16. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 10. Statusmd پروژه Cs2 ====== -->
+<h2 id="statusmd-cs2">10. Statusmd پروژه Cs2</h2>
 <p>Statusmd پروژه Cs2 groups implementation around statusmd, پروژه, cs2, data, mostly in STATUS.md. This section covers 9 nodes and 8 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
@@ -2104,29 +2583,29 @@ flowchart LR
     status_cs2_lobby_personal_steam_workspace_e320b519("وضعیت و نقشه راه پروژه CS2 Lobby &amp; Pers...<br/><small>STATUS.md</small>")
     status_architecture_data_boundary_88bcad46("۲. معماری، تفکیک داده‌ها و امنیت (Archi...<br/><small>STATUS.md</small>")
     status_48a3661d("STATUS.md")
+    status_immediate_next_steps_8648b4dc("۵. نقشه راه اقدامات بعدی (Immediate Nex...<br/><small>STATUS.md</small>")
     status_implementation_checklist_20b96825("۳. جدول وضعیت گام‌های اجرایی (Implement...<br/><small>STATUS.md</small>")
-    status_recent_key_updates_7d7e129d("۴. آخرین تغییرات اعمال‌شده در پروژه (Re...<br/><small>STATUS.md</small>")
     status_project_mission_core_vision_453b688d("۱. اهداف بنیادین پروژه (Project Mission...<br/><small>STATUS.md</small>")
     status_8d52a5ac("اصول محرمانگی و دسترسی:<br/><small>STATUS.md</small>")
     status_cs2_data_6f3701e3("ساختار پوشه CS2 Data در گوگل درایو با...<br/><small>STATUS.md</small>")
-    status_immediate_next_steps_8648b4dc("۵. نقشه راه اقدامات بعدی (Immediate Nex...<br/><small>STATUS.md</small>")
+    status_recent_key_updates_7d7e129d("۴. آخرین تغییرات اعمال‌شده در پروژه (Re...<br/><small>STATUS.md</small>")
     status_48a3661d -->|contains| status_cs2_lobby_personal_steam_workspace_e320b519
+    status_cs2_lobby_personal_steam_workspace_e320b519 -->|contains| status_immediate_next_steps_8648b4dc
     status_cs2_lobby_personal_steam_workspace_e320b519 -->|contains| status_architecture_data_boundary_88bcad46
     status_cs2_lobby_personal_steam_workspace_e320b519 -->|contains| status_implementation_checklist_20b96825
-    status_cs2_lobby_personal_steam_workspace_e320b519 -->|contains| status_recent_key_updates_7d7e129d
     status_cs2_lobby_personal_steam_workspace_e320b519 -->|contains| status_project_mission_core_vision_453b688d
-    status_cs2_lobby_personal_steam_workspace_e320b519 -->|contains| status_immediate_next_steps_8648b4dc
+    status_cs2_lobby_personal_steam_workspace_e320b519 -->|contains| status_recent_key_updates_7d7e129d
     status_architecture_data_boundary_88bcad46 -->|contains| status_cs2_data_6f3701e3
     status_architecture_data_boundary_88bcad46 -->|contains| status_8d52a5ac
     class status_cs2_lobby_personal_steam_workspace_e320b519 concept;
     class status_architecture_data_boundary_88bcad46 concept;
     class status_48a3661d concept;
+    class status_immediate_next_steps_8648b4dc concept;
     class status_implementation_checklist_20b96825 concept;
-    class status_recent_key_updates_7d7e129d concept;
     class status_project_mission_core_vision_453b688d concept;
     class status_8d52a5ac concept;
     class status_cs2_data_6f3701e3 concept;
-    class status_immediate_next_steps_8648b4dc concept;
+    class status_recent_key_updates_7d7e129d concept;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -2237,8 +2716,8 @@ flowchart LR
 </div>
 <hr>
 
-<!-- ====== 9. Readmemd Cs2 Lobby ====== -->
-<h2 id="readmemd-cs2-lobby">9. Readmemd Cs2 Lobby</h2>
+<!-- ====== 11. Readmemd Cs2 Lobby ====== -->
+<h2 id="readmemd-cs2-lobby">11. Readmemd Cs2 Lobby</h2>
 <p>Readmemd Cs2 Lobby groups implementation around readmemd, cs2, lobby, data, mostly in README.md. This section covers 9 nodes and 8 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
@@ -2381,8 +2860,8 @@ flowchart LR
 </div>
 <hr>
 
-<!-- ====== 10. Drive Migration Planmd ====== -->
-<h2 id="drive-migration-planmd">10. Drive Migration Planmd</h2>
+<!-- ====== 12. Drive Migration Planmd ====== -->
+<h2 id="drive-migration-planmd">12. Drive Migration Planmd</h2>
 <p>Drive Migration Planmd groups implementation around drive, migration, planmd, انتقال, mostly in DRIVE_MIGRATION_PLAN.md. This section covers 6 nodes and 5 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
@@ -2492,8 +2971,197 @@ flowchart LR
 </div>
 <hr>
 
-<!-- ====== 11. Swjs Public Assets ====== -->
-<h2 id="swjs-public-assets">11. Swjs Public Assets</h2>
+<!-- ====== 13. Serverjs Createinitiallobby Lobbyaction ====== -->
+<h2 id="serverjs-createinitiallobby-lobbyaction">13. Serverjs Createinitiallobby Lobbyaction</h2>
+<p>Serverjs Createinitiallobby Lobbyaction groups implementation around serverjs, createinitiallobby, lobbyaction, resolvebo3lobby, mostly in server.js. This section covers 5 nodes and 4 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Createinitiallobby Lobbyaction (5 nodes, 4 edges)
+    server_lobbyaction_c05008ad("lobbyAction()<br/><small>server.js</small>")
+    server_resolvelobby_e246d229("resolveLobby()<br/><small>server.js</small>")
+    server_createinitiallobby_a386788f("createInitialLobby()<br/><small>server.js</small>")
+    server_resolvebo3lobby_269d17dd("resolveBo3Lobby()<br/><small>server.js</small>")
+    server_weighteddraw_95c18ca1("weightedDraw()<br/><small>server.js</small>")
+    server_lobbyaction_c05008ad -->|calls| server_createinitiallobby_a386788f
+    server_lobbyaction_c05008ad -->|calls| server_resolvebo3lobby_269d17dd
+    server_lobbyaction_c05008ad -->|calls| server_resolvelobby_e246d229
+    server_resolvelobby_e246d229 -->|calls| server_weighteddraw_95c18ca1
+    class server_lobbyaction_c05008ad function;
+    class server_resolvelobby_e246d229 function;
+    class server_createinitiallobby_a386788f function;
+    class server_resolvebo3lobby_269d17dd function;
+    class server_weighteddraw_95c18ca1 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>createInitialLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ensureTabsAndSetup()</code><br><small style="color:var(--muted)">server.js</small><br><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>createInitialLobby() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>saveLobbyToSheet()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>clean()</code><br><small style="color:var(--muted)">server.js</small><br><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>createInitialLobby()</code><br><small style="color:var(--muted)">server.js</small><br>+3 more</td>
+  <td>lobbyAction() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>resolveBo3Lobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveBo3Lobby() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>resolveLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>lobbyAction()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>createError()</code><br><small style="color:var(--muted)">server.js</small><br><code>weightedDraw()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveLobby() node in server.js.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>weightedDraw()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>resolveLobby()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>weightedDraw() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>5 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x4. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 14. Serverjs Escapedrivequeryvalue Getdemoarchiveslist ====== -->
+<h2 id="serverjs-escapedrivequeryvalue-getdemoarchivesli">14. Serverjs Escapedrivequeryvalue Getdemoarchiveslist</h2>
+<p>Serverjs Escapedrivequeryvalue Getdemoarchiveslist groups implementation around serverjs, escapedrivequeryvalue, getdemoarchiveslist, listdrivedemoarchives, mostly in server.js. This section covers 4 nodes and 3 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Serverjs Escapedrivequeryvalue Getdemoarchiveslist (4 nodes, 3 edges)
+    server_resolvedemoarchivebyfolder_bc7c4713("resolveDemoArchiveByFolder()<br/><small>server.js</small>")
+    server_getdemoarchiveslist_40793b87("getDemoArchivesList()<br/><small>server.js</small>")
+    server_listdrivedemoarchives_734f25b2("listDriveDemoArchives()<br/><small>server.js</small>")
+    server_escapedrivequeryvalue_d7e68b87("escapeDriveQueryValue()<br/><small>server.js</small>")
+    server_getdemoarchiveslist_40793b87 -->|calls| server_listdrivedemoarchives_734f25b2
+    server_listdrivedemoarchives_734f25b2 -->|calls| server_escapedrivequeryvalue_d7e68b87
+    server_resolvedemoarchivebyfolder_bc7c4713 -->|calls| server_getdemoarchiveslist_40793b87
+    class server_resolvedemoarchivebyfolder_bc7c4713 function;
+    class server_getdemoarchiveslist_40793b87 function;
+    class server_listdrivedemoarchives_734f25b2 function;
+    class server_escapedrivequeryvalue_d7e68b87 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>findOrCreateDriveFolder()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>No direct outbound edge</td>
+  <td>escapeDriveQueryValue() node in server.js.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>extractDemoTacticalSummaryForPlayer()</code><br><small style="color:var(--muted)">server.js</small><br><code>resolveDemoArchiveByFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>getServiceAccessToken()</code><br><small style="color:var(--muted)">server.js</small><br><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>getDemoArchivesList() node in server.js.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>listDriveDemoArchives()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><code>escapeDriveQueryValue()</code><br><small style="color:var(--muted)">server.js</small><br><code>googleApiFetch()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>listDriveDemoArchives() node in server.js.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>resolveDemoArchiveByFolder()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>getDemoArchivesList()</code><br><small style="color:var(--muted)">server.js</small></td>
+  <td>resolveDemoArchiveByFolder() node in server.js.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>server.js</code></td><td>4 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x3. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 15. Swjs Public Assets ====== -->
+<h2 id="swjs-public-assets">15. Swjs Public Assets</h2>
 <p>Swjs Public Assets groups implementation around swjs, public, assets, mostly in public/sw.js. This section covers 2 nodes and 1 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
@@ -2565,18 +3233,18 @@ flowchart LR
   <div class="card">
     <h4>Graph</h4>
     <table style="width:100%;font-size:0.85rem;">
-      <tr><td>Nodes</td><td>312</td></tr>
-      <tr><td>Edges</td><td>732</td></tr>
+      <tr><td>Nodes</td><td>328</td></tr>
+      <tr><td>Edges</td><td>783</td></tr>
       <tr><td>Hyperedges</td><td>0</td></tr>
-      <tr><td>Communities</td><td>14</td></tr>
-      <tr><td>Documented Sections</td><td>10</td></tr>
+      <tr><td>Communities</td><td>18</td></tr>
+      <tr><td>Documented Sections</td><td>14</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Edge Confidence</h4>
     <table style="width:100%;font-size:0.85rem;">
-      <tr><td>EXTRACTED</td><td>731</td></tr>
-      <tr><td>INFERRED</td><td>1</td></tr>
+      <tr><td>EXTRACTED</td><td>781</td></tr>
+      <tr><td>INFERRED</td><td>2</td></tr>
       <tr><td>AMBIGUOUS</td><td>0</td></tr>
     </table>
   </div>
@@ -2584,7 +3252,7 @@ flowchart LR
 
 <div style="text-align:center; padding:40px 0; color: var(--muted); font-size:0.9rem;">
   <p>CS2-latest — Architecture Documentation</p>
-  <p>Generated: 2026-12-17 15:32 UTC · graphify callflow-html</p>
+  <p>Generated: 2026-12-17 16:34 UTC · graphify callflow-html</p>
 </div>
 
 </div><!-- .container -->

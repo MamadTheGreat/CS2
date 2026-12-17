@@ -1,19 +1,20 @@
 # computeDossierCoachingInsights()
 
-> God node · 13 connections · `server.js`
+> God node · 14 connections · `server.js`
 
-**Community:** [Community 1](Community_1.md)
+**Community:** [Community 4](Community_4.md)
 
 ## Connections by Relation
 
 ### calls
 - [num()](num.md) `EXTRACTED`
 - queryMatchDossierSection() `EXTRACTED`
-- extractDemoTacticalSummaryForPlayer() `EXTRACTED`
-- buildDossierPlayerLookup() `EXTRACTED`
 - matchDossierPlayer() `EXTRACTED`
-- resolveDossierTeamRoster() `EXTRACTED`
+- extractDemoTacticalSummaryForPlayer() `EXTRACTED`
+- extractPersonalDemoTacticalSummary() `EXTRACTED`
+- buildDossierPlayerLookup() `EXTRACTED`
 - verifyAiPairConsistency() `EXTRACTED`
+- resolveDossierTeamRoster() `EXTRACTED`
 - resolveDossierActorLabel() `EXTRACTED`
 - classifyUtilityWeapon() `EXTRACTED`
 - cleanWeaponSlug() `EXTRACTED`

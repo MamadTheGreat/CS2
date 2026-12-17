@@ -1,6 +1,6 @@
 # Community 6
 
-> 16 nodes
+> 15 nodes
 
 ## Key Concepts
 
@@ -12,7 +12,6 @@
 - **_num()** (4 connections) — `demo-extractor/dossier_builder.py`
 - **_plain_counter()** (4 connections) — `demo-extractor/dossier_builder.py`
 - **_sid()** (4 connections) — `demo-extractor/dossier_builder.py`
-- **typing** (4 connections)
 - **_rows()** (3 connections) — `demo-extractor/dossier_builder.py`
 - **_side()** (3 connections) — `demo-extractor/dossier_builder.py`
 - **round_num_for()** (2 connections) — `demo-extractor/dossier_builder.py`
@@ -23,7 +22,7 @@
 
 ## Relationships
 
-- [Community 0](Community_0.md) (4 shared connections)
+- [Community 0](Community_0.md) (2 shared connections)
 
 ## Source Files
 
@@ -31,7 +30,7 @@
 
 ## Audit Trail
 
-- EXTRACTED: 35 (100%)
+- EXTRACTED: 32 (100%)
 - INFERRED: 0 (0%)
 - AMBIGUOUS: 0 (0%)
 

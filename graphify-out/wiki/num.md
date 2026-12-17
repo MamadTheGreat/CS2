@@ -1,6 +1,6 @@
 # num()
 
-> God node · 19 connections · `server.js`
+> God node · 24 connections · `server.js`
 
 **Community:** [Community 4](Community_4.md)
 
@@ -13,18 +13,21 @@
 - saveMatchToSheet() `EXTRACTED`
 - queryMatchDossierSection() `EXTRACTED`
 - queryRawArchiveSection() `EXTRACTED`
+- scoreForMatchServer() `EXTRACTED`
 - computeMatchMedalRecords() `EXTRACTED`
 - extractDemoTacticalSummaryForPlayer() `EXTRACTED`
+- extractPersonalDemoTacticalSummary() `EXTRACTED`
 - lobbyAction() `EXTRACTED`
-- computePlayerTacticalProfile() `EXTRACTED`
-- scoreForMatchServer() `EXTRACTED`
 - buildChatbotSiteContext() `EXTRACTED`
-- buildMatchPreviewFromExtraction() `EXTRACTED`
+- computePersonalTacticalProfile() `EXTRACTED`
+- computePlayerTacticalProfile() `EXTRACTED`
 - mvpVal() `EXTRACTED`
+- buildMatchPreviewFromExtraction() `EXTRACTED`
 - resolveDossierTeamRoster() `EXTRACTED`
 - sanitizePersonalSummaryPayload() `EXTRACTED`
 - saveMatchInMemory() `EXTRACTED`
-- aggregateWeeklyStats() `EXTRACTED`
+- sanitizePersonalMatchesInput() `EXTRACTED`
+- *…and 3 more `calls` connection(s) not listed (lowest-degree first to go)*
 
 ### contains
 - server.js `EXTRACTED`

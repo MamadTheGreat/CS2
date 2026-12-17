@@ -1,41 +1,41 @@
 # Community 7
 
-> 45 nodes
+> 23 nodes
 
 ## Key Concepts
 
-- **createError()** (41 connections) — `server.js`
-- **clean()** (27 connections) — `server.js`
-- **prepareAndUploadDemoArchive()** (15 connections) — `server.js`
-- **savePlayerToSheet()** (10 connections) — `server.js`
-- **uid()** (10 connections) — `server.js`
-- **processDemoJobInBackground()** (9 connections) — `server.js`
+- **createError()** (45 connections) — `server.js`
 - **resolveAccountMutation()** (9 connections) — `server.js`
-- **lobbyAction()** (8 connections) — `server.js`
-- **savePlayerAccountToSheet()** (8 connections) — `server.js`
 - **savePlayerInMemory()** (7 connections) — `server.js`
-- **updateJobProgress()** (7 connections) — `server.js`
-- **buildMatchPreviewFromExtraction()** (6 connections) — `server.js`
 - **canonicalUsername()** (6 connections) — `server.js`
-- **runDemoPipeline()** (6 connections) — `server.js`
-- **spawnPipelineProcess()** (6 connections) — `server.js`
-- **bootstrapDemoVenv()** (5 connections) — `server.js`
-- **saveCategoryInMemory()** (5 connections) — `server.js`
+- **validateDemoDownloadUrl()** (6 connections) — `server.js`
 - **savePlayerAccountInMemory()** (5 connections) — `server.js`
-- **uploadImageToDrive()** (5 connections) — `server.js`
+- **fetchDemoUrlFollowingSafeRedirects()** (4 connections) — `server.js`
 - **hashPassword()** (4 connections) — `server.js`
-- **normalizeDemoMapName()** (4 connections) — `server.js`
 - **normalizeUsername()** (4 connections) — `server.js`
-- **resolveLobby()** (4 connections) — `server.js`
-- **runDemoPipelineNode()** (4 connections) — `server.js`
-- **uploadJsonToDrive()** (4 connections) — `server.js`
-- *... and 20 more nodes in this community*
+- **requireAdminOrPlayer()** (4 connections) — `server.js`
+- **validateImageDataUrl()** (4 connections) — `server.js`
+- **downloadDriveJsonFile()** (3 connections) — `server.js`
+- **requireAdmin()** (3 connections) — `server.js`
+- **sanitizeDemoUploadName()** (3 connections) — `server.js`
+- **validateUsernameFormat()** (3 connections) — `server.js`
+- **assertDemoJobAccess()** (2 connections) — `server.js`
+- **checkAiRateLimit()** (2 connections) — `server.js`
+- **checkAuthRateLimit()** (2 connections) — `server.js`
+- **checkToolsRateLimit()** (2 connections) — `server.js`
+- **getGeminiClient()** (2 connections) — `server.js`
+- **isAllowedDemoRemoteHost()** (2 connections) — `server.js`
+- **mapGeminiError()** (2 connections) — `server.js`
+- **withTimeout()** (2 connections) — `server.js`
 
 ## Relationships
 
-- [Community 1](Community_1.md) (63 shared connections)
-- [Community 2](Community_2.md) (25 shared connections)
-- [Community 4](Community_4.md) (11 shared connections)
+- [Community 1](Community_1.md) (24 shared connections)
+- [Community 2](Community_2.md) (18 shared connections)
+- [Community 4](Community_4.md) (7 shared connections)
+- [Community 15](Community_15.md) (6 shared connections)
+- [Community 14](Community_14.md) (4 shared connections)
+- [Community 16](Community_16.md) (3 shared connections)
 
 ## Source Files
 
@@ -43,7 +43,7 @@
 
 ## Audit Trail
 
-- EXTRACTED: 183 (100%)
+- EXTRACTED: 94 (100%)
 - INFERRED: 0 (0%)
 - AMBIGUOUS: 0 (0%)
 

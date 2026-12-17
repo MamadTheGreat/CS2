@@ -1,6 +1,6 @@
 # Community 0
 
-> 56 nodes
+> 57 nodes
 
 ## Key Concepts
 
@@ -29,11 +29,11 @@
 - **parse_args()** (4 connections) — `demo-extractor/extractor.py`
 - **_availability()** (4 connections) — `demo-extractor/ai_export_builder.py`
 - **_deep_availability()** (4 connections) — `demo-extractor/ai_export_builder.py`
-- *... and 31 more nodes in this community*
+- *... and 32 more nodes in this community*
 
 ## Relationships
 
-- [Community 6](Community_6.md) (4 shared connections)
+- [Community 6](Community_6.md) (2 shared connections)
 
 ## Source Files
 
@@ -43,7 +43,7 @@
 
 ## Audit Trail
 
-- EXTRACTED: 148 (100%)
+- EXTRACTED: 149 (100%)
 - INFERRED: 0 (0%)
 - AMBIGUOUS: 0 (0%)
 

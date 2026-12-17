@@ -2,7 +2,7 @@
 
 > God node · 15 connections · `server.js`
 
-**Community:** [Community 7](Community_7.md)
+**Community:** [Community 14](Community_14.md)
 
 ## Connections by Relation
 
