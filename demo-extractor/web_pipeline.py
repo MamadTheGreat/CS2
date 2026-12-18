@@ -17,7 +17,7 @@ import extractor
 from ai_export_builder import build_ai_pair, build_web_preview, validate_ai_pair
 
 MAX_DECOMPRESSED_DEM_BYTES = 1024 * 1024 * 1024  # 1 GB decompression bomb guard
-CHUNK_READ_BYTES = 512 * 1024
+CHUNK_READ_BYTES = 4 * 1024 * 1024
 
 
 def emit_progress(stage: str, stage_pct: float, detail: str = "") -> None:
@@ -27,6 +27,12 @@ def emit_progress(stage: str, stage_pct: float, detail: str = "") -> None:
 
 
 def decompress_bz2_with_progress(src_path: Path, dst_dem_path: Path) -> None:
+    try:
+        import fast_bz2
+        fast_bz2.decompress_bz2_fast(str(src_path), str(dst_dem_path), emit=True)
+        return
+    except ImportError:
+        pass
     total_size = max(1, src_path.stat().st_size)
     emit_progress("decompressing", 0, "شروع استخراج فایل دمو از آرشیو .bz2...")
 

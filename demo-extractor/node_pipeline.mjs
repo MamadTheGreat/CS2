@@ -72,7 +72,100 @@ async function writeJsonAtomic(targetPath, data) {
   await fs.promises.rename(tmpPath, targetPath);
 }
 
+function hasBin(bin) {
+  if (!bin) return false;
+  if (bin.includes('/')) return fs.existsSync(bin);
+  const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const d of dirs) {
+    const p = path.join(d, bin);
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      return true;
+    } catch {}
+  }
+  return false;
+}
+
+async function runCliDecompressToFile(bin, args, dstDemPath, totalSize, label) {
+  const ok = await new Promise((resolve) => {
+    const outStream = fs.createWriteStream(dstDemPath, { highWaterMark: 4 * 1024 * 1024 });
+    let child = null;
+    let written = 0;
+    let lastEmitTs = 0;
+    let failed = false;
+    const finish = (res) => {
+      if (failed) return;
+      failed = true;
+      resolve(res);
+    };
+    try {
+      child = spawn(bin, args, { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch {
+      outStream.destroy();
+      finish(false);
+      return;
+    }
+    child.stderr.on('data', () => {}); // Drain stderr so pipe buffer can never deadlock
+    child.stdout.on('data', (chunk) => {
+      written += chunk.length;
+      if (written > MAX_DECOMPRESSED_DEM_BYTES) {
+        try { child.kill('SIGKILL'); } catch {}
+        outStream.destroy();
+        finish(false);
+        return;
+      }
+      const now = Date.now();
+      if (now - lastEmitTs >= 350) {
+        lastEmitTs = now;
+        const estPct = Math.min(95, Math.max(5, Math.round((written / Math.max(1, totalSize * 2.4)) * 100)));
+        emitProgress('decompressing', estPct, `${label} (${(written / 1048576).toFixed(1)} MB آزاد شد)`);
+      }
+    });
+    child.stdout.pipe(outStream);
+    outStream.on('error', () => {
+      try { child.kill('SIGKILL'); } catch {}
+      finish(false);
+    });
+    child.on('error', () => {
+      outStream.destroy();
+      finish(false);
+    });
+    let childCode = null;
+    let streamDone = false;
+    const checkDone = () => {
+      if (childCode !== null && streamDone) finish(childCode === 0 && written > 0);
+    };
+    outStream.on('finish', () => { streamDone = true; checkDone(); });
+    child.on('close', (code) => { childCode = code ?? 1; checkDone(); });
+  });
+  if (ok) {
+    const st = await fs.promises.stat(dstDemPath).catch(() => null);
+    if (st && st.size > 0) {
+      emitProgress('decompressing', 100, `استخراج فایل .dem کامل شد (${(st.size / 1048576).toFixed(1)} MB)`);
+      return true;
+    }
+  }
+  await fs.promises.rm(dstDemPath, { force: true }).catch(() => {});
+  return false;
+}
+
 async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
+  const cpuCount = Math.max(1, (await import('node:os')).default.cpus()?.length || 1);
+
+  // 1) Fastest option if installed on host: pure native multi-threaded C bzip2 tools
+  if (hasBin('lbzip2')) {
+    if (await runCliDecompressToFile('lbzip2', ['-d', '-c', '-n', String(cpuCount), srcPath], dstDemPath, totalSize, 'استخراج فوق‌سریع موازی با lbzip2')) {
+      return true;
+    }
+  }
+  if (hasBin('pbzip2')) {
+    if (await runCliDecompressToFile('pbzip2', ['-d', '-c', `-p${cpuCount}`, srcPath], dstDemPath, totalSize, 'استخراج فوق‌سریع موازی با pbzip2')) {
+      return true;
+    }
+  }
+
+  // 2) Built-in multi-core parallel C libbz2 extractor (Python stdlib bz2 releases GIL across threads)
+  const fastBz2Script = path.join(path.dirname(new URL(import.meta.url).pathname), 'fast_bz2.py');
   const pythonCandidates = [
     process.env.DEMO_PYTHON_BIN,
     '/usr/bin/python3',
@@ -82,74 +175,54 @@ async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
     'python3',
   ].filter(Boolean);
 
-  for (const pyBin of pythonCandidates) {
-    if (pyBin.includes('/') && !fs.existsSync(pyBin)) continue;
-    const pyCode = [
-      'import bz2, json, sys',
-      'src, dst = sys.argv[1], sys.argv[2]',
-      `max_bytes = ${MAX_DECOMPRESSED_DEM_BYTES}`,
-      'total = max(1, __import__("os").path.getsize(src))',
-      'read_b = written_b = 0',
-      'dec = bz2.BZ2Decompressor()',
-      'with open(src, "rb") as fi, open(dst, "wb") as fo:',
-      '    while True:',
-      '        ch = fi.read(1048576)',
-      '        if not ch: break',
-      '        read_b += len(ch)',
-      '        pend = ch',
-      '        while pend:',
-      '            if dec.eof:',
-      '                pend = dec.unused_data + pend',
-      '                dec = bz2.BZ2Decompressor()',
-      '                if not pend: break',
-      '            out = dec.decompress(pend)',
-      '            if out:',
-      '                written_b += len(out)',
-      '                if written_b > max_bytes: raise ValueError("Decompressed size limit exceeded")',
-      '                fo.write(out)',
-      '            if dec.eof and dec.unused_data:',
-      '                pend = dec.unused_data',
-      '                dec = bz2.BZ2Decompressor()',
-      '            else:',
-      '                pend = b""',
-      '        pct = min(99, int(read_b * 100 / total))',
-      '        print("PROGRESS:" + json.dumps({"stage":"decompressing","stagePct":pct,"detail":f"در حال استخراج سریع فایل .dem از .bz2 ({written_b/1048576:.1f} MB آزاد شد)"}, ensure_ascii=False), flush=True)',
-      'if written_b <= 0: raise ValueError("Empty bz2")',
-    ].join('\n');
-
-    const ok = await new Promise((resolve) => {
-      const child = spawn(pyBin, ['-c', pyCode, srcPath, dstDemPath], {
-        shell: false,
-        stdio: ['ignore', 'pipe', 'pipe'],
+  if (fs.existsSync(fastBz2Script)) {
+    for (const pyBin of pythonCandidates) {
+      if (pyBin.includes('/') && !fs.existsSync(pyBin)) continue;
+      const ok = await new Promise((resolve) => {
+        const child = spawn(pyBin, [fastBz2Script, srcPath, dstDemPath], {
+          shell: false,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let lineBuf = '';
+        child.stderr.on('data', () => {}); // Always drain stderr to prevent pipe deadlock
+        child.stdout.on('data', (chunk) => {
+          lineBuf += chunk.toString('utf8');
+          const lines = lineBuf.split(/\r?\n/);
+          lineBuf = lines.pop() ?? '';
+          for (const l of lines) {
+            if (l.startsWith('PROGRESS:')) process.stdout.write(`${l}\n`);
+          }
+        });
+        child.on('error', () => resolve(false));
+        child.on('close', (code) => resolve(code === 0));
       });
-      let lineBuf = '';
-      child.stdout.on('data', (chunk) => {
-        lineBuf += chunk.toString('utf8');
-        const lines = lineBuf.split(/\r?\n/);
-        lineBuf = lines.pop() ?? '';
-        for (const l of lines) {
-          if (l.startsWith('PROGRESS:')) process.stdout.write(`${l}\n`);
-        }
-      });
-      child.on('error', () => resolve(false));
-      child.on('close', (code) => resolve(code === 0));
-    });
-    if (ok) {
-      const st = await fs.promises.stat(dstDemPath).catch(() => null);
-      if (st && st.size > 0) {
-        emitProgress('decompressing', 100, `استخراج فایل .dem کامل شد (${(st.size / (1024 * 1024)).toFixed(1)} MB)`);
-        return true;
+      if (ok) {
+        const st = await fs.promises.stat(dstDemPath).catch(() => null);
+        if (st && st.size > 0) return true;
       }
+      await fs.promises.rm(dstDemPath, { force: true }).catch(() => {});
     }
-    await fs.promises.rm(dstDemPath, { force: true }).catch(() => {});
   }
+
+  // 3) Native single-threaded C CLI fallbacks (still faster than pure JS)
+  if (hasBin('bunzip2')) {
+    if (await runCliDecompressToFile('bunzip2', ['-c', srcPath], dstDemPath, totalSize, 'استخراج سریع فایل .dem با bunzip2')) {
+      return true;
+    }
+  }
+  if (hasBin('bzip2')) {
+    if (await runCliDecompressToFile('bzip2', ['-d', '-c', srcPath], dstDemPath, totalSize, 'استخراج سریع فایل .dem با bzip2')) {
+      return true;
+    }
+  }
+
   return false;
 }
 
 async function decompressBz2WithProgress(srcPath, dstDemPath) {
   const stat = await fs.promises.stat(srcPath);
   const totalSize = Math.max(1, stat.size);
-  emitProgress('decompressing', 0, 'شروع استخراج فایل دمو از آرشیو .bz2...');
+  emitProgress('decompressing', 0, 'شروع استخراج پرسرعت فایل دمو از آرشیو .bz2...');
 
   const fh = await fs.promises.open(srcPath, 'r');
   try {
@@ -162,14 +235,14 @@ async function decompressBz2WithProgress(srcPath, dstDemPath) {
     await fh.close();
   }
 
-  // Prefer native C libbz2 (via Python stdlib bz2 if present on host) before pure-JS fallback
+  // Prefer native multi-core C libbz2 (lbzip2/pbzip2 -> parallel fast_bz2.py -> bzip2) before pure-JS fallback
   if (await tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize)) {
     return;
   }
 
-  // Fast streaming pure-JS bzip2 decoder using preallocated Uint8Array + Int32Array buffers
-  const READ_SLICE_BYTES = 4 * 1024 * 1024;
-  const OUT_BUF_BYTES = 2 * 1024 * 1024;
+  // Streaming pure-JS bzip2 fallback using larger preallocated buffers
+  const READ_SLICE_BYTES = 8 * 1024 * 1024;
+  const OUT_BUF_BYTES = 4 * 1024 * 1024;
   const srcFd = fs.openSync(srcPath, 'r');
   const dstFd = fs.openSync(dstDemPath, 'w');
   let writtenBytes = 0;

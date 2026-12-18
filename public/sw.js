@@ -1,10 +1,12 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v2';
+const CACHE_NAME = 'cs2-lobby-pwa-v3';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
+  '/favicon.ico',
   '/assets/aistudio/web_logo_3d148028.webp',
 ];
 
