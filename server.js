@@ -3495,6 +3495,11 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
     const deepRoundByNum = new Map(deepRounds.map((r) => [Number(r.round_number), r]));
     const ovRounds = Array.isArray(primaryDoc.rounds) ? primaryDoc.rounds : [];
     const nonKnifeRounds = (deepRounds.length ? deepRounds : ovRounds).filter((r) => r?.phase !== 'knife');
+    const roundMetricsReliable = nonKnifeRounds.length > 0 && nonKnifeRounds.every((r) => {
+      const dr = deepRoundByNum.get(Number(r.round_number));
+      const roundStatus = r.quality_status || dr?.boundaries?.status || 'unknown';
+      return roundStatus === 'valid' && (!dr || dr.boundaries?.status === 'valid');
+    });
 
     const [teamAId, teamBId] = roster.teams.map((t) => t.teamId);
     const rawIdToTeamId = new Map();
@@ -4098,6 +4103,15 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
 
     const targetObj = targetPlayerQuery ? matchDossierPlayer(primaryDoc, targetPlayerQuery, dataPlayers, reportDoc) : null;
     const targetMetrics = targetObj ? playerMetrics.find((m) => m.player_id === String(targetObj.player_id)) || null : null;
+    const persistedCoachingMetrics = primaryDoc.coaching_metrics && Array.isArray(primaryDoc.coaching_metrics.player_metrics)
+      ? {
+          schema_version: primaryDoc.coaching_metrics.schema_version || null,
+          calculator_version: primaryDoc.coaching_metrics.calculator_version || null,
+          player_metrics: primaryDoc.coaching_metrics.player_metrics.filter((entry) =>
+            !targetObj || String(entry.player_id) === String(targetObj.player_id)
+          ),
+        }
+      : null;
     const cov = primaryDoc.coverage || {};
     const qStatus = primaryDoc.quality?.status || 'valid';
     const qWarnings = Array.isArray(primaryDoc.quality?.warnings) ? primaryDoc.quality.warnings : [];
@@ -4117,6 +4131,7 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
       map_name: primaryDoc.match?.map_name || null,
       site_match_id: primaryDoc.match?.site_match_id || null,
       round_count: nonKnifeRounds.length,
+      round_derived_metrics_reliable: roundMetricsReliable,
       team_score: primaryDoc.match?.team_score || null,
       data_coverage_and_limits: {
         non_knife_rounds_analyzed: nonKnifeRounds.length,
@@ -4129,6 +4144,7 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
         unavailable_in_demo: unavailableList,
       },
       teams_tactical_report: teamsReport,
+      ...(persistedCoachingMetrics ? { precomputed_coaching_metrics: persistedCoachingMetrics } : {}),
       ...(targetMetrics
         ? {
             focused_player_coaching: targetMetrics,
@@ -4566,6 +4582,7 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
           };
         }),
         summary: primaryDoc.summary,
+        ...(primaryDoc.coaching_metrics ? { coaching_metrics: primaryDoc.coaching_metrics } : {}),
         rounds: primaryDoc.rounds,
         key_moments: primaryDoc.key_moments,
         coverage: primaryDoc.coverage,
@@ -4641,6 +4658,7 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
       map_name: primaryDoc.match?.map_name || null,
       team_score: primaryDoc.match?.team_score || null,
       player_coaching_profile: insights?.focused_player_coaching || null,
+      ...(insights?.precomputed_coaching_metrics ? { precomputed_coaching_metrics: insights.precomputed_coaching_metrics } : {}),
       player_raw_rounds: isOverview
         ? {
             player_id: playerObj.player_id,
@@ -5051,6 +5069,7 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
     const weaponKills = {};
     const killedByWeapons = {};
     const perDemoHighlights = [];
+    const precomputedMetricsByDemo = [];
     const qualityAlerts = [];
     let demosCount = 0;
 
@@ -5080,6 +5099,17 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
       const insights = computeDossierCoachingInsights(primaryDoc, data.players || [], data.matches || [], playerQuery, secondaryDoc, reportDoc);
       const pm = insights?.focused_player_coaching;
       if (!pm) continue;
+
+      const storedMetricEntry = (insights.precomputed_coaching_metrics?.player_metrics || [])
+        .find((entry) => String(entry.player_id) === String(playerQuery));
+      if (storedMetricEntry) {
+        precomputedMetricsByDemo.push({
+          mapName: arch.mapName || insights.map_name,
+          scoreSummary: arch.scoreSummary,
+          roundDerivedMetricsReliable: insights.round_derived_metrics_reliable === true,
+          metrics: storedMetricEntry.metrics,
+        });
+      }
 
       demosCount += 1;
       if (insights.quality_status && insights.quality_status !== 'valid') {
@@ -5143,6 +5173,7 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
         mapName: arch.mapName || insights.map_name,
         scoreSummary: arch.scoreSummary,
         qualityStatus: insights.quality_status,
+        roundDerivedMetricsReliable: insights.round_derived_metrics_reliable === true,
         teamCTWinPct: myTeamReport?.ctSide?.winPct ?? null,
         teamTWinPct: myTeamReport?.tSide?.winPct ?? null,
         bestRound: pm.notableRounds?.bestRounds?.[0] || null,
@@ -5158,6 +5189,7 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
     return {
       demosAnalyzedCount: demosCount,
       totalDemoRounds: extras.totalRounds,
+      ...(precomputedMetricsByDemo.length ? { precomputedMetricsByDemo } : {}),
       ...(qualityAlerts.length ? { qualityAlerts } : {}),
       ctSide: {
         ...ctAgg,
@@ -5494,6 +5526,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
   const weaponKills = {};
   const killedByWeapons = {};
   const perDemoHighlights = [];
+  const precomputedMetricsByDemo = [];
   const qualityAlerts = [];
   let demosCount = 0;
 
@@ -5528,6 +5561,19 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
     const insights = computeDossierCoachingInsights(primaryDoc, [player], [], '', secondaryDoc, reportDoc);
     const pm = resolvePersonalMetricsFromInsights(insights, primaryDoc, player, pmMatch, reportDoc);
     if (!pm) continue;
+
+    const selfDossierPlayer = matchDossierPlayer(primaryDoc, player.id, [player], reportDoc);
+    const storedMetricEntry = (insights.precomputed_coaching_metrics?.player_metrics || [])
+      .find((entry) => String(entry.player_id) === String(selfDossierPlayer?.player_id));
+    if (storedMetricEntry) {
+      precomputedMetricsByDemo.push({
+        mapName: pmMatch.mapName || insights.map_name,
+        mode: pmMatch.mode,
+        scoreSummary: `${pmMatch.team1Score}:${pmMatch.team2Score} (${pmMatch.result})`,
+        roundDerivedMetricsReliable: insights.round_derived_metrics_reliable === true,
+        metrics: storedMetricEntry.metrics,
+      });
+    }
 
     demosCount += 1;
     if (insights.quality_status && insights.quality_status !== 'valid') {
@@ -5592,6 +5638,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
       mode: pmMatch.mode,
       scoreSummary: `${pmMatch.team1Score}:${pmMatch.team2Score} (${pmMatch.result})`,
       qualityStatus: insights.quality_status,
+      roundDerivedMetricsReliable: insights.round_derived_metrics_reliable === true,
       teamCTWinPct: myTeamReport?.ctSide?.winPct ?? null,
       teamTWinPct: myTeamReport?.tSide?.winPct ?? null,
       bestRound: pm.notableRounds?.bestRounds?.[0] || null,
@@ -5608,6 +5655,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
     source: 'personal-steam-drive',
     demosAnalyzedCount: demosCount,
     totalDemoRounds: extras.totalRounds,
+    ...(precomputedMetricsByDemo.length ? { precomputedMetricsByDemo } : {}),
     ...(qualityAlerts.length ? { qualityAlerts } : {}),
     ctSide: {
       ...ctAgg,
@@ -9478,9 +9526,11 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         'STRICT GROUNDING RULES:',
         '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
         '2. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0).',
-        '3. Go far beyond generic overall stats: diagnose CT vs T imbalance, opening duel efficiency (OK vs OD and openingWinPct), trade/untraded death ratio, flash discipline (enemyBlinds vs teamBlinds & selfBlinds), utility habit (utilPer10Rounds, zeroUtilRoundsPct, molotov vs HE damage), hitgroup aim tendency, pistol/OT phase, and weapon matchups whenever demoTacticalSummary is present.',
-        '4. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
-        '5. Give actionable, concrete CS2 coaching solutions (exact aim/positioning habits, pop-flash vs dry-peek fixes, trade spacing, utility benchmarks, CT/T positioning, and 2-man pairing when 5v5 group teammates are present).',
+        '3. Whenever `precomputedMetricsByDemo` is present, proactively inspect those stored metrics even if the player did not ask about a named statistic. Use only `eligible_for_coaching: true`, include the sample/denominator and limitation, and treat `limited` or low-confidence results as tentative. Keep each demo separate; do not merge its metrics into another match. Use round-dependent data only for a demo whose `roundDerivedMetricsReliable` is true.',
+        '4. When demoTacticalSummary is present, choose only the strongest evidence relevant to the profile: opening duel efficiency, trading, flash discipline, utility, hitgroups, phases, or weapon matchups. Do not mechanically enumerate every category; any round-dependent figure requires valid round quality, and utility throw counts require validated unique throws.',
+        '5. The source may contain unverified grenade trajectory row counts labelled as throws. Treat `summary.event_counts.grenade_throws` as unavailable unless unique projectile identity and one-throw grouping have been validated; trajectory samples are not throw counts.',
+        '6. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
+        '7. Give actionable, concrete CS2 coaching solutions tied to the chosen evidence. Avoid unsupported benchmarks or exact position claims; give a specific practice action when the data supports one.',
       ].join('\n');
 
       const promptText = [
@@ -10361,10 +10411,17 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '',
       '۱. هویت مربی‌گری حرفه‌ای (فراتر از آمار خام):',
       '- اگر بازیکن سؤال ساده و مشخصی پرسید (مثلاً تعداد کیل یا برد در یک بازی)، دقیق، کوتاه و مستند به شماره راند/تیک پاسخ دهید.',
-      '- هر جا بازیکن دربارهٔ «تحلیل بازی»، «نقاط ضعف و قوت»، «علت باخت یا افت»، «پیشنهاد بهبود فردی یا تیمی»، «یوتیلیتی و فلش»، «اپنینگ دوئل»، «ترید و کلچ»، «اکونومی و خریدها» یا «استراتژی پیک و بن مپ» پرسید، پاسخ را در قالب ساختاریافتهٔ زیر (با خط تیره و **تیتر بولد** فارسی، بدون کاراکتر < یا > و بدون ایموجی) ارائه دهید تا مرز میان واقعیت، محاسبه و فرضیه شفاف باشد:',
-      '  **مشاهدات قطعی از دمو و سایت:** فقط داده‌های مستقیم دمو/سایت (نسبت برد CT در برابر T با تفکیک واقعی `side_by_team`، اپنینگ کیل/دث، درصد مرگ بدون ترید، فلش به دشمن در برابر هم‌تیمی و خود، تعداد اسموک/فلش/مولوتوف/HE، درصد هد/سینه/شکم در دمیج، عملکرد پیستول/اورتایم، و شناسهٔ دقیق راند/تیک/رویداد مثل `R12 @ tick 48210`).',
-      '  **تشخیص تاکتیکی مربی:** محاسبات و الگوی تاکتیکی حاصل از مشاهدات (با تفکیک محاسبهٔ مستند از فرضیهٔ احتمالی — هر توضیح علّی تأییدنشده را صریحاً به عنوان «فرضیهٔ مربی» برچسب بزنید).',
-      '  **برنامهٔ عملی بهبود (فردی و تیمی):** راهکارهای دقیق و قابل اجرا در راند بعدی (تغییر پوزیشن یا ریتم، تمرین پاپ‌فلش و یوتیلیتی، قوانین ترید دو نفره، و اولویت مپ بر اساس آمار واقعی).',
+      '- پاسخ را با توجه به خود سؤال بسازید؛ هیچ قالب، تعداد بخش، تیتر یا ترتیب ثابتی برای همهٔ جواب‌ها ندارید. سؤال ساده را مستقیم و کوتاه جواب دهید؛ سؤال تحلیلی را مثل گفت‌وگوی یک مربی باتجربه پیش ببرید و فقط اگر به فهم کمک می‌کند تیتر بگذارید.',
+      '- از dump کردن آمار و تکرار همهٔ داده‌های context خودداری کنید. برای هر پاسخ، مهم‌ترین یک تا سه نشانهٔ مرتبط را انتخاب کنید، معنای داخل بازی آن‌ها را توضیح دهید و به یک تصمیم یا تمرین مشخص وصل کنید. اگر داده کافی برای توصیه نیست، صادقانه بگویید چه چیزی کم است.',
+      '- لحن طبیعی، حرفه‌ای، روشن و خطاب به همین بازیکن باشد؛ از نام او فقط وقتی در جمله طبیعی است استفاده کنید. تنوع را از زاویهٔ سؤال و شواهد مرتبط بسازید، نه با عبارت‌های کلیشه‌ای یا تعریف بی‌پشتوانه. آمار چند بازی را فقط وقتی تاریخچه و نمونهٔ کافی در context هست به روند شخصی بازیکن نسبت دهید.',
+      '- واقعیت، محاسبه و برداشت مربی را در متن به زبان طبیعی از هم جدا کنید: آمار مستقیم را به منبع نسبت دهید؛ شاخص مشتق‌شده را با صورت/مخرج یا تعداد نمونه توضیح دهید؛ علت تاکتیکی تأییدنشده را احتمالی بیان کنید. برای آمار خام یا درصد، توضیح بدهید چرا در تصمیم بازی اهمیت دارد.',
+      '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، شاخص‌های اصلی و `precomputed_coaching_metrics` موجود را خودکار بررسی کنید؛ منتظر نمانید کاربر نام شاخص را بپرسد. از میان شاخص‌های `eligible_for_coaching: true` فقط موارد مرتبط را انتخاب کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
+      '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمارهای اصلی و مشتق‌شده را در یک مسابقه با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
+      '- شاخص‌های وابسته به راند، از جمله CT/T، KAST محاسبه‌شده از رویدادها، اپنینگ و دث بدون ترید، فقط وقتی مجازند که `round_derived_metrics_reliable: true` باشد یا کیفیت راندهای مربوطه صریحاً `valid` باشد. در غیر این صورت از نسخهٔ ذخیره‌شدهٔ آن شاخص هم استفاده نکنید و به شاخص‌های کلیِ واجد شرایط محدود بمانید.',
+      '- تعداد ردیف‌های `utility_paths` یا نقاط مسیر را تعداد پرتاب نارنجک تلقی نکنید. شمارش نوع نارنجک را فقط وقتی به کار ببرید که پوشش و شناسه‌های پرتاب یکتا بودن هر پرتاب را تأیید کنند.',
+      '- فیلد `summary.event_counts.grenade_throws` را تا وقتی یکتایی هر پرتاب و روش گروه‌بندی آن تأیید نشده، دادهٔ نامعتبر/نامشخص تلقی کنید و از آن برای تحلیل یا توصیه استفاده نکنید.',
+      '- هیچ شاخص، benchmark حرفه‌ای، علت باخت، پوزیشن، POV، ارتباط صوتی یا نیت بازیکن را از خود نسازید. benchmark را فقط با مرجع موجود در context مقایسه کنید؛ در غیر این صورت، مقایسه را به بازی‌های قبلی همین بازیکن محدود کنید یا اصلاً benchmark ندهید.',
+      '- اگر بازیکن برنامهٔ تمرینی خواست، حداکثر ۱ تا ۳ تمرین مشخص با موقعیت اجرا، رفتار مورد تمرین و معیار سنجش پیشنهاد بدهید؛ توصیه‌هایی مثل «بهتر بازی کن» یا هدف عددی بی‌پشتوانه ندهید. اگر فقط یک اقدام بیشترین اثر را دارد، همان را برجسته کنید.',
       '',
       '۲. درک مفهومی و تطبیق فارسی/انگلیسی:',
       '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
@@ -10373,11 +10430,12 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '۳. دسترسی به فایل‌های دمو (گروهی یا درایو شخصی `CS2 Data`):',
       '- فهرست دموهای موجود در `demoArchives` آمده است (با فیلد `source: "group" | "personal"`).',
       '- در صورتی که `scopedMatchDemoCoaching` در contextJson وجود دارد، اطلاعات کلیدی مسابقه از قبل در دسترس است. برای بررسی جزئی‌تر راندها یا اسنپ‌شات‌ها می‌توانید از `read_match_deep` استفاده کنید.',
+      '- حتی اگر کاربر شاخص خاصی را نام نبرد، در سؤال‌های مربوط به عملکرد ابتدا شاخص‌های اصلی و مشتق‌شدهٔ معتبر بازیکن را از `scopedMatchDemoCoaching` یا `read_match_overview` بررسی کنید؛ فقط شواهد مرتبط با سؤال را در پاسخ بیاورید.',
       '- ابتدا با `read_match_overview` (`section: "coaching"` یا `"overview"`) زمینهٔ کل مسابقه، امتیاز تیم‌ها، `quality` و `coverage` را بررسی کنید.',
       '- برای سؤال‌های جزئی دربارهٔ یک راند، رویدادها، تیک‌ها، یوتیلیتی یا اکونومی از `read_match_deep` استفاده کنید.',
       '- قوانین حیاتی مسترپرامپت دمو:',
       '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false`، دو فایل را ترکیب نکنید.',
-      '  (ب) کیفیت و پوشش: اگر `quality_status` برابر `invalid` یا `degraded` است هشدار دهید.',
+      '  (ب) کیفیت و پوشش: پیش از استفاده از هر شاخص، کیفیت و پوشش همان بخش را بررسی کنید. اگر `invalid` است، نتیجه‌گیری نکنید؛ اگر `degraded` است، محدودیت را فقط برای شاخص‌های متأثر توضیح دهید و از ادعاهای دقیق راند/تیک یا CT/T بر پایهٔ مرزهای نامعتبر بپرهیزید.',
       '  (ج) تفکیک CT/T بر اساس راند: تیم‌ها بین نیمه‌ها جابه‌جا می‌شوند؛ همیشه بر اساس `side_by_team` تحلیل کنید.',
       '  (د) جلوگیری از شمارش مضاعف: `key_moment` اشاره به رویداد داخل deep است و کیل جداگانه نیست.',
       '',

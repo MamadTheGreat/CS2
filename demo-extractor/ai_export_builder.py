@@ -34,6 +34,66 @@ def _stable_match_id(source_hash: str) -> str:
     return "cs2:" + source_hash[:24]
 
 
+def _build_player_coaching_metrics(player: dict[str, Any], round_data_reliable: bool) -> list[dict[str, Any]]:
+    """Build deterministic match-aggregate metrics; round-level claims are intentionally excluded."""
+    stats = player.get("stats") or {}
+    metrics: list[dict[str, Any]] = []
+
+    def add(name: str, numerator: Any, denominator: Any, unit: str, formula: str,
+            *, decimals: int = 3, limitation: str | None = None) -> None:
+        n, d = _num(numerator), _num(denominator)
+        sample_size = int(d) if d is not None and d >= 0 else None
+        status, value = "available", None
+        if n is None or d is None or d <= 0:
+            status = "unavailable"
+            limitation = limitation or "Required aggregate values are missing or the denominator is zero."
+        else:
+            ratio = (n / d) * (100 if unit == "percent" else 1)
+            value = round(ratio, decimals)
+            if (sample_size is not None and sample_size < 10) or limitation is not None:
+                status = "limited"
+                limitation = limitation or "Small sample; use as a prompt for review, not a stable player trait."
+        metrics.append({"name": name, "value": value, "numerator": n, "denominator": d,
+                        "unit": unit, "formula": formula, "sample_size": sample_size,
+                        "status": status, "confidence": "moderate" if status == "available" else "low",
+                        "evidence_scope": "match_aggregate", "eligible_for_coaching": value is not None,
+                        "limitation": limitation})
+
+    kills, deaths, rounds = stats.get("kills"), stats.get("deaths"), stats.get("rounds_played")
+    assists, damage = stats.get("assists"), stats.get("damage_dealt")
+    headshots = stats.get("headshot_kills")
+    opening_kills, opening_deaths = stats.get("opening_kills"), stats.get("opening_deaths")
+    untraded, utility_damage = stats.get("untraded_deaths"), stats.get("utility_damage")
+    add("kd_ratio", kills, deaths, "ratio", "kills / deaths")
+    add("kills_per_round", kills, rounds, "per_round", "kills / rounds_played")
+    add("deaths_per_round", deaths, rounds, "per_round", "deaths / rounds_played")
+    add("assists_per_round", assists, rounds, "per_round", "assists / rounds_played")
+    add("headshot_kill_pct", headshots, kills, "percent", "headshot_kills / kills * 100", decimals=1)
+    add("damage_per_round", damage, rounds, "per_round", "damage_dealt / rounds_played", decimals=1)
+    if round_data_reliable and opening_kills is not None and opening_deaths is not None:
+        opening_total = (_num(opening_kills) or 0) + (_num(opening_deaths) or 0)
+        add("opening_duel_win_pct", opening_kills, opening_total, "percent",
+            "opening_kills / (opening_kills + opening_deaths) * 100", decimals=1,
+            limitation="Small number of opening duels; do not generalize from this match alone.")
+    else:
+        add("opening_duel_win_pct", None, None, "percent",
+            "opening_kills / (opening_kills + opening_deaths) * 100", decimals=1,
+            limitation="Round/event assignment is not reliable enough for opening-duel analysis.")
+    if round_data_reliable:
+        add("untraded_death_pct", untraded, deaths, "percent", "untraded_deaths / deaths * 100", decimals=1)
+    else:
+        add("untraded_death_pct", None, None, "percent", "untraded_deaths / deaths * 100", decimals=1,
+            limitation="Round/event assignment is not reliable enough for traded-death analysis.")
+    rn, dn = _num(rounds), _num(deaths)
+    if rn is not None and dn is not None and 0 <= dn <= rn:
+        add("round_survival_pct", rn - dn, rn, "percent",
+            "(rounds_played - deaths) / rounds_played * 100", decimals=1,
+            limitation="Aggregate estimate assumes at most one death per player per round.")
+    add("utility_damage_per_round", utility_damage, rounds, "damage_per_round",
+        "utility_damage / rounds_played", decimals=1)
+    return metrics
+
+
 def _availability(count: int | None, reason: str | None = None, *, requested: bool = True) -> dict[str, Any]:
     if not requested:
         status = "not_requested"
@@ -429,6 +489,11 @@ def build_ai_pair(raw: dict[str, Any], *, overview_file: str, deep_file: str) ->
 
     team_metrics = [{"team_id": team_id, "opening_rounds_won": None, "pistol_rounds_won": None,
                      "post_plant_rounds_won": None, "economy_coverage": "partial" if economy else "unavailable"} for team_id in team_ids]
+    round_stats_reliable = bool(overview_rounds) and all(r.get("quality_status") == "valid" for r in overview_rounds)
+    coaching_metrics = {"schema_version": "1.0.0", "calculator_version": "1.0.0", "player_metrics": [
+        {"player_id": player["player_id"], "metrics": _build_player_coaching_metrics(player, round_stats_reliable)}
+        for player in players_out
+    ]}
     datasets_present = demo.get("datasets", {}) if isinstance(demo.get("datasets"), dict) else {}
     def count_if_present(name: str, rows: list[dict[str, Any]]) -> int | None:
         return len(rows) if isinstance(datasets_present.get(name), list) else None
@@ -446,7 +511,7 @@ def build_ai_pair(raw: dict[str, Any], *, overview_file: str, deep_file: str) ->
         deep_quality = "degraded"
     snap_count = len(raw_snaps) if isinstance(raw_snaps, list) else None
     snapshots_requested = bool(raw_snaps) or extraction.get("snapshot_sampling_seconds") is not None
-    overview = {"contract": "cs2-ai-overview", "contract_version": "1.0.0",
+    overview = {"contract": "cs2-ai-overview", "contract_version": "1.1.0",
         "provenance": {"match_id": match_id, "source_file_name": "+".join(str(s.get("file_name", "")) for s in source_files) if source_files else "",
             "source_file_size_bytes": sum(int(s.get("file_size_bytes", 0)) for s in source_files) if source_files else 0,
             "source_sha256": source_hash, "extracted_at_utc": extraction.get("extracted_at_utc") or datetime.now(timezone.utc).isoformat(),
@@ -458,7 +523,7 @@ def build_ai_pair(raw: dict[str, Any], *, overview_file: str, deep_file: str) ->
                   "team_score": {team["team_id"]: team["score"] for team in teams_out},
                   "winner_team_id": next((team["team_id"] for team in teams_out if team["score"] is not None and team["score"] > max((other["score"] for other in teams_out if other["score"] is not None and other["team_id"] != team["team_id"]), default=-1)), None),
                   "match_date": header.get("date"), "site_match_id": None},
-        "teams": teams_out, "players": players_out,
+        "teams": teams_out, "players": players_out, "coaching_metrics": coaching_metrics,
         "summary": {"rounds_played": len(rounds), "rounds_won_by_team": {tid: winner_by_team.get(tid, 0) if team_mapping_complete else None for tid in team_ids},
                     "event_counts": total_counts, "team_metrics": team_metrics},
         "rounds": overview_rounds, "key_moments": key_moments,

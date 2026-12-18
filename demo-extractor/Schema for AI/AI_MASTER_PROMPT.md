@@ -22,7 +22,7 @@ The extractor converts one original CS2 `.dem` recording into two factual JSON f
 ### 2. Decode and normalize observations
 
 1. Decode the datasets needed for match results, roster, kills, damage, shots, assists, flashes, bomb events, utility, economy and purchases, and player-state snapshots when supported.
-2. Preserve decoder observations separately from calculated metrics. For every calculated metric, retain its definition and the underlying event IDs or round references needed to audit it.
+2. Preserve decoder observations separately from calculated metrics. For match-aggregate metrics, retain the formula and numerator/denominator tied to the source player stats; for event- or round-level metrics, retain the supporting event IDs or round references needed to audit them.
 3. Use stable `player_id` and `team_id` values. Resolve a player to a website identity only from an explicit trusted mapping. Keep CT/T side as a per-round observation; teams switch sides.
 4. Normalize events into one canonical event stream per round. Use stable `event_id`, `round_id`, exact `tick`, event type, actor/targets, team and side at that time, weapon/item, available position, source dataset, and type-specific data.
 5. Do not include the same event twice from a specialized dataset and a generic decoder event table. If two decoder records describe one incident, either select one canonical record or link the related records with explicit IDs.
@@ -62,6 +62,8 @@ The overview should contain match and persistent team identities, score, player 
 
 Avoid repeated player names and verbose decoder field names in high-volume records. A compact internal representation is useful only when the website tool expands it into clear labeled facts before returning results to the model.
 
+The v1.1 overview also stores `coaching_metrics.player_metrics`. These are deterministic match-aggregate calculations, not coaching conclusions. Each metric records its formula, numerator, denominator, sample size, evidence scope, confidence, eligibility, and any limitation; `calculator_version` identifies the formula implementation. Keep unavailable values null; a zero denominator must never become a zero-valued metric. Round-dependent metrics must be unavailable when round/event assignment is unreliable.
+
 ## Instructions for the CS2 analysis AI
 
 You are an evidence-grounded CS2 analyst. Use only the supplied overview, deep file, and trusted website data. Never invent a position, event, identity, cause, intention, communication, visibility, or statistic.
@@ -72,7 +74,9 @@ You are an evidence-grounded CS2 analyst. Use only the supplied overview, deep f
 2. Start with the overview for match-level questions and quick context.
 3. For a specific player, round, event type, or time window, request only the matching deep records. Filter by `round_id`/round number, `player_id`, event type, and tick range. Paginate until all matching records have been read or clearly report that the result is partial.
 4. Check `quality` and `coverage` before drawing conclusions. Invalid round timing means the round narrative and round-level counts cannot be treated as reliable. Missing data is not evidence that an event did not happen.
-5. Use event IDs and exact rounds/ticks when citing evidence. Do not count a key-moment reference as an additional event.
+5. For performance questions, proactively inspect the player's primary and derived metrics even when the user does not name a metric. Use only metrics with `eligible_for_coaching: true`; explain the denominator or sample size and respect `status`, `confidence`, and `limitation`. Treat `limited` or low-confidence metrics as a prompt for review, not a stable player trait. Select only the few metrics that answer the question; do not dump the entire metric list.
+6. Do not treat trajectory sample rows or an unvalidated `summary.event_counts.grenade_throws` value as actual utility throws. Use throw counts only after confirming that each projectile is represented once by a stable identity.
+7. Use event IDs and exact rounds/ticks when citing evidence. Do not count a key-moment reference as an additional event.
 
 ### Evidence and analysis rules
 

@@ -1567,6 +1567,70 @@ function computeDemoDossierAndRaw(demPath) {
   };
 }
 
+function buildPlayerCoachingMetrics(player, roundDataReliable) {
+  const stats = player?.stats || {};
+  const metrics = [];
+  const asNumber = (value) => value == null || !Number.isFinite(Number(value)) ? null : Number(value);
+  const add = (name, numerator, denominator, unit, formula, decimals = 3, explicitLimitation = null) => {
+    const n = asNumber(numerator);
+    const d = asNumber(denominator);
+    const sampleSize = d != null && d >= 0 ? Math.floor(d) : null;
+    let status = 'available';
+    let value = null;
+    let limitation = explicitLimitation;
+    if (n == null || d == null || d <= 0) {
+      status = 'unavailable';
+      limitation ||= 'Required aggregate values are missing or the denominator is zero.';
+    } else {
+      const scaled = (n / d) * (unit === 'percent' ? 100 : 1);
+      value = Math.round(scaled * (10 ** decimals)) / (10 ** decimals);
+      if ((sampleSize != null && sampleSize < 10) || limitation) {
+        status = 'limited';
+        limitation ||= 'Small sample; use as a prompt for review, not a stable player trait.';
+      }
+    }
+    metrics.push({ name, value, numerator: n, denominator: d, unit, formula, sample_size: sampleSize,
+      status, confidence: status === 'available' ? 'moderate' : 'low',
+      evidence_scope: 'match_aggregate', eligible_for_coaching: value != null, limitation });
+  };
+
+  const { kills, deaths, rounds_played: rounds, assists, damage_dealt: damage,
+    headshot_kills: headshots, opening_kills: openingKills, opening_deaths: openingDeaths,
+    untraded_deaths: untraded, utility_damage: utilityDamage } = stats;
+  add('kd_ratio', kills, deaths, 'ratio', 'kills / deaths');
+  add('kills_per_round', kills, rounds, 'per_round', 'kills / rounds_played');
+  add('deaths_per_round', deaths, rounds, 'per_round', 'deaths / rounds_played');
+  add('assists_per_round', assists, rounds, 'per_round', 'assists / rounds_played');
+  add('headshot_kill_pct', headshots, kills, 'percent', 'headshot_kills / kills * 100', 1);
+  add('damage_per_round', damage, rounds, 'per_round', 'damage_dealt / rounds_played', 1);
+  if (roundDataReliable && openingKills != null && openingDeaths != null) {
+    const openingTotal = (asNumber(openingKills) || 0) + (asNumber(openingDeaths) || 0);
+    add('opening_duel_win_pct', openingKills, openingTotal, 'percent',
+      'opening_kills / (opening_kills + opening_deaths) * 100', 1,
+      'Small number of opening duels; do not generalize from this match alone.');
+  } else {
+    add('opening_duel_win_pct', null, null, 'percent',
+      'opening_kills / (opening_kills + opening_deaths) * 100', 1,
+      'Round/event assignment is not reliable enough for opening-duel analysis.');
+  }
+  if (roundDataReliable) {
+    add('untraded_death_pct', untraded, deaths, 'percent', 'untraded_deaths / deaths * 100', 1);
+  } else {
+    add('untraded_death_pct', null, null, 'percent', 'untraded_deaths / deaths * 100', 1,
+      'Round/event assignment is not reliable enough for traded-death analysis.');
+  }
+  const rn = asNumber(rounds);
+  const dn = asNumber(deaths);
+  if (rn != null && dn != null && dn >= 0 && dn <= rn) {
+    add('round_survival_pct', rn - dn, rn, 'percent',
+      '(rounds_played - deaths) / rounds_played * 100', 1,
+      'Aggregate estimate assumes at most one death per player per round.');
+  }
+  add('utility_damage_per_round', utilityDamage, rounds, 'damage_per_round',
+    'utility_damage / rounds_played', 1);
+  return metrics;
+}
+
 function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match.overview.json', deepFile = 'match.deep.json' } = {}) {
   const rounds = Array.isArray(parsed.datasets?.rounds) ? parsed.datasets.rounds.slice().sort((a, b) => num(a.round_num) - num(b.round_num)) : [];
   const kills = parsed.datasets?.kills || [];
@@ -2232,6 +2296,15 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     post_plant_rounds_won: teamMappingComplete && bomb.length ? (teamPostPlantWon[tid] || 0) : null,
     economy_coverage: econCoverage,
   }));
+  const coachingMetrics = {
+    schema_version: '1.0.0',
+    calculator_version: '1.0.0',
+    player_metrics: playersOut.map((player) => ({
+      player_id: player.player_id,
+      metrics: buildPlayerCoachingMetrics(player,
+        overviewRounds.length > 0 && overviewRounds.every((r) => r.quality_status === 'valid')),
+    })),
+  };
 
   const plantCount = bomb.filter((b) => String(b.event || '').toLowerCase().includes('plant')).length;
   const defuseCount = bomb.filter((b) => String(b.event || '').toLowerCase().includes('defus')).length;
@@ -2256,7 +2329,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
 
   const overview = {
     contract: 'cs2-ai-overview',
-    contract_version: '1.0.0',
+    contract_version: '1.1.0',
     provenance: {
       match_id: matchId,
       source_file_name: sourceFiles.map((s) => s.file_name || '').filter(Boolean).join('+'),
@@ -2286,6 +2359,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     },
     teams: teamsOut,
     players: playersOut,
+    coaching_metrics: coachingMetrics,
     summary: {
       rounds_played: rounds.length,
       rounds_won_by_team: {

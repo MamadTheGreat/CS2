@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-overview-1.0.0.json",
+  "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-overview-1.1.0.json",
   "title": "CS2 AI Match Overview",
   "description": "Compact factual source for match-level questions. Generated for one demo and paired with exactly one cs2-ai-deep document using the same match_id and source SHA-256.",
   "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document.",
@@ -13,6 +13,7 @@
     "match",
     "teams",
     "players",
+    "coaching_metrics",
     "summary",
     "rounds",
     "key_moments",
@@ -21,7 +22,7 @@
   ],
   "properties": {
     "contract": { "const": "cs2-ai-overview" },
-    "contract_version": { "const": "1.0.0" },
+    "contract_version": { "const": "1.1.0" },
     "provenance": { "$ref": "#/$defs/provenance" },
     "match": { "$ref": "#/$defs/match" },
     "teams": {
@@ -35,6 +36,7 @@
       "type": "array",
       "items": { "$ref": "#/$defs/player" }
     },
+    "coaching_metrics": { "$ref": "#/$defs/coachingMetrics" },
     "summary": { "$ref": "#/$defs/summary" },
     "rounds": {
       "type": "array",
@@ -52,6 +54,44 @@
   "$defs": {
     "nullableString": { "type": ["string", "null"] },
     "nullableNumber": { "type": ["number", "null"] },
+    "coachingMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "calculator_version", "player_metrics"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "1.0.0" },
+        "calculator_version": { "type": "string", "const": "1.0.0" },
+        "player_metrics": { "type": "array", "items": { "$ref": "#/$defs/playerCoachingMetrics" } }
+      }
+    },
+    "playerCoachingMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["player_id", "metrics"],
+      "properties": {
+        "player_id": { "type": "string", "minLength": 1 },
+        "metrics": { "type": "array", "items": { "$ref": "#/$defs/derivedMetric" } }
+      }
+    },
+    "derivedMetric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value", "numerator", "denominator", "unit", "formula", "sample_size", "status", "confidence", "evidence_scope", "eligible_for_coaching", "limitation"],
+      "properties": {
+        "name": { "type": "string" },
+        "value": { "$ref": "#/$defs/nullableNumber" },
+        "numerator": { "$ref": "#/$defs/nullableNumber" },
+        "denominator": { "$ref": "#/$defs/nullableNumber" },
+        "unit": { "type": "string" },
+        "formula": { "type": "string" },
+        "sample_size": { "type": ["integer", "null"], "minimum": 0 },
+        "status": { "type": "string", "enum": ["available", "limited", "unavailable"] },
+        "confidence": { "type": "string", "enum": ["low", "moderate", "high"] },
+        "evidence_scope": { "type": "string", "enum": ["match_aggregate"] },
+        "eligible_for_coaching": { "type": "boolean" },
+        "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
     "provenance": {
       "type": "object",
       "additionalProperties": false,
