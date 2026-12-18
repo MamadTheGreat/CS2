@@ -8372,6 +8372,192 @@ app.get('/api/demo/files/:jobId/:kind', async (req, res, next) => {
   }
 });
 
+async function streamLocalFileToDrive(driveToken, { filePath, fileName, parentId }) {
+  const stat = await fs.promises.stat(filePath);
+  const totalSize = stat.size;
+  const metadataObj = {
+    name: fileName,
+    parents: [parentId],
+    mimeType: 'application/json',
+  };
+  const metadata = JSON.stringify(metadataObj);
+
+  const parseDriveErr = async (res, fallbackPrefix) => {
+    const errText = await res.text().catch(() => '');
+    let parsedErr = null;
+    try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
+    const msg = parsedErr?.error?.message || errText || String(res.status);
+    const e = createError(`${fallbackPrefix} ${fileName}: ${msg}`, res.status);
+    if (res.status === 401) e.code = 'DRIVE_TOKEN_EXPIRED';
+    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || parsedErr?.error?.status || '';
+    return e;
+  };
+
+  if (totalSize < 2 * 1024 * 1024) {
+    const bytes = await fs.promises.readFile(filePath);
+    const boundary = `-------cs2demo-${uid()}`;
+    const prefix = Buffer.from(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
+      'utf8'
+    );
+    const suffix = Buffer.from(`\r\n--${boundary}--`, 'utf8');
+    const body = Buffer.concat([prefix, bytes, suffix]);
+    const res = await fetch(
+      `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,webViewLink&supportsAllDrives=true`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${driveToken}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      }
+    );
+    if (!res.ok) throw await parseDriveErr(res, 'خطا در آپلود فایل');
+    return res.json();
+  }
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const initRes = await fetch(
+      `${DRIVE_UPLOAD_URL}?uploadType=resumable&fields=id,name,webViewLink&supportsAllDrives=true`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${driveToken}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': 'application/json',
+          'X-Upload-Content-Length': String(totalSize),
+        },
+        body: metadata,
+      }
+    );
+    if (!initRes.ok) {
+      const err = await parseDriveErr(initRes, 'خطا در شروع آپلود فایل');
+      if (attempt === 1 && initRes.status >= 500) {
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+      throw err;
+    }
+    const uploadUrl = initRes.headers.get('location');
+    if (!uploadUrl) {
+      throw createError(`آدرس آپلود گوگل درایو برای ${fileName} دریافت نشد.`, 500);
+    }
+
+    const fileStream = fs.createReadStream(filePath, { highWaterMark: 1024 * 1024 });
+    const webStream = Readable.toWeb(fileStream);
+    let putRes;
+    try {
+      putRes = await fetch(uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': String(totalSize),
+        },
+        body: webStream,
+        duplex: 'half',
+      });
+    } catch (netErr) {
+      fileStream.destroy();
+      if (attempt === 1) {
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
+      }
+      throw createError(`خطای شبکه در انتقال مستقیم ${fileName} به گوگل درایو: ${netErr?.message || netErr}`, 502);
+    }
+
+    if (!putRes.ok) {
+      const err = await parseDriveErr(putRes, 'خطا در ذخیره فایل');
+      if (attempt === 1 && putRes.status >= 500) {
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
+      }
+      throw err;
+    }
+    return putRes.json();
+  }
+  throw createError(`انتقال مستقیم فایل ${fileName} به گوگل درایو ناموفق بود.`, 502);
+}
+
+app.post('/api/demo/upload-to-drive', async (req, res, next) => {
+  try {
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+    const driveToken = String(req.headers['x-drive-access-token'] || '').trim();
+    if (!driveToken || !/^\S{20,4096}$/.test(driveToken)) {
+      const err = createError('توکن دسترسی گوگل درایو نامعتبر یا ارسال نشده است.', 401);
+      err.code = 'DRIVE_TOKEN_EXPIRED';
+      throw err;
+    }
+
+    const jobId = validateDemoJobId(req.body?.jobId);
+    const folderId = String(req.body?.folderId || '').trim();
+    const folderName = String(req.body?.folderName || '').trim();
+    if (!folderId || !/^[A-Za-z0-9_-]{10,160}$/.test(folderId)) {
+      throw createError('شناسهٔ پوشهٔ مقصد در گوگل درایو معتبر نیست.', 400);
+    }
+
+    const job = await getOrRestoreDemoJob(jobId);
+    if (!job) {
+      throw createError('پرونده دمو یافت نشد یا منقضی شده است.', 404);
+    }
+    assertDemoJobAccess(job, auth);
+    if (job.status !== 'ready') {
+      throw createError('فایل‌های خروجی این دمو هنوز آماده نشده‌اند.', 400);
+    }
+
+    const primaryPath = job.overviewPath || job.matchPath || '';
+    const secondaryPath = job.deepPath || job.rawPath || '';
+    const reportPath = job.reportPath || '';
+    if (
+      !primaryPath ||
+      !secondaryPath ||
+      !reportPath ||
+      !isPathInsideDir(primaryPath, job.dir) ||
+      !isPathInsideDir(secondaryPath, job.dir) ||
+      !isPathInsideDir(reportPath, job.dir)
+    ) {
+      throw createError('مسیر فایل‌های خروجی دمو معتبر نیست.', 500);
+    }
+
+    const [stPrimary, stSecondary, stReport] = await Promise.all([
+      fs.promises.stat(primaryPath).catch(() => null),
+      fs.promises.stat(secondaryPath).catch(() => null),
+      fs.promises.stat(reportPath).catch(() => null),
+    ]);
+    if (!stPrimary?.isFile() || !stSecondary?.isFile() || !stReport?.isFile()) {
+      throw createError('یکی از فایل‌های خروجی دمو روی سرور یافت نشد.', 404);
+    }
+
+    job.updatedAt = Date.now();
+    const primaryFileName = path.basename(primaryPath);
+    const secondaryFileName = path.basename(secondaryPath);
+    const reportFileName = path.basename(reportPath);
+
+    const startedAt = Date.now();
+    const [uploadedPrimary, uploadedSecondary, uploadedReport] = await Promise.all([
+      streamLocalFileToDrive(driveToken, { filePath: primaryPath, fileName: primaryFileName, parentId: folderId }),
+      streamLocalFileToDrive(driveToken, { filePath: secondaryPath, fileName: secondaryFileName, parentId: folderId }),
+      streamLocalFileToDrive(driveToken, { filePath: reportPath, fileName: reportFileName, parentId: folderId }),
+    ]);
+
+    res.json({
+      ok: true,
+      folderId,
+      folderName: folderName || job.defaultFolderName || job.preview?.defaultFolderName || 'CS2 Match',
+      overviewFileId: uploadedPrimary.id || '',
+      overviewFileName: uploadedPrimary.name || primaryFileName,
+      deepFileId: uploadedSecondary.id || '',
+      deepFileName: uploadedSecondary.name || secondaryFileName,
+      reportFileId: uploadedReport.id || '',
+      contractFormat: primaryFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
+      totalBytes: stPrimary.size + stSecondary.size + stReport.size,
+      elapsedMs: Date.now() - startedAt,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.get('/api/demo/cached', async (req, res, next) => {
   try {
     const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);

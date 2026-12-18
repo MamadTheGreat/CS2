@@ -27,6 +27,26 @@ def emit_progress(stage: str, stage_pct: float, detail: str = "") -> None:
 
 
 def decompress_bz2_with_progress(src_path: Path, dst_dem_path: Path) -> None:
+    native_bin = Path(__file__).resolve().parent / "fast_bz2_native"
+    if native_bin.exists():
+        import subprocess
+        try:
+            proc = subprocess.Popen(
+                [str(native_bin), str(src_path), str(dst_dem_path)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            if proc.stdout:
+                for line in proc.stdout:
+                    if line.startswith("PROGRESS:"):
+                        print(line, end="", flush=True)
+            proc.wait()
+            if proc.returncode == 0 and dst_dem_path.exists() and dst_dem_path.stat().st_size > 0:
+                return
+            dst_dem_path.unlink(missing_ok=True)
+        except Exception:
+            dst_dem_path.unlink(missing_ok=True)
     try:
         import fast_bz2
         fast_bz2.decompress_bz2_fast(str(src_path), str(dst_dem_path), emit=True)

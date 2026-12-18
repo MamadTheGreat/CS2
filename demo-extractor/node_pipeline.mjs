@@ -164,8 +164,50 @@ async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
     }
   }
 
+  const scriptDir = path.dirname(new URL(import.meta.url).pathname);
+  const runProgressBinary = async (bin, args) => {
+    const ok = await new Promise((resolve) => {
+      let child;
+      try {
+        child = spawn(bin, args, { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+      } catch {
+        resolve(false);
+        return;
+      }
+      let lineBuf = '';
+      child.stderr.on('data', () => {}); // Always drain stderr to prevent pipe deadlock
+      child.stdout.on('data', (chunk) => {
+        lineBuf += chunk.toString('utf8');
+        const lines = lineBuf.split(/\r?\n/);
+        lineBuf = lines.pop() ?? '';
+        for (const l of lines) {
+          if (l.startsWith('PROGRESS:')) process.stdout.write(`${l}\n`);
+        }
+      });
+      child.on('error', () => resolve(false));
+      child.on('close', (code) => {
+        if (lineBuf.startsWith('PROGRESS:')) process.stdout.write(`${lineBuf}\n`);
+        resolve(code === 0);
+      });
+    });
+    if (ok) {
+      const st = await fs.promises.stat(dstDemPath).catch(() => null);
+      if (st && st.size > 0) return true;
+    }
+    await fs.promises.rm(dstDemPath, { force: true }).catch(() => {});
+    return false;
+  };
+
+  // 1b) Built-in native multi-core C libbz2 extractor (zero Python/BigInt/GIL overhead)
+  const nativeFastBz2 = path.join(scriptDir, 'fast_bz2_native');
+  if (fs.existsSync(nativeFastBz2)) {
+    if (await runProgressBinary(nativeFastBz2, [srcPath, dstDemPath])) {
+      return true;
+    }
+  }
+
   // 2) Built-in multi-core parallel C libbz2 extractor (Python stdlib bz2 releases GIL across threads)
-  const fastBz2Script = path.join(path.dirname(new URL(import.meta.url).pathname), 'fast_bz2.py');
+  const fastBz2Script = path.join(scriptDir, 'fast_bz2.py');
   const pythonCandidates = [
     process.env.DEMO_PYTHON_BIN,
     '/usr/bin/python3',
@@ -178,29 +220,9 @@ async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
   if (fs.existsSync(fastBz2Script)) {
     for (const pyBin of pythonCandidates) {
       if (pyBin.includes('/') && !fs.existsSync(pyBin)) continue;
-      const ok = await new Promise((resolve) => {
-        const child = spawn(pyBin, [fastBz2Script, srcPath, dstDemPath], {
-          shell: false,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        let lineBuf = '';
-        child.stderr.on('data', () => {}); // Always drain stderr to prevent pipe deadlock
-        child.stdout.on('data', (chunk) => {
-          lineBuf += chunk.toString('utf8');
-          const lines = lineBuf.split(/\r?\n/);
-          lineBuf = lines.pop() ?? '';
-          for (const l of lines) {
-            if (l.startsWith('PROGRESS:')) process.stdout.write(`${l}\n`);
-          }
-        });
-        child.on('error', () => resolve(false));
-        child.on('close', (code) => resolve(code === 0));
-      });
-      if (ok) {
-        const st = await fs.promises.stat(dstDemPath).catch(() => null);
-        if (st && st.size > 0) return true;
+      if (await runProgressBinary(pyBin, [fastBz2Script, srcPath, dstDemPath])) {
+        return true;
       }
-      await fs.promises.rm(dstDemPath, { force: true }).catch(() => {});
     }
   }
 

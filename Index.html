@@ -11054,7 +11054,7 @@ const personalDrive = (() => {
 
   async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = '', onProgress = null } = {}) {
     requirePlayerSessionActive();
-    await resolveDriveToken({ interactive: false });
+    let driveToken = await resolveDriveToken({ interactive: false });
     const manifest = await fetchPersonalDemoManifest(jobId);
     const files = Array.isArray(manifest?.files) ? manifest.files : [];
     if (!files.length) throw Error('هیچ فایل خروجی در سرور برای این دمو یافت نشد.');
@@ -11062,6 +11062,85 @@ const personalDrive = (() => {
     if (onProgress) onProgress({ step: 'folder', pct: 10, detail: 'در حال ساخت پوشه مسابقه داخل CS2 Data...' });
     const folder = await createMatchSubfolder(folderName || manifest.defaultFolderName || 'CS2 Match');
 
+    // Fast path: stream all 3 generated JSON files directly from server disk to Google Drive
+    // over datacenter bandwidth (0 MB downloaded to or re-uploaded from the user's device).
+    const totalMb = (files.reduce((s, f) => s + (Number(f?.sizeBytes) || 0), 0) / (1024 * 1024)).toFixed(1);
+    let directFailedTransient = false;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      if (onProgress) {
+        onProgress({
+          step: 'upload',
+          pct: attempt === 1 ? 28 : 42,
+          detail: `انتقال مستقیم ۳ فایل دمو (${totalMb} MB) از سرور به گوگل درایو...`,
+        });
+      }
+      try {
+        const directRes = await fetch('/api/demo/upload-to-drive', {
+          method: 'POST',
+          cache: 'no-store',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${playerSession.token}`,
+            'X-Drive-Access-Token': driveToken,
+          },
+          body: JSON.stringify({
+            jobId,
+            folderId: folder.id,
+            folderName: folder.name,
+          }),
+        });
+        const directJson = await directRes.json().catch(() => null);
+        if (directRes.ok && directJson?.ok && directJson.overviewFileId && directJson.deepFileId) {
+          const secs = directJson.elapsedMs ? ` در ${(directJson.elapsedMs / 1000).toFixed(1)} ثانیه` : '';
+          if (onProgress) onProgress({ step: 'done', pct: 98, detail: `آرشیو دمو مستقیم در CS2 Data ذخیره شد${secs}.` });
+          return {
+            folderId: directJson.folderId || folder.id,
+            folderName: directJson.folderName || folder.name,
+            overviewFileId: directJson.overviewFileId,
+            overviewFileName: directJson.overviewFileName || '',
+            deepFileId: directJson.deepFileId,
+            deepFileName: directJson.deepFileName || '',
+            reportFileId: directJson.reportFileId || '',
+            contractFormat: directJson.contractFormat || manifest.contractFormat || 'cs2-ai-v1',
+          };
+        }
+        if (directRes.status === 401) {
+          if (attempt === 1) {
+            const authSt = typeof window.getPersonalDriveAuthState === 'function' ? window.getPersonalDriveAuthState() : null;
+            if (authSt?.hasSignedInUser && typeof window.tryRefreshPersonalDriveTokenSilent === 'function') {
+              await window.tryRefreshPersonalDriveTokenSilent(authSt.email || '').catch(() => false);
+              const refreshed = window.getGoogleDriveAccessToken?.() || '';
+              if (refreshed) {
+                driveToken = refreshed;
+                continue;
+              }
+            }
+          }
+          if (typeof clearPlayerSession === 'function' && directJson?.code !== 'DRIVE_TOKEN_EXPIRED') {
+            clearPlayerSession(false);
+          }
+          throw Error(directJson?.error || 'نشست یا دسترسی گوگل درایو منقضی شده است؛ لطفاً دوباره متصل شوید.');
+        }
+        if (directRes.status === 400 || directRes.status === 403 || directRes.status === 404) {
+          throw Error(directJson?.error || `خطا در انتقال مستقیم دمو به گوگل درایو (کد ${directRes.status})`);
+        }
+        directFailedTransient = true;
+        break;
+      } catch (directErr) {
+        if (directErr?.message && /نامعتبر|یافت نشد|منقضی|مجاز نیست|quota|storage/i.test(directErr.message)) {
+          throw directErr;
+        }
+        directFailedTransient = true;
+        break;
+      }
+    }
+
+    if (!directFailedTransient) {
+      throw Error('انتقال فایل‌های دمو به گوگل درایو انجام نشد.');
+    }
+
+    // Fallback path: chunked download + browser resumable upload (only if direct server->Drive failed transiently).
     const result = {
       folderId: folder.id,
       folderName: folder.name,

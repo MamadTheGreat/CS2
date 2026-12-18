@@ -196,14 +196,22 @@ def _decompress_block_exact_bit(fd: int, start_byte: int, bit_shift: int, next_b
             is_concat_next = True
 
     if is_concat_next:
-        # Remove the 4-byte BZh? header AND the 80-bit (10-byte) EOS+CRC of the finished stream?
-        # Wait: the EOS+CRC may be bit-aligned anywhere in the last 11 bytes before next_byte-4,
-        # so simply feed from `BZh<lvl>` + aligned[0..next_byte-4]! libbz2 stops cleanly at EOF and CRC-checks!
-        raw_end = len(raw) - 4
-        aligned = _shift_bytes_left(raw[:raw_end], bit_shift)
-        standalone = bytes([0x42, 0x5A, 0x68, level_byte]) + aligned
+        stream_slice = raw[:-4]
+        eos_bit_abs = _find_last_eos_bit_pos(stream_slice, bit_shift)
+        if eos_bit_abs is None:
+            raise ValueError("EOS marker not found before concatenated stream")
+        block_crc = _extract_block_crc(stream_slice, bit_shift)
+        if block_crc is None:
+            raise ValueError("Missing block CRC before concatenated stream")
+        exact_bits = eos_bit_abs - bit_shift
+        drop_tail = len(stream_slice) * 8 - eos_bit_abs
+        payload_int = (int.from_bytes(stream_slice, "big") >> drop_tail) & ((1 << exact_bits) - 1)
+        eos_crc_int = (0x177245385090 << 32) | block_crc
+        full_bits = exact_bits + 80
+        pad_bits = (8 - (full_bits % 8)) % 8
+        stream_bytes = (((payload_int << 80) | eos_crc_int) << pad_bits).to_bytes((full_bits + pad_bits) // 8, "big")
         dec = bz2.BZ2Decompressor()
-        out = dec.decompress(standalone)
+        out = dec.decompress(bytes([0x42, 0x5A, 0x68, level_byte]) + stream_bytes)
         if not dec.eof:
             raise ValueError("Concatenated block did not reach EOF")
         return out
