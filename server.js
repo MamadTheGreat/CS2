@@ -4,6 +4,7 @@ import dns from 'dns';
 import net from 'net';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { Readable } from 'stream';
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
@@ -919,7 +920,7 @@ async function downloadDriveJsonFile(token, fileId) {
     throw createError(`خطا در خواندن فایل دمو از گوگل درایو: ${errText || res.status}`, res.status);
   }
   const parsed = await res.json();
-  if (demoDriveJsonCache.size >= 8) {
+  if (demoDriveJsonCache.size >= 24) {
     const oldestKey = demoDriveJsonCache.keys().next().value;
     if (oldestKey) demoDriveJsonCache.delete(oldestKey);
   }
@@ -992,7 +993,7 @@ async function listDriveDemoArchives(token, sheetDemoArchives = []) {
     return fromSheet;
   }
 
-  if (driveDemoIndexCache.items && Date.now() - driveDemoIndexCache.at < 60_000) {
+  if (driveDemoIndexCache.items && Date.now() - driveDemoIndexCache.at < 5 * 60_000) {
     return driveDemoIndexCache.items;
   }
 
@@ -8267,14 +8268,105 @@ app.get('/api/demo/files/:jobId/:kind', async (req, res, next) => {
         ? (job.deepPath || job.rawPath || '')
         : (job.reportPath || '');
 
-    if (!targetPath || !isPathInsideDir(targetPath, job.dir) || !fs.existsSync(targetPath)) {
+    const resolvedPath = path.resolve(targetPath);
+    if (!targetPath || !isPathInsideDir(targetPath, job.dir)) {
       throw createError('فایل خروجی مورد نظر یافت نشد.', 404);
     }
 
+    const stat = await fs.promises.stat(resolvedPath).catch(() => null);
+    if (!stat || !stat.isFile()) {
+      throw createError('فایل خروجی مورد نظر روی سرور یافت نشد.', 404);
+    }
+
     job.updatedAt = Date.now();
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const totalSize = stat.size;
+    const fileName = path.basename(resolvedPath);
+
     res.setHeader('Cache-Control', 'no-store');
-    res.sendFile(path.resolve(targetPath));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('X-Total-Size', String(totalSize));
+    res.setHeader('X-File-Name', encodeURIComponent(fileName));
+
+    const hasChunkQuery = req.query.offset !== undefined || req.query.length !== undefined;
+    if (hasChunkQuery) {
+      const offset = Number(req.query.offset ?? 0);
+      const maxChunk = Math.max(DEMO_CHUNK_BYTES, 8 * 1024 * 1024);
+      const rawLength = req.query.length !== undefined ? Number(req.query.length) : DEMO_CHUNK_BYTES;
+      if (!Number.isInteger(offset) || offset < 0) {
+        throw createError('مقدار offset نامعتبر است.', 400);
+      }
+      if (!Number.isInteger(rawLength) || rawLength <= 0) {
+        throw createError('مقدار length نامعتبر است.', 400);
+      }
+      if (totalSize === 0) {
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Length', '0');
+        res.setHeader('X-Chunk-Start', '0');
+        res.setHeader('X-Chunk-End', '0');
+        return res.status(200).end();
+      }
+      if (offset >= totalSize) {
+        throw createError('مقدار offset خارج از محدوده فایل است.', 416);
+      }
+      const chunkLen = Math.min(rawLength, maxChunk, totalSize - offset);
+      const end = offset + chunkLen - 1;
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Length', String(chunkLen));
+      res.setHeader('X-Chunk-Start', String(offset));
+      res.setHeader('X-Chunk-End', String(end));
+      const sliceStream = fs.createReadStream(resolvedPath, { start: offset, end });
+      sliceStream.on('error', (streamErr) => {
+        console.error('[DemoDownload] Chunk stream error:', streamErr?.message || streamErr);
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'خطا در خواندن بخش فایل از سرور.' });
+        } else if (!res.writableEnded) {
+          res.destroy(streamErr);
+        }
+      });
+      res.on('close', () => {
+        if (!res.writableEnded && !sliceStream.destroyed) sliceStream.destroy();
+      });
+      return sliceStream.pipe(res);
+    }
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('X-Accel-Buffering', 'no');
+
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    const useGzip = totalSize > 64 * 1024 && /\bgzip\b/i.test(acceptEnc);
+    const fileStream = fs.createReadStream(resolvedPath);
+    fileStream.on('error', (streamErr) => {
+      console.error('[DemoDownload] File stream error:', streamErr?.message || streamErr);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'خطا در خواندن فایل از سرور.' });
+      } else if (!res.writableEnded) {
+        res.destroy(streamErr);
+      }
+    });
+
+    if (useGzip) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      const gzipStream = zlib.createGzip({ level: 6 });
+      gzipStream.on('error', (gzErr) => {
+        console.error('[DemoDownload] Gzip error:', gzErr?.message || gzErr);
+        if (!res.writableEnded) res.destroy(gzErr);
+      });
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          if (!fileStream.destroyed) fileStream.destroy();
+          if (!gzipStream.destroyed) gzipStream.destroy();
+        }
+      });
+      return fileStream.pipe(gzipStream).pipe(res);
+    }
+
+    res.setHeader('Content-Length', String(totalSize));
+    res.on('close', () => {
+      if (!res.writableEnded && !fileStream.destroyed) fileStream.destroy();
+    });
+    return fileStream.pipe(res);
   } catch (err) {
     next(err);
   }
@@ -8930,6 +9022,111 @@ app.post('/api/player/change-password', async (req, res, next) => {
         username: auth.player.username || '',
         mustChangePassword: false,
       },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/update-profile', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+    }
+    const targetPlayerId = String(auth.player.id);
+    const name = clean(req.body?.name, 60);
+    if (!name || name.length < 2) {
+      throw createError('نام بازیکن باید حداقل ۲ کاراکتر باشد.', 400);
+    }
+    const removeImage = Boolean(req.body?.removeImage);
+    const rawImage = typeof req.body?.image === 'string' ? req.body.image.trim() : '';
+    if (rawImage) {
+      if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(rawImage)) {
+        throw createError('فرمت تصویر نامعتبر است. لطفاً فایل PNG، JPG یا WebP انتخاب کنید.', 400);
+      }
+      if (rawImage.length > 4_000_000) {
+        throw createError('حجم تصویر انتخاب‌شده زیاد است؛ لطفاً تصویر کوچک‌تری انتخاب کنید.', 413);
+      }
+    }
+
+    const token = await getServiceAccessToken();
+    let updatedImage = String(auth.player.image || '');
+    if (token) {
+      if (!sheetsBootstrapped) {
+        await ensureTabsAndSetup(token);
+        sheetsBootstrapped = true;
+      }
+      const rowsRes = await sheetsFetch(token, `/values/${encodeURIComponent('Players!A:E')}`);
+      const rows = rowsRes.values || [];
+      let foundRowIndex = -1;
+      for (let i = 1; i < rows.length; i++) {
+        if (String(rows[i][0] || '') === targetPlayerId) {
+          foundRowIndex = i;
+          break;
+        }
+      }
+      if (foundRowIndex < 0) {
+        throw createError('اطلاعات بازیکن یافت نشد.', 404);
+      }
+      const existingRow = rows[foundRowIndex];
+      if (removeImage) {
+        updatedImage = '';
+      } else if (rawImage) {
+        updatedImage = await uploadImageToDrive(token, rawImage);
+      } else {
+        updatedImage = String(existingRow[3] || '');
+      }
+      const rowNum = foundRowIndex + 1;
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent(`Players!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            values: [[targetPlayerId, name, String(existingRow[2] || ''), updatedImage, String(existingRow[4] || new Date().toISOString())]],
+          }),
+        }
+      );
+    } else {
+      const idx = memoryStore.players.findIndex((p) => String(p.id) === targetPlayerId);
+      if (idx < 0) {
+        throw createError('اطلاعات بازیکن یافت نشد.', 404);
+      }
+      if (removeImage) {
+        updatedImage = '';
+      } else if (rawImage) {
+        updatedImage = rawImage;
+      } else {
+        updatedImage = String(memoryStore.players[idx].image || '');
+      }
+      memoryStore.players[idx] = {
+        ...memoryStore.players[idx],
+        name,
+        image: updatedImage,
+      };
+    }
+
+    const freshData = await loadCurrentAppData();
+    const updatedPlayer = (freshData.players || []).find((p) => String(p.id) === targetPlayerId) || {
+      id: targetPlayerId,
+      name,
+      teamId: String(auth.player.teamId || ''),
+      image: updatedImage,
+      username: auth.player.username || '',
+    };
+
+    res.json({
+      ok: true,
+      player: {
+        id: String(updatedPlayer.id),
+        name: clean(updatedPlayer.name, 60),
+        teamId: String(updatedPlayer.teamId || ''),
+        image: String(updatedPlayer.image || ''),
+        username: updatedPlayer.username || auth.player.username || '',
+        mustChangePassword: false,
+      },
+      data: freshData,
     });
   } catch (err) {
     next(err);
@@ -10278,10 +10475,15 @@ app.post('/api/ai/chat', async (req, res, next) => {
     };
 
     const ai = getGeminiClient();
+    const wantsDeepDetails = /(تیک|tick|رویداد|event|اسنپ|snapshot|موقعیت|مکان|پوزیشن|خرید|اکونومی|buy|purchase|economy|اسموک|مولوتوف|smoke|molotov|fire|flash|blind|شلیک|shot|راند\s*\d+|round\s*\d+)/i.test(rawMessage);
+    const activeTools = chatTools.length && (!scopedMatchDemoCoaching || wantsDeepDetails) ? chatTools : [];
+    const maxHops = activeTools.length ? 2 : 1;
+    const chatStartTs = Date.now();
+    const TOTAL_CHAT_BUDGET_MS = 32000;
+
     const attempts = [
-      { model: 'gemini-4-hydrogen', timeoutMs: 18000, delayMs: 0, thinkingLevel: 'low' },
-      { model: 'gemini-4-hydrogen', timeoutMs: 22000, delayMs: 200, thinkingLevel: 'medium' },
-      { model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 500, thinkingLevel: null },
+      { model: 'gemini-helium', timeoutMs: 18000, delayMs: 0, thinkingLevel: 'minimal' },
+      { model: 'gemini-3.5-flash-lite', timeoutMs: 14000, delayMs: 100, thinkingLevel: 'minimal' },
     ];
 
     emitStage('analyzing', 'در حال تحلیل تاکتیکی و مربی‌گری مسابقه...');
@@ -10289,16 +10491,22 @@ app.post('/api/ai/chat', async (req, res, next) => {
     let rawOutput = '';
     let lastErr = null;
     for (const att of attempts) {
+      if (Date.now() - chatStartTs >= TOTAL_CHAT_BUDGET_MS - 3000) break;
       if (att.delayMs) {
         await new Promise((r) => setTimeout(r, att.delayMs));
       }
       try {
-        let turnInput = chatTools.length
+        let turnInput = activeTools.length
           ? [{ type: 'user_input', content: [{ type: 'text', text: inputPrompt }] }]
           : inputPrompt;
 
         let finalInteractionText = '';
-        for (let hop = 0; hop < 5; hop++) {
+        for (let hop = 0; hop < maxHops; hop++) {
+          const remainingMs = TOTAL_CHAT_BUDGET_MS - (Date.now() - chatStartTs);
+          if (remainingMs < 3000) {
+            throw createError('زمان پاسخ‌دهی به پایان رسید؛ لطفاً سؤال را کوتاه‌تر دوباره بپرسید.', 504);
+          }
+          const allowToolsThisHop = activeTools.length > 0 && hop < maxHops - 1;
           const reqPayload = {
             model: att.model,
             input: turnInput,
@@ -10310,8 +10518,8 @@ app.post('/api/ai/chat', async (req, res, next) => {
             },
             store: false,
           };
-          if (chatTools.length) {
-            reqPayload.tools = chatTools;
+          if (allowToolsThisHop) {
+            reqPayload.tools = activeTools;
           }
           if (att.thinkingLevel) {
             reqPayload.generation_config = { thinking_level: att.thinkingLevel };
@@ -10319,11 +10527,13 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
           const interaction = await withTimeout(
             ai.interactions.create(reqPayload),
-            att.timeoutMs,
+            Math.min(att.timeoutMs, remainingMs),
             'Gemini chat timed out'
           );
 
-          const fnCalls = (interaction?.steps || []).filter((s) => s && s.type === 'function_call');
+          const fnCalls = allowToolsThisHop
+            ? (interaction?.steps || []).filter((s) => s && s.type === 'function_call')
+            : [];
           if (fnCalls.length > 0) {
             const toolLabels = fnCalls.map((c) => (c.name === 'read_match_deep' ? 'بررسی تیک‌ها و رویدادها' : 'بررسی مربی‌گری')).join('، ');
             emitStage('tool_call', `در حال استخراج اطلاعات تکمیلی از فایل دمو (${toolLabels})...`);

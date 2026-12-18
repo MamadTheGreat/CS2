@@ -215,11 +215,11 @@ main{padding:16px 0 48px}
 .teams-h2h-name{font-size:17px;font-weight:900;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .teams-h2h-sub{font-size:11px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
 .teams-h2h-center{display:grid;justify-items:center;gap:4px;padding:10px 18px;border-radius:12px;background:#0a1016cc;border:1px solid #253340;min-width:154px}
-.teams-h2h-score{display:flex;align-items:center;gap:10px;font:900 28px/1 Arial,sans-serif;direction:ltr;font-variant-numeric:tabular-nums}
+.teams-h2h-score{display:flex;align-items:center;gap:10px;font:900 28px/1 Arial,sans-serif;direction:rtl;font-variant-numeric:tabular-nums}
 .teams-h2h-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .teams-h2h-kpi{background:#0c131acc;border:1px solid #22303c;border-radius:10px;padding:10px 12px;display:grid;gap:4px;text-align:center}
 .teams-h2h-kpi small{font-size:10.5px;color:var(--muted)}
-.teams-h2h-kpi-vals{display:flex;align-items:center;justify-content:center;gap:8px;font:800 15px Arial,sans-serif;direction:ltr;font-variant-numeric:tabular-nums}
+.teams-h2h-kpi-vals{display:flex;align-items:center;justify-content:center;gap:8px;font:800 15px Arial,sans-serif;direction:rtl;font-variant-numeric:tabular-nums}
 .teams-grid-2{display:grid;grid-template-columns:minmax(310px,43fr) minmax(0,57fr);gap:14px;align-items:start}
 .teams-panel{background:linear-gradient(155deg,#131c25,#0b1117);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:14px;min-width:0}
 .teams-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -630,6 +630,7 @@ function rpc(name, arg) {
     playerChangePassword: ['POST', '/api/player/change-password', arg],
     playerGetPersonalSummary: ['GET', '/api/player/personal-summary', null],
     playerSavePersonalSummary: ['POST', '/api/player/personal-summary', arg],
+    playerUpdateProfile: ['POST', '/api/player/update-profile', arg],
     aiPlayerAnalysis: ['POST', '/api/ai/player-analysis', arg],
     aiChat: ['POST', '/api/ai/chat', arg]
   };
@@ -646,7 +647,7 @@ function rpc(name, arg) {
     const rawText = await response.text();
     let data = null;
     try { data = rawText ? JSON.parse(rawText) : null; } catch {}
-    if (response.status === 401 && ['playerMe', 'playerChangePassword', 'playerGetPersonalSummary', 'playerSavePersonalSummary', 'aiPlayerAnalysis', 'aiChat'].includes(name)) {
+    if (response.status === 401 && ['playerMe', 'playerChangePassword', 'playerGetPersonalSummary', 'playerSavePersonalSummary', 'playerUpdateProfile', 'aiPlayerAnalysis', 'aiChat'].includes(name)) {
       if (typeof clearPlayerSession === 'function') clearPlayerSession(false);
     }
     if (data === null || (typeof data !== 'object' && data !== true)) {
@@ -2059,8 +2060,13 @@ localStyle.textContent += `
 .medal-asset-box{width:46px;height:46px;background:transparent;border:0;border-radius:0;display:grid;place-items:center;flex-shrink:0;overflow:visible;padding:0}
 .medal-asset-box.lg{width:54px;height:54px}
 .medal-asset-box img{width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 3px 8px rgba(0,0,0,.65))}
-.inline-overall-medals{display:inline-flex;align-items:center;gap:4px;vertical-align:middle;flex-shrink:0;margin-inline-start:5px}
-.inline-medal-img{width:22px;height:22px;object-fit:contain;display:block;background:transparent;border:0;border-radius:0;filter:drop-shadow(0 2px 5px rgba(0,0,0,.75))}
+.inline-overall-medals{display:inline-flex;align-items:center;gap:3px;vertical-align:middle;flex-shrink:0;margin-inline-start:5px;flex-wrap:wrap}
+.inline-medal-img{width:22px;height:22px;object-fit:contain;display:block;background:transparent;border:0;border-radius:0;filter:drop-shadow(0 2px 6px rgba(250,204,21,.35))}
+.profile-edit-btn{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:4px 10px;border-radius:8px;border:1px solid #354756;background:#111a23d9;color:#e3ecf3;font-size:10.5px;font-weight:700;transition:border-color .15s,color .15s,background .15s}
+.profile-edit-btn:hover{border-color:var(--acid);color:var(--acid);background:#17241e}
+.profile-edit-preview-row{display:flex;align-items:center;gap:12px;background:#0a1016;border:1px solid #24323f;border-radius:10px;padding:10px 12px}
+.profile-edit-avatar-preview{width:64px;height:64px;border-radius:12px;object-fit:cover;border:1.5px solid #c8f36b66;background:#121b24;flex-shrink:0}
+.profile-edit-avatar-preview.is-default-avatar{object-fit:contain;padding:8px}
 .profile-tabs-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:14px 0 12px}
 .profile-medals-section{background:#0b1117;border:1px solid #253442;border-radius:12px;padding:16px;margin:14px 0;display:grid;gap:14px}
 .profile-medals-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid #1d2934}
@@ -2104,17 +2110,19 @@ localStyle.textContent += `
   body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
   .wrap{padding:0 12px}
   #nav,.desk-inline{display:none!important}
-  .app-shell-inner{height:56px;padding:0 10px;gap:8px}
-  .shell-right{gap:7px;flex:1 1 auto;min-width:0}
+  .app-shell-inner{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;height:auto;padding:8px 10px;gap:8px 10px}
+  .shell-right{display:contents}
+  .brand-btn{grid-column:1;grid-row:1;margin:0;padding:2px 4px;justify-self:start}
   .brand{gap:6px;font-size:12px}
   .brand small{font-size:7.5px;margin-top:1px;letter-spacing:.7px}
   .mark{width:30px;height:28px;font-size:11px}
   .brand-logo{width:28px;height:28px}
-  .mode-switch{padding:2px;gap:2px;border-radius:8px}
-  .mode-btn{min-height:28px;padding:3px 7px;font-size:9.5px}
-  .top-actions{gap:5px}
-  .top-actions .outline{padding:6px 8px;font-size:10px;min-height:34px}
-  .player-auth-chip{max-width:112px}
+  .top-actions{grid-column:2;grid-row:1;justify-self:end;gap:5px;flex-wrap:nowrap;min-width:0;max-width:100%}
+  .top-actions .outline{padding:6px 9px;font-size:10px;min-height:34px}
+  .shell-mode-wrap{grid-column:1 / -1;grid-row:2;width:100%;min-width:0}
+  .mode-switch{width:100%;padding:3px;gap:3px;border-radius:9px}
+  .mode-btn{min-height:34px;padding:5px 8px;font-size:10.5px}
+  .player-auth-chip{max-width:136px}
   .map{height:96px}
   .draft-mode-switch{width:100%;display:grid;grid-template-columns:1fr 1fr}
   .draft-mode-btn{text-align:center;padding:8px 6px;font-size:10.5px}
@@ -2739,49 +2747,49 @@ main{position:relative}
 .ai-chat-fab svg{width:22px;height:22px;pointer-events:none;flex-shrink:0}
 .ai-fab-label{font-size:9px;font-weight:800;line-height:1;letter-spacing:.08em;color:var(--acid);pointer-events:none;font-family:Inter,system-ui,sans-serif}
 .ai-chat-panel{position:fixed;z-index:63;width:min(440px,calc(100vw - 24px));height:min(620px,calc(100dvh - 48px));background:#0e151d;border:1px solid #304150;border-radius:15px;box-shadow:0 24px 64px rgba(0,0,0,.76);display:flex;flex-direction:column;overflow:hidden}
-.ai-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;background:linear-gradient(135deg,#15212b,#0f171f);border-bottom:1px solid #263542}
-.ai-chat-head-info{min-width:0;display:grid;gap:2px}
+.ai-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;background:linear-gradient(135deg,#15212b,#0f171f);border-bottom:1px solid #263542;min-width:0;max-width:100%}
+.ai-chat-head-info{flex:1;min-width:0;display:grid;gap:2px}
 .ai-chat-head-info b{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ai-chat-head-info small{font-size:10px;color:var(--acid);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ai-chat-head-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .ai-chat-icon-btn{min-width:32px;min-height:32px;padding:0 8px;border-radius:8px;border:1px solid #2d3e4c;background:#131d26;color:#cfd9e2;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
 .ai-chat-icon-btn:hover{border-color:var(--acid);color:var(--acid)}
-.ai-chat-body{flex:1;min-height:0;display:flex;flex-direction:column}
-.ai-chat-msgs{flex:1;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
-.ai-chat-msg{max-width:90%;padding:10px 13px;border-radius:11px;font-size:12px;line-height:1.75;word-break:break-word;font-variant-numeric:tabular-nums}
+.ai-chat-body{flex:1;min-height:0;min-width:0;max-width:100%;display:flex;flex-direction:column;overflow:hidden}
+.ai-chat-msgs{flex:1;min-height:0;min-width:0;max-width:100%;overflow-y:auto;overflow-x:hidden;padding:12px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
+.ai-chat-msg{max-width:90%;padding:10px 13px;border-radius:11px;font-size:12px;line-height:1.75;word-break:break-word;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;min-width:0}
 .ai-chat-msg.user{align-self:flex-start;background:#1d2b1f;border:1px solid #c8f36b45;color:#f3f9e8;border-bottom-right-radius:3px}
 .ai-chat-msg.assistant{align-self:flex-end;background:#131d27;border:1px solid #283846;color:#e3ebf1;border-bottom-left-radius:3px}
 .ai-chat-msg.assistant strong{color:var(--acid);font-weight:800}
 .ai-chat-msg.err{align-self:stretch;max-width:100%;background:#261417;border:1px solid #7d363d;color:#ffb4b8}
-.ai-chat-empty{display:grid;gap:10px;padding:6px 2px}
-.ai-chat-empty-note{font-size:11.5px;line-height:1.7;color:#b8c7d4;background:#111a23;border:1px solid #243340;border-radius:10px;padding:10px 12px}
-.ai-chat-starters{display:grid;gap:7px}
-.ai-chat-starter{text-align:right;background:#121c25;border:1px solid #2c3c4b;color:#dce5ec;border-radius:9px;padding:9px 11px;font-size:11px;line-height:1.5;transition:border-color .15s,background .15s}
+.ai-chat-empty{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:6px 2px;min-width:0;max-width:100%}
+.ai-chat-empty-note{font-size:11.5px;line-height:1.7;color:#b8c7d4;background:#111a23;border:1px solid #243340;border-radius:10px;padding:10px 12px;min-width:0;overflow-wrap:anywhere}
+.ai-chat-starters{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;min-width:0;max-width:100%}
+.ai-chat-starter{width:100%;max-width:100%;min-width:0;text-align:right;background:#121c25;border:1px solid #2c3c4b;color:#dce5ec;border-radius:9px;padding:9px 11px;font-size:11px;line-height:1.5;white-space:normal;word-break:break-word;overflow-wrap:anywhere;transition:border-color .15s,background .15s}
 .ai-chat-starter:hover{border-color:var(--acid);background:#17252c;color:var(--acid)}
-.ai-chat-form{display:flex;align-items:flex-end;gap:8px;padding:10px 12px;border-top:1px solid #253340;background:#0b1117}
+.ai-chat-form{display:flex;align-items:flex-end;gap:8px;padding:10px 12px;border-top:1px solid #253340;background:#0b1117;min-width:0;max-width:100%}
 .ai-chat-form textarea{flex:1;min-width:0;min-height:40px;max-height:96px;resize:none;padding:9px 11px;font-size:12px;line-height:1.5;border-radius:9px}
 .ai-chat-form .btn{min-height:40px;padding:0 14px;flex-shrink:0}
-.ai-chat-login-box{padding:16px;display:grid;gap:12px;align-content:center;flex:1}
+.ai-chat-login-box{padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:center;flex:1;min-width:0;max-width:100%}
 .ai-chat-login-box h4{margin:0;font-size:14px;color:var(--ink)}
 .ai-chat-login-box p{margin:0;font-size:11px;line-height:1.65;color:var(--muted)}
-.ai-chat-scope-bar{background:#0e1620;border-bottom:1px solid #233444;padding:8px 10px;display:grid;gap:6px;flex-shrink:0}
-.ai-scope-tabs{display:flex;gap:3px;background:#090e14;padding:3px;border-radius:8px;border:1px solid #1c2b38}
-.ai-scope-tab{flex:1;min-height:27px;padding:3px 5px;font-size:10.5px;font-weight:700;border-radius:6px;border:none;background:transparent;color:#8fa5b8;cursor:pointer;text-align:center;white-space:nowrap;transition:all .14s ease}
+.ai-chat-scope-bar{background:#0e1620;border-bottom:1px solid #233444;padding:8px 10px;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;flex-shrink:0;width:100%;max-width:100%;min-width:0;overflow:hidden}
+.ai-scope-tabs{display:flex;gap:3px;background:#090e14;padding:3px;border-radius:8px;border:1px solid #1c2b38;min-width:0;max-width:100%;overflow:hidden}
+.ai-scope-tab{flex:1;min-width:0;min-height:27px;padding:3px 5px;font-size:10.5px;font-weight:700;border-radius:6px;border:none;background:transparent;color:#8fa5b8;cursor:pointer;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:all .14s ease}
 .ai-scope-tab:hover{color:var(--ink);background:#131e28}
 .ai-scope-tab.active{background:#182736;color:var(--acid);box-shadow:0 1px 3px rgba(0,0,0,.4)}
-.ai-scope-subbar{display:flex;align-items:center;gap:7px;min-height:26px}
+.ai-scope-subbar{display:flex;align-items:center;gap:7px;min-height:26px;width:100%;min-width:0;max-width:100%;overflow:hidden}
 .ai-scope-subbar.all{justify-content:center;padding:2px 0}
 .ai-scope-label{font-size:10px;color:var(--muted);white-space:nowrap;flex-shrink:0}
-.ai-scope-select{flex:1;min-width:0;min-height:27px;height:27px;padding:1px 8px;font-size:11px;border-radius:6px;background:#121c26;border:1px solid #283a4c;color:#e1ebf2;outline:none;cursor:pointer}
+.ai-scope-select{flex:1;width:100%;min-width:0;max-width:100%;min-height:27px;height:27px;padding:1px 8px;font-size:11px;border-radius:6px;background:#121c26;border:1px solid #283a4c;color:#e1ebf2;outline:none;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ai-scope-select:focus{border-color:var(--acid)}
-.ai-scope-hint{font-size:9.5px;color:#7e95a7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ai-chat-stage-indicator{display:flex;align-items:center;gap:9px;padding:9px 13px;align-self:flex-start;max-width:92%;background:#131d27;border:1px solid #28394a;border-radius:11px;border-bottom-left-radius:3px;box-shadow:0 4px 12px rgba(0,0,0,.22)}
+.ai-scope-hint{font-size:9.5px;color:#7e95a7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ai-chat-stage-indicator{display:flex;align-items:center;gap:9px;padding:9px 13px;align-self:flex-start;max-width:92%;min-width:0;background:#131d27;border:1px solid #28394a;border-radius:11px;border-bottom-left-radius:3px;box-shadow:0 4px 12px rgba(0,0,0,.22)}
 .ai-stage-spinner{width:15px;height:15px;position:relative;flex-shrink:0}
 .ai-stage-spinner svg{width:100%;height:100%;animation:aiSpin 1s linear infinite;transform-origin:center}
 .ai-stage-spinner-track{fill:none;stroke:#233545;stroke-width:2.5}
 .ai-stage-spinner-head{fill:none;stroke:var(--acid);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:20 38}
-.ai-stage-content{display:flex;align-items:center;gap:6px;min-width:0}
-.ai-stage-label{font-size:11px;color:#dbe6ef;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-stage-content{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.ai-stage-label{font-size:11px;color:#dbe6ef;font-weight:600;white-space:normal;word-break:break-word;overflow-wrap:anywhere}
 .ai-stage-dots{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}
 .ai-stage-dots .ai-chat-typing-dot{width:4.5px;height:4.5px;border-radius:50%;background:var(--acid);opacity:.4}
 @keyframes aiSpin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
@@ -2817,8 +2825,8 @@ main{position:relative}
 .acc-stat-pill b{font-size:16px;color:var(--acid);font-variant-numeric:tabular-nums}
 @media(max-width:440px){
   .brand small{display:none}
-  .mode-btn{padding:3px 6px;font-size:9px}
-  .player-auth-chip{max-width:92px}
+  .mode-btn{padding:4px 6px;font-size:10px}
+  .player-auth-chip{max-width:118px}
 }
 @media(max-width:859px){
   .entry-portal{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
@@ -3819,7 +3827,7 @@ function renderPlayers() {
     const wr = p.games ? Math.round((p.wins / p.games) * 100) : 0;
     return `<div class="mob-row-card ${isSel ? 'selected' : ''}" onclick="openPlayer('${esc(p.id)}', true)">
       <div class="mob-row-top">
-        <div class="mob-row-left"><span class="mob-rank-chip">${i + 1}</span>${playerInline(p.id, p.teamId, playerFilters.teamId || p.teamId, '', { hideOverallMedals: true })}${isMe ? '<span class="you-badge">شما</span>' : ''}</div>
+        <div class="mob-row-left"><span class="mob-rank-chip">${i + 1}</span>${playerInline(p.id, p.teamId, playerFilters.teamId || p.teamId, '')}${isMe ? '<span class="you-badge">شما</span>' : ''}</div>
         <b class="good tnum" style="font-size:15px">${p.overall === '—' ? '—' : `${p.overall}/10`}</b>
       </div>
       <div class="mob-row-meta tnum">
@@ -3840,7 +3848,7 @@ function renderPlayers() {
       </div>
     </div>
     <div style="margin-bottom:13px">${mobSecWrap('players-filters', 'فیلتر و جستجوی بازیکن‌ها', toolsHtml, { defaultOpen: Boolean(hasMatchFilter || q), badge: `${rows.length} بازیکن` })}</div>
-    <div class="table-box desk-table"><table class="dense-table"><thead><tr><th>#</th><th>بازیکن</th><th>تیم پایه</th><th>بازی</th><th>امتیاز</th><th>نرخ برد</th><th>K/D</th><th>ADR</th><th>HS%</th><th>MVP</th><th>فرم ۵ بازی اخیر</th><th>مدال‌های کلی</th></tr></thead><tbody>${rows.length ? rows.map((p, i) => { const isMe = Boolean(me && String(me.id) === String(p.id)); const wr = p.games ? Math.round((p.wins / p.games) * 100) : 0; const medalsHtml = overallBadgesHtml(p.id, 22); return `<tr class="player-row ${String(selectedPlayerId) === String(p.id) ? 'row-selected' : ''}" onclick="openPlayer('${esc(p.id)}', true)"><td class="tnum">${i + 1}</td><td>${playerInline(p.id, p.teamId, playerFilters.teamId || p.teamId, '', { hideOverallMedals: true })} ${isMe ? '<span class="you-badge">شما</span>' : ''}</td><td>${p.teamId ? teamInline(p.teamId, teamShortName(p.teamId)) : '—'}</td><td class="tnum">${p.games}</td><td class="good tnum"><b>${p.overall === '—' ? '—' : `${p.overall}/10`}</b></td><td class="tnum">${p.games ? `${wr}%` : '—'}</td><td class="tnum">${p.kd}</td><td class="tnum">${p.adrAvg}</td><td class="tnum">${p.hsPct}%</td><td class="tnum good"><b>${p.mvp}</b></td><td>${renderRecentFormBadges(p.history, true)}</td><td>${medalsHtml || '<span class="muted" style="margin:0">—</span>'}</td></tr>`; }).join('') : '<tr><td class="empty" colspan="12">بازیکنی با این فیلتر پیدا نشد.</td></tr>'}</tbody></table></div>
+    <div class="table-box desk-table"><table class="dense-table"><thead><tr><th>#</th><th>بازیکن</th><th>تیم پایه</th><th>بازی</th><th>امتیاز</th><th>نرخ برد</th><th>K/D</th><th>ADR</th><th>HS%</th><th>MVP</th><th>فرم ۵ بازی اخیر</th></tr></thead><tbody>${rows.length ? rows.map((p, i) => { const isMe = Boolean(me && String(me.id) === String(p.id)); const wr = p.games ? Math.round((p.wins / p.games) * 100) : 0; return `<tr class="player-row ${String(selectedPlayerId) === String(p.id) ? 'row-selected' : ''}" onclick="openPlayer('${esc(p.id)}', true)"><td class="tnum">${i + 1}</td><td>${playerInline(p.id, p.teamId, playerFilters.teamId || p.teamId, '')} ${isMe ? '<span class="you-badge">شما</span>' : ''}</td><td>${p.teamId ? teamInline(p.teamId, teamShortName(p.teamId)) : '—'}</td><td class="tnum">${p.games}</td><td class="good tnum"><b>${p.overall === '—' ? '—' : `${p.overall}/10`}</b></td><td class="tnum">${p.games ? `${wr}%` : '—'}</td><td class="tnum">${p.kd}</td><td class="tnum">${p.adrAvg}</td><td class="tnum">${p.hsPct}%</td><td class="tnum good"><b>${p.mvp}</b></td><td>${renderRecentFormBadges(p.history, true)}</td></tr>`; }).join('') : '<tr><td class="empty" colspan="11">بازیکنی با این فیلتر پیدا نشد.</td></tr>'}</tbody></table></div>
     ${mobPlayersCards}`;
   $('#pFilterCat').onchange = e => { playerFilters.categoryId = e.target.value; renderPlayers(); };
   $('#pFilterMap').onchange = e => { playerFilters.mapId = e.target.value; renderPlayers(); };
@@ -4108,6 +4116,7 @@ function renderPlayerProfile(scroll = false) {
           <div class="profile-hero-meta">
             ${teamBadgeHtml}
             <span class="tnum">${a.games} بازی دورهمی</span>
+            ${(isMeProfile || Boolean(adminPin)) ? `<button type="button" class="profile-edit-btn" onclick="openEditPlayerProfileModal('${esc(player.id)}')">ویرایش نام و عکس</button>` : ''}
           </div>
           <div class="profile-form-row">
             <span class="profile-form-label">فرم ۵ بازی اخیر:</span>
@@ -4179,6 +4188,175 @@ function renderPlayerProfile(scroll = false) {
   if (resetBtn) resetBtn.onclick = () => { selectedPlayerFilters = { categoryId: '', mapId: '' }; playerHistVisibleLimit = 10; renderPlayerProfile(); };
   if (typeof normalizeDigits === 'function') normalizeDigits(host);
   if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+let _profileEditImageDataUrl = '';
+function compressProfileAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) return resolve('');
+    if (!/^image\//i.test(file.type || '')) {
+      return reject(Error('لطفاً یک فایل تصویری معتبر (PNG، JPG یا WebP) انتخاب کنید.'));
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(Error('خواندن فایل تصویر ناموفق بود.'));
+    reader.onload = () => {
+      const src = typeof reader.result === 'string' ? reader.result : '';
+      if (!src) return reject(Error('خواندن فایل تصویر ناموفق بود.'));
+      const img = new Image();
+      img.onerror = () => reject(Error('فایل تصویر قابل پردازش نیست.'));
+      img.onload = () => {
+        const MAX_DIM = 512;
+        const scale = Math.min(1, MAX_DIM / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || 1) * scale));
+        const h = Math.max(1, Math.round((img.height || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(src);
+        ctx.drawImage(img, 0, 0, w, h);
+        try {
+          const webp = canvas.toDataURL('image/webp', 0.86);
+          if (webp && webp.startsWith('data:image/webp')) return resolve(webp);
+        } catch {}
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+function openEditPlayerProfileModal(playerId) {
+  const player = db.players.find(p => String(p.id) === String(playerId));
+  if (!player) return toast('اطلاعات بازیکن پیدا نشد.', true);
+  const isSelf = Boolean(playerSession.token && playerSession.player && String(playerSession.player.id) === String(player.id));
+  const isAdmin = Boolean(adminPin);
+  if (!isSelf && !isAdmin) {
+    return toast('برای ویرایش این پروفایل باید وارد حساب خود شوید.', true);
+  }
+  _profileEditImageDataUrl = '';
+  const curAvatar = player.image ? driveImgSrc(player.image) : '';
+  const fallback = DEFAULT_AVATAR_URL;
+  $('#modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()">
+    <div class="modal">
+      <h2>ویرایش پروفایل بازیکن</h2>
+      <p>نام نمایشی و تصویر آواتار «${esc(player.name)}» را به‌روزرسانی کنید.</p>
+      <form onsubmit="submitEditPlayerProfile(event, '${esc(player.id)}', ${isSelf})">
+        <div class="fields" style="grid-template-columns:1fr">
+          <div class="profile-edit-preview-row">
+            <img id="editProfileAvatarPreview" class="profile-edit-avatar-preview ${curAvatar ? '' : 'is-default-avatar'}" src="${esc(curAvatar || fallback)}" referrerpolicy="no-referrer" alt="${esc(player.name)}" onerror="this.onerror=null;this.src='${fallback}';this.classList.add('is-default-avatar')">
+            <div style="min-width:0;flex:1;display:grid;gap:6px">
+              <label for="editProfileAvatarInput" class="btn gray" style="width:fit-content;min-height:36px;display:inline-flex;align-items:center">انتخاب عکس جدید</label>
+              <input id="editProfileAvatarInput" type="file" accept="image/*" class="hidden" onchange="onPickEditProfileAvatar(this)">
+              <small class="muted" id="editProfileAvatarHint" style="margin:0">${player.image ? 'برای تغییر عکس، تصویر جدید انتخاب کنید.' : 'اختیاری — فرمت PNG، JPG یا WebP'}</small>
+            </div>
+          </div>
+          ${(isSelf && player.image) ? `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#ffb4b8"><input type="checkbox" id="editProfileRemoveImg" style="width:auto;min-height:auto" onchange="onToggleRemoveProfileAvatar(this, '${esc(curAvatar || fallback)}')"> حذف عکس فعلی و بازگشت به آواتار پیش‌فرض</label>` : ''}
+          <div class="field">
+            <label for="editProfileNameInput">نام بازیکن</label>
+            <input id="editProfileNameInput" value="${esc(player.name)}" maxlength="60" placeholder="نام نمایشی داخل سایت" required>
+          </div>
+        </div>
+        <div id="editProfileErr" class="muted" style="color:#ff9da1;margin-top:8px;min-height:16px"></div>
+        <div class="actions">
+          <button type="submit" class="btn" id="editProfileSaveBtn">ذخیرهٔ تغییرات</button>
+          <button type="button" class="btn gray" onclick="closeModal()">انصراف</button>
+        </div>
+      </form>
+    </div>
+  </div>`;
+  $('#editProfileNameInput')?.focus();
+}
+async function onPickEditProfileAvatar(inputEl) {
+  const file = inputEl?.files?.[0];
+  const errEl = $('#editProfileErr');
+  const hintEl = $('#editProfileAvatarHint');
+  const previewEl = $('#editProfileAvatarPreview');
+  const rmChk = $('#editProfileRemoveImg');
+  if (!file) return;
+  if (errEl) errEl.textContent = '';
+  try {
+    const compressed = await compressProfileAvatarFile(file);
+    _profileEditImageDataUrl = compressed;
+    if (previewEl) {
+      previewEl.src = compressed;
+      previewEl.classList.remove('is-default-avatar');
+    }
+    if (rmChk) rmChk.checked = false;
+    if (hintEl) hintEl.textContent = `آمادهٔ ذخیره: ${file.name}`;
+  } catch (err) {
+    _profileEditImageDataUrl = '';
+    if (errEl) errEl.textContent = err?.message || 'پردازش تصویر ناموفق بود.';
+  }
+}
+function onToggleRemoveProfileAvatar(chk, curAvatar) {
+  const previewEl = $('#editProfileAvatarPreview');
+  const hintEl = $('#editProfileAvatarHint');
+  if (chk?.checked) {
+    _profileEditImageDataUrl = '';
+    if (previewEl) {
+      previewEl.src = DEFAULT_AVATAR_URL;
+      previewEl.classList.add('is-default-avatar');
+    }
+    if (hintEl) hintEl.textContent = 'پس از ذخیره، آواتار پیش‌فرض نمایش داده می‌شود.';
+  } else if (previewEl) {
+    previewEl.src = curAvatar || DEFAULT_AVATAR_URL;
+    if (curAvatar && curAvatar !== DEFAULT_AVATAR_URL) previewEl.classList.remove('is-default-avatar');
+  }
+}
+async function submitEditPlayerProfile(event, playerId, isSelf) {
+  if (event) event.preventDefault();
+  const name = ($('#editProfileNameInput')?.value || '').trim();
+  const removeImage = Boolean($('#editProfileRemoveImg')?.checked);
+  const errEl = $('#editProfileErr');
+  const btn = $('#editProfileSaveBtn');
+  if (!name || name.length < 2) {
+    if (errEl) errEl.textContent = 'نام بازیکن باید حداقل ۲ کاراکتر باشد.';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  if (errEl) errEl.textContent = '';
+  try {
+    if (isSelf && playerSession.token) {
+      const res = await rpc('playerUpdateProfile', {
+        name,
+        image: removeImage ? '' : _profileEditImageDataUrl,
+        removeImage,
+      });
+      if (res?.data) db = withMapAssets(res.data);
+      if (res?.player) playerSession.player = { ...playerSession.player, ...res.player };
+    } else if (adminPin) {
+      const existing = db.players.find(p => String(p.id) === String(playerId));
+      db = withMapAssets(await rpc('adminSave', {
+        pin: adminPin,
+        type: 'players',
+        item: {
+          id: playerId,
+          name,
+          teamId: existing?.teamId || '',
+          image: _profileEditImageDataUrl || '',
+        },
+      }));
+      if (playerSession.player && String(playerSession.player.id) === String(playerId)) {
+        const updated = db.players.find(p => String(p.id) === String(playerId));
+        if (updated) playerSession.player = { ...playerSession.player, name: updated.name, image: updated.image };
+      }
+    } else {
+      throw Error('برای ذخیره تغییرات ابتدا وارد حساب خود شوید.');
+    }
+    _profileEditImageDataUrl = '';
+    closeModal();
+    renderPlayerAuthSlot();
+    renderWorkspaceModeBar();
+    renderPlayers();
+    renderPlayerProfile();
+    if (typeof renderAiChatWidget === 'function' && aiChatOpen) renderAiChatWidget();
+    toast('نام و عکس پروفایل با موفقیت به‌روزرسانی شد.');
+  } catch (err) {
+    if (errEl) errEl.textContent = err?.message || 'ذخیره تغییرات پروفایل ناموفق بود.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function openTeamMapMatches(mapIdOrName) {
@@ -7963,8 +8141,80 @@ async function fetchPersonalDemoManifest(jobId) {
   return parsed;
 }
 
-async function fetchPersonalDemoFileBlob(jobId, kind) {
+async function fetchPersonalDemoFileChunked(jobId, kind, totalSizeHint = 0, onProgress = null) {
+  const CHUNK_BYTES = 4 * 1024 * 1024;
+  const MAX_RETRIES = 3;
+  const parts = [];
+  let offset = 0;
+  let totalSize = Number(totalSizeHint || 0);
+
+  while (true) {
+    let chunkBuf = null;
+    let headerTotal = 0;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        const res = await fetch(
+          `/api/demo/files/${encodeURIComponent(jobId)}/${encodeURIComponent(kind)}?offset=${offset}&length=${CHUNK_BYTES}`,
+          {
+            method: 'GET',
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { Authorization: `Bearer ${playerSession.token}` },
+          }
+        );
+        if (res.status === 401 && typeof clearPlayerSession === 'function') {
+          clearPlayerSession(false);
+          throw Error('نشست کاربری منقضی شده است؛ لطفاً دوباره وارد حساب خود شوید.');
+        }
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          let errJson = null;
+          try { errJson = errText ? JSON.parse(errText) : null; } catch {}
+          const msg = errJson?.error || `خطا در دانلود بخش فایل ${kind} از سرور (کد ${res.status})`;
+          if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+            const fatal = Error(msg);
+            fatal.noRetry = true;
+            throw fatal;
+          }
+          throw Error(msg);
+        }
+        headerTotal = Number(res.headers.get('X-Total-Size') || 0);
+        chunkBuf = await res.arrayBuffer();
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (err?.noRetry || attempt === MAX_RETRIES) throw err;
+        await new Promise((r) => setTimeout(r, 400 * attempt));
+      }
+    }
+    if (headerTotal > 0) totalSize = headerTotal;
+    if (!chunkBuf || chunkBuf.byteLength === 0) break;
+    parts.push(chunkBuf);
+    offset += chunkBuf.byteLength;
+    if (onProgress && totalSize > 0) {
+      onProgress(Math.min(100, Math.round((offset / totalSize) * 100)));
+    }
+    if (totalSize > 0 && offset >= totalSize) break;
+    if (totalSize === 0 && chunkBuf.byteLength < CHUNK_BYTES) break;
+  }
+
+  return {
+    blob: new Blob(parts, { type: 'application/json' }),
+    contentType: 'application/json',
+  };
+}
+
+async function fetchPersonalDemoFileBlob(jobId, kind, opts = {}) {
   if (!playerSession.token) throw Error('برای دریافت فایل دمو ابتدا وارد حساب بازیکن شوید.');
+  const sizeBytes = Number(opts?.sizeBytes || 0);
+  const onProgress = typeof opts?.onProgress === 'function' ? opts.onProgress : null;
+  const CHUNK_THRESHOLD = 2 * 1024 * 1024;
+
+  if (sizeBytes > CHUNK_THRESHOLD) {
+    return fetchPersonalDemoFileChunked(jobId, kind, sizeBytes, onProgress);
+  }
+
   const res = await fetch(`/api/demo/files/${encodeURIComponent(jobId)}/${encodeURIComponent(kind)}`, {
     method: 'GET',
     cache: 'no-store',
@@ -7978,8 +8228,12 @@ async function fetchPersonalDemoFileBlob(jobId, kind) {
     const errText = await res.text().catch(() => '');
     let errJson = null;
     try { errJson = errText ? JSON.parse(errText) : null; } catch {}
+    if (!errJson?.error && (res.status === 500 || res.status === 413 || res.status === 502 || res.status === 504)) {
+      return fetchPersonalDemoFileChunked(jobId, kind, sizeBytes, onProgress);
+    }
     throw Error(errJson?.error || `خطا در دانلود فایل ${kind} از سرور (کد ${res.status})`);
   }
+  if (onProgress) onProgress(100);
   return {
     blob: await res.blob(),
     contentType: res.headers.get('Content-Type') || 'application/json',
@@ -9921,19 +10175,19 @@ function renderAiChatWidget() {
         const allM = Array.isArray(db.matches) ? db.matches : [];
         return [...allM].reverse().map((m, revIdx) => {
           const matchNo = allM.length - revIdx;
-          const map = String(m.mapName || '').trim().slice(0, 30) || 'Unknown';
+          const map = String(m.mapName || '').trim().slice(0, 22) || 'Unknown';
           const score = `${Number(m.score1 || 0)}:${Number(m.score2 || 0)}`;
-          const t1 = m.team1Id ? teamName(m.team1Id) : (m.team1Name || 'تیم اول');
-          const t2 = m.team2Id ? teamName(m.team2Id) : (m.team2Name || 'تیم دوم');
+          const t1 = m.team1Id ? teamShortName(m.team1Id) : String(m.team1Name || 'تیم ۱').slice(0, 12);
+          const t2 = m.team2Id ? teamShortName(m.team2Id) : String(m.team2Name || 'تیم ۲').slice(0, 12);
           const hasDemo = Boolean(demoArchiveForMatch(m.id));
-          const label = `بازی #${matchNo}: ${map} (${score}) - ${t1} vs ${t2}${hasDemo ? ' [دارای دمو]' : ''}`;
+          const label = `#${matchNo} ${map} (${score}) · ${t1} vs ${t2}${hasDemo ? ' · دمو' : ''}`;
           const sel = String(m.id) === String(aiChatScopeMatchId) ? 'selected' : '';
           return `<option value="${esc(m.id)}" ${sel}>${esc(label)}</option>`;
         }).join('');
       };
       const renderPersonalOpts = () => pInfo.personalMatches.map(pm => {
         const hasDemo = Boolean(pm.demoArchive?.overviewFileId);
-        const label = `${pm.mapName} (${pm.team1Score}:${pm.team2Score} ${pm.result === 'W' ? 'برد' : pm.result === 'L' ? 'باخت' : 'مساوی'}) · ${personalModeLabel(pm.mode)}${hasDemo ? ' [دمو JSON]' : ''}`;
+        const label = `${pm.mapName} (${pm.team1Score}:${pm.team2Score} ${pm.result === 'W' ? 'برد' : pm.result === 'L' ? 'باخت' : 'مساوی'}) · ${personalModeLabel(pm.mode)}${hasDemo ? ' · دمو' : ''}`;
         const sel = String(pm.id) === String(aiChatScopeMatchId) ? 'selected' : '';
         return `<option value="${esc(pm.id)}" ${sel}>${esc(label)}</option>`;
       }).join('');
@@ -10822,8 +11076,21 @@ const personalDrive = (() => {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       const basePct = 15 + Math.round((i / files.length) * 80);
-      if (onProgress) onProgress({ step: 'upload', pct: basePct, detail: `در حال انتقال ${f.fileName} به گوگل درایو...` });
-      const downloaded = await fetchPersonalDemoFileBlob(jobId, f.kind);
+      const span = Math.round(80 / files.length);
+      if (onProgress) onProgress({ step: 'upload', pct: basePct, detail: `در حال دریافت ${f.fileName} از سرور...` });
+      const downloaded = await fetchPersonalDemoFileBlob(jobId, f.kind, {
+        sizeBytes: f.sizeBytes || 0,
+        onProgress: (p) => {
+          if (onProgress) {
+            onProgress({
+              step: 'upload',
+              pct: basePct + Math.round((p / 100) * Math.round(span * 0.45)),
+              detail: `دریافت ${f.fileName}: ${p}%`,
+            });
+          }
+        },
+      });
+      const uploadBasePct = basePct + Math.round(span * 0.45);
       const uploaded = await driveSmartUpload({
         metadata: {
           name: f.fileName,
@@ -10834,8 +11101,11 @@ const personalDrive = (() => {
         contentType: 'application/json',
         onProgress: (p) => {
           if (onProgress) {
-            const span = Math.round(80 / files.length);
-            onProgress({ step: 'upload', pct: basePct + Math.round((p / 100) * span), detail: `آپلود ${f.fileName}: ${p}%` });
+            onProgress({
+              step: 'upload',
+              pct: uploadBasePct + Math.round((p / 100) * Math.round(span * 0.55)),
+              detail: `آپلود ${f.fileName}: ${p}%`,
+            });
           }
         },
       });
