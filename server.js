@@ -8420,15 +8420,15 @@ app.get('/api/demo/files/:jobId/:kind', async (req, res, next) => {
   }
 });
 
-async function streamLocalFileToDrive(driveToken, { filePath, fileName, parentId }) {
+async function streamLocalFileToDrive(driveToken, { filePath, fileName, parentId, onBytes = null }) {
+  const CHUNK_SIZE = 8 * 1024 * 1024; // Exact multiple of 256 KiB required by Google Drive resumable API
   const stat = await fs.promises.stat(filePath);
   const totalSize = stat.size;
-  const metadataObj = {
+  const metadata = JSON.stringify({
     name: fileName,
     parents: [parentId],
     mimeType: 'application/json',
-  };
-  const metadata = JSON.stringify(metadataObj);
+  });
 
   const parseDriveErr = async (res, fallbackPrefix) => {
     const errText = await res.text().catch(() => '');
@@ -8462,9 +8462,12 @@ async function streamLocalFileToDrive(driveToken, { filePath, fileName, parentId
       }
     );
     if (!res.ok) throw await parseDriveErr(res, 'خطا در آپلود فایل');
+    if (onBytes) onBytes(totalSize);
     return res.json();
   }
 
+  // Initiate Google Drive resumable upload session
+  let uploadUrl = '';
   for (let attempt = 1; attempt <= 2; attempt++) {
     const initRes = await fetch(
       `${DRIVE_UPLOAD_URL}?uploadType=resumable&fields=id,name,webViewLink&supportsAllDrives=true`,
@@ -8487,44 +8490,77 @@ async function streamLocalFileToDrive(driveToken, { filePath, fileName, parentId
       }
       throw err;
     }
-    const uploadUrl = initRes.headers.get('location');
-    if (!uploadUrl) {
-      throw createError(`آدرس آپلود گوگل درایو برای ${fileName} دریافت نشد.`, 500);
-    }
-
-    const fileStream = fs.createReadStream(filePath, { highWaterMark: 1024 * 1024 });
-    const webStream = Readable.toWeb(fileStream);
-    let putRes;
-    try {
-      putRes = await fetch(uploadUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': String(totalSize),
-        },
-        body: webStream,
-        duplex: 'half',
-      });
-    } catch (netErr) {
-      fileStream.destroy();
-      if (attempt === 1) {
-        await new Promise((r) => setTimeout(r, 500));
-        continue;
-      }
-      throw createError(`خطای شبکه در انتقال مستقیم ${fileName} به گوگل درایو: ${netErr?.message || netErr}`, 502);
-    }
-
-    if (!putRes.ok) {
-      const err = await parseDriveErr(putRes, 'خطا در ذخیره فایل');
-      if (attempt === 1 && putRes.status >= 500) {
-        await new Promise((r) => setTimeout(r, 500));
-        continue;
-      }
-      throw err;
-    }
-    return putRes.json();
+    uploadUrl = initRes.headers.get('location') || '';
+    break;
   }
-  throw createError(`انتقال مستقیم فایل ${fileName} به گوگل درایو ناموفق بود.`, 502);
+  if (!uploadUrl) {
+    throw createError(`آدرس آپلود گوگل درایو برای ${fileName} دریافت نشد.`, 500);
+  }
+
+  // Upload in exact 8 MB Buffer chunks with Content-Range (avoids duplex:'half' / Readable.toWeb issues)
+  const fh = await fs.promises.open(filePath, 'r');
+  try {
+    let offset = 0;
+    const chunkBuf = Buffer.allocUnsafe(CHUNK_SIZE);
+    while (offset < totalSize) {
+      const len = Math.min(CHUNK_SIZE, totalSize - offset);
+      const { bytesRead } = await fh.read(chunkBuf, 0, len, offset);
+      if (bytesRead <= 0) {
+        throw createError(`خواندن فایل ${fileName} از دیسک سرور ناقص ماند.`, 500);
+      }
+      const slice = bytesRead === chunkBuf.length ? chunkBuf : chunkBuf.subarray(0, bytesRead);
+      const end = offset + bytesRead - 1;
+      const contentRange = `bytes ${offset}-${end}/${totalSize}`;
+
+      let chunkDone = false;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        let putRes;
+        try {
+          putRes = await fetch(uploadUrl, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Length': String(bytesRead),
+              'Content-Range': contentRange,
+            },
+            body: slice,
+          });
+        } catch (netErr) {
+          if (attempt === 3) {
+            throw createError(`خطای شبکه در انتقال مستقیم ${fileName} به گوگل درایو: ${netErr?.message || netErr}`, 502);
+          }
+          await new Promise((r) => setTimeout(r, 450 * attempt));
+          continue;
+        }
+
+        if (putRes.status === 200 || putRes.status === 201) {
+          const json = await putRes.json();
+          if (onBytes) onBytes(totalSize);
+          return json;
+        }
+        if (putRes.status === 308) {
+          const rangeHeader = String(putRes.headers.get('range') || '');
+          const m = rangeHeader.match(/bytes=0-(\d+)/i);
+          offset = m ? Number(m[1]) + 1 : end + 1;
+          if (onBytes) onBytes(Math.min(offset, totalSize));
+          chunkDone = true;
+          break;
+        }
+        const err = await parseDriveErr(putRes, 'خطا در ذخیره فایل');
+        if (attempt < 3 && (putRes.status >= 500 || putRes.status === 429)) {
+          await new Promise((r) => setTimeout(r, 500 * attempt));
+          continue;
+        }
+        throw err;
+      }
+      if (!chunkDone) {
+        throw createError(`آپلود قطعه‌ای فایل ${fileName} در گوگل درایو متوقف شد.`, 502);
+      }
+    }
+  } finally {
+    await fh.close().catch(() => {});
+  }
+  throw createError(`انتقال مستقیم فایل ${fileName} به گوگل درایو ناقص ماند.`, 502);
 }
 
 app.post('/api/demo/upload-to-drive', async (req, res, next) => {
@@ -8580,27 +8616,89 @@ app.post('/api/demo/upload-to-drive', async (req, res, next) => {
     const primaryFileName = path.basename(primaryPath);
     const secondaryFileName = path.basename(secondaryPath);
     const reportFileName = path.basename(reportPath);
+    const totalBytes = Math.max(1, stPrimary.size + stSecondary.size + stReport.size);
+    const progressByFile = { primary: 0, secondary: 0, report: 0 };
+
+    // Stream NDJSON progress events so the client sees live server->Drive transfer
+    // and proxy idle timeouts never interrupt large demo uploads.
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+    const writeEvent = (obj) => {
+      if (!res.writableEnded) res.write(`${JSON.stringify(obj)}\n`);
+    };
 
     const startedAt = Date.now();
-    const [uploadedPrimary, uploadedSecondary, uploadedReport] = await Promise.all([
-      streamLocalFileToDrive(driveToken, { filePath: primaryPath, fileName: primaryFileName, parentId: folderId }),
-      streamLocalFileToDrive(driveToken, { filePath: secondaryPath, fileName: secondaryFileName, parentId: folderId }),
-      streamLocalFileToDrive(driveToken, { filePath: reportPath, fileName: reportFileName, parentId: folderId }),
-    ]);
+    const emitTransferProgress = () => {
+      const done = progressByFile.primary + progressByFile.secondary + progressByFile.report;
+      const pct = Math.min(96, Math.max(18, 18 + Math.round((done / totalBytes) * 78)));
+      writeEvent({
+        type: 'progress',
+        pct,
+        uploadedBytes: done,
+        totalBytes,
+        detail: `انتقال مستقیم سرور به گوگل درایو (بدون مصرف نت شما): ${(done / 1048576).toFixed(1)} از ${(totalBytes / 1048576).toFixed(1)} MB`,
+      });
+    };
 
-    res.json({
-      ok: true,
-      folderId,
-      folderName: folderName || job.defaultFolderName || job.preview?.defaultFolderName || 'CS2 Match',
-      overviewFileId: uploadedPrimary.id || '',
-      overviewFileName: uploadedPrimary.name || primaryFileName,
-      deepFileId: uploadedSecondary.id || '',
-      deepFileName: uploadedSecondary.name || secondaryFileName,
-      reportFileId: uploadedReport.id || '',
-      contractFormat: primaryFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
-      totalBytes: stPrimary.size + stSecondary.size + stReport.size,
-      elapsedMs: Date.now() - startedAt,
+    writeEvent({
+      type: 'progress',
+      pct: 18,
+      uploadedBytes: 0,
+      totalBytes,
+      detail: `شروع انتقال مستقیم ۳ فایل دمو (${(totalBytes / 1048576).toFixed(1)} MB) از سرور به گوگل درایو...`,
     });
+
+    try {
+      const [uploadedPrimary, uploadedSecondary, uploadedReport] = await Promise.all([
+        streamLocalFileToDrive(driveToken, {
+          filePath: primaryPath,
+          fileName: primaryFileName,
+          parentId: folderId,
+          onBytes: (b) => { progressByFile.primary = b; emitTransferProgress(); },
+        }),
+        streamLocalFileToDrive(driveToken, {
+          filePath: secondaryPath,
+          fileName: secondaryFileName,
+          parentId: folderId,
+          onBytes: (b) => { progressByFile.secondary = b; emitTransferProgress(); },
+        }),
+        streamLocalFileToDrive(driveToken, {
+          filePath: reportPath,
+          fileName: reportFileName,
+          parentId: folderId,
+          onBytes: (b) => { progressByFile.report = b; emitTransferProgress(); },
+        }),
+      ]);
+
+      writeEvent({
+        type: 'done',
+        ok: true,
+        folderId,
+        folderName: folderName || job.defaultFolderName || job.preview?.defaultFolderName || 'CS2 Match',
+        overviewFileId: uploadedPrimary.id || '',
+        overviewFileName: uploadedPrimary.name || primaryFileName,
+        deepFileId: uploadedSecondary.id || '',
+        deepFileName: uploadedSecondary.name || secondaryFileName,
+        reportFileId: uploadedReport.id || '',
+        contractFormat: primaryFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
+        totalBytes,
+        elapsedMs: Date.now() - startedAt,
+      });
+      res.end();
+    } catch (uploadErr) {
+      console.error('[DirectDriveUpload] Failed:', uploadErr?.status || uploadErr?.statusCode || 500, uploadErr?.code || '', uploadErr?.message || uploadErr);
+      writeEvent({
+        type: 'error',
+        status: Number(uploadErr?.status || uploadErr?.statusCode || 502),
+        code: uploadErr?.code || '',
+        error: uploadErr?.message || 'انتقال مستقیم فایل‌های دمو به گوگل درایو ناموفق بود.',
+      });
+      res.end();
+    }
   } catch (err) {
     next(err);
   }

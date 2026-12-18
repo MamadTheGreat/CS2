@@ -11062,144 +11062,122 @@ const personalDrive = (() => {
     if (onProgress) onProgress({ step: 'folder', pct: 10, detail: 'در حال ساخت پوشه مسابقه داخل CS2 Data...' });
     const folder = await createMatchSubfolder(folderName || manifest.defaultFolderName || 'CS2 Match');
 
-    // Fast path: stream all 3 generated JSON files directly from server disk to Google Drive
-    // over datacenter bandwidth (0 MB downloaded to or re-uploaded from the user's device).
+    // Direct server->Drive upload only (zero bytes downloaded to or re-uploaded from the user's device).
+    // Never silently fall back to browser download/upload, which consumes 2x file size of user bandwidth.
     const totalMb = (files.reduce((s, f) => s + (Number(f?.sizeBytes) || 0), 0) / (1024 * 1024)).toFixed(1);
-    let directFailedTransient = false;
     for (let attempt = 1; attempt <= 2; attempt++) {
       if (onProgress) {
         onProgress({
           step: 'upload',
-          pct: attempt === 1 ? 28 : 42,
+          pct: attempt === 1 ? 16 : 20,
           detail: `انتقال مستقیم ۳ فایل دمو (${totalMb} MB) از سرور به گوگل درایو...`,
         });
       }
-      try {
-        const directRes = await fetch('/api/demo/upload-to-drive', {
-          method: 'POST',
-          cache: 'no-store',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${playerSession.token}`,
-            'X-Drive-Access-Token': driveToken,
-          },
-          body: JSON.stringify({
-            jobId,
-            folderId: folder.id,
-            folderName: folder.name,
-          }),
-        });
+      const directRes = await fetch('/api/demo/upload-to-drive', {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${playerSession.token}`,
+          'X-Drive-Access-Token': driveToken,
+        },
+        body: JSON.stringify({
+          jobId,
+          folderId: folder.id,
+          folderName: folder.name,
+        }),
+      });
+
+      const contentType = String(directRes.headers.get('Content-Type') || '').toLowerCase();
+      let donePayload = null;
+      let streamErr = null;
+
+      if (directRes.ok && contentType.includes('application/x-ndjson') && directRes.body) {
+        const reader = directRes.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let lineBuf = '';
+        const handleLine = (raw) => {
+          const line = raw.trim();
+          if (!line) return;
+          let ev = null;
+          try { ev = JSON.parse(line); } catch { return; }
+          if (ev.type === 'progress' && onProgress) {
+            onProgress({
+              step: 'upload',
+              pct: Math.max(16, Math.min(97, Math.round(Number(ev.pct) || 18))),
+              detail: String(ev.detail || 'در حال انتقال مستقیم از سرور به گوگل درایو...'),
+            });
+          } else if (ev.type === 'done' && ev.ok) {
+            donePayload = ev;
+          } else if (ev.type === 'error') {
+            streamErr = ev;
+          }
+        };
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          lineBuf += decoder.decode(value, { stream: true });
+          const lines = lineBuf.split('\n');
+          lineBuf = lines.pop() ?? '';
+          for (const l of lines) handleLine(l);
+        }
+        lineBuf += decoder.decode();
+        if (lineBuf.trim()) handleLine(lineBuf);
+      } else {
         const directJson = await directRes.json().catch(() => null);
-        if (directRes.ok && directJson?.ok && directJson.overviewFileId && directJson.deepFileId) {
-          const secs = directJson.elapsedMs ? ` در ${(directJson.elapsedMs / 1000).toFixed(1)} ثانیه` : '';
-          if (onProgress) onProgress({ step: 'done', pct: 98, detail: `آرشیو دمو مستقیم در CS2 Data ذخیره شد${secs}.` });
-          return {
-            folderId: directJson.folderId || folder.id,
-            folderName: directJson.folderName || folder.name,
-            overviewFileId: directJson.overviewFileId,
-            overviewFileName: directJson.overviewFileName || '',
-            deepFileId: directJson.deepFileId,
-            deepFileName: directJson.deepFileName || '',
-            reportFileId: directJson.reportFileId || '',
-            contractFormat: directJson.contractFormat || manifest.contractFormat || 'cs2-ai-v1',
+        if (directRes.ok && directJson?.ok) {
+          donePayload = directJson;
+        } else {
+          streamErr = {
+            status: directRes.status,
+            code: directJson?.code || '',
+            error: directJson?.error || `خطا در انتقال مستقیم سرور به گوگل درایو (کد ${directRes.status})`,
           };
         }
-        if (directRes.status === 401) {
-          if (attempt === 1) {
-            const authSt = typeof window.getPersonalDriveAuthState === 'function' ? window.getPersonalDriveAuthState() : null;
-            if (authSt?.hasSignedInUser && typeof window.tryRefreshPersonalDriveTokenSilent === 'function') {
-              await window.tryRefreshPersonalDriveTokenSilent(authSt.email || '').catch(() => false);
-              const refreshed = window.getGoogleDriveAccessToken?.() || '';
-              if (refreshed) {
-                driveToken = refreshed;
-                continue;
-              }
+      }
+
+      if (donePayload && donePayload.overviewFileId && donePayload.deepFileId) {
+        const secs = donePayload.elapsedMs ? ` در ${(donePayload.elapsedMs / 1000).toFixed(1)} ثانیه` : '';
+        if (onProgress) onProgress({ step: 'done', pct: 98, detail: `آرشیو دمو مستقیم از سرور به CS2 Data منتقل شد${secs}.` });
+        return {
+          folderId: donePayload.folderId || folder.id,
+          folderName: donePayload.folderName || folder.name,
+          overviewFileId: donePayload.overviewFileId,
+          overviewFileName: donePayload.overviewFileName || '',
+          deepFileId: donePayload.deepFileId,
+          deepFileName: donePayload.deepFileName || '',
+          reportFileId: donePayload.reportFileId || '',
+          contractFormat: donePayload.contractFormat || manifest.contractFormat || 'cs2-ai-v1',
+        };
+      }
+
+      const errStatus = Number(streamErr?.status || directRes.status || 500);
+      const errCode = String(streamErr?.code || '');
+      const errMsg = String(streamErr?.error || `انتقال مستقیم سرور به گوگل درایو ناموفق بود (کد ${errStatus}).`);
+
+      if (errStatus === 401) {
+        if (attempt === 1) {
+          const authSt = typeof window.getPersonalDriveAuthState === 'function' ? window.getPersonalDriveAuthState() : null;
+          if (authSt?.hasSignedInUser && typeof window.tryRefreshPersonalDriveTokenSilent === 'function') {
+            await window.tryRefreshPersonalDriveTokenSilent(authSt.email || '').catch(() => false);
+            const refreshed = window.getGoogleDriveAccessToken?.() || '';
+            if (refreshed) {
+              driveToken = refreshed;
+              continue;
             }
           }
-          if (typeof clearPlayerSession === 'function' && directJson?.code !== 'DRIVE_TOKEN_EXPIRED') {
-            clearPlayerSession(false);
-          }
-          throw Error(directJson?.error || 'نشست یا دسترسی گوگل درایو منقضی شده است؛ لطفاً دوباره متصل شوید.');
         }
-        if (directRes.status === 400 || directRes.status === 403 || directRes.status === 404) {
-          throw Error(directJson?.error || `خطا در انتقال مستقیم دمو به گوگل درایو (کد ${directRes.status})`);
+        if (typeof clearPlayerSession === 'function' && errCode !== 'DRIVE_TOKEN_EXPIRED') {
+          clearPlayerSession(false);
         }
-        directFailedTransient = true;
-        break;
-      } catch (directErr) {
-        if (directErr?.message && /نامعتبر|یافت نشد|منقضی|مجاز نیست|quota|storage/i.test(directErr.message)) {
-          throw directErr;
-        }
-        directFailedTransient = true;
-        break;
+        throw Error(errMsg);
       }
+
+      throw Error(errMsg);
     }
 
-    if (!directFailedTransient) {
-      throw Error('انتقال فایل‌های دمو به گوگل درایو انجام نشد.');
-    }
-
-    // Fallback path: chunked download + browser resumable upload (only if direct server->Drive failed transiently).
-    const result = {
-      folderId: folder.id,
-      folderName: folder.name,
-      overviewFileId: '',
-      overviewFileName: '',
-      deepFileId: '',
-      deepFileName: '',
-      reportFileId: '',
-      contractFormat: manifest.contractFormat || 'cs2-ai-v1',
-    };
-
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      const basePct = 15 + Math.round((i / files.length) * 80);
-      const span = Math.round(80 / files.length);
-      if (onProgress) onProgress({ step: 'upload', pct: basePct, detail: `در حال دریافت ${f.fileName} از سرور...` });
-      const downloaded = await fetchPersonalDemoFileBlob(jobId, f.kind, {
-        sizeBytes: f.sizeBytes || 0,
-        onProgress: (p) => {
-          if (onProgress) {
-            onProgress({
-              step: 'upload',
-              pct: basePct + Math.round((p / 100) * Math.round(span * 0.45)),
-              detail: `دریافت ${f.fileName}: ${p}%`,
-            });
-          }
-        },
-      });
-      const uploadBasePct = basePct + Math.round(span * 0.45);
-      const uploaded = await driveSmartUpload({
-        metadata: {
-          name: f.fileName,
-          mimeType: 'application/json',
-          parents: [folder.id],
-        },
-        blobOrText: downloaded.blob,
-        contentType: 'application/json',
-        onProgress: (p) => {
-          if (onProgress) {
-            onProgress({
-              step: 'upload',
-              pct: uploadBasePct + Math.round((p / 100) * Math.round(span * 0.55)),
-              detail: `آپلود ${f.fileName}: ${p}%`,
-            });
-          }
-        },
-      });
-      if (f.kind === 'primary') {
-        result.overviewFileId = uploaded.id;
-        result.overviewFileName = uploaded.name || f.fileName;
-      } else if (f.kind === 'secondary') {
-        result.deepFileId = uploaded.id;
-        result.deepFileName = uploaded.name || f.fileName;
-      } else if (f.kind === 'report') {
-        result.reportFileId = uploaded.id;
-      }
-    }
-    if (onProgress) onProgress({ step: 'done', pct: 98, detail: 'آرشیو دمو در CS2 Data ذخیره شد.' });
-    return result;
+    throw Error('انتقال مستقیم فایل‌های دمو به گوگل درایو انجام نشد.');
   }
 
   function computePersonalSummary(matchesInput = null) {
