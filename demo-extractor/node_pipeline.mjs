@@ -38,13 +38,6 @@ function sideFromTeamNum(teamNumOrSide) {
     if (teamNumOrSide === 3) return 'CT';
     if (teamNumOrSide === 2) return 'T';
     return null;
-    // Attach aggregated round_economy rows when current_equip_value was sampled
-    for (const r of rounds) {
-      const eCur = roundEconStartSum.get(r.round_num);
-      if (eCur && eCur.seen) {
-        r._econ_by_side = { CT: eCur.CT, T: eCur.T };
-      }
-    }
   }
   const s = String(teamNumOrSide).trim().toLowerCase().replace(/[_ ]+/g, '-');
   if (s === '3' || s === 'ct' || s === 'counter-terrorist' || s === 'counterterrorist' || s === 'counter-terrorists') {
@@ -151,20 +144,8 @@ async function runCliDecompressToFile(bin, args, dstDemPath, totalSize, label) {
 
 async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
   const cpuCount = Math.max(1, (await import('node:os')).default.cpus()?.length || 1);
-
-  // 1) Fastest option if installed on host: pure native multi-threaded C bzip2 tools
-  if (hasBin('lbzip2')) {
-    if (await runCliDecompressToFile('lbzip2', ['-d', '-c', '-n', String(cpuCount), srcPath], dstDemPath, totalSize, 'استخراج فوق‌سریع موازی با lbzip2')) {
-      return true;
-    }
-  }
-  if (hasBin('pbzip2')) {
-    if (await runCliDecompressToFile('pbzip2', ['-d', '-c', `-p${cpuCount}`, srcPath], dstDemPath, totalSize, 'استخراج فوق‌سریع موازی با pbzip2')) {
-      return true;
-    }
-  }
-
   const scriptDir = path.dirname(new URL(import.meta.url).pathname);
+
   const runProgressBinary = async (bin, args) => {
     const ok = await new Promise((resolve) => {
       let child;
@@ -198,7 +179,27 @@ async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
     return false;
   };
 
-  // 1b) Built-in native multi-core C libbz2 extractor (zero Python/BigInt/GIL overhead)
+  // 1) Fastest engine: vendored mxmlnkn/librapidarchive (ibzip2) — runtime SIMD + LUT Huffman + multi-core (~2.6x-3.5x faster than lbzip2)
+  const ibzip2Fast = path.join(scriptDir, 'ibzip2_fast');
+  if (fs.existsSync(ibzip2Fast)) {
+    if (await runProgressBinary(ibzip2Fast, [srcPath, dstDemPath])) {
+      return true;
+    }
+  }
+
+  // 1b) Host multi-threaded C bzip2 CLI fallbacks if installed
+  if (hasBin('lbzip2')) {
+    if (await runCliDecompressToFile('lbzip2', ['-d', '-c', '-n', String(cpuCount), srcPath], dstDemPath, totalSize, 'استخراج فوق‌سریع موازی با lbzip2')) {
+      return true;
+    }
+  }
+  if (hasBin('pbzip2')) {
+    if (await runCliDecompressToFile('pbzip2', ['-d', '-c', `-p${cpuCount}`, srcPath], dstDemPath, totalSize, 'استخراج فوق‌سریع موازی با pbzip2')) {
+      return true;
+    }
+  }
+
+  // 1c) Built-in native multi-core C libbz2 extractor (zero Python/BigInt/GIL overhead)
   const nativeFastBz2 = path.join(scriptDir, 'fast_bz2_native');
   if (fs.existsSync(nativeFastBz2)) {
     if (await runProgressBinary(nativeFastBz2, [srcPath, dstDemPath])) {
@@ -565,14 +566,24 @@ function computeDemoDossierAndRaw(demPath) {
       let ws = sideFromTeamNum(ev.winner ?? ev.winner_team ?? ev.team ?? ev.winning_team ?? ev.round_win_status);
       if (!ws && ev.message) {
         const msg = String(ev.message);
-        if (/CTs_Win|Bomb_Defused|Target_Saved|Hostages_Rescued/i.test(msg)) ws = 'CT';
-        else if (/Terrorists_Win|Target_Bombed/i.test(msg)) ws = 'T';
+        if (/CTs_Win|CT_Win|Bomb_Defused|Target_Saved|Hostages_Rescued|Terrorists_Surrender/i.test(msg)) ws = 'CT';
+        else if (/Terrorists_Win|T_Win|Target_Bombed|Hostages_Not_Rescued|CTs_Surrender/i.test(msg)) ws = 'T';
       }
       const rVal = ev.reason ?? ev.round_win_reason;
       if (!ws && rVal != null) {
-        const rNum = Number(rVal);
-        if ([8, 9, 10, 12].includes(rNum)) ws = 'CT';
-        else if ([1, 7].includes(rNum)) ws = 'T';
+        if (typeof rVal === 'string' && rVal.trim() && !/^\d+$/.test(rVal.trim())) {
+          const rs = rVal.trim().toLowerCase();
+          if (/(t_killed|cts?_win|bomb_defused|time_ran_out|target_saved|hostages_rescued|terrorists_surrender)/.test(rs)) ws = 'CT';
+          else if (/(ct_killed|terrorists?_win|t_win|bomb_exploded|target_bombed|hostages_not_rescued|cts_surrender)/.test(rs)) ws = 'T';
+        } else {
+          // Official CS2 CSRoundEndReason enum (1-indexed):
+          // 1=TargetBombed(T), 7=BombDefused(CT), 8=CTWin(CT), 9=TerroristWin(T),
+          // 10=RoundDraw(null), 11=HostagesNotRescued(T), 12=TargetSaved(CT),
+          // 13=HostagesRescued(CT), 17=TerroristsSurrender(CT), 18=CTsSurrender(T)
+          const rNum = Number(rVal);
+          if ([7, 8, 12, 13, 17].includes(rNum)) ws = 'CT';
+          else if ([1, 9, 11, 18].includes(rNum)) ws = 'T';
+        }
       }
       if (ws) return ws;
     }
@@ -590,6 +601,77 @@ function computeDemoDossierAndRaw(demPath) {
     return null;
   };
 
+  // Helper: estimate tickRate early for clustering/dedup windows
+  let estTickRate = 64;
+  if (num(header.playback_ticks) > 0 && num(header.playback_time) > 10) {
+    const est = Math.round(num(header.playback_ticks) / num(header.playback_time));
+    if (est >= 60 && est <= 68) estTickRate = 64;
+    else if (est >= 120 && est <= 132) estTickRate = 128;
+  }
+
+  // Helper: pair a round's endTick with its true start_tick and freeze_end_tick,
+  // never letting a next round's round_start or round_prestart coinciding with endTick collapse the round.
+  const pairRoundStartAndFreeze = (idx, endTick, prevBoundaryTick, allowInclusivePrevBoundary = false) => {
+    const minStartTick = idx === 0
+      ? Math.max(0, liveStartTick > 0 ? liveStartTick - 16 : 0)
+      : (allowInclusivePrevBoundary ? prevBoundaryTick : prevBoundaryTick + 1);
+    const maxStartTick = endTick - 4;
+
+    const fe = freezeEnds.find((r) => {
+      const ft = num(r.tick);
+      return ft >= minStartTick && ft < endTick;
+    });
+
+    const candidateStarts = roundStarts.filter((r) => {
+      const rt = num(r.tick);
+      return rt >= minStartTick && rt <= maxStartTick;
+    });
+
+    let startTick = null;
+    if (fe) {
+      const feTick = num(fe.tick);
+      // Prefer the closest round_start/round_prestart right before this round's freeze_end
+      const beforeFe = candidateStarts.filter((r) => num(r.tick) <= feTick);
+      if (beforeFe.length) {
+        startTick = num(beforeFe[beforeFe.length - 1].tick);
+      } else {
+        startTick = Math.min(feTick, Math.max(liveStartTick, idx === 0 ? 0 : prevBoundaryTick));
+      }
+    } else if (candidateStarts.length) {
+      // Without freeze_end, pick the earliest valid start in range so a trailing round_start cannot swallow the round
+      startTick = num(candidateStarts[0].tick);
+    } else {
+      const fallback = idx === 0 ? liveStartTick : prevBoundaryTick + 1;
+      startTick = endTick > fallback ? Math.max(0, fallback) : Math.max(0, Math.min(fallback, endTick));
+    }
+
+    const freezeEndTick = fe && num(fe.tick) >= startTick && num(fe.tick) < endTick
+      ? num(fe.tick)
+      : startTick;
+
+    return { startTick, freezeEndTick };
+  };
+
+  // Deduplicate double-fired round_end events within 2 seconds (keeping the richest metadata)
+  const dedupRoundEnds = [];
+  const endDedupGap = Math.round(estTickRate * 2);
+  for (const ev of roundEnds) {
+    const prev = dedupRoundEnds[dedupRoundEnds.length - 1];
+    if (!prev || Math.abs(num(ev.tick) - num(prev.tick)) > endDedupGap) {
+      dedupRoundEnds.push({ ...ev });
+    } else {
+      const hasRichWinner = (x) => sideFromTeamNum(x.winner ?? x.winner_team ?? x.team ?? x.winning_team ?? x.round_win_status) != null;
+      if (!hasRichWinner(prev) && hasRichWinner(ev)) {
+        dedupRoundEnds[dedupRoundEnds.length - 1] = { ...ev };
+      } else {
+        if (!prev.message && ev.message) prev.message = ev.message;
+        if (prev.reason == null && ev.reason != null) prev.reason = ev.reason;
+        if (prev.round_win_reason == null && ev.round_win_reason != null) prev.round_win_reason = ev.round_win_reason;
+      }
+    }
+  }
+  roundEnds = dedupRoundEnds;
+
   // Build authoritative round boundaries cleanly
   const rounds = [];
   if (roundEnds.length) {
@@ -597,21 +679,13 @@ function computeDemoDossierAndRaw(demPath) {
       const endEv = roundEnds[i];
       const endTick = num(endEv.tick);
       const prevEndTick = i > 0 ? num(roundEnds[i - 1].tick) : liveStartTick - 1;
-      const rs = [...roundStarts].reverse().find((r) => {
-        const rt = num(r.tick);
-        if (rt <= prevEndTick) return false;
-        // Per AI_MASTER_PROMPT §3: do not let a round_prestart coinciding with round_end masquerade as this round's start
-        if (r.event_name === 'round_prestart') return rt < endTick - 4;
-        return rt <= endTick;
-      });
-      const startTick = rs ? num(rs.tick) : Math.max(liveStartTick, prevEndTick + 1);
-      const fe = freezeEnds.find((r) => num(r.tick) >= startTick && num(r.tick) <= endTick);
+      const { startTick, freezeEndTick } = pairRoundStartAndFreeze(i, endTick, prevEndTick, false);
       const oe = officialEnds.find((r) => num(r.tick) >= endTick && (i + 1 >= roundEnds.length || num(r.tick) < num(roundEnds[i + 1].tick)));
       const winnerSide = inferWinnerSide(endEv, startTick, endTick);
       rounds.push({
         round_num: i + 1,
         start_tick: startTick,
-        freeze_end_tick: fe ? num(fe.tick) : startTick,
+        freeze_end_tick: freezeEndTick,
         end_tick: endTick,
         official_end_tick: oe ? num(oe.tick) : endTick,
         winner: endEv.winner ?? endEv.round_win_status ?? null,
@@ -622,33 +696,47 @@ function computeDemoDossierAndRaw(demPath) {
       });
     }
   } else if (winPanels.length || officialEnds.length) {
-    // Cluster officialEnds and winPanels into one end event per round (preferring officialEnds / winPanels within 256 ticks)
-    const mergedEndRaw = [...officialEnds, ...winPanels].sort((a, b) => num(a.tick) - num(b.tick));
+    // Cluster officialEnds and winPanels into one end event per round.
+    // CS2 round_restart_delay is 5-7s (320-448 ticks @64Hz), so merge events within 9s unless a round_freeze_end occurred between them.
+    const mergedEndRaw = [...winPanels.map((e) => ({ ...e, _isWinPanel: true })), ...officialEnds.map((e) => ({ ...e, _isOfficial: true }))]
+      .sort((a, b) => num(a.tick) - num(b.tick));
+    const endClusterGap = Math.round(estTickRate * 9);
     const endCandidates = [];
     for (const ev of mergedEndRaw) {
       const prev = endCandidates[endCandidates.length - 1];
-      if (!prev || Math.abs(num(ev.tick) - num(prev.tick)) > 256) {
-        endCandidates.push({ ...ev });
+      const prevTick = prev ? num(prev._officialTick || prev.tick) : -Infinity;
+      const hasFreezeBetween = prev && freezeEnds.some((fe) => num(fe.tick) > prevTick && num(fe.tick) < num(ev.tick));
+      if (!prev || hasFreezeBetween || Math.abs(num(ev.tick) - num(prev.tick)) > endClusterGap) {
+        endCandidates.push({
+          ...ev,
+          _endTick: num(ev.tick),
+          _officialTick: ev._isOfficial ? num(ev.tick) : num(ev.tick),
+        });
       } else {
-        if (num(ev.tick) > num(prev.tick)) prev._officialTick = num(ev.tick);
+        if (ev._isWinPanel && !prev._isWinPanel) {
+          prev._endTick = num(ev.tick);
+          prev._isWinPanel = true;
+        }
+        if (num(ev.tick) > num(prev._officialTick)) prev._officialTick = num(ev.tick);
         if (!prev.round_win_status && ev.round_win_status) prev.round_win_status = ev.round_win_status;
         if (!prev.round_win_reason && ev.round_win_reason) prev.round_win_reason = ev.round_win_reason;
         if (!prev.winner && ev.winner) prev.winner = ev.winner;
+        if (!prev.message && ev.message) prev.message = ev.message;
+        if (prev.reason == null && ev.reason != null) prev.reason = ev.reason;
       }
     }
     for (let i = 0; i < endCandidates.length; i++) {
       const endEv = endCandidates[i];
-      const endTick = num(endEv.tick);
-      const offTick = num(endEv._officialTick || endTick);
-      const prevEndTick = i > 0 ? num(endCandidates[i - 1]._officialTick || endCandidates[i - 1].tick) : liveStartTick - 1;
-      const rs = [...roundStarts].reverse().find((r) => num(r.tick) <= endTick && num(r.tick) > prevEndTick);
-      const startTick = rs ? num(rs.tick) : Math.max(liveStartTick, prevEndTick + 1);
-      const fe = freezeEnds.find((r) => num(r.tick) >= startTick && num(r.tick) <= endTick);
+      const endTick = num(endEv._endTick ?? endEv.tick);
+      const offTick = Math.max(endTick, num(endEv._officialTick || endTick));
+      // Allow round_start at prevOfficialTick because CS2 fires round_officially_ended on the same tick as the next round_start/round_prestart
+      const prevBoundaryTick = i > 0 ? num(endCandidates[i - 1]._officialTick || endCandidates[i - 1].tick) : liveStartTick - 1;
+      const { startTick, freezeEndTick } = pairRoundStartAndFreeze(i, endTick, prevBoundaryTick, true);
       const winnerSide = inferWinnerSide(endEv, startTick, offTick);
       rounds.push({
         round_num: i + 1,
         start_tick: startTick,
-        freeze_end_tick: fe ? num(fe.tick) : startTick,
+        freeze_end_tick: freezeEndTick,
         end_tick: endTick,
         official_end_tick: offTick,
         winner: endEv.winner ?? endEv.round_win_status ?? null,
@@ -667,14 +755,14 @@ function computeDemoDossierAndRaw(demPath) {
     for (let i = 0; i < starts.length; i++) {
       const startTick = num(starts[i].tick);
       const nextStartTick = i + 1 < starts.length ? num(starts[i + 1].tick) - 1 : Math.max(startTick, allEvMaxTick);
-      const fe = freezeEnds.find((r) => num(r.tick) >= startTick && num(r.tick) <= nextStartTick);
+      const fe = freezeEnds.find((r) => num(r.tick) >= startTick && num(r.tick) < nextStartTick);
       const winnerSide = inferWinnerSide(null, startTick, nextStartTick);
       rounds.push({
         round_num: i + 1,
         start_tick: startTick,
         freeze_end_tick: fe ? num(fe.tick) : startTick,
-        end_tick: nextStartTick,
-        official_end_tick: nextStartTick,
+        end_tick: Math.max(startTick, nextStartTick),
+        official_end_tick: Math.max(startTick, nextStartTick),
         winner: null,
         winner_side: winnerSide,
         reason: null,
@@ -991,10 +1079,13 @@ function computeDemoDossierAndRaw(demPath) {
       tickToRoundNums.get(sampleTick).push({ rn: r.round_num, kind: 'mid' });
     }
     const nextStart = i + 1 < rounds.length ? num(rounds[i + 1].start_tick) : maxObservedDemoTick;
-    const baseEnd = Math.max(num(r.official_end_tick), num(r.end_tick));
-    const earlyEndTick = Math.min(maxObservedDemoTick, num(r.end_tick) + 4);
+    const maxSafeEnd = i + 1 < rounds.length && nextStart > num(r.end_tick) + 1
+      ? Math.min(maxObservedDemoTick, nextStart - 2)
+      : maxObservedDemoTick;
+    const baseEnd = Math.min(maxSafeEnd, Math.max(num(r.official_end_tick), num(r.end_tick)));
+    const earlyEndTick = Math.min(maxSafeEnd, num(r.end_tick) + 4);
     const postEndTick = Math.min(
-      maxObservedDemoTick,
+      maxSafeEnd,
       i + 1 < rounds.length ? Math.max(baseEnd, Math.min(baseEnd + 32, nextStart - 2)) : baseEnd + 16
     );
     for (const eTick of (earlyEndTick > 0 && earlyEndTick !== postEndTick ? [earlyEndTick, postEndTick] : [postEndTick])) {
@@ -1010,16 +1101,35 @@ function computeDemoDossierAndRaw(demPath) {
   }
 
   const winPanelMatchTicks = (eventTables.cs_win_panel_match || []).map((e) => num(e.tick)).filter((t) => t > 0);
-  const finalScoreTick = winPanelMatchTicks.length
-    ? Math.max(...winPanelMatchTicks)
-    : maxObservedDemoTick;
-  if (finalScoreTick > 0 && !tickToRoundNums.has(finalScoreTick)) {
-    roundSideTickTargets.push(finalScoreTick);
+  const lastRound = rounds.length ? rounds[rounds.length - 1] : null;
+  const finalScoreTickSet = new Set();
+  if (winPanelMatchTicks.length) {
+    finalScoreTickSet.add(Math.min(maxObservedDemoTick, Math.max(...winPanelMatchTicks)));
   }
+  if (lastRound) {
+    if (num(lastRound.end_tick) > 0) {
+      finalScoreTickSet.add(Math.min(maxObservedDemoTick, num(lastRound.end_tick) + 8));
+      finalScoreTickSet.add(Math.min(maxObservedDemoTick, num(lastRound.end_tick) + 64));
+    }
+    if (num(lastRound.official_end_tick) > 0) {
+      finalScoreTickSet.add(Math.min(maxObservedDemoTick, num(lastRound.official_end_tick)));
+      finalScoreTickSet.add(Math.min(maxObservedDemoTick, num(lastRound.official_end_tick) + 16));
+    }
+  }
+  finalScoreTickSet.add(Math.max(1, maxObservedDemoTick - 1));
+  finalScoreTickSet.add(maxObservedDemoTick);
+  const finalScoreTickCandidates = Array.from(finalScoreTickSet).filter((t) => t > 0).sort((a, b) => a - b);
+  for (const ft of finalScoreTickCandidates) {
+    if (!tickToRoundNums.has(ft)) {
+      roundSideTickTargets.push(ft);
+    }
+  }
+  const finalScoreTickSetFast = new Set(finalScoreTickCandidates);
 
   const scoreboardBySid = new Map();
-  const roundEndScoreByRn = new Map(); // rn -> { ctScore, tScore, roundWinStatus, roundWinReason }
-  const roundStartScoreByRn = new Map(); // rn -> { ctScore, tScore }
+  const roundEndScoreByRn = new Map(); // rn -> { ctScore, tScore, roundWinStatus, roundWinReason, bySid: Map }
+  const roundStartScoreByRn = new Map(); // rn -> { ctScore, tScore, bySid: Map }
+  const finalScoreSnapshotsMap = new Map(); // tick -> Array<{ sid, side, score }>
   let finalTickTeamScores = null;
 
   if (roundSideTickTargets.length) {
@@ -1091,9 +1201,11 @@ function computeDemoDossierAndRaw(demPath) {
         if (tag.kind === 'mid' && sid && side) {
           roundTickSideLookup.set(`${tag.rn}:${sid}`, side);
           if (tr?.team_rounds_total != null) {
-            const cur = roundStartScoreByRn.get(tag.rn) || {};
-            if (side === 'CT' && cur.ctScore == null) cur.ctScore = num(tr.team_rounds_total);
-            if (side === 'T' && cur.tScore == null) cur.tScore = num(tr.team_rounds_total);
+            const sc = num(tr.team_rounds_total);
+            const cur = roundStartScoreByRn.get(tag.rn) || { bySid: {} };
+            if (side === 'CT' && (cur.ctScore == null || sc < cur.ctScore)) cur.ctScore = sc;
+            if (side === 'T' && (cur.tScore == null || sc < cur.tScore)) cur.tScore = sc;
+            cur.bySid[sid] = sc;
             roundStartScoreByRn.set(tag.rn, cur);
           }
           if (tr?.current_equip_value != null) {
@@ -1104,12 +1216,14 @@ function computeDemoDossierAndRaw(demPath) {
             roundEconStartSum.set(tag.rn, eCur);
           }
         } else if (tag.kind === 'end') {
-          const cur = roundEndScoreByRn.get(tag.rn) || {};
+          const cur = roundEndScoreByRn.get(tag.rn) || { bySid: {} };
           if (tr?.round_win_status != null && cur.roundWinStatus == null) cur.roundWinStatus = tr.round_win_status;
           if (tr?.round_win_reason != null && cur.roundWinReason == null) cur.roundWinReason = tr.round_win_reason;
           if (side && tr?.team_rounds_total != null) {
-            if (side === 'CT' && cur.ctScore == null) cur.ctScore = num(tr.team_rounds_total);
-            if (side === 'T' && cur.tScore == null) cur.tScore = num(tr.team_rounds_total);
+            const sc = num(tr.team_rounds_total);
+            if (side === 'CT' && (cur.ctScore == null || sc > cur.ctScore)) cur.ctScore = sc;
+            if (side === 'T' && (cur.tScore == null || sc > cur.tScore)) cur.tScore = sc;
+            if (sid && (cur.bySid[sid] == null || sc > cur.bySid[sid])) cur.bySid[sid] = sc;
           }
           roundEndScoreByRn.set(tag.rn, cur);
         }
@@ -1133,10 +1247,40 @@ function computeDemoDossierAndRaw(demPath) {
           });
         }
       }
-      if (tk === finalScoreTick && side && tr?.team_rounds_total != null) {
-        finalTickTeamScores = finalTickTeamScores || {};
-        if (side === 'CT') finalTickTeamScores.CT = num(tr.team_rounds_total);
-        if (side === 'T') finalTickTeamScores.T = num(tr.team_rounds_total);
+      if (finalScoreTickSetFast.has(tk) && sid && side && tr?.team_rounds_total != null) {
+        let arr = finalScoreSnapshotsMap.get(tk);
+        if (!arr) {
+          arr = [];
+          finalScoreSnapshotsMap.set(tk, arr);
+        }
+        arr.push({ sid, side, score: num(tr.team_rounds_total) });
+      }
+    }
+
+    // Attach aggregated round_economy rows when current_equip_value was sampled
+    for (const r of rounds) {
+      const eCur = roundEconStartSum.get(r.round_num);
+      if (eCur && eCur.seen) {
+        r._econ_by_side = { CT: eCur.CT, T: eCur.T };
+      }
+    }
+  }
+
+  // Pick best finalScoreSnapshot (highest combined team score, tie-break latest tick)
+  const finalScoreSnapshots = Array.from(finalScoreSnapshotsMap.entries())
+    .map(([tick, rows]) => ({ tick, rows }))
+    .sort((a, b) => a.tick - b.tick);
+  for (const snap of finalScoreSnapshots) {
+    let ctMax = null;
+    let tMax = null;
+    for (const row of snap.rows) {
+      if (row.side === 'CT') ctMax = ctMax == null ? row.score : Math.max(ctMax, row.score);
+      if (row.side === 'T') tMax = tMax == null ? row.score : Math.max(tMax, row.score);
+    }
+    if (ctMax != null && tMax != null) {
+      const prevSum = finalTickTeamScores ? (finalTickTeamScores.CT + finalTickTeamScores.T) : -1;
+      if (ctMax + tMax >= prevSum) {
+        finalTickTeamScores = { CT: ctMax, T: tMax, tick: snap.tick };
       }
     }
   }
@@ -1154,13 +1298,17 @@ function computeDemoDossierAndRaw(demPath) {
         if (r.reason == null && endSnap.roundWinReason != null) r.reason = endSnap.roundWinReason;
         continue;
       }
-      if (startSnap && endSnap.ctScore != null && startSnap.ctScore != null && endSnap.ctScore > startSnap.ctScore) {
-        r.winner_side = 'CT';
-        continue;
-      }
-      if (startSnap && endSnap.tScore != null && startSnap.tScore != null && endSnap.tScore > startSnap.tScore) {
-        r.winner_side = 'T';
-        continue;
+      if (startSnap) {
+        const ctDelta = endSnap.ctScore != null && startSnap.ctScore != null ? endSnap.ctScore - startSnap.ctScore : 0;
+        const tDelta = endSnap.tScore != null && startSnap.tScore != null ? endSnap.tScore - startSnap.tScore : 0;
+        if (ctDelta === 1 && tDelta === 0) {
+          r.winner_side = 'CT';
+          continue;
+        }
+        if (tDelta === 1 && ctDelta === 0) {
+          r.winner_side = 'T';
+          continue;
+        }
       }
     }
   }
@@ -1555,6 +1703,10 @@ function computeDemoDossierAndRaw(demPath) {
     eventCounts,
     availableEvents,
     roundTickSideLookup,
+    roundStartScoreByRn,
+    roundEndScoreByRn,
+    finalScoreSnapshots,
+    finalTickTeamScores,
     statsRows,
     mvpCounts,
     playerMap,
@@ -2040,15 +2192,48 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     }
 
     const isKnife = Boolean(source.is_knife_round);
-    const winnerSide = sideFromTeamNum(source.winner_side);
+    let winnerSide = sideFromTeamNum(source.winner_side);
+    let winnerTeam = winnerSide ? (teamIds.find((t) => sideByTeam[t] === winnerSide) || null) : null;
+
+    // Cross-check & reconcile against persistent team_rounds_total delta from parseTicks (immune to enum & halftime swap bugs)
+    if (!isKnife && parsed.roundStartScoreByRn && parsed.roundEndScoreByRn) {
+      const sSnap = parsed.roundStartScoreByRn.get(rn);
+      const eSnap = parsed.roundEndScoreByRn.get(rn);
+      if (sSnap?.bySid && eSnap?.bySid) {
+        const teamScoreMin = (bySid) => {
+          const acc = { 'team:initial-ct': null, 'team:initial-t': null };
+          for (const [sid, val] of Object.entries(bySid)) {
+            const tm = playerTeam.get(sid);
+            if (!tm) continue;
+            acc[tm] = acc[tm] == null ? num(val) : Math.max(acc[tm], num(val));
+          }
+          return acc;
+        };
+        const stScores = teamScoreMin(sSnap.bySid);
+        const enScores = teamScoreMin(eSnap.bySid);
+        const ct0 = stScores['team:initial-ct'];
+        const ct1 = enScores['team:initial-ct'];
+        const t0 = stScores['team:initial-t'];
+        const t1 = enScores['team:initial-t'];
+        if (ct0 != null && ct1 != null && t0 != null && t1 != null) {
+          const d0 = ct1 - ct0;
+          const d1 = t1 - t0;
+          const deltaWinner = (d0 === 1 && d1 === 0) ? 'team:initial-ct' : ((d1 === 1 && d0 === 0) ? 'team:initial-t' : null);
+          if (deltaWinner && deltaWinner !== winnerTeam) {
+            winnerTeam = deltaWinner;
+            if (sideByTeam[deltaWinner]) winnerSide = sideByTeam[deltaWinner];
+          }
+        }
+      }
+    }
+
     if (winnerSide && !isKnife) roundsWithWinnerSide += 1;
-    const winnerTeam = winnerSide ? (teamIds.find((t) => sideByTeam[t] === winnerSide) || null) : null;
     if (winnerTeam && !isKnife) {
       winnerByTeam[winnerTeam] = (winnerByTeam[winnerTeam] || 0) + 1;
       mappedWinnerRounds += 1;
     }
 
-    const half = rn <= 24 ? (Math.floor((rn - 1) / 12) + 1) : (3 + Math.floor((rn - 25) / 6));
+    const half = rn <= 24 ? (Math.floor((rn - 1) / 12) + 1) : (3 + Math.floor((rn - 25) / 3));
     const phase = isKnife ? 'knife' : rn <= 24 ? 'regulation' : 'overtime';
     for (const team of teamsOut) {
       const s = sideByTeam[team.team_id];
@@ -2160,19 +2345,78 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     });
   });
 
-  const teamMappingComplete = roundsWithWinnerSide === mappedWinnerRounds && teamsOut.every((t) => t.player_ids.length > 0);
-  for (const team of teamsOut) {
-    team.score = teamMappingComplete ? (winnerByTeam[team.team_id] || 0) : null;
+  // Resolve authoritative final match score from CS2 team_rounds_total mapped to persistent teams
+  const hasKnifeRound = rounds.some((r) => r.is_knife_round);
+  const nonKnifeRoundsCount = rounds.filter((r) => !r.is_knife_round).length;
+  let finalScoreByTeam = null;
+  if (Array.isArray(parsed.finalScoreSnapshots) && parsed.finalScoreSnapshots.length) {
+    for (const snap of parsed.finalScoreSnapshots) {
+      let s0 = null;
+      let s1 = null;
+      for (const row of snap.rows || []) {
+        const tm = playerTeam.get(row.sid);
+        if (tm === 'team:initial-ct') s0 = s0 == null ? num(row.score) : Math.max(s0, num(row.score));
+        else if (tm === 'team:initial-t') s1 = s1 == null ? num(row.score) : Math.max(s1, num(row.score));
+      }
+      if (s0 != null && s1 != null) {
+        const prevSum = finalScoreByTeam ? (finalScoreByTeam['team:initial-ct'] + finalScoreByTeam['team:initial-t']) : -1;
+        if (s0 + s1 >= prevSum) {
+          finalScoreByTeam = { 'team:initial-ct': s0, 'team:initial-t': s1, tick: snap.tick };
+        }
+      }
+    }
   }
-  const winnerTeamId = teamMappingComplete && teamsOut[0].score !== teamsOut[1].score
+
+  const teamMappingComplete = roundsWithWinnerSide === mappedWinnerRounds && teamsOut.every((t) => t.player_ids.length > 0);
+  const tally0 = winnerByTeam['team:initial-ct'] || 0;
+  const tally1 = winnerByTeam['team:initial-t'] || 0;
+  const tallyTotal = tally0 + tally1;
+
+  let scoreSource = 'round_end_tally';
+  let reconciledFromScoreboard = false;
+  let finalScores = {
+    'team:initial-ct': teamMappingComplete ? tally0 : null,
+    'team:initial-t': teamMappingComplete ? tally1 : null,
+  };
+
+  if (finalScoreByTeam) {
+    const f0 = finalScoreByTeam['team:initial-ct'];
+    const f1 = finalScoreByTeam['team:initial-t'];
+    const finalTotal = f0 + f1;
+    const plausibleTotal = finalTotal > 0 && (
+      tallyTotal === 0 ||
+      finalTotal === nonKnifeRoundsCount ||
+      (!hasKnifeRound && finalTotal <= nonKnifeRoundsCount + 1 && Math.abs(finalTotal - tallyTotal) <= 4) ||
+      (hasKnifeRound && finalTotal <= nonKnifeRoundsCount && Math.abs(finalTotal - tallyTotal) <= 4)
+    );
+    if (plausibleTotal) {
+      if (!teamMappingComplete || f0 !== tally0 || f1 !== tally1) {
+        reconciledFromScoreboard = true;
+        scoreSource = 'team_rounds_total';
+      }
+      finalScores = { 'team:initial-ct': f0, 'team:initial-t': f1 };
+    }
+  }
+
+  for (const team of teamsOut) {
+    team.score = finalScores[team.team_id];
+  }
+  const hasFinalScores = teamsOut[0].score != null && teamsOut[1].score != null;
+  const winnerTeamId = hasFinalScores && teamsOut[0].score !== teamsOut[1].score
     ? (teamsOut[0].score > teamsOut[1].score ? teamsOut[0].team_id : teamsOut[1].team_id)
     : null;
 
+  if (reconciledFromScoreboard) {
+    warnings.push(`Final match score reconciled from CS2 scoreboard team_rounds_total (${teamsOut[0].score}:${teamsOut[1].score}); decoded round_end tally was ${tally0}:${tally1}.`);
+  }
+
   qualityChecks.push({
     check_id: 'aggregate_reconciliation',
-    status: teamMappingComplete ? 'passed' : 'warning',
-    message: teamMappingComplete
-      ? `Team wins sum (${winnerByTeam['team:initial-ct'] + winnerByTeam['team:initial-t']}) matches rounds with winner_side (${roundsWithWinnerSide}).`
+    status: hasFinalScores ? (reconciledFromScoreboard ? 'warning' : 'passed') : 'warning',
+    message: hasFinalScores
+      ? (reconciledFromScoreboard
+        ? `Final score reconciled from ${scoreSource} (${teamsOut[0].score}:${teamsOut[1].score}) vs round_end tally (${tally0}:${tally1}).`
+        : `Team wins sum (${tallyTotal}) matches rounds with winner_side (${roundsWithWinnerSide}) and scoreboard.`)
       : 'Could not map every round winner to a persistent team roster.',
     round_id: null,
   });
@@ -2363,8 +2607,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     summary: {
       rounds_played: rounds.length,
       rounds_won_by_team: {
-        'team:initial-ct': teamMappingComplete ? winnerByTeam['team:initial-ct'] : null,
-        'team:initial-t': teamMappingComplete ? winnerByTeam['team:initial-t'] : null,
+        'team:initial-ct': finalScores['team:initial-ct'],
+        'team:initial-t': finalScores['team:initial-t'],
       },
       event_counts: {
         kills: kills.length,

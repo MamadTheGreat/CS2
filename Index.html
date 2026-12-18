@@ -14121,6 +14121,174 @@ function clearPersonalMatchFilters() {
   renderPersonalMatches();
 }
 
+function openEditPersonalMatchModal(matchId) {
+  const all = window.personalDrive?.getState?.()?.matches || [];
+  const match = all.find(m => String(m.id) === String(matchId));
+  if (!match) {
+    toast('مسابقه مورد نظر پیدا نشد.', true);
+    return;
+  }
+  const root = $('#modal-root');
+  if (!root) return;
+  const st = match.stats || {};
+  const mapChoices = Array.from(new Set([...MAP_NAMES, ...(match.mapName ? [match.mapName] : [])]));
+  const modeChoices = [
+    ['premier', 'Premier'],
+    ['competitive', 'Competitive'],
+    ['faceit', 'FACEIT'],
+    ['wingman', 'Wingman'],
+    ['casual', 'Casual'],
+    ['other', 'سایر'],
+  ];
+  let dateInputVal = '';
+  try {
+    const dt = match.date ? new Date(match.date) : new Date();
+    if (!Number.isNaN(dt.getTime())) dateInputVal = dt.toISOString().slice(0, 10);
+  } catch {}
+  const hasDemo = Boolean(match.demoArchive && (match.demoArchive.folderId || match.demoArchive.folderName));
+  const initialScore = (typeof scoreForMatch === 'function' ? scoreForMatch(st) : Number(match.score10 || 0)).toFixed(2);
+  const resText = (s1, s2) => (s1 > s2 ? 'برد (W)' : s1 < s2 ? 'باخت (L)' : 'مساوی (T)');
+
+  root.innerHTML = `<div class="modal-bg" id="editPersonalMatchModalBg" onclick="if(event.target===this)closeModal()">
+    <section class="modal" style="width:min(640px,100%);max-height:92vh;overflow-y:auto">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+        <h2 style="margin:0">ویرایش مسابقه شخصی</h2>
+        <button type="button" class="btn gray" style="padding:5px 10px" onclick="closeModal()">بستن ×</button>
+      </div>
+      <p style="margin-bottom:12px">اطلاعات این بازی را اصلاح کنید تا در فایل <span class="entity-name-ltr">matches-index.json</span> داخل گوگل درایو (<span class="entity-name-ltr">CS2 Data</span>) به‌روزرسانی شود.</p>
+      ${hasDemo ? `<div class="ocr-badge warn" style="margin-bottom:12px;padding:7px 10px;font-size:10.5px;display:block">این بازی دارای فایل‌های دمو است. ویرایش اینجا خلاصهٔ بازی در آرشیو و نمودارها را به‌روز می‌کند و فایل‌های خام JSON در پوشهٔ درایو دست‌نخورده می‌مانند.</div>` : ''}
+      <form id="editPersonalMatchForm" class="fields" onsubmit="submitEditPersonalMatch(event,'${esc(match.id)}')">
+        <div class="field"><label>نقشه (Map)</label><select id="epmMap" required>${mapChoices.map(m => `<option value="${esc(m)}" ${m === match.mapName ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+        <div class="field"><label>حالت بازی (Mode)</label><select id="epmMode">${modeChoices.map(([v, l]) => `<option value="${v}" ${v === match.mode ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label>تاریخ مسابقه</label><input id="epmDate" type="date" value="${esc(dateInputVal)}" required></div>
+        <div class="field"><label>نتیجهٔ راندها (تیم شما : حریف) — <span id="epmResultPreview" style="color:var(--acid);font-weight:800">${resText(Number(match.team1Score || 0), Number(match.team2Score || 0))}</span></label><div style="display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center"><input id="epmScore1" type="number" min="0" max="60" value="${Number(match.team1Score ?? 0)}" required><b style="color:var(--acid)">:</b><input id="epmScore2" type="number" min="0" max="60" value="${Number(match.team2Score ?? 0)}" required></div></div>
+        <div class="field"><label>Kills</label><input id="epmKills" type="number" min="0" max="200" value="${Number(st.kills ?? 0)}" required></div>
+        <div class="field"><label>Deaths</label><input id="epmDeaths" type="number" min="0" max="200" value="${Number(st.deaths ?? 0)}" required></div>
+        <div class="field"><label>Assists</label><input id="epmAssists" type="number" min="0" max="200" value="${Number(st.assists ?? 0)}" required></div>
+        <div class="field"><label>HS %</label><input id="epmHs" type="number" min="0" max="100" value="${Number(st.hs ?? 0)}" required></div>
+        <div class="field"><label>Total Damage (DMG)</label><input id="epmDamage" type="number" min="0" max="25000" value="${Number(st.damage ?? 0)}"></div>
+        <div class="field"><label>ADR</label><input id="epmAdr" type="number" min="0" max="400" step="0.1" value="${Number(st.adr ?? 0)}" required></div>
+        <div class="field"><label>Enemies Flashed (EF)</label><input id="epmEf" type="number" min="0" max="200" value="${Number(st.ef ?? 0)}"></div>
+        <div class="field"><label>Utility Damage (UD)</label><input id="epmUd" type="number" min="0" max="5000" value="${Number(st.ud ?? 0)}"></div>
+        <div class="field"><label>MVP</label><input id="epmMvp" type="number" min="0" max="30" value="${Number(st.mvp ?? 0)}"></div>
+        <div class="field"><label>نمرهٔ برآوردی عملکرد</label><input id="epmScorePreview" type="text" readonly value="${initialScore} / 10" style="color:var(--acid);font-weight:800"></div>
+        <div class="field full"><label>یادداشت شخصی (اختیاری)</label><textarea id="epmNotes" rows="2" maxlength="500" placeholder="توضیحات یا نکات مهم بازی...">${esc(match.notes || '')}</textarea></div>
+        <div id="epmErr" class="field full muted" style="color:#ff9da1;margin:0;min-height:14px"></div>
+        <div class="field full">
+          <div class="actions" style="margin-top:4px">
+            <button type="submit" class="btn" id="epmSubmitBtn">ذخیرهٔ تغییرات در درایو</button>
+            <button type="button" class="btn gray" onclick="closeModal()">انصراف</button>
+          </div>
+        </div>
+      </form>
+    </section>
+  </div>`;
+
+  const form = $('#editPersonalMatchForm');
+  const updateEditPreview = () => {
+    const s1 = Math.max(0, Number($('#epmScore1')?.value || 0) || 0);
+    const s2 = Math.max(0, Number($('#epmScore2')?.value || 0) || 0);
+    const resEl = $('#epmResultPreview');
+    if (resEl) resEl.textContent = resText(s1, s2);
+    const prevEl = $('#epmScorePreview');
+    if (prevEl && typeof scoreForMatch === 'function') {
+      const nextSt = {
+        kills: Math.max(0, Number($('#epmKills')?.value || 0) || 0),
+        deaths: Math.max(0, Number($('#epmDeaths')?.value || 0) || 0),
+        assists: Math.max(0, Number($('#epmAssists')?.value || 0) || 0),
+        hs: Math.min(100, Math.max(0, Number($('#epmHs')?.value || 0) || 0)),
+        damage: Math.max(0, Number($('#epmDamage')?.value || 0) || 0),
+        adr: Math.max(0, Number($('#epmAdr')?.value || 0) || 0),
+        ef: Math.max(0, Number($('#epmEf')?.value || 0) || 0),
+        ud: Math.max(0, Number($('#epmUd')?.value || 0) || 0),
+        mvp: Math.max(0, Number($('#epmMvp')?.value || 0) || 0),
+      };
+      prevEl.value = `${scoreForMatch(nextSt).toFixed(2)} / 10`;
+    }
+  };
+  if (form) {
+    form.addEventListener('input', updateEditPreview);
+    form.addEventListener('change', updateEditPreview);
+  }
+  if (typeof normalizeDigits === 'function') normalizeDigits(root);
+}
+
+async function submitEditPersonalMatch(event, matchId) {
+  event.preventDefault();
+  if (!window.personalDrive) return;
+  const all = window.personalDrive.getState?.()?.matches || [];
+  const existing = all.find(m => String(m.id) === String(matchId));
+  if (!existing) {
+    toast('مسابقه مورد نظر در حافظه پیدا نشد.', true);
+    return;
+  }
+  const btn = $('#epmSubmitBtn');
+  const errEl = $('#epmErr');
+  if (errEl) errEl.textContent = '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'در حال ذخیره در گوگل درایو...';
+  }
+  try {
+    const s1 = Math.max(0, Math.round(Number($('#epmScore1')?.value || 0) || 0));
+    const s2 = Math.max(0, Math.round(Number($('#epmScore2')?.value || 0) || 0));
+    const dateVal = String($('#epmDate')?.value || '').trim();
+    let dateIso = existing.date || new Date().toISOString();
+    if (dateVal) {
+      const timePart = (existing.date && /^\d{4}-\d{2}-\d{2}T/.test(String(existing.date)))
+        ? String(existing.date).slice(10)
+        : 'T18:00:00.000Z';
+      const candidate = new Date(`${dateVal}${timePart}`);
+      if (!Number.isNaN(candidate.getTime())) dateIso = candidate.toISOString();
+    }
+    const payload = {
+      ...existing,
+      id: existing.id,
+      date: dateIso,
+      mapName: $('#epmMap')?.value || existing.mapName || 'Dust II',
+      mode: $('#epmMode')?.value || existing.mode || 'premier',
+      team1Score: s1,
+      team2Score: s2,
+      result: s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T',
+      source: existing.source,
+      myTeamSide: existing.myTeamSide,
+      rounds: Array.isArray(existing.rounds) ? existing.rounds : [],
+      demoArchive: existing.demoArchive || null,
+      createdAt: existing.createdAt,
+      stats: {
+        kills: Math.max(0, Math.round(Number($('#epmKills')?.value || 0) || 0)),
+        deaths: Math.max(0, Math.round(Number($('#epmDeaths')?.value || 0) || 0)),
+        assists: Math.max(0, Math.round(Number($('#epmAssists')?.value || 0) || 0)),
+        hs: Math.min(100, Math.max(0, Math.round(Number($('#epmHs')?.value || 0) || 0))),
+        damage: Math.max(0, Math.round(Number($('#epmDamage')?.value || 0) || 0)),
+        adr: Math.max(0, Math.round((Number($('#epmAdr')?.value || 0) || 0) * 10) / 10),
+        ef: Math.max(0, Math.round(Number($('#epmEf')?.value || 0) || 0)),
+        ud: Math.max(0, Math.round(Number($('#epmUd')?.value || 0) || 0)),
+        mvp: Math.max(0, Math.round(Number($('#epmMvp')?.value || 0) || 0)),
+      },
+      notes: String($('#epmNotes')?.value || '').slice(0, 500),
+    };
+    const res = await window.personalDrive.savePersonalMatch(payload, { interactiveAuth: true });
+    if (res?.ok) {
+      pendingDeletePersonalMatchId = '';
+      activePersonalMatchId = String(res.match?.id || existing.id);
+      closeModal();
+      toast('تغییرات مسابقه در گوگل درایو (CS2 Data) ذخیره شد.');
+      renderActivePersonalPage();
+    }
+  } catch (err) {
+    const msg = err?.message || 'ذخیرهٔ تغییرات مسابقه ناموفق بود.';
+    if (errEl) errEl.textContent = msg;
+    toast(msg, true);
+  } finally {
+    const nextBtn = $('#epmSubmitBtn');
+    if (nextBtn) {
+      nextBtn.disabled = false;
+      nextBtn.textContent = 'ذخیرهٔ تغییرات در درایو';
+    }
+  }
+}
+
 function renderPersonalMatchDetailCardHtml(match) {
   if (!match) {
     return `<div class="card empty">برای مشاهدهٔ جزئیات کامل، یک مسابقه را از لیست سمت راست انتخاب کنید.</div>`;
@@ -14156,6 +14324,7 @@ function renderPersonalMatchDetailCardHtml(match) {
       </div>
       <div class="pm-detail-actions">
         <button type="button" class="btn" onclick="openPersonalMatchAiCoach('${esc(match.id)}')">تحلیل این بازی با مربی AI</button>
+        <button type="button" class="btn gray" onclick="openEditPersonalMatchModal('${esc(match.id)}')">ویرایش</button>
         ${isConfirmingDel
           ? `<button type="button" class="btn gray" onclick="pendingDeletePersonalMatchId='';renderPersonalMatches()">انصراف</button>`
           : `<button type="button" class="btn red" onclick="pendingDeletePersonalMatchId='${esc(match.id)}';renderPersonalMatches()">حذف از درایو</button>`}

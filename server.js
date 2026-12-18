@@ -2228,12 +2228,39 @@ function buildMatchPreviewFromExtraction({
     let group2Score = 0;
     const roundWinners = [];
 
-    sourceRoundsForScore.forEach((r) => {
+    const sideByHalfT0 = new Map();
+    const sideByHalfT1 = new Map();
+    for (const entry of (Array.isArray(t0.side_by_half) ? t0.side_by_half : [])) {
+      if (entry?.half != null && (entry.side === 'CT' || entry.side === 'T')) {
+        sideByHalfT0.set(Number(entry.half), entry.side);
+      }
+    }
+    for (const entry of (Array.isArray(t1.side_by_half) ? t1.side_by_half : [])) {
+      if (entry?.half != null && (entry.side === 'CT' || entry.side === 'T')) {
+        sideByHalfT1.set(Number(entry.half), entry.side);
+      }
+    }
+    const resolveGroupForSideAndHalf = (side, halfVal, roundNumVal) => {
+      if (side !== 'CT' && side !== 'T') return 0;
+      const rn = Number(roundNumVal) || 1;
+      const h = Number(halfVal) || (rn <= 24 ? Math.floor((rn - 1) / 12) + 1 : 3 + Math.floor((rn - 25) / 3));
+      const s0 = sideByHalfT0.get(h);
+      const s1 = sideByHalfT1.get(h);
+      if (s0 === side) return 1;
+      if (s1 === side) return 2;
+      // Standard CS2 MR12 / MR3 side swap fallback when side_by_half entry is absent
+      const swapped = (h % 2 === 0);
+      if (side === 'CT') return swapped ? 2 : 1;
+      return swapped ? 1 : 2;
+    };
+
+    sourceRoundsForScore.forEach((r, idx) => {
       let wGroup = 0;
       if (r?.winner_team_id === t0.team_id) wGroup = 1;
       else if (r?.winner_team_id === t1.team_id) wGroup = 2;
-      else if (r?.winner_side === 'CT') wGroup = 1;
-      else if (r?.winner_side === 'T') wGroup = 2;
+      else if (r?.winner_side === 'CT' || r?.winner_side === 'T') {
+        wGroup = resolveGroupForSideAndHalf(r.winner_side, r.half, r.round_number ?? (idx + 1));
+      }
 
       if (wGroup === 1) {
         group1Score += 1;
@@ -2244,9 +2271,15 @@ function buildMatchPreviewFromExtraction({
       }
     });
 
-    if (group1Score === 0 && group2Score === 0 && t0.score != null && t1.score != null) {
-      group1Score = Number(t0.score || 0);
-      group2Score = Number(t1.score || 0);
+    if (t0.score != null && t1.score != null) {
+      const ov1 = Number(t0.score);
+      const ov2 = Number(t1.score);
+      if (Number.isFinite(ov1) && Number.isFinite(ov2) && (ov1 >= 0 && ov2 >= 0)) {
+        if ((group1Score === 0 && group2Score === 0) || group1Score !== ov1 || group2Score !== ov2) {
+          group1Score = ov1;
+          group2Score = ov2;
+        }
+      }
     }
 
     const liveRoundsCount = Math.max(sourceRoundsForScore.length, group1Score + group2Score, 1);

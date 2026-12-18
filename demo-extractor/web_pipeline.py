@@ -27,9 +27,12 @@ def emit_progress(stage: str, stage_pct: float, detail: str = "") -> None:
 
 
 def decompress_bz2_with_progress(src_path: Path, dst_dem_path: Path) -> None:
-    native_bin = Path(__file__).resolve().parent / "fast_bz2_native"
-    if native_bin.exists():
-        import subprocess
+    import subprocess
+    here = Path(__file__).resolve().parent
+    for bin_name in ("ibzip2_fast", "fast_bz2_native"):
+        native_bin = here / bin_name
+        if not native_bin.exists():
+            continue
         try:
             proc = subprocess.Popen(
                 [str(native_bin), str(src_path), str(dst_dem_path)],
