@@ -311,6 +311,18 @@ export function getServerLocaleMeta(locale = DEFAULT_SERVER_LOCALE) {
   return { ...(SERVER_LOCALE_REGISTRY[norm]?.meta || SERVER_LOCALE_REGISTRY[DEFAULT_SERVER_LOCALE].meta) };
 }
 
+export function formatServerDateByLocale(dateStr, locale = 'fa') {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return String(dateStr).slice(0, 10);
+  const meta = getServerLocaleMeta(locale);
+  try {
+    return d.toLocaleDateString(meta.dateLocale || 'fa-IR');
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
 export function tServer(locale, key, vars = null) {
   const norm = normalizeServerLocale(locale) || DEFAULT_SERVER_LOCALE;
   const tpl =

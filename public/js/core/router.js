@@ -227,6 +227,7 @@ export function createRouter({
   let currentMatch = null;
   let navSeq = 0;
   let shellHeaderCtrl = null;
+  let shellChatCtrl = null;
   const sessionState = new Map();
 
   function getMainElement() {
@@ -300,6 +301,21 @@ export function createRouter({
     }
   }
 
+  async function tryInitChatWidget(ctx) {
+    if (shellChatCtrl) {
+      if (typeof shellChatCtrl.update === 'function') shellChatCtrl.update(ctx);
+      return;
+    }
+    try {
+      const mod = await importer('/js/components/chat-widget.js');
+      if (mod && typeof mod.mountChatWidget === 'function') {
+        shellChatCtrl = mod.mountChatWidget(ctx);
+      }
+    } catch {
+      // Floating chat widget loads lazily in workspace shell without blocking route rendering
+    }
+  }
+
   async function navigate(rawPath, { replace = false, push = true } = {}) {
     const resolved = resolveRoute(rawPath) || resolveRoute('/dashboard');
     if (!resolved) return null;
@@ -341,6 +357,7 @@ export function createRouter({
     };
 
     void tryInitHeaderComponent(ctx);
+    void tryInitChatWidget(ctx);
 
     let mod = loadedModules.get(resolved.route.modulePath);
     if (!mod) {

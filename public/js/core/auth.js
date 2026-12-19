@@ -419,7 +419,7 @@ export async function changePassword({ currentPassword = '', newPassword = '', c
 export async function linkLobbyInvite(inviteCode) {
   const code = String(inviteCode || '').trim();
   if (!code) throw new Error('Invite code is required');
-  const res = await rpc('playerLinkLobbyInvite', { inviteCode: code });
+  const res = await rpc('playerLinkLobbyInvite', { code });
   if (res?.player) {
     setSession({
       ...getSession(),
@@ -450,7 +450,7 @@ export async function verifyAdminPin(pin) {
   const cleanPin = String(pin || '').trim();
   if (!cleanPin) throw new Error('Admin PIN is required');
   const res = await post('/api/verify', { pin: cleanPin }, { skipAuth: true });
-  if (res?.ok) {
+  if (res === true || res?.ok === true) {
     inMemoryAdminPin = cleanPin;
     setAdminActive(true);
   }

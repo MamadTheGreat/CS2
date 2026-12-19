@@ -1,0 +1,429 @@
+/* ==========================================================================
+   CS2 Coach Standalone AI Coach & 9-Metric Rank Benchmark Styles (v2.0)
+   Source of truth: /DESIGN_SYSTEM_AND_LAYOUT.md (Section 4.2.5)
+   Strict CSS logical properties only (EN LTR & FA RTL safe).
+   ========================================================================== */
+
+.coach-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  padding-block: var(--sp-5) var(--sp-8);
+}
+
+/* --- Header & Optional Dual-Source Switcher --- */
+.coach-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.coach-head__title {
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-h2);
+  color: var(--ink-primary);
+}
+
+.coach-head__sub {
+  margin-block-start: var(--sp-1);
+  font-size: var(--fs-sm);
+  color: var(--ink-secondary);
+  max-width: 64ch;
+}
+
+.coach-seg {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-canvas);
+}
+
+.coach-seg__btn {
+  min-height: 34px;
+  padding-block: 4px;
+  padding-inline: 11px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.coach-seg__btn:hover {
+  color: var(--ink-primary);
+}
+
+.coach-seg__btn.is-active {
+  background-color: var(--accent-primary);
+  color: var(--ink-on-accent);
+}
+
+/* --- Tier Pace Strip --- */
+.coach-tier-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+}
+
+.coach-tier-strip__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.coach-tier-strip__pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+}
+
+.coach-pace-good {
+  color: var(--accent-success);
+  font-weight: var(--fw-semibold);
+}
+
+.coach-pace-warn {
+  color: var(--accent-t);
+  font-weight: var(--fw-semibold);
+}
+
+.coach-pace-bad {
+  color: var(--accent-danger);
+  font-weight: var(--fw-semibold);
+}
+
+/* --- 2 Highlight Cards (Strength / Biggest Gap) --- */
+.coach-highlights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.coach-hl-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  min-width: 0;
+}
+
+.coach-hl-card--strong {
+  border-inline-start: 4px solid var(--accent-success);
+}
+
+.coach-hl-card--gap {
+  border-inline-start: 4px solid var(--accent-t);
+}
+
+.coach-hl-card__kicker {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.03em;
+}
+
+.coach-hl-card--strong .coach-hl-card__kicker {
+  color: var(--accent-success);
+}
+
+.coach-hl-card--gap .coach-hl-card__kicker {
+  color: var(--accent-t);
+}
+
+.coach-hl-card__title {
+  font-family: var(--font-display);
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.coach-hl-card__vals {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-sm);
+  color: var(--ink-secondary);
+}
+
+/* --- 9-Metric Rank Benchmark Grid --- */
+.coach-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.coach-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  min-width: 0;
+}
+
+.coach-metric-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.coach-metric-card__label {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-secondary);
+}
+
+.coach-metric-card__polarity {
+  font-size: 0.65rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.coach-metric-card__value-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.coach-metric-card__val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.45rem;
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.coach-metric-card__delta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+
+.coach-delta--pos {
+  color: var(--accent-success);
+}
+
+.coach-delta--neg {
+  color: var(--accent-danger);
+}
+
+.coach-delta--even {
+  color: var(--ink-secondary);
+}
+
+.coach-bar {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background-color: var(--bg-surface-3);
+  overflow: hidden;
+}
+
+.coach-bar__fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background-color: var(--accent-primary);
+  transition: width 240ms var(--ease-out);
+}
+
+.coach-bar__fill--good {
+  background-color: var(--accent-success);
+}
+
+.coach-bar__fill--warn {
+  background-color: var(--accent-t);
+}
+
+.coach-bar__fill--bad {
+  background-color: var(--accent-danger);
+}
+
+.coach-metric-card__targets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+/* --- Deep AI Analysis Section --- */
+.coach-analysis-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+}
+
+.coach-analysis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.coach-analysis-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.coach-analysis-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-2);
+}
+
+.coach-fit-score {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 2rem;
+  font-weight: var(--fw-bold);
+  color: var(--accent-primary);
+  line-height: 1;
+}
+
+.coach-report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.coach-report-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+}
+
+.coach-report-box--strong {
+  border-inline-start: 3px solid var(--accent-success);
+}
+
+.coach-report-box--improve {
+  border-inline-start: 3px solid var(--accent-t);
+}
+
+.coach-report-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--ink-secondary);
+}
+
+/* --- Inline Chat Starters Card --- */
+.coach-starters-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-5);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+}
+
+.coach-starters-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.coach-starter-btn {
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-2);
+  color: var(--ink-primary);
+  font-size: var(--fs-sm);
+  text-align: start;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.coach-starter-btn:hover {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-primary-soft);
+}
+
+/* --- Responsive --- */
+@media (max-width: 1024px) {
+  .coach-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .coach-page {
+    gap: var(--sp-4);
+    padding-block: var(--sp-4) var(--sp-6);
+  }
+
+  .coach-highlights,
+  .coach-report-grid,
+  .coach-starters-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .coach-analysis-card,
+  .coach-starters-card {
+    padding: var(--sp-4);
+  }
+}
+
+@media (max-width: 480px) {
+  .coach-metrics-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

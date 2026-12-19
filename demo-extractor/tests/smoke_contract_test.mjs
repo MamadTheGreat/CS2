@@ -2531,20 +2531,23 @@ console.log('\n15) Action 4.2.1 — Phase 0 Full Gate (Zero False Warnings, Real
     '15:14, 29 rounds, 18 plants, 5 turning points, 0 warnings'
   );
 
-  // 15C: Server analysis engine (/server.js) processes both legacy real Nuke & upgraded v1.2.0 pairs with zero false warnings
-  const serverLines = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8').split('\n');
-  const extractServerBlock = (startPrefix, endPrefix) => {
-    const startIdx = serverLines.findIndex((line) => line.startsWith(startPrefix));
-    const endIdx = serverLines.findIndex((line, idx) => idx > startIdx && line.startsWith(endPrefix));
+  // 15C: Server analysis engine (/server/services/demo-pipeline.js + demo-insights.js) processes both legacy real Nuke & upgraded v1.2.0 pairs with zero false warnings
+  const demoPipelineLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline.js'), 'utf8').split('\n');
+  const demoInsightsLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights.js'), 'utf8').split('\n');
+  const sheetsStoreLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store.js'), 'utf8').split('\n');
+  const extractLinesBlock = (linesArr, label, startPrefix, endPrefix) => {
+    const startIdx = linesArr.findIndex((line) => line.startsWith(startPrefix));
+    const endIdx = endPrefix ? linesArr.findIndex((line, idx) => idx > startIdx && line.startsWith(endPrefix)) : linesArr.length;
     if (startIdx < 0 || endIdx < 0) {
-      throw new Error(`Unable to locate server.js block: ${startPrefix} -> ${endPrefix}`);
+      throw new Error(`Unable to locate ${label} block: ${startPrefix} -> ${endPrefix}`);
     }
-    return serverLines.slice(startIdx, endIdx).join('\n');
+    return linesArr.slice(startIdx, endIdx).join('\n').replace(/\bexport\s+/g, '');
   };
+  const extractSheetsStoreBlock = (startPrefix, endPrefix) => extractLinesBlock(sheetsStoreLines, 'sheets-store.js', startPrefix, endPrefix);
   const serverChunk = [
-    extractServerBlock('function clean(', 'function scoreForMatchServer('),
-    extractServerBlock('function normalizeDemoMapName(', 'function buildMatchPreviewFromExtraction('),
-    extractServerBlock('function buildDossierPlayerLookup(', 'async function extractDemoTacticalSummaryForPlayer('),
+    extractSheetsStoreBlock('export function clean(', 'export function scoreForMatchServer('),
+    extractLinesBlock(demoPipelineLines, 'demo-pipeline.js', 'export function normalizeDemoMapName(', 'export function buildMatchPreviewFromExtraction('),
+    extractLinesBlock(demoInsightsLines, 'demo-insights.js', 'export function buildDossierPlayerLookup(', 'export async function extractDemoTacticalSummaryForPlayer('),
   ].join('\n');
   const serverCtx = {
     Number,
@@ -3215,7 +3218,7 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
   const serverJs313 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
   const radarFnSlice = serverJs313.slice(
     serverJs313.indexOf('const ALLOWED_RADAR_FOCUS_LAYERS'),
-    serverJs313.indexOf('function parseSteamProfileInput')
+    serverJs313.indexOf("app.get('/api/steam/resolve'")
   );
   const srvSandbox = { clean: (v, n) => String(v ?? '').trim().slice(0, n) };
   vm.runInNewContext(`${radarFnSlice}\nthis.sanitizeRadarFocusInput = sanitizeRadarFocusInput; this.buildRadarFocusPromptInstruction = buildRadarFocusPromptInstruction;`, srvSandbox);
@@ -3853,24 +3856,28 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
 
   // 22A: Test real server buildInstantDemoCoachReport() on Mirage OT overview+deep pair (FA & EN) and scoreboard-only fallback
   const srvLines331 = serverJs331.split('\n');
-  const extractSrv331 = (startPrefix, endPrefix) => {
-    const startIdx = srvLines331.findIndex((line) => line.startsWith(startPrefix));
-    const endIdx = srvLines331.findIndex((line, idx) => idx > startIdx && line.startsWith(endPrefix));
+  const pipeLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline.js'), 'utf8').split('\n');
+  const insLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights.js'), 'utf8').split('\n');
+  const extractBlock331 = (linesArr, label, startPrefix, endPrefix) => {
+    const startIdx = linesArr.findIndex((line) => line.startsWith(startPrefix));
+    const endIdx = endPrefix ? linesArr.findIndex((line, idx) => idx > startIdx && line.startsWith(endPrefix)) : linesArr.length;
     if (startIdx < 0 || endIdx < 0) {
-      throw new Error(`Unable to locate server.js block: ${startPrefix} -> ${endPrefix}`);
+      throw new Error(`Unable to locate ${label} block: ${startPrefix} -> ${endPrefix}`);
     }
-    return srvLines331.slice(startIdx, endIdx).join('\n');
+    return linesArr.slice(startIdx, endIdx).join('\n').replace(/\bexport\s+/g, '');
   };
 
+  const sheetsStoreLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store.js'), 'utf8').split('\n');
+  const extractSheetsStore331 = (startPrefix, endPrefix) => extractBlock331(sheetsStoreLines331, 'sheets-store.js', startPrefix, endPrefix);
   const rankBenchCfg331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
   const chunk331 = [
     rankBenchCfg331,
-    extractSrv331('function clean(', 'function scoreForMatchServer('),
-    extractSrv331('function normalizeDemoMapName(', 'function buildMatchPreviewFromExtraction('),
-    extractSrv331('function buildDossierPlayerLookup(', 'async function extractDemoTacticalSummaryForPlayer('),
-    extractSrv331('function resolvePersonalMetricsFromInsights(', 'async function extractPersonalDemoTacticalSummary('),
-    extractSrv331('const ALLOWED_CALIB_RANK_SYSTEMS', 'const ALLOWED_RADAR_FOCUS_LAYERS'),
-    extractSrv331('function buildInstantDemoCoachReport(', "app.post('/api/demo/instant-report'"),
+    extractSheetsStore331('export function clean(', 'export function scoreForMatchServer('),
+    extractBlock331(pipeLines331, 'demo-pipeline.js', 'export function normalizeDemoMapName(', 'export function buildMatchPreviewFromExtraction('),
+    extractBlock331(insLines331, 'demo-insights.js', 'export function buildDossierPlayerLookup(', 'export async function extractDemoTacticalSummaryForPlayer('),
+    extractBlock331(insLines331, 'demo-insights.js', 'export function resolvePersonalMetricsFromInsights(', 'export async function extractPersonalDemoTacticalSummary('),
+    extractBlock331(srvLines331, 'server.js', 'const ALLOWED_CALIB_RANK_SYSTEMS', 'const ALLOWED_RADAR_FOCUS_LAYERS'),
+    extractBlock331(insLines331, 'demo-insights.js', 'export function buildInstantDemoCoachReport(', null),
   ].join('\n');
 
   const srvInstantSandbox = {
@@ -4084,11 +4091,14 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   };
 
   // Extract locale registry + helper functions + radar hotspots + rank benchmark + chat context helpers
+  const demoInsights332 = fs
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights.js'), 'utf8')
+    .replace(/\bexport\s+/g, '');
   const localeRegistryModule332 = fs
     .readFileSync(path.join(ROOT_DIR, 'server', 'locales', 'registry.js'), 'utf8')
     .replace(/\bexport\s+/g, '');
   const radarHelpersChunk = extractFnBlock332(
-    serverJs332,
+    demoInsights332,
     'function createRadarHotspotsAccumulator()',
     'async function extractPersonalDemoTacticalSummary('
   );
@@ -4468,9 +4478,12 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   const i18nJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
-  const recapFnStart = serverJs333.indexOf('function buildPersonalMatchRecap(');
-  const recapFnEnd = serverJs333.indexOf("app.post('/api/personal/match-recap'");
-  const recapFnCode = serverJs333.slice(recapFnStart, recapFnEnd);
+  const demoInsights333 = fs
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights.js'), 'utf8')
+    .replace(/\bexport\s+/g, '');
+  const recapFnStart = demoInsights333.indexOf('function buildPersonalMatchRecap(');
+  const recapFnEnd = demoInsights333.indexOf('function buildInstantDemoCoachReport(');
+  const recapFnCode = demoInsights333.slice(recapFnStart, recapFnEnd);
 
   const mirRaw333 = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
   const mirParsed333 = { ...mirRaw333, roundTickSideLookup: new Map(Object.entries(mirRaw333.roundTickSideLookup || {})) };
@@ -4654,9 +4667,12 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
   const i18nJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
-  const qStart = serverJs411.indexOf('const QUOTA_STORE_PATH =');
-  const qEnd = serverJs411.indexOf('function getGeminiClient(');
-  const qSlice = serverJs411.slice(qStart, qEnd);
+  const quotaModSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'quota.js'), 'utf8')
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const qStart = quotaModSrc411.indexOf('const QUOTA_STORE_PATH =');
+  const qEnd = quotaModSrc411.length;
+  const qSlice = quotaModSrc411.slice(qStart, qEnd);
   const tmpQuotaFile = path.join('/tmp', `cs2-quota-test-${process.pid}.json`);
 
   function makeQuotaSandbox(envOverrides = {}) {
@@ -4809,8 +4825,10 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
     serverJs411.indexOf("app.get('/api/player/quota'"),
     serverJs411.indexOf("app.get('/api/player/quota'") + 600
   );
+  const demoPipelineSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline.js'), 'utf8');
+  const serverWithQuota411 = `${serverJs411}\n${quotaModSrc411}`;
   const consumeCalls = (serverJs411.match(/checkAndConsumeUserQuota\(/g) || []).length;
-  const refundCalls = (serverJs411.match(/refundUserQuota\(/g) || []).length;
+  const refundCalls = (`${serverJs411}\n${demoPipelineSrc411}`.match(/refundUserQuota\(/g) || []).length;
   const chatQuotaUiSlice = indexHtml411.slice(
     indexHtml411.indexOf('const chatQuotaBarHtml ='),
     indexHtml411.indexOf('const chatQuotaBarHtml =') + 950
@@ -4819,10 +4837,12 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
   assert(
     quotaRouteSlice.includes('requirePlayerAuth(req)') &&
     quotaRouteSlice.includes('getUserQuotaSnapshot(') &&
-    consumeCalls >= 5 &&
+    consumeCalls >= 4 &&
+    quotaModSrc411.includes('function checkAndConsumeUserQuota(') &&
     refundCalls >= 4 &&
-    serverJs411.includes("err.code = 'DAILY_QUOTA_EXCEEDED'") &&
-    serverJs411.includes('quotaKind') &&
+    quotaModSrc411.includes('function refundUserQuota(') &&
+    serverWithQuota411.includes("err.code = 'DAILY_QUOTA_EXCEEDED'") &&
+    serverWithQuota411.includes('quotaKind') &&
     i18n411.getMissingKeys('en', 'fa').length === 0 &&
     i18n411.getMissingKeys('fa', 'en').length === 0 &&
     reqKeys411.every((k) => i18n411.hasKey(k, 'fa') && i18n411.hasKey(k, 'en')) &&
@@ -4847,11 +4867,13 @@ console.log('\n26) Action 4.1.2 — Encrypted BYOK Store (AES-256-GCM + AAD), Ma
   const i18nJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
-  const qStart = serverJs412.indexOf('const QUOTA_STORE_PATH =');
-  const qEnd = serverJs412.indexOf('function getGeminiClient(');
-  const bStart = serverJs412.indexOf('const BYOK_STORE_PATH =');
-  const bEnd = serverJs412.indexOf('function isRetryableGeminiError(');
-  const combinedSlice = `${serverJs412.slice(qStart, qEnd)}\n${serverJs412.slice(bStart, bEnd)}`;
+  const quotaModSrc412 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'quota.js'), 'utf8')
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const byokModSrc412 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'byok.js'), 'utf8')
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const combinedSlice = `${quotaModSrc412}\n${byokModSrc412}`;
   const tmpQuota412 = path.join('/tmp', `cs2-quota-412-${process.pid}.json`);
   const tmpByok412 = path.join('/tmp', `cs2-byok-412-${process.pid}.json`);
   const fakeKeyA = 'AIzaSyTestExampleKeyAlpha1234567890abcd1234';
@@ -5037,11 +5059,13 @@ console.log('\n27) Action 4.1.3 — BYOK Error Classification, Zero Secret Leak,
   const i18nJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
-  const qStart = serverJs413.indexOf('const QUOTA_STORE_PATH =');
-  const qEnd = serverJs413.indexOf('function getGeminiClient(');
-  const bStart = serverJs413.indexOf('const BYOK_STORE_PATH =');
-  const bEnd = serverJs413.indexOf('function isRetryableGeminiError(');
-  const combinedSlice = `${serverJs413.slice(qStart, qEnd)}\n${serverJs413.slice(bStart, bEnd)}`;
+  const quotaModSrc413 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'quota.js'), 'utf8')
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const byokModSrc413 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'byok.js'), 'utf8')
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const combinedSlice = `${quotaModSrc413}\n${byokModSrc413}`;
   const tmpQuota413 = path.join('/tmp', `cs2-quota-413-${process.pid}.json`);
   const tmpByok413 = path.join('/tmp', `cs2-byok-413-${process.pid}.json`);
   const fakeKey = 'AIzaSySecretLeakCheckKey9876543210abcd1234';
@@ -5159,8 +5183,9 @@ console.log('\n27) Action 4.1.3 — BYOK Error Classification, Zero Secret Leak,
     'byokErr.titleGeneric', 'byokErr.siteQuotaAvailable', 'byokErr.siteQuotaExhausted',
     'byokErr.fallbackBtn', 'byokErr.manageKeyBtn', 'byokErr.healthWarn',
   ];
+  const serverWithByok413 = `${serverJs413}\n${byokModSrc413}`;
   const useSiteQuotaMatches = (serverJs413.match(/useSiteQuotaOnce/g) || []).length;
-  const recoveryForwardMatches = (serverJs413.match(/byokRecovery/g) || []).length;
+  const recoveryForwardMatches = (serverWithByok413.match(/byokRecovery/g) || []).length;
 
   assert(
     useSiteQuotaMatches >= 6 &&
@@ -5191,8 +5216,12 @@ console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guard
   const envExample421 = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
 
   // 28A: Unit test inspectDemoMagicHeader, checkBz2ExpansionRatio, queue, and public rate limiter
-  const hdrStart = serverJs421.indexOf('const demoProcessingQueue = [];');
-  const hdrEnd = serverJs421.indexOf('async function processDemoJobInBackground(');
+  const demoSecurityMod421 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-security.js'), 'utf8')
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const demoQueueMod421 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-queue.js'), 'utf8')
+    .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
   const rateLimitMod421 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'middleware', 'rate-limit.js'), 'utf8').replace(/\bexport\s+/g, '');
   const secHeadersMod421 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'middleware', 'security-headers.js'), 'utf8');
   const rlStart = rateLimitMod421.indexOf('const publicRateBuckets = new Map();');
@@ -5204,6 +5233,11 @@ console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guard
   const sb421 = {
     Buffer,
     fs,
+    path,
+    dns: { promises: { lookup: async () => [] } },
+    net: { isIP: () => 0 },
+    URL,
+    process: { env: {} },
     Math, Number, String, Boolean, Array, Object, Map, Date, Error, Promise,
     DEMO_MAX_DECOMPRESSED_BYTES: 1024 * 1024 * 1024,
     DEMO_MAX_BZ2_RATIO: 40,
@@ -5229,7 +5263,10 @@ console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guard
       runOrder.push(`end:${job.id}`);
     },
   };
-  vm.runInNewContext(`${rateLimitMod421.slice(rlStart, rlEnd)}\n${serverJs421.slice(hdrStart, hdrEnd)}`, sb421);
+  vm.runInNewContext(
+    `${rateLimitMod421.slice(rlStart, rlEnd)}\n${demoSecurityMod421}\n${demoQueueMod421}\nconfigureDemoQueueHandlers({ updateJobProgress, persistDemoJobMeta, processDemoJobInBackground });`,
+    sb421
+  );
 
   // Magic header checks
   const okCs2 = sb421.inspectDemoMagicHeader(Buffer.from('PBDEMS2\x00extra1234', 'binary'), false, 'en');
@@ -5393,8 +5430,8 @@ console.log('\n29) Action 4.2.2 — Firestore Security Rules, Tenant Isolation &
   }
 
   // Quota & BYOK isolation verification on server
-  const serverJs422 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  const hasByokMasking = serverJs422.includes('maskGeminiApiKey') && serverJs422.includes('aes-256-gcm');
+  const byokSvc422 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'byok.js'), 'utf8');
+  const hasByokMasking = byokSvc422.includes('maskGeminiApiKey') && byokSvc422.includes('aes-256-gcm');
   const hasZeroByokInFirestore = !rulesText422.includes('byokCiphertext') && !rulesText422.includes('personalKey');
 
   assert(

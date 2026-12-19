@@ -1,0 +1,449 @@
+/* ==========================================================================
+   CS2 Coach Demo Upload Wizard Page Styles (v2.0)
+   Source of truth: /DESIGN_SYSTEM_AND_LAYOUT.md (Section 4.2.2)
+   Strict CSS logical properties only (EN LTR & FA RTL safe).
+   ========================================================================== */
+
+.upload-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  padding-block: var(--sp-5) var(--sp-8);
+}
+
+.upload-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.upload-head__title {
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-h2);
+  color: var(--ink-primary);
+}
+
+.upload-head__sub {
+  margin-block-start: var(--sp-1);
+  max-width: 66ch;
+  font-size: var(--fs-sm);
+  color: var(--ink-secondary);
+}
+
+/* --- 5-Stage Progress Stepper --- */
+.upload-stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.upload-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  min-width: 0;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.upload-step__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.upload-step__num {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--ink-muted);
+}
+
+.upload-step__status {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-muted);
+}
+
+.upload-step__title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.upload-step__sub {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.upload-step.is-active {
+  border-color: var(--accent-primary-border);
+  background-color: rgba(200, 243, 107, 0.06);
+}
+
+.upload-step.is-active .upload-step__num,
+.upload-step.is-active .upload-step__status {
+  color: var(--accent-primary);
+}
+
+.upload-step.is-done {
+  border-color: var(--accent-success-border);
+  background-color: rgba(52, 211, 153, 0.05);
+}
+
+.upload-step.is-done .upload-step__num,
+.upload-step.is-done .upload-step__status {
+  color: var(--accent-success);
+}
+
+.upload-step.is-paused {
+  border-color: var(--accent-t-border);
+  background-color: rgba(245, 158, 11, 0.06);
+}
+
+.upload-step.is-paused .upload-step__num,
+.upload-step.is-paused .upload-step__status {
+  color: var(--accent-t);
+}
+
+.upload-step.is-error {
+  border-color: var(--accent-danger-border);
+  background-color: rgba(255, 98, 105, 0.06);
+}
+
+.upload-step.is-error .upload-step__num,
+.upload-step.is-error .upload-step__status {
+  color: var(--accent-danger);
+}
+
+/* --- Dropzone Card --- */
+.upload-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--sp-4);
+  padding-block: var(--sp-8);
+  padding-inline: var(--sp-6);
+  border-radius: var(--r-lg);
+  border: 2px dashed var(--border-strong);
+  background-color: var(--bg-surface-1);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.upload-drop.is-dragover {
+  border-color: var(--accent-primary);
+  background-color: rgba(200, 243, 107, 0.05);
+}
+
+.upload-drop__art {
+  width: 112px;
+  height: 112px;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: var(--r-md);
+  opacity: 0.92;
+}
+
+.upload-drop__title {
+  font-family: var(--font-display);
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.upload-drop__desc {
+  max-width: 52ch;
+  font-size: var(--fs-sm);
+  color: var(--ink-secondary);
+}
+
+.upload-url-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-2);
+  width: 100%;
+  max-width: 600px;
+}
+
+.upload-url-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* --- Live Progress Bar --- */
+.upload-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-5);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-1);
+}
+
+.upload-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.upload-progress__track {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background-color: var(--bg-surface-3);
+  overflow: hidden;
+}
+
+.upload-progress__fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background-color: var(--accent-primary);
+  transition: width 220ms var(--ease-out);
+}
+
+.upload-progress__fill--error {
+  background-color: var(--accent-danger);
+}
+
+.upload-progress__fill--ok {
+  background-color: var(--accent-success);
+}
+
+/* --- Quota / Error Banner --- */
+.upload-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent-danger-border);
+  background-color: rgba(255, 98, 105, 0.08);
+}
+
+.upload-alert--warn {
+  border-color: var(--accent-t-border);
+  background-color: rgba(245, 158, 11, 0.08);
+}
+
+.upload-alert--ok {
+  border-color: var(--accent-success-border);
+  background-color: rgba(52, 211, 153, 0.07);
+}
+
+.upload-alert__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 68ch;
+}
+
+/* --- Steam Player Auto-Match Picker --- */
+.upload-player-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--sp-2);
+}
+
+.upload-player-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-2);
+  text-align: start;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.upload-player-btn:hover {
+  border-color: var(--border-muted);
+}
+
+.upload-player-btn.is-selected {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-primary-soft);
+}
+
+.upload-player-btn__name {
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-sm);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-player-btn__kda {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+/* --- Instant Coach Report --- */
+.upload-report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.upload-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.upload-mini-kpi {
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+}
+
+.upload-mini-kpi__label {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.upload-mini-kpi__val {
+  margin-block-start: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.upload-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--ink-secondary);
+}
+
+/* --- Collapsible OCR / Manual Entry --- */
+.upload-details {
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  overflow: hidden;
+}
+
+.upload-details__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--font-display);
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.upload-details__summary::-webkit-details-marker {
+  display: none;
+}
+
+.upload-details__summary::after {
+  content: '+';
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+  font-size: 1.2rem;
+}
+
+.upload-details[open] .upload-details__summary::after {
+  content: '−';
+  color: var(--accent-primary);
+}
+
+.upload-details__body {
+  padding: 0 var(--sp-5) var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block-start: var(--sp-5);
+}
+
+.upload-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.upload-ocr-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.upload-ocr-slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface-2);
+}
+
+@media (max-width: 1024px) {
+  .upload-stepper {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .upload-form-grid,
+  .upload-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .upload-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .upload-report-grid,
+  .upload-ocr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .upload-url-row {
+    flex-direction: column;
+  }
+
+  .upload-drop {
+    padding-block: var(--sp-6);
+    padding-inline: var(--sp-4);
+  }
+}
+
+@media (max-width: 460px) {
+  .upload-stepper,
+  .upload-form-grid,
+  .upload-kpi-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

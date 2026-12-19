@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090d11">
+  <!--SSR_META-->
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin Console – CS2 Coach</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/pages/admin.css">
+</head>
+<body class="admin-body">
+  <a class="skip-link" href="#admin-root">Skip to admin content</a>
+  <div id="admin-root" class="admin-root" aria-live="polite">
+    <main class="admin-gate">
+      <div class="admin-gate-card">
+        <div class="skeleton" style="height:36px;width:60%"></div>
+        <div class="skeleton" style="height:44px;width:100%"></div>
+        <div class="skeleton" style="height:44px;width:100%"></div>
+      </div>
+    </main>
+  </div>
+  <div id="admin-modal-root"></div>
+  <div id="admin-toast-root" class="admin-toast-stack" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="/js/admin/admin-app.js"></script>
+</body>
+</html>

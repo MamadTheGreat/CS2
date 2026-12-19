@@ -1,0 +1,552 @@
+/* CS2 Coach Persistent Floating AI Coach Chat Widget (v2.0)
+ * Lives outside #app-main (in #ai-chat-root) so conversation history, streaming SSE,
+ * radarFocus chips, BYOK recovery cards, and RAM Drive tokens survive every route transition.
+ */
+import {
+  getPlayerCalibrationPayload,
+  getSessionToken,
+  isAuthenticated,
+  isPublicUserSession,
+} from '../core/auth.js';
+import { getDriveAccessToken } from '../core/drive.js';
+import {
+  getState,
+  setByokRecovery,
+  setChatState,
+  setQuota,
+  subscribe,
+} from '../core/state.js';
+import {
+  byokErrorTitle,
+  esc,
+  fmtDigits,
+  getLocale,
+  t,
+  toast,
+} from '../core/ui.js';
+import { renderQuotaBarHtml } from './quota-bar.js';
+
+let mountedCtrl = null;
+let lastPromptForRetry = '';
+let expanded = false;
+let activeAbortCtrl = null;
+let streamStageLabel = '';
+
+const STARTERS_EN = [
+  'Analyze my recent form and suggest one drill',
+  'Where should I focus first on CT side?',
+  'Pick my best next-match goal',
+];
+
+const STARTERS_FA = [
+  'فرم اخیر من را تحلیل کن و یک تمرین پیشنهاد بده',
+  'در ساید CT اول روی چه نقطه‌ای تمرکز کنم؟',
+  'یک هدف مشخص برای بازی بعدی پیشنهاد بده',
+];
+
+function formatSafeReplyText(raw) {
+  const safe = esc(raw || '');
+  return safe
+    .replace(/\*\*([^*\n]{1,120})\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br>');
+}
+
+export function formatRadarFocusChipText(rf) {
+  if (!rf || !rf.areaCallout) return '';
+  const parts = [];
+  if (rf.mapName) parts.push(rf.mapName);
+  parts.push(rf.areaCallout);
+  if (rf.deckLevel && rf.deckLevel !== 'all') parts.push(rf.deckLevel);
+  const zs = rf.zoneStats || {};
+  const stats = [];
+  if (Number(zs.kills) > 0) stats.push(`K:${zs.kills}`);
+  if (Number(zs.deaths) > 0) stats.push(`D:${zs.deaths}`);
+  if (Number(zs.bomb_plants) > 0) stats.push(`P:${zs.bomb_plants}`);
+  if (Number(zs.utility) > 0) stats.push(`U:${zs.utility}`);
+  if (stats.length) parts.push(stats.join(' '));
+  return parts.join(' · ');
+}
+
+export function renderByokRecoveryCardHtml(recoveryPayload, { canRetry = false } = {}) {
+  if (!recoveryPayload || !recoveryPayload.byokError) return '';
+  const code = String(recoveryPayload.code || 'UNKNOWN');
+  const title = byokErrorTitle(code);
+  const rec = recoveryPayload.byokRecovery || {};
+  const siteAvailable = Boolean(rec.siteQuotaAvailable);
+  const rem = Number.isFinite(Number(rec.siteRemaining)) ? fmtDigits(rec.siteRemaining) : '—';
+  const resetTime = fmtDigits(String(rec.resetAtUtc || '').slice(11, 16) || '00:00');
+  const infoText = siteAvailable
+    ? t('byokErr.siteQuotaAvailable', { rem }, `Site daily quota is available (${rem} left).`)
+    : t('byokErr.siteQuotaExhausted', { time: resetTime }, `Site daily quota is also exhausted today (resets at ${resetTime} UTC).`);
+
+  return `
+    <div class="byok-recovery-card" role="alert" data-byok-recovery-card>
+      <div class="stack stack--sm">
+        <strong class="text-danger text-xs">${esc(title)}</strong>
+        ${recoveryPayload.message ? `<p class="text-xs text-secondary">${esc(recoveryPayload.message)}</p>` : ''}
+        <p class="text-xs text-muted">${esc(infoText)}</p>
+        <div class="cluster">
+          ${siteAvailable && canRetry ? `<button type="button" class="btn btn--accent-outline btn--sm" data-chat-action="retry-site-quota">${esc(t('byokErr.fallbackBtn', {}, 'Retry with site quota'))}</button>` : ''}
+          <a class="btn btn--outline btn--sm" href="/settings" data-nav-link data-chat-action="close">${esc(t('byokErr.manageKeyBtn', {}, 'Manage or remove key'))}</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+export function renderChatWidgetHtml(
+  {
+    chat,
+    session,
+    quota,
+    byok,
+    byokRecovery,
+  },
+  {
+    isExpanded = false,
+    stageLabel = '',
+    locale = getLocale(),
+  } = {}
+) {
+  const authed = Boolean(session?.token && session?.player);
+  const publicUser = Boolean(
+    session?.role === 'public_user' ||
+      (!session?.isLobbyMember && String(session?.player?.id || '').startsWith('fb_'))
+  );
+  const isOpen = Boolean(chat?.open);
+  const messages = Array.isArray(chat?.messages) ? chat.messages : [];
+  const busy = Boolean(chat?.busy);
+  const radarFocus = chat?.radarFocus || null;
+
+  const fabHtml = `
+    <button
+      type="button"
+      class="chat-fab${isOpen ? ' is-open' : ''}"
+      data-chat-action="toggle"
+      aria-label="${esc(t('chat.fabAria', {}, 'Open CS2 Coach AI Chat'))}"
+      title="${esc(t('chat.fabTitle', {}, 'CS2 Coach AI'))}"
+      aria-expanded="${isOpen ? 'true' : 'false'}"
+    >
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      </svg>
+    </button>`;
+
+  if (!isOpen) return fabHtml;
+
+  const subtitle = publicUser
+    ? t('chat.panelSubtitlePersonal', {}, 'Powered by your personal CS2 Data matches and demos')
+    : t('chat.panelSubtitleGroup', {}, 'Smart analysis across lobby and personal stats');
+
+  const radarChipText = formatRadarFocusChipText(radarFocus);
+  const radarChipHtml = radarChipText
+    ? `
+      <div class="chat-radar-chip" data-chat-radar-chip>
+        <span class="dir-ltr truncate">${esc(radarChipText)}</span>
+        <button type="button" class="chat-radar-chip__clear" data-chat-action="clear-radar" aria-label="Clear zone focus">✕</button>
+      </div>`
+    : '';
+
+  const quotaBarHtml = authed
+    ? `<div class="chat-panel__quota">${renderQuotaBarHtml(quota, byok, { kind: 'aiChats', showSettingsLink: false })}</div>`
+    : '';
+
+  let bodyHtml = '';
+  if (!authed) {
+    bodyHtml = `
+      <div class="empty-state chat-panel__empty">
+        <h3 class="empty-state__title">${esc(t('chat.loginPromptTitle', {}, 'Sign in to chat with AI Coach'))}</h3>
+        <p class="empty-state__desc">${esc(t('chat.loginPromptDesc', {}, 'Sign in to analyze your matches, demos, and next-match goals.'))}</p>
+        <a class="btn btn--primary btn--sm" href="/settings" data-nav-link data-chat-action="close">${esc(t('nav.signIn', {}, 'Sign in'))}</a>
+      </div>`;
+  } else if (!messages.length) {
+    const starters = locale === 'fa' ? STARTERS_FA : STARTERS_EN;
+    bodyHtml = `
+      <div class="chat-empty stack stack--sm">
+        <p class="text-sm text-secondary">${esc(t('chat.capHeader', {}, 'Where should we start?'))}</p>
+        <div class="chat-chips">
+          ${starters
+            .map(
+              (s) =>
+                `<button type="button" class="chat-chip" data-chat-prompt="${esc(s)}">${esc(s)}</button>`
+            )
+            .join('')}
+        </div>
+      </div>`;
+  } else {
+    bodyHtml = messages
+      .map((msg) => {
+        const isUser = msg.role === 'user';
+        const followUpsHtml =
+          !isUser && Array.isArray(msg.followUps) && msg.followUps.length
+            ? `<div class="chat-chips chat-chips--follow">${msg.followUps
+                .slice(0, 3)
+                .map((f) => {
+                  const label = typeof f === 'string' ? f : f?.label || f?.prompt || '';
+                  const prompt = typeof f === 'string' ? f : f?.prompt || f?.label || '';
+                  return label
+                    ? `<button type="button" class="chat-chip" data-chat-prompt="${esc(prompt)}">${esc(label)}</button>`
+                    : '';
+                })
+                .join('')}</div>`
+            : '';
+        return `
+          <div class="chat-msg chat-msg--${isUser ? 'user' : 'ai'}">
+            <div class="chat-msg__bubble">${formatSafeReplyText(msg.text)}</div>
+            ${followUpsHtml}
+          </div>`;
+      })
+      .join('');
+  }
+
+  const typingHtml = busy
+    ? `<div class="chat-msg chat-msg--ai"><div class="chat-msg__bubble text-xs text-muted">${esc(stageLabel || t('chat.typingLabel', {}, 'Coach is reviewing your stats...'))}</div></div>`
+    : '';
+
+  const recoveryPayload = chat?.byokRecovery
+    ? { byokError: true, code: chat.errorCode, message: chat.error, byokRecovery: chat.byokRecovery }
+    : byokRecovery;
+  const recoveryHtml = recoveryPayload
+    ? renderByokRecoveryCardHtml(recoveryPayload, { canRetry: Boolean(lastPromptForRetry) })
+    : chat?.error
+      ? `<div class="card card--surface-2 text-xs text-danger" role="alert">${esc(chat.error)}</div>`
+      : '';
+
+  const panelHtml = `
+    <section
+      class="chat-panel${isExpanded ? ' is-expanded' : ''}"
+      role="dialog"
+      aria-label="${esc(t('chat.panelTitle', {}, 'CS2 Coach AI'))}"
+      data-chat-panel
+    >
+      <div class="chat-panel__head">
+        <div class="chat-panel__title-wrap">
+          <h2 class="chat-panel__title">${esc(t('chat.panelTitle', {}, 'CS2 Coach AI'))}</h2>
+          <p class="text-xs text-muted truncate">${esc(subtitle)}</p>
+        </div>
+        <div class="chat-panel__controls">
+          <button type="button" class="modal__close" data-chat-action="expand" title="${esc(isExpanded ? t('chat.shrinkTitle', {}, 'Compact') : t('chat.expandTitle', {}, 'Expand'))}" aria-label="${esc(isExpanded ? t('chat.shrinkTitle', {}, 'Compact') : t('chat.expandTitle', {}, 'Expand'))}">${isExpanded ? '⤡' : '⤢'}</button>
+          <button type="button" class="modal__close" data-chat-action="clear" title="${esc(t('chat.clearTitle', {}, 'Clear history'))}" aria-label="${esc(t('chat.clearAria', {}, 'Clear conversation'))}">⌫</button>
+          <button type="button" class="modal__close" data-chat-action="close" aria-label="${esc(t('chat.closeAria', {}, 'Close chat'))}">✕</button>
+        </div>
+      </div>
+      ${quotaBarHtml}
+      ${radarChipHtml}
+      <div class="chat-panel__body" data-chat-scroll>
+        ${bodyHtml}
+        ${typingHtml}
+        ${recoveryHtml}
+      </div>
+      <form class="chat-panel__foot" data-chat-form>
+        <input
+          class="input chat-panel__input"
+          type="text"
+          name="chat-message"
+          maxlength="900"
+          placeholder="${esc(authed ? t('chat.inputPlaceholder', {}, 'Ask about tactics, maps, demos, or drills...') : t('chat.inputPlaceholderLogin', {}, 'Sign in to chat with your AI coach...'))}"
+          ${!authed || busy ? 'disabled' : ''}
+          autocomplete="off"
+        >
+        <button type="submit" class="btn btn--primary btn--sm" ${!authed || busy ? 'disabled' : ''} aria-label="${esc(t('chat.sendAria', {}, 'Send message'))}">${esc(t('chat.sendBtn', {}, 'Send'))}</button>
+      </form>
+    </section>`;
+
+  return `${fabHtml}${panelHtml}`;
+}
+
+export function setChatRadarFocus(radarFocus) {
+  setChatState({ radarFocus: radarFocus || null });
+}
+
+export function clearChatHistory() {
+  if (activeAbortCtrl) {
+    activeAbortCtrl.abort();
+    activeAbortCtrl = null;
+  }
+  lastPromptForRetry = '';
+  streamStageLabel = '';
+  setByokRecovery(null);
+  setChatState({
+    messages: [],
+    busy: false,
+    error: '',
+    errorCode: '',
+    byokRecovery: null,
+  });
+}
+
+export async function sendChatMessage(rawText, { useSiteQuotaOnce = false } = {}) {
+  const cleanText = String(rawText || '').trim();
+  if (!cleanText) return null;
+  if (!isAuthenticated()) {
+    setChatState({ open: true });
+    toast(t('chat.loginPromptDesc', {}, 'Sign in to analyze your matches.'), 'warn');
+    return null;
+  }
+
+  const snap = getState();
+  const isFollowUp = snap.chat.messages.length > 0;
+  const publicUser = isPublicUserSession();
+  const locale = getLocale();
+
+  lastPromptForRetry = cleanText;
+  streamStageLabel = t('chat.typingLabel', {}, 'Coach is reviewing your stats...');
+
+  if (!useSiteQuotaOnce) {
+    setByokRecovery(null);
+    setChatState({
+      open: true,
+      busy: true,
+      error: '',
+      errorCode: '',
+      byokRecovery: null,
+      messages: [
+        ...snap.chat.messages,
+        { role: 'user', text: cleanText, at: new Date().toISOString() },
+      ],
+    });
+  } else {
+    setByokRecovery(null);
+    setChatState({
+      open: true,
+      busy: true,
+      error: '',
+      errorCode: '',
+      byokRecovery: null,
+    });
+  }
+
+  if (activeAbortCtrl) activeAbortCtrl.abort();
+  activeAbortCtrl = new AbortController();
+
+  const payload = {
+    message: cleanText,
+    isFollowUp,
+    stream: true,
+    useSiteQuotaOnce: Boolean(useSiteQuotaOnce),
+    dataSource: publicUser ? 'personal' : snap.chat.context?.dataSource || 'personal',
+    personalMatches: Array.isArray(snap.matches) ? snap.matches.slice(0, 60) : [],
+    personalDriveToken: getDriveAccessToken() || '',
+    playerCalibration: getPlayerCalibrationPayload(),
+    radarFocus: snap.chat.radarFocus || null,
+    scope: snap.chat.context?.scope || { mode: 'all' },
+  };
+
+  try {
+    const token = getSessionToken();
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream, application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CS2-Locale': locale,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal: activeAbortCtrl.signal,
+    });
+
+    const contentType = String(res.headers.get('content-type') || '');
+    let finalResult = null;
+    let streamError = null;
+
+    if (contentType.includes('text/event-stream') && res.body?.getReader) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+        for (const chunk of parts) {
+          const eventMatch = chunk.match(/^event:\s*(\S+)/m);
+          const dataMatch = chunk.match(/^data:\s*(.+)$/m);
+          if (!dataMatch) continue;
+          const evName = eventMatch ? eventMatch[1] : 'message';
+          let parsed = null;
+          try {
+            parsed = JSON.parse(dataMatch[1]);
+          } catch {}
+          if (!parsed) continue;
+          if (evName === 'stage') {
+            streamStageLabel = String(parsed.label || streamStageLabel);
+            if (mountedCtrl?.render) mountedCtrl.render();
+          } else if (evName === 'result') {
+            finalResult = parsed;
+          } else if (evName === 'error') {
+            streamError = parsed;
+          }
+        }
+      }
+    } else {
+      const data = await res.json().catch(() => null);
+      if (!res.ok) streamError = data || { error: `HTTP ${res.status}` };
+      else finalResult = data;
+    }
+
+    if (streamError) {
+      if (streamError.quota) setQuota(streamError.quota);
+      if (streamError.byokError) {
+        setByokRecovery({
+          byokError: true,
+          code: streamError.code || '',
+          message: streamError.error || '',
+          byokRecovery: streamError.byokRecovery || null,
+        });
+      }
+      setChatState({
+        busy: false,
+        error: String(streamError.error || t('chat.errorGeneric', {}, 'Could not get a reply.')),
+        errorCode: String(streamError.code || ''),
+        byokRecovery: streamError.byokRecovery || null,
+      });
+      return null;
+    }
+
+    if (!finalResult?.reply) {
+      throw new Error(t('chat.errorGeneric', {}, 'Could not get a reply from the coach.'));
+    }
+
+    if (finalResult.quota) setQuota(finalResult.quota);
+    const currentMsgs = getState().chat.messages;
+    setChatState({
+      busy: false,
+      error: '',
+      errorCode: '',
+      byokRecovery: null,
+      messages: [
+        ...currentMsgs,
+        {
+          role: 'assistant',
+          text: String(finalResult.reply),
+          followUps: Array.isArray(finalResult.followUps) ? finalResult.followUps : [],
+          at: finalResult.generatedAt || new Date().toISOString(),
+        },
+      ],
+    });
+    return finalResult;
+  } catch (err) {
+    if (err?.name === 'AbortError') return null;
+    setChatState({
+      busy: false,
+      error: err?.message || t('chat.errorGeneric', {}, 'Could not get a reply from the coach.'),
+    });
+    return null;
+  } finally {
+    streamStageLabel = '';
+    activeAbortCtrl = null;
+  }
+}
+
+export function openChatWithPrompt({ prompt = '', radarFocus = undefined, context = undefined } = {}) {
+  const patch = { open: true };
+  if (radarFocus !== undefined) patch.radarFocus = radarFocus;
+  if (context !== undefined) patch.context = context;
+  setChatState(patch);
+  if (prompt) {
+    void sendChatMessage(prompt);
+  }
+}
+
+export function mountChatWidget(initialCtx = {}) {
+  if (typeof document === 'undefined') return { update: () => {}, destroy: () => {} };
+  const root = document.getElementById('ai-chat-root');
+  if (!root) return { update: () => {}, destroy: () => {} };
+  if (mountedCtrl) {
+    mountedCtrl.update(initialCtx);
+    return mountedCtrl;
+  }
+
+  const render = () => {
+    const snap = getState();
+    root.innerHTML = renderChatWidgetHtml(snap, {
+      isExpanded: expanded,
+      stageLabel: streamStageLabel,
+      locale: getLocale(),
+    });
+    const scrollEl = root.querySelector('[data-chat-scroll]');
+    if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+  };
+
+  const onClick = (ev) => {
+    const target = ev.target;
+    if (!target || !target.closest) return;
+
+    const promptBtn = target.closest('[data-chat-prompt]');
+    if (promptBtn) {
+      const prompt = promptBtn.getAttribute('data-chat-prompt') || '';
+      void sendChatMessage(prompt);
+      return;
+    }
+
+    const actionBtn = target.closest('[data-chat-action]');
+    if (!actionBtn) return;
+    const action = actionBtn.getAttribute('data-chat-action');
+
+    if (action === 'toggle') {
+      setChatState({ open: !getState().chat.open });
+    } else if (action === 'close') {
+      setChatState({ open: false });
+    } else if (action === 'expand') {
+      expanded = !expanded;
+      render();
+    } else if (action === 'clear') {
+      clearChatHistory();
+    } else if (action === 'clear-radar') {
+      setChatRadarFocus(null);
+    } else if (action === 'retry-site-quota' && lastPromptForRetry) {
+      void sendChatMessage(lastPromptForRetry, { useSiteQuotaOnce: true });
+    }
+  };
+
+  const onSubmit = (ev) => {
+    const form = ev.target?.closest?.('[data-chat-form]');
+    if (!form) return;
+    ev.preventDefault();
+    const input = form.querySelector('input[name="chat-message"]');
+    const val = String(input?.value || '').trim();
+    if (!val) return;
+    input.value = '';
+    void sendChatMessage(val);
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape' && getState().chat.open) {
+      setChatState({ open: false });
+    }
+  };
+
+  root.addEventListener('click', onClick);
+  root.addEventListener('submit', onSubmit);
+  document.addEventListener('keydown', onKeyDown);
+
+  const unsub = subscribe(
+    () => render(),
+    ['chat', 'session', 'quota', 'byok', 'byokRecovery']
+  );
+
+  render();
+
+  mountedCtrl = {
+    render,
+    update: (nextCtx) => {
+      // Preserve open state, message history, radarFocus, and Drive tokens across route transitions.
+      if (nextCtx?.route?.group === 'personal' && !getState().chat.context) {
+        setChatState({ context: { dataSource: 'personal', scope: { mode: 'all' } } });
+      }
+      render();
+    },
+    destroy: () => {
+      unsub();
+      root.removeEventListener('click', onClick);
+      root.removeEventListener('submit', onSubmit);
+      document.removeEventListener('keydown', onKeyDown);
+      mountedCtrl = null;
+    },
+  };
+
+  return mountedCtrl;
+}

@@ -1297,7 +1297,7 @@ export async function saveMatchesIndex(nextIndex) {
 export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = '', onProgress = null } = {}) {
   requireActivePlayerSession();
   let driveToken = await resolveDriveToken({ interactive: false });
-  const manifest = await get(`/api/demo/files?jobId=${encodeURIComponent(String(jobId || ''))}`);
+  const manifest = await get(`/api/demo/files/${encodeURIComponent(String(jobId || ''))}`);
   const files = Array.isArray(manifest?.files) ? manifest.files : [];
   if (!files.length) throw new Error(t('drive.noServerFiles', {}, 'No parsed demo files available on server.'));
 

@@ -1,0 +1,1318 @@
+/* CS2 Coach Standalone Admin Console (v2.0)
+ * Strictly isolated inside /admin — zero bytes downloaded by public/workspace pages.
+ * Admin PIN lives strictly in JS memory; never written to localStorage/sessionStorage.
+ */
+
+const VALID_TABS = ['matches', 'players', 'teams', 'maps', 'categories', 'links'];
+
+const state = {
+  locale: detectInitialLocale(),
+  pin: '',
+  verified: false,
+  loading: false,
+  busy: false,
+  error: '',
+  tab: 'matches',
+  data: {
+    players: [],
+    teams: [],
+    maps: [],
+    categories: [],
+    matches: [],
+    rounds: [],
+    medals: [],
+  },
+  lobbyLinks: [],
+  linksLoading: false,
+  linksError: '',
+  selectedLinkPlayerId: '',
+  latestInvite: null,
+  inviteTtlHours: 72,
+  editingMatchId: '',
+  editingPlayerId: '',
+  editingCategoryId: '',
+  matchDraftRows: [],
+};
+
+function detectInitialLocale() {
+  try {
+    const urlLang = new URLSearchParams(globalThis.location?.search || '').get('locale');
+    if (urlLang === 'fa' || urlLang === 'en') return urlLang;
+    const langs = Array.isArray(globalThis.navigator?.languages) && globalThis.navigator.languages.length
+      ? globalThis.navigator.languages
+      : [globalThis.navigator?.language || 'en'];
+    for (const raw of langs) {
+      if (String(raw || '').toLowerCase().startsWith('fa')) return 'fa';
+      if (String(raw || '').toLowerCase().startsWith('en')) return 'en';
+    }
+  } catch {}
+  return 'en';
+}
+
+function tr(en, fa) {
+  return state.locale === 'fa' ? fa : en;
+}
+
+export function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function safeImgUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('/assets/')) return s;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(s)) return s;
+  return '';
+}
+
+function fmtDate(raw) {
+  if (!raw) return '—';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return esc(raw);
+  return d.toISOString().slice(0, 10);
+}
+
+function syncDocDir() {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  document.documentElement.lang = state.locale;
+  document.documentElement.dir = state.locale === 'fa' ? 'rtl' : 'ltr';
+}
+
+function showToast(message, kind = 'ok') {
+  const root = document.getElementById('admin-toast-root');
+  if (!root) return;
+  const el = document.createElement('div');
+  el.className = `admin-toast ${kind === 'err' ? 'admin-toast--err' : 'admin-toast--ok'}`;
+  el.textContent = String(message || '');
+  root.appendChild(el);
+  setTimeout(() => {
+    try { el.remove(); } catch {}
+  }, 3400);
+}
+
+function showConfirm({ title, body, confirmLabel, onConfirm }) {
+  const root = document.getElementById('admin-modal-root');
+  if (!root) return;
+  root.innerHTML = `
+    <div class="admin-modal-backdrop" data-admin-modal-close>
+      <div class="admin-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+        <h3 class="admin-card-title">${esc(title)}</h3>
+        <p class="admin-muted" style="margin:0">${esc(body)}</p>
+        <div class="admin-form-actions">
+          <button type="button" class="btn btn--sm admin-btn-danger" data-admin-modal-ok>${esc(confirmLabel)}</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-admin-modal-close>${esc(tr('Cancel', 'انصراف'))}</button>
+        </div>
+      </div>
+    </div>`;
+  const close = () => { root.innerHTML = ''; };
+  root.querySelectorAll('[data-admin-modal-close]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      if (e.target === btn || btn.tagName === 'BUTTON') close();
+    });
+  });
+  root.querySelector('[data-admin-modal-ok]')?.addEventListener('click', async () => {
+    close();
+    await onConfirm?.();
+  });
+}
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-CS2-Locale': state.locale,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {}
+  if (!res.ok) {
+    const msg = json?.error || json?.message || `HTTP ${res.status}`;
+    const err = new Error(String(msg));
+    err.status = res.status;
+    throw err;
+  }
+  return json;
+}
+
+function normalizeData(raw) {
+  return {
+    players: Array.isArray(raw?.players) ? raw.players : [],
+    teams: Array.isArray(raw?.teams) ? raw.teams : [],
+    maps: Array.isArray(raw?.maps) ? raw.maps : [],
+    categories: Array.isArray(raw?.categories) ? raw.categories : [],
+    matches: Array.isArray(raw?.matches) ? raw.matches : [],
+    rounds: Array.isArray(raw?.rounds) ? raw.rounds : [],
+    medals: Array.isArray(raw?.medals) ? raw.medals : [],
+  };
+}
+
+function indexById(arr) {
+  const map = new Map();
+  for (const item of arr || []) {
+    if (item && item.id != null) map.set(String(item.id), item);
+  }
+  return map;
+}
+
+function renderLangSwitchHtml() {
+  return `
+    <div class="admin-lang-switch" role="group" aria-label="Language">
+      <button type="button" class="admin-lang-btn ${state.locale === 'en' ? 'is-active' : ''}" data-admin-locale="en">EN</button>
+      <button type="button" class="admin-lang-btn ${state.locale === 'fa' ? 'is-active' : ''}" data-admin-locale="fa">FA</button>
+    </div>`;
+}
+
+export function renderAdminLoginHtml({ error = '', busy = false } = {}) {
+  return `
+    <main class="admin-gate">
+      <section class="admin-gate-card" aria-label="${esc(tr('Admin sign in', 'ورود مدیریت'))}">
+        <div class="admin-brand-row">
+          <a class="admin-brand" href="/">
+            <img src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
+            <span class="admin-brand-title">CS2 Coach</span>
+            <span class="admin-brand-badge">${esc(tr('Admin', 'مدیریت'))}</span>
+          </a>
+          ${renderLangSwitchHtml()}
+        </div>
+        <div>
+          <h1 class="admin-gate-title">${esc(tr('Admin Console', 'کنسول مدیریت'))}</h1>
+          <p class="admin-gate-sub">${esc(tr('Enter the server-configured admin PIN to manage matches, players, teams, maps, and series. The PIN stays strictly in memory.', 'برای مدیریت بازی‌ها، بازیکنان، تیم‌ها، مپ‌ها و سریزها پین مدیریت سرور را وارد کنید. پین فقط در حافظهٔ موقت نگهداری می‌شود.'))}</p>
+        </div>
+        ${error ? `<div class="admin-error-box" role="alert">${esc(error)}</div>` : ''}
+        <form class="admin-gate-form" id="admin-login-form" autocomplete="off">
+          <div class="admin-field">
+            <label for="admin-pin-input">${esc(tr('Admin PIN', 'پین مدیریت'))}</label>
+            <input id="admin-pin-input" name="pin" type="password" inputmode="text" class="admin-input" required placeholder="••••" autocomplete="off">
+          </div>
+          <button type="submit" class="btn btn--primary" ${busy ? 'disabled' : ''}>
+            ${esc(busy ? tr('Verifying…', 'در حال بررسی…') : tr('Unlock Console', 'باز کردن کنسول'))}
+          </button>
+        </form>
+        <a href="/lobby" class="btn btn--ghost btn--sm" style="align-self:flex-start">${esc(tr('← Back to 5v5 Showcase', 'بازگشت به ویترین ۵v۵ ←'))}</a>
+      </section>
+    </main>`;
+}
+
+function renderMatchesTab(data) {
+  const mapMap = indexById(data.maps);
+  const teamMap = indexById(data.teams);
+  const catMap = indexById(data.categories);
+  const editing = state.editingMatchId
+    ? data.matches.find((m) => String(m.id) === String(state.editingMatchId)) || null
+    : null;
+
+  const teamOptions = (selected) => data.teams
+    .map((t) => `<option value="${esc(t.id)}" ${String(t.id) === String(selected || '') ? 'selected' : ''}>${esc(t.name)}</option>`)
+    .join('');
+  const mapOptions = (selected) => data.maps
+    .map((m) => `<option value="${esc(m.id)}" ${String(m.id) === String(selected || '') ? 'selected' : ''}>${esc(m.name)}</option>`)
+    .join('');
+  const catOptions = (selected) => `<option value="">${esc(tr('— None —', '— بدون سریز —'))}</option>` + data.categories
+    .map((c) => `<option value="${esc(c.id)}" ${String(c.id) === String(selected || '') ? 'selected' : ''}>${esc(c.name)}</option>`)
+    .join('');
+
+  const playerOptions = (selected) => data.players
+    .map((p) => `<option value="${esc(p.id)}" ${String(p.id) === String(selected || '') ? 'selected' : ''}>${esc(p.name)}</option>`)
+    .join('');
+
+  const statRowsHtml = state.matchDraftRows.map((row, idx) => `
+    <div class="admin-stat-row" data-stat-idx="${idx}">
+      <select class="admin-select" data-stat-field="playerId" aria-label="${esc(tr('Player', 'بازیکن'))}">${playerOptions(row.playerId)}</select>
+      <select class="admin-select" data-stat-field="teamId" aria-label="${esc(tr('Team', 'تیم'))}">${teamOptions(row.teamId)}</select>
+      <input class="admin-input" type="number" min="0" data-stat-field="kills" value="${esc(row.kills ?? 0)}" placeholder="K" title="Kills">
+      <input class="admin-input" type="number" min="0" data-stat-field="deaths" value="${esc(row.deaths ?? 0)}" placeholder="D" title="Deaths">
+      <input class="admin-input" type="number" min="0" data-stat-field="assists" value="${esc(row.assists ?? 0)}" placeholder="A" title="Assists">
+      <input class="admin-input" type="number" min="0" step="0.1" data-stat-field="adr" value="${esc(row.adr ?? 0)}" placeholder="ADR" title="ADR">
+      <button type="button" class="btn btn--ghost btn--sm" data-remove-stat="${idx}" title="${esc(tr('Remove row', 'حذف ردیف'))}">×</button>
+    </div>`).join('');
+
+  const rowsHtml = data.matches
+    .slice()
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+    .map((m) => {
+      const t1 = teamMap.get(String(m.team1Id))?.name || m.team1Name || '—';
+      const t2 = teamMap.get(String(m.team2Id))?.name || m.team2Name || '—';
+      const mp = mapMap.get(String(m.mapId))?.name || m.mapName || '—';
+      const cat = catMap.get(String(m.categoryId))?.name || '—';
+      return `
+        <tr>
+          <td class="dir-ltr">${esc(fmtDate(m.date))}</td>
+          <td class="dir-ltr">${esc(mp)}</td>
+          <td>${esc(t1)} <span class="admin-muted">vs</span> ${esc(t2)}</td>
+          <td class="num dir-ltr">${esc(m.score1 ?? 0)} : ${esc(m.score2 ?? 0)}</td>
+          <td>${esc(cat)}</td>
+          <td>
+            <div class="admin-row-actions">
+              <button type="button" class="btn btn--outline btn--sm" data-edit-match="${esc(m.id)}">${esc(tr('Edit', 'ویرایش'))}</button>
+              <button type="button" class="btn btn--sm admin-btn-danger" data-delete-type="matches" data-delete-id="${esc(m.id)}" data-delete-label="${esc(`${mp} ${m.score1 ?? 0}:${m.score2 ?? 0}`)}">${esc(tr('Delete', 'حذف'))}</button>
+            </div>
+          </td>
+        </tr>`;
+    }).join('');
+
+  const dateVal = editing?.date ? String(editing.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+  return `
+    <div class="admin-grid">
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(editing ? tr('Edit Match', 'ویرایش مسابقه') : tr('New Match', 'ثبت مسابقه جدید'))}</h2>
+          ${editing ? `<button type="button" class="btn btn--ghost btn--sm" data-cancel-edit="matches">${esc(tr('Cancel', 'انصراف'))}</button>` : ''}
+        </div>
+        <form class="admin-form" id="admin-match-form">
+          <input type="hidden" name="id" value="${esc(editing?.id || '')}">
+          <div class="admin-form-row">
+            <div class="admin-field">
+              <label for="m-date">${esc(tr('Date', 'تاریخ'))}</label>
+              <input id="m-date" name="date" type="date" class="admin-input" value="${esc(dateVal)}" required>
+            </div>
+            <div class="admin-field">
+              <label for="m-map">${esc(tr('Map', 'مپ'))}</label>
+              <select id="m-map" name="mapId" class="admin-select" required>${mapOptions(editing?.mapId)}</select>
+            </div>
+          </div>
+          <div class="admin-form-row">
+            <div class="admin-field">
+              <label for="m-t1">${esc(tr('Team 1', 'تیم ۱'))}</label>
+              <select id="m-t1" name="team1Id" class="admin-select" required>${teamOptions(editing?.team1Id)}</select>
+            </div>
+            <div class="admin-field">
+              <label for="m-t2">${esc(tr('Team 2', 'تیم ۲'))}</label>
+              <select id="m-t2" name="team2Id" class="admin-select" required>${teamOptions(editing?.team2Id || data.teams[1]?.id)}</select>
+            </div>
+          </div>
+          <div class="admin-form-row">
+            <div class="admin-field">
+              <label for="m-s1">${esc(tr('Score 1', 'امتیاز ۱'))}</label>
+              <input id="m-s1" name="score1" type="number" min="0" class="admin-input" value="${esc(editing?.score1 ?? 13)}" required>
+            </div>
+            <div class="admin-field">
+              <label for="m-s2">${esc(tr('Score 2', 'امتیاز ۲'))}</label>
+              <input id="m-s2" name="score2" type="number" min="0" class="admin-input" value="${esc(editing?.score2 ?? 0)}" required>
+            </div>
+          </div>
+          <div class="admin-field">
+            <label for="m-cat">${esc(tr('Series', 'سریز'))}</label>
+            <select id="m-cat" name="categoryId" class="admin-select">${catOptions(editing?.categoryId)}</select>
+          </div>
+          <div class="admin-field">
+            <label for="m-notes">${esc(tr('Notes', 'یادداشت'))}</label>
+            <textarea id="m-notes" name="notes" maxlength="300" class="admin-textarea">${esc(editing?.notes || '')}</textarea>
+          </div>
+          <div class="admin-field">
+            <div class="admin-card-head">
+              <label>${esc(tr('Player Scoreboard Rows', 'ردیف‌های اسکوربورد بازیکنان'))}</label>
+              <button type="button" class="btn btn--outline btn--sm" data-add-stat-row ${!data.players.length || !data.teams.length ? 'disabled' : ''}>${esc(tr('+ Add Row', '+ افزودن ردیف'))}</button>
+            </div>
+            <div class="admin-stat-rows" id="admin-stat-rows">${statRowsHtml || `<div class="admin-muted">${esc(tr('Optional — add K/D/A/ADR rows if desired.', 'اختیاری — در صورت نیاز ردیف K/D/A/ADR اضافه کنید.'))}</div>`}</div>
+          </div>
+          <div class="admin-form-actions">
+            <button type="submit" class="btn btn--primary" ${state.busy || !data.maps.length || !data.teams.length ? 'disabled' : ''}>
+              ${esc(editing ? tr('Update Match', 'به‌روزرسانی مسابقه') : tr('Save Match', 'ثبت مسابقه'))}
+            </button>
+          </div>
+        </form>
+      </section>
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(tr('Matches Archive', 'آرشیو مسابقات'))} (${data.matches.length})</h2>
+        </div>
+        ${data.matches.length
+          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('Date', 'تاریخ'))}</th><th>${esc(tr('Map', 'مپ'))}</th><th>${esc(tr('Teams', 'تیم‌ها'))}</th><th class="num">${esc(tr('Score', 'نتیجه'))}</th><th>${esc(tr('Series', 'سریز'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+          : `<div class="admin-empty">${esc(tr('No matches yet.', 'هنوز مسابقه‌ای ثبت نشده است.'))}</div>`}
+      </section>
+    </div>`;
+}
+
+function renderPlayersTab(data) {
+  const teamMap = indexById(data.teams);
+  const editing = state.editingPlayerId
+    ? data.players.find((p) => String(p.id) === String(state.editingPlayerId)) || null
+    : null;
+  const teamOptions = (selected) => `<option value="">${esc(tr('— Unassigned —', '— بدون تیم —'))}</option>` + data.teams
+    .map((t) => `<option value="${esc(t.id)}" ${String(t.id) === String(selected || '') ? 'selected' : ''}>${esc(t.name)}</option>`)
+    .join('');
+
+  const rowsHtml = data.players.map((p) => `
+    <tr>
+      <td><strong>${esc(p.name)}</strong></td>
+      <td>${esc(teamMap.get(String(p.teamId))?.name || '—')}</td>
+      <td>${esc(p.username || '—')}</td>
+      <td>
+        <div class="admin-row-actions">
+          <button type="button" class="btn btn--outline btn--sm" data-edit-player="${esc(p.id)}">${esc(tr('Edit', 'ویرایش'))}</button>
+          <button type="button" class="btn btn--sm admin-btn-danger" data-delete-type="players" data-delete-id="${esc(p.id)}" data-delete-label="${esc(p.name)}">${esc(tr('Delete', 'حذف'))}</button>
+        </div>
+      </td>
+    </tr>`).join('');
+
+  return `
+    <div class="admin-grid">
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(editing ? tr('Edit Player', 'ویرایش بازیکن') : tr('Add Player', 'افزودن بازیکن'))}</h2>
+          ${editing ? `<button type="button" class="btn btn--ghost btn--sm" data-cancel-edit="players">${esc(tr('Cancel', 'انصراف'))}</button>` : ''}
+        </div>
+        <form class="admin-form" id="admin-player-form" autocomplete="off">
+          <input type="hidden" name="id" value="${esc(editing?.id || '')}">
+          <div class="admin-field">
+            <label for="p-name">${esc(tr('Display Name', 'نام نمایشی'))}</label>
+            <input id="p-name" name="name" maxlength="60" class="admin-input" value="${esc(editing?.name || '')}" required>
+          </div>
+          <div class="admin-field">
+            <label for="p-team">${esc(tr('Default Team', 'تیم پیش‌فرض'))}</label>
+            <select id="p-team" name="teamId" class="admin-select">${teamOptions(editing?.teamId)}</select>
+          </div>
+          <div class="admin-form-row">
+            <div class="admin-field">
+              <label for="p-user">${esc(tr('Optional Username', 'نام کاربری (اختیاری)'))}</label>
+              <input id="p-user" name="username" class="admin-input" value="" placeholder="${esc(editing?.username || '')}" autocomplete="off">
+            </div>
+            <div class="admin-field">
+              <label for="p-pass">${esc(tr('Optional Password', 'رمز عبور (اختیاری)'))}</label>
+              <input id="p-pass" name="password" type="password" class="admin-input" autocomplete="new-password">
+            </div>
+          </div>
+          ${editing ? `<label class="admin-check"><input type="checkbox" name="clearAccount" value="1">${esc(tr('Remove linked username/password account', 'حذف حساب نام کاربری/رمز عبور متصل'))}</label>` : ''}
+          <div class="admin-form-actions">
+            <button type="submit" class="btn btn--primary" ${state.busy ? 'disabled' : ''}>${esc(editing ? tr('Update Player', 'به‌روزرسانی بازیکن') : tr('Save Player', 'ثبت بازیکن'))}</button>
+          </div>
+        </form>
+      </section>
+      <section class="admin-card">
+        <h2 class="admin-card-title">${esc(tr('Lobby Players', 'بازیکنان لابی'))} (${data.players.length})</h2>
+        ${data.players.length
+          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('Name', 'نام'))}</th><th>${esc(tr('Team', 'تیم'))}</th><th>${esc(tr('Account', 'حساب'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+          : `<div class="admin-empty">${esc(tr('No players registered yet.', 'هنوز بازیکنی ثبت نشده است.'))}</div>`}
+      </section>
+    </div>`;
+}
+
+function renderTeamsTab(data) {
+  const rowsHtml = data.teams.map((t) => `
+    <tr>
+      <td><strong>${esc(t.name)}</strong></td>
+      <td class="dir-ltr">${esc(t.tag || '—')}</td>
+      <td>
+        <button type="button" class="btn btn--sm admin-btn-danger" data-delete-type="teams" data-delete-id="${esc(t.id)}" data-delete-label="${esc(t.name)}">${esc(tr('Delete', 'حذف'))}</button>
+      </td>
+    </tr>`).join('');
+
+  return `
+    <div class="admin-grid">
+      <section class="admin-card">
+        <h2 class="admin-card-title">${esc(tr('Add Team', 'افزودن تیم'))}</h2>
+        <form class="admin-form" id="admin-team-form">
+          <div class="admin-field">
+            <label for="t-name">${esc(tr('Team Name', 'نام تیم'))}</label>
+            <input id="t-name" name="name" maxlength="60" class="admin-input" required>
+          </div>
+          <div class="admin-field">
+            <label for="t-tag">${esc(tr('Short Tag', 'تگ کوتاه'))}</label>
+            <input id="t-tag" name="tag" maxlength="8" class="admin-input" placeholder="FTG">
+          </div>
+          <div class="admin-form-actions">
+            <button type="submit" class="btn btn--primary" ${state.busy ? 'disabled' : ''}>${esc(tr('Save Team', 'ثبت تیم'))}</button>
+          </div>
+        </form>
+      </section>
+      <section class="admin-card">
+        <h2 class="admin-card-title">${esc(tr('Teams', 'تیم‌ها'))} (${data.teams.length})</h2>
+        ${data.teams.length
+          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('Name', 'نام'))}</th><th>${esc(tr('Tag', 'تگ'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+          : `<div class="admin-empty">${esc(tr('No teams yet.', 'هنوز تیمی ثبت نشده است.'))}</div>`}
+      </section>
+    </div>`;
+}
+
+function renderMapsTab(data) {
+  const rowsHtml = data.maps.map((m) => {
+    const imgSrc = safeImgUrl(m.image);
+    return `
+      <tr>
+        <td>${imgSrc ? `<img class="admin-thumb" src="${esc(imgSrc)}" alt="" loading="lazy">` : '—'}</td>
+        <td class="dir-ltr"><strong>${esc(m.name)}</strong></td>
+        <td>
+          <button type="button" class="btn btn--sm admin-btn-danger" data-delete-type="maps" data-delete-id="${esc(m.id)}" data-delete-label="${esc(m.name)}">${esc(tr('Delete', 'حذف'))}</button>
+        </td>
+      </tr>`;
+  }).join('');
+
+  return `
+    <div class="admin-grid">
+      <section class="admin-card">
+        <h2 class="admin-card-title">${esc(tr('Add Map', 'افزودن مپ'))}</h2>
+        <form class="admin-form" id="admin-map-form">
+          <div class="admin-field">
+            <label for="map-name">${esc(tr('Map Name', 'نام مپ'))}</label>
+            <input id="map-name" name="name" maxlength="60" class="admin-input" placeholder="de_mirage" required>
+          </div>
+          <div class="admin-field">
+            <label for="map-image">${esc(tr('Optional Image URL', 'لینک تصویر (اختیاری)'))}</label>
+            <input id="map-image" name="image" class="admin-input" placeholder="/assets/maps/mirage.webp">
+          </div>
+          <div class="admin-form-actions">
+            <button type="submit" class="btn btn--primary" ${state.busy ? 'disabled' : ''}>${esc(tr('Save Map', 'ثبت مپ'))}</button>
+          </div>
+        </form>
+      </section>
+      <section class="admin-card">
+        <h2 class="admin-card-title">${esc(tr('Map Pool', 'مجموعه مپ‌ها'))} (${data.maps.length})</h2>
+        ${data.maps.length
+          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('Preview', 'پیش‌نمایش'))}</th><th>${esc(tr('Name', 'نام'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+          : `<div class="admin-empty">${esc(tr('No maps added yet.', 'هنوز مپی ثبت نشده است.'))}</div>`}
+      </section>
+    </div>`;
+}
+
+function renderCategoriesTab(data) {
+  const editing = state.editingCategoryId
+    ? data.categories.find((c) => String(c.id) === String(state.editingCategoryId)) || null
+    : null;
+  const mapMap = indexById(data.maps);
+  const countByCat = new Map();
+  for (const m of data.matches) {
+    const cid = String(m.categoryId || '');
+    if (cid) countByCat.set(cid, (countByCat.get(cid) || 0) + 1);
+  }
+
+  const checklistHtml = data.matches
+    .slice()
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+    .map((m) => {
+      const checked = editing && String(m.categoryId || '') === String(editing.id);
+      const mp = mapMap.get(String(m.mapId))?.name || m.mapName || m.mapId || '—';
+      return `<label class="admin-check"><input type="checkbox" name="matchIds" value="${esc(m.id)}" ${checked ? 'checked' : ''}><span class="dir-ltr">${esc(fmtDate(m.date))} · ${esc(mp)} (${esc(m.score1 ?? 0)}:${esc(m.score2 ?? 0)})</span></label>`;
+    }).join('');
+
+  const rowsHtml = data.categories.map((c) => `
+    <tr>
+      <td><strong>${esc(c.name)}</strong><div class="admin-muted">${esc(c.description || '')}</div></td>
+      <td class="num">${countByCat.get(String(c.id)) || 0}</td>
+      <td>
+        <div class="admin-row-actions">
+          <button type="button" class="btn btn--outline btn--sm" data-edit-cat="${esc(c.id)}">${esc(tr('Edit', 'ویرایش'))}</button>
+          <button type="button" class="btn btn--sm admin-btn-danger" data-delete-type="categories" data-delete-id="${esc(c.id)}" data-delete-label="${esc(c.name)}">${esc(tr('Delete', 'حذف'))}</button>
+        </div>
+      </td>
+    </tr>`).join('');
+
+  return `
+    <div class="admin-grid">
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(editing ? tr('Edit Series', 'ویرایش سریز') : tr('New Series', 'سریز جدید'))}</h2>
+          ${editing ? `<button type="button" class="btn btn--ghost btn--sm" data-cancel-edit="categories">${esc(tr('Cancel', 'انصراف'))}</button>` : ''}
+        </div>
+        <form class="admin-form" id="admin-cat-form">
+          <input type="hidden" name="id" value="${esc(editing?.id || '')}">
+          <div class="admin-field">
+            <label for="c-name">${esc(tr('Series Name', 'نام سریز'))}</label>
+            <input id="c-name" name="name" maxlength="80" class="admin-input" value="${esc(editing?.name || '')}" required>
+          </div>
+          <div class="admin-field">
+            <label for="c-desc">${esc(tr('Description', 'توضیحات'))}</label>
+            <textarea id="c-desc" name="description" maxlength="300" class="admin-textarea">${esc(editing?.description || '')}</textarea>
+          </div>
+          <div class="admin-field">
+            <label>${esc(tr('Assign Matches', 'انتساب مسابقات'))}</label>
+            <div class="admin-match-checklist">${checklistHtml || `<span class="admin-muted">${esc(tr('No matches available.', 'مسابقه‌ای موجود نیست.'))}</span>`}</div>
+          </div>
+          <div class="admin-form-actions">
+            <button type="submit" class="btn btn--primary" ${state.busy ? 'disabled' : ''}>${esc(editing ? tr('Update Series', 'به‌روزرسانی سریز') : tr('Save Series', 'ثبت سریز'))}</button>
+          </div>
+        </form>
+      </section>
+      <section class="admin-card">
+        <h2 class="admin-card-title">${esc(tr('Series / Weekly Groups', 'سریزها و دسته‌های هفتگی'))} (${data.categories.length})</h2>
+        ${data.categories.length
+          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('Series', 'سریز'))}</th><th class="num">${esc(tr('Matches', 'بازی‌ها'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+          : `<div class="admin-empty">${esc(tr('No series created yet.', 'هنوز سریزی ساخته نشده است.'))}</div>`}
+      </section>
+    </div>`;
+}
+
+function buildLobbyLinkMap(links) {
+  const map = new Map();
+  for (const item of Array.isArray(links) ? links : []) {
+    if (item && item.playerId != null) map.set(String(item.playerId), item);
+  }
+  return map;
+}
+
+function renderLinksTab(data, lobbyLinks = state.lobbyLinks) {
+  const players = Array.isArray(data.players) ? data.players : [];
+  if (!players.length) {
+    return `<div class="admin-empty">${esc(tr('No lobby players exist yet. Add players first in the Players tab.', 'هنوز بازیکنی ثبت نشده است؛ ابتدا در تب «بازیکنان» بازیکن اضافه کنید.'))}</div>`;
+  }
+
+  const teamMap = indexById(data.teams);
+  const linkMap = buildLobbyLinkMap(lobbyLinks);
+  const selectedId = players.some((p) => String(p.id) === String(state.selectedLinkPlayerId))
+    ? String(state.selectedLinkPlayerId)
+    : String(players[0].id);
+  const curPlayer = players.find((p) => String(p.id) === selectedId) || players[0];
+  const curLink = linkMap.get(selectedId) || null;
+  const hasAccount = Boolean(curLink?.hasAccount ?? (curPlayer.hasAccount && curPlayer.username));
+  const curUsername = curLink?.username || curPlayer.username || '';
+  const curLinkedEmail = String(curLink?.linkedEmail || '');
+  const curHasActiveInvite = Boolean(curLink?.hasActiveInvite);
+  const latestInvite = state.latestInvite && String(state.latestInvite.playerId) === selectedId
+    ? state.latestInvite
+    : null;
+
+  const withGoogleCount = players.filter((p) => Boolean(linkMap.get(String(p.id))?.linkedEmail || p.hasLinkedEmail)).length;
+
+  const playerSelectOptions = players.map((p) => {
+    const lk = linkMap.get(String(p.id));
+    const statusTag = lk?.linkedEmail
+      ? ` · ${lk.linkedEmail}`
+      : (lk?.hasActiveInvite ? ` · ${tr('Invite Active', 'کد فعال')}` : (p.hasAccount ? '' : ` (${tr('No Account', 'بدون اکانت')})`));
+    return `<option value="${esc(p.id)}" ${String(p.id) === selectedId ? 'selected' : ''}>${esc(p.name)}${esc(statusTag)}</option>`;
+  }).join('');
+
+  const rowsHtml = players.map((p) => {
+    const pid = String(p.id);
+    const lk = linkMap.get(pid) || null;
+    const isSelected = pid === selectedId;
+    const pHasAcc = Boolean(lk?.hasAccount ?? (p.hasAccount && p.username));
+    const pUser = lk?.username || p.username || '';
+    const linkedEmail = String(lk?.linkedEmail || '');
+
+    let googleCell = `<span class="admin-badge admin-badge--muted">${esc(tr('Unlinked', 'متصل نشده'))}</span>`;
+    if (linkedEmail) {
+      googleCell = `
+        <div class="admin-inline-row">
+          <span class="admin-badge admin-badge--ok dir-ltr">${esc(linkedEmail)}</span>
+          <button type="button" class="btn btn--sm admin-btn-danger" data-link-unlink="${esc(pid)}" data-link-label="${esc(p.name)}">${esc(tr('Unlink', 'لغو لینک'))}</button>
+        </div>`;
+    } else if (p.hasLinkedEmail) {
+      googleCell = `<span class="admin-badge admin-badge--ok">${esc(tr('Linked', 'متصل ✓'))}</span>`;
+    } else if (lk?.hasActiveInvite) {
+      googleCell = `
+        <div class="admin-inline-row">
+          <span class="admin-badge admin-badge--warn">${esc(tr('Active Invite', 'کد دعوت فعال'))}</span>
+          <button type="button" class="btn btn--ghost btn--sm" data-invite-revoke="${esc(pid)}" data-link-label="${esc(p.name)}">${esc(tr('Revoke', 'ابطال کد'))}</button>
+        </div>`;
+    }
+
+    return `
+      <tr class="${isSelected ? 'admin-row-selected' : ''}">
+        <td><strong>${esc(p.name)}</strong></td>
+        <td>${esc(teamMap.get(String(p.teamId))?.name || '—')}</td>
+        <td>${pHasAcc && pUser ? `<span class="dir-ltr">${esc(pUser)}</span>` : `<span class="admin-muted">${esc(tr('None', 'ندارد'))}</span>`}</td>
+        <td>${googleCell}</td>
+        <td>
+          <button type="button" class="btn btn--outline btn--sm" data-select-link-player="${esc(pid)}">${esc(tr('Manage', 'مدیریت'))}</button>
+        </td>
+      </tr>`;
+  }).join('');
+
+  return `
+    <div class="admin-grid">
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(tr('Google Link & Invite Code', 'لینک جیمیل و کد دعوت'))}</h2>
+          <button type="button" class="btn btn--ghost btn--sm" data-links-refresh ${state.linksLoading ? 'disabled' : ''}>
+            ${esc(state.linksLoading ? tr('Loading…', 'در حال بارگذاری…') : tr('Sync Status', 'همگام‌سازی'))}
+          </button>
+        </div>
+
+        <div class="admin-field">
+          <label for="link-player-select">${esc(tr('Lobby Player', 'بازیکن لابی'))}</label>
+          <select id="link-player-select" class="admin-select">${playerSelectOptions}</select>
+        </div>
+
+        <form class="admin-form" id="admin-account-form" autocomplete="off">
+          <input type="hidden" name="playerId" value="${esc(curPlayer.id)}">
+          <div class="admin-card-head">
+            <label style="font-size:0.86rem;font-weight:700">${esc(hasAccount ? tr('Backup Login Account', 'حساب ورود پشتیبان') : tr('Create Backup Account Required First', 'ابتدا حساب ورود پشتیبان بسازید'))}</label>
+            ${hasAccount ? `<span class="admin-badge admin-badge--ok dir-ltr">${esc(curUsername)}</span>` : ''}
+          </div>
+          <div class="admin-form-row">
+            <div class="admin-field">
+              <label for="acc-username">${esc(tr('Username', 'نام کاربری'))}</label>
+              <input id="acc-username" name="username" class="admin-input" value="${esc(curUsername || curPlayer.name || '')}" autocomplete="off" required>
+            </div>
+            <div class="admin-field">
+              <label for="acc-password">${esc(tr('Password', 'رمز عبور'))}</label>
+              <input id="acc-password" name="password" type="password" class="admin-input" placeholder="${esc(hasAccount ? tr('Leave blank to keep', 'خالی = حفظ فعلی') : tr('Min 4 chars', 'حداقل ۴ کاراکتر'))}" autocomplete="new-password">
+            </div>
+          </div>
+          <div class="admin-form-actions">
+            <button type="submit" class="btn btn--outline btn--sm" ${state.busy ? 'disabled' : ''}>
+              ${esc(hasAccount ? tr('Update Account', 'به‌روزرسانی حساب') : tr('Create Account', 'ساخت حساب ورود'))}
+            </button>
+            ${hasAccount ? `<button type="button" class="btn btn--sm admin-btn-danger" data-clear-account="${esc(curPlayer.id)}" data-link-label="${esc(curPlayer.name)}" ${state.busy ? 'disabled' : ''}>${esc(tr('Remove Account', 'حذف حساب'))}</button>` : ''}
+          </div>
+        </form>
+
+        <hr class="admin-divider">
+
+        ${hasAccount ? `
+          <form class="admin-form" id="admin-google-link-form" autocomplete="off">
+            <input type="hidden" name="playerId" value="${esc(curPlayer.id)}">
+            <div class="admin-field">
+              <label for="acc-linked-email">${esc(tr('Direct Gmail Link', 'اتصال مستقیم با ایمیل گوگل'))}</label>
+              <div class="admin-inline-row">
+                <input id="acc-linked-email" name="email" type="email" dir="ltr" class="admin-input" value="${esc(curLinkedEmail)}" placeholder="friend@gmail.com" autocomplete="off">
+                <button type="submit" class="btn btn--primary btn--sm" ${state.busy ? 'disabled' : ''}>${esc(tr('Link Gmail', 'اتصال جیمیل'))}</button>
+                ${curLinkedEmail ? `<button type="button" class="btn btn--sm admin-btn-danger" data-link-unlink="${esc(curPlayer.id)}" data-link-label="${esc(curPlayer.name)}" ${state.busy ? 'disabled' : ''}>${esc(tr('Unlink', 'قطع اتصال'))}</button>` : ''}
+              </div>
+            </div>
+          </form>
+
+          <hr class="admin-divider">
+
+          <div class="admin-form">
+            <label>${esc(tr('One-Time Invite Code (CS2L-)', 'کد دعوت یک‌بارمصرف (CS2L-)'))}</label>
+            <div class="admin-inline-row">
+              <select id="admin-invite-ttl" class="admin-select" style="width:auto" aria-label="${esc(tr('Invite expiration', 'اعتبار کد'))}">
+                <option value="24" ${state.inviteTtlHours === 24 ? 'selected' : ''}>24h</option>
+                <option value="72" ${state.inviteTtlHours === 72 ? 'selected' : ''}>72h</option>
+                <option value="168" ${state.inviteTtlHours === 168 ? 'selected' : ''}>168h (7d)</option>
+              </select>
+              <button type="button" class="btn btn--outline btn--sm" data-invite-generate="${esc(curPlayer.id)}" ${state.busy ? 'disabled' : ''}>
+                ${esc(tr('Generate CS2L- Invite', 'صدور کد دعوت CS2L-'))}
+              </button>
+              ${curHasActiveInvite ? `<button type="button" class="btn btn--sm admin-btn-danger" data-invite-revoke="${esc(curPlayer.id)}" data-link-label="${esc(curPlayer.name)}" ${state.busy ? 'disabled' : ''}>${esc(tr('Revoke Active Code', 'ابطال کد فعال'))}</button>` : ''}
+            </div>
+            ${curHasActiveInvite ? `<div class="admin-muted">${esc(tr('Active invite expires:', 'انقضای کد فعال:'))} <span class="dir-ltr">${esc(fmtDate(curLink.inviteExpiresAt))}</span></div>` : ''}
+            ${latestInvite ? `
+              <div class="admin-invite-box">
+                <div>
+                  <div class="admin-badge admin-badge--ok">${esc(tr('Shown once — copy now', 'فقط همین یک بار نمایش داده می‌شود'))}</div>
+                  <div><code class="admin-invite-code dir-ltr">${esc(latestInvite.code)}</code></div>
+                </div>
+                <button type="button" class="btn btn--primary btn--sm" data-copy-invite="${esc(latestInvite.code)}">${esc(tr('Copy Code', 'کپی کد'))}</button>
+              </div>` : ''}
+          </div>
+        ` : `<div class="admin-muted">${esc(tr('Create a backup login account above before linking a Gmail address or issuing a one-time CS2L- invite code.', 'پیش از اتصال جیمیل یا صدور کد دعوت CS2L-، ابتدا حساب ورود پشتیبان را در فرم بالا بسازید.'))}</div>`}
+
+        ${state.linksError ? `<div class="admin-error-box" role="alert">${esc(state.linksError)}</div>` : ''}
+      </section>
+
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(tr('Lobby Membership Links', 'وضعیت اتصال اعضای لابی'))} (${withGoogleCount}/${players.length})</h2>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>${esc(tr('Player', 'بازیکن'))}</th>
+                <th>${esc(tr('Team', 'تیم'))}</th>
+                <th>${esc(tr('Username', 'نام کاربری'))}</th>
+                <th>${esc(tr('Google / Invite Status', 'وضعیت گوگل / کد دعوت'))}</th>
+                <th>${esc(tr('Actions', 'عملیات'))}</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </section>
+    </div>`;
+}
+
+export function renderAdminWorkspaceHtml({ tab = 'matches', data = state.data, lobbyLinks = state.lobbyLinks } = {}) {
+  const safeData = normalizeData(data);
+  const safeLinks = Array.isArray(lobbyLinks) ? lobbyLinks : [];
+  const activeTab = VALID_TABS.includes(tab) ? tab : 'matches';
+  const linkedCount = safeLinks.filter((l) => Boolean(l?.linkedEmail)).length;
+  const tabs = [
+    { key: 'matches', en: 'Matches', fa: 'مسابقات', count: safeData.matches.length },
+    { key: 'players', en: 'Players', fa: 'بازیکنان', count: safeData.players.length },
+    { key: 'teams', en: 'Teams', fa: 'تیم‌ها', count: safeData.teams.length },
+    { key: 'maps', en: 'Maps', fa: 'مپ‌ها', count: safeData.maps.length },
+    { key: 'categories', en: 'Series', fa: 'سریزها', count: safeData.categories.length },
+    { key: 'links', en: 'Lobby Links', fa: 'اتصال جیمیل و دعوت', count: linkedCount },
+  ];
+
+  let panelHtml = '';
+  if (activeTab === 'matches') panelHtml = renderMatchesTab(safeData);
+  else if (activeTab === 'players') panelHtml = renderPlayersTab(safeData);
+  else if (activeTab === 'teams') panelHtml = renderTeamsTab(safeData);
+  else if (activeTab === 'maps') panelHtml = renderMapsTab(safeData);
+  else if (activeTab === 'categories') panelHtml = renderCategoriesTab(safeData);
+  else panelHtml = renderLinksTab(safeData, safeLinks);
+
+  return `
+    <header class="admin-header">
+      <div class="admin-header-inner">
+        <a class="admin-brand" href="/admin">
+          <img src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
+          <span class="admin-brand-title">CS2 Coach</span>
+          <span class="admin-brand-badge">${esc(tr('Admin Console', 'کنسول مدیریت'))}</span>
+        </a>
+        <div class="admin-header-actions">
+          ${renderLangSwitchHtml()}
+          <a href="/lobby" class="btn btn--outline btn--sm">${esc(tr('5v5 Showcase', 'ویترین ۵v۵'))}</a>
+          <button type="button" class="btn btn--ghost btn--sm" data-admin-refresh>${esc(tr('Refresh', 'بروزرسانی'))}</button>
+          <button type="button" class="btn btn--sm admin-btn-danger" data-admin-signout>${esc(tr('Lock & Sign Out', 'قفل و خروج'))}</button>
+        </div>
+      </div>
+    </header>
+    <main class="admin-main">
+      <section class="admin-kpi-grid" aria-label="${esc(tr('Summary counts', 'آمار کلی'))}">
+        <div class="admin-kpi"><div class="admin-kpi__label">${esc(tr('Matches', 'مسابقات'))}</div><div class="admin-kpi__value">${safeData.matches.length}</div></div>
+        <div class="admin-kpi"><div class="admin-kpi__label">${esc(tr('Players', 'بازیکنان'))}</div><div class="admin-kpi__value">${safeData.players.length}</div></div>
+        <div class="admin-kpi"><div class="admin-kpi__label">${esc(tr('Teams', 'تیم‌ها'))}</div><div class="admin-kpi__value">${safeData.teams.length}</div></div>
+        <div class="admin-kpi"><div class="admin-kpi__label">${esc(tr('Maps', 'مپ‌ها'))}</div><div class="admin-kpi__value">${safeData.maps.length}</div></div>
+        <div class="admin-kpi"><div class="admin-kpi__label">${esc(tr('Series', 'سریزها'))}</div><div class="admin-kpi__value">${safeData.categories.length}</div></div>
+        <div class="admin-kpi"><div class="admin-kpi__label">${esc(tr('Linked Gmail', 'جیمیل متصل'))}</div><div class="admin-kpi__value">${linkedCount}</div></div>
+      </section>
+      <nav class="admin-tabs" role="tablist" aria-label="${esc(tr('Admin sections', 'بخش‌های مدیریت'))}">
+        ${tabs.map((t) => `<button type="button" role="tab" aria-selected="${t.key === activeTab ? 'true' : 'false'}" class="admin-tab ${t.key === activeTab ? 'is-active' : ''}" data-admin-tab="${t.key}">${esc(tr(t.en, t.fa))} <span>(${t.count})</span></button>`).join('')}
+      </nav>
+      ${state.error ? `<div class="admin-error-box" role="alert">${esc(state.error)}</div>` : ''}
+      ${panelHtml}
+    </main>`;
+}
+
+async function refreshData() {
+  const [data, linksRes] = await Promise.all([
+    apiJson('/api/data'),
+    state.pin ? apiJson('/api/admin/lobby-links/status', { method: 'POST', body: JSON.stringify({ pin: state.pin }) }).catch(() => null) : Promise.resolve(null),
+  ]);
+  state.data = normalizeData(data);
+  if (Array.isArray(linksRes?.links)) {
+    state.lobbyLinks = linksRes.links;
+    state.linksError = '';
+  }
+}
+
+async function fetchLobbyLinksStatus({ showErrors = true } = {}) {
+  if (!state.pin) return;
+  state.linksLoading = true;
+  state.linksError = '';
+  try {
+    const res = await apiJson('/api/admin/lobby-links/status', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin }),
+    });
+    state.lobbyLinks = Array.isArray(res?.links) ? res.links : [];
+  } catch (err) {
+    state.linksError = err?.message || tr('Failed to load lobby links.', 'خطا در دریافت وضعیت اتصال گوگل.');
+    if (showErrors) showToast(state.linksError, 'err');
+  } finally {
+    state.linksLoading = false;
+    render();
+  }
+}
+
+async function saveGoogleLink(playerId, email) {
+  state.busy = true;
+  state.linksError = '';
+  render();
+  try {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const res = await apiJson('/api/admin/lobby-links/link', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin, playerId, email: cleanEmail }),
+    });
+    if (Array.isArray(res?.links)) state.lobbyLinks = res.links;
+    if (cleanEmail && state.latestInvite?.playerId === String(playerId)) {
+      state.latestInvite = null;
+    }
+    state.data = normalizeData(await apiJson('/api/data'));
+    showToast(cleanEmail ? tr(`Linked ${cleanEmail} to lobby member.`, `ایمیل ${cleanEmail} متصل شد.`) : tr('Google link removed.', 'اتصال ایمیل گوگل قطع شد.'), 'ok');
+  } catch (err) {
+    state.linksError = err?.message || tr('Failed to update Google link.', 'به‌روزرسانی اتصال گوگل ناموفق بود.');
+    showToast(state.linksError, 'err');
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
+async function manageInviteCode(playerId, { revoke = false, ttlHours = state.inviteTtlHours } = {}) {
+  state.busy = true;
+  state.linksError = '';
+  render();
+  try {
+    const res = await apiJson('/api/admin/lobby-links/invite', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin, playerId, revoke, ttlHours }),
+    });
+    if (Array.isArray(res?.links)) state.lobbyLinks = res.links;
+    if (revoke) {
+      if (state.latestInvite?.playerId === String(playerId)) state.latestInvite = null;
+      showToast(tr('Invite code revoked.', 'کد دعوت فعال باطل شد.'), 'ok');
+    } else {
+      state.latestInvite = {
+        playerId: String(playerId),
+        code: String(res?.inviteCode || ''),
+        expiresAt: String(res?.inviteExpiresAt || ''),
+      };
+      showToast(tr('One-time invite created — copy it now.', 'کد دعوت یک‌بارمصرف صادر شد؛ همین الان کپی کنید.'), 'ok');
+    }
+  } catch (err) {
+    state.linksError = err?.message || tr('Invite operation failed.', 'عملیات کد دعوت ناموفق بود.');
+    showToast(state.linksError, 'err');
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
+async function copyInviteCode(code) {
+  try {
+    if (!code) return;
+    if (globalThis.navigator?.clipboard?.writeText) {
+      await globalThis.navigator.clipboard.writeText(code);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast(tr('Invite code copied.', 'کد دعوت کپی شد.'), 'ok');
+  } catch {
+    showToast(tr('Copy failed — please select the code manually.', 'کپی خودکار ممکن نشد؛ کد را دستی کپی کنید.'), 'err');
+  }
+}
+
+async function saveItem(type, item) {
+  state.busy = true;
+  state.error = '';
+  render();
+  try {
+    const next = await apiJson('/api/save', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin, type, item }),
+    });
+    state.data = normalizeData(next);
+    state.editingMatchId = '';
+    state.editingPlayerId = '';
+    state.editingCategoryId = '';
+    state.matchDraftRows = [];
+    if (state.pin && (type === 'playerAccount' || type === 'players')) {
+      const linksRes = await apiJson('/api/admin/lobby-links/status', {
+        method: 'POST',
+        body: JSON.stringify({ pin: state.pin }),
+      }).catch(() => null);
+      if (Array.isArray(linksRes?.links)) state.lobbyLinks = linksRes.links;
+    }
+    showToast(tr('Saved successfully.', 'با موفقیت ذخیره شد.'), 'ok');
+  } catch (err) {
+    state.error = err?.message || tr('Save failed.', 'ذخیره ناموفق بود.');
+    showToast(state.error, 'err');
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
+async function deleteItem(type, id) {
+  state.busy = true;
+  state.error = '';
+  render();
+  try {
+    const next = await apiJson('/api/delete', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin, type, id }),
+    });
+    state.data = normalizeData(next);
+    if (type === 'matches' && state.editingMatchId === String(id)) {
+      state.editingMatchId = '';
+      state.matchDraftRows = [];
+    }
+    if (type === 'players' && state.editingPlayerId === String(id)) state.editingPlayerId = '';
+    if (type === 'categories' && state.editingCategoryId === String(id)) state.editingCategoryId = '';
+    showToast(tr('Deleted successfully.', 'با موفقیت حذف شد.'), 'ok');
+  } catch (err) {
+    state.error = err?.message || tr('Delete failed.', 'حذف ناموفق بود.');
+    showToast(state.error, 'err');
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
+function syncDraftRowsFromDom(root) {
+  const rows = [];
+  root.querySelectorAll('.admin-stat-row').forEach((rowEl) => {
+    const getVal = (field) => rowEl.querySelector(`[data-stat-field="${field}"]`)?.value ?? '';
+    rows.push({
+      playerId: getVal('playerId'),
+      teamId: getVal('teamId'),
+      kills: Number(getVal('kills') || 0),
+      deaths: Number(getVal('deaths') || 0),
+      assists: Number(getVal('assists') || 0),
+      adr: Number(getVal('adr') || 0),
+    });
+  });
+  state.matchDraftRows = rows;
+}
+
+function bindEvents(root) {
+  root.querySelectorAll('[data-admin-locale]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-admin-locale');
+      if (next === 'en' || next === 'fa') {
+        state.locale = next;
+        syncDocDir();
+        render();
+      }
+    });
+  });
+
+  if (!state.verified) {
+    root.querySelector('#admin-login-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = root.querySelector('#admin-pin-input');
+      const pin = String(input?.value || '').trim();
+      if (!pin) return;
+      state.busy = true;
+      state.error = '';
+      render();
+      try {
+        const res = await apiJson('/api/verify', {
+          method: 'POST',
+          body: JSON.stringify({ pin }),
+        });
+        if (res === true || res?.ok === true) {
+          state.pin = pin;
+          state.verified = true;
+          await refreshData();
+          showToast(tr('Console unlocked.', 'کنسول باز شد.'), 'ok');
+        } else {
+          state.error = tr('Invalid admin PIN.', 'پین مدیریت نامعتبر است.');
+        }
+      } catch (err) {
+        state.error = err?.message || tr('Invalid admin PIN.', 'پین مدیریت نامعتبر است.');
+      } finally {
+        state.busy = false;
+        render();
+      }
+    });
+    return;
+  }
+
+  root.querySelector('[data-admin-signout]')?.addEventListener('click', () => {
+    state.pin = '';
+    state.verified = false;
+    state.error = '';
+    state.lobbyLinks = [];
+    state.linksError = '';
+    state.latestInvite = null;
+    state.selectedLinkPlayerId = '';
+    state.editingMatchId = '';
+    state.editingPlayerId = '';
+    state.editingCategoryId = '';
+    state.matchDraftRows = [];
+    render();
+  });
+
+  root.querySelector('[data-admin-refresh]')?.addEventListener('click', async () => {
+    try {
+      await refreshData();
+      showToast(tr('Data refreshed.', 'داده‌ها بروزرسانی شد.'), 'ok');
+      render();
+    } catch (err) {
+      showToast(err?.message || tr('Refresh failed.', 'بروزرسانی ناموفق بود.'), 'err');
+    }
+  });
+
+  root.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-admin-tab');
+      if (VALID_TABS.includes(next)) {
+        state.tab = next;
+        state.error = '';
+        render();
+        if (next === 'links' && !state.lobbyLinks.length && !state.linksLoading) {
+          fetchLobbyLinksStatus({ showErrors: false });
+        }
+      }
+    });
+  });
+
+  root.querySelectorAll('[data-cancel-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const kind = btn.getAttribute('data-cancel-edit');
+      if (kind === 'matches') {
+        state.editingMatchId = '';
+        state.matchDraftRows = [];
+      } else if (kind === 'players') state.editingPlayerId = '';
+      else if (kind === 'categories') state.editingCategoryId = '';
+      render();
+    });
+  });
+
+  root.querySelectorAll('[data-edit-match]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-edit-match') || '';
+      const match = state.data.matches.find((m) => String(m.id) === String(id));
+      state.editingMatchId = id;
+      state.matchDraftRows = Array.isArray(match?.stats)
+        ? match.stats.map((s) => ({
+            playerId: s.playerId || '',
+            teamId: s.teamId || match.team1Id || '',
+            kills: s.kills ?? s.k ?? 0,
+            deaths: s.deaths ?? s.d ?? 0,
+            assists: s.assists ?? s.a ?? 0,
+            adr: s.adr ?? 0,
+          }))
+        : [];
+      render();
+    });
+  });
+
+  root.querySelectorAll('[data-edit-player]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.editingPlayerId = btn.getAttribute('data-edit-player') || '';
+      render();
+    });
+  });
+
+  root.querySelectorAll('[data-edit-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.editingCategoryId = btn.getAttribute('data-edit-cat') || '';
+      render();
+    });
+  });
+
+  root.querySelector('[data-add-stat-row]')?.addEventListener('click', () => {
+    syncDraftRowsFromDom(root);
+    state.matchDraftRows.push({
+      playerId: state.data.players[0]?.id || '',
+      teamId: state.data.teams[0]?.id || '',
+      kills: 0,
+      deaths: 0,
+      assists: 0,
+      adr: 0,
+    });
+    render();
+  });
+
+  root.querySelectorAll('[data-remove-stat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncDraftRowsFromDom(root);
+      const idx = Number(btn.getAttribute('data-remove-stat'));
+      if (Number.isInteger(idx) && idx >= 0) {
+        state.matchDraftRows.splice(idx, 1);
+      }
+      render();
+    });
+  });
+
+  root.querySelectorAll('[data-delete-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const type = btn.getAttribute('data-delete-type');
+      const id = btn.getAttribute('data-delete-id');
+      const label = btn.getAttribute('data-delete-label') || id;
+      showConfirm({
+        title: tr('Confirm deletion', 'تأیید حذف'),
+        body: tr(`Delete "${label}" permanently?`, `آیا از حذف دائمی «${label}» مطمئن هستید؟`),
+        confirmLabel: tr('Delete', 'حذف'),
+        onConfirm: () => deleteItem(type, id),
+      });
+    });
+  });
+
+  root.querySelector('#admin-match-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    syncDraftRowsFromDom(root);
+    const fd = new FormData(e.currentTarget);
+    const team1Id = String(fd.get('team1Id') || '');
+    const team2Id = String(fd.get('team2Id') || '');
+    if (team1Id && team1Id === team2Id) {
+      showToast(tr('Please select two different teams.', 'لطفاً دو تیم متفاوت انتخاب کنید.'), 'err');
+      return;
+    }
+    const mapId = String(fd.get('mapId') || '');
+    const mapObj = state.data.maps.find((m) => String(m.id) === mapId);
+    const t1Obj = state.data.teams.find((t) => String(t.id) === team1Id);
+    const t2Obj = state.data.teams.find((t) => String(t.id) === team2Id);
+    await saveItem('matches', {
+      id: String(fd.get('id') || '').trim() || undefined,
+      date: String(fd.get('date') || ''),
+      mapId,
+      mapName: mapObj?.name || '',
+      team1Id,
+      team1Name: t1Obj?.name || '',
+      team2Id,
+      team2Name: t2Obj?.name || '',
+      score1: Number(fd.get('score1') || 0),
+      score2: Number(fd.get('score2') || 0),
+      categoryId: String(fd.get('categoryId') || ''),
+      notes: String(fd.get('notes') || '').trim(),
+      players: state.matchDraftRows,
+    });
+  });
+
+  root.querySelector('#admin-player-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    await saveItem('players', {
+      id: String(fd.get('id') || '').trim() || undefined,
+      name: String(fd.get('name') || '').trim(),
+      teamId: String(fd.get('teamId') || ''),
+      username: String(fd.get('username') || '').trim() || undefined,
+      password: String(fd.get('password') || '') || undefined,
+      clearAccount: fd.get('clearAccount') === '1',
+    });
+  });
+
+  root.querySelector('#admin-team-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    await saveItem('teams', {
+      name: String(fd.get('name') || '').trim(),
+      tag: String(fd.get('tag') || '').trim(),
+    });
+  });
+
+  root.querySelector('#admin-map-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const rawImage = String(fd.get('image') || '').trim();
+    const image = rawImage ? safeImgUrl(rawImage) : '';
+    if (rawImage && !image) {
+      showToast(tr('Image URL must start with /assets/, https://, http://, or valid image data URL.', 'آدرس تصویر نامعتبر است.'), 'err');
+      return;
+    }
+    await saveItem('maps', {
+      name: String(fd.get('name') || '').trim(),
+      image,
+    });
+  });
+
+  root.querySelector('#admin-cat-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    await saveItem('categories', {
+      id: String(fd.get('id') || '').trim() || undefined,
+      name: String(fd.get('name') || '').trim(),
+      description: String(fd.get('description') || '').trim(),
+      matchIds: fd.getAll('matchIds').map((x) => String(x)),
+    });
+  });
+
+  root.querySelector('#link-player-select')?.addEventListener('change', (e) => {
+    state.selectedLinkPlayerId = String(e.currentTarget.value || '');
+    state.linksError = '';
+    render();
+  });
+
+  root.querySelectorAll('[data-select-link-player]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedLinkPlayerId = String(btn.getAttribute('data-select-link-player') || '');
+      state.linksError = '';
+      render();
+    });
+  });
+
+  root.querySelector('[data-links-refresh]')?.addEventListener('click', () => {
+    fetchLobbyLinksStatus({ showErrors: true });
+  });
+
+  root.querySelector('#admin-account-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    await saveItem('playerAccount', {
+      playerId: String(fd.get('playerId') || '').trim(),
+      username: String(fd.get('username') || '').trim(),
+      password: String(fd.get('password') || '') || undefined,
+    });
+  });
+
+  root.querySelector('[data-clear-account]')?.addEventListener('click', (e) => {
+    const playerId = e.currentTarget.getAttribute('data-clear-account') || '';
+    const label = e.currentTarget.getAttribute('data-link-label') || playerId;
+    showConfirm({
+      title: tr('Remove login account', 'حذف حساب ورود'),
+      body: tr(`Remove backup username/password and links for "${label}"?`, `آیا حساب ورود و اتصال جیمیل «${label}» حذف شود؟`),
+      confirmLabel: tr('Remove Account', 'حذف حساب'),
+      onConfirm: () => saveItem('playerAccount', { playerId, clearAccount: true }),
+    });
+  });
+
+  root.querySelector('#admin-google-link-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const playerId = String(fd.get('playerId') || '').trim();
+    const email = String(fd.get('email') || '').trim();
+    if (!email) {
+      showToast(tr('Please enter a Gmail address.', 'لطفاً ایمیل گوگل را وارد کنید.'), 'err');
+      return;
+    }
+    await saveGoogleLink(playerId, email);
+  });
+
+  root.querySelectorAll('[data-link-unlink]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const playerId = btn.getAttribute('data-link-unlink') || '';
+      const label = btn.getAttribute('data-link-label') || playerId;
+      showConfirm({
+        title: tr('Unlink Google account', 'لغو اتصال جیمیل'),
+        body: tr(`Unlink Google account for "${label}"? Backup username/password will be kept.`, `آیا اتصال ایمیل گوگل برای «${label}» قطع شود؟ (حساب پشتیبان حفظ می‌شود)`),
+        confirmLabel: tr('Unlink', 'قطع اتصال'),
+        onConfirm: () => saveGoogleLink(playerId, ''),
+      });
+    });
+  });
+
+  root.querySelector('#admin-invite-ttl')?.addEventListener('change', (e) => {
+    const ttl = Number(e.currentTarget.value);
+    if (ttl === 24 || ttl === 72 || ttl === 168) state.inviteTtlHours = ttl;
+  });
+
+  root.querySelector('[data-invite-generate]')?.addEventListener('click', async (e) => {
+    const playerId = e.currentTarget.getAttribute('data-invite-generate') || '';
+    const ttl = Number(root.querySelector('#admin-invite-ttl')?.value || state.inviteTtlHours || 72);
+    state.inviteTtlHours = ttl;
+    await manageInviteCode(playerId, { revoke: false, ttlHours: ttl });
+  });
+
+  root.querySelectorAll('[data-invite-revoke]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const playerId = btn.getAttribute('data-invite-revoke') || '';
+      const label = btn.getAttribute('data-link-label') || playerId;
+      showConfirm({
+        title: tr('Revoke invite code', 'ابطال کد دعوت'),
+        body: tr(`Revoke active CS2L- invite code for "${label}"?`, `آیا کد دعوت فعال CS2L- برای «${label}» باطل شود؟`),
+        confirmLabel: tr('Revoke', 'ابطال کد'),
+        onConfirm: () => manageInviteCode(playerId, { revoke: true }),
+      });
+    });
+  });
+
+  root.querySelector('[data-copy-invite]')?.addEventListener('click', (e) => {
+    copyInviteCode(e.currentTarget.getAttribute('data-copy-invite') || '');
+  });
+}
+
+function render() {
+  const root = document.getElementById('admin-root');
+  if (!root) return;
+  syncDocDir();
+  root.innerHTML = state.verified
+    ? renderAdminWorkspaceHtml({ tab: state.tab, data: state.data })
+    : renderAdminLoginHtml({ error: state.error, busy: state.busy });
+  bindEvents(root);
+}
+
+export function mountAdminApp() {
+  if (typeof document === 'undefined' || !document.getElementById('admin-root')) return;
+  render();
+}
+
+if (typeof document !== 'undefined' && document.getElementById('admin-root')) {
+  mountAdminApp();
+}

@@ -1,0 +1,364 @@
+/* CS2 Coach 5v5 Showcase Players Leaderboard & Member Profile (v2.0)
+ * Handles /lobby/players (sortable leaderboard) and /lobby/players/:id (member profile).
+ * Intentionally does NOT reference or load any medal PNG images (strictly isolated to medals.js).
+ */
+import {
+  ensureLobbyData,
+  formatLobbyCount,
+  formatLobbyDate,
+  indexById,
+  isLobbyReadOnly,
+  normalizeLobbyData,
+  pickLobbyText,
+  renderLobbyBannerHtml,
+  renderLobbyEmptyHtml,
+  renderLobbyErrorHtml,
+} from './banner.js';
+import { subscribe } from '../core/state.js';
+import { esc, fmtDigits, renderSkeleton } from '../core/ui.js';
+
+export function aggregateLobbyPlayers(data) {
+  const safe = normalizeLobbyData(data);
+  const medalsByPlayer = new Map();
+  for (const md of safe.medals) {
+    const pid = String(md.playerId || '');
+    if (pid) medalsByPlayer.set(pid, (medalsByPlayer.get(pid) || 0) + 1);
+  }
+
+  const rowsById = new Map();
+  for (const p of safe.players) {
+    const id = String(p.id);
+    rowsById.set(id, {
+      id,
+      name: String(p.name || id),
+      image: String(p.image || ''),
+      games: 0,
+      wins: 0,
+      k: 0,
+      d: 0,
+      a: 0,
+      adrSum: 0,
+      adrCount: 0,
+      hsSum: 0,
+      hsCount: 0,
+      mvps: 0,
+      medalsCount: medalsByPlayer.get(id) || 0,
+      personalSummary: p.personalSummary || null,
+      recentMatches: [],
+    });
+  }
+
+  for (const m of safe.matches) {
+    if (!Array.isArray(m.stats)) continue;
+    const wId = String(m.winnerTeamId || '');
+    for (const s of m.stats) {
+      const pid = String(s.playerId || '');
+      if (!pid || !rowsById.has(pid)) continue;
+      const r = rowsById.get(pid);
+      r.games += 1;
+      if (wId && String(s.teamId || '') === wId) r.wins += 1;
+      r.k += Number(s.k ?? s.kills ?? 0) || 0;
+      r.d += Number(s.d ?? s.deaths ?? 0) || 0;
+      r.a += Number(s.a ?? s.assists ?? 0) || 0;
+      r.mvps += Number(s.mvps ?? 0) || 0;
+      if (s.adr !== undefined && s.adr !== null && s.adr !== '') {
+        r.adrSum += Number(s.adr) || 0;
+        r.adrCount += 1;
+      }
+      if (s.hs !== undefined && s.hs !== null && s.hs !== '') {
+        r.hsSum += Number(s.hs) || 0;
+        r.hsCount += 1;
+      }
+      r.recentMatches.push({ match: m, stat: s });
+    }
+  }
+
+  return Array.from(rowsById.values()).map((r) => ({
+    ...r,
+    kd: r.d > 0 ? r.k / r.d : r.k,
+    winRate: r.games > 0 ? (r.wins / r.games) * 100 : 0,
+    avgAdr: r.adrCount > 0 ? r.adrSum / r.adrCount : null,
+    avgHs: r.hsCount > 0 ? r.hsSum / r.hsCount : null,
+    recentMatches: r.recentMatches
+      .slice()
+      .sort((a, b) => String(b.match.date || b.match.id).localeCompare(String(a.match.date || a.match.id))),
+  }));
+}
+
+function getAvatarHtml(player) {
+  const safeImg = /^https?:\/\//i.test(player.image) || /^data:image\//i.test(player.image) ? player.image : '';
+  if (safeImg) {
+    return `<img class="lobby-avatar" src="${esc(safeImg)}" alt="${esc(player.name)}" loading="lazy" referrerpolicy="no-referrer">`;
+  }
+  const initials = String(player.name || 'P').trim().slice(0, 2).toUpperCase();
+  return `<div class="lobby-avatar" aria-hidden="true">${esc(initials)}</div>`;
+}
+
+export function renderLobbyPlayersPageHtml({
+  data = null,
+  playerId = '',
+  query = '',
+  sortBy = 'adr',
+  readOnly = isLobbyReadOnly(),
+  error = '',
+} = {}) {
+  const safe = normalizeLobbyData(data);
+  const bannerHtml = renderLobbyBannerHtml({ activeSubKey: 'players', readOnly });
+
+  if (error) {
+    return `<div class="container lobby-page">${bannerHtml}${renderLobbyErrorHtml(error)}</div>`;
+  }
+
+  const allPlayers = aggregateLobbyPlayers(safe);
+  const mapMap = indexById(safe.maps);
+
+  if (playerId) {
+    const p = allPlayers.find((x) => x.id === String(playerId));
+    if (!p) {
+      return `
+        <div class="container lobby-page">
+          ${bannerHtml}
+          ${renderLobbyEmptyHtml(
+            pickLobbyText('Player not found', 'بازیکن یافت نشد'),
+            pickLobbyText('This player profile does not exist in the 5v5 showcase.', 'این پروفایل در ویترین ۵v۵ موجود نیست.')
+          )}
+        </div>`;
+    }
+
+    const summaryCard = p.personalSummary?.enabled && p.personalSummary?.summary
+      ? `
+        <section class="lobby-series-detail">
+          <h2 class="lobby-section-title">${esc(pickLobbyText('Shared Personal Summary', 'خلاصهٔ به‌اشتراک‌گذاشته‌شدهٔ شخصی'))}</h2>
+          <div class="lobby-kpi-grid">
+            <div class="lobby-kpi">
+              <div class="lobby-kpi__label">${esc(pickLobbyText('Matches', 'بازی‌ها'))}</div>
+              <div class="lobby-kpi__value">${esc(formatLobbyCount(p.personalSummary.summary.totalMatches || 0))}</div>
+            </div>
+            <div class="lobby-kpi">
+              <div class="lobby-kpi__label">${esc(pickLobbyText('Win Rate', 'نرخ برد'))}</div>
+              <div class="lobby-kpi__value">${esc(fmtDigits(`${Number(p.personalSummary.summary.winRatePct || 0).toFixed(0)}%`))}</div>
+            </div>
+            <div class="lobby-kpi">
+              <div class="lobby-kpi__label">K/D</div>
+              <div class="lobby-kpi__value">${esc(fmtDigits(Number(p.personalSummary.summary.kd || 0).toFixed(2)))}</div>
+            </div>
+            <div class="lobby-kpi">
+              <div class="lobby-kpi__label">ADR</div>
+              <div class="lobby-kpi__value">${esc(fmtDigits(Number(p.personalSummary.summary.adr || 0).toFixed(0)))}</div>
+            </div>
+          </div>
+        </section>`
+      : '';
+
+    const historyRows = p.recentMatches.slice(0, 15).map(({ match, stat }) => {
+      const mp = mapMap.get(String(match.mapId));
+      const won = match.winnerTeamId && String(stat.teamId || '') === String(match.winnerTeamId);
+      const kd = Number(stat.d || 0) > 0 ? (Number(stat.k || 0) / Number(stat.d)).toFixed(2) : Number(stat.k || 0).toFixed(2);
+      return `
+        <tr>
+          <td class="dir-ltr">${esc(mp?.name || match.mapId || '—')}</td>
+          <td>${esc(formatLobbyDate(match.date))}</td>
+          <td><span class="status-label ${won ? 'status-label--ok' : 'status-label--danger'}">${esc(won ? pickLobbyText('Win', 'برد') : pickLobbyText('Loss', 'باخت'))}</span></td>
+          <td class="num dir-ltr">${esc(fmtDigits(`${stat.k ?? 0} / ${stat.d ?? 0} / ${stat.a ?? 0}`))}</td>
+          <td class="num dir-ltr">${esc(fmtDigits(kd))}</td>
+          <td class="num dir-ltr">${esc(stat.adr !== undefined && stat.adr !== '' ? fmtDigits(Number(stat.adr).toFixed(0)) : '—')}</td>
+        </tr>`;
+    }).join('');
+
+    return `
+      <div class="container lobby-page">
+        ${bannerHtml}
+        <div class="lobby-section-head">
+          <a href="/lobby/players" data-nav-link class="btn btn--ghost btn--sm">${esc(pickLobbyText('← Back to Leaderboard', 'بازگشت به جدول بازیکنان ←'))}</a>
+          <a href="/lobby/medals" data-nav-link class="btn btn--outline btn--sm">${esc(pickLobbyText(`Medals (${p.medalsCount})`, `مدال‌ها (${fmtDigits(p.medalsCount)})`))}</a>
+        </div>
+
+        <section class="lobby-player-hero">
+          <div class="lobby-player-hero__id">
+            ${getAvatarHtml(p)}
+            <div>
+              <h2 class="lobby-section-title">${esc(p.name)}</h2>
+              <p class="text-xs text-muted" style="margin:4px 0 0;">${esc(pickLobbyText(`${p.games} lobby matches · ${p.wins} wins`, `${fmtDigits(p.games)} مسابقه · ${fmtDigits(p.wins)} برد`))}</p>
+            </div>
+          </div>
+          <span class="lobby-badge">${esc(pickLobbyText(`${p.medalsCount} Medals`, `${fmtDigits(p.medalsCount)} مدال`))}</span>
+        </section>
+
+        <section class="lobby-kpi-grid">
+          <div class="lobby-kpi">
+            <div class="lobby-kpi__label">K/D</div>
+            <div class="lobby-kpi__value">${esc(fmtDigits(p.kd.toFixed(2)))}</div>
+          </div>
+          <div class="lobby-kpi">
+            <div class="lobby-kpi__label">ADR</div>
+            <div class="lobby-kpi__value">${esc(p.avgAdr !== null ? fmtDigits(p.avgAdr.toFixed(1)) : '—')}</div>
+          </div>
+          <div class="lobby-kpi">
+            <div class="lobby-kpi__label">HS%</div>
+            <div class="lobby-kpi__value">${esc(p.avgHs !== null ? fmtDigits(`${p.avgHs.toFixed(0)}%`) : '—')}</div>
+          </div>
+          <div class="lobby-kpi">
+            <div class="lobby-kpi__label">${esc(pickLobbyText('Win Rate', 'نرخ برد'))}</div>
+            <div class="lobby-kpi__value">${esc(fmtDigits(`${p.winRate.toFixed(0)}%`))}</div>
+          </div>
+        </section>
+
+        ${summaryCard}
+
+        <section class="lobby-series-detail">
+          <h2 class="lobby-section-title">${esc(pickLobbyText('Recent Matches', 'آخرین مسابقات'))}</h2>
+          ${
+            historyRows
+              ? `<div class="lobby-scoreboard-wrap"><table class="lobby-table"><thead><tr><th>${esc(pickLobbyText('Map', 'مپ'))}</th><th>${esc(pickLobbyText('Date', 'تاریخ'))}</th><th>${esc(pickLobbyText('Result', 'نتیجه'))}</th><th class="num">K / D / A</th><th class="num">K/D</th><th class="num">ADR</th></tr></thead><tbody>${historyRows}</tbody></table></div>`
+              : `<p class="text-sm text-muted">${esc(pickLobbyText('No matches recorded yet.', 'هنوز مسابقه‌ای ثبت نشده است.'))}</p>`
+          }
+        </section>
+      </div>`;
+  }
+
+  const q = String(query || '').trim().toLowerCase();
+  const filtered = allPlayers
+    .filter((p) => !q || p.name.toLowerCase().includes(q))
+    .slice()
+    .sort((a, b) => {
+      if (sortBy === 'kd') return b.kd - a.kd;
+      if (sortBy === 'wr') return b.winRate - a.winRate;
+      if (sortBy === 'games') return b.games - a.games;
+      if (sortBy === 'medals') return b.medalsCount - a.medalsCount;
+      return (b.avgAdr ?? -1) - (a.avgAdr ?? -1) || b.kd - a.kd;
+    });
+
+  return `
+    <div class="container lobby-page">
+      ${bannerHtml}
+      <div class="lobby-player-toolbar">
+        <h2 class="lobby-section-title">${esc(pickLobbyText(`Leaderboard (${filtered.length})`, `جدول بازیکنان (${fmtDigits(filtered.length)})`))}</h2>
+        <div class="settings-row">
+          <input class="input" type="search" data-players-search value="${esc(query)}" placeholder="${esc(pickLobbyText('Search player...', 'جستجوی بازیکن...'))}">
+          <select class="input" data-players-sort aria-label="${esc(pickLobbyText('Sort players', 'مرتب‌سازی'))}">
+            <option value="adr"${sortBy === 'adr' ? ' selected' : ''}>ADR</option>
+            <option value="kd"${sortBy === 'kd' ? ' selected' : ''}>K/D</option>
+            <option value="wr"${sortBy === 'wr' ? ' selected' : ''}>${esc(pickLobbyText('Win Rate', 'نرخ برد'))}</option>
+            <option value="games"${sortBy === 'games' ? ' selected' : ''}>${esc(pickLobbyText('Matches', 'تعداد بازی'))}</option>
+            <option value="medals"${sortBy === 'medals' ? ' selected' : ''}>${esc(pickLobbyText('Medals', 'مدال‌ها'))}</option>
+          </select>
+        </div>
+      </div>
+
+      ${
+        filtered.length
+          ? `
+            <div class="lobby-series-detail">
+              <div class="lobby-scoreboard-wrap">
+                <table class="lobby-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>${esc(pickLobbyText('Player', 'بازیکن'))}</th>
+                      <th class="num">${esc(pickLobbyText('Games', 'بازی'))}</th>
+                      <th class="num">${esc(pickLobbyText('Win %', 'برد٪'))}</th>
+                      <th class="num">K/D</th>
+                      <th class="num">ADR</th>
+                      <th class="num">HS%</th>
+                      <th class="num">${esc(pickLobbyText('Medals', 'مدال'))}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${filtered
+                      .map(
+                        (p, idx) => `
+                          <tr>
+                            <td class="num dir-ltr">${esc(formatLobbyCount(idx + 1))}</td>
+                            <td><a href="/lobby/players/${encodeURIComponent(p.id)}" data-nav-link class="lobby-table__player-link">${esc(p.name)}</a></td>
+                            <td class="num dir-ltr">${esc(formatLobbyCount(p.games))}</td>
+                            <td class="num dir-ltr">${esc(fmtDigits(`${p.winRate.toFixed(0)}%`))}</td>
+                            <td class="num dir-ltr">${esc(fmtDigits(p.kd.toFixed(2)))}</td>
+                            <td class="num dir-ltr">${esc(p.avgAdr !== null ? fmtDigits(p.avgAdr.toFixed(1)) : '—')}</td>
+                            <td class="num dir-ltr">${esc(p.avgHs !== null ? fmtDigits(`${p.avgHs.toFixed(0)}%`) : '—')}</td>
+                            <td class="num dir-ltr">${esc(formatLobbyCount(p.medalsCount))}</td>
+                          </tr>`
+                      )
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : renderLobbyEmptyHtml(
+              pickLobbyText('No players recorded yet', 'هنوز بازیکنی ثبت نشده است'),
+              pickLobbyText('Community 5v5 leaderboard rows will appear here once matches are logged.', 'پس از ثبت مسابقات ۵v۵، رده‌بندی بازیکنان اینجا نمایش داده می‌شود.')
+            )
+      }
+    </div>`;
+}
+
+export async function mount(container, { route } = {}) {
+  if (!container) return () => {};
+  const playerId = String(route?.params?.playerId || '');
+  let data = null;
+  let error = '';
+  let query = '';
+  let sortBy = 'adr';
+  let destroyed = false;
+
+  const paint = () => {
+    if (destroyed) return;
+    container.innerHTML = renderLobbyPlayersPageHtml({
+      data,
+      playerId,
+      query,
+      sortBy,
+      readOnly: isLobbyReadOnly(),
+      error,
+    });
+  };
+
+  const load = async (force = false) => {
+    error = '';
+    container.innerHTML = `<div class="container lobby-page">${renderLobbyBannerHtml({ activeSubKey: 'players' })}${renderSkeleton('cards', 3)}</div>`;
+    try {
+      data = await ensureLobbyData({ force });
+    } catch (err) {
+      error = err?.message || 'Failed to load players.';
+    }
+    paint();
+  };
+
+  const onClick = (ev) => {
+    if (ev.target?.closest?.('[data-lobby-retry]')) void load(true);
+  };
+  const onChange = (ev) => {
+    if (ev.target?.hasAttribute?.('data-players-sort')) {
+      sortBy = String(ev.target.value || 'adr');
+      paint();
+    }
+  };
+  const onInput = (ev) => {
+    if (ev.target?.hasAttribute?.('data-players-search')) {
+      query = String(ev.target.value || '');
+      const pos = ev.target.selectionStart;
+      paint();
+      const next = container.querySelector('[data-players-search]');
+      if (next && typeof next.focus === 'function') {
+        next.focus();
+        try {
+          if (typeof pos === 'number') next.setSelectionRange(pos, pos);
+        } catch {}
+      }
+    }
+  };
+
+  container.addEventListener('click', onClick);
+  container.addEventListener('change', onChange);
+  container.addEventListener('input', onInput);
+  const unsub = subscribe(() => paint(), ['session', 'ui']);
+
+  await load(false);
+
+  return () => {
+    destroyed = true;
+    container.removeEventListener('click', onClick);
+    container.removeEventListener('change', onChange);
+    container.removeEventListener('input', onInput);
+    unsub();
+  };
+}
