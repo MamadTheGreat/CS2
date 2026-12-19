@@ -1,0 +1,354 @@
+/* CS2 Coach Workspace Core UI Utilities (v2.0)
+ * Toast notifications, confirm modal, skeleton presets, empty states,
+ * and tabular LTR/RTL locale-safe formatters.
+ */
+
+const LOCALE_STORAGE_KEY = 'cs2_locale_v1';
+const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+export function esc(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function getLocale() {
+  try {
+    if (typeof window !== 'undefined' && window.CS2I18n?.getLocale) {
+      return window.CS2I18n.getLocale() === 'fa' ? 'fa' : 'en';
+    }
+    const htmlLang = typeof document !== 'undefined' ? document.documentElement?.lang : '';
+    return String(htmlLang || '').toLowerCase().startsWith('fa') ? 'fa' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+export function isRtl() {
+  return getLocale() === 'fa';
+}
+
+export function t(key, vars = {}, fallback = '') {
+  try {
+    if (typeof window !== 'undefined' && window.CS2I18n?.t) {
+      return window.CS2I18n.t(key, vars, fallback || key);
+    }
+  } catch {}
+  return fallback || key;
+}
+
+export function syncDocumentLocale(locale) {
+  const next = locale === 'fa' ? 'fa' : 'en';
+  try {
+    if (typeof window !== 'undefined' && window.CS2I18n?.setLocale) {
+      window.CS2I18n.setLocale(next);
+    }
+  } catch {}
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(LOCALE_STORAGE_KEY, next);
+    }
+  } catch {}
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.setAttribute('lang', next);
+    document.documentElement.setAttribute('dir', next === 'fa' ? 'rtl' : 'ltr');
+    document.documentElement.setAttribute('data-locale', next);
+  }
+  return next;
+}
+
+export function toPersianDigits(input) {
+  return String(input ?? '').replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)]);
+}
+
+export function fmtDigits(rootOrStr) {
+  if (typeof rootOrStr === 'string' || typeof rootOrStr === 'number') {
+    const raw = String(rootOrStr);
+    return getLocale() === 'fa' ? toPersianDigits(raw) : raw;
+  }
+  if (
+    getLocale() !== 'fa' ||
+    !rootOrStr ||
+    typeof document === 'undefined' ||
+    typeof document.createTreeWalker !== 'function'
+  ) {
+    return rootOrStr;
+  }
+  const walker = document.createTreeWalker(rootOrStr, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const parent = node?.parentElement;
+    if (!parent) continue;
+    if (
+      typeof parent.closest === 'function' &&
+      parent.closest('script, style, svg, code, pre, .entity-name-ltr, .dir-ltr, .radar-canvas-frame, .scoreboard-num')
+    ) {
+      continue;
+    }
+    nodes.push(node);
+  }
+  for (const node of nodes) {
+    const next = toPersianDigits(node.nodeValue);
+    if (next !== node.nodeValue) {
+      node.nodeValue = next;
+    }
+  }
+  return rootOrStr;
+}
+
+export function fmtNum(value, decimals = 0) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '—';
+  const fixed = decimals > 0 ? num.toFixed(decimals) : String(Math.round(num));
+  if (typeof window !== 'undefined' && window.CS2I18n?.formatNumber) {
+    return window.CS2I18n.formatNumber(Number(fixed), {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  }
+  return fmtDigits(fixed);
+}
+
+export function fmtPct(value, decimals = 1) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '—';
+  const label = fmtNum(num, decimals);
+  return getLocale() === 'fa' ? `${label}٪` : `${label}%`;
+}
+
+export function fmtSignedDelta(value, decimals = 1, unit = '') {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '—';
+  const sign = num > 0 ? '+' : num < 0 ? '-' : '';
+  const absFormatted = fmtNum(Math.abs(num), decimals);
+  return `${sign}${absFormatted}${unit}`;
+}
+
+export function fmtDate(value, intlOpts = { year: 'numeric', month: 'short', day: 'numeric' }) {
+  if (!value) return '—';
+  try {
+    if (typeof window !== 'undefined' && window.CS2I18n?.formatDate) {
+      return window.CS2I18n.formatDate(value, intlOpts);
+    }
+  } catch {}
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value) : d.toISOString().slice(0, 10);
+}
+
+export function byokErrorTitle(code) {
+  const clean = String(code || '').trim();
+  if (!clean) return t('byokErr.UNKNOWN', {}, 'Personal key error');
+  return t(`byokErr.${clean}.title`, {}, t('byokErr.UNKNOWN.title', {}, clean));
+}
+
+let toastSeq = 0;
+
+export function toast(message, variantOrError = 'info', durationMs = 3600) {
+  if (typeof document === 'undefined') return null;
+  const root = document.getElementById('toast-root');
+  if (!root) return null;
+
+  let variant = 'info';
+  if (variantOrError === true || variantOrError === 'error' || variantOrError === 'danger') {
+    variant = 'danger';
+  } else if (variantOrError === 'ok' || variantOrError === 'success') {
+    variant = 'ok';
+  } else if (variantOrError === 'warn' || variantOrError === 'warning') {
+    variant = 'warn';
+  } else if (variantOrError === false) {
+    variant = 'ok';
+  }
+
+  const item = document.createElement('div');
+  const id = `cs2-toast-${++toastSeq}`;
+  item.id = id;
+  item.className = `toast toast--${variant}`;
+  item.setAttribute('role', variant === 'danger' ? 'alert' : 'status');
+  item.innerHTML = `
+    <span>${esc(message)}</span>
+    <button type="button" class="toast__close" aria-label="${esc(t('shellExtra.confirmCancel', {}, 'Dismiss'))}">✕</button>
+  `;
+
+  const removeItem = () => {
+    if (item.parentNode) item.parentNode.removeChild(item);
+  };
+
+  const closeBtn = item.querySelector('.toast__close');
+  if (closeBtn) closeBtn.addEventListener('click', removeItem);
+  root.appendChild(item);
+
+  while (root.children.length > 4) {
+    root.removeChild(root.firstElementChild);
+  }
+
+  if (durationMs > 0) {
+    setTimeout(removeItem, durationMs);
+  }
+  return item;
+}
+
+let activeModalCleanup = null;
+
+export function closeModal() {
+  if (typeof activeModalCleanup === 'function') {
+    const fn = activeModalCleanup;
+    activeModalCleanup = null;
+    fn(false);
+  } else if (typeof document !== 'undefined') {
+    const root = document.getElementById('modal-root');
+    if (root) root.innerHTML = '';
+  }
+}
+
+export function showConfirmModal(opts = {}) {
+  if (typeof document === 'undefined') return Promise.resolve(false);
+  closeModal();
+
+  const {
+    title = t('shellExtra.confirmTitle', {}, 'Confirm Action'),
+    description = '',
+    details = [],
+    confirmLabel = t('shellExtra.confirmYes', {}, 'Confirm'),
+    cancelLabel = t('shellExtra.confirmCancel', {}, 'Cancel'),
+    danger = true,
+  } = opts || {};
+
+  const root = document.getElementById('modal-root');
+  if (!root) return Promise.resolve(false);
+
+  const prevFocused = document.activeElement;
+  const detailsList = Array.isArray(details) ? details.filter(Boolean) : [];
+  const detailsHtml = detailsList.length
+    ? `<div class="card card--surface-2 stack stack--sm">${detailsList
+        .map((d) =>
+          typeof d === 'string'
+            ? `<div class="text-sm text-secondary">${esc(d)}</div>`
+            : `<div class="cluster cluster--between text-sm"><span class="text-muted">${esc(d.label || '')}</span><strong class="${d.ltr ? 'entity-name-ltr' : ''}">${esc(d.value || '')}</strong></div>`
+        )
+        .join('')}</div>`
+    : '';
+
+  return new Promise((resolve) => {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop is-open';
+    backdrop.innerHTML = `
+      <div class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="cs2-confirm-title">
+        <div class="modal__head">
+          <h2 class="modal__title" id="cs2-confirm-title">${esc(title)}</h2>
+          <button type="button" class="modal__close" data-modal-cancel aria-label="${esc(cancelLabel)}">✕</button>
+        </div>
+        <div class="modal__body">
+          ${description ? `<p class="text-sm text-secondary">${esc(description)}</p>` : ''}
+          ${detailsHtml}
+        </div>
+        <div class="modal__foot">
+          <button type="button" class="btn btn--outline" data-modal-cancel>${esc(cancelLabel)}</button>
+          <button type="button" class="btn ${danger ? 'btn--danger' : 'btn--primary'}" data-modal-confirm>${esc(confirmLabel)}</button>
+        </div>
+      </div>
+    `;
+
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      activeModalCleanup = null;
+      document.removeEventListener('keydown', onKeyDown);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      if (prevFocused && typeof prevFocused.focus === 'function') {
+        try {
+          prevFocused.focus();
+        } catch {}
+      }
+      resolve(Boolean(result));
+    };
+
+    const onKeyDown = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        finish(false);
+      }
+    };
+
+    activeModalCleanup = finish;
+    document.addEventListener('keydown', onKeyDown);
+
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop) finish(false);
+    });
+    const confirmBtn = backdrop.querySelector('[data-modal-confirm]');
+    if (confirmBtn) confirmBtn.addEventListener('click', () => finish(true));
+    backdrop.querySelectorAll('[data-modal-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => finish(false));
+    });
+
+    root.appendChild(backdrop);
+    if (confirmBtn && typeof confirmBtn.focus === 'function') {
+      confirmBtn.focus();
+    }
+  });
+}
+
+export function renderSkeleton(preset = 'cards', count = 3) {
+  if (preset === 'dashboard') {
+    return `
+      <div class="stack" aria-busy="true" aria-label="Loading workspace">
+        <div class="skeleton" style="height:84px;width:100%"></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
+          <div class="skeleton" style="height:96px"></div>
+          <div class="skeleton" style="height:96px"></div>
+          <div class="skeleton" style="height:96px"></div>
+          <div class="skeleton" style="height:96px"></div>
+        </div>
+        <div class="skeleton" style="height:260px;width:100%"></div>
+      </div>`;
+  }
+  if (preset === 'table') {
+    const rows = Array.from({ length: Math.max(2, count) })
+      .map(() => `<div class="skeleton" style="height:44px;width:100%"></div>`)
+      .join('');
+    return `<div class="stack stack--sm" aria-busy="true">${rows}</div>`;
+  }
+  if (preset === 'detail') {
+    return `
+      <div class="stack" aria-busy="true">
+        <div class="skeleton" style="height:120px;width:100%"></div>
+        <div class="skeleton" style="height:42px;width:100%"></div>
+        <div class="skeleton" style="height:320px;width:100%"></div>
+      </div>`;
+  }
+  const cards = Array.from({ length: Math.max(1, count) })
+    .map(() => `<div class="skeleton" style="height:128px;width:100%"></div>`)
+    .join('');
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px" aria-busy="true">${cards}</div>`;
+}
+
+export function renderEmptyState({
+  title = '',
+  description = '',
+  ctaLabel = '',
+  ctaHref = '',
+  ctaAction = '',
+  imageSrc = '',
+} = {}) {
+  const imgHtml = imageSrc
+    ? `<img src="${esc(imageSrc)}" alt="" width="160" height="160" loading="lazy" style="border-radius:var(--r-md);object-fit:cover">`
+    : '';
+  let ctaHtml = '';
+  if (ctaLabel && ctaHref) {
+    ctaHtml = `<a class="btn btn--primary" href="${esc(ctaHref)}" data-nav-link>${esc(ctaLabel)}</a>`;
+  } else if (ctaLabel && ctaAction) {
+    ctaHtml = `<button type="button" class="btn btn--primary" data-action="${esc(ctaAction)}">${esc(ctaLabel)}</button>`;
+  }
+  return `
+    <div class="empty-state">
+      ${imgHtml}
+      ${title ? `<h2 class="empty-state__title">${esc(title)}</h2>` : ''}
+      ${description ? `<p class="empty-state__desc">${esc(description)}</p>` : ''}
+      ${ctaHtml}
+    </div>`;
+}

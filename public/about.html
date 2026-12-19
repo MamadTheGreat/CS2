@@ -1,62 +1,193 @@
 <!doctype html>
-<html lang="en" dir="ltr">
+<html lang="{{LOCALE}}" dir="{{DIR}}" data-ssr-locale="{{LOCALE}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="index,follow">
-  <meta name="description" content="CS2 Coach is a Counter-Strike 2 personal demo analysis and AI coaching platform with Google Drive (CS2 Data) ownership and an isolated 5v5 friendly lobby showcase.">
-  <title>CS2 Coach — About the App | دربارهٔ برنامه</title>
-  <style>
-    :root{color-scheme:dark;--bg:#090d11;--panel:#111820;--text:#ecf2f7;--muted:#aab7c4;--accent:#c8f36b;--line:#24313d}
-    *{box-sizing:border-box}
-    body{margin:0;background:radial-gradient(circle at top,#13202d 0%,var(--bg) 54%);color:var(--text);font:16px/1.75 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-    main{width:min(900px,calc(100% - 32px));margin:36px auto 60px}
-    .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(22px,5vw,40px);margin-bottom:18px}
-    h1,h2{line-height:1.35}
-    h1{font-size:clamp(28px,5.5vw,40px);margin:0 0 8px}
-    h2{font-size:21px;color:var(--accent);margin:22px 0 10px}
-    .tagline{font-size:18px;color:var(--muted);margin-top:0}
-    p,li{color:var(--muted)}
-    code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:#0b1117;border:1px solid #22303c;padding:1px 6px;border-radius:5px;color:#6fd6ff}
-    ul{padding-inline-start:24px}
-    .links{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
-    a{color:var(--accent)}
-    .button{display:inline-block;border:1px solid var(--accent);border-radius:9px;padding:9px 15px;text-decoration:none}
-    .secondary{border-color:var(--line);color:var(--text)}
-    [dir="rtl"]{text-align:right}
-    [dir="ltr"]{text-align:left}
-    @media(max-width:600px){main{width:calc(100% - 20px);margin:12px auto 30px}.card{padding:19px}}
-  </style>
+  <meta name="theme-color" content="#090d11">
+  <!--SSR_META-->
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  {{SSR_FONTS}}
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/shell.css">
+  <link rel="stylesheet" href="/css/pages/legal.css">
+  <!--SSR_JSONLD-->
 </head>
 <body>
-<main>
-  <section class="card" lang="en" dir="ltr">
-    <h1>CS2 Coach</h1>
-    <p class="tagline">Counter-Strike 2 personal demo analytics, tactical coaching, and a friendly 5v5 lobby showcase.</p>
-    <p>CS2 Coach enables any Counter-Strike 2 player to upload and analyze <code>.dem</code> and <code>.dem.bz2</code> match replays, track side-split (CT/T), economy, clutch, weapon, and map-callout performance, and receive tactical coaching feedback powered by deterministic match extraction and Gemini AI.</p>
-    <h2>Unified Google Sign-In &amp; Personal Google Drive (<code>CS2 Data</code>)</h2>
-    <p>Players can sign in with their Google account in one unified flow. With explicit user consent, CS2 Coach connects using only the limited <code>drive.file</code> scope to store match indexes and extracted reports inside the player's own <code>CS2 Data</code> folder in Google Drive, while lightweight user preferences and goals live privately in Cloud Firestore under owner-only rules.</p>
-    <h2>Isolated 5v5 Community Showcase</h2>
-    <p>Alongside the personal workspace, CS2 Coach hosts a separate friendly 5v5 community lobby showcase (weighted map drafts, BO3 vetoes, team balancing, and match history). Public users are never added to the community roster, and personal Google Drive records are never shared publicly by default.</p>
-    <div class="links">
-      <a class="button" href="/">Open CS2 Coach</a>
-      <a class="button secondary" href="/privacy">Privacy Policy</a>
-    </div>
-  </section>
+  <a class="skip-link" href="#main-content">{{SKIP_LINK}}</a>
 
-  <section class="card" lang="fa" dir="rtl">
-    <h1>دربارهٔ CS2 Coach</h1>
-    <p class="tagline">پلتفرم تخصصی تحلیل دموهای Counter-Strike 2، مربی هوشمند و ویترین جداگانهٔ لابی دوستانهٔ ۵v۵.</p>
-    <p>در <strong>CS2 Coach</strong> هر بازیکن CS2 می‌تواند دموهای <code>.dem</code> و <code>.dem.bz2</code> را بارگذاری و تحلیل کند، آمار دقیق <code>CT/T</code>، اکونومی، کلاچ‌ها، عملکرد اسلحه و Calloutهای مپ را بررسی نماید و بر پایهٔ داده‌های استخراج‌شده بازخورد مربی هوشمند دریافت کند.</p>
-    <h2>ورود یکپارچه با گوگل و پوشهٔ شخصی <code>CS2 Data</code></h2>
-    <p>کاربران در یک مسیر یکپارچه با اکانت گوگل خود وارد می‌شوند. برنامه با رضایت کاربر و صرفاً با مجوز محدود <code>drive.file</code>، شاخص مسابقه‌ها و گزارش‌های شخصی را در پوشهٔ <code>CS2 Data</code> روی Google Drive خود کاربر ذخیره می‌کند و تنظیمات سبک پروفایل و هدف بازی بعدی به‌صورت ایزوله در Cloud Firestore نگهداری می‌شوند.</p>
-    <h2>جداسازی کامل از لابی دوستانهٔ ۵v۵</h2>
-    <p>در کنار فضای تحلیل فردی، ویترین مسابقه‌های دوستانهٔ ۵v۵ سازنده (درفت وزنی مپ، وتوی BO3 و آمار تیمی) به‌صورت جداگانه ارائه می‌شود. کاربران عمومی هرگز وارد فهرست بازیکنان لابی دوستانه نمی‌شوند و فایل‌های شخصی درایو یا پروفایل آن‌ها به‌طور پیش‌فرض عمومی نمی‌گردند.</p>
-    <div class="links">
-      <a class="button" href="/">ورود به CS2 Coach</a>
-      <a class="button secondary" href="/privacy">سیاست حریم خصوصی</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="{{HOME_HREF}}">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
+        <span class="brand-wordmark">CS2 Coach</span>
+      </a>
+
+      <nav class="shell-nav" aria-label="{{NAV_ARIA}}">
+        <a class="shell-nav-link" href="{{FEATURES_HREF}}">{{NAV_FEATURES}}</a>
+        <a class="shell-nav-link" href="/sample">{{NAV_SAMPLE}}</a>
+        <a class="shell-nav-link" href="{{PRIVACY_ANCHOR_HREF}}">{{NAV_PRIVACY}}</a>
+        <span class="shell-nav-divider" aria-hidden="true"></span>
+        <a class="showcase-link" href="/lobby">{{NAV_SHOWCASE}}</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="{{LANG_SWITCH_ARIA}}">
+          <a class="lang-btn{{EN_ACTIVE_CLASS}}" href="{{LANG_EN_HREF}}" hreflang="en" lang="en"{{EN_CURRENT_ATTR}}>EN</a>
+          <a class="lang-btn{{FA_ACTIVE_CLASS}}" href="{{LANG_FA_HREF}}" hreflang="fa" lang="fa"{{FA_CURRENT_ATTR}}>FA</a>
+        </div>
+        <a class="btn btn--primary btn--sm header-cta" href="/dashboard" data-legal-auth>{{NAV_SIGN_IN}}</a>
+        <button class="mob-menu-btn" type="button" aria-label="{{MENU_OPEN}}" aria-expanded="false" aria-controls="legal-drawer" data-drawer-open>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+      </div>
     </div>
-  </section>
-</main>
+  </header>
+
+  <div id="legal-drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="legal-drawer" class="drawer" aria-label="{{DRAWER_ARIA}}" aria-hidden="true" hidden>
+    <div class="drawer__head">
+      <a class="brand-link" href="{{HOME_HREF}}">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30">
+        <span class="brand-wordmark">CS2 Coach</span>
+      </a>
+      <button class="modal__close" type="button" aria-label="{{MENU_CLOSE}}" data-drawer-close>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <nav class="drawer__nav" aria-label="{{DRAWER_ARIA}}">
+      <a class="drawer__link" href="{{HOME_HREF}}">{{HOME_LABEL}}</a>
+      <a class="drawer__link" href="/sample">{{NAV_SAMPLE}}</a>
+      <a class="drawer__link" href="{{DEMO_ANALYZER_HREF}}">{{FOOTER_DEMO_ANALYZER}}</a>
+      <a class="drawer__link" href="{{RADAR_HREF}}">{{FOOTER_RADAR}}</a>
+      <a class="drawer__link" href="{{BENCH_HREF}}">{{FOOTER_BENCH}}</a>
+      <a class="drawer__link" href="{{ABOUT_HREF}}" aria-current="page">{{FOOTER_ABOUT}}</a>
+      <a class="drawer__link" href="{{PRIVACY_HREF}}">{{FOOTER_PRIVACY}}</a>
+      <a class="drawer__link drawer__link--showcase" href="/lobby">{{NAV_SHOWCASE}}</a>
+    </nav>
+
+    <div class="drawer__foot">
+      <a class="btn btn--primary" href="/dashboard" data-legal-auth>{{HERO_CTA_PRIMARY}}</a>
+      <a class="btn btn--outline" href="{{PRIVACY_HREF}}">{{FOOTER_PRIVACY}}</a>
+    </div>
+  </aside>
+
+  <main id="main-content" class="legal-main">
+    <div class="legal-shell">
+      <nav class="breadcrumb" aria-label="{{BREADCRUMB_ARIA}}">
+        <ol class="breadcrumb__list">
+          <li><a href="{{HOME_HREF}}">{{HOME_LABEL}}</a></li>
+          <li aria-hidden="true">›</li>
+          <li class="breadcrumb__current" aria-current="page">{{CRUMB_CURRENT}}</li>
+        </ol>
+      </nav>
+
+      <header class="legal-hero">
+        <div class="legal-hero__top">
+          <span class="legal-kicker">{{LEGAL_KICKER}}</span>
+        </div>
+        <h1 class="legal-hero__title">{{LEGAL_H1}}</h1>
+        <p class="legal-hero__lead">{{ABOUT_LEAD}}</p>
+        <div class="legal-hero__actions">
+          <a class="btn btn--primary btn--sm" href="{{HOME_HREF}}">{{ABOUT_CTA_OPEN}}</a>
+          <a class="btn btn--outline btn--sm" href="/sample">{{ABOUT_CTA_SAMPLE}}</a>
+          <a class="btn btn--ghost btn--sm" href="{{PRIVACY_HREF}}">{{ABOUT_CTA_PRIVACY}}</a>
+        </div>
+      </header>
+
+      <section class="legal-doc" lang="en" dir="ltr" aria-labelledby="about-en-heading">
+        <h2 class="legal-doc__heading" id="about-en-heading">CS2 Coach — Overview (English)</h2>
+        <p class="legal-doc__tagline">Counter-Strike 2 personal demo analytics, tactical coaching, and a friendly 5v5 lobby showcase.</p>
+        <p>CS2 Coach enables any Counter-Strike 2 player to upload and analyze <code>.dem</code> and <code>.dem.bz2</code> match replays, track side-split (CT/T), economy, clutch, weapon, and map-callout performance, and receive tactical coaching feedback powered by deterministic match extraction and Gemini AI.</p>
+        <h3>Unified Google Sign-In &amp; Personal Google Drive (<code>CS2 Data</code>)</h3>
+        <p>Players can sign in with their Google account in one unified flow. With explicit user consent, CS2 Coach connects using only the limited <code>drive.file</code> scope to store match indexes and extracted reports inside the player's own <code>CS2 Data</code> folder in Google Drive, while lightweight user preferences and goals live privately in Cloud Firestore under owner-only rules.</p>
+        <h3>Isolated 5v5 Community Showcase</h3>
+        <p>Alongside the personal workspace, CS2 Coach hosts a separate friendly 5v5 community lobby showcase (weighted map drafts, BO3 vetoes, team balancing, and match history). Public users are never added to the community roster, and personal Google Drive records are never shared publicly by default.</p>
+        <div class="legal-doc__links">
+          <a class="btn btn--outline btn--sm" href="/">Open CS2 Coach</a>
+          <a class="btn btn--ghost btn--sm" href="/privacy">Privacy Policy</a>
+        </div>
+      </section>
+
+      <section class="legal-doc" lang="fa" dir="rtl" aria-labelledby="about-fa-heading">
+        <h2 class="legal-doc__heading" id="about-fa-heading">دربارهٔ CS2 Coach (نسخهٔ فارسی)</h2>
+        <p class="legal-doc__tagline">پلتفرم تخصصی تحلیل دموهای Counter-Strike 2، مربی هوشمند و ویترین جداگانهٔ لابی دوستانهٔ ۵v۵.</p>
+        <p>در <strong>CS2 Coach</strong> هر بازیکن CS2 می‌تواند دموهای <code>.dem</code> و <code>.dem.bz2</code> را بارگذاری و تحلیل کند، آمار دقیق <code>CT/T</code>، اکونومی، کلاچ‌ها، عملکرد اسلحه و Calloutهای مپ را بررسی نماید و بر پایهٔ داده‌های استخراج‌شده بازخورد مربی هوشمند دریافت کند.</p>
+        <h3>ورود یکپارچه با گوگل و پوشهٔ شخصی <code>CS2 Data</code></h3>
+        <p>کاربران در یک مسیر یکپارچه با اکانت گوگل خود وارد می‌شوند. برنامه با رضایت کاربر و صرفاً با مجوز محدود <code>drive.file</code>، شاخص مسابقه‌ها و گزارش‌های شخصی را در پوشهٔ <code>CS2 Data</code> روی Google Drive خود کاربر ذخیره می‌کند و تنظیمات سبک پروفایل و هدف بازی بعدی به‌صورت ایزوله در Cloud Firestore نگهداری می‌شوند.</p>
+        <h3>جداسازی کامل از لابی دوستانهٔ ۵v۵</h3>
+        <p>در کنار فضای تحلیل فردی، ویترین مسابقه‌های دوستانهٔ ۵v۵ سازنده (درفت وزنی مپ، وتوی BO3 و آمار تیمی) به‌صورت جداگانه ارائه می‌شود. کاربران عمومی هرگز وارد فهرست بازیکنان لابی دوستانه نمی‌شوند و فایل‌های شخصی درایو یا پروفایل آن‌ها به‌طور پیش‌فرض عمومی نمی‌گردند.</p>
+        <div class="legal-doc__links">
+          <a class="btn btn--outline btn--sm" href="/fa">ورود به CS2 Coach</a>
+          <a class="btn btn--ghost btn--sm" href="/fa/privacy">سیاست حریم خصوصی</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand-link" href="{{HOME_HREF}}">
+            <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" loading="lazy">
+            <span class="brand-wordmark">CS2 Coach</span>
+          </a>
+          <p class="footer-tagline">{{FOOTER_TAGLINE}}</p>
+          <div class="lang-switch" role="group" aria-label="{{LANG_SWITCH_ARIA}}">
+            <a class="lang-btn{{EN_ACTIVE_CLASS}}" href="{{LANG_EN_HREF}}" hreflang="en" lang="en"{{EN_CURRENT_ATTR}}>EN</a>
+            <a class="lang-btn{{FA_ACTIVE_CLASS}}" href="{{LANG_FA_HREF}}" hreflang="fa" lang="fa"{{FA_CURRENT_ATTR}}>FA</a>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="footer-col__title">{{FOOTER_COL_PRODUCT}}</h3>
+          <ul class="footer-links">
+            <li><a href="/sample">{{FOOTER_LIVE_SAMPLE}}</a></li>
+            <li><a href="{{DEMO_ANALYZER_HREF}}">{{FOOTER_DEMO_ANALYZER}}</a></li>
+            <li><a href="{{RADAR_HREF}}">{{FOOTER_RADAR}}</a></li>
+            <li><a href="{{BENCH_HREF}}">{{FOOTER_BENCH}}</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-col__title">{{FOOTER_COL_COMMUNITY}}</h3>
+          <ul class="footer-links">
+            <li><a href="/lobby">{{FOOTER_SHOWCASE}}</a></li>
+            <li><a href="{{ABOUT_HREF}}" aria-current="page">{{FOOTER_ABOUT}}</a></li>
+            <li><a href="{{PRIVACY_HREF}}">{{FOOTER_PRIVACY}}</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-col__title">{{FOOTER_COL_ACCOUNT}}</h3>
+          <ul class="footer-links">
+            <li><a href="/dashboard" data-legal-auth>{{FOOTER_SIGN_IN}}</a></li>
+            <li><a href="/upload">{{FOOTER_UPLOAD}}</a></li>
+            <li><a class="footer-admin-link" href="/admin">{{FOOTER_ADMIN}}</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 CS2 Coach</span>
+        <span>{{FOOTER_BOTTOM_NOTE}}</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/js/pages/legal.js" defer></script>
 </body>
 </html>

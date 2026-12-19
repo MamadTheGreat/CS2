@@ -1,0 +1,20 @@
+User-agent: *
+Allow: /
+Allow: /fa
+Allow: /sample
+Allow: /cs2-demo-analyzer
+Allow: /cs2-radar-heatmap
+Allow: /cs2-rank-benchmarks
+Allow: /lobby
+Allow: /about
+Allow: /privacy
+Disallow: /api/
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /upload
+Disallow: /settings
+Disallow: /matches
+Disallow: /maps
+Disallow: /coach
+
+Sitemap: /sitemap.xml

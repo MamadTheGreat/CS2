@@ -1,0 +1,404 @@
+/* CS2 Coach Workspace Reactive In-Memory State Store (v2.0)
+ * Holds active session, quota, BYOK metadata, matches, filters, goals, and chat strictly in RAM.
+ * Guarantees full purge on logout or player account switch with zero tokens/keys in browser storage.
+ */
+import { onByokError, onQuotaMeta } from './api.js';
+
+const LEGACY_SESSION_KEYS = ['cs2_player_session_v1', 'cs2_drive_token_v1', 'cs2_byok_key_v1'];
+
+function scrubLegacySensitiveStorage() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      for (const k of LEGACY_SESSION_KEYS) localStorage.removeItem(k);
+    }
+  } catch {}
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      for (const k of LEGACY_SESSION_KEYS) sessionStorage.removeItem(k);
+    }
+  } catch {}
+}
+
+function createInitialSession() {
+  return {
+    token: '',
+    player: null,
+    remember: false,
+    authType: 'lobby',
+    role: 'guest',
+    isLobbyMember: false,
+    mustChangePassword: false,
+    user: null,
+  };
+}
+
+function createInitialByok() {
+  return {
+    enabled: false,
+    maskedKey: '',
+    updatedAt: '',
+    lastTestedAt: '',
+    lastTestOk: false,
+    lastErrorCode: '',
+    lastErrorAt: '',
+    busy: '',
+    msg: '',
+    tone: '',
+  };
+}
+
+function createInitialFilters() {
+  return {
+    query: '',
+    mapId: '',
+    mode: '',
+    result: '',
+    sortBy: 'date_desc',
+  };
+}
+
+function createInitialGoals() {
+  return {
+    active: null,
+    loading: false,
+    lastEvaluated: null,
+  };
+}
+
+function createInitialChat() {
+  return {
+    open: false,
+    messages: [],
+    context: null,
+    radarFocus: null,
+    busy: false,
+    error: '',
+    errorCode: '',
+    byokRecovery: null,
+  };
+}
+
+function createInitialPersonalSummary() {
+  return {
+    enabled: false,
+    updatedAt: '',
+    summary: null,
+  };
+}
+
+function createInitialLobby() {
+  return {
+    loaded: false,
+    loading: false,
+    data: null,
+  };
+}
+
+const store = {
+  session: createInitialSession(),
+  quota: null,
+  byok: createInitialByok(),
+  byokRecovery: null,
+  matches: [],
+  personalSummary: createInitialPersonalSummary(),
+  filters: createInitialFilters(),
+  goals: createInitialGoals(),
+  lobby: createInitialLobby(),
+  chat: createInitialChat(),
+  ui: {
+    authReady: false,
+    workspaceMode: 'personal',
+    adminActive: false,
+  },
+};
+
+const listeners = new Set();
+
+function emitChange(changedKeys) {
+  const keys = Array.isArray(changedKeys) ? changedKeys : [changedKeys];
+  const snapshot = getState();
+  for (const entry of listeners) {
+    if (entry.filter && !keys.some((k) => entry.filter.has(k))) continue;
+    try {
+      entry.fn(snapshot, keys);
+    } catch (err) {
+      console.warn('CS2State subscriber error:', err);
+    }
+  }
+}
+
+export function getState() {
+  return {
+    session: store.session,
+    quota: store.quota,
+    byok: store.byok,
+    byokRecovery: store.byokRecovery,
+    matches: store.matches,
+    personalSummary: store.personalSummary,
+    filters: store.filters,
+    goals: store.goals,
+    lobby: store.lobby,
+    chat: store.chat,
+    ui: store.ui,
+  };
+}
+
+export function select(slice) {
+  return slice && Object.prototype.hasOwnProperty.call(store, slice) ? store[slice] : undefined;
+}
+
+export function subscribe(fn, filterKeys = null) {
+  if (typeof fn !== 'function') return () => {};
+  const entry = {
+    fn,
+    filter: Array.isArray(filterKeys) && filterKeys.length ? new Set(filterKeys) : null,
+  };
+  listeners.add(entry);
+  return () => listeners.delete(entry);
+}
+
+export function setSession(nextSession) {
+  scrubLegacySensitiveStorage();
+  const prevPid = String(store.session?.player?.id || '');
+  const hasSession = Boolean(nextSession && (nextSession.token || nextSession.player));
+
+  if (!hasSession) {
+    store.session = createInitialSession();
+    if (prevPid) {
+      resetPersonalData();
+    } else {
+      store.byok = createInitialByok();
+      store.byokRecovery = null;
+      store.quota = null;
+    }
+    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'matches', 'goals', 'chat']);
+    return store.session;
+  }
+
+  const inferredRole = String(
+    nextSession.role || nextSession.player?.role || (nextSession.player ? 'community_member' : 'guest')
+  );
+  const isPublic = inferredRole === 'public_user';
+  const nextPid = String(nextSession.player?.id || '');
+
+  if (prevPid && nextPid && prevPid !== nextPid) {
+    resetPersonalData({ silent: true });
+  }
+
+  store.session = {
+    token: String(nextSession.token || ''),
+    player: nextSession.player || null,
+    remember: Boolean(nextSession.remember),
+    authType: String(nextSession.authType || nextSession.player?.authType || 'lobby'),
+    role: inferredRole,
+    isLobbyMember:
+      nextSession.isLobbyMember !== undefined
+        ? Boolean(nextSession.isLobbyMember)
+        : nextSession.player?.isLobbyMember !== undefined
+          ? Boolean(nextSession.player.isLobbyMember)
+          : !isPublic,
+    mustChangePassword: Boolean(nextSession.player?.mustChangePassword),
+    user: nextSession.user || null,
+  };
+
+  if (nextSession.quota !== undefined) {
+    store.quota = nextSession.quota || null;
+  }
+  if (nextSession.byok !== undefined) {
+    setByokState(nextSession.byok, {}, { silent: true });
+  }
+
+  emitChange(['session', 'quota', 'byok']);
+  return store.session;
+}
+
+export function resetPersonalData({ silent = false } = {}) {
+  store.quota = null;
+  store.byok = createInitialByok();
+  store.byokRecovery = null;
+  store.matches = [];
+  store.personalSummary = createInitialPersonalSummary();
+  store.filters = createInitialFilters();
+  store.goals = createInitialGoals();
+  store.chat = createInitialChat();
+  if (!silent) {
+    emitChange(['quota', 'byok', 'byokRecovery', 'matches', 'personalSummary', 'filters', 'goals', 'chat']);
+  }
+}
+
+export function resetAll() {
+  scrubLegacySensitiveStorage();
+  store.session = createInitialSession();
+  store.ui.adminActive = false;
+  resetPersonalData({ silent: true });
+  emitChange([
+    'session',
+    'quota',
+    'byok',
+    'byokRecovery',
+    'matches',
+    'personalSummary',
+    'filters',
+    'goals',
+    'chat',
+    'ui',
+  ]);
+}
+
+export function setQuota(nextQuota) {
+  if (nextQuota !== null && typeof nextQuota !== 'object') return store.quota;
+  store.quota = nextQuota ? { ...nextQuota } : null;
+  emitChange(['quota']);
+  return store.quota;
+}
+
+export function setByokState(byok, extra = {}, { silent = false } = {}) {
+  if (byok && typeof byok === 'object') {
+    store.byok = {
+      ...store.byok,
+      enabled: Boolean(byok.enabled),
+      maskedKey: String(byok.maskedKey || ''),
+      updatedAt: String(byok.updatedAt || ''),
+      lastTestedAt: String(byok.lastTestedAt || ''),
+      lastTestOk: Boolean(byok.lastTestOk),
+      lastErrorCode: String(byok.lastErrorCode || ''),
+      lastErrorAt: String(byok.lastErrorAt || ''),
+      ...extra,
+    };
+  } else {
+    store.byok = { ...store.byok, ...extra };
+  }
+  if (!silent) emitChange(['byok']);
+  return store.byok;
+}
+
+export function setByokRecovery(payload) {
+  store.byokRecovery = payload ? { ...payload } : null;
+  emitChange(['byokRecovery']);
+  return store.byokRecovery;
+}
+
+export function setMatches(list) {
+  store.matches = Array.isArray(list) ? list.slice() : [];
+  emitChange(['matches']);
+  return store.matches;
+}
+
+export function upsertMatch(record) {
+  if (!record || !record.id) return store.matches;
+  const idStr = String(record.id);
+  store.matches = [record, ...store.matches.filter((m) => String(m.id) !== idStr)];
+  emitChange(['matches']);
+  return store.matches;
+}
+
+export function removeMatch(matchId) {
+  const idStr = String(matchId || '');
+  if (!idStr) return store.matches;
+  store.matches = store.matches.filter((m) => String(m.id) !== idStr);
+  emitChange(['matches']);
+  return store.matches;
+}
+
+export function setPersonalSummary(patch) {
+  store.personalSummary = {
+    ...store.personalSummary,
+    ...(patch || {}),
+  };
+  emitChange(['personalSummary']);
+  return store.personalSummary;
+}
+
+export function setFilters(patch) {
+  store.filters = {
+    ...store.filters,
+    ...(patch || {}),
+  };
+  emitChange(['filters']);
+  return store.filters;
+}
+
+export function resetFilters() {
+  store.filters = createInitialFilters();
+  emitChange(['filters']);
+  return store.filters;
+}
+
+export function setActiveGoal(goal) {
+  store.goals = {
+    ...store.goals,
+    active: goal ? { ...goal } : null,
+  };
+  emitChange(['goals']);
+  return store.goals;
+}
+
+export function setGoalsLoading(loading) {
+  store.goals = {
+    ...store.goals,
+    loading: Boolean(loading),
+  };
+  emitChange(['goals']);
+  return store.goals;
+}
+
+export function setLastEvaluatedGoal(evalResult) {
+  store.goals = {
+    ...store.goals,
+    lastEvaluated: evalResult ? { ...evalResult } : null,
+  };
+  emitChange(['goals']);
+  return store.goals;
+}
+
+export function setLobbyData(data, { loading = false, loaded = true } = {}) {
+  store.lobby = {
+    loaded: Boolean(loaded && data),
+    loading: Boolean(loading),
+    data: data || null,
+  };
+  emitChange(['lobby']);
+  return store.lobby;
+}
+
+export function setChatState(patch) {
+  store.chat = {
+    ...store.chat,
+    ...(patch || {}),
+  };
+  emitChange(['chat']);
+  return store.chat;
+}
+
+export function setAuthReady(ready) {
+  store.ui = { ...store.ui, authReady: Boolean(ready) };
+  emitChange(['ui']);
+  return store.ui;
+}
+
+export function setWorkspaceMode(mode) {
+  store.ui = { ...store.ui, workspaceMode: mode === 'public' ? 'public' : 'personal' };
+  emitChange(['ui']);
+  return store.ui;
+}
+
+export function setAdminActive(active) {
+  store.ui = { ...store.ui, adminActive: Boolean(active) };
+  emitChange(['ui']);
+  return store.ui;
+}
+
+onQuotaMeta((quota) => {
+  setQuota(quota);
+});
+
+onByokError((payload) => {
+  setByokRecovery(payload);
+  setChatState({
+    error: payload.message || '',
+    errorCode: payload.code || '',
+    byokRecovery: payload.byokRecovery || null,
+  });
+});
+
+scrubLegacySensitiveStorage();

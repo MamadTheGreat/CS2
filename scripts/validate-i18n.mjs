@@ -27,7 +27,7 @@ const ROOT = path.resolve(__dirname, '..');
 
 const I18N_PATH = path.join(ROOT, 'public', 'i18n', 'i18n.js');
 const INDEX_PATH = path.join(ROOT, 'Index.html');
-const SERVER_PATH = path.join(ROOT, 'server.js');
+const SERVER_PATH = path.join(ROOT, 'server', 'locales', 'registry.js');
 
 const PERSIAN_RE = /[\u0600-\u06FF]/;
 const PLACEHOLDER_RE = /\{([a-zA-Z0-9_.-]+)\}/g;
@@ -71,13 +71,13 @@ function loadClientRegistry(filePath) {
 }
 
 function loadServerRegistry(filePath) {
-  const raw = fs.readFileSync(filePath, 'utf8');
+  const raw = fs.readFileSync(filePath, 'utf8').replace(/\bexport\s+/g, '');
   const startToken = 'const SERVER_LOCALE_REGISTRY = {';
   const endToken = 'function registerServerLocale(';
   const start = raw.indexOf(startToken);
   const end = raw.indexOf(endToken, start + 1);
   if (start < 0 || end < 0) {
-    throw new Error('Could not locate SERVER_LOCALE_REGISTRY in server.js.');
+    throw new Error('Could not locate SERVER_LOCALE_REGISTRY in server/locales/registry.js.');
   }
   const snippet = `${raw.slice(start, end)}\nmodule.exports = SERVER_LOCALE_REGISTRY;`;
   const sandbox = { module: { exports: {} }, exports: {} };

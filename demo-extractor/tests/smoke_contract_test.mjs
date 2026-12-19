@@ -3263,9 +3263,10 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
 console.log('\n19) Action 3.2.1 — computeRankBenchmarkComparison() Deterministic Rank Benchmark Engine');
 {
   const serverJs321 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const rankBenchCfg321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
   const calibStart = serverJs321.indexOf('const ALLOWED_CALIB_RANK_SYSTEMS');
   const calibEnd = serverJs321.indexOf('const ALLOWED_RADAR_FOCUS_LAYERS');
-  const benchSlice = serverJs321.slice(calibStart, calibEnd);
+  const benchSlice = `${rankBenchCfg321}\n${serverJs321.slice(calibStart, calibEnd)}`;
   const benchSandbox = {
     clean: (v, n) => String(v ?? '').trim().slice(0, n),
     num: (v) => {
@@ -3680,8 +3681,10 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
     },
     normalizeServerLocale: (l) => (String(l || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
   };
+  const rankBenchCfg323 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
   vm.runInNewContext(
-    `${serverJs323.slice(calibStart, calibEnd)}
+    `${rankBenchCfg323}
+    ${serverJs323.slice(calibStart, calibEnd)}
     this.computeRankBenchmarkComparison = computeRankBenchmarkComparison;`,
     srvBenchSandbox
   );
@@ -3859,7 +3862,9 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     return srvLines331.slice(startIdx, endIdx).join('\n');
   };
 
+  const rankBenchCfg331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
   const chunk331 = [
+    rankBenchCfg331,
     extractSrv331('function clean(', 'function scoreForMatchServer('),
     extractSrv331('function normalizeDemoMapName(', 'function buildMatchPreviewFromExtraction('),
     extractSrv331('function buildDossierPlayerLookup(', 'async function extractDemoTacticalSummaryForPlayer('),
@@ -4079,16 +4084,9 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   };
 
   // Extract locale registry + helper functions + radar hotspots + rank benchmark + chat context helpers
-  const localeRegistryChunk = extractFnBlock332(
-    serverJs332,
-    'const SERVER_LOCALE_REGISTRY = {',
-    'function normalizeServerLocale('
-  );
-  const localeHelpersChunk = extractFnBlock332(
-    serverJs332,
-    'function normalizeServerLocale(',
-    'function localizeServerMessage('
-  );
+  const localeRegistryModule332 = fs
+    .readFileSync(path.join(ROOT_DIR, 'server', 'locales', 'registry.js'), 'utf8')
+    .replace(/\bexport\s+/g, '');
   const radarHelpersChunk = extractFnBlock332(
     serverJs332,
     'function createRadarHotspotsAccumulator()',
@@ -4110,10 +4108,11 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     'function extractInteractionText('
   );
 
+  const rankBenchCfg332 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
   const vmCode332 = [
-    localeRegistryChunk,
-    localeHelpersChunk,
+    localeRegistryModule332,
     radarHelpersChunk,
+    rankBenchCfg332,
     rankBenchChunk,
     chatPolicyChunk,
     chatContextChunk,
@@ -4656,7 +4655,7 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
   const swJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
   const qStart = serverJs411.indexOf('const QUOTA_STORE_PATH =');
-  const qEnd = serverJs411.indexOf('function checkAiRateLimit(');
+  const qEnd = serverJs411.indexOf('function getGeminiClient(');
   const qSlice = serverJs411.slice(qStart, qEnd);
   const tmpQuotaFile = path.join('/tmp', `cs2-quota-test-${process.pid}.json`);
 
@@ -4849,7 +4848,7 @@ console.log('\n26) Action 4.1.2 — Encrypted BYOK Store (AES-256-GCM + AAD), Ma
   const swJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
   const qStart = serverJs412.indexOf('const QUOTA_STORE_PATH =');
-  const qEnd = serverJs412.indexOf('function checkAiRateLimit(');
+  const qEnd = serverJs412.indexOf('function getGeminiClient(');
   const bStart = serverJs412.indexOf('const BYOK_STORE_PATH =');
   const bEnd = serverJs412.indexOf('function isRetryableGeminiError(');
   const combinedSlice = `${serverJs412.slice(qStart, qEnd)}\n${serverJs412.slice(bStart, bEnd)}`;
@@ -5039,7 +5038,7 @@ console.log('\n27) Action 4.1.3 — BYOK Error Classification, Zero Secret Leak,
   const swJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
   const qStart = serverJs413.indexOf('const QUOTA_STORE_PATH =');
-  const qEnd = serverJs413.indexOf('function checkAiRateLimit(');
+  const qEnd = serverJs413.indexOf('function getGeminiClient(');
   const bStart = serverJs413.indexOf('const BYOK_STORE_PATH =');
   const bEnd = serverJs413.indexOf('function isRetryableGeminiError(');
   const combinedSlice = `${serverJs413.slice(qStart, qEnd)}\n${serverJs413.slice(bStart, bEnd)}`;
@@ -5194,8 +5193,10 @@ console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guard
   // 28A: Unit test inspectDemoMagicHeader, checkBz2ExpansionRatio, queue, and public rate limiter
   const hdrStart = serverJs421.indexOf('const demoProcessingQueue = [];');
   const hdrEnd = serverJs421.indexOf('async function processDemoJobInBackground(');
-  const rlStart = serverJs421.indexOf('const publicRateBuckets = new Map();');
-  const rlEnd = serverJs421.indexOf('function checkAuthRateLimit(');
+  const rateLimitMod421 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'middleware', 'rate-limit.js'), 'utf8').replace(/\bexport\s+/g, '');
+  const secHeadersMod421 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'middleware', 'security-headers.js'), 'utf8');
+  const rlStart = rateLimitMod421.indexOf('const publicRateBuckets = new Map();');
+  const rlEnd = rateLimitMod421.indexOf('function checkAuthRateLimit(');
 
   let releaseHold;
   const holdGate = new Promise((r) => { releaseHold = r; });
@@ -5228,7 +5229,7 @@ console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guard
       runOrder.push(`end:${job.id}`);
     },
   };
-  vm.runInNewContext(`${serverJs421.slice(rlStart, rlEnd)}\n${serverJs421.slice(hdrStart, hdrEnd)}`, sb421);
+  vm.runInNewContext(`${rateLimitMod421.slice(rlStart, rlEnd)}\n${serverJs421.slice(hdrStart, hdrEnd)}`, sb421);
 
   // Magic header checks
   const okCs2 = sb421.inspectDemoMagicHeader(Buffer.from('PBDEMS2\x00extra1234', 'binary'), false, 'en');
@@ -5317,14 +5318,15 @@ console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guard
 
   assert(
     pipeUnitOk &&
-    serverJs421.includes("app.disable('x-powered-by')") &&
-    serverJs421.includes("X-Content-Type-Options', 'nosniff'") &&
+    secHeadersMod421.includes("app.disable('x-powered-by')") &&
+    secHeadersMod421.includes("X-Content-Type-Options', 'nosniff'") &&
+    serverJs421.includes('applySecurityHeaders(app)') &&
     serverJs421.includes("app.use('/api',") &&
     serverJs421.includes('validateDemoFileHeaderOnDisk(job.uploadPath, job.isCompressed, locale411)') &&
     serverJs421.includes('if (chunkIndex === 0)') &&
     serverJs421.includes('enqueueDemoProcessingJob(job') &&
     serverJs421.includes('removeJobFromDemoQueue(jobId)') &&
-    serverJs421.includes("res.set('Retry-After', String(err.retryAfterSec))") &&
+    secHeadersMod421.includes("res.set('Retry-After', String(err.retryAfterSec))") &&
     pipelineJs421.includes('await verifyDemMagicHeader(demToParse)') &&
     pipelineJs421.includes('MAX_BZ2_EXPANSION_RATIO') &&
     envExample421.includes('DEMO_MAX_CONCURRENT_JOBS=') &&

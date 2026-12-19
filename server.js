@@ -10,6 +10,107 @@ import { Readable } from 'stream';
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import {
+  DEMO_EXTRACTOR_DIR,
+  DEMO_TEMP_ROOT,
+  DEMO_MAX_UPLOAD_MB,
+  DEMO_MAX_BYTES,
+  DEMO_MAX_DECOMPRESSED_BYTES,
+  DEMO_MAX_BZ2_RATIO,
+  MIN_BZ2_RATIO_CHECK_BYTES,
+  MAX_TINY_BZ2_DECOMPRESSED_BYTES,
+  DEMO_MAX_CONCURRENT_JOBS,
+  DEMO_MAX_QUEUED_JOBS,
+  DEMO_MAX_ACTIVE_PER_OWNER,
+  DEMO_CHUNK_BYTES,
+  MAX_RATE_BUCKET_KEYS,
+  PORT,
+  ADMIN_PIN,
+  SPREADSHEET_ID,
+  DRIVE_FOLDER_ID,
+  DRIVE_DEMO_FOLDER_ID,
+  SHEETS_BASE,
+  DRIVE_FILES_URL,
+  DRIVE_UPLOAD_URL,
+  DRIVE_DEMO_ROOT_NAME,
+  TOKEN_URL,
+  SERVICE_SCOPES,
+} from './server/config/env.js';
+import {
+  GOOGLE_SECURETOKEN_CERTS_URL,
+  readRawFirebaseAppletConfig,
+  loadPublicFirebaseConfig,
+} from './server/config/firebase-config.js';
+import {
+  CS2_BENCHMARK_TIER_ORDER,
+  CS2_RANK_BENCHMARKS,
+  CS2_RANK_ROLE_MODIFIERS,
+  CS2_RANK_BENCHMARK_METRIC_DEFS,
+} from './server/config/rank-benchmarks.js';
+import {
+  DEFAULT_SERVER_LOCALE,
+  SERVER_LOCALE_REGISTRY,
+  registerServerLocale,
+  normalizeServerLocale,
+  parseAcceptLanguageHeader,
+  resolveRequestLocale,
+  getServerLocaleMeta,
+  tServer,
+  SERVER_ERROR_EXACT_TRANSLATIONS_EN,
+  localizeServerMessage,
+} from './server/locales/registry.js';
+import {
+  createError,
+  applySecurityHeaders,
+  createApiNotFoundHandler,
+  createCentralErrorHandler,
+} from './server/middleware/security-headers.js';
+import {
+  authRateBuckets,
+  publicRateBuckets,
+  steamResolveRateMap,
+  toolsRateBuckets,
+  aiRateBuckets,
+  resolveClientIpKey,
+  pruneRateBucketMap,
+  checkPublicRouteRateLimit,
+  checkAuthRateLimit,
+  checkSteamResolveRateLimit,
+  checkToolsRateLimit,
+  checkAiRateLimit,
+  createGlobalApiRateLimiter,
+} from './server/middleware/rate-limit.js';
+import {
+  base64Url,
+  requireAdmin,
+  SESSION_SECRET,
+  PLAYER_COOKIE_NAME,
+  PLAYER_TOKEN_TTL_MS,
+  PLAYER_REMEMBER_TTL_MS,
+  PLAYER_REMEMBER_REFRESH_WINDOW_MS,
+  parseCookies,
+  isHttpsRequest,
+  formatPlayerCookieHeader,
+  setPlayerSessionCookie,
+  clearPlayerSessionCookie,
+  verifyOriginOrAjaxForCookie,
+  normalizeUsername,
+  canonicalUsername,
+  validateUsernameFormat,
+  hashPassword,
+  verifyPassword,
+  decodeBase64UrlToBuffer,
+  parseMaxAgeFromCacheControl,
+  fetchGoogleSecureTokenCerts,
+  verifyFirebaseIdToken,
+  signPlayerToken,
+  signFirebaseSessionToken,
+  verifyPlayerTokenMeta,
+  verifyPlayerToken,
+  isSyntheticPublicUserId,
+  createAuthGuards,
+} from './server/middleware/auth.js';
+import { registerPageRoutes } from './server/routes/pages.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,39 +121,6 @@ const personalMapAdviceEngine = (() => {
   vm.runInNewContext(code, box, { filename: 'public/personal-map-advice.js' });
   return box.module.exports;
 })();
-
-const DEMO_EXTRACTOR_DIR = path.join(__dirname, 'demo-extractor');
-const DEMO_TEMP_ROOT = '/tmp/cs2-demo-jobs';
-const DEMO_MAX_UPLOAD_MB = Math.max(50, Math.min(600, Math.floor(Number(process.env.DEMO_MAX_UPLOAD_MB) || 600)));
-const DEMO_MAX_BYTES = DEMO_MAX_UPLOAD_MB * 1024 * 1024;
-const DEMO_MAX_DECOMPRESSED_BYTES = 1024 * 1024 * 1024; // 1 GB cap
-const DEMO_MAX_BZ2_RATIO = 40;
-const MIN_BZ2_RATIO_CHECK_BYTES = 64 * 1024;
-const MAX_TINY_BZ2_DECOMPRESSED_BYTES = 4 * 1024 * 1024;
-const DEMO_MAX_CONCURRENT_JOBS = Math.max(1, Math.min(8, Math.floor(Number(process.env.DEMO_MAX_CONCURRENT_JOBS) || 2)));
-const DEMO_MAX_QUEUED_JOBS = Math.max(1, Math.min(24, Math.floor(Number(process.env.DEMO_MAX_QUEUED_JOBS) || 6)));
-const DEMO_MAX_ACTIVE_PER_OWNER = Math.max(1, Math.min(4, Math.floor(Number(process.env.DEMO_MAX_ACTIVE_PER_OWNER) || 2)));
-const DEMO_CHUNK_BYTES = 4 * 1024 * 1024;
-const MAX_RATE_BUCKET_KEYS = 5000;
-
-const PORT = Number(process.env.PORT) || 3000;
-const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
-const SPREADSHEET_ID =
-  process.env.GOOGLE_SPREADSHEET_ID || '10vcytT5HBxjuqau3Um5BGbWct0_Ax6ad4o5xIjgS5y0';
-const DRIVE_FOLDER_ID =
-  process.env.GOOGLE_DRIVE_FOLDER_ID || '1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny';
-const DRIVE_DEMO_FOLDER_ID =
-  process.env.GOOGLE_DRIVE_DEMO_FOLDER_ID || '1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E';
-
-const SHEETS_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;
-const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
-const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
-const DRIVE_DEMO_ROOT_NAME = 'demo-extractor';
-const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const SERVICE_SCOPES = [
-  'https://www.googleapis.com/auth/spreadsheets',
-  'https://www.googleapis.com/auth/drive',
-].join(' ');
 
 const SHEET_TABS = {
   players: 'Players',
@@ -396,949 +464,6 @@ function safeJson(str, fallback) {
   } catch {
     return fallback;
   }
-}
-
-const SERVER_LOCALE_REGISTRY = {
-  fa: {
-    meta: { code: 'fa', languageName: 'Persian (Farsi)', nativeName: 'فارسی', dateLocale: 'fa-IR', dir: 'rtl' },
-    messages: {
-      apiNotFound: 'مسیر API یافت نشد.',
-      serverError: 'خطای سرور',
-      invalidAdminPin: 'کد ادمین صحیح نیست.',
-      invalidMatchId: 'شناسهٔ مسابقه نامعتبر است.',
-      matchNotFound: 'مسابقه مورد نظر یافت نشد.',
-      turningPointFallback: 'راند چرخشی',
-      rateLimitAi: 'تعداد درخواست‌های تحلیل هوشمند در دقیقه زیاد بوده است؛ چند ثانیه دیگر دوباره تلاش کنید.',
-      rateLimitTools: 'تعداد درخواست‌های پردازش بیش از حد مجاز است؛ لطفاً چند لحظه بعد دوباره تلاش کنید.',
-      geminiKeyMissing: 'کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است.',
-      geminiQuota: 'سهمیه موقت هوش مصنوعی پر شده است؛ لطفاً چند لحظه بعد دوباره امتحان کنید.',
-      geminiBusy: 'سرویس هوش مصنوعی موقتاً شلوغ است یا پاسخ با تاخیر مواجه شد؛ چند لحظه بعد دوباره تلاش کنید.',
-      geminiAuth: 'کلید API هوش مصنوعی معتبر نیست یا دسترسی ندارد؛ تنظیمات Secrets را بررسی کنید.',
-      geminiGeneric: 'خطا در دریافت پاسخ از سرویس هوش مصنوعی؛ لطفاً دوباره تلاش کنید.',
-      authRequired: 'برای دسترسی به این بخش، ابتدا وارد حساب کاربری بازیکن خود شوید.',
-      sessionInvalid: 'نشست کاربری معتبر نیست یا حساب بازیکن غیرفعال شده است؛ لطفاً دوباره وارد شوید.',
-      mustChangePassword: 'لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.',
-      playerIdRequired: 'شناسه بازیکن الزامی است.',
-      playerNotFound: 'بازیکن مورد نظر یافت نشد.',
-      personalAnalysisOwnOnly: 'تحلیل بازی‌های شخصی فقط برای پروفایل خود شما مجاز است.',
-      noPersonalMatchesFound: 'هیچ بازی شخصی استیم در پوشه CS2 Data (با فیلتر فعلی) یافت نشد؛ ابتدا یک بازی شخصی ثبت یا گوگل درایو را متصل کنید.',
-      minOneMatchRequired: 'برای تحلیل در این منبع و فیلتر، حداقل یک مسابقه لازم است.',
-      noGroupMatchesInFilter: 'برای این بازیکن در فیلتر انتخاب‌شده مسابقه‌ای ثبت نشده است؛ برای تحلیل تاکتیکی حداقل یک بازی لازم است.',
-      noModelText: 'پاسخ متنی از مدل دریافت نشد.',
-      analysisFailed: 'تولید تحلیل هوشمند بازیکن ناموفق بود؛ لطفاً دوباره تلاش کنید.',
-      emptyChatMessage: 'متن پیام را بنویسید.',
-      chatTimeout: 'زمان پاسخ‌دهی به پایان رسید؛ لطفاً سؤال را کوتاه‌تر دوباره بپرسید.',
-      chatNoFinalReply: 'دستیار پس از بررسی فایل‌های دمو پاسخ نهایی تولید نکرد.',
-      chatInvalidReply: 'پاسخ معتبری از دستیار دریافت نشد.',
-      chatStageInit: 'در حال بررسی پرسش و تعیین دامنه منابع...',
-      chatStageLoadingDemo: 'در حال خواندن و استخراج فایل دمو ({map})...',
-      chatStageGathering: 'در حال جمع‌آوری و ساختاربندی داده‌های مسابقه...',
-      chatStageAnalyzing: 'در حال تحلیل تاکتیکی و مربی‌گری مسابقه...',
-      chatStageToolCall: 'در حال استخراج اطلاعات تکمیلی از فایل دمو ({tools})...',
-      chatStageSynthesizing: 'در حال جمع‌بندی نکات و تنظیم راهکارهای بهبود...',
-      toolLabelDeep: 'بررسی تیک‌ها و رویدادها',
-      toolLabelCoaching: 'بررسی مربی‌گری',
-      toolErrorReadDemo: 'خطا در خواندن فایل دمو',
-      goalTextRequired: 'متن هدف بازی بعدی نمی‌تواند خالی باشد.',
-      personalScopeAll: 'بازی‌های شخصی استیم (CS2 Data)',
-      personalScopeMap: 'بازی‌های شخصی استیم · مپ: {map}',
-      bothScopeBase: 'ترکیب گروهی و شخصی',
-      bothScopeMap: 'ترکیب گروهی و شخصی · مپ: {map}',
-      groupScopeDefault: 'مسابقات گروهی ۵v۵',
-      noBaseTeam: 'بدون تیم پایه',
-      noTeam: 'بدون تیم',
-      unknownTeam: 'نامشخص',
-      unknownPlayer: 'ناشناس',
-      uncategorized: 'بدون دسته',
-      tieOrUnknown: 'مساوی / نامشخص',
-      allCategories: 'کل دسته‌ها',
-      uncategorizedGames: 'بازی‌های بدون دسته',
-      categoryLabel: 'دسته: {name}',
-      allMaps: 'همه مپ‌ها',
-      mapLabel: 'مپ: {name}',
-      selectedCategory: 'دسته انتخابی',
-      unknownCategory: 'دسته نامشخص',
-      noMatchesInCategoryNotice: 'هیچ مسابقه‌ای در این دسته یافت نشد، لذا داده‌های کلی در اختیار شماست.',
-      allPersonalModes: 'همه حالات شخصی',
-      personalModeLabel: 'حالت شخصی: {mode}',
-      personalMatchSummary: 'بازی شخصی ({mode}): {map} ({score} - {result})',
-      groupMatchSummary: 'بازی گروهی #{no}: {map} ({score})',
-      authRateLimit: 'تعداد تلاش‌های ورود بیش از حد مجاز است؛ چند لحظه بعد دوباره تلاش کنید.',
-      badOrigin: 'درخواست از مبدأ نامعتبر رد شد.',
-      firebaseConfigMissing: 'پیکربندی پروژهٔ Firebase روی سرور یافت نشد.',
-      missingGoogleToken: 'توکن ورود Google ارسال نشده است.',
-      invalidGoogleToken: 'توکن Google/Firebase نامعتبر یا منقضی است؛ لطفاً دوباره وارد شوید.',
-      unverifiedGoogleEmail: 'نشانی ایمیل حساب Google شما باید تأییدشده باشد.',
-      publicLobbyForbidden: 'این بخش صرفاً برای اعضای تأییدشدهٔ لابی دوستانه یا ادمین قابل ویرایش است.',
-      invalidRequest: 'درخواست نامعتبر است.',
-      lobbyLinkEmailInvalid: 'نشانی ایمیل گوگل نامعتبر است.',
-      lobbyLinkEmailTaken: 'این ایمیل گوگل قبلاً به بازیکن دیگری در لابی متصل شده است.',
-      lobbyLinkAccountRequired: 'ابتدا باید برای این بازیکن یک حساب ورود (نام کاربری و رمز پشتیبان) ساخته شود.',
-      lobbyLinkPlayerNotFound: 'بازیکن مورد نظر در لابی دوستانه یافت نشد.',
-      lobbyLinkGoogleOnly: 'اتصال یا لغو اتصال جیمیل فقط برای کاربرانی که با حساب گوگل وارد شده‌اند مجاز است.',
-      lobbyLinkAlreadyMember: 'حساب گوگل شما هم‌اکنون به یک بازیکن در لابی دوستانه متصل است.',
-      lobbyInviteCodeRequired: 'لطفاً کد دعوت لابی را وارد کنید.',
-      lobbyInviteInvalid: 'کد دعوت نامعتبر است، قبلاً استفاده شده یا منقضی شده است.',
-      loginCredentialsRequired: 'نام کاربری و رمز عبور را وارد کنید.',
-      invalidCredentials: 'نام کاربری یا رمز عبور اشتباه است.',
-      accountNotFound: 'حساب کاربری این بازیکن یافت نشد.',
-      enabledFlagRequired: 'وضعیت نمایش عمومی (enabled) باید مشخص شود.',
-      passwordLengthInvalid: 'رمز عبور جدید باید بین ۴ تا ۱۲۸ کاراکتر باشد.',
-      passwordMismatch: 'تکرار رمز عبور جدید با رمز عبور جدید مطابقت ندارد.',
-      playerNameTooShort: 'نام بازیکن باید حداقل ۲ کاراکتر باشد.',
-      unknownTool: 'ابزار ناشناخته: {tool}',
-      demoFolderNotFound: 'پوشه دمو «{folder}» یافت نشد.',
-      demoOverviewMissing: 'فایل overview/match در پوشه «{folder}» موجود نیست.',
-      demoDeepMissing: 'فایل deep/raw در پوشه «{folder}» موجود نیست.',
-      demoDriveTokenRequired: 'برای خواندن فایل دمو از درایو شخصی، کاربر باید ابتدا با دکمهٔ اتصال گوگل درایو متصل شود.',
-      medalFartangWeekly: 'MVP هفته فرتنگ',
-      medalBahareWeekly: 'MVP هفته بهاره',
-      medalKdSpecialist: 'K/D Specialist هفته',
-      medalAssistLeader: 'Assist Leader هفته',
-      teamNumbered: 'تیم {n}',
-      insufficientMatchesTrend: 'برای محاسبهٔ روند معتبر حداقل {min} مسابقه لازم است (فعلاً {total} مسابقه ثبت شده).',
-      momentumImproving: 'بهبود',
-      momentumDeclining: 'افت',
-      momentumSteady: 'ثابت',
-      medalMatchMvp: 'Match MVP',
-      medalMatchHsAce: 'Headshot Ace',
-      medalUtilityImpact: 'Utility Impact',
-      aiProcessingError: 'خطا در پردازش هوش مصنوعی',
-      personalDriveTokenExpiredNote: 'توکن گوگل درایو شخصی منقضی شده بود؛ تحلیل بر اساس آمار فهرست matches-index انجام شد.',
-      chatProactiveTurningPoint: 'راند {round} یکی از نقاط عطف این بازی بود — ببینیم دقیقاً چه اتفاقی افتاد؟',
-      chatProactive5v4: 'در این بازی {count} موقعیت ۵ به ۴ از دست رفته — ببینیم کجا چرخید؟',
-      chatProactiveAntiEco: 'توی این بازی {count} راند آنتی‌اکو از دست رفته — می‌خوای راندش رو مرور کنیم؟',
-      chatProactiveTrendDecline: 'روند اخیرت نشانه‌ای از افت داره — ببینیم روی کدوم شاخص بیشترین تغییر افتاده؟',
-      chatProactiveTrendImprove: 'روند چند بازی اخیرت رو به بهبوده — می‌خوای ببینیم چی بیشتر بهتر شده؟',
-      chatProactiveTopPick: 'روی {map} تو {games} بازی نرخ برد {winRate}٪ ثبت شده — پیشنهاد پیک و بن لابی رو ببینی؟',
-      chatProactiveRankGap: 'در معیار {tier} بیشترین فاصله روی {metric} است ({val} در برابر {target}) — برنامهٔ رفعش را ببینیم؟',
-      chatProactiveRadarHotspot: 'بیشترین مرگ‌های ثبت‌شده‌ات روی رادار در {zone} ({map}، {count} بار) بوده — بررسیش کنیم؟',
-      chatProactiveSoloPick: 'روی {map} در مچ‌های شخصی عملکرد قوی‌تری داری ({games} بازی، {winRate}٪ برد) — پیشنهاد پیک و بن Premier/FACEIT رو ببینی؟',
-    },
-  },
-  en: {
-    meta: { code: 'en', languageName: 'English', nativeName: 'English', dateLocale: 'en-US', dir: 'ltr' },
-    messages: {
-      apiNotFound: 'API route not found.',
-      serverError: 'Server error',
-      invalidAdminPin: 'Invalid admin PIN.',
-      invalidMatchId: 'Invalid match ID.',
-      matchNotFound: 'Requested match was not found.',
-      turningPointFallback: 'Turning point round',
-      rateLimitAi: 'Too many AI requests per minute; please try again in a few seconds.',
-      rateLimitTools: 'Too many processing requests; please wait a moment and try again.',
-      geminiKeyMissing: 'GEMINI_API_KEY is not configured in server Settings > Secrets.',
-      geminiQuota: 'Temporary AI quota reached; please try again shortly.',
-      geminiBusy: 'The AI service is temporarily busy or timed out; please try again shortly.',
-      geminiAuth: 'The AI API key is invalid or lacks permission; please check Settings > Secrets.',
-      geminiGeneric: 'Failed to get a response from the AI service; please try again.',
-      authRequired: 'Please sign in to your player account to access this feature.',
-      sessionInvalid: 'Your session is invalid or the player account is inactive; please sign in again.',
-      mustChangePassword: 'Please change your temporary password first.',
-      playerIdRequired: 'Player ID is required.',
-      playerNotFound: 'Requested player was not found.',
-      personalAnalysisOwnOnly: 'Personal match analysis is only permitted for your own profile.',
-      noPersonalMatchesFound: 'No personal Steam matches were found in the CS2 Data folder for the current filter; log a personal match or connect Google Drive first.',
-      minOneMatchRequired: 'At least one match is required for analysis in this source and filter.',
-      noGroupMatchesInFilter: 'No matches recorded for this player in the selected filter; at least one match is required for tactical analysis.',
-      noModelText: 'No text response was received from the model.',
-      analysisFailed: 'Failed to generate player AI analysis; please try again.',
-      emptyChatMessage: 'Please enter a message.',
-      chatTimeout: 'Response timed out; please try asking a shorter question.',
-      chatNoFinalReply: 'The assistant did not produce a final reply after inspecting the demo files.',
-      chatInvalidReply: 'No valid response was received from the assistant.',
-      chatStageInit: 'Analyzing question and resolving data scope...',
-      chatStageLoadingDemo: 'Reading and extracting match demo ({map})...',
-      chatStageGathering: 'Gathering and structuring match metrics...',
-      chatStageAnalyzing: 'Running tactical & coaching analysis...',
-      chatStageToolCall: 'Extracting deeper demo details ({tools})...',
-      chatStageSynthesizing: 'Synthesizing insights and actionable takeaways...',
-      toolLabelDeep: 'ticks & events',
-      toolLabelCoaching: 'coaching metrics',
-      toolErrorReadDemo: 'Failed to read demo file',
-      goalTextRequired: 'Next-match goal text cannot be empty.',
-      personalScopeAll: 'Personal Steam Matches (CS2 Data)',
-      personalScopeMap: 'Personal Steam Matches · Map: {map}',
-      bothScopeBase: 'Group 5v5 + Personal Steam',
-      bothScopeMap: 'Group 5v5 + Personal Steam · Map: {map}',
-      groupScopeDefault: 'Group 5v5 Matches',
-      noBaseTeam: 'No base team',
-      noTeam: 'No team',
-      unknownTeam: 'Unknown',
-      unknownPlayer: 'Unknown',
-      uncategorized: 'Uncategorized',
-      tieOrUnknown: 'Tie / Unknown',
-      allCategories: 'All Categories',
-      uncategorizedGames: 'Uncategorized Matches',
-      categoryLabel: 'Category: {name}',
-      allMaps: 'All Maps',
-      mapLabel: 'Map: {name}',
-      selectedCategory: 'Selected Category',
-      unknownCategory: 'Unknown Category',
-      noMatchesInCategoryNotice: 'No matches were found in this category, so overall data is provided instead.',
-      allPersonalModes: 'All Personal Modes',
-      personalModeLabel: 'Personal Mode: {mode}',
-      personalMatchSummary: 'Personal match ({mode}): {map} ({score} - {result})',
-      groupMatchSummary: 'Group match #{no}: {map} ({score})',
-      authRateLimit: 'Too many sign-in attempts; please wait a moment and try again.',
-      badOrigin: 'Request rejected due to invalid origin.',
-      loginCredentialsRequired: 'Please enter both username and password.',
-      invalidCredentials: 'Invalid username or password.',
-      accountNotFound: 'Account for this player was not found.',
-      enabledFlagRequired: 'Public visibility flag (enabled) is required.',
-      passwordLengthInvalid: 'New password must be between 4 and 128 characters.',
-      passwordMismatch: 'Password confirmation does not match the new password.',
-      playerNameTooShort: 'Player name must be at least 2 characters.',
-      unknownTool: 'Unknown tool: {tool}',
-      demoFolderNotFound: 'Demo folder "{folder}" was not found.',
-      demoOverviewMissing: 'No overview/match file found in demo folder "{folder}".',
-      demoDeepMissing: 'No deep/raw file found in demo folder "{folder}".',
-      demoDriveTokenRequired: 'To read demo files from personal Google Drive, the user must first connect their Google Drive.',
-      medalFartangWeekly: 'Fartang Weekly MVP',
-      medalBahareWeekly: 'Bahare Weekly MVP',
-      medalKdSpecialist: 'Weekly K/D Specialist',
-      medalAssistLeader: 'Weekly Assist Leader',
-      teamNumbered: 'Team {n}',
-      insufficientMatchesTrend: 'At least {min} matches are required to compute a valid trend (currently {total} recorded).',
-      momentumImproving: 'Improving',
-      momentumDeclining: 'Declining',
-      momentumSteady: 'Steady',
-      medalMatchMvp: 'Match MVP',
-      medalMatchHsAce: 'Headshot Ace',
-      medalUtilityImpact: 'Utility Impact',
-      aiProcessingError: 'AI processing error.',
-      personalDriveTokenExpiredNote: 'Your personal Google Drive token expired; the analysis used your cached matches-index stats.',
-      chatProactiveTurningPoint: 'Round {round} was one of the turning points in this match — want to see what happened?',
-      chatProactive5v4: 'You dropped {count} 5v4 man-advantage rounds in this match — want to see where it slipped?',
-      chatProactiveAntiEco: 'There were {count} anti-eco losses in this match — want to review those rounds?',
-      chatProactiveTrendDecline: 'Your recent form shows signs of a dip — want to see which metric changed most?',
-      chatProactiveTrendImprove: 'Your recent form is trending upward — want to see what improved most?',
-      chatProactiveTopPick: 'On {map}, a {winRate}% win rate is recorded across {games} matches — want to see lobby pick/ban advice?',
-      chatProactiveRankGap: 'Against {tier}, your biggest gap is {metric} ({val} vs {target}) — want a targeted fix plan?',
-      chatProactiveRadarHotspot: 'Most of your logged radar deaths happened in {zone} ({map}, {count}x) — want to break down why?',
-      chatProactiveSoloPick: 'On {map}, your personal win rate leads at {winRate}% ({games} matches) — want your Premier/FACEIT pick/ban breakdown?',
-      firebaseConfigMissing: 'Firebase project configuration is not available on the server.',
-      missingGoogleToken: 'Google ID token is required.',
-      invalidGoogleToken: 'Your Google/Firebase ID token is invalid or expired; please sign in again.',
-      unverifiedGoogleEmail: 'Your Google account email address must be verified.',
-      publicLobbyForbidden: 'Only verified community lobby members or admins can modify lobby data.',
-      invalidRequest: 'Invalid request payload.',
-      lobbyLinkEmailInvalid: 'Please enter a valid Google email address.',
-      lobbyLinkEmailTaken: 'This Google email is already linked to another lobby player.',
-      lobbyLinkAccountRequired: 'Create a lobby player account (backup username & password) for this player first.',
-      lobbyLinkPlayerNotFound: 'The requested lobby player was not found.',
-      lobbyLinkGoogleOnly: 'Linking or unlinking a Google email requires a verified Google sign-in session.',
-      lobbyLinkAlreadyMember: 'Your Google account is already linked to a lobby player.',
-      lobbyInviteCodeRequired: 'Please enter your lobby invite code.',
-      lobbyInviteInvalid: 'This invite code is invalid, already used, or expired.',
-    },
-  },
-};
-
-function registerServerLocale(code, meta = {}, messages = {}) {
-  const norm = String(code || '').trim().toLowerCase().replace(/_/g, '-');
-  if (!norm) return null;
-  const existing = SERVER_LOCALE_REGISTRY[norm];
-  const nextMeta = {
-    code: norm,
-    languageName: String(meta.languageName || existing?.meta?.languageName || norm.toUpperCase()),
-    nativeName: String(meta.nativeName || existing?.meta?.nativeName || norm.toUpperCase()),
-    dateLocale: String(meta.dateLocale || existing?.meta?.dateLocale || norm),
-    dir: String(meta.dir || existing?.meta?.dir || 'ltr').toLowerCase() === 'rtl' ? 'rtl' : 'ltr',
-  };
-  SERVER_LOCALE_REGISTRY[norm] = {
-    meta: nextMeta,
-    messages: { ...(existing?.messages || {}), ...(messages || {}) },
-  };
-  return nextMeta;
-}
-
-function normalizeServerLocale(raw) {
-  const cleanVal = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
-  if (!cleanVal) return '';
-  if (SERVER_LOCALE_REGISTRY[cleanVal]) return cleanVal;
-  const base = cleanVal.split('-')[0];
-  if (base && SERVER_LOCALE_REGISTRY[base]) return base;
-  return '';
-}
-
-function parseAcceptLanguageHeader(headerVal) {
-  const raw = String(headerVal || '').trim();
-  if (!raw) return '';
-  const items = raw
-    .split(',')
-    .map((part, idx) => {
-      const [langPart, ...params] = part.trim().split(';');
-      let q = 1;
-      for (const p of params) {
-        const m = p.trim().match(/^q=([0-9.]+)$/i);
-        if (m) {
-          const parsedQ = Number(m[1]);
-          if (Number.isFinite(parsedQ)) q = parsedQ;
-        }
-      }
-      return { lang: langPart.trim(), q, idx };
-    })
-    .filter((item) => item.lang && item.q > 0)
-    .sort((a, b) => b.q - a.q || a.idx - b.idx);
-  for (const item of items) {
-    const matched = normalizeServerLocale(item.lang);
-    if (matched) return matched;
-  }
-  return '';
-}
-
-function resolveRequestLocale(req, explicitLocale = '') {
-  const direct = normalizeServerLocale(explicitLocale);
-  if (direct) return direct;
-  if (req && typeof req === 'object') {
-    const fromBody = normalizeServerLocale(req.body?.locale);
-    if (fromBody) return fromBody;
-    const fromQuery = normalizeServerLocale(req.query?.locale);
-    if (fromQuery) return fromQuery;
-    const fromHeader = normalizeServerLocale(req.headers?.['x-cs2-locale']);
-    if (fromHeader) return fromHeader;
-    const fromAccept = parseAcceptLanguageHeader(req.headers?.['accept-language']);
-    if (fromAccept) return fromAccept;
-  }
-  return 'fa';
-}
-
-function getServerLocaleMeta(locale = 'fa') {
-  const norm = normalizeServerLocale(locale) || 'fa';
-  return { ...(SERVER_LOCALE_REGISTRY[norm]?.meta || SERVER_LOCALE_REGISTRY.fa.meta) };
-}
-
-function tServer(locale, key, vars = null) {
-  const norm = normalizeServerLocale(locale) || 'fa';
-  const tpl =
-    SERVER_LOCALE_REGISTRY[norm]?.messages?.[key] ??
-    SERVER_LOCALE_REGISTRY.fa.messages[key] ??
-    key;
-  if (!vars || typeof vars !== 'object') return tpl;
-  return String(tpl).replace(/\{([a-zA-Z0-9_.-]+)\}/g, (match, name) =>
-    Object.prototype.hasOwnProperty.call(vars, name) && vars[name] !== undefined && vars[name] !== null
-      ? String(vars[name])
-      : match
-  );
-}
-
-const SERVER_ERROR_EXACT_TRANSLATIONS_EN = {
-  'مسیر API یافت نشد.': 'API route not found.',
-  'خطای سرور': 'Server error',
-  'کد ادمین صحیح نیست.': 'Invalid admin PIN.',
-  'شناسهٔ مسابقه نامعتبر است.': 'Invalid match ID.',
-  'مسابقه مورد نظر یافت نشد.': 'Requested match was not found.',
-  'تعداد درخواست‌های تحلیل هوشمند در دقیقه زیاد بوده است؛ چند ثانیه دیگر دوباره تلاش کنید.': 'Too many AI requests per minute; please try again in a few seconds.',
-  'تعداد درخواست‌های پردازش بیش از حد مجاز است؛ لطفاً چند لحظه بعد دوباره تلاش کنید.': 'Too many processing requests; please wait a moment and try again.',
-  'کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است.': 'GEMINI_API_KEY is not configured in server Settings > Secrets.',
-  'سهمیه موقت هوش مصنوعی پر شده است؛ لطفاً چند لحظه بعد دوباره امتحان کنید.': 'Temporary AI quota reached; please try again shortly.',
-  'سرویس هوش مصنوعی موقتاً شلوغ است یا پاسخ با تاخیر مواجه شد؛ چند لحظه بعد دوباره تلاش کنید.': 'The AI service is temporarily busy or timed out; please try again shortly.',
-  'کلید API هوش مصنوعی معتبر نیست یا دسترسی ندارد؛ تنظیمات Secrets را بررسی کنید.': 'The AI API key is invalid or lacks permission; please check Settings > Secrets.',
-  'خطا در دریافت پاسخ از سرویس هوش مصنوعی؛ لطفاً دوباره تلاش کنید.': 'Failed to get a response from the AI service; please try again.',
-  'بازیکن مورد نظر یافت نشد.': 'Requested player was not found.',
-  'برای این بازیکن در فیلتر انتخاب‌شده مسابقه‌ای ثبت نشده است؛ برای تحلیل تاکتیکی حداقل یک بازی لازم است.': 'No matches recorded for this player in the selected filter; at least one match is required for tactical analysis.',
-  'حساب کاربری بازیکن یافت نشد.': 'Player account was not found.',
-  'رمز عبور فعلی اشتباه است.': 'Current password is incorrect.',
-  'رمز عبور جدید نمی‌تواند با رمز فعلی یکسان باشد.': 'New password cannot be the same as your current password.',
-  'برای دسترسی به این بخش، ابتدا وارد حساب کاربری بازیکن خود شوید.': 'Please sign in to your player account to access this feature.',
-  'نشست کاربری معتبر نیست یا حساب بازیکن غیرفعال شده است؛ لطفاً دوباره وارد شوید.': 'Your session is invalid or the player account is inactive; please sign in again.',
-  'لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.': 'Please change your temporary password first.',
-  'شناسه بازیکن الزامی است.': 'Player ID is required.',
-  'متن هدف بازی بعدی نمی‌تواند خالی باشد.': 'Next-match goal text cannot be empty.',
-  'نام کاربری و رمز عبور را وارد کنید.': 'Please enter both username and password.',
-  'نام کاربری یا رمز عبور اشتباه است.': 'Invalid username or password.',
-  'حساب کاربری این بازیکن یافت نشد.': 'Account for this player was not found.',
-  'وضعیت نمایش عمومی (enabled) باید مشخص شود.': 'Public visibility flag (enabled) is required.',
-  'رمز عبور جدید باید بین ۴ تا ۱۲۸ کاراکتر باشد.': 'New password must be between 4 and 128 characters.',
-  'تکرار رمز عبور جدید با رمز عبور جدید مطابقت ندارد.': 'Password confirmation does not match the new password.',
-  'نام بازیکن باید حداقل ۲ کاراکتر باشد.': 'Player name must be at least 2 characters.',
-  'فرمت تصویر نامعتبر است. لطفاً فایل PNG، JPG یا WebP انتخاب کنید.': 'Invalid image format. Please choose a PNG, JPG, or WebP file.',
-  'حجم تصویر انتخاب‌شده زیاد است؛ لطفاً تصویر کوچک‌تری انتخاب کنید.': 'Selected image is too large; please choose a smaller image.',
-  'اطلاعات بازیکن یافت نشد.': 'Player information was not found.',
-  'تحلیل بازی‌های شخصی فقط برای پروفایل خود شما مجاز است.': 'Personal match analysis is only permitted for your own profile.',
-  'هیچ بازی شخصی استیم در پوشه CS2 Data (با فیلتر فعلی) یافت نشد؛ ابتدا یک بازی شخصی ثبت یا گوگل درایو را متصل کنید.': 'No personal Steam matches were found in the CS2 Data folder for the current filter; log a personal match or connect Google Drive first.',
-  'برای تحلیل در این منبع و فیلتر، حداقل یک مسابقه لازم است.': 'At least one match is required for analysis in this source and filter.',
-  'پاسخ متنی از مدل دریافت نشد.': 'No text response was received from the model.',
-  'تولید تحلیل هوشمند بازیکن ناموفق بود؛ لطفاً دوباره تلاش کنید.': 'Failed to generate player AI analysis; please try again.',
-  'متن پیام را بنویسید.': 'Please enter a message.',
-  'زمان پاسخ‌دهی به پایان رسید؛ لطفاً سؤال را کوتاه‌تر دوباره بپرسید.': 'Response timed out; please try asking a shorter question.',
-  'دستیار پس از بررسی فایل‌های دمو پاسخ نهایی تولید نکرد.': 'The assistant did not produce a final reply after inspecting the demo files.',
-  'پاسخ معتبری از دستیار دریافت نشد.': 'No valid response was received from the assistant.',
-  'حداقل یک تصویر اسکوربورد انتخاب کنید.': 'Please select at least one scoreboard screenshot.',
-  'حداکثر ۲ تصویر (صفحه اول و صفحه Cycle stats) قابل ارسال است.': 'A maximum of 2 screenshots (Standard and Cycle stats) can be uploaded.',
-  'مجموع حجم تصاویر بیش از حد مجاز است (حداکثر ۱۶ مگابایت).': 'Total image size exceeds the 16 MB limit.',
-  'تشخیص ساختار اسکوربورد از این تصاویر ناموفق بود.': 'Could not detect a valid scoreboard layout from these images.',
-  'تعداد پردازش‌های فعال شما به حد مجاز رسیده است؛ ابتدا پردازش قبلی را تکمیل یا لغو کنید.': 'Active processing job limit reached; please finish or cancel an existing job first.',
-  'حجم فایل دمو باید بین ۱ بایت تا ۶۰۰ مگابایت باشد.': 'Demo file size must be between 1 byte and 600 MB.',
-  'تعداد تکه‌های آپلود دمو معتبر نیست.': 'Invalid demo upload chunk count.',
-  'نشست آپلود دمو یافت نشد یا منقضی شده است.': 'Demo upload session not found or expired.',
-  'محتوای تکه دمو نامعتبر است.': 'Invalid demo chunk payload.',
-  'آپلود فایل دمو لغو شده است.': 'Demo file upload was cancelled.',
-  'این فایل دمو در حال آپلود نیست.': 'This demo file is not currently uploading.',
-  'شماره تکه آپلود دمو نامعتبر است.': 'Invalid demo upload chunk index.',
-  'ترتیب تکه‌های آپلود دمو نامعتبر است.': 'Invalid demo upload chunk sequence.',
-  'مجموع حجم فایل از حد مجاز بیشتر است.': 'Total file size exceeds the allowed limit.',
-  'پرونده دمو یافت نشد یا منقضی شده است.': 'Demo job not found or expired.',
-  'آپلود فایل دمو هنوز کامل نشده است.': 'Demo file upload is not yet complete.',
-  'فایل خروجی مورد نظر یافت نشد.': 'Requested output file was not found.',
-  'فایل خروجی مورد نظر روی سرور یافت نشد.': 'Requested output file was not found on the server.',
-  'مقدار offset نامعتبر است.': 'Invalid offset value.',
-  'مقدار length نامعتبر است.': 'Invalid length value.',
-  'مقدار offset خارج از محدوده فایل است.': 'Offset is outside the file range.',
-  'توکن دسترسی گوگل درایو نامعتبر یا ارسال نشده است.': 'Google Drive access token is missing or invalid.',
-  'شناسهٔ پوشهٔ مقصد در گوگل درایو معتبر نیست.': 'Destination Google Drive folder ID is invalid.',
-  'فایل‌های خروجی این دمو هنوز آماده نشده‌اند.': 'Output files for this demo are not ready yet.',
-  'مسیر فایل‌های خروجی دمو معتبر نیست.': 'Demo output file paths are invalid.',
-  'یکی از فایل‌های خروجی دمو روی سرور یافت نشد.': 'One of the demo output files was not found on the server.',
-  'دریافت فایل دمو لغو شد.': 'Demo download was cancelled.',
-  'ترکیب باقی‌مانده برای 5 مپ کامل نیست.': 'Remaining pool is incomplete for 5 maps.',
-  'ترکیب باقی‌مانده برای 3 مپ کامل نیست.': 'Remaining pool is incomplete for 3 maps.',
-  'تعداد بازیکنان دو تیم باید برابر و حداقل یک نفر باشد.': 'Both teams must have an equal number of players (at least 1).',
-  'یک بازیکن نمی‌تواند هم‌زمان در هر دو تیم باشد.': 'A player cannot be on both teams at the same time.',
-  'تیم انتخاب‌شده معتبر نیست.': 'Selected team is not valid.',
-  'اکنون نوبت تیم دیگر است.': 'It is currently the other team’s turn.',
-  'مپ انتخاب‌شده در استخر ۷ مپ معتبر نیست.': 'Selected map is not in the active 7-map pool.',
-  'این مپ قبلاً انتخاب یا بن شده است.': 'This map has already been picked or banned.',
-  'در این مرحله امکان بن وجود ندارد.': 'Banning is not allowed in this phase.',
-  'در این مرحله نوبت پیک مپ نیست.': 'It is not the map-pick phase.',
-  'این تیم قبلاً مپ خود را انتخاب کرده است.': 'This team has already picked its map.',
-  'درخواست درفت نامعتبر است.': 'Invalid draft request.',
-  'برای هر تیم باید 5 مپ یکتای معتبر ثبت شود.': 'Each team must submit 5 unique valid maps.',
-  'مرحله انتخاب تمام شده است.': 'The pick phase has already ended.',
-  'نوبت انتخاب تیم دیگر است.': 'It is the other team’s turn to pick.',
-  'انتخاب این تیم قبلا ثبت شده است.': 'This team’s selection has already been recorded.',
-  'جایگزینی در این مرحله مجاز نیست.': 'Map replacement is not allowed in this phase.',
-  'یک مپ مشترک و یک مپ انتخاب‌نشده را انتخاب کنید.': 'Please select one shared map and one unpicked map.',
-  'اکنون نوبت این تیم برای بن نیست.': 'It is not this team’s turn to ban.',
-  'این بن ترکیب نهایی را نامتوازن می‌کند.': 'This ban would make the final map pool unbalanced.',
-  'برای تنظیم رمز عبور، نام کاربری را هم وارد کنید.': 'Please also provide a username to set a password.',
-  'برای ساخت حساب ورود بازیکن، رمز عبور (حداقل ۴ کاراکتر) وارد کنید.': 'Please enter a password (at least 4 characters) to create a player account.',
-  'نام بازیکن را وارد کنید.': 'Please enter the player name.',
-  'این نام کاربری قبلاً برای بازیکن دیگری ثبت شده است.': 'This username is already assigned to another player.',
-  'بازیکن را انتخاب کنید.': 'Please select a player.',
-  'درخواست از مبدأ نامعتبر رد شد.': 'Request rejected due to invalid origin.',
-  'تعداد تلاش‌های ورود بیش از حد مجاز است؛ چند لحظه بعد دوباره تلاش کنید.': 'Too many sign-in attempts; please wait a moment and try again.',
-  'نام کاربری باید بین ۲ تا ۴۰ کاراکتر (حروف فارسی یا انگلیسی، عدد، فاصله، نقطه، _ یا -) باشد.': 'Username must be 2–40 characters (letters, digits, spaces, dot, _, or -).',
-  'رمز عبور بازیکن باید بین ۴ تا ۱۲۸ کاراکتر باشد.': 'Player password must be between 4 and 128 characters.',
-  'تعداد بازیکنان در لیست لابی یا تیم‌ها بیش از حد مجاز است.': 'Too many players in the lobby or team roster.',
-  'فایل overview/match برای این دمو یافت نشد.': 'Overview/match file not found for this demo.',
-  'لیست نقاط عطف بازی فقط در قرارداد جدید overview v1.2.0 در دسترس است.': 'Turning points list is only available in the overview v1.2.0 contract.',
-  'نوع اطلاعات نامعتبر است.': 'Invalid item type.',
-  'درخواست نامعتبر است.': 'Invalid request.',
-  'نوع فایل درخواستی معتبر نیست.': 'Invalid file kind requested.',
-  'مسابقه مورد نظر برای ویرایش پیدا نشد.': 'Match requested for editing was not found.',
-  'خطا در خواندن فایل از سرور.': 'Failed to read file from server.',
-  'خطا در خواندن بخش فایل از سرور.': 'Failed to read file chunk from server.',
-  'خطا در پردازش هوش مصنوعی': 'AI processing error.',
-  'توکن گوگل درایو شخصی منقضی شده بود؛ تحلیل بر اساس آمار فهرست matches-index انجام شد.': 'Your personal Google Drive token expired; the analysis used your cached matches-index stats.',
-};
-
-function localizeServerMessage(rawMessage, locale = 'fa') {
-  const msg = String(rawMessage || '').trim();
-  const norm = normalizeServerLocale(locale) || 'fa';
-  if (!msg) return tServer(norm, 'serverError');
-  if (norm === 'fa') {
-    if (msg === 'Request timed out' || msg === 'Gemini request timed out' || msg === 'Gemini chat timed out') {
-      return 'زمان پاسخ‌دهی سرویس هوش مصنوعی به پایان رسید؛ لطفاً دوباره تلاش کنید.';
-    }
-    return msg;
-  }
-  if (SERVER_ERROR_EXACT_TRANSLATIONS_EN[msg]) {
-    return SERVER_ERROR_EXACT_TRANSLATIONS_EN[msg];
-  }
-  if (msg === 'Request timed out' || msg === 'Gemini request timed out' || msg === 'Gemini chat timed out') {
-    return tServer(norm, 'geminiBusy');
-  }
-  const imgFormatMatch = msg.match(/^فرمت تصویر شماره (\d+) معتبر نیست/);
-  if (imgFormatMatch) {
-    return `Screenshot #${imgFormatMatch[1]} has an invalid format. Please upload PNG, JPG, or WebP.`;
-  }
-  const imgSizeMatch = msg.match(/^حجم تصویر شماره (\d+) بیش از ۸ مگابایت است\.$/);
-  if (imgSizeMatch) {
-    return `Screenshot #${imgSizeMatch[1]} exceeds the 8 MB limit.`;
-  }
-  return msg;
-}
-
-function createError(message, status = 400) {
-  const err = new Error(message);
-  err.status = status;
-  return err;
-}
-
-function requireAdmin(pin, locale = 'fa') {
-  if (!pin || String(pin) !== ADMIN_PIN) {
-    throw createError(tServer(locale, 'invalidAdminPin'), 401);
-  }
-}
-
-function resolveSessionSecret() {
-  const explicit = String(process.env.SESSION_SECRET || '').trim();
-  if (explicit) return explicit;
-  let firebaseSeed = '';
-  try {
-    const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
-    const cfg = JSON.parse(raw);
-    firebaseSeed = `${cfg?.projectId || ''}|${cfg?.appId || ''}|${cfg?.apiKey || ''}`;
-  } catch {}
-  return crypto
-    .createHmac('sha256', 'cs2-lobby-session-secret-v1')
-    .update([
-      ADMIN_PIN,
-      SPREADSHEET_ID,
-      DRIVE_FOLDER_ID,
-      DRIVE_DEMO_FOLDER_ID,
-      process.env.GOOGLE_CLIENT_SECRET || '',
-      process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || '',
-      firebaseSeed,
-    ].join('|'))
-    .digest('hex');
-}
-const SESSION_SECRET = resolveSessionSecret();
-const PLAYER_COOKIE_NAME = 'cs2_player_session';
-const PLAYER_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
-const PLAYER_REMEMBER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
-const PLAYER_REMEMBER_REFRESH_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
-const authRateBuckets = new Map();
-
-function parseCookies(req) {
-  const header = String(req?.headers?.cookie || '');
-  const out = {};
-  if (!header) return out;
-  for (const part of header.split(';')) {
-    const eq = part.indexOf('=');
-    if (eq <= 0) continue;
-    const key = part.slice(0, eq).trim();
-    const val = part.slice(eq + 1).trim();
-    if (!key) continue;
-    try {
-      out[key] = decodeURIComponent(val);
-    } catch {
-      out[key] = val;
-    }
-  }
-  return out;
-}
-
-function isHttpsRequest(req) {
-  if (req?.secure) return true;
-  const fwd = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  if (fwd === 'https') return true;
-  const origin = String(req?.headers?.origin || '').trim().toLowerCase();
-  return origin.startsWith('https://');
-}
-
-function formatPlayerCookieHeader(req, value, maxAgeSec = null) {
-  const parts = [`${PLAYER_COOKIE_NAME}=${encodeURIComponent(String(value || ''))}`, 'Path=/', 'HttpOnly'];
-  if (typeof maxAgeSec === 'number' && Number.isFinite(maxAgeSec)) {
-    parts.push(`Max-Age=${Math.max(0, Math.floor(maxAgeSec))}`);
-  }
-  if (isHttpsRequest(req)) {
-    parts.push('Secure', 'SameSite=None', 'Partitioned');
-  } else {
-    parts.push('SameSite=Lax');
-  }
-  return parts.join('; ');
-}
-
-function setPlayerSessionCookie(res, req, token, { remember = false } = {}) {
-  const maxAgeSec = remember ? Math.floor(PLAYER_REMEMBER_TTL_MS / 1000) : null;
-  res.setHeader('Set-Cookie', formatPlayerCookieHeader(req, token, maxAgeSec));
-}
-
-function clearPlayerSessionCookie(res, req) {
-  res.setHeader('Set-Cookie', formatPlayerCookieHeader(req, '', 0));
-}
-
-function verifyOriginOrAjaxForCookie(req) {
-  const xrw = String(req?.headers?.['x-requested-with'] || '').trim().toLowerCase();
-  if (xrw === 'xmlhttprequest') return;
-  const origin = String(req?.headers?.origin || '').trim();
-  const reqHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim().toLowerCase();
-  if (origin && reqHost) {
-    try {
-      const parsedOrigin = new URL(origin);
-      if (parsedOrigin.host.toLowerCase() === reqHost) return;
-    } catch {}
-  }
-  throw createError(tServer(resolveRequestLocale(req), 'badOrigin'), 403);
-}
-
-const publicRateBuckets = new Map();
-
-function resolveClientIpKey(req) {
-  const fwd = String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
-  const raw = fwd || String(req?.ip || 'anon').trim() || 'anon';
-  return raw.slice(0, 64);
-}
-
-function pruneRateBucketMap(map, windowMs, now = Date.now()) {
-  if (!map || map.size < 2000) return;
-  for (const [k, list] of map.entries()) {
-    const alive = (Array.isArray(list) ? list : []).filter((ts) => now - ts < windowMs);
-    if (alive.length === 0) map.delete(k);
-    else map.set(k, alive);
-  }
-  if (map.size > MAX_RATE_BUCKET_KEYS) {
-    const overflow = map.size - MAX_RATE_BUCKET_KEYS;
-    let removed = 0;
-    for (const k of map.keys()) {
-      map.delete(k);
-      removed += 1;
-      if (removed >= overflow) break;
-    }
-  }
-}
-
-function checkPublicRouteRateLimit(req, { bucket = 'public', maxCount = 90, windowMs = 60_000, userKey = '' } = {}) {
-  const ip = resolveClientIpKey(req);
-  const now = Date.now();
-  pruneRateBucketMap(publicRateBuckets, windowMs, now);
-  const keys = [`${bucket}:ip:${ip}`];
-  const safeUser = String(userKey || '').trim().slice(0, 128);
-  if (safeUser) keys.push(`${bucket}:u:${safeUser}`);
-  for (const key of keys) {
-    const prev = (publicRateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
-    if (prev.length >= maxCount) {
-      const oldest = prev[0] || now;
-      const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
-      const isEn = resolveRequestLocale(req) === 'en';
-      const err = createError(
-        isEn
-          ? `Too many requests. Please wait ${retryAfterSec}s and try again.`
-          : `تعداد درخواست‌ها بیش از حد مجاز است. لطفاً ${retryAfterSec} ثانیه صبر کرده و دوباره تلاش کنید.`,
-        429
-      );
-      err.code = 'RATE_LIMIT_EXCEEDED';
-      err.retryAfterSec = retryAfterSec;
-      throw err;
-    }
-    prev.push(now);
-    publicRateBuckets.set(key, prev);
-  }
-}
-
-function checkAuthRateLimit(req) {
-  const key = resolveClientIpKey(req);
-  const now = Date.now();
-  pruneRateBucketMap(authRateBuckets, 60_000, now);
-  const prev = (authRateBuckets.get(key) || []).filter((ts) => now - ts < 60_000);
-  if (prev.length >= 20) {
-    const err = createError(tServer(resolveRequestLocale(req), 'authRateLimit'), 429);
-    err.code = 'RATE_LIMIT_EXCEEDED';
-    err.retryAfterSec = 30;
-    throw err;
-  }
-  prev.push(now);
-  authRateBuckets.set(key, prev);
-}
-
-function normalizeUsername(value) {
-  return String(value ?? '')
-    .replace(/[\u0000-\u001F\u007F<>]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 40);
-}
-
-function canonicalUsername(value) {
-  return normalizeUsername(value)
-    .replace(/\u064a/g, '\u06cc')
-    .replace(/\u0643/g, '\u06a9')
-    .toLowerCase();
-}
-
-function validateUsernameFormat(username) {
-  if (!username || username.length < 2 || username.length > 40 || !/^[\p{L}\p{N}._\-\s]{2,40}$/u.test(username)) {
-    throw createError('نام کاربری باید بین ۲ تا ۴۰ کاراکتر (حروف فارسی یا انگلیسی، عدد، فاصله، نقطه، _ یا -) باشد.', 400);
-  }
-}
-
-function hashPassword(password) {
-  const pw = String(password ?? '');
-  if (pw.length < 4 || pw.length > 128) {
-    throw createError('رمز عبور بازیکن باید بین ۴ تا ۱۲۸ کاراکتر باشد.', 400);
-  }
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(pw, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
-}
-
-function verifyPassword(password, storedHash) {
-  if (!password || !storedHash || !String(storedHash).includes(':')) return false;
-  const [salt, hashHex] = String(storedHash).split(':');
-  if (!salt || !hashHex) return false;
-  try {
-    const expected = Buffer.from(hashHex, 'hex');
-    const derived = crypto.scryptSync(String(password), salt, expected.length);
-    return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
-  } catch {
-    return false;
-  }
-}
-
-const GOOGLE_SECURETOKEN_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
-const firebaseCertsCache = {
-  certs: null,
-  expiresAt: 0,
-  lastFetchedAt: 0,
-};
-
-function loadPublicFirebaseConfig() {
-  try {
-    const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
-    const parsed = JSON.parse(raw);
-    const cfg = parsed && typeof parsed === 'object' ? { ...parsed } : {};
-    if (!cfg.firestoreDatabaseId) {
-      const envDbId = String(process.env.FIRESTORE_DATABASE_ID || '').trim();
-      if (envDbId) cfg.firestoreDatabaseId = envDbId;
-      else if (cfg.projectId === 'cs2-coach-4d3e0') {
-        cfg.firestoreDatabaseId = 'ai-studio-cs2-066538ab-6b37-47ea-865d-08291baccb68';
-      }
-    }
-    return cfg;
-  } catch {
-    return {};
-  }
-}
-
-function decodeBase64UrlToBuffer(segment) {
-  const normalized = String(segment || '').replace(/-/g, '+').replace(/_/g, '/');
-  const pad = normalized.length % 4;
-  const padded = pad ? normalized + '='.repeat(4 - pad) : normalized;
-  return Buffer.from(padded, 'base64');
-}
-
-function parseMaxAgeFromCacheControl(headerVal) {
-  const match = String(headerVal || '').match(/max-age\s*=\s*(\d+)/i);
-  if (!match) return 3600;
-  const sec = Number(match[1]);
-  if (!Number.isFinite(sec)) return 3600;
-  return Math.max(60, Math.min(21600, sec));
-}
-
-async function fetchGoogleSecureTokenCerts(forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && firebaseCertsCache.certs && now < firebaseCertsCache.expiresAt) {
-    return firebaseCertsCache.certs;
-  }
-  if (forceRefresh && firebaseCertsCache.certs && now - firebaseCertsCache.lastFetchedAt < 30_000) {
-    return firebaseCertsCache.certs;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const resp = await fetch(GOOGLE_SECURETOKEN_CERTS_URL, {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    if (!resp.ok) {
-      if (firebaseCertsCache.certs) return firebaseCertsCache.certs;
-      throw new Error(`HTTP ${resp.status}`);
-    }
-    const json = await resp.json();
-    if (!json || typeof json !== 'object' || !Object.keys(json).length) {
-      throw new Error('Empty Google X.509 certificate set');
-    }
-    const maxAgeSec = parseMaxAgeFromCacheControl(resp.headers.get('cache-control'));
-    firebaseCertsCache.certs = json;
-    firebaseCertsCache.lastFetchedAt = now;
-    firebaseCertsCache.expiresAt = now + maxAgeSec * 1000;
-    return json;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function verifyFirebaseIdToken(idToken, locale = 'fa', options = {}) {
-  const rawToken = String(idToken || '').trim();
-  if (!rawToken) {
-    throw createError(tServer(locale, 'missingGoogleToken'), 400);
-  }
-  const parts = rawToken.split('.');
-  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-  const [headerB64, payloadB64, sigB64] = parts;
-
-  let header;
-  let payload;
-  try {
-    header = JSON.parse(decodeBase64UrlToBuffer(headerB64).toString('utf8'));
-    payload = JSON.parse(decodeBase64UrlToBuffer(payloadB64).toString('utf8'));
-  } catch {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-
-  if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid.trim()) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-
-  const projectId = String(options.projectIdOverride || loadPublicFirebaseConfig()?.projectId || '').trim();
-  if (!projectId) {
-    throw createError(tServer(locale, 'firebaseConfigMissing'), 503);
-  }
-
-  let certs = options.certsOverride || await fetchGoogleSecureTokenCerts(false).catch(() => null);
-  let certPem = certs?.[header.kid];
-  if (!certPem && !options.certsOverride) {
-    certs = await fetchGoogleSecureTokenCerts(true).catch(() => null);
-    certPem = certs?.[header.kid];
-  }
-  if (!certPem || typeof certPem !== 'string') {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-
-  let sigValid = false;
-  try {
-    const verifier = crypto.createVerify('RSA-SHA256');
-    verifier.update(`${headerB64}.${payloadB64}`);
-    verifier.end();
-    sigValid = verifier.verify(certPem, decodeBase64UrlToBuffer(sigB64));
-  } catch {
-    sigValid = false;
-  }
-  if (!sigValid) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-
-  const nowSec = Number.isFinite(Number(options.nowSecOverride))
-    ? Number(options.nowSecOverride)
-    : Math.floor(Date.now() / 1000);
-  const exp = Number(payload?.exp);
-  const iat = Number(payload?.iat);
-  const authTime = payload?.auth_time !== undefined ? Number(payload.auth_time) : iat;
-
-  if (!Number.isFinite(exp) || exp <= nowSec) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-  if (!Number.isFinite(iat) || iat > nowSec + 300) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-  if (!Number.isFinite(authTime) || authTime > nowSec + 300) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-
-  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
-  if (String(payload?.aud || '') !== projectId || String(payload?.iss || '') !== expectedIssuer) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-
-  const uid = String(payload?.sub || payload?.user_id || '').trim();
-  if (!uid || uid.length < 6 || uid.length > 128 || !/^[a-zA-Z0-9_:-]+$/.test(uid)) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-
-  const email = String(payload?.email || '').trim().toLowerCase();
-  if (!email || email.length < 5 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
-  }
-  if (payload?.email_verified !== true) {
-    throw createError(tServer(locale, 'unverifiedGoogleEmail'), 403);
-  }
-
-  const rawName = String(payload?.name || email.split('@')[0] || 'CS2 Player')
-    .replace(/[\u0000-\u001F\u007F<>]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const displayName = rawName.length >= 2 ? rawName.slice(0, 40) : 'CS2 Player';
-  const rawAvatar = String(payload?.picture || '').trim();
-  const avatarUrl = /^https:\/\/.+/.test(rawAvatar) && rawAvatar.length <= 512 ? rawAvatar : '';
-
-  return {
-    uid,
-    email,
-    emailVerified: true,
-    displayName,
-    avatarUrl,
-    signInProvider: String(payload?.firebase?.sign_in_provider || 'google.com'),
-    authTime,
-    iat,
-    exp,
-    projectId,
-  };
-}
-
-function signPlayerToken(playerId, { remember = false } = {}) {
-  const now = Date.now();
-  const ttl = remember ? PLAYER_REMEMBER_TTL_MS : PLAYER_TOKEN_TTL_MS;
-  const payload = base64Url(
-    JSON.stringify({
-      authType: 'lobby',
-      sub: String(playerId),
-      rem: Boolean(remember),
-      iat: now,
-      exp: now + ttl,
-    })
-  );
-  const sig = base64Url(crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest());
-  return `${payload}.${sig}`;
-}
-
-function signFirebaseSessionToken(claims, { remember = false } = {}) {
-  const now = Date.now();
-  const ttl = remember ? PLAYER_REMEMBER_TTL_MS : PLAYER_TOKEN_TTL_MS;
-  const payload = base64Url(
-    JSON.stringify({
-      authType: 'firebase',
-      sub: String(claims?.uid || ''),
-      uid: String(claims?.uid || ''),
-      email: String(claims?.email || '').slice(0, 254),
-      name: String(claims?.displayName || '').slice(0, 40),
-      img: String(claims?.avatarUrl || '').slice(0, 512),
-      rem: Boolean(remember),
-      iat: now,
-      exp: now + ttl,
-    })
-  );
-  const sig = base64Url(crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest());
-  return `${payload}.${sig}`;
-}
-
-function verifyPlayerTokenMeta(token) {
-  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [payloadB64, sigB64] = parts;
-  if (!payloadB64 || !sigB64) return null;
-  try {
-    const expectedSig = base64Url(crypto.createHmac('sha256', SESSION_SECRET).update(payloadB64).digest());
-    const a = Buffer.from(sigB64, 'utf8');
-    const b = Buffer.from(expectedSig, 'utf8');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-    const raw = Buffer.from(payloadB64.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
-    const parsed = JSON.parse(raw);
-    if (!parsed?.sub || !parsed?.exp || Number(parsed.exp) <= Date.now()) return null;
-    if (parsed.authType === 'firebase') {
-      return {
-        authType: 'firebase',
-        uid: String(parsed.uid || parsed.sub),
-        email: String(parsed.email || ''),
-        displayName: String(parsed.name || ''),
-        avatarUrl: String(parsed.img || ''),
-        remember: Boolean(parsed.rem),
-        iat: Number(parsed.iat || 0),
-        exp: Number(parsed.exp),
-      };
-    }
-    return {
-      authType: 'lobby',
-      playerId: String(parsed.sub),
-      remember: Boolean(parsed.rem),
-      iat: Number(parsed.iat || 0),
-      exp: Number(parsed.exp),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function verifyPlayerToken(token) {
-  const meta = verifyPlayerTokenMeta(token);
-  if (!meta) return null;
-  return meta.authType === 'firebase' ? meta.uid : meta.playerId;
 }
 
 function sanitizePersonalSummaryPayload(raw) {
@@ -1756,10 +881,6 @@ function evaluateSingleGoalAgainstMatch({
   };
 }
 
-function isSyntheticPublicUserId(id) {
-  return String(id || '').trim().toLowerCase().startsWith('fb_');
-}
-
 function normalizeLinkedEmail(raw) {
   const email = String(raw ?? '').trim().toLowerCase();
   if (!email || email.length > 254) return '';
@@ -1892,14 +1013,6 @@ function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummari
         nextMatchGoal: goalMap.get(pid) || null,
       };
     });
-}
-
-function base64Url(input) {
-  return Buffer.from(input)
-    .toString('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
 }
 
 function getServiceAccountCreds() {
@@ -12264,44 +11377,10 @@ function saveMatchInMemory(m) {
 // --- Express routes ---
 
 const app = express();
-app.disable('x-powered-by');
-app.set('trust proxy', 1);
-app.use((req, res, next) => {
-  res.set('X-Content-Type-Options', 'nosniff');
-  next();
-});
-app.use('/api', (req, res, next) => {
-  try {
-    checkPublicRouteRateLimit(req, { bucket: 'api_global', maxCount: 180, windowMs: 60_000 });
-    next();
-  } catch (err) {
-    next(err);
-  }
-});
+applySecurityHeaders(app);
+app.use('/api', createGlobalApiRateLimiter({ bucket: 'api_global', maxCount: 180, windowMs: 60_000 }));
 app.use(express.json({ limit: '18mb' }));
-app.get('/manifest.webmanifest', (req, res) => {
-  res.type('application/manifest+json');
-  res.sendFile(path.join(__dirname, 'public', 'manifest.webmanifest'));
-});
-app.get('/sw.js', (req, res) => {
-  res.set('Cache-Control', 'no-cache');
-  res.type('application/javascript');
-  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
-});
-app.get(['/privacy', '/privacy-policy'], (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.sendFile(path.join(__dirname, 'public', 'privacy.html'));
-});
-app.get('/about', (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.sendFile(path.join(__dirname, 'public', 'about.html'));
-});
-app.use(express.static(path.join(__dirname, 'public')));
-
-app.get(['/', '/Index.html', '/index.html', '/admin', '/sample'], (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.sendFile(path.join(__dirname, 'Index.html'));
-});
+registerPageRoutes(app, { rootDir: __dirname, express });
 
 let _cachedSampleMatchRaw = null;
 function loadSampleMatchPayload(locale = 'fa') {
@@ -12414,40 +11493,8 @@ function buildCalibrationPromptLine(calibration, locale = 'fa') {
 
 // =========================================================================
 // Rank Benchmark Comparison Engine (Deterministic, Zero-Hallucination)
-// Contract: USER_PROFILE_AND_RANK_CONTRACT.md v1.0.0
+// Contract: constants imported from ./server/config/rank-benchmarks.js
 // =========================================================================
-const CS2_BENCHMARK_TIER_ORDER = Object.freeze(['tier_1', 'tier_2', 'tier_3', 'tier_4', 'tier_5', 'tier_6', 'tier_7']);
-
-const CS2_RANK_BENCHMARKS = Object.freeze({
-  tier_1: Object.freeze({ adr: 64, kd_ratio: 0.88, headshot_pct: 32, kast_pct: 64, opening_duel_win_pct: 44, utility_dmg_per_game: 75, early_death_pct: 18, untraded_death_pct: 68, clutch_win_pct: 14 }),
-  tier_2: Object.freeze({ adr: 71, kd_ratio: 0.95, headshot_pct: 37, kast_pct: 68, opening_duel_win_pct: 47, utility_dmg_per_game: 105, early_death_pct: 15, untraded_death_pct: 63, clutch_win_pct: 17 }),
-  tier_3: Object.freeze({ adr: 76, kd_ratio: 1.02, headshot_pct: 42, kast_pct: 71, opening_duel_win_pct: 49, utility_dmg_per_game: 135, early_death_pct: 13, untraded_death_pct: 58, clutch_win_pct: 20 }),
-  tier_4: Object.freeze({ adr: 81, kd_ratio: 1.08, headshot_pct: 46, kast_pct: 73.5, opening_duel_win_pct: 51, utility_dmg_per_game: 165, early_death_pct: 11, untraded_death_pct: 54, clutch_win_pct: 22 }),
-  tier_5: Object.freeze({ adr: 85, kd_ratio: 1.14, headshot_pct: 49, kast_pct: 75.5, opening_duel_win_pct: 52.5, utility_dmg_per_game: 190, early_death_pct: 9.5, untraded_death_pct: 50, clutch_win_pct: 25 }),
-  tier_6: Object.freeze({ adr: 89, kd_ratio: 1.20, headshot_pct: 52, kast_pct: 77.5, opening_duel_win_pct: 54, utility_dmg_per_game: 215, early_death_pct: 8, untraded_death_pct: 46, clutch_win_pct: 27 }),
-  tier_7: Object.freeze({ adr: 94, kd_ratio: 1.26, headshot_pct: 55, kast_pct: 79.5, opening_duel_win_pct: 56, utility_dmg_per_game: 240, early_death_pct: 7, untraded_death_pct: 43, clutch_win_pct: 30 }),
-});
-
-const CS2_RANK_ROLE_MODIFIERS = Object.freeze({
-  entry: Object.freeze({ adr: 3, kd_ratio: -0.03, headshot_pct: 2, utility_dmg_per_game: -15, early_death_pct: 3.5 }),
-  awper: Object.freeze({ adr: 1, kd_ratio: 0.10, headshot_pct: -14, utility_dmg_per_game: -25, early_death_pct: -2.0 }),
-  support: Object.freeze({ adr: -4, kd_ratio: -0.05, headshot_pct: 0, utility_dmg_per_game: 45, early_death_pct: -1.5 }),
-  lurker: Object.freeze({ adr: 2, kd_ratio: 0.05, headshot_pct: 1, utility_dmg_per_game: -10, early_death_pct: -2.5 }),
-  igl: Object.freeze({ adr: -3, kd_ratio: -0.04, headshot_pct: 0, utility_dmg_per_game: 25, early_death_pct: -1.0 }),
-  flex: Object.freeze({ adr: 0, kd_ratio: 0, headshot_pct: 0, utility_dmg_per_game: 0, early_death_pct: 0 }),
-});
-
-const CS2_RANK_BENCHMARK_METRIC_DEFS = Object.freeze([
-  Object.freeze({ key: 'adr', unit: 'num', polarity: 'higher_better', source: 'scoreboard', decimals: 1, tolerance: 2.5 }),
-  Object.freeze({ key: 'kd_ratio', unit: 'ratio', polarity: 'higher_better', source: 'scoreboard', decimals: 2, tolerance: 0.04 }),
-  Object.freeze({ key: 'headshot_pct', unit: 'pct', polarity: 'higher_better', source: 'scoreboard', decimals: 1, tolerance: 2.5 }),
-  Object.freeze({ key: 'utility_dmg_per_game', unit: 'num', polarity: 'higher_better', source: 'scoreboard', decimals: 1, tolerance: 15 }),
-  Object.freeze({ key: 'kast_pct', unit: 'pct', polarity: 'higher_better', source: 'demo', decimals: 1, tolerance: 2.0 }),
-  Object.freeze({ key: 'opening_duel_win_pct', unit: 'pct', polarity: 'higher_better', source: 'demo', decimals: 1, tolerance: 3.0 }),
-  Object.freeze({ key: 'early_death_pct', unit: 'pct', polarity: 'lower_better', source: 'demo', decimals: 1, tolerance: 1.5 }),
-  Object.freeze({ key: 'untraded_death_pct', unit: 'pct', polarity: 'lower_better', source: 'demo', decimals: 1, tolerance: 3.0 }),
-  Object.freeze({ key: 'clutch_win_pct', unit: 'pct', polarity: 'higher_better', source: 'demo', decimals: 1, tolerance: 3.0 }),
-]);
 
 function roundRankValue(value, decimals = 1) {
   const n = Number(value);
@@ -13001,20 +12048,6 @@ function parseSteamProfileInput(rawInput) {
     return { kind: 'vanity', vanity: vanityMatch[1] };
   }
   return { kind: 'invalid' };
-}
-
-const steamResolveRateMap = new Map();
-function checkSteamResolveRateLimit(req, locale = 'fa') {
-  const key = String(req.ip || req.socket?.remoteAddress || 'anon');
-  const now = Date.now();
-  const winMs = 60_000;
-  const maxReqs = 12;
-  const list = (steamResolveRateMap.get(key) || []).filter((ts) => now - ts < winMs);
-  if (list.length >= maxReqs) {
-    throw createError(locale === 'fa' ? 'تعداد درخواست بررسی لینک استیم بیش از حد مجاز است؛ کمی صبر کنید.' : 'Too many Steam profile lookup requests. Please wait a moment.', 429);
-  }
-  list.push(now);
-  steamResolveRateMap.set(key, list);
 }
 
 app.get('/api/steam/resolve', async (req, res, next) => {
@@ -13743,24 +12776,6 @@ app.post('/api/lobby', async (req, res, next) => {
     next(err);
   }
 });
-
-const toolsRateBuckets = new Map();
-
-function checkToolsRateLimit(req, ownerKey, kind = 'ocr', maxCount = 15, windowMs = 60_000) {
-  const ip = resolveClientIpKey(req);
-  const bucketKey = `${kind}:${ownerKey || ip}:${ip}`;
-  const now = Date.now();
-  pruneRateBucketMap(toolsRateBuckets, windowMs, now);
-  const prev = (toolsRateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
-  if (prev.length >= maxCount) {
-    const err = createError(tServer(resolveRequestLocale(req), 'rateLimitTools'), 429);
-    err.code = 'RATE_LIMIT_EXCEEDED';
-    err.retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - (prev[0] || now))) / 1000));
-    throw err;
-  }
-  prev.push(now);
-  toolsRateBuckets.set(bucketKey, prev);
-}
 
 app.post('/api/parse-scoreboard', async (req, res, next) => {
   try {
@@ -15259,7 +14274,6 @@ app.post('/api/demo/discard', async (req, res, next) => {
 
 const aiCache = new Map();
 const aiInFlight = new Map();
-const aiRateBuckets = new Map();
 let appDataSnapshot = null;
 let appDataSnapshotAt = 0;
 
@@ -15499,21 +14513,6 @@ function refundUserQuota({ uid = '', kind = 'aiChats', dateUtc = '', amount = 1 
   quotaMemoryMap.set(safeUid, rec);
   persistQuotaStoreSafe();
   return true;
-}
-
-function checkAiRateLimit(req, locale = '') {
-  const key = resolveClientIpKey(req);
-  const now = Date.now();
-  pruneRateBucketMap(aiRateBuckets, 60_000, now);
-  const prev = (aiRateBuckets.get(key) || []).filter((ts) => now - ts < 60_000);
-  if (prev.length >= 24) {
-    const err = createError(tServer(locale || resolveRequestLocale(req), 'rateLimitAi'), 429);
-    err.code = 'RATE_LIMIT_EXCEEDED';
-    err.retryAfterSec = Math.max(1, Math.ceil((60_000 - (now - (prev[0] || now))) / 1000));
-    throw err;
-  }
-  prev.push(now);
-  aiRateBuckets.set(key, prev);
 }
 
 function getGeminiClient(locale = 'fa', apiKeyOverride = '') {
@@ -16277,153 +15276,11 @@ function buildFirebasePlayerContext(claims, data, accounts) {
   return { user, player, role, isLobbyMember, linkedLobbyPlayerId: linkedPlayer ? String(linkedPlayer.id) : '' };
 }
 
-async function requirePlayerAuth(req) {
-  const locale = resolveRequestLocale(req);
-  const authHeader = String(req.headers?.authorization || '');
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const cookieToken = !bearer ? String(parseCookies(req)[PLAYER_COOKIE_NAME] || '').trim() : '';
-  const rawToken = bearer || cookieToken;
-  if (!rawToken) {
-    throw createError(tServer(locale, 'authRequired'), 401);
-  }
-  const method = String(req?.method || 'GET').toUpperCase();
-  if (!bearer && cookieToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    verifyOriginOrAjaxForCookie(req);
-  }
-
-  // Direct Firebase ID token via Authorization: Bearer <jwt>
-  if (bearer && bearer.split('.').length === 3) {
-    const claims = await verifyFirebaseIdToken(bearer, locale);
-    const [data, accounts] = await Promise.all([
-      loadCurrentAppData(),
-      loadPlayerAccountsForAuth(),
-    ]);
-    const ctx = buildFirebasePlayerContext(claims, data, accounts);
-    return {
-      locale,
-      authType: 'firebase',
-      uid: claims.uid,
-      email: claims.email,
-      role: ctx.role,
-      isLobbyMember: ctx.isLobbyMember,
-      linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
-      user: ctx.user,
-      player: ctx.player,
-      data,
-      mustChangePassword: false,
-      token: bearer,
-      remember: false,
-      exp: Number(claims.exp || 0) * 1000,
-      fromCookie: false,
-    };
-  }
-
-  const meta = verifyPlayerTokenMeta(rawToken);
-  if (!meta) {
-    throw createError(tServer(locale, 'authRequired'), 401);
-  }
-
-  if (meta.authType === 'firebase') {
-    const [data, accounts] = await Promise.all([
-      loadCurrentAppData(),
-      loadPlayerAccountsForAuth(),
-    ]);
-    const ctx = buildFirebasePlayerContext(meta, data, accounts);
-    return {
-      locale,
-      authType: 'firebase',
-      uid: meta.uid,
-      email: meta.email,
-      role: ctx.role,
-      isLobbyMember: ctx.isLobbyMember,
-      linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
-      user: ctx.user,
-      player: ctx.player,
-      data,
-      mustChangePassword: false,
-      token: rawToken,
-      remember: Boolean(meta.remember),
-      exp: Number(meta.exp || 0),
-      fromCookie: !bearer && Boolean(cookieToken),
-    };
-  }
-
-  if (!meta.playerId) {
-    throw createError(tServer(locale, 'authRequired'), 401);
-  }
-  const playerId = meta.playerId;
-  const [data, accounts] = await Promise.all([
-    loadCurrentAppData(),
-    loadPlayerAccountsForAuth(),
-  ]);
-  const player = (data.players || []).find((p) => String(p.id) === String(playerId) && p.hasAccount);
-  if (!player) {
-    throw createError(tServer(locale, 'sessionInvalid'), 401);
-  }
-  const acc = (accounts || []).find((a) => String(a.playerId) === String(playerId)) || null;
-  const mustChangePassword = String(acc?.mustChangePassword || '').toLowerCase() === 'true';
-  return {
-    locale,
-    authType: 'lobby',
-    uid: '',
-    email: '',
-    role: 'community_member',
-    isLobbyMember: true,
-    linkedLobbyPlayerId: String(player.id),
-    user: null,
-    player,
-    data,
-    mustChangePassword,
-    token: rawToken,
-    remember: Boolean(meta.remember),
-    exp: Number(meta.exp || 0),
-    fromCookie: !bearer && Boolean(cookieToken),
-  };
-}
-
-async function requireAdminOrPlayer(req, explicitPin, { allowPublicUser = false } = {}) {
-  const locale = resolveRequestLocale(req);
-  const hasPin = explicitPin !== undefined && explicitPin !== null && String(explicitPin).trim() !== '';
-  if (hasPin) {
-    requireAdmin(explicitPin, locale);
-    return {
-      locale,
-      role: 'admin',
-      isLobbyMember: true,
-      ownerKey: 'admin',
-      player: null,
-      mustChangePassword: false,
-    };
-  }
-  const auth = await requirePlayerAuth(req);
-  if (auth.role === 'public_user') {
-    if (!allowPublicUser) {
-      throw createError(tServer(locale, 'publicLobbyForbidden'), 403);
-    }
-    return {
-      locale: auth.locale || locale,
-      role: 'public_user',
-      isLobbyMember: false,
-      ownerKey: `user:${String(auth.uid || auth.player?.id || '')}`,
-      uid: String(auth.uid || ''),
-      player: auth.player,
-      data: auth.data,
-      mustChangePassword: false,
-    };
-  }
-  if (auth.mustChangePassword) {
-    throw createError(tServer(locale, 'mustChangePassword'), 403);
-  }
-  return {
-    locale: auth.locale || locale,
-    role: 'player',
-    isLobbyMember: true,
-    ownerKey: `player:${String(auth.player.id)}`,
-    player: auth.player,
-    data: auth.data,
-    mustChangePassword: false,
-  };
-}
+const { requirePlayerAuth, requireAdminOrPlayer } = createAuthGuards({
+  loadCurrentAppData,
+  loadPlayerAccountsForAuth,
+  buildFirebasePlayerContext,
+});
 
 async function loadPersonalSummaryForPlayer(playerId) {
   const pid = String(playerId || '');
@@ -20571,28 +19428,9 @@ app.post('/api/ai/chat', async (req, res, next) => {
   }
 });
 
-app.use('/api', (req, res) => {
-  const locale = resolveRequestLocale(req);
-  res.status(404).json({ error: tServer(locale, 'apiNotFound'), locale });
-});
+app.use('/api', createApiNotFoundHandler());
 
-app.use((err, req, res, next) => {
-  const locale = resolveRequestLocale(req);
-  const status = err.status || err.statusCode || 400;
-  if (err?.retryAfterSec && (status === 429 || status === 503)) {
-    res.set('Retry-After', String(err.retryAfterSec));
-  }
-  res.status(status).json({
-    error: redactApiKeySecrets(localizeServerMessage(err.message, locale)),
-    locale,
-    ...(err.code ? { code: err.code } : {}),
-    ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}),
-    ...(err.quotaKind ? { quotaKind: err.quotaKind } : {}),
-    ...(err.quota ? { quota: err.quota } : {}),
-    ...(err.byokError ? { byokError: true } : {}),
-    ...(err.byokRecovery ? { byokRecovery: err.byokRecovery } : {}),
-  });
-});
+app.use(createCentralErrorHandler({ redactSecrets: redactApiKeySecrets }));
 
 const httpServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`CS2 Lobby server running at http://0.0.0.0:${PORT}`);

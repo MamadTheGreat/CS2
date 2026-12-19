@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="{{LOCALE}}" dir="{{DIR}}" data-ssr-locale="{{LOCALE}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d11">
+  <!--SSR_META-->
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  {{SSR_FONTS}}
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/shell.css">
+  <link rel="stylesheet" href="/css/pages/sample.css">
+  <!--SSR_JSONLD-->
+</head>
+<body>
+  <a class="skip-link" href="#main-content" data-sample-i18n="skipLink">{{SKIP_LINK}}</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="{{HOME_HREF}}" data-sample-href="home">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
+        <span class="brand-wordmark">CS2 Coach</span>
+      </a>
+
+      <nav class="shell-nav" aria-label="{{NAV_ARIA}}">
+        <a class="shell-nav-link" href="{{FEATURES_HREF}}" data-sample-href="features" data-sample-i18n="navFeatures">{{NAV_FEATURES}}</a>
+        <a class="shell-nav-link is-active" href="/sample" aria-current="page" data-sample-i18n="navSample">{{NAV_SAMPLE}}</a>
+        <a class="shell-nav-link" href="{{PRIVACY_ANCHOR_HREF}}" data-sample-href="privacyAnchor" data-sample-i18n="navPrivacy">{{NAV_PRIVACY}}</a>
+        <span class="shell-nav-divider" aria-hidden="true"></span>
+        <a class="showcase-link" href="/lobby" data-sample-i18n="navShowcase">{{NAV_SHOWCASE}}</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="{{LANG_SWITCH_ARIA}}">
+          <a class="lang-btn{{EN_ACTIVE_CLASS}}" href="/sample?lang=en" hreflang="en" lang="en"{{EN_CURRENT_ATTR}}>EN</a>
+          <a class="lang-btn{{FA_ACTIVE_CLASS}}" href="/sample?lang=fa" hreflang="fa" lang="fa"{{FA_CURRENT_ATTR}}>FA</a>
+        </div>
+        <a class="btn btn--primary btn--sm header-cta" href="/dashboard" data-sample-auth data-sample-i18n="navSignIn">{{NAV_SIGN_IN}}</a>
+        <button class="mob-menu-btn" type="button" aria-label="{{MENU_OPEN}}" aria-expanded="false" aria-controls="sample-drawer" data-drawer-open>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="sample-drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="sample-drawer" class="drawer" aria-label="{{DRAWER_ARIA}}" aria-hidden="true" hidden>
+    <div class="drawer__head">
+      <a class="brand-link" href="{{HOME_HREF}}" data-sample-href="home">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30">
+        <span class="brand-wordmark">CS2 Coach</span>
+      </a>
+      <button class="modal__close" type="button" aria-label="{{MENU_CLOSE}}" data-drawer-close>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <nav class="drawer__nav" aria-label="{{DRAWER_ARIA}}">
+      <a class="drawer__link" href="{{HOME_HREF}}" data-sample-href="home" data-sample-i18n="homeLabel">{{HOME_LABEL}}</a>
+      <a class="drawer__link" href="/sample" aria-current="page" data-sample-i18n="navSample">{{NAV_SAMPLE}}</a>
+      <a class="drawer__link" href="{{DEMO_ANALYZER_HREF}}" data-sample-href="demoAnalyzer" data-sample-i18n="footerDemoAnalyzer">{{FOOTER_DEMO_ANALYZER}}</a>
+      <a class="drawer__link" href="{{RADAR_HREF}}" data-sample-href="radar" data-sample-i18n="footerRadar">{{FOOTER_RADAR}}</a>
+      <a class="drawer__link" href="{{BENCH_HREF}}" data-sample-href="bench" data-sample-i18n="footerBench">{{FOOTER_BENCH}}</a>
+      <a class="drawer__link drawer__link--showcase" href="/lobby" data-sample-i18n="navShowcase">{{NAV_SHOWCASE}}</a>
+    </nav>
+
+    <div class="drawer__foot">
+      <a class="btn btn--primary" href="/dashboard" data-sample-auth data-sample-i18n="ctaPrimary">{{HERO_CTA_PRIMARY}}</a>
+      <a class="btn btn--outline" href="{{HOME_HREF}}" data-sample-href="home" data-sample-i18n="homeLabel">{{HOME_LABEL}}</a>
+    </div>
+  </aside>
+
+  <main id="main-content" class="sample-main">
+    <div class="sample-shell">
+      <nav class="breadcrumb" aria-label="{{BREADCRUMB_ARIA}}">
+        <ol class="breadcrumb__list">
+          <li><a href="{{HOME_HREF}}" data-sample-href="home" data-sample-i18n="homeLabel">{{HOME_LABEL}}</a></li>
+          <li aria-hidden="true">›</li>
+          <li class="breadcrumb__current" aria-current="page" data-sample-i18n="crumbCurrent">{{CRUMB_CURRENT}}</li>
+        </ol>
+      </nav>
+
+      <div class="sample-banner" role="note">
+        <div class="sample-banner__copy">
+          <span class="sample-banner__kicker" data-sample-i18n="bannerTag">{{SAMPLE_BANNER_TAG}}</span>
+          <span class="sample-banner__sep" aria-hidden="true">·</span>
+          <span data-sample-i18n="bannerText">{{SAMPLE_BANNER_TEXT}}</span>
+        </div>
+        <a class="btn btn--outline btn--sm sample-banner__action" href="/dashboard" data-sample-auth data-sample-i18n="navSignIn">{{NAV_SIGN_IN}}</a>
+      </div>
+
+      <div id="sample-app" class="sample-view" aria-live="polite">
+        <section class="sample-hero">
+          <img class="sample-hero__bg" src="/assets/maps/mirage.webp" alt="de_mirage" width="960" height="540">
+          <div class="sample-hero__top">
+            <div class="sample-hero__info">
+              <h1 class="sample-map-title">DE_MIRAGE</h1>
+              <p class="sample-meta-line" data-sample-i18n="ssrHeroSub">{{SAMPLE_SSR_SUB}}</p>
+            </div>
+            <div class="sample-scoreboard-box">
+              <div class="sample-team-score">
+                <span class="sample-team-score__num is-win">15</span>
+                <span class="sample-team-score__label">{{SAMPLE_SSR_SCORE_A}}</span>
+              </div>
+              <span class="sample-score-sep">:</span>
+              <div class="sample-team-score">
+                <span class="sample-team-score__num">13</span>
+                <span class="sample-team-score__label">{{SAMPLE_SSR_SCORE_B}}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="sample-panel">
+          <p class="sample-panel__hint">{{SAMPLE_LOADING}}</p>
+          <div class="skeleton" style="height:42px;width:100%"></div>
+          <div class="skeleton" style="height:220px;width:100%"></div>
+        </div>
+      </div>
+
+      <section class="sample-cta-band" aria-labelledby="sample-cta-title">
+        <div class="sample-cta-band__copy">
+          <h2 id="sample-cta-title" data-sample-i18n="ctaH2">{{SAMPLE_CTA_H2}}</h2>
+          <p data-sample-i18n="ctaDesc">{{SAMPLE_CTA_DESC}}</p>
+        </div>
+        <a class="btn btn--primary btn--lg" href="/dashboard" data-sample-auth data-sample-i18n="ctaBtn">{{SAMPLE_CTA_BTN}}</a>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand-link" href="{{HOME_HREF}}" data-sample-href="home">
+            <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" loading="lazy">
+            <span class="brand-wordmark">CS2 Coach</span>
+          </a>
+          <p class="footer-tagline" data-sample-i18n="footerTagline">{{FOOTER_TAGLINE}}</p>
+          <div class="lang-switch" role="group" aria-label="{{LANG_SWITCH_ARIA}}">
+            <a class="lang-btn{{EN_ACTIVE_CLASS}}" href="/sample?lang=en" hreflang="en" lang="en"{{EN_CURRENT_ATTR}}>EN</a>
+            <a class="lang-btn{{FA_ACTIVE_CLASS}}" href="/sample?lang=fa" hreflang="fa" lang="fa"{{FA_CURRENT_ATTR}}>FA</a>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="footer-col__title" data-sample-i18n="footerColProduct">{{FOOTER_COL_PRODUCT}}</h3>
+          <ul class="footer-links">
+            <li><a href="/sample" aria-current="page" data-sample-i18n="footerLiveSample">{{FOOTER_LIVE_SAMPLE}}</a></li>
+            <li><a href="{{DEMO_ANALYZER_HREF}}" data-sample-href="demoAnalyzer" data-sample-i18n="footerDemoAnalyzer">{{FOOTER_DEMO_ANALYZER}}</a></li>
+            <li><a href="{{RADAR_HREF}}" data-sample-href="radar" data-sample-i18n="footerRadar">{{FOOTER_RADAR}}</a></li>
+            <li><a href="{{BENCH_HREF}}" data-sample-href="bench" data-sample-i18n="footerBench">{{FOOTER_BENCH}}</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-col__title" data-sample-i18n="footerColCommunity">{{FOOTER_COL_COMMUNITY}}</h3>
+          <ul class="footer-links">
+            <li><a href="/lobby" data-sample-i18n="footerShowcase">{{FOOTER_SHOWCASE}}</a></li>
+            <li><a href="/about" data-sample-i18n="footerAbout">{{FOOTER_ABOUT}}</a></li>
+            <li><a href="/privacy" data-sample-i18n="footerPrivacy">{{FOOTER_PRIVACY}}</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-col__title" data-sample-i18n="footerColAccount">{{FOOTER_COL_ACCOUNT}}</h3>
+          <ul class="footer-links">
+            <li><a href="/dashboard" data-sample-auth data-sample-i18n="footerSignIn">{{FOOTER_SIGN_IN}}</a></li>
+            <li><a href="/upload" data-sample-i18n="footerUpload">{{FOOTER_UPLOAD}}</a></li>
+            <li><a class="footer-admin-link" href="/admin" data-sample-i18n="footerAdmin">{{FOOTER_ADMIN}}</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 CS2 Coach</span>
+        <span data-sample-i18n="footerBottomNote">{{FOOTER_BOTTOM_NOTE}}</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/i18n/i18n.js" defer></script>
+  <script src="/radar-map.js" defer></script>
+  <script src="/js/pages/sample.js" defer></script>
+</body>
+</html>

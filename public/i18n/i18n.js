@@ -13,7 +13,7 @@
   }
 })(function createCS2I18n(globalRef) {
   const STORAGE_KEY = 'cs2_locale_v1';
-  const DEFAULT_LOCALE = 'fa';
+  const DEFAULT_LOCALE = 'en';
 
   const registry = Object.create(null);
   const listeners = new Set();
@@ -103,7 +103,7 @@
 
   function getLocaleMeta(code = currentLocale) {
     const resolved = resolveSupportedLocale(code) || DEFAULT_LOCALE;
-    return { ...(registry[resolved]?.meta || { code: DEFAULT_LOCALE, nativeLabel: 'فارسی', shortLabel: 'FA', dir: 'rtl', bcp47: 'fa-IR', htmlLang: 'fa' }) };
+    return { ...(registry[resolved]?.meta || { code: DEFAULT_LOCALE, nativeLabel: 'English', shortLabel: 'EN', dir: 'ltr', bcp47: 'en-US', htmlLang: 'en' }) };
   }
 
   function readStoredLocale(storageOverride) {
@@ -126,6 +126,22 @@
     } catch {
       return false;
     }
+  }
+
+  function detectUrlLocale(locationOverride) {
+    const loc = locationOverride || (globalRef && globalRef.location ? globalRef.location : null);
+    const pathname = String(loc && loc.pathname ? loc.pathname : '').trim().toLowerCase();
+    if (!pathname) return '';
+    if (pathname === '/fa' || pathname.startsWith('/fa/')) return resolveSupportedLocale('fa');
+    if (pathname === '/en' || pathname.startsWith('/en/')) return resolveSupportedLocale('en');
+    if (
+      pathname === '/cs2-demo-analyzer' ||
+      pathname === '/cs2-radar-heatmap' ||
+      pathname === '/cs2-rank-benchmarks'
+    ) {
+      return resolveSupportedLocale('en');
+    }
+    return '';
   }
 
   function detectBrowserLocale(navigatorOverride) {
@@ -154,13 +170,17 @@
   }
 
   function init(options = {}) {
+    const urlLocale = resolveSupportedLocale(options.urlLocale) || detectUrlLocale(options.location);
     const stored = readStoredLocale(options.storage);
-    const detected = stored || detectBrowserLocale(options.navigator);
+    const nav = options.navigator || (globalRef && globalRef.navigator ? globalRef.navigator : null);
+    const hasNavCandidates = Boolean(nav && ((Array.isArray(nav.languages) && nav.languages.length > 0) || nav.language || nav.userLanguage));
+    const detectedBrowser = detectBrowserLocale(options.navigator);
+    const detected = urlLocale || stored || detectedBrowser || DEFAULT_LOCALE;
     const prev = currentLocale;
     currentLocale = resolveSupportedLocale(detected) || DEFAULT_LOCALE;
     initialized = true;
-    initializedSource = stored ? 'storage' : 'browser';
-    if (options.persistDetected && !stored) {
+    initializedSource = urlLocale ? 'url' : stored ? 'storage' : hasNavCandidates ? 'browser' : 'default';
+    if (options.persistDetected && !stored && !urlLocale) {
       writeStoredLocale(currentLocale, options.storage);
     }
     syncHtmlLangAttribute(currentLocale);
@@ -359,6 +379,26 @@
         personalMatchesMob: 'آرشیو',
         backToLobby: 'لابی سازنده',
         backToLobbyTitle: 'رفتن به لابی دوستانهٔ سازنده',
+        features: 'امکانات',
+        liveSample: 'نمونهٔ زنده',
+        privacyByok: 'حریم خصوصی و BYOK',
+        showcase5v5: 'ویترین ۵v۵',
+        lobby5v5: 'لابی ۵v۵',
+        dashboard: 'داشبورد',
+        matchesTab: 'بازی‌ها',
+        mapsTab: 'مپ‌ها',
+        coachTab: 'مربی هوشمند',
+        uploadTab: 'آپلود دمو',
+        settingsTab: 'تنظیمات',
+        signIn: 'ورود',
+        signOut: 'خروج',
+        menuOpen: 'باز کردن منو',
+        menuClose: 'بستن منو',
+        homeMob: 'خانه',
+        matchesMobShort: 'بازی‌ها',
+        mapsMobShort: 'مپ‌ها',
+        coachMobShort: 'مربی',
+        uploadMobShort: 'آپلود',
       },
       header: {
         installApp: 'نصب وب‌اپ',
@@ -675,6 +715,13 @@
         statusUnavailable: 'موجود نیست',
         statusNotRequested: 'درخواست‌نشده',
         statusPartial: 'ناقص',
+        tabRadar: 'رادار ۲بعدی',
+        tabWeaponsEconomy: 'سلاح‌ها و اکونومی',
+        radarSub: 'نقاط کیل، مرگ، پلنت بمب و یوتیلیتی روی شبکه ۱۰۲۴×۱۰۲۴ de_mirage — بدون فراخوانی AI.',
+        radarSourceNote: 'دادهٔ رادار از مختصات پرتاب نارنجک‌ها و مناطق ثبت‌شدهٔ همین دموی نمونه ساخته شده است.',
+        zoneFocusTitle: 'تحلیل آمادهٔ منطقه: {zone}',
+        zoneFocusSummary: 'آمار ثبت‌شده در {zone}: {kills} کیل · {deaths} مرگ · {plants} پلنت بمب · {utility} یوتیلیتی',
+        zoneFocusZeroAi: 'نمایش بر اساس داده‌های قطعی نمونه (۰ فراخوانی Gemini). برای تحلیل اختصاصی مربی روی مناطق مرگ دموهای خودتان، با گوگل وارد شوید.',
       },
     }
   );
@@ -754,6 +801,26 @@
         personalMatchesMob: 'Archive',
         backToLobby: '5v5 Lobby',
         backToLobbyTitle: "Open Creator's 5v5 Lobby",
+        features: 'Features',
+        liveSample: 'Live Sample',
+        privacyByok: 'Privacy & BYOK',
+        showcase5v5: '5v5 Showcase',
+        lobby5v5: '5v5 Lobby',
+        dashboard: 'Dashboard',
+        matchesTab: 'Matches',
+        mapsTab: 'Maps',
+        coachTab: 'AI Coach',
+        uploadTab: 'Upload',
+        settingsTab: 'Settings',
+        signIn: 'Sign in',
+        signOut: 'Sign out',
+        menuOpen: 'Open menu',
+        menuClose: 'Close menu',
+        homeMob: 'Home',
+        matchesMobShort: 'Matches',
+        mapsMobShort: 'Maps',
+        coachMobShort: 'Coach',
+        uploadMobShort: 'Upload',
       },
       header: {
         installApp: 'Install App',
@@ -1070,6 +1137,13 @@
         statusUnavailable: 'Unavailable',
         statusNotRequested: 'Not requested',
         statusPartial: 'Partial',
+        tabRadar: '2D Radar',
+        tabWeaponsEconomy: 'Weapons & Economy',
+        radarSub: 'Kills, deaths, bomb plants & utility across the 1024×1024 de_mirage grid — zero AI calls.',
+        radarSourceNote: 'Radar markers are built directly from this demo’s recorded grenade trajectories and callout events.',
+        zoneFocusTitle: 'Pre-Computed Zone Brief: {zone}',
+        zoneFocusSummary: 'Recorded in {zone}: {kills} kills · {deaths} deaths · {plants} bomb plants · {utility} utility',
+        zoneFocusZeroAi: 'Deterministic sample preview (0 Gemini calls). Sign in with Google to ask the live AI Coach about zones in your own demos.',
       },
     }
   );
@@ -2953,6 +3027,34 @@
       chatFocusBadge: 'تمرکز رادار: {map} · {zone}',
       chatFocusClearAria: 'حذف تمرکز زون رادار',
     },
+    landingV2: {
+      eyebrow: 'تحلیل تخصصی دمو CS2 · پریمیر و فیس‌ایت',
+      heroTitle: 'هر دموی CS2 را به نقشهٔ دقیق پیروزی تبدیل کنید.',
+      heroLead: 'فایل .dem یا .dem.bz2 خود را آپلود کنید تا رادار ۲بعدی نقاط داغ، تفکیک CT/T، مقایسه با هم‌رنک‌های Premier و FACEIT و توصیهٔ دقیق مربی هوشمند را ببینید — درحالی‌که آرشیو بازی‌ها ۱۰۰٪ در Google Drive شخصی خودتان می‌ماند.',
+      ctaPrimary: 'شروع رایگان با گوگل',
+      ctaSecondary: 'مشاهدهٔ نمونهٔ زنده',
+      trustLine: 'بدون نیاز به کارت · نمونهٔ زنده بدون لاگین · پشتیبانی از کلید شخصی Gemini (BYOK)',
+      strip1Title: '۹ مپ · ۱۱۱ منطقه',
+      strip1Sub: 'هم‌ترازی کامل با رادار ۲بعدی',
+      strip2Title: 'موتور CT/T و اکونومی',
+      strip2Sub: 'تفکیک دقیق MR12 و اضافه‌وقت',
+      strip3Title: 'مالکیت ۱۰۰٪ روی Drive',
+      strip3Sub: 'دسترسی محدود فایل‌محور',
+      strip4Title: 'سهمیهٔ رایگان + BYOK',
+      strip4Sub: 'AI نامحدود با کلید شخصی',
+      showcaseEyebrow: 'ویترین زندهٔ ۵v۵',
+      showcaseTitle: 'ببینید CS2 Coach یک لیگ واقعی ۵v۵ را چطور مدیریت می‌کند.',
+      showcaseBody: 'پیش از انتشار عمومی، CS2 Coach برای مدیریت رقابت‌های واقعی ۵v۵ ما ساخته شد. می‌توانید در حالت فقط‌خواندنی، درفت BO3/BO5، بالانس تیم، تاریخچه و مدال‌ها را ببینید؛ اطلاعات شخصی شما کاملاً جدا و محرمانه می‌ماند.',
+      showcaseCta: 'مشاهدهٔ ویترین ۵v۵',
+      footerProduct: 'محصول',
+      footerCommunity: 'جامعه و راهنما',
+      footerAccount: 'حساب کاربری',
+      footerDemoAnalyzer: 'تحلیلگر دمو',
+      footerRadarHeatmap: 'رادار ۲بعدی نقاط داغ',
+      footerRankBenchmarks: 'معیارهای رنک',
+      footerShowcase: 'ویترین ۵v۵',
+      footerUpload: 'آپلود دمو',
+    },
   });
 
   registerMessages('en', {
@@ -4833,6 +4935,34 @@
       chatFocusBadge: 'Radar focus: {map} · {zone}',
       chatFocusClearAria: 'Clear radar zone focus',
     },
+    landingV2: {
+      eyebrow: 'CS2 DEMO ANALYTICS · PREMIER & FACEIT',
+      heroTitle: 'Turn Every CS2 Demo Into Clear Wins.',
+      heroLead: 'Upload any .dem or .dem.bz2 replay for instant 2D radar heatmaps, CT/T side splits, role-adjusted Premier & FACEIT benchmarks, and an AI coach that explains what to fix next match — while your files stay privately in your own Google Drive.',
+      ctaPrimary: 'Start Free with Google',
+      ctaSecondary: 'Try Live Sample',
+      trustLine: 'No credit card · Zero-wall live sample · Optional personal Gemini key (BYOK)',
+      strip1Title: '9 Maps · 111 Callouts',
+      strip1Sub: 'Full 2D radar alignment',
+      strip2Title: 'CT / T & Economy Engine',
+      strip2Sub: 'MR12 + OT accurate splits',
+      strip3Title: '100% Drive Ownership',
+      strip3Sub: 'Limited drive.file scope',
+      strip4Title: 'Daily Free Quota + BYOK',
+      strip4Sub: 'Unlimited AI with your key',
+      showcaseEyebrow: 'LIVE 5V5 SHOWCASE',
+      showcaseTitle: 'See CS2 Coach Powering a Real 5v5 League.',
+      showcaseBody: 'Before launching globally, CS2 Coach ran our own weekly 5v5 matches. Browse the read-only showcase to explore BO3/BO5 map drafts, team balancing, match histories, and medals — your personal data stays completely isolated.',
+      showcaseCta: 'Browse 5v5 Showcase',
+      footerProduct: 'Product',
+      footerCommunity: 'Community & Help',
+      footerAccount: 'Account',
+      footerDemoAnalyzer: 'Demo Analyzer',
+      footerRadarHeatmap: '2D Radar Heatmap',
+      footerRankBenchmarks: 'Rank Benchmarks',
+      footerShowcase: '5v5 Showcase',
+      footerUpload: 'Upload Demo',
+    },
   });
 
   return {
@@ -4849,6 +4979,7 @@
     isSupportedLocale,
     registerLocale,
     registerMessages,
+    detectUrlLocale,
     detectBrowserLocale,
     readStoredLocale,
     normalizeLocaleCode,

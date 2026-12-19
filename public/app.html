@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090d11">
+  <!--SSR_META-->
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/shell.css">
+  <link id="app-page-css" rel="stylesheet" href="">
+</head>
+<body class="has-mob-nav">
+  <a class="skip-link" href="#app-main">Skip to content</a>
+
+  <header id="app-header" class="app-header" aria-label="Workspace header">
+    <div class="header-inner">
+      <a class="brand-link" href="/dashboard" data-nav-link>
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
+        <span class="brand-wordmark">CS2 Coach</span>
+      </a>
+      <nav class="shell-nav" aria-label="Primary workspace navigation">
+        <a class="shell-nav-link" href="/dashboard" data-nav-link data-nav-key="dashboard">Dashboard</a>
+        <a class="shell-nav-link" href="/matches" data-nav-link data-nav-key="matches">Matches</a>
+        <a class="shell-nav-link" href="/maps" data-nav-link data-nav-key="maps">Maps</a>
+        <a class="shell-nav-link" href="/coach" data-nav-link data-nav-key="coach">AI Coach</a>
+        <a class="shell-nav-link shell-nav-link--upload" href="/upload" data-nav-link data-nav-key="upload">Upload</a>
+        <span class="shell-nav-divider" aria-hidden="true"></span>
+        <a class="showcase-link" href="/lobby" data-nav-link data-nav-key="lobby">5v5 Showcase</a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn is-active" data-app-locale="en">EN</button>
+          <button type="button" class="lang-btn" data-app-locale="fa">FA</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="app-drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="app-drawer" class="drawer" aria-hidden="true" hidden></aside>
+
+  <main id="app-main" class="app-main" tabindex="-1" aria-live="polite">
+    <div class="stack">
+      <div class="skeleton" style="height:88px;width:100%"></div>
+      <div class="skeleton" style="height:240px;width:100%"></div>
+    </div>
+  </main>
+
+  <nav id="mob-bottom-nav" class="mob-bottom-nav" aria-label="Mobile workspace navigation"></nav>
+
+  <div id="modal-root"></div>
+  <div id="ai-chat-root"></div>
+  <div id="toast-root" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/i18n/i18n.js" defer></script>
+  <script src="/firebase-client.js" defer></script>
+  <script type="module" src="/js/core/router.js"></script>
+</body>
+</html>
