@@ -788,6 +788,104 @@ function computeDemoDossierAndRaw(demPath) {
     rawMvps = (eventTables.round_mvp || []).filter((r) => num(r.tick) >= liveStartTick);
   }
 
+  // Reconstruct trailing live round(s) when CS2 ends a match (e.g. 15:15 tie or sudden match end)
+  // without emitting a final round_end event (or when warmup flag flickers on the last tick).
+  if (rounds.length) {
+    const allLiveCombatEvents = [...rawDeaths, ...rawHurts, ...rawBlinds, ...rawFires]
+      .filter((e) => e && Number.isFinite(Number(e.tick)))
+      .sort((a, b) => num(a.tick) - num(b.tick));
+    const matchPanelEndTicks = (eventTables.cs_win_panel_match || [])
+      .map((e) => num(e.tick))
+      .filter((t) => t > 0);
+    const maxMatchPanelTick = matchPanelEndTicks.length ? Math.max(...matchPanelEndTicks) : 0;
+
+    let appendedTrailing = 0;
+    while (appendedTrailing < 4) {
+      const prevRound = rounds[rounds.length - 1];
+      const prevEnd = num(prevRound.end_tick);
+      const prevOff = Math.max(prevEnd, num(prevRound.official_end_tick));
+
+      // Look for a new round_start/round_prestart or round_freeze_end after the last decoded round ended
+      const nextFreeze = freezeEnds.find((fe) => num(fe.tick) > prevEnd && num(fe.tick) >= prevOff - 4);
+      const nextStart = roundStarts.find((rs) => num(rs.tick) > prevEnd && num(rs.tick) >= prevOff - 4);
+      const trailingCombat = allLiveCombatEvents.filter((ev) => num(ev.tick) > prevOff);
+      const trailingWinPanel = winPanels.find((wp) => num(wp.tick) > prevOff + Math.round(estTickRate * 2));
+      const trailingOffEnd = officialEnds.find((oe) => num(oe.tick) > prevOff + Math.round(estTickRate * 2));
+      const trailingRawEnd = rawRoundEndsAll.find((re) => {
+        if (num(re.tick) <= prevOff + Math.round(estTickRate * 2)) return false;
+        const msg = String(re.message || '').toLowerCase();
+        return !msg.includes('warmup');
+      });
+
+      const hasRealTrailingRound = Boolean(
+        nextFreeze ||
+        (nextStart && (trailingCombat.length >= 1 || trailingWinPanel || trailingRawEnd || trailingOffEnd)) ||
+        trailingWinPanel ||
+        trailingRawEnd ||
+        trailingCombat.length >= 10
+      );
+      if (!hasRealTrailingRound) break;
+
+      // Determine start_tick & freeze_end_tick for the trailing round
+      const firstTrailingCombatTick = trailingCombat.length ? num(trailingCombat[0].tick) : 0;
+      let startTick = nextStart
+        ? num(nextStart.tick)
+        : (nextFreeze
+          ? Math.max(prevOff, prevEnd + 1)
+          : (firstTrailingCombatTick > prevOff ? prevOff + 1 : prevEnd + 1));
+      if (nextFreeze && startTick > num(nextFreeze.tick)) {
+        startTick = Math.max(prevEnd + 1, num(nextFreeze.tick));
+      }
+      const freezeEndTick = nextFreeze && num(nextFreeze.tick) >= startTick
+        ? num(nextFreeze.tick)
+        : startTick;
+
+      // If another freeze_end follows later, stop this trailing round before the next round starts
+      const followingFreeze = freezeEnds.find((fe) => num(fe.tick) > freezeEndTick + Math.round(estTickRate * 5));
+      const followingStart = followingFreeze
+        ? roundStarts.find((rs) => num(rs.tick) > freezeEndTick && num(rs.tick) <= num(followingFreeze.tick))
+        : null;
+      const upperCap = followingStart
+        ? num(followingStart.tick) - 1
+        : (followingFreeze ? num(followingFreeze.tick) - 1 : Infinity);
+
+      const candidateEndEv = [trailingRawEnd, trailingWinPanel, trailingOffEnd]
+        .filter((ev) => ev && num(ev.tick) > freezeEndTick && num(ev.tick) <= upperCap)
+        .sort((a, b) => num(a.tick) - num(b.tick))[0] || null;
+
+      const combatInTrailing = trailingCombat.filter((ev) => num(ev.tick) >= startTick && num(ev.tick) <= upperCap);
+      const maxCombatTick = combatInTrailing.length ? num(combatInTrailing[combatInTrailing.length - 1].tick) : 0;
+      const panelInTrailing = maxMatchPanelTick > freezeEndTick && maxMatchPanelTick <= upperCap ? maxMatchPanelTick : 0;
+      const offInTrailing = trailingOffEnd && num(trailingOffEnd.tick) > freezeEndTick && num(trailingOffEnd.tick) <= upperCap
+        ? num(trailingOffEnd.tick)
+        : 0;
+
+      const endTick = Math.max(
+        startTick,
+        candidateEndEv ? num(candidateEndEv.tick) : 0,
+        maxCombatTick,
+        panelInTrailing
+      );
+      const officialEndTick = Math.max(endTick, offInTrailing, panelInTrailing);
+      if (endTick <= startTick) break;
+
+      rounds.push({
+        round_num: rounds.length + 1,
+        start_tick: startTick,
+        freeze_end_tick: freezeEndTick,
+        end_tick: endTick,
+        official_end_tick: officialEndTick,
+        winner: candidateEndEv?.winner ?? candidateEndEv?.round_win_status ?? null,
+        winner_side: inferWinnerSide(candidateEndEv, startTick, officialEndTick),
+        reason: candidateEndEv?.reason ?? candidateEndEv?.round_win_reason ?? null,
+        reason_name: candidateEndEv?.message ?? null,
+        is_knife_round: false,
+      });
+      appendedTrailing += 1;
+      if (!followingFreeze) break;
+    }
+  }
+
   // Last-resort round reconstruction from total_rounds_played transitions if still no rounds
   if (!rounds.length) {
     const trpBuckets = new Map();
