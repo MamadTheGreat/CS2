@@ -1,6 +1,6 @@
 # Community 6
 
-> 15 nodes
+> 14 nodes
 
 ## Key Concepts
 
@@ -15,14 +15,14 @@
 - **_rows()** (3 connections) — `demo-extractor/dossier_builder.py`
 - **_side()** (3 connections) — `demo-extractor/dossier_builder.py`
 - **round_num_for()** (2 connections) — `demo-extractor/dossier_builder.py`
-- **collections** (2 connections)
 - **record_assignment()** (1 connections) — `demo-extractor/dossier_builder.py`
 - **Counter** (1 connections)
 - **Build a compact, factual match dossier from Awpy's decoded tables.** (1 connections) — `demo-extractor/dossier_builder.py`
 
 ## Relationships
 
-- [Community 0](Community_0.md) (2 shared connections)
+- [Community 34](Community_34.md) (1 shared connections)
+- [Community 24](Community_24.md) (1 shared connections)
 
 ## Source Files
 
@@ -30,7 +30,7 @@
 
 ## Audit Trail
 
-- EXTRACTED: 32 (100%)
+- EXTRACTED: 31 (100%)
 - INFERRED: 0 (0%)
 - AMBIGUOUS: 0 (0%)
 

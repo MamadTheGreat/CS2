@@ -1,45 +1,42 @@
 # Community 1
 
-> 41 nodes
+> 76 nodes
 
 ## Key Concepts
 
-- **server.js** (170 connections) — `server.js`
+- **server.js** (225 connections) — `server.js`
+- **prepareAndUploadDemoArchive()** (16 connections) — `server.js`
+- **loadCurrentAppData()** (9 connections) — `server.js`
+- **googleApiFetch()** (6 connections) — `server.js`
+- **findOrCreateDriveFolder()** (5 connections) — `server.js`
+- **getDemoArchivesList()** (5 connections) — `server.js`
+- **getOrRestoreDemoJob()** (5 connections) — `server.js`
 - **base64Url()** (4 connections) — `server.js`
+- **formatPlayerCookieHeader()** (4 connections) — `server.js`
+- **getDirSizeBytes()** (4 connections) — `server.js`
+- **getMemoryAppData()** (4 connections) — `server.js`
+- **listDriveDemoArchives()** (4 connections) — `server.js`
+- **normMatchToken()** (4 connections) — `server.js`
+- **sanitizeDriveFolderName()** (4 connections) — `server.js`
+- **suggestSitePlayerId()** (4 connections) — `server.js`
+- **uploadJsonToDrive()** (4 connections) — `server.js`
+- **validateDemoJobId()** (4 connections) — `server.js`
+- **verifyPlayerTokenMeta()** (4 connections) — `server.js`
+- **cleanupExpiredDemoJobs()** (3 connections) — `server.js`
+- **escapeDriveQueryValue()** (3 connections) — `server.js`
+- **finalizeDemoJobForMatch()** (3 connections) — `server.js`
+- **findLatestReadyDemoJob()** (3 connections) — `server.js`
+- **isPathInsideDir()** (3 connections) — `server.js`
 - **isPrivateOrReservedIp()** (3 connections) — `server.js`
-- **verifyPlayerToken()** (3 connections) — `server.js`
-- **getServiceAccountCreds()** (2 connections) — `server.js`
-- **isPrivateOrReservedIpv4()** (2 connections) — `server.js`
-- **setAppDataSnapshot()** (2 connections) — `server.js`
-- **signPlayerToken()** (2 connections) — `server.js`
-- **verifyPassword()** (2 connections) — `server.js`
-- **extractInteractionText()** (1 connections) — `server.js`
-- **isRetryableGeminiError()** (1 connections) — `server.js`
-- **aiCache** (1 connections) — `server.js`
-- **aiInFlight** (1 connections) — `server.js`
-- **aiRateBuckets** (1 connections) — `server.js`
-- **app** (1 connections) — `server.js`
-- **authRateBuckets** (1 connections) — `server.js`
-- **BO3_MAP_NAMES** (1 connections) — `server.js`
-- **cachedServiceToken** (1 connections) — `server.js`
-- **CS2_ROUND_END_REASON_LABELS** (1 connections) — `server.js`
-- **DEFAULT_MAPS** (1 connections) — `server.js`
-- **DEFAULT_TEAMS** (1 connections) — `server.js`
-- **DEMO_EXTRACTOR_DIR** (1 connections) — `server.js`
-- **demoDriveJsonCache** (1 connections) — `server.js`
-- **demoJobs** (1 connections) — `server.js`
-- **__dirname** (1 connections) — `server.js`
-- *... and 16 more nodes in this community*
+- **publicLobby()** (3 connections) — `server.js`
+- *... and 51 more nodes in this community*
 
 ## Relationships
 
-- [Community 4](Community_4.md) (40 shared connections)
-- [Community 2](Community_2.md) (36 shared connections)
-- [Community 7](Community_7.md) (24 shared connections)
-- [Community 14](Community_14.md) (14 shared connections)
-- [Community 15](Community_15.md) (11 shared connections)
-- [Community 16](Community_16.md) (5 shared connections)
-- [Community 17](Community_17.md) (4 shared connections)
+- [Community 2](Community_2.md) (52 shared connections)
+- [Community 7](Community_7.md) (45 shared connections)
+- [Community 19](Community_19.md) (44 shared connections)
+- [Community 4](Community_4.md) (36 shared connections)
 - [Community 5](Community_5.md) (2 shared connections)
 
 ## Source Files
@@ -48,8 +45,8 @@
 
 ## Audit Trail
 
-- EXTRACTED: 179 (100%)
-- INFERRED: 0 (0%)
+- EXTRACTED: 288 (100%)
+- INFERRED: 1 (0%)
 - AMBIGUOUS: 0 (0%)
 
 ---

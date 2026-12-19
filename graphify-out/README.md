@@ -1,21 +1,22 @@
-# تحلیل ساختاری پروژه با Graphify
+# Graphify outputs for CS2
 
-این پوشه خروجی‌های Graphify برای مخزن CS2 را نگه می‌دارد. خروجی در ۱۷ دسامبر ۲۰۲۶ با `graphify update .` از سورس commit `bb4ddea7` ساخته شد. روابط کد به‌شکل ساختاری استخراج می‌شوند.
+This folder contains Graphify's generated views of the repository at commit `a16cf9b19cd345eef9d6862f4262a2751e1adb61` (2026-12-19).
 
-## فایل‌ها
+## Generated files
 
-- `GRAPH_REPORT.md`: خلاصه گراف، هاب‌ها، ارتباطات شاخص، جوامع، تازگی گراف و پرسش‌های پیشنهادی.
-- `graph.json`: داده خام گراف؛ ۳۲۸ گره، ۷۸۳ یال و ۱۸ جامعه در ساخت فعلی.
-- `graph.html` و `GRAPH_TREE.html`: نمایش تعاملی گراف و ساختار درختی.
-- `CS2-callflow.html`: نمودارهای جریان فراخوانی و جدول‌های مربوط.
-- `graph.graphml`: نسخه قابل استفاده در Gephi و yEd.
-- `wiki/`: نمایه و مقاله‌های تولیدشده از گراف.
-- `manifest.json` و `cache/`: اطلاعات لازم برای به‌روزرسانی و کش استخراج.
+- `graph.json`: graph data, currently 1,782 nodes and 3,743 edges across 98 communities.
+- `GRAPH_REPORT.md`: build summary, hubs, connections, communities, and suggested questions.
+- `graph.html`: interactive graph explorer.
+- `GRAPH_TREE.html`: collapsible tree view.
+- `CS2-callflow.html`: architecture and call-flow diagrams.
+- `graph.graphml`: graph for Gephi or yEd.
+- `wiki/`: generated community and symbol articles.
+- `manifest.json` and `cache/`: Graphify source and extraction cache metadata.
 
-## محدوده و محدودیت‌ها
+## Build scope and limitations
 
-گزارش ساخت فعلی ۲۰ فایل قابل‌بررسی و حدود ۱۲۴٬۲۸۹ واژه را شمرده و ۷ فایل با پسوندهای پشتیبانی‌نشده را کنار گذاشته است. استخراج روابط کد محلی و بدون هزینهٔ توکن انجام شد. دستور `graphify update .` کد را به‌روز می‌کند؛ محتوای مستندات و تصاویر در این اجرای کد‌محور دوباره استخراج معنایی نشده است. گزارش ۲ یال استنباطی را جدا از یال‌های استخراج‌شده علامت می‌زند.
+The 2026-12-19 run refreshed the code graph and regenerated the report, interactive graph, call-flow view, tree, GraphML, and wiki. Graphify detected 116 repository files overall (59 code files, 10 document files, and 47 images), but its local semantic extraction step could not complete because no Gemini/Google API key was configured. The current graph therefore has no image nodes, and document semantics may still reflect the prior extraction; it must not be treated as a complete refresh of all documents and images.
 
-`graph.html`، `GRAPH_TREE.html`، `CS2-callflow.html`، `graph.graphml`، گزارش و Wiki از گراف فعلی به‌روز شده‌اند. SVG در این به‌روزرسانی تولید نشده است.
+The SVG export was not produced because Graphify's environment does not include `matplotlib`. No project source code was changed for this update.
 
-برای به‌روزرسانی گراف پس از تغییر کد، از ریشه مخزن اجرا کنید: `graphify update .`. اگر عمداً تعداد گره‌ها پس از حذف/بازآرایی کد کمتر شد و Graphify از کوچک‌کردن گراف جلوگیری کرد، طبق پیام خود ابزار از `graphify update . --force` استفاده کنید.
+To refresh the structural code graph after code changes, run `graphify update . --force` from the repository root. A full semantic refresh of documents and images requires a configured Graphify LLM backend.

@@ -1,33 +1,33 @@
 # clean()
 
-> God node · 30 connections · `server.js`
+> God node · 40 connections · `server.js`
 
 **Community:** [Community 4](Community_4.md)
 
 ## Connections by Relation
 
 ### calls
-- [prepareAndUploadDemoArchive()](prepareAndUploadDemoArchive.md) `EXTRACTED`
+- queryMatchDossierSection() `EXTRACTED`
+- prepareAndUploadDemoArchive() `EXTRACTED`
+- queryRawArchiveSection() `EXTRACTED`
+- buildChatbotSiteContext() `EXTRACTED`
+- computeLobbyTacticalAnalysis() `EXTRACTED`
+- computeMultiMatchTrends() `EXTRACTED`
+- evaluateActiveGoalsForGroupMatch() `EXTRACTED`
 - processDemoJobInBackground() `EXTRACTED`
 - saveMatchToSheet() `EXTRACTED`
 - savePlayerToSheet() `EXTRACTED`
-- queryMatchDossierSection() `EXTRACTED`
-- queryRawArchiveSection() `EXTRACTED`
+- computePersonalTacticalProfile() `EXTRACTED`
+- computePlayerTacticalProfile() `EXTRACTED`
+- sanitizeNextMatchGoalPayload() `EXTRACTED`
 - savePersonalSummaryForPlayer() `EXTRACTED`
+- savePlayerGoalForPlayer() `EXTRACTED`
 - computeMatchMedalRecords() `EXTRACTED`
 - lobbyAction() `EXTRACTED`
 - savePlayerAccountToSheet() `EXTRACTED`
 - updateJobProgress() `EXTRACTED`
-- buildChatbotSiteContext() `EXTRACTED`
 - buildDossierPlayerLookup() `EXTRACTED`
-- computePersonalTacticalProfile() `EXTRACTED`
-- computePlayerTacticalProfile() `EXTRACTED`
-- downloadAndProcessDemoFromUrl() `EXTRACTED`
-- savePlayerInMemory() `EXTRACTED`
-- buildMatchPreviewFromExtraction() `EXTRACTED`
-- computeWeeklyMedalRecords() `EXTRACTED`
-- resolveDossierTeamRoster() `EXTRACTED`
-- *…and 9 more `calls` connection(s) not listed (lowest-degree first to go)*
+- *…and 19 more `calls` connection(s) not listed (lowest-degree first to go)*
 
 ### contains
 - server.js `EXTRACTED`

@@ -1,33 +1,33 @@
 # createError()
 
-> God node · 45 connections · `server.js`
+> God node · 48 connections · `server.js`
 
 **Community:** [Community 7](Community_7.md)
 
 ## Connections by Relation
 
 ### calls
-- [prepareAndUploadDemoArchive()](prepareAndUploadDemoArchive.md) `EXTRACTED`
+- prepareAndUploadDemoArchive() `EXTRACTED`
 - getServiceAccessToken() `EXTRACTED`
 - processDemoJobInBackground() `EXTRACTED`
 - saveMatchToSheet() `EXTRACTED`
 - savePlayerToSheet() `EXTRACTED`
+- computePlayerTacticalProfile() `EXTRACTED`
 - persistPlayerPasswordUpdate() `EXTRACTED`
 - resolveAccountMutation() `EXTRACTED`
 - savePersonalSummaryForPlayer() `EXTRACTED`
+- savePlayerGoalForPlayer() `EXTRACTED`
 - lobbyAction() `EXTRACTED`
+- requirePlayerAuth() `EXTRACTED`
 - savePlayerAccountToSheet() `EXTRACTED`
-- computePlayerTacticalProfile() `EXTRACTED`
 - downloadAndProcessDemoFromUrl() `EXTRACTED`
 - savePlayerInMemory() `EXTRACTED`
 - googleApiFetch() `EXTRACTED`
-- requirePlayerAuth() `EXTRACTED`
 - saveCategoryToSheet() `EXTRACTED`
 - saveMatchInMemory() `EXTRACTED`
 - spawnPipelineProcess() `EXTRACTED`
 - validateDemoDownloadUrl() `EXTRACTED`
-- bootstrapDemoVenv() `EXTRACTED`
-- *…and 24 more `calls` connection(s) not listed (lowest-degree first to go)*
+- *…and 27 more `calls` connection(s) not listed (lowest-degree first to go)*
 
 ### contains
 - server.js `EXTRACTED`
