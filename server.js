@@ -381,15 +381,361 @@ function safeJson(str, fallback) {
   }
 }
 
+const SERVER_LOCALE_REGISTRY = {
+  fa: {
+    meta: { code: 'fa', languageName: 'Persian (Farsi)', nativeName: 'فارسی', dateLocale: 'fa-IR', dir: 'rtl' },
+    messages: {
+      apiNotFound: 'مسیر API یافت نشد.',
+      serverError: 'خطای سرور',
+      invalidAdminPin: 'کد ادمین صحیح نیست.',
+      invalidMatchId: 'شناسهٔ مسابقه نامعتبر است.',
+      matchNotFound: 'مسابقه مورد نظر یافت نشد.',
+      turningPointFallback: 'راند چرخشی',
+      rateLimitAi: 'تعداد درخواست‌های تحلیل هوشمند در دقیقه زیاد بوده است؛ چند ثانیه دیگر دوباره تلاش کنید.',
+      rateLimitTools: 'تعداد درخواست‌های پردازش بیش از حد مجاز است؛ لطفاً چند لحظه بعد دوباره تلاش کنید.',
+      geminiKeyMissing: 'کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است.',
+      geminiQuota: 'سهمیه موقت هوش مصنوعی پر شده است؛ لطفاً چند لحظه بعد دوباره امتحان کنید.',
+      geminiBusy: 'سرویس هوش مصنوعی موقتاً شلوغ است یا پاسخ با تاخیر مواجه شد؛ چند لحظه بعد دوباره تلاش کنید.',
+      geminiAuth: 'کلید API هوش مصنوعی معتبر نیست یا دسترسی ندارد؛ تنظیمات Secrets را بررسی کنید.',
+      geminiGeneric: 'خطا در دریافت پاسخ از سرویس هوش مصنوعی؛ لطفاً دوباره تلاش کنید.',
+      authRequired: 'برای دسترسی به این بخش، ابتدا وارد حساب کاربری بازیکن خود شوید.',
+      sessionInvalid: 'نشست کاربری معتبر نیست یا حساب بازیکن غیرفعال شده است؛ لطفاً دوباره وارد شوید.',
+      mustChangePassword: 'لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.',
+      playerIdRequired: 'شناسه بازیکن الزامی است.',
+      playerNotFound: 'بازیکن مورد نظر یافت نشد.',
+      personalAnalysisOwnOnly: 'تحلیل بازی‌های شخصی فقط برای پروفایل خود شما مجاز است.',
+      noPersonalMatchesFound: 'هیچ بازی شخصی استیم در پوشه CS2 Data (با فیلتر فعلی) یافت نشد؛ ابتدا یک بازی شخصی ثبت یا گوگل درایو را متصل کنید.',
+      minOneMatchRequired: 'برای تحلیل در این منبع و فیلتر، حداقل یک مسابقه لازم است.',
+      noGroupMatchesInFilter: 'برای این بازیکن در فیلتر انتخاب‌شده مسابقه‌ای ثبت نشده است؛ برای تحلیل تاکتیکی حداقل یک بازی لازم است.',
+      noModelText: 'پاسخ متنی از مدل دریافت نشد.',
+      analysisFailed: 'تولید تحلیل هوشمند بازیکن ناموفق بود؛ لطفاً دوباره تلاش کنید.',
+      emptyChatMessage: 'متن پیام را بنویسید.',
+      chatTimeout: 'زمان پاسخ‌دهی به پایان رسید؛ لطفاً سؤال را کوتاه‌تر دوباره بپرسید.',
+      chatNoFinalReply: 'دستیار پس از بررسی فایل‌های دمو پاسخ نهایی تولید نکرد.',
+      chatInvalidReply: 'پاسخ معتبری از دستیار دریافت نشد.',
+      chatStageInit: 'در حال بررسی پرسش و تعیین دامنه منابع...',
+      chatStageLoadingDemo: 'در حال خواندن و استخراج فایل دمو ({map})...',
+      chatStageGathering: 'در حال جمع‌آوری و ساختاربندی داده‌های مسابقه...',
+      chatStageAnalyzing: 'در حال تحلیل تاکتیکی و مربی‌گری مسابقه...',
+      chatStageToolCall: 'در حال استخراج اطلاعات تکمیلی از فایل دمو ({tools})...',
+      chatStageSynthesizing: 'در حال جمع‌بندی نکات و تنظیم راهکارهای بهبود...',
+      toolLabelDeep: 'بررسی تیک‌ها و رویدادها',
+      toolLabelCoaching: 'بررسی مربی‌گری',
+      toolErrorReadDemo: 'خطا در خواندن فایل دمو',
+      goalTextRequired: 'متن هدف بازی بعدی نمی‌تواند خالی باشد.',
+      personalScopeAll: 'بازی‌های شخصی استیم (CS2 Data)',
+      personalScopeMap: 'بازی‌های شخصی استیم · مپ: {map}',
+      bothScopeBase: 'ترکیب گروهی و شخصی',
+      bothScopeMap: 'ترکیب گروهی و شخصی · مپ: {map}',
+      groupScopeDefault: 'مسابقات گروهی ۵v۵',
+      noBaseTeam: 'بدون تیم پایه',
+      noTeam: 'بدون تیم',
+      unknownTeam: 'نامشخص',
+      unknownPlayer: 'ناشناس',
+      uncategorized: 'بدون دسته',
+      tieOrUnknown: 'مساوی / نامشخص',
+      allCategories: 'کل دسته‌ها',
+      uncategorizedGames: 'بازی‌های بدون دسته',
+      categoryLabel: 'دسته: {name}',
+      allMaps: 'همه مپ‌ها',
+      mapLabel: 'مپ: {name}',
+      selectedCategory: 'دسته انتخابی',
+      unknownCategory: 'دسته نامشخص',
+      noMatchesInCategoryNotice: 'هیچ مسابقه‌ای در این دسته یافت نشد، لذا داده‌های کلی در اختیار شماست.',
+      allPersonalModes: 'همه حالات شخصی',
+      personalModeLabel: 'حالت شخصی: {mode}',
+      personalMatchSummary: 'بازی شخصی ({mode}): {map} ({score} - {result})',
+      groupMatchSummary: 'بازی گروهی #{no}: {map} ({score})',
+    },
+  },
+  en: {
+    meta: { code: 'en', languageName: 'English', nativeName: 'English', dateLocale: 'en-US', dir: 'ltr' },
+    messages: {
+      apiNotFound: 'API route not found.',
+      serverError: 'Server error',
+      invalidAdminPin: 'Invalid admin PIN.',
+      invalidMatchId: 'Invalid match ID.',
+      matchNotFound: 'Requested match was not found.',
+      turningPointFallback: 'Turning point round',
+      rateLimitAi: 'Too many AI requests per minute; please try again in a few seconds.',
+      rateLimitTools: 'Too many processing requests; please wait a moment and try again.',
+      geminiKeyMissing: 'GEMINI_API_KEY is not configured in server Settings > Secrets.',
+      geminiQuota: 'Temporary AI quota reached; please try again shortly.',
+      geminiBusy: 'The AI service is temporarily busy or timed out; please try again shortly.',
+      geminiAuth: 'The AI API key is invalid or lacks permission; please check Settings > Secrets.',
+      geminiGeneric: 'Failed to get a response from the AI service; please try again.',
+      authRequired: 'Please sign in to your player account to access this feature.',
+      sessionInvalid: 'Your session is invalid or the player account is inactive; please sign in again.',
+      mustChangePassword: 'Please change your temporary password first.',
+      playerIdRequired: 'Player ID is required.',
+      playerNotFound: 'Requested player was not found.',
+      personalAnalysisOwnOnly: 'Personal match analysis is only permitted for your own profile.',
+      noPersonalMatchesFound: 'No personal Steam matches were found in the CS2 Data folder for the current filter; log a personal match or connect Google Drive first.',
+      minOneMatchRequired: 'At least one match is required for analysis in this source and filter.',
+      noGroupMatchesInFilter: 'No matches recorded for this player in the selected filter; at least one match is required for tactical analysis.',
+      noModelText: 'No text response was received from the model.',
+      analysisFailed: 'Failed to generate player AI analysis; please try again.',
+      emptyChatMessage: 'Please enter a message.',
+      chatTimeout: 'Response timed out; please try asking a shorter question.',
+      chatNoFinalReply: 'The assistant did not produce a final reply after inspecting the demo files.',
+      chatInvalidReply: 'No valid response was received from the assistant.',
+      chatStageInit: 'Analyzing question and resolving data scope...',
+      chatStageLoadingDemo: 'Reading and extracting match demo ({map})...',
+      chatStageGathering: 'Gathering and structuring match metrics...',
+      chatStageAnalyzing: 'Running tactical & coaching analysis...',
+      chatStageToolCall: 'Extracting deeper demo details ({tools})...',
+      chatStageSynthesizing: 'Synthesizing insights and actionable takeaways...',
+      toolLabelDeep: 'ticks & events',
+      toolLabelCoaching: 'coaching metrics',
+      toolErrorReadDemo: 'Failed to read demo file',
+      goalTextRequired: 'Next-match goal text cannot be empty.',
+      personalScopeAll: 'Personal Steam Matches (CS2 Data)',
+      personalScopeMap: 'Personal Steam Matches · Map: {map}',
+      bothScopeBase: 'Group 5v5 + Personal Steam',
+      bothScopeMap: 'Group 5v5 + Personal Steam · Map: {map}',
+      groupScopeDefault: 'Group 5v5 Matches',
+      noBaseTeam: 'No base team',
+      noTeam: 'No team',
+      unknownTeam: 'Unknown',
+      unknownPlayer: 'Unknown',
+      uncategorized: 'Uncategorized',
+      tieOrUnknown: 'Tie / Unknown',
+      allCategories: 'All Categories',
+      uncategorizedGames: 'Uncategorized Matches',
+      categoryLabel: 'Category: {name}',
+      allMaps: 'All Maps',
+      mapLabel: 'Map: {name}',
+      selectedCategory: 'Selected Category',
+      unknownCategory: 'Unknown Category',
+      noMatchesInCategoryNotice: 'No matches were found in this category, so overall data is provided instead.',
+      allPersonalModes: 'All Personal Modes',
+      personalModeLabel: 'Personal Mode: {mode}',
+      personalMatchSummary: 'Personal match ({mode}): {map} ({score} - {result})',
+      groupMatchSummary: 'Group match #{no}: {map} ({score})',
+    },
+  },
+};
+
+function registerServerLocale(code, meta = {}, messages = {}) {
+  const norm = String(code || '').trim().toLowerCase().replace(/_/g, '-');
+  if (!norm) return null;
+  const existing = SERVER_LOCALE_REGISTRY[norm];
+  const nextMeta = {
+    code: norm,
+    languageName: String(meta.languageName || existing?.meta?.languageName || norm.toUpperCase()),
+    nativeName: String(meta.nativeName || existing?.meta?.nativeName || norm.toUpperCase()),
+    dateLocale: String(meta.dateLocale || existing?.meta?.dateLocale || norm),
+    dir: String(meta.dir || existing?.meta?.dir || 'ltr').toLowerCase() === 'rtl' ? 'rtl' : 'ltr',
+  };
+  SERVER_LOCALE_REGISTRY[norm] = {
+    meta: nextMeta,
+    messages: { ...(existing?.messages || {}), ...(messages || {}) },
+  };
+  return nextMeta;
+}
+
+function normalizeServerLocale(raw) {
+  const cleanVal = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
+  if (!cleanVal) return '';
+  if (SERVER_LOCALE_REGISTRY[cleanVal]) return cleanVal;
+  const base = cleanVal.split('-')[0];
+  if (base && SERVER_LOCALE_REGISTRY[base]) return base;
+  return '';
+}
+
+function parseAcceptLanguageHeader(headerVal) {
+  const raw = String(headerVal || '').trim();
+  if (!raw) return '';
+  const items = raw
+    .split(',')
+    .map((part, idx) => {
+      const [langPart, ...params] = part.trim().split(';');
+      let q = 1;
+      for (const p of params) {
+        const m = p.trim().match(/^q=([0-9.]+)$/i);
+        if (m) {
+          const parsedQ = Number(m[1]);
+          if (Number.isFinite(parsedQ)) q = parsedQ;
+        }
+      }
+      return { lang: langPart.trim(), q, idx };
+    })
+    .filter((item) => item.lang && item.q > 0)
+    .sort((a, b) => b.q - a.q || a.idx - b.idx);
+  for (const item of items) {
+    const matched = normalizeServerLocale(item.lang);
+    if (matched) return matched;
+  }
+  return '';
+}
+
+function resolveRequestLocale(req, explicitLocale = '') {
+  const direct = normalizeServerLocale(explicitLocale);
+  if (direct) return direct;
+  if (req && typeof req === 'object') {
+    const fromBody = normalizeServerLocale(req.body?.locale);
+    if (fromBody) return fromBody;
+    const fromQuery = normalizeServerLocale(req.query?.locale);
+    if (fromQuery) return fromQuery;
+    const fromHeader = normalizeServerLocale(req.headers?.['x-cs2-locale']);
+    if (fromHeader) return fromHeader;
+    const fromAccept = parseAcceptLanguageHeader(req.headers?.['accept-language']);
+    if (fromAccept) return fromAccept;
+  }
+  return 'fa';
+}
+
+function getServerLocaleMeta(locale = 'fa') {
+  const norm = normalizeServerLocale(locale) || 'fa';
+  return { ...(SERVER_LOCALE_REGISTRY[norm]?.meta || SERVER_LOCALE_REGISTRY.fa.meta) };
+}
+
+function tServer(locale, key, vars = null) {
+  const norm = normalizeServerLocale(locale) || 'fa';
+  const tpl =
+    SERVER_LOCALE_REGISTRY[norm]?.messages?.[key] ??
+    SERVER_LOCALE_REGISTRY.fa.messages[key] ??
+    key;
+  if (!vars || typeof vars !== 'object') return tpl;
+  return String(tpl).replace(/\{([a-zA-Z0-9_.-]+)\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(vars, name) && vars[name] !== undefined && vars[name] !== null
+      ? String(vars[name])
+      : match
+  );
+}
+
+const SERVER_ERROR_EXACT_TRANSLATIONS_EN = {
+  'مسیر API یافت نشد.': 'API route not found.',
+  'خطای سرور': 'Server error',
+  'کد ادمین صحیح نیست.': 'Invalid admin PIN.',
+  'شناسهٔ مسابقه نامعتبر است.': 'Invalid match ID.',
+  'مسابقه مورد نظر یافت نشد.': 'Requested match was not found.',
+  'تعداد درخواست‌های تحلیل هوشمند در دقیقه زیاد بوده است؛ چند ثانیه دیگر دوباره تلاش کنید.': 'Too many AI requests per minute; please try again in a few seconds.',
+  'تعداد درخواست‌های پردازش بیش از حد مجاز است؛ لطفاً چند لحظه بعد دوباره تلاش کنید.': 'Too many processing requests; please wait a moment and try again.',
+  'کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است.': 'GEMINI_API_KEY is not configured in server Settings > Secrets.',
+  'سهمیه موقت هوش مصنوعی پر شده است؛ لطفاً چند لحظه بعد دوباره امتحان کنید.': 'Temporary AI quota reached; please try again shortly.',
+  'سرویس هوش مصنوعی موقتاً شلوغ است یا پاسخ با تاخیر مواجه شد؛ چند لحظه بعد دوباره تلاش کنید.': 'The AI service is temporarily busy or timed out; please try again shortly.',
+  'کلید API هوش مصنوعی معتبر نیست یا دسترسی ندارد؛ تنظیمات Secrets را بررسی کنید.': 'The AI API key is invalid or lacks permission; please check Settings > Secrets.',
+  'خطا در دریافت پاسخ از سرویس هوش مصنوعی؛ لطفاً دوباره تلاش کنید.': 'Failed to get a response from the AI service; please try again.',
+  'بازیکن مورد نظر یافت نشد.': 'Requested player was not found.',
+  'برای این بازیکن در فیلتر انتخاب‌شده مسابقه‌ای ثبت نشده است؛ برای تحلیل تاکتیکی حداقل یک بازی لازم است.': 'No matches recorded for this player in the selected filter; at least one match is required for tactical analysis.',
+  'حساب کاربری بازیکن یافت نشد.': 'Player account was not found.',
+  'رمز عبور فعلی اشتباه است.': 'Current password is incorrect.',
+  'رمز عبور جدید نمی‌تواند با رمز فعلی یکسان باشد.': 'New password cannot be the same as your current password.',
+  'برای دسترسی به این بخش، ابتدا وارد حساب کاربری بازیکن خود شوید.': 'Please sign in to your player account to access this feature.',
+  'نشست کاربری معتبر نیست یا حساب بازیکن غیرفعال شده است؛ لطفاً دوباره وارد شوید.': 'Your session is invalid or the player account is inactive; please sign in again.',
+  'لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.': 'Please change your temporary password first.',
+  'شناسه بازیکن الزامی است.': 'Player ID is required.',
+  'متن هدف بازی بعدی نمی‌تواند خالی باشد.': 'Next-match goal text cannot be empty.',
+  'نام کاربری و رمز عبور را وارد کنید.': 'Please enter both username and password.',
+  'نام کاربری یا رمز عبور اشتباه است.': 'Invalid username or password.',
+  'حساب کاربری این بازیکن یافت نشد.': 'Account for this player was not found.',
+  'وضعیت نمایش عمومی (enabled) باید مشخص شود.': 'Public visibility flag (enabled) is required.',
+  'رمز عبور جدید باید بین ۴ تا ۱۲۸ کاراکتر باشد.': 'New password must be between 4 and 128 characters.',
+  'تکرار رمز عبور جدید با رمز عبور جدید مطابقت ندارد.': 'Password confirmation does not match the new password.',
+  'نام بازیکن باید حداقل ۲ کاراکتر باشد.': 'Player name must be at least 2 characters.',
+  'فرمت تصویر نامعتبر است. لطفاً فایل PNG، JPG یا WebP انتخاب کنید.': 'Invalid image format. Please choose a PNG, JPG, or WebP file.',
+  'حجم تصویر انتخاب‌شده زیاد است؛ لطفاً تصویر کوچک‌تری انتخاب کنید.': 'Selected image is too large; please choose a smaller image.',
+  'اطلاعات بازیکن یافت نشد.': 'Player information was not found.',
+  'تحلیل بازی‌های شخصی فقط برای پروفایل خود شما مجاز است.': 'Personal match analysis is only permitted for your own profile.',
+  'هیچ بازی شخصی استیم در پوشه CS2 Data (با فیلتر فعلی) یافت نشد؛ ابتدا یک بازی شخصی ثبت یا گوگل درایو را متصل کنید.': 'No personal Steam matches were found in the CS2 Data folder for the current filter; log a personal match or connect Google Drive first.',
+  'برای تحلیل در این منبع و فیلتر، حداقل یک مسابقه لازم است.': 'At least one match is required for analysis in this source and filter.',
+  'پاسخ متنی از مدل دریافت نشد.': 'No text response was received from the model.',
+  'تولید تحلیل هوشمند بازیکن ناموفق بود؛ لطفاً دوباره تلاش کنید.': 'Failed to generate player AI analysis; please try again.',
+  'متن پیام را بنویسید.': 'Please enter a message.',
+  'زمان پاسخ‌دهی به پایان رسید؛ لطفاً سؤال را کوتاه‌تر دوباره بپرسید.': 'Response timed out; please try asking a shorter question.',
+  'دستیار پس از بررسی فایل‌های دمو پاسخ نهایی تولید نکرد.': 'The assistant did not produce a final reply after inspecting the demo files.',
+  'پاسخ معتبری از دستیار دریافت نشد.': 'No valid response was received from the assistant.',
+  'حداقل یک تصویر اسکوربورد انتخاب کنید.': 'Please select at least one scoreboard screenshot.',
+  'حداکثر ۲ تصویر (صفحه اول و صفحه Cycle stats) قابل ارسال است.': 'A maximum of 2 screenshots (Standard and Cycle stats) can be uploaded.',
+  'مجموع حجم تصاویر بیش از حد مجاز است (حداکثر ۱۶ مگابایت).': 'Total image size exceeds the 16 MB limit.',
+  'تشخیص ساختار اسکوربورد از این تصاویر ناموفق بود.': 'Could not detect a valid scoreboard layout from these images.',
+  'تعداد پردازش‌های فعال شما به حد مجاز رسیده است؛ ابتدا پردازش قبلی را تکمیل یا لغو کنید.': 'Active processing job limit reached; please finish or cancel an existing job first.',
+  'حجم فایل دمو باید بین ۱ بایت تا ۶۰۰ مگابایت باشد.': 'Demo file size must be between 1 byte and 600 MB.',
+  'تعداد تکه‌های آپلود دمو معتبر نیست.': 'Invalid demo upload chunk count.',
+  'نشست آپلود دمو یافت نشد یا منقضی شده است.': 'Demo upload session not found or expired.',
+  'محتوای تکه دمو نامعتبر است.': 'Invalid demo chunk payload.',
+  'آپلود فایل دمو لغو شده است.': 'Demo file upload was cancelled.',
+  'این فایل دمو در حال آپلود نیست.': 'This demo file is not currently uploading.',
+  'شماره تکه آپلود دمو نامعتبر است.': 'Invalid demo upload chunk index.',
+  'ترتیب تکه‌های آپلود دمو نامعتبر است.': 'Invalid demo upload chunk sequence.',
+  'مجموع حجم فایل از حد مجاز بیشتر است.': 'Total file size exceeds the allowed limit.',
+  'پرونده دمو یافت نشد یا منقضی شده است.': 'Demo job not found or expired.',
+  'آپلود فایل دمو هنوز کامل نشده است.': 'Demo file upload is not yet complete.',
+  'فایل خروجی مورد نظر یافت نشد.': 'Requested output file was not found.',
+  'فایل خروجی مورد نظر روی سرور یافت نشد.': 'Requested output file was not found on the server.',
+  'مقدار offset نامعتبر است.': 'Invalid offset value.',
+  'مقدار length نامعتبر است.': 'Invalid length value.',
+  'مقدار offset خارج از محدوده فایل است.': 'Offset is outside the file range.',
+  'توکن دسترسی گوگل درایو نامعتبر یا ارسال نشده است.': 'Google Drive access token is missing or invalid.',
+  'شناسهٔ پوشهٔ مقصد در گوگل درایو معتبر نیست.': 'Destination Google Drive folder ID is invalid.',
+  'فایل‌های خروجی این دمو هنوز آماده نشده‌اند.': 'Output files for this demo are not ready yet.',
+  'مسیر فایل‌های خروجی دمو معتبر نیست.': 'Demo output file paths are invalid.',
+  'یکی از فایل‌های خروجی دمو روی سرور یافت نشد.': 'One of the demo output files was not found on the server.',
+  'دریافت فایل دمو لغو شد.': 'Demo download was cancelled.',
+  'ترکیب باقی‌مانده برای 5 مپ کامل نیست.': 'Remaining pool is incomplete for 5 maps.',
+  'ترکیب باقی‌مانده برای 3 مپ کامل نیست.': 'Remaining pool is incomplete for 3 maps.',
+  'تعداد بازیکنان دو تیم باید برابر و حداقل یک نفر باشد.': 'Both teams must have an equal number of players (at least 1).',
+  'یک بازیکن نمی‌تواند هم‌زمان در هر دو تیم باشد.': 'A player cannot be on both teams at the same time.',
+  'تیم انتخاب‌شده معتبر نیست.': 'Selected team is not valid.',
+  'اکنون نوبت تیم دیگر است.': 'It is currently the other team’s turn.',
+  'مپ انتخاب‌شده در استخر ۷ مپ معتبر نیست.': 'Selected map is not in the active 7-map pool.',
+  'این مپ قبلاً انتخاب یا بن شده است.': 'This map has already been picked or banned.',
+  'در این مرحله امکان بن وجود ندارد.': 'Banning is not allowed in this phase.',
+  'در این مرحله نوبت پیک مپ نیست.': 'It is not the map-pick phase.',
+  'این تیم قبلاً مپ خود را انتخاب کرده است.': 'This team has already picked its map.',
+  'درخواست درفت نامعتبر است.': 'Invalid draft request.',
+  'برای هر تیم باید 5 مپ یکتای معتبر ثبت شود.': 'Each team must submit 5 unique valid maps.',
+  'مرحله انتخاب تمام شده است.': 'The pick phase has already ended.',
+  'نوبت انتخاب تیم دیگر است.': 'It is the other team’s turn to pick.',
+  'انتخاب این تیم قبلا ثبت شده است.': 'This team’s selection has already been recorded.',
+  'جایگزینی در این مرحله مجاز نیست.': 'Map replacement is not allowed in this phase.',
+  'یک مپ مشترک و یک مپ انتخاب‌نشده را انتخاب کنید.': 'Please select one shared map and one unpicked map.',
+  'اکنون نوبت این تیم برای بن نیست.': 'It is not this team’s turn to ban.',
+  'این بن ترکیب نهایی را نامتوازن می‌کند.': 'This ban would make the final map pool unbalanced.',
+  'برای تنظیم رمز عبور، نام کاربری را هم وارد کنید.': 'Please also provide a username to set a password.',
+  'برای ساخت حساب ورود بازیکن، رمز عبور (حداقل ۴ کاراکتر) وارد کنید.': 'Please enter a password (at least 4 characters) to create a player account.',
+  'نام بازیکن را وارد کنید.': 'Please enter the player name.',
+  'این نام کاربری قبلاً برای بازیکن دیگری ثبت شده است.': 'This username is already assigned to another player.',
+  'بازیکن را انتخاب کنید.': 'Please select a player.',
+};
+
+function localizeServerMessage(rawMessage, locale = 'fa') {
+  const msg = String(rawMessage || '').trim();
+  const norm = normalizeServerLocale(locale) || 'fa';
+  if (!msg) return tServer(norm, 'serverError');
+  if (norm === 'fa') {
+    if (msg === 'Request timed out' || msg === 'Gemini request timed out' || msg === 'Gemini chat timed out') {
+      return 'زمان پاسخ‌دهی سرویس هوش مصنوعی به پایان رسید؛ لطفاً دوباره تلاش کنید.';
+    }
+    return msg;
+  }
+  if (SERVER_ERROR_EXACT_TRANSLATIONS_EN[msg]) {
+    return SERVER_ERROR_EXACT_TRANSLATIONS_EN[msg];
+  }
+  if (msg === 'Request timed out' || msg === 'Gemini request timed out' || msg === 'Gemini chat timed out') {
+    return tServer(norm, 'geminiBusy');
+  }
+  const imgFormatMatch = msg.match(/^فرمت تصویر شماره (\d+) معتبر نیست/);
+  if (imgFormatMatch) {
+    return `Screenshot #${imgFormatMatch[1]} has an invalid format. Please upload PNG, JPG, or WebP.`;
+  }
+  const imgSizeMatch = msg.match(/^حجم تصویر شماره (\d+) بیش از ۸ مگابایت است\.$/);
+  if (imgSizeMatch) {
+    return `Screenshot #${imgSizeMatch[1]} exceeds the 8 MB limit.`;
+  }
+  return msg;
+}
+
 function createError(message, status = 400) {
   const err = new Error(message);
   err.status = status;
   return err;
 }
 
-function requireAdmin(pin) {
+function requireAdmin(pin, locale = 'fa') {
   if (!pin || String(pin) !== ADMIN_PIN) {
-    throw createError('کد ادمین صحیح نیست.', 401);
+    throw createError(tServer(locale, 'invalidAdminPin'), 401);
   }
 }
 
@@ -655,19 +1001,24 @@ function sanitizePersonalSummaryPayload(raw) {
 }
 
 const GOAL_METRICS_CATALOG = {
-  adr: { label: 'میانگین آسیب هر راند (ADR)', unit: '', direction: 'higher', tol: 6 },
-  kd: { label: 'نسبت K/D', unit: '', direction: 'higher', tol: 0.12 },
-  hs_pct: { label: 'درصد هدشات (HS%)', unit: '%', direction: 'higher', tol: 5 },
-  opening_win_pct: { label: 'درصد برد اپنینگ', unit: '%', direction: 'higher', tol: 6 },
-  untraded_death_pct: { label: 'درصد مرگ بدون ترید', unit: '%', direction: 'lower', tol: 5 },
-  early_death_pct: { label: 'مرگ زودهنگام زیر ۲۰ ثانیه (%)', unit: '%', direction: 'lower', tol: 5 },
-  utility_damage_per_round: { label: 'دمیج یوتیلیتی هر راند', unit: '', direction: 'higher', tol: 1.5 },
-  friendly_blind_pct: { label: 'درصد فلش روی هم‌تیمی', unit: '%', direction: 'lower', tol: 5 },
-  unused_utility_per_death: { label: 'نارنجکِ مانده هنگام مرگ', unit: '', direction: 'lower', tol: 0.25 },
-  clutch_win_pct: { label: 'درصد برد کلاچ', unit: '%', direction: 'higher', tol: 8 },
-  ef_per_game: { label: 'انمی فلش در بازی (EF)', unit: '', direction: 'higher', tol: 1 },
-  custom: { label: 'هدف سفارشی', unit: '', direction: 'higher', tol: 0 },
+  adr: { label: 'میانگین آسیب هر راند (ADR)', labelEn: 'Average Damage per Round (ADR)', unit: '', direction: 'higher', tol: 6 },
+  kd: { label: 'نسبت K/D', labelEn: 'K/D Ratio', unit: '', direction: 'higher', tol: 0.12 },
+  hs_pct: { label: 'درصد هدشات (HS%)', labelEn: 'Headshot Percentage (HS%)', unit: '%', direction: 'higher', tol: 5 },
+  opening_win_pct: { label: 'درصد برد اپنینگ', labelEn: 'Opening Duel Win %', unit: '%', direction: 'higher', tol: 6 },
+  untraded_death_pct: { label: 'درصد مرگ بدون ترید', labelEn: 'Untraded Death %', unit: '%', direction: 'lower', tol: 5 },
+  early_death_pct: { label: 'مرگ زودهنگام زیر ۲۰ ثانیه (%)', labelEn: 'Early Death Under 20s (%)', unit: '%', direction: 'lower', tol: 5 },
+  utility_damage_per_round: { label: 'دمیج یوتیلیتی هر راند', labelEn: 'Utility Damage per Round', unit: '', direction: 'higher', tol: 1.5 },
+  friendly_blind_pct: { label: 'درصد فلش روی هم‌تیمی', labelEn: 'Friendly Blind %', unit: '%', direction: 'lower', tol: 5 },
+  unused_utility_per_death: { label: 'نارنجکِ مانده هنگام مرگ', labelEn: 'Unused Utility per Death', unit: '', direction: 'lower', tol: 0.25 },
+  clutch_win_pct: { label: 'درصد برد کلاچ', labelEn: 'Clutch Win %', unit: '%', direction: 'higher', tol: 8 },
+  ef_per_game: { label: 'انمی فلش در بازی (EF)', labelEn: 'Enemies Flashed per Match (EF)', unit: '', direction: 'higher', tol: 1 },
+  custom: { label: 'هدف سفارشی', labelEn: 'Custom Goal', unit: '', direction: 'higher', tol: 0 },
 };
+
+function getGoalMetricLabel(metricKey, locale = 'fa') {
+  const meta = GOAL_METRICS_CATALOG[metricKey] || GOAL_METRICS_CATALOG.custom;
+  return normalizeServerLocale(locale) === 'en' ? (meta.labelEn || meta.label) : meta.label;
+}
 
 function formatGoalValueForReason(val, unit = '') {
   if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
@@ -684,7 +1035,7 @@ function sanitizeGoalNumber(val) {
   return Math.round(clamped * 100) / 100;
 }
 
-function sanitizeNextMatchGoalPayload(raw, playerId = '') {
+function sanitizeNextMatchGoalPayload(raw, playerId = '', locale = 'fa') {
   if (!raw || typeof raw !== 'object') return null;
   const text = clean(raw.text || raw.title || '', 180);
   if (!text) return null;
@@ -721,7 +1072,7 @@ function sanitizeNextMatchGoalPayload(raw, playerId = '') {
     playerId: clean(playerId || raw.playerId, 80),
     text,
     metricKey,
-    metricLabel: clean(raw.metricLabel, 80) || meta.label,
+    metricLabel: clean(raw.metricLabel, 80) || getGoalMetricLabel(metricKey, locale),
     unit: meta.unit,
     direction: meta.direction,
     baselineValue: sanitizeGoalNumber(raw.baselineValue),
@@ -880,6 +1231,7 @@ function evaluateSingleGoalAgainstMatch({
   playerStatRow = null,
   playerCoachingMetrics = null,
   matchSource = 'group',
+  locale = 'fa',
 }) {
   if (!goal || !goal.text) return { evaluated: false, skipReason: 'no_active_goal' };
   const mk = String(goal.metricKey || 'custom').trim().toLowerCase();
@@ -914,7 +1266,6 @@ function evaluateSingleGoalAgainstMatch({
   const meta = GOAL_METRICS_CATALOG[mk];
   const tol = Number(meta.tol || 0);
   const isHigherBetter = meta.direction !== 'lower';
-  const refVal = target !== null ? target : baseline;
   let status = 'retry';
 
   if (target !== null) {
@@ -940,24 +1291,42 @@ function evaluateSingleGoalAgainstMatch({
   }
 
   const cleanMap = clean(mapLabel, 40);
-  const ctxPrefix = cleanMap ? `در بازی ${cleanMap}` : 'در بازی جدید';
+  const isEn = normalizeServerLocale(locale) === 'en';
   const actualTxt = formatGoalValueForReason(actual, meta.unit);
   const targetTxt = target !== null ? formatGoalValueForReason(target, meta.unit) : '';
   const baseTxt = baseline !== null ? formatGoalValueForReason(baseline, meta.unit) : '';
 
   let reason = '';
-  if (status === 'achieved') {
-    reason = target !== null
-      ? `${ctxPrefix} به ${actualTxt} رسیدید و به هدف (${targetTxt}) دست یافتید.`
-      : `${ctxPrefix} مقدار به ${actualTxt} رسید و نسبت به مبنای قبلی (${baseTxt}) بهبود یافت.`;
-  } else if (status === 'close') {
-    reason = target !== null
-      ? `${ctxPrefix} مقدار ${actualTxt} ثبت شد که بسیار نزدیک به هدف ${targetTxt} بود.`
-      : `${ctxPrefix} مقدار ${actualTxt} ثبت شد که بسیار نزدیک به مبنای ${baseTxt} بود.`;
+  if (isEn) {
+    const ctxEn = cleanMap ? `On ${cleanMap}` : 'In your latest match';
+    if (status === 'achieved') {
+      reason = target !== null
+        ? `${ctxEn}, you hit ${actualTxt} and achieved your target (${targetTxt}).`
+        : `${ctxEn}, you reached ${actualTxt} and improved over your baseline (${baseTxt}).`;
+    } else if (status === 'close') {
+      reason = target !== null
+        ? `${ctxEn}, you recorded ${actualTxt}, very close to your target (${targetTxt}).`
+        : `${ctxEn}, you recorded ${actualTxt}, very close to your baseline (${baseTxt}).`;
+    } else {
+      reason = target !== null
+        ? `${ctxEn}, you recorded ${actualTxt} (target: ${targetTxt}).`
+        : `${ctxEn}, you recorded ${actualTxt} (previous baseline: ${baseTxt}).`;
+    }
   } else {
-    reason = target !== null
-      ? `${ctxPrefix} مقدار ${actualTxt} ثبت شد (هدف تعیین‌شده: ${targetTxt}).`
-      : `${ctxPrefix} مقدار ${actualTxt} ثبت شد (مبنای قبلی: ${baseTxt}).`;
+    const ctxPrefix = cleanMap ? `در بازی ${cleanMap}` : 'در بازی جدید';
+    if (status === 'achieved') {
+      reason = target !== null
+        ? `${ctxPrefix} به ${actualTxt} رسیدید و به هدف (${targetTxt}) دست یافتید.`
+        : `${ctxPrefix} مقدار به ${actualTxt} رسید و نسبت به مبنای قبلی (${baseTxt}) بهبود یافت.`;
+    } else if (status === 'close') {
+      reason = target !== null
+        ? `${ctxPrefix} مقدار ${actualTxt} ثبت شد که بسیار نزدیک به هدف ${targetTxt} بود.`
+        : `${ctxPrefix} مقدار ${actualTxt} ثبت شد که بسیار نزدیک به مبنای ${baseTxt} بود.`;
+    } else {
+      reason = target !== null
+        ? `${ctxPrefix} مقدار ${actualTxt} ثبت شد (هدف تعیین‌شده: ${targetTxt}).`
+        : `${ctxPrefix} مقدار ${actualTxt} ثبت شد (مبنای قبلی: ${baseTxt}).`;
+    }
   }
 
   return {
