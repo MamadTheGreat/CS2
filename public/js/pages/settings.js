@@ -771,8 +771,10 @@ export async function mount(container, { router } = {}) {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
   };
 
+  let hydratedAuth = false;
   const hydrateAsyncData = async () => {
     if (!isAuthenticated()) return;
+    hydratedAuth = true;
     try {
       await refreshQuotaAndByok();
       const byokRes = await rpc('playerByokGet');
@@ -1236,7 +1238,12 @@ export async function mount(container, { router } = {}) {
   container.addEventListener('change', onChange);
   container.addEventListener('submit', onSubmit);
 
-  const unsubState = subscribe(() => render(), ['session', 'quota', 'byok']);
+  const unsubState = subscribe(() => {
+    if (!hydratedAuth && isAuthenticated()) {
+      void hydrateAsyncData();
+    }
+    render();
+  }, ['session', 'quota', 'byok']);
   const unsubDrive = subscribeDriveState(() => render());
 
   render();

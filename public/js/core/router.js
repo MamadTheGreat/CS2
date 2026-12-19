@@ -1,6 +1,7 @@
 /* CS2 Coach Workspace SPA Router (v2.0)
  * History API + Lazy ES Module loader preserving in-memory state (Drive tokens & chat).
  */
+import { restoreSession } from './auth.js';
 import { esc, getLocale, renderEmptyState, renderSkeleton, syncDocumentLocale, t, toast } from './ui.js';
 
 export const ROUTES = [
@@ -394,12 +395,26 @@ export function createRouter({
 
     if (mountFn) {
       try {
-        const viewHandle = await mountFn(ctx);
+        const isContainerFirstMount =
+          resolved.route.modulePath === '/js/pages/settings.js' ||
+          resolved.route.modulePath.startsWith('/js/lobby/');
+        const rawHandle = isContainerFirstMount
+          ? await mountFn(target, {
+              ...ctx,
+              route: {
+                ...ctx.route,
+                params: ctx.params,
+                query: ctx.query,
+              },
+            })
+          : await mountFn(ctx);
+        const viewHandle =
+          typeof rawHandle === 'function' ? { unmount: rawHandle } : rawHandle || null;
         if (seq !== navSeq) {
           if (viewHandle && typeof viewHandle.unmount === 'function') viewHandle.unmount();
           return resolved;
         }
-        currentView = viewHandle || null;
+        currentView = viewHandle;
       } catch (err) {
         if (seq !== navSeq) return resolved;
         toast(err?.message || 'Failed to render route', 'danger');
@@ -527,6 +542,7 @@ function bootstrapBrowserWorkspace() {
   });
 
   const initialPath = `${window.location?.pathname || '/dashboard'}${window.location?.search || ''}`;
+  void restoreSession().catch(() => {});
   void router.navigate(initialPath, { replace: true, push: false });
 }
 

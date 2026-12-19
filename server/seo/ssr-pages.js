@@ -61,14 +61,13 @@ export function injectHeadSeo(html, { meta, jsonLdScript = '', setHtmlLangDir = 
   return out;
 }
 
-export function resolveTemplateFile(rootDir, publicRelPath, fallbackRootRelPath = 'Index.html') {
+export function resolveTemplateFile(rootDir, publicRelPath) {
   const publicDir = path.resolve(rootDir, 'public');
   const candidate = path.resolve(publicDir, publicRelPath);
   if (candidate.startsWith(publicDir + path.sep) && fs.existsSync(candidate)) {
     return { filePath: candidate, isDedicatedTemplate: true };
   }
-  const fallback = path.resolve(rootDir, fallbackRootRelPath);
-  return { filePath: fallback, isDedicatedTemplate: false };
+  throw new Error(`Missing public HTML template: ${publicRelPath}`);
 }
 
 export function renderPublicSeoHtml({

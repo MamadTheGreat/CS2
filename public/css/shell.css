@@ -700,7 +700,7 @@ html[dir='rtl'] {
 /* --- Toast Stack --- */
 .toast-stack {
   position: fixed;
-  inset-block-end: var(--sp-5);
+  inset-block-end: calc(var(--sp-5) + 64px);
   inset-inline-end: var(--sp-5);
   z-index: var(--z-toast);
   display: flex;
@@ -900,7 +900,7 @@ html[dir='rtl'] {
   }
 
   body.has-mob-nav .toast-stack {
-    inset-block-end: calc(var(--mob-bar-h) + var(--sp-3) + env(safe-area-inset-bottom, 0px));
+    inset-block-end: calc(var(--mob-bar-h) + var(--sp-3) + 64px + env(safe-area-inset-bottom, 0px));
   }
 
   .quota-indicator {

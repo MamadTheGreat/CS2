@@ -1,33 +1,68 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v28';
+const CACHE_NAME = 'cs2-lobby-pwa-v29';
 const CORE_ASSETS = [
   '/',
+  '/fa',
+  '/about',
+  '/privacy',
   '/manifest.webmanifest',
   '/i18n/i18n.js',
   '/radar-map.js',
   '/personal-map-advice.js',
   '/firebase-client.js',
   '/sample/mirage-sample.json',
-  '/privacy',
-  '/about',
+  '/css/tokens.css',
+  '/css/base.css',
+  '/css/shell.css',
+  '/css/landing.css',
+  '/js/landing.js',
+  '/js/core/api.js',
+  '/js/core/auth.js',
+  '/js/core/drive.js',
+  '/js/core/router.js',
+  '/js/core/state.js',
+  '/js/core/ui.js',
+  '/js/components/header.js',
+  '/js/components/goal-card.js',
+  '/js/components/quota-bar.js',
+  '/js/components/onboarding-modal.js',
+  '/js/components/chat-widget.js',
+  '/assets/seo/brand-logo-128.webp',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
   '/favicon.ico',
-  '/assets/aistudio/web_logo_3d148028.webp',
 ];
+
+const PUBLIC_NAV_ROUTES = new Set([
+  '/',
+  '/fa',
+  '/cs2-demo-analyzer',
+  '/fa/cs2-demo-analyzer',
+  '/cs2-radar-heatmap',
+  '/fa/cs2-radar-heatmap',
+  '/cs2-rank-benchmarks',
+  '/fa/cs2-rank-benchmarks',
+  '/about',
+  '/fa/about',
+  '/privacy',
+  '/fa/privacy',
+  '/sample',
+]);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(CORE_ASSETS.map((url) => cache.add(url)))
-    ).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(CORE_ASSETS.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys()
+    caches
+      .keys()
       .then((keys) =>
         Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
       )
@@ -42,24 +77,54 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return;
+  if (url.pathname.startsWith('/js/admin/') || url.pathname === '/css/pages/admin.css') return;
+  if (url.pathname === '/sw.js') return;
 
   if (request.mode === 'navigate') {
-    const cacheTarget = (url.pathname === '/privacy' || url.pathname === '/about') ? url.pathname : '/';
+    const isPublicRoute = PUBLIC_NAV_ROUTES.has(url.pathname);
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (isPublicRoute && response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname, copy)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(() => caches.match(isPublicRoute ? url.pathname : '/'))
+    );
+    return;
+  }
+
+  // Network-first for modular JS/CSS so deployments apply immediately while keeping offline fallback.
+  if (
+    url.pathname.startsWith('/css/') ||
+    url.pathname.startsWith('/js/') ||
+    url.pathname === '/radar-map.js' ||
+    url.pathname === '/personal-map-advice.js' ||
+    url.pathname === '/firebase-client.js'
+  ) {
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(cacheTarget, copy)).catch(() => {});
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
           }
           return response;
         })
-        .catch(() => caches.match(cacheTarget))
+        .catch(() => caches.match(request))
     );
     return;
   }
 
-  if (/\.(?:png|jpg|jpeg|webp|ico|webmanifest|svg)$/i.test(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/i18n/')) {
+  // Stale-while-revalidate for static images, icons, manifest, SEO assets, and i18n bundles.
+  if (
+    /\.(?:png|jpg|jpeg|webp|ico|webmanifest|svg)$/i.test(url.pathname) ||
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/i18n/')
+  ) {
     event.respondWith(
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)

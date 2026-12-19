@@ -1034,7 +1034,7 @@
           <circle cx="${x}" cy="${y}" r="${radius.toFixed(1)}" fill="rgba(220,38,38,0.84)" stroke="#160708" stroke-width="2.4"></circle>
           <line x1="${(x - arm).toFixed(1)}" y1="${(y - arm).toFixed(1)}" x2="${(x + arm).toFixed(1)}" y2="${(y + arm).toFixed(1)}" stroke="#fff5f5" stroke-width="2.6" stroke-linecap="round"></line>
           <line x1="${(x + arm).toFixed(1)}" y1="${(y - arm).toFixed(1)}" x2="${(x - arm).toFixed(1)}" y2="${(y + arm).toFixed(1)}" stroke="#fff5f5" stroke-width="2.6" stroke-linecap="round"></line>
-          ${w > 1 ? `<text x="${(x + radius + 3).toFixed(1)}" y="${(y - radius + 4).toFixed(1)}" font-size="11" font-weight="900" fill="#ffb4b8">${w}</text>` : ''}
+          ${w > 1 ? `<text x="${(x + radius + 3).toFixed(1)}" y="${(y - radius + 4).toFixed(1)}" font-size="11" font-weight="900" fill="#ffb4b8" stroke="#090d11" stroke-width="3" paint-order="stroke">${w}</text>` : ''}
         </g>`;
       }
       if (type === 'bomb_plants') {

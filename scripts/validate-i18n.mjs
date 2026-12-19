@@ -11,7 +11,7 @@
  *   2. Zero empty-string translations across active locales.
  *   3. Placeholder ({var}) consistency between fa and en.
  *   4. Zero leaked Persian/Arabic script characters in en (excluding lang.* labels).
- *   5. Every literal t('...') / CS2I18n.t('...') call in Index.html exists in fa & en.
+ *   5. Every literal t('...') / CS2I18n.t('...') call in public HTML and JS files exists in fa & en.
  *   6. Server SERVER_LOCALE_REGISTRY parity (fa <-> en) and placeholder consistency.
  *   7. Optional external third-language pack check when --file=<path> is passed.
  */
@@ -26,8 +26,24 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
 const I18N_PATH = path.join(ROOT, 'public', 'i18n', 'i18n.js');
-const INDEX_PATH = path.join(ROOT, 'Index.html');
+const PUBLIC_DIR = path.join(ROOT, 'public');
 const SERVER_PATH = path.join(ROOT, 'server', 'locales', 'registry.js');
+
+function collectClientSourceFiles(dir) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (path.basename(full) === 'i18n' || path.basename(full) === 'assets') continue;
+      out.push(...collectClientSourceFiles(full));
+    } else if (entry.isFile() && /\.(?:html|js|mjs)$/.test(entry.name)) {
+      if (entry.name === 'sw.js') continue;
+      out.push(full);
+    }
+  }
+  return out;
+}
 
 const PERSIAN_RE = /[\u0600-\u06FF]/;
 const PLACEHOLDER_RE = /\{([a-zA-Z0-9_.-]+)\}/g;
@@ -162,18 +178,22 @@ function main() {
     errors.push(`Persian script found in "en" (${persianInEn.length}): ${persianInEn.slice(0, 15).join(', ')}`);
   }
 
-  // 5. Literal t() calls in Index.html
-  const html = fs.readFileSync(INDEX_PATH, 'utf8');
-  const usedKeys = new Set(
-    [...html.matchAll(/\bt\(\s*['"]([a-zA-Z0-9_.-]+)['"]/g)].map((m) => m[1])
-  );
+  // 5. Literal t() calls across public/*.html and public/js/**/*.js
+  const clientFiles = collectClientSourceFiles(PUBLIC_DIR);
+  const usedKeys = new Set();
+  for (const file of clientFiles) {
+    const src = fs.readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/\bt\(\s*['"]([a-zA-Z0-9_.-]+)['"]/g)) {
+      usedKeys.add(m[1]);
+    }
+  }
   const htmlMissingFa = [...usedKeys].filter((k) => !api.hasKey(k, 'fa'));
   const htmlMissingEn = [...usedKeys].filter((k) => !api.hasKey(k, 'en'));
   if (htmlMissingFa.length) {
-    errors.push(`Index.html t() keys missing in "fa" (${htmlMissingFa.length}): ${htmlMissingFa.slice(0, 15).join(', ')}`);
+    errors.push(`Client t() keys missing in "fa" (${htmlMissingFa.length}): ${htmlMissingFa.slice(0, 15).join(', ')}`);
   }
   if (htmlMissingEn.length) {
-    errors.push(`Index.html t() keys missing in "en" (${htmlMissingEn.length}): ${htmlMissingEn.slice(0, 15).join(', ')}`);
+    errors.push(`Client t() keys missing in "en" (${htmlMissingEn.length}): ${htmlMissingEn.slice(0, 15).join(', ')}`);
   }
 
   // 6. Namespace breakdown

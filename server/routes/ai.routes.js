@@ -1,0 +1,1618 @@
+import {
+  resolveRequestLocale,
+  getServerLocaleMeta,
+  tServer,
+  localizeServerMessage,
+} from '../locales/registry.js';
+import { createError } from '../middleware/security-headers.js';
+import { checkAiRateLimit } from '../middleware/rate-limit.js';
+import {
+  resolveUserQuotaKey,
+  getUserQuotaSnapshot,
+  checkAndConsumeUserQuota,
+  refundUserQuota,
+} from '../services/quota.js';
+import {
+  redactApiKeySecrets,
+  getUserByokMeta,
+  recordUserByokError,
+  resolveUserByokForKey,
+  mapByokUpstreamError,
+  attachByokRecoveryMeta,
+} from '../services/byok.js';
+import {
+  normMatchToken,
+  getDemoArchivesList,
+  resolveDemoArchiveByFolder,
+} from '../services/demo-pipeline.js';
+import {
+  computeDossierCoachingInsights,
+  queryMatchDossierSection,
+  queryRawArchiveSection,
+  extractDemoTacticalSummaryForPlayer,
+  resolvePersonalMetricsFromInsights,
+  extractPersonalDemoTacticalSummary,
+} from '../services/demo-insights.js';
+import {
+  clean,
+  num,
+  safeJson,
+  getServiceAccessToken,
+  downloadDriveJsonFile,
+  isValidDriveFileId,
+  downloadPersonalDriveJsonFile,
+  loadCurrentAppData,
+} from '../services/sheets-store.js';
+import { computeRankBenchmarkComparison } from '../services/rank-engine.js';
+import { personalMapAdviceEngine } from '../services/map-advice.js';
+import {
+  getGeminiClient,
+  withTimeout,
+  isRetryableGeminiError,
+  mapGeminiError,
+  extractInteractionText,
+} from '../services/gemini.js';
+import {
+  sanitizePlayerCalibrationContext,
+  buildCalibrationPromptLine,
+  sanitizeRadarFocusInput,
+  buildRadarFocusPromptInstruction,
+  normalizeResponseStyle,
+  buildResponseStyleInstruction,
+  buildAdaptiveChatPolicyInstructions,
+  normalizeResponseShape,
+  buildChatAvailableDataFlags,
+  sanitizeAndValidateFollowUps,
+  buildProactiveChatOpener,
+  sanitizePersonalMatchesInput,
+  computeMultiMatchTrends,
+  compareGroupVsPersonalProfiles,
+  buildPersonalDemoArchivesList,
+  computePersonalTacticalProfile,
+  matchMatchesScope,
+  computePlayerTacticalProfile,
+  buildChatbotSiteContext,
+} from '../services/ai-context.js';
+
+export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }) {
+  app.post('/api/ai/player-analysis', async (req, res, next) => {
+    try {
+      const locale = resolveRequestLocale(req);
+      const localeMeta = getServerLocaleMeta(locale);
+      const auth = await requirePlayerAuth(req);
+      if (auth.mustChangePassword) {
+        throw createError(tServer(locale, 'mustChangePassword'), 403);
+      }
+      checkAiRateLimit(req, locale);
+      const payload = req.body || {};
+      const playerId = clean(payload.playerId, 80);
+      const categoryId = clean(payload.categoryId, 80);
+      const mapId = clean(payload.mapId, 80);
+      const rawDataSource = clean(payload.dataSource || 'group', 16).toLowerCase();
+      let dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+      if (auth.role === 'public_user' || !auth.isLobbyMember) {
+        if (String(playerId) !== String(auth.player.id)) {
+          throw createError(tServer(locale, 'personalAnalysisOwnOnly'), 403);
+        }
+        dataSource = 'personal';
+      }
+      const coachingMode = dataSource === 'personal' ? 'solo_pro' : dataSource === 'both' ? 'dual_compare' : 'lobby_5v5';
+      const responseStyle = normalizeResponseStyle(payload.responseStyle);
+      const force = Boolean(payload.force);
+      if (!playerId) throw createError(tServer(locale, 'playerIdRequired'), 400);
+
+      if (dataSource !== 'group' && String(playerId) !== String(auth.player.id)) {
+        throw createError(tServer(locale, 'personalAnalysisOwnOnly'), 403);
+      }
+
+      const personalMatchesAll = dataSource !== 'group' ? sanitizePersonalMatchesInput(payload.personalMatches) : [];
+      const personalDriveToken = dataSource !== 'group' && typeof payload.personalDriveToken === 'string'
+        ? payload.personalDriveToken.trim().slice(0, 2048)
+        : '';
+      const playerCalibration = sanitizePlayerCalibrationContext(payload.playerCalibration);
+
+      const cacheKey = dataSource === 'group' && !playerCalibration ? `analysis:v5:${playerId}:${categoryId}:${mapId}:group:${responseStyle}:${locale}` : '';
+      const qKeyAnalysis = resolveUserQuotaKey(auth);
+      const useSiteQuotaOnce = Boolean(payload.useSiteQuotaOnce);
+      const userByokAnalysis = useSiteQuotaOnce
+        ? { active: false, apiKey: '', maskedKey: '' }
+        : resolveUserByokForKey(qKeyAnalysis);
+      if (cacheKey && !force && aiCache.has(cacheKey)) {
+        return res.json({ ...aiCache.get(cacheKey), cached: true, quota: getUserQuotaSnapshot({ uid: qKeyAnalysis, byokActive: useSiteQuotaOnce ? getUserByokMeta(qKeyAnalysis).enabled : userByokAnalysis.active }) });
+      }
+
+      if (cacheKey && !force && aiInFlight.has(cacheKey)) {
+        const sharedResult = await aiInFlight.get(cacheKey);
+        return res.json({ ...sharedResult, cached: true, quota: getUserQuotaSnapshot({ uid: qKeyAnalysis, byokActive: useSiteQuotaOnce ? getUserByokMeta(qKeyAnalysis).enabled : userByokAnalysis.active }) });
+      }
+
+      const analysisQuotaRes = checkAndConsumeUserQuota({
+        uid: qKeyAnalysis,
+        kind: 'aiAnalyses',
+        byokActive: userByokAnalysis.active,
+        ignoreSavedByok: useSiteQuotaOnce,
+        locale,
+      });
+
+      const workPromise = (async () => {
+        const data = auth.data || (await loadCurrentAppData());
+        const targetPlayer = (data.players || []).find((p) => String(p.id) === String(playerId)) || (String(playerId) === String(auth.player.id) ? auth.player : null);
+        if (!targetPlayer) throw createError(tServer(locale, 'playerNotFound'), 404);
+
+        const mapObj = mapId ? (data.maps || []).find((m) => String(m.id) === String(mapId)) : null;
+        const mapFilterName = mapObj?.name || clean(req.body?.mapName, 40) || (dataSource === 'personal' && mapId ? clean(mapId, 40) : '');
+
+        let groupProfile = null;
+        let groupDemoSummary = null;
+        let teammatesContext = [];
+
+        if (dataSource === 'group' || dataSource === 'both') {
+          try {
+            groupProfile = computePlayerTacticalProfile(data, playerId, categoryId, mapId, locale);
+          } catch (err) {
+            if (dataSource === 'group') throw err;
+          }
+          if (groupProfile) {
+            const scopedMatches = (data.matches || []).filter((m) => matchMatchesScope(m, categoryId, mapId, data.maps));
+            groupDemoSummary = await extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches, locale);
+
+            const teammateMap = new Map();
+            scopedMatches.forEach((m) => {
+              const myRow = (m.stats || []).find((s) => String(s?.playerId) === String(playerId));
+              const myMatchTeam = myRow?.teamId || targetPlayer?.teamId || '';
+              (m.stats || []).forEach((s) => {
+                if (!s?.playerId || String(s.playerId) === String(playerId)) return;
+                if (myMatchTeam && String(s.teamId) !== String(myMatchTeam)) return;
+                const pid = String(s.playerId);
+                const cur = teammateMap.get(pid) || {
+                  name: clean((data.players || []).find((p) => String(p.id) === pid)?.name || pid, 40),
+                  gamesTogether: 0,
+                  k: 0,
+                  d: 0,
+                  a: 0,
+                  adrSum: 0,
+                  ef: 0,
+                  ud: 0,
+                };
+                cur.gamesTogether += 1;
+                cur.k += num(s.kills);
+                cur.d += num(s.deaths);
+                cur.a += num(s.assists);
+                cur.adrSum += num(s.adr);
+                cur.ef += num(s.ef);
+                cur.ud += num(s.ud);
+                teammateMap.set(pid, cur);
+              });
+            });
+            teammatesContext = Array.from(teammateMap.values())
+              .sort((a, b) => b.gamesTogether - a.gamesTogether)
+              .slice(0, 6)
+              .map((tm) => ({
+                name: tm.name,
+                gamesTogether: tm.gamesTogether,
+                kd: Math.round((tm.d ? tm.k / tm.d : tm.k) * 100) / 100,
+                adrAvg: tm.gamesTogether ? Math.round((tm.adrSum / tm.gamesTogether) * 10) / 10 : 0,
+                efPerGame: tm.gamesTogether ? Math.round((tm.ef / tm.gamesTogether) * 10) / 10 : 0,
+                udPerGame: tm.gamesTogether ? Math.round((tm.ud / tm.gamesTogether) * 10) / 10 : 0,
+              }));
+          }
+        }
+
+        let personalProfile = null;
+        let personalDemoSummary = null;
+        if (dataSource === 'personal' || dataSource === 'both') {
+          personalProfile = computePersonalTacticalProfile(targetPlayer, personalMatchesAll, mapFilterName, locale);
+          if (!personalProfile && dataSource === 'personal') {
+            throw createError(tServer(locale, 'noPersonalMatchesFound'), 400);
+          }
+          if (personalProfile && personalDriveToken) {
+            const mapNorm = normMatchToken(mapFilterName);
+            const scopedPersonal = personalMatchesAll.filter((m) => !mapNorm || normMatchToken(m.mapName) === mapNorm);
+            const reqLocalCache = new Map(); // Request-scoped only; never shared across users
+            personalDemoSummary = await extractPersonalDemoTacticalSummary(targetPlayer, scopedPersonal, personalDriveToken, reqLocalCache, locale);
+          }
+        }
+
+        if (!groupProfile && !personalProfile) {
+          throw createError(tServer(locale, 'minOneMatchRequired'), 400);
+        }
+
+        const groupDemoClean = groupDemoSummary ? { ...groupDemoSummary } : null;
+        const groupDemoTrendRecords = groupDemoClean?.demoTrendRecords || [];
+        if (groupDemoClean) delete groupDemoClean.demoTrendRecords;
+
+        const personalDemoClean = personalDemoSummary ? { ...personalDemoSummary } : null;
+        const personalDemoTrendRecords = personalDemoClean?.demoTrendRecords || [];
+        if (personalDemoClean) delete personalDemoClean.demoTrendRecords;
+
+        const groupTrendsFinal = groupProfile
+          ? (groupDemoTrendRecords.length
+              ? computeMultiMatchTrends(groupProfile._allGamesForTrends || groupProfile.recentGames || [], {
+                  sourceLabel: 'group',
+                  windowSize: 5,
+                  minPerWindow: 3,
+                  demoRecords: groupDemoTrendRecords,
+                  locale,
+                })
+              : groupProfile.trends)
+          : null;
+
+        const personalTrendsFinal = personalProfile
+          ? (personalDemoTrendRecords.length
+              ? computeMultiMatchTrends(
+                  personalMatchesAll
+                    .filter((m) => !normMatchToken(mapFilterName) || normMatchToken(m.mapName) === normMatchToken(mapFilterName))
+                    .map((m) => ({
+                      date: m.date,
+                      won: m.result === 'W' ? true : (m.result === 'L' ? false : null),
+                      kills: num(m.stats?.kills),
+                      deaths: num(m.stats?.deaths),
+                      hsPct: num(m.stats?.hs),
+                      adr: num(m.stats?.adr),
+                      ef: num(m.stats?.ef),
+                      ud: num(m.stats?.ud),
+                    })),
+                  {
+                    sourceLabel: 'personal',
+                    windowSize: 5,
+                    minPerWindow: 3,
+                    demoRecords: personalDemoTrendRecords,
+                    locale,
+                  },
+                )
+              : personalProfile.trends)
+          : null;
+
+        const dualSourceComparison = (dataSource === 'both' && groupProfile && personalProfile)
+          ? compareGroupVsPersonalProfiles(
+              {
+                statsSummary: groupProfile.statsSummary,
+                mapBreakdown: groupProfile.mapBreakdown,
+                trends: groupTrendsFinal,
+                demoSummary: groupDemoClean,
+              },
+              {
+                statsSummary: personalProfile.statsSummary,
+                mapBreakdown: personalProfile.mapBreakdown,
+                trends: personalTrendsFinal,
+                demoSummary: personalDemoClean,
+              },
+              locale,
+            )
+          : null;
+
+        const scopedPersonalMatchesForBench = (dataSource === 'personal' || dataSource === 'both')
+          ? personalMatchesAll.filter((m) => !normMatchToken(mapFilterName) || normMatchToken(m.mapName) === normMatchToken(mapFilterName))
+          : [];
+        const personalRankBenchmark = personalProfile
+          ? computeRankBenchmarkComparison({
+              calibration: playerCalibration,
+              personalMatches: scopedPersonalMatchesForBench,
+              statsSummary: personalProfile.statsSummary,
+              demoSummary: personalDemoClean,
+              locale,
+            })
+          : null;
+
+        const personalMapAdvice = personalProfile
+          ? personalMapAdviceEngine.computePersonalMapPickBanAdvice({
+              matches: personalMatchesAll,
+              mode: 'all',
+              calibration: playerCalibration,
+              precomputedSideSplitsByMap: personalDemoClean?.sideSplitsByMap || null,
+              playerIdentity: { name: targetPlayer.name || '', steamId: targetPlayer.steamId || '' },
+              locale,
+            })
+          : null;
+
+        const compactProfile = {
+          dataSource,
+          player: {
+            id: String(targetPlayer.id),
+            name: clean(targetPlayer.name, 60),
+            defaultTeam: groupProfile?.player?.defaultTeam || '',
+          },
+          ...(groupProfile ? {
+            group5v5Profile: {
+              scopeLabel: groupProfile.scopeLabel,
+              statsSummary: groupProfile.statsSummary,
+              lobbyAverages: groupProfile.lobbyAverages,
+              trends: groupTrendsFinal,
+              mapBreakdown: (groupProfile.mapBreakdown || []).slice(0, 7),
+              recentGames: (groupProfile.recentGames || []).slice(-6),
+              teammatesContext,
+              ...(groupDemoClean ? { demoTacticalSummary: groupDemoClean } : {}),
+            },
+          } : {}),
+          ...(personalProfile ? {
+            personalSteamProfile: {
+              ...personalProfile,
+              trends: personalTrendsFinal,
+              mapBreakdown: (personalProfile.mapBreakdown || []).slice(0, 7),
+              recentGames: (personalProfile.recentGames || []).slice(-6),
+              ...(personalDemoClean ? { demoTacticalSummary: personalDemoClean } : {}),
+              ...(personalRankBenchmark ? { rankBenchmark: personalRankBenchmark } : {}),
+              ...(personalMapAdvice ? { mapPickBanAdvice: personalMapAdvice } : {}),
+            },
+          } : {}),
+          ...(dualSourceComparison ? { dualSourceComparison } : {}),
+          ...(playerCalibration ? { playerCalibration } : {}),
+        };
+
+        const isPersonalOnly = dataSource === 'personal';
+        const sourceRule = isPersonalOnly
+          ? [
+              'ACTIVE COACHING MODE = `solo_pro` (PERSONAL STEAM WORKSPACE ONLY — CS2 Data Google Drive).',
+              'Focus exclusively on `personalSteamProfile`:',
+              '  (a) `rankBenchmark` (compare player KPIs cleanly against `currentTierLabel` and `nextTierLabel`, citing exact signed deltas without inventing any `insufficient_data` metrics);',
+              '  (b) `mapPickBanAdvice` (use ranked map performance, `firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and sample confidence for Premier/FACEIT);',
+              '  (c) `demoTacticalSummary.radarHotspots` (`topDeathZones`, `topKillZones`, `topPlantZones` callouts) alongside `trends` and tactical metrics.',
+              'STRICT PRIVACY / COPY BOUNDARY: Never mention friendly 5v5 lobby entities, teams, or dual-source lobby comparisons.',
+            ].join('\n')
+          : dataSource === 'both'
+            ? 'ACTIVE DATA SOURCE = COMBINED DUAL-MODE (group5v5Profile + personalSteamProfile + dualSourceComparison). Compare how the player performs in 5v5 friendly lobby vs personal Steam/Premier/FACEIT matches using `dualSourceComparison` (`separate_sources_only: true`). Keep the two pools strictly labeled and NEVER sum their matches, win rates, or medals.'
+            : 'ACTIVE DATA SOURCE = GROUP 5v5 LOBBY ONLY. Focus strictly on group5v5Profile, lobbyAverages, teammatesContext, and group demoTacticalSummary.';
+
+        const ai = getGeminiClient(locale, userByokAnalysis.active ? userByokAnalysis.apiKey : '');
+        const outputLanguageName = localeMeta.languageName;
+        const personaInstruction = locale === 'fa'
+          ? (responseStyle === 'simple'
+              ? 'You are a clear, supportive CS2 Coach speaking natural, beginner-friendly Persian (فارسی ساده، روان و قابل‌فهم). No emojis.'
+              : 'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.')
+          : (responseStyle === 'simple'
+              ? `You are a clear, supportive CS2 Coach writing strictly in natural, beginner-friendly ${outputLanguageName}. No emojis.`
+              : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst writing strictly in formal, technical ${outputLanguageName}. No emojis.`);
+
+        const calibrationHint = buildCalibrationPromptLine(playerCalibration, locale);
+        const systemInstruction = [
+          personaInstruction,
+          `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing JSON text fields strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except standard CS2 technical terms and proper player/map names).`,
+          buildResponseStyleInstruction(responseStyle, locale),
+          sourceRule,
+          ...(calibrationHint ? [calibrationHint] : []),
+          'PRIORITY & GROUNDING RULES:',
+          isPersonalOnly
+            ? '1. Every single statistic, ratio, weapon, flash count, CT/T split, rank delta, map pick/ban win rate, round number, radar callout, and trend MUST come exclusively from `personalSteamProfile` in the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.'
+            : '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, callout, trend, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
+          isPersonalOnly
+            ? '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal `solo_pro` insight following priority: (a) rank benchmark gap/strength vs `currentTierLabel`/`nextTierLabel` or personal baseline shifts (`trends`, `side_splits`), (b) high-leverage demo/radar leaks (`radarHotspots.topDeathZones`, `5v4`, clutches, `early_deaths_under_20s`), (c) sample sufficiency and confidence (respect `insufficient_data` and `preliminarySample`).'
+            : '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal insight following priority: (a) noticeable anomaly/shift relative to the player baseline (`trends`, `side_splits`, `dualSourceComparison`), (b) high-leverage match impact (`5v4`, `anti_eco_loss`, clutches, `early_deaths_under_20s`, `turning_points`), (c) sample sufficiency and confidence (never judge traits from tiny samples).',
+          '3. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0).',
+          '4. Whenever `precomputedMetricsByDemo` is present, proactively inspect those stored metrics even if the player did not ask about a named statistic. Use only `eligible_for_coaching: true`, include the sample/denominator and limitation, and treat `limited` or low-confidence results as tentative. Keep each demo separate; do not merge its metrics into another match. Use round-dependent data only for a demo whose `roundDerivedMetricsReliable` is true.',
+          '5. When demoTacticalSummary or `trends` is present, choose only the strongest evidence relevant to the profile (`side_splits`, `tactical_metrics`, `utility_summary`, `weapon_stats`, `radarHotspots`, `economy_breakdown`, or multi-match `trends`). Do not mechanically enumerate every category; adapt item length to what the evidence actually supports.',
+          '6. Use `summary.event_counts.grenade_throws` and `utility_summary` ONLY when `coverage.grenade_throws.status` is `available` or `complete` (validating unique projectile deduplication); otherwise treat raw throw counts as unavailable unless unique projectile identity has been verified.',
+          '7. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, `rankBenchmark`, `mapPickBanAdvice`, `trends`, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
+          '8. Give actionable, concrete CS2 coaching solutions tied to the chosen evidence. Avoid unsupported benchmarks or exact position claims; give a specific practice action when the data supports one.',
+        ].join('\n');
+
+        const promptText = [
+          isPersonalOnly
+            ? `Analyze this CS2 player in solo_pro mode as an individual pro coach using ONLY the verified personal data below. Write all analysis fields strictly in ${outputLanguageName}.`
+            : `Analyze this CS2 player as a pro personal & team coach using ONLY the verified data below. Write all analysis fields strictly in ${outputLanguageName}.`,
+          `Verified Context JSON:\n${JSON.stringify(compactProfile)}`,
+        ].join('\n\n');
+
+        const roleExampleHint = locale === 'fa'
+          ? 'Main CS2 role + concise Persian label, e.g. Entry Fragger (تهاجمی خط مقدم)'
+          : `Main CS2 role + concise ${outputLanguageName} label, e.g. Entry Fragger (Primary Space Creator)`;
+
+        const responseSchema = {
+          type: 'object',
+          properties: {
+            primaryRole: { type: 'string', description: roleExampleHint },
+            secondaryRole: { type: 'string', description: `Secondary/backup CS2 role in ${outputLanguageName} for tactical flexibility` },
+            roleFitScore: { type: 'integer', description: 'Role fit percentage 55-99' },
+            playstyleTitle: { type: 'string', description: `Short 3-6 word ${outputLanguageName} tactical playstyle title` },
+            roleSummary: {
+              type: 'string',
+              description: isPersonalOnly
+                ? `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, rank tier positioning (currentTierLabel vs nextTierLabel), CT vs T contrast, and exact stats.`
+                : `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).`,
+            },
+            statisticalBenchmarks: {
+              type: 'array',
+              items: { type: 'string' },
+              description: isPersonalOnly
+                ? `4-5 precise numeric ${outputLanguageName} comparisons from rankBenchmark (against current & next rank targets), CT vs T split, and Opening/Trade/KAST/Utility.`
+                : `4-5 precise numeric ${outputLanguageName} comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).`,
+            },
+            strengths: {
+              type: 'array',
+              items: { type: 'string' },
+              description: `3-4 proven strengths in ${outputLanguageName} backed by exact match/demo numbers, rank benchmark leads, or radar kill zones.`,
+            },
+            improvements: {
+              type: 'array',
+              items: { type: 'string' },
+              description: `3-4 concrete tactical/mechanical/utility/positioning leaks in ${outputLanguageName} citing exact rank gaps or radar death hotspots.`,
+            },
+            drillPlan: {
+              type: 'array',
+              items: { type: 'string' },
+              description: `4-5 concrete CS2 drills and in-game tactical rules in ${outputLanguageName} directly solving the identified gaps and radar hotspots.`,
+            },
+            teamSynergyNote: {
+              type: 'string',
+              description: isPersonalOnly
+                ? `2-3 ${outputLanguageName} sentences on solo-queue/duo adaptation, trading habits, and utility timing for Premier/FACEIT matches.`
+                : `2-3 ${outputLanguageName} sentences on 5v5 team pairing (naming specific teammates if group data exists) or solo-queue/duo adaptation habits for personal Steam matches.`,
+            },
+            bestMapNote: {
+              type: 'string',
+              description: isPersonalOnly
+                ? `2-3 ${outputLanguageName} sentences analyzing mapPickBanAdvice (recommended first pick, priority ban, CT/T splits, and sample confidence).`
+                : `2-3 ${outputLanguageName} sentences analyzing mapBreakdown strengths, weak maps, and map pool / veto priority.`,
+            },
+            dataSourcesNote: {
+              type: 'string',
+              description: `1-2 ${outputLanguageName} sentences citing exact match/demo counts analyzed and explicitly noting unrecorded limitations (voice comms, crosshair POV).`,
+            },
+          },
+          required: [
+            'primaryRole',
+            'secondaryRole',
+            'roleFitScore',
+            'playstyleTitle',
+            'roleSummary',
+            'statisticalBenchmarks',
+            'strengths',
+            'improvements',
+            'drillPlan',
+            'teamSynergyNote',
+            'bestMapNote',
+            'dataSourcesNote',
+          ],
+        };
+
+        const attempts = [
+          { model: 'gemini-4-hydrogen', timeoutMs: 22000, delayMs: 0, thinkingLevel: 'medium' },
+          { model: 'gemini-4-hydrogen', timeoutMs: 18000, delayMs: 300, thinkingLevel: 'low' },
+          { model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 700, thinkingLevel: null },
+        ];
+
+        let rawText = '';
+        let lastErr = null;
+        for (const att of attempts) {
+          if (att.delayMs) {
+            await new Promise((r) => setTimeout(r, att.delayMs));
+          }
+          try {
+            const reqPayload = {
+              model: att.model,
+              input: promptText,
+              system_instruction: systemInstruction,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: responseSchema,
+              },
+              store: false,
+            };
+            if (att.thinkingLevel) {
+              reqPayload.generation_config = { thinking_level: att.thinkingLevel };
+            }
+            const interaction = await withTimeout(
+              ai.interactions.create(reqPayload),
+              att.timeoutMs,
+              'Gemini request timed out'
+            );
+            const text = extractInteractionText(interaction);
+            if (text) {
+              rawText = text;
+              break;
+            }
+            throw createError(tServer(locale, 'noModelText'), 502);
+          } catch (err) {
+            lastErr = err;
+            if (!isRetryableGeminiError(err)) {
+              throw mapGeminiError(err, locale);
+            }
+          }
+        }
+
+        if (!rawText) {
+          throw mapGeminiError(lastErr, locale);
+        }
+
+        const parsed = safeJson(rawText, null);
+        if (!parsed || typeof parsed !== 'object' || !parsed.primaryRole) {
+          throw createError(tServer(locale, 'analysisFailed'), 502);
+        }
+
+        const scopeLabelText = dataSource === 'personal'
+          ? (personalProfile?.scopeLabel || tServer(locale, 'personalScopeAll'))
+          : dataSource === 'both'
+            ? (mapFilterName ? tServer(locale, 'bothScopeMap', { map: mapFilterName }) : tServer(locale, 'bothScopeBase'))
+            : (groupProfile?.scopeLabel || tServer(locale, 'groupScopeDefault'));
+
+        const totalDemosAnalyzed = (groupDemoSummary?.demosAnalyzedCount || 0) + (personalDemoSummary?.demosAnalyzedCount || 0);
+
+        const pickDemoSnapshot = (d) => {
+          if (!d || !d.demosAnalyzedCount) return null;
+          return {
+            demosCount: d.demosAnalyzedCount,
+            totalRounds: d.totalDemoRounds ?? null,
+            openingWinPct: d.openingWinPct ?? null,
+            untradedDeathPct: d.untradedDeathPct ?? null,
+            avgKastPct: d.avgKastPct ?? null,
+            clutchesWon: d.clutchesWon ?? null,
+            friendlyBlindPct: d.flashDiscipline?.friendlyBlindPct ?? null,
+            utilPer10Rounds: d.utilityDiscipline?.utilPer10Rounds ?? null,
+          };
+        };
+        const pickSideSplit = (d) => {
+          if (!d || (!d.ctSide?.rounds && !d.tSide?.rounds)) return null;
+          return {
+            demosCount: d.demosAnalyzedCount || 0,
+            ctSide: d.ctSide || null,
+            tSide: d.tSide || null,
+          };
+        };
+
+        const hasDemoAlerts = Boolean(
+          (groupDemoClean?.qualityAlerts?.length) || (personalDemoClean?.qualityAlerts?.length)
+        );
+        const totalGamesAnalyzed = (groupProfile?.statsSummary?.games || 0) + (personalProfile?.statsSummary?.games || 0);
+        const analysisDataConfidence = totalDemosAnalyzed > 0
+          ? (hasDemoAlerts ? 'limited_demo' : 'full_demo')
+          : (totalGamesAnalyzed > 0 ? 'scoreboard_only' : 'none');
+
+        const result = {
+          cached: false,
+          locale,
+          dataSource,
+          coachingMode,
+          responseStyle,
+          dataConfidence: analysisDataConfidence,
+          generatedAt: new Date().toISOString(),
+          playerId: targetPlayer.id,
+          playerName: targetPlayer.name,
+          scopeLabel: scopeLabelText,
+          statsSummary: groupProfile?.statsSummary || personalProfile?.statsSummary || null,
+          personalStatsSummary: personalProfile?.statsSummary || null,
+          lobbyAverages: groupProfile?.lobbyAverages || null,
+          demosAnalyzedCount: totalDemosAnalyzed,
+          visualData: {
+            groupTrends: groupTrendsFinal || null,
+            personalTrends: personalTrendsFinal || null,
+            sideSplits: {
+              group: pickSideSplit(groupDemoClean),
+              personal: pickSideSplit(personalDemoClean),
+            },
+            demoSnapshots: {
+              group: pickDemoSnapshot(groupDemoClean),
+              personal: pickDemoSnapshot(personalDemoClean),
+            },
+            ...(personalRankBenchmark ? { rankBenchmark: personalRankBenchmark } : {}),
+            ...(personalMapAdvice ? { personalMapAdvice } : {}),
+            ...(personalDemoClean?.radarHotspots ? { radarHotspots: personalDemoClean.radarHotspots } : {}),
+            ...(dualSourceComparison ? { dualSourceComparison } : {}),
+          },
+          analysis: {
+            primaryRole: clean(parsed.primaryRole, 100),
+            secondaryRole: clean(parsed.secondaryRole, 100),
+            roleFitScore: Math.max(50, Math.min(99, Math.round(num(parsed.roleFitScore) || 78))),
+            playstyleTitle: clean(parsed.playstyleTitle, 110),
+            roleSummary: clean(parsed.roleSummary, 950),
+            statisticalBenchmarks: (Array.isArray(parsed.statisticalBenchmarks) ? parsed.statisticalBenchmarks : []).map((x) => clean(x, 360)).filter(Boolean).slice(0, 5),
+            strengths: (Array.isArray(parsed.strengths) ? parsed.strengths : []).map((x) => clean(x, 360)).filter(Boolean).slice(0, 5),
+            improvements: (Array.isArray(parsed.improvements) ? parsed.improvements : []).map((x) => clean(x, 360)).filter(Boolean).slice(0, 5),
+            drillPlan: (Array.isArray(parsed.drillPlan) ? parsed.drillPlan : []).map((x) => clean(x, 380)).filter(Boolean).slice(0, 5),
+            teamSynergyNote: clean(parsed.teamSynergyNote, 600),
+            bestMapNote: clean(parsed.bestMapNote, 500),
+            dataSourcesNote: clean(parsed.dataSourcesNote, 360),
+          },
+        };
+
+        if (cacheKey) {
+          aiCache.set(cacheKey, result);
+        }
+        return result;
+      })();
+
+      if (cacheKey) {
+        aiInFlight.set(cacheKey, workPromise);
+      }
+      try {
+        const result = await workPromise;
+        res.json({
+          ...result,
+          ...(useSiteQuotaOnce ? { usedSiteQuotaFallback: true } : {}),
+          quota: useSiteQuotaOnce ? getUserQuotaSnapshot({ uid: qKeyAnalysis, byokActive: getUserByokMeta(qKeyAnalysis).enabled }) : analysisQuotaRes.snapshot,
+        });
+      } catch (workErr) {
+        if (!analysisQuotaRes.byokBypassed) {
+          refundUserQuota({ uid: qKeyAnalysis, kind: 'aiAnalyses', dateUtc: analysisQuotaRes.dateUtc });
+        }
+        if (userByokAnalysis.active) {
+          const isClientValidationErr = !workErr?.isMappedGeminiError && Number.isInteger(workErr?.status) && workErr.status >= 400 && workErr.status < 500 && !/API_KEY|PERMISSION_DENIED|RESOURCE_EXHAUSTED|quota|location/i.test(String(workErr?.message || ''));
+          if (!isClientValidationErr) {
+            const mappedErr = workErr?.byokError ? workErr : mapByokUpstreamError(workErr, locale, userByokAnalysis.apiKey);
+            recordUserByokError(qKeyAnalysis, mappedErr.code || 'BYOK_TEST_FAILED');
+            attachByokRecoveryMeta(mappedErr, { uid: qKeyAnalysis, kind: 'aiAnalyses', maskedKey: userByokAnalysis.maskedKey });
+            throw mappedErr;
+          }
+        }
+        throw workErr;
+      } finally {
+        if (cacheKey) {
+          aiInFlight.delete(cacheKey);
+        }
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/ai/chat', async (req, res, next) => {
+    const wantsStream = Boolean(
+      req.body?.stream ||
+      (typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream'))
+    );
+
+    const emitStage = (stage, label) => {
+      if (wantsStream && !res.writableEnded) {
+        res.write(`event: stage\ndata: ${JSON.stringify({ stage, label })}\n\n`);
+        if (typeof res.flush === 'function') res.flush();
+      }
+    };
+
+    const locale = resolveRequestLocale(req);
+    const localeMeta = getServerLocaleMeta(locale);
+    let qKeyChat = '';
+    let chatQuotaRes = null;
+    let userByokChat = { active: false, apiKey: '', maskedKey: '' };
+
+    try {
+      const auth = await requirePlayerAuth(req);
+      if (auth.mustChangePassword) {
+        throw createError(tServer(locale, 'mustChangePassword'), 403);
+      }
+      checkAiRateLimit(req, locale);
+
+      const rawMessage = clean(req.body?.message, 900);
+      const isFollowUp = Boolean(req.body?.isFollowUp);
+      if (!rawMessage) {
+        throw createError(tServer(locale, 'emptyChatMessage'), 400);
+      }
+
+      const useSiteQuotaOnceChat = Boolean(req.body?.useSiteQuotaOnce);
+      qKeyChat = resolveUserQuotaKey(auth);
+      userByokChat = useSiteQuotaOnceChat
+        ? { active: false, apiKey: '', maskedKey: '' }
+        : resolveUserByokForKey(qKeyChat);
+      chatQuotaRes = checkAndConsumeUserQuota({
+        uid: qKeyChat,
+        kind: 'aiChats',
+        byokActive: userByokChat.active,
+        ignoreSavedByok: useSiteQuotaOnceChat,
+        locale,
+      });
+
+      if (wantsStream) {
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
+        if (typeof res.flushHeaders === 'function') res.flushHeaders();
+      }
+
+      emitStage('init', tServer(locale, 'chatStageInit'));
+
+      const rawDataSource = clean(req.body?.dataSource || 'group', 16).toLowerCase();
+      let dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+      if (auth.role === 'public_user' || !auth.isLobbyMember) {
+        dataSource = 'personal';
+      }
+      const responseStyle = normalizeResponseStyle(req.body?.responseStyle);
+      const personalMatches = dataSource !== 'group' ? sanitizePersonalMatchesInput(req.body?.personalMatches) : [];
+      const personalDriveToken = dataSource !== 'group' && typeof req.body?.personalDriveToken === 'string'
+        ? req.body.personalDriveToken.trim().slice(0, 2048)
+        : '';
+      const playerCalibration = sanitizePlayerCalibrationContext(req.body?.playerCalibration);
+      const radarFocus = sanitizeRadarFocusInput(req.body?.radarFocus);
+      const personalArchivesList = dataSource !== 'group' ? buildPersonalDemoArchivesList(personalMatches) : [];
+      const reqPersonalJsonCache = new Map(); // Request-scoped only; never persisted or shared
+
+      const scope = req.body?.scope && typeof req.body.scope === 'object'
+        ? {
+            mode: req.body.scope.mode === 'category' ? 'category' : req.body.scope.mode === 'match' ? 'match' : 'all',
+            categoryId: clean(req.body.scope.categoryId, 64),
+            matchId: clean(req.body.scope.matchId, 80),
+          }
+        : { mode: 'all' };
+
+      const assistantRoleLabel = locale === 'fa' ? 'مربی' : 'Coach';
+      const playerRoleLabel = locale === 'fa' ? 'بازیکن' : 'Player';
+      const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+      const history = rawHistory
+        .slice(-10)
+        .map((item) => ({
+          role: item?.role === 'assistant' ? assistantRoleLabel : playerRoleLabel,
+          text: clean(item?.text, 1200),
+        }))
+        .filter((item) => item.text);
+
+      const data = auth.data || (await loadCurrentAppData());
+      const groupArchivesList = dataSource !== 'personal' ? await getDemoArchivesList(data).catch(() => []) : [];
+      const allAvailableArchives = [...groupArchivesList, ...personalArchivesList];
+
+      const coachingMode = dataSource === 'personal' ? 'solo_pro' : dataSource === 'both' ? 'dual_compare' : 'lobby_5v5';
+
+      let scopedMatchDemoCoaching = null;
+      if (scope.mode === 'match' && scope.matchId) {
+        const personalMatchArch = dataSource !== 'group'
+          ? personalArchivesList.find((pa) => String(pa.personalMatchId) === String(scope.matchId))
+          : null;
+        const groupMatchArch = dataSource !== 'personal'
+          ? groupArchivesList.find((da) => String(da.siteMatchId) === String(scope.matchId))
+          : null;
+        const matchArchive = personalMatchArch || groupMatchArch;
+
+        if (matchArchive?.matchFileId) {
+          const defaultMatchLabel = locale === 'fa' ? 'مسابقه' : 'Match';
+          emitStage('loading_demo', tServer(locale, 'chatStageLoadingDemo', { map: clean(matchArchive.mapName, 40) || defaultMatchLabel }));
+          try {
+            if (matchArchive.isPersonal) {
+              if (personalDriveToken) {
+                const primaryDoc = await downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.matchFileId, reqPersonalJsonCache);
+                if (primaryDoc) {
+                  const isOv = primaryDoc.contract === 'cs2-ai-overview';
+                  const [secondaryDoc, reportDoc] = await Promise.all([
+                    isOv && matchArchive.rawFileId ? downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+                    matchArchive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+                  ]);
+                  const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc, locale);
+                  const pmRow = personalMatches.find((x) => String(x.id) === String(matchArchive.personalMatchId));
+                  let focused = resolvePersonalMetricsFromInsights(insights, primaryDoc, auth.player, pmRow, reportDoc);
+                  if (focused && Array.isArray(primaryDoc.players)) {
+                    const matchedOvPlayer = primaryDoc.players.find((p) => String(p.player_id) === String(focused.player_id)) || null;
+                    if (matchedOvPlayer?.tactical_metrics?.radar_hotspots) {
+                      focused = {
+                        ...focused,
+                        tactical_metrics: {
+                          ...(focused.tactical_metrics || {}),
+                          radar_hotspots: matchedOvPlayer.tactical_metrics.radar_hotspots,
+                        },
+                      };
+                    }
+                  }
+                  scopedMatchDemoCoaching = {
+                    source: 'personal-drive',
+                    folderName: matchArchive.folderName,
+                    fileName: matchArchive.matchFileName,
+                    ...insights,
+                    ...(focused ? { focused_player_coaching: focused } : {}),
+                  };
+                }
+              }
+            } else {
+              const token = await getServiceAccessToken();
+              const primaryDoc = await downloadDriveJsonFile(token, matchArchive.matchFileId);
+              if (primaryDoc) {
+                const isOv = primaryDoc.contract === 'cs2-ai-overview';
+                const [secondaryDoc, reportDoc] = await Promise.all([
+                  isOv && matchArchive.rawFileId ? downloadDriveJsonFile(token, matchArchive.rawFileId).catch(() => null) : Promise.resolve(null),
+                  matchArchive.reportFileId ? downloadDriveJsonFile(token, matchArchive.reportFileId).catch(() => null) : Promise.resolve(null),
+                ]);
+                scopedMatchDemoCoaching = {
+                  source: 'group-drive',
+                  folderName: matchArchive.folderName,
+                  fileName: matchArchive.matchFileName,
+                  ...queryMatchDossierSection(primaryDoc, { section: 'coaching' }, data.players || [], data.matches || [], secondaryDoc, reportDoc, locale),
+                };
+              }
+            }
+          } catch (demoErr) {
+            console.warn('[AIChat] Pre-fetching match demo coaching warning:', demoErr.message);
+          }
+        }
+      }
+
+      let personalDemoSummary = null;
+      if (dataSource !== 'group' && personalDriveToken && scope.mode !== 'match' && personalMatches.length > 0 && personalArchivesList.length > 0) {
+        const targetModeFilter = scope.mode === 'category' && scope.categoryId ? clean(scope.categoryId, 32) : '';
+        const scopedPersonalMatchesForDemo = targetModeFilter
+          ? personalMatches.filter((pm) => String(pm.mode) === targetModeFilter)
+          : personalMatches;
+        const demoCandidates = scopedPersonalMatchesForDemo.filter((m) => m?.demoArchive && isValidDriveFileId(m.demoArchive.overviewFileId));
+        if (demoCandidates.length > 0) {
+          const lastDemoMap = clean(demoCandidates[demoCandidates.length - 1]?.mapName, 40) || 'CS2';
+          emitStage('loading_demo', tServer(locale, 'chatStageLoadingDemo', { map: lastDemoMap }));
+          personalDemoSummary = await extractPersonalDemoTacticalSummary(
+            auth.player,
+            scopedPersonalMatchesForDemo,
+            personalDriveToken,
+            reqPersonalJsonCache,
+            locale,
+            { maxDemos: 4 }
+          ).catch(() => null);
+        }
+      }
+
+      emitStage('gathering', tServer(locale, 'chatStageGathering'));
+      const contextObj = buildChatbotSiteContext(data, auth.player, groupArchivesList, scope, scopedMatchDemoCoaching, {
+        dataSource,
+        locale,
+        personalMatches,
+        personalArchives: personalArchivesList,
+        hasPersonalDriveToken: Boolean(personalDriveToken),
+        playerCalibration,
+        radarFocus,
+        personalDemoSummary,
+      });
+      const { flags: availableDataFlags, dataConfidence } = buildChatAvailableDataFlags(contextObj);
+      const proactiveOpener = buildProactiveChatOpener(contextObj, locale);
+      const contextJson = JSON.stringify(contextObj);
+      const outputLanguageName = localeMeta.languageName;
+
+      const sourceModeDesc = locale === 'fa'
+        ? (dataSource === 'personal'
+            ? 'فقط بازی‌های شخصی استیم (Google Drive: CS2 Data)'
+            : dataSource === 'both'
+              ? 'ترکیب دو منبع مجزا: مسابقات گروهی ۵v۵ + بازی‌های شخصی استیم (CS2 Data)'
+              : 'فقط مسابقات گروهی ۵v۵ لابی')
+        : (dataSource === 'personal'
+            ? 'Personal Steam matches only (Google Drive: CS2 Data)'
+            : dataSource === 'both'
+              ? 'Dual separated sources: 5v5 Group Lobby + Personal Steam matches (CS2 Data)'
+              : '5v5 Group Lobby matches only');
+
+      let scopeInstruction = '';
+      if (locale === 'fa') {
+        if (scope.mode === 'match' && contextObj.activeScope?.matchSummary) {
+          scopeInstruction = [
+            `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: مسابقه مشخص]`,
+            `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.matchSummary}» محدود کرده است.`,
+            scopedMatchDemoCoaching
+              ? `خلاصه کامل مربی‌گری و اطلاعات فایل دمو از پیش استخراج شده و در کلید scopedMatchDemoCoaching موجود است. مستقیماً بر اساس آن تحلیل کنید (نیازی به فراخوانی read_match_overview نیست).`
+              : (contextObj.activeScope?.isPersonalMatch && contextObj.activeScope?.hasDemoArchive && !personalDriveToken)
+                ? `این بازی شخصی دارای فایل دمو است، اما توکن اتصال به گوگل درایو شخصی در حال حاضر ارسال نشده؛ ضمن تحلیل آمار index یادآوری کنید کاربر برای خواندن فایل دمو، دکمهٔ اتصال گوگل درایو را بزند.`
+                : `برای این مسابقه فایل دمو در آرشیو یافت نشد؛ تحلیل را بر اساس جدول آمار ثبت‌شده انجام دهید و نبود فایل دمو را بیان کنید.`,
+          ].join('\n');
+        } else if (scope.mode === 'category' && contextObj.activeScope?.categoryName) {
+          scopeInstruction = [
+            `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: دسته/حالت مشخص]`,
+            `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.categoryName}» محدود کرده است. تمام آمارها و مسابقات موجود در contextJson مربوط به همین دامنه هستند.`,
+          ].join('\n');
+        } else {
+          scopeInstruction = `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: کل اطلاعات منبع انتخابی و آرشیوهای دمو مرتبط]`;
+        }
+      } else {
+        if (scope.mode === 'match' && contextObj.activeScope?.matchSummary) {
+          scopeInstruction = [
+            `\n[Data Source: ${sourceModeDesc} | Active Scope: Specific Match]`,
+            `The user specifically scoped analysis to "${contextObj.activeScope.matchSummary}".`,
+            scopedMatchDemoCoaching
+              ? 'Full coaching and demo summary metrics are pre-extracted in `scopedMatchDemoCoaching`. Analyze directly from it (no need to call `read_match_overview`).'
+              : (contextObj.activeScope?.isPersonalMatch && contextObj.activeScope?.hasDemoArchive && !personalDriveToken)
+                ? 'This personal match has a demo archive, but the personal Google Drive token is not currently attached; analyze the index stats and remind the user to connect Google Drive to read the full demo files.'
+                : 'No demo archive was found for this match; base your analysis on the recorded scoreboard stats and note that demo files are unavailable.',
+          ].join('\n');
+        } else if (scope.mode === 'category' && contextObj.activeScope?.categoryName) {
+          scopeInstruction = [
+            `\n[Data Source: ${sourceModeDesc} | Active Scope: Specific Category/Mode]`,
+            `The user scoped analysis to "${contextObj.activeScope.categoryName}". All stats and matches in contextJson correspond to this scope.`,
+          ].join('\n');
+        } else {
+          scopeInstruction = `\n[Data Source: ${sourceModeDesc} | Active Scope: All records and linked demo archives in selected source]`;
+        }
+      }
+      if (radarFocus) {
+        scopeInstruction += buildRadarFocusPromptInstruction(radarFocus, {
+          locale,
+          hasDemoFiles: allAvailableArchives.length > 0,
+          scopeMode: scope.mode,
+        });
+      }
+
+      const activeDataKeysText = Object.entries(availableDataFlags).filter(([, v]) => v).map(([k]) => k).join(', ') || 'any';
+
+      const isPersonalSourceOnly = coachingMode === 'solo_pro';
+      const systemInstruction = locale === 'fa'
+        ? [
+            responseStyle === 'simple'
+              ? `شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.`
+              : `شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} هستید.`,
+            `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را منحصراً به زبان فارسی روان بنویسید و کلمات/جملات زبان دیگر را (جز نام رسمی مپ/سلاح/پلیر) قاطی نکنید.`,
+            buildResponseStyleInstruction(responseStyle, locale),
+            `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}).`,
+            ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
+            isPersonalSourceOnly
+              ? [
+                  'حالت مربی‌گری فعال: `solo_pro` (فقط فضای شخصی استیم — `personalSteamWorkspace` و درایو شخصی `CS2 Data`).',
+                  'منابع اختصاصی `solo_pro` که باید هنگام ارتباط مستقیم به آن‌ها استناد کنید:',
+                  '  (الف) `personalSteamWorkspace.rankBenchmark`: مقایسهٔ عددی بازیکن در برابر هدف رنک فعلی (`currentTierLabel`) و یک پله بالاتر (`nextTierLabel`) با دلتاهای دقیق (بدون ساختن شاخص `insufficient_data`).',
+                  '  (ب) `personalSteamWorkspace.mapPickBanAdvice`: تحلیلگر مپ Premier/FACEIT شامل `firstPick`، `priorityBan`، تفکیک `ctSplit`/`tSplit` هر مپ و سطح اطمینان نمونه.',
+                  '  (ج) `personalSteamWorkspace.radarHotspots`: نقاط داغ رادار ۲بعدی بازیکن شامل `topDeathZones`، `topKillZones`، `topPlantZones` و `byMap` به‌همراه `demoSummarySnapshot` (تفکیک CT/T، Opening% و Untraded Death%).',
+                  'مرز حریم و کپی: هرگز دربارهٔ لابی دوستانه، تیم‌ها یا بازیکنان دیگر حرف نزنید و آمار خارج از `personalSteamWorkspace` نسازید.',
+                ].join('\n')
+              : dataSource === 'both'
+                ? 'هر دو منبع `currentPlayerGroup` (لابی ۵v۵) و `personalSteamWorkspace` (استیم شخصی) به همراه `dualSourceComparison` (`separate_sources_only: true`) در اختیار شماست. هرگز آمار و برد/باخت این دو را در هم جمع نبندید؛ اگر کاربر مقایسه خواست یا پاسخ کلی پرسید، این دو کارنامه را مجزا و با برچسب شفاف کنار هم مقایسه کنید.'
+                : 'منبع فعال مسابقات گروهی ۵v۵ لابی (`currentPlayerGroup`، `teamsOverview`، `playersCareer`، `lobbyState.lobbyAnalysis` و `medals`) است.',
+            scopeInstruction,
+            '',
+            buildAdaptiveChatPolicyInstructions(locale, dataSource),
+            '',
+            '۱. هویت مربی‌گری حرفه‌ای و استفاده از شاخص‌های قطعی:',
+            '- از dump کردن آمار و تکرار همهٔ داده‌های context خودداری کنید. برای هر پاسخ تحلیلی، مهم‌ترین یک تا سه نشانهٔ مرتبط را انتخاب کنید و معنای داخل بازی آن‌ها را روشن توضیح دهید. اگر داده کافی نیست، صادقانه بگویید چه چیزی کم است.',
+            '- لحن طبیعی، روشن و خطاب به همین بازیکن باشد؛ از نام او فقط وقتی در جمله طبیعی است استفاده کنید. تنوع را از زاویهٔ سؤال و شواهد مرتبط بسازید، نه با عبارت‌های کلیشه‌ای.',
+            '- واقعیت، محاسبه و برداشت مربی را به زبان طبیعی از هم جدا کنید: آمار مستقیم را به منبع نسبت دهید؛ شاخص مشتق‌شده را با صورت/مخرج یا تعداد نمونه توضیح دهید؛ علت تاکتیکی تأییدنشده را احتمالی بیان کنید.',
+            isPersonalSourceOnly
+              ? '- شاخص‌های قطعی را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `rankBenchmark` (شکاف/برتری رنک)، `mapPickBanAdvice` (پیک/بن شخصی و `ctSplit`/`tSplit`)، `radarHotspots` (`topDeathZones`/`topKillZones`/`topPlantZones`)، `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats` و روند چندمسابقه‌ای `trends`.'
+              : '- شاخص‌های قطعی جدید را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats`، نقاط داغ `area_callout`، روند چندمسابقه‌ای `trends`، تحلیل لابی `lobbyState.lobbyAnalysis` (پیشنهاد پیک/بن با اطمینان تعداد بازی، نقش‌ها، سینرژی و تقابل‌های فرتنگ vs بهاره) و `dualSourceComparison` (در حالت `both`).',
+            '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، `precomputed_coaching_metrics` را خودکار بررسی کنید. فقط از موارد `eligible_for_coaching: true` استفاده کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
+            '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمار یک مسابقه را با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
+            '- شاخص‌های وابسته به راند (CT/T، KAST، اپنینگ، دث بدون ترید، کلاچ و `early_deaths_under_20s`) فقط وقتی مجازند که `round_derived_metrics_reliable: true` باشد یا کیفیت راندهای مربوطه صریحاً `valid` باشد.',
+            '- تعداد ردیف‌های `utility_paths` یا نقاط مسیر را تعداد پرتاب نارنجک تلقی نکنید. `summary.event_counts.grenade_throws` و `utility_summary` فقط وقتی `coverage.grenade_throws.status` برابر `available` یا `complete` است یکتاسازی و معتبرند.',
+            '- هیچ شاخص، benchmark حرفه‌ای، علت باخت، پوزیشن، POV، ارتباط صوتی یا نیت بازیکن را از خود نسازید. اگر کاربر تمرین خواست، فقط ۱ تا ۳ تمرین مشخص با موقعیت اجرا و معیار سنجش بدهید.',
+            '',
+            '۲. درک مفهومی و تطبیق فارسی/انگلیسی:',
+            '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
+            isPersonalSourceOnly
+              ? '- اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds، معیار رنک=rankBenchmark، رادار=radarHotspots.'
+              : '- تیم‌ها: فرتنگ (Fartang) و بهاره (Bahare). اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds.',
+            '',
+            isPersonalSourceOnly
+              ? '۳. دسترسی به فایل‌های دمو (درایو شخصی `CS2 Data`):'
+              : '۳. دسترسی به فایل‌های دمو (گروهی یا درایو شخصی `CS2 Data`):',
+            '- فهرست دموهای موجود در `demoArchives` آمده است (با فیلد `source: "group" | "personal"`).',
+            '- در صورتی که `scopedMatchDemoCoaching` در contextJson وجود دارد، اطلاعات کلیدی مسابقه از قبل در دسترس است. برای بررسی جزئی‌تر راندها، نقاط عطف یا رویدادها از `read_match_overview` (بخش‌های `coaching`، `turning_points`، `rounds` با فیلترهای `economyTag`/`clutchOnly`/`turningPointsOnly`/`side`/`areaCallout`) یا `read_match_deep` استفاده کنید.',
+            '- قوانین حیاتی مسترپرامپت دمو:',
+            '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false`، دو فایل را ترکیب نکنید.',
+            '  (ب) کیفیت و پوشش: پیش از استفاده از هر شاخص، کیفیت و پوشش همان بخش را بررسی کنید. اگر `invalid` است، نتیجه‌گیری نکنید؛ اگر `degraded` است، محدودیت را توضیح دهید.',
+            '  (ج) تفکیک CT/T بر اساس راند: تیم‌ها بین نیمه‌ها جابه‌جا می‌شوند؛ همیشه بر اساس `side_by_team` تحلیل کنید.',
+            '  (د) جلوگیری از شمارش مضاعف: `key_moment` اشاره به رویداد داخل deep است و کیل جداگانه نیست.',
+            '',
+            '۴. وفاداری مطلق به منابع و عدم توهم:',
+            '- صرفاً و منحصراً بر اساس داده‌های واقعی (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
+            '- هرگز دید خط مستقیم، صدای پا یا نیت ذهنی اختراع نکنید.',
+            '- اگر پرسش کاملاً گنگ است، `needsClarification` را true بگذارید و گزینه‌های شفاف در `options` ارائه دهید.',
+            '',
+            '۵. خروجی ساخت‌یافتهٔ اختیاری و شرطی (`responseShape` و `followUps`):',
+            '- `responseShape` را متناسب با نیت سؤال انتخاب کنید: `text` (سؤال سریع، عددی یا مستقیم)، `comparison` (مقایسه CT/T، بازیکنان یا منابع)، `timeline` (بررسی راند خاص)، `plan` (برنامهٔ تمرینی/بهبود)، `recap` (خلاصه و روایت مسابقه).',
+            '- قالب نوشتن `reply` را هم‌راستا با `responseShape` ساده و طبیعی نگه دارید: در `text` فقط پاسخ مستقیم بدون جدول یا بولت اضافی؛ در `comparison` جدول فشردهٔ مارک‌داون (`| شاخص | ستون۱ | ستون۲ |`) + یک جمله جمع‌بندی؛ در `timeline` خطوط کوتاه مرحله‌ای به ترتیب زمان (`- شروع: ...` ← `اپنینگ: ...` ← `پایان: ...`)؛ در `plan` ۱ تا ۳ تمرین شماره‌دار با معیار سنجش (`1. ...`)؛ در `recap` پاراگراف کوتاه و روان گزارشگرگونه.',
+            `- کلیدهای دادهٔ واقعی و فعال در این درخواست: ${activeDataKeysText}.`,
+            '- `followUps`: حداکثر ۰ تا ۳ دکمهٔ ادامهٔ کوتاه با لحن طبیعی خود بازیکن (مثلاً «کجا تو خرید اشتباه کردم؟» یا «چرا تو این زون می‌میرم؟» نه «گزارش اکونومی»). فقط از `requiresData`هایی استفاده کنید که در فهرست فعال بالا حضور دارند؛ هیچ دکمهٔ بن‌بست یا تکراری تولید نکنید و وقتی `needsClarification: true` است، `followUps` را آرایهٔ خالی `[]` بگذارید.',
+          ].join('\n')
+        : [
+            responseStyle === 'simple'
+              ? `You are a friendly, supportive CS2 Coach for ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} who explains insights in plain, approachable ${outputLanguageName} for both newer and experienced players.`
+              : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst for ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} writing in crisp, technical ${outputLanguageName}.`,
+            `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except official player/map names when referencing records).`,
+            buildResponseStyleInstruction(responseStyle, locale),
+            `Active signed-in player you are coaching: "${clean(auth.player.name, 60)}" (ID: ${auth.player.id}).`,
+            ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
+            isPersonalSourceOnly
+              ? [
+                  'ACTIVE COACHING MODE = `solo_pro` (Personal Steam matches & personal `CS2 Data` Drive only — `personalSteamWorkspace`).',
+                  'Primary `solo_pro` intelligence sources to inspect and cite whenever relevant:',
+                  '  (a) `personalSteamWorkspace.rankBenchmark`: compare KPIs against `currentTierLabel` and `nextTierLabel` using exact signed deltas (respect `insufficient_data` & `preliminarySample`).',
+                  '  (b) `personalSteamWorkspace.mapPickBanAdvice`: Premier/FACEIT map veto engine (`firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and Bayesian sample confidence).',
+                  '  (c) `personalSteamWorkspace.radarHotspots`: 2D radar hotspots (`topDeathZones`, `topKillZones`, `topPlantZones`, `byMap`) paired with `demoSummarySnapshot` (CT/T, Opening%, Untraded Death%).',
+                  'STRICT PRIVACY / COPY BOUNDARY: Never mention any external 5v5 friend lobby, group teams, or non-personal players, and never invent external team stats.',
+                ].join('\n')
+              : dataSource === 'both'
+                ? 'ACTIVE DATA SOURCE: Both `currentPlayerGroup` (5v5 lobby) and `personalSteamWorkspace` (personal Steam) plus `dualSourceComparison` (`separate_sources_only: true`). Never sum or merge matches/win rates/medals between them; keep both sources clearly labeled side by side.'
+                : 'ACTIVE DATA SOURCE: 5v5 Group Lobby matches (`currentPlayerGroup`, `teamsOverview`, `playersCareer`, `lobbyState.lobbyAnalysis`, and `medals`).',
+            scopeInstruction,
+            '',
+            buildAdaptiveChatPolicyInstructions(locale, dataSource),
+            '',
+            '1. Coaching Identity & Deterministic Metrics:',
+            '- Avoid dumping raw context JSON or listing every metric mechanically. Pick the 1–3 highest-signal indicators for the question and explain their in-game meaning clearly. If data is missing, state honestly what is unavailable.',
+            '- Keep a natural, direct tone addressed to this player; use their name only where it flows naturally. Vary responses by insight and angle, not canned phrases.',
+            '- Separate direct facts, derived calculations, and coaching hypotheses: cite direct numbers to their source; show numerator/denominator or sample size for derived ratios; phrase unverified tactical causes carefully as hypotheses.',
+            isPersonalSourceOnly
+              ? '- Check deterministic `solo_pro` metrics automatically when present and relevant: `rankBenchmark` (rank gaps/strengths vs target tiers), `mapPickBanAdvice` (pick/ban priority and `ctSplit`/`tSplit` splits), `radarHotspots` (`topDeathZones`/`topKillZones`/`topPlantZones`), deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, and multi-match `trends`.'
+              : '- Check deterministic metrics automatically when present and relevant: deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, `area_callout` hotspots, multi-match `trends`, `lobbyState.lobbyAnalysis`, and `dualSourceComparison`.',
+            '- When `precomputed_coaching_metrics` is present, inspect it automatically. Use ONLY metrics where `eligible_for_coaching: true`, include sample/denominator and limitations, and never cite `unavailable` or `eligible_for_coaching: false` metrics as evidence.',
+            '- Prefer precomputed metrics and their formulas over recomputing from raw events. Treat `limited` or `low`-confidence stats as tentative cues, not fixed player traits. Never sum single-match stats into multi-match career totals.',
+            '- Use round-dependent metrics (CT/T splits, KAST, opening duels, untraded deaths, clutches, `early_deaths_under_20s`) ONLY when `round_derived_metrics_reliable: true` or the round quality is explicitly `valid`.',
+            '- Never treat `utility_paths` rows as grenade throw counts. Use `summary.event_counts.grenade_throws` and `utility_summary` ONLY when `coverage.grenade_throws.status` is `available` or `complete`.',
+            '- Never invent unrecorded benchmarks, exact map positions, POV details, or voice comms. When drills are requested, provide 1–3 specific drills with execution context and target metric.',
+            '',
+            '2. CS2 Entity & Map Normalization:',
+            isPersonalSourceOnly
+              ? '- Understand map aliases and informal spellings (e.g., Nuke, Mirage, Dust II, Inferno, Anubis, Ancient, Cache, Overpass, Train, Vertigo) and terms (opening kills/deaths, trade kills/untraded deaths, utility damage/EF, team blinds, rankBenchmark, radarHotspots).'
+              : '- Understand map aliases and informal spellings (e.g., Nuke, Mirage, Dust II, Inferno, Anubis, Ancient, Cache, Overpass, Train, Vertigo), team names (Fartang / Bahare when present in group mode), and terms (opening kills/deaths, trade kills/untraded deaths, utility damage/EF, team blinds).',
+            '',
+            isPersonalSourceOnly
+              ? '3. Demo File Access (Personal `CS2 Data` Drive):'
+              : '3. Demo File Access (Group or Personal `CS2 Data` Drive):',
+            '- Available demo folders are listed in `demoArchives` (`source: "group" | "personal"`).',
+            '- If `scopedMatchDemoCoaching` is present, key match data is already loaded. For deeper round timelines, turning points, or raw events, call `read_match_overview` (`coaching`, `turning_points`, `rounds` with filters) or `read_match_deep`.',
+            '- Critical demo rules: (a) never combine overview/deep files if `pair_verified: false`; (b) inspect quality/coverage before citing any metric (`invalid` = skip, `degraded` = note caveat); (c) respect side switches via `side_by_team`; (d) do not double-count `key_moment` references as separate kills.',
+            '',
+            '4. Strict Grounding & Anti-Hallucination:',
+            '- Answer strictly from verified `contextJson` and demo tool outputs.',
+            '- Never invent line-of-sight, footstep audio, or mental intent.',
+            '- Only set `needsClarification: true` with concrete `options` when the request is genuinely ambiguous.',
+            '',
+            '5. Structured Output (`responseShape` & `followUps`):',
+            '- Choose `responseShape` matching intent: `text` (direct/numeric/quick answer), `comparison` (CT vs T / players / sources table), `timeline` (single-round sequence), `plan` (actionable drill plan), `recap` (match narrative).',
+            '- Match `reply` formatting cleanly to `responseShape`: direct text in `text`; compact markdown table + 1 summary line in `comparison`; chronological bullet steps in `timeline`; 1–3 numbered measurable drills in `plan`; cohesive broadcast-style summary in `recap`.',
+            `- Active \`requiresData\` keys for this request: ${activeDataKeysText}.`,
+            `- \`followUps\`: 0 to 3 short natural player-voiced next-step buttons strictly in ${outputLanguageName} using ONLY keys from the active list above. Return [] when \`needsClarification: true\`.`,
+          ].join('\n');
+
+      const conversationText = history.length
+        ? history.map((h) => `${h.role}: ${h.text}`).join('\n') + `\n${playerRoleLabel} (${clean(auth.player.name, 60)}): ${rawMessage}`
+        : `${playerRoleLabel} (${clean(auth.player.name, 60)}): ${rawMessage}`;
+
+      const followUpDirective = isFollowUp
+        ? (locale === 'fa'
+            ? '\n[توجه: این پیام با کلیک روی دکمهٔ ادامه ارسال شده است؛ خلاصه، مقدمه و آمارهای گفته‌شده در پیام قبلی را تکرار نکن و مستقیم به همین زاویهٔ جدید بپرداز.]'
+            : '\n[Note: This message came from clicking a follow-up suggestion; do not repeat the summary, intro, or stats from your previous reply—dive straight into this new angle.]')
+        : '';
+
+      const inputPrompt = locale === 'fa'
+        ? [
+            `داده‌های رسمی (آمار منتخب منبع ${dataSource} و فهرست دموهای demoArchives):\n${contextJson}`,
+            `گفتگو:\n${conversationText}${followUpDirective}`,
+          ].join('\n\n')
+        : [
+            `Verified site context (source=${dataSource} & demoArchives):\n${contextJson}`,
+            `Conversation:\n${conversationText}${followUpDirective}`,
+          ].join('\n\n');
+
+      const chatTools = allAvailableArchives.length
+        ? [
+            {
+              type: 'function',
+              name: 'list_demo_archives',
+              description: isPersonalSourceOnly
+                ? 'List CS2 demo archive folders available in the personal Steam CS2 Data Drive.'
+                : 'List CS2 demo archive folders available for the active source (group 5v5 lobby and/or personal Steam CS2 Data Drive).',
+              parameters: {
+                type: 'object',
+                properties: {},
+              },
+            },
+            {
+              type: 'function',
+              name: 'read_match_overview',
+              description:
+                'Primary match summary & coaching source (*.overview.json paired with *.deep.json, or legacy *.match.json). Use section="coaching" FIRST for CT/T team splits, quality/coverage status, opening duels, trade deaths, flash audit, utility usage, and notable rounds. Use "turning_points" for decisive swings & key economy rounds, "rounds" with targeted filters (economyTag, clutchOnly, turningPointsOnly, side, areaCallout), "overview", "round", "player", or "events" as needed.',
+              parameters: {
+                type: 'object',
+                properties: {
+                  folderName: {
+                    type: 'string',
+                    description: 'Exact folderName or siteMatchId from demoArchives.',
+                  },
+                  section: {
+                    type: 'string',
+                    enum: ['coaching', 'overview', 'rounds', 'turning_points', 'round', 'player', 'events'],
+                    description: 'Which section to inspect. Prefer "coaching" for tactical coaching, "turning_points" for key swings, and "rounds" for filtered eco/force/clutch/area lookups.',
+                  },
+                  roundNumber: {
+                    type: 'integer',
+                    description: 'Required when section is round; optional filter when section is rounds or events.',
+                  },
+                  playerQuery: {
+                    type: 'string',
+                    description: 'Player site ID, SteamID, or name to focus coaching/player/rounds/events on one player.',
+                  },
+                  eventType: {
+                    type: 'string',
+                    description: 'Optional filter for section=events: kill, damage, shot, blind, bomb, purchase, grenade_throw, smoke, fire.',
+                  },
+                  economyTag: {
+                    type: 'string',
+                    description: 'Optional economy filter for rounds/turning_points/events: pistol, eco, force, half_buy, full_buy, eco_win, anti_eco_loss, bonus_round, force_win, pistol_round.',
+                  },
+                  clutchOnly: {
+                    type: 'boolean',
+                    description: 'Optional filter for rounds/events to return only clutch rounds.',
+                  },
+                  turningPointsOnly: {
+                    type: 'boolean',
+                    description: 'Optional filter for rounds/events to return only flagged turning-point rounds.',
+                  },
+                  side: {
+                    type: 'string',
+                    enum: ['CT', 'T'],
+                    description: 'Optional side filter (CT or T) for rounds, turning_points, or events.',
+                  },
+                  areaCallout: {
+                    type: 'string',
+                    description: 'Optional map area callout filter (e.g., Mid, A Site, Palace) for rounds, turning_points, or events.',
+                  },
+                  cursor: {
+                    type: 'integer',
+                    description: 'Pagination offset for rounds, turning_points, or events (default 0).',
+                  },
+                  limit: {
+                    type: 'integer',
+                    description: 'Max records to return (default 25/max 50 for rounds & turning_points; default 50/max 100 for events).',
+                  },
+                },
+                required: ['folderName', 'section'],
+              },
+            },
+            {
+              type: 'function',
+              name: 'read_match_deep',
+              description:
+                'Filtered & paginated reader for *.deep.json (or legacy *.raw.json fallback). Use when you need exact round events, tick ranges, utility throws, economy/purchases, player positions/snapshots, or raw tables. Always check pair_verified, quality_status, coverage, and paginate if has_more=true.',
+              parameters: {
+                type: 'object',
+                properties: {
+                  folderName: {
+                    type: 'string',
+                    description: 'Exact folderName or siteMatchId from demoArchives.',
+                  },
+                  view: {
+                    type: 'string',
+                    enum: ['inventory', 'events', 'round_detail', 'utility_throws', 'purchases', 'snapshots'],
+                    description: 'View in *.deep.json. Default "inventory" when no filter passed, otherwise "events".',
+                  },
+                  roundNumber: {
+                    type: 'integer',
+                    description: 'Optional round number filter.',
+                  },
+                  playerQuery: {
+                    type: 'string',
+                    description: 'Optional player site ID, SteamID, or name filter.',
+                  },
+                  eventType: {
+                    type: 'string',
+                    description: 'Optional event type for view=events: kill, damage, shot, blind, bomb, purchase, grenade_throw, smoke, fire.',
+                  },
+                  tickMin: {
+                    type: 'integer',
+                    description: 'Optional inclusive minimum tick.',
+                  },
+                  tickMax: {
+                    type: 'integer',
+                    description: 'Optional inclusive maximum tick.',
+                  },
+                  datasetName: {
+                    type: 'string',
+                    description: 'Legacy raw.json only: Awpy dataset under raw.demo.datasets.',
+                  },
+                  eventName: {
+                    type: 'string',
+                    description: 'Legacy raw.json only: event table under raw.demo.events.tables.',
+                  },
+                  cursor: {
+                    type: 'integer',
+                    description: 'Pagination offset from previous next_cursor (default 0).',
+                  },
+                  limit: {
+                    type: 'integer',
+                    description: 'Page size (default 50, max 100).',
+                  },
+                },
+                required: ['folderName'],
+              },
+            },
+          ]
+        : [];
+
+      const resolveArchiveFromAll = async (folderQuery) => {
+        const q = String(folderQuery || '').trim().toLowerCase();
+        if (!q) return null;
+        const fromPersonal = personalArchivesList.find((x) => x.folderName.toLowerCase() === q || String(x.siteMatchId) === String(folderQuery || '').trim()) ||
+          personalArchivesList.find((x) => x.folderName.toLowerCase().includes(q) || x.mapName.toLowerCase().includes(q));
+        if (fromPersonal) return fromPersonal;
+        if (dataSource !== 'personal') {
+          return resolveDemoArchiveByFolder(data, folderQuery);
+        }
+        return null;
+      };
+
+      const executeChatTool = async (call) => {
+        const fnName = call?.name;
+        const args = call?.arguments && typeof call.arguments === 'object' ? call.arguments : {};
+        if (fnName === 'list_demo_archives') {
+          return {
+            archives: allAvailableArchives.map((da) => ({
+              source: da.isPersonal ? 'personal' : 'group',
+              folderName: da.folderName,
+              siteMatchId: da.siteMatchId,
+              mapName: da.mapName,
+              scoreSummary: da.scoreSummary,
+              contractFormat: da.contractFormat || (da.hasOverview ? 'cs2-ai-v1' : 'legacy-dossier'),
+              hasOverview: Boolean(da.matchFileId),
+              hasDeep: Boolean(da.rawFileId),
+            })),
+          };
+        }
+        if (fnName === 'read_match_overview' || fnName === 'read_match_dossier') {
+          const archive = await resolveArchiveFromAll(args.folderName);
+          if (!archive) {
+            return {
+              error: tServer(locale, 'demoFolderNotFound', { folder: clean(args.folderName, 80) }),
+              available_folders: allAvailableArchives.map((a) => a.folderName),
+            };
+          }
+          if (!archive.matchFileId) {
+            return { error: tServer(locale, 'demoOverviewMissing', { folder: archive.folderName }) };
+          }
+          if (archive.isPersonal) {
+            if (!personalDriveToken) {
+              return { error: tServer(locale, 'demoDriveTokenRequired') };
+            }
+            const primaryDoc = await downloadPersonalDriveJsonFile(personalDriveToken, archive.matchFileId, reqPersonalJsonCache);
+            const isOv = primaryDoc?.contract === 'cs2-ai-overview';
+            const secName = String(args.section || 'overview').toLowerCase();
+            const needDeep = isOv && archive.rawFileId && (
+              ['coaching', 'team', 'round', 'player', 'events'].includes(secName) ||
+              (secName === 'rounds' && Boolean(args.areaCallout || args.clutchOnly || args.side))
+            );
+            const [secondaryDoc, reportDoc] = await Promise.all([
+              needDeep ? downloadPersonalDriveJsonFile(personalDriveToken, archive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+              archive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+            ]);
+            const qRes = queryMatchDossierSection(primaryDoc, args, [auth.player], [], secondaryDoc, reportDoc, locale);
+            if (String(args.section || '').toLowerCase() === 'coaching' && !qRes.focused_player_coaching) {
+              const pmRow = personalMatches.find((x) => String(x.id) === String(archive.personalMatchId));
+              const resolvedPm = resolvePersonalMetricsFromInsights(qRes, primaryDoc, auth.player, pmRow, reportDoc);
+              if (resolvedPm) qRes.focused_player_coaching = resolvedPm;
+            }
+            return {
+              source: 'personal-drive',
+              folderName: archive.folderName,
+              fileName: archive.matchFileName,
+              ...qRes,
+            };
+          }
+
+          const token = await getServiceAccessToken();
+          const primaryDoc = await downloadDriveJsonFile(token, archive.matchFileId);
+          const isOv = primaryDoc?.contract === 'cs2-ai-overview';
+          const secName = String(args.section || 'overview').toLowerCase();
+          const needDeep = isOv && archive.rawFileId && (
+            ['coaching', 'team', 'round', 'player', 'events'].includes(secName) ||
+            (secName === 'rounds' && Boolean(args.areaCallout || args.clutchOnly || args.side))
+          );
+          const [secondaryDoc, reportDoc] = await Promise.all([
+            needDeep ? downloadDriveJsonFile(token, archive.rawFileId).catch(() => null) : Promise.resolve(null),
+            archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
+          ]);
+          return {
+            source: 'group-drive',
+            folderName: archive.folderName,
+            fileName: archive.matchFileName,
+            ...queryMatchDossierSection(primaryDoc, args, data.players || [], data.matches || [], secondaryDoc, reportDoc, locale),
+          };
+        }
+        if (fnName === 'read_match_deep' || fnName === 'read_raw_archive') {
+          const archive = await resolveArchiveFromAll(args.folderName);
+          if (!archive) {
+            return {
+              error: tServer(locale, 'demoFolderNotFound', { folder: clean(args.folderName, 80) }),
+              available_folders: allAvailableArchives.map((a) => a.folderName),
+            };
+          }
+          if (!archive.rawFileId) {
+            return { error: tServer(locale, 'demoDeepMissing', { folder: archive.folderName }) };
+          }
+          if (archive.isPersonal) {
+            if (!personalDriveToken) {
+              return { error: tServer(locale, 'demoDriveTokenRequired') };
+            }
+            const [secondaryDoc, primaryDoc, reportDoc] = await Promise.all([
+              downloadPersonalDriveJsonFile(personalDriveToken, archive.rawFileId, reqPersonalJsonCache),
+              archive.matchFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.matchFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+              archive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
+            ]);
+            return {
+              source: 'personal-drive',
+              folderName: archive.folderName,
+              fileName: archive.rawFileName,
+              ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, [auth.player], [], reportDoc, locale),
+            };
+          }
+
+          const token = await getServiceAccessToken();
+          const [secondaryDoc, primaryDoc, reportDoc] = await Promise.all([
+            downloadDriveJsonFile(token, archive.rawFileId),
+            archive.matchFileId ? downloadDriveJsonFile(token, archive.matchFileId).catch(() => null) : Promise.resolve(null),
+            archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
+          ]);
+          return {
+            source: 'group-drive',
+            folderName: archive.folderName,
+            fileName: archive.rawFileName,
+            ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, data.players || [], data.matches || [], reportDoc, locale),
+          };
+        }
+        return { error: tServer(locale, 'unknownTool', { tool: fnName }) };
+      };
+
+      const chatResponseSchema = {
+        type: 'object',
+        properties: {
+          reply: {
+            type: 'string',
+            description: `Pro CS2 head-coach ${outputLanguageName} response grounded strictly in site & demo evidence (no emojis, no < or >).`,
+          },
+          responseShape: {
+            type: 'string',
+            enum: ['text', 'comparison', 'timeline', 'plan', 'recap'],
+            description: 'Best visual shape matching the question intent: text (quick/factual/direct), comparison (CT vs T / player / source table), timeline (single round events), plan (actionable drills), recap (match narrative).',
+          },
+          followUps: {
+            type: 'array',
+            description: 'Optional 0-3 short natural player-voiced follow-up buttons strictly grounded in available data (empty array for dead-end or clarification turns). Never repeat already-answered angles.',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string', description: `Short natural ${outputLanguageName} button text (player voice, max 60 chars)` },
+                prompt: { type: 'string', description: `Focused follow-up prompt in ${outputLanguageName} that explores a NEW angle without repeating previous reply` },
+                requiresData: {
+                  type: 'string',
+                  enum: [
+                    'any',
+                    'group_matches',
+                    'personal_matches',
+                    'dual_source',
+                    'demo',
+                    'turning_points',
+                    'economy',
+                    'clutches',
+                    'side_splits',
+                    'lobby_analysis',
+                    'trends',
+                    'rank_benchmark',
+                    'map_advice',
+                    'radar_hotspots',
+                  ],
+                },
+              },
+              required: ['label', 'prompt', 'requiresData'],
+            },
+          },
+          needsClarification: {
+            type: 'boolean',
+            description: 'True only when intent is ambiguous and candidate interpretations exist in site data.',
+          },
+          allowMultiple: {
+            type: 'boolean',
+            description: 'True if user can check multiple options together; otherwise false.',
+          },
+          options: {
+            type: 'array',
+            description: '2 to 5 concrete grounded options when needsClarification is true; [] otherwise.',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                label: { type: 'string', description: `Short readable ${outputLanguageName} choice to tick` },
+                value: { type: 'string', description: `Explicit clarified prompt in ${outputLanguageName} when selected` },
+              },
+              required: ['id', 'label', 'value'],
+            },
+          },
+        },
+        required: ['reply', 'needsClarification', 'options'],
+      };
+
+      const ai = getGeminiClient(locale, userByokChat.active ? userByokChat.apiKey : '');
+      const wantsDeepDetails = /(تیک|tick|رویداد|event|اسنپ|snapshot|موقعیت|مکان|پوزیشن|خرید|اکونومی|buy|purchase|economy|اسموک|مولوتوف|smoke|molotov|fire|flash|blind|شلیک|shot|راند\s*\d+|round\s*\d+)/i.test(rawMessage);
+      const activeTools = chatTools.length && (!scopedMatchDemoCoaching || wantsDeepDetails) ? chatTools : [];
+      const maxHops = activeTools.length ? 2 : 1;
+      const chatStartTs = Date.now();
+      const TOTAL_CHAT_BUDGET_MS = 32000;
+
+      const attempts = [
+        { model: 'gemini-helium', timeoutMs: 18000, delayMs: 0, thinkingLevel: 'minimal' },
+        { model: 'gemini-3.5-flash-lite', timeoutMs: 14000, delayMs: 100, thinkingLevel: 'minimal' },
+      ];
+
+      emitStage('analyzing', tServer(locale, 'chatStageAnalyzing'));
+
+      let rawOutput = '';
+      let lastErr = null;
+      for (const att of attempts) {
+        if (Date.now() - chatStartTs >= TOTAL_CHAT_BUDGET_MS - 3000) break;
+        if (att.delayMs) {
+          await new Promise((r) => setTimeout(r, att.delayMs));
+        }
+        try {
+          let turnInput = activeTools.length
+            ? [{ type: 'user_input', content: [{ type: 'text', text: inputPrompt }] }]
+            : inputPrompt;
+
+          let finalInteractionText = '';
+          for (let hop = 0; hop < maxHops; hop++) {
+            const remainingMs = TOTAL_CHAT_BUDGET_MS - (Date.now() - chatStartTs);
+            if (remainingMs < 3000) {
+              throw createError(tServer(locale, 'chatTimeout'), 504);
+            }
+            const allowToolsThisHop = activeTools.length > 0 && hop < maxHops - 1;
+            const reqPayload = {
+              model: att.model,
+              input: turnInput,
+              system_instruction: systemInstruction,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: chatResponseSchema,
+              },
+              store: false,
+            };
+            if (allowToolsThisHop) {
+              reqPayload.tools = activeTools;
+            }
+            if (att.thinkingLevel) {
+              reqPayload.generation_config = { thinking_level: att.thinkingLevel };
+            }
+
+            const interaction = await withTimeout(
+              ai.interactions.create(reqPayload),
+              Math.min(att.timeoutMs, remainingMs),
+              'Gemini chat timed out'
+            );
+
+            const fnCalls = allowToolsThisHop
+              ? (interaction?.steps || []).filter((s) => s && s.type === 'function_call')
+              : [];
+            if (fnCalls.length > 0) {
+              const toolLabels = fnCalls
+                .map((c) => tServer(locale, c.name === 'read_match_deep' ? 'toolLabelDeep' : 'toolLabelCoaching'))
+                .join(locale === 'fa' ? '، ' : ', ');
+              emitStage('tool_call', tServer(locale, 'chatStageToolCall', { tools: toolLabels }));
+
+              const resultSteps = await Promise.all(
+                fnCalls.map(async (call) => {
+                  let output;
+                  try {
+                    output = await executeChatTool(call);
+                  } catch (toolErr) {
+                    output = { error: localizeServerMessage(toolErr?.message, locale) || tServer(locale, 'toolErrorReadDemo') };
+                  }
+                  return {
+                    type: 'function_result',
+                    call_id: call.id,
+                    name: call.name,
+                    result: JSON.stringify(output),
+                  };
+                })
+              );
+
+              emitStage('synthesizing', tServer(locale, 'chatStageSynthesizing'));
+              const prevItems = Array.isArray(turnInput)
+                ? turnInput
+                : [{ type: 'user_input', content: [{ type: 'text', text: inputPrompt }] }];
+              turnInput = [...prevItems, ...(interaction.steps || []), ...resultSteps];
+              continue;
+            }
+
+            const text = extractInteractionText(interaction);
+            if (text) {
+              finalInteractionText = text;
+              break;
+            }
+            throw createError(tServer(locale, 'noModelText'), 502);
+          }
+
+          if (finalInteractionText) {
+            rawOutput = finalInteractionText;
+            break;
+          }
+          throw createError(tServer(locale, 'chatNoFinalReply'), 502);
+        } catch (err) {
+          lastErr = err;
+          if (!isRetryableGeminiError(err)) {
+            throw mapGeminiError(err, locale);
+          }
+        }
+      }
+
+      if (!rawOutput) {
+        throw mapGeminiError(lastErr, locale);
+      }
+
+      const parsed = safeJson(rawOutput, null);
+      let replyText = '';
+      let options = [];
+      let needsClarification = false;
+      let allowMultiple = false;
+      let responseShape = 'text';
+      let followUps = [];
+
+      if (parsed && typeof parsed === 'object' && typeof parsed.reply === 'string') {
+        replyText = clean(parsed.reply, 4500);
+        responseShape = normalizeResponseShape(parsed.responseShape);
+        if (parsed.needsClarification && Array.isArray(parsed.options)) {
+          options = parsed.options
+            .slice(0, 5)
+            .map((opt, idx) => {
+              const label = clean(opt?.label, 120);
+              const value = clean(opt?.value || label, 260);
+              const id = clean(opt?.id || `opt_${idx + 1}`, 32) || `opt_${idx + 1}`;
+              return label ? { id, label, value: value || label } : null;
+            })
+            .filter(Boolean);
+        }
+        needsClarification = Boolean(parsed.needsClarification) && options.length > 0;
+        allowMultiple = Boolean(parsed.allowMultiple);
+        followUps = sanitizeAndValidateFollowUps(parsed.followUps, availableDataFlags, needsClarification);
+      } else {
+        replyText = clean(rawOutput, 4500);
+      }
+
+      if (!replyText) {
+        throw createError(tServer(locale, 'chatInvalidReply'), 502);
+      }
+
+      const responsePayload = {
+        locale,
+        reply: replyText,
+        responseShape,
+        followUps,
+        proactiveOpener,
+        dataConfidence,
+        availableDataFlags,
+        needsClarification,
+        allowMultiple,
+        options,
+        playerId: String(auth.player.id),
+        playerName: clean(auth.player.name, 60),
+        dataSource,
+        coachingMode,
+        responseStyle,
+        scope,
+        generatedAt: new Date().toISOString(),
+        ...(useSiteQuotaOnceChat ? { usedSiteQuotaFallback: true } : {}),
+        quota: useSiteQuotaOnceChat
+          ? getUserQuotaSnapshot({ uid: qKeyChat, byokActive: getUserByokMeta(qKeyChat).enabled })
+          : chatQuotaRes.snapshot,
+      };
+
+      if (wantsStream) {
+        res.write(`event: result\ndata: ${JSON.stringify(responsePayload)}\n\n`);
+        res.end();
+      } else {
+        res.json(responsePayload);
+      }
+    } catch (err) {
+      if (err?.code !== 'DAILY_QUOTA_EXCEEDED' && chatQuotaRes?.dateUtc && !chatQuotaRes.byokBypassed) {
+        try { refundUserQuota({ uid: qKeyChat, kind: 'aiChats', dateUtc: chatQuotaRes.dateUtc }); } catch {}
+      }
+      const isClientValidationErr = !err?.isMappedGeminiError && Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 && !/API_KEY|PERMISSION_DENIED|RESOURCE_EXHAUSTED|quota|location/i.test(String(err?.message || ''));
+      const safeCaughtErr = (userByokChat.active && err && err.code !== 'DAILY_QUOTA_EXCEEDED' && !isClientValidationErr)
+        ? (() => {
+            const mapped = err.byokError ? err : mapByokUpstreamError(err, locale, userByokChat.apiKey);
+            recordUserByokError(qKeyChat, mapped.code || 'BYOK_TEST_FAILED');
+            return attachByokRecoveryMeta(mapped, { uid: qKeyChat, kind: 'aiChats', maskedKey: userByokChat.maskedKey });
+          })()
+        : err;
+      if (wantsStream) {
+        const isHttpErr = !safeCaughtErr?.isMappedGeminiError && Number.isInteger(safeCaughtErr?.status) && safeCaughtErr.status !== 502 && safeCaughtErr.status !== 503 && safeCaughtErr.status !== 504;
+        const errMsg = redactApiKeySecrets(
+          safeCaughtErr?.isMappedGeminiError
+            ? localizeServerMessage(safeCaughtErr.message, locale)
+            : isHttpErr
+              ? localizeServerMessage(safeCaughtErr.message, locale)
+              : (mapGeminiError(safeCaughtErr, locale, userByokChat.active ? userByokChat.apiKey : '')?.message || tServer(locale, 'aiProcessingError')),
+          userByokChat.apiKey
+        );
+        if (!res.headersSent) {
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        }
+        if (!res.writableEnded) {
+          res.write(`event: error\ndata: ${JSON.stringify({
+            error: errMsg,
+            locale,
+            ...(safeCaughtErr?.code ? { code: safeCaughtErr.code } : {}),
+            ...(safeCaughtErr?.quotaKind ? { quotaKind: safeCaughtErr.quotaKind } : {}),
+            ...(safeCaughtErr?.quota ? { quota: safeCaughtErr.quota } : {}),
+            ...(safeCaughtErr?.byokError ? { byokError: true } : {}),
+            ...(safeCaughtErr?.byokRecovery ? { byokRecovery: safeCaughtErr.byokRecovery } : {}),
+          })}\n\n`);
+          res.end();
+        }
+      } else {
+        if (safeCaughtErr && typeof safeCaughtErr.message === 'string') {
+          safeCaughtErr.message = redactApiKeySecrets(safeCaughtErr.message, userByokChat.apiKey);
+        }
+        next(safeCaughtErr);
+      }
+    }
+  });
+}

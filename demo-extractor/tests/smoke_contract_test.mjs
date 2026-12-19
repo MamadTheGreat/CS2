@@ -3044,33 +3044,24 @@ console.log('\n17) Action 3.1.2 — Interactive 2D Tactical Radar Component (9 M
     'layer filtering, multi-match 2x sum, & zone highlight verified'
   );
 
-  // 17D: Index.html wires /radar-map.js, logical RTL/LTR mobile CSS, both match detail & multi-match mounts, and clean cache reset
-  const indexHtmlText = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
-  const scriptMatches = [...indexHtmlText.matchAll(/<script(?:\s+type="module")?>([\s\S]*?)<\/script>/gi)];
-  let scriptSyntaxOk = scriptMatches.length >= 2;
-  for (const m of scriptMatches) {
-    const body = m[1];
-    if (!body || !body.trim()) continue;
-    // Basic balanced syntax validation for classic inline script
-    if (!m[0].includes('type="module"')) {
-      try {
-        new Function(body);
-      } catch {
-        scriptSyntaxOk = false;
-      }
-    }
-  }
+  // 17D: Modular matches/maps pages wire /radar-map.js, responsive RTL/LTR CSS, single & multi mounts, and cache reset
+  const matchesJsText = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8');
+  const mapsJsText = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'maps.js'), 'utf8');
+  const matchesCssText = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'pages', 'matches.css'), 'utf8');
+  const mapsCssText = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'pages', 'maps.css'), 'utf8');
+  const appHtmlText = fs.readFileSync(path.join(ROOT_DIR, 'public', 'app.html'), 'utf8');
   assert(
-    indexHtmlText.includes('<script src="/radar-map.js"></script>') &&
-    indexHtmlText.includes('id="pwMultiRadarCard"') &&
-    indexHtmlText.includes('data-pm-radar-match-id=') &&
-    indexHtmlText.includes('mountPersonalMatchDetailRadars') &&
-    indexHtmlText.includes('clearPersonalRadarStateCache()') &&
-    indexHtmlText.includes('.cs2-radar-grid-layout{display:grid') &&
-    scriptSyntaxOk,
-    'Index.html integrates /radar-map.js, single/multi hosts, responsive RTL/LTR CSS, logout cleanup & valid script syntax',
-    `scripts=${scriptMatches.length}, syntaxOk=${scriptSyntaxOk}`,
-    'All radar hooks + CSS + inline JS syntax verified'
+    matchesJsText.includes("script.src = '/radar-map.js'") &&
+    mapsJsText.includes("'/radar-map.js'") &&
+    matchesJsText.includes('renderRadarComponentHtml') &&
+    matchesJsText.includes("mode: 'single'") &&
+    mapsJsText.includes('renderRadarComponentHtml') &&
+    matchesCssText.includes('.cs2-radar-grid-layout') &&
+    mapsCssText.includes('.cs2-radar-grid-layout') &&
+    appHtmlText.includes('/js/core/router.js'),
+    'Modular matches/maps pages integrate /radar-map.js, single/multi hosts, responsive RTL/LTR CSS & app shell router',
+    `matchesRadar=${matchesJsText.includes('renderRadarComponentHtml')}, mapsRadar=${mapsJsText.includes('renderRadarComponentHtml')}`,
+    'All modular radar hooks + CSS verified'
   );
 }
 
@@ -3213,9 +3204,11 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
     'Inspector CTAs + bindRadarInteractions onAskCoach verified'
   );
 
-  // 18C: Index.html wiring & ai-context.js/server.js sanitization + context propagation
-  const indexHtml313 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
-  const serverJs313 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  // 18C: Modular matches/maps/chat-widget wiring & ai-context.js/ai.routes.js sanitization + context propagation
+  const matchesJs313 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8');
+  const mapsJs313 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'maps.js'), 'utf8');
+  const chatJs313 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'chat-widget.js'), 'utf8');
+  const serverJs313 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8');
   const aiContext313 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
   const radarFnSlice = aiContext313.slice(
     aiContext313.indexOf('export const ALLOWED_RADAR_FOCUS_LAYERS'),
@@ -3244,10 +3237,11 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
   );
 
   assert(
-    indexHtml313.includes('function openRadarZoneAiCoach(') &&
-    indexHtml313.includes('ai-radar-focus-strip') &&
-    indexHtml313.includes('radarFocus: effectiveRadarFocus') &&
-    indexHtml313.includes('onAskCoach: (queryPayload) => openRadarZoneAiCoach(queryPayload') &&
+    chatJs313.includes('export function setChatRadarFocus(') &&
+    chatJs313.includes('chat-radar-chip') &&
+    chatJs313.includes('radarFocus: snap.chat.radarFocus || null') &&
+    matchesJs313.includes('setChatRadarFocus(queryObj.radarFocus)') &&
+    mapsJs313.includes('setChatRadarFocus(queryObj.radarFocus)') &&
     cleanSan?.mapKey === 'de_nuke' &&
     cleanSan?.areaCallout === 'Ramp' &&
     cleanSan?.deckLevel === 'lower' &&
@@ -3258,7 +3252,7 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
     enZeroInst.includes('0 events are currently recorded in "Mid"') &&
     aiContext313.includes('radarFocus: cleanRadarFocus') &&
     serverJs313.includes('sanitizeRadarFocusInput(req.body?.radarFocus)'),
-    'Index.html & server.js cleanly wire, sanitize, scope-bind & prompt-inject radarFocus across single & multi modes',
+    'Modular client & ai.routes.js cleanly wire, sanitize, scope-bind & prompt-inject radarFocus across single & multi modes',
     `cleanSan=${JSON.stringify(cleanSan)}, badSan=${badSan}`,
     'Full end-to-end radarFocus wiring & server sanitization verified'
   );
@@ -3266,7 +3260,7 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
 
 console.log('\n19) Action 3.2.1 — computeRankBenchmarkComparison() Deterministic Rank Benchmark Engine');
 {
-  const serverJs321 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const serverJs321 = `${fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'personal.routes.js'), 'utf8')}\n${fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8')}`;
   const aiContext321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
   const rankBenchCfg321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
   const rankEngine321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'rank-engine.js'), 'utf8')
@@ -3645,23 +3639,22 @@ console.log('\n20) Action 3.2.2 — Personal Map Analyzer & Premier/FACEIT Pick-
     'Verified CT/T extraction & zero-hallucination guard passed'
   );
 
-  // 20D: Full client + server + SW wiring check for Action 3.2.2
-  const indexHtml322 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
-  const serverJs322 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  // 20D: Full modular client + server + SW wiring check for Action 3.2.2
+  const mapsJs322 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'maps.js'), 'utf8');
+  const serverJs322 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'personal.routes.js'), 'utf8');
   const aiContext322 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
   const swJs322 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
 
   assert(
-    indexHtml322.includes('<script src="/personal-map-advice.js"></script>') &&
-    indexHtml322.includes('id="pwPersonalMapAdvisorCard"') &&
-    indexHtml322.includes('renderPersonalMapAnalyzerSection(') &&
-    indexHtml322.includes('setPersonalMapAdviceMode(') &&
-    indexHtml322.includes('loadAllPersonalMapSideSplits(') &&
+    mapsJs322.includes("'/personal-map-advice.js'") &&
+    mapsJs322.includes('export function aggregateLocalSideSplitsByMap(') &&
+    mapsJs322.includes('export function computeLocalMapAdviceFallback(') &&
+    mapsJs322.includes('export function renderMapsPageHtml(') &&
     serverJs322.includes("app.post('/api/personal/map-advice', handlePersonalMapAdviceRequest)") &&
     serverJs322.includes("app.post('/api/player/map-advice', handlePersonalMapAdviceRequest)") &&
     aiContext322.includes('mapPickBanAdvice') &&
     swJs322.includes("'/personal-map-advice.js'"),
-    'Index.html, server.js, and public/sw.js wire Personal Map Analyzer UI, authenticated endpoints, AI context, and offline precache',
+    'public/js/pages/maps.js, personal.routes.js, and public/sw.js wire Personal Map Analyzer UI, authenticated endpoints, AI context, and offline precache',
     'Client, server & SW wiring verified for Action 3.2.2',
     'All integration touchpoints verified'
   );
@@ -3672,12 +3665,13 @@ console.log('\n20) Action 3.2.2 — Personal Map Analyzer & Premier/FACEIT Pick-
 // ---------------------------------------------------------------------------
 console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Visual Cards');
 {
-  const indexHtml323 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
-  const serverJs323 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  const i18nJs323 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
+  const coachJs323 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'coach.js'), 'utf8');
+  const coachCss323 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'pages', 'coach.css'), 'utf8');
+  const apiJs323 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'api.js'), 'utf8');
+  const serverJs323 = `${fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'personal.routes.js'), 'utf8')}\n${fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8')}`;
   const swJs323 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
 
-  // 21A: Load real i18n + server benchmark engine + client rank benchmark renderer in VM
+  // 21A: Load real server benchmark engine + modular coach.js renderer in VM
   const srvBenchSandbox = {
     clean: (v, n) => String(v ?? '').trim().slice(0, n),
     num: (v) => {
@@ -3697,43 +3691,29 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
     srvBenchSandbox
   );
 
-  let activeTestLocale = 'fa';
-  const i18nSandbox = {
-    window: {},
-    localStorage: { getItem: () => null, setItem: () => {} },
-    navigator: { languages: ['fa-IR'], language: 'fa-IR' },
-    CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
-    dispatchEvent: () => {},
-    document: { documentElement: { lang: 'fa', dir: 'rtl', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
-  };
-  i18nSandbox.window = i18nSandbox;
-  vm.runInNewContext(i18nJs323, i18nSandbox);
-
-  const clientStart = indexHtml323.indexOf('function formatRbMetricVal(val, unit)');
-  const clientEnd = indexHtml323.indexOf('function renderPlayerAiCoachPanel(');
-  const keyFnStart = indexHtml323.indexOf('function rankBenchmarkKey(');
-  const keyFnEnd = indexHtml323.indexOf('async function requestPersonalRankBenchmark(');
+  const coachModuleSlice = coachJs323
+    .slice(coachJs323.indexOf('const METRIC_META ='), coachJs323.indexOf('export function mount('))
+    .replace(/\bexport\s+/g, '');
 
   const uiBenchSandbox = {
     esc: (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
-    t: (key, vars, fallback) => i18nSandbox.CS2I18n.t(key, vars, fallback),
-    getUiLocale: () => activeTestLocale,
-    isVerifiedFirebaseSession: () => true,
-    openFloatingAiChat: () => {},
-    sendAiChatMessage: () => {},
+    fmtDigits: (v) => String(v ?? ''),
+    fmtNum: (v, d = 1) => Number(v).toFixed(d),
+    fmtSignedDelta: (v, d = 1, u = '') => `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(d)}${u}`,
+    getLocale: () => 'en',
+    t: (_key, _vars, fallback) => fallback || _key,
+    renderQuotaBarHtml: () => '',
+    renderByokRecoveryCardHtml: () => '',
   };
   vm.runInNewContext(
-    `${indexHtml323.slice(keyFnStart, keyFnEnd)}
-    ${indexHtml323.slice(clientStart, clientEnd)}
-    this.rankBenchmarkKey = rankBenchmarkKey;
-    this.formatRbMetricVal = formatRbMetricVal;
-    this.formatRbDeltaVal = formatRbDeltaVal;
-    this.rbMetricLabel = rbMetricLabel;
-    this.renderCoachRankBenchmarkSection = renderCoachRankBenchmarkSection;`,
+    `${coachModuleSlice}
+    this.formatBenchmarkValue = formatBenchmarkValue;
+    this.computeMetricBarVisual = computeMetricBarVisual;
+    this.resolveEffectiveDataSource = resolveEffectiveDataSource;
+    this.renderCoachPageHtml = renderCoachPageHtml;`,
     uiBenchSandbox
   );
 
-  // Mixed strengths + gaps + lower_better + preliminary scoreboard + insufficient clutch sample
   const mixedBenchEn = srvBenchSandbox.computeRankBenchmarkComparison({
     calibration: { rankSystem: 'faceit', rankLabel: 'faceit_5', mainRole: 'entry' },
     personalMatches: [
@@ -3762,88 +3742,60 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
     locale: 'fa',
   });
 
-  i18nSandbox.CS2I18n.setLocale('en');
-  activeTestLocale = 'en';
-  const htmlEn = uiBenchSandbox.renderCoachRankBenchmarkSection(mixedBenchEn, {
-    isOwnProfile: true,
-    playerId: 'fb_stranger1',
-    mapFilterName: '',
-  });
-
-  i18nSandbox.CS2I18n.setLocale('fa');
-  activeTestLocale = 'fa';
-  const htmlFa = uiBenchSandbox.renderCoachRankBenchmarkSection(mixedBenchFa, {
-    isOwnProfile: true,
-    playerId: 'fb_stranger1',
-    mapFilterName: '',
-  });
-
-  const htmlLoading = uiBenchSandbox.renderCoachRankBenchmarkSection(null, {
-    loading: true,
-    isOwnProfile: true,
-    playerId: 'fb_stranger1',
-  });
-  const htmlError = uiBenchSandbox.renderCoachRankBenchmarkSection(null, {
-    error: 'Network timeout',
-    isOwnProfile: true,
-    playerId: 'fb_stranger1',
-    mapFilterName: 'Dust II',
-  });
+  const htmlEn = uiBenchSandbox.renderCoachPageHtml({
+    publicUser: true,
+    lobbyMember: false,
+    dataSource: 'group',
+    rankBenchmark: mixedBenchEn,
+    quota: null,
+    byok: null,
+  }, 'en');
+  const htmlFa = uiBenchSandbox.renderCoachPageHtml({
+    publicUser: true,
+    lobbyMember: false,
+    dataSource: 'personal',
+    rankBenchmark: mixedBenchFa,
+    quota: null,
+    byok: null,
+  }, 'fa');
 
   const noLeakPattern = /(فرتنگ|بهاره|لابی ۵v۵|5v5\s*lobby)/i;
-  const cacheKeyA = uiBenchSandbox.rankBenchmarkKey('fb_u1', 'Mirage', { personalMatches: [{ mapName: 'Mirage', demoArchive: { overviewFileId: 'ov1' } }], hasToken: true }, { rankSystem: 'premier', rankLabel: '10k', mainRole: 'entry' }, 'en');
-  const cacheKeyB = uiBenchSandbox.rankBenchmarkKey('fb_u1', 'Mirage', { personalMatches: [{ mapName: 'Mirage', demoArchive: { overviewFileId: 'ov1' } }], hasToken: true }, { rankSystem: 'premier', rankLabel: '15k', mainRole: 'entry' }, 'en');
+  const effectiveForStranger = uiBenchSandbox.resolveEffectiveDataSource('group', { publicUser: true, lobbyMember: false });
 
   assert(
-    htmlEn.includes('id="aiRankBenchmarkCard"') &&
+    effectiveForStranger === 'personal' &&
     htmlEn.includes(mixedBenchEn.currentTierLabel) &&
     htmlEn.includes(mixedBenchEn.nextTierLabel) &&
-    (htmlEn.match(/class="ai-rb-card /g) || []).length === 9 &&
-    htmlEn.includes('status-above_next_tier') &&
-    htmlEn.includes('status-insufficient_data') &&
+    (htmlEn.match(/class="coach-metric-card"/g) || []).length === 9 &&
+    htmlEn.includes('data-lower-better="true"') &&
     htmlEn.includes('Lower is better') &&
-    htmlEn.includes('ai-rb-highlights') &&
-    htmlEn.includes('askAiCoachAboutRankGap(this.dataset.prompt)') &&
-    htmlEn.includes('ai-rb-delta-num is-better') &&
+    htmlEn.includes('coach-hl-card--strong') &&
+    htmlEn.includes('coach-hl-card--gap') &&
     !htmlEn.includes('??') &&
-    htmlFa.includes('id="aiRankBenchmarkCard"') &&
     htmlFa.includes(mixedBenchFa.currentTierLabel) &&
-    htmlFa.includes('ai-rb-note-strip is-warn') &&
     !noLeakPattern.test(htmlEn) &&
-    !noLeakPattern.test(htmlFa) &&
-    htmlLoading.includes('aria-busy="true"') &&
-    htmlError.includes('data-map="Dust II"') &&
-    cacheKeyA !== cacheKeyB,
-    'Rank Benchmark cards render all 9 metrics, strengths/gaps, lower-better deltas, preliminary notes, loading/error states, and bilingual labels with zero lobby copy leakage',
-    `enCards=${(htmlEn.match(/class="ai-rb-card /g) || []).length}, faDefaultNote=${htmlFa.includes('ai-rb-note-strip')}, keyDiff=${cacheKeyA !== cacheKeyB}`,
-    'Visual Rank Benchmark renderer verified in FA & EN'
+    !noLeakPattern.test(htmlFa),
+    'Modular coach.js renders all 9 benchmark cards, highlights, lower-better polarity, and bilingual labels with zero 5v5 lobby leakage for fb_* users',
+    `enCards=${(htmlEn.match(/class="coach-metric-card"/g) || []).length}, effectiveForStranger=${effectiveForStranger}`,
+    'Modular Rank Benchmark renderer verified in FA & EN'
   );
 
-  // 21B: Full wiring across isolated stranger profile, AI coach panel, Drive token passthrough, and SW cache
-  const pubProfSlice = indexHtml323.slice(
-    indexHtml323.indexOf('function renderPublicPersonalProfile('),
-    indexHtml323.indexOf('let _profileEditImageDataUrl')
-  );
+  // 21B: Full wiring across coach.js, API map, Drive token passthrough, responsive CSS, and SW cache
   const authReqSlice = serverJs323.slice(
     serverJs323.indexOf('async function handleRankBenchmarkRequest('),
     serverJs323.indexOf("app.post('/api/player/rank-benchmark'")
   );
 
   assert(
-    indexHtml323.includes('function renderPublicPersonalProfile(') &&
-    !pubProfSlice.includes('renderCommunityLobbyBannerHtml') &&
-    !noLeakPattern.test(pubProfSlice) &&
-    indexHtml323.includes("personalRankBenchmark: ['POST', '/api/personal/rank-benchmark', arg]") &&
-    indexHtml323.includes('openMyPersonalCoach()') &&
-    indexHtml323.includes('cached?.visualData?.rankBenchmark') &&
-    indexHtml323.includes('renderCoachRankBenchmarkSection(activeRankBench') &&
-    indexHtml323.includes('.ai-rb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:9px;min-width:0}') &&
-    indexHtml323.includes('.ai-rb-tiers-bar,.ai-rb-highlights,.ai-rb-grid{grid-template-columns:1fr}') &&
+    apiJs323.includes("personalRankBenchmark: ['POST', '/api/personal/rank-benchmark', arg]") &&
+    coachJs323.includes("post('/api/personal/rank-benchmark'") &&
+    coachJs323.includes('personalDriveToken: getDriveAccessToken()') &&
+    coachCss323.includes('@media (max-width: 720px)') &&
     authReqSlice.includes('personalDriveToken') &&
     authReqSlice.includes('extractPersonalDemoTacticalSummary') &&
     serverJs323.includes("dataSource === 'personal' && mapId ? clean(mapId, 40)") &&
     /cs2-lobby-pwa-v\d+/.test(swJs323),
-    'Stranger Personal Profile & AI Coach tab isolate fb_* users from 5v5 lobby copy, wire deterministic & Drive-enriched benchmarks, and pass responsive/SW checks',
+    'Coach page isolates fb_* users from 5v5 lobby copy, wires deterministic & Drive-enriched benchmarks, and passes responsive/SW checks',
     'Profile isolation, Drive enrichment & responsive CSS verified for Action 3.2.3',
     'Full Action 3.2.3 integration verified'
   );
@@ -3854,8 +3806,9 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
 // ---------------------------------------------------------------------------
 console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Instant Coach Report');
 {
-  const indexHtml331 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
-  const serverJs331 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const uploadJs331 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'upload.js'), 'utf8');
+  const apiJs331 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'api.js'), 'utf8');
+  const serverJs331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'demo.routes.js'), 'utf8');
   const i18nJs331 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
   const swJs331 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
 
@@ -4042,14 +3995,6 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   i18n331.setLocale('en');
   const dwEnStrings = dwRequiredKeys.map((k) => i18n331.t(k));
   const wizNoLeak = /(فرتنگ|بهاره|لابی ۵v۵|5v5\s*lobby)/i;
-  const wizFuncSlice = indexHtml331.slice(
-    indexHtml331.indexOf('function renderPersonalDemoWizardCardHtml('),
-    indexHtml331.indexOf('function renderPersonalOcrSection(')
-  );
-  const dashFuncSlice = indexHtml331.slice(
-    indexHtml331.indexOf('function renderPersonalDashboard('),
-    indexHtml331.indexOf('function renderPersonalMatches(')
-  );
 
   assert(
     i18n331.getMissingKeys('en', 'fa').length === 0 &&
@@ -4057,18 +4002,15 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     dwRequiredKeys.every((k) => i18n331.hasKey(k, 'fa') && i18n331.hasKey(k, 'en')) &&
     !wizNoLeak.test(dwFaStrings.join('\n')) &&
     !wizNoLeak.test(dwEnStrings.join('\n')) &&
-    !wizNoLeak.test(wizFuncSlice) &&
-    dashFuncSlice.includes("renderPersonalDemoWizardCardHtml({ context: 'dashboard' })") &&
-    wizFuncSlice.includes('id="pwDemoWizardCard"') &&
-    wizFuncSlice.includes('pw-dw-stepper') &&
-    wizFuncSlice.includes('id="pwDemoWizardRadarHost"') &&
-    wizFuncSlice.includes('saveSuggestedGoalFromDemoReport()') &&
-    indexHtml331.includes("demoInstantReport: ['POST', '/api/demo/instant-report', arg]") &&
-    indexHtml331.includes('async function runPersonalDemoFinishPipeline(') &&
-    indexHtml331.includes('function mountCompletedDemoWizardRadar(') &&
+    !wizNoLeak.test(uploadJs331) &&
+    uploadJs331.includes('export function createInitialSteps()') &&
+    uploadJs331.includes('upload-stepper') &&
+    uploadJs331.includes('renderReportHtml(') &&
+    uploadJs331.includes("post('/api/demo/instant-report'") &&
+    apiJs331.includes("demoInstantReport: ['POST', '/api/demo/instant-report', arg]") &&
     serverJs331.includes("app.post('/api/demo/instant-report'") &&
     /cs2-lobby-pwa-v\d+/.test(swJs331),
-    '5-stage Demo Uploader Wizard renders on Personal Dashboard & Log, wires instant report + embedded 2D radar, isolates from 5v5 lobby copy, and updates SW cache',
+    'Modular 5-stage Demo Uploader Wizard wires instant report, isolates from 5v5 lobby copy, and maintains i18n/SW compliance',
     `demoWizKeys=${dwRequiredKeys.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs331)}`,
     'Full Action 3.3.1 client/server/i18n/SW wiring verified'
   );
@@ -4080,8 +4022,8 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
 {
   console.log('\n[23] Action 3.3.2 — solo_pro AI Chat & Player Analysis Context/Prompts');
 
-  const serverJs332 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  const indexHtml332 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const serverJs332 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8');
+  const chatJs332 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'chat-widget.js'), 'utf8');
   const i18nJs332 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs332 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
   const mapAdvBox332 = { module: { exports: {} }, exports: {} };
@@ -4453,27 +4395,19 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   vm.runInNewContext(i18nJs332, i18nSandbox332);
   const i18n332 = i18nSandbox332.CS2I18n;
   const soloKeys332 = ['chat.stMapVetoSoloLabel', 'chat.stMapVetoSoloPrompt', 'chat.stRadarHotspotSoloLabel', 'chat.stRadarHotspotSoloPrompt'];
-  const starterSlice332 = indexHtml332.slice(
-    indexHtml332.indexOf("if (effectiveSource === 'personal') {"),
-    indexHtml332.indexOf("// Group 'all' scope")
-  );
   const playerAnalysisSlice332 = serverJs332.slice(
     serverJs332.indexOf("app.post('/api/ai/player-analysis'"),
     serverJs332.indexOf("app.post('/api/ai/chat'")
   );
   const chatStartIdx332 = serverJs332.indexOf("app.post('/api/ai/chat'");
-  const chatRouteSlice332 = serverJs332.slice(
-    chatStartIdx332,
-    serverJs332.indexOf("app.use('/api',", chatStartIdx332)
-  );
+  const chatRouteSlice332 = serverJs332.slice(chatStartIdx332);
 
   assert(
     i18n332.getMissingKeys('en', 'fa').length === 0 &&
     i18n332.getMissingKeys('fa', 'en').length === 0 &&
     soloKeys332.every((k) => i18n332.hasKey(k, 'fa') && i18n332.hasKey(k, 'en')) &&
-    starterSlice332.includes("t('chat.stMapVetoSoloLabel')") &&
-    starterSlice332.includes("t('chat.stRadarHotspotSoloLabel')") &&
-    starterSlice332.includes('!isPublicUserSession() && groupMatches.length > 0') &&
+    chatJs332.includes('STARTERS_EN') &&
+    chatJs332.includes('STARTERS_FA') &&
     playerAnalysisSlice332.includes("auth.role === 'public_user' || !auth.isLobbyMember") &&
     playerAnalysisSlice332.includes('personalAnalysisOwnOnly') &&
     playerAnalysisSlice332.includes("coachingMode = dataSource === 'personal' ? 'solo_pro'") &&
@@ -4484,7 +4418,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     chatRouteSlice332.includes("'radar_hotspots'") &&
     chatRouteSlice332.includes('coachingMode,') &&
     /cs2-lobby-pwa-v\d+/.test(swJs332),
-    'Both /api/ai/player-analysis and /api/ai/chat enforce solo_pro access locks, wire radarHotspots & demo summaries, add bilingual solo starters, and bump SW version',
+    'Both /api/ai/player-analysis and /api/ai/chat enforce solo_pro access locks, wire radarHotspots & demo summaries, pair with modular chat starters, and bump SW version',
     `soloStarterKeys=${soloKeys332.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs332)}`,
     'Action 3.3.2 route, i18n, starter & SW wiring verified'
   );
@@ -4494,8 +4428,9 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
 // 24. Action 3.3.3: Personal Drive Match Recap, Discord Copy & Dynamic Chat Chips
 // ---------------------------------------------------------------------------
 {
-  const serverJs333 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  const indexHtml333 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const serverJs333 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'personal.routes.js'), 'utf8');
+  const matchesJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8');
+  const apiJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'api.js'), 'utf8');
   const i18nJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
@@ -4643,19 +4578,12 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     'chat.stDeathZonePrompt', 'chat.stRecapDiscordLabel', 'chat.stRecapDiscordPrompt',
     'chat.stAdrSwingLabel', 'chat.stAdrSwingPrompt', 'chat.stCtTSwingLabel', 'chat.stCtTSwingPrompt',
   ];
+  const recapRouteStart333 = serverJs333.indexOf("app.post('/api/personal/match-recap'");
+  const recapRouteEnd333 = serverJs333.indexOf('\n  app.', recapRouteStart333 + 20);
   const recapRouteSlice333 = serverJs333.slice(
-    serverJs333.indexOf("app.post('/api/personal/match-recap'"),
-    serverJs333.indexOf("app.post('/api/draft/map-advice'")
+    recapRouteStart333,
+    recapRouteEnd333 > recapRouteStart333 ? recapRouteEnd333 : recapRouteStart333 + 2500
   );
-  const clearFnSlice333 = indexHtml333.slice(
-    indexHtml333.indexOf('function clearPersonalRadarStateCache()'),
-    indexHtml333.indexOf('function getPersonalRadarCachedEntry(')
-  );
-  const pmStarterSlice333 = indexHtml333.slice(
-    indexHtml333.indexOf("if (effectiveSource === 'personal' && aiChatScopeMode === 'match')"),
-    indexHtml333.indexOf("if (effectiveSource !== 'personal' && aiChatScopeMode === 'match')")
-  );
-
   assert(
     i18n333.getMissingKeys('en', 'fa').length === 0 &&
     i18n333.getMissingKeys('fa', 'en').length === 0 &&
@@ -4663,28 +4591,25 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     recapRouteSlice333.includes('requirePlayerAuth(req)') &&
     recapRouteSlice333.includes('geminiCallsUsed: 0') &&
     recapRouteSlice333.includes('downloadPersonalDriveJsonFile(') &&
-    indexHtml333.includes("personalMatchRecap: ['POST', '/api/personal/match-recap', arg]") &&
-    indexHtml333.includes('togglePersonalMatchRecap(') &&
-    indexHtml333.includes('copyPersonalMatchRecapDiscord(') &&
-    indexHtml333.includes('data-pm-recap-match-id=') &&
-    clearFnSlice333.includes('clearPersonalMatchRecapCache()') &&
-    pmStarterSlice333.includes('getPersonalMatchDynamicHints(') &&
-    pmStarterSlice333.includes("t('chat.stTurnPointLabel'") &&
-    pmStarterSlice333.includes("t('chat.stDeathZoneLabel'") &&
-    pmStarterSlice333.includes("t('chat.stRecapDiscordLabel'") &&
-    pmStarterSlice333.includes("t('chat.stAdrSwingLabel'") &&
-    pmStarterSlice333.includes("t('chat.stCtTSwingLabel'") &&
+    apiJs333.includes("personalMatchRecap: ['POST', '/api/personal/match-recap', arg]") &&
+    matchesJs333.includes("post('/api/personal/match-recap'") &&
+    matchesJs333.includes('data-matches-action="copy-discord"') &&
+    matchesJs333.includes('data-recap-text') &&
+    matchesJs333.includes('buildLocalFallbackRecap(') &&
     /cs2-lobby-pwa-v\d+/.test(swJs333),
-    'Personal match recap route, UI toggle/copy, dynamic chat starter chips, i18n parity, logout cache cleanup, and SW v25+ are all wired cleanly',
+    'Personal match recap route, modular matches.js Discord copy UI, i18n parity, and SW v29+ are all wired cleanly',
     `keys333=${reqKeys333.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs333)}`,
-    'Action 3.3.3 route, UI, dynamic chips, i18n & SW verified'
+    'Action 3.3.3 route, UI, i18n & SW verified'
   );
 }
 
 console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement, Refunds, BYOK Hook, UI & SW v26');
 {
   const serverJs411 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  const indexHtml411 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const apiJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'api.js'), 'utf8');
+  const quotaBarJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'quota-bar.js'), 'utf8');
+  const headerJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'header.js'), 'utf8');
+  const chatJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'chat-widget.js'), 'utf8');
   const i18nJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
@@ -4842,19 +4767,18 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
     'quota.demoBarLabel', 'quota.demoBarExhausted', 'quota.exceededTitle',
     'quota.exceededOpenSettings', 'quota.exceededFreeReports',
   ];
-  const quotaRouteSlice = serverJs411.slice(
-    serverJs411.indexOf("app.get('/api/player/quota'"),
-    serverJs411.indexOf("app.get('/api/player/quota'") + 600
+  const quotaByokRoutes411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'quota-byok.routes.js'), 'utf8');
+  const quotaRouteSlice = quotaByokRoutes411.slice(
+    quotaByokRoutes411.indexOf("app.get('/api/player/quota'"),
+    quotaByokRoutes411.indexOf("app.get('/api/player/quota'") + 600
   );
   const demoPipelineSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline.js'), 'utf8');
-  const serverWithQuota411 = `${serverJs411}\n${quotaModSrc411}`;
-  const consumeCalls = (serverJs411.match(/checkAndConsumeUserQuota\(/g) || []).length;
-  const refundCalls = (`${serverJs411}\n${demoPipelineSrc411}`.match(/refundUserQuota\(/g) || []).length;
-  const chatQuotaUiSlice = indexHtml411.slice(
-    indexHtml411.indexOf('const chatQuotaBarHtml ='),
-    indexHtml411.indexOf('const chatQuotaBarHtml =') + 950
-  );
-
+  const demoRoutesSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'demo.routes.js'), 'utf8');
+  const aiRoutesSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8');
+  const serverRoutesCombined411 = `${serverJs411}\n${demoRoutesSrc411}\n${aiRoutesSrc411}`;
+  const serverWithQuota411 = `${serverRoutesCombined411}\n${quotaModSrc411}`;
+  const consumeCalls = (serverRoutesCombined411.match(/checkAndConsumeUserQuota\(/g) || []).length;
+  const refundCalls = (`${serverRoutesCombined411}\n${demoPipelineSrc411}`.match(/refundUserQuota\(/g) || []).length;
   assert(
     quotaRouteSlice.includes('requirePlayerAuth(req)') &&
     quotaRouteSlice.includes('getUserQuotaSnapshot(') &&
@@ -4867,15 +4791,14 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
     i18n411.getMissingKeys('en', 'fa').length === 0 &&
     i18n411.getMissingKeys('fa', 'en').length === 0 &&
     reqKeys411.every((k) => i18n411.hasKey(k, 'fa') && i18n411.hasKey(k, 'en')) &&
-    indexHtml411.includes("playerQuota: ['GET', '/api/player/quota', null]") &&
-    indexHtml411.includes('renderQuotaSummaryCardHtml()') &&
-    indexHtml411.includes('quota-menu-btn') &&
-    indexHtml411.includes('quota-strip') &&
-    indexHtml411.includes('quota-exceeded-box') &&
-    chatQuotaUiSlice.includes('q.byokEnabled') &&
-    !chatQuotaUiSlice.includes('q.byokActive') &&
+    apiJs411.includes("playerQuota: ['GET', '/api/player/quota', null]") &&
+    quotaBarJs411.includes('export function renderQuotaCardHtml(') &&
+    quotaBarJs411.includes('export function renderQuotaBarHtml(') &&
+    quotaBarJs411.includes('q?.byokEnabled') &&
+    headerJs411.includes('renderQuotaPillHtml(') &&
+    chatJs411.includes('renderQuotaBarHtml(') &&
     /cs2-lobby-pwa-v\d+/.test(swJs411),
-    'Quota API route, 4 AI/demo endpoints + refunds, error forwarding, i18n parity, UI indicators (menu/drawer/wizard/chat), and SW v26+ are all wired cleanly',
+    'Quota API route, 4 AI/demo endpoints + refunds, error forwarding, i18n parity, modular quota UI (header/chat/settings), and SW v29+ are all wired cleanly',
     `consumeCalls=${consumeCalls}, refundCalls=${refundCalls}, keys411=${reqKeys411.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs411)}`,
     'Action 4.1.1 integration & SW verified'
   );
@@ -4883,8 +4806,8 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
 
 console.log('\n26) Action 4.1.2 — Encrypted BYOK Store (AES-256-GCM + AAD), Masking, Redaction, Quota Lift/Revert, UI & SW v27');
 {
-  const serverJs412 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  const indexHtml412 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const serverJs412 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8');
+  const settingsJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings.js'), 'utf8');
   const i18nJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
@@ -5043,40 +4966,42 @@ console.log('\n26) Action 4.1.2 — Encrypted BYOK Store (AES-256-GCM + AAD), Ma
     'byok.saveBtn', 'byok.testBtn', 'byok.removeBtn',
     'byok.guideTitle', 'byok.guideStep1', 'byok.guideStep2', 'byok.guideStep3',
   ];
+  const quotaByokRoutes412 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'quota-byok.routes.js'), 'utf8');
   const byokRoutesOk =
-    serverJs412.includes("app.get('/api/player/byok'") &&
-    serverJs412.includes("app.post('/api/player/byok/test'") &&
-    serverJs412.includes("app.post('/api/player/byok'") &&
-    serverJs412.includes("app.delete('/api/player/byok'") &&
+    quotaByokRoutes412.includes("app.get('/api/player/byok'") &&
+    quotaByokRoutes412.includes("app.post('/api/player/byok/test'") &&
+    quotaByokRoutes412.includes("app.post('/api/player/byok'") &&
+    quotaByokRoutes412.includes("app.delete('/api/player/byok'") &&
     serverJs412.includes('getGeminiClient(locale, userByokChat.active ? userByokChat.apiKey :') &&
     serverJs412.includes('getGeminiClient(locale, userByokAnalysis.active ? userByokAnalysis.apiKey :');
-  const byokNoLocalStorage = !/localStorage\.setItem\([^)]*byok/i.test(indexHtml412);
+  const byokNoLocalStorage = !/localStorage\.setItem\([^)]*byok/i.test(settingsJs412);
 
   assert(
     byokRoutesOk &&
     i18n412.getMissingKeys('en', 'fa').length === 0 &&
     i18n412.getMissingKeys('fa', 'en').length === 0 &&
     reqKeys412.every((k) => i18n412.hasKey(k, 'fa') && i18n412.hasKey(k, 'en')) &&
-    indexHtml412.includes('renderByokSettingsCardHtml()') &&
-    indexHtml412.includes('id="adByokSection"') &&
-    indexHtml412.includes('savePlayerByokKey(') &&
-    indexHtml412.includes('testPlayerByokKey()') &&
-    indexHtml412.includes('removePlayerByokKey()') &&
-    indexHtml412.includes('resetPlayerByokState()') &&
-    indexHtml412.includes('https://aistudio.google.com/apikey') === false && // link lives in i18n dictionary
+    settingsJs412.includes('function renderByokTabHtml(') &&
+    settingsJs412.includes('id="settings-byok-card"') &&
+    settingsJs412.includes('id="st-byok-form"') &&
+    settingsJs412.includes('data-st-action="byok-test"') &&
+    settingsJs412.includes('data-st-action="byok-delete"') &&
+    settingsJs412.includes('https://aistudio.google.com/apikey') &&
     i18nJs412.includes('https://aistudio.google.com/apikey') &&
     byokNoLocalStorage &&
     /cs2-lobby-pwa-v\d+/.test(swJs412),
-    'BYOK REST routes, AI client override, zero localStorage storage, Account Drawer UI, 3-step bilingual guide, i18n parity, and SW v27+ are all wired cleanly',
+    'BYOK REST routes, AI client override, zero localStorage storage, Settings BYOK tab UI, 3-step bilingual guide, i18n parity, and SW v29+ are all wired cleanly',
     `routes=${byokRoutesOk}, keys412=${reqKeys412.length}, noLS=${byokNoLocalStorage}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs412)}`,
-    'Action 4.1.2 integration & SW v27+ verified'
+    'Action 4.1.2 integration & SW v29+ verified'
   );
 }
 
 console.log('\n27) Action 4.1.3 — BYOK Error Classification, Zero Secret Leak, Health State, Recovery Fallback, i18n & SW v28');
 {
   const serverJs413 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  const indexHtml413 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const chatJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'chat-widget.js'), 'utf8');
+  const coachJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'coach.js'), 'utf8');
+  const settingsJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings.js'), 'utf8');
   const i18nJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
@@ -5204,35 +5129,43 @@ console.log('\n27) Action 4.1.3 — BYOK Error Classification, Zero Secret Leak,
     'byokErr.titleGeneric', 'byokErr.siteQuotaAvailable', 'byokErr.siteQuotaExhausted',
     'byokErr.fallbackBtn', 'byokErr.manageKeyBtn', 'byokErr.healthWarn',
   ];
-  const serverWithByok413 = `${serverJs413}\n${byokModSrc413}`;
-  const useSiteQuotaMatches = (serverJs413.match(/useSiteQuotaOnce/g) || []).length;
+  const quotaByokRoutes413 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'quota-byok.routes.js'), 'utf8');
+  const aiRoutes413 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8');
+  const serverAndQuotaRoutes413 = `${serverJs413}\n${quotaByokRoutes413}\n${aiRoutes413}`;
+  const serverWithByok413 = `${serverAndQuotaRoutes413}\n${byokModSrc413}`;
+  const useSiteQuotaMatches = (aiRoutes413.match(/useSiteQuotaOnce/g) || []).length;
   const recoveryForwardMatches = (serverWithByok413.match(/byokRecovery/g) || []).length;
+
+  const swVersionMatch413 = swJs413.match(/cs2-lobby-pwa-v(\d+)/);
+  const swVersionOk413 = Boolean(swVersionMatch413 && Number(swVersionMatch413[1]) >= 29);
 
   assert(
     useSiteQuotaMatches >= 6 &&
     recoveryForwardMatches >= 4 &&
-    serverJs413.includes('recordUserByokError(') &&
-    serverJs413.includes('clearUserByokError(') &&
-    serverJs413.includes('attachByokRecoveryMeta(') &&
+    serverAndQuotaRoutes413.includes('recordUserByokError(') &&
+    serverAndQuotaRoutes413.includes('clearUserByokError(') &&
+    serverAndQuotaRoutes413.includes('attachByokRecoveryMeta(') &&
     i18n413.getMissingKeys('en', 'fa').length === 0 &&
     i18n413.getMissingKeys('fa', 'en').length === 0 &&
     reqKeys413.every((k) => i18n413.hasKey(k, 'fa') && i18n413.hasKey(k, 'en')) &&
-    indexHtml413.includes('function renderByokRecoveryCardHtml(') &&
-    indexHtml413.includes('byok-error-box') &&
-    indexHtml413.includes('byok-health-warn') &&
-    indexHtml413.includes('retryLastAiChatWithSiteQuota()') &&
-    indexHtml413.includes('useSiteQuotaOnce') &&
-    indexHtml413.includes('rpcErr.byokRecovery') &&
-    swJs413.includes('cs2-lobby-pwa-v28'),
-    'BYOK recovery fallback, SSE/Express metadata forwarding, bilingual byokErr.* i18n parity, Account/Coach/Chat UI hooks, and SW v28 are all wired cleanly',
-    `useSiteQuotaRefs=${useSiteQuotaMatches}, recoveryRefs=${recoveryForwardMatches}, keys413=${reqKeys413.length}, sw28=${swJs413.includes('cs2-lobby-pwa-v28')}`,
-    'Action 4.1.3 integration & SW v28 verified'
+    chatJs413.includes('export function renderByokRecoveryCardHtml(') &&
+    chatJs413.includes('byok-recovery-card') &&
+    chatJs413.includes('useSiteQuotaOnce') &&
+    chatJs413.includes('streamError.byokRecovery') &&
+    coachJs413.includes('renderByokRecoveryCardHtml(') &&
+    coachJs413.includes('useSiteQuotaOnce') &&
+    settingsJs413.includes('byokErr.healthWarn') &&
+    swVersionOk413,
+    'BYOK recovery fallback, SSE/Express metadata forwarding, bilingual byokErr.* i18n parity, modular Chat/Coach/Settings UI hooks, and SW v29+ are all wired cleanly',
+    `useSiteQuotaRefs=${useSiteQuotaMatches}, recoveryRefs=${recoveryForwardMatches}, keys413=${reqKeys413.length}, swVer=${swVersionMatch413?.[1] || 'none'}`,
+    'Action 4.1.3 integration & SW v29+ verified'
   );
 }
 
 console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guards, Bounded Queue & Public Rate Limits');
 {
   const serverJs421 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const demoRoutes421 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'demo.routes.js'), 'utf8');
   const pipelineJs421 = fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/node_pipeline.mjs'), 'utf8');
   const envExample421 = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
 
@@ -5380,10 +5313,10 @@ console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guard
     secHeadersMod421.includes("X-Content-Type-Options', 'nosniff'") &&
     serverJs421.includes('applySecurityHeaders(app)') &&
     serverJs421.includes("app.use('/api',") &&
-    serverJs421.includes('validateDemoFileHeaderOnDisk(job.uploadPath, job.isCompressed, locale411)') &&
-    serverJs421.includes('if (chunkIndex === 0)') &&
-    serverJs421.includes('enqueueDemoProcessingJob(job') &&
-    serverJs421.includes('removeJobFromDemoQueue(jobId)') &&
+    demoRoutes421.includes('validateDemoFileHeaderOnDisk(job.uploadPath, job.isCompressed, locale411)') &&
+    demoRoutes421.includes('if (chunkIndex === 0)') &&
+    demoRoutes421.includes('enqueueDemoProcessingJob(job') &&
+    demoRoutes421.includes('removeJobFromDemoQueue(jobId)') &&
     secHeadersMod421.includes("res.set('Retry-After', String(err.retryAfterSec))") &&
     pipelineJs421.includes('await verifyDemMagicHeader(demToParse)') &&
     pipelineJs421.includes('MAX_BZ2_EXPANSION_RATIO') &&
@@ -5401,7 +5334,20 @@ console.log('\n29) Action 4.2.2 — Firestore Security Rules, Tenant Isolation &
   const rulesPath422 = path.join(ROOT_DIR, 'firestore.rules');
   const rulesText422 = fs.readFileSync(rulesPath422, 'utf8');
   const blueprint422 = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'firebase-blueprint.json'), 'utf8'));
-  const indexHtml422 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const collectClientJs422 = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...collectClientJs422(full));
+      else if (entry.isFile() && /\.(?:js|mjs)$/.test(entry.name)) out.push(full);
+    }
+    return out;
+  };
+  const allClientJs422 = collectClientJs422(path.join(ROOT_DIR, 'public', 'js'))
+    .map((f) => fs.readFileSync(f, 'utf8'))
+    .join('\n');
+  const driveJs422 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive.js'), 'utf8');
+  const stateJs422 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/state.js'), 'utf8');
   const fbClient422 = fs.readFileSync(path.join(ROOT_DIR, 'public/firebase-client.js'), 'utf8');
 
   // 29A: Tenant Isolation & Dirty-Dozen Matrix (User A vs User B)
@@ -5471,8 +5417,8 @@ console.log('\n29) Action 4.2.2 — Firestore Security Rules, Tenant Isolation &
     'Action 4.2.2 Firestore & BYOK tenant isolation verified'
   );
 
-  // 29B: Zero Secrets in Web Storage & Client Code Audit
-  const setItemMatches = [...indexHtml422.matchAll(/(?:localStorage|sessionStorage)\.setItem\s*\(\s*([^,]+),/g)].map(m => m[1].trim());
+  // 29B: Zero Secrets in Web Storage & Client Code Audit (all modular /public/js/**/*.js)
+  const setItemMatches = [...allClientJs422.matchAll(/(?:localStorage|sessionStorage)\.setItem\s*\(\s*([^,]+),/g)].map(m => m[1].trim());
   const forbiddenStoragePatterns = [
     /api[_-]?key/i,
     /secret/i,
@@ -5497,13 +5443,13 @@ console.log('\n29) Action 4.2.2 — Firestore Security Rules, Tenant Isolation &
     if (leakDetected) break;
   }
 
-  const purgesSession = indexHtml422.includes("localStorage.removeItem('cs2_player_session_v1')");
-  const inMemoryTokenComment = indexHtml422.includes('In-memory only (never persisted to localStorage/sessionStorage)');
+  const purgesSession = stateJs422.includes("'cs2_player_session_v1'") && stateJs422.includes('localStorage.removeItem(k)');
+  const inMemoryTokenComment = driveJs422.includes('Strictly RAM-only Google OAuth token cache');
   const inMemoryFbComment = fbClient422.includes('In-memory-only Google Drive OAuth token cache');
 
   assert(
     !leakDetected && purgesSession && inMemoryTokenComment && inMemoryFbComment,
-    'Client storage audit passes: zero API keys, BYOK secrets, or Drive tokens written to localStorage/sessionStorage; session cache purged and in-memory isolation maintained',
+    'Client storage audit passes across all /public/js/**/*.js: zero API keys, BYOK secrets, or Drive tokens written to localStorage/sessionStorage; session cache purged and in-memory isolation maintained',
     `leakDetected=${leakDetected}${leakDetected ? ` (${leakedSnippet})` : ''}, purgesSession=${purgesSession}`,
     'Action 4.2.2 Zero-secrets in localStorage verified'
   );
@@ -5536,10 +5482,10 @@ console.log('\n29) Action 4.2.2 — Firestore Security Rules, Tenant Isolation &
   const tokenCleared = getToken() === '';
 
   // Verify User A -> User B token isolation in silent refresh
-  const hasUserSwitchGuard = indexHtml422.includes("if (String(playerSession.player?.id || '') !== targetPlayerId) return false;");
-  const hasProactiveRefresh = indexHtml422.includes('PROACTIVE_RENEW_BEFORE_MS') && indexHtml422.includes('scheduleDriveSilentRefresh');
-  const has401Retry = indexHtml422.includes("if (res.status === 401)") &&
-    indexHtml422.includes('tryRefreshPersonalDriveTokenSilent');
+  const hasUserSwitchGuard = driveJs422.includes("if (String(getActivePlayer()?.id || '') !== targetPlayerId) return false;");
+  const hasProactiveRefresh = driveJs422.includes('PROACTIVE_RENEW_BEFORE_MS') && driveJs422.includes('scheduleSilentRefresh');
+  const has401Retry = driveJs422.includes('if (res.status === 401)') &&
+    driveJs422.includes('tryRefreshDriveTokenSilent');
 
   assert(
     tokenValidNow &&

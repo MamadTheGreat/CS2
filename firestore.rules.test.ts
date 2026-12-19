@@ -144,11 +144,24 @@ try {
     });
 
     test('Zero Secrets Policy in Client Code & Storage', () => {
-      const indexHtml = fs.readFileSync(path.join(root, 'Index.html'), 'utf8');
-      expect(indexHtml).not.toContain('localStorage.setItem(\'personal_byok\'');
-      expect(indexHtml).not.toContain('localStorage.setItem(\'gemini_api_key\'');
-      expect(indexHtml).not.toContain('localStorage.setItem(\'drive_access_token\'');
-      expect(indexHtml).toContain('// In-memory only (never persisted to localStorage/sessionStorage)');
+      const collectJs = (dir: string): string[] => {
+        const out: string[] = [];
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) out.push(...collectJs(full));
+          else if (entry.isFile() && /\.(?:js|mjs)$/.test(entry.name)) out.push(full);
+        }
+        return out;
+      };
+      const clientFiles = [
+        ...collectJs(path.join(root, 'public', 'js')),
+        path.join(root, 'public', 'firebase-client.js'),
+      ];
+      const combinedClientJs = clientFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+      expect(combinedClientJs).not.toContain("localStorage.setItem('personal_byok'");
+      expect(combinedClientJs).not.toContain("localStorage.setItem('gemini_api_key'");
+      expect(combinedClientJs).not.toContain("localStorage.setItem('drive_access_token'");
+      expect(combinedClientJs).toContain('Strictly RAM-only Google OAuth token cache');
     });
   });
 } catch {}

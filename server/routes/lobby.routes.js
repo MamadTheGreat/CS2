@@ -1,0 +1,628 @@
+/* CS2 Coach 5v5 Lobby Management & Invitation Link Routes (/server/routes/lobby.routes.js) */
+import { resolveRequestLocale, tServer } from '../locales/registry.js';
+import { createError } from '../middleware/security-headers.js';
+import { checkAuthRateLimit } from '../middleware/rate-limit.js';
+import {
+  requireAdmin,
+  setPlayerSessionCookie,
+  signFirebaseSessionToken,
+  isSyntheticPublicUserId,
+} from '../middleware/auth.js';
+import { finalizeDemoJobForMatch } from '../services/demo-pipeline.js';
+import { matchDossierPlayer, computeDossierCoachingInsights } from '../services/demo-insights.js';
+import { buildLobbyDraftMapAdvice } from '../services/map-advice.js';
+import {
+  uid,
+  clean,
+  num,
+  safeJson,
+  evaluateSingleGoalAgainstMatch,
+  normalizeLinkedEmail,
+  canonicalInviteCode,
+  hashInviteCode,
+  generateLobbyInviteCode,
+  safeEqualHexDigest,
+  isInviteActive,
+  buildAdminLobbyLinksView,
+  getServiceAccessToken,
+  sheetsFetch,
+  validateImageDataUrl,
+  uploadImageToDrive,
+  lobbyAction,
+  ensureSheetsBootstrapped,
+  getAppDataFromSheets,
+  savePlayerToSheet,
+  savePlayerAccountToSheet,
+  saveCategoryToSheet,
+  saveMatchToSheet,
+  deleteFromSheet,
+  saveLobbyToSheet,
+  memoryStore,
+  syncMedalsInMemory,
+  getMemoryAppData,
+  saveCategoryInMemory,
+  savePlayerInMemory,
+  savePlayerAccountInMemory,
+  saveMatchInMemory,
+  setAppDataSnapshot,
+  loadCurrentAppData,
+  loadPlayerAccountsForAuth,
+  persistPlayerAccountRecord,
+  buildFirebasePlayerContext,
+  savePlayerGoalForPlayer,
+  loadAllPlayerGoalsMap,
+} from '../services/sheets-store.js';
+
+export async function evaluateActiveGoalsForGroupMatch({
+  matchId,
+  isEdit = false,
+  hasDemoJob = false,
+  matchInput = {},
+  preparedDemo = null,
+  locale = 'fa',
+}) {
+  if (!matchId || (isEdit && !hasDemoJob)) return [];
+  const playersInMatch = Array.isArray(matchInput?.players) ? matchInput.players : [];
+  if (!playersInMatch.length) return [];
+
+  const goalMap = await loadAllPlayerGoalsMap();
+  if (!goalMap.size) return [];
+
+  const candidates = playersInMatch.filter((p) => {
+    const pid = String(p?.playerId || '');
+    const g = goalMap.get(pid);
+    return g && g.source !== 'personal' && g.metricKey !== 'custom';
+  });
+  if (!candidates.length) return [];
+
+  const appData = await loadCurrentAppData().catch(() => ({ players: [], matches: [] }));
+  let insights = null;
+  if (preparedDemo?.dossier) {
+    try {
+      const primaryDoc = preparedDemo.dossier;
+      const secondaryDoc = preparedDemo.deepObj || safeJson(preparedDemo.rawText, null);
+      const reportDoc = preparedDemo.report || null;
+      insights = computeDossierCoachingInsights(primaryDoc, appData.players || [], appData.matches || [], '', secondaryDoc, reportDoc, locale);
+    } catch {
+      insights = null;
+    }
+  }
+
+  const profiles = Array.isArray(insights?.players_coaching_profiles) ? insights.players_coaching_profiles : [];
+  const playerMapObj = matchInput?.demoPlayerMap && typeof matchInput.demoPlayerMap === 'object' ? matchInput.demoPlayerMap : {};
+  const steamBySitePid = new Map();
+  Object.entries(playerMapObj).forEach(([sid, pid]) => {
+    if (sid && pid) steamBySitePid.set(String(pid), String(sid));
+  });
+
+  const updated = [];
+  for (const row of candidates) {
+    const pid = String(row.playerId);
+    const goal = goalMap.get(pid);
+    if (!goal) continue;
+    let pm = profiles.find((pr) => String(pr.site_player_id || '') === pid) || null;
+    if (!pm && steamBySitePid.has(pid)) {
+      const sid = steamBySitePid.get(pid);
+      pm = profiles.find((pr) => String(pr.steamid || '') === sid || String(pr.player_id || '').replace(/^steam:/, '') === sid) || null;
+    }
+    if (!pm && preparedDemo?.dossier) {
+      const matched = matchDossierPlayer(preparedDemo.dossier, pid, appData.players || [], preparedDemo.report || null);
+      if (matched) pm = profiles.find((pr) => String(pr.player_id) === String(matched.player_id)) || null;
+    }
+
+    const res = evaluateSingleGoalAgainstMatch({
+      goal,
+      matchKey: String(matchId),
+      mapLabel: clean(matchInput.mapName || preparedDemo?.mapLabel || '', 40),
+      playerStatRow: row,
+      playerCoachingMetrics: pm,
+      matchSource: 'group',
+      locale,
+    });
+    if (res.evaluated && res.evaluation) {
+      const saved = await savePlayerGoalForPlayer(pid, {
+        ...goal,
+        evaluation: res.evaluation,
+      }, locale);
+      updated.push({ playerId: pid, goal: saved.goal });
+    }
+  }
+  return updated;
+}
+
+export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlayer, invalidateAiCache }) {
+  app.post('/api/draft/map-advice', async (req, res, next) => {
+    try {
+      const locale = resolveRequestLocale(req);
+      const token = await getServiceAccessToken();
+      const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+      if (token) setAppDataSnapshot(data);
+      res.json(buildLobbyDraftMapAdvice(data, { body: req.body, locale }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/save', async (req, res, next) => {
+    try {
+      const locale = resolveRequestLocale(req);
+      const payload = req.body || {};
+      requireAdmin(payload.pin, locale);
+      const type = payload.type;
+      const item = payload.item || {};
+      if (!['players', 'playerAccount', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
+        throw createError('نوع اطلاعات نامعتبر است.', 400);
+      }
+
+      const token = await getServiceAccessToken();
+      if (token) {
+        await ensureSheetsBootstrapped(token);
+        if (type === 'players') {
+          await savePlayerToSheet(token, item);
+        } else if (type === 'playerAccount') {
+          await savePlayerAccountToSheet(token, item);
+        } else if (type === 'categories') {
+          await saveCategoryToSheet(token, item);
+        } else if (type === 'teams') {
+          const imageUrl = await uploadImageToDrive(token, item.image);
+          await sheetsFetch(
+            token,
+            `/values/${encodeURIComponent('Teams!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                values: [[uid(), clean(item.name, 60), clean(item.tag, 8), imageUrl, new Date().toISOString()]],
+              }),
+            }
+          );
+        } else if (type === 'maps') {
+          const imageUrl = await uploadImageToDrive(token, item.image);
+          await sheetsFetch(
+            token,
+            `/values/${encodeURIComponent('Maps!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                values: [[uid(), clean(item.name, 60), imageUrl, true, new Date().toISOString()]],
+              }),
+            }
+          );
+        } else if (type === 'matches') {
+          const isMatchEdit = Boolean(item.id);
+          const hasDemoJob = Boolean(item.demoJobId);
+          const savedInfo = await saveMatchToSheet(token, item, null);
+          await evaluateActiveGoalsForGroupMatch({
+            matchId: savedInfo?.id || item.id,
+            isEdit: isMatchEdit,
+            hasDemoJob,
+            matchInput: item,
+            preparedDemo: savedInfo?.preparedDemo || null,
+            locale,
+          }).catch(() => {});
+        }
+        invalidateAiCache();
+        res.json(await getAppDataFromSheets(token));
+      } else {
+        if (type === 'players') savePlayerInMemory(item);
+        else if (type === 'playerAccount') savePlayerAccountInMemory(item);
+        else if (type === 'categories') saveCategoryInMemory(item);
+        else if (type === 'teams') {
+          memoryStore.teams.push({
+            id: uid(),
+            name: clean(item.name, 60),
+            tag: clean(item.tag, 8),
+            image: validateImageDataUrl(item.image),
+            createdAt: new Date().toISOString(),
+          });
+        } else if (type === 'maps') {
+          memoryStore.maps.push({
+            id: uid(),
+            name: clean(item.name, 60),
+            image: validateImageDataUrl(item.image),
+            active: true,
+            createdAt: new Date().toISOString(),
+          });
+        } else if (type === 'matches') {
+          const isMatchEdit = Boolean(item.id);
+          const hasDemoJob = Boolean(item.demoJobId);
+          const savedMatchId = saveMatchInMemory(item);
+          let preparedDemo = null;
+          if (item.demoJobId) {
+            preparedDemo = await finalizeDemoJobForMatch({
+              token: null,
+              driveToken: null,
+              matchId: savedMatchId,
+              matchInput: item,
+              score1: num(item.score1),
+              score2: num(item.score2),
+              t1: clean(item.team1Id, 80),
+              t2: clean(item.team2Id, 80),
+              matchDate: new Date(item.date || Date.now()).toISOString(),
+            });
+          }
+          await evaluateActiveGoalsForGroupMatch({
+            matchId: savedMatchId,
+            isEdit: isMatchEdit,
+            hasDemoJob,
+            matchInput: item,
+            preparedDemo,
+            locale,
+          }).catch(() => {});
+        }
+        invalidateAiCache();
+        res.json(getMemoryAppData());
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/delete', async (req, res, next) => {
+    try {
+      const payload = req.body || {};
+      requireAdmin(payload.pin, resolveRequestLocale(req));
+      const key = payload.type;
+      if (!['players', 'teams', 'maps', 'matches', 'categories'].includes(key)) {
+        throw createError('درخواست نامعتبر است.', 400);
+      }
+
+      const token = await getServiceAccessToken();
+      if (token) {
+        await deleteFromSheet(token, key, payload.id);
+        invalidateAiCache();
+        res.json(await getAppDataFromSheets(token));
+      } else {
+        const deletedMatch = key === 'matches' ? memoryStore.matches.find((m) => String(m.id) === String(payload.id)) : null;
+        memoryStore[key] = memoryStore[key].filter((entry) => String(entry.id) !== String(payload.id));
+        if (key === 'categories') {
+          memoryStore.matches.forEach((m) => {
+            if (String(m.categoryId || '') === String(payload.id)) m.categoryId = '';
+          });
+          syncMedalsInMemory([{ scope: 'weekly', refId: payload.id }]);
+        }
+        if (key === 'matches') {
+          memoryStore.rounds = memoryStore.rounds.filter(
+            (r) => String(r.matchId) !== String(payload.id)
+          );
+          const scopes = [{ scope: 'match', refId: payload.id }];
+          if (deletedMatch?.categoryId) scopes.push({ scope: 'weekly', refId: deletedMatch.categoryId });
+          syncMedalsInMemory(scopes);
+          memoryStore.demoArchives = memoryStore.demoArchives.filter(
+            (da) => String(da.siteMatchId) !== String(payload.id)
+          );
+        }
+        if (key === 'players') {
+          memoryStore.medals = memoryStore.medals.filter((m) => String(m.playerId) !== String(payload.id));
+          memoryStore.playerAccounts = memoryStore.playerAccounts.filter(
+            (a) => String(a.playerId) !== String(payload.id)
+          );
+          memoryStore.personalSummaries = memoryStore.personalSummaries.filter(
+            (ps) => String(ps.playerId) !== String(payload.id)
+          );
+          memoryStore.playerGoals = memoryStore.playerGoals.filter(
+            (pg) => String(pg.playerId) !== String(payload.id)
+          );
+        }
+        invalidateAiCache();
+        res.json(getMemoryAppData());
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/lobby', async (req, res, next) => {
+    try {
+      const locale = resolveRequestLocale(req);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      await requireAdminOrPlayer(req, body.pin, { allowPublicUser: false });
+      const rawState = body.state;
+      if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) {
+        throw createError(tServer(locale, 'invalidRequest'), 400);
+      }
+      const token = await getServiceAccessToken();
+      if (token) {
+        res.json(await saveLobbyToSheet(token, rawState));
+      } else {
+        const activeMaps = memoryStore.maps.filter((x) => x.active !== false);
+        memoryStore.lobby = lobbyAction(memoryStore.lobby, rawState, activeMaps);
+        res.json(getMemoryAppData());
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/admin/lobby-links/status', async (req, res, next) => {
+    try {
+      checkAuthRateLimit(req);
+      const locale = resolveRequestLocale(req);
+      requireAdmin(req.body?.pin, locale);
+      const [data, accounts] = await Promise.all([
+        loadCurrentAppData(),
+        loadPlayerAccountsForAuth(),
+      ]);
+      res.json({
+        ok: true,
+        links: buildAdminLobbyLinksView(data.players || [], accounts || []),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/admin/lobby-links/link', async (req, res, next) => {
+    try {
+      checkAuthRateLimit(req);
+      const locale = resolveRequestLocale(req);
+      requireAdmin(req.body?.pin, locale);
+      const targetPlayerId = clean(req.body?.playerId, 80);
+      const rawEmail = String(req.body?.email ?? '').trim();
+      const unlink = rawEmail === '';
+      if (!targetPlayerId || isSyntheticPublicUserId(targetPlayerId)) {
+        throw createError(tServer(locale, 'lobbyLinkPlayerNotFound'), 400);
+      }
+
+      const [data, accounts] = await Promise.all([
+        loadCurrentAppData(),
+        loadPlayerAccountsForAuth(),
+      ]);
+      const targetPlayer = (data.players || []).find((p) => String(p.id) === targetPlayerId);
+      if (!targetPlayer) {
+        throw createError(tServer(locale, 'lobbyLinkPlayerNotFound'), 404);
+      }
+      const existingAcc = (accounts || []).find((a) => String(a.playerId) === targetPlayerId);
+      if (!existingAcc || !existingAcc.username || !existingAcc.passwordHash) {
+        throw createError(tServer(locale, 'lobbyLinkAccountRequired'), 400);
+      }
+
+      let nextEmail = '';
+      let nextLinkedAt = '';
+      if (!unlink) {
+        nextEmail = normalizeLinkedEmail(rawEmail);
+        if (!nextEmail) {
+          throw createError(tServer(locale, 'lobbyLinkEmailInvalid'), 400);
+        }
+        const conflict = (accounts || []).find(
+          (a) => String(a.playerId) !== targetPlayerId && normalizeLinkedEmail(a.linkedEmail || '') === nextEmail
+        );
+        if (conflict) {
+          throw createError(tServer(locale, 'lobbyLinkEmailTaken'), 400);
+        }
+        nextLinkedAt = new Date().toISOString();
+      }
+
+      const updatedRecord = {
+        playerId: targetPlayerId,
+        username: existingAcc.username,
+        passwordHash: existingAcc.passwordHash,
+        updatedAt: new Date().toISOString(),
+        mustChangePassword: String(existingAcc.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false',
+        linkedEmail: nextEmail,
+        linkedAt: nextLinkedAt,
+        inviteTokenHash: unlink ? String(existingAcc.inviteTokenHash || '') : '',
+        inviteExpiresAt: unlink ? String(existingAcc.inviteExpiresAt || '') : '',
+      };
+      await persistPlayerAccountRecord(targetPlayerId, updatedRecord);
+      invalidateAiCache();
+
+      const [nextData, nextAccounts] = await Promise.all([
+        loadCurrentAppData(),
+        loadPlayerAccountsForAuth(),
+      ]);
+      res.json({
+        ok: true,
+        playerId: targetPlayerId,
+        linkedEmail: nextEmail,
+        links: buildAdminLobbyLinksView(nextData.players || [], nextAccounts || []),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/admin/lobby-links/invite', async (req, res, next) => {
+    try {
+      checkAuthRateLimit(req);
+      const locale = resolveRequestLocale(req);
+      requireAdmin(req.body?.pin, locale);
+      const targetPlayerId = clean(req.body?.playerId, 80);
+      const revoke = Boolean(req.body?.revoke);
+      const ttlHours = Math.max(1, Math.min(168, Number(req.body?.ttlHours) || 72));
+      if (!targetPlayerId || isSyntheticPublicUserId(targetPlayerId)) {
+        throw createError(tServer(locale, 'lobbyLinkPlayerNotFound'), 400);
+      }
+
+      const [data, accounts] = await Promise.all([
+        loadCurrentAppData(),
+        loadPlayerAccountsForAuth(),
+      ]);
+      const targetPlayer = (data.players || []).find((p) => String(p.id) === targetPlayerId);
+      if (!targetPlayer) {
+        throw createError(tServer(locale, 'lobbyLinkPlayerNotFound'), 404);
+      }
+      const existingAcc = (accounts || []).find((a) => String(a.playerId) === targetPlayerId);
+      if (!existingAcc || !existingAcc.username || !existingAcc.passwordHash) {
+        throw createError(tServer(locale, 'lobbyLinkAccountRequired'), 400);
+      }
+
+      let inviteCode = '';
+      let inviteTokenHash = '';
+      let inviteExpiresAt = '';
+      if (!revoke) {
+        inviteCode = generateLobbyInviteCode();
+        inviteTokenHash = hashInviteCode(inviteCode);
+        inviteExpiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
+      }
+
+      const updatedRecord = {
+        playerId: targetPlayerId,
+        username: existingAcc.username,
+        passwordHash: existingAcc.passwordHash,
+        updatedAt: new Date().toISOString(),
+        mustChangePassword: String(existingAcc.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false',
+        linkedEmail: normalizeLinkedEmail(existingAcc.linkedEmail || ''),
+        linkedAt: normalizeLinkedEmail(existingAcc.linkedEmail || '') ? String(existingAcc.linkedAt || '') : '',
+        inviteTokenHash,
+        inviteExpiresAt,
+      };
+      await persistPlayerAccountRecord(targetPlayerId, updatedRecord);
+
+      const [nextData, nextAccounts] = await Promise.all([
+        loadCurrentAppData(),
+        loadPlayerAccountsForAuth(),
+      ]);
+      res.json({
+        ok: true,
+        playerId: targetPlayerId,
+        inviteCode,
+        inviteExpiresAt,
+        links: buildAdminLobbyLinksView(nextData.players || [], nextAccounts || []),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/player/link-lobby-invite', async (req, res, next) => {
+    try {
+      checkAuthRateLimit(req);
+      const auth = await requirePlayerAuth(req);
+      const locale = auth.locale || resolveRequestLocale(req);
+      if (auth.authType !== 'firebase' || !auth.email) {
+        throw createError(tServer(locale, 'lobbyLinkGoogleOnly'), 403);
+      }
+      const email = normalizeLinkedEmail(auth.email);
+      if (!email) {
+        throw createError(tServer(locale, 'unverifiedGoogleEmail'), 403);
+      }
+      if (auth.isLobbyMember) {
+        throw createError(tServer(locale, 'lobbyLinkAlreadyMember'), 400);
+      }
+      const rawCode = String(req.body?.code || '').trim();
+      const canon = canonicalInviteCode(rawCode);
+      if (!canon || canon.length < 12) {
+        throw createError(tServer(locale, 'lobbyInviteCodeRequired'), 400);
+      }
+      const candidateHash = hashInviteCode(canon);
+      const nowMs = Date.now();
+      const accounts = await loadPlayerAccountsForAuth();
+      const alreadyLinked = (accounts || []).find(
+        (a) => normalizeLinkedEmail(a.linkedEmail || '') === email
+      );
+      if (alreadyLinked) {
+        throw createError(tServer(locale, 'lobbyLinkAlreadyMember'), 400);
+      }
+      let matched = null;
+      for (const acc of (accounts || [])) {
+        if (!acc || isSyntheticPublicUserId(acc.playerId)) continue;
+        if (!isInviteActive(acc, nowMs)) continue;
+        if (safeEqualHexDigest(acc.inviteTokenHash, candidateHash)) {
+          matched = acc;
+          break;
+        }
+      }
+      if (!matched || !matched.username || !matched.passwordHash) {
+        throw createError(tServer(locale, 'lobbyInviteInvalid'), 400);
+      }
+      const nowIso = new Date().toISOString();
+      const updatedRecord = {
+        playerId: String(matched.playerId),
+        username: matched.username,
+        passwordHash: matched.passwordHash,
+        updatedAt: nowIso,
+        mustChangePassword: String(matched.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false',
+        linkedEmail: email,
+        linkedAt: nowIso,
+        inviteTokenHash: '',
+        inviteExpiresAt: '',
+      };
+      await persistPlayerAccountRecord(matched.playerId, updatedRecord);
+      invalidateAiCache();
+
+      const [nextData, nextAccounts] = await Promise.all([
+        loadCurrentAppData(),
+        loadPlayerAccountsForAuth(),
+      ]);
+      const claims = {
+        uid: auth.uid,
+        email,
+        displayName: auth.user?.displayName || '',
+        avatarUrl: auth.user?.avatarUrl || '',
+      };
+      const ctx = buildFirebasePlayerContext(claims, nextData, nextAccounts);
+      const token = signFirebaseSessionToken(claims, { remember: Boolean(auth.remember) });
+      setPlayerSessionCookie(res, req, token, { remember: Boolean(auth.remember) });
+      res.json({
+        ok: true,
+        token,
+        remember: Boolean(auth.remember),
+        authType: 'firebase',
+        role: ctx.role,
+        isLobbyMember: ctx.isLobbyMember,
+        linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
+        user: ctx.user,
+        player: ctx.player,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/player/unlink-lobby-google', async (req, res, next) => {
+    try {
+      checkAuthRateLimit(req);
+      const auth = await requirePlayerAuth(req);
+      const locale = auth.locale || resolveRequestLocale(req);
+      if (auth.authType !== 'firebase' || !auth.email) {
+        throw createError(tServer(locale, 'lobbyLinkGoogleOnly'), 403);
+      }
+      const email = normalizeLinkedEmail(auth.email);
+      const accounts = await loadPlayerAccountsForAuth();
+      const matched = (accounts || []).find(
+        (a) => !isSyntheticPublicUserId(a.playerId) && normalizeLinkedEmail(a.linkedEmail || '') === email
+      );
+      if (matched) {
+        const updatedRecord = {
+          playerId: String(matched.playerId),
+          username: matched.username,
+          passwordHash: matched.passwordHash,
+          updatedAt: new Date().toISOString(),
+          mustChangePassword: String(matched.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false',
+          linkedEmail: '',
+          linkedAt: '',
+          inviteTokenHash: String(matched.inviteTokenHash || ''),
+          inviteExpiresAt: String(matched.inviteExpiresAt || ''),
+        };
+        await persistPlayerAccountRecord(matched.playerId, updatedRecord);
+        invalidateAiCache();
+      }
+      const [nextData, nextAccounts] = await Promise.all([
+        loadCurrentAppData(),
+        loadPlayerAccountsForAuth(),
+      ]);
+      const claims = {
+        uid: auth.uid,
+        email,
+        displayName: auth.user?.displayName || '',
+        avatarUrl: auth.user?.avatarUrl || '',
+      };
+      const ctx = buildFirebasePlayerContext(claims, nextData, nextAccounts);
+      const token = signFirebaseSessionToken(claims, { remember: Boolean(auth.remember) });
+      setPlayerSessionCookie(res, req, token, { remember: Boolean(auth.remember) });
+      res.json({
+        ok: true,
+        token,
+        remember: Boolean(auth.remember),
+        authType: 'firebase',
+        role: ctx.role,
+        isLobbyMember: ctx.isLobbyMember,
+        linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
+        user: ctx.user,
+        player: ctx.player,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+}

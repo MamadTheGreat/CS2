@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
-    "build": "node --check server.js",
+    "build": "node scripts/check-syntax.mjs",
     "start": "node server.js",
-    "lint": "node --check server.js && npx eslint firestore.rules",
+    "lint": "node scripts/check-syntax.mjs && npx eslint firestore.rules",
     "i18n:check": "node scripts/validate-i18n.mjs"
   },
   "dependencies": {

@@ -139,10 +139,20 @@ export function fmtDate(value, intlOpts = { year: 'numeric', month: 'short', day
   return Number.isNaN(d.getTime()) ? String(value) : d.toISOString().slice(0, 10);
 }
 
+const BYOK_ERROR_TITLE_KEYS = Object.freeze({
+  BYOK_INVALID_KEY: 'byokErr.titleInvalid',
+  BYOK_QUOTA_EXCEEDED: 'byokErr.titleQuota',
+  BYOK_REGION_BLOCKED: 'byokErr.titleRegion',
+  BYOK_PERMISSION_DENIED: 'byokErr.titlePermission',
+  BYOK_MODEL_UNAVAILABLE: 'byokErr.titleModel',
+  BYOK_TIMEOUT: 'byokErr.titleTimeout',
+  BYOK_TEST_FAILED: 'byokErr.titleGeneric',
+});
+
 export function byokErrorTitle(code) {
   const clean = String(code || '').trim();
-  if (!clean) return t('byokErr.UNKNOWN', {}, 'Personal key error');
-  return t(`byokErr.${clean}.title`, {}, t('byokErr.UNKNOWN.title', {}, clean));
+  const key = BYOK_ERROR_TITLE_KEYS[clean] || 'byokErr.titleGeneric';
+  return t(key, {}, clean || 'Personal key error');
 }
 
 let toastSeq = 0;

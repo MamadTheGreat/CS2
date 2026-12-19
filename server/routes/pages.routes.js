@@ -185,7 +185,7 @@ export function registerPageRoutes(app, { rootDir, express }) {
 
   app.get(['/Index.html', '/index.html'], (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.sendFile(path.join(rootDir, 'Index.html'));
+    res.redirect(301, '/');
   });
 
   app.use(express.static(publicDir));

@@ -152,7 +152,7 @@ html[dir='rtl'] .sample-banner__kicker {
   line-height: 1.1;
   letter-spacing: -0.02em;
   color: var(--ink-primary);
-  direction: ltr;
+  unicode-bidi: isolate;
   text-align: start;
 }
 
@@ -201,6 +201,11 @@ html[dir='rtl'] .sample-banner__kicker {
   font-size: var(--fs-2xs);
   color: var(--ink-secondary);
   font-weight: var(--fw-semibold);
+}
+
+html[dir='rtl'] .sample-team-score__label {
+  direction: rtl;
+  unicode-bidi: isolate;
 }
 
 .sample-score-sep {
@@ -1191,6 +1196,10 @@ html[dir='rtl'] .sample-banner__kicker {
   .sample-qa-grid,
   .sample-callout-grid {
     grid-template-columns: 1fr;
+  }
+
+  .sample-banner__sep {
+    display: none;
   }
 
   .sample-scoreboard-box {
