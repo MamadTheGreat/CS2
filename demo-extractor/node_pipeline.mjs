@@ -6,8 +6,12 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
   CALLOUT_MAPPING_VERSION,
+  RADAR_CANVAS_SIZE,
+  getMapRadarMeta,
   isMapSupportedForCallouts,
   resolveCalloutFromEvent,
+  worldToRadarPixel,
+  worldToRadarPoint,
 } from './map_callouts.mjs';
 
 const require = createRequire(import.meta.url);
@@ -2046,6 +2050,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const qualityChecks = [];
   const mapNameRaw = parsed.header?.map_name || null;
   const calloutsSupported = isMapSupportedForCallouts(mapNameRaw);
+  const radarMeta = getMapRadarMeta(mapNameRaw);
+  const RADAR_HOTSPOT_GRID = 32;
   const normalizePosObj = (p) => {
     if (!p || typeof p !== 'object') return null;
     const x = p.x ?? p.pos_x;
@@ -2060,6 +2066,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   };
   let calloutEligibleCount = 0;
   let calloutMappedCount = 0;
+  let radarEligibleCount = 0;
+  let radarMappedCount = 0;
   const resolveAndCountCallout = (pos) => {
     const normPos = normalizePosObj(pos);
     if (!normPos) return null;
@@ -2074,6 +2082,24 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const normPos = normalizePosObj(pos);
     if (!normPos) return null;
     return resolveCalloutFromEvent(mapNameRaw, normPos);
+  };
+  const resolveAndCountRadar = (pos) => {
+    const normPos = normalizePosObj(pos);
+    if (!normPos) return null;
+    radarEligibleCount += 1;
+    if (!radarMeta) return null;
+    const pt = worldToRadarPoint(mapNameRaw, normPos.x, normPos.y, normPos.z);
+    if (pt) radarMappedCount += 1;
+    return pt;
+  };
+  const resolveRadarQuiet = (pos) => {
+    if (!radarMeta) return null;
+    const normPos = normalizePosObj(pos);
+    if (!normPos) return null;
+    // Reuse worldToRadarPixel via worldToRadarPoint so bounds stay strictly inside [0, 1024]
+    const px = worldToRadarPixel(mapNameRaw, normPos.x, normPos.y);
+    if (!px) return null;
+    return worldToRadarPoint(mapNameRaw, normPos.x, normPos.y, normPos.z);
   };
 
   const sourceHash = sourceFiles.length === 1 && sourceFiles[0]?.sha256
@@ -2203,8 +2229,10 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       side: sideFromTeamNum(sideRaw),
       weapon_id: weaponId ? String(weaponId) : null,
       position: position || null,
+      ...(extraCallouts && extraCallouts.radar_position ? { radar_position: extraCallouts.radar_position } : {}),
       ...(extraCallouts && extraCallouts.area_callout !== undefined ? { area_callout: extraCallouts.area_callout } : {}),
       ...(extraCallouts && extraCallouts.target_area_callout !== undefined ? { target_area_callout: extraCallouts.target_area_callout } : {}),
+      ...(extraCallouts && extraCallouts.target_radar_position ? { target_radar_position: extraCallouts.target_radar_position } : {}),
       data_source: source,
       data: data || {},
     });
@@ -2217,6 +2245,10 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const kTargetCallout = kVicPos === kAttPos
       ? kAreaCallout
       : (kVicPos ? resolveCalloutQuiet(kVicPos) : null);
+    const kRadarPos = resolveAndCountRadar(kAttPos);
+    const kTargetRadarPos = kVicPos === kAttPos
+      ? kRadarPos
+      : (kVicPos ? resolveRadarQuiet(kVicPos) : null);
     addEvent(
       roundForRow(k),
       k.tick,
@@ -2236,8 +2268,12 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         assister_steamid: k.assister_steamid ?? null,
         assistedflash: Boolean(k.assistedflash),
       },
-      (kAreaCallout !== null || kTargetCallout !== null)
-        ? { area_callout: kAreaCallout, target_area_callout: kTargetCallout }
+      (kAreaCallout !== null || kTargetCallout !== null || kRadarPos || kTargetRadarPos)
+        ? {
+          ...(kAreaCallout !== null || kTargetCallout !== null ? { area_callout: kAreaCallout, target_area_callout: kTargetCallout } : {}),
+          ...(kRadarPos ? { radar_position: kRadarPos } : {}),
+          ...(kTargetRadarPos ? { target_radar_position: kTargetRadarPos } : {}),
+        }
         : null
     );
   }
@@ -2296,6 +2332,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   for (const b of bomb) {
     const bPos = normalizePosObj(b.position);
     const bCallout = resolveAndCountCallout(bPos);
+    const bRadarPos = resolveAndCountRadar(bPos);
     addEvent(
       roundForRow(b),
       b.tick,
@@ -2307,7 +2344,12 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       bPos,
       'bomb',
       { event: b.event ?? null, bombsite: b.bombsite ?? null },
-      bCallout !== null ? { area_callout: bCallout } : null
+      (bCallout !== null || bRadarPos)
+        ? {
+          ...(bCallout !== null ? { area_callout: bCallout } : {}),
+          ...(bRadarPos ? { radar_position: bRadarPos } : {}),
+        }
+        : null
     );
   }
   for (const [rows, evType, srcName] of [[fires, 'fire', 'fires'], [smokes, 'smoke', 'smokes']]) {
@@ -2315,6 +2357,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       const hasPos = typeof row.x === 'number' && typeof row.y === 'number' && typeof row.z === 'number';
       const fPos = hasPos ? { x: row.x, y: row.y, z: row.z } : null;
       const fCallout = fPos ? resolveCalloutQuiet(fPos) : null;
+      const fRadarPos = fPos ? resolveRadarQuiet(fPos) : null;
       addEvent(
         roundForRow(row),
         row.start_tick ?? row.tick,
@@ -2326,7 +2369,12 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         fPos,
         srcName,
         { end_tick: row.end_tick ?? null, type: row.type ?? null },
-        fCallout !== null ? { area_callout: fCallout } : null
+        (fCallout !== null || fRadarPos)
+          ? {
+            ...(fCallout !== null ? { area_callout: fCallout } : {}),
+            ...(fRadarPos ? { radar_position: fRadarPos } : {}),
+          }
+          : null
       );
     }
   }
@@ -2497,6 +2545,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const endPos = toPos(encoded[encoded.length - 1]);
     const startCallout = resolveCalloutQuiet(startPos);
     const endCallout = resolveAndCountCallout(endPos);
+    const startRadarPos = resolveRadarQuiet(startPos);
+    const endRadarPos = resolveAndCountRadar(endPos);
     const list = utilityByRound.get(grp.rn) || [];
     list.push({
       throw_id: `r${grp.rn}:u${list.length + 1}`,
@@ -2510,6 +2560,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       end_position: endPos,
       ...(startCallout !== null ? { start_area_callout: startCallout } : {}),
       ...(endCallout !== null ? { end_area_callout: endCallout } : {}),
+      ...(startRadarPos ? { start_radar_position: startRadarPos } : {}),
+      ...(endRadarPos ? { end_radar_position: endRadarPos } : {}),
       trajectory: {
         encoding: 'delta_tick_and_position',
         scale_game_units: scale,
@@ -2768,6 +2820,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         importance: 'medium',
         factual_label: 'First recorded kill in round',
         ...(firstKill.area_callout ? { area_callout: firstKill.area_callout } : {}),
+        ...(firstKill.radar_position ? { radar_position: firstKill.radar_position } : {}),
       });
     }
     const isRealPlantEv = (e) => {
@@ -2777,6 +2830,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     };
     const plantEv = rEvents.find(isRealPlantEv) || null;
     const bombPlantCallout = plantEv?.area_callout || null;
+    const bombPlantRadarPos = plantEv?.radar_position || null;
     const defuseEv = rEvents.find((e) => e.type === 'bomb' && String(e.data?.event || '').toLowerCase().includes('defus')) || null;
     const keyIds = Array.from(new Set([firstKill?.event_id, plantEv?.event_id, defuseEv?.event_id].filter(Boolean)));
 
@@ -2801,6 +2855,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       key_event_ids: keyIds,
       round_summary: `Phase: ${phase}; winner side: ${winnerSide || 'unknown'}; recorded events: ${rEvents.length}.`.slice(0, 500),
       ...(bombPlantCallout ? { bomb_plant_callout: bombPlantCallout } : {}),
+      ...(bombPlantRadarPos ? { bomb_plant_radar_position: bombPlantRadarPos } : {}),
       ...(Object.keys(economyTagByTeam).length ? { economy_tag_by_team: economyTagByTeam } : {}),
       ...(roundSpecialTags.length ? { economy_special_tags: roundSpecialTags } : {}),
     });
@@ -3132,9 +3187,20 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const shotsDatasetAvailable = shots.length > 0;
   const killCalloutsByP = new Map();
   const deathCalloutsByP = new Map();
+  const killCalloutRadarByP = new Map();
+  const deathCalloutRadarByP = new Map();
   const mappedKillsTotalByP = new Map();
   const mappedDeathsTotalByP = new Map();
-  const bumpHotspot = (outerMap, totalMap, pid, label) => {
+  const radarKillsByP = new Map();
+  const radarDeathsByP = new Map();
+  const radarPlantsByP = new Map();
+  const radarUtilByP = new Map();
+  const matchRadarKills = new Map();
+  const matchRadarDeaths = new Map();
+  const matchRadarPlants = new Map();
+  const matchRadarUtil = new Map();
+  const clampRadarCoord = (v) => Math.max(0, Math.min(RADAR_CANVAS_SIZE, Math.round(v * 10) / 10));
+  const bumpHotspot = (outerMap, totalMap, pid, label, radarOuterMap = null, radarPos = null) => {
     if (!pid || !label) return;
     let inner = outerMap.get(pid);
     if (!inner) {
@@ -3143,19 +3209,107 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     }
     inner.set(label, (inner.get(label) || 0) + 1);
     totalMap.set(pid, (totalMap.get(pid) || 0) + 1);
+    if (radarOuterMap && radarPos && Number.isFinite(radarPos.radar_x) && Number.isFinite(radarPos.radar_y)) {
+      let rInner = radarOuterMap.get(pid);
+      if (!rInner) {
+        rInner = new Map();
+        radarOuterMap.set(pid, rInner);
+      }
+      const acc = rInner.get(label) || { x: 0, y: 0, count: 0 };
+      acc.x += radarPos.radar_x;
+      acc.y += radarPos.radar_y;
+      acc.count += 1;
+      rInner.set(label, acc);
+    }
   };
-  const formatTopHotspots = (outerMap, totalMap, pid, maxItems = 3) => {
+  const bumpRadarCell = (bucketMap, radarPos, areaCallout = null, side = null, utilityType = null) => {
+    if (!radarPos || !Number.isFinite(radarPos.radar_x) || !Number.isFinite(radarPos.radar_y)) return;
+    const gx = Math.min(Math.floor(RADAR_CANVAS_SIZE / RADAR_HOTSPOT_GRID) - 1, Math.max(0, Math.floor(radarPos.radar_x / RADAR_HOTSPOT_GRID)));
+    const gy = Math.min(Math.floor(RADAR_CANVAS_SIZE / RADAR_HOTSPOT_GRID) - 1, Math.max(0, Math.floor(radarPos.radar_y / RADAR_HOTSPOT_GRID)));
+    const lvlKey = radarPos.level || '';
+    const utilKey = utilityType || '';
+    const key = `${gx}:${gy}:${lvlKey}:${utilKey}`;
+    let cell = bucketMap.get(key);
+    if (!cell) {
+      cell = {
+        xSum: 0,
+        ySum: 0,
+        count: 0,
+        level: radarPos.level || null,
+        utility_type: utilityType || null,
+        callouts: new Map(),
+        sides: new Map(),
+      };
+      bucketMap.set(key, cell);
+    }
+    cell.xSum += radarPos.radar_x;
+    cell.ySum += radarPos.radar_y;
+    cell.count += 1;
+    if (areaCallout) cell.callouts.set(areaCallout, (cell.callouts.get(areaCallout) || 0) + 1);
+    if (side === 'CT' || side === 'T') cell.sides.set(side, (cell.sides.get(side) || 0) + 1);
+  };
+  const bumpPlayerRadarCell = (outerMap, pid, radarPos, areaCallout = null, side = null, utilityType = null) => {
+    if (!pid || !radarPos) return;
+    let inner = outerMap.get(pid);
+    if (!inner) {
+      inner = new Map();
+      outerMap.set(pid, inner);
+    }
+    bumpRadarCell(inner, radarPos, areaCallout, side, utilityType);
+  };
+  const pickTopKey = (m) => {
+    if (!m || !m.size) return null;
+    let bestKey = null;
+    let bestCount = -1;
+    for (const [k, c] of m.entries()) {
+      if (c > bestCount || (c === bestCount && String(k).localeCompare(String(bestKey)) < 0)) {
+        bestKey = k;
+        bestCount = c;
+      }
+    }
+    return bestKey;
+  };
+  const formatRadarHotspots = (bucketMap, maxItems = 5) => {
+    if (!bucketMap || !bucketMap.size) return [];
+    return Array.from(bucketMap.values())
+      .sort((a, b) => (b.count - a.count) || ((a.xSum / a.count) - (b.xSum / b.count)) || ((a.ySum / a.count) - (b.ySum / b.count)))
+      .slice(0, maxItems)
+      .map((cell) => {
+        const area_callout = pickTopKey(cell.callouts);
+        const side = pickTopKey(cell.sides);
+        return {
+          radar_x: clampRadarCoord(cell.xSum / cell.count),
+          radar_y: clampRadarCoord(cell.ySum / cell.count),
+          count: cell.count,
+          ...(area_callout ? { area_callout } : {}),
+          ...(side ? { side } : {}),
+          ...(cell.level ? { level: cell.level } : {}),
+          ...(cell.utility_type ? { utility_type: cell.utility_type } : {}),
+        };
+      });
+  };
+  const formatTopHotspots = (outerMap, totalMap, pid, maxItems = 3, radarOuterMap = null) => {
     const inner = outerMap.get(pid);
     const total = totalMap.get(pid) || 0;
     if (!inner || total === 0) return [];
+    const rInner = radarOuterMap ? radarOuterMap.get(pid) : null;
     return Array.from(inner.entries())
       .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
       .slice(0, maxItems)
-      .map(([area_callout, count]) => ({
-        area_callout,
-        count,
-        pct: Math.round((count / total) * 1000) / 10,
-      }));
+      .map(([area_callout, count]) => {
+        const rAcc = rInner?.get(area_callout);
+        return {
+          area_callout,
+          count,
+          pct: Math.round((count / total) * 1000) / 10,
+          ...(rAcc && rAcc.count > 0
+            ? {
+              radar_x: clampRadarCoord(rAcc.x / rAcc.count),
+              radar_y: clampRadarCoord(rAcc.y / rAcc.count),
+            }
+            : {}),
+        };
+      });
   };
   const parseUnusedUtilityItem = (rawItem) => {
     const s = String(rawItem || '').toLowerCase().trim().replace(/^weapon_/, '');
@@ -3218,6 +3372,15 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
 
     if (isKnifeRound) continue;
 
+    const resolveRoundPlayerSide = (pid, fallbackSide = null) => {
+      if (!pid) return fallbackSide === 'CT' || fallbackSide === 'T' ? fallbackSide : null;
+      const sid = pid.replace(/^steam:/, '');
+      const tid = playerTeam.get(sid);
+      const ts = tid ? dr.side_by_team?.[tid] : null;
+      if (ts === 'CT' || ts === 'T') return ts;
+      return fallbackSide === 'CT' || fallbackSide === 'T' ? fallbackSide : null;
+    };
+
     if (hasGrenadeDataset) {
       for (const ut of rThrows) {
         if (!ut.player_id) continue;
@@ -3227,6 +3390,11 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           throwsByP.set(ut.player_id, b);
         }
         addThrowTypeCount(b, ut.utility_type);
+        if (ut.end_radar_position) {
+          const uSide = resolveRoundPlayerSide(ut.player_id);
+          bumpPlayerRadarCell(radarUtilByP, ut.player_id, ut.end_radar_position, ut.end_area_callout || null, uSide, ut.utility_type);
+          bumpRadarCell(matchRadarUtil, ut.end_radar_position, ut.end_area_callout || null, uSide, ut.utility_type);
+        }
       }
     } else if (hasSmokeDetonationsOnly) {
       for (const ev of dr.events) {
@@ -3237,18 +3405,14 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
             throwsByP.set(ev.actor_id, b);
           }
           addThrowTypeCount(b, 'smokegrenade');
+          if (ev.radar_position) {
+            const sSide = resolveRoundPlayerSide(ev.actor_id, ev.side);
+            bumpPlayerRadarCell(radarUtilByP, ev.actor_id, ev.radar_position, ev.area_callout || null, sSide, 'smokegrenade');
+            bumpRadarCell(matchRadarUtil, ev.radar_position, ev.area_callout || null, sSide, 'smokegrenade');
+          }
         }
       }
     }
-
-    const resolveRoundPlayerSide = (pid, fallbackSide = null) => {
-      if (!pid) return fallbackSide === 'CT' || fallbackSide === 'T' ? fallbackSide : null;
-      const sid = pid.replace(/^steam:/, '');
-      const tid = playerTeam.get(sid);
-      const ts = tid ? dr.side_by_team?.[tid] : null;
-      if (ts === 'CT' || ts === 'T') return ts;
-      return fallbackSide === 'CT' || fallbackSide === 'T' ? fallbackSide : null;
-    };
 
     const rWinnerTeamId = dr.outcome?.winner_team_id || null;
     for (const tid of teamIds) {
@@ -3380,12 +3544,22 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           if (kEv.data?.headshot) wAcc.headshot_kills += 1;
         }
         if (kEv.area_callout) {
-          bumpHotspot(killCalloutsByP, mappedKillsTotalByP, att, kEv.area_callout);
+          bumpHotspot(killCalloutsByP, mappedKillsTotalByP, att, kEv.area_callout, killCalloutRadarByP, kEv.radar_position || null);
+        }
+        if (kEv.radar_position) {
+          bumpPlayerRadarCell(radarKillsByP, att, kEv.radar_position, kEv.area_callout || null, aSide);
+          bumpRadarCell(matchRadarKills, kEv.radar_position, kEv.area_callout || null, aSide);
         }
       }
       if (vic) {
         const dZone = kEv.target_area_callout || kEv.area_callout || null;
-        if (dZone) bumpHotspot(deathCalloutsByP, mappedDeathsTotalByP, vic, dZone);
+        const dRadar = kEv.target_radar_position || kEv.radar_position || null;
+        const vSide = resolveRoundPlayerSide(vic, sideFromTeamNum(kEv.data?.victim_side));
+        if (dZone) bumpHotspot(deathCalloutsByP, mappedDeathsTotalByP, vic, dZone, deathCalloutRadarByP, dRadar);
+        if (dRadar) {
+          bumpPlayerRadarCell(radarDeathsByP, vic, dRadar, dZone, vSide);
+          bumpRadarCell(matchRadarDeaths, dRadar, dZone, vSide);
+        }
       }
       if (kEv.data?.assister_steamid) {
         const assSid = String(kEv.data.assister_steamid);
@@ -3494,12 +3668,14 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           const vTid = playerTeam.get(vicPid.replace(/^steam:/, '')) || null;
           earlyDeathsByP.set(vicPid, (earlyDeathsByP.get(vicPid) || 0) + 1);
           if (vTid) earlyDeathsByTeam.set(vTid, (earlyDeathsByTeam.get(vTid) || 0) + 1);
+          const edRadar = kEv.target_radar_position || kEv.radar_position || null;
           roundEarlyDeaths.push({
             player_id: vicPid,
             team_id: vTid,
             side: vTid ? (dr.side_by_team?.[vTid] || null) : null,
             elapsed_seconds: Math.round(elapsedLiveSec * 100) / 100,
             area_callout: kEv.area_callout ?? null,
+            ...(edRadar ? { radar_position: edRadar } : {}),
             event_id: kEv.event_id,
           });
         }
@@ -3514,6 +3690,11 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         return evName.includes('plant') && !evName.includes('begin') && !evName.includes('abort');
       }) || null)
       : null;
+    if (rPlantEv?.radar_position) {
+      const pSide = resolveRoundPlayerSide(rPlantEv.actor_id, rPlantEv.side || 'T');
+      bumpPlayerRadarCell(radarPlantsByP, rPlantEv.actor_id, rPlantEv.radar_position, rPlantEv.area_callout || null, pSide);
+      bumpRadarCell(matchRadarPlants, rPlantEv.radar_position, rPlantEv.area_callout || null, pSide);
+    }
     if (hasBombDataset && dr.boundaries?.status === 'valid' && teamMappingComplete && rWinnerTeamId) {
       validPostPlantRoundsCount += 1;
       if (rPlantEv) {
@@ -3692,6 +3873,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       man_advantage_4v3_team_id: round4v3TeamId,
       ...(hasBombDataset && dr.boundaries?.status === 'valid' ? { post_plant_occurred: Boolean(rPlantEv) } : {}),
       ...(ovRound?.bomb_plant_callout ? { bomb_plant_callout: ovRound.bomb_plant_callout } : {}),
+      ...(ovRound?.bomb_plant_radar_position ? { bomb_plant_radar_position: ovRound.bomb_plant_radar_position } : {}),
       clutch_events: roundClutchEvents,
       ...(hasValidTimingRound ? { early_deaths_under_20s: roundEarlyDeaths } : {}),
       ...(kills.length && dr.boundaries?.status !== 'invalid' ? { multi_kills: roundMultiKills } : {}),
@@ -4037,11 +4219,26 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           post_plant_kills: postPlantAvailable && kills.length ? (postPlantKillsByP.get(pid) || 0) : null,
           post_plant_deaths: postPlantAvailable && kills.length ? (postPlantDeathsByP.get(pid) || 0) : null,
           ...(() => {
-            const hk = formatTopHotspots(killCalloutsByP, mappedKillsTotalByP, pid, 3);
-            const hd = formatTopHotspots(deathCalloutsByP, mappedDeathsTotalByP, pid, 3);
+            const hk = formatTopHotspots(killCalloutsByP, mappedKillsTotalByP, pid, 3, killCalloutRadarByP);
+            const hd = formatTopHotspots(deathCalloutsByP, mappedDeathsTotalByP, pid, 3, deathCalloutRadarByP);
+            const rKills = formatRadarHotspots(radarKillsByP.get(pid), 5);
+            const rDeaths = formatRadarHotspots(radarDeathsByP.get(pid), 5);
+            const rPlants = formatRadarHotspots(radarPlantsByP.get(pid), 3);
+            const rUtil = formatRadarHotspots(radarUtilByP.get(pid), 5);
+            const hasPlayerRadar = rKills.length || rDeaths.length || rPlants.length || rUtil.length;
             return {
               ...(hk.length ? { hotspot_kill_callouts: hk } : {}),
               ...(hd.length ? { hotspot_death_callouts: hd } : {}),
+              ...(hasPlayerRadar
+                ? {
+                  radar_hotspots: {
+                    ...(rKills.length ? { kills: rKills } : {}),
+                    ...(rDeaths.length ? { deaths: rDeaths } : {}),
+                    ...(rPlants.length ? { bomb_plants: rPlants } : {}),
+                    ...(rUtil.length ? { utility: rUtil } : {}),
+                  },
+                }
+                : {}),
             };
           })(),
           limitation: tacticalLimitation,
@@ -4791,6 +4988,45 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       })(),
       voice_comms: mkAvail('unavailable', null, 'Voice communications are not decoded.'),
     },
+    radar_summary: (() => {
+      const mKills = formatRadarHotspots(matchRadarKills, 16);
+      const mDeaths = formatRadarHotspots(matchRadarDeaths, 16);
+      const mPlants = formatRadarHotspots(matchRadarPlants, 16);
+      const mUtil = formatRadarHotspots(matchRadarUtil, 16);
+      const status = !radarMeta
+        ? 'unavailable'
+        : (radarMappedCount === 0
+          ? 'unavailable'
+          : (radarMappedCount < radarEligibleCount ? 'limited' : 'available'));
+      const limitation = !radarMeta
+        ? `Map "${mapNameRaw || 'unknown'}" is not supported for radar projection.`
+        : (radarMappedCount === 0
+          ? 'No events with coordinates projected inside the 1024x1024 radar canvas.'
+          : (radarMappedCount < radarEligibleCount
+            ? `Projected ${radarMappedCount} of ${radarEligibleCount} spatial events onto the 1024x1024 radar canvas.`
+            : null));
+      return {
+        status,
+        canvas_size: RADAR_CANVAS_SIZE,
+        grid_size: RADAR_HOTSPOT_GRID,
+        mapped_events: radarMappedCount,
+        radar_meta: radarMeta
+          ? {
+            map_name: radarMeta.map_name,
+            canvas_size: radarMeta.canvas_size,
+            pos_x: radarMeta.pos_x,
+            pos_y: radarMeta.pos_y,
+            scale: radarMeta.scale,
+            z_threshold: radarMeta.z_threshold,
+          }
+          : null,
+        ...(mKills.length ? { kills: mKills } : {}),
+        ...(mDeaths.length ? { deaths: mDeaths } : {}),
+        ...(mPlants.length ? { bomb_plants: mPlants } : {}),
+        ...(mUtil.length ? { utility: mUtil } : {}),
+        limitation,
+      };
+    })(),
     quality: {
       status: docQualityStatus,
       checks: qualityChecks,
@@ -4814,6 +5050,16 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       coordinate_unit: 'decoder_game_units',
       quantization_game_units: scale,
       callout_mapping_version: calloutsSupported ? CALLOUT_MAPPING_VERSION : null,
+      radar_meta: radarMeta
+        ? {
+          map_name: radarMeta.map_name,
+          canvas_size: radarMeta.canvas_size,
+          pos_x: radarMeta.pos_x,
+          pos_y: radarMeta.pos_y,
+          scale: radarMeta.scale,
+          z_threshold: radarMeta.z_threshold,
+        }
+        : null,
     },
     player_index: playersOut.map((p) => ({
       player_id: p.player_id,

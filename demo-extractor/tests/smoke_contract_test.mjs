@@ -21,7 +21,10 @@ import {
   isMapSupportedForCallouts,
   resolveAreaCallout,
   resolveCalloutFromEvent,
+  RADAR_CANVAS_SIZE,
+  getMapRadarMeta,
   worldToRadarPixel,
+  worldToRadarPoint,
 } from '../map_callouts.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2623,6 +2626,1035 @@ console.log('\n15) Action 4.2.1 — Phase 0 Full Gate (Zero False Warnings, Real
     'Native @laihoe/demoparser2 decoder module loads cleanly with all required parser entrypoints',
     dpLoadErr || `exports=${dpExports.join(',')}`,
     `${dpExports.length} exports ready`
+  );
+}
+
+console.log('\n16) Action 3.1.1 — 2D Radar Pixel Coordinates (0..1024), Quantized Hotspots & Callout Alignment');
+{
+  // 16A: All 9 competitive maps project every callout zone center strictly inside [0, 1024] & preserve upper/lower deck tags
+  const allMapsOk = SUPPORTED_CALLOUT_MAPS.every((mapName) => {
+    const meta = getMapRadarMeta(mapName);
+    if (!meta || meta.canvas_size !== RADAR_CANVAS_SIZE || meta.canvas_size !== 1024 || !(meta.scale > 0)) return false;
+    return MAP_CALLOUT_ZONES[mapName].every((z) => {
+      const cx = (z.x[0] + z.x[1]) / 2;
+      const cy = (z.y[0] + z.y[1]) / 2;
+      const cz = z.z ? (z.z[0] + z.z[1]) / 2 : 0;
+      const px = worldToRadarPixel(mapName, cx, cy);
+      const pt = worldToRadarPoint(mapName, cx, cy, cz);
+      return (
+        px && pt &&
+        pt.radar_x === px.px && pt.radar_y === px.py &&
+        pt.radar_x >= 0 && pt.radar_x <= 1024 &&
+        pt.radar_y >= 0 && pt.radar_y <= 1024
+      );
+    });
+  });
+  const nukeUp = worldToRadarPoint('de_nuke', 600, -1000, -350);
+  const nukeLow = worldToRadarPoint('de_nuke', 600, -1000, -720);
+  const trainUp = worldToRadarPoint('de_train', -580, -1400, 40);
+  const trainLow = worldToRadarPoint('de_train', -580, -1400, -180);
+  const vertUp = worldToRadarPoint('de_vertigo', -1300, -100, 11850);
+  const vertLow = worldToRadarPoint('de_vertigo', -1300, -100, 11500);
+  const badRadar = [
+    worldToRadarPoint('de_mirage', 99999, 99999, 0),
+    worldToRadarPoint('de_custom_unsupported', 0, 0, 0),
+    worldToRadarPoint('de_mirage', null, -1850, 0),
+    getMapRadarMeta('de_custom_unsupported'),
+  ];
+
+  assert(
+    allMapsOk &&
+    nukeUp?.level === 'upper' && nukeLow?.level === 'lower' &&
+    trainUp?.level === 'upper' && trainLow?.level === 'lower' &&
+    vertUp?.level === 'upper' && vertLow?.level === 'lower' &&
+    badRadar.every((v) => v === null),
+    'All 9 CS2 maps emit valid [0, 1024] radar coordinates, upper/lower deck tags & null on invalid/unsupported',
+    `allMapsOk=${allMapsOk}, nuke=${nukeUp?.level}/${nukeLow?.level}, train=${trainUp?.level}/${trainLow?.level}, vert=${vertUp?.level}/${vertLow?.level}`,
+    '9 maps (111 zones) strictly within [0, 1024] + 3 multi-level maps tagged'
+  );
+
+  // 16B: Full de_mirage pipeline emits aligned deep event/throw radar coords & compact overview quantized hotspots
+  const radPair = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', playback_ticks: 60000, date: '2026-12-19T04:20:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-19T04:20:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([
+      ['1:101', 'CT'], ['1:102', 'CT'], ['1:201', 'T'], ['1:202', 'T'],
+      ['2:101', 'CT'], ['2:102', 'CT'], ['2:201', 'T'], ['2:202', 'T'],
+    ]),
+    datasets: {
+      players: [
+        { steamid: '101', name: 'Anchor', side: 'CT' },
+        { steamid: '102', name: 'Support', side: 'CT' },
+        { steamid: '201', name: 'Entry', side: 'T' },
+        { steamid: '202', name: 'Planter', side: 'T' },
+      ],
+      rounds: [
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+        { round_num: 2, start_tick: 6000, freeze_end_tick: 6640, end_tick: 10000, official_end_tick: 10200, winner_side: 'T', reason_name: 'bomb_exploded', is_knife_round: false },
+      ],
+      kills: [
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: -500, y: -1850, z: 0 }, victim_position: { x: 50, y: -2200, z: 60 } },
+        { round_num: 1, tick: 2150, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: -508, y: -1842, z: 0 }, victim_position: { x: 56, y: -2194, z: 60 } },
+        { round_num: 2, tick: 7100, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47', attacker_position: { x: -1050, y: -630, z: -100 }, victim_position: { x: -2000, y: 300, z: -120 } },
+      ],
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [
+        { round_num: 2, tick: 7800, event: 'planted', steamid: '202', bombsite: 'A', position: { x: -500, y: -1850, z: 0 } },
+      ],
+      fires: [],
+      smokes: [],
+      grenades: [
+        { round_num: 1, tick: 1800, start_tick: 1700, thrower_steamid: '201', type: 'smokegrenade', entity_id: 951, x: 1200, y: -200, z: -100 },
+        { round_num: 1, tick: 1900, start_tick: 1700, thrower_steamid: '201', type: 'smokegrenade', entity_id: 951, x: -200, y: -550, z: -100 },
+      ],
+      item_events: [],
+      round_economy: [],
+      stats: [{ steamid: '101', rounds_played: 2, kills: 2, deaths: 1, assists: 0, headshots: 0, dmg: 200 }],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'radar_mirage_311.json', file_size_bytes: 2048, sha256: '1'.repeat(64) }],
+    overviewFile: 'radar_mirage_311.overview.json',
+    deepFile: 'radar_mirage_311.deep.json',
+  });
+  radPair.overview.provenance.deep_file_sha256 = '2'.repeat(64);
+  const radOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, radPair.overview);
+  const radDpErrs = validateAgainstSchema(deepSchema, deepSchema, radPair.deep);
+  const r1Kill = radPair.deep.rounds[0].events.find((e) => e.type === 'kill');
+  const r1Smoke = radPair.deep.rounds[0].utility_throws[0];
+  const expectedA = worldToRadarPixel('de_mirage', -500, -1850);
+  const expectedPalace = worldToRadarPixel('de_mirage', 50, -2200);
+  const expectedMid = worldToRadarPixel('de_mirage', -200, -550);
+  const p101Rh = radPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics?.radar_hotspots;
+  const p201Rh = radPair.overview.players.find((p) => p.player_id === 'steam:201')?.tactical_metrics?.radar_hotspots;
+  const p202Rh = radPair.overview.players.find((p) => p.player_id === 'steam:202')?.tactical_metrics?.radar_hotspots;
+  const p101KillHs = radPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics?.hotspot_kill_callouts?.[0];
+  const radOvBytes = Buffer.byteLength(JSON.stringify(radPair.overview), 'utf8');
+  const inBounds = (pt) => pt && pt.radar_x >= 0 && pt.radar_x <= 1024 && pt.radar_y >= 0 && pt.radar_y <= 1024;
+  const matchExpected = (pt, exp, tol = 2.5) => pt && exp && Math.abs(pt.radar_x - exp.px) <= tol && Math.abs(pt.radar_y - exp.py) <= tol;
+
+  assert(
+    radOvErrs.length === 0 && radDpErrs.length === 0 &&
+    radPair.overview.radar_summary?.status === 'available' &&
+    radPair.overview.radar_summary?.canvas_size === 1024 &&
+    radPair.overview.radar_summary?.grid_size === 32 &&
+    radPair.deep.coordinate_system?.radar_meta?.map_name === 'de_mirage' &&
+    r1Kill?.radar_position?.radar_x === expectedA.px && r1Kill?.radar_position?.radar_y === expectedA.py &&
+    r1Kill?.target_radar_position?.radar_x === expectedPalace.px && r1Kill?.target_radar_position?.radar_y === expectedPalace.py &&
+    r1Smoke?.end_radar_position?.radar_x === expectedMid.px && r1Smoke?.end_radar_position?.radar_y === expectedMid.py &&
+    radPair.overview.rounds[1]?.bomb_plant_radar_position?.radar_x === expectedA.px &&
+    radPair.deep.rounds[1]?.tactical_summary?.bomb_plant_radar_position?.radar_y === expectedA.py &&
+    radPair.overview.key_moments?.[0]?.radar_position?.radar_x === expectedA.px &&
+    p101KillHs?.area_callout === 'A Site' && matchExpected(p101KillHs, expectedA) &&
+    p101Rh?.kills?.[0]?.count === 2 && p101Rh?.kills?.[0]?.area_callout === 'A Site' && matchExpected(p101Rh.kills[0], expectedA) &&
+    p201Rh?.deaths?.[0]?.count === 1 && inBounds(p201Rh.deaths[0]) &&
+    p201Rh?.utility?.[0]?.utility_type === 'smokegrenade' && matchExpected(p201Rh.utility[0], expectedMid, 0.2) &&
+    p202Rh?.bomb_plants?.[0]?.area_callout === 'A Site' && matchExpected(p202Rh.bomb_plants[0], expectedA, 0.2) &&
+    radOvBytes < 40960,
+    'de_mirage pipeline emits exact [0, 1024] radar coordinates, quantized hotspots & callout-aligned centroids',
+    `ovErrs=${radOvErrs.slice(0, 3).join(';')}, dpErrs=${radDpErrs.slice(0, 3).join(';')}, summary=${JSON.stringify(radPair.overview.radar_summary?.status)}, bytes=${radOvBytes}`,
+    `deep exact + overview quantized (<40KB: ${radOvBytes}B)`
+  );
+
+  // 16C: Multi-level de_nuke separates upper A Site vs lower B Site & smoke-only fallback emits utility hotspots
+  const nukeStackPair = buildAiPairFromParsed({
+    header: { map_name: 'de_nuke', playback_ticks: 30000, date: '2026-12-19T04:21:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-19T04:21:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'CT'], ['1:201', 'T']]),
+    datasets: {
+      players: [{ steamid: '101', name: 'CT', side: 'CT' }, { steamid: '201', name: 'T', side: 'T' }],
+      rounds: [{ round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'T', reason_name: 'bomb_exploded', is_knife_round: false }],
+      kills: [
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: 600, y: -1000, z: -350 }, victim_position: { x: 600, y: -1000, z: -720 } },
+        { round_num: 1, tick: 2300, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: 600, y: -1000, z: -720 }, victim_position: { x: 600, y: -1000, z: -350 } },
+      ],
+      damages: [], shots: [], blinds: [], bomb: [], fires: [],
+      smokes: [{ round_num: 1, tick: 1900, start_tick: 1900, end_tick: 3180, thrower_steamid: '201', thrower_side: 'T', type: 'smoke', x: 500, y: -1500, z: -350 }],
+      grenades: [], item_events: [], round_economy: [], stats: [],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'nuke_stack_311.json', file_size_bytes: 512, sha256: '3'.repeat(64) }],
+    overviewFile: 'nuke_stack_311.overview.json',
+    deepFile: 'nuke_stack_311.deep.json',
+  });
+  nukeStackPair.overview.provenance.deep_file_sha256 = '4'.repeat(64);
+  const nsErrs = validateAgainstSchema(overviewSchema, overviewSchema, nukeStackPair.overview).length + validateAgainstSchema(deepSchema, deepSchema, nukeStackPair.deep).length;
+  const nsKills = nukeStackPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics?.radar_hotspots?.kills || [];
+  const nsUtil = nukeStackPair.overview.players.find((p) => p.player_id === 'steam:201')?.tactical_metrics?.radar_hotspots?.utility || [];
+
+  assert(
+    nsErrs === 0 &&
+    nsKills.length === 2 &&
+    nsKills.some((h) => h.level === 'upper' && h.area_callout === 'A Site') &&
+    nsKills.some((h) => h.level === 'lower' && h.area_callout === 'B Site') &&
+    nsUtil.length === 1 && nsUtil[0].utility_type === 'smokegrenade' && inBounds(nsUtil[0]),
+    'de_nuke keeps upper A Site and lower B Site radar hotspots separated & smoke-only fallback maps utility',
+    `nsKills=${JSON.stringify(nsKills)}, nsUtil=${JSON.stringify(nsUtil)}, errs=${nsErrs}`,
+    '2 stacked cells separated + smoke fallback mapped'
+  );
+
+  // 16D: Out-of-bounds reports limited & unsupported map reports unavailable with zero fabricated hotspots
+  const oobPair = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', playback_ticks: 30000, date: '2026-12-19T04:22:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-19T04:22:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'CT'], ['1:201', 'T']]),
+    datasets: {
+      players: [{ steamid: '101', name: 'P1', side: 'CT' }, { steamid: '201', name: 'P2', side: 'T' }],
+      rounds: [{ round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false }],
+      kills: [
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'ak47', attacker_position: { x: -500, y: -1850, z: 0 } },
+        { round_num: 1, tick: 2400, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47', attacker_position: { x: 99999, y: 99999, z: 0 } },
+      ],
+      damages: [], shots: [], blinds: [], bomb: [], fires: [], smokes: [], grenades: [], item_events: [], round_economy: [], stats: [],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'oob_311.json', file_size_bytes: 512, sha256: '5'.repeat(64) }],
+    overviewFile: 'oob_311.overview.json',
+    deepFile: 'oob_311.deep.json',
+  });
+  const unsupRadPair = buildAiPairFromParsed({
+    header: { map_name: 'de_custom_radar_none', playback_ticks: 30000, date: '2026-12-19T04:22:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-19T04:22:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'CT'], ['1:201', 'T']]),
+    datasets: {
+      players: [{ steamid: '101', name: 'P1', side: 'CT' }, { steamid: '201', name: 'P2', side: 'T' }],
+      rounds: [{ round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false }],
+      kills: [{ round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'ak47', attacker_position: { x: -500, y: -1850, z: 0 } }],
+      damages: [], shots: [], blinds: [], bomb: [], fires: [], smokes: [], grenades: [], item_events: [], round_economy: [], stats: [],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'unsup_311.json', file_size_bytes: 512, sha256: '7'.repeat(64) }],
+    overviewFile: 'unsup_311.overview.json',
+    deepFile: 'unsup_311.deep.json',
+  });
+
+  assert(
+    oobPair.overview.radar_summary?.status === 'limited' &&
+    oobPair.overview.radar_summary?.mapped_events === 1 &&
+    unsupRadPair.overview.radar_summary?.status === 'unavailable' &&
+    unsupRadPair.overview.radar_summary?.radar_meta === null &&
+    unsupRadPair.deep.coordinate_system?.radar_meta === null &&
+    !unsupRadPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics?.radar_hotspots,
+    'Out-of-bounds coords report limited (1/2) & unsupported maps report unavailable with null radar_meta',
+    `oob=${oobPair.overview.radar_summary?.status}(${oobPair.overview.radar_summary?.mapped_events}), unsup=${unsupRadPair.overview.radar_summary?.status}`,
+    'limited(1/2) & unavailable(null meta)'
+  );
+}
+
+console.log('\n17) Action 3.1.2 — Interactive 2D Tactical Radar Component (9 Maps, Layers, Callout Zones & UI Wiring)');
+{
+  const radarSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const radarSandbox = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSandbox.globalThis = radarSandbox.window;
+  vm.runInNewContext(radarSrc, radarSandbox, { filename: 'public/radar-map.js' });
+  const CS2RadarMap = radarSandbox.window.CS2RadarMap || radarSandbox.module.exports;
+  const mapsMeta = CS2RadarMap.getSupportedRadarMaps();
+
+  // 17A: All 9 competitive maps, aliases, callout counts in sync with map_callouts.mjs, rects in [0,1024], and fast render
+  let totalZonesVerified = 0;
+  let allRectsValid = true;
+  let allSvgsRendered = true;
+  const t0 = Date.now();
+  for (const mm of mapsMeta) {
+    const serverZones = MAP_CALLOUT_ZONES[mm.key] || [];
+    const clientRects = CS2RadarMap.resolveZoneRectsForMap(mm.key, 'all');
+    totalZonesVerified += clientRects.length;
+    if (clientRects.length !== serverZones.length || clientRects.length === 0) {
+      allRectsValid = false;
+    }
+    for (const r of clientRects) {
+      if (!(r.rx >= 0 && r.rx <= 1024 && r.ry >= 0 && r.ry <= 1024 && r.rw >= 8 && r.rh >= 8)) {
+        allRectsValid = false;
+      }
+    }
+    const ds = CS2RadarMap.extractMatchRadarPoints({ mapName: mm.key });
+    const html = CS2RadarMap.renderRadarComponentHtml(ds, {
+      levelFilter: 'all',
+      layers: { kills: true, deaths: true, bomb_plants: true, utility: false },
+      selectedZone: '',
+      hoveredZone: '',
+    }, { radarId: `t_${mm.key}`, mode: 'multi' });
+    if (!html.includes('viewBox="0 0 1024 1024"') || !html.includes('dir="ltr"') || !html.includes(mm.label)) {
+      allSvgsRendered = false;
+    }
+  }
+  const renderElapsedMs = Date.now() - t0;
+
+  assert(
+    mapsMeta.length === 9 &&
+    totalZonesVerified === 111 &&
+    CS2RadarMap.normalizeMapKey('Dust II') === 'de_dust2' &&
+    CS2RadarMap.normalizeMapKey('de_vertigo') === 'de_vertigo' &&
+    allRectsValid &&
+    allSvgsRendered &&
+    renderElapsedMs < 250,
+    'All 9 competitive CS2 maps normalize, align 111 callouts inside [0,1024], and render LTR SVG fast',
+    `maps=${mapsMeta.length}, zones=${totalZonesVerified}, rectOk=${allRectsValid}, svgOk=${allSvgsRendered}, ms=${renderElapsedMs}`,
+    '9 maps, 111 zones, fast SVG render (<250ms)'
+  );
+
+  // 17B: Multi-level deck separation (de_nuke, de_train, de_vertigo)
+  const nukeUpper = CS2RadarMap.resolveZoneRectsForMap('de_nuke', 'upper').map((z) => z.name);
+  const nukeLower = CS2RadarMap.resolveZoneRectsForMap('de_nuke', 'lower').map((z) => z.name);
+  const trainUpper = CS2RadarMap.resolveZoneRectsForMap('de_train', 'upper').map((z) => z.name);
+  const trainLower = CS2RadarMap.resolveZoneRectsForMap('de_train', 'lower').map((z) => z.name);
+  const vertUpper = CS2RadarMap.resolveZoneRectsForMap('de_vertigo', 'upper').map((z) => z.name);
+  const vertLower = CS2RadarMap.resolveZoneRectsForMap('de_vertigo', 'lower').map((z) => z.name);
+
+  assert(
+    nukeUpper.includes('A Site') && !nukeUpper.includes('B Site') &&
+    nukeLower.includes('B Site') && !nukeLower.includes('A Site') &&
+    trainUpper.includes('B Upper') && !trainUpper.includes('B Lower') &&
+    trainLower.includes('B Lower') && !trainLower.includes('B Upper') &&
+    vertUpper.includes('A Site') && !vertUpper.includes('Lower Mid') &&
+    vertLower.includes('Lower Mid') && !vertLower.includes('A Site'),
+    'Multi-level decks (Nuke, Train, Vertigo) separate upper vs lower callouts accurately',
+    `nuke=${nukeUpper.length}/${nukeLower.length}, train=${trainUpper.length}/${trainLower.length}, vert=${vertUpper.length}/${vertLower.length}`,
+    'upper/lower decks isolated on all 3 vertical maps'
+  );
+
+  // 17C: Extract player vs match radar points, layer toggling, callout zone K/D inspector & multi-match aggregation
+  const mirRaw312 = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed312 = { ...mirRaw312, roundTickSideLookup: new Map(Object.entries(mirRaw312.roundTickSideLookup || {})) };
+  const mirPair312 = buildAiPairFromParsed(mirParsed312, {
+    sourceFiles: [{ file_name: 'mir_312.json', file_size_bytes: 1024, sha256: 'a'.repeat(64) }],
+    overviewFile: 'mir_312.overview.json',
+    deepFile: 'mir_312.deep.json',
+  });
+
+  const spatialPair312 = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', playback_ticks: 30000, date: '2026-12-19T04:35:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-19T04:35:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'T'], ['1:201', 'CT'], ['1:202', 'CT']]),
+    datasets: {
+      players: [
+        { steamid: '101', name: 'FocusT', side: 'T' },
+        { steamid: '201', name: 'EnemyCT1', side: 'CT' },
+        { steamid: '202', name: 'EnemyCT2', side: 'CT' },
+      ],
+      rounds: [
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'T', reason_name: 'bomb_exploded', is_knife_round: false },
+      ],
+      kills: [
+        { round_num: 1, tick: 2100, attacker_steamid: '101', attacker_side: 'T', victim_steamid: '201', victim_side: 'CT', weapon: 'ak47', attacker_position: { x: -500, y: -1850, z: 0 }, victim_position: { x: -1000, y: -1400, z: 0 } },
+        { round_num: 1, tick: 2300, attacker_steamid: '202', attacker_side: 'CT', victim_steamid: '101', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: -1200, y: -2100, z: 0 }, victim_position: { x: -480, y: -1820, z: 0 } },
+      ],
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [
+        { round_num: 1, tick: 3200, steamid: '101', side: 'T', event: 'planted', bombsite: 'A', position: { x: -520, y: -1840, z: 0 } },
+      ],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      item_events: [],
+      round_economy: [],
+      stats: [],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'spatial_312.json', file_size_bytes: 1024, sha256: 'b'.repeat(64) }],
+    overviewFile: 'spatial_312.overview.json',
+    deepFile: 'spatial_312.deep.json',
+  });
+
+  const mirPlayerDs = CS2RadarMap.extractMatchRadarPoints({
+    overview: mirPair312.overview,
+    deep: mirPair312.deep,
+    mapName: 'Mirage',
+    focusSteamId: '101',
+    focusScope: 'player',
+  });
+  const mirMatchDs = CS2RadarMap.extractMatchRadarPoints({
+    overview: mirPair312.overview,
+    deep: mirPair312.deep,
+    mapName: 'Mirage',
+    focusSteamId: '101',
+    focusScope: 'match',
+  });
+
+  const playerDs = CS2RadarMap.extractMatchRadarPoints({
+    overview: spatialPair312.overview,
+    deep: spatialPair312.deep,
+    mapName: 'Mirage',
+    focusSteamId: '101',
+    focusScope: 'player',
+  });
+  const matchDs = CS2RadarMap.extractMatchRadarPoints({
+    overview: spatialPair312.overview,
+    deep: spatialPair312.deep,
+    mapName: 'Mirage',
+    focusSteamId: '101',
+    focusScope: 'match',
+  });
+  const multiDs = CS2RadarMap.aggregateMultiMatchRadarData([
+    { overview: spatialPair312.overview, mapName: 'Mirage', focusSteamId: '101' },
+    { overview: spatialPair312.overview, mapName: 'Mirage', focusSteamId: '101' },
+  ], 'de_mirage');
+
+  const onlyKillsHtml = CS2RadarMap.renderRadarComponentHtml(matchDs, {
+    levelFilter: 'all',
+    layers: { kills: true, deaths: false, bomb_plants: false, utility: false },
+    selectedZone: 'A Site',
+  }, { radarId: 'layerToggleTest', mode: 'single' });
+
+  const noLayersHtml = CS2RadarMap.renderRadarComponentHtml(matchDs, {
+    levelFilter: 'all',
+    layers: { kills: false, deaths: false, bomb_plants: false, utility: false },
+    selectedZone: '',
+  }, { radarId: 'layerEmptyTest', mode: 'single' });
+
+  assert(
+    mirPlayerDs.counts.utility === 4 &&
+    mirMatchDs.counts.utility === 6 &&
+    playerDs.counts.kills === 1 &&
+    playerDs.counts.deaths === 1 &&
+    playerDs.counts.bomb_plants === 1 &&
+    matchDs.counts.kills === 2 &&
+    multiDs.matchCount === 2 &&
+    multiDs.counts.kills === 2 &&
+    multiDs.counts.bomb_plants === 2 &&
+    onlyKillsHtml.includes('class="cs2-rm-pt is-kill"') &&
+    !onlyKillsHtml.includes('class="cs2-rm-pt is-death"') &&
+    !onlyKillsHtml.includes('class="cs2-rm-pt is-plant"') &&
+    onlyKillsHtml.includes('class="cs2-radar-zone is-selected" data-zone-name="A Site"') &&
+    noLayersHtml.includes('class="cs2-radar-zero-note"'),
+    'Player/Match extraction, layer visibility toggles, zone selection highlight & multi-match aggregation all work',
+    `mir=${mirPlayerDs.counts.utility}/${mirMatchDs.counts.utility}, sp=${playerDs.counts.kills}/${playerDs.counts.deaths}/${playerDs.counts.bomb_plants}, multiK=${multiDs.counts.kills}`,
+    'layer filtering, multi-match 2x sum, & zone highlight verified'
+  );
+
+  // 17D: Index.html wires /radar-map.js, logical RTL/LTR mobile CSS, both match detail & multi-match mounts, and clean cache reset
+  const indexHtmlText = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const scriptMatches = [...indexHtmlText.matchAll(/<script(?:\s+type="module")?>([\s\S]*?)<\/script>/gi)];
+  let scriptSyntaxOk = scriptMatches.length >= 2;
+  for (const m of scriptMatches) {
+    const body = m[1];
+    if (!body || !body.trim()) continue;
+    // Basic balanced syntax validation for classic inline script
+    if (!m[0].includes('type="module"')) {
+      try {
+        new Function(body);
+      } catch {
+        scriptSyntaxOk = false;
+      }
+    }
+  }
+  assert(
+    indexHtmlText.includes('<script src="/radar-map.js"></script>') &&
+    indexHtmlText.includes('id="pwMultiRadarCard"') &&
+    indexHtmlText.includes('data-pm-radar-match-id=') &&
+    indexHtmlText.includes('mountPersonalMatchDetailRadars') &&
+    indexHtmlText.includes('clearPersonalRadarStateCache()') &&
+    indexHtmlText.includes('.cs2-radar-grid-layout{display:grid') &&
+    scriptSyntaxOk,
+    'Index.html integrates /radar-map.js, single/multi hosts, responsive RTL/LTR CSS, logout cleanup & valid script syntax',
+    `scripts=${scriptMatches.length}, syntaxOk=${scriptSyntaxOk}`,
+    'All radar hooks + CSS + inline JS syntax verified'
+  );
+}
+
+console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coach Chatbot');
+{
+  const radarSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const radarSandbox = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSandbox.globalThis = radarSandbox.window;
+  vm.runInNewContext(radarSrc, radarSandbox, { filename: 'public/radar-map.js' });
+  const CS2RadarMap = radarSandbox.window.CS2RadarMap || radarSandbox.module.exports;
+
+  // 18A: buildRadarCoachQuery with Mid death hotspot (single match, en) & Ramp multi-level (Nuke upper, multi-match, fa)
+  const mirPair313 = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', playback_ticks: 30000, date: '2026-12-19T04:40:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-19T04:40:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'T'], ['1:201', 'CT'], ['1:202', 'CT']]),
+    datasets: {
+      players: [
+        { steamid: '101', name: 'FocusPlayer', side: 'T' },
+        { steamid: '201', name: 'CT1', side: 'CT' },
+        { steamid: '202', name: 'CT2', side: 'CT' },
+      ],
+      rounds: [{ round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false }],
+      kills: [
+        { round_num: 1, tick: 2100, attacker_steamid: '201', attacker_side: 'CT', victim_steamid: '101', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: -1050, y: -630, z: -100 }, victim_position: { x: -200, y: -550, z: -100 } },
+        { round_num: 1, tick: 2300, attacker_steamid: '101', attacker_side: 'T', victim_steamid: '202', victim_side: 'CT', weapon: 'ak47', attacker_position: { x: -200, y: -550, z: -100 }, victim_position: { x: -1050, y: -630, z: -100 } },
+      ],
+      damages: [], shots: [], blinds: [], bomb: [], fires: [], smokes: [], grenades: [], item_events: [], round_economy: [], stats: [],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'mir_313.json', file_size_bytes: 1024, sha256: 'c'.repeat(64) }],
+    overviewFile: 'mir_313.overview.json',
+    deepFile: 'mir_313.deep.json',
+  });
+
+  const mirDs313 = CS2RadarMap.extractMatchRadarPoints({
+    overview: mirPair313.overview,
+    deep: mirPair313.deep,
+    mapName: 'Mirage',
+    focusSteamId: '101',
+    focusScope: 'player',
+  });
+  const enDeathMidQuery = CS2RadarMap.buildRadarCoachQuery(
+    mirDs313,
+    { layers: { kills: false, deaths: true, bomb_plants: false, utility: false }, levelFilter: 'all', selectedZone: 'Mid', selectedEventType: 'deaths' },
+    { mode: 'single', locale: 'en' }
+  );
+
+  const nukeDs313 = CS2RadarMap.aggregateMultiMatchRadarData([
+    { overview: null, mapName: 'de_nuke', focusSteamId: '101' },
+    { overview: null, mapName: 'de_nuke', focusSteamId: '101' },
+  ], 'de_nuke');
+  nukeDs313.zonesSummary['Ramp'].deaths = 3;
+  nukeDs313.zonesSummary['Ramp'].kills = 1;
+  nukeDs313.zonesSummary['Ramp'].total = 4;
+
+  const faMultiRampQuery = CS2RadarMap.buildRadarCoachQuery(
+    nukeDs313,
+    { layers: { kills: true, deaths: true, bomb_plants: false, utility: true }, levelFilter: 'upper', selectedZone: 'Ramp' },
+    { eventFocus: 'deaths', mode: 'multi', locale: 'fa' }
+  );
+  const emptyZoneQuery = CS2RadarMap.buildRadarCoachQuery(nukeDs313, { layers: { kills: true, deaths: true } }, { locale: 'en' });
+
+  assert(
+    enDeathMidQuery &&
+    enDeathMidQuery.radarFocus.areaCallout === 'Mid' &&
+    enDeathMidQuery.radarFocus.eventFocus === 'deaths' &&
+    enDeathMidQuery.radarFocus.zoneStats.deaths === 1 &&
+    enDeathMidQuery.radarFocus.zoneStats.kills === 1 &&
+    JSON.stringify(enDeathMidQuery.radarFocus.activeLayers) === JSON.stringify(['deaths']) &&
+    enDeathMidQuery.prompt.includes('Mid') &&
+    enDeathMidQuery.prompt.includes('Mirage') &&
+    enDeathMidQuery.prompt.length <= 880 &&
+    faMultiRampQuery &&
+    faMultiRampQuery.radarFocus.areaCallout === 'Ramp' &&
+    faMultiRampQuery.radarFocus.deckLevel === 'upper' &&
+    faMultiRampQuery.radarFocus.mode === 'multi' &&
+    faMultiRampQuery.radarFocus.matchCount === 2 &&
+    faMultiRampQuery.radarFocus.zoneStats.kd === 0.33 &&
+    faMultiRampQuery.prompt.includes('Ramp') &&
+    faMultiRampQuery.prompt.includes('Nuke') &&
+    faMultiRampQuery.prompt.includes('طبقهٔ بالا') &&
+    emptyZoneQuery === null,
+    'buildRadarCoachQuery formats exact zone, death hotspot, deck level & active layers for both fa and en',
+    `enMid=${JSON.stringify(enDeathMidQuery?.radarFocus)}, faRamp=${JSON.stringify(faMultiRampQuery?.radarFocus)}`,
+    'Mirage Mid death query + Nuke Ramp upper multi query valid'
+  );
+
+  // 18B: Inspector renders Ask Coach + Death hotspot CTAs when active, hides death CTA when deaths layer off, and bindRadarInteractions invokes onAskCoach
+  const mirInspectorDeathHtml = CS2RadarMap.renderRadarComponentHtml(mirDs313, {
+    levelFilter: 'all',
+    layers: { kills: true, deaths: true, bomb_plants: false, utility: false },
+    selectedZone: 'Mid',
+    selectedEventType: 'deaths',
+  }, { radarId: 'coachHtml1', mode: 'single' });
+
+  const mirInspectorNoDeathLayerHtml = CS2RadarMap.renderRadarComponentHtml(mirDs313, {
+    levelFilter: 'all',
+    layers: { kills: true, deaths: false, bomb_plants: false, utility: false },
+    selectedZone: 'Mid',
+    selectedEventType: 'all',
+  }, { radarId: 'coachHtml2', mode: 'single' });
+
+  let askedFromBind = null;
+  let changeCount = 0;
+  const mockActionEl = {
+    dataset: { radarAction: 'ask-zone', zoneName: 'Mid', eventFocus: 'deaths' },
+    closest: (sel) => (sel === '[data-radar-action]' ? mockActionEl : null),
+  };
+  const mockHost = {};
+  const bindViewState = {
+    levelFilter: 'all',
+    layers: { kills: true, deaths: true, bomb_plants: true, utility: false },
+    selectedZone: '',
+    selectedEventType: 'all',
+    hoveredZone: '',
+  };
+  CS2RadarMap.bindRadarInteractions(mockHost, mirDs313, bindViewState, {
+    mode: 'single',
+    locale: 'en',
+    onChange: () => { changeCount += 1; },
+    onAskCoach: (q) => { askedFromBind = q; },
+  });
+  mockHost.onclick({ target: mockActionEl });
+
+  assert(
+    mirInspectorDeathHtml.includes('data-radar-action="ask-zone"') &&
+    mirInspectorDeathHtml.includes('class="cs2-radar-coach-btn is-death-focus"') &&
+    mirInspectorDeathHtml.includes('class="cs2-radar-zone-ask"') &&
+    mirInspectorNoDeathLayerHtml.includes('data-radar-action="ask-zone"') &&
+    !mirInspectorNoDeathLayerHtml.includes('class="cs2-radar-coach-btn is-death-focus"') &&
+    changeCount >= 1 &&
+    askedFromBind?.radarFocus?.areaCallout === 'Mid' &&
+    askedFromBind?.radarFocus?.eventFocus === 'deaths',
+    'Inspector renders contextual Ask Coach & death-hotspot CTAs and bindRadarInteractions emits exact zone query',
+    `deathBtn=${mirInspectorDeathHtml.includes('is-death-focus')}, askedZone=${askedFromBind?.radarFocus?.areaCallout}`,
+    'Inspector CTAs + bindRadarInteractions onAskCoach verified'
+  );
+
+  // 18C: Index.html wiring & server.js sanitization + context propagation
+  const indexHtml313 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const serverJs313 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const radarFnSlice = serverJs313.slice(
+    serverJs313.indexOf('const ALLOWED_RADAR_FOCUS_LAYERS'),
+    serverJs313.indexOf('function parseSteamProfileInput')
+  );
+  const srvSandbox = { clean: (v, n) => String(v ?? '').trim().slice(0, n) };
+  vm.runInNewContext(`${radarFnSlice}\nthis.sanitizeRadarFocusInput = sanitizeRadarFocusInput; this.buildRadarFocusPromptInstruction = buildRadarFocusPromptInstruction;`, srvSandbox);
+
+  const cleanSan = srvSandbox.sanitizeRadarFocusInput({
+    mode: 'multi',
+    mapKey: 'de_nuke!!',
+    mapName: 'Nuke',
+    areaCallout: 'Ramp',
+    deckLevel: 'lower',
+    focusScope: 'match',
+    eventFocus: 'deaths',
+    activeLayers: ['deaths', 'kills', 'invalid_layer'],
+    matchCount: 4,
+    zoneStats: { kills: 2, deaths: 5, bomb_plants: 0, utility: 1, total: 8, kd: 0.4 },
+  });
+  const badSan = srvSandbox.sanitizeRadarFocusInput({ mapKey: 'de_nuke' });
+  const faInst = srvSandbox.buildRadarFocusPromptInstruction(cleanSan, { locale: 'fa', hasDemoFiles: true, scopeMode: 'match' });
+  const enZeroInst = srvSandbox.buildRadarFocusPromptInstruction(
+    srvSandbox.sanitizeRadarFocusInput({ mapKey: 'de_mirage', mapName: 'Mirage', areaCallout: 'Mid', zoneStats: { kills: 0, deaths: 0, bomb_plants: 0, utility: 0, total: 0, kd: null } }),
+    { locale: 'en', hasDemoFiles: false, scopeMode: 'all' }
+  );
+
+  assert(
+    indexHtml313.includes('function openRadarZoneAiCoach(') &&
+    indexHtml313.includes('ai-radar-focus-strip') &&
+    indexHtml313.includes('radarFocus: effectiveRadarFocus') &&
+    indexHtml313.includes('onAskCoach: (queryPayload) => openRadarZoneAiCoach(queryPayload') &&
+    cleanSan?.mapKey === 'de_nuke' &&
+    cleanSan?.areaCallout === 'Ramp' &&
+    cleanSan?.deckLevel === 'lower' &&
+    JSON.stringify(cleanSan?.activeLayers) === JSON.stringify(['deaths', 'kills']) &&
+    badSan === null &&
+    faInst.includes('areaCallout="Ramp"') &&
+    faInst.includes('طبقه=lower') &&
+    enZeroInst.includes('0 events are currently recorded in "Mid"') &&
+    serverJs313.includes('radarFocus: cleanRadarFocus') &&
+    serverJs313.includes('sanitizeRadarFocusInput(req.body?.radarFocus)'),
+    'Index.html & server.js cleanly wire, sanitize, scope-bind & prompt-inject radarFocus across single & multi modes',
+    `cleanSan=${JSON.stringify(cleanSan)}, badSan=${badSan}`,
+    'Full end-to-end radarFocus wiring & server sanitization verified'
+  );
+}
+
+console.log('\n19) Action 3.2.1 — computeRankBenchmarkComparison() Deterministic Rank Benchmark Engine');
+{
+  const serverJs321 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const calibStart = serverJs321.indexOf('const ALLOWED_CALIB_RANK_SYSTEMS');
+  const calibEnd = serverJs321.indexOf('const ALLOWED_RADAR_FOCUS_LAYERS');
+  const benchSlice = serverJs321.slice(calibStart, calibEnd);
+  const benchSandbox = {
+    clean: (v, n) => String(v ?? '').trim().slice(0, n),
+    num: (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    },
+    normalizeServerLocale: (l) => (String(l || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
+  };
+  vm.runInNewContext(
+    `${benchSlice}
+    this.CS2_RANK_BENCHMARKS = CS2_RANK_BENCHMARKS;
+    this.CS2_RANK_ROLE_MODIFIERS = CS2_RANK_ROLE_MODIFIERS;
+    this.resolveRankBenchmarkTierInfo = resolveRankBenchmarkTierInfo;
+    this.computeRoleAdjustedBenchmarkTargets = computeRoleAdjustedBenchmarkTargets;
+    this.computeRankBenchmarkComparison = computeRankBenchmarkComparison;`,
+    benchSandbox
+  );
+
+  // 19A: Rank tier resolution across FACEIT, Premier, Top Tier & Unranked fallback
+  const faceit5Info = benchSandbox.resolveRankBenchmarkTierInfo({ rankSystem: 'faceit', rankLabel: 'faceit_5', mainRole: 'entry' }, 'en');
+  const premier10kInfo = benchSandbox.resolveRankBenchmarkTierInfo({ rankSystem: 'premier', rankLabel: '10k', mainRole: 'support' }, 'en');
+  const premier15kInfo = benchSandbox.resolveRankBenchmarkTierInfo({ rankSystem: 'premier', rankLabel: '15000', mainRole: 'awper' }, 'en');
+  const topFaceitInfo = benchSandbox.resolveRankBenchmarkTierInfo({ rankSystem: 'faceit', rankLabel: '2600', mainRole: 'flex' }, 'en');
+  const unrankedInfo = benchSandbox.resolveRankBenchmarkTierInfo({ rankSystem: 'unranked', mainRole: 'flex' }, 'fa');
+
+  assert(
+    faceit5Info.currentTierId === 'tier_3' && faceit5Info.nextTierId === 'tier_4' && faceit5Info.isDefaultFallbackTier === false &&
+    premier10kInfo.currentTierId === 'tier_3' && premier10kInfo.nextTierId === 'tier_4' &&
+    premier15kInfo.currentTierId === 'tier_4' && premier15kInfo.nextTierId === 'tier_5' &&
+    topFaceitInfo.currentTierId === 'tier_7' && topFaceitInfo.nextTierId === 'tier_7' && topFaceitInfo.isTopTier === true &&
+    unrankedInfo.currentTierId === 'tier_3' && unrankedInfo.isDefaultFallbackTier === true,
+    'Tier resolver maps FACEIT levels/ELO, Premier ratings, tier_7 ceiling, and unranked fallback accurately',
+    `f5=${faceit5Info.currentTierId}->${faceit5Info.nextTierId}, p15k=${premier15kInfo.currentTierId}, top=${topFaceitInfo.currentTierId}/${topFaceitInfo.isTopTier}, unranked=${unrankedInfo.currentTierId}/${unrankedInfo.isDefaultFallbackTier}`,
+    'All rank tier resolutions match USER_PROFILE_AND_RANK_CONTRACT.md'
+  );
+
+  // 19B: Role modifiers (Entry vs AWPer vs Support) & bounds
+  const entryTier3 = benchSandbox.computeRoleAdjustedBenchmarkTargets('tier_3', 'entry');
+  const awperTier3 = benchSandbox.computeRoleAdjustedBenchmarkTargets('tier_3', 'awper');
+  const supportTier3 = benchSandbox.computeRoleAdjustedBenchmarkTargets('tier_3', 'support');
+  const awperTier1 = benchSandbox.computeRoleAdjustedBenchmarkTargets('tier_1', 'awper');
+  const lurkerTier7 = benchSandbox.computeRoleAdjustedBenchmarkTargets('tier_7', 'lurker');
+
+  assert(
+    entryTier3.adr === 79 && entryTier3.kd_ratio === 0.99 && entryTier3.early_death_pct === 16.5 &&
+    awperTier3.headshot_pct === 28 && awperTier3.kd_ratio === 1.12 && awperTier3.utility_dmg_per_game === 110 &&
+    supportTier3.utility_dmg_per_game === 180 && supportTier3.adr === 72 &&
+    awperTier1.headshot_pct === 18 &&
+    lurkerTier7.early_death_pct === 4.5,
+    'Role modifiers shift ADR, K/D, HS%, Utility DMG & Early Death% cleanly with lower-bound protection',
+    `entryAdr=${entryTier3.adr}, awperHs=${awperTier3.headshot_pct}, supportUd=${supportTier3.utility_dmg_per_game}, lurkerT7Ed=${lurkerTier7.early_death_pct}`,
+    'All role modifiers match spec exactly'
+  );
+
+  // 19C: Full 9-metric deterministic comparison (FACEIT Lvl 5 Entry vs next tier, with reversed polarity for lower_better)
+  const matchesForBench = Array.from({ length: 8 }, (_, idx) => ({
+    mapName: idx % 2 === 0 ? 'Mirage' : 'Inferno',
+    stats: { kills: 20, deaths: 16, assists: 5, adr: 86.0, hs: 45, ud: 115 },
+  }));
+  const benchFaceitEntry = benchSandbox.computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'faceit', rankLabel: 'faceit_5', rankTierId: 'tier_3', mainRole: 'entry', onboardingCompleted: true },
+    personalMatches: matchesForBench,
+    demoMetrics: {
+      validDemoMatches: 5,
+      kastPct: 74.5,
+      openingKills: 18,
+      openingDeaths: 12,
+      openingAttempts: 30,
+      earlyDeathsUnder20s: 7,
+      earlyDeathDeathsTotal: 70,
+      deathsTotal: 70,
+      deathsTraded: 36,
+      clutchesWon: 2,
+      clutchesFaced: 8,
+    },
+    locale: 'en',
+  });
+  const byKey = Object.fromEntries(benchFaceitEntry.metrics.map((m) => [m.key, m]));
+  const allFinite = benchFaceitEntry.metrics.every((m) =>
+    Number.isFinite(m.currentTierTarget) &&
+    Number.isFinite(m.nextTierTarget) &&
+    (m.status === 'insufficient_data' || (Number.isFinite(m.playerValue) && Number.isFinite(m.deltaCurrent) && Number.isFinite(m.deltaNext)))
+  );
+
+  assert(
+    benchFaceitEntry.contract === 'cs2-coach-rank-benchmark' &&
+    benchFaceitEntry.version === '1.0.0' &&
+    benchFaceitEntry.currentTierId === 'tier_3' &&
+    benchFaceitEntry.nextTierId === 'tier_4' &&
+    benchFaceitEntry.sample.confidence === 'high' &&
+    benchFaceitEntry.summary.metricsEvaluated === 9 &&
+    allFinite &&
+    byKey.adr.playerValue === 86 && byKey.adr.currentTierTarget === 79 && byKey.adr.nextTierTarget === 84 &&
+    byKey.adr.deltaCurrent === 7 && byKey.adr.deltaNext === 2 && byKey.adr.status === 'above_next_tier' &&
+    byKey.kd_ratio.playerValue === 1.25 && byKey.kd_ratio.status === 'above_next_tier' &&
+    byKey.headshot_pct.playerValue === 45 && byKey.headshot_pct.currentTierTarget === 44 && byKey.headshot_pct.status === 'at_tier' &&
+    byKey.utility_dmg_per_game.playerValue === 115 && byKey.utility_dmg_per_game.status === 'at_tier' &&
+    byKey.kast_pct.playerValue === 74.5 && byKey.kast_pct.status === 'above_next_tier' &&
+    byKey.opening_duel_win_pct.playerValue === 60 && byKey.opening_duel_win_pct.status === 'above_next_tier' &&
+    byKey.early_death_pct.polarity === 'lower_better' && byKey.early_death_pct.playerValue === 10 &&
+    byKey.early_death_pct.currentTierTarget === 16.5 && byKey.early_death_pct.nextTierTarget === 14.5 &&
+    byKey.early_death_pct.deltaCurrent === -6.5 && byKey.early_death_pct.status === 'above_next_tier' &&
+    byKey.untraded_death_pct.polarity === 'lower_better' && byKey.untraded_death_pct.playerValue === 48.6 &&
+    byKey.untraded_death_pct.status === 'above_next_tier' &&
+    byKey.clutch_win_pct.playerValue === 25 && byKey.clutch_win_pct.status === 'above_next_tier' &&
+    benchFaceitEntry.summary.overallPace === 'above_next_tier',
+    'All 9 benchmark metrics compute exact numeric values, signed deltas, lower_better polarities & summary pace without NaN',
+    `eval=${benchFaceitEntry.summary.metricsEvaluated}, pace=${benchFaceitEntry.summary.overallPace}, earlyStatus=${byKey.early_death_pct?.status}, kd=${byKey.kd_ratio?.playerValue}`,
+    '9/9 numeric metrics verified across scoreboard + demo inputs'
+  );
+
+  // 19D: Sample sufficiency & Zero-Hallucination guards
+  const emptyBench = benchSandbox.computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'premier', rankLabel: '15000', mainRole: 'flex' },
+    personalMatches: [],
+    locale: 'fa',
+  });
+  const prelimAndSmallClutchBench = benchSandbox.computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'premier', rankLabel: '10k', mainRole: 'awper' },
+    personalMatches: [{ mapName: 'Mirage', stats: { kills: 18, deaths: 15, adr: 79, hs: 26, ud: 95 } }],
+    demoMetrics: {
+      validDemoMatches: 1,
+      kastPct: 72,
+      openingKills: 2,
+      openingDeaths: 1,
+      earlyDeathsUnder20s: 1,
+      deathsTotal: 15,
+      deathsTraded: 7,
+      clutchesWon: 1,
+      clutchesFaced: 3,
+    },
+    locale: 'fa',
+  });
+  const twoDemosSmallClutch = benchSandbox.computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'premier', rankLabel: '10k', mainRole: 'awper' },
+    statsSummary: { games: 4, adrAvg: 80, kd: 1.25, hsPct: 29, udPerGame: 100 },
+    demoMetrics: {
+      validDemoMatches: 2,
+      kastPct: 72,
+      openingKills: 5,
+      openingDeaths: 3,
+      earlyDeathsUnder20s: 2,
+      earlyDeathDeathsTotal: 21,
+      deathsTotal: 25,
+      deathsTraded: 14,
+      clutchesWon: 1,
+      clutchesFaced: 3,
+    },
+    locale: 'en',
+  });
+  const prelimByKey = Object.fromEntries(prelimAndSmallClutchBench.metrics.map((m) => [m.key, m]));
+  const twoDemoByKey = Object.fromEntries(twoDemosSmallClutch.metrics.map((m) => [m.key, m]));
+
+  assert(
+    emptyBench.sample.confidence === 'insufficient' &&
+    emptyBench.summary.metricsEvaluated === 0 &&
+    emptyBench.metrics.every((m) => m.status === 'insufficient_data' && m.playerValue === null && m.deltaCurrent === null) &&
+    prelimAndSmallClutchBench.sample.confidence === 'preliminary' &&
+    prelimAndSmallClutchBench.sample.preliminaryScoreboard === true &&
+    prelimByKey.adr.preliminarySample === true &&
+    prelimByKey.kast_pct.status === 'insufficient_data' &&
+    prelimByKey.kast_pct.insufficientReason === 'min_2_valid_demos' &&
+    twoDemosSmallClutch.sample.validDemoMatches === 2 &&
+    twoDemoByKey.kast_pct.status === 'at_tier' &&
+    twoDemoByKey.early_death_pct.status === 'above_tier' &&
+    twoDemoByKey.clutch_win_pct.status === 'insufficient_data' &&
+    twoDemoByKey.clutch_win_pct.insufficientReason === 'min_4_clutch_attempts' &&
+    twoDemoByKey.clutch_win_pct.playerValue === null,
+    'Zero-Hallucination guards block 0 matches, 1-demo guesses, and <4 clutch attempts while marking 1-2 scoreboard matches preliminary',
+    `emptyEval=${emptyBench.summary.metricsEvaluated}, 1demoKast=${prelimByKey.kast_pct?.status}, 2demoClutch=${twoDemoByKey.clutch_win_pct?.status}/${twoDemoByKey.clutch_win_pct?.insufficientReason}`,
+    'All Zero-Hallucination sample rules enforced'
+  );
+
+  // 19E: Server routes & AI context integration checks
+  assert(
+    serverJs321.includes("app.post('/api/player/rank-benchmark', handleRankBenchmarkRequest)") &&
+    serverJs321.includes("app.post('/api/personal/rank-benchmark', handleRankBenchmarkRequest)") &&
+    serverJs321.includes('benchmarkDemoStats:') &&
+    serverJs321.includes('personalRankBenchmark') &&
+    serverJs321.includes('rankBenchmark: computeRankBenchmarkComparison('),
+    'server.js exposes authenticated /api/player/rank-benchmark & /api/personal/rank-benchmark and wires rankBenchmark into personal AI analysis & chat',
+    'Server route & AI context wiring verified',
+    'Routes, demo accumulators & AI context wired cleanly'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Section 20: Personal Map Analyzer & Premier/FACEIT Pick-Ban Advisor (3.2.2)
+// ---------------------------------------------------------------------------
+console.log('\n20) Action 3.2.2 — Personal Map Analyzer & Premier/FACEIT Pick-Ban Recommender');
+{
+  const mapAdvCode = fs.readFileSync(path.join(ROOT_DIR, 'public', 'personal-map-advice.js'), 'utf8');
+  const mapAdvSandbox = { module: { exports: {} }, exports: {}, console, Intl };
+  vm.runInNewContext(mapAdvCode, mapAdvSandbox, { filename: 'public/personal-map-advice.js' });
+  const mapAdvApi = mapAdvSandbox.module.exports;
+
+  // 20A: Bayesian smoothing & multi-map ranking strictly from personal match history
+  const sampleMatches = [
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `m-win-${i}`,
+      mode: 'premier',
+      mapName: 'Mirage',
+      result: 'W',
+      team1Score: 13,
+      team2Score: 8,
+      stats: { kills: 22, deaths: 15, assists: 5, adr: 89, hs: 48, mvp: 3 },
+    })),
+    ...Array.from({ length: 2 }, (_, i) => ({
+      id: `m-loss-${i}`,
+      mode: 'premier',
+      mapName: 'Mirage',
+      result: 'L',
+      team1Score: 10,
+      team2Score: 13,
+      stats: { kills: 19, deaths: 17, assists: 4, adr: 81, hs: 44, mvp: 1 },
+    })),
+    ...Array.from({ length: 4 }, (_, i) => ({
+      id: `inf-w-${i}`,
+      mode: 'faceit',
+      mapName: 'Inferno',
+      result: 'W',
+      team1Score: 13,
+      team2Score: 9,
+      stats: { kills: 20, deaths: 16, assists: 6, adr: 83, hs: 42, mvp: 2 },
+    })),
+    ...Array.from({ length: 2 }, (_, i) => ({
+      id: `inf-l-${i}`,
+      mode: 'faceit',
+      mapName: 'Inferno',
+      result: 'L',
+      team1Score: 9,
+      team2Score: 13,
+      stats: { kills: 15, deaths: 18, assists: 3, adr: 72, hs: 38, mvp: 0 },
+    })),
+    {
+      id: 'nuke-w-0',
+      mode: 'premier',
+      mapName: 'Nuke',
+      result: 'W',
+      team1Score: 13,
+      team2Score: 11,
+      stats: { kills: 17, deaths: 17, assists: 4, adr: 75, hs: 36, mvp: 1 },
+    },
+    ...Array.from({ length: 3 }, (_, i) => ({
+      id: `nuke-l-${i}`,
+      mode: 'premier',
+      mapName: 'Nuke',
+      result: 'L',
+      team1Score: 5,
+      team2Score: 13,
+      stats: { kills: 10, deaths: 18, assists: 2, adr: 54, hs: 29, mvp: 0 },
+    })),
+    {
+      id: 'd2-fluke',
+      mode: 'premier',
+      mapName: 'Dust II',
+      result: 'W',
+      team1Score: 13,
+      team2Score: 10,
+      stats: { kills: 18, deaths: 15, assists: 4, adr: 79, hs: 41, mvp: 1 },
+    },
+  ];
+
+  const allAdvice = mapAdvApi.computePersonalMapPickBanAdvice({
+    matches: sampleMatches,
+    mode: 'all',
+    calibration: { preferredMaps: ['mirage', 'ancient'] },
+    locale: 'fa',
+  });
+  const byMapName = Object.fromEntries(allAdvice.rankedMaps.map((r) => [r.mapName, r]));
+
+  assert(
+    allAdvice.totalMatches === 19 &&
+    allAdvice.mapsPlayedCount === 4 &&
+    allAdvice.firstPick?.mapName === 'Mirage' &&
+    allAdvice.priorityBan?.mapName === 'Nuke' &&
+    allAdvice.firstPick?.mapName !== allAdvice.priorityBan?.mapName &&
+    byMapName.Mirage?.confidence === 'high' &&
+    byMapName.Inferno?.confidence === 'high' &&
+    byMapName.Nuke?.confidence === 'medium' &&
+    byMapName['Dust II']?.confidence === 'low' &&
+    byMapName.Mirage?.pickScore > byMapName['Dust II']?.pickScore &&
+    byMapName.Mirage?.ctSplit?.available === false &&
+    byMapName.Mirage?.ctSplit?.winPct === null &&
+    (allAdvice.unplayedActiveMaps || []).some((u) => u.mapName === 'Ancient'),
+    'Personal Map Analyzer ranks multi-map personal history accurately, prevents 1-game fluke override, picks First Pick & Priority Ban without lobby data, and marks missing demos unavailable',
+    `firstPick=${allAdvice.firstPick?.mapName}(${allAdvice.firstPick?.winRatePct}%), ban=${allAdvice.priorityBan?.mapName}(${allAdvice.priorityBan?.winRatePct}%), d2Conf=${byMapName['Dust II']?.confidence}`,
+    'Personal Map Analyzer rankings & confidence tiers verified'
+  );
+
+  // 20B: Mode filter scoping (Premier vs FACEIT vs empty Competitive)
+  const faceitAdvice = mapAdvApi.computePersonalMapPickBanAdvice({ matches: sampleMatches, mode: 'faceit', locale: 'en' });
+  const compAdvice = mapAdvApi.computePersonalMapPickBanAdvice({ matches: sampleMatches, mode: 'competitive', locale: 'en' });
+
+  assert(
+    faceitAdvice.mode === 'faceit' &&
+    faceitAdvice.totalMatches === 6 &&
+    faceitAdvice.firstPick?.mapName === 'Inferno' &&
+    faceitAdvice.priorityBan === null &&
+    compAdvice.mode === 'competitive' &&
+    compAdvice.totalMatches === 0 &&
+    compAdvice.firstPick === null &&
+    faceitAdvice.modeCounts.premier === 13 &&
+    faceitAdvice.modeCounts.faceit === 6,
+    'Mode filtering isolates Premier, FACEIT & Competitive match pools cleanly and returns honest single-map/empty veto states',
+    `faceit=${faceitAdvice.totalMatches}/${faceitAdvice.firstPick?.mapName}, comp=${compAdvice.totalMatches}`,
+    'Mode scoping & empty states verified'
+  );
+
+  // 20C: Verified CT vs T side splits from real v1.2.0 overview JSON + unreliable round guard
+  const mirRaw322 = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed322 = { ...mirRaw322, roundTickSideLookup: new Map(Object.entries(mirRaw322.roundTickSideLookup || {})) };
+  const mirPair322 = buildAiPairFromParsed(mirParsed322, {
+    sourceFiles: [{ file_name: 'mir_322.json', file_size_bytes: 1024, sha256: 'a'.repeat(64) }],
+    overviewFile: 'mir_322.overview.json',
+    deepFile: 'mir_322.deep.json',
+  });
+  const mirageOverview322 = mirPair322.overview;
+  const targetSamplePlayer = mirageOverview322.players?.[0] || {};
+  const validSplit = mapAdvApi.extractMapSideSplitFromOverview(mirageOverview322, {
+    steamId: String(targetSamplePlayer.player_id || '').replace(/^steam:/, ''),
+    playerName: targetSamplePlayer.display_name || '',
+  });
+  const unreliableOverview = { ...mirageOverview322, quality: { ...(mirageOverview322.quality || {}), status: 'invalid' } };
+  const blockedSplit = mapAdvApi.extractMapSideSplitFromOverview(unreliableOverview, {
+    steamId: String(targetSamplePlayer.player_id || '').replace(/^steam:/, ''),
+    playerName: targetSamplePlayer.display_name || '',
+  });
+
+  const withDemoSplit = mapAdvApi.computePersonalMapPickBanAdvice({
+    matches: [
+      {
+        id: 'mir-demo-1',
+        mode: 'premier',
+        mapName: 'Mirage',
+        result: 'W',
+        team1Score: 15,
+        team2Score: 13,
+        stats: { kills: 21, deaths: 15, assists: 4, adr: 88, hs: 45, mvp: 2 },
+        demoArchive: { overviewFileId: 'drive-ov-mirage-1' },
+      },
+    ],
+    mode: 'all',
+    demoOverviewsByFileId: { 'drive-ov-mirage-1': mirageOverview322 },
+    playerIdentity: {
+      steamId: String(targetSamplePlayer.player_id || '').replace(/^steam:/, ''),
+      name: targetSamplePlayer.display_name || '',
+    },
+    locale: 'en',
+  });
+  const mirDemoRow = withDemoSplit.rankedMaps[0];
+
+  assert(
+    validSplit !== null &&
+    validSplit.ctRounds === 13 &&
+    validSplit.ctWins === 9 &&
+    validSplit.tRounds === 15 &&
+    validSplit.tWins === 6 &&
+    blockedSplit === null &&
+    withDemoSplit.hasAnySideSplits === true &&
+    withDemoSplit.needsDemoForSideSplits === false &&
+    mirDemoRow?.ctSplit?.available === true &&
+    mirDemoRow?.ctSplit?.winPct === 69.2 &&
+    mirDemoRow?.tSplit?.available === true &&
+    mirDemoRow?.tSplit?.winPct === 40 &&
+    typeof mirDemoRow.ctSplit.adr === 'number' &&
+    typeof mirDemoRow.tSplit.adr === 'number',
+    'CT vs T demo side splits extract accurately from verified overviews and strictly reject unreliable round data',
+    `valid=${Boolean(validSplit)}, blocked=${blockedSplit === null}, ctWin=${mirDemoRow?.ctSplit?.winPct}%, tWin=${mirDemoRow?.tSplit?.winPct}%`,
+    'Verified CT/T extraction & zero-hallucination guard passed'
+  );
+
+  // 20D: Full client + server + SW wiring check for Action 3.2.2
+  const indexHtml322 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const serverJs322 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const swJs322 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+
+  assert(
+    indexHtml322.includes('<script src="/personal-map-advice.js"></script>') &&
+    indexHtml322.includes('id="pwPersonalMapAdvisorCard"') &&
+    indexHtml322.includes('renderPersonalMapAnalyzerSection(') &&
+    indexHtml322.includes('setPersonalMapAdviceMode(') &&
+    indexHtml322.includes('loadAllPersonalMapSideSplits(') &&
+    serverJs322.includes("app.post('/api/personal/map-advice', handlePersonalMapAdviceRequest)") &&
+    serverJs322.includes("app.post('/api/player/map-advice', handlePersonalMapAdviceRequest)") &&
+    serverJs322.includes('mapPickBanAdvice') &&
+    swJs322.includes("'/personal-map-advice.js'"),
+    'Index.html, server.js, and public/sw.js wire Personal Map Analyzer UI, authenticated endpoints, AI context, and offline precache',
+    'Client, server & SW wiring verified for Action 3.2.2',
+    'All integration touchpoints verified'
   );
 }
 

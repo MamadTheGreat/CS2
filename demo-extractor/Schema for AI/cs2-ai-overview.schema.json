@@ -61,6 +61,10 @@
       "description": "Evidence pointers into the deep file, not duplicated event payloads."
     },
     "coverage": { "$ref": "#/$defs/coverage" },
+    "radar_summary": {
+      "$ref": "#/$defs/radarSummary",
+      "description": "Optional quantized 2D radar hotspot summary on the 1024x1024 official radar canvas."
+    },
     "quality": { "$ref": "#/$defs/quality" }
   },
   "$defs": {
@@ -317,6 +321,75 @@
         "total_multi_kill_rounds": { "$ref": "#/$defs/nullableInt" }
       }
     },
+    "radarPosition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["radar_x", "radar_y"],
+      "properties": {
+        "radar_x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "radar_y": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "level": { "type": ["string", "null"], "enum": ["upper", "lower", null] }
+      }
+    },
+    "radarMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canvas_size", "pos_x", "pos_y", "scale"],
+      "properties": {
+        "map_name": { "$ref": "#/$defs/nullableString" },
+        "canvas_size": { "const": 1024 },
+        "pos_x": { "type": "number" },
+        "pos_y": { "type": "number" },
+        "scale": { "type": "number", "exclusiveMinimum": 0 },
+        "z_threshold": { "$ref": "#/$defs/nullableNumber" }
+      }
+    },
+    "radarHotspotPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["radar_x", "radar_y", "count"],
+      "properties": {
+        "radar_x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "radar_y": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "count": { "type": "integer", "minimum": 1 },
+        "area_callout": { "$ref": "#/$defs/nullableString" },
+        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "level": { "type": ["string", "null"], "enum": ["upper", "lower", null] },
+        "utility_type": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "playerRadarHotspots": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kills": { "type": "array", "items": { "$ref": "#/$defs/radarHotspotPoint" } },
+        "deaths": { "type": "array", "items": { "$ref": "#/$defs/radarHotspotPoint" } },
+        "bomb_plants": { "type": "array", "items": { "$ref": "#/$defs/radarHotspotPoint" } },
+        "utility": { "type": "array", "items": { "$ref": "#/$defs/radarHotspotPoint" } }
+      }
+    },
+    "radarSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "canvas_size", "grid_size", "mapped_events"],
+      "properties": {
+        "status": { "$ref": "#/$defs/metricStatus" },
+        "canvas_size": { "const": 1024 },
+        "grid_size": { "type": "integer", "minimum": 1 },
+        "mapped_events": { "type": "integer", "minimum": 0 },
+        "radar_meta": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/radarMeta" }
+          ]
+        },
+        "kills": { "type": "array", "items": { "$ref": "#/$defs/radarHotspotPoint" } },
+        "deaths": { "type": "array", "items": { "$ref": "#/$defs/radarHotspotPoint" } },
+        "bomb_plants": { "type": "array", "items": { "$ref": "#/$defs/radarHotspotPoint" } },
+        "utility": { "type": "array", "items": { "$ref": "#/$defs/radarHotspotPoint" } },
+        "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
     "calloutHotspot": {
       "type": "object",
       "additionalProperties": false,
@@ -325,7 +398,9 @@
         "area_callout": { "type": "string", "minLength": 1 },
         "count": { "type": "integer", "minimum": 1 },
         "pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
-        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] }
+        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "radar_x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "radar_y": { "type": "number", "minimum": 0, "maximum": 1024 }
       }
     },
     "playerTacticalMetrics": {
@@ -348,6 +423,7 @@
           "type": "array",
           "items": { "$ref": "#/$defs/calloutHotspot" }
         },
+        "radar_hotspots": { "$ref": "#/$defs/playerRadarHotspots" },
         "limitation": { "$ref": "#/$defs/nullableString" }
       }
     },
@@ -651,6 +727,7 @@
         "first_kill_team_id": { "$ref": "#/$defs/nullableString" },
         "first_kill_side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
         "bomb_plant_callout": { "$ref": "#/$defs/nullableString" },
+        "bomb_plant_radar_position": { "$ref": "#/$defs/radarPosition" },
         "economy_tag_by_team": {
           "type": "object",
           "additionalProperties": { "$ref": "#/$defs/economyCategory" }
@@ -687,7 +764,8 @@
         "category": { "type": "string" },
         "importance": { "type": "string", "enum": ["high", "medium"] },
         "factual_label": { "type": "string", "maxLength": 180 },
-        "area_callout": { "$ref": "#/$defs/nullableString" }
+        "area_callout": { "$ref": "#/$defs/nullableString" },
+        "radar_position": { "$ref": "#/$defs/radarPosition" }
       }
     },
     "coverage": {

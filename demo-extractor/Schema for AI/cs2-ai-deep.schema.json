@@ -41,6 +41,29 @@
         "decoder_version": { "type": "string" }
       }
     },
+    "radarPosition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["radar_x", "radar_y"],
+      "properties": {
+        "radar_x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "radar_y": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "level": { "type": ["string", "null"], "enum": ["upper", "lower", null] }
+      }
+    },
+    "radarMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canvas_size", "pos_x", "pos_y", "scale"],
+      "properties": {
+        "map_name": { "$ref": "#/$defs/nullableString" },
+        "canvas_size": { "const": 1024 },
+        "pos_x": { "type": "number" },
+        "pos_y": { "type": "number" },
+        "scale": { "type": "number", "exclusiveMinimum": 0 },
+        "z_threshold": { "$ref": "#/$defs/nullableNumber" }
+      }
+    },
     "coordinateSystem": {
       "type": "object",
       "additionalProperties": false,
@@ -50,7 +73,13 @@
         "axis_order": { "const": ["x", "y", "z"] },
         "coordinate_unit": { "type": "string", "description": "Decoder/map coordinate unit; do not call it meters unless verified." },
         "quantization_game_units": { "type": ["number", "null"], "exclusiveMinimum": 0 },
-        "callout_mapping_version": { "$ref": "#/$defs/nullableString" }
+        "callout_mapping_version": { "$ref": "#/$defs/nullableString" },
+        "radar_meta": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/radarMeta" }
+          ]
+        }
       }
     },
     "playerRef": {
@@ -107,6 +136,7 @@
         "man_advantage_4v3_team_id": { "$ref": "#/$defs/nullableString" },
         "post_plant_occurred": { "type": "boolean" },
         "bomb_plant_callout": { "$ref": "#/$defs/nullableString" },
+        "bomb_plant_radar_position": { "$ref": "#/$defs/radarPosition" },
         "clutch_events": {
           "type": "array",
           "items": {
@@ -136,6 +166,7 @@
               "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
               "elapsed_seconds": { "type": "number", "minimum": 0 },
               "area_callout": { "$ref": "#/$defs/nullableString" },
+              "radar_position": { "$ref": "#/$defs/radarPosition" },
               "event_id": { "$ref": "#/$defs/nullableString" }
             }
           }
@@ -248,8 +279,10 @@
         "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
         "weapon_id": { "type": ["string", "null"] },
         "position": { "$ref": "#/$defs/position" },
+        "radar_position": { "$ref": "#/$defs/radarPosition" },
         "area_callout": { "$ref": "#/$defs/nullableString" },
         "target_area_callout": { "$ref": "#/$defs/nullableString" },
+        "target_radar_position": { "$ref": "#/$defs/radarPosition" },
         "data_source": { "type": "string", "description": "Dataset or decoder event from which this normalized event was built." },
         "data": {
           "type": "object",
@@ -331,6 +364,8 @@
         "end_position": { "$ref": "#/$defs/position" },
         "start_area_callout": { "$ref": "#/$defs/nullableString" },
         "end_area_callout": { "$ref": "#/$defs/nullableString" },
+        "start_radar_position": { "$ref": "#/$defs/radarPosition" },
+        "end_radar_position": { "$ref": "#/$defs/radarPosition" },
         "enemies_blinded": { "$ref": "#/$defs/nullableInt" },
         "teammates_blinded": { "$ref": "#/$defs/nullableInt" },
         "damage_dealt": { "type": ["number", "null"], "minimum": 0 },

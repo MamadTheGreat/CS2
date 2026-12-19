@@ -1,8 +1,10 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v13';
+const CACHE_NAME = 'cs2-lobby-pwa-v21';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
   '/i18n/i18n.js',
+  '/radar-map.js',
+  '/personal-map-advice.js',
   '/firebase-client.js',
   '/sample/mirage-sample.json',
   '/privacy',

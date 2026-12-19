@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "CS2 Lobby",
-  "short_name": "CS2 Lobby",
-  "description": "Counter-Strike 2 community hub for 5v5 map drafting, match history, and player/team statistics.",
+  "name": "CS2 Coach",
+  "short_name": "CS2 Coach",
+  "description": "Personal Counter-Strike 2 analytics with .dem parsing, private Google Drive storage, and a rank-calibrated AI coach.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

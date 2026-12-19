@@ -206,6 +206,22 @@ export function isMapSupportedForCallouts(mapName) {
   return Boolean(norm && Object.prototype.hasOwnProperty.call(MAP_CALLOUT_ZONES, norm));
 }
 
+export const RADAR_CANVAS_SIZE = 1024;
+
+export function getMapRadarMeta(mapName) {
+  const norm = normalizeMapName(mapName);
+  if (!norm || !Object.prototype.hasOwnProperty.call(MAP_RADAR_META, norm)) return null;
+  const meta = MAP_RADAR_META[norm];
+  return {
+    map_name: norm,
+    canvas_size: RADAR_CANVAS_SIZE,
+    pos_x: meta.pos_x,
+    pos_y: meta.pos_y,
+    scale: meta.scale,
+    z_threshold: meta.z_threshold,
+  };
+}
+
 export function worldToRadarPixel(mapName, x, y) {
   const norm = normalizeMapName(mapName);
   if (!norm || !Object.prototype.hasOwnProperty.call(MAP_RADAR_META, norm)) return null;
@@ -215,8 +231,26 @@ export function worldToRadarPixel(mapName, x, y) {
   const meta = MAP_RADAR_META[norm];
   const px = (nx - meta.pos_x) / meta.scale;
   const py = (meta.pos_y - ny) / meta.scale;
-  if (px < 0 || px > 1024 || py < 0 || py > 1024) return null;
+  if (px < 0 || px > RADAR_CANVAS_SIZE || py < 0 || py > RADAR_CANVAS_SIZE) return null;
   return { px: Math.round(px * 10) / 10, py: Math.round(py * 10) / 10 };
+}
+
+/**
+ * Resolves a world coordinate to normalized radar pixel coordinates ({ radar_x, radar_y })
+ * on the 1024x1024 canvas using worldToRadarPixel(), optionally tagging upper/lower deck
+ * on multi-level maps (de_nuke, de_train, de_vertigo).
+ */
+export function worldToRadarPoint(mapName, x, y, z = null) {
+  const pixel = worldToRadarPixel(mapName, x, y);
+  if (!pixel) return null;
+  const meta = getMapRadarMeta(mapName);
+  const nz = toFiniteCoord(z);
+  const level = (meta && meta.z_threshold !== null && nz !== null)
+    ? (nz >= meta.z_threshold ? 'upper' : 'lower')
+    : null;
+  return level
+    ? { radar_x: pixel.px, radar_y: pixel.py, level }
+    : { radar_x: pixel.px, radar_y: pixel.py };
 }
 
 /**
