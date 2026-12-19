@@ -2529,10 +2529,18 @@ console.log('\n15) Action 4.2.1 — Phase 0 Full Gate (Zero False Warnings, Real
 
   // 15C: Server analysis engine (/server.js) processes both legacy real Nuke & upgraded v1.2.0 pairs with zero false warnings
   const serverLines = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8').split('\n');
+  const extractServerBlock = (startPrefix, endPrefix) => {
+    const startIdx = serverLines.findIndex((line) => line.startsWith(startPrefix));
+    const endIdx = serverLines.findIndex((line, idx) => idx > startIdx && line.startsWith(endPrefix));
+    if (startIdx < 0 || endIdx < 0) {
+      throw new Error(`Unable to locate server.js block: ${startPrefix} -> ${endPrefix}`);
+    }
+    return serverLines.slice(startIdx, endIdx).join('\n');
+  };
   const serverChunk = [
-    ...serverLines.slice(126, 138),
-    ...serverLines.slice(2508, 2619),
-    ...serverLines.slice(3612, 6925),
+    extractServerBlock('function clean(', 'function scoreForMatchServer('),
+    extractServerBlock('function normalizeDemoMapName(', 'function buildMatchPreviewFromExtraction('),
+    extractServerBlock('function buildDossierPlayerLookup(', 'async function extractDemoTacticalSummaryForPlayer('),
   ].join('\n');
   const serverCtx = {
     Number,

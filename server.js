@@ -77,7 +77,7 @@ const SHEET_HEADERS = {
   Rounds: ['id', 'matchId', 'roundNo', 'winnerId', 'createdAt'],
   Lobby: ['id', 'stateJson', 'updatedAt'],
   Medals: ['id', 'medalKey', 'scope', 'playerId', 'refId', 'refLabel', 'refDate', 'awardedAt', 'valueLabel'],
-  PlayerAccounts: ['playerId', 'username', 'passwordHash', 'updatedAt', 'mustChangePassword'],
+  PlayerAccounts: ['playerId', 'username', 'passwordHash', 'updatedAt', 'mustChangePassword', 'linkedEmail', 'linkedAt', 'inviteTokenHash', 'inviteExpiresAt'],
   PersonalSummaries: ['playerId', 'enabled', 'summaryJson', 'updatedAt'],
   PlayerGoals: ['playerId', 'goalJson', 'updatedAt'],
   DemoArchives: [
@@ -446,6 +446,53 @@ const SERVER_LOCALE_REGISTRY = {
       personalModeLabel: 'حالت شخصی: {mode}',
       personalMatchSummary: 'بازی شخصی ({mode}): {map} ({score} - {result})',
       groupMatchSummary: 'بازی گروهی #{no}: {map} ({score})',
+      authRateLimit: 'تعداد تلاش‌های ورود بیش از حد مجاز است؛ چند لحظه بعد دوباره تلاش کنید.',
+      badOrigin: 'درخواست از مبدأ نامعتبر رد شد.',
+      firebaseConfigMissing: 'پیکربندی پروژهٔ Firebase روی سرور یافت نشد.',
+      missingGoogleToken: 'توکن ورود Google ارسال نشده است.',
+      invalidGoogleToken: 'توکن Google/Firebase نامعتبر یا منقضی است؛ لطفاً دوباره وارد شوید.',
+      unverifiedGoogleEmail: 'نشانی ایمیل حساب Google شما باید تأییدشده باشد.',
+      publicLobbyForbidden: 'این بخش صرفاً برای اعضای تأییدشدهٔ لابی دوستانه یا ادمین قابل ویرایش است.',
+      lobbyLinkEmailInvalid: 'نشانی ایمیل گوگل نامعتبر است.',
+      lobbyLinkEmailTaken: 'این ایمیل گوگل قبلاً به بازیکن دیگری در لابی متصل شده است.',
+      lobbyLinkAccountRequired: 'ابتدا باید برای این بازیکن یک حساب ورود (نام کاربری و رمز پشتیبان) ساخته شود.',
+      lobbyLinkPlayerNotFound: 'بازیکن مورد نظر در لابی دوستانه یافت نشد.',
+      lobbyLinkGoogleOnly: 'اتصال یا لغو اتصال جیمیل فقط برای کاربرانی که با حساب گوگل وارد شده‌اند مجاز است.',
+      lobbyLinkAlreadyMember: 'حساب گوگل شما هم‌اکنون به یک بازیکن در لابی دوستانه متصل است.',
+      lobbyInviteCodeRequired: 'لطفاً کد دعوت لابی را وارد کنید.',
+      lobbyInviteInvalid: 'کد دعوت نامعتبر است، قبلاً استفاده شده یا منقضی شده است.',
+      loginCredentialsRequired: 'نام کاربری و رمز عبور را وارد کنید.',
+      invalidCredentials: 'نام کاربری یا رمز عبور اشتباه است.',
+      accountNotFound: 'حساب کاربری این بازیکن یافت نشد.',
+      enabledFlagRequired: 'وضعیت نمایش عمومی (enabled) باید مشخص شود.',
+      passwordLengthInvalid: 'رمز عبور جدید باید بین ۴ تا ۱۲۸ کاراکتر باشد.',
+      passwordMismatch: 'تکرار رمز عبور جدید با رمز عبور جدید مطابقت ندارد.',
+      playerNameTooShort: 'نام بازیکن باید حداقل ۲ کاراکتر باشد.',
+      unknownTool: 'ابزار ناشناخته: {tool}',
+      demoFolderNotFound: 'پوشه دمو «{folder}» یافت نشد.',
+      demoOverviewMissing: 'فایل overview/match در پوشه «{folder}» موجود نیست.',
+      demoDeepMissing: 'فایل deep/raw در پوشه «{folder}» موجود نیست.',
+      demoDriveTokenRequired: 'برای خواندن فایل دمو از درایو شخصی، کاربر باید ابتدا با دکمهٔ اتصال گوگل درایو متصل شود.',
+      medalFartangWeekly: 'MVP هفته فرتنگ',
+      medalBahareWeekly: 'MVP هفته بهاره',
+      medalKdSpecialist: 'K/D Specialist هفته',
+      medalAssistLeader: 'Assist Leader هفته',
+      teamNumbered: 'تیم {n}',
+      insufficientMatchesTrend: 'برای محاسبهٔ روند معتبر حداقل {min} مسابقه لازم است (فعلاً {total} مسابقه ثبت شده).',
+      momentumImproving: 'بهبود',
+      momentumDeclining: 'افت',
+      momentumSteady: 'ثابت',
+      medalMatchMvp: 'Match MVP',
+      medalMatchHsAce: 'Headshot Ace',
+      medalUtilityImpact: 'Utility Impact',
+      aiProcessingError: 'خطا در پردازش هوش مصنوعی',
+      personalDriveTokenExpiredNote: 'توکن گوگل درایو شخصی منقضی شده بود؛ تحلیل بر اساس آمار فهرست matches-index انجام شد.',
+      chatProactiveTurningPoint: 'راند {round} یکی از نقاط عطف این بازی بود — ببینیم دقیقاً چه اتفاقی افتاد؟',
+      chatProactive5v4: 'در این بازی {count} موقعیت ۵ به ۴ از دست رفته — ببینیم کجا چرخید؟',
+      chatProactiveAntiEco: 'توی این بازی {count} راند آنتی‌اکو از دست رفته — می‌خوای راندش رو مرور کنیم؟',
+      chatProactiveTrendDecline: 'روند اخیرت نشانه‌ای از افت داره — ببینیم روی کدوم شاخص بیشترین تغییر افتاده؟',
+      chatProactiveTrendImprove: 'روند چند بازی اخیرت رو به بهبوده — می‌خوای ببینیم چی بیشتر بهتر شده؟',
+      chatProactiveTopPick: 'روی {map} تو {games} بازی نرخ برد {winRate}٪ ثبت شده — پیشنهاد پیک و بن لابی رو ببینی؟',
     },
   },
   en: {
@@ -512,6 +559,53 @@ const SERVER_LOCALE_REGISTRY = {
       personalModeLabel: 'Personal Mode: {mode}',
       personalMatchSummary: 'Personal match ({mode}): {map} ({score} - {result})',
       groupMatchSummary: 'Group match #{no}: {map} ({score})',
+      authRateLimit: 'Too many sign-in attempts; please wait a moment and try again.',
+      badOrigin: 'Request rejected due to invalid origin.',
+      loginCredentialsRequired: 'Please enter both username and password.',
+      invalidCredentials: 'Invalid username or password.',
+      accountNotFound: 'Account for this player was not found.',
+      enabledFlagRequired: 'Public visibility flag (enabled) is required.',
+      passwordLengthInvalid: 'New password must be between 4 and 128 characters.',
+      passwordMismatch: 'Password confirmation does not match the new password.',
+      playerNameTooShort: 'Player name must be at least 2 characters.',
+      unknownTool: 'Unknown tool: {tool}',
+      demoFolderNotFound: 'Demo folder "{folder}" was not found.',
+      demoOverviewMissing: 'No overview/match file found in demo folder "{folder}".',
+      demoDeepMissing: 'No deep/raw file found in demo folder "{folder}".',
+      demoDriveTokenRequired: 'To read demo files from personal Google Drive, the user must first connect their Google Drive.',
+      medalFartangWeekly: 'Fartang Weekly MVP',
+      medalBahareWeekly: 'Bahare Weekly MVP',
+      medalKdSpecialist: 'Weekly K/D Specialist',
+      medalAssistLeader: 'Weekly Assist Leader',
+      teamNumbered: 'Team {n}',
+      insufficientMatchesTrend: 'At least {min} matches are required to compute a valid trend (currently {total} recorded).',
+      momentumImproving: 'Improving',
+      momentumDeclining: 'Declining',
+      momentumSteady: 'Steady',
+      medalMatchMvp: 'Match MVP',
+      medalMatchHsAce: 'Headshot Ace',
+      medalUtilityImpact: 'Utility Impact',
+      aiProcessingError: 'AI processing error.',
+      personalDriveTokenExpiredNote: 'Your personal Google Drive token expired; the analysis used your cached matches-index stats.',
+      chatProactiveTurningPoint: 'Round {round} was one of the turning points in this match — want to see what happened?',
+      chatProactive5v4: 'You dropped {count} 5v4 man-advantage rounds in this match — want to see where it slipped?',
+      chatProactiveAntiEco: 'There were {count} anti-eco losses in this match — want to review those rounds?',
+      chatProactiveTrendDecline: 'Your recent form shows signs of a dip — want to see which metric changed most?',
+      chatProactiveTrendImprove: 'Your recent form is trending upward — want to see what improved most?',
+      chatProactiveTopPick: 'On {map}, a {winRate}% win rate is recorded across {games} matches — want to see lobby pick/ban advice?',
+      firebaseConfigMissing: 'Firebase project configuration is not available on the server.',
+      missingGoogleToken: 'Google ID token is required.',
+      invalidGoogleToken: 'Your Google/Firebase ID token is invalid or expired; please sign in again.',
+      unverifiedGoogleEmail: 'Your Google account email address must be verified.',
+      publicLobbyForbidden: 'Only verified community lobby members or admins can modify lobby data.',
+      lobbyLinkEmailInvalid: 'Please enter a valid Google email address.',
+      lobbyLinkEmailTaken: 'This Google email is already linked to another lobby player.',
+      lobbyLinkAccountRequired: 'Create a lobby player account (backup username & password) for this player first.',
+      lobbyLinkPlayerNotFound: 'The requested lobby player was not found.',
+      lobbyLinkGoogleOnly: 'Linking or unlinking a Google email requires a verified Google sign-in session.',
+      lobbyLinkAlreadyMember: 'Your Google account is already linked to a lobby player.',
+      lobbyInviteCodeRequired: 'Please enter your lobby invite code.',
+      lobbyInviteInvalid: 'This invite code is invalid, already used, or expired.',
     },
   },
 };
@@ -698,6 +792,21 @@ const SERVER_ERROR_EXACT_TRANSLATIONS_EN = {
   'نام بازیکن را وارد کنید.': 'Please enter the player name.',
   'این نام کاربری قبلاً برای بازیکن دیگری ثبت شده است.': 'This username is already assigned to another player.',
   'بازیکن را انتخاب کنید.': 'Please select a player.',
+  'درخواست از مبدأ نامعتبر رد شد.': 'Request rejected due to invalid origin.',
+  'تعداد تلاش‌های ورود بیش از حد مجاز است؛ چند لحظه بعد دوباره تلاش کنید.': 'Too many sign-in attempts; please wait a moment and try again.',
+  'نام کاربری باید بین ۲ تا ۴۰ کاراکتر (حروف فارسی یا انگلیسی، عدد، فاصله، نقطه، _ یا -) باشد.': 'Username must be 2–40 characters (letters, digits, spaces, dot, _, or -).',
+  'رمز عبور بازیکن باید بین ۴ تا ۱۲۸ کاراکتر باشد.': 'Player password must be between 4 and 128 characters.',
+  'تعداد بازیکنان در لیست لابی یا تیم‌ها بیش از حد مجاز است.': 'Too many players in the lobby or team roster.',
+  'فایل overview/match برای این دمو یافت نشد.': 'Overview/match file not found for this demo.',
+  'لیست نقاط عطف بازی فقط در قرارداد جدید overview v1.2.0 در دسترس است.': 'Turning points list is only available in the overview v1.2.0 contract.',
+  'نوع اطلاعات نامعتبر است.': 'Invalid item type.',
+  'درخواست نامعتبر است.': 'Invalid request.',
+  'نوع فایل درخواستی معتبر نیست.': 'Invalid file kind requested.',
+  'مسابقه مورد نظر برای ویرایش پیدا نشد.': 'Match requested for editing was not found.',
+  'خطا در خواندن فایل از سرور.': 'Failed to read file from server.',
+  'خطا در خواندن بخش فایل از سرور.': 'Failed to read file chunk from server.',
+  'خطا در پردازش هوش مصنوعی': 'AI processing error.',
+  'توکن گوگل درایو شخصی منقضی شده بود؛ تحلیل بر اساس آمار فهرست matches-index انجام شد.': 'Your personal Google Drive token expired; the analysis used your cached matches-index stats.',
 };
 
 function localizeServerMessage(rawMessage, locale = 'fa') {
@@ -828,7 +937,7 @@ function verifyOriginOrAjaxForCookie(req) {
       if (parsedOrigin.host.toLowerCase() === reqHost) return;
     } catch {}
   }
-  throw createError('درخواست از مبدأ نامعتبر رد شد.', 403);
+  throw createError(tServer(resolveRequestLocale(req), 'badOrigin'), 403);
 }
 
 function checkAuthRateLimit(req) {
@@ -836,7 +945,7 @@ function checkAuthRateLimit(req) {
   const now = Date.now();
   const prev = (authRateBuckets.get(key) || []).filter((ts) => now - ts < 60_000);
   if (prev.length >= 20) {
-    throw createError('تعداد تلاش‌های ورود بیش از حد مجاز است؛ چند لحظه بعد دوباره تلاش کنید.', 429);
+    throw createError(tServer(resolveRequestLocale(req), 'authRateLimit'), 429);
   }
   prev.push(now);
   authRateBuckets.set(key, prev);
@@ -886,12 +995,216 @@ function verifyPassword(password, storedHash) {
   }
 }
 
+const GOOGLE_SECURETOKEN_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+const firebaseCertsCache = {
+  certs: null,
+  expiresAt: 0,
+  lastFetchedAt: 0,
+};
+
+function loadPublicFirebaseConfig() {
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    const cfg = parsed && typeof parsed === 'object' ? { ...parsed } : {};
+    if (!cfg.firestoreDatabaseId) {
+      const envDbId = String(process.env.FIRESTORE_DATABASE_ID || '').trim();
+      if (envDbId) cfg.firestoreDatabaseId = envDbId;
+      else if (cfg.projectId === 'cs2-coach-4d3e0') {
+        cfg.firestoreDatabaseId = 'ai-studio-cs2-066538ab-6b37-47ea-865d-08291baccb68';
+      }
+    }
+    return cfg;
+  } catch {
+    return {};
+  }
+}
+
+function decodeBase64UrlToBuffer(segment) {
+  const normalized = String(segment || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4;
+  const padded = pad ? normalized + '='.repeat(4 - pad) : normalized;
+  return Buffer.from(padded, 'base64');
+}
+
+function parseMaxAgeFromCacheControl(headerVal) {
+  const match = String(headerVal || '').match(/max-age\s*=\s*(\d+)/i);
+  if (!match) return 3600;
+  const sec = Number(match[1]);
+  if (!Number.isFinite(sec)) return 3600;
+  return Math.max(60, Math.min(21600, sec));
+}
+
+async function fetchGoogleSecureTokenCerts(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && firebaseCertsCache.certs && now < firebaseCertsCache.expiresAt) {
+    return firebaseCertsCache.certs;
+  }
+  if (forceRefresh && firebaseCertsCache.certs && now - firebaseCertsCache.lastFetchedAt < 30_000) {
+    return firebaseCertsCache.certs;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(GOOGLE_SECURETOKEN_CERTS_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      if (firebaseCertsCache.certs) return firebaseCertsCache.certs;
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const json = await resp.json();
+    if (!json || typeof json !== 'object' || !Object.keys(json).length) {
+      throw new Error('Empty Google X.509 certificate set');
+    }
+    const maxAgeSec = parseMaxAgeFromCacheControl(resp.headers.get('cache-control'));
+    firebaseCertsCache.certs = json;
+    firebaseCertsCache.lastFetchedAt = now;
+    firebaseCertsCache.expiresAt = now + maxAgeSec * 1000;
+    return json;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function verifyFirebaseIdToken(idToken, locale = 'fa', options = {}) {
+  const rawToken = String(idToken || '').trim();
+  if (!rawToken) {
+    throw createError(tServer(locale, 'missingGoogleToken'), 400);
+  }
+  const parts = rawToken.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(decodeBase64UrlToBuffer(headerB64).toString('utf8'));
+    payload = JSON.parse(decodeBase64UrlToBuffer(payloadB64).toString('utf8'));
+  } catch {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+
+  if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid.trim()) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+
+  const projectId = String(options.projectIdOverride || loadPublicFirebaseConfig()?.projectId || '').trim();
+  if (!projectId) {
+    throw createError(tServer(locale, 'firebaseConfigMissing'), 503);
+  }
+
+  let certs = options.certsOverride || await fetchGoogleSecureTokenCerts(false).catch(() => null);
+  let certPem = certs?.[header.kid];
+  if (!certPem && !options.certsOverride) {
+    certs = await fetchGoogleSecureTokenCerts(true).catch(() => null);
+    certPem = certs?.[header.kid];
+  }
+  if (!certPem || typeof certPem !== 'string') {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+
+  let sigValid = false;
+  try {
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    sigValid = verifier.verify(certPem, decodeBase64UrlToBuffer(sigB64));
+  } catch {
+    sigValid = false;
+  }
+  if (!sigValid) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+
+  const nowSec = Number.isFinite(Number(options.nowSecOverride))
+    ? Number(options.nowSecOverride)
+    : Math.floor(Date.now() / 1000);
+  const exp = Number(payload?.exp);
+  const iat = Number(payload?.iat);
+  const authTime = payload?.auth_time !== undefined ? Number(payload.auth_time) : iat;
+
+  if (!Number.isFinite(exp) || exp <= nowSec) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+  if (!Number.isFinite(iat) || iat > nowSec + 300) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+  if (!Number.isFinite(authTime) || authTime > nowSec + 300) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+
+  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
+  if (String(payload?.aud || '') !== projectId || String(payload?.iss || '') !== expectedIssuer) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+
+  const uid = String(payload?.sub || payload?.user_id || '').trim();
+  if (!uid || uid.length < 6 || uid.length > 128 || !/^[a-zA-Z0-9_:-]+$/.test(uid)) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+
+  const email = String(payload?.email || '').trim().toLowerCase();
+  if (!email || email.length < 5 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+  if (payload?.email_verified !== true) {
+    throw createError(tServer(locale, 'unverifiedGoogleEmail'), 403);
+  }
+
+  const rawName = String(payload?.name || email.split('@')[0] || 'CS2 Player')
+    .replace(/[\u0000-\u001F\u007F<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const displayName = rawName.length >= 2 ? rawName.slice(0, 40) : 'CS2 Player';
+  const rawAvatar = String(payload?.picture || '').trim();
+  const avatarUrl = /^https:\/\/.+/.test(rawAvatar) && rawAvatar.length <= 512 ? rawAvatar : '';
+
+  return {
+    uid,
+    email,
+    emailVerified: true,
+    displayName,
+    avatarUrl,
+    signInProvider: String(payload?.firebase?.sign_in_provider || 'google.com'),
+    authTime,
+    iat,
+    exp,
+    projectId,
+  };
+}
+
 function signPlayerToken(playerId, { remember = false } = {}) {
   const now = Date.now();
   const ttl = remember ? PLAYER_REMEMBER_TTL_MS : PLAYER_TOKEN_TTL_MS;
   const payload = base64Url(
     JSON.stringify({
+      authType: 'lobby',
       sub: String(playerId),
+      rem: Boolean(remember),
+      iat: now,
+      exp: now + ttl,
+    })
+  );
+  const sig = base64Url(crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest());
+  return `${payload}.${sig}`;
+}
+
+function signFirebaseSessionToken(claims, { remember = false } = {}) {
+  const now = Date.now();
+  const ttl = remember ? PLAYER_REMEMBER_TTL_MS : PLAYER_TOKEN_TTL_MS;
+  const payload = base64Url(
+    JSON.stringify({
+      authType: 'firebase',
+      sub: String(claims?.uid || ''),
+      uid: String(claims?.uid || ''),
+      email: String(claims?.email || '').slice(0, 254),
+      name: String(claims?.displayName || '').slice(0, 40),
+      img: String(claims?.avatarUrl || '').slice(0, 512),
       rem: Boolean(remember),
       iat: now,
       exp: now + ttl,
@@ -903,7 +1216,9 @@ function signPlayerToken(playerId, { remember = false } = {}) {
 
 function verifyPlayerTokenMeta(token) {
   if (!token || typeof token !== 'string' || !token.includes('.')) return null;
-  const [payloadB64, sigB64] = token.split('.');
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
   if (!payloadB64 || !sigB64) return null;
   try {
     const expectedSig = base64Url(crypto.createHmac('sha256', SESSION_SECRET).update(payloadB64).digest());
@@ -913,7 +1228,20 @@ function verifyPlayerTokenMeta(token) {
     const raw = Buffer.from(payloadB64.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
     const parsed = JSON.parse(raw);
     if (!parsed?.sub || !parsed?.exp || Number(parsed.exp) <= Date.now()) return null;
+    if (parsed.authType === 'firebase') {
+      return {
+        authType: 'firebase',
+        uid: String(parsed.uid || parsed.sub),
+        email: String(parsed.email || ''),
+        displayName: String(parsed.name || ''),
+        avatarUrl: String(parsed.img || ''),
+        remember: Boolean(parsed.rem),
+        iat: Number(parsed.iat || 0),
+        exp: Number(parsed.exp),
+      };
+    }
     return {
+      authType: 'lobby',
       playerId: String(parsed.sub),
       remember: Boolean(parsed.rem),
       iat: Number(parsed.iat || 0),
@@ -926,7 +1254,8 @@ function verifyPlayerTokenMeta(token) {
 
 function verifyPlayerToken(token) {
   const meta = verifyPlayerTokenMeta(token);
-  return meta ? meta.playerId : null;
+  if (!meta) return null;
+  return meta.authType === 'firebase' ? meta.uid : meta.playerId;
 }
 
 function sanitizePersonalSummaryPayload(raw) {
@@ -1067,12 +1396,15 @@ function sanitizeNextMatchGoalPayload(raw, playerId = '', locale = 'fa') {
     }
   }
 
+  const normLocale = normalizeServerLocale(locale) || 'fa';
   return {
     id: clean(raw.id, 80) || `goal_${Date.now().toString(36)}`,
     playerId: clean(playerId || raw.playerId, 80),
     text,
     metricKey,
-    metricLabel: clean(raw.metricLabel, 80) || getGoalMetricLabel(metricKey, locale),
+    metricLabel: metricKey !== 'custom'
+      ? getGoalMetricLabel(metricKey, normLocale)
+      : (clean(raw.metricLabel, 80) || getGoalMetricLabel(metricKey, normLocale)),
     unit: meta.unit,
     direction: meta.direction,
     baselineValue: sanitizeGoalNumber(raw.baselineValue),
@@ -1341,21 +1673,106 @@ function evaluateSingleGoalAgainstMatch({
   };
 }
 
+function isSyntheticPublicUserId(id) {
+  return String(id || '').trim().toLowerCase().startsWith('fb_');
+}
+
+function normalizeLinkedEmail(raw) {
+  const email = String(raw ?? '').trim().toLowerCase();
+  if (!email || email.length > 254) return '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return '';
+  return email;
+}
+
+function canonicalInviteCode(raw) {
+  return String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 32);
+}
+
+function hashInviteCode(code) {
+  const canon = canonicalInviteCode(code);
+  if (!canon) return '';
+  return crypto.createHash('sha256').update(`cs2-lobby-invite-v1:${canon}`).digest('hex');
+}
+
+function generateLobbyInviteCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(16);
+  const chars = [];
+  for (let i = 0; i < 16; i++) {
+    chars.push(alphabet[bytes[i] % alphabet.length]);
+  }
+  return `CS2L-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}-${chars.slice(12, 16).join('')}`;
+}
+
+function safeEqualHexDigest(hexA, hexB) {
+  const a = String(hexA || '').trim().toLowerCase();
+  const b = String(hexB || '').trim().toLowerCase();
+  if (!a || !b || a.length !== b.length || a.length % 2 !== 0) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+function isInviteActive(acc, nowMs = Date.now()) {
+  const hash = String(acc?.inviteTokenHash || '').trim();
+  const expRaw = String(acc?.inviteExpiresAt || '').trim();
+  if (!hash || !expRaw) return false;
+  const expMs = Date.parse(expRaw);
+  return Number.isFinite(expMs) && expMs > nowMs;
+}
+
+function buildAdminLobbyLinksView(players, accounts) {
+  const nowMs = Date.now();
+  const accMap = new Map();
+  (Array.isArray(accounts) ? accounts : []).forEach((acc) => {
+    const pid = String(acc?.playerId || '').trim();
+    if (!pid || isSyntheticPublicUserId(pid)) return;
+    accMap.set(pid, acc);
+  });
+  return (Array.isArray(players) ? players : [])
+    .filter((p) => p && !isSyntheticPublicUserId(p.id))
+    .map((p) => {
+      const pid = String(p.id);
+      const acc = accMap.get(pid) || null;
+      const hasAccount = Boolean(acc?.username && acc?.passwordHash);
+      const linkedEmail = normalizeLinkedEmail(acc?.linkedEmail || '');
+      const hasActiveInvite = isInviteActive(acc, nowMs);
+      return {
+        playerId: pid,
+        name: clean(p.name, 60),
+        teamId: String(p.teamId || ''),
+        username: hasAccount ? normalizeUsername(acc.username) : '',
+        hasAccount,
+        linkedEmail,
+        linkedAt: linkedEmail ? String(acc?.linkedAt || '') : '',
+        hasActiveInvite,
+        inviteExpiresAt: hasActiveInvite ? String(acc?.inviteExpiresAt || '') : '',
+      };
+    });
+}
+
 function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummaries = [], rawPlayerGoals = []) {
   const accMap = new Map();
   (Array.isArray(rawAccounts) ? rawAccounts : []).forEach((acc) => {
     const pid = String(acc?.playerId || '');
+    if (!pid || isSyntheticPublicUserId(pid)) return;
     const username = normalizeUsername(acc?.username);
     const hasHash = Boolean(acc?.passwordHash);
     if (pid && username && hasHash) {
-      accMap.set(pid, { username, hasAccount: true });
+      accMap.set(pid, {
+        username,
+        hasAccount: true,
+        hasLinkedEmail: Boolean(normalizeLinkedEmail(acc?.linkedEmail || '')),
+      });
     }
   });
   const summaryMap = new Map();
   (Array.isArray(rawPersonalSummaries) ? rawPersonalSummaries : []).forEach((row) => {
     const pid = String(row?.playerId || '');
     const enabled = row?.enabled === true || String(row?.enabled || '').toLowerCase() === 'true';
-    if (!pid || !enabled) return;
+    if (!pid || !enabled || isSyntheticPublicUserId(pid)) return;
     const rawObj = row?.summary && typeof row.summary === 'object'
       ? row.summary
       : safeJson(row?.summaryJson, null);
@@ -1369,7 +1786,7 @@ function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummari
   const goalMap = new Map();
   (Array.isArray(rawPlayerGoals) ? rawPlayerGoals : []).forEach((row) => {
     const pid = String(row?.playerId || '');
-    if (!pid) return;
+    if (!pid || isSyntheticPublicUserId(pid)) return;
     const rawGoal = row?.goal && typeof row.goal === 'object'
       ? row.goal
       : safeJson(row?.goalJson, null);
@@ -1378,17 +1795,20 @@ function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummari
       goalMap.set(pid, sanitized);
     }
   });
-  return (Array.isArray(rawPlayers) ? rawPlayers : []).map((p) => {
-    const pid = String(p.id);
-    const info = accMap.get(pid);
-    return {
-      ...p,
-      username: info?.username || '',
-      hasAccount: Boolean(info?.hasAccount),
-      personalSummary: summaryMap.get(pid) || null,
-      nextMatchGoal: goalMap.get(pid) || null,
-    };
-  });
+  return (Array.isArray(rawPlayers) ? rawPlayers : [])
+    .filter((p) => p && !isSyntheticPublicUserId(p.id))
+    .map((p) => {
+      const pid = String(p.id);
+      const info = accMap.get(pid);
+      return {
+        ...p,
+        username: info?.username || '',
+        hasAccount: Boolean(info?.hasAccount),
+        hasLinkedEmail: Boolean(info?.hasLinkedEmail),
+        personalSummary: summaryMap.get(pid) || null,
+        nextMatchGoal: goalMap.get(pid) || null,
+      };
+    });
 }
 
 function base64Url(input) {
@@ -4051,18 +4471,28 @@ const CS2_ROUND_END_REASON_LABELS = {
   12: 'اتمام زمان راند (Target Saved)',
 };
 
-function normalizeReasonLabel(reasonVal) {
-  if (reasonVal === null || reasonVal === undefined || reasonVal === '') return 'نامشخص';
+const CS2_ROUND_END_REASON_LABELS_EN = {
+  1: 'Bomb Exploded',
+  7: 'Bomb Defused',
+  8: 'Terrorists Eliminated (CT Win)',
+  9: 'CTs Eliminated (T Win)',
+  12: 'Target Saved (Time Expired)',
+};
+
+function normalizeReasonLabel(reasonVal, locale = 'fa') {
+  const isEn = typeof normalizeServerLocale === 'function' && normalizeServerLocale(locale) === 'en';
+  const labels = isEn ? CS2_ROUND_END_REASON_LABELS_EN : CS2_ROUND_END_REASON_LABELS;
+  if (reasonVal === null || reasonVal === undefined || reasonVal === '') return isEn ? 'Unknown' : 'نامشخص';
   const asNum = Number(reasonVal);
-  if (Number.isFinite(asNum) && CS2_ROUND_END_REASON_LABELS[asNum]) {
-    return CS2_ROUND_END_REASON_LABELS[asNum];
+  if (Number.isFinite(asNum) && labels[asNum]) {
+    return labels[asNum];
   }
   const s = String(reasonVal).trim().toLowerCase();
-  if (s.includes('exploded') || s === 'bomb_exploded') return CS2_ROUND_END_REASON_LABELS[1];
-  if (s.includes('defus')) return CS2_ROUND_END_REASON_LABELS[7];
-  if (s.includes('ct_elim') || s.includes('terrorists_killed')) return CS2_ROUND_END_REASON_LABELS[8];
-  if (s.includes('t_elim') || s.includes('cts_killed')) return CS2_ROUND_END_REASON_LABELS[9];
-  if (s.includes('time') || s.includes('saved')) return CS2_ROUND_END_REASON_LABELS[12];
+  if (s.includes('exploded') || s === 'bomb_exploded') return labels[1];
+  if (s.includes('defus')) return labels[7];
+  if (s.includes('ct_elim') || s.includes('terrorists_killed')) return labels[8];
+  if (s.includes('t_elim') || s.includes('cts_killed')) return labels[9];
+  if (s.includes('time') || s.includes('saved')) return labels[12];
   return String(reasonVal);
 }
 
@@ -4092,7 +4522,10 @@ function classifyHitgroupBucket(hitgroup) {
   return 'limb';
 }
 
-function resolveDossierTeamRoster(doc, dataPlayers = [], dataMatches = [], report = null) {
+function resolveDossierTeamRoster(doc, dataPlayers = [], dataMatches = [], report = null, locale = 'fa') {
+  const isEn = typeof normalizeServerLocale === 'function' && normalizeServerLocale(locale) === 'en';
+  const defaultTeam1Name = isEn ? 'Team 1' : 'تیم ۱';
+  const defaultTeam2Name = isEn ? 'Team 2' : 'تیم ۲';
   const isOverview = doc?.contract === 'cs2-ai-overview';
   const lookup = buildDossierPlayerLookup(doc, dataPlayers, report);
   const players = Array.isArray(doc?.players) ? doc.players : [];
@@ -4103,12 +4536,12 @@ function resolveDossierTeamRoster(doc, dataPlayers = [], dataMatches = [], repor
 
   if (isOverview) {
     const ovTeams = Array.isArray(doc?.teams) ? doc.teams : [];
-    const team1 = ovTeams[0] || { team_id: 'team1', display_name: 'تیم ۱', score: null };
-    const team2 = ovTeams[1] || { team_id: 'team2', display_name: 'تیم ۲', score: null };
+    const team1 = ovTeams[0] || { team_id: 'team1', display_name: defaultTeam1Name, score: null };
+    const team2 = ovTeams[1] || { team_id: 'team2', display_name: defaultTeam2Name, score: null };
     const team1Id = clean(siteMatch?.team1Id || team1.team_id || 'team1', 60) || 'team1';
     const team2Id = clean(siteMatch?.team2Id || team2.team_id || 'team2', 60) || 'team2';
-    const team1Name = clean(siteMatch?.team1Name || team1.display_name || team1Id, 60) || 'تیم ۱';
-    const team2Name = clean(siteMatch?.team2Name || team2.display_name || team2Id, 60) || 'تیم ۲';
+    const team1Name = clean(siteMatch?.team1Name || team1.display_name || team1Id, 60) || defaultTeam1Name;
+    const team2Name = clean(siteMatch?.team2Name || team2.display_name || team2Id, 60) || defaultTeam2Name;
 
     const playerTeamById = new Map();
     const siteTeamByPlayerId = new Map();
@@ -4148,8 +4581,8 @@ function resolveDossierTeamRoster(doc, dataPlayers = [], dataMatches = [], repor
 
   const team1Id = clean(siteMatch?.team1Id || ts.team1_id || 'team1', 60) || 'team1';
   const team2Id = clean(siteMatch?.team2Id || ts.team2_id || 'team2', 60) || 'team2';
-  const team1Name = clean(siteMatch?.team1Name || ts.team1_name || 'تیم ۱', 60) || 'تیم ۱';
-  const team2Name = clean(siteMatch?.team2Name || ts.team2_name || 'تیم ۲', 60) || 'تیم ۲';
+  const team1Name = clean(siteMatch?.team1Name || ts.team1_name || defaultTeam1Name, 60) || defaultTeam1Name;
+  const team2Name = clean(siteMatch?.team2Name || ts.team2_name || defaultTeam2Name, 60) || defaultTeam2Name;
 
   const playerTeamById = new Map();
   if (siteMatch && Array.isArray(siteMatch.stats)) {
@@ -4620,11 +5053,12 @@ function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDataReliab
   };
 }
 
-function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatches = [], targetPlayerQuery = '', deepDoc = null, reportDoc = null) {
+function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatches = [], targetPlayerQuery = '', deepDoc = null, reportDoc = null, locale = 'fa') {
   if (!primaryDoc) return null;
+  const isEn = typeof normalizeServerLocale === 'function' && normalizeServerLocale(locale) === 'en';
   const isOverview = primaryDoc.contract === 'cs2-ai-overview';
   const lookup = buildDossierPlayerLookup(primaryDoc, dataPlayers, reportDoc);
-  const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc);
+  const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc, locale);
   const players = Array.isArray(primaryDoc.players) ? primaryDoc.players : [];
   const tickRate = Math.max(32, Math.round(num(primaryDoc.match?.tick_rate) || 64));
   const tradeWindowTicks = tickRate * 5;
@@ -4796,7 +5230,7 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
       const rawWinnerTid = dr?.outcome?.winner_team_id || ovr?.winner_team_id || r?.winner_team_id || null;
       const winnerTeamId = rawWinnerTid ? mapTeamId(rawWinnerTid) : (wSide === 'CT' ? ctTeamId : wSide === 'T' ? tTeamId : null);
       const reasonRaw = dr?.outcome?.reason || '';
-      const reasonLabel = normalizeReasonLabel(reasonRaw);
+      const reasonLabel = normalizeReasonLabel(reasonRaw, locale);
       const rEvs = Array.isArray(dr.events) ? [...dr.events].sort((a, b) => num(a.tick) - num(b.tick)) : [];
       eventsByRound.set(rn, rEvs);
 
@@ -5007,7 +5441,7 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
       const sid = info.steamid || pid.replace(/^steam:/, '');
       const displayName = info.displayName || p.display_name;
       const teamId = roster.playerTeamById.get(pid) || null;
-      const teamName = teamId ? roster.teamNameById.get(teamId) || teamId : 'نامشخص';
+      const teamName = teamId ? roster.teamNameById.get(teamId) || teamId : (isEn ? 'Unknown' : 'نامشخص');
       const st = p.stats || {};
       const sb = scoreboardBySid[sid] || {};
 
@@ -5598,7 +6032,7 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
             round_number: r.round_number,
             winner_team_id: r.winner_team_id,
             winner_side: r.winner_side,
-            reason: r.turning_point_reason || 'راند چرخشی',
+            reason: r.turning_point_reason || (isEn ? 'Turning point round' : 'راند چرخشی'),
             tags: [],
             swing_score: r.turning_point_score,
             key_event_ids: r.key_event_ids || [],
@@ -5691,16 +6125,23 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
     const qStatus = primaryDoc.quality?.status || 'valid';
     const qWarnings = Array.isArray(primaryDoc.quality?.warnings) ? primaryDoc.quality.warnings : [];
     const failedChecks = (Array.isArray(primaryDoc.quality?.checks) ? primaryDoc.quality.checks : []).filter((c) => c.status === 'failed' || c.status === 'warning');
-    const unavailableList = ['صدای تیمی و ارتباطات صوتی (Voice Comms)'];
-    if (cov.player_positions?.status !== 'available') unavailableList.push('مختصات دقیق لحظه‌به‌لحظه و زاویه دید/کراس‌هیر بازیکن (POV / Snapshots unavailable)');
-    else unavailableList.push('کراس‌هیر دقیق لحظه‌ای و دلیل نیت بازیکن قابل استنباط قطعی از اسنپ‌شات نیست');
-    if (cov.economy?.status === 'unavailable' || cov.economy?.status === 'not_requested') unavailableList.push('ارزش اکونومی و خریدهای راند در این دمو استخراج نشده است (null به معنی صفر نیست)');
-    if (cov.utility_paths?.status === 'unavailable' || cov.utility_paths?.status === 'not_requested') unavailableList.push('مسیر حرکتی نارنجک‌ها (utility_paths) در این دمو ثبت نشده است');
+    const unavailableList = [isEn ? 'Team voice communications (Voice Comms)' : 'صدای تیمی و ارتباطات صوتی (Voice Comms)'];
+    if (cov.player_positions?.status !== 'available') {
+      unavailableList.push(isEn ? 'Exact tick-by-tick player positions & crosshair/POV angles (POV / Snapshots unavailable)' : 'مختصات دقیق لحظه‌به‌لحظه و زاویه دید/کراس‌هیر بازیکن (POV / Snapshots unavailable)');
+    } else {
+      unavailableList.push(isEn ? 'Exact real-time crosshair placement and player intent cannot be inferred conclusively from snapshots' : 'کراس‌هیر دقیق لحظه‌ای و دلیل نیت بازیکن قابل استنباط قطعی از اسنپ‌شات نیست');
+    }
+    if (cov.economy?.status === 'unavailable' || cov.economy?.status === 'not_requested') {
+      unavailableList.push(isEn ? 'Round economy values & buy data were not extracted in this demo (null does not mean zero)' : 'ارزش اکونومی و خریدهای راند در این دمو استخراج نشده است (null به معنی صفر نیست)');
+    }
+    if (cov.utility_paths?.status === 'unavailable' || cov.utility_paths?.status === 'not_requested') {
+      unavailableList.push(isEn ? 'Grenade trajectory paths (utility_paths) are not recorded in this demo' : 'مسیر حرکتی نارنجک‌ها (utility_paths) در این دمو ثبت نشده است');
+    }
     if (cov.grenade_throws?.status !== 'available' && cov.grenade_throws?.status !== 'complete') {
-      unavailableList.push('تعداد کل پرتاب نارنجک‌ها (grenade_throws) بدون یکتاسازی کامل قابل استناد قطعی نیست');
+      unavailableList.push(isEn ? 'Total grenade throw counts (grenade_throws) cannot be used definitively without full projectile deduplication' : 'تعداد کل پرتاب نارنجک‌ها (grenade_throws) بدون یکتاسازی کامل قابل استناد قطعی نیست');
     }
     if (!hasV12MapCallouts) {
-      unavailableList.push('نام مناطق مپ (area_callout) در این دمو در دسترس نیست');
+      unavailableList.push(isEn ? 'Map callout zone names (area_callout) are unavailable in this demo' : 'نام مناطق مپ (area_callout) در این دمو در دسترس نیست');
     }
 
     return {
@@ -6132,11 +6573,17 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
       has_v12_economy_breakdown: false,
       has_v12_weapon_stats: false,
       has_v12_map_callouts: false,
-      unavailable_in_dossier: [
-        'صدای تیمی و ارتباطات صوتی (Voice Comms)',
-        'مختصات دقیق لحظه‌به‌لحظه و زاویه دید/کراس‌هیر بازیکن (POV / Crosshair placement)',
-        ...(hasEconomy ? [] : ['جزئیات ارزش اکونومی/خرید هر راند در economy_by_side این فایل خالی است (برای خریدها فقط می‌توان از raw بررسی کرد)']),
-      ],
+      unavailable_in_dossier: isEn
+        ? [
+            'Team voice communications (Voice Comms)',
+            'Exact tick-by-tick player positions & crosshair/POV angles',
+            ...(hasEconomy ? [] : ['Round economy/buy values in economy_by_side are empty in this file (purchases can only be inspected from raw)']),
+          ]
+        : [
+            'صدای تیمی و ارتباطات صوتی (Voice Comms)',
+            'مختصات دقیق لحظه‌به‌لحظه و زاویه دید/کراس‌هیر بازیکن (POV / Crosshair placement)',
+            ...(hasEconomy ? [] : ['جزئیات ارزش اکونومی/خرید هر راند در economy_by_side این فایل خالی است (برای خریدها فقط می‌توان از raw بررسی کرد)']),
+          ],
     },
     teams_tactical_report: teamsReport,
     utility_overview: null,
@@ -6205,8 +6652,9 @@ function eventMatchesAreaCallout(ev, areaFilterLower) {
   );
 }
 
-function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataMatches = [], deepDoc = null, reportDoc = null) {
-  if (!primaryDoc) return { error: 'فایل overview/match برای این دمو یافت نشد.' };
+function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataMatches = [], deepDoc = null, reportDoc = null, locale = 'fa') {
+  const isEn = typeof normalizeServerLocale === 'function' && normalizeServerLocale(locale) === 'en';
+  if (!primaryDoc) return { error: isEn ? 'Overview/match file not found for this demo.' : 'فایل overview/match برای این دمو یافت نشد.' };
   const section = String(args.section || 'overview').toLowerCase();
   const isOverview = primaryDoc.contract === 'cs2-ai-overview';
   const lookup = buildDossierPlayerLookup(primaryDoc, dataPlayers, reportDoc);
@@ -6219,7 +6667,7 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
   }
 
   if (section === 'coaching' || section === 'team') {
-    const insights = computeDossierCoachingInsights(primaryDoc, dataPlayers, dataMatches, args.playerQuery || '', deepDoc, reportDoc);
+    const insights = computeDossierCoachingInsights(primaryDoc, dataPlayers, dataMatches, args.playerQuery || '', deepDoc, reportDoc, locale);
     return {
       contract: primaryDoc.contract,
       contract_version: primaryDoc.contract_version,
@@ -6283,12 +6731,12 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
   if (section === 'round') {
     const rn = Math.round(num(args.roundNumber));
     if (isOverview) {
-      if (!deepDoc) return { error: 'فایل deep برای مشاهده جزئیات راند موجود نیست.' };
-      return queryRawArchiveSection(deepDoc, primaryDoc, { ...args, view: 'round_detail', roundNumber: rn }, dataPlayers, dataMatches, reportDoc);
+      if (!deepDoc) return { error: isEn ? 'Deep file is not available for round details.' : 'فایل deep برای مشاهده جزئیات راند موجود نیست.' };
+      return queryRawArchiveSection(deepDoc, primaryDoc, { ...args, view: 'round_detail', roundNumber: rn }, dataPlayers, dataMatches, reportDoc, locale);
     }
     const roundObj = (primaryDoc.rounds || []).find((r) => Number(r.round_number) === rn);
     if (!roundObj) {
-      return { error: `راند شماره ${rn} یافت نشد.`, available_rounds: (primaryDoc.rounds || []).map((r) => r.round_number) };
+      return { error: isEn ? `Round ${rn} was not found.` : `راند شماره ${rn} یافت نشد.`, available_rounds: (primaryDoc.rounds || []).map((r) => r.round_number) };
     }
     return {
       contract_version: primaryDoc.contract_version,
@@ -6311,11 +6759,11 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
     const playerObj = matchDossierPlayer(primaryDoc, args.playerQuery, dataPlayers, reportDoc);
     if (!playerObj) {
       return {
-        error: `بازیکن «${clean(args.playerQuery, 60)}» در این دمو یافت نشد.`,
+        error: isEn ? `Player "${clean(args.playerQuery, 60)}" was not found in this demo.` : `بازیکن «${clean(args.playerQuery, 60)}» در این دمو یافت نشد.`,
         available_players: Array.from(lookup.values()).filter((v, i, a) => a.findIndex((x) => x.steamid === v.steamid) === i),
       };
     }
-    const insights = computeDossierCoachingInsights(primaryDoc, dataPlayers, dataMatches, playerObj.player_id, deepDoc, reportDoc);
+    const insights = computeDossierCoachingInsights(primaryDoc, dataPlayers, dataMatches, playerObj.player_id, deepDoc, reportDoc, locale);
     const info = lookup.get(String(playerObj.player_id)) || {};
     return {
       contract_version: primaryDoc.contract_version,
@@ -6363,11 +6811,13 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
         next_cursor: null,
         turning_points: [],
         key_economy_rounds: [],
-        note: 'لیست نقاط عطف بازی فقط در قرارداد جدید overview v1.2.0 در دسترس است.',
+        note: isEn
+          ? 'Turning points list is only available in the overview v1.2.0 contract.'
+          : 'لیست نقاط عطف بازی فقط در قرارداد جدید overview v1.2.0 در دسترس است.',
       };
     }
 
-    const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc);
+    const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc, locale);
     const rawIdToTeamId = new Map();
     roster.teams.forEach((t) => {
       rawIdToTeamId.set(t.teamId, t.teamId);
@@ -6391,7 +6841,7 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
             round_number: r.round_number,
             winner_team_id: r.winner_team_id,
             winner_side: r.winner_side,
-            reason: r.turning_point_reason || 'راند چرخشی',
+            reason: r.turning_point_reason || (isEn ? 'Turning point round' : 'راند چرخشی'),
             tags: [],
             swing_score: r.turning_point_score,
             key_event_ids: r.key_event_ids || [],
@@ -6470,10 +6920,10 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
 
     if (!isOverview) {
       const rounds = Array.isArray(primaryDoc.rounds) ? primaryDoc.rounds : [];
-      if (econFilter) filterNotes.push('فیلتر اکونومی (eco/force/...) در فایل legacy در دسترس نیست.');
-      if (clutchOnly) filterNotes.push('فیلتر کلاچ در فایل legacy در دسترس نیست.');
-      if (turningPointsOnly) filterNotes.push('فیلتر نقاط عطف در فایل legacy در دسترس نیست.');
-      if (areaFilter) filterNotes.push('فیلتر منطقهٔ نقشه (area_callout) در فایل legacy در دسترس نیست.');
+      if (econFilter) filterNotes.push(isEn ? 'Economy filter (eco/force/...) is not available for legacy files.' : 'فیلتر اکونومی (eco/force/...) در فایل legacy در دسترس نیست.');
+      if (clutchOnly) filterNotes.push(isEn ? 'Clutch filter is not available for legacy files.' : 'فیلتر کلاچ در فایل legacy در دسترس نیست.');
+      if (turningPointsOnly) filterNotes.push(isEn ? 'Turning-points filter is not available for legacy files.' : 'فیلتر نقاط عطف در فایل legacy در دسترس نیست.');
+      if (areaFilter) filterNotes.push(isEn ? 'Map callout filter (area_callout) is not available for legacy files.' : 'فیلتر منطقهٔ نقشه (area_callout) در فایل legacy در دسترس نیست.');
 
       let items = rounds.filter((r) => !r?.result?.is_knife_round);
       if (rnFilter != null && rnFilter > 0) items = items.filter((r) => Number(r.round_number) === rnFilter);
@@ -6492,7 +6942,7 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
       const page = items.slice(cursor, cursor + limit).map((r) => ({
         round_number: Number(r.round_number),
         winner_side: r?.result?.winner_side || null,
-        reason: normalizeReasonLabel(r?.result?.reason),
+        reason: normalizeReasonLabel(r?.result?.reason, locale),
         duration_seconds_live: numOrNull(r.duration_seconds_live),
         kill_count: (r.timeline || []).filter((e) => e.type === 'kill').length,
       }));
@@ -6510,7 +6960,7 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
       };
     }
 
-    const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc);
+    const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc, locale);
     const rawIdToTeamId = new Map();
     roster.teams.forEach((t) => {
       rawIdToTeamId.set(t.teamId, t.teamId);
@@ -6542,11 +6992,11 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
       primaryDoc.coverage?.map_callouts?.status === 'partial' ||
       ovRounds.some((r) => Boolean(r?.bomb_plant_callout));
 
-    if (econFilter && !hasEconData) filterNotes.push('اطلاعات دسته‌بندی اکونومی (economy_breakdown) در این دمو در دسترس نیست.');
-    if (clutchOnly && !hasClutchData) filterNotes.push('اطلاعات کلاچ راندها در این دمو در دسترس نیست.');
-    if (turningPointsOnly && !hasTurningPointsData) filterNotes.push('پرچم نقاط عطف (turning_points) در این دمو ثبت نشده است.');
-    if (areaFilter && !hasCalloutData) filterNotes.push('نام مناطق نقشه (area_callout) در این دمو در دسترس نیست.');
-    if (areaFilter && !deepDoc) filterNotes.push('بدون فایل deep، فیلتر منطقه فقط روی bomb_plant_callout بررسی می‌شود.');
+    if (econFilter && !hasEconData) filterNotes.push(isEn ? 'Economy category data (economy_breakdown) is not available in this demo.' : 'اطلاعات دسته‌بندی اکونومی (economy_breakdown) در این دمو در دسترس نیست.');
+    if (clutchOnly && !hasClutchData) filterNotes.push(isEn ? 'Round clutch data is not available in this demo.' : 'اطلاعات کلاچ راندها در این دمو در دسترس نیست.');
+    if (turningPointsOnly && !hasTurningPointsData) filterNotes.push(isEn ? 'Turning-point flags (turning_points) are not recorded in this demo.' : 'پرچم نقاط عطف (turning_points) در این دمو ثبت نشده است.');
+    if (areaFilter && !hasCalloutData) filterNotes.push(isEn ? 'Map callout names (area_callout) are not available in this demo.' : 'نام مناطق نقشه (area_callout) در این دمو در دسترس نیست.');
+    if (areaFilter && !deepDoc) filterNotes.push(isEn ? 'Without the deep file, area filtering only inspects bomb_plant_callout.' : 'بدون فایل deep، فیلتر منطقه فقط روی bomb_plant_callout بررسی می‌شود.');
 
     let items = ovRounds
       .filter((r) => {
@@ -6664,8 +7114,8 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
 
   if (section === 'events') {
     if (isOverview) {
-      if (!deepDoc) return { error: 'فایل deep برای جستجوی رویدادها موجود نیست.' };
-      return queryRawArchiveSection(deepDoc, primaryDoc, { ...args, view: 'events' }, dataPlayers, dataMatches, reportDoc);
+      if (!deepDoc) return { error: isEn ? 'Deep file is not available for event search.' : 'فایل deep برای جستجوی رویدادها موجود نیست.' };
+      return queryRawArchiveSection(deepDoc, primaryDoc, { ...args, view: 'events' }, dataPlayers, dataMatches, reportDoc, locale);
     }
     const evType = clean(args.eventType, 30).toLowerCase();
     const rn = args.roundNumber != null ? Math.round(num(args.roundNumber)) : null;
@@ -6704,11 +7154,12 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
     };
   }
 
-  return { error: 'بخش درخواستی معتبر نیست (coaching | overview | rounds | turning_points | round | player | events).' };
+  return { error: isEn ? 'Invalid section requested (coaching | overview | rounds | turning_points | round | player | events).' : 'بخش درخواستی معتبر نیست (coaching | overview | rounds | turning_points | round | player | events).' };
 }
 
-function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPlayers = [], dataMatches = [], reportDoc = null) {
-  if (!deepOrRaw) return { error: 'فایل deep/raw برای این دمو یافت نشد.' };
+function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPlayers = [], dataMatches = [], reportDoc = null, locale = 'fa') {
+  const isEn = typeof normalizeServerLocale === 'function' && normalizeServerLocale(locale) === 'en';
+  if (!deepOrRaw) return { error: isEn ? 'Deep/raw file was not found for this demo.' : 'فایل deep/raw برای این دمو یافت نشد.' };
 
   if (deepOrRaw.contract === 'cs2-ai-deep') {
     const deep = deepOrRaw;
@@ -6727,7 +7178,7 @@ function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPla
 
     const docForLookup = overview || deep;
     const lookup = buildDossierPlayerLookup(docForLookup, dataPlayers, reportDoc);
-    const roster = overview ? resolveDossierTeamRoster(overview, dataPlayers, dataMatches, reportDoc) : { teamNameById: new Map() };
+    const roster = overview ? resolveDossierTeamRoster(overview, dataPlayers, dataMatches, reportDoc, locale) : { teamNameById: new Map() };
     const matchedPlayer = args.playerQuery ? matchDossierPlayer(docForLookup, args.playerQuery, dataPlayers, reportDoc) : null;
     const targetPid = matchedPlayer ? String(matchedPlayer.player_id) : (args.playerQuery ? clean(args.playerQuery, 80) : null);
 
@@ -6757,7 +7208,13 @@ function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPla
       quality_status: qStatus,
       quality_warnings: qWarnings,
       coverage: deep.coverage,
-      ...(qStatus !== 'valid' ? { warning: `کیفیت داده در این فایل ${qStatus} است؛ به کیفیت راندها و هشدارها دقت کنید.` } : {}),
+      ...(qStatus !== 'valid'
+        ? {
+            warning: isEn
+              ? `Data quality status for this file is "${qStatus}"; check round quality and warnings carefully.`
+              : `کیفیت داده در این فایل ${qStatus} است؛ به کیفیت راندها و هشدارها دقت کنید.`,
+          }
+        : {}),
     };
 
     const expandEvent = (ev, roundObj) => ({
@@ -6840,7 +7297,7 @@ function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPla
     if (view === 'round_detail') {
       const roundObj = scopedRounds[0];
       if (!roundObj) {
-        return { ...baseMeta, error: `راند شماره ${rn} یافت نشد.`, available_rounds: rounds.map((r) => r.round_number) };
+        return { ...baseMeta, error: isEn ? `Round ${rn} was not found.` : `راند شماره ${rn} یافت نشد.`, available_rounds: rounds.map((r) => r.round_number) };
       }
       const allEvs = (Array.isArray(roundObj.events) ? roundObj.events : []).map((ev) => expandEvent(ev, roundObj));
       const page = allEvs.slice(cursor, cursor + limit);
@@ -7029,7 +7486,7 @@ function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPla
     sourceKey = eventName;
   } else {
     return {
-      error: `جدول «${datasetName || eventName}» در raw.json موجود نیست.`,
+      error: isEn ? `Table "${datasetName || eventName}" was not found in raw.json.` : `جدول «${datasetName || eventName}» در raw.json موجود نیست.`,
       available_datasets: Object.keys(datasets),
       available_event_tables: Object.keys(eventsTables),
     };
@@ -7072,7 +7529,7 @@ function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPla
   };
 }
 
-async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches) {
+async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches, locale = 'fa') {
   try {
     const archives = await getDemoArchivesList(data);
     if (!archives.length || !scopedMatches.length) return null;
@@ -7126,7 +7583,7 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
         matchDossierPlayer(primaryDoc, data.players?.find((x) => String(x.id) === String(playerId))?.name, data.players, reportDoc)?.player_id;
       if (!playerQuery) continue;
 
-      const insights = computeDossierCoachingInsights(primaryDoc, data.players || [], data.matches || [], playerQuery, secondaryDoc, reportDoc);
+      const insights = computeDossierCoachingInsights(primaryDoc, data.players || [], data.matches || [], playerQuery, secondaryDoc, reportDoc, locale);
       const pm = insights?.focused_player_coaching;
       if (!pm) continue;
 
@@ -7519,6 +7976,7 @@ function computeCoreWindowMetrics(matchList = []) {
 }
 
 function computeMultiMatchTrends(matchEntries = [], options = {}) {
+  const locale = normalizeServerLocale(options.locale) || 'fa';
   const sourceLabel = clean(options.sourceLabel || 'group', 24) || 'group';
   const windowSize = Math.max(3, Math.floor(num(options.windowSize) || 5));
   const minPerWindow = Math.max(2, Math.floor(num(options.minPerWindow) || 3));
@@ -7631,11 +8089,19 @@ function computeMultiMatchTrends(matchEntries = [], options = {}) {
     });
 
     const validCoreEntries = Object.values(metrics).filter((e) => e.status === 'available');
+    var overallMomentumCode = null;
     if (validCoreEntries.length >= 2) {
       const score = improvingMetrics.length - decliningMetrics.length;
-      if (score >= 1) overallMomentum = 'بهبود';
-      else if (score <= -1) overallMomentum = 'افت';
-      else overallMomentum = 'ثابت';
+      if (score >= 1) {
+        overallMomentumCode = 'improving';
+        overallMomentum = tServer(locale, 'momentumImproving');
+      } else if (score <= -1) {
+        overallMomentumCode = 'declining';
+        overallMomentum = tServer(locale, 'momentumDeclining');
+      } else {
+        overallMomentumCode = 'steady';
+        overallMomentum = tServer(locale, 'momentumSteady');
+      }
     }
   }
 
@@ -7716,6 +8182,9 @@ function computeMultiMatchTrends(matchEntries = [], options = {}) {
     };
   }
 
+  const insufficientReason = coreStatus === 'insufficient_data'
+    ? tServer(locale, 'insufficientMatchesTrend', { min: minPerWindow * 2, total: totalMatches })
+    : '';
   return {
     source: sourceLabel,
     status: coreStatus,
@@ -7726,10 +8195,12 @@ function computeMultiMatchTrends(matchEntries = [], options = {}) {
     prior_window_games: compareSize,
     ...(coreStatus === 'insufficient_data'
       ? {
-          reason_fa: `برای محاسبهٔ روند معتبر حداقل ${minPerWindow * 2} مسابقه لازم است (فعلاً ${totalMatches} مسابقه ثبت شده).`,
+          reason: insufficientReason,
+          reason_fa: insufficientReason,
         }
       : {}),
     overall_momentum: overallMomentum,
+    overall_momentum_code: typeof overallMomentumCode !== 'undefined' ? overallMomentumCode : null,
     improving_metrics: improvingMetrics,
     declining_metrics: decliningMetrics,
     metrics,
@@ -7762,18 +8233,33 @@ const LOBBY_ROLE_LABELS_FA = {
   insufficient_data: 'داده ناکافی',
 };
 
-function classifyPlayerRoleFromStats(stats, lobbyAvg) {
+const LOBBY_ROLE_LABELS_EN = {
+  entry: 'Entry Fragger',
+  lurker: 'Lurker / Closer',
+  support: 'Support',
+  anchor: 'Anchor',
+  flex: 'Flex / All-Rounder',
+  insufficient_data: 'Insufficient Data',
+};
+
+function classifyPlayerRoleFromStats(stats, lobbyAvg, locale = 'fa') {
+  const isEn = normalizeServerLocale(locale) === 'en';
+  const roleLabels = isEn ? LOBBY_ROLE_LABELS_EN : LOBBY_ROLE_LABELS_FA;
   const games = num(stats?.games);
   if (games < 2 || !lobbyAvg || num(lobbyAvg.games) < 1) {
+    const insReason = isEn
+      ? (games === 0 ? 'No group matches recorded to determine role.' : `At least 2 matches are required for confident role classification (currently ${games}).`)
+      : (games === 0 ? 'هیچ مسابقهٔ گروهی برای تعیین نقش ثبت نشده است.' : `برای تعیین نقش مطمئن حداقل ۲ بازی لازم است (فعلاً ${games} بازی).`);
     return {
       role: 'insufficient_data',
-      role_fa: LOBBY_ROLE_LABELS_FA.insufficient_data,
+      role_label: roleLabels.insufficient_data,
+      role_fa: roleLabels.insufficient_data,
       secondary_role: null,
+      secondary_role_label: null,
       secondary_role_fa: null,
       confidence: 'none',
-      reason_fa: games === 0
-        ? 'هیچ مسابقهٔ گروهی برای تعیین نقش ثبت نشده است.'
-        : `برای تعیین نقش مطمئن حداقل ۲ بازی لازم است (فعلاً ${games} بازی).`,
+      reason: insReason,
+      reason_fa: insReason,
     };
   }
 
@@ -7816,30 +8302,50 @@ function classifyPlayerRoleFromStats(stats, lobbyAvg) {
   const secondary = ranked[1] && ranked[1][1] > 0.04 ? ranked[1][0] : null;
   const confidence = classifySampleConfidence(games, { high: 8, medium: 4, min: 2 });
 
-  let reasonFa = '';
-  if (primary === 'entry') {
-    reasonFa = `فشار تهاجمی بالاتر از میانگین لابی (ADR ${stats.adrAvg ?? '—'} در برابر ${lobbyAvg.adrAvg}، کیل/بازی ${stats.killsPerGame}).`;
-  } else if (primary === 'lurker') {
-    reasonFa = `بقا و بستن راند مؤثر (K/D ${stats.kd ?? '—'}، مرگ/بازی ${stats.deathsPerGame}، MVP/بازی ${stats.mvpPerGame}).`;
-  } else if (primary === 'support') {
-    reasonFa = `مشارکت بالا در یوتیلیتی و اسیست (AST ${stats.assistsPerGame}${hasEf ? `، EF ${stats.efPerGame}` : ''}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
-  } else if (primary === 'anchor') {
-    reasonFa = `ثبات و مرگ پایین‌تر از میانگین لابی (مرگ/بازی ${stats.deathsPerGame} در برابر ${lobbyAvg.deathsPerGame}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
+  let reasonText = '';
+  if (isEn) {
+    if (primary === 'entry') {
+      reasonText = `Higher aggressive output than lobby average (ADR ${stats.adrAvg ?? '—'} vs ${lobbyAvg.adrAvg}, ${stats.killsPerGame} kills/match).`;
+    } else if (primary === 'lurker') {
+      reasonText = `Strong survival and round-closing impact (K/D ${stats.kd ?? '—'}, ${stats.deathsPerGame} deaths/match, ${stats.mvpPerGame} MVPs/match).`;
+    } else if (primary === 'support') {
+      reasonText = `High utility and assist contribution (AST ${stats.assistsPerGame}${hasEf ? `, EF ${stats.efPerGame}` : ''}${hasUd ? `, UD ${stats.udPerGame}` : ''}).`;
+    } else if (primary === 'anchor') {
+      reasonText = `Consistent survival below lobby deaths average (${stats.deathsPerGame} vs ${lobbyAvg.deathsPerGame} deaths/match${hasUd ? `, UD ${stats.udPerGame}` : ''}).`;
+    } else {
+      reasonText = 'Combat, survival, and utility metrics are well-balanced near lobby average.';
+    }
   } else {
-    reasonFa = 'شاخص‌های درگیری، بقا و یوتیلیتی متعادل و نزدیک به میانگین لابی است.';
+    if (primary === 'entry') {
+      reasonText = `فشار تهاجمی بالاتر از میانگین لابی (ADR ${stats.adrAvg ?? '—'} در برابر ${lobbyAvg.adrAvg}، کیل/بازی ${stats.killsPerGame}).`;
+    } else if (primary === 'lurker') {
+      reasonText = `بقا و بستن راند مؤثر (K/D ${stats.kd ?? '—'}، مرگ/بازی ${stats.deathsPerGame}، MVP/بازی ${stats.mvpPerGame}).`;
+    } else if (primary === 'support') {
+      reasonText = `مشارکت بالا در یوتیلیتی و اسیست (AST ${stats.assistsPerGame}${hasEf ? `، EF ${stats.efPerGame}` : ''}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
+    } else if (primary === 'anchor') {
+      reasonText = `ثبات و مرگ پایین‌تر از میانگین لابی (مرگ/بازی ${stats.deathsPerGame} در برابر ${lobbyAvg.deathsPerGame}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
+    } else {
+      reasonText = 'شاخص‌های درگیری، بقا و یوتیلیتی متعادل و نزدیک به میانگین لابی است.';
+    }
   }
 
   return {
     role: primary,
-    role_fa: LOBBY_ROLE_LABELS_FA[primary] || primary,
+    role_label: roleLabels[primary] || primary,
+    role_fa: roleLabels[primary] || primary,
     secondary_role: secondary,
-    secondary_role_fa: secondary ? (LOBBY_ROLE_LABELS_FA[secondary] || secondary) : null,
+    secondary_role_label: secondary ? (roleLabels[secondary] || secondary) : null,
+    secondary_role_fa: secondary ? (roleLabels[secondary] || secondary) : null,
     confidence,
-    reason_fa: reasonFa,
+    reason: reasonText,
+    reason_fa: reasonText,
   };
 }
 
 function computeLobbyTacticalAnalysis(data = {}, options = {}) {
+  const locale = normalizeServerLocale(options.locale) || 'fa';
+  const isEn = locale === 'en';
+  const roleLabels = isEn ? LOBBY_ROLE_LABELS_EN : LOBBY_ROLE_LABELS_FA;
   const teams = Array.isArray(data.teams) ? data.teams : [];
   const players = Array.isArray(data.players) ? data.players : [];
   const mapsList = Array.isArray(data.maps) ? data.maps : [];
@@ -7888,23 +8394,30 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
   const rosterBSet = new Set(rosterB);
 
   if (!matches.length || (!rosterA.length && !rosterB.length)) {
+    const insLobbyReason = isEn
+      ? (!matches.length
+          ? 'At least one recorded 5v5 group match is required for lobby analysis.'
+          : 'Player rosters for both teams are not defined.')
+      : (!matches.length
+          ? 'برای تحلیل لابی ۵v۵ حداقل یک مسابقهٔ گروهی ثبت‌شده لازم است.'
+          : 'ترکیب بازیکنان حاضر در دو تیم مشخص نیست.');
     return {
       status: 'insufficient_data',
+      locale,
       roster_source: rosterSource,
       matches_analyzed: matches.length,
       teams: {
         team_a: { id: teamAId, name: teamAName, roster_count: rosterA.length, roster: rosterA.map(resolvePlayerName) },
         team_b: { id: teamBId, name: teamBName, roster_count: rosterB.length, roster: rosterB.map(resolvePlayerName) },
       },
-      reason_fa: !matches.length
-        ? 'برای تحلیل لابی ۵v۵ حداقل یک مسابقهٔ گروهی ثبت‌شده لازم است.'
-        : 'ترکیب بازیکنان حاضر در دو تیم مشخص نیست.',
+      reason: insLobbyReason,
+      reason_fa: insLobbyReason,
       pick_ban_recommendations: null,
       roles_by_team: { team_a: [], team_b: [] },
       team_role_coverage: null,
       team_h2h: null,
       synergy: { team_a: { strongest_duos: [], weakest_duos: [] }, team_b: { strongest_duos: [], weakest_duos: [] } },
-      head_to_head_duels: { total_pairs_observed: 0, note_fa: '', top_matchups: [] },
+      head_to_head_duels: { total_pairs_observed: 0, note: '', note_fa: '', top_matchups: [] },
     };
   }
 
@@ -8358,10 +8871,18 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
       return sWr + edge * 0.45 + ratingBonus;
     };
 
+    const formatConfidenceLabel = (conf) => {
+      if (isEn) return conf === 'high' ? 'high' : conf === 'medium' ? 'medium' : 'low';
+      return conf === 'high' ? 'بالا' : conf === 'medium' ? 'متوسط' : 'پایین';
+    };
+
     const pickRanked = [...played].sort((a, b) => scoreForPick(b) - scoreForPick(a) || b[sideKey].unique_matches - a[sideKey].unique_matches);
     const picks = pickRanked.slice(0, 3).map((m) => {
       const own = m[sideKey];
       const opp = m[oppKey];
+      const pickReason = isEn
+        ? `In ${own.unique_matches} ${sideName} match(es) on ${m.map_name} (${own.win_rate_pct ?? '—'}% win rate, confidence: ${formatConfidenceLabel(own.confidence)})${opp.unique_matches === 0 ? ' — opponent has no recorded history on this map.' : ''}`
+        : `در ${own.unique_matches} بازی ${sideName} روی ${m.map_name} (نرخ برد ${own.win_rate_pct ?? '—'}%، اطمینان: ${formatConfidenceLabel(own.confidence)})${opp.unique_matches === 0 ? ' — حریف روی این مپ سابقه‌ای ندارد.' : ''}`;
       return {
         map_name: m.map_name,
         in_bo3_pool: m.in_bo3_pool,
@@ -8371,7 +8892,8 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
         smoothed_win_rate_pct: own.smoothed_win_rate_pct,
         avg_rating: own.avg_rating,
         confidence: own.confidence,
-        reason_fa: `در ${own.unique_matches} بازی ${sideName} روی ${m.map_name} (نرخ برد ${own.win_rate_pct ?? '—'}%، اطمینان: ${own.confidence === 'high' ? 'بالا' : own.confidence === 'medium' ? 'متوسط' : 'پایین'})${opp.unique_matches === 0 ? ' — حریف روی این مپ سابقه‌ای ندارد.' : ''}`,
+        reason: pickReason,
+        reason_fa: pickReason,
       };
     });
 
@@ -8381,6 +8903,9 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
     const bans = banRanked.slice(0, 3).map((m) => {
       const own = m[sideKey];
       const opp = m[oppKey];
+      const banReason = isEn
+        ? `Weakest recorded stats for ${sideName} across ${own.unique_matches} match(es) (${own.win_rate_pct ?? '—'}% win rate, confidence: ${formatConfidenceLabel(own.confidence)})${opp.win_rate_pct !== null && opp.unique_matches >= 2 ? ` — opponent holds a ${opp.win_rate_pct}% win rate across ${opp.unique_matches} matches.` : ''}`
+        : `ضعیف‌ترین آمار ثبت‌شده برای ${sideName} در ${own.unique_matches} بازی (نرخ برد ${own.win_rate_pct ?? '—'}%، اطمینان: ${formatConfidenceLabel(own.confidence)})${opp.win_rate_pct !== null && opp.unique_matches >= 2 ? ` — حریف ${opp.win_rate_pct}% برد در ${opp.unique_matches} بازی دارد.` : ''}`;
       return {
         map_name: m.map_name,
         in_bo3_pool: m.in_bo3_pool,
@@ -8390,7 +8915,8 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
         smoothed_win_rate_pct: own.smoothed_win_rate_pct,
         avg_rating: own.avg_rating,
         confidence: own.confidence,
-        reason_fa: `ضعیف‌ترین آمار ثبت‌شده برای ${sideName} در ${own.unique_matches} بازی (نرخ برد ${own.win_rate_pct ?? '—'}%، اطمینان: ${own.confidence === 'high' ? 'بالا' : own.confidence === 'medium' ? 'متوسط' : 'پایین'})${opp.win_rate_pct !== null && opp.unique_matches >= 2 ? ` — حریف ${opp.win_rate_pct}% برد در ${opp.unique_matches} بازی دارد.` : ''}`,
+        reason: banReason,
+        reason_fa: banReason,
       };
     });
 
@@ -8401,16 +8927,22 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
   const buildPlayerRoleRow = (pid) => {
     const agg = playerAggMap.get(pid);
     if (!agg || agg.games === 0) {
+      const noGamesReason = isEn
+        ? 'No group matches recorded for this player.'
+        : 'هیچ بازی گروهی برای این بازیکن ثبت نشده است.';
       return {
         player_id: pid,
         name: resolvePlayerName(pid),
         games: 0,
         role: 'insufficient_data',
-        role_fa: LOBBY_ROLE_LABELS_FA.insufficient_data,
+        role_label: roleLabels.insufficient_data,
+        role_fa: roleLabels.insufficient_data,
         secondary_role: null,
+        secondary_role_label: null,
         secondary_role_fa: null,
         confidence: 'none',
-        reason_fa: 'هیچ بازی گروهی برای این بازیکن ثبت نشده است.',
+        reason: noGamesReason,
+        reason_fa: noGamesReason,
         basis_metrics: null,
         best_map: null,
         worst_map: null,
@@ -8432,7 +8964,7 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
       winRatePct: agg.decided > 0 ? roundTrendValue((agg.wins / agg.decided) * 100, 1) : null,
     };
 
-    const roleInfo = classifyPlayerRoleFromStats(stats, lobbyAvg);
+    const roleInfo = classifyPlayerRoleFromStats(stats, lobbyAvg, locale);
     const mapArr = Array.from(agg.byMap.values())
       .map((x) => ({
         map: x.map,
@@ -8467,11 +8999,13 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
     });
     const coreRoles = ['entry', 'support', 'anchor', 'lurker'];
     const missing = coreRoles.filter((rk) => !counts[rk]);
+    const missingLabels = missing.map((rk) => roleLabels[rk] || rk);
     return {
       classified_players: validRows.length,
       role_counts: counts,
       missing_core_roles: missing,
-      missing_core_roles_fa: missing.map((rk) => LOBBY_ROLE_LABELS_FA[rk] || rk),
+      missing_core_roles_labels: missingLabels,
+      missing_core_roles_fa: missingLabels,
     };
   };
 
@@ -8559,8 +9093,12 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
 
   const teamH2hDecided = teamH2h.team_a_wins + teamH2h.team_b_wins;
 
+  const h2hNote = isEn
+    ? 'These stats reflect individual match performance when two players faced each other on opposing teams (not direct 1v1 duels, which require demo files).'
+    : 'این آمار عملکرد فردی دو بازیکن هنگام بازی در تیم‌های مقابل هم است (نه دوئل مستقیم ۱v۱ که نیازمند فایل دمو است).';
   return {
     status: matches.length >= 3 ? 'available' : 'limited',
+    locale,
     roster_source: rosterSource,
     matches_analyzed: matches.length,
     lobby_baseline_averages: lobbyAvg,
@@ -8598,19 +9136,23 @@ function computeLobbyTacticalAnalysis(data = {}, options = {}) {
     },
     head_to_head_duels: {
       total_pairs_observed: allMatchups.length,
-      note_fa: 'این آمار عملکرد فردی دو بازیکن هنگام بازی در تیم‌های مقابل هم است (نه دوئل مستقیم ۱v۱ که نیازمند فایل دمو است).',
+      note: h2hNote,
+      note_fa: h2hNote,
       top_matchups: allMatchups.slice(0, 8),
     },
   };
 }
 
-function buildDualComparisonMetricRow({ key, labelFa, groupVal, personalVal, higherIsBetter = true, flatThreshold = 0, decimals = 1, unit = '' }) {
+function buildDualComparisonMetricRow({ key, labelFa, labelEn, locale = 'fa', groupVal, personalVal, higherIsBetter = true, flatThreshold = 0, decimals = 1, unit = '' }) {
+  const isEn = normalizeServerLocale(locale) === 'en';
+  const labelText = isEn ? (labelEn || labelFa) : labelFa;
   const gVal = groupVal == null || !Number.isFinite(Number(groupVal)) ? null : roundTrendValue(groupVal, decimals);
   const pVal = personalVal == null || !Number.isFinite(Number(personalVal)) ? null : roundTrendValue(personalVal, decimals);
   if (gVal === null || pVal === null) {
     return {
       metric: key,
-      label_fa: labelFa,
+      label: labelText,
+      label_fa: labelText,
       group_5v5: gVal,
       personal_steam: pVal,
       delta_personal_minus_group: null,
@@ -8631,7 +9173,8 @@ function buildDualComparisonMetricRow({ key, labelFa, groupVal, personalVal, hig
   }
   return {
     metric: key,
-    label_fa: labelFa,
+    label: labelText,
+    label_fa: labelText,
     group_5v5: gVal,
     personal_steam: pVal,
     delta_personal_minus_group: delta,
@@ -8641,35 +9184,52 @@ function buildDualComparisonMetricRow({ key, labelFa, groupVal, personalVal, hig
   };
 }
 
-function compareGroupVsPersonalProfiles(groupInput = null, personalInput = null) {
+function compareGroupVsPersonalProfiles(groupInput = null, personalInput = null, locale = 'fa') {
+  const normLocale = normalizeServerLocale(locale) || 'fa';
+  const isEn = normLocale === 'en';
   const gs = groupInput?.statsSummary || null;
   const ps = personalInput?.statsSummary || null;
   const gGames = num(gs?.games);
   const pGames = num(ps?.games);
 
+  const noteText = isEn
+    ? 'This comparison displays both records side by side without ever merging or summing matches, win rates, or medals between the 5v5 lobby and personal Steam matches.'
+    : 'این مقایسه دو کارنامه را مجزا و کنار هم نمایش می‌دهد و هیچ آمار، نرخ برد یا مدالی را بین لابی ۵v۵ و فضای استیم شخصی جمع نمی‌زند.';
+
   const baseMeta = {
     separate_sources_only: true,
-    note_fa: 'این مقایسه دو کارنامه را مجزا و کنار هم نمایش می‌دهد و هیچ آمار، نرخ برد یا مدالی را بین لابی ۵v۵ و فضای استیم شخصی جمع نمی‌زند.',
+    locale: normLocale,
+    note: noteText,
+    note_fa: noteText,
     group_games: gGames,
     personal_games: pGames,
   };
 
   if (!gs || !ps || gGames < 1 || pGames < 1) {
+    const insReason = isEn
+      ? (gGames < 1 && pGames < 1
+          ? 'No matches are recorded in either source.'
+          : gGames < 1
+            ? 'At least one match in the 5v5 group lobby is required for comparison.'
+            : 'At least one match in personal Steam workspace (CS2 Data) is required for comparison.')
+      : (gGames < 1 && pGames < 1
+          ? 'در هیچ‌کدام از دو منبع مسابقه‌ای ثبت نشده است.'
+          : gGames < 1
+            ? 'برای مقایسه، حداقل یک بازی در لابی گروهی ۵v۵ لازم است.'
+            : 'برای مقایسه، حداقل یک بازی در فضای استیم شخصی (CS2 Data) لازم است.');
     return {
       ...baseMeta,
       status: 'insufficient_data',
       comparison_confidence: 'none',
-      reason_fa: gGames < 1 && pGames < 1
-        ? 'در هیچ‌کدام از دو منبع مسابقه‌ای ثبت نشده است.'
-        : gGames < 1
-          ? 'برای مقایسه، حداقل یک بازی در لابی گروهی ۵v۵ لازم است.'
-          : 'برای مقایسه، حداقل یک بازی در فضای استیم شخصی (CS2 Data) لازم است.',
+      reason: insReason,
+      reason_fa: insReason,
       core_comparison: null,
       shared_maps_comparison: [],
       group_only_maps: [],
       personal_only_maps: [],
       demo_comparison: null,
       momentum_comparison: null,
+      highlights: [],
       highlights_fa: [],
     };
   }
@@ -8686,20 +9246,20 @@ function compareGroupVsPersonalProfiles(groupInput = null, personalInput = null)
   const gAst = gs.assistsPerGame ?? (gGames > 0 && gs.assists != null ? num(gs.assists) / gGames : null);
   const pAst = ps.assistsPerGame ?? (pGames > 0 && ps.assists != null ? num(ps.assists) / pGames : null);
   const gEf = gs.efPerGame ?? (gGames > 0 && gs.ef != null ? num(gs.ef) / gGames : null);
-  const pEf = ps.efPerGame ?? (pGames > 0 && ps.ef != null ? num(ps.ef) / gGames : null);
+  const pEf = ps.efPerGame ?? (pGames > 0 && ps.ef != null ? num(ps.ef) / pGames : null);
   const gUd = gs.udPerGame ?? (gGames > 0 && gs.ud != null ? num(gs.ud) / gGames : null);
-  const pUd = ps.udPerGame ?? (pGames > 0 && ps.ud != null ? num(ps.ud) / gGames : null);
+  const pUd = ps.udPerGame ?? (pGames > 0 && ps.ud != null ? num(ps.ud) / pGames : null);
 
   const coreComparison = {
-    games: buildDualComparisonMetricRow({ key: 'games', labelFa: 'تعداد بازی', groupVal: gGames, personalVal: pGames, higherIsBetter: null, decimals: 0, unit: 'games' }),
-    win_rate_pct: buildDualComparisonMetricRow({ key: 'win_rate_pct', labelFa: 'نرخ برد', groupVal: gWr, personalVal: pWr, higherIsBetter: true, flatThreshold: 6, decimals: 1, unit: 'percent' }),
-    kd: buildDualComparisonMetricRow({ key: 'kd', labelFa: 'نسبت K/D', groupVal: gKd, personalVal: pKd, higherIsBetter: true, flatThreshold: 0.08, decimals: 2, unit: 'ratio' }),
-    adr_avg: buildDualComparisonMetricRow({ key: 'adr_avg', labelFa: 'میانگین ADR', groupVal: gs.adrAvg, personalVal: ps.adrAvg, higherIsBetter: true, flatThreshold: 4, decimals: 1, unit: 'per_round' }),
-    hs_pct: buildDualComparisonMetricRow({ key: 'hs_pct', labelFa: 'درصد هدشات', groupVal: gs.hsPct ?? gs.hsAvgPct, personalVal: ps.hsPct ?? ps.hsAvgPct, higherIsBetter: true, flatThreshold: 3, decimals: 1, unit: 'percent' }),
-    avg_rating: buildDualComparisonMetricRow({ key: 'avg_rating', labelFa: 'میانگین امتیاز', groupVal: gRating, personalVal: pRating, higherIsBetter: true, flatThreshold: 0.3, decimals: 1, unit: 'score_10' }),
-    assists_per_game: buildDualComparisonMetricRow({ key: 'assists_per_game', labelFa: 'اسیست/بازی', groupVal: gAst, personalVal: pAst, higherIsBetter: true, flatThreshold: 0.8, decimals: 1, unit: 'per_game' }),
-    ef_per_game: buildDualComparisonMetricRow({ key: 'ef_per_game', labelFa: 'فلش موفق/بازی', groupVal: gEf, personalVal: pEf, higherIsBetter: true, flatThreshold: 0.8, decimals: 1, unit: 'per_game' }),
-    ud_per_game: buildDualComparisonMetricRow({ key: 'ud_per_game', labelFa: 'دمیج یوتیلیتی/بازی', groupVal: gUd, personalVal: pUd, higherIsBetter: true, flatThreshold: 12, decimals: 1, unit: 'per_game' }),
+    games: buildDualComparisonMetricRow({ key: 'games', labelFa: 'تعداد بازی', labelEn: 'Matches Played', locale: normLocale, groupVal: gGames, personalVal: pGames, higherIsBetter: null, decimals: 0, unit: 'games' }),
+    win_rate_pct: buildDualComparisonMetricRow({ key: 'win_rate_pct', labelFa: 'نرخ برد', labelEn: 'Win Rate', locale: normLocale, groupVal: gWr, personalVal: pWr, higherIsBetter: true, flatThreshold: 6, decimals: 1, unit: 'percent' }),
+    kd: buildDualComparisonMetricRow({ key: 'kd', labelFa: 'نسبت K/D', labelEn: 'K/D Ratio', locale: normLocale, groupVal: gKd, personalVal: pKd, higherIsBetter: true, flatThreshold: 0.08, decimals: 2, unit: 'ratio' }),
+    adr_avg: buildDualComparisonMetricRow({ key: 'adr_avg', labelFa: 'میانگین ADR', labelEn: 'Average ADR', locale: normLocale, groupVal: gs.adrAvg, personalVal: ps.adrAvg, higherIsBetter: true, flatThreshold: 4, decimals: 1, unit: 'per_round' }),
+    hs_pct: buildDualComparisonMetricRow({ key: 'hs_pct', labelFa: 'درصد هدشات', labelEn: 'Headshot %', locale: normLocale, groupVal: gs.hsPct ?? gs.hsAvgPct, personalVal: ps.hsPct ?? ps.hsAvgPct, higherIsBetter: true, flatThreshold: 3, decimals: 1, unit: 'percent' }),
+    avg_rating: buildDualComparisonMetricRow({ key: 'avg_rating', labelFa: 'میانگین امتیاز', labelEn: 'Average Rating', locale: normLocale, groupVal: gRating, personalVal: pRating, higherIsBetter: true, flatThreshold: 0.3, decimals: 1, unit: 'score_10' }),
+    assists_per_game: buildDualComparisonMetricRow({ key: 'assists_per_game', labelFa: 'اسیست/بازی', labelEn: 'Assists / Match', locale: normLocale, groupVal: gAst, personalVal: pAst, higherIsBetter: true, flatThreshold: 0.8, decimals: 1, unit: 'per_game' }),
+    ef_per_game: buildDualComparisonMetricRow({ key: 'ef_per_game', labelFa: 'فلش موفق/بازی', labelEn: 'Enemies Flashed / Match', locale: normLocale, groupVal: gEf, personalVal: pEf, higherIsBetter: true, flatThreshold: 0.8, decimals: 1, unit: 'per_game' }),
+    ud_per_game: buildDualComparisonMetricRow({ key: 'ud_per_game', labelFa: 'دمیج یوتیلیتی/بازی', labelEn: 'Utility Damage / Match', locale: normLocale, groupVal: gUd, personalVal: pUd, higherIsBetter: true, flatThreshold: 12, decimals: 1, unit: 'per_game' }),
   };
 
   // Shared maps comparison (normalized names, never summed)
@@ -8771,11 +9331,11 @@ function compareGroupVsPersonalProfiles(groupInput = null, personalInput = null)
       group_demos_count: num(gDemo.demosAnalyzedCount),
       personal_demos_count: num(pDemo.demosAnalyzedCount),
       metrics: {
-        opening_win_pct: buildDualComparisonMetricRow({ key: 'opening_win_pct', labelFa: 'نرخ برد دوئل اول', groupVal: gDemo.openingWinPct, personalVal: pDemo.openingWinPct, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'percent' }),
-        untraded_death_pct: buildDualComparisonMetricRow({ key: 'untraded_death_pct', labelFa: 'مرگ بی‌ترید', groupVal: gDemo.untradedDeathPct, personalVal: pDemo.untradedDeathPct, higherIsBetter: false, flatThreshold: 5, decimals: 1, unit: 'percent' }),
-        friendly_blind_pct: buildDualComparisonMetricRow({ key: 'friendly_blind_pct', labelFa: 'فلش روی هم‌تیمی/خود', groupVal: gDemo.flashDiscipline?.friendlyBlindPct, personalVal: pDemo.flashDiscipline?.friendlyBlindPct, higherIsBetter: false, flatThreshold: 6, decimals: 1, unit: 'percent' }),
-        ct_adr: buildDualComparisonMetricRow({ key: 'ct_adr', labelFa: 'ADR در ساید CT', groupVal: gDemo.ctSide?.adr, personalVal: pDemo.ctSide?.adr, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'per_round' }),
-        t_adr: buildDualComparisonMetricRow({ key: 't_adr', labelFa: 'ADR در ساید T', groupVal: gDemo.tSide?.adr, personalVal: pDemo.tSide?.adr, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'per_round' }),
+        opening_win_pct: buildDualComparisonMetricRow({ key: 'opening_win_pct', labelFa: 'نرخ برد دوئل اول', labelEn: 'Opening Duel Win %', locale: normLocale, groupVal: gDemo.openingWinPct, personalVal: pDemo.openingWinPct, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'percent' }),
+        untraded_death_pct: buildDualComparisonMetricRow({ key: 'untraded_death_pct', labelFa: 'مرگ بی‌ترید', labelEn: 'Untraded Death %', locale: normLocale, groupVal: gDemo.untradedDeathPct, personalVal: pDemo.untradedDeathPct, higherIsBetter: false, flatThreshold: 5, decimals: 1, unit: 'percent' }),
+        friendly_blind_pct: buildDualComparisonMetricRow({ key: 'friendly_blind_pct', labelFa: 'فلش روی هم‌تیمی/خود', labelEn: 'Friendly/Self Blind %', locale: normLocale, groupVal: gDemo.flashDiscipline?.friendlyBlindPct, personalVal: pDemo.flashDiscipline?.friendlyBlindPct, higherIsBetter: false, flatThreshold: 6, decimals: 1, unit: 'percent' }),
+        ct_adr: buildDualComparisonMetricRow({ key: 'ct_adr', labelFa: 'ADR در ساید CT', labelEn: 'CT Side ADR', locale: normLocale, groupVal: gDemo.ctSide?.adr, personalVal: pDemo.ctSide?.adr, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'per_round' }),
+        t_adr: buildDualComparisonMetricRow({ key: 't_adr', labelFa: 'ADR در ساید T', labelEn: 'T Side ADR', locale: normLocale, groupVal: gDemo.tSide?.adr, personalVal: pDemo.tSide?.adr, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'per_round' }),
       },
     };
   }
@@ -8783,44 +9343,68 @@ function compareGroupVsPersonalProfiles(groupInput = null, personalInput = null)
   // Momentum comparison from independent multi-match trends
   const gMom = groupInput?.trends?.overall_momentum || null;
   const pMom = personalInput?.trends?.overall_momentum || null;
+  const gMomCode = groupInput?.trends?.overall_momentum_code || (gMom === 'بهبود' || gMom === 'Improving' ? 'improving' : gMom === 'افت' || gMom === 'Declining' ? 'declining' : gMom ? 'steady' : null);
+  const pMomCode = personalInput?.trends?.overall_momentum_code || (pMom === 'بهبود' || pMom === 'Improving' ? 'improving' : pMom === 'افت' || pMom === 'Declining' ? 'declining' : pMom ? 'steady' : null);
   let momentumComparison = null;
   if (groupInput?.trends || personalInput?.trends) {
     let alignment = null;
-    if (gMom && pMom) {
-      if (gMom === 'بهبود' && pMom === 'بهبود') alignment = 'both_improving';
-      else if (gMom === 'افت' && pMom === 'افت') alignment = 'both_declining';
-      else if (pMom === 'بهبود' && gMom !== 'بهبود') alignment = 'personal_trending_better';
-      else if (gMom === 'بهبود' && pMom !== 'بهبود') alignment = 'group_trending_better';
+    if (gMomCode && pMomCode) {
+      if (gMomCode === 'improving' && pMomCode === 'improving') alignment = 'both_improving';
+      else if (gMomCode === 'declining' && pMomCode === 'declining') alignment = 'both_declining';
+      else if (pMomCode === 'improving' && gMomCode !== 'improving') alignment = 'personal_trending_better';
+      else if (gMomCode === 'improving' && pMomCode !== 'improving') alignment = 'group_trending_better';
       else alignment = 'mixed';
     }
     momentumComparison = {
       group_status: groupInput?.trends?.status || 'insufficient_data',
       group_momentum: gMom,
+      group_momentum_code: gMomCode,
       personal_status: personalInput?.trends?.status || 'insufficient_data',
       personal_momentum: pMom,
+      personal_momentum_code: pMomCode,
       alignment,
     };
   }
 
   // Concise deterministic highlights (strictly grounded in computed deltas)
-  const highlightsFa = [];
+  const highlightsList = [];
   if (coreComparison.kd.status === 'available' && coreComparison.kd.stronger_source && coreComparison.kd.stronger_source !== 'even') {
-    const srcFa = coreComparison.kd.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
-    highlightsFa.push(`نسبت K/D در ${srcFa} بالاتر است (${coreComparison.kd.group_5v5} در لابی ۵v۵ vs ${coreComparison.kd.personal_steam} در استیم شخصی).`);
+    if (isEn) {
+      const srcLabel = coreComparison.kd.stronger_source === 'personal' ? 'Personal Steam' : '5v5 Lobby';
+      highlightsList.push(`K/D ratio is higher in ${srcLabel} (${coreComparison.kd.group_5v5} in 5v5 Lobby vs ${coreComparison.kd.personal_steam} in Personal Steam).`);
+    } else {
+      const srcFa = coreComparison.kd.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+      highlightsList.push(`نسبت K/D در ${srcFa} بالاتر است (${coreComparison.kd.group_5v5} در لابی ۵v۵ vs ${coreComparison.kd.personal_steam} در استیم شخصی).`);
+    }
   }
   if (coreComparison.adr_avg.status === 'available' && coreComparison.adr_avg.stronger_source && coreComparison.adr_avg.stronger_source !== 'even') {
-    const srcFa = coreComparison.adr_avg.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
-    highlightsFa.push(`میانگین ADR در ${srcFa} بیشتر است (${coreComparison.adr_avg.group_5v5} در برابر ${coreComparison.adr_avg.personal_steam}).`);
+    if (isEn) {
+      const srcLabel = coreComparison.adr_avg.stronger_source === 'personal' ? 'Personal Steam' : '5v5 Lobby';
+      highlightsList.push(`Average ADR is higher in ${srcLabel} (${coreComparison.adr_avg.group_5v5} vs ${coreComparison.adr_avg.personal_steam}).`);
+    } else {
+      const srcFa = coreComparison.adr_avg.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+      highlightsList.push(`میانگین ADR در ${srcFa} بیشتر است (${coreComparison.adr_avg.group_5v5} در برابر ${coreComparison.adr_avg.personal_steam}).`);
+    }
   }
   if (coreComparison.win_rate_pct.status === 'available' && coreComparison.win_rate_pct.stronger_source && coreComparison.win_rate_pct.stronger_source !== 'even') {
-    const srcFa = coreComparison.win_rate_pct.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
-    highlightsFa.push(`نرخ برد در ${srcFa} بالاتر است (${coreComparison.win_rate_pct.group_5v5}% در ${gGames} بازی گروهی vs ${coreComparison.win_rate_pct.personal_steam}% در ${pGames} بازی شخصی).`);
+    if (isEn) {
+      const srcLabel = coreComparison.win_rate_pct.stronger_source === 'personal' ? 'Personal Steam' : '5v5 Lobby';
+      highlightsList.push(`Win rate is higher in ${srcLabel} (${coreComparison.win_rate_pct.group_5v5}% in ${gGames} group matches vs ${coreComparison.win_rate_pct.personal_steam}% in ${pGames} personal matches).`);
+    } else {
+      const srcFa = coreComparison.win_rate_pct.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+      highlightsList.push(`نرخ برد در ${srcFa} بالاتر است (${coreComparison.win_rate_pct.group_5v5}% در ${gGames} بازی گروهی vs ${coreComparison.win_rate_pct.personal_steam}% در ${pGames} بازی شخصی).`);
+    }
   }
   if (sharedMapsComparison.length > 0) {
     const topShared = sharedMapsComparison[0];
     if (topShared.stronger_source && topShared.stronger_source !== 'even') {
-      const srcFa = topShared.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
-      highlightsFa.push(`در مپ مشترک ${topShared.map_name} عملکرد در ${srcFa} قوی‌تر بوده است (K/D: ${topShared.group_5v5.kd ?? '—'} vs ${topShared.personal_steam.kd ?? '—'}).`);
+      if (isEn) {
+        const srcLabel = topShared.stronger_source === 'personal' ? 'Personal Steam' : '5v5 Lobby';
+        highlightsList.push(`On shared map ${topShared.map_name}, performance was stronger in ${srcLabel} (K/D: ${topShared.group_5v5.kd ?? '—'} vs ${topShared.personal_steam.kd ?? '—'}).`);
+      } else {
+        const srcFa = topShared.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+        highlightsList.push(`در مپ مشترک ${topShared.map_name} عملکرد در ${srcFa} قوی‌تر بوده است (K/D: ${topShared.group_5v5.kd ?? '—'} vs ${topShared.personal_steam.kd ?? '—'}).`);
+      }
     }
   }
 
@@ -8834,7 +9418,8 @@ function compareGroupVsPersonalProfiles(groupInput = null, personalInput = null)
     personal_only_maps: personalOnlyMaps.slice(0, 6),
     demo_comparison: demoComparison,
     momentum_comparison: momentumComparison,
-    highlights_fa: highlightsFa.slice(0, 4),
+    highlights: highlightsList.slice(0, 4),
+    highlights_fa: highlightsList.slice(0, 4),
   };
 }
 
@@ -8859,7 +9444,8 @@ function buildPersonalDemoArchivesList(personalMatches = []) {
     }));
 }
 
-function computePersonalTacticalProfile(player, personalMatches = [], mapFilterName = '') {
+function computePersonalTacticalProfile(player, personalMatches = [], mapFilterName = '', locale = 'fa') {
+  const normLocale = normalizeServerLocale(locale) || 'fa';
   const mapNorm = normMatchToken(mapFilterName);
   const scoped = (Array.isArray(personalMatches) ? personalMatches : []).filter((m) => {
     if (!mapNorm) return true;
@@ -8944,7 +9530,9 @@ function computePersonalTacticalProfile(player, personalMatches = [], mapFilterN
       id: String(player.id),
       name: clean(player.name, 60),
     },
-    scopeLabel: mapFilterName ? `بازی‌های شخصی استیم · مپ: ${mapFilterName}` : 'بازی‌های شخصی استیم (CS2 Data)',
+    scopeLabel: mapFilterName
+      ? tServer(normLocale, 'personalScopeMap', { map: mapFilterName })
+      : tServer(normLocale, 'personalScopeAll'),
     statsSummary: {
       games,
       wins,
@@ -8992,7 +9580,7 @@ function computePersonalTacticalProfile(player, personalMatches = [], mapFilterN
         ef: g.ef,
         ud: g.ud,
       })),
-      { sourceLabel: 'personal', windowSize: 5, minPerWindow: 3 },
+      { sourceLabel: 'personal', windowSize: 5, minPerWindow: 3, locale: normLocale },
     ),
   };
 }
@@ -9035,7 +9623,7 @@ function resolvePersonalMetricsFromInsights(insights, primaryDoc, player, person
   return null;
 }
 
-async function extractPersonalDemoTacticalSummary(player, personalMatches = [], personalDriveToken = '', requestCacheMap = null) {
+async function extractPersonalDemoTacticalSummary(player, personalMatches = [], personalDriveToken = '', requestCacheMap = null, locale = 'fa') {
   if (!personalDriveToken || !Array.isArray(personalMatches) || !personalMatches.length) return null;
   const matchingDemos = personalMatches
     .filter((m) => m?.demoArchive && isValidDriveFileId(m.demoArchive.overviewFileId))
@@ -9068,7 +9656,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
       primaryDoc = await downloadPersonalDriveJsonFile(personalDriveToken, arch.overviewFileId, requestCacheMap);
     } catch (dlErr) {
       if (dlErr?.status === 401 || dlErr?.status === 403) {
-        qualityAlerts.push('توکن گوگل درایو شخصی منقضی شده بود؛ تحلیل بر اساس آمار فهرست matches-index انجام شد.');
+        qualityAlerts.push(tServer(locale, 'personalDriveTokenExpiredNote'));
         break;
       }
       continue;
@@ -9089,7 +9677,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
       }
     }
 
-    const insights = computeDossierCoachingInsights(primaryDoc, [player], [], '', secondaryDoc, reportDoc);
+    const insights = computeDossierCoachingInsights(primaryDoc, [player], [], '', secondaryDoc, reportDoc, locale);
     const pm = resolvePersonalMetricsFromInsights(insights, primaryDoc, player, pmMatch, reportDoc);
     if (!pm) continue;
 
@@ -9713,6 +10301,17 @@ async function ensureTabsAndSetup(token) {
       }
     );
   }
+  const linkCols = ['linkedEmail', 'linkedAt', 'inviteTokenHash', 'inviteExpiresAt'];
+  if (accHeader.length && linkCols.some((c) => !accHeader.includes(c))) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('PlayerAccounts!F1:I1')}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [linkCols] }),
+      }
+    );
+  }
 
   const now = new Date().toISOString();
   const teamRows = parseSheetRows(tabValues.Teams);
@@ -9937,6 +10536,10 @@ function resolveAccountMutation({ targetPlayerId, existingAccount, usernameInput
       passwordHash,
       updatedAt: new Date().toISOString(),
       mustChangePassword,
+      linkedEmail: normalizeLinkedEmail(existingAccount?.linkedEmail || ''),
+      linkedAt: normalizeLinkedEmail(existingAccount?.linkedEmail || '') ? String(existingAccount?.linkedAt || '') : '',
+      inviteTokenHash: String(existingAccount?.inviteTokenHash || ''),
+      inviteExpiresAt: String(existingAccount?.inviteExpiresAt || ''),
     },
   };
 }
@@ -9948,7 +10551,7 @@ async function savePlayerToSheet(token, item) {
 
   const batch = await sheetsFetch(
     token,
-    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:E')}`
+    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:I')}`
   );
   const rows = batch.valueRanges?.[0]?.values || [];
   const rawAccRows = batch.valueRanges?.[1]?.values || [];
@@ -9956,6 +10559,9 @@ async function savePlayerToSheet(token, item) {
   const now = new Date().toISOString();
 
   let targetPlayerId = item.id ? clean(item.id, 80) : '';
+  if (isSyntheticPublicUserId(targetPlayerId)) {
+    throw createError('شناسهٔ کاربر عمومی نمی‌تواند به فهرست بازیکنان لابی اضافه شود.', 400);
+  }
   let foundRowIndex = -1;
   if (targetPlayerId) {
     for (let i = 1; i < rows.length; i++) {
@@ -10067,22 +10673,42 @@ async function applyPlayerAccountSheetMutation(token, rawAccRows, targetPlayerId
       const rowNum = accRowIndex + 1;
       await sheetsFetch(
         token,
-        `/values/${encodeURIComponent(`PlayerAccounts!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`,
+        `/values/${encodeURIComponent(`PlayerAccounts!A${rowNum}:I${rowNum}`)}?valueInputOption=RAW`,
         {
           method: 'PUT',
           body: JSON.stringify({
-            values: [[r.playerId, r.username, r.passwordHash, r.updatedAt, r.mustChangePassword || 'false']],
+            values: [[
+              r.playerId,
+              r.username,
+              r.passwordHash,
+              r.updatedAt,
+              r.mustChangePassword || 'false',
+              normalizeLinkedEmail(r.linkedEmail || ''),
+              r.linkedAt || '',
+              r.inviteTokenHash || '',
+              r.inviteExpiresAt || '',
+            ]],
           }),
         }
       );
     } else {
       await sheetsFetch(
         token,
-        `/values/${encodeURIComponent('PlayerAccounts!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        `/values/${encodeURIComponent('PlayerAccounts!A:I')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
         {
           method: 'POST',
           body: JSON.stringify({
-            values: [[r.playerId, r.username, r.passwordHash, r.updatedAt, r.mustChangePassword || 'false']],
+            values: [[
+              r.playerId,
+              r.username,
+              r.passwordHash,
+              r.updatedAt,
+              r.mustChangePassword || 'false',
+              normalizeLinkedEmail(r.linkedEmail || ''),
+              r.linkedAt || '',
+              r.inviteTokenHash || '',
+              r.inviteExpiresAt || '',
+            ]],
           }),
         }
       );
@@ -10092,11 +10718,11 @@ async function applyPlayerAccountSheetMutation(token, rawAccRows, targetPlayerId
 
 async function savePlayerAccountToSheet(token, item) {
   const targetPlayerId = clean(item?.playerId, 80);
-  if (!targetPlayerId) throw createError('بازیکن را انتخاب کنید.', 400);
+  if (!targetPlayerId || isSyntheticPublicUserId(targetPlayerId)) throw createError('بازیکن را انتخاب کنید.', 400);
 
   const batch = await sheetsFetch(
     token,
-    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:E')}`
+    `/values:batchGet?ranges=${encodeURIComponent('Players!A:E')}&ranges=${encodeURIComponent('PlayerAccounts!A:I')}`
   );
   const playerRows = batch.valueRanges?.[0]?.values || [];
   const rawAccRows = batch.valueRanges?.[1]?.values || [];
@@ -10828,6 +11454,7 @@ const memoryStore = {
   medals: [],
   demoArchives: [],
   localDemoFiles: new Map(),
+  publicUserGoals: new Map(),
   lobby: createInitialLobby(),
 };
 
@@ -10901,6 +11528,9 @@ function savePlayerInMemory(item) {
   const teamId = clean(item.teamId, 80);
   if (!name) throw createError('نام بازیکن را وارد کنید.', 400);
 
+  if (isSyntheticPublicUserId(item?.id)) {
+    throw createError('شناسهٔ کاربر عمومی نمی‌تواند به فهرست بازیکنان لابی اضافه شود.', 400);
+  }
   const existing = item.id ? memoryStore.players.find((p) => String(p.id) === String(item.id)) : null;
   const targetPlayerId = existing ? String(existing.id) : uid();
   const existingAcc = memoryStore.playerAccounts.find((a) => String(a.playerId) === targetPlayerId) || null;
@@ -10953,7 +11583,7 @@ function savePlayerInMemory(item) {
 
 function savePlayerAccountInMemory(item) {
   const targetPlayerId = clean(item?.playerId, 80);
-  if (!targetPlayerId) throw createError('بازیکن را انتخاب کنید.', 400);
+  if (!targetPlayerId || isSyntheticPublicUserId(targetPlayerId)) throw createError('بازیکن را انتخاب کنید.', 400);
   const existingPlayer = memoryStore.players.find((p) => String(p.id) === targetPlayerId);
   if (!existingPlayer) throw createError('بازیکن مورد نظر یافت نشد.', 404);
 
@@ -11080,7 +11710,7 @@ app.get('/sw.js', (req, res) => {
   res.type('application/javascript');
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
-app.get('/privacy', (req, res) => {
+app.get(['/privacy', '/privacy-policy'], (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'privacy.html'));
 });
@@ -11090,32 +11720,209 @@ app.get('/about', (req, res) => {
 });
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.get(['/', '/Index.html', '/index.html'], (req, res) => {
+app.get(['/', '/Index.html', '/index.html', '/admin', '/sample'], (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'Index.html'));
 });
 
+let _cachedSampleMatchRaw = null;
+function loadSampleMatchPayload(locale = 'fa') {
+  const samplePath = path.join(__dirname, 'public', 'sample', 'mirage-sample.json');
+  if (!_cachedSampleMatchRaw) {
+    _cachedSampleMatchRaw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+  }
+  const loc = locale === 'en' ? 'en' : 'fa';
+  const coachPack = _cachedSampleMatchRaw.aiCoachPreview?.[loc] || _cachedSampleMatchRaw.aiCoachPreview?.fa || null;
+  return {
+    ..._cachedSampleMatchRaw,
+    locale: loc,
+    geminiCallsUsed: 0,
+    coach: coachPack,
+  };
+}
+
+app.get('/api/sample-match', (req, res) => {
+  try {
+    const queryLang = req.query?.locale || req.query?.lang;
+    const loc = resolveRequestLocale(req, queryLang);
+    const payload = loadSampleMatchPayload(loc);
+    res.set('Cache-Control', 'public, max-age=300');
+    res.set('X-CS2-Sample-Mode', 'static-zero-ai');
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: 'Sample match data is unavailable.', code: 'sample_unavailable' });
+  }
+});
+
 app.get('/api/firebase-config', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const personalDriveOAuthClientId = String(process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || '')
+  const cfg = loadPublicFirebaseConfig();
+  const personalDriveOAuthClientId = String(
+    process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || cfg?.oAuthClientId || ''
+  )
     .trim()
     .replace(/^https?:\/\//i, '')
     .replace(/\/+$/, '');
+  res.json({
+    ...cfg,
+    personalDriveOAuthClientId,
+    driveAuthRequired: false,
+    personalDriveEnabled: Boolean(personalDriveOAuthClientId),
+  });
+});
+
+const ALLOWED_CALIB_RANK_SYSTEMS = new Set(['premier', 'faceit', 'unranked']);
+const ALLOWED_CALIB_RANK_TIERS = new Set(['tier_1', 'tier_2', 'tier_3', 'tier_4', 'tier_5', 'tier_6', 'tier_7', 'unranked']);
+const ALLOWED_CALIB_ROLES = new Set(['entry', 'awper', 'support', 'lurker', 'igl', 'flex']);
+const ALLOWED_CALIB_MAPS = new Set(['mirage', 'inferno', 'dust2', 'nuke', 'ancient', 'anubis', 'overpass', 'train', 'vertigo']);
+const CALIB_RANK_TIER_LABELS = Object.freeze({
+  tier_1: { fa: 'Premier <5k / FACEIT 1–2', en: 'Premier <5k / FACEIT 1–2' },
+  tier_2: { fa: 'Premier 5k–10k / FACEIT 3–4', en: 'Premier 5k–10k / FACEIT 3–4' },
+  tier_3: { fa: 'Premier 10k–15k / FACEIT 5–6', en: 'Premier 10k–15k / FACEIT 5–6' },
+  tier_4: { fa: 'Premier 15k–20k / FACEIT 7–8', en: 'Premier 15k–20k / FACEIT 7–8' },
+  tier_5: { fa: 'Premier 20k–25k / FACEIT 9', en: 'Premier 20k–25k / FACEIT 9' },
+  tier_6: { fa: 'Premier 25k–30k / FACEIT 10', en: 'Premier 25k–30k / FACEIT 10' },
+  tier_7: { fa: 'Premier 30k+ / FACEIT 2500+', en: 'Premier 30k+ / FACEIT 2500+' },
+  unranked: { fa: 'بدون رنک (معیار پایهٔ میانه)', en: 'Unranked (mid-tier baseline)' },
+});
+
+function sanitizePlayerCalibrationContext(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawSys = clean(raw.rankSystem, 16).toLowerCase();
+  const rankSystem = ALLOWED_CALIB_RANK_SYSTEMS.has(rawSys) ? rawSys : 'unranked';
+  const rawLabel = clean(raw.rankLabel, 32).replace(/[^a-zA-Z0-9_-]/g, '');
+  const rawTier = clean(raw.rankTierId, 16).toLowerCase();
+  const rankTierId = ALLOWED_CALIB_RANK_TIERS.has(rawTier) ? rawTier : 'unranked';
+  const rawRole = clean(raw.mainRole, 16).toLowerCase();
+  const mainRole = ALLOWED_CALIB_ROLES.has(rawRole) ? rawRole : 'flex';
+  const preferredMaps = Array.isArray(raw.preferredMaps)
+    ? [...new Set(raw.preferredMaps.map((m) => clean(m, 24).toLowerCase()).filter((m) => ALLOWED_CALIB_MAPS.has(m)))].slice(0, 9)
+    : [];
+  const steamLinked = Boolean(raw.steamLinked);
+  const onboardingCompleted = Boolean(raw.onboardingCompleted);
+  if (!onboardingCompleted && rankSystem === 'unranked' && mainRole === 'flex' && preferredMaps.length === 0 && !steamLinked) {
+    return null;
+  }
+  return {
+    rankSystem,
+    rankLabel: rawLabel,
+    rankTierId,
+    mainRole,
+    preferredMaps,
+    steamLinked,
+    onboardingCompleted,
+  };
+}
+
+function buildCalibrationPromptLine(calibration, locale = 'fa') {
+  if (!calibration) return '';
+  const tierMeta = CALIB_RANK_TIER_LABELS[calibration.rankTierId] || CALIB_RANK_TIER_LABELS.unranked;
+  const mapsText = calibration.preferredMaps.length ? calibration.preferredMaps.join(', ') : (locale === 'fa' ? 'تنظیم‌نشده' : 'not specified');
+  const rankText = calibration.rankSystem === 'unranked'
+    ? tierMeta[locale === 'fa' ? 'fa' : 'en']
+    : `${calibration.rankSystem.toUpperCase()}${calibration.rankLabel ? ` (${calibration.rankLabel})` : ''} [${tierMeta[locale === 'fa' ? 'fa' : 'en']}]`;
+  if (locale === 'fa') {
+    return `کالیبراسیون پروفایل بازیکن (از آنبوردینگ): رنک=${rankText} | نقش اصلی=${calibration.mainRole} | مپ‌های محبوب=${mapsText}. بازخورد، انتظارات آماری نقش (مثلاً AWPer در برابر Support/Entry)، پیشنهاد مپ‌پول و تمرین‌ها را متناسب با همین سطح رنک، نقش و مپ‌ها شخصی‌سازی کنید (بدون ساختن عدد یا ادعای مقایسهٔ آماری تأییدنشده).`;
+  }
+  return `Player Onboarding Calibration: rank=${rankText} | mainRole=${calibration.mainRole} | preferredMaps=${mapsText}. Tailor tactical framing, role expectations (e.g., AWPer vs Support/Entry), map-pool recommendations, and drills to this exact rank tier, role, and map pool (without inventing unrecorded numeric benchmarks).`;
+}
+
+function parseSteamProfileInput(rawInput) {
+  const txt = String(rawInput || '').trim();
+  if (!txt || txt.length > 260) return { kind: 'invalid' };
+  if (/^7656119[0-9]{10}$/.test(txt)) {
+    return { kind: 'steamId64', steamId64: txt };
+  }
+  const profileMatch = txt.match(/^(?:https?:\/\/)?(?:www\.)?steamcommunity\.com\/profiles\/(7656119[0-9]{10})(?:\/.*|\?.*)?$/i);
+  if (profileMatch) {
+    return { kind: 'steamId64', steamId64: profileMatch[1] };
+  }
+  const vanityMatch = txt.match(/^(?:https?:\/\/)?(?:www\.)?steamcommunity\.com\/id\/([a-zA-Z0-9_-]{2,64})(?:\/.*|\?.*)?$/i);
+  if (vanityMatch) {
+    return { kind: 'vanity', vanity: vanityMatch[1] };
+  }
+  return { kind: 'invalid' };
+}
+
+const steamResolveRateMap = new Map();
+function checkSteamResolveRateLimit(req, locale = 'fa') {
+  const key = String(req.ip || req.socket?.remoteAddress || 'anon');
+  const now = Date.now();
+  const winMs = 60_000;
+  const maxReqs = 12;
+  const list = (steamResolveRateMap.get(key) || []).filter((ts) => now - ts < winMs);
+  if (list.length >= maxReqs) {
+    throw createError(locale === 'fa' ? 'تعداد درخواست بررسی لینک استیم بیش از حد مجاز است؛ کمی صبر کنید.' : 'Too many Steam profile lookup requests. Please wait a moment.', 429);
+  }
+  list.push(now);
+  steamResolveRateMap.set(key, list);
+}
+
+app.get('/api/steam/resolve', async (req, res, next) => {
   try {
-    const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
-    const cfg = JSON.parse(raw);
-    res.json({
-      ...cfg,
-      personalDriveOAuthClientId,
-      driveAuthRequired: false,
-      personalDriveEnabled: Boolean(personalDriveOAuthClientId),
+    const locale = resolveRequestLocale(req);
+    await requirePlayerAuth(req);
+    checkSteamResolveRateLimit(req, locale);
+    const parsed = parseSteamProfileInput(req.query?.input);
+    if (parsed.kind === 'invalid') {
+      return res.status(400).json({
+        ok: false,
+        error: locale === 'fa'
+          ? 'فرمت معتبر نیست. عدد ۱۷ رقمی (7656119...) یا لینک steamcommunity.com وارد کنید.'
+          : 'Invalid format. Enter a 17-digit SteamID64 (7656119...) or a steamcommunity.com URL.',
+      });
+    }
+    if (parsed.kind === 'steamId64') {
+      return res.json({ ok: true, steamId64: parsed.steamId64, source: 'direct' });
+    }
+    // Strict allowlisted vanity slug lookup over HTTPS with no redirects and bounded size
+    const safeSlug = encodeURIComponent(parsed.vanity);
+    const lookupUrl = `https://steamcommunity.com/id/${safeSlug}/?xml=1`;
+    let xml = '';
+    try {
+      const upstream = await fetch(lookupUrl, {
+        method: 'GET',
+        redirect: 'error',
+        headers: { 'Accept': 'application/xml, text/xml;q=0.9' },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (upstream.ok) {
+        const reader = upstream.body?.getReader?.();
+        if (reader) {
+          const chunks = [];
+          let total = 0;
+          const cap = 64 * 1024;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > cap) {
+              await reader.cancel().catch(() => {});
+              break;
+            }
+            chunks.push(Buffer.from(value));
+          }
+          xml = Buffer.concat(chunks).toString('utf8');
+        } else {
+          xml = (await upstream.text()).slice(0, 64 * 1024);
+        }
+      }
+    } catch {
+      xml = '';
+    }
+    const idMatch = xml.match(/<steamID64>\s*(7656119[0-9]{10})\s*<\/steamID64>/i);
+    if (idMatch) {
+      return res.json({ ok: true, steamId64: idMatch[1], source: 'vanity' });
+    }
+    return res.status(404).json({
+      ok: false,
+      code: 'vanity_not_resolved',
+      error: locale === 'fa'
+        ? 'تبدیل خودکار لینک سفارشی استیم انجام نشد. لطفاً عدد ۱۷ رقمی SteamID64 را مستقیم وارد کنید.'
+        : 'Could not auto-resolve that custom Steam link. Please paste the 17-digit SteamID64 directly.',
     });
-  } catch {
-    res.json({
-      personalDriveOAuthClientId,
-      driveAuthRequired: false,
-      personalDriveEnabled: Boolean(personalDriveOAuthClientId),
-    });
+  } catch (err) {
+    next(err);
   }
 });
 
@@ -11136,15 +11943,16 @@ app.get('/api/data', async (req, res, next) => {
 
 app.get('/api/matches/:matchId/recap', async (req, res, next) => {
   try {
+    const locale = resolveRequestLocale(req);
     const matchId = clean(req.params.matchId, 120);
-    if (!matchId) throw createError('شناسهٔ مسابقه نامعتبر است.', 400);
+    if (!matchId) throw createError(tServer(locale, 'invalidMatchId'), 400);
 
     const token = await getServiceAccessToken();
     const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
     if (token) setAppDataSnapshot(data);
 
     const match = (data.matches || []).find((m) => String(m.id) === String(matchId));
-    if (!match) throw createError('مسابقه مورد نظر یافت نشد.', 404);
+    if (!match) throw createError(tServer(locale, 'matchNotFound'), 404);
 
     let hasDemo = false;
     let demoReliable = false;
@@ -11162,21 +11970,27 @@ app.get('/api/matches/:matchId/recap', async (req, res, next) => {
           ]);
           if (primaryDoc) {
             hasDemo = true;
-            const insights = computeDossierCoachingInsights(primaryDoc, data.players || [], data.matches || [], '', null, reportDoc);
+            const insights = computeDossierCoachingInsights(primaryDoc, data.players || [], data.matches || [], '', null, reportDoc, locale);
             demoReliable = insights?.round_derived_metrics_reliable === true || insights?.quality_status === 'valid';
             if (Array.isArray(insights?.turning_points) && insights.turning_points.length) {
               turningPoints = [...insights.turning_points]
                 .sort((a, b) => (num(b.swing_score) - num(a.swing_score)) || (num(a.round_number) - num(b.round_number)))
                 .slice(0, 3)
-                .map((tp) => ({
-                  roundNumber: num(tp.round_number),
-                  winnerTeamId: tp.winner_team_id || null,
-                  winnerTeamName: clean(tp.winner_team_name || '', 60),
-                  winnerSide: tp.winner_side || null,
-                  reason: clean(tp.reason || 'راند چرخشی', 180),
-                  swingScore: numOrNull(tp.swing_score),
-                  callout: tp.bomb_plant_callout ? clean(tp.bomb_plant_callout, 80) : null,
-                }));
+                .map((tp) => {
+                  const rawTpReason = String(tp.reason || '').trim();
+                  const resolvedReason = (!rawTpReason || rawTpReason === 'راند چرخشی' || rawTpReason === 'Turning point round')
+                    ? tServer(locale, 'turningPointFallback')
+                    : rawTpReason;
+                  return {
+                    roundNumber: num(tp.round_number),
+                    winnerTeamId: tp.winner_team_id || null,
+                    winnerTeamName: clean(tp.winner_team_name || '', 60),
+                    winnerSide: tp.winner_side || null,
+                    reason: clean(resolvedReason, 180),
+                    swingScore: numOrNull(tp.swing_score),
+                    callout: tp.bomb_plant_callout ? clean(tp.bomb_plant_callout, 80) : null,
+                  };
+                });
             }
             if (Array.isArray(insights?.teams_tactical_report)) {
               teamTactics = insights.teams_tactical_report.slice(0, 2).map((t) => ({
@@ -11198,6 +12012,7 @@ app.get('/api/matches/:matchId/recap', async (req, res, next) => {
 
     res.json({
       ok: true,
+      locale,
       matchId: String(match.id),
       hasDemo,
       demoReliable,
@@ -11211,6 +12026,7 @@ app.get('/api/matches/:matchId/recap', async (req, res, next) => {
 
 app.post('/api/draft/map-advice', async (req, res, next) => {
   try {
+    const locale = resolveRequestLocale(req);
     const body = req.body || {};
     const mode = body.mode === 'bo3' ? 'bo3' : 'bo5';
     const rawAssign = body.teamAssignment && typeof body.teamAssignment === 'object' ? body.teamAssignment : null;
@@ -11227,6 +12043,7 @@ app.post('/api/draft/map-advice', async (req, res, next) => {
 
     const analysis = computeLobbyTacticalAnalysis(data, {
       lobbyState: teamAssignment ? { teamAssignment } : (data.lobbyState || {}),
+      locale,
     });
 
     const filterForMode = (list) => (Array.isArray(list) ? list : [])
@@ -11241,6 +12058,7 @@ app.post('/api/draft/map-advice', async (req, res, next) => {
 
     res.json({
       ok: true,
+      locale,
       mode,
       status: analysis?.status || 'insufficient_data',
       rosterSource: analysis?.roster_source || 'default',
@@ -11257,14 +12075,15 @@ app.post('/api/draft/map-advice', async (req, res, next) => {
 });
 
 app.post('/api/verify', (req, res) => {
-  requireAdmin(req.body?.pin);
+  requireAdmin(req.body?.pin, resolveRequestLocale(req));
   res.json(true);
 });
 
 app.post('/api/save', async (req, res, next) => {
   try {
+    const locale = resolveRequestLocale(req);
     const payload = req.body || {};
-    requireAdmin(payload.pin);
+    requireAdmin(payload.pin, locale);
     const type = payload.type;
     const item = payload.item || {};
     if (!['players', 'playerAccount', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
@@ -11317,6 +12136,7 @@ app.post('/api/save', async (req, res, next) => {
           hasDemoJob,
           matchInput: item,
           preparedDemo: savedInfo?.preparedDemo || null,
+          locale,
         }).catch(() => {});
       }
       invalidateAiCache();
@@ -11365,6 +12185,7 @@ app.post('/api/save', async (req, res, next) => {
           hasDemoJob,
           matchInput: item,
           preparedDemo,
+          locale,
         }).catch(() => {});
       }
       invalidateAiCache();
@@ -11378,7 +12199,7 @@ app.post('/api/save', async (req, res, next) => {
 app.post('/api/delete', async (req, res, next) => {
   try {
     const payload = req.body || {};
-    requireAdmin(payload.pin);
+    requireAdmin(payload.pin, resolveRequestLocale(req));
     const key = payload.type;
     if (!['players', 'teams', 'maps', 'matches', 'categories'].includes(key)) {
       throw createError('درخواست نامعتبر است.', 400);
@@ -11431,6 +12252,25 @@ app.post('/api/delete', async (req, res, next) => {
 
 app.post('/api/lobby', async (req, res, next) => {
   try {
+    const locale = resolveRequestLocale(req);
+    const hasAdminPin = req.body?.pin !== undefined && req.body?.pin !== null && String(req.body.pin).trim() !== '';
+    if (hasAdminPin) {
+      requireAdmin(req.body.pin, locale);
+    } else {
+      const authHeader = String(req.headers?.authorization || '');
+      const hasToken = authHeader.startsWith('Bearer ') || Boolean(String(parseCookies(req)[PLAYER_COOKIE_NAME] || '').trim());
+      if (hasToken) {
+        let maybeAuth = null;
+        try {
+          maybeAuth = await requirePlayerAuth(req);
+        } catch {
+          maybeAuth = null;
+        }
+        if (maybeAuth && maybeAuth.role === 'public_user') {
+          throw createError(tServer(locale, 'publicLobbyForbidden'), 403);
+        }
+      }
+    }
     const token = await getServiceAccessToken();
     if (token) {
       res.json(await saveLobbyToSheet(token, req.body?.state || {}));
@@ -11452,7 +12292,7 @@ function checkToolsRateLimit(req, ownerKey, kind = 'ocr', maxCount = 15, windowM
   const now = Date.now();
   const prev = (toolsRateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
   if (prev.length >= maxCount) {
-    throw createError('تعداد درخواست‌های پردازش بیش از حد مجاز است؛ لطفاً چند لحظه بعد دوباره تلاش کنید.', 429);
+    throw createError(tServer(resolveRequestLocale(req), 'rateLimitTools'), 429);
   }
   prev.push(now);
   toolsRateBuckets.set(bucketKey, prev);
@@ -11461,7 +12301,7 @@ function checkToolsRateLimit(req, ownerKey, kind = 'ocr', maxCount = 15, windowM
 app.post('/api/parse-scoreboard', async (req, res, next) => {
   try {
     const payload = req.body || {};
-    const auth = await requireAdminOrPlayer(req, payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin, { allowPublicUser: true });
     checkToolsRateLimit(req, auth.ownerKey, 'ocr', 18, 60_000);
 
     const rawImages = Array.isArray(payload.images)
@@ -11500,7 +12340,7 @@ app.post('/api/parse-scoreboard', async (req, res, next) => {
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      throw createError('کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است.', 503);
+      throw createError(tServer(auth.locale || resolveRequestLocale(req), 'geminiKeyMissing'), 503);
     }
 
     const knownPlayers = Array.isArray(payload.knownPlayers)
@@ -11661,7 +12501,7 @@ app.post('/api/demo/upload-init', async (req, res, next) => {
   try {
     await cleanupExpiredDemoJobs();
     const payload = req.body || {};
-    const auth = await requireAdminOrPlayer(req, payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin, { allowPublicUser: true });
     checkToolsRateLimit(req, auth.ownerKey, 'demo_init', 12, 10 * 60_000);
 
     let activeOwnerJobs = 0;
@@ -11747,7 +12587,7 @@ app.post('/api/demo/from-url', async (req, res, next) => {
   try {
     await cleanupExpiredDemoJobs();
     const payload = req.body || {};
-    const auth = await requireAdminOrPlayer(req, payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin, { allowPublicUser: true });
     await validateDemoDownloadUrl(payload.url, { skipDnsLookup: true });
     checkToolsRateLimit(req, auth.ownerKey, 'demo_url', 12, 10 * 60_000);
 
@@ -11828,7 +12668,7 @@ app.post(
   express.raw({ type: 'application/octet-stream', limit: '6mb' }),
   async (req, res, next) => {
     try {
-      const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+      const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin'], { allowPublicUser: true });
       const jobId = validateDemoJobId(req.headers['x-demo-job-id']);
       const chunkIndex = Number(req.headers['x-chunk-index']);
       const job = await getOrRestoreDemoJob(jobId);
@@ -11896,7 +12736,7 @@ app.post(
 app.post('/api/demo/extract', async (req, res, next) => {
   try {
     const payload = req.body || {};
-    const auth = await requireAdminOrPlayer(req, payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin, { allowPublicUser: true });
     const jobId = validateDemoJobId(payload.jobId);
     const job = await getOrRestoreDemoJob(jobId);
     if (!job) {
@@ -11936,7 +12776,7 @@ app.post('/api/demo/extract', async (req, res, next) => {
 
 app.get('/api/demo/status/:jobId', async (req, res, next) => {
   try {
-    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin'], { allowPublicUser: true });
     const jobId = validateDemoJobId(req.params.jobId);
     const job = await getOrRestoreDemoJob(jobId);
     if (!job) {
@@ -11964,7 +12804,7 @@ app.get('/api/demo/status/:jobId', async (req, res, next) => {
 
 app.get('/api/demo/files/:jobId', async (req, res, next) => {
   try {
-    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin'], { allowPublicUser: true });
     const jobId = validateDemoJobId(req.params.jobId);
     const job = await getOrRestoreDemoJob(jobId);
     if (!job) {
@@ -12020,7 +12860,7 @@ app.get('/api/demo/files/:jobId', async (req, res, next) => {
 
 app.get('/api/demo/files/:jobId/:kind', async (req, res, next) => {
   try {
-    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin'], { allowPublicUser: true });
     const jobId = validateDemoJobId(req.params.jobId);
     const kind = String(req.params.kind || '').trim();
     if (!['primary', 'secondary', 'report'].includes(kind)) {
@@ -12290,7 +13130,7 @@ async function streamLocalFileToDrive(driveToken, { filePath, fileName, parentId
 
 app.post('/api/demo/upload-to-drive', async (req, res, next) => {
   try {
-    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin'], { allowPublicUser: true });
     const driveToken = String(req.headers['x-drive-access-token'] || '').trim();
     if (!driveToken || !/^\S{20,4096}$/.test(driveToken)) {
       const err = createError('توکن دسترسی گوگل درایو نامعتبر یا ارسال نشده است.', 401);
@@ -12431,7 +13271,7 @@ app.post('/api/demo/upload-to-drive', async (req, res, next) => {
 
 app.get('/api/demo/cached', async (req, res, next) => {
   try {
-    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin']);
+    const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin'], { allowPublicUser: true });
     await cleanupExpiredDemoJobs();
     const job = await findLatestReadyDemoJob(auth.ownerKey);
     if (!job) {
@@ -12457,7 +13297,7 @@ app.get('/api/demo/cached', async (req, res, next) => {
 app.post('/api/demo/discard', async (req, res, next) => {
   try {
     const payload = req.body || {};
-    const auth = await requireAdminOrPlayer(req, payload.pin);
+    const auth = await requireAdminOrPlayer(req, payload.pin, { allowPublicUser: true });
     const jobId = validateDemoJobId(payload.jobId);
     const job = await getOrRestoreDemoJob(jobId);
     if (job) {
@@ -12501,21 +13341,21 @@ function invalidateAiCache() {
   invalidateDemoCaches();
 }
 
-function checkAiRateLimit(req) {
+function checkAiRateLimit(req, locale = '') {
   const key = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
   const now = Date.now();
   const prev = (aiRateBuckets.get(key) || []).filter((ts) => now - ts < 60_000);
   if (prev.length >= 24) {
-    throw createError('تعداد درخواست‌های تحلیل هوشمند در دقیقه زیاد بوده است؛ چند ثانیه دیگر دوباره تلاش کنید.', 429);
+    throw createError(tServer(locale || resolveRequestLocale(req), 'rateLimitAi'), 429);
   }
   prev.push(now);
   aiRateBuckets.set(key, prev);
 }
 
-function getGeminiClient() {
+function getGeminiClient(locale = 'fa') {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    throw createError('کلید GEMINI_API_KEY در تنظیمات سرور (Settings > Secrets) ثبت نشده است.', 503);
+    throw createError(tServer(locale, 'geminiKeyMissing'), 503);
   }
   return new GoogleGenAI({
     apiKey,
@@ -12536,19 +13376,22 @@ function isRetryableGeminiError(err) {
   );
 }
 
-function mapGeminiError(err) {
+function mapGeminiError(err, locale = 'fa') {
+  const norm = normalizeServerLocale(locale) || 'fa';
   const msg = String(err?.message || '');
   const status = Number(err?.status || err?.code || 0);
+  let outErr;
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
-    return createError('سهمیه موقت هوش مصنوعی پر شده است؛ لطفاً چند لحظه بعد دوباره امتحان کنید.', 429);
+    outErr = createError(tServer(norm, 'geminiQuota'), 429);
+  } else if (status === 503 || /UNAVAILABLE|high demand|overloaded|timed out|timeout/i.test(msg)) {
+    outErr = createError(tServer(norm, 'geminiBusy'), 503);
+  } else if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
+    outErr = createError(tServer(norm, 'geminiAuth'), 403);
+  } else {
+    outErr = createError(tServer(norm, 'geminiGeneric'), status >= 400 && status < 600 ? status : 502);
   }
-  if (status === 503 || /UNAVAILABLE|high demand|overloaded|timed out|timeout/i.test(msg)) {
-    return createError('سرویس هوش مصنوعی موقتاً شلوغ است یا پاسخ با تاخیر مواجه شد؛ چند لحظه بعد دوباره تلاش کنید.', 503);
-  }
-  if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
-    return createError('کلید API هوش مصنوعی معتبر نیست یا دسترسی ندارد؛ تنظیمات Secrets را بررسی کنید.', 403);
-  }
-  return createError('خطا در دریافت پاسخ از سرویس هوش مصنوعی؛ لطفاً دوباره تلاش کنید.', status >= 400 && status < 600 ? status : 502);
+  outErr.isMappedGeminiError = true;
+  return outErr;
 }
 
 function withTimeout(promise, ms, label) {
@@ -12583,9 +13426,10 @@ function matchMatchesScope(match, categoryId, mapId, dataMaps) {
   return true;
 }
 
-function computePlayerTacticalProfile(data, playerId, categoryId = '', mapId = '') {
+function computePlayerTacticalProfile(data, playerId, categoryId = '', mapId = '', locale = 'fa') {
+  const normLocale = normalizeServerLocale(locale) || 'fa';
   const player = (data.players || []).find((p) => String(p.id) === String(playerId));
-  if (!player) throw createError('بازیکن مورد نظر یافت نشد.', 404);
+  if (!player) throw createError(tServer(normLocale, 'playerNotFound'), 404);
 
   const scopedMatches = (data.matches || []).filter((m) => matchMatchesScope(m, categoryId, mapId, data.maps));
   const playerTeam = (data.teams || []).find((t) => String(t.id) === String(player.teamId));
@@ -12666,7 +13510,7 @@ function computePlayerTacticalProfile(data, playerId, categoryId = '', mapId = '
   });
 
   if (!games) {
-    throw createError('برای این بازیکن در فیلتر انتخاب‌شده مسابقه‌ای ثبت نشده است؛ برای تحلیل تاکتیکی حداقل یک بازی لازم است.', 400);
+    throw createError(tServer(normLocale, 'noGroupMatchesInFilter'), 400);
   }
 
   const kd = Math.round((deaths > 0 ? kills / deaths : kills) * 100) / 100;
@@ -12704,15 +13548,17 @@ function computePlayerTacticalProfile(data, playerId, categoryId = '', mapId = '
     : null;
   const mapObj = mapId ? (data.maps || []).find((m) => String(m.id) === String(mapId)) : null;
   const scopeParts = [
-    categoryId === '__none__' ? 'بازی‌های بدون دسته' : (catObj ? `دسته: ${catObj.name}` : 'کل دسته‌ها'),
-    mapObj ? `مپ: ${mapObj.name}` : 'همه مپ‌ها',
+    categoryId === '__none__'
+      ? tServer(normLocale, 'uncategorizedGames')
+      : (catObj ? tServer(normLocale, 'categoryLabel', { name: catObj.name }) : tServer(normLocale, 'allCategories')),
+    mapObj ? tServer(normLocale, 'mapLabel', { name: mapObj.name }) : tServer(normLocale, 'allMaps'),
   ];
 
   return {
     player: {
       id: String(player.id),
       name: clean(player.name, 60),
-      teamName: clean(playerTeam?.name || '', 60) || 'بدون تیم پایه',
+      teamName: clean(playerTeam?.name || '', 60) || tServer(normLocale, 'noBaseTeam'),
     },
     scopeLabel: scopeParts.join(' · '),
     statsSummary: {
@@ -12746,7 +13592,7 @@ function computePlayerTacticalProfile(data, playerId, categoryId = '', mapId = '
         ef: g.ef,
         ud: g.ud,
       })),
-      { sourceLabel: 'group', windowSize: 5, minPerWindow: 3 },
+      { sourceLabel: 'group', windowSize: 5, minPerWindow: 3, locale: normLocale },
     ),
     _allGamesForTrends: recentGames.map((g) => ({
       date: g.date,
@@ -12768,7 +13614,7 @@ async function loadPlayerAccountsForAuth() {
     await ensureTabsAndSetup(token);
     sheetsBootstrapped = true;
   }
-  const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:E')}`);
+  const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:I')}`);
   return parseSheetRows(res.values || []);
 }
 
@@ -12799,15 +13645,28 @@ async function persistPlayerPasswordUpdate({ playerId, currentPassword, newPassw
     passwordHash: nextHash,
     updatedAt: now,
     mustChangePassword: 'false',
+    linkedEmail: normalizeLinkedEmail(matched.linkedEmail || ''),
+    linkedAt: normalizeLinkedEmail(matched.linkedEmail || '') ? String(matched.linkedAt || '') : '',
+    inviteTokenHash: String(matched.inviteTokenHash || ''),
+    inviteExpiresAt: String(matched.inviteExpiresAt || ''),
   };
 
+  await persistPlayerAccountRecord(cleanPid, updatedRecord);
+  return updatedRecord;
+}
+
+async function persistPlayerAccountRecord(playerId, updatedRecord) {
+  const cleanPid = String(playerId || '').trim();
+  if (!cleanPid || isSyntheticPublicUserId(cleanPid)) {
+    throw createError('شناسهٔ بازیکن نامعتبر است.', 400);
+  }
   const token = await getServiceAccessToken();
   if (token) {
     if (!sheetsBootstrapped) {
       await ensureTabsAndSetup(token);
       sheetsBootstrapped = true;
     }
-    const rawRes = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:E')}`);
+    const rawRes = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:I')}`);
     await applyPlayerAccountSheetMutation(token, rawRes.values || [], cleanPid, {
       action: 'upsert',
       record: updatedRecord,
@@ -12820,18 +13679,129 @@ async function persistPlayerPasswordUpdate({ playerId, currentPassword, newPassw
   return updatedRecord;
 }
 
+function buildFirebasePlayerContext(claims, data, accounts) {
+  const uid = String(claims?.uid || '').trim();
+  const email = String(claims?.email || '').trim().toLowerCase();
+  const matchedAccount = (accounts || []).find(
+    (a) => a?.linkedEmail && String(a.linkedEmail).trim().toLowerCase() === email
+  ) || null;
+  const linkedPlayer = matchedAccount
+    ? (data?.players || []).find((p) => String(p.id) === String(matchedAccount.playerId) && p.hasAccount) || null
+    : null;
+  const isLobbyMember = Boolean(linkedPlayer);
+  const role = isLobbyMember ? 'community_member' : 'public_user';
+  const displayName = clean(claims?.displayName || linkedPlayer?.name || email.split('@')[0] || 'CS2 Player', 40) || 'CS2 Player';
+  const avatarUrl = String(claims?.avatarUrl || linkedPlayer?.image || '').trim();
+  const user = {
+    uid,
+    email,
+    emailVerified: true,
+    displayName,
+    avatarUrl,
+  };
+  const player = linkedPlayer
+    ? {
+        id: String(linkedPlayer.id),
+        name: clean(linkedPlayer.name, 60),
+        teamId: String(linkedPlayer.teamId || ''),
+        image: avatarUrl || String(linkedPlayer.image || ''),
+        username: linkedPlayer.username || '',
+        mustChangePassword: false,
+        authType: 'firebase',
+        role,
+        isLobbyMember: true,
+        uid,
+        email,
+      }
+    : {
+        id: `fb_${uid}`,
+        name: displayName,
+        teamId: '',
+        image: avatarUrl,
+        username: '',
+        mustChangePassword: false,
+        authType: 'firebase',
+        role,
+        isLobbyMember: false,
+        uid,
+        email,
+      };
+  return { user, player, role, isLobbyMember, linkedLobbyPlayerId: linkedPlayer ? String(linkedPlayer.id) : '' };
+}
+
 async function requirePlayerAuth(req) {
+  const locale = resolveRequestLocale(req);
   const authHeader = String(req.headers?.authorization || '');
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const cookieToken = !bearer ? String(parseCookies(req)[PLAYER_COOKIE_NAME] || '').trim() : '';
   const rawToken = bearer || cookieToken;
-  const meta = verifyPlayerTokenMeta(rawToken);
-  if (!meta?.playerId) {
-    throw createError('برای دسترسی به این بخش، ابتدا وارد حساب کاربری بازیکن خود شوید.', 401);
+  if (!rawToken) {
+    throw createError(tServer(locale, 'authRequired'), 401);
   }
   const method = String(req?.method || 'GET').toUpperCase();
   if (!bearer && cookieToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     verifyOriginOrAjaxForCookie(req);
+  }
+
+  // Direct Firebase ID token via Authorization: Bearer <jwt>
+  if (bearer && bearer.split('.').length === 3) {
+    const claims = await verifyFirebaseIdToken(bearer, locale);
+    const [data, accounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    const ctx = buildFirebasePlayerContext(claims, data, accounts);
+    return {
+      locale,
+      authType: 'firebase',
+      uid: claims.uid,
+      email: claims.email,
+      role: ctx.role,
+      isLobbyMember: ctx.isLobbyMember,
+      linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
+      user: ctx.user,
+      player: ctx.player,
+      data,
+      mustChangePassword: false,
+      token: bearer,
+      remember: false,
+      exp: Number(claims.exp || 0) * 1000,
+      fromCookie: false,
+    };
+  }
+
+  const meta = verifyPlayerTokenMeta(rawToken);
+  if (!meta) {
+    throw createError(tServer(locale, 'authRequired'), 401);
+  }
+
+  if (meta.authType === 'firebase') {
+    const [data, accounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    const ctx = buildFirebasePlayerContext(meta, data, accounts);
+    return {
+      locale,
+      authType: 'firebase',
+      uid: meta.uid,
+      email: meta.email,
+      role: ctx.role,
+      isLobbyMember: ctx.isLobbyMember,
+      linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
+      user: ctx.user,
+      player: ctx.player,
+      data,
+      mustChangePassword: false,
+      token: rawToken,
+      remember: Boolean(meta.remember),
+      exp: Number(meta.exp || 0),
+      fromCookie: !bearer && Boolean(cookieToken),
+    };
+  }
+
+  if (!meta.playerId) {
+    throw createError(tServer(locale, 'authRequired'), 401);
   }
   const playerId = meta.playerId;
   const [data, accounts] = await Promise.all([
@@ -12840,11 +13810,19 @@ async function requirePlayerAuth(req) {
   ]);
   const player = (data.players || []).find((p) => String(p.id) === String(playerId) && p.hasAccount);
   if (!player) {
-    throw createError('نشست کاربری معتبر نیست یا حساب بازیکن غیرفعال شده است؛ لطفاً دوباره وارد شوید.', 401);
+    throw createError(tServer(locale, 'sessionInvalid'), 401);
   }
   const acc = (accounts || []).find((a) => String(a.playerId) === String(playerId)) || null;
   const mustChangePassword = String(acc?.mustChangePassword || '').toLowerCase() === 'true';
   return {
+    locale,
+    authType: 'lobby',
+    uid: '',
+    email: '',
+    role: 'community_member',
+    isLobbyMember: true,
+    linkedLobbyPlayerId: String(player.id),
+    user: null,
     player,
     data,
     mustChangePassword,
@@ -12855,23 +13833,43 @@ async function requirePlayerAuth(req) {
   };
 }
 
-async function requireAdminOrPlayer(req, explicitPin) {
+async function requireAdminOrPlayer(req, explicitPin, { allowPublicUser = false } = {}) {
+  const locale = resolveRequestLocale(req);
   const hasPin = explicitPin !== undefined && explicitPin !== null && String(explicitPin).trim() !== '';
   if (hasPin) {
-    requireAdmin(explicitPin);
+    requireAdmin(explicitPin, locale);
     return {
+      locale,
       role: 'admin',
+      isLobbyMember: true,
       ownerKey: 'admin',
       player: null,
       mustChangePassword: false,
     };
   }
   const auth = await requirePlayerAuth(req);
+  if (auth.role === 'public_user') {
+    if (!allowPublicUser) {
+      throw createError(tServer(locale, 'publicLobbyForbidden'), 403);
+    }
+    return {
+      locale: auth.locale || locale,
+      role: 'public_user',
+      isLobbyMember: false,
+      ownerKey: `user:${String(auth.uid || auth.player?.id || '')}`,
+      uid: String(auth.uid || ''),
+      player: auth.player,
+      data: auth.data,
+      mustChangePassword: false,
+    };
+  }
   if (auth.mustChangePassword) {
-    throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+    throw createError(tServer(locale, 'mustChangePassword'), 403);
   }
   return {
+    locale: auth.locale || locale,
     role: 'player',
+    isLobbyMember: true,
     ownerKey: `player:${String(auth.player.id)}`,
     player: auth.player,
     data: auth.data,
@@ -12881,6 +13879,9 @@ async function requireAdminOrPlayer(req, explicitPin) {
 
 async function loadPersonalSummaryForPlayer(playerId) {
   const pid = String(playerId || '');
+  if (isSyntheticPublicUserId(pid)) {
+    return { playerId: pid, enabled: false, updatedAt: '', summary: null, isolated: true };
+  }
   const token = await getServiceAccessToken();
   if (token) {
     if (!sheetsBootstrapped) {
@@ -12917,6 +13918,9 @@ async function loadPersonalSummaryForPlayer(playerId) {
 async function savePersonalSummaryForPlayer(playerId, { enabled, summary, clear = false }) {
   const pid = clean(playerId, 80);
   if (!pid) throw createError('شناسه بازیکن الزامی است.', 400);
+  if (isSyntheticPublicUserId(pid)) {
+    throw createError(tServer('fa', 'publicLobbyForbidden'), 403);
+  }
   const now = new Date().toISOString();
   const existing = await loadPersonalSummaryForPlayer(pid);
 
@@ -12988,8 +13992,17 @@ async function savePersonalSummaryForPlayer(playerId, { enabled, summary, clear 
   };
 }
 
-async function loadPlayerGoalForPlayer(playerId) {
+async function loadPlayerGoalForPlayer(playerId, locale = 'fa') {
   const pid = String(playerId || '');
+  if (isSyntheticPublicUserId(pid)) {
+    const rec = memoryStore.publicUserGoals.get(pid);
+    if (!rec) return { playerId: pid, updatedAt: '', goal: null };
+    return {
+      playerId: pid,
+      updatedAt: String(rec.updatedAt || ''),
+      goal: sanitizeNextMatchGoalPayload(rec.goal, pid, locale),
+    };
+  }
   const token = await getServiceAccessToken();
   if (token) {
     if (!sheetsBootstrapped) {
@@ -13006,7 +14019,7 @@ async function loadPlayerGoalForPlayer(playerId) {
     return {
       playerId: pid,
       updatedAt: String(matched.updatedAt || ''),
-      goal: sanitizeNextMatchGoalPayload(rawGoal, pid),
+      goal: sanitizeNextMatchGoalPayload(rawGoal, pid, locale),
     };
   }
   const mem = memoryStore.playerGoals.find((r) => String(r.playerId) === pid);
@@ -13016,29 +14029,42 @@ async function loadPlayerGoalForPlayer(playerId) {
   return {
     playerId: pid,
     updatedAt: String(mem.updatedAt || ''),
-    goal: sanitizeNextMatchGoalPayload(mem.goal, pid),
+    goal: sanitizeNextMatchGoalPayload(mem.goal, pid, locale),
   };
 }
 
-async function savePlayerGoalForPlayer(playerId, goalInput) {
+async function savePlayerGoalForPlayer(playerId, goalInput, locale = 'fa') {
   const pid = clean(playerId, 80);
-  if (!pid) throw createError('شناسه بازیکن الزامی است.', 400);
+  if (!pid) throw createError(tServer(locale, 'playerIdRequired'), 400);
   const now = new Date().toISOString();
   const isDelete = goalInput === null || Boolean(goalInput?.clear);
   let nextGoal = null;
   if (!isDelete) {
-    const existing = await loadPlayerGoalForPlayer(pid);
+    const existing = await loadPlayerGoalForPlayer(pid, locale);
     nextGoal = sanitizeNextMatchGoalPayload(
       {
         ...(goalInput && typeof goalInput === 'object' ? goalInput : {}),
         createdAt: clean(goalInput?.createdAt, 40) || existing.goal?.createdAt || now,
         updatedAt: now,
       },
-      pid
+      pid,
+      locale
     );
     if (!nextGoal) {
-      throw createError('متن هدف بازی بعدی نمی‌تواند خالی باشد.', 400);
+      throw createError(tServer(locale, 'goalTextRequired'), 400);
     }
+  }
+  if (isSyntheticPublicUserId(pid)) {
+    if (nextGoal) {
+      memoryStore.publicUserGoals.set(pid, { playerId: pid, goal: nextGoal, updatedAt: now });
+    } else {
+      memoryStore.publicUserGoals.delete(pid);
+    }
+    return {
+      playerId: pid,
+      updatedAt: now,
+      goal: nextGoal,
+    };
   }
   const goalJson = nextGoal ? JSON.stringify(nextGoal) : '';
 
@@ -13126,7 +14152,7 @@ async function loadAllPlayerGoalsMap() {
   return map;
 }
 
-async function evaluateActiveGoalsForGroupMatch({ matchId, isEdit = false, hasDemoJob = false, matchInput = {}, preparedDemo = null }) {
+async function evaluateActiveGoalsForGroupMatch({ matchId, isEdit = false, hasDemoJob = false, matchInput = {}, preparedDemo = null, locale = 'fa' }) {
   if (!matchId || (isEdit && !hasDemoJob)) return [];
   const playersInMatch = Array.isArray(matchInput?.players) ? matchInput.players : [];
   if (!playersInMatch.length) return [];
@@ -13148,7 +14174,7 @@ async function evaluateActiveGoalsForGroupMatch({ matchId, isEdit = false, hasDe
       const primaryDoc = preparedDemo.dossier;
       const secondaryDoc = preparedDemo.deepObj || safeJson(preparedDemo.rawText, null);
       const reportDoc = preparedDemo.report || null;
-      insights = computeDossierCoachingInsights(primaryDoc, appData.players || [], appData.matches || [], '', secondaryDoc, reportDoc);
+      insights = computeDossierCoachingInsights(primaryDoc, appData.players || [], appData.matches || [], '', secondaryDoc, reportDoc, locale);
     } catch {
       insights = null;
     }
@@ -13183,17 +14209,348 @@ async function evaluateActiveGoalsForGroupMatch({ matchId, isEdit = false, hasDe
       playerStatRow: row,
       playerCoachingMetrics: pm,
       matchSource: 'group',
+      locale,
     });
     if (res.evaluated && res.evaluation) {
       const saved = await savePlayerGoalForPlayer(pid, {
         ...goal,
         evaluation: res.evaluation,
-      });
+      }, locale);
       updated.push({ playerId: pid, goal: saved.goal });
     }
   }
   return updated;
 }
+
+app.post('/api/auth/google', async (req, res, next) => {
+  try {
+    checkAuthRateLimit(req);
+    verifyOriginOrAjaxForCookie(req);
+    const locale = resolveRequestLocale(req);
+    const authHeader = String(req.headers?.authorization || '');
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const idToken = String(req.body?.idToken || bearerToken || '').trim();
+    const remember = req.body?.remember !== undefined ? Boolean(req.body.remember) : true;
+
+    const claims = await verifyFirebaseIdToken(idToken, locale);
+    const [data, accounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    const ctx = buildFirebasePlayerContext(claims, data, accounts);
+    const token = signFirebaseSessionToken(claims, { remember });
+    setPlayerSessionCookie(res, req, token, { remember });
+
+    res.json({
+      ok: true,
+      token,
+      remember,
+      authType: 'firebase',
+      role: ctx.role,
+      isLobbyMember: ctx.isLobbyMember,
+      linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
+      user: ctx.user,
+      player: ctx.player,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- Optional Google Email -> Friend Lobby Membership Linkage (Admin + One-Time Invite Code) ---
+
+app.post('/api/admin/lobby-links/status', async (req, res, next) => {
+  try {
+    checkAuthRateLimit(req);
+    const locale = resolveRequestLocale(req);
+    requireAdmin(req.body?.pin, locale);
+    const [data, accounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    res.json({
+      ok: true,
+      links: buildAdminLobbyLinksView(data.players || [], accounts || []),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/lobby-links/link', async (req, res, next) => {
+  try {
+    checkAuthRateLimit(req);
+    const locale = resolveRequestLocale(req);
+    requireAdmin(req.body?.pin, locale);
+    const targetPlayerId = clean(req.body?.playerId, 80);
+    const rawEmail = String(req.body?.email ?? '').trim();
+    const unlink = rawEmail === '';
+    if (!targetPlayerId || isSyntheticPublicUserId(targetPlayerId)) {
+      throw createError(tServer(locale, 'lobbyLinkPlayerNotFound'), 400);
+    }
+
+    const [data, accounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    const targetPlayer = (data.players || []).find((p) => String(p.id) === targetPlayerId);
+    if (!targetPlayer) {
+      throw createError(tServer(locale, 'lobbyLinkPlayerNotFound'), 404);
+    }
+    const existingAcc = (accounts || []).find((a) => String(a.playerId) === targetPlayerId);
+    if (!existingAcc || !existingAcc.username || !existingAcc.passwordHash) {
+      throw createError(tServer(locale, 'lobbyLinkAccountRequired'), 400);
+    }
+
+    let nextEmail = '';
+    let nextLinkedAt = '';
+    if (!unlink) {
+      nextEmail = normalizeLinkedEmail(rawEmail);
+      if (!nextEmail) {
+        throw createError(tServer(locale, 'lobbyLinkEmailInvalid'), 400);
+      }
+      const conflict = (accounts || []).find(
+        (a) => String(a.playerId) !== targetPlayerId && normalizeLinkedEmail(a.linkedEmail || '') === nextEmail
+      );
+      if (conflict) {
+        throw createError(tServer(locale, 'lobbyLinkEmailTaken'), 400);
+      }
+      nextLinkedAt = new Date().toISOString();
+    }
+
+    const updatedRecord = {
+      playerId: targetPlayerId,
+      username: existingAcc.username,
+      passwordHash: existingAcc.passwordHash,
+      updatedAt: new Date().toISOString(),
+      mustChangePassword: String(existingAcc.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false',
+      linkedEmail: nextEmail,
+      linkedAt: nextLinkedAt,
+      inviteTokenHash: unlink ? String(existingAcc.inviteTokenHash || '') : '',
+      inviteExpiresAt: unlink ? String(existingAcc.inviteExpiresAt || '') : '',
+    };
+    await persistPlayerAccountRecord(targetPlayerId, updatedRecord);
+    invalidateAiCache();
+
+    const [nextData, nextAccounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    res.json({
+      ok: true,
+      playerId: targetPlayerId,
+      linkedEmail: nextEmail,
+      links: buildAdminLobbyLinksView(nextData.players || [], nextAccounts || []),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/lobby-links/invite', async (req, res, next) => {
+  try {
+    checkAuthRateLimit(req);
+    const locale = resolveRequestLocale(req);
+    requireAdmin(req.body?.pin, locale);
+    const targetPlayerId = clean(req.body?.playerId, 80);
+    const revoke = Boolean(req.body?.revoke);
+    const ttlHours = Math.max(1, Math.min(168, Number(req.body?.ttlHours) || 72));
+    if (!targetPlayerId || isSyntheticPublicUserId(targetPlayerId)) {
+      throw createError(tServer(locale, 'lobbyLinkPlayerNotFound'), 400);
+    }
+
+    const [data, accounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    const targetPlayer = (data.players || []).find((p) => String(p.id) === targetPlayerId);
+    if (!targetPlayer) {
+      throw createError(tServer(locale, 'lobbyLinkPlayerNotFound'), 404);
+    }
+    const existingAcc = (accounts || []).find((a) => String(a.playerId) === targetPlayerId);
+    if (!existingAcc || !existingAcc.username || !existingAcc.passwordHash) {
+      throw createError(tServer(locale, 'lobbyLinkAccountRequired'), 400);
+    }
+
+    let inviteCode = '';
+    let inviteTokenHash = '';
+    let inviteExpiresAt = '';
+    if (!revoke) {
+      inviteCode = generateLobbyInviteCode();
+      inviteTokenHash = hashInviteCode(inviteCode);
+      inviteExpiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
+    }
+
+    const updatedRecord = {
+      playerId: targetPlayerId,
+      username: existingAcc.username,
+      passwordHash: existingAcc.passwordHash,
+      updatedAt: new Date().toISOString(),
+      mustChangePassword: String(existingAcc.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false',
+      linkedEmail: normalizeLinkedEmail(existingAcc.linkedEmail || ''),
+      linkedAt: normalizeLinkedEmail(existingAcc.linkedEmail || '') ? String(existingAcc.linkedAt || '') : '',
+      inviteTokenHash,
+      inviteExpiresAt,
+    };
+    await persistPlayerAccountRecord(targetPlayerId, updatedRecord);
+
+    const [nextData, nextAccounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    res.json({
+      ok: true,
+      playerId: targetPlayerId,
+      inviteCode,
+      inviteExpiresAt,
+      links: buildAdminLobbyLinksView(nextData.players || [], nextAccounts || []),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/link-lobby-invite', async (req, res, next) => {
+  try {
+    checkAuthRateLimit(req);
+    const auth = await requirePlayerAuth(req);
+    const locale = auth.locale || resolveRequestLocale(req);
+    if (auth.authType !== 'firebase' || !auth.email) {
+      throw createError(tServer(locale, 'lobbyLinkGoogleOnly'), 403);
+    }
+    const email = normalizeLinkedEmail(auth.email);
+    if (!email) {
+      throw createError(tServer(locale, 'unverifiedGoogleEmail'), 403);
+    }
+    if (auth.isLobbyMember) {
+      throw createError(tServer(locale, 'lobbyLinkAlreadyMember'), 400);
+    }
+    const rawCode = String(req.body?.code || '').trim();
+    const canon = canonicalInviteCode(rawCode);
+    if (!canon || canon.length < 12) {
+      throw createError(tServer(locale, 'lobbyInviteCodeRequired'), 400);
+    }
+    const candidateHash = hashInviteCode(canon);
+    const nowMs = Date.now();
+    const accounts = await loadPlayerAccountsForAuth();
+    const alreadyLinked = (accounts || []).find(
+      (a) => normalizeLinkedEmail(a.linkedEmail || '') === email
+    );
+    if (alreadyLinked) {
+      throw createError(tServer(locale, 'lobbyLinkAlreadyMember'), 400);
+    }
+    let matched = null;
+    for (const acc of (accounts || [])) {
+      if (!acc || isSyntheticPublicUserId(acc.playerId)) continue;
+      if (!isInviteActive(acc, nowMs)) continue;
+      if (safeEqualHexDigest(acc.inviteTokenHash, candidateHash)) {
+        matched = acc;
+        break;
+      }
+    }
+    if (!matched || !matched.username || !matched.passwordHash) {
+      throw createError(tServer(locale, 'lobbyInviteInvalid'), 400);
+    }
+    const nowIso = new Date().toISOString();
+    const updatedRecord = {
+      playerId: String(matched.playerId),
+      username: matched.username,
+      passwordHash: matched.passwordHash,
+      updatedAt: nowIso,
+      mustChangePassword: String(matched.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false',
+      linkedEmail: email,
+      linkedAt: nowIso,
+      inviteTokenHash: '',
+      inviteExpiresAt: '',
+    };
+    await persistPlayerAccountRecord(matched.playerId, updatedRecord);
+    invalidateAiCache();
+
+    const [nextData, nextAccounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    const claims = {
+      uid: auth.uid,
+      email,
+      displayName: auth.user?.displayName || '',
+      avatarUrl: auth.user?.avatarUrl || '',
+    };
+    const ctx = buildFirebasePlayerContext(claims, nextData, nextAccounts);
+    const token = signFirebaseSessionToken(claims, { remember: Boolean(auth.remember) });
+    setPlayerSessionCookie(res, req, token, { remember: Boolean(auth.remember) });
+    res.json({
+      ok: true,
+      token,
+      remember: Boolean(auth.remember),
+      authType: 'firebase',
+      role: ctx.role,
+      isLobbyMember: ctx.isLobbyMember,
+      linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
+      user: ctx.user,
+      player: ctx.player,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/unlink-lobby-google', async (req, res, next) => {
+  try {
+    checkAuthRateLimit(req);
+    const auth = await requirePlayerAuth(req);
+    const locale = auth.locale || resolveRequestLocale(req);
+    if (auth.authType !== 'firebase' || !auth.email) {
+      throw createError(tServer(locale, 'lobbyLinkGoogleOnly'), 403);
+    }
+    const email = normalizeLinkedEmail(auth.email);
+    const accounts = await loadPlayerAccountsForAuth();
+    const matched = (accounts || []).find(
+      (a) => !isSyntheticPublicUserId(a.playerId) && normalizeLinkedEmail(a.linkedEmail || '') === email
+    );
+    if (matched) {
+      const updatedRecord = {
+        playerId: String(matched.playerId),
+        username: matched.username,
+        passwordHash: matched.passwordHash,
+        updatedAt: new Date().toISOString(),
+        mustChangePassword: String(matched.mustChangePassword || '').toLowerCase() === 'true' ? 'true' : 'false',
+        linkedEmail: '',
+        linkedAt: '',
+        inviteTokenHash: String(matched.inviteTokenHash || ''),
+        inviteExpiresAt: String(matched.inviteExpiresAt || ''),
+      };
+      await persistPlayerAccountRecord(matched.playerId, updatedRecord);
+      invalidateAiCache();
+    }
+    const [nextData, nextAccounts] = await Promise.all([
+      loadCurrentAppData(),
+      loadPlayerAccountsForAuth(),
+    ]);
+    const claims = {
+      uid: auth.uid,
+      email,
+      displayName: auth.user?.displayName || '',
+      avatarUrl: auth.user?.avatarUrl || '',
+    };
+    const ctx = buildFirebasePlayerContext(claims, nextData, nextAccounts);
+    const token = signFirebaseSessionToken(claims, { remember: Boolean(auth.remember) });
+    setPlayerSessionCookie(res, req, token, { remember: Boolean(auth.remember) });
+    res.json({
+      ok: true,
+      token,
+      remember: Boolean(auth.remember),
+      authType: 'firebase',
+      role: ctx.role,
+      isLobbyMember: ctx.isLobbyMember,
+      linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
+      user: ctx.user,
+      player: ctx.player,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.post('/api/player/login', async (req, res, next) => {
   try {
@@ -13227,6 +14584,9 @@ app.post('/api/player/login', async (req, res, next) => {
     res.json({
       token,
       remember,
+      authType: 'lobby',
+      role: 'community_member',
+      isLobbyMember: true,
       player: {
         id: String(player.id),
         name: clean(player.name, 60),
@@ -13234,6 +14594,9 @@ app.post('/api/player/login', async (req, res, next) => {
         image: String(player.image || ''),
         username: matched.username,
         mustChangePassword,
+        authType: 'lobby',
+        role: 'community_member',
+        isLobbyMember: true,
       },
     });
   } catch (err) {
@@ -13247,12 +14610,32 @@ app.get('/api/player/me', async (req, res, next) => {
     let activeToken = auth.token;
     const remainingMs = Number(auth.exp || 0) - Date.now();
     if (auth.remember && remainingMs < PLAYER_REMEMBER_REFRESH_WINDOW_MS) {
-      activeToken = signPlayerToken(auth.player.id, { remember: true });
-      setPlayerSessionCookie(res, req, activeToken, { remember: true });
+      if (auth.authType === 'firebase' && auth.user?.uid) {
+        activeToken = signFirebaseSessionToken(auth.user, { remember: true });
+        setPlayerSessionCookie(res, req, activeToken, { remember: true });
+      } else if (auth.player?.id) {
+        activeToken = signPlayerToken(auth.player.id, { remember: true });
+        setPlayerSessionCookie(res, req, activeToken, { remember: true });
+      }
+    }
+    if (auth.authType === 'firebase') {
+      return res.json({
+        token: activeToken,
+        remember: Boolean(auth.remember),
+        authType: 'firebase',
+        role: auth.role,
+        isLobbyMember: Boolean(auth.isLobbyMember),
+        linkedLobbyPlayerId: auth.linkedLobbyPlayerId || '',
+        user: auth.user,
+        player: auth.player,
+      });
     }
     res.json({
       token: activeToken,
       remember: Boolean(auth.remember),
+      authType: 'lobby',
+      role: 'community_member',
+      isLobbyMember: true,
       player: {
         id: String(auth.player.id),
         name: clean(auth.player.name, 60),
@@ -13260,10 +14643,13 @@ app.get('/api/player/me', async (req, res, next) => {
         image: String(auth.player.image || ''),
         username: auth.player.username || '',
         mustChangePassword: Boolean(auth.mustChangePassword),
+        authType: 'lobby',
+        role: 'community_member',
+        isLobbyMember: true,
       },
     });
   } catch (err) {
-    if (err?.statusCode === 401 && parseCookies(req)[PLAYER_COOKIE_NAME]) {
+    if ((err?.status === 401 || err?.statusCode === 401) && parseCookies(req)[PLAYER_COOKIE_NAME]) {
       clearPlayerSessionCookie(res, req);
     }
     next(err);
@@ -13283,6 +14669,16 @@ app.post('/api/player/logout', (req, res, next) => {
 app.get('/api/player/personal-summary', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
+    if (auth.role === 'public_user' || !auth.isLobbyMember) {
+      return res.json({
+        ok: true,
+        playerId: auth.player.id,
+        enabled: false,
+        updatedAt: '',
+        summary: null,
+        isolated: true,
+      });
+    }
     const result = await loadPersonalSummaryForPlayer(auth.player.id);
     res.json({ ok: true, ...result });
   } catch (err) {
@@ -13293,6 +14689,9 @@ app.get('/api/player/personal-summary', async (req, res, next) => {
 app.post('/api/player/personal-summary', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
+    if (auth.role === 'public_user' || !auth.isLobbyMember) {
+      throw createError(tServer(auth.locale, 'publicLobbyForbidden'), 403);
+    }
     if (auth.mustChangePassword) {
       throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
     }
@@ -13314,7 +14713,7 @@ app.post('/api/player/personal-summary', async (req, res, next) => {
 app.get('/api/player/goal', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
-    const result = await loadPlayerGoalForPlayer(auth.player.id);
+    const result = await loadPlayerGoalForPlayer(auth.player.id, auth.locale);
     res.json({ ok: true, ...result });
   } catch (err) {
     next(err);
@@ -13325,10 +14724,10 @@ app.post('/api/player/goal', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
     if (auth.mustChangePassword) {
-      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+      throw createError(tServer(auth.locale, 'mustChangePassword'), 403);
     }
     const payload = req.body?.goal !== undefined ? req.body.goal : (req.body || {});
-    const result = await savePlayerGoalForPlayer(auth.player.id, payload);
+    const result = await savePlayerGoalForPlayer(auth.player.id, payload, auth.locale);
     res.json({ ok: true, ...result });
   } catch (err) {
     next(err);
@@ -13339,9 +14738,9 @@ app.delete('/api/player/goal', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
     if (auth.mustChangePassword) {
-      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+      throw createError(tServer(auth.locale, 'mustChangePassword'), 403);
     }
-    const result = await savePlayerGoalForPlayer(auth.player.id, { clear: true });
+    const result = await savePlayerGoalForPlayer(auth.player.id, { clear: true }, auth.locale);
     res.json({ ok: true, ...result });
   } catch (err) {
     next(err);
@@ -13351,10 +14750,11 @@ app.delete('/api/player/goal', async (req, res, next) => {
 app.post('/api/player/goal/evaluate', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
+    const locale = auth.locale || resolveRequestLocale(req);
     if (auth.mustChangePassword) {
-      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+      throw createError(tServer(locale, 'mustChangePassword'), 403);
     }
-    const loaded = await loadPlayerGoalForPlayer(auth.player.id);
+    const loaded = await loadPlayerGoalForPlayer(auth.player.id, locale);
     const goal = loaded?.goal;
     if (!goal || !goal.text) {
       return res.json({ ok: true, evaluated: false, skipReason: 'no_active_goal', goal: null });
@@ -13430,7 +14830,7 @@ app.post('/api/player/goal/evaluate', async (req, res, next) => {
     let pm = null;
     if (primaryDoc) {
       try {
-        const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc);
+        const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc, locale);
         pm = resolvePersonalMetricsFromInsights(
           insights,
           primaryDoc,
@@ -13451,6 +14851,7 @@ app.post('/api/player/goal/evaluate', async (req, res, next) => {
       playerStatRow: sanitizedStats,
       playerCoachingMetrics: pm,
       matchSource: effectiveMatchSource,
+      locale,
     });
 
     if (!evalOut.evaluated || !evalOut.evaluation) {
@@ -13460,7 +14861,7 @@ app.post('/api/player/goal/evaluate', async (req, res, next) => {
     const saved = await savePlayerGoalForPlayer(auth.player.id, {
       ...goal,
       evaluation: evalOut.evaluation,
-    });
+    }, locale);
     res.json({ ok: true, evaluated: true, goal: saved.goal, evaluation: evalOut.evaluation });
   } catch (err) {
     next(err);
@@ -13471,6 +14872,9 @@ app.post('/api/player/change-password', async (req, res, next) => {
   try {
     checkAuthRateLimit(req);
     const auth = await requirePlayerAuth(req);
+    if (auth.authType === 'firebase' || auth.role === 'public_user' || !auth.isLobbyMember) {
+      throw createError(tServer(auth.locale, 'publicLobbyForbidden'), 403);
+    }
     const currentPassword = String(req.body?.currentPassword ?? '');
     const newPassword = String(req.body?.newPassword ?? '');
     const confirmPassword = String(req.body?.confirmPassword ?? '');
@@ -13512,6 +14916,9 @@ app.post('/api/player/change-password', async (req, res, next) => {
 app.post('/api/player/update-profile', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
+    if (auth.role === 'public_user' || !auth.isLobbyMember || isSyntheticPublicUserId(auth.player?.id)) {
+      throw createError(tServer(auth.locale, 'publicLobbyForbidden'), 403);
+    }
     if (auth.mustChangePassword) {
       throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
     }
@@ -13619,38 +15026,77 @@ function normalizeResponseStyle(raw) {
   return s === 'simple' ? 'simple' : 'coach';
 }
 
-function buildResponseStyleInstruction(responseStyle) {
+function buildResponseStyleInstruction(responseStyle, locale = 'fa') {
+  const norm = normalizeServerLocale(locale) || 'fa';
+  const langMeta = getServerLocaleMeta(norm);
+  if (norm === 'fa') {
+    if (responseStyle === 'simple') {
+      return [
+        'TERMINOLOGY MODE = SIMPLE (ساده):',
+        '- Use clear, everyday Persian accessible to a newer CS2 player. Avoid raw tick numbers, formulas, and heavy jargon unless briefly translated in plain words (e.g., explain trade as «انتقام گرفتن سریع از کیلِ هم‌تیمی» or ADR as «میانگین دمیج در هر راند»).',
+        '- IMPORTANT: `simple` adjusts terminology depth ONLY — do NOT force shorter or longer answers; match length naturally to the question itself.',
+      ].join('\n');
+    }
+    return [
+      'TERMINOLOGY MODE = COACH (تخصصی):',
+      '- Use crisp, technical Tier-1 CS2 coaching Persian (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, map callout) and exact denominators/sample sizes when present.',
+      '- IMPORTANT: `coach` adjusts terminology depth ONLY — match length and depth naturally to the question itself; never pad a quick numeric question with filler.',
+    ].join('\n');
+  }
+
   if (responseStyle === 'simple') {
     return [
-      'TERMINOLOGY MODE = SIMPLE (ساده):',
-      '- Use clear, everyday Persian accessible to a newer CS2 player. Avoid raw tick numbers, formulas, and heavy jargon unless briefly translated in plain words (e.g., explain trade as «انتقام گرفتن سریع از کیلِ هم‌تیمی» or ADR as «میانگین دمیج در هر راند»).',
+      `TERMINOLOGY MODE = SIMPLE (${langMeta.languageName}):`,
+      `- Use clear, everyday ${langMeta.languageName} accessible to a newer CS2 player. Avoid raw tick numbers, formulas, and heavy jargon unless briefly translated in plain words (e.g., explain trade as "quickly avenging a teammate's death" or ADR as "average damage per round").`,
       '- IMPORTANT: `simple` adjusts terminology depth ONLY — do NOT force shorter or longer answers; match length naturally to the question itself.',
     ].join('\n');
   }
   return [
-    'TERMINOLOGY MODE = COACH (تخصصی):',
-    '- Use crisp, technical Tier-1 CS2 coaching Persian (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, map callout) and exact denominators/sample sizes when present.',
+    `TERMINOLOGY MODE = COACH (${langMeta.languageName}):`,
+    `- Use crisp, technical Tier-1 CS2 coaching ${langMeta.languageName} (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, map callout) and exact denominators/sample sizes when present.`,
     '- IMPORTANT: `coach` adjusts terminology depth ONLY — match length and depth naturally to the question itself; never pad a quick numeric question with filler.',
   ].join('\n');
 }
 
-function buildAdaptiveChatPolicyInstructions() {
+function buildAdaptiveChatPolicyInstructions(locale = 'fa') {
+  const norm = normalizeServerLocale(locale) || 'fa';
+  const langMeta = getServerLocaleMeta(norm);
+  if (norm === 'fa') {
+    return [
+      '۰. تشخیص خودکار نیت سؤال، قالب آزاد و طول تطبیقی (ممنوعیت قالب ثابت):',
+      '- هیچ قالب ثابت، تعداد بولت اجباری یا شابلون تکراری (مثل کارت + ۳ نکته + ۱ تمرین) برای همهٔ سؤال‌ها ندارید. طول پاسخ (کوتاه ۱–۲ خطی تا تحلیل عمیق) را صرفاً بر اساس نیت واقعی سؤال و پیوستگی مکالمه تعیین کنید:',
+      '  • سؤال سریع/عددی (مثلاً «چند تا هدشات زدم؟»): ۱ تا ۲ خط متن ساده + عدد دقیق و منبع. بدون تیتر، جدول یا توصیهٔ تمرینی اضافه.',
+      '  • مقایسه (مثلاً «CT بهترم یا T؟» یا «لابی ۵v۵ یا استیم شخصی؟»): جدول/مقایسهٔ کوتاه و شفاف + ۱ جمله جمع‌بندی.',
+      '  • بررسی یک راند خاص (مثلاً «راند ۱۴ چی شد؟»): تایم‌لاین کوتاه چندخطی (خرید ← درگیری ← چرخش ← پایان). بدون تحلیل کل مسابقه.',
+      '  • چرایی/عیب‌یابی (مثلاً «چرا انقدر مردم؟»): علت اصلی مستند در خط اول + ۲ تا ۳ شاهد عددی واقعی (راند/سلاح/منطقه مپ) + حداکثر ۱ اصلاح مشخص در صورت ارتباط.',
+      '  • درخواست تمرین/بهبود: ۱ تا ۳ تمرین عملی با موقعیت اجرا و معیار سنجش. بدون کپی کردن کل اسکوربورد.',
+      '  • تصمیم‌گیری/تاکتیک (مثلاً «کدوم مپ رو پیک بدیم؟»): پیشنهاد مستقیم در خط اول + دلیل عددی + ریسک یا جایگزین.',
+      '  • خلاصه/روایت بازی: متن روان و گزارشگرگونه + ۱ تا ۲ لحظهٔ کلیدی.',
+      '  • سؤال باز/مبهم (مثلاً «بازیم چطور بود؟» یا «چه خبر؟»): به‌جای مقالهٔ بلند از تمام زاویه‌ها، مستقیماً با **مهم‌ترین نکتهٔ واقعی** شروع کنید.',
+      '- قانون اولویت‌بندی «مهم‌ترین نکته» در سؤال‌های باز:',
+      '  (۱) ناهنجاری یا تغییر محسوس نسبت به خود بازیکن (مثلاً افت/بهبود در `trends`، اختلاف شدید CT/T در `side_splits` یا تفاوت `dualSourceComparison`).',
+      '  (۲) اهرم اثرگذار روی نتیجهٔ مسابقه (باخت راندهای `5v4`، `anti_eco_loss`، کلاچ یا راندهای `turning_points`).',
+      '  (۳) کفایت و اطمینان داده (هرگز روی نمونهٔ کوچک حکم کلی ندهید؛ اگر دمو نیست از آمار اسکوربورد انتخاب کنید).',
+      '- پیوستگی مکالمه و منع تکرار: اگر تاریخچهٔ گفت‌وگو دربارهٔ یک مسابقه، راند یا موضوع مشخص است و سؤال بعدی کوتاه است (مثلاً «چرا باختیم؟» یا «بیشتر بگو»)، همان زمینهٔ فعال را حفظ کنید. آمار، جمله یا توصیه‌ای را که در پیام‌های قبلی گفته‌اید دوباره تکرار نکنید و مستقیم وارد زاویهٔ جدید شوید.',
+    ].join('\n');
+  }
+
   return [
-    '۰. تشخیص خودکار نیت سؤال، قالب آزاد و طول تطبیقی (ممنوعیت قالب ثابت):',
-    '- هیچ قالب ثابت، تعداد بولت اجباری یا شابلون تکراری (مثل کارت + ۳ نکته + ۱ تمرین) برای همهٔ سؤال‌ها ندارید. طول پاسخ (کوتاه ۱–۲ خطی تا تحلیل عمیق) را صرفاً بر اساس نیت واقعی سؤال و پیوستگی مکالمه تعیین کنید:',
-    '  • سؤال سریع/عددی (مثلاً «چند تا هدشات زدم؟»): ۱ تا ۲ خط متن ساده + عدد دقیق و منبع. بدون تیتر، جدول یا توصیهٔ تمرینی اضافه.',
-    '  • مقایسه (مثلاً «CT بهترم یا T؟» یا «لابی ۵v۵ یا استیم شخصی؟»): جدول/مقایسهٔ کوتاه و شفاف + ۱ جمله جمع‌بندی.',
-    '  • بررسی یک راند خاص (مثلاً «راند ۱۴ چی شد؟»): تایم‌لاین کوتاه چندخطی (خرید ← درگیری ← چرخش ← پایان). بدون تحلیل کل مسابقه.',
-    '  • چرایی/عیب‌یابی (مثلاً «چرا انقدر مردم؟»): علت اصلی مستند در خط اول + ۲ تا ۳ شاهد عددی واقعی (راند/سلاح/منطقه مپ) + حداکثر ۱ اصلاح مشخص در صورت ارتباط.',
-    '  • درخواست تمرین/بهبود: ۱ تا ۳ تمرین عملی با موقعیت اجرا و معیار سنجش. بدون کپی کردن کل اسکوربورد.',
-    '  • تصمیم‌گیری/تاکتیک (مثلاً «کدوم مپ رو پیک بدیم؟»): پیشنهاد مستقیم در خط اول + دلیل عددی + ریسک یا جایگزین.',
-    '  • خلاصه/روایت بازی: متن روان و گزارشگرگونه + ۱ تا ۲ لحظهٔ کلیدی.',
-    '  • سؤال باز/مبهم (مثلاً «بازیم چطور بود؟» یا «چه خبر؟»): به‌جای مقالهٔ بلند از تمام زاویه‌ها، مستقیماً با **مهم‌ترین نکتهٔ واقعی** شروع کنید.',
-    '- قانون اولویت‌بندی «مهم‌ترین نکته» در سؤال‌های باز:',
-    '  (۱) ناهنجاری یا تغییر محسوس نسبت به خود بازیکن (مثلاً افت/بهبود در `trends`، اختلاف شدید CT/T در `side_splits` یا تفاوت `dualSourceComparison`).',
-    '  (۲) اهرم اثرگذار روی نتیجهٔ مسابقه (باخت راندهای `5v4`، `anti_eco_loss`، کلاچ یا راندهای `turning_points`).',
-    '  (۳) کفایت و اطمینان داده (هرگز روی نمونهٔ کوچک حکم کلی ندهید؛ اگر دمو نیست از آمار اسکوربورد انتخاب کنید).',
-    '- پیوستگی مکالمه و منع تکرار: اگر تاریخچهٔ گفت‌وگو دربارهٔ یک مسابقه، راند یا موضوع مشخص است و سؤال بعدی کوتاه است (مثلاً «چرا باختیم؟» یا «بیشتر بگو»)، همان زمینهٔ فعال را حفظ کنید. آمار، جمله یا توصیه‌ای را که در پیام‌های قبلی گفته‌اید دوباره تکرار نکنید و مستقیم وارد زاویهٔ جدید شوید.',
+    `0. Intent Detection, Flexible Format, and Adaptive Length (Write exclusively in natural ${langMeta.languageName}; no rigid templates):`,
+    '- Never force a fixed template, bullet quota, or repetitive layout across all questions. Match response length (1–2 direct lines up to deep tactical breakdown) strictly to real user intent and conversation context:',
+    '  * Quick factual/numeric question (e.g., "How many headshots did I get?"): 1–2 plain lines with the exact number and source. No extra headings, tables, or drills.',
+    '  * Comparison (e.g., "Am I better on CT or T?" or "5v5 lobby vs personal Steam?"): compact, clear comparison table + 1 summary sentence.',
+    '  * Single round breakdown (e.g., "What happened in round 14?"): short chronological timeline (buy -> duel -> rotation -> end). Do not summarize the whole match.',
+    '  * Why/diagnosis (e.g., "Why did I die so much?"): lead with the primary documented cause + 2–3 exact numeric pieces of evidence (round/weapon/map area) + at most 1 concrete fix if relevant.',
+    '  * Practice/improvement request: 1–3 actionable drills with execution context and measurable target. Do not copy the entire scoreboard.',
+    '  * Tactical/pick-ban decision (e.g., "Which map should we pick?"): direct recommendation in line 1 + numeric reason + risk or alternative.',
+    '  * Match recap/narrative: smooth, broadcast-style summary + 1–2 decisive moments.',
+    '  * Open/broad question (e.g., "How did I play?"): instead of writing a long essay covering every angle, start immediately with the SINGLE highest-signal insight.',
+    '- Priority order for "highest-signal insight" on open questions:',
+    '  (1) Notable shift or anomaly relative to the player’s own baseline (`trends`, sharp CT/T contrast in `side_splits`, or `dualSourceComparison`).',
+    '  (2) High-leverage round swing affecting match outcome (`5v4` losses, `anti_eco_loss`, clutches, or `turning_points`).',
+    '  (3) Sample sufficiency & confidence (never generalize from tiny samples; if no demo is attached, use scoreboard stats).',
+    '- Conversation continuity & anti-repetition: if prior chat turns focus on a specific match, round, or topic and the follow-up is short ("Why did we lose?", "Tell me more"), keep that active context. Never repeat stats, phrasing, or drills already stated in prior assistant turns — move straight into a new angle.',
   ].join('\n');
 }
 
@@ -13768,14 +15214,15 @@ function sanitizeAndValidateFollowUps(rawFollowUps, availableFlags = {}, suppres
   return out;
 }
 
-function buildProactiveChatOpener(contextObj = {}) {
+function buildProactiveChatOpener(contextObj = {}, locale = 'fa') {
+  const norm = normalizeServerLocale(locale || contextObj?.locale) || 'fa';
   const dc = contextObj?.scopedMatchDemoCoaching || null;
   if (dc) {
     const qStatus = dc.quality_status || dc.quality?.status || '';
     const demoReliable = Boolean(dc.round_derived_metrics_reliable === true || qStatus === 'valid');
     const tp = Array.isArray(dc.turning_points) ? dc.turning_points[0] : null;
     if (tp && tp.round_number) {
-      return `راند ${tp.round_number} یکی از نقاط عطف این بازی بود — ببینیم دقیقاً چه اتفاقی افتاد؟`;
+      return tServer(norm, 'chatProactiveTurningPoint', { round: tp.round_number });
     }
     const teamsReport = Array.isArray(dc.teams_tactical_report) ? dc.teams_tactical_report : [];
     const teamsAdv = teamsReport.length
@@ -13786,7 +15233,7 @@ function buildProactiveChatOpener(contextObj = {}) {
       if (lostAdv) {
         const lostCount = num(lostAdv.man_advantage.opportunities_5v4) - num(lostAdv.man_advantage.wins_5v4);
         if (lostCount >= 2) {
-          return `در این بازی ${lostCount} موقعیت ۵ به ۴ از دست رفته — ببینیم کجا چرخید؟`;
+          return tServer(norm, 'chatProactive5v4', { count: lostCount });
         }
       }
     }
@@ -13795,30 +15242,42 @@ function buildProactiveChatOpener(contextObj = {}) {
       : (Array.isArray(dc?.economy_breakdown?.by_team) ? dc.economy_breakdown.by_team : []);
     const antiEco = econRows.find((t) => num(t?.anti_eco_losses) >= 1) || null;
     if (antiEco) {
-      return `توی این بازی ${num(antiEco.anti_eco_losses)} راند آنتی‌اکو از دست رفته — می‌خوای راندش رو مرور کنیم؟`;
+      return tServer(norm, 'chatProactiveAntiEco', { count: num(antiEco.anti_eco_losses) });
     }
   }
 
-  const dualHighlight = Array.isArray(contextObj?.dualSourceComparison?.highlights_fa)
-    ? contextObj.dualSourceComparison.highlights_fa[0]
-    : '';
+  const dualHighlight = (norm === 'fa'
+    ? contextObj?.dualSourceComparison?.highlights_fa?.[0]
+    : contextObj?.dualSourceComparison?.highlights?.[0])
+    || contextObj?.dualSourceComparison?.highlights?.[0]
+    || contextObj?.dualSourceComparison?.highlights_fa?.[0]
+    || '';
   if (dualHighlight && contextObj?.dualSourceComparison?.status !== 'insufficient_data') {
     return clean(dualHighlight, 150);
   }
 
   const trends = contextObj?.currentPlayerGroup?.trends || contextObj?.personalSteamWorkspace?.trends || null;
-  if (trends && trends.status !== 'insufficient_data' && trends.overall_momentum) {
-    if (trends.overall_momentum === 'افت' && Array.isArray(trends.declining_metrics) && trends.declining_metrics.length) {
-      return `روند اخیرت نشانه‌ای از افت داره — ببینیم روی کدوم شاخص بیشترین تغییر افتاده؟`;
+  if (trends && trends.status !== 'insufficient_data' && (trends.overall_momentum_code || trends.overall_momentum)) {
+    const momentumCode = trends.overall_momentum_code || (
+      trends.overall_momentum === 'افت' ? 'declining'
+      : trends.overall_momentum === 'بهبود' ? 'improving'
+      : 'steady'
+    );
+    if (momentumCode === 'declining' && Array.isArray(trends.declining_metrics) && trends.declining_metrics.length) {
+      return tServer(norm, 'chatProactiveTrendDecline');
     }
-    if (trends.overall_momentum === 'بهبود' && Array.isArray(trends.improving_metrics) && trends.improving_metrics.length) {
-      return `روند چند بازی اخیرت رو به بهبوده — می‌خوای ببینیم چی بیشتر بهتر شده؟`;
+    if (momentumCode === 'improving' && Array.isArray(trends.improving_metrics) && trends.improving_metrics.length) {
+      return tServer(norm, 'chatProactiveTrendImprove');
     }
   }
 
   const topPickA = contextObj?.lobbyState?.lobbyAnalysis?.pick_ban_recommendations?.team_a?.suggested_picks?.[0];
   if (topPickA && topPickA.games >= 3 && topPickA.win_rate_pct !== null) {
-    return `روی ${topPickA.map_name} تو ${topPickA.games} بازی نرخ برد ${topPickA.win_rate_pct}٪ ثبت شده — پیشنهاد پیک و بن لابی رو ببینی؟`;
+    return tServer(norm, 'chatProactiveTopPick', {
+      map: topPickA.map_name,
+      games: topPickA.games,
+      winRate: topPickA.win_rate_pct,
+    });
   }
 
   return null;
@@ -13826,31 +15285,37 @@ function buildProactiveChatOpener(contextObj = {}) {
 
 app.post('/api/ai/player-analysis', async (req, res, next) => {
   try {
+    const locale = resolveRequestLocale(req);
+    const localeMeta = getServerLocaleMeta(locale);
     const auth = await requirePlayerAuth(req);
     if (auth.mustChangePassword) {
-      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+      throw createError(tServer(locale, 'mustChangePassword'), 403);
     }
-    checkAiRateLimit(req);
+    checkAiRateLimit(req, locale);
     const payload = req.body || {};
     const playerId = clean(payload.playerId, 80);
     const categoryId = clean(payload.categoryId, 80);
     const mapId = clean(payload.mapId, 80);
     const rawDataSource = clean(payload.dataSource || 'group', 16).toLowerCase();
-    const dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+    let dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+    if (auth.role === 'public_user' && String(playerId) === String(auth.player.id)) {
+      dataSource = 'personal';
+    }
     const responseStyle = normalizeResponseStyle(payload.responseStyle);
     const force = Boolean(payload.force);
-    if (!playerId) throw createError('شناسه بازیکن الزامی است.', 400);
+    if (!playerId) throw createError(tServer(locale, 'playerIdRequired'), 400);
 
     if (dataSource !== 'group' && String(playerId) !== String(auth.player.id)) {
-      throw createError('تحلیل بازی‌های شخصی فقط برای پروفایل خود شما مجاز است.', 403);
+      throw createError(tServer(locale, 'personalAnalysisOwnOnly'), 403);
     }
 
     const personalMatchesAll = dataSource !== 'group' ? sanitizePersonalMatchesInput(payload.personalMatches) : [];
     const personalDriveToken = dataSource !== 'group' && typeof payload.personalDriveToken === 'string'
       ? payload.personalDriveToken.trim().slice(0, 2048)
       : '';
+    const playerCalibration = sanitizePlayerCalibrationContext(payload.playerCalibration);
 
-    const cacheKey = dataSource === 'group' ? `analysis:v5:${playerId}:${categoryId}:${mapId}:group:${responseStyle}` : '';
+    const cacheKey = dataSource === 'group' && !playerCalibration ? `analysis:v5:${playerId}:${categoryId}:${mapId}:group:${responseStyle}:${locale}` : '';
     if (cacheKey && !force && aiCache.has(cacheKey)) {
       return res.json({ ...aiCache.get(cacheKey), cached: true });
     }
@@ -13863,7 +15328,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
     const workPromise = (async () => {
       const data = auth.data || (await loadCurrentAppData());
       const targetPlayer = (data.players || []).find((p) => String(p.id) === String(playerId)) || (String(playerId) === String(auth.player.id) ? auth.player : null);
-      if (!targetPlayer) throw createError('بازیکن مورد نظر یافت نشد.', 404);
+      if (!targetPlayer) throw createError(tServer(locale, 'playerNotFound'), 404);
 
       const mapObj = mapId ? (data.maps || []).find((m) => String(m.id) === String(mapId)) : null;
       const mapFilterName = mapObj?.name || '';
@@ -13874,13 +15339,13 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
 
       if (dataSource === 'group' || dataSource === 'both') {
         try {
-          groupProfile = computePlayerTacticalProfile(data, playerId, categoryId, mapId);
+          groupProfile = computePlayerTacticalProfile(data, playerId, categoryId, mapId, locale);
         } catch (err) {
           if (dataSource === 'group') throw err;
         }
         if (groupProfile) {
           const scopedMatches = (data.matches || []).filter((m) => matchMatchesScope(m, categoryId, mapId, data.maps));
-          groupDemoSummary = await extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches);
+          groupDemoSummary = await extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches, locale);
 
           const teammateMap = new Map();
           scopedMatches.forEach((m) => {
@@ -13927,20 +15392,20 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
       let personalProfile = null;
       let personalDemoSummary = null;
       if (dataSource === 'personal' || dataSource === 'both') {
-        personalProfile = computePersonalTacticalProfile(targetPlayer, personalMatchesAll, mapFilterName);
+        personalProfile = computePersonalTacticalProfile(targetPlayer, personalMatchesAll, mapFilterName, locale);
         if (!personalProfile && dataSource === 'personal') {
-          throw createError('هیچ بازی شخصی استیم در پوشه CS2 Data (با فیلتر فعلی) یافت نشد؛ ابتدا یک بازی شخصی ثبت یا گوگل درایو را متصل کنید.', 400);
+          throw createError(tServer(locale, 'noPersonalMatchesFound'), 400);
         }
         if (personalProfile && personalDriveToken) {
           const mapNorm = normMatchToken(mapFilterName);
           const scopedPersonal = personalMatchesAll.filter((m) => !mapNorm || normMatchToken(m.mapName) === mapNorm);
           const reqLocalCache = new Map(); // Request-scoped only; never shared across users
-          personalDemoSummary = await extractPersonalDemoTacticalSummary(targetPlayer, scopedPersonal, personalDriveToken, reqLocalCache);
+          personalDemoSummary = await extractPersonalDemoTacticalSummary(targetPlayer, scopedPersonal, personalDriveToken, reqLocalCache, locale);
         }
       }
 
       if (!groupProfile && !personalProfile) {
-        throw createError('برای تحلیل در این منبع و فیلتر، حداقل یک مسابقه لازم است.', 400);
+        throw createError(tServer(locale, 'minOneMatchRequired'), 400);
       }
 
       const groupDemoClean = groupDemoSummary ? { ...groupDemoSummary } : null;
@@ -13958,6 +15423,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
                 windowSize: 5,
                 minPerWindow: 3,
                 demoRecords: groupDemoTrendRecords,
+                locale,
               })
             : groupProfile.trends)
         : null;
@@ -13982,6 +15448,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
                   windowSize: 5,
                   minPerWindow: 3,
                   demoRecords: personalDemoTrendRecords,
+                  locale,
                 },
               )
             : personalProfile.trends)
@@ -14001,6 +15468,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
               trends: personalTrendsFinal,
               demoSummary: personalDemoClean,
             },
+            locale,
           )
         : null;
 
@@ -14033,6 +15501,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
           },
         } : {}),
         ...(dualSourceComparison ? { dualSourceComparison } : {}),
+        ...(playerCalibration ? { playerCalibration } : {}),
       };
 
       const sourceRule = dataSource === 'personal'
@@ -14041,13 +15510,23 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
           ? 'ACTIVE DATA SOURCE = COMBINED DUAL-MODE (group5v5Profile + personalSteamProfile + dualSourceComparison). Compare how the player performs in 5v5 friendly lobby vs personal Steam/Premier/FACEIT matches using `dualSourceComparison` (`separate_sources_only: true`). Keep the two pools strictly labeled and NEVER sum their matches, win rates, or medals.'
           : 'ACTIVE DATA SOURCE = GROUP 5v5 LOBBY ONLY. Focus strictly on group5v5Profile, lobbyAverages, teammatesContext, and group demoTacticalSummary.';
 
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(locale);
+      const outputLanguageName = localeMeta.languageName;
+      const personaInstruction = locale === 'fa'
+        ? (responseStyle === 'simple'
+            ? 'You are a clear, supportive CS2 Coach speaking natural, beginner-friendly Persian (فارسی ساده، روان و قابل‌فهم). No emojis.'
+            : 'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.')
+        : (responseStyle === 'simple'
+            ? `You are a clear, supportive CS2 Coach writing strictly in natural, beginner-friendly ${outputLanguageName}. No emojis.`
+            : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst writing strictly in formal, technical ${outputLanguageName}. No emojis.`);
+
+      const calibrationHint = buildCalibrationPromptLine(playerCalibration, locale);
       const systemInstruction = [
-        responseStyle === 'simple'
-          ? 'You are a clear, supportive CS2 Coach speaking natural, beginner-friendly Persian (فارسی ساده، روان و قابل‌فهم). No emojis.'
-          : 'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.',
-        buildResponseStyleInstruction(responseStyle),
+        personaInstruction,
+        `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing JSON text fields strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except standard CS2 technical terms and proper player/map names).`,
+        buildResponseStyleInstruction(responseStyle, locale),
         sourceRule,
+        ...(calibrationHint ? [calibrationHint] : []),
         'PRIORITY & GROUNDING RULES:',
         '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, callout, trend, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
         '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal insight following priority: (a) noticeable anomaly/shift relative to the player baseline (`trends`, `side_splits`, `dualSourceComparison`), (b) high-leverage match impact (`5v4`, `anti_eco_loss`, clutches, `early_deaths_under_20s`, `turning_points`), (c) sample sufficiency and confidence (never judge traits from tiny samples).',
@@ -14060,49 +15539,53 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
       ].join('\n');
 
       const promptText = [
-        'Analyze this CS2 player as a pro personal & team coach using ONLY the verified data below.',
+        `Analyze this CS2 player as a pro personal & team coach using ONLY the verified data below. Write all analysis fields strictly in ${outputLanguageName}.`,
         `Verified Context JSON:\n${JSON.stringify(compactProfile)}`,
       ].join('\n\n');
+
+      const roleExampleHint = locale === 'fa'
+        ? 'Main CS2 role + concise Persian label, e.g. Entry Fragger (تهاجمی خط مقدم)'
+        : `Main CS2 role + concise ${outputLanguageName} label, e.g. Entry Fragger (Primary Space Creator)`;
 
       const responseSchema = {
         type: 'object',
         properties: {
-          primaryRole: { type: 'string', description: 'Main CS2 role + concise Persian label, e.g. Entry Fragger (تهاجمی خط مقدم)' },
-          secondaryRole: { type: 'string', description: 'Secondary/backup CS2 role for tactical flexibility' },
+          primaryRole: { type: 'string', description: roleExampleHint },
+          secondaryRole: { type: 'string', description: `Secondary/backup CS2 role in ${outputLanguageName} for tactical flexibility` },
           roleFitScore: { type: 'integer', description: 'Role fit percentage 55-99' },
-          playstyleTitle: { type: 'string', description: 'Short 3-6 word Persian tactical playstyle title' },
-          roleSummary: { type: 'string', description: '3-4 detailed Persian sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).' },
+          playstyleTitle: { type: 'string', description: `Short 3-6 word ${outputLanguageName} tactical playstyle title` },
+          roleSummary: { type: 'string', description: `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).` },
           statisticalBenchmarks: {
             type: 'array',
             items: { type: 'string' },
-            description: '4-5 precise numeric Persian comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).',
+            description: `4-5 precise numeric ${outputLanguageName} comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).`,
           },
           strengths: {
             type: 'array',
             items: { type: 'string' },
-            description: '3-4 proven strengths backed by exact match/demo numbers and notable rounds.',
+            description: `3-4 proven strengths in ${outputLanguageName} backed by exact match/demo numbers and notable rounds.`,
           },
           improvements: {
             type: 'array',
             items: { type: 'string' },
-            description: '3-4 concrete tactical/mechanical/utility leaks with exact numbers.',
+            description: `3-4 concrete tactical/mechanical/utility leaks in ${outputLanguageName} with exact numbers.`,
           },
           drillPlan: {
             type: 'array',
             items: { type: 'string' },
-            description: '4-5 concrete CS2 drills and in-game tactical rules directly solving the identified gaps.',
+            description: `4-5 concrete CS2 drills and in-game tactical rules in ${outputLanguageName} directly solving the identified gaps.`,
           },
           teamSynergyNote: {
             type: 'string',
-            description: '2-3 Persian sentences on 5v5 team pairing (naming specific teammates if group data exists) or solo-queue/duo adaptation habits for personal Steam matches.',
+            description: `2-3 ${outputLanguageName} sentences on 5v5 team pairing (naming specific teammates if group data exists) or solo-queue/duo adaptation habits for personal Steam matches.`,
           },
           bestMapNote: {
             type: 'string',
-            description: '2-3 Persian sentences analyzing mapBreakdown strengths, weak maps, and map pool / veto priority.',
+            description: `2-3 ${outputLanguageName} sentences analyzing mapBreakdown strengths, weak maps, and map pool / veto priority.`,
           },
           dataSourcesNote: {
             type: 'string',
-            description: '1-2 Persian sentences citing exact match/demo counts analyzed per source and explicitly noting unrecorded limitations (voice comms, crosshair POV).',
+            description: `1-2 ${outputLanguageName} sentences citing exact match/demo counts analyzed per source and explicitly noting unrecorded limitations (voice comms, crosshair POV).`,
           },
         },
         required: [
@@ -14158,29 +15641,29 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
             rawText = text;
             break;
           }
-          throw createError('پاسخ متنی از مدل دریافت نشد.', 502);
+          throw createError(tServer(locale, 'noModelText'), 502);
         } catch (err) {
           lastErr = err;
           if (!isRetryableGeminiError(err)) {
-            throw mapGeminiError(err);
+            throw mapGeminiError(err, locale);
           }
         }
       }
 
       if (!rawText) {
-        throw mapGeminiError(lastErr);
+        throw mapGeminiError(lastErr, locale);
       }
 
       const parsed = safeJson(rawText, null);
       if (!parsed || typeof parsed !== 'object' || !parsed.primaryRole) {
-        throw createError('تولید تحلیل هوشمند بازیکن ناموفق بود؛ لطفاً دوباره تلاش کنید.', 502);
+        throw createError(tServer(locale, 'analysisFailed'), 502);
       }
 
       const scopeLabelText = dataSource === 'personal'
-        ? (personalProfile?.scopeLabel || 'بازی‌های شخصی استیم')
+        ? (personalProfile?.scopeLabel || tServer(locale, 'personalScopeAll'))
         : dataSource === 'both'
-          ? `ترکیب گروهی و شخصی${mapFilterName ? ` · مپ: ${mapFilterName}` : ''}`
-          : (groupProfile?.scopeLabel || 'مسابقات گروهی ۵v۵');
+          ? (mapFilterName ? tServer(locale, 'bothScopeMap', { map: mapFilterName }) : tServer(locale, 'bothScopeBase'))
+          : (groupProfile?.scopeLabel || tServer(locale, 'groupScopeDefault'));
 
       const totalDemosAnalyzed = (groupDemoSummary?.demosAnalyzedCount || 0) + (personalDemoSummary?.demosAnalyzedCount || 0);
 
@@ -14216,6 +15699,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
 
       const result = {
         cached: false,
+        locale,
         dataSource,
         responseStyle,
         dataConfidence: analysisDataConfidence,
@@ -14278,18 +15762,24 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
   }
 });
 
-function formatFaDateServer(dateStr) {
+function formatServerDateByLocale(dateStr, locale = 'fa') {
   if (!dateStr) return '';
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return String(dateStr).slice(0, 10);
+  const meta = getServerLocaleMeta(locale);
   try {
-    return d.toLocaleDateString('fa-IR');
+    return d.toLocaleDateString(meta.dateLocale || 'fa-IR');
   } catch {
     return d.toISOString().slice(0, 10);
   }
 }
 
+function formatFaDateServer(dateStr, locale = 'fa') {
+  return formatServerDateByLocale(dateStr, locale);
+}
+
 function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope = {}, scopedMatchDemoCoaching = null, personalOpt = null) {
+  const locale = normalizeServerLocale(personalOpt?.locale) || 'fa';
   const dataSource = ['group', 'personal', 'both'].includes(personalOpt?.dataSource) ? personalOpt.dataSource : 'group';
   const includeGroup = dataSource !== 'personal';
   const includePersonal = dataSource !== 'group';
@@ -14312,10 +15802,10 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
   const resolveTeamName = (tid, fallback = '') =>
     teamNameById.get(String(tid || '')) || clean(fallback, 60) || (tid ? String(tid) : '—');
   const resolvePlayerName = (pid) =>
-    clean(playerById.get(String(pid || ''))?.name || '', 60) || String(pid || 'ناشناس');
+    clean(playerById.get(String(pid || ''))?.name || '', 60) || String(pid || tServer(locale, 'unknownPlayer'));
 
   const scopeMode = scope?.mode === 'category' ? 'category' : scope?.mode === 'match' ? 'match' : 'all';
-  let activeScope = { mode: scopeMode, dataSource };
+  let activeScope = { mode: scopeMode, dataSource, locale };
 
   let matches = includeGroup ? allMatches : [];
   let rounds = includeGroup ? allRounds : [];
@@ -14334,8 +15824,9 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
       activeScope = {
         mode: 'category',
         dataSource,
+        locale,
         categoryId: targetMode,
-        categoryName: targetMode ? `حالت شخصی: ${targetMode}` : 'همه حالات شخصی',
+        categoryName: targetMode ? tServer(locale, 'personalModeLabel', { mode: targetMode }) : tServer(locale, 'allPersonalModes'),
         personalMatchesCount: scopedPersonalMatches.length,
       };
     } else {
@@ -14351,18 +15842,20 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
         activeScope = {
           mode: 'category',
           dataSource,
+          locale,
           categoryId: targetCatId,
-          categoryName: matchedCategory?.name || catNameById.get(targetCatId) || 'دسته انتخابی',
+          categoryName: matchedCategory?.name || catNameById.get(targetCatId) || tServer(locale, 'selectedCategory'),
           matchesCount: matches.length,
         };
       } else {
         activeScope = {
           mode: 'category',
           dataSource,
+          locale,
           categoryId: targetCatId,
-          categoryName: matchedCategory?.name || 'دسته نامشخص',
+          categoryName: matchedCategory?.name || tServer(locale, 'unknownCategory'),
           matchesCount: 0,
-          notice: 'هیچ مسابقه‌ای در این دسته یافت نشد، لذا داده‌های کلی در اختیار شماست.',
+          notice: tServer(locale, 'noMatchesInCategoryNotice'),
         };
       }
     }
@@ -14382,13 +15875,19 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
       activeScope = {
         mode: 'match',
         dataSource,
+        locale,
         isPersonalMatch: true,
         matchId: String(matchedPersonal.id),
         mapName: matchedPersonal.mapName,
         modeLabel: matchedPersonal.mode,
         scoreline: `${matchedPersonal.team1Score}:${matchedPersonal.team2Score}`,
         result: matchedPersonal.result,
-        matchSummary: `بازی شخصی (${matchedPersonal.mode}): ${matchedPersonal.mapName} (${matchedPersonal.team1Score}:${matchedPersonal.team2Score} - ${matchedPersonal.result})`,
+        matchSummary: tServer(locale, 'personalMatchSummary', {
+          mode: matchedPersonal.mode,
+          map: matchedPersonal.mapName,
+          score: `${matchedPersonal.team1Score}:${matchedPersonal.team2Score}`,
+          result: matchedPersonal.result,
+        }),
         hasDemoArchive: scopedPersonalArchives.length > 0,
       };
     } else if (includeGroup) {
@@ -14404,6 +15903,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
         activeScope = {
           mode: 'match',
           dataSource,
+          locale,
           isPersonalMatch: false,
           matchId: String(matchedMatch.id),
           matchNo: mIdx >= 0 ? mIdx + 1 : 1,
@@ -14411,8 +15911,12 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
           scoreline: `${num(matchedMatch.score1)}:${num(matchedMatch.score2)}`,
           team1: resolveTeamName(matchedMatch.team1Id, matchedMatch.team1Name),
           team2: resolveTeamName(matchedMatch.team2Id, matchedMatch.team2Name),
-          winner: matchedMatch.winnerId ? resolveTeamName(matchedMatch.winnerId) : 'مساوی / نامشخص',
-          matchSummary: `بازی گروهی #${mIdx + 1}: ${clean(matchedMatch.mapName, 40)} (${num(matchedMatch.score1)}:${num(matchedMatch.score2)})`,
+          winner: matchedMatch.winnerId ? resolveTeamName(matchedMatch.winnerId) : tServer(locale, 'tieOrUnknown'),
+          matchSummary: tServer(locale, 'groupMatchSummary', {
+            no: mIdx >= 0 ? mIdx + 1 : 1,
+            map: clean(matchedMatch.mapName, 40) || 'Unknown',
+            score: `${num(matchedMatch.score1)}:${num(matchedMatch.score2)}`,
+          }),
           hasDemoArchive: demoArchives.length > 0,
         };
       }
@@ -14424,7 +15928,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
     careerMap.set(String(p.id), {
       playerId: String(p.id),
       name: clean(p.name, 60),
-      defaultTeam: p.teamId ? resolveTeamName(p.teamId) : 'بدون تیم',
+      defaultTeam: p.teamId ? resolveTeamName(p.teamId) : tServer(locale, 'noTeam'),
       games: 0,
       wins: 0,
       kills: 0,
@@ -14455,12 +15959,12 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
 
   const compactMatchesAll = matches.map((m, idx) => {
     const stats = Array.isArray(m.stats) ? m.stats : [];
-    const catName = m.categoryId ? catNameById.get(String(m.categoryId)) || String(m.categoryId) : 'بدون دسته';
+    const catName = m.categoryId ? catNameById.get(String(m.categoryId)) || String(m.categoryId) : tServer(locale, 'uncategorized');
     const t1Name = resolveTeamName(m.team1Id, m.team1Name);
     const t2Name = resolveTeamName(m.team2Id, m.team2Name);
-    const wName = m.winnerId ? resolveTeamName(m.winnerId) : 'مساوی / نامشخص';
+    const wName = m.winnerId ? resolveTeamName(m.winnerId) : tServer(locale, 'tieOrUnknown');
     const dateISO = String(m.date || '').slice(0, 10);
-    const dateFa = formatFaDateServer(m.date);
+    const dateFa = formatServerDateByLocale(m.date, locale);
     const rMap = roundCountsByMatch.get(String(m.id)) || {};
 
     const lineItems = stats
@@ -14483,7 +15987,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
           careerMap.set(pid, {
             playerId: pid,
             name: resolvePlayerName(pid),
-            defaultTeam: 'نامشخص',
+            defaultTeam: tServer(locale, 'unknownTeam'),
             games: 0,
             wins: 0,
             kills: 0,
@@ -14618,13 +16122,13 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
   });
 
   const medalTitles = {
-    match_mvp: 'Match MVP',
-    match_headshot_ace: 'Headshot Ace',
-    utility_impact: 'Utility Impact',
-    fartang_weekly_mvp: 'MVP هفته فرتنگ',
-    bahare_weekly_mvp: 'MVP هفته بهاره',
-    kd_specialist: 'K/D Specialist هفته',
-    assist_leader: 'Assist Leader هفته',
+    match_mvp: tServer(locale, 'medalMatchMvp'),
+    match_headshot_ace: tServer(locale, 'medalMatchHsAce'),
+    utility_impact: tServer(locale, 'medalUtilityImpact'),
+    fartang_weekly_mvp: tServer(locale, 'medalFartangWeekly'),
+    bahare_weekly_mvp: tServer(locale, 'medalBahareWeekly'),
+    kd_specialist: tServer(locale, 'medalKdSpecialist'),
+    assist_leader: tServer(locale, 'medalAssistLeader'),
   };
 
   const compactMedals = medals.slice(-40).map((md) => ({
@@ -14632,7 +16136,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
     medal: medalTitles[md.medalKey] || md.medalKey,
     player: resolvePlayerName(md.playerId),
     ref: clean(md.refLabel, 60),
-    date: formatFaDateServer(md.refDate),
+    date: formatServerDateByLocale(md.refDate, locale),
     value: clean(md.valueLabel, 40),
   }));
 
@@ -14686,13 +16190,13 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
   }));
 
   const personalProfile = includePersonal
-    ? computePersonalTacticalProfile(authPlayer, scopedPersonalMatches, '')
+    ? computePersonalTacticalProfile(authPlayer, scopedPersonalMatches, '', locale)
     : null;
   const maxPersonalInPrompt = scopeMode === 'match' ? 1 : 20;
   const includedPersonalMatches = scopedPersonalMatches.slice(-maxPersonalInPrompt).map((pm) => ({
     personalMatchId: pm.id,
     dateISO: String(pm.date || '').slice(0, 10),
-    dateFa: formatFaDateServer(pm.date),
+    dateFa: formatServerDateByLocale(pm.date, locale),
     map: pm.mapName,
     mode: pm.mode,
     scoreline: `${pm.team1Score}:${pm.team2Score}`,
@@ -14728,6 +16232,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
   ];
 
   return {
+    locale,
     dataSource,
     activeScope,
     ...(includeGroup ? {
@@ -14762,7 +16267,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
             ef: x.ef,
             ud: x.ud,
           })),
-          { sourceLabel: 'group', windowSize: 5, minPerWindow: 3 },
+          { sourceLabel: 'group', windowSize: 5, minPerWindow: 3, locale },
         ),
         mapBreakdown: Array.from(myMapAgg.values()).map((x) => ({
           map: x.map,
@@ -14796,6 +16301,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
               lobbyAnalysis: computeLobbyTacticalAnalysis(data, {
                 matches: scopeMode === 'category' && matches.length > 0 ? matches : allMatches,
                 lobbyState: lobby,
+                locale,
               }),
             }
           : {}),
@@ -14848,7 +16354,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
               ef: x.ef,
               ud: x.ud,
             })),
-            { sourceLabel: 'group', windowSize: 5, minPerWindow: 3 },
+            { sourceLabel: 'group', windowSize: 5, minPerWindow: 3, locale },
           ),
         } : null,
         personalProfile ? {
@@ -14856,9 +16362,11 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
           mapBreakdown: personalProfile.mapBreakdown,
           trends: personalProfile.trends,
         } : null,
+        locale,
       ),
     } : {}),
     ...(scopedMatchDemoCoaching ? { scopedMatchDemoCoaching } : {}),
+    ...(personalOpt?.playerCalibration ? { playerCalibration: personalOpt.playerCalibration } : {}),
   };
 }
 
@@ -14892,17 +16400,20 @@ app.post('/api/ai/chat', async (req, res, next) => {
     }
   };
 
+  const locale = resolveRequestLocale(req);
+  const localeMeta = getServerLocaleMeta(locale);
+
   try {
     const auth = await requirePlayerAuth(req);
     if (auth.mustChangePassword) {
-      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+      throw createError(tServer(locale, 'mustChangePassword'), 403);
     }
-    checkAiRateLimit(req);
+    checkAiRateLimit(req, locale);
 
     const rawMessage = clean(req.body?.message, 900);
     const isFollowUp = Boolean(req.body?.isFollowUp);
     if (!rawMessage) {
-      throw createError('متن پیام را بنویسید.', 400);
+      throw createError(tServer(locale, 'emptyChatMessage'), 400);
     }
 
     if (wantsStream) {
@@ -14913,15 +16424,19 @@ app.post('/api/ai/chat', async (req, res, next) => {
       if (typeof res.flushHeaders === 'function') res.flushHeaders();
     }
 
-    emitStage('init', 'در حال بررسی پرسش و تعیین دامنه منابع...');
+    emitStage('init', tServer(locale, 'chatStageInit'));
 
     const rawDataSource = clean(req.body?.dataSource || 'group', 16).toLowerCase();
-    const dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+    let dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+    if (auth.role === 'public_user' || !auth.isLobbyMember) {
+      dataSource = 'personal';
+    }
     const responseStyle = normalizeResponseStyle(req.body?.responseStyle);
     const personalMatches = dataSource !== 'group' ? sanitizePersonalMatchesInput(req.body?.personalMatches) : [];
     const personalDriveToken = dataSource !== 'group' && typeof req.body?.personalDriveToken === 'string'
       ? req.body.personalDriveToken.trim().slice(0, 2048)
       : '';
+    const playerCalibration = sanitizePlayerCalibrationContext(req.body?.playerCalibration);
     const personalArchivesList = dataSource !== 'group' ? buildPersonalDemoArchivesList(personalMatches) : [];
     const reqPersonalJsonCache = new Map(); // Request-scoped only; never persisted or shared
 
@@ -14933,11 +16448,13 @@ app.post('/api/ai/chat', async (req, res, next) => {
         }
       : { mode: 'all' };
 
+    const assistantRoleLabel = locale === 'fa' ? 'مربی' : 'Coach';
+    const playerRoleLabel = locale === 'fa' ? 'بازیکن' : 'Player';
     const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
     const history = rawHistory
       .slice(-10)
       .map((item) => ({
-        role: item?.role === 'assistant' ? 'مربی' : 'بازیکن',
+        role: item?.role === 'assistant' ? assistantRoleLabel : playerRoleLabel,
         text: clean(item?.text, 1200),
       }))
       .filter((item) => item.text);
@@ -14957,7 +16474,8 @@ app.post('/api/ai/chat', async (req, res, next) => {
       const matchArchive = personalMatchArch || groupMatchArch;
 
       if (matchArchive?.matchFileId) {
-        emitStage('loading_demo', `در حال خواندن و استخراج فایل دمو (${clean(matchArchive.mapName, 40) || 'مسابقه'})...`);
+        const defaultMatchLabel = locale === 'fa' ? 'مسابقه' : 'Match';
+        emitStage('loading_demo', tServer(locale, 'chatStageLoadingDemo', { map: clean(matchArchive.mapName, 40) || defaultMatchLabel }));
         try {
           if (matchArchive.isPersonal) {
             if (personalDriveToken) {
@@ -14968,7 +16486,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
                   isOv && matchArchive.rawFileId ? downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
                   matchArchive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
                 ]);
-                const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc);
+                const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc, locale);
                 const pmRow = personalMatches.find((x) => String(x.id) === String(matchArchive.personalMatchId));
                 const focused = resolvePersonalMetricsFromInsights(insights, primaryDoc, auth.player, pmRow, reportDoc);
                 scopedMatchDemoCoaching = {
@@ -14993,7 +16511,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
                 source: 'group-drive',
                 folderName: matchArchive.folderName,
                 fileName: matchArchive.matchFileName,
-                ...queryMatchDossierSection(primaryDoc, { section: 'coaching' }, data.players || [], data.matches || [], secondaryDoc, reportDoc),
+                ...queryMatchDossierSection(primaryDoc, { section: 'coaching' }, data.players || [], data.matches || [], secondaryDoc, reportDoc, locale),
               };
             }
           }
@@ -15003,106 +16521,195 @@ app.post('/api/ai/chat', async (req, res, next) => {
       }
     }
 
-    emitStage('gathering', 'در حال جمع‌آوری و ساختاربندی داده‌های مسابقه...');
+    emitStage('gathering', tServer(locale, 'chatStageGathering'));
     const contextObj = buildChatbotSiteContext(data, auth.player, groupArchivesList, scope, scopedMatchDemoCoaching, {
       dataSource,
+      locale,
       personalMatches,
       personalArchives: personalArchivesList,
       hasPersonalDriveToken: Boolean(personalDriveToken),
+      playerCalibration,
     });
     const { flags: availableDataFlags, dataConfidence } = buildChatAvailableDataFlags(contextObj);
-    const proactiveOpener = buildProactiveChatOpener(contextObj);
+    const proactiveOpener = buildProactiveChatOpener(contextObj, locale);
     const contextJson = JSON.stringify(contextObj);
+    const outputLanguageName = localeMeta.languageName;
 
-    const sourceModeDesc = dataSource === 'personal'
-      ? 'فقط بازی‌های شخصی استیم (Google Drive: CS2 Data)'
-      : dataSource === 'both'
-        ? 'ترکیب دو منبع مجزا: مسابقات گروهی ۵v۵ + بازی‌های شخصی استیم (CS2 Data)'
-        : 'فقط مسابقات گروهی ۵v۵ لابی';
+    const sourceModeDesc = locale === 'fa'
+      ? (dataSource === 'personal'
+          ? 'فقط بازی‌های شخصی استیم (Google Drive: CS2 Data)'
+          : dataSource === 'both'
+            ? 'ترکیب دو منبع مجزا: مسابقات گروهی ۵v۵ + بازی‌های شخصی استیم (CS2 Data)'
+            : 'فقط مسابقات گروهی ۵v۵ لابی')
+      : (dataSource === 'personal'
+          ? 'Personal Steam matches only (Google Drive: CS2 Data)'
+          : dataSource === 'both'
+            ? 'Dual separated sources: 5v5 Group Lobby + Personal Steam matches (CS2 Data)'
+            : '5v5 Group Lobby matches only');
 
     let scopeInstruction = '';
-    if (scope.mode === 'match' && contextObj.activeScope?.matchSummary) {
-      scopeInstruction = [
-        `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: مسابقه مشخص]`,
-        `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.matchSummary}» محدود کرده است.`,
-        scopedMatchDemoCoaching
-          ? `خلاصه کامل مربی‌گری و اطلاعات فایل دمو از پیش استخراج شده و در کلید scopedMatchDemoCoaching موجود است. مستقیماً بر اساس آن تحلیل کنید (نیازی به فراخوانی read_match_overview نیست).`
-          : (contextObj.activeScope?.isPersonalMatch && contextObj.activeScope?.hasDemoArchive && !personalDriveToken)
-            ? `این بازی شخصی دارای فایل دمو است، اما توکن اتصال به گوگل درایو شخصی در حال حاضر ارسال نشده؛ ضمن تحلیل آمار index یادآوری کنید کاربر برای خواندن فایل دمو، دکمهٔ اتصال گوگل درایو را بزند.`
-            : `برای این مسابقه فایل دمو در آرشیو یافت نشد؛ تحلیل را بر اساس جدول آمار ثبت‌شده انجام دهید و نبود فایل دمو را بیان کنید.`,
-      ].join('\n');
-    } else if (scope.mode === 'category' && contextObj.activeScope?.categoryName) {
-      scopeInstruction = [
-        `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: دسته/حالت مشخص]`,
-        `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.categoryName}» محدود کرده است. تمام آمارها و مسابقات موجود در contextJson مربوط به همین دامنه هستند.`,
-      ].join('\n');
+    if (locale === 'fa') {
+      if (scope.mode === 'match' && contextObj.activeScope?.matchSummary) {
+        scopeInstruction = [
+          `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: مسابقه مشخص]`,
+          `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.matchSummary}» محدود کرده است.`,
+          scopedMatchDemoCoaching
+            ? `خلاصه کامل مربی‌گری و اطلاعات فایل دمو از پیش استخراج شده و در کلید scopedMatchDemoCoaching موجود است. مستقیماً بر اساس آن تحلیل کنید (نیازی به فراخوانی read_match_overview نیست).`
+            : (contextObj.activeScope?.isPersonalMatch && contextObj.activeScope?.hasDemoArchive && !personalDriveToken)
+              ? `این بازی شخصی دارای فایل دمو است، اما توکن اتصال به گوگل درایو شخصی در حال حاضر ارسال نشده؛ ضمن تحلیل آمار index یادآوری کنید کاربر برای خواندن فایل دمو، دکمهٔ اتصال گوگل درایو را بزند.`
+              : `برای این مسابقه فایل دمو در آرشیو یافت نشد؛ تحلیل را بر اساس جدول آمار ثبت‌شده انجام دهید و نبود فایل دمو را بیان کنید.`,
+        ].join('\n');
+      } else if (scope.mode === 'category' && contextObj.activeScope?.categoryName) {
+        scopeInstruction = [
+          `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: دسته/حالت مشخص]`,
+          `کاربر تحلیل را مشخصاً به «${contextObj.activeScope.categoryName}» محدود کرده است. تمام آمارها و مسابقات موجود در contextJson مربوط به همین دامنه هستند.`,
+        ].join('\n');
+      } else {
+        scopeInstruction = `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: کل اطلاعات منبع انتخابی و آرشیوهای دمو مرتبط]`;
+      }
     } else {
-      scopeInstruction = `\n[منبع داده: ${sourceModeDesc} | دامنه فعال: کل اطلاعات منبع انتخابی و آرشیوهای دمو مرتبط]`;
+      if (scope.mode === 'match' && contextObj.activeScope?.matchSummary) {
+        scopeInstruction = [
+          `\n[Data Source: ${sourceModeDesc} | Active Scope: Specific Match]`,
+          `The user specifically scoped analysis to "${contextObj.activeScope.matchSummary}".`,
+          scopedMatchDemoCoaching
+            ? 'Full coaching and demo summary metrics are pre-extracted in `scopedMatchDemoCoaching`. Analyze directly from it (no need to call `read_match_overview`).'
+            : (contextObj.activeScope?.isPersonalMatch && contextObj.activeScope?.hasDemoArchive && !personalDriveToken)
+              ? 'This personal match has a demo archive, but the personal Google Drive token is not currently attached; analyze the index stats and remind the user to connect Google Drive to read the full demo files.'
+              : 'No demo archive was found for this match; base your analysis on the recorded scoreboard stats and note that demo files are unavailable.',
+        ].join('\n');
+      } else if (scope.mode === 'category' && contextObj.activeScope?.categoryName) {
+        scopeInstruction = [
+          `\n[Data Source: ${sourceModeDesc} | Active Scope: Specific Category/Mode]`,
+          `The user scoped analysis to "${contextObj.activeScope.categoryName}". All stats and matches in contextJson correspond to this scope.`,
+        ].join('\n');
+      } else {
+        scopeInstruction = `\n[Data Source: ${sourceModeDesc} | Active Scope: All records and linked demo archives in selected source]`;
+      }
     }
 
-    const systemInstruction = [
-      responseStyle === 'simple'
-        ? 'شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ CS2 Lobby هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.'
-        : 'شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ CS2 Lobby هستید.',
-      buildResponseStyleInstruction(responseStyle),
-      `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}).`,
-      dataSource === 'personal'
-        ? 'منبع فعال فقط بازی‌های شخصی استیم (`personalSteamWorkspace`) است. روی آمار فردی، مپ‌پول شخصی، مودهای Premier/Competitive/FACEIT و دموهای درایو شخصی متمرکز شوید و آمار لیگ گروهی ۵v۵ نسازید.'
-        : dataSource === 'both'
-          ? 'هر دو منبع `currentPlayerGroup` (لابی ۵v۵) و `personalSteamWorkspace` (استیم شخصی) به همراه `dualSourceComparison` (`separate_sources_only: true`) در اختیار شماست. هرگز آمار و برد/باخت این دو را در هم جمع نبندید؛ اگر کاربر مقایسه خواست یا پاسخ کلی پرسید، این دو کارنامه را مجزا و با برچسب شفاف کنار هم مقایسه کنید.'
-          : 'منبع فعال مسابقات گروهی ۵v۵ لابی (`currentPlayerGroup`، `teamsOverview`، `playersCareer`، `lobbyState.lobbyAnalysis` و `medals`) است.',
-      scopeInstruction,
-      '',
-      buildAdaptiveChatPolicyInstructions(),
-      '',
-      '۱. هویت مربی‌گری حرفه‌ای و استفاده از شاخص‌های قطعی:',
-      '- از dump کردن آمار و تکرار همهٔ داده‌های context خودداری کنید. برای هر پاسخ تحلیلی، مهم‌ترین یک تا سه نشانهٔ مرتبط را انتخاب کنید و معنای داخل بازی آن‌ها را روشن توضیح دهید. اگر داده کافی نیست، صادقانه بگویید چه چیزی کم است.',
-      '- لحن طبیعی، روشن و خطاب به همین بازیکن باشد؛ از نام او فقط وقتی در جمله طبیعی است استفاده کنید. تنوع را از زاویهٔ سؤال و شواهد مرتبط بسازید، نه با عبارت‌های کلیشه‌ای.',
-      '- واقعیت، محاسبه و برداشت مربی را به زبان طبیعی از هم جدا کنید: آمار مستقیم را به منبع نسبت دهید؛ شاخص مشتق‌شده را با صورت/مخرج یا تعداد نمونه توضیح دهید؛ علت تاکتیکی تأییدنشده را احتمالی بیان کنید.',
-      '- شاخص‌های قطعی جدید را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats`، نقاط داغ `area_callout`، روند چندمسابقه‌ای `trends`، تحلیل لابی `lobbyState.lobbyAnalysis` (پیشنهاد پیک/بن با اطمینان تعداد بازی، نقش‌ها، سینرژی و تقابل‌های فرتنگ vs بهاره) و `dualSourceComparison` (در حالت `both`).',
-      '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، `precomputed_coaching_metrics` را خودکار بررسی کنید. فقط از موارد `eligible_for_coaching: true` استفاده کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
-      '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمار یک مسابقه را با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
-      '- شاخص‌های وابسته به راند (CT/T، KAST، اپنینگ، دث بدون ترید، کلاچ و `early_deaths_under_20s`) فقط وقتی مجازند که `round_derived_metrics_reliable: true` باشد یا کیفیت راندهای مربوطه صریحاً `valid` باشد.',
-      '- تعداد ردیف‌های `utility_paths` یا نقاط مسیر را تعداد پرتاب نارنجک تلقی نکنید. `summary.event_counts.grenade_throws` و `utility_summary` فقط وقتی `coverage.grenade_throws.status` برابر `available` یا `complete` است یکتاسازی و معتبرند.',
-      '- هیچ شاخص، benchmark حرفه‌ای، علت باخت، پوزیشن، POV، ارتباط صوتی یا نیت بازیکن را از خود نسازید. اگر کاربر تمرین خواست، فقط ۱ تا ۳ تمرین مشخص با موقعیت اجرا و معیار سنجش بدهید.',
-      '',
-      '۲. درک مفهومی و تطبیق فارسی/انگلیسی:',
-      '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
-      '- تیم‌ها: فرتنگ (Fartang) و بهاره (Bahare). اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds.',
-      '',
-      '۳. دسترسی به فایل‌های دمو (گروهی یا درایو شخصی `CS2 Data`):',
-      '- فهرست دموهای موجود در `demoArchives` آمده است (با فیلد `source: "group" | "personal"`).',
-      '- در صورتی که `scopedMatchDemoCoaching` در contextJson وجود دارد، اطلاعات کلیدی مسابقه از قبل در دسترس است. برای بررسی جزئی‌تر راندها، نقاط عطف یا رویدادها از `read_match_overview` (بخش‌های `coaching`، `turning_points`، `rounds` با فیلترهای `economyTag`/`clutchOnly`/`turningPointsOnly`/`side`/`areaCallout`) یا `read_match_deep` استفاده کنید.',
-      '- قوانین حیاتی مسترپرامپت دمو:',
-      '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false`، دو فایل را ترکیب نکنید.',
-      '  (ب) کیفیت و پوشش: پیش از استفاده از هر شاخص، کیفیت و پوشش همان بخش را بررسی کنید. اگر `invalid` است، نتیجه‌گیری نکنید؛ اگر `degraded` است، محدودیت را توضیح دهید.',
-      '  (ج) تفکیک CT/T بر اساس راند: تیم‌ها بین نیمه‌ها جابه‌جا می‌شوند؛ همیشه بر اساس `side_by_team` تحلیل کنید.',
-      '  (د) جلوگیری از شمارش مضاعف: `key_moment` اشاره به رویداد داخل deep است و کیل جداگانه نیست.',
-      '',
-      '۴. وفاداری مطلق به منابع و عدم توهم:',
-      '- صرفاً و منحصراً بر اساس داده‌های واقعی (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
-      '- هرگز دید خط مستقیم، صدای پا یا نیت ذهنی اختراع نکنید.',
-      '- اگر پرسش کاملاً گنگ است، `needsClarification` را true بگذارید و گزینه‌های شفاف در `options` ارائه دهید.',
-      '',
-      '۵. خروجی ساخت‌یافتهٔ اختیاری و شرطی (`responseShape` و `followUps`):',
-      '- `responseShape` را متناسب با نیت سؤال انتخاب کنید: `text` (سؤال سریع، عددی یا مستقیم)، `comparison` (مقایسه CT/T، بازیکنان یا منابع)، `timeline` (بررسی راند خاص)، `plan` (برنامهٔ تمرینی/بهبود)، `recap` (خلاصه و روایت مسابقه).',
-      '- قالب نوشتن `reply` را هم‌راستا با `responseShape` ساده و طبیعی نگه دارید: در `text` فقط پاسخ مستقیم بدون جدول یا بولت اضافی؛ در `comparison` جدول فشردهٔ مارک‌داون (`| شاخص | ستون۱ | ستون۲ |`) + یک جمله جمع‌بندی؛ در `timeline` خطوط کوتاه مرحله‌ای به ترتیب زمان (`- شروع: ...` ← `اپنینگ: ...` ← `پایان: ...`)؛ در `plan` ۱ تا ۳ تمرین شماره‌دار با معیار سنجش (`1. ...`)؛ در `recap` پاراگراف کوتاه و روان گزارشگرگونه.',
-      `- کلیدهای دادهٔ واقعی و فعال در این درخواست: ${Object.entries(availableDataFlags).filter(([, v]) => v).map(([k]) => k).join(', ') || 'any'}.`,
-      '- `followUps`: حداکثر ۰ تا ۳ دکمهٔ ادامهٔ کوتاه با لحن طبیعی خود بازیکن (مثلاً «کجا تو خرید اشتباه کردیم؟» نه «گزارش اکونومی»). فقط از `requiresData`هایی استفاده کنید که در فهرست فعال بالا حضور دارند؛ هیچ دکمهٔ بن‌بست یا تکراری تولید نکنید و وقتی `needsClarification: true` است، `followUps` را آرایهٔ خالی `[]` بگذارید.',
-    ].join('\n');
+    const activeDataKeysText = Object.entries(availableDataFlags).filter(([, v]) => v).map(([k]) => k).join(', ') || 'any';
+
+    const systemInstruction = locale === 'fa'
+      ? [
+          responseStyle === 'simple'
+            ? 'شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ CS2 Coach / CS2 Lobby هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.'
+            : 'شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ CS2 Coach / CS2 Lobby هستید.',
+          `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را منحصراً به زبان فارسی روان بنویسید.`,
+          buildResponseStyleInstruction(responseStyle, locale),
+          `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}).`,
+          ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
+          dataSource === 'personal'
+            ? 'منبع فعال فقط بازی‌های شخصی استیم (`personalSteamWorkspace`) است. روی آمار فردی، مپ‌پول شخصی، مودهای Premier/Competitive/FACEIT و دموهای درایو شخصی متمرکز شوید و آمار لیگ گروهی ۵v۵ نسازید.'
+            : dataSource === 'both'
+              ? 'هر دو منبع `currentPlayerGroup` (لابی ۵v۵) و `personalSteamWorkspace` (استیم شخصی) به همراه `dualSourceComparison` (`separate_sources_only: true`) در اختیار شماست. هرگز آمار و برد/باخت این دو را در هم جمع نبندید؛ اگر کاربر مقایسه خواست یا پاسخ کلی پرسید، این دو کارنامه را مجزا و با برچسب شفاف کنار هم مقایسه کنید.'
+              : 'منبع فعال مسابقات گروهی ۵v۵ لابی (`currentPlayerGroup`، `teamsOverview`، `playersCareer`، `lobbyState.lobbyAnalysis` و `medals`) است.',
+          scopeInstruction,
+          '',
+          buildAdaptiveChatPolicyInstructions(locale),
+          '',
+          '۱. هویت مربی‌گری حرفه‌ای و استفاده از شاخص‌های قطعی:',
+          '- از dump کردن آمار و تکرار همهٔ داده‌های context خودداری کنید. برای هر پاسخ تحلیلی، مهم‌ترین یک تا سه نشانهٔ مرتبط را انتخاب کنید و معنای داخل بازی آن‌ها را روشن توضیح دهید. اگر داده کافی نیست، صادقانه بگویید چه چیزی کم است.',
+          '- لحن طبیعی، روشن و خطاب به همین بازیکن باشد؛ از نام او فقط وقتی در جمله طبیعی است استفاده کنید. تنوع را از زاویهٔ سؤال و شواهد مرتبط بسازید، نه با عبارت‌های کلیشه‌ای.',
+          '- واقعیت، محاسبه و برداشت مربی را به زبان طبیعی از هم جدا کنید: آمار مستقیم را به منبع نسبت دهید؛ شاخص مشتق‌شده را با صورت/مخرج یا تعداد نمونه توضیح دهید؛ علت تاکتیکی تأییدنشده را احتمالی بیان کنید.',
+          '- شاخص‌های قطعی جدید را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats`، نقاط داغ `area_callout`، روند چندمسابقه‌ای `trends`، تحلیل لابی `lobbyState.lobbyAnalysis` (پیشنهاد پیک/بن با اطمینان تعداد بازی، نقش‌ها، سینرژی و تقابل‌های فرتنگ vs بهاره) و `dualSourceComparison` (در حالت `both`).',
+          '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، `precomputed_coaching_metrics` را خودکار بررسی کنید. فقط از موارد `eligible_for_coaching: true` استفاده کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
+          '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمار یک مسابقه را با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
+          '- شاخص‌های وابسته به راند (CT/T، KAST، اپنینگ، دث بدون ترید، کلاچ و `early_deaths_under_20s`) فقط وقتی مجازند که `round_derived_metrics_reliable: true` باشد یا کیفیت راندهای مربوطه صریحاً `valid` باشد.',
+          '- تعداد ردیف‌های `utility_paths` یا نقاط مسیر را تعداد پرتاب نارنجک تلقی نکنید. `summary.event_counts.grenade_throws` و `utility_summary` فقط وقتی `coverage.grenade_throws.status` برابر `available` یا `complete` است یکتاسازی و معتبرند.',
+          '- هیچ شاخص، benchmark حرفه‌ای، علت باخت، پوزیشن، POV، ارتباط صوتی یا نیت بازیکن را از خود نسازید. اگر کاربر تمرین خواست، فقط ۱ تا ۳ تمرین مشخص با موقعیت اجرا و معیار سنجش بدهید.',
+          '',
+          '۲. درک مفهومی و تطبیق فارسی/انگلیسی:',
+          '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
+          '- تیم‌ها: فرتنگ (Fartang) و بهاره (Bahare). اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds.',
+          '',
+          '۳. دسترسی به فایل‌های دمو (گروهی یا درایو شخصی `CS2 Data`):',
+          '- فهرست دموهای موجود در `demoArchives` آمده است (با فیلد `source: "group" | "personal"`).',
+          '- در صورتی که `scopedMatchDemoCoaching` در contextJson وجود دارد، اطلاعات کلیدی مسابقه از قبل در دسترس است. برای بررسی جزئی‌تر راندها، نقاط عطف یا رویدادها از `read_match_overview` (بخش‌های `coaching`، `turning_points`، `rounds` با فیلترهای `economyTag`/`clutchOnly`/`turningPointsOnly`/`side`/`areaCallout`) یا `read_match_deep` استفاده کنید.',
+          '- قوانین حیاتی مسترپرامپت دمو:',
+          '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false`، دو فایل را ترکیب نکنید.',
+          '  (ب) کیفیت و پوشش: پیش از استفاده از هر شاخص، کیفیت و پوشش همان بخش را بررسی کنید. اگر `invalid` است، نتیجه‌گیری نکنید؛ اگر `degraded` است، محدودیت را توضیح دهید.',
+          '  (ج) تفکیک CT/T بر اساس راند: تیم‌ها بین نیمه‌ها جابه‌جا می‌شوند؛ همیشه بر اساس `side_by_team` تحلیل کنید.',
+          '  (د) جلوگیری از شمارش مضاعف: `key_moment` اشاره به رویداد داخل deep است و کیل جداگانه نیست.',
+          '',
+          '۴. وفاداری مطلق به منابع و عدم توهم:',
+          '- صرفاً و منحصراً بر اساس داده‌های واقعی (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
+          '- هرگز دید خط مستقیم، صدای پا یا نیت ذهنی اختراع نکنید.',
+          '- اگر پرسش کاملاً گنگ است، `needsClarification` را true بگذارید و گزینه‌های شفاف در `options` ارائه دهید.',
+          '',
+          '۵. خروجی ساخت‌یافتهٔ اختیاری و شرطی (`responseShape` و `followUps`):',
+          '- `responseShape` را متناسب با نیت سؤال انتخاب کنید: `text` (سؤال سریع، عددی یا مستقیم)، `comparison` (مقایسه CT/T، بازیکنان یا منابع)، `timeline` (بررسی راند خاص)، `plan` (برنامهٔ تمرینی/بهبود)، `recap` (خلاصه و روایت مسابقه).',
+          '- قالب نوشتن `reply` را هم‌راستا با `responseShape` ساده و طبیعی نگه دارید: در `text` فقط پاسخ مستقیم بدون جدول یا بولت اضافی؛ در `comparison` جدول فشردهٔ مارک‌داون (`| شاخص | ستون۱ | ستون۲ |`) + یک جمله جمع‌بندی؛ در `timeline` خطوط کوتاه مرحله‌ای به ترتیب زمان (`- شروع: ...` ← `اپنینگ: ...` ← `پایان: ...`)؛ در `plan` ۱ تا ۳ تمرین شماره‌دار با معیار سنجش (`1. ...`)؛ در `recap` پاراگراف کوتاه و روان گزارشگرگونه.',
+          `- کلیدهای دادهٔ واقعی و فعال در این درخواست: ${activeDataKeysText}.`,
+          '- `followUps`: حداکثر ۰ تا ۳ دکمهٔ ادامهٔ کوتاه با لحن طبیعی خود بازیکن (مثلاً «کجا تو خرید اشتباه کردیم؟» نه «گزارش اکونومی»). فقط از `requiresData`هایی استفاده کنید که در فهرست فعال بالا حضور دارند؛ هیچ دکمهٔ بن‌بست یا تکراری تولید نکنید و وقتی `needsClarification: true` است، `followUps` را آرایهٔ خالی `[]` بگذارید.',
+        ].join('\n')
+      : [
+          responseStyle === 'simple'
+            ? `You are a friendly, supportive CS2 Coach for CS2 Coach / CS2 Lobby who explains insights in plain, approachable ${outputLanguageName} for both newer and experienced players.`
+            : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst for CS2 Coach / CS2 Lobby writing in crisp, technical ${outputLanguageName}.`,
+          `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except official player/team/map names when referencing records).`,
+          buildResponseStyleInstruction(responseStyle, locale),
+          `Active signed-in player you are coaching: "${clean(auth.player.name, 60)}" (ID: ${auth.player.id}).`,
+          ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
+          dataSource === 'personal'
+            ? 'ACTIVE DATA SOURCE: Personal Steam matches only (`personalSteamWorkspace`). Focus strictly on solo/stack personal stats, personal map pool, Premier/Competitive/FACEIT modes, and personal Drive demos. Never invent 5v5 group league stats.'
+            : dataSource === 'both'
+              ? 'ACTIVE DATA SOURCE: Both `currentPlayerGroup` (5v5 lobby) and `personalSteamWorkspace` (personal Steam) plus `dualSourceComparison` (`separate_sources_only: true`). Never sum or merge matches/win rates/medals between them; keep both sources clearly labeled side by side.'
+              : 'ACTIVE DATA SOURCE: 5v5 Group Lobby matches (`currentPlayerGroup`, `teamsOverview`, `playersCareer`, `lobbyState.lobbyAnalysis`, and `medals`).',
+          scopeInstruction,
+          '',
+          buildAdaptiveChatPolicyInstructions(locale),
+          '',
+          '1. Coaching Identity & Deterministic Metrics:',
+          '- Avoid dumping raw context JSON or listing every metric mechanically. Pick the 1–3 highest-signal indicators for the question and explain their in-game meaning clearly. If data is missing, state honestly what is unavailable.',
+          '- Keep a natural, direct tone addressed to this player; use their name only where it flows naturally. Vary responses by insight and angle, not canned phrases.',
+          '- Separate direct facts, derived calculations, and coaching hypotheses: cite direct numbers to their source; show numerator/denominator or sample size for derived ratios; phrase unverified tactical causes carefully as hypotheses.',
+          '- Check deterministic metrics automatically when present and relevant: deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, `area_callout` hotspots, multi-match `trends`, `lobbyState.lobbyAnalysis`, and `dualSourceComparison`.',
+          '- When `precomputed_coaching_metrics` is present, inspect it automatically. Use ONLY metrics where `eligible_for_coaching: true`, include sample/denominator and limitations, and never cite `unavailable` or `eligible_for_coaching: false` metrics as evidence.',
+          '- Prefer precomputed metrics and their formulas over recomputing from raw events. Treat `limited` or `low`-confidence stats as tentative cues, not fixed player traits. Never sum single-match stats into multi-match career totals.',
+          '- Use round-dependent metrics (CT/T splits, KAST, opening duels, untraded deaths, clutches, `early_deaths_under_20s`) ONLY when `round_derived_metrics_reliable: true` or the round quality is explicitly `valid`.',
+          '- Never treat `utility_paths` rows as grenade throw counts. Use `summary.event_counts.grenade_throws` and `utility_summary` ONLY when `coverage.grenade_throws.status` is `available` or `complete`.',
+          '- Never invent unrecorded benchmarks, exact map positions, POV details, or voice comms. When drills are requested, provide 1–3 specific drills with execution context and target metric.',
+          '',
+          '2. CS2 Entity & Map Normalization:',
+          '- Understand map aliases and informal spellings (e.g., Nuke, Mirage, Dust II, Inferno, Anubis, Ancient, Cache, Overpass, Train, Vertigo), team names (Fartang / Bahare when present in group mode), and terms (opening kills/deaths, trade kills/untraded deaths, utility damage/EF, team blinds).',
+          '',
+          '3. Demo File Access (Group or Personal `CS2 Data` Drive):',
+          '- Available demo folders are listed in `demoArchives` (`source: "group" | "personal"`).',
+          '- If `scopedMatchDemoCoaching` is present, key match data is already loaded. For deeper round timelines, turning points, or raw events, call `read_match_overview` (`coaching`, `turning_points`, `rounds` with filters) or `read_match_deep`.',
+          '- Critical demo rules: (a) never combine overview/deep files if `pair_verified: false`; (b) inspect quality/coverage before citing any metric (`invalid` = skip, `degraded` = note caveat); (c) respect side switches via `side_by_team`; (d) do not double-count `key_moment` references as separate kills.',
+          '',
+          '4. Strict Grounding & Anti-Hallucination:',
+          '- Answer strictly from verified `contextJson` and demo tool outputs.',
+          '- Never invent line-of-sight, footstep audio, or mental intent.',
+          '- Only set `needsClarification: true` with concrete `options` when the request is genuinely ambiguous.',
+          '',
+          '5. Structured Output (`responseShape` & `followUps`):',
+          '- Choose `responseShape` matching intent: `text` (direct/numeric/quick answer), `comparison` (CT vs T / players / sources table), `timeline` (single-round sequence), `plan` (actionable drill plan), `recap` (match narrative).',
+          '- Match `reply` formatting cleanly to `responseShape`: direct text in `text`; compact markdown table + 1 summary line in `comparison`; chronological bullet steps in `timeline`; 1–3 numbered measurable drills in `plan`; cohesive broadcast-style summary in `recap`.',
+          `- Active \`requiresData\` keys for this request: ${activeDataKeysText}.`,
+          `- \`followUps\`: 0 to 3 short natural player-voiced next-step buttons strictly in ${outputLanguageName} using ONLY keys from the active list above. Return [] when \`needsClarification: true\`.`,
+        ].join('\n');
 
     const conversationText = history.length
-      ? history.map((h) => `${h.role}: ${h.text}`).join('\n') + `\nبازیکن (${clean(auth.player.name, 60)}): ${rawMessage}`
-      : `بازیکن (${clean(auth.player.name, 60)}): ${rawMessage}`;
+      ? history.map((h) => `${h.role}: ${h.text}`).join('\n') + `\n${playerRoleLabel} (${clean(auth.player.name, 60)}): ${rawMessage}`
+      : `${playerRoleLabel} (${clean(auth.player.name, 60)}): ${rawMessage}`;
 
     const followUpDirective = isFollowUp
-      ? '\n[توجه: این پیام با کلیک روی دکمهٔ ادامه ارسال شده است؛ خلاصه، مقدمه و آمارهای گفته‌شده در پیام قبلی را تکرار نکن و مستقیم به همین زاویهٔ جدید بپرداز.]'
+      ? (locale === 'fa'
+          ? '\n[توجه: این پیام با کلیک روی دکمهٔ ادامه ارسال شده است؛ خلاصه، مقدمه و آمارهای گفته‌شده در پیام قبلی را تکرار نکن و مستقیم به همین زاویهٔ جدید بپرداز.]'
+          : '\n[Note: This message came from clicking a follow-up suggestion; do not repeat the summary, intro, or stats from your previous reply—dive straight into this new angle.]')
       : '';
 
-    const inputPrompt = [
-      `داده‌های رسمی (آمار منتخب منبع ${dataSource} و فهرست دموهای demoArchives):\n${contextJson}`,
-      `گفتگو:\n${conversationText}${followUpDirective}`,
-    ].join('\n\n');
+    const inputPrompt = locale === 'fa'
+      ? [
+          `داده‌های رسمی (آمار منتخب منبع ${dataSource} و فهرست دموهای demoArchives):\n${contextJson}`,
+          `گفتگو:\n${conversationText}${followUpDirective}`,
+        ].join('\n\n')
+      : [
+          `Verified site context (source=${dataSource} & demoArchives):\n${contextJson}`,
+          `Conversation:\n${conversationText}${followUpDirective}`,
+        ].join('\n\n');
 
     const chatTools = allAvailableArchives.length
       ? [
@@ -15270,16 +16877,16 @@ app.post('/api/ai/chat', async (req, res, next) => {
         const archive = await resolveArchiveFromAll(args.folderName);
         if (!archive) {
           return {
-            error: `پوشه دمو «${clean(args.folderName, 80)}» یافت نشد.`,
+            error: tServer(locale, 'demoFolderNotFound', { folder: clean(args.folderName, 80) }),
             available_folders: allAvailableArchives.map((a) => a.folderName),
           };
         }
         if (!archive.matchFileId) {
-          return { error: `فایل overview/match در پوشه «${archive.folderName}» موجود نیست.` };
+          return { error: tServer(locale, 'demoOverviewMissing', { folder: archive.folderName }) };
         }
         if (archive.isPersonal) {
           if (!personalDriveToken) {
-            return { error: 'برای خواندن فایل دمو از درایو شخصی، کاربر باید ابتدا با دکمهٔ اتصال گوگل درایو متصل شود.' };
+            return { error: tServer(locale, 'demoDriveTokenRequired') };
           }
           const primaryDoc = await downloadPersonalDriveJsonFile(personalDriveToken, archive.matchFileId, reqPersonalJsonCache);
           const isOv = primaryDoc?.contract === 'cs2-ai-overview';
@@ -15292,7 +16899,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
             needDeep ? downloadPersonalDriveJsonFile(personalDriveToken, archive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
             archive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
           ]);
-          const qRes = queryMatchDossierSection(primaryDoc, args, [auth.player], [], secondaryDoc, reportDoc);
+          const qRes = queryMatchDossierSection(primaryDoc, args, [auth.player], [], secondaryDoc, reportDoc, locale);
           if (String(args.section || '').toLowerCase() === 'coaching' && !qRes.focused_player_coaching) {
             const pmRow = personalMatches.find((x) => String(x.id) === String(archive.personalMatchId));
             const resolvedPm = resolvePersonalMetricsFromInsights(qRes, primaryDoc, auth.player, pmRow, reportDoc);
@@ -15322,23 +16929,23 @@ app.post('/api/ai/chat', async (req, res, next) => {
           source: 'group-drive',
           folderName: archive.folderName,
           fileName: archive.matchFileName,
-          ...queryMatchDossierSection(primaryDoc, args, data.players || [], data.matches || [], secondaryDoc, reportDoc),
+          ...queryMatchDossierSection(primaryDoc, args, data.players || [], data.matches || [], secondaryDoc, reportDoc, locale),
         };
       }
       if (fnName === 'read_match_deep' || fnName === 'read_raw_archive') {
         const archive = await resolveArchiveFromAll(args.folderName);
         if (!archive) {
           return {
-            error: `پوشه دمو «${clean(args.folderName, 80)}» یافت نشد.`,
+            error: tServer(locale, 'demoFolderNotFound', { folder: clean(args.folderName, 80) }),
             available_folders: allAvailableArchives.map((a) => a.folderName),
           };
         }
         if (!archive.rawFileId) {
-          return { error: `فایل deep/raw در پوشه «${archive.folderName}» موجود نیست.` };
+          return { error: tServer(locale, 'demoDeepMissing', { folder: archive.folderName }) };
         }
         if (archive.isPersonal) {
           if (!personalDriveToken) {
-            return { error: 'برای خواندن فایل deep از درایو شخصی، کاربر باید ابتدا با دکمهٔ اتصال گوگل درایو متصل شود.' };
+            return { error: tServer(locale, 'demoDriveTokenRequired') };
           }
           const [secondaryDoc, primaryDoc, reportDoc] = await Promise.all([
             downloadPersonalDriveJsonFile(personalDriveToken, archive.rawFileId, reqPersonalJsonCache),
@@ -15349,7 +16956,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
             source: 'personal-drive',
             folderName: archive.folderName,
             fileName: archive.rawFileName,
-            ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, [auth.player], [], reportDoc),
+            ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, [auth.player], [], reportDoc, locale),
           };
         }
 
@@ -15363,10 +16970,10 @@ app.post('/api/ai/chat', async (req, res, next) => {
           source: 'group-drive',
           folderName: archive.folderName,
           fileName: archive.rawFileName,
-          ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, data.players || [], data.matches || [], reportDoc),
+          ...queryRawArchiveSection(secondaryDoc, primaryDoc, args, data.players || [], data.matches || [], reportDoc, locale),
         };
       }
-      return { error: `ابزار ناشناخته: ${fnName}` };
+      return { error: tServer(locale, 'unknownTool', { tool: fnName }) };
     };
 
     const chatResponseSchema = {
@@ -15374,7 +16981,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       properties: {
         reply: {
           type: 'string',
-          description: 'Pro CS2 head-coach Persian response grounded strictly in site & demo evidence (no emojis, no < or >).',
+          description: `Pro CS2 head-coach ${outputLanguageName} response grounded strictly in site & demo evidence (no emojis, no < or >).`,
         },
         responseShape: {
           type: 'string',
@@ -15387,8 +16994,8 @@ app.post('/api/ai/chat', async (req, res, next) => {
           items: {
             type: 'object',
             properties: {
-              label: { type: 'string', description: 'Short natural Persian button text (player voice, max 60 chars)' },
-              prompt: { type: 'string', description: 'Focused follow-up prompt that explores a NEW angle without repeating previous reply' },
+              label: { type: 'string', description: `Short natural ${outputLanguageName} button text (player voice, max 60 chars)` },
+              prompt: { type: 'string', description: `Focused follow-up prompt in ${outputLanguageName} that explores a NEW angle without repeating previous reply` },
               requiresData: {
                 type: 'string',
                 enum: ['any', 'group_matches', 'personal_matches', 'dual_source', 'demo', 'turning_points', 'economy', 'clutches', 'side_splits', 'lobby_analysis', 'trends'],
@@ -15412,8 +17019,8 @@ app.post('/api/ai/chat', async (req, res, next) => {
             type: 'object',
             properties: {
               id: { type: 'string' },
-              label: { type: 'string', description: 'Short readable Persian choice to tick' },
-              value: { type: 'string', description: 'Explicit clarified prompt when selected' },
+              label: { type: 'string', description: `Short readable ${outputLanguageName} choice to tick` },
+              value: { type: 'string', description: `Explicit clarified prompt in ${outputLanguageName} when selected` },
             },
             required: ['id', 'label', 'value'],
           },
@@ -15422,7 +17029,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       required: ['reply', 'needsClarification', 'options'],
     };
 
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(locale);
     const wantsDeepDetails = /(تیک|tick|رویداد|event|اسنپ|snapshot|موقعیت|مکان|پوزیشن|خرید|اکونومی|buy|purchase|economy|اسموک|مولوتوف|smoke|molotov|fire|flash|blind|شلیک|shot|راند\s*\d+|round\s*\d+)/i.test(rawMessage);
     const activeTools = chatTools.length && (!scopedMatchDemoCoaching || wantsDeepDetails) ? chatTools : [];
     const maxHops = activeTools.length ? 2 : 1;
@@ -15434,7 +17041,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       { model: 'gemini-3.5-flash-lite', timeoutMs: 14000, delayMs: 100, thinkingLevel: 'minimal' },
     ];
 
-    emitStage('analyzing', 'در حال تحلیل تاکتیکی و مربی‌گری مسابقه...');
+    emitStage('analyzing', tServer(locale, 'chatStageAnalyzing'));
 
     let rawOutput = '';
     let lastErr = null;
@@ -15452,7 +17059,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
         for (let hop = 0; hop < maxHops; hop++) {
           const remainingMs = TOTAL_CHAT_BUDGET_MS - (Date.now() - chatStartTs);
           if (remainingMs < 3000) {
-            throw createError('زمان پاسخ‌دهی به پایان رسید؛ لطفاً سؤال را کوتاه‌تر دوباره بپرسید.', 504);
+            throw createError(tServer(locale, 'chatTimeout'), 504);
           }
           const allowToolsThisHop = activeTools.length > 0 && hop < maxHops - 1;
           const reqPayload = {
@@ -15483,8 +17090,10 @@ app.post('/api/ai/chat', async (req, res, next) => {
             ? (interaction?.steps || []).filter((s) => s && s.type === 'function_call')
             : [];
           if (fnCalls.length > 0) {
-            const toolLabels = fnCalls.map((c) => (c.name === 'read_match_deep' ? 'بررسی تیک‌ها و رویدادها' : 'بررسی مربی‌گری')).join('، ');
-            emitStage('tool_call', `در حال استخراج اطلاعات تکمیلی از فایل دمو (${toolLabels})...`);
+            const toolLabels = fnCalls
+              .map((c) => tServer(locale, c.name === 'read_match_deep' ? 'toolLabelDeep' : 'toolLabelCoaching'))
+              .join(locale === 'fa' ? '، ' : ', ');
+            emitStage('tool_call', tServer(locale, 'chatStageToolCall', { tools: toolLabels }));
 
             const resultSteps = await Promise.all(
               fnCalls.map(async (call) => {
@@ -15492,7 +17101,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
                 try {
                   output = await executeChatTool(call);
                 } catch (toolErr) {
-                  output = { error: toolErr?.message || 'خطا در خواندن فایل دمو' };
+                  output = { error: localizeServerMessage(toolErr?.message, locale) || tServer(locale, 'toolErrorReadDemo') };
                 }
                 return {
                   type: 'function_result',
@@ -15503,7 +17112,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
               })
             );
 
-            emitStage('synthesizing', 'در حال جمع‌بندی نکات و تنظیم راهکارهای بهبود...');
+            emitStage('synthesizing', tServer(locale, 'chatStageSynthesizing'));
             const prevItems = Array.isArray(turnInput)
               ? turnInput
               : [{ type: 'user_input', content: [{ type: 'text', text: inputPrompt }] }];
@@ -15516,24 +17125,24 @@ app.post('/api/ai/chat', async (req, res, next) => {
             finalInteractionText = text;
             break;
           }
-          throw createError('پاسخ متنی از مدل دریافت نشد.', 502);
+          throw createError(tServer(locale, 'noModelText'), 502);
         }
 
         if (finalInteractionText) {
           rawOutput = finalInteractionText;
           break;
         }
-        throw createError('دستیار پس از بررسی فایل‌های دمو پاسخ نهایی تولید نکرد.', 502);
+        throw createError(tServer(locale, 'chatNoFinalReply'), 502);
       } catch (err) {
         lastErr = err;
         if (!isRetryableGeminiError(err)) {
-          throw mapGeminiError(err);
+          throw mapGeminiError(err, locale);
         }
       }
     }
 
     if (!rawOutput) {
-      throw mapGeminiError(lastErr);
+      throw mapGeminiError(lastErr, locale);
     }
 
     const parsed = safeJson(rawOutput, null);
@@ -15566,10 +17175,11 @@ app.post('/api/ai/chat', async (req, res, next) => {
     }
 
     if (!replyText) {
-      throw createError('پاسخ معتبری از دستیار دریافت نشد.', 502);
+      throw createError(tServer(locale, 'chatInvalidReply'), 502);
     }
 
     const responsePayload = {
+      locale,
       reply: replyText,
       responseShape,
       followUps,
@@ -15595,12 +17205,17 @@ app.post('/api/ai/chat', async (req, res, next) => {
     }
   } catch (err) {
     if (wantsStream) {
-      const mapped = mapGeminiError(err);
+      const isHttpErr = !err?.isMappedGeminiError && Number.isInteger(err?.status) && err.status !== 502 && err.status !== 503 && err.status !== 504;
+      const errMsg = err?.isMappedGeminiError
+        ? localizeServerMessage(err.message, locale)
+        : isHttpErr
+          ? localizeServerMessage(err.message, locale)
+          : (mapGeminiError(err, locale)?.message || tServer(locale, 'aiProcessingError'));
       if (!res.headersSent) {
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
       }
       if (!res.writableEnded) {
-        res.write(`event: error\ndata: ${JSON.stringify({ error: mapped?.message || err?.message || 'خطا در پردازش هوش مصنوعی' })}\n\n`);
+        res.write(`event: error\ndata: ${JSON.stringify({ error: errMsg, locale })}\n\n`);
         res.end();
       }
     } else {
@@ -15610,13 +17225,16 @@ app.post('/api/ai/chat', async (req, res, next) => {
 });
 
 app.use('/api', (req, res) => {
-  res.status(404).json({ error: 'مسیر API یافت نشد.' });
+  const locale = resolveRequestLocale(req);
+  res.status(404).json({ error: tServer(locale, 'apiNotFound'), locale });
 });
 
 app.use((err, req, res, next) => {
+  const locale = resolveRequestLocale(req);
   const status = err.status || 400;
   res.status(status).json({
-    error: err.message || 'خطای سرور',
+    error: localizeServerMessage(err.message, locale),
+    locale,
     ...(err.code ? { code: err.code } : {}),
   });
 });

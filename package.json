@@ -7,12 +7,16 @@
     "dev": "node server.js",
     "build": "node --check server.js",
     "start": "node server.js",
-    "lint": "node --check server.js"
+    "lint": "node --check server.js && npx eslint firestore.rules"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
     "@laihoe/demoparser2": "^0.42.3",
     "express": "^4.21.2",
     "unbzip2-stream": "^1.4.3"
+  },
+  "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "eslint": "^10.17.0"
   }
 }

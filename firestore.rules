@@ -1,0 +1,434 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email in ['hesammomeni14@gmail.com', 'smhb.m74@gmail.com'] ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNumeric(val) {
+      return val is int || val is float;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_:-]+$');
+    }
+
+    function isValidUserUid(uid) {
+      return uid is string && uid.size() >= 6 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_:-]+$');
+    }
+
+    function isValidPublicUserProfile(data, uid) {
+      return data is map &&
+        data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'rankSystem',
+          'rankTierId',
+          'mainRole',
+          'preferredMaps',
+          'preferredLocale',
+          'onboardingCompleted',
+          'driveFolderLinked',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'avatarUrl',
+          'steamId64',
+          'rankSystem',
+          'rankLabel',
+          'rankTierId',
+          'mainRole',
+          'preferredMaps',
+          'preferredLocale',
+          'onboardingCompleted',
+          'driveFolderLinked',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid == uid &&
+        isValidUserUid(data.uid) &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 254 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.displayName is string &&
+        data.displayName.size() >= 2 &&
+        data.displayName.size() <= 40 &&
+        (!('avatarUrl' in data) || (
+          data.avatarUrl is string &&
+          data.avatarUrl.size() <= 512 &&
+          data.avatarUrl.matches('^(https://.+)?$')
+        )) &&
+        (!('steamId64' in data) || (
+          data.steamId64 is string &&
+          data.steamId64.size() <= 17 &&
+          data.steamId64.matches('^(7656119[0-9]{10})?$')
+        )) &&
+        data.rankSystem in ['premier', 'faceit', 'unranked'] &&
+        (!('rankLabel' in data) || (
+          data.rankLabel is string &&
+          data.rankLabel.size() <= 32 &&
+          data.rankLabel.matches('^[a-zA-Z0-9_-]*$')
+        )) &&
+        data.rankTierId in ['tier_1', 'tier_2', 'tier_3', 'tier_4', 'tier_5', 'tier_6', 'tier_7', 'unranked'] &&
+        data.mainRole in ['entry', 'awper', 'support', 'lurker', 'igl', 'flex'] &&
+        data.preferredMaps is list &&
+        data.preferredMaps.size() <= 9 &&
+        (data.preferredMaps.size() == 0 || data.preferredMaps[0] is string) &&
+        data.preferredMaps.hasOnly([
+          'mirage',
+          'inferno',
+          'dust2',
+          'nuke',
+          'ancient',
+          'anubis',
+          'overpass',
+          'train',
+          'vertigo'
+        ]) &&
+        data.preferredLocale in ['fa', 'en'] &&
+        data.onboardingCompleted is bool &&
+        data.driveFolderLinked is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMembershipState(data) {
+      return data is map &&
+        data.keys().hasAll(['isLobbyMember', 'linkedLobbyPlayerId', 'updatedAt']) &&
+        data.keys().hasOnly(['isLobbyMember', 'linkedLobbyPlayerId', 'linkedByAdminAt', 'updatedAt']) &&
+        data.isLobbyMember is bool &&
+        data.linkedLobbyPlayerId is string &&
+        data.linkedLobbyPlayerId.size() <= 64 &&
+        data.linkedLobbyPlayerId.matches('^[a-zA-Z0-9_-]*$') &&
+        (!('linkedByAdminAt' in data) || data.linkedByAdminAt is timestamp) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDailyUsage(data) {
+      return data is map &&
+        data.keys().hasAll(['dateUtc', 'aiChats', 'aiAnalyses', 'demoParses', 'byokEnabled', 'updatedAt']) &&
+        data.keys().hasOnly(['dateUtc', 'aiChats', 'aiAnalyses', 'demoParses', 'byokEnabled', 'byokMaskedLast4', 'updatedAt']) &&
+        data.dateUtc is string &&
+        data.dateUtc.size() == 10 &&
+        data.dateUtc.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.aiChats is int && data.aiChats >= 0 && data.aiChats <= 10000 &&
+        data.aiAnalyses is int && data.aiAnalyses >= 0 && data.aiAnalyses <= 1000 &&
+        data.demoParses is int && data.demoParses >= 0 && data.demoParses <= 500 &&
+        data.byokEnabled is bool &&
+        (!('byokMaskedLast4' in data) || (data.byokMaskedLast4 is string && data.byokMaskedLast4.size() <= 16)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserGoal(data, uid, goalId) {
+      return data is map &&
+        data.keys().hasAll(['id', 'ownerUid', 'text', 'metricKey', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'text',
+          'metricKey',
+          'targetValue',
+          'baselineValue',
+          'status',
+          'evaluationNote',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == goalId &&
+        data.id is string &&
+        data.id.size() >= 4 &&
+        data.id.size() <= 64 &&
+        data.id.matches('^[a-zA-Z0-9_-]+$') &&
+        data.ownerUid == uid &&
+        isValidUserUid(data.ownerUid) &&
+        data.text is string &&
+        data.text.size() >= 2 &&
+        data.text.size() <= 200 &&
+        data.metricKey is string &&
+        data.metricKey.size() >= 2 &&
+        data.metricKey.size() <= 40 &&
+        data.metricKey.matches('^[a-zA-Z0-9_]+$') &&
+        (!('targetValue' in data) || isNumeric(data.targetValue)) &&
+        (!('baselineValue' in data) || isNumeric(data.baselineValue)) &&
+        data.status in ['active', 'achieved', 'missed', 'archived'] &&
+        (!('evaluationNote' in data) || (data.evaluationNote is string && data.evaluationNote.size() <= 280)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalMatch(data, uid, matchId) {
+      return data is map &&
+        data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'mapId',
+          'playedAt',
+          'scoreTeam',
+          'scoreEnemy',
+          'result',
+          'kills',
+          'deaths',
+          'assists',
+          'adr',
+          'kd',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'mapId',
+          'playedAt',
+          'scoreTeam',
+          'scoreEnemy',
+          'result',
+          'kills',
+          'deaths',
+          'assists',
+          'adr',
+          'kd',
+          'driveFileId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == matchId &&
+        data.id is string &&
+        data.id.size() >= 4 &&
+        data.id.size() <= 80 &&
+        data.id.matches('^[a-zA-Z0-9_:-]+$') &&
+        data.ownerUid == uid &&
+        isValidUserUid(data.ownerUid) &&
+        data.mapId in ['mirage', 'inferno', 'dust2', 'nuke', 'ancient', 'anubis', 'overpass', 'train', 'vertigo'] &&
+        data.playedAt is string &&
+        data.playedAt.size() >= 4 &&
+        data.playedAt.size() <= 40 &&
+        data.playedAt.matches('^[0-9T:+.Z-]+$') &&
+        data.scoreTeam is int && data.scoreTeam >= 0 && data.scoreTeam <= 100 &&
+        data.scoreEnemy is int && data.scoreEnemy >= 0 && data.scoreEnemy <= 100 &&
+        data.result in ['W', 'L', 'T'] &&
+        data.kills is int && data.kills >= 0 && data.kills <= 200 &&
+        data.deaths is int && data.deaths >= 0 && data.deaths <= 200 &&
+        data.assists is int && data.assists >= 0 && data.assists <= 200 &&
+        isNumeric(data.adr) && data.adr >= 0 && data.adr <= 1000 &&
+        isNumeric(data.kd) && data.kd >= 0 && data.kd <= 200 &&
+        (!('driveFileId' in data) || (
+          data.driveFileId is string &&
+          data.driveFileId.size() <= 128 &&
+          data.driveFileId.matches('^[a-zA-Z0-9_-]*$')
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminDoc(data, uid) {
+      return data is map &&
+        data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
+        data.uid == uid &&
+        isValidUserUid(data.uid) &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 254 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.grantedAt is timestamp;
+    }
+
+    // Explicit Admin RBAC registry
+    match /admins/{uid} {
+      allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+      allow list: if false;
+      allow create, update: if isValidUserUid(uid) && isValidAdminDoc(incoming(), uid) && isAdmin() && incoming().grantedAt == request.time;
+      allow delete: if isValidUserUid(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    // Master source of truth for CS2 Coach users (strict owner-only PII isolation)
+    match /users/{uid} {
+      allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+      allow list: if false;
+
+      allow create: if isValidUserUid(uid) &&
+        isVerifiedOwner(uid) &&
+        isValidPublicUserProfile(incoming(), uid) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidUserUid(uid) &&
+        isValidPublicUserProfile(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isVerifiedOwner(uid) &&
+            incoming().email == existing().email &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'avatarUrl',
+              'steamId64',
+              'rankSystem',
+              'rankLabel',
+              'rankTierId',
+              'mainRole',
+              'preferredMaps',
+              'preferredLocale',
+              'onboardingCompleted',
+              'driveFolderLinked',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidUserUid(uid) && isAdmin();
+
+      // Client read-only protected system sub-documents
+      match /system/membership {
+        allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create, update: if isValidUserUid(uid) &&
+          isValidMembershipState(incoming()) &&
+          incoming().updatedAt == request.time &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/users/$(uid));
+        allow delete: if isValidUserUid(uid) && isAdmin();
+      }
+
+      match /system/quota {
+        allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create, update: if isValidUserUid(uid) &&
+          isValidDailyUsage(incoming()) &&
+          incoming().updatedAt == request.time &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/users/$(uid));
+        allow delete: if isValidUserUid(uid) && isAdmin();
+      }
+
+      // Per-user Next-Match Goal subcollection
+      match /goals/{goalId} {
+        allow get: if isValidId(goalId) && isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+        allow list: if isValidUserUid(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerUid == uid;
+
+        allow create: if isValidId(goalId) &&
+          isValidUserUid(uid) &&
+          isVerifiedOwner(uid) &&
+          isValidUserGoal(incoming(), uid, goalId) &&
+          incoming().status == 'active' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isValidId(goalId) &&
+          isValidUserUid(uid) &&
+          isValidUserGoal(incoming(), uid, goalId) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid)) &&
+          (
+            isAdmin() ||
+            (
+              isVerifiedOwner(uid) &&
+              existing().status == 'active' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'text',
+                'metricKey',
+                'targetValue',
+                'baselineValue',
+                'status',
+                'evaluationNote',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(goalId) && isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
+      }
+
+      // Per-user Personal Match Summaries subcollection
+      match /matches/{matchId} {
+        allow get: if isValidId(matchId) && isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+        allow list: if isValidUserUid(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerUid == uid;
+
+        allow create: if isValidId(matchId) &&
+          isValidUserUid(uid) &&
+          isVerifiedOwner(uid) &&
+          isValidPersonalMatch(incoming(), uid, matchId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isValidId(matchId) &&
+          isValidUserUid(uid) &&
+          isValidPersonalMatch(incoming(), uid, matchId) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid)) &&
+          (
+            isAdmin() ||
+            (
+              isVerifiedOwner(uid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'mapId',
+                'playedAt',
+                'scoreTeam',
+                'scoreEnemy',
+                'result',
+                'kills',
+                'deaths',
+                'assists',
+                'adr',
+                'kd',
+                'driveFileId',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(matchId) && isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
+      }
+    }
+  }
+}

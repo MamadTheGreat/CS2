@@ -1,0 +1,363 @@
+{
+  "entities": {
+    "PublicUserProfile": {
+      "title": "PublicUserProfile",
+      "description": "User-configurable CS2 Coach profile isolated per Firebase Auth UID.",
+      "type": "object",
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "rankSystem",
+        "rankTierId",
+        "mainRole",
+        "preferredMaps",
+        "preferredLocale",
+        "onboardingCompleted",
+        "driveFolderLinked",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching request.auth.uid (immutable).",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_:-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address (immutable via client form).",
+          "minLength": 5,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name shown in CS2 Coach personal workspace.",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional HTTPS Google avatar URL or empty string.",
+          "maxLength": 512,
+          "pattern": "^(https://.+)?$"
+        },
+        "steamId64": {
+          "type": "string",
+          "description": "Optional 17-digit SteamID64 string or empty string.",
+          "maxLength": 17,
+          "pattern": "^(7656119[0-9]{10})?$"
+        },
+        "rankSystem": {
+          "type": "string",
+          "description": "Selected CS2 competitive rank system.",
+          "enum": ["premier", "faceit", "unranked"]
+        },
+        "rankLabel": {
+          "type": "string",
+          "description": "Optional normalized rank label (e.g., premier_15k or faceit_7) or empty string.",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_-]*$"
+        },
+        "rankTierId": {
+          "type": "string",
+          "description": "Canonical 7-tier benchmark ID.",
+          "enum": ["tier_1", "tier_2", "tier_3", "tier_4", "tier_5", "tier_6", "tier_7", "unranked"]
+        },
+        "mainRole": {
+          "type": "string",
+          "description": "Primary CS2 tactical role.",
+          "enum": ["entry", "awper", "support", "lurker", "igl", "flex"]
+        },
+        "preferredMaps": {
+          "type": "array",
+          "description": "Bounded list (max 9) of preferred Active Duty maps.",
+          "maxItems": 9
+        },
+        "preferredLocale": {
+          "type": "string",
+          "description": "Active UI and AI Coach response locale.",
+          "enum": ["fa", "en"]
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether the 30-second public onboarding wizard is finished."
+        },
+        "driveFolderLinked": {
+          "type": "boolean",
+          "description": "Whether user linked personal Google Drive CS2 Data storage."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last profile update."
+        }
+      }
+    },
+    "UserMembershipState": {
+      "title": "UserMembershipState",
+      "description": "Admin/server-managed optional binding to the creator's 5v5 community lobby.",
+      "type": "object",
+      "required": ["isLobbyMember", "linkedLobbyPlayerId", "updatedAt"],
+      "properties": {
+        "isLobbyMember": {
+          "type": "boolean",
+          "description": "True only when explicitly linked to a community lobby player."
+        },
+        "linkedLobbyPlayerId": {
+          "type": "string",
+          "description": "Linked lobby player ID or empty string.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]*$"
+        },
+        "linkedByAdminAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional timestamp when an admin linked this user."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last membership update."
+        }
+      }
+    },
+    "UserDailyUsage": {
+      "title": "UserDailyUsage",
+      "description": "Server/admin-managed daily quota counters and masked BYOK metadata (no secrets).",
+      "type": "object",
+      "required": ["dateUtc", "aiChats", "aiAnalyses", "demoParses", "byokEnabled", "updatedAt"],
+      "properties": {
+        "dateUtc": {
+          "type": "string",
+          "description": "UTC date string YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "aiChats": {
+          "type": "integer",
+          "description": "Daily AI chat count (0..10000)."
+        },
+        "aiAnalyses": {
+          "type": "integer",
+          "description": "Daily AI deep analysis count (0..1000)."
+        },
+        "demoParses": {
+          "type": "integer",
+          "description": "Daily server demo parse count (0..500)."
+        },
+        "byokEnabled": {
+          "type": "boolean",
+          "description": "Whether the user has an active personal Gemini API key."
+        },
+        "byokMaskedLast4": {
+          "type": "string",
+          "description": "Masked display hint only (e.g. AIza••••1234) or empty string.",
+          "maxLength": 16
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last quota/BYOK status update."
+        }
+      }
+    },
+    "UserMatchGoal": {
+      "title": "UserMatchGoal",
+      "description": "Personal Next-Match Goal record scoped to a single Firebase user.",
+      "type": "object",
+      "required": ["id", "ownerUid", "text", "metricKey", "status", "createdAt", "updatedAt"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_:-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "metricKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "targetValue": {
+          "type": "number",
+          "description": "Optional numeric goal threshold."
+        },
+        "baselineValue": {
+          "type": "number",
+          "description": "Optional numeric baseline at goal creation."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "achieved", "missed", "archived"]
+        },
+        "evaluationNote": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PersonalMatchSummary": {
+      "title": "PersonalMatchSummary",
+      "description": "Compact personal match KPI summary (<12 KiB); full dossier stays in user's Google Drive.",
+      "type": "object",
+      "required": [
+        "id",
+        "ownerUid",
+        "mapId",
+        "playedAt",
+        "scoreTeam",
+        "scoreEnemy",
+        "result",
+        "kills",
+        "deaths",
+        "assists",
+        "adr",
+        "kd",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_:-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_:-]+$"
+        },
+        "mapId": {
+          "type": "string",
+          "enum": ["mirage", "inferno", "dust2", "nuke", "ancient", "anubis", "overpass", "train", "vertigo"]
+        },
+        "playedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[0-9T:+.Z-]+$"
+        },
+        "scoreTeam": {
+          "type": "integer"
+        },
+        "scoreEnemy": {
+          "type": "integer"
+        },
+        "result": {
+          "type": "string",
+          "enum": ["W", "L", "T"]
+        },
+        "kills": {
+          "type": "integer"
+        },
+        "deaths": {
+          "type": "integer"
+        },
+        "assists": {
+          "type": "integer"
+        },
+        "adr": {
+          "type": "number"
+        },
+        "kd": {
+          "type": "number"
+        },
+        "driveFileId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]*$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "AdminRoleDoc": {
+      "title": "AdminRoleDoc",
+      "description": "Explicit Firestore admin allowlist record.",
+      "type": "object",
+      "required": ["uid", "email", "grantedAt"],
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_:-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/PublicUserProfile" },
+      "description": "Isolated public user profile, rank calibration, preferred maps, and locale."
+    },
+    "/users/{uid}/system/membership": {
+      "schema": { "$ref": "#/entities/UserMembershipState" },
+      "description": "Admin-controlled community lobby link status (client read-only)."
+    },
+    "/users/{uid}/system/quota": {
+      "schema": { "$ref": "#/entities/UserDailyUsage" },
+      "description": "Server/admin-controlled daily usage quota and masked BYOK indicator (client read-only)."
+    },
+    "/users/{uid}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/UserMatchGoal" },
+      "description": "Per-user Next-Match Goal tracking subcollection."
+    },
+    "/users/{uid}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/PersonalMatchSummary" },
+      "description": "Per-user lightweight personal match KPI summaries synced alongside Google Drive CS2 Data."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRoleDoc" },
+      "description": "Explicit RBAC admin registry checked by Firestore security rules."
+    }
+  }
+}

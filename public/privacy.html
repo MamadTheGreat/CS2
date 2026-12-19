@@ -4,102 +4,390 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index,follow">
-  <title>سیاست حریم خصوصی | Privacy Policy — CS2 Studio</title>
+  <meta name="description" content="Bilingual Privacy Policy for CS2 Coach — explaining Google Sign-In, limited Google Drive (drive.file / CS2 Data), Cloud Firestore isolation, demo processing, and AI features.">
+  <title>سیاست حریم خصوصی | Privacy Policy — CS2 Coach</title>
   <style>
-    :root{color-scheme:dark;--bg:#0c1218;--panel:#141e27;--text:#e8eef2;--muted:#aebbc4;--accent:#c8f36b;--line:#2c3944}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.85 system-ui,-apple-system,"Segoe UI",sans-serif}
-    main{width:min(920px,calc(100% - 32px));margin:36px auto 60px}.hero,.policy{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(20px,4vw,38px);margin-bottom:18px}
-    h1,h2{line-height:1.4}h1{margin:0 0 8px;font-size:clamp(25px,5vw,36px)}h2{font-size:22px;margin:0 0 12px;color:var(--accent)}h3{font-size:17px;margin:22px 0 5px}
-    p,li{color:var(--muted)}a{color:var(--accent)}.meta{font-size:14px}.en{direction:ltr;text-align:left;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.en ul{padding-left:24px;padding-right:0}.en ol{padding-left:24px;padding-right:0}.en h2{color:var(--accent)}
-    .notice{border-inline-start:3px solid var(--accent);padding:10px 14px;background:#c8f36b0c;border-radius:7px}.back{display:inline-block;margin-top:14px;text-decoration:none;border:1px solid var(--line);padding:7px 12px;border-radius:8px}
-    @media(max-width:600px){main{width:calc(100% - 20px);margin:12px auto 30px}.hero,.policy{padding:18px}}
+    :root{
+      color-scheme:dark;
+      --bg:#090d11;
+      --panel:#111820;
+      --panel-2:#0d141b;
+      --text:#ecf2f7;
+      --muted:#aab7c4;
+      --accent:#c8f36b;
+      --accent-soft:#c8f36b14;
+      --cyan:#6fd6ff;
+      --line:#24313d;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      background:radial-gradient(circle at top,#13202d 0%,var(--bg) 54%);
+      color:var(--text);
+      font:15.5px/1.85 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    }
+    main{width:min(980px,calc(100% - 32px));margin:32px auto 64px}
+    .hero,.policy,.summary-card{
+      background:var(--panel);
+      border:1px solid var(--line);
+      border-radius:16px;
+      padding:clamp(20px,4vw,34px);
+      margin-bottom:18px;
+    }
+    .hero-top{
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      justify-content:space-between;
+      gap:12px;
+      margin-bottom:12px;
+    }
+    .brand-tag{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      font-size:12px;
+      font-weight:700;
+      letter-spacing:.08em;
+      text-transform:uppercase;
+      color:var(--accent);
+      border:1px solid #354728;
+      background:var(--accent-soft);
+      padding:4px 10px;
+      border-radius:999px;
+    }
+    .lang-bar{
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+    }
+    .lang-btn{
+      appearance:none;
+      cursor:pointer;
+      background:var(--panel-2);
+      color:var(--muted);
+      border:1px solid var(--line);
+      border-radius:8px;
+      padding:6px 12px;
+      font:600 13px/1.3 inherit;
+      transition:border-color .15s,color .15s,background .15s;
+    }
+    .lang-btn[aria-pressed="true"]{
+      color:var(--accent);
+      border-color:var(--accent);
+      background:var(--accent-soft);
+    }
+    h1,h2,h3{line-height:1.4;margin-top:0}
+    h1{margin-bottom:8px;font-size:clamp(24px,4.5vw,34px)}
+    h2{font-size:21px;margin-bottom:14px;color:var(--accent)}
+    h3{font-size:16.5px;margin:22px 0 6px;color:#f3f7fb}
+    p,li{color:var(--muted)}
+    a{color:var(--accent)}
+    code{
+      font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+      font-size:.9em;
+      background:#0b1117;
+      border:1px solid #22303c;
+      padding:1px 6px;
+      border-radius:5px;
+      color:var(--cyan);
+      direction:ltr;
+      unicode-bidi:embed;
+    }
+    .meta{font-size:13.5px;color:#8fa0b0;margin:8px 0 0}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+    .nav-link{
+      display:inline-flex;
+      align-items:center;
+      gap:6px;
+      text-decoration:none;
+      border:1px solid var(--line);
+      background:var(--panel-2);
+      color:var(--text);
+      padding:7px 13px;
+      border-radius:9px;
+      font-size:13.5px;
+    }
+    .nav-link.primary{border-color:var(--accent);color:var(--accent)}
+    .summary-grid{
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+      gap:12px;
+      margin-top:12px;
+    }
+    .mini-box{
+      background:var(--panel-2);
+      border:1px solid var(--line);
+      border-radius:12px;
+      padding:14px;
+    }
+    .mini-box strong{display:block;color:var(--text);margin-bottom:4px;font-size:14px}
+    .mini-box p{margin:0;font-size:13.5px;line-height:1.65}
+    .notice{
+      border-inline-start:3px solid var(--accent);
+      padding:11px 14px;
+      background:var(--accent-soft);
+      border-radius:8px;
+      color:var(--text);
+      margin-top:18px;
+    }
+    .en{
+      direction:ltr;
+      text-align:left;
+      font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    }
+    ul{padding-inline-start:22px;margin:8px 0}
+    li{margin-bottom:4px}
+    table{
+      width:100%;
+      border-collapse:collapse;
+      margin:12px 0;
+      font-size:14px;
+    }
+    th,td{
+      border:1px solid var(--line);
+      padding:9px 11px;
+      text-align:start;
+      vertical-align:top;
+    }
+    th{background:var(--panel-2);color:var(--text)}
+    td{color:var(--muted)}
+    .is-hidden{display:none}
+    @media(max-width:640px){
+      main{width:calc(100% - 20px);margin:14px auto 34px}
+      .hero,.policy,.summary-card{padding:18px}
+      table{display:block;overflow-x:auto}
+    }
   </style>
 </head>
 <body>
 <main>
   <header class="hero">
-    <h1>سیاست حریم خصوصی CS2 Studio</h1>
-    <p>این سیاست توضیح می‌دهد CS2 Studio هنگام استفاده از سایت، تحلیل مسابقه‌ها و اتصال اختیاری Google Drive چه اطلاعاتی را پردازش می‌کند.</p>
-    <p class="meta">تاریخ اجرا: ۱۷ دسامبر ۲۰۲۶</p>
-    <a class="back" href="/">بازگشت به برنامه</a>
+    <div class="hero-top">
+      <span class="brand-tag">CS2 Coach · Privacy Policy</span>
+      <div class="lang-bar" role="group" aria-label="Language filter">
+        <button type="button" class="lang-btn" data-lang-filter="all" aria-pressed="true">هر دو زبان / Both</button>
+        <button type="button" class="lang-btn" data-lang-filter="fa" aria-pressed="false">فارسی</button>
+        <button type="button" class="lang-btn" data-lang-filter="en" aria-pressed="false">English</button>
+      </div>
+    </div>
+    <h1>سیاست حریم خصوصی CS2 Coach / Privacy Policy</h1>
+    <p>
+      این سند به‌صورت شفاف و دوزبانه توضیح می‌دهد پلتفرم <strong>CS2 Coach</strong> هنگام ورود با گوگل، اتصال به Google Drive شخصی (<code>drive.file</code> / پوشهٔ <code>CS2 Data</code>)، ذخیرهٔ پروفایل در Cloud Firestore، پردازش فایل‌های دمو و استفاده از هوش مصنوعی چه داده‌هایی را پردازش و چگونه از آن‌ها محافظت می‌کند.
+    </p>
+    <p class="en">
+      This bilingual policy transparently explains what data <strong>CS2 Coach</strong> accesses when you sign in with Google, connect your personal Google Drive (<code>drive.file</code> / <code>CS2 Data</code> folder), store your lightweight profile in Cloud Firestore, analyze CS2 demos, or use AI coaching features.
+    </p>
+    <p class="meta">Effective Date / تاریخ اجرا: December 19, 2026 (۱۹ دسامبر ۲۰۲۶) · Official App Name: CS2 Coach (formerly CS2 Lobby / CS2 Studio)</p>
+    <div class="actions">
+      <a class="nav-link primary" href="/">بازگشت به برنامه / Back to CS2 Coach</a>
+      <a class="nav-link" href="/about">درباره برنامه / About</a>
+      <a class="nav-link" href="#policy-en">Jump to English</a>
+      <a class="nav-link" href="#policy-fa">پرش به فارسی</a>
+    </div>
   </header>
 
-  <article class="policy" lang="fa" dir="rtl">
-    <h2>نسخهٔ فارسی</h2>
-    <h3>۱. اطلاعاتی که پردازش می‌شود</h3>
-    <p>بسته به امکاناتی که استفاده می‌کنید، برنامه ممکن است نام نمایشی و ایمیل حساب Google متصل‌شده، نام کاربری و رمز ورود حساب بازیکن در سایت، اطلاعات تیم و مسابقه، آمار بازی و داده‌هایی را که خودتان وارد یا بارگذاری می‌کنید پردازش کند. رمز ورود حساب بازیکن به‌صورت هش نمک‌دار ذخیره می‌شود، نه به شکل متن ساده. اتصال Google Drive اختیاری است.</p>
+  <section class="summary-card" aria-label="Data access at a glance">
+    <h2>خلاصهٔ دسترسی‌ها در یک نگاه / Access Summary</h2>
+    <div class="summary-grid">
+      <div class="mini-box">
+        <strong>Google Sign-In &amp; Firebase Auth</strong>
+        <p>Reads verified Google email, display name, and UID solely to authenticate your account and isolate your workspace.</p>
+      </div>
+      <div class="mini-box">
+        <strong>Google Drive (<code>drive.file</code> only)</strong>
+        <p>Limited exclusively to your personal <code>CS2 Data</code> folder and files created/opened by CS2 Coach. Cannot browse or touch other Drive files.</p>
+      </div>
+      <div class="mini-box">
+        <strong>Cloud Firestore (<code>users/{uid}</code>)</strong>
+        <p>Stores your private lightweight profile, rank/role settings, Next-Match Goals, and server-managed quota flags under strict owner-only rules.</p>
+      </div>
+      <div class="mini-box">
+        <strong>Limited Use &amp; Zero Sale</strong>
+        <p>No data is sold, rented, or used for advertising. Drive tokens remain in volatile browser memory only and clear on sign-out.</p>
+      </div>
+    </div>
+  </section>
 
-    <h3>۲. Google Drive شخصی بازیکن</h3>
-    <p>اگر اتصال را فعال کنید، برنامه با مجوز Google Drive از نوع <code>drive.file</code> برای فایل‌های مرتبط با برنامه درخواست دسترسی می‌کند. اطلاعات مسابقهٔ شخصی و خروجی‌های مربوط به آن در Google Drive حسابی ذخیره می‌شود که خودتان انتخاب کرده‌اید. برنامه برای عملیات درخواستی شما از Google Drive API استفاده می‌کند. توکن دسترسی Drive در حافظهٔ موقت مرورگر نگهداری می‌شود و برنامه آن را عمداً در فضای ذخیره‌سازی دائمی مرورگر ثبت نمی‌کند. هنگام پردازش دمو و ذخیرهٔ نتیجه در Drive، توکن ممکن است برای انجام همان عملیات به سرور برنامه فرستاده شود و به Google منتقل گردد.
-    </p>
-    <p>فایل‌ها و دسترسی‌های موجود در حساب Drive شما تحت کنترل شما و شرایط Google هستند. می‌توانید دسترسی برنامه را از تنظیمات امنیتی حساب Google لغو کنید و فایل‌های برنامه را از Drive خود حذف کنید.</p>
+  <article class="policy" id="policy-fa" data-lang-section="fa" lang="fa" dir="rtl">
+    <h2>نسخهٔ فارسی (Persian Version)</h2>
 
-    <h3>۳. داده‌های عمومی و مدیریتی</h3>
-    <p>داده‌های عمومی سایت مانند فهرست بازیکنان، تیم‌ها و نتایج مشترک مسابقه، بسته به پیکربندی سرور، در Google Sheets و Google Drive مدیریت‌شده توسط مدیر برنامه ذخیره می‌شود. این داده‌ها جدا از فضای شخصی Drive هر بازیکن هستند. اگر قابلیت اشتراک‌گذاری خلاصهٔ شخصی را فعال کنید، خلاصهٔ انتخاب‌شده برای نمایش در بخش مشترک سایت ارسال می‌شود؛ مسابقه‌های خصوصی به‌طور پیش‌فرض برای دیگر کاربران منتشر نمی‌شوند.</p>
+    <h3>۱. دامنهٔ شمول و هویت برنامه</h3>
+    <p><strong>CS2 Coach</strong> یک پلتفرم تحلیل فردی Counter-Strike 2 (آپلود و استخراج دموهای <code>.dem</code>/<code>.bz2</code>، آمار شخصی و مربی هوشمند) به همراه یک ویترین جداگانه برای لابی دوستانهٔ ۵v۵ سازنده است. دسترسی عمومی کاربران جدید از طریق حساب Google انجام می‌شود و فضای شخصی هر کاربر به‌طور کامل از فهرست بازیکنان لابی ۵v۵ جدا نگهداری می‌شود.</p>
 
-    <h3>۴. دموها، تصاویر و قابلیت‌های هوش مصنوعی</h3>
-    <p>فایل دمو یا لینک دانلودی که برای تحلیل می‌دهید به سرور برنامه فرستاده یا از آن دریافت می‌شود تا پردازش شود. فایل خام دمو پس از پایان یا شکست پردازش حذف می‌شود. داده‌های موقتِ کارهای نیمه‌تمام حداکثر حدود ۲۴ ساعت و خروجی‌های آمادهٔ پردازش دمو حداکثر حدود ۳۰ روز نگهداری می‌شوند و سپس پاک‌سازی خودکار می‌شوند.</p>
-    <p>اگر از استخراج آمار اسکوربورد با هوش مصنوعی استفاده کنید، تصاویر و اطلاعات لازم برای استخراج به سرویس Google Gemini فرستاده می‌شود تا نتیجه تولید شود. درخواست‌هایی که به دستیار هوش مصنوعی ارسال می‌کنید و اطلاعات مرتبطی که برای پاسخ لازم است نیز ممکن است به سرویس هوش مصنوعی فعال در سرور ارسال شود. این سرویس‌ها داده را طبق شرایط و سیاست‌های خود پردازش می‌کنند.</p>
-
-    <h3>۵. چرا از اطلاعات استفاده می‌شود</h3>
+    <h3>۲. احراز هویت با Google و Firebase Authentication</h3>
+    <p>هنگام استفاده از دکمهٔ «ورود با گوگل»، برنامه از طریق Firebase Authentication (دامنهٔ <code>cs2-coach-4d3e0.firebaseapp.com</code>) درخواست مجوزهای پایهٔ هویتی (<code>openid</code>، <code>email</code>، <code>profile</code>) می‌کند و موارد زیر را دریافت می‌نماید:</p>
     <ul>
-      <li>برای ورود به حساب بازیکن و نمایش حساب Google Drive متصل‌شده؛</li>
-      <li>برای ثبت، خواندن، همگام‌سازی یا حذف داده‌های مسابقه‌ای که درخواست کرده‌اید؛</li>
-      <li>برای تحلیل دموها و تصاویر، ارائهٔ آمار و پاسخ به درخواست‌های هوش مصنوعی؛</li>
-      <li>برای نگهداری داده‌های مشترک سایت و رفع خطاها و مشکلات فنی.</li>
+      <li>شناسهٔ یکتای کاربر (<code>uid</code>) و ایمیل تأییدشدهٔ گوگل (<code>email_verified</code>)؛</li>
+      <li>نام نمایشی و تصویر پروفایل حساب گوگل (در صورت وجود) برای نمایش در حساب کاربری شما.</li>
+    </ul>
+    <p>توکن احراز هویت Firebase (ID Token) در سرور برنامه با کلیدهای رسمی گوگل اعتبارسنجی شده و برای برقراری نشست امن (کوکی <code>HttpOnly</code>) استفاده می‌شود. برای کاربران قدیمی لابی دوستانه، ورود پشتیبان با نام کاربری و رمز عبور (به‌صورت هش نمک‌دار، نه متن ساده) نیز حفظ شده است.</p>
+
+    <h3>۳. دسترسی محدود به Google Drive شخصی (اسکوپ <code>drive.file</code>)</h3>
+    <p>در جریان یکپارچهٔ ورود با گوگل یا از بخش تنظیمات Drive، برنامه صرفاً محدودترین مجوز فایل‌محور گوگل درایو یعنی <code>https://www.googleapis.com/auth/drive.file</code> را درخواست می‌کند:</p>
+    <ul>
+      <li><strong>محدودهٔ دسترسی:</strong> برنامه فقط می‌تواند پوشهٔ شخصی <code>CS2 Data</code> و فایل‌های ساخته‌شده یا بازشده توسط خود <code>CS2 Coach</code> (مانند <code>matches-index.json</code> و فایل‌های JSON خروجی آنالیز دموهای شخصی شما) را ایجاد کند، بخواند، به‌روزرسانی کند یا به درخواست صریح شما حذف نماید.</li>
+      <li><strong>عدم دسترسی به سایر فایل‌های درایو:</strong> با اسکوپ <code>drive.file</code>، برنامه هیچ دسترسی‌ای به سایر پوشه‌ها، اسناد، عکس‌ها یا فایل‌های شخصی دیگر شما در Google Drive ندارد.</li>
+      <li><strong>نگهداری درون‌حافظه‌ای توکن (In-Memory Only):</strong> توکن دسترسی Google Drive صرفاً در حافظهٔ موقت (RAM) مرورگر نگهداری می‌شود، هرگز در <code>localStorage</code> یا <code>sessionStorage</code> ذخیره نمی‌گردد، و با خروج از حساب یا تغییر حساب بلافاصله پاک می‌شود. هنگام ارسال درخواست ذخیره یا همگام‌سازی درایو، توکن فقط برای انجام همان عملیات از طریق HTTPS منتقل می‌شود.</li>
     </ul>
 
-    <h3>۶. اشتراک‌گذاری و فروش</h3>
-    <p>برنامه برای فروش اطلاعات شخصی یا تبلیغات رفتاری طراحی نشده است. اطلاعات فقط برای اجرای قابلیت انتخاب‌شده، ذخیره در سرویس‌های Google موردنیاز، ارائهٔ قابلیت‌های هوش مصنوعی در صورت استفاده، یا رعایت الزامات قانونی پردازش یا منتقل می‌شود. اطلاعاتی که خودتان به‌صورت خلاصه برای اشتراک‌گذاری فعال می‌کنید ممکن است به کاربران سایت نمایش داده شود.</p>
+    <h3>۴. داده‌های ذخیره‌شده در Cloud Firestore</h3>
+    <p>برای حفظ تنظیمات سبک، سابقهٔ پروفایل و کنترل دسترسی، برنامه از Cloud Firestore (پروژهٔ <code>cs2-coach-4d3e0</code>) با ساختار کاملاً تفکیک‌شده بر اساس <code>uid</code> استفاده می‌کند:</p>
+    <table>
+      <thead>
+        <tr>
+          <th>مسیر Firestore</th>
+          <th>داده‌های ذخیره‌شده</th>
+          <th>سطح دسترسی و ایزوله‌سازی</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>/users/{uid}</code></td>
+          <td><code>uid</code>، ایمیل، نام نمایشی، وضعیت اتصال <code>driveFolderLinked</code>، زبان ترجیحی (<code>preferredLocale</code>)، و فیلدهای اختیاری بازیکن (<code>steamId64</code>، سیستم و سطح رنک، نقش و مپ‌های ترجیحی).</td>
+          <td>فقط مالک حساب با <code>request.auth.uid == uid</code> و ایمیل تأییدشده می‌تواند بخواند یا ویرایش کند؛ هیچ کاربری حق خواندن یا لیست‌کردن پروفایل کاربر دیگر را ندارد.</td>
+        </tr>
+        <tr>
+          <td><code>/users/{uid}/system/membership</code> و <code>quota</code></td>
+          <td>وضعیت عضویت اختیاری در لابی ۵v۵ سازنده، نقش کاربر و شمارندهٔ سهمیهٔ روزانهٔ AI.</td>
+          <td>خواندنی صرفاً برای مالک یا ادمین؛ نوشتن و تغییر فقط توسط سرور/ادمین مجاز است (جلوگیری از دست‌کاری سهمیه یا سطح دسترسی توسط کلاینت).</td>
+        </tr>
+        <tr>
+          <td><code>/users/{uid}/goals/{goalId}</code> و <code>matches/{matchId}</code></td>
+          <td>«هدف بازی بعدی» (Next-Match Goals) و خلاصه‌های سبک مسابقه‌های شخصی برای نمایش سریع و معیار رنک.</td>
+          <td>محدود به مالک حساب (<code>ownerUid == uid</code>)؛ پس از بسته‌شدن وضعیت هدف، نوشتن غیرمجاز مسدود می‌شود.</td>
+        </tr>
+      </tbody>
+    </table>
 
-    <h3>۷. نگهداری و حذف</h3>
-    <p>داده‌های شخصی مسابقه در Drive شما تا زمانی باقی می‌مانند که آن‌ها را حذف کنید. داده‌های مشترک سایت را مدیر برنامه نگهداری و مدیریت می‌کند. درخواست حذف یا پرسش دربارهٔ داده‌ها را به ایمیل پشتیبانی نمایش‌داده‌شده در صفحهٔ اجازهٔ ورود Google برنامه بفرستید.</p>
+    <h3>۵. جداسازی کامل از لابی دوستانهٔ ۵v۵</h3>
+    <p>داده‌های عمومی ویترین لابی ۵v۵ سازنده (شامل تیم‌ها، مپ‌ها، سریز و نتایج دوستان) به‌صورت جداگانه در Google Sheets و Drive مدیریتی نگهداری می‌شوند. ورود کاربران عمومی از طریق گوگل به هیچ وجه آن‌ها را به فهرست بازیکنان لابی دوستانه اضافه نمی‌کند و فایل‌های شخصی درایو یا اسناد Firestore هیچ کاربری به‌طور پیش‌فرض برای عموم منتشر نمی‌شود.</p>
 
-    <h3>۸. امنیت و خدمات بیرونی</h3>
-    <p>ارتباط سایت با خدمات Google و سرور برنامه، در زمان میزبانی با HTTPS انجام می‌شود. دسترسی فنی و نگهداری اطلاعات سرور به پیکربندی میزبان برنامه وابسته است. خدمات Google، از جمله Google Sign-In، Drive و Gemini در صورت استفاده، تابع شرایط و سیاست‌های حریم خصوصی خود Google هستند.</p>
+    <h3>۶. پردازش دموهای CS2، تصاویر اسکوربورد و هوش مصنوعی (Gemini)</h3>
+    <ul>
+      <li><strong>فایل‌های دمو (<code>.dem</code> / <code>.dem.bz2</code>):</strong> فایل ارسالی شما برای استخراج آمار روی سرور پردازش می‌شود. فایل خام دمو بلافاصله پس از اتمام یا شکست پردازش حذف می‌گردد؛ وضعیت موقت کارهای نیمه‌تمام حداکثر حدود ۲۴ ساعت و خروجی‌های کش‌شدهٔ آماده حداکثر حدود ۳۰ روز نگهداری و سپس خودکار پاک می‌شوند.</li>
+      <li><strong>قابلیت‌های هوش مصنوعی:</strong> هنگام استفاده از OCR اسکوربورد یا گفت‌وگو با مربی هوشمند، فقط تصویر ارسالی یا پرسش و داده‌های آماری مرتبط به سرویس Google Gemini فرستاده می‌شود. برنامه محتوای فایل‌های شخصی Google Drive شما را برای آموزش مدل‌های عمومی یا تبلیغات ارسال نمی‌کند.</li>
+    </ul>
 
-    <h3>۹. تغییرات و تماس</h3>
-    <p>ممکن است این سیاست با تغییر امکانات یا شیوهٔ پردازش داده به‌روزرسانی شود. نسخهٔ جاری و تاریخ اجرا در همین صفحه درج می‌شود. برای پرسش یا درخواست حریم خصوصی از ایمیل پشتیبانی برنامه که در صفحهٔ اجازهٔ ورود Google نمایش داده می‌شود استفاده کنید.</p>
-    <p class="notice">با استفاده از اتصال Google Drive، شما درخواست دسترسی به فایل‌های مرتبط با CS2 Studio را می‌پذیرید. اتصال در هر زمان اختیاری است و می‌توانید آن را از تنظیمات حساب Google لغو کنید.</p>
+    <h3>۷. پایبندی به سیاست Google API (Limited Use)، نگهداری و حذف داده</h3>
+    <p>استفاده و انتقال اطلاعات دریافتی از APIهای گوگل توسط <strong>CS2 Coach</strong> کاملاً تابع <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">سیاست داده‌های کاربر سرویس‌های Google API</a> (از جمله الزامات <strong>Limited Use</strong>) است:</p>
+    <ul>
+      <li>ما اطلاعات کاربران گوگل را نمی‌فروشیم، اجاره نمی‌دهیم و برای تبلیغات هدفمند استفاده نمی‌کنیم؛</li>
+      <li>فایل‌های شخصی ذخیره شده در <code>CS2 Data</code> تحت مالکیت کامل شما هستند و هر زمان می‌توانید آن‌ها را در Google Drive خود پاک کنید؛</li>
+      <li>هر لحظه می‌توانید دسترسی <code>CS2 Coach</code> به حساب گوگل و <code>drive.file</code> را از صفحهٔ <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">تنظیمات مجوزهای حساب Google</a> لغو نمایید؛</li>
+      <li>برای درخواست حذف کامل پروفایل Firestore یا طرح پرسش حریم خصوصی، با ایمیل پشتیبانی درج‌شده در صفحهٔ رضایت ورود گوگل برنامه (یا <code>hesammomeni14@gmail.com</code> / <code>smhb.m74@gmail.com</code>) مکاتبه کنید.</li>
+    </ul>
+
+    <p class="notice">
+      با ادامهٔ ورود با گوگل، شما صرفاً دسترسی هویتی پایه و مجوز فایل‌محور <code>drive.file</code> برای پوشهٔ <code>CS2 Data</code> را به <strong>CS2 Coach</strong> می‌دهید. هیچ فایل دیگری در درایو شما قابل مشاهده نیست و هر زمان می‌توانید این مجوز را لغو کنید.
+    </p>
   </article>
 
-  <article class="policy en" lang="en" dir="ltr">
-    <h2>English version</h2>
-    <h3>1. Information we process</h3>
-    <p>Depending on the features you use, CS2 Studio may process the display name and email of a connected Google account, your player account username and login password, team and match information, game statistics, and data you submit or upload. Player account passwords are stored as salted hashes, not plain text. Connecting Google Drive is optional.</p>
+  <article class="policy en" id="policy-en" data-lang-section="en" lang="en" dir="ltr">
+    <h2>English Version</h2>
 
-    <h3>2. A player's personal Google Drive</h3>
-    <p>If you connect Drive, the app requests the Google Drive <code>drive.file</code> permission for files related to the app. Your personal match records and related outputs are stored in the Google Drive account you choose. The app uses the Google Drive API to perform operations you request. A Drive access token is held temporarily in browser memory and is not intentionally written to persistent browser storage. When a demo is processed and its result is saved to Drive, the token may be sent to the app server and Google to complete that requested operation.</p>
-    <p>You control files and access in your Drive account, subject to Google's terms. You can revoke the app's access in your Google Account security settings and delete app files from Drive.</p>
+    <h3>1. Scope &amp; Application Identity</h3>
+    <p><strong>CS2 Coach</strong> is a Counter-Strike 2 personal demo analysis and AI coaching web application (including a separate, isolated showcase for the creator's 5v5 friendly lobby). New users sign in with Google to access their private workspace; public users are never added to the creator's 5v5 community roster.</p>
 
-    <h3>3. Public and administrator-managed data</h3>
-    <p>Public site data, such as player and team lists and shared match results, may be stored in Google Sheets and Google Drive managed by the site administrator, depending on server configuration. This is separate from each player's personal Drive. If you enable personal-summary sharing, the selected summary is sent to the site's shared area for display; private match records are not published to other users by default.</p>
-
-    <h3>4. Demos, images, and AI features</h3>
-    <p>A demo file or download link you submit is sent to or retrieved by the app server for processing. The raw demo file is deleted after processing succeeds or fails. Temporary data for unfinished jobs is retained for up to about 24 hours, and completed demo-processing outputs for up to about 30 days, after which automated cleanup removes them.</p>
-    <p>If you use AI scoreboard extraction, the images and information needed for extraction are sent to Google Gemini to produce the result. Prompts sent to the AI assistant and relevant information needed to answer them may also be sent to the AI service configured on the server. Those services process data under their own terms and privacy policies.</p>
-
-    <h3>5. How information is used</h3>
+    <h3>2. Google Sign-In &amp; Firebase Authentication</h3>
+    <p>When you click <strong>Sign in with Google</strong>, the app authenticates via Firebase Authentication (<code>cs2-coach-4d3e0.firebaseapp.com</code>) using standard identity scopes (<code>openid</code>, <code>email</code>, <code>profile</code>) and processes:</p>
     <ul>
-      <li>To sign in to your player account and show the connected Google Drive account;</li>
-      <li>To save, read, sync, or delete match data at your request;</li>
-      <li>To analyze demos and images, provide statistics, and answer AI requests;</li>
-      <li>To maintain shared site data and diagnose technical problems.</li>
+      <li>Your unique user identifier (<code>uid</code>) and verified Google email address (<code>email_verified</code>);</li>
+      <li>Your Google display name and optional profile avatar URL to show your signed-in identity.</li>
+    </ul>
+    <p>The Firebase ID Token is verified server-side against Google's official RS256 certificates to issue a strict <code>HttpOnly</code> session cookie. Legacy 5v5 lobby accounts remain supported as a secondary fallback using salted password hashes (never plaintext).</p>
+
+    <h3>3. Limited Google Drive Access (<code>drive.file</code> Scope Only)</h3>
+    <p>During unified Google sign-in or from the Drive settings drawer, CS2 Coach requests only the narrow, per-file Google Drive scope <code>https://www.googleapis.com/auth/drive.file</code>:</p>
+    <ul>
+      <li><strong>Strict Scope Boundary:</strong> The app can only create, read, update, or (at your explicit confirmation) delete the dedicated <code>CS2 Data</code> folder and files created or explicitly opened by CS2 Coach (such as <code>matches-index.json</code> and your extracted personal demo JSON reports).</li>
+      <li><strong>No Broad Drive Access:</strong> CS2 Coach cannot list, read, modify, or delete any unrelated files or folders in your Google Drive.</li>
+      <li><strong>In-Memory Access Token Storage:</strong> Your Google Drive OAuth access token is held exclusively in volatile browser memory (RAM). It is never persisted to <code>localStorage</code> or <code>sessionStorage</code>, is cleared immediately on sign-out or account switch, and is only sent over HTTPS when executing a Drive sync/save operation you initiate.</li>
     </ul>
 
-    <h3>6. Sharing and sale</h3>
-    <p>The app is not designed to sell personal information or serve behavioral advertising. Information is processed or transferred only to operate a feature you choose, store data in required Google services, provide AI features when used, or comply with legal requirements. Information you explicitly enable for summary sharing may be visible to site users.</p>
+    <h3>4. Data Stored in Cloud Firestore</h3>
+    <p>To persist lightweight profile preferences, Next-Match Goals, and user-isolated workspace state, CS2 Coach uses Cloud Firestore (project <code>cs2-coach-4d3e0</code>) partitioned strictly by <code>uid</code>:</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Firestore Path</th>
+          <th>Stored Fields</th>
+          <th>Security Rules &amp; Isolation</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>/users/{uid}</code></td>
+          <td><code>uid</code>, verified <code>email</code>, <code>displayName</code>, <code>driveFolderLinked</code> flag, <code>preferredLocale</code>, and optional player settings (<code>steamId64</code>, <code>rankSystem</code>, <code>rankLabel</code>, <code>mainRole</code>, <code>preferredMaps</code>).</td>
+          <td>Strict owner-only read/write (<code>request.auth.uid == uid</code> with <code>email_verified == true</code>). Cross-user reads and collection listing are completely denied.</td>
+        </tr>
+        <tr>
+          <td><code>/users/{uid}/system/membership</code> &amp; <code>quota</code></td>
+          <td>Optional 5v5 lobby membership link status, role label, and daily usage counters.</td>
+          <td>Owner or admin read-only; writes restricted strictly to server/admin logic so quotas and roles cannot be escalated client-side.</td>
+        </tr>
+        <tr>
+          <td><code>/users/{uid}/goals/{goalId}</code> &amp; <code>matches/{matchId}</code></td>
+          <td>Personal Next-Match Goals and lightweight personal match summaries for fast dashboard rendering.</td>
+          <td>Strictly scoped to <code>ownerUid == uid</code> with schema allowlists and server-enforced timestamps.</td>
+        </tr>
+      </tbody>
+    </table>
 
-    <h3>7. Retention and deletion</h3>
-    <p>Personal match data remains in your Drive until you delete it. The app administrator manages shared site data. Send privacy questions or deletion requests to the support email shown on the app's Google sign-in consent screen.</p>
+    <h3>5. Strict Isolation from the 5v5 Community Lobby</h3>
+    <p>Shared community 5v5 lobby records (teams, maps, series, and friendly lobby results) are stored separately in administrator-managed Google Sheets and shared Drive folders. Signing in as a public user never adds you to the 5v5 community roster, and private Google Drive files or Firestore records are never published to other users by default.</p>
 
-    <h3>8. Security and third-party services</h3>
-    <p>When deployed, communication with Google services and the app server uses HTTPS. Technical access to and retention of server data depend on the app hosting configuration. Google services, including Google Sign-In, Drive, and Gemini when used, are subject to Google's own terms and privacy policies.</p>
+    <h3>6. Demo Processing, Scoreboard OCR &amp; AI Coaching (Gemini)</h3>
+    <ul>
+      <li><strong>CS2 Demo Files (<code>.dem</code> / <code>.dem.bz2</code>):</strong> Demo uploads or URLs you submit are parsed server-side. Raw demo files are deleted immediately after processing finishes or fails; incomplete temporary job state expires after ~24 hours, and cached parsed outputs expire automatically after ~30 days.</li>
+      <li><strong>AI Features:</strong> When you use scoreboard OCR or the AI Coach chat, only the submitted screenshot or your question and relevant match context are sent to Google Gemini via our server proxy. Google Drive contents are never mined for advertising or used to train third-party ad profiles.</li>
+    </ul>
 
-    <h3>9. Changes and contact</h3>
-    <p>This policy may be updated when app features or data practices change. The current version and effective date will appear on this page. For privacy questions or requests, use the app support email shown on Google's sign-in consent screen.</p>
-    <p class="notice">Connecting Google Drive is an optional request to access files related to CS2 Studio. You can revoke that access at any time in your Google Account settings.</p>
+    <h3>7. Google API Services User Data Policy (Limited Use), Retention &amp; Deletion</h3>
+    <p><strong>CS2 Coach</strong>'s use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the <strong>Limited Use</strong> requirements:</p>
+    <ul>
+      <li>We do not sell, rent, or transfer Google user data to data brokers or advertising platforms, and we do not serve behavioral ads;</li>
+      <li>Personal match archives in <code>CS2 Data</code> remain 100% under your ownership in your own Google Drive and remain there only until you delete them;</li>
+      <li>You can revoke CS2 Coach's access to your Google account and <code>drive.file</code> at any time via <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Third-Party Permissions</a>;</li>
+      <li>To request deletion of your Cloud Firestore profile/records or ask any privacy question, contact the support email listed on the app's Google OAuth consent screen (or email <code>hesammomeni14@gmail.com</code> / <code>smhb.m74@gmail.com</code>).</li>
+    </ul>
+
+    <p class="notice">
+      By signing in with Google, you grant CS2 Coach basic identity verification plus narrow <code>drive.file</code> access for your personal <code>CS2 Data</code> folder only. Unrelated files in your Drive remain inaccessible, and you may revoke permission at any time.
+    </p>
   </article>
 </main>
+<script>
+(function () {
+  var btns = Array.prototype.slice.call(document.querySelectorAll('[data-lang-filter]'));
+  var sections = Array.prototype.slice.call(document.querySelectorAll('[data-lang-section]'));
+  function applyFilter(mode) {
+    var chosen = (mode === 'fa' || mode === 'en') ? mode : 'all';
+    btns.forEach(function (btn) {
+      btn.setAttribute('aria-pressed', btn.getAttribute('data-lang-filter') === chosen ? 'true' : 'false');
+    });
+    sections.forEach(function (sec) {
+      var lang = sec.getAttribute('data-lang-section');
+      if (chosen === 'all' || lang === chosen) {
+        sec.classList.remove('is-hidden');
+      } else {
+        sec.classList.add('is-hidden');
+      }
+    });
+  }
+  btns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      applyFilter(btn.getAttribute('data-lang-filter') || 'all');
+    });
+  });
+  try {
+    var params = new URLSearchParams(window.location.search);
+    var qLang = params.get('lang');
+    if (qLang === 'fa' || qLang === 'en') {
+      applyFilter(qLang);
+    }
+  } catch (_) {}
+})();
+</script>
 </body>
 </html>

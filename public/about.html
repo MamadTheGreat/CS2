@@ -1,36 +1,61 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index,follow">
-  <meta name="description" content="CS2 lobby helps Counter-Strike 2 communities organize 5v5 matches and review match statistics.">
-  <title>CS2 lobby — About the app</title>
+  <meta name="description" content="CS2 Coach is a Counter-Strike 2 personal demo analysis and AI coaching platform with Google Drive (CS2 Data) ownership and an isolated 5v5 friendly lobby showcase.">
+  <title>CS2 Coach — About the App | دربارهٔ برنامه</title>
   <style>
-    :root{color-scheme:dark;--bg:#0c1218;--panel:#141e27;--text:#e8eef2;--muted:#bdc8cf;--accent:#c8f36b;--line:#2c3944}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.75 system-ui,-apple-system,"Segoe UI",sans-serif}
-    main{width:min(900px,calc(100% - 32px));margin:36px auto 60px}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(22px,5vw,42px);margin-bottom:18px}
-    h1,h2{line-height:1.35}h1{font-size:clamp(30px,6vw,44px);margin:0 0 8px}h2{font-size:22px;color:var(--accent);margin:0 0 12px}.tagline{font-size:19px;color:var(--muted)}p,li{color:var(--muted)}ul{padding-inline-start:24px}.links{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}a{color:var(--accent)}.button{display:inline-block;border:1px solid var(--accent);border-radius:9px;padding:9px 15px;text-decoration:none}.secondary{border-color:var(--line)}
-    [dir="rtl"]{text-align:right}[dir="ltr"]{text-align:left}.language{border-top:1px solid var(--line);padding-top:24px;margin-top:24px}
+    :root{color-scheme:dark;--bg:#090d11;--panel:#111820;--text:#ecf2f7;--muted:#aab7c4;--accent:#c8f36b;--line:#24313d}
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(circle at top,#13202d 0%,var(--bg) 54%);color:var(--text);font:16px/1.75 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+    main{width:min(900px,calc(100% - 32px));margin:36px auto 60px}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(22px,5vw,40px);margin-bottom:18px}
+    h1,h2{line-height:1.35}
+    h1{font-size:clamp(28px,5.5vw,40px);margin:0 0 8px}
+    h2{font-size:21px;color:var(--accent);margin:22px 0 10px}
+    .tagline{font-size:18px;color:var(--muted);margin-top:0}
+    p,li{color:var(--muted)}
+    code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:#0b1117;border:1px solid #22303c;padding:1px 6px;border-radius:5px;color:#6fd6ff}
+    ul{padding-inline-start:24px}
+    .links{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+    a{color:var(--accent)}
+    .button{display:inline-block;border:1px solid var(--accent);border-radius:9px;padding:9px 15px;text-decoration:none}
+    .secondary{border-color:var(--line);color:var(--text)}
+    [dir="rtl"]{text-align:right}
+    [dir="ltr"]{text-align:left}
     @media(max-width:600px){main{width:calc(100% - 20px);margin:12px auto 30px}.card{padding:19px}}
   </style>
 </head>
 <body>
 <main>
   <section class="card" lang="en" dir="ltr">
-    <h1>CS2 lobby</h1>
-    <p class="tagline">A match hub for Counter-Strike 2 communities.</p>
-    <p>CS2 lobby helps groups organize friendly 5v5 Counter-Strike 2 matches and keep track of their results. The app provides tools for team balancing, map selection and BO3 vetoes, scoreboard entry, match history, and player and team statistics. Players can also analyze match demos in their personal workspace.</p>
-    <h2>Optional personal Google Drive</h2>
-    <p>Players may choose to connect their own Google Drive to save and manage personal match records. This connection is optional and is made only after the player signs in and grants permission. The app requests access to files related to CS2 lobby; personal match records are not published to the shared community area by default.</p>
-    <div class="links"><a class="button" href="/">Open CS2 lobby</a><a class="button secondary" href="/privacy">Privacy policy</a></div>
+    <h1>CS2 Coach</h1>
+    <p class="tagline">Counter-Strike 2 personal demo analytics, tactical coaching, and a friendly 5v5 lobby showcase.</p>
+    <p>CS2 Coach enables any Counter-Strike 2 player to upload and analyze <code>.dem</code> and <code>.dem.bz2</code> match replays, track side-split (CT/T), economy, clutch, weapon, and map-callout performance, and receive tactical coaching feedback powered by deterministic match extraction and Gemini AI.</p>
+    <h2>Unified Google Sign-In &amp; Personal Google Drive (<code>CS2 Data</code>)</h2>
+    <p>Players can sign in with their Google account in one unified flow. With explicit user consent, CS2 Coach connects using only the limited <code>drive.file</code> scope to store match indexes and extracted reports inside the player's own <code>CS2 Data</code> folder in Google Drive, while lightweight user preferences and goals live privately in Cloud Firestore under owner-only rules.</p>
+    <h2>Isolated 5v5 Community Showcase</h2>
+    <p>Alongside the personal workspace, CS2 Coach hosts a separate friendly 5v5 community lobby showcase (weighted map drafts, BO3 vetoes, team balancing, and match history). Public users are never added to the community roster, and personal Google Drive records are never shared publicly by default.</p>
+    <div class="links">
+      <a class="button" href="/">Open CS2 Coach</a>
+      <a class="button secondary" href="/privacy">Privacy Policy</a>
+    </div>
   </section>
-  <section class="card language" lang="fa" dir="rtl">
-    <h2>دربارهٔ CS2 lobby</h2>
-    <p>CS2 lobby یک مرکز مدیریت مسابقه برای دورهمی‌های Counter-Strike 2 است. گروه‌ها می‌توانند مسابقه‌های دوستانهٔ ۵ در برابر ۵ را برنامه‌ریزی کنند، تیم‌ها را متعادل کنند، مپ‌ها را انتخاب و وتوی BO3 را انجام دهند و نتایج، تاریخچه و آمار بازیکنان و تیم‌ها را نگه دارند. بازیکنان همچنین می‌توانند دموهای مسابقه را در فضای شخصی خود تحلیل کنند.</p>
-    <h2>اتصال اختیاری گوگل درایو شخصی</h2>
-    <p>هر بازیکن می‌تواند در صورت تمایل گوگل درایو خودش را برای نگهداری و مدیریت اطلاعات مسابقهٔ شخصی متصل کند. این اتصال اختیاری است و فقط پس از ورود و اعطای مجوز توسط بازیکن انجام می‌شود. برنامه برای فایل‌های مرتبط با CS2 lobby دسترسی می‌خواهد و اطلاعات شخصی مسابقه به‌طور پیش‌فرض در بخش مشترک سایت منتشر نمی‌شود.</p>
-    <div class="links"><a class="button" href="/">ورود به CS2 lobby</a><a class="button secondary" href="/privacy">سیاست حریم خصوصی</a></div>
+
+  <section class="card" lang="fa" dir="rtl">
+    <h1>دربارهٔ CS2 Coach</h1>
+    <p class="tagline">پلتفرم تخصصی تحلیل دموهای Counter-Strike 2، مربی هوشمند و ویترین جداگانهٔ لابی دوستانهٔ ۵v۵.</p>
+    <p>در <strong>CS2 Coach</strong> هر بازیکن CS2 می‌تواند دموهای <code>.dem</code> و <code>.dem.bz2</code> را بارگذاری و تحلیل کند، آمار دقیق <code>CT/T</code>، اکونومی، کلاچ‌ها، عملکرد اسلحه و Calloutهای مپ را بررسی نماید و بر پایهٔ داده‌های استخراج‌شده بازخورد مربی هوشمند دریافت کند.</p>
+    <h2>ورود یکپارچه با گوگل و پوشهٔ شخصی <code>CS2 Data</code></h2>
+    <p>کاربران در یک مسیر یکپارچه با اکانت گوگل خود وارد می‌شوند. برنامه با رضایت کاربر و صرفاً با مجوز محدود <code>drive.file</code>، شاخص مسابقه‌ها و گزارش‌های شخصی را در پوشهٔ <code>CS2 Data</code> روی Google Drive خود کاربر ذخیره می‌کند و تنظیمات سبک پروفایل و هدف بازی بعدی به‌صورت ایزوله در Cloud Firestore نگهداری می‌شوند.</p>
+    <h2>جداسازی کامل از لابی دوستانهٔ ۵v۵</h2>
+    <p>در کنار فضای تحلیل فردی، ویترین مسابقه‌های دوستانهٔ ۵v۵ سازنده (درفت وزنی مپ، وتوی BO3 و آمار تیمی) به‌صورت جداگانه ارائه می‌شود. کاربران عمومی هرگز وارد فهرست بازیکنان لابی دوستانه نمی‌شوند و فایل‌های شخصی درایو یا پروفایل آن‌ها به‌طور پیش‌فرض عمومی نمی‌گردند.</p>
+    <div class="links">
+      <a class="button" href="/">ورود به CS2 Coach</a>
+      <a class="button secondary" href="/privacy">سیاست حریم خصوصی</a>
+    </div>
   </section>
 </main>
 </body>

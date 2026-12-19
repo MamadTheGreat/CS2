@@ -1,8 +1,12 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v4';
+const CACHE_NAME = 'cs2-lobby-pwa-v13';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
   '/i18n/i18n.js',
+  '/firebase-client.js',
+  '/sample/mirage-sample.json',
+  '/privacy',
+  '/about',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
@@ -38,16 +42,17 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
+    const cacheTarget = (url.pathname === '/privacy' || url.pathname === '/about') ? url.pathname : '/';
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
+            caches.open(CACHE_NAME).then((cache) => cache.put(cacheTarget, copy)).catch(() => {});
           }
           return response;
         })
-        .catch(() => caches.match('/'))
+        .catch(() => caches.match(cacheTarget))
     );
     return;
   }
