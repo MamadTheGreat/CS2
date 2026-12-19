@@ -23,8 +23,17 @@ const personalMapAdviceEngine = (() => {
 
 const DEMO_EXTRACTOR_DIR = path.join(__dirname, 'demo-extractor');
 const DEMO_TEMP_ROOT = '/tmp/cs2-demo-jobs';
-const DEMO_MAX_BYTES = 600 * 1024 * 1024;
+const DEMO_MAX_UPLOAD_MB = Math.max(50, Math.min(600, Math.floor(Number(process.env.DEMO_MAX_UPLOAD_MB) || 600)));
+const DEMO_MAX_BYTES = DEMO_MAX_UPLOAD_MB * 1024 * 1024;
+const DEMO_MAX_DECOMPRESSED_BYTES = 1024 * 1024 * 1024; // 1 GB cap
+const DEMO_MAX_BZ2_RATIO = 40;
+const MIN_BZ2_RATIO_CHECK_BYTES = 64 * 1024;
+const MAX_TINY_BZ2_DECOMPRESSED_BYTES = 4 * 1024 * 1024;
+const DEMO_MAX_CONCURRENT_JOBS = Math.max(1, Math.min(8, Math.floor(Number(process.env.DEMO_MAX_CONCURRENT_JOBS) || 2)));
+const DEMO_MAX_QUEUED_JOBS = Math.max(1, Math.min(24, Math.floor(Number(process.env.DEMO_MAX_QUEUED_JOBS) || 6)));
+const DEMO_MAX_ACTIVE_PER_OWNER = Math.max(1, Math.min(4, Math.floor(Number(process.env.DEMO_MAX_ACTIVE_PER_OWNER) || 2)));
 const DEMO_CHUNK_BYTES = 4 * 1024 * 1024;
+const MAX_RATE_BUCKET_KEYS = 5000;
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
@@ -502,6 +511,9 @@ const SERVER_LOCALE_REGISTRY = {
       chatProactiveTrendDecline: 'روند اخیرت نشانه‌ای از افت داره — ببینیم روی کدوم شاخص بیشترین تغییر افتاده؟',
       chatProactiveTrendImprove: 'روند چند بازی اخیرت رو به بهبوده — می‌خوای ببینیم چی بیشتر بهتر شده؟',
       chatProactiveTopPick: 'روی {map} تو {games} بازی نرخ برد {winRate}٪ ثبت شده — پیشنهاد پیک و بن لابی رو ببینی؟',
+      chatProactiveRankGap: 'در معیار {tier} بیشترین فاصله روی {metric} است ({val} در برابر {target}) — برنامهٔ رفعش را ببینیم؟',
+      chatProactiveRadarHotspot: 'بیشترین مرگ‌های ثبت‌شده‌ات روی رادار در {zone} ({map}، {count} بار) بوده — بررسیش کنیم؟',
+      chatProactiveSoloPick: 'روی {map} در مچ‌های شخصی عملکرد قوی‌تری داری ({games} بازی، {winRate}٪ برد) — پیشنهاد پیک و بن Premier/FACEIT رو ببینی؟',
     },
   },
   en: {
@@ -602,6 +614,9 @@ const SERVER_LOCALE_REGISTRY = {
       chatProactiveTrendDecline: 'Your recent form shows signs of a dip — want to see which metric changed most?',
       chatProactiveTrendImprove: 'Your recent form is trending upward — want to see what improved most?',
       chatProactiveTopPick: 'On {map}, a {winRate}% win rate is recorded across {games} matches — want to see lobby pick/ban advice?',
+      chatProactiveRankGap: 'Against {tier}, your biggest gap is {metric} ({val} vs {target}) — want a targeted fix plan?',
+      chatProactiveRadarHotspot: 'Most of your logged radar deaths happened in {zone} ({map}, {count}x) — want to break down why?',
+      chatProactiveSoloPick: 'On {map}, your personal win rate leads at {winRate}% ({games} matches) — want your Premier/FACEIT pick/ban breakdown?',
       firebaseConfigMissing: 'Firebase project configuration is not available on the server.',
       missingGoogleToken: 'Google ID token is required.',
       invalidGoogleToken: 'Your Google/Firebase ID token is invalid or expired; please sign in again.',
@@ -950,12 +965,70 @@ function verifyOriginOrAjaxForCookie(req) {
   throw createError(tServer(resolveRequestLocale(req), 'badOrigin'), 403);
 }
 
-function checkAuthRateLimit(req) {
-  const key = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
+const publicRateBuckets = new Map();
+
+function resolveClientIpKey(req) {
+  const fwd = String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  const raw = fwd || String(req?.ip || 'anon').trim() || 'anon';
+  return raw.slice(0, 64);
+}
+
+function pruneRateBucketMap(map, windowMs, now = Date.now()) {
+  if (!map || map.size < 2000) return;
+  for (const [k, list] of map.entries()) {
+    const alive = (Array.isArray(list) ? list : []).filter((ts) => now - ts < windowMs);
+    if (alive.length === 0) map.delete(k);
+    else map.set(k, alive);
+  }
+  if (map.size > MAX_RATE_BUCKET_KEYS) {
+    const overflow = map.size - MAX_RATE_BUCKET_KEYS;
+    let removed = 0;
+    for (const k of map.keys()) {
+      map.delete(k);
+      removed += 1;
+      if (removed >= overflow) break;
+    }
+  }
+}
+
+function checkPublicRouteRateLimit(req, { bucket = 'public', maxCount = 90, windowMs = 60_000, userKey = '' } = {}) {
+  const ip = resolveClientIpKey(req);
   const now = Date.now();
+  pruneRateBucketMap(publicRateBuckets, windowMs, now);
+  const keys = [`${bucket}:ip:${ip}`];
+  const safeUser = String(userKey || '').trim().slice(0, 128);
+  if (safeUser) keys.push(`${bucket}:u:${safeUser}`);
+  for (const key of keys) {
+    const prev = (publicRateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (prev.length >= maxCount) {
+      const oldest = prev[0] || now;
+      const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
+      const isEn = resolveRequestLocale(req) === 'en';
+      const err = createError(
+        isEn
+          ? `Too many requests. Please wait ${retryAfterSec}s and try again.`
+          : `تعداد درخواست‌ها بیش از حد مجاز است. لطفاً ${retryAfterSec} ثانیه صبر کرده و دوباره تلاش کنید.`,
+        429
+      );
+      err.code = 'RATE_LIMIT_EXCEEDED';
+      err.retryAfterSec = retryAfterSec;
+      throw err;
+    }
+    prev.push(now);
+    publicRateBuckets.set(key, prev);
+  }
+}
+
+function checkAuthRateLimit(req) {
+  const key = resolveClientIpKey(req);
+  const now = Date.now();
+  pruneRateBucketMap(authRateBuckets, 60_000, now);
   const prev = (authRateBuckets.get(key) || []).filter((ts) => now - ts < 60_000);
   if (prev.length >= 20) {
-    throw createError(tServer(resolveRequestLocale(req), 'authRateLimit'), 429);
+    const err = createError(tServer(resolveRequestLocale(req), 'authRateLimit'), 429);
+    err.code = 'RATE_LIMIT_EXCEEDED';
+    err.retryAfterSec = 30;
+    throw err;
   }
   prev.push(now);
   authRateBuckets.set(key, prev);
@@ -2898,9 +2971,202 @@ async function runDemoPipeline(job) {
   return runDemoPipelineNode(job);
 }
 
+const demoProcessingQueue = [];
+let activeDemoPipelines = 0;
+
+function inspectDemoMagicHeader(buf, isCompressed, locale = 'fa') {
+  const isEn = normalizeServerLocale(locale) === 'en';
+  if (!Buffer.isBuffer(buf) || buf.length === 0) {
+    return {
+      ok: false,
+      code: 'INVALID_DEMO_HEADER',
+      error: isEn ? 'Demo file header is empty or unreadable.' : 'هدر فایل دمو خالی یا غیرقابل خواندن است.',
+    };
+  }
+  if (isCompressed) {
+    if (buf.length < 4) {
+      return {
+        ok: false,
+        code: 'INVALID_DEMO_HEADER',
+        error: isEn ? 'Compressed archive is too short to be a valid .bz2 demo.' : 'حجم فایل فشرده برای یک آرشیو معتبر .bz2 بیش از حد کم است.',
+      };
+    }
+    const validBz2 = buf[0] === 0x42 && buf[1] === 0x5a && buf[2] === 0x68 && buf[3] >= 0x31 && buf[3] <= 0x39;
+    if (!validBz2) {
+      return {
+        ok: false,
+        code: 'INVALID_DEMO_HEADER',
+        error: isEn ? 'Invalid .bz2 archive header (expected BZh1–BZh9).' : 'فایل آپلودشده یک آرشیو معتبر bzip2 (.bz2) نیست.',
+      };
+    }
+    return { ok: true, format: `BZh${String.fromCharCode(buf[3])}` };
+  }
+  if (buf.length < 8) {
+    return {
+      ok: false,
+      code: 'INVALID_DEMO_HEADER',
+      error: isEn ? 'Demo file is too short to contain a valid CS2/CS:GO header.' : 'فایل دمو بیش از حد کوتاه است و هدر معتبر ندارد.',
+    };
+  }
+  const sig = buf.subarray(0, 7).toString('ascii');
+  if (buf[7] === 0x00 && (sig === 'PBDEMS2' || sig === 'HL2DEMO')) {
+    return { ok: true, format: sig };
+  }
+  return {
+    ok: false,
+    code: 'INVALID_DEMO_HEADER',
+    error: isEn
+      ? 'Invalid demo file header. Only genuine CS2 (PBDEMS2) or CS:GO (HL2DEMO) demos are accepted.'
+      : 'هدر فایل دمو نامعتبر است. فقط فایل‌های واقعی دمو CS2 (PBDEMS2) یا CS:GO (HL2DEMO) مجاز هستند.',
+  };
+}
+
+function checkBz2ExpansionRatio(compressedBytes, decompressedBytes, locale = 'fa') {
+  const isEn = normalizeServerLocale(locale) === 'en';
+  const cBytes = Math.max(0, Number(compressedBytes) || 0);
+  const dBytes = Math.max(0, Number(decompressedBytes) || 0);
+  if (dBytes > DEMO_MAX_DECOMPRESSED_BYTES) {
+    const err = createError(
+      isEn ? 'Decompressed demo exceeds the 1 GB safety limit.' : 'حجم فایل دمو پس از باز شدن از سقف امنیتی ۱ گیگابایت بیشتر است.',
+      422
+    );
+    err.code = 'DEMO_BZ2_BOMB_DETECTED';
+    throw err;
+  }
+  if (cBytes > 0 && cBytes < MIN_BZ2_RATIO_CHECK_BYTES && dBytes > MAX_TINY_BZ2_DECOMPRESSED_BYTES) {
+    const err = createError(
+      isEn ? 'Rejected suspicious .bz2 expansion ratio (bomb protection).' : 'نسبت بازشدن فایل .bz2 غیرمجاز و مشکوک تشخیص داده شد.',
+      422
+    );
+    err.code = 'DEMO_BZ2_BOMB_DETECTED';
+    throw err;
+  }
+  if (cBytes >= MIN_BZ2_RATIO_CHECK_BYTES && dBytes / cBytes > DEMO_MAX_BZ2_RATIO) {
+    const err = createError(
+      isEn ? 'Rejected .bz2 file exceeding maximum safe compression ratio.' : 'نسبت فشرده‌سازی فایل .bz2 از سقف امنیتی مجاز فراتر رفت.',
+      422
+    );
+    err.code = 'DEMO_BZ2_BOMB_DETECTED';
+    throw err;
+  }
+  return { ok: true, ratio: cBytes > 0 ? Number((dBytes / cBytes).toFixed(2)) : 1 };
+}
+
+async function validateDemoFileHeaderOnDisk(filePath, isCompressed, locale = 'fa') {
+  let fh = null;
+  try {
+    fh = await fs.promises.open(filePath, 'r');
+    const hdr = Buffer.alloc(16);
+    const { bytesRead } = await fh.read(hdr, 0, 16, 0);
+    const check = inspectDemoMagicHeader(hdr.subarray(0, bytesRead), isCompressed, locale);
+    if (!check.ok) {
+      const err = createError(check.error, 422);
+      err.code = check.code;
+      throw err;
+    }
+    return check;
+  } finally {
+    if (fh) await fh.close().catch(() => {});
+  }
+}
+
+function getDemoQueueStats() {
+  return {
+    active: activeDemoPipelines,
+    queued: demoProcessingQueue.length,
+    maxConcurrent: DEMO_MAX_CONCURRENT_JOBS,
+    maxQueued: DEMO_MAX_QUEUED_JOBS,
+  };
+}
+
+function updateQueuedJobPositions() {
+  demoProcessingQueue.forEach((entry, idx) => {
+    const j = entry.job;
+    if (!j || j.aborted || j.status !== 'queued') return;
+    j.queuePosition = idx + 1;
+    const isEn = normalizeServerLocale(entry.locale) === 'en';
+    updateJobProgress(j, {
+      stage: j.isCompressed ? 'decompressing' : 'decoding',
+      stagePct: 0,
+      detail: isEn
+        ? `Queued for processing (#${j.queuePosition} in queue)...`
+        : `در صف پردازش دمو (نوبت ${j.queuePosition})...`,
+    });
+  });
+}
+
+function removeJobFromDemoQueue(jobId) {
+  const idx = demoProcessingQueue.findIndex((e) => e.job?.id === jobId);
+  if (idx >= 0) {
+    demoProcessingQueue.splice(idx, 1);
+    updateQueuedJobPositions();
+    return true;
+  }
+  return false;
+}
+
+function drainDemoProcessingQueue() {
+  while (activeDemoPipelines < DEMO_MAX_CONCURRENT_JOBS && demoProcessingQueue.length > 0) {
+    const next = demoProcessingQueue.shift();
+    if (!next || !next.job || next.job.aborted) continue;
+    const j = next.job;
+    j.queuePosition = 0;
+    j.status = 'processing';
+    activeDemoPipelines += 1;
+    const isEn = normalizeServerLocale(next.locale) === 'en';
+    updateJobProgress(j, {
+      stage: j.isCompressed ? 'decompressing' : 'decoding',
+      stagePct: 0,
+      detail: j.isCompressed
+        ? (isEn ? 'Extracting .dem from .bz2 archive...' : 'شروع استخراج فایل .dem از آرشیو .bz2...')
+        : (isEn ? 'Decoding CS2 demo file...' : 'شروع دیکدینگ فایل دمو توسط پردازشگر...'),
+    });
+    void persistDemoJobMeta(j).catch(() => {});
+    Promise.resolve()
+      .then(() => processDemoJobInBackground(j))
+      .finally(() => {
+        activeDemoPipelines = Math.max(0, activeDemoPipelines - 1);
+        drainDemoProcessingQueue();
+      });
+  }
+  updateQueuedJobPositions();
+}
+
+function enqueueDemoProcessingJob(job, { locale = 'fa' } = {}) {
+  const isEn = normalizeServerLocale(locale) === 'en';
+  if (activeDemoPipelines >= DEMO_MAX_CONCURRENT_JOBS && demoProcessingQueue.length >= DEMO_MAX_QUEUED_JOBS) {
+    const err = createError(
+      isEn
+        ? 'Demo processing queue is currently full. Please try again in a few minutes.'
+        : 'صف پردازش دمو در حال حاضر پر است. لطفاً چند دقیقه دیگر دوباره تلاش کنید.',
+      503
+    );
+    err.code = 'DEMO_QUEUE_FULL';
+    err.retryAfterSec = 30;
+    throw err;
+  }
+  job.status = 'queued';
+  job.queuePosition = demoProcessingQueue.length + 1;
+  demoProcessingQueue.push({ job, locale });
+  drainDemoProcessingQueue();
+  return {
+    queued: job.status === 'queued',
+    queuePosition: job.queuePosition || 0,
+    queue: getDemoQueueStats(),
+  };
+}
+
+function refundDemoJobQuotaOnce(job) {
+  const qm = job?.quotaMeta;
+  if (!qm || qm.adminBypass || qm.refunded) return false;
+  qm.refunded = true;
+  return refundUserQuota({ uid: qm.uid, kind: qm.kind || 'demoParses', dateUtc: qm.dateUtc || '' });
+}
+
 async function processDemoJobInBackground(job) {
   try {
     try {
+      await validateDemoFileHeaderOnDisk(job.uploadPath, job.isCompressed, job.locale || 'fa');
       await runDemoPipeline(job);
     } finally {
       // Never retain compressed .bz2 or raw .dem binaries after extraction completes or fails.
@@ -2992,6 +3258,9 @@ async function processDemoJobInBackground(job) {
         await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
       }
       return;
+    }
+    if (err?.code === 'INVALID_DEMO_HEADER' || err?.code === 'DEMO_BZ2_BOMB_DETECTED') {
+      refundDemoJobQuotaOnce(job);
     }
     job.status = 'error';
     job.error = clean(err?.message || 'خطا در پردازش فایل دمو', 300);
@@ -3226,17 +3495,12 @@ async function downloadAndProcessDemoFromUrl(job, initialUrl) {
           if (merged.length >= 8) {
             headerChecked = true;
             headerChunks = [];
-            if (job.isCompressed) {
-              if (merged[0] !== 0x42 || merged[1] !== 0x5a || merged[2] !== 0x68) {
-                fail(createError('فایل دانلودشده یک آرشیو معتبر .bz2 نیست؛ احتمالاً لینک دمو خراب یا منقضی شده است.', 422));
-                return;
-              }
-            } else {
-              const sig = merged.subarray(0, 7).toString('ascii');
-              if (sig !== 'PBDEMS2' && sig !== 'HL2DEMO') {
-                fail(createError('فایل دانلودشده فرمت معتبر دمو (.dem) ندارد.', 422));
-                return;
-              }
+            const hdrCheck = inspectDemoMagicHeader(merged, job.isCompressed, job.locale || 'fa');
+            if (!hdrCheck.ok) {
+              const hdrErr = createError(hdrCheck.error, 422);
+              hdrErr.code = hdrCheck.code;
+              fail(hdrErr);
+              return;
             }
           }
         }
@@ -3282,8 +3546,11 @@ async function downloadAndProcessDemoFromUrl(job, initialUrl) {
         : 'دانلود از استیم کامل شد؛ در حال دیکدینگ دمو...',
     });
     await persistDemoJobMeta(job);
-    await processDemoJobInBackground(job);
+    enqueueDemoProcessingJob(job, { locale: job.locale || 'fa' });
   } catch (err) {
+    if (err?.code === 'INVALID_DEMO_HEADER' || err?.code === 'DEMO_BZ2_BOMB_DETECTED' || err?.code === 'DEMO_QUEUE_FULL') {
+      refundDemoJobQuotaOnce(job);
+    }
     await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
     if (job.aborted) {
       demoJobs.delete(job.id);
@@ -9601,7 +9868,15 @@ function resolvePersonalMetricsFromInsights(insights, primaryDoc, player, person
   const list = Array.isArray(insights.players_coaching_profiles) ? insights.players_coaching_profiles : [];
   if (!list.length) return null;
 
-  const queries = [player?.id, player?.name, player?.username].filter(Boolean);
+  const explicitSid = String(player?.steamId || player?.steamId64 || personalMatch?.steamId || '').trim();
+  if (/^7656119[0-9]{10}$/.test(explicitSid)) {
+    const byExplicitSid = list.find(
+      (m) => String(m.steamid || '').trim() === explicitSid || String(m.player_id || '').replace(/^steam:/, '').trim() === explicitSid
+    );
+    if (byExplicitSid) return byExplicitSid;
+  }
+
+  const queries = [player?.steamPlayerName, personalMatch?.steamPlayerName, player?.id, player?.name, player?.username].filter(Boolean);
   for (const q of queries) {
     const matched = matchDossierPlayer(primaryDoc, String(q), [player], reportDoc);
     if (matched) {
@@ -9633,11 +9908,144 @@ function resolvePersonalMetricsFromInsights(insights, primaryDoc, player, person
   return null;
 }
 
-async function extractPersonalDemoTacticalSummary(player, personalMatches = [], personalDriveToken = '', requestCacheMap = null, locale = 'fa') {
+function createRadarHotspotsAccumulator() {
+  return {
+    demosWithHotspotsCount: 0,
+    deaths: new Map(),
+    kills: new Map(),
+    plants: new Map(),
+    byMap: new Map(),
+  };
+}
+
+function collectPlayerRadarHotspotsIntoAcc(acc, { primaryDoc = null, ovPlayer = null, pm = null, mapName = '' } = {}) {
+  if (!acc) return false;
+  const rawMap = String(mapName || primaryDoc?.match?.map_name || '').replace(/^de_/i, '').trim();
+  const mapLabel = clean(rawMap || 'Unknown', 40) || 'Unknown';
+  const rh = ovPlayer?.tactical_metrics?.radar_hotspots || null;
+
+  const deathEntries = Array.isArray(rh?.deaths) && rh.deaths.length
+    ? rh.deaths
+    : (Array.isArray(pm?.callouts?.deathHotspots) ? pm.callouts.deathHotspots : []);
+  const killEntries = Array.isArray(rh?.kills) && rh.kills.length
+    ? rh.kills
+    : (Array.isArray(pm?.callouts?.killHotspots) ? pm.callouts.killHotspots : []);
+  const plantEntries = Array.isArray(rh?.bomb_plants) && rh.bomb_plants.length
+    ? rh.bomb_plants
+    : [];
+
+  if (!deathEntries.length && !killEntries.length && !plantEntries.length) return false;
+
+  acc.demosWithHotspotsCount += 1;
+  const mapBucket = acc.byMap.get(mapLabel) || {
+    demosCount: 0,
+    deaths: new Map(),
+    kills: new Map(),
+    plants: new Map(),
+  };
+  mapBucket.demosCount += 1;
+
+  const addZoneItems = (targetMap, perMapTarget, items) => {
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const zone = clean(item.area_callout || item.zone || '', 48);
+      const count = Math.max(0, Math.round(num(item.count) || (item.radar_x != null ? 1 : 0)));
+      if (!zone || !count) continue;
+      const side = item.side === 'CT' || item.side === 'T' ? item.side : '';
+      const rx = Number(item.radar_x);
+      const ry = Number(item.radar_y);
+      const hasCoords = Number.isFinite(rx) && Number.isFinite(ry);
+
+      const gKey = `${mapLabel}::${zone}`;
+      const gCur = targetMap.get(gKey) || { zone, mapName: mapLabel, count: 0, ctCount: 0, tCount: 0, sumX: 0, sumY: 0, coordWeight: 0 };
+      gCur.count += count;
+      if (side === 'CT') gCur.ctCount += count;
+      else if (side === 'T') gCur.tCount += count;
+      if (hasCoords) {
+        gCur.sumX += rx * count;
+        gCur.sumY += ry * count;
+        gCur.coordWeight += count;
+      }
+      targetMap.set(gKey, gCur);
+
+      const mCur = perMapTarget.get(zone) || { zone, mapName: mapLabel, count: 0, ctCount: 0, tCount: 0, sumX: 0, sumY: 0, coordWeight: 0 };
+      mCur.count += count;
+      if (side === 'CT') mCur.ctCount += count;
+      else if (side === 'T') mCur.tCount += count;
+      if (hasCoords) {
+        mCur.sumX += rx * count;
+        mCur.sumY += ry * count;
+        mCur.coordWeight += count;
+      }
+      perMapTarget.set(zone, mCur);
+    }
+  };
+
+  addZoneItems(acc.deaths, mapBucket.deaths, deathEntries);
+  addZoneItems(acc.kills, mapBucket.kills, killEntries);
+  addZoneItems(acc.plants, mapBucket.plants, plantEntries);
+  acc.byMap.set(mapLabel, mapBucket);
+  return true;
+}
+
+function finalizeRadarHotspotsSummary(acc) {
+  if (!acc || acc.demosWithHotspotsCount === 0) return null;
+  const formatList = (mapObj, limit = 6, includeCoords = true) =>
+    Array.from(mapObj.values())
+      .sort((a, b) => b.count - a.count || a.zone.localeCompare(b.zone))
+      .slice(0, limit)
+      .map((item) => {
+        const dominantSide = item.ctCount > item.tCount ? 'CT' : item.tCount > item.ctCount ? 'T' : (item.ctCount > 0 && item.tCount > 0 ? 'both' : '');
+        return {
+          zone: item.zone,
+          mapName: item.mapName,
+          count: item.count,
+          ...(dominantSide ? { side: dominantSide } : {}),
+          ...(includeCoords && item.coordWeight > 0 ? {
+            avgRadarX: Math.round(item.sumX / item.coordWeight),
+            avgRadarY: Math.round(item.sumY / item.coordWeight),
+          } : {}),
+        };
+      });
+
+  const topDeathZones = formatList(acc.deaths, 6, true);
+  const topKillZones = formatList(acc.kills, 6, true);
+  const topPlantZones = formatList(acc.plants, 4, false).map(({ zone, mapName, count }) => ({ zone, mapName, count }));
+
+  if (!topDeathZones.length && !topKillZones.length && !topPlantZones.length) return null;
+
+  const byMap = {};
+  acc.byMap.forEach((mb, mLabel) => {
+    const deathZones = formatList(mb.deaths, 4, false).map(({ zone, count, side }) => ({ zone, count, ...(side ? { side } : {}) }));
+    const killZones = formatList(mb.kills, 4, false).map(({ zone, count, side }) => ({ zone, count, ...(side ? { side } : {}) }));
+    const plantZones = formatList(mb.plants, 3, false).map(({ zone, count }) => ({ zone, count }));
+    if (deathZones.length || killZones.length || plantZones.length) {
+      byMap[mLabel] = {
+        demosCount: mb.demosCount,
+        deathZones,
+        killZones,
+        ...(plantZones.length ? { plantZones } : {}),
+      };
+    }
+  });
+
+  return {
+    status: 'available',
+    demosWithHotspotsCount: acc.demosWithHotspotsCount,
+    mapsCovered: Object.keys(byMap),
+    topDeathZones,
+    topKillZones,
+    ...(topPlantZones.length ? { topPlantZones } : {}),
+    byMap,
+  };
+}
+
+async function extractPersonalDemoTacticalSummary(player, personalMatches = [], personalDriveToken = '', requestCacheMap = null, locale = 'fa', opts = {}) {
   if (!personalDriveToken || !Array.isArray(personalMatches) || !personalMatches.length) return null;
+  const maxDemos = Math.max(1, Math.min(8, Math.round(Number(opts?.maxDemos) || 6)));
   const matchingDemos = personalMatches
     .filter((m) => m?.demoArchive && isValidDriveFileId(m.demoArchive.overviewFileId))
-    .slice(-6);
+    .slice(-maxDemos);
   if (!matchingDemos.length) return null;
 
   const ctAgg = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, openKills: 0, openDeaths: 0, hs: 0 };
@@ -9661,6 +10069,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
   const demoTrendRecords = [];
   const precomputedMetricsByDemo = [];
   const sideSplitsAccByMap = new Map();
+  const radarHotspotsAcc = createRadarHotspotsAccumulator();
   const qualityAlerts = [];
   let demosCount = 0;
 
@@ -9695,6 +10104,15 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
     const insights = computeDossierCoachingInsights(primaryDoc, [player], [], '', secondaryDoc, reportDoc, locale);
     const pm = resolvePersonalMetricsFromInsights(insights, primaryDoc, player, pmMatch, reportDoc);
     if (!pm) continue;
+
+    const ovPlayersList = Array.isArray(primaryDoc.players) ? primaryDoc.players : [];
+    const matchedOvPlayer = ovPlayersList.find((p) => String(p.player_id) === String(pm.player_id)) || null;
+    collectPlayerRadarHotspotsIntoAcc(radarHotspotsAcc, {
+      primaryDoc,
+      ovPlayer: matchedOvPlayer,
+      pm,
+      mapName: pmMatch.mapName || insights.map_name || primaryDoc?.match?.map_name || '',
+    });
 
     const selfDossierPlayer = matchDossierPlayer(primaryDoc, player.id, [player], reportDoc);
     const storedMetricEntry = (insights.precomputed_coaching_metrics?.player_metrics || [])
@@ -9897,6 +10315,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
   const topWeapons = Object.entries(weaponKills).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([weapon, kills]) => ({ weapon, kills }));
   const nemesisWeapons = Object.entries(killedByWeapons).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([weapon, count]) => ({ weapon, count }));
   const totalBlinds = extras.enemyBlinds + extras.teamBlinds + extras.selfBlinds;
+  const radarHotspotsSummary = finalizeRadarHotspotsSummary(radarHotspotsAcc);
 
   return {
     source: 'personal-steam-drive',
@@ -9904,6 +10323,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
     totalDemoRounds: extras.totalRounds,
     ...(precomputedMetricsByDemo.length ? { precomputedMetricsByDemo } : {}),
     ...(Object.keys(sideSplitsByMap).length ? { sideSplitsByMap } : {}),
+    ...(radarHotspotsSummary ? { radarHotspots: radarHotspotsSummary } : {}),
     ...(qualityAlerts.length ? { qualityAlerts } : {}),
     ctSide: {
       ...ctAgg,
@@ -11844,7 +12264,20 @@ function saveMatchInMemory(m) {
 // --- Express routes ---
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  next();
+});
+app.use('/api', (req, res, next) => {
+  try {
+    checkPublicRouteRateLimit(req, { bucket: 'api_global', maxCount: 180, windowMs: 60_000 });
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 app.use(express.json({ limit: '18mb' }));
 app.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json');
@@ -11886,8 +12319,9 @@ function loadSampleMatchPayload(locale = 'fa') {
   };
 }
 
-app.get('/api/sample-match', (req, res) => {
+app.get('/api/sample-match', (req, res, next) => {
   try {
+    checkPublicRouteRateLimit(req, { bucket: 'sample_match', maxCount: 60, windowMs: 60_000 });
     const queryLang = req.query?.locale || req.query?.lang;
     const loc = resolveRequestLocale(req, queryLang);
     const payload = loadSampleMatchPayload(loc);
@@ -11895,11 +12329,17 @@ app.get('/api/sample-match', (req, res) => {
     res.set('X-CS2-Sample-Mode', 'static-zero-ai');
     res.json(payload);
   } catch (err) {
+    if (err?.status === 429 || err?.statusCode === 429) return next(err);
     res.status(500).json({ error: 'Sample match data is unavailable.', code: 'sample_unavailable' });
   }
 });
 
-app.get('/api/firebase-config', (req, res) => {
+app.get('/api/firebase-config', (req, res, next) => {
+  try {
+    checkPublicRouteRateLimit(req, { bucket: 'firebase_cfg', maxCount: 60, windowMs: 60_000 });
+  } catch (err) {
+    return next(err);
+  }
   res.set('Cache-Control', 'no-store');
   const cfg = loadPublicFirebaseConfig();
   const personalDriveOAuthClientId = String(
@@ -12579,6 +13019,7 @@ function checkSteamResolveRateLimit(req, locale = 'fa') {
 
 app.get('/api/steam/resolve', async (req, res, next) => {
   try {
+    checkPublicRouteRateLimit(req, { bucket: 'steam_resolve', maxCount: 20, windowMs: 60_000 });
     const locale = resolveRequestLocale(req);
     await requirePlayerAuth(req);
     checkSteamResolveRateLimit(req, locale);
@@ -12647,6 +13088,7 @@ app.get('/api/steam/resolve', async (req, res, next) => {
 
 app.get('/api/data', async (req, res, next) => {
   try {
+    checkPublicRouteRateLimit(req, { bucket: 'public_data', maxCount: 60, windowMs: 60_000 });
     const token = await getServiceAccessToken();
     if (token) {
       const data = await getAppDataFromSheets(token);
@@ -12662,6 +13104,7 @@ app.get('/api/data', async (req, res, next) => {
 
 app.get('/api/matches/:matchId/recap', async (req, res, next) => {
   try {
+    checkPublicRouteRateLimit(req, { bucket: 'match_recap', maxCount: 45, windowMs: 60_000 });
     const locale = resolveRequestLocale(req);
     const matchId = clean(req.params.matchId, 120);
     if (!matchId) throw createError(tServer(locale, 'invalidMatchId'), 400);
@@ -12737,6 +13180,316 @@ app.get('/api/matches/:matchId/recap', async (req, res, next) => {
       demoReliable,
       turningPoints,
       teamTactics,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function buildPersonalMatchRecap({
+  match = null,
+  primaryDoc = null,
+  secondaryDoc = null,
+  reportDoc = null,
+  player = null,
+  locale = 'fa',
+} = {}) {
+  const loc = normalizeServerLocale(locale);
+  const isEn = loc === 'en';
+  const m = match && typeof match === 'object' ? match : {};
+  const rawStats = m.stats && typeof m.stats === 'object' ? m.stats : {};
+  const cleanSid = clean(m.steamId || player?.steamId64 || player?.steamId || '', 40);
+  const cleanSteamName = clean(m.steamPlayerName || player?.name || '', 60);
+
+  let insights = null;
+  let pm = null;
+  const hasDemo = Boolean(primaryDoc && typeof primaryDoc === 'object');
+  if (hasDemo) {
+    try {
+      const targetQuery = cleanSid || cleanSteamName || '';
+      insights = computeDossierCoachingInsights(primaryDoc, [player].filter(Boolean), [], targetQuery, secondaryDoc, reportDoc, loc);
+      pm = resolvePersonalMetricsFromInsights(
+        insights,
+        primaryDoc,
+        { ...(player || {}), steamId: cleanSid, steamPlayerName: cleanSteamName },
+        { ...m, steamId: cleanSid, steamPlayerName: cleanSteamName, stats: rawStats },
+        reportDoc
+      );
+    } catch {
+      insights = null;
+      pm = null;
+    }
+  }
+
+  const ovPlayers = hasDemo && Array.isArray(primaryDoc.players) ? primaryDoc.players : [];
+  const ovPlayer = ovPlayers.find((p) => {
+    if (pm && p.player_id != null && String(p.player_id) === String(pm.player_id)) return true;
+    if (cleanSid && (String(p.steamid || '').trim() === cleanSid || String(p.player_id || '').replace(/^steam:/, '') === cleanSid)) return true;
+    if (cleanSteamName && String(p.display_name || '').toLowerCase() === cleanSteamName.toLowerCase()) return true;
+    return false;
+  }) || null;
+  const ovStats = ovPlayer?.stats || ovPlayer?.aggregates || null;
+  const ovHsPct = ovStats?.hs_percent != null
+    ? Number(ovStats.hs_percent)
+    : (num(ovStats?.kills) > 0 && ovStats?.headshot_kills != null
+        ? Math.round((num(ovStats.headshot_kills) / num(ovStats.kills)) * 100)
+        : 0);
+
+  const kills = rawStats.kills != null ? Math.max(0, Math.round(num(rawStats.kills))) : Math.max(0, Math.round(num(pm?.agg?.kills ?? ovStats?.kills)));
+  const deaths = rawStats.deaths != null ? Math.max(0, Math.round(num(rawStats.deaths))) : Math.max(0, Math.round(num(pm?.agg?.deaths ?? ovStats?.deaths)));
+  const assists = rawStats.assists != null ? Math.max(0, Math.round(num(rawStats.assists))) : Math.max(0, Math.round(num(pm?.agg?.assists ?? ovStats?.assists)));
+  const damage = rawStats.damage != null ? Math.max(0, Math.round(num(rawStats.damage))) : Math.max(0, Math.round(num(pm?.agg?.damage ?? ovStats?.total_damage ?? ovStats?.damage)));
+  const adr = Math.round((rawStats.adr != null ? num(rawStats.adr) : num(pm?.agg?.adr ?? ovStats?.adr)) * 10) / 10;
+  const hs = Math.min(100, Math.max(0, Math.round(rawStats.hs != null ? num(rawStats.hs) : num(pm?.agg?.hs_percent ?? ovHsPct))));
+  const ef = rawStats.ef != null ? Math.max(0, Math.round(num(rawStats.ef))) : Math.max(0, Math.round(num(pm?.flashAudit?.enemyBlinds ?? ovStats?.enemy_blinds ?? ovStats?.enemies_flashed)));
+  const ud = rawStats.ud != null ? Math.max(0, Math.round(num(rawStats.ud))) : Math.max(0, Math.round(num(pm?.agg?.utility_damage ?? ovStats?.utility_damage)));
+  const mvp = rawStats.mvp != null ? Math.max(0, Math.round(num(rawStats.mvp))) : Math.max(0, Math.round(num(pm?.agg?.mvps ?? ovStats?.mvps)));
+  const kd = Math.round((deaths > 0 ? kills / deaths : kills) * 100) / 100;
+  const score10 = rawStats.score10 != null && Number.isFinite(Number(rawStats.score10))
+    ? Math.round(Number(rawStats.score10) * 100) / 100
+    : (m.score10 != null && Number.isFinite(Number(m.score10))
+        ? Math.round(Number(m.score10) * 100) / 100
+        : scoreForMatchServer({ kills, deaths, assists, damage, adr, hs, ef, ud, mvp }));
+
+  const s1 = Math.max(0, Math.round(num(m.team1Score)));
+  const s2 = Math.max(0, Math.round(num(m.team2Score)));
+  const rawRes = String(m.result || (s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T')).toUpperCase();
+  const result = rawRes === 'W' || rawRes === 'L' || rawRes === 'T' ? rawRes : (s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T');
+  const mapNameRaw = clean(m.mapName || insights?.map_name || primaryDoc?.match?.map_name || primaryDoc?.map_name || 'CS2', 60);
+  const mapLabel = mapNameRaw.replace(/^de_/, '') || 'CS2';
+  const mode = clean(m.mode || 'premier', 30);
+  const source = clean(m.source || (hasDemo ? 'demo' : 'manual'), 30);
+  const dateIso = m.date ? String(m.date) : '';
+  const dateLabel = formatServerDateByLocale(dateIso, loc);
+
+  const demoReliable = hasDemo && Boolean(
+    insights?.round_derived_metrics_reliable === true
+    || insights?.quality_status === 'valid'
+    || primaryDoc?.quality?.round_derived_metrics_reliable === true
+  );
+
+  const rawTurningPoints = hasDemo
+    ? (Array.isArray(insights?.turning_points) && insights.turning_points.length
+        ? insights.turning_points
+        : (Array.isArray(primaryDoc?.tactical_metrics?.turning_points) && primaryDoc.tactical_metrics.turning_points.length
+            ? primaryDoc.tactical_metrics.turning_points
+            : (Array.isArray(primaryDoc?.turning_points) ? primaryDoc.turning_points : [])))
+    : [];
+
+  const turningPoints = rawTurningPoints
+    .filter((tp) => tp && num(tp.round_number ?? tp.roundNumber) > 0)
+    .sort((a, b) => (num(b.swing_score ?? b.swingScore) - num(a.swing_score ?? a.swingScore)) || (num(a.round_number ?? a.roundNumber) - num(b.round_number ?? b.roundNumber)))
+    .slice(0, 3)
+    .map((tp) => {
+      const rawReason = String(tp.reason || (Array.isArray(tp.reasons) ? tp.reasons[0] : '') || '').trim();
+      const resolvedReason = (!rawReason || rawReason === 'راند چرخشی' || rawReason === 'Turning point round')
+        ? tServer(loc, 'turningPointFallback')
+        : rawReason;
+      const sideRaw = String(tp.winner_side || tp.winnerSide || '').toUpperCase();
+      const winnerSide = sideRaw === 'CT' || sideRaw === 'T' ? sideRaw : null;
+      const calloutRaw = tp.bomb_plant_callout || tp.callout || '';
+      const scoreTransition = tp.score_before && tp.score_after
+        ? `${clean(tp.score_before, 20)}→${clean(tp.score_after, 20)}`
+        : null;
+      return {
+        roundNumber: Math.round(num(tp.round_number ?? tp.roundNumber)),
+        winnerSide,
+        reason: clean(resolvedReason, 180),
+        swingScore: numOrNull(tp.swing_score ?? tp.swingScore),
+        callout: calloutRaw ? clean(calloutRaw, 80) : null,
+        scoreTransition,
+      };
+    });
+
+  const buildSideSummary = (rawSide) => {
+    if (!rawSide || typeof rawSide !== 'object') return null;
+    const rounds = Math.round(num(rawSide.rounds ?? rawSide.rounds_played));
+    if (rounds <= 0) return null;
+    const roundsWon = rawSide.roundsWon != null
+      ? Math.round(num(rawSide.roundsWon))
+      : (rawSide.rounds_won != null ? Math.round(num(rawSide.rounds_won)) : null);
+    const sideAdr = rawSide.adr != null && Number.isFinite(Number(rawSide.adr)) ? Math.round(Number(rawSide.adr) * 10) / 10 : null;
+    const sideKills = rawSide.kills != null ? Math.round(num(rawSide.kills)) : null;
+    const sideDeaths = rawSide.deaths != null ? Math.round(num(rawSide.deaths)) : null;
+    const sideKd = rawSide.kd != null && Number.isFinite(Number(rawSide.kd))
+      ? Math.round(Number(rawSide.kd) * 100) / 100
+      : (sideKills != null && sideDeaths != null ? Math.round((sideDeaths > 0 ? sideKills / sideDeaths : sideKills) * 100) / 100 : null);
+    const winPct = roundsWon != null ? Math.round((roundsWon / rounds) * 100) : null;
+    return { rounds, roundsWon, adr: sideAdr, kills: sideKills, deaths: sideDeaths, kd: sideKd, winPct };
+  };
+
+  const ctSplit = hasDemo ? buildSideSummary(pm?.ct || ovPlayer?.side_splits?.CT || null) : null;
+  const tSplit = hasDemo ? buildSideSummary(pm?.t || ovPlayer?.side_splits?.T || null) : null;
+  const sideSplits = (ctSplit || tSplit) ? { ct: ctSplit, t: tSplit, reliable: demoReliable } : null;
+
+  const topWeaponRaw = hasDemo && Array.isArray(pm?.aimAndWeapons?.topKillWeapons) ? pm.aimAndWeapons.topKillWeapons[0] : null;
+  const topWeapon = topWeaponRaw && (topWeaponRaw.weapon || topWeaponRaw.name)
+    ? {
+        name: clean(topWeaponRaw.weapon || topWeaponRaw.name, 40),
+        kills: Math.round(num(topWeaponRaw.kills ?? topWeaponRaw.count)),
+        hsPct: topWeaponRaw.hsPct != null ? Math.round(num(topWeaponRaw.hsPct)) : (topWeaponRaw.hs_percent != null ? Math.round(num(topWeaponRaw.hs_percent)) : null),
+      }
+    : null;
+
+  const pickTopHotspot = (arr) => {
+    if (!Array.isArray(arr) || !arr.length) return null;
+    const sorted = arr
+      .map((item) => ({
+        zone: clean(item?.display_zone || item?.zone || item?.callout || item?.area || '', 60),
+        count: Math.round(num(item?.count ?? item?.value ?? item?.kills ?? item?.deaths)),
+      }))
+      .filter((item) => item.zone && item.count > 0)
+      .sort((a, b) => b.count - a.count);
+    return sorted[0] || null;
+  };
+  const hotspotContainer = ovPlayer?.tactical_metrics?.radar_hotspots || pm?.tactical_metrics?.radar_hotspots || null;
+  const deathHotspot = hasDemo ? pickTopHotspot(hotspotContainer?.deaths) : null;
+  const killHotspot = hasDemo ? pickTopHotspot(hotspotContainer?.kills) : null;
+
+  const openingKills = hasDemo ? numOrNull(pm?.openingDuels?.kills ?? ovStats?.opening_kills ?? ovPlayer?.tactical_metrics?.opening_kills) : null;
+  const openingDeaths = hasDemo ? numOrNull(pm?.openingDuels?.deaths ?? ovStats?.opening_deaths ?? ovPlayer?.tactical_metrics?.opening_deaths) : null;
+  const openingDuels = (openingKills != null && openingDeaths != null && (openingKills + openingDeaths) > 0)
+    ? {
+        kills: Math.round(openingKills),
+        deaths: Math.round(openingDeaths),
+        winPct: Math.round((openingKills / (openingKills + openingDeaths)) * 100),
+      }
+    : null;
+
+  const resultLabel = isEn
+    ? (result === 'W' ? 'Win' : result === 'L' ? 'Loss' : 'Draw')
+    : (result === 'W' ? 'برد' : result === 'L' ? 'باخت' : 'تساوی');
+
+  const discordLines = isEn
+    ? [
+        `**CS2 Coach — Match Recap | ${mapLabel}**`,
+        `${resultLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode.toUpperCase()}`,
+        '',
+        `Scoreboard: **${kills}/${deaths}/${assists}** (K/D ${kd.toFixed(2)}) | ADR **${adr}** | HS **${hs}%** | Score **${score10.toFixed(2)}/10**`,
+        `Utility: **${ef} EF** · **${ud} UD** · MVP **${mvp}**`,
+      ]
+    : [
+        `**CS2 Coach — گزارش بازی | ${mapLabel}**`,
+        `${resultLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode.toUpperCase()}`,
+        '',
+        `اسکوربورد: **${kills}/${deaths}/${assists}** (K/D ${kd.toFixed(2)}) | ADR **${adr}** | HS **${hs}%** | نمره **${score10.toFixed(2)}/10**`,
+        `یوتیلیتی: **${ef} EF** · **${ud} UD** · MVP **${mvp}**`,
+      ];
+
+  if (sideSplits && (sideSplits.ct || sideSplits.t)) {
+    const parts = [];
+    if (sideSplits.ct) {
+      parts.push(`CT: ${sideSplits.ct.roundsWon ?? '—'}/${sideSplits.ct.rounds}${sideSplits.ct.adr != null ? ` (ADR ${sideSplits.ct.adr})` : ''}`);
+    }
+    if (sideSplits.t) {
+      parts.push(`T: ${sideSplits.t.roundsWon ?? '—'}/${sideSplits.t.rounds}${sideSplits.t.adr != null ? ` (ADR ${sideSplits.t.adr})` : ''}`);
+    }
+    discordLines.push(`${isEn ? 'Side Split' : 'عملکرد سایدها'}: ${parts.join(' | ')}`);
+  }
+
+  const extraBits = [];
+  if (topWeapon) extraBits.push(`${isEn ? 'Top Weapon' : 'سلاح برتر'}: ${topWeapon.name} (${topWeapon.kills}K)`);
+  if (deathHotspot) extraBits.push(`${isEn ? 'Top Death Zone' : 'بیشترین مرگ'}: ${deathHotspot.zone} (${deathHotspot.count}×)`);
+  if (killHotspot) extraBits.push(`${isEn ? 'Top Kill Zone' : 'بیشترین کیل'}: ${killHotspot.zone} (${killHotspot.count}×)`);
+  if (extraBits.length) discordLines.push(extraBits.join(' · '));
+
+  if (turningPoints.length) {
+    discordLines.push('', isEn ? '**Turning Points:**' : '**راندهای سرنوشت‌ساز:**');
+    turningPoints.forEach((tp) => {
+      const sideTag = tp.winnerSide ? ` (${tp.winnerSide})` : '';
+      const zoneTag = tp.callout ? ` [${tp.callout}]` : '';
+      discordLines.push(isEn
+        ? `- R${tp.roundNumber}${sideTag}${zoneTag}: ${tp.reason}`
+        : `- راند ${tp.roundNumber}${sideTag}${zoneTag}: ${tp.reason}`);
+    });
+  } else if (!hasDemo) {
+    discordLines.push('', isEn ? '_Scoreboard-only recap (no demo archive linked)._' : '_خلاصه بر پایهٔ اسکوربورد (دمویی لینک نشده است)._');
+  }
+
+  return {
+    matchId: String(m.id || ''),
+    mapLabel,
+    mode,
+    source,
+    result,
+    resultLabel,
+    team1Score: s1,
+    team2Score: s2,
+    date: dateIso,
+    dateLabel,
+    hasDemo,
+    demoReliable,
+    stats: { kills, deaths, assists, damage, adr, hs, ef, ud, mvp, kd, score10 },
+    sideSplits,
+    turningPoints,
+    topWeapon,
+    deathHotspot,
+    killHotspot,
+    openingDuels,
+    discordText: discordLines.join('\n'),
+  };
+}
+
+app.post('/api/personal/match-recap', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const locale = resolveRequestLocale(req, body.locale);
+    const match = body.match && typeof body.match === 'object' ? body.match : null;
+    if (!match || (!match.id && !match.mapName && !match.stats)) {
+      throw createError(tServer(locale, 'invalidMatchId'), 400);
+    }
+
+    let primaryDoc = (body.primaryDoc && typeof body.primaryDoc === 'object' && !Array.isArray(body.primaryDoc))
+      ? body.primaryDoc
+      : null;
+    let secondaryDoc = (body.secondaryDoc && typeof body.secondaryDoc === 'object' && !Array.isArray(body.secondaryDoc))
+      ? body.secondaryDoc
+      : null;
+    let reportDoc = (body.reportDoc && typeof body.reportDoc === 'object' && !Array.isArray(body.reportDoc))
+      ? body.reportDoc
+      : null;
+
+    if (primaryDoc && JSON.stringify(primaryDoc).length > 4_000_000) primaryDoc = null;
+    if (secondaryDoc && JSON.stringify(secondaryDoc).length > 4_000_000) secondaryDoc = null;
+    if (reportDoc && JSON.stringify(reportDoc).length > 2_000_000) reportDoc = null;
+
+    const personalDriveToken = clean(body.personalDriveToken || '', 4096);
+    const da = match.demoArchive && typeof match.demoArchive === 'object' ? match.demoArchive : {};
+    const overviewFileId = clean(body.overviewFileId || da.overviewFileId || '', 128);
+    const reportFileId = clean(body.reportFileId || da.reportFileId || '', 128);
+    const deepFileId = clean(body.deepFileId || da.deepFileId || '', 128);
+
+    if (!primaryDoc && personalDriveToken && isValidDriveFileId(overviewFileId)) {
+      const reqCache = new Map();
+      const [dlPrimary, dlReport, dlDeep] = await Promise.all([
+        downloadPersonalDriveJsonFile(personalDriveToken, overviewFileId, reqCache).catch(() => null),
+        (!reportDoc && isValidDriveFileId(reportFileId))
+          ? downloadPersonalDriveJsonFile(personalDriveToken, reportFileId, reqCache).catch(() => null)
+          : Promise.resolve(null),
+        (!secondaryDoc && isValidDriveFileId(deepFileId))
+          ? downloadPersonalDriveJsonFile(personalDriveToken, deepFileId, reqCache).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (dlPrimary) primaryDoc = dlPrimary;
+      if (dlReport) reportDoc = dlReport;
+      if (dlDeep) secondaryDoc = dlDeep;
+    }
+
+    const recap = buildPersonalMatchRecap({
+      match,
+      primaryDoc,
+      secondaryDoc,
+      reportDoc,
+      player: auth.player || null,
+      locale,
+    });
+
+    res.json({
+      ok: true,
+      geminiCallsUsed: 0,
+      locale,
+      recap,
     });
   } catch (err) {
     next(err);
@@ -12994,12 +13747,16 @@ app.post('/api/lobby', async (req, res, next) => {
 const toolsRateBuckets = new Map();
 
 function checkToolsRateLimit(req, ownerKey, kind = 'ocr', maxCount = 15, windowMs = 60_000) {
-  const ip = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
+  const ip = resolveClientIpKey(req);
   const bucketKey = `${kind}:${ownerKey || ip}:${ip}`;
   const now = Date.now();
+  pruneRateBucketMap(toolsRateBuckets, windowMs, now);
   const prev = (toolsRateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
   if (prev.length >= maxCount) {
-    throw createError(tServer(resolveRequestLocale(req), 'rateLimitTools'), 429);
+    const err = createError(tServer(resolveRequestLocale(req), 'rateLimitTools'), 429);
+    err.code = 'RATE_LIMIT_EXCEEDED';
+    err.retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - (prev[0] || now))) / 1000));
+    throw err;
   }
   prev.push(now);
   toolsRateBuckets.set(bucketKey, prev);
@@ -13215,13 +13972,13 @@ app.post('/api/demo/upload-init', async (req, res, next) => {
     for (const j of demoJobs.values()) {
       if (
         !j.aborted &&
-        (j.status === 'uploading' || j.status === 'processing') &&
+        (j.status === 'uploading' || j.status === 'queued' || j.status === 'processing') &&
         demoJobMatchesOwner(j, auth.ownerKey)
       ) {
         activeOwnerJobs += 1;
       }
     }
-    if (activeOwnerJobs >= 3) {
+    if (activeOwnerJobs >= DEMO_MAX_ACTIVE_PER_OWNER) {
       throw createError('تعداد پردازش‌های فعال شما به حد مجاز رسیده است؛ ابتدا پردازش قبلی را تکمیل یا لغو کنید.', 429);
     }
 
@@ -13230,7 +13987,7 @@ app.post('/api/demo/upload-init', async (req, res, next) => {
     const totalChunks = Number(payload.totalChunks || 0);
 
     if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > DEMO_MAX_BYTES) {
-      throw createError('حجم فایل دمو باید بین ۱ بایت تا ۶۰۰ مگابایت باشد.', 400);
+      throw createError(`حجم فایل دمو باید بین ۱ بایت تا ${DEMO_MAX_UPLOAD_MB} مگابایت باشد.`, 413);
     }
     const expectedChunks = Math.ceil(fileSize / DEMO_CHUNK_BYTES);
     if (!Number.isInteger(totalChunks) || totalChunks !== expectedChunks || totalChunks > 200) {
@@ -13274,6 +14031,14 @@ app.post('/api/demo/upload-init', async (req, res, next) => {
       },
       createdAt: now,
       updatedAt: now,
+      locale: localeUrl411,
+      quotaMeta: {
+        uid: qKeyUrl411,
+        kind: 'demoParses',
+        dateUtc: urlQuotaRes.dateUtc,
+        adminBypass: Boolean(urlQuotaRes.adminBypass),
+        refunded: false,
+      },
     };
     demoJobs.set(jobId, job);
     await persistDemoJobMeta(job);
@@ -13302,24 +14067,40 @@ app.post('/api/demo/from-url', async (req, res, next) => {
     for (const j of demoJobs.values()) {
       if (
         !j.aborted &&
-        (j.status === 'uploading' || j.status === 'processing') &&
+        (j.status === 'uploading' || j.status === 'queued' || j.status === 'processing') &&
         demoJobMatchesOwner(j, auth.ownerKey)
       ) {
         activeOwnerJobs += 1;
       }
     }
-    if (activeOwnerJobs >= 3) {
+    if (activeOwnerJobs >= DEMO_MAX_ACTIVE_PER_OWNER) {
       throw createError('تعداد پردازش‌های فعال شما به حد مجاز رسیده است؛ ابتدا پردازش قبلی را تکمیل یا لغو کنید.', 429);
     }
 
     const validated = await validateDemoDownloadUrl(payload.url);
+
+    const localeUrl411 = resolveRequestLocale(req);
+    const qKeyUrl411 = resolveUserQuotaKey(auth);
+    const urlQuotaRes = checkAndConsumeUserQuota({
+      uid: qKeyUrl411,
+      kind: 'demoParses',
+      isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
+      locale: localeUrl411,
+    });
 
     const jobId = uid();
     const dir = path.join(DEMO_TEMP_ROOT, jobId);
     const uploadPath = path.join(dir, validated.uploadFileName);
     const demPath = path.join(dir, validated.safeDemFileName);
     const outDir = path.join(dir, 'out');
-    await fs.promises.mkdir(outDir, { recursive: true });
+    try {
+      await fs.promises.mkdir(outDir, { recursive: true });
+    } catch (mkErr) {
+      if (!urlQuotaRes.adminBypass) {
+        refundUserQuota({ uid: qKeyUrl411, kind: 'demoParses', dateUtc: urlQuotaRes.dateUtc });
+      }
+      throw mkErr;
+    }
 
     const now = Date.now();
     const job = {
@@ -13364,6 +14145,7 @@ app.post('/api/demo/from-url', async (req, res, next) => {
       isCompressed: job.isCompressed,
       sourceFileName: job.sourceFileName,
       progress: job.progress,
+      quota: urlQuotaRes.snapshot,
     });
   } catch (err) {
     next(err);
@@ -13407,6 +14189,19 @@ app.post(
         }
         if (job.receivedBytes + req.body.length > DEMO_MAX_BYTES) {
           throw createError('مجموع حجم فایل از حد مجاز بیشتر است.', 413);
+        }
+        if (chunkIndex === 0) {
+          const hdrCheck = inspectDemoMagicHeader(req.body, job.isCompressed, resolveRequestLocale(req));
+          if (!hdrCheck.ok) {
+            job.aborted = true;
+            demoJobs.delete(job.id);
+            if (job.dir) {
+              await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+            }
+            const hdrErr = createError(hdrCheck.error, 422);
+            hdrErr.code = hdrCheck.code;
+            throw hdrErr;
+          }
         }
 
         await fs.promises.appendFile(job.uploadPath, req.body);
@@ -13455,16 +14250,53 @@ app.post('/api/demo/extract', async (req, res, next) => {
       if (job.receivedChunks !== job.totalChunks) {
         throw createError('آپلود فایل دمو هنوز کامل نشده است.', 400);
       }
-      job.status = 'processing';
-      updateJobProgress(job, {
-        stage: job.isCompressed ? 'decompressing' : 'decoding',
-        stagePct: 0,
-        detail: job.isCompressed
-          ? 'شروع استخراج فایل .dem از آرشیو .bz2...'
-          : 'شروع دیکدینگ فایل دمو توسط پردازشگر...',
+      const locale411 = resolveRequestLocale(req);
+      // Verify real magic header BEFORE consuming daily demo quota or queuing CPU work
+      try {
+        await validateDemoFileHeaderOnDisk(job.uploadPath, job.isCompressed, locale411);
+      } catch (hdrErr) {
+        await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
+        job.status = 'error';
+        job.error = clean(hdrErr?.message || 'هدر فایل دمو نامعتبر است.', 300);
+        updateJobProgress(job, { stage: 'error', stagePct: 0, detail: job.error });
+        await persistDemoJobMeta(job).catch(() => {});
+        throw hdrErr;
+      }
+      const qKey411 = resolveUserQuotaKey(auth);
+      const quotaRes = checkAndConsumeUserQuota({
+        uid: qKey411,
+        kind: 'demoParses',
+        isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
+        locale: locale411,
       });
+      job.locale = locale411;
+      job.quotaMeta = {
+        uid: qKey411,
+        kind: 'demoParses',
+        dateUtc: quotaRes.dateUtc,
+        adminBypass: Boolean(quotaRes.adminBypass),
+        refunded: false,
+      };
+      let queueInfo;
+      try {
+        queueInfo = enqueueDemoProcessingJob(job, { locale: locale411 });
+      } catch (queueErr) {
+        refundDemoJobQuotaOnce(job);
+        throw queueErr;
+      }
       await persistDemoJobMeta(job);
-      void processDemoJobInBackground(job);
+      return res.json({
+        ok: true,
+        jobId: job.id,
+        status: job.status,
+        isCompressed: job.isCompressed,
+        progress: job.progress,
+        queue: queueInfo.queue,
+        queuePosition: queueInfo.queuePosition,
+        preview: null,
+        error: '',
+        quota: quotaRes.snapshot,
+      });
     }
 
     res.json({
@@ -13475,6 +14307,10 @@ app.post('/api/demo/extract', async (req, res, next) => {
       progress: job.progress,
       preview: job.status === 'ready' ? job.preview : null,
       error: job.status === 'error' ? job.error : '',
+      quota: getUserQuotaSnapshot({
+        uid: resolveUserQuotaKey(auth),
+        isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
+      }),
     });
   } catch (err) {
     next(err);
@@ -13501,6 +14337,8 @@ app.get('/api/demo/status/:jobId', async (req, res, next) => {
       sourceFileName: job.sourceFileName || '',
       fileSize: Number(job.fileSize || 0),
       progress: job.progress,
+      queuePosition: job.status === 'queued' ? (job.queuePosition || 0) : 0,
+      queue: getDemoQueueStats(),
       preview: job.status === 'ready' ? job.preview : null,
       error: job.status === 'error' ? job.error : '',
     });
@@ -13976,6 +14814,394 @@ app.post('/api/demo/upload-to-drive', async (req, res, next) => {
   }
 });
 
+function buildInstantDemoCoachReport({
+  primaryDoc = null,
+  secondaryDoc = null,
+  reportDoc = null,
+  match = null,
+  player = null,
+  calibration = null,
+  steamId = '',
+  steamPlayerName = '',
+  goalEvaluation = null,
+  locale = 'fa',
+} = {}) {
+  const loc = normalizeServerLocale(locale);
+  const isEn = loc === 'en';
+  const m = match && typeof match === 'object' ? match : {};
+  const stats = m.stats && typeof m.stats === 'object' ? m.stats : {};
+  const cleanSid = clean(steamId || m.steamId || player?.steamId64 || '', 40);
+  const cleanSteamName = clean(steamPlayerName || m.steamPlayerName || player?.name || '', 60);
+
+  let insights = null;
+  let pm = null;
+  if (primaryDoc && typeof primaryDoc === 'object') {
+    try {
+      const targetQuery = cleanSid || cleanSteamName || '';
+      insights = computeDossierCoachingInsights(primaryDoc, [player].filter(Boolean), [], targetQuery, secondaryDoc, reportDoc, loc);
+      pm = resolvePersonalMetricsFromInsights(
+        insights,
+        primaryDoc,
+        { ...(player || {}), steamId: cleanSid, steamPlayerName: cleanSteamName },
+        { ...m, steamId: cleanSid, steamPlayerName: cleanSteamName, stats },
+        reportDoc
+      );
+    } catch {
+      insights = null;
+      pm = null;
+    }
+  }
+
+  const ovPlayer = primaryDoc && Array.isArray(primaryDoc.players)
+    ? primaryDoc.players.find((p) => {
+        if (pm && String(p.player_id) === String(pm.player_id)) return true;
+        if (cleanSid && (String(p.steamid || '').trim() === cleanSid || String(p.player_id || '').replace(/^steam:/, '') === cleanSid)) return true;
+        return cleanSteamName && String(p.display_name || '').toLowerCase() === cleanSteamName.toLowerCase();
+      }) || null
+    : null;
+  const ovStats = ovPlayer?.stats || ovPlayer?.aggregates || null;
+  const ovHsPct = ovStats?.hs_percent != null
+    ? Number(ovStats.hs_percent)
+    : (num(ovStats?.kills) > 0 && ovStats?.headshot_kills != null
+        ? Math.round((num(ovStats.headshot_kills) / num(ovStats.kills)) * 100)
+        : 0);
+
+  const kills = stats.kills != null ? num(stats.kills) : num(pm?.agg?.kills ?? ovStats?.kills);
+  const deaths = stats.deaths != null ? num(stats.deaths) : num(pm?.agg?.deaths ?? ovStats?.deaths);
+  const assists = stats.assists != null ? num(stats.assists) : num(pm?.agg?.assists ?? ovStats?.assists);
+  const adr = Math.round((stats.adr != null ? num(stats.adr) : num(pm?.agg?.adr ?? ovStats?.adr)) * 10) / 10;
+  const hsPct = Math.round(stats.hs != null ? num(stats.hs) : num(pm?.agg?.hs_percent ?? ovHsPct));
+  const utilityDamage = Math.round(stats.ud != null ? num(stats.ud) : num(pm?.agg?.utility_damage ?? ovStats?.utility_damage));
+  const enemiesFlashed = Math.round(stats.ef != null ? num(stats.ef) : num(pm?.flashAudit?.enemyBlinds ?? ovStats?.enemy_blinds ?? ovStats?.enemies_flashed));
+  const mvps = Math.round(stats.mvp != null ? num(stats.mvp) : num(pm?.agg?.mvps ?? ovStats?.mvps));
+  const kd = Math.round((deaths > 0 ? kills / deaths : kills) * 100) / 100;
+
+  const s1 = Math.max(0, Math.round(num(m.team1Score)));
+  const s2 = Math.max(0, Math.round(num(m.team2Score)));
+  const resultCode = String(m.result || (s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T')).toUpperCase();
+  const mapLabel = clean(m.mapName || insights?.map_name || primaryDoc?.match?.map_name || 'Mirage', 40).replace(/^de_/, '');
+
+  const kastRaw = pm?.agg?.kast_pct ?? ovStats?.kast_pct ?? ovPlayer?.tactical_metrics?.kast_pct ?? null;
+  const kastPct = kastRaw != null && Number.isFinite(Number(kastRaw)) ? Math.round(Number(kastRaw) * 10) / 10 : null;
+  const openingKills = pm?.openingDuels?.kills ?? ovStats?.opening_kills ?? ovPlayer?.tactical_metrics?.opening_kills ?? null;
+  const openingDeaths = pm?.openingDuels?.deaths ?? ovStats?.opening_deaths ?? ovPlayer?.tactical_metrics?.opening_deaths ?? null;
+  const openingWinPct = (openingKills != null && openingDeaths != null && (openingKills + openingDeaths) > 0)
+    ? Math.round((openingKills / (openingKills + openingDeaths)) * 100)
+    : null;
+  const clutchesWon = pm?.agg?.clutches_won ?? ovPlayer?.tactical_metrics?.clutches?.wins ?? ovPlayer?.tactical_metrics?.clutches_won ?? null;
+  const clutchesFaced = ovPlayer?.tactical_metrics?.clutches?.attempts ?? ovPlayer?.tactical_metrics?.clutches_faced ?? null;
+  const earlyDeathsUnder20s = ovPlayer?.tactical_metrics?.early_deaths_under_20s ?? null;
+  const untradedDeathPct = pm?.trades?.untradedDeathPct ?? null;
+
+  const ctRaw = pm?.ct || null;
+  const tRaw = pm?.t || null;
+  const ctSplit = ctRaw && Number(ctRaw.rounds) > 0
+    ? { rounds: Number(ctRaw.rounds), wins: ctRaw.roundsWon ?? null, adr: ctRaw.adr ?? null, kd: ctRaw.kd ?? null, winPct: (ctRaw.roundsWon != null && ctRaw.rounds > 0) ? Math.round((ctRaw.roundsWon / ctRaw.rounds) * 100) : null }
+    : null;
+  const tSplit = tRaw && Number(tRaw.rounds) > 0
+    ? { rounds: Number(tRaw.rounds), wins: tRaw.roundsWon ?? null, adr: tRaw.adr ?? null, kd: tRaw.kd ?? null, winPct: (tRaw.roundsWon != null && tRaw.rounds > 0) ? Math.round((tRaw.roundsWon / tRaw.rounds) * 100) : null }
+    : null;
+
+  const topWeaponObj = Array.isArray(pm?.aimAndWeapons?.topKillWeapons) && pm.aimAndWeapons.topKillWeapons[0]
+    ? pm.aimAndWeapons.topKillWeapons[0]
+    : null;
+  const deathHotspotArr = Array.isArray(ovPlayer?.tactical_metrics?.radar_hotspots?.deaths)
+    ? ovPlayer.tactical_metrics.radar_hotspots.deaths
+    : [];
+  const topDeathZone = deathHotspotArr.length
+    ? [...deathHotspotArr].sort((a, b) => num(b.count) - num(a.count))[0]
+    : null;
+  const turningPointsRaw = Array.isArray(primaryDoc?.tactical_metrics?.turning_points) && primaryDoc.tactical_metrics.turning_points.length
+    ? primaryDoc.tactical_metrics.turning_points
+    : (Array.isArray(primaryDoc?.turning_points) && primaryDoc.turning_points.length
+        ? primaryDoc.turning_points
+        : (Array.isArray(insights?.turning_points) ? insights.turning_points : []));
+  const turningPoints = turningPointsRaw.slice(0, 2).map((tp) => ({
+    round: Number(tp.round_number || tp.roundNumber || 0),
+    reasons: Array.isArray(tp.reasons) ? tp.reasons.slice(0, 2) : (tp.reason ? [clean(tp.reason, 120)] : []),
+    deltaScore: tp.score_after && tp.score_before
+      ? `${tp.score_before}->${tp.score_after}`
+      : (tp.winner_side ? `${tp.winner_side}${tp.reason ? ` · ${clean(tp.reason, 60)}` : ''}` : clean(tp.reason || '', 80)),
+  }));
+
+  const safeCalib = calibration ? (sanitizePlayerCalibrationContext(calibration) || calibration) : null;
+  const bench = computeRankBenchmarkComparison({
+    calibration: safeCalib,
+    personalMatches: [{ ...m, mapName: mapLabel, stats: { kills, deaths, assists, adr, hs: hsPct, ud: utilityDamage, ef: enemiesFlashed, mvp: mvps } }],
+    statsSummary: { games: 1, adrAvg: adr, kd, hsPct, udPerGame: utilityDamage },
+    locale: loc,
+  });
+  const rankKeys = new Set(['adr', 'kd_ratio', 'headshot_pct', 'utility_dmg_per_game']);
+  const rankMetrics = (bench?.metrics || [])
+    .filter((item) => rankKeys.has(item.key) && item.status !== 'insufficient_data')
+    .map((item) => ({
+      key: item.key,
+      playerValue: item.playerValue,
+      currentTierTarget: item.currentTierTarget,
+      nextTierTarget: item.nextTierTarget,
+      deltaCurrent: item.deltaCurrent,
+      deltaNext: item.deltaNext,
+      status: item.status,
+      unit: item.unit,
+    }));
+
+  const strengths = [];
+  const fixes = [];
+
+  const adrBench = rankMetrics.find((x) => x.key === 'adr');
+  const kdBench = rankMetrics.find((x) => x.key === 'kd_ratio');
+  const udBench = rankMetrics.find((x) => x.key === 'utility_dmg_per_game');
+
+  if (adrBench && (adrBench.status === 'above_next_tier' || adrBench.status === 'above_tier')) {
+    strengths.push(isEn
+      ? `Strong damage output (${adr} ADR, above your ${bench.currentTierLabel} target of ${adrBench.currentTierTarget}).`
+      : `تأثیرگذاری بالای دمیج (${adr} ADR؛ بالاتر از معیار ${bench.currentTierLabel} یعنی ${adrBench.currentTierTarget}).`);
+  } else if (adrBench && adrBench.status === 'below_tier') {
+    fixes.push(isEn
+      ? `Raise fight involvement: ${adr} ADR trailed your ${bench.currentTierLabel} target (${adrBench.currentTierTarget}) by ${Math.abs(adrBench.deltaCurrent)}.`
+      : `درگیری و دمیج بیشتری بگیرید: ADR شما (${adr}) به اندازهٔ ${Math.abs(adrBench.deltaCurrent)} پایین‌تر از معیار ${bench.currentTierLabel} (${adrBench.currentTierTarget}) بود.`);
+  }
+
+  if (kdBench && (kdBench.status === 'above_next_tier' || kdBench.status === 'above_tier')) {
+    strengths.push(isEn
+      ? `Positive duel conversion (${kills}/${deaths}, ${kd.toFixed(2)} K/D).`
+      : `تبادل دوئل مثبت در طول مسابقه (${kills}/${deaths} با K/D برابر ${kd.toFixed(2)}).`);
+  } else if (kdBench && kdBench.status === 'below_tier' && deaths > kills) {
+    fixes.push(isEn
+      ? `Cut isolated deaths (${kills}/${deaths}, ${kd.toFixed(2)} K/D vs ${kdBench.currentTierTarget} rank target).`
+      : `کاهش مرگ‌های بدون جبران: نسبت ${kd.toFixed(2)} K/D (${kills}/${deaths}) پایین‌تر از هدف رنک (${kdBench.currentTierTarget}) بود.`);
+  }
+
+  if (kastPct !== null && kastPct >= 74) {
+    strengths.push(isEn
+      ? `Consistent round impact with ${kastPct}% KAST.`
+      : `پایداری بالا در راندها با ثبت ${kastPct}% KAST.`);
+  }
+  if (openingKills !== null && openingDeaths !== null && openingKills >= 3 && (openingWinPct === null || openingWinPct >= 55)) {
+    strengths.push(isEn
+      ? `Impactful entry duels (${openingKills} opening kills${openingWinPct !== null ? `, ${openingWinPct}% win rate` : ''}).`
+      : `شروع تهاجمی و موفق راندها (${openingKills} اوپنینگ کیل${openingWinPct !== null ? ` با نرخ برد ${openingWinPct}%` : ''}).`);
+  }
+
+  if (earlyDeathsUnder20s !== null && earlyDeathsUnder20s >= 2) {
+    fixes.push(isEn
+      ? `Avoid predictable early peeks: ${earlyDeathsUnder20s} deaths happened in the first 20s of rounds.`
+      : `جلوگیری از پیک‌های تکراری اول راند: ${earlyDeathsUnder20s} مرگ در ۲۰ ثانیهٔ نخست راند ثبت شد.`);
+  }
+  if (topDeathZone && num(topDeathZone.count) >= 2 && (topDeathZone.area_callout || topDeathZone.zone)) {
+    const zName = String(topDeathZone.area_callout || topDeathZone.zone);
+    fixes.push(isEn
+      ? `Review positioning at ${zName}: ${topDeathZone.count} deaths clustered in this zone (check 2D Radar below).`
+      : `بازبینی پوزیشن در ${zName}: ${topDeathZone.count} مرگ شما در این زون تکرار شده است (روی رادار زیر کلیک کنید).`);
+  }
+  if (udBench && udBench.status === 'below_tier') {
+    fixes.push(isEn
+      ? `Boost utility impact: ${utilityDamage} UD vs ${udBench.currentTierTarget} expected at your rank.`
+      : `استفادهٔ هدفمندتر از نارنجک و مولوتوف: دمیج یوتیلیتی ${utilityDamage} پایین‌تر از معیار رنک (${udBench.currentTierTarget}) بود.`);
+  } else if (untradedDeathPct !== null && untradedDeathPct >= 58) {
+    fixes.push(isEn
+      ? `Play closer to teammates for refrags (${untradedDeathPct}% of deaths went untraded).`
+      : `هماهنگی نزدیک‌تر با هم‌تیمی برای ترید کیل (${untradedDeathPct}% از مرگ‌ها بدون ترید ماند).`);
+  }
+  if (ctSplit && tSplit && Math.abs(ctSplit.adr - tSplit.adr) >= 22) {
+    const weakerSide = ctSplit.adr < tSplit.adr ? 'CT' : 'T';
+    const weakAdr = weakerSide === 'CT' ? ctSplit.adr : tSplit.adr;
+    const strongAdr = weakerSide === 'CT' ? tSplit.adr : ctSplit.adr;
+    fixes.push(isEn
+      ? `Balance ${weakerSide}-side impact (${weakAdr} ADR vs ${strongAdr} on ${weakerSide === 'CT' ? 'T' : 'CT'}).`
+      : `تقویت عملکرد در سمت ${weakerSide} (${weakAdr} ADR در برابر ${strongAdr} در سمت مقابل).`);
+  }
+
+  if (!strengths.length) {
+    strengths.push(isEn
+      ? `Match telemetry (${kills}/${deaths}/${assists}, ${adr} ADR) archived cleanly to Google Drive.`
+      : `آمار کامل مسابقه (${kills}/${deaths}/${assists} و ${adr} ADR) با موفقیت در گوگل درایو ثبت شد.`);
+  }
+  if (!fixes.length) {
+    fixes.push(isEn
+      ? `Focus on raising consistency toward ${bench?.nextTierLabel || 'next tier'} targets across your next 3 matches.`
+      : `تمرکز روی تثبیت آمار در سطح ${bench?.nextTierLabel || 'رنک بالاتر'} در ۳ بازی آینده.`);
+  }
+
+  let suggestedGoal = null;
+  if (earlyDeathsUnder20s !== null && earlyDeathsUnder20s >= 2) {
+    suggestedGoal = {
+      metricKey: 'deaths',
+      targetValue: Math.max(8, deaths - 2),
+      text: isEn
+        ? `Cut early peeks on ${mapLabel} and finish under ${Math.max(8, deaths - 2)} deaths`
+        : `حذف پیک‌های ۲۰ ثانیهٔ اول در ${mapLabel} و پایان بازی با کمتر از ${Math.max(8, deaths - 2)} مرگ`,
+    };
+  } else if (udBench && udBench.status === 'below_tier') {
+    suggestedGoal = {
+      metricKey: 'ud',
+      targetValue: Math.round(udBench.currentTierTarget),
+      text: isEn
+        ? `Hit at least ${Math.round(udBench.currentTierTarget)} Utility Damage in next match`
+        : `رسیدن به حداقل ${Math.round(udBench.currentTierTarget)} دمیج یوتیلیتی در بازی بعدی`,
+    };
+  } else if (adrBench && adrBench.status === 'below_tier') {
+    suggestedGoal = {
+      metricKey: 'adr',
+      targetValue: Math.round(adrBench.currentTierTarget),
+      text: isEn
+        ? `Reach ${Math.round(adrBench.currentTierTarget)}+ ADR on ${mapLabel} / next match`
+        : `ثبت حداقل ${Math.round(adrBench.currentTierTarget)} ADR در بازی بعدی`,
+    };
+  } else {
+    const nextAdr = Math.max(Math.round(adr + 5), Math.round(adrBench?.nextTierTarget || 85));
+    suggestedGoal = {
+      metricKey: 'adr',
+      targetValue: nextAdr,
+      text: isEn
+        ? `Push pace toward ${nextAdr} ADR for ${bench?.nextTierLabel || 'higher rank'}`
+        : `هدف‌گذاری ${nextAdr} ADR برای نزدیک‌شدن به سطح ${bench?.nextTierLabel || 'رنک بالاتر'}`,
+    };
+  }
+
+  const verdictHeadline = resultCode === 'W'
+    ? (isEn ? `Victory on ${mapLabel} (${s1}:${s2})` : `برد در ${mapLabel} (${s1} : ${s2})`)
+    : resultCode === 'L'
+      ? (isEn ? `Loss on ${mapLabel} (${s1}:${s2})` : `باخت در ${mapLabel} (${s1} : ${s2})`)
+      : (isEn ? `Draw on ${mapLabel} (${s1}:${s2})` : `تساوی در ${mapLabel} (${s1} : ${s2})`);
+
+  const verdictSummary = isEn
+    ? `You posted ${kills}/${deaths}/${assists} (${kd.toFixed(2)} K/D, ${adr} ADR${kastPct !== null ? `, ${kastPct}% KAST` : ''}) benchmarked against ${bench?.currentTierLabel || 'your rank'}.`
+    : `عملکرد شما با ${kills}/${deaths}/${assists} (${kd.toFixed(2)} K/D و ${adr} ADR${kastPct !== null ? ` و ${kastPct}% KAST` : ''}) در برابر معیار ${bench?.currentTierLabel || 'رنک فعلی'} بررسی شد.`;
+
+  const rawBestRound = pm?.notableRounds?.bestRounds?.[0] || null;
+  const rawCostlyRound = pm?.notableRounds?.costlyRounds?.[0] || null;
+  const bestRoundOut = rawBestRound
+    ? {
+        round: Number(rawBestRound.roundNumber ?? rawBestRound.round ?? 0),
+        side: rawBestRound.side || '',
+        kills: num(rawBestRound.kills),
+        damage: num(rawBestRound.damage),
+      }
+    : null;
+  const costlyRoundOut = rawCostlyRound
+    ? {
+        round: Number(rawCostlyRound.roundNumber ?? rawCostlyRound.round ?? 0),
+        side: rawCostlyRound.side || '',
+        summary: rawCostlyRound.summary || (
+          rawCostlyRound.openingDeath
+            ? (isEn ? 'Opening death without impact' : 'مرگ اوپنینگ بدون جبران')
+            : (num(rawCostlyRound.teamBlindsInRound) > 0
+                ? (isEn ? `Team blind (${rawCostlyRound.teamBlindsInRound})` : `فلش هم‌تیمی (${rawCostlyRound.teamBlindsInRound})`)
+                : `${num(rawCostlyRound.kills)}K / ${num(rawCostlyRound.deaths)}D`)
+        ),
+      }
+    : null;
+
+  return {
+    locale: loc,
+    geminiCallsUsed: 0,
+    mapName: mapLabel,
+    result: resultCode,
+    score1: s1,
+    score2: s2,
+    verdictHeadline,
+    verdictSummary,
+    kpis: {
+      kills,
+      deaths,
+      assists,
+      kd,
+      adr,
+      hsPct,
+      utilityDamage,
+      enemiesFlashed,
+      mvps,
+      kastPct,
+      openingKills,
+      openingDeaths,
+      openingWinPct,
+      clutchesWon,
+      clutchesFaced,
+      earlyDeathsUnder20s,
+      untradedDeathPct,
+    },
+    sideSplits: { ct: ctSplit, t: tSplit },
+    rankSnapshot: {
+      currentTierLabel: bench?.currentTierLabel || '',
+      nextTierLabel: bench?.nextTierLabel || '',
+      isTopTier: Boolean(bench?.isTopTier),
+      metrics: rankMetrics,
+    },
+    strengths: strengths.slice(0, 3),
+    fixes: fixes.slice(0, 3),
+    highlights: {
+      topWeapon: topWeaponObj ? { weapon: topWeaponObj.weapon, kills: topWeaponObj.kills, hsPct: topWeaponObj.hsPct } : null,
+      deathHotspot: topDeathZone ? { zone: String(topDeathZone.area_callout || topDeathZone.zone || ''), count: num(topDeathZone.count) } : null,
+      bestRound: bestRoundOut && bestRoundOut.round > 0 ? bestRoundOut : null,
+      costlyRound: costlyRoundOut && costlyRoundOut.round > 0 ? costlyRoundOut : null,
+      turningPoints,
+    },
+    suggestedGoal,
+    goalEvaluation: goalEvaluation || null,
+  };
+}
+
+app.post('/api/demo/instant-report', async (req, res, next) => {
+  try {
+    const payload = req.body || {};
+    const auth = await requireAdminOrPlayer(req, payload.pin, { allowPublicUser: true });
+    const locale = resolveRequestLocale(req, payload.locale);
+
+    let primaryDoc = null;
+    let secondaryDoc = null;
+    let reportDoc = null;
+    let secondarySize = 0;
+
+    const rawJobId = String(payload.jobId || '').trim();
+    if (rawJobId) {
+      const jobId = validateDemoJobId(rawJobId);
+      const job = await getOrRestoreDemoJob(jobId);
+      if (job && job.status === 'ready') {
+        assertDemoJobAccess(job, auth);
+        const primaryPath = job.overviewPath || job.matchPath || '';
+        const secondaryPath = job.deepPath || job.rawPath || '';
+        if (primaryPath && isPathInsideDir(primaryPath, job.dir)) {
+          primaryDoc = safeJson(await fs.promises.readFile(primaryPath, 'utf8').catch(() => ''), null);
+        }
+        if (secondaryPath && isPathInsideDir(secondaryPath, job.dir)) {
+          const st = await fs.promises.stat(secondaryPath).catch(() => null);
+          secondarySize = Number(st?.size || 0);
+          if (secondarySize > 0 && secondarySize <= 18 * 1024 * 1024) {
+            secondaryDoc = safeJson(await fs.promises.readFile(secondaryPath, 'utf8').catch(() => ''), null);
+          }
+        }
+        if (job.reportPath && isPathInsideDir(job.reportPath, job.dir)) {
+          reportDoc = safeJson(await fs.promises.readFile(job.reportPath, 'utf8').catch(() => ''), null);
+        }
+      }
+    }
+
+    const report = buildInstantDemoCoachReport({
+      primaryDoc,
+      secondaryDoc,
+      reportDoc,
+      match: payload.match || null,
+      player: auth.player,
+      calibration: payload.playerCalibration || null,
+      steamId: payload.steamId || '',
+      steamPlayerName: payload.steamPlayerName || '',
+      goalEvaluation: payload.goalEvaluation || null,
+      locale,
+    });
+
+    const includeRadar = Boolean(payload.includeRadarPayloads);
+    res.json({
+      ok: true,
+      report,
+      overviewDoc: includeRadar ? primaryDoc : null,
+      deepDoc: (includeRadar && secondaryDoc && secondarySize > 0 && secondarySize <= 6_500_000) ? secondaryDoc : null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.get('/api/demo/cached', async (req, res, next) => {
   try {
     const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin'], { allowPublicUser: true });
@@ -14010,6 +15236,7 @@ app.post('/api/demo/discard', async (req, res, next) => {
     if (job) {
       assertDemoJobAccess(job, auth);
       job.aborted = true;
+      removeJobFromDemoQueue(jobId);
       if (job.downloadAbortController) {
         try { job.downloadAbortController.abort(createError('دریافت فایل دمو لغو شد.', 499)); } catch {}
       }
@@ -14048,19 +15275,249 @@ function invalidateAiCache() {
   invalidateDemoCaches();
 }
 
+const QUOTA_STORE_PATH = String(process.env.QUOTA_STORE_PATH || '').trim() || '/tmp/cs2-coach-quotas.json';
+const quotaMemoryMap = new Map();
+let quotaStoreLoaded = false;
+
+function getQuotaLimits() {
+  const parseLim = (raw, fallback, min, max) => {
+    const n = Math.floor(Number(raw));
+    if (!Number.isFinite(n) || n <= 0) return fallback;
+    return Math.max(min, Math.min(max, n));
+  };
+  return {
+    aiChats: parseLim(process.env.QUOTA_DAILY_AI_CHATS, 25, 1, 10000),
+    aiAnalyses: parseLim(process.env.QUOTA_DAILY_AI_ANALYSES, 6, 1, 1000),
+    demoParses: parseLim(process.env.QUOTA_DAILY_DEMO_PARSES, 4, 1, 500),
+  };
+}
+
+function getUtcDateKey(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+  return d.toISOString().slice(0, 10);
+}
+
+function getNextUtcResetIso(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const safe = Number.isNaN(d.getTime()) ? new Date() : d;
+  return new Date(Date.UTC(safe.getUTCFullYear(), safe.getUTCMonth(), safe.getUTCDate() + 1, 0, 0, 0, 0)).toISOString();
+}
+
+function resolveUserQuotaKey(auth) {
+  if (!auth) return 'anon';
+  if (auth.uid) return `fb:${String(auth.uid).trim().slice(0, 128)}`;
+  if (auth.user?.uid) return `fb:${String(auth.user.uid).trim().slice(0, 128)}`;
+  if (auth.player?.id) return `lobby:${String(auth.player.id).trim().slice(0, 128)}`;
+  if (auth.ownerKey) return String(auth.ownerKey).trim().slice(0, 128);
+  return 'anon';
+}
+
+function ensureQuotaStoreLoaded() {
+  if (quotaStoreLoaded) return;
+  quotaStoreLoaded = true;
+  try {
+    if (!fs.existsSync(QUOTA_STORE_PATH)) return;
+    const raw = fs.readFileSync(QUOTA_STORE_PATH, 'utf8');
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    const today = getUtcDateKey();
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!k || !v || typeof v !== 'object') continue;
+      if (String(v.dateUtc || '') !== today) continue;
+      quotaMemoryMap.set(k, normalizeUserQuotaRecord(v, today));
+    }
+  } catch {
+    // Keep memory store functional if temp file is missing or unreadable
+  }
+}
+
+function persistQuotaStoreSafe() {
+  try {
+    const dir = path.dirname(QUOTA_STORE_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const today = getUtcDateKey();
+    const out = {};
+    for (const [k, v] of quotaMemoryMap.entries()) {
+      if (v && v.dateUtc === today) out[k] = v;
+    }
+    const tmpPath = `${QUOTA_STORE_PATH}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(out), 'utf8');
+    fs.renameSync(tmpPath, QUOTA_STORE_PATH);
+  } catch {
+    // Non-fatal persistence failure; in-memory state stays authoritative
+  }
+}
+
+function normalizeUserQuotaRecord(raw, dateUtc) {
+  const safe = raw && typeof raw === 'object' ? raw : {};
+  const clamp = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+  if (String(safe.dateUtc || '') !== dateUtc) {
+    return {
+      dateUtc,
+      aiChats: 0,
+      aiAnalyses: 0,
+      demoParses: 0,
+      byokEnabled: Boolean(safe.byokEnabled),
+      byokMaskedLast4: typeof safe.byokMaskedLast4 === 'string' ? safe.byokMaskedLast4.slice(0, 16) : '',
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return {
+    dateUtc,
+    aiChats: clamp(safe.aiChats, 10000),
+    aiAnalyses: clamp(safe.aiAnalyses, 1000),
+    demoParses: clamp(safe.demoParses, 500),
+    byokEnabled: Boolean(safe.byokEnabled),
+    byokMaskedLast4: typeof safe.byokMaskedLast4 === 'string' ? safe.byokMaskedLast4.slice(0, 16) : '',
+    updatedAt: typeof safe.updatedAt === 'string' && safe.updatedAt ? safe.updatedAt : new Date().toISOString(),
+  };
+}
+
+function getUserQuotaSnapshot({ uid = '', byokActive = false, isAdminBypass = false, ignoreSavedByok = false, now = new Date() } = {}) {
+  ensureQuotaStoreLoaded();
+  const safeUid = String(uid || 'anon').trim().slice(0, 128) || 'anon';
+  const dateUtc = getUtcDateKey(now);
+  const resetAtUtc = getNextUtcResetIso(now);
+  const limits = getQuotaLimits();
+  const existing = quotaMemoryMap.get(safeUid);
+  const rec = normalizeUserQuotaRecord(existing, dateUtc);
+  if (!existing || existing.dateUtc !== dateUtc) {
+    quotaMemoryMap.set(safeUid, rec);
+  }
+  const hasByok = ignoreSavedByok ? Boolean(byokActive) : Boolean(byokActive || rec.byokEnabled);
+  const used = {
+    aiChats: rec.aiChats,
+    aiAnalyses: rec.aiAnalyses,
+    demoParses: rec.demoParses,
+  };
+  const remaining = {
+    aiChats: (isAdminBypass || hasByok) ? null : Math.max(0, limits.aiChats - rec.aiChats),
+    aiAnalyses: (isAdminBypass || hasByok) ? null : Math.max(0, limits.aiAnalyses - rec.aiAnalyses),
+    demoParses: isAdminBypass ? null : Math.max(0, limits.demoParses - rec.demoParses),
+  };
+  return {
+    dateUtc,
+    resetAtUtc,
+    limits,
+    used,
+    remaining,
+    byokEnabled: hasByok,
+    byokMaskedLast4: rec.byokMaskedLast4 || '',
+    adminBypass: Boolean(isAdminBypass),
+    updatedAt: rec.updatedAt,
+  };
+}
+
+function formatQuotaExceededMessage(locale, kind, limit, resetAtUtc, byokEligible) {
+  const isEn = normalizeServerLocale(locale) === 'en';
+  const label = isEn
+    ? (kind === 'aiChats' ? 'AI chat messages' : kind === 'aiAnalyses' ? 'AI deep analyses' : 'demo parses')
+    : (kind === 'aiChats' ? 'پیام چت AI' : kind === 'aiAnalyses' ? 'تحلیل عمیق مربی' : 'پردازش دمو');
+  const resetTime = String(resetAtUtc || '').slice(11, 16) || '00:00';
+  if (isEn) {
+    const nextHint = byokEligible
+      ? 'You can wait for the daily UTC reset or use your own Gemini API key (BYOK).'
+      : 'Please wait for the daily UTC reset to parse more demos.';
+    return `Daily limit reached for ${label} (${limit}/${limit}). Resets at ${resetTime} UTC. ${nextHint}`;
+  }
+  const nextHint = byokEligible
+    ? 'می‌توانید تا ریست روزانهٔ UTC صبر کنید یا کلید شخصی Gemini (BYOK) را فعال نمایید.'
+    : 'برای پردازش دموی جدید تا ریست روزانهٔ UTC صبر کنید.';
+  return `سقف روزانهٔ ${label} (${limit}/${limit}) تکمیل شده است. زمان ریست بعدی: ساعت ${resetTime} UTC. ${nextHint}`;
+}
+
+function checkAndConsumeUserQuota({
+  uid = '',
+  kind = 'aiChats',
+  byokActive = false,
+  isAdminBypass = false,
+  ignoreSavedByok = false,
+  locale = 'fa',
+  dryRun = false,
+  now = new Date(),
+} = {}) {
+  ensureQuotaStoreLoaded();
+  const safeKind = ['aiChats', 'aiAnalyses', 'demoParses'].includes(kind) ? kind : 'aiChats';
+  const safeUid = String(uid || 'anon').trim().slice(0, 128) || 'anon';
+  const dateUtc = getUtcDateKey(now);
+  const resetAtUtc = getNextUtcResetIso(now);
+  const limits = getQuotaLimits();
+  const limit = limits[safeKind];
+  const rec = normalizeUserQuotaRecord(quotaMemoryMap.get(safeUid), dateUtc);
+  quotaMemoryMap.set(safeUid, rec);
+
+  const byokEligible = safeKind !== 'demoParses';
+  const hasByok = ignoreSavedByok ? Boolean(byokActive) : Boolean(byokActive || rec.byokEnabled);
+  const byokBypassed = Boolean(byokEligible && hasByok);
+  const adminBypass = Boolean(isAdminBypass);
+
+  if (!adminBypass && !byokBypassed && rec[safeKind] >= limit) {
+    const snapshot = getUserQuotaSnapshot({ uid: safeUid, byokActive: hasByok, isAdminBypass: false, now });
+    const err = createError(formatQuotaExceededMessage(locale, safeKind, limit, resetAtUtc, byokEligible), 429);
+    err.code = 'DAILY_QUOTA_EXCEEDED';
+    err.quotaKind = safeKind;
+    err.quota = snapshot;
+    throw err;
+  }
+
+  if (!dryRun && !adminBypass && !byokBypassed) {
+    rec[safeKind] += 1;
+    rec.updatedAt = (now instanceof Date ? now : new Date(now)).toISOString();
+    quotaMemoryMap.set(safeUid, rec);
+    persistQuotaStoreSafe();
+  }
+
+  const snapshot = getUserQuotaSnapshot({ uid: safeUid, byokActive: hasByok, isAdminBypass: adminBypass, now });
+  return {
+    allowed: true,
+    kind: safeKind,
+    dateUtc,
+    resetAtUtc,
+    limit,
+    used: rec[safeKind],
+    remaining: (adminBypass || byokBypassed) ? null : Math.max(0, limit - rec[safeKind]),
+    byokBypassed,
+    adminBypass,
+    snapshot,
+  };
+}
+
+function refundUserQuota({ uid = '', kind = 'aiChats', dateUtc = '', amount = 1 } = {}) {
+  ensureQuotaStoreLoaded();
+  const safeKind = ['aiChats', 'aiAnalyses', 'demoParses'].includes(kind) ? kind : 'aiChats';
+  const safeUid = String(uid || 'anon').trim().slice(0, 128) || 'anon';
+  const rec = quotaMemoryMap.get(safeUid);
+  if (!rec) return false;
+  const targetDay = dateUtc || getUtcDateKey();
+  if (rec.dateUtc !== targetDay) return false;
+  const dec = Math.max(1, Math.floor(Number(amount) || 1));
+  const nextVal = Math.max(0, rec[safeKind] - dec);
+  if (nextVal === rec[safeKind]) return false;
+  rec[safeKind] = nextVal;
+  rec.updatedAt = new Date().toISOString();
+  quotaMemoryMap.set(safeUid, rec);
+  persistQuotaStoreSafe();
+  return true;
+}
+
 function checkAiRateLimit(req, locale = '') {
-  const key = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
+  const key = resolveClientIpKey(req);
   const now = Date.now();
+  pruneRateBucketMap(aiRateBuckets, 60_000, now);
   const prev = (aiRateBuckets.get(key) || []).filter((ts) => now - ts < 60_000);
   if (prev.length >= 24) {
-    throw createError(tServer(locale || resolveRequestLocale(req), 'rateLimitAi'), 429);
+    const err = createError(tServer(locale || resolveRequestLocale(req), 'rateLimitAi'), 429);
+    err.code = 'RATE_LIMIT_EXCEEDED';
+    err.retryAfterSec = Math.max(1, Math.ceil((60_000 - (now - (prev[0] || now))) / 1000));
+    throw err;
   }
   prev.push(now);
   aiRateBuckets.set(key, prev);
 }
 
-function getGeminiClient(locale = 'fa') {
-  const apiKey = process.env.GEMINI_API_KEY;
+function getGeminiClient(locale = 'fa', apiKeyOverride = '') {
+  const apiKey = String(apiKeyOverride || '').trim() || process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw createError(tServer(locale, 'geminiKeyMissing'), 503);
   }
@@ -14070,8 +15527,389 @@ function getGeminiClient(locale = 'fa') {
   });
 }
 
+// === Personal Gemini API Key (BYOK) Encrypted Store (Action 4.1.2) ===
+const BYOK_STORE_PATH = String(process.env.BYOK_STORE_PATH || '').trim() || '/tmp/cs2-coach-byok.json';
+const byokMemoryMap = new Map();
+let byokStoreLoaded = false;
+
+function getByokEncryptionKey() {
+  const base = String(process.env.BYOK_ENCRYPTION_SECRET || '').trim() || SESSION_SECRET;
+  return crypto.createHash('sha256').update(`cs2-coach-byok-v1:${base}`).digest();
+}
+
+function maskGeminiApiKey(rawKey) {
+  const k = String(rawKey || '').trim();
+  if (!k) return '';
+  if (k.length <= 8) return '••••';
+  if (k.length < 14) return `••••${k.slice(-4)}`;
+  return `${k.slice(0, 4)}••••${k.slice(-4)}`;
+}
+
+function redactApiKeySecrets(text, explicitSecret = '') {
+  let out = String(text || '');
+  if (!out) return '';
+  const sec = String(explicitSecret || '').trim();
+  if (sec && sec.length >= 8) {
+    out = out.split(sec).join('[REDACTED_KEY]');
+  }
+  return out
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, 'AIza••••[REDACTED]')
+    .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]');
+}
+
+function validateGeminiApiKeyFormat(rawKey, locale = 'fa') {
+  const isEn = normalizeServerLocale(locale) === 'en';
+  const k = String(rawKey || '').trim();
+  if (!k) {
+    throw createError(
+      isEn ? 'Please enter your Gemini API key.' : 'لطفاً کلید Gemini API خود را وارد کنید.',
+      400
+    );
+  }
+  if (/[\s\r\n]/.test(k) || !/^[\x21-\x7e]+$/.test(k) || k.length < 20 || k.length > 140) {
+    throw createError(
+      isEn
+        ? 'API key format is invalid. Copy the full key from Google AI Studio without spaces.'
+        : 'فرمت کلید نامعتبر است. لطفاً کلید کامل را بدون فاصله از Google AI Studio کپی کنید.',
+      400
+    );
+  }
+  if (!/^AIza[0-9A-Za-z_-]{16,}$/.test(k) && !/^[A-Za-z0-9._-]{24,140}$/.test(k)) {
+    throw createError(
+      isEn
+        ? 'This does not look like a valid Gemini API key (expected key starting with AIza...).'
+        : 'این مقدار شبیه یک کلید معتبر Gemini API نیست (کلید معمولاً با AIza شروع می‌شود).',
+      400
+    );
+  }
+  return k;
+}
+
+function encryptByokSecret(plaintext, uid) {
+  const key = getByokEncryptionKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(String(uid), 'utf8'));
+  const ct = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    v: 1,
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    ct: ct.toString('base64'),
+  };
+}
+
+function decryptByokSecret(envelope, uid) {
+  if (!envelope || typeof envelope !== 'object' || !envelope.iv || !envelope.tag || !envelope.ct) {
+    return '';
+  }
+  try {
+    const key = getByokEncryptionKey();
+    const iv = Buffer.from(String(envelope.iv), 'base64');
+    const tag = Buffer.from(String(envelope.tag), 'base64');
+    const ct = Buffer.from(String(envelope.ct), 'base64');
+    if (iv.length !== 12 || tag.length !== 16 || ct.length === 0) return '';
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAAD(Buffer.from(String(uid), 'utf8'));
+    decipher.setAuthTag(tag);
+    const pt = Buffer.concat([decipher.update(ct), decipher.final()]);
+    return pt.toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function ensureByokStoreLoaded() {
+  if (byokStoreLoaded) return;
+  byokStoreLoaded = true;
+  try {
+    if (!fs.existsSync(BYOK_STORE_PATH)) return;
+    const raw = fs.readFileSync(BYOK_STORE_PATH, 'utf8');
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    for (const [uid, rec] of Object.entries(parsed)) {
+      if (!uid || !rec || typeof rec !== 'object' || !rec.enc) continue;
+      byokMemoryMap.set(uid, {
+        enc: rec.enc,
+        maskedKey: typeof rec.maskedKey === 'string' ? rec.maskedKey.slice(0, 24) : '',
+        updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : '',
+        lastTestedAt: typeof rec.lastTestedAt === 'string' ? rec.lastTestedAt : '',
+        lastTestOk: Boolean(rec.lastTestOk),
+        lastErrorCode: typeof rec.lastErrorCode === 'string' ? rec.lastErrorCode.slice(0, 48) : '',
+        lastErrorAt: typeof rec.lastErrorAt === 'string' ? rec.lastErrorAt : '',
+      });
+    }
+  } catch {
+    // Keep memory store functional if encrypted file is absent or unreadable
+  }
+}
+
+function persistByokStoreSafe() {
+  try {
+    const dir = path.dirname(BYOK_STORE_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const out = {};
+    for (const [uid, rec] of byokMemoryMap.entries()) {
+      if (uid && rec && rec.enc) out[uid] = rec;
+    }
+    const tmpPath = `${BYOK_STORE_PATH}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(out), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, BYOK_STORE_PATH);
+    try { fs.chmodSync(BYOK_STORE_PATH, 0o600); } catch {}
+  } catch {
+    // Non-fatal persistence failure; in-memory state remains authoritative
+  }
+}
+
+function syncByokMetaIntoQuotaRecord(uid, active, maskedKey = '') {
+  ensureQuotaStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) return;
+  const today = getUtcDateKey();
+  const existing = quotaMemoryMap.get(safeUid);
+  const rec = normalizeUserQuotaRecord(existing, today);
+  const nextMasked = active ? String(maskedKey || '').slice(0, 16) : '';
+  if (rec.byokEnabled !== Boolean(active) || rec.byokMaskedLast4 !== nextMasked) {
+    rec.byokEnabled = Boolean(active);
+    rec.byokMaskedLast4 = nextMasked;
+    rec.updatedAt = new Date().toISOString();
+    quotaMemoryMap.set(safeUid, rec);
+    persistQuotaStoreSafe();
+  }
+}
+
+function getUserByokMeta(uid) {
+  ensureByokStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) {
+    return { enabled: false, maskedKey: '', updatedAt: '', lastTestedAt: '', lastTestOk: false, lastErrorCode: '', lastErrorAt: '' };
+  }
+  const rec = byokMemoryMap.get(safeUid);
+  if (!rec) {
+    syncByokMetaIntoQuotaRecord(safeUid, false, '');
+    return { enabled: false, maskedKey: '', updatedAt: '', lastTestedAt: '', lastTestOk: false, lastErrorCode: '', lastErrorAt: '' };
+  }
+  const decrypted = decryptByokSecret(rec.enc, safeUid);
+  if (!decrypted) {
+    // Key cannot be decrypted (e.g. rotated secret) — safely revert to standard quota
+    byokMemoryMap.delete(safeUid);
+    persistByokStoreSafe();
+    syncByokMetaIntoQuotaRecord(safeUid, false, '');
+    return { enabled: false, maskedKey: '', updatedAt: '', lastTestedAt: '', lastTestOk: false, lastErrorCode: '', lastErrorAt: '' };
+  }
+  const maskedKey = rec.maskedKey || maskGeminiApiKey(decrypted);
+  syncByokMetaIntoQuotaRecord(safeUid, true, maskedKey);
+  return {
+    enabled: true,
+    maskedKey,
+    updatedAt: rec.updatedAt || '',
+    lastTestedAt: rec.lastTestedAt || '',
+    lastTestOk: Boolean(rec.lastTestOk),
+    lastErrorCode: rec.lastErrorCode || '',
+    lastErrorAt: rec.lastErrorAt || '',
+  };
+}
+
+function recordUserByokError(uid, errorCode = 'BYOK_TEST_FAILED') {
+  ensureByokStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) return;
+  const rec = byokMemoryMap.get(safeUid);
+  if (!rec) return;
+  rec.lastTestOk = false;
+  rec.lastErrorCode = String(errorCode || 'BYOK_TEST_FAILED').slice(0, 48);
+  rec.lastErrorAt = new Date().toISOString();
+  byokMemoryMap.set(safeUid, rec);
+  persistByokStoreSafe();
+}
+
+function clearUserByokError(uid, verifiedAt = new Date().toISOString()) {
+  ensureByokStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) return;
+  const rec = byokMemoryMap.get(safeUid);
+  if (!rec) return;
+  rec.lastTestOk = true;
+  rec.lastTestedAt = verifiedAt;
+  rec.lastErrorCode = '';
+  rec.lastErrorAt = '';
+  byokMemoryMap.set(safeUid, rec);
+  persistByokStoreSafe();
+}
+
+function resolveUserByokForKey(uid) {
+  ensureByokStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) return { active: false, apiKey: '', maskedKey: '' };
+  const rec = byokMemoryMap.get(safeUid);
+  if (!rec) {
+    syncByokMetaIntoQuotaRecord(safeUid, false, '');
+    return { active: false, apiKey: '', maskedKey: '' };
+  }
+  const apiKey = decryptByokSecret(rec.enc, safeUid);
+  if (!apiKey) {
+    byokMemoryMap.delete(safeUid);
+    persistByokStoreSafe();
+    syncByokMetaIntoQuotaRecord(safeUid, false, '');
+    return { active: false, apiKey: '', maskedKey: '' };
+  }
+  const maskedKey = rec.maskedKey || maskGeminiApiKey(apiKey);
+  syncByokMetaIntoQuotaRecord(safeUid, true, maskedKey);
+  return { active: true, apiKey, maskedKey };
+}
+
+function saveUserByokSecret(uid, rawKey, { lastTestOk = true, lastTestedAt = new Date().toISOString() } = {}) {
+  ensureByokStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) throw new Error('Missing uid for BYOK key storage');
+  const maskedKey = maskGeminiApiKey(rawKey);
+  const nowIso = new Date().toISOString();
+  const rec = {
+    enc: encryptByokSecret(rawKey, safeUid),
+    maskedKey,
+    updatedAt: nowIso,
+    lastTestedAt,
+    lastTestOk: Boolean(lastTestOk),
+    lastErrorCode: '',
+    lastErrorAt: '',
+  };
+  byokMemoryMap.set(safeUid, rec);
+  persistByokStoreSafe();
+  syncByokMetaIntoQuotaRecord(safeUid, true, maskedKey);
+  return {
+    enabled: true,
+    maskedKey,
+    updatedAt: nowIso,
+    lastTestedAt,
+    lastTestOk: Boolean(lastTestOk),
+    lastErrorCode: '',
+    lastErrorAt: '',
+  };
+}
+
+function removeUserByokSecret(uid) {
+  ensureByokStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) return { enabled: false, maskedKey: '', updatedAt: '', lastTestedAt: '', lastTestOk: false, lastErrorCode: '', lastErrorAt: '' };
+  const existed = byokMemoryMap.delete(safeUid);
+  if (existed) persistByokStoreSafe();
+  syncByokMetaIntoQuotaRecord(safeUid, false, '');
+  return { enabled: false, maskedKey: '', updatedAt: '', lastTestedAt: '', lastTestOk: false, lastErrorCode: '', lastErrorAt: '' };
+}
+
+function mapByokUpstreamError(err, locale = 'fa', rawKey = '') {
+  const isEn = normalizeServerLocale(locale) === 'en';
+  const safeMsg = redactApiKeySecrets(err?.message || '', rawKey);
+  const status = Number(err?.status || err?.statusCode || err?.code || 0);
+  let out;
+  if (/location is not supported|FAILED_PRECONDITION|region|country/i.test(safeMsg)) {
+    out = createError(
+      isEn
+        ? 'Gemini API reported a regional restriction for this key or network. You can switch to the site daily quota if available.'
+        : 'سرویس Gemini برای این کلید یا موقعیت شبکه محدودیت منطقه‌ای گزارش کرد. در صورت موجود بودن سهمیهٔ سایت می‌توانید از آن استفاده کنید.',
+      403
+    );
+    out.code = 'BYOK_REGION_BLOCKED';
+  } else if (/API_KEY_INVALID|API key not valid|invalid api key|INVALID_ARGUMENT/i.test(safeMsg) || status === 400) {
+    out = createError(
+      isEn
+        ? 'This Gemini API key was rejected by Google as invalid. Double-check the key copied from Google AI Studio.'
+        : 'کلید Gemini API توسط گوگل نامعتبر تشخیص داده شد. لطفاً کلید کپی‌شده از Google AI Studio را دوباره بررسی کنید.',
+      400
+    );
+    out.code = 'BYOK_INVALID_KEY';
+  } else if (/PERMISSION_DENIED/i.test(safeMsg) || status === 403) {
+    out = createError(
+      isEn
+        ? 'This API key does not have permission for Gemini API. Ensure the key is active in Google AI Studio.'
+        : 'این کلید مجوز دسترسی به Gemini API را ندارد. فعال بودن کلید را در Google AI Studio بررسی کنید.',
+      403
+    );
+    out.code = 'BYOK_PERMISSION_DENIED';
+  } else if (/RESOURCE_EXHAUSTED|quota|rate limit/i.test(safeMsg) || status === 429) {
+    out = createError(
+      isEn
+        ? 'Your personal Gemini API key has hit its quota or rate limit in Google AI Studio. You can wait or switch to the site daily quota.'
+        : 'سهمیه یا محدودیت نرخ کلید شخصی Gemini شما در Google AI Studio پر شده است. می‌توانید منتظر بمانید یا از سهمیهٔ روزانهٔ سایت استفاده کنید.',
+      429
+    );
+    out.code = 'BYOK_QUOTA_EXCEEDED';
+  } else if (/NOT_FOUND|model.*not found/i.test(safeMsg) || status === 404) {
+    out = createError(
+      isEn
+        ? 'The requested Gemini model is unavailable for this personal API key.'
+        : 'مدل درخواستی Gemini برای این کلید شخصی در دسترس نیست.',
+      404
+    );
+    out.code = 'BYOK_MODEL_UNAVAILABLE';
+  } else if (/timeout|timed out|ETIMEDOUT|ECONNRESET|ENOTFOUND|fetch failed/i.test(safeMsg) || status === 503 || status === 504) {
+    out = createError(
+      isEn
+        ? 'Connection to Gemini API with your personal key timed out. Try again or use the site daily quota.'
+        : 'اتصال به Gemini API با کلید شخصی با وقفه مواجه شد. دوباره تلاش کنید یا از سهمیهٔ روزانهٔ سایت استفاده کنید.',
+      503
+    );
+    out.code = 'BYOK_TIMEOUT';
+  } else {
+    out = createError(
+      isEn
+        ? 'Could not complete the request with your personal Gemini API key. Check your key or use the site daily quota.'
+        : 'انجام درخواست با کلید شخصی Gemini ممکن نشد. کلید خود را بررسی کنید یا از سهمیهٔ روزانهٔ سایت استفاده کنید.',
+      502
+    );
+    out.code = 'BYOK_TEST_FAILED';
+  }
+  out.isMappedGeminiError = true;
+  out.byokError = true;
+  return out;
+}
+
+function attachByokRecoveryMeta(err, { uid = '', kind = 'aiChats', maskedKey = '', isAdminBypass = false } = {}) {
+  if (!err || !err.byokError) return err;
+  const safeKind = ['aiChats', 'aiAnalyses'].includes(kind) ? kind : 'aiChats';
+  const siteQuota = getUserQuotaSnapshot({ uid, byokActive: false, isAdminBypass, ignoreSavedByok: true });
+  const siteRemaining = siteQuota?.remaining?.[safeKind];
+  const canFallbackToSiteQuota = Boolean(isAdminBypass || (typeof siteRemaining === 'number' && siteRemaining > 0));
+  err.byokRecovery = {
+    kind: safeKind,
+    maskedKey: String(maskedKey || ''),
+    canFallbackToSiteQuota,
+    siteQuotaRemaining: isAdminBypass ? null : (typeof siteRemaining === 'number' ? siteRemaining : 0),
+    siteQuotaLimit: siteQuota?.limits?.[safeKind] ?? null,
+    resetAtUtc: siteQuota?.resetAtUtc || '',
+    recommendedAction: canFallbackToSiteQuota ? 'fallback_site_quota' : 'manage_key',
+  };
+  return err;
+}
+
+async function verifyGeminiApiKeyLive(rawKey, locale = 'fa') {
+  const ai = getGeminiClient(locale, rawKey);
+  try {
+    const interaction = await withTimeout(
+      ai.interactions.create({
+        model: 'gemini-helium',
+        input: 'Reply with OK',
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+      }),
+      15000,
+      normalizeServerLocale(locale) === 'en' ? 'Gemini key verification timed out.' : 'زمان تست کلید Gemini به پایان رسید.'
+    );
+    const ok = typeof interaction?.output_text === 'string' && interaction.output_text.trim().length > 0;
+    return {
+      ok: true,
+      model: 'gemini-helium',
+      verifiedAt: new Date().toISOString(),
+      hasOutput: ok,
+    };
+  } catch (err) {
+    throw mapByokUpstreamError(err, locale, rawKey);
+  }
+}
+
 function isRetryableGeminiError(err) {
-  const msg = String(err?.message || '');
+  const msg = redactApiKeySecrets(err?.message || '');
   const status = Number(err?.status || err?.code || 0);
   return (
     status === 429 ||
@@ -14083,11 +15921,14 @@ function isRetryableGeminiError(err) {
   );
 }
 
-function mapGeminiError(err, locale = 'fa') {
+function mapGeminiError(err, locale = 'fa', secretToRedact = '') {
   const norm = normalizeServerLocale(locale) || 'fa';
-  const msg = String(err?.message || '');
+  const msg = redactApiKeySecrets(err?.message || '', secretToRedact);
   const status = Number(err?.status || err?.code || 0);
   let outErr;
+  if (secretToRedact) {
+    return mapByokUpstreamError(err, norm, secretToRedact);
+  }
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
     outErr = createError(tServer(norm, 'geminiQuota'), 429);
   } else if (status === 503 || /UNAVAILABLE|high demand|overloaded|timed out|timeout/i.test(msg)) {
@@ -14958,6 +16799,11 @@ app.post('/api/auth/google', async (req, res, next) => {
       linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
       user: ctx.user,
       player: ctx.player,
+      quota: (() => {
+        const qUid = resolveUserQuotaKey({ authType: 'firebase', uid: claims.uid, user: ctx.user });
+        const byok = getUserByokMeta(qUid);
+        return getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
+      })(),
     });
   } catch (err) {
     next(err);
@@ -15335,6 +17181,11 @@ app.get('/api/player/me', async (req, res, next) => {
         linkedLobbyPlayerId: auth.linkedLobbyPlayerId || '',
         user: auth.user,
         player: auth.player,
+        quota: (() => {
+          const qUid = resolveUserQuotaKey(auth);
+          const byok = getUserByokMeta(qUid);
+          return getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
+        })(),
       });
     }
     res.json({
@@ -15354,11 +17205,139 @@ app.get('/api/player/me', async (req, res, next) => {
         role: 'community_member',
         isLobbyMember: true,
       },
+      quota: (() => {
+        const qUid = resolveUserQuotaKey(auth);
+        const byok = getUserByokMeta(qUid);
+        return getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
+      })(),
     });
   } catch (err) {
     if ((err?.status === 401 || err?.statusCode === 401) && parseCookies(req)[PLAYER_COOKIE_NAME]) {
       clearPlayerSessionCookie(res, req);
     }
+    next(err);
+  }
+});
+
+app.get('/api/player/quota', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    const qUid = resolveUserQuotaKey(auth);
+    const byok = getUserByokMeta(qUid);
+    const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
+    res.json({ ok: true, quota, byok });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/player/byok', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    const qUid = resolveUserQuotaKey(auth);
+    const byok = getUserByokMeta(qUid);
+    const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
+    res.json({ ok: true, byok, quota });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/byok/test', async (req, res, next) => {
+  try {
+    const locale = resolveRequestLocale(req);
+    const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError(tServer(locale, 'mustChangePassword'), 403);
+    }
+    checkAiRateLimit(req, locale);
+    const qUid = resolveUserQuotaKey(auth);
+    const candidateRaw = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
+    let keyToTest = '';
+    let testingSaved = false;
+    if (candidateRaw) {
+      keyToTest = validateGeminiApiKeyFormat(candidateRaw, locale);
+    } else {
+      const saved = resolveUserByokForKey(qUid);
+      if (!saved.active || !saved.apiKey) {
+        throw createError(
+          normalizeServerLocale(locale) === 'en'
+            ? 'No saved personal API key found. Enter a key to test.'
+            : 'کلید شخصی ذخیره‌شده‌ای یافت نشد. لطفاً یک کلید برای تست وارد کنید.',
+          400
+        );
+      }
+      keyToTest = saved.apiKey;
+      testingSaved = true;
+    }
+    let check;
+    try {
+      check = await verifyGeminiApiKeyLive(keyToTest, locale);
+    } catch (testErr) {
+      if (testingSaved) {
+        recordUserByokError(qUid, testErr?.code || 'BYOK_TEST_FAILED');
+        attachByokRecoveryMeta(testErr, { uid: qUid, kind: 'aiChats', maskedKey: maskGeminiApiKey(keyToTest) });
+      }
+      throw testErr;
+    }
+    if (testingSaved) {
+      clearUserByokError(qUid, check.verifiedAt);
+    }
+    const byok = getUserByokMeta(qUid);
+    const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
+    res.json({
+      ok: true,
+      testedMaskedKey: maskGeminiApiKey(keyToTest),
+      testedSaved: testingSaved,
+      verifiedAt: check.verifiedAt,
+      model: check.model,
+      byok,
+      quota,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/byok', async (req, res, next) => {
+  try {
+    const locale = resolveRequestLocale(req);
+    const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError(tServer(locale, 'mustChangePassword'), 403);
+    }
+    checkAiRateLimit(req, locale);
+    const qUid = resolveUserQuotaKey(auth);
+    const validKey = validateGeminiApiKeyFormat(req.body?.apiKey, locale);
+    const check = await verifyGeminiApiKeyLive(validKey, locale);
+    const byok = saveUserByokSecret(qUid, validKey, {
+      lastTestOk: true,
+      lastTestedAt: check.verifiedAt,
+    });
+    const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: true });
+    res.json({
+      ok: true,
+      verifiedAt: check.verifiedAt,
+      byok,
+      quota,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/player/byok', async (req, res, next) => {
+  try {
+    const locale = resolveRequestLocale(req);
+    const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError(tServer(locale, 'mustChangePassword'), 403);
+    }
+    const qUid = resolveUserQuotaKey(auth);
+    const byok = removeUserByokSecret(qUid);
+    const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: false });
+    res.json({ ok: true, byok, quota });
+  } catch (err) {
     next(err);
   }
 });
@@ -15465,11 +17444,21 @@ async function handleRankBenchmarkRequest(req, res, next) {
       };
     }
 
+    let demoSummary = null;
+    const personalDriveToken = clean(payload.personalDriveToken, 4096);
+    if (!sanitizedDemoMetrics && personalProfile && personalDriveToken && scopedPersonal.some((m) => isValidDriveFileId(m?.demoArchive?.overviewFileId))) {
+      try {
+        const reqLocalCache = new Map();
+        demoSummary = await extractPersonalDemoTacticalSummary(auth.player, scopedPersonal, personalDriveToken, reqLocalCache, locale);
+      } catch {}
+    }
+
     const rankBenchmark = computeRankBenchmarkComparison({
       calibration,
       personalMatches: scopedPersonal.length ? scopedPersonal : null,
       statsSummary: personalProfile?.statsSummary || sanitizedStatsSummary,
       demoMetrics: sanitizedDemoMetrics,
+      demoSummary,
       locale,
     });
 
@@ -15945,10 +17934,16 @@ function buildAdaptiveChatPolicyInstructions(locale = 'fa', dataSource = 'group'
       '  • سؤال باز/مبهم (مثلاً «بازیم چطور بود؟» یا «چه خبر؟»): به‌جای مقالهٔ بلند از تمام زاویه‌ها، مستقیماً با **مهم‌ترین نکتهٔ واقعی** شروع کنید.',
       '- قانون اولویت‌بندی «مهم‌ترین نکته» در سؤال‌های باز:',
       isPersonalOnly
-        ? '  (۱) ناهنجاری یا تغییر محسوس نسبت به خود بازیکن (مثلاً افت/بهبود در `trends` یا اختلاف شدید CT/T در `side_splits`).'
-        : '  (۱) ناهنجاری یا تغییر محسوس نسبت به خود بازیکن (مثلاً افت/بهبود در `trends`، اختلاف شدید CT/T در `side_splits` یا تفاوت `dualSourceComparison`).',
-      '  (۲) اهرم اثرگذار روی نتیجهٔ مسابقه (باخت راندهای `5v4`، `anti_eco_loss`، کلاچ یا راندهای `turning_points`).',
-      '  (۳) کفایت و اطمینان داده (هرگز روی نمونهٔ کوچک حکم کلی ندهید؛ اگر دمو نیست از آمار اسکوربورد انتخاب کنید).',
+        ? [
+            '  (۱) تغییر محسوس نسبت به خط پایهٔ خود بازیکن (`trends`، اختلاف شدید CT/T در `side_splits`) یا قوی‌ترین برتری/شکاف در `personalSteamWorkspace.rankBenchmark` (`currentTierLabel` در برابر `nextTierLabel`).',
+            '  (۲) اهرم اثرگذار روی نتیجهٔ مسابقه (باخت راندهای `5v4`، `anti_eco_loss`، کلاچ یا راندهای `turning_points`)، مزیت پیک/بن در `mapPickBanAdvice` یا نقاط داغ مرگ تکراری در `radarHotspots`.',
+            '  (۳) کفایت و اطمینان داده (هرگز روی نمونهٔ کوچک یا `insufficient_data` حکم کلی ندهید؛ اگر دمو نیست از آمار اسکوربورد انتخاب کنید).',
+          ].join('\n')
+        : [
+            '  (۱) ناهنجاری یا تغییر محسوس نسبت به خود بازیکن (مثلاً افت/بهبود در `trends`، اختلاف شدید CT/T در `side_splits` یا تفاوت `dualSourceComparison`).',
+            '  (۲) اهرم اثرگذار روی نتیجهٔ مسابقه (باخت راندهای `5v4`، `anti_eco_loss`، کلاچ یا راندهای `turning_points`).',
+            '  (۳) کفایت و اطمینان داده (هرگز روی نمونهٔ کوچک حکم کلی ندهید؛ اگر دمو نیست از آمار اسکوربورد انتخاب کنید).',
+          ].join('\n'),
       '- پیوستگی مکالمه و منع تکرار: اگر تاریخچهٔ گفت‌وگو دربارهٔ یک مسابقه، راند یا موضوع مشخص است و سؤال بعدی کوتاه است (مثلاً «چرا باختیم؟» یا «بیشتر بگو»)، همان زمینهٔ فعال را حفظ کنید. آمار، جمله یا توصیه‌ای را که در پیام‌های قبلی گفته‌اید دوباره تکرار نکنید و مستقیم وارد زاویهٔ جدید شوید.',
     ].join('\n');
   }
@@ -15966,12 +17961,19 @@ function buildAdaptiveChatPolicyInstructions(locale = 'fa', dataSource = 'group'
     '  * Tactical/pick-ban decision (e.g., "Which map should we pick?"): direct recommendation in line 1 + numeric reason + risk or alternative.',
     '  * Match recap/narrative: smooth, broadcast-style summary + 1–2 decisive moments.',
     '  * Open/broad question (e.g., "How did I play?"): instead of writing a long essay covering every angle, start immediately with the SINGLE highest-signal insight.',
-    '- Priority order for "highest-signal insight" on open questions:',
     isPersonalOnly
-      ? '  (1) Notable shift or anomaly relative to the player’s own baseline (`trends` or sharp CT/T contrast in `side_splits`).'
-      : '  (1) Notable shift or anomaly relative to the player’s own baseline (`trends`, sharp CT/T contrast in `side_splits`, or `dualSourceComparison`).',
-    '  (2) High-leverage round swing affecting match outcome (`5v4` losses, `anti_eco_loss`, clutches, or `turning_points`).',
-    '  (3) Sample sufficiency & confidence (never generalize from tiny samples; if no demo is attached, use scoreboard stats).',
+      ? [
+          '  * Priority order for "highest-signal insight" in `solo_pro` open questions:',
+          '    (1) Personal baseline shifts or CT/T contrast (`trends`, `side_splits`), OR top rank benchmark gap/strength in `personalSteamWorkspace.rankBenchmark` (`currentTierLabel` vs `nextTierLabel`).',
+          '    (2) High-leverage round swing (`5v4`, `anti_eco_loss`, clutches, `turning_points`), Premier/FACEIT veto edge in `mapPickBanAdvice`, or recurring death hotspots in `radarHotspots`.',
+          '    (3) Sample sufficiency & confidence (never generalize from tiny or `insufficient_data` samples; if no demo is attached, rely on recorded scoreboard stats).',
+        ].join('\n')
+      : [
+          '  * Priority order for "highest-signal insight" on open questions:',
+          '    (1) Notable shift or anomaly relative to the player’s own baseline (`trends`, sharp CT/T contrast in `side_splits`, or `dualSourceComparison`).',
+          '    (2) High-leverage round swing affecting match outcome (`5v4` losses, `anti_eco_loss`, clutches, or `turning_points`).',
+          '    (3) Sample sufficiency & confidence (never generalize from tiny samples; if no demo is attached, use scoreboard stats).',
+        ].join('\n'),
     '- Conversation continuity & anti-repetition: if prior chat turns focus on a specific match, round, or topic and the follow-up is short ("Why did we lose?", "Tell me more"), keep that active context. Never repeat stats, phrasing, or drills already stated in prior assistant turns — move straight into a new angle.',
   ].join('\n');
 }
@@ -15989,6 +17991,9 @@ const VALID_FOLLOWUP_REQUIRES = new Set([
   'side_splits',
   'lobby_analysis',
   'trends',
+  'rank_benchmark',
+  'map_advice',
+  'radar_hotspots',
 ]);
 
 function normalizeResponseShape(raw) {
@@ -15997,6 +18002,7 @@ function normalizeResponseShape(raw) {
 }
 
 function buildChatAvailableDataFlags(contextObj = {}) {
+  const isSoloPro = contextObj?.coachingMode === 'solo_pro' || contextObj?.dataSource === 'personal';
   const demoCoaching = contextObj?.scopedMatchDemoCoaching || null;
   const hasScopedDemo = Boolean(demoCoaching);
   const hasAnyArchive = Array.isArray(contextObj?.demoArchives) && contextObj.demoArchives.length > 0;
@@ -16004,13 +18010,26 @@ function buildChatAvailableDataFlags(contextObj = {}) {
   const demoReliable = Boolean(
     hasScopedDemo && (demoCoaching?.round_derived_metrics_reliable === true || qStatus === 'valid')
   );
-  const groupMatchesCount = num(contextObj?.siteStatsTotals?.totalMatches);
+  const groupMatchesCount = isSoloPro ? 0 : num(contextObj?.siteStatsTotals?.totalMatches);
   const personalMatchesCount = num(contextObj?.personalSteamWorkspace?.totalPersonalMatches);
-  const dualStatus = contextObj?.dualSourceComparison?.status || '';
-  const groupTrendsOk = contextObj?.currentPlayerGroup?.trends?.status && contextObj.currentPlayerGroup.trends.status !== 'insufficient_data';
+  const dualStatus = isSoloPro ? '' : (contextObj?.dualSourceComparison?.status || '');
+  const groupTrendsOk = !isSoloPro && contextObj?.currentPlayerGroup?.trends?.status && contextObj.currentPlayerGroup.trends.status !== 'insufficient_data';
   const personalTrendsOk = contextObj?.personalSteamWorkspace?.trends?.status && contextObj.personalSteamWorkspace.trends.status !== 'insufficient_data';
-  const lobbyOk = contextObj?.lobbyState?.lobbyAnalysis?.status && contextObj.lobbyState.lobbyAnalysis.status !== 'insufficient_data';
+  const lobbyOk = !isSoloPro && contextObj?.lobbyState?.lobbyAnalysis?.status && contextObj.lobbyState.lobbyAnalysis.status !== 'insufficient_data';
   const teamsReport = Array.isArray(demoCoaching?.teams_tactical_report) ? demoCoaching.teams_tactical_report : [];
+
+  const rankBench = contextObj?.personalSteamWorkspace?.rankBenchmark || null;
+  const hasRankBenchmark = Boolean(rankBench && Array.isArray(rankBench.metrics) && rankBench.metrics.some((m) => m?.status !== 'insufficient_data'));
+  const mapAdvice = contextObj?.personalSteamWorkspace?.mapPickBanAdvice || null;
+  const hasMapAdvice = Boolean(mapAdvice && Array.isArray(mapAdvice.rankedMaps) && mapAdvice.rankedMaps.length > 0);
+  const rh = contextObj?.personalSteamWorkspace?.radarHotspots || null;
+  const hasRadarHotspots = Boolean(
+    contextObj?.activeScope?.radarFocus ||
+    (rh && (rh.topDeathZones?.length || rh.topKillZones?.length || rh.topPlantZones?.length)) ||
+    demoCoaching?.focused_player_coaching?.callouts?.deathHotspots?.length ||
+    demoCoaching?.focused_player_coaching?.callouts?.killHotspots?.length ||
+    demoCoaching?.map_callouts_overview?.top_match_death_areas?.length
+  );
 
   const hasTurningPoints = Boolean(
     hasScopedDemo && Array.isArray(demoCoaching?.turning_points) && demoCoaching.turning_points.length > 0
@@ -16033,19 +18052,20 @@ function buildChatAvailableDataFlags(contextObj = {}) {
   );
   const fpc = demoCoaching?.focused_player_coaching || null;
   const hasSideSplits = Boolean(
-    demoReliable && (
+    (demoReliable && (
       fpc?.side_splits ||
       (fpc?.ct && fpc?.t) ||
       teamsReport.some((t) => Boolean(t?.sideSplitsV2 || (t?.ctSide && t?.tSide))) ||
       demoCoaching?.team_splits ||
       demoCoaching?.ct_vs_t_summary
-    )
+    )) ||
+    (contextObj?.personalSteamWorkspace?.demoSummarySnapshot?.ctSide?.rounds > 0 && contextObj?.personalSteamWorkspace?.demoSummarySnapshot?.tSide?.rounds > 0)
   );
 
   let dataConfidence = 'none';
   if (hasScopedDemo) {
     dataConfidence = demoReliable ? 'full_demo' : 'limited_demo';
-  } else if (hasAnyArchive && contextObj?.activeScope?.mode !== 'match') {
+  } else if ((hasAnyArchive && contextObj?.activeScope?.mode !== 'match') || hasRadarHotspots) {
     dataConfidence = 'limited_demo';
   } else if (groupMatchesCount > 0 || personalMatchesCount > 0) {
     dataConfidence = 'scoreboard_only';
@@ -16056,14 +18076,17 @@ function buildChatAvailableDataFlags(contextObj = {}) {
       any: true,
       group_matches: groupMatchesCount > 0,
       personal_matches: personalMatchesCount > 0,
-      dual_source: dualStatus === 'available' || dualStatus === 'limited',
-      demo: hasScopedDemo || hasAnyArchive,
+      dual_source: !isSoloPro && (dualStatus === 'available' || dualStatus === 'limited'),
+      demo: hasScopedDemo || hasAnyArchive || hasRadarHotspots,
       turning_points: hasTurningPoints,
       economy: hasEconomy,
       clutches: hasClutches,
       side_splits: hasSideSplits,
-      lobby_analysis: Boolean(lobbyOk),
+      lobby_analysis: !isSoloPro && Boolean(lobbyOk),
       trends: Boolean(groupTrendsOk || personalTrendsOk),
+      rank_benchmark: hasRankBenchmark,
+      map_advice: hasMapAdvice,
+      radar_hotspots: hasRadarHotspots,
     },
     dataConfidence,
   };
@@ -16147,6 +18170,65 @@ function buildProactiveChatOpener(contextObj = {}, locale = 'fa') {
     }
   }
 
+  const isSoloPro = contextObj?.coachingMode === 'solo_pro' || contextObj?.dataSource === 'personal';
+  if (isSoloPro) {
+    const topDeathZone = contextObj?.personalSteamWorkspace?.radarHotspots?.topDeathZones?.[0] || null;
+    if (topDeathZone && topDeathZone.zone && topDeathZone.count >= 2) {
+      return tServer(norm, 'chatProactiveRadarHotspot', {
+        zone: topDeathZone.zone,
+        map: topDeathZone.mapName || 'CS2',
+        count: topDeathZone.count,
+      });
+    }
+    const bench = contextObj?.personalSteamWorkspace?.rankBenchmark || null;
+    const gapKey = bench?.summary?.biggestGapToNextTier || '';
+    const gapMetric = gapKey && Array.isArray(bench?.metrics)
+      ? bench.metrics.find((m) => m?.key === gapKey && m.status !== 'insufficient_data')
+      : null;
+    if (gapMetric) {
+      const metricLabels = norm === 'fa'
+        ? {
+            adr: 'ADR',
+            kd_ratio: 'K/D',
+            headshot_pct: 'HS%',
+            utility_dmg_per_game: 'آسیب یوتیلیتی',
+            kast_pct: 'KAST%',
+            opening_duel_win_pct: 'برد دوئل اپنینگ',
+            early_death_pct: 'مرگ زودرس',
+            untraded_death_pct: 'مرگ بدون ترید',
+            clutch_win_pct: 'برد کلاچ',
+          }
+        : {
+            adr: 'ADR',
+            kd_ratio: 'K/D',
+            headshot_pct: 'HS%',
+            utility_dmg_per_game: 'Utility DMG',
+            kast_pct: 'KAST%',
+            opening_duel_win_pct: 'Opening Win%',
+            early_death_pct: 'Early Death%',
+            untraded_death_pct: 'Untraded Death%',
+            clutch_win_pct: 'Clutch Win%',
+          };
+      const unitSuffix = gapMetric.unit === '%' ? '%' : '';
+      return tServer(norm, 'chatProactiveRankGap', {
+        tier: bench.nextTierLabel || bench.currentTierLabel || 'Rank',
+        metric: metricLabels[gapMetric.key] || gapMetric.key,
+        val: gapMetric.playerValue != null ? `${gapMetric.playerValue}${unitSuffix}` : '—',
+        target: gapMetric.nextTierTarget != null ? `${gapMetric.nextTierTarget}${unitSuffix}` : (gapMetric.currentTierTarget != null ? `${gapMetric.currentTierTarget}${unitSuffix}` : '—'),
+      });
+    }
+    const soloPick = contextObj?.personalSteamWorkspace?.mapPickBanAdvice?.firstPick || null;
+    const soloWr = soloPick?.smoothedWinRatePct ?? soloPick?.winRatePct ?? null;
+    if (soloPick && soloPick.games >= 2 && soloWr != null) {
+      return tServer(norm, 'chatProactiveSoloPick', {
+        map: soloPick.mapName,
+        games: soloPick.games,
+        winRate: Math.round(soloWr),
+      });
+    }
+    return null;
+  }
+
   const topPickA = contextObj?.lobbyState?.lobbyAnalysis?.pick_ban_recommendations?.team_a?.suggested_picks?.[0];
   if (topPickA && topPickA.games >= 3 && topPickA.win_rate_pct !== null) {
     return tServer(norm, 'chatProactiveTopPick', {
@@ -16174,9 +18256,13 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
     const mapId = clean(payload.mapId, 80);
     const rawDataSource = clean(payload.dataSource || 'group', 16).toLowerCase();
     let dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
-    if (auth.role === 'public_user' && String(playerId) === String(auth.player.id)) {
+    if (auth.role === 'public_user' || !auth.isLobbyMember) {
+      if (String(playerId) !== String(auth.player.id)) {
+        throw createError(tServer(locale, 'personalAnalysisOwnOnly'), 403);
+      }
       dataSource = 'personal';
     }
+    const coachingMode = dataSource === 'personal' ? 'solo_pro' : dataSource === 'both' ? 'dual_compare' : 'lobby_5v5';
     const responseStyle = normalizeResponseStyle(payload.responseStyle);
     const force = Boolean(payload.force);
     if (!playerId) throw createError(tServer(locale, 'playerIdRequired'), 400);
@@ -16192,14 +18278,27 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
     const playerCalibration = sanitizePlayerCalibrationContext(payload.playerCalibration);
 
     const cacheKey = dataSource === 'group' && !playerCalibration ? `analysis:v5:${playerId}:${categoryId}:${mapId}:group:${responseStyle}:${locale}` : '';
+    const qKeyAnalysis = resolveUserQuotaKey(auth);
+    const useSiteQuotaOnce = Boolean(payload.useSiteQuotaOnce);
+    const userByokAnalysis = useSiteQuotaOnce
+      ? { active: false, apiKey: '', maskedKey: '' }
+      : resolveUserByokForKey(qKeyAnalysis);
     if (cacheKey && !force && aiCache.has(cacheKey)) {
-      return res.json({ ...aiCache.get(cacheKey), cached: true });
+      return res.json({ ...aiCache.get(cacheKey), cached: true, quota: getUserQuotaSnapshot({ uid: qKeyAnalysis, byokActive: useSiteQuotaOnce ? getUserByokMeta(qKeyAnalysis).enabled : userByokAnalysis.active }) });
     }
 
     if (cacheKey && !force && aiInFlight.has(cacheKey)) {
       const sharedResult = await aiInFlight.get(cacheKey);
-      return res.json({ ...sharedResult, cached: true });
+      return res.json({ ...sharedResult, cached: true, quota: getUserQuotaSnapshot({ uid: qKeyAnalysis, byokActive: useSiteQuotaOnce ? getUserByokMeta(qKeyAnalysis).enabled : userByokAnalysis.active }) });
     }
+
+    const analysisQuotaRes = checkAndConsumeUserQuota({
+      uid: qKeyAnalysis,
+      kind: 'aiAnalyses',
+      byokActive: userByokAnalysis.active,
+      ignoreSavedByok: useSiteQuotaOnce,
+      locale,
+    });
 
     const workPromise = (async () => {
       const data = auth.data || (await loadCurrentAppData());
@@ -16207,7 +18306,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
       if (!targetPlayer) throw createError(tServer(locale, 'playerNotFound'), 404);
 
       const mapObj = mapId ? (data.maps || []).find((m) => String(m.id) === String(mapId)) : null;
-      const mapFilterName = mapObj?.name || '';
+      const mapFilterName = mapObj?.name || clean(req.body?.mapName, 40) || (dataSource === 'personal' && mapId ? clean(mapId, 40) : '');
 
       let groupProfile = null;
       let groupDemoSummary = null;
@@ -16408,12 +18507,19 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
 
       const isPersonalOnly = dataSource === 'personal';
       const sourceRule = isPersonalOnly
-        ? 'ACTIVE DATA SOURCE = PERSONAL STEAM WORKSPACE ONLY (CS2 Data Google Drive). Focus exclusively on personalSteamProfile (Premier/Competitive/FACEIT solo or stack performance, personal map pool, and personal demo telemetry). Do NOT invent external team or group stats.'
+        ? [
+            'ACTIVE COACHING MODE = `solo_pro` (PERSONAL STEAM WORKSPACE ONLY — CS2 Data Google Drive).',
+            'Focus exclusively on `personalSteamProfile`:',
+            '  (a) `rankBenchmark` (compare player KPIs cleanly against `currentTierLabel` and `nextTierLabel`, citing exact signed deltas without inventing any `insufficient_data` metrics);',
+            '  (b) `mapPickBanAdvice` (use ranked map performance, `firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and sample confidence for Premier/FACEIT);',
+            '  (c) `demoTacticalSummary.radarHotspots` (`topDeathZones`, `topKillZones`, `topPlantZones` callouts) alongside `trends` and tactical metrics.',
+            'STRICT PRIVACY / COPY BOUNDARY: Never mention friendly 5v5 lobby entities, teams, or dual-source lobby comparisons.',
+          ].join('\n')
         : dataSource === 'both'
           ? 'ACTIVE DATA SOURCE = COMBINED DUAL-MODE (group5v5Profile + personalSteamProfile + dualSourceComparison). Compare how the player performs in 5v5 friendly lobby vs personal Steam/Premier/FACEIT matches using `dualSourceComparison` (`separate_sources_only: true`). Keep the two pools strictly labeled and NEVER sum their matches, win rates, or medals.'
           : 'ACTIVE DATA SOURCE = GROUP 5v5 LOBBY ONLY. Focus strictly on group5v5Profile, lobbyAverages, teammatesContext, and group demoTacticalSummary.';
 
-      const ai = getGeminiClient(locale);
+      const ai = getGeminiClient(locale, userByokAnalysis.active ? userByokAnalysis.apiKey : '');
       const outputLanguageName = localeMeta.languageName;
       const personaInstruction = locale === 'fa'
         ? (responseStyle === 'simple'
@@ -16431,21 +18537,23 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         sourceRule,
         ...(calibrationHint ? [calibrationHint] : []),
         'PRIORITY & GROUNDING RULES:',
-        '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, callout, trend, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
         isPersonalOnly
-          ? '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal insight following priority: (a) noticeable anomaly/shift relative to the player baseline (`trends`, `side_splits`), (b) high-leverage match impact (`5v4`, `anti_eco_loss`, clutches, `early_deaths_under_20s`, `turning_points`), (c) sample sufficiency and confidence (never judge traits from tiny samples).'
+          ? '1. Every single statistic, ratio, weapon, flash count, CT/T split, rank delta, map pick/ban win rate, round number, radar callout, and trend MUST come exclusively from `personalSteamProfile` in the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.'
+          : '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, callout, trend, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
+        isPersonalOnly
+          ? '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal `solo_pro` insight following priority: (a) rank benchmark gap/strength vs `currentTierLabel`/`nextTierLabel` or personal baseline shifts (`trends`, `side_splits`), (b) high-leverage demo/radar leaks (`radarHotspots.topDeathZones`, `5v4`, clutches, `early_deaths_under_20s`), (c) sample sufficiency and confidence (respect `insufficient_data` and `preliminarySample`).'
           : '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal insight following priority: (a) noticeable anomaly/shift relative to the player baseline (`trends`, `side_splits`, `dualSourceComparison`), (b) high-leverage match impact (`5v4`, `anti_eco_loss`, clutches, `early_deaths_under_20s`, `turning_points`), (c) sample sufficiency and confidence (never judge traits from tiny samples).',
         '3. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0).',
         '4. Whenever `precomputedMetricsByDemo` is present, proactively inspect those stored metrics even if the player did not ask about a named statistic. Use only `eligible_for_coaching: true`, include the sample/denominator and limitation, and treat `limited` or low-confidence results as tentative. Keep each demo separate; do not merge its metrics into another match. Use round-dependent data only for a demo whose `roundDerivedMetricsReliable` is true.',
-        '5. When demoTacticalSummary or `trends` is present, choose only the strongest evidence relevant to the profile (`side_splits`, `tactical_metrics`, `utility_summary`, `weapon_stats`, `hotspot_*_callouts`, `economy_breakdown`, or multi-match `trends`). Do not mechanically enumerate every category; adapt item length to what the evidence actually supports.',
+        '5. When demoTacticalSummary or `trends` is present, choose only the strongest evidence relevant to the profile (`side_splits`, `tactical_metrics`, `utility_summary`, `weapon_stats`, `radarHotspots`, `economy_breakdown`, or multi-match `trends`). Do not mechanically enumerate every category; adapt item length to what the evidence actually supports.',
         '6. Use `summary.event_counts.grenade_throws` and `utility_summary` ONLY when `coverage.grenade_throws.status` is `available` or `complete` (validating unique projectile deduplication); otherwise treat raw throw counts as unavailable unless unique projectile identity has been verified.',
-        '7. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, `trends`, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
+        '7. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, `rankBenchmark`, `mapPickBanAdvice`, `trends`, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
         '8. Give actionable, concrete CS2 coaching solutions tied to the chosen evidence. Avoid unsupported benchmarks or exact position claims; give a specific practice action when the data supports one.',
       ].join('\n');
 
       const promptText = [
         isPersonalOnly
-          ? `Analyze this CS2 player as a pro personal coach using ONLY the verified data below. Write all analysis fields strictly in ${outputLanguageName}.`
+          ? `Analyze this CS2 player in solo_pro mode as an individual pro coach using ONLY the verified personal data below. Write all analysis fields strictly in ${outputLanguageName}.`
           : `Analyze this CS2 player as a pro personal & team coach using ONLY the verified data below. Write all analysis fields strictly in ${outputLanguageName}.`,
         `Verified Context JSON:\n${JSON.stringify(compactProfile)}`,
       ].join('\n\n');
@@ -16461,38 +18569,49 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
           secondaryRole: { type: 'string', description: `Secondary/backup CS2 role in ${outputLanguageName} for tactical flexibility` },
           roleFitScore: { type: 'integer', description: 'Role fit percentage 55-99' },
           playstyleTitle: { type: 'string', description: `Short 3-6 word ${outputLanguageName} tactical playstyle title` },
-          roleSummary: { type: 'string', description: `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).` },
+          roleSummary: {
+            type: 'string',
+            description: isPersonalOnly
+              ? `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, rank tier positioning (currentTierLabel vs nextTierLabel), CT vs T contrast, and exact stats.`
+              : `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).`,
+          },
           statisticalBenchmarks: {
             type: 'array',
             items: { type: 'string' },
-            description: `4-5 precise numeric ${outputLanguageName} comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).`,
+            description: isPersonalOnly
+              ? `4-5 precise numeric ${outputLanguageName} comparisons from rankBenchmark (against current & next rank targets), CT vs T split, and Opening/Trade/KAST/Utility.`
+              : `4-5 precise numeric ${outputLanguageName} comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).`,
           },
           strengths: {
             type: 'array',
             items: { type: 'string' },
-            description: `3-4 proven strengths in ${outputLanguageName} backed by exact match/demo numbers and notable rounds.`,
+            description: `3-4 proven strengths in ${outputLanguageName} backed by exact match/demo numbers, rank benchmark leads, or radar kill zones.`,
           },
           improvements: {
             type: 'array',
             items: { type: 'string' },
-            description: `3-4 concrete tactical/mechanical/utility leaks in ${outputLanguageName} with exact numbers.`,
+            description: `3-4 concrete tactical/mechanical/utility/positioning leaks in ${outputLanguageName} citing exact rank gaps or radar death hotspots.`,
           },
           drillPlan: {
             type: 'array',
             items: { type: 'string' },
-            description: `4-5 concrete CS2 drills and in-game tactical rules in ${outputLanguageName} directly solving the identified gaps.`,
+            description: `4-5 concrete CS2 drills and in-game tactical rules in ${outputLanguageName} directly solving the identified gaps and radar hotspots.`,
           },
           teamSynergyNote: {
             type: 'string',
-            description: `2-3 ${outputLanguageName} sentences on 5v5 team pairing (naming specific teammates if group data exists) or solo-queue/duo adaptation habits for personal Steam matches.`,
+            description: isPersonalOnly
+              ? `2-3 ${outputLanguageName} sentences on solo-queue/duo adaptation, trading habits, and utility timing for Premier/FACEIT matches.`
+              : `2-3 ${outputLanguageName} sentences on 5v5 team pairing (naming specific teammates if group data exists) or solo-queue/duo adaptation habits for personal Steam matches.`,
           },
           bestMapNote: {
             type: 'string',
-            description: `2-3 ${outputLanguageName} sentences analyzing mapBreakdown strengths, weak maps, and map pool / veto priority.`,
+            description: isPersonalOnly
+              ? `2-3 ${outputLanguageName} sentences analyzing mapPickBanAdvice (recommended first pick, priority ban, CT/T splits, and sample confidence).`
+              : `2-3 ${outputLanguageName} sentences analyzing mapBreakdown strengths, weak maps, and map pool / veto priority.`,
           },
           dataSourcesNote: {
             type: 'string',
-            description: `1-2 ${outputLanguageName} sentences citing exact match/demo counts analyzed per source and explicitly noting unrecorded limitations (voice comms, crosshair POV).`,
+            description: `1-2 ${outputLanguageName} sentences citing exact match/demo counts analyzed and explicitly noting unrecorded limitations (voice comms, crosshair POV).`,
           },
         },
         required: [
@@ -16608,6 +18727,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         cached: false,
         locale,
         dataSource,
+        coachingMode,
         responseStyle,
         dataConfidence: analysisDataConfidence,
         generatedAt: new Date().toISOString(),
@@ -16631,6 +18751,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
           },
           ...(personalRankBenchmark ? { rankBenchmark: personalRankBenchmark } : {}),
           ...(personalMapAdvice ? { personalMapAdvice } : {}),
+          ...(personalDemoClean?.radarHotspots ? { radarHotspots: personalDemoClean.radarHotspots } : {}),
           ...(dualSourceComparison ? { dualSourceComparison } : {}),
         },
         analysis: {
@@ -16660,7 +18781,25 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
     }
     try {
       const result = await workPromise;
-      res.json(result);
+      res.json({
+        ...result,
+        ...(useSiteQuotaOnce ? { usedSiteQuotaFallback: true } : {}),
+        quota: useSiteQuotaOnce ? getUserQuotaSnapshot({ uid: qKeyAnalysis, byokActive: getUserByokMeta(qKeyAnalysis).enabled }) : analysisQuotaRes.snapshot,
+      });
+    } catch (workErr) {
+      if (!analysisQuotaRes.byokBypassed) {
+        refundUserQuota({ uid: qKeyAnalysis, kind: 'aiAnalyses', dateUtc: analysisQuotaRes.dateUtc });
+      }
+      if (userByokAnalysis.active) {
+        const isClientValidationErr = !workErr?.isMappedGeminiError && Number.isInteger(workErr?.status) && workErr.status >= 400 && workErr.status < 500 && !/API_KEY|PERMISSION_DENIED|RESOURCE_EXHAUSTED|quota|location/i.test(String(workErr?.message || ''));
+        if (!isClientValidationErr) {
+          const mappedErr = workErr?.byokError ? workErr : mapByokUpstreamError(workErr, locale, userByokAnalysis.apiKey);
+          recordUserByokError(qKeyAnalysis, mappedErr.code || 'BYOK_TEST_FAILED');
+          attachByokRecoveryMeta(mappedErr, { uid: qKeyAnalysis, kind: 'aiAnalyses', maskedKey: userByokAnalysis.maskedKey });
+          throw mappedErr;
+        }
+      }
+      throw workErr;
     } finally {
       if (cacheKey) {
         aiInFlight.delete(cacheKey);
@@ -16687,9 +18826,124 @@ function formatFaDateServer(dateStr, locale = 'fa') {
   return formatServerDateByLocale(dateStr, locale);
 }
 
+function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
+  if (!scopedMatchDemoCoaching || typeof scopedMatchDemoCoaching !== 'object') return null;
+  const fpc = scopedMatchDemoCoaching.focused_player_coaching || null;
+  if (!fpc) return null;
+
+  const mapNameRaw = scopedMatchDemoCoaching.map_name || '';
+  const radarAcc = createRadarHotspotsAccumulator();
+  collectPlayerRadarHotspotsIntoAcc(radarAcc, {
+    pm: fpc,
+    ovPlayer: fpc?.tactical_metrics?.radar_hotspots ? { tactical_metrics: fpc.tactical_metrics } : null,
+    mapName: mapNameRaw,
+  });
+  const radarHotspots = finalizeRadarHotspotsSummary(radarAcc);
+
+  const demoRoundValid = Boolean(
+    scopedMatchDemoCoaching.round_derived_metrics_reliable === true &&
+    (!scopedMatchDemoCoaching.quality_status || scopedMatchDemoCoaching.quality_status === 'valid')
+  );
+
+  let sideSplitsByMap = null;
+  if (demoRoundValid && personalMapAdviceEngine?.normalizeMapInfo) {
+    const mapInfo = personalMapAdviceEngine.normalizeMapInfo(mapNameRaw);
+    if (mapInfo && mapInfo.key && mapInfo.key !== 'unknown' && (num(fpc.ct?.rounds) > 0 || num(fpc.t?.rounds) > 0)) {
+      const teamsReport = Array.isArray(scopedMatchDemoCoaching.teams_tactical_report)
+        ? scopedMatchDemoCoaching.teams_tactical_report
+        : [];
+      const myTeamReport = teamsReport.find((tr) => tr?.teamId && fpc?.teamId && String(tr.teamId) === String(fpc.teamId)) || null;
+      const ctR = Math.max(0, Math.round(num(fpc.ct?.rounds)));
+      const tR = Math.max(0, Math.round(num(fpc.t?.rounds)));
+      sideSplitsByMap = {
+        [mapInfo.key]: {
+          demosCount: 1,
+          ctRounds: ctR,
+          ctWins: myTeamReport?.ctSide?.won != null ? Math.max(0, Math.round(num(myTeamReport.ctSide.won))) : null,
+          ctKills: Math.max(0, num(fpc.ct?.kills)),
+          ctDeaths: Math.max(0, num(fpc.ct?.deaths)),
+          ctDmg: Math.round(num(fpc.ct?.adr) * ctR),
+          tRounds: tR,
+          tWins: myTeamReport?.tSide?.won != null ? Math.max(0, Math.round(num(myTeamReport.tSide.won))) : null,
+          tKills: Math.max(0, num(fpc.t?.kills)),
+          tDeaths: Math.max(0, num(fpc.t?.deaths)),
+          tDmg: Math.round(num(fpc.t?.adr) * tR),
+        },
+      };
+    }
+  }
+
+  const openKills = Math.max(0, num(fpc.openingDuels?.kills));
+  const openDeaths = Math.max(0, num(fpc.openingDuels?.deaths));
+  const openAtt = openKills + openDeaths;
+  const deathsTotal = Math.max(0, num(fpc.trades?.deathsTotal));
+  const deathsTraded = Math.max(0, num(fpc.trades?.deathsTraded));
+  const untradedDeaths = Math.max(0, deathsTotal - deathsTraded);
+  const clutchesFaced = Math.max(0, num(fpc.tacticalMetrics?.clutches?.faced ?? fpc.agg?.clutches_faced));
+  const clutchesWon = Math.max(0, num(fpc.agg?.clutches_won));
+  const totalRounds = Math.max(0, Math.round(num(fpc.agg?.rounds_played)));
+  const flashes = Math.max(0, num(fpc.utilityAudit?.flashbang));
+  const smokes = Math.max(0, num(fpc.utilityAudit?.smokegrenade));
+  const he = Math.max(0, num(fpc.utilityAudit?.hegrenade));
+  const molly = Math.max(0, num(fpc.utilityAudit?.molotov_inc));
+  const totalUtil = flashes + smokes + he + molly;
+  const pmDeathsForEarly = fpc.agg?.deaths != null ? Math.max(0, num(fpc.agg.deaths)) : deathsTotal;
+  const earlyDeathsUnder20s = fpc.tacticalMetrics?.early_deaths_under_20s != null
+    ? Math.min(pmDeathsForEarly, Math.max(0, num(fpc.tacticalMetrics.early_deaths_under_20s)))
+    : (fpc.tacticalMetrics?.early_death_pct != null && pmDeathsForEarly > 0
+      ? Math.min(pmDeathsForEarly, Math.max(0, Math.round((num(fpc.tacticalMetrics.early_death_pct) / 100) * pmDeathsForEarly)))
+      : 0);
+
+  const demoSummary = {
+    source: scopedMatchDemoCoaching.source || 'personal-steam-drive',
+    demosAnalyzedCount: 1,
+    totalDemoRounds: totalRounds,
+    ctSide: fpc.ct || null,
+    tSide: fpc.t || null,
+    openingKills: openKills,
+    openingDeaths: openDeaths,
+    openingWinPct: openAtt > 0 ? Math.round((openKills / openAtt) * 100) : null,
+    untradedDeathPct: deathsTotal > 0 ? Math.round((untradedDeaths / deathsTotal) * 100) : 0,
+    utilityDiscipline: {
+      flashes,
+      smokes,
+      he,
+      molotovs: molly,
+      utilPer10Rounds: totalRounds > 0 ? Math.round((totalUtil / totalRounds) * 100) / 10 : 0,
+    },
+    topWeapons: Array.isArray(fpc.aimAndWeapons?.topKillWeapons) ? fpc.aimAndWeapons.topKillWeapons.slice(0, 5) : [],
+    benchmarkDemoStats: demoRoundValid ? {
+      validDemoMatches: 1,
+      totalDemoMatches: 1,
+      kastPct: fpc.agg?.kast_pct != null ? Math.round(num(fpc.agg.kast_pct) * 10) / 10 : null,
+      openingKills: openKills,
+      openingDeaths: openDeaths,
+      openingAttempts: openAtt,
+      openingWinPct: openAtt > 0 ? Math.round((openKills / openAtt) * 1000) / 10 : null,
+      earlyDeathsUnder20s,
+      earlyDeathDeathsTotal: pmDeathsForEarly,
+      earlyDeathPct: pmDeathsForEarly > 0 ? Math.round((earlyDeathsUnder20s / pmDeathsForEarly) * 1000) / 10 : null,
+      deathsTotal,
+      deathsTraded,
+      untradedDeaths,
+      untradedDeathPct: deathsTotal > 0 ? Math.round((untradedDeaths / deathsTotal) * 1000) / 10 : null,
+      clutchesWon,
+      clutchesFaced,
+      clutchWinPct: clutchesFaced > 0 ? Math.round((clutchesWon / clutchesFaced) * 1000) / 10 : null,
+    } : { validDemoMatches: 0, totalDemoMatches: 1 },
+  };
+
+  return {
+    radarHotspots,
+    sideSplitsByMap,
+    demoSummary,
+  };
+}
+
 function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope = {}, scopedMatchDemoCoaching = null, personalOpt = null) {
   const locale = normalizeServerLocale(personalOpt?.locale) || 'fa';
   const dataSource = ['group', 'personal', 'both'].includes(personalOpt?.dataSource) ? personalOpt.dataSource : 'group';
+  const coachingMode = dataSource === 'personal' ? 'solo_pro' : dataSource === 'both' ? 'dual_compare' : 'lobby_5v5';
   const includeGroup = dataSource !== 'personal';
   const includePersonal = dataSource !== 'group';
 
@@ -16714,7 +18968,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
     clean(playerById.get(String(pid || ''))?.name || '', 60) || String(pid || tServer(locale, 'unknownPlayer'));
 
   const scopeMode = scope?.mode === 'category' ? 'category' : scope?.mode === 'match' ? 'match' : 'all';
-  let activeScope = { mode: scopeMode, dataSource, locale };
+  let activeScope = { mode: scopeMode, dataSource, coachingMode, locale };
 
   let matches = includeGroup ? allMatches : [];
   let rounds = includeGroup ? allRounds : [];
@@ -16733,6 +18987,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
       activeScope = {
         mode: 'category',
         dataSource,
+        coachingMode,
         locale,
         categoryId: targetMode,
         categoryName: targetMode ? tServer(locale, 'personalModeLabel', { mode: targetMode }) : tServer(locale, 'allPersonalModes'),
@@ -16784,6 +19039,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
       activeScope = {
         mode: 'match',
         dataSource,
+        coachingMode,
         locale,
         isPersonalMatch: true,
         matchId: String(matchedPersonal.id),
@@ -17148,9 +19404,29 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
     };
   }
 
+  const scopedMatchExtras = includePersonal && scopedMatchDemoCoaching
+    ? extractScopedMatchDemoExtras(scopedMatchDemoCoaching)
+    : null;
+  const personalDemoSummaryInput = personalOpt?.personalDemoSummary || null;
+  const effectiveDemoSummaryForBench = personalDemoSummaryInput || scopedMatchExtras?.demoSummary || null;
+  const effectiveSideSplitsByMap = personalDemoSummaryInput?.sideSplitsByMap || scopedMatchExtras?.sideSplitsByMap || null;
+  const effectiveRadarHotspots = personalDemoSummaryInput?.radarHotspots || scopedMatchExtras?.radarHotspots || null;
+  const effectiveDemoSnapshotSrc = personalDemoSummaryInput || scopedMatchExtras?.demoSummary || null;
+  const demoSummarySnapshot = effectiveDemoSnapshotSrc ? {
+    demosAnalyzedCount: effectiveDemoSnapshotSrc.demosAnalyzedCount || 1,
+    ctSide: effectiveDemoSnapshotSrc.ctSide || null,
+    tSide: effectiveDemoSnapshotSrc.tSide || null,
+    openingWinPct: effectiveDemoSnapshotSrc.openingWinPct ?? null,
+    untradedDeathPct: effectiveDemoSnapshotSrc.untradedDeathPct ?? null,
+    earlyDeathPct: effectiveDemoSnapshotSrc.benchmarkDemoStats?.earlyDeathPct ?? null,
+    utilPer10Rounds: effectiveDemoSnapshotSrc.utilityDiscipline?.utilPer10Rounds ?? null,
+    topWeapons: Array.isArray(effectiveDemoSnapshotSrc.topWeapons) ? effectiveDemoSnapshotSrc.topWeapons.slice(0, 4) : [],
+  } : null;
+
   return {
     locale,
     dataSource,
+    coachingMode,
     activeScope,
     ...(includeGroup ? {
       siteStatsTotals: {
@@ -17239,16 +19515,20 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
             calibration: personalOpt?.playerCalibration || null,
             personalMatches: scopedPersonalMatches,
             statsSummary: personalProfile.statsSummary,
+            demoSummary: effectiveDemoSummaryForBench,
             locale,
           }),
           mapPickBanAdvice: personalMapAdviceEngine.computePersonalMapPickBanAdvice({
             matches: personalMatchesAll,
-            mode: 'all',
+            mode: (scopeMode === 'category' && scope.categoryId) ? clean(scope.categoryId, 32) : 'all',
             calibration: personalOpt?.playerCalibration || null,
-            playerIdentity: { name: targetPlayer?.name || '', steamId: targetPlayer?.steamId || '' },
+            precomputedSideSplitsByMap: effectiveSideSplitsByMap,
+            playerIdentity: { name: authPlayer?.name || '', steamId: authPlayer?.steamId || authPlayer?.steamId64 || '' },
             locale,
           }),
         } : {}),
+        ...(effectiveRadarHotspots ? { radarHotspots: effectiveRadarHotspots } : {}),
+        ...(demoSummarySnapshot ? { demoSummarySnapshot } : {}),
       },
     } : {}),
     demoArchives: combinedDemoArchives,
@@ -17334,6 +19614,9 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
   const locale = resolveRequestLocale(req);
   const localeMeta = getServerLocaleMeta(locale);
+  let qKeyChat = '';
+  let chatQuotaRes = null;
+  let userByokChat = { active: false, apiKey: '', maskedKey: '' };
 
   try {
     const auth = await requirePlayerAuth(req);
@@ -17347,6 +19630,19 @@ app.post('/api/ai/chat', async (req, res, next) => {
     if (!rawMessage) {
       throw createError(tServer(locale, 'emptyChatMessage'), 400);
     }
+
+    const useSiteQuotaOnceChat = Boolean(req.body?.useSiteQuotaOnce);
+    qKeyChat = resolveUserQuotaKey(auth);
+    userByokChat = useSiteQuotaOnceChat
+      ? { active: false, apiKey: '', maskedKey: '' }
+      : resolveUserByokForKey(qKeyChat);
+    chatQuotaRes = checkAndConsumeUserQuota({
+      uid: qKeyChat,
+      kind: 'aiChats',
+      byokActive: userByokChat.active,
+      ignoreSavedByok: useSiteQuotaOnceChat,
+      locale,
+    });
 
     if (wantsStream) {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -17396,6 +19692,8 @@ app.post('/api/ai/chat', async (req, res, next) => {
     const groupArchivesList = dataSource !== 'personal' ? await getDemoArchivesList(data).catch(() => []) : [];
     const allAvailableArchives = [...groupArchivesList, ...personalArchivesList];
 
+    const coachingMode = dataSource === 'personal' ? 'solo_pro' : dataSource === 'both' ? 'dual_compare' : 'lobby_5v5';
+
     let scopedMatchDemoCoaching = null;
     if (scope.mode === 'match' && scope.matchId) {
       const personalMatchArch = dataSource !== 'group'
@@ -17421,7 +19719,19 @@ app.post('/api/ai/chat', async (req, res, next) => {
                 ]);
                 const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc, locale);
                 const pmRow = personalMatches.find((x) => String(x.id) === String(matchArchive.personalMatchId));
-                const focused = resolvePersonalMetricsFromInsights(insights, primaryDoc, auth.player, pmRow, reportDoc);
+                let focused = resolvePersonalMetricsFromInsights(insights, primaryDoc, auth.player, pmRow, reportDoc);
+                if (focused && Array.isArray(primaryDoc.players)) {
+                  const matchedOvPlayer = primaryDoc.players.find((p) => String(p.player_id) === String(focused.player_id)) || null;
+                  if (matchedOvPlayer?.tactical_metrics?.radar_hotspots) {
+                    focused = {
+                      ...focused,
+                      tactical_metrics: {
+                        ...(focused.tactical_metrics || {}),
+                        radar_hotspots: matchedOvPlayer.tactical_metrics.radar_hotspots,
+                      },
+                    };
+                  }
+                }
                 scopedMatchDemoCoaching = {
                   source: 'personal-drive',
                   folderName: matchArchive.folderName,
@@ -17454,6 +19764,27 @@ app.post('/api/ai/chat', async (req, res, next) => {
       }
     }
 
+    let personalDemoSummary = null;
+    if (dataSource !== 'group' && personalDriveToken && scope.mode !== 'match' && personalMatches.length > 0 && personalArchivesList.length > 0) {
+      const targetModeFilter = scope.mode === 'category' && scope.categoryId ? clean(scope.categoryId, 32) : '';
+      const scopedPersonalMatchesForDemo = targetModeFilter
+        ? personalMatches.filter((pm) => String(pm.mode) === targetModeFilter)
+        : personalMatches;
+      const demoCandidates = scopedPersonalMatchesForDemo.filter((m) => m?.demoArchive && isValidDriveFileId(m.demoArchive.overviewFileId));
+      if (demoCandidates.length > 0) {
+        const lastDemoMap = clean(demoCandidates[demoCandidates.length - 1]?.mapName, 40) || 'CS2';
+        emitStage('loading_demo', tServer(locale, 'chatStageLoadingDemo', { map: lastDemoMap }));
+        personalDemoSummary = await extractPersonalDemoTacticalSummary(
+          auth.player,
+          scopedPersonalMatchesForDemo,
+          personalDriveToken,
+          reqPersonalJsonCache,
+          locale,
+          { maxDemos: 4 }
+        ).catch(() => null);
+      }
+    }
+
     emitStage('gathering', tServer(locale, 'chatStageGathering'));
     const contextObj = buildChatbotSiteContext(data, auth.player, groupArchivesList, scope, scopedMatchDemoCoaching, {
       dataSource,
@@ -17463,6 +19794,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       hasPersonalDriveToken: Boolean(personalDriveToken),
       playerCalibration,
       radarFocus,
+      personalDemoSummary,
     });
     const { flags: availableDataFlags, dataConfidence } = buildChatAvailableDataFlags(contextObj);
     const proactiveOpener = buildProactiveChatOpener(contextObj, locale);
@@ -17531,18 +19863,25 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
     const activeDataKeysText = Object.entries(availableDataFlags).filter(([, v]) => v).map(([k]) => k).join(', ') || 'any';
 
-    const isPersonalSourceOnly = dataSource === 'personal';
+    const isPersonalSourceOnly = coachingMode === 'solo_pro';
     const systemInstruction = locale === 'fa'
       ? [
           responseStyle === 'simple'
             ? `شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.`
             : `شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} هستید.`,
-          `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را منحصراً به زبان فارسی روان بنویسید.`,
+          `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را منحصراً به زبان فارسی روان بنویسید و کلمات/جملات زبان دیگر را (جز نام رسمی مپ/سلاح/پلیر) قاطی نکنید.`,
           buildResponseStyleInstruction(responseStyle, locale),
           `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}).`,
           ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
           isPersonalSourceOnly
-            ? 'منبع فعال فقط بازی‌های شخصی استیم (`personalSteamWorkspace`) است. روی آمار فردی، مپ‌پول شخصی، مودهای Premier/Competitive/FACEIT و دموهای درایو شخصی متمرکز شوید و آمار تیمی یا مسابقه‌ای خارج از این منبع نسازید.'
+            ? [
+                'حالت مربی‌گری فعال: `solo_pro` (فقط فضای شخصی استیم — `personalSteamWorkspace` و درایو شخصی `CS2 Data`).',
+                'منابع اختصاصی `solo_pro` که باید هنگام ارتباط مستقیم به آن‌ها استناد کنید:',
+                '  (الف) `personalSteamWorkspace.rankBenchmark`: مقایسهٔ عددی بازیکن در برابر هدف رنک فعلی (`currentTierLabel`) و یک پله بالاتر (`nextTierLabel`) با دلتاهای دقیق (بدون ساختن شاخص `insufficient_data`).',
+                '  (ب) `personalSteamWorkspace.mapPickBanAdvice`: تحلیلگر مپ Premier/FACEIT شامل `firstPick`، `priorityBan`، تفکیک `ctSplit`/`tSplit` هر مپ و سطح اطمینان نمونه.',
+                '  (ج) `personalSteamWorkspace.radarHotspots`: نقاط داغ رادار ۲بعدی بازیکن شامل `topDeathZones`، `topKillZones`، `topPlantZones` و `byMap` به‌همراه `demoSummarySnapshot` (تفکیک CT/T، Opening% و Untraded Death%).',
+                'مرز حریم و کپی: هرگز دربارهٔ لابی دوستانه، تیم‌ها یا بازیکنان دیگر حرف نزنید و آمار خارج از `personalSteamWorkspace` نسازید.',
+              ].join('\n')
             : dataSource === 'both'
               ? 'هر دو منبع `currentPlayerGroup` (لابی ۵v۵) و `personalSteamWorkspace` (استیم شخصی) به همراه `dualSourceComparison` (`separate_sources_only: true`) در اختیار شماست. هرگز آمار و برد/باخت این دو را در هم جمع نبندید؛ اگر کاربر مقایسه خواست یا پاسخ کلی پرسید، این دو کارنامه را مجزا و با برچسب شفاف کنار هم مقایسه کنید.'
               : 'منبع فعال مسابقات گروهی ۵v۵ لابی (`currentPlayerGroup`، `teamsOverview`، `playersCareer`، `lobbyState.lobbyAnalysis` و `medals`) است.',
@@ -17555,7 +19894,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
           '- لحن طبیعی، روشن و خطاب به همین بازیکن باشد؛ از نام او فقط وقتی در جمله طبیعی است استفاده کنید. تنوع را از زاویهٔ سؤال و شواهد مرتبط بسازید، نه با عبارت‌های کلیشه‌ای.',
           '- واقعیت، محاسبه و برداشت مربی را به زبان طبیعی از هم جدا کنید: آمار مستقیم را به منبع نسبت دهید؛ شاخص مشتق‌شده را با صورت/مخرج یا تعداد نمونه توضیح دهید؛ علت تاکتیکی تأییدنشده را احتمالی بیان کنید.',
           isPersonalSourceOnly
-            ? '- شاخص‌های قطعی جدید را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats`، نقاط داغ `area_callout` و روند چندمسابقه‌ای `trends`.'
+            ? '- شاخص‌های قطعی را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `rankBenchmark` (شکاف/برتری رنک)، `mapPickBanAdvice` (پیک/بن شخصی و `ctSplit`/`tSplit`)، `radarHotspots` (`topDeathZones`/`topKillZones`/`topPlantZones`)، `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats` و روند چندمسابقه‌ای `trends`.'
             : '- شاخص‌های قطعی جدید را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats`، نقاط داغ `area_callout`، روند چندمسابقه‌ای `trends`، تحلیل لابی `lobbyState.lobbyAnalysis` (پیشنهاد پیک/بن با اطمینان تعداد بازی، نقش‌ها، سینرژی و تقابل‌های فرتنگ vs بهاره) و `dualSourceComparison` (در حالت `both`).',
           '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، `precomputed_coaching_metrics` را خودکار بررسی کنید. فقط از موارد `eligible_for_coaching: true` استفاده کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
           '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمار یک مسابقه را با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
@@ -17566,7 +19905,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
           '۲. درک مفهومی و تطبیق فارسی/انگلیسی:',
           '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
           isPersonalSourceOnly
-            ? '- اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds.'
+            ? '- اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds، معیار رنک=rankBenchmark، رادار=radarHotspots.'
             : '- تیم‌ها: فرتنگ (Fartang) و بهاره (Bahare). اصطلاحات: اپنینگ=opening_kills/deaths، ترید=trade_kills/untradedDeathPct، یوتیلیتی=UD/نارنجک‌ها، فلش هم‌تیمی=teamBlinds.',
           '',
           isPersonalSourceOnly
@@ -17589,18 +19928,25 @@ app.post('/api/ai/chat', async (req, res, next) => {
           '- `responseShape` را متناسب با نیت سؤال انتخاب کنید: `text` (سؤال سریع، عددی یا مستقیم)، `comparison` (مقایسه CT/T، بازیکنان یا منابع)، `timeline` (بررسی راند خاص)، `plan` (برنامهٔ تمرینی/بهبود)، `recap` (خلاصه و روایت مسابقه).',
           '- قالب نوشتن `reply` را هم‌راستا با `responseShape` ساده و طبیعی نگه دارید: در `text` فقط پاسخ مستقیم بدون جدول یا بولت اضافی؛ در `comparison` جدول فشردهٔ مارک‌داون (`| شاخص | ستون۱ | ستون۲ |`) + یک جمله جمع‌بندی؛ در `timeline` خطوط کوتاه مرحله‌ای به ترتیب زمان (`- شروع: ...` ← `اپنینگ: ...` ← `پایان: ...`)؛ در `plan` ۱ تا ۳ تمرین شماره‌دار با معیار سنجش (`1. ...`)؛ در `recap` پاراگراف کوتاه و روان گزارشگرگونه.',
           `- کلیدهای دادهٔ واقعی و فعال در این درخواست: ${activeDataKeysText}.`,
-          '- `followUps`: حداکثر ۰ تا ۳ دکمهٔ ادامهٔ کوتاه با لحن طبیعی خود بازیکن (مثلاً «کجا تو خرید اشتباه کردیم؟» نه «گزارش اکونومی»). فقط از `requiresData`هایی استفاده کنید که در فهرست فعال بالا حضور دارند؛ هیچ دکمهٔ بن‌بست یا تکراری تولید نکنید و وقتی `needsClarification: true` است، `followUps` را آرایهٔ خالی `[]` بگذارید.',
+          '- `followUps`: حداکثر ۰ تا ۳ دکمهٔ ادامهٔ کوتاه با لحن طبیعی خود بازیکن (مثلاً «کجا تو خرید اشتباه کردم؟» یا «چرا تو این زون می‌میرم؟» نه «گزارش اکونومی»). فقط از `requiresData`هایی استفاده کنید که در فهرست فعال بالا حضور دارند؛ هیچ دکمهٔ بن‌بست یا تکراری تولید نکنید و وقتی `needsClarification: true` است، `followUps` را آرایهٔ خالی `[]` بگذارید.',
         ].join('\n')
       : [
           responseStyle === 'simple'
             ? `You are a friendly, supportive CS2 Coach for ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} who explains insights in plain, approachable ${outputLanguageName} for both newer and experienced players.`
             : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst for ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} writing in crisp, technical ${outputLanguageName}.`,
-          `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except official player/team/map names when referencing records).`,
+          `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except official player/map names when referencing records).`,
           buildResponseStyleInstruction(responseStyle, locale),
           `Active signed-in player you are coaching: "${clean(auth.player.name, 60)}" (ID: ${auth.player.id}).`,
           ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
           isPersonalSourceOnly
-            ? 'ACTIVE DATA SOURCE: Personal Steam matches only (`personalSteamWorkspace`). Focus strictly on solo/stack personal stats, personal map pool, Premier/Competitive/FACEIT modes, and personal Drive demos. Never invent external team or group stats.'
+            ? [
+                'ACTIVE COACHING MODE = `solo_pro` (Personal Steam matches & personal `CS2 Data` Drive only — `personalSteamWorkspace`).',
+                'Primary `solo_pro` intelligence sources to inspect and cite whenever relevant:',
+                '  (a) `personalSteamWorkspace.rankBenchmark`: compare KPIs against `currentTierLabel` and `nextTierLabel` using exact signed deltas (respect `insufficient_data` & `preliminarySample`).',
+                '  (b) `personalSteamWorkspace.mapPickBanAdvice`: Premier/FACEIT map veto engine (`firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and Bayesian sample confidence).',
+                '  (c) `personalSteamWorkspace.radarHotspots`: 2D radar hotspots (`topDeathZones`, `topKillZones`, `topPlantZones`, `byMap`) paired with `demoSummarySnapshot` (CT/T, Opening%, Untraded Death%).',
+                'STRICT PRIVACY / COPY BOUNDARY: Never mention any external 5v5 friend lobby, group teams, or non-personal players, and never invent external team stats.',
+              ].join('\n')
             : dataSource === 'both'
               ? 'ACTIVE DATA SOURCE: Both `currentPlayerGroup` (5v5 lobby) and `personalSteamWorkspace` (personal Steam) plus `dualSourceComparison` (`separate_sources_only: true`). Never sum or merge matches/win rates/medals between them; keep both sources clearly labeled side by side.'
               : 'ACTIVE DATA SOURCE: 5v5 Group Lobby matches (`currentPlayerGroup`, `teamsOverview`, `playersCareer`, `lobbyState.lobbyAnalysis`, and `medals`).',
@@ -17613,7 +19959,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
           '- Keep a natural, direct tone addressed to this player; use their name only where it flows naturally. Vary responses by insight and angle, not canned phrases.',
           '- Separate direct facts, derived calculations, and coaching hypotheses: cite direct numbers to their source; show numerator/denominator or sample size for derived ratios; phrase unverified tactical causes carefully as hypotheses.',
           isPersonalSourceOnly
-            ? '- Check deterministic metrics automatically when present and relevant: deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, `area_callout` hotspots, and multi-match `trends`.'
+            ? '- Check deterministic `solo_pro` metrics automatically when present and relevant: `rankBenchmark` (rank gaps/strengths vs target tiers), `mapPickBanAdvice` (pick/ban priority and `ctSplit`/`tSplit` splits), `radarHotspots` (`topDeathZones`/`topKillZones`/`topPlantZones`), deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, and multi-match `trends`.'
             : '- Check deterministic metrics automatically when present and relevant: deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, `area_callout` hotspots, multi-match `trends`, `lobbyState.lobbyAnalysis`, and `dualSourceComparison`.',
           '- When `precomputed_coaching_metrics` is present, inspect it automatically. Use ONLY metrics where `eligible_for_coaching: true`, include sample/denominator and limitations, and never cite `unavailable` or `eligible_for_coaching: false` metrics as evidence.',
           '- Prefer precomputed metrics and their formulas over recomputing from raw events. Treat `limited` or `low`-confidence stats as tentative cues, not fixed player traits. Never sum single-match stats into multi-match career totals.',
@@ -17623,7 +19969,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
           '',
           '2. CS2 Entity & Map Normalization:',
           isPersonalSourceOnly
-            ? '- Understand map aliases and informal spellings (e.g., Nuke, Mirage, Dust II, Inferno, Anubis, Ancient, Cache, Overpass, Train, Vertigo) and terms (opening kills/deaths, trade kills/untraded deaths, utility damage/EF, team blinds).'
+            ? '- Understand map aliases and informal spellings (e.g., Nuke, Mirage, Dust II, Inferno, Anubis, Ancient, Cache, Overpass, Train, Vertigo) and terms (opening kills/deaths, trade kills/untraded deaths, utility damage/EF, team blinds, rankBenchmark, radarHotspots).'
             : '- Understand map aliases and informal spellings (e.g., Nuke, Mirage, Dust II, Inferno, Anubis, Ancient, Cache, Overpass, Train, Vertigo), team names (Fartang / Bahare when present in group mode), and terms (opening kills/deaths, trade kills/untraded deaths, utility damage/EF, team blinds).',
           '',
           isPersonalSourceOnly
@@ -17954,7 +20300,22 @@ app.post('/api/ai/chat', async (req, res, next) => {
               prompt: { type: 'string', description: `Focused follow-up prompt in ${outputLanguageName} that explores a NEW angle without repeating previous reply` },
               requiresData: {
                 type: 'string',
-                enum: ['any', 'group_matches', 'personal_matches', 'dual_source', 'demo', 'turning_points', 'economy', 'clutches', 'side_splits', 'lobby_analysis', 'trends'],
+                enum: [
+                  'any',
+                  'group_matches',
+                  'personal_matches',
+                  'dual_source',
+                  'demo',
+                  'turning_points',
+                  'economy',
+                  'clutches',
+                  'side_splits',
+                  'lobby_analysis',
+                  'trends',
+                  'rank_benchmark',
+                  'map_advice',
+                  'radar_hotspots',
+                ],
               },
             },
             required: ['label', 'prompt', 'requiresData'],
@@ -17985,7 +20346,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       required: ['reply', 'needsClarification', 'options'],
     };
 
-    const ai = getGeminiClient(locale);
+    const ai = getGeminiClient(locale, userByokChat.active ? userByokChat.apiKey : '');
     const wantsDeepDetails = /(تیک|tick|رویداد|event|اسنپ|snapshot|موقعیت|مکان|پوزیشن|خرید|اکونومی|buy|purchase|economy|اسموک|مولوتوف|smoke|molotov|fire|flash|blind|شلیک|shot|راند\s*\d+|round\s*\d+)/i.test(rawMessage);
     const activeTools = chatTools.length && (!scopedMatchDemoCoaching || wantsDeepDetails) ? chatTools : [];
     const maxHops = activeTools.length ? 2 : 1;
@@ -18148,9 +20509,14 @@ app.post('/api/ai/chat', async (req, res, next) => {
       playerId: String(auth.player.id),
       playerName: clean(auth.player.name, 60),
       dataSource,
+      coachingMode,
       responseStyle,
       scope,
       generatedAt: new Date().toISOString(),
+      ...(typeof useSiteQuotaOnceChat !== 'undefined' && useSiteQuotaOnceChat ? { usedSiteQuotaFallback: true } : {}),
+      quota: (typeof useSiteQuotaOnceChat !== 'undefined' && useSiteQuotaOnceChat)
+        ? getUserQuotaSnapshot({ uid: qKeyChat, byokActive: getUserByokMeta(qKeyChat).enabled })
+        : chatQuotaRes.snapshot,
     };
 
     if (wantsStream) {
@@ -18160,22 +20526,47 @@ app.post('/api/ai/chat', async (req, res, next) => {
       res.json(responsePayload);
     }
   } catch (err) {
+    if (err?.code !== 'DAILY_QUOTA_EXCEEDED' && typeof chatQuotaRes !== 'undefined' && chatQuotaRes?.dateUtc && !chatQuotaRes.byokBypassed) {
+      try { refundUserQuota({ uid: qKeyChat, kind: 'aiChats', dateUtc: chatQuotaRes.dateUtc }); } catch {}
+    }
+    const isClientValidationErr = !err?.isMappedGeminiError && Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 && !/API_KEY|PERMISSION_DENIED|RESOURCE_EXHAUSTED|quota|location/i.test(String(err?.message || ''));
+    const safeCaughtErr = (userByokChat.active && err && err.code !== 'DAILY_QUOTA_EXCEEDED' && !isClientValidationErr)
+      ? (() => {
+          const mapped = err.byokError ? err : mapByokUpstreamError(err, locale, userByokChat.apiKey);
+          recordUserByokError(qKeyChat, mapped.code || 'BYOK_TEST_FAILED');
+          return attachByokRecoveryMeta(mapped, { uid: qKeyChat, kind: 'aiChats', maskedKey: userByokChat.maskedKey });
+        })()
+      : err;
     if (wantsStream) {
-      const isHttpErr = !err?.isMappedGeminiError && Number.isInteger(err?.status) && err.status !== 502 && err.status !== 503 && err.status !== 504;
-      const errMsg = err?.isMappedGeminiError
-        ? localizeServerMessage(err.message, locale)
-        : isHttpErr
-          ? localizeServerMessage(err.message, locale)
-          : (mapGeminiError(err, locale)?.message || tServer(locale, 'aiProcessingError'));
+      const isHttpErr = !safeCaughtErr?.isMappedGeminiError && Number.isInteger(safeCaughtErr?.status) && safeCaughtErr.status !== 502 && safeCaughtErr.status !== 503 && safeCaughtErr.status !== 504;
+      const errMsg = redactApiKeySecrets(
+        safeCaughtErr?.isMappedGeminiError
+          ? localizeServerMessage(safeCaughtErr.message, locale)
+          : isHttpErr
+            ? localizeServerMessage(safeCaughtErr.message, locale)
+            : (mapGeminiError(safeCaughtErr, locale, userByokChat.active ? userByokChat.apiKey : '')?.message || tServer(locale, 'aiProcessingError')),
+        userByokChat.apiKey
+      );
       if (!res.headersSent) {
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
       }
       if (!res.writableEnded) {
-        res.write(`event: error\ndata: ${JSON.stringify({ error: errMsg, locale })}\n\n`);
+        res.write(`event: error\ndata: ${JSON.stringify({
+          error: errMsg,
+          locale,
+          ...(safeCaughtErr?.code ? { code: safeCaughtErr.code } : {}),
+          ...(safeCaughtErr?.quotaKind ? { quotaKind: safeCaughtErr.quotaKind } : {}),
+          ...(safeCaughtErr?.quota ? { quota: safeCaughtErr.quota } : {}),
+          ...(safeCaughtErr?.byokError ? { byokError: true } : {}),
+          ...(safeCaughtErr?.byokRecovery ? { byokRecovery: safeCaughtErr.byokRecovery } : {}),
+        })}\n\n`);
         res.end();
       }
     } else {
-      next(err);
+      if (safeCaughtErr && typeof safeCaughtErr.message === 'string') {
+        safeCaughtErr.message = redactApiKeySecrets(safeCaughtErr.message, userByokChat.apiKey);
+      }
+      next(safeCaughtErr);
     }
   }
 });
@@ -18187,11 +20578,19 @@ app.use('/api', (req, res) => {
 
 app.use((err, req, res, next) => {
   const locale = resolveRequestLocale(req);
-  const status = err.status || 400;
+  const status = err.status || err.statusCode || 400;
+  if (err?.retryAfterSec && (status === 429 || status === 503)) {
+    res.set('Retry-After', String(err.retryAfterSec));
+  }
   res.status(status).json({
-    error: localizeServerMessage(err.message, locale),
+    error: redactApiKeySecrets(localizeServerMessage(err.message, locale)),
     locale,
     ...(err.code ? { code: err.code } : {}),
+    ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}),
+    ...(err.quotaKind ? { quotaKind: err.quotaKind } : {}),
+    ...(err.quota ? { quota: err.quota } : {}),
+    ...(err.byokError ? { byokError: true } : {}),
+    ...(err.byokRecovery ? { byokRecovery: err.byokRecovery } : {}),
   });
 });
 

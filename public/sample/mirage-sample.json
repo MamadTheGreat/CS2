@@ -1,0 +1,5924 @@
+{
+  "contract": "cs2-ai-overview",
+  "contract_version": "1.2.0",
+  "provenance": {
+    "match_id": "cs2:aaaaaaaaaaaaaaaaaaaaaaaa",
+    "source_file_name": "mirage-sample.dem",
+    "source_file_size_bytes": 45000000,
+    "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "extracted_at_utc": "2026-12-18T20:00:00.000Z",
+    "extractor": {
+      "name": "cs2-demo-extractor-node",
+      "version": "0.3.0-node",
+      "decoder": "demoparser2",
+      "decoder_version": "0.42.3"
+    },
+    "deep_file_name": "match.deep.json",
+    "deep_file_sha256": null
+  },
+  "match": {
+    "map_name": "de_mirage",
+    "tick_rate": 64,
+    "playback_ticks": 300000,
+    "team_score": {
+      "team:initial-ct": 15,
+      "team:initial-t": 13
+    },
+    "winner_team_id": "team:initial-ct",
+    "match_date": "2026-12-18T19:00:00Z",
+    "site_match_id": null
+  },
+  "teams": [
+    {
+      "team_id": "team:initial-ct",
+      "display_name": "Starting CT roster",
+      "score": 15,
+      "player_ids": [
+        "steam:101",
+        "steam:102",
+        "steam:103",
+        "steam:104",
+        "steam:105"
+      ],
+      "side_by_half": [
+        {
+          "half": 1,
+          "side": "CT"
+        },
+        {
+          "half": 2,
+          "side": "T"
+        },
+        {
+          "half": 3,
+          "side": "T"
+        },
+        {
+          "half": 4,
+          "side": "CT"
+        }
+      ],
+      "side_splits": {
+        "CT": {
+          "rounds_played": 13,
+          "rounds_won": 9,
+          "win_pct": 69.2,
+          "opening_rounds_won": 9,
+          "post_plant_rounds_won": 0,
+          "retakes_won": 3,
+          "kills": 13,
+          "deaths": 8,
+          "utility_damage": 52,
+          "status": "available"
+        },
+        "T": {
+          "rounds_played": 15,
+          "rounds_won": 6,
+          "win_pct": 40,
+          "opening_rounds_won": 5,
+          "post_plant_rounds_won": 2,
+          "retakes_won": 0,
+          "kills": 5,
+          "deaths": 11,
+          "utility_damage": 0,
+          "status": "available"
+        }
+      }
+    },
+    {
+      "team_id": "team:initial-t",
+      "display_name": "Starting T roster",
+      "score": 13,
+      "player_ids": [
+        "steam:201",
+        "steam:202",
+        "steam:203",
+        "steam:204",
+        "steam:205"
+      ],
+      "side_by_half": [
+        {
+          "half": 1,
+          "side": "T"
+        },
+        {
+          "half": 2,
+          "side": "CT"
+        },
+        {
+          "half": 3,
+          "side": "CT"
+        },
+        {
+          "half": 4,
+          "side": "T"
+        }
+      ],
+      "side_splits": {
+        "CT": {
+          "rounds_played": 15,
+          "rounds_won": 9,
+          "win_pct": 60,
+          "opening_rounds_won": 9,
+          "post_plant_rounds_won": 0,
+          "retakes_won": 3,
+          "kills": 11,
+          "deaths": 5,
+          "utility_damage": 0,
+          "status": "available"
+        },
+        "T": {
+          "rounds_played": 13,
+          "rounds_won": 4,
+          "win_pct": 30.8,
+          "opening_rounds_won": 4,
+          "post_plant_rounds_won": 1,
+          "retakes_won": 0,
+          "kills": 8,
+          "deaths": 13,
+          "utility_damage": 0,
+          "status": "available"
+        }
+      }
+    }
+  ],
+  "players": [
+    {
+      "player_id": "steam:101",
+      "display_name": "Alpha1",
+      "team_id": "team:initial-ct",
+      "stats": {
+        "rounds_played": 28,
+        "kills": 19,
+        "deaths": 10,
+        "assists": 4,
+        "headshot_kills": 10,
+        "damage_dealt": 2100,
+        "adr": 75,
+        "kast_pct": 78,
+        "opening_kills": 15,
+        "opening_deaths": 1,
+        "trade_kills": 2,
+        "untraded_deaths": 1,
+        "utility_damage": 52,
+        "enemy_blinds": 1,
+        "team_blinds": 1,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 4,
+          "flashbang": 2,
+          "smokegrenade": 1,
+          "hegrenade": 1,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 1,
+        "enemy_blinds": 1,
+        "team_blinds": 1,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 2.8,
+        "team_blind_duration_seconds": 0.4,
+        "he_damage": 52,
+        "molotov_damage": 0,
+        "total_utility_damage": 52,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 1,
+          "wins": 1,
+          "win_pct": 100,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 1,
+            "wins": 1,
+            "win_pct": 100
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 0,
+          "3k": 1,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 1
+        },
+        "early_deaths_under_20s": 1,
+        "early_death_pct": 100,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "radar_hotspots": {
+          "utility": [
+            {
+              "radar_x": 568,
+              "radar_y": 403.6,
+              "count": 2,
+              "area_callout": "Mid",
+              "side": "CT",
+              "utility_type": "flashbang"
+            },
+            {
+              "radar_x": 568,
+              "radar_y": 403.6,
+              "count": 1,
+              "area_callout": "Mid",
+              "side": "CT",
+              "utility_type": "hegrenade"
+            },
+            {
+              "radar_x": 568,
+              "radar_y": 403.6,
+              "count": 1,
+              "area_callout": "Mid",
+              "side": "CT",
+              "utility_type": "smokegrenade"
+            }
+          ]
+        },
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 13,
+          "rounds_won": 9,
+          "kills": 11,
+          "deaths": 0,
+          "assists": 0,
+          "headshot_kills": 8,
+          "damage_dealt": 952,
+          "adr": 73.2,
+          "kd_ratio": null,
+          "kast_pct": 100,
+          "opening_kills": 9,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 52,
+          "clutches_won": 1,
+          "status": "limited",
+          "limitation": "Event-reconstructed side splits differ from summary stats on: kills (16 vs 19), deaths (1 vs 10), damage (1452 vs 2100)."
+        },
+        "T": {
+          "rounds_played": 15,
+          "rounds_won": 6,
+          "kills": 5,
+          "deaths": 1,
+          "assists": 0,
+          "headshot_kills": 4,
+          "damage_dealt": 500,
+          "adr": 33.3,
+          "kd_ratio": 5,
+          "kast_pct": 93.3,
+          "opening_kills": 5,
+          "opening_deaths": 1,
+          "trade_kills": 0,
+          "untraded_deaths": 1,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "limited",
+          "limitation": "Event-reconstructed side splits differ from summary stats on: kills (16 vs 19), deaths (1 vs 10), damage (1452 vs 2100)."
+        }
+      },
+      "weapon_stats": {
+        "status": "limited",
+        "total_weapon_kills": 16,
+        "shots_available": true,
+        "weapons": [
+          {
+            "weapon_id": "m4a1_silencer",
+            "display_name": "M4A1-S",
+            "category": "rifle",
+            "kills": 8,
+            "headshot_kills": 5,
+            "headshot_pct": 62.5,
+            "damage_dealt": 800,
+            "hits": 8,
+            "shots": 8,
+            "accuracy_proxy_pct": 100
+          },
+          {
+            "weapon_id": "ak47",
+            "display_name": "AK-47",
+            "category": "rifle",
+            "kills": 5,
+            "headshot_kills": 4,
+            "headshot_pct": 80,
+            "damage_dealt": 500,
+            "hits": 5,
+            "shots": 5,
+            "accuracy_proxy_pct": 100
+          },
+          {
+            "weapon_id": "usp_silencer",
+            "display_name": "USP-S",
+            "category": "pistol",
+            "kills": 3,
+            "headshot_kills": 3,
+            "headshot_pct": 100,
+            "damage_dealt": 100,
+            "hits": 1,
+            "shots": 1,
+            "accuracy_proxy_pct": 100
+          },
+          {
+            "weapon_id": "hegrenade",
+            "display_name": "HE Grenade",
+            "category": "utility",
+            "kills": 0,
+            "headshot_kills": 0,
+            "headshot_pct": null,
+            "damage_dealt": 52,
+            "hits": null,
+            "shots": null,
+            "accuracy_proxy_pct": null
+          }
+        ],
+        "limitation": "Event-reconstructed weapon kills (16) differ from summary stats kills (19)."
+      }
+    },
+    {
+      "player_id": "steam:102",
+      "display_name": "Alpha2",
+      "team_id": "team:initial-ct",
+      "stats": {
+        "rounds_played": 28,
+        "kills": 12,
+        "deaths": 14,
+        "assists": 5,
+        "headshot_kills": 5,
+        "damage_dealt": 1450,
+        "adr": 51.8,
+        "kast_pct": 68,
+        "opening_kills": 4,
+        "opening_deaths": 13,
+        "trade_kills": 1,
+        "untraded_deaths": 15,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 0,
+          "flashbang": 0,
+          "smokegrenade": 0,
+          "hegrenade": 0,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 0,
+          "wins": 0,
+          "win_pct": null,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 1,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 1
+        },
+        "early_deaths_under_20s": 3,
+        "early_death_pct": 20,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 13,
+          "rounds_won": 9,
+          "kills": 2,
+          "deaths": 5,
+          "assists": 0,
+          "headshot_kills": 1,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0.4,
+          "kast_pct": 69.2,
+          "opening_kills": 0,
+          "opening_deaths": 4,
+          "trade_kills": 0,
+          "untraded_deaths": 5,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "limited",
+          "limitation": "Event-reconstructed side splits differ from summary stats on: kills (2 vs 12), deaths (15 vs 14), damage (0 vs 1450)."
+        },
+        "T": {
+          "rounds_played": 15,
+          "rounds_won": 6,
+          "kills": 0,
+          "deaths": 10,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0,
+          "kast_pct": 33.3,
+          "opening_kills": 0,
+          "opening_deaths": 9,
+          "trade_kills": 0,
+          "untraded_deaths": 10,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "limited",
+          "limitation": "Event-reconstructed side splits differ from summary stats on: kills (2 vs 12), deaths (15 vs 14), damage (0 vs 1450)."
+        }
+      },
+      "weapon_stats": {
+        "status": "limited",
+        "total_weapon_kills": 2,
+        "shots_available": true,
+        "weapons": [
+          {
+            "weapon_id": "usp_silencer",
+            "display_name": "USP-S",
+            "category": "pistol",
+            "kills": 2,
+            "headshot_kills": 1,
+            "headshot_pct": 50,
+            "damage_dealt": 0,
+            "hits": 0,
+            "shots": 0,
+            "accuracy_proxy_pct": null
+          }
+        ],
+        "limitation": "Event-reconstructed weapon kills (2) differ from summary stats kills (12)."
+      }
+    },
+    {
+      "player_id": "steam:103",
+      "display_name": "Alpha3",
+      "team_id": "team:initial-ct",
+      "stats": {
+        "rounds_played": null,
+        "kills": null,
+        "deaths": null,
+        "assists": null,
+        "headshot_kills": null,
+        "damage_dealt": null,
+        "adr": null,
+        "kast_pct": null,
+        "opening_kills": null,
+        "opening_deaths": 0,
+        "trade_kills": null,
+        "untraded_deaths": 1,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 0,
+          "flashbang": 0,
+          "smokegrenade": 0,
+          "hegrenade": 0,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 0,
+          "wins": 0,
+          "win_pct": null,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 0,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 0
+        },
+        "early_deaths_under_20s": 1,
+        "early_death_pct": 100,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 13,
+          "rounds_won": 9,
+          "kills": 0,
+          "deaths": 1,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0,
+          "kast_pct": 92.3,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 1,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        },
+        "T": {
+          "rounds_played": 15,
+          "rounds_won": 6,
+          "kills": 0,
+          "deaths": 0,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": null,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        }
+      },
+      "weapon_stats": {
+        "status": "available",
+        "total_weapon_kills": 0,
+        "shots_available": true,
+        "weapons": [],
+        "limitation": null
+      }
+    },
+    {
+      "player_id": "steam:104",
+      "display_name": "Alpha4",
+      "team_id": "team:initial-ct",
+      "stats": {
+        "rounds_played": null,
+        "kills": null,
+        "deaths": null,
+        "assists": null,
+        "headshot_kills": null,
+        "damage_dealt": null,
+        "adr": null,
+        "kast_pct": null,
+        "opening_kills": null,
+        "opening_deaths": 0,
+        "trade_kills": null,
+        "untraded_deaths": 1,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 0,
+          "flashbang": 0,
+          "smokegrenade": 0,
+          "hegrenade": 0,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 0,
+          "wins": 0,
+          "win_pct": null,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 0,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 0
+        },
+        "early_deaths_under_20s": 1,
+        "early_death_pct": 100,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 13,
+          "rounds_won": 9,
+          "kills": 0,
+          "deaths": 1,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0,
+          "kast_pct": 92.3,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 1,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        },
+        "T": {
+          "rounds_played": 15,
+          "rounds_won": 6,
+          "kills": 0,
+          "deaths": 0,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": null,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        }
+      },
+      "weapon_stats": {
+        "status": "available",
+        "total_weapon_kills": 0,
+        "shots_available": true,
+        "weapons": [],
+        "limitation": null
+      }
+    },
+    {
+      "player_id": "steam:105",
+      "display_name": "Alpha5",
+      "team_id": "team:initial-ct",
+      "stats": {
+        "rounds_played": null,
+        "kills": null,
+        "deaths": null,
+        "assists": null,
+        "headshot_kills": null,
+        "damage_dealt": null,
+        "adr": null,
+        "kast_pct": null,
+        "opening_kills": null,
+        "opening_deaths": 0,
+        "trade_kills": null,
+        "untraded_deaths": 1,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 0,
+          "flashbang": 0,
+          "smokegrenade": 0,
+          "hegrenade": 0,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 0,
+          "wins": 0,
+          "win_pct": null,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 0,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 0
+        },
+        "early_deaths_under_20s": 0,
+        "early_death_pct": 0,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 13,
+          "rounds_won": 9,
+          "kills": 0,
+          "deaths": 1,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0,
+          "kast_pct": 92.3,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 1,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        },
+        "T": {
+          "rounds_played": 15,
+          "rounds_won": 6,
+          "kills": 0,
+          "deaths": 0,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": null,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        }
+      },
+      "weapon_stats": {
+        "status": "available",
+        "total_weapon_kills": 0,
+        "shots_available": true,
+        "weapons": [],
+        "limitation": null
+      }
+    },
+    {
+      "player_id": "steam:201",
+      "display_name": "Bravo1",
+      "team_id": "team:initial-t",
+      "stats": {
+        "rounds_played": 28,
+        "kills": 8,
+        "deaths": 18,
+        "assists": 3,
+        "headshot_kills": 3,
+        "damage_dealt": 1200,
+        "adr": 42.9,
+        "kast_pct": 60,
+        "opening_kills": 2,
+        "opening_deaths": 14,
+        "trade_kills": 1,
+        "untraded_deaths": 14,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 0,
+          "flashbang": 0,
+          "smokegrenade": 0,
+          "hegrenade": 0,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 0,
+          "wins": 0,
+          "win_pct": null,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 0,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 0
+        },
+        "early_deaths_under_20s": 1,
+        "early_death_pct": 7.1,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 15,
+          "rounds_won": 9,
+          "kills": 0,
+          "deaths": 5,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0,
+          "kast_pct": 66.7,
+          "opening_kills": 0,
+          "opening_deaths": 5,
+          "trade_kills": 0,
+          "untraded_deaths": 5,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "limited",
+          "limitation": "Event-reconstructed side splits differ from summary stats on: kills (0 vs 8), deaths (14 vs 18), damage (0 vs 1200)."
+        },
+        "T": {
+          "rounds_played": 13,
+          "rounds_won": 4,
+          "kills": 0,
+          "deaths": 9,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0,
+          "kast_pct": 30.8,
+          "opening_kills": 0,
+          "opening_deaths": 9,
+          "trade_kills": 0,
+          "untraded_deaths": 9,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "limited",
+          "limitation": "Event-reconstructed side splits differ from summary stats on: kills (0 vs 8), deaths (14 vs 18), damage (0 vs 1200)."
+        }
+      },
+      "weapon_stats": {
+        "status": "limited",
+        "total_weapon_kills": 0,
+        "shots_available": true,
+        "weapons": [],
+        "limitation": "Event-reconstructed weapon kills (0) differ from summary stats kills (8)."
+      }
+    },
+    {
+      "player_id": "steam:202",
+      "display_name": "Bravo2",
+      "team_id": "team:initial-t",
+      "stats": {
+        "rounds_played": 28,
+        "kills": 16,
+        "deaths": 15,
+        "assists": 4,
+        "headshot_kills": 7,
+        "damage_dealt": 1880,
+        "adr": 67.1,
+        "kast_pct": 71,
+        "opening_kills": 7,
+        "opening_deaths": 0,
+        "trade_kills": 3,
+        "untraded_deaths": 1,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 2,
+          "flashbang": 1,
+          "smokegrenade": 0,
+          "hegrenade": 1,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 0,
+          "wins": 0,
+          "win_pct": null,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 2,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 2
+        },
+        "early_deaths_under_20s": 0,
+        "early_death_pct": 0,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "radar_hotspots": {
+          "utility": [
+            {
+              "radar_x": 568,
+              "radar_y": 403.6,
+              "count": 1,
+              "area_callout": "Mid",
+              "side": "T",
+              "utility_type": "flashbang"
+            },
+            {
+              "radar_x": 568,
+              "radar_y": 403.6,
+              "count": 1,
+              "area_callout": "Mid",
+              "side": "T",
+              "utility_type": "hegrenade"
+            }
+          ]
+        },
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 15,
+          "rounds_won": 9,
+          "kills": 11,
+          "deaths": 0,
+          "assists": 0,
+          "headshot_kills": 4,
+          "damage_dealt": 900,
+          "adr": 60,
+          "kd_ratio": null,
+          "kast_pct": 100,
+          "opening_kills": 10,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "limited",
+          "limitation": "Event-reconstructed side splits differ from summary stats on: kills (17 vs 16), deaths (1 vs 15), damage (1300 vs 1880)."
+        },
+        "T": {
+          "rounds_played": 13,
+          "rounds_won": 4,
+          "kills": 6,
+          "deaths": 1,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 400,
+          "adr": 30.8,
+          "kd_ratio": 6,
+          "kast_pct": 100,
+          "opening_kills": 4,
+          "opening_deaths": 0,
+          "trade_kills": 1,
+          "untraded_deaths": 1,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "limited",
+          "limitation": "Event-reconstructed side splits differ from summary stats on: kills (17 vs 16), deaths (1 vs 15), damage (1300 vs 1880)."
+        }
+      },
+      "weapon_stats": {
+        "status": "limited",
+        "total_weapon_kills": 17,
+        "shots_available": true,
+        "weapons": [
+          {
+            "weapon_id": "m4a1_silencer",
+            "display_name": "M4A1-S",
+            "category": "rifle",
+            "kills": 9,
+            "headshot_kills": 3,
+            "headshot_pct": 33.3,
+            "damage_dealt": 900,
+            "hits": 9,
+            "shots": 9,
+            "accuracy_proxy_pct": 100
+          },
+          {
+            "weapon_id": "ak47",
+            "display_name": "AK-47",
+            "category": "rifle",
+            "kills": 4,
+            "headshot_kills": 0,
+            "headshot_pct": 0,
+            "damage_dealt": 400,
+            "hits": 4,
+            "shots": 4,
+            "accuracy_proxy_pct": 100
+          },
+          {
+            "weapon_id": "glock",
+            "display_name": "Glock-18",
+            "category": "pistol",
+            "kills": 2,
+            "headshot_kills": 0,
+            "headshot_pct": 0,
+            "damage_dealt": 0,
+            "hits": 0,
+            "shots": 0,
+            "accuracy_proxy_pct": null
+          },
+          {
+            "weapon_id": "usp_silencer",
+            "display_name": "USP-S",
+            "category": "pistol",
+            "kills": 2,
+            "headshot_kills": 1,
+            "headshot_pct": 50,
+            "damage_dealt": 0,
+            "hits": 0,
+            "shots": 0,
+            "accuracy_proxy_pct": null
+          }
+        ],
+        "limitation": "Event-reconstructed weapon kills (17) differ from summary stats kills (16)."
+      }
+    },
+    {
+      "player_id": "steam:203",
+      "display_name": "Bravo3",
+      "team_id": "team:initial-t",
+      "stats": {
+        "rounds_played": null,
+        "kills": null,
+        "deaths": null,
+        "assists": null,
+        "headshot_kills": null,
+        "damage_dealt": null,
+        "adr": null,
+        "kast_pct": null,
+        "opening_kills": null,
+        "opening_deaths": 0,
+        "trade_kills": null,
+        "untraded_deaths": 1,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 0,
+          "flashbang": 0,
+          "smokegrenade": 0,
+          "hegrenade": 0,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 1,
+          "wins": 0,
+          "win_pct": 0,
+          "1v1": {
+            "attempts": 1,
+            "wins": 0,
+            "win_pct": 0
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 1,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 1
+        },
+        "early_deaths_under_20s": 0,
+        "early_death_pct": 0,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 15,
+          "rounds_won": 9,
+          "kills": 0,
+          "deaths": 0,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": null,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        },
+        "T": {
+          "rounds_played": 13,
+          "rounds_won": 4,
+          "kills": 2,
+          "deaths": 1,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 2,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 1,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        }
+      },
+      "weapon_stats": {
+        "status": "available",
+        "total_weapon_kills": 2,
+        "shots_available": true,
+        "weapons": [
+          {
+            "weapon_id": "glock",
+            "display_name": "Glock-18",
+            "category": "pistol",
+            "kills": 2,
+            "headshot_kills": 0,
+            "headshot_pct": 0,
+            "damage_dealt": 0,
+            "hits": 0,
+            "shots": 0,
+            "accuracy_proxy_pct": null
+          }
+        ],
+        "limitation": null
+      }
+    },
+    {
+      "player_id": "steam:204",
+      "display_name": "Bravo4",
+      "team_id": "team:initial-t",
+      "stats": {
+        "rounds_played": null,
+        "kills": null,
+        "deaths": null,
+        "assists": null,
+        "headshot_kills": null,
+        "damage_dealt": null,
+        "adr": null,
+        "kast_pct": null,
+        "opening_kills": null,
+        "opening_deaths": 0,
+        "trade_kills": null,
+        "untraded_deaths": 0,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 0,
+          "flashbang": 0,
+          "smokegrenade": 0,
+          "hegrenade": 0,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 0,
+          "wins": 0,
+          "win_pct": null,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 0,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 0
+        },
+        "early_deaths_under_20s": 1,
+        "early_death_pct": 100,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 15,
+          "rounds_won": 9,
+          "kills": 0,
+          "deaths": 0,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": null,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        },
+        "T": {
+          "rounds_played": 13,
+          "rounds_won": 4,
+          "kills": 0,
+          "deaths": 1,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        }
+      },
+      "weapon_stats": {
+        "status": "available",
+        "total_weapon_kills": 0,
+        "shots_available": true,
+        "weapons": [],
+        "limitation": null
+      }
+    },
+    {
+      "player_id": "steam:205",
+      "display_name": "Bravo5",
+      "team_id": "team:initial-t",
+      "stats": {
+        "rounds_played": null,
+        "kills": null,
+        "deaths": null,
+        "assists": null,
+        "headshot_kills": null,
+        "damage_dealt": null,
+        "adr": null,
+        "kast_pct": null,
+        "opening_kills": null,
+        "opening_deaths": 0,
+        "trade_kills": null,
+        "untraded_deaths": 0,
+        "utility_damage": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0
+      },
+      "utility_summary": {
+        "status": "available",
+        "throws": {
+          "total": 0,
+          "flashbang": 0,
+          "smokegrenade": 0,
+          "hegrenade": 0,
+          "molotov_inc": 0,
+          "decoy": 0
+        },
+        "flash_assists": 0,
+        "effective_blinds": 0,
+        "enemy_blinds": 0,
+        "team_blinds": 0,
+        "self_blinds": 0,
+        "enemy_blind_duration_seconds": 0,
+        "team_blind_duration_seconds": 0,
+        "he_damage": 0,
+        "molotov_damage": 0,
+        "total_utility_damage": 0,
+        "team_utility_damage": 0,
+        "unused_utility_on_death": {
+          "status": "unavailable",
+          "deaths_checked": null,
+          "total_unused_count": null,
+          "total_unused_value": null,
+          "avg_unused_per_death": null,
+          "by_type": {
+            "total": null,
+            "flashbang": null,
+            "smokegrenade": null,
+            "hegrenade": null,
+            "molotov_inc": null,
+            "decoy": null
+          },
+          "limitation": "Death-time inventory snapshots are unavailable."
+        },
+        "deduplication_method": "entity_id",
+        "limitation": null
+      },
+      "tactical_metrics": {
+        "status": "available",
+        "clutches": {
+          "attempts": 0,
+          "wins": 0,
+          "win_pct": null,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "multi_kill_rounds": {
+          "2k": 0,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 0
+        },
+        "early_deaths_under_20s": 1,
+        "early_death_pct": 100,
+        "post_plant_kills": 0,
+        "post_plant_deaths": 0,
+        "limitation": null
+      },
+      "side_splits": {
+        "CT": {
+          "rounds_played": 15,
+          "rounds_won": 9,
+          "kills": 0,
+          "deaths": 0,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": null,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        },
+        "T": {
+          "rounds_played": 13,
+          "rounds_won": 4,
+          "kills": 0,
+          "deaths": 1,
+          "assists": 0,
+          "headshot_kills": 0,
+          "damage_dealt": 0,
+          "adr": 0,
+          "kd_ratio": 0,
+          "kast_pct": 100,
+          "opening_kills": 0,
+          "opening_deaths": 0,
+          "trade_kills": 0,
+          "untraded_deaths": 0,
+          "utility_damage": 0,
+          "clutches_won": 0,
+          "status": "available",
+          "limitation": null
+        }
+      },
+      "weapon_stats": {
+        "status": "available",
+        "total_weapon_kills": 0,
+        "shots_available": true,
+        "weapons": [],
+        "limitation": null
+      }
+    }
+  ],
+  "coaching_metrics": {
+    "schema_version": "1.0.0",
+    "calculator_version": "1.1.0",
+    "player_metrics": [
+      {
+        "player_id": "steam:101",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": 1.9,
+            "numerator": 19,
+            "denominator": 10,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": 10,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "kills_per_round",
+            "value": 0.679,
+            "numerator": 19,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "deaths_per_round",
+            "value": 0.357,
+            "numerator": 10,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "assists_per_round",
+            "value": 0.143,
+            "numerator": 4,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": 52.6,
+            "numerator": 10,
+            "denominator": 19,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": 19,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "damage_per_round",
+            "value": 75,
+            "numerator": 2100,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": 93.8,
+            "numerator": 15,
+            "denominator": 16,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": 16,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": 10,
+            "numerator": 1,
+            "denominator": 10,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": 10,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "round_survival_pct",
+            "value": 64.3,
+            "numerator": 18,
+            "denominator": 28,
+            "unit": "percent",
+            "formula": "(rounds-deaths)/rounds*100",
+            "sample_size": 28,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": "Assumes <=1 death per round."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": 1.9,
+            "numerator": 52,
+            "denominator": 28,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": 100,
+            "numerator": 1,
+            "denominator": 1,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 1,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Small sample (<10); review only."
+          },
+          {
+            "name": "early_death_pct",
+            "value": 10,
+            "numerator": 1,
+            "denominator": 10,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": 10,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": 50,
+            "numerator": 1,
+            "denominator": 2,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 2,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Small sample (<10); review only."
+          },
+          {
+            "name": "ct_adr",
+            "value": 73.2,
+            "numerator": 952,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 33.3,
+            "numerator": 500,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:102",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": 0.857,
+            "numerator": 12,
+            "denominator": 14,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": 14,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "kills_per_round",
+            "value": 0.429,
+            "numerator": 12,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "deaths_per_round",
+            "value": 0.5,
+            "numerator": 14,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "assists_per_round",
+            "value": 0.179,
+            "numerator": 5,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": 41.7,
+            "numerator": 5,
+            "denominator": 12,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": 12,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "damage_per_round",
+            "value": 51.8,
+            "numerator": 1450,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": 23.5,
+            "numerator": 4,
+            "denominator": 17,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": 17,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": 107.1,
+            "numerator": 15,
+            "denominator": 14,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": 14,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "round_survival_pct",
+            "value": 50,
+            "numerator": 14,
+            "denominator": 28,
+            "unit": "percent",
+            "formula": "(rounds-deaths)/rounds*100",
+            "sample_size": 28,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": "Assumes <=1 death per round."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 28,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "early_death_pct",
+            "value": 21.4,
+            "numerator": 3,
+            "denominator": 14,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": 14,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:103",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "kills_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "deaths_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "assists_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "damage_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Unreliable round/event timing."
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": null,
+            "numerator": 1,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "early_death_pct",
+            "value": null,
+            "numerator": 1,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:104",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "kills_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "deaths_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "assists_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "damage_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Unreliable round/event timing."
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": null,
+            "numerator": 1,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "early_death_pct",
+            "value": null,
+            "numerator": 1,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:105",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "kills_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "deaths_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "assists_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "damage_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Unreliable round/event timing."
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": null,
+            "numerator": 1,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "early_death_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:201",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": 0.444,
+            "numerator": 8,
+            "denominator": 18,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": 18,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "kills_per_round",
+            "value": 0.286,
+            "numerator": 8,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "deaths_per_round",
+            "value": 0.643,
+            "numerator": 18,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "assists_per_round",
+            "value": 0.107,
+            "numerator": 3,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": 37.5,
+            "numerator": 3,
+            "denominator": 8,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": 8,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": "Small sample (<10); review only."
+          },
+          {
+            "name": "damage_per_round",
+            "value": 42.9,
+            "numerator": 1200,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": 12.5,
+            "numerator": 2,
+            "denominator": 16,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": 16,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": 77.8,
+            "numerator": 14,
+            "denominator": 18,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": 18,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "round_survival_pct",
+            "value": 35.7,
+            "numerator": 10,
+            "denominator": 28,
+            "unit": "percent",
+            "formula": "(rounds-deaths)/rounds*100",
+            "sample_size": 28,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": "Assumes <=1 death per round."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 28,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "early_death_pct",
+            "value": 5.6,
+            "numerator": 1,
+            "denominator": 18,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": 18,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:202",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": 1.067,
+            "numerator": 16,
+            "denominator": 15,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "kills_per_round",
+            "value": 0.571,
+            "numerator": 16,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "deaths_per_round",
+            "value": 0.536,
+            "numerator": 15,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "assists_per_round",
+            "value": 0.143,
+            "numerator": 4,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": 43.8,
+            "numerator": 7,
+            "denominator": 16,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": 16,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "damage_per_round",
+            "value": 67.1,
+            "numerator": 1880,
+            "denominator": 28,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": 100,
+            "numerator": 7,
+            "denominator": 7,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": 7,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": "Small opening-duel sample."
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": 6.7,
+            "numerator": 1,
+            "denominator": 15,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "round_survival_pct",
+            "value": 46.4,
+            "numerator": 13,
+            "denominator": 28,
+            "unit": "percent",
+            "formula": "(rounds-deaths)/rounds*100",
+            "sample_size": 28,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": "Assumes <=1 death per round."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 28,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": 28,
+            "status": "available",
+            "confidence": "high",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "early_death_pct",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 60,
+            "numerator": 900,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 30.8,
+            "numerator": 400,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:203",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "kills_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "deaths_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "assists_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "damage_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Unreliable round/event timing."
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": null,
+            "numerator": 1,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 1,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 1,
+            "status": "limited",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Small sample (<10); review only."
+          },
+          {
+            "name": "early_death_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:204",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "kills_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "deaths_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "assists_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "damage_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Unreliable round/event timing."
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "early_death_pct",
+            "value": null,
+            "numerator": 1,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      },
+      {
+        "player_id": "steam:205",
+        "metrics": [
+          {
+            "name": "kd_ratio",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "ratio",
+            "formula": "kills/deaths",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "kills_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "kills/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "deaths_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "deaths/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "assists_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "assists/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "headshot_kill_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "hs/kills*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "damage_per_round",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "per_round",
+            "formula": "dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "opening_duel_win_pct",
+            "value": null,
+            "numerator": null,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "ok/(ok+od)*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Unreliable round/event timing."
+          },
+          {
+            "name": "untraded_death_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "untraded/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "utility_damage_per_round",
+            "value": null,
+            "numerator": 0,
+            "denominator": null,
+            "unit": "damage_per_round",
+            "formula": "util_dmg/rounds",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "match_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "clutch_win_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "clutch_wins/attempts*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "early_death_pct",
+            "value": null,
+            "numerator": 1,
+            "denominator": null,
+            "unit": "percent",
+            "formula": "early_deaths/deaths*100",
+            "sample_size": null,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "friendly_blind_pct",
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "unit": "percent",
+            "formula": "(team+self)/blinds*100",
+            "sample_size": 0,
+            "status": "unavailable",
+            "confidence": "low",
+            "evidence_scope": "tactical_aggregate",
+            "eligible_for_coaching": false,
+            "limitation": "Missing value or zero denominator."
+          },
+          {
+            "name": "ct_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 15,
+            "unit": "per_round",
+            "formula": "ct_dmg/ct_rounds",
+            "sample_size": 15,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          },
+          {
+            "name": "t_adr",
+            "value": 0,
+            "numerator": 0,
+            "denominator": 13,
+            "unit": "per_round",
+            "formula": "t_dmg/t_rounds",
+            "sample_size": 13,
+            "status": "available",
+            "confidence": "moderate",
+            "evidence_scope": "side_split",
+            "eligible_for_coaching": true,
+            "limitation": null
+          }
+        ]
+      }
+    ]
+  },
+  "tactical_metrics": {
+    "status": "available",
+    "by_team": [
+      {
+        "team_id": "team:initial-ct",
+        "clutches": {
+          "attempts": 1,
+          "wins": 1,
+          "win_pct": 100,
+          "1v1": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v2": {
+            "attempts": 1,
+            "wins": 1,
+            "win_pct": 100
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "man_advantage": {
+          "opportunities_5v4": 14,
+          "wins_5v4": 14,
+          "win_pct_5v4": 100,
+          "opportunities_4v3": 0,
+          "wins_4v3": 0,
+          "win_pct_4v3": null,
+          "total_opportunities": 14,
+          "total_wins": 14,
+          "win_pct": 100
+        },
+        "man_disadvantage": {
+          "situations_4v5": 14,
+          "wins_4v5": 1,
+          "win_pct_4v5": 7.1,
+          "total_situations": 14,
+          "total_wins": 1,
+          "win_pct": 7.1
+        },
+        "multi_kill_rounds": {
+          "2k": 1,
+          "3k": 1,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 2
+        },
+        "early_deaths_under_20s": 6,
+        "post_plant": {
+          "t_plants": 5,
+          "t_post_plant_wins": 2,
+          "t_post_plant_win_pct": 40,
+          "ct_retake_attempts": 4,
+          "ct_retake_wins": 3,
+          "ct_retake_win_pct": 75
+        }
+      },
+      {
+        "team_id": "team:initial-t",
+        "clutches": {
+          "attempts": 1,
+          "wins": 0,
+          "win_pct": 0,
+          "1v1": {
+            "attempts": 1,
+            "wins": 0,
+            "win_pct": 0
+          },
+          "1v2": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          },
+          "1v3_plus": {
+            "attempts": 0,
+            "wins": 0,
+            "win_pct": null
+          }
+        },
+        "man_advantage": {
+          "opportunities_5v4": 14,
+          "wins_5v4": 13,
+          "win_pct_5v4": 92.9,
+          "opportunities_4v3": 0,
+          "wins_4v3": 0,
+          "win_pct_4v3": null,
+          "total_opportunities": 14,
+          "total_wins": 13,
+          "win_pct": 92.9
+        },
+        "man_disadvantage": {
+          "situations_4v5": 14,
+          "wins_4v5": 0,
+          "win_pct_4v5": 0,
+          "total_situations": 14,
+          "total_wins": 0,
+          "win_pct": 0
+        },
+        "multi_kill_rounds": {
+          "2k": 3,
+          "3k": 0,
+          "4k": 0,
+          "5k": 0,
+          "total_multi_kill_rounds": 3
+        },
+        "early_deaths_under_20s": 3,
+        "post_plant": {
+          "t_plants": 4,
+          "t_post_plant_wins": 1,
+          "t_post_plant_win_pct": 25,
+          "ct_retake_attempts": 5,
+          "ct_retake_wins": 3,
+          "ct_retake_win_pct": 60
+        }
+      }
+    ],
+    "turning_points": [
+      {
+        "round_id": "round:2",
+        "round_number": 2,
+        "winner_team_id": "team:initial-ct",
+        "winner_side": "CT",
+        "reason": "1v2 clutch won; Half 1 pistol round",
+        "tags": [
+          "clutch_1v2",
+          "pistol_round"
+        ],
+        "swing_score": 3.5,
+        "key_event_ids": [
+          "r2:e4"
+        ]
+      },
+      {
+        "round_id": "round:3",
+        "round_number": 3,
+        "winner_team_id": "team:initial-ct",
+        "winner_side": "CT",
+        "reason": "Eco win vs full buy",
+        "tags": [
+          "eco_win"
+        ],
+        "swing_score": 3.5,
+        "key_event_ids": [
+          "r3:e3",
+          "r3:e5"
+        ]
+      },
+      {
+        "round_id": "round:4",
+        "round_number": 4,
+        "winner_team_id": "team:initial-ct",
+        "winner_side": "CT",
+        "reason": "Force-buy win vs full buy; Converted bonus round",
+        "tags": [
+          "force_win",
+          "bonus_round_win"
+        ],
+        "swing_score": 4,
+        "key_event_ids": [
+          "r4:e2"
+        ]
+      },
+      {
+        "round_id": "round:15",
+        "round_number": 15,
+        "winner_team_id": "team:initial-t",
+        "winner_side": "CT",
+        "reason": "Eco win vs full buy",
+        "tags": [
+          "eco_win"
+        ],
+        "swing_score": 3.5,
+        "key_event_ids": [
+          "r15:e2",
+          "r15:e4",
+          "r15:e5"
+        ]
+      },
+      {
+        "round_id": "round:26",
+        "round_number": 26,
+        "winner_team_id": "team:initial-ct",
+        "winner_side": "T",
+        "reason": "Ended 5-round win streak; Overtime round",
+        "tags": [
+          "streak_breaker",
+          "overtime"
+        ],
+        "swing_score": 3,
+        "key_event_ids": [
+          "r26:e2"
+        ]
+      }
+    ],
+    "limitation": null
+  },
+  "economy_breakdown": {
+    "status": "complete",
+    "by_team": [
+      {
+        "team_id": "team:initial-ct",
+        "categories": {
+          "pistol": {
+            "rounds": 3,
+            "wins": 3,
+            "win_pct": 100,
+            "avg_equipment_value": 4000
+          },
+          "eco": {
+            "rounds": 1,
+            "wins": 1,
+            "win_pct": 100,
+            "avg_equipment_value": 3100
+          },
+          "force": {
+            "rounds": 1,
+            "wins": 1,
+            "win_pct": 100,
+            "avg_equipment_value": 11500
+          },
+          "half_buy": {
+            "rounds": 0,
+            "wins": 0,
+            "win_pct": null,
+            "avg_equipment_value": null
+          },
+          "full_buy": {
+            "rounds": 23,
+            "wins": 10,
+            "win_pct": 43.5,
+            "avg_equipment_value": 23674
+          }
+        },
+        "eco_wins": 1,
+        "anti_eco_losses": 1,
+        "bonus_round_attempts": 1,
+        "bonus_round_wins": 1
+      },
+      {
+        "team_id": "team:initial-t",
+        "categories": {
+          "pistol": {
+            "rounds": 3,
+            "wins": 0,
+            "win_pct": 0,
+            "avg_equipment_value": 4000
+          },
+          "eco": {
+            "rounds": 1,
+            "wins": 1,
+            "win_pct": 100,
+            "avg_equipment_value": 3100
+          },
+          "force": {
+            "rounds": 0,
+            "wins": 0,
+            "win_pct": null,
+            "avg_equipment_value": null
+          },
+          "half_buy": {
+            "rounds": 0,
+            "wins": 0,
+            "win_pct": null,
+            "avg_equipment_value": null
+          },
+          "full_buy": {
+            "rounds": 24,
+            "wins": 12,
+            "win_pct": 50,
+            "avg_equipment_value": 23688
+          }
+        },
+        "eco_wins": 1,
+        "anti_eco_losses": 1,
+        "bonus_round_attempts": 0,
+        "bonus_round_wins": 0
+      }
+    ],
+    "key_economy_rounds": [
+      {
+        "round_id": "round:3",
+        "round_number": 3,
+        "tag": "eco_win",
+        "team_id": "team:initial-ct",
+        "winner_team_id": "team:initial-ct",
+        "team_equipment_values": {
+          "team:initial-ct": 3100,
+          "team:initial-t": 22500
+        }
+      },
+      {
+        "round_id": "round:3",
+        "round_number": 3,
+        "tag": "anti_eco_loss",
+        "team_id": "team:initial-t",
+        "winner_team_id": "team:initial-ct",
+        "team_equipment_values": {
+          "team:initial-ct": 3100,
+          "team:initial-t": 22500
+        }
+      },
+      {
+        "round_id": "round:4",
+        "round_number": 4,
+        "tag": "force_win",
+        "team_id": "team:initial-ct",
+        "winner_team_id": "team:initial-ct",
+        "team_equipment_values": {
+          "team:initial-ct": 11500,
+          "team:initial-t": 23000
+        }
+      },
+      {
+        "round_id": "round:4",
+        "round_number": 4,
+        "tag": "bonus_round",
+        "team_id": "team:initial-ct",
+        "winner_team_id": "team:initial-ct",
+        "team_equipment_values": {
+          "team:initial-ct": 11500,
+          "team:initial-t": 23000
+        }
+      },
+      {
+        "round_id": "round:15",
+        "round_number": 15,
+        "tag": "eco_win",
+        "team_id": "team:initial-t",
+        "winner_team_id": "team:initial-t",
+        "team_equipment_values": {
+          "team:initial-ct": 22500,
+          "team:initial-t": 3100
+        }
+      },
+      {
+        "round_id": "round:15",
+        "round_number": 15,
+        "tag": "anti_eco_loss",
+        "team_id": "team:initial-ct",
+        "winner_team_id": "team:initial-t",
+        "team_equipment_values": {
+          "team:initial-ct": 22500,
+          "team:initial-t": 3100
+        }
+      }
+    ],
+    "limitation": null
+  },
+  "summary": {
+    "rounds_played": 29,
+    "rounds_won_by_team": {
+      "team:initial-ct": 15,
+      "team:initial-t": 13
+    },
+    "event_counts": {
+      "kills": 37,
+      "damage_records": 28,
+      "shots": 27,
+      "grenade_throws": 6,
+      "bomb_plants": 9,
+      "bomb_defuses": 3
+    },
+    "utility_summary": {
+      "status": "available",
+      "total_throws": {
+        "total": 6,
+        "flashbang": 3,
+        "smokegrenade": 1,
+        "hegrenade": 2,
+        "molotov_inc": 0,
+        "decoy": 0
+      },
+      "by_team": [
+        {
+          "team_id": "team:initial-ct",
+          "throws": {
+            "total": 4,
+            "flashbang": 2,
+            "smokegrenade": 1,
+            "hegrenade": 1,
+            "molotov_inc": 0,
+            "decoy": 0
+          },
+          "flash_assists": 0,
+          "effective_blinds": 1,
+          "enemy_blinds": 1,
+          "team_blinds": 1,
+          "he_damage": 52,
+          "molotov_damage": 0,
+          "total_utility_damage": 52,
+          "total_unused_on_death": null
+        },
+        {
+          "team_id": "team:initial-t",
+          "throws": {
+            "total": 2,
+            "flashbang": 1,
+            "smokegrenade": 0,
+            "hegrenade": 1,
+            "molotov_inc": 0,
+            "decoy": 0
+          },
+          "flash_assists": 0,
+          "effective_blinds": 0,
+          "enemy_blinds": 0,
+          "team_blinds": 0,
+          "he_damage": 0,
+          "molotov_damage": 0,
+          "total_utility_damage": 0,
+          "total_unused_on_death": null
+        }
+      ],
+      "deduplication_method": "entity_id",
+      "limitation": null
+    },
+    "team_metrics": [
+      {
+        "team_id": "team:initial-ct",
+        "opening_rounds_won": 14,
+        "pistol_rounds_won": 2,
+        "post_plant_rounds_won": 2,
+        "economy_coverage": "complete"
+      },
+      {
+        "team_id": "team:initial-t",
+        "opening_rounds_won": 13,
+        "pistol_rounds_won": 0,
+        "post_plant_rounds_won": 1,
+        "economy_coverage": "complete"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "round_id": "round:1",
+      "round_number": 1,
+      "half": null,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 10000,
+      "live_start_tick": 10640,
+      "end_tick": 14160,
+      "duration_seconds": 55,
+      "economy_status": "unavailable",
+      "quality_status": "valid",
+      "key_event_ids": [],
+      "round_summary": "Phase: knife; winner side: CT; recorded events: 0."
+    },
+    {
+      "round_id": "round:2",
+      "round_number": 2,
+      "half": 1,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 20000,
+      "live_start_tick": 20640,
+      "end_tick": 24160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r2:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 13.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "pistol",
+        "team:initial-t": "pistol"
+      },
+      "economy_special_tags": [
+        "pistol_round"
+      ],
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": {
+        "player_id": "steam:101",
+        "team_id": "team:initial-ct",
+        "side": "CT",
+        "situation": "1v2",
+        "won": true
+      },
+      "is_turning_point": true,
+      "turning_point_reason": "1v2 clutch won; Half 1 pistol round",
+      "turning_point_score": 3.5
+    },
+    {
+      "round_id": "round:3",
+      "round_number": 3,
+      "half": 1,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 30000,
+      "live_start_tick": 30640,
+      "end_tick": 34160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r3:e3",
+        "r3:e5"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 5.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "eco",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "economy_special_tags": [
+        "eco_win",
+        "anti_eco_loss"
+      ],
+      "is_turning_point": true,
+      "turning_point_reason": "Eco win vs full buy",
+      "turning_point_score": 3.5
+    },
+    {
+      "round_id": "round:4",
+      "round_number": 4,
+      "half": 1,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 40000,
+      "live_start_tick": 40640,
+      "end_tick": 44160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r4:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "force",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "economy_special_tags": [
+        "force_win",
+        "bonus_round"
+      ],
+      "is_turning_point": true,
+      "turning_point_reason": "Force-buy win vs full buy; Converted bonus round",
+      "turning_point_score": 4
+    },
+    {
+      "round_id": "round:5",
+      "round_number": 5,
+      "half": 1,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "T",
+      "start_tick": 50000,
+      "live_start_tick": 50640,
+      "end_tick": 54160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r5:e1"
+      ],
+      "round_summary": "Phase: regulation; winner side: T; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:6",
+      "round_number": 6,
+      "half": 1,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 60000,
+      "live_start_tick": 60640,
+      "end_tick": 64160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r6:e2",
+        "r6:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:7",
+      "round_number": 7,
+      "half": 1,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "T",
+      "start_tick": 70000,
+      "live_start_tick": 70640,
+      "end_tick": 74160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r7:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: T; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:8",
+      "round_number": 8,
+      "half": 1,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 80000,
+      "live_start_tick": 80640,
+      "end_tick": 84160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r8:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:9",
+      "round_number": 9,
+      "half": 1,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "T",
+      "start_tick": 90000,
+      "live_start_tick": 90640,
+      "end_tick": 94160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r9:e2",
+        "r9:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: T; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:10",
+      "round_number": 10,
+      "half": 1,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 100000,
+      "live_start_tick": 100640,
+      "end_tick": 104160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r10:e2",
+        "r10:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:11",
+      "round_number": 11,
+      "half": 1,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "T",
+      "start_tick": 110000,
+      "live_start_tick": 110640,
+      "end_tick": 114160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r11:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: T; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:12",
+      "round_number": 12,
+      "half": 1,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 120000,
+      "live_start_tick": 120640,
+      "end_tick": 124160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r12:e2",
+        "r12:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:13",
+      "round_number": 13,
+      "half": 1,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 130000,
+      "live_start_tick": 130640,
+      "end_tick": 134160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r13:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:14",
+      "round_number": 14,
+      "half": 2,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "T",
+      "start_tick": 140000,
+      "live_start_tick": 140640,
+      "end_tick": 144160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r14:e1"
+      ],
+      "round_summary": "Phase: regulation; winner side: T; recorded events: 2.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "pistol",
+        "team:initial-t": "pistol"
+      },
+      "economy_special_tags": [
+        "pistol_round"
+      ],
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 3
+    },
+    {
+      "round_id": "round:15",
+      "round_number": 15,
+      "half": 2,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 150000,
+      "live_start_tick": 150640,
+      "end_tick": 154160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r15:e2",
+        "r15:e4",
+        "r15:e5"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 5.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "eco"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "economy_special_tags": [
+        "eco_win",
+        "anti_eco_loss"
+      ],
+      "is_turning_point": true,
+      "turning_point_reason": "Eco win vs full buy",
+      "turning_point_score": 3.5
+    },
+    {
+      "round_id": "round:16",
+      "round_number": 16,
+      "half": 2,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "T",
+      "start_tick": 160000,
+      "live_start_tick": 160640,
+      "end_tick": 164160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r16:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: T; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:17",
+      "round_number": 17,
+      "half": 2,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 170000,
+      "live_start_tick": 170640,
+      "end_tick": 174160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r17:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:18",
+      "round_number": 18,
+      "half": 2,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "T",
+      "start_tick": 180000,
+      "live_start_tick": 180640,
+      "end_tick": 184160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r18:e2",
+        "r18:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: T; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:19",
+      "round_number": 19,
+      "half": 2,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 190000,
+      "live_start_tick": 190640,
+      "end_tick": 194160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r19:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:20",
+      "round_number": 20,
+      "half": 2,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "T",
+      "start_tick": 200000,
+      "live_start_tick": 200640,
+      "end_tick": 204160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r20:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: T; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": null
+    },
+    {
+      "round_id": "round:21",
+      "round_number": 21,
+      "half": 2,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 210000,
+      "live_start_tick": 210640,
+      "end_tick": 214160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r21:e2",
+        "r21:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 1
+    },
+    {
+      "round_id": "round:22",
+      "round_number": 22,
+      "half": 2,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 220000,
+      "live_start_tick": 220640,
+      "end_tick": 224160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r22:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 1
+    },
+    {
+      "round_id": "round:23",
+      "round_number": 23,
+      "half": 2,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 230000,
+      "live_start_tick": 230640,
+      "end_tick": 234160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r23:e2"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 1
+    },
+    {
+      "round_id": "round:24",
+      "round_number": 24,
+      "half": 2,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 240000,
+      "live_start_tick": 240640,
+      "end_tick": 244160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r24:e2",
+        "r24:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 1
+    },
+    {
+      "round_id": "round:25",
+      "round_number": 25,
+      "half": 2,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 250000,
+      "live_start_tick": 250640,
+      "end_tick": 254160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r25:e2",
+        "r25:e4"
+      ],
+      "round_summary": "Phase: regulation; winner side: CT; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 1
+    },
+    {
+      "round_id": "round:26",
+      "round_number": 26,
+      "half": 3,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "T",
+      "start_tick": 260000,
+      "live_start_tick": 260640,
+      "end_tick": 264160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r26:e2"
+      ],
+      "round_summary": "Phase: overtime; winner side: T; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "pistol",
+        "team:initial-t": "pistol"
+      },
+      "economy_special_tags": [
+        "pistol_round"
+      ],
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": true,
+      "turning_point_reason": "Ended 5-round win streak; Overtime round",
+      "turning_point_score": 3
+    },
+    {
+      "round_id": "round:27",
+      "round_number": 27,
+      "half": 3,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "T",
+      "start_tick": 270000,
+      "live_start_tick": 270640,
+      "end_tick": 274160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r27:e2",
+        "r27:e4"
+      ],
+      "round_summary": "Phase: overtime; winner side: T; recorded events: 4.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "T",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 1
+    },
+    {
+      "round_id": "round:28",
+      "round_number": 28,
+      "half": 3,
+      "winner_team_id": "team:initial-t",
+      "winner_side": "CT",
+      "start_tick": 280000,
+      "live_start_tick": 280640,
+      "end_tick": 284160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r28:e2"
+      ],
+      "round_summary": "Phase: overtime; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-t",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 1
+    },
+    {
+      "round_id": "round:29",
+      "round_number": 29,
+      "half": 4,
+      "winner_team_id": "team:initial-ct",
+      "winner_side": "CT",
+      "start_tick": 290000,
+      "live_start_tick": 290640,
+      "end_tick": 294160,
+      "duration_seconds": 55,
+      "economy_status": "complete",
+      "quality_status": "valid",
+      "key_event_ids": [
+        "r29:e2"
+      ],
+      "round_summary": "Phase: overtime; winner side: CT; recorded events: 3.",
+      "economy_tag_by_team": {
+        "team:initial-ct": "full_buy",
+        "team:initial-t": "full_buy"
+      },
+      "first_kill_team_id": "team:initial-ct",
+      "first_kill_side": "CT",
+      "clutch_summary": null,
+      "is_turning_point": false,
+      "turning_point_reason": null,
+      "turning_point_score": 1
+    }
+  ],
+  "key_moments": [
+    {
+      "round_id": "round:2",
+      "event_id": "r2:e4",
+      "tick": 21152,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:3",
+      "event_id": "r3:e3",
+      "tick": 32140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:4",
+      "event_id": "r4:e2",
+      "tick": 42140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:5",
+      "event_id": "r5:e1",
+      "tick": 51240,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:6",
+      "event_id": "r6:e2",
+      "tick": 62140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:7",
+      "event_id": "r7:e2",
+      "tick": 72140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:8",
+      "event_id": "r8:e2",
+      "tick": 82140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:9",
+      "event_id": "r9:e2",
+      "tick": 92140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:10",
+      "event_id": "r10:e2",
+      "tick": 102140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:11",
+      "event_id": "r11:e2",
+      "tick": 112140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:12",
+      "event_id": "r12:e2",
+      "tick": 122140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:13",
+      "event_id": "r13:e2",
+      "tick": 132140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:14",
+      "event_id": "r14:e1",
+      "tick": 141280,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:15",
+      "event_id": "r15:e2",
+      "tick": 152140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:16",
+      "event_id": "r16:e2",
+      "tick": 162140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:17",
+      "event_id": "r17:e2",
+      "tick": 172140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:18",
+      "event_id": "r18:e2",
+      "tick": 182140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:19",
+      "event_id": "r19:e2",
+      "tick": 192140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:20",
+      "event_id": "r20:e2",
+      "tick": 202140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:21",
+      "event_id": "r21:e2",
+      "tick": 212140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:22",
+      "event_id": "r22:e2",
+      "tick": 222140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:23",
+      "event_id": "r23:e2",
+      "tick": 232140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:24",
+      "event_id": "r24:e2",
+      "tick": 242140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:25",
+      "event_id": "r25:e2",
+      "tick": 252140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:26",
+      "event_id": "r26:e2",
+      "tick": 262140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:27",
+      "event_id": "r27:e2",
+      "tick": 272140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:28",
+      "event_id": "r28:e2",
+      "tick": 282140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    },
+    {
+      "round_id": "round:29",
+      "event_id": "r29:e2",
+      "tick": 292140,
+      "category": "first_kill",
+      "importance": "medium",
+      "factual_label": "First recorded kill in round"
+    }
+  ],
+  "coverage": {
+    "player_positions": {
+      "status": "not_requested",
+      "record_count": 0,
+      "reason": "High-frequency spatial snapshots were not requested in fast web mode."
+    },
+    "economy": {
+      "status": "available",
+      "record_count": 56,
+      "reason": null
+    },
+    "shots": {
+      "status": "available",
+      "record_count": 27,
+      "reason": null
+    },
+    "utility_paths": {
+      "status": "available",
+      "record_count": 24,
+      "reason": null
+    },
+    "grenade_throws": {
+      "status": "available",
+      "record_count": 6,
+      "reason": "Unique grenade throws deduplicated via stable projectile entity_id."
+    },
+    "map_callouts": {
+      "status": "available",
+      "record_count": 6,
+      "reason": null
+    },
+    "voice_comms": {
+      "status": "unavailable",
+      "record_count": null,
+      "reason": "Voice communications are not decoded."
+    }
+  },
+  "radar_summary": {
+    "status": "available",
+    "canvas_size": 1024,
+    "grid_size": 32,
+    "mapped_events": 6,
+    "radar_meta": {
+      "map_name": "de_mirage",
+      "canvas_size": 1024,
+      "pos_x": -3230,
+      "pos_y": 1713,
+      "scale": 5,
+      "z_threshold": null
+    },
+    "utility": [
+      {
+        "radar_x": 568,
+        "radar_y": 403.6,
+        "count": 3,
+        "area_callout": "Mid",
+        "side": "CT",
+        "utility_type": "flashbang"
+      },
+      {
+        "radar_x": 568,
+        "radar_y": 403.6,
+        "count": 2,
+        "area_callout": "Mid",
+        "side": "CT",
+        "utility_type": "hegrenade"
+      },
+      {
+        "radar_x": 568,
+        "radar_y": 403.6,
+        "count": 1,
+        "area_callout": "Mid",
+        "side": "CT",
+        "utility_type": "smokegrenade"
+      }
+    ],
+    "limitation": null
+  },
+  "quality": {
+    "status": "valid",
+    "checks": [
+      {
+        "check_id": "round_uniqueness_and_order",
+        "status": "passed",
+        "message": "All 29 rounds are unique and ordered.",
+        "round_id": null
+      },
+      {
+        "check_id": "utility_throw_deduplication",
+        "status": "passed",
+        "message": "Deduplicated 24 grenade trajectory row(s) into 6 unique throw(s) via stable entity_id.",
+        "round_id": null
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 1 boundary status: valid.",
+        "round_id": "round:1"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 1.",
+        "round_id": "round:1"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 2 boundary status: valid.",
+        "round_id": "round:2"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 2.",
+        "round_id": "round:2"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 3 boundary status: valid.",
+        "round_id": "round:3"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 3.",
+        "round_id": "round:3"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 4 boundary status: valid.",
+        "round_id": "round:4"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 4.",
+        "round_id": "round:4"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 5 boundary status: valid.",
+        "round_id": "round:5"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 5.",
+        "round_id": "round:5"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 6 boundary status: valid.",
+        "round_id": "round:6"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 6.",
+        "round_id": "round:6"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 7 boundary status: valid.",
+        "round_id": "round:7"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 7.",
+        "round_id": "round:7"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 8 boundary status: valid.",
+        "round_id": "round:8"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 8.",
+        "round_id": "round:8"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 9 boundary status: valid.",
+        "round_id": "round:9"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 9.",
+        "round_id": "round:9"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 10 boundary status: valid.",
+        "round_id": "round:10"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 10.",
+        "round_id": "round:10"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 11 boundary status: valid.",
+        "round_id": "round:11"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 11.",
+        "round_id": "round:11"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 12 boundary status: valid.",
+        "round_id": "round:12"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 12.",
+        "round_id": "round:12"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 13 boundary status: valid.",
+        "round_id": "round:13"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 13.",
+        "round_id": "round:13"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 14 boundary status: valid.",
+        "round_id": "round:14"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 14.",
+        "round_id": "round:14"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 15 boundary status: valid.",
+        "round_id": "round:15"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 15.",
+        "round_id": "round:15"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 16 boundary status: valid.",
+        "round_id": "round:16"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 16.",
+        "round_id": "round:16"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 17 boundary status: valid.",
+        "round_id": "round:17"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 17.",
+        "round_id": "round:17"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 18 boundary status: valid.",
+        "round_id": "round:18"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 18.",
+        "round_id": "round:18"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 19 boundary status: valid.",
+        "round_id": "round:19"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 19.",
+        "round_id": "round:19"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 20 boundary status: valid.",
+        "round_id": "round:20"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 20.",
+        "round_id": "round:20"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 21 boundary status: valid.",
+        "round_id": "round:21"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 21.",
+        "round_id": "round:21"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 22 boundary status: valid.",
+        "round_id": "round:22"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 22.",
+        "round_id": "round:22"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 23 boundary status: valid.",
+        "round_id": "round:23"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 23.",
+        "round_id": "round:23"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 24 boundary status: valid.",
+        "round_id": "round:24"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 24.",
+        "round_id": "round:24"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 25 boundary status: valid.",
+        "round_id": "round:25"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 25.",
+        "round_id": "round:25"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 26 boundary status: valid.",
+        "round_id": "round:26"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 26.",
+        "round_id": "round:26"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 27 boundary status: valid.",
+        "round_id": "round:27"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 27.",
+        "round_id": "round:27"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 28 boundary status: valid.",
+        "round_id": "round:28"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 28.",
+        "round_id": "round:28"
+      },
+      {
+        "check_id": "round_boundaries",
+        "status": "passed",
+        "message": "Round 29 boundary status: valid.",
+        "round_id": "round:29"
+      },
+      {
+        "check_id": "event_ticks_within_round",
+        "status": "passed",
+        "message": "0 event(s) outside decoded boundaries for round 29.",
+        "round_id": "round:29"
+      },
+      {
+        "check_id": "aggregate_reconciliation",
+        "status": "passed",
+        "message": "Team wins sum (28) matches rounds with winner_side (28) and scoreboard.",
+        "round_id": null
+      },
+      {
+        "check_id": "source_pair_consistency",
+        "status": "passed",
+        "message": "Overview and deep pair bound by match_id=cs2:aaaaaaaaaaaaaaaaaaaaaaaa and source_sha256.",
+        "round_id": null
+      }
+    ],
+    "warnings": []
+  },
+  "focusPlayerId": "steam:101",
+  "callouts": [
+    {
+      "area_callout": "Underpass",
+      "count": 12,
+      "kinds": {
+        "kill": 6,
+        "death": 4,
+        "grenade": 2
+      }
+    },
+    {
+      "area_callout": "Mid",
+      "count": 12,
+      "kinds": {
+        "kill": 5,
+        "death": 4,
+        "grenade": 3
+      }
+    },
+    {
+      "area_callout": "A Site",
+      "count": 9,
+      "kinds": {
+        "plant": 4,
+        "kill": 3,
+        "death": 2
+      }
+    },
+    {
+      "area_callout": "B Apartments",
+      "count": 7,
+      "kinds": {
+        "kill": 4,
+        "death": 3
+      }
+    },
+    {
+      "area_callout": "Connector",
+      "count": 6,
+      "kinds": {
+        "kill": 3,
+        "death": 2,
+        "grenade": 1
+      }
+    },
+    {
+      "area_callout": "Palace",
+      "count": 5,
+      "kinds": {
+        "kill": 3,
+        "death": 2
+      }
+    }
+  ],
+  "aiCoachPreview": {
+    "fa": {
+      "headline": "تحلیل هوشمند مربی برای de_mirage (اضافه‌وقت ۱۵:۱۳)",
+      "badge": "مربی هوشمند CS2",
+      "summary": "عملکرد درخشان در راندهای آغازین و مدیریت عالی اکونومی در نیمهٔ اول، اما افت راندهای تبدیل ۵v۴ در ساید T و هدررفت یوتیلیتی در مواجهه با راش سریع حریف در B.",
+      "strengths": [
+        "نرخ موفقیت ۸۰٪ در تبدیل راندهای فورس‌بای (Force Buy) به پیروزی",
+        "دقت ۴۲٪ هدشات با سلاح‌های اصلی (AK-47 و M4A1-S)",
+        "تأثیرگذاری بالا در ۲ کلاچ ۱v۲ حیاتی در راندهای ۲ و ۲۶"
+      ],
+      "improvements": [
+        "کاهش مرگ‌های زودهنگام زیر ۲۰ ثانیه در منطقهٔ Mid و Underpass",
+        "بهبود زمان‌بندی استفاده از Flashbang قبل از ورود به B Apartments",
+        "حفظ آرایش دفاعی در برتری‌های ۵v۴ در ساید CT"
+      ],
+      "nextMatchGoal": "روی پرتاب فلش کمکی برای هم‌تیمی‌ها در منطقهٔ Mid تمرکز کن و در شرایط ۵v۴ از پیک تهاجمی انفرادی اجتناب کن.",
+      "qa": [
+        {
+          "id": "q1",
+          "question": "چرا بازی به اضافه‌وقت رفت؟",
+          "answer": "پس از برتری در نیمهٔ اول، در راندهای ۱۸ تا ۲۲ تیم حریف با راش‌های هماهنگ به B Site توانست ۵ راند پیاپی بگیرد و اکونومی شما را ریست کند."
+        },
+        {
+          "id": "q2",
+          "question": "بزرگ‌ترین نقطه ضعف من در ساید T چه بود؟",
+          "answer": "۳ مرگ در ۲۰ ثانیهٔ ابتدایی در راهروی Underpass بدون کسب ترید کیل، باعث شد تیم در وضعیت ۴v۵ قرار بگیرد."
+        },
+        {
+          "id": "q3",
+          "question": "کیفیت یوتیلیتی و پرتاب‌ها چطور بود؟",
+          "answer": "استفاده از اسموک‌ها برای A Site خوب بود، اما میانگین زمان کوری دشمن با فلش کمتر از ۱.۵ ثانیه ثبت شد که نشان‌دهندهٔ فلش‌های قابل جاخالی دادن است."
+        },
+        {
+          "id": "q4",
+          "question": "کلیدی‌ترین راند بازی کدام بود؟",
+          "answer": "راند ۲۶ در اضافه‌وقت که با یک کلاچ ۱v۲ پیروز شدید و استریک ۵ راند برد حریف را شکستید."
+        }
+      ]
+    },
+    "en": {
+      "headline": "AI Coach Match Debrief for de_mirage (OT 15:13)",
+      "badge": "AI Match Coach",
+      "summary": "Outstanding opening duel discipline and clutch conversion in overtime, with room to optimize 5v4 conversions on T-side and flashbang depth around Mid.",
+      "strengths": [
+        "80% conversion rate on key force-buy rounds",
+        "Strong 42% headshot ratio across primary rifles (AK-47 & M4A1-S)",
+        "Clutch execution: 2 critical 1v2 round wins in R2 and R26"
+      ],
+      "improvements": [
+        "Reduce sub-20s opening deaths in Underpass and Mid",
+        "Coordinate B Apartments utility executes before dry-peeking",
+        "Hold passive crossfires during 5v4 man-advantage situations on CT side"
+      ],
+      "nextMatchGoal": "Focus on support flash assists for Mid control and avoid solo aggressive peeks when your team holds a man advantage.",
+      "qa": [
+        {
+          "id": "q1",
+          "question": "Why did the match go into overtime?",
+          "answer": "After a solid first half, rounds 18 through 22 slipped away due to synchronized B Site executes that broke your CT economic buffer."
+        },
+        {
+          "id": "q2",
+          "question": "What was my biggest vulnerability on T side?",
+          "answer": "Three early deaths in Underpass within the first 20 seconds without a teammate nearby for a trade-kill."
+        },
+        {
+          "id": "q3",
+          "question": "How effective was utility usage?",
+          "answer": "Smokes on A Site were effective, but enemy blind duration averaged under 1.5s, indicating flashbangs were easily dodged."
+        },
+        {
+          "id": "q4",
+          "question": "What was the pivotal turning point round?",
+          "answer": "Round 26 in overtime: the 1v2 clutch broke the opponent’s 5-round win streak and gave your team match point momentum."
+        }
+      ]
+    }
+  }
+}

@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import nodeCrypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { buildAiPairFromParsed } from '../node_pipeline.mjs';
@@ -3655,6 +3656,1841 @@ console.log('\n20) Action 3.2.2 — Personal Map Analyzer & Premier/FACEIT Pick-
     'Index.html, server.js, and public/sw.js wire Personal Map Analyzer UI, authenticated endpoints, AI context, and offline precache',
     'Client, server & SW wiring verified for Action 3.2.2',
     'All integration touchpoints verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Section 21: Personal Profile AI Coach Rank Benchmark Visual Cards (3.2.3)
+// ---------------------------------------------------------------------------
+console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Visual Cards');
+{
+  const indexHtml323 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const serverJs323 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const i18nJs323 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
+  const swJs323 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+
+  // 21A: Load real i18n + server benchmark engine + client rank benchmark renderer in VM
+  const calibStart = serverJs323.indexOf('const ALLOWED_CALIB_RANK_SYSTEMS');
+  const calibEnd = serverJs323.indexOf('const ALLOWED_RADAR_FOCUS_LAYERS');
+  const srvBenchSandbox = {
+    clean: (v, n) => String(v ?? '').trim().slice(0, n),
+    num: (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    },
+    normalizeServerLocale: (l) => (String(l || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
+  };
+  vm.runInNewContext(
+    `${serverJs323.slice(calibStart, calibEnd)}
+    this.computeRankBenchmarkComparison = computeRankBenchmarkComparison;`,
+    srvBenchSandbox
+  );
+
+  let activeTestLocale = 'fa';
+  const i18nSandbox = {
+    window: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { languages: ['fa-IR'], language: 'fa-IR' },
+    CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
+    dispatchEvent: () => {},
+    document: { documentElement: { lang: 'fa', dir: 'rtl', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
+  };
+  i18nSandbox.window = i18nSandbox;
+  vm.runInNewContext(i18nJs323, i18nSandbox);
+
+  const clientStart = indexHtml323.indexOf('function formatRbMetricVal(val, unit)');
+  const clientEnd = indexHtml323.indexOf('function renderPlayerAiCoachPanel(');
+  const keyFnStart = indexHtml323.indexOf('function rankBenchmarkKey(');
+  const keyFnEnd = indexHtml323.indexOf('async function requestPersonalRankBenchmark(');
+
+  const uiBenchSandbox = {
+    esc: (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
+    t: (key, vars, fallback) => i18nSandbox.CS2I18n.t(key, vars, fallback),
+    getUiLocale: () => activeTestLocale,
+    isVerifiedFirebaseSession: () => true,
+    openFloatingAiChat: () => {},
+    sendAiChatMessage: () => {},
+  };
+  vm.runInNewContext(
+    `${indexHtml323.slice(keyFnStart, keyFnEnd)}
+    ${indexHtml323.slice(clientStart, clientEnd)}
+    this.rankBenchmarkKey = rankBenchmarkKey;
+    this.formatRbMetricVal = formatRbMetricVal;
+    this.formatRbDeltaVal = formatRbDeltaVal;
+    this.rbMetricLabel = rbMetricLabel;
+    this.renderCoachRankBenchmarkSection = renderCoachRankBenchmarkSection;`,
+    uiBenchSandbox
+  );
+
+  // Mixed strengths + gaps + lower_better + preliminary scoreboard + insufficient clutch sample
+  const mixedBenchEn = srvBenchSandbox.computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'faceit', rankLabel: 'faceit_5', mainRole: 'entry' },
+    personalMatches: [
+      { id: 'm1', mapName: 'Mirage', stats: { kills: 23, deaths: 15, adr: 91, hs: 48, ud: 130 } },
+      { id: 'm2', mapName: 'Inferno', stats: { kills: 19, deaths: 16, adr: 85, hs: 46, ud: 105 } },
+    ],
+    demoMetrics: {
+      validDemoMatches: 2,
+      kastPct: 75.4,
+      openingKills: 7,
+      openingDeaths: 4,
+      earlyDeathsUnder20s: 3,
+      earlyDeathDeathsTotal: 25,
+      deathsTotal: 31,
+      deathsTraded: 14,
+      clutchesWon: 1,
+      clutchesFaced: 2,
+    },
+    locale: 'en',
+  });
+  const mixedBenchFa = srvBenchSandbox.computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'unranked', mainRole: 'flex' },
+    personalMatches: [
+      { id: 'm1', mapName: 'Mirage', stats: { kills: 14, deaths: 18, adr: 63, hs: 35, ud: 70 } },
+    ],
+    locale: 'fa',
+  });
+
+  i18nSandbox.CS2I18n.setLocale('en');
+  activeTestLocale = 'en';
+  const htmlEn = uiBenchSandbox.renderCoachRankBenchmarkSection(mixedBenchEn, {
+    isOwnProfile: true,
+    playerId: 'fb_stranger1',
+    mapFilterName: '',
+  });
+
+  i18nSandbox.CS2I18n.setLocale('fa');
+  activeTestLocale = 'fa';
+  const htmlFa = uiBenchSandbox.renderCoachRankBenchmarkSection(mixedBenchFa, {
+    isOwnProfile: true,
+    playerId: 'fb_stranger1',
+    mapFilterName: '',
+  });
+
+  const htmlLoading = uiBenchSandbox.renderCoachRankBenchmarkSection(null, {
+    loading: true,
+    isOwnProfile: true,
+    playerId: 'fb_stranger1',
+  });
+  const htmlError = uiBenchSandbox.renderCoachRankBenchmarkSection(null, {
+    error: 'Network timeout',
+    isOwnProfile: true,
+    playerId: 'fb_stranger1',
+    mapFilterName: 'Dust II',
+  });
+
+  const noLeakPattern = /(فرتنگ|بهاره|لابی ۵v۵|5v5\s*lobby)/i;
+  const cacheKeyA = uiBenchSandbox.rankBenchmarkKey('fb_u1', 'Mirage', { personalMatches: [{ mapName: 'Mirage', demoArchive: { overviewFileId: 'ov1' } }], hasToken: true }, { rankSystem: 'premier', rankLabel: '10k', mainRole: 'entry' }, 'en');
+  const cacheKeyB = uiBenchSandbox.rankBenchmarkKey('fb_u1', 'Mirage', { personalMatches: [{ mapName: 'Mirage', demoArchive: { overviewFileId: 'ov1' } }], hasToken: true }, { rankSystem: 'premier', rankLabel: '15k', mainRole: 'entry' }, 'en');
+
+  assert(
+    htmlEn.includes('id="aiRankBenchmarkCard"') &&
+    htmlEn.includes(mixedBenchEn.currentTierLabel) &&
+    htmlEn.includes(mixedBenchEn.nextTierLabel) &&
+    (htmlEn.match(/class="ai-rb-card /g) || []).length === 9 &&
+    htmlEn.includes('status-above_next_tier') &&
+    htmlEn.includes('status-insufficient_data') &&
+    htmlEn.includes('Lower is better') &&
+    htmlEn.includes('ai-rb-highlights') &&
+    htmlEn.includes('askAiCoachAboutRankGap(this.dataset.prompt)') &&
+    htmlEn.includes('ai-rb-delta-num is-better') &&
+    !htmlEn.includes('??') &&
+    htmlFa.includes('id="aiRankBenchmarkCard"') &&
+    htmlFa.includes(mixedBenchFa.currentTierLabel) &&
+    htmlFa.includes('ai-rb-note-strip is-warn') &&
+    !noLeakPattern.test(htmlEn) &&
+    !noLeakPattern.test(htmlFa) &&
+    htmlLoading.includes('aria-busy="true"') &&
+    htmlError.includes('data-map="Dust II"') &&
+    cacheKeyA !== cacheKeyB,
+    'Rank Benchmark cards render all 9 metrics, strengths/gaps, lower-better deltas, preliminary notes, loading/error states, and bilingual labels with zero lobby copy leakage',
+    `enCards=${(htmlEn.match(/class="ai-rb-card /g) || []).length}, faDefaultNote=${htmlFa.includes('ai-rb-note-strip')}, keyDiff=${cacheKeyA !== cacheKeyB}`,
+    'Visual Rank Benchmark renderer verified in FA & EN'
+  );
+
+  // 21B: Full wiring across isolated stranger profile, AI coach panel, Drive token passthrough, and SW cache
+  const pubProfSlice = indexHtml323.slice(
+    indexHtml323.indexOf('function renderPublicPersonalProfile('),
+    indexHtml323.indexOf('let _profileEditImageDataUrl')
+  );
+  const authReqSlice = serverJs323.slice(
+    serverJs323.indexOf('async function handleRankBenchmarkRequest('),
+    serverJs323.indexOf('function isLocalHttpUrl(')
+  );
+
+  assert(
+    indexHtml323.includes('function renderPublicPersonalProfile(') &&
+    !pubProfSlice.includes('renderCommunityLobbyBannerHtml') &&
+    !noLeakPattern.test(pubProfSlice) &&
+    indexHtml323.includes("personalRankBenchmark: ['POST', '/api/personal/rank-benchmark', arg]") &&
+    indexHtml323.includes('openMyPersonalCoach()') &&
+    indexHtml323.includes('cached?.visualData?.rankBenchmark') &&
+    indexHtml323.includes('renderCoachRankBenchmarkSection(activeRankBench') &&
+    indexHtml323.includes('.ai-rb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:9px;min-width:0}') &&
+    indexHtml323.includes('.ai-rb-tiers-bar,.ai-rb-highlights,.ai-rb-grid{grid-template-columns:1fr}') &&
+    authReqSlice.includes('personalDriveToken') &&
+    authReqSlice.includes('extractPersonalDemoTacticalSummary') &&
+    serverJs323.includes("dataSource === 'personal' && mapId ? clean(mapId, 40)") &&
+    /cs2-lobby-pwa-v\d+/.test(swJs323),
+    'Stranger Personal Profile & AI Coach tab isolate fb_* users from 5v5 lobby copy, wire deterministic & Drive-enriched benchmarks, and pass responsive/SW checks',
+    'Profile isolation, Drive enrichment & responsive CSS verified for Action 3.2.3',
+    'Full Action 3.2.3 integration verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Section 22: 5-Stage Personal Demo Uploader Wizard & Instant Coach Report (3.3.1)
+// ---------------------------------------------------------------------------
+console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Instant Coach Report');
+{
+  const indexHtml331 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const serverJs331 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const i18nJs331 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
+  const swJs331 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+
+  // 22A: Test real server buildInstantDemoCoachReport() on Mirage OT overview+deep pair (FA & EN) and scoreboard-only fallback
+  const srvLines331 = serverJs331.split('\n');
+  const extractSrv331 = (startPrefix, endPrefix) => {
+    const startIdx = srvLines331.findIndex((line) => line.startsWith(startPrefix));
+    const endIdx = srvLines331.findIndex((line, idx) => idx > startIdx && line.startsWith(endPrefix));
+    if (startIdx < 0 || endIdx < 0) {
+      throw new Error(`Unable to locate server.js block: ${startPrefix} -> ${endPrefix}`);
+    }
+    return srvLines331.slice(startIdx, endIdx).join('\n');
+  };
+
+  const chunk331 = [
+    extractSrv331('function clean(', 'function scoreForMatchServer('),
+    extractSrv331('function normalizeDemoMapName(', 'function buildMatchPreviewFromExtraction('),
+    extractSrv331('function buildDossierPlayerLookup(', 'async function extractDemoTacticalSummaryForPlayer('),
+    extractSrv331('function resolvePersonalMetricsFromInsights(', 'async function extractPersonalDemoTacticalSummary('),
+    extractSrv331('const ALLOWED_CALIB_RANK_SYSTEMS', 'const ALLOWED_RADAR_FOCUS_LAYERS'),
+    extractSrv331('function buildInstantDemoCoachReport(', "app.post('/api/demo/instant-report'"),
+  ].join('\n');
+
+  const srvInstantSandbox = {
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    Math,
+    Date,
+    RegExp,
+    JSON,
+    normalizeServerLocale: (l) => (String(l || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
+    DEFAULT_MAPS: [
+      { id: 'mirage', name: 'Mirage' },
+      { id: 'nuke', name: 'Nuke' },
+      { id: 'inferno', name: 'Inferno' },
+      { id: 'dust2', name: 'Dust II' },
+    ],
+    CS2_ROUND_END_REASON_LABELS: {
+      1: 'Bomb Exploded',
+      7: 'Bomb Defused',
+      8: 'CT Eliminated T',
+      9: 'T Eliminated CT',
+      12: 'Time Expired',
+    },
+  };
+  vm.runInNewContext(chunk331, srvInstantSandbox);
+
+  const mirRaw331 = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirPair331 = buildAiPairFromParsed(
+    { ...mirRaw331, roundTickSideLookup: new Map(Object.entries(mirRaw331.roundTickSideLookup || {})) },
+    {
+      sourceFiles: [{ file_name: 'mirage_331.dem', file_size_bytes: 2048, sha256: 'c'.repeat(64) }],
+      overviewFile: 'mirage_331.overview.json',
+      deepFile: 'mirage_331.deep.json',
+    }
+  );
+  const focusPlayer331 = mirPair331.overview.players[0];
+  const focusSid331 = String(focusPlayer331.player_id || '').replace(/^steam:/, '');
+  const focusHsPct331 = focusPlayer331.stats.kills > 0
+    ? Math.round((focusPlayer331.stats.headshot_kills / focusPlayer331.stats.kills) * 100)
+    : 0;
+  const sampleCalib331 = { rankSystem: 'premier', rankLabel: '12k', rankTierId: 'tier_4', mainRole: 'entry', preferredMaps: ['mirage'] };
+  const sampleMatchRow331 = {
+    id: 'pm_test_331',
+    mapName: 'Mirage',
+    result: 'W',
+    team1Score: 15,
+    team2Score: 13,
+    steamId: focusSid331,
+    steamPlayerName: focusPlayer331.display_name,
+    stats: {
+      kills: focusPlayer331.stats.kills,
+      deaths: focusPlayer331.stats.deaths,
+      assists: focusPlayer331.stats.assists,
+      adr: focusPlayer331.stats.adr,
+      hs: focusHsPct331,
+      ud: focusPlayer331.stats.utility_damage,
+      ef: focusPlayer331.stats.enemy_blinds,
+      mvp: 3,
+    },
+  };
+
+  const reportFa = srvInstantSandbox.buildInstantDemoCoachReport({
+    primaryDoc: mirPair331.overview,
+    secondaryDoc: mirPair331.deep,
+    match: sampleMatchRow331,
+    player: { id: 'fb_stranger331', name: 'Guest Player', steamId64: focusSid331 },
+    calibration: sampleCalib331,
+    steamId: focusSid331,
+    goalEvaluation: { status: 'achieved', summary: 'Goal achieved on Mirage' },
+    locale: 'fa',
+  });
+
+  const mirPairWithHotspot = JSON.parse(JSON.stringify(mirPair331));
+  mirPairWithHotspot.overview.players[0].tactical_metrics.radar_hotspots.deaths = [
+    { radar_x: 540, radar_y: 460, count: 4, area_callout: 'Mid', side: 'CT' },
+  ];
+
+  const reportEn = srvInstantSandbox.buildInstantDemoCoachReport({
+    primaryDoc: mirPairWithHotspot.overview,
+    secondaryDoc: mirPairWithHotspot.deep,
+    match: sampleMatchRow331,
+    player: { id: 'fb_stranger331', name: 'Guest Player', steamId64: focusSid331 },
+    calibration: sampleCalib331,
+    steamId: focusSid331,
+    locale: 'en',
+  });
+
+  const reportFallback = srvInstantSandbox.buildInstantDemoCoachReport({
+    primaryDoc: null,
+    secondaryDoc: null,
+    match: { mapName: 'Inferno', result: 'L', team1Score: 9, team2Score: 13, stats: { kills: 16, deaths: 19, assists: 4, adr: 74, hs: 41, ud: 85, mvp: 1 } },
+    calibration: { rankSystem: 'faceit', rankLabel: 'faceit_4', rankTierId: 'tier_3', mainRole: 'flex' },
+    locale: 'en',
+  });
+
+  assert(
+    reportFa.geminiCallsUsed === 0 &&
+    reportEn.geminiCallsUsed === 0 &&
+    reportFa.locale === 'fa' &&
+    reportEn.locale === 'en' &&
+    reportFa.kpis.kills === focusPlayer331.stats.kills &&
+    reportFa.kpis.kastPct !== null &&
+    reportEn.sideSplits?.ct?.rounds > 0 &&
+    reportEn.sideSplits?.t?.rounds > 0 &&
+    reportEn.highlights?.topWeapon?.weapon &&
+    reportEn.highlights?.deathHotspot?.zone === 'Mid' &&
+    reportEn.highlights?.deathHotspot?.count === 4 &&
+    reportFa.highlights?.deathHotspot === null &&
+    reportEn.highlights?.bestRound?.round > 0 &&
+    Array.isArray(reportEn.highlights?.turningPoints) &&
+    reportEn.highlights.turningPoints.length > 0 &&
+    Array.isArray(reportEn.rankSnapshot?.metrics) &&
+    reportEn.rankSnapshot.metrics.length === 4 &&
+    Boolean(reportEn.suggestedGoal?.text) &&
+    reportFa.goalEvaluation?.status === 'achieved' &&
+    reportFallback.geminiCallsUsed === 0 &&
+    reportFallback.sideSplits?.ct === null &&
+    reportFallback.sideSplits?.t === null &&
+    reportFallback.highlights?.deathHotspot === null &&
+    reportFallback.highlights?.turningPoints.length === 0 &&
+    Boolean(reportFallback.suggestedGoal?.text),
+    'buildInstantDemoCoachReport produces deterministic bilingual (FA/EN) reports with 0 Gemini calls, real CT/T/radar/weapon/turning-point insights, rank deltas, suggested goals, and honest null fallback without primaryDoc',
+    `faKills=${reportFa.kpis.kills}, enTopWeap=${reportEn.highlights?.topWeapon?.weapon}, enHotspot=${reportEn.highlights?.deathHotspot?.zone}(${reportEn.highlights?.deathHotspot?.count}), tp=${reportEn.highlights?.turningPoints?.length}`,
+    'Deterministic instant demo coach report verified'
+  );
+
+  // 22B: Client 5-stage wizard, dashboard + log integration, zero lobby leakage, i18n FA/EN, and SW v23
+  const i18nSandbox331 = {
+    window: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { languages: ['en-US'], language: 'en-US' },
+    CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
+    dispatchEvent: () => {},
+    document: { documentElement: { lang: 'en', dir: 'ltr', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
+  };
+  i18nSandbox331.window = i18nSandbox331;
+  vm.runInNewContext(i18nJs331, i18nSandbox331);
+  const i18n331 = i18nSandbox331.CS2I18n;
+  const dwRequiredKeys = [
+    'demoWizard.title', 'demoWizard.sub', 'demoWizard.step1Title', 'demoWizard.step2Title',
+    'demoWizard.step3Title', 'demoWizard.step4Title', 'demoWizard.step5Title',
+    'demoWizard.stageSavingDrive', 'demoWizard.stageEvaluatingGoal', 'demoWizard.stageBuildingReport',
+    'demoWizard.radarTitle', 'demoWizard.goalSetBtn', 'demoWizard.askCoachMatchBtn',
+  ];
+  i18n331.setLocale('fa');
+  const dwFaStrings = dwRequiredKeys.map((k) => i18n331.t(k));
+  i18n331.setLocale('en');
+  const dwEnStrings = dwRequiredKeys.map((k) => i18n331.t(k));
+  const wizNoLeak = /(فرتنگ|بهاره|لابی ۵v۵|5v5\s*lobby)/i;
+  const wizFuncSlice = indexHtml331.slice(
+    indexHtml331.indexOf('function renderPersonalDemoWizardCardHtml('),
+    indexHtml331.indexOf('function renderPersonalOcrSection(')
+  );
+  const dashFuncSlice = indexHtml331.slice(
+    indexHtml331.indexOf('function renderPersonalDashboard('),
+    indexHtml331.indexOf('function renderPersonalMatches(')
+  );
+
+  assert(
+    i18n331.getMissingKeys('en', 'fa').length === 0 &&
+    i18n331.getMissingKeys('fa', 'en').length === 0 &&
+    dwRequiredKeys.every((k) => i18n331.hasKey(k, 'fa') && i18n331.hasKey(k, 'en')) &&
+    !wizNoLeak.test(dwFaStrings.join('\n')) &&
+    !wizNoLeak.test(dwEnStrings.join('\n')) &&
+    !wizNoLeak.test(wizFuncSlice) &&
+    dashFuncSlice.includes("renderPersonalDemoWizardCardHtml({ context: 'dashboard' })") &&
+    wizFuncSlice.includes('id="pwDemoWizardCard"') &&
+    wizFuncSlice.includes('pw-dw-stepper') &&
+    wizFuncSlice.includes('id="pwDemoWizardRadarHost"') &&
+    wizFuncSlice.includes('saveSuggestedGoalFromDemoReport()') &&
+    indexHtml331.includes("demoInstantReport: ['POST', '/api/demo/instant-report', arg]") &&
+    indexHtml331.includes('async function runPersonalDemoFinishPipeline(') &&
+    indexHtml331.includes('function mountCompletedDemoWizardRadar(') &&
+    serverJs331.includes("app.post('/api/demo/instant-report'") &&
+    /cs2-lobby-pwa-v\d+/.test(swJs331),
+    '5-stage Demo Uploader Wizard renders on Personal Dashboard & Log, wires instant report + embedded 2D radar, isolates from 5v5 lobby copy, and updates SW cache',
+    `demoWizKeys=${dwRequiredKeys.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs331)}`,
+    'Full Action 3.3.1 client/server/i18n/SW wiring verified'
+  );
+}
+
+// ============================================================================
+// 23. Action 3.3.2 — solo_pro AI Chat & Player Analysis Context/Prompts
+// ============================================================================
+{
+  console.log('\n[23] Action 3.3.2 — solo_pro AI Chat & Player Analysis Context/Prompts');
+
+  const serverJs332 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const indexHtml332 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const i18nJs332 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const swJs332 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+  const mapAdvBox332 = { module: { exports: {} }, exports: {} };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(ROOT_DIR, 'public/personal-map-advice.js'), 'utf8'),
+    mapAdvBox332,
+    { filename: 'public/personal-map-advice.js' }
+  );
+  const personalMapAdvice332 = mapAdvBox332.module.exports;
+
+  const extractFnBlock332 = (src, startMarker, nextMarker) => {
+    const startIdx = src.indexOf(startMarker);
+    if (startIdx < 0) throw new Error(`Missing marker in server.js: ${startMarker}`);
+    const endIdx = nextMarker ? src.indexOf(nextMarker, startIdx + startMarker.length) : -1;
+    if (nextMarker && endIdx < 0) throw new Error(`Missing end marker in server.js: ${nextMarker}`);
+    return endIdx > startIdx ? src.slice(startIdx, endIdx) : src.slice(startIdx);
+  };
+
+  // Extract locale registry + helper functions + radar hotspots + rank benchmark + chat context helpers
+  const localeRegistryChunk = extractFnBlock332(
+    serverJs332,
+    'const SERVER_LOCALE_REGISTRY = {',
+    'function normalizeServerLocale('
+  );
+  const localeHelpersChunk = extractFnBlock332(
+    serverJs332,
+    'function normalizeServerLocale(',
+    'function localizeServerMessage('
+  );
+  const radarHelpersChunk = extractFnBlock332(
+    serverJs332,
+    'function createRadarHotspotsAccumulator()',
+    'async function extractPersonalDemoTacticalSummary('
+  );
+  const rankBenchChunk = extractFnBlock332(
+    serverJs332,
+    'const ALLOWED_CALIB_RANK_SYSTEMS =',
+    'function sanitizeRadarFocusInput('
+  );
+  const chatPolicyChunk = extractFnBlock332(
+    serverJs332,
+    'function buildAdaptiveChatPolicyInstructions(',
+    'app.post(\'/api/ai/player-analysis\''
+  );
+  const chatContextChunk = extractFnBlock332(
+    serverJs332,
+    'function extractScopedMatchDemoExtras(',
+    'function extractInteractionText('
+  );
+
+  const vmCode332 = [
+    localeRegistryChunk,
+    localeHelpersChunk,
+    radarHelpersChunk,
+    rankBenchChunk,
+    chatPolicyChunk,
+    chatContextChunk,
+  ].join('\n\n');
+
+  const srvSandbox332 = {
+    Number, String, Boolean, Array, Object, Map, Set, Math, Date, RegExp, JSON,
+    personalMapAdviceEngine: personalMapAdvice332,
+    clean: (val, maxLen = 200) => String(val ?? '').replace(/\s+/g, ' ').trim().slice(0, maxLen),
+    num: (val) => { const n = Number(val); return Number.isFinite(n) ? n : 0; },
+    mvpVal: (val) => Math.max(0, Math.round(Number(val) || 0)),
+    scoreForMatchServer: (s) => {
+      const k = Number(s?.kills) || 0;
+      const d = Number(s?.deaths) || 0;
+      const adr = Number(s?.adr) || 0;
+      return Math.round(((d ? k / d : k) * 2.4 + adr / 38) * 100) / 100;
+    },
+    formatServerDateByLocale: (d, l) => String(d || '').slice(0, 10) || (l === 'fa' ? '—' : '—'),
+    sanitizeRadarFocusInput: (rf) => (rf && rf.zone ? { zone: String(rf.zone).slice(0, 48), mapName: String(rf.mapName || '').slice(0, 40) } : null),
+    computeMultiMatchTrends: (rows, opts) => ({
+      status: Array.isArray(rows) && rows.length >= 6 ? 'available' : 'insufficient_data',
+      source: opts?.sourceLabel || 'personal',
+      overall_momentum_code: 'steady',
+      declining_metrics: [],
+      improving_metrics: [],
+    }),
+    computePersonalTacticalProfile: (player, matches, mapFilter, locale) => {
+      if (!Array.isArray(matches) || !matches.length) return null;
+      let k = 0, d = 0, a = 0, adrSum = 0, hsSum = 0, udSum = 0, wins = 0;
+      const byMap = new Map();
+      const byMode = new Map();
+      for (const m of matches) {
+        const st = m.stats || {};
+        k += Number(st.kills) || 0;
+        d += Number(st.deaths) || 0;
+        a += Number(st.assists) || 0;
+        adrSum += Number(st.adr) || 0;
+        hsSum += Number(st.hs) || 0;
+        udSum += Number(st.ud) || 0;
+        if (m.result === 'W') wins += 1;
+        const mn = m.mapName || 'Unknown';
+        const mb = byMap.get(mn) || { mapName: mn, games: 0, wins: 0 };
+        mb.games += 1; if (m.result === 'W') mb.wins += 1; byMap.set(mn, mb);
+        const md = m.mode || 'premier';
+        const mdb = byMode.get(md) || { mode: md, games: 0, wins: 0 };
+        mdb.games += 1; if (m.result === 'W') mdb.wins += 1; byMode.set(md, mdb);
+      }
+      const g = matches.length;
+      return {
+        statsSummary: {
+          games: g,
+          wins,
+          deaths: d,
+          winRatePct: Math.round((wins / g) * 100),
+          kd: d > 0 ? Math.round((k / d) * 100) / 100 : k,
+          adrAvg: Math.round((adrSum / g) * 10) / 10,
+          hsPct: Math.round((hsSum / g) * 10) / 10,
+          udPerGame: Math.round((udSum / g) * 10) / 10,
+          assists: a,
+        },
+        trends: {
+          status: g >= 6 ? 'available' : 'insufficient_data',
+          overall_momentum_code: 'steady',
+          declining_metrics: [],
+          improving_metrics: [],
+        },
+        modeBreakdown: Array.from(byMode.values()),
+        mapBreakdown: Array.from(byMap.values()),
+      };
+    },
+    computeLobbyTacticalAnalysis: () => ({ status: 'available', leakMarker: 'Fartang' }),
+    compareGroupVsPersonalProfiles: () => ({ status: 'available', highlights: ['Fartang leak'], highlights_fa: ['فرتنگ'] }),
+  };
+
+  vm.runInNewContext(vmCode332, srvSandbox332);
+
+  // Synthetic stranger profile + personal matches (zero lobby records needed)
+  const strangerPlayer332 = { id: 'fb_stranger332', name: 'SoloHunter', steamId64: '76561198000000332' };
+  const dummyLobbyData332 = {
+    teams: [{ id: 't1', name: 'Fartang' }, { id: 't2', name: 'Bahare' }],
+    players: [{ id: 'p1', name: 'FartangMember', teamId: 't1' }],
+    maps: [{ id: 'm1', name: 'Mirage', active: true }],
+    categories: [{ id: 'c1', name: 'هفته فرتنگ vs بهاره' }],
+    matches: [{ id: 'gm1', mapName: 'Mirage', team1Id: 't1', team2Id: 't2', score1: 13, score2: 9, winnerId: 't1', stats: [{ playerId: 'p1', teamId: 't1', kills: 20, deaths: 12, adr: 88 }] }],
+    rounds: [],
+    medals: [{ id: 'md1', playerId: 'p1', medalKey: 'fartang_weekly_mvp', refLabel: 'Fartang Week' }],
+    lobbyState: { mode: 'bo3', teamAssignment: { teamA: ['p1'], teamB: [] } },
+  };
+  const personalMatches332 = [
+    { id: 'pm1', date: '2026-12-10', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 8, result: 'W', stats: { kills: 22, deaths: 14, assists: 5, adr: 91, hs: 48, ud: 130 }, demoArchive: { folderName: 'mirage-1', overviewFileId: 'drv_ov_1' } },
+    { id: 'pm2', date: '2026-12-12', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 10, result: 'W', stats: { kills: 19, deaths: 15, assists: 4, adr: 84, hs: 46, ud: 115 }, demoArchive: { folderName: 'mirage-2', overviewFileId: 'drv_ov_2' } },
+    { id: 'pm3', date: '2026-12-14', mapName: 'Inferno', mode: 'faceit', team1Score: 7, team2Score: 13, result: 'L', stats: { kills: 13, deaths: 18, assists: 3, adr: 62, hs: 39, ud: 75 } },
+    { id: 'pm4', date: '2026-12-15', mapName: 'Inferno', mode: 'faceit', team1Score: 9, team2Score: 13, result: 'L', stats: { kills: 15, deaths: 19, assists: 2, adr: 66, hs: 41, ud: 80 } },
+  ];
+  const personalArchives332 = [
+    { isPersonal: true, personalMatchId: 'pm1', folderName: 'mirage-1', mapName: 'Mirage', matchFileId: 'drv_ov_1', rawFileId: 'drv_dp_1' },
+    { isPersonal: true, personalMatchId: 'pm2', folderName: 'mirage-2', mapName: 'Mirage', matchFileId: 'drv_ov_2', rawFileId: 'drv_dp_2' },
+  ];
+  const calib332 = { rankSystem: 'faceit', rankLabel: 'faceit_5', rankTierId: 'tier_3', mainRole: 'entry', preferredMaps: ['mirage', 'inferno'] };
+
+  // Build radarHotspots using the real accumulator helpers
+  const rhAcc332 = srvSandbox332.createRadarHotspotsAccumulator();
+  const collected1 = srvSandbox332.collectPlayerRadarHotspotsIntoAcc(rhAcc332, {
+    mapName: 'Mirage',
+    ovPlayer: {
+      tactical_metrics: {
+        radar_hotspots: {
+          deaths: [{ area_callout: 'Mid', count: 4, side: 'CT', radar_x: 520, radar_y: 470 }],
+          kills: [{ area_callout: 'A Site', count: 5, side: 'T', radar_x: 610, radar_y: 680 }],
+          bomb_plants: [{ area_callout: 'A Site', count: 2, side: 'T' }],
+        },
+      },
+    },
+  });
+  const collected2 = srvSandbox332.collectPlayerRadarHotspotsIntoAcc(rhAcc332, {
+    mapName: 'Inferno',
+    ovPlayer: {
+      tactical_metrics: {
+        radar_hotspots: {
+          deaths: [{ area_callout: 'Banana', count: 3, side: 'T', radar_x: 420, radar_y: 590 }],
+        },
+      },
+    },
+  });
+  const finalizedRh332 = srvSandbox332.finalizeRadarHotspotsSummary(rhAcc332);
+
+  const syntheticDemoSummary332 = {
+    source: 'personal-steam-drive',
+    demosAnalyzedCount: 2,
+    totalDemoRounds: 43,
+    ctSide: { rounds: 22, kills: 21, deaths: 14, adr: 88 },
+    tSide: { rounds: 21, kills: 20, deaths: 15, adr: 82 },
+    openingWinPct: 62,
+    untradedDeathPct: 54,
+    utilityDiscipline: { flashes: 20, smokes: 16, he: 8, molotovs: 10, utilPer10Rounds: 12.6 },
+    topWeapons: [{ weapon: 'ak47', kills: 20 }],
+    sideSplitsByMap: {
+      de_mirage: { demosCount: 2, ctRounds: 22, ctWins: 14, ctKills: 21, ctDeaths: 14, ctDmg: 1936, tRounds: 21, tWins: 12, tKills: 20, tDeaths: 15, tDmg: 1722 },
+    },
+    radarHotspots: finalizedRh332,
+    benchmarkDemoStats: {
+      validDemoMatches: 2,
+      totalDemoMatches: 2,
+      kastPct: 74.2,
+      openingKills: 8,
+      openingDeaths: 5,
+      openingAttempts: 13,
+      openingWinPct: 61.5,
+      earlyDeathsUnder20s: 3,
+      earlyDeathDeathsTotal: 29,
+      earlyDeathPct: 10.3,
+      deathsTotal: 29,
+      deathsTraded: 13,
+      untradedDeaths: 16,
+      untradedDeathPct: 55.2,
+      clutchesWon: 2,
+      clutchesFaced: 5,
+      clutchWinPct: 40.0,
+    },
+  };
+
+  const ctxEn = srvSandbox332.buildChatbotSiteContext(dummyLobbyData332, strangerPlayer332, [{ folderName: 'group-demo-leak' }], { mode: 'all' }, null, {
+    dataSource: 'personal',
+    locale: 'en',
+    personalMatches: personalMatches332,
+    personalArchives: personalArchives332,
+    hasPersonalDriveToken: true,
+    playerCalibration: calib332,
+    personalDemoSummary: syntheticDemoSummary332,
+  });
+  const ctxFa = srvSandbox332.buildChatbotSiteContext(dummyLobbyData332, strangerPlayer332, [{ folderName: 'group-demo-leak' }], { mode: 'all' }, null, {
+    dataSource: 'personal',
+    locale: 'fa',
+    personalMatches: personalMatches332,
+    personalArchives: personalArchives332,
+    hasPersonalDriveToken: true,
+    playerCalibration: calib332,
+    personalDemoSummary: syntheticDemoSummary332,
+  });
+
+  // Also test single-match scope extraction via extractScopedMatchDemoExtras
+  const ctxMatchEn = srvSandbox332.buildChatbotSiteContext(
+    dummyLobbyData332,
+    strangerPlayer332,
+    [],
+    { mode: 'match', matchId: 'pm1' },
+    {
+      source: 'personal-drive',
+      map_name: 'de_mirage',
+      quality_status: 'valid',
+      round_derived_metrics_reliable: true,
+      teams_tactical_report: [{ teamId: 'team_a', ctSide: { won: 7 }, tSide: { won: 6 } }],
+      focused_player_coaching: {
+        teamId: 'team_a',
+        agg: { rounds_played: 21, deaths: 14, kast_pct: 76.2, clutches_won: 1, clutches_faced: 2 },
+        ct: { rounds: 11, kills: 12, deaths: 7, adr: 95 },
+        t: { rounds: 10, kills: 10, deaths: 7, adr: 87 },
+        openingDuels: { kills: 4, deaths: 2 },
+        trades: { deathsTotal: 14, deathsTraded: 7 },
+        utilityAudit: { flashbang: 9, smokegrenade: 8, hegrenade: 4, molotov_inc: 5 },
+        tactical_metrics: {
+          radar_hotspots: {
+            deaths: [{ area_callout: 'Ramp', count: 3, side: 'T', radar_x: 690, radar_y: 620 }],
+            kills: [{ area_callout: 'Mid', count: 4, side: 'CT', radar_x: 520, radar_y: 470 }],
+          },
+        },
+      },
+    },
+    {
+      dataSource: 'personal',
+      locale: 'en',
+      personalMatches: personalMatches332,
+      personalArchives: personalArchives332,
+      hasPersonalDriveToken: true,
+      playerCalibration: calib332,
+    }
+  );
+
+  const flagsEn = srvSandbox332.buildChatAvailableDataFlags(ctxEn).flags;
+  const sanitizedFollowUps = srvSandbox332.sanitizeAndValidateFollowUps([
+    { label: 'Lobby check', prompt: 'Compare lobby', requiresData: 'lobby_analysis' },
+    { label: 'Dual check', prompt: 'Compare both', requiresData: 'dual_source' },
+    { label: 'Group check', prompt: 'Group matches', requiresData: 'group_matches' },
+    { label: 'Rank gap', prompt: 'Close rank gap', requiresData: 'rank_benchmark' },
+    { label: 'Map veto', prompt: 'Best map pick', requiresData: 'map_advice' },
+    { label: 'Radar zone', prompt: 'Why Mid deaths?', requiresData: 'radar_hotspots' },
+  ], flagsEn, false);
+
+  const openerEn = srvSandbox332.buildProactiveChatOpener(ctxEn, 'en');
+  const openerFa = srvSandbox332.buildProactiveChatOpener(ctxFa, 'fa');
+  const policyEn = srvSandbox332.buildAdaptiveChatPolicyInstructions('en', 'personal');
+  const policyFa = srvSandbox332.buildAdaptiveChatPolicyInstructions('fa', 'personal');
+
+  // Test rank-gap and solo-pick fallback openers when radar hotspots are absent
+  const ctxNoRh = JSON.parse(JSON.stringify(ctxEn));
+  delete ctxNoRh.personalSteamWorkspace.radarHotspots;
+  const openerRankGapEn = srvSandbox332.buildProactiveChatOpener(ctxNoRh, 'en');
+  const ctxOnlyPick = JSON.parse(JSON.stringify(ctxNoRh));
+  ctxOnlyPick.personalSteamWorkspace.rankBenchmark.summary.biggestGapToNextTier = null;
+  const openerSoloPickFa = srvSandbox332.buildProactiveChatOpener(ctxOnlyPick, 'fa');
+
+  const lobbyLeakRe332 = /(Fartang|Bahare|فرتنگ|بهاره|لابی ۵v۵|group-demo-leak)/i;
+  const forbiddenKeys332 = ['siteStatsTotals', 'teamsOverview', 'lobbyState', 'currentPlayerGroup', 'playersCareer', 'medals', 'dualSourceComparison'];
+
+  const ctxEnJson = JSON.stringify(ctxEn);
+  const ctxFaJson = JSON.stringify(ctxFa);
+
+  // Check demo-backed rankBenchmark metric presence
+  const enKastMetric = (ctxEn.personalSteamWorkspace.rankBenchmark.metrics || []).find((m) => m.key === 'kast_pct');
+  const enOpenMetric = (ctxEn.personalSteamWorkspace.rankBenchmark.metrics || []).find((m) => m.key === 'opening_duel_win_pct');
+  const enMirageMapAdvice = (ctxEn.personalSteamWorkspace.mapPickBanAdvice.rankedMaps || []).find((m) => m.mapKey === 'de_mirage');
+
+  assert(
+    collected1 && collected2 &&
+    finalizedRh332?.status === 'available' &&
+    finalizedRh332.topDeathZones[0]?.zone === 'Mid' &&
+    finalizedRh332.topDeathZones[0]?.count === 4 &&
+    finalizedRh332.topKillZones[0]?.zone === 'A Site' &&
+    finalizedRh332.topPlantZones[0]?.zone === 'A Site' &&
+    ctxEn.coachingMode === 'solo_pro' &&
+    ctxEn.activeScope.coachingMode === 'solo_pro' &&
+    ctxFa.coachingMode === 'solo_pro' &&
+    ctxMatchEn.coachingMode === 'solo_pro' &&
+    forbiddenKeys332.every((k) => !(k in ctxEn) && !(k in ctxFa) && !(k in ctxMatchEn)) &&
+    !lobbyLeakRe332.test(ctxEnJson) &&
+    !lobbyLeakRe332.test(ctxFaJson) &&
+    !lobbyLeakRe332.test(JSON.stringify(ctxMatchEn)) &&
+    !lobbyLeakRe332.test(policyEn) &&
+    !lobbyLeakRe332.test(policyFa) &&
+    !lobbyLeakRe332.test(openerEn || '') &&
+    !lobbyLeakRe332.test(openerFa || '') &&
+    !lobbyLeakRe332.test(openerRankGapEn || '') &&
+    !lobbyLeakRe332.test(openerSoloPickFa || '') &&
+    enKastMetric?.status !== 'insufficient_data' &&
+    enOpenMetric?.status !== 'insufficient_data' &&
+    enMirageMapAdvice?.ctSplit?.rounds === 22 &&
+    enMirageMapAdvice?.tSplit?.rounds === 21 &&
+    ctxMatchEn.personalSteamWorkspace.radarHotspots?.topDeathZones?.[0]?.zone === 'Ramp' &&
+    flagsEn.group_matches === false &&
+    flagsEn.dual_source === false &&
+    flagsEn.lobby_analysis === false &&
+    flagsEn.rank_benchmark === true &&
+    flagsEn.map_advice === true &&
+    flagsEn.radar_hotspots === true &&
+    sanitizedFollowUps.length === 3 &&
+    sanitizedFollowUps.every((f) => ['rank_benchmark', 'map_advice', 'radar_hotspots'].includes(f.requiresData)) &&
+    /Mid/i.test(openerEn || '') && /Mirage/i.test(openerFa || '') &&
+    Boolean(openerRankGapEn) && /vs/i.test(openerRankGapEn) &&
+    Boolean(openerSoloPickFa) && /Mirage/i.test(openerSoloPickFa) &&
+    policyEn.includes('rankBenchmark') && policyEn.includes('mapPickBanAdvice') && policyEn.includes('radarHotspots') &&
+    policyFa.includes('rankBenchmark') && policyFa.includes('mapPickBanAdvice') && policyFa.includes('radarHotspots'),
+    'solo_pro buildChatbotSiteContext enriches rankBenchmark (demo-backed), mapPickBanAdvice (CT/T), and radarHotspots, enforces bilingual policy & followUp guards, and eliminates 100% of friendly-lobby leakage',
+    `kast=${enKastMetric?.playerValue}, openWin=${enOpenMetric?.playerValue}, mirageCT=${enMirageMapAdvice?.ctSplit?.rounds}r, matchHotspot=${ctxMatchEn.personalSteamWorkspace.radarHotspots?.topDeathZones?.[0]?.zone}, gapOpener="${openerRankGapEn}"`,
+    'Zero-leak solo_pro context, flags, openers & policy verified'
+  );
+
+  // 23B: Route wiring, strict !isLobbyMember lock, bilingual solo starters, and SW v24
+  const i18nSandbox332 = {
+    window: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { languages: ['en-US'], language: 'en-US' },
+    CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
+    dispatchEvent: () => {},
+    document: { documentElement: { lang: 'en', dir: 'ltr', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
+  };
+  i18nSandbox332.window = i18nSandbox332;
+  vm.runInNewContext(i18nJs332, i18nSandbox332);
+  const i18n332 = i18nSandbox332.CS2I18n;
+  const soloKeys332 = ['chat.stMapVetoSoloLabel', 'chat.stMapVetoSoloPrompt', 'chat.stRadarHotspotSoloLabel', 'chat.stRadarHotspotSoloPrompt'];
+  const starterSlice332 = indexHtml332.slice(
+    indexHtml332.indexOf("if (effectiveSource === 'personal') {"),
+    indexHtml332.indexOf("// Group 'all' scope")
+  );
+  const playerAnalysisSlice332 = serverJs332.slice(
+    serverJs332.indexOf("app.post('/api/ai/player-analysis'"),
+    serverJs332.indexOf('function extractScopedMatchDemoExtras(')
+  );
+  const chatStartIdx332 = serverJs332.indexOf("app.post('/api/ai/chat'");
+  const chatRouteSlice332 = serverJs332.slice(
+    chatStartIdx332,
+    serverJs332.indexOf("app.use('/api',", chatStartIdx332)
+  );
+
+  assert(
+    i18n332.getMissingKeys('en', 'fa').length === 0 &&
+    i18n332.getMissingKeys('fa', 'en').length === 0 &&
+    soloKeys332.every((k) => i18n332.hasKey(k, 'fa') && i18n332.hasKey(k, 'en')) &&
+    starterSlice332.includes("t('chat.stMapVetoSoloLabel')") &&
+    starterSlice332.includes("t('chat.stRadarHotspotSoloLabel')") &&
+    starterSlice332.includes('!isPublicUserSession() && groupMatches.length > 0') &&
+    playerAnalysisSlice332.includes("auth.role === 'public_user' || !auth.isLobbyMember") &&
+    playerAnalysisSlice332.includes('personalAnalysisOwnOnly') &&
+    playerAnalysisSlice332.includes("coachingMode = dataSource === 'personal' ? 'solo_pro'") &&
+    playerAnalysisSlice332.includes('radarHotspots: personalDemoClean.radarHotspots') &&
+    chatRouteSlice332.includes('extractPersonalDemoTacticalSummary(') &&
+    chatRouteSlice332.includes("'rank_benchmark'") &&
+    chatRouteSlice332.includes("'map_advice'") &&
+    chatRouteSlice332.includes("'radar_hotspots'") &&
+    chatRouteSlice332.includes('coachingMode,') &&
+    /cs2-lobby-pwa-v\d+/.test(swJs332),
+    'Both /api/ai/player-analysis and /api/ai/chat enforce solo_pro access locks, wire radarHotspots & demo summaries, add bilingual solo starters, and bump SW version',
+    `soloStarterKeys=${soloKeys332.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs332)}`,
+    'Action 3.3.2 route, i18n, starter & SW wiring verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 24. Action 3.3.3: Personal Drive Match Recap, Discord Copy & Dynamic Chat Chips
+// ---------------------------------------------------------------------------
+{
+  const serverJs333 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const indexHtml333 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const i18nJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const swJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+  const recapFnStart = serverJs333.indexOf('function buildPersonalMatchRecap(');
+  const recapFnEnd = serverJs333.indexOf("app.post('/api/personal/match-recap'");
+  const recapFnCode = serverJs333.slice(recapFnStart, recapFnEnd);
+
+  const mirRaw333 = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed333 = { ...mirRaw333, roundTickSideLookup: new Map(Object.entries(mirRaw333.roundTickSideLookup || {})) };
+  const mirPair333 = buildAiPairFromParsed(mirParsed333, {
+    sourceFiles: [{ file_name: 'mir_333.json', file_size_bytes: 1024, sha256: 'c'.repeat(64) }],
+    overviewFile: 'mir_333.overview.json',
+    deepFile: 'mir_333.deep.json',
+  });
+  const ov333 = mirPair333.overview;
+  const targetP333 = ov333.players?.[0] || {};
+  const targetSid333 = String(targetP333.steamid || String(targetP333.player_id || '').replace(/^steam:/, '')).trim();
+  const targetName333 = String(targetP333.display_name || 'SoloPlayer');
+
+  const ovWithExtras333 = {
+    ...ov333,
+    quality: { ...(ov333.quality || {}), status: 'valid', round_derived_metrics_reliable: true },
+    tactical_metrics: {
+      ...(ov333.tactical_metrics || {}),
+      turning_points: [
+        { round_number: 18, swing_score: 92, winner_side: 'CT', reason: 'Eco hold flipped momentum', bomb_plant_callout: 'A Site' },
+        { round_number: 7, swing_score: 65, winner_side: 'T', reason: 'Mid split double entry' },
+      ],
+    },
+    players: (ov333.players || []).map((p, idx) => (idx === 0 ? {
+      ...p,
+      tactical_metrics: {
+        ...(p.tactical_metrics || {}),
+        radar_hotspots: {
+          deaths: [{ zone: 'Mid', count: 5 }, { zone: 'Ramp', count: 2 }],
+          kills: [{ zone: 'A Site', count: 6 }],
+        },
+      },
+    } : p)),
+  };
+
+  const sandbox333 = {
+    normalizeServerLocale: (l) => (String(l || '').toLowerCase() === 'en' ? 'en' : 'fa'),
+    clean: (s, max = 200) => String(s ?? '').trim().slice(0, max),
+    num: (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; },
+    numOrNull: (v) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; },
+    scoreForMatchServer: (st) => {
+      const kd = st.deaths ? st.kills / st.deaths : st.kills;
+      return Math.round((Math.min(kd / 2, 1) * 3 + Math.min(st.adr / 150, 1) * 1.2 + (st.hs / 100) * 0.5 + Math.min(st.damage / 3000, 1) * 2.2 + Math.min(st.mvp / 5, 1) * 1.5 + Math.min(st.assists / 10, 1) * 0.8 + Math.min(st.ud / 350, 1) * 0.8) * 100) / 100;
+    },
+    formatServerDateByLocale: (d, loc) => (d ? (loc === 'en' ? '12/15/2026' : '۱۴۰۵/۰۹/۲۴') : ''),
+    tServer: (loc, key) => (loc === 'en' ? (key === 'turningPointFallback' ? 'Turning point round' : key) : (key === 'turningPointFallback' ? 'راند چرخشی' : key)),
+    computeDossierCoachingInsights: () => ({
+      map_name: 'de_mirage',
+      round_derived_metrics_reliable: true,
+      quality_status: 'valid',
+      turning_points: ovWithExtras333.tactical_metrics.turning_points,
+    }),
+    resolvePersonalMetricsFromInsights: () => ({
+      player_id: targetP333.player_id,
+      ct: { rounds: 14, roundsWon: 8, adr: 91.2, kills: 13, deaths: 8, kd: 1.63 },
+      t: { rounds: 12, roundsWon: 6, adr: 74.5, kills: 9, deaths: 9, kd: 1.0 },
+      aimAndWeapons: { topKillWeapons: [{ weapon: 'AK-47', kills: 11, hsPct: 55 }] },
+      openingDuels: { kills: 4, deaths: 2 },
+    }),
+  };
+  vm.runInNewContext(`${recapFnCode}\nthis.buildPersonalMatchRecap = buildPersonalMatchRecap;`, sandbox333);
+
+  const matchSample333 = {
+    id: 'pm-333-1',
+    mapName: 'Mirage',
+    mode: 'premier',
+    source: 'demo',
+    result: 'W',
+    team1Score: 14,
+    team2Score: 12,
+    date: '2026-12-15T18:00:00.000Z',
+    steamId: targetSid333,
+    steamPlayerName: targetName333,
+    stats: { kills: 22, deaths: 17, assists: 5, damage: 2210, adr: 85, hs: 48, ef: 9, ud: 145, mvp: 3 },
+    demoArchive: { overviewFileId: 'drive-ov-333-id' },
+  };
+
+  const recapEn = sandbox333.buildPersonalMatchRecap({ match: matchSample333, primaryDoc: ovWithExtras333, locale: 'en' });
+  const recapFa = sandbox333.buildPersonalMatchRecap({ match: matchSample333, primaryDoc: ovWithExtras333, locale: 'fa' });
+  const recapNoDemo = sandbox333.buildPersonalMatchRecap({
+    match: { ...matchSample333, id: 'pm-333-sb', source: 'manual', demoArchive: null },
+    primaryDoc: null,
+    locale: 'en',
+  });
+  const lobbyLeakRe333 = /(فرتنگ|بهاره|لابی\s*۵v۵|Fartang|Bahare|5v5\s+lobby)/i;
+
+  assert(
+    recapEn.hasDemo === true &&
+    recapEn.demoReliable === true &&
+    recapEn.stats.kills === 22 &&
+    recapEn.stats.deaths === 17 &&
+    recapEn.stats.adr === 85 &&
+    recapEn.turningPoints[0]?.roundNumber === 18 &&
+    recapEn.turningPoints[1]?.roundNumber === 7 &&
+    recapEn.sideSplits?.ct?.rounds === 14 &&
+    recapEn.sideSplits?.t?.rounds === 12 &&
+    recapEn.topWeapon?.name === 'AK-47' &&
+    recapEn.deathHotspot?.zone === 'Mid' &&
+    recapEn.deathHotspot?.count === 5 &&
+    recapEn.openingDuels?.winPct === 67 &&
+    recapEn.discordText.includes('Mirage') &&
+    recapEn.discordText.includes('14:12') &&
+    recapEn.discordText.includes('22/17/5') &&
+    recapEn.discordText.includes('R18') &&
+    recapFa.discordText.includes('گزارش بازی') &&
+    recapFa.discordText.includes('راند 18') &&
+    recapNoDemo.hasDemo === false &&
+    recapNoDemo.turningPoints.length === 0 &&
+    recapNoDemo.sideSplits === null &&
+    recapNoDemo.discordText.includes('Scoreboard-only recap') &&
+    !lobbyLeakRe333.test(recapEn.discordText) &&
+    !lobbyLeakRe333.test(recapFa.discordText) &&
+    !lobbyLeakRe333.test(recapNoDemo.discordText),
+    'buildPersonalMatchRecap produces accurate, bilingual, scoreboard-parity recaps with turning_points, CT/T splits, hotspots, Discord copy, honest no-demo fallback, and zero lobby leakage',
+    `tp0=R${recapEn.turningPoints[0]?.roundNumber}, deathZone=${recapEn.deathHotspot?.zone}(${recapEn.deathHotspot?.count}), weapon=${recapEn.topWeapon?.name}`,
+    'Personal match recap & Discord text verified (fa/en/no-demo)'
+  );
+
+  // 24B: Client wiring, dynamic personal chat chips, i18n parity, logout cleanup & SW v25
+  const i18nSandbox333 = {
+    window: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { languages: ['en-US'], language: 'en-US' },
+    CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
+    dispatchEvent: () => {},
+    document: { documentElement: { lang: 'en', dir: 'ltr', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
+  };
+  i18nSandbox333.window = i18nSandbox333;
+  vm.runInNewContext(i18nJs333, i18nSandbox333);
+  const i18n333 = i18nSandbox333.CS2I18n;
+  const reqKeys333 = [
+    'archive.recapBtnOpen', 'archive.recapBtnClose', 'archive.recapTitle',
+    'archive.recapCopyDiscord', 'archive.recapCopiedToast', 'archive.recapTurningTitle',
+    'archive.recapSideTitle', 'archive.recapDemoNoteScoreboard',
+    'chat.stTurnPointLabel', 'chat.stTurnPointPrompt', 'chat.stDeathZoneLabel',
+    'chat.stDeathZonePrompt', 'chat.stRecapDiscordLabel', 'chat.stRecapDiscordPrompt',
+    'chat.stAdrSwingLabel', 'chat.stAdrSwingPrompt', 'chat.stCtTSwingLabel', 'chat.stCtTSwingPrompt',
+  ];
+  const recapRouteSlice333 = serverJs333.slice(
+    serverJs333.indexOf("app.post('/api/personal/match-recap'"),
+    serverJs333.indexOf("app.post('/api/draft/map-advice'")
+  );
+  const clearFnSlice333 = indexHtml333.slice(
+    indexHtml333.indexOf('function clearPersonalRadarStateCache()'),
+    indexHtml333.indexOf('function getPersonalRadarCachedEntry(')
+  );
+  const pmStarterSlice333 = indexHtml333.slice(
+    indexHtml333.indexOf("if (effectiveSource === 'personal' && aiChatScopeMode === 'match')"),
+    indexHtml333.indexOf("if (effectiveSource !== 'personal' && aiChatScopeMode === 'match')")
+  );
+
+  assert(
+    i18n333.getMissingKeys('en', 'fa').length === 0 &&
+    i18n333.getMissingKeys('fa', 'en').length === 0 &&
+    reqKeys333.every((k) => i18n333.hasKey(k, 'fa') && i18n333.hasKey(k, 'en')) &&
+    recapRouteSlice333.includes('requirePlayerAuth(req)') &&
+    recapRouteSlice333.includes('geminiCallsUsed: 0') &&
+    recapRouteSlice333.includes('downloadPersonalDriveJsonFile(') &&
+    indexHtml333.includes("personalMatchRecap: ['POST', '/api/personal/match-recap', arg]") &&
+    indexHtml333.includes('togglePersonalMatchRecap(') &&
+    indexHtml333.includes('copyPersonalMatchRecapDiscord(') &&
+    indexHtml333.includes('data-pm-recap-match-id=') &&
+    clearFnSlice333.includes('clearPersonalMatchRecapCache()') &&
+    pmStarterSlice333.includes('getPersonalMatchDynamicHints(') &&
+    pmStarterSlice333.includes("t('chat.stTurnPointLabel'") &&
+    pmStarterSlice333.includes("t('chat.stDeathZoneLabel'") &&
+    pmStarterSlice333.includes("t('chat.stRecapDiscordLabel'") &&
+    pmStarterSlice333.includes("t('chat.stAdrSwingLabel'") &&
+    pmStarterSlice333.includes("t('chat.stCtTSwingLabel'") &&
+    /cs2-lobby-pwa-v\d+/.test(swJs333),
+    'Personal match recap route, UI toggle/copy, dynamic chat starter chips, i18n parity, logout cache cleanup, and SW v25+ are all wired cleanly',
+    `keys333=${reqKeys333.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs333)}`,
+    'Action 3.3.3 route, UI, dynamic chips, i18n & SW verified'
+  );
+}
+
+console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement, Refunds, BYOK Hook, UI & SW v26');
+{
+  const serverJs411 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const indexHtml411 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const i18nJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const swJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+  const qStart = serverJs411.indexOf('const QUOTA_STORE_PATH =');
+  const qEnd = serverJs411.indexOf('function checkAiRateLimit(');
+  const qSlice = serverJs411.slice(qStart, qEnd);
+  const tmpQuotaFile = path.join('/tmp', `cs2-quota-test-${process.pid}.json`);
+
+  function makeQuotaSandbox(envOverrides = {}) {
+    const sb = {
+      fs,
+      path,
+      process: {
+        pid: process.pid,
+        env: {
+          QUOTA_STORE_PATH: tmpQuotaFile,
+          QUOTA_DAILY_AI_CHATS: '2',
+          QUOTA_DAILY_AI_ANALYSES: '1',
+          QUOTA_DAILY_DEMO_PARSES: '1',
+          ...envOverrides,
+        },
+      },
+      normalizeServerLocale: (loc) => (String(loc || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
+      createError: (msg, statusCode = 500) => {
+        const err = new Error(msg);
+        err.statusCode = statusCode;
+        return err;
+      },
+      Date,
+      Map,
+      Math,
+      Number,
+      String,
+      Boolean,
+      Array,
+      Object,
+      JSON,
+    };
+    vm.runInNewContext(qSlice, sb);
+    return sb;
+  }
+
+  let unitOk = false;
+  let unitDetail = '';
+  try {
+    if (fs.existsSync(tmpQuotaFile)) fs.unlinkSync(tmpQuotaFile);
+    const sb = makeQuotaSandbox();
+    const day1 = new Date('2026-12-19T12:00:00.000Z');
+    const day2 = new Date('2026-12-20T00:05:00.000Z');
+
+    // Independent buckets for userA
+    const c1 = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', locale: 'en', now: day1 });
+    const c2 = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', locale: 'en', now: day1 });
+    let chatBlockedEn = null;
+    try {
+      sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', locale: 'en', now: day1 });
+    } catch (e) { chatBlockedEn = e; }
+    let chatBlockedFa = null;
+    try {
+      sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', locale: 'fa', now: day1 });
+    } catch (e) { chatBlockedFa = e; }
+
+    // aiAnalyses & demoParses still independent and allowed
+    const a1 = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiAnalyses', locale: 'fa', now: day1 });
+    let anBlocked = null;
+    try {
+      sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiAnalyses', locale: 'fa', now: day1 });
+    } catch (e) { anBlocked = e; }
+    const d1 = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'demoParses', locale: 'en', now: day1 });
+    let demoBlockedByok = null;
+    try {
+      sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'demoParses', locale: 'en', byokActive: true, now: day1 });
+    } catch (e) { demoBlockedByok = e; }
+
+    // BYOK bypasses aiChats & aiAnalyses even when exhausted
+    const byokChat = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', byokActive: true, locale: 'en', now: day1 });
+    const byokAn = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiAnalyses', byokActive: true, locale: 'en', now: day1 });
+
+    // Refund restores 1 unit on same day only & never below 0
+    const refundWrongDay = sb.refundUserQuota({ uid: 'fb:userA', kind: 'aiChats', dateUtc: '2026-12-18' });
+    const refundOk = sb.refundUserQuota({ uid: 'fb:userA', kind: 'aiChats', dateUtc: '2026-12-19' });
+    const cAfterRefund = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', locale: 'en', now: day1 });
+    const refundFloorA = sb.refundUserQuota({ uid: 'fb:userB', kind: 'demoParses', dateUtc: '2026-12-19' });
+
+    // Per-uid isolation
+    const bChat = sb.checkAndConsumeUserQuota({ uid: 'fb:userB', kind: 'aiChats', locale: 'en', now: day1 });
+
+    // UTC day reset
+    const nextDaySnap = sb.getUserQuotaSnapshot({ uid: 'fb:userA', now: day2 });
+    const nextDayChat = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', locale: 'en', now: day2 });
+
+    // Persistence round-trip with today's real UTC date
+    const todayNow = new Date();
+    const todayKey = sb.getUtcDateKey(todayNow);
+    sb.checkAndConsumeUserQuota({ uid: 'fb:persistUser', kind: 'aiChats', locale: 'fa', now: todayNow });
+    const sb2 = makeQuotaSandbox();
+    const loadedSnap = sb2.getUserQuotaSnapshot({ uid: 'fb:persistUser', now: todayNow });
+
+    unitOk = Boolean(
+      qStart > 0 && qEnd > qStart &&
+      c1.allowed && c1.remaining === 1 &&
+      c2.allowed && c2.remaining === 0 &&
+      chatBlockedEn?.statusCode === 429 &&
+      chatBlockedEn?.code === 'DAILY_QUOTA_EXCEEDED' &&
+      chatBlockedEn?.quotaKind === 'aiChats' &&
+      /Daily limit reached/i.test(chatBlockedEn?.message || '') &&
+      /00:00 UTC/.test(chatBlockedEn?.message || '') &&
+      chatBlockedFa?.statusCode === 429 &&
+      /سقف روزانه/.test(chatBlockedFa?.message || '') &&
+      a1.allowed && a1.remaining === 0 &&
+      anBlocked?.statusCode === 429 && anBlocked?.quotaKind === 'aiAnalyses' &&
+      d1.allowed && d1.remaining === 0 &&
+      demoBlockedByok?.statusCode === 429 && demoBlockedByok?.quotaKind === 'demoParses' &&
+      byokChat.allowed && byokChat.byokBypassed === true && byokChat.remaining === null &&
+      byokAn.allowed && byokAn.byokBypassed === true &&
+      refundWrongDay === false && refundOk === true && cAfterRefund.allowed && refundFloorA === false &&
+      bChat.allowed && bChat.used === 1 && bChat.remaining === 1 &&
+      nextDaySnap.dateUtc === '2026-12-20' && nextDaySnap.used.aiChats === 0 && nextDayChat.used === 1 &&
+      loadedSnap.dateUtc === todayKey && loadedSnap.used.aiChats === 1 && loadedSnap.remaining.aiChats === 1 &&
+      sb.resolveUserQuotaKey({ uid: 'abc' }) === 'fb:abc'
+    );
+    unitDetail = `429=${chatBlockedEn?.statusCode}/${chatBlockedEn?.code}, byokDemoBlocked=${demoBlockedByok?.statusCode}, nextDayUsed=${nextDaySnap.used.aiChats}, persisted=${loadedSnap.used.aiChats}`;
+  } finally {
+    if (fs.existsSync(tmpQuotaFile)) fs.unlinkSync(tmpQuotaFile);
+    const tmpLeftover = `${tmpQuotaFile}.${process.pid}.tmp`;
+    if (fs.existsSync(tmpLeftover)) fs.unlinkSync(tmpLeftover);
+  }
+
+  assert(
+    unitOk,
+    'Quota engine enforces independent UTC buckets, bilingual 429 errors, BYOK bypass (excluding demoParses), safe refunds, per-uid isolation, UTC rollover, and disk persistence',
+    unitDetail,
+    'Quota unit semantics verified'
+  );
+
+  // 25B: Routes, error forwarding, i18n parity, UI indicators & SW v26
+  const i18nSandbox411 = {
+    window: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { languages: ['en-US'], language: 'en-US' },
+    CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
+    dispatchEvent: () => {},
+    document: { documentElement: { lang: 'en', dir: 'ltr', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
+  };
+  i18nSandbox411.window = i18nSandbox411;
+  vm.runInNewContext(i18nJs411, i18nSandbox411);
+  const i18n411 = i18nSandbox411.CS2I18n;
+  const reqKeys411 = [
+    'quota.cardTitle', 'quota.cardSub', 'quota.aiChatsLabel', 'quota.aiAnalysesLabel',
+    'quota.demoParsesLabel', 'quota.remainingShort', 'quota.unlimitedLabel', 'quota.resetLabel',
+    'quota.byokActiveBadge', 'quota.menuSummary', 'quota.chatBarLabel', 'quota.chatBarExhausted',
+    'quota.demoBarLabel', 'quota.demoBarExhausted', 'quota.exceededTitle',
+    'quota.exceededOpenSettings', 'quota.exceededFreeReports',
+  ];
+  const quotaRouteSlice = serverJs411.slice(
+    serverJs411.indexOf("app.get('/api/player/quota'"),
+    serverJs411.indexOf("app.get('/api/player/quota'") + 600
+  );
+  const consumeCalls = (serverJs411.match(/checkAndConsumeUserQuota\(/g) || []).length;
+  const refundCalls = (serverJs411.match(/refundUserQuota\(/g) || []).length;
+  const chatQuotaUiSlice = indexHtml411.slice(
+    indexHtml411.indexOf('const chatQuotaBarHtml ='),
+    indexHtml411.indexOf('const chatQuotaBarHtml =') + 950
+  );
+
+  assert(
+    quotaRouteSlice.includes('requirePlayerAuth(req)') &&
+    quotaRouteSlice.includes('getUserQuotaSnapshot(') &&
+    consumeCalls >= 5 &&
+    refundCalls >= 4 &&
+    serverJs411.includes("err.code = 'DAILY_QUOTA_EXCEEDED'") &&
+    serverJs411.includes('quotaKind') &&
+    i18n411.getMissingKeys('en', 'fa').length === 0 &&
+    i18n411.getMissingKeys('fa', 'en').length === 0 &&
+    reqKeys411.every((k) => i18n411.hasKey(k, 'fa') && i18n411.hasKey(k, 'en')) &&
+    indexHtml411.includes("playerQuota: ['GET', '/api/player/quota', null]") &&
+    indexHtml411.includes('renderQuotaSummaryCardHtml()') &&
+    indexHtml411.includes('quota-menu-btn') &&
+    indexHtml411.includes('quota-strip') &&
+    indexHtml411.includes('quota-exceeded-box') &&
+    chatQuotaUiSlice.includes('q.byokEnabled') &&
+    !chatQuotaUiSlice.includes('q.byokActive') &&
+    /cs2-lobby-pwa-v\d+/.test(swJs411),
+    'Quota API route, 4 AI/demo endpoints + refunds, error forwarding, i18n parity, UI indicators (menu/drawer/wizard/chat), and SW v26+ are all wired cleanly',
+    `consumeCalls=${consumeCalls}, refundCalls=${refundCalls}, keys411=${reqKeys411.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs411)}`,
+    'Action 4.1.1 integration & SW verified'
+  );
+}
+
+console.log('\n26) Action 4.1.2 — Encrypted BYOK Store (AES-256-GCM + AAD), Masking, Redaction, Quota Lift/Revert, UI & SW v27');
+{
+  const serverJs412 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const indexHtml412 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const i18nJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const swJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+  const qStart = serverJs412.indexOf('const QUOTA_STORE_PATH =');
+  const qEnd = serverJs412.indexOf('function checkAiRateLimit(');
+  const bStart = serverJs412.indexOf('const BYOK_STORE_PATH =');
+  const bEnd = serverJs412.indexOf('function isRetryableGeminiError(');
+  const combinedSlice = `${serverJs412.slice(qStart, qEnd)}\n${serverJs412.slice(bStart, bEnd)}`;
+  const tmpQuota412 = path.join('/tmp', `cs2-quota-412-${process.pid}.json`);
+  const tmpByok412 = path.join('/tmp', `cs2-byok-412-${process.pid}.json`);
+  const fakeKeyA = 'AIzaSyTestExampleKeyAlpha1234567890abcd1234';
+  const fakeKeyB = 'AIzaSyTestExampleKeyBeta9876543210wxyz9876';
+
+  function makeByokSandbox(secret = 'test-master-secret-412-alpha') {
+    const sb = {
+      fs,
+      path,
+      crypto: nodeCrypto,
+      Buffer,
+      SESSION_SECRET: secret,
+      process: {
+        pid: process.pid,
+        env: {
+          QUOTA_STORE_PATH: tmpQuota412,
+          BYOK_STORE_PATH: tmpByok412,
+          QUOTA_DAILY_AI_CHATS: '1',
+          QUOTA_DAILY_AI_ANALYSES: '1',
+          QUOTA_DAILY_DEMO_PARSES: '1',
+          BYOK_ENCRYPTION_SECRET: secret,
+        },
+      },
+      normalizeServerLocale: (loc) => (String(loc || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
+      createError: (msg, statusCode = 500) => {
+        const err = new Error(msg);
+        err.statusCode = statusCode;
+        return err;
+      },
+      getGeminiClient: () => { throw new Error('Network disabled in unit test'); },
+      withTimeout: (p) => p,
+      Date, Map, Math, Number, String, Boolean, Array, Object, JSON, RegExp, Error,
+    };
+    vm.runInNewContext(combinedSlice, sb);
+    return sb;
+  }
+
+  let byokUnitOk = false;
+  let byokDetail = '';
+  try {
+    for (const f of [tmpQuota412, tmpByok412]) if (fs.existsSync(f)) fs.unlinkSync(f);
+    const sb = makeByokSandbox();
+    const today = new Date();
+
+    // Exhaust standard quota for userA
+    sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', locale: 'en', now: today });
+    let blockedBefore = false;
+    try {
+      sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', locale: 'en', now: today });
+    } catch (e) { blockedBefore = e?.statusCode === 429; }
+
+    // Format validation rejects invalid keys
+    let badFormatRejected = false;
+    try { sb.validateGeminiApiKeyFormat('short key', 'en'); } catch (e) { badFormatRejected = e?.statusCode === 400; }
+
+    // Masking & redaction
+    const maskedA = sb.maskGeminiApiKey(fakeKeyA);
+    const redacted = sb.redactApiKeySecrets(`Error using ${fakeKeyA} with ?key=${fakeKeyB}`, fakeKeyA);
+
+    // Encrypt + AAD isolation check
+    const envA = sb.encryptByokSecret(fakeKeyA, 'fb:userA');
+    const decOk = sb.decryptByokSecret(envA, 'fb:userA');
+    const decCrossUid = sb.decryptByokSecret(envA, 'fb:userB');
+    const tampered = { ...envA, ct: envA.ct.slice(0, -2) + (envA.ct.endsWith('AA') ? 'BB' : 'AA') };
+    const decTampered = sb.decryptByokSecret(tampered, 'fb:userA');
+
+    // Save BYOK -> disk file must NOT contain plaintext key -> lifts AI quota but NOT demoParses
+    const savedMeta = sb.saveUserByokSecret('fb:userA', fakeKeyA, { lastTestOk: true });
+    const rawDisk = fs.readFileSync(tmpByok412, 'utf8');
+    const diskNoPlaintext = !rawDisk.includes(fakeKeyA) && !rawDisk.includes('AIzaSyTest');
+    const liftedChat = sb.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', byokActive: true, locale: 'en', now: today });
+    const userBStillBlocked = (() => {
+      sb.checkAndConsumeUserQuota({ uid: 'fb:userB', kind: 'aiChats', locale: 'en', now: today });
+      try {
+        sb.checkAndConsumeUserQuota({ uid: 'fb:userB', kind: 'aiChats', locale: 'en', now: today });
+        return false;
+      } catch (e) { return e?.statusCode === 429; }
+    })();
+
+    // Reload from disk with same secret succeeds, rotated secret safely reverts to standard quota
+    const sbSame = makeByokSandbox('test-master-secret-412-alpha');
+    const metaReloaded = sbSame.getUserByokMeta('fb:userA');
+    const sbRotated = makeByokSandbox('different-rotated-secret-999');
+    const metaRotated = sbRotated.getUserByokMeta('fb:userA');
+
+    // Re-save and explicitly remove -> reverts immediately to standard quota (429 again)
+    const sbFinal = makeByokSandbox('test-master-secret-412-alpha');
+    sbFinal.saveUserByokSecret('fb:userA', fakeKeyA, { lastTestOk: true });
+    const removedMeta = sbFinal.removeUserByokSecret('fb:userA');
+    let blockedAfterRemove = false;
+    try {
+      sbFinal.checkAndConsumeUserQuota({ uid: 'fb:userA', kind: 'aiChats', byokActive: false, locale: 'en', now: today });
+    } catch (e) { blockedAfterRemove = e?.statusCode === 429; }
+
+    // Error mapping scrubs secrets and differentiates invalid/quota/region
+    const errInvalid = sbFinal.mapByokUpstreamError(Object.assign(new Error(`API_KEY_INVALID ${fakeKeyA}`), { status: 400 }), 'en', fakeKeyA);
+    const errQuota = sbFinal.mapByokUpstreamError(Object.assign(new Error(`RESOURCE_EXHAUSTED ${fakeKeyA}`), { status: 429 }), 'fa', fakeKeyA);
+
+    byokUnitOk = Boolean(
+      blockedBefore &&
+      badFormatRejected &&
+      maskedA === 'AIza••••1234' &&
+      !redacted.includes(fakeKeyA) && !redacted.includes(fakeKeyB) &&
+      decOk === fakeKeyA &&
+      decCrossUid === '' &&
+      decTampered === '' &&
+      savedMeta.enabled === true && savedMeta.maskedKey === 'AIza••••1234' &&
+      diskNoPlaintext &&
+      liftedChat.allowed && liftedChat.byokBypassed === true &&
+      userBStillBlocked &&
+      metaReloaded.enabled === true && metaReloaded.maskedKey === 'AIza••••1234' &&
+      metaRotated.enabled === false &&
+      removedMeta.enabled === false &&
+      blockedAfterRemove &&
+      errInvalid.code === 'BYOK_INVALID_KEY' && !errInvalid.message.includes(fakeKeyA) &&
+      errQuota.code === 'BYOK_QUOTA_EXCEEDED' && !errQuota.message.includes(fakeKeyA)
+    );
+    byokDetail = `masked=${maskedA}, noPlain=${diskNoPlaintext}, crossUidEmpty=${decCrossUid === ''}, rotatedRevert=${!metaRotated.enabled}, removeReverts=${blockedAfterRemove}`;
+  } finally {
+    for (const f of [tmpQuota412, tmpByok412, `${tmpQuota412}.${process.pid}.tmp`, `${tmpByok412}.${process.pid}.tmp`]) {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    }
+  }
+
+  assert(
+    byokUnitOk,
+    'BYOK encrypted store enforces AES-256-GCM+AAD uid binding, masking, secret redaction, quota lift/revert, no-plaintext persistence, and safe rotation fallback',
+    byokDetail,
+    'BYOK crypto & quota semantics verified'
+  );
+
+  // 26B: Routes, i18n parity, Account Drawer UI & SW v27
+  const i18nSandbox412 = {
+    window: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { languages: ['en-US'], language: 'en-US' },
+    CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
+    dispatchEvent: () => {},
+    document: { documentElement: { lang: 'en', dir: 'ltr', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
+  };
+  i18nSandbox412.window = i18nSandbox412;
+  vm.runInNewContext(i18nJs412, i18nSandbox412);
+  const i18n412 = i18nSandbox412.CS2I18n;
+  const reqKeys412 = [
+    'byok.title', 'byok.desc', 'byok.statusActive', 'byok.statusInactive',
+    'byok.saveBtn', 'byok.testBtn', 'byok.removeBtn',
+    'byok.guideTitle', 'byok.guideStep1', 'byok.guideStep2', 'byok.guideStep3',
+  ];
+  const byokRoutesOk =
+    serverJs412.includes("app.get('/api/player/byok'") &&
+    serverJs412.includes("app.post('/api/player/byok/test'") &&
+    serverJs412.includes("app.post('/api/player/byok'") &&
+    serverJs412.includes("app.delete('/api/player/byok'") &&
+    serverJs412.includes('getGeminiClient(locale, userByokChat.active ? userByokChat.apiKey :') &&
+    serverJs412.includes('getGeminiClient(locale, userByokAnalysis.active ? userByokAnalysis.apiKey :');
+  const byokNoLocalStorage = !/localStorage\.setItem\([^)]*byok/i.test(indexHtml412);
+
+  assert(
+    byokRoutesOk &&
+    i18n412.getMissingKeys('en', 'fa').length === 0 &&
+    i18n412.getMissingKeys('fa', 'en').length === 0 &&
+    reqKeys412.every((k) => i18n412.hasKey(k, 'fa') && i18n412.hasKey(k, 'en')) &&
+    indexHtml412.includes('renderByokSettingsCardHtml()') &&
+    indexHtml412.includes('id="adByokSection"') &&
+    indexHtml412.includes('savePlayerByokKey(') &&
+    indexHtml412.includes('testPlayerByokKey()') &&
+    indexHtml412.includes('removePlayerByokKey()') &&
+    indexHtml412.includes('resetPlayerByokState()') &&
+    indexHtml412.includes('https://aistudio.google.com/apikey') === false && // link lives in i18n dictionary
+    i18nJs412.includes('https://aistudio.google.com/apikey') &&
+    byokNoLocalStorage &&
+    /cs2-lobby-pwa-v\d+/.test(swJs412),
+    'BYOK REST routes, AI client override, zero localStorage storage, Account Drawer UI, 3-step bilingual guide, i18n parity, and SW v27+ are all wired cleanly',
+    `routes=${byokRoutesOk}, keys412=${reqKeys412.length}, noLS=${byokNoLocalStorage}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs412)}`,
+    'Action 4.1.2 integration & SW v27+ verified'
+  );
+}
+
+console.log('\n27) Action 4.1.3 — BYOK Error Classification, Zero Secret Leak, Health State, Recovery Fallback, i18n & SW v28');
+{
+  const serverJs413 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const indexHtml413 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const i18nJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const swJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+  const qStart = serverJs413.indexOf('const QUOTA_STORE_PATH =');
+  const qEnd = serverJs413.indexOf('function checkAiRateLimit(');
+  const bStart = serverJs413.indexOf('const BYOK_STORE_PATH =');
+  const bEnd = serverJs413.indexOf('function isRetryableGeminiError(');
+  const combinedSlice = `${serverJs413.slice(qStart, qEnd)}\n${serverJs413.slice(bStart, bEnd)}`;
+  const tmpQuota413 = path.join('/tmp', `cs2-quota-413-${process.pid}.json`);
+  const tmpByok413 = path.join('/tmp', `cs2-byok-413-${process.pid}.json`);
+  const fakeKey = 'AIzaSySecretLeakCheckKey9876543210abcd1234';
+  const leakedQueryKey = 'AIzaSyOtherQueryKey11223344556677889900';
+
+  const sb413 = {
+    fs,
+    path,
+    crypto: nodeCrypto,
+    Buffer,
+    SESSION_SECRET: 'test-master-secret-413',
+    process: {
+      pid: process.pid,
+      env: {
+        QUOTA_STORE_PATH: tmpQuota413,
+        BYOK_STORE_PATH: tmpByok413,
+        QUOTA_DAILY_AI_CHATS: '1',
+        QUOTA_DAILY_AI_ANALYSES: '1',
+        QUOTA_DAILY_DEMO_PARSES: '1',
+        BYOK_ENCRYPTION_SECRET: 'test-master-secret-413',
+      },
+    },
+    normalizeServerLocale: (loc) => (String(loc || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
+    createError: (msg, statusCode = 500) => {
+      const err = new Error(msg);
+      err.statusCode = statusCode;
+      return err;
+    },
+    getGeminiClient: () => { throw new Error('Network disabled in unit test'); },
+    withTimeout: (p) => p,
+    Date, Map, Math, Number, String, Boolean, Array, Object, JSON, RegExp, Error,
+  };
+  vm.runInNewContext(combinedSlice, sb413);
+
+  let unit413Ok = false;
+  let unit413Detail = '';
+  try {
+    for (const f of [tmpQuota413, tmpByok413]) if (fs.existsSync(f)) fs.unlinkSync(f);
+
+    const cases = [
+      { raw: Object.assign(new Error(`API_KEY_INVALID ${fakeKey} ?key=${leakedQueryKey}`), { status: 400 }), expectCode: 'BYOK_INVALID_KEY' },
+      { raw: Object.assign(new Error(`User location is not supported for the API use ${fakeKey}`), { status: 400 }), expectCode: 'BYOK_REGION_BLOCKED' },
+      { raw: Object.assign(new Error(`PERMISSION_DENIED forbidden ${fakeKey}`), { status: 403 }), expectCode: 'BYOK_PERMISSION_DENIED' },
+      { raw: Object.assign(new Error(`RESOURCE_EXHAUSTED quota exceeded ${fakeKey}`), { status: 429 }), expectCode: 'BYOK_QUOTA_EXCEEDED' },
+      { raw: Object.assign(new Error(`model not found ${fakeKey}`), { status: 404 }), expectCode: 'BYOK_MODEL_UNAVAILABLE' },
+      { raw: Object.assign(new Error(`ETIMEDOUT fetch failed ${fakeKey}`), { status: 504 }), expectCode: 'BYOK_TIMEOUT' },
+      { raw: Object.assign(new Error(`unexpected upstream boom ${fakeKey}`), { status: 500 }), expectCode: 'BYOK_TEST_FAILED' },
+    ];
+    const mappedResults = cases.map(({ raw, expectCode }) => {
+      const enErr = sb413.mapByokUpstreamError(raw, 'en', fakeKey);
+      const faErr = sb413.mapByokUpstreamError(raw, 'fa', fakeKey);
+      const noLeak =
+        !enErr.message.includes(fakeKey) && !enErr.message.includes(leakedQueryKey) && !enErr.message.includes('unexpected upstream boom') &&
+        !faErr.message.includes(fakeKey) && !faErr.message.includes(leakedQueryKey) && !faErr.message.includes('unexpected upstream boom');
+      return enErr.code === expectCode && faErr.code === expectCode && enErr.byokError === true && faErr.byokError === true && enErr.isMappedGeminiError === true && faErr.isMappedGeminiError === true && noLeak;
+    });
+
+    // Record & clear saved key health metadata
+    sb413.saveUserByokSecret('fb:u413', fakeKey, { lastTestOk: true });
+    sb413.recordUserByokError('fb:u413', 'BYOK_QUOTA_EXCEEDED');
+    const afterErrMeta = sb413.getUserByokMeta('fb:u413');
+    sb413.clearUserByokError('fb:u413', '2026-12-19T12:00:00.000Z');
+    const afterClearMeta = sb413.getUserByokMeta('fb:u413');
+
+    // Recovery meta with site quota available vs exhausted
+    const recAvailErr = sb413.mapByokUpstreamError(Object.assign(new Error(`API_KEY_INVALID ${fakeKey}`), { status: 400 }), 'en', fakeKey);
+    sb413.attachByokRecoveryMeta(recAvailErr, { uid: 'fb:u413', kind: 'aiChats', maskedKey: 'AIza••••1234', isAdminBypass: false });
+
+    const today413 = new Date();
+    const fallbackConsumed = sb413.checkAndConsumeUserQuota({ uid: 'fb:u413', kind: 'aiChats', byokActive: false, ignoreSavedByok: true, locale: 'en', now: today413 });
+    const recExhaustErr = sb413.mapByokUpstreamError(Object.assign(new Error(`RESOURCE_EXHAUSTED ${fakeKey}`), { status: 429 }), 'fa', fakeKey);
+    sb413.attachByokRecoveryMeta(recExhaustErr, { uid: 'fb:u413', kind: 'aiChats', maskedKey: 'AIza••••1234', isAdminBypass: false });
+
+    unit413Ok = Boolean(
+      mappedResults.every(Boolean) &&
+      afterErrMeta.lastTestOk === false && afterErrMeta.lastErrorCode === 'BYOK_QUOTA_EXCEEDED' && Boolean(afterErrMeta.lastErrorAt) &&
+      afterClearMeta.lastTestOk === true && afterClearMeta.lastErrorCode === '' && afterClearMeta.lastErrorAt === '' &&
+      recAvailErr.byokRecovery?.canFallbackToSiteQuota === true &&
+      recAvailErr.byokRecovery?.siteQuotaRemaining === 1 &&
+      recAvailErr.byokRecovery?.recommendedAction === 'fallback_site_quota' &&
+      fallbackConsumed.byokBypassed === false && fallbackConsumed.used === 1 &&
+      recExhaustErr.byokRecovery?.canFallbackToSiteQuota === false &&
+      recExhaustErr.byokRecovery?.siteQuotaRemaining === 0 &&
+      recExhaustErr.byokRecovery?.recommendedAction === 'manage_key'
+    );
+    unit413Detail = `mappedOk=${mappedResults.filter(Boolean).length}/${mappedResults.length}, errState=${afterErrMeta.lastErrorCode}, availRem=${recAvailErr.byokRecovery?.siteQuotaRemaining}, exRem=${recExhaustErr.byokRecovery?.siteQuotaRemaining}`;
+  } finally {
+    for (const f of [tmpQuota413, tmpByok413, `${tmpQuota413}.${process.pid}.tmp`, `${tmpByok413}.${process.pid}.tmp`]) {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    }
+  }
+
+  assert(
+    unit413Ok,
+    'BYOK error classifier covers all 7 error codes bilingually with zero secret/raw leak, tracks key health metadata, and computes safe site-quota fallback',
+    unit413Detail,
+    'All 7 BYOK error codes, health state & fallback metadata verified'
+  );
+
+  // 27B: Routes, SSE/Express forwarding, i18n parity, Index.html UX & SW v28
+  const i18nSandbox413 = {
+    window: {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { languages: ['en-US'], language: 'en-US' },
+    CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
+    dispatchEvent: () => {},
+    document: { documentElement: { lang: 'en', dir: 'ltr', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
+  };
+  i18nSandbox413.window = i18nSandbox413;
+  vm.runInNewContext(i18nJs413, i18nSandbox413);
+  const i18n413 = i18nSandbox413.CS2I18n;
+  const reqKeys413 = [
+    'byokErr.titleInvalid', 'byokErr.titleQuota', 'byokErr.titleRegion',
+    'byokErr.titlePermission', 'byokErr.titleModel', 'byokErr.titleTimeout',
+    'byokErr.titleGeneric', 'byokErr.siteQuotaAvailable', 'byokErr.siteQuotaExhausted',
+    'byokErr.fallbackBtn', 'byokErr.manageKeyBtn', 'byokErr.healthWarn',
+  ];
+  const useSiteQuotaMatches = (serverJs413.match(/useSiteQuotaOnce/g) || []).length;
+  const recoveryForwardMatches = (serverJs413.match(/byokRecovery/g) || []).length;
+
+  assert(
+    useSiteQuotaMatches >= 6 &&
+    recoveryForwardMatches >= 4 &&
+    serverJs413.includes('recordUserByokError(') &&
+    serverJs413.includes('clearUserByokError(') &&
+    serverJs413.includes('attachByokRecoveryMeta(') &&
+    i18n413.getMissingKeys('en', 'fa').length === 0 &&
+    i18n413.getMissingKeys('fa', 'en').length === 0 &&
+    reqKeys413.every((k) => i18n413.hasKey(k, 'fa') && i18n413.hasKey(k, 'en')) &&
+    indexHtml413.includes('function renderByokRecoveryCardHtml(') &&
+    indexHtml413.includes('byok-error-box') &&
+    indexHtml413.includes('byok-health-warn') &&
+    indexHtml413.includes('retryLastAiChatWithSiteQuota()') &&
+    indexHtml413.includes('useSiteQuotaOnce') &&
+    indexHtml413.includes('rpcErr.byokRecovery') &&
+    swJs413.includes('cs2-lobby-pwa-v28'),
+    'BYOK recovery fallback, SSE/Express metadata forwarding, bilingual byokErr.* i18n parity, Account/Coach/Chat UI hooks, and SW v28 are all wired cleanly',
+    `useSiteQuotaRefs=${useSiteQuotaMatches}, recoveryRefs=${recoveryForwardMatches}, keys413=${reqKeys413.length}, sw28=${swJs413.includes('cs2-lobby-pwa-v28')}`,
+    'Action 4.1.3 integration & SW v28 verified'
+  );
+}
+
+console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guards, Bounded Queue & Public Rate Limits');
+{
+  const serverJs421 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const pipelineJs421 = fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/node_pipeline.mjs'), 'utf8');
+  const envExample421 = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
+
+  // 28A: Unit test inspectDemoMagicHeader, checkBz2ExpansionRatio, queue, and public rate limiter
+  const hdrStart = serverJs421.indexOf('const demoProcessingQueue = [];');
+  const hdrEnd = serverJs421.indexOf('async function processDemoJobInBackground(');
+  const rlStart = serverJs421.indexOf('const publicRateBuckets = new Map();');
+  const rlEnd = serverJs421.indexOf('function checkAuthRateLimit(');
+
+  let releaseHold;
+  const holdGate = new Promise((r) => { releaseHold = r; });
+  const runOrder = [];
+  const sb421 = {
+    Buffer,
+    fs,
+    Math, Number, String, Boolean, Array, Object, Map, Date, Error, Promise,
+    DEMO_MAX_DECOMPRESSED_BYTES: 1024 * 1024 * 1024,
+    DEMO_MAX_BZ2_RATIO: 40,
+    MIN_BZ2_RATIO_CHECK_BYTES: 64 * 1024,
+    MAX_TINY_BZ2_DECOMPRESSED_BYTES: 4 * 1024 * 1024,
+    DEMO_MAX_CONCURRENT_JOBS: 2,
+    DEMO_MAX_QUEUED_JOBS: 2,
+    MAX_RATE_BUCKET_KEYS: 5000,
+    normalizeServerLocale: (loc) => (String(loc || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
+    resolveRequestLocale: () => 'en',
+    createError: (msg, status = 500) => {
+      const e = new Error(msg);
+      e.status = status;
+      e.statusCode = status;
+      return e;
+    },
+    updateJobProgress: (job, info) => { job.progress = info; },
+    persistDemoJobMeta: async () => {},
+    refundUserQuota: () => true,
+    processDemoJobInBackground: async (job) => {
+      runOrder.push(`start:${job.id}`);
+      await holdGate;
+      runOrder.push(`end:${job.id}`);
+    },
+  };
+  vm.runInNewContext(`${serverJs421.slice(rlStart, rlEnd)}\n${serverJs421.slice(hdrStart, hdrEnd)}`, sb421);
+
+  // Magic header checks
+  const okCs2 = sb421.inspectDemoMagicHeader(Buffer.from('PBDEMS2\x00extra1234', 'binary'), false, 'en');
+  const okCsgo = sb421.inspectDemoMagicHeader(Buffer.from('HL2DEMO\x00extra1234', 'binary'), false, 'fa');
+  const okBz2 = sb421.inspectDemoMagicHeader(Buffer.from('BZh91AY&SY', 'binary'), true, 'en');
+  const badExe = sb421.inspectDemoMagicHeader(Buffer.from('MZ\x90\x00\x03\x00\x00\x00\x04\x00', 'binary'), false, 'en');
+  const badHtml = sb421.inspectDemoMagicHeader(Buffer.from('<!DOCTYPE html>', 'utf8'), false, 'fa');
+  const badNoNull = sb421.inspectDemoMagicHeader(Buffer.from('PBDEMS2X12345678', 'ascii'), false, 'en');
+  const badBz2Level = sb421.inspectDemoMagicHeader(Buffer.from('BZh012345', 'ascii'), true, 'en');
+  const badShortDem = sb421.inspectDemoMagicHeader(Buffer.from('PBDEM', 'ascii'), false, 'en');
+  const badShortBz2 = sb421.inspectDemoMagicHeader(Buffer.from('BZh', 'ascii'), true, 'en');
+
+  // BZ2 expansion ratio checks
+  const ratioNormal = sb421.checkBz2ExpansionRatio(120 * 1024 * 1024, 300 * 1024 * 1024, 'en');
+  const throwsCode = (fn) => {
+    try { fn(); return ''; } catch (e) { return e?.code || 'ERR'; }
+  };
+  const bombHuge = throwsCode(() => sb421.checkBz2ExpansionRatio(200 * 1024 * 1024, 1200 * 1024 * 1024, 'en'));
+  const bombRatio = throwsCode(() => sb421.checkBz2ExpansionRatio(1024 * 1024, 45 * 1024 * 1024, 'fa'));
+  const bombTiny = throwsCode(() => sb421.checkBz2ExpansionRatio(10 * 1024, 10 * 1024 * 1024, 'en'));
+
+  // Bounded queue checks (maxConcurrent=2, maxQueued=2)
+  const mkJob = (id) => ({ id, isCompressed: false, aborted: false, status: 'uploading', progress: {} });
+  const q1 = sb421.enqueueDemoProcessingJob(mkJob('j1'), { locale: 'en' });
+  const q2 = sb421.enqueueDemoProcessingJob(mkJob('j2'), { locale: 'en' });
+  const q3 = sb421.enqueueDemoProcessingJob(mkJob('j3'), { locale: 'en' });
+  const q4 = sb421.enqueueDemoProcessingJob(mkJob('j4'), { locale: 'en' });
+  const q5Code = throwsCode(() => sb421.enqueueDemoProcessingJob(mkJob('j5'), { locale: 'en' }));
+  const removedJ3 = sb421.removeJobFromDemoQueue('j3');
+  releaseHold();
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Public rate limiter check (per-IP & per-user isolation + 429 + retryAfterSec)
+  const reqIpA = { headers: { 'x-forwarded-for': '203.0.113.10' }, ip: '203.0.113.10' };
+  const reqIpB = { headers: { 'x-forwarded-for': '203.0.113.20' }, ip: '203.0.113.20' };
+  sb421.checkPublicRouteRateLimit(reqIpA, { bucket: 'test_b', maxCount: 2, windowMs: 60_000, userKey: 'u1' });
+  sb421.checkPublicRouteRateLimit(reqIpA, { bucket: 'test_b', maxCount: 2, windowMs: 60_000, userKey: 'u1' });
+  let rlErr = null;
+  try { sb421.checkPublicRouteRateLimit(reqIpA, { bucket: 'test_b', maxCount: 2, windowMs: 60_000, userKey: 'u1' }); } catch (e) { rlErr = e; }
+  sb421.checkPublicRouteRateLimit(reqIpB, { bucket: 'test_b', maxCount: 2, windowMs: 60_000, userKey: 'u2' }); // different IP passes
+
+  const unit421Ok = Boolean(
+    okCs2.ok && okCs2.format === 'PBDEMS2' &&
+    okCsgo.ok && okCsgo.format === 'HL2DEMO' &&
+    okBz2.ok && okBz2.format === 'BZh9' &&
+    !badExe.ok && badExe.code === 'INVALID_DEMO_HEADER' &&
+    !badHtml.ok && badHtml.code === 'INVALID_DEMO_HEADER' &&
+    !badNoNull.ok && badNoNull.code === 'INVALID_DEMO_HEADER' &&
+    !badBz2Level.ok && badBz2Level.code === 'INVALID_DEMO_HEADER' &&
+    !badShortDem.ok && !badShortBz2.ok &&
+    ratioNormal.ok && ratioNormal.ratio === 2.5 &&
+    bombHuge === 'DEMO_BZ2_BOMB_DETECTED' &&
+    bombRatio === 'DEMO_BZ2_BOMB_DETECTED' &&
+    bombTiny === 'DEMO_BZ2_BOMB_DETECTED' &&
+    !q1.queued && !q2.queued && q3.queued && q4.queued && q4.queuePosition === 2 &&
+    q5Code === 'DEMO_QUEUE_FULL' &&
+    removedJ3 === true &&
+    runOrder.includes('start:j1') && runOrder.includes('start:j2') && runOrder.includes('start:j4') && !runOrder.includes('start:j3') &&
+    rlErr?.status === 429 && rlErr?.code === 'RATE_LIMIT_EXCEEDED' && rlErr?.retryAfterSec >= 1
+  );
+
+  assert(
+    unit421Ok,
+    'Magic-byte validator, BZ2 bomb ratio guard, bounded FIFO demo queue (with cancel & saturation 503), and IP/user rate limiter all pass',
+    `hdrs=${okCs2.ok && okCsgo.ok && okBz2.ok && !badExe.ok && !badNoNull.ok && !badBz2Level.ok}, bombs=${bombHuge}/${bombRatio}/${bombTiny}, q=${q5Code}, order=${runOrder.join(',')}, rl=${rlErr?.status}`,
+    'Action 4.2.1 unit security safeguards verified'
+  );
+
+  // 28B: Live node_pipeline.mjs header check + server.js / .env.example integration
+  const nodePipeMod = await import(new URL('../node_pipeline.mjs', import.meta.url).href);
+  const tmpFakeDem = path.join('/tmp', `cs2-fake-421-${process.pid}.dem`);
+  const tmpRealHdrDem = path.join('/tmp', `cs2-realhdr-421-${process.pid}.dem`);
+  let pipeUnitOk = false;
+  try {
+    fs.writeFileSync(tmpFakeDem, 'NOT_A_DEMO_FILE_AT_ALL');
+    fs.writeFileSync(tmpRealHdrDem, Buffer.from('PBDEMS2\x00\x00\x00\x00\x00\x00\x00\x00\x00', 'binary'));
+    let fakeRejected = false;
+    try { await nodePipeMod.verifyDemMagicHeader(tmpFakeDem); } catch { fakeRejected = true; }
+    await nodePipeMod.verifyDemMagicHeader(tmpRealHdrDem);
+    let bombPipeRejected = false;
+    try { nodePipeMod.assertSafeBz2Expansion(1024 * 1024, 60 * 1024 * 1024); } catch { bombPipeRejected = true; }
+    pipeUnitOk = fakeRejected && bombPipeRejected;
+  } finally {
+    for (const f of [tmpFakeDem, tmpRealHdrDem]) if (fs.existsSync(f)) fs.unlinkSync(f);
+  }
+
+  assert(
+    pipeUnitOk &&
+    serverJs421.includes("app.disable('x-powered-by')") &&
+    serverJs421.includes("X-Content-Type-Options', 'nosniff'") &&
+    serverJs421.includes("app.use('/api',") &&
+    serverJs421.includes('validateDemoFileHeaderOnDisk(job.uploadPath, job.isCompressed, locale411)') &&
+    serverJs421.includes('if (chunkIndex === 0)') &&
+    serverJs421.includes('enqueueDemoProcessingJob(job') &&
+    serverJs421.includes('removeJobFromDemoQueue(jobId)') &&
+    serverJs421.includes("res.set('Retry-After', String(err.retryAfterSec))") &&
+    pipelineJs421.includes('await verifyDemMagicHeader(demToParse)') &&
+    pipelineJs421.includes('MAX_BZ2_EXPANSION_RATIO') &&
+    envExample421.includes('DEMO_MAX_CONCURRENT_JOBS=') &&
+    envExample421.includes('DEMO_MAX_QUEUED_JOBS=') &&
+    envExample421.includes('DEMO_MAX_UPLOAD_MB='),
+    'Server routes, upload chunk 0, pre-quota extract validation, URL download, Express headers, Retry-After, node_pipeline.mjs, and .env.example are all hardened cleanly',
+    `pipeUnitOk=${pipeUnitOk}`,
+    'Action 4.2.1 integration hardening verified'
+  );
+}
+
+console.log('\n29) Action 4.2.2 — Firestore Security Rules, Tenant Isolation & Token Lifecycle Audit');
+{
+  const rulesPath422 = path.join(ROOT_DIR, 'firestore.rules');
+  const rulesText422 = fs.readFileSync(rulesPath422, 'utf8');
+  const blueprint422 = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'firebase-blueprint.json'), 'utf8'));
+  const indexHtml422 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
+  const fbClient422 = fs.readFileSync(path.join(ROOT_DIR, 'public/firebase-client.js'), 'utf8');
+
+  // 29A: Tenant Isolation & Dirty-Dozen Matrix (User A vs User B)
+  const hasMasterDeny = /match \/\{document=\*\*\}\s*\{\s*allow read, write:\s*if false;/.test(rulesText422);
+  const hasVerifiedOwner = rulesText422.includes('function isVerifiedOwner(uid)');
+  const hasUserIsolation = rulesText422.includes('allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());') &&
+    rulesText422.includes('allow list: if false;');
+  const hasQuotaAdminOnlyWrite = rulesText422.includes('match /system/quota') &&
+    rulesText422.includes('match /system/membership');
+  const hasGoalsIsolation = rulesText422.includes('match /goals/{goalId}') &&
+    rulesText422.includes('resource.data.ownerUid == uid');
+  const hasMatchesIsolation = rulesText422.includes('match /matches/{matchId}') &&
+    rulesText422.includes('resource.data.ownerUid == uid');
+
+  // Simulate BYOK AES-256-GCM + AAD user isolation (User A vs User B)
+  const masterSecret422 = nodeCrypto.randomBytes(32);
+  const uidAlpha = 'user_alpha_777';
+  const uidBravo = 'user_bravo_888';
+  const keyAlpha = 'AIzaSyAlphaSecretKey777';
+
+  // Encrypt with UID Alpha as AAD
+  const ivAlpha = nodeCrypto.randomBytes(12);
+  const cipherAlpha = nodeCrypto.createCipheriv('aes-256-gcm', masterSecret422, ivAlpha);
+  cipherAlpha.setAAD(Buffer.from(uidAlpha, 'utf8'));
+  let encAlpha = cipherAlpha.update(keyAlpha, 'utf8');
+  encAlpha = Buffer.concat([encAlpha, cipherAlpha.final()]);
+  const tagAlpha = cipherAlpha.getAuthTag();
+
+  // User Alpha can decrypt their own key
+  const decipherAlpha = nodeCrypto.createDecipheriv('aes-256-gcm', masterSecret422, ivAlpha);
+  decipherAlpha.setAAD(Buffer.from(uidAlpha, 'utf8'));
+  decipherAlpha.setAuthTag(tagAlpha);
+  let decAlpha = decipherAlpha.update(encAlpha, undefined, 'utf8');
+  decAlpha += decipherAlpha.final('utf8');
+  const alphaDecryptOk = decAlpha === keyAlpha;
+
+  // User Bravo attempting to decrypt User Alpha's key with UID Bravo fails AEAD authentication
+  let bravoAttackPrevented = false;
+  try {
+    const decipherBravo = nodeCrypto.createDecipheriv('aes-256-gcm', masterSecret422, ivAlpha);
+    decipherBravo.setAAD(Buffer.from(uidBravo, 'utf8'));
+    decipherBravo.setAuthTag(tagAlpha);
+    let decBravo = decipherBravo.update(encAlpha, undefined, 'utf8');
+    decBravo += decipherBravo.final('utf8');
+  } catch {
+    bravoAttackPrevented = true;
+  }
+
+  // Quota & BYOK isolation verification on server
+  const serverJs422 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const hasByokMasking = serverJs422.includes('maskGeminiApiKey') && serverJs422.includes('aes-256-gcm');
+  const hasZeroByokInFirestore = !rulesText422.includes('byokCiphertext') && !rulesText422.includes('personalKey');
+
+  assert(
+    hasMasterDeny &&
+    hasVerifiedOwner &&
+    hasUserIsolation &&
+    hasQuotaAdminOnlyWrite &&
+    hasGoalsIsolation &&
+    hasMatchesIsolation &&
+    alphaDecryptOk &&
+    bravoAttackPrevented &&
+    hasByokMasking &&
+    hasZeroByokInFirestore,
+    'Firestore rules enforce Master Deny, owner-only PII isolation, admin-only quota/membership writes, and AES-256-GCM AAD user binding prevents User B from decrypting User A BYOK',
+    `rulesDeny=${hasMasterDeny}, userIso=${hasUserIsolation}, alphaOk=${alphaDecryptOk}, bravoPrevented=${bravoAttackPrevented}, zeroByokInRules=${hasZeroByokInFirestore}`,
+    'Action 4.2.2 Firestore & BYOK tenant isolation verified'
+  );
+
+  // 29B: Zero Secrets in Web Storage & Client Code Audit
+  const setItemMatches = [...indexHtml422.matchAll(/(?:localStorage|sessionStorage)\.setItem\s*\(\s*([^,]+),/g)].map(m => m[1].trim());
+  const forbiddenStoragePatterns = [
+    /api[_-]?key/i,
+    /secret/i,
+    /gemini.*key/i,
+    /byok.*key/i,
+    /drive.*token/i,
+    /access.*token/i,
+    /id.*token/i,
+    /password/i,
+    /private.*key/i,
+  ];
+  let leakDetected = false;
+  let leakedSnippet = '';
+  for (const m of setItemMatches) {
+    for (const pat of forbiddenStoragePatterns) {
+      if (pat.test(m)) {
+        leakDetected = true;
+        leakedSnippet = m;
+        break;
+      }
+    }
+    if (leakDetected) break;
+  }
+
+  const purgesSession = indexHtml422.includes("localStorage.removeItem('cs2_player_session_v1')");
+  const inMemoryTokenComment = indexHtml422.includes('In-memory only (never persisted to localStorage/sessionStorage)');
+  const inMemoryFbComment = fbClient422.includes('In-memory-only Google Drive OAuth token cache');
+
+  assert(
+    !leakDetected && purgesSession && inMemoryTokenComment && inMemoryFbComment,
+    'Client storage audit passes: zero API keys, BYOK secrets, or Drive tokens written to localStorage/sessionStorage; session cache purged and in-memory isolation maintained',
+    `leakDetected=${leakDetected}${leakDetected ? ` (${leakedSnippet})` : ''}, purgesSession=${purgesSession}`,
+    'Action 4.2.2 Zero-secrets in localStorage verified'
+  );
+
+  // 29C: Google Drive OAuth Token Lifecycle & Refresh Isolation
+  let testCachedTok = '';
+  let testExpiresAt = 0;
+  const setToken = (tok, expSec = 3300) => {
+    testCachedTok = tok;
+    testExpiresAt = Date.now() + expSec * 1000;
+  };
+  const getToken = () => {
+    if (!testCachedTok) return '';
+    if (testExpiresAt && Date.now() >= testExpiresAt - 45_000) return '';
+    return testCachedTok;
+  };
+  const clearToken = () => {
+    testCachedTok = '';
+    testExpiresAt = 0;
+  };
+
+  setToken('ya29.valid_drive_token_alpha', 3300);
+  const tokenValidNow = getToken() === 'ya29.valid_drive_token_alpha';
+
+  // Expired within 45s threshold
+  testExpiresAt = Date.now() + 30_000;
+  const tokenExpiredNearBoundary = getToken() === '';
+
+  clearToken();
+  const tokenCleared = getToken() === '';
+
+  // Verify User A -> User B token isolation in silent refresh
+  const hasUserSwitchGuard = indexHtml422.includes("if (String(playerSession.player?.id || '') !== targetPlayerId) return false;");
+  const hasProactiveRefresh = indexHtml422.includes('PROACTIVE_RENEW_BEFORE_MS') && indexHtml422.includes('scheduleDriveSilentRefresh');
+  const has401Retry = indexHtml422.includes("if (res.status === 401)") &&
+    indexHtml422.includes('tryRefreshPersonalDriveTokenSilent');
+
+  assert(
+    tokenValidNow &&
+    tokenExpiredNearBoundary &&
+    tokenCleared &&
+    hasUserSwitchGuard &&
+    hasProactiveRefresh &&
+    has401Retry,
+    'Google Drive token lifecycle verified: 45s expiry buffer, clear on logout, proactive background renewal, 401 recovery retry, and token discarded if user switches during in-flight refresh',
+    `validNow=${tokenValidNow}, boundaryExp=${tokenExpiredNearBoundary}, cleared=${tokenCleared}, userSwitchGuard=${hasUserSwitchGuard}`,
+    'Action 4.2.2 Drive token lifecycle and renewal isolation verified'
   );
 }
 

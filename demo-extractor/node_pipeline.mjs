@@ -20,9 +20,44 @@ const bz2Codec = require('unbzip2-stream/lib/bzip2');
 const bitIterator = require('unbzip2-stream/lib/bit_iterator');
 
 const MAX_DECOMPRESSED_DEM_BYTES = 1024 * 1024 * 1024; // 1 GB guard
+const MAX_BZ2_EXPANSION_RATIO = 40; // Reject synthetic bz2 decompression bombs
+const MIN_BZ2_RATIO_CHECK_BYTES = 64 * 1024;
+const MAX_TINY_BZ2_DECOMPRESSED_BYTES = 4 * 1024 * 1024; // <64 KB archive cannot expand >4 MB
 const CONTRACT = 'cs2-demo-extraction';
 const CONTRACT_VERSION = '1.0.0';
 const TOOL_VERSION = '0.3.0-node';
+
+function assertSafeBz2Expansion(compressedBytes, decompressedBytes) {
+  const cBytes = Math.max(0, Number(compressedBytes) || 0);
+  const dBytes = Math.max(0, Number(decompressedBytes) || 0);
+  if (dBytes > MAX_DECOMPRESSED_DEM_BYTES) {
+    throw new Error('حجم فایل دمو پس از استخراج از حد مجاز (۱ گیگابایت) بیشتر است.');
+  }
+  if (cBytes > 0 && cBytes < MIN_BZ2_RATIO_CHECK_BYTES && dBytes > MAX_TINY_BZ2_DECOMPRESSED_BYTES) {
+    throw new Error('نسبت فشرده‌سازی فایل .bz2 مشکوک و غیرمجاز است (محافظت ضدبمب).');
+  }
+  if (cBytes >= MIN_BZ2_RATIO_CHECK_BYTES && dBytes / cBytes > MAX_BZ2_EXPANSION_RATIO) {
+    throw new Error('نسبت بازشدن فایل .bz2 از سقف مجاز فراتر رفت (محافظت ضدبمب).');
+  }
+}
+
+async function verifyDemMagicHeader(filePath) {
+  const fh = await fs.promises.open(filePath, 'r');
+  try {
+    const hdr = Buffer.alloc(16);
+    const { bytesRead } = await fh.read(hdr, 0, 16, 0);
+    if (bytesRead < 8) {
+      throw new Error('فایل دمو بیش از حد کوتاه یا نامعتبر است.');
+    }
+    const sig = hdr.subarray(0, 7).toString('ascii');
+    const nullTerm = hdr[7] === 0x00;
+    if (!nullTerm || (sig !== 'PBDEMS2' && sig !== 'HL2DEMO')) {
+      throw new Error('هدر فایل دمو نامعتبر است (فقط PBDEMS2 یا HL2DEMO مجاز است).');
+    }
+  } finally {
+    await fh.close();
+  }
+}
 
 function emitProgress(stage, stagePct, detail = '') {
   const pct = Math.max(0, Math.min(100, Math.round(Number(stagePct) || 0)));
@@ -110,7 +145,9 @@ async function runCliDecompressToFile(bin, args, dstDemPath, totalSize, label) {
     child.stderr.on('data', () => {}); // Drain stderr so pipe buffer can never deadlock
     child.stdout.on('data', (chunk) => {
       written += chunk.length;
-      if (written > MAX_DECOMPRESSED_DEM_BYTES) {
+      try {
+        assertSafeBz2Expansion(totalSize, written);
+      } catch {
         try { child.kill('SIGKILL'); } catch {}
         outStream.destroy();
         finish(false);
@@ -174,15 +211,31 @@ async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
           if (l.startsWith('PROGRESS:')) process.stdout.write(`${l}\n`);
         }
       });
-      child.on('error', () => resolve(false));
+      let bombTriggered = false;
+      const bombPoll = setInterval(() => {
+        try {
+          const cur = fs.statSync(dstDemPath).size;
+          assertSafeBz2Expansion(totalSize, cur);
+        } catch (err) {
+          if (err?.code === 'ENOENT') return;
+          bombTriggered = true;
+          try { child.kill('SIGKILL'); } catch {}
+        }
+      }, 250);
+      bombPoll.unref?.();
+      child.on('error', () => { clearInterval(bombPoll); resolve(false); });
       child.on('close', (code) => {
+        clearInterval(bombPoll);
         if (lineBuf.startsWith('PROGRESS:')) process.stdout.write(`${lineBuf}\n`);
-        resolve(code === 0);
+        resolve(!bombTriggered && code === 0);
       });
     });
     if (ok) {
       const st = await fs.promises.stat(dstDemPath).catch(() => null);
-      if (st && st.size > 0) return true;
+      if (st && st.size > 0) {
+        assertSafeBz2Expansion(totalSize, st.size);
+        return true;
+      }
     }
     await fs.promises.rm(dstDemPath, { force: true }).catch(() => {});
     return false;
@@ -258,9 +311,16 @@ async function decompressBz2WithProgress(srcPath, dstDemPath) {
 
   const fh = await fs.promises.open(srcPath, 'r');
   try {
-    const magicBuf = Buffer.alloc(3);
-    const { bytesRead } = await fh.read(magicBuf, 0, 3, 0);
-    if (bytesRead < 3 || magicBuf[0] !== 0x42 || magicBuf[1] !== 0x5a || magicBuf[2] !== 0x68) {
+    const magicBuf = Buffer.alloc(4);
+    const { bytesRead } = await fh.read(magicBuf, 0, 4, 0);
+    if (
+      bytesRead < 4 ||
+      magicBuf[0] !== 0x42 ||
+      magicBuf[1] !== 0x5a ||
+      magicBuf[2] !== 0x68 ||
+      magicBuf[3] < 0x31 ||
+      magicBuf[3] > 0x39
+    ) {
       throw new Error('فایل انتخاب‌شده یک آرشیو معتبر bzip2 (.bz2) نیست.');
     }
   } finally {
@@ -310,9 +370,7 @@ async function decompressBz2WithProgress(srcPath, dstDemPath) {
     const flushOut = () => {
       if (outIdx <= 0) return;
       writtenBytes += outIdx;
-      if (writtenBytes > MAX_DECOMPRESSED_DEM_BYTES) {
-        throw new Error('حجم فایل دمو پس از استخراج از حد مجاز (۱ گیگابایت) بیشتر است.');
-      }
+      assertSafeBz2Expansion(totalSize, writtenBytes);
       fs.writeSync(dstFd, outArr, 0, outIdx);
       outIdx = 0;
     };
@@ -5127,6 +5185,7 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
     emitProgress('decoding', 3, 'بررسی فایل دمو و آماده‌سازی دیکدر Node.js...');
   }
 
+  await verifyDemMagicHeader(demToParse);
   const parsed = computeDemoDossierAndRaw(demToParse);
   const demStat = await fs.promises.stat(demToParse);
   const demSha = await sha256File(demToParse);
@@ -5217,7 +5276,7 @@ async function mainCli() {
   }
 }
 
-export { computeDemoDossierAndRaw, buildAiPairFromParsed };
+export { computeDemoDossierAndRaw, buildAiPairFromParsed, assertSafeBz2Expansion, verifyDemMagicHeader };
 
 if (import.meta.url === `file://${process.argv[1]}` || path.basename(process.argv[1] || '') === 'node_pipeline.mjs') {
   void mainCli();
