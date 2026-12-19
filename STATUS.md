@@ -2,7 +2,7 @@
 
 > **تاریخ تدوین:** ۱۹ دسامبر ۲۰۲۶  
 > **برند و زبان پیش‌فرض:** `CS2 Coach` — تشخیص خودکار زبان مرورگر با **بازگشت پیش‌فرض انگلیسی (`en`, `LTR`)** و پشتیبانی کامل فارسی (`fa`, `RTL`)  
-> **فاز فعلی پروژه:** فاز ۰ آمادهٔ شروع (`۰ / ۳۶` | هیچ اقدامی هنوز اجرا نشده)  
+> **فاز فعلی پروژه:** فاز ۰ آمادهٔ شروع (`۰ / ۴۴` | هیچ اقدامی هنوز اجرا نشده)  
 > **اقدام عملی بعدی:** **اقدام ۰.۱.۱** (ساخت لایهٔ توکن‌های طراحی، تایپوگرافی بین‌المللی و حذف فونت قدیمی `Digikala` در `/public/css/tokens.css` و `/public/css/base.css` مطابق `DESIGN_SYSTEM_AND_LAYOUT.md`)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -88,10 +88,10 @@
 | **فاز ۰** | بنیاد سیستم طراحی، زبان پیش‌فرض `EN` و دارایی‌های بصری | ⬜ **شروع‌نشده** | ۲ گام | ۰ / ۶ | ساخت CSS پایه و توکن‌ها، اصلاح fallback به انگلیسی و تولید تمام تصاویر هدف `.webp` |
 | **فاز ۱** | هستهٔ ماژولار بک‌اند و زیرساخت SSR سئو | ⬜ **شروع‌نشده** | ۲ گام | ۰ / ۶ | استخراج `config/`، `locales/`، `middleware/` و ساخت موتور SSR متاتگ، JSON-LD، `sitemap.xml` و `robots.txt` |
 | **فاز ۲** | لندینگ پیج جهانی، صفحات تخصصی سئو و نمونهٔ زنده | ⬜ **شروع‌نشده** | ۳ گام | ۰ / ۷ | ساخت `/`, `/fa`, ۳ صفحهٔ سئو `/cs2-*`, `/sample` مستقل و هم‌سبک‌سازی `/about` و `/privacy` |
-| **فاز ۳** | پوستهٔ سبک فضای کاری (`app.html`) و ماژول‌های شخصی | ⬜ **شروع‌نشده** | ۳ گام | ۰ / ۷ | ساخت روتر و `core/*` و انتقال صفحات `dashboard`, `upload`, `matches`, `maps`, `coach`, `settings` به فایل‌های جدا |
-| **فاز ۴** | تفکیک ماژولار ویترین `5v5 Showcase` (`/lobby`) و `/admin` | ⬜ **شروع‌نشده** | ۲ گام | ۰ / ۵ | استخراج کامل لابی ۵v۵ به `js/lobby/*` (تب متعادل هدر) و جداسازی کامل `/admin` در `admin.html` |
-| **فاز ۵** | تکمیل تفکیک `server.js`، بازنشستگی `Index.html` و ممیزی نهایی | ⬜ **شروع‌نشده** | ۲ گام | ۰ / ۵ | استخراج تمام `services/*` و `routes/*`، حذف کدهای اضافی، ارتقای `sw.js`/تست‌ها و ممیزی سرعت/سئو/E2E |
-| **مجموع** | **بازطراحی کامل، ماژولارسازی و سئوی جهانی `CS2 Coach`** | ⬜ **شروع‌نشده** | **۱۴ گام** | **۰ / ۳۶** | فرانت‌اند و بک‌اند ماژولار، لندینگ جهانی `EN/FA` و سرعت/سئو در سطح Top 3 |
+| **فاز ۳** | پوستهٔ سبک فضای کاری (`app.html`) و ماژول‌های شخصی | ⬜ **شروع‌نشده** | ۳ گام | ۰ / ۱۰ | ساخت روتر و `core/*` و انتقال صفحات `dashboard`, `upload`, `matches`, `maps`, `coach`, `settings` به فایل‌های جدا |
+| **فاز ۴** | تفکیک ماژولار ویترین `5v5 Showcase` (`/lobby`) و `/admin` | ⬜ **شروع‌نشده** | ۲ گام | ۰ / ۶ | استخراج کامل لابی ۵v۵ به `js/lobby/*` (تب متعادل هدر) و جداسازی کامل `/admin` در `admin.html` |
+| **فاز ۵** | تکمیل تفکیک `server.js`، بازنشستگی `Index.html` و ممیزی نهایی | ⬜ **شروع‌نشده** | ۲ گام | ۰ / ۹ | استخراج تمام `services/*` و `routes/*`، حذف کدهای اضافی، ارتقای `sw.js`/تست‌ها و ممیزی سرعت/سئو/E2E |
+| **مجموع** | **بازطراحی کامل، ماژولارسازی و سئوی جهانی `CS2 Coach`** | ⬜ **شروع‌نشده** | **۱۴ گام** | **۰ / ۴۴** | فرانت‌اند و بک‌اند ماژولار، لندینگ جهانی `EN/FA` و سرعت/سئو در سطح Top 3 |
 
 ---
 
@@ -155,8 +155,10 @@
 
 ##### گام ۳.۱ — ساخت `app.html` سبک، روتر و هستهٔ مشترک `js/core/*` و `js/components/*` (`⬜ شروع‌نشده`)
 *وابستگی: فاز ۰ و ۱. مرجع: `DESIGN_SYSTEM_AND_LAYOUT.md` (بخش ۱.۲، ۳.۲ و ۵).*
-- [ ] **اقدام ۳.۱.۱:** ساخت `/public/app.html` (`< 18 KB`) و ماژول‌های هسته در `/public/js/core/`: `router.js` (History API + Lazy `import()` با حفظ state)، `api.js` (هدر `X-CS2-Locale` و عبور متادیتای `quota`/`byokError`/`byokRecovery`)، `auth.js` (گوگل/فایربیس/لابی/ادمین)، `drive.js` (مدیریت `CS2 Data` با توکن صرفاً درون RAM و تمدید پس‌زمینه)، `state.js` و `ui.js`. *تأیید: بررسی نحو تمام فایل‌ها و صفر ذخیرهٔ کلید/توکن در `localStorage`/`sessionStorage`.*
-- [ ] **اقدام ۳.۱.۲:** ساخت کامپوننت‌های مشترک در `/public/js/components/`: `header.js` (۵ تب اصلی + جداکننده و `5v5 Showcase` + سهمیه + نوار موبایل)، `goal-card.js`، `quota-bar.js`، `onboarding-modal.js` (ویزارد ۳۰ ثانیه‌ای) و `chat-widget.js` (چت مربی + `radarFocus` + کارت بازیابی BYOK). *تأیید: جابه‌جایی روان بین مسیرها بدون قطع شدن چت یا پاک شدن توکن Drive.*
+- [ ] **اقدام ۳.۱.۱:** ساخت `/public/app.html` (`< 18 KB`) و ۳ ماژول پایهٔ هسته در `/public/js/core/`: `router.js` (History API + Lazy `import()` با حفظ state)، `api.js` (هدر `X-CS2-Locale` و عبور متادیتای `quota`/`byokError`/`byokRecovery`) و `ui.js` (`toast`، `confirm`، `skeleton` و فرمت‌کننده‌ها). *تأیید: بررسی نحو فایل‌ها و جابه‌جایی آزمایشی بین مسیرها.*
+- [ ] **اقدام ۳.۱.۲:** ساخت ۳ ماژول احراز هویت و وضعیت در `/public/js/core/`: `auth.js` (گوگل/فایربیس/لابی/ادمین)، `drive.js` (مدیریت `CS2 Data` با توکن صرفاً درون RAM و تمدید پس‌زمینه) و `state.js` (استور سبک وضعیت و پاک‌سازی کامل هنگام خروج). *تأیید: بررسی نحو فایل‌ها و صفر ذخیرهٔ کلید/توکن در `localStorage`/`sessionStorage`.*
+- [ ] **اقدام ۳.۱.۳:** ساخت کامپوننت‌های سبک ناوبری و خلاصه در `/public/js/components/`: `header.js` (۵ تب اصلی + جداکننده و `5v5 Showcase` + سهمیه + نوار موبایل)، `goal-card.js` و `quota-bar.js`. *تأیید: رندر تمیز هدر دسکتاپ و نوار پایین موبایل در `EN`/`LTR` و `FA`/`RTL`.*
+- [ ] **اقدام ۳.۱.۴:** ساخت کامپوننت‌های تعاملی `/public/js/components/onboarding-modal.js` (ویزارد ۳۰ ثانیه‌ای ورود اول) و `/public/js/components/chat-widget.js` (چت مربی + `radarFocus` + کارت بازیابی BYOK). *تأیید: جابه‌جایی روان بین مسیرها بدون قطع شدن چت یا پاک شدن توکن Drive.*
 
 ##### گام ۳.۲ — استخراج صفحات `/dashboard`، `/upload` و `/matches` (`⬜ شروع‌نشده`)
 *وابستگی: گام ۳.۱. مرجع: `DESIGN_SYSTEM_AND_LAYOUT.md` (بخش ۴.۲ بند ۱، ۲ و ۳).*
@@ -167,7 +169,8 @@
 ##### گام ۳.۳ — استخراج صفحات `/maps`، `/coach` و `/settings` (`⬜ شروع‌نشده`)
 *وابستگی: گام ۳.۱. مرجع: `DESIGN_SYSTEM_AND_LAYOUT.md` (بخش ۴.۲ بند ۴، ۵ و ۶).*
 - [ ] **اقدام ۳.۳.۱:** ساخت `/public/js/pages/maps.js` و `/public/css/pages/maps.css`: تحلیلگر مپ‌های `Premier`/`FACEIT`/`Competitive` (کارت‌های `First Pick`/`Priority Ban`، بارگذاری دسته‌ای `CT/T` درایو، جدول ۹ مپ همراه `vertigo.webp` و رادار چندمسابقه‌ای `CS2RadarMap`). *تأیید: عدم نمایش هیچ دادهٔ لابی دوستانه و عملکرد روان تغییر مود.*
-- [ ] **اقدام ۳.۳.۲:** ساخت `/public/js/pages/coach.js`، `/public/css/pages/coach.css` و `/public/js/pages/settings.js`، `/public/css/pages/settings.css`: انتقال کامل معیار رنک ۹ شاخصی + تحلیل عمیق AI + چت مربی به `/coach`؛ و تجمیع تنظیمات پروفایل/SteamID/زبان، Google Drive (`CS2 Data` + مهاجرت قدیمی)، سهمیهٔ روزانه و BYOK (`AIza••••1234` + تست + حذف فوری + راهنما) و کد دعوت `CS2L-` در `/settings`. *تأیید: صفر نشت لابی برای `public_user` و حفظ تجربهٔ دوگانه برای `community_member`.*
+- [ ] **اقدام ۳.۳.۲:** ساخت `/public/js/pages/coach.js` و `/public/css/pages/coach.css`: صفحهٔ مستقل مربی هوشمند و معیار رنک ۹ شاخصی (دو کارت قوت/شکاف، نوارهای مقایسه با قطبیت صحیح `lower_better`، تحلیل عمیق AI، بازیابی خطای BYOK و چت مربی). *تأیید: صفر نشت لابی برای `public_user` و حفظ سوئیچر اختیاری دوگانه برای `community_member`.*
+- [ ] **اقدام ۳.۳.۳:** ساخت `/public/js/pages/settings.js` و `/public/css/pages/settings.css`: صفحهٔ یکپارچهٔ تنظیمات با ۴ تب (پروفایل/SteamID/رنک/نقش/زبان، Google Drive `CS2 Data` و مهاجرت قدیمی، سهمیهٔ روزانه و BYOK رمزنگاری‌شده `AIza••••1234` + تست/حذف فوری/راهنما، و فرم اختیاری کد دعوت `CS2L-`). *تأیید: عدم ذخیرهٔ هیچ راز یا کلیدی در `localStorage` و کارکرد کامل تست/حذف BYOK.*
 
 ---
 
@@ -176,8 +179,9 @@
 ##### گام ۴.۱ — استخراج کامل ویترین دوستانه به `/public/js/lobby/*` (`⬜ شروع‌نشده`)
 *وابستگی: فاز ۳. مرجع: `DESIGN_SYSTEM_AND_LAYOUT.md` (بخش ۴.۳).*
 - [ ] **اقدام ۴.۱.۱:** ساخت `/public/css/pages/lobby.css`، `/public/js/lobby/banner.js` (بنر شفاف `Read-Only Showcase` و زیرناوبری ۵ بخشی)، `/public/js/lobby/matches.js` و `/public/js/lobby/series.js`. *تأیید: لود تنبل (صفر دانلود روی `/dashboard`) و قفل فقط‌خواندنی کامل برای مهمان و `public_user`.*
-- [ ] **اقدام ۴.۱.۲:** ساخت `/public/js/lobby/draft.js` (اتاق مپ درفت `BO3/BO5` + مشاور فقط‌خواندنی) و `/public/js/lobby/balancer.js` (تیم‌ساز ۵v۵ با پیش‌نمایش محلی برای غریبه‌ها و ثبت رسمی صرفاً برای عضو/ادمین). *تأیید: رد تغییرات توسط `public_user` در UI و API (`403`).*
-- [ ] **اقدام ۴.۱.۳:** ساخت `/public/js/lobby/players.js` (جدول و پروفایل عضو لابی)، `/public/js/lobby/medals.js` (بارگذاری تنبل تصاویر مدال‌ها) و `/public/js/lobby/teams.js`. *تأیید: عدم لود شدن هیچ PNG مدالی خارج از `/lobby/medals`.*
+- [ ] **اقدام ۴.۱.۲:** ساخت `/public/js/lobby/draft.js` (اتاق مپ درفت `BO3/BO5` + مشاور فقط‌خواندنی و قفل کلیک تایل‌ها برای مهمان و `public_user`). *تأیید: رد تغییرات توسط `public_user` در UI و API (`403`).*
+- [ ] **اقدام ۴.۱.۳:** ساخت `/public/js/lobby/balancer.js` (تیم‌ساز ۵v۵ با پیش‌نمایش محلی/کپی ترکیب برای غریبه‌ها و ثبت رسمی صرفاً برای عضو/ادمین). *تأیید: قفل دکمه‌های ثبت/لغو ترکیب رسمی برای غریبه‌ها.*
+- [ ] **اقدام ۴.۱.۴:** ساخت `/public/js/lobby/players.js` (جدول و پروفایل عضو لابی)، `/public/js/lobby/medals.js` (بارگذاری تنبل تصاویر مدال‌ها) و `/public/js/lobby/teams.js`. *تأیید: عدم لود شدن هیچ PNG مدالی خارج از `/lobby/medals`.*
 
 ##### گام ۴.۲ — جداسازی کامل کنسول مدیریت `/admin` (`⬜ شروع‌نشده`)
 *وابستگی: فاز ۳. مرجع: `DESIGN_SYSTEM_AND_LAYOUT.md` (بخش ۴.۴).*
@@ -190,20 +194,24 @@
 
 ##### گام ۵.۱ — تکمیل استخراج `server/services/*` و `server/routes/*` (`⬜ شروع‌نشده`)
 *وابستگی: فاز ۱ و ۴. مرجع: `BACKEND_MODULE_MAP.md` (بخش ۱، ۲ و ۳).*
-- [ ] **اقدام ۵.۱.۱:** استخراج سرویس‌های امن و مستقل: `services/steam.js`، `services/quota.js`، `services/byok.js`، `services/demo-security.js` و `services/demo-queue.js` به‌همراه `routes/quota-byok.routes.js` و `routes/public.routes.js`. *تأیید: عبور کامل تست‌های ضدبمب، هدر باینری، سهمیه، BYOK AES-256-GCM و SSRF.*
-- [ ] **اقدام ۵.۱.۲:** استخراج سرویس‌های داده و AI: `services/sheets-store.js`، `services/demo-pipeline.js`، `services/demo-insights.js`، `services/rank-engine.js`، `services/map-advice.js`، `services/gemini.js` و `services/ai-context.js`. *تأیید: حفظ دقیق خروجی `rankBenchmark`، `instant-report`، `match-recap` و `solo_pro` بدون تغییر قرارداد JSON.*
-- [ ] **اقدام ۵.۱.۳:** استخراج `routes/auth.routes.js`، `routes/lobby.routes.js`، `routes/demo.routes.js`، `routes/personal.routes.js` و `routes/ai.routes.js` و تبدیل `/server.js` به نقطهٔ ورود نازک (زیر `150` خط). *تأیید: کارکرد ۱۰۰٪ تمام ۶۰+ مسیر `/api/*` با همان کدهای HTTP.*
+- [ ] **اقدام ۵.۱.۱:** استخراج سرویس‌های امن و حساب: `/server/services/steam.js` (ضد SSRF)، `/server/services/quota.js` (سهمیهٔ روزانهٔ UTC) و `/server/services/byok.js` (رمزنگاری `AES-256-GCM + AAD`، ماسک‌سازی و خطاهای ۷گانه). *تأیید: عبور کامل تست‌های SSRF، سهمیه و BYOK.*
+- [ ] **اقدام ۵.۱.۲:** استخراج محافظ‌های فایل دمو: `/server/services/demo-security.js` (هدر باینری و ضدبمب `.bz2`) و `/server/services/demo-queue.js` (صف محدود FIFO و لغو کار). *تأیید: عبور تست‌های ضدبمب، هدر جعلی و صف `503`.*
+- [ ] **اقدام ۵.۱.۳:** استخراج مخزن دادهٔ لابی: `/server/services/sheets-store.js` (ارتباط Sheets/Drive مشترک، `memoryStore`، `sanitizePlayersWithAccounts` و متادیتای اتصال `CS2L-`). *تأیید: صفر ورود `fb_*` به `db.players` و عدم افشای `linkedEmail`/`inviteTokenHash`.*
+- [ ] **اقدام ۵.۱.۴:** استخراج موتور پردازش دمو: `/server/services/demo-pipeline.js` (اجرای `node_pipeline.mjs` و مدیریت `/tmp`) و `/server/services/demo-insights.js` (`extractPersonalDemoTacticalSummary`، `buildInstantDemoCoachReport` و `buildPersonalMatchRecap`). *تأیید: حفظ دقیق قرارداد خروجی گزارش فوری و ریکپ دوزبانه.*
+- [ ] **اقدام ۵.۱.۵:** استخراج سرویس‌های تحلیل و هوش مصنوعی: `/server/services/rank-engine.js`، `/server/services/map-advice.js`، `/server/services/gemini.js` و `/server/services/ai-context.js` (`solo_pro` و `radarFocus`). *تأیید: حفظ دقیق خروجی `rankBenchmark`، پیک/بن فردی و کانتکست چت‌بات.*
+- [ ] **اقدام ۵.۱.۶:** استخراج دستهٔ اول مسیرها: `/server/routes/public.routes.js`، `/server/routes/quota-byok.routes.js`، `/server/routes/auth.routes.js` و `/server/routes/lobby.routes.js` (شامل قفل `allowPublicUser: false`). *تأیید: کارکرد دقیق تمام مسیرهای عمومی، احراز، سهمیه، BYOK و لابی با همان کدهای HTTP.*
+- [ ] **اقدام ۵.۱.۷:** استخراج دستهٔ دوم مسیرها: `/server/routes/demo.routes.js`، `/server/routes/personal.routes.js` و `/server/routes/ai.routes.js` (شامل SSE و `useSiteQuotaOnce`) و تبدیل `/server.js` به نقطهٔ ورود نازک (زیر `150` خط). *تأیید: کارکرد ۱۰۰٪ تمام ۶۰+ مسیر `/api/*` و اجرای تمیز سرور روی پورت `3000`.*
 
 ##### گام ۵.۲ — بازنشستگی فایل غول‌پیکر، ارتقای PWA/تست‌ها و ممیزی سرعت/سئو/E2E (`⬜ شروع‌نشده`)
 *وابستگی: گام ۵.۱.*
 - [ ] **اقدام ۵.۲.۱:** بازنشستگی کامل `/Index.html` `3.9 MB` (حذف یا ریدایرکت تمیز `/Index.html` ← `/` در سرور)، به‌روزرسانی `/public/sw.js` (ارتقای `CACHE_NAME` و precache فایل‌های پوستهٔ جدید) و به‌روزرسانی اسکریپت‌های `build`/`lint` در `/package.json` برای بررسی نحو تمام فایل‌های `server/**/*.js` و `public/js/**/*.js`. *تأیید: عدم باقی ماندن فایل مرده یا کش قدیمی در سرویس‌ورکر.*
-- [ ] **اقدام ۵.۲.۲:** همگام‌سازی مسیرهای تست در `/demo-extractor/tests/smoke_contract_test.mjs` و `/firestore.rules.test.ts` با ساختار ماژولار جدید و اجرای کامل ممیزی نهایی: تست E2E تمام سناریوها (`guest`, `public_user EN/FA`, `community_member`, `admin`, آپلود دمو/رادار/معیار رنک، سهمیه/BYOK)، بررسی بودجهٔ حجم لندینگ و `app.html`، اعتبارسنجی متاتگ/JSON-LD/`sitemap.xml`/`robots.txt`، عبور `npm run i18n:check`، `smoke_contract_test.mjs --strict`، `firestore.rules.test.ts`، `compile_applet` و `lint_applet` و بستن نقشهٔ راه `v2.0`. *تأیید: تمام ۳۶ اقدام تیک خورده و تمام فازها روی `✅ تکمیل شده` باشند.*
+- [ ] **اقدام ۵.۲.۲:** همگام‌سازی مسیرهای تست در `/demo-extractor/tests/smoke_contract_test.mjs` و `/firestore.rules.test.ts` با ساختار ماژولار جدید و اجرای کامل ممیزی نهایی: تست E2E تمام سناریوها (`guest`, `public_user EN/FA`, `community_member`, `admin`, آپلود دمو/رادار/معیار رنک، سهمیه/BYOK)، بررسی بودجهٔ حجم لندینگ و `app.html`، اعتبارسنجی متاتگ/JSON-LD/`sitemap.xml`/`robots.txt`، عبور `npm run i18n:check`، `smoke_contract_test.mjs --strict`، `firestore.rules.test.ts`، `compile_applet` و `lint_applet` و بستن نقشهٔ راه `v2.0`. *تأیید: تمام ۴۴ اقدام تیک خورده و تمام فازها روی `✅ تکمیل شده` باشند.*
 
 ---
 
 ## ۵. قرارداد یادآور اقدام عملی بعدی
 
-> **وضعیت فعلی:** `۰ / ۳۶` اقدام انجام‌شده (نقشهٔ راه بازطراحی و ماژولارسازی `v2.0` آمادهٔ اجراست).  
+> **وضعیت فعلی:** `۰ / ۴۴` اقدام انجام‌شده (نقشهٔ راه بازطراحی و ماژولارسازی `v2.0` با تقسیم‌بندی ریز و ایمن آمادهٔ اجراست).  
 > هر بار که کاربر دستور **«برو سراغ اقدام عملی بعدی»** را می‌دهد، دقیقاً اولین اقدام تیک‌نخورده (در حال حاضر: **اقدام ۰.۱.۱**) با مطالعهٔ بخش متناظر در اسناد مکمل اجرا، تست و بلافاصله در بخش ۶ همین فایل ثبت می‌شود و سپس این خط، جدول کلان و هدر بالای فایل روی **اقدام عملی بعدی** به‌روزرسانی می‌گردند.
 
 ---
@@ -212,4 +220,5 @@
 
 *پس از اتمام هر اقدام یا گام، یک ردیف کوتاه شامل تاریخ، فایل‌های تغییریافته، خلاصهٔ تغییر، نتیجهٔ تست و نام اقدام عملی بعدی اینجا ثبت می‌شود:*
 
-- **۱۹ دسامبر ۲۰۲۶ — تدوین نقشهٔ راه جدید بازطراحی و ماژولارسازی (`CS2 Coach v2.0`):** (`/STATUS.md`, `/DESIGN_SYSTEM_AND_LAYOUT.md`, `/LANDING_COPY_AND_SEO.md`, `/VISUAL_ASSET_SPEC.md`, `/BACKEND_MODULE_MAP.md`) بر اساس جمع‌بندی معماری (مدل ترکیبی SEO-First + App Shell، برچسب متعادل `5v5 Showcase` در هدر، زبان پیش‌فرض انگلیسی در نبود زبان تعریف‌شده و تفکیک هم‌زمان بک‌اند `server.js`)، نقشهٔ راه قبلی جایگزین و برنامهٔ کامل **۶ فاز، ۱۴ گام و ۳۶ اقدام عملی** به‌همراه ۴ سند مکمل تخصصی (سیستم طراحی/چیدمان تمام صفحات، متن دوزبانه و سئو/JSON-LD، کارگردانی هنری تک‌تک تصاویر شامل کشف غیاب `vertigo.webp` و نقشهٔ تفکیک `server.js` ۲۰۶۰۳ خطی) تدوین شد. هیچ کدی در برنامه هنوز تغییر داده نشده است. **اقدام عملی بعدی: اقدام ۰.۱.۱**.
+- **۱۹ دسامبر ۲۰۲۶ — تدوین نقشهٔ راه جدید بازطراحی و ماژولارسازی (`CS2 Coach v2.0`):** (`/STATUS.md`, `/DESIGN_SYSTEM_AND_LAYOUT.md`, `/LANDING_COPY_AND_SEO.md`, `/VISUAL_ASSET_SPEC.md`, `/BACKEND_MODULE_MAP.md`) بر اساس جمع‌بندی معماری (مدل ترکیبی SEO-First + App Shell، برچسب متعادل `5v5 Showcase` در هدر، زبان پیش‌فرض انگلیسی در نبود زبان تعریف‌شده و تفکیک هم‌زمان بک‌اند `server.js`)، نقشهٔ راه قبلی جایگزین و ۴ سند مکمل تخصصی تدوین شدند. هنوز هیچ کدی در برنامه تغییر داده نشده است.
+- **۱۹ دسامبر ۲۰۲۶ — ریزتر کردن اقدامات سنگین در `STATUS.md` (`۳۶` ← `۴۴` اقدام اتمی):** (`/STATUS.md`) بر اساس بررسی قابلیت اجرای مطمئن تک‌نوبته، اقدامات سنگین در فاز ۳ (`۳.۱.۱` به ۲ اقدام و `۳.۱.۲` کامپوننت‌ها به ۲ اقدام، `۳.۳.۲` به دو اقدام مستقل `/coach` و `/settings`)، فاز ۴ (جدا کردن `draft.js` و `balancer.js`) و فاز ۵ (شکستن `۵.۱.۱`، `۵.۱.۲` و `۵.۱.۳` به ۷ اقدام کوچک و تک‌حوزه) بازآرایی شدند تا تمام **۴۴ اقدام عملی** کوچک، کم‌ریسک و قابل تأیید مستقل باشند. **اقدام عملی بعدی: اقدام ۰.۱.۱**.
