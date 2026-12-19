@@ -9,12 +9,14 @@
 
 - **Privacy Policy (Bilingual `FA` / `EN`):** `GET /privacy` (`/public/privacy.html`)
 - **About the App:** `GET /about` (`/public/about.html`)
-- **Public Architecture & Role Isolation Spec:** [`/ARCHITECTURE_PUBLIC.md`](./ARCHITECTURE_PUBLIC.md)
-- **User Profile & Rank Benchmark Contract:** [`/USER_PROFILE_AND_RANK_CONTRACT.md`](./USER_PROFILE_AND_RANK_CONTRACT.md)
-- **Firestore Security Spec & Rules:** [`/security_spec.md`](./security_spec.md) & [`/firestore.rules`](./firestore.rules)
+- **Firestore Security Rules:** [`/firestore.rules`](./firestore.rules)
 - **Google OAuth Production & Verification Guide (`Testing` → `In Production`):** [`/OAUTH_PRODUCTION_GUIDE.md`](./OAUTH_PRODUCTION_GUIDE.md)
-- **Legacy Drive Migration Plan:** [`/DRIVE_MIGRATION_PLAN.md`](./DRIVE_MIGRATION_PLAN.md)
-- **Roadmap & Execution Log:** [`/STATUS.md`](./STATUS.md)
+- **Internationalization Contributor Guide (`i18n`):** [`/I18N_CONTRIBUTING.md`](./I18N_CONTRIBUTING.md)
+- **Redesign Roadmap & Execution Log (`v2.0`):** [`/STATUS.md`](./STATUS.md)
+  - [`/DESIGN_SYSTEM_AND_LAYOUT.md`](./DESIGN_SYSTEM_AND_LAYOUT.md) — Design tokens, hybrid architecture & page-by-page layout
+  - [`/LANDING_COPY_AND_SEO.md`](./LANDING_COPY_AND_SEO.md) — Bilingual landing copy, keywords, meta/hreflang & JSON-LD
+  - [`/VISUAL_ASSET_SPEC.md`](./VISUAL_ASSET_SPEC.md) — Asset audit, image concepts, palettes, dimensions & alt text
+  - [`/BACKEND_MODULE_MAP.md`](./BACKEND_MODULE_MAP.md) — Modular decomposition plan for `server.js`
 
 ## Tech Stack
 
@@ -59,7 +61,7 @@
 
 - **صفحهٔ سیاست حریم خصوصی دوزبانه:** مسیر `/privacy` (توضیح شفاف اسکوپ `drive.file`، پوشهٔ `CS2 Data`، ساختار Firestore و قوانین نگهداری/حذف داده)
 - **راهنمای خروج OAuth از `Testing` به `In Production`:** [`OAUTH_PRODUCTION_GUIDE.md`](./OAUTH_PRODUCTION_GUIDE.md)
-- **معماری نسخهٔ عمومی و ماتریس دسترسی‌ها:** [`ARCHITECTURE_PUBLIC.md`](./ARCHITECTURE_PUBLIC.md)
+- **راهنمای افزودن زبان جدید (`i18n`):** [`I18N_CONTRIBUTING.md`](./I18N_CONTRIBUTING.md)
 - **نقشهٔ راه و وضعیت اجرای گام‌ها:** [`STATUS.md`](./STATUS.md)
 
 ## نکات مهم استقرار و امنیت
