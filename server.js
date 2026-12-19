@@ -391,9 +391,97 @@ function requireAdmin(pin) {
   }
 }
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const PLAYER_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+function resolveSessionSecret() {
+  const explicit = String(process.env.SESSION_SECRET || '').trim();
+  if (explicit) return explicit;
+  let firebaseSeed = '';
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
+    const cfg = JSON.parse(raw);
+    firebaseSeed = `${cfg?.projectId || ''}|${cfg?.appId || ''}|${cfg?.apiKey || ''}`;
+  } catch {}
+  return crypto
+    .createHmac('sha256', 'cs2-lobby-session-secret-v1')
+    .update([
+      ADMIN_PIN,
+      SPREADSHEET_ID,
+      DRIVE_FOLDER_ID,
+      DRIVE_DEMO_FOLDER_ID,
+      process.env.GOOGLE_CLIENT_SECRET || '',
+      process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || '',
+      firebaseSeed,
+    ].join('|'))
+    .digest('hex');
+}
+const SESSION_SECRET = resolveSessionSecret();
+const PLAYER_COOKIE_NAME = 'cs2_player_session';
+const PLAYER_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const PLAYER_REMEMBER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const PLAYER_REMEMBER_REFRESH_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
 const authRateBuckets = new Map();
+
+function parseCookies(req) {
+  const header = String(req?.headers?.cookie || '');
+  const out = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function isHttpsRequest(req) {
+  if (req?.secure) return true;
+  const fwd = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  if (fwd === 'https') return true;
+  const origin = String(req?.headers?.origin || '').trim().toLowerCase();
+  return origin.startsWith('https://');
+}
+
+function formatPlayerCookieHeader(req, value, maxAgeSec = null) {
+  const parts = [`${PLAYER_COOKIE_NAME}=${encodeURIComponent(String(value || ''))}`, 'Path=/', 'HttpOnly'];
+  if (typeof maxAgeSec === 'number' && Number.isFinite(maxAgeSec)) {
+    parts.push(`Max-Age=${Math.max(0, Math.floor(maxAgeSec))}`);
+  }
+  if (isHttpsRequest(req)) {
+    parts.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+}
+
+function setPlayerSessionCookie(res, req, token, { remember = false } = {}) {
+  const maxAgeSec = remember ? Math.floor(PLAYER_REMEMBER_TTL_MS / 1000) : null;
+  res.setHeader('Set-Cookie', formatPlayerCookieHeader(req, token, maxAgeSec));
+}
+
+function clearPlayerSessionCookie(res, req) {
+  res.setHeader('Set-Cookie', formatPlayerCookieHeader(req, '', 0));
+}
+
+function verifyOriginOrAjaxForCookie(req) {
+  const xrw = String(req?.headers?.['x-requested-with'] || '').trim().toLowerCase();
+  if (xrw === 'xmlhttprequest') return;
+  const origin = String(req?.headers?.origin || '').trim();
+  const reqHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim().toLowerCase();
+  if (origin && reqHost) {
+    try {
+      const parsedOrigin = new URL(origin);
+      if (parsedOrigin.host.toLowerCase() === reqHost) return;
+    } catch {}
+  }
+  throw createError('درخواست از مبدأ نامعتبر رد شد.', 403);
+}
 
 function checkAuthRateLimit(req) {
   const key = String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
@@ -450,20 +538,22 @@ function verifyPassword(password, storedHash) {
   }
 }
 
-function signPlayerToken(playerId) {
+function signPlayerToken(playerId, { remember = false } = {}) {
   const now = Date.now();
+  const ttl = remember ? PLAYER_REMEMBER_TTL_MS : PLAYER_TOKEN_TTL_MS;
   const payload = base64Url(
     JSON.stringify({
       sub: String(playerId),
+      rem: Boolean(remember),
       iat: now,
-      exp: now + PLAYER_TOKEN_TTL_MS,
+      exp: now + ttl,
     })
   );
   const sig = base64Url(crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest());
   return `${payload}.${sig}`;
 }
 
-function verifyPlayerToken(token) {
+function verifyPlayerTokenMeta(token) {
   if (!token || typeof token !== 'string' || !token.includes('.')) return null;
   const [payloadB64, sigB64] = token.split('.');
   if (!payloadB64 || !sigB64) return null;
@@ -475,10 +565,20 @@ function verifyPlayerToken(token) {
     const raw = Buffer.from(payloadB64.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
     const parsed = JSON.parse(raw);
     if (!parsed?.sub || !parsed?.exp || Number(parsed.exp) <= Date.now()) return null;
-    return String(parsed.sub);
+    return {
+      playerId: String(parsed.sub),
+      remember: Boolean(parsed.rem),
+      iat: Number(parsed.iat || 0),
+      exp: Number(parsed.exp),
+    };
   } catch {
     return null;
   }
+}
+
+function verifyPlayerToken(token) {
+  const meta = verifyPlayerTokenMeta(token);
+  return meta ? meta.playerId : null;
 }
 
 function sanitizePersonalSummaryPayload(raw) {
@@ -7522,6 +7622,7 @@ function saveMatchInMemory(m) {
 // --- Express routes ---
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '18mb' }));
 app.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json');
@@ -9108,10 +9209,17 @@ async function persistPlayerPasswordUpdate({ playerId, currentPassword, newPassw
 async function requirePlayerAuth(req) {
   const authHeader = String(req.headers?.authorization || '');
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const playerId = verifyPlayerToken(bearer);
-  if (!playerId) {
+  const cookieToken = !bearer ? String(parseCookies(req)[PLAYER_COOKIE_NAME] || '').trim() : '';
+  const rawToken = bearer || cookieToken;
+  const meta = verifyPlayerTokenMeta(rawToken);
+  if (!meta?.playerId) {
     throw createError('برای دسترسی به این بخش، ابتدا وارد حساب کاربری بازیکن خود شوید.', 401);
   }
+  const method = String(req?.method || 'GET').toUpperCase();
+  if (!bearer && cookieToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    verifyOriginOrAjaxForCookie(req);
+  }
+  const playerId = meta.playerId;
   const [data, accounts] = await Promise.all([
     loadCurrentAppData(),
     loadPlayerAccountsForAuth(),
@@ -9126,6 +9234,10 @@ async function requirePlayerAuth(req) {
     player,
     data,
     mustChangePassword,
+    token: rawToken,
+    remember: Boolean(meta.remember),
+    exp: Number(meta.exp || 0),
+    fromCookie: !bearer && Boolean(cookieToken),
   };
 }
 
@@ -9288,9 +9400,12 @@ app.post('/api/player/login', async (req, res, next) => {
     }
 
     const mustChangePassword = String(matched.mustChangePassword || '').toLowerCase() === 'true';
-    const token = signPlayerToken(player.id);
+    const remember = Boolean(req.body?.remember);
+    const token = signPlayerToken(player.id, { remember });
+    setPlayerSessionCookie(res, req, token, { remember });
     res.json({
       token,
+      remember,
       player: {
         id: String(player.id),
         name: clean(player.name, 60),
@@ -9308,7 +9423,15 @@ app.post('/api/player/login', async (req, res, next) => {
 app.get('/api/player/me', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
+    let activeToken = auth.token;
+    const remainingMs = Number(auth.exp || 0) - Date.now();
+    if (auth.remember && remainingMs < PLAYER_REMEMBER_REFRESH_WINDOW_MS) {
+      activeToken = signPlayerToken(auth.player.id, { remember: true });
+      setPlayerSessionCookie(res, req, activeToken, { remember: true });
+    }
     res.json({
+      token: activeToken,
+      remember: Boolean(auth.remember),
       player: {
         id: String(auth.player.id),
         name: clean(auth.player.name, 60),
@@ -9318,6 +9441,19 @@ app.get('/api/player/me', async (req, res, next) => {
         mustChangePassword: Boolean(auth.mustChangePassword),
       },
     });
+  } catch (err) {
+    if (err?.statusCode === 401 && parseCookies(req)[PLAYER_COOKIE_NAME]) {
+      clearPlayerSessionCookie(res, req);
+    }
+    next(err);
+  }
+});
+
+app.post('/api/player/logout', (req, res, next) => {
+  try {
+    verifyOriginOrAjaxForCookie(req);
+    clearPlayerSessionCookie(res, req);
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -9375,10 +9511,13 @@ app.post('/api/player/change-password', async (req, res, next) => {
       newPassword,
     });
 
-    const token = signPlayerToken(auth.player.id);
+    const remember = Boolean(auth.remember);
+    const token = signPlayerToken(auth.player.id, { remember });
+    setPlayerSessionCookie(res, req, token, { remember });
     res.json({
       ok: true,
       token,
+      remember,
       player: {
         id: String(auth.player.id),
         name: clean(auth.player.name, 60),

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-  <base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0e12"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="CS2 Lobby"><meta name="description" content="Counter-Strike 2 community hub for 5v5 map drafting, match history, and player/team statistics."><meta property="og:title" content="CS2 Lobby"><meta property="og:description" content="Counter-Strike 2 community hub for 5v5 map drafting, match history, and player/team statistics."><title>CS2 Lobby</title>
   <link rel="manifest" href="/manifest.webmanifest"><link rel="preload" as="image" href="/assets/aistudio/web_logo_3d148028.webp"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/webp" href="/assets/aistudio/web_logo_3d148028.webp"><link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -537,7 +537,7 @@ body.is-loading{overflow:hidden}
     <section id="page-personal-matches" class="hidden"></section>
     <section id="page-admin" class="hidden"></section>
   </main>
-  <footer class="foot" id="appFooter"><a href="/privacy" style="color:inherit;text-decoration:underline;text-underline-offset:3px">حریم خصوصی / Privacy</a><span>CS2 LOBBY · مرکز آمار دورهمی ۵v۵ و فضای تحلیل شخصی استیم</span><span>GG WP — رقابت دقیق، تحلیل حرفه‌ای</span></footer>
+  <footer class="foot" id="appFooter"><a href="/privacy" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;text-underline-offset:3px">حریم خصوصی / Privacy</a><span>CS2 LOBBY · مرکز آمار دورهمی ۵v۵ و فضای تحلیل شخصی استیم</span><span>GG WP — رقابت دقیق، تحلیل حرفه‌ای</span></footer>
 </div>
 <nav class="mobile-bottom-nav" id="mobileNav" aria-label="ناوبری موبایل"></nav>
 <div id="modal-root"></div><div id="ai-chat-root"></div><div id="pwa-root"></div><div id="offline-root"></div><div id="toast-root"></div>
@@ -563,7 +563,79 @@ let profileTab = 'overview', selectedProfileMedalKey = '';
 let teamFilterCategoryId = '';
 let matchFilters = { categoryId: '', mapId: '', teamId: '', winnerId: '', query: '' };
 let activeMatchDetailId = '';
-let playerSession = { token: '', player: null };
+let playerSession = { token: '', player: null, remember: false };
+const NAV_ROUTE_STORAGE_KEY = 'cs2_active_route_v1';
+try { localStorage.removeItem('cs2_player_session_v1'); } catch {}
+function savePlayerSession(nextSession) {
+  const normalized = (nextSession && (nextSession.token || nextSession.player))
+    ? { token: String(nextSession.token || ''), player: nextSession.player || null, remember: Boolean(nextSession.remember) }
+    : { token: '', player: null, remember: false };
+  playerSession = normalized;
+  try { localStorage.removeItem('cs2_player_session_v1'); } catch {}
+  return playerSession;
+}
+let _playerSessionBootPromise = null;
+async function restorePlayerSessionFromServer() {
+  if (typeof google !== 'undefined' && google.script?.run) return false;
+  if (_playerSessionBootPromise) return _playerSessionBootPromise;
+  _playerSessionBootPromise = (async () => {
+    try {
+      const res = await fetch('/api/player/me', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      if (!res.ok) {
+        if (res.status === 401) savePlayerSession({ token: '', player: null, remember: false });
+        return false;
+      }
+      const data = await res.json().catch(() => null);
+      if (data?.player) {
+        savePlayerSession({
+          token: data.token || '',
+          player: data.player,
+          remember: Boolean(data.remember),
+        });
+        if (typeof window.syncPersonalDriveHint === 'function') {
+          void window.syncPersonalDriveHint({ autoRefresh: true });
+        }
+        return true;
+      }
+    } catch {}
+    return false;
+  })().finally(() => {
+    _playerSessionBootPromise = null;
+  });
+  return _playerSessionBootPromise;
+}
+function saveNavRouteState(patch = {}) {
+  try {
+    const next = {
+      page,
+      workspaceMode,
+      lastPublicPage,
+      lastPersonalPage,
+      lastNonAdminPage,
+      selectedPlayerId,
+      activePersonalMatchId,
+      profileTab,
+      ...patch,
+      updatedAt: Date.now(),
+    };
+    sessionStorage.setItem(NAV_ROUTE_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+}
+function loadNavRouteState() {
+  try {
+    const raw = sessionStorage.getItem(NAV_ROUTE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 let postPlayerLoginAction = null;
 let postPasswordChangeAction = null;
 let editingMatchId = '';
@@ -627,6 +699,7 @@ function rpc(name, arg) {
     parseScoreboard: ['POST', '/api/parse-scoreboard', arg],
     playerLogin: ['POST', '/api/player/login', arg],
     playerMe: ['GET', '/api/player/me', null],
+    playerLogout: ['POST', '/api/player/logout', {}],
     playerChangePassword: ['POST', '/api/player/change-password', arg],
     playerGetPersonalSummary: ['GET', '/api/player/personal-summary', null],
     playerSavePersonalSummary: ['POST', '/api/player/personal-summary', arg],
@@ -636,7 +709,7 @@ function rpc(name, arg) {
   };
   const route = routes[name];
   if (!route) return Promise.reject(Error('تابع ناشناخته: ' + name));
-  const headers = { 'Content-Type': 'application/json' };
+  const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
   const isAdminOnlyRpc = ['verifyAdmin', 'adminSave', 'adminDelete'].includes(name);
   const hasExplicitPin = Boolean(arg && typeof arg === 'object' && arg.pin);
   if (playerSession.token && !isAdminOnlyRpc && !(name === 'parseScoreboard' && hasExplicitPin)) {
@@ -648,7 +721,9 @@ function rpc(name, arg) {
     let data = null;
     try { data = rawText ? JSON.parse(rawText) : null; } catch {}
     if (response.status === 401 && ['playerMe', 'playerChangePassword', 'playerGetPersonalSummary', 'playerSavePersonalSummary', 'playerUpdateProfile', 'aiPlayerAnalysis', 'aiChat'].includes(name)) {
+      const hadToken = Boolean(playerSession.token);
       if (typeof clearPlayerSession === 'function') clearPlayerSession(false);
+      if (hadToken && typeof toast === 'function') toast('نشست حساب کاربری منقضی شد؛ لطفاً دوباره وارد شوید.', true);
     }
     if (data === null || (typeof data !== 'object' && data !== true)) {
       if (response.status === 413) throw Error('حجم تصاویر ارسالی برای سرور بیش از حد مجاز است؛ لطفاً با کیفیت یا حجم کمتر دوباره امتحان کنید.');
@@ -783,7 +858,8 @@ function ensurePersonalWorkspaceLoaded() {
     window.personalDrive?.loadServerSummaryStatus?.().catch(() => {});
   }
   const pd = window.personalDrive?.getState?.();
-  const canTryAutoSync = Boolean(pd?.auth?.hasToken || (pd?.auth?.hasSignedInUser && !pd?.auth?.silentAttempted));
+  const driveInitialized = Boolean(pd?.auth?.initialized);
+  const canTryAutoSync = Boolean(pd?.auth?.hasToken || (driveInitialized && pd?.auth?.hasSignedInUser && !pd?.auth?.silentAttempted));
   if (pd && !pd.indexData && !pd.loading && !pd.error && canTryAutoSync) {
     window.personalDrive.loadMatchesIndex({ forceReload: false, createIfMissing: false }).catch(() => {});
   }
@@ -802,6 +878,7 @@ function switchWorkspaceMode(nextMode) {
     workspaceMode = 'personal';
     const target = PERSONAL_PAGE_SET.has(lastPersonalPage) ? lastPersonalPage : 'personal-dashboard';
     saveEntryPref({ lastMode: 'personal', lastPage: target });
+    saveNavRouteState({ page: target, workspaceMode: 'personal', lastPersonalPage: target });
     ensurePersonalWorkspaceLoaded();
     go(target);
     return;
@@ -809,6 +886,7 @@ function switchWorkspaceMode(nextMode) {
   workspaceMode = 'public';
   const target = (lastPublicPage && !PERSONAL_PAGE_SET.has(lastPublicPage) && lastPublicPage !== 'admin' && lastPublicPage !== 'entry') ? lastPublicPage : 'draft';
   saveEntryPref({ lastMode: 'public', lastPage: target });
+  saveNavRouteState({ page: target, workspaceMode: 'public', lastPublicPage: target });
   go(target);
 }
 
@@ -914,15 +992,32 @@ function renderEntryPublicCardHtml() {
 }
 
 const ENTRY_REMEMBER_USER_KEY = 'cs2_remember_username';
+const ENTRY_REMEMBER_PREF_KEY = 'cs2_remember_me_pref';
 
 function getRememberedEntryUsername() {
   try { return localStorage.getItem(ENTRY_REMEMBER_USER_KEY) || ''; } catch { return ''; }
 }
 
+function getRememberMePref() {
+  try {
+    const val = localStorage.getItem(ENTRY_REMEMBER_PREF_KEY);
+    if (val === '0') return false;
+    if (val === '1') return true;
+    return Boolean(getRememberedEntryUsername());
+  } catch {
+    return true;
+  }
+}
+
+function setRememberMePref(remember) {
+  try { localStorage.setItem(ENTRY_REMEMBER_PREF_KEY, remember ? '1' : '0'); } catch {}
+}
+
 function setRememberedEntryUsername(username, remember) {
   try {
+    setRememberMePref(Boolean(remember));
     if (remember && username) localStorage.setItem(ENTRY_REMEMBER_USER_KEY, username);
-    else localStorage.removeItem(ENTRY_REMEMBER_USER_KEY);
+    else if (!remember) localStorage.removeItem(ENTRY_REMEMBER_USER_KEY);
   } catch {}
 }
 
@@ -941,17 +1036,20 @@ async function submitEntryLogin(event) {
   if (errEl) errEl.textContent = '';
   try {
     const prevPlayerId = String(playerSession.player?.id || '');
-    const res = await rpc('playerLogin', { username, password });
+    const res = await rpc('playerLogin', { username, password, remember });
     const nextPlayerId = String(res.player?.id || '');
     if (prevPlayerId && prevPlayerId !== nextPlayerId && typeof window.disconnectPersonalDrive === 'function') {
-      void window.disconnectPersonalDrive({ silent: true });
+      void window.disconnectPersonalDrive({ silent: true, targetPlayerId: prevPlayerId });
     }
     if (window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
       window.personalDrive.resetCache();
     }
     _personalBootSyncedUser = '';
-    playerSession = { token: res.token, player: res.player };
+    savePlayerSession({ token: res.token, player: res.player, remember: Boolean(res.remember ?? remember) });
     setRememberedEntryUsername(username, remember);
+    if (typeof window.syncPersonalDriveHint === 'function') {
+      void window.syncPersonalDriveHint({ autoRefresh: !res.player?.mustChangePassword });
+    }
     if (typeof aiChatMessages !== 'undefined') aiChatMessages = [];
     if (typeof aiChatError !== 'undefined') aiChatError = '';
     renderPlayerAuthSlot();
@@ -965,6 +1063,9 @@ async function submitEntryLogin(event) {
       openChangePasswordModal({
         forced: true,
         onSuccess: () => {
+          if (typeof window.syncPersonalDriveHint === 'function') {
+            void window.syncPersonalDriveHint({ autoRefresh: true });
+          }
           ensurePersonalWorkspaceLoaded();
           if (page === 'entry' && typeof renderEntryPage === 'function') renderEntryPage();
         },
@@ -990,7 +1091,7 @@ function renderEntryPersonalCardHtml() {
     const av = getPlayerAvatarInfo(p);
     const auth = typeof window.getPersonalDriveAuthState === 'function'
       ? window.getPersonalDriveAuthState()
-      : { hasToken: false, hasSignedInUser: false, email: '' };
+      : { hasToken: false, hasSignedInUser: false, silentRefreshing: false, email: '' };
     const pd = window.personalDrive?.getState?.();
     const pMatches = Array.isArray(pd?.matches)
       ? pd.matches
@@ -999,8 +1100,10 @@ function renderEntryPersonalCardHtml() {
     const sum = typeof window.personalDrive?.computePersonalSummary === 'function'
       ? window.personalDrive.computePersonalSummary(pMatches)
       : { matchesCount: pMatches.length, winRate: 0, kd: '0.00' };
-    const drivePillClass = auth.hasToken ? 'connected' : (auth.hasSignedInUser ? 'warn' : '');
-    const drivePillLabel = auth.hasToken ? 'CS2 Data متصل' : (auth.hasSignedInUser ? 'نیاز به تمدید درایو' : 'درایو متصل نشده');
+    const drivePillClass = auth.hasToken ? 'connected' : ((auth.hasSignedInUser || auth.silentRefreshing) ? 'warn' : '');
+    const drivePillLabel = auth.hasToken
+      ? 'CS2 Data متصل'
+      : (auth.silentRefreshing ? 'در حال اتصال درایو...' : (auth.hasSignedInUser ? 'نیاز به تمدید درایو' : 'درایو متصل نشده'));
     const teamLabel = p.teamId ? teamShortName(p.teamId) : '';
 
     return `<article class="entry-card" id="entryPersonalCard" aria-label="فضای شخصی استیم">
@@ -1048,6 +1151,7 @@ function renderEntryPersonalCardHtml() {
   }
 
   const rememberedUser = getRememberedEntryUsername();
+  const rememberChecked = getRememberMePref();
   return `<article class="entry-card" id="entryPersonalCard" aria-label="فضای شخصی استیم">
     <div class="entry-banner" style="${bannerStyle}">
       <span class="entry-badge personal">فضای شخصی استیم · CS2 Data</span>
@@ -1072,8 +1176,8 @@ function renderEntryPersonalCardHtml() {
         </div>
         <div class="entry-remember-row">
           <label class="entry-check">
-            <input type="checkbox" id="entryRememberUser" ${rememberedUser ? 'checked' : ''}>
-            <span>مرا به خاطر بسپار (نام کاربری)</span>
+            <input type="checkbox" id="entryRememberUser" ${rememberChecked ? 'checked' : ''}>
+            <span>مرا به خاطر بسپار (ورود خودکار در دفعات بعد)</span>
           </label>
           <span class="muted" style="margin:0;font-size:10px">اتصال امن به پوشهٔ CS2 Data</span>
         </div>
@@ -1140,7 +1244,7 @@ function renderEntryPage() {
         <div>CS2 LOBBY<small>5V5 &amp; STEAM</small></div>
       </div>
       <div class="entry-top-links">
-        <a class="entry-privacy-link" href="/privacy">حریم خصوصی</a>
+        <a class="entry-privacy-link" href="/privacy" target="_blank" rel="noopener noreferrer">حریم خصوصی</a>
         <button type="button" class="outline shell-admin-btn" onclick="openAdmin()" title="ورود به پنل مدیریت با کد ادمین"><span aria-hidden="true">⌘</span> <span>ورود ادمین (PIN)</span></button>
       </div>
     </header>
@@ -1194,6 +1298,7 @@ function go(nextPage) {
   const nextIdx = PAGE_ORDER.indexOf(nextPage);
   const dirClass = prevPage === nextPage ? 'page-enter-fade' : (nextIdx >= prevIdx ? 'page-enter-left' : 'page-enter-right');
   page = nextPage;
+  saveNavRouteState();
   renderWorkspaceModeBar();
   renderNavigation();
   renderPlayerAuthSlot();
@@ -1352,7 +1457,7 @@ function renderPlayerAuthSlot() {
     const pdState = window.personalDrive?.getState?.();
     const driveTag = st.hasToken
       ? `<span class="user-menu-drive-tag ok">CS2 Data متصل${pdState?.indexData ? ` · ${pdState.indexData.matches.length} بازی` : ''}</span>`
-      : `<span class="user-menu-drive-tag">${st.hasSignedInUser ? 'نیاز به تمدید درایو' : 'درایو متصل نشده'}</span>`;
+      : `<span class="user-menu-drive-tag">${st.silentRefreshing ? 'در حال تمدید درایو...' : (st.hasSignedInUser ? 'نیاز به تمدید درایو' : 'درایو متصل نشده')}</span>`;
     slot.innerHTML = `<div class="user-menu-wrap">
       <button type="button" id="playerAuthChipBtn" class="outline player-auth-chip" aria-haspopup="menu" aria-expanded="${userMenuOpen ? 'true' : 'false'}" onclick="toggleUserMenu(event)" title="${esc(p.name)}">
         <img class="player-auth-avatar ${av.isFallback ? 'is-default-avatar' : ''}" src="${esc(av.src)}" referrerpolicy="no-referrer" alt="${esc(p.name)}" onerror="this.onerror=null;this.src='${av.fallback}';this.classList.add('is-default-avatar')">
@@ -1385,8 +1490,9 @@ function renderPlayerAuthSlot() {
 function clearPlayerSession(showMsg = false) {
   const hadSession = Boolean(playerSession.token);
   userMenuOpen = false;
-  playerSession = { token: '', player: null };
+  savePlayerSession({ token: '', player: null });
   _personalBootSyncedUser = '';
+  activePersonalMatchId = '';
   if (typeof resetPersonalLogStates === 'function') resetPersonalLogStates();
   if (typeof personalDriveMigrationState === 'object') {
     personalDriveMigrationState = { running: false, tone: '', message: '' };
@@ -1401,13 +1507,18 @@ function clearPlayerSession(showMsg = false) {
   if (inPersonalView && page !== 'admin') {
     workspaceMode = 'public';
     if (lastNonAdminPage && PERSONAL_PAGE_SET.has(lastNonAdminPage)) lastNonAdminPage = 'entry';
+    lastPersonalPage = 'personal-dashboard';
     go('entry');
   } else if (inPersonalView && page === 'admin') {
     workspaceMode = 'public';
     if (lastNonAdminPage && PERSONAL_PAGE_SET.has(lastNonAdminPage)) lastNonAdminPage = 'entry';
+    lastPersonalPage = 'personal-dashboard';
+    saveNavRouteState();
     renderWorkspaceModeBar();
     renderNavigation();
   } else {
+    lastPersonalPage = 'personal-dashboard';
+    saveNavRouteState();
     renderWorkspaceModeBar();
     renderNavigation();
     if (typeof renderPlayers === 'function' && page === 'players') renderPlayers();
@@ -1419,8 +1530,10 @@ function clearPlayerSession(showMsg = false) {
 }
 function logoutPlayer() {
   closeModal();
+  const prevPid = String(playerSession.player?.id || '');
+  rpc('playerLogout').catch(() => {});
   if (typeof window.disconnectPersonalDrive === 'function') {
-    void window.disconnectPersonalDrive({ silent: true });
+    void window.disconnectPersonalDrive({ silent: true, targetPlayerId: prevPid });
   }
   clearPlayerSession(true);
 }
@@ -1468,7 +1581,10 @@ async function submitChangePasswordModal(event, forced = false) {
   if (errEl) errEl.textContent = '';
   try {
     const res = await rpc('playerChangePassword', { currentPassword, newPassword, confirmPassword });
-    playerSession = { token: res.token, player: res.player };
+    savePlayerSession({ token: res.token, player: res.player, remember: Boolean(res.remember ?? playerSession.remember) });
+    if (typeof window.syncPersonalDriveHint === 'function') {
+      void window.syncPersonalDriveHint({ autoRefresh: true });
+    }
     const cb = postPasswordChangeAction;
     closeModal();
     renderPlayerAuthSlot();
@@ -1488,13 +1604,16 @@ async function submitChangePasswordModal(event, forced = false) {
 }
 function openPlayerLoginModal(onSuccess = null) {
   postPlayerLoginAction = typeof onSuccess === 'function' ? onSuccess : null;
-  $('#modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal"><h2>ورود بازیکن به سایت</h2><p>نام کاربری (نام بازیکن در سایت) و رمز عبوری که ادمین برای شما ساخته است را وارد کنید.</p><form onsubmit="submitPlayerLoginModal(event)"><div class="fields" style="grid-template-columns:1fr"><div class="field"><label>نام کاربری</label><input id="loginUsername" dir="auto" autocomplete="username" placeholder="نام کاربری یا نام بازیکن" required></div><div class="field"><label>رمز عبور</label><div class="pw-input-wrap"><input id="loginPassword" type="password" dir="ltr" autocomplete="current-password" placeholder="••••••••" required><button type="button" class="pw-toggle-btn" onclick="togglePasswordVis('loginPassword', this)">نمایش</button></div></div></div><div id="loginModalErr" class="muted" style="color:#ff9da1;margin-top:8px;min-height:16px"></div><div class="actions"><button type="submit" class="btn" id="loginSubmitBtn">ورود ←</button><button type="button" class="btn gray" onclick="closeModal()">انصراف</button></div></form></div></div>`;
-  $('#loginUsername')?.focus();
+  const rememberedUser = getRememberedEntryUsername();
+  const rememberChecked = getRememberMePref();
+  $('#modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal"><h2>ورود بازیکن به سایت</h2><p>نام کاربری (نام بازیکن در سایت) و رمز عبوری که ادمین برای شما ساخته است را وارد کنید.</p><form onsubmit="submitPlayerLoginModal(event)"><div class="fields" style="grid-template-columns:1fr"><div class="field"><label>نام کاربری</label><input id="loginUsername" dir="auto" autocomplete="username" placeholder="نام کاربری یا نام بازیکن" value="${esc(rememberedUser)}" required></div><div class="field"><label>رمز عبور</label><div class="pw-input-wrap"><input id="loginPassword" type="password" dir="ltr" autocomplete="current-password" placeholder="••••••••" required><button type="button" class="pw-toggle-btn" onclick="togglePasswordVis('loginPassword', this)">نمایش</button></div></div></div><label class="entry-check" style="margin-top:10px"><input type="checkbox" id="loginRememberMe" ${rememberChecked ? 'checked' : ''}><span>مرا به خاطر بسپار (ورود خودکار در دفعات بعد)</span></label><div id="loginModalErr" class="muted" style="color:#ff9da1;margin-top:8px;min-height:16px"></div><div class="actions"><button type="submit" class="btn" id="loginSubmitBtn">ورود ←</button><button type="button" class="btn gray" onclick="closeModal()">انصراف</button></div></form></div></div>`;
+  (rememberedUser ? $('#loginPassword') : $('#loginUsername'))?.focus();
 }
 async function submitPlayerLoginModal(event) {
   if (event) event.preventDefault();
   const username = ($('#loginUsername')?.value || '').trim();
   const password = $('#loginPassword')?.value || '';
+  const remember = Boolean($('#loginRememberMe')?.checked);
   const errEl = $('#loginModalErr');
   const btn = $('#loginSubmitBtn');
   if (!username || !password) {
@@ -1505,16 +1624,20 @@ async function submitPlayerLoginModal(event) {
   if (errEl) errEl.textContent = '';
   try {
     const prevPlayerId = String(playerSession.player?.id || '');
-    const res = await rpc('playerLogin', { username, password });
+    const res = await rpc('playerLogin', { username, password, remember });
     const nextPlayerId = String(res.player?.id || '');
     if (prevPlayerId && prevPlayerId !== nextPlayerId && typeof window.disconnectPersonalDrive === 'function') {
-      void window.disconnectPersonalDrive({ silent: true });
+      void window.disconnectPersonalDrive({ silent: true, targetPlayerId: prevPlayerId });
     }
     if (window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
       window.personalDrive.resetCache();
     }
     _personalBootSyncedUser = '';
-    playerSession = { token: res.token, player: res.player };
+    savePlayerSession({ token: res.token, player: res.player, remember: Boolean(res.remember ?? remember) });
+    setRememberedEntryUsername(username, remember);
+    if (typeof window.syncPersonalDriveHint === 'function') {
+      void window.syncPersonalDriveHint({ autoRefresh: !res.player?.mustChangePassword });
+    }
     if (typeof aiChatMessages !== 'undefined') aiChatMessages = [];
     if (typeof aiChatError !== 'undefined') aiChatError = '';
     const cb = postPlayerLoginAction;
@@ -1527,7 +1650,15 @@ async function submitPlayerLoginModal(event) {
     if (selectedPlayerId) renderPlayerProfile();
     if (res.player?.mustChangePassword) {
       toast('در اولین ورود لازم است رمز عبور جدیدی انتخاب کنید.');
-      openChangePasswordModal({ forced: true, onSuccess: cb });
+      openChangePasswordModal({
+        forced: true,
+        onSuccess: () => {
+          if (typeof window.syncPersonalDriveHint === 'function') {
+            void window.syncPersonalDriveHint({ autoRefresh: true });
+          }
+          if (cb) cb();
+        },
+      });
       return;
     }
     ensurePersonalWorkspaceLoaded();
@@ -3891,6 +4022,7 @@ function openPlayer(id, syncFromList = false, originPage = '') {
     go('player-profile');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else {
+    saveNavRouteState();
     renderPlayerProfile(true);
   }
 }
@@ -4324,7 +4456,7 @@ async function submitEditPlayerProfile(event, playerId, isSelf) {
         removeImage,
       });
       if (res?.data) db = withMapAssets(res.data);
-      if (res?.player) playerSession.player = { ...playerSession.player, ...res.player };
+      if (res?.player) savePlayerSession({ ...playerSession, player: { ...playerSession.player, ...res.player } });
     } else if (adminPin) {
       const existing = db.players.find(p => String(p.id) === String(playerId));
       db = withMapAssets(await rpc('adminSave', {
@@ -4339,7 +4471,7 @@ async function submitEditPlayerProfile(event, playerId, isSelf) {
       }));
       if (playerSession.player && String(playerSession.player.id) === String(playerId)) {
         const updated = db.players.find(p => String(p.id) === String(playerId));
-        if (updated) playerSession.player = { ...playerSession.player, name: updated.name, image: updated.image };
+        if (updated) savePlayerSession({ ...playerSession, player: { ...playerSession.player, name: updated.name, image: updated.image } });
       }
     } else {
       throw Error('برای ذخیره تغییرات ابتدا وارد حساب خود شوید.');
@@ -4635,6 +4767,36 @@ let _initialRouteResolved = false;
 function resolveInitialRoute() {
   if (_initialRouteResolved) return;
   _initialRouteResolved = true;
+  const saved = typeof loadNavRouteState === 'function' ? loadNavRouteState() : null;
+  if (saved && typeof saved.page === 'string' && PAGE_ORDER.includes(saved.page)) {
+    if (saved.page === 'entry') {
+      page = 'entry';
+      return;
+    }
+    if (PERSONAL_PAGE_SET.has(saved.page)) {
+      if (playerSession.token && playerSession.player && !playerSession.player.mustChangePassword) {
+        workspaceMode = 'personal';
+        lastPersonalPage = saved.page;
+        lastNonAdminPage = saved.page;
+        if (saved.activePersonalMatchId) activePersonalMatchId = String(saved.activePersonalMatchId);
+        page = saved.page;
+        ensurePersonalWorkspaceLoaded();
+      } else {
+        page = 'entry';
+      }
+      return;
+    }
+    if (saved.page !== 'admin') {
+      workspaceMode = 'public';
+      const restoredPage = saved.page === 'player-profile' && !saved.selectedPlayerId ? 'players' : saved.page;
+      if (saved.selectedPlayerId) selectedPlayerId = String(saved.selectedPlayerId);
+      if (saved.profileTab) profileTab = String(saved.profileTab);
+      if (restoredPage !== 'player-profile') lastPublicPage = restoredPage;
+      lastNonAdminPage = restoredPage;
+      page = restoredPage;
+      return;
+    }
+  }
   if (typeof loadEntryPref !== 'function') {
     page = 'entry';
     return;
@@ -5247,7 +5409,7 @@ async function savePlayer(id = '') {
     if (id && playerSession.player && String(playerSession.player.id) === String(id)) {
       const updated = db.players.find(p => String(p.id) === String(id));
       if (!updated || !updated.hasAccount) clearPlayerSession(false);
-      else playerSession.player = { ...playerSession.player, name: updated.name, teamId: updated.teamId, image: updated.image, username: updated.username, mustChangePassword: password ? true : Boolean(playerSession.player.mustChangePassword) };
+      else savePlayerSession({ ...playerSession, player: { ...playerSession.player, name: updated.name, teamId: updated.teamId, image: updated.image, username: updated.username, mustChangePassword: password ? true : Boolean(playerSession.player.mustChangePassword) } });
     }
     toast(id ? 'مشخصات بازیکن به‌روزرسانی شد.' : 'بازیکن ذخیره شد.'); render();
   } catch (error) { toast(error.message, true); }
@@ -5394,7 +5556,10 @@ function showDataLoadWarning(error) {
 function load() {
   if (!db.maps.length) db.maps = bundledMaps();
   if (!db.teams.length) db.teams = [{ id: 'team-fartang', name: 'فرتنگ / Fartang', tag: 'Fartang' }, { id: 'team-bahare', name: 'بهاره / Bahare', tag: 'Bahare' }];
-  return rpc('getAppData').then(data => {
+  return Promise.all([
+    restorePlayerSessionFromServer().catch(() => false),
+    rpc('getAppData'),
+  ]).then(([, data]) => {
     data = withMapAssets(data); db = data; db.lobbyState = data.lobbyState || {}; if (Object.keys(db.lobbyState).length) draft = db.lobbyState;
     document.querySelector('#data-load-warning')?.remove();
     render();
@@ -7952,7 +8117,7 @@ function fmtBytesShort(bytes) {
 
 function buildDemoAuthHeaders(authOpts = null, extraHeaders = {}) {
   const mode = authOpts?.mode === 'player' ? 'player' : 'admin';
-  const headers = { ...extraHeaders };
+  const headers = { 'X-Requested-With': 'XMLHttpRequest', ...extraHeaders };
   if (mode === 'player') {
     const tok = authOpts?.token || playerSession.token || '';
     if (tok) headers['Authorization'] = `Bearer ${tok}`;
@@ -9208,6 +9373,9 @@ const loaderFailsafe = setTimeout(hideSiteLoader, 9000);
 Promise.all([windowLoadedPromise, initialDataPromise]).then(() => {
   clearTimeout(loaderFailsafe);
   requestAnimationFrame(hideSiteLoader);
+  if (playerSession.player && typeof window.syncPersonalDriveHint === 'function') {
+    void window.syncPersonalDriveHint({ autoRefresh: !playerSession.player.mustChangePassword });
+  }
 });
 
 // === AI Tactical Player Coach (Dual-Mode: Group / Personal / Both) ===
@@ -9756,6 +9924,7 @@ async function submitChatInlineLogin(event) {
   if (event) event.preventDefault();
   const username = ($('#chatLoginUsername')?.value || '').trim();
   const password = $('#chatLoginPassword')?.value || '';
+  const remember = Boolean($('#chatRememberMe')?.checked);
   const errEl = $('#chatLoginErr');
   const btn = $('#chatLoginBtn');
   if (!username || !password) {
@@ -9766,16 +9935,20 @@ async function submitChatInlineLogin(event) {
   if (errEl) errEl.textContent = '';
   try {
     const prevPlayerId = String(playerSession.player?.id || '');
-    const res = await rpc('playerLogin', { username, password });
+    const res = await rpc('playerLogin', { username, password, remember });
     const nextPlayerId = String(res.player?.id || '');
     if (prevPlayerId && prevPlayerId !== nextPlayerId && typeof window.disconnectPersonalDrive === 'function') {
-      void window.disconnectPersonalDrive({ silent: true });
+      void window.disconnectPersonalDrive({ silent: true, targetPlayerId: prevPlayerId });
     }
     if (window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
       window.personalDrive.resetCache();
     }
     _personalBootSyncedUser = '';
-    playerSession = { token: res.token, player: res.player };
+    savePlayerSession({ token: res.token, player: res.player, remember: Boolean(res.remember ?? remember) });
+    setRememberedEntryUsername(username, remember);
+    if (typeof window.syncPersonalDriveHint === 'function') {
+      void window.syncPersonalDriveHint({ autoRefresh: !res.player?.mustChangePassword });
+    }
     aiChatMessages = [];
     aiChatError = '';
     renderPlayerAuthSlot();
@@ -9789,6 +9962,9 @@ async function submitChatInlineLogin(event) {
       openChangePasswordModal({
         forced: true,
         onSuccess: () => {
+          if (typeof window.syncPersonalDriveHint === 'function') {
+            void window.syncPersonalDriveHint({ autoRefresh: true });
+          }
           ensurePersonalWorkspaceLoaded();
           if (page === 'entry' && typeof renderEntryPage === 'function') renderEntryPage();
           renderAiChatWidget();
@@ -9940,9 +10116,11 @@ async function sendAiChatMessage(presetText = '') {
     const pInfo = aiChatDataSource !== 'group' ? getPersonalAiPayload() : null;
     const response = await fetch('/api/ai/chat', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'text/event-stream',
+        'X-Requested-With': 'XMLHttpRequest',
         ...(playerSession.token ? { 'Authorization': `Bearer ${playerSession.token}` } : {}),
       },
       body: JSON.stringify({
@@ -10054,7 +10232,7 @@ async function sendAiChatMessage(presetText = '') {
   } catch (err) {
     aiChatError = err?.message || 'خطا در ارتباط با دستیار هوشمند.';
     if (err?.message?.includes('رمز عبور موقت')) {
-      if (playerSession.player) playerSession.player.mustChangePassword = true;
+      if (playerSession.player) savePlayerSession({ ...playerSession, player: { ...playerSession.player, mustChangePassword: true } });
       openChangePasswordModal({ forced: true });
     }
   } finally {
@@ -10239,14 +10417,17 @@ function renderAiChatWidget() {
     </div>`;
   }
 
+  const chatRememberedUser = getRememberedEntryUsername();
+  const chatRememberChecked = getRememberMePref();
   const bodyHtml = !isLogged
     ? `<div class="ai-chat-body">
         <div class="ai-chat-login-box">
           <h4>ورود به حساب کاربری بازیکن</h4>
           <p>دستیار آماری فقط بر اساس اطلاعات ثبت‌شدهٔ سایت و آمار رسمی حساب شما پاسخ می‌دهد. با نام کاربری و رمز عبوری که ادمین ساخته وارد شوید.</p>
           <form onsubmit="submitChatInlineLogin(event)" style="display:grid;gap:10px">
-            <div class="field"><label>نام کاربری</label><input id="chatLoginUsername" dir="auto" autocomplete="username" placeholder="نام کاربری یا نام بازیکن" required></div>
+            <div class="field"><label>نام کاربری</label><input id="chatLoginUsername" dir="auto" autocomplete="username" placeholder="نام کاربری یا نام بازیکن" value="${esc(chatRememberedUser)}" required></div>
             <div class="field"><label>رمز عبور</label><div class="pw-input-wrap"><input id="chatLoginPassword" type="password" dir="ltr" autocomplete="current-password" placeholder="••••••••" required><button type="button" class="pw-toggle-btn" onclick="togglePasswordVis('chatLoginPassword', this)">نمایش</button></div></div>
+            <label class="entry-check" style="font-size:11px"><input type="checkbox" id="chatRememberMe" ${chatRememberChecked ? 'checked' : ''}><span>مرا به خاطر بسپار (ورود خودکار در دفعات بعد)</span></label>
             <div id="chatLoginErr" class="muted" style="color:#ff9da1;margin:0;min-height:14px"></div>
             <button type="submit" class="btn" id="chatLoginBtn">ورود و شروع گفتگو ←</button>
           </form>
@@ -11078,6 +11259,7 @@ const personalDrive = (() => {
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
           Authorization: `Bearer ${playerSession.token}`,
           'X-Drive-Access-Token': driveToken,
         },
@@ -11753,7 +11935,7 @@ function getAccountDriveSummaryLine() {
     connected: Boolean(st.hasToken),
     line: st.hasToken
       ? `متصل (${st.email || 'حساب گوگل'})${pdState?.indexData ? ` · ${pdState.indexData.matches.length} بازی در CS2 Data` : ''}`
-      : (st.hasSignedInUser ? `نیاز به تمدید اتصال (${st.email || 'حساب گوگل'})` : 'متصل نشده'),
+      : (st.silentRefreshing ? `در حال تمدید خودکار (${st.email || 'حساب گوگل'})...` : (st.hasSignedInUser ? `نیاز به تمدید اتصال (${st.email || 'حساب گوگل'})` : 'متصل نشده')),
   };
 }
 
@@ -11765,6 +11947,8 @@ function buildAccountDriveSectionsHtml() {
   let authSectionBody = '';
   if (auth.connecting) {
     authSectionBody = `<div class="pdrive-status-line"><span class="pdrive-dot warn"></span><span>در حال اتصال به Google Drive... لطفاً پنجرهٔ گوگل را تأیید کنید.</span></div>${renderPersonalDriveButtonHtml('در حال اتصال...', false, true)}`;
+  } else if (auth.silentRefreshing) {
+    authSectionBody = `<div class="pdrive-status-line"><span class="pdrive-dot warn"></span><span>در حال تمدید خودکار نشست Google Drive (${esc(auth.email || 'حساب گوگل')})...</span></div>${renderPersonalDriveButtonHtml('در حال اتصال خودکار...', false, true)}`;
   } else if (auth.hasToken) {
     authSectionBody = `<div class="pdrive-section-head">
       <div class="pdrive-status-line"><span class="pdrive-dot ok"></span><span>متصل به گوگل درایو${auth.email ? ` (<b class="entity-name-ltr">${esc(auth.email)}</b>)` : ''}</span></div>
@@ -11777,7 +11961,7 @@ function buildAccountDriveSectionsHtml() {
     <div class="muted" style="margin:0">مسیر ذخیرهٔ داده‌های شخصی: <b class="entity-name-ltr" style="color:var(--acid)">My Drive / CS2 Data / matches-index.json</b></div>`;
   } else {
     const expiredNote = st.errorCode === 'DRIVE_AUTH_REQUIRED' || auth.hasSignedInUser
-      ? 'نشست گوگل درایو نیاز به تمدید دارد؛ دوباره متصل شوید تا به پوشهٔ CS2 Data دسترسی داشته باشید.'
+      ? 'نشست گوگل درایو نیاز به تأیید مجدد دارد؛ روی دکمهٔ زیر بزنید تا اتصال برقرار شود.'
       : 'برای ذخیره و خواندن بازی‌های شخصی استیم در گوگل درایو خودتان، با دکمهٔ زیر متصل شوید.';
     authSectionBody = `<div class="pdrive-section-head">
       <div class="pdrive-status-line"><span class="pdrive-dot ${auth.hasSignedInUser ? 'warn' : ''}"></span><span>${esc(expiredNote)}</span></div>
@@ -12152,10 +12336,13 @@ function renderPersonalGateHtml({ subtitle = '', requireIndex = true } = {}) {
   if (auth.connecting) {
     return `<div class="card"><div class="pdrive-status-line"><span class="pdrive-dot warn"></span><span>در حال اتصال به گوگل درایو شخصی شما... لطفاً پنجرهٔ ورود گوگل را تأیید کنید.</span></div></div>`;
   }
+  if (!auth.hasToken && auth.silentRefreshing && requireIndex) {
+    return `<div class="card"><div class="pdrive-status-line"><span class="pdrive-dot warn"></span><span>در حال اتصال خودکار به گوگل درایو (${esc(auth.email || 'حساب گوگل')})...</span></div></div>`;
+  }
   if (!auth.hasToken && requireIndex) {
     return `<div class="pw-empty-hero">
       <h2 class="title" style="margin:0">اتصال گوگل درایو برای پوشهٔ <span class="entity-name-ltr">CS2 Data</span></h2>
-      <p class="muted" style="margin:0;font-size:12px;line-height:1.8">${auth.hasSignedInUser ? 'نشست گوگل درایو نیاز به تمدید دارد. با یک کلیک دوباره متصل شوید تا بازی‌های شخصی شما از پوشهٔ CS2 Data خوانده شود.' : 'بازی‌های شخصی استیم و فایل‌های دمو مستقیماً در گوگل درایو خود شما (داخل پوشهٔ CS2 Data) ذخیره می‌شوند.'}</p>
+      <p class="muted" style="margin:0;font-size:12px;line-height:1.8">${auth.hasSignedInUser ? 'مرورگر برای امنیت بیشتر درخواست تأیید یک‌کلیکی گوگل درایو دارد. با یک کلیک متصل شوید تا بازی‌های شخصی شما از پوشهٔ CS2 Data خوانده شود.' : 'بازی‌های شخصی استیم و فایل‌های دمو مستقیماً در گوگل درایو خود شما (داخل پوشهٔ CS2 Data) ذخیره می‌شوند.'}</p>
       <div class="actions" style="margin-top:4px">
         ${renderPersonalDriveButtonHtml(auth.hasSignedInUser ? 'اتصال مجدد به گوگل درایو' : 'اتصال به گوگل درایو (CS2 Data)', false, false)}
         <button type="button" class="btn" onclick="go('personal-log')">+ ثبت اولین بازی جدید</button>
@@ -14042,6 +14229,7 @@ let pendingDeletePersonalMatchId = '';
 function selectPersonalMatchDetail(matchId) {
   activePersonalMatchId = String(matchId || '');
   pendingDeletePersonalMatchId = '';
+  saveNavRouteState();
   renderPersonalMatches();
 }
 
@@ -14549,19 +14737,91 @@ renderAiChatWidget();
 <script type="module">
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
   const TOKEN_EXPIRY_MARGIN_MS = 45_000;
+  const PROACTIVE_RENEW_BEFORE_MS = 4 * 60 * 1000;
+  const DRIVE_USER_HINTS_STORAGE_KEY = 'cs2_drive_user_hints_v1'; // Non-secret email hints per playerId only (never store OAuth accessToken)
+  try { sessionStorage.removeItem('cs2_drive_user_hint_v1'); } catch {}
+
+  function readDriveHintsMap() {
+    try {
+      const raw = localStorage.getItem(DRIVE_USER_HINTS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  function saveDriveUserHint(userObj, pid) {
+    try {
+      const playerId = String(pid || '').trim();
+      if (!playerId) return;
+      const map = readDriveHintsMap();
+      const email = String(userObj?.email || '').trim();
+      if (email) {
+        map[playerId] = {
+          email,
+          displayName: String(userObj?.displayName || '').trim(),
+          playerId,
+          linkedAt: Date.now(),
+        };
+      } else {
+        delete map[playerId];
+      }
+      localStorage.setItem(DRIVE_USER_HINTS_STORAGE_KEY, JSON.stringify(map));
+    } catch {}
+  }
+  function loadDriveUserHint(pid = '') {
+    try {
+      const targetPid = String(pid || playerSession.player?.id || '').trim();
+      if (!targetPid) return null;
+      const rec = readDriveHintsMap()[targetPid];
+      if (rec && rec.email) {
+        return {
+          email: String(rec.email),
+          displayName: String(rec.displayName || ''),
+          playerId: targetPid,
+        };
+      }
+    } catch {}
+    return null;
+  }
+
+  const initialPid = String(playerSession.player?.id || '').trim();
+  const restoredDriveHint = loadDriveUserHint(initialPid);
   const driveAuthState = {
     initialized: false,
     cfg: null,
     personalDriveEnabled: false,
-    user: null,
+    user: restoredDriveHint ? { email: restoredDriveHint.email, displayName: restoredDriveHint.displayName } : null,
     accessToken: '', // In-memory only (never persisted to localStorage/sessionStorage)
     expiresAt: 0,
-    playerId: '',
+    playerId: restoredDriveHint ? restoredDriveHint.playerId : '',
     connecting: false,
+    silentRefreshing: false,
     silentAttempted: false,
+    lastSilentAttemptAt: 0,
   };
   let gisLoadPromise = null;
   let silentRefreshPromise = null;
+  let proactiveRefreshTimerId = null;
+
+  function clearProactiveRefreshTimer() {
+    if (proactiveRefreshTimerId) {
+      clearTimeout(proactiveRefreshTimerId);
+      proactiveRefreshTimerId = null;
+    }
+  }
+
+  function scheduleDriveSilentRefresh() {
+    clearProactiveRefreshTimer();
+    if (!driveAuthState.accessToken || !driveAuthState.expiresAt || !driveAuthState.user?.email) return;
+    if (!playerSession.player || playerSession.player.mustChangePassword) return;
+    const msUntilRenew = Math.max(15_000, driveAuthState.expiresAt - Date.now() - PROACTIVE_RENEW_BEFORE_MS);
+    proactiveRefreshTimerId = setTimeout(() => {
+      proactiveRefreshTimerId = null;
+      if (!playerSession.player || playerSession.player.mustChangePassword || !driveAuthState.user?.email) return;
+      void window.tryRefreshPersonalDriveTokenSilent(driveAuthState.user.email, { forceRenew: true }).catch(() => false);
+    }, msUntilRenew);
+  }
 
   function notifyDriveListeners() {
     if (window.personalDrive && typeof window.personalDrive.notifyUi === 'function') {
@@ -14582,7 +14842,7 @@ renderAiChatWidget();
         s.onload = () => resolve(Boolean(window.google?.accounts?.oauth2));
         s.onerror = () => resolve(false);
         document.head.appendChild(s);
-        setTimeout(() => resolve(Boolean(window.google?.accounts?.oauth2)), 4000);
+        setTimeout(() => resolve(Boolean(window.google?.accounts?.oauth2)), 4500);
       });
     }
     return gisLoadPromise;
@@ -14655,6 +14915,7 @@ renderAiChatWidget();
         const client = window.google.accounts.oauth2.initTokenClient({
           client_id: clientId,
           scope: `openid email ${DRIVE_SCOPE}`,
+          include_granted_scopes: true,
           hint,
           callback: (response) => {
             if (response?.access_token) {
@@ -14679,13 +14940,20 @@ renderAiChatWidget();
     });
   }
 
-  function clearDriveSession({ clearPlayer = true, clearUser = true } = {}) {
+  function clearDriveSession({ clearPlayer = true, clearUser = true, targetPlayerId = '' } = {}) {
+    clearProactiveRefreshTimer();
     driveAuthState.accessToken = '';
     driveAuthState.expiresAt = 0;
-    if (clearUser) driveAuthState.user = null;
+    driveAuthState.silentRefreshing = false;
+    if (clearUser) {
+      const pidToClear = String(targetPlayerId || driveAuthState.playerId || playerSession.player?.id || '').trim();
+      driveAuthState.user = null;
+      if (pidToClear) saveDriveUserHint(null, pidToClear);
+    }
     if (clearPlayer) {
       driveAuthState.playerId = '';
       driveAuthState.silentAttempted = false;
+      driveAuthState.lastSilentAttemptAt = 0;
     }
   }
   window.clearPersonalDriveSession = clearDriveSession;
@@ -14710,6 +14978,7 @@ renderAiChatWidget();
     displayName: driveAuthState.user?.displayName || '',
     playerId: driveAuthState.playerId || '',
     connecting: Boolean(driveAuthState.connecting),
+    silentRefreshing: Boolean(driveAuthState.silentRefreshing),
     initialized: Boolean(driveAuthState.initialized),
     silentAttempted: Boolean(driveAuthState.silentAttempted),
     personalDriveEnabled: Boolean(driveAuthState.personalDriveEnabled),
@@ -14721,44 +14990,97 @@ renderAiChatWidget();
     ),
   });
 
-  window.tryRefreshPersonalDriveTokenSilent = async (emailHint = '') => {
+  window.tryRefreshPersonalDriveTokenSilent = async (emailHint = '', { forceRenew = false } = {}) => {
     const existingTok = window.getGoogleDriveAccessToken();
-    if (existingTok) return true;
-    if (!playerSession.token || !playerSession.player || playerSession.player.mustChangePassword) return false;
+    if (existingTok && !forceRenew) return true;
+    if (!playerSession.player || playerSession.player.mustChangePassword) return false;
+    await Promise.all([configPromise, gisReadyPromise]);
     if (!driveAuthState.initialized || !window.google?.accounts?.oauth2?.initTokenClient) return false;
     const clientId = String(driveAuthState.cfg?.personalDriveOAuthClientId || '').trim();
+    const targetPlayerId = String(playerSession.player.id || '');
+    if (!driveAuthState.user?.email && targetPlayerId) {
+      const savedHint = loadDriveUserHint(targetPlayerId);
+      if (savedHint) {
+        driveAuthState.user = { email: savedHint.email, displayName: savedHint.displayName };
+        driveAuthState.playerId = targetPlayerId;
+      }
+    }
     const hint = String(emailHint || driveAuthState.user?.email || '').trim();
     if (!clientId || !hint) return false;
     if (silentRefreshPromise) return silentRefreshPromise;
 
-    const targetPlayerId = String(playerSession.player.id || '');
     silentRefreshPromise = (async () => {
       driveAuthState.silentAttempted = true;
+      driveAuthState.silentRefreshing = true;
+      driveAuthState.lastSilentAttemptAt = Date.now();
+      notifyDriveListeners();
       try {
         const res = await requestDriveTokenResponse(clientId, {
           prompt: 'none',
           hint,
-          timeoutMs: 5500,
+          timeoutMs: 12_000,
         });
         if (String(playerSession.player?.id || '') !== targetPlayerId) return false;
         driveAuthState.accessToken = res.token;
         driveAuthState.expiresAt = Date.now() + res.expiresInSec * 1000;
         driveAuthState.playerId = targetPlayerId;
         driveAuthState.silentAttempted = false;
+        driveAuthState.silentRefreshing = false;
+        scheduleDriveSilentRefresh();
         notifyDriveListeners();
         return true;
       } catch {
-        driveAuthState.accessToken = '';
-        driveAuthState.expiresAt = 0;
+        if (!forceRenew) {
+          driveAuthState.accessToken = '';
+          driveAuthState.expiresAt = 0;
+        }
+        driveAuthState.silentRefreshing = false;
         notifyDriveListeners();
-        return false;
+        return Boolean(window.getGoogleDriveAccessToken());
       } finally {
+        driveAuthState.silentRefreshing = false;
         silentRefreshPromise = null;
       }
     })();
     return silentRefreshPromise;
   };
   window.tryRefreshGoogleDriveTokenSilent = window.tryRefreshPersonalDriveTokenSilent;
+
+  window.syncPersonalDriveHint = async ({ autoRefresh = false } = {}) => {
+    const currentPid = String(playerSession.player?.id || '').trim();
+    if (!currentPid) {
+      clearDriveSession({ clearPlayer: true, clearUser: false });
+      driveAuthState.user = null;
+      notifyDriveListeners();
+      return false;
+    }
+    if (driveAuthState.playerId && driveAuthState.playerId !== currentPid) {
+      clearDriveSession({ clearPlayer: true, clearUser: false });
+    }
+    const saved = loadDriveUserHint(currentPid);
+    if (saved) {
+      driveAuthState.user = { email: saved.email, displayName: saved.displayName };
+      driveAuthState.playerId = currentPid;
+    } else if (!driveAuthState.accessToken || driveAuthState.playerId !== currentPid) {
+      driveAuthState.user = null;
+      driveAuthState.playerId = currentPid;
+    }
+    notifyDriveListeners();
+    if (
+      autoRefresh &&
+      playerSession.player &&
+      !playerSession.player.mustChangePassword &&
+      !window.getGoogleDriveAccessToken() &&
+      driveAuthState.user?.email
+    ) {
+      const ok = await window.tryRefreshPersonalDriveTokenSilent(driveAuthState.user.email).catch(() => false);
+      if (ok && (PERSONAL_PAGE_SET.has(page) || workspaceMode === 'personal') && typeof ensurePersonalWorkspaceLoaded === 'function') {
+        ensurePersonalWorkspaceLoaded();
+      }
+      return ok;
+    }
+    return Boolean(window.getGoogleDriveAccessToken());
+  };
 
   window.clearGoogleDriveToken = () => {
     clearDriveSession({ clearPlayer: false, clearUser: false });
@@ -14784,10 +15106,11 @@ renderAiChatWidget();
 
   window.connectPersonalDrive = async (switchAccount = false) => {
     if (driveAuthState.connecting) return false;
-    if (!playerSession.token || !playerSession.player || playerSession.player.mustChangePassword) {
+    if (!playerSession.player || playerSession.player.mustChangePassword) {
       if (typeof window.toast === 'function') window.toast('ابتدا وارد حساب بازیکن شوید.', true);
       return false;
     }
+    await Promise.all([configPromise, gisReadyPromise]);
     if (!driveAuthState.cfg || !window.google?.accounts?.oauth2?.initTokenClient) {
       if (typeof window.toast === 'function') window.toast('اتصال گوگل هنوز آماده نیست؛ چند لحظه صبر کنید و دوباره بزنید.', true);
       return false;
@@ -14816,7 +15139,10 @@ renderAiChatWidget();
       driveAuthState.expiresAt = Date.now() + res.expiresInSec * 1000;
       driveAuthState.playerId = currentPlayerId;
       driveAuthState.silentAttempted = false;
+      driveAuthState.silentRefreshing = false;
       driveAuthState.user = { email: check.email || '', displayName: check.displayName || '' };
+      saveDriveUserHint(driveAuthState.user, currentPlayerId);
+      scheduleDriveSilentRefresh();
       if (typeof window.toast === 'function') {
         window.toast(`گوگل درایو شخصی متصل شد${driveAuthState.user.email ? ` (${driveAuthState.user.email})` : ''}.`);
       }
@@ -14843,7 +15169,8 @@ renderAiChatWidget();
 
   window.disconnectPersonalDrive = async (opts = {}) => {
     const silent = Boolean(opts?.silent);
-    clearDriveSession({ clearPlayer: true, clearUser: true });
+    const targetPid = String(opts?.targetPlayerId || driveAuthState.playerId || playerSession.player?.id || '').trim();
+    clearDriveSession({ clearPlayer: true, clearUser: true, targetPlayerId: targetPid });
     if (window.personalDrive && typeof window.personalDrive.resetCache === 'function') {
       window.personalDrive.resetCache();
     }
@@ -14853,6 +15180,30 @@ renderAiChatWidget();
     }
   };
   window.disconnectGoogleDriveForDemo = window.disconnectPersonalDrive;
-  void Promise.all([configPromise, gisReadyPromise]).then(() => notifyDriveListeners());
+
+  const tryRenewDriveOnReturn = () => {
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    if (!playerSession.player || playerSession.player.mustChangePassword) return;
+    if (!driveAuthState.user?.email || driveAuthState.connecting || driveAuthState.silentRefreshing) return;
+    if (window.getGoogleDriveAccessToken()) {
+      const remaining = driveAuthState.expiresAt ? driveAuthState.expiresAt - Date.now() : Infinity;
+      if (remaining < PROACTIVE_RENEW_BEFORE_MS) {
+        void window.tryRefreshPersonalDriveTokenSilent(driveAuthState.user.email, { forceRenew: true }).catch(() => false);
+      }
+      return;
+    }
+    if (Date.now() - Number(driveAuthState.lastSilentAttemptAt || 0) < 60_000) return;
+    void window.tryRefreshPersonalDriveTokenSilent(driveAuthState.user.email).then((ok) => {
+      if (ok && (PERSONAL_PAGE_SET.has(page) || workspaceMode === 'personal') && typeof ensurePersonalWorkspaceLoaded === 'function') {
+        ensurePersonalWorkspaceLoaded();
+      }
+    }).catch(() => false);
+  };
+  document.addEventListener('visibilitychange', tryRenewDriveOnReturn);
+  window.addEventListener('focus', tryRenewDriveOnReturn);
+
+  void Promise.all([configPromise, gisReadyPromise]).then(async () => {
+    await window.syncPersonalDriveHint({ autoRefresh: true });
+  });
 </script>
 </body></html>
