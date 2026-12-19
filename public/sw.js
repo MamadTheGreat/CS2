@@ -1,7 +1,8 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v3';
+const CACHE_NAME = 'cs2-lobby-pwa-v4';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
+  '/i18n/i18n.js',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
@@ -51,7 +52,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (/\.(?:png|jpg|jpeg|webp|ico|webmanifest|svg)$/i.test(url.pathname) || url.pathname.startsWith('/assets/')) {
+  if (/\.(?:png|jpg|jpeg|webp|ico|webmanifest|svg)$/i.test(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/i18n/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)
