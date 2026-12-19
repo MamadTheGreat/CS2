@@ -1,15 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-deep-1.0.0.json",
+  "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-deep-1.1.0.json",
   "title": "CS2 AI Deep Match Data",
-  "description": "Round-indexed evidence for detailed AI questions. Store each event once, sample player states, and return only requested round/player/tick windows to the model.",
-  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero.",
+  "description": "Round-indexed evidence for detailed AI questions (v1.1.0, backward-compatible with v1.0.0). Store each event once, sample player states, and return only requested round/player/tick windows to the model.",
+  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero. All v1.1.0 fields (area_callout, tactical_summary, economy classification tags, utility_summary, weapon_stats) are optional at schema level to preserve backward compatibility with v1.0.0 documents.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "contract_version", "provenance", "coordinate_system", "player_index", "rounds", "coverage", "quality"],
   "properties": {
     "contract": { "const": "cs2-ai-deep" },
-    "contract_version": { "const": "1.0.0" },
+    "contract_version": {
+      "type": "string",
+      "enum": ["1.0.0", "1.1.0"],
+      "description": "Current contract version is 1.1.0; 1.0.0 remains valid for backward compatibility."
+    },
     "provenance": { "$ref": "#/$defs/provenance" },
     "coordinate_system": { "$ref": "#/$defs/coordinateSystem" },
     "player_index": { "type": "array", "items": { "$ref": "#/$defs/playerRef" }, "uniqueItems": true },
@@ -20,6 +24,11 @@
   "$defs": {
     "nullableString": { "type": ["string", "null"] },
     "nullableNumber": { "type": ["number", "null"] },
+    "nullableInt": { "type": ["integer", "null"], "minimum": 0 },
+    "economyCategory": {
+      "type": ["string", "null"],
+      "enum": ["pistol", "eco", "force", "half_buy", "full_buy", "unknown", null]
+    },
     "provenance": {
       "type": "object",
       "additionalProperties": false,
@@ -40,7 +49,8 @@
         "map_name": { "type": ["string", "null"] },
         "axis_order": { "const": ["x", "y", "z"] },
         "coordinate_unit": { "type": "string", "description": "Decoder/map coordinate unit; do not call it meters unless verified." },
-        "quantization_game_units": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+        "quantization_game_units": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "callout_mapping_version": { "$ref": "#/$defs/nullableString" }
       }
     },
     "playerRef": {
@@ -70,6 +80,8 @@
         "boundaries": { "$ref": "#/$defs/boundaries" },
         "outcome": { "$ref": "#/$defs/outcome" },
         "economy": { "$ref": "#/$defs/economy" },
+        "tactical_summary": { "$ref": "#/$defs/roundTacticalSummary" },
+        "utility_summary": { "$ref": "#/$defs/roundUtilitySummary" },
         "events": { "type": "array", "items": { "$ref": "#/$defs/event" } },
         "snapshots_by_player": {
           "type": "array",
@@ -82,6 +94,82 @@
           "items": { "$ref": "#/$defs/roundMetric" },
           "description": "Derived facts only. Include formula/source and event references; do not put coaching conclusions here."
         }
+      }
+    },
+    "roundTacticalSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "first_kill_event_id": { "$ref": "#/$defs/nullableString" },
+        "first_kill_team_id": { "$ref": "#/$defs/nullableString" },
+        "first_kill_side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "man_advantage_5v4_team_id": { "$ref": "#/$defs/nullableString" },
+        "man_advantage_4v3_team_id": { "$ref": "#/$defs/nullableString" },
+        "post_plant_occurred": { "type": "boolean" },
+        "bomb_plant_callout": { "$ref": "#/$defs/nullableString" },
+        "clutch_events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["player_id", "situation", "won"],
+            "properties": {
+              "player_id": { "type": "string" },
+              "team_id": { "$ref": "#/$defs/nullableString" },
+              "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+              "situation": { "type": "string", "enum": ["1v1", "1v2", "1v3+"] },
+              "won": { "type": "boolean" },
+              "start_tick": { "$ref": "#/$defs/nullableInt" },
+              "event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+            }
+          }
+        },
+        "early_deaths_under_20s": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["player_id", "elapsed_seconds"],
+            "properties": {
+              "player_id": { "type": "string" },
+              "team_id": { "$ref": "#/$defs/nullableString" },
+              "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+              "elapsed_seconds": { "type": "number", "minimum": 0 },
+              "area_callout": { "$ref": "#/$defs/nullableString" },
+              "event_id": { "$ref": "#/$defs/nullableString" }
+            }
+          }
+        },
+        "multi_kills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["player_id", "kills"],
+            "properties": {
+              "player_id": { "type": "string" },
+              "team_id": { "$ref": "#/$defs/nullableString" },
+              "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+              "kills": { "type": "integer", "minimum": 2 }
+            }
+          }
+        }
+      }
+    },
+    "roundUtilitySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "unique_throws": { "$ref": "#/$defs/nullableInt" },
+        "by_type": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "flash_assists": { "$ref": "#/$defs/nullableInt" },
+        "enemy_blinds": { "$ref": "#/$defs/nullableInt" },
+        "team_blinds": { "$ref": "#/$defs/nullableInt" },
+        "he_damage": { "type": ["number", "null"], "minimum": 0 },
+        "molotov_damage": { "type": ["number", "null"], "minimum": 0 }
       }
     },
     "boundaries": {
@@ -118,6 +206,19 @@
           "type": "object",
           "additionalProperties": { "type": ["integer", "null"], "minimum": 0 }
         },
+        "team_avg_equipment_values": {
+          "type": "object",
+          "additionalProperties": { "type": ["number", "null"], "minimum": 0 }
+        },
+        "team_buy_categories": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/economyCategory" }
+        },
+        "special_tags": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["eco_win", "anti_eco_loss", "bonus_round", "pistol_round", "force_win"] },
+          "uniqueItems": true
+        },
         "purchases": { "type": "array", "items": { "$ref": "#/$defs/purchase" } }
       }
     },
@@ -147,6 +248,8 @@
         "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
         "weapon_id": { "type": ["string", "null"] },
         "position": { "$ref": "#/$defs/position" },
+        "area_callout": { "$ref": "#/$defs/nullableString" },
+        "target_area_callout": { "$ref": "#/$defs/nullableString" },
         "data_source": { "type": "string", "description": "Dataset or decoder event from which this normalized event was built." },
         "data": {
           "type": "object",
@@ -218,12 +321,19 @@
       "required": ["throw_id", "player_id", "utility_type", "throw_tick", "detonate_tick", "start_position", "end_position", "trajectory"],
       "properties": {
         "throw_id": { "type": "string" },
+        "dedupe_key": { "$ref": "#/$defs/nullableString" },
+        "entity_id": { "type": ["string", "integer", "null"] },
         "player_id": { "type": ["string", "null"] },
         "utility_type": { "type": "string" },
         "throw_tick": { "type": ["integer", "null"], "minimum": 0 },
         "detonate_tick": { "type": ["integer", "null"], "minimum": 0 },
         "start_position": { "$ref": "#/$defs/position" },
         "end_position": { "$ref": "#/$defs/position" },
+        "start_area_callout": { "$ref": "#/$defs/nullableString" },
+        "end_area_callout": { "$ref": "#/$defs/nullableString" },
+        "enemies_blinded": { "$ref": "#/$defs/nullableInt" },
+        "teammates_blinded": { "$ref": "#/$defs/nullableInt" },
+        "damage_dealt": { "type": ["number", "null"], "minimum": 0 },
         "trajectory": { "$ref": "#/$defs/trajectory" }
       }
     },
@@ -286,6 +396,8 @@
         "snapshots": { "$ref": "#/$defs/coverageStatus" },
         "economy": { "$ref": "#/$defs/coverageStatus" },
         "utility_paths": { "$ref": "#/$defs/coverageStatus" },
+        "grenade_throws": { "$ref": "#/$defs/coverageStatus" },
+        "map_callouts": { "$ref": "#/$defs/coverageStatus" },
         "unassigned_event_count": { "type": "integer", "minimum": 0 }
       }
     },
@@ -296,7 +408,7 @@
       "properties": {
         "status": { "type": "string", "enum": ["complete", "partial", "unavailable", "not_requested"] },
         "record_count": { "type": ["integer", "null"], "minimum": 0 },
-        "reason": { "type": ["string", "null"] }
+        "reason": { "$ref": "#/$defs/nullableString" }
       }
     },
     "quality": {
@@ -315,7 +427,7 @@
               "check_id": { "type": "string" },
               "status": { "type": "string", "enum": ["passed", "warning", "failed", "not_applicable"] },
               "message": { "type": "string" },
-              "round_id": { "type": ["string", "null"] },
+              "round_id": { "$ref": "#/$defs/nullableString" },
               "event_ids": { "type": "array", "items": { "type": "string" } }
             }
           }

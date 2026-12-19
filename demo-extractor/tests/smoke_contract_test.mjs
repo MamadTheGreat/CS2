@@ -1,0 +1,2327 @@
+#!/usr/bin/env node
+/**
+ * CS2 Demo Extractor — Lightweight Smoke & JSON Schema Contract Test
+ *
+ * Usage:
+ *   node demo-extractor/tests/smoke_contract_test.mjs           # Phase 0+ mode (fails on schema/contract/core regressions; warns on Phase 1 targets)
+ *   node demo-extractor/tests/smoke_contract_test.mjs --strict  # Phase 1+ release gate (requires v1.2.0/v1.1.0 sections & fixes)
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildAiPairFromParsed } from '../node_pipeline.mjs';
+import {
+  CALLOUT_MAPPING_VERSION,
+  SUPPORTED_CALLOUT_MAPS,
+  MAP_CALLOUT_ZONES,
+  normalizeMapName,
+  isMapSupportedForCallouts,
+  resolveAreaCallout,
+  resolveCalloutFromEvent,
+  worldToRadarPixel,
+} from '../map_callouts.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
+
+const STRICT_MODE = process.argv.includes('--strict');
+
+const OVERVIEW_SCHEMA_PATH = path.join(ROOT_DIR, 'demo-extractor', 'Schema for AI', 'cs2-ai-overview.schema.json');
+const DEEP_SCHEMA_PATH = path.join(ROOT_DIR, 'demo-extractor', 'Schema for AI', 'cs2-ai-deep.schema.json');
+const MIRAGE_FIXTURE_PATH = path.join(__dirname, 'fixtures', 'mirage_ot_reference.parsed.json');
+const INFERNO_FIXTURE_PATH = path.join(__dirname, 'fixtures', 'inferno_regulation_reference.parsed.json');
+
+// ---------------------------------------------------------------------------
+// Minimal Draft 2020-12 JSON Schema Validator (zero external dependencies)
+// ---------------------------------------------------------------------------
+
+function resolveJsonPointer(root, ref) {
+  if (typeof ref !== 'string' || !ref.startsWith('#/')) {
+    throw new Error(`Unsupported $ref format: ${ref}`);
+  }
+  const parts = ref.slice(2).split('/').map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let cur = root;
+  for (const part of parts) {
+    if (!cur || typeof cur !== 'object' || !(part in cur)) {
+      throw new Error(`Broken $ref target: ${ref}`);
+    }
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function checkSchemaIntegrity(root, node = root, loc = '$') {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    node.forEach((item, idx) => checkSchemaIntegrity(root, item, `${loc}[${idx}]`));
+    return;
+  }
+  if (node.$ref) resolveJsonPointer(root, node.$ref);
+  if (node.pattern) new RegExp(node.pattern);
+  if (Array.isArray(node.type) && node.type.includes('null') && Array.isArray(node.enum) && !node.enum.includes(null)) {
+    throw new Error(`Nullable enum is missing null at ${loc}`);
+  }
+  for (const [key, val] of Object.entries(node)) {
+    if (val && typeof val === 'object') {
+      checkSchemaIntegrity(root, val, `${loc}.${key}`);
+    }
+  }
+}
+
+function validateAgainstSchema(root, schemaNode, value, loc = '$', errors = []) {
+  const schema = schemaNode.$ref ? resolveJsonPointer(root, schemaNode.$ref) : schemaNode;
+
+  if (schema.oneOf) {
+    let matches = 0;
+    const subErrors = [];
+    for (const sub of schema.oneOf) {
+      const localErrs = [];
+      validateAgainstSchema(root, sub, value, loc, localErrs);
+      if (localErrs.length === 0) matches += 1;
+      else subErrors.push(localErrs[0]);
+    }
+    if (matches !== 1) {
+      errors.push(`${loc}: expected exactly 1 oneOf match, got ${matches}${subErrors[0] ? ` (${subErrors[0]})` : ''}`);
+    }
+    return errors;
+  }
+
+  if ('const' in schema) {
+    if (JSON.stringify(value) !== JSON.stringify(schema.const)) {
+      errors.push(`${loc}: expected const ${JSON.stringify(schema.const)}, got ${JSON.stringify(value)}`);
+      return errors;
+    }
+  }
+
+  if (schema.enum && !schema.enum.some((entry) => JSON.stringify(entry) === JSON.stringify(value))) {
+    errors.push(`${loc}: value ${JSON.stringify(value)} not in enum [${schema.enum.map((x) => JSON.stringify(x)).join(', ')}]`);
+  }
+
+  if (schema.type) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+    const typeOk = allowed.some((t) => (t === 'integer' ? typeof value === 'number' && Number.isInteger(value) : t === actual));
+    if (!typeOk) {
+      errors.push(`${loc}: expected type ${allowed.join('|')}, got ${actual}`);
+      return errors;
+    }
+  }
+
+  if (typeof value === 'number') {
+    if (schema.minimum !== undefined && value < schema.minimum) {
+      errors.push(`${loc}: ${value} < minimum ${schema.minimum}`);
+    }
+    if (schema.maximum !== undefined && value > schema.maximum) {
+      errors.push(`${loc}: ${value} > maximum ${schema.maximum}`);
+    }
+    if (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum) {
+      errors.push(`${loc}: ${value} <= exclusiveMinimum ${schema.exclusiveMinimum}`);
+    }
+  }
+
+  if (typeof value === 'string') {
+    if (schema.minLength !== undefined && value.length < schema.minLength) {
+      errors.push(`${loc}: length ${value.length} < minLength ${schema.minLength}`);
+    }
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+      errors.push(`${loc}: length ${value.length} > maxLength ${schema.maxLength}`);
+    }
+    if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
+      errors.push(`${loc}: "${value}" does not match pattern ${schema.pattern}`);
+    }
+    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) {
+      errors.push(`${loc}: "${value}" is not a valid ISO date-time`);
+    }
+  }
+
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      errors.push(`${loc}: items ${value.length} < minItems ${schema.minItems}`);
+    }
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) {
+      errors.push(`${loc}: items ${value.length} > maxItems ${schema.maxItems}`);
+    }
+    if (schema.uniqueItems) {
+      const seen = new Set(value.map((x) => JSON.stringify(x)));
+      if (seen.size !== value.length) {
+        errors.push(`${loc}: array items are not unique`);
+      }
+    }
+    if (schema.prefixItems) {
+      schema.prefixItems.forEach((sub, idx) => {
+        if (idx < value.length) validateAgainstSchema(root, sub, value[idx], `${loc}[${idx}]`, errors);
+      });
+      if (schema.items === false && value.length > schema.prefixItems.length) {
+        errors.push(`${loc}: tuple length ${value.length} exceeds prefixItems (${schema.prefixItems.length})`);
+      }
+    } else if (schema.items && typeof schema.items === 'object') {
+      value.forEach((item, idx) => validateAgainstSchema(root, schema.items, item, `${loc}[${idx}]`, errors));
+    }
+  }
+
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    if (Array.isArray(schema.required)) {
+      for (const reqKey of schema.required) {
+        if (!(reqKey in value)) {
+          errors.push(`${loc}: missing required property "${reqKey}"`);
+        }
+      }
+    }
+    for (const [k, v] of Object.entries(value)) {
+      if (schema.properties && k in schema.properties) {
+        validateAgainstSchema(root, schema.properties[k], v, `${loc}.${k}`, errors);
+      } else if (schema.additionalProperties === false) {
+        errors.push(`${loc}: unexpected additional property "${k}"`);
+      } else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+        validateAgainstSchema(root, schema.additionalProperties, v, `${loc}.${k}`, errors);
+      }
+    }
+  }
+
+  return errors;
+}
+
+// ---------------------------------------------------------------------------
+// Test Runner Helpers
+// ---------------------------------------------------------------------------
+
+const results = [];
+
+function recordPass(name, detail = '') {
+  results.push({ status: 'PASS', name, detail });
+  console.log(`  [PASS] ${name}${detail ? ` — ${detail}` : ''}`);
+}
+
+function recordFail(name, detail = '') {
+  results.push({ status: 'FAIL', name, detail });
+  console.error(`  [FAIL] ${name}${detail ? ` — ${detail}` : ''}`);
+}
+
+function recordBaselineWarn(name, detail = '') {
+  if (STRICT_MODE) {
+    recordFail(name, `[strict] ${detail}`);
+  } else {
+    results.push({ status: 'WARN', name, detail });
+    console.warn(`  [WARN] ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+function assert(cond, name, failDetail, passDetail = '') {
+  if (cond) recordPass(name, passDetail);
+  else recordFail(name, failDetail);
+}
+
+function assertTarget(cond, name, detail) {
+  if (cond) recordPass(name, detail);
+  else recordBaselineWarn(name, detail);
+}
+
+// ---------------------------------------------------------------------------
+// Run Tests
+// ---------------------------------------------------------------------------
+
+console.log(`\nCS2 Demo Extractor Smoke & Contract Test (${STRICT_MODE ? 'STRICT MODE' : 'BASELINE MODE'})`);
+console.log('======================================================================');
+
+let overviewSchema;
+let deepSchema;
+
+console.log('\n1) Schema Integrity & Self-Validation');
+try {
+  overviewSchema = JSON.parse(fs.readFileSync(OVERVIEW_SCHEMA_PATH, 'utf8'));
+  deepSchema = JSON.parse(fs.readFileSync(DEEP_SCHEMA_PATH, 'utf8'));
+  checkSchemaIntegrity(overviewSchema);
+  checkSchemaIntegrity(deepSchema);
+  recordPass('Overview & Deep JSON Schemas load and pass $ref/regex/enum integrity');
+} catch (err) {
+  recordFail('Schema loading or integrity check failed', err.message);
+  process.exit(1);
+}
+
+// Negative contract test: ensure validator rejects invalid additionalProperty & bad version
+{
+  const invalidDoc = { contract: 'cs2-ai-overview', contract_version: '9.9.9', extra_bad_key: true };
+  const errs = validateAgainstSchema(overviewSchema, overviewSchema, invalidDoc);
+  assert(
+    errs.length >= 3,
+    'Negative contract check rejects invalid version, missing fields, and additionalProperties',
+    `Expected >=3 errors, got ${errs.length}`,
+    `${errs.length} validation errors caught as expected`
+  );
+}
+
+// Synthetic v1.2.0 / v1.1.0 contract check (all new sections populated)
+{
+  const sha = 'b'.repeat(64);
+  const v12Overview = {
+    contract: 'cs2-ai-overview',
+    contract_version: '1.2.0',
+    provenance: {
+      match_id: 'cs2:smoke001',
+      source_file_name: 'smoke.dem',
+      source_file_size_bytes: 1024,
+      source_sha256: sha,
+      extracted_at_utc: '2026-12-18T21:00:00Z',
+      extractor: { name: 'cs2-demo-extractor-node', version: '0.3.0-node', decoder: 'demoparser2', decoder_version: '0.42.3' },
+      deep_file_name: 'smoke.deep.json',
+      deep_file_sha256: sha,
+    },
+    match: { map_name: 'de_mirage', tick_rate: 64, playback_ticks: 1000, team_score: { 'team:initial-ct': 13, 'team:initial-t': 9 }, winner_team_id: 'team:initial-ct', match_date: '2026-12-18' },
+    teams: [
+      {
+        team_id: 'team:initial-ct', display_name: 'Alpha', score: 13, player_ids: ['steam:1'],
+        side_by_half: [{ half: 1, side: 'CT' }, { half: 2, side: 'T' }],
+        side_splits: { CT: { rounds_played: 12, rounds_won: 8, win_pct: 66.7, status: 'available' }, T: { rounds_played: 10, rounds_won: 5, win_pct: 50, status: 'available' } },
+      },
+      {
+        team_id: 'team:initial-t', display_name: 'Bravo', score: 9, player_ids: ['steam:2'],
+        side_by_half: [{ half: 1, side: 'T' }, { half: 2, side: 'CT' }],
+      },
+    ],
+    players: [{
+      player_id: 'steam:1', display_name: 'Alpha1', team_id: 'team:initial-ct',
+      stats: { rounds_played: 22, kills: 20, deaths: 14, assists: 4, headshot_kills: 10, damage_dealt: 2000, adr: 90.9, kast_pct: 77, opening_kills: 4, opening_deaths: 2, trade_kills: 3, utility_damage: 140 },
+      utility_summary: { status: 'available', throws: { total: 10, flashbang: 4, smokegrenade: 3, hegrenade: 2, molotov_inc: 1, decoy: 0 }, flash_assists: 1, effective_blinds: 3, he_damage: 80, molotov_damage: 60, total_utility_damage: 140, unused_utility_on_death: { status: 'unavailable', deaths_checked: null, total_unused_count: null, total_unused_value: null, avg_unused_per_death: null, limitation: 'No snapshots' } },
+      tactical_metrics: { status: 'available', clutches: { attempts: 2, wins: 1, win_pct: 50 }, multi_kill_rounds: { '2k': 2, '3k': 1, '4k': 0, '5k': 0, total_multi_kill_rounds: 3 }, early_deaths_under_20s: 1, early_death_pct: 7.1, hotspot_kill_callouts: [{ area_callout: 'Mid', count: 5, pct: 25, side: 'CT' }] },
+      side_splits: { CT: { rounds_played: 12, kills: 12, deaths: 7, status: 'available' }, T: { rounds_played: 10, kills: 8, deaths: 7, status: 'available' } },
+      weapon_stats: { status: 'available', total_weapon_kills: 20, shots_available: false, weapons: [{ weapon_id: 'ak47', display_name: 'AK-47', category: 'rifle', kills: 20, headshot_kills: 10, headshot_pct: 50, damage_dealt: 2000, hits: null, shots: null, accuracy_proxy_pct: null }] },
+    }],
+    coaching_metrics: { schema_version: '1.1.0', calculator_version: '1.1.0', player_metrics: [] },
+    tactical_metrics: { status: 'available', by_team: [], turning_points: [] },
+    economy_breakdown: { status: 'complete', by_team: [], key_economy_rounds: [] },
+    summary: {
+      rounds_played: 22,
+      rounds_won_by_team: { 'team:initial-ct': 13, 'team:initial-t': 9 },
+      event_counts: { kills: 120, damage_records: 350, shots: 0, grenade_throws: 60, bomb_plants: 12, bomb_defuses: 3 },
+      utility_summary: { status: 'available', total_throws: { total: 60, flashbang: 25, smokegrenade: 18, hegrenade: 10, molotov_inc: 7, decoy: 0 } },
+      team_metrics: [{ team_id: 'team:initial-ct', opening_rounds_won: 12, pistol_rounds_won: 2, post_plant_rounds_won: 5, economy_coverage: 'complete' }],
+    },
+    rounds: [{
+      round_id: 'round:1', round_number: 1, half: 1, winner_team_id: 'team:initial-ct', winner_side: 'CT',
+      start_tick: 100, live_start_tick: 500, end_tick: 3000, duration_seconds: 39.1,
+      economy_status: 'complete', quality_status: 'valid', key_event_ids: ['r1:e1'],
+      economy_tag_by_team: { 'team:initial-ct': 'pistol', 'team:initial-t': 'pistol' },
+      economy_special_tags: ['pistol_round'],
+      bomb_plant_callout: 'A Site',
+      is_turning_point: false,
+    }],
+    key_moments: [{ round_id: 'round:1', event_id: 'r1:e1', tick: 900, category: 'first_kill', importance: 'medium', area_callout: 'Mid' }],
+    coverage: {
+      player_positions: { status: 'not_requested', record_count: 0 },
+      economy: { status: 'available', record_count: 22 },
+      shots: { status: 'unavailable', record_count: 0 },
+      utility_paths: { status: 'available', record_count: 60 },
+      voice_comms: { status: 'unavailable', record_count: null },
+      grenade_throws: { status: 'available', record_count: 60 },
+      map_callouts: { status: 'available', record_count: 120 },
+    },
+    quality: { status: 'valid', checks: [], warnings: [] },
+  };
+  const ovErrs = validateAgainstSchema(overviewSchema, overviewSchema, v12Overview);
+  assert(ovErrs.length === 0, 'Synthetic v1.2.0 overview payload passes schema validation', ovErrs.slice(0, 5).join('; '));
+}
+
+console.log('\n2) Live node_pipeline.mjs (buildAiPairFromParsed) Smoke & Accuracy Checks');
+
+const fixtures = [
+  { label: 'Mirage OT + Knife', path: MIRAGE_FIXTURE_PATH },
+  { label: 'Inferno Missing Data', path: INFERNO_FIXTURE_PATH },
+];
+
+for (const fx of fixtures) {
+  console.log(`\n  -- Fixture: ${fx.label} --`);
+  const raw = JSON.parse(fs.readFileSync(fx.path, 'utf8'));
+  const expected = raw._reference_expected || {};
+  const parsed = {
+    ...raw,
+    roundTickSideLookup: new Map(Object.entries(raw.roundTickSideLookup || {})),
+  };
+
+  const { overview, deep } = buildAiPairFromParsed(parsed, {
+    sourceFiles: [{ file_name: path.basename(fx.path), file_size_bytes: 2048, sha256: 'c'.repeat(64) }],
+    overviewFile: 'fixture.overview.json',
+    deepFile: 'fixture.deep.json',
+  });
+  overview.provenance.deep_file_sha256 = 'd'.repeat(64);
+
+  const ovErrs = validateAgainstSchema(overviewSchema, overviewSchema, overview);
+  assert(ovErrs.length === 0, `${fx.label}: overview validates against schema`, ovErrs.slice(0, 5).join('; '), `version ${overview.contract_version}`);
+
+  const dpErrs = validateAgainstSchema(deepSchema, deepSchema, deep);
+  assert(dpErrs.length === 0, `${fx.label}: deep validates against schema`, dpErrs.slice(0, 5).join('; '), `version ${deep.contract_version}`);
+
+  assert(
+    overview.provenance.match_id === deep.provenance.match_id &&
+    overview.provenance.source_sha256 === deep.provenance.source_sha256,
+    `${fx.label}: [CHK-07] overview & deep pair share match_id and source_sha256`,
+    'match_id or source_sha256 mismatch'
+  );
+
+  assert(
+    JSON.stringify(overview.match.team_score) === JSON.stringify(expected.score) &&
+    overview.match.winner_team_id === expected.winner_team_id,
+    `${fx.label}: [CHK-01] final score & winner match ground truth`,
+    `got ${JSON.stringify(overview.match.team_score)} winner=${overview.match.winner_team_id}, expected ${JSON.stringify(expected.score)}`,
+    `${overview.match.team_score['team:initial-ct']}:${overview.match.team_score['team:initial-t']}`
+  );
+
+  if (expected.unique_grenade_throws != null) {
+    const deepThrows = deep.rounds.reduce((acc, r) => acc + (r.utility_throws?.length || 0), 0);
+    assert(
+      overview.summary.event_counts.grenade_throws === expected.unique_grenade_throws &&
+      deepThrows === expected.unique_grenade_throws,
+      `${fx.label}: [CHK-03] grenade throws deduplicated accurately`,
+      `overview=${overview.summary.event_counts.grenade_throws}, deep=${deepThrows}, expected=${expected.unique_grenade_throws}`,
+      `${deepThrows} unique throws`
+    );
+  }
+
+  // Zero denominator / null guard on coaching_metrics
+  const zeroDenomBug = (overview.coaching_metrics?.player_metrics || []).some((pm) =>
+    (pm.metrics || []).some((m) => (m.denominator === 0 || m.denominator == null) && m.value !== null)
+  );
+  assert(!zeroDenomBug, `${fx.label}: [CHK-07] zero denominator never produces non-null value`, 'Found non-null metric with zero/null denominator');
+
+  // Phase 1+ targets (warn in baseline mode, fail in --strict mode)
+  if (fx.label === 'Mirage OT + Knife') {
+    const hSides = (overview.teams[0].side_by_half || []).map((x) => `${x.half}:${x.side}`).join(',');
+    assertTarget(
+      hSides.startsWith('1:CT,2:T'),
+      `${fx.label}: [CHK-02] side_by_half ignores knife round shift`,
+      `got [${hSides}], expected 1:CT,2:T,...`
+    );
+    const totalPistols = (overview.summary.team_metrics || []).reduce((acc, t) => acc + (t.pistol_rounds_won || 0), 0);
+    assertTarget(
+      totalPistols === 2,
+      `${fx.label}: [CHK-05] pistol_rounds_won counts H1 & H2 pistols despite knife round`,
+      `got ${totalPistols} pistol wins across teams, expected 2`
+    );
+    const hasV12 = Boolean(
+      overview.players[0]?.utility_summary &&
+      overview.tactical_metrics &&
+      overview.players[0]?.side_splits &&
+      overview.economy_breakdown &&
+      overview.players[0]?.weapon_stats
+    );
+    assertTarget(
+      hasV12,
+      `${fx.label}: [v1.2.0] pipeline emits utility_summary, tactical_metrics, side_splits, economy_breakdown, weapon_stats`,
+      'v1.2.0 sections pending Phase 1 implementation'
+    );
+  }
+
+  if (expected.shots_available === false) {
+    assertTarget(
+      overview.coverage.shots.status === 'unavailable',
+      `${fx.label}: [CHK-06] empty shots dataset reports coverage.shots.status === "unavailable"`,
+      `got "${overview.coverage.shots.status}" with record_count=${overview.coverage.shots.record_count}`
+    );
+  }
+}
+
+console.log('\n3) Action 1.1.1 — Grenade Throw Deduplication Regression Tests');
+{
+  const baseRaw = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const r1 = baseRaw.datasets.rounds[0];
+  const baseTick = (r1.freeze_end_tick || 10640) + 200;
+
+  // Case A: Per-sample changing start_tick with shared entity_id (original bug reproduction) + recycled entity_id > 25s later
+  const caseAParsed = {
+    ...baseRaw,
+    roundTickSideLookup: new Map(Object.entries(baseRaw.roundTickSideLookup || {})),
+    datasets: {
+      ...baseRaw.datasets,
+      grenades: [
+        { tick: baseTick, start_tick: baseTick, round_num: r1.round_num, entity_id: 777, thrower_steamid: '101', type: 'weapon_flashbang', x: 100, y: 200, z: 50 },
+        { tick: baseTick + 16, start_tick: baseTick + 16, round_num: r1.round_num, entity_id: 777, thrower_steamid: '101', type: 'flashbang', x: 150, y: 220, z: 75 },
+        { tick: baseTick + 32, start_tick: baseTick + 32, round_num: r1.round_num, entity_id: 777, thrower_steamid: '101', type: 'flash', x: 200, y: 240, z: 60 },
+        { tick: baseTick + 48, start_tick: baseTick + 48, round_num: r1.round_num, entity_id: 777, thrower_steamid: '101', type: 'flashbang', x: 250, y: 260, z: 40 },
+        // Same entity_id recycled > 25s later (25 * 64 = 1600 ticks; here +2000 ticks) in the same round
+        { tick: baseTick + 2000, start_tick: baseTick + 2000, round_num: r1.round_num, entity_id: 777, thrower_steamid: '101', type: 'flashbang', x: 300, y: 300, z: 45 },
+        { tick: baseTick + 2024, start_tick: baseTick + 2024, round_num: r1.round_num, entity_id: 777, thrower_steamid: '101', type: 'flashbang', x: 340, y: 320, z: 55 },
+      ],
+    },
+  };
+
+  const resA = buildAiPairFromParsed(caseAParsed, {
+    sourceFiles: [{ file_name: 'dedupe_ent.json', file_size_bytes: 512, sha256: 'e'.repeat(64) }],
+    overviewFile: 'dedupe_ent.overview.json',
+    deepFile: 'dedupe_ent.deep.json',
+  });
+  resA.overview.provenance.deep_file_sha256 = 'f'.repeat(64);
+  const aOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, resA.overview);
+  const aDpErrs = validateAgainstSchema(deepSchema, deepSchema, resA.deep);
+  const aThrows = resA.deep.rounds[0].utility_throws || [];
+  const aCheck = (resA.overview.quality?.checks || []).find((c) => c.check_id === 'utility_throw_deduplication');
+  const aKeys = new Set(aThrows.map((t) => t.dedupe_key));
+
+  assert(
+    aOvErrs.length === 0 && aDpErrs.length === 0 &&
+    resA.overview.summary.event_counts.grenade_throws === 2 &&
+    aThrows.length === 2 &&
+    aKeys.size === 2 &&
+    aCheck?.status === 'passed',
+    '[CHK-03] Per-sample start_tick rows collapse by entity_id & split safely on >25s recycle',
+    `throws=${aThrows.length}, keys=${aKeys.size}, check=${aCheck?.status}, errs=${aOvErrs.length + aDpErrs.length}`,
+    `6 rows -> 2 throws (${Array.from(aKeys).join(', ')})`
+  );
+
+  // Case B: Missing entity_id (null/'0') uses fallback clustering & records explicit warning reason
+  const caseBParsed = {
+    ...baseRaw,
+    roundTickSideLookup: new Map(Object.entries(baseRaw.roundTickSideLookup || {})),
+    datasets: {
+      ...baseRaw.datasets,
+      grenades: [
+        // Throw 1: Flashbang (3 sample rows within 5s)
+        { tick: baseTick, start_tick: baseTick, round_num: r1.round_num, entity_id: null, thrower_steamid: '101', type: 'weapon_flashbang', x: 10, y: 20, z: 30 },
+        { tick: baseTick + 20, start_tick: baseTick + 20, round_num: r1.round_num, entity_id: null, thrower_steamid: '101', type: 'flashbang', x: 30, y: 40, z: 45 },
+        { tick: baseTick + 40, start_tick: baseTick + 40, round_num: r1.round_num, entity_id: 0, thrower_steamid: '101', type: 'flash', x: 50, y: 60, z: 35 },
+        // Throw 2: Smoke overlapped in time by same thrower (different type -> separate throw)
+        { tick: baseTick + 15, start_tick: baseTick + 15, round_num: r1.round_num, entity_id: null, thrower_steamid: '101', type: 'smokegrenade', x: 15, y: 25, z: 30 },
+        { tick: baseTick + 45, start_tick: baseTick + 45, round_num: r1.round_num, entity_id: null, thrower_steamid: '101', type: 'smoke', x: 85, y: 95, z: 10 },
+        // Throw 3: Second Flashbang by same player > 5s later (5 * 64 = 320 ticks; here +600 ticks)
+        { tick: baseTick + 600, start_tick: baseTick + 600, round_num: r1.round_num, entity_id: null, thrower_steamid: '101', type: 'flashbang', x: 100, y: 120, z: 40 },
+        { tick: baseTick + 630, start_tick: baseTick + 630, round_num: r1.round_num, entity_id: null, thrower_steamid: '101', type: 'flashbang', x: 160, y: 180, z: 25 },
+      ],
+    },
+  };
+
+  const resB = buildAiPairFromParsed(caseBParsed, {
+    sourceFiles: [{ file_name: 'dedupe_fb.json', file_size_bytes: 512, sha256: '1'.repeat(64) }],
+    overviewFile: 'dedupe_fb.overview.json',
+    deepFile: 'dedupe_fb.deep.json',
+  });
+  resB.overview.provenance.deep_file_sha256 = '2'.repeat(64);
+  const bOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, resB.overview);
+  const bDpErrs = validateAgainstSchema(deepSchema, deepSchema, resB.deep);
+  const bThrows = resB.deep.rounds[0].utility_throws || [];
+  const bCheck = (resB.overview.quality?.checks || []).find((c) => c.check_id === 'utility_throw_deduplication');
+  const hasWarnMsg = (resB.overview.quality?.warnings || []).some((w) => w.includes('lacked entity_id'));
+
+  assert(
+    bOvErrs.length === 0 && bDpErrs.length === 0 &&
+    resB.overview.summary.event_counts.grenade_throws === 3 &&
+    bThrows.length === 3 &&
+    bCheck?.status === 'warning' &&
+    hasWarnMsg,
+    '[CHK-03] Missing entity_id falls back cleanly (7 rows -> 3 throws) & logs explicit warning reason',
+    `throws=${bThrows.length}, check=${bCheck?.status}, hasWarn=${hasWarnMsg}, errs=${bOvErrs.length + bDpErrs.length}`,
+    `7 rows -> 3 throws, warning recorded`
+  );
+}
+
+console.log('\n4) Action 1.1.2 — Utility Impact, Flash Assists, Blind Duration & Friendly-Fire Separation');
+{
+  // 4A: Verify Mirage fixture deterministic utility_summary & deep round attribution
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage.json', file_size_bytes: 2048, sha256: 'c'.repeat(64) }],
+    overviewFile: 'mirage.overview.json',
+    deepFile: 'mirage.deep.json',
+  });
+  const p101Util = mirPair.overview.players.find((p) => p.player_id === 'steam:101')?.utility_summary;
+  const r2Flash = mirPair.deep.rounds.find((r) => r.round_number === 2)?.utility_throws?.[0];
+  const r3He = mirPair.deep.rounds.find((r) => r.round_number === 3)?.utility_throws?.[0];
+  assert(
+    p101Util?.status === 'available' &&
+    p101Util?.throws?.total === 4 &&
+    p101Util?.throws?.flashbang === 2 &&
+    p101Util?.throws?.smokegrenade === 1 &&
+    p101Util?.throws?.hegrenade === 1 &&
+    p101Util?.enemy_blinds === 1 &&
+    p101Util?.effective_blinds === 1 &&
+    p101Util?.team_blinds === 1 &&
+    p101Util?.enemy_blind_duration_seconds === 2.8 &&
+    p101Util?.team_blind_duration_seconds === 0.4 &&
+    p101Util?.he_damage === 52 &&
+    p101Util?.molotov_damage === 0 &&
+    p101Util?.total_utility_damage === 52 &&
+    r2Flash?.enemies_blinded === 1 &&
+    r2Flash?.teammates_blinded === 1 &&
+    r3He?.damage_dealt === 52,
+    'Mirage OT + Knife: utility_summary & deep round throws match exact counts, durations & HE damage',
+    `p101Util=${JSON.stringify(p101Util)}, r2Flash=${JSON.stringify({ e: r2Flash?.enemies_blinded, t: r2Flash?.teammates_blinded })}, r3HeDmg=${r3He?.damage_dealt}`,
+    'throws=4 (smoke=1), enemy=2.8s/team=0.4s, he_dmg=52'
+  );
+
+  // 4B: Synthetic separation check (flash assists, <1s vs >=1s blinds, self/team blinds, molotov vs HE vs friendly/self damage)
+  const infRaw = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const r1 = infRaw.datasets.rounds[0];
+  const t0 = (r1.freeze_end_tick || 10640) + 300;
+  const caseUtilParsed = {
+    ...infRaw,
+    roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})),
+    datasets: {
+      ...infRaw.datasets,
+      grenades: [
+        // 101 throws 1 flash, 1 HE, 1 molotov, 1 smoke
+        { tick: t0, start_tick: t0, round_num: r1.round_num, entity_id: 901, thrower_steamid: '101', type: 'flashbang', x: 10, y: 10, z: 10 },
+        { tick: t0 + 30, start_tick: t0, round_num: r1.round_num, entity_id: 901, thrower_steamid: '101', type: 'flashbang', x: 40, y: 40, z: 20 },
+        { tick: t0 + 100, start_tick: t0 + 100, round_num: r1.round_num, entity_id: 902, thrower_steamid: '101', type: 'hegrenade', x: 10, y: 10, z: 10 },
+        { tick: t0 + 130, start_tick: t0 + 100, round_num: r1.round_num, entity_id: 902, thrower_steamid: '101', type: 'hegrenade', x: 50, y: 50, z: 10 },
+        { tick: t0 + 200, start_tick: t0 + 200, round_num: r1.round_num, entity_id: 903, thrower_steamid: '101', type: 'incgrenade', x: 10, y: 10, z: 10 },
+        { tick: t0 + 230, start_tick: t0 + 200, round_num: r1.round_num, entity_id: 903, thrower_steamid: '101', type: 'incgrenade', x: 60, y: 60, z: 10 },
+        { tick: t0 + 300, start_tick: t0 + 300, round_num: r1.round_num, entity_id: 904, thrower_steamid: '101', type: 'smokegrenade', x: 10, y: 10, z: 10 },
+        { tick: t0 + 330, start_tick: t0 + 300, round_num: r1.round_num, entity_id: 904, thrower_steamid: '101', type: 'smokegrenade', x: 70, y: 70, z: 10 },
+      ],
+      blinds: [
+        // Enemy effective blind (2.5s >= 1.0s)
+        { tick: t0 + 40, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', duration: 2.5 },
+        // Enemy partial blind (0.4s < 1.0s -> NOT effective_blinds)
+        { tick: t0 + 41, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', duration: 0.4 },
+        // Teammate blind (1.6s -> team_blinds & team_blind_duration_seconds)
+        { tick: t0 + 42, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '102', victim_side: 'CT', duration: 1.6 },
+        // Self blind (1.1s -> self_blinds only)
+        { tick: t0 + 43, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '101', victim_side: 'CT', duration: 1.1 },
+      ],
+      damages: [
+        // Enemy HE damage = 48
+        { tick: t0 + 140, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'hegrenade', dmg_health: 48 },
+        // Friendly HE damage = 35 (MUST NOT inflate he_damage or total_utility_damage)
+        { tick: t0 + 140, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '102', victim_side: 'CT', weapon: 'hegrenade', dmg_health: 35 },
+        // Enemy Molotov/Inferno damage = 32 + 30 = 62
+        { tick: t0 + 260, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'inferno', dmg_health: 32 },
+        { tick: t0 + 290, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'molotov', dmg_health: 30 },
+        // Self Molotov damage = 18 (MUST NOT inflate molotov_damage or total_utility_damage)
+        { tick: t0 + 275, round_num: r1.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '101', victim_side: 'CT', weapon: 'inferno', dmg_health: 18 },
+      ],
+      kills: [
+        ...infRaw.datasets.kills,
+        // Flash assist kill by 102 assisted by 101's flash on enemy 201
+        { tick: t0 + 70, round_num: r1.round_num, attacker_steamid: '102', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', assister_steamid: '101', assistedflash: true, weapon: 'm4a1_silencer' },
+      ],
+    },
+  };
+
+  const resUtil = buildAiPairFromParsed(caseUtilParsed, {
+    sourceFiles: [{ file_name: 'util_sep.json', file_size_bytes: 1024, sha256: '3'.repeat(64) }],
+    overviewFile: 'util_sep.overview.json',
+    deepFile: 'util_sep.deep.json',
+  });
+  resUtil.overview.provenance.deep_file_sha256 = '4'.repeat(64);
+  const uOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, resUtil.overview);
+  const uDpErrs = validateAgainstSchema(deepSchema, deepSchema, resUtil.deep);
+  const u101 = resUtil.overview.players.find((p) => p.player_id === 'steam:101')?.utility_summary;
+  const uRound1 = resUtil.deep.rounds[0]?.utility_summary;
+  const teamCtUtil = resUtil.overview.summary.utility_summary?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+
+  assert(
+    uOvErrs.length === 0 && uDpErrs.length === 0 &&
+    u101?.flash_assists === 1 &&
+    u101?.enemy_blinds === 2 &&
+    u101?.effective_blinds === 1 &&
+    u101?.team_blinds === 1 &&
+    u101?.self_blinds === 1 &&
+    u101?.enemy_blind_duration_seconds === 2.9 &&
+    u101?.team_blind_duration_seconds === 1.6 &&
+    u101?.throws?.smokegrenade === 1 &&
+    u101?.throws?.molotov_inc === 1 &&
+    u101?.he_damage === 48 &&
+    u101?.molotov_damage === 62 &&
+    u101?.total_utility_damage === 110 &&
+    u101?.team_utility_damage === 53 &&
+    uRound1?.flash_assists === 1 &&
+    uRound1?.he_damage === 48 &&
+    uRound1?.molotov_damage === 62 &&
+    teamCtUtil?.he_damage === 48 &&
+    teamCtUtil?.molotov_damage === 62,
+    'Utility separation: flash_assists, effective_blinds, HE/Molotov split & team/self isolation accurate',
+    `u101=${JSON.stringify(u101)}, uRound1=${JSON.stringify(uRound1)}, errs=${uOvErrs.length + uDpErrs.length}`,
+    'flash_assists=1, eff=1/2, enemy_dur=2.9s, team_dur=1.6s, he=48, molly=62, ff/self=53'
+  );
+}
+
+console.log('\n5) Action 1.1.3 — unused_utility_on_death & coverage.grenade_throws');
+{
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage_113.json', file_size_bytes: 2048, sha256: 'c'.repeat(64) }],
+    overviewFile: 'mirage_113.overview.json',
+    deepFile: 'mirage_113.deep.json',
+  });
+  mirPair.overview.provenance.deep_file_sha256 = 'd'.repeat(64);
+  const mirOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, mirPair.overview);
+  const mirDpErrs = validateAgainstSchema(deepSchema, deepSchema, mirPair.deep);
+  const p101UnusedAbsent = mirPair.overview.players.find((p) => p.player_id === 'steam:101')?.utility_summary?.unused_utility_on_death;
+
+  assert(
+    mirOvErrs.length === 0 && mirDpErrs.length === 0 &&
+    p101UnusedAbsent?.status === 'unavailable' &&
+    p101UnusedAbsent?.deaths_checked === null &&
+    p101UnusedAbsent?.total_unused_count === null &&
+    p101UnusedAbsent?.total_unused_value === null &&
+    p101UnusedAbsent?.avg_unused_per_death === null &&
+    mirPair.overview.coverage?.grenade_throws?.status === 'available' &&
+    mirPair.deep.coverage?.grenade_throws?.status === 'complete' &&
+    mirPair.overview.summary.event_counts.grenade_throws === 6 &&
+    mirPair.overview.coverage?.grenade_throws?.record_count === 6,
+    'Mirage: absent death inventories -> unavailable/null; full entity_id throws -> available/complete',
+    `unused=${JSON.stringify(p101UnusedAbsent)}, covOv=${JSON.stringify(mirPair.overview.coverage?.grenade_throws)}, covDp=${JSON.stringify(mirPair.deep.coverage?.grenade_throws)}`,
+    'unused=unavailable(null), grenade_throws=available/complete(6)'
+  );
+
+  // Inferno without grenade trajectories -> coverage.grenade_throws unavailable & event_counts.grenade_throws === null
+  const infRaw = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const infParsed = { ...infRaw, roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})) };
+  const infPair = buildAiPairFromParsed(infParsed, {
+    sourceFiles: [{ file_name: 'inferno_113.json', file_size_bytes: 1024, sha256: 'e'.repeat(64) }],
+    overviewFile: 'inferno_113.overview.json',
+    deepFile: 'inferno_113.deep.json',
+  });
+  infPair.overview.provenance.deep_file_sha256 = 'f'.repeat(64);
+  const infOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, infPair.overview);
+  const infDpErrs = validateAgainstSchema(deepSchema, deepSchema, infPair.deep);
+
+  assert(
+    infOvErrs.length === 0 && infDpErrs.length === 0 &&
+    infPair.overview.coverage?.grenade_throws?.status === 'unavailable' &&
+    infPair.deep.coverage?.grenade_throws?.status === 'unavailable' &&
+    infPair.overview.summary.event_counts.grenade_throws === null,
+    'Inferno (no grenade trajectories): coverage.grenade_throws=unavailable & event_counts.grenade_throws=null',
+    `covOv=${JSON.stringify(infPair.overview.coverage?.grenade_throws)}, event_count=${infPair.overview.summary.event_counts.grenade_throws}`,
+    'unavailable & null'
+  );
+
+  // Partial fallback deduplication -> coverage.grenade_throws === 'partial' in both overview & deep
+  const r1 = infRaw.datasets.rounds[0];
+  const baseTick = (r1.freeze_end_tick || 10640) + 200;
+  const partialThrowParsed = {
+    ...infRaw,
+    roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})),
+    datasets: {
+      ...infRaw.datasets,
+      grenades: [
+        { tick: baseTick, start_tick: baseTick, round_num: r1.round_num, entity_id: null, thrower_steamid: '101', type: 'smokegrenade', x: 10, y: 20, z: 30 },
+        { tick: baseTick + 20, start_tick: baseTick + 20, round_num: r1.round_num, entity_id: null, thrower_steamid: '101', type: 'smokegrenade', x: 40, y: 50, z: 10 },
+      ],
+    },
+  };
+  const partialPair = buildAiPairFromParsed(partialThrowParsed, {
+    sourceFiles: [{ file_name: 'partial_throws.json', file_size_bytes: 512, sha256: '7'.repeat(64) }],
+    overviewFile: 'partial_throws.overview.json',
+    deepFile: 'partial_throws.deep.json',
+  });
+  partialPair.overview.provenance.deep_file_sha256 = '8'.repeat(64);
+  assert(
+    partialPair.overview.coverage?.grenade_throws?.status === 'partial' &&
+    partialPair.deep.coverage?.grenade_throws?.status === 'partial' &&
+    partialPair.overview.summary.event_counts.grenade_throws === 1,
+    'Fallback deduplication sets coverage.grenade_throws=partial in both overview and deep',
+    `ov=${partialPair.overview.coverage?.grenade_throws?.status}, dp=${partialPair.deep.coverage?.grenade_throws?.status}`,
+    'partial in overview & deep (count=1)'
+  );
+
+  // Synthetic death-time inventory snapshots: complete (101: 2/2), partial (102: 1/2), and 0-death survivor (103: 0/0)
+  const r2 = infRaw.datasets.rounds[1];
+  const r1KillTick = (r1.freeze_end_tick || 10640) + 400;
+  const r2KillTick = (r2.freeze_end_tick || 17000) + 500;
+  const syntheticKills = [
+    { tick: r1KillTick, round_num: r1.round_num, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47', victim_inventory: ['weapon_ak47', 'weapon_flashbang', 'Smoke Grenade', 'weapon_c4'] },
+    { tick: r1KillTick + 64, round_num: r1.round_num, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '102', victim_side: 'CT', weapon: 'ak47' },
+    { tick: r2KillTick, round_num: r2.round_num, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47' },
+    { tick: r2KillTick + 64, round_num: r2.round_num, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '102', victim_side: 'CT', weapon: 'ak47' },
+  ];
+  const syntheticDeathInvs = [
+    // Exact near-tick lookup for 101 R2 death (1 tick earlier)
+    { tick: r2KillTick - 1, round_num: r2.round_num, steamid: '101', items: ['Incendiary Grenade', 'weapon_decoy', 'Kevlar + Helmet'] },
+    // Snapshot for 102 only on R1 (partial: 1 of 2 deaths)
+    { tick: r1KillTick + 63, round_num: r1.round_num, steamid: '102', items: ['weapon_hegrenade'] },
+  ];
+  // Ensure a CT player '103' has 0 deaths
+  const basePlayers = [...infRaw.datasets.players];
+  if (!basePlayers.some((p) => String(p.steamid) === '103')) {
+    basePlayers.push({ steamid: '103', name: 'CT_Anchor', team_name: 'CT', kills: 1, deaths: 0, assists: 0 });
+  }
+  const invParsed = {
+    ...infRaw,
+    roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})),
+    datasets: {
+      ...infRaw.datasets,
+      players: basePlayers,
+      kills: syntheticKills,
+      death_inventories: syntheticDeathInvs,
+    },
+  };
+  const invPair = buildAiPairFromParsed(invParsed, {
+    sourceFiles: [{ file_name: 'unused_inv.json', file_size_bytes: 1024, sha256: '9'.repeat(64) }],
+    overviewFile: 'unused_inv.overview.json',
+    deepFile: 'unused_inv.deep.json',
+  });
+  invPair.overview.provenance.deep_file_sha256 = 'a'.repeat(64);
+  const invOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, invPair.overview);
+  const u101Unused = invPair.overview.players.find((p) => p.player_id === 'steam:101')?.utility_summary?.unused_utility_on_death;
+  const u102Unused = invPair.overview.players.find((p) => p.player_id === 'steam:102')?.utility_summary?.unused_utility_on_death;
+  const u103Unused = invPair.overview.players.find((p) => p.player_id === 'steam:103')?.utility_summary?.unused_utility_on_death;
+  const ctUnusedTotal = invPair.overview.summary.utility_summary?.by_team?.find((t) => t.team_id === 'team:initial-ct')?.total_unused_on_death;
+
+  assert(
+    invOvErrs.length === 0 &&
+    u101Unused?.status === 'available' &&
+    u101Unused?.deaths_checked === 2 &&
+    u101Unused?.total_unused_count === 4 &&
+    u101Unused?.total_unused_value === 1050 &&
+    u101Unused?.avg_unused_per_death === 2 &&
+    u101Unused?.by_type?.flashbang === 1 &&
+    u101Unused?.by_type?.smokegrenade === 1 &&
+    u101Unused?.by_type?.molotov_inc === 1 &&
+    u101Unused?.by_type?.decoy === 1 &&
+    u102Unused?.status === 'limited' &&
+    u102Unused?.deaths_checked === 1 &&
+    u102Unused?.total_unused_count === 1 &&
+    u102Unused?.total_unused_value === 300 &&
+    u103Unused?.status === 'limited' &&
+    u103Unused?.deaths_checked === 0 &&
+    u103Unused?.avg_unused_per_death === null &&
+    ctUnusedTotal === 5,
+    'Death-time inventory snapshots compute exact unused_utility_on_death (available/limited/0-death) & team total',
+    `101=${JSON.stringify(u101Unused)}, 102=${JSON.stringify(u102Unused)}, 103=${JSON.stringify(u103Unused)}, ctTotal=${ctUnusedTotal}, errs=${invOvErrs.length}`,
+    '101=4($1050,avg=2,available), 102=1($300,limited), 103=0(avg=null), team=5'
+  );
+}
+
+console.log('\n6) Action 1.2.1 — Clutches (1v1/1v2/1v3+) & Man Advantage/Disadvantage (5v4/4v3/4v5)');
+{
+  // 6A: Mirage OT + Knife real fixture verification
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage_121.json', file_size_bytes: 2048, sha256: 'c'.repeat(64) }],
+    overviewFile: 'mirage_121.overview.json',
+    deepFile: 'mirage_121.deep.json',
+  });
+  mirPair.overview.provenance.deep_file_sha256 = 'd'.repeat(64);
+  const mirOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, mirPair.overview);
+  const mirDpErrs = validateAgainstSchema(deepSchema, deepSchema, mirPair.deep);
+  const c101 = mirPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics?.clutches;
+  const c203 = mirPair.overview.players.find((p) => p.player_id === 'steam:203')?.tactical_metrics?.clutches;
+  const r2Ov = mirPair.overview.rounds.find((r) => r.round_number === 2);
+  const r2Dp = mirPair.deep.rounds.find((r) => r.round_number === 2);
+  const ctTact = mirPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+  const tTact = mirPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-t');
+
+  assert(
+    mirOvErrs.length === 0 && mirDpErrs.length === 0 &&
+    mirPair.overview.tactical_metrics?.status === 'available' &&
+    c101?.attempts === 1 && c101?.wins === 1 && c101?.win_pct === 100 &&
+    c101?.['1v2']?.attempts === 1 && c101?.['1v2']?.wins === 1 && c101?.['1v2']?.win_pct === 100 &&
+    c101?.['1v1']?.attempts === 0 && c101?.['1v1']?.win_pct === null &&
+    c101?.['1v3_plus']?.win_pct === null &&
+    c203?.attempts === 1 && c203?.wins === 0 && c203?.['1v1']?.attempts === 1 && c203?.['1v1']?.wins === 0 &&
+    r2Ov?.clutch_summary?.player_id === 'steam:101' && r2Ov?.clutch_summary?.situation === '1v2' && r2Ov?.clutch_summary?.won === true &&
+    r2Dp?.tactical_summary?.man_advantage_5v4_team_id === 'team:initial-ct' &&
+    r2Dp?.tactical_summary?.clutch_events?.length === 2 &&
+    ctTact?.man_advantage?.opportunities_5v4 === tTact?.man_disadvantage?.situations_4v5 &&
+    tTact?.man_advantage?.opportunities_5v4 === ctTact?.man_disadvantage?.situations_4v5,
+    'Mirage OT + Knife: exact 1v2 clutch win for 101, 1v1 loss for 203, 5v4/4v5 symmetry & null zero-denom',
+    `c101=${JSON.stringify(c101)}, c203=${JSON.stringify(c203)}, ctMa=${JSON.stringify(ctTact?.man_advantage)}, errs=${mirOvErrs.length + mirDpErrs.length}`,
+    '101=1v2(1/1), 203=1v1(0/1), 5v4/4v5 symmetric'
+  );
+
+  // 6B: Comprehensive synthetic tactical reconstruction (5v4, 4v3, 1v3+ win without double-counting, 4v5 comeback, post-round ignore, invalid round skip)
+  const tacParsed = {
+    header: { map_name: 'de_ancient', playback_ticks: 50000, date: '2026-12-18T21:00:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:00:00.000Z',
+    warnings: [],
+    datasets: {
+      players: [
+        { steamid: '101', name: 'A1', side: 'CT' },
+        { steamid: '102', name: 'A2', side: 'CT' },
+        { steamid: '103', name: 'A3', side: 'CT' },
+        { steamid: '104', name: 'A4', side: 'CT' },
+        { steamid: '105', name: 'A5', side: 'CT' },
+        { steamid: '201', name: 'B1', side: 'T' },
+        { steamid: '202', name: 'B2', side: 'T' },
+        { steamid: '203', name: 'B3', side: 'T' },
+        { steamid: '204', name: 'B4', side: 'T' },
+        { steamid: '205', name: 'B5', side: 'T' },
+      ],
+      rounds: [
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1500, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+        { round_num: 2, start_tick: 6000, freeze_end_tick: 6500, end_tick: 10000, official_end_tick: 10200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+        // Invalid round (end_tick < live_start_tick): must be ignored and set tactical status -> 'limited'
+        { round_num: 3, start_tick: 12000, freeze_end_tick: 13000, end_tick: 12500, official_end_tick: 12500, winner_side: 'T', reason_name: 'elimination', is_knife_round: false },
+      ],
+      kills: [
+        // Round 1: 5v4(CT) -> 4v4 -> 4v3(CT) -> 1v3+(105) -> 105 wins round (T's 205 enters 1v1 and loses)
+        { round_num: 1, tick: 1800, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'usp_silencer' },
+        { round_num: 1, tick: 1900, attacker_steamid: '202', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'glock' },
+        { round_num: 1, tick: 2000, attacker_steamid: '102', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'usp_silencer' },
+        { round_num: 1, tick: 2100, attacker_steamid: '203', attacker_side: 'T', victim_steamid: '102', victim_side: 'CT', weapon: 'glock' },
+        { round_num: 1, tick: 2200, attacker_steamid: '203', attacker_side: 'T', victim_steamid: '103', victim_side: 'CT', weapon: 'glock' },
+        { round_num: 1, tick: 2300, attacker_steamid: '204', attacker_side: 'T', victim_steamid: '104', victim_side: 'CT', weapon: 'glock' }, // 105 is now 1v3!
+        { round_num: 1, tick: 2500, attacker_steamid: '105', attacker_side: 'CT', victim_steamid: '203', victim_side: 'T', weapon: 'usp_silencer' },
+        { round_num: 1, tick: 2600, attacker_steamid: '105', attacker_side: 'CT', victim_steamid: '204', victim_side: 'T', weapon: 'usp_silencer' }, // 205 is now 1v1!
+        { round_num: 1, tick: 2700, attacker_steamid: '105', attacker_side: 'CT', victim_steamid: '205', victim_side: 'T', weapon: 'usp_silencer' },
+
+        // Round 2: 5v4(T) / 4v5(CT) -> 4v4 -> 4v3(T) -> 1v1(101 wins vs 205), plus post-end_tick kill (tick 10100 > end_tick 10000) ignored
+        { round_num: 2, tick: 6800, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '105', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 2, tick: 6900, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'm4a1_silencer' },
+        { round_num: 2, tick: 7000, attacker_steamid: '202', attacker_side: 'T', victim_steamid: '104', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 2, tick: 7100, attacker_steamid: '202', attacker_side: 'T', victim_steamid: '103', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 2, tick: 7200, attacker_steamid: '102', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'm4a1_silencer' },
+        { round_num: 2, tick: 7300, attacker_steamid: '102', attacker_side: 'CT', victim_steamid: '203', victim_side: 'T', weapon: 'm4a1_silencer' },
+        { round_num: 2, tick: 7400, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '204', victim_side: 'T', weapon: 'm4a1_silencer' }, // 205 is 1v2!
+        { round_num: 2, tick: 7500, attacker_steamid: '205', attacker_side: 'T', victim_steamid: '102', victim_side: 'CT', weapon: 'ak47' }, // 101 is 1v1!
+        { round_num: 2, tick: 7600, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '205', victim_side: 'T', weapon: 'm4a1_silencer' },
+        // Post-round kill after end_tick=10000: must NOT alter clutches/man-advantage
+        { round_num: 2, tick: 10100, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47' },
+
+        // Round 3 (invalid boundaries): 4 CT deaths must NOT count as a clutch for 101
+        { round_num: 3, tick: 12100, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '102', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 3, tick: 12200, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '103', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 3, tick: 12300, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '104', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 3, tick: 12400, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '105', victim_side: 'CT', weapon: 'ak47' },
+      ],
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      item_events: [],
+      round_economy: [],
+      stats: [],
+    },
+  };
+  const tacPair = buildAiPairFromParsed(tacParsed, {
+    sourceFiles: [{ file_name: 'tactical_121.json', file_size_bytes: 1024, sha256: 'b'.repeat(64) }],
+    overviewFile: 'tactical_121.overview.json',
+    deepFile: 'tactical_121.deep.json',
+  });
+  tacPair.overview.provenance.deep_file_sha256 = 'c'.repeat(64);
+  const tacOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, tacPair.overview);
+  const tacDpErrs = validateAgainstSchema(deepSchema, deepSchema, tacPair.deep);
+  const tac105 = tacPair.overview.players.find((p) => p.player_id === 'steam:105')?.tactical_metrics?.clutches;
+  const tac101 = tacPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics?.clutches;
+  const tac205 = tacPair.overview.players.find((p) => p.player_id === 'steam:205')?.tactical_metrics?.clutches;
+  const tacCt = tacPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+  const tacT = tacPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-t');
+
+  assert(
+    tacOvErrs.length === 0 && tacDpErrs.length === 0 &&
+    tacPair.overview.tactical_metrics?.status === 'limited' &&
+    tac105?.attempts === 1 && tac105?.wins === 1 && tac105?.['1v3_plus']?.wins === 1 && tac105?.['1v1']?.attempts === 0 &&
+    tac101?.attempts === 1 && tac101?.wins === 1 && tac101?.['1v1']?.wins === 1 &&
+    tac205?.attempts === 2 && tac205?.wins === 0 && tac205?.['1v1']?.attempts === 1 && tac205?.['1v2']?.attempts === 1 &&
+    tacCt?.man_advantage?.opportunities_5v4 === 1 && tacCt?.man_advantage?.wins_5v4 === 1 &&
+    tacCt?.man_advantage?.opportunities_4v3 === 1 && tacCt?.man_advantage?.wins_4v3 === 1 &&
+    tacCt?.man_disadvantage?.situations_4v5 === 1 && tacCt?.man_disadvantage?.wins_4v5 === 1 && tacCt?.man_disadvantage?.win_pct_4v5 === 100 &&
+    tacT?.man_advantage?.opportunities_5v4 === 1 && tacT?.man_advantage?.wins_5v4 === 0 &&
+    tacT?.man_advantage?.opportunities_4v3 === 1 && tacT?.man_advantage?.wins_4v3 === 0 &&
+    tacPair.deep.rounds[0]?.tactical_summary?.man_advantage_4v3_team_id === 'team:initial-ct' &&
+    tacPair.deep.rounds[1]?.tactical_summary?.man_advantage_4v3_team_id === 'team:initial-t' &&
+    tacPair.deep.rounds[2]?.tactical_summary?.clutch_events?.length === 0,
+    'Synthetic 5v4/4v3/4v5 & 1v3+/1v2/1v1: accurate state reconstruction, no clutch double-count, skips invalid rounds',
+    `105=${JSON.stringify(tac105)}, 101=${JSON.stringify(tac101)}, 205=${JSON.stringify(tac205)}, ct=${JSON.stringify(tacCt)}, t=${JSON.stringify(tacT)}, errs=${tacOvErrs.length + tacDpErrs.length}`,
+    '105=1v3+(1/1), 101=1v1(1/1), 205=0/2, CT 4v5=100%, invalid R3 skipped'
+  );
+}
+
+console.log('\n7) Action 1.2.2 — Multi-kills (2K-5K), Early Deaths (<20s), Post-Plant & Invalid/Degraded Timing Null Guard');
+{
+  // 7A: Mirage OT + Knife real fixture checks
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage_122.json', file_size_bytes: 2048, sha256: 'e'.repeat(64) }],
+    overviewFile: 'mirage_122.overview.json',
+    deepFile: 'mirage_122.deep.json',
+  });
+  mirPair.overview.provenance.deep_file_sha256 = 'f'.repeat(64);
+  const mirOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, mirPair.overview);
+  const mirDpErrs = validateAgainstSchema(deepSchema, deepSchema, mirPair.deep);
+
+  const p101Tm = mirPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics;
+  const p102Tm = mirPair.overview.players.find((p) => p.player_id === 'steam:102')?.tactical_metrics;
+  const p105Tm = mirPair.overview.players.find((p) => p.player_id === 'steam:105')?.tactical_metrics;
+  const p202Tm = mirPair.overview.players.find((p) => p.player_id === 'steam:202')?.tactical_metrics;
+  const ctTact = mirPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+  const tTact = mirPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-t');
+  const r2DpTac = mirPair.deep.rounds.find((r) => r.round_number === 2)?.tactical_summary;
+  const r10DpTac = mirPair.deep.rounds.find((r) => r.round_number === 10)?.tactical_summary;
+
+  assert(
+    mirOvErrs.length === 0 && mirDpErrs.length === 0 &&
+    p101Tm?.multi_kill_rounds?.['3k'] === 1 && p101Tm?.multi_kill_rounds?.total_multi_kill_rounds === 1 &&
+    p102Tm?.multi_kill_rounds?.['2k'] === 1 &&
+    p202Tm?.multi_kill_rounds?.['2k'] === 2 && p202Tm?.multi_kill_rounds?.total_multi_kill_rounds === 2 &&
+    ctTact?.multi_kill_rounds?.['2k'] === 1 && ctTact?.multi_kill_rounds?.['3k'] === 1 && ctTact?.multi_kill_rounds?.total_multi_kill_rounds === 2 &&
+    tTact?.multi_kill_rounds?.['2k'] === 3 && tTact?.multi_kill_rounds?.total_multi_kill_rounds === 3 &&
+    p101Tm?.early_deaths_under_20s === 1 &&
+    p102Tm?.early_deaths_under_20s === 3 &&
+    p105Tm?.early_deaths_under_20s === 0 && // 105 dies at 20.31s in R2 -> excluded from <20s
+    ctTact?.early_deaths_under_20s === 6 &&
+    tTact?.early_deaths_under_20s === 3 &&
+    r2DpTac?.early_deaths_under_20s?.length === 6 &&
+    r2DpTac?.multi_kills?.length === 4 &&
+    ctTact?.post_plant?.t_plants === 5 && ctTact?.post_plant?.t_post_plant_wins === 2 && ctTact?.post_plant?.t_post_plant_win_pct === 40 &&
+    ctTact?.post_plant?.ct_retake_attempts === 4 && ctTact?.post_plant?.ct_retake_wins === 3 && ctTact?.post_plant?.ct_retake_win_pct === 75 &&
+    tTact?.post_plant?.t_plants === 4 && tTact?.post_plant?.t_post_plant_wins === 1 && tTact?.post_plant?.t_post_plant_win_pct === 25 &&
+    tTact?.post_plant?.ct_retake_attempts === 5 && tTact?.post_plant?.ct_retake_wins === 3 && tTact?.post_plant?.ct_retake_win_pct === 60 &&
+    r10DpTac?.post_plant_occurred === false,
+    'Mirage OT + Knife: multi_kill_rounds (2K/3K), early_deaths_under_20s (<20s boundary), and halftime/OT post_plant stats',
+    `101=${JSON.stringify(p101Tm)}, 105Early=${p105Tm?.early_deaths_under_20s}, ct=${JSON.stringify(ctTact?.post_plant)}, t=${JSON.stringify(tTact?.post_plant)}, errs=${mirOvErrs.length + mirDpErrs.length}`,
+    'Mirage multi-kills, 20s boundary & post-plant splits match with 0 schema errors'
+  );
+
+  // 7B: Inferno fixture has bomb=[] -> post_plant must remain null (never fabricated 0)
+  const infRaw = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const infParsed = { ...infRaw, roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})) };
+  const infPair = buildAiPairFromParsed(infParsed, {
+    sourceFiles: [{ file_name: 'inferno_122.json', file_size_bytes: 1024, sha256: '1'.repeat(64) }],
+    overviewFile: 'inferno_122.overview.json',
+    deepFile: 'inferno_122.deep.json',
+  });
+  infPair.overview.provenance.deep_file_sha256 = '2'.repeat(64);
+  const infOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, infPair.overview);
+  const infDpErrs = validateAgainstSchema(deepSchema, deepSchema, infPair.deep);
+  const infP101 = infPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics;
+  const infCt = infPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+
+  assert(
+    infOvErrs.length === 0 && infDpErrs.length === 0 &&
+    infP101?.post_plant_kills === null && infP101?.post_plant_deaths === null &&
+    infCt?.post_plant?.t_plants === null && infCt?.post_plant?.ct_retake_attempts === null &&
+    infPair.deep.rounds.every((r) => !Object.prototype.hasOwnProperty.call(r.tactical_summary || {}, 'post_plant_occurred')),
+    'Inferno (bomb=[]): all post_plant fields stay null and post_plant_occurred omitted from deep rounds',
+    `p101=${JSON.stringify(infP101)}, ctPp=${JSON.stringify(infCt?.post_plant)}, errs=${infOvErrs.length + infDpErrs.length}`,
+    'all post_plant nulls + 0 schema errors'
+  );
+
+  // 7C: All invalid/degraded timing rounds -> duration=null, elapsed_seconds=null, early_deaths=null & omitted on deep round
+  const badTimingParsed = {
+    header: { map_name: 'de_nuke', playback_ticks: 20000, date: '2026-12-18T21:10:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:10:00.000Z',
+    warnings: [],
+    datasets: {
+      players: [
+        { steamid: '101', name: 'CT1', side: 'CT' },
+        { steamid: '102', name: 'CT2', side: 'CT' },
+        { steamid: '201', name: 'T1', side: 'T' },
+        { steamid: '202', name: 'T2', side: 'T' },
+      ],
+      rounds: [
+        // Degraded: freeze_end_tick === end_tick === official_end_tick (0 live length -> degraded)
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1500, end_tick: 1500, official_end_tick: 1500, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+        // Invalid: end_tick < freeze_end_tick
+        { round_num: 2, start_tick: 5000, freeze_end_tick: 6000, end_tick: 5500, official_end_tick: 5600, winner_side: 'T', reason_name: 'elimination', is_knife_round: false },
+      ],
+      kills: [
+        { round_num: 1, tick: 1200, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'usp_silencer' },
+        { round_num: 1, tick: 1300, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'usp_silencer' },
+        { round_num: 2, tick: 5200, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47' },
+      ],
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      item_events: [],
+      round_economy: [],
+      stats: [],
+    },
+  };
+  const badPair = buildAiPairFromParsed(badTimingParsed, {
+    sourceFiles: [{ file_name: 'bad_timing_122.json', file_size_bytes: 512, sha256: '3'.repeat(64) }],
+    overviewFile: 'bad_timing_122.overview.json',
+    deepFile: 'bad_timing_122.deep.json',
+  });
+  badPair.overview.provenance.deep_file_sha256 = '4'.repeat(64);
+  const badOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, badPair.overview);
+  const badDpErrs = validateAgainstSchema(deepSchema, deepSchema, badPair.deep);
+  const badR1Dp = badPair.deep.rounds[0];
+  const badR2Dp = badPair.deep.rounds[1];
+
+  assert(
+    badOvErrs.length === 0 && badDpErrs.length === 0 &&
+    badPair.overview.rounds.every((r) => r.duration_seconds === null) &&
+    badPair.deep.rounds.every((r) => r.boundaries.duration_seconds_live === null) &&
+    badPair.deep.rounds.every((r) => r.events.every((ev) => ev.elapsed_seconds === null)) &&
+    !Object.prototype.hasOwnProperty.call(badR1Dp.tactical_summary, 'early_deaths_under_20s') &&
+    !Object.prototype.hasOwnProperty.call(badR2Dp.tactical_summary, 'early_deaths_under_20s') &&
+    !Object.prototype.hasOwnProperty.call(badR2Dp.tactical_summary, 'multi_kills') &&
+    badR1Dp.tactical_summary.multi_kills?.length === 1 && // degraded round still preserves non-time multi-kills
+    badPair.overview.players.every((p) => p.tactical_metrics.early_deaths_under_20s === null && p.tactical_metrics.early_death_pct === null) &&
+    badPair.overview.tactical_metrics.by_team.every((t) => t.early_deaths_under_20s === null),
+    'Invalid/degraded rounds: duration_seconds, elapsed_seconds, and early_deaths stay null/omitted',
+    `ovDur=${badPair.overview.rounds.map((r) => r.duration_seconds)}, r1Tac=${JSON.stringify(badR1Dp.tactical_summary)}, errs=${badOvErrs.length + badDpErrs.length}`,
+    'all timing fields null + early_deaths omitted on invalid/degraded rounds'
+  );
+
+  // 7D: Synthetic 4K/5K, teamkill exclusion, bomb_beginplant exclusion, post-end kill exclusion & post_plant player stats
+  const synParsed = {
+    header: { map_name: 'de_dust2', playback_ticks: 40000, date: '2026-12-18T21:15:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:15:00.000Z',
+    warnings: [],
+    datasets: {
+      players: [
+        { steamid: '101', name: 'CT1', side: 'CT' },
+        { steamid: '102', name: 'CT2', side: 'CT' },
+        { steamid: '103', name: 'CT3', side: 'CT' },
+        { steamid: '104', name: 'CT4', side: 'CT' },
+        { steamid: '105', name: 'CT5', side: 'CT' },
+        { steamid: '201', name: 'T1', side: 'T' },
+        { steamid: '202', name: 'T2', side: 'T' },
+        { steamid: '203', name: 'T3', side: 'T' },
+        { steamid: '204', name: 'T4', side: 'T' },
+        { steamid: '205', name: 'T5', side: 'T' },
+      ],
+      rounds: [
+        // R1: 101 gets 5K (ace), plus 1 teamkill on 102 (must stay 5K and NOT inflate, and post_plant only has bomb_beginplant -> NOT real plant!)
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 6000, official_end_tick: 6200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+        // R2: real bomb_planted at 13000; 201 gets 4K (3 pre-plant, 1 post-plant), 101 gets 1 post-plant kill after tick 13000, plus 1 post-end_tick kill ignored
+        { round_num: 2, start_tick: 10000, freeze_end_tick: 10640, end_tick: 16000, official_end_tick: 16200, winner_side: 'T', reason_name: 'bomb_exploded', is_knife_round: false },
+      ],
+      kills: [
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'usp_silencer' }, // <20s
+        { round_num: 1, tick: 2200, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'usp_silencer' }, // <20s
+        { round_num: 1, tick: 3000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '102', victim_side: 'CT', weapon: 'usp_silencer' }, // teamkill!
+        { round_num: 1, tick: 3100, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '203', victim_side: 'T', weapon: 'usp_silencer' },
+        { round_num: 1, tick: 3200, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '204', victim_side: 'T', weapon: 'usp_silencer' },
+        { round_num: 1, tick: 3300, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '205', victim_side: 'T', weapon: 'usp_silencer' },
+
+        { round_num: 2, tick: 12000, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '102', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 2, tick: 12100, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '103', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 2, tick: 12200, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '104', victim_side: 'CT', weapon: 'ak47' },
+        { round_num: 2, tick: 13500, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'm4a1_silencer' }, // post-plant kill 101, death 202
+        { round_num: 2, tick: 13600, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47' }, // post-plant kill 201, death 101 -> 4K for 201!
+        { round_num: 2, tick: 16100, attacker_steamid: '203', attacker_side: 'T', victim_steamid: '105', victim_side: 'CT', weapon: 'ak47' }, // after end_tick (16000) -> NOT post-plant!
+      ],
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [
+        { round_num: 1, tick: 2500, steamid: '203', side: 'T', event: 'bomb_beginplant', bombsite: 'A' },
+        { round_num: 1, tick: 2600, steamid: '203', side: 'T', event: 'bomb_abortplant', bombsite: 'A' },
+        { round_num: 2, tick: 13000, steamid: '201', side: 'T', event: 'bomb_planted', bombsite: 'B' },
+      ],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      item_events: [],
+      round_economy: [],
+      stats: [],
+    },
+  };
+  const synPair = buildAiPairFromParsed(synParsed, {
+    sourceFiles: [{ file_name: 'syn_122.json', file_size_bytes: 1024, sha256: '5'.repeat(64) }],
+    overviewFile: 'syn_122.overview.json',
+    deepFile: 'syn_122.deep.json',
+  });
+  synPair.overview.provenance.deep_file_sha256 = '6'.repeat(64);
+  const synOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, synPair.overview);
+  const synDpErrs = validateAgainstSchema(deepSchema, deepSchema, synPair.deep);
+  const syn101 = synPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics;
+  const syn201 = synPair.overview.players.find((p) => p.player_id === 'steam:201')?.tactical_metrics;
+  const syn105 = synPair.overview.players.find((p) => p.player_id === 'steam:105')?.tactical_metrics;
+  const synCt = synPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+  const synT = synPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-t');
+
+  assert(
+    synOvErrs.length === 0 && synDpErrs.length === 0 &&
+    syn101?.multi_kill_rounds?.['5k'] === 1 && syn101?.multi_kill_rounds?.total_multi_kill_rounds === 1 &&
+    syn201?.multi_kill_rounds?.['4k'] === 1 && syn201?.multi_kill_rounds?.total_multi_kill_rounds === 1 &&
+    syn101?.post_plant_kills === 1 && syn101?.post_plant_deaths === 1 &&
+    syn201?.post_plant_kills === 1 && syn201?.post_plant_deaths === 0 &&
+    syn105?.post_plant_deaths === 0 && // kill after end_tick excluded
+    synT?.post_plant?.t_plants === 1 && synT?.post_plant?.t_post_plant_wins === 1 && synT?.post_plant?.t_post_plant_win_pct === 100 &&
+    synCt?.post_plant?.ct_retake_attempts === 1 && synCt?.post_plant?.ct_retake_wins === 0 &&
+    synPair.deep.rounds[0]?.tactical_summary?.post_plant_occurred === false &&
+    synPair.deep.rounds[1]?.tactical_summary?.post_plant_occurred === true,
+    'Synthetic 4K/5K, teamkill/beginplant/post-end exclusions & player post-plant kills/deaths verified',
+    `101=${JSON.stringify(syn101)}, 201=${JSON.stringify(syn201)}, synT=${JSON.stringify(synT?.post_plant)}, errs=${synOvErrs.length + synDpErrs.length}`,
+    '101=5K(1ppk/1ppd), 201=4K(1ppk), beginplant excluded, post-end excluded'
+  );
+}
+
+console.log('\n8) Action 1.2.3 — Side Splits (CT/T), Halftime/MR3 OT Swaps & Knife Half Exclusion (CHK-02)');
+{
+  // 8A: Mirage OT + Knife side_by_half, knife half=null, team/player side_splits & reconciliation notice
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage_123.json', file_size_bytes: 2048, sha256: '7'.repeat(64) }],
+    overviewFile: 'mirage_123.overview.json',
+    deepFile: 'mirage_123.deep.json',
+  });
+  mirPair.overview.provenance.deep_file_sha256 = '8'.repeat(64);
+  const mirOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, mirPair.overview);
+  const mirDpErrs = validateAgainstSchema(deepSchema, deepSchema, mirPair.deep);
+
+  const mirT0 = mirPair.overview.teams.find((t) => t.team_id === 'team:initial-ct');
+  const mirT1 = mirPair.overview.teams.find((t) => t.team_id === 'team:initial-t');
+  const mirT0Halves = (mirT0?.side_by_half || []).map((x) => `${x.half}:${x.side}`).join(',');
+  const mirT1Halves = (mirT1?.side_by_half || []).map((x) => `${x.half}:${x.side}`).join(',');
+  const mirKnifeOv = mirPair.overview.rounds.find((r) => r.round_number === 1);
+  const mirKnifeDp = mirPair.deep.rounds.find((r) => r.round_number === 1);
+  const mir101 = mirPair.overview.players.find((p) => p.player_id === 'steam:101');
+  const mirTacT0 = mirPair.overview.tactical_metrics?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+  const mirTmT0 = mirPair.overview.summary?.team_metrics?.find((t) => t.team_id === 'team:initial-ct');
+
+  assert(
+    mirOvErrs.length === 0 && mirDpErrs.length === 0 &&
+    mirT0Halves === '1:CT,2:T,3:T,4:CT' &&
+    mirT1Halves === '1:T,2:CT,3:CT,4:T' &&
+    mirKnifeOv?.half === null && mirKnifeDp?.half === null && mirKnifeDp?.phase === 'knife' &&
+    mirT0?.side_splits?.CT?.rounds_played === 13 && mirT0?.side_splits?.CT?.rounds_won === 9 &&
+    mirT0?.side_splits?.T?.rounds_played === 15 && mirT0?.side_splits?.T?.rounds_won === 6 &&
+    (mirT0.side_splits.CT.rounds_won + mirT0.side_splits.T.rounds_won) === mirT0.score &&
+    mirT1?.side_splits?.CT?.rounds_played === 15 && mirT1?.side_splits?.CT?.rounds_won === 9 &&
+    mirT1?.side_splits?.T?.rounds_played === 13 && mirT1?.side_splits?.T?.rounds_won === 4 &&
+    (mirT1.side_splits.CT.rounds_won + mirT1.side_splits.T.rounds_won) === mirT1.score &&
+    mirT0?.side_splits?.T?.post_plant_rounds_won === mirTacT0?.post_plant?.t_post_plant_wins &&
+    mirT0?.side_splits?.CT?.retakes_won === mirTacT0?.post_plant?.ct_retake_wins &&
+    (mirT0.side_splits.CT.opening_rounds_won + mirT0.side_splits.T.opening_rounds_won) === mirTmT0?.opening_rounds_won &&
+    mir101?.side_splits?.CT?.rounds_played === 13 && mir101?.side_splits?.T?.rounds_played === 15 &&
+    mir101?.side_splits?.CT?.clutches_won === 1 && mir101?.side_splits?.T?.clutches_won === 0 &&
+    mir101?.side_splits?.CT?.status === 'limited' &&
+    String(mir101?.side_splits?.CT?.limitation || '').includes('differ from summary stats'),
+    'Mirage OT + Knife: [CHK-02] halves=1:CT,2:T,3:T,4:CT, knife half=null, team CT+T==score & limited reconciliation',
+    `t0H=${mirT0Halves}, knifeHalf=${mirKnifeOv?.half}, t0W=${mirT0?.side_splits?.CT?.rounds_won}+${mirT0?.side_splits?.T?.rounds_won}, errs=${mirOvErrs.length + mirDpErrs.length}`,
+    'Mirage OT CT/T halves & team splits exact'
+  );
+
+  // 8B: Inferno 20R exact CT+T === player.stats reconciliation
+  const infRaw = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const infParsed = { ...infRaw, roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})) };
+  const infPair = buildAiPairFromParsed(infParsed, {
+    sourceFiles: [{ file_name: 'inferno_123.json', file_size_bytes: 2048, sha256: '9'.repeat(64) }],
+    overviewFile: 'inferno_123.overview.json',
+    deepFile: 'inferno_123.deep.json',
+  });
+  infPair.overview.provenance.deep_file_sha256 = '0'.repeat(64);
+  const infOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, infPair.overview);
+  const infDpErrs = validateAgainstSchema(deepSchema, deepSchema, infPair.deep);
+  const infT0 = infPair.overview.teams.find((t) => t.team_id === 'team:initial-ct');
+  const infT1 = infPair.overview.teams.find((t) => t.team_id === 'team:initial-t');
+  const inf101 = infPair.overview.players.find((p) => p.player_id === 'steam:101');
+  const iCt = inf101?.side_splits?.CT;
+  const iT = inf101?.side_splits?.T;
+  const iTot = inf101?.stats;
+
+  assert(
+    infOvErrs.length === 0 && infDpErrs.length === 0 &&
+    infT0?.side_splits?.CT?.rounds_won === 12 && infT0?.side_splits?.T?.rounds_won === 1 &&
+    infT1?.side_splits?.CT?.rounds_won === 7 && infT1?.side_splits?.T?.rounds_won === 0 &&
+    infT0?.side_splits?.T?.post_plant_rounds_won === null && infT0?.side_splits?.CT?.retakes_won === null &&
+    iCt?.status === 'available' && iT?.status === 'available' &&
+    iCt?.rounds_played === 12 && iT?.rounds_played === 8 && (iCt.rounds_played + iT.rounds_played) === iTot.rounds_played &&
+    (iCt.kills + iT.kills) === iTot.kills &&
+    (iCt.deaths + iT.deaths) === iTot.deaths &&
+    (iCt.headshot_kills + iT.headshot_kills) === iTot.headshot_kills &&
+    (iCt.damage_dealt + iT.damage_dealt) === iTot.damage_dealt &&
+    (iCt.opening_kills + iT.opening_kills) === iTot.opening_kills &&
+    (iCt.opening_deaths + iT.opening_deaths) === iTot.opening_deaths &&
+    iCt.kd_ratio === null && iT.kd_ratio === 0.14 && iCt.adr === 100 && iT.adr === 12.5,
+    'Inferno 20R: CT + T === match total (rounds/kills/deaths/HS/damage/opening) & kd_ratio null on 0 CT deaths',
+    `iCt=${JSON.stringify(iCt)}, iT=${JSON.stringify(iT)}, errs=${infOvErrs.length + infDpErrs.length}`,
+    'CT(12R,12K,0D,KD=null) + T(8R,1K,7D,KD=0.14) === total'
+  );
+
+  // 8C: Synthetic MR12 + MR3 OT2 (Knife + 36 live rounds) full reconciliation + 0-T-rounds + 0-kills edge cases
+  const otRounds = [
+    { round_num: 1, start_tick: 100, freeze_end_tick: 300, end_tick: 700, official_end_tick: 800, winner_side: 'CT', reason_name: 'elimination', is_knife_round: true },
+  ];
+  const otLookup = new Map();
+  const team0Pids = ['101', '102', '103', '104', '105'];
+  const team1Pids = ['201', '202', '203', '204', '205'];
+  const otKills = [];
+  const otDamages = [];
+
+  for (let ord = 1; ord <= 36; ord++) {
+    const rn = ord + 1;
+    // MR12 regulation (H1: 1..12 CT, H2: 13..24 T), MR3 OT1 (H3: 25..27 T, H4: 28..30 CT), MR3 OT2 (H5: 31..33 CT, H6: 34..36 T)
+    const halfIdx = ord <= 24 ? (Math.floor((ord - 1) / 12) + 1) : (3 + Math.floor((ord - 25) / 3));
+    const t0Side = (halfIdx === 1 || halfIdx === 4 || halfIdx === 5) ? 'CT' : 'T';
+    const t1Side = t0Side === 'CT' ? 'T' : 'CT';
+    // T0 wins 19 rounds (19-17): H1:7 CT, H2:5 T, H3:1 T, H4:2 CT, H5:2 CT, H6:2 T -> CT=11W/18R, T=8W/18R
+    let t0Won = false;
+    if (ord <= 7) t0Won = true;
+    else if (ord >= 13 && ord <= 17) t0Won = true;
+    else if (ord === 25) t0Won = true;
+    else if (ord === 28 || ord === 29) t0Won = true;
+    else if (ord === 31 || ord === 32) t0Won = true;
+    else if (ord === 34 || ord === 36) t0Won = true;
+    const winnerSide = t0Won ? t0Side : t1Side;
+
+    const base = rn * 10000;
+    otRounds.push({
+      round_num: rn,
+      start_tick: base,
+      freeze_end_tick: base + 640,
+      end_tick: base + 4000,
+      official_end_tick: base + 4200,
+      winner_side: winnerSide,
+      reason_name: 'elimination',
+      is_knife_round: false,
+    });
+    for (const s of team0Pids) otLookup.set(`${rn}:${s}`, t0Side);
+    for (const s of team1Pids) otLookup.set(`${rn}:${s}`, t1Side);
+
+    // Deterministic combat on a few rounds so 101 has assists, trades, utility dmg, clutches, CT+T splits
+    if (ord === 2) {
+      // R3 (T0=CT, wins): 101 kills 201 (HE 60 + AK 40), 202 trades 101, 102 trades 202 (assist 101 -> impossible since 101 dead before, use ord=3 for assist)
+      otKills.push({ round_num: rn, tick: base + 1500, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '201', victim_side: t1Side, weapon: 'ak47', headshot: true });
+      otKills.push({ round_num: rn, tick: base + 1600, attacker_steamid: '202', attacker_side: t1Side, victim_steamid: '101', victim_side: t0Side, weapon: 'ak47', headshot: false, is_trade: true });
+      otKills.push({ round_num: rn, tick: base + 1700, attacker_steamid: '102', attacker_side: t0Side, victim_steamid: '202', victim_side: t1Side, weapon: 'm4a1_silencer', headshot: false, is_trade: true });
+      otDamages.push({ round_num: rn, tick: base + 1400, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '201', victim_side: t1Side, dmg_health: 60, weapon: 'hegrenade' });
+      otDamages.push({ round_num: rn, tick: base + 1500, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '201', victim_side: t1Side, dmg_health: 40, weapon: 'ak47' });
+      otDamages.push({ round_num: rn, tick: base + 1600, attacker_steamid: '202', attacker_side: t1Side, victim_steamid: '101', victim_side: t0Side, dmg_health: 100, weapon: 'ak47' });
+      otDamages.push({ round_num: rn, tick: base + 1700, attacker_steamid: '102', attacker_side: t0Side, victim_steamid: '202', victim_side: t1Side, dmg_health: 100, weapon: 'm4a1_silencer' });
+    } else if (ord === 14) {
+      // R15 (T0=T, wins): 102 kills 201 (assisted by 101), 202 kills 102, 101 trade-kills 202 (molly 55 + ak 45)
+      otKills.push({ round_num: rn, tick: base + 1500, attacker_steamid: '102', attacker_side: t0Side, victim_steamid: '201', victim_side: t1Side, assister_steamid: '101', weapon: 'ak47', headshot: true });
+      otKills.push({ round_num: rn, tick: base + 1600, attacker_steamid: '202', attacker_side: t1Side, victim_steamid: '102', victim_side: t0Side, weapon: 'm4a1_silencer', headshot: false, is_trade: true });
+      otKills.push({ round_num: rn, tick: base + 1700, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '202', victim_side: t1Side, weapon: 'ak47', headshot: true, is_trade: true });
+      otDamages.push({ round_num: rn, tick: base + 1450, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '201', victim_side: t1Side, dmg_health: 55, weapon: 'inferno' });
+      otDamages.push({ round_num: rn, tick: base + 1500, attacker_steamid: '102', attacker_side: t0Side, victim_steamid: '201', victim_side: t1Side, dmg_health: 45, weapon: 'ak47' });
+      otDamages.push({ round_num: rn, tick: base + 1600, attacker_steamid: '202', attacker_side: t1Side, victim_steamid: '102', victim_side: t0Side, dmg_health: 100, weapon: 'm4a1_silencer' });
+      otDamages.push({ round_num: rn, tick: base + 1700, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '202', victim_side: t1Side, dmg_health: 100, weapon: 'ak47' });
+    } else if (ord === 32) {
+      // R33 (OT2 H5, T0=CT, wins): 101 wins 1v1 clutch! (teammates die at +700..+730, >5s before 101 kills 201 at +1500)
+      otKills.push({ round_num: rn, tick: base + 700, attacker_steamid: '201', attacker_side: t1Side, victim_steamid: '102', victim_side: t0Side, weapon: 'ak47' });
+      otKills.push({ round_num: rn, tick: base + 710, attacker_steamid: '201', attacker_side: t1Side, victim_steamid: '103', victim_side: t0Side, weapon: 'ak47' });
+      otKills.push({ round_num: rn, tick: base + 720, attacker_steamid: '201', attacker_side: t1Side, victim_steamid: '104', victim_side: t0Side, weapon: 'ak47' });
+      otKills.push({ round_num: rn, tick: base + 730, attacker_steamid: '201', attacker_side: t1Side, victim_steamid: '105', victim_side: t0Side, weapon: 'ak47' });
+      otKills.push({ round_num: rn, tick: base + 1300, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '202', victim_side: t1Side, weapon: 'm4a1_silencer' });
+      otKills.push({ round_num: rn, tick: base + 1310, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '203', victim_side: t1Side, weapon: 'm4a1_silencer' });
+      otKills.push({ round_num: rn, tick: base + 1320, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '204', victim_side: t1Side, weapon: 'm4a1_silencer' });
+      otKills.push({ round_num: rn, tick: base + 1330, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '205', victim_side: t1Side, weapon: 'm4a1_silencer' });
+      otKills.push({ round_num: rn, tick: base + 1500, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '201', victim_side: t1Side, weapon: 'm4a1_silencer', headshot: true });
+      otDamages.push({ round_num: rn, tick: base + 1500, attacker_steamid: '101', attacker_side: t0Side, victim_steamid: '201', victim_side: t1Side, dmg_health: 500, weapon: 'm4a1_silencer' });
+    }
+  }
+
+  const ot2Parsed = {
+    header: { map_name: 'de_anubis', playback_ticks: 400000, date: '2026-12-18T21:20:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:20:00.000Z',
+    warnings: [],
+    roundTickSideLookup: otLookup,
+    datasets: {
+      players: [
+        ...team0Pids.map((s) => ({ steamid: s, name: `A${s}`, side: 'CT' })),
+        ...team1Pids.map((s) => ({ steamid: s, name: `B${s}`, side: 'T' })),
+      ],
+      rounds: otRounds,
+      kills: otKills,
+      damages: otDamages,
+      shots: [],
+      blinds: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      item_events: [],
+      round_economy: [],
+      stats: [
+        {
+          steamid: '101',
+          rounds_played: 36,
+          kills: 7,
+          deaths: 1,
+          assists: 1,
+          headshots: 3,
+          dmg: 755,
+          adr: 21,
+          kast: 100,
+          opening_kills: 1,
+          trade_kills: 1,
+          utility_damage: 115,
+        },
+      ],
+    },
+  };
+  const ot2Pair = buildAiPairFromParsed(ot2Parsed, {
+    sourceFiles: [{ file_name: 'ot2_123.json', file_size_bytes: 4096, sha256: 'a'.repeat(64) }],
+    overviewFile: 'ot2_123.overview.json',
+    deepFile: 'ot2_123.deep.json',
+  });
+  ot2Pair.overview.provenance.deep_file_sha256 = 'b'.repeat(64);
+  const ot2OvErrs = validateAgainstSchema(overviewSchema, overviewSchema, ot2Pair.overview);
+  const ot2DpErrs = validateAgainstSchema(deepSchema, deepSchema, ot2Pair.deep);
+  const ot2T0 = ot2Pair.overview.teams.find((t) => t.team_id === 'team:initial-ct');
+  const ot2T0Halves = (ot2T0?.side_by_half || []).map((x) => `${x.half}:${x.side}`).join(',');
+  const ot2P101 = ot2Pair.overview.players.find((p) => p.player_id === 'steam:101');
+  const p101Ct = ot2P101?.side_splits?.CT;
+  const p101T = ot2P101?.side_splits?.T;
+  const p101Tot = ot2P101?.stats;
+
+  // Edge Case: 1-half all-CT (0 T rounds) and 0-kills stream (team sides known from freeze-end ticks)
+  const halfOnlyParsed = {
+    header: { map_name: 'de_nuke', playback_ticks: 20000, date: '2026-12-18T21:20:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:20:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([
+      ['1:101', 'CT'], ['1:201', 'T'],
+      ['2:101', 'CT'], ['2:201', 'T'],
+    ]),
+    datasets: {
+      players: [
+        { steamid: '101', name: 'CT1', side: 'CT' },
+        { steamid: '201', name: 'T1', side: 'T' },
+      ],
+      rounds: [
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+        { round_num: 2, start_tick: 6000, freeze_end_tick: 6640, end_tick: 10000, official_end_tick: 10200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+      ],
+      kills: [],
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      item_events: [],
+      round_economy: [],
+      stats: [],
+    },
+  };
+  const halfOnlyPair = buildAiPairFromParsed(halfOnlyParsed, {
+    sourceFiles: [{ file_name: 'halfonly_123.json', file_size_bytes: 512, sha256: 'c'.repeat(64) }],
+    overviewFile: 'halfonly_123.overview.json',
+    deepFile: 'halfonly_123.deep.json',
+  });
+  halfOnlyPair.overview.provenance.deep_file_sha256 = 'd'.repeat(64);
+  const halfOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, halfOnlyPair.overview);
+  const halfT0 = halfOnlyPair.overview.teams.find((t) => t.team_id === 'team:initial-ct');
+  const halfP101 = halfOnlyPair.overview.players.find((p) => p.player_id === 'steam:101');
+
+  assert(
+    ot2OvErrs.length === 0 && ot2DpErrs.length === 0 && halfOvErrs.length === 0 &&
+    ot2T0Halves === '1:CT,2:T,3:T,4:CT,5:CT,6:T' &&
+    ot2T0?.side_splits?.CT?.rounds_played === 18 && ot2T0?.side_splits?.CT?.rounds_won === 11 &&
+    ot2T0?.side_splits?.T?.rounds_played === 18 && ot2T0?.side_splits?.T?.rounds_won === 8 &&
+    p101Ct?.status === 'available' && p101T?.status === 'available' &&
+    (p101Ct.rounds_played + p101T.rounds_played) === p101Tot.rounds_played &&
+    (p101Ct.kills + p101T.kills) === p101Tot.kills && (p101Ct.kills === 6 && p101T.kills === 1) &&
+    (p101Ct.deaths + p101T.deaths) === p101Tot.deaths && (p101Ct.deaths === 1 && p101T.deaths === 0) &&
+    (p101Ct.assists + p101T.assists) === p101Tot.assists && (p101Ct.assists === 0 && p101T.assists === 1) &&
+    (p101Ct.headshot_kills + p101T.headshot_kills) === p101Tot.headshot_kills &&
+    (p101Ct.damage_dealt + p101T.damage_dealt) === p101Tot.damage_dealt && (p101Ct.damage_dealt === 600 && p101T.damage_dealt === 155) &&
+    (p101Ct.utility_damage + p101T.utility_damage) === p101Tot.utility_damage && (p101Ct.utility_damage === 60 && p101T.utility_damage === 55) &&
+    (p101Ct.opening_kills + p101T.opening_kills) === p101Tot.opening_kills &&
+    (p101Ct.opening_deaths + p101T.opening_deaths) === p101Tot.opening_deaths &&
+    (p101Ct.trade_kills + p101T.trade_kills) === p101Tot.trade_kills && (p101Ct.trade_kills === 0 && p101T.trade_kills === 1) &&
+    (p101Ct.untraded_deaths + p101T.untraded_deaths) === p101Tot.untraded_deaths &&
+    p101Ct.clutches_won === 1 && p101T.clutches_won === 0 &&
+    p101Ct.kast_pct === 100 && p101T.kast_pct === 100 &&
+    // Edge case checks: 0 T rounds -> unavailable; 0 kills -> null combat & KAST
+    halfT0?.side_splits?.T?.rounds_played === 0 && halfT0?.side_splits?.T?.status === 'unavailable' &&
+    halfT0?.side_splits?.CT?.rounds_played === 2 && halfT0?.side_splits?.CT?.rounds_won === 2 &&
+    halfP101?.side_splits?.T?.rounds_played === 0 && halfP101?.side_splits?.T?.status === 'unavailable' &&
+    halfP101?.side_splits?.T?.kills === null && halfP101?.side_splits?.T?.kast_pct === null &&
+    halfP101?.side_splits?.CT?.rounds_played === 2 && halfP101?.side_splits?.CT?.rounds_won === 2 &&
+    halfP101?.side_splits?.CT?.status === 'limited' &&
+    halfP101?.side_splits?.CT?.kills === null && halfP101?.side_splits?.CT?.kast_pct === null,
+    'MR12+MR3 OT2 (H1..H6) exact CT+T===total across all metrics & 0-round/0-kill null/unavailable guards',
+    `ot2H=${ot2T0Halves}, p101Ct=${JSON.stringify(p101Ct)}, p101T=${JSON.stringify(p101T)}, halfP101=${JSON.stringify(halfP101?.side_splits)}`,
+    '6 halves CT+T exact match + 0-round unavailable + 0-kills null KAST'
+  );
+}
+
+console.log('\n9) Action 1.3.1 — Economy Buy-Tier Classification (pistol/eco/force/half_buy/full_buy) & Pistol Fix (CHK-05)');
+{
+  // 9A: Mirage OT + Knife exact economy tags, complete econCoverage (ignoring knife), and pistol_rounds_won === 2
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage_131.json', file_size_bytes: 2048, sha256: '1'.repeat(64) }],
+    overviewFile: 'mirage_131.overview.json',
+    deepFile: 'mirage_131.deep.json',
+  });
+  mirPair.overview.provenance.deep_file_sha256 = '2'.repeat(64);
+  const mirOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, mirPair.overview);
+  const mirDpErrs = validateAgainstSchema(deepSchema, deepSchema, mirPair.deep);
+
+  const eb = mirPair.overview.economy_breakdown;
+  const pistolRns = mirPair.overview.rounds
+    .filter((r) => (r.economy_special_tags || []).includes('pistol_round'))
+    .map((r) => r.round_number);
+  const ecoRns = mirPair.overview.rounds
+    .filter((r) => Object.values(r.economy_tag_by_team || {}).includes('eco'))
+    .map((r) => r.round_number);
+  const forceRns = mirPair.overview.rounds
+    .filter((r) => Object.values(r.economy_tag_by_team || {}).includes('force'))
+    .map((r) => r.round_number);
+  const fullBuyBothCount = mirPair.overview.rounds
+    .filter((r) => {
+      const vals = Object.values(r.economy_tag_by_team || {});
+      return vals.length === 2 && vals.every((v) => v === 'full_buy');
+    }).length;
+  const totalPistols = (mirPair.overview.summary.team_metrics || []).reduce((acc, t) => acc + (t.pistol_rounds_won || 0), 0);
+  const knifeOv = mirPair.overview.rounds.find((r) => r.round_number === 1);
+  const knifeDp = mirPair.deep.rounds.find((r) => r.round_number === 1);
+  const cats = ['pistol', 'eco', 'force', 'half_buy', 'full_buy'];
+  const t0Eb = eb?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+  const t1Eb = eb?.by_team?.find((t) => t.team_id === 'team:initial-t');
+  const t0RoundsSum = cats.reduce((acc, c) => acc + (t0Eb?.categories?.[c]?.rounds ?? 0), 0);
+  const t0WinsSum = cats.reduce((acc, c) => acc + (t0Eb?.categories?.[c]?.wins ?? 0), 0);
+  const t1RoundsSum = cats.reduce((acc, c) => acc + (t1Eb?.categories?.[c]?.rounds ?? 0), 0);
+  const t1WinsSum = cats.reduce((acc, c) => acc + (t1Eb?.categories?.[c]?.wins ?? 0), 0);
+  const mirDeepR2Econ = mirPair.deep.rounds.find((r) => r.round_number === 2)?.economy;
+  const mirDeepR3Econ = mirPair.deep.rounds.find((r) => r.round_number === 3)?.economy;
+
+  assert(
+    mirOvErrs.length === 0 && mirDpErrs.length === 0 &&
+    eb?.status === 'complete' &&
+    mirPair.overview.coverage.economy.status === 'available' &&
+    mirPair.overview.coverage.economy.reason === null &&
+    mirPair.overview.summary.team_metrics.every((t) => t.economy_coverage === 'complete') &&
+    totalPistols === 2 &&
+    !knifeOv?.economy_tag_by_team && !knifeOv?.economy_special_tags &&
+    !knifeDp?.economy?.team_buy_categories && !knifeDp?.economy?.special_tags &&
+    JSON.stringify(pistolRns) === JSON.stringify([2, 14, 26]) &&
+    JSON.stringify(ecoRns) === JSON.stringify([3, 15]) &&
+    JSON.stringify(forceRns) === JSON.stringify([4]) &&
+    fullBuyBothCount === 22 &&
+    t0RoundsSum === 28 && t0WinsSum === 15 &&
+    t1RoundsSum === 28 && t1WinsSum === 13 &&
+    t0Eb?.categories?.half_buy?.rounds === 0 && t0Eb?.categories?.half_buy?.win_pct === null && t0Eb?.categories?.half_buy?.avg_equipment_value === null &&
+    t0Eb?.categories?.pistol?.avg_equipment_value === 4000 &&
+    t0Eb?.categories?.force?.rounds === 1 && t0Eb?.categories?.force?.avg_equipment_value === 11500 &&
+    mirDeepR2Econ?.team_avg_equipment_values?.['team:initial-ct'] === 800 &&
+    mirDeepR2Econ?.special_tags?.includes('pistol_round') &&
+    mirDeepR3Econ?.team_buy_categories?.['team:initial-ct'] === 'eco' &&
+    mirDeepR3Econ?.team_buy_categories?.['team:initial-t'] === 'full_buy',
+    'Mirage OT + Knife: [CHK-05] pistol=2, complete econCoverage, exact [pistol:2/14/26, eco:3/15, force:4, full:22] & sums',
+    `status=${eb?.status}, pistols=${totalPistols}, pistolRns=${JSON.stringify(pistolRns)}, eco=${JSON.stringify(ecoRns)}, force=${JSON.stringify(forceRns)}, full=${fullBuyBothCount}, errs=${mirOvErrs.length + mirDpErrs.length}`,
+    'Mirage economy complete, 28R/15W+13W exact'
+  );
+
+  // 9B: Inferno missing round_economy -> unavailable with all category stats null (no fabricated 0s)
+  const infRaw = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const infParsed = { ...infRaw, roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})) };
+  const infPair = buildAiPairFromParsed(infParsed, {
+    sourceFiles: [{ file_name: 'inferno_131.json', file_size_bytes: 1024, sha256: '3'.repeat(64) }],
+    overviewFile: 'inferno_131.overview.json',
+    deepFile: 'inferno_131.deep.json',
+  });
+  infPair.overview.provenance.deep_file_sha256 = '4'.repeat(64);
+  const infOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, infPair.overview);
+  const infDpErrs = validateAgainstSchema(deepSchema, deepSchema, infPair.deep);
+  const infEb = infPair.overview.economy_breakdown;
+  const infAllNull = infEb?.by_team?.every((t) =>
+    cats.every((c) => {
+      const rec = t.categories?.[c];
+      return rec && rec.rounds === null && rec.wins === null && rec.win_pct === null && rec.avg_equipment_value === null;
+    })
+  );
+  const infPistolRns = infPair.overview.rounds
+    .filter((r) => (r.economy_special_tags || []).includes('pistol_round'))
+    .map((r) => r.round_number);
+  const infPistolWins = (infPair.overview.summary.team_metrics || []).reduce((acc, t) => acc + (t.pistol_rounds_won || 0), 0);
+  const infNonPistolTagged = infPair.overview.rounds
+    .filter((r) => r.round_number !== 1 && r.round_number !== 13 && r.economy_tag_by_team);
+
+  assert(
+    infOvErrs.length === 0 && infDpErrs.length === 0 &&
+    infEb?.status === 'unavailable' &&
+    infAllNull === true &&
+    JSON.stringify(infPistolRns) === JSON.stringify([1, 13]) &&
+    infPistolWins === 2 &&
+    infNonPistolTagged.length === 0,
+    'Inferno (round_economy=[]): economy_breakdown unavailable with null stats & structural R1/R13 pistols only',
+    `status=${infEb?.status}, allNull=${infAllNull}, infPistolRns=${JSON.stringify(infPistolRns)}, nonPistolTagged=${infNonPistolTagged.length}`,
+    'unavailable + all nulls + R1/R13 pistols'
+  );
+
+  // 9C: Synthetic real CS2 OT start ($23k -> full_buy, NOT pistol), half_buy ($16.5k/5), 4-player DC ($16.4k/4 -> full_buy), and partial economy
+  const eRounds = [];
+  const eEcon = [];
+  const eLookup = new Map();
+  for (let ord = 1; ord <= 25; ord++) {
+    const halfIdx = ord <= 12 ? 1 : (ord <= 24 ? 2 : 3);
+    const t0Side = halfIdx === 1 ? 'CT' : 'T'; // H1 CT, H2 T, OT1 H3 T
+    const t1Side = t0Side === 'CT' ? 'T' : 'CT';
+    const base = ord * 10000;
+    eRounds.push({
+      round_num: ord,
+      start_tick: base,
+      freeze_end_tick: base + 640,
+      end_tick: base + 4000,
+      official_end_tick: base + 4200,
+      winner_side: ord <= 12 ? t0Side : t1Side,
+      reason_name: 'elimination',
+      is_knife_round: false,
+    });
+    eLookup.set(`${ord}:101`, t0Side);
+    eLookup.set(`${ord}:201`, t1Side);
+    if (ord === 1 || ord === 13) {
+      eEcon.push({ round_num: ord, side: 'CT', equipment_value: 4000, player_count: 5 });
+      eEcon.push({ round_num: ord, side: 'T', equipment_value: 4000, player_count: 5 });
+    } else if (ord === 2) {
+      // half_buy ($16500 / 5 = $3300/p) vs 4-player disconnect full_buy ($16400 / 4 = $4100/p)
+      eEcon.push({ round_num: ord, side: 'CT', equipment_value: 16500, player_count: 5 });
+      eEcon.push({ round_num: ord, side: 'T', equipment_value: 16400, player_count: 4 });
+    } else if (ord === 3) {
+      // Intentionally omit T row -> partial economy!
+      eEcon.push({ round_num: ord, side: 'CT', equipment_value: 22000, player_count: 5 });
+    } else if (ord === 25) {
+      // Real CS2 MR3 OT start: $10k cash -> full buy equipment, must NOT be tagged pistol!
+      eEcon.push({ round_num: ord, side: 'CT', equipment_value: 23000, player_count: 5 });
+      eEcon.push({ round_num: ord, side: 'T', equipment_value: 23500, player_count: 5 });
+    } else {
+      eEcon.push({ round_num: ord, side: 'CT', equipment_value: 24000, player_count: 5 });
+      eEcon.push({ round_num: ord, side: 'T', equipment_value: 23000, player_count: 5 });
+    }
+  }
+  const econEdgeParsed = {
+    header: { map_name: 'de_ancient', playback_ticks: 300000, date: '2026-12-18T21:30:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:30:00.000Z',
+    warnings: [],
+    roundTickSideLookup: eLookup,
+    datasets: {
+      players: [
+        { steamid: '101', name: 'A1', side: 'CT' },
+        { steamid: '201', name: 'B1', side: 'T' },
+      ],
+      rounds: eRounds,
+      kills: [],
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      item_events: [],
+      round_economy: eEcon,
+      stats: [],
+    },
+  };
+  const edgePair = buildAiPairFromParsed(econEdgeParsed, {
+    sourceFiles: [{ file_name: 'econ_edge_131.json', file_size_bytes: 1024, sha256: '5'.repeat(64) }],
+    overviewFile: 'econ_edge_131.overview.json',
+    deepFile: 'econ_edge_131.deep.json',
+  });
+  edgePair.overview.provenance.deep_file_sha256 = '6'.repeat(64);
+  const edgeOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, edgePair.overview);
+  const edgeDpErrs = validateAgainstSchema(deepSchema, deepSchema, edgePair.deep);
+  const edgeR2 = edgePair.overview.rounds.find((r) => r.round_number === 2);
+  const edgeR3 = edgePair.overview.rounds.find((r) => r.round_number === 3);
+  const edgeR25 = edgePair.overview.rounds.find((r) => r.round_number === 25);
+  const edgePistols = (edgePair.overview.summary.team_metrics || []).reduce((acc, t) => acc + (t.pistol_rounds_won || 0), 0);
+
+  assert(
+    edgeOvErrs.length === 0 && edgeDpErrs.length === 0 &&
+    edgePair.overview.economy_breakdown?.status === 'partial' &&
+    edgePair.overview.coverage.economy.status === 'partial' &&
+    edgeR2?.economy_tag_by_team?.['team:initial-ct'] === 'half_buy' &&
+    edgeR2?.economy_tag_by_team?.['team:initial-t'] === 'full_buy' &&
+    edgeR3?.economy_status === 'partial' &&
+    edgeR3?.economy_tag_by_team?.['team:initial-ct'] === 'full_buy' &&
+    !('team:initial-t' in (edgeR3?.economy_tag_by_team || {})) &&
+    edgeR25?.economy_tag_by_team?.['team:initial-ct'] === 'full_buy' &&
+    edgeR25?.economy_tag_by_team?.['team:initial-t'] === 'full_buy' &&
+    !(edgeR25?.economy_special_tags || []).includes('pistol_round') &&
+    edgePistols === 2,
+    'CS2 OT full_buy (not pistol), half_buy ($3.3k/p), 4-player DC full_buy ($4.1k/p) & partial economy verified',
+    `status=${edgePair.overview.economy_breakdown?.status}, r2=${JSON.stringify(edgeR2?.economy_tag_by_team)}, r3=${JSON.stringify(edgeR3?.economy_tag_by_team)}, r25=${JSON.stringify(edgeR25?.economy_tag_by_team)}, pistols=${edgePistols}`,
+    'OT start=full_buy, half_buy, 4v5 DC=full_buy, partial safe'
+  );
+}
+
+console.log('\n10) Action 1.3.2 — Key Economy Rounds (eco_win/anti_eco_loss/bonus_round/force_win) & Turning Points');
+{
+  // 10A: Mirage OT + Knife key_economy_rounds & turning_points
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage_132.json', file_size_bytes: 2048, sha256: '7'.repeat(64) }],
+    overviewFile: 'mirage_132.overview.json',
+    deepFile: 'mirage_132.deep.json',
+  });
+  mirPair.overview.provenance.deep_file_sha256 = '8'.repeat(64);
+  const mirOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, mirPair.overview);
+  const mirDpErrs = validateAgainstSchema(deepSchema, deepSchema, mirPair.deep);
+
+  const eb = mirPair.overview.economy_breakdown;
+  const t0Eb = eb?.by_team?.find((t) => t.team_id === 'team:initial-ct');
+  const t1Eb = eb?.by_team?.find((t) => t.team_id === 'team:initial-t');
+  const keyEcon = eb?.key_economy_rounds || [];
+  const tps = mirPair.overview.tactical_metrics?.turning_points || [];
+  const flaggedRounds = mirPair.overview.rounds.filter((r) => r.is_turning_point === true);
+  const mirR3DpTags = mirPair.deep.rounds.find((r) => r.round_number === 3)?.economy?.special_tags || [];
+  const mirR4DpTags = mirPair.deep.rounds.find((r) => r.round_number === 4)?.economy?.special_tags || [];
+
+  const tpsChrono = tps.every((tp, idx) => idx === 0 || tp.round_number > tps[idx - 1].round_number);
+  const tpsValidMeta = tps.every((tp) => typeof tp.reason === 'string' && tp.reason.length > 0 && tp.swing_score >= 3.0 && Array.isArray(tp.tags) && tp.tags.length > 0);
+  const tpsMirrored = tps.every((tp) => {
+    const r = mirPair.overview.rounds.find((x) => x.round_number === tp.round_number);
+    return r && r.is_turning_point === true && r.turning_point_reason === tp.reason && r.turning_point_score === tp.swing_score;
+  });
+
+  assert(
+    mirOvErrs.length === 0 && mirDpErrs.length === 0 &&
+    t0Eb?.eco_wins === 1 && t0Eb?.anti_eco_losses === 1 &&
+    t1Eb?.eco_wins === 1 && t1Eb?.anti_eco_losses === 1 &&
+    t0Eb?.bonus_round_attempts === 1 && t0Eb?.bonus_round_wins === 1 &&
+    t1Eb?.bonus_round_attempts === 0 && t1Eb?.bonus_round_wins === 0 &&
+    keyEcon.length === 6 &&
+    mirR3DpTags.includes('eco_win') && mirR3DpTags.includes('anti_eco_loss') &&
+    mirR4DpTags.includes('force_win') && mirR4DpTags.includes('bonus_round') &&
+    tps.length === 5 && flaggedRounds.length === 5 &&
+    JSON.stringify(tps.map((t) => t.round_number)) === JSON.stringify([2, 3, 4, 15, 26]) &&
+    tpsChrono && tpsValidMeta && tpsMirrored,
+    'Mirage OT + Knife: eco_win/anti_eco_loss/force_win/bonus_round exact & top-5 turning points mirrored with reasons/scores',
+    `keyEcon=${keyEcon.length}, tps=${JSON.stringify(tps.map((t) => [t.round_number, t.swing_score]))}, errs=${mirOvErrs.length + mirDpErrs.length}`,
+    '6 key econ tags, 5 turning points [2,3,4,15,26] mirrored'
+  );
+
+  // 10B: Inferno unavailable economy -> special eco counters MUST stay null (never 0) and key_economy_rounds=[]
+  const infRaw = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const infParsed = { ...infRaw, roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})) };
+  const infPair = buildAiPairFromParsed(infParsed, {
+    sourceFiles: [{ file_name: 'inferno_132.json', file_size_bytes: 1024, sha256: '9'.repeat(64) }],
+    overviewFile: 'inferno_132.overview.json',
+    deepFile: 'inferno_132.deep.json',
+  });
+  infPair.overview.provenance.deep_file_sha256 = '0'.repeat(64);
+  const infOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, infPair.overview);
+  const infDpErrs = validateAgainstSchema(deepSchema, deepSchema, infPair.deep);
+  const infEb = infPair.overview.economy_breakdown;
+  const infNullSpecials = infEb?.by_team?.every((t) =>
+    t.eco_wins === null && t.anti_eco_losses === null && t.bonus_round_attempts === null && t.bonus_round_wins === null
+  );
+
+  assert(
+    infOvErrs.length === 0 && infDpErrs.length === 0 &&
+    infNullSpecials === true &&
+    Array.isArray(infEb?.key_economy_rounds) && infEb.key_economy_rounds.length === 0 &&
+    Array.isArray(infPair.overview.tactical_metrics?.turning_points),
+    'Inferno (unavailable economy): eco_wins/anti_eco_losses/bonus_round stay null & key_economy_rounds=[]',
+    `infNullSpecials=${infNullSpecials}, keyLen=${infEb?.key_economy_rounds?.length}, errs=${infOvErrs.length + infDpErrs.length}`,
+    'all special eco counters null + 0 schema errors'
+  );
+
+  // 10C: Synthetic 5v4 throw + 1v3+ clutch + eco_win + bonus_round loss + >5 candidates capped at 5
+  const tpRounds = [];
+  const tpEcon = [];
+  const tpKills = [];
+  const tpLookup = new Map();
+  const aSids = ['101', '102', '103', '104', '105'];
+  const bSids = ['201', '202', '203', '204', '205'];
+  for (let rn = 1; rn <= 11; rn++) {
+    const base = rn * 10000;
+    // A wins R1 (pistol), R2 (anti-eco), R4..R8 (streak=5); B wins R3 (bonus round lost by A vs T full_buy), R9 (streak breaker + 5v4 throw), R10 (1v3+ clutch + 5v4 + 5K), R11 (B eco_win vs A full_buy)
+    const aWins = [1, 2, 4, 5, 6, 7, 8].includes(rn);
+    tpRounds.push({
+      round_num: rn,
+      start_tick: base,
+      freeze_end_tick: base + 640,
+      end_tick: base + 4000,
+      official_end_tick: base + 4200,
+      winner_side: aWins ? 'CT' : 'T',
+      reason_name: 'elimination',
+      is_knife_round: false,
+    });
+    for (const s of aSids) tpLookup.set(`${rn}:${s}`, 'CT');
+    for (const s of bSids) tpLookup.set(`${rn}:${s}`, 'T');
+    if (rn === 1) {
+      tpEcon.push({ round_num: rn, side: 'CT', equipment_value: 4000 });
+      tpEcon.push({ round_num: rn, side: 'T', equipment_value: 4000 });
+    } else if (rn === 3) {
+      // Real CS2 bonus round attempt for A (11500 bonus/force) lost to B's first full_buy (22000)
+      tpEcon.push({ round_num: rn, side: 'CT', equipment_value: 11500 });
+      tpEcon.push({ round_num: rn, side: 'T', equipment_value: 22000 });
+    } else if (rn === 6) {
+      // Eco win by A vs B full buy
+      tpEcon.push({ round_num: rn, side: 'CT', equipment_value: 3500 });
+      tpEcon.push({ round_num: rn, side: 'T', equipment_value: 23000 });
+    } else if (rn === 7) {
+      // Force win by A vs B full buy
+      tpEcon.push({ round_num: rn, side: 'CT', equipment_value: 11000 });
+      tpEcon.push({ round_num: rn, side: 'T', equipment_value: 23000 });
+    } else if (rn === 11) {
+      // Eco win by B vs A full buy
+      tpEcon.push({ round_num: rn, side: 'CT', equipment_value: 23000 });
+      tpEcon.push({ round_num: rn, side: 'T', equipment_value: 3000 });
+    } else {
+      tpEcon.push({ round_num: rn, side: 'CT', equipment_value: 23000 });
+      tpEcon.push({ round_num: rn, side: 'T', equipment_value: 23000 });
+    }
+    if (rn === 9) {
+      // B ends A's 5-round streak AND overcomes 4v5 disadvantage (A gets first kill -> 5v4, then B wins)
+      tpKills.push({ round_num: rn, tick: base + 1000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'm4a1_silencer' });
+      tpKills.push({ round_num: rn, tick: base + 1500, attacker_steamid: '202', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47' });
+    } else if (rn === 10) {
+      // B's 201 wins 1v3 clutch against 101, 102, 103
+      tpKills.push({ round_num: rn, tick: base + 900, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'm4a1_silencer' });
+      tpKills.push({ round_num: rn, tick: base + 950, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '203', victim_side: 'T', weapon: 'm4a1_silencer' });
+      tpKills.push({ round_num: rn, tick: base + 1000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '204', victim_side: 'T', weapon: 'm4a1_silencer' });
+      tpKills.push({ round_num: rn, tick: base + 1050, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '205', victim_side: 'T', weapon: 'm4a1_silencer' });
+      tpKills.push({ round_num: rn, tick: base + 1100, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '104', victim_side: 'CT', weapon: 'ak47' });
+      tpKills.push({ round_num: rn, tick: base + 1150, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '105', victim_side: 'CT', weapon: 'ak47' });
+      tpKills.push({ round_num: rn, tick: base + 1400, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47' });
+      tpKills.push({ round_num: rn, tick: base + 1500, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '102', victim_side: 'CT', weapon: 'ak47' });
+      tpKills.push({ round_num: rn, tick: base + 1600, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '103', victim_side: 'CT', weapon: 'ak47' });
+    }
+  }
+  const synTpPair = buildAiPairFromParsed({
+    header: { map_name: 'de_overpass', playback_ticks: 150000, date: '2026-12-18T21:35:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:35:00.000Z',
+    warnings: [],
+    roundTickSideLookup: tpLookup,
+    datasets: {
+      players: [
+        ...aSids.map((s) => ({ steamid: s, name: `A${s}`, side: 'CT' })),
+        ...bSids.map((s) => ({ steamid: s, name: `B${s}`, side: 'T' })),
+      ],
+      rounds: tpRounds,
+      kills: tpKills,
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      item_events: [],
+      round_economy: tpEcon,
+      stats: [],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'syn_tp_132.json', file_size_bytes: 1024, sha256: 'a'.repeat(64) }],
+    overviewFile: 'syn_tp_132.overview.json',
+    deepFile: 'syn_tp_132.deep.json',
+  });
+  synTpPair.overview.provenance.deep_file_sha256 = 'b'.repeat(64);
+  const synOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, synTpPair.overview);
+  const synDpErrs = validateAgainstSchema(deepSchema, deepSchema, synTpPair.deep);
+  const synA = synTpPair.overview.economy_breakdown.by_team.find((t) => t.team_id === 'team:initial-ct');
+  const synB = synTpPair.overview.economy_breakdown.by_team.find((t) => t.team_id === 'team:initial-t');
+  const synTps = synTpPair.overview.tactical_metrics.turning_points || [];
+  const synR9Tp = synTps.find((t) => t.round_number === 9);
+  const synR10Tp = synTps.find((t) => t.round_number === 10);
+
+  assert(
+    synOvErrs.length === 0 && synDpErrs.length === 0 &&
+    synA?.eco_wins === 1 && synA?.anti_eco_losses === 1 &&
+    synB?.eco_wins === 1 && synB?.anti_eco_losses === 1 &&
+    synA?.bonus_round_attempts === 1 && synA?.bonus_round_wins === 0 &&
+    synTps.length <= 5 &&
+    synR9Tp?.tags?.includes('streak_breaker') && synR9Tp?.tags?.includes('5v4_throw') && synR9Tp?.swing_score === 4 &&
+    synR10Tp?.tags?.includes('clutch_1v3_plus') && synR10Tp?.tags?.includes('5v4_throw') && synR10Tp?.tags?.includes('multi_kill_4k_plus') && synR10Tp?.swing_score === 6.5,
+    'Synthetic turning points: 5v4_throw + streak_breaker (4.0), 1v3+ clutch + 5v4_throw + 5K (6.5), bonus_round loss & cap<=5',
+    `synTps=${JSON.stringify(synTps)}, synA=${JSON.stringify({ ew: synA?.eco_wins, ael: synA?.anti_eco_losses, ba: synA?.bonus_round_attempts, bw: synA?.bonus_round_wins })}, errs=${synOvErrs.length + synDpErrs.length}`,
+    'R9=4.0(5v4+streak), R10=6.5(1v3++5v4+5K), bonus 0/1'
+  );
+}
+
+console.log('\n11) Action 1.4.1 — Weapon Stats (kills/HS/damage/hits/shots/accuracy_proxy) & Empty Shots Coverage (CHK-06)');
+{
+  // 11A: Mirage OT + Knife weapon_stats reconciliation, utility exclusion, and zero-denom guards
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage_141.json', file_size_bytes: 2048, sha256: 'c'.repeat(64) }],
+    overviewFile: 'mirage_141.overview.json',
+    deepFile: 'mirage_141.deep.json',
+  });
+  mirPair.overview.provenance.deep_file_sha256 = 'd'.repeat(64);
+  const mirOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, mirPair.overview);
+  const mirDpErrs = validateAgainstSchema(deepSchema, deepSchema, mirPair.deep);
+  const p101Ws = mirPair.overview.players.find((p) => p.player_id === 'steam:101')?.weapon_stats;
+  const p203Ws = mirPair.overview.players.find((p) => p.player_id === 'steam:203')?.weapon_stats;
+  const m4 = p101Ws?.weapons?.find((w) => w.weapon_id === 'm4a1_silencer');
+  const ak = p101Ws?.weapons?.find((w) => w.weapon_id === 'ak47');
+  const he = p101Ws?.weapons?.find((w) => w.weapon_id === 'hegrenade');
+  const glock203 = p203Ws?.weapons?.find((w) => w.weapon_id === 'glock');
+  const p101Sum = (p101Ws?.weapons || []).reduce((acc, w) => acc + w.kills, 0);
+
+  assert(
+    mirOvErrs.length === 0 && mirDpErrs.length === 0 &&
+    mirPair.overview.coverage.shots.status === 'available' &&
+    p101Ws?.status === 'limited' &&
+    p101Ws?.shots_available === true &&
+    p101Ws?.total_weapon_kills === 16 &&
+    p101Sum === 16 &&
+    m4?.display_name === 'M4A1-S' && m4?.category === 'rifle' && m4?.kills === 8 && m4?.headshot_pct === 62.5 && m4?.shots === 8 && m4?.accuracy_proxy_pct === 100 &&
+    ak?.kills === 5 && ak?.headshot_kills === 4 && ak?.damage_dealt === 500 &&
+    he?.category === 'utility' && he?.kills === 0 && he?.headshot_pct === null && he?.damage_dealt === 52 && he?.hits === null && he?.shots === null && he?.accuracy_proxy_pct === null &&
+    p203Ws?.status === 'available' && glock203?.shots === 0 && glock203?.accuracy_proxy_pct === null,
+    'Mirage OT + Knife: weapon_stats exact, HE util excluded from shots/accuracy, limited reconciliation & 0-shot null guard',
+    `p101=${JSON.stringify(p101Ws?.weapons?.map((w) => [w.weapon_id, w.kills, w.shots, w.accuracy_proxy_pct]))}, errs=${mirOvErrs.length + mirDpErrs.length}`,
+    'm4=8K/100%, ak=5K, he=52dmg(null shots), 203 glock null acc'
+  );
+
+  // 11B: Inferno empty shots -> coverage.shots unavailable, shots_available=false, shots/acc null, kills reconcile
+  const infRaw = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const infParsed = { ...infRaw, roundTickSideLookup: new Map(Object.entries(infRaw.roundTickSideLookup || {})) };
+  const infPair = buildAiPairFromParsed(infParsed, {
+    sourceFiles: [{ file_name: 'inferno_141.json', file_size_bytes: 1024, sha256: 'e'.repeat(64) }],
+    overviewFile: 'inferno_141.overview.json',
+    deepFile: 'inferno_141.deep.json',
+  });
+  infPair.overview.provenance.deep_file_sha256 = 'f'.repeat(64);
+  const infOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, infPair.overview);
+  const infP101 = infPair.overview.players.find((p) => p.player_id === 'steam:101');
+  const infWs = infP101?.weapon_stats;
+  const infAk = infWs?.weapons?.find((w) => w.weapon_id === 'ak47');
+
+  assert(
+    infOvErrs.length === 0 &&
+    infPair.overview.coverage.shots.status === 'unavailable' &&
+    infPair.overview.coverage.shots.record_count === 0 &&
+    infWs?.shots_available === false &&
+    infWs?.total_weapon_kills === infP101?.stats?.kills &&
+    infAk?.shots === null && infAk?.accuracy_proxy_pct === null && infAk?.hits != null,
+    'Inferno (shots=[]): [CHK-06] coverage.shots=unavailable, shots_available=false, shots/accuracy null & kills reconciled',
+    `cov=${infPair.overview.coverage.shots.status}, shotsAvail=${infWs?.shots_available}, totalWK=${infWs?.total_weapon_kills}, statK=${infP101?.stats?.kills}`,
+    'unavailable, shots_available=false, null shots/acc'
+  );
+
+  // 11C: Synthetic multi-weapon canonicalization (m4a1-s/awp/deagle/knife_karambit/mag7 clamp), TK/self exclusion & kills=[] guard
+  const synWsPair = buildAiPairFromParsed({
+    header: { map_name: 'de_dust2', playback_ticks: 60000, date: '2026-12-18T21:40:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:40:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([
+      ['1:101', 'CT'], ['1:102', 'CT'], ['1:201', 'T'], ['1:202', 'T'],
+    ]),
+    datasets: {
+      players: [
+        { steamid: '101', name: 'Rifler', side: 'CT' },
+        { steamid: '102', name: 'Mate', side: 'CT' },
+        { steamid: '201', name: 'E1', side: 'T' },
+        { steamid: '202', name: 'E2', side: 'T' },
+      ],
+      rounds: [{
+        round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200,
+        winner_side: 'CT', reason_name: 'elimination', is_knife_round: false,
+      }],
+      kills: [
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'weapon_m4a1-s', headshot: true },
+        { round_num: 1, tick: 2200, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'awp', headshot: false },
+        { round_num: 1, tick: 2400, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '102', victim_side: 'CT', weapon: 'deagle', headshot: true }, // teamkill excluded
+        { round_num: 1, tick: 2600, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'weapon_knife_karambit', headshot: false },
+      ],
+      damages: [
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'm4a1_silencer', dmg_health: 92 },
+        { round_num: 1, tick: 2200, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'awp', dmg_health: 112 },
+        { round_num: 1, tick: 2300, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '102', victim_side: 'CT', weapon: 'deagle', dmg_health: 60 }, // team dmg excluded
+        { round_num: 1, tick: 2350, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'mag7', dmg_health: 22 }, // pellet 1
+        { round_num: 1, tick: 2350, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'mag7', dmg_health: 22 }, // pellet 2 (>100% raw hits/shots)
+      ],
+      shots: [
+        { round_num: 1, tick: 1990, steamid: '101', side: 'CT', weapon: 'weapon_m4a1-s' },
+        { round_num: 1, tick: 1995, steamid: '101', side: 'CT', weapon: 'm4a1_silencer' },
+        { round_num: 1, tick: 2195, steamid: '101', side: 'CT', weapon: 'awp' },
+        { round_num: 1, tick: 2349, steamid: '101', side: 'CT', weapon: 'mag7' },
+        { round_num: 1, tick: 2595, steamid: '201', side: 'T', weapon: 'weapon_knife_karambit' },
+      ],
+      blinds: [], bomb: [], fires: [], smokes: [], grenades: [], item_events: [], round_economy: [],
+      stats: [{ steamid: '101', rounds_played: 1, kills: 2, deaths: 1, assists: 0, headshots: 1, dmg: 248 }],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'syn_ws_141.json', file_size_bytes: 512, sha256: '1'.repeat(64) }],
+    overviewFile: 'syn_ws_141.overview.json',
+    deepFile: 'syn_ws_141.deep.json',
+  });
+  synWsPair.overview.provenance.deep_file_sha256 = '2'.repeat(64);
+  const synWsErrs = validateAgainstSchema(overviewSchema, overviewSchema, synWsPair.overview);
+  const ws101 = synWsPair.overview.players.find((p) => p.player_id === 'steam:101')?.weapon_stats;
+  const ws201 = synWsPair.overview.players.find((p) => p.player_id === 'steam:201')?.weapon_stats;
+  const wM4 = ws101?.weapons?.find((w) => w.weapon_id === 'm4a1_silencer');
+  const wAwp = ws101?.weapons?.find((w) => w.weapon_id === 'awp');
+  const wMag7 = ws101?.weapons?.find((w) => w.weapon_id === 'mag7');
+  const wDeagle = ws101?.weapons?.find((w) => w.weapon_id === 'deagle');
+  const wKnife = ws201?.weapons?.find((w) => w.weapon_id === 'knife');
+
+  assert(
+    synWsErrs.length === 0 &&
+    ws101?.status === 'available' && ws101?.total_weapon_kills === 2 &&
+    wM4?.kills === 1 && wM4?.headshot_pct === 100 && wM4?.hits === 1 && wM4?.shots === 2 && wM4?.accuracy_proxy_pct === 50 &&
+    wAwp?.category === 'sniper' && wAwp?.kills === 1 && wAwp?.damage_dealt === 112 && wAwp?.accuracy_proxy_pct === 100 &&
+    wMag7?.category === 'shotgun' && wMag7?.hits === 2 && wMag7?.shots === 1 && wMag7?.accuracy_proxy_pct === 100 &&
+    !wDeagle &&
+    wKnife?.category === 'melee' && wKnife?.kills === 1 && wKnife?.shots === null && wKnife?.accuracy_proxy_pct === null,
+    'Synthetic weapon_stats: aliases merged, TK excluded, shotgun clamped<=100%, melee excluded from shots/acc & exact 2-kill match',
+    `ws101=${JSON.stringify(ws101?.weapons)}, ws201=${JSON.stringify(ws201?.weapons)}, errs=${synWsErrs.length}`,
+    'm4 50%, awp 100%, mag7 clamped 100%, deagle TK dropped, knife melee'
+  );
+}
+
+console.log('\n12) Action 1.4.2 — Map Callout Resolver (9 CS2 Maps, Z-Levels & Null Guards)');
+{
+  // 12A: All 9 required maps registered and famous landmark coordinates resolve accurately
+  const expectedMaps = [
+    'de_mirage', 'de_inferno', 'de_dust2', 'de_nuke', 'de_ancient',
+    'de_anubis', 'de_overpass', 'de_train', 'de_vertigo',
+  ];
+  const samples = [
+    ['de_mirage', -500, -1850, 0, 'A Site'],
+    ['de_mirage', 50, -2200, 60, 'Palace'],
+    ['de_mirage', -2000, 300, -120, 'B Site'],
+    ['de_mirage', -1050, -630, -100, 'Window'],
+    ['de_mirage', 1216, -211, -100, 'T Spawn'], // Real CS2 Mirage setpos T-Spawn
+    ['de_inferno', 2080, 520, 160, 'A Site'],
+    ['de_inferno', 650, 1600, 120, 'Banana'],
+    ['de_inferno', 600, 2650, 120, 'B Site'],
+    ['de_inferno', 670, 3150, 120, 'Coffins'],
+    ['de_dust2', 1120, 2550, 100, 'A Site'],
+    ['de_dust2', 1350, 1500, 0, 'Long A'],
+    ['de_dust2', -1600, 2600, 0, 'B Site'],
+    ['de_dust2', -350, 800, 0, 'Mid'],
+    ['de_dust2', 330, 2380, -80, 'CT Spawn'],
+    ['de_ancient', -550, 1200, 0, 'A Site'],
+    ['de_ancient', 1080, 680, 0, 'B Site'],
+    ['de_ancient', 100, 820, 0, 'Donut'],
+    ['de_ancient', 700, -60, 0, 'Cave'],
+    ['de_anubis', 1080, 620, 0, 'A Site'],
+    ['de_anubis', -1240, 760, 0, 'B Site'],
+    ['de_anubis', -300, 100, 0, 'Canal'],
+    ['de_overpass', -2320, 700, 420, 'A Site'],
+    ['de_overpass', -760, -240, 80, 'B Site'],
+    ['de_overpass', -650, -1100, 60, 'Monster'],
+    ['de_overpass', -2760, -80, 420, 'Bathrooms'],
+    ['de_train', 400, -180, -100, 'A Site'],
+    ['de_train', 300, -1450, -100, 'B Site'],
+    ['de_train', 1080, 640, -100, 'Ivy'],
+    ['de_train', -420, -900, -100, 'Popdog'],
+  ];
+  const sampleMismatches = samples
+    .map(([m, x, y, z, exp]) => ({ m, exp, got: resolveAreaCallout(m, x, y, z) }))
+    .filter((r) => r.got !== r.exp);
+  const allZonesInRadar = Object.entries(MAP_CALLOUT_ZONES).every(([m, zones]) =>
+    zones.every((z) => worldToRadarPixel(m, (z.x[0] + z.x[1]) / 2, (z.y[0] + z.y[1]) / 2) !== null)
+  );
+
+  assert(
+    CALLOUT_MAPPING_VERSION === '1.0.0' &&
+    expectedMaps.every((m) => SUPPORTED_CALLOUT_MAPS.includes(m) && isMapSupportedForCallouts(m)) &&
+    sampleMismatches.length === 0 &&
+    allZonesInRadar,
+    'All 9 CS2 maps registered, famous callouts accurate & all 111 zone centers inside official 1024x1024 radar bounds',
+    `mismatches=${JSON.stringify(sampleMismatches)}, allZonesInRadar=${allZonesInRadar}`,
+    `9 maps, ${samples.length} landmark checks exact`
+  );
+
+  // 12B: Multi-level z-axis separation on de_nuke, de_vertigo & de_train (and null when z missing on stacked zones)
+  const nukeUpper = resolveAreaCallout('de_nuke', 600, -1000, -350);
+  const nukeLower = resolveAreaCallout('de_nuke', 600, -1000, -720);
+  const nukeNoZ = resolveAreaCallout('de_nuke', 600, -1000, null);
+  const nukeHut = resolveAreaCallout('de_nuke', 320, -820, -350);
+  const vertUpper = resolveAreaCallout('de_vertigo', -1300, -100, 11850);
+  const vertLower = resolveAreaCallout('de_vertigo', -1300, -100, 11500);
+  const vertNoZ = resolveAreaCallout('de_vertigo', -1300, -100, null);
+  const trainUpper = resolveAreaCallout('de_train', -580, -1400, 40);
+  const trainLower = resolveAreaCallout('de_train', -580, -1400, -180);
+
+  assert(
+    nukeUpper === 'A Site' && nukeLower === 'B Site' && nukeNoZ === null && nukeHut === 'Hut' &&
+    vertUpper === 'Mid' && vertLower === 'Lower Mid' && vertNoZ === null &&
+    trainUpper === 'B Upper' && trainLower === 'B Lower',
+    'Stacked multi-level z separation on de_nuke, de_vertigo & de_train (returns null when z missing)',
+    `nuke=${nukeUpper}/${nukeLower}/${nukeNoZ}/${nukeHut}, vert=${vertUpper}/${vertLower}/${vertNoZ}, train=${trainUpper}/${trainLower}`,
+    'Nuke A/B/null/Hut, Vertigo Mid/Lower Mid/null, Train B Upper/B Lower'
+  );
+
+  // 12C: Aliases/workshop normalization, resolveCalloutFromEvent ({x,y,z}/{pos_x}/{x_q}), and out-of-bounds/invalid null guards
+  const workshopMir = normalizeMapName('workshop/3070244462/DE_MIRAGE.bsp');
+  const dustAlias = normalizeMapName('dust2');
+  const evPos = resolveCalloutFromEvent('de_mirage', { pos_x: -500, pos_y: -1850, pos_z: 0 });
+  const evQuant = resolveCalloutFromEvent('de_mirage', { x_q: -125, y_q: -462.5, z_q: 0 }, 4);
+  const outOfBounds = resolveAreaCallout('de_mirage', 99999, 99999, 0);
+  const unsupported = resolveAreaCallout('de_cache_custom', 0, 0, 0);
+  const badInputs = [
+    resolveAreaCallout('de_mirage', null, -1850, 0),
+    resolveAreaCallout('de_mirage', -500, undefined, 0),
+    resolveAreaCallout('de_mirage', Number.NaN, -1850, 0),
+    resolveAreaCallout('de_mirage', '', -1850, 0),
+    resolveAreaCallout('de_mirage', -500, Infinity, 0),
+    resolveAreaCallout(null, -500, -1850, 0),
+  ];
+
+  assert(
+    workshopMir === 'de_mirage' && dustAlias === 'de_dust2' &&
+    evPos === 'A Site' && evQuant === 'A Site' &&
+    outOfBounds === null && unsupported === null &&
+    badInputs.every((v) => v === null),
+    'Map alias/workshop normalization, quantized event coords & strict null returns on out-of-bounds/invalid inputs',
+    `workshop=${workshopMir}, dust=${dustAlias}, evPos=${evPos}, evQuant=${evQuant}, oob=${outOfBounds}, unsup=${unsupported}`,
+    'normalization exact + all invalid/OOB inputs return null'
+  );
+}
+
+console.log('\n13) Action 1.4.3 — Event area_callout, Bomb Plant Callout, Player Hotspots & Coverage');
+{
+  // 13A: Full de_mirage spatial match -> kill/victim/plant/utility callouts, top-3 hotspots & key_moments.area_callout
+  const spPair = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', playback_ticks: 60000, date: '2026-12-18T21:45:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:45:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([
+      ['1:101', 'CT'], ['1:102', 'CT'], ['1:201', 'T'], ['1:202', 'T'],
+      ['2:101', 'CT'], ['2:102', 'CT'], ['2:201', 'T'], ['2:202', 'T'],
+    ]),
+    datasets: {
+      players: [
+        { steamid: '101', name: 'Anchor', side: 'CT' },
+        { steamid: '102', name: 'MidPlayer', side: 'CT' },
+        { steamid: '201', name: 'Entry', side: 'T' },
+        { steamid: '202', name: 'Support', side: 'T' },
+      ],
+      rounds: [
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+        { round_num: 2, start_tick: 6000, freeze_end_tick: 6640, end_tick: 10000, official_end_tick: 10200, winner_side: 'T', reason_name: 'bomb_exploded', is_knife_round: false },
+      ],
+      kills: [
+        // 101 gets 2 kills from A Site, 1 from Window, 1 from CT Spawn, 1 from B Site -> top 3 capped!
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: -500, y: -1850, z: 0 }, victim_position: { x: 50, y: -2200, z: 60 } },
+        { round_num: 1, tick: 2300, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: -500, y: -1850, z: 0 }, victim_position: { x: 50, y: -2200, z: 60 } },
+        { round_num: 2, tick: 7000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: -1050, y: -630, z: -100 }, victim_position: { x: -200, y: -550, z: -100 } },
+        { round_num: 2, tick: 7500, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', weapon: 'm4a1_silencer', attacker_position: { x: -1750, y: -1950, z: 0 }, victim_position: { x: -500, y: -1850, z: 0 } },
+        { round_num: 2, tick: 8200, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47', attacker_position: { x: 50, y: -2200, z: 60 }, victim_position: { x: -2000, y: 300, z: -120 } },
+      ],
+      damages: [],
+      shots: [],
+      blinds: [],
+      bomb: [
+        { round_num: 2, tick: 7800, event: 'planted', steamid: '201', bombsite: 'A', position: { x: -500, y: -1850, z: 0 } },
+      ],
+      fires: [],
+      smokes: [],
+      grenades: [
+        { round_num: 1, tick: 1800, start_tick: 1700, thrower_steamid: '201', type: 'smokegrenade', entity_id: 901, x: 1200, y: -200, z: -100 },
+        { round_num: 1, tick: 1900, start_tick: 1700, thrower_steamid: '201', type: 'smokegrenade', entity_id: 901, x: -200, y: -550, z: -100 },
+      ],
+      item_events: [],
+      round_economy: [],
+      stats: [{ steamid: '101', rounds_played: 2, kills: 4, deaths: 1, assists: 0, headshots: 0, dmg: 400 }],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'sp_mirage_143.json', file_size_bytes: 2048, sha256: '3'.repeat(64) }],
+    overviewFile: 'sp_mirage_143.overview.json',
+    deepFile: 'sp_mirage_143.deep.json',
+  });
+  spPair.overview.provenance.deep_file_sha256 = '4'.repeat(64);
+  const spOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, spPair.overview);
+  const spDpErrs = validateAgainstSchema(deepSchema, deepSchema, spPair.deep);
+  const spOvR2 = spPair.overview.rounds.find((r) => r.round_number === 2);
+  const spDpR1 = spPair.deep.rounds.find((r) => r.round_number === 1);
+  const spDpR2 = spPair.deep.rounds.find((r) => r.round_number === 2);
+  const spFirstKillEv = spDpR1?.events?.find((e) => e.type === 'kill');
+  const spSmokeThrow = spDpR1?.utility_throws?.[0];
+  const spP101Tm = spPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics;
+  const spP201Tm = spPair.overview.players.find((p) => p.player_id === 'steam:201')?.tactical_metrics;
+  const spOvBytes = Buffer.byteLength(JSON.stringify(spPair.overview), 'utf8');
+
+  assert(
+    spOvErrs.length === 0 && spDpErrs.length === 0 &&
+    spPair.deep.coordinate_system.callout_mapping_version === '1.0.0' &&
+    spPair.overview.coverage.map_callouts?.status === 'available' &&
+    spPair.deep.coverage.map_callouts?.status === 'complete' &&
+    spFirstKillEv?.area_callout === 'A Site' && spFirstKillEv?.target_area_callout === 'Palace' &&
+    spSmokeThrow?.start_area_callout === 'T Spawn' && spSmokeThrow?.end_area_callout === 'Mid' &&
+    spOvR2?.bomb_plant_callout === 'A Site' && spDpR2?.tactical_summary?.bomb_plant_callout === 'A Site' &&
+    spPair.overview.key_moments?.[0]?.area_callout === 'A Site' &&
+    spP101Tm?.hotspot_kill_callouts?.length === 3 &&
+    spP101Tm?.hotspot_kill_callouts?.[0]?.area_callout === 'A Site' &&
+    spP101Tm?.hotspot_kill_callouts?.[0]?.count === 2 &&
+    spP101Tm?.hotspot_kill_callouts?.[0]?.pct === 50 &&
+    spP201Tm?.hotspot_death_callouts?.length === 2 &&
+    spP201Tm?.hotspot_death_callouts?.some((h) => h.area_callout === 'Palace' && h.count === 1) &&
+    spP201Tm?.hotspot_death_callouts?.some((h) => h.area_callout === 'Mid' && h.count === 1) &&
+    spOvBytes < 40960,
+    'Mirage spatial callouts: kill/victim/plant/utility/key_moments mapped, top-3 hotspots exact, complete coverage & compact overview',
+    `ovCov=${spPair.overview.coverage.map_callouts?.status}, dpCov=${spPair.deep.coverage.map_callouts?.status}, hk101=${JSON.stringify(spP101Tm?.hotspot_kill_callouts)}, hd201=${JSON.stringify(spP201Tm?.hotspot_death_callouts)}, bytes=${spOvBytes}, errs=${spOvErrs.length + spDpErrs.length}`,
+    'all callouts mapped, top-3 capped, available/complete, <40KB'
+  );
+
+  // 13B: Partial coverage when one event coordinate falls outside all known zones
+  const partPair = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', playback_ticks: 30000, date: '2026-12-18T21:46:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:46:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'CT'], ['1:201', 'T']]),
+    datasets: {
+      players: [{ steamid: '101', name: 'P1', side: 'CT' }, { steamid: '201', name: 'P2', side: 'T' }],
+      rounds: [{ round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false }],
+      kills: [
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'ak47', attacker_position: { x: -500, y: -1850, z: 0 } },
+        { round_num: 1, tick: 2500, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', weapon: 'ak47', attacker_position: { x: 9999, y: 9999, z: 0 } },
+      ],
+      damages: [], shots: [], blinds: [], bomb: [], fires: [], smokes: [], grenades: [], item_events: [], round_economy: [], stats: [],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'part_143.json', file_size_bytes: 512, sha256: '5'.repeat(64) }],
+    overviewFile: 'part_143.overview.json',
+    deepFile: 'part_143.deep.json',
+  });
+  partPair.overview.provenance.deep_file_sha256 = '6'.repeat(64);
+  const partErrs = validateAgainstSchema(overviewSchema, overviewSchema, partPair.overview).length + validateAgainstSchema(deepSchema, deepSchema, partPair.deep).length;
+
+  assert(
+    partErrs === 0 &&
+    partPair.overview.coverage.map_callouts?.status === 'partial' &&
+    partPair.overview.coverage.map_callouts?.record_count === 1 &&
+    partPair.deep.coverage.map_callouts?.status === 'partial',
+    'Partial map_callouts coverage reported honestly when some coordinates fall outside known zones',
+    `ov=${partPair.overview.coverage.map_callouts?.status}(${partPair.overview.coverage.map_callouts?.record_count}), dp=${partPair.deep.coverage.map_callouts?.status}, errs=${partErrs}`,
+    'partial (1/2) in both overview & deep'
+  );
+
+  // 13C: Unsupported map -> callout_mapping_version null, coverage unavailable, no fabricated hotspots/callouts
+  const unsupPair = buildAiPairFromParsed({
+    header: { map_name: 'de_custom_test', playback_ticks: 30000, date: '2026-12-18T21:47:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:47:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'CT'], ['1:201', 'T']]),
+    datasets: {
+      players: [{ steamid: '101', name: 'P1', side: 'CT' }, { steamid: '201', name: 'P2', side: 'T' }],
+      rounds: [{ round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false }],
+      kills: [
+        { round_num: 1, tick: 2000, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', weapon: 'ak47', attacker_position: { x: -500, y: -1850, z: 0 } },
+      ],
+      damages: [], shots: [], blinds: [],
+      bomb: [{ round_num: 1, tick: 2200, event: 'planted', steamid: '201', bombsite: 'A', position: { x: -500, y: -1850, z: 0 } }],
+      fires: [], smokes: [], grenades: [], item_events: [], round_economy: [], stats: [],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'unsup_143.json', file_size_bytes: 512, sha256: '7'.repeat(64) }],
+    overviewFile: 'unsup_143.overview.json',
+    deepFile: 'unsup_143.deep.json',
+  });
+  unsupPair.overview.provenance.deep_file_sha256 = '8'.repeat(64);
+  const unsupErrs = validateAgainstSchema(overviewSchema, overviewSchema, unsupPair.overview).length + validateAgainstSchema(deepSchema, deepSchema, unsupPair.deep).length;
+  const unsupP101Tm = unsupPair.overview.players.find((p) => p.player_id === 'steam:101')?.tactical_metrics;
+
+  assert(
+    unsupErrs === 0 &&
+    unsupPair.deep.coordinate_system.callout_mapping_version === null &&
+    unsupPair.overview.coverage.map_callouts?.status === 'unavailable' &&
+    unsupPair.deep.coverage.map_callouts?.status === 'unavailable' &&
+    !unsupPair.overview.rounds[0]?.bomb_plant_callout &&
+    !unsupP101Tm?.hotspot_kill_callouts,
+    'Unsupported map keeps callout_mapping_version=null, coverage.map_callouts=unavailable & omits callouts/hotspots',
+    `ver=${unsupPair.deep.coordinate_system.callout_mapping_version}, cov=${unsupPair.overview.coverage.map_callouts?.status}, errs=${unsupErrs}`,
+    'null version, unavailable, no fabricated callouts'
+  );
+}
+
+console.log('\n14) Action 2.1.3 — Coaching Metrics v1.1.0 (Zero-Denom, Tiny-Sample & Tactical/Side-Split Scopes)');
+{
+  const mirRaw = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirParsed = { ...mirRaw, roundTickSideLookup: new Map(Object.entries(mirRaw.roundTickSideLookup || {})) };
+  const mirPair = buildAiPairFromParsed(mirParsed, {
+    sourceFiles: [{ file_name: 'mirage_213.json', file_size_bytes: 2048, sha256: '1'.repeat(64) }],
+    overviewFile: 'mirage_213.overview.json',
+    deepFile: 'mirage_213.deep.json',
+  });
+  mirPair.overview.provenance.deep_file_sha256 = '2'.repeat(64);
+  const mirOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, mirPair.overview);
+  const cm = mirPair.overview.coaching_metrics;
+  const p101Metrics = cm?.player_metrics?.find((p) => p.player_id === 'steam:101')?.metrics || [];
+  const byName = (arr, n) => arr.find((m) => m.name === n);
+  const clutchM = byName(p101Metrics, 'clutch_win_pct');
+  const ctAdrM = byName(p101Metrics, 'ct_adr');
+  const tAdrM = byName(p101Metrics, 't_adr');
+  const earlyM = byName(p101Metrics, 'early_death_pct');
+  const anyZeroDenomEligible = (cm?.player_metrics || []).some((p) =>
+    (p.metrics || []).some((m) => (m.denominator == null || m.denominator <= 0 || m.value == null || m.status === 'unavailable') && m.eligible_for_coaching === true)
+  );
+  const anyHighSmallSample = (cm?.player_metrics || []).some((p) =>
+    (p.metrics || []).some((m) => m.confidence === 'high' && (m.sample_size == null || m.sample_size < 20))
+  );
+
+  assert(
+    mirOvErrs.length === 0 &&
+    cm?.calculator_version === '1.1.0' &&
+    !anyZeroDenomEligible &&
+    !anyHighSmallSample &&
+    clutchM?.evidence_scope === 'tactical_aggregate' && clutchM?.eligible_for_coaching === false && clutchM?.confidence === 'low' &&
+    ctAdrM?.evidence_scope === 'side_split' && tAdrM?.evidence_scope === 'side_split' &&
+    earlyM?.evidence_scope === 'tactical_aggregate',
+    'Mirage OT coaching_metrics v1.1.0: tactical/side scopes, high confidence >=20, no zero-denom/tiny-sample eligible',
+    `ver=${cm?.calculator_version}, anyZero=${anyZeroDenomEligible}, anyHighSmall=${anyHighSmallSample}, clutch=${JSON.stringify(clutchM)}, errs=${mirOvErrs.length}`,
+    'calculator_version=1.1.0, scopes valid, clutch(n=1) ineligible'
+  );
+
+  // 14B: Zero-death, zero-clutch & zero-opening synthetic player -> all zero-denom metrics unavailable & ineligible
+  const zPair = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', playback_ticks: 25000, date: '2026-12-18T21:48:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-18T21:48:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'CT'], ['1:201', 'T'], ['2:101', 'CT'], ['2:201', 'T']]),
+    datasets: {
+      players: [{ steamid: '101', name: 'ZeroD', side: 'CT' }, { steamid: '201', name: 'Opp', side: 'T' }],
+      rounds: [
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+        { round_num: 2, start_tick: 6000, freeze_end_tick: 6640, end_tick: 10000, official_end_tick: 10200, winner_side: 'CT', reason_name: 'elimination', is_knife_round: false },
+      ],
+      kills: [],
+      damages: [], shots: [], blinds: [], bomb: [], fires: [], smokes: [], grenades: [], item_events: [], round_economy: [],
+      stats: [{ steamid: '101', rounds_played: 2, kills: 0, deaths: 0, assists: 0, headshots: 0, dmg: 0 }],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'zero_213.json', file_size_bytes: 512, sha256: '3'.repeat(64) }],
+    overviewFile: 'zero_213.overview.json',
+    deepFile: 'zero_213.deep.json',
+  });
+  zPair.overview.provenance.deep_file_sha256 = '4'.repeat(64);
+  const zOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, zPair.overview);
+  const zMetrics = zPair.overview.coaching_metrics?.player_metrics?.find((p) => p.player_id === 'steam:101')?.metrics || [];
+  const zKd = byName(zMetrics, 'kd_ratio');
+  const zHs = byName(zMetrics, 'headshot_kill_pct');
+  const zOd = byName(zMetrics, 'opening_duel_win_pct');
+  const zUtd = byName(zMetrics, 'untraded_death_pct');
+  const zAnyEligible = zMetrics.some((m) => m.eligible_for_coaching === true);
+
+  assert(
+    zOvErrs.length === 0 &&
+    zKd?.status === 'unavailable' && zKd?.eligible_for_coaching === false && zKd?.value === null &&
+    zHs?.status === 'unavailable' && zHs?.eligible_for_coaching === false &&
+    zOd?.eligible_for_coaching === false &&
+    zUtd?.status === 'unavailable' && zUtd?.eligible_for_coaching === false &&
+    !zAnyEligible,
+    'Synthetic zero-denom & 2-round player: all zero-denom metrics unavailable & zero eligible coaching signals',
+    `kd=${JSON.stringify(zKd)}, hs=${JSON.stringify(zHs)}, zAnyEligible=${zAnyEligible}, errs=${zOvErrs.length}`,
+    'all zero-denom unavailable & ineligible'
+  );
+}
+
+const passed = results.filter((r) => r.status === 'PASS').length;
+const warned = results.filter((r) => r.status === 'WARN').length;
+const failed = results.filter((r) => r.status === 'FAIL').length;
+
+console.log('\n======================================================================');
+console.log(`Summary: ${passed} passed, ${warned} baseline warnings (Phase 1 targets), ${failed} failed.`);
+if (failed > 0) {
+  console.error('RESULT: FAILED');
+  process.exit(1);
+}
+console.log('RESULT: PASSED');

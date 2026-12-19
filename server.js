@@ -3555,6 +3555,367 @@ function resolveDossierTeamRoster(doc, dataPlayers = [], dataMatches = [], repor
   };
 }
 
+function numOrNull(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeCalloutHotspots(list, limit = 3) {
+  if (!Array.isArray(list) || !list.length) return [];
+  return list
+    .filter((item) => item && typeof item.area_callout === 'string' && item.area_callout.trim() && Number(item.count) > 0)
+    .slice(0, limit)
+    .map((item) => ({
+      area_callout: item.area_callout.trim(),
+      count: Math.round(Number(item.count)),
+      pct: numOrNull(item.pct),
+      side: item.side === 'CT' || item.side === 'T' ? item.side : null,
+    }));
+}
+
+function aggregateCalloutHotspots(playersList, fieldName, limit = 5) {
+  const counts = new Map();
+  (playersList || []).forEach((p) => {
+    const arr = p?.tactical_metrics?.[fieldName];
+    if (!Array.isArray(arr)) return;
+    arr.forEach((h) => {
+      const area = typeof h?.area_callout === 'string' ? h.area_callout.trim() : '';
+      const cnt = Number(h?.count);
+      if (!area || !Number.isFinite(cnt) || cnt <= 0) return;
+      counts.set(area, (counts.get(area) || 0) + Math.round(cnt));
+    });
+  });
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([area_callout, count]) => ({ area_callout, count }));
+}
+
+function normalizeClutchSummaryV2(clutches) {
+  if (!clutches || typeof clutches !== 'object') return null;
+  const normBracket = (b) => {
+    if (!b || typeof b !== 'object') return null;
+    return {
+      attempts: numOrNull(b.attempts),
+      wins: numOrNull(b.wins),
+      win_pct: numOrNull(b.win_pct),
+    };
+  };
+  return {
+    attempts: numOrNull(clutches.attempts),
+    wins: numOrNull(clutches.wins),
+    win_pct: numOrNull(clutches.win_pct),
+    '1v1': normBracket(clutches['1v1']),
+    '1v2': normBracket(clutches['1v2']),
+    '1v3_plus': normBracket(clutches['1v3_plus']),
+  };
+}
+
+function normalizeMultiKillRoundsV2(mk) {
+  if (!mk || typeof mk !== 'object') return null;
+  return {
+    '2k': numOrNull(mk['2k']),
+    '3k': numOrNull(mk['3k']),
+    '4k': numOrNull(mk['4k']),
+    '5k': numOrNull(mk['5k']),
+    total_multi_kill_rounds: numOrNull(mk.total_multi_kill_rounds),
+  };
+}
+
+function normalizePlayerSideStatsV2(s) {
+  if (!s || typeof s !== 'object') return null;
+  return {
+    rounds_played: numOrNull(s.rounds_played),
+    rounds_won: numOrNull(s.rounds_won),
+    kills: numOrNull(s.kills),
+    deaths: numOrNull(s.deaths),
+    assists: numOrNull(s.assists),
+    headshot_kills: numOrNull(s.headshot_kills),
+    damage_dealt: numOrNull(s.damage_dealt),
+    adr: numOrNull(s.adr),
+    kd_ratio: numOrNull(s.kd_ratio),
+    kast_pct: numOrNull(s.kast_pct),
+    opening_kills: numOrNull(s.opening_kills),
+    opening_deaths: numOrNull(s.opening_deaths),
+    trade_kills: numOrNull(s.trade_kills),
+    untraded_deaths: numOrNull(s.untraded_deaths),
+    utility_damage: numOrNull(s.utility_damage),
+    clutches_won: numOrNull(s.clutches_won),
+    status: s.status || 'available',
+    limitation: s.limitation || null,
+  };
+}
+
+function normalizePlayerWeaponStatsV2(ws) {
+  if (!ws || typeof ws !== 'object') return null;
+  const weapons = Array.isArray(ws.weapons)
+    ? ws.weapons
+        .filter((w) => w && typeof w.weapon_id === 'string' && w.weapon_id.trim())
+        .map((w) => ({
+          weapon_id: w.weapon_id,
+          display_name: w.display_name || w.weapon_id,
+          category: w.category || null,
+          kills: num(w.kills),
+          headshot_kills: numOrNull(w.headshot_kills),
+          headshot_pct: numOrNull(w.headshot_pct),
+          damage_dealt: numOrNull(w.damage_dealt),
+          hits: numOrNull(w.hits),
+          shots: numOrNull(w.shots),
+          accuracy_proxy_pct: numOrNull(w.accuracy_proxy_pct),
+        }))
+    : [];
+  return {
+    status: ws.status || 'unavailable',
+    total_weapon_kills: numOrNull(ws.total_weapon_kills),
+    shots_available: Boolean(ws.shots_available),
+    weapons: weapons.slice(0, 10),
+    limitation: ws.limitation || null,
+  };
+}
+
+function normalizeTeamEconomySummaryV2(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const cats = entry.categories && typeof entry.categories === 'object' ? entry.categories : {};
+  const normCat = (c) => (c && typeof c === 'object'
+    ? {
+        rounds: numOrNull(c.rounds),
+        wins: numOrNull(c.wins),
+        win_pct: numOrNull(c.win_pct),
+        avg_equipment_value: numOrNull(c.avg_equipment_value),
+      }
+    : null);
+  return {
+    categories: {
+      pistol: normCat(cats.pistol),
+      eco: normCat(cats.eco),
+      force: normCat(cats.force),
+      half_buy: normCat(cats.half_buy),
+      full_buy: normCat(cats.full_buy),
+    },
+    eco_wins: numOrNull(entry.eco_wins),
+    anti_eco_losses: numOrNull(entry.anti_eco_losses),
+    bonus_round_attempts: numOrNull(entry.bonus_round_attempts),
+    bonus_round_wins: numOrNull(entry.bonus_round_wins),
+  };
+}
+
+function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDataReliable = true) {
+  if (!pm || typeof pm !== 'object') return null;
+  const strengths = [];
+  const weaknesses = [];
+  const excluded = [];
+
+  const recordExcluded = (metric, reason) => {
+    if (excluded.length < 12) excluded.push({ metric, reason });
+  };
+  const pushStrength = (sig) => {
+    if (sig.denominator == null || sig.denominator <= 0 || sig.value == null || !Number.isFinite(Number(sig.value))) {
+      recordExcluded(sig.metric, 'zero_denominator_or_null');
+      return;
+    }
+    strengths.push(sig);
+  };
+  const pushWeakness = (sig) => {
+    if (sig.denominator == null || sig.denominator <= 0 || sig.value == null || !Number.isFinite(Number(sig.value))) {
+      recordExcluded(sig.metric, 'zero_denominator_or_null');
+      return;
+    }
+    weaknesses.push(sig);
+  };
+
+  // Respect precomputed coaching_metrics exclusions if available
+  const preMetrics = Array.isArray(precomputedEntry?.metrics) ? precomputedEntry.metrics : [];
+  preMetrics.forEach((m) => {
+    if (!m || m.eligible_for_coaching !== false) return;
+    const reason = m.denominator == null || m.denominator <= 0
+      ? 'zero_denominator'
+      : (m.status === 'unavailable' ? 'unavailable' : 'small_sample');
+    recordExcluded(m.name, reason);
+  });
+
+  const rounds = numOrNull(pm.agg?.rounds_played);
+  const deaths = numOrNull(pm.agg?.deaths);
+  const kills = numOrNull(pm.agg?.kills);
+  const adr = numOrNull(pm.agg?.adr);
+  const kd = numOrNull(pm.agg?.kd);
+  const kast = numOrNull(pm.agg?.kast_pct);
+
+  // 1. Impact / ADR
+  if (rounds != null && rounds >= 5 && adr != null) {
+    const conf = rounds >= 18 ? 'high' : (rounds >= 10 ? 'moderate' : 'low');
+    if (adr >= 85) {
+      pushStrength({ metric: 'damage_per_round', side_scope: 'overall', value: adr, unit: 'per_round', numerator: Math.round(adr * rounds), denominator: rounds, sample_size: rounds, confidence: conf, score: (adr - 75) / 10, label_fa: `اثرگذاری بالای دمیج (${adr} ADR در ${rounds} راند)` });
+    } else if (adr <= 62) {
+      pushWeakness({ metric: 'damage_per_round', side_scope: 'overall', value: adr, unit: 'per_round', numerator: Math.round(adr * rounds), denominator: rounds, sample_size: rounds, confidence: conf, score: (75 - adr) / 10, label_fa: `دمیج پایین در راندها (${adr} ADR در ${rounds} راند)` });
+    }
+  } else {
+    recordExcluded('damage_per_round', rounds == null || rounds <= 0 ? 'zero_denominator' : 'small_sample');
+  }
+
+  // 2. K/D ratio (strictly deaths > 0 && >= 3)
+  if (deaths != null && deaths >= 3 && kills != null && kd != null) {
+    const conf = deaths >= 12 ? 'high' : (deaths >= 8 ? 'moderate' : 'low');
+    if (kd >= 1.25) {
+      pushStrength({ metric: 'kd_ratio', side_scope: 'overall', value: kd, unit: 'ratio', numerator: kills, denominator: deaths, sample_size: deaths, confidence: conf, score: (kd - 1) * 3, label_fa: `نسبت K/D قوی (${kd} با ${kills}/${deaths})` });
+    } else if (kd <= 0.80) {
+      pushWeakness({ metric: 'kd_ratio', side_scope: 'overall', value: kd, unit: 'ratio', numerator: kills, denominator: deaths, sample_size: deaths, confidence: conf, score: (1 - kd) * 3.2, label_fa: `افت نسبت K/D (${kd} با ${kills}/${deaths})` });
+    }
+  } else if (deaths === 0 || deaths == null) {
+    recordExcluded('kd_ratio', 'zero_denominator');
+  } else {
+    recordExcluded('kd_ratio', 'small_sample');
+  }
+
+  // 3. KAST%
+  if (rounds != null && rounds >= 5 && kast != null) {
+    const conf = rounds >= 18 ? 'high' : (rounds >= 10 ? 'moderate' : 'low');
+    if (kast >= 76) {
+      pushStrength({ metric: 'kast_pct', side_scope: 'overall', value: kast, unit: 'percent', numerator: Math.round((kast / 100) * rounds), denominator: rounds, sample_size: rounds, confidence: conf, score: (kast - 70) / 8, label_fa: `ثبات بالای حضور در راند (${kast}% KAST)` });
+    } else if (kast <= 60) {
+      pushWeakness({ metric: 'kast_pct', side_scope: 'overall', value: kast, unit: 'percent', numerator: Math.round((kast / 100) * rounds), denominator: rounds, sample_size: rounds, confidence: conf, score: (70 - kast) / 8, label_fa: `راندهای کم‌اثر زیاد (${kast}% KAST)` });
+    }
+  }
+
+  // 4. CT vs T side imbalance (both sides require >= 4 rounds)
+  const ctR = numOrNull(pm.ct?.rounds);
+  const tR = numOrNull(pm.t?.rounds);
+  const ctAdr = numOrNull(pm.ct?.adr);
+  const tAdr = numOrNull(pm.t?.adr);
+  if (ctR != null && tR != null && ctR >= 4 && tR >= 4 && ctAdr != null && tAdr != null) {
+    const diff = Math.round((ctAdr - tAdr) * 10) / 10;
+    const minSample = Math.min(ctR, tR);
+    const conf = minSample >= 10 ? 'moderate' : 'low';
+    if (Math.abs(diff) >= 18) {
+      const strongSide = diff > 0 ? 'CT' : 'T';
+      const weakSide = diff > 0 ? 'T' : 'CT';
+      const strongAdr = diff > 0 ? ctAdr : tAdr;
+      const weakAdr = diff > 0 ? tAdr : ctAdr;
+      pushStrength({ metric: `side_adr_${strongSide.toLowerCase()}`, side_scope: strongSide, value: strongAdr, unit: 'per_round', numerator: Math.round(strongAdr * (diff > 0 ? ctR : tR)), denominator: diff > 0 ? ctR : tR, sample_size: diff > 0 ? ctR : tR, confidence: conf, score: Math.abs(diff) / 14, label_fa: `برتری محسوس در ساید ${strongSide} (${strongAdr} در برابر ${weakAdr} ADR)` });
+      pushWeakness({ metric: `side_adr_${weakSide.toLowerCase()}`, side_scope: weakSide, value: weakAdr, unit: 'per_round', numerator: Math.round(weakAdr * (diff > 0 ? tR : ctR)), denominator: diff > 0 ? tR : ctR, sample_size: diff > 0 ? tR : ctR, confidence: conf, score: Math.abs(diff) / 12, label_fa: `افت محسوس در ساید ${weakSide} (${weakAdr} در برابر ${strongAdr} ADR)` });
+    }
+  } else if ((ctR != null && ctR > 0 && ctR < 4) || (tR != null && tR > 0 && tR < 4)) {
+    recordExcluded('side_split_adr_gap', 'small_sample');
+  }
+
+  // 5. Opening duels
+  const ok = numOrNull(pm.openingDuels?.kills);
+  const od = numOrNull(pm.openingDuels?.deaths);
+  const odTotal = ok != null && od != null ? ok + od : 0;
+  if (roundDataReliable && odTotal >= 3) {
+    const winPct = Math.round((ok / odTotal) * 100);
+    const conf = odTotal >= 10 ? 'moderate' : 'low';
+    if (winPct >= 60) {
+      pushStrength({ metric: 'opening_duel_win_pct', side_scope: 'overall', value: winPct, unit: 'percent', numerator: ok, denominator: odTotal, sample_size: odTotal, confidence: conf, score: (winPct - 50) / 12, label_fa: `موفقیت خوب در دوئل اول (${ok}/${odTotal} — ${winPct}%)` });
+    } else if (winPct <= 40) {
+      pushWeakness({ metric: 'opening_duel_win_pct', side_scope: 'overall', value: winPct, unit: 'percent', numerator: ok, denominator: odTotal, sample_size: odTotal, confidence: conf, score: (50 - winPct) / 10, label_fa: `افت در دوئل اول (${ok}/${odTotal} — ${winPct}%)` });
+    }
+  } else if (!roundDataReliable) {
+    recordExcluded('opening_duel_win_pct', 'unreliable_rounds');
+  } else if (odTotal === 0) {
+    recordExcluded('opening_duel_win_pct', 'zero_denominator');
+  }
+
+  // 6. Untraded deaths
+  const trDenom = numOrNull(pm.trades?.deathsTotal);
+  const utd = numOrNull(pm.trades?.untradedDeaths);
+  if (roundDataReliable && trDenom != null && trDenom >= 4 && utd != null) {
+    const utdPct = Math.round((utd / trDenom) * 100);
+    const conf = trDenom >= 10 ? 'moderate' : 'low';
+    if (utdPct >= 65) {
+      pushWeakness({ metric: 'untraded_death_pct', side_scope: 'overall', value: utdPct, unit: 'percent', numerator: utd, denominator: trDenom, sample_size: trDenom, confidence: conf, score: (utdPct - 50) / 15, label_fa: `نرخ بالای مرگ بی‌ترید (${utd}/${trDenom} — ${utdPct}%)` });
+    } else if (utdPct <= 35) {
+      pushStrength({ metric: 'untraded_death_pct', side_scope: 'overall', value: utdPct, unit: 'percent', numerator: utd, denominator: trDenom, sample_size: trDenom, confidence: conf, score: (50 - utdPct) / 15, label_fa: `تریدپذیری خوب مرگ‌ها (فقط ${utdPct}% بی‌ترید)` });
+    }
+  } else if (trDenom === 0 || trDenom == null) {
+    recordExcluded('untraded_death_pct', 'zero_denominator');
+  }
+
+  // 7. Clutches (Phase 1 v1.2.0)
+  const tac = pm.tacticalMetrics;
+  if (tac && tac.status !== 'unavailable' && tac.clutches) {
+    const cAtt = numOrNull(tac.clutches.attempts);
+    const cWin = numOrNull(tac.clutches.wins);
+    if (cAtt != null && cAtt >= 2 && cWin != null) {
+      const cPct = Math.round((cWin / cAtt) * 100);
+      const conf = cAtt >= 6 ? 'moderate' : 'low';
+      if (cPct >= 50) {
+        pushStrength({ metric: 'clutch_win_pct', side_scope: 'overall', value: cPct, unit: 'percent', numerator: cWin, denominator: cAtt, sample_size: cAtt, confidence: conf, score: 1.4 + cWin * 0.4, label_fa: `خونسردی در کلاچ (${cWin}/${cAtt} — ${cPct}%)` });
+      } else if (cWin === 0 && cAtt >= 3) {
+        pushWeakness({ metric: 'clutch_win_pct', side_scope: 'overall', value: 0, unit: 'percent', numerator: 0, denominator: cAtt, sample_size: cAtt, confidence: conf, score: 1.2 + cAtt * 0.25, label_fa: `از دست رفتن موقعیت‌های کلاچ (۰/${cAtt})` });
+      }
+    } else if (cAtt === 0) {
+      recordExcluded('clutch_win_pct', 'zero_denominator');
+    }
+  }
+
+  // 8. Early deaths under 20s (Phase 1 v1.2.0)
+  if (roundDataReliable && tac && tac.status !== 'unavailable' && tac.early_deaths_under_20s != null && deaths != null && deaths >= 4) {
+    const ed = num(tac.early_deaths_under_20s);
+    const edPct = Math.round((ed / deaths) * 100);
+    if (edPct >= 30) {
+      pushWeakness({ metric: 'early_death_pct', side_scope: 'overall', value: edPct, unit: 'percent', numerator: ed, denominator: deaths, sample_size: deaths, confidence: deaths >= 10 ? 'moderate' : 'low', score: edPct / 22, label_fa: `مرگ زودهنگام زیر ۲۰ ثانیه (${ed}/${deaths} — ${edPct}%)` });
+    }
+  }
+
+  // 9. Flash discipline
+  const eb = numOrNull(pm.flashAudit?.enemyBlinds) || 0;
+  const tb = numOrNull(pm.flashAudit?.teamBlinds) || 0;
+  const sb = numOrNull(pm.flashAudit?.selfBlinds) || 0;
+  const totalBlinds = eb + tb + sb;
+  if (totalBlinds >= 4) {
+    const fPct = Math.round(((tb + sb) / totalBlinds) * 100);
+    const conf = totalBlinds >= 10 ? 'moderate' : 'low';
+    if (fPct >= 40) {
+      pushWeakness({ metric: 'friendly_blind_pct', side_scope: 'overall', value: fPct, unit: 'percent', numerator: tb + sb, denominator: totalBlinds, sample_size: totalBlinds, confidence: conf, score: fPct / 25, label_fa: `نسبت بالای فلش روی خودی/هم‌تیمی (${tb + sb}/${totalBlinds} — ${fPct}%)` });
+    } else if (fPct <= 10 && eb >= 4) {
+      pushStrength({ metric: 'friendly_blind_pct', side_scope: 'overall', value: fPct, unit: 'percent', numerator: tb + sb, denominator: totalBlinds, sample_size: totalBlinds, confidence: conf, score: 1.0, label_fa: `فلش‌های تمیز و مؤثر (${eb} دشمن، فقط ${fPct}% خودی)` });
+    }
+  }
+
+  // 10. Unused utility on death (Phase 1 v1.2.0)
+  const unused = pm.utilityAudit?.unusedOnDeath;
+  if (unused && unused.status !== 'unavailable' && unused.deaths_checked != null && unused.deaths_checked >= 4 && unused.total_unused_count != null) {
+    const avgUnused = Math.round((unused.total_unused_count / unused.deaths_checked) * 100) / 100;
+    if (avgUnused >= 1.5) {
+      pushWeakness({ metric: 'unused_utility_per_death', side_scope: 'overall', value: avgUnused, unit: 'per_death', numerator: unused.total_unused_count, denominator: unused.deaths_checked, sample_size: unused.deaths_checked, confidence: unused.deaths_checked >= 10 ? 'moderate' : 'low', score: avgUnused * 0.9, label_fa: `مردن با نارنجک مصرف‌نشده (میانگین ${avgUnused} در هر مرگ)` });
+    }
+  }
+
+  // 11. Utility damage per round
+  const uDmg = numOrNull(pm.agg?.utility_damage);
+  if (pm.utilityAudit?.utilityStatus !== 'unavailable' && rounds != null && rounds >= 5 && uDmg != null) {
+    const uDmgPr = Math.round((uDmg / rounds) * 10) / 10;
+    if (uDmgPr >= 8.0) {
+      pushStrength({ metric: 'utility_damage_per_round', side_scope: 'overall', value: uDmgPr, unit: 'damage_per_round', numerator: uDmg, denominator: rounds, sample_size: rounds, confidence: rounds >= 15 ? 'moderate' : 'low', score: uDmgPr / 6, label_fa: `دمیج یوتیلیتی مؤثر (${uDmg} دمیج — ${uDmgPr}/راند)` });
+    }
+  }
+
+  // 12. Primary weapon precision (Phase 1 v1.2.0)
+  const topRifle = (pm.weaponStats?.weapons || []).find((w) => ['rifle', 'pistol'].includes(w.category) && w.kills >= 4 && w.headshot_pct != null);
+  if (topRifle && topRifle.headshot_pct >= 55) {
+    pushStrength({ metric: `weapon_hs_${topRifle.weapon_id}`, side_scope: 'overall', value: topRifle.headshot_pct, unit: 'percent', numerator: topRifle.headshot_kills, denominator: topRifle.kills, sample_size: topRifle.kills, confidence: topRifle.kills >= 10 ? 'moderate' : 'low', score: (topRifle.headshot_pct - 40) / 20, label_fa: `دقت هدشات بالا با ${topRifle.display_name} (${topRifle.headshot_pct}% از ${topRifle.kills} کیل)` });
+  }
+
+  const cleanOut = (arr) => arr
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map(({ score, ...rest }) => rest);
+  const topStrengths = cleanOut(strengths);
+  const topWeaknesses = cleanOut(weaknesses);
+  const evidenceQuality = !roundDataReliable || (rounds != null && rounds < 6)
+    ? 'low'
+    : (rounds != null && rounds >= 18 ? 'high' : 'moderate');
+
+  return {
+    top_strengths: topStrengths,
+    top_weaknesses: topWeaknesses,
+    excluded_unavailable_or_zero_denom: excluded,
+    evidence_quality: evidenceQuality,
+    sample_rounds: rounds != null ? Math.floor(rounds) : 0,
+  };
+}
+
 function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatches = [], targetPlayerQuery = '', deepDoc = null, reportDoc = null) {
   if (!primaryDoc) return null;
   const isOverview = primaryDoc.contract === 'cs2-ai-overview';
@@ -3627,10 +3988,15 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
     const deepRounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
     const deepRoundByNum = new Map(deepRounds.map((r) => [Number(r.round_number), r]));
     const ovRounds = Array.isArray(primaryDoc.rounds) ? primaryDoc.rounds : [];
-    const nonKnifeRounds = (deepRounds.length ? deepRounds : ovRounds).filter((r) => r?.phase !== 'knife');
+    const ovRoundByNum = new Map(ovRounds.map((r) => [Number(r.round_number), r]));
+    const allRoundSource = deepRounds.length ? deepRounds : ovRounds;
+    const hasNumberedHalf = allRoundSource.some((r) => r?.half != null && Number(r.half) >= 1);
+    const isKnifeRoundEntry = (r) => r?.phase === 'knife' || (!deepRounds.length && hasNumberedHalf && r?.half === null);
+    const nonKnifeRounds = allRoundSource.filter((r) => !isKnifeRoundEntry(r));
     const roundMetricsReliable = nonKnifeRounds.length > 0 && nonKnifeRounds.every((r) => {
       const dr = deepRoundByNum.get(Number(r.round_number));
-      const roundStatus = r.quality_status || dr?.boundaries?.status || 'unknown';
+      const ovr = ovRoundByNum.get(Number(r.round_number));
+      const roundStatus = ovr?.quality_status || r.quality_status || dr?.boundaries?.status || 'unknown';
       return roundStatus === 'valid' && (!dr || dr.boundaries?.status === 'valid');
     });
 
@@ -3640,6 +4006,66 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
       rawIdToTeamId.set(t.teamId, t.teamId);
       if (t.rawDemoTeamId) rawIdToTeamId.set(t.rawDemoTeamId, t.teamId);
     });
+    const mapTeamId = (rawTid) => (rawTid ? (rawIdToTeamId.get(String(rawTid)) || String(rawTid)) : null);
+
+    // Phase 1 v1.2.0 team-level authoritative summaries (absent/null on v1.1.0 documents)
+    const teamUtilOverview = primaryDoc.summary?.utility_summary || null;
+    const teamUtilV2ByTeamId = new Map();
+    if (Array.isArray(teamUtilOverview?.by_team)) {
+      teamUtilOverview.by_team.forEach((entry) => {
+        const tid = mapTeamId(entry?.team_id);
+        if (tid) teamUtilV2ByTeamId.set(tid, entry);
+      });
+    }
+    const matchTacticalV2 = primaryDoc.tactical_metrics || null;
+    const teamTacticalV2ByTeamId = new Map();
+    if (Array.isArray(matchTacticalV2?.by_team)) {
+      matchTacticalV2.by_team.forEach((entry) => {
+        const tid = mapTeamId(entry?.team_id);
+        if (tid) teamTacticalV2ByTeamId.set(tid, entry);
+      });
+    }
+    const matchEconV2 = primaryDoc.economy_breakdown || null;
+    const teamEconV2ByTeamId = new Map();
+    if (Array.isArray(matchEconV2?.by_team)) {
+      matchEconV2.by_team.forEach((entry) => {
+        const tid = mapTeamId(entry?.team_id);
+        if (tid) teamEconV2ByTeamId.set(tid, entry);
+      });
+    }
+    const teamSideSplitsV2ByTeamId = new Map();
+    if (Array.isArray(primaryDoc.teams)) {
+      primaryDoc.teams.forEach((tEntry) => {
+        const tid = mapTeamId(tEntry?.team_id);
+        if (tid && tEntry?.side_splits && typeof tEntry.side_splits === 'object') {
+          teamSideSplitsV2ByTeamId.set(tid, tEntry.side_splits);
+        }
+      });
+    }
+    const hasAuthoritativeTeamUtilV2 = Boolean(teamUtilOverview && teamUtilOverview.status !== 'unavailable' && teamUtilV2ByTeamId.size > 0);
+    const hasV12UtilitySummary = Boolean(
+      (teamUtilOverview && teamUtilOverview.status !== 'unavailable') ||
+      players.some((p) => p?.utility_summary && p.utility_summary.status !== 'unavailable')
+    );
+    const hasV12TacticalMetrics = Boolean(
+      (matchTacticalV2 && matchTacticalV2.status !== 'unavailable') ||
+      players.some((p) => p?.tactical_metrics && p.tactical_metrics.status !== 'unavailable')
+    );
+    const hasV12SideSplits = Boolean(
+      teamSideSplitsV2ByTeamId.size > 0 ||
+      players.some((p) => p?.side_splits && (p.side_splits.CT || p.side_splits.T))
+    );
+    const hasV12EconomyBreakdown = Boolean(matchEconV2 && matchEconV2.status !== 'unavailable');
+    const hasV12WeaponStats = players.some((p) => p?.weapon_stats && p.weapon_stats.status !== 'unavailable');
+    const covCalloutsStatus = primaryDoc.coverage?.map_callouts?.status || 'unavailable';
+    const hasV12MapCallouts = Boolean(
+      covCalloutsStatus === 'available' ||
+      covCalloutsStatus === 'partial' ||
+      ovRounds.some((r) => Boolean(r?.bomb_plant_callout)) ||
+      players.some((p) => (p?.tactical_metrics?.hotspot_kill_callouts?.length || 0) > 0 || (p?.tactical_metrics?.hotspot_death_callouts?.length || 0) > 0)
+    );
+    const hasKnifePrefix = allRoundSource.some((r) => isKnifeRoundEntry(r));
+    const pistolRoundNumbers = [];
 
     const roundInfoMap = new Map();
     const eventsByRound = new Map();
@@ -3647,32 +4073,43 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
     players.forEach((p) => perPlayerRoundMap.set(String(p.player_id), new Map()));
     const tradedVictimEvents = new Set();
 
+    let liveRoundOrdinal = 0;
     nonKnifeRounds.forEach((r) => {
+      liveRoundOrdinal += 1;
       const rn = Number(r.round_number);
       const dr = deepRoundByNum.get(rn) || r;
+      const ovr = ovRoundByNum.get(rn) || null;
       const sideByTeam = {};
       if (dr.side_by_team && typeof dr.side_by_team === 'object') {
         for (const [k, v] of Object.entries(dr.side_by_team)) {
-          const mappedTid = rawIdToTeamId.get(k) || k;
+          const mappedTid = mapTeamId(k);
           if (v === 'CT' || v === 'T') sideByTeam[mappedTid] = v;
         }
       }
       const ctTeamId = Object.keys(sideByTeam).find((k) => sideByTeam[k] === 'CT') || teamAId;
       const tTeamId = Object.keys(sideByTeam).find((k) => sideByTeam[k] === 'T') || (ctTeamId === teamAId ? teamBId : teamAId);
-      const wSide = dr?.outcome?.winner_side || r?.winner_side || null;
-      const rawWinnerTid = dr?.outcome?.winner_team_id || r?.winner_team_id || null;
-      const winnerTeamId = rawWinnerTid ? (rawIdToTeamId.get(rawWinnerTid) || rawWinnerTid) : (wSide === 'CT' ? ctTeamId : wSide === 'T' ? tTeamId : null);
+      const wSide = dr?.outcome?.winner_side || ovr?.winner_side || r?.winner_side || null;
+      const rawWinnerTid = dr?.outcome?.winner_team_id || ovr?.winner_team_id || r?.winner_team_id || null;
+      const winnerTeamId = rawWinnerTid ? mapTeamId(rawWinnerTid) : (wSide === 'CT' ? ctTeamId : wSide === 'T' ? tTeamId : null);
       const reasonRaw = dr?.outcome?.reason || '';
       const reasonLabel = normalizeReasonLabel(reasonRaw);
       const rEvs = Array.isArray(dr.events) ? [...dr.events].sort((a, b) => num(a.tick) - num(b.tick)) : [];
       eventsByRound.set(rn, rEvs);
 
       const killsInRound = rEvs.filter((e) => e.type === 'kill' && e.data?.credits_player_kill_stat !== false);
-      const bombPlanted = rEvs.some((e) => e.type === 'bomb' && (e.data?.event === 'planted' || e.data?.action === 'planted'));
+      const bombPlanted = rEvs.some((e) => e.type === 'bomb' && (e.data?.event === 'planted' || e.data?.action === 'planted')) || Boolean(ovr?.bomb_plant_callout);
       const bombDefused = rEvs.some((e) => e.type === 'bomb' && (e.data?.event === 'defused' || e.data?.action === 'defused'));
       const firstKill = killsInRound[0] || null;
-      const isPistol = rn === 1 || rn === 13;
-      const isOT = dr.phase === 'overtime' || rn >= 25;
+      const specialTags = Array.isArray(ovr?.economy_special_tags)
+        ? ovr.economy_special_tags
+        : (Array.isArray(dr?.economy?.special_tags) ? dr.economy.special_tags : []);
+      const isPistol = specialTags.includes('pistol_round')
+        ? true
+        : (specialTags.length > 0 && ovr?.economy_tag_by_team
+            ? Object.values(ovr.economy_tag_by_team).includes('pistol')
+            : (hasKnifePrefix ? (liveRoundOrdinal === 1 || liveRoundOrdinal === 13) : (rn === 1 || rn === 13)));
+      if (isPistol) pistolRoundNumbers.push(rn);
+      const isOT = dr.phase === 'overtime' || (ovr?.half != null && ovr.half >= 3) || liveRoundOrdinal >= 25;
 
       roundInfoMap.set(rn, {
         roundNumber: rn,
@@ -3687,7 +4124,13 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
         bombDefused,
         isPistol,
         isOT,
-        qualityStatus: r.quality_status || dr.boundaries?.status || 'valid',
+        bombPlantCallout: ovr?.bomb_plant_callout || dr?.tactical_summary?.bomb_plant_callout || null,
+        economySpecialTags: specialTags,
+        clutchSummary: ovr?.clutch_summary || null,
+        isTurningPoint: Boolean(ovr?.is_turning_point),
+        turningPointReason: ovr?.turning_point_reason || null,
+        turningPointScore: numOrNull(ovr?.turning_point_score),
+        qualityStatus: ovr?.quality_status || r.quality_status || dr.boundaries?.status || 'valid',
       });
 
       const ctBucket = teamBuckets.get(ctTeamId);
@@ -3934,7 +4377,7 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
           utilThrown[uKey] += uVal;
           if (uKey !== 'decoy') {
             roundUtilCount += uVal;
-            if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).utilityThrown[uKey] += uVal;
+            if (!hasAuthoritativeTeamUtilV2 && teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).utilityThrown[uKey] += uVal;
           }
         });
         if (roundUtilCount === 0) zeroUtilRounds += 1;
@@ -4020,39 +4463,129 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
         });
       }
 
-      if (teamId && teamBuckets.has(teamId)) {
-        teamBuckets.get(teamId).utilityDamage += (st.utility_damage != null ? num(st.utility_damage) : (heDamage + molotovDamage));
+      // Phase 1 v1.2.0 per-player authoritative blocks (null/undefined on v1.1.0 documents)
+      const pUtilV2 = p.utility_summary && p.utility_summary.status !== 'unavailable' ? p.utility_summary : null;
+      const pTacV2 = p.tactical_metrics && typeof p.tactical_metrics === 'object' ? p.tactical_metrics : null;
+      const pSideSplitsRaw = p.side_splits && typeof p.side_splits === 'object' ? p.side_splits : null;
+      const pSideSplitsV2 = pSideSplitsRaw
+        ? {
+            CT: normalizePlayerSideStatsV2(pSideSplitsRaw.CT),
+            T: normalizePlayerSideStatsV2(pSideSplitsRaw.T),
+          }
+        : null;
+      const pWeaponStatsV2 = normalizePlayerWeaponStatsV2(p.weapon_stats);
+      const killHotspots = normalizeCalloutHotspots(pTacV2?.hotspot_kill_callouts, 3);
+      const deathHotspots = normalizeCalloutHotspots(pTacV2?.hotspot_death_callouts, 3);
+
+      const effUtilThrown = pUtilV2?.throws
+        ? {
+            flashbang: pUtilV2.throws.flashbang != null ? num(pUtilV2.throws.flashbang) : utilThrown.flashbang,
+            smokegrenade: pUtilV2.throws.smokegrenade != null ? num(pUtilV2.throws.smokegrenade) : utilThrown.smokegrenade,
+            hegrenade: pUtilV2.throws.hegrenade != null ? num(pUtilV2.throws.hegrenade) : utilThrown.hegrenade,
+            molotov_inc: pUtilV2.throws.molotov_inc != null ? num(pUtilV2.throws.molotov_inc) : utilThrown.molotov_inc,
+            decoy: pUtilV2.throws.decoy != null ? num(pUtilV2.throws.decoy) : utilThrown.decoy,
+          }
+        : utilThrown;
+      const effHeDamage = pUtilV2?.he_damage != null ? num(pUtilV2.he_damage) : heDamage;
+      const effMolotovDamage = pUtilV2?.molotov_damage != null ? num(pUtilV2.molotov_damage) : molotovDamage;
+      const effTotalUtilDamage = pUtilV2?.total_utility_damage != null
+        ? num(pUtilV2.total_utility_damage)
+        : (st.utility_damage != null ? num(st.utility_damage) : (effHeDamage + effMolotovDamage));
+
+      if (!hasAuthoritativeTeamUtilV2 && teamId && teamBuckets.has(teamId)) {
+        teamBuckets.get(teamId).utilityDamage += effTotalUtilDamage;
       }
 
-      const roundsPlayed = Math.max(1, nonKnifeRounds.length || num(st.rounds_played));
+      const roundsPlayed = Math.max(1, num(st.rounds_played) || nonKnifeRounds.length);
       const totalKills = st.kills != null ? num(st.kills) : (ct.kills + t.kills);
       const totalDeaths = st.deaths != null ? num(st.deaths) : (ct.deaths + t.deaths);
       const totalHsKills = st.headshot_kills != null ? num(st.headshot_kills) : (ct.hs + t.hs);
-      const effEnemyBlindsOut = st.enemy_blinds != null && !deepRounds.length ? num(st.enemy_blinds) : enemyBlinds;
-      const effTeamBlindsOut = st.team_blinds != null && !deepRounds.length ? num(st.team_blinds) : teamBlinds;
-      const effSelfBlindsOut = st.self_blinds != null && !deepRounds.length ? num(st.self_blinds) : selfBlinds;
+
+      const effEnemyBlindsOut = pUtilV2?.enemy_blinds != null
+        ? num(pUtilV2.enemy_blinds)
+        : (st.enemy_blinds != null && !deepRounds.length ? num(st.enemy_blinds) : enemyBlinds);
+      const effTeamBlindsOut = pUtilV2?.team_blinds != null
+        ? num(pUtilV2.team_blinds)
+        : (st.team_blinds != null && !deepRounds.length ? num(st.team_blinds) : teamBlinds);
+      const effSelfBlindsOut = pUtilV2?.self_blinds != null
+        ? num(pUtilV2.self_blinds)
+        : (st.self_blinds != null && !deepRounds.length ? num(st.self_blinds) : selfBlinds);
+      const effEffectiveBlindsOut = pUtilV2?.effective_blinds != null ? num(pUtilV2.effective_blinds) : effectiveEnemyBlinds;
+      const effEnemyBlindDurTotal = pUtilV2?.enemy_blind_duration_seconds != null ? num(pUtilV2.enemy_blind_duration_seconds) : enemyBlindDurSum;
+      const effTeamBlindDurTotal = pUtilV2?.team_blind_duration_seconds != null ? num(pUtilV2.team_blind_duration_seconds) : null;
+      const effFlashAssists = pUtilV2?.flash_assists != null
+        ? num(pUtilV2.flash_assists)
+        : (sb.flash_assists != null ? num(sb.flash_assists) : null);
+
       const totalBlinds = effEnemyBlindsOut + effTeamBlindsOut + effSelfBlindsOut;
-      const totalUtilCount = utilThrown.flashbang + utilThrown.smokegrenade + utilThrown.hegrenade + utilThrown.molotov_inc;
+      const totalUtilCount = effUtilThrown.flashbang + effUtilThrown.smokegrenade + effUtilThrown.hegrenade + effUtilThrown.molotov_inc;
       const okTotal = st.opening_kills != null ? num(st.opening_kills) : (ct.ok + t.ok);
       const odTotal = st.opening_deaths != null ? num(st.opening_deaths) : (ct.od + t.od);
       const tkTotal = st.trade_kills != null ? num(st.trade_kills) : (ct.tk + t.tk);
       const utdTotal = st.untraded_deaths != null ? num(st.untraded_deaths) : Math.max(0, deathsTotal - deathsTraded);
       const deathsDenom = deathsTotal || totalDeaths;
 
-      const formatSide = (b) => ({
-        rounds: b.rounds,
-        kills: b.kills,
-        deaths: b.deaths,
-        assists: b.assists,
-        kd: Math.round((b.deaths ? b.kills / b.deaths : b.kills) * 100) / 100,
-        adr: b.rounds ? Math.round((b.dmg / b.rounds) * 10) / 10 : 0,
-        hsPct: b.kills ? Math.round((b.hs / b.kills) * 100) : 0,
-        openingKills: b.ok,
-        openingDeaths: b.od,
-        openingWinPct: b.ok + b.od > 0 ? Math.round((b.ok / (b.ok + b.od)) * 100) : null,
-        tradeKills: b.tk,
-        damageReceivedPerRound: b.rounds ? Math.round((b.dmgRecv / b.rounds) * 10) / 10 : 0,
-      });
+      const formatSide = (b, v2) => {
+        // When deep event timeline is absent (overview-only v1.2.0 read), hydrate CT/T from authoritative side_splits
+        const useV2 = Boolean(v2 && v2.rounds_played != null && (!deepRounds.length || b.rounds === 0));
+        if (useV2) {
+          const rPlayed = num(v2.rounds_played);
+          const killsV = num(v2.kills);
+          const deathsV = num(v2.deaths);
+          const okV = num(v2.opening_kills);
+          const odV = num(v2.opening_deaths);
+          const hsV = num(v2.headshot_kills);
+          return {
+            rounds: rPlayed,
+            roundsWon: numOrNull(v2.rounds_won),
+            kills: killsV,
+            deaths: deathsV,
+            assists: num(v2.assists),
+            kd: v2.kd_ratio != null ? Math.round(num(v2.kd_ratio) * 100) / 100 : (deathsV ? Math.round((killsV / deathsV) * 100) / 100 : null),
+            adr: v2.adr != null ? Math.round(num(v2.adr) * 10) / 10 : null,
+            hsPct: killsV > 0 && v2.headshot_kills != null ? Math.round((hsV / killsV) * 100) : null,
+            kastPct: numOrNull(v2.kast_pct),
+            openingKills: v2.opening_kills != null ? okV : null,
+            openingDeaths: v2.opening_deaths != null ? odV : null,
+            openingWinPct: v2.opening_kills != null && v2.opening_deaths != null && okV + odV > 0 ? Math.round((okV / (okV + odV)) * 100) : null,
+            tradeKills: numOrNull(v2.trade_kills),
+            untradedDeaths: numOrNull(v2.untraded_deaths),
+            utilityDamage: numOrNull(v2.utility_damage),
+            clutchesWon: numOrNull(v2.clutches_won),
+            damageReceivedPerRound: b.rounds ? Math.round((b.dmgRecv / b.rounds) * 10) / 10 : null,
+            source: 'side_splits_v2',
+          };
+        }
+        return {
+          rounds: b.rounds,
+          roundsWon: v2 ? numOrNull(v2.rounds_won) : null,
+          kills: b.kills,
+          deaths: b.deaths,
+          assists: b.assists,
+          kd: Math.round((b.deaths ? b.kills / b.deaths : b.kills) * 100) / 100,
+          adr: b.rounds ? Math.round((b.dmg / b.rounds) * 10) / 10 : 0,
+          hsPct: b.kills ? Math.round((b.hs / b.kills) * 100) : 0,
+          kastPct: v2 ? numOrNull(v2.kast_pct) : null,
+          openingKills: b.ok,
+          openingDeaths: b.od,
+          openingWinPct: b.ok + b.od > 0 ? Math.round((b.ok / (b.ok + b.od)) * 100) : null,
+          tradeKills: b.tk,
+          untradedDeaths: v2 ? numOrNull(v2.untraded_deaths) : null,
+          utilityDamage: v2 ? numOrNull(v2.utility_damage) : null,
+          clutchesWon: v2 ? numOrNull(v2.clutches_won) : null,
+          damageReceivedPerRound: b.rounds ? Math.round((b.dmgRecv / b.rounds) * 10) / 10 : 0,
+        };
+      };
+
+      const v2Multikills = pTacV2 && pTacV2.status !== 'unavailable' ? normalizeMultiKillRoundsV2(pTacV2.multi_kill_rounds) : null;
+      const effMultikills = v2Multikills && v2Multikills['2k'] != null
+        ? {
+            k2: num(v2Multikills['2k']),
+            k3: num(v2Multikills['3k']),
+            k4: num(v2Multikills['4k']),
+            k5: num(v2Multikills['5k']),
+          }
+        : multikills;
 
       const sortedRounds = [...roundDigests].sort((a, b) => b.impactScore - a.impactScore);
       const bestRounds = sortedRounds.slice(0, 3).map((r) => ({
@@ -4083,6 +4616,31 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
           reasonLabel: r.reasonLabel,
         }));
 
+      const topKillWeaponsFromEvents = Object.entries(killWeapons)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([weapon, kills]) => ({
+          weapon,
+          kills,
+          hsPct: kills ? Math.round(((killHsWeapons[weapon] || 0) / kills) * 100) : 0,
+        }));
+      const topKillWeaponsV2 = pWeaponStatsV2?.weapons
+        ?.filter((w) => w.kills > 0)
+        .sort((a, b) => b.kills - a.kills || (b.damage_dealt || 0) - (a.damage_dealt || 0))
+        .slice(0, 5)
+        .map((w) => ({
+          weapon: w.display_name || w.weapon_id,
+          weapon_id: w.weapon_id,
+          category: w.category,
+          kills: w.kills,
+          hsPct: w.headshot_pct,
+          damage: w.damage_dealt,
+          shots: w.shots,
+          accuracyProxyPct: w.accuracy_proxy_pct,
+        })) || [];
+      const topKillWeaponsOut = topKillWeaponsV2.length > 0 ? topKillWeaponsV2 : topKillWeaponsFromEvents;
+      const clutchesNormV2 = pTacV2 && pTacV2.status !== 'unavailable' ? normalizeClutchSummaryV2(pTacV2.clutches) : null;
+
       return {
         player_id: pid,
         steamid: sid,
@@ -4100,12 +4658,12 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
           hs_percent: totalKills > 0 ? Math.min(100, Math.round((totalHsKills / totalKills) * 100)) : 0,
           kast_pct: st.kast_pct != null ? Math.round(num(st.kast_pct)) : null,
           mvps: mvpsBySid[sid] != null ? num(mvpsBySid[sid]) : num(sb.mvps),
-          clutches_won: sb.clutches_won != null ? num(sb.clutches_won) : null,
-          utility_damage: st.utility_damage != null ? num(st.utility_damage) : (heDamage + molotovDamage),
-          flash_assists: sb.flash_assists != null ? num(sb.flash_assists) : null,
+          clutches_won: clutchesNormV2?.wins != null ? clutchesNormV2.wins : (sb.clutches_won != null ? num(sb.clutches_won) : null),
+          utility_damage: effTotalUtilDamage,
+          flash_assists: effFlashAssists,
         },
-        ct: formatSide(ct),
-        t: formatSide(t),
+        ct: formatSide(ct, pSideSplitsV2?.CT),
+        t: formatSide(t, pSideSplitsV2?.T),
         openingDuels: {
           kills: okTotal,
           deaths: odTotal,
@@ -4122,23 +4680,29 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
           untradedDeathPct: deathsDenom ? Math.round((utdTotal / deathsDenom) * 100) : 0,
         },
         flashAudit: {
-          flashesThrown: utilThrown.flashbang,
+          flashesThrown: effUtilThrown.flashbang,
           enemyBlinds: effEnemyBlindsOut,
-          effectiveEnemyBlinds,
-          avgEnemyBlindSec: enemyBlinds ? Math.round((enemyBlindDurSum / enemyBlinds) * 100) / 100 : 0,
+          effectiveEnemyBlinds: effEffectiveBlindsOut,
+          enemyBlindDurationSec: effEnemyBlindsOut > 0 || pUtilV2?.enemy_blind_duration_seconds != null ? Math.round(effEnemyBlindDurTotal * 100) / 100 : null,
+          avgEnemyBlindSec: effEnemyBlindsOut > 0 ? Math.round((effEnemyBlindDurTotal / effEnemyBlindsOut) * 100) / 100 : null,
           teamBlinds: effTeamBlindsOut,
+          teamBlindDurationSec: effTeamBlindDurTotal != null ? Math.round(effTeamBlindDurTotal * 100) / 100 : null,
           selfBlinds: effSelfBlindsOut,
           friendlyBlindPct: totalBlinds ? Math.round(((effTeamBlindsOut + effSelfBlindsOut) / totalBlinds) * 100) : 0,
-          flashAssists: sb.flash_assists != null ? num(sb.flash_assists) : null,
+          flashAssists: effFlashAssists,
         },
         utilityAudit: {
-          ...utilThrown,
+          ...effUtilThrown,
           totalUtilThrown: totalUtilCount,
           utilPer10Rounds: Math.round((totalUtilCount / roundsPlayed) * 100) / 10,
           zeroUtilRounds,
           zeroUtilRoundsPct: Math.round((zeroUtilRounds / roundsPlayed) * 100),
-          heDamage,
-          molotovDamage,
+          heDamage: effHeDamage,
+          molotovDamage: effMolotovDamage,
+          teamUtilityDamage: numOrNull(pUtilV2?.team_utility_damage),
+          unusedOnDeath: pUtilV2?.unused_utility_on_death || null,
+          deduplicationMethod: pUtilV2?.deduplication_method || null,
+          utilityStatus: p.utility_summary?.status || (deepRounds.length ? 'limited' : 'unavailable'),
           knifeShots,
         },
         aimAndWeapons: {
@@ -4150,14 +4714,7 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
                 limb: Math.round((hitgroups.limb / hitgroupDmgTotal) * 100),
               }
             : null,
-          topKillWeapons: Object.entries(killWeapons)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5)
-            .map(([weapon, kills]) => ({
-              weapon,
-              kills,
-              hsPct: kills ? Math.round(((killHsWeapons[weapon] || 0) / kills) * 100) : 0,
-            })),
+          topKillWeapons: topKillWeaponsOut,
           killedByWeapons: Object.entries(killedByWeapons)
             .sort((a, b) => b[1] - a[1])
             .slice(0, 4)
@@ -4166,6 +4723,8 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
             .sort((a, b) => b[1] - a[1])
             .slice(0, 3)
             .map(([opponent, count]) => ({ opponent, count })),
+          weaponStatsStatus: pWeaponStatsV2?.status || 'unavailable',
+          shotsAvailable: Boolean(pWeaponStatsV2?.shots_available),
         },
         phases: {
           pistol: {
@@ -4182,60 +4741,239 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
                 adr: Math.round((ot.dmg / ot.rounds) * 10) / 10,
               }
             : null,
-          multikills,
+          multikills: effMultikills,
         },
         notableRounds: { bestRounds, costlyRounds },
+        // Phase 1 v1.2.0 structured sections (null when absent on v1.1.0)
+        utilitySummaryV2: p.utility_summary || null,
+        tacticalMetrics: pTacV2
+          ? {
+              status: pTacV2.status || 'unavailable',
+              clutches: clutchesNormV2,
+              multi_kill_rounds: v2Multikills,
+              early_deaths_under_20s: numOrNull(pTacV2.early_deaths_under_20s),
+              early_death_pct: numOrNull(pTacV2.early_death_pct),
+              post_plant_kills: numOrNull(pTacV2.post_plant_kills),
+              post_plant_deaths: numOrNull(pTacV2.post_plant_deaths),
+              hotspot_kill_callouts: killHotspots,
+              hotspot_death_callouts: deathHotspots,
+              limitation: pTacV2.limitation || null,
+            }
+          : null,
+        sideSplits: pSideSplitsV2,
+        weaponStats: pWeaponStatsV2,
+        callouts: (killHotspots.length || deathHotspots.length)
+          ? { killHotspots, deathHotspots }
+          : null,
       };
     });
 
-    const teamsReport = Array.from(teamBuckets.values()).map((tb) => ({
-      teamId: tb.teamId,
-      teamName: tb.teamName,
-      officialScore: tb.officialScore,
-      roundsWonFromEvents: tb.roundsWon,
-      roster: tb.rosterNames,
-      ctSide: {
-        played: tb.ctPlayed,
-        won: tb.ctWon,
-        winPct: tb.ctPlayed ? Math.round((tb.ctWon / tb.ctPlayed) * 100) : 0,
-        maxLossStreak: tb.maxLossStreakCT,
-        enemyPlantsFaced: tb.enemyPlantedAgainstCT,
-        retakeWins: tb.ctRetakeWins,
-        retakeWinPct: tb.enemyPlantedAgainstCT ? Math.round((tb.ctRetakeWins / tb.enemyPlantedAgainstCT) * 100) : null,
-        defuses: tb.ctDefuses,
-      },
-      tSide: {
-        played: tb.tPlayed,
-        won: tb.tWon,
-        winPct: tb.tPlayed ? Math.round((tb.tWon / tb.tPlayed) * 100) : 0,
-        maxLossStreak: tb.maxLossStreakT,
-        bombPlants: tb.bombPlants,
-        postPlantWins: tb.postPlantWins,
-        postPlantWinPct: tb.bombPlants ? Math.round((tb.postPlantWins / tb.bombPlants) * 100) : null,
-      },
-      pistolRounds: { played: tb.pistolPlayed, won: tb.pistolWon },
-      overtimeRounds: tb.otPlayed ? { played: tb.otPlayed, won: tb.otWon } : null,
-      openingKillConversion: {
-        openingKills: tb.openingKills,
-        roundsWonAfterOpeningKill: tb.openingKillRoundWins,
-        conversionPct: tb.openingKills ? Math.round((tb.openingKillRoundWins / tb.openingKills) * 100) : null,
-      },
-      utilitySummary: {
-        ...tb.utilityThrown,
-        utilityDamage: tb.utilityDamage,
-        enemyBlinds: tb.enemyBlinds,
-        teamBlinds: tb.teamBlinds,
-        selfBlinds: tb.selfBlinds,
-        friendlyBlindPct:
-          tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds > 0
-            ? Math.round(((tb.teamBlinds + tb.selfBlinds) / (tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds)) * 100)
-            : 0,
-      },
-      winReasons: tb.winReasons,
-    }));
+    const teamsReport = Array.from(teamBuckets.values()).map((tb) => {
+      const tUtilV2 = teamUtilV2ByTeamId.get(tb.teamId) || null;
+      const tTacV2 = teamTacticalV2ByTeamId.get(tb.teamId) || null;
+      const tEconV2 = teamEconV2ByTeamId.get(tb.teamId) || null;
+      const tSideV2 = teamSideSplitsV2ByTeamId.get(tb.teamId) || null;
+      const ctSplit = tSideV2?.CT || null;
+      const tSplit = tSideV2?.T || null;
+
+      const useTeamSideV2CT = Boolean(ctSplit && ctSplit.rounds_played != null && (!deepRounds.length || tb.ctPlayed === 0));
+      const useTeamSideV2T = Boolean(tSplit && tSplit.rounds_played != null && (!deepRounds.length || tb.tPlayed === 0));
+
+      const ctPlayedOut = useTeamSideV2CT ? num(ctSplit.rounds_played) : tb.ctPlayed;
+      const ctWonOut = useTeamSideV2CT ? num(ctSplit.rounds_won) : tb.ctWon;
+      const tPlayedOut = useTeamSideV2T ? num(tSplit.rounds_played) : tb.tPlayed;
+      const tWonOut = useTeamSideV2T ? num(tSplit.rounds_won) : tb.tWon;
+
+      const postPlantObj = tTacV2?.post_plant || null;
+      const tPlantsOut = postPlantObj?.t_plants != null ? num(postPlantObj.t_plants) : tb.bombPlants;
+      const tPostWinsOut = postPlantObj?.t_post_plant_wins != null ? num(postPlantObj.t_post_plant_wins) : (useTeamSideV2T && tSplit.post_plant_rounds_won != null ? num(tSplit.post_plant_rounds_won) : tb.postPlantWins);
+      const tPostWinPctOut = postPlantObj?.t_post_plant_win_pct != null ? num(postPlantObj.t_post_plant_win_pct) : (tPlantsOut ? Math.round((tPostWinsOut / tPlantsOut) * 100) : null);
+      const ctRetakeAttOut = postPlantObj?.ct_retake_attempts != null ? num(postPlantObj.ct_retake_attempts) : tb.enemyPlantedAgainstCT;
+      const ctRetakeWinsOut = postPlantObj?.ct_retake_wins != null ? num(postPlantObj.ct_retake_wins) : (useTeamSideV2CT && ctSplit.retakes_won != null ? num(ctSplit.retakes_won) : tb.ctRetakeWins);
+      const ctRetakeWinPctOut = postPlantObj?.ct_retake_win_pct != null ? num(postPlantObj.ct_retake_win_pct) : (ctRetakeAttOut ? Math.round((ctRetakeWinsOut / ctRetakeAttOut) * 100) : null);
+
+      const utilOut = tUtilV2 && tUtilV2.throws
+        ? {
+            flashbang: tUtilV2.throws.flashbang != null ? num(tUtilV2.throws.flashbang) : tb.utilityThrown.flashbang,
+            smokegrenade: tUtilV2.throws.smokegrenade != null ? num(tUtilV2.throws.smokegrenade) : tb.utilityThrown.smokegrenade,
+            hegrenade: tUtilV2.throws.hegrenade != null ? num(tUtilV2.throws.hegrenade) : tb.utilityThrown.hegrenade,
+            molotov_inc: tUtilV2.throws.molotov_inc != null ? num(tUtilV2.throws.molotov_inc) : tb.utilityThrown.molotov_inc,
+            decoy: numOrNull(tUtilV2.throws.decoy),
+            total: numOrNull(tUtilV2.throws.total),
+            utilityDamage: tUtilV2.total_utility_damage != null ? num(tUtilV2.total_utility_damage) : tb.utilityDamage,
+            heDamage: numOrNull(tUtilV2.he_damage),
+            molotovDamage: numOrNull(tUtilV2.molotov_damage),
+            flashAssists: numOrNull(tUtilV2.flash_assists),
+            effectiveBlinds: numOrNull(tUtilV2.effective_blinds),
+            enemyBlinds: tUtilV2.enemy_blinds != null ? num(tUtilV2.enemy_blinds) : tb.enemyBlinds,
+            teamBlinds: tUtilV2.team_blinds != null ? num(tUtilV2.team_blinds) : tb.teamBlinds,
+            selfBlinds: tb.selfBlinds,
+            unusedOnDeath: numOrNull(tUtilV2.total_unused_on_death),
+            friendlyBlindPct: (() => {
+              const eb = tUtilV2.enemy_blinds != null ? num(tUtilV2.enemy_blinds) : tb.enemyBlinds;
+              const tmb = tUtilV2.team_blinds != null ? num(tUtilV2.team_blinds) : tb.teamBlinds;
+              const sb2 = tb.selfBlinds;
+              return eb + tmb + sb2 > 0 ? Math.round(((tmb + sb2) / (eb + tmb + sb2)) * 100) : null;
+            })(),
+            status: teamUtilOverview?.status || 'available',
+          }
+        : {
+            ...tb.utilityThrown,
+            utilityDamage: tb.utilityDamage,
+            enemyBlinds: tb.enemyBlinds,
+            teamBlinds: tb.teamBlinds,
+            selfBlinds: tb.selfBlinds,
+            friendlyBlindPct:
+              tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds > 0
+                ? Math.round(((tb.teamBlinds + tb.selfBlinds) / (tb.enemyBlinds + tb.teamBlinds + tb.selfBlinds)) * 100)
+                : 0,
+          };
+
+      return {
+        teamId: tb.teamId,
+        teamName: tb.teamName,
+        officialScore: tb.officialScore,
+        roundsWonFromEvents: tb.roundsWon,
+        roster: tb.rosterNames,
+        ctSide: {
+          played: ctPlayedOut,
+          won: ctWonOut,
+          winPct: ctPlayedOut ? Math.round((ctWonOut / ctPlayedOut) * 100) : (useTeamSideV2CT ? numOrNull(ctSplit.win_pct) : 0),
+          maxLossStreak: tb.maxLossStreakCT,
+          enemyPlantsFaced: ctRetakeAttOut,
+          retakeWins: ctRetakeWinsOut,
+          retakeWinPct: ctRetakeWinPctOut,
+          defuses: tb.ctDefuses,
+        },
+        tSide: {
+          played: tPlayedOut,
+          won: tWonOut,
+          winPct: tPlayedOut ? Math.round((tWonOut / tPlayedOut) * 100) : (useTeamSideV2T ? numOrNull(tSplit.win_pct) : 0),
+          maxLossStreak: tb.maxLossStreakT,
+          bombPlants: tPlantsOut,
+          postPlantWins: tPostWinsOut,
+          postPlantWinPct: tPostWinPctOut,
+        },
+        pistolRounds: { played: tb.pistolPlayed, won: tb.pistolWon },
+        overtimeRounds: tb.otPlayed ? { played: tb.otPlayed, won: tb.otWon } : null,
+        openingKillConversion: {
+          openingKills: tb.openingKills,
+          roundsWonAfterOpeningKill: tb.openingKillRoundWins,
+          conversionPct: tb.openingKills ? Math.round((tb.openingKillRoundWins / tb.openingKills) * 100) : null,
+        },
+        utilitySummary: utilOut,
+        winReasons: tb.winReasons,
+        // Phase 1 v1.2.0 team tactical, economy & side split summaries (null when absent on v1.1.0)
+        sideSplitsV2: tSideV2 || null,
+        tacticalSummary: tTacV2
+          ? {
+              clutches: normalizeClutchSummaryV2(tTacV2.clutches),
+              man_advantage: tTacV2.man_advantage || null,
+              man_disadvantage: tTacV2.man_disadvantage || null,
+              multi_kill_rounds: normalizeMultiKillRoundsV2(tTacV2.multi_kill_rounds),
+              early_deaths_under_20s: numOrNull(tTacV2.early_deaths_under_20s),
+              post_plant: tTacV2.post_plant || null,
+            }
+          : null,
+        economySummary: normalizeTeamEconomySummaryV2(tEconV2),
+      };
+    });
+
+    const resolveTeamName = (rawTid) => {
+      const tid = mapTeamId(rawTid);
+      return tid ? (roster.teamNameById.get(tid) || roster.teamNameById.get(String(rawTid)) || tid) : null;
+    };
+
+    const turningPointsRaw = Array.isArray(matchTacticalV2?.turning_points) && matchTacticalV2.turning_points.length
+      ? matchTacticalV2.turning_points
+      : ovRounds
+          .filter((r) => Boolean(r?.is_turning_point))
+          .sort((a, b) => num(b.turning_point_score) - num(a.turning_point_score) || num(a.round_number) - num(b.round_number))
+          .map((r) => ({
+            round_id: r.round_id,
+            round_number: r.round_number,
+            winner_team_id: r.winner_team_id,
+            winner_side: r.winner_side,
+            reason: r.turning_point_reason || 'راند چرخشی',
+            tags: [],
+            swing_score: r.turning_point_score,
+            key_event_ids: r.key_event_ids || [],
+          }));
+    const turningPointsOut = turningPointsRaw.map((tp) => {
+      const ovr = ovRoundByNum.get(Number(tp.round_number));
+      return {
+        round_id: tp.round_id || ovr?.round_id || null,
+        round_number: Number(tp.round_number),
+        winner_team_id: mapTeamId(tp.winner_team_id),
+        winner_team_name: resolveTeamName(tp.winner_team_id),
+        winner_side: tp.winner_side || null,
+        reason: tp.reason,
+        tags: Array.isArray(tp.tags) ? tp.tags : [],
+        swing_score: numOrNull(tp.swing_score),
+        bomb_plant_callout: ovr?.bomb_plant_callout || null,
+        key_event_ids: Array.isArray(tp.key_event_ids) ? tp.key_event_ids : [],
+      };
+    });
+
+    const economyOverviewOut = matchEconV2
+      ? {
+          status: matchEconV2.status || 'unavailable',
+          key_economy_rounds: Array.isArray(matchEconV2.key_economy_rounds)
+            ? matchEconV2.key_economy_rounds.map((kr) => ({
+                round_id: kr.round_id,
+                round_number: Number(kr.round_number),
+                tag: kr.tag,
+                team_id: mapTeamId(kr.team_id),
+                team_name: resolveTeamName(kr.team_id),
+                winner_team_id: mapTeamId(kr.winner_team_id),
+                winner_team_name: resolveTeamName(kr.winner_team_id),
+                team_equipment_values: kr.team_equipment_values || null,
+              }))
+            : [],
+          limitation: matchEconV2.limitation || null,
+        }
+      : null;
+
+    const utilityOverviewOut = teamUtilOverview
+      ? {
+          status: teamUtilOverview.status || 'unavailable',
+          total_throws: teamUtilOverview.total_throws || null,
+          deduplication_method: teamUtilOverview.deduplication_method || null,
+          limitation: teamUtilOverview.limitation || null,
+        }
+      : null;
+
+    const tacticalOverviewOut = matchTacticalV2
+      ? {
+          status: matchTacticalV2.status || 'unavailable',
+          turning_points: turningPointsOut,
+          limitation: matchTacticalV2.limitation || null,
+        }
+      : (turningPointsOut.length ? { status: 'available', turning_points: turningPointsOut, limitation: null } : null);
+
+    const bombPlantCalloutsByRound = ovRounds
+      .filter((r) => Boolean(r?.bomb_plant_callout))
+      .map((r) => ({ round_number: Number(r.round_number), area_callout: r.bomb_plant_callout }));
+    const mapCalloutsOverviewOut = {
+      status: hasV12MapCallouts ? (covCalloutsStatus !== 'unavailable' ? covCalloutsStatus : 'partial') : 'unavailable',
+      callout_mapping_version: deepDoc?.coordinate_system?.callout_mapping_version || null,
+      bomb_plant_callouts_by_round: bombPlantCalloutsByRound,
+      top_match_kill_areas: aggregateCalloutHotspots(players, 'hotspot_kill_callouts', 5),
+      top_match_death_areas: aggregateCalloutHotspots(players, 'hotspot_death_callouts', 5),
+    };
 
     const targetObj = targetPlayerQuery ? matchDossierPlayer(primaryDoc, targetPlayerQuery, dataPlayers, reportDoc) : null;
-    const targetMetrics = targetObj ? playerMetrics.find((m) => m.player_id === String(targetObj.player_id)) || null : null;
+    const precomputedByPid = new Map();
+    if (primaryDoc.coaching_metrics && Array.isArray(primaryDoc.coaching_metrics.player_metrics)) {
+      primaryDoc.coaching_metrics.player_metrics.forEach((entry) => {
+        if (entry?.player_id) precomputedByPid.set(String(entry.player_id), entry);
+      });
+    }
+    const enrichedPlayerMetrics = playerMetrics.map((m) => ({
+      ...m,
+      coachingSignals: buildPlayerCoachingSignals(m, precomputedByPid.get(String(m.player_id)) || null, roundMetricsReliable),
+    }));
+    const targetMetrics = targetObj ? enrichedPlayerMetrics.find((m) => m.player_id === String(targetObj.player_id)) || null : null;
     const persistedCoachingMetrics = primaryDoc.coaching_metrics && Array.isArray(primaryDoc.coaching_metrics.player_metrics)
       ? {
           schema_version: primaryDoc.coaching_metrics.schema_version || null,
@@ -4254,8 +4992,15 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
     else unavailableList.push('کراس‌هیر دقیق لحظه‌ای و دلیل نیت بازیکن قابل استنباط قطعی از اسنپ‌شات نیست');
     if (cov.economy?.status === 'unavailable' || cov.economy?.status === 'not_requested') unavailableList.push('ارزش اکونومی و خریدهای راند در این دمو استخراج نشده است (null به معنی صفر نیست)');
     if (cov.utility_paths?.status === 'unavailable' || cov.utility_paths?.status === 'not_requested') unavailableList.push('مسیر حرکتی نارنجک‌ها (utility_paths) در این دمو ثبت نشده است');
+    if (cov.grenade_throws?.status !== 'available' && cov.grenade_throws?.status !== 'complete') {
+      unavailableList.push('تعداد کل پرتاب نارنجک‌ها (grenade_throws) بدون یکتاسازی کامل قابل استناد قطعی نیست');
+    }
+    if (!hasV12MapCallouts) {
+      unavailableList.push('نام مناطق مپ (area_callout) در این دمو در دسترس نیست');
+    }
 
     return {
+      contract_version: primaryDoc.contract_version || null,
       pair_verified: deepDoc ? true : null,
       quality_status: qStatus,
       quality_warnings: qWarnings,
@@ -4264,6 +5009,7 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
       map_name: primaryDoc.match?.map_name || null,
       site_match_id: primaryDoc.match?.site_match_id || null,
       round_count: nonKnifeRounds.length,
+      pistol_round_numbers: pistolRoundNumbers,
       round_derived_metrics_reliable: roundMetricsReliable,
       team_score: primaryDoc.match?.team_score || null,
       data_coverage_and_limits: {
@@ -4271,17 +5017,31 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
         tick_rate: tickRate,
         deep_loaded: Boolean(deepDoc),
         economy_status: cov.economy?.status || 'unavailable',
+        economy_breakdown_status: matchEconV2?.status || 'unavailable',
         snapshots_status: cov.player_positions?.status || 'unavailable',
         shots_status: cov.shots?.status || 'unavailable',
         utility_paths_status: cov.utility_paths?.status || 'unavailable',
+        grenade_throws_status: cov.grenade_throws?.status || 'unavailable',
+        map_callouts_status: mapCalloutsOverviewOut.status,
+        has_v12_utility_summary: hasV12UtilitySummary,
+        has_v12_tactical_metrics: hasV12TacticalMetrics,
+        has_v12_side_splits: hasV12SideSplits,
+        has_v12_economy_breakdown: hasV12EconomyBreakdown,
+        has_v12_weapon_stats: hasV12WeaponStats,
+        has_v12_map_callouts: hasV12MapCallouts,
         unavailable_in_demo: unavailableList,
       },
       teams_tactical_report: teamsReport,
+      utility_overview: utilityOverviewOut,
+      tactical_overview: tacticalOverviewOut,
+      economy_overview: economyOverviewOut,
+      turning_points: turningPointsOut,
+      map_callouts_overview: mapCalloutsOverviewOut,
       ...(persistedCoachingMetrics ? { precomputed_coaching_metrics: persistedCoachingMetrics } : {}),
       ...(targetMetrics
         ? {
             focused_player_coaching: targetMetrics,
-            all_players_compact: playerMetrics.map((m) => ({
+            all_players_compact: enrichedPlayerMetrics.map((m) => ({
               name: m.name,
               teamName: m.teamName,
               kd: m.agg.kd,
@@ -4295,10 +5055,18 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
               untraded_death_pct: m.trades.untradedDeathPct,
               flashes_e_t_s: `${m.flashAudit.enemyBlinds}/${m.flashAudit.teamBlinds}/${m.flashAudit.selfBlinds}`,
               util_total: m.utilityAudit.totalUtilThrown,
+              ...(m.tacticalMetrics?.clutches?.wins != null ? { clutches_won: m.tacticalMetrics.clutches.wins } : {}),
+              ...(m.tacticalMetrics?.early_deaths_under_20s != null ? { early_deaths: m.tacticalMetrics.early_deaths_under_20s } : {}),
+              ...(m.utilityAudit.unusedOnDeath?.total_unused_count != null ? { unused_util_on_death: m.utilityAudit.unusedOnDeath.total_unused_count } : {}),
+              ...(m.callouts?.killHotspots?.[0] ? { top_kill_area: m.callouts.killHotspots[0].area_callout } : {}),
+              ...(m.callouts?.deathHotspots?.[0] ? { top_death_area: m.callouts.deathHotspots[0].area_callout } : {}),
+              ...(m.aimAndWeapons.topKillWeapons?.[0] ? { top_weapon: m.aimAndWeapons.topKillWeapons[0].weapon } : {}),
+              ...(m.coachingSignals?.top_strengths?.[0] ? { top_strength: m.coachingSignals.top_strengths[0].metric } : {}),
+              ...(m.coachingSignals?.top_weaknesses?.[0] ? { top_weakness: m.coachingSignals.top_weaknesses[0].metric } : {}),
             })),
           }
         : {
-            players_coaching_profiles: playerMetrics,
+            players_coaching_profiles: enrichedPlayerMetrics,
           }),
     };
   }
@@ -4628,13 +5396,18 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
     winReasons: tb.winReasons,
   }));
 
+  const legacyWarnings = Array.isArray(dossier.coverage?.warnings) ? dossier.coverage.warnings : [];
+  const enrichedLegacyMetrics = playerMetrics.map((m) => ({
+    ...m,
+    coachingSignals: buildPlayerCoachingSignals(m, null, legacyWarnings.length === 0),
+  }));
   const targetObj = targetPlayerQuery ? matchDossierPlayer(dossier, targetPlayerQuery, dataPlayers) : null;
-  const targetMetrics = targetObj ? playerMetrics.find((m) => m.player_id === String(targetObj.player_id)) || null : null;
+  const targetMetrics = targetObj ? enrichedLegacyMetrics.find((m) => m.player_id === String(targetObj.player_id)) || null : null;
   const hasEconomy = rounds.some((r) => Array.isArray(r.economy_by_side) && r.economy_by_side.length > 0);
   const hasDurations = rounds.some((r) => num(r.duration_seconds_live) > 0);
-  const legacyWarnings = Array.isArray(dossier.coverage?.warnings) ? dossier.coverage.warnings : [];
 
   return {
+    contract_version: dossier.contract_version || dossier.schema_version || null,
     pair_verified: null,
     quality_status: legacyWarnings.length ? 'degraded' : 'valid',
     quality_warnings: legacyWarnings,
@@ -4649,6 +5422,12 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
       has_economy_by_side: hasEconomy,
       has_round_live_durations: hasDurations,
       has_raw_grenade_coords_ref: Boolean(dossier.raw_archive_reference),
+      has_v12_utility_summary: false,
+      has_v12_tactical_metrics: false,
+      has_v12_side_splits: false,
+      has_v12_economy_breakdown: false,
+      has_v12_weapon_stats: false,
+      has_v12_map_callouts: false,
       unavailable_in_dossier: [
         'صدای تیمی و ارتباطات صوتی (Voice Comms)',
         'مختصات دقیق لحظه‌به‌لحظه و زاویه دید/کراس‌هیر بازیکن (POV / Crosshair placement)',
@@ -4656,20 +5435,70 @@ function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dataMatche
       ],
     },
     teams_tactical_report: teamsReport,
+    utility_overview: null,
+    tactical_overview: null,
+    economy_overview: null,
+    turning_points: [],
+    map_callouts_overview: null,
     ...(targetMetrics
       ? {
           focused_player_coaching: targetMetrics,
-          all_players_compact: playerMetrics.map((m) => ({
+          all_players_compact: enrichedLegacyMetrics.map((m) => ({
             name: m.name, teamName: m.teamName, kd: m.agg.kd, adr: m.agg.adr, kast_pct: m.agg.kast_pct,
             ct_kd: m.ct.kd, ct_adr: m.ct.adr, t_kd: m.t.kd, t_adr: m.t.adr,
             ok_od: `${m.openingDuels.kills}/${m.openingDuels.deaths}`, untraded_death_pct: m.trades.untradedDeathPct,
             flashes_e_t_s: `${m.flashAudit.enemyBlinds}/${m.flashAudit.teamBlinds}/${m.flashAudit.selfBlinds}`, util_total: m.utilityAudit.totalUtilThrown,
+            ...(m.coachingSignals?.top_strengths?.[0] ? { top_strength: m.coachingSignals.top_strengths[0].metric } : {}),
+            ...(m.coachingSignals?.top_weaknesses?.[0] ? { top_weakness: m.coachingSignals.top_weaknesses[0].metric } : {}),
           })),
         }
       : {
-          players_coaching_profiles: playerMetrics,
+          players_coaching_profiles: enrichedLegacyMetrics,
         }),
   };
+}
+
+function normalizeSideFilter(val) {
+  const s = String(val || '').trim().toUpperCase();
+  if (s === 'CT' || s === 'T') return s;
+  return null;
+}
+
+function normalizeEconomyFilter(val) {
+  const s = String(val || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!s) return null;
+  const aliases = {
+    fullbuy: 'full_buy',
+    halfbuy: 'half_buy',
+    forcebuy: 'force',
+    force_buy: 'force',
+    antieco: 'anti_eco_loss',
+    anti_eco: 'anti_eco_loss',
+    ecowin: 'eco_win',
+    forcewin: 'force_win',
+    bonus: 'bonus_round',
+    pistolround: 'pistol_round',
+  };
+  return aliases[s] || s;
+}
+
+function doesAreaCalloutMatch(candidate, areaFilterLower) {
+  if (!areaFilterLower) return true;
+  if (!candidate || typeof candidate !== 'string') return false;
+  return candidate.trim().toLowerCase().includes(areaFilterLower);
+}
+
+function eventMatchesAreaCallout(ev, areaFilterLower) {
+  if (!areaFilterLower) return true;
+  const d = ev?.data || {};
+  return (
+    doesAreaCalloutMatch(ev?.area_callout, areaFilterLower) ||
+    doesAreaCalloutMatch(ev?.target_area_callout, areaFilterLower) ||
+    doesAreaCalloutMatch(d.area_callout, areaFilterLower) ||
+    doesAreaCalloutMatch(d.target_area_callout, areaFilterLower) ||
+    doesAreaCalloutMatch(d.start_area_callout, areaFilterLower) ||
+    doesAreaCalloutMatch(d.end_area_callout, areaFilterLower)
+  );
 }
 
 function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataMatches = [], deepDoc = null, reportDoc = null) {
@@ -4812,6 +5641,323 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
     };
   }
 
+  if (section === 'turning_points' || section === 'turning-points') {
+    const limit = Math.min(50, Math.max(1, Math.round(num(args.limit) || 15)));
+    const cursor = Math.max(0, Math.round(num(args.cursor) || 0));
+    const sideFilter = normalizeSideFilter(args.side);
+    const econFilter = normalizeEconomyFilter(args.economyTag);
+    const areaFilter = clean(args.areaCallout, 80).toLowerCase();
+
+    if (!isOverview) {
+      return {
+        contract: primaryDoc.contract,
+        contract_version: primaryDoc.contract_version || null,
+        status: 'unavailable',
+        total_count: 0,
+        returned_count: 0,
+        has_more: false,
+        next_cursor: null,
+        turning_points: [],
+        key_economy_rounds: [],
+        note: 'لیست نقاط عطف بازی فقط در قرارداد جدید overview v1.2.0 در دسترس است.',
+      };
+    }
+
+    const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc);
+    const rawIdToTeamId = new Map();
+    roster.teams.forEach((t) => {
+      rawIdToTeamId.set(t.teamId, t.teamId);
+      if (t.rawDemoTeamId) rawIdToTeamId.set(t.rawDemoTeamId, t.teamId);
+    });
+    const resolveTeamName = (rawTid) => {
+      if (!rawTid) return null;
+      const tid = rawIdToTeamId.get(String(rawTid)) || String(rawTid);
+      return roster.teamNameById.get(tid) || roster.teamNameById.get(String(rawTid)) || tid;
+    };
+
+    const ovRounds = Array.isArray(primaryDoc.rounds) ? primaryDoc.rounds : [];
+    const ovRoundByNum = new Map(ovRounds.map((r) => [Number(r.round_number), r]));
+    const tpSource = Array.isArray(primaryDoc.tactical_metrics?.turning_points) && primaryDoc.tactical_metrics.turning_points.length
+      ? primaryDoc.tactical_metrics.turning_points
+      : ovRounds
+          .filter((r) => Boolean(r?.is_turning_point))
+          .sort((a, b) => num(b.turning_point_score) - num(a.turning_point_score) || num(a.round_number) - num(b.round_number))
+          .map((r) => ({
+            round_id: r.round_id,
+            round_number: r.round_number,
+            winner_team_id: r.winner_team_id,
+            winner_side: r.winner_side,
+            reason: r.turning_point_reason || 'راند چرخشی',
+            tags: [],
+            swing_score: r.turning_point_score,
+            key_event_ids: r.key_event_ids || [],
+          }));
+
+    let items = tpSource.map((tp) => {
+      const ovr = ovRoundByNum.get(Number(tp.round_number)) || null;
+      return {
+        round_id: tp.round_id || ovr?.round_id || null,
+        round_number: Number(tp.round_number),
+        winner_team_id: tp.winner_team_id ? (rawIdToTeamId.get(String(tp.winner_team_id)) || String(tp.winner_team_id)) : null,
+        winner_team_name: resolveTeamName(tp.winner_team_id),
+        winner_side: tp.winner_side || ovr?.winner_side || null,
+        reason: tp.reason,
+        tags: Array.isArray(tp.tags) ? tp.tags : [],
+        swing_score: numOrNull(tp.swing_score),
+        bomb_plant_callout: ovr?.bomb_plant_callout || null,
+        economy_tag_by_team: ovr?.economy_tag_by_team || null,
+        economy_special_tags: Array.isArray(ovr?.economy_special_tags) ? ovr.economy_special_tags : [],
+        clutch_summary: ovr?.clutch_summary || null,
+        key_event_ids: Array.isArray(tp.key_event_ids) ? tp.key_event_ids : [],
+      };
+    });
+
+    if (sideFilter) items = items.filter((tp) => tp.winner_side === sideFilter);
+    if (areaFilter) items = items.filter((tp) => doesAreaCalloutMatch(tp.bomb_plant_callout, areaFilter));
+    if (econFilter) {
+      items = items.filter((tp) => {
+        const tagHit = tp.economy_special_tags.map((t) => String(t).toLowerCase()).includes(econFilter);
+        const catHit = tp.economy_tag_by_team && Object.values(tp.economy_tag_by_team).map((v) => String(v || '').toLowerCase()).includes(econFilter);
+        return tagHit || catHit;
+      });
+    }
+
+    const page = items.slice(cursor, cursor + limit);
+    const hasMore = cursor + page.length < items.length;
+    const keyEconRounds = Array.isArray(primaryDoc.economy_breakdown?.key_economy_rounds)
+      ? primaryDoc.economy_breakdown.key_economy_rounds
+          .filter((kr) => !econFilter || String(kr.tag || '').toLowerCase() === econFilter)
+          .slice(0, 20)
+          .map((kr) => ({
+            round_number: Number(kr.round_number),
+            tag: kr.tag,
+            team_name: resolveTeamName(kr.team_id),
+            winner_team_name: resolveTeamName(kr.winner_team_id),
+          }))
+      : [];
+
+    return {
+      contract: primaryDoc.contract,
+      contract_version: primaryDoc.contract_version,
+      pair_verified: deepDoc ? true : null,
+      map_name: primaryDoc.match?.map_name || null,
+      status: primaryDoc.tactical_metrics?.status || (tpSource.length ? 'available' : 'unavailable'),
+      total_count: items.length,
+      returned_count: page.length,
+      has_more: hasMore,
+      next_cursor: hasMore ? cursor + page.length : null,
+      turning_points: page,
+      key_economy_rounds: keyEconRounds,
+    };
+  }
+
+  if (section === 'rounds') {
+    const limit = Math.min(50, Math.max(1, Math.round(num(args.limit) || 25)));
+    const cursor = Math.max(0, Math.round(num(args.cursor) || 0));
+    const rnFilter = args.roundNumber != null && args.roundNumber !== '' ? Math.round(num(args.roundNumber)) : null;
+    const econFilter = normalizeEconomyFilter(args.economyTag);
+    const clutchOnly = args.clutchOnly === true || String(args.clutchOnly || '').toLowerCase() === 'true';
+    const turningPointsOnly = args.turningPointsOnly === true || String(args.turningPointsOnly || '').toLowerCase() === 'true';
+    const sideFilter = normalizeSideFilter(args.side);
+    const winnerSideFilter = normalizeSideFilter(args.winnerSide);
+    const areaFilter = clean(args.areaCallout, 80).toLowerCase();
+    const playerObj = args.playerQuery ? matchDossierPlayer(primaryDoc, args.playerQuery, dataPlayers, reportDoc) : null;
+    const filterNotes = [];
+
+    if (!isOverview) {
+      const rounds = Array.isArray(primaryDoc.rounds) ? primaryDoc.rounds : [];
+      if (econFilter) filterNotes.push('فیلتر اکونومی (eco/force/...) در فایل legacy در دسترس نیست.');
+      if (clutchOnly) filterNotes.push('فیلتر کلاچ در فایل legacy در دسترس نیست.');
+      if (turningPointsOnly) filterNotes.push('فیلتر نقاط عطف در فایل legacy در دسترس نیست.');
+      if (areaFilter) filterNotes.push('فیلتر منطقهٔ نقشه (area_callout) در فایل legacy در دسترس نیست.');
+
+      let items = rounds.filter((r) => !r?.result?.is_knife_round);
+      if (rnFilter != null && rnFilter > 0) items = items.filter((r) => Number(r.round_number) === rnFilter);
+      if (winnerSideFilter) items = items.filter((r) => r?.result?.winner_side === winnerSideFilter);
+      if (sideFilter) {
+        items = items.filter((r) => {
+          if (playerObj) {
+            const rp = (r.players || []).find((p) => String(p.player_id) === String(playerObj.player_id));
+            return rp?.side === sideFilter;
+          }
+          return r?.result?.winner_side === sideFilter;
+        });
+      }
+      if (econFilter || clutchOnly || turningPointsOnly || areaFilter) items = [];
+
+      const page = items.slice(cursor, cursor + limit).map((r) => ({
+        round_number: Number(r.round_number),
+        winner_side: r?.result?.winner_side || null,
+        reason: normalizeReasonLabel(r?.result?.reason),
+        duration_seconds_live: numOrNull(r.duration_seconds_live),
+        kill_count: (r.timeline || []).filter((e) => e.type === 'kill').length,
+      }));
+      const hasMore = cursor + page.length < items.length;
+      return {
+        contract: primaryDoc.contract,
+        contract_version: primaryDoc.contract_version || null,
+        total_count: items.length,
+        returned_count: page.length,
+        has_more: hasMore,
+        next_cursor: hasMore ? cursor + page.length : null,
+        side_filter_mode: sideFilter ? (playerObj ? 'player_side' : 'winner_side') : null,
+        filter_notes: filterNotes,
+        records: page,
+      };
+    }
+
+    const roster = resolveDossierTeamRoster(primaryDoc, dataPlayers, dataMatches, reportDoc);
+    const rawIdToTeamId = new Map();
+    roster.teams.forEach((t) => {
+      rawIdToTeamId.set(t.teamId, t.teamId);
+      if (t.rawDemoTeamId) rawIdToTeamId.set(t.rawDemoTeamId, t.teamId);
+    });
+    const mapTeamId = (rawTid) => (rawTid ? (rawIdToTeamId.get(String(rawTid)) || String(rawTid)) : null);
+    const resolveTeamName = (rawTid) => {
+      const tid = mapTeamId(rawTid);
+      return tid ? (roster.teamNameById.get(tid) || roster.teamNameById.get(String(rawTid)) || tid) : null;
+    };
+    const playerTeamId = playerObj ? roster.playerTeamById.get(String(playerObj.player_id)) || null : null;
+
+    const ovRounds = Array.isArray(primaryDoc.rounds) ? primaryDoc.rounds : [];
+    const deepRounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
+    const deepRoundByNum = new Map(deepRounds.map((r) => [Number(r.round_number), r]));
+    const hasNumberedHalf = ovRounds.some((r) => r?.half != null && Number(r.half) >= 1);
+    const tpRoundNums = new Set(
+      Array.isArray(primaryDoc.tactical_metrics?.turning_points)
+        ? primaryDoc.tactical_metrics.turning_points.map((tp) => Number(tp.round_number))
+        : []
+    );
+
+    const hasEconData = primaryDoc.economy_breakdown?.status !== 'unavailable' &&
+      ovRounds.some((r) => (r?.economy_tag_by_team && Object.keys(r.economy_tag_by_team).length > 0) || (Array.isArray(r?.economy_special_tags) && r.economy_special_tags.length > 0));
+    const hasClutchData = ovRounds.some((r) => r?.clutch_summary !== undefined) ||
+      deepRounds.some((r) => Array.isArray(r?.tactical_summary?.clutch_events));
+    const hasTurningPointsData = tpRoundNums.size > 0 || ovRounds.some((r) => r?.is_turning_point !== undefined);
+    const hasCalloutData = primaryDoc.coverage?.map_callouts?.status === 'available' ||
+      primaryDoc.coverage?.map_callouts?.status === 'partial' ||
+      ovRounds.some((r) => Boolean(r?.bomb_plant_callout));
+
+    if (econFilter && !hasEconData) filterNotes.push('اطلاعات دسته‌بندی اکونومی (economy_breakdown) در این دمو در دسترس نیست.');
+    if (clutchOnly && !hasClutchData) filterNotes.push('اطلاعات کلاچ راندها در این دمو در دسترس نیست.');
+    if (turningPointsOnly && !hasTurningPointsData) filterNotes.push('پرچم نقاط عطف (turning_points) در این دمو ثبت نشده است.');
+    if (areaFilter && !hasCalloutData) filterNotes.push('نام مناطق نقشه (area_callout) در این دمو در دسترس نیست.');
+    if (areaFilter && !deepDoc) filterNotes.push('بدون فایل deep، فیلتر منطقه فقط روی bomb_plant_callout بررسی می‌شود.');
+
+    let items = ovRounds
+      .filter((r) => {
+        const dr = deepRoundByNum.get(Number(r.round_number));
+        if (dr?.phase === 'knife') return false;
+        if (!dr && hasNumberedHalf && r?.half === null) return false;
+        return true;
+      })
+      .map((r) => {
+        const rn = Number(r.round_number);
+        const dr = deepRoundByNum.get(rn) || null;
+        const econTagsByTeam = {};
+        const rawTagMap = r.economy_tag_by_team || dr?.economy?.team_buy_categories || null;
+        if (rawTagMap && typeof rawTagMap === 'object') {
+          for (const [tid, cat] of Object.entries(rawTagMap)) {
+            econTagsByTeam[resolveTeamName(tid) || tid] = cat;
+          }
+        }
+        const specialTags = Array.isArray(r.economy_special_tags)
+          ? r.economy_special_tags
+          : (Array.isArray(dr?.economy?.special_tags) ? dr.economy.special_tags : []);
+        const clutchEvents = Array.isArray(dr?.tactical_summary?.clutch_events) ? dr.tactical_summary.clutch_events : [];
+        const hasClutch = Boolean(r.clutch_summary || clutchEvents.length > 0);
+        const isTp = Boolean(r.is_turning_point || tpRoundNums.has(rn));
+        const bombPlantCallout = r.bomb_plant_callout || dr?.tactical_summary?.bomb_plant_callout || null;
+        const sideByTeamMapped = {};
+        if (dr?.side_by_team && typeof dr.side_by_team === 'object') {
+          for (const [k, v] of Object.entries(dr.side_by_team)) {
+            sideByTeamMapped[mapTeamId(k)] = v;
+          }
+        }
+        const playerSide = playerTeamId && sideByTeamMapped[playerTeamId] ? sideByTeamMapped[playerTeamId] : null;
+        const matchedEventCallouts = [];
+        if (areaFilter && Array.isArray(dr?.events)) {
+          const seenAreas = new Set();
+          dr.events.forEach((ev) => {
+            if (!eventMatchesAreaCallout(ev, areaFilter)) return;
+            const label = `${ev.type}:${ev.data?.area_callout || ev.data?.target_area_callout || ev.data?.start_area_callout || ''}`;
+            if (!seenAreas.has(label) && matchedEventCallouts.length < 5) {
+              seenAreas.add(label);
+              matchedEventCallouts.push(label);
+            }
+          });
+        }
+        return {
+          round_id: r.round_id,
+          round_number: rn,
+          half: r.half ?? null,
+          winner_team_name: resolveTeamName(r.winner_team_id || dr?.outcome?.winner_team_id),
+          winner_side: r.winner_side || dr?.outcome?.winner_side || null,
+          duration_seconds: numOrNull(r.duration_seconds),
+          economy_status: r.economy_status || 'unavailable',
+          economy_tag_by_team: Object.keys(econTagsByTeam).length ? econTagsByTeam : null,
+          economy_special_tags: specialTags,
+          clutch_summary: r.clutch_summary || (clutchEvents[0] || null),
+          has_clutch: hasClutch,
+          bomb_plant_callout: bombPlantCallout,
+          is_turning_point: isTp,
+          turning_point_reason: r.turning_point_reason || null,
+          turning_point_score: numOrNull(r.turning_point_score),
+          quality_status: r.quality_status || dr?.boundaries?.status || 'valid',
+          ...(r.round_summary ? { round_summary: String(r.round_summary).slice(0, 180) } : {}),
+          _playerSide: playerSide,
+          _matchedEventCallouts: matchedEventCallouts,
+          _rawEconValues: rawTagMap && typeof rawTagMap === 'object' ? Object.values(rawTagMap).map((v) => String(v || '').toLowerCase()) : [],
+        };
+      });
+
+    if (rnFilter != null && rnFilter > 0) items = items.filter((r) => r.round_number === rnFilter);
+    if (winnerSideFilter) items = items.filter((r) => r.winner_side === winnerSideFilter);
+    if (sideFilter) {
+      items = items.filter((r) => (playerObj && r._playerSide ? r._playerSide === sideFilter : r.winner_side === sideFilter));
+    }
+    if (clutchOnly) items = items.filter((r) => r.has_clutch);
+    if (turningPointsOnly) items = items.filter((r) => r.is_turning_point);
+    if (econFilter) {
+      items = items.filter((r) =>
+        r.economy_special_tags.map((t) => String(t).toLowerCase()).includes(econFilter) ||
+        r._rawEconValues.includes(econFilter)
+      );
+    }
+    if (areaFilter) {
+      items = items.filter((r) => doesAreaCalloutMatch(r.bomb_plant_callout, areaFilter) || r._matchedEventCallouts.length > 0);
+    }
+
+    const page = items.slice(cursor, cursor + limit).map(({ _playerSide, _matchedEventCallouts, _rawEconValues, has_clutch, ...rest }) => ({
+      ...rest,
+      ...(areaFilter && _matchedEventCallouts.length ? { matched_event_callouts: _matchedEventCallouts } : {}),
+    }));
+    const hasMore = cursor + page.length < items.length;
+
+    return {
+      contract: primaryDoc.contract,
+      contract_version: primaryDoc.contract_version,
+      pair_verified: deepDoc ? true : null,
+      map_name: primaryDoc.match?.map_name || null,
+      applied_filters: {
+        ...(rnFilter != null && rnFilter > 0 ? { roundNumber: rnFilter } : {}),
+        ...(econFilter ? { economyTag: econFilter } : {}),
+        ...(clutchOnly ? { clutchOnly: true } : {}),
+        ...(turningPointsOnly ? { turningPointsOnly: true } : {}),
+        ...(sideFilter ? { side: sideFilter, side_filter_mode: playerObj ? 'player_side' : 'winner_side' } : {}),
+        ...(winnerSideFilter ? { winnerSide: winnerSideFilter } : {}),
+        ...(areaFilter ? { areaCallout: areaFilter } : {}),
+        ...(playerObj ? { player: (lookup.get(String(playerObj.player_id)) || {}).displayName || playerObj.display_name } : {}),
+      },
+      filter_notes: filterNotes,
+      total_count: items.length,
+      returned_count: page.length,
+      has_more: hasMore,
+      next_cursor: hasMore ? cursor + page.length : null,
+      records: page,
+    };
+  }
+
   if (section === 'events') {
     if (isOverview) {
       if (!deepDoc) return { error: 'فایل deep برای جستجوی رویدادها موجود نیست.' };
@@ -4819,6 +5965,8 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
     }
     const evType = clean(args.eventType, 30).toLowerCase();
     const rn = args.roundNumber != null ? Math.round(num(args.roundNumber)) : null;
+    const sideFilter = normalizeSideFilter(args.side);
+    const areaFilter = clean(args.areaCallout, 80).toLowerCase();
     const playerObj = args.playerQuery ? matchDossierPlayer(primaryDoc, args.playerQuery, dataPlayers, reportDoc) : null;
     const limit = Math.min(100, Math.max(1, Math.round(num(args.limit) || 50)));
     const cursor = Math.max(0, Math.round(num(args.cursor) || 0));
@@ -4826,6 +5974,12 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
     let items = Array.isArray(primaryDoc.event_timeline) ? primaryDoc.event_timeline : [];
     if (evType) items = items.filter((e) => String(e.type || '').toLowerCase() === evType);
     if (rn != null && rn > 0) items = items.filter((e) => Number(e.round_number) === rn);
+    if (sideFilter) {
+      items = items.filter((e) => e.attacker_side === sideFilter || e.victim_side === sideFilter || e.side === sideFilter);
+    }
+    if (areaFilter) {
+      items = items.filter((e) => eventMatchesAreaCallout(e, areaFilter));
+    }
     if (playerObj) {
       items = items.filter((e) => e.attacker_id === playerObj.player_id || e.victim_id === playerObj.player_id || e.assister_id === playerObj.player_id || e.player_id === playerObj.player_id);
     }
@@ -4846,7 +6000,7 @@ function queryMatchDossierSection(primaryDoc, args = {}, dataPlayers = [], dataM
     };
   }
 
-  return { error: 'بخش درخواستی معتبر نیست (coaching | overview | round | player | events).' };
+  return { error: 'بخش درخواستی معتبر نیست (coaching | overview | rounds | turning_points | round | player | events).' };
 }
 
 function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPlayers = [], dataMatches = [], reportDoc = null) {
@@ -4880,6 +6034,11 @@ function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPla
     );
     const rn = args.roundNumber != null ? Math.round(num(args.roundNumber)) : null;
     const evType = clean(args.eventType, 40).toLowerCase();
+    const sideFilter = normalizeSideFilter(args.side);
+    const areaFilter = clean(args.areaCallout, 80).toLowerCase();
+    const econFilter = normalizeEconomyFilter(args.economyTag);
+    const clutchOnly = args.clutchOnly === true || String(args.clutchOnly || '').toLowerCase() === 'true';
+    const turningPointsOnly = args.turningPointsOnly === true || String(args.turningPointsOnly || '').toLowerCase() === 'true';
     const tickMin = args.tickMin != null ? Number(args.tickMin) : null;
     const tickMax = args.tickMax != null ? Number(args.tickMax) : null;
     const cursor = Math.max(0, Math.round(num(args.cursor) || 0));
@@ -4914,12 +6073,43 @@ function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPla
       side: ev.side,
       weapon_id: ev.weapon_id,
       position: ev.position,
+      ...(ev.data?.area_callout ? { area_callout: ev.data.area_callout } : {}),
+      ...(ev.data?.target_area_callout ? { target_area_callout: ev.data.target_area_callout } : {}),
       data_source: ev.data_source,
       data: ev.data || {},
     });
 
     const rounds = Array.isArray(deep.rounds) ? deep.rounds : [];
-    const scopedRounds = rn != null && rn > 0 ? rounds.filter((r) => Number(r.round_number) === rn) : rounds;
+    const ovRoundByNum = overview && Array.isArray(overview.rounds)
+      ? new Map(overview.rounds.map((r) => [Number(r.round_number), r]))
+      : new Map();
+    const tpRoundNums = new Set(
+      Array.isArray(overview?.tactical_metrics?.turning_points)
+        ? overview.tactical_metrics.turning_points.map((tp) => Number(tp.round_number))
+        : []
+    );
+    let scopedRounds = rn != null && rn > 0 ? rounds.filter((r) => Number(r.round_number) === rn) : rounds;
+    if (econFilter) {
+      scopedRounds = scopedRounds.filter((r) => {
+        const ovr = ovRoundByNum.get(Number(r.round_number));
+        const spTags = [...(Array.isArray(ovr?.economy_special_tags) ? ovr.economy_special_tags : []), ...(Array.isArray(r.economy?.special_tags) ? r.economy.special_tags : [])];
+        const catMap = ovr?.economy_tag_by_team || r.economy?.team_buy_categories || {};
+        return spTags.map((t) => String(t).toLowerCase()).includes(econFilter) ||
+          Object.values(catMap).map((v) => String(v || '').toLowerCase()).includes(econFilter);
+      });
+    }
+    if (clutchOnly) {
+      scopedRounds = scopedRounds.filter((r) => {
+        const ovr = ovRoundByNum.get(Number(r.round_number));
+        return Boolean(ovr?.clutch_summary || (Array.isArray(r.tactical_summary?.clutch_events) && r.tactical_summary.clutch_events.length > 0));
+      });
+    }
+    if (turningPointsOnly) {
+      scopedRounds = scopedRounds.filter((r) => {
+        const ovr = ovRoundByNum.get(Number(r.round_number));
+        return Boolean(ovr?.is_turning_point || tpRoundNums.has(Number(r.round_number)));
+      });
+    }
 
     if (view === 'inventory') {
       return {
@@ -5062,6 +6252,8 @@ function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, dataPla
     scopedRounds.forEach((r) => {
       (r.events || []).forEach((ev) => {
         if (evType && String(ev.type || '').toLowerCase() !== evType) return;
+        if (sideFilter && ev.side !== sideFilter && ev.data?.victim_side !== sideFilter) return;
+        if (areaFilter && !eventMatchesAreaCallout(ev, areaFilter)) return;
         if (tickMin != null && Number(ev.tick) < tickMin) return;
         if (tickMax != null && Number(ev.tick) > tickMax) return;
         if (targetPid) {
@@ -5202,6 +6394,7 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
     const weaponKills = {};
     const killedByWeapons = {};
     const perDemoHighlights = [];
+    const demoTrendRecords = [];
     const precomputedMetricsByDemo = [];
     const qualityAlerts = [];
     let demosCount = 0;
@@ -5301,6 +6494,21 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
       (pm.aimAndWeapons.killedByWeapons || []).forEach((w) => { killedByWeapons[w.weapon] = (killedByWeapons[w.weapon] || 0) + w.count; });
 
       const myTeamReport = (insights.teams_tactical_report || []).find((tr) => tr.teamId === pm.teamId) || null;
+      const matchDateRef = scopedById.get(String(arch.siteMatchId))?.date || arch.createdAt || '';
+      demoTrendRecords.push({
+        date: matchDateRef,
+        roundDerivedMetricsReliable: insights.round_derived_metrics_reliable === true,
+        openingKills: pm.openingDuels?.kills ?? null,
+        openingDeaths: pm.openingDuels?.deaths ?? null,
+        untradedDeaths: pm.trades?.untradedDeaths ?? null,
+        deathsTotal: pm.trades?.deathsTotal ?? null,
+        utilityStatus: pm.utilityAudit?.utilityStatus || 'unavailable',
+        utilDamage: pm.agg?.utility_damage ?? null,
+        rounds: num(pm.agg?.rounds_played),
+        enemyBlinds: pm.flashAudit?.enemyBlinds ?? null,
+        teamBlinds: pm.flashAudit?.teamBlinds ?? null,
+        selfBlinds: pm.flashAudit?.selfBlinds ?? null,
+      });
       perDemoHighlights.push({
         folderName: arch.folderName,
         mapName: arch.mapName || insights.map_name,
@@ -5374,6 +6582,7 @@ async function extractDemoTacticalSummaryForPlayer(data, playerId, scopedMatches
       topWeapons,
       nemesisWeapons,
       recentDemoHighlights: perDemoHighlights.slice(-3),
+      ...(demoTrendRecords.length ? { demoTrendRecords } : {}),
     };
   } catch {
     return null;
@@ -5452,6 +6661,377 @@ function sanitizePersonalMatchesInput(rawList) {
 
   out.sort((a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime());
   return out;
+}
+
+function roundTrendValue(val, decimals = 2) {
+  if (val == null || !Number.isFinite(Number(val))) return null;
+  const f = 10 ** decimals;
+  return Math.round(Number(val) * f) / f;
+}
+
+function evaluateTrendMetric({ recent, prior, higherIsBetter = true, flatThreshold = 0, decimals = 2, recentSample = 0, priorSample = 0, minPerWindow = 1, unit = '' }) {
+  const rVal = roundTrendValue(recent, decimals);
+  const pVal = roundTrendValue(prior, decimals);
+  if (rVal == null || pVal == null || recentSample < minPerWindow || priorSample < minPerWindow) {
+    return {
+      status: 'insufficient_data',
+      recent: rVal,
+      prior: pVal,
+      delta: null,
+      trend: null,
+      trend_code: null,
+      unit,
+      recent_sample: recentSample,
+      prior_sample: priorSample,
+    };
+  }
+  const rawDelta = roundTrendValue(rVal - pVal, decimals);
+  const improvedDelta = higherIsBetter ? rawDelta : -rawDelta;
+  let trend = 'ثابت';
+  let trendCode = 'stable';
+  if (Math.abs(rawDelta) >= flatThreshold) {
+    if (improvedDelta > 0) {
+      trend = 'بهبود';
+      trendCode = 'improving';
+    } else {
+      trend = 'افت';
+      trendCode = 'declining';
+    }
+  }
+  return {
+    status: 'available',
+    recent: rVal,
+    prior: pVal,
+    delta: rawDelta,
+    trend,
+    trend_code: trendCode,
+    unit,
+    recent_sample: recentSample,
+    prior_sample: priorSample,
+  };
+}
+
+function computeDemoWindowMetrics(demoList = []) {
+  const sum = {
+    openKills: 0,
+    openDeaths: 0,
+    untraded: 0,
+    deathsTotal: 0,
+    utilDamage: 0,
+    rounds: 0,
+    teamAndSelfBlinds: 0,
+    totalBlinds: 0,
+    reliableCount: 0,
+  };
+  (Array.isArray(demoList) ? demoList : []).forEach((d) => {
+    if (!d) return;
+    if (d.roundDerivedMetricsReliable === true) {
+      sum.reliableCount += 1;
+      if (d.openingKills != null && d.openingDeaths != null) {
+        sum.openKills += num(d.openingKills);
+        sum.openDeaths += num(d.openingDeaths);
+      }
+      if (d.untradedDeaths != null && d.deathsTotal != null) {
+        sum.untraded += num(d.untradedDeaths);
+        sum.deathsTotal += num(d.deathsTotal);
+      }
+    }
+    if (d.utilityStatus !== 'unavailable' && d.utilDamage != null && num(d.rounds) > 0) {
+      sum.utilDamage += num(d.utilDamage);
+      sum.rounds += num(d.rounds);
+    }
+    if (d.enemyBlinds != null || d.teamBlinds != null || d.selfBlinds != null) {
+      const eb = num(d.enemyBlinds);
+      const tb = num(d.teamBlinds);
+      const sb = num(d.selfBlinds);
+      sum.teamAndSelfBlinds += tb + sb;
+      sum.totalBlinds += eb + tb + sb;
+    }
+  });
+  const openTotal = sum.openKills + sum.openDeaths;
+  return {
+    openingWinPct: openTotal > 0 ? (sum.openKills / openTotal) * 100 : null,
+    openTotal,
+    untradedDeathPct: sum.deathsTotal > 0 ? (sum.untraded / sum.deathsTotal) * 100 : null,
+    deathsTotal: sum.deathsTotal,
+    utilDamagePerRound: sum.rounds > 0 ? sum.utilDamage / sum.rounds : null,
+    roundsTotal: sum.rounds,
+    friendlyBlindPct: sum.totalBlinds > 0 ? (sum.teamAndSelfBlinds / sum.totalBlinds) * 100 : null,
+    totalBlinds: sum.totalBlinds,
+    reliableCount: sum.reliableCount,
+  };
+}
+
+function computeCoreWindowMetrics(matchList = []) {
+  let kills = 0;
+  let deaths = 0;
+  let decided = 0;
+  let wins = 0;
+  let adrSum = 0;
+  let adrCount = 0;
+  let hsSum = 0;
+  let hsCount = 0;
+  let udSum = 0;
+  let udCount = 0;
+  let udNonZero = false;
+
+  (Array.isArray(matchList) ? matchList : []).forEach((m) => {
+    if (!m) return;
+    kills += num(m.kills);
+    deaths += num(m.deaths);
+    if (m.won === true || m.won === false) {
+      decided += 1;
+      if (m.won === true) wins += 1;
+    }
+    if (m.adr != null && Number.isFinite(Number(m.adr)) && Number(m.adr) > 0) {
+      adrSum += Number(m.adr);
+      adrCount += 1;
+    }
+    if (m.hsPct != null && Number.isFinite(Number(m.hsPct)) && Number(m.hsPct) >= 0) {
+      hsSum += Math.min(100, Number(m.hsPct));
+      hsCount += 1;
+    }
+    if (m.ud != null && Number.isFinite(Number(m.ud)) && Number(m.ud) >= 0) {
+      udSum += Number(m.ud);
+      udCount += 1;
+      if (Number(m.ud) > 0) udNonZero = true;
+    }
+  });
+
+  return {
+    games: matchList.length,
+    kills,
+    deaths,
+    kd: deaths > 0 ? kills / deaths : null,
+    winRatePct: decided > 0 ? (wins / decided) * 100 : null,
+    decidedGames: decided,
+    adrAvg: adrCount > 0 ? adrSum / adrCount : null,
+    adrCount,
+    hsPctAvg: hsCount > 0 ? hsSum / hsCount : null,
+    hsCount,
+    udPerGame: udCount > 0 && udNonZero ? udSum / udCount : null,
+    udCount: udNonZero ? udCount : 0,
+  };
+}
+
+function computeMultiMatchTrends(matchEntries = [], options = {}) {
+  const sourceLabel = clean(options.sourceLabel || 'group', 24) || 'group';
+  const windowSize = Math.max(3, Math.floor(num(options.windowSize) || 5));
+  const minPerWindow = Math.max(2, Math.floor(num(options.minPerWindow) || 3));
+  const demoRecordsRaw = Array.isArray(options.demoRecords) ? options.demoRecords : [];
+
+  const sorted = (Array.isArray(matchEntries) ? matchEntries : [])
+    .map((m, idx) => ({ m, idx, ts: m?.date ? new Date(m.date).getTime() : NaN }))
+    .sort((a, b) => {
+      const aValid = Number.isFinite(a.ts);
+      const bValid = Number.isFinite(b.ts);
+      if (aValid && bValid && a.ts !== b.ts) return a.ts - b.ts;
+      return a.idx - b.idx;
+    })
+    .map((x) => x.m);
+
+  const totalMatches = sorted.length;
+  let coreStatus = 'insufficient_data';
+  let compareSize = 0;
+  let sampleQuality = 'low';
+  let windowLabel = null;
+  let recentMatches = [];
+  let priorMatches = [];
+
+  if (totalMatches >= windowSize * 2) {
+    compareSize = windowSize;
+    coreStatus = 'available';
+    sampleQuality = 'high';
+    windowLabel = `last_${compareSize}_vs_prior_${compareSize}`;
+    recentMatches = sorted.slice(-compareSize);
+    priorMatches = sorted.slice(-(compareSize * 2), -compareSize);
+  } else if (totalMatches >= minPerWindow * 2) {
+    compareSize = Math.floor(totalMatches / 2);
+    coreStatus = 'limited';
+    sampleQuality = 'moderate';
+    windowLabel = `last_${compareSize}_vs_prior_${compareSize}`;
+    recentMatches = sorted.slice(-compareSize);
+    priorMatches = sorted.slice(-(compareSize * 2), -compareSize);
+  }
+
+  let metrics = null;
+  const improvingMetrics = [];
+  const decliningMetrics = [];
+  let overallMomentum = null;
+
+  if (compareSize > 0) {
+    const rw = computeCoreWindowMetrics(recentMatches);
+    const pw = computeCoreWindowMetrics(priorMatches);
+    metrics = {
+      kd: evaluateTrendMetric({
+        recent: rw.kd,
+        prior: pw.kd,
+        higherIsBetter: true,
+        flatThreshold: 0.08,
+        decimals: 2,
+        recentSample: rw.deaths,
+        priorSample: pw.deaths,
+        minPerWindow: 5,
+        unit: 'ratio',
+      }),
+      adr: evaluateTrendMetric({
+        recent: rw.adrAvg,
+        prior: pw.adrAvg,
+        higherIsBetter: true,
+        flatThreshold: 4.0,
+        decimals: 1,
+        recentSample: rw.adrCount,
+        priorSample: pw.adrCount,
+        minPerWindow: minPerWindow,
+        unit: 'per_round',
+      }),
+      hs_pct: evaluateTrendMetric({
+        recent: rw.hsPctAvg,
+        prior: pw.hsPctAvg,
+        higherIsBetter: true,
+        flatThreshold: 3.0,
+        decimals: 1,
+        recentSample: rw.hsCount,
+        priorSample: pw.hsCount,
+        minPerWindow: minPerWindow,
+        unit: 'percent',
+      }),
+      win_rate_pct: evaluateTrendMetric({
+        recent: rw.winRatePct,
+        prior: pw.winRatePct,
+        higherIsBetter: true,
+        flatThreshold: 10.0,
+        decimals: 1,
+        recentSample: rw.decidedGames,
+        priorSample: pw.decidedGames,
+        minPerWindow: minPerWindow,
+        unit: 'percent',
+      }),
+      utility_damage_per_game: evaluateTrendMetric({
+        recent: rw.udPerGame,
+        prior: pw.udPerGame,
+        higherIsBetter: true,
+        flatThreshold: 12.0,
+        decimals: 1,
+        recentSample: rw.udCount,
+        priorSample: pw.udCount,
+        minPerWindow: minPerWindow,
+        unit: 'per_game',
+      }),
+    };
+
+    Object.entries(metrics).forEach(([key, entry]) => {
+      if (entry.status !== 'available') return;
+      if (entry.trend_code === 'improving') improvingMetrics.push(key);
+      else if (entry.trend_code === 'declining') decliningMetrics.push(key);
+    });
+
+    const validCoreEntries = Object.values(metrics).filter((e) => e.status === 'available');
+    if (validCoreEntries.length >= 2) {
+      const score = improvingMetrics.length - decliningMetrics.length;
+      if (score >= 1) overallMomentum = 'بهبود';
+      else if (score <= -1) overallMomentum = 'افت';
+      else overallMomentum = 'ثابت';
+    }
+  }
+
+  // Optional demo-backed tactical trends (never mixed with non-demo rows)
+  let demoTrends = null;
+  if (demoRecordsRaw.length >= 4) {
+    const demoSorted = demoRecordsRaw
+      .map((d, idx) => ({ d, idx, ts: d?.date ? new Date(d.date).getTime() : NaN }))
+      .sort((a, b) => {
+        const aValid = Number.isFinite(a.ts);
+        const bValid = Number.isFinite(b.ts);
+        if (aValid && bValid && a.ts !== b.ts) return a.ts - b.ts;
+        return a.idx - b.idx;
+      })
+      .map((x) => x.d);
+    const dSize = Math.min(windowSize, Math.floor(demoSorted.length / 2));
+    const recentDemos = demoSorted.slice(-dSize);
+    const priorDemos = demoSorted.slice(-(dSize * 2), -dSize);
+    const rd = computeDemoWindowMetrics(recentDemos);
+    const pd = computeDemoWindowMetrics(priorDemos);
+    const dMetrics = {
+      opening_duel_win_pct: evaluateTrendMetric({
+        recent: rd.openingWinPct,
+        prior: pd.openingWinPct,
+        higherIsBetter: true,
+        flatThreshold: 5.0,
+        decimals: 1,
+        recentSample: rd.openTotal,
+        priorSample: pd.openTotal,
+        minPerWindow: 4,
+        unit: 'percent',
+      }),
+      untraded_death_pct: evaluateTrendMetric({
+        recent: rd.untradedDeathPct,
+        prior: pd.untradedDeathPct,
+        higherIsBetter: false,
+        flatThreshold: 5.0,
+        decimals: 1,
+        recentSample: rd.deathsTotal,
+        priorSample: pd.deathsTotal,
+        minPerWindow: 6,
+        unit: 'percent',
+      }),
+      utility_damage_per_round: evaluateTrendMetric({
+        recent: rd.utilDamagePerRound,
+        prior: pd.utilDamagePerRound,
+        higherIsBetter: true,
+        flatThreshold: 1.5,
+        decimals: 1,
+        recentSample: rd.roundsTotal,
+        priorSample: pd.roundsTotal,
+        minPerWindow: 15,
+        unit: 'damage_per_round',
+      }),
+      friendly_blind_pct: evaluateTrendMetric({
+        recent: rd.friendlyBlindPct,
+        prior: pd.friendlyBlindPct,
+        higherIsBetter: false,
+        flatThreshold: 6.0,
+        decimals: 1,
+        recentSample: rd.totalBlinds,
+        priorSample: pd.totalBlinds,
+        minPerWindow: 4,
+        unit: 'percent',
+      }),
+    };
+    const hasAnyDemoMetric = Object.values(dMetrics).some((e) => e.status === 'available');
+    Object.entries(dMetrics).forEach(([key, entry]) => {
+      if (entry.status !== 'available') return;
+      if (entry.trend_code === 'improving') improvingMetrics.push(key);
+      else if (entry.trend_code === 'declining') decliningMetrics.push(key);
+    });
+    demoTrends = {
+      status: hasAnyDemoMetric ? (dSize >= 3 ? 'available' : 'limited') : 'insufficient_data',
+      window_label: `last_${dSize}_vs_prior_${dSize}_demos`,
+      demos_compared: dSize * 2,
+      metrics: dMetrics,
+    };
+  }
+
+  return {
+    source: sourceLabel,
+    status: coreStatus,
+    sample_quality: sampleQuality,
+    total_matches: totalMatches,
+    window_label: windowLabel,
+    recent_window_games: compareSize,
+    prior_window_games: compareSize,
+    ...(coreStatus === 'insufficient_data'
+      ? {
+          reason_fa: `برای محاسبهٔ روند معتبر حداقل ${minPerWindow * 2} مسابقه لازم است (فعلاً ${totalMatches} مسابقه ثبت شده).`,
+        }
+      : {}),
+    overall_momentum: overallMomentum,
+    improving_metrics: improvingMetrics,
+    declining_metrics: decliningMetrics,
+    metrics,
+    has_demo_trends: Boolean(demoTrends && demoTrends.status !== 'insufficient_data'),
+    ...(demoTrends ? { demo_trends: demoTrends } : {}),
+  };
 }
 
 function buildPersonalDemoArchivesList(personalMatches = []) {
@@ -5597,6 +7177,19 @@ function computePersonalTacticalProfile(player, personalMatches = [], mapFilterN
       }))
       .sort((a, b) => b.avgScore - a.avgScore || b.games - a.games),
     recentGames: recentGames.slice(-8),
+    trends: computeMultiMatchTrends(
+      recentGames.map((g) => ({
+        date: g.date,
+        won: g.result === 'W' ? true : (g.result === 'L' ? false : null),
+        kills: g.kills,
+        deaths: g.deaths,
+        hsPct: g.hsPct,
+        adr: g.adr,
+        ef: g.ef,
+        ud: g.ud,
+      })),
+      { sourceLabel: 'personal', windowSize: 5, minPerWindow: 3 },
+    ),
   };
 }
 
@@ -5659,6 +7252,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
   const weaponKills = {};
   const killedByWeapons = {};
   const perDemoHighlights = [];
+  const demoTrendRecords = [];
   const precomputedMetricsByDemo = [];
   const qualityAlerts = [];
   let demosCount = 0;
@@ -5765,6 +7359,20 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
     (pm.aimAndWeapons.killedByWeapons || []).forEach((w) => { killedByWeapons[w.weapon] = (killedByWeapons[w.weapon] || 0) + w.count; });
 
     const myTeamReport = (insights.teams_tactical_report || []).find((tr) => tr.teamId === pm.teamId) || null;
+    demoTrendRecords.push({
+      date: pmMatch.date || arch.createdAt || '',
+      roundDerivedMetricsReliable: insights.round_derived_metrics_reliable === true,
+      openingKills: pm.openingDuels?.kills ?? null,
+      openingDeaths: pm.openingDuels?.deaths ?? null,
+      untradedDeaths: pm.trades?.untradedDeaths ?? null,
+      deathsTotal: pm.trades?.deathsTotal ?? null,
+      utilityStatus: pm.utilityAudit?.utilityStatus || 'unavailable',
+      utilDamage: pm.agg?.utility_damage ?? null,
+      rounds: num(pm.agg?.rounds_played),
+      enemyBlinds: pm.flashAudit?.enemyBlinds ?? null,
+      teamBlinds: pm.flashAudit?.teamBlinds ?? null,
+      selfBlinds: pm.flashAudit?.selfBlinds ?? null,
+    });
     perDemoHighlights.push({
       folderName: arch.folderName || pmMatch.mapName,
       mapName: pmMatch.mapName || insights.map_name,
@@ -5840,6 +7448,7 @@ async function extractPersonalDemoTacticalSummary(player, personalMatches = [], 
     topWeapons,
     nemesisWeapons,
     recentDemoHighlights: perDemoHighlights.slice(-3),
+    ...(demoTrendRecords.length ? { demoTrendRecords } : {}),
   };
 }
 
@@ -9144,6 +10753,29 @@ function computePlayerTacticalProfile(data, playerId, categoryId = '', mapId = '
     lobbyAverages,
     mapBreakdown,
     recentGames: recentGames.slice(-5),
+    trends: computeMultiMatchTrends(
+      recentGames.map((g) => ({
+        date: g.date,
+        won: g.won,
+        kills: g.kills,
+        deaths: g.deaths,
+        hsPct: g.hsPct,
+        adr: g.adr,
+        ef: g.ef,
+        ud: g.ud,
+      })),
+      { sourceLabel: 'group', windowSize: 5, minPerWindow: 3 },
+    ),
+    _allGamesForTrends: recentGames.map((g) => ({
+      date: g.date,
+      won: g.won,
+      kills: g.kills,
+      deaths: g.deaths,
+      hsPct: g.hsPct,
+      adr: g.adr,
+      ef: g.ef,
+      ud: g.ud,
+    })),
   };
 }
 
@@ -9755,6 +11387,50 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         throw createError('برای تحلیل در این منبع و فیلتر، حداقل یک مسابقه لازم است.', 400);
       }
 
+      const groupDemoClean = groupDemoSummary ? { ...groupDemoSummary } : null;
+      const groupDemoTrendRecords = groupDemoClean?.demoTrendRecords || [];
+      if (groupDemoClean) delete groupDemoClean.demoTrendRecords;
+
+      const personalDemoClean = personalDemoSummary ? { ...personalDemoSummary } : null;
+      const personalDemoTrendRecords = personalDemoClean?.demoTrendRecords || [];
+      if (personalDemoClean) delete personalDemoClean.demoTrendRecords;
+
+      const groupTrendsFinal = groupProfile
+        ? (groupDemoTrendRecords.length
+            ? computeMultiMatchTrends(groupProfile._allGamesForTrends || groupProfile.recentGames || [], {
+                sourceLabel: 'group',
+                windowSize: 5,
+                minPerWindow: 3,
+                demoRecords: groupDemoTrendRecords,
+              })
+            : groupProfile.trends)
+        : null;
+
+      const personalTrendsFinal = personalProfile
+        ? (personalDemoTrendRecords.length
+            ? computeMultiMatchTrends(
+                personalMatchesAll
+                  .filter((m) => !normMatchToken(mapFilterName) || normMatchToken(m.mapName) === normMatchToken(mapFilterName))
+                  .map((m) => ({
+                    date: m.date,
+                    won: m.result === 'W' ? true : (m.result === 'L' ? false : null),
+                    kills: num(m.stats?.kills),
+                    deaths: num(m.stats?.deaths),
+                    hsPct: num(m.stats?.hs),
+                    adr: num(m.stats?.adr),
+                    ef: num(m.stats?.ef),
+                    ud: num(m.stats?.ud),
+                  })),
+                {
+                  sourceLabel: 'personal',
+                  windowSize: 5,
+                  minPerWindow: 3,
+                  demoRecords: personalDemoTrendRecords,
+                },
+              )
+            : personalProfile.trends)
+        : null;
+
       const compactProfile = {
         dataSource,
         player: {
@@ -9767,18 +11443,20 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
             scopeLabel: groupProfile.scopeLabel,
             statsSummary: groupProfile.statsSummary,
             lobbyAverages: groupProfile.lobbyAverages,
+            trends: groupTrendsFinal,
             mapBreakdown: (groupProfile.mapBreakdown || []).slice(0, 7),
             recentGames: (groupProfile.recentGames || []).slice(-6),
             teammatesContext,
-            ...(groupDemoSummary ? { demoTacticalSummary: groupDemoSummary } : {}),
+            ...(groupDemoClean ? { demoTacticalSummary: groupDemoClean } : {}),
           },
         } : {}),
         ...(personalProfile ? {
           personalSteamProfile: {
             ...personalProfile,
+            trends: personalTrendsFinal,
             mapBreakdown: (personalProfile.mapBreakdown || []).slice(0, 7),
             recentGames: (personalProfile.recentGames || []).slice(-6),
-            ...(personalDemoSummary ? { demoTacticalSummary: personalDemoSummary } : {}),
+            ...(personalDemoClean ? { demoTacticalSummary: personalDemoClean } : {}),
           },
         } : {}),
       };
@@ -9798,7 +11476,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         '2. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0).',
         '3. Whenever `precomputedMetricsByDemo` is present, proactively inspect those stored metrics even if the player did not ask about a named statistic. Use only `eligible_for_coaching: true`, include the sample/denominator and limitation, and treat `limited` or low-confidence results as tentative. Keep each demo separate; do not merge its metrics into another match. Use round-dependent data only for a demo whose `roundDerivedMetricsReliable` is true.',
         '4. When demoTacticalSummary is present, choose only the strongest evidence relevant to the profile: opening duel efficiency, trading, flash discipline, utility, hitgroups, phases, or weapon matchups. Do not mechanically enumerate every category; any round-dependent figure requires valid round quality, and utility throw counts require validated unique throws.',
-        '5. The source may contain unverified grenade trajectory row counts labelled as throws. Treat `summary.event_counts.grenade_throws` as unavailable unless unique projectile identity and one-throw grouping have been validated; trajectory samples are not throw counts.',
+        '5. Use `summary.event_counts.grenade_throws` and `utility_summary` ONLY when `coverage.grenade_throws.status` is `available` or `complete` (validating unique projectile deduplication); otherwise treat raw throw counts as unavailable unless unique projectile identity has been verified.',
         '6. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
         '7. Give actionable, concrete CS2 coaching solutions tied to the chosen evidence. Avoid unsupported benchmarks or exact position claims; give a specific practice action when the data supports one.',
       ].join('\n');
@@ -10450,6 +12128,19 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
         name: clean(authPlayer.name, 60),
         username: authPlayer.username || '',
         career: myCareer,
+        trends: computeMultiMatchTrends(
+          myMatches.map((x) => ({
+            date: x.dateISO,
+            won: x.won,
+            kills: x.k,
+            deaths: x.d,
+            hsPct: x.hs,
+            adr: x.adr,
+            ef: x.ef,
+            ud: x.ud,
+          })),
+          { sourceLabel: 'group', windowSize: 5, minPerWindow: 3 },
+        ),
         mapBreakdown: Array.from(myMapAgg.values()).map((x) => ({
           map: x.map,
           games: x.games,
@@ -10485,6 +12176,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
         hasPersonalDriveToken: Boolean(personalOpt?.hasPersonalDriveToken),
         totalPersonalMatches: scopedPersonalMatches.length,
         statsSummary: personalProfile?.statsSummary || null,
+        trends: personalProfile?.trends || null,
         modeBreakdown: personalProfile?.modeBreakdown || [],
         mapBreakdown: personalProfile?.mapBreakdown || [],
         matches: includedPersonalMatches,
@@ -10688,8 +12380,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، شاخص‌های اصلی و `precomputed_coaching_metrics` موجود را خودکار بررسی کنید؛ منتظر نمانید کاربر نام شاخص را بپرسد. از میان شاخص‌های `eligible_for_coaching: true` فقط موارد مرتبط را انتخاب کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
       '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمارهای اصلی و مشتق‌شده را در یک مسابقه با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
       '- شاخص‌های وابسته به راند، از جمله CT/T، KAST محاسبه‌شده از رویدادها، اپنینگ و دث بدون ترید، فقط وقتی مجازند که `round_derived_metrics_reliable: true` باشد یا کیفیت راندهای مربوطه صریحاً `valid` باشد. در غیر این صورت از نسخهٔ ذخیره‌شدهٔ آن شاخص هم استفاده نکنید و به شاخص‌های کلیِ واجد شرایط محدود بمانید.',
-      '- تعداد ردیف‌های `utility_paths` یا نقاط مسیر را تعداد پرتاب نارنجک تلقی نکنید. شمارش نوع نارنجک را فقط وقتی به کار ببرید که پوشش و شناسه‌های پرتاب یکتا بودن هر پرتاب را تأیید کنند.',
-      '- فیلد `summary.event_counts.grenade_throws` را تا وقتی یکتایی هر پرتاب و روش گروه‌بندی آن تأیید نشده، دادهٔ نامعتبر/نامشخص تلقی کنید و از آن برای تحلیل یا توصیه استفاده نکنید.',
+      '- تعداد ردیف‌های `utility_paths` یا نقاط مسیر را تعداد پرتاب نارنجک تلقی نکنید. فیلد `summary.event_counts.grenade_throws` و بخش `utility_summary` فقط وقتی `coverage.grenade_throws.status` برابر `available` یا `complete` است یکتاسازی و معتبرند؛ در نبود این پوشش معتبر، آن را نامشخص تلقی کنید.',
       '- هیچ شاخص، benchmark حرفه‌ای، علت باخت، پوزیشن، POV، ارتباط صوتی یا نیت بازیکن را از خود نسازید. benchmark را فقط با مرجع موجود در context مقایسه کنید؛ در غیر این صورت، مقایسه را به بازی‌های قبلی همین بازیکن محدود کنید یا اصلاً benchmark ندهید.',
       '- اگر بازیکن برنامهٔ تمرینی خواست، حداکثر ۱ تا ۳ تمرین مشخص با موقعیت اجرا، رفتار مورد تمرین و معیار سنجش پیشنهاد بدهید؛ توصیه‌هایی مثل «بهتر بازی کن» یا هدف عددی بی‌پشتوانه ندهید. اگر فقط یک اقدام بیشترین اثر را دارد، همان را برجسته کنید.',
       '',
@@ -10739,7 +12430,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
             type: 'function',
             name: 'read_match_overview',
             description:
-              'Primary match summary & coaching source (*.overview.json paired with *.deep.json, or legacy *.match.json). Use section="coaching" FIRST for CT/T team splits (via per-round side_by_team), quality/coverage status, opening duels, trade deaths, flash audit, utility usage, and notable rounds. Use "overview", "round", "player", or "events" as needed.',
+              'Primary match summary & coaching source (*.overview.json paired with *.deep.json, or legacy *.match.json). Use section="coaching" FIRST for CT/T team splits, quality/coverage status, opening duels, trade deaths, flash audit, utility usage, and notable rounds. Use "turning_points" for decisive swings & key economy rounds, "rounds" with targeted filters (economyTag, clutchOnly, turningPointsOnly, side, areaCallout), "overview", "round", "player", or "events" as needed.',
             parameters: {
               type: 'object',
               properties: {
@@ -10749,24 +12440,49 @@ app.post('/api/ai/chat', async (req, res, next) => {
                 },
                 section: {
                   type: 'string',
-                  enum: ['coaching', 'overview', 'round', 'player', 'events'],
-                  description: 'Which section to inspect. Prefer "coaching" for tactical & personal/team coaching.',
+                  enum: ['coaching', 'overview', 'rounds', 'turning_points', 'round', 'player', 'events'],
+                  description: 'Which section to inspect. Prefer "coaching" for tactical coaching, "turning_points" for key swings, and "rounds" for filtered eco/force/clutch/area lookups.',
                 },
                 roundNumber: {
                   type: 'integer',
-                  description: 'Required when section is round; optional filter when section is events.',
+                  description: 'Required when section is round; optional filter when section is rounds or events.',
                 },
                 playerQuery: {
                   type: 'string',
-                  description: 'Player site ID, SteamID, or name to focus coaching/player/events on one player.',
+                  description: 'Player site ID, SteamID, or name to focus coaching/player/rounds/events on one player.',
                 },
                 eventType: {
                   type: 'string',
                   description: 'Optional filter for section=events: kill, damage, shot, blind, bomb, purchase, grenade_throw, smoke, fire.',
                 },
+                economyTag: {
+                  type: 'string',
+                  description: 'Optional economy filter for rounds/turning_points/events: pistol, eco, force, half_buy, full_buy, eco_win, anti_eco_loss, bonus_round, force_win, pistol_round.',
+                },
+                clutchOnly: {
+                  type: 'boolean',
+                  description: 'Optional filter for rounds/events to return only clutch rounds.',
+                },
+                turningPointsOnly: {
+                  type: 'boolean',
+                  description: 'Optional filter for rounds/events to return only flagged turning-point rounds.',
+                },
+                side: {
+                  type: 'string',
+                  enum: ['CT', 'T'],
+                  description: 'Optional side filter (CT or T) for rounds, turning_points, or events.',
+                },
+                areaCallout: {
+                  type: 'string',
+                  description: 'Optional map area callout filter (e.g., Mid, A Site, Palace) for rounds, turning_points, or events.',
+                },
+                cursor: {
+                  type: 'integer',
+                  description: 'Pagination offset for rounds, turning_points, or events (default 0).',
+                },
                 limit: {
                   type: 'integer',
-                  description: 'Max timeline events to return when section is events (default 50, max 100).',
+                  description: 'Max records to return (default 25/max 50 for rounds & turning_points; default 50/max 100 for events).',
                 },
               },
               required: ['folderName', 'section'],
@@ -10878,7 +12594,11 @@ app.post('/api/ai/chat', async (req, res, next) => {
           }
           const primaryDoc = await downloadPersonalDriveJsonFile(personalDriveToken, archive.matchFileId, reqPersonalJsonCache);
           const isOv = primaryDoc?.contract === 'cs2-ai-overview';
-          const needDeep = isOv && archive.rawFileId && ['coaching', 'team', 'round', 'player', 'events'].includes(String(args.section || 'overview').toLowerCase());
+          const secName = String(args.section || 'overview').toLowerCase();
+          const needDeep = isOv && archive.rawFileId && (
+            ['coaching', 'team', 'round', 'player', 'events'].includes(secName) ||
+            (secName === 'rounds' && Boolean(args.areaCallout || args.clutchOnly || args.side))
+          );
           const [secondaryDoc, reportDoc] = await Promise.all([
             needDeep ? downloadPersonalDriveJsonFile(personalDriveToken, archive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
             archive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
@@ -10900,7 +12620,11 @@ app.post('/api/ai/chat', async (req, res, next) => {
         const token = await getServiceAccessToken();
         const primaryDoc = await downloadDriveJsonFile(token, archive.matchFileId);
         const isOv = primaryDoc?.contract === 'cs2-ai-overview';
-        const needDeep = isOv && archive.rawFileId && ['coaching', 'team', 'round', 'player', 'events'].includes(String(args.section || 'overview').toLowerCase());
+        const secName = String(args.section || 'overview').toLowerCase();
+        const needDeep = isOv && archive.rawFileId && (
+          ['coaching', 'team', 'round', 'player', 'events'].includes(secName) ||
+          (secName === 'rounds' && Boolean(args.areaCallout || args.clutchOnly || args.side))
+        );
         const [secondaryDoc, reportDoc] = await Promise.all([
           needDeep ? downloadDriveJsonFile(token, archive.rawFileId).catch(() => null) : Promise.resolve(null),
           archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
