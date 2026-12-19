@@ -3213,13 +3213,14 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
     'Inspector CTAs + bindRadarInteractions onAskCoach verified'
   );
 
-  // 18C: Index.html wiring & server.js sanitization + context propagation
+  // 18C: Index.html wiring & ai-context.js/server.js sanitization + context propagation
   const indexHtml313 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
   const serverJs313 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  const radarFnSlice = serverJs313.slice(
-    serverJs313.indexOf('const ALLOWED_RADAR_FOCUS_LAYERS'),
-    serverJs313.indexOf("app.get('/api/steam/resolve'")
-  );
+  const aiContext313 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
+  const radarFnSlice = aiContext313.slice(
+    aiContext313.indexOf('export const ALLOWED_RADAR_FOCUS_LAYERS'),
+    aiContext313.indexOf('export function normalizeResponseStyle(')
+  ).replace(/\bexport\s+/g, '');
   const srvSandbox = { clean: (v, n) => String(v ?? '').trim().slice(0, n) };
   vm.runInNewContext(`${radarFnSlice}\nthis.sanitizeRadarFocusInput = sanitizeRadarFocusInput; this.buildRadarFocusPromptInstruction = buildRadarFocusPromptInstruction;`, srvSandbox);
 
@@ -3255,7 +3256,7 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
     faInst.includes('areaCallout="Ramp"') &&
     faInst.includes('طبقه=lower') &&
     enZeroInst.includes('0 events are currently recorded in "Mid"') &&
-    serverJs313.includes('radarFocus: cleanRadarFocus') &&
+    aiContext313.includes('radarFocus: cleanRadarFocus') &&
     serverJs313.includes('sanitizeRadarFocusInput(req.body?.radarFocus)'),
     'Index.html & server.js cleanly wire, sanitize, scope-bind & prompt-inject radarFocus across single & multi modes',
     `cleanSan=${JSON.stringify(cleanSan)}, badSan=${badSan}`,
@@ -3266,10 +3267,12 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
 console.log('\n19) Action 3.2.1 — computeRankBenchmarkComparison() Deterministic Rank Benchmark Engine');
 {
   const serverJs321 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const aiContext321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
   const rankBenchCfg321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
-  const calibStart = serverJs321.indexOf('const ALLOWED_CALIB_RANK_SYSTEMS');
-  const calibEnd = serverJs321.indexOf('const ALLOWED_RADAR_FOCUS_LAYERS');
-  const benchSlice = `${rankBenchCfg321}\n${serverJs321.slice(calibStart, calibEnd)}`;
+  const rankEngine321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'rank-engine.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const benchSlice = `${rankBenchCfg321}\n${rankEngine321}`;
   const benchSandbox = {
     clean: (v, n) => String(v ?? '').trim().slice(0, n),
     num: (v) => {
@@ -3447,9 +3450,9 @@ console.log('\n19) Action 3.2.1 — computeRankBenchmarkComparison() Determinist
   assert(
     serverJs321.includes("app.post('/api/player/rank-benchmark', handleRankBenchmarkRequest)") &&
     serverJs321.includes("app.post('/api/personal/rank-benchmark', handleRankBenchmarkRequest)") &&
-    serverJs321.includes('benchmarkDemoStats:') &&
+    aiContext321.includes('benchmarkDemoStats:') &&
     serverJs321.includes('personalRankBenchmark') &&
-    serverJs321.includes('rankBenchmark: computeRankBenchmarkComparison('),
+    aiContext321.includes('rankBenchmark: computeRankBenchmarkComparison('),
     'server.js exposes authenticated /api/player/rank-benchmark & /api/personal/rank-benchmark and wires rankBenchmark into personal AI analysis & chat',
     'Server route & AI context wiring verified',
     'Routes, demo accumulators & AI context wired cleanly'
@@ -3645,6 +3648,7 @@ console.log('\n20) Action 3.2.2 — Personal Map Analyzer & Premier/FACEIT Pick-
   // 20D: Full client + server + SW wiring check for Action 3.2.2
   const indexHtml322 = fs.readFileSync(path.join(ROOT_DIR, 'Index.html'), 'utf8');
   const serverJs322 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const aiContext322 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
   const swJs322 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
 
   assert(
@@ -3655,7 +3659,7 @@ console.log('\n20) Action 3.2.2 — Personal Map Analyzer & Premier/FACEIT Pick-
     indexHtml322.includes('loadAllPersonalMapSideSplits(') &&
     serverJs322.includes("app.post('/api/personal/map-advice', handlePersonalMapAdviceRequest)") &&
     serverJs322.includes("app.post('/api/player/map-advice', handlePersonalMapAdviceRequest)") &&
-    serverJs322.includes('mapPickBanAdvice') &&
+    aiContext322.includes('mapPickBanAdvice') &&
     swJs322.includes("'/personal-map-advice.js'"),
     'Index.html, server.js, and public/sw.js wire Personal Map Analyzer UI, authenticated endpoints, AI context, and offline precache',
     'Client, server & SW wiring verified for Action 3.2.2',
@@ -3674,8 +3678,6 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
   const swJs323 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
 
   // 21A: Load real i18n + server benchmark engine + client rank benchmark renderer in VM
-  const calibStart = serverJs323.indexOf('const ALLOWED_CALIB_RANK_SYSTEMS');
-  const calibEnd = serverJs323.indexOf('const ALLOWED_RADAR_FOCUS_LAYERS');
   const srvBenchSandbox = {
     clean: (v, n) => String(v ?? '').trim().slice(0, n),
     num: (v) => {
@@ -3685,9 +3687,12 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
     normalizeServerLocale: (l) => (String(l || '').toLowerCase().startsWith('en') ? 'en' : 'fa'),
   };
   const rankBenchCfg323 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
+  const rankEngine323 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'rank-engine.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
   vm.runInNewContext(
     `${rankBenchCfg323}
-    ${serverJs323.slice(calibStart, calibEnd)}
+    ${rankEngine323}
     this.computeRankBenchmarkComparison = computeRankBenchmarkComparison;`,
     srvBenchSandbox
   );
@@ -3821,7 +3826,7 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
   );
   const authReqSlice = serverJs323.slice(
     serverJs323.indexOf('async function handleRankBenchmarkRequest('),
-    serverJs323.indexOf('function isLocalHttpUrl(')
+    serverJs323.indexOf("app.post('/api/player/rank-benchmark'")
   );
 
   assert(
@@ -3870,13 +3875,18 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   const sheetsStoreLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store.js'), 'utf8').split('\n');
   const extractSheetsStore331 = (startPrefix, endPrefix) => extractBlock331(sheetsStoreLines331, 'sheets-store.js', startPrefix, endPrefix);
   const rankBenchCfg331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
+  const rankEngine331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'rank-engine.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const aiContextLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8').split('\n');
   const chunk331 = [
     rankBenchCfg331,
     extractSheetsStore331('export function clean(', 'export function scoreForMatchServer('),
     extractBlock331(pipeLines331, 'demo-pipeline.js', 'export function normalizeDemoMapName(', 'export function buildMatchPreviewFromExtraction('),
     extractBlock331(insLines331, 'demo-insights.js', 'export function buildDossierPlayerLookup(', 'export async function extractDemoTacticalSummaryForPlayer('),
     extractBlock331(insLines331, 'demo-insights.js', 'export function resolvePersonalMetricsFromInsights(', 'export async function extractPersonalDemoTacticalSummary('),
-    extractBlock331(srvLines331, 'server.js', 'const ALLOWED_CALIB_RANK_SYSTEMS', 'const ALLOWED_RADAR_FOCUS_LAYERS'),
+    rankEngine331,
+    extractBlock331(aiContextLines331, 'ai-context.js', 'export function sanitizePlayerCalibrationContext(', 'export const ALLOWED_RADAR_FOCUS_LAYERS'),
     extractBlock331(insLines331, 'demo-insights.js', 'export function buildInstantDemoCoachReport(', null),
   ].join('\n');
 
@@ -4102,20 +4112,31 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     'function createRadarHotspotsAccumulator()',
     'async function extractPersonalDemoTacticalSummary('
   );
-  const rankBenchChunk = extractFnBlock332(
-    serverJs332,
-    'const ALLOWED_CALIB_RANK_SYSTEMS =',
-    'function sanitizeRadarFocusInput('
-  );
+  const rankEngine332 = fs
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'rank-engine.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const aiContext332 = fs
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const rankBenchChunk = [
+    rankEngine332,
+    extractFnBlock332(
+      aiContext332,
+      'function sanitizePlayerCalibrationContext(',
+      'const ALLOWED_RADAR_FOCUS_LAYERS'
+    ),
+  ].join('\n\n');
   const chatPolicyChunk = extractFnBlock332(
-    serverJs332,
+    aiContext332,
     'function buildAdaptiveChatPolicyInstructions(',
-    'app.post(\'/api/ai/player-analysis\''
+    'function sanitizePersonalMatchesInput('
   );
   const chatContextChunk = extractFnBlock332(
-    serverJs332,
+    aiContext332,
     'function extractScopedMatchDemoExtras(',
-    'function extractInteractionText('
+    ''
   );
 
   const rankBenchCfg332 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
@@ -4438,7 +4459,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   );
   const playerAnalysisSlice332 = serverJs332.slice(
     serverJs332.indexOf("app.post('/api/ai/player-analysis'"),
-    serverJs332.indexOf('function extractScopedMatchDemoExtras(')
+    serverJs332.indexOf("app.post('/api/ai/chat'")
   );
   const chatStartIdx332 = serverJs332.indexOf("app.post('/api/ai/chat'");
   const chatRouteSlice332 = serverJs332.slice(
