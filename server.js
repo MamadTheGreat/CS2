@@ -48,6 +48,7 @@ const SHEET_TABS = {
   medals: 'Medals',
   playerAccounts: 'PlayerAccounts',
   personalSummaries: 'PersonalSummaries',
+  playerGoals: 'PlayerGoals',
   demoArchives: 'DemoArchives',
 };
 
@@ -78,6 +79,7 @@ const SHEET_HEADERS = {
   Medals: ['id', 'medalKey', 'scope', 'playerId', 'refId', 'refLabel', 'refDate', 'awardedAt', 'valueLabel'],
   PlayerAccounts: ['playerId', 'username', 'passwordHash', 'updatedAt', 'mustChangePassword'],
   PersonalSummaries: ['playerId', 'enabled', 'summaryJson', 'updatedAt'],
+  PlayerGoals: ['playerId', 'goalJson', 'updatedAt'],
   DemoArchives: [
     'id',
     'folderName',
@@ -652,7 +654,325 @@ function sanitizePersonalSummaryPayload(raw) {
   };
 }
 
-function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummaries = []) {
+const GOAL_METRICS_CATALOG = {
+  adr: { label: 'میانگین آسیب هر راند (ADR)', unit: '', direction: 'higher', tol: 6 },
+  kd: { label: 'نسبت K/D', unit: '', direction: 'higher', tol: 0.12 },
+  hs_pct: { label: 'درصد هدشات (HS%)', unit: '%', direction: 'higher', tol: 5 },
+  opening_win_pct: { label: 'درصد برد اپنینگ', unit: '%', direction: 'higher', tol: 6 },
+  untraded_death_pct: { label: 'درصد مرگ بدون ترید', unit: '%', direction: 'lower', tol: 5 },
+  early_death_pct: { label: 'مرگ زودهنگام زیر ۲۰ ثانیه (%)', unit: '%', direction: 'lower', tol: 5 },
+  utility_damage_per_round: { label: 'دمیج یوتیلیتی هر راند', unit: '', direction: 'higher', tol: 1.5 },
+  friendly_blind_pct: { label: 'درصد فلش روی هم‌تیمی', unit: '%', direction: 'lower', tol: 5 },
+  unused_utility_per_death: { label: 'نارنجکِ مانده هنگام مرگ', unit: '', direction: 'lower', tol: 0.25 },
+  clutch_win_pct: { label: 'درصد برد کلاچ', unit: '%', direction: 'higher', tol: 8 },
+  ef_per_game: { label: 'انمی فلش در بازی (EF)', unit: '', direction: 'higher', tol: 1 },
+  custom: { label: 'هدف سفارشی', unit: '', direction: 'higher', tol: 0 },
+};
+
+function formatGoalValueForReason(val, unit = '') {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
+  const rounded = Math.round(Number(val) * 100) / 100;
+  const txt = Number.isInteger(rounded) ? String(rounded) : String(Number(rounded.toFixed(2)));
+  return unit ? `${txt}${unit}` : txt;
+}
+
+function sanitizeGoalNumber(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  const clamped = Math.max(-10000, Math.min(100000, n));
+  return Math.round(clamped * 100) / 100;
+}
+
+function sanitizeNextMatchGoalPayload(raw, playerId = '') {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = clean(raw.text || raw.title || '', 180);
+  if (!text) return null;
+  const rawMetric = String(raw.metricKey || raw.metric || 'custom').trim().toLowerCase();
+  const metricKey = Object.prototype.hasOwnProperty.call(GOAL_METRICS_CATALOG, rawMetric) ? rawMetric : 'custom';
+  const meta = GOAL_METRICS_CATALOG[metricKey];
+  const source = ['group', 'personal', 'both'].includes(String(raw.source || '').trim())
+    ? String(raw.source).trim()
+    : 'group';
+  const now = new Date().toISOString();
+  const createdAt = clean(raw.createdAt, 40) || now;
+  const updatedAt = clean(raw.updatedAt, 40) || now;
+  const dateMatch = String(raw.date || createdAt).match(/^\d{4}-\d{2}-\d{2}/);
+  const date = dateMatch ? dateMatch[0] : now.slice(0, 10);
+
+  let evaluation = null;
+  if (raw.evaluation && typeof raw.evaluation === 'object') {
+    const evStatus = ['achieved', 'close', 'retry'].includes(String(raw.evaluation.status || ''))
+      ? String(raw.evaluation.status)
+      : '';
+    if (evStatus) {
+      evaluation = {
+        status: evStatus,
+        reason: clean(raw.evaluation.reason, 220),
+        actualValue: sanitizeGoalNumber(raw.evaluation.actualValue),
+        matchKey: clean(raw.evaluation.matchKey, 120),
+        evaluatedAt: clean(raw.evaluation.evaluatedAt, 40) || now,
+      };
+    }
+  }
+
+  return {
+    id: clean(raw.id, 80) || `goal_${Date.now().toString(36)}`,
+    playerId: clean(playerId || raw.playerId, 80),
+    text,
+    metricKey,
+    metricLabel: clean(raw.metricLabel, 80) || meta.label,
+    unit: meta.unit,
+    direction: meta.direction,
+    baselineValue: sanitizeGoalNumber(raw.baselineValue),
+    targetValue: sanitizeGoalNumber(raw.targetValue),
+    source,
+    baselineMatchCount: Math.max(0, Math.round(num(raw.baselineMatchCount))),
+    baselineMatchKey: clean(raw.baselineMatchKey, 120),
+    draftKey: clean(raw.draftKey, 120),
+    planExcerpt: clean(raw.planExcerpt, 500),
+    date,
+    createdAt,
+    updatedAt,
+    evaluation,
+  };
+}
+
+function extractGoalMetricValueForMatch({ metricKey, playerStatRow = null, playerCoachingMetrics = null, matchSource = 'group' }) {
+  const mk = String(metricKey || 'custom').trim().toLowerCase();
+  if (!mk || mk === 'custom') return { available: false, actualValue: null, reason: 'custom_metric' };
+
+  const st = playerStatRow && typeof playerStatRow === 'object' ? playerStatRow : null;
+  const pm = playerCoachingMetrics && typeof playerCoachingMetrics === 'object' ? playerCoachingMetrics : null;
+  const agg = pm?.agg || null;
+
+  const rowKills = st?.kills != null ? numOrNull(st.kills) : null;
+  const rowDeaths = st?.deaths != null ? numOrNull(st.deaths) : null;
+  const kills = rowKills !== null ? rowKills : numOrNull(agg?.kills);
+  const deaths = rowDeaths !== null ? rowDeaths : numOrNull(agg?.deaths);
+
+  if (mk === 'adr') {
+    const adrRow = st?.adr != null ? numOrNull(st.adr) : null;
+    const adrDemo = numOrNull(agg?.adr);
+    const val = adrRow !== null && adrRow > 0 ? adrRow : (adrDemo !== null && adrDemo > 0 ? adrDemo : null);
+    return val !== null
+      ? { available: true, actualValue: Math.round(val * 10) / 10 }
+      : { available: false, actualValue: null, reason: 'metric_missing' };
+  }
+
+  if (mk === 'kd') {
+    if (deaths !== null && deaths > 0 && kills !== null && kills >= 0) {
+      return { available: true, actualValue: Math.round((kills / deaths) * 100) / 100 };
+    }
+    if (deaths === 0 && kills !== null && kills > 0) {
+      return { available: true, actualValue: Math.round(kills * 100) / 100 };
+    }
+    return { available: false, actualValue: null, reason: 'zero_denominator' };
+  }
+
+  if (mk === 'hs_pct') {
+    if (kills === null || kills <= 0) {
+      return { available: false, actualValue: null, reason: 'zero_kills_denominator' };
+    }
+    const hsRaw = st?.hsPct != null ? numOrNull(st.hsPct) : (st?.hs != null ? numOrNull(st.hs) : numOrNull(agg?.hs_percent));
+    if (hsRaw === null || hsRaw < 0 || hsRaw > 100) {
+      return { available: false, actualValue: null, reason: 'metric_missing' };
+    }
+    return { available: true, actualValue: Math.round(hsRaw * 10) / 10 };
+  }
+
+  if (mk === 'ef_per_game') {
+    if (pm?.flashAudit && pm.utilityAudit?.utilityStatus !== 'unavailable' && pm.flashAudit.enemyBlinds != null) {
+      return { available: true, actualValue: Math.round(Number(pm.flashAudit.enemyBlinds) * 10) / 10 };
+    }
+    const efRow = st?.ef != null ? numOrNull(st.ef) : null;
+    if (efRow === null || efRow < 0) return { available: false, actualValue: null, reason: 'metric_missing' };
+    if (matchSource === 'personal' && efRow === 0) {
+      return { available: false, actualValue: null, reason: 'personal_non_demo_ef_unreliable' };
+    }
+    if ((kills === null || kills === 0) && (deaths === null || deaths === 0) && efRow === 0) {
+      return { available: false, actualValue: null, reason: 'empty_stat_row' };
+    }
+    return { available: true, actualValue: Math.round(efRow * 10) / 10 };
+  }
+
+  // Remaining metrics require real demo insights
+  if (!pm) {
+    return { available: false, actualValue: null, reason: 'requires_demo' };
+  }
+
+  if (mk === 'opening_win_pct') {
+    const ok = numOrNull(pm.openingDuels?.kills);
+    const od = numOrNull(pm.openingDuels?.deaths);
+    if (ok === null || od === null || ok + od <= 0 || pm.openingDuels?.winPct == null) {
+      return { available: false, actualValue: null, reason: 'no_opening_duels' };
+    }
+    return { available: true, actualValue: Math.round(Number(pm.openingDuels.winPct) * 10) / 10 };
+  }
+
+  if (mk === 'untraded_death_pct') {
+    const dTot = numOrNull(pm.trades?.deathsTotal);
+    if (dTot === null || dTot <= 0 || pm.trades?.untradedDeathPct == null) {
+      return { available: false, actualValue: null, reason: 'zero_deaths_denominator' };
+    }
+    return { available: true, actualValue: Math.round(Number(pm.trades.untradedDeathPct) * 10) / 10 };
+  }
+
+  if (mk === 'early_death_pct') {
+    const tac = pm.tacticalMetrics;
+    const dDemo = numOrNull(agg?.deaths);
+    if (!tac || tac.status === 'unavailable' || dDemo === null || dDemo <= 0) {
+      return { available: false, actualValue: null, reason: 'early_death_unavailable' };
+    }
+    if (tac.early_deaths_under_20s != null) {
+      return { available: true, actualValue: Math.round((Number(tac.early_deaths_under_20s) / dDemo) * 100) };
+    }
+    if (tac.early_death_pct != null) {
+      return { available: true, actualValue: Math.round(Number(tac.early_death_pct) * 10) / 10 };
+    }
+    return { available: false, actualValue: null, reason: 'early_death_unavailable' };
+  }
+
+  if (mk === 'utility_damage_per_round') {
+    const rounds = numOrNull(agg?.rounds_played);
+    const uDmg = numOrNull(agg?.utility_damage);
+    if (pm.utilityAudit?.utilityStatus === 'unavailable' || rounds === null || rounds <= 0 || uDmg === null) {
+      return { available: false, actualValue: null, reason: 'utility_unavailable' };
+    }
+    return { available: true, actualValue: Math.round((uDmg / rounds) * 100) / 100 };
+  }
+
+  if (mk === 'friendly_blind_pct') {
+    const fa = pm.flashAudit;
+    if (pm.utilityAudit?.utilityStatus === 'unavailable' || !fa) {
+      return { available: false, actualValue: null, reason: 'utility_unavailable' };
+    }
+    const tot = (numOrNull(fa.enemyBlinds) || 0) + (numOrNull(fa.teamBlinds) || 0) + (numOrNull(fa.selfBlinds) || 0);
+    if (tot <= 0 || fa.friendlyBlindPct == null) {
+      return { available: false, actualValue: null, reason: 'no_blinds_recorded' };
+    }
+    return { available: true, actualValue: Math.round(Number(fa.friendlyBlindPct) * 10) / 10 };
+  }
+
+  if (mk === 'unused_utility_per_death') {
+    const unused = pm.utilityAudit?.unusedOnDeath;
+    if (!unused || unused.status === 'unavailable' || !unused.deaths_checked || unused.deaths_checked <= 0 || unused.total_unused_count == null) {
+      return { available: false, actualValue: null, reason: 'unused_util_unavailable' };
+    }
+    return { available: true, actualValue: Math.round((Number(unused.total_unused_count) / Number(unused.deaths_checked)) * 100) / 100 };
+  }
+
+  if (mk === 'clutch_win_pct') {
+    const clutches = pm.tacticalMetrics?.clutches;
+    if (!pm.tacticalMetrics || pm.tacticalMetrics.status === 'unavailable' || !clutches || !clutches.attempts || clutches.attempts <= 0 || clutches.win_pct == null) {
+      return { available: false, actualValue: null, reason: 'no_clutch_attempts' };
+    }
+    return { available: true, actualValue: Math.round(Number(clutches.win_pct) * 10) / 10 };
+  }
+
+  return { available: false, actualValue: null, reason: 'unsupported_metric' };
+}
+
+function evaluateSingleGoalAgainstMatch({
+  goal,
+  matchKey = '',
+  mapLabel = '',
+  playerStatRow = null,
+  playerCoachingMetrics = null,
+  matchSource = 'group',
+}) {
+  if (!goal || !goal.text) return { evaluated: false, skipReason: 'no_active_goal' };
+  const mk = String(goal.metricKey || 'custom').trim().toLowerCase();
+  if (mk === 'custom' || !Object.prototype.hasOwnProperty.call(GOAL_METRICS_CATALOG, mk)) {
+    return { evaluated: false, skipReason: 'custom_metric' };
+  }
+  const cleanMatchKey = clean(matchKey, 120);
+  if (cleanMatchKey && goal.baselineMatchKey && String(goal.baselineMatchKey) === cleanMatchKey) {
+    return { evaluated: false, skipReason: 'same_as_baseline_match' };
+  }
+  if (cleanMatchKey && goal.evaluation?.matchKey && String(goal.evaluation.matchKey) === cleanMatchKey) {
+    return { evaluated: false, skipReason: 'already_evaluated_match' };
+  }
+
+  const target = sanitizeGoalNumber(goal.targetValue);
+  const baseline = sanitizeGoalNumber(goal.baselineValue);
+  if (target === null && baseline === null) {
+    return { evaluated: false, skipReason: 'missing_reference_value' };
+  }
+
+  const extracted = extractGoalMetricValueForMatch({
+    metricKey: mk,
+    playerStatRow,
+    playerCoachingMetrics,
+    matchSource,
+  });
+  if (!extracted.available || extracted.actualValue === null || !Number.isFinite(Number(extracted.actualValue))) {
+    return { evaluated: false, skipReason: extracted.reason || 'metric_unavailable' };
+  }
+
+  const actual = Math.round(Number(extracted.actualValue) * 100) / 100;
+  const meta = GOAL_METRICS_CATALOG[mk];
+  const tol = Number(meta.tol || 0);
+  const isHigherBetter = meta.direction !== 'lower';
+  const refVal = target !== null ? target : baseline;
+  let status = 'retry';
+
+  if (target !== null) {
+    if (isHigherBetter) {
+      if (actual >= target) status = 'achieved';
+      else if (actual >= target - tol || (baseline !== null && target > baseline && actual > baseline && (actual - baseline) / (target - baseline) >= 0.65)) status = 'close';
+      else status = 'retry';
+    } else {
+      if (actual <= target) status = 'achieved';
+      else if (actual <= target + tol || (baseline !== null && target < baseline && actual < baseline && (baseline - actual) / (baseline - target) >= 0.65)) status = 'close';
+      else status = 'retry';
+    }
+  } else {
+    if (isHigherBetter) {
+      if (actual > baseline) status = 'achieved';
+      else if (actual >= baseline - tol * 0.5) status = 'close';
+      else status = 'retry';
+    } else {
+      if (actual < baseline) status = 'achieved';
+      else if (actual <= baseline + tol * 0.5) status = 'close';
+      else status = 'retry';
+    }
+  }
+
+  const cleanMap = clean(mapLabel, 40);
+  const ctxPrefix = cleanMap ? `در بازی ${cleanMap}` : 'در بازی جدید';
+  const actualTxt = formatGoalValueForReason(actual, meta.unit);
+  const targetTxt = target !== null ? formatGoalValueForReason(target, meta.unit) : '';
+  const baseTxt = baseline !== null ? formatGoalValueForReason(baseline, meta.unit) : '';
+
+  let reason = '';
+  if (status === 'achieved') {
+    reason = target !== null
+      ? `${ctxPrefix} به ${actualTxt} رسیدید و به هدف (${targetTxt}) دست یافتید.`
+      : `${ctxPrefix} مقدار به ${actualTxt} رسید و نسبت به مبنای قبلی (${baseTxt}) بهبود یافت.`;
+  } else if (status === 'close') {
+    reason = target !== null
+      ? `${ctxPrefix} مقدار ${actualTxt} ثبت شد که بسیار نزدیک به هدف ${targetTxt} بود.`
+      : `${ctxPrefix} مقدار ${actualTxt} ثبت شد که بسیار نزدیک به مبنای ${baseTxt} بود.`;
+  } else {
+    reason = target !== null
+      ? `${ctxPrefix} مقدار ${actualTxt} ثبت شد (هدف تعیین‌شده: ${targetTxt}).`
+      : `${ctxPrefix} مقدار ${actualTxt} ثبت شد (مبنای قبلی: ${baseTxt}).`;
+  }
+
+  return {
+    evaluated: true,
+    evaluation: {
+      status,
+      reason: clean(reason, 220),
+      actualValue: actual,
+      matchKey: cleanMatchKey,
+      evaluatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummaries = [], rawPlayerGoals = []) {
   const accMap = new Map();
   (Array.isArray(rawAccounts) ? rawAccounts : []).forEach((acc) => {
     const pid = String(acc?.playerId || '');
@@ -677,6 +997,18 @@ function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummari
       summary: sanitizePersonalSummaryPayload(rawObj),
     });
   });
+  const goalMap = new Map();
+  (Array.isArray(rawPlayerGoals) ? rawPlayerGoals : []).forEach((row) => {
+    const pid = String(row?.playerId || '');
+    if (!pid) return;
+    const rawGoal = row?.goal && typeof row.goal === 'object'
+      ? row.goal
+      : safeJson(row?.goalJson, null);
+    const sanitized = sanitizeNextMatchGoalPayload(rawGoal, pid);
+    if (sanitized) {
+      goalMap.set(pid, sanitized);
+    }
+  });
   return (Array.isArray(rawPlayers) ? rawPlayers : []).map((p) => {
     const pid = String(p.id);
     const info = accMap.get(pid);
@@ -685,6 +1017,7 @@ function sanitizePlayersWithAccounts(rawPlayers, rawAccounts, rawPersonalSummari
       username: info?.username || '',
       hasAccount: Boolean(info?.hasAccount),
       personalSummary: summaryMap.get(pid) || null,
+      nextMatchGoal: goalMap.get(pid) || null,
     };
   });
 }
@@ -3152,6 +3485,7 @@ async function prepareAndUploadDemoArchive({ token, driveToken = '', matchId, ma
     scoreSummary,
     createdAt,
     dossier: primaryDoc,
+    deepObj: primaryDoc?.contract === 'cs2-ai-overview' ? safeJson(secondaryText, null) : null,
     rawText: secondaryText,
     report: reportOut,
     matchId: String(matchId),
@@ -3257,6 +3591,7 @@ async function commitDemoArchiveRecord({ token, prepared }) {
 async function finalizeDemoJobForMatch(params) {
   const prepared = await prepareAndUploadDemoArchive(params);
   await commitDemoArchiveRecord({ token: params.token, prepared });
+  return prepared;
 }
 
 async function getDemoArchivesList(data) {
@@ -7034,6 +7369,1106 @@ function computeMultiMatchTrends(matchEntries = [], options = {}) {
   };
 }
 
+function classifySampleConfidence(games, { high = 6, medium = 3, min = 1 } = {}) {
+  const g = num(games);
+  if (g >= high) return 'high';
+  if (g >= medium) return 'medium';
+  if (g >= min) return 'low';
+  return 'none';
+}
+
+function smoothedWinRatePct(wins, decided, priorWeight = 2) {
+  const d = num(decided);
+  if (d <= 0) return null;
+  const w = Math.min(d, Math.max(0, Number(wins) || 0));
+  return roundTrendValue(((w + 0.5 * priorWeight) / (d + priorWeight)) * 100, 1);
+}
+
+const LOBBY_ROLE_LABELS_FA = {
+  entry: 'انتری / Entry Fragger',
+  lurker: 'لورکر / Closer',
+  support: 'ساپورت / Support',
+  anchor: 'انکر / Anchor',
+  flex: 'فلکس / All-Rounder',
+  insufficient_data: 'داده ناکافی',
+};
+
+function classifyPlayerRoleFromStats(stats, lobbyAvg) {
+  const games = num(stats?.games);
+  if (games < 2 || !lobbyAvg || num(lobbyAvg.games) < 1) {
+    return {
+      role: 'insufficient_data',
+      role_fa: LOBBY_ROLE_LABELS_FA.insufficient_data,
+      secondary_role: null,
+      secondary_role_fa: null,
+      confidence: 'none',
+      reason_fa: games === 0
+        ? 'هیچ مسابقهٔ گروهی برای تعیین نقش ثبت نشده است.'
+        : `برای تعیین نقش مطمئن حداقل ۲ بازی لازم است (فعلاً ${games} بازی).`,
+    };
+  }
+
+  const adrRatio = lobbyAvg.adrAvg > 0 && stats.adrAvg != null ? stats.adrAvg / lobbyAvg.adrAvg : 1;
+  const kdRatio = lobbyAvg.kd > 0 && stats.kd != null ? stats.kd / lobbyAvg.kd : 1;
+  const kpgRatio = lobbyAvg.killsPerGame > 0 ? stats.killsPerGame / lobbyAvg.killsPerGame : 1;
+  const survRatio = lobbyAvg.deathsPerGame > 0 ? lobbyAvg.deathsPerGame / Math.max(1, stats.deathsPerGame) : 1;
+  const hasAst = lobbyAvg.assistsPerGame > 0;
+  const hasEf = lobbyAvg.efPerGame > 0;
+  const hasUd = lobbyAvg.udPerGame > 0;
+  const astRatio = hasAst ? stats.assistsPerGame / lobbyAvg.assistsPerGame : 1;
+  const efRatio = hasEf ? stats.efPerGame / lobbyAvg.efPerGame : 1;
+  const udRatio = hasUd ? stats.udPerGame / lobbyAvg.udPerGame : 1;
+  const mvpRatio = lobbyAvg.mvpPerGame > 0 ? stats.mvpPerGame / lobbyAvg.mvpPerGame : 1;
+
+  const supportParts = [];
+  if (hasAst) supportParts.push(astRatio - 1);
+  if (hasEf) supportParts.push(efRatio - 1);
+  if (hasUd) supportParts.push(udRatio - 1);
+  const supportScore = supportParts.length
+    ? supportParts.reduce((a, b) => a + b, 0) / supportParts.length
+    : -0.5;
+
+  const scores = {
+    entry: 0.40 * (adrRatio - 1) + 0.30 * (kpgRatio - 1) + 0.20 * (kdRatio - 1) - 0.15 * (survRatio - 1),
+    lurker: 0.35 * (kdRatio - 1) + 0.30 * (survRatio - 1) + 0.25 * (mvpRatio - 1) + 0.10 * (adrRatio - 1),
+    support: supportScore,
+    anchor: 0.45 * (survRatio - 1) + 0.30 * (hasUd ? udRatio - 1 : 0) + 0.15 * (kdRatio - 1) - 0.10 * Math.max(0, kpgRatio - 1.1),
+  };
+
+  const spreadRatios = [adrRatio, kdRatio, kpgRatio, survRatio];
+  if (hasAst) spreadRatios.push(astRatio);
+  if (hasEf) spreadRatios.push(efRatio);
+  if (hasUd) spreadRatios.push(udRatio);
+  const spread = Math.max(...spreadRatios) - Math.min(...spreadRatios);
+  scores.flex = spread < 0.28 ? 0.14 : Math.max(-0.2, 0.08 - (spread - 0.28) * 0.25);
+
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  const primary = ranked[0][0];
+  const secondary = ranked[1] && ranked[1][1] > 0.04 ? ranked[1][0] : null;
+  const confidence = classifySampleConfidence(games, { high: 8, medium: 4, min: 2 });
+
+  let reasonFa = '';
+  if (primary === 'entry') {
+    reasonFa = `فشار تهاجمی بالاتر از میانگین لابی (ADR ${stats.adrAvg ?? '—'} در برابر ${lobbyAvg.adrAvg}، کیل/بازی ${stats.killsPerGame}).`;
+  } else if (primary === 'lurker') {
+    reasonFa = `بقا و بستن راند مؤثر (K/D ${stats.kd ?? '—'}، مرگ/بازی ${stats.deathsPerGame}، MVP/بازی ${stats.mvpPerGame}).`;
+  } else if (primary === 'support') {
+    reasonFa = `مشارکت بالا در یوتیلیتی و اسیست (AST ${stats.assistsPerGame}${hasEf ? `، EF ${stats.efPerGame}` : ''}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
+  } else if (primary === 'anchor') {
+    reasonFa = `ثبات و مرگ پایین‌تر از میانگین لابی (مرگ/بازی ${stats.deathsPerGame} در برابر ${lobbyAvg.deathsPerGame}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
+  } else {
+    reasonFa = 'شاخص‌های درگیری، بقا و یوتیلیتی متعادل و نزدیک به میانگین لابی است.';
+  }
+
+  return {
+    role: primary,
+    role_fa: LOBBY_ROLE_LABELS_FA[primary] || primary,
+    secondary_role: secondary,
+    secondary_role_fa: secondary ? (LOBBY_ROLE_LABELS_FA[secondary] || secondary) : null,
+    confidence,
+    reason_fa: reasonFa,
+  };
+}
+
+function computeLobbyTacticalAnalysis(data = {}, options = {}) {
+  const teams = Array.isArray(data.teams) ? data.teams : [];
+  const players = Array.isArray(data.players) ? data.players : [];
+  const mapsList = Array.isArray(data.maps) ? data.maps : [];
+  const matches = Array.isArray(options.matches)
+    ? options.matches
+    : (Array.isArray(data.matches) ? data.matches : []);
+  const lobbyState = options.lobbyState || data.lobbyState || {};
+
+  const playerById = new Map(players.map((p) => [String(p.id), p]));
+  const resolvePlayerName = (pid) => clean(playerById.get(String(pid))?.name || pid, 60);
+
+  // Identify Team A (Fartang) and Team B (Bahare), with fallback to first two teams
+  const teamAObj = teams.find((t) => String(t.id) === 'team-fartang')
+    || teams.find((t) => /fartang|فرتنگ/i.test(`${t.name || ''} ${t.tag || ''}`))
+    || teams[0]
+    || { id: 'team-fartang', name: 'فرتنگ / Fartang', tag: 'Fartang' };
+  const teamBObj = teams.find((t) => String(t.id) === 'team-bahare' && String(t.id) !== String(teamAObj.id))
+    || teams.find((t) => String(t.id) !== String(teamAObj.id) && /bahare|بهاره/i.test(`${t.name || ''} ${t.tag || ''}`))
+    || teams.find((t) => String(t.id) !== String(teamAObj.id))
+    || { id: 'team-bahare', name: 'بهاره / Bahare', tag: 'Bahare' };
+
+  const teamAId = String(teamAObj.id);
+  const teamBId = String(teamBObj.id);
+  const teamAName = clean(teamAObj.name, 60) || 'فرتنگ / Fartang';
+  const teamBName = clean(teamBObj.name, 60) || 'بهاره / Bahare';
+
+  // Resolve present rosters: prefer explicit lobby assignment, else default team rosters
+  const assignedA = Array.isArray(lobbyState?.teamAssignment?.teamA)
+    ? lobbyState.teamAssignment.teamA.map(String).filter((id) => playerById.has(id))
+    : [];
+  const assignedB = Array.isArray(lobbyState?.teamAssignment?.teamB)
+    ? lobbyState.teamAssignment.teamB.map(String).filter((id) => playerById.has(id))
+    : [];
+
+  let rosterSource = 'lobby_assignment';
+  let rosterA = [...new Set(assignedA)];
+  let rosterB = [...new Set(assignedB)].filter((id) => !rosterA.includes(id));
+
+  if (!rosterA.length && !rosterB.length) {
+    rosterSource = 'default_teams';
+    rosterA = players.filter((p) => String(p.teamId || '') === teamAId).map((p) => String(p.id));
+    rosterB = players.filter((p) => String(p.teamId || '') === teamBId).map((p) => String(p.id));
+  }
+
+  const rosterASet = new Set(rosterA);
+  const rosterBSet = new Set(rosterB);
+
+  if (!matches.length || (!rosterA.length && !rosterB.length)) {
+    return {
+      status: 'insufficient_data',
+      roster_source: rosterSource,
+      matches_analyzed: matches.length,
+      teams: {
+        team_a: { id: teamAId, name: teamAName, roster_count: rosterA.length, roster: rosterA.map(resolvePlayerName) },
+        team_b: { id: teamBId, name: teamBName, roster_count: rosterB.length, roster: rosterB.map(resolvePlayerName) },
+      },
+      reason_fa: !matches.length
+        ? 'برای تحلیل لابی ۵v۵ حداقل یک مسابقهٔ گروهی ثبت‌شده لازم است.'
+        : 'ترکیب بازیکنان حاضر در دو تیم مشخص نیست.',
+      pick_ban_recommendations: null,
+      roles_by_team: { team_a: [], team_b: [] },
+      team_role_coverage: null,
+      team_h2h: null,
+      synergy: { team_a: { strongest_duos: [], weakest_duos: [] }, team_b: { strongest_duos: [], weakest_duos: [] } },
+      head_to_head_duels: { total_pairs_observed: 0, note_fa: '', top_matchups: [] },
+    };
+  }
+
+  // Canonical map pool (active maps + any map present in matches)
+  const bo3NormSet = new Set(BO3_MAP_NAMES.map((n) => normalizeDemoMapName(n).toLowerCase()));
+  const mapCatalog = new Map();
+  mapsList.filter((m) => m && m.active !== false).forEach((m) => {
+    const label = normalizeDemoMapName(m.name || m.id || 'Unknown');
+    const key = label.toLowerCase();
+    if (!mapCatalog.has(key)) {
+      mapCatalog.set(key, {
+        map_id: String(m.id || ''),
+        map_name: label,
+        in_bo3_pool: bo3NormSet.has(key),
+      });
+    }
+  });
+  matches.forEach((m) => {
+    const label = normalizeDemoMapName(m?.mapName || m?.mapId || '');
+    if (!label) return;
+    const key = label.toLowerCase();
+    if (!mapCatalog.has(key)) {
+      mapCatalog.set(key, {
+        map_id: String(m?.mapId || ''),
+        map_name: label,
+        in_bo3_pool: bo3NormSet.has(key),
+      });
+    }
+  });
+
+  // 1) Lobby-wide baseline averages + per-player career aggregation + map/synergy/H2H accumulators
+  const lobbyTot = {
+    games: 0,
+    kills: 0,
+    deaths: 0,
+    assists: 0,
+    adrSum: 0,
+    adrCount: 0,
+    hsSum: 0,
+    hsCount: 0,
+    ef: 0,
+    ud: 0,
+    mvp: 0,
+    scoreSum: 0,
+  };
+  const playerAggMap = new Map();
+  const getPlayerAgg = (pid) => {
+    if (!playerAggMap.has(pid)) {
+      playerAggMap.set(pid, {
+        id: pid,
+        name: resolvePlayerName(pid),
+        games: 0,
+        wins: 0,
+        decided: 0,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        adrSum: 0,
+        adrCount: 0,
+        hsSum: 0,
+        hsCount: 0,
+        ef: 0,
+        ud: 0,
+        mvp: 0,
+        scoreSum: 0,
+        byMap: new Map(),
+      });
+    }
+    return playerAggMap.get(pid);
+  };
+
+  const mapStatsAcc = new Map();
+  const getMapAcc = (mapKey) => {
+    if (!mapStatsAcc.has(mapKey)) {
+      const mkSide = () => ({
+        unique_matches: 0,
+        unique_decided_matches: 0,
+        match_win_fraction_sum: 0,
+        player_games: 0,
+        player_decided: 0,
+        player_wins: 0,
+        kills: 0,
+        deaths: 0,
+        adrSum: 0,
+        adrCount: 0,
+        ratingSum: 0,
+      });
+      mapStatsAcc.set(mapKey, {
+        team_a: mkSide(),
+        team_b: mkSide(),
+        h2h: { matches: 0, team_a_wins: 0, team_b_wins: 0, ties: 0 },
+      });
+    }
+    return mapStatsAcc.get(mapKey);
+  };
+
+  const teamH2h = {
+    matches_played: 0,
+    team_a_wins: 0,
+    team_b_wins: 0,
+    ties: 0,
+    scoreASum: 0,
+    scoreBSum: 0,
+    recent: [],
+  };
+
+  const synergyAcc = {
+    team_a: new Map(),
+    team_b: new Map(),
+  };
+  const h2hDuelAcc = new Map();
+
+  const sortedMatches = matches
+    .map((m, idx) => ({ m, idx, ts: m?.date ? new Date(m.date).getTime() : NaN }))
+    .sort((a, b) => {
+      const aV = Number.isFinite(a.ts);
+      const bV = Number.isFinite(b.ts);
+      if (aV && bV && a.ts !== b.ts) return a.ts - b.ts;
+      return a.idx - b.idx;
+    })
+    .map((x) => x.m);
+
+  const pairKey = (id1, id2) => (id1 < id2 ? `${id1}::${id2}` : `${id2}::${id1}`);
+
+  sortedMatches.forEach((m) => {
+    if (!m) return;
+    const stats = (Array.isArray(m.stats) ? m.stats : []).filter((s) => s && s.playerId);
+    const mapLabel = normalizeDemoMapName(m.mapName || m.mapId || 'Unknown');
+    const mapKey = mapLabel.toLowerCase();
+    const mapAcc = getMapAcc(mapKey);
+    const winnerId = m.winnerId ? String(m.winnerId) : '';
+    const t1Id = String(m.team1Id || '');
+    const t2Id = String(m.team2Id || '');
+
+    // Direct team H2H (Team A vs Team B)
+    const isDirectH2h = (t1Id === teamAId && t2Id === teamBId) || (t1Id === teamBId && t2Id === teamAId);
+    if (isDirectH2h) {
+      const sA = t1Id === teamAId ? num(m.score1) : num(m.score2);
+      const sB = t1Id === teamAId ? num(m.score2) : num(m.score1);
+      teamH2h.matches_played += 1;
+      teamH2h.scoreASum += sA;
+      teamH2h.scoreBSum += sB;
+      mapAcc.h2h.matches += 1;
+      let resChar = 'T';
+      if (winnerId === teamAId) {
+        teamH2h.team_a_wins += 1;
+        mapAcc.h2h.team_a_wins += 1;
+        resChar = 'A';
+      } else if (winnerId === teamBId) {
+        teamH2h.team_b_wins += 1;
+        mapAcc.h2h.team_b_wins += 1;
+        resChar = 'B';
+      } else {
+        teamH2h.ties += 1;
+        mapAcc.h2h.ties += 1;
+      }
+      teamH2h.recent.push({
+        date: String(m.date || '').slice(0, 10),
+        map: mapLabel,
+        score_a: sA,
+        score_b: sB,
+        winner: resChar === 'A' ? 'team_a' : resChar === 'B' ? 'team_b' : 'tie',
+      });
+    }
+
+    // Track per-match present roster contributions to avoid over-counting confidence
+    const sideMatchBuf = {
+      team_a: { count: 0, decided: 0, wins: 0 },
+      team_b: { count: 0, decided: 0, wins: 0 },
+    };
+
+    const presentAInMatch = [];
+    const presentBInMatch = [];
+
+    stats.forEach((s) => {
+      const pid = String(s.playerId);
+      const tid = String(s.teamId || '');
+      const k = num(s.kills);
+      const d = num(s.deaths);
+      const a = num(s.assists);
+      const hasAdr = s.adr != null && Number.isFinite(Number(s.adr)) && Number(s.adr) > 0;
+      const adrVal = hasAdr ? Number(s.adr) : 0;
+      const hasHs = s.hs != null && Number.isFinite(Number(s.hs)) && Number(s.hs) >= 0;
+      const hsVal = hasHs ? Math.min(100, Number(s.hs)) : 0;
+      const ef = num(s.ef);
+      const ud = num(s.ud);
+      const mvp = mvpVal(s.mvp);
+      const rating = scoreForMatchServer(s);
+      const won = winnerId && tid ? winnerId === tid : null;
+
+      lobbyTot.games += 1;
+      lobbyTot.kills += k;
+      lobbyTot.deaths += d;
+      lobbyTot.assists += a;
+      if (hasAdr) {
+        lobbyTot.adrSum += adrVal;
+        lobbyTot.adrCount += 1;
+      }
+      if (hasHs) {
+        lobbyTot.hsSum += hsVal;
+        lobbyTot.hsCount += 1;
+      }
+      lobbyTot.ef += ef;
+      lobbyTot.ud += ud;
+      lobbyTot.mvp += mvp;
+      lobbyTot.scoreSum += rating;
+
+      const pa = getPlayerAgg(pid);
+      pa.games += 1;
+      if (won !== null) {
+        pa.decided += 1;
+        if (won) pa.wins += 1;
+      }
+      pa.kills += k;
+      pa.deaths += d;
+      pa.assists += a;
+      if (hasAdr) {
+        pa.adrSum += adrVal;
+        pa.adrCount += 1;
+      }
+      if (hasHs) {
+        pa.hsSum += hsVal;
+        pa.hsCount += 1;
+      }
+      pa.ef += ef;
+      pa.ud += ud;
+      pa.mvp += mvp;
+      pa.scoreSum += rating;
+
+      const pm = pa.byMap.get(mapLabel) || { map: mapLabel, games: 0, wins: 0, decided: 0, k: 0, d: 0, ratingSum: 0 };
+      pm.games += 1;
+      if (won !== null) {
+        pm.decided += 1;
+        if (won) pm.wins += 1;
+      }
+      pm.k += k;
+      pm.d += d;
+      pm.ratingSum += rating;
+      pa.byMap.set(mapLabel, pm);
+
+      const row = { pid, tid, k, d, a, adrVal, hasAdr, rating, won };
+
+      if (rosterASet.has(pid)) {
+        presentAInMatch.push(row);
+        const sa = mapAcc.team_a;
+        sa.player_games += 1;
+        sa.kills += k;
+        sa.deaths += d;
+        sa.ratingSum += rating;
+        if (hasAdr) {
+          sa.adrSum += adrVal;
+          sa.adrCount += 1;
+        }
+        sideMatchBuf.team_a.count += 1;
+        if (won !== null) {
+          sa.player_decided += 1;
+          if (won) sa.player_wins += 1;
+          sideMatchBuf.team_a.decided += 1;
+          if (won) sideMatchBuf.team_a.wins += 1;
+        }
+      }
+      if (rosterBSet.has(pid)) {
+        presentBInMatch.push(row);
+        const sb = mapAcc.team_b;
+        sb.player_games += 1;
+        sb.kills += k;
+        sb.deaths += d;
+        sb.ratingSum += rating;
+        if (hasAdr) {
+          sb.adrSum += adrVal;
+          sb.adrCount += 1;
+        }
+        sideMatchBuf.team_b.count += 1;
+        if (won !== null) {
+          sb.player_decided += 1;
+          if (won) sb.player_wins += 1;
+          sideMatchBuf.team_b.decided += 1;
+          if (won) sideMatchBuf.team_b.wins += 1;
+        }
+      }
+    });
+
+    ['team_a', 'team_b'].forEach((sk) => {
+      if (sideMatchBuf[sk].count > 0) {
+        mapAcc[sk].unique_matches += 1;
+        if (sideMatchBuf[sk].decided > 0) {
+          mapAcc[sk].unique_decided_matches += 1;
+          mapAcc[sk].match_win_fraction_sum += sideMatchBuf[sk].wins / sideMatchBuf[sk].decided;
+        }
+      }
+    });
+
+    // Teammate synergy (same match AND same team)
+    const addSynergyForSide = (sideKey, list) => {
+      const store = synergyAcc[sideKey];
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const p1 = list[i];
+          const p2 = list[j];
+          if (!p1.tid || p1.tid !== p2.tid) continue;
+          const k = pairKey(p1.pid, p2.pid);
+          const idLow = p1.pid < p2.pid ? p1.pid : p2.pid;
+          const idHigh = p1.pid < p2.pid ? p2.pid : p1.pid;
+          const cur = store.get(k) || {
+            p1: idLow,
+            p2: idHigh,
+            games: 0,
+            decided: 0,
+            wins: 0,
+            kills: 0,
+            deaths: 0,
+            adrSum: 0,
+            adrCount: 0,
+            ratingSum: 0,
+          };
+          cur.games += 1;
+          if (p1.won !== null) {
+            cur.decided += 1;
+            if (p1.won) cur.wins += 1;
+          }
+          cur.kills += p1.k + p2.k;
+          cur.deaths += p1.d + p2.d;
+          if (p1.hasAdr) { cur.adrSum += p1.adrVal; cur.adrCount += 1; }
+          if (p2.hasAdr) { cur.adrSum += p2.adrVal; cur.adrCount += 1; }
+          cur.ratingSum += (p1.rating + p2.rating) / 2;
+          store.set(k, cur);
+        }
+      }
+    };
+    addSynergyForSide('team_a', presentAInMatch);
+    addSynergyForSide('team_b', presentBInMatch);
+
+    // Individual opponent matchups (Fartang player vs Bahare player on opposite teams)
+    for (const pA of presentAInMatch) {
+      for (const pB of presentBInMatch) {
+        if (!pA.tid || !pB.tid || pA.tid === pB.tid) continue;
+        const dk = `${pA.pid}::vs::${pB.pid}`;
+        const cur = h2hDuelAcc.get(dk) || {
+          pA: pA.pid,
+          pB: pB.pid,
+          matches: 0,
+          winsA: 0,
+          winsB: 0,
+          ties: 0,
+          kA: 0, dA: 0, adrASum: 0, adrACount: 0, ratingASum: 0,
+          kB: 0, dB: 0, adrBSum: 0, adrBCount: 0, ratingBSum: 0,
+          edgeA: 0, edgeB: 0,
+        };
+        cur.matches += 1;
+        if (pA.won === true) cur.winsA += 1;
+        else if (pB.won === true) cur.winsB += 1;
+        else cur.ties += 1;
+        cur.kA += pA.k; cur.dA += pA.d; cur.ratingASum += pA.rating;
+        if (pA.hasAdr) { cur.adrASum += pA.adrVal; cur.adrACount += 1; }
+        cur.kB += pB.k; cur.dB += pB.d; cur.ratingBSum += pB.rating;
+        if (pB.hasAdr) { cur.adrBSum += pB.adrVal; cur.adrBCount += 1; }
+        if (pA.rating > pB.rating + 0.15) cur.edgeA += 1;
+        else if (pB.rating > pA.rating + 0.15) cur.edgeB += 1;
+        h2hDuelAcc.set(dk, cur);
+      }
+    }
+  });
+
+  const lobbyAvg = {
+    games: lobbyTot.games,
+    killsPerGame: lobbyTot.games ? roundTrendValue(lobbyTot.kills / lobbyTot.games, 1) : 0,
+    deathsPerGame: lobbyTot.games ? roundTrendValue(lobbyTot.deaths / lobbyTot.games, 1) : 0,
+    kd: lobbyTot.deaths > 0 ? roundTrendValue(lobbyTot.kills / lobbyTot.deaths, 2) : null,
+    adrAvg: lobbyTot.adrCount > 0 ? roundTrendValue(lobbyTot.adrSum / lobbyTot.adrCount, 1) : 0,
+    hsPct: lobbyTot.hsCount > 0 ? roundTrendValue(lobbyTot.hsSum / lobbyTot.hsCount, 1) : 0,
+    assistsPerGame: lobbyTot.games ? roundTrendValue(lobbyTot.assists / lobbyTot.games, 1) : 0,
+    efPerGame: lobbyTot.games ? roundTrendValue(lobbyTot.ef / lobbyTot.games, 1) : 0,
+    udPerGame: lobbyTot.games ? roundTrendValue(lobbyTot.ud / lobbyTot.games, 1) : 0,
+    mvpPerGame: lobbyTot.games ? roundTrendValue(lobbyTot.mvp / lobbyTot.games, 2) : 0,
+    avgScore: lobbyTot.games ? roundTrendValue(lobbyTot.scoreSum / lobbyTot.games, 1) : 0,
+  };
+
+  // 2) Format map pick/ban breakdown (confidence strictly tied to unique_matches)
+  const formatMapSide = (s) => {
+    const rawWinRate = s.unique_decided_matches > 0
+      ? roundTrendValue((s.match_win_fraction_sum / s.unique_decided_matches) * 100, 1)
+      : null;
+    const smoothedWr = s.unique_decided_matches > 0
+      ? smoothedWinRatePct(s.match_win_fraction_sum, s.unique_decided_matches, 2)
+      : null;
+    return {
+      unique_matches: s.unique_matches,
+      player_games: s.player_games,
+      win_rate_pct: rawWinRate,
+      smoothed_win_rate_pct: smoothedWr,
+      kd: s.deaths > 0 ? roundTrendValue(s.kills / s.deaths, 2) : null,
+      adr_avg: s.adrCount > 0 ? roundTrendValue(s.adrSum / s.adrCount, 1) : null,
+      avg_rating: s.player_games > 0 ? roundTrendValue(s.ratingSum / s.player_games, 1) : null,
+      confidence: classifySampleConfidence(s.unique_matches, { high: 6, medium: 3, min: 1 }),
+    };
+  };
+
+  const perMapBreakdown = Array.from(mapCatalog.entries()).map(([mapKey, meta]) => {
+    const acc = mapStatsAcc.get(mapKey);
+    const teamA = acc ? formatMapSide(acc.team_a) : {
+      unique_matches: 0, player_games: 0, win_rate_pct: null, smoothed_win_rate_pct: null,
+      kd: null, adr_avg: null, avg_rating: null, confidence: 'none',
+    };
+    const teamB = acc ? formatMapSide(acc.team_b) : {
+      unique_matches: 0, player_games: 0, win_rate_pct: null, smoothed_win_rate_pct: null,
+      kd: null, adr_avg: null, avg_rating: null, confidence: 'none',
+    };
+    const h2hOnMap = acc ? { ...acc.h2h } : { matches: 0, team_a_wins: 0, team_b_wins: 0, ties: 0 };
+    const totalSamples = teamA.unique_matches + teamB.unique_matches;
+    const minSideSamples = Math.min(teamA.unique_matches, teamB.unique_matches);
+    const comparisonConfidence = totalSamples === 0
+      ? 'none'
+      : minSideSamples === 0
+        ? 'low'
+        : classifySampleConfidence(minSideSamples, { high: 5, medium: 3, min: 1 });
+
+    let edgeAPct = null;
+    let favoredTeam = null;
+    if (teamA.smoothed_win_rate_pct !== null || teamB.smoothed_win_rate_pct !== null) {
+      const sA = teamA.smoothed_win_rate_pct !== null ? teamA.smoothed_win_rate_pct : 50;
+      const sB = teamB.smoothed_win_rate_pct !== null ? teamB.smoothed_win_rate_pct : 50;
+      edgeAPct = roundTrendValue(sA - sB, 1);
+      favoredTeam = Math.abs(edgeAPct) < 4 ? 'even' : (edgeAPct > 0 ? 'team_a' : 'team_b');
+    }
+
+    return {
+      map_id: meta.map_id,
+      map_name: meta.map_name,
+      in_bo3_pool: meta.in_bo3_pool,
+      team_a: teamA,
+      team_b: teamB,
+      h2h_on_map: h2hOnMap,
+      edge_a_minus_b_pct: edgeAPct,
+      favored_team: favoredTeam,
+      comparison_confidence: comparisonConfidence,
+    };
+  }).sort((a, b) => (b.team_a.unique_matches + b.team_b.unique_matches) - (a.team_a.unique_matches + a.team_b.unique_matches));
+
+  const buildSidePickBan = (sideKey, oppKey, sideName) => {
+    const played = perMapBreakdown.filter((m) => m[sideKey].unique_matches > 0);
+    const unplayed = perMapBreakdown.filter((m) => m[sideKey].unique_matches === 0).map((m) => m.map_name);
+
+    const scoreForPick = (m) => {
+      const sWr = m[sideKey].smoothed_win_rate_pct ?? 50;
+      const edge = m.edge_a_minus_b_pct !== null
+        ? (sideKey === 'team_a' ? m.edge_a_minus_b_pct : -m.edge_a_minus_b_pct)
+        : 0;
+      const ratingBonus = m[sideKey].avg_rating !== null && lobbyAvg.avgScore > 0
+        ? (m[sideKey].avg_rating - lobbyAvg.avgScore) * 3
+        : 0;
+      return sWr + edge * 0.45 + ratingBonus;
+    };
+
+    const pickRanked = [...played].sort((a, b) => scoreForPick(b) - scoreForPick(a) || b[sideKey].unique_matches - a[sideKey].unique_matches);
+    const picks = pickRanked.slice(0, 3).map((m) => {
+      const own = m[sideKey];
+      const opp = m[oppKey];
+      return {
+        map_name: m.map_name,
+        in_bo3_pool: m.in_bo3_pool,
+        games: own.unique_matches,
+        opponent_games: opp.unique_matches,
+        win_rate_pct: own.win_rate_pct,
+        smoothed_win_rate_pct: own.smoothed_win_rate_pct,
+        avg_rating: own.avg_rating,
+        confidence: own.confidence,
+        reason_fa: `در ${own.unique_matches} بازی ${sideName} روی ${m.map_name} (نرخ برد ${own.win_rate_pct ?? '—'}%، اطمینان: ${own.confidence === 'high' ? 'بالا' : own.confidence === 'medium' ? 'متوسط' : 'پایین'})${opp.unique_matches === 0 ? ' — حریف روی این مپ سابقه‌ای ندارد.' : ''}`,
+      };
+    });
+
+    const pickNames = new Set(played.length >= 4 ? picks.slice(0, 2).map((p) => p.map_name) : []);
+    const banPool = played.filter((m) => !pickNames.has(m.map_name));
+    const banRanked = [...banPool].sort((a, b) => scoreForPick(a) - scoreForPick(b) || b[sideKey].unique_matches - a[sideKey].unique_matches);
+    const bans = banRanked.slice(0, 3).map((m) => {
+      const own = m[sideKey];
+      const opp = m[oppKey];
+      return {
+        map_name: m.map_name,
+        in_bo3_pool: m.in_bo3_pool,
+        games: own.unique_matches,
+        opponent_games: opp.unique_matches,
+        win_rate_pct: own.win_rate_pct,
+        smoothed_win_rate_pct: own.smoothed_win_rate_pct,
+        avg_rating: own.avg_rating,
+        confidence: own.confidence,
+        reason_fa: `ضعیف‌ترین آمار ثبت‌شده برای ${sideName} در ${own.unique_matches} بازی (نرخ برد ${own.win_rate_pct ?? '—'}%، اطمینان: ${own.confidence === 'high' ? 'بالا' : own.confidence === 'medium' ? 'متوسط' : 'پایین'})${opp.win_rate_pct !== null && opp.unique_matches >= 2 ? ` — حریف ${opp.win_rate_pct}% برد در ${opp.unique_matches} بازی دارد.` : ''}`,
+      };
+    });
+
+    return { suggested_picks: picks, suggested_bans: bans, unplayed_maps: unplayed };
+  };
+
+  // 3) Suggested roles for present players
+  const buildPlayerRoleRow = (pid) => {
+    const agg = playerAggMap.get(pid);
+    if (!agg || agg.games === 0) {
+      return {
+        player_id: pid,
+        name: resolvePlayerName(pid),
+        games: 0,
+        role: 'insufficient_data',
+        role_fa: LOBBY_ROLE_LABELS_FA.insufficient_data,
+        secondary_role: null,
+        secondary_role_fa: null,
+        confidence: 'none',
+        reason_fa: 'هیچ بازی گروهی برای این بازیکن ثبت نشده است.',
+        basis_metrics: null,
+        best_map: null,
+        worst_map: null,
+      };
+    }
+
+    const stats = {
+      games: agg.games,
+      kd: agg.deaths > 0 ? roundTrendValue(agg.kills / agg.deaths, 2) : null,
+      adrAvg: agg.adrCount > 0 ? roundTrendValue(agg.adrSum / agg.adrCount, 1) : null,
+      hsPct: agg.hsCount > 0 ? roundTrendValue(agg.hsSum / agg.hsCount, 1) : null,
+      killsPerGame: roundTrendValue(agg.kills / agg.games, 1),
+      deathsPerGame: roundTrendValue(agg.deaths / agg.games, 1),
+      assistsPerGame: roundTrendValue(agg.assists / agg.games, 1),
+      efPerGame: roundTrendValue(agg.ef / agg.games, 1),
+      udPerGame: roundTrendValue(agg.ud / agg.games, 1),
+      mvpPerGame: roundTrendValue(agg.mvp / agg.games, 2),
+      avgRating: roundTrendValue(agg.scoreSum / agg.games, 1),
+      winRatePct: agg.decided > 0 ? roundTrendValue((agg.wins / agg.decided) * 100, 1) : null,
+    };
+
+    const roleInfo = classifyPlayerRoleFromStats(stats, lobbyAvg);
+    const mapArr = Array.from(agg.byMap.values())
+      .map((x) => ({
+        map: x.map,
+        games: x.games,
+        win_rate_pct: x.decided > 0 ? roundTrendValue((x.wins / x.decided) * 100, 1) : null,
+        avg_rating: x.games > 0 ? roundTrendValue(x.ratingSum / x.games, 1) : null,
+      }))
+      .sort((a, b) => (b.avg_rating ?? 0) - (a.avg_rating ?? 0) || b.games - a.games);
+
+    const bestMap = mapArr.length ? mapArr[0] : null;
+    const worstMap = mapArr.length >= 2 ? mapArr[mapArr.length - 1] : null;
+
+    return {
+      player_id: pid,
+      name: agg.name,
+      games: agg.games,
+      ...roleInfo,
+      basis_metrics: stats,
+      best_map: bestMap,
+      worst_map: worstMap,
+    };
+  };
+
+  const rolesA = rosterA.map(buildPlayerRoleRow);
+  const rolesB = rosterB.map(buildPlayerRoleRow);
+
+  const summarizeRoleCoverage = (roleRows) => {
+    const counts = {};
+    const validRows = roleRows.filter((r) => r.role && r.role !== 'insufficient_data');
+    validRows.forEach((r) => {
+      counts[r.role] = (counts[r.role] || 0) + 1;
+    });
+    const coreRoles = ['entry', 'support', 'anchor', 'lurker'];
+    const missing = coreRoles.filter((rk) => !counts[rk]);
+    return {
+      classified_players: validRows.length,
+      role_counts: counts,
+      missing_core_roles: missing,
+      missing_core_roles_fa: missing.map((rk) => LOBBY_ROLE_LABELS_FA[rk] || rk),
+    };
+  };
+
+  // 4) Format synergy duos (baseline delta only when decided >= 2)
+  const formatSynergy = (sideKey) => {
+    const entries = Array.from(synergyAcc[sideKey].values()).map((d) => {
+      const p1Agg = playerAggMap.get(d.p1);
+      const p2Agg = playerAggMap.get(d.p2);
+      const wr = d.decided > 0 ? roundTrendValue((d.wins / d.decided) * 100, 1) : null;
+      let synergyDeltaWinPct = null;
+      if (d.decided >= 2 && wr !== null && p1Agg?.decided > 0 && p2Agg?.decided > 0) {
+        const baselineWr = (((p1Agg.wins / p1Agg.decided) + (p2Agg.wins / p2Agg.decided)) / 2) * 100;
+        synergyDeltaWinPct = roundTrendValue(wr - baselineWr, 1);
+      }
+      return {
+        player_1: resolvePlayerName(d.p1),
+        player_2: resolvePlayerName(d.p2),
+        games_together: d.games,
+        wins_together: d.wins,
+        win_rate_pct: wr,
+        combined_kd: d.deaths > 0 ? roundTrendValue(d.kills / d.deaths, 2) : null,
+        combined_adr_avg: d.adrCount > 0 ? roundTrendValue(d.adrSum / d.adrCount, 1) : null,
+        combined_rating_avg: d.games > 0 ? roundTrendValue(d.ratingSum / d.games, 1) : null,
+        synergy_delta_win_pct: synergyDeltaWinPct,
+        confidence: classifySampleConfidence(d.games, { high: 5, medium: 3, min: 1 }),
+      };
+    });
+
+    const strongPool = [...entries].sort((a, b) => {
+      const aOk = a.games_together >= 2 ? 1 : 0;
+      const bOk = b.games_together >= 2 ? 1 : 0;
+      if (aOk !== bOk) return bOk - aOk;
+      if ((b.synergy_delta_win_pct ?? -999) !== (a.synergy_delta_win_pct ?? -999)) {
+        return (b.synergy_delta_win_pct ?? -999) - (a.synergy_delta_win_pct ?? -999);
+      }
+      return (b.win_rate_pct ?? -1) - (a.win_rate_pct ?? -1) || b.games_together - a.games_together;
+    });
+    const strongest = strongPool.slice(0, 4);
+    const strongKeys = new Set(strongest.slice(0, 2).map((x) => `${x.player_1}::${x.player_2}`));
+
+    const weakPool = entries
+      .filter((e) => e.games_together >= 2 && !strongKeys.has(`${e.player_1}::${e.player_2}`))
+      .sort((a, b) => {
+        if ((a.synergy_delta_win_pct ?? 999) !== (b.synergy_delta_win_pct ?? 999)) {
+          return (a.synergy_delta_win_pct ?? 999) - (b.synergy_delta_win_pct ?? 999);
+        }
+        return (a.win_rate_pct ?? 101) - (b.win_rate_pct ?? 101) || b.games_together - a.games_together;
+      });
+
+    return {
+      total_pairs_observed: entries.length,
+      strongest_duos: strongest,
+      weakest_duos: weakPool.slice(0, 3),
+    };
+  };
+
+  // 5) Format individual opponent matchups (Fartang vs Bahare)
+  const allMatchups = Array.from(h2hDuelAcc.values()).map((d) => {
+    const rA = roundTrendValue(d.ratingASum / d.matches, 1);
+    const rB = roundTrendValue(d.ratingBSum / d.matches, 1);
+    const diff = roundTrendValue(rA - rB, 1);
+    const edgeHolder = d.matches < 2
+      ? null
+      : (Math.abs(diff) < 0.3 ? 'even' : (diff > 0 ? 'team_a' : 'team_b'));
+    return {
+      player_a: resolvePlayerName(d.pA),
+      player_b: resolvePlayerName(d.pB),
+      matches_against: d.matches,
+      player_a_team_wins: d.winsA,
+      player_b_team_wins: d.winsB,
+      ties: d.ties,
+      player_a_avg_rating: rA,
+      player_b_avg_rating: rB,
+      rating_diff_a_minus_b: diff,
+      player_a_kd_vs: d.dA > 0 ? roundTrendValue(d.kA / d.dA, 2) : null,
+      player_b_kd_vs: d.dB > 0 ? roundTrendValue(d.kB / d.dB, 2) : null,
+      player_a_adr_vs: d.adrACount > 0 ? roundTrendValue(d.adrASum / d.adrACount, 1) : null,
+      player_b_adr_vs: d.adrBCount > 0 ? roundTrendValue(d.adrBSum / d.adrBCount, 1) : null,
+      player_a_rating_edge_count: d.edgeA,
+      player_b_rating_edge_count: d.edgeB,
+      edge_holder: edgeHolder,
+      confidence: classifySampleConfidence(d.matches, { high: 5, medium: 3, min: 1 }),
+    };
+  }).sort((a, b) => b.matches_against - a.matches_against || Math.abs(b.rating_diff_a_minus_b) - Math.abs(a.rating_diff_a_minus_b));
+
+  const teamH2hDecided = teamH2h.team_a_wins + teamH2h.team_b_wins;
+
+  return {
+    status: matches.length >= 3 ? 'available' : 'limited',
+    roster_source: rosterSource,
+    matches_analyzed: matches.length,
+    lobby_baseline_averages: lobbyAvg,
+    teams: {
+      team_a: { id: teamAId, name: teamAName, roster_count: rosterA.length, roster: rosterA.map(resolvePlayerName) },
+      team_b: { id: teamBId, name: teamBName, roster_count: rosterB.length, roster: rosterB.map(resolvePlayerName) },
+    },
+    pick_ban_recommendations: {
+      team_a: buildSidePickBan('team_a', 'team_b', teamAName),
+      team_b: buildSidePickBan('team_b', 'team_a', teamBName),
+      per_map_breakdown: perMapBreakdown,
+    },
+    roles_by_team: {
+      team_a: rolesA,
+      team_b: rolesB,
+    },
+    team_role_coverage: {
+      team_a: summarizeRoleCoverage(rolesA),
+      team_b: summarizeRoleCoverage(rolesB),
+    },
+    team_h2h: {
+      matches_played: teamH2h.matches_played,
+      team_a_wins: teamH2h.team_a_wins,
+      team_b_wins: teamH2h.team_b_wins,
+      ties: teamH2h.ties,
+      team_a_win_rate_pct: teamH2hDecided > 0 ? roundTrendValue((teamH2h.team_a_wins / teamH2hDecided) * 100, 1) : null,
+      avg_score_a: teamH2h.matches_played > 0 ? roundTrendValue(teamH2h.scoreASum / teamH2h.matches_played, 1) : null,
+      avg_score_b: teamH2h.matches_played > 0 ? roundTrendValue(teamH2h.scoreBSum / teamH2h.matches_played, 1) : null,
+      confidence: classifySampleConfidence(teamH2h.matches_played, { high: 6, medium: 3, min: 1 }),
+      recent_5: teamH2h.recent.slice(-5),
+    },
+    synergy: {
+      team_a: formatSynergy('team_a'),
+      team_b: formatSynergy('team_b'),
+    },
+    head_to_head_duels: {
+      total_pairs_observed: allMatchups.length,
+      note_fa: 'این آمار عملکرد فردی دو بازیکن هنگام بازی در تیم‌های مقابل هم است (نه دوئل مستقیم ۱v۱ که نیازمند فایل دمو است).',
+      top_matchups: allMatchups.slice(0, 8),
+    },
+  };
+}
+
+function buildDualComparisonMetricRow({ key, labelFa, groupVal, personalVal, higherIsBetter = true, flatThreshold = 0, decimals = 1, unit = '' }) {
+  const gVal = groupVal == null || !Number.isFinite(Number(groupVal)) ? null : roundTrendValue(groupVal, decimals);
+  const pVal = personalVal == null || !Number.isFinite(Number(personalVal)) ? null : roundTrendValue(personalVal, decimals);
+  if (gVal === null || pVal === null) {
+    return {
+      metric: key,
+      label_fa: labelFa,
+      group_5v5: gVal,
+      personal_steam: pVal,
+      delta_personal_minus_group: null,
+      stronger_source: null,
+      unit,
+      status: 'unavailable',
+    };
+  }
+  const delta = roundTrendValue(pVal - gVal, decimals);
+  let strongerSource = null;
+  if (higherIsBetter === true || higherIsBetter === false) {
+    if (Math.abs(delta) < flatThreshold) {
+      strongerSource = 'even';
+    } else {
+      const pBetter = higherIsBetter ? delta > 0 : delta < 0;
+      strongerSource = pBetter ? 'personal' : 'group';
+    }
+  }
+  return {
+    metric: key,
+    label_fa: labelFa,
+    group_5v5: gVal,
+    personal_steam: pVal,
+    delta_personal_minus_group: delta,
+    stronger_source: strongerSource,
+    unit,
+    status: 'available',
+  };
+}
+
+function compareGroupVsPersonalProfiles(groupInput = null, personalInput = null) {
+  const gs = groupInput?.statsSummary || null;
+  const ps = personalInput?.statsSummary || null;
+  const gGames = num(gs?.games);
+  const pGames = num(ps?.games);
+
+  const baseMeta = {
+    separate_sources_only: true,
+    note_fa: 'این مقایسه دو کارنامه را مجزا و کنار هم نمایش می‌دهد و هیچ آمار، نرخ برد یا مدالی را بین لابی ۵v۵ و فضای استیم شخصی جمع نمی‌زند.',
+    group_games: gGames,
+    personal_games: pGames,
+  };
+
+  if (!gs || !ps || gGames < 1 || pGames < 1) {
+    return {
+      ...baseMeta,
+      status: 'insufficient_data',
+      comparison_confidence: 'none',
+      reason_fa: gGames < 1 && pGames < 1
+        ? 'در هیچ‌کدام از دو منبع مسابقه‌ای ثبت نشده است.'
+        : gGames < 1
+          ? 'برای مقایسه، حداقل یک بازی در لابی گروهی ۵v۵ لازم است.'
+          : 'برای مقایسه، حداقل یک بازی در فضای استیم شخصی (CS2 Data) لازم است.',
+      core_comparison: null,
+      shared_maps_comparison: [],
+      group_only_maps: [],
+      personal_only_maps: [],
+      demo_comparison: null,
+      momentum_comparison: null,
+      highlights_fa: [],
+    };
+  }
+
+  const minGames = Math.min(gGames, pGames);
+  const comparisonConfidence = classifySampleConfidence(minGames, { high: 10, medium: 5, min: 1 });
+
+  const gKd = (gs.deaths !== undefined && num(gs.deaths) === 0) ? null : (gs.kd ?? null);
+  const pKd = (ps.deaths !== undefined && num(ps.deaths) === 0) ? null : (ps.kd ?? null);
+  const gWr = gs.winRatePct ?? gs.winRate ?? null;
+  const pWr = ps.winRatePct ?? ps.winRate ?? null;
+  const gRating = gs.avgScore ?? gs.avgRating ?? null;
+  const pRating = ps.avgScore ?? ps.avgRating ?? null;
+  const gAst = gs.assistsPerGame ?? (gGames > 0 && gs.assists != null ? num(gs.assists) / gGames : null);
+  const pAst = ps.assistsPerGame ?? (pGames > 0 && ps.assists != null ? num(ps.assists) / pGames : null);
+  const gEf = gs.efPerGame ?? (gGames > 0 && gs.ef != null ? num(gs.ef) / gGames : null);
+  const pEf = ps.efPerGame ?? (pGames > 0 && ps.ef != null ? num(ps.ef) / gGames : null);
+  const gUd = gs.udPerGame ?? (gGames > 0 && gs.ud != null ? num(gs.ud) / gGames : null);
+  const pUd = ps.udPerGame ?? (pGames > 0 && ps.ud != null ? num(ps.ud) / gGames : null);
+
+  const coreComparison = {
+    games: buildDualComparisonMetricRow({ key: 'games', labelFa: 'تعداد بازی', groupVal: gGames, personalVal: pGames, higherIsBetter: null, decimals: 0, unit: 'games' }),
+    win_rate_pct: buildDualComparisonMetricRow({ key: 'win_rate_pct', labelFa: 'نرخ برد', groupVal: gWr, personalVal: pWr, higherIsBetter: true, flatThreshold: 6, decimals: 1, unit: 'percent' }),
+    kd: buildDualComparisonMetricRow({ key: 'kd', labelFa: 'نسبت K/D', groupVal: gKd, personalVal: pKd, higherIsBetter: true, flatThreshold: 0.08, decimals: 2, unit: 'ratio' }),
+    adr_avg: buildDualComparisonMetricRow({ key: 'adr_avg', labelFa: 'میانگین ADR', groupVal: gs.adrAvg, personalVal: ps.adrAvg, higherIsBetter: true, flatThreshold: 4, decimals: 1, unit: 'per_round' }),
+    hs_pct: buildDualComparisonMetricRow({ key: 'hs_pct', labelFa: 'درصد هدشات', groupVal: gs.hsPct ?? gs.hsAvgPct, personalVal: ps.hsPct ?? ps.hsAvgPct, higherIsBetter: true, flatThreshold: 3, decimals: 1, unit: 'percent' }),
+    avg_rating: buildDualComparisonMetricRow({ key: 'avg_rating', labelFa: 'میانگین امتیاز', groupVal: gRating, personalVal: pRating, higherIsBetter: true, flatThreshold: 0.3, decimals: 1, unit: 'score_10' }),
+    assists_per_game: buildDualComparisonMetricRow({ key: 'assists_per_game', labelFa: 'اسیست/بازی', groupVal: gAst, personalVal: pAst, higherIsBetter: true, flatThreshold: 0.8, decimals: 1, unit: 'per_game' }),
+    ef_per_game: buildDualComparisonMetricRow({ key: 'ef_per_game', labelFa: 'فلش موفق/بازی', groupVal: gEf, personalVal: pEf, higherIsBetter: true, flatThreshold: 0.8, decimals: 1, unit: 'per_game' }),
+    ud_per_game: buildDualComparisonMetricRow({ key: 'ud_per_game', labelFa: 'دمیج یوتیلیتی/بازی', groupVal: gUd, personalVal: pUd, higherIsBetter: true, flatThreshold: 12, decimals: 1, unit: 'per_game' }),
+  };
+
+  // Shared maps comparison (normalized names, never summed)
+  const normalizeMapList = (list) => {
+    const out = new Map();
+    (Array.isArray(list) ? list : []).forEach((m) => {
+      if (!m) return;
+      const label = normalizeDemoMapName(m.mapName || m.map || '');
+      if (!label) return;
+      const key = label.toLowerCase();
+      const g = num(m.games);
+      const wr = m.winRatePct ?? m.winRate ?? (g > 0 && m.wins != null ? (num(m.wins) / g) * 100 : null);
+      out.set(key, {
+        map_name: label,
+        games: g,
+        win_rate_pct: wr == null ? null : roundTrendValue(wr, 1),
+        kd: m.kd == null ? null : roundTrendValue(m.kd, 2),
+        adr_avg: m.adrAvg == null ? null : roundTrendValue(m.adrAvg, 1),
+        avg_rating: m.avgScore ?? m.avgRating ?? null,
+        confidence: classifySampleConfidence(g, { high: 6, medium: 3, min: 1 }),
+      });
+    });
+    return out;
+  };
+
+  const gMaps = normalizeMapList(groupInput?.mapBreakdown);
+  const pMaps = normalizeMapList(personalInput?.mapBreakdown);
+  const sharedMapsComparison = [];
+  const groupOnlyMaps = [];
+  const personalOnlyMaps = [];
+
+  for (const [key, gRow] of gMaps.entries()) {
+    if (pMaps.has(key)) {
+      const pRow = pMaps.get(key);
+      const bothReliable = gRow.games >= 2 && pRow.games >= 2;
+      const kdDelta = gRow.kd != null && pRow.kd != null ? roundTrendValue(pRow.kd - gRow.kd, 2) : null;
+      const adrDelta = gRow.adr_avg != null && pRow.adr_avg != null ? roundTrendValue(pRow.adr_avg - gRow.adr_avg, 1) : null;
+      let strongerSource = null;
+      if (bothReliable && kdDelta != null) {
+        strongerSource = Math.abs(kdDelta) < 0.08 ? 'even' : (kdDelta > 0 ? 'personal' : 'group');
+      }
+      sharedMapsComparison.push({
+        map_name: gRow.map_name,
+        group_5v5: gRow,
+        personal_steam: pRow,
+        delta_kd_personal_minus_group: kdDelta,
+        delta_adr_personal_minus_group: adrDelta,
+        stronger_source: strongerSource,
+        comparison_confidence: classifySampleConfidence(Math.min(gRow.games, pRow.games), { high: 5, medium: 3, min: 1 }),
+      });
+    } else {
+      groupOnlyMaps.push(gRow.map_name);
+    }
+  }
+  for (const [key, pRow] of pMaps.entries()) {
+    if (!gMaps.has(key)) personalOnlyMaps.push(pRow.map_name);
+  }
+  sharedMapsComparison.sort((a, b) =>
+    Math.min(b.group_5v5.games, b.personal_steam.games) - Math.min(a.group_5v5.games, a.personal_steam.games)
+  );
+
+  // Optional demo tactical comparison (only when BOTH sides have demo summaries)
+  const gDemo = groupInput?.demoSummary || null;
+  const pDemo = personalInput?.demoSummary || null;
+  let demoComparison = null;
+  if (gDemo && pDemo && num(gDemo.demosAnalyzedCount) > 0 && num(pDemo.demosAnalyzedCount) > 0) {
+    demoComparison = {
+      status: 'available',
+      group_demos_count: num(gDemo.demosAnalyzedCount),
+      personal_demos_count: num(pDemo.demosAnalyzedCount),
+      metrics: {
+        opening_win_pct: buildDualComparisonMetricRow({ key: 'opening_win_pct', labelFa: 'نرخ برد دوئل اول', groupVal: gDemo.openingWinPct, personalVal: pDemo.openingWinPct, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'percent' }),
+        untraded_death_pct: buildDualComparisonMetricRow({ key: 'untraded_death_pct', labelFa: 'مرگ بی‌ترید', groupVal: gDemo.untradedDeathPct, personalVal: pDemo.untradedDeathPct, higherIsBetter: false, flatThreshold: 5, decimals: 1, unit: 'percent' }),
+        friendly_blind_pct: buildDualComparisonMetricRow({ key: 'friendly_blind_pct', labelFa: 'فلش روی هم‌تیمی/خود', groupVal: gDemo.flashDiscipline?.friendlyBlindPct, personalVal: pDemo.flashDiscipline?.friendlyBlindPct, higherIsBetter: false, flatThreshold: 6, decimals: 1, unit: 'percent' }),
+        ct_adr: buildDualComparisonMetricRow({ key: 'ct_adr', labelFa: 'ADR در ساید CT', groupVal: gDemo.ctSide?.adr, personalVal: pDemo.ctSide?.adr, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'per_round' }),
+        t_adr: buildDualComparisonMetricRow({ key: 't_adr', labelFa: 'ADR در ساید T', groupVal: gDemo.tSide?.adr, personalVal: pDemo.tSide?.adr, higherIsBetter: true, flatThreshold: 5, decimals: 1, unit: 'per_round' }),
+      },
+    };
+  }
+
+  // Momentum comparison from independent multi-match trends
+  const gMom = groupInput?.trends?.overall_momentum || null;
+  const pMom = personalInput?.trends?.overall_momentum || null;
+  let momentumComparison = null;
+  if (groupInput?.trends || personalInput?.trends) {
+    let alignment = null;
+    if (gMom && pMom) {
+      if (gMom === 'بهبود' && pMom === 'بهبود') alignment = 'both_improving';
+      else if (gMom === 'افت' && pMom === 'افت') alignment = 'both_declining';
+      else if (pMom === 'بهبود' && gMom !== 'بهبود') alignment = 'personal_trending_better';
+      else if (gMom === 'بهبود' && pMom !== 'بهبود') alignment = 'group_trending_better';
+      else alignment = 'mixed';
+    }
+    momentumComparison = {
+      group_status: groupInput?.trends?.status || 'insufficient_data',
+      group_momentum: gMom,
+      personal_status: personalInput?.trends?.status || 'insufficient_data',
+      personal_momentum: pMom,
+      alignment,
+    };
+  }
+
+  // Concise deterministic highlights (strictly grounded in computed deltas)
+  const highlightsFa = [];
+  if (coreComparison.kd.status === 'available' && coreComparison.kd.stronger_source && coreComparison.kd.stronger_source !== 'even') {
+    const srcFa = coreComparison.kd.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+    highlightsFa.push(`نسبت K/D در ${srcFa} بالاتر است (${coreComparison.kd.group_5v5} در لابی ۵v۵ vs ${coreComparison.kd.personal_steam} در استیم شخصی).`);
+  }
+  if (coreComparison.adr_avg.status === 'available' && coreComparison.adr_avg.stronger_source && coreComparison.adr_avg.stronger_source !== 'even') {
+    const srcFa = coreComparison.adr_avg.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+    highlightsFa.push(`میانگین ADR در ${srcFa} بیشتر است (${coreComparison.adr_avg.group_5v5} در برابر ${coreComparison.adr_avg.personal_steam}).`);
+  }
+  if (coreComparison.win_rate_pct.status === 'available' && coreComparison.win_rate_pct.stronger_source && coreComparison.win_rate_pct.stronger_source !== 'even') {
+    const srcFa = coreComparison.win_rate_pct.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+    highlightsFa.push(`نرخ برد در ${srcFa} بالاتر است (${coreComparison.win_rate_pct.group_5v5}% در ${gGames} بازی گروهی vs ${coreComparison.win_rate_pct.personal_steam}% در ${pGames} بازی شخصی).`);
+  }
+  if (sharedMapsComparison.length > 0) {
+    const topShared = sharedMapsComparison[0];
+    if (topShared.stronger_source && topShared.stronger_source !== 'even') {
+      const srcFa = topShared.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+      highlightsFa.push(`در مپ مشترک ${topShared.map_name} عملکرد در ${srcFa} قوی‌تر بوده است (K/D: ${topShared.group_5v5.kd ?? '—'} vs ${topShared.personal_steam.kd ?? '—'}).`);
+    }
+  }
+
+  return {
+    ...baseMeta,
+    status: minGames >= 3 ? 'available' : 'limited',
+    comparison_confidence: comparisonConfidence,
+    core_comparison: coreComparison,
+    shared_maps_comparison: sharedMapsComparison.slice(0, 7),
+    group_only_maps: groupOnlyMaps.slice(0, 6),
+    personal_only_maps: personalOnlyMaps.slice(0, 6),
+    demo_comparison: demoComparison,
+    momentum_comparison: momentumComparison,
+    highlights_fa: highlightsFa.slice(0, 4),
+  };
+}
+
 function buildPersonalDemoArchivesList(personalMatches = []) {
   return (Array.isArray(personalMatches) ? personalMatches : [])
     .filter((m) => m?.demoArchive && (m.demoArchive.overviewFileId || m.demoArchive.deepFileId))
@@ -8010,7 +9445,8 @@ async function getAppDataFromSheets(token) {
   const rawPlayers = parseSheetRows(tabValues[SHEET_TABS.players]);
   const accountRows = parseSheetRows(tabValues[SHEET_TABS.playerAccounts]);
   const personalSummaryRows = parseSheetRows(tabValues[SHEET_TABS.personalSummaries]);
-  const players = sanitizePlayersWithAccounts(rawPlayers, accountRows, personalSummaryRows);
+  const playerGoalRows = parseSheetRows(tabValues[SHEET_TABS.playerGoals]);
+  const players = sanitizePlayersWithAccounts(rawPlayers, accountRows, personalSummaryRows, playerGoalRows);
   const rawTeams = parseSheetRows(tabValues[SHEET_TABS.teams]);
   const rawMaps = parseSheetRows(tabValues[SHEET_TABS.maps]).map((m) => ({
     ...m,
@@ -8630,7 +10066,7 @@ async function saveMatchToSheet(token, m, driveToken = '') {
     if (preparedDemo) {
       await commitDemoArchiveRecord({ token, prepared: preparedDemo });
     }
-    return;
+    return { id, preparedDemo };
   }
 
   // Upload demo JSON files to Google Drive BEFORE appending match rows so auth/quota errors never leave duplicate/orphan match records in Sheets.
@@ -8696,6 +10132,7 @@ async function saveMatchToSheet(token, m, driveToken = '') {
   if (preparedDemo) {
     await commitDemoArchiveRecord({ token, prepared: preparedDemo });
   }
+  return { id, preparedDemo };
 }
 
 async function deleteFromSheet(token, key, targetId) {
@@ -8928,6 +10365,37 @@ async function deleteFromSheet(token, key, targetId) {
       });
     }
   }
+
+  if (key === 'players' && sheetMap.has(SHEET_TABS.playerGoals)) {
+    const pgSheetId = sheetMap.get(SHEET_TABS.playerGoals);
+    const pgRes = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerGoals!A:A')}`);
+    const pgRows = pgRes.values || [];
+    const pgIndices = [];
+    for (let i = 1; i < pgRows.length; i++) {
+      if (String(pgRows[i][0] || '') === String(targetId)) {
+        pgIndices.push(i);
+      }
+    }
+    if (pgIndices.length) {
+      await sheetsFetch(token, ':batchUpdate', {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: pgIndices
+            .sort((a, b) => b - a)
+            .map((rowIndex) => ({
+              deleteDimension: {
+                range: {
+                  sheetId: pgSheetId,
+                  dimension: 'ROWS',
+                  startIndex: rowIndex,
+                  endIndex: rowIndex + 1,
+                },
+              },
+            })),
+        }),
+      });
+    }
+  }
 }
 
 async function saveLobbyToSheet(token, action) {
@@ -8982,6 +10450,7 @@ const memoryStore = {
   players: [],
   playerAccounts: [],
   personalSummaries: [],
+  playerGoals: [],
   teams: DEFAULT_TEAMS.map((t) => ({ ...t, createdAt: new Date().toISOString() })),
   maps: DEFAULT_MAPS.map((m) => ({ ...m, createdAt: new Date().toISOString() })),
   categories: [],
@@ -9013,7 +10482,7 @@ function syncMedalsInMemory(scopeRefs) {
 
 function getMemoryAppData() {
   return {
-    players: sanitizePlayersWithAccounts(memoryStore.players, memoryStore.playerAccounts, memoryStore.personalSummaries),
+    players: sanitizePlayersWithAccounts(memoryStore.players, memoryStore.playerAccounts, memoryStore.personalSummaries, memoryStore.playerGoals),
     teams: memoryStore.teams,
     maps: memoryStore.maps,
     categories: memoryStore.categories,
@@ -9296,6 +10765,128 @@ app.get('/api/data', async (req, res, next) => {
   }
 });
 
+app.get('/api/matches/:matchId/recap', async (req, res, next) => {
+  try {
+    const matchId = clean(req.params.matchId, 120);
+    if (!matchId) throw createError('شناسهٔ مسابقه نامعتبر است.', 400);
+
+    const token = await getServiceAccessToken();
+    const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+    if (token) setAppDataSnapshot(data);
+
+    const match = (data.matches || []).find((m) => String(m.id) === String(matchId));
+    if (!match) throw createError('مسابقه مورد نظر یافت نشد.', 404);
+
+    let hasDemo = false;
+    let demoReliable = false;
+    let turningPoints = [];
+    let teamTactics = [];
+
+    if (token) {
+      try {
+        const archives = await listDriveDemoArchives(token, data.demoArchives || []);
+        const arch = archives.find((a) => String(a.matchId || '') === String(match.id) && a.matchFileId);
+        if (arch) {
+          const [primaryDoc, reportDoc] = await Promise.all([
+            downloadDriveJsonFile(token, arch.matchFileId).catch(() => null),
+            arch.reportFileId ? downloadDriveJsonFile(token, arch.reportFileId).catch(() => null) : Promise.resolve(null),
+          ]);
+          if (primaryDoc) {
+            hasDemo = true;
+            const insights = computeDossierCoachingInsights(primaryDoc, data.players || [], data.matches || [], '', null, reportDoc);
+            demoReliable = insights?.round_derived_metrics_reliable === true || insights?.quality_status === 'valid';
+            if (Array.isArray(insights?.turning_points) && insights.turning_points.length) {
+              turningPoints = [...insights.turning_points]
+                .sort((a, b) => (num(b.swing_score) - num(a.swing_score)) || (num(a.round_number) - num(b.round_number)))
+                .slice(0, 3)
+                .map((tp) => ({
+                  roundNumber: num(tp.round_number),
+                  winnerTeamId: tp.winner_team_id || null,
+                  winnerTeamName: clean(tp.winner_team_name || '', 60),
+                  winnerSide: tp.winner_side || null,
+                  reason: clean(tp.reason || 'راند چرخشی', 180),
+                  swingScore: numOrNull(tp.swing_score),
+                  callout: tp.bomb_plant_callout ? clean(tp.bomb_plant_callout, 80) : null,
+                }));
+            }
+            if (Array.isArray(insights?.teams_tactical_report)) {
+              teamTactics = insights.teams_tactical_report.slice(0, 2).map((t) => ({
+                teamId: t.teamId || null,
+                teamName: clean(t.teamName || '', 60),
+                ctRoundsWon: numOrNull(t.sideSplitsV2?.CT?.rounds_won ?? t.ctSide?.roundsWon),
+                tRoundsWon: numOrNull(t.sideSplitsV2?.T?.rounds_won ?? t.tSide?.roundsWon),
+                opportunities5v4: numOrNull(t.tacticalSummary?.man_advantage?.opportunities_5v4),
+                wins5v4: numOrNull(t.tacticalSummary?.man_advantage?.wins_5v4),
+                antiEcoLosses: numOrNull(t.economySummary?.anti_eco_losses),
+              }));
+            }
+          }
+        }
+      } catch {
+        // Fallback gracefully to scoreboard-only recap if demo lookup fails
+      }
+    }
+
+    res.json({
+      ok: true,
+      matchId: String(match.id),
+      hasDemo,
+      demoReliable,
+      turningPoints,
+      teamTactics,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/draft/map-advice', async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const mode = body.mode === 'bo3' ? 'bo3' : 'bo5';
+    const rawAssign = body.teamAssignment && typeof body.teamAssignment === 'object' ? body.teamAssignment : null;
+    const teamAssignment = rawAssign && Array.isArray(rawAssign.teamA) && Array.isArray(rawAssign.teamB) && (rawAssign.teamA.length || rawAssign.teamB.length)
+      ? {
+          teamA: rawAssign.teamA.map((id) => clean(id, 80)).filter(Boolean).slice(0, 12),
+          teamB: rawAssign.teamB.map((id) => clean(id, 80)).filter(Boolean).slice(0, 12),
+        }
+      : null;
+
+    const token = await getServiceAccessToken();
+    const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+    if (token) setAppDataSnapshot(data);
+
+    const analysis = computeLobbyTacticalAnalysis(data, {
+      lobbyState: teamAssignment ? { teamAssignment } : (data.lobbyState || {}),
+    });
+
+    const filterForMode = (list) => (Array.isArray(list) ? list : [])
+      .filter((item) => mode !== 'bo3' || item.in_bo3_pool !== false)
+      .slice(0, 3);
+
+    const pickSide = (side) => ({
+      suggested_picks: filterForMode(side?.suggested_picks),
+      suggested_bans: filterForMode(side?.suggested_bans),
+      unplayed_maps: (Array.isArray(side?.unplayed_maps) ? side.unplayed_maps : []).slice(0, 5),
+    });
+
+    res.json({
+      ok: true,
+      mode,
+      status: analysis?.status || 'insufficient_data',
+      rosterSource: analysis?.roster_source || 'default',
+      matchesAnalyzed: num(analysis?.matches_analyzed),
+      teams: analysis?.teams || null,
+      recommendations: {
+        team_a: pickSide(analysis?.pick_ban_recommendations?.team_a),
+        team_b: pickSide(analysis?.pick_ban_recommendations?.team_b),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.post('/api/verify', (req, res) => {
   requireAdmin(req.body?.pin);
   res.json(true);
@@ -9348,7 +10939,16 @@ app.post('/api/save', async (req, res, next) => {
           }
         );
       } else if (type === 'matches') {
-        await saveMatchToSheet(token, item, null);
+        const isMatchEdit = Boolean(item.id);
+        const hasDemoJob = Boolean(item.demoJobId);
+        const savedInfo = await saveMatchToSheet(token, item, null);
+        await evaluateActiveGoalsForGroupMatch({
+          matchId: savedInfo?.id || item.id,
+          isEdit: isMatchEdit,
+          hasDemoJob,
+          matchInput: item,
+          preparedDemo: savedInfo?.preparedDemo || null,
+        }).catch(() => {});
       }
       invalidateAiCache();
       res.json(await getAppDataFromSheets(token));
@@ -9373,9 +10973,12 @@ app.post('/api/save', async (req, res, next) => {
           createdAt: new Date().toISOString(),
         });
       } else if (type === 'matches') {
+        const isMatchEdit = Boolean(item.id);
+        const hasDemoJob = Boolean(item.demoJobId);
         const savedMatchId = saveMatchInMemory(item);
+        let preparedDemo = null;
         if (item.demoJobId) {
-          await finalizeDemoJobForMatch({
+          preparedDemo = await finalizeDemoJobForMatch({
             token: null,
             driveToken: null,
             matchId: savedMatchId,
@@ -9387,6 +10990,13 @@ app.post('/api/save', async (req, res, next) => {
             matchDate: new Date(item.date || Date.now()).toISOString(),
           });
         }
+        await evaluateActiveGoalsForGroupMatch({
+          matchId: savedMatchId,
+          isEdit: isMatchEdit,
+          hasDemoJob,
+          matchInput: item,
+          preparedDemo,
+        }).catch(() => {});
       }
       invalidateAiCache();
       res.json(getMemoryAppData());
@@ -9437,6 +11047,9 @@ app.post('/api/delete', async (req, res, next) => {
         );
         memoryStore.personalSummaries = memoryStore.personalSummaries.filter(
           (ps) => String(ps.playerId) !== String(payload.id)
+        );
+        memoryStore.playerGoals = memoryStore.playerGoals.filter(
+          (pg) => String(pg.playerId) !== String(payload.id)
         );
       }
       invalidateAiCache();
@@ -11006,6 +12619,213 @@ async function savePersonalSummaryForPlayer(playerId, { enabled, summary, clear 
   };
 }
 
+async function loadPlayerGoalForPlayer(playerId) {
+  const pid = String(playerId || '');
+  const token = await getServiceAccessToken();
+  if (token) {
+    if (!sheetsBootstrapped) {
+      await ensureTabsAndSetup(token);
+      sheetsBootstrapped = true;
+    }
+    const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerGoals!A:C')}`);
+    const rows = parseSheetRows(res.values || []);
+    const matched = rows.find((r) => String(r.playerId || '') === pid);
+    if (!matched) {
+      return { playerId: pid, updatedAt: '', goal: null };
+    }
+    const rawGoal = safeJson(matched.goalJson, null);
+    return {
+      playerId: pid,
+      updatedAt: String(matched.updatedAt || ''),
+      goal: sanitizeNextMatchGoalPayload(rawGoal, pid),
+    };
+  }
+  const mem = memoryStore.playerGoals.find((r) => String(r.playerId) === pid);
+  if (!mem) {
+    return { playerId: pid, updatedAt: '', goal: null };
+  }
+  return {
+    playerId: pid,
+    updatedAt: String(mem.updatedAt || ''),
+    goal: sanitizeNextMatchGoalPayload(mem.goal, pid),
+  };
+}
+
+async function savePlayerGoalForPlayer(playerId, goalInput) {
+  const pid = clean(playerId, 80);
+  if (!pid) throw createError('شناسه بازیکن الزامی است.', 400);
+  const now = new Date().toISOString();
+  const isDelete = goalInput === null || Boolean(goalInput?.clear);
+  let nextGoal = null;
+  if (!isDelete) {
+    const existing = await loadPlayerGoalForPlayer(pid);
+    nextGoal = sanitizeNextMatchGoalPayload(
+      {
+        ...(goalInput && typeof goalInput === 'object' ? goalInput : {}),
+        createdAt: clean(goalInput?.createdAt, 40) || existing.goal?.createdAt || now,
+        updatedAt: now,
+      },
+      pid
+    );
+    if (!nextGoal) {
+      throw createError('متن هدف بازی بعدی نمی‌تواند خالی باشد.', 400);
+    }
+  }
+  const goalJson = nextGoal ? JSON.stringify(nextGoal) : '';
+
+  const token = await getServiceAccessToken();
+  if (token) {
+    if (!sheetsBootstrapped) {
+      await ensureTabsAndSetup(token);
+      sheetsBootstrapped = true;
+    }
+    const rawRes = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerGoals!A:C')}`);
+    const rows = rawRes.values || [];
+    let foundRowIndex = -1;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '') === pid) {
+        foundRowIndex = i;
+        break;
+      }
+    }
+    if (foundRowIndex >= 0) {
+      const rowNum = foundRowIndex + 1;
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent(`PlayerGoals!A${rowNum}:C${rowNum}`)}?valueInputOption=RAW`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            values: [[pid, goalJson, now]],
+          }),
+        }
+      );
+    } else if (nextGoal) {
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent('PlayerGoals!A:C')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            values: [[pid, goalJson, now]],
+          }),
+        }
+      );
+    }
+  } else {
+    const idx = memoryStore.playerGoals.findIndex((r) => String(r.playerId) === pid);
+    if (nextGoal) {
+      const rec = { playerId: pid, goal: nextGoal, updatedAt: now };
+      if (idx >= 0) memoryStore.playerGoals[idx] = rec;
+      else memoryStore.playerGoals.push(rec);
+    } else if (idx >= 0) {
+      memoryStore.playerGoals.splice(idx, 1);
+    }
+  }
+
+  return {
+    playerId: pid,
+    updatedAt: now,
+    goal: nextGoal,
+  };
+}
+
+async function loadAllPlayerGoalsMap() {
+  const map = new Map();
+  const token = await getServiceAccessToken();
+  if (token) {
+    if (!sheetsBootstrapped) {
+      await ensureTabsAndSetup(token);
+      sheetsBootstrapped = true;
+    }
+    const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerGoals!A:C')}`);
+    const rows = parseSheetRows(res.values || []);
+    rows.forEach((r) => {
+      const pid = String(r.playerId || '');
+      if (!pid) return;
+      const g = sanitizeNextMatchGoalPayload(safeJson(r.goalJson, null), pid);
+      if (g) map.set(pid, g);
+    });
+    return map;
+  }
+  (memoryStore.playerGoals || []).forEach((r) => {
+    const pid = String(r.playerId || '');
+    if (!pid) return;
+    const g = sanitizeNextMatchGoalPayload(r.goal, pid);
+    if (g) map.set(pid, g);
+  });
+  return map;
+}
+
+async function evaluateActiveGoalsForGroupMatch({ matchId, isEdit = false, hasDemoJob = false, matchInput = {}, preparedDemo = null }) {
+  if (!matchId || (isEdit && !hasDemoJob)) return [];
+  const playersInMatch = Array.isArray(matchInput?.players) ? matchInput.players : [];
+  if (!playersInMatch.length) return [];
+
+  const goalMap = await loadAllPlayerGoalsMap();
+  if (!goalMap.size) return [];
+
+  const candidates = playersInMatch.filter((p) => {
+    const pid = String(p?.playerId || '');
+    const g = goalMap.get(pid);
+    return g && g.source !== 'personal' && g.metricKey !== 'custom';
+  });
+  if (!candidates.length) return [];
+
+  const appData = await loadCurrentAppData().catch(() => ({ players: [], matches: [] }));
+  let insights = null;
+  if (preparedDemo?.dossier) {
+    try {
+      const primaryDoc = preparedDemo.dossier;
+      const secondaryDoc = preparedDemo.deepObj || safeJson(preparedDemo.rawText, null);
+      const reportDoc = preparedDemo.report || null;
+      insights = computeDossierCoachingInsights(primaryDoc, appData.players || [], appData.matches || [], '', secondaryDoc, reportDoc);
+    } catch {
+      insights = null;
+    }
+  }
+
+  const profiles = Array.isArray(insights?.players_coaching_profiles) ? insights.players_coaching_profiles : [];
+  const playerMapObj = matchInput?.demoPlayerMap && typeof matchInput.demoPlayerMap === 'object' ? matchInput.demoPlayerMap : {};
+  const steamBySitePid = new Map();
+  Object.entries(playerMapObj).forEach(([sid, pid]) => {
+    if (sid && pid) steamBySitePid.set(String(pid), String(sid));
+  });
+
+  const updated = [];
+  for (const row of candidates) {
+    const pid = String(row.playerId);
+    const goal = goalMap.get(pid);
+    if (!goal) continue;
+    let pm = profiles.find((pr) => String(pr.site_player_id || '') === pid) || null;
+    if (!pm && steamBySitePid.has(pid)) {
+      const sid = steamBySitePid.get(pid);
+      pm = profiles.find((pr) => String(pr.steamid || '') === sid || String(pr.player_id || '').replace(/^steam:/, '') === sid) || null;
+    }
+    if (!pm && preparedDemo?.dossier) {
+      const matched = matchDossierPlayer(preparedDemo.dossier, pid, appData.players || [], preparedDemo.report || null);
+      if (matched) pm = profiles.find((pr) => String(pr.player_id) === String(matched.player_id)) || null;
+    }
+
+    const res = evaluateSingleGoalAgainstMatch({
+      goal,
+      matchKey: String(matchId),
+      mapLabel: clean(matchInput.mapName || preparedDemo?.mapLabel || '', 40),
+      playerStatRow: row,
+      playerCoachingMetrics: pm,
+      matchSource: 'group',
+    });
+    if (res.evaluated && res.evaluation) {
+      const saved = await savePlayerGoalForPlayer(pid, {
+        ...goal,
+        evaluation: res.evaluation,
+      });
+      updated.push({ playerId: pid, goal: saved.goal });
+    }
+  }
+  return updated;
+}
+
 app.post('/api/player/login', async (req, res, next) => {
   try {
     checkAuthRateLimit(req);
@@ -11117,6 +12937,162 @@ app.post('/api/player/personal-summary', async (req, res, next) => {
       clear: Boolean(payload.clear),
     });
     res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/player/goal', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    const result = await loadPlayerGoalForPlayer(auth.player.id);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/goal', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+    }
+    const payload = req.body?.goal !== undefined ? req.body.goal : (req.body || {});
+    const result = await savePlayerGoalForPlayer(auth.player.id, payload);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/player/goal', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+    }
+    const result = await savePlayerGoalForPlayer(auth.player.id, { clear: true });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/player/goal/evaluate', async (req, res, next) => {
+  try {
+    const auth = await requirePlayerAuth(req);
+    if (auth.mustChangePassword) {
+      throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+    }
+    const loaded = await loadPlayerGoalForPlayer(auth.player.id);
+    const goal = loaded?.goal;
+    if (!goal || !goal.text) {
+      return res.json({ ok: true, evaluated: false, skipReason: 'no_active_goal', goal: null });
+    }
+    if (goal.source === 'group') {
+      return res.json({ ok: true, evaluated: false, skipReason: 'source_mismatch', goal });
+    }
+    if (goal.metricKey === 'custom') {
+      return res.json({ ok: true, evaluated: false, skipReason: 'custom_metric', goal });
+    }
+
+    const matchBody = req.body?.match && typeof req.body.match === 'object' ? req.body.match : {};
+    const matchKey = clean(matchBody.id || req.body?.matchId || '', 120);
+    const mapLabel = clean(matchBody.mapName || '', 40);
+    const rawStats = matchBody.stats && typeof matchBody.stats === 'object' ? matchBody.stats : {};
+    const sanitizedStats = {
+      kills: rawStats.kills != null ? num(rawStats.kills) : null,
+      deaths: rawStats.deaths != null ? num(rawStats.deaths) : null,
+      assists: rawStats.assists != null ? num(rawStats.assists) : null,
+      hs: rawStats.hs != null ? Math.min(100, num(rawStats.hs)) : null,
+      hsPct: rawStats.hsPct != null ? Math.min(100, num(rawStats.hsPct)) : null,
+      adr: rawStats.adr != null ? num(rawStats.adr) : null,
+      ef: rawStats.ef != null ? num(rawStats.ef) : null,
+      ud: rawStats.ud != null ? num(rawStats.ud) : null,
+    };
+
+    let primaryDoc = null;
+    let secondaryDoc = null;
+    let reportDoc = null;
+    const rawJobId = String(req.body?.demoJobId || '').trim();
+    if (rawJobId) {
+      const jobId = validateDemoJobId(rawJobId);
+      const job = await getOrRestoreDemoJob(jobId);
+      if (job && job.status === 'ready') {
+        assertDemoJobAccess(job, auth);
+        const primaryPath = job.overviewPath || job.matchPath;
+        const secondaryPath = job.deepPath || job.rawPath;
+        if (primaryPath && isPathInsideDir(primaryPath, job.dir)) {
+          primaryDoc = safeJson(await fs.promises.readFile(primaryPath, 'utf8').catch(() => ''), null);
+        }
+        if (secondaryPath && isPathInsideDir(secondaryPath, job.dir)) {
+          secondaryDoc = safeJson(await fs.promises.readFile(secondaryPath, 'utf8').catch(() => ''), null);
+        }
+        if (job.reportPath && isPathInsideDir(job.reportPath, job.dir)) {
+          reportDoc = safeJson(await fs.promises.readFile(job.reportPath, 'utf8').catch(() => ''), null);
+        }
+      }
+    } else if (matchBody.demoArchive?.overviewFileId && isValidDriveFileId(matchBody.demoArchive.overviewFileId)) {
+      const driveToken = extractPersonalDriveAccessToken(req);
+      if (driveToken) {
+        const reqCache = new Map();
+        primaryDoc = await downloadPersonalDriveJsonFile(driveToken, matchBody.demoArchive.overviewFileId, reqCache).catch(() => null);
+        if (primaryDoc) {
+          const isOv = primaryDoc.contract === 'cs2-ai-overview';
+          const [sec, rep] = await Promise.all([
+            isOv && isValidDriveFileId(matchBody.demoArchive.deepFileId)
+              ? downloadPersonalDriveJsonFile(driveToken, matchBody.demoArchive.deepFileId, reqCache).catch(() => null)
+              : Promise.resolve(null),
+            isValidDriveFileId(matchBody.demoArchive.reportFileId)
+              ? downloadPersonalDriveJsonFile(driveToken, matchBody.demoArchive.reportFileId, reqCache).catch(() => null)
+              : Promise.resolve(null),
+          ]);
+          if (isOv && sec && !verifyAiPairConsistency(primaryDoc, sec).ok) {
+            primaryDoc = null;
+          } else {
+            secondaryDoc = sec;
+            reportDoc = rep;
+          }
+        }
+      }
+    }
+
+    let pm = null;
+    if (primaryDoc) {
+      try {
+        const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc);
+        pm = resolvePersonalMetricsFromInsights(
+          insights,
+          primaryDoc,
+          { ...auth.player, steamPlayerName: clean(req.body?.steamPlayerName || matchBody.steamPlayerName || '', 60) },
+          { stats: sanitizedStats },
+          reportDoc
+        );
+      } catch {
+        pm = null;
+      }
+    }
+
+    const effectiveMatchSource = (primaryDoc || matchBody.source === 'demo') ? 'demo' : 'personal';
+    const evalOut = evaluateSingleGoalAgainstMatch({
+      goal,
+      matchKey,
+      mapLabel,
+      playerStatRow: sanitizedStats,
+      playerCoachingMetrics: pm,
+      matchSource: effectiveMatchSource,
+    });
+
+    if (!evalOut.evaluated || !evalOut.evaluation) {
+      return res.json({ ok: true, evaluated: false, skipReason: evalOut.skipReason || 'metric_unavailable', goal });
+    }
+
+    const saved = await savePlayerGoalForPlayer(auth.player.id, {
+      ...goal,
+      evaluation: evalOut.evaluation,
+    });
+    res.json({ ok: true, evaluated: true, goal: saved.goal, evaluation: evalOut.evaluation });
   } catch (err) {
     next(err);
   }
@@ -11269,6 +13245,216 @@ app.post('/api/player/update-profile', async (req, res, next) => {
   }
 });
 
+function normalizeResponseStyle(raw) {
+  const s = clean(raw || 'coach', 16).toLowerCase();
+  return s === 'simple' ? 'simple' : 'coach';
+}
+
+function buildResponseStyleInstruction(responseStyle) {
+  if (responseStyle === 'simple') {
+    return [
+      'TERMINOLOGY MODE = SIMPLE (ساده):',
+      '- Use clear, everyday Persian accessible to a newer CS2 player. Avoid raw tick numbers, formulas, and heavy jargon unless briefly translated in plain words (e.g., explain trade as «انتقام گرفتن سریع از کیلِ هم‌تیمی» or ADR as «میانگین دمیج در هر راند»).',
+      '- IMPORTANT: `simple` adjusts terminology depth ONLY — do NOT force shorter or longer answers; match length naturally to the question itself.',
+    ].join('\n');
+  }
+  return [
+    'TERMINOLOGY MODE = COACH (تخصصی):',
+    '- Use crisp, technical Tier-1 CS2 coaching Persian (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, map callout) and exact denominators/sample sizes when present.',
+    '- IMPORTANT: `coach` adjusts terminology depth ONLY — match length and depth naturally to the question itself; never pad a quick numeric question with filler.',
+  ].join('\n');
+}
+
+function buildAdaptiveChatPolicyInstructions() {
+  return [
+    '۰. تشخیص خودکار نیت سؤال، قالب آزاد و طول تطبیقی (ممنوعیت قالب ثابت):',
+    '- هیچ قالب ثابت، تعداد بولت اجباری یا شابلون تکراری (مثل کارت + ۳ نکته + ۱ تمرین) برای همهٔ سؤال‌ها ندارید. طول پاسخ (کوتاه ۱–۲ خطی تا تحلیل عمیق) را صرفاً بر اساس نیت واقعی سؤال و پیوستگی مکالمه تعیین کنید:',
+    '  • سؤال سریع/عددی (مثلاً «چند تا هدشات زدم؟»): ۱ تا ۲ خط متن ساده + عدد دقیق و منبع. بدون تیتر، جدول یا توصیهٔ تمرینی اضافه.',
+    '  • مقایسه (مثلاً «CT بهترم یا T؟» یا «لابی ۵v۵ یا استیم شخصی؟»): جدول/مقایسهٔ کوتاه و شفاف + ۱ جمله جمع‌بندی.',
+    '  • بررسی یک راند خاص (مثلاً «راند ۱۴ چی شد؟»): تایم‌لاین کوتاه چندخطی (خرید ← درگیری ← چرخش ← پایان). بدون تحلیل کل مسابقه.',
+    '  • چرایی/عیب‌یابی (مثلاً «چرا انقدر مردم؟»): علت اصلی مستند در خط اول + ۲ تا ۳ شاهد عددی واقعی (راند/سلاح/منطقه مپ) + حداکثر ۱ اصلاح مشخص در صورت ارتباط.',
+    '  • درخواست تمرین/بهبود: ۱ تا ۳ تمرین عملی با موقعیت اجرا و معیار سنجش. بدون کپی کردن کل اسکوربورد.',
+    '  • تصمیم‌گیری/تاکتیک (مثلاً «کدوم مپ رو پیک بدیم؟»): پیشنهاد مستقیم در خط اول + دلیل عددی + ریسک یا جایگزین.',
+    '  • خلاصه/روایت بازی: متن روان و گزارشگرگونه + ۱ تا ۲ لحظهٔ کلیدی.',
+    '  • سؤال باز/مبهم (مثلاً «بازیم چطور بود؟» یا «چه خبر؟»): به‌جای مقالهٔ بلند از تمام زاویه‌ها، مستقیماً با **مهم‌ترین نکتهٔ واقعی** شروع کنید.',
+    '- قانون اولویت‌بندی «مهم‌ترین نکته» در سؤال‌های باز:',
+    '  (۱) ناهنجاری یا تغییر محسوس نسبت به خود بازیکن (مثلاً افت/بهبود در `trends`، اختلاف شدید CT/T در `side_splits` یا تفاوت `dualSourceComparison`).',
+    '  (۲) اهرم اثرگذار روی نتیجهٔ مسابقه (باخت راندهای `5v4`، `anti_eco_loss`، کلاچ یا راندهای `turning_points`).',
+    '  (۳) کفایت و اطمینان داده (هرگز روی نمونهٔ کوچک حکم کلی ندهید؛ اگر دمو نیست از آمار اسکوربورد انتخاب کنید).',
+    '- پیوستگی مکالمه و منع تکرار: اگر تاریخچهٔ گفت‌وگو دربارهٔ یک مسابقه، راند یا موضوع مشخص است و سؤال بعدی کوتاه است (مثلاً «چرا باختیم؟» یا «بیشتر بگو»)، همان زمینهٔ فعال را حفظ کنید. آمار، جمله یا توصیه‌ای را که در پیام‌های قبلی گفته‌اید دوباره تکرار نکنید و مستقیم وارد زاویهٔ جدید شوید.',
+  ].join('\n');
+}
+
+const VALID_RESPONSE_SHAPES = new Set(['text', 'comparison', 'timeline', 'plan', 'recap']);
+const VALID_FOLLOWUP_REQUIRES = new Set([
+  'any',
+  'group_matches',
+  'personal_matches',
+  'dual_source',
+  'demo',
+  'turning_points',
+  'economy',
+  'clutches',
+  'side_splits',
+  'lobby_analysis',
+  'trends',
+]);
+
+function normalizeResponseShape(raw) {
+  const s = clean(raw || 'text', 24).toLowerCase();
+  return VALID_RESPONSE_SHAPES.has(s) ? s : 'text';
+}
+
+function buildChatAvailableDataFlags(contextObj = {}) {
+  const demoCoaching = contextObj?.scopedMatchDemoCoaching || null;
+  const hasScopedDemo = Boolean(demoCoaching);
+  const hasAnyArchive = Array.isArray(contextObj?.demoArchives) && contextObj.demoArchives.length > 0;
+  const qStatus = demoCoaching?.quality_status || demoCoaching?.quality?.status || '';
+  const demoReliable = Boolean(
+    hasScopedDemo && (demoCoaching?.round_derived_metrics_reliable === true || qStatus === 'valid')
+  );
+  const groupMatchesCount = num(contextObj?.siteStatsTotals?.totalMatches);
+  const personalMatchesCount = num(contextObj?.personalSteamWorkspace?.totalPersonalMatches);
+  const dualStatus = contextObj?.dualSourceComparison?.status || '';
+  const groupTrendsOk = contextObj?.currentPlayerGroup?.trends?.status && contextObj.currentPlayerGroup.trends.status !== 'insufficient_data';
+  const personalTrendsOk = contextObj?.personalSteamWorkspace?.trends?.status && contextObj.personalSteamWorkspace.trends.status !== 'insufficient_data';
+  const lobbyOk = contextObj?.lobbyState?.lobbyAnalysis?.status && contextObj.lobbyState.lobbyAnalysis.status !== 'insufficient_data';
+  const teamsReport = Array.isArray(demoCoaching?.teams_tactical_report) ? demoCoaching.teams_tactical_report : [];
+
+  const hasTurningPoints = Boolean(
+    hasScopedDemo && Array.isArray(demoCoaching?.turning_points) && demoCoaching.turning_points.length > 0
+  );
+  const econObj = demoCoaching?.economy_overview || demoCoaching?.economy_breakdown || null;
+  const covEconStatus = demoCoaching?.data_coverage_and_limits?.economy_status || demoCoaching?.coverage?.economy?.status || '';
+  const hasEconomy = Boolean(
+    hasScopedDemo && (
+      (econObj && econObj.status && econObj.status !== 'unavailable') ||
+      (covEconStatus === 'available' || covEconStatus === 'partial') ||
+      teamsReport.some((t) => t?.economySummary && t.economySummary.status !== 'unavailable')
+    )
+  );
+  const tacObj = demoCoaching?.tactical_overview || demoCoaching?.tactical_metrics || null;
+  const hasClutches = Boolean(
+    demoReliable && (
+      (tacObj && tacObj.status && tacObj.status !== 'unavailable') ||
+      teamsReport.some((t) => t?.tacticalSummary?.clutches && t.tacticalSummary.clutches.status !== 'unavailable')
+    )
+  );
+  const fpc = demoCoaching?.focused_player_coaching || null;
+  const hasSideSplits = Boolean(
+    demoReliable && (
+      fpc?.side_splits ||
+      (fpc?.ct && fpc?.t) ||
+      teamsReport.some((t) => Boolean(t?.sideSplitsV2 || (t?.ctSide && t?.tSide))) ||
+      demoCoaching?.team_splits ||
+      demoCoaching?.ct_vs_t_summary
+    )
+  );
+
+  let dataConfidence = 'none';
+  if (hasScopedDemo) {
+    dataConfidence = demoReliable ? 'full_demo' : 'limited_demo';
+  } else if (hasAnyArchive && contextObj?.activeScope?.mode !== 'match') {
+    dataConfidence = 'limited_demo';
+  } else if (groupMatchesCount > 0 || personalMatchesCount > 0) {
+    dataConfidence = 'scoreboard_only';
+  }
+
+  return {
+    flags: {
+      any: true,
+      group_matches: groupMatchesCount > 0,
+      personal_matches: personalMatchesCount > 0,
+      dual_source: dualStatus === 'available' || dualStatus === 'limited',
+      demo: hasScopedDemo || hasAnyArchive,
+      turning_points: hasTurningPoints,
+      economy: hasEconomy,
+      clutches: hasClutches,
+      side_splits: hasSideSplits,
+      lobby_analysis: Boolean(lobbyOk),
+      trends: Boolean(groupTrendsOk || personalTrendsOk),
+    },
+    dataConfidence,
+  };
+}
+
+function sanitizeAndValidateFollowUps(rawFollowUps, availableFlags = {}, suppress = false) {
+  if (suppress || !Array.isArray(rawFollowUps)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawFollowUps) {
+    if (out.length >= 3) break;
+    if (!item || typeof item !== 'object') continue;
+    const label = clean(item.label, 64);
+    const prompt = clean(item.prompt || item.label, 240);
+    const reqKeyRaw = clean(item.requiresData || 'any', 32).toLowerCase();
+    const requiresData = VALID_FOLLOWUP_REQUIRES.has(reqKeyRaw) ? reqKeyRaw : 'any';
+    if (!label || !prompt) continue;
+    if (!availableFlags[requiresData]) continue;
+    const norm = label.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    out.push({ label, prompt, requiresData });
+  }
+  return out;
+}
+
+function buildProactiveChatOpener(contextObj = {}) {
+  const dc = contextObj?.scopedMatchDemoCoaching || null;
+  if (dc) {
+    const qStatus = dc.quality_status || dc.quality?.status || '';
+    const demoReliable = Boolean(dc.round_derived_metrics_reliable === true || qStatus === 'valid');
+    const tp = Array.isArray(dc.turning_points) ? dc.turning_points[0] : null;
+    if (tp && tp.round_number) {
+      return `راند ${tp.round_number} یکی از نقاط عطف این بازی بود — ببینیم دقیقاً چه اتفاقی افتاد؟`;
+    }
+    const teamsReport = Array.isArray(dc.teams_tactical_report) ? dc.teams_tactical_report : [];
+    const teamsAdv = teamsReport.length
+      ? teamsReport.map((t) => t?.tacticalSummary).filter(Boolean)
+      : (Array.isArray(dc?.tactical_metrics?.by_team) ? dc.tactical_metrics.by_team : []);
+    if (demoReliable && teamsAdv.length) {
+      const lostAdv = teamsAdv.find((t) => num(t?.man_advantage?.opportunities_5v4) >= 3 && num(t?.man_advantage?.wins_5v4) < num(t?.man_advantage?.opportunities_5v4));
+      if (lostAdv) {
+        const lostCount = num(lostAdv.man_advantage.opportunities_5v4) - num(lostAdv.man_advantage.wins_5v4);
+        if (lostCount >= 2) {
+          return `در این بازی ${lostCount} موقعیت ۵ به ۴ از دست رفته — ببینیم کجا چرخید؟`;
+        }
+      }
+    }
+    const econRows = teamsReport.length
+      ? teamsReport.map((t) => t?.economySummary).filter(Boolean)
+      : (Array.isArray(dc?.economy_breakdown?.by_team) ? dc.economy_breakdown.by_team : []);
+    const antiEco = econRows.find((t) => num(t?.anti_eco_losses) >= 1) || null;
+    if (antiEco) {
+      return `توی این بازی ${num(antiEco.anti_eco_losses)} راند آنتی‌اکو از دست رفته — می‌خوای راندش رو مرور کنیم؟`;
+    }
+  }
+
+  const dualHighlight = Array.isArray(contextObj?.dualSourceComparison?.highlights_fa)
+    ? contextObj.dualSourceComparison.highlights_fa[0]
+    : '';
+  if (dualHighlight && contextObj?.dualSourceComparison?.status !== 'insufficient_data') {
+    return clean(dualHighlight, 150);
+  }
+
+  const trends = contextObj?.currentPlayerGroup?.trends || contextObj?.personalSteamWorkspace?.trends || null;
+  if (trends && trends.status !== 'insufficient_data' && trends.overall_momentum) {
+    if (trends.overall_momentum === 'افت' && Array.isArray(trends.declining_metrics) && trends.declining_metrics.length) {
+      return `روند اخیرت نشانه‌ای از افت داره — ببینیم روی کدوم شاخص بیشترین تغییر افتاده؟`;
+    }
+    if (trends.overall_momentum === 'بهبود' && Array.isArray(trends.improving_metrics) && trends.improving_metrics.length) {
+      return `روند چند بازی اخیرت رو به بهبوده — می‌خوای ببینیم چی بیشتر بهتر شده؟`;
+    }
+  }
+
+  const topPickA = contextObj?.lobbyState?.lobbyAnalysis?.pick_ban_recommendations?.team_a?.suggested_picks?.[0];
+  if (topPickA && topPickA.games >= 3 && topPickA.win_rate_pct !== null) {
+    return `روی ${topPickA.map_name} تو ${topPickA.games} بازی نرخ برد ${topPickA.win_rate_pct}٪ ثبت شده — پیشنهاد پیک و بن لابی رو ببینی؟`;
+  }
+
+  return null;
+}
+
 app.post('/api/ai/player-analysis', async (req, res, next) => {
   try {
     const auth = await requirePlayerAuth(req);
@@ -11282,6 +13468,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
     const mapId = clean(payload.mapId, 80);
     const rawDataSource = clean(payload.dataSource || 'group', 16).toLowerCase();
     const dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+    const responseStyle = normalizeResponseStyle(payload.responseStyle);
     const force = Boolean(payload.force);
     if (!playerId) throw createError('شناسه بازیکن الزامی است.', 400);
 
@@ -11294,7 +13481,7 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
       ? payload.personalDriveToken.trim().slice(0, 2048)
       : '';
 
-    const cacheKey = dataSource === 'group' ? `analysis:v2:${playerId}:${categoryId}:${mapId}:group` : '';
+    const cacheKey = dataSource === 'group' ? `analysis:v5:${playerId}:${categoryId}:${mapId}:group:${responseStyle}` : '';
     if (cacheKey && !force && aiCache.has(cacheKey)) {
       return res.json({ ...aiCache.get(cacheKey), cached: true });
     }
@@ -11431,6 +13618,23 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
             : personalProfile.trends)
         : null;
 
+      const dualSourceComparison = (dataSource === 'both' && groupProfile && personalProfile)
+        ? compareGroupVsPersonalProfiles(
+            {
+              statsSummary: groupProfile.statsSummary,
+              mapBreakdown: groupProfile.mapBreakdown,
+              trends: groupTrendsFinal,
+              demoSummary: groupDemoClean,
+            },
+            {
+              statsSummary: personalProfile.statsSummary,
+              mapBreakdown: personalProfile.mapBreakdown,
+              trends: personalTrendsFinal,
+              demoSummary: personalDemoClean,
+            },
+          )
+        : null;
+
       const compactProfile = {
         dataSource,
         player: {
@@ -11459,26 +13663,31 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
             ...(personalDemoClean ? { demoTacticalSummary: personalDemoClean } : {}),
           },
         } : {}),
+        ...(dualSourceComparison ? { dualSourceComparison } : {}),
       };
 
       const sourceRule = dataSource === 'personal'
         ? 'ACTIVE DATA SOURCE = PERSONAL STEAM WORKSPACE ONLY (CS2 Data Google Drive). Focus exclusively on personalSteamProfile (Premier/Competitive/FACEIT solo or stack performance, personal map pool, and personal demo telemetry). Do NOT invent 5v5 group teammates or group league stats.'
         : dataSource === 'both'
-          ? 'ACTIVE DATA SOURCE = COMBINED DUAL-MODE (group5v5Profile + personalSteamProfile). Compare how the player performs in 5v5 friendly lobby vs personal Steam/Premier/FACEIT matches, keeping the two pools strictly labeled and never mixing their win rates or medals.'
+          ? 'ACTIVE DATA SOURCE = COMBINED DUAL-MODE (group5v5Profile + personalSteamProfile + dualSourceComparison). Compare how the player performs in 5v5 friendly lobby vs personal Steam/Premier/FACEIT matches using `dualSourceComparison` (`separate_sources_only: true`). Keep the two pools strictly labeled and NEVER sum their matches, win rates, or medals.'
           : 'ACTIVE DATA SOURCE = GROUP 5v5 LOBBY ONLY. Focus strictly on group5v5Profile, lobbyAverages, teammatesContext, and group demoTacticalSummary.';
 
       const ai = getGeminiClient();
       const systemInstruction = [
-        'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.',
+        responseStyle === 'simple'
+          ? 'You are a clear, supportive CS2 Coach speaking natural, beginner-friendly Persian (فارسی ساده، روان و قابل‌فهم). No emojis.'
+          : 'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.',
+        buildResponseStyleInstruction(responseStyle),
         sourceRule,
-        'STRICT GROUNDING RULES:',
-        '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
-        '2. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0).',
-        '3. Whenever `precomputedMetricsByDemo` is present, proactively inspect those stored metrics even if the player did not ask about a named statistic. Use only `eligible_for_coaching: true`, include the sample/denominator and limitation, and treat `limited` or low-confidence results as tentative. Keep each demo separate; do not merge its metrics into another match. Use round-dependent data only for a demo whose `roundDerivedMetricsReliable` is true.',
-        '4. When demoTacticalSummary is present, choose only the strongest evidence relevant to the profile: opening duel efficiency, trading, flash discipline, utility, hitgroups, phases, or weapon matchups. Do not mechanically enumerate every category; any round-dependent figure requires valid round quality, and utility throw counts require validated unique throws.',
-        '5. Use `summary.event_counts.grenade_throws` and `utility_summary` ONLY when `coverage.grenade_throws.status` is `available` or `complete` (validating unique projectile deduplication); otherwise treat raw throw counts as unavailable unless unique projectile identity has been verified.',
-        '6. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
-        '7. Give actionable, concrete CS2 coaching solutions tied to the chosen evidence. Avoid unsupported benchmarks or exact position claims; give a specific practice action when the data supports one.',
+        'PRIORITY & GROUNDING RULES:',
+        '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, callout, trend, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
+        '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal insight following priority: (a) noticeable anomaly/shift relative to the player baseline (`trends`, `side_splits`, `dualSourceComparison`), (b) high-leverage match impact (`5v4`, `anti_eco_loss`, clutches, `early_deaths_under_20s`, `turning_points`), (c) sample sufficiency and confidence (never judge traits from tiny samples).',
+        '3. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0).',
+        '4. Whenever `precomputedMetricsByDemo` is present, proactively inspect those stored metrics even if the player did not ask about a named statistic. Use only `eligible_for_coaching: true`, include the sample/denominator and limitation, and treat `limited` or low-confidence results as tentative. Keep each demo separate; do not merge its metrics into another match. Use round-dependent data only for a demo whose `roundDerivedMetricsReliable` is true.',
+        '5. When demoTacticalSummary or `trends` is present, choose only the strongest evidence relevant to the profile (`side_splits`, `tactical_metrics`, `utility_summary`, `weapon_stats`, `hotspot_*_callouts`, `economy_breakdown`, or multi-match `trends`). Do not mechanically enumerate every category; adapt item length to what the evidence actually supports.',
+        '6. Use `summary.event_counts.grenade_throws` and `utility_summary` ONLY when `coverage.grenade_throws.status` is `available` or `complete` (validating unique projectile deduplication); otherwise treat raw throw counts as unavailable unless unique projectile identity has been verified.',
+        '7. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, `trends`, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
+        '8. Give actionable, concrete CS2 coaching solutions tied to the chosen evidence. Avoid unsupported benchmarks or exact position claims; give a specific practice action when the data supports one.',
       ].join('\n');
 
       const promptText = [
@@ -11606,9 +13815,41 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
 
       const totalDemosAnalyzed = (groupDemoSummary?.demosAnalyzedCount || 0) + (personalDemoSummary?.demosAnalyzedCount || 0);
 
+      const pickDemoSnapshot = (d) => {
+        if (!d || !d.demosAnalyzedCount) return null;
+        return {
+          demosCount: d.demosAnalyzedCount,
+          totalRounds: d.totalDemoRounds ?? null,
+          openingWinPct: d.openingWinPct ?? null,
+          untradedDeathPct: d.untradedDeathPct ?? null,
+          avgKastPct: d.avgKastPct ?? null,
+          clutchesWon: d.clutchesWon ?? null,
+          friendlyBlindPct: d.flashDiscipline?.friendlyBlindPct ?? null,
+          utilPer10Rounds: d.utilityDiscipline?.utilPer10Rounds ?? null,
+        };
+      };
+      const pickSideSplit = (d) => {
+        if (!d || (!d.ctSide?.rounds && !d.tSide?.rounds)) return null;
+        return {
+          demosCount: d.demosAnalyzedCount || 0,
+          ctSide: d.ctSide || null,
+          tSide: d.tSide || null,
+        };
+      };
+
+      const hasDemoAlerts = Boolean(
+        (groupDemoClean?.qualityAlerts?.length) || (personalDemoClean?.qualityAlerts?.length)
+      );
+      const totalGamesAnalyzed = (groupProfile?.statsSummary?.games || 0) + (personalProfile?.statsSummary?.games || 0);
+      const analysisDataConfidence = totalDemosAnalyzed > 0
+        ? (hasDemoAlerts ? 'limited_demo' : 'full_demo')
+        : (totalGamesAnalyzed > 0 ? 'scoreboard_only' : 'none');
+
       const result = {
         cached: false,
         dataSource,
+        responseStyle,
+        dataConfidence: analysisDataConfidence,
         generatedAt: new Date().toISOString(),
         playerId: targetPlayer.id,
         playerName: targetPlayer.name,
@@ -11617,6 +13858,19 @@ app.post('/api/ai/player-analysis', async (req, res, next) => {
         personalStatsSummary: personalProfile?.statsSummary || null,
         lobbyAverages: groupProfile?.lobbyAverages || null,
         demosAnalyzedCount: totalDemosAnalyzed,
+        visualData: {
+          groupTrends: groupTrendsFinal || null,
+          personalTrends: personalTrendsFinal || null,
+          sideSplits: {
+            group: pickSideSplit(groupDemoClean),
+            personal: pickSideSplit(personalDemoClean),
+          },
+          demoSnapshots: {
+            group: pickDemoSnapshot(groupDemoClean),
+            personal: pickDemoSnapshot(personalDemoClean),
+          },
+          ...(dualSourceComparison ? { dualSourceComparison } : {}),
+        },
         analysis: {
           primaryRole: clean(parsed.primaryRole, 100),
           secondaryRole: clean(parsed.secondaryRole, 100),
@@ -11960,10 +14214,10 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
     };
   });
 
-  const maxMatchesInPrompt = scopeMode === 'match' ? 1 : scopeMode === 'category' ? 30 : 80;
+  const maxMatchesInPrompt = scopeMode === 'match' ? 1 : scopeMode === 'category' ? 15 : 20;
   let includedMatches = compactMatchesAll;
   if (compactMatchesAll.length > maxMatchesInPrompt) {
-    const myIds = new Set(myMatches.map((x) => x.matchId));
+    const myIds = new Set(myMatches.slice(-8).map((x) => x.matchId));
     const recentSlice = compactMatchesAll.slice(-maxMatchesInPrompt);
     const recentIds = new Set(recentSlice.map((x) => x.matchId));
     const extraMyMatches = compactMatchesAll.filter((x) => myIds.has(x.matchId) && !recentIds.has(x.matchId));
@@ -12004,7 +14258,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
     assist_leader: 'Assist Leader هفته',
   };
 
-  const compactMedals = medals.slice(-100).map((md) => ({
+  const compactMedals = medals.slice(-40).map((md) => ({
     scope: md.scope,
     medal: medalTitles[md.medalKey] || md.medalKey,
     player: resolvePlayerName(md.playerId),
@@ -12065,7 +14319,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
   const personalProfile = includePersonal
     ? computePersonalTacticalProfile(authPlayer, scopedPersonalMatches, '')
     : null;
-  const maxPersonalInPrompt = scopeMode === 'match' ? 1 : 45;
+  const maxPersonalInPrompt = scopeMode === 'match' ? 1 : 20;
   const includedPersonalMatches = scopedPersonalMatches.slice(-maxPersonalInPrompt).map((pm) => ({
     personalMatchId: pm.id,
     dateISO: String(pm.date || '').slice(0, 10),
@@ -12149,7 +14403,7 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
           assists: x.a,
           avgRating: x.games ? Math.round((x.ratingSum / x.games) * 10) / 10 : 0,
         })),
-        matches: myMatches,
+        matches: myMatches.slice(-20),
       },
       playersCareer,
       matches: includedMatches,
@@ -12168,6 +14422,14 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
               weekLabel: lobby.teamAssignment.weekLabel || '',
             }
           : null,
+        ...(scopeMode !== 'match'
+          ? {
+              lobbyAnalysis: computeLobbyTacticalAnalysis(data, {
+                matches: scopeMode === 'category' && matches.length > 0 ? matches : allMatches,
+                lobbyState: lobby,
+              }),
+            }
+          : {}),
       },
     } : {}),
     ...(includePersonal ? {
@@ -12183,6 +14445,50 @@ function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope 
       },
     } : {}),
     demoArchives: combinedDemoArchives,
+    ...(dataSource === 'both' ? {
+      dualSourceComparison: compareGroupVsPersonalProfiles(
+        myCareer ? {
+          statsSummary: {
+            games: myCareer.games,
+            wins: myCareer.wins,
+            deaths: myCareer.deaths,
+            winRatePct: myCareer.winRatePct,
+            kd: myCareer.deaths > 0 ? myCareer.kd : null,
+            adrAvg: myCareer.adrAvg,
+            hsPct: myCareer.hsAvgPct,
+            avgScore: myCareer.avgRating,
+            assists: myCareer.assists,
+            ef: myCareer.ef,
+            ud: myCareer.ud,
+          },
+          mapBreakdown: Array.from(myMapAgg.values()).map((x) => ({
+            mapName: x.map,
+            games: x.games,
+            wins: x.wins,
+            kd: x.d > 0 ? Math.round((x.k / x.d) * 100) / 100 : null,
+            avgScore: x.games ? Math.round((x.ratingSum / x.games) * 10) / 10 : null,
+          })),
+          trends: computeMultiMatchTrends(
+            myMatches.map((x) => ({
+              date: x.dateISO,
+              won: x.won,
+              kills: x.k,
+              deaths: x.d,
+              hsPct: x.hs,
+              adr: x.adr,
+              ef: x.ef,
+              ud: x.ud,
+            })),
+            { sourceLabel: 'group', windowSize: 5, minPerWindow: 3 },
+          ),
+        } : null,
+        personalProfile ? {
+          statsSummary: personalProfile.statsSummary,
+          mapBreakdown: personalProfile.mapBreakdown,
+          trends: personalProfile.trends,
+        } : null,
+      ),
+    } : {}),
     ...(scopedMatchDemoCoaching ? { scopedMatchDemoCoaching } : {}),
   };
 }
@@ -12225,6 +14531,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
     checkAiRateLimit(req);
 
     const rawMessage = clean(req.body?.message, 900);
+    const isFollowUp = Boolean(req.body?.isFollowUp);
     if (!rawMessage) {
       throw createError('متن پیام را بنویسید.', 400);
     }
@@ -12241,6 +14548,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
     const rawDataSource = clean(req.body?.dataSource || 'group', 16).toLowerCase();
     const dataSource = ['group', 'personal', 'both'].includes(rawDataSource) ? rawDataSource : 'group';
+    const responseStyle = normalizeResponseStyle(req.body?.responseStyle);
     const personalMatches = dataSource !== 'group' ? sanitizePersonalMatchesInput(req.body?.personalMatches) : [];
     const personalDriveToken = dataSource !== 'group' && typeof req.body?.personalDriveToken === 'string'
       ? req.body.personalDriveToken.trim().slice(0, 2048)
@@ -12333,6 +14641,8 @@ app.post('/api/ai/chat', async (req, res, next) => {
       personalArchives: personalArchivesList,
       hasPersonalDriveToken: Boolean(personalDriveToken),
     });
+    const { flags: availableDataFlags, dataConfidence } = buildChatAvailableDataFlags(contextObj);
+    const proactiveOpener = buildProactiveChatOpener(contextObj);
     const contextJson = JSON.stringify(contextObj);
 
     const sourceModeDesc = dataSource === 'personal'
@@ -12362,27 +14672,30 @@ app.post('/api/ai/chat', async (req, res, next) => {
     }
 
     const systemInstruction = [
-      'شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ CS2 Lobby هستید.',
+      responseStyle === 'simple'
+        ? 'شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ CS2 Lobby هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.'
+        : 'شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ CS2 Lobby هستید.',
+      buildResponseStyleInstruction(responseStyle),
       `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}).`,
       dataSource === 'personal'
         ? 'منبع فعال فقط بازی‌های شخصی استیم (`personalSteamWorkspace`) است. روی آمار فردی، مپ‌پول شخصی، مودهای Premier/Competitive/FACEIT و دموهای درایو شخصی متمرکز شوید و آمار لیگ گروهی ۵v۵ نسازید.'
         : dataSource === 'both'
-          ? 'هر دو منبع `currentPlayerGroup` (لابی ۵v۵) و `personalSteamWorkspace` (استیم شخصی) در اختیار شماست. هرگز آمار و برد/باخت این دو را در هم جمع نبندید؛ اگر کاربر مقایسه خواست یا پاسخ کلی پرسید، این دو کارنامه را کنار هم و با برچسب شفاف تفکیک و مقایسه کنید.'
-          : 'منبع فعال مسابقات گروهی ۵v۵ لابی (`currentPlayerGroup`، `teamsOverview`، `playersCareer` و `medals`) است.',
+          ? 'هر دو منبع `currentPlayerGroup` (لابی ۵v۵) و `personalSteamWorkspace` (استیم شخصی) به همراه `dualSourceComparison` (`separate_sources_only: true`) در اختیار شماست. هرگز آمار و برد/باخت این دو را در هم جمع نبندید؛ اگر کاربر مقایسه خواست یا پاسخ کلی پرسید، این دو کارنامه را مجزا و با برچسب شفاف کنار هم مقایسه کنید.'
+          : 'منبع فعال مسابقات گروهی ۵v۵ لابی (`currentPlayerGroup`، `teamsOverview`، `playersCareer`، `lobbyState.lobbyAnalysis` و `medals`) است.',
       scopeInstruction,
       '',
-      '۱. هویت مربی‌گری حرفه‌ای (فراتر از آمار خام):',
-      '- اگر بازیکن سؤال ساده و مشخصی پرسید (مثلاً تعداد کیل یا برد در یک بازی)، دقیق، کوتاه و مستند به شماره راند/تیک پاسخ دهید.',
-      '- پاسخ را با توجه به خود سؤال بسازید؛ هیچ قالب، تعداد بخش، تیتر یا ترتیب ثابتی برای همهٔ جواب‌ها ندارید. سؤال ساده را مستقیم و کوتاه جواب دهید؛ سؤال تحلیلی را مثل گفت‌وگوی یک مربی باتجربه پیش ببرید و فقط اگر به فهم کمک می‌کند تیتر بگذارید.',
-      '- از dump کردن آمار و تکرار همهٔ داده‌های context خودداری کنید. برای هر پاسخ، مهم‌ترین یک تا سه نشانهٔ مرتبط را انتخاب کنید، معنای داخل بازی آن‌ها را توضیح دهید و به یک تصمیم یا تمرین مشخص وصل کنید. اگر داده کافی برای توصیه نیست، صادقانه بگویید چه چیزی کم است.',
-      '- لحن طبیعی، حرفه‌ای، روشن و خطاب به همین بازیکن باشد؛ از نام او فقط وقتی در جمله طبیعی است استفاده کنید. تنوع را از زاویهٔ سؤال و شواهد مرتبط بسازید، نه با عبارت‌های کلیشه‌ای یا تعریف بی‌پشتوانه. آمار چند بازی را فقط وقتی تاریخچه و نمونهٔ کافی در context هست به روند شخصی بازیکن نسبت دهید.',
-      '- واقعیت، محاسبه و برداشت مربی را در متن به زبان طبیعی از هم جدا کنید: آمار مستقیم را به منبع نسبت دهید؛ شاخص مشتق‌شده را با صورت/مخرج یا تعداد نمونه توضیح دهید؛ علت تاکتیکی تأییدنشده را احتمالی بیان کنید. برای آمار خام یا درصد، توضیح بدهید چرا در تصمیم بازی اهمیت دارد.',
-      '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، شاخص‌های اصلی و `precomputed_coaching_metrics` موجود را خودکار بررسی کنید؛ منتظر نمانید کاربر نام شاخص را بپرسد. از میان شاخص‌های `eligible_for_coaching: true` فقط موارد مرتبط را انتخاب کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
-      '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمارهای اصلی و مشتق‌شده را در یک مسابقه با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
-      '- شاخص‌های وابسته به راند، از جمله CT/T، KAST محاسبه‌شده از رویدادها، اپنینگ و دث بدون ترید، فقط وقتی مجازند که `round_derived_metrics_reliable: true` باشد یا کیفیت راندهای مربوطه صریحاً `valid` باشد. در غیر این صورت از نسخهٔ ذخیره‌شدهٔ آن شاخص هم استفاده نکنید و به شاخص‌های کلیِ واجد شرایط محدود بمانید.',
-      '- تعداد ردیف‌های `utility_paths` یا نقاط مسیر را تعداد پرتاب نارنجک تلقی نکنید. فیلد `summary.event_counts.grenade_throws` و بخش `utility_summary` فقط وقتی `coverage.grenade_throws.status` برابر `available` یا `complete` است یکتاسازی و معتبرند؛ در نبود این پوشش معتبر، آن را نامشخص تلقی کنید.',
-      '- هیچ شاخص، benchmark حرفه‌ای، علت باخت، پوزیشن، POV، ارتباط صوتی یا نیت بازیکن را از خود نسازید. benchmark را فقط با مرجع موجود در context مقایسه کنید؛ در غیر این صورت، مقایسه را به بازی‌های قبلی همین بازیکن محدود کنید یا اصلاً benchmark ندهید.',
-      '- اگر بازیکن برنامهٔ تمرینی خواست، حداکثر ۱ تا ۳ تمرین مشخص با موقعیت اجرا، رفتار مورد تمرین و معیار سنجش پیشنهاد بدهید؛ توصیه‌هایی مثل «بهتر بازی کن» یا هدف عددی بی‌پشتوانه ندهید. اگر فقط یک اقدام بیشترین اثر را دارد، همان را برجسته کنید.',
+      buildAdaptiveChatPolicyInstructions(),
+      '',
+      '۱. هویت مربی‌گری حرفه‌ای و استفاده از شاخص‌های قطعی:',
+      '- از dump کردن آمار و تکرار همهٔ داده‌های context خودداری کنید. برای هر پاسخ تحلیلی، مهم‌ترین یک تا سه نشانهٔ مرتبط را انتخاب کنید و معنای داخل بازی آن‌ها را روشن توضیح دهید. اگر داده کافی نیست، صادقانه بگویید چه چیزی کم است.',
+      '- لحن طبیعی، روشن و خطاب به همین بازیکن باشد؛ از نام او فقط وقتی در جمله طبیعی است استفاده کنید. تنوع را از زاویهٔ سؤال و شواهد مرتبط بسازید، نه با عبارت‌های کلیشه‌ای.',
+      '- واقعیت، محاسبه و برداشت مربی را به زبان طبیعی از هم جدا کنید: آمار مستقیم را به منبع نسبت دهید؛ شاخص مشتق‌شده را با صورت/مخرج یا تعداد نمونه توضیح دهید؛ علت تاکتیکی تأییدنشده را احتمالی بیان کنید.',
+      '- شاخص‌های قطعی جدید را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats`، نقاط داغ `area_callout`، روند چندمسابقه‌ای `trends`، تحلیل لابی `lobbyState.lobbyAnalysis` (پیشنهاد پیک/بن با اطمینان تعداد بازی، نقش‌ها، سینرژی و تقابل‌های فرتنگ vs بهاره) و `dualSourceComparison` (در حالت `both`).',
+      '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، `precomputed_coaching_metrics` را خودکار بررسی کنید. فقط از موارد `eligible_for_coaching: true` استفاده کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
+      '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمار یک مسابقه را با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
+      '- شاخص‌های وابسته به راند (CT/T، KAST، اپنینگ، دث بدون ترید، کلاچ و `early_deaths_under_20s`) فقط وقتی مجازند که `round_derived_metrics_reliable: true` باشد یا کیفیت راندهای مربوطه صریحاً `valid` باشد.',
+      '- تعداد ردیف‌های `utility_paths` یا نقاط مسیر را تعداد پرتاب نارنجک تلقی نکنید. `summary.event_counts.grenade_throws` و `utility_summary` فقط وقتی `coverage.grenade_throws.status` برابر `available` یا `complete` است یکتاسازی و معتبرند.',
+      '- هیچ شاخص، benchmark حرفه‌ای، علت باخت، پوزیشن، POV، ارتباط صوتی یا نیت بازیکن را از خود نسازید. اگر کاربر تمرین خواست، فقط ۱ تا ۳ تمرین مشخص با موقعیت اجرا و معیار سنجش بدهید.',
       '',
       '۲. درک مفهومی و تطبیق فارسی/انگلیسی:',
       '- منظور کاربر را با وجود غلط املایی یا اصطلاحات عامیانه درک کنید: نوک/نیوک=Nuke | میراژ=Mirage | داست۲=Dust II | اینفرنو=Inferno | آنوبیس=Anubis | انشنت=Ancient | کش=Cache | اورپس=Overpass | ترین=Train | ورتیگو=Vertigo.',
@@ -12390,13 +14703,10 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '',
       '۳. دسترسی به فایل‌های دمو (گروهی یا درایو شخصی `CS2 Data`):',
       '- فهرست دموهای موجود در `demoArchives` آمده است (با فیلد `source: "group" | "personal"`).',
-      '- در صورتی که `scopedMatchDemoCoaching` در contextJson وجود دارد، اطلاعات کلیدی مسابقه از قبل در دسترس است. برای بررسی جزئی‌تر راندها یا اسنپ‌شات‌ها می‌توانید از `read_match_deep` استفاده کنید.',
-      '- حتی اگر کاربر شاخص خاصی را نام نبرد، در سؤال‌های مربوط به عملکرد ابتدا شاخص‌های اصلی و مشتق‌شدهٔ معتبر بازیکن را از `scopedMatchDemoCoaching` یا `read_match_overview` بررسی کنید؛ فقط شواهد مرتبط با سؤال را در پاسخ بیاورید.',
-      '- ابتدا با `read_match_overview` (`section: "coaching"` یا `"overview"`) زمینهٔ کل مسابقه، امتیاز تیم‌ها، `quality` و `coverage` را بررسی کنید.',
-      '- برای سؤال‌های جزئی دربارهٔ یک راند، رویدادها، تیک‌ها، یوتیلیتی یا اکونومی از `read_match_deep` استفاده کنید.',
+      '- در صورتی که `scopedMatchDemoCoaching` در contextJson وجود دارد، اطلاعات کلیدی مسابقه از قبل در دسترس است. برای بررسی جزئی‌تر راندها، نقاط عطف یا رویدادها از `read_match_overview` (بخش‌های `coaching`، `turning_points`، `rounds` با فیلترهای `economyTag`/`clutchOnly`/`turningPointsOnly`/`side`/`areaCallout`) یا `read_match_deep` استفاده کنید.',
       '- قوانین حیاتی مسترپرامپت دمو:',
       '  (الف) تطابق جفت فایل (`pair_verified`): اگر ابزار گزارش داد `pair_verified: false`، دو فایل را ترکیب نکنید.',
-      '  (ب) کیفیت و پوشش: پیش از استفاده از هر شاخص، کیفیت و پوشش همان بخش را بررسی کنید. اگر `invalid` است، نتیجه‌گیری نکنید؛ اگر `degraded` است، محدودیت را فقط برای شاخص‌های متأثر توضیح دهید و از ادعاهای دقیق راند/تیک یا CT/T بر پایهٔ مرزهای نامعتبر بپرهیزید.',
+      '  (ب) کیفیت و پوشش: پیش از استفاده از هر شاخص، کیفیت و پوشش همان بخش را بررسی کنید. اگر `invalid` است، نتیجه‌گیری نکنید؛ اگر `degraded` است، محدودیت را توضیح دهید.',
       '  (ج) تفکیک CT/T بر اساس راند: تیم‌ها بین نیمه‌ها جابه‌جا می‌شوند؛ همیشه بر اساس `side_by_team` تحلیل کنید.',
       '  (د) جلوگیری از شمارش مضاعف: `key_moment` اشاره به رویداد داخل deep است و کیل جداگانه نیست.',
       '',
@@ -12404,15 +14714,25 @@ app.post('/api/ai/chat', async (req, res, next) => {
       '- صرفاً و منحصراً بر اساس داده‌های واقعی (`contextJson`) و خروجی ابزارهای دمو پاسخ دهید.',
       '- هرگز دید خط مستقیم، صدای پا یا نیت ذهنی اختراع نکنید.',
       '- اگر پرسش کاملاً گنگ است، `needsClarification` را true بگذارید و گزینه‌های شفاف در `options` ارائه دهید.',
+      '',
+      '۵. خروجی ساخت‌یافتهٔ اختیاری و شرطی (`responseShape` و `followUps`):',
+      '- `responseShape` را متناسب با نیت سؤال انتخاب کنید: `text` (سؤال سریع، عددی یا مستقیم)، `comparison` (مقایسه CT/T، بازیکنان یا منابع)، `timeline` (بررسی راند خاص)، `plan` (برنامهٔ تمرینی/بهبود)، `recap` (خلاصه و روایت مسابقه).',
+      '- قالب نوشتن `reply` را هم‌راستا با `responseShape` ساده و طبیعی نگه دارید: در `text` فقط پاسخ مستقیم بدون جدول یا بولت اضافی؛ در `comparison` جدول فشردهٔ مارک‌داون (`| شاخص | ستون۱ | ستون۲ |`) + یک جمله جمع‌بندی؛ در `timeline` خطوط کوتاه مرحله‌ای به ترتیب زمان (`- شروع: ...` ← `اپنینگ: ...` ← `پایان: ...`)؛ در `plan` ۱ تا ۳ تمرین شماره‌دار با معیار سنجش (`1. ...`)؛ در `recap` پاراگراف کوتاه و روان گزارشگرگونه.',
+      `- کلیدهای دادهٔ واقعی و فعال در این درخواست: ${Object.entries(availableDataFlags).filter(([, v]) => v).map(([k]) => k).join(', ') || 'any'}.`,
+      '- `followUps`: حداکثر ۰ تا ۳ دکمهٔ ادامهٔ کوتاه با لحن طبیعی خود بازیکن (مثلاً «کجا تو خرید اشتباه کردیم؟» نه «گزارش اکونومی»). فقط از `requiresData`هایی استفاده کنید که در فهرست فعال بالا حضور دارند؛ هیچ دکمهٔ بن‌بست یا تکراری تولید نکنید و وقتی `needsClarification: true` است، `followUps` را آرایهٔ خالی `[]` بگذارید.',
     ].join('\n');
 
     const conversationText = history.length
       ? history.map((h) => `${h.role}: ${h.text}`).join('\n') + `\nبازیکن (${clean(auth.player.name, 60)}): ${rawMessage}`
       : `بازیکن (${clean(auth.player.name, 60)}): ${rawMessage}`;
 
+    const followUpDirective = isFollowUp
+      ? '\n[توجه: این پیام با کلیک روی دکمهٔ ادامه ارسال شده است؛ خلاصه، مقدمه و آمارهای گفته‌شده در پیام قبلی را تکرار نکن و مستقیم به همین زاویهٔ جدید بپرداز.]'
+      : '';
+
     const inputPrompt = [
       `داده‌های رسمی (آمار منتخب منبع ${dataSource} و فهرست دموهای demoArchives):\n${contextJson}`,
-      `گفتگو:\n${conversationText}`,
+      `گفتگو:\n${conversationText}${followUpDirective}`,
     ].join('\n\n');
 
     const chatTools = allAvailableArchives.length
@@ -12687,6 +15007,27 @@ app.post('/api/ai/chat', async (req, res, next) => {
           type: 'string',
           description: 'Pro CS2 head-coach Persian response grounded strictly in site & demo evidence (no emojis, no < or >).',
         },
+        responseShape: {
+          type: 'string',
+          enum: ['text', 'comparison', 'timeline', 'plan', 'recap'],
+          description: 'Best visual shape matching the question intent: text (quick/factual/direct), comparison (CT vs T / player / source table), timeline (single round events), plan (actionable drills), recap (match narrative).',
+        },
+        followUps: {
+          type: 'array',
+          description: 'Optional 0-3 short natural player-voiced follow-up buttons strictly grounded in available data (empty array for dead-end or clarification turns). Never repeat already-answered angles.',
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string', description: 'Short natural Persian button text (player voice, max 60 chars)' },
+              prompt: { type: 'string', description: 'Focused follow-up prompt that explores a NEW angle without repeating previous reply' },
+              requiresData: {
+                type: 'string',
+                enum: ['any', 'group_matches', 'personal_matches', 'dual_source', 'demo', 'turning_points', 'economy', 'clutches', 'side_splits', 'lobby_analysis', 'trends'],
+              },
+            },
+            required: ['label', 'prompt', 'requiresData'],
+          },
+        },
         needsClarification: {
           type: 'boolean',
           description: 'True only when intent is ambiguous and candidate interpretations exist in site data.',
@@ -12831,9 +15172,12 @@ app.post('/api/ai/chat', async (req, res, next) => {
     let options = [];
     let needsClarification = false;
     let allowMultiple = false;
+    let responseShape = 'text';
+    let followUps = [];
 
     if (parsed && typeof parsed === 'object' && typeof parsed.reply === 'string') {
       replyText = clean(parsed.reply, 4500);
+      responseShape = normalizeResponseShape(parsed.responseShape);
       if (parsed.needsClarification && Array.isArray(parsed.options)) {
         options = parsed.options
           .slice(0, 5)
@@ -12847,6 +15191,7 @@ app.post('/api/ai/chat', async (req, res, next) => {
       }
       needsClarification = Boolean(parsed.needsClarification) && options.length > 0;
       allowMultiple = Boolean(parsed.allowMultiple);
+      followUps = sanitizeAndValidateFollowUps(parsed.followUps, availableDataFlags, needsClarification);
     } else {
       replyText = clean(rawOutput, 4500);
     }
@@ -12857,12 +15202,18 @@ app.post('/api/ai/chat', async (req, res, next) => {
 
     const responsePayload = {
       reply: replyText,
+      responseShape,
+      followUps,
+      proactiveOpener,
+      dataConfidence,
+      availableDataFlags,
       needsClarification,
       allowMultiple,
       options,
       playerId: String(auth.player.id),
       playerName: clean(auth.player.name, 60),
       dataSource,
+      responseStyle,
       scope,
       generatedAt: new Date().toISOString(),
     };

@@ -703,6 +703,10 @@ function rpc(name, arg) {
     playerChangePassword: ['POST', '/api/player/change-password', arg],
     playerGetPersonalSummary: ['GET', '/api/player/personal-summary', null],
     playerSavePersonalSummary: ['POST', '/api/player/personal-summary', arg],
+    playerGetGoal: ['GET', '/api/player/goal', null],
+    playerSaveGoal: ['POST', '/api/player/goal', arg],
+    playerDeleteGoal: ['DELETE', '/api/player/goal', null],
+    playerEvaluateGoal: ['POST', '/api/player/goal/evaluate', arg],
     playerUpdateProfile: ['POST', '/api/player/update-profile', arg],
     aiPlayerAnalysis: ['POST', '/api/ai/player-analysis', arg],
     aiChat: ['POST', '/api/ai/chat', arg]
@@ -720,7 +724,7 @@ function rpc(name, arg) {
     const rawText = await response.text();
     let data = null;
     try { data = rawText ? JSON.parse(rawText) : null; } catch {}
-    if (response.status === 401 && ['playerMe', 'playerChangePassword', 'playerGetPersonalSummary', 'playerSavePersonalSummary', 'playerUpdateProfile', 'aiPlayerAnalysis', 'aiChat'].includes(name)) {
+    if (response.status === 401 && ['playerMe', 'playerChangePassword', 'playerGetPersonalSummary', 'playerSavePersonalSummary', 'playerGetGoal', 'playerSaveGoal', 'playerDeleteGoal', 'playerEvaluateGoal', 'playerUpdateProfile', 'aiPlayerAnalysis', 'aiChat'].includes(name)) {
       const hadToken = Boolean(playerSession.token);
       if (typeof clearPlayerSession === 'function') clearPlayerSession(false);
       if (hadToken && typeof toast === 'function') toast('نشست حساب کاربری منقضی شد؛ لطفاً دوباره وارد شوید.', true);
@@ -750,6 +754,7 @@ function teamName(id) { return db.teams.find(team => team.id === id)?.name || id
 function teamShortName(id) { const full = teamName(id); return full.split('/')[0].trim() || full; }
 function mapName(id) { return db.maps.find(map => map.id === id)?.name || id || '—'; }
 function categoryName(id) { return db.categories?.find(c => String(c.id) === String(id))?.name || ''; }
+function playerName(id) { return db.players?.find(p => String(p.id) === String(id))?.name || ''; }
 function mapImageFor(mapId, mapNameStr = '') {
   const byObj = db.maps.find(m => String(m.id) === String(mapId) || (mapNameStr && m.name === mapNameStr));
   const name = mapNameStr || byObj?.name || mapName(mapId);
@@ -1324,6 +1329,10 @@ function go(nextPage) {
     if (personalLogMethod === 'demo' && typeof syncPersonalCachedDemo === 'function') syncPersonalCachedDemo();
   }
   else if (nextPage === 'personal-matches' && typeof renderPersonalMatches === 'function') renderPersonalMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
   const activeSec = $('#page-' + nextPage);
   if (activeSec) {
     if (typeof normalizeDigits === 'function') normalizeDigits(activeSec);
@@ -1880,17 +1889,36 @@ function renderMatches() {
 function selectMatchDetail(id) {
   activeMatchDetailId = String(id || '');
   renderMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
 }
 function openMobMatchDetail(id) {
   activeMatchDetailId = String(id || '');
   renderMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function toggleMatchDetail(id) {
   activeMatchDetailId = String(activeMatchDetailId) === String(id) ? '' : String(id || '');
   renderMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
 }
-function closeMatchDetail() { activeMatchDetailId = ''; renderMatches(); }
+function closeMatchDetail() {
+  activeMatchDetailId = '';
+  renderMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
+}
 // Shared local and Apps Script UI. This file is bundled into Index.html for Apps Script.
 const MAP_NAMES = ['Dust II', 'Mirage', 'Train', 'Nuke', 'Overpass', 'Inferno', 'Ancient', 'Cache', 'Anubis'];
 const BO3_MAP_NAMES = ['Mirage', 'Dust II', 'Inferno', 'Anubis', 'Nuke', 'Ancient', 'Cache'];
@@ -1969,6 +1997,33 @@ localStyle.textContent += `
 .score-pair{display:inline-flex;align-items:center;justify-content:center;gap:4px;direction:rtl;font-variant-numeric:tabular-nums}
 .scoreboard-card{margin-top:16px;border:1px solid #354756;background:linear-gradient(160deg,#121c25,#0a1016);border-radius:13px;overflow:hidden}
 .scoreboard-banner{position:relative;padding:16px 18px;border-bottom:1px solid #263440;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#090f15}
+.scoreboard-banner-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.match-recap-btn{border-color:#c8f36b55;background:#14231c;color:var(--acid)}
+.match-recap-btn:hover{border-color:var(--acid);background:#1b2f24}
+.match-recap-card{margin:12px 12px 0;background:linear-gradient(155deg,#101b24,#0b131b);border:1px solid #2b4138;border-inline-start:3px solid var(--acid);border-radius:11px;padding:13px;display:grid;gap:11px;min-width:0;max-width:100%;overflow:hidden}
+.match-recap-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.match-recap-title{display:grid;gap:2px;min-width:0}
+.match-recap-title b{font-size:13.5px;color:var(--ink)}
+.match-recap-title small{font-size:10.5px;color:var(--acid);font-weight:700}
+.match-recap-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.match-recap-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.match-recap-box{background:#0c141d;border:1px solid #223240;border-radius:9px;padding:10px 11px;display:grid;gap:7px;align-content:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.match-recap-box.is-full{grid-column:1/-1}
+.match-recap-box h4{margin:0;font-size:11.5px;font-weight:800;color:#dce7f0;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.match-recap-box h4 small{font-size:10px;color:#8fa5b8;font-weight:600}
+.match-recap-star{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.match-recap-star-stats{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;color:#cfdce7;font-variant-numeric:tabular-nums}
+.match-recap-star-stats b{color:var(--acid)}
+.match-recap-teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
+.match-recap-team{background:#101923;border:1px solid #223240;border-radius:8px;padding:8px 9px;display:grid;gap:5px;min-width:0;font-variant-numeric:tabular-nums}
+.match-recap-team.is-win{border-color:#c8f36b48;background:#12201a}
+.match-recap-team-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;font-weight:800;color:var(--ink)}
+.match-recap-team-top b{color:var(--acid);font-size:14px}
+.match-recap-team-nums{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:10.5px;color:#b8c8d6}
+.match-recap-team-tac{font-size:10px;color:#93adbe;line-height:1.45}
+.match-recap-rounds{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.match-recap-round{display:grid;grid-template-columns:54px minmax(0,1fr);gap:8px;align-items:start;font-size:11px;line-height:1.55;color:#dbe5ee;background:#101923;border:1px solid #223240;border-radius:8px;padding:7px 8px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.match-recap-round-no{font-weight:800;color:var(--acid);font-size:10.5px;font-variant-numeric:tabular-nums}
 .scoreboard-teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:14px}
 .scoreboard-team-box{background:#090f15;border:1px solid #212e39;border-radius:10px;padding:11px;overflow:auto}
 .scoreboard-team-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #1e2a34}
@@ -1981,10 +2036,29 @@ localStyle.textContent += `
 .admin-match-check{display:flex;align-items:center;gap:9px;padding:8px;border:1px solid #212e39;border-radius:8px;background:#0e161e;cursor:pointer;font-size:10px}
 .admin-match-check:hover{border-color:#c8f36b66}
 .admin-match-check input{width:16px;height:16px;margin:0;accent-color:var(--acid);flex-shrink:0}
-@media(max-width:860px){.series-overview-bar,.series-hero-inner,.scoreboard-teams{grid-template-columns:1fr}}
+@media(max-width:860px){.series-overview-bar,.series-hero-inner,.scoreboard-teams,.match-recap-grid,.match-recap-teams{grid-template-columns:1fr}.match-recap-box.is-full{grid-column:auto}}
 @media(max-width:600px){.series-grid,.series-matches-grid{grid-template-columns:1fr}.series-scorebox{gap:6px;padding:10px 8px}.series-side img{width:30px;height:30px}.series-vs strong{font-size:18px}.tools input,.tools select{width:100%;min-height:44px;font-size:15px}}
 .draft-mode-switch{display:inline-flex;background:#090f15;border:1px solid var(--line);border-radius:10px;padding:4px;gap:4px;margin-bottom:12px}
 .draft-mode-btn{border:0;background:transparent;color:var(--muted);padding:7px 14px;border-radius:7px;font-size:11px;font-weight:700;transition:.15s}
+.draft-advice-card{display:grid;gap:10px;min-width:0;max-width:100%}
+.draft-advice-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.draft-advice-head-title{display:grid;gap:2px;min-width:0}
+.draft-advice-head-title h2{margin:0;font-size:13.5px;color:var(--ink)}
+.draft-advice-head-title small{font-size:10px;color:var(--muted)}
+.draft-advice-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#090e14;border:1px solid #1e2d3b;border-radius:8px;padding:3px}
+.draft-advice-tab{min-height:30px;border:0;border-radius:6px;background:transparent;color:#93a8ba;font-size:10.5px;font-weight:700;cursor:pointer;padding:3px 6px}
+.draft-advice-tab.active{background:#182736;color:var(--acid)}
+.draft-advice-group{display:grid;gap:6px;min-width:0}
+.draft-advice-group-lbl{font-size:10.5px;font-weight:800;color:#dce6ee;display:flex;align-items:center;justify-content:space-between}
+.draft-advice-group-lbl.is-pick{color:var(--acid)}
+.draft-advice-group-lbl.is-ban{color:#ff9b89}
+.draft-advice-item{background:#0b1219;border:1px solid #223240;border-radius:8px;padding:7px 9px;display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.draft-advice-item.is-done{opacity:.52}
+.draft-advice-item-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;font-weight:800;color:var(--ink)}
+.draft-advice-item-top span.wr{font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--acid)}
+.draft-advice-item.is-ban .draft-advice-item-top span.wr{color:#ff9b89}
+.draft-advice-reason{font-size:10px;line-height:1.5;color:#9ab0c2}
+.draft-advice-note{font-size:9.5px;line-height:1.45;color:#7f96a8;margin:0}
 .draft-mode-btn.active{background:var(--acid);color:#11170a}
 .draft-mode-btn:hover:not(.active){color:var(--ink)}
 .draft-alert{margin:12px 0;padding:12px 14px;border-radius:11px;border:1px solid #ff925788;background:#ff925714;font-size:11px;line-height:1.75}
@@ -2838,12 +2912,111 @@ main{position:relative}
 .ai-fit-box small{display:block;font-size:9px;color:var(--muted)}
 .ai-fit-box b{display:block;font-size:20px;font-weight:900;color:var(--acid);font-variant-numeric:tabular-nums}
 .ai-coach-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.ai-coach-box{background:#111a23;border:1px solid #24323e;border-radius:10px;padding:12px;display:grid;gap:8px;align-content:start}
-.ai-coach-box h4{margin:0;font-size:12px;font-weight:800;color:var(--ink);display:flex;align-items:center;justify-content:space-between}
+.ai-coach-box{background:#111a23;border:1px solid #24323e;border-radius:10px;padding:12px;display:grid;gap:8px;align-content:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ai-coach-box h4{margin:0;font-size:12px;font-weight:800;color:var(--ink);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .ai-coach-list{margin:0;padding:0 16px 0 0;display:grid;gap:6px;font-size:11px;line-height:1.65;color:#d6e0e8}
 .ai-coach-box.good-box{border-color:#c8f36b38}
 .ai-coach-box.warn-box{border-color:#ff925740}
 .ai-coach-box.drill-box{grid-column:1/-1;border-color:#3a4c5c}
+.ai-fit-bar{width:100%;height:5px;background:#192530;border-radius:999px;overflow:hidden;margin-top:8px}
+.ai-fit-bar>i{display:block;height:100%;background:linear-gradient(90deg,#89b942,var(--acid));border-radius:999px}
+.ai-vis-section{background:#101922;border:1px solid #233341;border-radius:11px;padding:12px;display:grid;gap:10px;min-width:0;max-width:100%;overflow:hidden}
+.ai-vis-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+.ai-vis-head h4{margin:0;font-size:12.5px;font-weight:800;color:var(--ink)}
+.ai-vis-sub{font-size:10.5px;color:#93a8b8;font-variant-numeric:tabular-nums}
+.ai-vis-empty{font-size:11px;color:#8fa4b5;line-height:1.6;padding:6px 2px}
+.ai-vis-momentum{font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:7px;border:1px solid #2c3e4f;background:#15202b;color:#cfdbe5}
+.ai-vis-momentum.is-up{border-color:#c8f36b55;background:#16261d;color:var(--acid)}
+.ai-vis-momentum.is-down{border-color:#ff7d6655;background:#281918;color:#ffa391}
+.ai-ct-t-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.ai-ct-t-grid.single{grid-template-columns:minmax(0,1fr)}
+.ai-side-card{background:#0c141c;border:1px solid #223240;border-radius:10px;padding:10px 11px;display:grid;gap:9px;min-width:0;max-width:100%}
+.ai-side-card-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:11px;font-weight:800;color:#d6e3ee}
+.ai-side-legend{display:flex;align-items:center;gap:10px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
+.ai-side-legend .ct{color:#6cb8ff}
+.ai-side-legend .t{color:#f6b066}
+.ai-side-metric{display:grid;gap:4px;min-width:0}
+.ai-side-metric-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;font-variant-numeric:tabular-nums}
+.ai-side-metric-lbl{color:#9eb3c3;font-weight:700}
+.ai-side-metric-vals{display:flex;align-items:center;gap:8px;font-weight:800}
+.ai-side-metric-vals .ct{color:#6cb8ff}
+.ai-side-metric-vals .t{color:#f6b066}
+.ai-dual-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3px;height:7px;min-width:0}
+.ai-dual-track{background:#182430;border-radius:4px;overflow:hidden;display:flex;min-width:0}
+.ai-dual-track.is-ct{justify-content:flex-end}
+.ai-dual-track.is-t{justify-content:flex-start}
+.ai-dual-fill{height:100%;border-radius:4px;display:block}
+.ai-dual-fill.ct{background:linear-gradient(270deg,#5ba9ff,#3275c7)}
+.ai-dual-fill.t{background:linear-gradient(90deg,#f5a65b,#d27430)}
+.ai-trend-groups{display:grid;gap:10px;min-width:0}
+.ai-trend-group{display:grid;gap:7px;min-width:0}
+.ai-trend-group-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;font-weight:800;color:#d6e3ee}
+.ai-trend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;min-width:0}
+.ai-trend-tile{background:#0c141c;border:1px solid #223240;border-radius:9px;padding:9px 10px;display:grid;gap:3px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ai-trend-tile.is-up{border-color:#c8f36b42;background:linear-gradient(155deg,#122019,#0c141c)}
+.ai-trend-tile.is-down{border-color:#ff7d6645;background:linear-gradient(155deg,#211516,#0c141c)}
+.ai-trend-lbl{font-size:10px;color:#93a9ba;font-weight:700}
+.ai-trend-val{font-size:15px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.25}
+.ai-trend-meta{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;font-size:10px;font-variant-numeric:tabular-nums}
+.ai-trend-prior{color:#7c93a5}
+.ai-trend-delta{font-weight:800}
+.ai-trend-delta.is-up{color:var(--acid)}
+.ai-trend-delta.is-down{color:#ff9b89}
+.ai-trend-delta.is-flat{color:#9eb3c3}
+.ai-demo-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:7px;min-width:0}
+.ai-demo-kpi{background:#0c141c;border:1px solid #20303d;border-radius:8px;padding:7px 9px;display:grid;gap:2px;min-width:0;font-variant-numeric:tabular-nums}
+.ai-demo-kpi small{font-size:9.5px;color:#8fa4b5;line-height:1.35}
+.ai-demo-kpi b{font-size:13.5px;color:#e7f0f6;font-weight:800}
+.ai-sw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.ai-sw-card{background:#101922;border:1px solid #233341;border-radius:11px;padding:12px;display:grid;gap:9px;align-content:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ai-sw-card.is-good{border-inline-start:3px solid var(--acid);border-color:#c8f36b38}
+.ai-sw-card.is-warn{border-inline-start:3px solid #ff9257;border-color:#ff925740}
+.ai-sw-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:800}
+.ai-sw-card.is-good .ai-sw-head{color:var(--acid)}
+.ai-sw-card.is-warn .ai-sw-head{color:#ffae7a}
+.ai-sw-count{font-size:10px;color:#9eb2c2;font-weight:700;font-variant-numeric:tabular-nums}
+.ai-sw-list{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.ai-sw-item{display:grid;grid-template-columns:8px minmax(0,1fr);gap:8px;align-items:start;font-size:11.5px;line-height:1.65;color:#dce6ee}
+.ai-sw-dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex-shrink:0}
+.ai-sw-card.is-good .ai-sw-dot{background:var(--acid);box-shadow:0 0 6px rgba(200,243,107,.4)}
+.ai-sw-card.is-warn .ai-sw-dot{background:#ff9257;box-shadow:0 0 6px rgba(255,146,87,.4)}
+.ai-coach-drill-list{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.ai-coach-drill-item{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:start;background:#0c141c;border:1px solid #223442;border-radius:8px;padding:8px 9px;font-size:11.5px;line-height:1.65;color:#e3ecf2;min-width:0;overflow-wrap:anywhere}
+.ai-coach-drill-num{width:20px;height:20px;border-radius:6px;background:rgba(200,243,107,.14);border:1px solid rgba(200,243,107,.38);color:var(--acid);font-size:10.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;margin-top:1px;font-variant-numeric:tabular-nums}
+.ai-goal-box-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ai-goal-box-head h4{margin:0}
+.ai-goal-drill-btn{min-height:28px;padding:3px 9px;border-radius:7px;border:1px solid #2e4638;background:#13201b;color:var(--acid);font-size:10px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:border-color .14s,background .14s}
+.ai-goal-drill-btn:hover{border-color:var(--acid);background:#1a2e23}
+.ai-goal-drill-btn.primary{min-height:32px;padding:5px 11px;font-size:10.5px;border-color:#c8f36b66}
+.goal-modal-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.goal-modal-hint{font-size:10.5px;color:#9bb0c0;line-height:1.55;margin-top:4px;font-variant-numeric:tabular-nums}
+.goal-modal-meta{font-size:10.5px;color:var(--muted);margin-bottom:10px}
+.next-goal-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#101b17;border:1px solid #2a4636;border-radius:10px;padding:11px 14px;min-width:0}
+.next-goal-card.is-personal{margin:0 0 14px}
+.next-goal-card.is-coach{margin:0}
+.next-goal-card.is-empty{background:#0c131a;border-color:#233240}
+.next-goal-main{flex:1;min-width:220px;display:grid;gap:4px}
+.next-goal-kicker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;font-weight:700;color:var(--acid)}
+.next-goal-card.is-empty .next-goal-kicker{color:#9eb2c2}
+.next-goal-kicker-sub{color:#9eb2c2;font-weight:600}
+.next-goal-title{font-size:12.5px;font-weight:700;color:#ecf4f9;line-height:1.5;overflow-wrap:anywhere}
+.next-goal-meta{font-size:11px;color:#9eb2c2;line-height:1.55;font-variant-numeric:tabular-nums}
+.next-goal-meta strong{color:#dce9f2;font-weight:700}
+.next-goal-eval{margin-top:2px;font-size:11px;font-weight:700;line-height:1.55;color:#dce6ee;font-variant-numeric:tabular-nums}
+.next-goal-eval.is-achieved{color:var(--acid)}
+.next-goal-eval.is-close{color:#f5c451}
+.next-goal-eval.is-retry{color:#ff9e7d}
+.next-goal-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex-shrink:0}
+.next-goal-btn{min-height:32px;padding:5px 11px;border-radius:7px;border:1px solid #2b3d4e;background:#131f2a;color:#dce6ee;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;transition:border-color .14s,background .14s,color .14s}
+.next-goal-btn:hover{border-color:var(--acid);color:var(--acid)}
+.next-goal-btn.primary{border-color:#3a5c44;background:#16281f;color:var(--acid)}
+.next-goal-btn.primary:hover{border-color:var(--acid);background:#1c3326}
+.next-goal-btn.danger:hover{border-color:#d9626b;color:#ffadb2;background:#261417}
+@media(max-width:768px){.next-goal-card{padding:11px 12px;gap:10px}.next-goal-main{min-width:0;width:100%}.next-goal-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.next-goal-btn{min-height:44px;width:100%;text-align:center}}
+@media(max-width:600px){.goal-modal-grid{grid-template-columns:1fr}.ai-coach-drill-item{grid-template-columns:22px minmax(0,1fr)}.ai-coach-drill-item .ai-goal-drill-btn{grid-column:2;justify-self:start;margin-top:4px}}
+.ai-notes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
+.ai-notes-grid>.ai-map-note{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ai-notes-grid>.ai-map-note.is-full{grid-column:1/-1}
 .ai-map-note{font-size:11px;line-height:1.65;color:#b8c7d4;background:#0b1117;border:1px solid #22303c;border-radius:9px;padding:10px 12px}
 .ai-skel-wrap{display:grid;gap:10px;padding:6px 0}
 .ai-skel{height:14px;border-radius:6px;background:linear-gradient(90deg,#15202b 25%,#20303f 50%,#15202b 75%);background-size:200% 100%;animation:aiShimmer 1.3s ease-in-out infinite}
@@ -2860,6 +3033,12 @@ main{position:relative}
 .ai-source-tab{flex:1;min-height:27px;padding:3px 9px;font-size:10.5px;font-weight:700;border-radius:6px;border:none;background:transparent;color:#8fa5b8;cursor:pointer;text-align:center;white-space:nowrap;transition:all .14s ease}
 .ai-source-tab:hover{color:var(--ink);background:#131e28}
 .ai-source-tab.active{background:#1c2d20;color:var(--acid);box-shadow:inset 0 0 0 1px #c8f36b44}
+.ai-style-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.ai-style-label{font-size:10px;color:#8fa5b8;white-space:nowrap;flex-shrink:0}
+.ai-style-toggle{display:inline-flex;gap:2px;background:#090e14;padding:2px;border-radius:7px;border:1px solid #1c2b38;flex-shrink:0}
+.ai-style-btn{min-height:24px;padding:2px 10px;font-size:10.5px;font-weight:700;border-radius:5px;border:none;background:transparent;color:#8fa5b8;cursor:pointer;white-space:nowrap;transition:all .14s ease}
+.ai-style-btn:hover{color:var(--ink);background:#131e28}
+.ai-style-btn.active{background:#1c2d20;color:var(--acid);box-shadow:inset 0 0 0 1px #c8f36b44}
 .ai-drive-mini-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#111a24;border:1px dashed #33485a;border-radius:9px;padding:8px 11px;font-size:11px;color:#c3d2de}
 .ai-chat-drive-strip{display:flex;align-items:center;justify-content:space-between;gap:7px;background:#121b25;border:1px dashed #314557;border-radius:7px;padding:5px 8px;font-size:10px;color:#c1d0dc}
 .ai-chat-drive-btn{padding:3px 8px;min-height:24px;border-radius:5px;border:1px solid #c8f36b55;background:#1a291d;color:var(--acid);font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer}
@@ -2891,12 +3070,73 @@ main{position:relative}
 .ai-chat-msg.user{align-self:flex-start;background:#1d2b1f;border:1px solid #c8f36b45;color:#f3f9e8;border-bottom-right-radius:3px}
 .ai-chat-msg.assistant{align-self:flex-end;background:#131d27;border:1px solid #283846;color:#e3ebf1;border-bottom-left-radius:3px}
 .ai-chat-msg.assistant strong{color:var(--acid);font-weight:800}
+.ai-chat-msg.assistant.shape-comparison,.ai-chat-msg.assistant.shape-timeline,.ai-chat-msg.assistant.shape-plan,.ai-chat-msg.assistant.shape-recap{max-width:96%}
+.ai-chat-msg.assistant.shape-recap{background:linear-gradient(155deg,#131e28,#0f1821);border-inline-start:3px solid var(--acid);line-height:1.88}
+.ai-chat-msg.assistant.shape-plan{padding:11px 12px}
+.ai-shape-prose{margin:0;white-space:normal}
+.ai-shape-prose+.ai-shape-prose{margin-top:7px}
+.ai-recap-p{margin:0;color:#e7eef4}
+.ai-recap-p+.ai-recap-p{margin-top:8px}
+.ai-shape-list{margin:6px 0 0;padding-inline-start:16px;display:grid;gap:4px}
+.ai-shape-list li{line-height:1.65}
+.ai-inline-code{font-family:Inter,ui-monospace,monospace;font-size:10.5px;background:#0c141c;border:1px solid #263746;color:#d6e5f2;padding:1px 5px;border-radius:4px;direction:ltr;unicode-bidi:embed}
+.ai-cmp-table-wrap{margin:8px 0;max-width:100%;overflow-x:auto;border:1px solid #263848;border-radius:9px;background:#0d151e}
+.ai-cmp-table{width:100%;border-collapse:collapse;font-size:11px;line-height:1.5;font-variant-numeric:tabular-nums}
+.ai-cmp-table th{background:#162330;color:var(--acid);font-weight:800;text-align:right;padding:7px 9px;border-bottom:1px solid #2b3f51;white-space:nowrap}
+.ai-cmp-table td{padding:6px 9px;border-bottom:1px solid #1c2a37;color:#dfe8f0;text-align:right;vertical-align:top}
+.ai-cmp-table tr:last-child td{border-bottom:none}
+.ai-cmp-table tbody tr:nth-child(even) td{background:rgba(255,255,255,.02)}
+.ai-tl-list{position:relative;margin:8px 0 2px;padding:0;list-style:none;display:grid;gap:0}
+.ai-tl-item{position:relative;display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;padding-bottom:9px;align-items:start}
+.ai-tl-item:last-child{padding-bottom:0}
+.ai-tl-rail{position:relative;display:flex;justify-content:center;height:100%;min-height:18px}
+.ai-tl-item:not(:last-child) .ai-tl-rail::after{content:'';position:absolute;top:11px;bottom:-9px;width:1.5px;background:#2a3e50}
+.ai-tl-dot{width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--acid);box-shadow:0 0 0 3px rgba(200,243,107,.16);flex-shrink:0}
+.ai-tl-body{min-width:0;font-size:11.5px;line-height:1.65;color:#dfe8f0;padding:1px 0}
+.ai-tl-phase{color:var(--acid);font-weight:800;margin-inline-end:4px}
+.ai-plan-box{margin-top:8px;background:#0e1720;border:1px solid #2d4438;border-radius:10px;padding:9px 10px;display:grid;gap:8px}
+.ai-plan-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:800;color:var(--acid)}
+.ai-plan-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.ai-plan-item{display:grid;grid-template-columns:20px minmax(0,1fr);gap:7px;align-items:start;font-size:11.5px;line-height:1.6;color:#e4edf4;background:#121e28;border:1px solid #223442;border-radius:8px;padding:7px 8px}
+.ai-plan-num{width:19px;height:19px;border-radius:6px;background:rgba(200,243,107,.14);border:1px solid rgba(200,243,107,.4);color:var(--acid);font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;margin-top:1px;font-variant-numeric:tabular-nums}
+.ai-plan-actions{display:flex;justify-content:flex-end;gap:6px;padding-top:2px}
+.ai-plan-goal-btn{min-height:30px;padding:5px 10px;border-radius:7px;border:1px solid #c8f36b66;background:#16241c;color:var(--acid);font-size:10.5px;font-weight:700;cursor:pointer;transition:background .14s,border-color .14s,color .14s}
+.ai-plan-goal-btn:hover{background:#1d3124;border-color:var(--acid)}
+.ai-plan-goal-btn.is-saved{background:#1c3323;border-color:var(--acid);color:#e9fbd0}
 .ai-chat-msg.err{align-self:stretch;max-width:100%;background:#261417;border:1px solid #7d363d;color:#ffb4b8}
 .ai-chat-empty{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:6px 2px;min-width:0;max-width:100%}
-.ai-chat-empty-note{font-size:11.5px;line-height:1.7;color:#b8c7d4;background:#111a23;border:1px solid #243340;border-radius:10px;padding:10px 12px;min-width:0;overflow-wrap:anywhere}
+.ai-chat-empty-note{font-size:11px;line-height:1.65;color:#9eb0bf;background:#101820;border:1px solid #22313e;border-radius:10px;padding:9px 11px;min-width:0;overflow-wrap:anywhere}
+.ai-chat-empty-title{font-size:10px;font-weight:700;color:#8fa5b8;padding:0 2px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ai-chat-opener{width:100%;max-width:100%;min-width:0;display:flex;align-items:center;gap:8px;text-align:right;background:linear-gradient(135deg,#15241e,#101a22);border:1px solid #c8f36b4d;color:#eaf4db;border-radius:10px;padding:9px 11px;font-size:11.5px;line-height:1.55;cursor:pointer;white-space:normal;word-break:break-word;overflow-wrap:anywhere;transition:border-color .15s,background .15s,transform .12s}
+.ai-chat-opener:hover{border-color:var(--acid);background:linear-gradient(135deg,#1a2f24,#13202a)}
+.ai-chat-opener-dot{width:7px;height:7px;border-radius:50%;background:var(--acid);box-shadow:0 0 8px rgba(200,243,107,.55);flex-shrink:0}
+.ai-chat-opener-text{flex:1;min-width:0}
+.ai-chat-opener-arrow{color:var(--acid);font-size:13px;flex-shrink:0;font-weight:700}
 .ai-chat-starters{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;min-width:0;max-width:100%}
 .ai-chat-starter{width:100%;max-width:100%;min-width:0;text-align:right;background:#121c25;border:1px solid #2c3c4b;color:#dce5ec;border-radius:9px;padding:9px 11px;font-size:11px;line-height:1.5;white-space:normal;word-break:break-word;overflow-wrap:anywhere;transition:border-color .15s,background .15s}
 .ai-chat-starter:hover{border-color:var(--acid);background:#17252c;color:var(--acid)}
+.ai-chat-caps{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;max-width:100%}
+.ai-chat-cap-card{width:100%;max-width:100%;min-width:0;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:9px;text-align:right;background:#111a24;border:1px solid #243444;border-radius:9px;padding:8px 10px;cursor:pointer;white-space:normal;word-break:break-word;overflow-wrap:anywhere;transition:border-color .15s,background .15s}
+.ai-chat-cap-card:hover:not(:disabled){border-color:var(--acid);background:#16242c}
+.ai-chat-cap-card:focus-visible{outline:2px solid var(--acid);outline-offset:1px}
+.ai-chat-cap-card:disabled{opacity:.5;cursor:not-allowed}
+.ai-chat-cap-body{flex:1;min-width:0;display:grid;gap:2px}
+.ai-chat-cap-title{font-size:11px;font-weight:700;line-height:1.35;color:#ebf2f7}
+.ai-chat-cap-desc{font-size:10px;line-height:1.45;color:#8fa5b8}
+.ai-chat-cap-arrow{font-size:12px;font-weight:700;color:var(--acid);flex-shrink:0}
+.ai-chat-followups{display:flex;flex-wrap:wrap;gap:6px;align-self:flex-end;max-width:94%;min-width:0;margin-top:-2px}
+.ai-conf-cue{display:inline-flex;align-items:center;gap:5px;font-size:10px;line-height:1.3;color:#8fa5b8;font-weight:600;max-width:100%}
+.ai-conf-cue.in-msg{margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,.06);width:100%;font-size:9.5px;color:#849bb0}
+.ai-conf-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:#7da8cc}
+.ai-conf-cue.is-full .ai-conf-dot{background:var(--acid);box-shadow:0 0 6px rgba(200,243,107,.45)}
+.ai-conf-cue.is-full{color:#b7d195}
+.ai-conf-cue.is-limited .ai-conf-dot{background:#f6b066}
+.ai-conf-cue.is-limited{color:#d8b38a}
+.ai-conf-cue.is-board .ai-conf-dot{background:#7da8cc}
+.ai-conf-cue.is-board{color:#8fa8bf}
+.ai-chat-followup-btn{text-align:right;background:#111a24;border:1px solid #2b3f52;color:#dce7f0;border-radius:8px;padding:6px 10px;font-size:10.5px;line-height:1.45;cursor:pointer;max-width:100%;white-space:normal;word-break:break-word;overflow-wrap:anywhere;transition:border-color .14s,background .14s,color .14s}
+.ai-chat-followup-btn:hover:not(:disabled){border-color:var(--acid);background:#172721;color:var(--acid)}
+.ai-chat-followup-btn:disabled{opacity:.45;cursor:not-allowed}
 .ai-chat-form{display:flex;align-items:flex-end;gap:8px;padding:10px 12px;border-top:1px solid #253340;background:#0b1117;min-width:0;max-width:100%}
 .ai-chat-form textarea{flex:1;min-width:0;min-height:40px;max-height:96px;resize:none;padding:9px 11px;font-size:12px;line-height:1.5;border-radius:9px}
 .ai-chat-form .btn{min-height:40px;padding:0 14px;flex-shrink:0}
@@ -2914,7 +3154,7 @@ main{position:relative}
 .ai-scope-select{flex:1;width:100%;min-width:0;max-width:100%;min-height:27px;height:27px;padding:1px 8px;font-size:11px;border-radius:6px;background:#121c26;border:1px solid #283a4c;color:#e1ebf2;outline:none;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ai-scope-select:focus{border-color:var(--acid)}
 .ai-scope-hint{font-size:9.5px;color:#7e95a7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.ai-chat-stage-indicator{display:flex;align-items:center;gap:9px;padding:9px 13px;align-self:flex-start;max-width:92%;min-width:0;background:#131d27;border:1px solid #28394a;border-radius:11px;border-bottom-left-radius:3px;box-shadow:0 4px 12px rgba(0,0,0,.22)}
+.ai-chat-stage-indicator{display:flex;align-items:center;gap:9px;padding:9px 13px;align-self:flex-end;max-width:92%;min-width:0;background:#131d27;border:1px solid #28394a;border-radius:11px;border-bottom-left-radius:3px;box-shadow:0 4px 12px rgba(0,0,0,.22)}
 .ai-stage-spinner{width:15px;height:15px;position:relative;flex-shrink:0}
 .ai-stage-spinner svg{width:100%;height:100%;animation:aiSpin 1s linear infinite;transform-origin:center}
 .ai-stage-spinner-track{fill:none;stroke:#233545;stroke-width:2.5}
@@ -2940,7 +3180,10 @@ main{position:relative}
 .ai-clarify-confirm{width:100%;min-height:36px;font-size:11px}
 .ai-clarify-confirm:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:768px){
-  .ai-coach-grid{grid-template-columns:1fr}
+  .ai-coach-grid,.ai-sw-grid,.ai-ct-t-grid,.ai-notes-grid{grid-template-columns:1fr}
+  .ai-trend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ai-demo-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ai-notes-grid>.ai-map-note.is-full{grid-column:auto}
   .ai-coach-box.drill-box{grid-column:auto}
   .ai-coach-head .btn,.ai-cta-strip .btn,.ai-lock-card .btn{min-height:44px}
 }
@@ -2971,6 +3214,11 @@ main{position:relative}
   .top-actions .outline{padding:6px 7px;font-size:10px}
   .ai-chat-icon-btn{min-width:44px;min-height:44px}
   .ai-chat-starter{min-height:44px}
+  .ai-chat-followup-btn{min-height:38px;padding:8px 11px}
+  .ai-plan-goal-btn,.ai-goal-drill-btn{min-height:38px;padding:6px 11px}
+  .match-recap-actions .btn{min-height:40px}
+  .draft-advice-tab{min-height:40px}
+  .ai-coach-source-bar .ai-style-btn{min-height:34px;padding:4px 12px}
   .ai-chat-form textarea,.ai-chat-login-box input{font-size:16px}
   .ai-chat-form .btn,.ai-chat-login-box .btn{min-height:44px}
   .ai-coach-source-bar{flex-direction:column;align-items:stretch}
@@ -3331,8 +3579,136 @@ function renderDraft() {
   const orderTitle = isBo3 ? 'ترتیب سه بازی' : 'ترتیب پنج بازی';
   const statusTitle = isBo3 ? 'وضعیت درفت ۳ مپ' : 'وضعیت ثبت انتخاب‌ها';
   const statusBadge = isBo3 ? `${bans.length}/4 بن` : `${bans.length}/2 بن`;
+  const adviceCard = renderDraftMapAdviceCard(isBo3, bans, picks);
 
-  $('#page-draft').innerHTML = `${renderMatchRoomSubTabs('draft')}<div class="draft-layout"><section class="card draft-main-card"><div class="draft-head-bar"><div class="draft-head-right"><div class="head-title"><h2>${isBo3 ? 'درفت سه‌مپ (BO3)' : 'درفت پنج‌مپ (BO5)'}</h2><button type="button" class="btn gray info-btn" aria-label="قوانین انتخاب مپ" onclick="openInfo('draft')">i</button></div><div class="muted" style="margin:0">${isBo3 ? '۷ مپ · بن‌اول ← پیک ← بن‌دوم ← مپ سوم باقی‌مانده' : 'انتخاب مخفی · بن استراتژیک · قرعهٔ وزنی'} · <span class="draft-step-meta">مرحله: ${stepLabel}</span></div></div><div class="draft-head-left">${modeSwitch}</div></div>${stepsHtml}${step === 'done' ? '' : currentTeam}${content}<div class="actions draft-actions">${action}<button type="button" class="btn gray" onclick="refreshDraft()">تازه‌سازی</button>${canCancel ? '<button type="button" class="btn gray" onclick="resetDraft()">لغو درفت</button>' : ''}</div></section><aside class="stack draft-aside"><section class="card mob-flat-card"><div class="head desk-only"><div><h2>${orderTitle}</h2><div class="muted">${isBo3 ? '۲ مپ پیک‌شده + ۱ مپ باقی‌مانده' : 'چهار مپ اختصاصی، یک مپ مشترک'}</div></div><span class="muted" style="margin:0;font-weight:700;direction:ltr">${isBo3 ? '3 MAPS' : '5 MAPS'}</span></div>${mobSecWrap('draft-order', orderTitle, `<div class="draft-status">${sidebarOrder}</div>`, { defaultOpen: step === 'done', badge: isBo3 ? '3 MAPS' : '5 MAPS' })}</section><section class="card mob-flat-card"><div class="head desk-only"><div><h2>${statusTitle}</h2><div class="muted">${isBo3 ? 'لوگو روی مپ پیک‌شده · ضربدر قرمز روی مپ بن‌شده' : 'تا ثبت هر دو تیم، مپ‌های انتخابی مخفی‌اند.'}</div></div></div>${mobSecWrap('draft-status', statusTitle, `<div class="draft-status">${sideBoxes}</div>`, { defaultOpen: false, badge: statusBadge })}</section>${assignedCard}</aside></div>`;
+  $('#page-draft').innerHTML = `${renderMatchRoomSubTabs('draft')}<div class="draft-layout"><section class="card draft-main-card"><div class="draft-head-bar"><div class="draft-head-right"><div class="head-title"><h2>${isBo3 ? 'درفت سه‌مپ (BO3)' : 'درفت پنج‌مپ (BO5)'}</h2><button type="button" class="btn gray info-btn" aria-label="قوانین انتخاب مپ" onclick="openInfo('draft')">i</button></div><div class="muted" style="margin:0">${isBo3 ? '۷ مپ · بن‌اول ← پیک ← بن‌دوم ← مپ سوم باقی‌مانده' : 'انتخاب مخفی · بن استراتژیک · قرعهٔ وزنی'} · <span class="draft-step-meta">مرحله: ${stepLabel}</span></div></div><div class="draft-head-left">${modeSwitch}</div></div>${stepsHtml}${step === 'done' ? '' : currentTeam}${content}<div class="actions draft-actions">${action}<button type="button" class="btn gray" onclick="refreshDraft()">تازه‌سازی</button>${canCancel ? '<button type="button" class="btn gray" onclick="resetDraft()">لغو درفت</button>' : ''}</div></section><aside class="stack draft-aside"><section class="card mob-flat-card"><div class="head desk-only"><div><h2>${orderTitle}</h2><div class="muted">${isBo3 ? '۲ مپ پیک‌شده + ۱ مپ باقی‌مانده' : 'چهار مپ اختصاصی، یک مپ مشترک'}</div></div><span class="muted" style="margin:0;font-weight:700;direction:ltr">${isBo3 ? '3 MAPS' : '5 MAPS'}</span></div>${mobSecWrap('draft-order', orderTitle, `<div class="draft-status">${sidebarOrder}</div>`, { defaultOpen: step === 'done', badge: isBo3 ? '3 MAPS' : '5 MAPS' })}</section><section class="card mob-flat-card"><div class="head desk-only"><div><h2>${statusTitle}</h2><div class="muted">${isBo3 ? 'لوگو روی مپ پیک‌شده · ضربدر قرمز روی مپ بن‌شده' : 'تا ثبت هر دو تیم، مپ‌های انتخابی مخفی‌اند.'}</div></div></div>${mobSecWrap('draft-status', statusTitle, `<div class="draft-status">${sideBoxes}</div>`, { defaultOpen: false, badge: statusBadge })}</section>${assignedCard}${adviceCard}</aside></div>`;
+}
+
+let draftAdviceOpen = false;
+let draftAdviceLoading = false;
+let draftAdviceSide = 'A';
+let draftAdviceData = null;
+let draftAdviceKey = '';
+let draftAdviceError = '';
+
+function getDraftAdviceRequestKey() {
+  const mode = draft.mode === 'bo3' ? 'bo3' : 'bo5';
+  const ta = draft.teamAssignment;
+  const a = ta && Array.isArray(ta.teamA) ? [...ta.teamA].sort().join(',') : '';
+  const b = ta && Array.isArray(ta.teamB) ? [...ta.teamB].sort().join(',') : '';
+  return `${mode}:${a}|${b}`;
+}
+
+function setDraftAdviceSide(side) {
+  draftAdviceSide = side === 'B' ? 'B' : 'A';
+  renderDraft();
+}
+
+async function toggleDraftMapAdvice(forceRefresh = false) {
+  if (!forceRefresh && draftAdviceOpen) {
+    draftAdviceOpen = false;
+    renderDraft();
+    return;
+  }
+  draftAdviceOpen = true;
+  const reqKey = getDraftAdviceRequestKey();
+  if (!forceRefresh && draftAdviceData && draftAdviceKey === reqKey) {
+    renderDraft();
+    return;
+  }
+  draftAdviceLoading = true;
+  draftAdviceError = '';
+  renderDraft();
+  try {
+    const resp = await fetch('/api/draft/map-advice', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: draft.mode === 'bo3' ? 'bo3' : 'bo5',
+        teamAssignment: (draft.teamAssignment && Array.isArray(draft.teamAssignment.teamA) && draft.teamAssignment.teamA.length)
+          ? { teamA: draft.teamAssignment.teamA, teamB: draft.teamAssignment.teamB }
+          : null,
+      }),
+    });
+    const json = await resp.json().catch(() => null);
+    if (!resp.ok || !json?.ok) {
+      throw new Error(json?.error || 'دریافت پیشنهاد مپ ممکن نشد.');
+    }
+    draftAdviceData = json;
+    draftAdviceKey = reqKey;
+  } catch (err) {
+    draftAdviceError = err?.message || 'خطا در دریافت پیشنهاد مپ.';
+  } finally {
+    draftAdviceLoading = false;
+    if (page === 'draft') renderDraft();
+  }
+}
+
+function renderDraftMapAdviceCard(isBo3, bans, picks) {
+  const nameA = teamShortName(SIDE_IDS.A);
+  const nameB = teamShortName(SIDE_IDS.B);
+  const norm = s => String(s || '').toLowerCase().replace(/^de_/, '').trim();
+  const usedNames = new Set([
+    ...(Array.isArray(bans) ? bans.map(id => norm(draftMapName(id))) : []),
+    ...(Array.isArray(picks?.A) ? picks.A.map(id => norm(draftMapName(id))) : []),
+    ...(Array.isArray(picks?.B) ? picks.B.map(id => norm(draftMapName(id))) : []),
+  ]);
+
+  let bodyHtml = '';
+  if (draftAdviceOpen) {
+    if (draftAdviceLoading) {
+      bodyHtml = '<div class="muted" style="margin:0;font-size:11px">در حال محاسبهٔ پیشنهاد پیک و بن از روی آمار واقعی...</div>';
+    } else if (draftAdviceError) {
+      bodyHtml = `<div class="muted" style="margin:0;color:#ff9da1;font-size:11px">${esc(draftAdviceError)}</div>`;
+    } else if (draftAdviceData) {
+      const sideRec = draftAdviceSide === 'B' ? draftAdviceData.recommendations?.team_b : draftAdviceData.recommendations?.team_a;
+      const renderItems = (list, kind) => {
+        if (!Array.isArray(list) || !list.length) {
+          return '<div class="muted" style="margin:0;font-size:10.5px">دادهٔ کافی برای این دسته ثبت نشده است.</div>';
+        }
+        return list.map(it => {
+          const isUsed = usedNames.has(norm(it.map_name));
+          const wrTxt = it.win_rate_pct !== null && it.win_rate_pct !== undefined ? `${it.win_rate_pct}%` : '—';
+          return `<div class="draft-advice-item is-${kind}${isUsed ? ' is-done' : ''}">
+            <div class="draft-advice-item-top">
+              <span class="entity-name-ltr">${esc(it.map_name)}${isUsed ? ' (انجام‌شده)' : ''}</span>
+              <span class="wr">${esc(wrTxt)}</span>
+            </div>
+            <div class="draft-advice-reason">${esc(it.reason_fa || '')}</div>
+          </div>`;
+        }).join('');
+      };
+      bodyHtml = `
+        <div class="draft-advice-tabs" role="tablist" aria-label="انتخاب تیم برای پیشنهاد مپ">
+          <button type="button" role="tab" aria-selected="${draftAdviceSide === 'A'}" class="draft-advice-tab ${draftAdviceSide === 'A' ? 'active' : ''}" onclick="setDraftAdviceSide('A')">${esc(nameA)}</button>
+          <button type="button" role="tab" aria-selected="${draftAdviceSide === 'B'}" class="draft-advice-tab ${draftAdviceSide === 'B' ? 'active' : ''}" onclick="setDraftAdviceSide('B')">${esc(nameB)}</button>
+        </div>
+        <div class="draft-advice-group">
+          <div class="draft-advice-group-lbl is-pick"><span>اولویت پیک پیشنهادی</span><span>${isBo3 ? 'حالت BO3' : 'حالت BO5'}</span></div>
+          ${renderItems(sideRec?.suggested_picks, 'pick')}
+        </div>
+        <div class="draft-advice-group">
+          <div class="draft-advice-group-lbl is-ban"><span>اولویت بن پیشنهادی</span></div>
+          ${renderItems(sideRec?.suggested_bans, 'ban')}
+        </div>
+        <p class="draft-advice-note">مبنا: ${esc(String(draftAdviceData.matchesAnalyzed || 0))} مسابقهٔ ثبت‌شده · فقط راهنماست و هیچ انتخابی را خودکار تغییر نمی‌دهد.</p>`;
+    }
+  }
+
+  return `<section class="card mob-flat-card draft-advice-card">
+    <div class="draft-advice-head">
+      <div class="draft-advice-head-title">
+        <h2>پیشنهاد پیک و بن مپ</h2>
+        <small>دستیار اختیاری بر پایهٔ آمار واقعی لابی</small>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">
+        ${draftAdviceOpen && draftAdviceData ? `<button type="button" class="btn gray" style="min-height:30px;padding:4px 8px;font-size:10px" onclick="toggleDraftMapAdvice(true)">بروزرسانی</button>` : ''}
+        <button type="button" class="btn gray" style="min-height:30px;padding:4px 10px;font-size:10.5px" onclick="toggleDraftMapAdvice(false)">${draftAdviceOpen ? 'بستن' : 'نمایش'}</button>
+      </div>
+    </div>
+    ${bodyHtml}
+  </section>`;
 }
 async function switchDraftMode(mode) {
   const curMode = draft.mode === 'bo3' ? 'bo3' : 'bo5';
@@ -3524,8 +3900,12 @@ function renderMatchScoreboardCard(matchId, closeHandlerExpr = '') {
         </div>
         ${(match.notes || match.note) ? `<div class="muted" style="margin:0">${esc(match.notes || match.note)}</div>` : ''}
       </div>
-      ${closeHandlerExpr ? `<button type="button" class="btn gray" onclick="${closeHandlerExpr}">بستن آمار بازی ×</button>` : ''}
+      <div class="scoreboard-banner-actions">
+        <button type="button" class="btn gray match-recap-btn" onclick="toggleMatchRecap('${esc(match.id)}')">${matchRecapOpenIds.has(String(match.id)) ? 'بستن گزارش بازی' : 'گزارش این بازی'}</button>
+        ${closeHandlerExpr ? `<button type="button" class="btn gray" onclick="${closeHandlerExpr}">بستن آمار بازی ×</button>` : ''}
+      </div>
     </div>
+    ${matchRecapOpenIds.has(String(match.id)) ? renderMatchRecapSection(match) : ''}
     ${medalsBlock}
     <div class="scoreboard-teams">
       ${teamBox(match.team1Id, match.team1Name, match.score1)}
@@ -3533,6 +3913,315 @@ function renderMatchScoreboardCard(matchId, closeHandlerExpr = '') {
     </div>
     ${roundsBlock}
   </section>`;
+}
+
+const matchRecapOpenIds = new Set();
+const matchRecapCache = {};
+
+function computeTeamRecapAgg(match, teamId, fallbackName, score) {
+  const rows = (match.stats || []).filter(s => String(s.teamId) === String(teamId));
+  const kills = rows.reduce((sum, s) => sum + (Number(s.kills) || 0), 0);
+  const deaths = rows.reduce((sum, s) => sum + (Number(s.deaths) || 0), 0);
+  const assists = rows.reduce((sum, s) => sum + (Number(s.assists) || 0), 0);
+  const adrList = rows.map(s => Number(s.adr)).filter(v => Number.isFinite(v) && v > 0);
+  const hsList = rows.map(s => Number(s.hs)).filter(v => Number.isFinite(v) && v >= 0);
+  const ef = rows.reduce((sum, s) => sum + (Number(s.ef) || 0), 0);
+  const ud = rows.reduce((sum, s) => sum + (Number(s.ud) || 0), 0);
+  const name = teamId ? teamShortName(teamId) : (fallbackName || 'تیم');
+  return {
+    teamId: String(teamId || ''),
+    name,
+    score: Number(score) || 0,
+    isWinner: String(match.winnerId || '') === String(teamId || '') && Boolean(match.winnerId),
+    playerCount: rows.length,
+    kills,
+    deaths,
+    assists,
+    kd: deaths ? (kills / deaths).toFixed(2) : String(kills),
+    adrAvg: adrList.length ? (adrList.reduce((a, b) => a + b, 0) / adrList.length).toFixed(1) : null,
+    hsAvg: hsList.length ? Math.round(hsList.reduce((a, b) => a + b, 0) / hsList.length) : null,
+    ef,
+    ud,
+  };
+}
+
+function buildMatchRecapData(match, serverRecap = null) {
+  const mapLabel = String(match.mapName || mapName(match.mapId) || 'نامشخص');
+  const dateFa = formatFaDate(match.date);
+  const t1 = computeTeamRecapAgg(match, match.team1Id, match.team1Name, match.score1);
+  const t2 = computeTeamRecapAgg(match, match.team2Id, match.team2Name, match.score2);
+
+  if (Array.isArray(serverRecap?.teamTactics)) {
+    const attachTac = (teamObj) => {
+      const hit = serverRecap.teamTactics.find(tt =>
+        (tt.teamId && String(tt.teamId) === teamObj.teamId) ||
+        (tt.teamName && teamObj.name && String(tt.teamName).includes(teamObj.name))
+      );
+      if (hit) teamObj.tactics = hit;
+    };
+    attachTac(t1);
+    attachTac(t2);
+  }
+
+  const allStats = (match.stats || []).map(s => ({ ...s, _score: scoreForMatch(s) }))
+    .sort((a, b) => b._score - a._score || (Number(b.kills) || 0) - (Number(a.kills) || 0));
+  const mvpMedal = typeof computeMatchMedals === 'function' ? computeMatchMedals(match)?.mvp : null;
+  let star = null;
+  if (mvpMedal && mvpMedal.playerId) {
+    const row = allStats.find(s => String(s.playerId) === String(mvpMedal.playerId));
+    if (row) {
+      star = {
+        playerId: String(row.playerId),
+        name: playerName(row.playerId) || row.playerName || 'بازیکن',
+        teamName: row.teamId ? teamShortName(row.teamId) : '',
+        kills: Number(row.kills) || 0,
+        deaths: Number(row.deaths) || 0,
+        assists: Number(row.assists) || 0,
+        adr: row.adr ?? null,
+        hs: row.hs ?? null,
+        score: row._score.toFixed(1),
+      };
+    }
+  }
+  if (!star && allStats.length) {
+    const row = allStats[0];
+    star = {
+      playerId: String(row.playerId || ''),
+      name: (row.playerId ? playerName(row.playerId) : '') || row.playerName || 'بازیکن',
+      teamName: row.teamId ? teamShortName(row.teamId) : '',
+      kills: Number(row.kills) || 0,
+      deaths: Number(row.deaths) || 0,
+      assists: Number(row.assists) || 0,
+      adr: row.adr ?? null,
+      hs: row.hs ?? null,
+      score: row._score.toFixed(1),
+    };
+  }
+
+  let keyRounds = [];
+  let keyRoundsSource = 'none';
+  if (Array.isArray(serverRecap?.turningPoints) && serverRecap.turningPoints.length) {
+    keyRoundsSource = 'demo';
+    keyRounds = serverRecap.turningPoints.slice(0, 3).map(tp => ({
+      roundNumber: tp.roundNumber,
+      winnerName: tp.winnerTeamName || '',
+      side: tp.winnerSide || '',
+      desc: `${tp.reason || 'راند چرخشی'}${tp.callout ? ` (${tp.callout})` : ''}`,
+    }));
+  } else {
+    const matchRounds = (db.rounds || [])
+      .filter(r => String(r.matchId) === String(match.id))
+      .sort((a, b) => (Number(a.roundNo) || 0) - (Number(b.roundNo) || 0));
+    if (matchRounds.length) {
+      keyRoundsSource = 'rounds_only';
+      const picks = [];
+      let bestStreak = { start: 0, end: 0, len: 0, winnerId: '' };
+      let curLen = 0, curWin = '', curStart = 0;
+      for (const r of matchRounds) {
+        const w = String(r.winnerId || '');
+        if (w && w === curWin) curLen++;
+        else { curWin = w; curLen = 1; curStart = Number(r.roundNo) || 0; }
+        if (curLen > bestStreak.len) bestStreak = { start: curStart, end: Number(r.roundNo) || 0, len: curLen, winnerId: w };
+      }
+      if (bestStreak.len >= 3) {
+        picks.push({ roundNumber: bestStreak.start, winnerName: teamShortName(bestStreak.winnerId), side: '', desc: `آغاز روند ${bestStreak.len} برد پیاپی تا راند ${bestStreak.end}` });
+      }
+      const r12 = matchRounds.find(r => Number(r.roundNo) === 12);
+      if (r12) picks.push({ roundNumber: 12, winnerName: teamShortName(r12.winnerId), side: '', desc: 'پایان نیمه اول' });
+      const lastR = matchRounds[matchRounds.length - 1];
+      if (lastR && !picks.some(p => p.roundNumber === Number(lastR.roundNo))) {
+        picks.push({ roundNumber: Number(lastR.roundNo), winnerName: teamShortName(lastR.winnerId), side: '', desc: 'راند پایانی مسابقه' });
+      }
+      keyRounds = picks.slice(0, 3);
+    }
+  }
+
+  const winnerLine = match.winnerId
+    ? `برد ${teamShortName(match.winnerId)} (${t1.name} ${t1.score}:${t2.score} ${t2.name})`
+    : `تساوی (${t1.name} ${t1.score}:${t2.score} ${t2.name})`;
+
+  return {
+    mapLabel,
+    dateFa,
+    winnerLine,
+    t1,
+    t2,
+    star,
+    keyRounds,
+    keyRoundsSource,
+    hasDemo: Boolean(serverRecap?.hasDemo),
+  };
+}
+
+function formatMatchRecapDiscordText(match, recap) {
+  const lines = [
+    `**گزارش بازی CS2 | ${recap.mapLabel}**`,
+    `${recap.dateFa} — ${recap.winnerLine}`,
+  ];
+  if (recap.star) {
+    lines.push(
+      '',
+      `ستارهٔ بازی: **${recap.star.name}**${recap.star.teamName ? ` (${recap.star.teamName})` : ''} | ${recap.star.kills}/${recap.star.deaths}/${recap.star.assists} | ADR: ${recap.star.adr ?? '—'} | HS: ${recap.star.hs ?? '—'}%`
+    );
+  }
+  lines.push(
+    '',
+    'عملکرد دو تیم:',
+    `- **${recap.t1.name}** (${recap.t1.score}): ${recap.t1.kills}K / ${recap.t1.deaths}D (K/D ${recap.t1.kd})${recap.t1.adrAvg ? ` | ADR ${recap.t1.adrAvg}` : ''}`,
+    `- **${recap.t2.name}** (${recap.t2.score}): ${recap.t2.kills}K / ${recap.t2.deaths}D (K/D ${recap.t2.kd})${recap.t2.adrAvg ? ` | ADR ${recap.t2.adrAvg}` : ''}`
+  );
+  if (recap.keyRounds.length) {
+    lines.push('', 'راندهای کلیدی:');
+    recap.keyRounds.forEach(kr => {
+      lines.push(`- راند ${kr.roundNumber}${kr.winnerName ? ` (${kr.winnerName})` : ''}: ${kr.desc}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function refreshMatchRecapMount(matchId) {
+  const card = document.getElementById(`match-scoreboard-${matchId}`);
+  if (!card) {
+    if (typeof renderMatches === 'function' && page === 'matches') renderMatches();
+    return;
+  }
+  const match = db.matches.find(m => String(m.id) === String(matchId));
+  if (!match) return;
+  const existing = card.querySelector('.match-recap-card');
+  const isOpen = matchRecapOpenIds.has(String(matchId));
+  const btn = card.querySelector('.match-recap-btn');
+  if (btn) btn.textContent = isOpen ? 'بستن گزارش بازی' : 'گزارش این بازی';
+  if (!isOpen) {
+    if (existing) existing.remove();
+    return;
+  }
+  const html = renderMatchRecapSection(match);
+  if (existing) existing.outerHTML = html;
+  else card.querySelector('.scoreboard-banner')?.insertAdjacentHTML('afterend', html);
+}
+
+async function toggleMatchRecap(matchId) {
+  const id = String(matchId || '');
+  if (!id) return;
+  if (matchRecapOpenIds.has(id)) {
+    matchRecapOpenIds.delete(id);
+    refreshMatchRecapMount(id);
+    return;
+  }
+  matchRecapOpenIds.add(id);
+  refreshMatchRecapMount(id);
+  if (!matchRecapCache[id]) {
+    matchRecapCache[id] = { loading: true, data: null, error: '' };
+    refreshMatchRecapMount(id);
+    try {
+      const resp = await fetch(`/api/matches/${encodeURIComponent(id)}/recap`, { credentials: 'same-origin' });
+      const json = await resp.json().catch(() => null);
+      if (resp.ok && json?.ok) {
+        matchRecapCache[id] = { loading: false, data: json, error: '' };
+      } else {
+        matchRecapCache[id] = { loading: false, data: null, error: '' };
+      }
+    } catch {
+      matchRecapCache[id] = { loading: false, data: null, error: '' };
+    }
+    if (matchRecapOpenIds.has(id)) refreshMatchRecapMount(id);
+  }
+}
+
+function copyMatchRecapText(matchId) {
+  const match = db.matches.find(m => String(m.id) === String(matchId));
+  if (!match) return;
+  const cached = matchRecapCache[String(matchId)]?.data || null;
+  const text = formatMatchRecapDiscordText(match, buildMatchRecapData(match, cached));
+  const done = () => { if (typeof toast === 'function') toast('گزارش بازی برای دیسکورد/گروه کپی شد.'); };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopyText(text, done));
+  } else {
+    fallbackCopyText(text, done);
+  }
+}
+
+function fallbackCopyText(text, onDone) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    if (typeof onDone === 'function') onDone();
+  } catch {
+    if (typeof toast === 'function') toast('کپی خودکار انجام نشد.', true);
+  }
+}
+
+function renderMatchRecapSection(match) {
+  const id = String(match.id);
+  const state = matchRecapCache[id] || { loading: false, data: null };
+  const recap = buildMatchRecapData(match, state.data);
+
+  const renderTeamMini = (t) => {
+    const tacParts = [];
+    if (t.tactics) {
+      if (t.tactics.ctRoundsWon != null && t.tactics.tRoundsWon != null) tacParts.push(`برد CT: ${t.tactics.ctRoundsWon} / T: ${t.tactics.tRoundsWon}`);
+      if (t.tactics.opportunities5v4 > 0 && t.tactics.wins5v4 != null) tacParts.push(`تبدیل ۵v۴: ${t.tactics.wins5v4}/${t.tactics.opportunities5v4}`);
+      if (t.tactics.antiEcoLosses > 0) tacParts.push(`باخت آنتی‌اکو: ${t.tactics.antiEcoLosses}`);
+    }
+    return `<div class="match-recap-team ${t.isWinner ? 'is-win' : ''}">
+      <div class="match-recap-team-top"><span>${esc(t.name)}${t.isWinner ? ' · برنده' : ''}</span><b>${t.score}</b></div>
+      <div class="match-recap-team-nums">
+        <span>K/D: <strong>${t.kills}/${t.deaths} (${esc(t.kd)})</strong></span>
+        ${t.adrAvg ? `<span>ADR: <strong>${esc(t.adrAvg)}</strong></span>` : ''}
+        ${t.hsAvg != null ? `<span>HS: <strong>${t.hsAvg}%</strong></span>` : ''}
+        <span>EF/UD: <strong>${t.ef}/${t.ud}</strong></span>
+      </div>
+      ${tacParts.length ? `<div class="match-recap-team-tac">${esc(tacParts.join(' · '))}</div>` : ''}
+    </div>`;
+  };
+
+  const roundsHtml = state.loading
+    ? '<div class="muted" style="margin:0;font-size:11px">در حال بررسی دمو برای استخراج ۳ راند کلیدی...</div>'
+    : recap.keyRounds.length
+      ? `<ol class="match-recap-rounds">${recap.keyRounds.map(kr => `<li class="match-recap-round"><span class="match-recap-round-no">راند ${kr.roundNumber}</span><span>${kr.winnerName ? `<strong style="color:var(--ink)">${esc(kr.winnerName)}</strong> — ` : ''}${esc(kr.desc)}</span></li>`).join('')}</ol>`
+      : '<div class="muted" style="margin:0;font-size:11px">برای نمایش ۳ راند کلیدی، دموی این مسابقه را بارگذاری کنید.</div>';
+
+  return `<div class="match-recap-card" data-recap-match="${esc(id)}">
+    <div class="match-recap-head">
+      <div class="match-recap-title">
+        <b>گزارش پس از مسابقه — ${esc(recap.mapLabel)}</b>
+        <small>${esc(recap.winnerLine)} · ${esc(recap.dateFa)}</small>
+      </div>
+      <div class="match-recap-actions">
+        <button type="button" class="btn" style="min-height:34px;font-size:11px" onclick="copyMatchRecapText('${esc(id)}')">کپی برای دیسکورد / گروه</button>
+        <button type="button" class="btn gray" style="min-height:34px;font-size:11px" onclick="openGroupMatchAiChat('${esc(id)}')">پرسش در چت AI</button>
+      </div>
+    </div>
+    <div class="match-recap-grid">
+      <div class="match-recap-box is-full">
+        <h4>ستارهٔ بازی (MVP) <small>مطابق اسکوربورد رسمی</small></h4>
+        ${recap.star ? `<div class="match-recap-star">
+          <div><strong style="color:var(--acid);font-size:13.5px">${esc(recap.star.name)}</strong>${recap.star.teamName ? ` <span class="muted" style="margin:0;font-size:11px">(${esc(recap.star.teamName)})</span>` : ''}</div>
+          <div class="match-recap-star-stats">
+            <span>K/D/A: <b>${recap.star.kills}/${recap.star.deaths}/${recap.star.assists}</b></span>
+            <span>ADR: <b>${recap.star.adr ?? '—'}</b></span>
+            <span>HS: <b>${recap.star.hs ?? '—'}%</b></span>
+            <span>نمره: <b>${esc(recap.star.score)}</b></span>
+          </div>
+        </div>` : '<div class="muted" style="margin:0">آمار بازیکنی ثبت نشده است.</div>'}
+      </div>
+      <div class="match-recap-box is-full">
+        <h4>عملکرد دو تیم (${esc(recap.t1.name)} و ${esc(recap.t2.name)})</h4>
+        <div class="match-recap-teams">${renderTeamMini(recap.t1)}${renderTeamMini(recap.t2)}</div>
+      </div>
+      <div class="match-recap-box is-full">
+        <h4>۳ راند کلیدی <small>${recap.keyRoundsSource === 'demo' ? 'بر پایهٔ دمو' : recap.keyRoundsSource === 'rounds_only' ? 'بر پایهٔ ثبت راندها' : 'بدون دمو'}</small></h4>
+        ${roundsHtml}
+      </div>
+    </div>
+  </div>`;
 }
 
 function seriesSummary(category) {
@@ -5475,6 +6164,12 @@ async function saveMatch(id = '') {
     clearDemoCache();
     editingMatchId = '';
     db = withMapAssets(data);
+    if (playerSession?.token && playerSession?.player?.id && typeof persistLocalNextMatchGoal === 'function') {
+      const myPlayer = (db.players || []).find(p => String(p.id) === String(playerSession.player.id));
+      if (myPlayer && myPlayer.nextMatchGoal !== undefined) {
+        persistLocalNextMatchGoal(playerSession.player.id, myPlayer.nextMatchGoal || null);
+      }
+    }
     toast(hasReadyDemo
       ? 'نتیجهٔ بازی ثبت شد و فایل‌های استخراج‌شده دمو در گوگل درایو ذخیره شدند.'
       : (id ? 'مشخصات مسابقه به‌روزرسانی شد.' : 'نتیجهٔ بازی ثبت شد.'));
@@ -9410,8 +10105,51 @@ async function connectDriveForAiPanel() {
   if (aiChatOpen) renderAiChatWidget();
 }
 
-function aiAnalysisKey(playerId, categoryId = '', mapId = '', dataSource = 'group') {
-  return `${playerId || ''}:${categoryId || ''}:${mapId || ''}:${dataSource || 'group'}`;
+const AI_RESPONSE_STYLE_KEY = 'cs2_ai_response_style_v1';
+
+function normalizeAiResponseStyle(raw) {
+  return String(raw || '').toLowerCase() === 'simple' ? 'simple' : 'coach';
+}
+
+function loadAiResponseStyle() {
+  try {
+    return normalizeAiResponseStyle(localStorage.getItem(AI_RESPONSE_STYLE_KEY));
+  } catch {
+    return 'coach';
+  }
+}
+
+let aiResponseStyle = loadAiResponseStyle();
+
+function setAiResponseStyle(style) {
+  const next = normalizeAiResponseStyle(style);
+  if (aiResponseStyle === next) return;
+  aiResponseStyle = next;
+  try {
+    localStorage.setItem(AI_RESPONSE_STYLE_KEY, next);
+  } catch {}
+  if (typeof renderAiChatWidget === 'function' && typeof aiChatOpen !== 'undefined' && aiChatOpen) {
+    renderAiChatWidget();
+  }
+  if (page === 'player-profile' && selectedPlayerId && profileTab === 'coach' && typeof renderPlayerProfile === 'function') {
+    renderPlayerProfile();
+  }
+}
+
+function renderAiStyleToggleHtml(compact = false) {
+  const simpleAct = aiResponseStyle === 'simple';
+  const coachAct = !simpleAct;
+  return `<div class="ai-style-bar"${compact ? ' style="padding-top:1px"' : ''}>
+    <span class="ai-style-label">سطح اصطلاحات:</span>
+    <div class="ai-style-toggle" role="group" aria-label="سطح اصطلاحات پاسخ هوش مصنوعی">
+      <button type="button" class="ai-style-btn ${simpleAct ? 'active' : ''}" aria-pressed="${simpleAct}" onclick="setAiResponseStyle('simple')" title="فقط اصطلاحات ساده؛ طول پاسخ همچنان خودکار است">ساده</button>
+      <button type="button" class="ai-style-btn ${coachAct ? 'active' : ''}" aria-pressed="${coachAct}" onclick="setAiResponseStyle('coach')" title="فقط اصطلاحات فنی و مربی‌گری؛ طول پاسخ همچنان خودکار است">تخصصی</button>
+    </div>
+  </div>`;
+}
+
+function aiAnalysisKey(playerId, categoryId = '', mapId = '', dataSource = 'group', responseStyle = aiResponseStyle) {
+  return `${playerId || ''}:${categoryId || ''}:${mapId || ''}:${dataSource || 'group'}:${normalizeAiResponseStyle(responseStyle)}`;
 }
 
 function setPlayerCoachDataSource(src, playerId) {
@@ -9498,6 +10236,7 @@ async function requestPlayerAiAnalysis(playerId, force = false) {
     categoryId,
     mapId,
     dataSource,
+    responseStyle: aiResponseStyle,
     force,
     ...(dataSource !== 'group' && pInfo ? {
       personalMatches: pInfo.personalMatches,
@@ -9572,7 +10311,8 @@ function renderPlayerAiCoachPanel(player, agg) {
       <button type="button" role="tab" aria-selected="${effSource === 'personal'}" class="ai-source-tab ${effSource === 'personal' ? 'active' : ''}" onclick="setPlayerCoachDataSource('personal', '${esc(player.id)}')">استیم شخصی (${filteredPersonalMatches.length})</button>
       <button type="button" role="tab" aria-selected="${effSource === 'both'}" class="ai-source-tab ${effSource === 'both' ? 'active' : ''}" onclick="setPlayerCoachDataSource('both', '${esc(player.id)}')">ترکیب هر دو</button>
     </div>
-  </div>` : '';
+    ${renderAiStyleToggleHtml(false)}
+  </div>` : `<div class="ai-coach-source-bar" style="justify-content:flex-end">${renderAiStyleToggleHtml(false)}</div>`;
 
   const drivePromptHtml = (effSource !== 'group' && !pInfo.hasToken)
     ? `<div class="ai-drive-mini-bar">
@@ -9582,6 +10322,12 @@ function renderPlayerAiCoachPanel(player, agg) {
     : (effSource !== 'group' && pInfo.loading)
       ? `<div class="ai-drive-mini-bar"><span>در حال بارگذاری فایل matches-index.json از پوشهٔ CS2 Data...</span></div>`
       : '';
+
+  const canManageOwnGoal = Boolean(isOwnProfile && playerSession.token && !playerSession.player?.mustChangePassword);
+  const goalSourceHint = effSource === 'personal' ? 'personal' : 'group';
+  const activeGoalCardHtml = canManageOwnGoal && typeof renderActiveNextMatchGoalCard === 'function'
+    ? renderActiveNextMatchGoalCard({ context: 'coach', sourceHint: goalSourceHint, playerId: player.id })
+    : '';
 
   const hasGamesForSource = effSource === 'group'
     ? agg.games > 0
@@ -9599,6 +10345,7 @@ function renderPlayerAiCoachPanel(player, agg) {
       </div>
       ${sourceSelectorHtml}
       ${drivePromptHtml}
+      ${activeGoalCardHtml}
       <div class="muted" style="margin:0">${esc(emptyMsg)}</div>
     </section>`;
   }
@@ -9642,6 +10389,7 @@ function renderPlayerAiCoachPanel(player, agg) {
     return `<section class="ai-coach-card">
       ${sourceSelectorHtml}
       ${drivePromptHtml}
+      ${activeGoalCardHtml}
       <div class="ai-cta-strip" style="border:none;padding:4px 2px;background:transparent">
         <div style="display:grid;gap:4px">
           <b style="font-size:13px;color:var(--ink)">${ctaTitle}</b>
@@ -9656,9 +10404,23 @@ function renderPlayerAiCoachPanel(player, agg) {
   }
 
   const an = cached.analysis || {};
+  const vis = cached.visualData || {};
   const listHtml = items => (Array.isArray(items) && items.length)
     ? `<ul class="ai-coach-list">${items.map(it => `<li class="tnum">${esc(it)}</li>`).join('')}</ul>`
     : '<div class="muted">—</div>';
+  const swListHtml = items => (Array.isArray(items) && items.length)
+    ? `<ul class="ai-sw-list">${items.map(it => `<li class="ai-sw-item"><span class="ai-sw-dot" aria-hidden="true"></span><span class="tnum">${esc(it)}</span></li>`).join('')}</ul>`
+    : '<div class="ai-vis-empty">موردی ثبت نشده است.</div>';
+  _aiCoachActiveDrillItems = Array.isArray(an.drillPlan) ? an.drillPlan.slice() : [];
+  _aiCoachActiveGoalSource = effSource;
+  const drillListHtml = items => (Array.isArray(items) && items.length)
+    ? `<ol class="ai-coach-drill-list">${items.map((it, i) => `<li class="ai-coach-drill-item"><span class="ai-coach-drill-num">${i + 1}</span><span class="tnum">${esc(it)}</span>${canManageOwnGoal ? `<button type="button" class="ai-goal-drill-btn" onclick="openAiCoachDrillGoalModal(${i})">ثبت هدف</button>` : ''}</li>`).join('')}</ol>`
+    : '<div class="ai-vis-empty">—</div>';
+
+  const sideSplitsHtml = renderCoachSideSplitsSection(vis, effSource);
+  const trendsHtml = renderCoachTrendsSection(vis, effSource);
+  const demoKpisHtml = renderCoachDemoSnapshotStrip(vis, effSource);
+  const roleFitNum = Math.max(0, Math.min(100, Math.round(Number(an.roleFitScore) || 80)));
 
   return `<section class="ai-coach-card" id="ai-coach-panel">
     <div class="ai-coach-head">
@@ -9666,6 +10428,7 @@ function renderPlayerAiCoachPanel(player, agg) {
         <h3>تحلیل مربی حرفه‌ای CS2</h3>
         <span class="ai-scope-tag">${esc(cached.scopeLabel || scopeText)}</span>
         ${cached.demosAnalyzedCount ? `<span class="ai-scope-tag">${esc(String(cached.demosAnalyzedCount))} دمو تحلیل‌شده</span>` : ''}
+        ${renderAiConfidenceCue(cached.dataConfidence, cached.demosAnalyzedCount, false)}
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn gray" onclick="openFloatingAiChat('${esc(isOwnProfile ? effSource : 'group')}')">گفتگوی زنده در AI</button>
@@ -9674,6 +10437,7 @@ function renderPlayerAiCoachPanel(player, agg) {
     </div>
     ${sourceSelectorHtml}
     ${drivePromptHtml}
+    ${activeGoalCardHtml}
 
     <div class="ai-role-banner">
       <div class="ai-role-top">
@@ -9684,35 +10448,216 @@ function renderPlayerAiCoachPanel(player, agg) {
         </div>
         <div class="ai-fit-box">
           <small>تطابق نقش</small>
-          <b>${esc(String(an.roleFitScore || 80))}%</b>
+          <b>${esc(String(roleFitNum))}%</b>
         </div>
       </div>
+      <div class="ai-fit-bar" aria-hidden="true"><i style="width:${roleFitNum}%"></i></div>
       <div style="font-size:12px;line-height:1.75;color:#dde6ee">${esc(an.roleSummary || '')}</div>
     </div>
 
-    <div class="ai-coach-grid">
-      <div class="ai-coach-box">
-        <h4>مقایسه آماری و دمو</h4>
-        ${listHtml(an.statisticalBenchmarks)}
+    ${sideSplitsHtml}
+    ${trendsHtml}
+
+    <div class="ai-sw-grid">
+      <div class="ai-sw-card is-good">
+        <div class="ai-sw-head">
+          <span>نقاط قوت کلیدی</span>
+          <span class="ai-sw-count">${Array.isArray(an.strengths) ? an.strengths.length : 0} مورد</span>
+        </div>
+        ${swListHtml(an.strengths)}
       </div>
-      <div class="ai-coach-box good-box">
-        <h4>نقاط قوت کلیدی</h4>
-        ${listHtml(an.strengths)}
-      </div>
-      <div class="ai-coach-box warn-box">
-        <h4>نقص‌های تاکتیکی و قابل اصلاح</h4>
-        ${listHtml(an.improvements)}
-      </div>
-      <div class="ai-coach-box drill-box">
-        <h4>برنامه تمرین و قوانین اجرای داخل بازی</h4>
-        ${listHtml(an.drillPlan)}
+      <div class="ai-sw-card is-warn">
+        <div class="ai-sw-head">
+          <span>نقاط قابل بهبود</span>
+          <span class="ai-sw-count">${Array.isArray(an.improvements) ? an.improvements.length : 0} مورد</span>
+        </div>
+        ${swListHtml(an.improvements)}
       </div>
     </div>
 
-    ${an.teamSynergyNote ? `<div class="ai-map-note"><strong style="color:var(--acid)">هماهنگی تیمی و یارگیری:</strong> ${esc(an.teamSynergyNote)}</div>` : ''}
-    ${an.bestMapNote ? `<div class="ai-map-note"><strong style="color:var(--acid)">تحلیل مپ‌ها و وتو:</strong> ${esc(an.bestMapNote)}</div>` : ''}
-    ${an.dataSourcesNote ? `<div class="ai-map-note" style="color:var(--muted)"><strong style="color:#cfd9e2">منابع و محدودیت داده:</strong> ${esc(an.dataSourcesNote)}</div>` : ''}
+    ${demoKpisHtml}
+
+    <div class="ai-coach-box">
+      <h4>مقایسه آماری و شواهد دمو</h4>
+      ${listHtml(an.statisticalBenchmarks)}
+    </div>
+
+    <div class="ai-coach-box drill-box">
+      <div class="ai-goal-box-head">
+        <h4>برنامه تمرین و قوانین اجرای داخل بازی</h4>
+        ${(canManageOwnGoal && _aiCoachActiveDrillItems.length) ? `<button type="button" class="ai-goal-drill-btn primary" onclick="openAiCoachDrillGoalModal(-1)">ثبت به‌عنوان هدف بازی بعدی</button>` : ''}
+      </div>
+      ${drillListHtml(an.drillPlan)}
+    </div>
+
+    ${(an.teamSynergyNote || an.bestMapNote || an.dataSourcesNote) ? `<div class="ai-notes-grid">
+      ${an.teamSynergyNote ? `<div class="ai-map-note"><strong style="color:var(--acid)">هماهنگی تیمی و یارگیری:</strong> ${esc(an.teamSynergyNote)}</div>` : ''}
+      ${an.bestMapNote ? `<div class="ai-map-note"><strong style="color:var(--acid)">تحلیل مپ‌ها و وتو:</strong> ${esc(an.bestMapNote)}</div>` : ''}
+      ${an.dataSourcesNote ? `<div class="ai-map-note is-full" style="color:var(--muted)"><strong style="color:#cfd9e2">منابع و محدودیت داده:</strong> ${esc(an.dataSourcesNote)}</div>` : ''}
+    </div>` : ''}
   </section>`;
+}
+
+function renderCoachSideSplitsSection(vis, effSource) {
+  const splits = vis?.sideSplits || {};
+  const entries = [];
+  if (effSource === 'group' && splits.group) entries.push({ label: 'دورهمی ۵v۵', data: splits.group });
+  else if (effSource === 'personal' && splits.personal) entries.push({ label: 'استیم شخصی', data: splits.personal });
+  else if (effSource === 'both') {
+    if (splits.group) entries.push({ label: 'دورهمی ۵v۵', data: splits.group });
+    if (splits.personal) entries.push({ label: 'استیم شخصی', data: splits.personal });
+  }
+
+  if (!entries.length) {
+    return `<div class="ai-vis-section">
+      <div class="ai-vis-head">
+        <h4>تفکیک عملکرد CT و T</h4>
+        <span class="ai-vis-sub">نیازمند فایل دمو</span>
+      </div>
+      <div class="ai-vis-empty">برای نمایش مقایسهٔ بصری دفاع (CT) و حمله (T)، حداقل یک فایل دمو در این منبع تحلیل شود.</div>
+    </div>`;
+  }
+
+  const metricRow = (label, ctVal, tVal, fmtFn, maxRef) => {
+    const ctOk = ctVal !== null && ctVal !== undefined && Number.isFinite(Number(ctVal));
+    const tOk = tVal !== null && tVal !== undefined && Number.isFinite(Number(tVal));
+    const cNum = ctOk ? Number(ctVal) : 0;
+    const tNum = tOk ? Number(tVal) : 0;
+    const cap = Math.max(maxRef, cNum, tNum, 1);
+    const cPct = ctOk ? Math.max(4, Math.min(100, Math.round((cNum / cap) * 100))) : 0;
+    const tPct = tOk ? Math.max(4, Math.min(100, Math.round((tNum / cap) * 100))) : 0;
+    return `<div class="ai-side-metric">
+      <div class="ai-side-metric-top">
+        <span class="ai-side-metric-lbl">${esc(label)}</span>
+        <span class="ai-side-metric-vals"><span class="ct">CT ${ctOk ? esc(fmtFn(cNum)) : '—'}</span><span class="t">T ${tOk ? esc(fmtFn(tNum)) : '—'}</span></span>
+      </div>
+      <div class="ai-dual-bar" aria-hidden="true">
+        <div class="ai-dual-track is-ct"><i class="ai-dual-fill ct" style="width:${cPct}%"></i></div>
+        <div class="ai-dual-track is-t"><i class="ai-dual-fill t" style="width:${tPct}%"></i></div>
+      </div>
+    </div>`;
+  };
+
+  const cardsHtml = entries.map(({ label, data }) => {
+    const ct = data.ctSide || {};
+    const t = data.tSide || {};
+    return `<div class="ai-side-card">
+      <div class="ai-side-card-head">
+        <span>${esc(label)}${data.demosCount ? ` (${esc(String(data.demosCount))} دمو)` : ''}</span>
+        <span class="ai-side-legend"><span class="ct">CT: ${esc(String(ct.rounds || 0))} راند</span><span class="t">T: ${esc(String(t.rounds || 0))} راند</span></span>
+      </div>
+      ${metricRow('ADR (میانگین آسیب)', ct.adr, t.adr, v => v.toFixed(1), 100)}
+      ${metricRow('K/D', ct.kd, t.kd, v => v.toFixed(2), 2.0)}
+      ${metricRow('برد اپنینگ (%)', ct.openingWinPct, t.openingWinPct, v => `${Math.round(v)}%`, 100)}
+    </div>`;
+  }).join('');
+
+  return `<div class="ai-vis-section">
+    <div class="ai-vis-head">
+      <h4>تفکیک عملکرد دفاع (CT) و حمله (T)</h4>
+      <span class="ai-vis-sub">مقایسهٔ مستقیم از روی دمو</span>
+    </div>
+    <div class="ai-ct-t-grid ${entries.length === 1 ? 'single' : ''}">${cardsHtml}</div>
+  </div>`;
+}
+
+function renderCoachTrendsSection(vis, effSource) {
+  const groups = [];
+  if (effSource === 'group' && vis?.groupTrends) groups.push({ label: 'دورهمی ۵v۵', tr: vis.groupTrends });
+  else if (effSource === 'personal' && vis?.personalTrends) groups.push({ label: 'استیم شخصی', tr: vis.personalTrends });
+  else if (effSource === 'both') {
+    if (vis?.groupTrends) groups.push({ label: 'دورهمی ۵v۵', tr: vis.groupTrends });
+    if (vis?.personalTrends) groups.push({ label: 'استیم شخصی', tr: vis.personalTrends });
+  }
+  if (!groups.length) return '';
+
+  const coreLabels = [
+    ['kd', 'K/D', v => v.toFixed(2), ''],
+    ['adr', 'ADR', v => v.toFixed(1), ''],
+    ['hs_pct', 'هدشات', v => `${v.toFixed(1)}%`, '%'],
+    ['win_rate_pct', 'نرخ برد', v => `${v.toFixed(1)}%`, '%'],
+    ['utility_damage_per_game', 'دمیج نارنجک', v => v.toFixed(1), ''],
+  ];
+  const demoLabels = [
+    ['opening_win_pct', 'برد اپنینگ', v => `${v.toFixed(1)}%`, '%'],
+    ['untraded_death_pct', 'مرگ بی‌ترید', v => `${v.toFixed(1)}%`, '%'],
+    ['utility_damage_per_round', 'UD/راند', v => v.toFixed(1), ''],
+    ['friendly_blind_pct', 'فلش خودی/یار', v => `${v.toFixed(1)}%`, '%'],
+  ];
+
+  const renderTile = (lbl, entry, fmt, unitSuffix) => {
+    if (!entry || entry.status !== 'available' || entry.recent === null || entry.recent === undefined) return '';
+    const tc = entry.trend_code || 'flat';
+    const cls = tc === 'improving' ? 'is-up' : tc === 'declining' ? 'is-down' : '';
+    const deltaCls = tc === 'improving' ? 'is-up' : tc === 'declining' ? 'is-down' : 'is-flat';
+    const arrow = tc === 'improving' ? '▲' : tc === 'declining' ? '▼' : '—';
+    const dNum = Number(entry.delta || 0);
+    const dSign = dNum > 0 ? '+' : '';
+    const dText = entry.delta !== null && entry.delta !== undefined ? `${dSign}${entry.delta}${unitSuffix}` : '—';
+    const priorText = entry.prior !== null && entry.prior !== undefined ? fmt(Number(entry.prior)) : '—';
+    return `<div class="ai-trend-tile ${cls}">
+      <div class="ai-trend-lbl">${esc(lbl)}</div>
+      <div class="ai-trend-val">${esc(fmt(Number(entry.recent)))}</div>
+      <div class="ai-trend-meta">
+        <span class="ai-trend-prior">قبلاً ${esc(priorText)}</span>
+        <span class="ai-trend-delta ${deltaCls}">${arrow} ${esc(dText)}</span>
+      </div>
+    </div>`;
+  };
+
+  const groupsHtml = groups.map(({ label, tr }) => {
+    if (!tr || tr.status === 'insufficient_data') {
+      return `<div class="ai-trend-group">
+        ${groups.length > 1 ? `<div class="ai-trend-group-head"><span>${esc(label)}</span></div>` : ''}
+        <div class="ai-vis-empty">${esc(tr?.reason_fa || 'تعداد بازی‌ها برای نمایش روند کافی نیست (حداقل ۶ بازی لازم است).')}</div>
+      </div>`;
+    }
+    const mom = tr.overall_momentum || 'ثابت';
+    const momCls = mom === 'بهبود' ? 'is-up' : mom === 'افت' ? 'is-down' : '';
+    const winTxt = tr.recent_window_games ? `${tr.recent_window_games} بازی اخیر در برابر ${tr.prior_window_games || tr.recent_window_games} بازی قبل` : `${tr.total_matches || 0} بازی`;
+    const tiles = coreLabels.map(([k, l, f, u]) => renderTile(l, tr.metrics?.[k], f, u)).join('')
+      + (tr.demo_trends?.metrics ? demoLabels.map(([k, l, f, u]) => renderTile(l, tr.demo_trends.metrics[k], f, u)).join('') : '');
+    if (!tiles) return '';
+    return `<div class="ai-trend-group">
+      <div class="ai-trend-group-head">
+        <span>${groups.length > 1 ? `${esc(label)} · ` : ''}${esc(winTxt)}</span>
+        <span class="ai-vis-momentum ${momCls}">روند کلی: ${esc(mom)}</span>
+      </div>
+      <div class="ai-trend-grid">${tiles}</div>
+    </div>`;
+  }).join('');
+
+  if (!groupsHtml) return '';
+  return `<div class="ai-vis-section">
+    <div class="ai-vis-head">
+      <h4>روند پیشرفت چندمسابقه‌ای</h4>
+      <span class="ai-vis-sub">مقایسهٔ بازی‌های اخیر با قبل‌تر</span>
+    </div>
+    <div class="ai-trend-groups">${groupsHtml}</div>
+  </div>`;
+}
+
+function renderCoachDemoSnapshotStrip(vis, effSource) {
+  const snaps = vis?.demoSnapshots || {};
+  const snap = effSource === 'personal' ? snaps.personal : (effSource === 'group' ? snaps.group : (snaps.group || snaps.personal));
+  if (!snap || !snap.demosCount) return '';
+  const items = [
+    ['برد اپنینگ', snap.openingWinPct != null ? `${snap.openingWinPct}%` : null],
+    ['مرگ بی‌ترید', snap.untradedDeathPct != null ? `${snap.untradedDeathPct}%` : null],
+    ['KAST میانگین', snap.avgKastPct != null ? `${snap.avgKastPct}%` : null],
+    ['برد کلاچ', snap.clutchesWon != null ? String(snap.clutchesWon) : null],
+    ['فلش روی خودی/یار', snap.friendlyBlindPct != null ? `${snap.friendlyBlindPct}%` : null],
+    ['نارنجک / ۱۰ راند', snap.utilPer10Rounds != null ? String(snap.utilPer10Rounds) : null],
+  ].filter(([, val]) => val !== null);
+  if (!items.length) return '';
+  const srcName = effSource === 'both' ? (snaps.group ? 'دموهای گروهی' : 'دموهای شخصی') : (effSource === 'personal' ? 'دموهای شخصی' : 'دموهای گروهی');
+  return `<div class="ai-vis-section">
+    <div class="ai-vis-head">
+      <h4>خلاصهٔ شاخص‌های دمو</h4>
+      <span class="ai-vis-sub">${esc(srcName)} · ${esc(String(snap.demosCount))} دمو${snap.totalRounds ? ` / ${esc(String(snap.totalRounds))} راند` : ''}</span>
+    </div>
+    <div class="ai-demo-kpis">${items.map(([lbl, val]) => `<div class="ai-demo-kpi"><small>${esc(lbl)}</small><b>${esc(val)}</b></div>`).join('')}</div>
+  </div>`;
 }
 
 // === Floating Draggable AI Chatbot (Dual-Mode) ===
@@ -9728,6 +10673,656 @@ let aiChatScopeCategoryId = '';
 let aiChatScopeMatchId = '';
 let aiChatStageText = '';
 let aiChatStageTimer = null;
+let aiChatServerOpeners = {};
+let _aiChatActiveStarters = [];
+let _aiChatActiveOpener = null;
+let _aiChatActiveCapabilityCards = [];
+
+function getAiChatScopeKey(src = aiChatDataSource, mode = aiChatScopeMode, catId = aiChatScopeCategoryId, matchId = aiChatScopeMatchId) {
+  return `${src || 'group'}:${mode || 'all'}:${catId || ''}:${matchId || ''}`;
+}
+
+function syncAiChatContextFromCurrentView({ force = false } = {}) {
+  if (!force && aiChatMessages.length > 0) return;
+  const isAuthed = Boolean(playerSession.token && playerSession.player);
+  const isOwnProfileView = page === 'player-profile' && isAuthed && String(selectedPlayerId || '') === String(playerSession.player?.id || '');
+
+  if (page === 'matches' && activeMatchDetailId) {
+    aiChatDataSource = 'group';
+    aiChatScopeMode = 'match';
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = String(activeMatchDetailId);
+  } else if (page === 'series' && typeof activeSeriesMatchId !== 'undefined' && activeSeriesMatchId) {
+    aiChatDataSource = 'group';
+    aiChatScopeMode = 'match';
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = String(activeSeriesMatchId);
+  } else if (page === 'player-profile' && profileTab !== 'coach' && typeof activeProfileMatchId !== 'undefined' && activeProfileMatchId) {
+    aiChatDataSource = 'group';
+    aiChatScopeMode = 'match';
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = String(activeProfileMatchId);
+  } else if (page === 'personal-matches' && isAuthed && activePersonalMatchId) {
+    aiChatDataSource = 'personal';
+    aiChatScopeMode = 'match';
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = String(activePersonalMatchId);
+  } else if ((page === 'personal-dashboard' || page === 'personal-log' || page === 'personal-matches') && isAuthed) {
+    aiChatDataSource = 'personal';
+    aiChatScopeMode = 'all';
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = '';
+  } else if (page === 'player-profile' && selectedPlayerId) {
+    aiChatDataSource = (isOwnProfileView && profileTab === 'coach' && ['group', 'personal', 'both'].includes(aiCoachDataSource))
+      ? aiCoachDataSource
+      : 'group';
+    if (aiChatDataSource !== 'personal' && selectedPlayerFilters?.categoryId && selectedPlayerFilters.categoryId !== '__none__') {
+      aiChatScopeMode = 'category';
+      aiChatScopeCategoryId = String(selectedPlayerFilters.categoryId);
+    } else {
+      aiChatScopeMode = 'all';
+      aiChatScopeCategoryId = '';
+    }
+    aiChatScopeMatchId = '';
+  } else if (page === 'matches' && matchFilters?.categoryId && matchFilters.categoryId !== '__none__') {
+    aiChatDataSource = 'group';
+    aiChatScopeMode = 'category';
+    aiChatScopeCategoryId = String(matchFilters.categoryId);
+    aiChatScopeMatchId = '';
+  } else {
+    const isPersonalCtx = page !== 'entry'
+      && typeof workspaceMode !== 'undefined'
+      && workspaceMode === 'personal'
+      && isAuthed;
+    aiChatDataSource = isPersonalCtx ? 'personal' : 'group';
+    aiChatScopeMode = 'all';
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = '';
+  }
+  ensureAiChatScopeDefaults();
+}
+
+function sendAiChatStarter(idx) {
+  const item = _aiChatActiveStarters[idx];
+  if (!item || !item.prompt || aiChatLoading) return;
+  if (item.switchSource && ['group', 'personal', 'both'].includes(item.switchSource) && aiChatDataSource !== item.switchSource) {
+    aiChatDataSource = item.switchSource;
+    aiChatScopeMode = 'all';
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = '';
+    if (aiChatDataSource !== 'group') ensurePersonalWorkspaceLoaded();
+    ensureAiChatScopeDefaults();
+  }
+  sendAiChatMessage(item.prompt);
+}
+
+function sendAiChatOpener() {
+  if (!_aiChatActiveOpener || !_aiChatActiveOpener.prompt || aiChatLoading) return;
+  sendAiChatMessage(_aiChatActiveOpener.prompt);
+}
+
+function buildAiChatCapabilityCards(pInfo) {
+  const meId = String(playerSession.player?.id || '');
+  const groupMatches = Array.isArray(db.matches) ? db.matches : [];
+  const personalMatches = Array.isArray(pInfo?.personalMatches) ? pInfo.personalMatches : [];
+  const demoArchives = Array.isArray(db.demoArchives) ? db.demoArchives : [];
+  const hasGroupDemos = demoArchives.length > 0;
+  const hasPersonalDemos = personalMatches.some(pm => Boolean(pm?.demoArchive?.overviewFileId || pm?.demoArchive?.folderName || pm?.source === 'demo'));
+  const myGroupStats = computeLocalGroupPlayerStats(meId);
+
+  let card1;
+  if (aiChatScopeMode === 'match') {
+    if (aiChatDataSource === 'personal') {
+      const pm = personalMatches.find(x => String(x.id) === String(aiChatScopeMatchId));
+      const hasDemo = Boolean(pm && (pm.demoArchive?.overviewFileId || pm.demoArchive?.folderName || pm.source === 'demo'));
+      card1 = {
+        id: 'match_demo',
+        title: 'تحلیل راندها، دمو و اشتباهات',
+        desc: hasDemo ? 'راندهای سرنوشت‌ساز، کلاچ‌ها، یوتیلیتی و CT در برابر T همین بازی' : 'نقاط ضعف و مقایسهٔ آمار همین بازی روی اسکوربورد',
+        prompt: hasDemo
+          ? '۳ راند سرنوشت‌ساز و بزرگ‌ترین اشتباه من در همین بازی را بررسی کن.'
+          : 'بر اساس اسکوربورد همین بازی، بزرگ‌ترین نقطه ضعف و نکات کلیدی من چیست؟',
+      };
+    } else {
+      const gm = groupMatches.find(x => String(x.id) === String(aiChatScopeMatchId));
+      const hasDemo = Boolean(gm && demoArchiveForMatch(gm.id));
+      card1 = {
+        id: 'match_demo',
+        title: 'تحلیل راندها، دمو و اشتباهات',
+        desc: hasDemo ? 'راندهای سرنوشت‌ساز، کلاچ‌ها، یوتیلیتی و CT در برابر T همین بازی' : 'نقاط ضعف و مقایسهٔ آمار همین بازی روی اسکوربورد',
+        prompt: hasDemo
+          ? '۳ راند سرنوشت‌ساز و بزرگ‌ترین اشتباه من در همین بازی را بررسی کن.'
+          : 'بر اساس اسکوربورد همین بازی، بزرگ‌ترین نقطه ضعف و نکات کلیدی من چیست؟',
+      };
+    }
+  } else if (aiChatDataSource === 'personal' && personalMatches.length > 0) {
+    card1 = {
+      id: 'match_demo',
+      title: 'تحلیل دمو، راندها و اشتباهات',
+      desc: hasPersonalDemos ? 'راندهای کلیدی، کلاچ‌ها، یوتیلیتی و افت‌وخیز CT/T شخصی' : 'نقاط ضعف و مقایسهٔ عملکرد در بازی‌های شخصی استیم',
+      prompt: hasPersonalDemos
+        ? 'بر اساس دموهای شخصی استیم من، بزرگ‌ترین اشتباهات، یوتیلیتی و وضعیت CT در برابر T را بررسی کن.'
+        : 'بر اساس آمار ثبت‌شدهٔ استیم شخصی من، بزرگ‌ترین نقطه ضعف من چیست؟',
+    };
+  } else if (groupMatches.length > 0) {
+    card1 = {
+      id: 'match_demo',
+      title: 'تحلیل دمو، راندها و اشتباهات',
+      desc: hasGroupDemos ? 'راندهای کلیدی، کلاچ‌ها، اکونومی و ساید CT/T از دموهای لابی' : 'نقاط ضعف، دمیج و نقش من بر اساس اسکوربوردهای لابی ۵v۵',
+      prompt: hasGroupDemos
+        ? 'بر اساس دموهای ثبت‌شدهٔ لابی، راندهای سرنوشت‌ساز، یوتیلیتی و بزرگ‌ترین نقطه ضعف من را بررسی کن.'
+        : 'بر اساس اسکوربوردهای ثبت‌شدهٔ لابی ۵v۵، بزرگ‌ترین نقطه ضعف من چیست؟',
+      ...(aiChatDataSource === 'personal' ? { switchSource: 'group', switchScopeMode: 'all' } : {}),
+    };
+  } else if (personalMatches.length > 0) {
+    card1 = {
+      id: 'match_demo',
+      title: 'تحلیل دمو، راندها و اشتباهات',
+      desc: hasPersonalDemos ? 'راندهای کلیدی، کلاچ‌ها و وضعیت CT/T دموهای شخصی استیم' : 'نقاط ضعف و مقایسهٔ بازی‌های شخصی استیم',
+      prompt: hasPersonalDemos
+        ? 'بر اساس دموهای شخصی استیم من، بزرگ‌ترین اشتباهات و وضعیت CT در برابر T را بررسی کن.'
+        : 'بر اساس آمار ثبت‌شدهٔ استیم شخصی من، بزرگ‌ترین نقطه ضعف من چیست؟',
+      switchSource: 'personal',
+      switchScopeMode: 'all',
+    };
+  } else {
+    card1 = {
+      id: 'match_demo',
+      title: 'تحلیل دمو، راندها و اشتباهات',
+      desc: 'بررسی راندبه‌راند، کلاچ‌ها، یوتیلیتی و ساید CT/T پس از ثبت بازی',
+      prompt: 'تحلیل دمو و راندهای بازی در این برنامه چه مواردی را بررسی می‌کند و چطور اولین بازی را ثبت کنم؟',
+    };
+  }
+
+  let card2;
+  if (groupMatches.length > 0 && personalMatches.length > 0) {
+    card2 = {
+      id: 'trends_sources',
+      title: 'روند پیشرفت و مقایسهٔ دو کارنامه',
+      desc: 'مقایسهٔ مجزای لابی ۵v۵ با استیم شخصی و روند ۵ بازی اخیر',
+      prompt: 'کارنامهٔ لابی ۵v۵ و استیم شخصی من را جداگانه مقایسه کن و روند بازی‌های اخیرم را بگو.',
+      switchSource: 'both',
+      switchScopeMode: 'all',
+    };
+  } else if (personalMatches.length > 0 && (aiChatDataSource === 'personal' || groupMatches.length === 0)) {
+    card2 = {
+      id: 'trends_sources',
+      title: 'روند پیشرفت و کارنامهٔ مپ‌ها',
+      desc: personalMatches.length >= 6 ? 'مقایسهٔ ۵ بازی اخیر با قبل و بهترین/بدترین مپ‌های استیم' : 'بررسی عملکرد روی مپ‌های ثبت‌شده در استیم شخصی',
+      prompt: personalMatches.length >= 6
+        ? 'روند ۵ بازی اخیر من در استیم شخصی و بهترین و بدترین مپ‌هایم کدامند؟'
+        : 'عملکرد من روی مپ‌های ثبت‌شده در استیم شخصی چطور بوده است؟',
+      switchSource: 'personal',
+      switchScopeMode: 'all',
+    };
+  } else if (groupMatches.length > 0) {
+    card2 = {
+      id: 'trends_sources',
+      title: 'روند پیشرفت و مقایسهٔ تیم‌ها',
+      desc: myGroupStats.games >= 6 ? 'مقایسهٔ ۵ بازی اخیر با قبل و بهترین/بدترین مپ‌های لابی' : 'مقایسهٔ مپ‌ها و وضعیت دو تیم فرتنگ و بهاره در لابی ۵v۵',
+      prompt: myGroupStats.games >= 6
+        ? 'روند ۵ بازی آخر من در لابی ۵v۵ و بهترین و بدترین مپ‌هایم کدامند؟'
+        : 'عملکرد من روی مپ‌های لابی ۵v۵ و مقایسهٔ دو تیم چطور بوده است؟',
+      switchSource: 'group',
+      switchScopeMode: 'all',
+    };
+  } else {
+    card2 = {
+      id: 'trends_sources',
+      title: 'روند پیشرفت و مقایسهٔ دو کارنامه',
+      desc: 'تفکیک لابی گروهی ۵v۵ از استیم شخصی و ردیابی روند بازی‌ها',
+      prompt: 'مقایسهٔ لابی ۵v۵ و استیم شخصی در این برنامه چطور کار می‌کند و چه شاخص‌هایی را می‌سنجد؟',
+    };
+  }
+
+  let card3;
+  if (groupMatches.length > 0 && (aiChatDataSource !== 'personal' || personalMatches.length === 0)) {
+    card3 = {
+      id: 'tactics_plan',
+      title: 'پیک/بن مپ، نقش تیمی و تمرین بعدی',
+      desc: 'اولویت پیک و بن مپ، نقش بازیکنان و برنامهٔ تمرینی قابل ثبت',
+      prompt: 'بر اساس آمار واقعی لابی ۵v۵، اولویت پیک و بن مپ، بهترین نقش برای هر بازیکن و یک برنامهٔ تمرینی کوتاه برای بازی بعدی بده.',
+      switchSource: 'group',
+      switchScopeMode: aiChatScopeMode === 'category' ? 'category' : 'all',
+    };
+  } else if (personalMatches.length > 0) {
+    card3 = {
+      id: 'tactics_plan',
+      title: 'برنامهٔ تمرینی و هدف بازی بعدی',
+      desc: 'پیشنهاد تمرین کوتاه با معیار عددی و امکان ثبت به‌عنوان هدف',
+      prompt: 'بر اساس آمار واقعی استیم شخصی من، یک برنامهٔ تمرینی کوتاه و مشخص برای بازی بعدی بده تا بتوانم به‌عنوان هدف ثبتش کنم.',
+      switchSource: 'personal',
+      switchScopeMode: 'all',
+    };
+  } else {
+    card3 = {
+      id: 'tactics_plan',
+      title: 'پیک/بن مپ، نقش تیمی و تمرین بعدی',
+      desc: 'پیشنهاد پیک و بن مپ لابی، نقش بازیکنان و برنامهٔ تمرینی هدفمند',
+      prompt: 'پیشنهاد پیک و بن مپ، نقش تیمی و برنامهٔ تمرینی بازی بعدی در این برنامه چطور کار می‌کنند؟',
+    };
+  }
+
+  return [card1, card2, card3];
+}
+
+function runAiChatCapabilityCard(idx) {
+  const card = _aiChatActiveCapabilityCards[idx];
+  if (!card || !card.prompt || aiChatLoading) return;
+  let scopeChanged = false;
+  if (card.switchSource && ['group', 'personal', 'both'].includes(card.switchSource) && aiChatDataSource !== card.switchSource) {
+    aiChatDataSource = card.switchSource;
+    aiChatScopeCategoryId = '';
+    aiChatScopeMatchId = '';
+    if (aiChatDataSource !== 'group') ensurePersonalWorkspaceLoaded();
+    scopeChanged = true;
+  }
+  if (card.switchScopeMode && ['all', 'category', 'match'].includes(card.switchScopeMode) && aiChatScopeMode !== card.switchScopeMode) {
+    aiChatScopeMode = card.switchScopeMode;
+    scopeChanged = true;
+  }
+  if (scopeChanged) ensureAiChatScopeDefaults();
+  sendAiChatMessage(card.prompt);
+}
+
+function computeLocalGroupPlayerStats(playerId, matchFilterFn = null) {
+  const pid = String(playerId || '');
+  const list = (Array.isArray(db.matches) ? db.matches : []).filter(m => !matchFilterFn || matchFilterFn(m));
+  const sorted = [...list].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const rows = [];
+  const byMap = new Map();
+  sorted.forEach(m => {
+    const st = (Array.isArray(m.stats) ? m.stats : []).find(r => String(r.playerId || '') === pid);
+    if (!st) return;
+    const tid = String(st.teamId || '');
+    const won = Boolean(m.winnerId && tid && String(m.winnerId) === tid);
+    const decided = Boolean(m.winnerId);
+    const adr = Number(st.adr);
+    const kills = Number(st.kills || 0);
+    const deaths = Number(st.deaths || 0);
+    const mapLabel = String(m.mapName || mapName(m.mapId) || '').trim() || 'Unknown';
+    rows.push({ matchId: String(m.id), map: mapLabel, kills, deaths, adr: Number.isFinite(adr) ? adr : 0, won, decided });
+    const mb = byMap.get(mapLabel) || { map: mapLabel, games: 0, wins: 0, decided: 0 };
+    mb.games += 1;
+    if (decided) mb.decided += 1;
+    if (won) mb.wins += 1;
+    byMap.set(mapLabel, mb);
+  });
+  const games = rows.length;
+  const decidedCount = rows.filter(r => r.decided).length;
+  const wins = rows.filter(r => r.won).length;
+  const adrAvg = games ? Math.round((rows.reduce((s, r) => s + r.adr, 0) / games) * 10) / 10 : null;
+  let trendDeltaAdr = null;
+  if (games >= 6) {
+    const winSz = Math.min(5, Math.floor(games / 2));
+    const recent = rows.slice(-winSz);
+    const prior = rows.slice(-winSz * 2, -winSz);
+    const rAdr = recent.reduce((s, r) => s + r.adr, 0) / winSz;
+    const pAdr = prior.reduce((s, r) => s + r.adr, 0) / winSz;
+    trendDeltaAdr = Math.round((rAdr - pAdr) * 10) / 10;
+  }
+  const mapList = Array.from(byMap.values()).filter(x => x.decided >= 1);
+  return {
+    games,
+    wins,
+    winRatePct: decidedCount ? Math.round((wins / decidedCount) * 100) : null,
+    adrAvg,
+    trendDeltaAdr,
+    mapCount: byMap.size,
+    mapList,
+    rows,
+  };
+}
+
+function buildAiChatStarterPack(pInfo) {
+  const meId = String(playerSession.player?.id || '');
+  const groupMatches = Array.isArray(db.matches) ? db.matches : [];
+  const personalMatches = Array.isArray(pInfo?.personalMatches) ? pInfo.personalMatches : [];
+  const demoArchives = Array.isArray(db.demoArchives) ? db.demoArchives : [];
+  const scopeKey = getAiChatScopeKey();
+  const serverOpener = aiChatServerOpeners[scopeKey] || '';
+
+  let contextLabel = 'پیشنهادهای هوشمند';
+  let openerText = '';
+  let openerPrompt = '';
+  const starters = [];
+
+  if (aiChatDataSource === 'personal' && aiChatScopeMode === 'match') {
+    const pm = personalMatches.find(x => String(x.id) === String(aiChatScopeMatchId));
+    if (pm) {
+      const hasDemo = Boolean(pm.demoArchive?.overviewFileId || pm.demoArchive?.folderName || pm.source === 'demo');
+      const mapLabel = String(pm.mapName || 'این مپ').trim();
+      const s1 = Number(pm.team1Score || 0);
+      const s2 = Number(pm.team2Score || 0);
+      const isClose = Math.abs(s1 - s2) <= 3 || Math.max(s1, s2) >= 15;
+      contextLabel = hasDemo ? `پیشنهادهای ${mapLabel} (دارای دمو)` : `پیشنهادهای ${mapLabel} (بدون دمو)`;
+
+      if (serverOpener) {
+        openerText = serverOpener;
+        openerPrompt = hasDemo ? 'این سرنخ را دقیق و بر پایه راندهای واقعی بازی بررسی کن.' : 'این نکته را بر اساس آمار ثبت‌شدهٔ این بازی توضیح بده.';
+      } else {
+        const others = personalMatches.filter(x => String(x.id) !== String(pm.id) && Number.isFinite(Number(x.stats?.adr)));
+        const myAdr = Number(pm.stats?.adr);
+        if (Number.isFinite(myAdr) && myAdr > 0 && others.length >= 3) {
+          const baseAdr = others.reduce((s, x) => s + Number(x.stats.adr || 0), 0) / others.length;
+          const diff = Math.round(myAdr - baseAdr);
+          if (Math.abs(diff) >= 15) {
+            openerText = diff < 0
+              ? `ADR تو روی ${mapLabel} حدود ${Math.abs(diff)} واحد پایین‌تر از میانگینت بود — ببینیم چرا افت کرد؟`
+              : `ADR تو روی ${mapLabel} حدود ${diff} واحد بالاتر از میانگینت بود — چه چیزی اینجا خوب جواب داد؟`;
+            openerPrompt = `چرا میانگین ADR من در این بازی (${Math.round(myAdr)}) نسبت به میانگین بازی‌های شخصی‌ام (${Math.round(baseAdr)}) این‌قدر تفاوت داشت؟`;
+          }
+        }
+        if (!openerText && isClose) {
+          openerText = hasDemo
+            ? `نتیجهٔ ${s1}:${s2} روی ${mapLabel} خیلی نزدیک بود — راندهای سرنوشت‌سازش رو ببینیم؟`
+            : `بازی ${s1}:${s2} روی ${mapLabel} کاملاً نزدیک بود — خلاصهٔ این مسابقه رو می‌خوای؟`;
+          openerPrompt = hasDemo ? '۳ راند سرنوشت‌ساز این بازی شخصی را بررسی کن.' : 'خلاصهٔ گزارشگرگونه و نکات اصلی این بازی را بر اساس اسکوربورد بگو.';
+        } else if (!openerText && hasDemo) {
+          openerText = `فایل دموی ${mapLabel} (${s1}:${s2}) آماده است — بزرگ‌ترین نقطه ضعف این بازیت رو نشون بدم؟`;
+          openerPrompt = 'بزرگ‌ترین اشتباه و نقطه ضعف من در این بازی شخصی چی بود؟';
+        } else if (!openerText) {
+          openerText = `آمار ${mapLabel} (${s1}:${s2}) ثبت شده ولی فایل دمو ندارد — از روی اسکوربورد بررسیش کنیم؟`;
+          openerPrompt = 'خلاصهٔ عملکرد من در این بازی شخصی را بر اساس آمار اسکوربورد بگو و مقایسه کن با میانگین خودم.';
+        }
+      }
+
+      if (hasDemo) {
+        starters.push(
+          { label: '۳ راند سرنوشت‌ساز', prompt: '۳ راند سرنوشت‌ساز این بازی شخصی کدام بودند و چه اتفاقی در آن‌ها افتاد؟' },
+          { label: 'بزرگ‌ترین اشتباه من', prompt: 'بزرگ‌ترین اشتباه و نقطه ضعف من در این بازی شخصی چی بود؟' },
+          { label: 'مقایسه CT و T', prompt: 'عملکرد من در ساید CT در برابر T در این بازی شخصی چطور بود؟' },
+          { label: 'خلاصهٔ گزارشگرگونه', prompt: 'یک خلاصهٔ کوتاه و جذاب گزارشگرگونه از این بازی بگو.' }
+        );
+      } else {
+        starters.push(
+          { label: 'خلاصهٔ گزارشگرگونه', prompt: 'یک خلاصهٔ کوتاه و جذاب گزارشگرگونه از این بازی بر اساس اسکوربورد بگو.' },
+          { label: 'بزرگ‌ترین نقطه ضعف من', prompt: 'بر اساس آمار ثبت‌شدهٔ این بازی (بدون دمو)، کجا ضعیف‌تر عمل کردم؟' },
+          { label: 'مقایسه با میانگین خودم', prompt: 'عملکرد من در این بازی شخصی در مقایسه با میانگین بقیهٔ بازی‌های استیمم چطور بود؟' }
+        );
+      }
+      return { contextLabel, openerText, openerPrompt, starters };
+    }
+  }
+
+  if (aiChatDataSource !== 'personal' && aiChatScopeMode === 'match') {
+    const gm = groupMatches.find(x => String(x.id) === String(aiChatScopeMatchId));
+    if (gm) {
+      const hasDemo = Boolean(demoArchiveForMatch(gm.id));
+      const mapLabel = String(gm.mapName || mapName(gm.mapId) || 'این مپ').trim();
+      const s1 = Number(gm.score1 || 0);
+      const s2 = Number(gm.score2 || 0);
+      const isClose = Math.abs(s1 - s2) <= 3 || Math.max(s1, s2) >= 15;
+      contextLabel = hasDemo ? `پیشنهادهای ${mapLabel} (دارای دمو)` : `پیشنهادهای ${mapLabel} (بدون دمو)`;
+
+      if (serverOpener) {
+        openerText = serverOpener;
+        openerPrompt = hasDemo ? 'این سرنخ را دقیق و بر پایه راندهای واقعی مسابقه بررسی کن.' : 'این نکته را بر اساس اسکوربورد این مسابقه توضیح بده.';
+      } else {
+        const myRow = (Array.isArray(gm.stats) ? gm.stats : []).find(r => String(r.playerId || '') === meId);
+        const othersStats = computeLocalGroupPlayerStats(meId, m => String(m.id) !== String(gm.id));
+        if (myRow && Number.isFinite(Number(myRow.adr)) && othersStats.adrAvg !== null && othersStats.games >= 3) {
+          const diff = Math.round(Number(myRow.adr) - othersStats.adrAvg);
+          if (Math.abs(diff) >= 15) {
+            openerText = diff < 0
+              ? `ADR تو روی ${mapLabel} حدود ${Math.abs(diff)} واحد کمتر از میانگینت بود — ببینیم مشکل کجا بود؟`
+              : `ADR تو روی ${mapLabel} حدود ${diff} واحد بالاتر از میانگینت بود — چه چیزی فرق کرد؟`;
+            openerPrompt = `چرا ADR من در این مسابقه (${Math.round(Number(myRow.adr))}) نسبت به میانگینم (${othersStats.adrAvg}) این‌قدر تفاوت داشت؟`;
+          }
+        }
+        if (!openerText && isClose) {
+          openerText = hasDemo
+            ? `نتیجهٔ ${s1}:${s2} روی ${mapLabel} خیلی نزدیک بود — راندهای سرنوشت‌سازش رو ببینیم؟`
+            : `مسابقهٔ ${s1}:${s2} روی ${mapLabel} خیلی نزدیک بود — خلاصهٔ نتیجه‌اش رو بخونی؟`;
+          openerPrompt = hasDemo ? '۳ راند سرنوشت‌ساز این مسابقه را بررسی کن.' : 'یک خلاصهٔ کوتاه گزارشگرگونه از این مسابقه بر اساس اسکوربورد بگو.';
+        } else if (!openerText && hasDemo) {
+          openerText = `فایل دموی ${mapLabel} (${s1}:${s2}) در دسترس است — بزرگ‌ترین اشتباه این بازی رو مرور کنیم؟`;
+          openerPrompt = 'بزرگ‌ترین اشتباه و نقطه ضعف من در این مسابقه چی بود؟';
+        } else if (!openerText) {
+          openerText = `آمار ${mapLabel} (${s1}:${s2}) ثبت شده (بدون فایل دمو) — سریع مرورش کنیم؟`;
+          openerPrompt = 'یک خلاصهٔ گزارشگرگونه از این مسابقه بر اساس اسکوربورد بگو.';
+        }
+      }
+
+      if (hasDemo) {
+        starters.push(
+          { label: '۳ راند سرنوشت‌ساز', prompt: '۳ راند سرنوشت‌ساز این مسابقه کدام بودند و چرا نتیجه را عوض کردند؟' },
+          { label: 'بزرگ‌ترین اشتباه من', prompt: 'بزرگ‌ترین اشتباه و نقطه ضعف من در این مسابقه چی بود؟' },
+          { label: 'مقایسه CT و T', prompt: 'عملکرد من و تیم در ساید CT در برابر T در این مسابقه چطور بود؟' },
+          { label: 'خلاصهٔ گزارشگرگونه', prompt: 'یک خلاصهٔ کوتاه و جذاب گزارشگرگونه از این مسابقه بگو.' }
+        );
+      } else {
+        starters.push(
+          { label: 'خلاصهٔ گزارشگرگونه', prompt: 'یک خلاصهٔ کوتاه و جذاب گزارشگرگونه از این مسابقه بر اساس اسکوربورد بگو.' },
+          { label: 'بزرگ‌ترین نقطه ضعف من', prompt: 'بر اساس اسکوربورد این مسابقه (بدون دمو)، کجا از بقیه عقب افتادم؟' },
+          { label: 'مقایسه با هم‌تیمی‌ها', prompt: 'عملکرد من در این مسابقه در مقایسه با بقیهٔ بازیکنان لابی چطور بود؟' }
+        );
+      }
+      return { contextLabel, openerText, openerPrompt, starters };
+    }
+  }
+
+  if (aiChatScopeMode === 'category') {
+    if (aiChatDataSource === 'personal') {
+      const modeMatches = personalMatches.filter(m => String(m.mode || 'premier') === String(aiChatScopeCategoryId));
+      const modeLabel = personalModeLabel(aiChatScopeCategoryId);
+      contextLabel = `پیشنهادهای حالت ${modeLabel}`;
+      if (serverOpener) {
+        openerText = serverOpener;
+        openerPrompt = `این نکته را در بازی‌های ${modeLabel} بررسی کن.`;
+      } else if (modeMatches.length > 0) {
+        const wins = modeMatches.filter(m => m.result === 'W').length;
+        openerText = `${modeMatches.length} بازی ${modeLabel} ثبت شده (نرخ برد ${Math.round((wins / modeMatches.length) * 100)}٪) — ببینیم کجا بیشترین پیشرفت رو داشتی؟`;
+        openerPrompt = `عملکرد و نقاط ضعف من در حالت ${modeLabel} را تحلیل کن.`;
+      }
+      if (modeMatches.length > 0) {
+        starters.push(
+          { label: `نقاط ضعف من در ${modeLabel}`, prompt: `بزرگ‌ترین نقاط ضعف من در بازی‌های ${modeLabel} چیه؟` },
+          { label: 'بهترین و بدترین مپ', prompt: `بهترین و بدترین مپ من در حالت ${modeLabel} کدومه؟` }
+        );
+        if (modeMatches.length >= 6) {
+          starters.push({ label: 'روند ۵ بازی آخر', prompt: `روند ۵ بازی آخر من در حالت ${modeLabel} چطور بوده؟` });
+        }
+      }
+      return { contextLabel, openerText, openerPrompt, starters };
+    }
+    const cat = (db.categories || []).find(c => String(c.id) === String(aiChatScopeCategoryId));
+    const catMatches = groupMatches.filter(m => String(m.categoryId || '') === String(aiChatScopeCategoryId));
+    const catLabel = cat ? String(cat.name) : 'این دسته';
+    contextLabel = `پیشنهادهای ${catLabel}`;
+    if (serverOpener) {
+      openerText = serverOpener;
+      openerPrompt = `این نکته را در مسابقات ${catLabel} بررسی کن.`;
+    } else if (catMatches.length > 0) {
+      openerText = `${catMatches.length} مسابقه در «${catLabel}» ثبت شده — ببینیم ثبات و بهترین مپت چطور بوده؟`;
+      openerPrompt = `عملکرد و ثبات من در مسابقات ${catLabel} چطور بوده؟`;
+    }
+    if (catMatches.length > 0) {
+      starters.push(
+        { label: 'ثبات عملکرد من', prompt: `عملکرد و افت‌وخیز من در مسابقات ${catLabel} چطور بوده؟` },
+        { label: 'ضعف‌های تیمی این هفته', prompt: `در مسابقات ${catLabel} تیم ما روی چه مپ‌ها یا بخش‌هایی ضعیف‌تر عمل کرد؟` }
+      );
+      if (groupMatches.length >= 3) {
+        starters.push({ label: 'مقایسه دو تیم', prompt: `در مسابقات ${catLabel} کدام تیم عملکرد بهتری داشته و چرا؟` });
+      }
+    }
+    return { contextLabel, openerText, openerPrompt, starters };
+  }
+
+  if (aiChatDataSource === 'both') {
+    contextLabel = 'مقایسهٔ دو منبع';
+    if (serverOpener) {
+      openerText = serverOpener;
+      openerPrompt = 'تفاوت عملکرد من بین لابی ۵v۵ و استیم شخصی را دقیق‌تر مقایسه کن.';
+    } else if (groupMatches.length >= 3 && personalMatches.length >= 3) {
+      const gStat = computeLocalGroupPlayerStats(meId);
+      const pWins = personalMatches.filter(m => m.result === 'W').length;
+      const pWr = Math.round((pWins / personalMatches.length) * 100);
+      if (gStat.games >= 3 && gStat.winRatePct !== null) {
+        openerText = `نرخ بردت در لابی ۵v۵ ${gStat.winRatePct}٪ و در استیم شخصی ${pWr}٪ است — ببینیم تفاوت اصلی کجاست؟`;
+        openerPrompt = 'عملکرد من در لابی ۵v۵ و استیم شخصی را جداگانه مقایسه کن و بگو تفاوت اصلی کجاست.';
+      } else {
+        openerText = `${groupMatches.length} بازی لابی ۵v۵ و ${personalMatches.length} بازی شخصی آماده مقایسه است — شروع کنیم؟`;
+        openerPrompt = 'دو کارنامهٔ لابی ۵v۵ و استیم شخصی من را مجزا مقایسه کن.';
+      }
+    }
+    if (groupMatches.length > 0 || personalMatches.length > 0) {
+      starters.push(
+        { label: 'مقایسه با لابی ۵v۵', prompt: 'عملکرد من در بازی‌های گروهی ۵v۵ در برابر استیم شخصی چه تفاوتی دارد؟' },
+        { label: 'بزرگ‌ترین نقطه ضعف مشترک', prompt: 'بزرگ‌ترین نقطه ضعف مشترک من در هر دو منبع بازی چیه؟' }
+      );
+    }
+    return { contextLabel, openerText, openerPrompt, starters };
+  }
+
+  if (aiChatDataSource === 'personal') {
+    contextLabel = 'پیشنهادهای داشبورد شخصی';
+    if (serverOpener) {
+      openerText = serverOpener;
+      openerPrompt = 'این نکته را در بازی‌های شخصی استیمم بررسی کن.';
+    } else if (personalMatches.length >= 6) {
+      const sortedP = [...personalMatches].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+      const winSz = Math.min(5, Math.floor(sortedP.length / 2));
+      const rAdr = sortedP.slice(-winSz).reduce((s, x) => s + Number(x.stats?.adr || 0), 0) / winSz;
+      const pAdr = sortedP.slice(-winSz * 2, -winSz).reduce((s, x) => s + Number(x.stats?.adr || 0), 0) / winSz;
+      const diff = Math.round(rAdr - pAdr);
+      if (Math.abs(diff) >= 5) {
+        openerText = diff > 0
+          ? `توی ${winSz} بازی آخر استیم میانگین ADR تو حدود ${diff} واحد بهتر شده — ببینیم روی کدوم مپ‌ها بوده؟`
+          : `توی ${winSz} بازی آخر استیم میانگین ADR تو حدود ${Math.abs(diff)} واحد افت کرده — دلیلش رو پیدا کنیم؟`;
+        openerPrompt = 'روند ۵ بازی آخر من در استیم شخصی چطور بوده و چه چیزی تغییر کرده؟';
+      } else {
+        const wins = personalMatches.filter(m => m.result === 'W').length;
+        openerText = `${personalMatches.length} بازی استیم شخصی ثبت شده (نرخ برد ${Math.round((wins / personalMatches.length) * 100)}٪) — بریم سراغ نقطهٔ ارتقا؟`;
+        openerPrompt = 'چطور رنکم رو در بازی‌های شخصی استیم بالا ببرم؟';
+      }
+    } else if (personalMatches.length > 0) {
+      const wins = personalMatches.filter(m => m.result === 'W').length;
+      openerText = `${personalMatches.length} بازی شخصی ثبت شده (نرخ برد ${Math.round((wins / personalMatches.length) * 100)}٪) — بزرگ‌ترین نقطهٔ بهبودت رو ببینیم؟`;
+      openerPrompt = 'چطور رنکم رو در بازی‌های شخصی استیم بالا ببرم؟';
+    }
+
+    if (personalMatches.length > 0) {
+      starters.push({ label: 'چطور رنکم رو بالا ببرم؟', prompt: 'بر اساس بازی‌های شخصی استیم من، چطور رنکم رو بالا ببرم؟' });
+      if (personalMatches.length >= 6) {
+        starters.push({ label: 'روند ۵ بازی آخر استیم', prompt: 'روند ۵ بازی آخر من در استیم شخصی چطور بوده؟' });
+      }
+      if (groupMatches.length > 0) {
+        starters.push({ label: 'مقایسه با لابی ۵v۵', prompt: 'عملکرد من در استیم شخصی در مقایسه با لابی ۵v۵ چه تفاوتی دارد؟', switchSource: 'both' });
+      }
+    } else if (groupMatches.length > 0) {
+      starters.push({ label: 'تحلیل بازی‌های گروهی ۵v۵', prompt: 'هنوز بازی شخصی ندارم؛ بر اساس بازی‌های گروهی ۵v۵ بزرگ‌ترین نقطه ضعف من چیه؟', switchSource: 'group' });
+    }
+    return { contextLabel, openerText, openerPrompt, starters };
+  }
+
+  // Group 'all' scope — page-aware starter chips & real-data opener
+  if (page === 'player-profile' && selectedPlayerId) {
+    const focusedPlayer = (db.players || []).find(pl => String(pl.id) === String(selectedPlayerId));
+    const isOwn = Boolean(focusedPlayer && String(focusedPlayer.id) === meId);
+    const targetName = focusedPlayer ? String(focusedPlayer.name) : 'این بازیکن';
+    const pStats = computeLocalGroupPlayerStats(selectedPlayerId);
+    contextLabel = isOwn ? 'پیشنهادهای پروفایل من' : `پیشنهادهای پروفایل ${targetName}`;
+    if (serverOpener) {
+      openerText = serverOpener;
+      openerPrompt = `این نکته را برای ${isOwn ? 'من' : targetName} دقیق‌تر توضیح بده.`;
+    } else if (pStats.games >= 6 && pStats.trendDeltaAdr !== null && Math.abs(pStats.trendDeltaAdr) >= 5) {
+      const d = Math.round(Math.abs(pStats.trendDeltaAdr));
+      openerText = pStats.trendDeltaAdr > 0
+        ? `ADR ${isOwn ? 'تو' : targetName} در بازی‌های اخیر حدود ${d} واحد بالا رفته — ببینیم علتش چیه؟`
+        : `ADR ${isOwn ? 'تو' : targetName} در بازی‌های اخیر حدود ${d} واحد افت کرده — ببینیم کجا باید اصلاح بشه؟`;
+      openerPrompt = `روند ۵ بازی آخر ${isOwn ? 'من' : targetName} چطور بوده و چه چیزی تغییر کرده؟`;
+    } else if (pStats.games > 0) {
+      openerText = `${pStats.games} بازی برای ${isOwn ? 'تو' : targetName} ثبت شده${pStats.winRatePct !== null ? ` (نرخ برد ${pStats.winRatePct}٪)` : ''} — بریم سراغ نقطه ضعف اصلی؟`;
+      openerPrompt = `بزرگ‌ترین نقطه ضعف ${isOwn ? 'من' : targetName} چیه؟`;
+    }
+
+    if (pStats.games > 0) {
+      starters.push({ label: isOwn ? 'بزرگ‌ترین نقطه ضعف من' : `بزرگ‌ترین نقطه ضعف ${targetName}`, prompt: `بر اساس آمار واقعی و دموهای موجود، بزرگ‌ترین نقطه ضعف ${isOwn ? 'من' : targetName} چیه؟` });
+      if (pStats.games >= 6) {
+        starters.push({ label: 'روند ۵ بازی آخر', prompt: `روند ۵ بازی آخر ${isOwn ? 'من' : targetName} چطور بوده؟` });
+      }
+      if (pStats.mapCount >= 2) {
+        starters.push({ label: isOwn ? 'بهترین و بدترین مپ من' : `بهترین و بدترین مپ ${targetName}`, prompt: `بهترین و بدترین مپ ${isOwn ? 'من' : targetName} بر اساس تعداد بازی و نرخ برد کدومه؟` });
+      }
+    }
+    return { contextLabel, openerText, openerPrompt, starters };
+  }
+
+  if (page === 'draft' || page === 'balancer' || page === 'teams') {
+    contextLabel = 'پیشنهادهای اتاق مسابقه و تیم‌ها';
+    if (serverOpener) {
+      openerText = serverOpener;
+      openerPrompt = 'پیشنهاد پیک و بن مپ لابی را با دلیل عددی توضیح بده.';
+    } else if (groupMatches.length >= 3) {
+      const byMap = new Map();
+      groupMatches.forEach(m => {
+        if (!m.winnerId) return;
+        const ml = String(m.mapName || mapName(m.mapId) || '').trim();
+        if (!ml) return;
+        const b = byMap.get(ml) || { map: ml, games: 0, aWins: 0 };
+        b.games += 1;
+        if (String(m.winnerId) === String(SIDE_IDS.A)) b.aWins += 1;
+        byMap.set(ml, b);
+      });
+      const best = Array.from(byMap.values()).filter(x => x.games >= 3).sort((a, b) => Math.abs((b.aWins / b.games) - 0.5) - Math.abs((a.aWins / a.games) - 0.5))[0];
+      if (best) {
+        const aPct = Math.round((best.aWins / best.games) * 100);
+        const leadTeam = aPct >= 50 ? teamShortName(SIDE_IDS.A) : teamShortName(SIDE_IDS.B);
+        const leadPct = aPct >= 50 ? aPct : 100 - aPct;
+        openerText = `روی ${best.map} در ${best.games} بازی ${leadTeam} با ${leadPct}٪ برد جلوتره — پیشنهاد پیک و بن مپ رو ببینی؟`;
+        openerPrompt = 'بر اساس آمار واقعی لابی، پیشنهاد پیک و بن مپ برای بازی بعدی چیه؟';
+      } else {
+        openerText = `${groupMatches.length} بازی لابی ۵v۵ برای تحلیل پیک/بن و نقش‌ها آماده است.`;
+        openerPrompt = 'بر اساس آمار واقعی لابی، پیشنهاد پیک و بن مپ و نقش بازیکنان چیه؟';
+      }
+    }
+    if (groupMatches.length >= 3) {
+      starters.push({ label: 'پیشنهاد پیک و بن مپ', prompt: 'بر اساس آمار واقعی لابی و تعداد بازی هر مپ، پیشنهاد پیک و بن چیه؟' });
+    }
+    if (groupMatches.length > 0) {
+      starters.push(
+        { label: 'بهترین نقش برای هر بازیکن', prompt: 'بر اساس آمار واقعی بازیکنان حاضر در لابی، بهترین نقش برای هر بازیکن چیه؟' },
+        { label: 'مقایسه عملکرد دو تیم', prompt: 'عملکرد تیم فرتنگ و بهاره را روی مپ‌ها و بازی‌های اخیر مقایسه کن.' }
+      );
+    }
+    return { contextLabel, openerText, openerPrompt, starters };
+  }
+
+  // Default general group view (entry / matches / players / medals)
+  const myStats = computeLocalGroupPlayerStats(meId);
+  contextLabel = demoArchives.length > 0 ? 'پیشنهادهای لابی و دموها' : 'پیشنهادهای لابی ۵v۵';
+  if (serverOpener) {
+    openerText = serverOpener;
+    openerPrompt = 'این نکته را دقیق‌تر بر اساس داده‌های لابی توضیح بده.';
+  } else if (myStats.games >= 6 && myStats.trendDeltaAdr !== null && Math.abs(myStats.trendDeltaAdr) >= 5) {
+    const d = Math.round(Math.abs(myStats.trendDeltaAdr));
+    openerText = myStats.trendDeltaAdr > 0
+      ? `روند ADR تو در بازی‌های اخیر حدود ${d} واحد بهتر شده — ببینیم روی کدوم مپ‌ها بوده؟`
+      : `روند ADR تو در بازی‌های اخیر حدود ${d} واحد افت کرده — دلیلش رو پیدا کنیم؟`;
+    openerPrompt = 'روند ۵ بازی آخر من چطور بوده و چه تغییری افتاده؟';
+  } else if (demoArchives.length > 0) {
+    openerText = `${demoArchives.length} فایل دمو در آرشیو لابی آماده است — از آخرین بازی شروع کنیم؟`;
+    openerPrompt = 'آخرین دموی ثبت‌شده رو سریع بررسی کن و مهم‌ترین نکته‌اش رو بگو.';
+  } else if (groupMatches.length > 0) {
+    openerText = `${groupMatches.length} مسابقه در لابی ثبت شده — بزرگ‌ترین نقطهٔ بهبودت رو ببینیم؟`;
+    openerPrompt = 'بر اساس آمار ثبت‌شدهٔ لابی، بزرگ‌ترین نقطه ضعف من چیه؟';
+  }
+
+  if (groupMatches.length > 0) {
+    starters.push({ label: 'بزرگ‌ترین نقطه ضعف من', prompt: 'بر اساس آمار واقعی و دموهای موجود لابی، بزرگ‌ترین نقطه ضعف من چیه؟' });
+    if (demoArchives.length > 0) {
+      starters.push({ label: 'بررسی آخرین دمو', prompt: 'مهم‌ترین نکتهٔ تاکتیکی آخرین دموی ثبت‌شده در لابی چی بود؟' });
+    }
+    if (myStats.games >= 6) {
+      starters.push({ label: 'روند ۵ بازی آخر', prompt: 'روند ۵ بازی آخر من در لابی ۵v۵ چطور بوده؟' });
+    }
+    if (groupMatches.length >= 3) {
+      starters.push({ label: 'پیشنهاد پیک و بن مپ', prompt: 'بر اساس آمار واقعی مپ‌های لابی، چه مپ‌هایی را پیک یا بن کنیم؟' });
+    }
+  }
+  return { contextLabel, openerText, openerPrompt, starters };
+}
 
 function ensureAiChatScopeDefaults() {
   const pInfo = getPersonalAiPayload();
@@ -9870,30 +11465,35 @@ function computeDesktopPanelStyle() {
   return `left:${Math.round(left)}px;top:${Math.round(top)}px;`;
 }
 
+function openGroupMatchAiChat(matchId) {
+  const cleanId = String(matchId || '').trim();
+  if (!cleanId) {
+    openFloatingAiChat('group');
+    return;
+  }
+  aiChatDataSource = 'group';
+  aiChatScopeMode = 'match';
+  aiChatScopeCategoryId = '';
+  aiChatScopeMatchId = cleanId;
+  ensureAiChatScopeDefaults();
+  aiChatOpen = true;
+  renderAiChatWidget();
+  setTimeout(() => {
+    const focusEl = playerSession.token ? $('#aiChatInput') : $('#chatLoginUsername');
+    focusEl?.focus();
+    const msgsEl = $('#aiChatMsgs');
+    if (msgsEl) msgsEl.scrollTop = msgsEl.scrollHeight;
+  }, 40);
+}
+
 function openFloatingAiChat(forceSource = '') {
   if (['group', 'personal', 'both'].includes(forceSource)) {
     aiChatDataSource = forceSource;
     aiChatScopeCategoryId = '';
     aiChatScopeMatchId = '';
+    ensureAiChatScopeDefaults();
   } else if (aiChatMessages.length === 0) {
-    const isAuthed = Boolean(playerSession.token && playerSession.player);
-    const isProfilePage = page === 'player-profile' && Boolean(selectedPlayerId);
-    const isOwnProfileView = isProfilePage && isAuthed && String(selectedPlayerId) === String(playerSession.player.id);
-    const isPersonalCtx = page !== 'entry'
-      && typeof workspaceMode !== 'undefined'
-      && workspaceMode === 'personal'
-      && isAuthed;
-    const nextSource = (isOwnProfileView && profileTab === 'coach')
-      ? (['group', 'personal', 'both'].includes(aiCoachDataSource) ? aiCoachDataSource : 'group')
-      : (isPersonalCtx ? 'personal' : 'group');
-    if (aiChatDataSource !== nextSource) {
-      aiChatDataSource = nextSource;
-      aiChatScopeCategoryId = '';
-      aiChatScopeMatchId = '';
-    }
-    if (isProfilePage && nextSource !== 'personal' && selectedPlayerFilters?.categoryId && selectedPlayerFilters.categoryId !== '__none__') {
-      aiChatScopeCategoryId = String(selectedPlayerFilters.categoryId);
-    }
+    syncAiChatContextFromCurrentView({ force: true });
   }
   if (aiChatDataSource !== 'group' && playerSession.token && playerSession.player) {
     ensurePersonalWorkspaceLoaded();
@@ -10030,11 +11630,944 @@ function submitAiChatClarification(msgIdx) {
   sendAiChatMessage(text);
 }
 
-function retryLastAiChat() {
-  if (aiChatLastFailedInput) sendAiChatMessage(aiChatLastFailedInput);
+function sanitizeClientFollowUps(rawFollowUps, availableDataFlags = null, suppress = false) {
+  if (suppress || !Array.isArray(rawFollowUps)) return [];
+  const hasFlags = availableDataFlags && typeof availableDataFlags === 'object';
+  const seen = new Set();
+  const out = [];
+  for (const item of rawFollowUps) {
+    if (out.length >= 3) break;
+    if (!item || typeof item !== 'object') continue;
+    const label = String(item.label || '').trim().slice(0, 64);
+    const prompt = String(item.prompt || label).trim().slice(0, 240);
+    const reqKey = String(item.requiresData || 'any').trim().toLowerCase() || 'any';
+    if (!label || !prompt) continue;
+    if (hasFlags && Object.prototype.hasOwnProperty.call(availableDataFlags, reqKey) && !availableDataFlags[reqKey]) continue;
+    const norm = label.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    out.push({ label, prompt, requiresData: reqKey });
+  }
+  return out;
 }
 
-async function sendAiChatMessage(presetText = '') {
+function submitAiChatFollowUp(msgIdx, optIdx) {
+  if (aiChatLoading) return;
+  const msg = aiChatMessages[msgIdx];
+  const item = msg?.followUps?.[optIdx];
+  if (!msg || !item || !item.prompt || msg.followUpsDismissed) return;
+  msg.followUpsDismissed = true;
+  sendAiChatMessage(item.prompt, { displayText: item.label, isFollowUp: true });
+}
+
+const VALID_AI_RESPONSE_SHAPES = new Set(['text', 'comparison', 'timeline', 'plan', 'recap']);
+const AI_CHAT_GOAL_DRAFTS_KEY = 'cs2_ai_goal_drafts_v1';
+const NEXT_MATCH_GOAL_STORAGE_KEY = 'cs2_next_match_goals_v1';
+let _aiCoachActiveDrillItems = [];
+let _aiCoachActiveGoalSource = 'group';
+let _activeGoalModalState = null;
+
+const NEXT_MATCH_GOAL_METRICS = [
+  { key: 'adr', label: 'میانگین آسیب هر راند (ADR)', unit: '', direction: 'higher', step: 1, delta: 8 },
+  { key: 'kd', label: 'نسبت K/D', unit: '', direction: 'higher', step: 0.05, delta: 0.12 },
+  { key: 'hs_pct', label: 'درصد هدشات (HS%)', unit: '%', direction: 'higher', step: 1, delta: 4 },
+  { key: 'opening_win_pct', label: 'درصد برد اپنینگ (Opening)', unit: '%', direction: 'higher', step: 1, delta: 6 },
+  { key: 'untraded_death_pct', label: 'درصد مرگ بدون ترید', unit: '%', direction: 'lower', step: 1, delta: -6 },
+  { key: 'early_death_pct', label: 'مرگ زودهنگام زیر ۲۰ ثانیه (%)', unit: '%', direction: 'lower', step: 1, delta: -5 },
+  { key: 'utility_damage_per_round', label: 'دمیج یوتیلیتی هر راند', unit: '', direction: 'higher', step: 0.5, delta: 1.5 },
+  { key: 'friendly_blind_pct', label: 'درصد فلش روی هم‌تیمی', unit: '%', direction: 'lower', step: 1, delta: -5 },
+  { key: 'unused_utility_per_death', label: 'نارنجکِ مانده هنگام مرگ', unit: '', direction: 'lower', step: 0.1, delta: -0.3 },
+  { key: 'clutch_win_pct', label: 'درصد برد کلاچ', unit: '%', direction: 'higher', step: 1, delta: 6 },
+  { key: 'ef_per_game', label: 'انمی فلش در بازی (EF)', unit: '', direction: 'higher', step: 0.5, delta: 2 },
+  { key: 'custom', label: 'هدف سفارشی (بدون شاخص خودکار)', unit: '', direction: 'higher', step: 1, delta: 0 },
+];
+
+function getGoalMetricMeta(key) {
+  const k = String(key || 'custom').trim().toLowerCase();
+  return NEXT_MATCH_GOAL_METRICS.find(m => m.key === k) || NEXT_MATCH_GOAL_METRICS[NEXT_MATCH_GOAL_METRICS.length - 1];
+}
+
+function toAsciiGoalDigits(raw) {
+  return String(raw ?? '')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/٫/g, '.');
+}
+
+function formatGoalMetricValue(val, unit = '') {
+  if (val === null || val === undefined || val === '' || !Number.isFinite(Number(val))) return '—';
+  const n = Math.round(Number(val) * 100) / 100;
+  const txt = Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+  return unit ? `${txt}${unit}` : txt;
+}
+
+function formatGoalDateLabel(isoOrDate) {
+  const s = String(isoOrDate || '').trim();
+  if (!s) return 'امروز';
+  try {
+    const dt = new Date(s.length === 10 ? `${s}T12:00:00Z` : s);
+    if (!Number.isNaN(dt.getTime())) {
+      return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(dt);
+    }
+  } catch {}
+  return s.slice(0, 10);
+}
+
+function normalizeAiResponseShape(raw) {
+  const s = String(raw || 'text').trim().toLowerCase();
+  return VALID_AI_RESPONSE_SHAPES.has(s) ? s : 'text';
+}
+
+function loadAiGoalDrafts() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(AI_CHAT_GOAL_DRAFTS_KEY) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveAiGoalDrafts(map) {
+  try {
+    localStorage.setItem(AI_CHAT_GOAL_DRAFTS_KEY, JSON.stringify(map || {}));
+  } catch {}
+}
+
+function loadNextMatchGoalStore() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(NEXT_MATCH_GOAL_STORAGE_KEY) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveNextMatchGoalStore(map) {
+  try {
+    localStorage.setItem(NEXT_MATCH_GOAL_STORAGE_KEY, JSON.stringify(map || {}));
+  } catch {}
+}
+
+function getSavedNextMatchGoal(playerId = null) {
+  const pid = String(playerId || playerSession?.player?.id || '');
+  if (!pid) return null;
+  const pObj = Array.isArray(db?.players) ? db.players.find(p => String(p.id) === pid) : null;
+  if (pObj?.nextMatchGoal && pObj.nextMatchGoal.text) {
+    return pObj.nextMatchGoal;
+  }
+  const store = loadNextMatchGoalStore();
+  if (store[pid] && store[pid].text) {
+    return store[pid];
+  }
+  const drafts = loadAiGoalDrafts();
+  const legacy = drafts[pid];
+  if (legacy && legacy.title) {
+    const metricKey = inferGoalMetricFromText(legacy.title);
+    const meta = getGoalMetricMeta(metricKey);
+    return {
+      id: `draft_${pid}`,
+      playerId: pid,
+      text: String(legacy.title).slice(0, 160),
+      metricKey,
+      metricLabel: meta.label,
+      unit: meta.unit,
+      direction: meta.direction,
+      baselineValue: null,
+      targetValue: extractNumericTargetFromText(legacy.title, metricKey, null),
+      source: String(legacy.scopeKey || '').startsWith('personal:') ? 'personal' : 'group',
+      baselineMatchCount: 0,
+      baselineMatchKey: '',
+      draftKey: legacy.draftKey || '',
+      planExcerpt: legacy.planText || '',
+      date: String(legacy.savedAt || new Date().toISOString()).slice(0, 10),
+      createdAt: legacy.savedAt || new Date().toISOString(),
+      updatedAt: legacy.savedAt || new Date().toISOString(),
+      evaluation: null,
+    };
+  }
+  return null;
+}
+
+function persistLocalNextMatchGoal(playerId, goalObj) {
+  const pid = String(playerId || playerSession?.player?.id || '');
+  if (!pid) return;
+  const store = loadNextMatchGoalStore();
+  if (goalObj && goalObj.text) {
+    store[pid] = goalObj;
+  } else {
+    delete store[pid];
+  }
+  saveNextMatchGoalStore(store);
+
+  const drafts = loadAiGoalDrafts();
+  if (drafts[pid]) {
+    delete drafts[pid];
+    saveAiGoalDrafts(drafts);
+  }
+  if (Array.isArray(db?.players)) {
+    const pObj = db.players.find(p => String(p.id) === pid);
+    if (pObj) pObj.nextMatchGoal = goalObj || null;
+  }
+}
+
+function inferGoalMetricFromText(rawText) {
+  const t = toAsciiGoalDigits(rawText).toLowerCase();
+  if (!t) return 'custom';
+  if (/\b(?:friendly|team)\s*blind|فلش\s*(?:روی\s*)?(?:هم[\s‌]*تیمی|خودی)|کور\s*کردن\s*هم[\s‌]*تیمی/.test(t)) return 'friendly_blind_pct';
+  if (/untraded|بدون\s*ترید|بی[\s‌]*ترید|مرگ\s*بی/.test(t)) return 'untraded_death_pct';
+  if (/early[\s_-]*death|مرگ\s*زودهنگام|زیر\s*20\s*ثانیه|ابتدای\s*راند/.test(t)) return 'early_death_pct';
+  if (/unused|نارنجک.*(?:جیب|مانده|مصرف[\s‌]*نشده)|هنگام\s*مرگ/.test(t)) return 'unused_utility_per_death';
+  if (/utility[\s_-]*damage|دمیج\s*یوتیلیتی|آسیب\s*(?:یوتیلیتی|نارنجک|مولوتف|he)/.test(t)) return 'utility_damage_per_round';
+  if (/opening|اپنینگ|اولین\s*(?:کیل|دوئل)/.test(t)) return 'opening_win_pct';
+  if (/clutch|کلاچ/.test(t)) return 'clutch_win_pct';
+  if (/\badr\b|میانگین\s*(?:دمیج|آسیب)/.test(t)) return 'adr';
+  if (/\bhs\b|headshot|هدشات/.test(t)) return 'hs_pct';
+  if (/\bk\s*\/\s*d\b|\bkd\b|نسبت\s*کیل/.test(t)) return 'kd';
+  if (/\bef\b|flash\s*assist|انمی\s*فلش/.test(t)) return 'ef_per_game';
+  return 'custom';
+}
+
+function extractNumericTargetFromText(rawText, metricKey, baseline = null) {
+  if (!metricKey || metricKey === 'custom') return null;
+  const ascii = toAsciiGoalDigits(rawText);
+  const re = /(?:>=|=>|>|<=|<|بالای|بیشتر از|حداقل|حداکثر|زیر|کمتر از|به|تا)?\s*(\d+(?:\.\d+)?)\s*%?/g;
+  const nums = [];
+  let m;
+  while ((m = re.exec(ascii)) !== null) {
+    const val = Number(m[1]);
+    if (Number.isFinite(val)) nums.push({ val, raw: m[0] });
+  }
+  const plausible = nums.filter(({ val, raw }) => {
+    if (metricKey === 'kd' || metricKey === 'unused_utility_per_death') return val > 0.1 && val <= 4;
+    if (metricKey === 'utility_damage_per_round' || metricKey === 'ef_per_game') return val >= 1 && val <= 35;
+    if (metricKey === 'adr') return val >= 35 && val <= 160;
+    if (metricKey.endsWith('_pct')) return val >= 3 && val <= 95 && !/20\s*ثانیه/.test(ascii.slice(Math.max(0, ascii.indexOf(raw) - 8), ascii.indexOf(raw) + raw.length + 12));
+    return false;
+  });
+  if (plausible.length) {
+    return Math.round(plausible[0].val * 100) / 100;
+  }
+  if (baseline === null || !Number.isFinite(Number(baseline))) return null;
+  const meta = getGoalMetricMeta(metricKey);
+  const rawSuggested = Number(baseline) + (meta.delta || 0);
+  if (metricKey === 'kd' || metricKey === 'unused_utility_per_death') {
+    return Math.max(0.2, Math.round(rawSuggested * 100) / 100);
+  }
+  if (metricKey.endsWith('_pct')) {
+    return Math.max(5, Math.min(95, Math.round(rawSuggested)));
+  }
+  return Math.max(1, Math.round(rawSuggested * 10) / 10);
+}
+
+function computePlayerMetricBaseline(playerId, metricKey, source = 'group') {
+  const pid = String(playerId || playerSession?.player?.id || '');
+  if (!pid || !metricKey || metricKey === 'custom') {
+    return { baseline: null, matchCount: 0, lastMatchKey: '' };
+  }
+  const effSrc = source === 'personal' ? 'personal' : 'group';
+
+  // Prefer demo-backed snapshot from player AI cache when available for demo-only metrics
+  let demoSnap = null;
+  if (typeof aiAnalysisCache === 'object' && aiAnalysisCache) {
+    const cachePrefix = `${pid}:${effSrc}:`;
+    const cachedKey = Object.keys(aiAnalysisCache).find(k => k.startsWith(cachePrefix) && aiAnalysisCache[k]?.visualData?.demoSnapshots);
+    if (cachedKey) {
+      const snaps = aiAnalysisCache[cachedKey].visualData.demoSnapshots;
+      demoSnap = effSrc === 'personal' ? snaps.personal : snaps.group;
+    }
+  }
+
+  if (effSrc === 'personal') {
+    const pdMatches = window.personalDrive?.getState?.()?.indexData?.matches || [];
+    const lastMatchKey = pdMatches[0]?.id ? String(pdMatches[0].id) : '';
+    if (demoSnap) {
+      const snapMap = {
+        opening_win_pct: demoSnap.openingWinPct,
+        untraded_death_pct: demoSnap.untradedDeathPct,
+        early_death_pct: demoSnap.earlyDeathPct,
+        utility_damage_per_round: demoSnap.utilDamagePerRound,
+        friendly_blind_pct: demoSnap.friendlyBlindPct,
+        unused_utility_per_death: demoSnap.unusedUtilPerDeath,
+        clutch_win_pct: demoSnap.clutchWinPct,
+      };
+      if (snapMap[metricKey] !== null && snapMap[metricKey] !== undefined && Number.isFinite(Number(snapMap[metricKey]))) {
+        return { baseline: Math.round(Number(snapMap[metricKey]) * 100) / 100, matchCount: Number(demoSnap.demosCount || pdMatches.length || 0), lastMatchKey };
+      }
+    }
+    if (!pdMatches.length) return { baseline: null, matchCount: 0, lastMatchKey: '' };
+    const n = pdMatches.length;
+    if (metricKey === 'adr') {
+      const vals = pdMatches.map(m => Number(m.stats?.adr)).filter(v => Number.isFinite(v) && v > 0);
+      return vals.length ? { baseline: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, matchCount: vals.length, lastMatchKey } : { baseline: null, matchCount: 0, lastMatchKey };
+    }
+    if (metricKey === 'kd') {
+      const k = pdMatches.reduce((s, m) => s + Number(m.stats?.kills || 0), 0);
+      const d = pdMatches.reduce((s, m) => s + Number(m.stats?.deaths || 0), 0);
+      return d > 0 ? { baseline: Math.round((k / d) * 100) / 100, matchCount: n, lastMatchKey } : { baseline: null, matchCount: 0, lastMatchKey };
+    }
+    if (metricKey === 'hs_pct') {
+      const vals = pdMatches.map(m => Number(m.stats?.hsPct)).filter(v => Number.isFinite(v) && v >= 0);
+      return vals.length ? { baseline: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, matchCount: vals.length, lastMatchKey } : { baseline: null, matchCount: 0, lastMatchKey };
+    }
+    if (metricKey === 'ef_per_game') {
+      const vals = pdMatches.map(m => Number(m.stats?.ef)).filter(v => Number.isFinite(v) && v >= 0);
+      return vals.length ? { baseline: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, matchCount: vals.length, lastMatchKey } : { baseline: null, matchCount: 0, lastMatchKey };
+    }
+    return { baseline: null, matchCount: n, lastMatchKey };
+  }
+
+  // Group 5v5 baseline
+  const gMatches = (Array.isArray(db?.matches) ? db.matches : []).filter(m => (Array.isArray(m.stats) ? m.stats : []).some(r => String(r.playerId) === pid));
+  const lastMatchKey = gMatches.length ? String(gMatches[gMatches.length - 1].id || '') : '';
+  if (demoSnap) {
+    const snapMap = {
+      opening_win_pct: demoSnap.openingWinPct,
+      untraded_death_pct: demoSnap.untradedDeathPct,
+      early_death_pct: demoSnap.earlyDeathPct,
+      utility_damage_per_round: demoSnap.utilDamagePerRound,
+      friendly_blind_pct: demoSnap.friendlyBlindPct,
+      unused_utility_per_death: demoSnap.unusedUtilPerDeath,
+      clutch_win_pct: demoSnap.clutchWinPct,
+    };
+    if (snapMap[metricKey] !== null && snapMap[metricKey] !== undefined && Number.isFinite(Number(snapMap[metricKey]))) {
+      return { baseline: Math.round(Number(snapMap[metricKey]) * 100) / 100, matchCount: Number(demoSnap.demosCount || gMatches.length || 0), lastMatchKey };
+    }
+  }
+  if (!gMatches.length) return { baseline: null, matchCount: 0, lastMatchKey: '' };
+  const rows = gMatches.map(m => m.stats.find(r => String(r.playerId) === pid)).filter(Boolean);
+  if (metricKey === 'adr') {
+    const vals = rows.map(r => Number(r.adr)).filter(v => Number.isFinite(v) && v > 0);
+    return vals.length ? { baseline: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, matchCount: vals.length, lastMatchKey } : { baseline: null, matchCount: 0, lastMatchKey };
+  }
+  if (metricKey === 'kd') {
+    const k = rows.reduce((s, r) => s + Number(r.kills || 0), 0);
+    const d = rows.reduce((s, r) => s + Number(r.deaths || 0), 0);
+    return d > 0 ? { baseline: Math.round((k / d) * 100) / 100, matchCount: rows.length, lastMatchKey } : { baseline: null, matchCount: 0, lastMatchKey };
+  }
+  if (metricKey === 'hs_pct') {
+    const vals = rows.map(r => Number(r.hsPct ?? r.hs)).filter(v => Number.isFinite(v) && v >= 0);
+    return vals.length ? { baseline: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, matchCount: vals.length, lastMatchKey } : { baseline: null, matchCount: 0, lastMatchKey };
+  }
+  if (metricKey === 'ef_per_game') {
+    const vals = rows.map(r => Number(r.ef)).filter(v => Number.isFinite(v) && v >= 0);
+    return vals.length ? { baseline: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, matchCount: vals.length, lastMatchKey } : { baseline: null, matchCount: 0, lastMatchKey };
+  }
+  return { baseline: null, matchCount: rows.length, lastMatchKey };
+}
+
+function extractAiPlanItems(raw) {
+  const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+  const intro = [];
+  const items = [];
+  const outro = [];
+  let state = 'intro';
+  const itemRe = /^(?:\d+|[۰-۹]+)[.)\-]\s+(.+)$|^[-•*]\s+(.+)$/;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (state === 'items' && items.length) state = 'outro';
+      continue;
+    }
+    const m = line.match(itemRe);
+    if (m && state !== 'outro') {
+      state = 'items';
+      items.push((m[1] || m[2] || '').trim());
+    } else if (state === 'intro') {
+      intro.push(line);
+    } else if (state === 'items' && items.length && !itemRe.test(line)) {
+      if (/^(?:نکته|یادآوری|جمع‌بندی|خلاصه|اگر)/.test(line)) {
+        state = 'outro';
+        outro.push(line);
+      } else {
+        items[items.length - 1] += ` ${line}`;
+      }
+    } else {
+      outro.push(line);
+    }
+  }
+  return { intro, items: items.filter(Boolean).slice(0, 5), outro };
+}
+
+function getAiPlanGoalTitle(msg) {
+  const { items, intro } = extractAiPlanItems(msg?.text || '');
+  const src = items[0] || intro[0] || String(msg?.text || '').trim();
+  return src.replace(/\*\*|`/g, '').trim().slice(0, 140);
+}
+
+function getAiGoalDraftKeyForMsg(msg) {
+  const pid = String(playerSession?.player?.id || 'guest');
+  const title = getAiPlanGoalTitle(msg).toLowerCase().replace(/\s+/g, ' ').trim();
+  return `${pid}::${title.slice(0, 64)}`;
+}
+
+function isAiPlanGoalSaved(msg) {
+  if (!msg) return false;
+  const pid = String(playerSession?.player?.id || '');
+  const key = getAiGoalDraftKeyForMsg(msg);
+  const saved = pid ? getSavedNextMatchGoal(pid) : null;
+  if (saved) {
+    if (saved.draftKey && saved.draftKey === key) return true;
+    if (String(saved.text || '').toLowerCase().trim() === getAiPlanGoalTitle(msg).toLowerCase().trim()) return true;
+  }
+  return Boolean(msg.goalSaved);
+}
+
+function askAiNextMatchGoal(sourceHint = 'personal') {
+  const src = sourceHint === 'personal' ? 'personal' : 'group';
+  openFloatingAiChat(src);
+  if (typeof aiChatLoading === 'boolean' && !aiChatLoading && typeof sendAiChatMessage === 'function') {
+    const prompt = src === 'personal'
+      ? 'بر اساس آمار استیم شخصی من، یک برنامه تمرین کوتاه و هدف مشخص برای بازی بعدی پیشنهاد بده.'
+      : 'بر اساس آمار لابی ۵v۵ من، یک برنامه تمرین کوتاه و هدف مشخص برای بازی بعدی پیشنهاد بده.';
+    sendAiChatMessage(prompt, { displayText: 'پیشنهاد هدف و تمرین بازی بعدی' });
+  }
+}
+
+function renderActiveNextMatchGoalCard({ context = 'personal', sourceHint = 'personal', playerId = null } = {}) {
+  if (!playerSession?.token || !playerSession?.player || playerSession.player.mustChangePassword) return '';
+  const selfId = String(playerSession.player.id || '');
+  const pid = String(playerId || selfId);
+  if (!pid || pid !== selfId) return '';
+
+  const activeGoal = typeof getSavedNextMatchGoal === 'function' ? getSavedNextMatchGoal(pid) : null;
+  const ctxCls = context === 'coach' ? 'is-coach' : 'is-personal';
+  const cleanSrcHint = sourceHint === 'personal' ? 'personal' : 'group';
+
+  if (activeGoal) {
+    const mMeta = getGoalMetricMeta(activeGoal.metricKey);
+    const srcLabel = activeGoal.source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+    const dateLabel = formatGoalDateLabel(activeGoal.createdAt || activeGoal.date);
+    const hasNums = activeGoal.metricKey !== 'custom' && (activeGoal.baselineValue !== null || activeGoal.targetValue !== null);
+    const metricHtml = hasNums
+      ? `شاخص: <strong>${esc(mMeta.label)}</strong> · مبنا <strong class="tnum">${esc(formatGoalMetricValue(activeGoal.baselineValue, mMeta.unit))}</strong> ← هدف <strong class="tnum" style="color:var(--acid)">${esc(formatGoalMetricValue(activeGoal.targetValue, mMeta.unit))}</strong>`
+      : `شاخص: <strong>${esc(mMeta.label)}</strong>`;
+
+    let evalHtml = '';
+    const ev = activeGoal.evaluation;
+    if (ev && ev.status) {
+      const badgeText = ev.status === 'achieved'
+        ? '✅ موفق'
+        : ev.status === 'close'
+          ? '🟡 نزدیک به هدف'
+          : '🔁 نیاز به تکرار';
+      const evalCls = ev.status === 'achieved' ? 'is-achieved' : ev.status === 'close' ? 'is-close' : 'is-retry';
+      const reasonTxt = ev.reason ? ` — ${esc(ev.reason)}` : '';
+      evalHtml = `<div class="next-goal-eval ${evalCls}">${badgeText}${reasonTxt}</div>`;
+    }
+
+    return `<section class="next-goal-card is-active ${ctxCls}" aria-label="هدف فعال بازی بعدی">
+      <div class="next-goal-main">
+        <div class="next-goal-kicker">
+          <span>هدف فعال بازی بعدی</span>
+          <span aria-hidden="true">·</span>
+          <span class="next-goal-kicker-sub">${esc(srcLabel)}</span>
+          <span aria-hidden="true">·</span>
+          <span class="next-goal-kicker-sub tnum">${esc(dateLabel)}</span>
+        </div>
+        <div class="next-goal-title">${esc(activeGoal.text)}</div>
+        <div class="next-goal-meta">${metricHtml}</div>
+        ${evalHtml}
+      </div>
+      <div class="next-goal-actions">
+        <button type="button" class="next-goal-btn" onclick="openEditSavedNextMatchGoalModal()">ویرایش</button>
+        <button type="button" class="next-goal-btn danger" onclick="deleteSavedNextMatchGoal()">حذف</button>
+      </div>
+    </section>`;
+  }
+
+  return `<section class="next-goal-card is-empty ${ctxCls}" aria-label="هدف فعال بازی بعدی">
+    <div class="next-goal-main">
+      <div class="next-goal-kicker">هدف فعال بازی بعدی</div>
+      <div class="next-goal-meta">هنوز هدفی برای بازی بعدی ثبت نشده است؛ از پیشنهادهای تمرینی AI یا دکمهٔ روبه‌رو یک هدف ثبت کنید.</div>
+    </div>
+    <div class="next-goal-actions">
+      <button type="button" class="next-goal-btn primary" onclick="openNextMatchGoalModal({source:'${cleanSrcHint}'})">+ ثبت هدف</button>
+      <button type="button" class="next-goal-btn" onclick="askAiNextMatchGoal('${cleanSrcHint}')">پیشنهاد تمرین در AI</button>
+    </div>
+  </section>`;
+}
+
+function openAiCoachDrillGoalModal(drillIdx = -1) {
+  const raw = drillIdx >= 0 && _aiCoachActiveDrillItems[drillIdx]
+    ? _aiCoachActiveDrillItems[drillIdx]
+    : (_aiCoachActiveDrillItems[0] || '');
+  const src = _aiCoachActiveGoalSource === 'personal' ? 'personal' : 'group';
+  openNextMatchGoalModal({
+    text: raw,
+    planExcerpt: _aiCoachActiveDrillItems.join(' | ').slice(0, 400),
+    source: src,
+  });
+}
+
+function openEditSavedNextMatchGoalModal() {
+  const saved = getSavedNextMatchGoal();
+  if (!saved) return;
+  openNextMatchGoalModal({ existingGoal: saved });
+}
+
+function toggleAiChatPlanGoal(msgIdx) {
+  const msg = aiChatMessages[msgIdx];
+  if (!msg || msg.role !== 'assistant' || normalizeAiResponseShape(msg.responseShape) !== 'plan') return;
+  const key = getAiGoalDraftKeyForMsg(msg);
+  const saved = getSavedNextMatchGoal();
+  if (saved && ((saved.draftKey && saved.draftKey === key) || String(saved.text || '').toLowerCase().trim() === getAiPlanGoalTitle(msg).toLowerCase().trim())) {
+    openNextMatchGoalModal({ existingGoal: saved, msgIdx });
+    return;
+  }
+  const title = getAiPlanGoalTitle(msg);
+  const src = aiChatDataSource === 'personal' ? 'personal' : 'group';
+  openNextMatchGoalModal({
+    text: title,
+    planExcerpt: String(msg.text || '').slice(0, 450),
+    source: src,
+    draftKey: key,
+    msgIdx,
+  });
+}
+
+function openNextMatchGoalModal(opts = {}) {
+  if (!playerSession?.token || !playerSession?.player) {
+    openPlayerLoginModal(() => openNextMatchGoalModal(opts));
+    return;
+  }
+  if (playerSession.player.mustChangePassword) {
+    openChangePasswordModal({ forced: true, onSuccess: () => openNextMatchGoalModal(opts) });
+    return;
+  }
+  const pid = String(playerSession.player.id);
+  const existing = opts.existingGoal || null;
+  const source = ['group', 'personal', 'both'].includes(existing?.source || opts.source)
+    ? (existing?.source || opts.source)
+    : 'group';
+  const initText = String(existing?.text || opts.text || '').replace(/\*\*|`/g, '').trim().slice(0, 180);
+  const metricKey = existing?.metricKey || inferGoalMetricFromText(initText);
+  const baseInfo = computePlayerMetricBaseline(pid, metricKey, source);
+  const initBaseline = existing?.baselineValue !== undefined && existing?.baselineValue !== null
+    ? existing.baselineValue
+    : baseInfo.baseline;
+  const initTarget = existing?.targetValue !== undefined && existing?.targetValue !== null
+    ? existing.targetValue
+    : extractNumericTargetFromText(initText, metricKey, initBaseline);
+
+  _activeGoalModalState = {
+    isEdit: Boolean(existing),
+    id: existing?.id || '',
+    createdAt: existing?.createdAt || new Date().toISOString(),
+    draftKey: existing?.draftKey || opts.draftKey || '',
+    planExcerpt: existing?.planExcerpt || opts.planExcerpt || '',
+    msgIdx: Number.isInteger(opts.msgIdx) ? opts.msgIdx : -1,
+    baselineMatchCount: existing?.baselineMatchCount || baseInfo.matchCount || 0,
+    baselineMatchKey: existing?.baselineMatchKey || baseInfo.lastMatchKey || '',
+    metricEdited: false,
+  };
+
+  const metricOptsHtml = NEXT_MATCH_GOAL_METRICS.map(m =>
+    `<option value="${esc(m.key)}" ${m.key === metricKey ? 'selected' : ''}>${esc(m.label)}</option>`
+  ).join('');
+  const srcOptsHtml = [
+    ['group', 'مسابقات گروهی ۵v۵'],
+    ['personal', 'استیم شخصی (CS2 Data)'],
+  ].map(([k, lbl]) => `<option value="${k}" ${source === k ? 'selected' : ''}>${lbl}</option>`).join('');
+
+  const mMeta = getGoalMetricMeta(metricKey);
+  const baselineHint = baseInfo.baseline !== null
+    ? `مقدار مبنای فعلی از روی ${baseInfo.matchCount} بازی: ${formatGoalMetricValue(baseInfo.baseline, mMeta.unit)}`
+    : (metricKey === 'custom' ? 'برای هدف سفارشی می‌توانید مقدار هدف را خالی بگذارید یا عدد دلخواه بنویسید.' : 'دادهٔ مبنای خودکار در این منبع کافی نیست؛ در صورت تمایل دستی وارد کنید.');
+
+  $('#modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal">
+    <h2>${existing ? 'ویرایش هدف بازی بعدی' : 'ثبت هدف بازی بعدی'}</h2>
+    <p>هدف را بررسی و در صورت نیاز اصلاح کنید. این هدف به پروفایل «${esc(playerSession.player.name)}» متصل می‌شود.</p>
+    <div class="goal-modal-meta">تاریخ ثبت: ${esc(formatGoalDateLabel(_activeGoalModalState.createdAt))}</div>
+    <form onsubmit="submitNextMatchGoalModal(event)">
+      <div class="fields" style="grid-template-columns:1fr">
+        <div class="field">
+          <label for="goalTextInput">متن هدف</label>
+          <input id="goalTextInput" maxlength="180" value="${esc(initText)}" placeholder="مثلاً: افزایش ADR به بالای ۸۵ یا کاهش مرگ بدون ترید" required>
+        </div>
+      </div>
+      <div class="goal-modal-grid" style="margin-top:10px">
+        <div class="field">
+          <label for="goalMetricSelect">شاخص عددی مرتبط</label>
+          <select id="goalMetricSelect" onchange="onNextMatchGoalFormUpdate()">${metricOptsHtml}</select>
+        </div>
+        <div class="field">
+          <label for="goalSourceSelect">منبع سنجش</label>
+          <select id="goalSourceSelect" onchange="onNextMatchGoalFormUpdate()">${srcOptsHtml}</select>
+        </div>
+        <div class="field">
+          <label for="goalBaselineInput">مقدار مبنا (فعلی)</label>
+          <input id="goalBaselineInput" type="number" step="any" dir="ltr" placeholder="خودکار / اختیاری" value="${initBaseline !== null && initBaseline !== undefined ? esc(String(initBaseline)) : ''}">
+        </div>
+        <div class="field">
+          <label for="goalTargetInput">مقدار هدف</label>
+          <input id="goalTargetInput" type="number" step="any" dir="ltr" placeholder="مثلاً 85" value="${initTarget !== null && initTarget !== undefined ? esc(String(initTarget)) : ''}">
+        </div>
+      </div>
+      <div id="goalBaselineHint" class="goal-modal-hint">${esc(baselineHint)}</div>
+      <div id="goalModalErr" class="muted" style="color:#ff9da1;margin-top:8px;min-height:14px"></div>
+      <div class="actions">
+        <button type="submit" class="btn" id="goalSaveBtn">ذخیره هدف بازی بعدی</button>
+        ${existing ? '<button type="button" class="btn gray" style="color:#ffadb2;border-color:#7d363d" onclick="deleteSavedNextMatchGoal()">حذف هدف</button>' : ''}
+        <button type="button" class="btn gray" onclick="closeModal()">انصراف</button>
+      </div>
+    </form>
+  </div></div>`;
+  $('#goalTextInput')?.focus();
+}
+
+function onNextMatchGoalFormUpdate() {
+  const pid = String(playerSession?.player?.id || '');
+  const metricKey = $('#goalMetricSelect')?.value || 'custom';
+  const source = $('#goalSourceSelect')?.value || 'group';
+  const text = $('#goalTextInput')?.value || '';
+  const mMeta = getGoalMetricMeta(metricKey);
+  const baseInfo = computePlayerMetricBaseline(pid, metricKey, source);
+  const baseInp = $('#goalBaselineInput');
+  const targInp = $('#goalTargetInput');
+  const hintEl = $('#goalBaselineHint');
+
+  if (baseInp) baseInp.value = baseInfo.baseline !== null ? String(baseInfo.baseline) : '';
+  if (targInp) {
+    const sug = extractNumericTargetFromText(text, metricKey, baseInfo.baseline);
+    targInp.value = sug !== null ? String(sug) : '';
+  }
+  if (_activeGoalModalState) {
+    _activeGoalModalState.baselineMatchCount = baseInfo.matchCount || 0;
+    _activeGoalModalState.baselineMatchKey = baseInfo.lastMatchKey || '';
+  }
+  if (hintEl) {
+    hintEl.textContent = baseInfo.baseline !== null
+      ? `مقدار مبنای فعلی از روی ${baseInfo.matchCount} بازی: ${formatGoalMetricValue(baseInfo.baseline, mMeta.unit)}`
+      : (metricKey === 'custom'
+        ? 'برای هدف سفارشی می‌توانید مقدار هدف را خالی بگذارید یا عدد دلخواه بنویسید.'
+        : 'دادهٔ مبنای خودکار در این منبع کافی نیست؛ در صورت تمایل دستی وارد کنید.');
+  }
+}
+
+async function submitNextMatchGoalModal(event) {
+  if (event) event.preventDefault();
+  const pid = String(playerSession?.player?.id || '');
+  if (!pid) return;
+  const text = ($('#goalTextInput')?.value || '').trim();
+  const metricKey = $('#goalMetricSelect')?.value || 'custom';
+  const source = $('#goalSourceSelect')?.value || 'group';
+  const rawBase = toAsciiGoalDigits($('#goalBaselineInput')?.value || '').trim();
+  const rawTarget = toAsciiGoalDigits($('#goalTargetInput')?.value || '').trim();
+  const errEl = $('#goalModalErr');
+  const btn = $('#goalSaveBtn');
+  if (!text) {
+    if (errEl) errEl.textContent = 'متن هدف را وارد کنید.';
+    return;
+  }
+  const baselineValue = rawBase === '' ? null : Number(rawBase);
+  const targetValue = rawTarget === '' ? null : Number(rawTarget);
+  if ((rawBase !== '' && !Number.isFinite(baselineValue)) || (rawTarget !== '' && !Number.isFinite(targetValue))) {
+    if (errEl) errEl.textContent = 'مقدار مبنا و هدف باید عدد معتبر باشند.';
+    return;
+  }
+  const st = _activeGoalModalState || {};
+  const mMeta = getGoalMetricMeta(metricKey);
+  const payload = {
+    id: st.id || undefined,
+    text,
+    metricKey,
+    metricLabel: mMeta.label,
+    source,
+    baselineValue,
+    targetValue,
+    baselineMatchCount: st.baselineMatchCount || 0,
+    baselineMatchKey: st.baselineMatchKey || '',
+    draftKey: st.draftKey || '',
+    planExcerpt: st.planExcerpt || '',
+    createdAt: st.createdAt || new Date().toISOString(),
+  };
+
+  if (btn) btn.disabled = true;
+  if (errEl) errEl.textContent = '';
+  try {
+    const res = await rpc('playerSaveGoal', { goal: payload });
+    const savedGoal = res?.goal || { ...payload, playerId: pid, updatedAt: new Date().toISOString() };
+    persistLocalNextMatchGoal(pid, savedGoal);
+    if (st.msgIdx >= 0 && aiChatMessages[st.msgIdx]) {
+      aiChatMessages[st.msgIdx].goalSaved = true;
+    }
+    closeModal();
+    if (typeof toast === 'function') toast('هدف بازی بعدی با موفقیت در پروفایل شما ذخیره شد.');
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+    if (selectedPlayerId && typeof renderPlayerProfile === 'function') renderPlayerProfile();
+    if (typeof PERSONAL_PAGE_SET !== 'undefined' && PERSONAL_PAGE_SET.has(page)) renderActivePersonalPage();
+  } catch (err) {
+    if (errEl) errEl.textContent = err?.message || 'ذخیرهٔ هدف با خطا مواجه شد.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function evaluateActiveNextMatchGoalForPersonalMatch({ match = null, demoJobId = '', steamPlayerName = '', driveToken = '' } = {}) {
+  try {
+    if (!playerSession?.token || !playerSession?.player || playerSession.player.mustChangePassword) {
+      return null;
+    }
+    const pid = String(playerSession.player.id || '');
+    const activeGoal = typeof getSavedNextMatchGoal === 'function' ? getSavedNextMatchGoal(pid) : null;
+    if (!activeGoal || activeGoal.metricKey === 'custom' || activeGoal.source === 'group') {
+      return null;
+    }
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      Authorization: `Bearer ${playerSession.token}`,
+    };
+    if (driveToken) {
+      headers['X-Drive-Access-Token'] = driveToken;
+    }
+    const res = await fetch('/api/player/goal/evaluate', {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({
+        match,
+        demoJobId: String(demoJobId || ''),
+        steamPlayerName: String(steamPlayerName || ''),
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.evaluated || !data?.goal) return null;
+    persistLocalNextMatchGoal(pid, data.goal);
+    const st = data.evaluation?.status;
+    const badge = st === 'achieved' ? '✅ موفق' : st === 'close' ? '🟡 نزدیک به هدف' : '🔁 نیاز به تکرار';
+    if (typeof toast === 'function') {
+      toast(`ارزیابی هدف بازی بعدی: ${badge}`);
+    }
+    return data.goal.evaluation || null;
+  } catch {
+    return null;
+  }
+}
+
+async function deleteSavedNextMatchGoal() {
+  const pid = String(playerSession?.player?.id || '');
+  if (!pid) return;
+  try {
+    await rpc('playerDeleteGoal');
+    persistLocalNextMatchGoal(pid, null);
+    if (Array.isArray(aiChatMessages)) {
+      aiChatMessages.forEach(m => { if (m && m.goalSaved) m.goalSaved = false; });
+    }
+    closeModal();
+    if (typeof toast === 'function') toast('هدف بازی بعدی حذف شد.');
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+    if (selectedPlayerId && typeof renderPlayerProfile === 'function') renderPlayerProfile();
+    if (typeof PERSONAL_PAGE_SET !== 'undefined' && PERSONAL_PAGE_SET.has(page)) renderActivePersonalPage();
+  } catch (err) {
+    if (typeof toast === 'function') toast(err?.message || 'حذف هدف ناموفق بود.', true);
+  }
+}
+
+function formatAiInline(raw) {
+  return esc(String(raw ?? ''))
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`\n]+)`/g, '<code class="ai-inline-code">$1</code>');
+}
+
+function renderAiProseBlock(lines, paraClass = 'ai-shape-prose') {
+  const out = [];
+  let listBuf = [];
+  const flushList = () => {
+    if (!listBuf.length) return;
+    out.push(`<ul class="ai-shape-list">${listBuf.map(li => `<li>${formatAiInline(li)}</li>`).join('')}</ul>`);
+    listBuf = [];
+  };
+  for (const rawLine of lines) {
+    const line = String(rawLine || '').trim();
+    if (!line) {
+      flushList();
+      continue;
+    }
+    const bulletMatch = line.match(/^(?:[-•*]|(?:\d+|[۰-۹]+)[.)])\s+(.+)$/);
+    if (bulletMatch) {
+      listBuf.push(bulletMatch[1].trim());
+    } else {
+      flushList();
+      out.push(`<p class="${paraClass}">${formatAiInline(line)}</p>`);
+    }
+  }
+  flushList();
+  return out.join('');
+}
+
+function splitAiTableRow(line) {
+  let s = String(line || '').trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1);
+  return s.split('|').map(c => c.trim());
+}
+
+function isAiTableSeparatorLine(line) {
+  const cells = splitAiTableRow(line);
+  return cells.length >= 2 && cells.every(c => /^:?-{2,}:?$/.test(c.replace(/\s+/g, '')));
+}
+
+function renderAiComparisonShape(raw) {
+  const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+  const blocks = [];
+  let textBuf = [];
+  const flushText = () => {
+    if (textBuf.length) {
+      const html = renderAiProseBlock(textBuf);
+      if (html) blocks.push(html);
+      textBuf = [];
+    }
+  };
+  let i = 0;
+  let foundTable = false;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    const isPipeRow = line.includes('|') && splitAiTableRow(line).length >= 2;
+    const nextLine = (lines[i + 1] || '').trim();
+    if (isPipeRow && nextLine && isAiTableSeparatorLine(nextLine)) {
+      flushText();
+      const headers = splitAiTableRow(line);
+      const colCount = headers.length;
+      const rows = [];
+      i += 2;
+      while (i < lines.length) {
+        const rowLine = lines[i].trim();
+        if (!rowLine || !rowLine.includes('|')) break;
+        if (!isAiTableSeparatorLine(rowLine)) {
+          const cells = splitAiTableRow(rowLine);
+          if (cells.length >= 2) {
+            const norm = Array.from({ length: colCount }, (_, ci) => cells[ci] ?? '');
+            rows.push(norm);
+          }
+        }
+        i += 1;
+      }
+      if (headers.length >= 2 && rows.length >= 1) {
+        foundTable = true;
+        blocks.push(
+          `<div class="ai-cmp-table-wrap"><table class="ai-cmp-table"><thead><tr>${headers.map(h => `<th>${formatAiInline(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${formatAiInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+        );
+        continue;
+      }
+    }
+    textBuf.push(lines[i]);
+    i += 1;
+  }
+  flushText();
+  if (!foundTable) return renderAiProseBlock(lines);
+  return blocks.join('');
+}
+
+function renderAiTimelineShape(raw) {
+  const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+  const intro = [];
+  const steps = [];
+  const outro = [];
+  let state = 'intro';
+  const stepPrefixRe = /^(?:[-•*]|(?:\d+|[۰-۹]+)[.)])\s+(.+)$/;
+  const phaseLabelRe = /^((?:\*\*)?(?:\d{1,2}:\d{2}|[۰-۹]{1,2}:[۰-۹]{2}|ثانیه\s*[\d۰-۹]+|خرید|شروع|اپنینگ|میانه|چرخش|پلنت|پست‌پلنت|ریتیک|پایان|کلچ|فاز\s*[\d۰-۹]+)(?:\*\*)?\s*[:\-–])\s*(.+)$/;
+
+  const pushStep = (text) => {
+    const cleanText = String(text || '').trim();
+    if (!cleanText) return;
+    const pm = cleanText.match(phaseLabelRe);
+    if (pm) {
+      steps.push({ phase: pm[1].replace(/\*\*/g, '').trim(), body: pm[2].trim() });
+    } else {
+      steps.push({ phase: '', body: cleanText });
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (state === 'steps' && steps.length) state = 'outro';
+      continue;
+    }
+    const arrowParts = line.split(/\s*(?:←|→|->)\s*/).map(p => p.trim()).filter(Boolean);
+    if (arrowParts.length >= 3 && state !== 'outro') {
+      state = 'steps';
+      arrowParts.forEach(pushStep);
+      continue;
+    }
+    const sm = line.match(stepPrefixRe);
+    const hasPhase = phaseLabelRe.test(line);
+    if ((sm || hasPhase) && state !== 'outro') {
+      state = 'steps';
+      pushStep(sm ? sm[1] : line);
+    } else if (state === 'intro') {
+      intro.push(line);
+    } else {
+      outro.push(line);
+    }
+  }
+
+  if (steps.length < 2) return renderAiProseBlock(lines);
+  const listHtml = `<ol class="ai-tl-list">${steps.map(st =>
+    `<li class="ai-tl-item"><span class="ai-tl-rail" aria-hidden="true"><span class="ai-tl-dot"></span></span><div class="ai-tl-body">${st.phase ? `<span class="ai-tl-phase">${formatAiInline(st.phase)}</span>` : ''}${formatAiInline(st.body)}</div></li>`
+  ).join('')}</ol>`;
+  return `${renderAiProseBlock(intro)}${listHtml}${renderAiProseBlock(outro)}`;
+}
+
+function renderAiPlanShape(raw, msgIdx, msg, suppressGoalBtn = false) {
+  const { intro, items, outro } = extractAiPlanItems(raw);
+  const saved = isAiPlanGoalSaved(msg);
+  const goalBtnHtml = !suppressGoalBtn
+    ? `<div class="ai-plan-actions"><button type="button" class="ai-plan-goal-btn ${saved ? 'is-saved' : ''}" onclick="toggleAiChatPlanGoal(${msgIdx})">${saved ? 'ثبت‌شده در هدف بازی بعدی ✓ (ویرایش)' : 'ثبت به‌عنوان هدف بازی بعدی'}</button></div>`
+    : '';
+  if (!items.length) {
+    return `${renderAiProseBlock(String(raw || '').split('\n'))}${!suppressGoalBtn ? `<div class="ai-plan-box"><div class="ai-plan-head"><span>هدف تمرینی</span></div>${goalBtnHtml}</div>` : ''}`;
+  }
+  return `${renderAiProseBlock(intro)}<div class="ai-plan-box"><div class="ai-plan-head"><span>برنامهٔ تمرینی پیشنهادی</span><span>${items.length} مورد</span></div><ol class="ai-plan-list">${items.map((item, i) =>
+    `<li class="ai-plan-item"><span class="ai-plan-num">${i + 1}</span><span>${formatAiInline(item)}</span></li>`
+  ).join('')}</ol>${goalBtnHtml}</div>${renderAiProseBlock(outro)}`;
+}
+
+function renderAiRecapShape(raw) {
+  const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+  return renderAiProseBlock(lines, 'ai-recap-p');
+}
+
+function renderAiAssistantMessageBody(msg, msgIdx, suppressGoalBtn = false) {
+  const shape = normalizeAiResponseShape(msg?.responseShape);
+  const raw = String(msg?.text || '');
+  if (shape === 'comparison') return renderAiComparisonShape(raw);
+  if (shape === 'timeline') return renderAiTimelineShape(raw);
+  if (shape === 'plan') return renderAiPlanShape(raw, msgIdx, msg, suppressGoalBtn);
+  if (shape === 'recap') return renderAiRecapShape(raw);
+  return formatAiInline(raw).replace(/\n/g, '<br>');
+}
+
+function resolveAiConfidenceMeta(rawConfidence, fallbackDemosCount = 0) {
+  const code = String(rawConfidence || '').trim().toLowerCase();
+  if (code === 'full_demo') return { cls: 'is-full', label: 'بر پایهٔ دمو کامل' };
+  if (code === 'limited_demo') return { cls: 'is-limited', label: 'بر پایهٔ دمو با دادهٔ محدود' };
+  if (code === 'scoreboard_only') return { cls: 'is-board', label: 'از روی اسکوربورد بدون دمو' };
+  if (code === 'none') return null;
+  if (Number(fallbackDemosCount) > 0) return { cls: 'is-full', label: 'بر پایهٔ دمو' };
+  return null;
+}
+
+function renderAiConfidenceCue(rawConfidence, fallbackDemosCount = 0, inMessage = false) {
+  const meta = resolveAiConfidenceMeta(rawConfidence, fallbackDemosCount);
+  if (!meta) return '';
+  return `<span class="ai-conf-cue ${meta.cls}${inMessage ? ' in-msg' : ''}"><span class="ai-conf-dot" aria-hidden="true"></span><span>${esc(meta.label)}</span></span>`;
+}
+
+
+function retryLastAiChat() {
+  if (!aiChatLastFailedInput) return;
+  if (typeof aiChatLastFailedInput === 'object') {
+    sendAiChatMessage(aiChatLastFailedInput.text, aiChatLastFailedInput.opts || {});
+  } else {
+    sendAiChatMessage(aiChatLastFailedInput);
+  }
+}
+
+async function sendAiChatMessage(presetText = '', opts = null) {
   if (!playerSession.token) {
     renderAiChatWidget();
     return;
@@ -10058,7 +12591,13 @@ async function sendAiChatMessage(presetText = '') {
     if (m.clarification && !m.clarification.resolved) {
       m.clarification.resolved = true;
     }
+    if (m.role === 'assistant' && !m.followUpsDismissed) {
+      m.followUpsDismissed = true;
+    }
   });
+
+  const displayText = String(opts?.displayText || text).trim() || text;
+  const isFollowUpReq = Boolean(opts?.isFollowUp);
 
   const historySnapshot = aiChatMessages
     .filter(m => m.role === 'user' || m.role === 'assistant')
@@ -10071,15 +12610,16 @@ async function sendAiChatMessage(presetText = '') {
       return { role: m.role, text: histText };
     });
 
-  if (!presetText || presetText !== aiChatLastFailedInput) {
-    aiChatMessages.push({ role: 'user', text });
+  const lastFailedText = typeof aiChatLastFailedInput === 'object' ? aiChatLastFailedInput?.text : aiChatLastFailedInput;
+  if (!presetText || text !== lastFailedText) {
+    aiChatMessages.push({ role: 'user', text: displayText, ...(isFollowUpReq ? { isFollowUp: true } : {}) });
   }
   if (inputEl && !presetText) inputEl.value = '';
 
   ensureAiChatScopeDefaults();
   aiChatLoading = true;
   aiChatError = '';
-  aiChatLastFailedInput = text;
+  aiChatLastFailedInput = isFollowUpReq ? { text, opts: { displayText, isFollowUp: true } } : text;
   aiChatStageText = 'در حال بررسی پرسش و تعیین دامنه منابع...';
   renderAiChatWidget();
 
@@ -10127,6 +12667,8 @@ async function sendAiChatMessage(presetText = '') {
         message: text,
         history: historySnapshot,
         dataSource: aiChatDataSource,
+        responseStyle: aiResponseStyle,
+        ...(isFollowUpReq ? { isFollowUp: true } : {}),
         ...(aiChatDataSource !== 'group' && pInfo ? {
           personalMatches: pInfo.personalMatches,
           ...(pInfo.personalDriveToken ? { personalDriveToken: pInfo.personalDriveToken } : {}),
@@ -10212,9 +12754,18 @@ async function sendAiChatMessage(presetText = '') {
 
     const opts = Array.isArray(finalResult?.options) ? finalResult.options.filter(o => o && o.label) : [];
     const needsClarify = Boolean(finalResult?.needsClarification && opts.length);
+    const validFollowUps = sanitizeClientFollowUps(finalResult?.followUps, finalResult?.availableDataFlags || null, needsClarify);
+    if (typeof finalResult?.proactiveOpener === 'string' && finalResult.proactiveOpener.trim()) {
+      aiChatServerOpeners[getAiChatScopeKey()] = finalResult.proactiveOpener.trim();
+    }
     aiChatMessages.push({
       role: 'assistant',
       text: finalResult?.reply || 'پاسخی دریافت نشد.',
+      responseShape: normalizeAiResponseShape(finalResult?.responseShape),
+      dataConfidence: String(finalResult?.dataConfidence || '').trim().toLowerCase(),
+      followUps: validFollowUps,
+      followUpsDismissed: false,
+      goalSaved: false,
       clarification: needsClarify
         ? {
             options: opts.map((o, i) => ({
@@ -10403,17 +12954,18 @@ function renderAiChatWidget() {
 
     scopeBarHtml = `<div class="ai-chat-scope-bar">
       <div class="ai-source-tabs" role="tablist" aria-label="انتخاب منبع اطلاعات چت‌بات">
-        <button type="button" class="ai-source-tab ${aiChatDataSource === 'group' ? 'active' : ''}" onclick="setAiChatDataSource('group')">گروهی ۵v۵</button>
-        <button type="button" class="ai-source-tab ${aiChatDataSource === 'personal' ? 'active' : ''}" onclick="setAiChatDataSource('personal')">شخصی استیم</button>
-        <button type="button" class="ai-source-tab ${aiChatDataSource === 'both' ? 'active' : ''}" onclick="setAiChatDataSource('both')">هر دو</button>
+        <button type="button" role="tab" aria-selected="${aiChatDataSource === 'group'}" class="ai-source-tab ${aiChatDataSource === 'group' ? 'active' : ''}" onclick="setAiChatDataSource('group')">گروهی ۵v۵</button>
+        <button type="button" role="tab" aria-selected="${aiChatDataSource === 'personal'}" class="ai-source-tab ${aiChatDataSource === 'personal' ? 'active' : ''}" onclick="setAiChatDataSource('personal')">شخصی استیم</button>
+        <button type="button" role="tab" aria-selected="${aiChatDataSource === 'both'}" class="ai-source-tab ${aiChatDataSource === 'both' ? 'active' : ''}" onclick="setAiChatDataSource('both')">هر دو</button>
       </div>
       ${driveStripHtml}
       <div class="ai-scope-tabs" role="tablist" aria-label="دامنه منابع هوش مصنوعی">
-        <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'all' ? 'active' : ''}" onclick="setAiChatScopeMode('all')">کل اطلاعات</button>
-        <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'category' ? 'active' : ''}" onclick="setAiChatScopeMode('category')">${aiChatDataSource === 'personal' ? 'حالت بازی' : 'دسته / هفته'}</button>
-        <button type="button" class="ai-scope-tab ${aiChatScopeMode === 'match' ? 'active' : ''}" onclick="setAiChatScopeMode('match')">یک بازی مشخص</button>
+        <button type="button" role="tab" aria-selected="${aiChatScopeMode === 'all'}" class="ai-scope-tab ${aiChatScopeMode === 'all' ? 'active' : ''}" onclick="setAiChatScopeMode('all')">کل اطلاعات</button>
+        <button type="button" role="tab" aria-selected="${aiChatScopeMode === 'category'}" class="ai-scope-tab ${aiChatScopeMode === 'category' ? 'active' : ''}" onclick="setAiChatScopeMode('category')">${aiChatDataSource === 'personal' ? 'حالت بازی' : 'دسته / هفته'}</button>
+        <button type="button" role="tab" aria-selected="${aiChatScopeMode === 'match'}" class="ai-scope-tab ${aiChatScopeMode === 'match' ? 'active' : ''}" onclick="setAiChatScopeMode('match')">یک بازی مشخص</button>
       </div>
       ${subbarHtml}
+      ${renderAiStyleToggleHtml(true)}
     </div>`;
   }
 
@@ -10442,72 +12994,79 @@ function renderAiChatWidget() {
           </div>
         </div>`
       : (() => {
-        const formatAiChatText = (raw) => esc(raw).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
         const hasPendingClarify = aiChatMessages.some(m => m.clarification && !m.clarification.resolved);
+        const lastAssistantIdx = (() => {
+          for (let i = aiChatMessages.length - 1; i >= 0; i--) {
+            if (aiChatMessages[i]?.role === 'assistant') return i;
+          }
+          return -1;
+        })();
         const messagesHtml = aiChatMessages.map((m, idx) => {
-          const renderedText = m.role === 'assistant' ? formatAiChatText(m.text) : esc(m.text).replace(/\n/g, '<br>');
-          const bubble = `<div class="ai-chat-msg ${m.role === 'user' ? 'user' : 'assistant'}">${renderedText}</div>`;
           const cl = m.clarification;
-          if (!cl || cl.resolved || !cl.options?.length) return bubble;
-          const selSet = new Set(cl.selectedIndices || []);
-          const selCount = selSet.size;
-          return `${bubble}<div class="ai-clarify-box" data-clarify-msg="${idx}">
-            <div class="ai-clarify-hint">${cl.allowMultiple ? 'یک یا چند گزینه را تیک بزنید یا منظورتان را پایین بنویسید:' : 'گزینهٔ مورد نظر را تیک بزنید یا منظورتان را پایین بنویسید:'}</div>
-            <div class="ai-clarify-list">${cl.options.map((opt, optIdx) => {
-              const checked = selSet.has(optIdx);
-              return `<label class="ai-clarify-opt ${checked ? 'is-checked' : ''}">
-                <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleAiChatOption(${idx}, ${optIdx}, this)">
-                <span>${esc(opt.label)}</span>
-              </label>`;
-            }).join('')}</div>
-            <div class="ai-clarify-actions">
-              <button type="button" class="btn ai-clarify-confirm" id="aiClarifyBtn_${idx}" ${selCount === 0 || aiChatLoading ? 'disabled' : ''} onclick="submitAiChatClarification(${idx})">${selCount > 1 ? `تأیید و ارسال (${selCount} مورد)` : 'تأیید و ارسال انتخاب'}</button>
-            </div>
-          </div>`;
+          const isUnresolvedClarify = Boolean(cl && !cl.resolved && cl.options?.length);
+          const shape = m.role === 'assistant' ? normalizeAiResponseShape(m.responseShape) : 'text';
+          const renderedText = m.role === 'assistant'
+            ? renderAiAssistantMessageBody(m, idx, isUnresolvedClarify)
+            : esc(m.text).replace(/\n/g, '<br>');
+          const confCue = (m.role === 'assistant' && !isUnresolvedClarify)
+            ? renderAiConfidenceCue(m.dataConfidence, 0, true)
+            : '';
+          const bubbleClass = m.role === 'user' ? 'ai-chat-msg user' : `ai-chat-msg assistant shape-${shape}`;
+          const bubble = `<div class="${bubbleClass}"${m.role === 'assistant' ? ` data-shape="${shape}"` : ''}>${renderedText}${confCue}</div>`;
+          if (isUnresolvedClarify) {
+            const selSet = new Set(cl.selectedIndices || []);
+            const selCount = selSet.size;
+            return `${bubble}<div class="ai-clarify-box" data-clarify-msg="${idx}">
+              <div class="ai-clarify-hint">${cl.allowMultiple ? 'یک یا چند گزینه را تیک بزنید یا منظورتان را پایین بنویسید:' : 'گزینهٔ مورد نظر را تیک بزنید یا منظورتان را پایین بنویسید:'}</div>
+              <div class="ai-clarify-list">${cl.options.map((opt, optIdx) => {
+                const checked = selSet.has(optIdx);
+                return `<label class="ai-clarify-opt ${checked ? 'is-checked' : ''}">
+                  <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleAiChatOption(${idx}, ${optIdx}, this)">
+                  <span>${esc(opt.label)}</span>
+                </label>`;
+              }).join('')}</div>
+              <div class="ai-clarify-actions">
+                <button type="button" class="btn ai-clarify-confirm" id="aiClarifyBtn_${idx}" ${selCount === 0 || aiChatLoading ? 'disabled' : ''} onclick="submitAiChatClarification(${idx})">${selCount > 1 ? `تأیید و ارسال (${selCount} مورد)` : 'تأیید و ارسال انتخاب'}</button>
+              </div>
+            </div>`;
+          }
+          const canShowFollowUps = m.role === 'assistant'
+            && idx === lastAssistantIdx
+            && !m.followUpsDismissed
+            && !aiChatLoading
+            && Array.isArray(m.followUps)
+            && m.followUps.length > 0;
+          if (!canShowFollowUps) return bubble;
+          return `${bubble}<div class="ai-chat-followups" role="group" aria-label="سؤالات ادامهٔ پیشنهادی">${m.followUps.slice(0, 3).map((fu, fuIdx) =>
+            `<button type="button" class="ai-chat-followup-btn" onclick="submitAiChatFollowUp(${idx}, ${fuIdx})">${esc(fu.label)}</button>`
+          ).join('')}</div>`;
         }).join('');
 
-        let startersHtml = '';
-        if (aiChatDataSource === 'personal') {
-          if (aiChatScopeMode === 'match') {
-            startersHtml = `
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در این بازی شخصی نقاط ضعف من (اپنینگ، ترید، فلش، یوتیلیتی و راندهای باخته) چه بود؟')">تحلیل دقیق اشتباهات و نقاط ضعف من در این بازی شخصی</button>
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد من در ساید CT در برابر T و دقت شلیک و یوتیلیتی‌ام در این بازی چطور بود؟')">بررسی تفکیک CT و T، دقت شلیک و یوتیلیتی در این بازی</button>
-            `;
-          } else {
-            startersHtml = `
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس بازی‌های شخصی استیم و دموهای درایو، بزرگ‌ترین نقاط ضعف من چیست و چه تمرینی انجام دهم؟')">تحلیل نقاط ضعف من در بازی‌های شخصی استیم و برنامه تمرین</button>
-              <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بهترین و ضعیف‌ترین مپ‌های من در بازی‌های استیم کدامند و چطور نرخ برد را بالا ببرم؟')">بررسی مپ‌پول شخصی استیم و پیشنهاد بهبود نرخ برد</button>
-            `;
-          }
-        } else if (aiChatDataSource === 'both') {
-          startersHtml = `
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد من در بازی‌های گروهی ۵v۵ در مقایسه با بازی‌های شخصی استیم چه تفاوتی دارد و کجا بهتر بازی می‌کنم؟')">مقایسه عملکرد من در لابی ۵v۵ با بازی‌های شخصی استیم</button>
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('با ترکیب دموها و آمار هر دو منبع، بزرگ‌ترین ایراد فنی و تاکتیکی من چیست؟')">تشخیص نقاط ضعف مشترک من در هر دو حالت بازی</button>
-          `;
-        } else if (aiChatScopeMode === 'match') {
-          startersHtml = `
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در این مسابقه نقاط ضعف من (اپنینگ، ترید، فلش، یوتیلیتی و راندهای باخته) چی بود و چه اشتباهی کردم؟')">تحلیل عملکرد، اشتباهات و نقاط ضعف من در این مسابقه</button>
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد تیمی ما در CT و T، تریدهای دونفره و فلش هم‌تیمی در این بازی چطور بود؟')">بررسی تاکتیکی تیم در این بازی (CT در برابر T، یوتیلیتی و ترید)</button>
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('چرا این بازی به این نتیجه ختم شد؟ راندهای کلیدی کدام بودند و چه درسی برای بازی بعدی بگیریم؟')">علت نتیجه مسابقه و درس‌های کلیدی از راندهای حساس</button>
-          `;
-        } else if (aiChatScopeMode === 'category') {
-          startersHtml = `
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد و ثبات آماری من در مسابقات این دسته/هفته چطور بوده و کجا بیشترین افت را داشتم؟')">بررسی عملکرد و افت‌وخیز من در این دسته/هفته</button>
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در مسابقات این هفته، تیم ما روی چه مپ‌هایی ضعیف عمل کرد و چه تغییر تاکتیکی لازم است؟')">بررسی نقاط ضعف تیمی ما در مسابقات این هفته</button>
-          `;
-        } else {
-          const focusedPlayer = (page === 'player-profile' && selectedPlayerId)
-            ? (db.players || []).find(pl => String(pl.id) === String(selectedPlayerId))
-            : null;
-          const playerStarterHtml = focusedPlayer
-            ? `<button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('عملکرد، نقاط قوت و ضعف و بهترین مپ‌های بازیکن ${esc(focusedPlayer.name)} را بر اساس آمار و دموهای لابی تحلیل کن.')">تحلیل اختصاصی بازیکن ${esc(focusedPlayer.name)} (پروفایل بازشده)</button>`
-            : '';
-          startersHtml = `${playerStarterHtml}
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس فایل‌های دمو و آمار سایت، بزرگ‌ترین نقاط ضعف من (اپنینگ، ترید، فلش و یوتیلیتی) چیست و چه تمرینی انجام دهم؟')">تحلیل حرفه‌ای نقاط ضعف من در دموها و برنامه تمرین</button>
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('در آخرین دموی ثبت‌شده، عملکرد تیم ما در CT و T، فلش هم‌تیمی و راندهای ازدست‌رفته چطور بوده و چه تغییری برای بازی بعد بدهیم؟')">بررسی تاکتیکی تیم (CT در برابر T، یوتیلیتی و راندهای کلیدی)</button>
-            <button type="button" class="ai-chat-starter" onclick="sendAiChatMessage('بر اساس آمار برد و عملکرد تیم‌ها روی مپ‌های سایت، در درفت BO3/BO5 چه مپ‌هایی را پیک یا بن کنیم؟')">استراتژی پیک و بن مپ برای بازی بعدی تیم</button>
-          `;
-        }
+        const starterPack = buildAiChatStarterPack(pInfo);
+        _aiChatActiveStarters = starterPack.starters;
+        _aiChatActiveOpener = starterPack.openerText
+          ? { text: starterPack.openerText, prompt: starterPack.openerPrompt || starterPack.openerText }
+          : null;
+        _aiChatActiveCapabilityCards = buildAiChatCapabilityCards(pInfo);
+        const openerHtml = _aiChatActiveOpener
+          ? `<button type="button" class="ai-chat-opener" onclick="sendAiChatOpener()">
+              <span class="ai-chat-opener-dot" aria-hidden="true"></span>
+              <span class="ai-chat-opener-text">${esc(_aiChatActiveOpener.text)}</span>
+              <span class="ai-chat-opener-arrow" aria-hidden="true">←</span>
+            </button>`
+          : '';
+        const capabilityCardsHtml = _aiChatActiveCapabilityCards.map((cap, cIdx) =>
+          `<button type="button" class="ai-chat-cap-card" ${aiChatLoading ? 'disabled' : ''} onclick="runAiChatCapabilityCard(${cIdx})">
+            <span class="ai-chat-cap-body">
+              <span class="ai-chat-cap-title">${esc(cap.title)}</span>
+              <span class="ai-chat-cap-desc">${esc(cap.desc)}</span>
+            </span>
+            <span class="ai-chat-cap-arrow" aria-hidden="true">←</span>
+          </button>`
+        ).join('');
+        const startersHtml = _aiChatActiveStarters.map((st, sIdx) =>
+          `<button type="button" class="ai-chat-starter" onclick="sendAiChatStarter(${sIdx})">${esc(st.label)}</button>`
+        ).join('');
 
         const placeholderText = hasPendingClarify
           ? 'گزینه را تیک بزنید یا منظورتان را بنویسید...'
@@ -10520,10 +13079,10 @@ function renderAiChatWidget() {
         return `<div class="ai-chat-body">
         <div class="ai-chat-msgs" id="aiChatMsgs">
           ${aiChatMessages.length === 0 ? `<div class="ai-chat-empty">
-            <div class="ai-chat-empty-note">مربی حرفه‌ای CS2 پاسخ‌ها را فقط بر اساس دموها و آمار واقعی منبع انتخابی می‌دهد. از نوار بالا می‌توانید بین «گروهی ۵v۵»، «شخصی استیم» و «هر دو» جابه‌جا شوید.</div>
-            <div class="ai-chat-starters">
-              ${startersHtml}
-            </div>
+            ${openerHtml || `<div class="ai-chat-empty-note">مربی CS2 پاسخ‌ها را فقط بر اساس دموها و آمار واقعی منبع انتخابی می‌دهد. از نوار بالا می‌توانید منبع و دامنه را عوض کنید.</div>`}
+            <div class="ai-chat-empty-title"><span>هوش مصنوعی این برنامه چه کارهایی می‌تواند انجام دهد؟</span></div>
+            <div class="ai-chat-caps">${capabilityCardsHtml}</div>
+            ${startersHtml ? `<div class="ai-chat-empty-title"><span>${esc(starterPack.contextLabel)}</span></div><div class="ai-chat-starters">${startersHtml}</div>` : `<div class="ai-chat-empty-note">هنوز داده‌ای در این منبع ثبت نشده است. با ثبت بازی یا تغییر منبع، پیشنهادهای آماده اینجا نمایش داده می‌شوند.</div>`}
           </div>` : messagesHtml}
           ${aiChatLoading ? `<div class="ai-chat-stage-indicator" id="aiChatStageBox" aria-live="polite">
             <div class="ai-stage-spinner">
@@ -11521,6 +14080,15 @@ const personalDrive = (() => {
       ...currentIndex.matches.filter(m => String(m.id) !== String(record.id)),
     ];
     const savedIndex = await saveMatchesIndex({ ...currentIndex, matches: nextMatches });
+    let goalEvaluation = null;
+    if (typeof evaluateActiveNextMatchGoalForPersonalMatch === 'function') {
+      goalEvaluation = await evaluateActiveNextMatchGoalForPersonalMatch({
+        match: record,
+        demoJobId: opts.demoJobId || '',
+        steamPlayerName: matchInput?.steamPlayerName || '',
+        driveToken: state.auth?.accessToken || '',
+      }).catch(() => null);
+    }
     if (opts.demoJobId) {
       await discardPersonalDemoJob(opts.demoJobId).catch(() => {});
     }
@@ -11530,7 +14098,7 @@ const personalDrive = (() => {
       await setPersonalSummarySharing(true, { syncMatches: true }).catch(() => {});
       summarySynced = true;
     }
-    return { ok: true, match: record, index: savedIndex, summarySynced };
+    return { ok: true, match: record, index: savedIndex, summarySynced, goalEvaluation };
   }
 
   async function deletePersonalMatch(matchId, { requireConfirm = true } = {}) {
@@ -12397,7 +14965,10 @@ function renderPersonalDashboard() {
   </div>`;
 
   if (!matches.length) {
-    host.innerHTML = `${dashHeadHtml}<div class="pw-empty-hero">
+    const emptyStateGoalHtml = (typeof getSavedNextMatchGoal === 'function' && getSavedNextMatchGoal() && typeof renderActiveNextMatchGoalCard === 'function')
+      ? renderActiveNextMatchGoalCard({ context: 'personal', sourceHint: 'personal' })
+      : '';
+    host.innerHTML = `${dashHeadHtml}${emptyStateGoalHtml}<div class="pw-empty-hero">
       <h3 class="title" style="margin:0;font-size:17px">فضای شخصی شما در <span class="entity-name-ltr">CS2 Data</span> آماده است</h3>
       <p class="muted" style="margin:0;font-size:12px;line-height:1.8">هنوز هیچ مسابقهٔ شخصی در گوگل درایو شما ثبت نشده است. اولین بازی خود را از تب ثبت بازی اضافه کنید تا نمودار روند، آمار مپ‌ها و کارنامهٔ استیم شما ساخته شود.</p>
       <div class="actions" style="margin-top:4px">
@@ -12492,6 +15063,10 @@ function renderPersonalDashboard() {
     </div>
   </section>`;
 
+  const activeGoalCardHtml = typeof renderActiveNextMatchGoalCard === 'function'
+    ? renderActiveNextMatchGoalCard({ context: 'personal', sourceHint: 'personal' })
+    : '';
+
   host.innerHTML = `
     ${dashHeadHtml}
 
@@ -12503,6 +15078,8 @@ function renderPersonalDashboard() {
       <div class="pw-kpi"><small>HS% و MVP</small><b class="tnum">${summary.avgHs}%</b><span class="pw-kpi-sub">مجموع ${summary.mvpTotal} MVP</span></div>
       <div class="pw-kpi"><small>نمره میانگین از ۱۰</small><b class="good tnum">${summary.avgScore}</b><span class="pw-kpi-sub entity-name-ltr">مپ محبوب: ${esc(summary.favoriteMap || '—')}</span></div>
     </div>
+
+    ${activeGoalCardHtml}
 
     <div class="pw-dash-grid-2">
       <div class="pw-dash-col">
@@ -14231,12 +16808,20 @@ function selectPersonalMatchDetail(matchId) {
   pendingDeletePersonalMatchId = '';
   saveNavRouteState();
   renderPersonalMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
 }
 
 function openMobPersonalMatchDetail(matchId) {
   activePersonalMatchId = String(matchId || '');
   pendingDeletePersonalMatchId = '';
   renderPersonalMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -14244,12 +16829,20 @@ function closePersonalMatchDetail() {
   activePersonalMatchId = '';
   pendingDeletePersonalMatchId = '';
   renderPersonalMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
 }
 
 function togglePersonalMatchDetail(matchId) {
   activePersonalMatchId = String(activePersonalMatchId) === String(matchId) ? '' : String(matchId);
   pendingDeletePersonalMatchId = '';
   renderPersonalMatches();
+  if (typeof aiChatOpen !== 'undefined' && aiChatOpen && typeof aiChatMessages !== 'undefined' && aiChatMessages.length === 0 && typeof syncAiChatContextFromCurrentView === 'function') {
+    syncAiChatContextFromCurrentView();
+    if (typeof renderAiChatWidget === 'function') renderAiChatWidget();
+  }
 }
 
 function openPersonalMatchAiCoach(matchId) {

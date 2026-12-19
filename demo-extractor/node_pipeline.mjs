@@ -687,13 +687,20 @@ function computeDemoDossierAndRaw(demPath) {
       const prevEndTick = i > 0 ? num(roundEnds[i - 1].tick) : liveStartTick - 1;
       const { startTick, freezeEndTick } = pairRoundStartAndFreeze(i, endTick, prevEndTick, false);
       const oe = officialEnds.find((r) => num(r.tick) >= endTick && (i + 1 >= roundEnds.length || num(r.tick) < num(roundEnds[i + 1].tick)));
+      const lastPanelTick = i + 1 >= roundEnds.length
+        ? (eventTables.cs_win_panel_match || [])
+            .map((r) => num(r?.tick))
+            .filter((t) => t >= endTick)
+            .reduce((mx, t) => Math.max(mx, t), 0)
+        : 0;
+      const officialEndTick = oe ? Math.max(endTick, num(oe.tick)) : (lastPanelTick >= endTick ? lastPanelTick : endTick);
       const winnerSide = inferWinnerSide(endEv, startTick, endTick);
       rounds.push({
         round_num: i + 1,
         start_tick: startTick,
         freeze_end_tick: freezeEndTick,
         end_tick: endTick,
-        official_end_tick: oe ? num(oe.tick) : endTick,
+        official_end_tick: officialEndTick,
         winner: endEv.winner ?? endEv.round_win_status ?? null,
         winner_side: winnerSide,
         reason: endEv.reason ?? endEv.round_win_reason ?? null,

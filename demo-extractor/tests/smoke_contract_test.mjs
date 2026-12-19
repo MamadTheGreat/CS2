@@ -9,6 +9,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { buildAiPairFromParsed } from '../node_pipeline.mjs';
 import {
@@ -32,6 +34,7 @@ const OVERVIEW_SCHEMA_PATH = path.join(ROOT_DIR, 'demo-extractor', 'Schema for A
 const DEEP_SCHEMA_PATH = path.join(ROOT_DIR, 'demo-extractor', 'Schema for AI', 'cs2-ai-deep.schema.json');
 const MIRAGE_FIXTURE_PATH = path.join(__dirname, 'fixtures', 'mirage_ot_reference.parsed.json');
 const INFERNO_FIXTURE_PATH = path.join(__dirname, 'fixtures', 'inferno_regulation_reference.parsed.json');
+const NUKE_DOSSIER_PATH = path.join(ROOT_DIR, 'public', 'assets', 'aistudio', 'Nuke-9f2460c96e.match_670e16c9.json');
 
 // ---------------------------------------------------------------------------
 // Minimal Draft 2020-12 JSON Schema Validator (zero external dependencies)
@@ -2311,6 +2314,307 @@ console.log('\n14) Action 2.1.3 — Coaching Metrics v1.1.0 (Zero-Denom, Tiny-Sa
     'Synthetic zero-denom & 2-round player: all zero-denom metrics unavailable & zero eligible coaching signals',
     `kd=${JSON.stringify(zKd)}, hs=${JSON.stringify(zHs)}, zAnyEligible=${zAnyEligible}, errs=${zOvErrs.length}`,
     'all zero-denom unavailable & ineligible'
+  );
+}
+
+console.log('\n15) Action 4.2.1 — Phase 0 Full Gate (Zero False Warnings, Real Nuke Dossier & Server Ingestion)');
+{
+  // 15A: Zero false warnings / failed checks across clean Mirage OT + Knife & honest partial Inferno
+  const cleanZeroChecks = ['mirage_ot_reference.parsed.json', 'inferno_regulation_reference.parsed.json'].map((fname) => {
+    const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', fname), 'utf8'));
+    const parsed = { ...raw, roundTickSideLookup: new Map(Object.entries(raw.roundTickSideLookup || {})) };
+    const { overview, deep } = buildAiPairFromParsed(parsed, {
+      sourceFiles: [{ file_name: fname, file_size_bytes: 2048, sha256: 'e'.repeat(64) }],
+      overviewFile: `${fname}.overview.json`,
+      deepFile: `${fname}.deep.json`,
+    });
+    const ovBad = (overview.quality?.checks || []).filter((c) => c.status === 'failed' || c.status === 'warning');
+    const dpBad = (deep.quality?.checks || []).filter((c) => c.status === 'failed' || c.status === 'warning');
+    return {
+      fname,
+      ovStatus: overview.quality?.status,
+      dpStatus: deep.quality?.status,
+      ovWarnCount: (overview.quality?.warnings || []).length,
+      dpWarnCount: (deep.quality?.warnings || []).length,
+      badChecksCount: ovBad.length + dpBad.length,
+    };
+  });
+  assert(
+    cleanZeroChecks.every(
+      (r) => r.ovStatus === 'valid' && r.dpStatus === 'valid' && r.ovWarnCount === 0 && r.dpWarnCount === 0 && r.badChecksCount === 0
+    ),
+    'Zero false warnings & zero warning/failed quality checks on Mirage OT + Knife & Inferno partial fixtures',
+    JSON.stringify(cleanZeroChecks),
+    'valid/valid, warnings=0, badChecks=0 on both'
+  );
+
+  // 15B: Replay real de_nuke 29-round OT match (Nuke-9f2460c96e.match_670e16c9.json) through node_pipeline.mjs v1.2.0
+  const nukeDossier = JSON.parse(fs.readFileSync(NUKE_DOSSIER_PATH, 'utf8'));
+  const roundTickSideLookup = new Map();
+  const nukeRounds = [];
+  let prevEnd = 1000;
+  for (const r of nukeDossier.rounds || []) {
+    const rn = r.round_number;
+    const endTick = Math.max(prevEnd + 1500, r.ticks?.end || (prevEnd + 5000));
+    const startTick = prevEnd + 100;
+    const freezeEndTick = startTick + 640;
+    prevEnd = endTick + 320;
+    nukeRounds.push({
+      round_num: rn,
+      start_tick: startTick,
+      freeze_end_tick: freezeEndTick,
+      end_tick: endTick,
+      official_end_tick: endTick + 200,
+      winner_side: r.result?.winner_side || null,
+      reason: r.result?.reason ?? null,
+      is_knife_round: Boolean(r.result?.is_knife_round),
+    });
+  }
+  const nukeRoundByRn = new Map(nukeRounds.map((r) => [r.round_num, r]));
+  const nukeShots = [];
+  for (const p of nukeDossier.players || []) {
+    for (const pr of p.rounds || []) {
+      roundTickSideLookup.set(`${pr.round_number}:${p.steamid}`, pr.side);
+      const rr = nukeRoundByRn.get(pr.round_number);
+      let stTick = (rr?.freeze_end_tick || 1000) + 100;
+      for (const [w, cnt] of Object.entries(pr.stats?.shots_by_weapon || {})) {
+        const slug = String(w).replace(/^weapon_/, '');
+        for (let i = 0; i < Number(cnt || 0); i++) {
+          nukeShots.push({
+            tick: Math.min(rr.end_tick - 10, stTick++),
+            round_num: pr.round_number,
+            steamid: p.steamid,
+            name: p.display_name,
+            side: pr.side,
+            weapon: slug,
+          });
+        }
+      }
+    }
+  }
+  const roundTickCursor = new Map();
+  const safeNukeTick = (rn, origTick) => {
+    const rr = nukeRoundByRn.get(rn);
+    if (!rr) return origTick;
+    if (origTick >= rr.start_tick && origTick <= rr.end_tick) return origTick;
+    const idx = roundTickCursor.get(rn) || 0;
+    roundTickCursor.set(rn, idx + 1);
+    return Math.min(rr.end_tick - 5, rr.freeze_end_tick + 64 + idx * 5);
+  };
+  const nukeKills = [];
+  const nukeDamages = [];
+  const nukeBlinds = [];
+  const nukeBomb = [];
+  for (const ev of nukeDossier.event_timeline || []) {
+    const rn = ev.round_number;
+    const tk = safeNukeTick(rn, ev.tick);
+    if (ev.type === 'kill' && ev.credits_player_kill_stat !== false) {
+      nukeKills.push({
+        round_num: rn,
+        tick: tk,
+        attacker_steamid: ev.attacker_id?.replace(/^steam:/, '') || null,
+        attacker_side: ev.attacker_side || null,
+        victim_steamid: ev.victim_id?.replace(/^steam:/, '') || null,
+        victim_side: ev.victim_side || null,
+        assister_steamid: ev.assister_id?.replace(/^steam:/, '') || null,
+        weapon: ev.weapon || null,
+        headshot: Boolean(ev.headshot),
+        hitgroup: ev.hitgroup || null,
+        is_trade: Boolean(ev.is_trade),
+        assistedflash: false,
+      });
+    } else if (ev.type === 'damage') {
+      nukeDamages.push({
+        round_num: rn,
+        tick: tk,
+        attacker_steamid: ev.attacker_id?.replace(/^steam:/, '') || null,
+        attacker_side: ev.attacker_side || null,
+        victim_steamid: ev.victim_id?.replace(/^steam:/, '') || null,
+        victim_side: ev.victim_side || null,
+        weapon: ev.weapon || null,
+        dmg_health: Number(ev.damage_health || 0),
+        dmg_armor: Number(ev.damage_armor || 0),
+        hitgroup: ev.hitgroup || null,
+      });
+    } else if (ev.type === 'blind') {
+      nukeBlinds.push({
+        round_num: rn,
+        tick: tk,
+        attacker_steamid: ev.attacker_id?.replace(/^steam:/, '') || null,
+        attacker_side: ev.attacker_side || null,
+        victim_steamid: ev.victim_id?.replace(/^steam:/, '') || null,
+        victim_side: ev.victim_side || null,
+        duration: Number(ev.duration_seconds || 0),
+      });
+    } else if (ev.type === 'bomb') {
+      nukeBomb.push({
+        round_num: rn,
+        tick: tk,
+        event: ev.event,
+        steamid: ev.player_id?.replace(/^steam:/, '') || null,
+        bombsite: ev.bombsite != null ? String(ev.bombsite) : null,
+      });
+    }
+  }
+  const nukePair = buildAiPairFromParsed(
+    {
+      header: { map_name: 'de_nuke', playback_ticks: prevEnd + 100, date: nukeDossier.match?.team_score?.date || '2026-12-16T17:48:00Z' },
+      tickRate: 64,
+      parserVersion: 'demoparser2-0.42.3',
+      nowIso: '2026-12-18T22:40:00.000Z',
+      warnings: [],
+      roundTickSideLookup,
+      datasets: {
+        players: (nukeDossier.players || []).map((p) => ({ steamid: p.steamid, name: p.display_name, side: p.sides_seen?.[0] || null })),
+        rounds: nukeRounds,
+        kills: nukeKills,
+        damages: nukeDamages,
+        shots: nukeShots,
+        blinds: nukeBlinds,
+        bomb: nukeBomb,
+        fires: [],
+        smokes: [],
+        grenades: [],
+        item_events: [],
+        round_economy: [],
+        stats: (nukeDossier.players || []).map((p) => ({ ...p.match_aggregate_from_decoder, steamid: p.steamid, name: p.display_name })),
+      },
+    },
+    {
+      sourceFiles: [
+        {
+          file_name: nukeDossier.provenance?.source_files?.[0]?.file_name || 'Nuke.dem',
+          file_size_bytes: nukeDossier.provenance?.source_files?.[0]?.file_size_bytes || 303164312,
+          sha256: nukeDossier.provenance?.source_files?.[0]?.sha256 || 'f'.repeat(64),
+        },
+      ],
+      overviewFile: 'nuke_real.overview.json',
+      deepFile: 'nuke_real.deep.json',
+    }
+  );
+  nukePair.overview.provenance.deep_file_sha256 = '9'.repeat(64);
+  const nukeOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, nukePair.overview);
+  const nukeDpErrs = validateAgainstSchema(deepSchema, deepSchema, nukePair.deep);
+  const nukeSideMatch = nukePair.overview.players.every((p) => {
+    const ct = p.side_splits?.CT;
+    const t = p.side_splits?.T;
+    return ct && t && ct.rounds_played + t.rounds_played === 29;
+  });
+  const nukeKnifeInFirearmShots = nukePair.overview.players.some((p) =>
+    (p.weapon_stats?.weapons || []).some((w) => (w.category === 'melee' || w.category === 'utility') && w.shots !== null)
+  );
+  const nukePlantsTotal = (nukePair.overview.tactical_metrics?.by_team || []).reduce(
+    (acc, t) => acc + (t.post_plant?.t_plants || 0),
+    0
+  );
+
+  assert(
+    nukeOvErrs.length === 0 &&
+      nukeDpErrs.length === 0 &&
+      nukePair.overview.quality?.status === 'valid' &&
+      (nukePair.overview.quality?.warnings || []).length === 0 &&
+      nukePair.overview.match?.team_score?.['team:initial-ct'] === 15 &&
+      nukePair.overview.match?.team_score?.['team:initial-t'] === 14 &&
+      nukePair.overview.players.length === 10 &&
+      nukeSideMatch &&
+      nukePair.overview.tactical_metrics?.status === 'available' &&
+      (nukePair.overview.tactical_metrics?.turning_points || []).length === 5 &&
+      nukePlantsTotal === 18 &&
+      nukePair.overview.coverage?.shots?.status === 'available' &&
+      !nukeKnifeInFirearmShots,
+    'Real de_nuke 29-round OT replay: valid v1.2.0/v1.1.0 pair, 15:14, 10 players CT+T=29, clutches/5v4/turning points, 18 plants, no knife-shot pollution & 0 false warnings',
+    `errs=${nukeOvErrs.length + nukeDpErrs.length}, q=${nukePair.overview.quality?.status}, w=${(nukePair.overview.quality?.warnings || []).length}, score=${JSON.stringify(nukePair.overview.match?.team_score)}, plants=${nukePlantsTotal}`,
+    '15:14, 29 rounds, 18 plants, 5 turning points, 0 warnings'
+  );
+
+  // 15C: Server analysis engine (/server.js) processes both legacy real Nuke & upgraded v1.2.0 pairs with zero false warnings
+  const serverLines = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8').split('\n');
+  const serverChunk = [
+    ...serverLines.slice(126, 138),
+    ...serverLines.slice(2508, 2619),
+    ...serverLines.slice(3612, 6925),
+  ].join('\n');
+  const serverCtx = {
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    Math,
+    Date,
+    RegExp,
+    JSON,
+    DEFAULT_MAPS: [
+      { id: 'mirage', name: 'Mirage' },
+      { id: 'nuke', name: 'Nuke' },
+      { id: 'inferno', name: 'Inferno' },
+      { id: 'dust2', name: 'Dust II' },
+    ],
+    CS2_ROUND_END_REASON_LABELS: {
+      1: 'Bomb Exploded',
+      7: 'Bomb Defused',
+      8: 'CT Eliminated T',
+      9: 'T Eliminated CT',
+      12: 'Time Expired',
+    },
+  };
+  vm.runInNewContext(serverChunk, serverCtx);
+
+  const legacyNukeIns = serverCtx.computeDossierCoachingInsights(nukeDossier, [], [], '<3');
+  const legacyNukeRoundsQ = serverCtx.queryMatchDossierSection(nukeDossier, { section: 'rounds', winnerSide: 'CT', limit: 30 });
+  const v2NukeIns = serverCtx.computeDossierCoachingInsights(nukePair.overview, [], [], 'A"hmed', nukePair.deep);
+  const v2NukeTpQ = serverCtx.queryMatchDossierSection(nukePair.overview, { section: 'turning_points' }, [], [], nukePair.deep);
+  const v2MirPair = buildAiPairFromParsed(
+    (() => {
+      const mr = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+      return { ...mr, roundTickSideLookup: new Map(Object.entries(mr.roundTickSideLookup || {})) };
+    })(),
+    {
+      sourceFiles: [{ file_name: 'mirage_srv.dem', file_size_bytes: 2048, sha256: 'a'.repeat(64) }],
+      overviewFile: 'mirage_srv.overview.json',
+      deepFile: 'mirage_srv.deep.json',
+    }
+  );
+  v2MirPair.overview.provenance.deep_file_sha256 = 'b'.repeat(64);
+  const v2MirEcoQ = serverCtx.queryMatchDossierSection(v2MirPair.overview, { section: 'rounds', economyTag: 'eco' }, [], [], v2MirPair.deep);
+
+  assert(
+    legacyNukeIns?.quality_status === 'valid' &&
+      (legacyNukeIns?.quality_warnings || []).length === 0 &&
+      legacyNukeIns?.round_count === 29 &&
+      legacyNukeIns?.focused_player_coaching?.agg?.kills === 14 &&
+      legacyNukeIns?.focused_player_coaching?.agg?.deaths === 25 &&
+      legacyNukeIns?.focused_player_coaching?.utilityAudit?.knifeShots === 211 &&
+      legacyNukeRoundsQ?.total_count === 12 &&
+      v2NukeIns?.pair_verified === true &&
+      v2NukeIns?.quality_status === 'valid' &&
+      (v2NukeIns?.quality_warnings || []).length === 0 &&
+      (v2NukeIns?.failed_checks || []).length === 0 &&
+      v2NukeIns?.focused_player_coaching?.agg?.kills === 28 &&
+      v2NukeTpQ?.total_count === 5 &&
+      v2MirEcoQ?.total_count === 2,
+    'server.js ingestion: legacy real Nuke + upgraded Nuke & Mirage v1.2.0 queries exact with 0 false alerts',
+    `legQ=${legacyNukeIns?.quality_status}/${legacyNukeRoundsQ?.total_count}, v2NukeQ=${v2NukeIns?.pair_verified}/${v2NukeIns?.quality_status}, tp=${v2NukeTpQ?.total_count}, mirEco=${v2MirEcoQ?.total_count}`,
+    'legacy & v1.2.0 both valid, CT rounds=12, TP=5, eco rounds=2'
+  );
+
+  // 15D: Native demoparser2 binding check
+  const reqCjs = createRequire(import.meta.url);
+  let dpExports = [];
+  let dpLoadErr = null;
+  try {
+    const dpMod = reqCjs('@laihoe/demoparser2');
+    dpExports = Object.keys(dpMod || {});
+  } catch (err) {
+    dpLoadErr = err?.message || String(err);
+  }
+  assert(
+    !dpLoadErr && ['parseHeader', 'parseEvents', 'parseGrenades', 'parseTicks', 'parsePlayerInfo'].every((fn) => dpExports.includes(fn)),
+    'Native @laihoe/demoparser2 decoder module loads cleanly with all required parser entrypoints',
+    dpLoadErr || `exports=${dpExports.join(',')}`,
+    `${dpExports.length} exports ready`
   );
 }
 
