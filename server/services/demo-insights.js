@@ -4118,14 +4118,14 @@ export function buildPersonalMatchRecap({
 
   const discordLines = isEn
     ? [
-        `**CS2 Coach — Match Recap | ${mapLabel}**`,
+        `**MatchMind CS2 — Match Recap | ${mapLabel}**`,
         `${resultLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode.toUpperCase()}`,
         '',
         `Scoreboard: **${kills}/${deaths}/${assists}** (K/D ${kd.toFixed(2)}) | ADR **${adr}** | HS **${hs}%** | Score **${score10.toFixed(2)}/10**`,
         `Utility: **${ef} EF** · **${ud} UD** · MVP **${mvp}**`,
       ]
     : [
-        `**CS2 Coach — گزارش بازی | ${mapLabel}**`,
+        `**MatchMind CS2 — گزارش بازی | ${mapLabel}**`,
         `${resultLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode.toUpperCase()}`,
         '',
         `اسکوربورد: **${kills}/${deaths}/${assists}** (K/D ${kd.toFixed(2)}) | ADR **${adr}** | HS **${hs}%** | نمره **${score10.toFixed(2)}/10**`,

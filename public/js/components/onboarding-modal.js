@@ -1,4 +1,4 @@
-/* CS2 Coach 30-Second First-Run Onboarding Modal (v2.0)
+/* MatchMind CS2 30-Second First-Run Onboarding Modal (v2.0)
  * 3-step calibration wizard: SteamID64 (optional), Premier/FACEIT rank, Role & Core Maps.
  * Saves to Firestore user profile when verified Firebase session is active.
  */
@@ -202,7 +202,7 @@ export function renderOnboardingModalHtml(draft, step = 1, { editMode = false } 
     .join('');
 
   return `
-    <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="${esc(t('onboarding.modalAria', {}, 'Quick CS2 Coach Profile Setup'))}">
+    <div class="modal modal--lg" role="dialog" aria-modal="true" aria-label="${esc(t('onboarding.modalAria', {}, 'Quick MatchMind CS2 Profile Setup'))}">
       <div class="modal__head">
         <div>
           <span class="text-xs text-accent">${esc(titleText)}</span>

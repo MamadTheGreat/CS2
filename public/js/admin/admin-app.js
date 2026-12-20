@@ -1,4 +1,4 @@
-/* CS2 Coach Standalone Admin Console (v2.0)
+/* MatchMind CS2 Standalone Admin Console (v2.0)
  * Strictly isolated inside /admin — zero bytes downloaded by public/workspace pages.
  * Admin PIN lives strictly in JS memory; never written to localStorage/sessionStorage.
  */
@@ -181,7 +181,7 @@ export function renderAdminLoginHtml({ error = '', busy = false } = {}) {
         <div class="admin-brand-row">
           <a class="admin-brand" href="/">
             <img src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
-            <span class="admin-brand-title">CS2 Coach</span>
+            <span class="admin-brand-title">MatchMind CS2</span>
             <span class="admin-brand-badge">${esc(tr('Admin', 'مدیریت'))}</span>
           </a>
           ${renderLangSwitchHtml()}
@@ -753,7 +753,7 @@ export function renderAdminWorkspaceHtml({ tab = 'matches', data = state.data, l
       <div class="admin-header-inner">
         <a class="admin-brand" href="/admin">
           <img src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
-          <span class="admin-brand-title">CS2 Coach</span>
+          <span class="admin-brand-title">MatchMind CS2</span>
           <span class="admin-brand-badge">${esc(tr('Admin Console', 'کنسول مدیریت'))}</span>
         </a>
         <div class="admin-header-actions">

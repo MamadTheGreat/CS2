@@ -1,4 +1,4 @@
-/* CS2 Coach Personal Matches Archive & 6-Tab Match Detail Module (v2.0)
+/* MatchMind CS2 Personal Matches Archive & 6-Tab Match Detail Module (v2.0)
  * Routes: /matches and /matches/:id
  * Sub-tabs: Overview | CT/T | 2D Radar | Economy & Clutches | Weapons | Match Recap
  * Strictly isolated from friendly 5v5 lobby names/data. Drive tokens stay strictly in RAM.
@@ -331,14 +331,14 @@ export function buildLocalFallbackRecap(match, locale = 'en') {
 
   const lines = isFa
     ? [
-        `**CS2 Coach — گزارش بازی | ${mapLabel}**`,
+        `**MatchMind CS2 — گزارش بازی | ${mapLabel}**`,
         `${resLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode}`,
         '',
         `اسکوربورد: **${k}/${d}/${a}** (K/D ${kd}) | ADR **${adr}** | HS **${hs}%** | نمره **${score10}/10**`,
         `یوتیلیتی: **${ef} EF** · **${ud} UD** · MVP **${mvp}**`,
       ]
     : [
-        `**CS2 Coach — Match Recap | ${mapLabel}**`,
+        `**MatchMind CS2 — Match Recap | ${mapLabel}**`,
         `${resLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode}`,
         '',
         `Scoreboard: **${k}/${d}/${a}** (K/D ${kd}) | ADR **${adr}** | HS **${hs}%** | Score **${score10}/10**`,

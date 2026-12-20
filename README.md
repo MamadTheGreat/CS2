@@ -1,8 +1,8 @@
-# CS2 Coach (`CS2 Lobby` Community Showcase + Personal Demo Analytics)
+# MatchMind CS2 (`AI CS2 Demo Analyzer & Coach`)
 
-**CS2 Coach** is a bilingual (`fa` / `en`, `RTL` / `LTR`) **Counter-Strike 2 (CS2)** analytics and AI coaching platform with two strictly isolated modes:
+**MatchMind CS2** is a bilingual (`fa` / `en`, `RTL` / `LTR`) **Counter-Strike 2 (CS2)** analytics and AI coaching platform with two strictly isolated modes:
 
-1. **Personal Demo Analytics (`CS2 Coach`):** Sign in with Google in one unified flow, store lightweight preferences and Next-Match Goals in user-isolated **Cloud Firestore** (`/users/{uid}`), and keep personal `.dem`/`.dem.bz2` analysis archives (`overview v1.2.0` / `deep v1.1.0`) inside your own Google Drive **`CS2 Data`** folder using the narrow `https://www.googleapis.com/auth/drive.file` scope.
+1. **Personal Demo Analytics (`MatchMind CS2`):** Sign in with Google in one unified flow, store lightweight preferences and Next-Match Goals in user-isolated **Cloud Firestore** (`/users/{uid}`), and keep personal `.dem`/`.dem.bz2` analysis archives (`overview v1.2.0` / `deep v1.1.0`) inside your own Google Drive **`CS2 Data`** folder using the narrow `https://www.googleapis.com/auth/drive.file` scope.
 2. **Creator's 5v5 Community Lobby Showcase (`CS2 Lobby`):** Weighted map draft, BO3/BO5 map veto, team balancing, match history, medals, scoreboard OCR, and 5v5 leaderboard backed by admin-managed Google Sheets / shared Drive. Public Google Sign-In users are strictly isolated from the 5v5 friend roster.
 
 ## Key Documentation & Routes
@@ -50,11 +50,11 @@
 
 ---
 
-# پلتفرم تحلیل CS2 (`CS2 Coach` و ویترین لابی دوستانهٔ ۵v۵)
+# MatchMind CS2 | آنالیز دمو و بازی کانتر استرایک ۲
 
-**CS2 Coach** یک پلتفرم دوزبانه (`فارسی` و `انگلیسی` با پشتیبانی کامل از `RTL` و `LTR`) برای تحلیل تخصصی دموهای **Counter-Strike 2** و مربی هوشمند است که دو فضای کاملاً تفکیک‌شده دارد:
+**MatchMind CS2** یک پلتفرم دوزبانه (`فارسی` و `انگلیسی` با پشتیبانی کامل از `RTL` و `LTR`) برای تحلیل تخصصی دموهای **Counter-Strike 2** و مربی هوشمند است که دو فضای کاملاً تفکیک‌شده دارد:
 
-1. **فضای شخصی بازیکن (`CS2 Coach`):** ورود یکپارچه با اکانت گوگل (Gmail)، نگهداری سبک پروفایل و هدف بازی بعدی در **Cloud Firestore** (ایزوله برای هر `uid`) و ذخیرهٔ تاریخچه و تحلیل دموهای `.dem` / `.bz2` در پوشهٔ شخصی **`CS2 Data`** روی Google Drive خود کاربر با محدودترین مجوز فایل‌محور (`drive.file`).
+1. **فضای شخصی بازیکن (`MatchMind CS2`):** ورود یکپارچه با اکانت گوگل (Gmail)، نگهداری سبک پروفایل و هدف بازی بعدی در **Cloud Firestore** (ایزوله برای هر `uid`) و ذخیرهٔ تاریخچه و تحلیل دموهای `.dem` / `.bz2` در پوشهٔ شخصی **`CS2 Data`** روی Google Drive خود کاربر با محدودترین مجوز فایل‌محور (`drive.file`).
 2. **ویترین لابی دوستانهٔ ۵v۵:** درفت وزنی مپ، وتوی `BO3/BO5`، متعادل‌سازی تیم‌ها، مدال‌ها، OCR اسکوربورد و تاریخچهٔ رقابت‌های دوستانه (ایزوله از کاربران غریبه).
 
 ## پیوندهای مهم مستندات و حریم خصوصی

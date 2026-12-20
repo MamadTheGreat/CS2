@@ -3,6 +3,7 @@
   "appId": "1:863838597350:web:5daeb973cb75e28258cb27",
   "apiKey": "AIzaSyBQ4iDzphrv3YiEs5zKUvsj_pWyjXmax8c",
   "authDomain": "cs2-coach-4d3e0.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-cs2-a0c786b4-673e-4dc5-9406-9e33105c5e7e",
   "storageBucket": "cs2-coach-4d3e0.firebasestorage.app",
   "messagingSenderId": "863838597350",
   "measurementId": "",

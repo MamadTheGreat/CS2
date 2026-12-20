@@ -29,7 +29,7 @@ const LANDING_LOCALE_COPY = {
     heroCtaSecondary: 'Try Live Sample',
     heroTrustLine: 'No credit card · Zero-wall live sample · Optional personal Gemini key (BYOK)',
     heroImgAlt:
-      'CS2 Coach tactical analytics interface showing 2D radar heatmap and rank benchmark charts',
+      'MatchMind CS2 tactical analytics interface showing 2D radar heatmap and rank benchmark charts',
     trustAria: 'Core capabilities and data ownership highlights',
     strip1Title: '9 Maps · 111 Callouts',
     strip1Sub: 'Full 2D radar alignment',
@@ -73,7 +73,7 @@ const LANDING_LOCALE_COPY = {
     benchEyebrow: 'RANK BENCHMARKS & AI',
     benchH2: 'Calibrated to Your Exact Rank and Role.',
     benchBody:
-      'Stop comparing yourself to random global averages. CS2 Coach maps your Premier rating or FACEIT Level (1–10) across 7 benchmark tiers, adjusts targets for your role (Entry, AWPer, Support, Lurker, IGL, Flex), builds personal map pick/ban advice, and tracks one clear Next-Match Goal.',
+      'Stop comparing yourself to random global averages. MatchMind CS2 maps your Premier rating or FACEIT Level (1–10) across 7 benchmark tiers, adjusts targets for your role (Entry, AWPer, Support, Lurker, IGL, Flex), builds personal map pick/ban advice, and tracks one clear Next-Match Goal.',
     benchBullet1: '7 Premier & FACEIT tiers across 9 core metrics',
     benchBullet2: 'Role adjustments for Entry, AWPer, Support, Lurker, IGL & Flex',
     benchBullet3: 'Personal map First Pick, Priority Ban & Next-Match Goal',
@@ -82,12 +82,12 @@ const LANDING_LOCALE_COPY = {
       'Role-adjusted CS2 Premier and FACEIT rank benchmark comparison charts and coaching progress',
 
     showcaseEyebrow: 'LIVE 5V5 SHOWCASE',
-    showcaseH2: 'See CS2 Coach Powering a Real 5v5 League.',
+    showcaseH2: 'See MatchMind CS2 Powering a Real 5v5 League.',
     showcaseBody:
-      'Before launching globally, CS2 Coach ran our own weekly 5v5 matches. Browse the read-only showcase to explore BO3/BO5 map drafts, team balancing, match histories, and medals — your personal data stays completely isolated.',
+      'Before launching globally, MatchMind CS2 ran our own weekly 5v5 matches. Browse the read-only showcase to explore BO3/BO5 map drafts, team balancing, match histories, and medals — your personal data stays completely isolated.',
     showcaseCta: 'Browse 5v5 Showcase',
     showcaseImgAlt:
-      'CS2 Coach 5v5 community showcase featuring map veto draft cards and match standings',
+      'MatchMind CS2 5v5 community showcase featuring map veto draft cards and match standings',
 
     privacyEyebrow: 'PRIVACY & CONTROL',
     privacyH2: 'Your Replays. Your Google Drive. Your Cost Control.',
@@ -152,7 +152,7 @@ const LANDING_LOCALE_COPY = {
     heroCtaPrimary: 'شروع رایگان با گوگل',
     heroCtaSecondary: 'مشاهدهٔ نمونهٔ زنده',
     heroTrustLine: 'بدون نیاز به کارت · نمونهٔ زنده بدون لاگین · پشتیبانی از کلید شخصی Gemini (BYOK)',
-    heroImgAlt: 'نمای تاکتیکی CS2 Coach شامل رادار ۲بعدی نقاط داغ و نمودارهای مقایسه با رنک',
+    heroImgAlt: 'نمای تاکتیکی MatchMind CS2 شامل رادار ۲بعدی نقاط داغ و نمودارهای مقایسه با رنک',
     trustAria: 'قابلیت‌های اصلی و مالکیت داده',
     strip1Title: '۹ مپ · ۱۱۱ منطقه',
     strip1Sub: 'هم‌ترازی کامل با رادار ۲بعدی',
@@ -193,7 +193,7 @@ const LANDING_LOCALE_COPY = {
     benchEyebrow: 'معیار هم‌رنک و مربی هوشمند',
     benchH2: 'مقایسهٔ واقعی با رنک و نقش خودتان.',
     benchBody:
-      'دیگر خودتان را با میانگین‌های عمومی بی‌ربط مقایسه نکنید. CS2 Coach آمار شما را با سطح رنک Premier یا FACEIT (۱ تا ۱۰) و نقش اصلی‌تان می‌سنجد، پیشنهاد پیک/بن فردی مپ می‌دهد و «هدف بازی بعدی» را پیگیری می‌کند.',
+      'دیگر خودتان را با میانگین‌های عمومی بی‌ربط مقایسه نکنید. MatchMind CS2 آمار شما را با سطح رنک Premier یا FACEIT (۱ تا ۱۰) و نقش اصلی‌تان می‌سنجد، پیشنهاد پیک/بن فردی مپ می‌دهد و «هدف بازی بعدی» را پیگیری می‌کند.',
     benchBullet1: 'مقایسه در ۷ سطح رقابتی Premier و FACEIT در ۹ شاخص کلیدی',
     benchBullet2: 'تنظیم خودکار اهداف بر اساس نقش (Entry، AWPer، Support و...)',
     benchBullet3: 'پیشنهاد شخصی پیک/بن مپ و ردیابی هدف بازی بعدی',
@@ -201,9 +201,9 @@ const LANDING_LOCALE_COPY = {
     benchImgAlt: 'نمودار مقایسهٔ شاخص‌های بازیکن با معیار هم‌رنک در Premier و FACEIT بر اساس نقش',
 
     showcaseEyebrow: 'ویترین زندهٔ ۵v۵',
-    showcaseH2: 'ببینید CS2 Coach یک لیگ واقعی ۵v۵ را چطور مدیریت می‌کند.',
+    showcaseH2: 'ببینید MatchMind CS2 یک لیگ واقعی ۵v۵ را چطور مدیریت می‌کند.',
     showcaseBody:
-      'پیش از انتشار عمومی، CS2 Coach برای مدیریت رقابت‌های واقعی ۵v۵ ما ساخته شد. می‌توانید در حالت فقط‌خواندنی، درفت BO3/BO5، بالانس تیم، تاریخچه و مدال‌ها را ببینید؛ اطلاعات شخصی شما کاملاً جدا و محرمانه می‌ماند.',
+      'پیش از انتشار عمومی، MatchMind CS2 برای مدیریت رقابت‌های واقعی ۵v۵ ما ساخته شد. می‌توانید در حالت فقط‌خواندنی، درفت BO3/BO5، بالانس تیم، تاریخچه و مدال‌ها را ببینید؛ اطلاعات شخصی شما کاملاً جدا و محرمانه می‌ماند.',
     showcaseCta: 'مشاهدهٔ ویترین ۵v۵',
     showcaseImgAlt: 'ویترین رقابت ۵v۵ دوستانه با نمایش کارت‌های درفت مپ و جدول نتایج',
 

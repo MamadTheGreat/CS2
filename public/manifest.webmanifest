@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "CS2 Coach",
-  "short_name": "CS2 Coach",
-  "description": "Personal Counter-Strike 2 analytics with .dem parsing, private Google Drive storage, and a rank-calibrated AI coach.",
+  "name": "MatchMind CS2",
+  "short_name": "MatchMind CS2",
+  "description": "MatchMind CS2 | AI CS2 Demo Analyzer & Coach — Personal Counter-Strike 2 analytics with .dem parsing, private Google Drive storage, and a rank-calibrated AI coach.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

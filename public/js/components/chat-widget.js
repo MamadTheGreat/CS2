@@ -1,4 +1,4 @@
-/* CS2 Coach Persistent Floating AI Coach Chat Widget (v2.0)
+/* MatchMind CS2 Persistent Floating AI Coach Chat Widget (v2.0)
  * Lives outside #app-main (in #ai-chat-root) so conversation history, streaming SSE,
  * radarFocus chips, BYOK recovery cards, and RAM Drive tokens survive every route transition.
  */
@@ -122,8 +122,8 @@ export function renderChatWidgetHtml(
       type="button"
       class="chat-fab${isOpen ? ' is-open' : ''}"
       data-chat-action="toggle"
-      aria-label="${esc(t('chat.fabAria', {}, 'Open CS2 Coach AI Chat'))}"
-      title="${esc(t('chat.fabTitle', {}, 'CS2 Coach AI'))}"
+      aria-label="${esc(t('chat.fabAria', {}, 'Open MatchMind CS2 AI Chat'))}"
+      title="${esc(t('chat.fabTitle', {}, 'MatchMind CS2 AI'))}"
       aria-expanded="${isOpen ? 'true' : 'false'}"
     >
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -215,12 +215,12 @@ export function renderChatWidgetHtml(
     <section
       class="chat-panel${isExpanded ? ' is-expanded' : ''}"
       role="dialog"
-      aria-label="${esc(t('chat.panelTitle', {}, 'CS2 Coach AI'))}"
+      aria-label="${esc(t('chat.panelTitle', {}, 'MatchMind CS2 AI'))}"
       data-chat-panel
     >
       <div class="chat-panel__head">
         <div class="chat-panel__title-wrap">
-          <h2 class="chat-panel__title">${esc(t('chat.panelTitle', {}, 'CS2 Coach AI'))}</h2>
+          <h2 class="chat-panel__title">${esc(t('chat.panelTitle', {}, 'MatchMind CS2 AI'))}</h2>
           <p class="text-xs text-muted truncate">${esc(subtitle)}</p>
         </div>
         <div class="chat-panel__controls">

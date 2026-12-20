@@ -1,5 +1,5 @@
 /*!
- * CS2 Coach — Third-Language Translation Pack Template
+ * MatchMind CS2 — Third-Language Translation Pack Template
  *
  * HOW TO USE:
  * 1. Copy this file to /public/i18n/locales/<code>.js (for example: tr.js, ru.js, es.js).
@@ -32,13 +32,13 @@
       htmlLang: 'tr',
     },
     {
-      // --- Shell & Branding (keep brand name "CS2 Coach") ---
+      // --- Shell & Branding (keep brand name "MatchMind CS2") ---
       meta: {
-        title: 'CS2 Coach',
+        title: 'MatchMind CS2',
         description: 'Personal Counter-Strike 2 analytics with .dem parsing, private Google Drive storage, and a rank-calibrated AI coach.',
       },
       brand: {
-        title: 'CS2 Coach',
+        title: 'MatchMind CS2',
         // Copy remaining keys from "en" in /public/i18n/i18n.js:
         // subtitle, logoAlt, returnTitle
       },

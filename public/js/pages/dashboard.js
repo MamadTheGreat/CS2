@@ -1,4 +1,4 @@
-/* CS2 Coach Personal Dashboard Page Module (v2.0)
+/* MatchMind CS2 Personal Dashboard Page Module (v2.0)
  * Goal: "My status in 5 seconds" — clean, fast, zero heavy upload forms or crowded map tables.
  * Strictly isolated from friendly 5v5 lobby names, copy, and data.
  */
@@ -536,8 +536,8 @@ export function renderDashboardHtml({
     return `
       <div class="container container--app dash">
         <section class="dash-empty">
-          <img class="dash-empty__img" src="/assets/personal-empty.webp" alt="${esc(isFa ? 'فضای شخصی CS2 Coach' : 'CS2 Coach personal workspace')}" width="168" height="168" decoding="async">
-          <h1 class="dash-empty__title">${esc(t('personal.gateTitle', {}, isFa ? 'ورود به فضای شخصی CS2 Coach' : 'Sign in to Your Personal Workspace'))}</h1>
+          <img class="dash-empty__img" src="/assets/personal-empty.webp" alt="${esc(isFa ? 'فضای شخصی MatchMind CS2' : 'MatchMind CS2 personal workspace')}" width="168" height="168" decoding="async">
+          <h1 class="dash-empty__title">${esc(t('personal.gateTitle', {}, isFa ? 'ورود به فضای شخصی MatchMind CS2' : 'Sign in to Your Personal Workspace'))}</h1>
           <p class="dash-empty__desc">${esc(t('personal.dashGateSub', {}, isFa ? 'برای مشاهدهٔ آمار شخصی، هدف بازی بعدی و تحلیل دموهای CS2 با گوگل وارد شوید.' : 'Sign in with Google to track your CS2 matches, rank benchmarks, and personal coaching insights.'))}</p>
           <div class="dash-empty__actions">
             <button type="button" class="btn btn--primary btn--lg" data-dash-action="google-signin">${esc(isFa ? 'ورود با Google' : 'Sign in with Google')}</button>

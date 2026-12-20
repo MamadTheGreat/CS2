@@ -82,7 +82,7 @@ export const FEATURE_PAGE_FAQS = {
     en: [
       {
         q: 'How are Premier ratings and FACEIT Levels aligned across the 7 tiers?',
-        a: 'CS2 Coach maps Premier ratings (<5k to 30k+) and FACEIT Levels (1 to 10 / 2500+ ELO) onto 7 shared competitive benchmark tiers so solo players in either queue get consistent progression targets.',
+        a: 'MatchMind CS2 maps Premier ratings (<5k to 30k+) and FACEIT Levels (1 to 10 / 2500+ ELO) onto 7 shared competitive benchmark tiers so solo players in either queue get consistent progression targets.',
       },
       {
         q: 'Which 9 metrics are measured in the Rank Benchmark engine?',
@@ -379,7 +379,7 @@ const FEATURE_PAGE_CONTENT = {
       related: [
         {
           href: '/',
-          title: '← Back to CS2 Coach Overview',
+          title: '← Back to MatchMind CS2 Overview',
           desc: 'See the full telemetry workflow, free quota breakdown, and BYOK security.',
         },
         {
@@ -442,7 +442,7 @@ const FEATURE_PAGE_CONTENT = {
       related: [
         {
           href: '/fa',
-          title: 'بازگشت به صفحهٔ اصلی CS2 Coach ←',
+          title: 'بازگشت به صفحهٔ اصلی MatchMind CS2 ←',
           desc: 'مشاهدهٔ کل قابلیت‌ها، جزئیات سهمیهٔ رایگان و امنیت Google Drive.',
         },
         {
@@ -508,7 +508,7 @@ const FEATURE_PAGE_CONTENT = {
       related: [
         {
           href: '/',
-          title: '← Back to CS2 Coach Overview',
+          title: '← Back to MatchMind CS2 Overview',
           desc: 'Return to the main landing page and full feature walkthrough.',
         },
         {
@@ -564,7 +564,7 @@ const FEATURE_PAGE_CONTENT = {
       related: [
         {
           href: '/fa',
-          title: 'بازگشت به صفحهٔ اصلی CS2 Coach ←',
+          title: 'بازگشت به صفحهٔ اصلی MatchMind CS2 ←',
           desc: 'مرور امکانات کامل پلتفرم، حریم خصوصی درایو و سهمیهٔ روزانه.',
         },
         {
@@ -598,7 +598,7 @@ const FEATURE_PAGE_CONTENT = {
       heroEyebrow: 'PREMIER & FACEIT BENCHMARKS · 7 TIERS · 6 ROLES',
       heroH1: 'Compare Stats Against Your Exact Rank & Role.',
       heroLead:
-        'Stop measuring your performance against vague global averages. CS2 Coach maps Premier ratings (<5k to 30k+) and FACEIT Levels (1–10) across 7 benchmark tiers, calibrates targets for 6 in-game roles, and turns your biggest gap into one measurable Next-Match Goal.',
+        'Stop measuring your performance against vague global averages. MatchMind CS2 maps Premier ratings (<5k to 30k+) and FACEIT Levels (1–10) across 7 benchmark tiers, calibrates targets for 6 in-game roles, and turns your biggest gap into one measurable Next-Match Goal.',
       heroImgAlt:
         'Role-adjusted CS2 Premier and FACEIT rank benchmark comparison charts and coaching progress',
       techEyebrow: 'CALIBRATED ENGINE',
@@ -630,7 +630,7 @@ const FEATURE_PAGE_CONTENT = {
       related: [
         {
           href: '/',
-          title: '← Back to CS2 Coach Overview',
+          title: '← Back to MatchMind CS2 Overview',
           desc: 'Explore the complete platform architecture and free daily quota.',
         },
         {
@@ -686,7 +686,7 @@ const FEATURE_PAGE_CONTENT = {
       related: [
         {
           href: '/fa',
-          title: 'بازگشت به صفحهٔ اصلی CS2 Coach ←',
+          title: 'بازگشت به صفحهٔ اصلی MatchMind CS2 ←',
           desc: 'مشاهدهٔ صفحهٔ معرفی کامل پلتفرم، ویترین ۵v۵ و پرسش‌های متداول.',
         },
         {

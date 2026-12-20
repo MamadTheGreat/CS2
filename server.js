@@ -80,7 +80,7 @@ app.use('/api', createApiNotFoundHandler());
 app.use(createCentralErrorHandler({ redactSecrets: redactApiKeySecrets }));
 
 const httpServer = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`CS2 Lobby server running at http://0.0.0.0:${PORT}`);
+  console.log(`MatchMind CS2 server running at http://0.0.0.0:${PORT}`);
 });
 httpServer.requestTimeout = 60 * 60 * 1000;
 httpServer.timeout = 60 * 60 * 1000;

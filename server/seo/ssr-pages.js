@@ -196,8 +196,8 @@ export function renderLegalPageHtml({ rootDir, pageKey = 'about', locale = 'en',
         ? 'سیاست حریم خصوصی'
         : 'Privacy Policy'
       : loc === 'fa'
-        ? 'دربارهٔ CS2 Coach'
-        : 'About CS2 Coach';
+        ? 'دربارهٔ MatchMind CS2'
+        : 'About MatchMind CS2';
   const pageRelPath = key === 'privacy' ? (loc === 'fa' ? '/fa/privacy' : '/privacy') : loc === 'fa' ? '/fa/about' : '/about';
 
   const jsonLdObj = buildFeaturePageJsonLdGraph({
@@ -225,7 +225,7 @@ export function renderLegalPageHtml({ rootDir, pageKey = 'about', locale = 'en',
   });
 }
 
-export function renderWorkspaceShellHtml({ rootDir, title = 'CS2 Coach', locale = 'en' } = {}) {
+export function renderWorkspaceShellHtml({ rootDir, title = 'MatchMind CS2', locale = 'en' } = {}) {
   const { filePath, isDedicatedTemplate } = resolveTemplateFile(rootDir, 'app.html');
   let html = fs.readFileSync(filePath, 'utf8');
   if (isDedicatedTemplate) {
@@ -235,7 +235,7 @@ export function renderWorkspaceShellHtml({ rootDir, title = 'CS2 Coach', locale 
   return { html, isDedicatedTemplate };
 }
 
-export function renderAdminShellHtml({ rootDir, title = 'Admin – CS2 Coach', locale = 'en' } = {}) {
+export function renderAdminShellHtml({ rootDir, title = 'Admin – MatchMind CS2', locale = 'en' } = {}) {
   const { filePath, isDedicatedTemplate } = resolveTemplateFile(rootDir, 'admin.html');
   let html = fs.readFileSync(filePath, 'utf8');
   if (isDedicatedTemplate) {

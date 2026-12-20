@@ -149,7 +149,7 @@ export function registerPageRoutes(app, { rootDir, express }) {
     const locale = resolveRequestLocale(req, req.query?.locale || req.query?.lang);
     const { html, isDedicatedTemplate } = renderWorkspaceShellHtml({
       rootDir,
-      title: '5v5 Showcase – CS2 Coach',
+      title: '5v5 Showcase – MatchMind CS2',
       locale,
     });
     res.set('Cache-Control', isDedicatedTemplate ? 'public, max-age=120' : 'no-store');
@@ -162,7 +162,7 @@ export function registerPageRoutes(app, { rootDir, express }) {
       const locale = resolveRequestLocale(req, req.query?.locale || req.query?.lang);
       const { html } = renderWorkspaceShellHtml({
         rootDir,
-        title: 'CS2 Coach – Workspace',
+        title: 'MatchMind CS2 – Workspace',
         locale,
       });
       res.set('Cache-Control', 'no-store');
@@ -175,7 +175,7 @@ export function registerPageRoutes(app, { rootDir, express }) {
     const locale = resolveRequestLocale(req, req.query?.locale || req.query?.lang);
     const { html } = renderAdminShellHtml({
       rootDir,
-      title: 'Admin – CS2 Coach',
+      title: 'Admin – MatchMind CS2',
       locale,
     });
     res.set('Cache-Control', 'no-store');

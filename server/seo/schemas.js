@@ -8,7 +8,7 @@ export function buildWebSiteSchema({ baseUrl, locale = 'en' } = {}) {
   const origin = resolveBaseUrl(baseUrl);
   return {
     '@type': 'WebSite',
-    name: 'CS2 Coach',
+    name: 'MatchMind CS2',
     url: `${origin}/`,
     inLanguage: locale === 'fa' ? ['fa', 'en'] : ['en', 'fa'],
   };
@@ -19,7 +19,7 @@ export function buildWebApplicationSchema({ baseUrl, locale = 'en', description 
   const isFa = locale === 'fa';
   return {
     '@type': 'WebApplication',
-    name: 'CS2 Coach',
+    name: 'MatchMind CS2',
     url: isFa ? `${origin}/fa` : `${origin}/`,
     applicationCategory: 'GameApplication',
     operatingSystem: 'All',
@@ -122,7 +122,7 @@ export function buildFeaturePageJsonLdGraph({
       inLanguage: loc,
       isPartOf: {
         '@type': 'WebSite',
-        name: 'CS2 Coach',
+        name: 'MatchMind CS2',
         url: `${origin}/`,
       },
     },

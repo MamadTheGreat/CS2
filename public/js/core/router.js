@@ -1,4 +1,4 @@
-/* CS2 Coach Workspace SPA Router (v2.0)
+/* MatchMind CS2 Workspace SPA Router (v2.0)
  * History API + Lazy ES Module loader preserving in-memory state (Drive tokens & chat).
  */
 import { restoreSession } from './auth.js';
@@ -13,7 +13,7 @@ export const ROUTES = [
     modulePath: '/js/pages/dashboard.js',
     cssPath: '/css/pages/dashboard.css',
     titleKey: 'nav.dashboard',
-    fallbackTitle: 'Dashboard — CS2 Coach',
+    fallbackTitle: 'Dashboard — MatchMind CS2',
   },
   {
     pattern: /^\/upload\/?$/,
@@ -23,7 +23,7 @@ export const ROUTES = [
     modulePath: '/js/pages/upload.js',
     cssPath: '/css/pages/upload.css',
     titleKey: 'nav.upload',
-    fallbackTitle: 'Upload Demo — CS2 Coach',
+    fallbackTitle: 'Upload Demo — MatchMind CS2',
   },
   {
     pattern: /^\/matches\/([^/]+)\/?$/,
@@ -34,7 +34,7 @@ export const ROUTES = [
     modulePath: '/js/pages/matches.js',
     cssPath: '/css/pages/matches.css',
     titleKey: 'nav.matches',
-    fallbackTitle: 'Match Detail — CS2 Coach',
+    fallbackTitle: 'Match Detail — MatchMind CS2',
   },
   {
     pattern: /^\/matches\/?$/,
@@ -44,7 +44,7 @@ export const ROUTES = [
     modulePath: '/js/pages/matches.js',
     cssPath: '/css/pages/matches.css',
     titleKey: 'nav.matches',
-    fallbackTitle: 'Matches — CS2 Coach',
+    fallbackTitle: 'Matches — MatchMind CS2',
   },
   {
     pattern: /^\/maps\/?$/,
@@ -54,7 +54,7 @@ export const ROUTES = [
     modulePath: '/js/pages/maps.js',
     cssPath: '/css/pages/maps.css',
     titleKey: 'nav.maps',
-    fallbackTitle: 'Maps — CS2 Coach',
+    fallbackTitle: 'Maps — MatchMind CS2',
   },
   {
     pattern: /^\/coach\/?$/,
@@ -64,7 +64,7 @@ export const ROUTES = [
     modulePath: '/js/pages/coach.js',
     cssPath: '/css/pages/coach.css',
     titleKey: 'nav.coach',
-    fallbackTitle: 'AI Coach — CS2 Coach',
+    fallbackTitle: 'AI Coach — MatchMind CS2',
   },
   {
     pattern: /^\/settings\/?$/,
@@ -74,7 +74,7 @@ export const ROUTES = [
     modulePath: '/js/pages/settings.js',
     cssPath: '/css/pages/settings.css',
     titleKey: 'nav.settings',
-    fallbackTitle: 'Settings — CS2 Coach',
+    fallbackTitle: 'Settings — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/matches\/?$/,
@@ -84,7 +84,7 @@ export const ROUTES = [
     group: 'lobby',
     modulePath: '/js/lobby/matches.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Matches — CS2 Coach',
+    fallbackTitle: '5v5 Matches — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/series\/?$/,
@@ -94,7 +94,7 @@ export const ROUTES = [
     group: 'lobby',
     modulePath: '/js/lobby/series.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Series — CS2 Coach',
+    fallbackTitle: '5v5 Series — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/draft\/?$/,
@@ -104,7 +104,7 @@ export const ROUTES = [
     group: 'lobby',
     modulePath: '/js/lobby/draft.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Draft — CS2 Coach',
+    fallbackTitle: '5v5 Draft — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/balancer\/?$/,
@@ -114,7 +114,7 @@ export const ROUTES = [
     group: 'lobby',
     modulePath: '/js/lobby/balancer.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Balancer — CS2 Coach',
+    fallbackTitle: '5v5 Balancer — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/players\/([^/]+)\/?$/,
@@ -125,7 +125,7 @@ export const ROUTES = [
     paramNames: ['playerId'],
     modulePath: '/js/lobby/players.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Player Profile — CS2 Coach',
+    fallbackTitle: '5v5 Player Profile — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/players\/?$/,
@@ -135,7 +135,7 @@ export const ROUTES = [
     group: 'lobby',
     modulePath: '/js/lobby/players.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Players — CS2 Coach',
+    fallbackTitle: '5v5 Players — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/medals\/?$/,
@@ -145,7 +145,7 @@ export const ROUTES = [
     group: 'lobby',
     modulePath: '/js/lobby/medals.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Medals — CS2 Coach',
+    fallbackTitle: '5v5 Medals — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/teams\/?$/,
@@ -155,7 +155,7 @@ export const ROUTES = [
     group: 'lobby',
     modulePath: '/js/lobby/teams.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Teams — CS2 Coach',
+    fallbackTitle: '5v5 Teams — MatchMind CS2',
   },
   {
     pattern: /^\/lobby\/?$/,
@@ -165,7 +165,7 @@ export const ROUTES = [
     group: 'lobby',
     modulePath: '/js/lobby/matches.js',
     cssPath: '/css/pages/lobby.css',
-    fallbackTitle: '5v5 Showcase — CS2 Coach',
+    fallbackTitle: '5v5 Showcase — MatchMind CS2',
   },
 ];
 
@@ -270,7 +270,7 @@ export function createRouter({
     const localized = match.route.titleKey ? t(match.route.titleKey, {}, '') : '';
     document.title =
       localized && localized !== match.route.titleKey
-        ? `${localized} — CS2 Coach`
+        ? `${localized} — MatchMind CS2`
         : match.route.fallbackTitle;
   }
 

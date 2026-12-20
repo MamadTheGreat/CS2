@@ -1,4 +1,4 @@
-/* CS2 Coach Unified 4-Tab Settings Page (v2.0)
+/* MatchMind CS2 Unified 4-Tab Settings Page (v2.0)
  * Tabs: Profile (SteamID64 / Rank / Role / Maps / Language / Password),
  *       Google Drive (CS2 Data RAM-only token, Sync, Legacy Migration, Member-only Summary Toggle),
  *       Quota & BYOK (3-bucket UTC Quota Card + Encrypted Gemini Key AIza••••1234 + Test/Delete/3-Step Guide),
@@ -620,7 +620,7 @@ function renderLobbyTabHtml(ctx) {
       <div class="settings-card__head">
         <div>
           <h2 class="settings-card__title">${esc(pickLabel('Optional Invite Code', 'کد دعوت اختیاری'))}</h2>
-          <p class="settings-card__desc">${esc(pickLabel('Most players use CS2 Coach purely as a private personal analytics workspace. If you received a one-time invite code (starting with CS2L-), enter it below.', 'بیشتر کاربران از CS2 Coach صرفاً به‌عنوان فضای تحلیل شخصی و خصوصی استفاده می‌کنند. تنها در صورت دریافت کد دعوت یک‌بارمصرف (با پیشوند CS2L-) آن را اینجا وارد کنید.'))}</p>
+          <p class="settings-card__desc">${esc(pickLabel('Most players use MatchMind CS2 purely as a private personal analytics workspace. If you received a one-time invite code (starting with CS2L-), enter it below.', 'بیشتر کاربران از MatchMind CS2 صرفاً به‌عنوان فضای تحلیل شخصی و خصوصی استفاده می‌کنند. تنها در صورت دریافت کد دعوت یک‌بارمصرف (با پیشوند CS2L-) آن را اینجا وارد کنید.'))}</p>
         </div>
       </div>
 

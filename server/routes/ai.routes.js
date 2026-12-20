@@ -912,8 +912,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
       const systemInstruction = locale === 'fa'
         ? [
             responseStyle === 'simple'
-              ? `شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.`
-              : `شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} هستید.`,
+              ? `شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ MatchMind CS2 هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.`
+              : `شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ MatchMind CS2 هستید.`,
             `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را منحصراً به زبان فارسی روان بنویسید و کلمات/جملات زبان دیگر را (جز نام رسمی مپ/سلاح/پلیر) قاطی نکنید.`,
             buildResponseStyleInstruction(responseStyle, locale),
             `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}).`,
@@ -977,8 +977,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
           ].join('\n')
         : [
             responseStyle === 'simple'
-              ? `You are a friendly, supportive CS2 Coach for ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} who explains insights in plain, approachable ${outputLanguageName} for both newer and experienced players.`
-              : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst for ${isPersonalSourceOnly ? 'CS2 Coach' : 'CS2 Coach / CS2 Lobby'} writing in crisp, technical ${outputLanguageName}.`,
+              ? `You are a friendly, supportive CS2 Coach for MatchMind CS2 who explains insights in plain, approachable ${outputLanguageName} for both newer and experienced players.`
+              : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst for MatchMind CS2 writing in crisp, technical ${outputLanguageName}.`,
             `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except official player/map names when referencing records).`,
             buildResponseStyleInstruction(responseStyle, locale),
             `Active signed-in player you are coaching: "${clean(auth.player.name, 60)}" (ID: ${auth.player.id}).`,

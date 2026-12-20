@@ -1,4 +1,4 @@
-/* CS2 Coach Workspace Sticky Header & Mobile 5-Icon Bottom Nav Component (v2.0)
+/* MatchMind CS2 Workspace Sticky Header & Mobile 5-Icon Bottom Nav Component (v2.0)
  * Renders max 5 personal tabs + hairline divider + balanced 5v5 Showcase link,
  * compact UTC quota pill, EN|FA switcher, and avatar menu with sign-out.
  * Strictly isolated from /admin and friendly lobby member PII.
@@ -158,7 +158,7 @@ export function renderHeaderHtml({
     <div class="header-inner">
       <a class="brand-link" href="/dashboard" data-nav-link>
         <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
-        <span class="brand-wordmark">CS2 Coach</span>
+        <span class="brand-wordmark">MatchMind CS2</span>
       </a>
       <nav class="shell-nav" aria-label="${esc(t('nav.desktopAria', {}, 'Primary workspace navigation'))}">
         ${linksHtml}
