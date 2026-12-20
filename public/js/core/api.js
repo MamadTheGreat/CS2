@@ -207,6 +207,7 @@ export function rpc(name, arg) {
     playerByokGet: ['GET', '/api/player/byok', null],
     playerSaveByok: ['POST', '/api/player/byok', arg],
     playerTestByok: ['POST', '/api/player/byok/test', arg || {}],
+    playerRestoreByok: ['POST', '/api/player/byok/restore', arg],
     playerDeleteByok: ['DELETE', '/api/player/byok', null],
     playerLogout: ['POST', '/api/player/logout', {}],
     playerChangePassword: ['POST', '/api/player/change-password', arg],

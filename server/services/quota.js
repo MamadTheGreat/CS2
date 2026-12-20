@@ -4,7 +4,13 @@ import path from 'node:path';
 import { normalizeServerLocale } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
 
-const QUOTA_STORE_PATH = String(process.env.QUOTA_STORE_PATH || '').trim() || '/tmp/cs2-coach-quotas.json';
+const LEGACY_QUOTA_STORE_PATH = '/tmp/cs2-coach-quotas.json';
+const DEFAULT_QUOTA_STORE_PATH = path.resolve(
+  typeof process?.cwd === 'function' ? process.cwd() : '/tmp',
+  '.data',
+  'cs2-coach-quotas.json'
+);
+const QUOTA_STORE_PATH = String(process.env.QUOTA_STORE_PATH || '').trim() || DEFAULT_QUOTA_STORE_PATH;
 const quotaMemoryMap = new Map();
 let quotaStoreLoaded = false;
 
@@ -46,8 +52,18 @@ export function ensureQuotaStoreLoaded() {
   if (quotaStoreLoaded) return;
   quotaStoreLoaded = true;
   try {
-    if (!fs.existsSync(QUOTA_STORE_PATH)) return;
-    const raw = fs.readFileSync(QUOTA_STORE_PATH, 'utf8');
+    let sourcePath = QUOTA_STORE_PATH;
+    let migratedFromLegacy = false;
+    if (
+      !fs.existsSync(sourcePath) &&
+      QUOTA_STORE_PATH === DEFAULT_QUOTA_STORE_PATH &&
+      fs.existsSync(LEGACY_QUOTA_STORE_PATH)
+    ) {
+      sourcePath = LEGACY_QUOTA_STORE_PATH;
+      migratedFromLegacy = true;
+    }
+    if (!fs.existsSync(sourcePath)) return;
+    const raw = fs.readFileSync(sourcePath, 'utf8');
     const parsed = raw ? JSON.parse(raw) : null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
     const today = getUtcDateKey();
@@ -56,8 +72,11 @@ export function ensureQuotaStoreLoaded() {
       if (String(v.dateUtc || '') !== today) continue;
       quotaMemoryMap.set(k, normalizeUserQuotaRecord(v, today));
     }
+    if (migratedFromLegacy && quotaMemoryMap.size > 0) {
+      persistQuotaStoreSafe();
+    }
   } catch {
-    // Keep memory store functional if temp file is missing or unreadable
+    // Keep memory store functional if store file is missing or unreadable
   }
 }
 

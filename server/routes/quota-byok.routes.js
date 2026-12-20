@@ -1,7 +1,7 @@
 /* CS2 Coach Quota & Encrypted BYOK API Routes (/server/routes/quota-byok.routes.js) */
 import { normalizeServerLocale, resolveRequestLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
-import { checkAiRateLimit } from '../middleware/rate-limit.js';
+import { checkAiRateLimit, checkPublicRouteRateLimit } from '../middleware/rate-limit.js';
 import {
   resolveUserQuotaKey,
   getUserQuotaSnapshot,
@@ -15,6 +15,8 @@ import {
   resolveUserByokForKey,
   saveUserByokSecret,
   removeUserByokSecret,
+  exportEncryptedByokVaultRecord,
+  restoreEncryptedByokVaultRecord,
   attachByokRecoveryMeta,
 } from '../services/byok.js';
 import { verifyGeminiApiKeyLive } from '../services/gemini.js';
@@ -38,7 +40,8 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
       const qUid = resolveUserQuotaKey(auth);
       const byok = getUserByokMeta(qUid);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
-      res.json({ ok: true, byok, quota });
+      const byokVault = byok.enabled ? exportEncryptedByokVaultRecord(qUid) : null;
+      res.json({ ok: true, byok, quota, byokVault });
     } catch (err) {
       next(err);
     }
@@ -86,6 +89,7 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
       }
       const byok = getUserByokMeta(qUid);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
+      const byokVault = testingSaved && byok.enabled ? exportEncryptedByokVaultRecord(qUid) : null;
       res.json({
         ok: true,
         testedMaskedKey: maskGeminiApiKey(keyToTest),
@@ -94,6 +98,7 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
         model: check.model,
         byok,
         quota,
+        ...(byokVault ? { byokVault } : {}),
       });
     } catch (err) {
       next(err);
@@ -116,10 +121,39 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
         lastTestedAt: check.verifiedAt,
       });
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: true });
+      const byokVault = exportEncryptedByokVaultRecord(qUid);
       res.json({
         ok: true,
         verifiedAt: check.verifiedAt,
         byok,
+        quota,
+        byokVault,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/player/byok/restore', async (req, res, next) => {
+    try {
+      const locale = resolveRequestLocale(req);
+      const auth = await requirePlayerAuth(req);
+      if (auth.mustChangePassword) {
+        throw createError(tServer(locale, 'mustChangePassword'), 403);
+      }
+      const qUid = resolveUserQuotaKey(auth);
+      checkPublicRouteRateLimit(req, {
+        bucket: 'byok_restore',
+        maxCount: 30,
+        windowMs: 60_000,
+        userKey: qUid,
+      });
+      const out = restoreEncryptedByokVaultRecord(qUid, req.body?.vault);
+      const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: out.meta.enabled });
+      res.json({
+        ok: true,
+        restored: Boolean(out.restored),
+        byok: out.meta,
         quota,
       });
     } catch (err) {

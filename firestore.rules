@@ -79,6 +79,7 @@ service cloud.firestore {
           'preferredLocale',
           'onboardingCompleted',
           'driveFolderLinked',
+          'driveRootFolderId',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -126,6 +127,11 @@ service cloud.firestore {
         data.preferredLocale in ['fa', 'en'] &&
         data.onboardingCompleted is bool &&
         data.driveFolderLinked is bool &&
+        (!('driveRootFolderId' in data) || (
+          data.driveRootFolderId is string &&
+          data.driveRootFolderId.size() <= 128 &&
+          data.driveRootFolderId.matches('^[a-zA-Z0-9_-]*$')
+        )) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -271,6 +277,34 @@ service cloud.firestore {
         data.grantedAt is timestamp;
     }
 
+    function isValidEncryptedByokVault(data, uid) {
+      return data is map &&
+        data.keys().hasAll(['ownerUid', 'v', 'iv', 'tag', 'ct', 'maskedKey', 'lastTestOk', 'lastTestedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerUid', 'v', 'iv', 'tag', 'ct', 'maskedKey', 'lastTestOk', 'lastTestedAt', 'updatedAt']) &&
+        data.ownerUid == uid &&
+        isValidUserUid(data.ownerUid) &&
+        data.v is int &&
+        data.v == 1 &&
+        data.iv is string &&
+        data.iv.size() >= 12 &&
+        data.iv.size() <= 32 &&
+        data.iv.matches('^[A-Za-z0-9+/=]+$') &&
+        data.tag is string &&
+        data.tag.size() >= 16 &&
+        data.tag.size() <= 40 &&
+        data.tag.matches('^[A-Za-z0-9+/=]+$') &&
+        data.ct is string &&
+        data.ct.size() >= 16 &&
+        data.ct.size() <= 512 &&
+        data.ct.matches('^[A-Za-z0-9+/=]+$') &&
+        data.maskedKey is string &&
+        data.maskedKey.size() <= 24 &&
+        data.lastTestOk is bool &&
+        data.lastTestedAt is string &&
+        data.lastTestedAt.size() <= 40 &&
+        data.updatedAt is timestamp;
+    }
+
     // Explicit Admin RBAC registry
     match /admins/{uid} {
       allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());
@@ -313,6 +347,7 @@ service cloud.firestore {
               'preferredLocale',
               'onboardingCompleted',
               'driveFolderLinked',
+              'driveRootFolderId',
               'updatedAt'
             ])
           )
@@ -428,6 +463,20 @@ service cloud.firestore {
           );
 
         allow delete: if isValidId(matchId) && isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
+      }
+
+      // Server-encrypted AES-256-GCM BYOK envelope persisted across server restarts (owner-only, zero plaintext)
+      match /vault/gemini {
+        allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+
+        allow create, update: if isValidUserUid(uid) &&
+          isVerifiedOwner(uid) &&
+          isValidEncryptedByokVault(incoming(), uid) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid));
+
+        allow delete: if isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
       }
     }
   }

@@ -236,13 +236,86 @@ export function createRouter({
     return typeof document !== 'undefined' ? document.getElementById('app-main') : null;
   }
 
-  function swapPageCss(cssPath) {
-    if (typeof document === 'undefined') return;
-    const link = document.getElementById('app-page-css');
-    if (!link) return;
-    const nextHref = String(cssPath || '');
-    if (link.getAttribute('href') === nextHref) return;
-    link.setAttribute('href', nextHref);
+  const cssLoadPromises = new Map();
+
+  function ensurePageCss(cssPath) {
+    if (typeof document === 'undefined') return Promise.resolve();
+    const nextHref = String(cssPath || '').trim();
+    if (!nextHref) return Promise.resolve();
+
+    const existingPromise = cssLoadPromises.get(nextHref);
+    if (existingPromise) return existingPromise;
+
+    const head = document.head || document.getElementsByTagName('head')[0];
+    if (!head) return Promise.resolve();
+
+    // Reuse any already-injected stylesheet link (including #app-page-css).
+    const already = head.querySelector(`link[rel="stylesheet"][data-route-css="${nextHref}"], link#app-page-css[href="${nextHref}"]`);
+    if (already && already.sheet) {
+      const done = Promise.resolve();
+      cssLoadPromises.set(nextHref, done);
+      return done;
+    }
+
+    const link = already || document.createElement('link');
+    if (!already) {
+      link.rel = 'stylesheet';
+      link.href = nextHref;
+      link.setAttribute('data-route-css', nextHref);
+    }
+
+    const p = new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, 1200);
+      link.addEventListener('load', finish, { once: true });
+      link.addEventListener('error', finish, { once: true });
+      if (!already) head.appendChild(link);
+      if (link.sheet) finish();
+    });
+
+    cssLoadPromises.set(nextHref, p);
+    return p;
+  }
+
+  function prefetchRoute(rawHref) {
+    const matched = resolveRoute(rawHref);
+    if (!matched) return;
+    if (matched.route.cssPath) void ensurePageCss(matched.route.cssPath);
+    if (matched.route.modulePath && !loadedModules.has(matched.route.modulePath)) {
+      importer(matched.route.modulePath)
+        .then((mod) => {
+          if (mod) loadedModules.set(matched.route.modulePath, mod);
+        })
+        .catch(() => {});
+    }
+  }
+
+  function idlePreloadCoreCss() {
+    if (typeof window === 'undefined') return;
+    const coreCss = [
+      '/css/pages/dashboard.css',
+      '/css/pages/matches.css',
+      '/css/pages/maps.css',
+      '/css/pages/coach.css',
+      '/css/pages/upload.css',
+      '/css/pages/settings.css',
+    ];
+    const run = () => {
+      for (const href of coreCss) {
+        void ensurePageCss(href);
+      }
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 1500 });
+    } else {
+      setTimeout(run, 800);
+    }
   }
 
   function syncNavActiveState(match) {
@@ -336,19 +409,18 @@ export function createRouter({
 
     syncNavActiveState(resolved);
     syncTitle(resolved);
-    swapPageCss(resolved.route.cssPath);
-
-    if (currentView && typeof currentView.unmount === 'function') {
-      try {
-        currentView.unmount();
-      } catch {}
-      currentView = null;
-    }
 
     if (target) {
-      const preset = resolved.route.name === 'dashboard' ? 'dashboard' : resolved.route.paramNames ? 'detail' : 'cards';
-      target.innerHTML = renderSkeleton(preset, 3);
+      target.classList.add('is-route-loading');
     }
+
+    const cssReady = ensurePageCss(resolved.route.cssPath);
+    const modPromise = loadedModules.has(resolved.route.modulePath)
+      ? Promise.resolve(loadedModules.get(resolved.route.modulePath))
+      : importer(resolved.route.modulePath).then((loaded) => {
+          loadedModules.set(resolved.route.modulePath, loaded);
+          return loaded;
+        });
 
     const ctx = {
       ...resolved,
@@ -360,31 +432,47 @@ export function createRouter({
     void tryInitHeaderComponent(ctx);
     void tryInitChatWidget(ctx);
 
-    let mod = loadedModules.get(resolved.route.modulePath);
-    if (!mod) {
-      try {
-        mod = await importer(resolved.route.modulePath);
-        loadedModules.set(resolved.route.modulePath, mod);
-      } catch (err) {
-        if (seq !== navSeq) return resolved;
-        if (target) {
-          const isFa = getLocale() === 'fa';
-          target.innerHTML = renderEmptyState({
-            title: resolved.route.fallbackTitle,
-            description: isFa
-              ? `مسیر ${resolved.pathname} آمادهٔ بارگذاری است؛ ماژول صفحه هنوز بارگذاری نشد.`
-              : `Workspace route ${resolved.pathname} is active (${err?.message || 'module unavailable'}).`,
-            ctaLabel: isFa ? 'تلاش مجدد' : 'Retry',
-            ctaAction: 'router-retry',
-          });
-        }
-        currentMatch = resolved;
-        emitRoute(resolved);
-        return resolved;
-      }
+    let mod = null;
+    let loadErr = null;
+    try {
+      const [, loadedMod] = await Promise.all([cssReady, modPromise]);
+      mod = loadedMod;
+    } catch (err) {
+      loadErr = err;
+      await cssReady;
     }
 
     if (seq !== navSeq) return resolved;
+
+    if (currentView && typeof currentView.unmount === 'function') {
+      try {
+        currentView.unmount();
+      } catch {}
+      currentView = null;
+    }
+
+    if (loadErr || !mod) {
+      if (target) {
+        const isFa = getLocale() === 'fa';
+        target.innerHTML = renderEmptyState({
+          title: resolved.route.fallbackTitle,
+          description: isFa
+            ? `مسیر ${resolved.pathname} آمادهٔ بارگذاری است؛ ماژول صفحه هنوز بارگذاری نشد.`
+            : `Workspace route ${resolved.pathname} is active (${loadErr?.message || 'module unavailable'}).`,
+          ctaLabel: isFa ? 'تلاش مجدد' : 'Retry',
+          ctaAction: 'router-retry',
+        });
+        target.classList.remove('is-route-loading');
+      }
+      currentMatch = resolved;
+      emitRoute(resolved);
+      return resolved;
+    }
+
+    if (target) {
+      const preset = resolved.route.name === 'dashboard' ? 'dashboard' : resolved.route.paramNames ? 'detail' : 'cards';
+      target.innerHTML = renderSkeleton(preset, 3);
+    }
 
     const mountFn =
       typeof mod?.mount === 'function'
@@ -427,6 +515,10 @@ export function createRouter({
           });
         }
       }
+    }
+
+    if (target && seq === navSeq) {
+      target.classList.remove('is-route-loading');
     }
 
     currentMatch = resolved;
@@ -479,17 +571,31 @@ export function createRouter({
       void navigate(next, { replace: false, push: false });
     };
 
+    const onPrefetch = (ev) => {
+      const anchor = ev.target?.closest?.('a[href]');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href') || '';
+      if (!href || href.startsWith('#') || /^[a-z]+:/i.test(href)) return;
+      prefetchRoute(href);
+    };
+
     document.addEventListener('click', onClick);
+    document.addEventListener('pointerenter', onPrefetch, true);
+    document.addEventListener('focusin', onPrefetch);
     window.addEventListener('popstate', onPopState);
+    idlePreloadCoreCss();
 
     return () => {
       document.removeEventListener('click', onClick);
+      document.removeEventListener('pointerenter', onPrefetch, true);
+      document.removeEventListener('focusin', onPrefetch);
       window.removeEventListener('popstate', onPopState);
     };
   }
 
   const api = {
     navigate,
+    prefetchRoute,
     resolveRoute,
     bindEvents,
     getState: (k) => (k ? sessionState.get(k) : sessionState),

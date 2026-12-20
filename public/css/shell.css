@@ -536,6 +536,20 @@ html[dir='rtl'] {
   padding-block: var(--sp-6) var(--sp-12);
   padding-inline: var(--gutter-app);
   min-height: calc(100vh - var(--header-app-h));
+  transition: filter 140ms var(--ease-out), opacity 140ms var(--ease-out);
+}
+
+.app-main.is-route-loading {
+  filter: blur(6px);
+  opacity: 0.55;
+  pointer-events: none;
+  user-select: none;
+}
+
+html.is-modal-open,
+body.is-modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 /* --- Mobile Fixed 5-Icon Bottom Navigation Bar (Workspace) --- */
@@ -601,9 +615,10 @@ html[dir='rtl'] {
   place-items: center;
   padding: var(--sp-4);
   background-color: var(--bg-overlay);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-base) var(--ease-out);
@@ -681,6 +696,7 @@ html[dir='rtl'] {
 .modal__body {
   padding: var(--sp-5);
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
@@ -1254,6 +1270,16 @@ html[dir='rtl'] {
   transform: translateY(-2px);
 }
 
+.chat-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-drawer) - 1);
+  background: rgba(5, 8, 12, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
 .chat-panel {
   position: fixed;
   inset-block-end: calc(var(--sp-5) + 64px);
@@ -1337,6 +1363,7 @@ html[dir='rtl'] {
 .chat-panel__body {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--sp-4);
   display: flex;
   flex-direction: column;

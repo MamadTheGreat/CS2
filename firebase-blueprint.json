@@ -91,6 +91,12 @@
           "type": "boolean",
           "description": "Whether user linked personal Google Drive CS2 Data storage."
         },
+        "driveRootFolderId": {
+          "type": "string",
+          "description": "Optional canonical Google Drive folder ID for CS2 Data root folder or empty string.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]*$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -332,6 +338,57 @@
           "format": "date-time"
         }
       }
+    },
+    "EncryptedByokVault": {
+      "title": "EncryptedByokVault",
+      "description": "Server-encrypted AES-256-GCM personal Gemini API key envelope bound to owner UID via AAD (zero plaintext stored).",
+      "type": "object",
+      "required": ["ownerUid", "v", "iv", "tag", "ct", "maskedKey", "lastTestOk", "lastTestedAt", "updatedAt"],
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_:-]+$"
+        },
+        "v": {
+          "type": "integer",
+          "description": "Envelope format version (1)."
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "ct": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "maskedKey": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "lastTestOk": {
+          "type": "boolean"
+        },
+        "lastTestedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
     }
   },
   "firestore": {
@@ -354,6 +411,10 @@
     "/users/{uid}/matches/{matchId}": {
       "schema": { "$ref": "#/entities/PersonalMatchSummary" },
       "description": "Per-user lightweight personal match KPI summaries synced alongside Google Drive CS2 Data."
+    },
+    "/users/{uid}/vault/gemini": {
+      "schema": { "$ref": "#/entities/EncryptedByokVault" },
+      "description": "Server-encrypted AES-256-GCM Gemini BYOK envelope persisted across server restarts and updates."
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminRoleDoc" },

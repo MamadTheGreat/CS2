@@ -91,6 +91,7 @@ const state = {
   profile: null,
   membership: null,
   quota: null,
+  byokVault: null,
   activeGoal: null,
   matchSummaries: [],
   matchSummaryFingerprints: new Map(),
@@ -157,6 +158,7 @@ export function getState() {
     profile: state.profile,
     membership: state.membership,
     quota: state.quota,
+    byokVault: state.byokVault,
     activeGoal: state.activeGoal,
     matchSummaries: state.matchSummaries,
     lastError: state.lastError,
@@ -187,10 +189,10 @@ export function handleFirestoreError(error, operationType, path) {
 
 function getActiveLocale() {
   try {
-    const loc = window.CS2I18n?.getLocale?.() || 'fa';
-    return BLUEPRINT_LIMITS.allowedLocales.includes(loc) ? loc : 'fa';
+    const loc = window.CS2I18n?.getLocale?.() || document.documentElement?.lang || 'en';
+    return BLUEPRINT_LIMITS.allowedLocales.includes(loc) ? loc : 'en';
   } catch {
-    return 'fa';
+    return 'en';
   }
 }
 
@@ -249,7 +251,13 @@ export function sanitizePublicUserProfileInput(user, existingProfile = null, ove
     .slice(0, BLUEPRINT_LIMITS.preferredMapsMax);
 
   const rawLocale = String(overrides.preferredLocale ?? existingProfile?.preferredLocale ?? getActiveLocale()).trim();
-  const preferredLocale = BLUEPRINT_LIMITS.allowedLocales.includes(rawLocale) ? rawLocale : 'fa';
+  const preferredLocale = BLUEPRINT_LIMITS.allowedLocales.includes(rawLocale) ? rawLocale : 'en';
+
+  const rawDriveRootId = String(overrides.driveRootFolderId ?? existingProfile?.driveRootFolderId ?? '').trim();
+  const driveRootFolderId =
+    rawDriveRootId.length <= BLUEPRINT_LIMITS.driveFileIdMax && BLUEPRINT_LIMITS.driveFileIdPattern.test(rawDriveRootId)
+      ? rawDriveRootId
+      : '';
 
   return {
     uid,
@@ -265,6 +273,7 @@ export function sanitizePublicUserProfileInput(user, existingProfile = null, ove
     preferredLocale,
     onboardingCompleted: Boolean(overrides.onboardingCompleted ?? existingProfile?.onboardingCompleted ?? false),
     driveFolderLinked: Boolean(overrides.driveFolderLinked ?? existingProfile?.driveFolderLinked ?? false),
+    driveRootFolderId,
   };
 }
 
@@ -757,12 +766,14 @@ export async function testConnection() {
 
 export async function loadUserSystemState(uid) {
   if (!state.db || !state.authReady || !state.auth?.currentUser || state.auth.currentUser.uid !== uid) {
-    return { membership: null, quota: null };
+    return { membership: null, quota: null, byokVault: null };
   }
   const membershipPath = `users/${uid}/system/membership`;
   const quotaPath = `users/${uid}/system/quota`;
+  const vaultPath = `users/${uid}/vault/gemini`;
   let membership = null;
   let quota = null;
+  let byokVault = null;
   try {
     const snap = await getDoc(doc(state.db, 'users', uid, 'system', 'membership'));
     membership = snap.exists() ? snap.data() : { isLobbyMember: false, linkedLobbyPlayerId: '' };
@@ -779,9 +790,66 @@ export async function loadUserSystemState(uid) {
       handleFirestoreError(err, OperationType.GET, quotaPath);
     }
   }
+  try {
+    const snap = await getDoc(doc(state.db, 'users', uid, 'vault', 'gemini'));
+    byokVault = snap.exists() ? snap.data() : null;
+  } catch (err) {
+    if (String(err?.code || '').includes('permission-denied')) {
+      handleFirestoreError(err, OperationType.GET, vaultPath);
+    }
+  }
   state.membership = membership;
   state.quota = quota;
-  return { membership, quota };
+  state.byokVault = byokVault;
+  return { membership, quota, byokVault };
+}
+
+export async function saveByokVault(vault) {
+  const user = requireVerifiedFirebaseUser();
+  if (!user) throw new Error('Verified authenticated Firebase user is required');
+  if (!vault || !vault.iv || !vault.tag || !vault.ct) {
+    throw new Error('Encrypted BYOK vault payload is incomplete');
+  }
+  const uid = user.uid;
+  await ensureUserProfile(user);
+  const docPath = `users/${uid}/vault/gemini`;
+  const ref = doc(state.db, 'users', uid, 'vault', 'gemini');
+  const payload = {
+    ownerUid: uid,
+    v: 1,
+    iv: String(vault.iv || '').trim(),
+    tag: String(vault.tag || '').trim(),
+    ct: String(vault.ct || '').trim(),
+    maskedKey: String(vault.maskedKey || '').trim().slice(0, 24),
+    lastTestOk: Boolean(vault.lastTestOk),
+    lastTestedAt: String(vault.lastTestedAt || '').trim().slice(0, 40),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(ref, payload);
+    state.byokVault = { ...payload, updatedAt: new Date().toISOString() };
+    notifyListeners();
+    return state.byokVault;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, docPath);
+  }
+}
+
+export async function deleteByokVault() {
+  const user = requireVerifiedFirebaseUser();
+  if (!user) return false;
+  const uid = user.uid;
+  const docPath = `users/${uid}/vault/gemini`;
+  try {
+    await deleteDoc(doc(state.db, 'users', uid, 'vault', 'gemini'));
+  } catch (error) {
+    if (!String(error?.code || '').includes('not-found')) {
+      handleFirestoreError(error, OperationType.DELETE, docPath);
+    }
+  }
+  state.byokVault = null;
+  notifyListeners();
+  return true;
 }
 
 export async function ensureUserProfile(user = state.auth?.currentUser, overrides = {}) {
@@ -854,6 +922,7 @@ export async function updateUserProfile(patch = {}) {
     preferredLocale: sanitized.preferredLocale,
     onboardingCompleted: sanitized.onboardingCompleted,
     driveFolderLinked: sanitized.driveFolderLinked,
+    driveRootFolderId: sanitized.driveRootFolderId,
     updatedAt: serverTimestamp(),
   };
   try {
@@ -929,6 +998,7 @@ export async function init() {
             state.profile = null;
             state.membership = null;
             state.quota = null;
+            state.byokVault = null;
             state.activeGoal = null;
             state.matchSummaries = [];
             state.matchSummaryFingerprints.clear();
@@ -1062,6 +1132,7 @@ export async function signOut() {
   state.profile = null;
   state.membership = null;
   state.quota = null;
+  state.byokVault = null;
   state.activeGoal = null;
   state.matchSummaries = [];
   state.matchSummaryFingerprints.clear();
@@ -1102,6 +1173,8 @@ const api = {
   ensureUserProfile,
   updateUserProfile,
   loadUserSystemState,
+  saveByokVault,
+  deleteByokVault,
   loadActiveUserGoal,
   saveUserGoal,
   updateUserGoalEvaluation,

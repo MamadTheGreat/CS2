@@ -34,6 +34,12 @@ def decompress_bz2_with_progress(src_path: Path, dst_dem_path: Path) -> None:
         if not native_bin.exists():
             continue
         try:
+            import os
+            if not os.access(native_bin, os.X_OK):
+                os.chmod(native_bin, 0o755)
+        except Exception:
+            pass
+        try:
             proc = subprocess.Popen(
                 [str(native_bin), str(src_path), str(dst_dem_path)],
                 stdout=subprocess.PIPE,

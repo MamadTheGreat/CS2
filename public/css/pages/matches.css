@@ -521,6 +521,46 @@
   box-shadow: 0 0 0 2px var(--accent-primary);
 }
 
+button.match-rnd-cell.is-tp {
+  cursor: pointer;
+  padding: 0;
+  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
+}
+
+button.match-rnd-cell.is-tp:hover,
+button.match-rnd-cell.is-tp:focus-visible {
+  transform: translateY(-1px) scale(1.06);
+  box-shadow: 0 0 0 2.5px var(--accent-primary), 0 4px 12px rgba(200, 243, 107, 0.25);
+  filter: brightness(1.12);
+  outline: none;
+}
+
+.match-tp-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.match-tp-modal-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+}
+
+.match-tp-modal-reasons ul {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--ink-primary);
+  font-size: var(--fs-sm);
+}
+
 .match-row--focus td {
   background-color: rgba(200, 243, 107, 0.06);
 }

@@ -4778,7 +4778,7 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
   const serverRoutesCombined411 = `${serverJs411}\n${demoRoutesSrc411}\n${aiRoutesSrc411}`;
   const serverWithQuota411 = `${serverRoutesCombined411}\n${quotaModSrc411}`;
   const consumeCalls = (serverRoutesCombined411.match(/checkAndConsumeUserQuota\(/g) || []).length;
-  const refundCalls = (`${serverRoutesCombined411}\n${demoPipelineSrc411}`.match(/refundUserQuota\(/g) || []).length;
+  const refundCalls = (`${serverRoutesCombined411}\n${demoPipelineSrc411}`.match(/(?:refundUserQuota|refundDemoJobQuotaOnce)\(/g) || []).length;
   assert(
     quotaRouteSlice.includes('requirePlayerAuth(req)') &&
     quotaRouteSlice.includes('getUserQuotaSnapshot(') &&

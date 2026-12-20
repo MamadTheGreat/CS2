@@ -21,7 +21,7 @@ import {
   uploadDemoJobFilesToPersonalDrive,
 } from '../core/drive.js';
 import { getState, setActiveGoal, setQuota } from '../core/state.js';
-import { esc, fmtDigits, fmtNum, fmtPct, getLocale, t, toast } from '../core/ui.js';
+import { esc, fmtDigits, fmtNum, fmtPct, getLocale, showConfirmModal, t, toast } from '../core/ui.js';
 import { mountQuotaBar } from '../components/quota-bar.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
 
@@ -48,6 +48,25 @@ export function isQuotaExceededError(err) {
   return Number(err?.httpStatus) === 429 && String(err?.code || '') === 'DAILY_QUOTA_EXCEEDED';
 }
 
+export function getPreviewPlayerDisplayName(p, idx = 0) {
+  const candidates = [
+    p?.displayName,
+    p?.name,
+    p?.playerName,
+    ...(Array.isArray(p?.namesSeen) ? p.namesSeen : []),
+  ];
+  for (const c of candidates) {
+    const clean = String(c || '').trim();
+    if (!clean) continue;
+    // Skip raw SteamID64 values if a real human name exists later in candidates
+    if (/^7656119[0-9]{10}$/.test(clean)) continue;
+    return clean;
+  }
+  const fallbackName = String(p?.displayName || p?.name || p?.playerName || '').trim();
+  if (fallbackName && !/^7656119[0-9]{10}$/.test(fallbackName)) return fallbackName;
+  return `Player ${idx + 1}`;
+}
+
 export function matchPreviewPlayer(players = [], { steamId64 = '', displayName = '' } = {}) {
   const list = Array.isArray(players) ? players : [];
   if (!list.length) return { index: -1, confidence: 'none', reason: '' };
@@ -55,7 +74,7 @@ export function matchPreviewPlayer(players = [], { steamId64 = '', displayName =
   const cleanSid = String(steamId64 || '').replace(/^steam:/, '').trim();
   if (cleanSid && /^7656119[0-9]{10}$/.test(cleanSid)) {
     const idx = list.findIndex(
-      (p) => String(p?.steamId || p?.steamid || p?.player_id || '').replace(/^steam:/, '').trim() === cleanSid
+      (p) => String(p?.steamid || p?.steamId || p?.playerId || p?.player_id || '').replace(/^steam:/, '').trim() === cleanSid
     );
     if (idx >= 0) return { index: idx, confidence: 'high', reason: 'steamid64' };
   }
@@ -63,7 +82,15 @@ export function matchPreviewPlayer(players = [], { steamId64 = '', displayName =
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
   const needle = norm(displayName);
   if (needle && needle.length >= 2) {
-    const exact = list.findIndex((p) => norm(p?.name || p?.playerName) === needle);
+    const exact = list.findIndex((p) => {
+      const names = [
+        p?.displayName,
+        p?.name,
+        p?.playerName,
+        ...(Array.isArray(p?.namesSeen) ? p.namesSeen : []),
+      ];
+      return names.some((n) => norm(n) === needle);
+    });
     if (exact >= 0) return { index: exact, confidence: 'medium', reason: 'name' };
   }
 
@@ -74,9 +101,10 @@ export function buildMatchPayloadFromPreview(preview, selectedPlayer, { steamId6
   const pv = preview && typeof preview === 'object' ? preview : {};
   const sp = selectedPlayer && typeof selectedPlayer === 'object' ? selectedPlayer : {};
   const teams = Array.isArray(pv.teams) ? pv.teams : [];
-  const t1Score = Number(pv.team1Score ?? pv.score1 ?? teams[0]?.score ?? 0) || 0;
-  const t2Score = Number(pv.team2Score ?? pv.score2 ?? teams[1]?.score ?? 0) || 0;
-  const myTeamSide = Number(sp.teamSide ?? sp.teamNum ?? 1) === 2 ? 2 : 1;
+  const t1Score = Number(pv.group1Score ?? pv.team1Score ?? pv.score1 ?? teams[0]?.score ?? 0) || 0;
+  const t2Score = Number(pv.group2Score ?? pv.team2Score ?? pv.score2 ?? teams[1]?.score ?? 0) || 0;
+  const rawTeamGroup = Number(sp.group ?? sp.teamSide ?? sp.teamNum ?? 1);
+  const myTeamSide = rawTeamGroup === 2 ? 2 : 1;
   const myScore = myTeamSide === 2 ? t2Score : t1Score;
   const oppScore = myTeamSide === 2 ? t1Score : t2Score;
   const result = myScore > oppScore ? 'W' : myScore < oppScore ? 'L' : 'T';
@@ -92,8 +120,8 @@ export function buildMatchPayloadFromPreview(preview, selectedPlayer, { steamId6
     result,
     myTeamSide,
     source: 'demo',
-    steamPlayerName: String(sp.name || sp.playerName || '').slice(0, 64),
-    steamId: String(sp.steamId || sp.steamid || steamId64 || '').replace(/^steam:/, '').slice(0, 40),
+    steamPlayerName: getPreviewPlayerDisplayName(sp, 0).slice(0, 64),
+    steamId: String(sp.steamid || sp.steamId || sp.playerId || sp.player_id || steamId64 || '').replace(/^steam:/, '').slice(0, 40),
     stats: {
       kills: Math.max(0, Math.round(Number(sp.kills) || 0)),
       deaths: Math.max(0, Math.round(Number(sp.deaths) || 0)),
@@ -291,7 +319,10 @@ export function renderUploadHtml(vm = {}) {
     ? `<section class="upload-progress" aria-live="polite">
         <div class="upload-progress__head">
           <strong class="text-sm">${esc(vm.progressDetail || (isFa ? 'در حال پردازش...' : 'Processing...'))}</strong>
-          <span class="num text-xs text-muted dir-ltr">${esc(fmtPct(vm.progressPct || 0, 0))}</span>
+          <div class="cluster" style="gap:8px;align-items:center">
+            <span class="num text-xs text-muted dir-ltr">${esc(fmtPct(vm.progressPct || 0, 0))}</span>
+            ${vm.busy && !vm.completed ? `<button type="button" class="btn btn--ghost btn--sm" data-up-action="cancel-job">${esc(isFa ? 'لغو پردازش' : 'Cancel Processing')}</button>` : ''}
+          </div>
         </div>
         <div class="upload-progress__track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(vm.progressPct || 0)}">
           <div class="upload-progress__fill${progressFillMod}" style="width:${Math.max(2, Math.min(100, Math.round(vm.progressPct || 0)))}%"></div>
@@ -324,9 +355,11 @@ export function renderUploadHtml(vm = {}) {
               .map((p, idx) => {
                 const selected = idx === vm.selectedPlayerIdx;
                 const kda = `${fmtDigits(p.kills ?? 0)}/${fmtDigits(p.deaths ?? 0)}/${fmtDigits(p.assists ?? 0)}`;
+                const teamLabel = Number(p.group ?? p.teamSide ?? 1) === 2 ? (isFa ? 'تیم ۲' : 'T2') : (isFa ? 'تیم ۱' : 'T1');
+                const inGameName = getPreviewPlayerDisplayName(p, idx);
                 return `<button type="button" class="upload-player-btn${selected ? ' is-selected' : ''}" data-up-player-idx="${idx}" aria-pressed="${selected ? 'true' : 'false'}">
-                  <span class="upload-player-btn__name dir-ltr">${esc(p.name || p.playerName || `Player ${idx + 1}`)}</span>
-                  <span class="upload-player-btn__kda dir-ltr">${esc(kda)}</span>
+                  <span class="upload-player-btn__name dir-ltr">${esc(inGameName)}</span>
+                  <span class="upload-player-btn__kda dir-ltr">${esc(`${teamLabel} · ${kda}`)}</span>
                 </button>`;
               })
               .join('')}
@@ -343,7 +376,7 @@ export function renderUploadHtml(vm = {}) {
       : '';
 
   const dropzoneHtml =
-    !vm.completed && !vm.awaitingConfirm
+    !vm.busy && !vm.awaitingConfirm
       ? `<section class="upload-drop" id="upload-dropzone">
           <img class="upload-drop__art" src="/assets/seo/upload-dropzone-art.webp" alt="${esc(isFa ? 'آپلود فایل دمو' : 'Upload CS2 .dem or .dem.bz2 replay')}" width="112" height="112" loading="lazy" decoding="async">
           <div class="stack stack--sm" style="align-items:center">
@@ -364,7 +397,8 @@ export function renderUploadHtml(vm = {}) {
     (name) => `<option value="${esc(name)}"${(m.mapName || 'Mirage') === name ? ' selected' : ''}>${esc(name)}</option>`
   ).join('');
 
-  const detailsHtml = `
+  const detailsHtml = !vm.busy && !vm.awaitingConfirm
+    ? `
     <details class="upload-details"${vm.detailsOpen ? ' open' : ''}>
       <summary class="upload-details__summary">${esc(t('demoWizard.otherMethodsBtn', {}, 'Scoreboard OCR / Manual Entry'))}</summary>
       <div class="upload-details__body">
@@ -451,7 +485,8 @@ export function renderUploadHtml(vm = {}) {
           </div>
         </form>
       </div>
-    </details>`;
+    </details>`
+    : '';
 
   return `
     <div class="container container--app upload-page">
@@ -468,7 +503,6 @@ export function renderUploadHtml(vm = {}) {
       ${progressHtml}
       ${dropzoneHtml}
       ${confirmHtml}
-      ${vm.completed ? renderReportHtml(vm.report, vm.savedMatchId, vm.redirectSec) : ''}
       ${detailsHtml}
     </div>`;
 }
@@ -482,18 +516,98 @@ function fileToDataUrl(file) {
   });
 }
 
-export async function mount(ctx) {
-  const container = ctx?.container;
-  if (!container) return { unmount: () => {} };
+const ACTIVE_JOB_STORAGE_KEY = 'cs2_active_demo_job_v1';
 
-  let destroyed = false;
-  let quotaCtrl = null;
-  let pollTimer = null;
-  let redirectTimer = null;
-  let ocrFile1 = null;
-  let ocrFile2 = null;
+function readStoredActiveJobId() {
+  try {
+    return String(window.sessionStorage?.getItem(ACTIVE_JOB_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
 
-  const vm = {
+function writeStoredActiveJobId(jobId) {
+  try {
+    const clean = String(jobId || '').trim();
+    if (clean) window.sessionStorage?.setItem(ACTIVE_JOB_STORAGE_KEY, clean);
+    else window.sessionStorage?.removeItem(ACTIVE_JOB_STORAGE_KEY);
+  } catch {
+    // ignore storage quota/privacy mode errors
+  }
+}
+
+export function syncStepsFromServerProgress(currentSteps, currentPct, progress, status) {
+  const steps = Array.isArray(currentSteps) && currentSteps.length === 5
+    ? currentSteps.map((s) => ({ ...s }))
+    : createInitialSteps();
+  const stage = String(progress?.stage || '').toLowerCase();
+  const stagePct = Math.max(0, Math.min(100, Number(progress?.stagePct) || 0));
+  const prevPct = Math.max(0, Math.min(100, Number(currentPct) || 0));
+
+  const set = (id, nextStatus) => {
+    const found = steps.find((s) => s.id === id);
+    if (found) found.status = nextStatus;
+  };
+
+  if (status === 'ready' || stage === 'ready') {
+    set(1, 'done');
+    set(2, 'done');
+    return { steps, progressPct: Math.max(prevPct, 58), failStepId: 2 };
+  }
+
+  if (status === 'error' || stage === 'error') {
+    const step1Done = steps[0]?.status === 'done';
+    const failStepId = step1Done ? 2 : 1;
+    set(failStepId, 'error');
+    return { steps, progressPct: prevPct, failStepId };
+  }
+
+  if (stage === 'uploading') {
+    set(1, 'active');
+    set(2, 'pending');
+    set(3, 'pending');
+    set(4, 'pending');
+    set(5, 'pending');
+    const mapped = Math.max(2, Math.min(29, Math.round((stagePct / 100) * 29)));
+    return { steps, progressPct: Math.max(prevPct, mapped), failStepId: 1 };
+  }
+
+  if (status === 'queued' || stage === 'decompressing') {
+    set(1, 'done');
+    set(2, 'active');
+    set(3, 'pending');
+    set(4, 'pending');
+    set(5, 'pending');
+    const mapped = 30 + Math.round((stagePct / 100) * 10);
+    return { steps, progressPct: Math.max(prevPct, mapped), failStepId: 2 };
+  }
+
+  if (stage === 'decoding') {
+    set(1, 'done');
+    set(2, 'active');
+    const mapped = 40 + Math.round((stagePct / 100) * 12);
+    return { steps, progressPct: Math.max(prevPct, mapped), failStepId: 2 };
+  }
+
+  if (stage === 'generating' || stage === 'finalizing') {
+    set(1, 'done');
+    set(2, 'active');
+    const mapped = 52 + Math.round((stagePct / 100) * 5);
+    return { steps, progressPct: Math.max(prevPct, mapped), failStepId: 2 };
+  }
+
+  // Fallback for unknown non-terminal stages: keep Step 1 active if not yet completed
+  if (steps[0]?.status !== 'done') {
+    set(1, 'active');
+    return { steps, progressPct: Math.max(prevPct, 2), failStepId: 1 };
+  }
+  set(2, 'active');
+  const overallPct = Math.max(0, Math.min(100, Number(progress?.overallPct) || 0));
+  return { steps, progressPct: Math.max(prevPct, 30 + Math.round((overallPct / 100) * 25)), failStepId: 2 };
+}
+
+function createInitialVm() {
+  return {
     auth: false,
     playerName: '',
     steps: createInitialSteps(),
@@ -519,23 +633,509 @@ export async function mount(ctx) {
     ocrBusy: false,
     manualBusy: false,
     manual: { mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 9, kills: 0, deaths: 0, assists: 0, hs: 0, adr: 0, ud: 0, ef: 0, mvp: 0 },
+    runToken: 0,
+    pollErrors: 0,
   };
+}
 
-  const clearTimers = () => {
-    if (pollTimer) {
-      clearTimeout(pollTimer);
-      pollTimer = null;
-    }
-    if (redirectTimer) {
-      clearInterval(redirectTimer);
-      redirectTimer = null;
-    }
-  };
+// Module-level singleton state so demo upload/download/extraction/finalization
+// continues uninterrupted when the user switches SPA tabs.
+const activeVm = createInitialVm();
+let activePollTimer = null;
+let activeRedirectTimer = null;
+let activeOcrFile1 = null;
+let activeOcrFile2 = null;
+let activeMount = null;
+let lastRouter = null;
 
-  const setStep = (id, status) => {
-    const step = vm.steps.find((s) => s.id === id);
-    if (step) step.status = status;
-  };
+function clearActiveTimers() {
+  if (activePollTimer) {
+    clearTimeout(activePollTimer);
+    activePollTimer = null;
+  }
+  if (activeRedirectTimer) {
+    clearInterval(activeRedirectTimer);
+    activeRedirectTimer = null;
+  }
+}
+
+function notifyPaint() {
+  if (activeMount?.paint) activeMount.paint();
+}
+
+function setActiveStep(id, status) {
+  const step = activeVm.steps.find((s) => s.id === id);
+  if (step) step.status = status;
+}
+
+function startActiveAutoRedirect(matchId) {
+  if (!matchId || !activeMount?.isMounted || !activeMount?.router?.navigate) return;
+  activeVm.redirectSec = 6;
+  if (activeRedirectTimer) clearInterval(activeRedirectTimer);
+  activeRedirectTimer = setInterval(() => {
+    if (!activeMount?.isMounted) {
+      clearInterval(activeRedirectTimer);
+      activeRedirectTimer = null;
+      activeVm.redirectSec = 0;
+      return;
+    }
+    activeVm.redirectSec -= 1;
+    if (activeVm.redirectSec <= 0) {
+      clearInterval(activeRedirectTimer);
+      activeRedirectTimer = null;
+      void activeMount.router.navigate(`/matches/${encodeURIComponent(matchId)}`);
+      return;
+    }
+    notifyPaint();
+  }, 1000);
+}
+
+export function hasPendingDemoUpload() {
+  if (activeVm.completed) return false;
+  return Boolean(activeVm.busy || activeVm.awaitingConfirm || activeVm.jobId);
+}
+
+export async function cancelPendingDemoUpload({ discardServer = true } = {}) {
+  const prevJobId = activeVm.jobId;
+  const shouldDiscard = Boolean(discardServer && prevJobId && !activeVm.completed);
+  resetActiveWizard({ discardServer: false });
+  if (shouldDiscard) {
+    try {
+      const res = await post('/api/demo/discard', { jobId: prevJobId });
+      if (res?.quota) setQuota(res.quota);
+    } catch {
+      // ignore discard failures during cancel/logout
+    }
+  }
+}
+
+export async function confirmLogoutWithPendingDemo() {
+  if (!hasPendingDemoUpload()) return true;
+  const isFa = getLocale() === 'fa';
+  const confirmed = await showConfirmModal({
+    title: isFa ? 'پردازش فایل دمو هنوز نهایی نشده است' : 'Demo Upload Not Saved Yet',
+    message: isFa
+      ? 'در صورت خروج از حساب کاربری، اطلاعات پردازش‌شدهٔ این فایل دمو پاک می‌شود و باید دوباره مراحل را از اول طی کنید. آیا مطمئن هستید که می‌خواهید خارج شوید؟'
+      : 'If you sign out now, all uncommitted progress for this demo will be discarded and you will have to start over. Are you sure you want to sign out?',
+    confirmText: isFa ? 'خروج و پاک‌سازی' : 'Sign Out & Discard',
+    cancelText: isFa ? 'ادامهٔ پردازش' : 'Keep Processing',
+    danger: true,
+  });
+  if (!confirmed) return false;
+  await cancelPendingDemoUpload({ discardServer: true });
+  return true;
+}
+
+function resetActiveWizard({ discardServer = false } = {}) {
+  const prevJobId = activeVm.jobId;
+  const shouldDiscard = Boolean(discardServer && prevJobId && !activeVm.completed);
+  clearActiveTimers();
+  writeStoredActiveJobId('');
+
+  const nextToken = activeVm.runToken + 1;
+  const preservedDetails = activeVm.detailsOpen;
+  const preservedManual = activeVm.manual;
+  const preservedOcr1 = activeVm.ocr1Name;
+  const preservedOcr2 = activeVm.ocr2Name;
+
+  Object.assign(activeVm, createInitialVm(), {
+    runToken: nextToken,
+    detailsOpen: preservedDetails,
+    manual: preservedManual,
+    ocr1Name: preservedOcr1,
+    ocr2Name: preservedOcr2,
+  });
+
+  if (shouldDiscard) {
+    void post('/api/demo/discard', { jobId: prevJobId })
+      .then((res) => {
+        if (res?.quota) setQuota(res.quota);
+      })
+      .catch(() => null);
+  }
+  notifyPaint();
+}
+
+function handleActiveFailure(err, stepId = 2) {
+  clearActiveTimers();
+  activeVm.busy = false;
+  activeVm.pollErrors = 0;
+  setActiveStep(stepId, 'error');
+  if (err?.quota) {
+    setQuota(err.quota);
+  }
+  if (isQuotaExceededError(err)) {
+    activeVm.quotaExceeded = true;
+  }
+  writeStoredActiveJobId('');
+  activeVm.errorMsg = err?.message || 'Demo processing failed.';
+  activeVm.progressDetail = activeVm.errorMsg;
+  toast(activeVm.errorMsg, 'danger');
+  notifyPaint();
+}
+
+async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
+  if (expectedToken !== activeVm.runToken) return;
+  const players = Array.isArray(activeVm.preview?.players) ? activeVm.preview.players : [];
+  const selected = players[activeVm.selectedPlayerIdx];
+  if (!selected || !activeVm.jobId) return;
+
+  const hasDrive = Boolean(getDriveAccessToken());
+  if (!hasDrive) {
+    activeVm.awaitingConfirm = true;
+    activeVm.needsDrive = true;
+    setActiveStep(3, 'paused');
+    notifyPaint();
+    return;
+  }
+
+  activeVm.awaitingConfirm = false;
+  activeVm.needsDrive = false;
+  activeVm.busy = true;
+  activeVm.errorMsg = '';
+
+  try {
+    setActiveStep(3, 'active');
+    activeVm.progressPct = Math.max(activeVm.progressPct, 58);
+    activeVm.progressDetail = t('demoWizard.stageSavingDrive', {}, 'Archiving to Google Drive / CS2 Data...');
+    notifyPaint();
+
+    const profile = window.CS2Firebase?.getState?.()?.profile || {};
+    const matchPayload = buildMatchPayloadFromPreview(activeVm.preview, selected, {
+      steamId64: profile.steamId64 || '',
+    });
+
+    const archive = await uploadDemoJobFilesToPersonalDrive({
+      jobId: activeVm.jobId,
+      folderName: `${matchPayload.mapName} ${matchPayload.team1Score}-${matchPayload.team2Score}`,
+      onProgress: (p) => {
+        if (expectedToken !== activeVm.runToken) return;
+        activeVm.progressPct = Math.max(58, Math.min(78, 58 + Math.round((Number(p?.pct) || 0) * 0.2)));
+        if (p?.detail) activeVm.progressDetail = p.detail;
+        notifyPaint();
+      },
+    });
+    if (expectedToken !== activeVm.runToken) return;
+
+    const saved = await savePersonalMatch({
+      ...matchPayload,
+      demoArchive: archive,
+    });
+    if (expectedToken !== activeVm.runToken) return;
+    activeVm.savedMatchId = String(saved?.id || '');
+    setActiveStep(3, 'done');
+
+    setActiveStep(4, 'active');
+    activeVm.progressPct = Math.max(activeVm.progressPct, 82);
+    activeVm.progressDetail = t('demoWizard.stageEvaluatingGoal', {}, 'Evaluating Next-Match Goal...');
+    notifyPaint();
+
+    let goalEvaluation = null;
+    try {
+      const gRes = await rpc('playerEvaluateGoal', {
+        demoJobId: activeVm.jobId,
+        matchId: activeVm.savedMatchId,
+        match: { ...matchPayload, id: activeVm.savedMatchId, demoArchive: archive },
+      });
+      if (gRes?.evaluated && gRes.evaluation) {
+        goalEvaluation = gRes.evaluation;
+      }
+      if (gRes?.goal) setActiveGoal(gRes.goal);
+      setActiveStep(4, gRes?.evaluated ? 'done' : 'skipped');
+    } catch {
+      setActiveStep(4, 'skipped');
+    }
+    if (expectedToken !== activeVm.runToken) return;
+
+    setActiveStep(5, 'active');
+    activeVm.progressPct = Math.max(activeVm.progressPct, 92);
+    activeVm.progressDetail = t('demoWizard.stageBuildingReport', {}, 'Building instant coach report...');
+    notifyPaint();
+
+    const repRes = await post('/api/demo/instant-report', {
+      jobId: activeVm.jobId,
+      match: { ...matchPayload, id: activeVm.savedMatchId, demoArchive: archive },
+      playerCalibration: getPlayerCalibrationPayload() || undefined,
+      steamId: matchPayload.steamId,
+      steamPlayerName: matchPayload.steamPlayerName,
+      goalEvaluation,
+      locale: getLocale(),
+    });
+    if (expectedToken !== activeVm.runToken) return;
+
+    const finishedMatchId = activeVm.savedMatchId;
+    const finishedJobId = activeVm.jobId;
+    const doneMsg = t('demoWizard.stageDoneToast', {}, 'Demo archived and instant report ready.');
+    const navRouter = activeMount?.router || lastRouter || null;
+    // Clear /upload completely and drop the finished server cache (no quota refund on ready jobs).
+    resetActiveWizard({ discardServer: false });
+    if (finishedJobId) {
+      void post('/api/demo/discard', { jobId: finishedJobId }).catch(() => {});
+    }
+    toast(doneMsg, 'ok');
+    if (navRouter?.navigate) {
+      const targetHref = finishedMatchId ? `/matches/${encodeURIComponent(finishedMatchId)}` : '/matches';
+      void navRouter.navigate(targetHref);
+    }
+  } catch (err) {
+    if (expectedToken !== activeVm.runToken) return;
+    if (err?.code === 'DRIVE_AUTH_REQUIRED') {
+      activeVm.busy = false;
+      activeVm.awaitingConfirm = true;
+      activeVm.needsDrive = true;
+      setActiveStep(3, 'paused');
+      toast(t('demoWizard.driveRetryRequiredNote', {}, 'Connect Google Drive to save your demo.'), 'warn');
+      notifyPaint();
+      return;
+    }
+    handleActiveFailure(err, 3);
+  }
+}
+
+async function pollActiveExtractionStatus(jobId, expectedToken = activeVm.runToken) {
+  if (!jobId || expectedToken !== activeVm.runToken) return;
+  try {
+    const st = await get(`/api/demo/status/${encodeURIComponent(jobId)}`);
+    if (expectedToken !== activeVm.runToken) return;
+    activeVm.pollErrors = 0;
+
+    if (st?.quota) {
+      setQuota(st.quota);
+    }
+
+    const synced = syncStepsFromServerProgress(activeVm.steps, activeVm.progressPct, st?.progress, st?.status);
+    activeVm.steps = synced.steps;
+    activeVm.progressPct = synced.progressPct;
+    const defaultDetail =
+      String(st?.progress?.stage || '') === 'uploading'
+        ? (getLocale() === 'fa' ? 'در حال دانلود فایل دمو از استیم...' : 'Downloading replay from Steam...')
+        : (getLocale() === 'fa' ? 'در حال استخراج راندها...' : 'Extracting rounds & zones...');
+    activeVm.progressDetail = String(st?.progress?.detail || defaultDetail);
+
+    if (st?.status === 'ready') {
+      activeVm.preview = st.preview || {};
+      setActiveStep(1, 'done');
+      setActiveStep(2, 'done');
+      const profile = window.CS2Firebase?.getState?.()?.profile || {};
+      const playerName = activeVm.playerName || String(getState().session?.player?.name || 'Player');
+      const match = matchPreviewPlayer(activeVm.preview.players || [], {
+        steamId64: profile.steamId64 || '',
+        displayName: playerName,
+      });
+      activeVm.selectedPlayerIdx = match.index;
+      activeVm.matchConfidence = match.confidence;
+      activeVm.needsDrive = !getDriveAccessToken();
+
+      if (match.confidence === 'high' && !activeVm.needsDrive) {
+        await finalizeActiveDemoMatch(expectedToken);
+      } else {
+        activeVm.busy = false;
+        activeVm.awaitingConfirm = true;
+        setActiveStep(3, activeVm.needsDrive ? 'paused' : 'pending');
+        notifyPaint();
+      }
+      return;
+    }
+
+    if (st?.status === 'error') {
+      const failErr = new Error(st.error || 'Demo extraction failed.');
+      if (st?.quota) failErr.quota = st.quota;
+      handleActiveFailure(failErr, synced.failStepId);
+      return;
+    }
+
+    notifyPaint();
+    const nextDelay = String(st?.progress?.stage || '') === 'uploading' ? 900 : 1200;
+    activePollTimer = setTimeout(() => void pollActiveExtractionStatus(jobId, expectedToken), nextDelay);
+  } catch (err) {
+    if (expectedToken !== activeVm.runToken) return;
+    const status = Number(err?.httpStatus || 0);
+    const isTransient = !status || status >= 502;
+    if (isTransient && activeVm.pollErrors < 3) {
+      activeVm.pollErrors += 1;
+      activePollTimer = setTimeout(() => void pollActiveExtractionStatus(jobId, expectedToken), 1800);
+      return;
+    }
+    const failStep = activeVm.steps[0]?.status === 'done' ? 2 : 1;
+    handleActiveFailure(err, failStep);
+  }
+}
+
+async function startActiveDemoFileUpload(file) {
+  if (!file || activeVm.busy) return;
+  if (!isValidDemoFileName(file.name)) {
+    toast(getLocale() === 'fa' ? 'فقط فایل‌های .dem یا .dem.bz2 مجاز هستند.' : 'Only .dem or .dem.bz2 replay files are supported.', 'danger');
+    return;
+  }
+
+  resetActiveWizard();
+  const token = activeVm.runToken;
+  activeVm.busy = true;
+  setActiveStep(1, 'active');
+  activeVm.progressPct = 2;
+  activeVm.progressDetail = getLocale() === 'fa' ? 'شروع آپلود تکه‌به‌تکه...' : 'Initializing chunked upload...';
+  notifyPaint();
+
+  try {
+    const totalChunks = Math.max(1, Math.ceil(file.size / DEFAULT_CHUNK_BYTES));
+    const initRes = await post('/api/demo/upload-init', {
+      fileName: file.name,
+      fileSize: file.size,
+      totalChunks,
+    });
+    if (token !== activeVm.runToken) return;
+    const jobId = initRes?.jobId;
+    const chunkBytes = Number(initRes?.chunkBytes) || DEFAULT_CHUNK_BYTES;
+    const serverChunks = Number(initRes?.totalChunks) || totalChunks;
+    if (!jobId) throw new Error('Failed to initialize demo upload.');
+    activeVm.jobId = jobId;
+    writeStoredActiveJobId(jobId);
+
+    for (let i = 0; i < serverChunks; i++) {
+      if (token !== activeVm.runToken) return;
+      const start = i * chunkBytes;
+      const end = Math.min(file.size, start + chunkBytes);
+      const chunk = file.slice(start, end);
+      const res = await fetch('/api/demo/upload-chunk', {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CS2-Locale': getLocale(),
+          Authorization: `Bearer ${getSessionToken()}`,
+          'X-Demo-Job-Id': jobId,
+          'X-Chunk-Index': String(i),
+        },
+        body: chunk,
+      });
+      const data = await res.json().catch(() => null);
+      if (token !== activeVm.runToken) return;
+      if (!res.ok) {
+        const err = new Error(data?.error || `Chunk upload failed (${res.status})`);
+        err.httpStatus = res.status;
+        err.code = data?.code || '';
+        err.quota = data?.quota || null;
+        throw err;
+      }
+      activeVm.progressPct = Math.max(activeVm.progressPct, Math.round(((i + 1) / serverChunks) * 29));
+      activeVm.progressDetail =
+        getLocale() === 'fa'
+          ? `در حال آپلود بخش ${fmtDigits(i + 1)} از ${fmtDigits(serverChunks)}...`
+          : `Uploading chunk ${i + 1} of ${serverChunks}...`;
+      notifyPaint();
+    }
+
+    if (token !== activeVm.runToken) return;
+    setActiveStep(1, 'done');
+    setActiveStep(2, 'active');
+    activeVm.progressPct = Math.max(activeVm.progressPct, 30);
+    activeVm.progressDetail = getLocale() === 'fa' ? 'بررسی هدر دمو و شروع استخراج...' : 'Validating header & starting extraction...';
+    notifyPaint();
+
+    const extractRes = await post('/api/demo/extract', { jobId });
+    if (token !== activeVm.runToken) return;
+    if (extractRes?.quota) setQuota(extractRes.quota);
+    if (extractRes?.status === 'ready') {
+      await pollActiveExtractionStatus(jobId, token);
+    } else {
+      activePollTimer = setTimeout(() => void pollActiveExtractionStatus(jobId, token), 1000);
+    }
+  } catch (err) {
+    if (token !== activeVm.runToken) return;
+    handleActiveFailure(err, activeVm.steps[0].status === 'done' ? 2 : 1);
+  }
+}
+
+async function startActiveRunFromUrl(rawUrl) {
+  const cleanUrl = String(rawUrl || '').trim();
+  if (!cleanUrl || activeVm.busy) return;
+
+  resetActiveWizard();
+  const token = activeVm.runToken;
+  activeVm.urlValue = cleanUrl;
+  activeVm.busy = true;
+  setActiveStep(1, 'active');
+  activeVm.progressPct = 2;
+  activeVm.progressDetail = getLocale() === 'fa' ? 'در حال اتصال به سرور استیم...' : 'Connecting to Steam replay server...';
+  notifyPaint();
+
+  try {
+    const res = await post('/api/demo/from-url', { url: cleanUrl });
+    if (token !== activeVm.runToken) return;
+    if (res?.quota) setQuota(res.quota);
+    if (!res?.jobId) throw new Error('Failed to start URL demo job.');
+    activeVm.jobId = res.jobId;
+    writeStoredActiveJobId(res.jobId);
+
+    // Keep Step 1 active strictly until server progress leaves stage 'uploading'.
+    if (res?.progress) {
+      const synced = syncStepsFromServerProgress(activeVm.steps, activeVm.progressPct, res.progress, res.status);
+      activeVm.steps = synced.steps;
+      activeVm.progressPct = synced.progressPct;
+      if (res.progress.detail) activeVm.progressDetail = res.progress.detail;
+    }
+    notifyPaint();
+    activePollTimer = setTimeout(() => void pollActiveExtractionStatus(res.jobId, token), 700);
+  } catch (err) {
+    if (token !== activeVm.runToken) return;
+    handleActiveFailure(err, 1);
+  }
+}
+
+async function tryResumeStoredOrCachedJob() {
+  if (activeVm.busy || activeVm.awaitingConfirm || activeVm.completed || activeVm.jobId) return;
+  if (!isAuthenticated() || mustChangePassword()) return;
+
+  const storedJobId = readStoredActiveJobId();
+  if (storedJobId) {
+    try {
+      const st = await get(`/api/demo/status/${encodeURIComponent(storedJobId)}`);
+      if (st && (st.status === 'queued' || st.status === 'processing' || st.status === 'ready')) {
+        if (st.quota) setQuota(st.quota);
+        activeVm.jobId = storedJobId;
+        activeVm.busy = st.status !== 'ready';
+        const synced = syncStepsFromServerProgress(activeVm.steps, activeVm.progressPct, st.progress, st.status);
+        activeVm.steps = synced.steps;
+        activeVm.progressPct = synced.progressPct;
+        activeVm.progressDetail = String(st.progress?.detail || (getLocale() === 'fa' ? 'در حال ادامهٔ پردازش...' : 'Resuming demo job...'));
+        notifyPaint();
+        await pollActiveExtractionStatus(storedJobId, activeVm.runToken);
+        return;
+      }
+      writeStoredActiveJobId('');
+    } catch {
+      writeStoredActiveJobId('');
+    }
+  }
+
+  try {
+    const cached = await get('/api/demo/cached');
+    const job = cached?.job;
+    // Only auto-resume actively running jobs; never re-open old finished cached jobs on return/copy.
+    if (job?.jobId && (job.status === 'queued' || job.status === 'processing')) {
+      activeVm.jobId = job.jobId;
+      writeStoredActiveJobId(job.jobId);
+      activeVm.busy = true;
+      const synced = syncStepsFromServerProgress(activeVm.steps, activeVm.progressPct, job.progress, job.status);
+      activeVm.steps = synced.steps;
+      activeVm.progressPct = synced.progressPct;
+      activeVm.progressDetail = String(job.progress?.detail || (getLocale() === 'fa' ? 'بازیابی وضعیت پردازش...' : 'Restoring active demo job...'));
+      notifyPaint();
+      await pollActiveExtractionStatus(job.jobId, activeVm.runToken);
+    }
+  } catch {
+    // ignore cached lookup failures
+  }
+}
+
+export async function mount(ctx) {
+  const container = ctx?.container;
+  if (!container) return { unmount: () => {} };
+
+  let destroyed = false;
+  let quotaCtrl = null;
 
   const mountQuota = () => {
     const host = container.querySelector('#upload-quota-mount');
@@ -555,328 +1155,23 @@ export async function mount(ctx) {
   const paint = () => {
     if (destroyed) return;
     const snap = getState();
-    vm.auth = Boolean(snap.session?.token && snap.session?.player && !mustChangePassword());
-    vm.playerName = String(snap.session?.player?.name || 'Player');
-    container.innerHTML = renderUploadHtml(vm);
-    if (vm.auth) mountQuota();
+    activeVm.auth = Boolean(snap.session?.token && snap.session?.player && !mustChangePassword());
+    activeVm.playerName = String(snap.session?.player?.name || 'Player');
+    container.innerHTML = renderUploadHtml(activeVm);
+    if (activeVm.auth) mountQuota();
   };
 
-  const startAutoRedirect = (matchId) => {
-    if (!matchId || !ctx?.router?.navigate) return;
-    vm.redirectSec = 6;
-    if (redirectTimer) clearInterval(redirectTimer);
-    redirectTimer = setInterval(() => {
-      if (destroyed) {
-        clearTimers();
-        return;
-      }
-      vm.redirectSec -= 1;
-      if (vm.redirectSec <= 0) {
-        clearInterval(redirectTimer);
-        redirectTimer = null;
-        void ctx.router.navigate(`/matches/${encodeURIComponent(matchId)}`);
-        return;
-      }
-      paint();
-    }, 1000);
-  };
-
-  const resetWizard = () => {
-    clearTimers();
-    vm.steps = createInitialSteps();
-    vm.busy = false;
-    vm.errorMsg = '';
-    vm.quotaExceeded = false;
-    vm.progressPct = 0;
-    vm.progressDetail = '';
-    vm.jobId = '';
-    vm.preview = null;
-    vm.selectedPlayerIdx = -1;
-    vm.matchConfidence = 'none';
-    vm.awaitingConfirm = false;
-    vm.needsDrive = false;
-    vm.completed = false;
-    vm.report = null;
-    vm.savedMatchId = '';
-    vm.redirectSec = 0;
-    paint();
-  };
-
-  const handleFailure = (err, stepId = 2) => {
-    clearTimers();
-    vm.busy = false;
-    setStep(stepId, 'error');
-    if (isQuotaExceededError(err)) {
-      vm.quotaExceeded = true;
-      if (err.quota) setQuota(err.quota);
-    }
-    vm.errorMsg = err?.message || 'Demo processing failed.';
-    vm.progressDetail = vm.errorMsg;
-    toast(vm.errorMsg, 'danger');
-    paint();
-  };
-
-  const finalizeDemoMatch = async () => {
-    const players = Array.isArray(vm.preview?.players) ? vm.preview.players : [];
-    const selected = players[vm.selectedPlayerIdx];
-    if (!selected || !vm.jobId) return;
-
-    const hasDrive = Boolean(getDriveAccessToken());
-    if (!hasDrive) {
-      vm.awaitingConfirm = true;
-      vm.needsDrive = true;
-      setStep(3, 'paused');
-      paint();
-      return;
-    }
-
-    vm.awaitingConfirm = false;
-    vm.needsDrive = false;
-    vm.busy = true;
-    vm.errorMsg = '';
-
-    try {
-      setStep(3, 'active');
-      vm.progressPct = 58;
-      vm.progressDetail = t('demoWizard.stageSavingDrive', {}, 'Archiving to Google Drive / CS2 Data...');
-      paint();
-
-      const profile = window.CS2Firebase?.getState?.()?.profile || {};
-      const matchPayload = buildMatchPayloadFromPreview(vm.preview, selected, {
-        steamId64: profile.steamId64 || '',
-      });
-
-      const archive = await uploadDemoJobFilesToPersonalDrive({
-        jobId: vm.jobId,
-        folderName: `${matchPayload.mapName} ${matchPayload.team1Score}-${matchPayload.team2Score}`,
-        onProgress: (p) => {
-          if (destroyed) return;
-          vm.progressPct = Math.max(58, Math.min(78, 58 + Math.round((Number(p?.pct) || 0) * 0.2)));
-          if (p?.detail) vm.progressDetail = p.detail;
-          paint();
-        },
-      });
-
-      const saved = await savePersonalMatch({
-        ...matchPayload,
-        demoArchive: archive,
-      });
-      vm.savedMatchId = String(saved?.id || '');
-      setStep(3, 'done');
-
-      setStep(4, 'active');
-      vm.progressPct = 82;
-      vm.progressDetail = t('demoWizard.stageEvaluatingGoal', {}, 'Evaluating Next-Match Goal...');
-      paint();
-
-      let goalEvaluation = null;
-      try {
-        const gRes = await rpc('playerEvaluateGoal', {
-          demoJobId: vm.jobId,
-          matchId: vm.savedMatchId,
-          match: { ...matchPayload, id: vm.savedMatchId, demoArchive: archive },
-        });
-        if (gRes?.evaluated && gRes.evaluation) {
-          goalEvaluation = gRes.evaluation;
-        }
-        if (gRes?.goal) setActiveGoal(gRes.goal);
-        setStep(4, gRes?.evaluated ? 'done' : 'skipped');
-      } catch {
-        setStep(4, 'skipped');
-      }
-
-      setStep(5, 'active');
-      vm.progressPct = 92;
-      vm.progressDetail = t('demoWizard.stageBuildingReport', {}, 'Building instant coach report...');
-      paint();
-
-      const repRes = await post('/api/demo/instant-report', {
-        jobId: vm.jobId,
-        match: { ...matchPayload, id: vm.savedMatchId, demoArchive: archive },
-        playerCalibration: getPlayerCalibrationPayload() || undefined,
-        steamId: matchPayload.steamId,
-        steamPlayerName: matchPayload.steamPlayerName,
-        goalEvaluation,
-        locale: getLocale(),
-      });
-
-      vm.report = repRes?.report || null;
-      vm.completed = true;
-      vm.busy = false;
-      vm.progressPct = 100;
-      vm.progressDetail = t('demoWizard.stageDoneToast', {}, 'Demo archived and instant report ready.');
-      setStep(5, 'done');
-      toast(vm.progressDetail, 'ok');
-      startAutoRedirect(vm.savedMatchId);
-      paint();
-    } catch (err) {
-      if (err?.code === 'DRIVE_AUTH_REQUIRED') {
-        vm.busy = false;
-        vm.awaitingConfirm = true;
-        vm.needsDrive = true;
-        setStep(3, 'paused');
-        toast(t('demoWizard.driveRetryRequiredNote', {}, 'Connect Google Drive to save your demo.'), 'warn');
-        paint();
-        return;
-      }
-      handleFailure(err, 3);
-    }
-  };
-
-  const pollExtractionStatus = async (jobId) => {
-    if (destroyed || !jobId) return;
-    try {
-      const st = await get(`/api/demo/status/${encodeURIComponent(jobId)}`);
-      if (destroyed) return;
-
-      const pct = Math.max(30, Math.min(55, 30 + Math.round((Number(st?.progress?.overallPct) || 0) * 0.25)));
-      vm.progressPct = pct;
-      vm.progressDetail = String(st?.progress?.detail || (getLocale() === 'fa' ? 'در حال استخراج راندها...' : 'Extracting rounds & zones...'));
-
-      if (st?.status === 'ready') {
-        vm.preview = st.preview || {};
-        setStep(2, 'done');
-        const profile = window.CS2Firebase?.getState?.()?.profile || {};
-        const match = matchPreviewPlayer(vm.preview.players || [], {
-          steamId64: profile.steamId64 || '',
-          displayName: vm.playerName,
-        });
-        vm.selectedPlayerIdx = match.index;
-        vm.matchConfidence = match.confidence;
-        vm.needsDrive = !getDriveAccessToken();
-
-        if (match.confidence === 'high' && !vm.needsDrive) {
-          await finalizeDemoMatch();
-        } else {
-          vm.busy = false;
-          vm.awaitingConfirm = true;
-          setStep(3, vm.needsDrive ? 'paused' : 'pending');
-          paint();
-        }
-        return;
-      }
-
-      if (st?.status === 'error') {
-        handleFailure(new Error(st.error || 'Demo extraction failed.'), 2);
-        return;
-      }
-
-      paint();
-      pollTimer = setTimeout(() => void pollExtractionStatus(jobId), 1500);
-    } catch (err) {
-      handleFailure(err, 2);
-    }
-  };
-
-  const uploadDemoFile = async (file) => {
-    if (!file || vm.busy) return;
-    if (!isValidDemoFileName(file.name)) {
-      toast(getLocale() === 'fa' ? 'فقط فایل‌های .dem یا .dem.bz2 مجاز هستند.' : 'Only .dem or .dem.bz2 replay files are supported.', 'danger');
-      return;
-    }
-
-    resetWizard();
-    vm.busy = true;
-    setStep(1, 'active');
-    vm.progressPct = 4;
-    vm.progressDetail = getLocale() === 'fa' ? 'شروع آپلود تکه‌به‌تکه...' : 'Initializing chunked upload...';
-    paint();
-
-    try {
-      const totalChunks = Math.max(1, Math.ceil(file.size / DEFAULT_CHUNK_BYTES));
-      const initRes = await post('/api/demo/upload-init', {
-        fileName: file.name,
-        fileSize: file.size,
-        totalChunks,
-      });
-      const jobId = initRes?.jobId;
-      const chunkBytes = Number(initRes?.chunkBytes) || DEFAULT_CHUNK_BYTES;
-      const serverChunks = Number(initRes?.totalChunks) || totalChunks;
-      if (!jobId) throw new Error('Failed to initialize demo upload.');
-      vm.jobId = jobId;
-
-      for (let i = 0; i < serverChunks; i++) {
-        if (destroyed) return;
-        const start = i * chunkBytes;
-        const end = Math.min(file.size, start + chunkBytes);
-        const chunk = file.slice(start, end);
-        const res = await fetch('/api/demo/upload-chunk', {
-          method: 'POST',
-          cache: 'no-store',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CS2-Locale': getLocale(),
-            Authorization: `Bearer ${getSessionToken()}`,
-            'X-Demo-Job-Id': jobId,
-            'X-Chunk-Index': String(i),
-          },
-          body: chunk,
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok) {
-          const err = new Error(data?.error || `Chunk upload failed (${res.status})`);
-          err.httpStatus = res.status;
-          err.code = data?.code || '';
-          throw err;
-        }
-        vm.progressPct = Math.round(((i + 1) / serverChunks) * 28);
-        vm.progressDetail =
-          getLocale() === 'fa'
-            ? `در حال آپلود بخش ${fmtDigits(i + 1)} از ${fmtDigits(serverChunks)}...`
-            : `Uploading chunk ${i + 1} of ${serverChunks}...`;
-        paint();
-      }
-
-      setStep(1, 'done');
-      setStep(2, 'active');
-      vm.progressPct = 30;
-      vm.progressDetail = getLocale() === 'fa' ? 'بررسی هدر دمو و شروع استخراج...' : 'Validating header & starting extraction...';
-      paint();
-
-      const extractRes = await post('/api/demo/extract', { jobId });
-      if (extractRes?.quota) setQuota(extractRes.quota);
-      if (extractRes?.status === 'ready') {
-        await pollExtractionStatus(jobId);
-      } else {
-        pollTimer = setTimeout(() => void pollExtractionStatus(jobId), 1200);
-      }
-    } catch (err) {
-      handleFailure(err, vm.steps[0].status === 'done' ? 2 : 1);
-    }
-  };
-
-  const runFromUrl = async (rawUrl) => {
-    const cleanUrl = String(rawUrl || '').trim();
-    if (!cleanUrl || vm.busy) return;
-    resetWizard();
-    vm.urlValue = cleanUrl;
-    vm.busy = true;
-    setStep(1, 'active');
-    vm.progressPct = 10;
-    vm.progressDetail = getLocale() === 'fa' ? 'دریافت دمو از لینک مجاز...' : 'Downloading replay from allowed URL...';
-    paint();
-
-    try {
-      const res = await post('/api/demo/from-url', { url: cleanUrl });
-      if (res?.quota) setQuota(res.quota);
-      if (!res?.jobId) throw new Error('Failed to start URL demo job.');
-      vm.jobId = res.jobId;
-      setStep(1, 'done');
-      setStep(2, 'active');
-      vm.progressPct = 32;
-      paint();
-      pollTimer = setTimeout(() => void pollExtractionStatus(res.jobId), 1400);
-    } catch (err) {
-      handleFailure(err, 1);
-    }
+  if (ctx?.router) lastRouter = ctx.router;
+  activeMount = {
+    paint,
+    router: ctx?.router || null,
+    isMounted: true,
   };
 
   const onClick = async (ev) => {
     const playerBtn = ev.target?.closest?.('[data-up-player-idx]');
     if (playerBtn) {
-      vm.selectedPlayerIdx = Number(playerBtn.getAttribute('data-up-player-idx'));
+      activeVm.selectedPlayerIdx = Number(playerBtn.getAttribute('data-up-player-idx'));
       paint();
       return;
     }
@@ -887,25 +1182,33 @@ export async function mount(ctx) {
 
     if (action === 'pick-file') {
       container.querySelector('#upload-file-input')?.click();
+    } else if (action === 'cancel-job') {
+      resetActiveWizard({ discardServer: true });
+      toast(
+        getLocale() === 'fa'
+          ? 'پردازش فایل دمو لغو شد و سهمیه‌ای کسر نشد.'
+          : 'Demo processing cancelled. No quota was used.',
+        'info'
+      );
     } else if (action === 'reset') {
-      resetWizard();
+      resetActiveWizard({ discardServer: true });
     } else if (action === 'cancel-redirect') {
-      if (redirectTimer) {
-        clearInterval(redirectTimer);
-        redirectTimer = null;
+      if (activeRedirectTimer) {
+        clearInterval(activeRedirectTimer);
+        activeRedirectTimer = null;
       }
-      vm.redirectSec = 0;
+      activeVm.redirectSec = 0;
       paint();
     } else if (action === 'confirm-finish') {
-      await finalizeDemoMatch();
+      await finalizeActiveDemoMatch(activeVm.runToken);
     } else if (action === 'connect-and-finish') {
       const ok = await connectPersonalDrive(false);
       if (ok && getDriveAccessToken()) {
-        await finalizeDemoMatch();
+        await finalizeActiveDemoMatch(activeVm.runToken);
       }
-    } else if (action === 'save-suggested-goal' && vm.report?.suggestedGoal) {
+    } else if (action === 'save-suggested-goal' && activeVm.report?.suggestedGoal) {
       try {
-        const res = await rpc('playerSaveGoal', { goal: { ...vm.report.suggestedGoal, source: 'personal' } });
+        const res = await rpc('playerSaveGoal', { goal: { ...activeVm.report.suggestedGoal, source: 'personal' } });
         if (res?.goal) setActiveGoal(res.goal);
         if (isVerifiedFirebaseSession() && res?.goal) {
           void window.CS2Firebase?.saveActiveUserGoal?.(res.goal).catch(() => {});
@@ -914,34 +1217,34 @@ export async function mount(ctx) {
       } catch (err) {
         toast(err?.message || 'Failed to save goal', 'danger');
       }
-    } else if (action === 'ask-coach-report' && vm.report) {
+    } else if (action === 'ask-coach-report' && activeVm.report) {
       const prompt =
         getLocale() === 'fa'
-          ? `دربارهٔ بازی ${vm.report.mapName} (${vm.report.score1}:${vm.report.score2}) با ADR ${vm.report.kpis?.adr} و K/D ${vm.report.kpis?.kd} یک تحلیل تاکتیکی کوتاه بده.`
-          : `Give me a focused tactical review of my ${vm.report.mapName} match (${vm.report.score1}:${vm.report.score2}) with ${vm.report.kpis?.adr} ADR and ${vm.report.kpis?.kd} K/D.`;
+          ? `دربارهٔ بازی ${activeVm.report.mapName} (${activeVm.report.score1}:${activeVm.report.score2}) با ADR ${activeVm.report.kpis?.adr} و K/D ${activeVm.report.kpis?.kd} یک تحلیل تاکتیکی کوتاه بده.`
+          : `Give me a focused tactical review of my ${activeVm.report.mapName} match (${activeVm.report.score1}:${activeVm.report.score2}) with ${activeVm.report.kpis?.adr} ADR and ${activeVm.report.kpis?.kd} K/D.`;
       openChatWithPrompt(prompt);
     } else if (action === 'run-ocr') {
-      if (!ocrFile1 && !ocrFile2) {
+      if (!activeOcrFile1 && !activeOcrFile2) {
         toast(t('ocr.needAtLeastOneToast', {}, 'Please select at least one screenshot.'), 'danger');
         return;
       }
-      vm.ocrBusy = true;
-      vm.detailsOpen = true;
+      activeVm.ocrBusy = true;
+      activeVm.detailsOpen = true;
       paint();
       try {
         const images = [];
-        if (ocrFile1) images.push(await fileToDataUrl(ocrFile1));
-        if (ocrFile2) images.push(await fileToDataUrl(ocrFile2));
+        if (activeOcrFile1) images.push(await fileToDataUrl(activeOcrFile1));
+        if (activeOcrFile2) images.push(await fileToDataUrl(activeOcrFile2));
         const res = await rpc('parseScoreboard', {
           images,
           imageDataUrl: images[0],
-          playerName: vm.playerName,
+          playerName: activeVm.playerName,
         });
         const row = res?.matchedPlayer || res?.players?.[0] || null;
         if (row) {
-          vm.manual = {
-            ...vm.manual,
-            mapName: res.mapName || vm.manual.mapName,
+          activeVm.manual = {
+            ...activeVm.manual,
+            mapName: res.mapName || activeVm.manual.mapName,
             kills: Number(row.kills) || 0,
             deaths: Number(row.deaths) || 0,
             assists: Number(row.assists) || 0,
@@ -956,7 +1259,7 @@ export async function mount(ctx) {
       } catch (err) {
         toast(err?.message || t('ocr.analyzeErr', {}, 'OCR analysis failed.'), 'danger');
       } finally {
-        vm.ocrBusy = false;
+        activeVm.ocrBusy = false;
         paint();
       }
     }
@@ -966,18 +1269,24 @@ export async function mount(ctx) {
     const target = ev.target;
     if (!target) return;
     if (target.id === 'upload-file-input' && target.files?.[0]) {
-      void uploadDemoFile(target.files[0]);
+      void startActiveDemoFileUpload(target.files[0]);
       target.value = '';
     } else if (target.id === 'ocr-file-1') {
-      ocrFile1 = target.files?.[0] || null;
-      vm.ocr1Name = ocrFile1?.name || '';
-      vm.detailsOpen = true;
+      activeOcrFile1 = target.files?.[0] || null;
+      activeVm.ocr1Name = activeOcrFile1?.name || '';
+      activeVm.detailsOpen = true;
       paint();
     } else if (target.id === 'ocr-file-2') {
-      ocrFile2 = target.files?.[0] || null;
-      vm.ocr2Name = ocrFile2?.name || '';
-      vm.detailsOpen = true;
+      activeOcrFile2 = target.files?.[0] || null;
+      activeVm.ocr2Name = activeOcrFile2?.name || '';
+      activeVm.detailsOpen = true;
       paint();
+    }
+  };
+
+  const onInput = (ev) => {
+    if (ev.target?.id === 'upload-url-input') {
+      activeVm.urlValue = String(ev.target.value || '');
     }
   };
 
@@ -986,7 +1295,7 @@ export async function mount(ctx) {
     if (form?.id === 'upload-url-form') {
       ev.preventDefault();
       const inp = form.querySelector('#upload-url-input');
-      await runFromUrl(inp?.value || '');
+      await startActiveRunFromUrl(inp?.value || '');
       return;
     }
     if (form?.id === 'upload-manual-form') {
@@ -998,8 +1307,8 @@ export async function mount(ctx) {
       const fd = new FormData(form);
       const s1 = Number(fd.get('team1Score')) || 0;
       const s2 = Number(fd.get('team2Score')) || 0;
-      vm.manualBusy = true;
-      vm.detailsOpen = true;
+      activeVm.manualBusy = true;
+      activeVm.detailsOpen = true;
       paint();
       try {
         const saved = await savePersonalMatch({
@@ -1008,7 +1317,7 @@ export async function mount(ctx) {
           team1Score: s1,
           team2Score: s2,
           result: s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T',
-          source: ocrFile1 || ocrFile2 ? 'ocr' : 'manual',
+          source: activeOcrFile1 || activeOcrFile2 ? 'ocr' : 'manual',
           stats: {
             kills: Number(fd.get('kills')) || 0,
             deaths: Number(fd.get('deaths')) || 0,
@@ -1021,13 +1330,13 @@ export async function mount(ctx) {
           },
         });
         toast(getLocale() === 'fa' ? 'مسابقه در Google Drive ذخیره شد.' : 'Match saved to Google Drive.', 'ok');
-        if (saved?.id && ctx?.router?.navigate) {
-          void ctx.router.navigate(`/matches/${encodeURIComponent(saved.id)}`);
+        if (saved?.id && activeMount?.isMounted && activeMount?.router?.navigate) {
+          void activeMount.router.navigate(`/matches/${encodeURIComponent(saved.id)}`);
         }
       } catch (err) {
         toast(err?.message || 'Failed to save match', 'danger');
       } finally {
-        vm.manualBusy = false;
+        activeVm.manualBusy = false;
         paint();
       }
     }
@@ -1051,11 +1360,12 @@ export async function mount(ctx) {
     ev.preventDefault();
     dz.classList.remove('is-dragover');
     const file = ev.dataTransfer?.files?.[0];
-    if (file) void uploadDemoFile(file);
+    if (file) void startActiveDemoFileUpload(file);
   };
 
   container.addEventListener('click', onClick);
   container.addEventListener('change', onChange);
+  container.addEventListener('input', onInput);
   container.addEventListener('submit', onSubmit);
   container.addEventListener('dragover', onDragOver);
   container.addEventListener('dragleave', onDragLeave);
@@ -1067,15 +1377,29 @@ export async function mount(ctx) {
   }
   if (!destroyed && isAuthenticated() && !mustChangePassword()) {
     void syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
+    if (!activeVm.busy && !activeVm.awaitingConfirm && !activeVm.completed && !activeVm.jobId) {
+      void tryResumeStoredOrCachedJob();
+    } else if (activeVm.busy && activeVm.jobId && !activePollTimer) {
+      // Ensure polling resumes if it somehow stopped between navigations
+      activePollTimer = setTimeout(() => void pollActiveExtractionStatus(activeVm.jobId, activeVm.runToken), 300);
+    }
   }
   paint();
 
   return {
     unmount: () => {
       destroyed = true;
-      clearTimers();
+      if (activeRedirectTimer) {
+        clearInterval(activeRedirectTimer);
+        activeRedirectTimer = null;
+        activeVm.redirectSec = 0;
+      }
+      if (activeMount?.paint === paint) {
+        activeMount = null;
+      }
       container.removeEventListener('click', onClick);
       container.removeEventListener('change', onChange);
+      container.removeEventListener('input', onInput);
       container.removeEventListener('submit', onSubmit);
       container.removeEventListener('dragover', onDragOver);
       container.removeEventListener('dragleave', onDragLeave);

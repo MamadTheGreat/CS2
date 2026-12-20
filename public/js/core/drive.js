@@ -13,7 +13,7 @@ import {
   mustChangePassword,
   registerDriveAuthBridge,
 } from './auth.js';
-import { setMatches, setPersonalSummary } from './state.js';
+import { setMatches, setPersonalSummary, setQuota } from './state.js';
 import { getLocale, showConfirmModal, t, toast } from './ui.js';
 
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -566,9 +566,12 @@ export async function connectPersonalDrive(switchAccount = false) {
       saveHint: true,
     });
 
-    void loadMatchesIndex({ forceReload: true, createIfMissing: true }).catch(() => {});
+    const resolvedRootId = await ensureCs2DataRootFolder(true).catch(() => '');
+    void loadMatchesIndex({ forceReload: true, createIfMissing: false }).catch(() => {});
     if (session.authType === 'firebase' && typeof window.CS2Firebase?.updateUserProfile === 'function') {
-      void window.CS2Firebase.updateUserProfile({ driveFolderLinked: true }).catch(() => {});
+      const profilePatch = { driveFolderLinked: true };
+      if (resolvedRootId) profilePatch.driveRootFolderId = resolvedRootId;
+      void window.CS2Firebase.updateUserProfile(profilePatch).catch(() => {});
     }
 
     const emailSuffix = authState.user?.email ? ` (${authState.user.email})` : '';
@@ -901,6 +904,77 @@ async function driveSmartUpload({ fileId = '', metadata = {}, blobOrText, blob =
   return out;
 }
 
+async function getSavedDriveRootFolderId() {
+  if (typeof window === 'undefined' || !window.CS2Firebase) return '';
+  try {
+    const fb = window.CS2Firebase;
+    if (!fb.getState?.()?.authReady && typeof fb.init === 'function') {
+      await Promise.race([fb.init().catch(() => null), new Promise((r) => setTimeout(r, 1200))]);
+    }
+    const id = String(fb.getState?.()?.profile?.driveRootFolderId || '').trim();
+    return /^[a-zA-Z0-9_-]{4,128}$/.test(id) ? id : '';
+  } catch {
+    return '';
+  }
+}
+
+async function persistSavedDriveRootFolderId(folderId) {
+  const cleanId = String(folderId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{4,128}$/.test(cleanId)) return;
+  if (typeof window === 'undefined' || !window.CS2Firebase?.updateUserProfile) return;
+  try {
+    const state = window.CS2Firebase.getState?.();
+    if (!state?.user?.emailVerified) return;
+    if (state?.profile?.driveRootFolderId === cleanId && state?.profile?.driveFolderLinked === true) return;
+    await window.CS2Firebase.updateUserProfile({
+      driveFolderLinked: true,
+      driveRootFolderId: cleanId,
+    });
+  } catch {}
+}
+
+async function folderHasIndexFile(folderId) {
+  const q = `'${driveQueryEscape(folderId)}' in parents and name = '${driveQueryEscape(INDEX_FILE_NAME)}' and trashed = false`;
+  const list = await driveFetch(
+    `/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=3&fields=files(id,name,size,modifiedTime)`
+  ).catch(() => null);
+  const file = Array.isArray(list?.files) ? list.files[0] : null;
+  return file || null;
+}
+
+export async function pickCanonicalRootFolderCandidate(candidates = [], inspectCandidate = null) {
+  const list = Array.isArray(candidates) ? candidates.filter((f) => f && f.id) : [];
+  if (!list.length) return null;
+  if (list.length === 1 || typeof inspectCandidate !== 'function') return list[0];
+
+  const scored = await Promise.all(
+    list.slice(0, 12).map(async (f, idx) => {
+      const info = await inspectCandidate(f).catch(() => ({
+        matchesCount: 0,
+        hasIndex: false,
+        hasSubfolders: false,
+        isRoot: Array.isArray(f.parents) ? f.parents.includes('root') : false,
+      }));
+      const score =
+        Number(info.matchesCount || 0) * 1_000_000 +
+        (info.hasIndex ? 10_000 : 0) +
+        (info.hasSubfolders ? 1_000 : 0) +
+        (info.isRoot ? 100 : 0);
+      return { f, idx, score };
+    })
+  );
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    const tA = Date.parse(a.f.createdTime || 0) || 0;
+    const tB = Date.parse(b.f.createdTime || 0) || 0;
+    if (tA !== tB) return tA - tB;
+    return a.idx - b.idx;
+  });
+
+  return scored[0]?.f || list[0];
+}
+
 export async function ensureCs2DataRootFolder(forceVerify = false) {
   if (driveState.rootFolderId && !forceVerify) return driveState.rootFolderId;
   if (rootFolderPromise) {
@@ -908,15 +982,69 @@ export async function ensureCs2DataRootFolder(forceVerify = false) {
     if (!forceVerify || driveState.rootFolderId === id) return id;
   }
   const run = (async () => {
-    const q = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and 'root' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-    const list = await driveFetch(
-      `/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=createdTime%20asc&pageSize=10&fields=files(id,name,modifiedTime)`
-    );
-    const existing = Array.isArray(list?.files) ? list.files[0] : null;
-    if (existing?.id) {
-      driveState.rootFolderId = existing.id;
-      return existing.id;
+    const savedId = await getSavedDriveRootFolderId();
+    if (savedId) {
+      try {
+        const verified = await driveFetch(
+          `/files/${encodeURIComponent(savedId)}?fields=id,name,trashed,parents`
+        );
+        if (verified?.id && !verified?.trashed) {
+          const idxFile = await folderHasIndexFile(verified.id);
+          if (idxFile) {
+            driveState.rootFolderId = verified.id;
+            return verified.id;
+          }
+          // Saved folder exists cleanly, check if another populated CS2 Data folder exists before committing
+          const probeQ = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+          const probeList = await driveFetch(
+            `/files?q=${encodeURIComponent(probeQ)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=25&fields=files(id,name,parents,createdTime,modifiedTime)`
+          ).catch(() => null);
+          const others = (probeList?.files || []).filter((f) => f?.id && f.id !== verified.id);
+          if (!others.length) {
+            driveState.rootFolderId = verified.id;
+            return verified.id;
+          }
+        }
+      } catch (err) {
+        if (Number(err?.httpStatus) !== 404 && Number(err?.httpStatus) !== 403) {
+          throw err;
+        }
+      }
     }
+
+    const q = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+    const list = await driveFetch(
+      `/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=25&fields=files(id,name,parents,createdTime,modifiedTime)`
+    );
+    const candidates = Array.isArray(list?.files) ? list.files.filter((f) => f?.id) : [];
+
+    if (candidates.length > 0) {
+      const chosen = await pickCanonicalRootFolderCandidate(candidates, async (folder) => {
+        const idxFile = await folderHasIndexFile(folder.id);
+        let matchesCount = 0;
+        if (idxFile?.id) {
+          try {
+            const raw = await driveFetch(`/files/${encodeURIComponent(idxFile.id)}?alt=media`, { responseType: 'text' });
+            const parsed = raw ? JSON.parse(raw) : null;
+            matchesCount = Array.isArray(parsed?.matches) ? parsed.matches.length : 0;
+          } catch {}
+        }
+        const subQ = `'${driveQueryEscape(folder.id)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+        const subRes = await driveFetch(`/files?q=${encodeURIComponent(subQ)}&spaces=drive&pageSize=1&fields=files(id)`).catch(() => null);
+        return {
+          matchesCount,
+          hasIndex: Boolean(idxFile?.id),
+          hasSubfolders: Boolean(Array.isArray(subRes?.files) && subRes.files.length > 0),
+          isRoot: Array.isArray(folder.parents) ? folder.parents.includes('root') : true,
+        };
+      });
+      if (chosen?.id) {
+        driveState.rootFolderId = chosen.id;
+        void persistSavedDriveRootFolderId(chosen.id);
+        return chosen.id;
+      }
+    }
+
     const created = await driveFetch('/files?fields=id,name,modifiedTime', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -924,10 +1052,12 @@ export async function ensureCs2DataRootFolder(forceVerify = false) {
         name: ROOT_FOLDER_NAME,
         mimeType: 'application/vnd.google-apps.folder',
         parents: ['root'],
+        appProperties: { cs2CoachRoot: '1' },
       }),
     });
     if (!created?.id) throw new Error(t('drive.createRootFailed', {}, 'Failed to create CS2 Data folder.'));
     driveState.rootFolderId = created.id;
+    void persistSavedDriveRootFolderId(created.id);
     return created.id;
   })();
 
@@ -1038,6 +1168,7 @@ export function normalizeMatchRecord(raw) {
   const nowIso = new Date().toISOString();
   return {
     id: String(src.id || `pm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`),
+    title: String(src.title || '').trim().slice(0, 120),
     date: String(src.date || nowIso),
     mapName: String(src.mapName || 'Unknown'),
     mode: ['competitive', 'premier', 'faceit', 'wingman', 'casual', 'other'].includes(String(src.mode))
@@ -1385,6 +1516,7 @@ export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = ''
     }
 
     if (donePayload && donePayload.overviewFileId && donePayload.deepFileId) {
+      if (donePayload.quota) setQuota(donePayload.quota);
       const secs = donePayload.elapsedMs ? t('drive.progDoneSecs', { secs: (donePayload.elapsedMs / 1000).toFixed(1) }, '') : '';
       if (onProgress) onProgress({ step: 'done', pct: 98, detail: t('drive.progDoneDetail', { secs }, 'Saved to Drive') });
       return {
@@ -1679,6 +1811,54 @@ export async function deletePersonalMatch(matchId, { requireConfirm = true } = {
   return { deleted: true, index: savedIndex };
 }
 
+export async function updatePersonalMatch(matchId, patch = {}) {
+  requireActivePlayerSession();
+  await resolveDriveToken({ interactive: false });
+  const loaded = await loadMatchesIndex({ createIfMissing: false });
+  const currentIndex = loaded.index || createEmptyIndexObj();
+  const idx = currentIndex.matches.findIndex((m) => String(m.id) === String(matchId));
+  if (idx < 0) throw new Error(t('drive.deleteNotFound', {}, 'Match not found.'));
+
+  const existing = currentIndex.matches[idx];
+  const nextTitle =
+    patch.title !== undefined
+      ? String(patch.title || '').trim().slice(0, 120)
+      : String(existing.title || '').trim().slice(0, 120);
+
+  let nextDate = existing.date;
+  if (patch.date !== undefined && String(patch.date || '').trim()) {
+    const rawDate = String(patch.date).trim();
+    const ymdMatch = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymdMatch) {
+      // Pin to noon UTC so calendar date stays identical across all timezones
+      nextDate = `${ymdMatch[1]}-${ymdMatch[2]}-${ymdMatch[3]}T12:00:00.000Z`;
+    } else {
+      const parsed = new Date(rawDate);
+      if (!Number.isNaN(parsed.getTime())) nextDate = parsed.toISOString();
+    }
+  }
+
+  const updated = normalizeMatchRecord({
+    ...existing,
+    title: nextTitle,
+    date: nextDate,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const nextMatches = currentIndex.matches.slice();
+  nextMatches[idx] = updated;
+  const savedIndex = await saveMatchesIndex({ ...currentIndex, matches: nextMatches });
+
+  if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.upsertPersonalMatchSummary === 'function') {
+    void window.CS2Firebase.upsertPersonalMatchSummary(updated).catch(() => {});
+  }
+  if (driveState.summaryEnabled) {
+    await setPersonalSummarySharing(true, { syncMatches: true }).catch(() => {});
+  }
+
+  return { ok: true, match: updated, index: savedIndex };
+}
+
 export async function readPersonalDemoFileJson(fileId) {
   requireActivePlayerSession();
   await resolveDriveToken({ interactive: false });
@@ -1959,7 +2139,7 @@ registerDriveAuthBridge({
       saveHint: true,
     });
     if (stored) {
-      void loadMatchesIndex({ forceReload: true, createIfMissing: true }).catch(() => {});
+      void loadMatchesIndex({ forceReload: true, createIfMissing: false }).catch(() => {});
       if (typeof window !== 'undefined' && typeof window.CS2Firebase?.updateUserProfile === 'function') {
         void window.CS2Firebase.updateUserProfile({ driveFolderLinked: true }).catch(() => {});
       }

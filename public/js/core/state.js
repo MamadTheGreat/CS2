@@ -94,11 +94,22 @@ function createInitialLobby() {
   };
 }
 
+function createInitialSteamProfile() {
+  return {
+    loading: false,
+    steamId64: '',
+    profile: null,
+    error: '',
+    fetchedAt: 0,
+  };
+}
+
 const store = {
   session: createInitialSession(),
   quota: null,
   byok: createInitialByok(),
   byokRecovery: null,
+  steamProfile: createInitialSteamProfile(),
   matches: [],
   personalSummary: createInitialPersonalSummary(),
   filters: createInitialFilters(),
@@ -133,6 +144,7 @@ export function getState() {
     quota: store.quota,
     byok: store.byok,
     byokRecovery: store.byokRecovery,
+    steamProfile: store.steamProfile,
     matches: store.matches,
     personalSummary: store.personalSummary,
     filters: store.filters,
@@ -169,9 +181,10 @@ export function setSession(nextSession) {
     } else {
       store.byok = createInitialByok();
       store.byokRecovery = null;
+      store.steamProfile = createInitialSteamProfile();
       store.quota = null;
     }
-    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'matches', 'goals', 'chat']);
+    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'steamProfile', 'matches', 'goals', 'chat']);
     return store.session;
   }
 
@@ -216,13 +229,14 @@ export function resetPersonalData({ silent = false } = {}) {
   store.quota = null;
   store.byok = createInitialByok();
   store.byokRecovery = null;
+  store.steamProfile = createInitialSteamProfile();
   store.matches = [];
   store.personalSummary = createInitialPersonalSummary();
   store.filters = createInitialFilters();
   store.goals = createInitialGoals();
   store.chat = createInitialChat();
   if (!silent) {
-    emitChange(['quota', 'byok', 'byokRecovery', 'matches', 'personalSummary', 'filters', 'goals', 'chat']);
+    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'matches', 'personalSummary', 'filters', 'goals', 'chat']);
   }
 }
 
@@ -236,6 +250,7 @@ export function resetAll() {
     'quota',
     'byok',
     'byokRecovery',
+    'steamProfile',
     'matches',
     'personalSummary',
     'filters',
@@ -245,9 +260,38 @@ export function resetAll() {
   ]);
 }
 
+function sameQuotaSnapshot(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.dateUtc !== b.dateUtc ||
+    a.resetAtUtc !== b.resetAtUtc ||
+    Boolean(a.byokEnabled) !== Boolean(b.byokEnabled) ||
+    String(a.byokMaskedLast4 || '') !== String(b.byokMaskedLast4 || '') ||
+    Boolean(a.adminBypass) !== Boolean(b.adminBypass)
+  ) {
+    return false;
+  }
+  const buckets = ['aiChats', 'aiAnalyses', 'demoParses'];
+  for (const k of buckets) {
+    if (
+      Number(a.used?.[k] ?? -1) !== Number(b.used?.[k] ?? -1) ||
+      Number(a.limits?.[k] ?? -1) !== Number(b.limits?.[k] ?? -1) ||
+      Number(a.remaining?.[k] ?? -1) !== Number(b.remaining?.[k] ?? -1)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function setQuota(nextQuota) {
   if (nextQuota !== null && typeof nextQuota !== 'object') return store.quota;
-  store.quota = nextQuota ? { ...nextQuota } : null;
+  const candidate = nextQuota ? { ...nextQuota } : null;
+  if (sameQuotaSnapshot(store.quota, candidate)) {
+    return store.quota;
+  }
+  store.quota = candidate;
   emitChange(['quota']);
   return store.quota;
 }
@@ -276,6 +320,15 @@ export function setByokRecovery(payload) {
   store.byokRecovery = payload ? { ...payload } : null;
   emitChange(['byokRecovery']);
   return store.byokRecovery;
+}
+
+export function setSteamProfile(patch) {
+  store.steamProfile = {
+    ...store.steamProfile,
+    ...(patch || {}),
+  };
+  emitChange(['steamProfile']);
+  return store.steamProfile;
 }
 
 export function setMatches(list) {

@@ -2,7 +2,7 @@
  * Coordinates Google/Firebase Auth, server HttpOnly/Bearer sessions, legacy lobby credentials,
  * admin PIN verification, and strict role isolation between public_user and community_member.
  */
-import { post, rpc, setSessionExpiredHandler, setTokenProvider } from './api.js';
+import { get, onQuotaMeta, post, rpc, setSessionExpiredHandler, setTokenProvider } from './api.js';
 import {
   getState,
   resetAll,
@@ -12,16 +12,22 @@ import {
   setByokState,
   setQuota,
   setSession,
+  setSteamProfile,
 } from './state.js';
 import { getLocale, t, toast } from './ui.js';
 
 const REMEMBER_USER_KEY = 'cs2_remember_username';
 const REMEMBER_PREF_KEY = 'cs2_remember_me_pref';
+const STEAM_ID64_RE = /^7656119[0-9]{10}$/;
 
 let bootPromise = null;
 let syncedUserId = '';
 let firebaseUnsubscribe = null;
 let inMemoryAdminPin = '';
+let steamSyncPromise = null;
+let steamSyncKey = '';
+let byokRestorePromise = null;
+let failedRestoreCt = '';
 
 const driveBridge = {
   onTokenGranted: null,
@@ -192,6 +198,10 @@ export async function syncActiveGoalFromFirestore(firebaseApi = typeof window !=
 function handleUserSwitchCleanup(prevPid, nextPid) {
   if (prevPid && nextPid && prevPid !== nextPid) {
     syncedUserId = '';
+    steamSyncPromise = null;
+    steamSyncKey = '';
+    byokRestorePromise = null;
+    failedRestoreCt = '';
     if (typeof driveBridge.onClearSession === 'function') {
       driveBridge.onClearSession({ targetPlayerId: prevPid, clearUser: true });
     }
@@ -199,6 +209,189 @@ function handleUserSwitchCleanup(prevPid, nextPid) {
   if (typeof driveBridge.onResetCache === 'function') {
     driveBridge.onResetCache();
   }
+}
+
+export async function applySteamPersonaToSession(
+  sp,
+  firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null
+) {
+  const rawPersona = String(sp?.personaName || '').replace(/\s+/g, ' ').trim();
+  if (rawPersona.length < 2) return;
+  const safeName = rawPersona.slice(0, 40);
+  const safeAvatar = /^https:\/\//i.test(String(sp?.avatarUrl || '')) ? String(sp.avatarUrl) : '';
+  const curSession = getSession();
+  const curName = String(curSession?.player?.name || curSession?.user?.displayName || '').trim();
+  const curAvatar = String(
+    curSession?.user?.photoURL || curSession?.player?.avatarUrl || curSession?.player?.image || ''
+  ).trim();
+  const changedName = safeName !== curName;
+  const changedAvatar = Boolean(safeAvatar && safeAvatar !== curAvatar);
+
+  if (curSession && (changedName || changedAvatar)) {
+    setSession({
+      ...curSession,
+      user: curSession.user
+        ? {
+            ...curSession.user,
+            displayName: safeName,
+            ...(safeAvatar ? { photoURL: safeAvatar, avatarUrl: safeAvatar } : {}),
+          }
+        : curSession.user,
+      player: curSession.player
+        ? {
+            ...curSession.player,
+            name: safeName,
+            ...(safeAvatar ? { avatarUrl: safeAvatar, image: safeAvatar } : {}),
+          }
+        : curSession.player,
+    });
+  }
+
+  if (
+    (changedName || changedAvatar) &&
+    isVerifiedFirebaseSession(firebaseApi) &&
+    typeof firebaseApi?.updateUserProfile === 'function'
+  ) {
+    try {
+      await firebaseApi.updateUserProfile({
+        displayName: safeName,
+        ...(safeAvatar ? { avatarUrl: safeAvatar } : {}),
+      });
+    } catch {}
+  }
+}
+
+export async function syncSteamProfileForCurrentUser(
+  { steamId64 = '', force = false } = {},
+  firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null
+) {
+  if (!isAuthenticated() || mustChangePassword()) return null;
+  const pidAtStart = String(getActivePlayer()?.id || '');
+  if (!pidAtStart) return null;
+
+  const fbProfile = firebaseApi?.getState?.()?.profile || null;
+  const resolvedId = String(steamId64 || fbProfile?.steamId64 || '').trim();
+  if (!STEAM_ID64_RE.test(resolvedId)) {
+    const cur = getState().steamProfile;
+    if (cur?.steamId64 || cur?.profile || cur?.error || cur?.loading) {
+      setSteamProfile({ loading: false, steamId64: '', profile: null, error: '', fetchedAt: 0 });
+    }
+    return null;
+  }
+
+  const cur = getState().steamProfile;
+  if (!force && cur?.profile && cur.steamId64 === resolvedId) {
+    await applySteamPersonaToSession(cur.profile, firebaseApi);
+    return cur.profile;
+  }
+
+  const reqKey = `${pidAtStart}|${resolvedId}|${force ? '1' : '0'}`;
+  if (steamSyncPromise && steamSyncKey === reqKey) {
+    return steamSyncPromise;
+  }
+
+  setSteamProfile({
+    loading: true,
+    steamId64: resolvedId,
+    error: '',
+    ...(cur?.steamId64 && cur.steamId64 !== resolvedId ? { profile: null, fetchedAt: 0 } : {}),
+  });
+
+  steamSyncKey = reqKey;
+  const run = (async () => {
+    try {
+      const qs = `steamId64=${encodeURIComponent(resolvedId)}${force ? '&force=1' : ''}`;
+      const res = await get(`/api/steam/profile?${qs}`);
+      if (!isAuthenticated() || String(getActivePlayer()?.id || '') !== pidAtStart) {
+        return null;
+      }
+      if (res?.ok && res.profile) {
+        setSteamProfile({
+          loading: false,
+          steamId64: resolvedId,
+          profile: res.profile,
+          error: '',
+          fetchedAt: Date.now(),
+        });
+        await applySteamPersonaToSession(res.profile, firebaseApi);
+        return res.profile;
+      }
+      setSteamProfile({
+        loading: false,
+        steamId64: resolvedId,
+        error:
+          res?.error ||
+          (getLocale() === 'fa'
+            ? 'دریافت پروفایل عمومی استیم ناموفق بود.'
+            : 'Could not load public Steam profile.'),
+      });
+      return null;
+    } catch (err) {
+      if (!isAuthenticated() || String(getActivePlayer()?.id || '') !== pidAtStart) {
+        return null;
+      }
+      setSteamProfile({
+        loading: false,
+        steamId64: resolvedId,
+        error:
+          err?.message ||
+          (getLocale() === 'fa'
+            ? 'دریافت پروفایل عمومی استیم ناموفق بود.'
+            : 'Could not load public Steam profile.'),
+      });
+      return null;
+    } finally {
+      if (steamSyncPromise === run) {
+        steamSyncPromise = null;
+        steamSyncKey = '';
+      }
+    }
+  })();
+
+  steamSyncPromise = run;
+  return run;
+}
+
+export async function ensureByokRestoredFromVault(
+  { force = false } = {},
+  firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null
+) {
+  if (!isAuthenticated() || mustChangePassword() || !isVerifiedFirebaseSession(firebaseApi)) {
+    return false;
+  }
+  const vault = firebaseApi?.getState?.()?.byokVault || null;
+  const ct = String(vault?.ct || '').trim();
+  if (!ct) return false;
+  if (!force && getState().byok?.enabled) return true;
+  if (!force && failedRestoreCt === ct) return false;
+  if (byokRestorePromise && !force) return byokRestorePromise;
+
+  const pidAtStart = String(getActivePlayer()?.id || '');
+  const run = (async () => {
+    try {
+      const res = await rpc('playerRestoreByok', { vault });
+      if (!isAuthenticated() || String(getActivePlayer()?.id || '') !== pidAtStart) {
+        return false;
+      }
+      if (res?.restored && res?.byok?.enabled) {
+        failedRestoreCt = '';
+        setByokState(res.byok);
+        if (res.quota) setQuota(res.quota);
+        return true;
+      }
+      failedRestoreCt = ct;
+      return false;
+    } catch {
+      return false;
+    } finally {
+      if (byokRestorePromise === run) {
+        byokRestorePromise = null;
+      }
+    }
+  })();
+
+  byokRestorePromise = run;
+  return run;
 }
 
 export function attachFirebaseAuthListener(firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null) {
@@ -210,6 +403,7 @@ export function attachFirebaseAuthListener(firebaseApi = typeof window !== 'unde
     const nextEmail = String(fbSnapshot?.user?.email || '').trim().toLowerCase();
     const session = getSession();
     if (prevEmail && nextEmail && prevEmail !== nextEmail) {
+      failedRestoreCt = '';
       if (typeof driveBridge.onClearSession === 'function') {
         driveBridge.onClearSession({ targetPlayerId: String(session?.player?.id || ''), clearUser: true });
       }
@@ -218,6 +412,21 @@ export function attachFirebaseAuthListener(firebaseApi = typeof window !== 'unde
       }
     }
     prevEmail = nextEmail;
+
+    if (fbSnapshot?.user?.emailVerified && isAuthenticated() && !mustChangePassword()) {
+      const fbSteamId = String(fbSnapshot?.profile?.steamId64 || '').trim();
+      const curSteam = getState().steamProfile;
+      if (STEAM_ID64_RE.test(fbSteamId)) {
+        if (curSteam?.steamId64 !== fbSteamId || (!curSteam?.profile && !curSteam?.loading && !curSteam?.error)) {
+          void syncSteamProfileForCurrentUser({ steamId64: fbSteamId, force: false }, firebaseApi);
+        }
+      } else if (curSteam?.steamId64 || curSteam?.profile) {
+        setSteamProfile({ loading: false, steamId64: '', profile: null, error: '', fetchedAt: 0 });
+      }
+      if (fbSnapshot?.byokVault?.ct && !getState().byok?.enabled && failedRestoreCt !== fbSnapshot.byokVault.ct) {
+        void ensureByokRestoredFromVault({}, firebaseApi);
+      }
+    }
   });
   return firebaseUnsubscribe;
 }
@@ -246,8 +455,12 @@ export async function restoreSession({ force = false } = {}) {
           quota: data.quota || null,
           byok: data.byok || undefined,
         });
-        if (!data.player.mustChangePassword && typeof driveBridge.onSyncHint === 'function') {
-          void driveBridge.onSyncHint({ autoRefresh: true }).catch(() => {});
+        if (!data.player.mustChangePassword) {
+          if (typeof driveBridge.onSyncHint === 'function') {
+            void driveBridge.onSyncHint({ autoRefresh: true }).catch(() => {});
+          }
+          void syncSteamProfileForCurrentUser({ force: false });
+          void ensureByokRestoredFromVault();
         }
         return true;
       }
@@ -324,6 +537,15 @@ export async function signInWithGoogle({
     byok: serverRes.byok || undefined,
   });
   setAuthReady(true);
+  failedRestoreCt = '';
+
+  const fbSteamId = String(fbRes?.profile?.steamId64 || '').trim();
+  if (STEAM_ID64_RE.test(fbSteamId)) {
+    void syncSteamProfileForCurrentUser({ steamId64: fbSteamId, force: true }, firebaseApi);
+  }
+  if (!serverRes.byok?.enabled) {
+    void ensureByokRestoredFromVault({ force: true }, firebaseApi);
+  }
 
   const rawDriveToken = String(fbRes?.driveAccessToken || '').trim();
   let driveConnected = false;
@@ -473,6 +695,12 @@ export async function refreshQuotaAndByok() {
     if (res?.ok) {
       if (res.byok) setByokState(res.byok);
       if (res.quota) setQuota(res.quota);
+      if (!res.byok?.enabled) {
+        const restored = await ensureByokRestoredFromVault();
+        if (restored) {
+          return { ok: true, byok: getState().byok, quota: getState().quota };
+        }
+      }
       return res;
     }
   } catch {}
@@ -502,6 +730,10 @@ export async function logout({ silent = false } = {}) {
 
   syncedUserId = '';
   inMemoryAdminPin = '';
+  steamSyncPromise = null;
+  steamSyncKey = '';
+  byokRestorePromise = null;
+  failedRestoreCt = '';
   resetAll();
 
   if (!silent && hadSession) {
@@ -510,6 +742,20 @@ export async function logout({ silent = false } = {}) {
 }
 
 setTokenProvider(() => getSessionToken());
+
+onQuotaMeta((quota) => {
+  if (
+    quota &&
+    quota.byokEnabled === false &&
+    isAuthenticated() &&
+    !mustChangePassword() &&
+    typeof window !== 'undefined' &&
+    window.CS2Firebase?.getState?.()?.byokVault?.ct &&
+    failedRestoreCt !== window.CS2Firebase.getState().byokVault.ct
+  ) {
+    void ensureByokRestoredFromVault();
+  }
+});
 
 setSessionExpiredHandler((hadToken) => {
   const prevPid = String(getActivePlayer()?.id || '');
@@ -520,6 +766,10 @@ setSessionExpiredHandler((hadToken) => {
     driveBridge.onResetCache();
   }
   syncedUserId = '';
+  steamSyncPromise = null;
+  steamSyncKey = '';
+  byokRestorePromise = null;
+  failedRestoreCt = '';
   if (hadToken) {
     resetAll();
   } else {

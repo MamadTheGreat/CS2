@@ -952,10 +952,12 @@
       if (authLink) {
         if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
         ev.preventDefault();
+        const activeLocale = state.locale === 'fa' ? 'fa' : 'en';
         try {
+          localStorage.setItem(LOCALE_STORAGE_KEY, activeLocale);
           sessionStorage.setItem(AUTH_INTENT_KEY, 'google');
         } catch {}
-        window.location.assign('/dashboard?auth=google');
+        window.location.assign(`/dashboard?auth=google&lang=${activeLocale}`);
         return;
       }
 

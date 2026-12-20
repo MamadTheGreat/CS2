@@ -51,6 +51,10 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
       const token = signFirebaseSessionToken(claims, { remember });
       setPlayerSessionCookie(res, req, token, { remember });
 
+      const qUid = resolveUserQuotaKey({ authType: 'firebase', uid: claims.uid, user: ctx.user });
+      const byok = getUserByokMeta(qUid);
+      const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
+
       res.json({
         ok: true,
         token,
@@ -61,11 +65,8 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
         linkedLobbyPlayerId: ctx.linkedLobbyPlayerId,
         user: ctx.user,
         player: ctx.player,
-        quota: (() => {
-          const qUid = resolveUserQuotaKey({ authType: 'firebase', uid: claims.uid, user: ctx.user });
-          const byok = getUserByokMeta(qUid);
-          return getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
-        })(),
+        byok,
+        quota,
       });
     } catch (err) {
       next(err);
@@ -139,6 +140,9 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
         }
       }
       if (auth.authType === 'firebase') {
+        const qUid = resolveUserQuotaKey(auth);
+        const byok = getUserByokMeta(qUid);
+        const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
         return res.json({
           token: activeToken,
           remember: Boolean(auth.remember),
@@ -148,13 +152,13 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
           linkedLobbyPlayerId: auth.linkedLobbyPlayerId || '',
           user: auth.user,
           player: auth.player,
-          quota: (() => {
-            const qUid = resolveUserQuotaKey(auth);
-            const byok = getUserByokMeta(qUid);
-            return getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
-          })(),
+          byok,
+          quota,
         });
       }
+      const qUid = resolveUserQuotaKey(auth);
+      const byok = getUserByokMeta(qUid);
+      const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
       res.json({
         token: activeToken,
         remember: Boolean(auth.remember),
@@ -172,11 +176,8 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
           role: 'community_member',
           isLobbyMember: true,
         },
-        quota: (() => {
-          const qUid = resolveUserQuotaKey(auth);
-          const byok = getUserByokMeta(qUid);
-          return getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
-        })(),
+        byok,
+        quota,
       });
     } catch (err) {
       if ((err?.status === 401 || err?.statusCode === 401) && parseCookies(req)[PLAYER_COOKIE_NAME]) {

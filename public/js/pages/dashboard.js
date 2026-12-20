@@ -523,6 +523,7 @@ export function renderDashboardHtml({
   needsPasswordChange = false,
   player = null,
   calibration = null,
+  steamProfile = null,
   drive = null,
   matches = [],
   bench = null,
@@ -574,6 +575,25 @@ export function renderDashboardHtml({
       : isFa ? 'اتصال Drive' : 'Connect Drive';
 
   const calibText = getCalibrationLabel(calibration);
+  const fbSteamId = String(
+    steamProfile?.steamId64 ||
+      (typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.profile?.steamId64 : '') ||
+      ''
+  ).trim();
+  const sp = steamProfile?.profile || null;
+  let steamChipHtml = '';
+  if (sp || fbSteamId) {
+    const safeSteamAvatar = /^https:\/\//i.test(String(sp?.avatarUrl || '')) ? String(sp.avatarUrl) : '';
+    const steamName = String(sp?.personaName || (fbSteamId ? `Steam · ${fbSteamId.slice(-4)}` : 'Steam')).trim();
+    const cs2Hrs =
+      sp?.cs2HoursTotal !== null && sp?.cs2HoursTotal !== undefined ? `${fmtDigits(sp.cs2HoursTotal)}h` : '';
+    steamChipHtml = `
+      <a class="dash-steam-chip" href="/settings?tab=profile" data-nav-link title="${esc(isFa ? 'پروفایل استیم متصل' : 'Linked Steam profile')}">
+        ${safeSteamAvatar ? `<img class="dash-steam-chip__avatar" src="${esc(safeSteamAvatar)}" alt="" width="18" height="18" referrerpolicy="no-referrer">` : ''}
+        <span class="dash-steam-chip__name dir-ltr">${esc(steamName)}</span>
+        ${cs2Hrs ? `<span class="dash-steam-chip__hours dir-ltr">${esc(cs2Hrs)}</span>` : ''}
+      </a>`;
+  }
   const kpis = computeDashboardKpis(matches);
   const mapSummary = computeBestAndWorstMaps(matches);
 
@@ -583,6 +603,7 @@ export function renderDashboardHtml({
         <h1 class="dash-hero__title">${esc(isFa ? `سلام، ${displayName}` : `Welcome back, ${displayName}`)}</h1>
         <div class="dash-hero__meta">
           ${calibText ? `<span class="dash-hero__rank">${esc(calibText)}</span><span class="meta-sep" aria-hidden="true">·</span>` : ''}
+          ${steamChipHtml}
           <button type="button" class="dash-drive-btn ${driveStatusCls}" data-dash-action="${hasDriveToken ? 'sync' : 'connect-drive'}" title="${esc(t('personal.driveChipTitle', {}, 'Google Drive CS2 Data'))}">
             <span class="dash-drive-dot" aria-hidden="true"></span>
             <span class="dir-ltr">CS2 Data</span>
@@ -797,6 +818,7 @@ export async function mount(ctx) {
       needsPasswordChange: mustChangePassword(),
       player: snap.session?.player || null,
       calibration,
+      steamProfile: snap.steamProfile || null,
       drive,
       matches,
       bench: currentBench,
@@ -906,7 +928,7 @@ export async function mount(ctx) {
         }
       }
     },
-    ['session', 'matches']
+    ['session', 'matches', 'steamProfile']
   );
 
   const unsubDrive = subscribeDriveState(() => {

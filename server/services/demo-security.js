@@ -243,7 +243,11 @@ export async function validateDemoDownloadUrl(rawUrl, { skipDnsLookup = false } 
   };
 }
 
-export async function fetchDemoUrlFollowingSafeRedirects(initialUrl, signal, { fetchFn = globalThis.fetch } = {}) {
+export async function fetchDemoUrlFollowingSafeRedirects(
+  initialUrl,
+  signal,
+  { fetchFn = globalThis.fetch, extraHeaders = {} } = {}
+) {
   let currentUrl = initialUrl;
   for (let hop = 0; hop <= DEMO_URL_MAX_REDIRECTS; hop++) {
     await validateDemoDownloadUrl(currentUrl);
@@ -254,6 +258,9 @@ export async function fetchDemoUrlFollowingSafeRedirects(initialUrl, signal, { f
       headers: {
         'User-Agent': 'Valve/Steam HTTP Client 1.0 (730)',
         Accept: 'application/octet-stream, application/x-bzip2, */*',
+        'Accept-Encoding': 'identity',
+        Connection: 'close',
+        ...extraHeaders,
       },
     });
     if (res.status >= 300 && res.status < 400) {

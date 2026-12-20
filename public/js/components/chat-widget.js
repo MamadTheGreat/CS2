@@ -3,10 +3,12 @@
  * radarFocus chips, BYOK recovery cards, and RAM Drive tokens survive every route transition.
  */
 import {
+  ensureByokRestoredFromVault,
   getPlayerCalibrationPayload,
   getSessionToken,
   isAuthenticated,
   isPublicUserSession,
+  isVerifiedFirebaseSession,
 } from '../core/auth.js';
 import { getDriveAccessToken } from '../core/drive.js';
 import {
@@ -21,8 +23,10 @@ import {
   esc,
   fmtDigits,
   getLocale,
+  lockBodyScroll,
   t,
   toast,
+  unlockBodyScroll,
 } from '../core/ui.js';
 import { renderQuotaBarHtml } from './quota-bar.js';
 
@@ -250,7 +254,8 @@ export function renderChatWidgetHtml(
       </form>
     </section>`;
 
-  return `${fabHtml}${panelHtml}`;
+  const backdropHtml = `<div class="chat-backdrop" data-chat-action="close" aria-hidden="true"></div>`;
+  return `${backdropHtml}${fabHtml}${panelHtml}`;
 }
 
 export function setChatRadarFocus(radarFocus) {
@@ -274,13 +279,28 @@ export function clearChatHistory() {
   });
 }
 
-export async function sendChatMessage(rawText, { useSiteQuotaOnce = false } = {}) {
+export async function sendChatMessage(
+  rawText,
+  { useSiteQuotaOnce = false } = {},
+  _retryAfterRestore = false
+) {
   const cleanText = String(rawText || '').trim();
   if (!cleanText) return null;
   if (!isAuthenticated()) {
     setChatState({ open: true });
     toast(t('chat.loginPromptDesc', {}, 'Sign in to analyze your matches.'), 'warn');
     return null;
+  }
+
+  if (
+    !useSiteQuotaOnce &&
+    !_retryAfterRestore &&
+    !getState().byok?.enabled &&
+    isVerifiedFirebaseSession() &&
+    typeof window !== 'undefined' &&
+    window.CS2Firebase?.getState?.()?.byokVault?.ct
+  ) {
+    await ensureByokRestoredFromVault();
   }
 
   const snap = getState();
@@ -291,7 +311,7 @@ export async function sendChatMessage(rawText, { useSiteQuotaOnce = false } = {}
   lastPromptForRetry = cleanText;
   streamStageLabel = t('chat.typingLabel', {}, 'Coach is reviewing your stats...');
 
-  if (!useSiteQuotaOnce) {
+  if (!useSiteQuotaOnce && !_retryAfterRestore) {
     setByokRecovery(null);
     setChatState({
       open: true,
@@ -388,6 +408,21 @@ export async function sendChatMessage(rawText, { useSiteQuotaOnce = false } = {}
     }
 
     if (streamError) {
+      if (
+        streamError.code === 'DAILY_QUOTA_EXCEEDED' &&
+        !useSiteQuotaOnce &&
+        !_retryAfterRestore &&
+        isVerifiedFirebaseSession() &&
+        typeof window !== 'undefined' &&
+        window.CS2Firebase?.getState?.()?.byokVault?.ct
+      ) {
+        const restored = await ensureByokRestoredFromVault({ force: true });
+        if (restored) {
+          streamStageLabel = '';
+          activeAbortCtrl = null;
+          return sendChatMessage(rawText, { useSiteQuotaOnce: false }, true);
+        }
+      }
       if (streamError.quota) setQuota(streamError.quota);
       if (streamError.byokError) {
         setByokRecovery({
@@ -460,8 +495,21 @@ export function mountChatWidget(initialCtx = {}) {
     return mountedCtrl;
   }
 
+  let chatScrollLocked = false;
+  const syncChatScrollLock = (isOpen) => {
+    if (isOpen && !chatScrollLocked) {
+      chatScrollLocked = true;
+      lockBodyScroll();
+    } else if (!isOpen && chatScrollLocked) {
+      chatScrollLocked = false;
+      unlockBodyScroll();
+    }
+  };
+
   const render = () => {
     const snap = getState();
+    const isOpen = Boolean(snap?.chat?.open);
+    syncChatScrollLock(isOpen);
     root.innerHTML = renderChatWidgetHtml(snap, {
       isExpanded: expanded,
       stageLabel: streamStageLabel,
@@ -540,6 +588,7 @@ export function mountChatWidget(initialCtx = {}) {
       render();
     },
     destroy: () => {
+      syncChatScrollLock(false);
       unsub();
       root.removeEventListener('click', onClick);
       root.removeEventListener('submit', onSubmit);

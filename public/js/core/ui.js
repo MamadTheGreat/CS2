@@ -201,6 +201,24 @@ export function toast(message, variantOrError = 'info', durationMs = 3600) {
   return item;
 }
 
+let bodyScrollLockCount = 0;
+
+export function lockBodyScroll() {
+  if (typeof document === 'undefined') return;
+  bodyScrollLockCount += 1;
+  document.documentElement?.classList?.add('is-modal-open');
+  document.body?.classList?.add('is-modal-open');
+}
+
+export function unlockBodyScroll() {
+  if (typeof document === 'undefined') return;
+  bodyScrollLockCount = Math.max(0, bodyScrollLockCount - 1);
+  if (bodyScrollLockCount === 0) {
+    document.documentElement?.classList?.remove('is-modal-open');
+    document.body?.classList?.remove('is-modal-open');
+  }
+}
+
 let activeModalCleanup = null;
 
 export function closeModal() {
@@ -268,6 +286,7 @@ export function showConfirmModal(opts = {}) {
       settled = true;
       activeModalCleanup = null;
       document.removeEventListener('keydown', onKeyDown);
+      unlockBodyScroll();
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
       if (prevFocused && typeof prevFocused.focus === 'function') {
         try {
@@ -285,6 +304,7 @@ export function showConfirmModal(opts = {}) {
     };
 
     activeModalCleanup = finish;
+    lockBodyScroll();
     document.addEventListener('keydown', onKeyDown);
 
     backdrop.addEventListener('click', (ev) => {

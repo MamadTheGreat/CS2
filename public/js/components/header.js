@@ -12,6 +12,7 @@ import {
 import { getState, subscribe } from '../core/state.js';
 import { esc, getLocale, t, toast } from '../core/ui.js';
 import { getQuotaSummaryText, renderQuotaPillHtml } from './quota-bar.js';
+import { confirmLogoutWithPendingDemo } from '../pages/upload.js';
 
 const ICON_SVG = {
   dashboard:
@@ -84,7 +85,7 @@ export function renderAvatarMenuHtml({ session, quota, byok, isMember, menuOpen 
   const displayName = String(player.name || session?.user?.displayName || 'Player');
   const subtitle = String(
     session?.user?.email ||
-      (isMember ? t('nav.lobby5v5', {}, '5v5 Lobby') : t('nav.dashboard', {}, 'Personal Workspace'))
+      (isMember ? t('nav.lobby5v5', {}, '5v5 Club') : t('nav.dashboard', {}, 'Personal Workspace'))
   );
   const rawPhoto = String(session?.user?.photoURL || player.avatarUrl || '').trim();
   const safePhoto = /^https:\/\//i.test(rawPhoto) ? rawPhoto : '';
@@ -93,9 +94,7 @@ export function renderAvatarMenuHtml({ session, quota, byok, isMember, menuOpen 
     : `<span class="avatar-initials" aria-hidden="true">${esc(getInitials(displayName))}</span>`;
 
   const quotaLine = getQuotaSummaryText(quota, byok);
-  const showcaseLabel = isMember
-    ? t('nav.lobby5v5', {}, '5v5 Lobby')
-    : t('nav.showcase5v5', {}, '5v5 Showcase');
+  const clubLabel = t('nav.lobby5v5', {}, '5v5 Club');
 
   return `
     <div class="menu-anchor" data-avatar-menu>
@@ -116,9 +115,7 @@ export function renderAvatarMenuHtml({ session, quota, byok, isMember, menuOpen 
         <a class="dropdown-item" href="/settings" role="menuitem" data-nav-link data-menu-close>
           <span>${esc(t('nav.settingsTab', {}, 'Settings'))}</span>
         </a>
-        <a class="dropdown-item" href="/lobby" role="menuitem" data-nav-link data-menu-close>
-          <span>${esc(showcaseLabel)}</span>
-        </a>
+        ${isMember ? `<a class="dropdown-item" href="/lobby" role="menuitem" data-nav-link data-menu-close><span>${esc(clubLabel)}</span></a>` : ''}
         <button type="button" class="dropdown-item dropdown-item--danger" role="menuitem" data-header-signout>
           <span>${esc(t('nav.signOut', {}, 'Sign out'))}</span>
         </button>
@@ -137,11 +134,15 @@ export function renderHeaderHtml({
 } = {}) {
   const navItems = getWorkspaceNavItems();
   const isAuthed = Boolean(session?.token && session?.player);
-  const showcaseLabel = isMember
-    ? t('nav.lobby5v5', {}, '5v5 Lobby')
-    : t('nav.showcase5v5', {}, '5v5 Showcase');
-  const showcaseActive = activeNavKey === 'lobby';
-  const showcaseCls = `showcase-link${isMember ? ' showcase-link--member' : ''}${showcaseActive ? ' is-active' : ''}`;
+  const clubLabel = t('nav.lobby5v5', {}, '5v5 Club');
+  const clubActive = activeNavKey === 'lobby';
+  const clubLinkHtml = isMember
+    ? `<span class="shell-nav-divider" aria-hidden="true"></span>
+        <a class="showcase-link showcase-link--member${clubActive ? ' is-active' : ''}" href="/lobby" data-nav-link data-nav-key="lobby"${clubActive ? ' aria-current="page"' : ''}>
+          <span class="showcase-dot" aria-hidden="true"></span>
+          <span>${esc(clubLabel)}</span>
+        </a>`
+    : '';
 
   const linksHtml = navItems
     .map((item) => {
@@ -151,7 +152,7 @@ export function renderHeaderHtml({
     })
     .join('');
 
-  const quotaPillHtml = isAuthed ? renderQuotaPillHtml(quota, byok, { href: '/settings' }) : '';
+  const quotaPillHtml = isAuthed ? renderQuotaPillHtml(quota, byok, { href: '/settings?tab=byok' }) : '';
   const avatarHtml = renderAvatarMenuHtml({ session, quota, byok, isMember, menuOpen });
 
   return `
@@ -162,11 +163,7 @@ export function renderHeaderHtml({
       </a>
       <nav class="shell-nav" aria-label="${esc(t('nav.desktopAria', {}, 'Primary workspace navigation'))}">
         ${linksHtml}
-        <span class="shell-nav-divider" aria-hidden="true"></span>
-        <a class="${showcaseCls}" href="/lobby" data-nav-link data-nav-key="lobby"${showcaseActive ? ' aria-current="page"' : ''}>
-          ${isMember ? '<span class="showcase-dot" aria-hidden="true"></span>' : ''}
-          <span>${esc(showcaseLabel)}</span>
-        </a>
+        ${clubLinkHtml}
       </nav>
       <div class="header-actions">
         ${quotaPillHtml}
@@ -246,6 +243,8 @@ export function mountHeader(initialCtx = {}) {
 
     if (target.closest('[data-header-signout]')) {
       setMenuOpen(false);
+      const okToLogout = await confirmLogoutWithPendingDemo();
+      if (!okToLogout) return;
       await logout();
       const targetHome = getLocale() === 'fa' ? '/fa' : '/';
       if (typeof window !== 'undefined') window.location.assign(targetHome);

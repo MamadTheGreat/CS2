@@ -8,11 +8,13 @@
  */
 import { post } from '../core/api.js';
 import {
+  ensureByokRestoredFromVault,
   getActivePlayer,
   getPlayerCalibrationPayload,
   isAuthenticated,
   isLobbyMemberSession,
   isPublicUserSession,
+  isVerifiedFirebaseSession,
   restoreSession,
   signInWithGoogle,
 } from '../core/auth.js';
@@ -38,9 +40,9 @@ import { renderQuotaBarHtml } from '../components/quota-bar.js';
 
 const METRIC_META = Object.freeze({
   adr: { en: 'ADR', fa: 'میانگین دمیج (ADR)', unit: '', decimals: 1, polarity: 'higher_better' },
-  kd: { en: 'K/D Ratio', fa: 'نسبت K/D', unit: '', decimals: 2, polarity: 'higher_better' },
-  hs_pct: { en: 'Headshot %', fa: 'درصد هدشات', unit: '%', decimals: 0, polarity: 'higher_better' },
-  utility_damage: { en: 'Utility DMG / Game', fa: 'دمیج یوتیلیتی', unit: '', decimals: 1, polarity: 'higher_better' },
+  kd_ratio: { en: 'K/D Ratio', fa: 'نسبت K/D', unit: '', decimals: 2, polarity: 'higher_better' },
+  headshot_pct: { en: 'Headshot %', fa: 'درصد هدشات', unit: '%', decimals: 0, polarity: 'higher_better' },
+  utility_dmg_per_game: { en: 'Utility DMG / Game', fa: 'دمیج یوتیلیتی', unit: '', decimals: 1, polarity: 'higher_better' },
   kast_pct: { en: 'KAST %', fa: 'درصد KAST', unit: '%', decimals: 1, polarity: 'higher_better' },
   opening_duel_win_pct: { en: 'Opening Duel Win %', fa: 'برد دوئل اول', unit: '%', decimals: 1, polarity: 'higher_better' },
   early_death_pct: { en: 'Early Death (<20s) %', fa: 'مرگ زودهنگام (<20s)', unit: '%', decimals: 1, polarity: 'lower_better' },
@@ -463,8 +465,8 @@ export async function mount(ctx) {
     } catch {}
   };
 
-  const runDeepAnalysis = async ({ useSiteQuotaOnce = false } = {}) => {
-    if (disposed || !isAuthenticated() || localState.aiLoading) return;
+  const runDeepAnalysis = async ({ useSiteQuotaOnce = false } = {}, _retryAfterRestore = false) => {
+    if (disposed || !isAuthenticated() || (localState.aiLoading && !_retryAfterRestore)) return;
     const player = getActivePlayer();
     if (!player?.id) return;
     const effectiveSource = resolveEffectiveDataSource(localState.dataSource, {
@@ -478,6 +480,19 @@ export async function mount(ctx) {
     setByokRecovery(null);
     render();
 
+    if (
+      !useSiteQuotaOnce &&
+      !_retryAfterRestore &&
+      !getState().byok?.enabled &&
+      isVerifiedFirebaseSession() &&
+      typeof window !== 'undefined' &&
+      window.CS2Firebase?.getState?.()?.byokVault?.ct
+    ) {
+      await ensureByokRestoredFromVault();
+      if (disposed) return;
+    }
+
+    let retryingRestore = false;
     try {
       const res = await post('/api/ai/player-analysis', {
         playerId: player.id,
@@ -499,6 +514,20 @@ export async function mount(ctx) {
       }
     } catch (err) {
       if (disposed) return;
+      if (
+        err?.code === 'DAILY_QUOTA_EXCEEDED' &&
+        !useSiteQuotaOnce &&
+        !_retryAfterRestore &&
+        isVerifiedFirebaseSession() &&
+        typeof window !== 'undefined' &&
+        window.CS2Firebase?.getState?.()?.byokVault?.ct
+      ) {
+        const restored = await ensureByokRestoredFromVault({ force: true });
+        if (restored && !disposed) {
+          retryingRestore = true;
+          return runDeepAnalysis({ useSiteQuotaOnce: false }, true);
+        }
+      }
       if (err?.quota) setQuota(err.quota);
       if (err?.byokError) {
         const recPayload = {
@@ -513,8 +542,10 @@ export async function mount(ctx) {
         localState.aiError = err?.message || 'Could not generate AI Coach analysis.';
       }
     } finally {
-      localState.aiLoading = false;
-      render();
+      if (!retryingRestore) {
+        localState.aiLoading = false;
+        render();
+      }
     }
   };
 

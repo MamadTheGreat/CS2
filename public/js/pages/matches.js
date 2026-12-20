@@ -19,8 +19,9 @@ import {
   readPersonalDemoFileJson,
   scoreForMatch,
   subscribeDriveState,
+  updatePersonalMatch,
 } from '../core/drive.js';
-import { getState, removeMatch, subscribe } from '../core/state.js';
+import { getState, removeMatch, subscribe, upsertMatch } from '../core/state.js';
 import {
   esc,
   fmtDate,
@@ -28,11 +29,14 @@ import {
   fmtNum,
   fmtPct,
   getLocale,
+  lockBodyScroll,
   renderEmptyState,
   t,
   toast,
+  unlockBodyScroll,
 } from '../core/ui.js';
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
+import { attachDatePicker, parseIsoYmd, toIsoYmd } from '../components/date-picker.js';
 
 const MAP_SLUGS = {
   mirage: 'mirage',
@@ -143,6 +147,50 @@ function hasDemoArchive(match) {
   return Boolean(da && (da.overviewFileId || da.deepFileId || da.reportFileId));
 }
 
+export function formatTurningPointReason(reason, locale = 'en') {
+  const raw = String(reason || '').trim();
+  const isFa = String(locale || '').toLowerCase() === 'fa';
+  if (!raw) return isFa ? 'راند سرنوشت‌ساز بازی' : 'Turning point round';
+  if (!isFa) return raw;
+
+  const translateClause = (clauseRaw) => {
+    const c = String(clauseRaw || '').trim();
+    if (!c) return '';
+    if (c === 'Turning point round' || c === 'راند چرخشی') return 'راند سرنوشت‌ساز بازی';
+    if (c === 'Eco win vs full buy') return 'برد راند اکو مقابل فول‌بای حریف';
+    if (c === 'Eco win vs half buy') return 'برد راند اکو مقابل نیمه‌بای حریف';
+    if (c === 'Force-buy win vs full buy') return 'برد راند فورس‌بای مقابل فول‌بای حریف';
+    if (c === 'Force-buy win vs half buy') return 'برد راند فورس‌بای مقابل نیمه‌بای حریف';
+    if (c === '1v3+ clutch won') return 'برد کلاچ ۱ به ۳+';
+    if (c === '1v2 clutch won') return 'برد کلاچ ۱ به ۲';
+    if (c === '1v1 clutch won') return 'برد کلاچ ۱ به ۱';
+    if (c === 'Overcame 4v5 disadvantage') return 'جبران برتری عددی حریف (برد ۴ به ۵)';
+    if (c === 'Converted bonus round') return 'برد راند بونوس و تثبیت برتری';
+    if (c === 'Overtime round') return 'راند حساس اضافه‌وقت (Overtime)';
+    if (c === 'Match-point pressure') return 'فشار راند امتیاز پایانی (Match Point)';
+    if (c === 'Late tied round') return 'راند حساس در امتیاز مساوی اواخر بازی';
+
+    const streakMatch = c.match(/^Ended\s+(\d+)-round win streak$/i);
+    if (streakMatch) return `قطع نوار برد ${fmtDigits(streakMatch[1])} راندهٔ حریف`;
+
+    const mkMatch = c.match(/^(\d+)K impact round$/i);
+    if (mkMatch) return `راند تأثیرگذار با ${fmtDigits(mkMatch[1])} کیل در یک راند`;
+
+    const pistolMatch = c.match(/^Half\s+(\d+)\s+pistol round$/i);
+    if (pistolMatch) {
+      const halfNum = pistolMatch[1];
+      return halfNum === '2' ? 'برد راند پیستول نیمهٔ دوم' : halfNum === '1' ? 'برد راند پیستول نیمهٔ اول' : `برد راند پیستول نیمهٔ ${fmtDigits(halfNum)}`;
+    }
+    return c;
+  };
+
+  return raw
+    .split(/\s*;\s*/)
+    .map(translateClause)
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export function filterAndSortMatches(
   matches = [],
   { map = 'all', mode = 'all', query = '', sort = 'newest' } = {}
@@ -158,11 +206,13 @@ export function filterAndSortMatches(
     if (normMode !== 'all' && normalizeModeKey(m.mode) !== normMode) return false;
     if (q) {
       const hay = [
+        m.title,
         m.mapName,
         formatMapLabel(m.mapName),
         m.mode,
         m.result,
         m.note,
+        m.notes,
         m.steamPlayerName,
         `${m.team1Score}:${m.team2Score}`,
       ]
@@ -233,6 +283,69 @@ export function findDemoFocusPlayer(overviewDoc, match = {}, player = null) {
     if (scored.length && scored[0].diff <= 1) return scored[0].p;
   }
   return players[0];
+}
+
+export function computePlayerHsPct(stats = {}) {
+  const explicit = stats.hs_pct ?? stats.hs_percent ?? stats.headshot_pct ?? stats.hsPct;
+  if (explicit !== undefined && explicit !== null && explicit !== '' && Number.isFinite(Number(explicit))) {
+    return Math.max(0, Math.min(100, Number(explicit)));
+  }
+  const kills = Number(stats.kills ?? 0);
+  const hsKills = Number(stats.headshot_kills ?? stats.headshots ?? stats.hs_kills ?? NaN);
+  if (Number.isFinite(kills) && kills > 0 && Number.isFinite(hsKills) && hsKills >= 0) {
+    return Math.max(0, Math.min(100, (hsKills / kills) * 100));
+  }
+  return 0;
+}
+
+export function computeScoreboardRows(scoreboard = [], focusPlayer = null, roundCount = 0) {
+  if (!Array.isArray(scoreboard)) return [];
+  return scoreboard.map((p) => {
+    const ps = p?.stats || {};
+    const kills = Math.max(0, Number(ps.kills ?? 0) || 0);
+    const deaths = Math.max(0, Number(ps.deaths ?? 0) || 0);
+    const assists = Math.max(0, Number(ps.assists ?? 0) || 0);
+    const adr = Math.max(0, Number(ps.adr ?? 0) || 0);
+    const hs = computePlayerHsPct(ps);
+    const rawDamage = Number(ps.damage_dealt ?? ps.damage ?? NaN);
+    const damage =
+      Number.isFinite(rawDamage) && rawDamage >= 0
+        ? rawDamage
+        : adr > 0 && roundCount > 0
+          ? adr * roundCount
+          : 0;
+    const ud = Math.max(0, Number(ps.utility_damage ?? ps.ud ?? 0) || 0);
+    const mvp = Math.max(0, Number(ps.mvps ?? ps.mvp ?? 0) || 0);
+    const score = scoreForMatch({ kills, deaths, assists, damage, hs, adr, ud, mvp });
+    return {
+      raw: p,
+      name: String(p?.display_name || p?.name || 'Player'),
+      kills,
+      deaths,
+      assists,
+      adr,
+      hs,
+      score,
+      isFocus: Boolean(focusPlayer && p === focusPlayer),
+    };
+  });
+}
+
+export function sortScoreboardRows(rows = [], sortState = { key: 'score', dir: 'desc' }) {
+  const key = String(sortState?.key || 'score');
+  const dir = sortState?.dir === 'asc' ? 1 : -1;
+  return rows.slice().sort((a, b) => {
+    if (key === 'name') {
+      const cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      if (cmp !== 0) return cmp * dir;
+    } else {
+      const av = Number(a?.[key] ?? 0);
+      const bv = Number(b?.[key] ?? 0);
+      if (av !== bv) return (av - bv) * dir;
+    }
+    if (b.score !== a.score) return b.score - a.score;
+    return b.kills - a.kills;
+  });
 }
 
 export function extractMatchDetailMetrics(match, overviewDoc = null, player = null) {
@@ -457,21 +570,27 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       const hs = Number(m.stats?.hs || 0);
       const kd = k / Math.max(1, d);
       const demo = hasDemoArchive(m);
+      const customTitle = String(m.title || '').trim();
       return `
         <tr class="matches-row" data-match-href="/matches/${id}" tabindex="0" role="link">
           <td>
             <div class="matches-map-cell">
               <img class="matches-map-thumb" src="${esc(getMapThumbnailUrl(m.mapName))}" alt="" width="52" height="29" loading="lazy">
               <div class="matches-map-meta">
-                <a class="matches-map-name dir-ltr" href="/matches/${id}" data-nav-link>${esc(mapLabel)}</a>
-                <span class="matches-map-date">${esc(m.date ? fmtDate(m.date) : '—')}</span>
+                ${
+                  customTitle
+                    ? `<a class="matches-map-name" href="/matches/${id}" data-nav-link>${esc(customTitle)}</a>
+                       <span class="matches-map-date"><span class="dir-ltr">${esc(mapLabel)}</span> · ${esc(m.date ? fmtDate(m.date) : '—')}</span>`
+                    : `<a class="matches-map-name" href="/matches/${id}" data-nav-link><span class="dir-ltr">${esc(mapLabel)}</span></a>
+                       <span class="matches-map-date">${esc(m.date ? fmtDate(m.date) : '—')}</span>`
+                }
               </div>
             </div>
           </td>
           <td>${esc(modeDisplayLabel(m.mode, locale))}</td>
           <td><span class="matches-result-dot matches-result-dot--${rc}">${esc(resultText(m.result, locale))}</span></td>
-          <td class="col-num dir-ltr">${esc(fmtDigits(`${m.team1Score ?? 0}:${m.team2Score ?? 0}`))}</td>
-          <td class="col-num dir-ltr">${esc(fmtDigits(`${k}/${d}/${a}`))}</td>
+          <td class="col-num"><span class="dir-ltr">${esc(fmtDigits(`${m.team1Score ?? 0}:${m.team2Score ?? 0}`))}</span></td>
+          <td class="col-num"><span class="dir-ltr">${esc(fmtDigits(`${k}/${d}/${a}`))}</span></td>
           <td class="col-num">${esc(fmtNum(kd, 2))}</td>
           <td class="col-num">${esc(fmtNum(adr, 0))}</td>
           <td class="col-num">${esc(fmtPct(hs, 0))}</td>
@@ -491,17 +610,18 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       const adr = Number(m.stats?.adr || 0);
       const hs = Number(m.stats?.hs || 0);
       const kd = k / Math.max(1, d);
+      const customTitle = String(m.title || '').trim();
       return `
         <a class="matches-mob-card" href="/matches/${id}" data-nav-link>
           <div class="matches-mob-card__top">
             <div class="matches-map-cell">
               <img class="matches-map-thumb" src="${esc(getMapThumbnailUrl(m.mapName))}" alt="" width="52" height="29" loading="lazy">
               <div class="matches-map-meta">
-                <strong class="matches-map-name dir-ltr">${esc(mapLabel)}</strong>
-                <span class="matches-map-date">${esc(modeDisplayLabel(m.mode, locale))} · ${esc(m.date ? fmtDate(m.date) : '—')}</span>
+                <strong class="matches-map-name">${esc(customTitle || mapLabel)}</strong>
+                <span class="matches-map-date">${customTitle ? `<span class="dir-ltr">${esc(mapLabel)}</span> · ` : ''}${esc(modeDisplayLabel(m.mode, locale))} · ${esc(m.date ? fmtDate(m.date) : '—')}</span>
               </div>
             </div>
-            <span class="matches-result-dot matches-result-dot--${rc} dir-ltr">${esc(fmtDigits(`${m.team1Score ?? 0}:${m.team2Score ?? 0}`))}</span>
+            <span class="matches-result-dot matches-result-dot--${rc}"><span class="dir-ltr">${esc(fmtDigits(`${m.team1Score ?? 0}:${m.team2Score ?? 0}`))}</span></span>
           </div>
           <div class="matches-mob-card__stats">
             <div><span>K/D/A</span>${esc(fmtDigits(`${k}/${d}/${a}`))}</div>
@@ -666,57 +786,89 @@ function renderDetailTabBody(localState, match, metrics, locale) {
   const hasDemo = hasDemoArchive(match);
 
   if (tab === 'overview') {
-    const tpRoundSet = new Set(metrics.turningPoints.map((tp) => Number(tp.round_number)));
+    const tpByRound = new Map(metrics.turningPoints.map((tp) => [Number(tp.round_number), tp]));
     const roundsHtml = metrics.rounds.length
       ? `
         <section class="card stack stack--sm">
-          <div class="cluster" style="justify-content:space-between">
+          <div class="cluster" style="justify-content:space-between;flex-wrap:wrap;gap:6px">
             <h2 class="text-sm">${esc(isFa ? 'روند راندها' : 'Round Timeline')}</h2>
-            <span class="text-2xs text-muted">${esc(isFa ? 'آبی: CT · کهربایی: T · کادر سبز: نقطهٔ عطف' : 'Sky: CT · Amber: T · Lime ring: Turning Point')}</span>
+            <span class="text-2xs text-muted">${esc(isFa ? 'آبی: CT · کهربایی: T · کادر سبز: نقطهٔ عطف (کلیک کنید)' : 'Sky: CT · Amber: T · Lime ring: Turning Point (click for details)')}</span>
           </div>
           <div class="match-rounds-strip">
             ${metrics.rounds
               .map((r) => {
+                const rNum = Number(r.round_number);
                 const side = String(r.winner_side || '').toLowerCase();
                 const sideCls = side === 'ct' ? 'is-ct' : side === 't' ? 'is-t' : '';
-                const tpCls = tpRoundSet.has(Number(r.round_number)) ? 'is-tp' : '';
-                return `<div class="match-rnd-cell ${sideCls} ${tpCls}" title="R${esc(r.round_number)} · ${esc(r.winner_side || '')}">${esc(r.round_number)}</div>`;
+                const tpObj = tpByRound.get(rNum) || (r.is_turning_point ? {
+                  round_number: rNum,
+                  winner_side: r.winner_side,
+                  reason: r.turning_point_reason,
+                  swing_score: r.turning_point_score,
+                  bomb_plant_callout: r.bomb_plant_callout,
+                } : null);
+                if (tpObj) {
+                  const reasonTip = formatTurningPointReason(tpObj.reason, locale);
+                  return `<button type="button" class="match-rnd-cell ${sideCls} is-tp" data-tp-round="${rNum}" title="${esc(isFa ? `راند ${fmtDigits(rNum)} · ${reasonTip}` : `R${rNum} · ${reasonTip}`)}" aria-label="${esc(isFa ? `توضیح نقطه عطف راند ${fmtDigits(rNum)}` : `Turning point details for Round ${rNum}`)}">${esc(fmtDigits(rNum))}</button>`;
+                }
+                return `<div class="match-rnd-cell ${sideCls}" title="R${esc(r.round_number)} · ${esc(r.winner_side || '')}">${esc(fmtDigits(rNum))}</div>`;
               })
               .join('')}
           </div>
         </section>`
       : '';
 
-    const sbRows = metrics.scoreboard.length
+    const sbSort = localState.sbSort || { key: 'score', dir: 'desc' };
+    const sbData = computeScoreboardRows(metrics.scoreboard, metrics.focusPlayer, metrics.rounds?.length || 0);
+    const sortedSb = sortScoreboardRows(sbData, sbSort);
+    const sbCols = [
+      { key: 'name', label: isFa ? 'بازیکن' : 'Player', isNum: false },
+      { key: 'score', label: isFa ? 'نمره' : 'Score', isNum: true },
+      { key: 'kills', label: 'K', isNum: true },
+      { key: 'deaths', label: 'D', isNum: true },
+      { key: 'assists', label: 'A', isNum: true },
+      { key: 'adr', label: 'ADR', isNum: true },
+      { key: 'hs', label: 'HS%', isNum: true },
+    ];
+    const sbRows = sortedSb.length
       ? `
         <section class="card stack stack--sm">
-          <h2 class="text-sm">${esc(isFa ? 'اسکوربورد کامل دمو' : 'Full Demo Scoreboard')}</h2>
+          <div class="sb-head-row">
+            <h2 class="text-sm">${esc(isFa ? 'اسکوربورد کامل دمو' : 'Full Demo Scoreboard')}</h2>
+            <span class="text-2xs text-muted">${esc(isFa ? 'برای مرتب‌سازی روی عنوان هر ستون کلیک کنید' : 'Click any column header to sort')}</span>
+          </div>
           <div class="table-wrap">
-            <table class="data-table">
+            <table class="data-table data-table--sortable">
               <thead>
                 <tr>
-                  <th>${esc(isFa ? 'بازیکن' : 'Player')}</th>
-                  <th class="col-num">K</th>
-                  <th class="col-num">D</th>
-                  <th class="col-num">A</th>
-                  <th class="col-num">ADR</th>
-                  <th class="col-num">HS%</th>
+                  ${sbCols
+                    .map((col) => {
+                      const active = sbSort.key === col.key;
+                      const ariaSort = active ? (sbSort.dir === 'asc' ? 'ascending' : 'descending') : 'none';
+                      const arrow = active ? (sbSort.dir === 'asc' ? '↑' : '↓') : '⇅';
+                      return `<th class="${col.isNum ? 'col-num' : ''}" aria-sort="${ariaSort}">
+                        <button type="button" class="sb-sort-btn${active ? ' is-active' : ''}" data-sb-sort="${col.key}">
+                          <span>${esc(col.label)}</span>
+                          <span class="sb-sort-arrow" aria-hidden="true">${arrow}</span>
+                        </button>
+                      </th>`;
+                    })
+                    .join('')}
                 </tr>
               </thead>
               <tbody>
-                ${metrics.scoreboard
-                  .map((p) => {
-                    const ps = p?.stats || {};
-                    const isFocus = metrics.focusPlayer && p === metrics.focusPlayer;
-                    return `<tr class="${isFocus ? 'match-row--focus' : ''}">
-                      <td><strong class="dir-ltr">${esc(p.display_name || p.name || 'Player')}</strong></td>
-                      <td class="col-num">${esc(fmtDigits(ps.kills ?? 0))}</td>
-                      <td class="col-num">${esc(fmtDigits(ps.deaths ?? 0))}</td>
-                      <td class="col-num">${esc(fmtDigits(ps.assists ?? 0))}</td>
-                      <td class="col-num">${esc(fmtNum(ps.adr ?? 0, 1))}</td>
-                      <td class="col-num">${esc(fmtPct(ps.hs_pct ?? ps.hs_percent ?? 0, 0))}</td>
-                    </tr>`;
-                  })
+                ${sortedSb
+                  .map(
+                    (row) => `<tr class="${row.isFocus ? 'match-row--focus' : ''}">
+                      <td><strong class="dir-ltr">${esc(row.name)}</strong></td>
+                      <td class="col-num"><span class="dir-ltr sb-score-val">${esc(fmtNum(row.score, 1))}</span></td>
+                      <td class="col-num"><span class="dir-ltr">${esc(fmtDigits(row.kills))}</span></td>
+                      <td class="col-num"><span class="dir-ltr">${esc(fmtDigits(row.deaths))}</span></td>
+                      <td class="col-num"><span class="dir-ltr">${esc(fmtDigits(row.assists))}</span></td>
+                      <td class="col-num"><span class="dir-ltr">${esc(fmtNum(row.adr, 1))}</span></td>
+                      <td class="col-num"><span class="dir-ltr">${esc(fmtPct(row.hs, 0))}</span></td>
+                    </tr>`
+                  )
                   .join('')}
               </tbody>
             </table>
@@ -826,7 +978,7 @@ function renderDetailTabBody(localState, match, metrics, locale) {
           <td class="col-num">${esc(fmtDigits(c.rounds ?? 0))}</td>
           <td class="col-num">${esc(fmtDigits(c.wins ?? 0))}</td>
           <td class="col-num">${esc(c.win_pct == null ? '—' : fmtPct(c.win_pct, 1))}</td>
-          <td class="col-num dir-ltr">${esc(c.avg_equipment_value == null ? '—' : `$${Number(c.avg_equipment_value).toLocaleString()}`)}</td>
+          <td class="col-num"><span class="dir-ltr">${esc(c.avg_equipment_value == null ? '—' : `$${Number(c.avg_equipment_value).toLocaleString()}`)}</span></td>
         </tr>`;
       })
       .join('');
@@ -842,7 +994,7 @@ function renderDetailTabBody(localState, match, metrics, locale) {
               <div class="match-tp-item">
                 <div class="match-tp-item__body">
                   <strong class="text-sm">${esc(isFa ? `راند ${fmtDigits(tp.round_number)}` : `Round ${tp.round_number}`)}${tp.winner_side ? ` · ${esc(tp.winner_side)}` : ''}${tp.bomb_plant_callout ? ` · ${esc(tp.bomb_plant_callout)}` : ''}</strong>
-                  <span class="text-xs text-secondary">${esc(tp.reason || '')}</span>
+                  <span class="text-xs text-secondary">${esc(formatTurningPointReason(tp.reason, locale))}</span>
                 </div>
                 ${tp.swing_score != null ? `<span class="match-tp-item__meta">${esc(isFa ? 'تأثیر' : 'Swing')} ${esc(fmtNum(tp.swing_score, 1))}</span>` : ''}
               </div>`
@@ -903,7 +1055,7 @@ function renderDetailTabBody(localState, match, metrics, locale) {
               <td class="col-num">${esc(fmtDigits(w.kills ?? 0))}</td>
               <td class="col-num">${esc(w.headshot_pct == null ? '—' : fmtPct(w.headshot_pct, 1))}</td>
               <td class="col-num">${esc(fmtDigits(w.damage_dealt ?? 0))}</td>
-              <td class="col-num dir-ltr">${esc(w.shots == null ? '—' : fmtDigits(`${w.hits ?? 0} / ${w.shots}`))}</td>
+              <td class="col-num"><span class="dir-ltr">${esc(w.shots == null ? '—' : fmtDigits(isFa ? `${w.shots} / ${w.hits ?? 0}` : `${w.hits ?? 0} / ${w.shots}`))}</span></td>
               <td class="col-num">${esc(w.accuracy_proxy_pct == null ? '—' : fmtPct(w.accuracy_proxy_pct, 1))}</td>
             </tr>`
           )
@@ -911,6 +1063,13 @@ function renderDetailTabBody(localState, match, metrics, locale) {
       : '';
 
     const util = metrics.utility?.throws || {};
+    const smokeThrows = util.smokegrenade ?? util.smoke ?? util.smokes ?? 0;
+    const flashThrows = util.flashbang ?? util.flash ?? util.flashes ?? 0;
+    const molotovThrows = util.molotov_inc ?? util.molotov ?? util.incendiary ?? util.fire ?? 0;
+    const heThrows = util.hegrenade ?? util.he ?? 0;
+    const enemyFlashed = metrics.ef || metrics.utility?.enemy_blinds || metrics.utility?.effective_blinds || 0;
+    const utilDamage = metrics.ud || metrics.utility?.total_utility_damage || 0;
+
     return `
       <section class="card stack stack--sm">
         <h2 class="text-sm">${esc(isFa ? 'تفکیک سلاح‌ها' : 'Weapons Breakdown')}</h2>
@@ -924,7 +1083,7 @@ function renderDetailTabBody(localState, match, metrics, locale) {
                       <th class="col-num">${esc(isFa ? 'کیل' : 'Kills')}</th>
                       <th class="col-num">HS%</th>
                       <th class="col-num">${esc(isFa ? 'دمیج' : 'Damage')}</th>
-                      <th class="col-num">${esc(isFa ? 'اصابت/شلیک' : 'Hits/Shots')}</th>
+                      <th class="col-num">${esc(isFa ? 'اصابت / شلیک' : 'Hits/Shots')}</th>
                       <th class="col-num">${esc(isFa ? 'دقت' : 'Accuracy')}</th>
                     </tr>
                   </thead>
@@ -938,12 +1097,12 @@ function renderDetailTabBody(localState, match, metrics, locale) {
       <section class="card stack stack--sm">
         <h2 class="text-sm">${esc(isFa ? 'یوتیلیتی' : 'Utility Summary')}</h2>
         <div class="match-kv-grid">
-          <div class="match-kv"><span>${esc(isFa ? 'اسموک' : 'Smokes')}</span><b>${esc(fmtDigits(util.smoke ?? util.smokes ?? 0))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'فلش' : 'Flashes')}</span><b>${esc(fmtDigits(util.flash ?? util.flashes ?? 0))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'مولوتف/آتش' : 'Molotov / Incendiary')}</span><b>${esc(fmtDigits(util.molotov ?? util.fire ?? 0))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'نارنجک HE' : 'HE Grenades')}</span><b>${esc(fmtDigits(util.he ?? 0))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'دشمن فلش‌شده' : 'Enemies Flashed')}</span><b>${esc(fmtDigits(metrics.ef))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'دمیج یوتیلیتی' : 'Utility Damage')}</span><b>${esc(fmtDigits(metrics.ud))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'اسموک' : 'Smokes')}</span><b>${esc(fmtDigits(smokeThrows))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'فلش' : 'Flashes')}</span><b>${esc(fmtDigits(flashThrows))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'مولوتف/آتش' : 'Molotov / Incendiary')}</span><b>${esc(fmtDigits(molotovThrows))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'نارنجک HE' : 'HE Grenades')}</span><b>${esc(fmtDigits(heThrows))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'دشمن فلش‌شده' : 'Enemies Flashed')}</span><b>${esc(fmtDigits(enemyFlashed))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'دمیج یوتیلیتی' : 'Utility Damage')}</span><b>${esc(fmtDigits(utilDamage))}</b></div>
         </div>
       </section>
     `;
@@ -957,7 +1116,7 @@ function renderDetailTabBody(localState, match, metrics, locale) {
       <div class="cluster" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
         <div>
           <h2 class="text-sm">${esc(isFa ? 'کارت خلاصه بازی و خروجی دیسکورد' : 'Match Recap & Discord Copy')}</h2>
-          <p class="text-xs text-muted">${esc(isFa ? 'بدون مصرف سهمیه AI — آماده کپی مستقیم در دیسکورد به زبان فعال.' : 'Zero Gemini quota used — formatted for instant Discord paste in your active language.')}</p>
+          <p class="text-xs text-muted">${esc(isFa ? 'این متن با فرمت Markdown فقط برای کپی و ارسال دستی در دیسکورد است (جایی منتشر نمی‌شود و سهمیه AI مصرف نمی‌کند).' : 'Ready-to-paste Discord Markdown template (private until you copy it — zero Gemini quota used).')}</p>
         </div>
         <div class="cluster">
           <button type="button" class="btn btn--outline btn--sm" data-matches-action="refresh-recap" ${localState.recapLoading ? 'disabled' : ''}>${esc(isFa ? 'به‌روزرسانی' : 'Refresh')}</button>
@@ -973,7 +1132,7 @@ function renderDetailTabBody(localState, match, metrics, locale) {
                   (tp) => `<div class="match-tp-item">
                     <div class="match-tp-item__body">
                       <strong class="text-xs">${esc(isFa ? `راند ${fmtDigits(tp.roundNumber)}` : `R${tp.roundNumber}`)}${tp.winnerSide ? ` · ${esc(tp.winnerSide)}` : ''}${tp.callout ? ` · ${esc(tp.callout)}` : ''}</strong>
-                      <span class="text-xs text-secondary">${esc(tp.reason || '')}</span>
+                      <span class="text-xs text-secondary">${esc(formatTurningPointReason(tp.reason, locale))}</span>
                     </div>
                   </div>`
                 )
@@ -1037,11 +1196,16 @@ export function renderDetailHtml(localState, locale = getLocale()) {
         <img class="match-hero__bg" src="${esc(getMapThumbnailUrl(match.mapName))}" alt="" width="960" height="540">
         <div class="match-hero__main">
           <div class="match-hero__title-row">
-            <h1 class="match-hero__title dir-ltr">${esc(mapLabel)}</h1>
+            ${
+              match.title
+                ? `<h1 class="match-hero__title">${esc(match.title)}</h1>`
+                : `<h1 class="match-hero__title dir-ltr">${esc(mapLabel)}</h1>`
+            }
             <span class="match-hero__score dir-ltr">${esc(fmtDigits(`${match.team1Score ?? 0}:${match.team2Score ?? 0}`))}</span>
             <span class="matches-result-dot matches-result-dot--${rc}">${esc(resultText(match.result, locale))}</span>
           </div>
           <div class="match-hero__meta">
+            ${match.title ? `<span class="dir-ltr">${esc(mapLabel)}</span><span>·</span>` : ''}
             <span>${esc(modeDisplayLabel(match.mode, locale))}</span>
             <span>·</span>
             <span>${esc(match.date ? fmtDate(match.date) : '—')}</span>
@@ -1052,6 +1216,7 @@ export function renderDetailHtml(localState, locale = getLocale()) {
         </div>
         <div class="match-hero__actions">
           <button type="button" class="btn btn--accent-outline btn--sm" data-matches-action="ask-match-coach">${esc(isFa ? 'تحلیل با مربی AI' : 'Ask AI Coach')}</button>
+          <button type="button" class="btn btn--outline btn--sm" data-matches-action="edit-match">${esc(isFa ? 'ویرایش' : 'Edit')}</button>
           <button type="button" class="btn btn--outline btn--sm" data-matches-action="delete-match">${esc(isFa ? 'حذف' : 'Delete')}</button>
         </div>
       </section>
@@ -1115,6 +1280,7 @@ export async function mount(ctx) {
     radarLoading: false,
     recap: null,
     recapLoading: false,
+    sbSort: { key: 'score', dir: 'desc' },
   };
 
   const syncActiveMatch = () => {
@@ -1321,6 +1487,16 @@ export async function mount(ctx) {
       return;
     }
 
+    const sbSortBtn = target.closest('[data-sb-sort]');
+    if (sbSortBtn) {
+      const nextKey = sbSortBtn.getAttribute('data-sb-sort') || 'score';
+      const cur = localState.sbSort || { key: 'score', dir: 'desc' };
+      const nextDir = cur.key === nextKey ? (cur.dir === 'desc' ? 'asc' : 'desc') : nextKey === 'name' ? 'asc' : 'desc';
+      localState.sbSort = { key: nextKey, dir: nextDir };
+      render();
+      return;
+    }
+
     const tabBtn = target.closest('[data-detail-tab]');
     if (tabBtn) {
       const nextTab = tabBtn.getAttribute('data-detail-tab') || 'overview';
@@ -1336,6 +1512,15 @@ export async function mount(ctx) {
         if (nextTab === 'recap' && !localState.recap) {
           void loadRecap();
         }
+      }
+      return;
+    }
+
+    const tpBtn = target.closest('[data-tp-round]');
+    if (tpBtn && localState.activeMatch) {
+      const roundNum = Number(tpBtn.getAttribute('data-tp-round'));
+      if (Number.isFinite(roundNum) && roundNum > 0) {
+        openTurningPointModal(roundNum, localState.activeMatch);
       }
       return;
     }
@@ -1437,6 +1622,10 @@ export async function mount(ctx) {
         });
         return;
       }
+      if (act === 'edit-match' && localState.activeMatch) {
+        openEditMatchModal(localState.activeMatch);
+        return;
+      }
       if (act === 'delete-match' && localState.activeMatch) {
         try {
           const res = await deletePersonalMatch(localState.activeMatch.id, { requireConfirm: true });
@@ -1523,12 +1712,228 @@ export async function mount(ctx) {
     render();
   });
 
+  let activeEditCleanup = null;
+
+  const openEditMatchModal = (match) => {
+    if (!match || typeof document === 'undefined') return;
+    if (activeEditCleanup) {
+      activeEditCleanup();
+      activeEditCleanup = null;
+    }
+
+    const locale = getLocale();
+    const isFa = locale === 'fa';
+    const parsedDate = parseIsoYmd(match.date || new Date().toISOString());
+    let selectedIso = toIsoYmd(parsedDate.gy, parsedDate.gm, parsedDate.gd);
+    let saving = false;
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'match-edit-backdrop';
+    backdrop.setAttribute('role', 'presentation');
+    backdrop.innerHTML = `
+      <div class="match-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="match-edit-title" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-edit-head">
+          <h2 id="match-edit-title">${esc(isFa ? 'ویرایش بازی' : 'Edit Match')}</h2>
+          <button type="button" class="match-edit-close" data-edit-close aria-label="${esc(isFa ? 'بستن' : 'Close')}">✕</button>
+        </div>
+        <form class="match-edit-form" id="match-edit-form" autocomplete="off">
+          <div class="field">
+            <label class="field__label" for="match-edit-name">${esc(isFa ? 'عنوان بازی' : 'Match Title')}</label>
+            <input class="input" id="match-edit-name" type="text" maxlength="120" value="${esc(match.title || '')}" placeholder="${esc(isFa ? `اختیاری — پیش‌فرض: ${formatMapLabel(match.mapName)}` : `Optional — defaults to ${formatMapLabel(match.mapName)}`)}">
+          </div>
+          <div class="field">
+            <span class="field__label">${esc(isFa ? 'تاریخ بازی (شمسی)' : 'Match Date (Gregorian)')}</span>
+            <div id="match-edit-date-host"></div>
+          </div>
+          <div class="match-edit-actions">
+            <button type="button" class="btn btn--ghost btn--sm" data-edit-close>${esc(isFa ? 'انصراف' : 'Cancel')}</button>
+            <button type="submit" class="btn btn--primary btn--sm" id="match-edit-save">${esc(isFa ? 'ذخیره تغییرات' : 'Save Changes')}</button>
+          </div>
+        </form>
+      </div>`;
+
+    document.body.appendChild(backdrop);
+    lockBodyScroll();
+
+    const dateHost = backdrop.querySelector('#match-edit-date-host');
+    const picker = attachDatePicker(dateHost, {
+      value: selectedIso,
+      locale,
+      onSelect: (iso) => {
+        selectedIso = iso;
+      },
+    });
+
+    const closeModal = () => {
+      picker.destroy();
+      backdrop.remove();
+      document.removeEventListener('keydown', onModalKey);
+      unlockBodyScroll();
+      if (activeEditCleanup === closeModal) activeEditCleanup = null;
+    };
+    activeEditCleanup = closeModal;
+
+    const onModalKey = (ev) => {
+      if (ev.key === 'Escape' && !ev.defaultPrevented && !backdrop.querySelector('.mm-cal-pop')) {
+        closeModal();
+      }
+    };
+    document.addEventListener('keydown', onModalKey);
+
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop || ev.target.closest?.('[data-edit-close]')) {
+        if (!saving) closeModal();
+      }
+    });
+
+    const form = backdrop.querySelector('#match-edit-form');
+    const titleInput = backdrop.querySelector('#match-edit-name');
+    const saveBtn = backdrop.querySelector('#match-edit-save');
+    titleInput?.focus();
+
+    form?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (saving) return;
+      saving = true;
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = isFa ? 'در حال ذخیره...' : 'Saving...';
+      }
+      try {
+        const nextTitle = String(titleInput?.value || '').trim();
+        const nextDate = picker.getValue() || selectedIso;
+        const res = await updatePersonalMatch(match.id, {
+          title: nextTitle,
+          date: nextDate,
+        });
+        if (res?.match) {
+          upsertMatch(res.match);
+          localState.activeMatch = res.match;
+        }
+        toast(isFa ? 'اطلاعات بازی به‌روزرسانی شد.' : 'Match updated.', 'success');
+        closeModal();
+        render();
+      } catch (err) {
+        toast(err?.message || (isFa ? 'ذخیره تغییرات ناموفق بود.' : 'Could not update match.'), 'danger');
+        saving = false;
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = isFa ? 'ذخیره تغییرات' : 'Save Changes';
+        }
+      }
+    });
+  };
+
+  let activeTpCleanup = null;
+
+  const openTurningPointModal = (roundNum, match) => {
+    if (!match || typeof document === 'undefined') return;
+    if (activeTpCleanup) {
+      activeTpCleanup();
+      activeTpCleanup = null;
+    }
+    const locale = getLocale();
+    const isFa = locale === 'fa';
+    const player = getActivePlayer();
+    const metrics = extractMatchDetailMetrics(match, localState.overviewDoc, player);
+    const rObj = metrics.rounds.find((r) => Number(r.round_number) === roundNum) || null;
+    const tpObj = metrics.turningPoints.find((tp) => Number(tp.round_number) === roundNum) || (rObj ? {
+      round_number: roundNum,
+      winner_side: rObj.winner_side,
+      reason: rObj.turning_point_reason,
+      swing_score: rObj.turning_point_score,
+      bomb_plant_callout: rObj.bomb_plant_callout,
+    } : null);
+    if (!tpObj) return;
+
+    const side = String(tpObj.winner_side || rObj?.winner_side || '').toUpperCase();
+    const sideBadgeCls = side === 'CT' ? 'is-ct-ink' : side === 'T' ? 'is-t-ink' : '';
+    const callout = String(tpObj.bomb_plant_callout || rObj?.bomb_plant_callout || '').trim();
+    const rawReason = String(tpObj.reason || rObj?.turning_point_reason || '').trim();
+    const localizedClauses = rawReason
+      ? rawReason.split(/\s*;\s*/).map((part) => formatTurningPointReason(part, locale)).filter(Boolean)
+      : [formatTurningPointReason('', locale)];
+    const swingVal = tpObj.swing_score ?? rObj?.turning_point_score;
+    const scoreBefore = tpObj.score_before || rObj?.score_before || '';
+    const scoreAfter = tpObj.score_after || rObj?.score_after || '';
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'match-edit-backdrop';
+    backdrop.setAttribute('role', 'presentation');
+    backdrop.innerHTML = `
+      <div class="match-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="match-tp-title" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-edit-head">
+          <h2 id="match-tp-title">${esc(isFa ? `نقطهٔ عطف راند ${fmtDigits(roundNum)}` : `Round ${roundNum} Turning Point`)}</h2>
+          <button type="button" class="match-edit-close" data-tp-close aria-label="${esc(isFa ? 'بستن' : 'Close')}">✕</button>
+        </div>
+        <div class="match-tp-modal-body">
+          <div class="match-kv-grid">
+            ${side ? `<div class="match-kv"><span>${esc(isFa ? 'برنده راند' : 'Round Winner')}</span><b class="${sideBadgeCls}">${esc(side)}</b></div>` : ''}
+            ${swingVal != null ? `<div class="match-kv"><span>${esc(isFa ? 'امتیاز تأثیر (Swing)' : 'Swing Impact')}</span><b>${esc(fmtNum(swingVal, 1))}</b></div>` : ''}
+            ${callout ? `<div class="match-kv"><span>${esc(isFa ? 'محل کاشت بمب' : 'Bomb Plant')}</span><b class="dir-ltr">${esc(callout)}</b></div>` : ''}
+            ${scoreBefore && scoreAfter ? `<div class="match-kv"><span>${esc(isFa ? 'تغییر امتیاز' : 'Score Shift')}</span><b class="dir-ltr">${esc(fmtDigits(`${scoreBefore} → ${scoreAfter}`))}</b></div>` : ''}
+          </div>
+          <div class="match-tp-modal-reasons">
+            <strong class="text-xs">${esc(isFa ? 'چرا این راند نقطهٔ عطف بود؟' : 'Why was this round a turning point?')}</strong>
+            <ul>
+              ${localizedClauses.map((clause) => `<li>${esc(clause)}</li>`).join('')}
+            </ul>
+            <p class="text-xs text-muted">${esc(isFa ? 'راندهای نقطهٔ عطف معمولاً روند اکونومی حریف را می‌شکنند یا کفهٔ برتری روانی و امتیازی بازی را تغییر می‌دهند.' : 'Turning points shift the match economy, break momentum streaks, or swing high-leverage late rounds.')}</p>
+          </div>
+          <div class="match-edit-actions">
+            <button type="button" class="btn btn--ghost btn--sm" data-tp-close>${esc(isFa ? 'بستن' : 'Close')}</button>
+            <button type="button" class="btn btn--primary btn--sm" data-tp-ask>${esc(isFa ? 'تحلیل این راند با مربی AI' : 'Ask AI Coach about this round')}</button>
+          </div>
+        </div>
+      </div>`;
+
+    document.body.appendChild(backdrop);
+    lockBodyScroll();
+
+    const closeModal = () => {
+      backdrop.remove();
+      document.removeEventListener('keydown', onTpKey);
+      unlockBodyScroll();
+      if (activeTpCleanup === closeModal) activeTpCleanup = null;
+    };
+    activeTpCleanup = closeModal;
+
+    const onTpKey = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeModal();
+      }
+    };
+    document.addEventListener('keydown', onTpKey);
+
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop || ev.target.closest?.('[data-tp-close]')) {
+        closeModal();
+        return;
+      }
+      if (ev.target.closest?.('[data-tp-ask]')) {
+        const mapLabel = formatMapLabel(match.mapName);
+        const reasonSummary = localizedClauses.join('، ');
+        const prompt = isFa
+          ? `نقطهٔ عطف راند ${roundNum} در مپ ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `، برنده ${side}` : ''}${callout ? `، پلنت در ${callout}` : ''}) با دلیل «${reasonSummary}» را تحلیل کن و بگو در چنین راندی چه تصمیم تاکتیکی بهتر است؟`
+          : `Analyze Round ${roundNum} turning point on ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `, ${side} win` : ''}${callout ? `, plant at ${callout}` : ''}) — reason: "${rawReason || reasonSummary}". What tactical decision matters most here?`;
+        closeModal();
+        openChatWithPrompt({
+          prompt,
+          context: { dataSource: 'personal', scope: { mode: 'match', matchId: String(match.id || '') } },
+        });
+      }
+    });
+  };
+
   render();
   void hydrateData();
 
   return {
     unmount: () => {
       disposed = true;
+      if (activeEditCleanup) activeEditCleanup();
+      if (activeTpCleanup) activeTpCleanup();
       container.removeEventListener('click', onClick);
       container.removeEventListener('change', onChange);
       container.removeEventListener('input', onInput);

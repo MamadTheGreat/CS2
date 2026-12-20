@@ -130,6 +130,14 @@
 
   function detectUrlLocale(locationOverride) {
     const loc = locationOverride || (globalRef && globalRef.location ? globalRef.location : null);
+    const search = String(loc && loc.search ? loc.search : '').trim();
+    if (search) {
+      try {
+        const sp = new URLSearchParams(search);
+        const qLang = resolveSupportedLocale(sp.get('lang') || sp.get('locale') || '');
+        if (qLang) return qLang;
+      } catch {}
+    }
     const pathname = String(loc && loc.pathname ? loc.pathname : '').trim().toLowerCase();
     if (!pathname) return '';
     if (pathname === '/fa' || pathname.startsWith('/fa/')) return resolveSupportedLocale('fa');
@@ -383,7 +391,7 @@
         liveSample: 'نمونهٔ زنده',
         privacyByok: 'حریم خصوصی و BYOK',
         showcase5v5: 'ویترین ۵v۵',
-        lobby5v5: 'لابی ۵v۵',
+        lobby5v5: 'کلاب ۵v۵',
         dashboard: 'داشبورد',
         matchesTab: 'بازی‌ها',
         maps: 'مپ‌ها',
@@ -432,19 +440,19 @@
         logout: 'خروج',
       },
       lobbyLink: {
-        memberTitle: 'عضویت تأییدشدهٔ لابی ۵v۵',
-        memberDesc: 'حساب گوگل شما به پروفایل لابی دوستانه متصل است. هم تاریخچهٔ شخصی و هم کارنامهٔ لابی ۵v۵ در دسترس شماست.',
-        openProfileBtn: 'مشاهدهٔ پروفایل لابی ۵v۵',
-        unlinkBtn: 'لغو اتصال جیمیل از لابی',
-        unlinkConfirm: 'اتصال جیمیل شما از این بازیکن لابی قطع می‌شود و حساب شما به حالت فضای شخصی مستقل برمی‌گردد. نام کاربری و رمز قدیمی (در صورت وجود) حفظ خواهد شد.',
-        unlinkedToast: 'اتصال حساب گوگل از لابی قطع شد؛ اکنون در فضای شخصی مستقل هستید.',
-        optionalTitle: 'اتصال به لابی دوستانه (اختیاری)',
-        optionalDesc: 'اگر از قبل دعوت‌نامهٔ اختصاصی دارید، کد دعوت یک‌بارمصرف را وارد کنید تا حساب گوگل شما به پروفایل لابی متصل شود.',
+        memberTitle: 'عضویت تأییدشدهٔ کلاب ۵v۵',
+        memberDesc: 'حساب گوگل شما به پروفایل کلاب دوستانه متصل است. هم تاریخچهٔ شخصی و هم کارنامهٔ کلاب ۵v۵ در دسترس شماست.',
+        openProfileBtn: 'مشاهدهٔ پروفایل کلاب ۵v۵',
+        unlinkBtn: 'لغو اتصال جیمیل از کلاب',
+        unlinkConfirm: 'اتصال جیمیل شما از این بازیکن کلاب قطع می‌شود و حساب شما به حالت فضای شخصی مستقل برمی‌گردد. نام کاربری و رمز قدیمی (در صورت وجود) حفظ خواهد شد.',
+        unlinkedToast: 'اتصال حساب گوگل از کلاب قطع شد؛ اکنون در فضای شخصی مستقل هستید.',
+        optionalTitle: 'اتصال به کلاب دوستانه (اختیاری)',
+        optionalDesc: 'اگر از قبل دعوت‌نامهٔ اختصاصی دارید، کد دعوت یک‌بارمصرف را وارد کنید تا حساب گوگل شما به پروفایل کلاب متصل شود.',
         invitePlaceholder: 'CS2L-XXXX-XXXX-XXXX-XXXX',
         redeemBtn: 'ثبت کد دعوت',
         redeemingBtn: 'در حال بررسی...',
-        linkedToast: 'حساب گوگل شما با موفقیت به پروفایل «{name}» در لابی متصل شد.',
-        codeRequiredErr: 'لطفاً کد دعوت لابی را وارد کنید.',
+        linkedToast: 'حساب گوگل شما با موفقیت به پروفایل «{name}» در کلاب متصل شد.',
+        codeRequiredErr: 'لطفاً کد دعوت کلاب را وارد کنید.',
       },
       footer: {
         privacy: 'حریم خصوصی',
@@ -808,7 +816,7 @@
         liveSample: 'Live Sample',
         privacyByok: 'Privacy & BYOK',
         showcase5v5: '5v5 Showcase',
-        lobby5v5: '5v5 Lobby',
+        lobby5v5: '5v5 Club',
         dashboard: 'Dashboard',
         matchesTab: 'Matches',
         maps: 'Maps',
@@ -857,19 +865,19 @@
         logout: 'Sign Out',
       },
       lobbyLink: {
-        memberTitle: 'Verified 5v5 Lobby Member',
-        memberDesc: 'Your Google account is linked to a friend lobby profile. Both your personal history and 5v5 lobby stats are available.',
-        openProfileBtn: 'Open 5v5 Lobby Profile',
-        unlinkBtn: 'Unlink Google from Lobby',
-        unlinkConfirm: 'Your Google email will be unlinked from this lobby player and switched back to your isolated personal workspace. Any backup username/password stays intact.',
-        unlinkedToast: 'Google account unlinked from the lobby; you are now in your isolated personal workspace.',
-        optionalTitle: 'Join a Friend Lobby (Optional)',
-        optionalDesc: 'If you received a personal single-use invite code, enter it below to link this Google account to your lobby profile.',
+        memberTitle: 'Verified 5v5 Club Member',
+        memberDesc: 'Your Google account is linked to a friend club profile. Both your personal history and 5v5 club stats are available.',
+        openProfileBtn: 'Open 5v5 Club Profile',
+        unlinkBtn: 'Unlink Google from Club',
+        unlinkConfirm: 'Your Google email will be unlinked from this club player and switched back to your isolated personal workspace. Any backup username/password stays intact.',
+        unlinkedToast: 'Google account unlinked from the club; you are now in your isolated personal workspace.',
+        optionalTitle: 'Connect to Club (Optional)',
+        optionalDesc: 'If you received a personal single-use invite code, enter it below to link this Google account to your club profile.',
         invitePlaceholder: 'CS2L-XXXX-XXXX-XXXX-XXXX',
         redeemBtn: 'Redeem Invite Code',
         redeemingBtn: 'Verifying...',
-        linkedToast: 'Your Google account is now linked to "{name}" in the 5v5 lobby.',
-        codeRequiredErr: 'Please enter your lobby invite code.',
+        linkedToast: 'Your Google account is now linked to "{name}" in the 5v5 club.',
+        codeRequiredErr: 'Please enter your club invite code.',
       },
       footer: {
         privacy: 'Privacy',
@@ -2037,7 +2045,7 @@
       mapsEmpty: 'هنوز آماری برای مپ‌ها ثبت نشده است.',
       privacyAria: 'حریم خصوصی و نمایش در لابی عمومی',
       privacyTitle: 'حریم خصوصی و نمایش در لابی عمومی',
-      privacyDesc: 'با فعال‌سازی، فقط خلاصهٔ استیم (تعداد بازی، نرخ برد، K/D و مپ محبوب) در پروفایل لابی دیده می‌شود.',
+      privacyDesc: 'با فعال‌سازی، فقط خلاصهٔ استیم (تعداد بازی، نرخ برد، K/D و مپ محبوب) در پروفایل کلاب دیده می‌شود.',
       privacyToggleAria: 'تغییر وضعیت نمایش خلاصه استیم در پروفایل عمومی',
       privacyOn: '✓ در پروفایل عمومی نمایش داده می‌شود',
       privacyOff: 'مخفی در پروفایل عمومی',
@@ -2477,7 +2485,7 @@
       badgeActive: 'فعال',
       badgeStandard: 'سهمیهٔ استاندارد',
       inputLabel: 'کلید Gemini API شخصی',
-      inputPlaceholder: 'AIza...',
+      inputPlaceholder: 'AQ. ... / AIza...',
       inputHint: 'کلید به‌صورت رمزنگاری‌شده در سرور نگهداری می‌شود، در هیچ لاگی ثبت نمی‌شود و پس از ثبت صرفاً به شکل پوشیده نمایش داده می‌شود.',
       showKey: 'نمایش',
       hideKey: 'مخفی',
@@ -2495,7 +2503,7 @@
       errGeneric: 'عملیات روی کلید انجام نشد. دوباره تلاش کنید.',
       guideTitle: 'راهنمای ۳مرحله‌ای دریافت کلید رایگان از Google AI Studio',
       guideStep1: 'وارد <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio (API Keys)</a> شوید و با حساب گوگل وارد شوید.',
-      guideStep2: 'روی <strong>Create API key</strong> کلیک کنید و کلید ساخته‌شده (شروع با <code>AIza</code>) را کپی کنید.',
+      guideStep2: 'روی <strong>Create API key</strong> کلیک کنید و کلید ساخته‌شده را کپی کنید.',
       guideStep3: 'کلید را در کادر بالا وارد کنید و روی <strong>«بررسی و فعال‌سازی کلید»</strong> بزنید. هر زمان بخواهید می‌توانید با یک کلیک آن را حذف کنید.',
     },
     byokErr: {
@@ -4385,7 +4393,7 @@
       badgeActive: 'Active',
       badgeStandard: 'Standard Quota',
       inputLabel: 'Personal Gemini API key',
-      inputPlaceholder: 'AIza...',
+      inputPlaceholder: 'AQ. ... / AIza...',
       inputHint: 'Your key is encrypted on the server, never written to logs, and only ever displayed in masked form.',
       showKey: 'Show',
       hideKey: 'Hide',
@@ -4403,7 +4411,7 @@
       errGeneric: 'Could not update the API key. Please try again.',
       guideTitle: '3-step guide to get a free key from Google AI Studio',
       guideStep1: 'Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio (API Keys)</a> and sign in with Google.',
-      guideStep2: 'Click <strong>Create API key</strong> and copy the generated key (starts with <code>AIza</code>).',
+      guideStep2: 'Click <strong>Create API key</strong> and copy the generated key.',
       guideStep3: 'Paste it above and click <strong>Verify & Activate Key</strong>. You can remove it instantly at any time.',
     },
     byokErr: {

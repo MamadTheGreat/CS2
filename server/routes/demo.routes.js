@@ -45,6 +45,7 @@ import {
   findLatestReadyDemoJob,
   cleanupExpiredDemoJobs,
   refundDemoJobQuotaOnce,
+  chargeDemoJobQuotaOnce,
   downloadAndProcessDemoFromUrl,
 } from '../services/demo-pipeline.js';
 import { buildInstantDemoCoachReport } from '../services/demo-insights.js';
@@ -518,6 +519,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         kind: 'demoParses',
         isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
         locale: localeUrl411,
+        dryRun: true,
       });
 
       const jobId = uid();
@@ -525,14 +527,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       const uploadPath = path.join(dir, validated.uploadFileName);
       const demPath = path.join(dir, validated.safeDemFileName);
       const outDir = path.join(dir, 'out');
-      try {
-        await fs.promises.mkdir(outDir, { recursive: true });
-      } catch (mkErr) {
-        if (!urlQuotaRes.adminBypass) {
-          refundUserQuota({ uid: qKeyUrl411, kind: 'demoParses', dateUtc: urlQuotaRes.dateUtc });
-        }
-        throw mkErr;
-      }
+      await fs.promises.mkdir(outDir, { recursive: true });
 
       const now = Date.now();
       const job = {
@@ -555,11 +550,22 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         chunkLock: Promise.resolve(),
         preview: null,
         error: '',
+        locale: localeUrl411,
+        quotaMeta: {
+          uid: qKeyUrl411,
+          kind: 'demoParses',
+          dateUtc: urlQuotaRes.dateUtc,
+          adminBypass: Boolean(urlQuotaRes.adminBypass),
+          charged: false,
+          refunded: false,
+        },
         progress: {
           stage: 'uploading',
           stagePct: 0,
           overallPct: 0,
-          detail: 'در حال آماده‌سازی دانلود مستقیم دمو از سرور استیم...',
+          detail: localeUrl411 === 'en'
+            ? 'Preparing direct demo download from Steam...'
+            : 'در حال آماده‌سازی دانلود مستقیم دمو از سرور استیم...',
           stages: { uploading: 0 },
         },
         createdAt: now,
@@ -700,6 +706,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           kind: 'demoParses',
           isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
           locale: locale411,
+          dryRun: true,
         });
         job.locale = locale411;
         job.quotaMeta = {
@@ -707,6 +714,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           kind: 'demoParses',
           dateUtc: quotaRes.dateUtc,
           adminBypass: Boolean(quotaRes.adminBypass),
+          charged: false,
           refunded: false,
         };
         let queueInfo;
@@ -773,6 +781,10 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         queue: getDemoQueueStats(),
         preview: job.status === 'ready' ? job.preview : null,
         error: job.status === 'error' ? job.error : '',
+        quota: getUserQuotaSnapshot({
+          uid: resolveUserQuotaKey(auth),
+          isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
+        }),
       });
     } catch (err) {
       next(err);
@@ -1073,6 +1085,9 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           }),
         ]);
 
+        const finalQuota = chargeDemoJobQuotaOnce(job);
+        await persistDemoJobMeta(job).catch(() => {});
+
         writeEvent({
           type: 'done',
           ok: true,
@@ -1086,6 +1101,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           contractFormat: primaryFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
           totalBytes,
           elapsedMs: Date.now() - startedAt,
+          ...(finalQuota ? { quota: finalQuota } : {}),
         });
         res.end();
       } catch (uploadErr) {
@@ -1196,6 +1212,9 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       const job = await getOrRestoreDemoJob(jobId);
       if (job) {
         assertDemoJobAccess(job, auth);
+        if (job.status !== 'ready') {
+          refundDemoJobQuotaOnce(job);
+        }
         job.aborted = true;
         removeJobFromDemoQueue(jobId);
         if (job.downloadAbortController) {
@@ -1212,7 +1231,13 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         const targetDir = path.join(DEMO_TEMP_ROOT, jobId);
         await fs.promises.rm(targetDir, { recursive: true, force: true }).catch(() => {});
       }
-      res.json({ ok: true });
+      res.json({
+        ok: true,
+        quota: getUserQuotaSnapshot({
+          uid: resolveUserQuotaKey(auth),
+          isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
+        }),
+      });
     } catch (err) {
       next(err);
     }

@@ -241,9 +241,19 @@ async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
     return false;
   };
 
+  const ensureExecutable = (binPath) => {
+    try {
+      const st = fs.statSync(binPath);
+      if ((st.mode & 0o111) === 0) {
+        fs.chmodSync(binPath, 0o755);
+      }
+    } catch {}
+    return fs.existsSync(binPath);
+  };
+
   // 1) Fastest engine: vendored mxmlnkn/librapidarchive (ibzip2) — runtime SIMD + LUT Huffman + multi-core (~2.6x-3.5x faster than lbzip2)
   const ibzip2Fast = path.join(scriptDir, 'ibzip2_fast');
-  if (fs.existsSync(ibzip2Fast)) {
+  if (fs.existsSync(ibzip2Fast) && ensureExecutable(ibzip2Fast)) {
     if (await runProgressBinary(ibzip2Fast, [srcPath, dstDemPath])) {
       return true;
     }
@@ -263,7 +273,7 @@ async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
 
   // 1c) Built-in native multi-core C libbz2 extractor (zero Python/BigInt/GIL overhead)
   const nativeFastBz2 = path.join(scriptDir, 'fast_bz2_native');
-  if (fs.existsSync(nativeFastBz2)) {
+  if (fs.existsSync(nativeFastBz2) && ensureExecutable(nativeFastBz2)) {
     if (await runProgressBinary(nativeFastBz2, [srcPath, dstDemPath])) {
       return true;
     }

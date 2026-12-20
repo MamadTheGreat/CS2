@@ -4032,15 +4032,47 @@ export function buildPersonalMatchRecap({
             : (Array.isArray(primaryDoc?.turning_points) ? primaryDoc.turning_points : [])))
     : [];
 
+  const localizeTpReason = (rawText) => {
+    const raw = String(rawText || '').trim();
+    if (!raw || raw === 'راند چرخشی' || raw === 'Turning point round') {
+      return tServer(loc, 'turningPointFallback');
+    }
+    if (isEn) return raw;
+    const translateClause = (clauseRaw) => {
+      const c = String(clauseRaw || '').trim();
+      if (!c) return '';
+      if (c === 'Eco win vs full buy') return 'برد اکو مقابل فول‌بای حریف';
+      if (c === 'Eco win vs half buy') return 'برد اکو مقابل نیمه‌بای حریف';
+      if (c === 'Force-buy win vs full buy') return 'برد فورس‌بای مقابل فول‌بای حریف';
+      if (c === 'Force-buy win vs half buy') return 'برد فورس‌بای مقابل نیمه‌بای حریف';
+      if (c === '1v3+ clutch won') return 'برد کلاچ ۱ به ۳+';
+      if (c === '1v2 clutch won') return 'برد کلاچ ۱ به ۲';
+      if (c === '1v1 clutch won') return 'برد کلاچ ۱ به ۱';
+      if (c === 'Overcame 4v5 disadvantage') return 'جبران برتری عددی حریف (۴ به ۵)';
+      if (c === 'Converted bonus round') return 'برد راند بونوس';
+      if (c === 'Overtime round') return 'راند اضافه‌وقت (Overtime)';
+      if (c === 'Match-point pressure') return 'فشار راند امتیاز پایانی';
+      if (c === 'Late tied round') return 'راند حساس در امتیاز مساوی';
+      const streakMatch = c.match(/^Ended\s+(\d+)-round win streak$/i);
+      if (streakMatch) return `قطع نوار برد ${streakMatch[1]} رانده حریف`;
+      const mkMatch = c.match(/^(\d+)K impact round$/i);
+      if (mkMatch) return `راند تأثیرگذار ${mkMatch[1]} کیل`;
+      const pistolMatch = c.match(/^Half\s+(\d+)\s+pistol round$/i);
+      if (pistolMatch) {
+        return pistolMatch[1] === '2' ? 'راند پیستول نیمه دوم' : pistolMatch[1] === '1' ? 'راند پیستول نیمه اول' : `راند پیستول نیمه ${pistolMatch[1]}`;
+      }
+      return c;
+    };
+    return raw.split(/\s*;\s*/).map(translateClause).filter(Boolean).join(' · ');
+  };
+
   const turningPoints = rawTurningPoints
     .filter((tp) => tp && num(tp.round_number ?? tp.roundNumber) > 0)
     .sort((a, b) => (num(b.swing_score ?? b.swingScore) - num(a.swing_score ?? a.swingScore)) || (num(a.round_number ?? a.roundNumber) - num(b.round_number ?? b.roundNumber)))
     .slice(0, 3)
     .map((tp) => {
       const rawReason = String(tp.reason || (Array.isArray(tp.reasons) ? tp.reasons[0] : '') || '').trim();
-      const resolvedReason = (!rawReason || rawReason === 'راند چرخشی' || rawReason === 'Turning point round')
-        ? tServer(loc, 'turningPointFallback')
-        : rawReason;
+      const resolvedReason = localizeTpReason(rawReason);
       const sideRaw = String(tp.winner_side || tp.winnerSide || '').toUpperCase();
       const winnerSide = sideRaw === 'CT' || sideRaw === 'T' ? sideRaw : null;
       const calloutRaw = tp.bomb_plant_callout || tp.callout || '';

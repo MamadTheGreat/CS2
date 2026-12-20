@@ -4,7 +4,7 @@
  */
 import { get } from '../core/api.js';
 import { isVerifiedFirebaseSession } from '../core/auth.js';
-import { esc, fmtDigits, t, toast } from '../core/ui.js';
+import { esc, fmtDigits, lockBodyScroll, t, toast, unlockBodyScroll } from '../core/ui.js';
 
 export const ACTIVE_DUTY_MAPS = [
   'Mirage',
@@ -266,6 +266,7 @@ export function openOnboardingModal({
       if (settled) return;
       settled = true;
       document.removeEventListener('keydown', onKeyDown);
+      unlockBodyScroll();
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
       if (prevFocused && typeof prevFocused.focus === 'function') {
         try {
@@ -454,6 +455,7 @@ export function openOnboardingModal({
     });
 
     document.addEventListener('keydown', onKeyDown);
+    lockBodyScroll();
     paint();
     root.appendChild(backdrop);
   });

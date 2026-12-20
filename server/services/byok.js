@@ -10,7 +10,13 @@ import { normalizeServerLocale } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
 import { getUserQuotaSnapshot, syncQuotaRecordByokState } from './quota.js';
 
-const BYOK_STORE_PATH = String(process.env.BYOK_STORE_PATH || '').trim() || '/tmp/cs2-coach-byok.json';
+const LEGACY_BYOK_STORE_PATH = '/tmp/cs2-coach-byok.json';
+const DEFAULT_BYOK_STORE_PATH = path.resolve(
+  typeof process?.cwd === 'function' ? process.cwd() : '/tmp',
+  '.data',
+  'cs2-coach-byok.json'
+);
+const BYOK_STORE_PATH = String(process.env.BYOK_STORE_PATH || '').trim() || DEFAULT_BYOK_STORE_PATH;
 const byokMemoryMap = new Map();
 let byokStoreLoaded = false;
 
@@ -35,6 +41,7 @@ export function redactApiKeySecrets(text, explicitSecret = '') {
     out = out.split(sec).join('[REDACTED_KEY]');
   }
   return out
+    .replace(/AQ\.[0-9A-Za-z._-]{10,}/g, 'AQ.••••[REDACTED]')
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, 'AIza••••[REDACTED]')
     .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]');
 }
@@ -56,11 +63,11 @@ export function validateGeminiApiKeyFormat(rawKey, locale = 'fa') {
       400
     );
   }
-  if (!/^AIza[0-9A-Za-z_-]{16,}$/.test(k) && !/^[A-Za-z0-9._-]{24,140}$/.test(k)) {
+  if (!/^(?:AQ\.[0-9A-Za-z._-]{16,}|AIza[0-9A-Za-z_-]{16,}|[A-Za-z0-9._-]{24,140})$/.test(k)) {
     throw createError(
       isEn
-        ? 'This does not look like a valid Gemini API key (expected key starting with AIza...).'
-        : 'این مقدار شبیه یک کلید معتبر Gemini API نیست (کلید معمولاً با AIza شروع می‌شود).',
+        ? 'This does not look like a valid Gemini API key (expected a Google AI Studio key starting with AQ. or AIza).'
+        : 'این مقدار شبیه یک کلید معتبر Gemini API نیست (کلیدهای Google AI Studio با AQ. یا AIza شروع می‌شوند).',
       400
     );
   }
@@ -106,8 +113,18 @@ export function ensureByokStoreLoaded() {
   if (byokStoreLoaded) return;
   byokStoreLoaded = true;
   try {
-    if (!fs.existsSync(BYOK_STORE_PATH)) return;
-    const raw = fs.readFileSync(BYOK_STORE_PATH, 'utf8');
+    let sourcePath = BYOK_STORE_PATH;
+    let migratedFromLegacy = false;
+    if (
+      !fs.existsSync(sourcePath) &&
+      BYOK_STORE_PATH === DEFAULT_BYOK_STORE_PATH &&
+      fs.existsSync(LEGACY_BYOK_STORE_PATH)
+    ) {
+      sourcePath = LEGACY_BYOK_STORE_PATH;
+      migratedFromLegacy = true;
+    }
+    if (!fs.existsSync(sourcePath)) return;
+    const raw = fs.readFileSync(sourcePath, 'utf8');
     const parsed = raw ? JSON.parse(raw) : null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
     for (const [uid, rec] of Object.entries(parsed)) {
@@ -121,6 +138,9 @@ export function ensureByokStoreLoaded() {
         lastErrorCode: typeof rec.lastErrorCode === 'string' ? rec.lastErrorCode.slice(0, 48) : '',
         lastErrorAt: typeof rec.lastErrorAt === 'string' ? rec.lastErrorAt : '',
       });
+    }
+    if (migratedFromLegacy && byokMemoryMap.size > 0) {
+      persistByokStoreSafe();
     }
   } catch {
     // Keep memory store functional if encrypted file is absent or unreadable
@@ -310,6 +330,86 @@ export function removeUserByokSecret(uid) {
     lastErrorCode: '',
     lastErrorAt: '',
   };
+}
+
+const VAULT_B64_RE = /^[A-Za-z0-9+/=]+$/;
+
+export function validateByokVaultEnvelope(vault) {
+  if (!vault || typeof vault !== 'object' || Array.isArray(vault)) return null;
+  if (Number(vault.v) !== 1) return null;
+  const iv = String(vault.iv || '').trim();
+  const tag = String(vault.tag || '').trim();
+  const ct = String(vault.ct || '').trim();
+  if (
+    iv.length < 12 || iv.length > 32 || !VAULT_B64_RE.test(iv) ||
+    tag.length < 16 || tag.length > 40 || !VAULT_B64_RE.test(tag) ||
+    ct.length < 16 || ct.length > 512 || !VAULT_B64_RE.test(ct)
+  ) {
+    return null;
+  }
+  return { v: 1, iv, tag, ct };
+}
+
+export function exportEncryptedByokVaultRecord(uid) {
+  ensureByokStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) return null;
+  const rec = byokMemoryMap.get(safeUid);
+  if (!rec || !rec.enc) return null;
+  const decrypted = decryptByokSecret(rec.enc, safeUid);
+  if (!decrypted) return null;
+  const enc = validateByokVaultEnvelope({ v: 1, ...rec.enc });
+  if (!enc) return null;
+  const maskedKey = String(rec.maskedKey || maskGeminiApiKey(decrypted)).slice(0, 24);
+  return {
+    v: 1,
+    iv: enc.iv,
+    tag: enc.tag,
+    ct: enc.ct,
+    maskedKey,
+    lastTestOk: Boolean(rec.lastTestOk),
+    lastTestedAt: String(rec.lastTestedAt || '').slice(0, 40),
+  };
+}
+
+export function restoreEncryptedByokVaultRecord(uid, vault) {
+  ensureByokStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid) {
+    return { restored: false, meta: getUserByokMeta(safeUid) };
+  }
+  const existing = byokMemoryMap.get(safeUid);
+  if (existing && decryptByokSecret(existing.enc, safeUid)) {
+    return { restored: true, alreadyActive: true, meta: getUserByokMeta(safeUid) };
+  }
+  const env = validateByokVaultEnvelope(vault);
+  if (!env) {
+    return { restored: false, meta: getUserByokMeta(safeUid) };
+  }
+  const decrypted = decryptByokSecret(env, safeUid);
+  if (!decrypted) {
+    return { restored: false, meta: getUserByokMeta(safeUid) };
+  }
+  try {
+    validateGeminiApiKeyFormat(decrypted, 'en');
+  } catch {
+    return { restored: false, meta: getUserByokMeta(safeUid) };
+  }
+  const maskedKey = maskGeminiApiKey(decrypted).slice(0, 24);
+  const nowIso = new Date().toISOString();
+  const lastTestedAt = String(vault?.lastTestedAt || '').trim().slice(0, 40);
+  byokMemoryMap.set(safeUid, {
+    enc: env,
+    maskedKey,
+    updatedAt: nowIso,
+    lastTestedAt,
+    lastTestOk: vault?.lastTestOk !== undefined ? Boolean(vault.lastTestOk) : true,
+    lastErrorCode: '',
+    lastErrorAt: '',
+  });
+  persistByokStoreSafe();
+  syncByokMetaIntoQuotaRecord(safeUid, true, maskedKey);
+  return { restored: true, alreadyActive: false, meta: getUserByokMeta(safeUid) };
 }
 
 export function mapByokUpstreamError(err, locale = 'fa', rawKey = '') {

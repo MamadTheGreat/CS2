@@ -28,6 +28,73 @@
     de_vertigo: Object.freeze({ pos_x: -3168, pos_y: 1762, scale: 4.0, z_threshold: 11700 }),
   });
 
+  const MAP_RADAR_IMAGES = Object.freeze({
+    de_mirage: Object.freeze({
+      upper: '/assets/radars/preview/de_mirage.png',
+      upperHd: '/assets/radars/svg/de_mirage.svg',
+      lower: null,
+      lowerHd: null,
+    }),
+    de_inferno: Object.freeze({
+      upper: '/assets/radars/preview/de_inferno.png',
+      upperHd: '/assets/radars/svg/de_inferno.svg',
+      lower: null,
+      lowerHd: null,
+    }),
+    de_dust2: Object.freeze({
+      upper: '/assets/radars/preview/de_dust2.png',
+      upperHd: '/assets/radars/svg/de_dust2.svg',
+      lower: null,
+      lowerHd: null,
+    }),
+    de_nuke: Object.freeze({
+      upper: '/assets/radars/preview/de_nuke.png',
+      upperHd: '/assets/radars/svg/de_nuke.svg',
+      lower: '/assets/radars/preview/de_nuke_lower.png',
+      lowerHd: '/assets/radars/hd/de_nuke_lower.png',
+    }),
+    de_ancient: Object.freeze({
+      upper: '/assets/radars/preview/de_ancient.png',
+      upperHd: '/assets/radars/svg/de_ancient.svg',
+      lower: null,
+      lowerHd: null,
+    }),
+    de_anubis: Object.freeze({
+      upper: '/assets/radars/preview/de_anubis.png',
+      upperHd: '/assets/radars/svg/de_anubis.svg',
+      lower: null,
+      lowerHd: null,
+    }),
+    de_overpass: Object.freeze({
+      upper: '/assets/radars/preview/de_overpass.png',
+      upperHd: '/assets/radars/hd/de_overpass.png',
+      lower: null,
+      lowerHd: null,
+    }),
+    de_train: Object.freeze({
+      upper: '/assets/radars/preview/de_train.png',
+      upperHd: '/assets/radars/hd/de_train.png',
+      lower: '/assets/radars/preview/de_train_lower.png',
+      lowerHd: '/assets/radars/hd/de_train_lower.png',
+    }),
+    de_vertigo: Object.freeze({
+      upper: '/assets/radars/preview/de_vertigo.png',
+      upperHd: '/assets/radars/hd/de_vertigo.png',
+      lower: '/assets/radars/preview/de_vertigo_lower.png',
+      lowerHd: '/assets/radars/hd/de_vertigo_lower.png',
+    }),
+  });
+
+  function getRadarImageUrl(mapKey, levelFilter = 'all', quality = 'preview') {
+    const entry = MAP_RADAR_IMAGES[mapKey];
+    if (!entry) return '';
+    const useHd = quality === 'hd' || quality === 'fullscreen';
+    if (levelFilter === 'lower' && entry.lower) {
+      return (useHd && entry.lowerHd) || entry.lower;
+    }
+    return (useHd && entry.upperHd) || entry.upper || '';
+  }
+
   const MAP_CALLOUT_ZONES = Object.freeze({
     de_mirage: Object.freeze([
       { name: 'Palace', x: [-250, 350], y: [-2480, -1950] },
@@ -455,7 +522,7 @@
     const ry = clampCoord(pt.radar_y);
     if (rx === null || ry === null) return;
     const callout = resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: pt.level, area_callout: pt.area_callout });
-    bucket.push({
+    const entry = {
       radar_x: rx,
       radar_y: ry,
       count: Math.max(1, Math.round(Number(pt.count) || 1)),
@@ -464,7 +531,14 @@
       round_number: toFinite(pt.round_number),
       weapon: pt.weapon ? String(pt.weapon) : null,
       side: pt.side ? String(pt.side) : null,
-    });
+      actor_name: pt.actor_name ? String(pt.actor_name).slice(0, 64) : null,
+      victim_name: pt.victim_name ? String(pt.victim_name).slice(0, 64) : null,
+      headshot: Boolean(pt.headshot),
+      utility_type: pt.utility_type ? String(pt.utility_type).slice(0, 32) : null,
+      damage: toFinite(pt.damage),
+      is_trade: Boolean(pt.is_trade),
+    };
+    bucket.push(entry);
   }
 
   function extractMatchRadarPoints(opts = {}) {
@@ -476,6 +550,19 @@
 
     const points = { kills: [], deaths: [], bomb_plants: [], utility: [] };
     const ovPlayers = Array.isArray(overview?.players) ? overview.players : [];
+    const playerNameById = new Map();
+    for (const pl of ovPlayers) {
+      if (!pl) continue;
+      const pid = pl.player_id != null ? String(pl.player_id) : '';
+      const nm = String(pl.display_name || pl.name || '').trim();
+      if (pid && nm) playerNameById.set(pid, nm);
+    }
+    const resolveName = (id, fallbackName) => {
+      if (fallbackName && String(fallbackName).trim()) return String(fallbackName).trim();
+      if (id != null && playerNameById.has(String(id))) return playerNameById.get(String(id));
+      return null;
+    };
+
     const focusPlayer = matchFocusPlayer(ovPlayers, opts);
     const focusPid = focusPlayer?.player_id ? String(focusPlayer.player_id) : null;
     const hasPlayerFilter = focusScope === 'player' && Boolean(focusPid);
@@ -494,9 +581,14 @@
           if (evType === 'kill') {
             const killerPid = ev.actor_id || ev.killer_id || ev.actor_player_id || null;
             const victimPid = (Array.isArray(ev.target_ids) && ev.target_ids[0]) || ev.victim_id || ev.target_player_id || null;
+            const killerName = resolveName(killerPid, ev.actor_name || ev.killer_name);
+            const victimName = resolveName(victimPid, ev.victim_name || ev.target_name);
             const killPos = readEventRadarPos(mapKey, ev.radar_position, ev.position, qUnits);
             const deathPos = readEventRadarPos(mapKey, ev.target_radar_position, ev.target_position, qUnits) || killPos;
-            const wpName = ev.weapon_id || ev.weapon || null;
+            const wpName = ev.weapon_id || ev.weapon || ev.data?.weapon || null;
+            const isHs = Boolean(ev.headshot || ev.is_headshot || ev.data?.headshot);
+            const isTrade = Boolean(ev.is_trade || ev.trade || ev.data?.is_trade);
+            const dmgVal = toFinite(ev.damage ?? ev.data?.damage);
             if (!hasPlayerFilter || (killerPid && String(killerPid) === focusPid)) {
               if (killPos) {
                 pushPoint(points.kills, mapKey, {
@@ -505,6 +597,12 @@
                   area_callout: ev.area_callout || null,
                   round_number: rNum,
                   weapon: wpName,
+                  side: ev.actor_side || ev.side || null,
+                  actor_name: killerName,
+                  victim_name: victimName,
+                  headshot: isHs,
+                  is_trade: isTrade,
+                  damage: dmgVal,
                 });
               }
             }
@@ -516,6 +614,12 @@
                   area_callout: ev.target_area_callout || ev.area_callout || null,
                   round_number: rNum,
                   weapon: wpName,
+                  side: ev.target_side || ev.victim_side || null,
+                  actor_name: killerName,
+                  victim_name: victimName,
+                  headshot: isHs,
+                  is_trade: isTrade,
+                  damage: dmgVal,
                 });
               }
             }
@@ -531,11 +635,13 @@
                     count: 1,
                     area_callout: ev.area_callout || null,
                     round_number: rNum,
+                    actor_name: resolveName(bPid, ev.actor_name || ev.player_name),
+                    side: 'T',
                   });
                 }
               }
             }
-          } else if (evType === 'smoke' || evType === 'fire' || evType === 'utility') {
+          } else if (evType === 'smoke' || evType === 'fire' || evType === 'utility' || evType === 'flash' || evType === 'he') {
             const uPid = ev.actor_id || ev.player_id || ev.actor_player_id || null;
             if (!hasPlayerFilter || !uPid || String(uPid) === focusPid) {
               const pos = readEventRadarPos(mapKey, ev.radar_position, ev.position, qUnits);
@@ -545,6 +651,10 @@
                   count: 1,
                   area_callout: ev.area_callout || null,
                   round_number: rNum,
+                  actor_name: resolveName(uPid, ev.actor_name || ev.player_name),
+                  utility_type: ev.utility_type || ev.grenade_type || ev.data?.utility_type || evType,
+                  weapon: ev.weapon_id || ev.weapon || null,
+                  side: ev.actor_side || ev.side || null,
                 });
               }
             }
@@ -562,6 +672,11 @@
               count: 1,
               area_callout: th.end_area_callout || th.start_area_callout || null,
               round_number: rNum,
+              actor_name: resolveName(thPid, th.player_name),
+              utility_type: th.utility_type || th.grenade_type || th.type || 'utility',
+              weapon: th.weapon || null,
+              damage: toFinite(th.damage),
+              side: th.side || null,
             });
           }
         }
@@ -573,6 +688,7 @@
               count: 1,
               area_callout: r.tactical_summary?.bomb_plant_callout || null,
               round_number: rNum,
+              side: 'T',
             });
           }
         }
@@ -820,6 +936,13 @@
     });
   }
 
+  function getLocale() {
+    if (globalRef?.CS2I18n && typeof globalRef.CS2I18n.getLocale === 'function') {
+      return globalRef.CS2I18n.getLocale() === 'en' ? 'en' : 'fa';
+    }
+    return 'fa';
+  }
+
   function defaultLabels() {
     const tFn = globalRef?.CS2I18n && typeof globalRef.CS2I18n.t === 'function'
       ? (k, vars, fb) => globalRef.CS2I18n.t(k, vars, fb)
@@ -994,22 +1117,28 @@
     return s;
   }
 
-  function renderRadarMarkersSvg(points, type, levelFilter, activeZone) {
-    const filtered = (points || []).filter((pt) => {
-      if (levelFilter === 'upper' && pt.level === 'lower') return false;
-      if (levelFilter === 'lower' && pt.level === 'upper') return false;
-      return true;
-    });
+  function renderRadarMarkersSvg(points, type, levelFilter, activeZone, selectedEvent = null) {
+    const indexed = (points || [])
+      .map((pt, rawIdx) => ({ pt, rawIdx }))
+      .filter(({ pt }) => {
+        if (levelFilter === 'upper' && pt.level === 'lower') return false;
+        if (levelFilter === 'lower' && pt.level === 'upper') return false;
+        return true;
+      });
 
-    return filtered.map((pt, idx) => {
+    return indexed.map(({ pt, rawIdx }) => {
       const x = Number(pt.radar_x);
       const y = Number(pt.radar_y);
       const w = Math.max(1, Number(pt.count) || 1);
       const rBase = type === 'bomb_plants' ? 14 : type === 'utility' ? 11 : 12;
       const radius = Math.min(28, rBase + Math.sqrt(w - 1) * 4.5);
       const callout = pt.area_callout || '';
-      const dimmed = activeZone && callout && activeZone !== callout;
-      const opacity = dimmed ? '0.28' : '0.94';
+      const isSelected = Boolean(selectedEvent && selectedEvent.type === type && selectedEvent.idx === rawIdx);
+      const dimmed = !isSelected && ((selectedEvent && selectedEvent.type) || (activeZone && callout && activeZone !== callout));
+      const opacity = isSelected ? '1' : dimmed ? '0.32' : '0.94';
+      const selRing = isSelected
+        ? `<circle class="cs2-rm-pt-ring" cx="${x}" cy="${y}" r="${(radius + 11).toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="3" stroke-dasharray="5 3"></circle>`
+        : '';
       const titleParts = [
         type === 'kills' ? 'Kill' : type === 'deaths' ? 'Death' : type === 'bomb_plants' ? 'Bomb Plant' : 'Utility',
         callout ? `@ ${callout}` : '',
@@ -1018,9 +1147,12 @@
         pt.round_number ? `R${pt.round_number}` : '',
       ].filter(Boolean).join(' ');
 
+      const hitR = Math.max(16, radius + 9).toFixed(1);
       if (type === 'kills') {
-        return `<g class="cs2-rm-pt is-kill" data-callout="${escHtml(callout)}" data-pt-type="kills" data-pt-idx="${idx}" opacity="${opacity}">
+        return `<g class="cs2-rm-pt is-kill${isSelected ? ' is-selected' : ''}" data-callout="${escHtml(callout)}" data-pt-type="kills" data-pt-idx="${rawIdx}" opacity="${opacity}">
           <title>${escHtml(titleParts)}</title>
+          <circle cx="${x}" cy="${y}" r="${hitR}" fill="rgba(0,0,0,0.001)" class="cs2-rm-hit"></circle>
+          ${selRing}
           <circle cx="${x}" cy="${y}" r="${(radius + 6).toFixed(1)}" fill="rgba(200,243,107,0.16)"></circle>
           <circle cx="${x}" cy="${y}" r="${radius.toFixed(1)}" fill="rgba(200,243,107,0.88)" stroke="#091007" stroke-width="2.5"></circle>
           ${w > 1 ? `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="900" fill="#091007">${w}</text>` : ''}
@@ -1028,8 +1160,10 @@
       }
       if (type === 'deaths') {
         const arm = Math.max(6, radius * 0.62);
-        return `<g class="cs2-rm-pt is-death" data-callout="${escHtml(callout)}" data-pt-type="deaths" data-pt-idx="${idx}" opacity="${opacity}">
+        return `<g class="cs2-rm-pt is-death${isSelected ? ' is-selected' : ''}" data-callout="${escHtml(callout)}" data-pt-type="deaths" data-pt-idx="${rawIdx}" opacity="${opacity}">
           <title>${escHtml(titleParts)}</title>
+          <circle cx="${x}" cy="${y}" r="${hitR}" fill="rgba(0,0,0,0.001)" class="cs2-rm-hit"></circle>
+          ${selRing}
           <circle cx="${x}" cy="${y}" r="${(radius + 5).toFixed(1)}" fill="rgba(255,98,105,0.16)"></circle>
           <circle cx="${x}" cy="${y}" r="${radius.toFixed(1)}" fill="rgba(220,38,38,0.84)" stroke="#160708" stroke-width="2.4"></circle>
           <line x1="${(x - arm).toFixed(1)}" y1="${(y - arm).toFixed(1)}" x2="${(x + arm).toFixed(1)}" y2="${(y + arm).toFixed(1)}" stroke="#fff5f5" stroke-width="2.6" stroke-linecap="round"></line>
@@ -1040,22 +1174,26 @@
       if (type === 'bomb_plants') {
         const d = Math.max(10, radius * 0.95);
         const pts = `${x},${(y - d).toFixed(1)} ${(x + d).toFixed(1)},${y} ${x},${(y + d).toFixed(1)} ${(x - d).toFixed(1)},${y}`;
-        return `<g class="cs2-rm-pt is-plant" data-callout="${escHtml(callout)}" data-pt-type="bomb_plants" data-pt-idx="${idx}" opacity="${opacity}">
+        return `<g class="cs2-rm-pt is-plant${isSelected ? ' is-selected' : ''}" data-callout="${escHtml(callout)}" data-pt-type="bomb_plants" data-pt-idx="${rawIdx}" opacity="${opacity}">
           <title>${escHtml(titleParts)}</title>
+          <circle cx="${x}" cy="${y}" r="${hitR}" fill="rgba(0,0,0,0.001)" class="cs2-rm-hit"></circle>
+          ${selRing}
           <polygon points="${pts}" fill="rgba(251,191,36,0.92)" stroke="#1b1203" stroke-width="2.6"></polygon>
           ${w > 1 ? `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="10.5" font-weight="900" fill="#1b1203">${w}</text>` : ''}
         </g>`;
       }
       // utility
-      return `<g class="cs2-rm-pt is-utility" data-callout="${escHtml(callout)}" data-pt-type="utility" data-pt-idx="${idx}" opacity="${opacity}">
+      return `<g class="cs2-rm-pt is-utility${isSelected ? ' is-selected' : ''}" data-callout="${escHtml(callout)}" data-pt-type="utility" data-pt-idx="${rawIdx}" opacity="${opacity}">
         <title>${escHtml(titleParts)}</title>
+        <circle cx="${x}" cy="${y}" r="${hitR}" fill="rgba(0,0,0,0.001)" class="cs2-rm-hit"></circle>
+        ${selRing}
         <circle cx="${x}" cy="${y}" r="${radius.toFixed(1)}" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2.6" stroke-dasharray="4 2"></circle>
         ${w > 1 ? `<text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="10" font-weight="800" fill="#bae6fd">${w}</text>` : ''}
       </g>`;
     }).join('');
   }
 
-  function renderRadarSvgMarkup(dataset, viewState = {}) {
+  function renderRadarSvgMarkup(dataset, viewState = {}, renderOpts = {}) {
     const L = defaultLabels();
     if (!dataset || !dataset.supported || !dataset.mapKey) {
       return `<div class="cs2-radar-unsupported">${escHtml(L.unsupportedMap)}</div>`;
@@ -1069,65 +1207,94 @@
       bomb_plants: viewState.layers?.bomb_plants !== false,
       utility: Boolean(viewState.layers?.utility),
     };
+    const quality = renderOpts.quality === 'hd' ? 'hd' : 'preview';
+    const selectedEvent = renderOpts.selectedEvent || null;
     const activeZone = String(viewState.selectedZone || viewState.hoveredZone || '').trim();
     const zones = resolveZoneRectsForMap(dataset.mapKey, levelFilter);
     const zSummary = dataset.zonesSummary || {};
+    const radarImgUrl = getRadarImageUrl(dataset.mapKey, levelFilter, quality);
+    const hasRadarImg = Boolean(radarImgUrl);
 
     const gridLines = [];
-    for (let g = 128; g < RADAR_CANVAS_SIZE; g += 128) {
-      gridLines.push(`<line x1="${g}" y1="0" x2="${g}" y2="1024" stroke="rgba(148,163,184,0.08)" stroke-width="1"></line>`);
-      gridLines.push(`<line x1="0" y1="${g}" x2="1024" y2="${g}" stroke="rgba(148,163,184,0.08)" stroke-width="1"></line>`);
+    if (!hasRadarImg) {
+      for (let g = 128; g < RADAR_CANVAS_SIZE; g += 128) {
+        gridLines.push(`<line x1="${g}" y1="0" x2="${g}" y2="1024" stroke="rgba(148,163,184,0.08)" stroke-width="1"></line>`);
+        gridLines.push(`<line x1="0" y1="${g}" x2="1024" y2="${g}" stroke="rgba(148,163,184,0.08)" stroke-width="1"></line>`);
+      }
     }
 
     const zoneNodes = zones.map((z) => {
       const zs = zSummary[z.name] || { kills: 0, deaths: 0, bomb_plants: 0, utility: 0, total: 0 };
       const isSelected = activeZone && activeZone === z.name;
-      const heatAlpha = zs.total > 0 ? Math.min(0.32, 0.08 + zs.total * 0.03) : 0;
+      const heatAlpha = zs.total > 0 ? Math.min(hasRadarImg ? 0.24 : 0.32, 0.05 + zs.total * 0.025) : 0;
       const baseFill = isSelected
-        ? 'rgba(200, 243, 107, 0.20)'
-        : z.isSite
-          ? 'rgba(251, 191, 36, 0.09)'
-          : z.isSpawn
-            ? 'rgba(56, 189, 248, 0.07)'
+        ? 'rgba(200, 243, 107, 0.24)'
+        : hasRadarImg
+          ? z.isSite
+            ? 'rgba(251, 191, 36, 0.08)'
             : heatAlpha > 0
               ? `rgba(200, 243, 107, ${heatAlpha.toFixed(2)})`
-              : 'rgba(148, 163, 184, 0.045)';
+              : 'rgba(148, 163, 184, 0.001)'
+          : z.isSite
+            ? 'rgba(251, 191, 36, 0.09)'
+            : z.isSpawn
+              ? 'rgba(56, 189, 248, 0.07)'
+              : heatAlpha > 0
+                ? `rgba(200, 243, 107, ${heatAlpha.toFixed(2)})`
+                : 'rgba(148, 163, 184, 0.045)';
       const strokeCol = isSelected
         ? '#c8f36b'
-        : z.isSite
-          ? 'rgba(251, 191, 36, 0.58)'
-          : zs.total > 0
-            ? 'rgba(148, 193, 122, 0.44)'
-            : 'rgba(148, 163, 184, 0.25)';
-      const strokeWidth = isSelected ? 3.2 : z.isSite ? 2.2 : 1.4;
-      const fontSize = z.rw < 95 ? 14 : z.rw < 135 ? 16 : 18;
+        : hasRadarImg
+          ? z.isSite
+            ? 'rgba(251, 191, 36, 0.65)'
+            : 'rgba(255, 255, 255, 0)'
+          : z.isSite
+            ? 'rgba(251, 191, 36, 0.58)'
+            : zs.total > 0
+              ? 'rgba(148, 193, 122, 0.44)'
+              : 'rgba(148, 163, 184, 0.25)';
+      const strokeWidth = isSelected ? 3.4 : z.isSite ? 2.2 : 1.2;
+      const fontSize = z.isSite ? 20 : z.rw < 95 ? 12 : z.rw < 135 ? 14 : 15;
       const labelY = Math.min(1002, Math.max(22, z.cy + 5));
       const siteTag = z.name === 'A Site' ? 'A' : z.name === 'B Site' ? 'B' : '';
+      const textFill = isSelected
+        ? '#ecfccb'
+        : z.isSite
+          ? '#fde047'
+          : hasRadarImg
+            ? 'rgba(241, 245, 249, 0.88)'
+            : '#b6c5d3';
+      const labelStroke = hasRadarImg
+        ? 'stroke="rgba(7, 12, 17, 0.9)" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill"'
+        : '';
       return `<g class="cs2-radar-zone ${isSelected ? 'is-selected' : ''}" data-zone-name="${escHtml(z.name)}" tabindex="0" role="button" aria-label="${escHtml(z.name)}">
         <title>${escHtml(`${z.name} — K:${zs.kills} D:${zs.deaths} P:${zs.bomb_plants}`)}</title>
         <rect x="${z.rx}" y="${z.ry}" width="${z.rw}" height="${z.rh}" rx="12" fill="${baseFill}" stroke="${strokeCol}" stroke-width="${strokeWidth}" ${z.deck === 'lower' ? 'stroke-dasharray="8 4"' : ''}></rect>
-        ${siteTag ? `<circle cx="${z.cx}" cy="${z.cy}" r="26" fill="rgba(251,191,36,0.12)" stroke="rgba(251,191,36,0.52)" stroke-width="2"></circle>` : ''}
-        <text x="${z.cx}" y="${labelY}" text-anchor="middle" font-size="${fontSize}" font-weight="${isSelected || z.isSite ? '800' : '600'}" fill="${isSelected ? '#ecfccb' : z.isSite ? '#fde68a' : '#b6c5d3'}" style="pointer-events:none;user-select:none">${escHtml(formatRadarLabelShort(z.name))}</text>
+        ${siteTag ? `<circle cx="${z.cx}" cy="${z.cy}" r="24" fill="rgba(251,191,36,0.18)" stroke="rgba(251,191,36,0.78)" stroke-width="2.4"></circle>` : ''}
+        <text x="${z.cx}" y="${labelY}" text-anchor="middle" font-size="${fontSize}" font-weight="${isSelected || z.isSite ? '800' : '700'}" fill="${textFill}" ${labelStroke} style="pointer-events:none;user-select:none">${escHtml(formatRadarLabelShort(z.name))}</text>
       </g>`;
     }).join('');
 
-    const utilitySvg = layers.utility ? renderRadarMarkersSvg(dataset.points.utility, 'utility', levelFilter, activeZone) : '';
-    const plantsSvg = layers.bomb_plants ? renderRadarMarkersSvg(dataset.points.bomb_plants, 'bomb_plants', levelFilter, activeZone) : '';
-    const deathsSvg = layers.deaths ? renderRadarMarkersSvg(dataset.points.deaths, 'deaths', levelFilter, activeZone) : '';
-    const killsSvg = layers.kills ? renderRadarMarkersSvg(dataset.points.kills, 'kills', levelFilter, activeZone) : '';
+    const utilitySvg = layers.utility ? renderRadarMarkersSvg(dataset.points.utility, 'utility', levelFilter, activeZone, selectedEvent) : '';
+    const plantsSvg = layers.bomb_plants ? renderRadarMarkersSvg(dataset.points.bomb_plants, 'bomb_plants', levelFilter, activeZone, selectedEvent) : '';
+    const deathsSvg = layers.deaths ? renderRadarMarkersSvg(dataset.points.deaths, 'deaths', levelFilter, activeZone, selectedEvent) : '';
+    const killsSvg = layers.kills ? renderRadarMarkersSvg(dataset.points.kills, 'kills', levelFilter, activeZone, selectedEvent) : '';
 
     return `<svg class="cs2-radar-svg" dir="ltr" viewBox="0 0 1024 1024" role="img" aria-label="${escHtml(`${L.svgAria}: ${dataset.mapLabel}`)}">
       <defs>
-        <radialGradient id="cs2RadarBgGrad" cx="50%" cy="50%" r="70%">
-          <stop offset="0%" stop-color="#131f2a"></stop>
-          <stop offset="100%" stop-color="#070c11"></stop>
+        <radialGradient id="cs2RadarBgGrad" cx="50%" cy="50%" r="72%">
+          <stop offset="0%" stop-color="#141e27"></stop>
+          <stop offset="100%" stop-color="#0a0f15"></stop>
         </radialGradient>
+        <clipPath id="cs2RadarClip">
+          <rect x="0" y="0" width="1024" height="1024" rx="24"></rect>
+        </clipPath>
       </defs>
-      <rect x="0" y="0" width="1024" height="1024" rx="28" fill="url(#cs2RadarBgGrad)"></rect>
-      <g class="cs2-radar-grid" aria-hidden="true">${gridLines.join('')}</g>
-      <rect x="14" y="14" width="996" height="996" rx="22" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="2"></rect>
-      <text x="38" y="54" font-size="22" font-weight="900" fill="rgba(200,243,107,0.45)" style="letter-spacing:2px;pointer-events:none">${escHtml(dataset.mapCode)}</text>
-      ${dataset.isMultiLevel ? `<text x="986" y="54" text-anchor="end" font-size="16" font-weight="700" fill="rgba(148,163,184,0.58)" style="pointer-events:none">${escHtml(levelFilter.toUpperCase())}</text>` : ''}
+      <rect x="0" y="0" width="1024" height="1024" rx="24" fill="url(#cs2RadarBgGrad)"></rect>
+      ${hasRadarImg ? `<g clip-path="url(#cs2RadarClip)"><image href="${escHtml(radarImgUrl)}" x="0" y="0" width="1024" height="1024" preserveAspectRatio="none" class="cs2-radar-map-img"></image></g>` : `<g class="cs2-radar-grid" aria-hidden="true">${gridLines.join('')}</g>`}
+      <rect x="6" y="6" width="1012" height="1012" rx="20" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="2"></rect>
+      <text x="28" y="48" font-size="22" font-weight="900" fill="rgba(200,243,107,0.82)" stroke="rgba(7,12,17,0.88)" stroke-width="4" paint-order="stroke fill" style="letter-spacing:2px;pointer-events:none">${escHtml(dataset.mapCode)}</text>
+      ${dataset.isMultiLevel ? `<text x="996" y="48" text-anchor="end" font-size="16" font-weight="800" fill="rgba(226,232,240,0.85)" stroke="rgba(7,12,17,0.88)" stroke-width="4" paint-order="stroke fill" style="pointer-events:none">${escHtml(levelFilter.toUpperCase())}</text>` : ''}
       <g class="cs2-radar-zones">${zoneNodes}</g>
       <g class="cs2-radar-layer-utility">${utilitySvg}</g>
       <g class="cs2-radar-layer-bomb">${plantsSvg}</g>
@@ -1278,13 +1445,498 @@
       </div>
 
       <div class="cs2-radar-grid-layout">
-        <div class="cs2-radar-canvas-box">
+        <div class="cs2-radar-canvas-box is-expandable" data-radar-action="open-fullscreen" data-radar-id="${escHtml(radarId)}" title="${escHtml(getLocale() === 'fa' ? 'برای نمایش تمام‌صفحه، بزرگ‌نمایی و جابه‌جایی کلیک کنید' : 'Click to open fullscreen pan & zoom map')}">
           ${renderRadarSvgMarkup(dataset, viewState)}
+          <button type="button" class="cs2-radar-expand-btn" data-radar-action="open-fullscreen" data-radar-id="${escHtml(radarId)}" aria-label="${escHtml(getLocale() === 'fa' ? 'نمایش تمام‌صفحه' : 'Open fullscreen map')}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <polyline points="9 21 3 21 3 15"></polyline>
+              <line x1="21" y1="3" x2="14" y2="10"></line>
+              <line x1="3" y1="21" x2="10" y2="14"></line>
+            </svg>
+            <span>${escHtml(getLocale() === 'fa' ? 'تمام‌صفحه' : 'Fullscreen')}</span>
+          </button>
           ${activeLayersCount === 0 && dataset?.supported ? `<div class="cs2-radar-zero-note">${escHtml(L.noEvents)}</div>` : ''}
         </div>
         ${renderZoneInspectorHtml(dataset, viewState, radarId)}
       </div>
     </div>`;
+  }
+
+  function buildEventCoachQuery(dataset, viewState, evInfo, opts = {}) {
+    const isFa = (opts.locale || getLocale()) === 'fa';
+    const pt = evInfo?.point;
+    const type = evInfo?.type || 'kills';
+    if (!pt) return null;
+    const mapLabel = dataset?.mapLabel || dataset?.mapKey || 'Map';
+    const zone = pt.area_callout || (isFa ? 'ناحیه نامشخص' : 'Unknown zone');
+    const typeEn = type === 'kills' ? 'Kill' : type === 'deaths' ? 'Death' : type === 'bomb_plants' ? 'Bomb Plant' : 'Utility';
+    const typeFa = type === 'kills' ? 'کیل' : type === 'deaths' ? 'مرگ' : type === 'bomb_plants' ? 'کاشت بمب' : 'یوتیلیتی';
+    const parts = [];
+    if (pt.round_number) parts.push(isFa ? `راند ${pt.round_number}` : `Round ${pt.round_number}`);
+    if (pt.level) parts.push(pt.level);
+    if (pt.weapon) parts.push(pt.weapon);
+    if (pt.utility_type) parts.push(pt.utility_type);
+    if (pt.actor_name && pt.victim_name) parts.push(`${pt.actor_name} → ${pt.victim_name}`);
+    else if (pt.actor_name) parts.push(pt.actor_name);
+    else if (pt.victim_name) parts.push(pt.victim_name);
+    if (pt.headshot) parts.push(isFa ? 'هدشات' : 'Headshot');
+    if (pt.is_trade) parts.push(isFa ? 'ترید' : 'Trade');
+    if (pt.damage) parts.push(`${pt.damage} DMG`);
+    if (pt.count > 1) parts.push(`×${pt.count}`);
+    const metaStr = parts.join(' | ');
+    const prompt = isFa
+      ? `این رویداد روی رادار مپ ${mapLabel} را تحلیل کن: نوع رویداد «${typeFa}» در زون «${zone}»${metaStr ? ` (${metaStr})` : ''}. از نظر پوزیشنینگ، تصمیم‌گیری و تایمینگ چه نکته‌ای داشت و دفعه بعد چطور بهتر بازی کنم؟`
+      : `Analyze this 2D radar event on ${mapLabel}: ${typeEn} at "${zone}"${metaStr ? ` (${metaStr})` : ''}. What went right or wrong in positioning, timing, or utility, and how should I adjust next time?`;
+    const radarFocus = {
+      mapKey: dataset?.mapKey || '',
+      mapLabel,
+      zoneName: pt.area_callout || '',
+      eventType: type,
+      levelFilter: viewState?.levelFilter || 'all',
+      roundNumber: pt.round_number || null,
+      weapon: pt.weapon || null,
+    };
+    return { prompt: prompt.slice(0, 880), displayText: `${typeEn} @ ${zone}`, radarFocus };
+  }
+
+  function renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach }) {
+    const typeMeta = {
+      kills: { en: 'Kill Event', fa: 'رویداد کیل', cls: 'is-kill' },
+      deaths: { en: 'Death Event', fa: 'رویداد مرگ', cls: 'is-death' },
+      bomb_plants: { en: 'Bomb Plant', fa: 'کاشت بمب', cls: 'is-plant' },
+      utility: { en: 'Utility Event', fa: 'رویداد یوتیلیتی', cls: 'is-util' },
+    };
+
+    if (selectedEvent && selectedEvent.point) {
+      const pt = selectedEvent.point;
+      const meta = typeMeta[selectedEvent.type] || typeMeta.kills;
+      const rows = [];
+      if (pt.area_callout) rows.push([isFa ? 'زون' : 'Callout Zone', pt.area_callout, true]);
+      if (pt.round_number) rows.push([isFa ? 'راند' : 'Round', `R${pt.round_number}`, true]);
+      if (pt.side) rows.push([isFa ? 'ساید' : 'Side', String(pt.side).toUpperCase(), true]);
+      if (pt.level) rows.push([isFa ? 'طبقه' : 'Deck', pt.level === 'lower' ? L.deckLower : L.deckUpper, false]);
+      if (pt.actor_name && selectedEvent.type !== 'deaths') rows.push([isFa ? 'بازیکن' : 'Player', pt.actor_name, true]);
+      if (pt.actor_name && selectedEvent.type === 'deaths') rows.push([isFa ? 'قاتل' : 'Killer', pt.actor_name, true]);
+      if (pt.victim_name) rows.push([isFa ? 'قربانی' : 'Victim', pt.victim_name, true]);
+      if (pt.weapon) rows.push([isFa ? 'سلاح' : 'Weapon', pt.weapon, true]);
+      if (pt.utility_type) rows.push([isFa ? 'نوع یوتیلیتی' : 'Utility Type', pt.utility_type, true]);
+      if (pt.damage) rows.push([isFa ? 'دمیج' : 'Damage', `${pt.damage}`, true]);
+      if (pt.count > 1) rows.push([isFa ? 'تعداد در این نقطه' : 'Stacked Events', `×${pt.count}`, true]);
+      rows.push([isFa ? 'مختصات رادار' : 'Coordinates', `${Math.round(pt.radar_x)}, ${Math.round(pt.radar_y)}`, true]);
+
+      return `<aside class="cs2-radar-fs__side" aria-label="${escHtml(isFa ? 'جزئیات رویداد' : 'Event details')}">
+        <div class="cs2-radar-fs__side-head">
+          <span class="cs2-radar-fs__badge ${meta.cls}">${escHtml(isFa ? meta.fa : meta.en)}</span>
+          <button type="button" class="cs2-radar-clear-btn" data-fs-action="clear-event">${escHtml(isFa ? 'بستن' : 'Close')}</button>
+        </div>
+        <div class="cs2-radar-fs__side-title">
+          <strong class="entity-name-ltr">${escHtml(pt.area_callout || (dataset.mapLabel || 'Map'))}</strong>
+          ${pt.headshot ? `<span class="cs2-radar-fs__tag is-hs">${escHtml(isFa ? 'هدشات' : 'HS')}</span>` : ''}
+          ${pt.is_trade ? `<span class="cs2-radar-fs__tag is-trade">${escHtml(isFa ? 'ترید' : 'Trade')}</span>` : ''}
+        </div>
+        <dl class="cs2-radar-fs__dl">
+          ${rows.map(([k, v, ltr]) => `<div><dt>${escHtml(k)}</dt><dd class="${ltr ? 'dir-ltr' : ''}">${escHtml(v)}</dd></div>`).join('')}
+        </dl>
+        ${hasCoach ? `
+          <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__coach-btn" data-fs-action="ask-event">
+            ${escHtml(isFa ? 'پرسش از مربی درباره این رویداد' : 'Ask AI Coach about this event')}
+          </button>` : ''}
+      </aside>`;
+    }
+
+    const activeZone = String(viewState.selectedZone || '').trim();
+    const zStats = activeZone && dataset.zonesSummary?.[activeZone] ? dataset.zonesSummary[activeZone] : null;
+    if (zStats) {
+      const kdVal = zStats.deaths > 0 ? (zStats.kills / zStats.deaths).toFixed(2) : (zStats.kills > 0 ? `${zStats.kills}.00` : '—');
+      return `<aside class="cs2-radar-fs__side" aria-label="${escHtml(L.calloutTitle)}">
+        <div class="cs2-radar-fs__side-head">
+          <strong class="entity-name-ltr">${escHtml(zStats.name)}</strong>
+          <button type="button" class="cs2-radar-clear-btn" data-fs-action="clear-zone">${escHtml(L.clearZoneBtn)}</button>
+        </div>
+        <div class="cs2-radar-zone-metrics tnum">
+          <div class="cs2-radar-metric is-kill"><span>${escHtml(L.layerKills)}</span><b>${zStats.kills}</b></div>
+          <div class="cs2-radar-metric is-death"><span>${escHtml(L.layerDeaths)}</span><b>${zStats.deaths}</b></div>
+          <div class="cs2-radar-metric is-plant"><span>${escHtml(L.layerPlants)}</span><b>${zStats.bomb_plants}</b></div>
+          <div class="cs2-radar-metric is-util"><span>${escHtml(L.layerUtility)}</span><b>${zStats.utility}</b></div>
+        </div>
+        <p class="cs2-radar-fs__side-sub tnum">${escHtml(L.kdLabel)}: <b>${escHtml(kdVal)}</b></p>
+        ${hasCoach ? `
+          <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__coach-btn" data-fs-action="ask-zone">
+            ${escHtml(formatLabelTpl(L.askZoneBtn, { zone: zStats.name }))}
+          </button>` : ''}
+      </aside>`;
+    }
+
+    return '';
+  }
+
+  function openRadarFullscreen(dataset, viewState, callbacks = {}) {
+    if (typeof document === 'undefined' || !dataset || !dataset.supported) return;
+    const existing = document.getElementById('cs2-radar-fs-modal');
+    if (existing) existing.remove();
+
+    const isFa = (callbacks.locale || getLocale()) === 'fa';
+    const L = defaultLabels();
+    const counts = dataset.counts || { kills: 0, deaths: 0, bomb_plants: 0, utility: 0, total: 0 };
+    const hasCoach = typeof callbacks.onAskCoach === 'function';
+
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let baseSize = 720;
+    let selectedEvent = null;
+    const activePointers = new Map();
+    let dragStart = null;
+    let didDrag = false;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    const prevBodyOverflow = document.body.style.overflow;
+
+    const modal = document.createElement('div');
+    modal.id = 'cs2-radar-fs-modal';
+    modal.className = 'cs2-radar-fs';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', `${dataset.mapLabel || 'Map'} — ${L.title}`);
+    modal.setAttribute('dir', isFa ? 'rtl' : 'ltr');
+
+    const computeBaseSize = () => {
+      const stage = modal.querySelector('#cs2-fs-stage');
+      if (stage) {
+        const rect = stage.getBoundingClientRect();
+        if (rect.width > 120 && rect.height > 120) {
+          return Math.max(280, Math.min(1024, Math.floor(Math.min(rect.width, rect.height) * 0.94)));
+        }
+      }
+      return Math.max(280, Math.min(960, Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.84)));
+    };
+
+    const applyTransform = () => {
+      const vp = modal.querySelector('#cs2-fs-viewport');
+      const pct = modal.querySelector('#cs2-fs-pct');
+      if (vp) {
+        const px = Math.round(baseSize * scale);
+        vp.style.width = `${px}px`;
+        vp.style.height = `${px}px`;
+        vp.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0)`;
+      }
+      if (pct) pct.textContent = `${Math.round(scale * 100)}%`;
+    };
+
+    const clampScale = (s) => Math.max(0.75, Math.min(5, s));
+
+    const zoomAt = (factor, clientX, clientY) => {
+      const stage = modal.querySelector('#cs2-fs-stage');
+      const nextScale = clampScale(scale * factor);
+      if (nextScale === scale) return;
+      if (stage && Number.isFinite(clientX) && Number.isFinite(clientY)) {
+        const rect = stage.getBoundingClientRect();
+        const cx = clientX - (rect.left + rect.width / 2);
+        const cy = clientY - (rect.top + rect.height / 2);
+        const ratio = nextScale / scale;
+        tx = cx - (cx - tx) * ratio;
+        ty = cy - (cy - ty) * ratio;
+      }
+      scale = nextScale;
+      applyTransform();
+    };
+
+    const renderFsChrome = () => {
+      const layers = {
+        kills: viewState.layers?.kills !== false,
+        deaths: viewState.layers?.deaths !== false,
+        bomb_plants: viewState.layers?.bomb_plants !== false,
+        utility: Boolean(viewState.layers?.utility),
+      };
+      const levelFilter = dataset.isMultiLevel && ['all', 'upper', 'lower'].includes(viewState.levelFilter)
+        ? viewState.levelFilter
+        : 'all';
+      const sideHtml = renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach });
+
+      modal.innerHTML = `
+        <div class="cs2-radar-fs__bar">
+          <div class="cs2-radar-fs__title">
+            <strong class="entity-name-ltr">${escHtml(dataset.mapLabel || 'Map')}</strong>
+            <span class="cs2-radar-fs__hint">${escHtml(isFa ? 'بکشید · اسکرول برای زوم · کلیک روی دایره برای جزئیات' : 'Drag to pan · Scroll to zoom · Click a dot for details')}</span>
+          </div>
+          <div class="cs2-radar-fs__controls">
+            ${dataset.isMultiLevel ? `
+              <div class="cs2-radar-seg" role="group">
+                ${[['all', L.deckAll], ['upper', L.deckUpper], ['lower', L.deckLower]]
+                  .map(([k, lbl]) => `<button type="button" class="cs2-radar-seg-btn ${levelFilter === k ? 'active' : ''}" data-fs-level="${k}">${escHtml(lbl)}</button>`)
+                  .join('')}
+              </div>` : ''}
+            <button type="button" class="cs2-radar-layer-btn ${layers.kills ? 'active is-kill' : ''}" data-fs-layer="kills">
+              <i class="cs2-glyph is-kill" aria-hidden="true"></i><span>${escHtml(L.layerKills)}</span><b class="tnum">${counts.kills}</b>
+            </button>
+            <button type="button" class="cs2-radar-layer-btn ${layers.deaths ? 'active is-death' : ''}" data-fs-layer="deaths">
+              <i class="cs2-glyph is-death" aria-hidden="true">×</i><span>${escHtml(L.layerDeaths)}</span><b class="tnum">${counts.deaths}</b>
+            </button>
+            <button type="button" class="cs2-radar-layer-btn ${layers.bomb_plants ? 'active is-plant' : ''}" data-fs-layer="bomb_plants">
+              <i class="cs2-glyph is-plant" aria-hidden="true"></i><span>${escHtml(L.layerPlants)}</span><b class="tnum">${counts.bomb_plants}</b>
+            </button>
+            <button type="button" class="cs2-radar-layer-btn ${layers.utility ? 'active is-util' : ''}" data-fs-layer="utility">
+              <i class="cs2-glyph is-util" aria-hidden="true"></i><span>${escHtml(L.layerUtility)}</span><b class="tnum">${counts.utility}</b>
+            </button>
+          </div>
+          <div class="cs2-radar-fs__zoom">
+            <button type="button" class="cs2-radar-fs__icon-btn" data-fs-action="zoom-out" aria-label="${escHtml(isFa ? 'کوچک‌نمایی' : 'Zoom out')}">−</button>
+            <span class="cs2-radar-fs__pct tnum" id="cs2-fs-pct">${Math.round(scale * 100)}%</span>
+            <button type="button" class="cs2-radar-fs__icon-btn" data-fs-action="zoom-in" aria-label="${escHtml(isFa ? 'بزرگ‌نمایی' : 'Zoom in')}">+</button>
+            <button type="button" class="cs2-radar-fs__text-btn" data-fs-action="reset">${escHtml(isFa ? 'بازنشانی' : 'Reset')}</button>
+            <button type="button" class="cs2-radar-fs__close-btn" data-fs-action="close" aria-label="${escHtml(isFa ? 'بستن' : 'Close')}">✕</button>
+          </div>
+        </div>
+        <div class="cs2-radar-fs__body${sideHtml ? ' has-side' : ''}">
+          <div class="cs2-radar-fs__stage" id="cs2-fs-stage">
+            <div class="cs2-radar-fs__viewport" id="cs2-fs-viewport">
+              ${renderRadarSvgMarkup(dataset, viewState, { quality: 'hd', selectedEvent })}
+            </div>
+          </div>
+          ${sideHtml}
+        </div>`;
+      baseSize = computeBaseSize();
+      applyTransform();
+      wireStage();
+    };
+
+    const onResize = () => {
+      baseSize = computeBaseSize();
+      applyTransform();
+    };
+
+    const hadModalOpen = document.documentElement?.classList?.contains('is-modal-open');
+    const closeFs = () => {
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResize);
+      document.body.style.overflow = prevBodyOverflow;
+      if (!hadModalOpen) {
+        document.documentElement?.classList?.remove('is-modal-open');
+        document.body?.classList?.remove('is-modal-open');
+      }
+      modal.remove();
+      if (typeof callbacks.onChange === 'function') {
+        callbacks.onChange({ ...viewState, layers: { ...viewState.layers } });
+      }
+    };
+
+    const onKeyDown = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        if (selectedEvent) {
+          selectedEvent = null;
+          renderFsChrome();
+        } else {
+          closeFs();
+        }
+      } else if (ev.key === '+' || ev.key === '=') {
+        zoomAt(1.25);
+      } else if (ev.key === '-') {
+        zoomAt(0.8);
+      } else if (ev.key === '0') {
+        scale = 1;
+        tx = 0;
+        ty = 0;
+        applyTransform();
+      }
+    };
+
+    const wireStage = () => {
+      const stage = modal.querySelector('#cs2-fs-stage');
+      if (!stage) return;
+
+      stage.onwheel = (ev) => {
+        ev.preventDefault();
+        const factor = ev.deltaY < 0 ? 1.18 : 1 / 1.18;
+        zoomAt(factor, ev.clientX, ev.clientY);
+      };
+
+      stage.onpointerdown = (ev) => {
+        if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+        activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, captured: false });
+        if (activePointers.size === 1) {
+          dragStart = { x: ev.clientX, y: ev.clientY, tx, ty };
+          didDrag = false;
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          pinchStartScale = scale;
+        }
+      };
+
+      stage.onpointermove = (ev) => {
+        if (!activePointers.has(ev.pointerId)) return;
+        const ptr = activePointers.get(ev.pointerId);
+        ptr.x = ev.clientX;
+        ptr.y = ev.clientY;
+        if (activePointers.size === 2 && pinchStartDist > 10) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          scale = clampScale(pinchStartScale * (dist / pinchStartDist));
+          didDrag = true;
+          applyTransform();
+        } else if (activePointers.size === 1 && dragStart) {
+          const dx = ev.clientX - dragStart.x;
+          const dy = ev.clientY - dragStart.y;
+          if (!didDrag && Math.hypot(dx, dy) > 4) {
+            didDrag = true;
+            stage.classList.add('is-dragging');
+            if (!ptr.captured) {
+              ptr.captured = true;
+              try { stage.setPointerCapture(ev.pointerId); } catch {}
+            }
+          }
+          if (didDrag) {
+            tx = dragStart.tx + dx;
+            ty = dragStart.ty + dy;
+            applyTransform();
+          }
+        }
+      };
+
+      const endPointer = (ev) => {
+        const ptr = activePointers.get(ev.pointerId);
+        if (ptr?.captured) {
+          try { stage.releasePointerCapture(ev.pointerId); } catch {}
+        }
+        activePointers.delete(ev.pointerId);
+        if (activePointers.size < 2) pinchStartDist = 0;
+        if (activePointers.size === 0) {
+          dragStart = null;
+          stage.classList.remove('is-dragging');
+        }
+      };
+
+      stage.onpointerup = endPointer;
+      stage.onpointercancel = endPointer;
+
+      stage.ondblclick = (ev) => {
+        if (ev.target?.closest?.('.cs2-rm-pt')) return;
+        if (scale > 1.2) {
+          scale = 1;
+          tx = 0;
+          ty = 0;
+          applyTransform();
+        } else {
+          zoomAt(2.1, ev.clientX, ev.clientY);
+        }
+      };
+
+      stage.onclick = (ev) => {
+        if (didDrag) {
+          didDrag = false;
+          return;
+        }
+        const hitAtPoint =
+          Number.isFinite(ev.clientX) && Number.isFinite(ev.clientY)
+            ? document.elementFromPoint(ev.clientX, ev.clientY)
+            : null;
+        const ptEl =
+          ev.target?.closest?.('.cs2-rm-pt') ||
+          hitAtPoint?.closest?.('.cs2-rm-pt') ||
+          null;
+        if (ptEl) {
+          const pType = ptEl.dataset.ptType || '';
+          const pIdx = Number(ptEl.dataset.ptIdx);
+          const list = dataset.points?.[pType];
+          if (Array.isArray(list) && Number.isInteger(pIdx) && list[pIdx]) {
+            if (selectedEvent && selectedEvent.type === pType && selectedEvent.idx === pIdx) {
+              selectedEvent = null;
+            } else {
+              selectedEvent = { type: pType, idx: pIdx, point: list[pIdx] };
+              if (list[pIdx].area_callout) {
+                viewState.selectedZone = list[pIdx].area_callout;
+              }
+              viewState.selectedEventType = pType;
+            }
+            renderFsChrome();
+            return;
+          }
+        }
+        const zoneEl =
+          ev.target?.closest?.('.cs2-radar-zone') ||
+          hitAtPoint?.closest?.('.cs2-radar-zone') ||
+          null;
+        if (zoneEl && zoneEl.dataset.zoneName) {
+          const zName = zoneEl.dataset.zoneName;
+          selectedEvent = null;
+          viewState.selectedZone = viewState.selectedZone === zName ? '' : zName;
+          viewState.selectedEventType = 'all';
+          renderFsChrome();
+        }
+      };
+    };
+
+    modal.onclick = (ev) => {
+      const target = ev.target;
+      if (!target || !target.closest) return;
+
+      const fsLayer = target.closest('[data-fs-layer]');
+      if (fsLayer) {
+        const lKey = fsLayer.getAttribute('data-fs-layer');
+        if (lKey && Object.prototype.hasOwnProperty.call(viewState.layers, lKey)) {
+          viewState.layers[lKey] = !viewState.layers[lKey];
+          if (selectedEvent && selectedEvent.type === lKey && !viewState.layers[lKey]) {
+            selectedEvent = null;
+          }
+          renderFsChrome();
+        }
+        return;
+      }
+      const fsLevel = target.closest('[data-fs-level]');
+      if (fsLevel) {
+        const lvl = fsLevel.getAttribute('data-fs-level');
+        if (['all', 'upper', 'lower'].includes(lvl)) {
+          viewState.levelFilter = lvl;
+          selectedEvent = null;
+          renderFsChrome();
+        }
+        return;
+      }
+      const fsAction = target.closest('[data-fs-action]');
+      if (fsAction) {
+        const act = fsAction.getAttribute('data-fs-action');
+        if (act === 'close') closeFs();
+        else if (act === 'zoom-in') zoomAt(1.3);
+        else if (act === 'zoom-out') zoomAt(1 / 1.3);
+        else if (act === 'reset') {
+          scale = 1;
+          tx = 0;
+          ty = 0;
+          applyTransform();
+        } else if (act === 'clear-event') {
+          selectedEvent = null;
+          renderFsChrome();
+        } else if (act === 'clear-zone') {
+          selectedEvent = null;
+          viewState.selectedZone = '';
+          viewState.selectedEventType = 'all';
+          renderFsChrome();
+        } else if (act === 'ask-event' && selectedEvent && hasCoach) {
+          const query = buildEventCoachQuery(dataset, viewState, selectedEvent, { locale: callbacks.locale });
+          closeFs();
+          if (query) callbacks.onAskCoach(query);
+        } else if (act === 'ask-zone' && viewState.selectedZone && hasCoach) {
+          const query = buildRadarCoachQuery(dataset, viewState, {
+            zoneName: viewState.selectedZone,
+            eventFocus: viewState.selectedEventType || 'all',
+            mode: callbacks.mode,
+            locale: callbacks.locale,
+          });
+          closeFs();
+          if (query) callbacks.onAskCoach(query);
+        }
+      }
+    };
+
+    document.body.style.overflow = 'hidden';
+    document.documentElement?.classList?.add('is-modal-open');
+    document.body?.classList?.add('is-modal-open');
+    document.body.appendChild(modal);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResize);
+    renderFsChrome();
   }
 
   function bindRadarInteractions(hostEl, dataset, viewState, callbacks = {}) {
@@ -1299,6 +1951,10 @@
       const actionEl = e.target.closest('[data-radar-action]');
       if (actionEl) {
         const act = actionEl.dataset.radarAction;
+        if (act === 'open-fullscreen') {
+          openRadarFullscreen(dataset, viewState, callbacks);
+          return;
+        }
         if (act === 'toggle-layer') {
           const lKey = actionEl.dataset.layer;
           if (lKey && Object.prototype.hasOwnProperty.call(viewState.layers, lKey)) {
@@ -1359,43 +2015,9 @@
         }
       }
 
-      const ptEl = e.target.closest('.cs2-rm-pt');
-      if (ptEl && ptEl.dataset.callout) {
-        const cName = ptEl.dataset.callout;
-        const ptType = ptEl.dataset.ptType || 'all';
-        const sameFocus = viewState.selectedZone === cName && (viewState.selectedEventType || 'all') === ptType;
-        viewState.selectedZone = sameFocus ? '' : cName;
-        viewState.selectedEventType = sameFocus ? 'all' : ptType;
-        notify();
-        return;
+      if (e.target.closest('.cs2-radar-canvas-box')) {
+        openRadarFullscreen(dataset, viewState, callbacks);
       }
-
-      const zoneEl = e.target.closest('.cs2-radar-zone');
-      if (zoneEl && zoneEl.dataset.zoneName) {
-        const zName = zoneEl.dataset.zoneName;
-        viewState.selectedZone = viewState.selectedZone === zName ? '' : zName;
-        viewState.selectedEventType = 'all';
-        notify();
-      }
-    };
-
-    hostEl.ondblclick = (e) => {
-      if (typeof callbacks.onAskCoach !== 'function') return;
-      const ptEl = e.target.closest('.cs2-rm-pt');
-      const zoneEl = e.target.closest('.cs2-radar-zone');
-      const zName = (ptEl && ptEl.dataset.callout) || (zoneEl && zoneEl.dataset.zoneName) || '';
-      if (!zName) return;
-      const evFocus = (ptEl && ptEl.dataset.ptType) || 'all';
-      viewState.selectedZone = zName;
-      viewState.selectedEventType = evFocus;
-      notify();
-      const query = buildRadarCoachQuery(dataset, viewState, {
-        zoneName: zName,
-        eventFocus: evFocus,
-        mode: callbacks.mode,
-        locale: callbacks.locale,
-      });
-      if (query) callbacks.onAskCoach(query);
     };
 
     hostEl.onkeydown = (e) => {
@@ -1403,47 +2025,26 @@
       const zoneEl = e.target.closest('.cs2-radar-zone');
       if (zoneEl && zoneEl.dataset.zoneName) {
         e.preventDefault();
-        const zName = zoneEl.dataset.zoneName;
-        viewState.selectedZone = viewState.selectedZone === zName ? '' : zName;
-        viewState.selectedEventType = 'all';
-        notify();
+        openRadarFullscreen(dataset, viewState, callbacks);
       }
     };
 
-    let hoverTimer = null;
-    hostEl.onmouseover = (e) => {
-      if (viewState.selectedZone) return;
-      const zoneEl = e.target.closest('.cs2-radar-zone');
-      const ptEl = e.target.closest('.cs2-rm-pt');
-      const zName = (zoneEl && zoneEl.dataset.zoneName) || (ptEl && ptEl.dataset.callout) || '';
-      if (zName === (viewState.hoveredZone || '')) return;
-      clearTimeout(hoverTimer);
-      hoverTimer = setTimeout(() => {
-        if (!viewState.selectedZone && viewState.hoveredZone !== zName) {
-          viewState.hoveredZone = zName;
-          notify();
-        }
-      }, 35);
-    };
-
-    hostEl.onmouseleave = () => {
-      clearTimeout(hoverTimer);
-      if (!viewState.selectedZone && viewState.hoveredZone) {
-        viewState.hoveredZone = '';
-        notify();
-      }
-    };
+    hostEl.ondblclick = null;
+    hostEl.onmouseover = null;
+    hostEl.onmouseleave = null;
   }
 
   return {
     RADAR_CANVAS_SIZE,
     RADAR_GRID_SIZE,
     MAP_RADAR_META,
+    MAP_RADAR_IMAGES,
     MAP_CALLOUT_ZONES,
     MAP_DISPLAY_INFO,
     SUPPORTED_RADAR_MAPS,
     normalizeMapKey,
     getSupportedRadarMaps,
+    getRadarImageUrl,
     worldToRadarPixel,
     worldToRadarPoint,
     resolveAreaCallout,
@@ -1454,6 +2055,7 @@
     buildRadarCoachQuery,
     renderRadarSvgMarkup,
     renderRadarComponentHtml,
+    openRadarFullscreen,
     bindRadarInteractions,
   };
 });

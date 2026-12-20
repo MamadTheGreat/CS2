@@ -456,7 +456,7 @@ export function renderMapsPageHtml(localState, locale = getLocale()) {
               </div>
             </div>
           </td>
-          <td class="col-num dir-ltr">${esc(row.played ? fmtDigits(`${row.wins}-${row.losses}${row.ties ? `-${row.ties}` : ''}`) : '0')}</td>
+          <td class="col-num"><span class="dir-ltr">${esc(row.played ? fmtDigits(`${row.wins}-${row.losses}${row.ties ? `-${row.ties}` : ''}`) : '0')}</span></td>
           <td class="col-num">${esc(row.winRatePct == null ? '—' : fmtPct(row.winRatePct, 1))}</td>
           <td class="col-num">${esc(row.kd == null ? '—' : fmtNum(row.kd, 2))}</td>
           <td class="col-num">${esc(row.adrAvg == null ? '—' : fmtNum(row.adrAvg, 1))}</td>
@@ -619,10 +619,11 @@ export async function mount(ctx) {
       .map((m) => {
         const ov = OVERVIEW_CACHE.get(m.demoArchive.overviewFileId);
         if (!ov) return null;
+        const fbSteamId = typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.profile?.steamId64 || '' : '';
         return {
           overview: ov,
           mapName: `de_${localState.selectedMapSlug}`,
-          focusSteamId: getActivePlayer()?.steamId || m.steamId || '',
+          focusSteamId: fbSteamId || getActivePlayer()?.steamId || m.steamId || '',
           focusPlayerName: m.steamPlayerName || getActivePlayer()?.name || '',
           focusStats: m.stats || null,
           focusScope: 'player',
@@ -631,18 +632,39 @@ export async function mount(ctx) {
       .filter(Boolean);
 
     if (!entries.length) {
+      if (demoMatches.length && localState.driveBatchLoading) {
+        host.innerHTML = `<div class="stack stack--sm" style="padding:24px;align-items:center;text-align:center">
+          <div class="skeleton" style="height:260px;width:100%"></div>
+          <p class="text-sm text-secondary">${esc(
+            isFa
+              ? `در حال خواندن فایل‌های دمو از گوگل درایو (${fmtDigits(localState.driveBatchDone)}/${fmtDigits(localState.driveBatchTotal)})...`
+              : `Loading demo radar files from Google Drive (${localState.driveBatchDone}/${localState.driveBatchTotal})...`
+          )}</p>
+        </div>`;
+        return;
+      }
       host.innerHTML = renderEmptyState({
         title: isFa ? 'دمویی برای رادار این مپ بارگذاری نشده' : 'No demo radar data loaded for this map',
         description: demoMatches.length
           ? isFa
-            ? 'دکمهٔ «بارگذاری دموها از Drive» را بزنید تا مختصات رادار این مپ نمایش داده شود.'
-            : 'Click "Load Demos from Drive" above to render your multi-match radar heatmap.'
+            ? localState.driveConnected
+              ? 'دکمهٔ «بارگذاری دموها از Drive» را بزنید تا مختصات رادار این مپ نمایش داده شود.'
+              : 'برای خواندن فایل‌های دمو و نمایش هیت‌مپ ۲بعدی، گوگل درایو را متصل کنید.'
+            : localState.driveConnected
+              ? 'Click "Load Demos from Drive" above to render your multi-match radar heatmap.'
+              : 'Connect Google Drive to load your demo files and render your 2D radar heatmap.'
           : isFa
             ? 'یک فایل دمو روی این مپ آپلود کنید تا هیت‌مپ ۲بعدی فعال شود.'
             : 'Upload a demo replay on this map to unlock your multi-match 2D heatmap.',
-        ctaLabel: demoMatches.length && localState.driveConnected ? (isFa ? 'بارگذاری دموها' : 'Load Demos') : isFa ? 'آپلود دمو' : 'Upload Demo',
-        ctaAction: demoMatches.length && localState.driveConnected ? 'load-drive-demos' : undefined,
-        ctaHref: demoMatches.length && localState.driveConnected ? undefined : '/upload',
+        ctaLabel: demoMatches.length
+          ? localState.driveConnected
+            ? (isFa ? 'بارگذاری دموها' : 'Load Demos')
+            : (isFa ? 'اتصال گوگل درایو' : 'Connect Google Drive')
+          : isFa
+            ? 'آپلود دمو'
+            : 'Upload Demo',
+        ctaAction: demoMatches.length ? (localState.driveConnected ? 'load-drive-demos' : 'connect-drive') : undefined,
+        ctaHref: demoMatches.length ? undefined : '/upload',
       });
       return;
     }
@@ -741,7 +763,7 @@ export async function mount(ctx) {
     }
   };
 
-  const loadDemosBatchFromDrive = async () => {
+  const loadDemosBatchFromDrive = async ({ silent = false } = {}) => {
     if (disposed || localState.driveBatchLoading || !getDriveAccessToken()) return;
     const mode = normalizeModeKey(localState.mode);
     const targets = (localState.matches || []).filter((m) => {
@@ -750,7 +772,7 @@ export async function mount(ctx) {
       return !OVERVIEW_CACHE.has(m.demoArchive.overviewFileId);
     });
     if (!targets.length) {
-      await fetchMapAdvice();
+      if (!silent) await fetchMapAdvice();
       return;
     }
 
@@ -779,16 +801,27 @@ export async function mount(ctx) {
 
     try {
       await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, () => worker()));
-      toast(
-        getLocale() === 'fa'
-          ? 'داده‌های CT/T و رادار از گوگل درایو به‌روز شدند.'
-          : 'CT/T splits and radar heatmaps updated from Drive.',
-        'success'
-      );
+      if (!silent) {
+        toast(
+          getLocale() === 'fa'
+            ? 'داده‌های CT/T و رادار از گوگل درایو به‌روز شدند.'
+            : 'CT/T splits and radar heatmaps updated from Drive.',
+          'success'
+        );
+      }
     } finally {
       localState.driveBatchLoading = false;
       await fetchMapAdvice();
     }
+  };
+
+  const hasUncachedDemosForCurrentMode = () => {
+    const mode = normalizeModeKey(localState.mode);
+    return (localState.matches || []).some((m) => {
+      if (!m?.demoArchive?.overviewFileId) return false;
+      if (mode !== 'all' && String(m.mode || '').toLowerCase() !== mode) return false;
+      return !OVERVIEW_CACHE.has(m.demoArchive.overviewFileId);
+    });
   };
 
   const hydrate = async () => {
@@ -800,14 +833,19 @@ export async function mount(ctx) {
     localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
     render();
 
-    if (isAuthenticated() && !localState.matches.length && getDriveAccessToken()) {
+    // Always pull latest matches_index.json from Google Drive so newly uploaded demos appear immediately
+    if (isAuthenticated() && getDriveAccessToken()) {
       try {
-        const res = await loadMatchesIndex({ createIfMissing: false });
+        const res = await loadMatchesIndex({ createIfMissing: false, forceReload: true });
         if (!disposed && Array.isArray(res?.index?.matches)) {
           localState.matches = res.index.matches;
           localState.driveConnected = true;
         }
       } catch {}
+      if (!disposed && hasUncachedDemosForCurrentMode()) {
+        await loadDemosBatchFromDrive({ silent: true });
+        return;
+      }
     }
     await fetchMapAdvice();
   };
@@ -855,12 +893,16 @@ export async function mount(ctx) {
         const res = await loadMatchesIndex({ createIfMissing: false, forceReload: true });
         if (Array.isArray(res?.index?.matches)) localState.matches = res.index.matches;
         render();
-        await fetchMapAdvice();
+        if (hasUncachedDemosForCurrentMode()) {
+          await loadDemosBatchFromDrive({ silent: true });
+        } else {
+          await fetchMapAdvice();
+        }
       } catch (err) {
         toast(err?.message || 'Could not connect Drive', 'danger');
       }
     } else if (act === 'load-drive-demos') {
-      await loadDemosBatchFromDrive();
+      await loadDemosBatchFromDrive({ silent: false });
     } else if (act === 'ask-zone-coach') {
       const zone = radarViewState.selectedZone || radarViewState.hoveredZone || '';
       const mapMeta = ACTIVE_DUTY_MAPS.find((x) => x.slug === localState.selectedMapSlug);
@@ -911,12 +953,21 @@ export async function mount(ctx) {
   const unsubStore = subscribe(() => {
     if (disposed) return;
     localState.matches = Array.isArray(getState().matches) ? getState().matches : [];
+    if (getDriveAccessToken() && hasUncachedDemosForCurrentMode() && !localState.driveBatchLoading) {
+      void loadDemosBatchFromDrive({ silent: true });
+      return;
+    }
     render();
   }, ['matches', 'session']);
 
   const unsubDrive = subscribeDriveState(() => {
     if (disposed) return;
+    const wasConnected = localState.driveConnected;
     localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
+    if (!wasConnected && localState.driveConnected && getDriveAccessToken() && hasUncachedDemosForCurrentMode() && !localState.driveBatchLoading) {
+      void loadDemosBatchFromDrive({ silent: true });
+      return;
+    }
     render();
   });
 

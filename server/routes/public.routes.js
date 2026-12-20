@@ -5,7 +5,7 @@ import { loadPublicFirebaseConfig } from '../config/firebase-config.js';
 import { resolveRequestLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
 import { checkPublicRouteRateLimit, checkSteamResolveRateLimit } from '../middleware/rate-limit.js';
-import { resolveSteamIdFromInput } from '../services/steam.js';
+import { fetchSteamPublicProfile, resolveSteamIdFromInput } from '../services/steam.js';
 import { computeDossierCoachingInsights } from '../services/demo-insights.js';
 import {
   clean,
@@ -81,6 +81,22 @@ export function registerPublicRoutes(app, { rootDir, requirePlayerAuth }) {
       await requirePlayerAuth(req);
       checkSteamResolveRateLimit(req, locale);
       const result = await resolveSteamIdFromInput(req.query?.input, { locale });
+      return res.status(result.status).json(result.body);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/steam/profile', async (req, res, next) => {
+    try {
+      checkPublicRouteRateLimit(req, { bucket: 'steam_profile', maxCount: 24, windowMs: 60_000 });
+      const locale = resolveRequestLocale(req);
+      await requirePlayerAuth(req);
+      checkSteamResolveRateLimit(req, locale);
+      const result = await fetchSteamPublicProfile(req.query?.steamId64, {
+        locale,
+        force: req.query?.force === '1',
+      });
       return res.status(result.status).json(result.body);
     } catch (err) {
       next(err);

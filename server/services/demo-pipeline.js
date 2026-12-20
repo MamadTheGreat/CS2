@@ -12,7 +12,11 @@ import {
   DRIVE_DEMO_ROOT_NAME,
 } from '../config/env.js';
 import { createError } from '../middleware/security-headers.js';
-import { refundUserQuota } from './quota.js';
+import {
+  checkAndConsumeUserQuota,
+  getUserQuotaSnapshot,
+  refundUserQuota,
+} from './quota.js';
 import {
   DEMO_URL_IDLE_TIMEOUT_MS,
   DEMO_URL_TOTAL_TIMEOUT_MS,
@@ -142,6 +146,8 @@ export async function persistDemoJobMeta(job) {
     defaultFolderName: job.defaultFolderName || '',
     preview: job.preview || null,
     progress: job.progress || null,
+    locale: job.locale || 'fa',
+    quotaMeta: job.quotaMeta ? { ...job.quotaMeta } : null,
     createdAt: Number(job.createdAt || Date.now()),
     updatedAt: Number(job.updatedAt || Date.now()),
   };
@@ -588,8 +594,31 @@ export async function runDemoPipeline(job) {
 export function refundDemoJobQuotaOnce(job) {
   const qm = job?.quotaMeta;
   if (!qm || qm.adminBypass || qm.refunded) return false;
+  if (qm.charged === false) return false;
   qm.refunded = true;
   return refundUserQuota({ uid: qm.uid, kind: qm.kind || 'demoParses', dateUtc: qm.dateUtc || '' });
+}
+
+export function chargeDemoJobQuotaOnce(job) {
+  const qm = job?.quotaMeta;
+  if (!qm) return null;
+  if (qm.adminBypass || qm.charged) {
+    return getUserQuotaSnapshot({ uid: qm.uid, isAdminBypass: Boolean(qm.adminBypass) });
+  }
+  try {
+    const res = checkAndConsumeUserQuota({
+      uid: qm.uid,
+      kind: qm.kind || 'demoParses',
+      isAdminBypass: Boolean(qm.adminBypass),
+      locale: job.locale || 'fa',
+    });
+    qm.charged = true;
+    qm.refunded = false;
+    qm.dateUtc = res.dateUtc || qm.dateUtc || '';
+    return res.snapshot;
+  } catch {
+    return getUserQuotaSnapshot({ uid: qm.uid, isAdminBypass: Boolean(qm.adminBypass) });
+  }
 }
 
 export async function processDemoJobInBackground(job) {
@@ -682,15 +711,14 @@ export async function processDemoJobInBackground(job) {
     await persistDemoJobMeta(job);
   } catch (err) {
     if (job.aborted) {
+      refundDemoJobQuotaOnce(job);
       demoJobs.delete(job.id);
       if (job.dir) {
         await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
       }
       return;
     }
-    if (err?.code === 'INVALID_DEMO_HEADER' || err?.code === 'DEMO_BZ2_BOMB_DETECTED') {
-      refundDemoJobQuotaOnce(job);
-    }
+    refundDemoJobQuotaOnce(job);
     job.status = 'error';
     job.error = clean(err?.message || 'خطا در پردازش فایل دمو', 300);
     updateJobProgress(job, {
@@ -708,139 +736,280 @@ configureDemoQueueHandlers({
   processDemoJobInBackground,
 });
 
+function isRetryableSteamDownloadError(err, job, controller) {
+  if (job?.aborted || controller?.signal?.aborted) return false;
+  const code = String(err?.code || '').toUpperCase();
+  if (
+    code === 'INVALID_DEMO_HEADER' ||
+    code === 'DEMO_BZ2_BOMB_DETECTED' ||
+    code === 'DEMO_QUEUE_FULL'
+  ) {
+    return false;
+  }
+  const status = Number(err?.status || err?.statusCode || 0);
+  if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+    return false;
+  }
+  if (code === 'TRUNCATED_STREAM') return true;
+  const msg = `${err?.name || ''} ${err?.message || ''} ${err?.cause?.code || ''} ${err?.cause?.message || ''}`.toLowerCase();
+  return /terminated|econnreset|etimedout|epipe|eai_again|socket hang up|und_err|fetch failed|premature close|network error|connection closed|other side closed/.test(
+    msg
+  );
+}
+
+function formatSteamDownloadErrorMessage(err, locale = 'fa') {
+  const isEn = String(locale || '').toLowerCase().startsWith('en');
+  const raw = String(err?.message || '').trim();
+  const low = `${raw} ${err?.cause?.message || ''}`.toLowerCase();
+  if (/terminated|other side closed|econnreset|premature close|socket hang up/.test(low)) {
+    return isEn
+      ? 'Steam replay server dropped the connection mid-download after several retries. Please try again in a moment.'
+      : 'ارتباط با سرور دانلود استیم در حین دریافت فایل چند بار قطع شد؛ لطفاً چند لحظه دیگر دوباره تلاش کنید.';
+  }
+  if (/etimedout|timed out/.test(low)) {
+    return isEn
+      ? 'Connection to the Steam replay server timed out. Please try again.'
+      : 'زمان انتظار برای دریافت فایل از سرور استیم به پایان رسید؛ لطفاً دوباره تلاش کنید.';
+  }
+  return raw || (isEn ? 'Failed to download demo from Steam.' : 'خطا در دانلود یا پردازش لینک دمو');
+}
+
 export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
+  const MAX_DOWNLOAD_ATTEMPTS = 4;
+  const isEn = String(job?.locale || '').toLowerCase().startsWith('en');
   const controller = new AbortController();
   job.downloadAbortController = controller;
   let totalTimer = null;
   let idleTimer = null;
   const resetIdleTimer = () => {
     if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => controller.abort(createError('زمان انتظار برای دریافت داده از سرور استیم به پایان رسید.', 504)), DEMO_URL_IDLE_TIMEOUT_MS);
+    idleTimer = setTimeout(
+      () =>
+        controller.abort(
+          createError(
+            isEn
+              ? 'Timed out waiting for data from the Steam server.'
+              : 'زمان انتظار برای دریافت داده از سرور استیم به پایان رسید.',
+            504
+          )
+        ),
+      DEMO_URL_IDLE_TIMEOUT_MS
+    );
   };
-  totalTimer = setTimeout(() => controller.abort(createError('دانلود فایل دمو بیش از حد مجاز طول کشید.', 504)), DEMO_URL_TOTAL_TIMEOUT_MS);
+  totalTimer = setTimeout(
+    () =>
+      controller.abort(
+        createError(
+          isEn ? 'Demo download exceeded the maximum allowed duration.' : 'دانلود فایل دمو بیش از حد مجاز طول کشید.',
+          504
+        )
+      ),
+    DEMO_URL_TOTAL_TIMEOUT_MS
+  );
   resetIdleTimer();
 
   try {
-    updateJobProgress(job, {
-      stage: 'uploading',
-      stagePct: 2,
-      detail: 'در حال برقراری ارتباط با سرور دانلود استیم...',
-    });
-    await persistDemoJobMeta(job);
-
-    const res = await fetchDemoUrlFollowingSafeRedirects(initialUrl, controller.signal);
-    if (!res.ok) {
-      try { await res.body?.cancel(); } catch {}
-      if (res.status === 404 || res.status === 410) {
-        throw createError('فایل دمو در این لینک استیم یافت نشد یا منقضی شده است (لینک‌های استیم معمولاً حدود ۲ هفته فعال می‌مانند).', 404);
-      }
-      throw createError(`سرور استیم نتوانست فایل دمو را ارسال کند (کد ${res.status}).`, 502);
-    }
-    const contentType = String(res.headers.get('content-type') || '').toLowerCase();
-    if (contentType.includes('text/html') || contentType.includes('application/json') || contentType.includes('text/xml')) {
-      try { await res.body?.cancel(); } catch {}
-      throw createError('لینک واردشده به جای فایل دمو یک صفحه متنی برگرداند؛ احتمالاً دمو در استیم منقضی شده است.', 422);
-    }
-
-    const contentLengthHeader = Number(res.headers.get('content-length') || 0);
-    const totalBytes = Number.isFinite(contentLengthHeader) && contentLengthHeader > 0 ? contentLengthHeader : 0;
-    if (totalBytes > DEMO_MAX_BYTES) {
-      try { await res.body?.cancel(); } catch {}
-      throw createError('حجم فایل دمو بیشتر از سقف مجاز ۶۰۰ مگابایت است.', 413);
-    }
-    if (totalBytes > 0) {
-      job.fileSize = totalBytes;
-    }
-
-    if (!res.body) {
-      throw createError('پاسخ دریافتی از سرور استیم بدون بدنهٔ فایل بود.', 502);
-    }
-
-    const nodeStream = Readable.fromWeb(res.body);
-    const writeStream = fs.createWriteStream(job.uploadPath);
+    let totalBytes = 0;
     let downloadedBytes = 0;
     let headerChecked = false;
     let headerChunks = [];
     let lastProgressAt = 0;
 
-    await new Promise((resolve, reject) => {
-      let done = false;
-      const fail = (err) => {
-        if (done) return;
-        done = true;
-        try { nodeStream.destroy(); } catch {}
-        try { writeStream.destroy(); } catch {}
-        reject(err);
-      };
+    for (let attempt = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt++) {
+      if (job.aborted) {
+        throw createError(isEn ? 'Demo download was cancelled.' : 'دریافت فایل دمو لغو شد.', 499);
+      }
 
-      writeStream.on('error', (err) => fail(createError(`خطا در ذخیره موقت فایل دمو: ${err.message}`, 500)));
-      writeStream.on('finish', () => {
-        if (done) return;
-        done = true;
-        resolve();
+      const resumeOffset = attempt > 1 && downloadedBytes > 0 ? downloadedBytes : 0;
+      updateJobProgress(job, {
+        stage: 'uploading',
+        stagePct: resumeOffset > 0 && totalBytes > 0
+          ? Math.min(99, Math.max(2, Math.round((resumeOffset / totalBytes) * 100)))
+          : Math.max(2, Number(job.progress?.stagePct || 2)),
+        detail: resumeOffset > 0
+          ? (isEn
+              ? `Connection dropped — resuming Steam download (${(resumeOffset / 1048576).toFixed(1)} MB, attempt ${attempt}/${MAX_DOWNLOAD_ATTEMPTS})...`
+              : `ارتباط قطع شد؛ در حال ادامهٔ دانلود از استیم (${(resumeOffset / 1048576).toFixed(1)} مگابایت، تلاش ${attempt} از ${MAX_DOWNLOAD_ATTEMPTS})...`)
+          : (isEn
+              ? 'Connecting to Steam replay server...'
+              : 'در حال برقراری ارتباط با سرور دانلود استیم...'),
       });
+      await persistDemoJobMeta(job);
 
-      nodeStream.on('error', (err) => {
-        if (job.aborted) return fail(createError('دریافت فایل دمو لغو شد.', 499));
-        const reason = controller.signal.reason;
-        fail(reason instanceof Error ? reason : createError(`خطا در دانلود فایل از استیم: ${err?.message || 'ارتباط قطع شد'}`, 502));
-      });
-
-      nodeStream.on('data', (chunk) => {
+      try {
         resetIdleTimer();
-        if (job.aborted) {
-          fail(createError('دریافت فایل دمو لغو شد.', 499));
-          return;
-        }
-        downloadedBytes += chunk.length;
-        if (downloadedBytes > DEMO_MAX_BYTES) {
-          fail(createError('حجم فایل دریافتی از حد مجاز ۶۰۰ مگابایت بیشتر شد.', 413));
-          return;
+        const extraHeaders = resumeOffset > 0 ? { Range: `bytes=${resumeOffset}-` } : {};
+        const res = await fetchDemoUrlFollowingSafeRedirects(initialUrl, controller.signal, { extraHeaders });
+
+        if (!res.ok) {
+          try { await res.body?.cancel(); } catch {}
+          if (res.status === 416 && totalBytes > 0 && resumeOffset >= totalBytes) {
+            break;
+          }
+          if (res.status === 404 || res.status === 410) {
+            throw createError(
+              isEn
+                ? 'Demo file was not found or has expired on Steam (replay links typically stay live for ~2 weeks).'
+                : 'فایل دمو در این لینک استیم یافت نشد یا منقضی شده است (لینک‌های استیم معمولاً حدود ۲ هفته فعال می‌مانند).',
+              404
+            );
+          }
+          throw createError(
+            isEn
+              ? `Steam server failed to send the demo file (HTTP ${res.status}).`
+              : `سرور استیم نتوانست فایل دمو را ارسال کند (کد ${res.status}).`,
+            502
+          );
         }
 
-        if (!headerChecked) {
-          headerChunks.push(chunk);
-          const merged = Buffer.concat(headerChunks);
-          if (merged.length >= 8) {
-            headerChecked = true;
-            headerChunks = [];
-            const hdrCheck = inspectDemoMagicHeader(merged, job.isCompressed, job.locale || 'fa');
-            if (!hdrCheck.ok) {
-              const hdrErr = createError(hdrCheck.error, 422);
-              hdrErr.code = hdrCheck.code;
-              fail(hdrErr);
+        const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+        if (contentType.includes('text/html') || contentType.includes('application/json') || contentType.includes('text/xml')) {
+          try { await res.body?.cancel(); } catch {}
+          throw createError(
+            isEn
+              ? 'The link returned a web page instead of a demo file; the replay may have expired.'
+              : 'لینک واردشده به جای فایل دمو یک صفحه متنی برگرداند؛ احتمالاً دمو در استیم منقضی شده است.',
+            422
+          );
+        }
+
+        const contentRange = String(res.headers.get('content-range') || '');
+        const rangeMatch = contentRange.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+        const isResumed206 = res.status === 206 && rangeMatch && Number(rangeMatch[1]) === resumeOffset;
+
+        if (isResumed206) {
+          const parsedTotal = rangeMatch[3] !== '*' ? Number(rangeMatch[3]) : 0;
+          if (parsedTotal > 0) totalBytes = parsedTotal;
+        } else {
+          const contentLengthHeader = Number(res.headers.get('content-length') || 0);
+          totalBytes = Number.isFinite(contentLengthHeader) && contentLengthHeader > 0 ? contentLengthHeader : 0;
+          downloadedBytes = 0;
+          headerChecked = false;
+          headerChunks = [];
+        }
+
+        if (totalBytes > DEMO_MAX_BYTES) {
+          try { await res.body?.cancel(); } catch {}
+          throw createError(
+            isEn ? 'Demo file exceeds the 600 MB limit.' : 'حجم فایل دمو بیشتر از سقف مجاز ۶۰۰ مگابایت است.',
+            413
+          );
+        }
+        if (totalBytes > 0) {
+          job.fileSize = totalBytes;
+        }
+
+        if (!res.body) {
+          throw createError(
+            isEn ? 'Steam server returned an empty response body.' : 'پاسخ دریافتی از سرور استیم بدون بدنهٔ فایل بود.',
+            502
+          );
+        }
+
+        const nodeStream = Readable.fromWeb(res.body);
+        const writeStream = fs.createWriteStream(job.uploadPath, { flags: isResumed206 ? 'a' : 'w' });
+
+        await new Promise((resolve, reject) => {
+          let done = false;
+          const fail = (err) => {
+            if (done) return;
+            done = true;
+            try { nodeStream.destroy(); } catch {}
+            try { writeStream.destroy(); } catch {}
+            reject(err);
+          };
+
+          writeStream.on('error', (err) => fail(createError(`خطا در ذخیره موقت فایل دمو: ${err.message}`, 500)));
+          writeStream.on('finish', () => {
+            if (done) return;
+            done = true;
+            resolve();
+          });
+
+          nodeStream.on('error', (err) => {
+            if (job.aborted) return fail(createError(isEn ? 'Demo download was cancelled.' : 'دریافت فایل دمو لغو شد.', 499));
+            const reason = controller.signal.reason;
+            fail(reason instanceof Error ? reason : err);
+          });
+
+          nodeStream.on('data', (chunk) => {
+            resetIdleTimer();
+            if (job.aborted) {
+              fail(createError(isEn ? 'Demo download was cancelled.' : 'دریافت فایل دمو لغو شد.', 499));
               return;
             }
-          }
-        }
+            downloadedBytes += chunk.length;
+            if (downloadedBytes > DEMO_MAX_BYTES) {
+              fail(createError(isEn ? 'Downloaded file exceeded 600 MB.' : 'حجم فایل دریافتی از حد مجاز ۶۰۰ مگابایت بیشتر شد.', 413));
+              return;
+            }
 
-        if (!writeStream.write(chunk)) {
-          nodeStream.pause();
-          writeStream.once('drain', () => nodeStream.resume());
-        }
+            if (!headerChecked) {
+              headerChunks.push(chunk);
+              const merged = Buffer.concat(headerChunks);
+              if (merged.length >= 8) {
+                headerChecked = true;
+                headerChunks = [];
+                const hdrCheck = inspectDemoMagicHeader(merged, job.isCompressed, job.locale || 'fa');
+                if (!hdrCheck.ok) {
+                  const hdrErr = createError(hdrCheck.error, 422);
+                  hdrErr.code = hdrCheck.code;
+                  fail(hdrErr);
+                  return;
+                }
+              }
+            }
 
-        const now = Date.now();
-        if (now - lastProgressAt >= 350) {
-          lastProgressAt = now;
-          const dlMb = (downloadedBytes / (1024 * 1024)).toFixed(1);
-          const pct = totalBytes > 0
-            ? Math.min(99, Math.max(2, Math.round((downloadedBytes / totalBytes) * 100)))
-            : Math.min(90, 5 + Math.round((downloadedBytes / (1024 * 1024)) * 0.7));
-          const detail = totalBytes > 0
-            ? `در حال دانلود از سرور استیم: ${dlMb} از ${(totalBytes / (1024 * 1024)).toFixed(1)} مگابایت`
-            : `در حال دانلود از سرور استیم: ${dlMb} مگابایت دریافت شد...`;
-          updateJobProgress(job, { stage: 'uploading', stagePct: pct, detail });
-        }
-      });
+            if (!writeStream.write(chunk)) {
+              nodeStream.pause();
+              writeStream.once('drain', () => nodeStream.resume());
+            }
 
-      nodeStream.on('end', () => {
-        if (done) return;
-        writeStream.end();
-      });
-    });
+            const now = Date.now();
+            if (now - lastProgressAt >= 350) {
+              lastProgressAt = now;
+              const dlMb = (downloadedBytes / (1024 * 1024)).toFixed(1);
+              const pct = totalBytes > 0
+                ? Math.min(99, Math.max(2, Math.round((downloadedBytes / totalBytes) * 100)))
+                : Math.min(90, 5 + Math.round((downloadedBytes / (1024 * 1024)) * 0.7));
+              const detail = totalBytes > 0
+                ? (isEn
+                    ? `Downloading from Steam: ${dlMb} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB`
+                    : `در حال دانلود از سرور استیم: ${dlMb} از ${(totalBytes / (1024 * 1024)).toFixed(1)} مگابایت`)
+                : (isEn
+                    ? `Downloading from Steam: ${dlMb} MB received...`
+                    : `در حال دانلود از سرور استیم: ${dlMb} مگابایت دریافت شد...`);
+              updateJobProgress(job, { stage: 'uploading', stagePct: pct, detail });
+            }
+          });
+
+          nodeStream.on('end', () => {
+            if (done) return;
+            writeStream.end();
+          });
+        });
+
+        if (totalBytes > 0 && downloadedBytes < totalBytes) {
+          const truncErr = new Error('terminated');
+          truncErr.code = 'TRUNCATED_STREAM';
+          throw truncErr;
+        }
+        break;
+      } catch (attemptErr) {
+        if (attempt < MAX_DOWNLOAD_ATTEMPTS && isRetryableSteamDownloadError(attemptErr, job, controller)) {
+          const delayMs = 800 * attempt;
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        throw attemptErr;
+      }
+    }
 
     if (downloadedBytes <= 0) {
-      throw createError('فایل دریافت‌شده از لینک استیم خالی بود.', 422);
+      throw createError(
+        isEn ? 'The downloaded Steam demo file was empty.' : 'فایل دریافت‌شده از لینک استیم خالی بود.',
+        422
+      );
     }
 
     job.fileSize = totalBytes || downloadedBytes;
@@ -851,15 +1020,13 @@ export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
       stage: job.isCompressed ? 'decompressing' : 'decoding',
       stagePct: 0,
       detail: job.isCompressed
-        ? 'دانلود از استیم کامل شد؛ در حال استخراج فایل .dem از .bz2...'
-        : 'دانلود از استیم کامل شد؛ در حال دیکدینگ دمو...',
+        ? (isEn ? 'Download complete — extracting .dem from .bz2...' : 'دانلود از استیم کامل شد؛ در حال استخراج فایل .dem از .bz2...')
+        : (isEn ? 'Download complete — decoding demo...' : 'دانلود از استیم کامل شد؛ در حال دیکدینگ دمو...'),
     });
     await persistDemoJobMeta(job);
     enqueueDemoProcessingJob(job, { locale: job.locale || 'fa' });
   } catch (err) {
-    if (err?.code === 'INVALID_DEMO_HEADER' || err?.code === 'DEMO_BZ2_BOMB_DETECTED' || err?.code === 'DEMO_QUEUE_FULL') {
-      refundDemoJobQuotaOnce(job);
-    }
+    refundDemoJobQuotaOnce(job);
     await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
     if (job.aborted) {
       demoJobs.delete(job.id);
@@ -867,7 +1034,7 @@ export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
       return;
     }
     job.status = 'error';
-    job.error = clean(err?.message || 'خطا در دانلود یا پردازش لینک دمو', 300);
+    job.error = clean(formatSteamDownloadErrorMessage(err, job.locale || 'fa'), 300);
     updateJobProgress(job, {
       stage: 'error',
       stagePct: 0,
@@ -1082,8 +1249,10 @@ export function buildMatchPreviewFromExtraction({
     if (t0.score != null && t1.score != null) {
       const ov1 = Number(t0.score);
       const ov2 = Number(t1.score);
-      if (Number.isFinite(ov1) && Number.isFinite(ov2) && (ov1 >= 0 && ov2 >= 0)) {
-        if ((group1Score === 0 && group2Score === 0) || group1Score !== ov1 || group2Score !== ov2) {
+      if (Number.isFinite(ov1) && Number.isFinite(ov2) && ov1 >= 0 && ov2 >= 0) {
+        const headerHasScore = ov1 > 0 || ov2 > 0;
+        const roundsEmpty = group1Score === 0 && group2Score === 0;
+        if (headerHasScore && (roundsEmpty || group1Score !== ov1 || group2Score !== ov2)) {
           group1Score = ov1;
           group2Score = ov2;
         }
@@ -1177,6 +1346,8 @@ export function buildMatchPreviewFromExtraction({
       mapName,
       group1Score,
       group2Score,
+      team1Score: group1Score,
+      team2Score: group2Score,
       roundWinners,
       totalRoundsRecorded: sourceRoundsForScore.length || (group1Score + group2Score),
       knifeRoundsSkipped,

@@ -8,6 +8,7 @@
 import { get, rpc } from '../core/api.js';
 import {
   changePassword,
+  ensureByokRestoredFromVault,
   getActivePlayer,
   getSession,
   isAuthenticated,
@@ -18,6 +19,7 @@ import {
   mustChangePassword,
   refreshQuotaAndByok,
   signInWithGoogle,
+  syncSteamProfileForCurrentUser,
   unlinkLobbyGoogle,
 } from '../core/auth.js';
 import {
@@ -31,7 +33,7 @@ import {
   setPersonalSummarySharing,
   subscribeDriveState,
 } from '../core/drive.js';
-import { getState, setByokState, setQuota, subscribe } from '../core/state.js';
+import { getState, setByokState, setQuota, setSteamProfile, subscribe } from '../core/state.js';
 import {
   esc,
   fmtDate,
@@ -50,6 +52,7 @@ import {
   resolveBenchmarkTierId,
 } from '../components/onboarding-modal.js';
 import { renderQuotaCardHtml } from '../components/quota-bar.js';
+import { confirmLogoutWithPendingDemo } from './upload.js';
 
 export const SETTINGS_TABS = ['profile', 'drive', 'byok', 'lobby'];
 
@@ -128,7 +131,7 @@ function renderNavHtml(activeTab, { byok, needPwChange }) {
       label: pickLabel('Quota & BYOK', 'سهمیه و BYOK'),
       dot: byok?.lastErrorCode ? 'warn' : byok?.enabled ? 'ok' : '',
     },
-    { id: 'lobby', icon: '🔗', label: pickLabel('Lobby Link', 'اتصال لابی'), dot: '' },
+    { id: 'lobby', icon: '🔗', label: pickLabel('Club Link', 'اتصال به کلاب'), dot: '' },
   ];
 
   return `
@@ -161,6 +164,32 @@ function renderNavHtml(activeTab, { byok, needPwChange }) {
     </nav>`;
 }
 
+function renderTierSectionInnerHtml(profileDraft) {
+  const tierOptions =
+    profileDraft.rankSystem === 'premier'
+      ? PREMIER_TIERS
+      : profileDraft.rankSystem === 'faceit'
+        ? FACEIT_TIERS
+        : [];
+
+  if (!tierOptions.length) {
+    return `<p class="text-sm text-secondary">${esc(t('onboarding.rankTierUnrankedNote', {}, pickLabel('While unranked, benchmarks use a balanced mid-competitive baseline.', 'در حالت بدون رنک، معیارها بر پایهٔ سطح رقابتی میانه محاسبه می‌شوند.')))}</p>`;
+  }
+  return `
+    <div class="field">
+      <span class="field__label">${esc(t('onboarding.rankLevelLabel', {}, pickLabel('Current Rating or Level', 'رنک یا لول فعلی')))}</span>
+      <div class="settings-chip-grid">
+        ${tierOptions
+          .map((opt) => {
+            const active = profileDraft.rankLabel === opt.value || profileDraft.rankLabel === opt.labelKey;
+            const label = t(`onboarding.${opt.labelKey}`, {}, opt.value);
+            return `<button type="button" class="settings-chip${active ? ' is-active' : ''}" data-st-rank-label="${esc(opt.value)}" data-st-tier-id="${esc(opt.tierId)}" aria-pressed="${active ? 'true' : 'false'}"><span class="dir-ltr">${esc(label)}</span></button>`;
+          })
+          .join('')}
+      </div>
+    </div>`;
+}
+
 function renderProfileTabHtml(ctx) {
   const { session, player, profileDraft, isMember, isFirebase, needPwChange, locale, busy } = ctx;
   const email = String(session?.user?.email || player?.email || '').trim();
@@ -169,35 +198,14 @@ function renderProfileTabHtml(ctx) {
   const safeAvatar = /^https?:\/\//i.test(avatarUrl) || /^data:image\//i.test(avatarUrl) ? avatarUrl : '';
 
   const roleBadge = isMember
-    ? `<span class="status-label status-label--ok">${esc(pickLabel('Lobby Member', 'عضو لابی'))}</span>`
+    ? `<span class="status-label status-label--ok">${esc(pickLabel('Club Member', 'عضو کلاب'))}</span>`
     : `<span class="status-label">${esc(pickLabel('Personal Account', 'حساب شخصی'))}</span>`;
 
   const avatarHtml = safeAvatar
     ? `<img class="settings-avatar" src="${esc(safeAvatar)}" alt="${esc(displayName)}" referrerpolicy="no-referrer">`
     : `<div class="settings-avatar" aria-hidden="true">${esc(getInitials(displayName, email))}</div>`;
 
-  const tierOptions =
-    profileDraft.rankSystem === 'premier'
-      ? PREMIER_TIERS
-      : profileDraft.rankSystem === 'faceit'
-        ? FACEIT_TIERS
-        : [];
-
-  const tierGridHtml = tierOptions.length
-    ? `
-      <div class="field">
-        <span class="field__label">${esc(t('onboarding.rankLevelLabel', {}, pickLabel('Current Rating or Level', 'رنک یا لول فعلی')))}</span>
-        <div class="settings-chip-grid">
-          ${tierOptions
-            .map((opt) => {
-              const active = profileDraft.rankLabel === opt.value || profileDraft.rankLabel === opt.labelKey;
-              const label = t(`onboarding.${opt.labelKey}`, {}, opt.value);
-              return `<button type="button" class="settings-chip${active ? ' is-active' : ''}" data-st-rank-label="${esc(opt.value)}" data-st-tier-id="${esc(opt.tierId)}" aria-pressed="${active ? 'true' : 'false'}"><span class="dir-ltr">${esc(label)}</span></button>`;
-            })
-            .join('')}
-        </div>
-      </div>`
-    : `<p class="text-sm text-secondary">${esc(t('onboarding.rankTierUnrankedNote', {}, pickLabel('While unranked, benchmarks use a balanced mid-competitive baseline.', 'در حالت بدون رنک، معیارها بر پایهٔ سطح رقابتی میانه محاسبه می‌شوند.')))}</p>`;
+  const tierGridHtml = `<div id="st-tier-section">${renderTierSectionInnerHtml(profileDraft)}</div>`;
 
   const rolesHtml = ROLES.map((role) => {
     const active = profileDraft.mainRole === role;
@@ -279,6 +287,106 @@ function renderProfileTabHtml(ctx) {
       </section>`
     : '';
 
+  const renderSteamProfileCard = () => {
+    if (!profileDraft.steamId64 || ctx.editingSteam) return '';
+    if (ctx.steamProfileLoading && !ctx.steamProfile) {
+      return `<div class="st-steam-profile"><p class="text-xs text-muted">${esc(pickLabel('Loading public Steam profile...', 'در حال دریافت اطلاعات عمومی پروفایل استیم...'))}</p></div>`;
+    }
+    if (ctx.steamProfileError && !ctx.steamProfile) {
+      return `<div class="st-steam-profile">
+        <div class="settings-row settings-row--between" style="gap:8px;flex-wrap:wrap">
+          <span class="text-xs text-muted">${esc(ctx.steamProfileError)}</span>
+          <button type="button" class="btn btn--ghost btn--sm" data-st-action="refresh-steam-profile">${esc(pickLabel('Retry', 'تلاش مجدد'))}</button>
+        </div>
+      </div>`;
+    }
+    const sp = ctx.steamProfile;
+    if (!sp) return '';
+    const safeSpAvatar = /^https:\/\//i.test(String(sp.avatarUrl || '')) ? String(sp.avatarUrl) : '';
+    const safeSpUrl = /^https:\/\/steamcommunity\.com\/profiles\/7656119[0-9]{10}$/i.test(String(sp.profileUrl || ''))
+      ? String(sp.profileUrl)
+      : `https://steamcommunity.com/profiles/${encodeURIComponent(profileDraft.steamId64)}`;
+    const privacyText = sp.isPublic
+      ? pickLabel('Public Profile', 'پروفایل عمومی')
+      : pickLabel('Private Profile', 'پروفایل خصوصی');
+    const onlineText =
+      sp.onlineState === 'in-game'
+        ? pickLabel('In-Game', 'در حال بازی')
+        : sp.onlineState === 'online'
+          ? pickLabel('Online', 'آنلاین')
+          : pickLabel('Offline', 'آفلاین');
+    const stats = [];
+    if (sp.steamLevel !== null && sp.steamLevel !== undefined) {
+      stats.push([pickLabel('Steam Level', 'سطح استیم'), fmtDigits(sp.steamLevel)]);
+    }
+    if (sp.cs2HoursTotal !== null && sp.cs2HoursTotal !== undefined) {
+      stats.push([pickLabel('CS2 Total Hours', 'ساعت کل CS2'), `${fmtDigits(sp.cs2HoursTotal)} h`]);
+    }
+    if (sp.cs2Hours2Wk !== null && sp.cs2Hours2Wk !== undefined) {
+      stats.push([pickLabel('CS2 (2 Weeks)', 'CS2 (۲ هفته اخیر)'), `${fmtDigits(sp.cs2Hours2Wk)} h`]);
+    } else if (sp.hoursPlayed2Wk !== null && sp.hoursPlayed2Wk !== undefined) {
+      stats.push([pickLabel('Recent (2 Weeks)', 'بازی اخیر (۲ هفته)'), `${fmtDigits(sp.hoursPlayed2Wk)} h`]);
+    }
+    if (sp.memberSince) {
+      stats.push([pickLabel('Member Since', 'تاریخ عضویت'), sp.memberSince]);
+    }
+    if (sp.location) {
+      stats.push([pickLabel('Location', 'موقعیت'), sp.location]);
+    }
+    stats.push([
+      pickLabel('VAC Status', 'وضعیت VAC'),
+      sp.vacBanned ? pickLabel('Banned', 'بن شده') : pickLabel('Clean', 'سالم'),
+    ]);
+    if (sp.tradeBanState && sp.tradeBanState.toLowerCase() !== 'none') {
+      stats.push([pickLabel('Trade Status', 'وضعیت ترید'), sp.tradeBanState]);
+    }
+    return `
+      <div class="st-steam-profile" id="st-steam-public-card">
+        <div class="st-steam-profile__head">
+          <div class="st-steam-profile__id">
+            ${safeSpAvatar ? `<img class="st-steam-profile__avatar" src="${esc(safeSpAvatar)}" alt="${esc(sp.personaName || 'Steam')}" referrerpolicy="no-referrer">` : ''}
+            <div class="st-steam-profile__meta">
+              <strong class="st-steam-profile__name dir-ltr">${esc(sp.personaName || profileDraft.steamId64)}</strong>
+              <div class="st-steam-profile__badges">
+                <span class="badge ${sp.isPublic ? 'badge--success' : 'badge--muted'}">${esc(privacyText)}</span>
+                <span class="badge ${sp.onlineState === 'in-game' ? 'badge--accent' : sp.onlineState === 'online' ? 'badge--success' : 'badge--muted'}">${esc(onlineText)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="settings-row" style="gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn--ghost btn--sm" data-st-action="refresh-steam-profile" ${ctx.steamProfileLoading ? 'disabled' : ''}>
+              ${esc(ctx.steamProfileLoading ? pickLabel('Refreshing...', 'به‌روزرسانی...') : pickLabel('Refresh', 'به‌روزرسانی'))}
+            </button>
+            <a class="btn btn--outline btn--sm" href="${esc(safeSpUrl)}" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Steam Profile', 'صفحه استیم'))}</a>
+          </div>
+        </div>
+        ${
+          !sp.isPublic
+            ? `<div class="st-steam-profile__notice" role="status">
+                ${esc(
+                  pickLabel(
+                    'Your Steam profile is not public, so profile details cannot be loaded. Please update your Steam privacy settings and set your profile to Public.',
+                    'پروفایل شما پابلیک نیست و نمیشه اطلاعات رو گرفت، وضعیت پروفایل خود را آپدیت و پابلیک کنید.'
+                  )
+                )}
+              </div>`
+            : ''
+        }
+        ${
+          stats.length
+            ? `<div class="st-steam-profile__grid">
+                ${stats
+                  .map(
+                    ([lbl, val]) => `<div class="st-steam-stat"><span class="st-steam-stat__lbl">${esc(lbl)}</span><strong class="st-steam-stat__val dir-ltr">${esc(val)}</strong></div>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+        ${!sp.isPublic ? `<p class="text-2xs text-muted">${esc(pickLabel('Some details (CS2 hours, join date) are hidden because this Steam profile is private.', 'برخی اطلاعات مانند ساعت بازی CS2 و تاریخ عضویت به دلیل خصوصی بودن پروفایل استیم نمایش داده نمی‌شوند.'))}</p>` : ''}
+      </div>`;
+  };
+
   return `
     ${passwordCardHtml}
 
@@ -312,13 +420,36 @@ function renderProfileTabHtml(ctx) {
 
       <div class="field">
         <label class="field__label" for="st-steam-input">${esc(t('onboarding.steamLabel', {}, pickLabel('SteamID64 or Steam Profile URL', 'SteamID64 یا لینک پروفایل استیم')))}</label>
-        <div class="settings-input-row">
-          <input class="input dir-ltr num" id="st-steam-input" type="text" value="${esc(profileDraft.steamInput)}" placeholder="76561198012345678 / steamcommunity.com/id/..." autocomplete="off">
-          <button type="button" class="btn btn--outline" data-st-action="resolve-steam" ${busy.steam ? 'disabled' : ''}>
-            ${esc(busy.steam ? pickLabel('Checking...', 'در حال بررسی...') : pickLabel('Verify Link', 'بررسی لینک'))}
-          </button>
-        </div>
-        ${profileDraft.steamMsg ? `<p class="text-xs ${steamMsgCls}" id="st-steam-msg">${esc(profileDraft.steamMsg)}</p>` : `<p class="field__hint">${esc(pickLabel('Optional — paste a 17-digit SteamID64 starting with 7656119 or a Steam profile URL.', 'اختیاری — شناسهٔ ۱۷ رقمی SteamID64 یا لینک پروفایل استیم خود را وارد کنید.'))}</p>`}
+        ${
+          profileDraft.steamId64 && !ctx.editingSteam
+            ? `<div class="settings-row settings-row--between" id="st-steam-saved-box" style="padding:12px 14px;border:1px solid var(--border-subtle,rgba(255,255,255,.1));border-radius:var(--r-md,10px);background:var(--surface-2,rgba(255,255,255,.03));gap:12px;flex-wrap:wrap">
+                <div class="stack stack--sm" style="gap:2px">
+                  <span class="text-xs text-muted">${esc(pickLabel('Saved Steam ID', 'استیم آیدی ثبت‌شده'))}</span>
+                  <strong class="dir-ltr num" id="st-steam-saved-val">${esc(profileDraft.steamId64)}</strong>
+                </div>
+                <div class="settings-row" style="gap:8px">
+                  <button type="button" class="btn btn--outline btn--sm" data-st-action="edit-steam" ${busy.steam || busy.profile ? 'disabled' : ''}>
+                    ${esc(pickLabel('Change Steam ID', 'تغییر استیم آیدی'))}
+                  </button>
+                  <button type="button" class="btn btn--danger btn--sm" data-st-action="remove-steam" ${busy.steam || busy.profile ? 'disabled' : ''}>
+                    ${esc(pickLabel('Remove Steam ID', 'حذف استیم آیدی'))}
+                  </button>
+                </div>
+              </div>`
+            : `<div class="settings-input-row">
+                <input class="input dir-ltr num" id="st-steam-input" type="text" value="${esc(profileDraft.steamInput)}" placeholder="76561198012345678 / steamcommunity.com/id/..." autocomplete="off">
+                <button type="button" class="btn btn--outline" data-st-action="resolve-steam" ${busy.steam ? 'disabled' : ''}>
+                  ${esc(busy.steam ? pickLabel('Checking...', 'در حال بررسی...') : pickLabel('Verify Link', 'بررسی لینک'))}
+                </button>
+                ${
+                  ctx.editingSteam && profileDraft.steamId64
+                    ? `<button type="button" class="btn btn--ghost btn--sm" data-st-action="cancel-edit-steam">${esc(pickLabel('Cancel', 'انصراف'))}</button>`
+                    : ''
+                }
+              </div>`
+        }
+        ${profileDraft.steamMsg ? `<p class="text-xs ${steamMsgCls}" id="st-steam-msg">${esc(profileDraft.steamMsg)}</p>` : !profileDraft.steamId64 || ctx.editingSteam ? `<p class="field__hint">${esc(pickLabel('Optional — paste a 17-digit SteamID64 starting with 7656119 or a Steam profile URL.', 'اختیاری — شناسهٔ ۱۷ رقمی SteamID64 یا لینک پروفایل استیم خود را وارد کنید.'))}</p>` : ''}
+        ${renderSteamProfileCard()}
       </div>
 
       <hr class="settings-divider">
@@ -340,19 +471,23 @@ function renderProfileTabHtml(ctx) {
       </div>
 
       <div class="field">
-        <span class="field__label">${esc(pickLabel(`Preferred Maps (${profileDraft.preferredMaps.length} / 9)`, `مپ‌های محبوب (${fmtDigits(profileDraft.preferredMaps.length)} / ۹)`))}</span>
+        <span class="field__label" id="st-maps-count">${esc(pickLabel(`Preferred Maps (${profileDraft.preferredMaps.length} / 9)`, `مپ‌های محبوب (${fmtDigits(profileDraft.preferredMaps.length)} / ۹)`))}</span>
         <div class="settings-chip-grid">${mapsHtml}</div>
       </div>
 
       <div class="settings-row settings-row--between">
         <span class="text-xs text-muted">${esc(
           canSaveCalibration
-            ? pickLabel('Saved privately to your personal profile.', 'به‌صورت خصوصی در پروفایل شخصی شما ذخیره می‌شود.')
+            ? pickLabel('Changes save automatically to your personal profile.', 'هر تغییری به‌صورت خودکار و آنی در پروفایل شما ذخیره می‌شود.')
             : pickLabel('Sign in with Google to persist calibration across devices.', 'برای ذخیرهٔ دائمی کالیبراسیون روی همهٔ دستگاه‌ها، با گوگل وارد شوید.')
         )}</span>
-        <button type="button" class="btn btn--primary" data-st-action="save-profile" ${busy.profile ? 'disabled' : ''}>
-          ${esc(busy.profile ? pickLabel('Saving...', 'در حال ذخیره...') : pickLabel('Save Profile Settings', 'ذخیره تنظیمات پروفایل'))}
-        </button>
+        <span class="text-xs text-muted" id="st-autosave-status" role="status" aria-live="polite">${
+          ctx.autoSaveText
+            ? esc(ctx.autoSaveText)
+            : canSaveCalibration
+              ? esc(pickLabel('Auto-save enabled', 'ذخیرهٔ خودکار فعال است'))
+              : ''
+        }</span>
       </div>
     </section>
 
@@ -392,13 +527,13 @@ function renderDriveTabHtml(ctx) {
       <section class="settings-card">
         <div class="settings-card__head">
           <div>
-            <h2 class="settings-card__title">${esc(pickLabel('Lobby Profile Summary Sharing', 'اشتراک خلاصهٔ پروفایل در لابی'))}</h2>
+            <h2 class="settings-card__title">${esc(pickLabel('Club Profile Summary Sharing', 'اشتراک خلاصهٔ پروفایل در کلاب'))}</h2>
             <p class="settings-card__desc">${esc(pickLabel('Optional: share aggregate win-rate and ADR summary only. Full demo files remain strictly inside your Google Drive.', 'اختیاری: صرفاً خلاصهٔ عددی برد و ADR به اشتراک گذاشته می‌شود. فایل‌های دمو کاملاً درون گوگل درایو شما می‌مانند.'))}</p>
           </div>
         </div>
         <div class="settings-toggle-row">
           <div>
-            <strong>${esc(pickLabel('Share summary metrics with lobby', 'نمایش خلاصهٔ آمار در پروفایل لابی'))}</strong>
+            <strong>${esc(pickLabel('Share summary metrics with club', 'نمایش خلاصهٔ آمار در پروفایل کلاب'))}</strong>
             <p class="text-xs text-muted" style="margin:4px 0 0;">${esc(
               drive?.summaryEnabled
                 ? pickLabel('Enabled — aggregate stats are synced.', 'فعال — آمار تجمیعی همگام‌سازی می‌شود.')
@@ -486,7 +621,7 @@ function renderDriveTabHtml(ctx) {
 function renderByokTabHtml(ctx) {
   const { quota, byok, showKey, busy, byokMsg, byokTone } = ctx;
   const active = Boolean(byok?.enabled);
-  const masked = String(byok?.maskedKey || 'AIza••••');
+  const masked = String(byok?.maskedKey || 'AQ.••••');
   const hasErr = Boolean(byok?.lastErrorCode);
   const statusCls = hasErr
     ? ' settings-byok-status--warn'
@@ -549,7 +684,7 @@ function renderByokTabHtml(ctx) {
               class="input dir-ltr"
               id="st-byok-input"
               type="${showKey ? 'text' : 'password'}"
-              placeholder="${esc(t('byok.inputPlaceholder', {}, 'AIza...'))}"
+              placeholder="${esc(t('byok.inputPlaceholder', {}, 'AQ. ... / AIza...'))}"
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
@@ -578,7 +713,7 @@ function renderByokTabHtml(ctx) {
         <h3 class="settings-guide__title">${esc(t('byok.guideTitle', {}, '3-step guide to get a free key from Google AI Studio'))}</h3>
         <ol class="settings-guide__list">
           <li>${esc(pickLabel('Open ', 'وارد '))}<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio (API Keys)</a>${esc(pickLabel(' and sign in with Google.', ' شوید و با حساب گوگل وارد گردید.'))}</li>
-          <li>${esc(pickLabel('Click Create API key and copy the key (starts with ', 'روی Create API key کلیک کنید و کلید ساخته‌شده (با پیشوند '))}<code>AIza</code>${esc(pickLabel(').', ') را کپی کنید.'))}</li>
+          <li>${esc(pickLabel('Click Create API key and copy the generated key.', 'روی Create API key کلیک کنید و کلید ساخته‌شده را کپی کنید.'))}</li>
           <li>${esc(pickLabel('Paste it above and click Verify & Activate Key. You can remove it anytime.', 'آن را در کادر بالا وارد کرده و دکمهٔ Verify & Activate Key را بزنید. هر زمان بخواهید می‌توانید فوراً حذفش کنید.'))}</li>
         </ol>
       </div>
@@ -597,8 +732,8 @@ function renderLobbyTabHtml(ctx) {
       <section class="settings-card">
         <div class="settings-card__head">
           <div>
-            <h2 class="settings-card__title">${esc(pickLabel('Group Membership Linked', 'اتصال گروهی فعال است'))}</h2>
-            <p class="settings-card__desc">${esc(pickLabel('Your Google account is currently linked to an invited community membership. Your personal Drive data remains completely separate and private.', 'حساب گوگل شما در حال حاضر به یک عضویت دعوت‌شده متصل است. داده‌های گوگل درایو شخصی شما کاملاً جدا و خصوصی باقی می‌مانند.'))}</p>
+            <h2 class="settings-card__title">${esc(pickLabel('Club Membership Linked', 'اتصال به کلاب فعال است'))}</h2>
+            <p class="settings-card__desc">${esc(pickLabel('Your Google account is currently linked to an invited club membership. Your personal Drive data remains completely separate and private.', 'حساب گوگل شما در حال حاضر به یک کلاب دعوت‌شده متصل است. داده‌های گوگل درایو شخصی شما کاملاً جدا و خصوصی باقی می‌مانند.'))}</p>
           </div>
           <span class="status-label status-label--ok">${esc(pickLabel('Linked', 'متصل'))}</span>
         </div>
@@ -607,7 +742,7 @@ function renderLobbyTabHtml(ctx) {
           isGoogle
             ? `<div class="settings-row">
                  <button type="button" class="btn btn--danger btn--sm" data-st-action="lobby-unlink" ${busy.lobby ? 'disabled' : ''}>
-                   ${esc(busy.lobby ? pickLabel('Unlinking...', 'در حال قطع اتصال...') : pickLabel('Unlink Google Account', 'قطع اتصال حساب گوگل'))}
+                   ${esc(busy.lobby ? pickLabel('Unlinking...', 'در حال قطع اتصال...') : pickLabel('Unlink from Club', 'قطع اتصال از کلاب'))}
                  </button>
                </div>`
             : `<p class="text-xs text-muted">${esc(pickLabel('Signed in via legacy credentials.', 'با حساب کلاسیک وارد شده‌اید.'))}</p>`
@@ -619,8 +754,8 @@ function renderLobbyTabHtml(ctx) {
     <section class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h2 class="settings-card__title">${esc(pickLabel('Optional Invite Code', 'کد دعوت اختیاری'))}</h2>
-          <p class="settings-card__desc">${esc(pickLabel('Most players use MatchMind CS2 purely as a private personal analytics workspace. If you received a one-time invite code (starting with CS2L-), enter it below.', 'بیشتر کاربران از MatchMind CS2 صرفاً به‌عنوان فضای تحلیل شخصی و خصوصی استفاده می‌کنند. تنها در صورت دریافت کد دعوت یک‌بارمصرف (با پیشوند CS2L-) آن را اینجا وارد کنید.'))}</p>
+          <h2 class="settings-card__title">${esc(pickLabel('Connect to Club (Optional)', 'اتصال به کلاب (اختیاری)'))}</h2>
+          <p class="settings-card__desc">${esc(pickLabel('Most players use MatchMind CS2 purely as a private personal analytics workspace. If you received a one-time club invite code (starting with CS2L-), enter it below.', 'بیشتر کاربران از MatchMind CS2 صرفاً به‌عنوان فضای تحلیل شخصی و خصوصی استفاده می‌کنند. تنها در صورت دریافت کد دعوت کلاب (با پیشوند CS2L-) آن را اینجا وارد کنید.'))}</p>
         </div>
       </div>
 
@@ -710,10 +845,15 @@ export async function mount(container, { router } = {}) {
 
   let activeTab = normalizeSettingsTab(mustChangePassword() ? 'profile' : queryTab);
   let showKey = false;
+  let editingSteam = false;
   let byokMsg = '';
   let byokTone = '';
   let lobbyMsg = '';
   let lobbyTone = '';
+  let autoSaveText = '';
+  let autoSaveTone = '';
+  let autoSaveTimer = null;
+  let autoSaveSeq = 0;
   let destroyed = false;
 
   const busy = {
@@ -737,12 +877,17 @@ export async function mount(container, { router } = {}) {
     const state = getState();
     const session = getSession();
     const player = getActivePlayer();
+    const spSlice = state.steamProfile || {};
     return {
       authenticated: isAuthenticated(),
       activeTab,
       session,
       player,
       profileDraft,
+      editingSteam,
+      steamProfile: spSlice.profile || null,
+      steamProfileLoading: Boolean(spSlice.loading),
+      steamProfileError: String(spSlice.error || ''),
       isMember: isLobbyMemberSession(),
       isFirebase: isVerifiedFirebaseSession(),
       needPwChange: mustChangePassword(),
@@ -756,12 +901,60 @@ export async function mount(container, { router } = {}) {
       byokTone,
       lobbyMsg,
       lobbyTone,
+      autoSaveText,
+      autoSaveTone,
     };
   };
 
   const render = () => {
     if (destroyed) return;
+    const preserveIds = [
+      'st-steam-input',
+      'st-display-name',
+      'st-byok-input',
+      'st-invite-code',
+      'st-pw-current',
+      'st-pw-new',
+      'st-pw-confirm',
+    ];
+    const savedValues = {};
+    let activeId = '';
+    let selStart = null;
+    let selEnd = null;
+    if (typeof document !== 'undefined' && document.activeElement && container.contains(document.activeElement)) {
+      activeId = document.activeElement.id || '';
+      try {
+        selStart = document.activeElement.selectionStart;
+        selEnd = document.activeElement.selectionEnd;
+      } catch {}
+    }
+    for (const id of preserveIds) {
+      const el = container.querySelector(`#${id}`);
+      if (el) savedValues[id] = el.value;
+    }
+
     container.innerHTML = renderSettingsPageHtml(getContext());
+
+    for (const [id, val] of Object.entries(savedValues)) {
+      const el = container.querySelector(`#${id}`);
+      if (el && val !== undefined && el.value !== val) {
+        // Only override profile inputs when user had typed something non-empty or actively focused
+        if (id === 'st-steam-input' || id === 'st-display-name') {
+          if (id === activeId || val !== '') el.value = val;
+        } else {
+          el.value = val;
+        }
+      }
+    }
+    if (activeId) {
+      const nextActive = container.querySelector(`#${activeId}`);
+      if (nextActive && typeof nextActive.focus === 'function') {
+        nextActive.focus({ preventScroll: true });
+        try {
+          if (selStart != null && selEnd != null) nextActive.setSelectionRange(selStart, selEnd);
+        } catch {}
+      }
+    }
   };
 
   const syncTabUrl = (tab) => {
@@ -781,6 +974,17 @@ export async function mount(container, { router } = {}) {
       if (byokRes?.ok) {
         if (byokRes.byok) setByokState(byokRes.byok);
         if (byokRes.quota) setQuota(byokRes.quota);
+        if (
+          byokRes.byokVault?.ct &&
+          isVerifiedFirebaseSession() &&
+          typeof window.CS2Firebase?.saveByokVault === 'function' &&
+          window.CS2Firebase?.getState?.()?.byokVault?.ct !== byokRes.byokVault.ct
+        ) {
+          void window.CS2Firebase.saveByokVault(byokRes.byokVault).catch(() => {});
+        }
+      }
+      if (!byokRes?.byok?.enabled) {
+        await ensureByokRestoredFromVault();
       }
     } catch {}
     if (isLobbyMemberSession()) {
@@ -789,6 +993,64 @@ export async function mount(container, { router } = {}) {
       } catch {}
     }
     if (!destroyed) render();
+    if (profileDraft.steamId64 && STEAM_ID64_RE.test(profileDraft.steamId64)) {
+      void syncSteamProfileForCurrentUser({ steamId64: profileDraft.steamId64, force: false });
+    }
+  };
+
+  const setAutoSaveStatus = (text, tone = '') => {
+    autoSaveText = text;
+    autoSaveTone = tone;
+    const el = container.querySelector('#st-autosave-status');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'text-xs ' + (tone === 'ok' ? 'text-success' : tone === 'danger' ? 'text-danger' : 'text-muted');
+  };
+
+  const commitProfileAutoSave = async () => {
+    if (destroyed) return;
+    if (!isVerifiedFirebaseSession() || typeof window.CS2Firebase?.updateUserProfile !== 'function') {
+      setAutoSaveStatus(
+        pickLabel('Sign in with Google to auto-save.', 'برای ذخیرهٔ خودکار با گوگل وارد شوید.'),
+        ''
+      );
+      return;
+    }
+    const seq = ++autoSaveSeq;
+    setAutoSaveStatus(pickLabel('Saving...', 'در حال ذخیره...'), '');
+    try {
+      await window.CS2Firebase.updateUserProfile({
+        steamId64: profileDraft.steamId64 || '',
+        rankSystem: profileDraft.rankSystem,
+        rankLabel: profileDraft.rankSystem === 'unranked' ? '' : profileDraft.rankLabel,
+        rankTierId: profileDraft.rankSystem === 'unranked' ? 'unranked' : profileDraft.rankTierId,
+        mainRole: profileDraft.mainRole,
+        preferredMaps: profileDraft.preferredMaps.slice(0, 9),
+        onboardingCompleted: true,
+      });
+      if (destroyed || seq !== autoSaveSeq) return;
+      setAutoSaveStatus(pickLabel('Saved ✓', 'ذخیره شد ✓'), 'ok');
+    } catch (err) {
+      if (destroyed || seq !== autoSaveSeq) return;
+      const msg = err?.message || pickLabel('Auto-save failed.', 'ذخیرهٔ خودکار ناموفق بود.');
+      setAutoSaveStatus(msg, 'danger');
+      toast(msg, 'danger');
+    }
+  };
+
+  const scheduleProfileAutoSave = ({ immediate = false } = {}) => {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    if (immediate) {
+      void commitProfileAutoSave();
+      return;
+    }
+    autoSaveTimer = setTimeout(() => {
+      autoSaveTimer = null;
+      void commitProfileAutoSave();
+    }, 180);
   };
 
   const handleResolveSteam = async () => {
@@ -799,14 +1061,20 @@ export async function mount(container, { router } = {}) {
       profileDraft.steamId64 = '';
       profileDraft.steamStatus = '';
       profileDraft.steamMsg = '';
+      editingSteam = false;
       render();
+      scheduleProfileAutoSave({ immediate: true });
       return;
     }
     if (STEAM_ID64_RE.test(raw)) {
       profileDraft.steamId64 = raw;
       profileDraft.steamStatus = 'verified';
       profileDraft.steamMsg = t('onboarding.steamResolvedOk', { id: raw }, `Steam ID verified: ${raw}`);
+      editingSteam = false;
+      setSteamProfile({ loading: true, steamId64: raw, profile: null, error: '', fetchedAt: 0 });
       render();
+      scheduleProfileAutoSave({ immediate: true });
+      void syncSteamProfileForCurrentUser({ steamId64: raw, force: true });
       return;
     }
     busy.steam = true;
@@ -818,6 +1086,10 @@ export async function mount(container, { router } = {}) {
         profileDraft.steamInput = profileDraft.steamId64;
         profileDraft.steamStatus = 'verified';
         profileDraft.steamMsg = t('onboarding.steamResolvedOk', { id: profileDraft.steamId64 }, `Steam ID verified: ${profileDraft.steamId64}`);
+        editingSteam = false;
+        setSteamProfile({ loading: true, steamId64: profileDraft.steamId64, profile: null, error: '', fetchedAt: 0 });
+        scheduleProfileAutoSave({ immediate: true });
+        void syncSteamProfileForCurrentUser({ steamId64: profileDraft.steamId64, force: true });
       } else {
         profileDraft.steamStatus = 'error';
         profileDraft.steamMsg = t('onboarding.steamVanityNotResolved', {}, 'Could not auto-resolve that custom Steam link.');
@@ -832,35 +1104,46 @@ export async function mount(container, { router } = {}) {
   };
 
   const handleSaveProfile = async () => {
-    if (busy.profile) return;
-    const steamEl = container.querySelector('#st-steam-input');
-    if (steamEl) {
-      const raw = steamEl.value.trim();
-      profileDraft.steamInput = raw;
-      if (STEAM_ID64_RE.test(raw)) profileDraft.steamId64 = raw;
-      else if (!raw) profileDraft.steamId64 = '';
-    }
+    scheduleProfileAutoSave({ immediate: true });
+  };
+
+  const handleRemoveSteam = async () => {
+    const confirmed = await showConfirmModal({
+      title: pickLabel('Remove Steam ID?', 'حذف استیم آیدی؟'),
+      message: pickLabel(
+        'Future demo uploads will ask you to pick your in-game player name manually until you save a Steam ID again.',
+        'پس از حذف استیم آیدی، هنگام آپلود دمو نام‌های داخل بازی نمایش داده می‌شوند تا خودتان بازیکن خود را انتخاب کنید.'
+      ),
+      confirmText: pickLabel('Remove Steam ID', 'حذف استیم آیدی'),
+      cancelText: pickLabel('Cancel', 'انصراف'),
+      danger: true,
+    });
+    if (!confirmed) return;
     if (!isVerifiedFirebaseSession() || typeof window.CS2Firebase?.updateUserProfile !== 'function') {
-      toast(pickLabel('Sign in with Google to save calibration settings.', 'برای ذخیرهٔ تنظیمات کالیبراسیون، با گوگل وارد شوید.'), 'info');
+      profileDraft.steamId64 = '';
+      profileDraft.steamInput = '';
+      profileDraft.steamStatus = '';
+      profileDraft.steamMsg = '';
+      setSteamProfile({ loading: false, steamId64: '', profile: null, error: '', fetchedAt: 0 });
+      editingSteam = false;
+      render();
       return;
     }
-    busy.profile = true;
+    busy.steam = true;
     render();
     try {
-      await window.CS2Firebase.updateUserProfile({
-        steamId64: profileDraft.steamId64 || '',
-        rankSystem: profileDraft.rankSystem,
-        rankLabel: profileDraft.rankSystem === 'unranked' ? '' : profileDraft.rankLabel,
-        rankTierId: profileDraft.rankSystem === 'unranked' ? 'unranked' : profileDraft.rankTierId,
-        mainRole: profileDraft.mainRole,
-        preferredMaps: profileDraft.preferredMaps.slice(0, 9),
-        onboardingCompleted: true,
-      });
-      toast(t('onboarding.savedToast', {}, pickLabel('Profile settings saved.', 'تنظیمات پروفایل ذخیره شد.')), 'ok');
+      await window.CS2Firebase.updateUserProfile({ steamId64: '' });
+      profileDraft.steamId64 = '';
+      profileDraft.steamInput = '';
+      profileDraft.steamStatus = '';
+      profileDraft.steamMsg = '';
+      setSteamProfile({ loading: false, steamId64: '', profile: null, error: '', fetchedAt: 0 });
+      editingSteam = false;
+      toast(pickLabel('Steam ID removed.', 'استیم آیدی حذف شد.'), 'ok');
     } catch (err) {
-      toast(err?.message || pickLabel('Failed to save profile.', 'ذخیرهٔ پروفایل ناموفق بود.'), 'danger');
+      toast(err?.message || pickLabel('Failed to remove Steam ID.', 'حذف استیم آیدی ناموفق بود.'), 'danger');
     } finally {
-      busy.profile = false;
+      busy.steam = false;
       render();
     }
   };
@@ -906,6 +1189,13 @@ export async function mount(container, { router } = {}) {
       const res = await rpc('playerSaveByok', { apiKey });
       if (res?.byok) setByokState(res.byok);
       if (res?.quota) setQuota(res.quota);
+      if (
+        res?.byokVault?.ct &&
+        isVerifiedFirebaseSession() &&
+        typeof window.CS2Firebase?.saveByokVault === 'function'
+      ) {
+        await window.CS2Firebase.saveByokVault(res.byokVault).catch(() => {});
+      }
       byokMsg = t('byok.savedOk', { masked: res?.byok?.maskedKey || 'AIza••••' }, 'Personal key verified and activated.');
       byokTone = 'ok';
       toast(byokMsg, 'ok');
@@ -932,6 +1222,13 @@ export async function mount(container, { router } = {}) {
       const res = await rpc('playerTestByok', apiKey ? { apiKey } : {});
       if (res?.byok) setByokState(res.byok);
       if (res?.quota) setQuota(res.quota);
+      if (
+        res?.byokVault?.ct &&
+        isVerifiedFirebaseSession() &&
+        typeof window.CS2Firebase?.saveByokVault === 'function'
+      ) {
+        void window.CS2Firebase.saveByokVault(res.byokVault).catch(() => {});
+      }
       byokMsg = t('byok.testOk', { masked: res?.testedMaskedKey || res?.byok?.maskedKey || 'AIza••••' }, 'API key is valid and connected.');
       byokTone = 'ok';
       toast(byokMsg, 'ok');
@@ -965,6 +1262,12 @@ export async function mount(container, { router } = {}) {
       const res = await rpc('playerDeleteByok');
       if (res?.byok) setByokState(res.byok);
       if (res?.quota) setQuota(res.quota);
+      if (
+        isVerifiedFirebaseSession() &&
+        typeof window.CS2Firebase?.deleteByokVault === 'function'
+      ) {
+        await window.CS2Firebase.deleteByokVault().catch(() => {});
+      }
       byokMsg = t('byok.removedOk', {}, 'Personal key removed.');
       byokTone = 'ok';
       toast(byokMsg, 'ok');
@@ -1003,6 +1306,7 @@ export async function mount(container, { router } = {}) {
     const sysBtn = target.closest('[data-st-rank-sys]');
     if (sysBtn) {
       const nextSys = sysBtn.getAttribute('data-st-rank-sys');
+      if (profileDraft.rankSystem === nextSys) return;
       profileDraft.rankSystem = nextSys;
       if (nextSys === 'premier') {
         profileDraft.rankLabel = PREMIER_TIERS[2].value;
@@ -1014,23 +1318,42 @@ export async function mount(container, { router } = {}) {
         profileDraft.rankLabel = '';
         profileDraft.rankTierId = 'unranked';
       }
-      render();
+      container.querySelectorAll('[data-st-rank-sys]').forEach((btn) => {
+        const active = btn.getAttribute('data-st-rank-sys') === nextSys;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const tierSection = container.querySelector('#st-tier-section');
+      if (tierSection) tierSection.innerHTML = renderTierSectionInnerHtml(profileDraft);
+      scheduleProfileAutoSave({ immediate: true });
       return;
     }
 
     const rankBtn = target.closest('[data-st-rank-label]');
     if (rankBtn) {
-      profileDraft.rankLabel = rankBtn.getAttribute('data-st-rank-label') || '';
+      const nextLabel = rankBtn.getAttribute('data-st-rank-label') || '';
+      profileDraft.rankLabel = nextLabel;
       profileDraft.rankTierId =
         rankBtn.getAttribute('data-st-tier-id') || resolveBenchmarkTierId(profileDraft.rankSystem, profileDraft.rankLabel);
-      render();
+      container.querySelectorAll('[data-st-rank-label]').forEach((btn) => {
+        const active = btn.getAttribute('data-st-rank-label') === nextLabel;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      scheduleProfileAutoSave({ immediate: true });
       return;
     }
 
     const roleBtn = target.closest('[data-st-role]');
     if (roleBtn) {
-      profileDraft.mainRole = roleBtn.getAttribute('data-st-role') || 'flex';
-      render();
+      const nextRole = roleBtn.getAttribute('data-st-role') || 'flex';
+      profileDraft.mainRole = nextRole;
+      container.querySelectorAll('[data-st-role]').forEach((btn) => {
+        const active = btn.getAttribute('data-st-role') === nextRole;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      scheduleProfileAutoSave({ immediate: true });
       return;
     }
 
@@ -1042,7 +1365,17 @@ export async function mount(container, { router } = {}) {
       } else if (profileDraft.preferredMaps.length < 9) {
         profileDraft.preferredMaps = [...profileDraft.preferredMaps, mapName];
       }
-      render();
+      const isNowActive = profileDraft.preferredMaps.includes(mapName);
+      mapBtn.classList.toggle('is-active', isNowActive);
+      mapBtn.setAttribute('aria-pressed', isNowActive ? 'true' : 'false');
+      const countEl = container.querySelector('#st-maps-count');
+      if (countEl) {
+        countEl.textContent = pickLabel(
+          `Preferred Maps (${profileDraft.preferredMaps.length} / 9)`,
+          `مپ‌های محبوب (${fmtDigits(profileDraft.preferredMaps.length)} / ۹)`
+        );
+      }
+      scheduleProfileAutoSave();
       return;
     }
 
@@ -1059,9 +1392,29 @@ export async function mount(container, { router } = {}) {
         toast(err?.message || pickLabel('Sign-in failed.', 'ورود ناموفق بود.'), 'danger');
       }
     } else if (action === 'logout') {
+      const okToLogout = await confirmLogoutWithPendingDemo();
+      if (!okToLogout) return;
       await logout();
       if (router?.navigate) router.navigate('/dashboard');
       else render();
+    } else if (action === 'edit-steam') {
+      editingSteam = true;
+      profileDraft.steamInput = profileDraft.steamId64 || profileDraft.steamInput || '';
+      profileDraft.steamMsg = '';
+      render();
+      const inp = container.querySelector('#st-steam-input');
+      if (inp) { inp.focus(); inp.select?.(); }
+    } else if (action === 'cancel-edit-steam') {
+      editingSteam = false;
+      profileDraft.steamInput = profileDraft.steamId64 || '';
+      profileDraft.steamMsg = '';
+      render();
+    } else if (action === 'remove-steam') {
+      await handleRemoveSteam();
+    } else if (action === 'refresh-steam-profile') {
+      if (profileDraft.steamId64 && STEAM_ID64_RE.test(profileDraft.steamId64)) {
+        await syncSteamProfileForCurrentUser({ steamId64: profileDraft.steamId64, force: true });
+      }
     } else if (action === 'resolve-steam') {
       await handleResolveSteam();
     } else if (action === 'save-profile') {
@@ -1234,25 +1587,63 @@ export async function mount(container, { router } = {}) {
     }
   };
 
+  const onInput = (ev) => {
+    const target = ev.target;
+    if (!target) return;
+    if (target.id === 'st-steam-input') {
+      profileDraft.steamInput = String(target.value || '');
+    } else if (target.id === 'st-display-name') {
+      profileDraft.displayName = String(target.value || '');
+    }
+  };
+
   container.addEventListener('click', onClick);
   container.addEventListener('change', onChange);
+  container.addEventListener('input', onInput);
   container.addEventListener('submit', onSubmit);
 
-  const unsubState = subscribe(() => {
+  const syncDraftFromExternal = (snap) => {
+    const fbSteam = String(
+      window.CS2Firebase?.getState?.()?.profile?.steamId64 || snap?.steamProfile?.steamId64 || ''
+    ).trim();
+    if (!editingSteam && STEAM_ID64_RE.test(fbSteam) && !profileDraft.steamId64) {
+      profileDraft.steamId64 = fbSteam;
+      profileDraft.steamInput = fbSteam;
+      profileDraft.steamStatus = 'verified';
+    }
+    const pName = String(snap?.session?.player?.name || '').trim();
+    if (pName && document.activeElement?.id !== 'st-display-name') {
+      profileDraft.displayName = pName;
+    }
+  };
+
+  const unsubState = subscribe((snap, changedKeys = []) => {
     if (!hydratedAuth && isAuthenticated()) {
       void hydrateAsyncData();
     }
+    syncDraftFromExternal(snap);
+    const keys = Array.isArray(changedKeys) ? changedKeys : [];
+    const quotaOnly = keys.length > 0 && keys.every((k) => k === 'quota');
+    if (quotaOnly && activeTab === 'profile') return;
     render();
-  }, ['session', 'quota', 'byok']);
-  const unsubDrive = subscribeDriveState(() => render());
+  }, ['session', 'quota', 'byok', 'steamProfile']);
+  const unsubDrive = subscribeDriveState(() => {
+    if (activeTab === 'profile') return;
+    render();
+  });
 
   render();
   void hydrateAsyncData();
 
   return () => {
     destroyed = true;
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
     container.removeEventListener('click', onClick);
     container.removeEventListener('change', onChange);
+    container.removeEventListener('input', onInput);
     container.removeEventListener('submit', onSubmit);
     unsubState();
     unsubDrive();

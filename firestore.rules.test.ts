@@ -98,7 +98,9 @@ try {
       expect(blueprint.firestore['/users/{uid}/system/membership']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/goals/{goalId}']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/matches/{matchId}']).toBeDefined();
+      expect(blueprint.firestore['/users/{uid}/vault/gemini']).toBeDefined();
       expect(blueprint.firestore['/admins/{uid}']).toBeDefined();
+      expect(rulesText).toContain('isValidEncryptedByokVault(');
     });
 
     test('Pillar 3 & 5: Strict Tenant Isolation (User A cannot access User B data)', () => {
