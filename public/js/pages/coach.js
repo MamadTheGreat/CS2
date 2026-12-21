@@ -32,6 +32,7 @@ import {
   fmtSignedDelta,
   getLocale,
   renderEmptyState,
+  showInfoModal,
   t,
   toast,
 } from '../core/ui.js';
@@ -39,15 +40,177 @@ import { openChatWithPrompt, renderByokRecoveryCardHtml } from '../components/ch
 import { renderQuotaBarHtml } from '../components/quota-bar.js';
 
 const METRIC_META = Object.freeze({
-  adr: { en: 'ADR', fa: 'میانگین دمیج (ADR)', unit: '', decimals: 1, polarity: 'higher_better' },
-  kd_ratio: { en: 'K/D Ratio', fa: 'نسبت K/D', unit: '', decimals: 2, polarity: 'higher_better' },
-  headshot_pct: { en: 'Headshot %', fa: 'درصد هدشات', unit: '%', decimals: 0, polarity: 'higher_better' },
-  utility_dmg_per_game: { en: 'Utility DMG / Game', fa: 'دمیج یوتیلیتی', unit: '', decimals: 1, polarity: 'higher_better' },
-  kast_pct: { en: 'KAST %', fa: 'درصد KAST', unit: '%', decimals: 1, polarity: 'higher_better' },
-  opening_duel_win_pct: { en: 'Opening Duel Win %', fa: 'برد دوئل اول', unit: '%', decimals: 1, polarity: 'higher_better' },
-  early_death_pct: { en: 'Early Death (<20s) %', fa: 'مرگ زودهنگام (<20s)', unit: '%', decimals: 1, polarity: 'lower_better' },
-  untraded_death_pct: { en: 'Untraded Death %', fa: 'مرگ بی‌تلافی', unit: '%', decimals: 1, polarity: 'lower_better' },
-  clutch_win_pct: { en: 'Clutch Win %', fa: 'برد کلاچ', unit: '%', decimals: 1, polarity: 'higher_better' },
+  adr: {
+    en: 'ADR',
+    fa: 'میانگین دمیج (ADR)',
+    unit: '',
+    decimals: 1,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'میانگین دمیجی که در هر راند به بازیکنان حریف وارد می‌کنید.',
+        formula: 'مجموع کل دمیج بازی ÷ تعداد کل راندهای بازی‌شده.',
+        better: 'هرچه بیشتر باشد بهتر است (معمولاً ۸۰ به بالا نشانهٔ اثرگذاری مداوم در هر راند است).',
+      },
+      en: {
+        what: 'Average damage dealt to opponents in each round.',
+        formula: 'Total match damage ÷ total rounds played.',
+        better: 'Higher is better (80+ shows consistent round-by-round firepower and impact).',
+      },
+    },
+  },
+  kd_ratio: {
+    en: 'K/D Ratio',
+    fa: 'نسبت K/D',
+    unit: '',
+    decimals: 2,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'نسبت تعداد کیل‌های شما به تعداد مرگ‌هایتان در بازی‌ها.',
+        formula: 'مجموع کیل‌ها ÷ مجموع مرگ‌ها.',
+        better: 'هرچه بیشتر باشد بهتر است (عدد بالای ۱.۰۰ یعنی در دوئل‌ها بیشتر برنده می‌شوید تا بازنده).',
+      },
+      en: {
+        what: 'Ratio of your total kills to your total deaths.',
+        formula: 'Total kills ÷ total deaths across tracked matches.',
+        better: 'Higher is better (above 1.00 means you win more duels than you lose).',
+      },
+    },
+  },
+  headshot_pct: {
+    en: 'Headshot %',
+    fa: 'درصد هدشات',
+    unit: '%',
+    decimals: 0,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'درصدی از کیل‌های شما که با شلیک به سر حریف ثبت شده است.',
+        formula: '(تعداد کیل‌های هدشات ÷ کل کیل‌ها) × ۱۰۰.',
+        better: 'هرچه بیشتر باشد بهتر است (نشانهٔ Crosshair Placement دقیق؛ البته برای نقش AWP طبیعتاً پایین‌تر است).',
+      },
+      en: {
+        what: 'Percentage of your kills finished with a headshot.',
+        formula: '(Headshot kills ÷ total kills) × 100.',
+        better: 'Higher is better (shows crisp crosshair placement; AWPers naturally sit lower).',
+      },
+    },
+  },
+  utility_dmg_per_game: {
+    en: 'Utility DMG / Game',
+    fa: 'دمیج یوتیلیتی',
+    unit: '',
+    decimals: 1,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'میانگین دمیجی که در هر بازی با نارنجک HE و مولوتوف وارد می‌کنید.',
+        formula: 'مجموع دمیج یوتیلیتی ÷ تعداد بازی‌های ثبت‌شده.',
+        better: 'هرچه بیشتر باشد بهتر است (کم کردن جان حریف قبل از درگیری، بردن دوئل را بسیار آسان‌تر می‌کند).',
+      },
+      en: {
+        what: 'Average damage dealt per match with HE grenades and Molotovs/Incendiaries.',
+        formula: 'Total utility damage ÷ matches played.',
+        better: 'Higher is better (chipping enemy HP before gunfights creates easier duels and site control).',
+      },
+    },
+  },
+  kast_pct: {
+    en: 'KAST %',
+    fa: 'درصد KAST',
+    unit: '%',
+    decimals: 1,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'درصد راندهایی که در آن حداقل یکی از ۴ نقش مؤثر را داشته‌اید: کیل (K)، اسیست (A)، زنده ماندن (S) یا تلافی شدن مرگ توسط هم‌تیمی (T).',
+        formula: '(تعداد راندهای دارای کیل، اسیست، بقا یا ترید ÷ کل راندها) × ۱۰۰.',
+        better: 'هرچه بیشتر باشد بهتر است (۷۰٪ به بالا یعنی بازیکن باثباتی هستید و به‌ندرت بی‌ثمر حذف می‌شوید).',
+      },
+      en: {
+        what: 'Share of rounds where you contributed via a Kill, Assist, Survival, or having your death Traded.',
+        formula: '(Rounds with K, A, S, or T ÷ total rounds) × 100.',
+        better: 'Higher is better (70%+ means steady round-to-round impact with very few wasted rounds).',
+      },
+    },
+  },
+  opening_duel_win_pct: {
+    en: 'Opening Duel Win %',
+    fa: 'برد دوئل اول',
+    unit: '%',
+    decimals: 1,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'نرخ موفقیت شما در اولین درگیری (First Kill / First Death) هر راند.',
+        formula: '(تعداد کیل‌های اول ÷ مجموع کل درگیری‌های اول) × ۱۰۰.',
+        better: 'هرچه بیشتر باشد بهتر است (بالای ۵۰٪ یعنی بیشتر اوقات راند را با برتری ۵ به ۴ برای تیم باز می‌کنید).',
+      },
+      en: {
+        what: 'Win rate in the opening kill duel of a round (first kill vs. first death).',
+        formula: '(Opening kills ÷ (opening kills + opening deaths)) × 100.',
+        better: 'Higher is better (above 50% gives your team an early 5v4 man advantage).',
+      },
+    },
+  },
+  early_death_pct: {
+    en: 'Early Death (<20s) %',
+    fa: 'مرگ زودهنگام (<20s)',
+    unit: '%',
+    decimals: 1,
+    polarity: 'lower_better',
+    info: {
+      fa: {
+        what: 'درصدی از مرگ‌های شما که در ۲۰ ثانیهٔ ابتدایی راند (بلافاصله پس از پایان Freeze Time) رخ می‌دهد.',
+        formula: '(تعداد مرگ‌های زیر ۲۰ ثانیه ÷ کل مرگ‌ها) × ۱۰۰.',
+        better: 'هرچه کمتر باشد بهتر است (حذف نشدن در ثانیه‌های آغازین، مانع از عقب افتادن ۴ به ۵ تیم می‌شود).',
+      },
+      en: {
+        what: 'Share of your deaths occurring within the first 20 seconds after freeze time ends.',
+        formula: '(Deaths under 20s ÷ total deaths) × 100.',
+        better: 'Lower is better (staying alive early avoids handing opponents an instant 5v4 lead).',
+      },
+    },
+  },
+  untraded_death_pct: {
+    en: 'Untraded Death %',
+    fa: 'مرگ بی‌تلافی',
+    unit: '%',
+    decimals: 1,
+    polarity: 'lower_better',
+    info: {
+      fa: {
+        what: 'درصدی از مرگ‌های شما که هم‌تیمی‌هایتان نتوانسته‌اند بلافاصله قاتل شما را بزنند (بدون ترید مانده است).',
+        formula: '(تعداد مرگ‌های بی‌تلافی ÷ کل مرگ‌ها) × ۱۰۰.',
+        better: 'هرچه کمتر باشد بهتر است (فاصلهٔ استاندارد با هم‌تیمی باعث می‌شود حتی در صورت مرگ، تیم فوراً جبران کند).',
+      },
+      en: {
+        what: 'Share of your deaths where teammates did not quickly trade-kill your opponent.',
+        formula: '(Untraded deaths ÷ total deaths) × 100.',
+        better: 'Lower is better (playing with proper teammate spacing turns deaths into instant trades).',
+      },
+    },
+  },
+  clutch_win_pct: {
+    en: 'Clutch Win %',
+    fa: 'برد کلاچ',
+    unit: '%',
+    decimals: 1,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'درصد برد شما در موقعیت‌های 1vX (وقتی تنها بازیکن زندهٔ تیم در برابر یک یا چند حریف هستید).',
+        formula: '(تعداد کلاچ‌های برده‌شده ÷ کل موقعیت‌های کلاچ) × ۱۰۰.',
+        better: 'هرچه بیشتر باشد بهتر است (نشانهٔ حفظ آرامش، مدیریت زمان و تبدیل درگیری به دوئل‌های تک‌به‌تک است).',
+      },
+      en: {
+        what: 'Win percentage in 1vX situations when you are the last player alive against one or more enemies.',
+        formula: '(Clutches won ÷ clutch attempts) × 100.',
+        better: 'Higher is better (reflects calm decision-making, timing, and isolating 1v1 duels under pressure).',
+      },
+    },
+  },
 });
 
 const METRIC_ORDER = Object.keys(METRIC_META);
@@ -228,13 +391,7 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
     .map((m) => {
       const label = getMetricLabel(m.key, locale);
       const lowerBetter = isLowerBetterMetric(m);
-      const polLabel = lowerBetter
-        ? isFa
-          ? 'کمتر = بهتر ↓'
-          : 'Lower is better ↓'
-        : isFa
-          ? 'بیشتر = بهتر ↑'
-          : 'Higher is better ↑';
+      const infoAriaLabel = isFa ? `توضیح شاخص ${label}` : `About ${label}`;
       const vis = computeMetricBarVisual(m);
       const isInsuff = m.status === 'insufficient_data' || m.playerValue == null;
 
@@ -242,7 +399,7 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
         <article class="coach-metric-card" data-metric-key="${esc(m.key)}" data-lower-better="${lowerBetter ? 'true' : 'false'}">
           <div class="coach-metric-card__top">
             <span class="coach-metric-card__label">${esc(label)}</span>
-            <span class="coach-metric-card__polarity">${esc(polLabel)}</span>
+            <button type="button" class="coach-metric-info-btn" data-metric-info="${esc(m.key)}" aria-label="${esc(infoAriaLabel)}" title="${esc(infoAriaLabel)}">i</button>
           </div>
           ${
             isInsuff
@@ -589,6 +746,29 @@ export async function mount(ctx) {
       });
       localState.dataSource = nextSrc;
       render();
+      return;
+    }
+
+    const infoBtn = target.closest('[data-metric-info]');
+    if (infoBtn) {
+      const mk = infoBtn.getAttribute('data-metric-info') || '';
+      const meta = METRIC_META[mk];
+      if (meta) {
+        const curLocale = getLocale() === 'fa' ? 'fa' : 'en';
+        const isFaModal = curLocale === 'fa';
+        const detail = meta.info?.[curLocale];
+        if (detail) {
+          showInfoModal({
+            badge: isFaModal ? 'راهنمای شاخص رنک' : 'Rank Benchmark Guide',
+            title: getMetricLabel(mk, curLocale),
+            sections: [
+              { label: isFaModal ? 'این شاخص چیست؟' : 'What is it?', text: detail.what },
+              { label: isFaModal ? 'نحوهٔ محاسبه' : 'How it is calculated', text: detail.formula },
+              { label: isFaModal ? 'چطور باشد بهتر است؟' : 'What is better?', text: detail.better },
+            ],
+          });
+        }
+      }
       return;
     }
 

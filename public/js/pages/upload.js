@@ -12,6 +12,7 @@ import {
   isAuthenticated,
   isVerifiedFirebaseSession,
   mustChangePassword,
+  refreshQuotaAndByok,
   restoreSession,
 } from '../core/auth.js';
 import {
@@ -21,9 +22,9 @@ import {
   syncPersonalDriveHint,
   uploadDemoJobFilesToPersonalDrive,
 } from '../core/drive.js';
-import { getState, setActiveGoal, setQuota } from '../core/state.js';
+import { getState, setActiveGoal, setQuota, subscribe } from '../core/state.js';
 import { esc, fmtDigits, fmtNum, fmtPct, getLocale, showConfirmModal, t, toast } from '../core/ui.js';
-import { mountQuotaBar } from '../components/quota-bar.js';
+import { mountQuotaBar, normalizeQuotaSnapshot } from '../components/quota-bar.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
 
 const ACTIVE_DUTY_MAPS = [
@@ -300,18 +301,37 @@ export function renderUploadHtml(vm = {}) {
   }
 
   const playerName = String(vm.playerName || 'Player');
-  const errorHtml = vm.errorMsg
-    ? `<div class="upload-alert" role="alert">
+  const quotaSnap = normalizeQuotaSnapshot(vm.quota || null, vm.byok || null);
+  const demoExhausted = Boolean(vm.quotaExceeded || quotaSnap.buckets?.demoParses?.exhausted);
+  const resetTime = String(vm.resetTime || quotaSnap.resetTime || '00:00');
+  const uploadDisabled = Boolean(vm.busy || demoExhausted);
+
+  const exhaustedBannerBody = isFa
+    ? `سهمیهٔ روزانهٔ شما برای آنالیز فایل دمو تکمیل شده است و تا زمان ریست بعدی، امکان آپلود فایل یا بررسی لینک استیم غیرفعال است. این سهمیه هر ۲۴ ساعت (ساعت ${fmtDigits(resetTime)} UTC) به‌صورت خودکار تمدید می‌شود؛ در این فاصله می‌توانید از بخش ثبت دستی یا اسکن اسکرین‌شات پایین صفحه استفاده کنید.`
+    : `You have used all of today's demo processing quota, so file uploads and Steam replay URL checks are paused until reset. Your quota renews automatically every 24 hours (${resetTime} UTC). Meanwhile, you can still log matches manually or via scoreboard screenshot below.`;
+
+  const errorHtml = demoExhausted
+    ? `<div class="upload-alert upload-alert--warn" id="upload-quota-exhausted-banner" role="alert">
         <div class="upload-alert__body">
-          <strong>${esc(vm.quotaExceeded ? (isFa ? 'سهمیهٔ روزانهٔ پردازش دمو تکمیل شده است' : 'Daily demo parse quota reached') : (isFa ? 'خطا در پردازش دمو' : 'Demo upload error'))}</strong>
-          <span class="text-sm text-secondary">${esc(vm.errorMsg)}</span>
+          <strong>${esc(isFa ? 'سهمیهٔ روزانهٔ پردازش فایل دمو به پایان رسیده است' : 'Daily Demo Processing Quota Exhausted')}</strong>
+          <span class="text-sm text-secondary">${esc(exhaustedBannerBody)}</span>
         </div>
         <div class="cluster">
-          ${vm.quotaExceeded ? `<a class="btn btn--outline btn--sm" href="/settings" data-nav-link>${esc(t('quota.exceededOpenSettings', {}, 'Quota & Settings'))}</a>` : ''}
-          <button type="button" class="btn btn--ghost btn--sm" data-up-action="reset">${esc(isFa ? 'تلاش دوباره' : 'Reset')}</button>
+          <a class="btn btn--outline btn--sm" href="/settings" data-nav-link>${esc(t('quota.exceededOpenSettings', {}, 'Quota & Settings'))}</a>
+          ${vm.errorMsg ? `<button type="button" class="btn btn--ghost btn--sm" data-up-action="reset">${esc(isFa ? 'بستن خطا' : 'Dismiss')}</button>` : ''}
         </div>
       </div>`
-    : '';
+    : vm.errorMsg
+      ? `<div class="upload-alert" role="alert">
+          <div class="upload-alert__body">
+            <strong>${esc(isFa ? 'خطا در پردازش دمو' : 'Demo upload error')}</strong>
+            <span class="text-sm text-secondary">${esc(vm.errorMsg)}</span>
+          </div>
+          <div class="cluster">
+            <button type="button" class="btn btn--ghost btn--sm" data-up-action="reset">${esc(isFa ? 'تلاش دوباره' : 'Reset')}</button>
+          </div>
+        </div>`
+      : '';
 
   const showProgress = Boolean(vm.busy || vm.progressDetail || vm.progressPct > 0);
   const progressFillMod = vm.errorMsg ? ' upload-progress__fill--error' : vm.completed ? ' upload-progress__fill--ok' : '';
@@ -377,17 +397,17 @@ export function renderUploadHtml(vm = {}) {
 
   const dropzoneHtml =
     !vm.busy && !vm.awaitingConfirm
-      ? `<section class="upload-drop" id="upload-dropzone">
+      ? `<section class="upload-drop${demoExhausted ? ' is-quota-locked' : ''}" id="upload-dropzone" aria-disabled="${demoExhausted ? 'true' : 'false'}">
           <img class="upload-drop__art" src="/assets/seo/upload-dropzone-art.webp" alt="${esc(isFa ? 'آپلود فایل دمو' : 'Upload CS2 .dem or .dem.bz2 replay')}" width="112" height="112" loading="lazy" decoding="async">
           <div class="stack stack--sm" style="align-items:center">
             <h2 class="upload-drop__title">${esc(t('demoWizard.dropTitle', {}, 'Drop your .dem or .dem.bz2 file here'))}</h2>
             <p class="upload-drop__desc">${esc(t('demoWizard.dropSub', { name: playerName }, `Auto-matches ${playerName} and archives 3 JSON files to Google Drive / CS2 Data`))}</p>
           </div>
-          <input type="file" id="upload-file-input" accept=".dem,.bz2" hidden>
-          <button type="button" class="btn btn--primary btn--lg" data-up-action="pick-file"${vm.busy ? ' disabled' : ''}>${esc(t('demoWizard.pickBtn', {}, 'Choose Demo File'))}</button>
+          <input type="file" id="upload-file-input" accept=".dem,.bz2" hidden${uploadDisabled ? ' disabled' : ''}>
+          <button type="button" class="btn btn--primary btn--lg" data-up-action="pick-file"${uploadDisabled ? ' disabled' : ''}>${esc(t('demoWizard.pickBtn', {}, 'Choose Demo File'))}</button>
           <form class="upload-url-row" id="upload-url-form" novalidate>
-            <input type="url" class="input dir-ltr" id="upload-url-input" placeholder="${esc(t('demoWizard.urlPlaceholder', {}, 'Steam replay URL (replay*.valve.net / .dem.bz2)'))}" value="${esc(vm.urlValue || '')}" autocomplete="off"${vm.busy ? ' disabled' : ''}>
-            <button type="submit" class="btn btn--outline"${vm.busy ? ' disabled' : ''}>${esc(t('demoWizard.urlBtn', {}, 'Run URL'))}</button>
+            <input type="url" class="input dir-ltr" id="upload-url-input" placeholder="${esc(t('demoWizard.urlPlaceholder', {}, 'Steam replay URL (replay*.valve.net / .dem.bz2)'))}" value="${esc(vm.urlValue || '')}" autocomplete="off"${uploadDisabled ? ' disabled' : ''}>
+            <button type="submit" class="btn btn--outline"${uploadDisabled ? ' disabled' : ''}>${esc(t('demoWizard.urlBtn', {}, 'Run URL'))}</button>
           </form>
           ${(() => {
             const rawId = String(
@@ -629,6 +649,8 @@ function createInitialVm() {
   return {
     auth: false,
     playerName: '',
+    quota: null,
+    byok: null,
     steps: createInitialSteps(),
     busy: false,
     errorMsg: '',
@@ -655,6 +677,23 @@ function createInitialVm() {
     runToken: 0,
     pollErrors: 0,
   };
+}
+
+function getDemoQuotaState() {
+  const snap = getState();
+  const qSnap = normalizeQuotaSnapshot(snap.quota || activeVm.quota, snap.byok || activeVm.byok);
+  const exhausted = Boolean(activeVm.quotaExceeded || qSnap.buckets?.demoParses?.exhausted);
+  return { exhausted, resetTime: qSnap.resetTime || '00:00' };
+}
+
+function notifyDemoQuotaExhausted() {
+  const { resetTime } = getDemoQuotaState();
+  const msg =
+    getLocale() === 'fa'
+      ? `سهمیهٔ روزانهٔ پردازش فایل دمو به پایان رسیده است و هر ۲۴ ساعت (ساعت ${fmtDigits(resetTime)} UTC) تمدید می‌شود.`
+      : `Daily demo processing quota reached. Renews every 24 hours (${resetTime} UTC).`;
+  toast(msg, 'warn');
+  notifyPaint();
 }
 
 // Module-level singleton state so demo upload/download/extraction/finalization
@@ -1026,6 +1065,10 @@ async function pollActiveExtractionStatus(jobId, expectedToken = activeVm.runTok
 
 async function startActiveDemoFileUpload(file) {
   if (!file || activeVm.busy) return;
+  if (getDemoQuotaState().exhausted) {
+    notifyDemoQuotaExhausted();
+    return;
+  }
   if (!isValidDemoFileName(file.name)) {
     toast(getLocale() === 'fa' ? 'فقط فایل‌های .dem یا .dem.bz2 مجاز هستند.' : 'Only .dem or .dem.bz2 replay files are supported.', 'danger');
     return;
@@ -1115,6 +1158,10 @@ async function startActiveDemoFileUpload(file) {
 async function startActiveRunFromUrl(rawUrl) {
   const cleanUrl = String(rawUrl || '').trim();
   if (!cleanUrl || activeVm.busy) return;
+  if (getDemoQuotaState().exhausted) {
+    notifyDemoQuotaExhausted();
+    return;
+  }
 
   resetActiveWizard();
   const token = activeVm.runToken;
@@ -1224,6 +1271,12 @@ export async function mount(ctx) {
     const snap = getState();
     activeVm.auth = Boolean(snap.session?.token && snap.session?.player && !mustChangePassword());
     activeVm.playerName = String(snap.session?.player?.name || 'Player');
+    activeVm.quota = snap.quota || null;
+    activeVm.byok = snap.byok || null;
+    const qSnap = normalizeQuotaSnapshot(activeVm.quota, activeVm.byok);
+    if (qSnap.available && !qSnap.buckets?.demoParses?.exhausted && activeVm.quotaExceeded) {
+      activeVm.quotaExceeded = false;
+    }
     container.innerHTML = renderUploadHtml(activeVm);
     if (activeVm.auth) mountQuota();
   };
@@ -1248,6 +1301,10 @@ export async function mount(ctx) {
     const action = actionBtn.getAttribute('data-up-action');
 
     if (action === 'pick-file') {
+      if (getDemoQuotaState().exhausted) {
+        notifyDemoQuotaExhausted();
+        return;
+      }
       container.querySelector('#upload-file-input')?.click();
     } else if (action === 'cancel-job') {
       resetActiveWizard({ discardServer: true });
@@ -1413,6 +1470,10 @@ export async function mount(ctx) {
     const dz = ev.target?.closest?.('#upload-dropzone');
     if (!dz) return;
     ev.preventDefault();
+    if (getDemoQuotaState().exhausted) {
+      dz.classList.remove('is-dragover');
+      return;
+    }
     dz.classList.add('is-dragover');
   };
 
@@ -1426,6 +1487,10 @@ export async function mount(ctx) {
     if (!dz) return;
     ev.preventDefault();
     dz.classList.remove('is-dragover');
+    if (getDemoQuotaState().exhausted) {
+      notifyDemoQuotaExhausted();
+      return;
+    }
     const file = ev.dataTransfer?.files?.[0];
     if (file) void startActiveDemoFileUpload(file);
   };
@@ -1438,11 +1503,17 @@ export async function mount(ctx) {
   container.addEventListener('dragleave', onDragLeave);
   container.addEventListener('drop', onDrop);
 
+  const unsubStore = subscribe(() => {
+    if (destroyed) return;
+    paint();
+  }, ['quota', 'byok', 'session']);
+
   paint();
   if (!getState().ui?.authReady) {
     await restoreSession().catch(() => false);
   }
   if (!destroyed && isAuthenticated() && !mustChangePassword()) {
+    void refreshQuotaAndByok().catch(() => false);
     void syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
     if (!activeVm.busy && !activeVm.awaitingConfirm && !activeVm.completed && !activeVm.jobId) {
       void tryResumeStoredOrCachedJob();
@@ -1456,6 +1527,7 @@ export async function mount(ctx) {
   return {
     unmount: () => {
       destroyed = true;
+      unsubStore();
       if (activeRedirectTimer) {
         clearInterval(activeRedirectTimer);
         activeRedirectTimer = null;

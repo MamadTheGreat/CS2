@@ -3767,15 +3767,17 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
     htmlEn.includes(mixedBenchEn.currentTierLabel) &&
     htmlEn.includes(mixedBenchEn.nextTierLabel) &&
     (htmlEn.match(/class="coach-metric-card"/g) || []).length === 9 &&
+    (htmlEn.match(/class="coach-metric-info-btn"/g) || []).length === 9 &&
+    !htmlEn.includes('coach-metric-card__polarity') &&
+    !htmlEn.includes('Lower is better') &&
     htmlEn.includes('data-lower-better="true"') &&
-    htmlEn.includes('Lower is better') &&
     htmlEn.includes('coach-hl-card--strong') &&
     htmlEn.includes('coach-hl-card--gap') &&
     !htmlEn.includes('??') &&
     htmlFa.includes(mixedBenchFa.currentTierLabel) &&
     !noLeakPattern.test(htmlEn) &&
     !noLeakPattern.test(htmlFa),
-    'Modular coach.js renders all 9 benchmark cards, highlights, lower-better polarity, and bilingual labels with zero 5v5 lobby leakage for fb_* users',
+    'Modular coach.js renders all 9 benchmark cards with info popup buttons, highlights, lower-better attributes, and bilingual labels with zero 5v5 lobby leakage for fb_* users',
     `enCards=${(htmlEn.match(/class="coach-metric-card"/g) || []).length}, effectiveForStranger=${effectiveForStranger}`,
     'Modular Rank Benchmark renderer verified in FA & EN'
   );
@@ -4779,10 +4781,25 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
   const serverWithQuota411 = `${serverRoutesCombined411}\n${quotaModSrc411}`;
   const consumeCalls = (serverRoutesCombined411.match(/checkAndConsumeUserQuota\(/g) || []).length;
   const refundCalls = (`${serverRoutesCombined411}\n${demoPipelineSrc411}`.match(/(?:refundUserQuota|refundDemoJobQuotaOnce)\(/g) || []).length;
+  const uploadJs411 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'upload.js'), 'utf8');
+  const uploadInitBlock = demoRoutesSrc411.slice(
+    demoRoutesSrc411.indexOf("app.post('/api/demo/upload-init'"),
+    demoRoutesSrc411.indexOf("app.post('/api/demo/from-url'")
+  );
+  const fromUrlBlock = demoRoutesSrc411.slice(
+    demoRoutesSrc411.indexOf("app.post('/api/demo/from-url'"),
+    demoRoutesSrc411.indexOf("app.post('/api/demo/upload-chunk'")
+  );
   assert(
     quotaRouteSlice.includes('requirePlayerAuth(req)') &&
     quotaRouteSlice.includes('getUserQuotaSnapshot(') &&
-    consumeCalls >= 4 &&
+    consumeCalls >= 5 &&
+    uploadInitBlock.includes('checkAndConsumeUserQuota(') &&
+    uploadInitBlock.indexOf('checkAndConsumeUserQuota(') < uploadInitBlock.indexOf('fs.promises.mkdir(') &&
+    fromUrlBlock.includes('checkAndConsumeUserQuota(') &&
+    fromUrlBlock.indexOf('checkAndConsumeUserQuota(') < fromUrlBlock.indexOf('validateDemoDownloadUrl(payload.url)') &&
+    uploadJs411.includes('upload-quota-exhausted-banner') &&
+    uploadJs411.includes('is-quota-locked') &&
     quotaModSrc411.includes('function checkAndConsumeUserQuota(') &&
     refundCalls >= 4 &&
     quotaModSrc411.includes('function refundUserQuota(') &&
@@ -4798,7 +4815,7 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
     headerJs411.includes('renderQuotaPillHtml(') &&
     chatJs411.includes('renderQuotaBarHtml(') &&
     /cs2-lobby-pwa-v\d+/.test(swJs411),
-    'Quota API route, 4 AI/demo endpoints + refunds, error forwarding, i18n parity, modular quota UI (header/chat/settings), and SW v29+ are all wired cleanly',
+    'Quota API route, upfront upload-init/from-url pre-checks, upload UI disablement, refunds, i18n parity, modular quota UI, and SW are all wired cleanly',
     `consumeCalls=${consumeCalls}, refundCalls=${refundCalls}, keys411=${reqKeys411.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs411)}`,
     'Action 4.1.1 integration & SW verified'
   );

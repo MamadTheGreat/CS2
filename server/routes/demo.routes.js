@@ -421,6 +421,16 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         throw createError('تعداد پردازش‌های فعال شما به حد مجاز رسیده است؛ ابتدا پردازش قبلی را تکمیل یا لغو کنید.', 429);
       }
 
+      const initLocale411 = resolveRequestLocale(req);
+      const initQKey411 = resolveUserQuotaKey(auth);
+      checkAndConsumeUserQuota({
+        uid: initQKey411,
+        kind: 'demoParses',
+        isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
+        locale: initLocale411,
+        dryRun: true,
+      });
+
       const { isCompressed, safeDemFileName, uploadFileName } = sanitizeDemoUploadName(payload.fileName);
       const fileSize = Number(payload.fileSize || 0);
       const totalChunks = Number(payload.totalChunks || 0);
@@ -510,8 +520,6 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         throw createError('تعداد پردازش‌های فعال شما به حد مجاز رسیده است؛ ابتدا پردازش قبلی را تکمیل یا لغو کنید.', 429);
       }
 
-      const validated = await validateDemoDownloadUrl(payload.url);
-
       const localeUrl411 = resolveRequestLocale(req);
       const qKeyUrl411 = resolveUserQuotaKey(auth);
       const urlQuotaRes = checkAndConsumeUserQuota({
@@ -521,6 +529,8 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         locale: localeUrl411,
         dryRun: true,
       });
+
+      const validated = await validateDemoDownloadUrl(payload.url);
 
       const jobId = uid();
       const dir = path.join(DEMO_TEMP_ROOT, jobId);

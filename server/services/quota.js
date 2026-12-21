@@ -196,14 +196,14 @@ export function formatQuotaExceededMessage(locale, kind, limit, resetAtUtc, byok
   const resetTime = String(resetAtUtc || '').slice(11, 16) || '00:00';
   if (isEn) {
     const nextHint = byokEligible
-      ? 'You can wait for the daily UTC reset or use your own Gemini API key (BYOK).'
-      : 'Please wait for the daily UTC reset to parse more demos.';
-    return `Daily limit reached for ${label} (${limit}/${limit}). Resets at ${resetTime} UTC. ${nextHint}`;
+      ? `Resets at ${resetTime} UTC. You can wait for the daily UTC reset or use your own Gemini API key (BYOK).`
+      : `Your quota renews automatically every 24 hours (next reset at ${resetTime} UTC).`;
+    return `Daily limit reached for ${label} (${limit}/${limit}). ${nextHint}`;
   }
   const nextHint = byokEligible
-    ? 'می‌توانید تا ریست روزانهٔ UTC صبر کنید یا کلید شخصی Gemini (BYOK) را فعال نمایید.'
-    : 'برای پردازش دموی جدید تا ریست روزانهٔ UTC صبر کنید.';
-  return `سقف روزانهٔ ${label} (${limit}/${limit}) تکمیل شده است. زمان ریست بعدی: ساعت ${resetTime} UTC. ${nextHint}`;
+    ? `زمان ریست بعدی: ساعت ${resetTime} UTC. می‌توانید تا ریست روزانهٔ UTC صبر کنید یا کلید شخصی Gemini (BYOK) را فعال نمایید.`
+    : `سهمیهٔ شما هر ۲۴ ساعت یک‌بار (ساعت ${resetTime} UTC) به‌صورت خودکار تمدید می‌شود.`;
+  return `سقف روزانهٔ ${label} (${limit}/${limit}) به پایان رسیده است. ${nextHint}`;
 }
 
 export function checkAndConsumeUserQuota({

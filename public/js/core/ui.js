@@ -323,6 +323,92 @@ export function showConfirmModal(opts = {}) {
   });
 }
 
+export function showInfoModal(opts = {}) {
+  if (typeof document === 'undefined') return () => {};
+  closeModal();
+
+  const {
+    title = '',
+    badge = '',
+    sections = [],
+    closeLabel = getLocale() === 'fa' ? 'بستن' : 'Close',
+  } = opts || {};
+
+  const root = document.getElementById('modal-root');
+  if (!root) return () => {};
+
+  const prevFocused = document.activeElement;
+  const rows = (Array.isArray(sections) ? sections : [])
+    .filter((s) => s && s.text)
+    .map(
+      (s) => `
+        <div class="card card--surface-2 stack stack--sm">
+          ${s.label ? `<strong class="text-xs text-muted">${esc(s.label)}</strong>` : ''}
+          <p class="text-sm text-primary" style="margin:0;line-height:1.65">${esc(s.text)}</p>
+        </div>`
+    )
+    .join('');
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop is-open';
+  backdrop.innerHTML = `
+    <div class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="cs2-info-title">
+      <div class="modal__head">
+        <div class="stack stack--sm" style="gap:4px">
+          ${badge ? `<span class="text-2xs text-muted">${esc(badge)}</span>` : ''}
+          <h2 class="modal__title" id="cs2-info-title">${esc(title)}</h2>
+        </div>
+        <button type="button" class="modal__close" data-modal-close aria-label="${esc(closeLabel)}">✕</button>
+      </div>
+      <div class="modal__body">
+        ${rows}
+      </div>
+      <div class="modal__foot">
+        <button type="button" class="btn btn--primary btn--sm" data-modal-close>${esc(closeLabel)}</button>
+      </div>
+    </div>
+  `;
+
+  let closed = false;
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    activeModalCleanup = null;
+    document.removeEventListener('keydown', onKeyDown);
+    unlockBodyScroll();
+    if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    if (prevFocused && typeof prevFocused.focus === 'function') {
+      try {
+        prevFocused.focus();
+      } catch {}
+    }
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      finish();
+    }
+  };
+
+  activeModalCleanup = finish;
+  lockBodyScroll();
+  document.addEventListener('keydown', onKeyDown);
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop) finish();
+  });
+  backdrop.querySelectorAll('[data-modal-close]').forEach((btn) => {
+    btn.addEventListener('click', finish);
+  });
+
+  root.appendChild(backdrop);
+  const closeBtn = backdrop.querySelector('.modal__foot [data-modal-close]');
+  if (closeBtn && typeof closeBtn.focus === 'function') {
+    closeBtn.focus();
+  }
+  return finish;
+}
+
 export function renderSkeleton(preset = 'cards', count = 3) {
   if (preset === 'dashboard') {
     return `
