@@ -212,6 +212,76 @@ function handleUserSwitchCleanup(prevPid, nextPid) {
   }
 }
 
+const preSteamIdentityByPid = new Map();
+
+function rememberBaseIdentityForSession(curSession) {
+  const pid = String(curSession?.player?.id || '');
+  if (!pid || preSteamIdentityByPid.has(pid)) return;
+  const baseName = String(curSession?.user?.displayName || curSession?.player?.name || '').trim();
+  const baseAvatar = String(
+    curSession?.user?.photoURL || curSession?.player?.avatarUrl || curSession?.player?.image || ''
+  ).trim();
+  preSteamIdentityByPid.set(pid, { name: baseName, avatarUrl: baseAvatar });
+}
+
+export async function clearSteamPersonaFromSession(
+  firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null
+) {
+  setSteamProfile({ loading: false, steamId64: '', profile: null, error: '', fetchedAt: 0 });
+  const curSession = getSession();
+  const pid = String(curSession?.player?.id || '');
+  const savedBase = pid ? preSteamIdentityByPid.get(pid) : null;
+  const fbUser = firebaseApi?.getState?.()?.user || null;
+  const fbProviderName = Array.isArray(fbUser?.providerData)
+    ? fbUser.providerData.find((p) => p?.displayName)?.displayName
+    : '';
+  const fbProviderPhoto = Array.isArray(fbUser?.providerData)
+    ? fbUser.providerData.find((p) => p?.photoURL)?.photoURL
+    : '';
+  const emailPrefix = String(fbUser?.email || curSession?.user?.email || '').split('@')[0].trim();
+
+  const restoredName = String(
+    fbUser?.displayName || fbProviderName || savedBase?.name || emailPrefix || curSession?.player?.name || 'Player'
+  ).trim().slice(0, 40);
+  const restoredAvatar = String(
+    fbUser?.photoURL ?? fbProviderPhoto ?? savedBase?.avatarUrl ?? ''
+  ).trim();
+
+  if (curSession) {
+    setSession({
+      ...curSession,
+      user: curSession.user
+        ? {
+            ...curSession.user,
+            displayName: restoredName,
+            photoURL: restoredAvatar,
+            avatarUrl: restoredAvatar,
+          }
+        : curSession.user,
+      player: curSession.player
+        ? {
+            ...curSession.player,
+            name: restoredName,
+            avatarUrl: restoredAvatar,
+            image: restoredAvatar,
+          }
+        : curSession.player,
+    });
+  }
+
+  if (
+    isVerifiedFirebaseSession(firebaseApi) &&
+    typeof firebaseApi?.updateUserProfile === 'function'
+  ) {
+    try {
+      await firebaseApi.updateUserProfile({
+        steamId64: '',
+        resetToGoogleIdentity: true,
+      });
+    } catch {}
+  }
+}
+
 export async function applySteamPersonaToSession(
   sp,
   firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null
@@ -221,6 +291,7 @@ export async function applySteamPersonaToSession(
   const safeName = rawPersona.slice(0, 40);
   const safeAvatar = /^https:\/\//i.test(String(sp?.avatarUrl || '')) ? String(sp.avatarUrl) : '';
   const curSession = getSession();
+  rememberBaseIdentityForSession(curSession);
   const curName = String(curSession?.player?.name || curSession?.user?.displayName || '').trim();
   const curAvatar = String(
     curSession?.user?.photoURL || curSession?.player?.avatarUrl || curSession?.player?.image || ''

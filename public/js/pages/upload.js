@@ -682,6 +682,27 @@ function notifyPaint() {
   if (activeMount?.paint) activeMount.paint();
 }
 
+function scrollPlayerPickerToCenter() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const doScroll = () => {
+    const gridEl = document.querySelector('.upload-player-grid');
+    if (!gridEl) return;
+    const rect = gridEl.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
+    try {
+      gridEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    } catch {
+      const top = Math.max(0, Math.round(window.scrollY + rect.top - (window.innerHeight - rect.height) / 2));
+      window.scrollTo({ top, behavior: 'smooth' });
+    }
+  };
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => setTimeout(doScroll, 60));
+  } else {
+    setTimeout(doScroll, 70);
+  }
+}
+
 function setActiveStep(id, status) {
   const step = activeVm.steps.find((s) => s.id === id);
   if (step) step.status = status;
@@ -819,6 +840,7 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
     activeVm.needsDrive = true;
     setActiveStep(3, 'paused');
     notifyPaint();
+    scrollPlayerPickerToCenter();
     return;
   }
 
@@ -924,6 +946,7 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
       setActiveStep(3, 'paused');
       toast(t('demoWizard.driveRetryRequiredNote', {}, 'Connect Google Drive to save your demo.'), 'warn');
       notifyPaint();
+      scrollPlayerPickerToCenter();
       return;
     }
     handleActiveFailure(err, 3);
@@ -971,6 +994,7 @@ async function pollActiveExtractionStatus(jobId, expectedToken = activeVm.runTok
         activeVm.awaitingConfirm = true;
         setActiveStep(3, activeVm.needsDrive ? 'paused' : 'pending');
         notifyPaint();
+        scrollPlayerPickerToCenter();
         emitUploadTourEvent('demo-awaiting-player', { needsDrive: activeVm.needsDrive, confidence: match.confidence });
       }
       return;

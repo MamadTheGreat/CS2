@@ -379,12 +379,27 @@ function sanitizeDisplayName(rawName, email) {
 export function sanitizePublicUserProfileInput(user, existingProfile = null, overrides = {}) {
   const uid = String(user?.uid || existingProfile?.uid || '').trim();
   const email = String(user?.email || existingProfile?.email || '').trim();
+  const resetToGoogle = Boolean(overrides.resetToGoogleIdentity);
+  const googleDisplayName =
+    user?.displayName ||
+    (Array.isArray(user?.providerData) ? user.providerData.find((p) => p?.displayName)?.displayName : '') ||
+    '';
+  const googlePhotoUrl =
+    user?.photoURL ||
+    (Array.isArray(user?.providerData) ? user.providerData.find((p) => p?.photoURL)?.photoURL : '') ||
+    '';
   const displayName = sanitizeDisplayName(
-    overrides.displayName ?? existingProfile?.displayName ?? user?.displayName,
+    resetToGoogle
+      ? (overrides.displayName ?? googleDisplayName)
+      : (overrides.displayName ?? existingProfile?.displayName ?? user?.displayName),
     email
   );
 
-  const rawAvatar = String(overrides.avatarUrl ?? existingProfile?.avatarUrl ?? user?.photoURL ?? '').trim();
+  const rawAvatar = String(
+    resetToGoogle
+      ? (overrides.avatarUrl ?? googlePhotoUrl)
+      : (overrides.avatarUrl ?? existingProfile?.avatarUrl ?? user?.photoURL ?? '')
+  ).trim();
   const avatarUrl =
     rawAvatar.length <= BLUEPRINT_LIMITS.avatarUrlMax && BLUEPRINT_LIMITS.avatarUrlPattern.test(rawAvatar)
       ? rawAvatar

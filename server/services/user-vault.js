@@ -11,6 +11,7 @@ import {
   DRIVE_FOLDER_ID,
   DRIVE_FILES_URL,
   DRIVE_UPLOAD_URL,
+  SPREADSHEET_ID,
 } from '../config/env.js';
 import { SESSION_SECRET } from '../middleware/auth.js';
 import { createError } from '../middleware/security-headers.js';
@@ -18,7 +19,10 @@ import {
   clean,
   escapeDriveQueryValue,
   getServiceAccessToken,
+  getSpreadsheetMeta,
   googleApiFetch,
+  parseSheetRows,
+  sheetsFetch,
   uploadJsonToDrive,
 } from './sheets-store.js';
 import {
@@ -28,6 +32,8 @@ import {
 } from './byok.js';
 
 const VAULT_DRIVE_FILE_NAME = 'cs2-coach-user-vaults.enc.json';
+const VAULT_SHEET_TAB = 'UserVaults';
+const VAULT_SHEET_HEADERS = ['slotKey', 'envelopeJson', 'updatedAt'];
 const VAULT_LOCAL_PATH =
   String(process.env.USER_VAULT_STORE_PATH || '').trim() ||
   path.resolve(typeof process?.cwd === 'function' ? process.cwd() : '/tmp', '.data', VAULT_DRIVE_FILE_NAME);
@@ -40,7 +46,101 @@ let cachedDoc = null;
 let cachedDriveFileId = '';
 let cachedAt = 0;
 let cachedStorage = 'none';
+let driveCreateDenied = false;
+let vaultSheetReady = false;
 let writeQueue = Promise.resolve();
+
+function isServiceAccountDriveQuotaError(err) {
+  const status = Number(err?.status || err?.httpStatus || 0);
+  const reason = String(err?.driveReason || '');
+  const msg = String(err?.message || err?.rawDetail || '');
+  return (
+    /Service Accounts do not have storage quota|storageQuotaExceeded|insufficientPermissions|insufficientFilePermissions/i.test(msg) ||
+    /storageQuotaExceeded|insufficientPermissions|insufficientFilePermissions/i.test(reason) ||
+    status === 403
+  );
+}
+
+async function ensureUserVaultSheetReady(token) {
+  if (!token || !SPREADSHEET_ID) return { ready: false, sheetId: null };
+  const meta = await getSpreadsheetMeta(token);
+  const existing = (meta.sheets || []).find((s) => s.properties?.title === VAULT_SHEET_TAB);
+  let sheetId = existing?.properties?.sheetId ?? null;
+  if (sheetId === null) {
+    const added = await sheetsFetch(token, ':batchUpdate', {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [{ addSheet: { properties: { title: VAULT_SHEET_TAB } } }],
+      }),
+    });
+    sheetId = added?.replies?.[0]?.addSheet?.properties?.sheetId ?? null;
+  }
+  if (!vaultSheetReady) {
+    const headerRes = await sheetsFetch(token, `/values/${encodeURIComponent(`${VAULT_SHEET_TAB}!A1:C1`)}`);
+    const firstRow = Array.isArray(headerRes?.values?.[0]) ? headerRes.values[0] : [];
+    if (!firstRow.length || String(firstRow[0] || '') !== VAULT_SHEET_HEADERS[0]) {
+      await sheetsFetch(token, `/values/${encodeURIComponent(`${VAULT_SHEET_TAB}!A1:C1`)}?valueInputOption=RAW`, {
+        method: 'PUT',
+        body: JSON.stringify({ values: [VAULT_SHEET_HEADERS] }),
+      });
+    }
+    vaultSheetReady = true;
+  }
+  return { ready: true, sheetId };
+}
+
+async function loadVaultEntriesFromAdminSheet(token) {
+  if (!token || !SPREADSHEET_ID) return null;
+  const meta = await getSpreadsheetMeta(token);
+  const exists = (meta.sheets || []).some((s) => s.properties?.title === VAULT_SHEET_TAB);
+  if (!exists) return emptyVaultDoc();
+  const res = await sheetsFetch(token, `/values/${encodeURIComponent(`${VAULT_SHEET_TAB}!A:C`)}`);
+  const rows = parseSheetRows(res?.values || []);
+  const entries = {};
+  let latestUpdated = '';
+  for (const r of rows) {
+    const slotKey = String(r.slotKey || '').trim();
+    const rawEnv = String(r.envelopeJson || '').trim();
+    if (!slotKey || !rawEnv) continue;
+    try {
+      const env = JSON.parse(rawEnv);
+      if (env && typeof env === 'object' && env.ct) {
+        entries[slotKey] = env;
+        const ts = String(r.updatedAt || env.updatedAt || '');
+        if (ts && ts > latestUpdated) latestUpdated = ts;
+      }
+    } catch {}
+  }
+  return {
+    version: 1,
+    updatedAt: latestUpdated || new Date().toISOString(),
+    entries,
+  };
+}
+
+async function saveVaultDocToAdminSheet(token, doc) {
+  if (!token || !SPREADSHEET_ID) return false;
+  await ensureUserVaultSheetReady(token);
+  const entries = doc && typeof doc.entries === 'object' ? doc.entries : {};
+  const rows = [VAULT_SHEET_HEADERS];
+  for (const [slotKey, env] of Object.entries(entries)) {
+    if (!slotKey || !env || typeof env !== 'object') continue;
+    rows.push([
+      slotKey,
+      JSON.stringify(env),
+      String(env.updatedAt || doc.updatedAt || new Date().toISOString()),
+    ]);
+  }
+  await sheetsFetch(token, `/values/${encodeURIComponent(`${VAULT_SHEET_TAB}!A:C`)}:clear`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  await sheetsFetch(token, `/values/${encodeURIComponent(`${VAULT_SHEET_TAB}!A1:C${rows.length}`)}?valueInputOption=RAW`, {
+    method: 'PUT',
+    body: JSON.stringify({ values: rows }),
+  });
+  return true;
+}
 
 function getUserVaultEncryptionKey() {
   const base =
@@ -175,39 +275,41 @@ async function loadVaultDoc({ forceRefresh = false } = {}) {
   if (token && DRIVE_FOLDER_ID) {
     try {
       const fileId = await findDriveVaultFileId(token);
-      if (!fileId) {
-        const localFallback = readLocalVaultDoc();
-        cachedDoc = Object.keys(localFallback.entries).length ? localFallback : emptyVaultDoc();
-        cachedStorage = 'admin_drive';
-        cachedAt = Date.now();
-        return { doc: cachedDoc, storage: 'admin_drive', fileId: '' };
+      if (fileId) {
+        const res = await fetchWithTimeout(
+          `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+          { headers: { Authorization: `Bearer ${token}` } },
+          VAULT_READ_TIMEOUT_MS
+        );
+        if (res.status === 404) {
+          cachedDriveFileId = '';
+        } else if (res.ok) {
+          const parsed = await res.json();
+          cachedDoc = normalizeVaultDoc(parsed);
+          cachedStorage = 'admin_drive';
+          cachedAt = Date.now();
+          return { doc: cachedDoc, storage: 'admin_drive', fileId };
+        }
       }
-      const res = await fetchWithTimeout(
-        `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
-        { headers: { Authorization: `Bearer ${token}` } },
-        VAULT_READ_TIMEOUT_MS
-      );
-      if (res.status === 404) {
-        cachedDriveFileId = '';
-        cachedDoc = emptyVaultDoc();
-        cachedStorage = 'admin_drive';
-        cachedAt = Date.now();
-        return { doc: cachedDoc, storage: 'admin_drive', fileId: '' };
-      }
-      if (!res.ok) {
-        throw new Error(`Drive vault read failed: ${res.status}`);
-      }
-      const parsed = await res.json();
-      cachedDoc = normalizeVaultDoc(parsed);
-      cachedStorage = 'admin_drive';
-      cachedAt = Date.now();
-      return { doc: cachedDoc, storage: 'admin_drive', fileId };
     } catch {
-      if (cachedDoc) {
-        return { doc: cachedDoc, storage: cachedStorage, fileId: cachedDriveFileId };
+      // Fall through to Admin Sheets / local fallback
+    }
+  }
+
+  if (token && SPREADSHEET_ID) {
+    try {
+      const sheetDoc = await loadVaultEntriesFromAdminSheet(token);
+      if (sheetDoc && Object.keys(sheetDoc.entries).length) {
+        cachedDoc = sheetDoc;
+        cachedStorage = 'admin_sheets';
+        cachedAt = Date.now();
+        try {
+          writeLocalVaultDoc(sheetDoc);
+        } catch {}
+        return { doc: sheetDoc, storage: 'admin_sheets', fileId: '' };
       }
-      const fallbackDoc = readLocalVaultDoc();
-      return { doc: fallbackDoc, storage: 'local_fallback', fileId: '' };
+    } catch {
+      // Fall through to local fallback
     }
   }
 
@@ -218,12 +320,17 @@ async function loadVaultDoc({ forceRefresh = false } = {}) {
   return { doc: localDoc, storage: 'local_fallback', fileId: '' };
 }
 
-async function saveVaultDoc(doc) {
+async function saveVaultDoc(doc, { skipCreateNewDriveFile = false } = {}) {
   const nextDoc = {
     version: 1,
     updatedAt: new Date().toISOString(),
     entries: doc && typeof doc.entries === 'object' ? doc.entries : {},
   };
+
+  // Always keep local encrypted copy updated so deletes/updates never lose consistency
+  try {
+    writeLocalVaultDoc(nextDoc);
+  } catch {}
 
   let token = null;
   try {
@@ -232,51 +339,86 @@ async function saveVaultDoc(doc) {
     token = null;
   }
 
+  let savedToDrive = false;
+  let storage = 'local_fallback';
+
   if (token && DRIVE_FOLDER_ID) {
-    let fileId = await findDriveVaultFileId(token);
-    if (fileId) {
-      const res = await fetchWithTimeout(
-        `${DRIVE_UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&fields=id,name&supportsAllDrives=true`,
-        {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json; charset=UTF-8',
+    try {
+      let fileId = await findDriveVaultFileId(token);
+      if (fileId) {
+        const res = await fetchWithTimeout(
+          `${DRIVE_UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&fields=id,name&supportsAllDrives=true`,
+          {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json; charset=UTF-8',
+            },
+            body: JSON.stringify(nextDoc),
           },
-          body: JSON.stringify(nextDoc),
-        },
-        12_000
-      );
-      if (res.status === 404) {
-        cachedDriveFileId = '';
-        fileId = '';
-      } else if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        throw createError(`خطا در ذخیره‌سازی گاوصندوق رمزنگاری‌شده در گوگل درایو: ${text || res.status}`, 502);
+          12_000
+        );
+        if (res.status === 404) {
+          cachedDriveFileId = '';
+          fileId = '';
+        } else if (res.ok) {
+          savedToDrive = true;
+          storage = 'admin_drive';
+        } else {
+          const text = await res.text().catch(() => '');
+          if (res.status === 403 || /storageQuotaExceeded|Service Accounts do not have storage quota|insufficientPermissions/i.test(text)) {
+            driveCreateDenied = true;
+          } else {
+            throw createError(`خطا در ذخیره‌سازی گاوصندوق رمزنگاری‌شده در گوگل درایو: ${text || res.status}`, 502);
+          }
+        }
+      }
+      if (!fileId && !skipCreateNewDriveFile && !driveCreateDenied && Object.keys(nextDoc.entries).length > 0) {
+        try {
+          const created = await uploadJsonToDrive(token, {
+            fileName: VAULT_DRIVE_FILE_NAME,
+            jsonData: nextDoc,
+            parentId: DRIVE_FOLDER_ID,
+          });
+          if (created?.id) {
+            cachedDriveFileId = String(created.id);
+            savedToDrive = true;
+            storage = 'admin_drive';
+          }
+        } catch (err) {
+          if (isServiceAccountDriveQuotaError(err)) {
+            driveCreateDenied = true;
+          } else {
+            throw err;
+          }
+        }
+      }
+    } catch (err) {
+      if (isServiceAccountDriveQuotaError(err)) {
+        driveCreateDenied = true;
+      } else {
+        throw err;
       }
     }
-    if (!fileId) {
-      const created = await uploadJsonToDrive(token, {
-        fileName: VAULT_DRIVE_FILE_NAME,
-        jsonData: nextDoc,
-        parentId: DRIVE_FOLDER_ID,
-      });
-      if (created?.id) cachedDriveFileId = String(created.id);
-    }
-    cachedDoc = nextDoc;
-    cachedStorage = 'admin_drive';
-    cachedAt = Date.now();
-    try {
-      writeLocalVaultDoc(nextDoc);
-    } catch {}
-    return { storage: 'admin_drive', fileId: cachedDriveFileId };
   }
 
-  writeLocalVaultDoc(nextDoc);
+  // Persist encrypted envelopes in Admin's Google Spreadsheet whenever Drive isn't available
+  // (e.g. Service Accounts lack personal Drive quota on regular My Drive folders).
+  if (token && SPREADSHEET_ID && (!savedToDrive || skipCreateNewDriveFile)) {
+    try {
+      const sheetSaved = await saveVaultDocToAdminSheet(token, nextDoc);
+      if (sheetSaved && !savedToDrive) {
+        storage = 'admin_sheets';
+      }
+    } catch {
+      // Keep local encrypted store intact
+    }
+  }
+
   cachedDoc = nextDoc;
-  cachedStorage = 'local_fallback';
+  cachedStorage = storage;
   cachedAt = Date.now();
-  return { storage: 'local_fallback', fileId: '' };
+  return { storage, fileId: cachedDriveFileId };
 }
 
 function enqueueVaultWrite(fn) {
@@ -305,6 +447,8 @@ export function sanitizeVaultDriveFolderId(raw) {
 
 export function toPublicUserVaultView(entry, { storage = cachedStorage } = {}) {
   const src = entry && typeof entry === 'object' ? entry : {};
+  const normalizedStorage =
+    storage === 'admin_drive' || storage === 'admin_sheets' ? storage : 'local_fallback';
   return {
     steamId64: STEAM_ID64_RE.test(String(src.steamId64 || '')) ? String(src.steamId64) : '',
     personalDriveFolderId: DRIVE_FOLDER_ID_RE.test(String(src.personalDriveFolderId || ''))
@@ -313,7 +457,7 @@ export function toPublicUserVaultView(entry, { storage = cachedStorage } = {}) {
     personalDriveFolderName: clean(src.personalDriveFolderName || '', 80),
     hasPersonalAiKey: Boolean(src.personalAiKey && String(src.personalAiKey).trim()),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
-    storage: storage === 'admin_drive' ? 'admin_drive' : 'local_fallback',
+    storage: normalizedStorage,
   };
 }
 
@@ -436,11 +580,14 @@ export async function deleteUserVaultRecord(qUid) {
     if (existed) {
       delete updatedEntries[slotKey];
     }
-    const { storage } = await saveVaultDoc({
-      version: 1,
-      updatedAt: new Date().toISOString(),
-      entries: updatedEntries,
-    });
+    const { storage } = await saveVaultDoc(
+      {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        entries: updatedEntries,
+      },
+      { skipCreateNewDriveFile: true }
+    );
     return { deleted: existed, storage };
   });
 }
@@ -475,4 +622,6 @@ export function resetUserVaultCacheForTest() {
   cachedDriveFileId = '';
   cachedAt = 0;
   cachedStorage = 'none';
+  driveCreateDenied = false;
+  vaultSheetReady = false;
 }

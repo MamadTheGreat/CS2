@@ -237,6 +237,8 @@ function buildTourSteps() {
       actionMode: 'skippable',
       skipLabel: () => (hasSavedSteamId() ? pick('Continue', 'ادامه') : pick('Skip for now', 'رد کردن فعلاً')),
       target: '#settings-steam-card',
+      scrollTarget: '#st-steam-input, #st-steam-saved-box, #settings-steam-card',
+      scrollFraction: 0.48,
       stageLabel: () => pick('Step 1 · Profile & Steam', 'مرحله ۱ · پروفایل و استیم'),
       title: () => pick('Connect Your Steam ID', 'وارد کردن استیم آیدی'),
       body: () =>
@@ -289,6 +291,9 @@ function buildTourSteps() {
       actionMode: 'skippable',
       skipLabel: () => (hasPersonalAiKey() ? pick('Continue', 'ادامه') : pick('Skip for now', 'رد کردن فعلاً')),
       target: '#settings-byok-card',
+      scrollTarget: '#st-byok-form, #settings-byok-card',
+      scrollFraction: 0.48,
+      preferredPlacement: 'top',
       stageLabel: () => pick('Step 2 · AI Quota & Key', 'مرحله ۲ · سهمیه و کلید AI'),
       title: () => pick('Personal Gemini Key (Free & Unlimited)', 'کلید شخصی هوش مصنوعی'),
       body: () =>
@@ -374,7 +379,10 @@ function buildTourSteps() {
       route: '/upload',
       actionMode: 'skippable',
       skipLabel: () => pick('Skip upload for now', 'رد کردن آپلود فعلاً'),
-      targetUnion: ['#upload-dropzone', '#upload-steam-shortcuts'],
+      target: '#upload-dropzone',
+      scrollTarget: '#upload-url-form, #upload-dropzone',
+      scrollFraction: 0.48,
+      preferredPlacement: 'side',
       stageLabel: () => pick('Step 3 · First Demo', 'مرحله ۳ · اولین دمو'),
       title: () => pick('Upload File or Paste Steam Link', 'آپلود فایل یا لینک دمو'),
       body: () =>
@@ -643,6 +651,7 @@ function buildTourSteps() {
       ensureChatOpen: true,
       actionMode: 'final',
       target: '[data-chat-panel]',
+      preferredPlacement: 'side',
       isFinal: true,
       stageLabel: () => pick('Step 7 · Tour Complete', 'مرحله ۷ · پایان آموزش'),
       title: (name) => pick(`You’re all set, ${name}!`, `${name}، همه‌چیز آماده است!`),
@@ -714,6 +723,7 @@ function computeUnionRect(elements) {
   const left = Math.max(0, Math.floor(minLeft - CUTOUT_PAD));
   const right = Math.min(vw, Math.ceil(maxRight + CUTOUT_PAD));
   const bottom = Math.min(vh, Math.ceil(maxBottom + CUTOUT_PAD));
+  if (right <= left || bottom <= top) return null;
   return {
     top,
     left,
@@ -722,6 +732,30 @@ function computeUnionRect(elements) {
     width: Math.max(0, right - left),
     height: Math.max(0, bottom - top),
   };
+}
+
+function isFixedPositioned(el) {
+  if (!el || typeof window === 'undefined' || !window.getComputedStyle) return false;
+  let cur = el;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const cs = window.getComputedStyle(cur);
+    if (cs?.position === 'fixed') return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function scrollElementToFraction(el, fraction = 0.48) {
+  if (!el || typeof window === 'undefined' || isFixedPositioned(el)) return;
+  const rect = el.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) return;
+  const minTop = isMobileViewport() ? 66 : 74;
+  const desiredTop = Math.round(window.innerHeight * fraction - rect.height / 2);
+  const clampedDesiredTop = Math.max(minTop, desiredTop);
+  const nextY = Math.max(0, Math.round(window.scrollY + rect.top - clampedDesiredTop));
+  if (Math.abs(nextY - window.scrollY) > 6) {
+    window.scrollTo({ top: nextY, behavior: 'smooth' });
+  }
 }
 
 function applyCutoutGeometry(panes, ringEl, targetElements) {
@@ -773,24 +807,46 @@ function applyCutoutGeometry(panes, ringEl, targetElements) {
 }
 
 /**
- * Places the popover strictly inside the largest surrounding blurred region
+ * Places the popover strictly inside the requested/largest surrounding blurred region
  * so it never obscures the unblurred target content or interactive controls.
  */
-function positionPopover(popoverEl, targetRect, { forceCompact = false } = {}) {
+function positionPopover(popoverEl, targetRect, { forceCompact = false, preferredPlacement = '' } = {}) {
   if (!popoverEl || typeof window === 'undefined') return;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const margin = 10;
   const gap = 10;
 
-  popoverEl.classList.toggle('is-compact', Boolean(forceCompact));
-  let popRect = popoverEl.getBoundingClientRect();
-  let pw = popRect.width || Math.min(380, vw - 24);
-  let ph = popRect.height || 180;
+  popoverEl.style.maxWidth = '';
+  popoverEl.classList.remove('is-compact', 'is-top-banner', 'is-side-panel');
+  if (forceCompact) popoverEl.classList.add('is-compact');
 
   if (!targetRect) {
+    const popRect = popoverEl.getBoundingClientRect();
+    const pw = popRect.width || Math.min(390, vw - 24);
+    const ph = popRect.height || 180;
     popoverEl.style.top = `${Math.max(margin, Math.round((vh - ph) / 2))}px`;
     popoverEl.style.left = `${Math.max(margin, Math.round((vw - pw) / 2))}px`;
+    return;
+  }
+
+  // Dedicated Top Banner dock (e.g. BYOK Card: Tour top, Input middle, 3-step Guide bottom)
+  if (preferredPlacement === 'top') {
+    popoverEl.classList.add('is-top-banner');
+    const popRect = popoverEl.getBoundingClientRect();
+    const pw = popRect.width || Math.min(740, vw - 24);
+    const ph = popRect.height || 132;
+    const formEl = queryVisibleTarget('#st-byok-form');
+    const formTop = formEl ? formEl.getBoundingClientRect().top : targetRect.top;
+    const desiredTop =
+      targetRect.top - ph - gap >= margin
+        ? Math.min(targetRect.top - ph - gap, margin + 12)
+        : margin;
+    const maxSafeTop = Math.max(margin, Math.round(formTop - ph - gap));
+    const top = Math.max(margin, Math.min(desiredTop, maxSafeTop));
+    const left = Math.max(margin, Math.min(vw - pw - margin, Math.round((vw - pw) / 2)));
+    popoverEl.style.top = `${top}px`;
+    popoverEl.style.left = `${left}px`;
     return;
   }
 
@@ -825,6 +881,36 @@ function positionPopover(popoverEl, targetRect, { forceCompact = false } = {}) {
       h: vh - margin * 2,
     },
   ].filter((r) => r.w > 40 && r.h > 40);
+
+  // Dedicated Left/Right Side Panel dock (e.g. Upload box & Chat panel)
+  if (preferredPlacement === 'side') {
+    const sideRegions = regions
+      .filter((r) => (r.side === 'left' || r.side === 'right') && r.w >= 210 && r.h >= 200)
+      .sort((a, b) => b.w - a.w);
+    if (sideRegions.length) {
+      const chosen = sideRegions[0];
+      popoverEl.classList.add('is-side-panel');
+      if (chosen.w < 390) {
+        popoverEl.style.maxWidth = `${Math.max(210, chosen.w - 4)}px`;
+      }
+      const popRect = popoverEl.getBoundingClientRect();
+      const pw = Math.min(chosen.w, popRect.width || Math.min(370, chosen.w));
+      const ph = popRect.height || 200;
+      const top = Math.max(
+        chosen.y,
+        Math.min(chosen.y + chosen.h - ph, Math.round(targetRect.top + targetRect.height / 2 - ph / 2))
+      );
+      const rawLeft = chosen.side === 'left' ? chosen.x + chosen.w - pw : chosen.x;
+      const left = Math.max(chosen.x, Math.min(chosen.x + chosen.w - pw, Math.round(rawLeft)));
+      popoverEl.style.top = `${top}px`;
+      popoverEl.style.left = `${left}px`;
+      return;
+    }
+  }
+
+  let popRect = popoverEl.getBoundingClientRect();
+  let pw = popRect.width || Math.min(390, vw - 24);
+  let ph = popRect.height || 180;
 
   const canFit = (r) => r.w >= pw && r.h >= ph;
   const area = (r) => r.w * r.h;
@@ -915,10 +1001,11 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
   let destroyed = false;
   let rafId = 0;
   let settleTimer = null;
+  let scrollSyncTimer = null;
   let advanceTimer = null;
   let lastScrolledStepId = '';
+  let lastScrolledPulseStepId = '';
   let waitingState = null; // null | { kind: 'steam'|'byok'|'demo'|'player-pick', text: string }
-  let pulsedEl = null;
 
   const root = ensureTourRoot();
   if (!root) return false;
@@ -931,6 +1018,7 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       <div class="tour-blur-pane" data-tour-pane="left"></div>
       <div class="tour-blur-pane" data-tour-pane="right"></div>
       <div class="tour-spotlight-ring" data-tour-ring></div>
+      <div class="tour-pulse-ring" data-tour-pulse-ring hidden></div>
       <section class="tour-popover" role="dialog" aria-modal="false" aria-live="polite" data-tour-popover></section>
       <div class="tour-waiting-bar" data-tour-waiting hidden role="status" aria-live="polite">
         <span class="tour-waiting-spinner" aria-hidden="true"></span>
@@ -947,28 +1035,60 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
     right: root.querySelector('[data-tour-pane="right"]'),
   };
   const ringEl = root.querySelector('[data-tour-ring]');
+  const pulseRingEl = root.querySelector('[data-tour-pulse-ring]');
   const popoverEl = root.querySelector('[data-tour-popover]');
   const waitingBarEl = root.querySelector('[data-tour-waiting]');
   const waitingTextEl = root.querySelector('[data-tour-waiting-text]');
   const waitingBtnEl = waitingBarEl?.querySelector('[data-tour-action="remind"]');
 
   const clearPulseHint = () => {
-    if (pulsedEl && pulsedEl.classList) {
-      pulsedEl.classList.remove('tour-next-hint-pulse');
+    if (pulseRingEl) {
+      pulseRingEl.hidden = true;
+      pulseRingEl.style.display = 'none';
     }
-    pulsedEl = null;
   };
 
   const applyPulseHint = (step) => {
-    clearPulseHint();
-    if (waitingState) return;
-    const sel = resolvePulseHintSelector(step);
-    if (!sel) return;
-    const el = queryVisibleTarget(sel);
-    if (el && el.classList) {
-      el.classList.add('tour-next-hint-pulse');
-      pulsedEl = el;
+    if (!pulseRingEl || waitingState) {
+      clearPulseHint();
+      return;
     }
+    const sel = resolvePulseHintSelector(step);
+    if (!sel) {
+      clearPulseHint();
+      return;
+    }
+    const el = queryVisibleTarget(sel);
+    if (!el) {
+      clearPulseHint();
+      return;
+    }
+    // Ensure a horizontally scrollable tab is scrolled cleanly into view inside .match-tabs
+    const tabBar = el.closest('.match-tabs');
+    if (tabBar && lastScrolledPulseStepId !== step.id) {
+      lastScrolledPulseStepId = step.id;
+      const barRect = tabBar.getBoundingClientRect();
+      const tabRect = el.getBoundingClientRect();
+      if (tabRect.left < barRect.left + 8 || tabRect.right > barRect.right - 8) {
+        try {
+          el.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+        } catch {}
+      }
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) {
+      clearPulseHint();
+      return;
+    }
+    const pad = 3;
+    const isCircle = Boolean(el.classList?.contains('chat-fab') || el.classList?.contains('avatar-btn'));
+    pulseRingEl.style.borderRadius = isCircle ? '999px' : '10px';
+    pulseRingEl.style.top = `${Math.max(0, Math.round(r.top - pad))}px`;
+    pulseRingEl.style.left = `${Math.max(0, Math.round(r.left - pad))}px`;
+    pulseRingEl.style.width = `${Math.round(r.width + pad * 2)}px`;
+    pulseRingEl.style.height = `${Math.round(r.height + pad * 2)}px`;
+    pulseRingEl.style.display = 'block';
+    pulseRingEl.hidden = false;
   };
 
   const setWaiting = (nextState) => {
@@ -1074,17 +1194,28 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
     const hasUnion = Boolean(resolveTargetUnion(step));
     if (scrollIntoView && targets.length && lastScrolledStepId !== step.id) {
       lastScrolledStepId = step.id;
-      const rect = computeUnionRect(targets);
-      if (rect) {
-        const isTallPanel = hasUnion && rect.height > window.innerHeight * 0.65;
-        if (isTallPanel) {
-          targets[0].scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' });
+      const anchorEl = step.scrollTarget ? (queryVisibleTarget(step.scrollTarget) || targets[0]) : targets[0];
+      if (!isFixedPositioned(anchorEl)) {
+        if (typeof step.scrollFraction === 'number') {
+          scrollElementToFraction(anchorEl, step.scrollFraction);
+          if (scrollSyncTimer) clearTimeout(scrollSyncTimer);
+          scrollSyncTimer = setTimeout(() => {
+            if (!destroyed) scheduleSync({ scrollIntoView: false });
+          }, 340);
         } else {
-          const inView = rect.top >= 48 && rect.bottom <= window.innerHeight - 56;
-          if (!inView && typeof targets[0].scrollIntoView === 'function') {
-            try {
-              targets[0].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-            } catch {}
+          const rect = computeUnionRect(targets);
+          if (rect) {
+            const isTallPanel = hasUnion && rect.height > window.innerHeight * 0.65;
+            if (isTallPanel) {
+              anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' });
+            } else {
+              const inView = rect.top >= 48 && rect.bottom <= window.innerHeight - 56;
+              if (!inView && typeof anchorEl.scrollIntoView === 'function') {
+                try {
+                  anchorEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+                } catch {}
+              }
+            }
           }
         }
       }
@@ -1093,7 +1224,10 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
     const cutoutRect = applyCutoutGeometry(panes, ringEl, targets);
     applyPulseHint(step);
     const preferCompact = hasUnion && cutoutRect && cutoutRect.height > window.innerHeight * 0.55;
-    positionPopover(popoverEl, cutoutRect, { forceCompact: Boolean(preferCompact) });
+    positionPopover(popoverEl, cutoutRect, {
+      forceCompact: Boolean(preferCompact),
+      preferredPlacement: step.preferredPlacement || '',
+    });
   };
 
   const scheduleSync = ({ scrollIntoView = false } = {}) => {
@@ -1154,12 +1288,14 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
     if (settleTimer) clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
       scheduleSync({ scrollIntoView: true });
-      setTimeout(() => scheduleSync({ scrollIntoView: false }), 260);
+      setTimeout(() => scheduleSync({ scrollIntoView: false }), 280);
     }, 120);
   };
 
   const goToStep = (nextId) => {
     currentStepId = nextId;
+    lastScrolledStepId = '';
+    lastScrolledPulseStepId = '';
     const { step } = getStepAndMeta();
     void navigateAndPrepareStep(step);
   };
@@ -1222,8 +1358,6 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       setTimeout(() => goToStep('maps_overview'), 220);
     } else if (currentStepId === 'go_coach_tab' && target.closest('[data-nav-key="coach"]')) {
       setTimeout(() => goToStep('coach_overview'), 220);
-    } else if (currentStepId === 'chat_fab' && target.closest('[data-chat-action="toggle"]')) {
-      setTimeout(() => goToStep('chat_panel'), 160);
     } else if (currentStepId === 'matches_history' && target.closest('a[href^="/matches/"]')) {
       setTimeout(() => {
         if (getLatestMatchId()) goToStep('match_detail_overview');
@@ -1309,6 +1443,8 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
   if (observer) {
     const mainEl = document.getElementById('app-main');
     if (mainEl) observer.observe(mainEl, { childList: true, subtree: true });
+    const chatRootEl = document.getElementById('ai-chat-root');
+    if (chatRootEl) observer.observe(chatRootEl, { childList: true, subtree: true });
   }
 
   popoverEl.addEventListener('click', onPopoverClick);
@@ -1401,6 +1537,7 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       clearPulseHint();
       if (rafId) cancelAnimationFrame(rafId);
       if (settleTimer) clearTimeout(settleTimer);
+      if (scrollSyncTimer) clearTimeout(scrollSyncTimer);
       if (advanceTimer) clearTimeout(advanceTimer);
       unsubState();
       if (observer) observer.disconnect();

@@ -8,6 +8,7 @@
 import { get, post, rpc } from '../core/api.js';
 import {
   changePassword,
+  clearSteamPersonaFromSession,
   ensureByokRestoredFromVault,
   getActivePlayer,
   getSession,
@@ -1126,8 +1127,13 @@ export async function mount(container, { router } = {}) {
       profileDraft.steamStatus = '';
       profileDraft.steamMsg = '';
       editingSteam = false;
+      await saveUserVaultPatch({ steamId64: '' }).catch(() => {});
+      await clearSteamPersonaFromSession().catch(() => {});
+      const revertedSession = getSession();
+      profileDraft.displayName = String(
+        revertedSession?.user?.displayName || revertedSession?.player?.name || profileDraft.displayName || ''
+      );
       render();
-      scheduleProfileAutoSave({ immediate: true });
       return;
     }
     if (STEAM_ID64_RE.test(raw)) {
@@ -1198,29 +1204,19 @@ export async function mount(container, { router } = {}) {
       danger: true,
     });
     if (!confirmed) return;
-    if (!isVerifiedFirebaseSession() || typeof window.CS2Firebase?.updateUserProfile !== 'function') {
-      await saveUserVaultPatch({ steamId64: '' });
-      profileDraft.steamId64 = '';
-      profileDraft.steamInput = '';
-      profileDraft.steamStatus = '';
-      profileDraft.steamMsg = '';
-      setSteamProfile({ loading: false, steamId64: '', profile: null, error: '', fetchedAt: 0 });
-      editingSteam = false;
-      render();
-      return;
-    }
     busy.steam = true;
     render();
     try {
       await saveUserVaultPatch({ steamId64: '' });
-      if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.updateUserProfile === 'function') {
-        await window.CS2Firebase.updateUserProfile({ steamId64: '' });
-      }
+      await clearSteamPersonaFromSession();
+      const revertedSession = getSession();
       profileDraft.steamId64 = '';
       profileDraft.steamInput = '';
       profileDraft.steamStatus = '';
       profileDraft.steamMsg = '';
-      setSteamProfile({ loading: false, steamId64: '', profile: null, error: '', fetchedAt: 0 });
+      profileDraft.displayName = String(
+        revertedSession?.user?.displayName || revertedSession?.player?.name || profileDraft.displayName || ''
+      );
       editingSteam = false;
       toast(pickLabel('Steam ID removed.', 'استیم آیدی حذف شد.'), 'ok');
     } catch (err) {
