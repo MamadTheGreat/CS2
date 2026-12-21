@@ -1441,20 +1441,50 @@
 
   function renderZoneInspectorHtml(dataset, viewState = {}, radarId = '') {
     const L = defaultLabels();
+    const isFa = getLocale() === 'fa';
+    const levelFilter = dataset?.isMultiLevel && ['all', 'upper', 'lower'].includes(viewState.levelFilter)
+      ? viewState.levelFilter
+      : 'all';
     const activeZone = String(viewState.selectedZone || viewState.hoveredZone || '').trim();
     const zSummary = dataset?.zonesSummary || {};
-    const allZones = Object.values(zSummary);
+    const meta = dataset?.mapKey ? MAP_RADAR_META[dataset.mapKey] : null;
+    const defZones = dataset?.mapKey ? (MAP_CALLOUT_ZONES[dataset.mapKey] || []) : [];
+    const zoneOrder = new Map();
+    const zoneDeckMap = new Map();
+    defZones.forEach((dz, idx) => {
+      zoneOrder.set(dz.name, idx);
+      zoneDeckMap.set(dz.name, classifyZoneDeck(meta, dz));
+    });
+
+    const isSiteName = (name) => name === 'A Site' || name === 'B Site';
+    const shownZones = Object.values(zSummary)
+      .filter((z) => {
+        if (!dataset?.isMultiLevel || levelFilter === 'all') return true;
+        const deck = zoneDeckMap.get(z.name) || 'shared';
+        if (levelFilter === 'upper' && deck === 'lower') return false;
+        if (levelFilter === 'lower' && deck === 'upper') return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const aHas = a.total > 0 ? 1 : 0;
+        const bHas = b.total > 0 ? 1 : 0;
+        if (aHas !== bHas) return bHas - aHas;
+        if (aHas && bHas) {
+          if (b.total !== a.total) return b.total - a.total;
+          const bKdSum = b.kills + b.deaths;
+          const aKdSum = a.kills + a.deaths;
+          if (bKdSum !== aKdSum) return bKdSum - aKdSum;
+        }
+        const aSite = isSiteName(a.name) ? 1 : 0;
+        const bSite = isSiteName(b.name) ? 1 : 0;
+        if (aSite !== bSite) return bSite - aSite;
+        const aIdx = zoneOrder.has(a.name) ? zoneOrder.get(a.name) : 999;
+        const bIdx = zoneOrder.has(b.name) ? zoneOrder.get(b.name) : 999;
+        if (aIdx !== bIdx) return aIdx - bIdx;
+        return String(a.name).localeCompare(String(b.name));
+      });
+
     const activeStats = activeZone && zSummary[activeZone] ? zSummary[activeZone] : null;
-
-    const topActiveZones = allZones
-      .filter((z) => z.total > 0)
-      .sort((a, b) => b.total - a.total || (b.kills + b.deaths) - (a.kills + a.deaths))
-      .slice(0, 6);
-
-    const shownZones = topActiveZones.length
-      ? topActiveZones
-      : allZones.slice(0, 6);
-
     const kdInZone = activeStats
       ? (activeStats.deaths > 0 ? (activeStats.kills / activeStats.deaths).toFixed(2) : (activeStats.kills > 0 ? `${activeStats.kills}.00` : '—'))
       : '—';
@@ -1481,15 +1511,24 @@
         </div>
       </div>` : `<p class="cs2-radar-hint">${escHtml(L.calloutEmptyHint)}</p>`}
       <div class="cs2-radar-zones-block">
-        <div class="cs2-radar-subhead">${escHtml(L.topZonesTitle)}</div>
+        <div class="cs2-radar-subhead">${escHtml(L.topZonesTitle)} <span class="tnum">(${shownZones.length})</span></div>
         <div class="cs2-radar-zone-list">
-          ${shownZones.map((z) => `<div class="cs2-radar-zone-item">
-            <button type="button" class="cs2-radar-zone-row ${activeZone === z.name ? 'active' : ''}" data-radar-action="pick-zone" data-zone-name="${escHtml(z.name)}" data-radar-id="${escHtml(radarId)}">
-              <span class="entity-name-ltr cs2-rz-name">${escHtml(z.name)}</span>
+          ${shownZones.map((z) => {
+            const deck = zoneDeckMap.get(z.name) || 'shared';
+            const showDeckTag = dataset?.isMultiLevel && levelFilter === 'all' && (deck === 'upper' || deck === 'lower');
+            const deckLabel = deck === 'upper' ? (isFa ? 'بالا' : 'U') : (isFa ? 'پایین' : 'L');
+            const deckTitle = deck === 'upper' ? L.deckUpper : L.deckLower;
+            return `<div class="cs2-radar-zone-item">
+            <button type="button" class="cs2-radar-zone-row ${activeZone === z.name ? 'active' : ''} ${z.total === 0 ? 'is-empty' : ''}" data-radar-action="pick-zone" data-zone-name="${escHtml(z.name)}" data-radar-id="${escHtml(radarId)}">
+              <span class="cs2-rz-name-wrap">
+                <span class="entity-name-ltr cs2-rz-name">${escHtml(z.name)}</span>
+                ${showDeckTag ? `<span class="cs2-rz-deck is-${deck}" title="${escHtml(deckTitle)}">${escHtml(deckLabel)}</span>` : ''}
+              </span>
               <span class="cs2-rz-counts tnum">K ${z.kills} · D ${z.deaths}${z.bomb_plants ? ` · P ${z.bomb_plants}` : ''}</span>
             </button>
             <button type="button" class="cs2-radar-zone-ask" data-radar-action="ask-zone" data-zone-name="${escHtml(z.name)}" data-event-focus="${z.deaths > z.kills && z.deaths > 0 ? 'deaths' : 'all'}" data-radar-id="${escHtml(radarId)}" aria-label="${escHtml(formatLabelTpl(L.askZoneRowAria, { zone: z.name }))}">${escHtml(L.askZoneRowBtn)}</button>
-          </div>`).join('')}
+          </div>`;
+          }).join('')}
         </div>
       </div>
       <div class="cs2-radar-legend" aria-label="${escHtml(L.legendTitle)}">

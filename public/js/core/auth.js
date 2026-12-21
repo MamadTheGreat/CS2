@@ -803,6 +803,20 @@ export async function logout({ silent = false } = {}) {
   steamSyncKey = '';
   byokRestorePromise = null;
   failedRestoreCt = '';
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const drop = [];
+      for (let i = 0; i < sessionStorage.length; i += 1) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith('cs2_tour_remind_later_v1:')) drop.push(k);
+      }
+      for (const k of drop) sessionStorage.removeItem(k);
+    }
+  } catch {}
+  try {
+    const tourMod = await import('../components/workspace-tour.js');
+    tourMod?.stopWorkspaceTour?.({ reason: 'logout' });
+  } catch {}
   resetAll();
 
   if (!silent && hadSession) {

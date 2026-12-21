@@ -35,6 +35,7 @@ import {
 } from '../core/ui.js';
 import { mountGoalCard } from '../components/goal-card.js';
 import { maybeShowOnboarding } from '../components/onboarding-modal.js';
+import { maybeStartWorkspaceTour } from '../components/workspace-tour.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
 
 const MAP_ASSET_SLUGS = {
@@ -888,11 +889,13 @@ export async function mount(ctx) {
         actionBtn.disabled = true;
         try {
           await signInWithGoogle({ remember: true, locale: getLocale() });
-          maybeShowOnboarding();
           await syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
           if (getDriveAccessToken()) {
             await loadMatchesIndex({ forceReload: false, createIfMissing: false }).catch(() => {});
           }
+          paint();
+          const tourStarted = maybeStartWorkspaceTour({ router: ctx?.router });
+          if (!tourStarted) maybeShowOnboarding();
         } catch (err) {
           toast(err?.message || t('entry.loginFailedErr', {}, 'Sign-in failed.'), 'danger');
         } finally {
@@ -1007,16 +1010,19 @@ export async function mount(ctx) {
   if (destroyed) return { unmount: () => {} };
 
   if (isAuthenticated() && !mustChangePassword()) {
-    maybeShowOnboarding();
     await syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
     const matches = getState().matches || [];
     if (!matches.length && getDriveAccessToken()) {
-      void loadMatchesIndex({ forceReload: false, createIfMissing: false }).catch(() => {});
+      await loadMatchesIndex({ forceReload: false, createIfMissing: false }).catch(() => {});
     } else if (matches.length) {
       void loadRankBenchmark(matches, getPlayerCalibrationPayload());
     }
+    paint();
+    const tourStarted = maybeStartWorkspaceTour({ router: ctx?.router });
+    if (!tourStarted) maybeShowOnboarding();
+  } else {
+    paint();
   }
-  paint();
 
   return {
     unmount: () => {

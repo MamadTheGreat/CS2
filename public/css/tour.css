@@ -1,0 +1,263 @@
+/* ==========================================================================
+   MatchMind CS2 Interactive First-Run Spotlight Tour Stylesheet
+   4-pane GPU-smooth blur backdrop keeps the target element 100% sharp & clickable.
+   Uses logical CSS properties for seamless RTL (FA) & LTR (EN) rendering.
+   ========================================================================== */
+
+#tour-root {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  pointer-events: none;
+}
+
+#tour-root[hidden] {
+  display: none;
+}
+
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Four surrounding blur panes form a sharp, clickable cutout around the target */
+.tour-blur-pane {
+  position: fixed;
+  background-color: rgba(6, 10, 15, 0.62);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  pointer-events: auto;
+  transition:
+    top 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+/* Full-screen dim/blur when no specific target element exists (fallback/transition) */
+.tour-blur-pane--full {
+  inset: 0;
+}
+
+/* Crisp accent ring highlighting the active element */
+.tour-spotlight-ring {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 12px;
+  border: 2px solid var(--accent-primary, #c8f36b);
+  box-shadow:
+    0 0 0 4px rgba(200, 243, 107, 0.16),
+    0 0 28px rgba(200, 243, 107, 0.3);
+  transition:
+    top 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tourRingPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes tourRingPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 4px rgba(200, 243, 107, 0.16),
+      0 0 24px rgba(200, 243, 107, 0.24);
+  }
+  50% {
+    box-shadow:
+      0 0 0 7px rgba(200, 243, 107, 0.1),
+      0 0 34px rgba(200, 243, 107, 0.4);
+  }
+}
+
+/* Floating compact tooltip card */
+.tour-popover {
+  position: fixed;
+  z-index: 9520;
+  width: min(390px, calc(100vw - 24px));
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  pointer-events: auto;
+  background-color: var(--bg-surface-1, #121821);
+  border: 1px solid rgba(200, 243, 107, 0.42);
+  border-radius: 14px;
+  padding: 16px 18px 14px;
+  color: var(--ink-primary, #f1f5f9);
+  box-shadow:
+    0 20px 56px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition:
+    top 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+
+.tour-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tour-popover__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent-primary, #c8f36b);
+}
+
+.tour-popover__step-num {
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted, #94a3b8);
+  white-space: nowrap;
+}
+
+.tour-progress {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background-color: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+
+.tour-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--accent-primary, #c8f36b);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tour-popover__title {
+  margin: 0;
+  font-family: var(--font-display, var(--font-body));
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink-primary, #f8fafc);
+}
+
+.tour-popover__body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-secondary, #cbd5e1);
+}
+
+.tour-popover__hint {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(200, 243, 107, 0.25);
+  background-color: rgba(200, 243, 107, 0.07);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-primary, #e2e8f0);
+}
+
+.tour-popover__hint.is-ok {
+  border-color: rgba(52, 211, 153, 0.35);
+  background-color: rgba(52, 211, 153, 0.09);
+}
+
+.tour-popover__hint.is-warn {
+  border-color: rgba(251, 191, 36, 0.35);
+  background-color: rgba(251, 191, 36, 0.09);
+}
+
+.tour-popover__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.14));
+}
+
+.tour-popover__nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tour-popover__nav-row .btn {
+  min-height: 36px;
+  padding-inline: 14px;
+  font-size: 12.5px;
+}
+
+.tour-popover__dismiss-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tour-dismiss-btn {
+  background: transparent;
+  border: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-muted, #94a3b8);
+  cursor: pointer;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease;
+}
+
+.tour-dismiss-btn:hover {
+  color: var(--ink-primary, #f1f5f9);
+  background-color: rgba(148, 163, 184, 0.12);
+}
+
+.tour-dismiss-btn--never:hover {
+  color: #fca5a5;
+  background-color: rgba(239, 68, 68, 0.12);
+}
+
+/* Mobile ergonomics: keep card clean and readable above/below nav bar */
+@media (max-width: 720px) {
+  .tour-popover {
+    width: calc(100vw - 20px);
+    padding: 14px 14px 12px;
+    border-radius: 12px;
+    gap: 8px;
+  }
+
+  .tour-popover__title {
+    font-size: 14px;
+  }
+
+  .tour-popover__body {
+    font-size: 12.5px;
+    line-height: 1.65;
+  }
+
+  .tour-popover__nav-row .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-blur-pane,
+  .tour-spotlight-ring,
+  .tour-popover,
+  .tour-progress__fill {
+    transition: none;
+    animation: none;
+  }
+}

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v36';
+const CACHE_NAME = 'cs2-lobby-pwa-v37';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -13,6 +13,7 @@ const CORE_ASSETS = [
   '/css/tokens.css',
   '/css/base.css',
   '/css/shell.css',
+  '/css/tour.css',
   '/css/landing.css',
   '/js/landing.js',
   '/js/core/api.js',
@@ -25,6 +26,7 @@ const CORE_ASSETS = [
   '/js/components/goal-card.js',
   '/js/components/quota-bar.js',
   '/js/components/onboarding-modal.js',
+  '/js/components/workspace-tour.js',
   '/js/components/chat-widget.js',
   '/assets/seo/brand-logo-128.webp',
   '/pwa-192x192.png',

@@ -738,6 +738,7 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
         </div>
       </section>
 
+      <div id="matches-history-box">
       ${
         filtered.length
           ? `
@@ -764,6 +765,7 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
             <div class="matches-mobile-list">${mobileCards}</div>`
           : emptyHtml
       }
+      </div>
     </div>`;
 }
 

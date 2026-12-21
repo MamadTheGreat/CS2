@@ -224,6 +224,11 @@ export function mountHeader(initialCtx = {}) {
     const toggle = headerEl.querySelector('[data-avatar-toggle]');
     if (dd) dd.classList.toggle('is-open', menuOpen);
     if (toggle) toggle.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof window.CustomEvent === 'function') {
+      try {
+        window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'avatar-toggled', open: menuOpen } }));
+      } catch {}
+    }
   };
 
   const onHeaderClick = async (ev) => {

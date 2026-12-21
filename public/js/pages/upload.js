@@ -402,7 +402,7 @@ export function renderUploadHtml(vm = {}) {
               : 'https://steamcommunity.com/my/gcpd/730/?tab=matchhistorypremier';
             const premierSteamAppUrl = `steam://openurl/${premierWebUrl}`;
             return `<div class="stack stack--sm" style="align-items:center;gap:6px;margin-top:8px;max-width:560px;width:100%">
-              <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
+              <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px" id="upload-steam-shortcuts">
                 <a class="btn btn--outline btn--sm" href="${esc(premierSteamAppUrl)}" id="upload-steam-premier-app">${esc(isFa ? 'لیست بازی‌های Premier در برنامه استیم' : 'Premier Matches (Steam App)')}</a>
                 <a class="btn btn--ghost btn--sm" href="${esc(premierWebUrl)}" target="_blank" rel="noopener noreferrer" id="upload-steam-premier-web">${esc(isFa ? 'لیست بازی‌های Premier (موبایل / وب)' : 'Premier Matches (Mobile / Web)')}</a>
               </div>
@@ -893,7 +893,12 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
       void post('/api/demo/discard', { jobId: finishedJobId }).catch(() => {});
     }
     toast(doneMsg, 'ok');
-    if (navRouter?.navigate) {
+    if (typeof window !== 'undefined' && window.__CS2TourActive && typeof window.CustomEvent === 'function') {
+      if (navRouter?.navigate) {
+        await navRouter.navigate('/matches');
+      }
+      window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'demo-completed', matchId: finishedMatchId } }));
+    } else if (navRouter?.navigate) {
       const targetHref = finishedMatchId ? `/matches/${encodeURIComponent(finishedMatchId)}` : '/matches';
       void navRouter.navigate(targetHref);
     }

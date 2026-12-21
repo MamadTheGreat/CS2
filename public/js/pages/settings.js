@@ -414,7 +414,7 @@ function renderProfileTabHtml(ctx) {
 
     ${lobbyNameCardHtml}
 
-    <section class="settings-card">
+    <section class="settings-card" id="settings-steam-card">
       <div class="settings-card__head">
         <div>
           <h2 class="settings-card__title">${esc(pickLabel('CS2 Calibration & Steam Identity', 'کالیبراسیون CS2 و شناسه استیم'))}</h2>
@@ -869,6 +869,7 @@ export function renderSettingsPageHtml(ctx = {}) {
           <p class="settings-header__sub">${esc(pickLabel('Manage your CS2 calibration, Google Drive storage, daily AI quota, and optional personal Gemini key.', 'کالیبراسیون CS2، ذخیره‌سازی گوگل درایو، سهمیهٔ روزانهٔ هوش مصنوعی و کلید شخصی Gemini را مدیریت کنید.'))}</p>
         </div>
         <div class="settings-header__meta">
+          <button type="button" class="btn btn--ghost btn--sm" data-st-action="replay-tour">${esc(pickLabel('Site Tour', 'راهنمای برنامه'))}</button>
           ${ctx.byok?.enabled ? `<span class="status-label status-label--ok">${esc(t('quota.byokActiveBadge', {}, 'BYOK Active'))}</span>` : ''}
         </div>
       </header>
@@ -1160,6 +1161,9 @@ export async function mount(container, { router } = {}) {
         setSteamProfile({ loading: true, steamId64: profileDraft.steamId64, profile: null, error: '', fetchedAt: 0 });
         scheduleProfileAutoSave({ immediate: true });
         void syncSteamProfileForCurrentUser({ steamId64: profileDraft.steamId64, force: true });
+        if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+          window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'steam-saved', steamId64: profileDraft.steamId64 } }));
+        }
       } else {
         profileDraft.steamStatus = 'error';
         profileDraft.steamMsg = t('onboarding.steamVanityNotResolved', {}, 'Could not auto-resolve that custom Steam link.');
@@ -1274,6 +1278,9 @@ export async function mount(container, { router } = {}) {
       byokMsg = t('byok.savedOk', { masked: res?.byok?.maskedKey || 'AIza••••' }, 'Personal key verified and activated.');
       byokTone = 'ok';
       toast(byokMsg, 'ok');
+      if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+        window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'byok-saved' } }));
+      }
     } catch (err) {
       byokMsg = err?.message || t('byok.errGeneric', {}, 'Could not verify the API key.');
       byokTone = 'danger';
@@ -1467,6 +1474,9 @@ export async function mount(container, { router } = {}) {
       } catch (err) {
         toast(err?.message || pickLabel('Sign-in failed.', 'ورود ناموفق بود.'), 'danger');
       }
+    } else if (action === 'replay-tour') {
+      const tourMod = await import('../components/workspace-tour.js');
+      tourMod?.startWorkspaceTour?.({ router, force: true });
     } else if (action === 'logout') {
       const okToLogout = await confirmLogoutWithPendingDemo();
       if (!okToLogout) return;

@@ -246,7 +246,7 @@ export function renderQuotaCardHtml(quota, byok = null, { showByokHint = true } 
       : '';
 
   return `
-    <section class="card quota-card" aria-label="${esc(t('quota.cardTitle', {}, 'Daily Usage Quota (UTC)'))}">
+    <section class="card quota-card" id="settings-quota-card" aria-label="${esc(t('quota.cardTitle', {}, 'Daily Usage Quota (UTC)'))}">
       <div class="card__header">
         <div>
           <h3 class="card__title">${esc(t('quota.cardTitle', {}, 'Daily Usage Quota (UTC)'))}</h3>
