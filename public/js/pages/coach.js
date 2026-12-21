@@ -568,7 +568,7 @@ export async function mount(ctx) {
 
     if (isAuthenticated() && !localState.matches.length && getDriveAccessToken()) {
       try {
-        const res = await loadMatchesIndex({ createIfMissing: false });
+        const res = await loadMatchesIndex({ createIfMissing: true });
         if (!disposed && Array.isArray(res?.index?.matches)) {
           localState.matches = res.index.matches;
         }

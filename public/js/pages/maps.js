@@ -836,7 +836,7 @@ export async function mount(ctx) {
     // Always pull latest matches_index.json from Google Drive so newly uploaded demos appear immediately
     if (isAuthenticated() && getDriveAccessToken()) {
       try {
-        const res = await loadMatchesIndex({ createIfMissing: false, forceReload: true });
+        const res = await loadMatchesIndex({ createIfMissing: true, forceReload: true });
         if (!disposed && Array.isArray(res?.index?.matches)) {
           localState.matches = res.index.matches;
           localState.driveConnected = true;
@@ -890,7 +890,7 @@ export async function mount(ctx) {
       try {
         await connectPersonalDrive(false);
         localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
-        const res = await loadMatchesIndex({ createIfMissing: false, forceReload: true });
+        const res = await loadMatchesIndex({ createIfMissing: true, forceReload: true });
         if (Array.isArray(res?.index?.matches)) localState.matches = res.index.matches;
         render();
         if (hasUncachedDemosForCurrentMode()) {

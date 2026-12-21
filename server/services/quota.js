@@ -279,3 +279,12 @@ export function refundUserQuota({ uid = '', kind = 'aiChats', dateUtc = '', amou
   persistQuotaStoreSafe();
   return true;
 }
+
+export function deleteUserQuotaRecord(uid = '') {
+  ensureQuotaStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid || safeUid === 'anon') return false;
+  const existed = quotaMemoryMap.delete(safeUid);
+  if (existed) persistQuotaStoreSafe();
+  return existed;
+}

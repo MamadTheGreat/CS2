@@ -106,16 +106,16 @@ function isMobileViewport() {
   return typeof window !== 'undefined' && window.innerWidth <= 900;
 }
 
-function isElementVisible(el) {
+function isElementVisible(el, { ignoreOpacity = false } = {}) {
   if (!el || typeof el.getBoundingClientRect !== 'function') return false;
   const rect = el.getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2) return false;
   const cs = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(el) : null;
-  if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0)) return false;
+  if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || (!ignoreOpacity && Number(cs.opacity) === 0))) return false;
   return true;
 }
 
-function queryVisibleTarget(selectorSpec) {
+function queryVisibleTarget(selectorSpec, opts = {}) {
   if (typeof document === 'undefined' || !selectorSpec) return null;
   const candidates = Array.isArray(selectorSpec) ? selectorSpec : String(selectorSpec).split(',');
   for (const raw of candidates) {
@@ -124,7 +124,7 @@ function queryVisibleTarget(selectorSpec) {
     try {
       const nodes = document.querySelectorAll(sel);
       for (const el of nodes) {
-        if (isElementVisible(el)) return el;
+        if (isElementVisible(el, opts)) return el;
       }
     } catch {}
   }
@@ -143,7 +143,8 @@ function resolveTargetElements(step) {
   if (unionSpecs) {
     const els = [];
     for (const spec of unionSpecs) {
-      const found = queryVisibleTarget(spec);
+      const ignoreOpacity = Boolean(step.ignoreOpacityForUnion) || String(spec).includes('.is-open');
+      const found = queryVisibleTarget(spec, { ignoreOpacity });
       if (found && !els.includes(found)) els.push(found);
     }
     if (els.length) return els;
@@ -195,6 +196,7 @@ function buildTourSteps() {
       stage: 1,
       route: null,
       actionMode: 'interactive',
+      ignoreOpacityForUnion: true,
       targetUnion: () => {
         if (typeof document !== 'undefined' && document.querySelector('[data-avatar-dropdown].is-open')) {
           return ['[data-avatar-toggle]', '[data-avatar-dropdown].is-open'];
@@ -208,12 +210,24 @@ function buildTourSteps() {
         return '[data-avatar-toggle]';
       },
       stageLabel: () => pick('Step 1 · Profile & Steam', 'مرحله ۱ · پروفایل و استیم'),
-      title: (name) => pick(`Welcome, ${name}! Open Settings`, `خوش آمدی، ${name}! تنظیمات را باز کنید`),
-      body: () =>
-        pick(
-          'Tap your round profile icon in the corner and open Settings to link your Steam ID and AI preferences.',
-          'برای شروع، روی آیکون گرد پروفایل در گوشه صفحه بزنید و وارد بخش «تنظیمات» شوید.'
-        ),
+      title: (name) => {
+        const menuOpen = typeof document !== 'undefined' && Boolean(document.querySelector('[data-avatar-dropdown].is-open'));
+        return menuOpen
+          ? pick('Select Settings', 'گزینه «تنظیمات» را انتخاب کنید')
+          : pick(`Welcome, ${name}! Open Profile`, `خوش آمدی، ${name}! پروفایل را باز کنید`);
+      },
+      body: () => {
+        const menuOpen = typeof document !== 'undefined' && Boolean(document.querySelector('[data-avatar-dropdown].is-open'));
+        return menuOpen
+          ? pick(
+              'Great! Now click the highlighted “Settings” option inside the menu.',
+              'عالی! حالا روی گزینه هایلایت‌شده «تنظیمات» در منوی بازشده کلیک کنید.'
+            )
+          : pick(
+              'Tap your round profile icon in the corner to open your account menu.',
+              'برای شروع، روی آیکون گرد پروفایل در گوشه صفحه بزنید تا منوی حساب باز شود.'
+            );
+      },
     },
     {
       id: 'settings_steam',
@@ -1198,7 +1212,9 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
     if (target.closest('#tour-root')) return;
 
     // Auto-advance when the user clicks the highlighted real control!
-    if (currentStepId === 'settings_byok_tab' && target.closest('[data-settings-tab="byok"]')) {
+    if (currentStepId === 'avatar_settings' && target.closest('[data-avatar-dropdown] a[href="/settings"]')) {
+      setTimeout(() => goToStep('settings_steam'), 180);
+    } else if (currentStepId === 'settings_byok_tab' && target.closest('[data-settings-tab="byok"]')) {
       setTimeout(() => goToStep('settings_byok_card'), 120);
     } else if (currentStepId === 'go_upload_tab' && target.closest('[data-nav-key="upload"]')) {
       setTimeout(() => goToStep('upload_box'), 220);
@@ -1307,7 +1323,24 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
     onEvent: (type, detail = {}) => {
       if (destroyed) return;
       if (type === 'avatar-toggled' && currentStepId === 'avatar_settings') {
-        setTimeout(() => scheduleSync({ scrollIntoView: false }), 60);
+        renderPopover();
+        scheduleSync({ scrollIntoView: false });
+        setTimeout(() => {
+          if (!destroyed && currentStepId === 'avatar_settings') {
+            renderPopover();
+            scheduleSync({ scrollIntoView: false });
+          }
+        }, 70);
+        setTimeout(() => {
+          if (!destroyed && currentStepId === 'avatar_settings') {
+            scheduleSync({ scrollIntoView: false });
+          }
+        }, 180);
+        setTimeout(() => {
+          if (!destroyed && currentStepId === 'avatar_settings') {
+            scheduleSync({ scrollIntoView: false });
+          }
+        }, 320);
       } else if (type === 'steam-busy') {
         setWaiting({
           kind: 'steam',

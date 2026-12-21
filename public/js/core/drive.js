@@ -624,8 +624,8 @@ export async function connectPersonalDrive(switchAccount = false) {
       saveHint: true,
     });
 
-    const resolvedRootId = await ensureCs2DataRootFolder({ forceVerify: true, createIfMissing: false }).catch(() => '');
-    await loadMatchesIndex({ forceReload: true, createIfMissing: false }).catch(() => {});
+    const resolvedRootId = await ensureCs2DataRootFolder({ forceVerify: true, createIfMissing: true }).catch(() => '');
+    await loadMatchesIndex({ forceReload: true, createIfMissing: true }).catch(() => {});
     if (session.authType === 'firebase' && typeof window.CS2Firebase?.updateUserProfile === 'function') {
       const profilePatch = { driveFolderLinked: true };
       if (resolvedRootId) profilePatch.driveRootFolderId = resolvedRootId;
@@ -1155,26 +1155,13 @@ export async function ensureCs2DataRootFolder(optsOrForce = false) {
       }
     }
 
-    // Never silently create a duplicate folder or overwrite Firestore driveRootFolderId when a saved folder exists but isn't visible under drive.file.
-    if (savedIdDenied && !allowReplaceSaved) {
-      driveState.rootFolderId = '';
-      driveState.savedRootFolderId = savedId;
-      driveState.needsFolderLink = true;
-      driveState.rootFolderMissing = true;
-      driveState.errorCode = 'DRIVE_FOLDER_ACCESS_LOST';
-      driveState.error =
-        getLocale() === 'fa'
-          ? 'پوشهٔ قبلی «CS2 Data» با این اتصال قابل مشاهده نیست (محدودیت drive.file). برای جلوگیری از ساخت پوشهٔ تکراری، پوشهٔ قبلی را از درایو انتخاب و متصل کنید.'
-          : 'Your previously linked "CS2 Data" folder is not accessible to this OAuth session (drive.file scope). Pick your existing folder to reconnect it without creating a duplicate.';
-      notifyDriveListeners();
-      return '';
-    }
-
+    // If no accessible CS2 Data folder exists (first-time user or previous ID removed/inaccessible),
+    // automatically create a fresh CS2 Data folder when createIfMissing is enabled.
     if (!createIfMissing) {
       driveState.rootFolderId = '';
-      driveState.savedRootFolderId = savedId || '';
+      driveState.savedRootFolderId = '';
       driveState.needsFolderLink = false;
-      driveState.rootFolderMissing = true;
+      driveState.rootFolderMissing = false;
       notifyDriveListeners();
       return '';
     }
@@ -1221,6 +1208,52 @@ export async function createNewDriveRootFolder({ allowReplaceSaved = true } = {}
   }
   await loadMatchesIndex({ forceReload: true, createIfMissing: true });
   return folderId;
+}
+
+export async function deletePersonalDriveCs2DataFolder() {
+  const token = getDriveAccessToken();
+  if (!token) {
+    return { ok: false, skipped: true, deletedFolders: 0 };
+  }
+  const folderIds = new Set();
+  if (driveState.rootFolderId) folderIds.add(String(driveState.rootFolderId));
+  if (driveState.savedRootFolderId) folderIds.add(String(driveState.savedRootFolderId));
+  try {
+    const savedId = await getSavedDriveRootFolderId();
+    if (savedId) folderIds.add(String(savedId));
+  } catch {}
+
+  try {
+    const q = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+    const list = await driveFetch(
+      `/files?q=${encodeURIComponent(q)}&spaces=drive&pageSize=50&fields=files(id,name)`
+    );
+    for (const f of list?.files || []) {
+      if (f?.id) folderIds.add(String(f.id));
+    }
+  } catch {}
+
+  let deletedFolders = 0;
+  for (const id of folderIds) {
+    try {
+      await driveFetch(`/files/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      deletedFolders += 1;
+    } catch {
+      try {
+        await driveFetch(`/files/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trashed: true }),
+        });
+        deletedFolders += 1;
+      } catch {}
+    }
+  }
+
+  resetDriveCache();
+  clearDriveSession({ clearPlayer: true, clearUser: true });
+  notifyDriveListeners();
+  return { ok: true, skipped: false, deletedFolders };
 }
 
 function loadGooglePickerApi() {
@@ -1634,7 +1667,7 @@ function normalizeMatchesIndex(raw) {
   };
 }
 
-export async function loadMatchesIndex({ forceReload = false, createIfMissing = false } = {}) {
+export async function loadMatchesIndex({ forceReload = false, createIfMissing = true } = {}) {
   requireActivePlayerSession();
   if (!forceReload && driveState.indexData && driveState.rootFolderId && (!createIfMissing || driveState.indexFileId)) {
     return {

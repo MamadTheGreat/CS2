@@ -8,6 +8,7 @@ import {
   reauthenticateWithPopup,
   reauthenticateWithRedirect,
   getRedirectResult,
+  deleteUser,
   signOut as firebaseSignOut,
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
 
@@ -1016,6 +1017,48 @@ export async function deleteByokVault() {
   return true;
 }
 
+export async function deleteCurrentUserAccountData() {
+  const user = state.auth?.currentUser;
+  if (!user || !user.uid || !state.db) {
+    return { ok: false, authDeleted: false, reason: 'not_signed_in' };
+  }
+  const uid = user.uid;
+
+  // Delete owner-scoped subcollections cleanly (bounded batches)
+  const deleteSubcol = async (subName) => {
+    try {
+      const colRef = collection(state.db, 'users', uid, subName);
+      const q = query(colRef, where('ownerUid', '==', uid), limit(500));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        await deleteDoc(doc(state.db, 'users', uid, subName, d.id)).catch(() => {});
+      }
+    } catch {}
+  };
+
+  await deleteSubcol('goals');
+  await deleteSubcol('matches');
+  await deleteDoc(doc(state.db, 'users', uid, 'vault', 'gemini')).catch(() => {});
+  await deleteDoc(doc(state.db, 'users', uid)).catch(() => {});
+
+  state.profile = null;
+  state.byokVault = null;
+  state.membership = null;
+  state.quota = null;
+
+  let authDeleted = false;
+  let code = '';
+  try {
+    await deleteUser(user);
+    authDeleted = true;
+  } catch (err) {
+    code = String(err?.code || '');
+    await firebaseSignOut(state.auth).catch(() => {});
+  }
+  notifyListeners();
+  return { ok: true, authDeleted, code };
+}
+
 export async function ensureUserProfile(user = state.auth?.currentUser, overrides = {}) {
   if (!state.db || !user || !user.uid) return null;
   if (!user.emailVerified) return null;
@@ -1470,6 +1513,7 @@ const api = {
   loadUserSystemState,
   saveByokVault,
   deleteByokVault,
+  deleteCurrentUserAccountData,
   loadActiveUserGoal,
   saveUserGoal,
   updateUserGoalEvaluation,

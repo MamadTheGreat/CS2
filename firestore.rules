@@ -353,7 +353,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isValidUserUid(uid) && isAdmin();
+      allow delete: if isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
 
       // Client read-only protected system sub-documents
       match /system/membership {

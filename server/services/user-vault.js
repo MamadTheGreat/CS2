@@ -423,6 +423,28 @@ export async function removeUserVaultByokKey(qUid) {
   });
 }
 
+export async function deleteUserVaultRecord(qUid) {
+  const safeUid = String(qUid || '').trim().slice(0, 128);
+  if (!safeUid || safeUid === 'anon') {
+    return { deleted: false, storage: 'none' };
+  }
+  return enqueueVaultWrite(async () => {
+    const { doc } = await loadVaultDoc({ forceRefresh: true });
+    const slotKey = deriveVaultSlotKey(safeUid);
+    const updatedEntries = { ...(doc.entries || {}) };
+    const existed = Object.prototype.hasOwnProperty.call(updatedEntries, slotKey);
+    if (existed) {
+      delete updatedEntries[slotKey];
+    }
+    const { storage } = await saveVaultDoc({
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      entries: updatedEntries,
+    });
+    return { deleted: existed, storage };
+  });
+}
+
 export async function hydrateUserVaultIntoSession(qUid, { forceRefresh = false } = {}) {
   const safeUid = String(qUid || '').trim().slice(0, 128);
   if (!safeUid || safeUid === 'anon') {

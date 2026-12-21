@@ -5,7 +5,7 @@
  *       Lobby Link (Optional subtle CS2L- invite code linking / unlinking).
  * Zero secrets, BYOK keys, or OAuth tokens are ever stored in localStorage or sessionStorage.
  */
-import { get, rpc } from '../core/api.js';
+import { get, post, rpc } from '../core/api.js';
 import {
   changePassword,
   ensureByokRestoredFromVault,
@@ -26,16 +26,16 @@ import {
 } from '../core/auth.js';
 import {
   connectPersonalDrive,
-  createNewDriveRootFolder,
+  deletePersonalDriveCs2DataFolder,
   disconnectPersonalDrive,
   getDriveState,
-  linkExistingDriveFolderWithPicker,
   loadMatchesIndex,
   loadServerSummaryStatus,
   migrateLegacyDriveData,
   requestLegacyDriveAccessToken,
   setPersonalSummarySharing,
   subscribeDriveState,
+  syncPersonalDriveHint,
 } from '../core/drive.js';
 import { getState, setByokState, setQuota, setSteamProfile, setUserVault, subscribe } from '../core/state.js';
 import {
@@ -520,6 +520,29 @@ function renderProfileTabHtml(ctx) {
         <button type="button" class="filter-btn${locale === 'en' ? ' is-active' : ''}" data-st-locale="en" aria-pressed="${locale === 'en' ? 'true' : 'false'}">English (LTR)</button>
         <button type="button" class="filter-btn${locale === 'fa' ? ' is-active' : ''}" data-st-locale="fa" aria-pressed="${locale === 'fa' ? 'true' : 'false'}">فارسی (RTL)</button>
       </div>
+    </section>
+
+    <section class="settings-card settings-card--danger" id="settings-delete-account-card">
+      <div class="settings-card__head">
+        <div>
+          <h2 class="settings-card__title">${esc(pickLabel('Delete Account', 'حذف حساب کاربری'))}</h2>
+          <p class="settings-card__desc">${esc(
+            pickLabel(
+              'Permanently deletes your account and all data saved in Admin Google Drive and your personal Google Drive (CS2 Data). This action is irreversible — once deleted, your account and match data cannot be recovered.',
+              'با حذف حساب کاربری، کلیه اطلاعات ثبت‌شده از شما روی گوگل درایو ادمین و پوشهٔ شخصی CS2 Data در گوگل درایو خودتان به‌صورت دائمی پاک می‌شود و هیچ اطلاعاتی باقی نمی‌ماند. امکان بازیابی حساب و داده‌های قبلی وجود ندارد.'
+            )
+          )}</p>
+        </div>
+      </div>
+      <div class="settings-row">
+        <button type="button" class="btn btn--danger btn--sm" data-st-action="delete-account" ${ctx.busy?.deleteAccount ? 'disabled' : ''}>
+          ${esc(
+            ctx.busy?.deleteAccount
+              ? pickLabel('Deleting account...', 'در حال حذف حساب و اطلاعات...')
+              : pickLabel('Delete Account Permanently', 'حذف دائمی حساب کاربری')
+          )}
+        </button>
+      </div>
     </section>`;
 }
 
@@ -583,47 +606,17 @@ function renderDriveTabHtml(ctx) {
       </section>`
     : '';
 
-  const needsLink = Boolean(drive?.needsFolderLink);
-  const folderMissing = Boolean(drive?.rootFolderMissing || (!drive?.rootFolderId && connected));
-  const folderBannerHtml =
-    connected && (needsLink || folderMissing)
-      ? `<div class="settings-alert${needsLink ? ' settings-alert--danger' : ''}" role="status">
-          <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
-            <span>${esc(
-              needsLink
-                ? pickLabel(
-                    'Your previously linked CS2 Data folder is not visible to this OAuth session (drive.file scope). Pick your existing folder below so we do not create a duplicate.',
-                    'پوشهٔ قبلی «CS2 Data» با این نشست قابل مشاهده نیست (محدودیت drive.file). برای جلوگیری از ساخت پوشهٔ تکراری، پوشهٔ قبلی را از درایو انتخاب و متصل کنید.'
-                  )
-                : pickLabel(
-                    'Google Drive is connected, but no CS2 Data folder is linked yet. Pick your existing folder or create a new one.',
-                    'گوگل درایو متصل است اما هنوز پوشهٔ CS2 Data به این حساب متصل نشده. اگر از قبل پوشه دارید انتخابش کنید یا پوشهٔ جدید بسازید.'
-                  )
-            )}</span>
-            <div class="settings-row">
-              <button type="button" class="btn btn--primary btn--sm" data-st-action="drive-pick-folder" ${busy.drive ? 'disabled' : ''}>
-                ${esc(pickLabel('Link Existing CS2 Data Folder', 'اتصال به پوشهٔ قبلی (Picker)'))}
-              </button>
-              <button type="button" class="btn btn--outline btn--sm" data-st-action="drive-create-folder" ${busy.drive ? 'disabled' : ''}>
-                ${esc(pickLabel('Create New CS2 Data Folder', 'ساخت پوشهٔ جدید CS2 Data'))}
-              </button>
-            </div>
-          </div>
-        </div>`
-      : '';
-
   return `
     <section class="settings-card">
       <div class="settings-card__head">
         <div>
           <h2 class="settings-card__title">${esc(pickLabel('Google Drive — CS2 Data Folder', 'گوگل درایو — پوشهٔ CS2 Data'))}</h2>
-          <p class="settings-card__desc">${esc(pickLabel('Your matches index and parsed demos stay exclusively inside your own Google Drive under CS2 Data using the restricted drive.file scope. OAuth access tokens remain strictly in browser RAM and are never persisted to localStorage.', 'فهرست مسابقات و دموهای تحلیل‌شده تنها در پوشهٔ CS2 Data گوگل درایو شخصی شما با مجوز محدود drive.file ذخیره می‌شوند. توکن OAuth صرفاً در حافظهٔ موقت (RAM) نگه داشته می‌شود و هرگز در localStorage ذخیره نمی‌شود.'))}</p>
+          <p class="settings-card__desc">${esc(pickLabel('Your CS2 Data folder is created automatically for new accounts and loaded automatically for returning users. OAuth access tokens remain strictly in browser RAM and are never persisted to localStorage.', 'پوشهٔ CS2 Data برای کاربران جدید به‌صورت خودکار ساخته می‌شود و برای کاربران قبلی به‌صورت خودکار بارگذاری می‌گردد. توکن OAuth صرفاً در حافظهٔ موقت (RAM) نگه داشته می‌شود و هرگز در localStorage ذخیره نمی‌شود.'))}</p>
         </div>
         ${statusBadge}
       </div>
 
       ${errorBanner}
-      ${folderBannerHtml}
 
       <div class="settings-stat-grid">
         <div class="settings-stat">
@@ -655,8 +648,7 @@ function renderDriveTabHtml(ctx) {
         </button>
         ${
           connected
-            ? `<button type="button" class="btn btn--outline btn--sm" data-st-action="drive-pick-folder" ${busy.drive ? 'disabled' : ''}>${esc(pickLabel('Pick Existing Folder', 'انتخاب پوشهٔ قبلی'))}</button>
-               <button type="button" class="btn btn--outline btn--sm" data-st-action="drive-sync" ${busy.drive ? 'disabled' : ''}>${esc(pickLabel('Sync Index', 'همگام‌سازی فهرست'))}</button>
+            ? `<button type="button" class="btn btn--outline btn--sm" data-st-action="drive-sync" ${busy.drive ? 'disabled' : ''}>${esc(pickLabel('Sync Index', 'همگام‌سازی فهرست'))}</button>
                <button type="button" class="btn btn--danger btn--sm" data-st-action="drive-disconnect" ${busy.drive ? 'disabled' : ''}>${esc(pickLabel('Disconnect', 'قطع اتصال'))}</button>`
             : ''
         }
@@ -916,6 +908,7 @@ export async function mount(container, { router } = {}) {
     migrate: false,
     byok: '',
     lobby: false,
+    deleteAccount: false,
   };
 
   let profileDraft = buildProfileDraft(
@@ -1545,68 +1538,67 @@ export async function mount(container, { router } = {}) {
         busy.drive = false;
         render();
       }
-    } else if (action === 'drive-pick-folder') {
-      busy.drive = true;
+    } else if (action === 'delete-account') {
+      const ok = await showConfirmModal({
+        title: pickLabel('Permanently delete your account?', 'حذف دائمی حساب کاربری؟'),
+        message: pickLabel(
+          'All data stored in Admin Google Drive (encrypted vault, Steam ID, personal AI key) and your personal Google Drive (CS2 Data folder) will be permanently erased. Your account and previous data CANNOT be recovered.',
+          'کلیه اطلاعات ثبت‌شده از شما در گوگل درایو ادمین (استیم آیدی، کلید هوش مصنوعی و تنظیمات رمزنگاری‌شده) و همچنین پوشهٔ شخصی CS2 Data در گوگل درایو خودتان به‌صورت دائمی پاک می‌شود. پس از حذف، امکان بازیابی حساب و داده‌ها وجود ندارد.'
+        ),
+        confirmText: pickLabel('Yes, Delete Everything', 'بله، همه‌چیز پاک شود'),
+        cancelText: pickLabel('Cancel', 'انصراف'),
+        danger: true,
+      });
+      if (!ok) return;
+      busy.deleteAccount = true;
       render();
       try {
-        const res = await linkExistingDriveFolderWithPicker();
-        if (res && !res.cancelled && res.ok) {
-          toast(
-            pickLabel(
-              `Linked folder (${res.matchesCount || 0} matches loaded).`,
-              `پوشه متصل شد (${fmtDigits(res.matchesCount || 0)} مسابقه بارگذاری شد).`
-            ),
-            'ok'
-          );
+        // 1) Silently refresh Drive token if possible, then permanently delete CS2 Data folder from user's personal Google Drive
+        await syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
+        const driveDel = await deletePersonalDriveCs2DataFolder().catch(() => ({ ok: false, skipped: true }));
+        // 2) Permanently delete encrypted user vault, BYOK key, and quota on Admin Drive / server
+        await post('/api/player/delete-account', {});
+        // 3) Permanently delete Firestore user docs & Firebase Auth account
+        if (typeof window !== 'undefined' && typeof window.CS2Firebase?.deleteCurrentUserAccountData === 'function') {
+          await window.CS2Firebase.deleteCurrentUserAccountData().catch(() => {});
         }
+        // 4) Clear local per-UID tour / onboarding flags
+        try {
+          const s = getState().session;
+          const uid = String(s?.user?.uid || s?.player?.id || '').trim();
+          if (uid && typeof localStorage !== 'undefined') {
+            localStorage.removeItem(`cs2_tour_dismissed_v1:${uid}`);
+            localStorage.removeItem(`cs2_onboarded_${uid}`);
+          }
+          if (uid && typeof sessionStorage !== 'undefined') {
+            sessionStorage.removeItem(`cs2_tour_remind_later_v1:${uid}`);
+          }
+        } catch {}
+        await logout();
+        const msg = driveDel?.skipped
+          ? pickLabel(
+              'Account and server/Admin Drive data deleted. (Personal Drive was not connected; remove CS2 Data manually if needed.)',
+              'حساب کاربری و اطلاعات سرور و درایو ادمین پاک شدند. (گوگل درایو شخصی متصل نبود؛ در صورت وجود پوشه CS2 Data می‌توانید دستی حذفش کنید.)'
+            )
+          : pickLabel(
+              'Account and all data in Admin Drive and personal Google Drive were permanently deleted.',
+              'حساب کاربری و تمامی اطلاعات در گوگل درایو ادمین و گوگل درایو شخصی شما به‌طور کامل حذف شدند.'
+            );
+        toast(msg, 'ok');
+        const targetHome = getLocale() === 'fa' ? '/fa' : '/';
+        if (typeof window !== 'undefined') window.location.assign(targetHome);
       } catch (err) {
-        toast(err?.message || pickLabel('Could not link existing Drive folder.', 'اتصال به پوشهٔ قبلی ناموفق بود.'), 'danger');
+        toast(err?.message || pickLabel('Account deletion failed.', 'حذف حساب کاربری ناموفق بود.'), 'danger');
       } finally {
-        busy.drive = false;
-        render();
-      }
-    } else if (action === 'drive-create-folder') {
-      const ds = getDriveState();
-      if (ds?.needsFolderLink) {
-        const ok = await showConfirmModal({
-          title: pickLabel('Create a new CS2 Data folder?', 'ساخت پوشهٔ جدید CS2 Data؟'),
-          message: pickLabel(
-            'You already had a previous CS2 Data folder. Creating a new folder will leave old matches in the previous folder until you link or migrate it.',
-            'قبلاً یک پوشهٔ CS2 Data به حساب شما متصل بوده است. ساخت پوشهٔ جدید باعث می‌شود بازی‌های قبلی در پوشهٔ قدیمی بمانند.'
-          ),
-          confirmText: pickLabel('Create New Folder', 'ساخت پوشهٔ جدید'),
-          cancelText: pickLabel('Cancel', 'انصراف'),
-          danger: false,
-        });
-        if (!ok) return;
-      }
-      busy.drive = true;
-      render();
-      try {
-        await createNewDriveRootFolder({ allowReplaceSaved: true });
-        toast(pickLabel('CS2 Data folder created and linked.', 'پوشهٔ CS2 Data ساخته و متصل شد.'), 'ok');
-      } catch (err) {
-        toast(err?.message || pickLabel('Could not create folder.', 'ساخت پوشه ناموفق بود.'), 'danger');
-      } finally {
-        busy.drive = false;
+        busy.deleteAccount = false;
         render();
       }
     } else if (action === 'drive-sync') {
       busy.drive = true;
       render();
       try {
-        const res = await loadMatchesIndex({ forceReload: true, createIfMissing: false });
-        if (res?.status === 'needs_folder_link' || res?.status === 'no_folder') {
-          toast(
-            pickLabel(
-              'No accessible CS2 Data folder yet. Pick your existing folder or create a new one.',
-              'هنوز پوشهٔ قابل دسترسی یافت نشد. پوشهٔ قبلی را انتخاب کنید یا پوشهٔ جدید بسازید.'
-            ),
-            'info'
-          );
-        } else {
-          toast(pickLabel('Matches index synced.', 'فهرست مسابقات همگام‌سازی شد.'), 'ok');
-        }
+        await loadMatchesIndex({ forceReload: true, createIfMissing: true });
+        toast(pickLabel('Matches index synced.', 'فهرست مسابقات همگام‌سازی شد.'), 'ok');
       } catch (err) {
         toast(err?.message || pickLabel('Sync failed.', 'همگام‌سازی ناموفق بود.'), 'danger');
       } finally {

@@ -5,9 +5,10 @@
 import { resolveRequestLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
 import { checkPublicRouteRateLimit } from '../middleware/rate-limit.js';
-import { resolveUserQuotaKey, getUserQuotaSnapshot } from '../services/quota.js';
-import { getUserByokMeta } from '../services/byok.js';
+import { resolveUserQuotaKey, getUserQuotaSnapshot, deleteUserQuotaRecord } from '../services/quota.js';
+import { getUserByokMeta, removeUserByokSecret } from '../services/byok.js';
 import {
+  deleteUserVaultRecord,
   hydrateUserVaultIntoSession,
   updateUserVaultRecord,
 } from '../services/user-vault.js';
@@ -66,6 +67,37 @@ export function registerVaultRoutes(app, { requirePlayerAuth }) {
       const byok = getUserByokMeta(qUid);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
       res.json({ ok: true, vault: out.vault, byok, quota });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/player/delete-account', async (req, res, next) => {
+    try {
+      const auth = await requirePlayerAuth(req);
+      const qUid = resolveUserQuotaKey(auth);
+      if (!qUid || qUid === 'anon') {
+        throw createError('Authentication required.', 401);
+      }
+      checkPublicRouteRateLimit(req, {
+        bucket: 'user_account_delete',
+        maxCount: 5,
+        windowMs: 60_000,
+        userKey: qUid,
+      });
+      // Strictly erase only the authenticated caller's own server & Admin Drive records.
+      const vaultOut = await deleteUserVaultRecord(qUid);
+      const byokRemoved = removeUserByokSecret(qUid);
+      const quotaRemoved = deleteUserQuotaRecord(qUid);
+      res.json({
+        ok: true,
+        deleted: {
+          adminVault: Boolean(vaultOut?.deleted),
+          adminVaultStorage: vaultOut?.storage || 'none',
+          byok: Boolean(byokRemoved),
+          quota: Boolean(quotaRemoved),
+        },
+      });
     } catch (err) {
       next(err);
     }
