@@ -1,7 +1,10 @@
-/* MatchMind CS2 Interactive First-Run Spotlight Tour (v1.0)
- * 8-stage guided walkthrough with 4-pane blurred backdrop spotlight cutout so the
- * highlighted element stays 100% crisp and interactive on both desktop and mobile.
- * Supports Remind Later (sessionStorage) and Don't Show Again (per-UID localStorage).
+/* MatchMind CS2 Interactive First-Run Spotlight Tour (v2.0)
+ * Guided interactive walkthrough with:
+ * - Direct start at welcome + opening Settings via the profile avatar (no nav-intro slides)
+ * - 4-pane blurred backdrop keeping target elements (and multi-element unions like .match-tabs + .match-panel) sharp & clickable
+ * - Smart popover placement strictly inside the largest surrounding blurred region
+ * - Non-blocking waiting mode during Steam ID checks, Gemini BYOK verification, demo upload/processing, and player selection
+ * - Auto-advance on real interactive clicks/completions without redundant "Next" buttons
  */
 import { isAuthenticated, mustChangePassword } from '../core/auth.js';
 import { getState, setChatState, subscribe } from '../core/state.js';
@@ -80,6 +83,7 @@ export function getTourGreetingName() {
   const snap = getState();
   const steamName = String(
     snap.steamProfile?.profile?.personaname ||
+      snap.steamProfile?.profile?.personaName ||
       snap.steamProfile?.profile?.displayName ||
       snap.steamProfile?.profile?.name ||
       ''
@@ -127,6 +131,28 @@ function queryVisibleTarget(selectorSpec) {
   return null;
 }
 
+function resolveTargetUnion(step) {
+  if (!step || !step.targetUnion) return null;
+  const spec = typeof step.targetUnion === 'function' ? step.targetUnion() : step.targetUnion;
+  return Array.isArray(spec) && spec.length ? spec : null;
+}
+
+function resolveTargetElements(step) {
+  if (!step || typeof document === 'undefined') return [];
+  const unionSpecs = resolveTargetUnion(step);
+  if (unionSpecs) {
+    const els = [];
+    for (const spec of unionSpecs) {
+      const found = queryVisibleTarget(spec);
+      if (found && !els.includes(found)) els.push(found);
+    }
+    if (els.length) return els;
+  }
+  const selector = resolveStepSelector(step);
+  const el = queryVisibleTarget(selector);
+  return el ? [el] : [];
+}
+
 function getLatestMatchId() {
   const matches = getState().matches;
   if (!Array.isArray(matches) || !matches.length) return '';
@@ -153,8 +179,8 @@ function pick(en, fa) {
 }
 
 /**
- * Ordered multi-stage tour definition.
- * Long explanations are intentionally broken into bite-sized sequential cards.
+ * Ordered interactive tour definition (starts directly at welcome + Settings avatar).
+ * Interactive steps auto-advance when the user performs the action — no redundant "Next" button.
  */
 function buildTourSteps() {
   const getMatchDetailRoute = () => {
@@ -163,123 +189,45 @@ function buildTourSteps() {
   };
 
   return [
-    // --- STAGE 1: Navigation Bar Overview (split per tab) ---
-    {
-      id: 'nav_overview',
-      stage: 1,
-      route: '/dashboard',
-      targetDesktop: '#app-header .shell-nav',
-      targetMobile: '#mob-bottom-nav',
-      stageLabel: () => pick('Step 1 · Navigation', 'مرحله ۱ · منوی اصلی'),
-      title: (name) => pick(`Welcome, ${name}!`, `خوش آمدی، ${name}!`),
-      body: () =>
-        pick(
-          'This navigation bar connects all parts of the workspace. Let’s take a quick tour of each tab in a few seconds.',
-          'از این نوار ابزار به تمام بخش‌های برنامه دسترسی دارید. در چند قدم کوتاه با هر تب آشنا می‌شویم.'
-        ),
-    },
-    {
-      id: 'nav_dashboard',
-      stage: 1,
-      route: '/dashboard',
-      targetDesktop: '#app-header .shell-nav-link[data-nav-key="dashboard"]',
-      targetMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="dashboard"]',
-      stageLabel: () => pick('Step 1 · Navigation', 'مرحله ۱ · منوی اصلی'),
-      title: () => pick('Dashboard', 'داشبورد (نمای کلی)'),
-      body: () =>
-        pick(
-          'Your quick status overview: recent results, key stats, and your goal for the next match.',
-          'خلاصه سریع وضعیت شما، نتایج اخیر، آمارهای کلیدی و هدف بازی بعدی اینجاست.'
-        ),
-    },
-    {
-      id: 'nav_matches',
-      stage: 1,
-      route: '/dashboard',
-      targetDesktop: '#app-header .shell-nav-link[data-nav-key="matches"]',
-      targetMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="matches"]',
-      stageLabel: () => pick('Step 1 · Navigation', 'مرحله ۱ · منوی اصلی'),
-      title: () => pick('Matches', 'بازی‌ها'),
-      body: () =>
-        pick(
-          'All your uploaded matches, 2D radar, CT/T splits, economy, weapons, and match recaps live here.',
-          'تاریخچه تمام بازی‌های ثبت‌شده و جزئیات کامل هر بازی (رادار ۲بعدی، CT/T، اکونومی و سلاح‌ها) اینجاست.'
-        ),
-    },
-    {
-      id: 'nav_maps',
-      stage: 1,
-      route: '/dashboard',
-      targetDesktop: '#app-header .shell-nav-link[data-nav-key="maps"]',
-      targetMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="maps"]',
-      stageLabel: () => pick('Step 1 · Navigation', 'مرحله ۱ · منوی اصلی'),
-      title: () => pick('Maps', 'مپ‌ها'),
-      body: () =>
-        pick(
-          'Your combined stats on each map plus smart Pick & Ban suggestions for Premier and FACEIT.',
-          'آمار تجمیعی شما روی هر مپ و پیشنهاد پیک و بن مپ‌ها در این تب نمایش داده می‌شود.'
-        ),
-    },
-    {
-      id: 'nav_coach',
-      stage: 1,
-      route: '/dashboard',
-      targetDesktop: '#app-header .shell-nav-link[data-nav-key="coach"]',
-      targetMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="coach"]',
-      stageLabel: () => pick('Step 1 · Navigation', 'مرحله ۱ · منوی اصلی'),
-      title: () => pick('AI Coach', 'مربی هوشمند'),
-      body: () =>
-        pick(
-          'Compare your stats with your rank tier and get deep analysis and practice drills.',
-          'مقایسه آمار شما با سطح رنکتان، بررسی نقاط ضعف و دریافت تحلیل مربی هوشمند CS2 اینجاست.'
-        ),
-    },
-    {
-      id: 'nav_upload',
-      stage: 1,
-      route: '/dashboard',
-      targetDesktop: '#app-header .shell-nav-link[data-nav-key="upload"]',
-      targetMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="upload"]',
-      stageLabel: () => pick('Step 1 · Navigation', 'مرحله ۱ · منوی اصلی'),
-      title: () => pick('Upload Demo', 'آپلود دمو'),
-      body: () =>
-        pick(
-          'Upload your .dem / .dem.bz2 replay or paste a Steam demo link to extract full match telemetry.',
-          'فایل دمو یا لینک دانلود استیم را اینجا وارد کنید تا اطلاعات کامل بازی استخراج و ذخیره شود.'
-        ),
-    },
-
-    // --- STAGE 2: Avatar -> Settings -> Steam ID ---
+    // --- STAGE 1: Welcome + Avatar -> Settings -> Steam ID ---
     {
       id: 'avatar_settings',
-      stage: 2,
+      stage: 1,
       route: null,
-      target: () => {
+      actionMode: 'interactive',
+      targetUnion: () => {
         if (typeof document !== 'undefined' && document.querySelector('[data-avatar-dropdown].is-open')) {
-          return '[data-avatar-dropdown].is-open';
+          return ['[data-avatar-toggle]', '[data-avatar-dropdown].is-open'];
+        }
+        return ['[data-avatar-toggle]'];
+      },
+      pulseHint: () => {
+        if (typeof document !== 'undefined' && document.querySelector('[data-avatar-dropdown].is-open')) {
+          return '[data-avatar-dropdown].is-open a[href="/settings"]';
         }
         return '[data-avatar-toggle]';
       },
-      stageLabel: () => pick('Step 2 · Profile & Steam', 'مرحله ۲ · پروفایل و استیم'),
-      title: (name) => pick(`Open Settings, ${name}`, `${name}، وارد تنظیمات شوید`),
+      stageLabel: () => pick('Step 1 · Profile & Steam', 'مرحله ۱ · پروفایل و استیم'),
+      title: (name) => pick(`Welcome, ${name}! Open Settings`, `خوش آمدی، ${name}! تنظیمات را باز کنید`),
       body: () =>
         pick(
-          'Click your round profile icon in the corner to open Settings, or press Next to jump straight there.',
-          'روی آیکون گرد پروفایل در گوشه صفحه بزنید و «تنظیمات» را باز کنید (یا دکمه «بعدی» را بزنید).'
+          'Tap your round profile icon in the corner and open Settings to link your Steam ID and AI preferences.',
+          'برای شروع، روی آیکون گرد پروفایل در گوشه صفحه بزنید و وارد بخش «تنظیمات» شوید.'
         ),
-      onTargetClick: 'advance-if-settings',
     },
     {
       id: 'settings_steam',
-      stage: 2,
+      stage: 1,
       route: '/settings?tab=profile',
       ensureSettingsTab: 'profile',
+      actionMode: 'skippable',
+      skipLabel: () => (hasSavedSteamId() ? pick('Continue', 'ادامه') : pick('Skip for now', 'رد کردن فعلاً')),
       target: '#settings-steam-card',
-      stageLabel: () => pick('Step 2 · Profile & Steam', 'مرحله ۲ · پروفایل و استیم'),
+      stageLabel: () => pick('Step 1 · Profile & Steam', 'مرحله ۱ · پروفایل و استیم'),
       title: () => pick('Connect Your Steam ID', 'وارد کردن استیم آیدی'),
       body: () =>
         pick(
-          'Entering your Steam ID only reads your public Steam info — no extra Steam login or password is required.',
+          'Entering your Steam ID only reads your public CS2 profile — no extra Steam login or password is required.',
           'با وارد کردن استیم آیدی فقط اطلاعات عمومی (پابلیک) استیم شما دریافت می‌شود و هیچ لاگین اضافه‌ای انجام نمی‌شود.'
         ),
       hint: () => {
@@ -287,75 +235,81 @@ function buildTourSteps() {
           return {
             tone: 'is-ok',
             text: pick(
-              'Great! Your Steam ID is already saved. Press Next to continue.',
-              'عالی! استیم آیدی شما ثبت شده است. برای ادامه «بعدی» را بزنید.'
+              'Steam ID is already saved! Tap Continue to proceed.',
+              'استیم آیدی شما ذخیره شده است. برای ادامه روی «ادامه» بزنید.'
             ),
           };
         }
         return {
           tone: 'is-info',
           text: pick(
-            'Use the Steam buttons inside this box to open your profile, copy the URL, and paste it above.',
-            'با دکمه‌های استیم داخل همین کادر، لینک پروفایل خود را کپی کنید و در کادر بالا وارد کنید.'
+            'Use the Steam buttons inside this card, paste your profile link, and save. Or skip for now.',
+            'با دکمه‌های استیم داخل کادر لینک پروفایل خود را کپی و ذخیره کنید؛ پس از ذخیره خودکار به مرحله بعد می‌رویم.'
           ),
         };
       },
     },
 
-    // --- STAGE 3: Settings -> Quota & BYOK tab -> Key vs Daily Limit ---
+    // --- STAGE 2: Quota & BYOK Tab -> Gemini Key -> Quota Feedback ---
     {
       id: 'settings_byok_tab',
-      stage: 3,
+      stage: 2,
       route: '/settings?tab=profile',
       ensureSettingsTab: 'profile',
+      actionMode: 'interactive',
       target: '[data-settings-tab="byok"]',
-      stageLabel: () => pick('Step 3 · AI Quota & Key', 'مرحله ۳ · سهمیه و کلید AI'),
+      pulseHint: '[data-settings-tab="byok"]',
+      stageLabel: () => pick('Step 2 · AI Quota & Key', 'مرحله ۲ · سهمیه و کلید AI'),
       title: () => pick('Open Quota & BYOK Tab', 'باز کردن تب سهمیه'),
       body: () =>
         pick(
-          'Click the “Quota & BYOK” tab (or press Next) to manage your AI usage and optional free Gemini key.',
-          'روی تب «سهمیه و BYOK» کلیک کنید (یا «بعدی» را بزنید) تا وضعیت سهمیه و کلید شخصی هوش مصنوعی را ببینید.'
+          'Click the highlighted “Quota & BYOK” tab to see your daily AI usage and optional free Gemini key.',
+          'روی تب «سهمیه و BYOK» کلیک کنید تا وضعیت سهمیه و بخش کلید شخصی جمینی باز شود.'
         ),
     },
     {
       id: 'settings_byok_card',
-      stage: 3,
+      stage: 2,
       route: '/settings?tab=byok',
       ensureSettingsTab: 'byok',
+      actionMode: 'skippable',
+      skipLabel: () => (hasPersonalAiKey() ? pick('Continue', 'ادامه') : pick('Skip for now', 'رد کردن فعلاً')),
       target: '#settings-byok-card',
-      stageLabel: () => pick('Step 3 · AI Quota & Key', 'مرحله ۳ · سهمیه و کلید AI'),
-      title: () => pick('Personal AI Key (Free & Unlimited)', 'کلید شخصی هوش مصنوعی'),
+      stageLabel: () => pick('Step 2 · AI Quota & Key', 'مرحله ۲ · سهمیه و کلید AI'),
+      title: () => pick('Personal Gemini Key (Free & Unlimited)', 'کلید شخصی هوش مصنوعی'),
       body: () =>
         pick(
-          'Follow the quick guide inside this box to get a free Gemini API key and use the AI Coach without daily limits.',
-          'با انجام مراحل راهنمای داخل همین کادر، می‌توانید کلید رایگان جمینی بگیرید و بدون محدودیت روزانه از هوش مصنوعی استفاده کنید.'
+          'Follow the quick guide inside this box to add a free Gemini API key and unlock unlimited AI coaching.',
+          'با انجام مراحل داخل این کادر می‌توانید کلید رایگان جمینی خود را ثبت کنید تا بدون محدودیت روزانه از مربی هوشمند استفاده کنید.'
         ),
       hint: () => {
         if (hasPersonalAiKey()) {
           return {
             tone: 'is-ok',
             text: pick(
-              'Personal key active! Your daily AI limit is removed.',
-              'کلید شخصی شما فعال است و محدودیت روزانه هوش مصنوعی برداشته شده.'
+              'Personal key is active! Daily AI limit is removed.',
+              'کلید شخصی شما فعال است و محدودیت روزانه برداشته شده است.'
             ),
           };
         }
         return {
           tone: 'is-info',
           text: pick(
-            'You can add it right now or skip it by pressing Next.',
-            'می‌توانید همین الان کلید را وارد کنید یا با زدن «بعدی» این مرحله را رد کنید.'
+            'Saving a key automatically advances the tour. You can also skip and add it later.',
+            'پس از بررسی و ذخیره کلید به‌صورت خودکار به مرحله بعد می‌رویم، یا می‌توانید فعلاً رد کنید.'
           ),
         };
       },
     },
     {
       id: 'settings_quota_feedback',
-      stage: 3,
+      stage: 2,
       route: '/settings?tab=byok',
       ensureSettingsTab: 'byok',
+      actionMode: 'continue',
+      continueLabel: () => pick('Continue', 'ادامه'),
       target: () => (hasPersonalAiKey() ? '#settings-byok-card' : '#settings-quota-card, .quota-card'),
-      stageLabel: () => pick('Step 3 · AI Quota & Key', 'مرحله ۳ · سهمیه و کلید AI'),
+      stageLabel: () => pick('Step 2 · AI Quota & Key', 'مرحله ۲ · سهمیه و کلید AI'),
       title: () =>
         hasPersonalAiKey()
           ? pick('Unlimited AI Unlocked!', 'محدودیت روزانه برداشته شد!')
@@ -363,281 +317,325 @@ function buildTourSteps() {
       body: () =>
         hasPersonalAiKey()
           ? pick(
-              'Your personal Gemini key is connected. You can now use AI chat and match analysis with no daily cap.',
-              'کلید شخصی جمینی شما با موفقیت ثبت شد. از این پس می‌توانید به‌صورت نامحدود از چت و تحلیل هوش مصنوعی استفاده کنید.'
+              'Your personal Gemini key is active. You can use AI chat and match analysis with no daily limit.',
+              'کلید شخصی جمینی شما فعال است. از این پس می‌توانید بدون محدودیت روزانه از چت و تحلیل هوش مصنوعی استفاده کنید.'
             )
           : pick(
-              'Without a personal key, your account uses the standard daily limit for AI chats and analyses (resets daily at UTC). You can add a key anytime later.',
-              'در صورت وارد نکردن کلید شخصی، استفاده از چت و تحلیل هوش مصنوعی محدودیت روزانه دارد و هر روز ریست می‌شود. هر زمان خواستید می‌توانید کلید را اضافه کنید.'
+              'Without a personal key, your account uses the standard daily limit (resets daily at UTC). You can add a key anytime.',
+              'بدون کلید شخصی، مصرف روزانه چت و تحلیل محدودیت استاندارد دارد و هر روز ریست می‌شود. هر زمان خواستید کلید را اضافه کنید.'
             ),
       hint: () =>
         hasPersonalAiKey()
           ? {
               tone: 'is-ok',
-              text: pick('Note: Server-side demo parsing limit still applies.', 'توجه: محدودیت روزانه پردازش دمو روی سرور همچنان پابرجاست.'),
+              text: pick('Server-side demo parsing limit still applies.', 'توجه: محدودیت روزانه پردازش دمو روی سرور همچنان پابرجاست.'),
             }
           : {
               tone: 'is-warn',
-              text: pick('You can track remaining messages and analyses right here.', 'میزان مصرف و باقیمانده روزانه همیشه از همین بخش قابل مشاهده است.'),
+              text: pick('Remaining daily messages and analyses are always shown here.', 'میزان مصرف و باقیمانده روزانه همیشه از همین بخش قابل مشاهده است.'),
             },
     },
 
-    // --- STAGE 4: Upload Demo Tab -> Dropzone -> Steam Shortcut Buttons ---
+    // --- STAGE 3: Upload First Demo ---
     {
       id: 'go_upload_tab',
-      stage: 4,
+      stage: 3,
       route: null,
+      actionMode: 'interactive',
       targetDesktop: '#app-header .shell-nav-link[data-nav-key="upload"]',
       targetMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="upload"]',
-      stageLabel: () => pick('Step 4 · First Demo', 'مرحله ۴ · اولین دمو'),
+      pulseHintDesktop: '#app-header .shell-nav-link[data-nav-key="upload"]',
+      pulseHintMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="upload"]',
+      stageLabel: () => pick('Step 3 · First Demo', 'مرحله ۳ · اولین دمو'),
       title: () => pick('Open Upload Demo Tab', 'رفتن به تب آپلود دمو'),
       body: () =>
         pick(
-          'Click the Upload tab (or press Next) to import your first CS2 match replay.',
-          'روی تب «آپلود» بزنید (یا «بعدی» را کلیک کنید) تا اولین فایل دمو خود را اضافه کنید.'
+          'Click the highlighted Upload tab to import your first CS2 match replay.',
+          'روی تب «آپلود» کلیک کنید تا اولین فایل دمو خود را اضافه کنید.'
         ),
     },
     {
       id: 'upload_box',
-      stage: 4,
+      stage: 3,
       route: '/upload',
-      target: '#upload-dropzone, .upload-page',
-      stageLabel: () => pick('Step 4 · First Demo', 'مرحله ۴ · اولین دمو'),
-      title: () => pick('Upload File or Paste Link', 'آپلود فایل یا لینک دمو'),
+      actionMode: 'skippable',
+      skipLabel: () => pick('Skip upload for now', 'رد کردن آپلود فعلاً'),
+      targetUnion: ['#upload-dropzone', '#upload-steam-shortcuts'],
+      stageLabel: () => pick('Step 3 · First Demo', 'مرحله ۳ · اولین دمو'),
+      title: () => pick('Upload File or Paste Steam Link', 'آپلود فایل یا لینک دمو'),
       body: () =>
         pick(
-          'Drop a .dem / .dem.bz2 file here or paste the Steam replay download URL. Your stats will be extracted and saved automatically.',
-          'فایل دمو (.dem یا .dem.bz2) را اینجا آپلود کنید یا لینک دانلود استیم را در کادر وارد کنید تا بازی پردازش و ذخیره شود.'
-        ),
-    },
-    {
-      id: 'upload_steam_btns',
-      stage: 4,
-      route: '/upload',
-      target: '#upload-steam-shortcuts, #upload-dropzone',
-      stageLabel: () => pick('Step 4 · First Demo', 'مرحله ۴ · اولین دمو'),
-      title: () => pick('Quick Steam Shortcuts', 'دکمه‌های دسترسی سریع استیم'),
-      body: () =>
-        pick(
-          'Use these buttons to jump straight to your Premier match list in Steam (Desktop or Mobile/Web), download the replay, or copy its link.',
-          'با این دکمه‌ها می‌توانید مستقیم به صفحه بازی‌های Premier خود در استیم (دسکتاپ یا موبایل/وب) بروید و فایل دمو را دانلود یا لینک آن را کپی کنید.'
+          'Drop a .dem / .dem.bz2 file, paste a Steam replay URL, or use the quick Steam buttons to open your Premier match list.',
+          'فایل دمو (.dem یا .dem.bz2) را آپلود کنید، لینک دانلود استیم را وارد کنید یا با دکمه‌های سریع به لیست بازی‌های Premier در استیم بروید.'
         ),
       hint: () => ({
         tone: 'is-info',
-        text: pick(
-          'Once a demo finishes processing, the tour continues automatically. Or press Next to explore the next sections now.',
-          'به‌محض پایان پردازش اولین دمو، آموزش خودکار به مرحله بعد می‌رود؛ یا می‌توانید همین الان «بعدی» را بزنید.'
-        ),
+        text: hasSavedSteamId()
+          ? pick(
+              'Once processing completes, the tour pauses cleanly and continues to Match History automatically.',
+              'در زمان آپلود و پردازش، آموزش منتظر می‌ماند و پس از اتمام خودکار به تاریخچه بازی‌ها می‌رود.'
+            )
+          : pick(
+              'Since Steam ID is not saved yet, you will pick your player name after parsing finishes.',
+              'چون استیم آیدی ثبت نشده، بعد از پردازش دمو لیست بازیکنان نمایش داده می‌شود تا نام خودتان را انتخاب کنید.'
+            ),
       }),
     },
 
-    // --- STAGE 5: Match History -> Click Match -> Match Detail Tabs ---
+    // --- STAGE 4: Match History -> Click Match -> 6 Match Detail Tabs (Unblurred Tab + Panel!) ---
     {
       id: 'matches_history',
-      stage: 5,
+      stage: 4,
       route: '/matches',
+      actionMode: () => (getLatestMatchId() ? 'interactive' : 'skippable'),
+      skipLabel: () => pick('Skip to Maps', 'ادامه به مپ‌ها'),
       target: '#matches-history-box, .matches-table-card, .matches-mobile-list, .matches-page',
-      stageLabel: () => pick('Step 5 · Match History', 'مرحله ۵ · تاریخچه بازی‌ها'),
+      stageLabel: () => pick('Step 4 · Match History', 'مرحله ۴ · تاریخچه بازی‌ها'),
       title: () => pick('Your Match History', 'تاریخچه بازی‌های شما'),
       body: () =>
         pick(
-          'From now on, every match you upload appears here. Click a match to open its full breakdown.',
-          'از این به بعد هر بازی‌ای که وارد کنید اینجا نمایش داده می‌شود. برای دیدن جزئیات کامل روی یک بازی کلیک کنید.'
+          'Every match you upload appears here. Click a match row to open its full breakdown.',
+          'از این به بعد تمام بازی‌های ثبت‌شده اینجا نمایش داده می‌شوند. برای دیدن جزئیات کامل روی یک بازی کلیک کنید.'
         ),
       hint: () =>
         getLatestMatchId()
           ? {
               tone: 'is-ok',
               text: pick(
-                'Press Next (or click a match row) to inspect the Match Detail tabs.',
-                'روی بازی آپلودشده بزنید (یا «بعدی» را کلیک کنید) تا تب‌های جزئیات بازی را ببینید.'
+                'Click your match row to inspect all 6 detail tabs.',
+                'روی بازی موجود کلیک کنید تا خودکار وارد بررسی ۶ تب جزئیات شویم.'
               ),
             }
           : {
               tone: 'is-info',
               text: pick(
-                'Once you upload your first match, you will see all 6 detail tabs inside it. Press Next to continue.',
-                'پس از آپلود اولین بازی، ۶ تب تحلیل داخل صفحه جزئیات فعال می‌شود. فعلاً می‌توانید با «بعدی» ادامه دهید.'
+                'No match uploaded yet. Once you upload a replay, all 6 detail tabs unlock inside it.',
+                'هنوز بازی‌ای ثبت نشده است. پس از آپلود اولین دمو، ۶ تب تحلیل داخل صفحه جزئیات فعال می‌شود.'
               ),
             },
     },
     {
       id: 'match_detail_overview',
-      stage: 5,
+      stage: 4,
       route: getMatchDetailRoute,
       ensureDetailTab: 'overview',
       skipIfNoMatch: true,
-      target: '.match-tabs',
-      stageLabel: () => pick('Step 5 · Match Details', 'مرحله ۵ · جزئیات بازی'),
+      actionMode: 'interactive',
+      targetUnion: ['.match-tabs', '.match-panel'],
+      pulseHint: '.match-tabs [data-detail-tab="sides"]',
+      stageLabel: () => pick('Step 4 · Match Details', 'مرحله ۴ · جزئیات بازی'),
       title: () => pick('Overview Tab', 'تب نمای کلی'),
       body: () =>
         pick(
-          'Shows the final score, your K/D/A, ADR, HS%, impact score, and the full scoreboard.',
-          'خلاصه نتیجه بازی، آمار K/D/A، ADR، هدشات و جدول کامل امتیاز بازیکنان در این تب قرار دارد.'
+          'Final score, K/D/A, ADR, HS%, impact rating, and full scoreboard are displayed right below.',
+          'خلاصه نتیجه، آمار K/D/A، ADR، هدشات و جدول کامل امتیاز بازیکنان اینجا نمایش داده می‌شود.'
         ),
+      hint: () => ({
+        tone: 'is-info',
+        text: pick('Click the highlighted “CT / T” tab to continue.', 'برای ادامه روی تب «CT / T» کلیک کنید.'),
+      }),
     },
     {
       id: 'match_detail_sides',
-      stage: 5,
+      stage: 4,
       route: getMatchDetailRoute,
       ensureDetailTab: 'sides',
       skipIfNoMatch: true,
-      target: '.match-tabs [data-detail-tab="sides"], .match-tabs',
-      stageLabel: () => pick('Step 5 · Match Details', 'مرحله ۵ · جزئیات بازی'),
+      actionMode: 'interactive',
+      targetUnion: ['.match-tabs', '.match-panel'],
+      pulseHint: '.match-tabs [data-detail-tab="radar"]',
+      stageLabel: () => pick('Step 4 · Match Details', 'مرحله ۴ · جزئیات بازی'),
       title: () => pick('CT / T Side Splits', 'تب CT / T'),
       body: () =>
         pick(
-          'Separates your performance on defense (CT) and attack (T) so you can spot your stronger side.',
-          'عملکرد شما در ساید دفاع (CT) و حمله (T) به‌صورت جداگانه نمایش داده می‌شود.'
+          'Compares your performance on defense (CT) and attack (T) so you can spot your stronger side.',
+          'عملکرد شما در ساید دفاع (CT) و حمله (T) به‌صورت جداگانه مقایسه می‌شود.'
         ),
+      hint: () => ({
+        tone: 'is-info',
+        text: pick('Click the highlighted “2D Radar” tab to continue.', 'برای ادامه روی تب «رادار ۲بعدی» کلیک کنید.'),
+      }),
     },
     {
       id: 'match_detail_radar',
-      stage: 5,
+      stage: 4,
       route: getMatchDetailRoute,
       ensureDetailTab: 'radar',
       skipIfNoMatch: true,
-      target: '.match-tabs [data-detail-tab="radar"], .match-tabs',
-      stageLabel: () => pick('Step 5 · Match Details', 'مرحله ۵ · جزئیات بازی'),
+      actionMode: 'interactive',
+      targetUnion: ['.match-tabs', '.match-panel'],
+      pulseHint: '.match-tabs [data-detail-tab="economy"]',
+      stageLabel: () => pick('Step 4 · Match Details', 'مرحله ۴ · جزئیات بازی'),
       title: () => pick('2D Tactical Radar', 'تب رادار ۲بعدی'),
       body: () =>
         pick(
-          'Inspect kills, deaths, bomb plants, and callout zones right on the map. Tap any zone to ask the coach about it.',
-          'محل کیل‌ها، مرگ‌ها و کاشت بمب روی نقشه را ببینید و هر منطقه (Callout) را دقیق بررسی کنید.'
+          'Inspect kills, deaths, bomb plants, and every map callout zone directly on the 2D radar.',
+          'محل کیل‌ها، مرگ‌ها، کاشت بمب و تمام مناطق (Callout) نقشه را مستقیم روی رادار بررسی کنید.'
         ),
+      hint: () => ({
+        tone: 'is-info',
+        text: pick('Click the highlighted “Economy & Clutches” tab to continue.', 'برای ادامه روی تب «اکونومی و کلاچ» کلیک کنید.'),
+      }),
     },
     {
       id: 'match_detail_economy',
-      stage: 5,
+      stage: 4,
       route: getMatchDetailRoute,
       ensureDetailTab: 'economy',
       skipIfNoMatch: true,
-      target: '.match-tabs [data-detail-tab="economy"], .match-tabs',
-      stageLabel: () => pick('Step 5 · Match Details', 'مرحله ۵ · جزئیات بازی'),
+      actionMode: 'interactive',
+      targetUnion: ['.match-tabs', '.match-panel'],
+      pulseHint: '.match-tabs [data-detail-tab="weapons"]',
+      stageLabel: () => pick('Step 4 · Match Details', 'مرحله ۴ · جزئیات بازی'),
       title: () => pick('Economy & Clutches', 'تب اکونومی و کلاچ'),
       body: () =>
         pick(
-          'Breaks down pistol, eco, force, and full-buy rounds alongside your clutch win rate.',
-          'عملکرد شما در راندهای پیستول، اکو، فورس و فول‌بای و همچنین موقعیت‌های کلاچ اینجاست.'
+          'Breaks down pistol, eco, force, and full-buy rounds alongside your clutch win rates.',
+          'عملکرد شما در راندهای پیستول، اکو، فورس، فول‌بای و موقعیت‌های کلاچ در این بخش نمایش داده می‌شود.'
         ),
+      hint: () => ({
+        tone: 'is-info',
+        text: pick('Click the highlighted “Weapons” tab to continue.', 'برای ادامه روی تب «سلاح‌ها» کلیک کنید.'),
+      }),
     },
     {
       id: 'match_detail_weapons',
-      stage: 5,
+      stage: 4,
       route: getMatchDetailRoute,
       ensureDetailTab: 'weapons',
       skipIfNoMatch: true,
-      target: '.match-tabs [data-detail-tab="weapons"], .match-tabs',
-      stageLabel: () => pick('Step 5 · Match Details', 'مرحله ۵ · جزئیات بازی'),
-      title: () => pick('Weapons Breakdown', 'تب سلاح‌ها'),
+      actionMode: 'interactive',
+      targetUnion: ['.match-tabs', '.match-panel'],
+      pulseHint: '.match-tabs [data-detail-tab="recap"]',
+      stageLabel: () => pick('Step 4 · Match Details', 'مرحله ۴ · جزئیات بازی'),
+      title: () => pick('Weapons & Utility', 'تب سلاح‌ها و یوتیلیتی'),
       body: () =>
         pick(
-          'See kills, damage, and headshot accuracy for each weapon you used in this match.',
-          'آمار کیل، دمیج و درصد هدشات با تک‌تک سلاح‌هایی که در این بازی استفاده کردید را ببینید.'
+          'See kills, damage, headshot accuracy, and utility impact for every weapon you used.',
+          'آمار کیل، دمیج، درصد هدشات و یوتیلیتی برای تک‌تک سلاح‌های استفاده‌شده کاملاً واضح و خوانا در این بخش است.'
         ),
+      hint: () => ({
+        tone: 'is-info',
+        text: pick('Click the highlighted “Match Recap” tab to continue.', 'برای ادامه روی تب «خلاصه بازی» کلیک کنید.'),
+      }),
     },
     {
       id: 'match_detail_recap',
-      stage: 5,
+      stage: 4,
       route: getMatchDetailRoute,
       ensureDetailTab: 'recap',
       skipIfNoMatch: true,
-      target: '.match-tabs [data-detail-tab="recap"], .match-tabs',
-      stageLabel: () => pick('Step 5 · Match Details', 'مرحله ۵ · جزئیات بازی'),
+      actionMode: 'continue',
+      continueLabel: () => pick('Continue', 'ادامه'),
+      targetUnion: ['.match-tabs', '.match-panel'],
+      stageLabel: () => pick('Step 4 · Match Details', 'مرحله ۴ · جزئیات بازی'),
       title: () => pick('Match Recap', 'تب خلاصه بازی'),
       body: () =>
         pick(
-          'A concise recap with turning points and a one-click copy format for sharing on Discord.',
-          'مرور سریع لحظات کلیدی بازی همراه با متن آماده برای اشتراک‌گذاری در دیسکورد.'
+          'A concise recap with turning points and a one-click copy summary for Discord.',
+          'مرور سریع لحظات کلیدی بازی همراه با متن آماده برای اشتراک‌گذاری.'
         ),
     },
 
-    // --- STAGE 6: Maps Tab ---
+    // --- STAGE 5: Maps Tab ---
     {
       id: 'go_maps_tab',
-      stage: 6,
+      stage: 5,
       route: null,
+      actionMode: 'interactive',
       targetDesktop: '#app-header .shell-nav-link[data-nav-key="maps"]',
       targetMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="maps"]',
-      stageLabel: () => pick('Step 6 · Maps & Veto', 'مرحله ۶ · مپ‌ها و پیک/بن'),
+      pulseHintDesktop: '#app-header .shell-nav-link[data-nav-key="maps"]',
+      pulseHintMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="maps"]',
+      stageLabel: () => pick('Step 5 · Maps & Veto', 'مرحله ۵ · مپ‌ها و پیک/بن'),
       title: () => pick('Open Maps Tab', 'رفتن به تب مپ‌ها'),
       body: () =>
         pick(
-          'Click Maps (or press Next) to see your combined stats across every competitive map.',
-          'روی تب «مپ‌ها» بزنید (یا «بعدی» را کلیک کنید) تا آمار تجمیعی روی هر مپ را ببینید.'
+          'Click the highlighted Maps tab to see your combined stats across every competitive map.',
+          'روی تب «مپ‌ها» کلیک کنید تا آمار تجمیعی روی هر مپ را ببینید.'
         ),
     },
     {
       id: 'maps_overview',
-      stage: 6,
+      stage: 5,
       route: '/maps',
+      actionMode: 'continue',
+      continueLabel: () => pick('Continue', 'ادامه'),
       target: '.maps-veto-grid, .maps-page',
-      stageLabel: () => pick('Step 6 · Maps & Veto', 'مرحله ۶ · مپ‌ها و پیک/بن'),
+      stageLabel: () => pick('Step 5 · Maps & Veto', 'مرحله ۵ · مپ‌ها و پیک/بن'),
       title: () => pick('Map Stats & Pick/Ban Advice', 'آمار مپ‌ها و پیشنهاد پیک و بن'),
       body: () =>
         pick(
-          'This page aggregates your matches on each map and recommends your best First Pick and Priority Ban, plus a multi-match radar below.',
-          'آمار تجمیعی شما روی هر مپ و پیشنهاد پیک و بن مپ‌ها (به‌همراه رادار چندمسابقه‌ای) در این صفحه نمایش داده می‌شود.'
+          'Aggregates your matches on each map and recommends your best First Pick and Priority Ban, plus a multi-match radar below.',
+          'آمار تجمیعی شما روی هر مپ، پیشنهاد پیک و بن و رادار چندمسابقه‌ای در این تب قرار دارد.'
         ),
     },
 
-    // --- STAGE 7: AI Coach Tab ---
+    // --- STAGE 6: AI Coach Tab ---
     {
       id: 'go_coach_tab',
-      stage: 7,
+      stage: 6,
       route: null,
+      actionMode: 'interactive',
       targetDesktop: '#app-header .shell-nav-link[data-nav-key="coach"]',
       targetMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="coach"]',
-      stageLabel: () => pick('Step 7 · AI Coach', 'مرحله ۷ · مربی هوشمند'),
+      pulseHintDesktop: '#app-header .shell-nav-link[data-nav-key="coach"]',
+      pulseHintMobile: '#mob-bottom-nav .mob-nav-item[data-nav-key="coach"]',
+      stageLabel: () => pick('Step 6 · AI Coach', 'مرحله ۶ · مربی هوشمند'),
       title: () => pick('Open AI Coach Tab', 'رفتن به تب مربی هوشمند'),
       body: () =>
         pick(
-          'Click AI Coach (or press Next) to view your aggregated stats and coaching reports.',
-          'روی تب «مربی هوشمند» بزنید (یا «بعدی» را کلیک کنید) تا صفحه تحلیل بازیکن باز شود.'
+          'Click the highlighted AI Coach tab to open your rank comparison and coaching analysis.',
+          'روی تب «مربی هوشمند» کلیک کنید تا صفحه تحلیل بازیکن باز شود.'
         ),
     },
     {
       id: 'coach_overview',
-      stage: 7,
+      stage: 6,
       route: '/coach',
+      actionMode: 'continue',
+      continueLabel: () => pick('Continue', 'ادامه'),
       target: '.coach-metrics-grid, .coach-analysis-card, .coach-page',
-      stageLabel: () => pick('Step 7 · AI Coach', 'مرحله ۷ · مربی هوشمند'),
+      stageLabel: () => pick('Step 6 · AI Coach', 'مرحله ۶ · مربی هوشمند'),
       title: () => pick('Player Stats & AI Analysis', 'تحلیل و مربی هوشمند CS2'),
       body: () =>
         pick(
-          'Here you’ll find your aggregated player stats compared to your rank tier, plus deep CS2 AI Coach analysis and tailored drills.',
-          'آمارهای تجمیعی شما برای تحلیل مقایسه با سطح رنک و استفاده از مربی هوشمند CS2 در این تب قرار دارد.'
+          'Compares your aggregated stats with your rank tier and builds deep CS2 AI coaching feedback and practice drills.',
+          'آمارهای تجمیعی شما با سطح رنکتان مقایسه می‌شود و تحلیل و تمرین‌های اختصاصی مربی هوشمند CS2 اینجا ارائه می‌گردد.'
         ),
     },
 
-    // --- STAGE 8: Floating AI Chatbot Icon & Panel ---
+    // --- STAGE 7: Floating AI Chatbot ---
     {
       id: 'chat_fab',
-      stage: 8,
+      stage: 7,
       route: null,
       ensureChatOpen: false,
+      actionMode: 'interactive',
       target: '.chat-fab',
-      stageLabel: () => pick('Step 8 · Floating Chat', 'مرحله ۸ · چت‌بات همیشه در دسترس'),
+      pulseHint: '.chat-fab',
+      stageLabel: () => pick('Step 7 · Floating Chat', 'مرحله ۷ · چت‌بات همیشه در دسترس'),
       title: () => pick('Open the AI Chatbot', 'باز کردن چت‌بات هوشمند'),
       body: () =>
         pick(
-          'Tap this round chat button in the bottom corner to open your AI assistant (or press Next).',
-          'روی این آیکون گرد چت در گوشه پایین صفحه بزنید تا باز شود (یا دکمه «بعدی» را کلیک کنید).'
+          'Tap the highlighted round chat button in the bottom corner to open your AI assistant.',
+          'روی این آیکون گرد چت در گوشه پایین صفحه کلیک کنید تا چت‌بات باز شود.'
         ),
     },
     {
       id: 'chat_panel',
-      stage: 8,
+      stage: 7,
       route: null,
       ensureChatOpen: true,
+      actionMode: 'final',
       target: '[data-chat-panel]',
       isFinal: true,
-      stageLabel: () => pick('Step 8 · Floating Chat', 'مرحله ۸ · پایان آموزش'),
+      stageLabel: () => pick('Step 7 · Tour Complete', 'مرحله ۷ · پایان آموزش'),
       title: (name) => pick(`You’re all set, ${name}!`, `${name}، همه‌چیز آماده است!`),
       body: () =>
         pick(
-          'Ask anything about one, several, or all of your saved matches right here. This chatbot stays available on every page.',
-          'هر سوالی درباره یک، چند یا همه بازی‌های ثبت‌شده در برنامه دارید می‌توانید اینجا بپرسید. این چت‌بات در تمام صفحات در دسترس است.'
+          'Ask anything about one, several, or all of your saved matches right here. This assistant stays available on every page.',
+          'هر سوالی درباره یک، چند یا همه بازی‌های ثبت‌شده دارید می‌توانید اینجا بپرسید. این چت‌بات در تمام صفحات همیشه در دسترس است.'
         ),
     },
   ];
@@ -656,6 +654,19 @@ function resolveStepSelector(step) {
   return step.target || step.targetDesktop || step.targetMobile || '';
 }
 
+function resolvePulseHintSelector(step) {
+  if (!step) return '';
+  if (typeof step.pulseHint === 'function') return step.pulseHint() || '';
+  if (isMobileViewport() && step.pulseHintMobile) return step.pulseHintMobile;
+  if (!isMobileViewport() && step.pulseHintDesktop) return step.pulseHintDesktop;
+  return step.pulseHint || '';
+}
+
+function getStepActionMode(step) {
+  if (!step) return 'interactive';
+  return typeof step.actionMode === 'function' ? step.actionMode() : step.actionMode || 'interactive';
+}
+
 function ensureTourRoot() {
   if (typeof document === 'undefined') return null;
   let root = document.getElementById('tour-root');
@@ -668,57 +679,43 @@ function ensureTourRoot() {
   return root;
 }
 
-function positionPopover(popoverEl, targetRect) {
-  if (!popoverEl || typeof window === 'undefined') return;
+function computeUnionRect(elements) {
+  if (!Array.isArray(elements) || !elements.length) return null;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const margin = 12;
-
-  const popRect = popoverEl.getBoundingClientRect();
-  const pw = popRect.width || Math.min(390, vw - 24);
-  const ph = popRect.height || 220;
-
-  if (!targetRect) {
-    popoverEl.style.top = `${Math.max(margin, Math.round((vh - ph) / 2))}px`;
-    popoverEl.style.left = `${Math.max(margin, Math.round((vw - pw) / 2))}px`;
-    return;
+  let minTop = Infinity;
+  let minLeft = Infinity;
+  let maxBottom = -Infinity;
+  let maxRight = -Infinity;
+  for (const el of elements) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    minTop = Math.min(minTop, r.top);
+    minLeft = Math.min(minLeft, r.left);
+    maxBottom = Math.max(maxBottom, r.bottom);
+    maxRight = Math.max(maxRight, r.right);
   }
-
-  const spaceBelow = vh - targetRect.bottom - margin;
-  const spaceAbove = targetRect.top - margin;
-  const spaceRight = vw - targetRect.right - margin;
-  const spaceLeft = targetRect.left - margin;
-
-  let top = margin;
-  let left = Math.round(targetRect.left + targetRect.width / 2 - pw / 2);
-
-  if (spaceBelow >= ph + 14) {
-    top = targetRect.bottom + 14;
-  } else if (spaceAbove >= ph + 14) {
-    top = targetRect.top - ph - 14;
-  } else if (vw >= 760 && spaceLeft >= pw + 18) {
-    top = targetRect.top + targetRect.height / 2 - ph / 2;
-    left = targetRect.left - pw - 18;
-  } else if (vw >= 760 && spaceRight >= pw + 18) {
-    top = targetRect.top + targetRect.height / 2 - ph / 2;
-    left = targetRect.right + 18;
-  } else {
-    // Place nicely inside viewport with maximum separation from target center
-    top = targetRect.top + targetRect.height / 2 > vh / 2 ? margin + 10 : vh - ph - margin - 10;
-  }
-
-  top = Math.max(margin, Math.min(vh - ph - margin, Math.round(top)));
-  left = Math.max(margin, Math.min(vw - pw - margin, Math.round(left)));
-
-  popoverEl.style.top = `${top}px`;
-  popoverEl.style.left = `${left}px`;
+  if (!Number.isFinite(minTop)) return null;
+  const top = Math.max(0, Math.floor(minTop - CUTOUT_PAD));
+  const left = Math.max(0, Math.floor(minLeft - CUTOUT_PAD));
+  const right = Math.min(vw, Math.ceil(maxRight + CUTOUT_PAD));
+  const bottom = Math.min(vh, Math.ceil(maxBottom + CUTOUT_PAD));
+  return {
+    top,
+    left,
+    right,
+    bottom,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+  };
 }
 
-function applyCutoutGeometry(panes, ringEl, targetEl) {
+function applyCutoutGeometry(panes, ringEl, targetElements) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const rect = computeUnionRect(targetElements);
 
-  if (!targetEl) {
+  if (!rect) {
     panes.top.style.top = '0px';
     panes.top.style.left = '0px';
     panes.top.style.width = `${vw}px`;
@@ -730,33 +727,23 @@ function applyCutoutGeometry(panes, ringEl, targetEl) {
     return null;
   }
 
-  const raw = targetEl.getBoundingClientRect();
-  const top = Math.max(0, Math.floor(raw.top - CUTOUT_PAD));
-  const left = Math.max(0, Math.floor(raw.left - CUTOUT_PAD));
-  const right = Math.min(vw, Math.ceil(raw.right + CUTOUT_PAD));
-  const bottom = Math.min(vh, Math.ceil(raw.bottom + CUTOUT_PAD));
-  const width = Math.max(0, right - left);
-  const height = Math.max(0, bottom - top);
+  const { top, left, right, bottom, width, height } = rect;
 
-  // Top pane: full width above cutout
   panes.top.style.top = '0px';
   panes.top.style.left = '0px';
   panes.top.style.width = `${vw}px`;
   panes.top.style.height = `${top}px`;
 
-  // Bottom pane: full width below cutout
   panes.bottom.style.top = `${bottom}px`;
   panes.bottom.style.left = '0px';
   panes.bottom.style.width = `${vw}px`;
   panes.bottom.style.height = `${Math.max(0, vh - bottom)}px`;
 
-  // Left pane: cutout height, left of cutout
   panes.left.style.top = `${top}px`;
   panes.left.style.left = '0px';
   panes.left.style.width = `${left}px`;
   panes.left.style.height = `${height}px`;
 
-  // Right pane: cutout height, right of cutout
   panes.right.style.top = `${top}px`;
   panes.right.style.left = `${right}px`;
   panes.right.style.width = `${Math.max(0, vw - right)}px`;
@@ -768,7 +755,115 @@ function applyCutoutGeometry(panes, ringEl, targetEl) {
   ringEl.style.width = `${width}px`;
   ringEl.style.height = `${height}px`;
 
-  return { top, left, right, bottom, width, height };
+  return rect;
+}
+
+/**
+ * Places the popover strictly inside the largest surrounding blurred region
+ * so it never obscures the unblurred target content or interactive controls.
+ */
+function positionPopover(popoverEl, targetRect, { forceCompact = false } = {}) {
+  if (!popoverEl || typeof window === 'undefined') return;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const margin = 10;
+  const gap = 10;
+
+  popoverEl.classList.toggle('is-compact', Boolean(forceCompact));
+  let popRect = popoverEl.getBoundingClientRect();
+  let pw = popRect.width || Math.min(380, vw - 24);
+  let ph = popRect.height || 180;
+
+  if (!targetRect) {
+    popoverEl.style.top = `${Math.max(margin, Math.round((vh - ph) / 2))}px`;
+    popoverEl.style.left = `${Math.max(margin, Math.round((vw - pw) / 2))}px`;
+    return;
+  }
+
+  // Evaluate the 4 blurred rectangles around the cutout
+  const regions = [
+    {
+      side: 'bottom',
+      x: margin,
+      y: targetRect.bottom + gap,
+      w: vw - margin * 2,
+      h: vh - targetRect.bottom - margin - gap,
+    },
+    {
+      side: 'top',
+      x: margin,
+      y: margin,
+      w: vw - margin * 2,
+      h: targetRect.top - margin - gap,
+    },
+    {
+      side: 'left',
+      x: margin,
+      y: margin,
+      w: targetRect.left - margin - gap,
+      h: vh - margin * 2,
+    },
+    {
+      side: 'right',
+      x: targetRect.right + gap,
+      y: margin,
+      w: vw - targetRect.right - margin - gap,
+      h: vh - margin * 2,
+    },
+  ].filter((r) => r.w > 40 && r.h > 40);
+
+  const canFit = (r) => r.w >= pw && r.h >= ph;
+  const area = (r) => r.w * r.h;
+
+  let chosen = regions.filter(canFit).sort((a, b) => area(b) - area(a))[0] || null;
+
+  // If normal size didn't fit cleanly in any blurred pane, try compact dock mode
+  if (!chosen && !forceCompact) {
+    popoverEl.classList.add('is-compact');
+    popRect = popoverEl.getBoundingClientRect();
+    pw = popRect.width || Math.min(540, vw - 20);
+    ph = popRect.height || 128;
+    chosen = regions.filter(canFit).sort((a, b) => area(b) - area(a))[0] || null;
+  }
+
+  if (chosen) {
+    let top = chosen.y;
+    let left = chosen.x;
+    if (chosen.side === 'bottom') {
+      top = chosen.y;
+      left = targetRect.left + targetRect.width / 2 - pw / 2;
+    } else if (chosen.side === 'top') {
+      top = chosen.y + chosen.h - ph;
+      left = targetRect.left + targetRect.width / 2 - pw / 2;
+    } else if (chosen.side === 'left') {
+      left = chosen.x + chosen.w - pw;
+      top = targetRect.top + targetRect.height / 2 - ph / 2;
+    } else if (chosen.side === 'right') {
+      left = chosen.x;
+      top = targetRect.top + targetRect.height / 2 - ph / 2;
+    }
+    top = Math.max(chosen.y, Math.min(chosen.y + chosen.h - ph, Math.round(top)));
+    left = Math.max(chosen.x, Math.min(chosen.x + chosen.w - pw, Math.round(left)));
+    popoverEl.style.top = `${top}px`;
+    popoverEl.style.left = `${left}px`;
+    return;
+  }
+
+  // Fallback for very tall unblurred panels (e.g., full mobile Match Detail panel):
+  // Dock compact bar strictly at the edge opposite the top of the panel so buttons/tabs stay clickable.
+  popoverEl.classList.add('is-compact');
+  popRect = popoverEl.getBoundingClientRect();
+  pw = popRect.width || Math.min(520, vw - 16);
+  ph = popRect.height || 124;
+
+  const preferBottom = targetRect.top <= 160;
+  const top = preferBottom
+    ? Math.max(margin, vh - ph - (isMobileViewport() ? 66 : margin))
+    : margin;
+  const left = Math.max(margin, Math.min(vw - pw - margin, Math.round((vw - pw) / 2)));
+
+  popoverEl.style.top = `${top}px`;
+  popoverEl.style.left = `${left}px`;
 }
 
 function bindGlobalTourEventBridge() {
@@ -806,7 +901,10 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
   let destroyed = false;
   let rafId = 0;
   let settleTimer = null;
+  let advanceTimer = null;
   let lastScrolledStepId = '';
+  let waitingState = null; // null | { kind: 'steam'|'byok'|'demo'|'player-pick', text: string }
+  let pulsedEl = null;
 
   const root = ensureTourRoot();
   if (!root) return false;
@@ -820,8 +918,14 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       <div class="tour-blur-pane" data-tour-pane="right"></div>
       <div class="tour-spotlight-ring" data-tour-ring></div>
       <section class="tour-popover" role="dialog" aria-modal="false" aria-live="polite" data-tour-popover></section>
+      <div class="tour-waiting-bar" data-tour-waiting hidden role="status" aria-live="polite">
+        <span class="tour-waiting-spinner" aria-hidden="true"></span>
+        <span class="tour-waiting-bar__text" data-tour-waiting-text></span>
+        <button type="button" class="tour-waiting-bar__btn" data-tour-action="remind"></button>
+      </div>
     </div>`;
 
+  const overlayEl = root.querySelector('[data-tour-overlay]');
   const panes = {
     top: root.querySelector('[data-tour-pane="top"]'),
     bottom: root.querySelector('[data-tour-pane="bottom"]'),
@@ -830,6 +934,47 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
   };
   const ringEl = root.querySelector('[data-tour-ring]');
   const popoverEl = root.querySelector('[data-tour-popover]');
+  const waitingBarEl = root.querySelector('[data-tour-waiting]');
+  const waitingTextEl = root.querySelector('[data-tour-waiting-text]');
+  const waitingBtnEl = waitingBarEl?.querySelector('[data-tour-action="remind"]');
+
+  const clearPulseHint = () => {
+    if (pulsedEl && pulsedEl.classList) {
+      pulsedEl.classList.remove('tour-next-hint-pulse');
+    }
+    pulsedEl = null;
+  };
+
+  const applyPulseHint = (step) => {
+    clearPulseHint();
+    if (waitingState) return;
+    const sel = resolvePulseHintSelector(step);
+    if (!sel) return;
+    const el = queryVisibleTarget(sel);
+    if (el && el.classList) {
+      el.classList.add('tour-next-hint-pulse');
+      pulsedEl = el;
+    }
+  };
+
+  const setWaiting = (nextState) => {
+    waitingState = nextState || null;
+    if (!overlayEl || !waitingBarEl) return;
+    if (waitingState) {
+      clearPulseHint();
+      overlayEl.classList.add('is-waiting');
+      waitingBarEl.hidden = false;
+      waitingBarEl.classList.toggle('is-player-pick', waitingState.kind === 'player-pick');
+      if (waitingTextEl) waitingTextEl.textContent = waitingState.text || '';
+      if (waitingBtnEl) waitingBtnEl.textContent = getLocale() === 'fa' ? 'بعداً' : 'Later';
+    } else {
+      overlayEl.classList.remove('is-waiting');
+      waitingBarEl.hidden = true;
+      waitingBarEl.classList.remove('is-player-pick');
+      renderPopover();
+      scheduleSync({ scrollIntoView: false });
+    }
+  };
 
   const getStepAndMeta = () => {
     const steps = getVisibleSteps(allSteps);
@@ -853,17 +998,22 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       ? `<p class="tour-popover__hint ${hint.tone === 'is-ok' ? 'is-ok' : hint.tone === 'is-warn' ? 'is-warn' : ''}">${esc(hint.text)}</p>`
       : '';
 
+    const mode = getStepActionMode(step);
     const prevLabel = isFa ? 'قبلی' : 'Back';
-    const nextLabel = step.isFinal
-      ? isFa
-        ? 'پایان آموزش'
-        : 'Finish Tour'
-      : isFa
-        ? 'بعدی'
-        : 'Next';
     const remindLabel = isFa ? 'بعداً یادآوری کن' : 'Remind Later';
     const neverLabel = isFa ? 'دیگر نشان نده' : "Don't Show Again";
     const stepCounter = `${fmtDigits(idx + 1)} / ${fmtDigits(total)}`;
+
+    let rightActionHtml = '';
+    if (mode === 'final') {
+      rightActionHtml = `<button type="button" class="btn btn--primary btn--sm" data-tour-action="next">${esc(isFa ? 'پایان آموزش' : 'Finish Tour')}</button>`;
+    } else if (mode === 'continue') {
+      const label = typeof step.continueLabel === 'function' ? step.continueLabel() : (isFa ? 'ادامه' : 'Continue');
+      rightActionHtml = `<button type="button" class="btn btn--primary btn--sm" data-tour-action="next">${esc(label)}</button>`;
+    } else if (mode === 'skippable') {
+      const label = typeof step.skipLabel === 'function' ? step.skipLabel() : (isFa ? 'رد کردن' : 'Skip');
+      rightActionHtml = `<button type="button" class="btn btn--ghost btn--sm tour-skip-btn" data-tour-action="next">${esc(label)}</button>`;
+    }
 
     popoverEl.setAttribute('aria-label', step.title(userName));
     popoverEl.innerHTML = `
@@ -880,7 +1030,7 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       <div class="tour-popover__actions">
         <div class="tour-popover__nav-row">
           <button type="button" class="btn btn--outline btn--sm" data-tour-action="prev"${idx <= 0 ? ' disabled' : ''}>${esc(prevLabel)}</button>
-          <button type="button" class="btn btn--primary btn--sm" data-tour-action="next">${esc(nextLabel)}</button>
+          ${rightActionHtml}
         </div>
         <div class="tour-popover__dismiss-row">
           <button type="button" class="tour-dismiss-btn" data-tour-action="remind">${esc(remindLabel)}</button>
@@ -890,29 +1040,50 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
   };
 
   const syncLayout = ({ scrollIntoView = false } = {}) => {
-    if (destroyed) return;
+    if (destroyed || waitingState) return;
     const { step } = getStepAndMeta();
     if (!step) return;
-    const selector = resolveStepSelector(step);
-    const targetEl = queryVisibleTarget(selector);
 
-    if (scrollIntoView && targetEl && lastScrolledStepId !== step.id) {
+    // Auto-enter non-blocking player picker waiting mode if the user is on /upload and the player grid is visible
+    if (step.id === 'upload_box' && document.querySelector('.upload-player-grid')) {
+      setWaiting({
+        kind: 'player-pick',
+        text: pick(
+          'Select your player name from the list to save this match.',
+          'لطفاً نام خود را از لیست بازیکنان انتخاب کرده و دکمه ذخیره را بزنید.'
+        ),
+      });
+      return;
+    }
+
+    const targets = resolveTargetElements(step);
+    const hasUnion = Boolean(resolveTargetUnion(step));
+    if (scrollIntoView && targets.length && lastScrolledStepId !== step.id) {
       lastScrolledStepId = step.id;
-      const rect = targetEl.getBoundingClientRect();
-      const inView = rect.top >= 56 && rect.bottom <= window.innerHeight - 64;
-      if (!inView && typeof targetEl.scrollIntoView === 'function') {
-        try {
-          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-        } catch {}
+      const rect = computeUnionRect(targets);
+      if (rect) {
+        const isTallPanel = hasUnion && rect.height > window.innerHeight * 0.65;
+        if (isTallPanel) {
+          targets[0].scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' });
+        } else {
+          const inView = rect.top >= 48 && rect.bottom <= window.innerHeight - 56;
+          if (!inView && typeof targets[0].scrollIntoView === 'function') {
+            try {
+              targets[0].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+            } catch {}
+          }
+        }
       }
     }
 
-    const cutoutRect = applyCutoutGeometry(panes, ringEl, targetEl);
-    positionPopover(popoverEl, cutoutRect);
+    const cutoutRect = applyCutoutGeometry(panes, ringEl, targets);
+    applyPulseHint(step);
+    const preferCompact = hasUnion && cutoutRect && cutoutRect.height > window.innerHeight * 0.55;
+    positionPopover(popoverEl, cutoutRect, { forceCompact: Boolean(preferCompact) });
   };
 
   const scheduleSync = ({ scrollIntoView = false } = {}) => {
-    if (destroyed) return;
+    if (destroyed || waitingState) return;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(() => {
       rafId = 0;
@@ -922,8 +1093,12 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
 
   const navigateAndPrepareStep = async (step) => {
     if (!step || destroyed) return;
+    if (advanceTimer) {
+      clearTimeout(advanceTimer);
+      advanceTimer = null;
+    }
+    setWaiting(null);
 
-    // Manage chat panel state cleanly for Step 8
     if (step.ensureChatOpen === true && !getState().chat?.open) {
       setChatState({ open: true });
     } else if (step.ensureChatOpen === false && getState().chat?.open) {
@@ -1010,13 +1185,19 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
     else if (action === 'never') handleNeverShow();
   };
 
+  const onWaitingClick = (ev) => {
+    if (ev.target?.closest?.('[data-tour-action="remind"]')) {
+      handleRemindLater();
+    }
+  };
+
   const onDocClick = (ev) => {
     if (destroyed) return;
     const target = ev.target;
     if (!target || !target.closest) return;
     if (target.closest('#tour-root')) return;
 
-    // Auto-advance when the user follows the highlighted interactive control!
+    // Auto-advance when the user clicks the highlighted real control!
     if (currentStepId === 'settings_byok_tab' && target.closest('[data-settings-tab="byok"]')) {
       setTimeout(() => goToStep('settings_byok_card'), 120);
     } else if (currentStepId === 'go_upload_tab' && target.closest('[data-nav-key="upload"]')) {
@@ -1031,6 +1212,22 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       setTimeout(() => {
         if (getLatestMatchId()) goToStep('match_detail_overview');
       }, 280);
+    } else if (currentStepId.startsWith('match_detail_')) {
+      const tabBtn = target.closest('[data-detail-tab]');
+      if (tabBtn) {
+        const nextTab = tabBtn.getAttribute('data-detail-tab');
+        const tabToStep = {
+          overview: 'match_detail_overview',
+          sides: 'match_detail_sides',
+          radar: 'match_detail_radar',
+          economy: 'match_detail_economy',
+          weapons: 'match_detail_weapons',
+          recap: 'match_detail_recap',
+        };
+        if (nextTab && tabToStep[nextTab] && tabToStep[nextTab] !== currentStepId) {
+          setTimeout(() => goToStep(tabToStep[nextTab]), 120);
+        }
+      }
     }
   };
 
@@ -1062,19 +1259,9 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
 
   const onKeyDown = (ev) => {
     if (destroyed) return;
-    const tag = String(document.activeElement?.tagName || '').toLowerCase();
-    const editing = tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable;
     if (ev.key === 'Escape') {
       ev.preventDefault();
       handleRemindLater();
-      return;
-    }
-    if (editing) return;
-    const isRtl = getLocale() === 'fa';
-    if (ev.key === 'ArrowRight') {
-      isRtl ? handlePrev() : handleNext();
-    } else if (ev.key === 'ArrowLeft') {
-      isRtl ? handleNext() : handlePrev();
     }
   };
 
@@ -1090,22 +1277,26 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
           return;
         }
       }
-      renderPopover();
-      scheduleSync({ scrollIntoView: false });
+      if (!waitingState) {
+        renderPopover();
+        scheduleSync({ scrollIntoView: false });
+      }
     },
     ['steamProfile', 'userVault', 'byok', 'quota', 'chat', 'matches', 'ui']
   );
 
-  // Observe main DOM mutations softly so spotlight tracks async renders (e.g. Drive index)
   const observer = typeof MutationObserver === 'function'
-    ? new MutationObserver(() => scheduleSync({ scrollIntoView: false }))
+    ? new MutationObserver(() => {
+        if (!waitingState) scheduleSync({ scrollIntoView: false });
+      })
     : null;
   if (observer) {
     const mainEl = document.getElementById('app-main');
-    if (mainEl) observer.observe(mainEl, { childList: true, subtree: false });
+    if (mainEl) observer.observe(mainEl, { childList: true, subtree: true });
   }
 
   popoverEl.addEventListener('click', onPopoverClick);
+  if (waitingBarEl) waitingBarEl.addEventListener('click', onWaitingClick);
   document.addEventListener('click', onDocClick, true);
   document.addEventListener('keydown', onKeyDown);
   window.addEventListener('cs2:routechange', onRouteChange);
@@ -1113,16 +1304,60 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
   window.addEventListener('scroll', onResizeOrScroll, true);
 
   activeCtrl = {
-    onEvent: (type) => {
+    onEvent: (type, detail = {}) => {
       if (destroyed) return;
       if (type === 'avatar-toggled' && currentStepId === 'avatar_settings') {
         setTimeout(() => scheduleSync({ scrollIntoView: false }), 60);
+      } else if (type === 'steam-busy') {
+        setWaiting({
+          kind: 'steam',
+          text: pick('Verifying your Steam ID...', 'در حال بررسی و دریافت اطلاعات استیم آیدی...'),
+        });
+      } else if (type === 'steam-done') {
+        setWaiting(null);
       } else if (type === 'steam-saved' && currentStepId === 'settings_steam') {
+        setWaiting(null);
         renderPopover();
         scheduleSync({ scrollIntoView: false });
+        if (advanceTimer) clearTimeout(advanceTimer);
+        advanceTimer = setTimeout(() => {
+          if (!destroyed && currentStepId === 'settings_steam') {
+            goToStep('settings_byok_tab');
+          }
+        }, 700);
+      } else if (type === 'byok-busy') {
+        setWaiting({
+          kind: 'byok',
+          text:
+            detail?.mode === 'test'
+              ? pick('Testing your Gemini API key...', 'در حال تست اتصال کلید جمینی...')
+              : pick('Verifying and saving your Gemini key...', 'در حال بررسی و ذخیره کلید جمینی...'),
+        });
+      } else if (type === 'byok-done') {
+        setWaiting(null);
       } else if (type === 'byok-saved' && (currentStepId === 'settings_byok_card' || currentStepId === 'settings_quota_feedback')) {
+        setWaiting(null);
         goToStep('settings_quota_feedback');
-      } else if (type === 'demo-completed' && (currentStepId === 'upload_box' || currentStepId === 'upload_steam_btns' || currentStepId === 'go_upload_tab')) {
+      } else if (type === 'demo-busy') {
+        setWaiting({
+          kind: 'demo',
+          text:
+            detail?.phase === 'saving'
+              ? pick('Saving match & building instant report...', 'در حال ذخیره بازی و ساخت گزارش اولیه...')
+              : pick('Uploading & processing demo... Please wait.', 'در حال آپلود و پردازش فایل دمو... لطفاً منتظر بمانید.'),
+        });
+      } else if (type === 'demo-awaiting-player') {
+        setWaiting({
+          kind: 'player-pick',
+          text: pick(
+            'Select your player name from the list to save this match.',
+            'لطفاً نام خود را از لیست بازیکنان انتخاب کرده و دکمه ذخیره را بزنید.'
+          ),
+        });
+      } else if (type === 'demo-error') {
+        setWaiting(null);
+      } else if (type === 'demo-completed' && (currentStepId === 'upload_box' || currentStepId === 'go_upload_tab')) {
+        setWaiting(null);
         goToStep('matches_history');
       }
     },
@@ -1130,11 +1365,14 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       if (destroyed) return;
       destroyed = true;
       window.__CS2TourActive = false;
+      clearPulseHint();
       if (rafId) cancelAnimationFrame(rafId);
       if (settleTimer) clearTimeout(settleTimer);
+      if (advanceTimer) clearTimeout(advanceTimer);
       unsubState();
       if (observer) observer.disconnect();
       popoverEl.removeEventListener('click', onPopoverClick);
+      if (waitingBarEl) waitingBarEl.removeEventListener('click', onWaitingClick);
       document.removeEventListener('click', onDocClick, true);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('cs2:routechange', onRouteChange);

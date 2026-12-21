@@ -545,7 +545,6 @@ export function renderDashboardHtml({
           <p class="dash-empty__desc">${esc(t('personal.dashGateSub', {}, isFa ? 'برای مشاهدهٔ آمار شخصی، هدف بازی بعدی و تحلیل دموهای CS2 با گوگل وارد شوید.' : 'Sign in with Google to track your CS2 matches, rank benchmarks, and personal coaching insights.'))}</p>
           <div class="dash-empty__actions">
             <button type="button" class="btn btn--primary btn--lg" data-dash-action="google-signin">${esc(isFa ? 'ورود با Google' : 'Sign in with Google')}</button>
-            <a class="btn btn--outline btn--lg" href="/sample">${esc(isFa ? 'مشاهدهٔ نمونهٔ زنده' : 'Explore Live Sample')}</a>
           </div>
         </section>
       </div>`;
@@ -638,7 +637,6 @@ export function renderDashboardHtml({
               ? t('personal.gateDriveReconnect', {}, 'Reconnect Drive')
               : t('personal.gateDriveConnect', {}, 'Connect Google Drive')
           )}</button>
-          <a class="btn btn--ghost btn--sm" href="/sample">${esc(isFa ? 'نمونهٔ زنده' : 'Live Sample')}</a>
         </div>
       </section>`
       : hasDriveToken && !matches.length && (drive?.needsFolderLink || drive?.rootFolderMissing)
@@ -678,7 +676,6 @@ export function renderDashboardHtml({
           <p class="dash-empty__desc">${esc(isFa ? 'اولین فایل .dem یا .dem.bz2 خود را آپلود کنید تا داشبورد، معیار هم‌رنک و تحلیل مپ‌ها فعال شوند.' : 'Upload your first .dem or .dem.bz2 replay to unlock KPIs, rank benchmarks, and map insights.')}</p>
           <div class="dash-empty__actions">
             <a class="btn btn--outline btn--lg" href="/upload" data-nav-link>${esc(isFa ? 'آپلود اولین فایل .dem' : 'Upload Your First .dem')}</a>
-            <a class="btn btn--ghost btn--lg" href="/sample">${esc(isFa ? 'بررسی نمونهٔ زنده' : 'Explore Live Sample')}</a>
           </div>
         </section>
         <div id="dash-goal-mount"></div>

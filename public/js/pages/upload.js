@@ -294,7 +294,6 @@ export function renderUploadHtml(vm = {}) {
           <p class="empty-state__desc">${esc(isFa ? 'فایل‌های دمو و گزارش‌های شما به‌صورت خصوصی در Google Drive خودتان ذخیره می‌شوند.' : 'Your parsed replays and instant reports are archived privately inside your Google Drive (CS2 Data).')}</p>
           <div class="cluster">
             <a class="btn btn--primary" href="/dashboard" data-nav-link>${esc(isFa ? 'بازگشت به داشبورد' : 'Go to Dashboard')}</a>
-            <a class="btn btn--outline" href="/sample">${esc(isFa ? 'نمونهٔ زنده' : 'Live Sample')}</a>
           </div>
         </section>
       </div>`;
@@ -792,6 +791,20 @@ function handleActiveFailure(err, stepId = 2) {
   activeVm.progressDetail = activeVm.errorMsg;
   toast(activeVm.errorMsg, 'danger');
   notifyPaint();
+  emitUploadTourEvent('demo-error', { message: activeVm.errorMsg });
+}
+
+function emitUploadTourEvent(type, detail = {}) {
+  if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+    window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type, ...detail } }));
+  }
+}
+
+function getEffectiveSteamId64() {
+  const fb = String(window.CS2Firebase?.getState?.()?.profile?.steamId64 || '').trim();
+  const vault = String(getUserVault?.()?.steamId64 || '').trim();
+  const sp = String(getState().steamProfile?.steamId64 || '').trim();
+  return fb || vault || sp || '';
 }
 
 async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
@@ -813,6 +826,7 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
   activeVm.needsDrive = false;
   activeVm.busy = true;
   activeVm.errorMsg = '';
+  emitUploadTourEvent('demo-busy', { phase: 'saving' });
 
   try {
     setActiveStep(3, 'active');
@@ -820,9 +834,8 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
     activeVm.progressDetail = t('demoWizard.stageSavingDrive', {}, 'Archiving to Google Drive / CS2 Data...');
     notifyPaint();
 
-    const profile = window.CS2Firebase?.getState?.()?.profile || {};
     const matchPayload = buildMatchPayloadFromPreview(activeVm.preview, selected, {
-      steamId64: profile.steamId64 || '',
+      steamId64: getEffectiveSteamId64(),
     });
 
     const archive = await uploadDemoJobFilesToPersonalDrive({
@@ -941,10 +954,10 @@ async function pollActiveExtractionStatus(jobId, expectedToken = activeVm.runTok
       activeVm.preview = st.preview || {};
       setActiveStep(1, 'done');
       setActiveStep(2, 'done');
-      const profile = window.CS2Firebase?.getState?.()?.profile || {};
       const playerName = activeVm.playerName || String(getState().session?.player?.name || 'Player');
+      const effectiveSid = getEffectiveSteamId64();
       const match = matchPreviewPlayer(activeVm.preview.players || [], {
-        steamId64: profile.steamId64 || '',
+        steamId64: effectiveSid,
         displayName: playerName,
       });
       activeVm.selectedPlayerIdx = match.index;
@@ -958,6 +971,7 @@ async function pollActiveExtractionStatus(jobId, expectedToken = activeVm.runTok
         activeVm.awaitingConfirm = true;
         setActiveStep(3, activeVm.needsDrive ? 'paused' : 'pending');
         notifyPaint();
+        emitUploadTourEvent('demo-awaiting-player', { needsDrive: activeVm.needsDrive, confidence: match.confidence });
       }
       return;
     }
@@ -1000,6 +1014,7 @@ async function startActiveDemoFileUpload(file) {
   activeVm.progressPct = 2;
   activeVm.progressDetail = getLocale() === 'fa' ? 'شروع آپلود تکه‌به‌تکه...' : 'Initializing chunked upload...';
   notifyPaint();
+  emitUploadTourEvent('demo-busy', { phase: 'upload' });
 
   try {
     const totalChunks = Math.max(1, Math.ceil(file.size / DEFAULT_CHUNK_BYTES));
@@ -1085,6 +1100,7 @@ async function startActiveRunFromUrl(rawUrl) {
   activeVm.progressPct = 2;
   activeVm.progressDetail = getLocale() === 'fa' ? 'در حال اتصال به سرور استیم...' : 'Connecting to Steam replay server...';
   notifyPaint();
+  emitUploadTourEvent('demo-busy', { phase: 'url' });
 
   try {
     const res = await post('/api/demo/from-url', { url: cleanUrl });
@@ -1126,6 +1142,7 @@ async function tryResumeStoredOrCachedJob() {
         activeVm.progressPct = synced.progressPct;
         activeVm.progressDetail = String(st.progress?.detail || (getLocale() === 'fa' ? 'در حال ادامهٔ پردازش...' : 'Resuming demo job...'));
         notifyPaint();
+        emitUploadTourEvent('demo-busy', { phase: st.status === 'ready' ? 'awaiting' : 'resume' });
         await pollActiveExtractionStatus(storedJobId, activeVm.runToken);
         return;
       }
@@ -1148,6 +1165,7 @@ async function tryResumeStoredOrCachedJob() {
       activeVm.progressPct = synced.progressPct;
       activeVm.progressDetail = String(job.progress?.detail || (getLocale() === 'fa' ? 'بازیابی وضعیت پردازش...' : 'Restoring active demo job...'));
       notifyPaint();
+      emitUploadTourEvent('demo-busy', { phase: 'resume' });
       await pollActiveExtractionStatus(job.jobId, activeVm.runToken);
     }
   } catch {

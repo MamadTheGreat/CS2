@@ -1146,10 +1146,16 @@ export async function mount(container, { router } = {}) {
       render();
       scheduleProfileAutoSave({ immediate: true });
       void syncSteamProfileForCurrentUser({ steamId64: raw, force: true });
+      if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+        window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'steam-saved', steamId64: raw } }));
+      }
       return;
     }
     busy.steam = true;
     render();
+    if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+      window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'steam-busy' } }));
+    }
     try {
       const res = await get(`/api/steam/resolve?input=${encodeURIComponent(raw)}`);
       if (res?.ok && res.steamId64) {
@@ -1167,10 +1173,16 @@ export async function mount(container, { router } = {}) {
       } else {
         profileDraft.steamStatus = 'error';
         profileDraft.steamMsg = t('onboarding.steamVanityNotResolved', {}, 'Could not auto-resolve that custom Steam link.');
+        if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+          window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'steam-done', ok: false } }));
+        }
       }
     } catch (err) {
       profileDraft.steamStatus = 'error';
       profileDraft.steamMsg = err?.message || t('onboarding.steamInvalidErr', {}, 'Invalid Steam ID or URL.');
+      if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+        window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'steam-done', ok: false } }));
+      }
     } finally {
       busy.steam = false;
       render();
@@ -1263,6 +1275,9 @@ export async function mount(container, { router } = {}) {
     byokMsg = '';
     byokTone = '';
     render();
+    if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+      window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'byok-busy', mode: 'save' } }));
+    }
     try {
       const res = await rpc('playerSaveByok', { apiKey });
       if (res?.byok) setByokState(res.byok);
@@ -1285,6 +1300,9 @@ export async function mount(container, { router } = {}) {
       byokMsg = err?.message || t('byok.errGeneric', {}, 'Could not verify the API key.');
       byokTone = 'danger';
       toast(byokMsg, 'danger');
+      if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+        window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'byok-done', ok: false } }));
+      }
     } finally {
       busy.byok = '';
       render();
@@ -1300,6 +1318,9 @@ export async function mount(container, { router } = {}) {
     byokMsg = '';
     byokTone = '';
     render();
+    if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+      window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'byok-busy', mode: 'test' } }));
+    }
     try {
       const res = await rpc('playerTestByok', apiKey ? { apiKey } : {});
       if (res?.byok) setByokState(res.byok);
@@ -1314,10 +1335,16 @@ export async function mount(container, { router } = {}) {
       byokMsg = t('byok.testOk', { masked: res?.testedMaskedKey || res?.byok?.maskedKey || 'AIza••••' }, 'API key is valid and connected.');
       byokTone = 'ok';
       toast(byokMsg, 'ok');
+      if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+        window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'byok-done', ok: true } }));
+      }
     } catch (err) {
       byokMsg = err?.message || t('byok.errGeneric', {}, 'Key verification failed.');
       byokTone = 'danger';
       toast(byokMsg, 'danger');
+      if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+        window.dispatchEvent(new window.CustomEvent('cs2:tour-event', { detail: { type: 'byok-done', ok: false } }));
+      }
     } finally {
       busy.byok = '';
       render();
