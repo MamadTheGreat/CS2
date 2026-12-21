@@ -47,6 +47,9 @@ const authState = {
 
 const driveState = {
   rootFolderId: '',
+  savedRootFolderId: '',
+  needsFolderLink: false,
+  rootFolderMissing: false,
   indexFileId: '',
   indexExists: false,
   indexData: null,
@@ -69,6 +72,7 @@ let loadIndexPromise = null;
 let summaryStatusPromise = null;
 let configPromise = null;
 let gisPromise = null;
+let pickerPromise = null;
 let lifecycleBound = false;
 
 const driveListeners = new Set();
@@ -232,6 +236,9 @@ export function resetDriveCache() {
   loadIndexPromise = null;
   summaryStatusPromise = null;
   driveState.rootFolderId = '';
+  driveState.savedRootFolderId = '';
+  driveState.needsFolderLink = false;
+  driveState.rootFolderMissing = false;
   driveState.indexFileId = '';
   driveState.indexExists = false;
   driveState.indexData = null;
@@ -301,7 +308,25 @@ function loadGisScript() {
   return gisPromise;
 }
 
+function ensureDriveConfigSync() {
+  if (authState.initialized && authState.cfg) return authState.cfg;
+  if (typeof window !== 'undefined' && window.__CS2_FIREBASE_CONFIG__) {
+    const cfg = window.__CS2_FIREBASE_CONFIG__;
+    authState.cfg = cfg;
+    const hasFb = Boolean(window.CS2Firebase?.requestDriveAccessWithFirebase);
+    authState.personalDriveEnabled = Boolean(cfg?.personalDriveOAuthClientId || cfg?.oAuthClientId || hasFb);
+    authState.initialized = true;
+    return cfg;
+  }
+  return null;
+}
+
 export function initDriveConfig() {
+  const syncCfg = ensureDriveConfigSync();
+  if (syncCfg) {
+    if (!configPromise) configPromise = Promise.resolve(syncCfg);
+    return configPromise;
+  }
   if (configPromise) return configPromise;
   configPromise = get('/api/firebase-config', { skipAuth: true })
     .then((cfg) => {
@@ -405,15 +430,31 @@ export async function verifyDriveTokenAccess(token) {
 export async function tryRefreshDriveTokenSilent(emailHint = '', { forceRenew = false } = {}) {
   const existing = getDriveAccessToken();
   if (existing && !forceRenew) return true;
+  const session = getSession();
+  if (!forceRenew && session.authType === 'firebase' && window.CS2Firebase?.getDriveAccessToken) {
+    const fbTok = String(window.CS2Firebase.getDriveAccessToken() || '').trim();
+    if (fbTok) {
+      setDriveAccessToken({
+        token: fbTok,
+        expiresInSec: 3300,
+        email: session.user?.email || '',
+        displayName: session.user?.displayName || '',
+        playerId: String(getActivePlayer()?.id || ''),
+        saveHint: true,
+      });
+      return true;
+    }
+  }
   const player = getActivePlayer();
   if (!player || player.mustChangePassword) return false;
 
-  await Promise.all([initDriveConfig(), loadGisScript()]);
+  ensureDriveConfigSync();
+  if (!authState.initialized) await initDriveConfig();
+  if (!window.google?.accounts?.oauth2?.initTokenClient) await loadGisScript();
   if (!authState.initialized || !window.google?.accounts?.oauth2?.initTokenClient) return false;
 
   const clientId = String(authState.cfg?.personalDriveOAuthClientId || authState.cfg?.oAuthClientId || '').trim();
   const targetPlayerId = String(player.id || '');
-  const session = getSession();
 
   if (!authState.user?.email && targetPlayerId) {
     const savedHint = loadUserHint(targetPlayerId);
@@ -507,13 +548,19 @@ export async function connectPersonalDrive(switchAccount = false) {
     return false;
   }
 
-  await Promise.all([initDriveConfig(), loadGisScript()]);
+  ensureDriveConfigSync();
   const session = getSession();
-  const cfg = authState.cfg || {};
-  const gisClientId = String(cfg.personalDriveOAuthClientId || cfg.oAuthClientId || '').trim();
   const canUseFb = Boolean(
     session.authType === 'firebase' && typeof window.CS2Firebase?.requestDriveAccessWithFirebase === 'function'
   );
+  // Only await config/GIS when Firebase Drive auth isn't ready yet so mobile popup/redirect gesture stays synchronous!
+  if (!canUseFb) {
+    if (!authState.initialized) await initDriveConfig();
+    if (!window.google?.accounts?.oauth2?.initTokenClient) await loadGisScript();
+  }
+
+  const cfg = authState.cfg || {};
+  const gisClientId = String(cfg.personalDriveOAuthClientId || cfg.oAuthClientId || '').trim();
   const canUseGis = Boolean(gisClientId && window.google?.accounts?.oauth2?.initTokenClient);
 
   if (!canUseFb && !canUseGis) {
@@ -529,18 +576,29 @@ export async function connectPersonalDrive(switchAccount = false) {
     let token = '';
     let expiresInSec = 3300;
     if (canUseFb) {
-      const fbDrive = await window.CS2Firebase.requestDriveAccessWithFirebase({ switchAccount });
+      const fbDrive = await window.CS2Firebase.requestDriveAccessWithFirebase({
+        switchAccount,
+        locale: getLocale(),
+      });
+      if (fbDrive?.redirecting) {
+        return true;
+      }
       token = String(fbDrive?.driveAccessToken || '').trim();
       expiresInSec = fbDrive?.driveExpiresInSec || 3300;
     }
-    if (!token && canUseGis) {
-      const res = await requestDriveTokenResponse(gisClientId, {
-        prompt: switchAccount ? 'select_account' : '',
-        hint: switchAccount ? '' : authState.user?.email || session.user?.email || '',
-        timeoutMs: 120_000,
-      });
-      token = res.token;
-      expiresInSec = res.expiresInSec;
+    if (!token) {
+      if (!authState.initialized) await initDriveConfig();
+      if (!window.google?.accounts?.oauth2?.initTokenClient) await loadGisScript();
+      const lateGisClientId = String(authState.cfg?.personalDriveOAuthClientId || authState.cfg?.oAuthClientId || '').trim();
+      if (lateGisClientId && window.google?.accounts?.oauth2?.initTokenClient) {
+        const res = await requestDriveTokenResponse(lateGisClientId, {
+          prompt: switchAccount ? 'select_account' : '',
+          hint: switchAccount ? '' : authState.user?.email || session.user?.email || '',
+          timeoutMs: 120_000,
+        });
+        token = res.token;
+        expiresInSec = res.expiresInSec;
+      }
     }
 
     const check = await verifyDriveTokenAccess(token);
@@ -566,8 +624,8 @@ export async function connectPersonalDrive(switchAccount = false) {
       saveHint: true,
     });
 
-    const resolvedRootId = await ensureCs2DataRootFolder(true).catch(() => '');
-    void loadMatchesIndex({ forceReload: true, createIfMissing: false }).catch(() => {});
+    const resolvedRootId = await ensureCs2DataRootFolder({ forceVerify: true, createIfMissing: false }).catch(() => '');
+    await loadMatchesIndex({ forceReload: true, createIfMissing: false }).catch(() => {});
     if (session.authType === 'firebase' && typeof window.CS2Firebase?.updateUserProfile === 'function') {
       const profilePatch = { driveFolderLinked: true };
       if (resolvedRootId) profilePatch.driveRootFolderId = resolvedRootId;
@@ -909,7 +967,10 @@ async function getSavedDriveRootFolderId() {
   try {
     const fb = window.CS2Firebase;
     if (!fb.getState?.()?.authReady && typeof fb.init === 'function') {
-      await Promise.race([fb.init().catch(() => null), new Promise((r) => setTimeout(r, 1200))]);
+      await Promise.race([fb.init().catch(() => null), new Promise((r) => setTimeout(r, 1500))]);
+    }
+    if (!fb.getState?.()?.profileReady && typeof fb.waitForProfileReady === 'function') {
+      await fb.waitForProfileReady(1800).catch(() => null);
     }
     const id = String(fb.getState?.()?.profile?.driveRootFolderId || '').trim();
     return /^[a-zA-Z0-9_-]{4,128}$/.test(id) ? id : '';
@@ -975,14 +1036,25 @@ export async function pickCanonicalRootFolderCandidate(candidates = [], inspectC
   return scored[0]?.f || list[0];
 }
 
-export async function ensureCs2DataRootFolder(forceVerify = false) {
+export async function ensureCs2DataRootFolder(optsOrForce = false) {
+  const opts =
+    typeof optsOrForce === 'object' && optsOrForce !== null
+      ? optsOrForce
+      : { forceVerify: Boolean(optsOrForce), createIfMissing: true };
+  const forceVerify = Boolean(opts.forceVerify);
+  const createIfMissing = opts.createIfMissing !== undefined ? Boolean(opts.createIfMissing) : true;
+  const allowReplaceSaved = Boolean(opts.allowReplaceSaved);
+
   if (driveState.rootFolderId && !forceVerify) return driveState.rootFolderId;
   if (rootFolderPromise) {
     const id = await rootFolderPromise;
-    if (!forceVerify || driveState.rootFolderId === id) return id;
+    if (id && (!forceVerify || driveState.rootFolderId === id)) return id;
   }
+
   const run = (async () => {
     const savedId = await getSavedDriveRootFolderId();
+    let savedIdDenied = false;
+
     if (savedId) {
       try {
         const verified = await driveFetch(
@@ -992,6 +1064,9 @@ export async function ensureCs2DataRootFolder(forceVerify = false) {
           const idxFile = await folderHasIndexFile(verified.id);
           if (idxFile) {
             driveState.rootFolderId = verified.id;
+            driveState.savedRootFolderId = '';
+            driveState.needsFolderLink = false;
+            driveState.rootFolderMissing = false;
             return verified.id;
           }
           // Saved folder exists cleanly, check if another populated CS2 Data folder exists before committing
@@ -1002,11 +1077,18 @@ export async function ensureCs2DataRootFolder(forceVerify = false) {
           const others = (probeList?.files || []).filter((f) => f?.id && f.id !== verified.id);
           if (!others.length) {
             driveState.rootFolderId = verified.id;
+            driveState.savedRootFolderId = '';
+            driveState.needsFolderLink = false;
+            driveState.rootFolderMissing = false;
             return verified.id;
           }
+        } else if (verified?.trashed) {
+          savedIdDenied = true;
         }
       } catch (err) {
-        if (Number(err?.httpStatus) !== 404 && Number(err?.httpStatus) !== 403) {
+        if (Number(err?.httpStatus) === 404 || Number(err?.httpStatus) === 403) {
+          savedIdDenied = true;
+        } else {
           throw err;
         }
       }
@@ -1040,9 +1122,36 @@ export async function ensureCs2DataRootFolder(forceVerify = false) {
       });
       if (chosen?.id) {
         driveState.rootFolderId = chosen.id;
+        driveState.savedRootFolderId = '';
+        driveState.needsFolderLink = false;
+        driveState.rootFolderMissing = false;
         void persistSavedDriveRootFolderId(chosen.id);
         return chosen.id;
       }
+    }
+
+    // Never silently create a duplicate folder or overwrite Firestore driveRootFolderId when a saved folder exists but isn't visible under drive.file.
+    if (savedIdDenied && !allowReplaceSaved) {
+      driveState.rootFolderId = '';
+      driveState.savedRootFolderId = savedId;
+      driveState.needsFolderLink = true;
+      driveState.rootFolderMissing = true;
+      driveState.errorCode = 'DRIVE_FOLDER_ACCESS_LOST';
+      driveState.error =
+        getLocale() === 'fa'
+          ? 'پوشهٔ قبلی «CS2 Data» با این اتصال قابل مشاهده نیست (محدودیت drive.file). برای جلوگیری از ساخت پوشهٔ تکراری، پوشهٔ قبلی را از درایو انتخاب و متصل کنید.'
+          : 'Your previously linked "CS2 Data" folder is not accessible to this OAuth session (drive.file scope). Pick your existing folder to reconnect it without creating a duplicate.';
+      notifyDriveListeners();
+      return '';
+    }
+
+    if (!createIfMissing) {
+      driveState.rootFolderId = '';
+      driveState.savedRootFolderId = savedId || '';
+      driveState.needsFolderLink = false;
+      driveState.rootFolderMissing = true;
+      notifyDriveListeners();
+      return '';
     }
 
     const created = await driveFetch('/files?fields=id,name,modifiedTime', {
@@ -1057,6 +1166,11 @@ export async function ensureCs2DataRootFolder(forceVerify = false) {
     });
     if (!created?.id) throw new Error(t('drive.createRootFailed', {}, 'Failed to create CS2 Data folder.'));
     driveState.rootFolderId = created.id;
+    driveState.savedRootFolderId = '';
+    driveState.needsFolderLink = false;
+    driveState.rootFolderMissing = false;
+    driveState.error = '';
+    driveState.errorCode = '';
     void persistSavedDriveRootFolderId(created.id);
     return created.id;
   })();
@@ -1067,6 +1181,200 @@ export async function ensureCs2DataRootFolder(forceVerify = false) {
   } finally {
     if (rootFolderPromise === run) rootFolderPromise = null;
   }
+}
+
+export async function createNewDriveRootFolder({ allowReplaceSaved = true } = {}) {
+  requireActivePlayerSession();
+  await resolveDriveToken({ interactive: true });
+  const folderId = await ensureCs2DataRootFolder({
+    forceVerify: true,
+    createIfMissing: true,
+    allowReplaceSaved,
+  });
+  if (!folderId) {
+    throw new Error(t('drive.createRootFailed', {}, 'Failed to create CS2 Data folder.'));
+  }
+  await loadMatchesIndex({ forceReload: true, createIfMissing: true });
+  return folderId;
+}
+
+function loadGooglePickerApi() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.reject(new Error('Google Picker is only available in browser.'));
+  }
+  if (window.google?.picker?.PickerBuilder) return Promise.resolve(true);
+  if (pickerPromise) return pickerPromise;
+  pickerPromise = new Promise((resolve, reject) => {
+    const loadPickerModule = () => {
+      if (!window.gapi?.load) {
+        reject(new Error('Google API loader failed to initialize.'));
+        return;
+      }
+      window.gapi.load('picker', {
+        callback: () => {
+          if (window.google?.picker?.PickerBuilder) resolve(true);
+          else reject(new Error('Google Picker library failed to load.'));
+        },
+        onerror: () => reject(new Error('Google Picker module failed to load.')),
+        timeout: 8000,
+        ontimeout: () => reject(new Error('Google Picker timed out while loading.')),
+      });
+    };
+    if (window.gapi?.load) {
+      loadPickerModule();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/api.js';
+    script.async = true;
+    script.defer = true;
+    script.onload = loadPickerModule;
+    script.onerror = () => reject(new Error('Failed to load Google Picker script.'));
+    document.head.appendChild(script);
+  }).catch((err) => {
+    pickerPromise = null;
+    throw err;
+  });
+  return pickerPromise;
+}
+
+export async function linkExistingDriveFolderWithPicker() {
+  requireActivePlayerSession();
+  const isFa = getLocale() === 'fa';
+  ensureDriveConfigSync();
+  if (!authState.initialized) await initDriveConfig();
+
+  const token = await resolveDriveToken({ interactive: true });
+  try {
+    await loadGooglePickerApi();
+  } catch (loadErr) {
+    throw new Error(
+      isFa
+        ? `ابزار انتخاب پوشهٔ گوگل (Google Picker) بارگذاری نشد: ${loadErr?.message || ''}`
+        : `Could not load Google Picker: ${loadErr?.message || 'Unavailable'}`
+    );
+  }
+
+  const cfg = authState.cfg || {};
+  const appId = String(
+    cfg.messagingSenderId || (cfg.oAuthClientId ? String(cfg.oAuthClientId).split('-')[0] : '') || ''
+  ).trim();
+  const pickerNs = window.google?.picker;
+  if (!pickerNs?.PickerBuilder || !appId) {
+    throw new Error(
+      isFa
+        ? 'پیکربندی Google Picker کامل نیست (App ID یافت نشد).'
+        : 'Google Picker configuration is incomplete (missing App ID).'
+    );
+  }
+
+  const pickedDoc = await new Promise((resolve, reject) => {
+    try {
+      const folderView = new pickerNs.DocsView(pickerNs.ViewId.FOLDERS)
+        .setIncludeFolders(true)
+        .setSelectFolderEnabled(true)
+        .setMode(pickerNs.DocsViewMode.LIST);
+
+      const indexView = new pickerNs.DocsView(pickerNs.ViewId.DOCS)
+        .setMimeTypes('application/json')
+        .setQuery(INDEX_FILE_NAME)
+        .setMode(pickerNs.DocsViewMode.LIST);
+
+      const builder = new pickerNs.PickerBuilder()
+        .setAppId(appId)
+        .setOAuthToken(token)
+        .setLocale(isFa ? 'fa' : 'en')
+        .setTitle(
+          isFa
+            ? 'پوشهٔ قبلی CS2 Data (یا فایل matches-index.json) را انتخاب کنید'
+            : 'Select your existing CS2 Data folder (or matches-index.json)'
+        )
+        .addView(folderView)
+        .addView(indexView)
+        .setCallback((data) => {
+          if (!data) return;
+          if (data[pickerNs.Response.ACTION] === pickerNs.Action.PICKED) {
+            const doc = Array.isArray(data[pickerNs.Response.DOCUMENTS]) ? data[pickerNs.Response.DOCUMENTS][0] : null;
+            resolve(doc || null);
+          } else if (data[pickerNs.Response.ACTION] === pickerNs.Action.CANCEL) {
+            resolve(null);
+          }
+        });
+
+      const picker = builder.build();
+      picker.setVisible(true);
+    } catch (err) {
+      reject(err);
+    }
+  });
+
+  if (!pickedDoc?.id) {
+    return { cancelled: true };
+  }
+
+  const folderMime = 'application/vnd.google-apps.folder';
+  let targetFolderId = '';
+  let directIndexFileId = '';
+
+  if (pickedDoc.mimeType === folderMime) {
+    targetFolderId = String(pickedDoc.id);
+  } else {
+    const fileMeta = await driveFetch(
+      `/files/${encodeURIComponent(pickedDoc.id)}?fields=id,name,parents,mimeType`
+    );
+    directIndexFileId = String(fileMeta?.id || pickedDoc.id);
+    const parentId = Array.isArray(fileMeta?.parents) ? String(fileMeta.parents[0] || '') : '';
+    if (parentId) {
+      try {
+        const parentMeta = await driveFetch(`/files/${encodeURIComponent(parentId)}?fields=id,name,trashed`);
+        if (parentMeta?.id && !parentMeta.trashed) targetFolderId = parentMeta.id;
+      } catch {}
+    }
+    if (!targetFolderId) {
+      const rawText = await driveFetch(`/files/${encodeURIComponent(directIndexFileId)}?alt=media`, {
+        responseType: 'text',
+      });
+      const parsed = rawText ? JSON.parse(rawText) : createEmptyIndexObj();
+      const normalized = normalizeMatchesIndex(parsed);
+      const freshRoot = await ensureCs2DataRootFolder({
+        forceVerify: true,
+        createIfMissing: true,
+        allowReplaceSaved: true,
+      });
+      await saveMatchesIndex(normalized);
+      return {
+        ok: true,
+        importedFromFile: true,
+        folderId: freshRoot,
+        matchesCount: normalized.matches.length,
+      };
+    }
+  }
+
+  const verifiedFolder = await driveFetch(
+    `/files/${encodeURIComponent(targetFolderId)}?fields=id,name,mimeType,trashed`
+  );
+  if (!verifiedFolder?.id || verifiedFolder.trashed || verifiedFolder.mimeType !== folderMime) {
+    throw new Error(
+      isFa ? 'مورد انتخاب‌شده یک پوشهٔ معتبر در گوگل درایو نیست.' : 'Selected item is not a valid Drive folder.'
+    );
+  }
+
+  driveState.rootFolderId = verifiedFolder.id;
+  driveState.savedRootFolderId = '';
+  driveState.needsFolderLink = false;
+  driveState.rootFolderMissing = false;
+  driveState.error = '';
+  driveState.errorCode = '';
+  await persistSavedDriveRootFolderId(verifiedFolder.id);
+  const loaded = await loadMatchesIndex({ forceReload: true, createIfMissing: false });
+  return {
+    ok: true,
+    folderId: verifiedFolder.id,
+    folderName: verifiedFolder.name || ROOT_FOLDER_NAME,
+    indexExists: Boolean(loaded?.indexExists),
+    matchesCount: Array.isArray(loaded?.matches) ? loaded.matches.length : 0,
+  };
 }
 
 async function resolveUniqueSubfolderName(rootId, desiredName) {
@@ -1084,6 +1392,16 @@ async function resolveUniqueSubfolderName(rootId, desiredName) {
 
 async function createMatchSubfolder(desiredName) {
   let rootId = await ensureCs2DataRootFolder();
+  if (!rootId) {
+    const err = new Error(
+      driveState.error ||
+        (getLocale() === 'fa'
+          ? 'ابتدا پوشهٔ قبلی CS2 Data را از درایو متصل کنید یا پوشهٔ جدید بسازید.'
+          : 'Please link your existing CS2 Data folder or create one in Settings -> Google Drive.')
+    );
+    err.code = 'DRIVE_FOLDER_LINK_REQUIRED';
+    throw err;
+  }
   let finalName;
   try {
     finalName = await resolveUniqueSubfolderName(rootId, desiredName);
@@ -1091,6 +1409,13 @@ async function createMatchSubfolder(desiredName) {
     if (Number(err?.httpStatus) === 404) {
       driveState.rootFolderId = '';
       rootId = await ensureCs2DataRootFolder(true);
+      if (!rootId) {
+        const linkErr = new Error(
+          driveState.error || 'CS2 Data folder link required.'
+        );
+        linkErr.code = 'DRIVE_FOLDER_LINK_REQUIRED';
+        throw linkErr;
+      }
       finalName = await resolveUniqueSubfolderName(rootId, desiredName);
     } else {
       throw err;
@@ -1269,7 +1594,23 @@ export async function loadMatchesIndex({ forceReload = false, createIfMissing = 
         };
       }
 
-      const rootId = await ensureCs2DataRootFolder(forceReload);
+      const rootId = await ensureCs2DataRootFolder({ forceVerify: forceReload, createIfMissing });
+      if (!rootId) {
+        driveState.indexFileId = '';
+        driveState.indexExists = false;
+        driveState.loading = false;
+        setMatches([]);
+        notifyDriveListeners();
+        return {
+          status: driveState.needsFolderLink ? 'needs_folder_link' : 'no_folder',
+          indexExists: false,
+          folderId: '',
+          savedFolderId: driveState.savedRootFolderId || '',
+          indexFileId: '',
+          index: null,
+          matches: [],
+        };
+      }
       const q = `'${driveQueryEscape(rootId)}' in parents and name = '${driveQueryEscape(INDEX_FILE_NAME)}' and trashed = false`;
       let list;
       try {
@@ -1279,7 +1620,20 @@ export async function loadMatchesIndex({ forceReload = false, createIfMissing = 
       } catch (err) {
         if (Number(err?.httpStatus) === 404) {
           driveState.rootFolderId = '';
-          const freshRoot = await ensureCs2DataRootFolder(true);
+          const freshRoot = await ensureCs2DataRootFolder({ forceVerify: true, createIfMissing });
+          if (!freshRoot) {
+            driveState.loading = false;
+            notifyDriveListeners();
+            return {
+              status: driveState.needsFolderLink ? 'needs_folder_link' : 'no_folder',
+              indexExists: false,
+              folderId: '',
+              savedFolderId: driveState.savedRootFolderId || '',
+              indexFileId: '',
+              index: null,
+              matches: [],
+            };
+          }
           const q2 = `'${driveQueryEscape(freshRoot)}' in parents and name = '${driveQueryEscape(INDEX_FILE_NAME)}' and trashed = false`;
           list = await driveFetch(
             `/files?q=${encodeURIComponent(q2)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,name,modifiedTime)`
@@ -1372,6 +1726,16 @@ export async function loadMatchesIndex({ forceReload = false, createIfMissing = 
 export async function saveMatchesIndex(nextIndex) {
   requireActivePlayerSession();
   const rootId = await ensureCs2DataRootFolder();
+  if (!rootId) {
+    const err = new Error(
+      driveState.error ||
+        (getLocale() === 'fa'
+          ? 'ابتدا پوشهٔ قبلی CS2 Data را از درایو متصل کنید یا پوشهٔ جدید بسازید.'
+          : 'Please link your existing CS2 Data folder or create one in Settings -> Google Drive.')
+    );
+    err.code = 'DRIVE_FOLDER_LINK_REQUIRED';
+    throw err;
+  }
   const player = getActivePlayer();
   const normalized = normalizeMatchesIndex({
     ...nextIndex,
@@ -2139,9 +2503,12 @@ registerDriveAuthBridge({
       saveHint: true,
     });
     if (stored) {
+      const rootId = await ensureCs2DataRootFolder({ forceVerify: true, createIfMissing: false }).catch(() => '');
       void loadMatchesIndex({ forceReload: true, createIfMissing: false }).catch(() => {});
       if (typeof window !== 'undefined' && typeof window.CS2Firebase?.updateUserProfile === 'function') {
-        void window.CS2Firebase.updateUserProfile({ driveFolderLinked: true }).catch(() => {});
+        const patch = { driveFolderLinked: true };
+        if (rootId) patch.driveRootFolderId = rootId;
+        void window.CS2Firebase.updateUserProfile(patch).catch(() => {});
       }
     }
     return stored;

@@ -437,7 +437,21 @@ export async function restoreSession({ force = false } = {}) {
 
   bootPromise = (async () => {
     try {
-      const data = await rpc('playerMe');
+      const fbApi = typeof window !== 'undefined' ? window.CS2Firebase : null;
+      let redirectAuth = null;
+      if (fbApi && typeof fbApi.waitForRedirectResult === 'function' && fbApi.hasPendingRedirectIntent?.()) {
+        redirectAuth = await fbApi.waitForRedirectResult().catch(() => null);
+      }
+      if (!redirectAuth && typeof fbApi?.consumePendingRedirectAuth === 'function') {
+        redirectAuth = fbApi.consumePendingRedirectAuth();
+      } else if (redirectAuth && typeof fbApi?.consumePendingRedirectAuth === 'function') {
+        fbApi.consumePendingRedirectAuth();
+      }
+
+      const data = redirectAuth?.serverSession?.player
+        ? redirectAuth.serverSession
+        : await rpc('playerMe');
+
       if (data?.player) {
         const currentPid = String(getActivePlayer()?.id || '');
         const nextPid = String(data.player.id || '');
@@ -456,7 +470,20 @@ export async function restoreSession({ force = false } = {}) {
           byok: data.byok || undefined,
         });
         if (!data.player.mustChangePassword) {
-          if (typeof driveBridge.onSyncHint === 'function') {
+          const rawRedirectDriveToken = String(
+            redirectAuth?.driveAccessToken || fbApi?.getDriveAccessToken?.() || ''
+          ).trim();
+          if (rawRedirectDriveToken && typeof driveBridge.onTokenGranted === 'function') {
+            void driveBridge
+              .onTokenGranted({
+                token: rawRedirectDriveToken,
+                expiresInSec: redirectAuth?.driveExpiresInSec || 3300,
+                email: data.user?.email || '',
+                displayName: data.user?.displayName || data.player?.name || '',
+                playerId: nextPid,
+              })
+              .catch(() => false);
+          } else if (typeof driveBridge.onSyncHint === 'function') {
             void driveBridge.onSyncHint({ autoRefresh: true }).catch(() => {});
           }
           void syncSteamProfileForCurrentUser({ force: false });
@@ -515,6 +542,9 @@ export async function signInWithGoogle({
     remember: Boolean(remember),
     locale,
   });
+  if (fbRes?.redirecting) {
+    return { redirecting: true };
+  }
 
   const serverRes = fbRes?.serverSession;
   if (!serverRes?.player) {

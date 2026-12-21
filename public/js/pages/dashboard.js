@@ -13,8 +13,10 @@ import {
 } from '../core/auth.js';
 import {
   connectPersonalDrive,
+  createNewDriveRootFolder,
   getDriveAccessToken,
   getDriveState,
+  linkExistingDriveFolderWithPicker,
   loadMatchesIndex,
   subscribeDriveState,
   syncPersonalDriveHint,
@@ -638,7 +640,31 @@ export function renderDashboardHtml({
           <a class="btn btn--ghost btn--sm" href="/sample">${esc(isFa ? 'نمونهٔ زنده' : 'Live Sample')}</a>
         </div>
       </section>`
-      : '';
+      : hasDriveToken && !matches.length && (drive?.needsFolderLink || drive?.rootFolderMissing)
+        ? `
+      <section class="dash-notice ${drive?.needsFolderLink ? 'dash-notice--warn' : 'dash-notice--ct'}">
+        <div class="dash-notice__body">
+          <h2 class="dash-notice__title">${esc(
+            drive?.needsFolderLink
+              ? isFa ? 'اتصال مجدد به پوشهٔ قبلی CS2 Data' : 'Reconnect Your Previous CS2 Data Folder'
+              : isFa ? 'انتخاب یا ساخت پوشهٔ CS2 Data' : 'Link or Create CS2 Data Folder'
+          )}</h2>
+          <p class="dash-notice__desc">${esc(
+            drive?.needsFolderLink
+              ? isFa
+                ? 'پوشهٔ قبلی شما در گوگل درایو با این نشست قابل مشاهده نیست. برای جلوگیری از ساخت پوشهٔ تکراری، پوشهٔ قبلی را مستقیماً از درایو انتخاب کنید.'
+                : 'Your previously linked CS2 Data folder is not visible to this session under drive.file. Pick it directly to reconnect without creating a duplicate.'
+              : isFa
+                ? 'اگر از قبل پوشهٔ CS2 Data دارید آن را انتخاب کنید، وگرنه یک پوشهٔ جدید بسازید.'
+                : 'Select an existing CS2 Data folder from Google Drive or create a fresh one.'
+          )}</p>
+        </div>
+        <div class="dash-notice__actions">
+          <button type="button" class="btn btn--primary" data-dash-action="pick-drive-folder">${esc(isFa ? 'انتخاب پوشهٔ قبلی (Picker)' : 'Pick Existing Folder')}</button>
+          <button type="button" class="btn btn--outline" data-dash-action="create-drive-folder">${esc(isFa ? 'ساخت پوشهٔ جدید' : 'Create New Folder')}</button>
+        </div>
+      </section>`
+        : '';
 
   if (kpis.total === 0) {
     return `
@@ -879,6 +905,43 @@ export async function mount(ctx) {
       }
       if (action === 'connect-drive') {
         await connectPersonalDrive(false);
+        return;
+      }
+      if (action === 'pick-drive-folder') {
+        actionBtn.disabled = true;
+        try {
+          const res = await linkExistingDriveFolderWithPicker();
+          if (res?.ok) {
+            toast(
+              getLocale() === 'fa'
+                ? `پوشه متصل شد (${fmtDigits(res.matchesCount || 0)} مسابقه بارگذاری شد).`
+                : `Folder linked (${res.matchesCount || 0} matches loaded).`,
+              'ok'
+            );
+          }
+        } catch (err) {
+          toast(err?.message || (getLocale() === 'fa' ? 'اتصال پوشه ناموفق بود.' : 'Could not link folder.'), 'danger');
+        } finally {
+          if (!destroyed) {
+            actionBtn.disabled = false;
+            paint();
+          }
+        }
+        return;
+      }
+      if (action === 'create-drive-folder') {
+        actionBtn.disabled = true;
+        try {
+          await createNewDriveRootFolder({ allowReplaceSaved: true });
+          toast(getLocale() === 'fa' ? 'پوشهٔ CS2 Data ساخته و متصل شد.' : 'CS2 Data folder created.', 'ok');
+        } catch (err) {
+          toast(err?.message || (getLocale() === 'fa' ? 'ساخت پوشه ناموفق بود.' : 'Could not create folder.'), 'danger');
+        } finally {
+          if (!destroyed) {
+            actionBtn.disabled = false;
+            paint();
+          }
+        }
         return;
       }
       if (action === 'sync') {

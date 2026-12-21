@@ -12,9 +12,11 @@ import {
 } from '../core/auth.js';
 import {
   connectPersonalDrive,
+  createNewDriveRootFolder,
   deletePersonalMatch,
   getDriveAccessToken,
   getDriveState,
+  linkExistingDriveFolderWithPicker,
   loadMatchesIndex,
   readPersonalDemoFileJson,
   scoreForMatch,
@@ -546,6 +548,7 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
     ['competitive', isFa ? 'رقابتی' : 'Competitive'],
   ];
 
+  const ds = getDriveState();
   const driveNotice =
     !localState.driveConnected && !matches.length
       ? `
@@ -556,7 +559,27 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
           </div>
           <button type="button" class="btn btn--primary btn--sm" data-matches-action="connect-drive">${esc(isFa ? 'اتصال Drive' : 'Connect Drive')}</button>
         </div>`
-      : '';
+      : localState.driveConnected && !matches.length && (ds?.needsFolderLink || ds?.rootFolderMissing)
+        ? `
+        <div class="match-banner">
+          <div class="match-banner__body">
+            <strong class="text-sm">${esc(
+              ds?.needsFolderLink
+                ? isFa ? 'پوشهٔ قبلی CS2 Data نیاز به اتصال مجدد دارد' : 'Reconnect your existing CS2 Data folder'
+                : isFa ? 'پوشهٔ CS2 Data هنوز متصل نشده است' : 'Link or create your CS2 Data folder'
+            )}</strong>
+            <span class="text-xs text-secondary">${esc(
+              ds?.needsFolderLink
+                ? isFa ? 'برای جلوگیری از ساخت پوشهٔ تکراری، پوشهٔ قبلی را از درایو انتخاب کنید.' : 'Pick your previous folder directly to restore matches without creating a duplicate.'
+                : isFa ? 'اگر از قبل پوشه‌ای دارید آن را انتخاب کنید، وگرنه پوشهٔ جدید بسازید.' : 'Pick an existing folder from Google Drive or create a new one.'
+            )}</span>
+          </div>
+          <div class="settings-row">
+            <button type="button" class="btn btn--primary btn--sm" data-matches-action="pick-drive-folder">${esc(isFa ? 'انتخاب پوشهٔ قبلی' : 'Pick Folder')}</button>
+            <button type="button" class="btn btn--outline btn--sm" data-matches-action="create-drive-folder">${esc(isFa ? 'ساخت پوشهٔ جدید' : 'Create Folder')}</button>
+          </div>
+        </div>`
+        : '';
 
   const tableRows = filtered
     .map((m) => {
@@ -1548,6 +1571,35 @@ export async function mount(ctx) {
           if (matchId) await loadMatchDemoDocs();
         } catch (err) {
           toast(err?.message || 'Could not connect Google Drive', 'danger');
+        }
+        return;
+      }
+      if (act === 'pick-drive-folder') {
+        try {
+          const res = await linkExistingDriveFolderWithPicker();
+          if (res?.ok) {
+            const loaded = await loadMatchesIndex({ createIfMissing: false, forceReload: false });
+            if (Array.isArray(loaded?.index?.matches)) localState.matches = loaded.index.matches;
+            toast(
+              getLocale() === 'fa'
+                ? `پوشه متصل شد (${fmtDigits(res.matchesCount || 0)} مسابقه بارگذاری شد).`
+                : `Folder linked (${res.matchesCount || 0} matches loaded).`,
+              'ok'
+            );
+            render();
+          }
+        } catch (err) {
+          toast(err?.message || 'Could not link Drive folder', 'danger');
+        }
+        return;
+      }
+      if (act === 'create-drive-folder') {
+        try {
+          await createNewDriveRootFolder({ allowReplaceSaved: true });
+          toast(getLocale() === 'fa' ? 'پوشهٔ CS2 Data ساخته و متصل شد.' : 'CS2 Data folder created.', 'ok');
+          render();
+        } catch (err) {
+          toast(err?.message || 'Could not create Drive folder', 'danger');
         }
         return;
       }

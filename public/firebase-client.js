@@ -4,7 +4,10 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   reauthenticateWithPopup,
+  reauthenticateWithRedirect,
+  getRedirectResult,
   signOut as firebaseSignOut,
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
 
@@ -82,6 +85,7 @@ export const BLUEPRINT_LIMITS = Object.freeze({
 const state = {
   initialized: false,
   authReady: false,
+  profileReady: false,
   config: null,
   app: null,
   auth: null,
@@ -100,8 +104,12 @@ const state = {
 };
 
 let initPromise = null;
+let redirectCheckPromise = null;
+let pendingRedirectAuth = null;
 let googlePopupPromise = null;
+let profileWaiters = [];
 const authListeners = new Set();
+const REDIRECT_INTENT_KEY = 'cs2_fb_redirect_intent';
 
 // In-memory-only Google Drive OAuth token cache (never stored in localStorage/sessionStorage)
 let cachedDriveAccessToken = '';
@@ -135,6 +143,161 @@ export function getDriveAccessToken() {
   return cachedDriveAccessToken;
 }
 
+function resolveProfileWaiters() {
+  if (!profileWaiters.length) return;
+  const waiters = profileWaiters.splice(0, profileWaiters.length);
+  waiters.forEach((fn) => {
+    try { fn(state.profile); } catch {}
+  });
+}
+
+export function waitForProfileReady(timeoutMs = 2000) {
+  if (state.profileReady || (state.authReady && !state.user)) {
+    return Promise.resolve(state.profile);
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(state.profile), Math.max(200, Number(timeoutMs) || 2000));
+    profileWaiters.push((prof) => {
+      clearTimeout(timer);
+      resolve(prof);
+    });
+  });
+}
+
+function isTopLevelWindow() {
+  try {
+    return typeof window !== 'undefined' && window.top === window.self;
+  } catch {
+    return false;
+  }
+}
+
+function isLikelyMobileBrowser() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = String(navigator.userAgent || '');
+  if (/Android|iPhone|iPad|iPod|Mobile|CriOS|FxiOS|EdgiOS/i.test(ua)) return true;
+  try {
+    return Boolean(typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches);
+  } catch {
+    return false;
+  }
+}
+
+function saveRedirectIntent(intent = {}) {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    sessionStorage.setItem(REDIRECT_INTENT_KEY, JSON.stringify({ ...intent, ts: Date.now() }));
+  } catch {}
+}
+
+function peekRedirectIntent() {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const raw = sessionStorage.getItem(REDIRECT_INTENT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.ts && Date.now() - Number(parsed.ts) > 10 * 60_000) {
+      sessionStorage.removeItem(REDIRECT_INTENT_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function consumeRedirectIntent() {
+  const intent = peekRedirectIntent();
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(REDIRECT_INTENT_KEY);
+  } catch {}
+  return intent;
+}
+
+function shouldFallbackToRedirect(err, startedAt = 0) {
+  if (!isTopLevelWindow()) return false;
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '');
+  if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+    return true;
+  }
+  if (
+    isLikelyMobileBrowser() &&
+    (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || /popup/i.test(msg))
+  ) {
+    return startedAt > 0 && Date.now() - startedAt < 2200;
+  }
+  return false;
+}
+
+function buildFriendlyPopupError(err, locale = 'en') {
+  const code = String(err?.code || '');
+  const isFa = locale === 'fa';
+  if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+    if (!isTopLevelWindow()) {
+      return new Error(
+        isFa
+          ? 'مرورگر داخل این قاب اجازهٔ باز شدن پنجرهٔ گوگل را نداد. لطفاً سایت را در تب مستقیم مرورگر باز کنید یا Pop-up را مجاز نمایید.'
+          : 'Pop-up was blocked inside the embedded frame. Open the app in a direct browser tab or allow pop-ups and try again.'
+      );
+    }
+    return new Error(
+      isFa
+        ? 'مرورگر اجازهٔ باز شدن پنجرهٔ گوگل را نداد. لطفاً Pop-up را برای این سایت فعال کنید.'
+        : 'Browser blocked the Google sign-in window. Please allow pop-ups and try again.'
+    );
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    if (isLikelyMobileBrowser()) {
+      return new Error(
+        isFa
+          ? 'پنجرهٔ ورود گوگل روی مرورگر موبایل بسته شد. اگر داخل مرورگر تلگرام/اینستاگرام هستید، لینک را در Chrome یا Safari باز کنید.'
+          : 'The Google sign-in window closed on mobile. If using an in-app browser, open this link in Chrome or Safari.'
+      );
+    }
+    return new Error(isFa ? 'پنجرهٔ ورود گوگل بسته شد.' : 'The Google sign-in window was closed.');
+  }
+  return err instanceof Error ? err : new Error(String(err || 'Google authentication failed'));
+}
+
+function setupFirebaseWithConfig(cfg) {
+  if (!cfg || !cfg.projectId || !cfg.apiKey || !cfg.firestoreDatabaseId) {
+    return false;
+  }
+  if (state.initialized && state.app && state.db && state.auth && state.googleProvider) {
+    return true;
+  }
+  const app = getApps().length
+    ? getApp()
+    : initializeApp({
+        projectId: cfg.projectId,
+        appId: cfg.appId,
+        apiKey: cfg.apiKey,
+        authDomain: cfg.authDomain,
+        storageBucket: cfg.storageBucket,
+        messagingSenderId: cfg.messagingSenderId,
+        measurementId: cfg.measurementId || undefined,
+      });
+  // CRITICAL: Always pass firestoreDatabaseId explicitly (never default to '(default)')
+  const db = getFirestore(app, cfg.firestoreDatabaseId);
+  const auth = getAuth(app);
+  const googleProvider = new GoogleAuthProvider();
+  googleProvider.addScope(DRIVE_FILE_SCOPE);
+  googleProvider.setCustomParameters({
+    prompt: 'select_account',
+    include_granted_scopes: 'true',
+  });
+
+  state.config = cfg;
+  state.app = app;
+  state.db = db;
+  state.auth = auth;
+  state.googleProvider = googleProvider;
+  state.initialized = true;
+  return true;
+}
+
 function notifyListeners() {
   const snapshot = getState();
   authListeners.forEach((cb) => {
@@ -153,6 +316,7 @@ export function getState() {
   return {
     initialized: state.initialized,
     authReady: state.authReady,
+    profileReady: state.profileReady,
     config: state.config,
     user: state.user,
     profile: state.profile,
@@ -936,53 +1100,137 @@ export async function updateUserProfile(patch = {}) {
   }
 }
 
+async function exchangeServerGoogleSession(idToken, { remember = true, locale = '' } = {}) {
+  const activeLocale = BLUEPRINT_LIMITS.allowedLocales.includes(locale) ? locale : getActiveLocale();
+  const resp = await fetch('/api/auth/google', {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-CS2-Locale': activeLocale,
+    },
+    body: JSON.stringify({ idToken, remember: Boolean(remember), locale: activeLocale }),
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data?.ok) {
+    throw new Error(data?.error || 'Server Google authentication failed');
+  }
+  return data;
+}
+
+async function processRedirectResultIfAny() {
+  if (!state.auth) return null;
+  if (redirectCheckPromise) return redirectCheckPromise;
+  redirectCheckPromise = (async () => {
+    const intent = peekRedirectIntent();
+    try {
+      const result = await getRedirectResult(state.auth);
+      if (!result?.user) {
+        if (intent) consumeRedirectIntent();
+        return null;
+      }
+      const user = result.user;
+      if (!user.emailVerified) {
+        if (intent) consumeRedirectIntent();
+        return null;
+      }
+      consumeRedirectIntent();
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const driveAccessToken = setCachedDriveToken(credential?.accessToken || '', user.email || '', 3300);
+      const activeLocale = BLUEPRINT_LIMITS.allowedLocales.includes(intent?.locale)
+        ? intent.locale
+        : getActiveLocale();
+
+      try {
+        await ensureUserProfile(user, activeLocale ? { preferredLocale: activeLocale } : {});
+        await loadUserSystemState(user.uid);
+        state.profileReady = true;
+        resolveProfileWaiters();
+      } catch (err) {
+        state.lastError = err instanceof Error ? err.message : String(err);
+      }
+
+      let serverSession = null;
+      if (!intent || intent.mode !== 'drive') {
+        const idToken = await user.getIdToken();
+        serverSession = await exchangeServerGoogleSession(idToken, {
+          remember: intent?.remember !== undefined ? Boolean(intent.remember) : true,
+          locale: activeLocale,
+        }).catch(() => null);
+      }
+
+      pendingRedirectAuth = {
+        mode: intent?.mode || 'signin',
+        user,
+        driveAccessToken,
+        driveExpiresInSec: driveAccessToken ? 3300 : 0,
+        profile: state.profile,
+        membership: state.membership,
+        serverSession,
+      };
+      notifyListeners();
+      return pendingRedirectAuth;
+    } catch (err) {
+      if (intent) consumeRedirectIntent();
+      state.lastError = err instanceof Error ? err.message : String(err);
+      return null;
+    }
+  })();
+  return redirectCheckPromise;
+}
+
+export async function waitForRedirectResult() {
+  if (!state.initialized) {
+    const inlineCfg = typeof window !== 'undefined' ? window.__CS2_FIREBASE_CONFIG__ : null;
+    if (inlineCfg) setupFirebaseWithConfig(inlineCfg);
+  }
+  if (!state.auth) {
+    await init().catch(() => null);
+  }
+  return processRedirectResultIfAny();
+}
+
+export function consumePendingRedirectAuth() {
+  const out = pendingRedirectAuth;
+  pendingRedirectAuth = null;
+  return out;
+}
+
+export function hasPendingRedirectIntent() {
+  return Boolean(peekRedirectIntent() || pendingRedirectAuth);
+}
+
 export async function init() {
   if (initPromise) return initPromise;
   initPromise = (async () => {
-    const res = await fetch('/api/firebase-config', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Failed to load Firebase configuration');
-    const cfg = await res.json();
-    if (!cfg || !cfg.projectId || !cfg.apiKey || !cfg.firestoreDatabaseId) {
-      throw new Error('Incomplete Firebase client configuration');
+    if (!state.initialized) {
+      let cfg = typeof window !== 'undefined' ? window.__CS2_FIREBASE_CONFIG__ : null;
+      if (!cfg || !cfg.projectId || !cfg.apiKey || !cfg.firestoreDatabaseId) {
+        const res = await fetch('/api/firebase-config', { cache: 'no-store' });
+        if (!res.ok) throw new Error('Failed to load Firebase configuration');
+        cfg = await res.json();
+      }
+      if (!setupFirebaseWithConfig(cfg)) {
+        throw new Error('Incomplete Firebase client configuration');
+      }
     }
 
-    const app = getApps().length ? getApp() : initializeApp({
-      projectId: cfg.projectId,
-      appId: cfg.appId,
-      apiKey: cfg.apiKey,
-      authDomain: cfg.authDomain,
-      storageBucket: cfg.storageBucket,
-      messagingSenderId: cfg.messagingSenderId,
-      measurementId: cfg.measurementId || undefined,
-    });
-    // CRITICAL: Always pass firestoreDatabaseId explicitly (never default to '(default)')
-    const db = getFirestore(app, cfg.firestoreDatabaseId);
-    const auth = getAuth(app);
-    const googleProvider = new GoogleAuthProvider();
-    googleProvider.addScope(DRIVE_FILE_SCOPE);
-    googleProvider.setCustomParameters({
-      prompt: 'select_account',
-      include_granted_scopes: 'true',
-    });
+    void testConnection().catch(() => {});
 
-    state.config = cfg;
-    state.app = app;
-    state.db = db;
-    state.auth = auth;
-    state.googleProvider = googleProvider;
-    state.initialized = true;
-
-    await testConnection();
+    const redirectPromise = processRedirectResultIfAny();
 
     await new Promise((resolve) => {
       let resolvedFirst = false;
       onAuthStateChanged(
-        auth,
+        state.auth,
         async (firebaseUser) => {
           state.authReady = true;
           state.user = firebaseUser || null;
           state.lastError = null;
           if (firebaseUser && firebaseUser.emailVerified) {
+            state.profileReady = false;
             const nextEmail = String(firebaseUser.email || '').trim().toLowerCase();
             if (cachedDriveUserEmail && nextEmail && cachedDriveUserEmail !== nextEmail) {
               clearDriveAccessToken();
@@ -993,15 +1241,19 @@ export async function init() {
             } catch (err) {
               state.lastError = err instanceof Error ? err.message : String(err);
             }
+            state.profileReady = true;
+            resolveProfileWaiters();
           } else {
             clearDriveAccessToken();
             state.profile = null;
+            state.profileReady = true;
             state.membership = null;
             state.quota = null;
             state.byokVault = null;
             state.activeGoal = null;
             state.matchSummaries = [];
             state.matchSummaryFingerprints.clear();
+            resolveProfileWaiters();
           }
           notifyListeners();
           if (!resolvedFirst) {
@@ -1011,7 +1263,9 @@ export async function init() {
         },
         (error) => {
           state.authReady = true;
+          state.profileReady = true;
           state.lastError = error instanceof Error ? error.message : String(error);
+          resolveProfileWaiters();
           notifyListeners();
           if (!resolvedFirst) {
             resolvedFirst = true;
@@ -1021,6 +1275,7 @@ export async function init() {
       );
     });
 
+    await redirectPromise.catch(() => null);
     return getState();
   })();
   return initPromise;
@@ -1028,12 +1283,32 @@ export async function init() {
 
 export async function signInWithGoogle({ syncServer = true, remember = true, locale = '' } = {}) {
   if (googlePopupPromise) return googlePopupPromise;
+  // Ensure Firebase Auth is instantiated synchronously before any await so mobile popup activation stays intact.
+  if (!state.auth || !state.googleProvider) {
+    const inlineCfg = typeof window !== 'undefined' ? window.__CS2_FIREBASE_CONFIG__ : null;
+    if (inlineCfg) setupFirebaseWithConfig(inlineCfg);
+  }
   googlePopupPromise = (async () => {
-    await init();
+    if (!state.auth || !state.googleProvider) {
+      await init();
+    }
     if (!state.auth || !state.googleProvider) {
       throw new Error('Firebase Auth is not initialized');
     }
-    const result = await signInWithPopup(state.auth, state.googleProvider);
+    const activeLocale = BLUEPRINT_LIMITS.allowedLocales.includes(locale) ? locale : getActiveLocale();
+    state.auth.languageCode = activeLocale;
+    const startedAt = Date.now();
+    let result;
+    try {
+      result = await signInWithPopup(state.auth, state.googleProvider);
+    } catch (popupErr) {
+      if (shouldFallbackToRedirect(popupErr, startedAt)) {
+        saveRedirectIntent({ mode: 'signin', remember: Boolean(remember), locale: activeLocale });
+        await signInWithRedirect(state.auth, state.googleProvider);
+        return { redirecting: true };
+      }
+      throw buildFriendlyPopupError(popupErr, activeLocale);
+    }
     const user = result?.user;
     if (!user) throw new Error('Google sign-in did not return a user');
     if (!user.emailVerified) {
@@ -1047,29 +1322,18 @@ export async function signInWithGoogle({ syncServer = true, remember = true, loc
     try {
       await ensureUserProfile(user, locale ? { preferredLocale: locale } : {});
       await loadUserSystemState(user.uid);
+      state.profileReady = true;
+      resolveProfileWaiters();
     } catch (err) {
       state.lastError = err instanceof Error ? err.message : String(err);
     }
 
     let serverSession = null;
     if (syncServer) {
-      const activeLocale = BLUEPRINT_LIMITS.allowedLocales.includes(locale) ? locale : getActiveLocale();
-      const resp = await fetch('/api/auth/google', {
-        method: 'POST',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-CS2-Locale': activeLocale,
-        },
-        body: JSON.stringify({ idToken, remember: Boolean(remember), locale: activeLocale }),
+      serverSession = await exchangeServerGoogleSession(idToken, {
+        remember: Boolean(remember),
+        locale: activeLocale,
       });
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok || !data?.ok) {
-        throw new Error(data?.error || 'Server Google authentication failed');
-      }
-      serverSession = data;
     }
 
     notifyListeners();
@@ -1088,13 +1352,22 @@ export async function signInWithGoogle({ syncServer = true, remember = true, loc
   return googlePopupPromise;
 }
 
-export async function requestDriveAccessWithFirebase({ switchAccount = false } = {}) {
+export async function requestDriveAccessWithFirebase({ switchAccount = false, locale = '' } = {}) {
   if (googlePopupPromise) return googlePopupPromise;
+  if (!state.auth || !state.googleProvider) {
+    const inlineCfg = typeof window !== 'undefined' ? window.__CS2_FIREBASE_CONFIG__ : null;
+    if (inlineCfg) setupFirebaseWithConfig(inlineCfg);
+  }
   googlePopupPromise = (async () => {
-    await init();
+    if (!state.auth || !state.googleProvider) {
+      await init();
+    }
     if (!state.auth || !state.googleProvider) {
       throw new Error('Firebase Auth is not initialized');
     }
+    const activeLocale = BLUEPRINT_LIMITS.allowedLocales.includes(locale) ? locale : getActiveLocale();
+    state.auth.languageCode = activeLocale;
+
     const provider = new GoogleAuthProvider();
     provider.addScope(DRIVE_FILE_SCOPE);
     const currentEmail = String(state.auth.currentUser?.email || '').trim();
@@ -1106,9 +1379,26 @@ export async function requestDriveAccessWithFirebase({ switchAccount = false } =
     }
     provider.setCustomParameters(customParams);
 
-    const result = state.auth.currentUser && !switchAccount
-      ? await reauthenticateWithPopup(state.auth.currentUser, provider)
-      : await signInWithPopup(state.auth, provider);
+    const startedAt = Date.now();
+    let result;
+    try {
+      result =
+        state.auth.currentUser && !switchAccount
+          ? await reauthenticateWithPopup(state.auth.currentUser, provider)
+          : await signInWithPopup(state.auth, provider);
+    } catch (popupErr) {
+      if (shouldFallbackToRedirect(popupErr, startedAt)) {
+        saveRedirectIntent({ mode: 'drive', locale: activeLocale });
+        if (state.auth.currentUser && !switchAccount) {
+          await reauthenticateWithRedirect(state.auth.currentUser, provider);
+        } else {
+          await signInWithRedirect(state.auth, provider);
+        }
+        return { redirecting: true, driveAccessToken: '' };
+      }
+      throw buildFriendlyPopupError(popupErr, activeLocale);
+    }
+
     const user = result?.user;
     if (!user) throw new Error('Google authorization did not return a user');
     const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -1130,6 +1420,7 @@ export async function signOut() {
   await firebaseSignOut(state.auth);
   state.user = null;
   state.profile = null;
+  state.profileReady = true;
   state.membership = null;
   state.quota = null;
   state.byokVault = null;
@@ -1162,6 +1453,10 @@ const api = {
   BLUEPRINT_LIMITS,
   DRIVE_FILE_SCOPE,
   init,
+  waitForProfileReady,
+  waitForRedirectResult,
+  consumePendingRedirectAuth,
+  hasPendingRedirectIntent,
   getState,
   onAuthChange,
   signInWithGoogle,
@@ -1192,6 +1487,9 @@ const api = {
 };
 
 if (typeof window !== 'undefined') {
+  if (window.__CS2_FIREBASE_CONFIG__) {
+    setupFirebaseWithConfig(window.__CS2_FIREBASE_CONFIG__);
+  }
   window.CS2Firebase = api;
   void init().catch((err) => {
     console.warn('CS2Firebase init warning:', err);

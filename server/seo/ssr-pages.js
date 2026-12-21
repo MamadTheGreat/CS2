@@ -15,6 +15,7 @@ import { buildLandingSlots } from './landing-slots.js';
 import { buildFeatureSlots, getFeatureFaqItems } from './feature-slots.js';
 import { buildSampleSlots } from './sample-slots.js';
 import { buildLegalSlots } from './legal-slots.js';
+import { loadPublicFirebaseConfig } from '../config/firebase-config.js';
 
 function stripStaticSeoHeadTags(headInner) {
   return String(headInner || '')
@@ -225,12 +226,40 @@ export function renderLegalPageHtml({ rootDir, pageKey = 'about', locale = 'en',
   });
 }
 
+function buildPublicFirebaseBootstrapScript() {
+  const cfg = loadPublicFirebaseConfig();
+  if (!cfg?.projectId || !cfg?.apiKey || !cfg?.firestoreDatabaseId) return '';
+  const personalDriveOAuthClientId = String(
+    process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || cfg?.oAuthClientId || ''
+  )
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+  const payload = {
+    ...cfg,
+    personalDriveOAuthClientId,
+    driveAuthRequired: false,
+    personalDriveEnabled: Boolean(personalDriveOAuthClientId),
+  };
+  const safeJson = JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  return `<script>window.__CS2_FIREBASE_CONFIG__=${safeJson};</script>`;
+}
+
 export function renderWorkspaceShellHtml({ rootDir, title = 'MatchMind CS2', locale = 'en' } = {}) {
   const { filePath, isDedicatedTemplate } = resolveTemplateFile(rootDir, 'app.html');
   let html = fs.readFileSync(filePath, 'utf8');
   if (isDedicatedTemplate) {
     const meta = buildNoIndexMeta(title, locale);
     html = injectHeadSeo(html, { meta, setHtmlLangDir: true });
+    const cfgScript = buildPublicFirebaseBootstrapScript();
+    if (cfgScript) {
+      html = html.replace(/<\/head>/i, `  ${cfgScript}\n</head>`);
+    }
   }
   return { html, isDedicatedTemplate };
 }

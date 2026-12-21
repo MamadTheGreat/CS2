@@ -24,8 +24,10 @@ import {
 } from '../core/auth.js';
 import {
   connectPersonalDrive,
+  createNewDriveRootFolder,
   disconnectPersonalDrive,
   getDriveState,
+  linkExistingDriveFolderWithPicker,
   loadMatchesIndex,
   loadServerSummaryStatus,
   migrateLegacyDriveData,
@@ -565,6 +567,35 @@ function renderDriveTabHtml(ctx) {
       </section>`
     : '';
 
+  const needsLink = Boolean(drive?.needsFolderLink);
+  const folderMissing = Boolean(drive?.rootFolderMissing || (!drive?.rootFolderId && connected));
+  const folderBannerHtml =
+    connected && (needsLink || folderMissing)
+      ? `<div class="settings-alert${needsLink ? ' settings-alert--danger' : ''}" role="status">
+          <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
+            <span>${esc(
+              needsLink
+                ? pickLabel(
+                    'Your previously linked CS2 Data folder is not visible to this OAuth session (drive.file scope). Pick your existing folder below so we do not create a duplicate.',
+                    'پوشهٔ قبلی «CS2 Data» با این نشست قابل مشاهده نیست (محدودیت drive.file). برای جلوگیری از ساخت پوشهٔ تکراری، پوشهٔ قبلی را از درایو انتخاب و متصل کنید.'
+                  )
+                : pickLabel(
+                    'Google Drive is connected, but no CS2 Data folder is linked yet. Pick your existing folder or create a new one.',
+                    'گوگل درایو متصل است اما هنوز پوشهٔ CS2 Data به این حساب متصل نشده. اگر از قبل پوشه دارید انتخابش کنید یا پوشهٔ جدید بسازید.'
+                  )
+            )}</span>
+            <div class="settings-row">
+              <button type="button" class="btn btn--primary btn--sm" data-st-action="drive-pick-folder" ${busy.drive ? 'disabled' : ''}>
+                ${esc(pickLabel('Link Existing CS2 Data Folder', 'اتصال به پوشهٔ قبلی (Picker)'))}
+              </button>
+              <button type="button" class="btn btn--outline btn--sm" data-st-action="drive-create-folder" ${busy.drive ? 'disabled' : ''}>
+                ${esc(pickLabel('Create New CS2 Data Folder', 'ساخت پوشهٔ جدید CS2 Data'))}
+              </button>
+            </div>
+          </div>
+        </div>`
+      : '';
+
   return `
     <section class="settings-card">
       <div class="settings-card__head">
@@ -576,6 +607,7 @@ function renderDriveTabHtml(ctx) {
       </div>
 
       ${errorBanner}
+      ${folderBannerHtml}
 
       <div class="settings-stat-grid">
         <div class="settings-stat">
@@ -607,7 +639,8 @@ function renderDriveTabHtml(ctx) {
         </button>
         ${
           connected
-            ? `<button type="button" class="btn btn--outline btn--sm" data-st-action="drive-sync" ${busy.drive ? 'disabled' : ''}>${esc(pickLabel('Sync Index', 'همگام‌سازی فهرست'))}</button>
+            ? `<button type="button" class="btn btn--outline btn--sm" data-st-action="drive-pick-folder" ${busy.drive ? 'disabled' : ''}>${esc(pickLabel('Pick Existing Folder', 'انتخاب پوشهٔ قبلی'))}</button>
+               <button type="button" class="btn btn--outline btn--sm" data-st-action="drive-sync" ${busy.drive ? 'disabled' : ''}>${esc(pickLabel('Sync Index', 'همگام‌سازی فهرست'))}</button>
                <button type="button" class="btn btn--danger btn--sm" data-st-action="drive-disconnect" ${busy.drive ? 'disabled' : ''}>${esc(pickLabel('Disconnect', 'قطع اتصال'))}</button>`
             : ''
         }
@@ -1426,9 +1459,54 @@ export async function mount(container, { router } = {}) {
       render();
       try {
         await connectPersonalDrive(action === 'drive-switch');
-        toast(pickLabel('Google Drive connected.', 'گوگل درایو متصل شد.'), 'ok');
       } catch (err) {
         toast(err?.message || pickLabel('Could not connect Google Drive.', 'اتصال گوگل درایو ناموفق بود.'), 'danger');
+      } finally {
+        busy.drive = false;
+        render();
+      }
+    } else if (action === 'drive-pick-folder') {
+      busy.drive = true;
+      render();
+      try {
+        const res = await linkExistingDriveFolderWithPicker();
+        if (res && !res.cancelled && res.ok) {
+          toast(
+            pickLabel(
+              `Linked folder (${res.matchesCount || 0} matches loaded).`,
+              `پوشه متصل شد (${fmtDigits(res.matchesCount || 0)} مسابقه بارگذاری شد).`
+            ),
+            'ok'
+          );
+        }
+      } catch (err) {
+        toast(err?.message || pickLabel('Could not link existing Drive folder.', 'اتصال به پوشهٔ قبلی ناموفق بود.'), 'danger');
+      } finally {
+        busy.drive = false;
+        render();
+      }
+    } else if (action === 'drive-create-folder') {
+      const ds = getDriveState();
+      if (ds?.needsFolderLink) {
+        const ok = await showConfirmModal({
+          title: pickLabel('Create a new CS2 Data folder?', 'ساخت پوشهٔ جدید CS2 Data؟'),
+          message: pickLabel(
+            'You already had a previous CS2 Data folder. Creating a new folder will leave old matches in the previous folder until you link or migrate it.',
+            'قبلاً یک پوشهٔ CS2 Data به حساب شما متصل بوده است. ساخت پوشهٔ جدید باعث می‌شود بازی‌های قبلی در پوشهٔ قدیمی بمانند.'
+          ),
+          confirmText: pickLabel('Create New Folder', 'ساخت پوشهٔ جدید'),
+          cancelText: pickLabel('Cancel', 'انصراف'),
+          danger: false,
+        });
+        if (!ok) return;
+      }
+      busy.drive = true;
+      render();
+      try {
+        await createNewDriveRootFolder({ allowReplaceSaved: true });
+        toast(pickLabel('CS2 Data folder created and linked.', 'پوشهٔ CS2 Data ساخته و متصل شد.'), 'ok');
+      } catch (err) {
+        toast(err?.message || pickLabel('Could not create folder.', 'ساخت پوشه ناموفق بود.'), 'danger');
       } finally {
         busy.drive = false;
         render();
@@ -1437,8 +1515,18 @@ export async function mount(container, { router } = {}) {
       busy.drive = true;
       render();
       try {
-        await loadMatchesIndex({ forceReload: true, createIfMissing: true });
-        toast(pickLabel('Matches index synced.', 'فهرست مسابقات همگام‌سازی شد.'), 'ok');
+        const res = await loadMatchesIndex({ forceReload: true, createIfMissing: false });
+        if (res?.status === 'needs_folder_link' || res?.status === 'no_folder') {
+          toast(
+            pickLabel(
+              'No accessible CS2 Data folder yet. Pick your existing folder or create a new one.',
+              'هنوز پوشهٔ قابل دسترسی یافت نشد. پوشهٔ قبلی را انتخاب کنید یا پوشهٔ جدید بسازید.'
+            ),
+            'info'
+          );
+        } else {
+          toast(pickLabel('Matches index synced.', 'فهرست مسابقات همگام‌سازی شد.'), 'ok');
+        }
       } catch (err) {
         toast(err?.message || pickLabel('Sync failed.', 'همگام‌سازی ناموفق بود.'), 'danger');
       } finally {
