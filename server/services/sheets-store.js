@@ -1130,6 +1130,96 @@ export async function findOrCreateDriveFolder(token, folderName, parentId) {
   return created.id;
 }
 
+export function formatMatchFolderWithId(baseName, tagId) {
+  const stripped = String(baseName || '')
+    .replace(/\s*\(\d{3,6}\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim() || 'CS2 Match';
+  const scoreMatch = stripped.match(/^(.+?)\s+(\d+\s*[-:]\s*\d+(?:\s*[^]*)?)$/);
+  if (scoreMatch) {
+    const mapPart = scoreMatch[1].trim().slice(0, 56);
+    const scorePart = scoreMatch[2].trim().replace(/\s+/g, ' ').slice(0, 18);
+    return `${mapPart} (${tagId}) ${scorePart}`.trim();
+  }
+  return `${stripped.slice(0, 70)} (${tagId})`.trim();
+}
+
+export async function createUniqueMatchDriveFolder(token, folderName, parentId) {
+  const baseName = sanitizeDriveFolderName(folderName);
+  const existingNames = [];
+  let pageToken = '';
+  const q = `'${escapeDriveQueryValue(parentId)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+  for (let page = 0; page < 10; page++) {
+    const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const res = await googleApiFetch(
+      `${DRIVE_FILES_URL}?q=${encodeURIComponent(q)}&fields=nextPageToken,files(id,name)&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true${tokenParam}`,
+      token,
+      { method: 'GET' },
+      'Google Drive'
+    );
+    const files = Array.isArray(res?.files) ? res.files : [];
+    for (const f of files) {
+      if (f?.name) existingNames.push(String(f.name).trim());
+    }
+    pageToken = String(res?.nextPageToken || '').trim();
+    if (!pageToken) break;
+  }
+
+  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
+  const usedIds = new Set();
+  for (const n of existingNames) {
+    const m = n.match(/\((\d{3,6})\)/);
+    if (m) usedIds.add(m[1]);
+  }
+
+  const existingTagMatch = baseName.match(/\((\d{3,6})\)/);
+  let finalName = '';
+  if (existingTagMatch && !usedIds.has(existingTagMatch[1]) && !taken.has(baseName.toLowerCase())) {
+    finalName = baseName;
+  } else {
+    for (let i = 0; i < 64; i++) {
+      const id = String(1000 + Math.floor(Math.random() * 9000));
+      if (usedIds.has(id)) continue;
+      usedIds.add(id);
+      const candidate = formatMatchFolderWithId(baseName, id);
+      if (!taken.has(candidate.toLowerCase())) {
+        finalName = candidate;
+        break;
+      }
+    }
+    if (!finalName) {
+      for (let n = 1000; n <= 99999; n++) {
+        const id = String(n);
+        if (usedIds.has(id)) continue;
+        const candidate = formatMatchFolderWithId(baseName, id);
+        if (!taken.has(candidate.toLowerCase())) {
+          finalName = candidate;
+          break;
+        }
+      }
+    }
+    if (!finalName) {
+      finalName = formatMatchFolderWithId(baseName, String(Date.now()).slice(-6));
+    }
+  }
+
+  const created = await googleApiFetch(
+    `${DRIVE_FILES_URL}?fields=id,name&supportsAllDrives=true`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: finalName,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: [parentId],
+      }),
+    },
+    'Google Drive'
+  );
+  return { id: created.id, name: created.name || finalName };
+}
+
 export async function uploadJsonToDrive(token, { fileName, jsonData, parentId }) {
   const text = typeof jsonData === 'string' ? jsonData : JSON.stringify(jsonData);
   const bytes = Buffer.from(text, 'utf8');

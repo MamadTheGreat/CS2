@@ -104,12 +104,24 @@ function createInitialSteamProfile() {
   };
 }
 
+function createInitialUserVault() {
+  return {
+    steamId64: '',
+    personalDriveFolderId: '',
+    personalDriveFolderName: '',
+    hasPersonalAiKey: false,
+    updatedAt: '',
+    storage: '',
+  };
+}
+
 const store = {
   session: createInitialSession(),
   quota: null,
   byok: createInitialByok(),
   byokRecovery: null,
   steamProfile: createInitialSteamProfile(),
+  userVault: createInitialUserVault(),
   matches: [],
   personalSummary: createInitialPersonalSummary(),
   filters: createInitialFilters(),
@@ -145,6 +157,7 @@ export function getState() {
     byok: store.byok,
     byokRecovery: store.byokRecovery,
     steamProfile: store.steamProfile,
+    userVault: store.userVault,
     matches: store.matches,
     personalSummary: store.personalSummary,
     filters: store.filters,
@@ -182,9 +195,10 @@ export function setSession(nextSession) {
       store.byok = createInitialByok();
       store.byokRecovery = null;
       store.steamProfile = createInitialSteamProfile();
+      store.userVault = createInitialUserVault();
       store.quota = null;
     }
-    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'steamProfile', 'matches', 'goals', 'chat']);
+    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'goals', 'chat']);
     return store.session;
   }
 
@@ -220,8 +234,11 @@ export function setSession(nextSession) {
   if (nextSession.byok !== undefined) {
     setByokState(nextSession.byok, {}, { silent: true });
   }
+  if (nextSession.vault !== undefined) {
+    setUserVault(nextSession.vault, { silent: true });
+  }
 
-  emitChange(['session', 'quota', 'byok']);
+  emitChange(['session', 'quota', 'byok', 'userVault']);
   return store.session;
 }
 
@@ -230,13 +247,14 @@ export function resetPersonalData({ silent = false } = {}) {
   store.byok = createInitialByok();
   store.byokRecovery = null;
   store.steamProfile = createInitialSteamProfile();
+  store.userVault = createInitialUserVault();
   store.matches = [];
   store.personalSummary = createInitialPersonalSummary();
   store.filters = createInitialFilters();
   store.goals = createInitialGoals();
   store.chat = createInitialChat();
   if (!silent) {
-    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'matches', 'personalSummary', 'filters', 'goals', 'chat']);
+    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'personalSummary', 'filters', 'goals', 'chat']);
   }
 }
 
@@ -329,6 +347,23 @@ export function setSteamProfile(patch) {
   };
   emitChange(['steamProfile']);
   return store.steamProfile;
+}
+
+export function setUserVault(vault, { silent = false } = {}) {
+  if (!vault || typeof vault !== 'object') {
+    store.userVault = createInitialUserVault();
+  } else {
+    store.userVault = {
+      steamId64: String(vault.steamId64 || '').trim(),
+      personalDriveFolderId: String(vault.personalDriveFolderId || '').trim(),
+      personalDriveFolderName: String(vault.personalDriveFolderName || '').trim(),
+      hasPersonalAiKey: Boolean(vault.hasPersonalAiKey),
+      updatedAt: String(vault.updatedAt || ''),
+      storage: String(vault.storage || ''),
+    };
+  }
+  if (!silent) emitChange(['userVault']);
+  return store.userVault;
 }
 
 export function setMatches(list) {

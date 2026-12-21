@@ -50,61 +50,53 @@ export const LANDING_FAQ_ITEMS = {
   en: [
     {
       q: 'Is MatchMind CS2 free to use?',
-      a: 'Yes. You get a free daily quota for AI Coach chats, deep analyses, and demo parsing, plus unlimited access to the live sample, 2D radar, and deterministic match reports. You can also connect your own Gemini API key (BYOK) for unlimited AI use.',
+      a: 'Yes. Every account receives a daily free quota for coaching chats, deep reviews, and server demo parsing, along with unlimited 2D radar heatmaps and match reports. Connecting your own Gemini API key (BYOK) removes daily AI limits.',
     },
     {
-      q: 'How does Google Drive storage keep my CS2 data private?',
-      a: 'MatchMind CS2 requests only the per-file drive.file scope to create and read analysis files inside your own "CS2 Data" folder. It cannot access unrelated Drive files, and your OAuth token is never saved to localStorage.',
+      q: 'Who can access my Google Drive files?',
+      a: 'Only you. MatchMind CS2 requests the restricted drive.file scope solely for your "CS2 Data" folder. Unrelated Drive files remain inaccessible, and your Drive token stays strictly in browser memory.',
     },
     {
-      q: 'Which CS2 demo formats and matchmaking modes are supported?',
-      a: 'MatchMind CS2 supports standard .dem and compressed .dem.bz2 replays from Premier, FACEIT, and Competitive matchmaking, automatically validating real Source 2 (PBDEMS2) headers.',
+      q: 'Which demo formats and modes are supported?',
+      a: 'Standard .dem and compressed .dem.bz2 replays from Premier, FACEIT, and Competitive matchmaking. Authentic Source 2 (PBDEMS2) headers are validated automatically before parsing.',
     },
     {
-      q: 'How are Premier and FACEIT rank benchmarks calculated?',
-      a: 'Every player is mapped to 7 competitive tiers (Premier <5k to 30k+, FACEIT Level 1 to 10+) and adjusted for role (Entry, AWPer, Support, Lurker, IGL, Flex) across 9 deterministic metrics.',
+      q: 'How are Premier and FACEIT benchmarks calculated?',
+      a: 'Your Premier rating or FACEIT Level (1–10) is mapped across 7 competitive tiers and calibrated to your primary role (Entry, AWPer, Support, Lurker, IGL, or Flex) across 9 core metrics.',
     },
     {
-      q: 'Can I try the analyzer without signing in?',
-      a: 'Yes. Open the Live Sample to inspect a real de_mirage overtime replay with scoreboard, CT/T splits, 2D radar, economy stats, and pre-computed AI coaching insights — no login required.',
+      q: 'What is the 5v5 League section?',
+      a: 'A separate, read-only archive of our structured community 5v5 league featuring BO3/BO5 map vetos, team balancing, medals, and match history. Your personal demos remain completely isolated.',
     },
     {
-      q: 'What is the 5v5 Showcase tab?',
-      a: "It is a separate, read-only showcase of the creator's community 5v5 league (drafts, balancing, medals, and histories). Public users are completely isolated and never appear in that roster.",
-    },
-    {
-      q: 'Is my personal Gemini API key (BYOK) safe?',
-      a: 'Keys are encrypted server-side using AES-256-GCM bound to your unique account ID, shown only masked (AIza••••1234), never logged or placed in browser storage, and can be deleted instantly.',
+      q: 'How is my personal Gemini API key (BYOK) protected?',
+      a: 'Keys are encrypted server-side with AES-256-GCM bound to your unique account ID, displayed only in masked form (AIza••••1234), excluded from browser storage, and deletable in one click.',
     },
   ],
   fa: [
     {
       q: 'آیا استفاده از MatchMind CS2 رایگان است؟',
-      a: 'بله. سهمیهٔ رایگان روزانه برای چت مربی، تحلیل عمیق و آپلود دمو در اختیار دارید و گزارش‌های قطعی، رادار ۲بعدی و نمونهٔ زنده همیشه رایگان‌اند. با کلید شخصی Gemini هم می‌توانید نامحدود از AI استفاده کنید.',
+      a: 'بله. هر کاربر سهمیه رایگان روزانه برای گفت‌وگو با مربی، تحلیل عمیق و پردازش دمو در اختیار دارد و دسترسی به رادار ۲بعدی، هیت‌مپ و گزارش مسابقات همواره نامحدود است. با ثبت کلید شخصی Gemini (BYOK) محدودیت روزانه هوش مصنوعی برداشته می‌شود.',
     },
     {
-      q: 'ذخیره‌سازی در Google Drive چطور حریم خصوصی را حفظ می‌کند؟',
-      a: 'برنامه فقط اسکوپ فایل‌محور drive.file را برای پوشهٔ «CS2 Data» می‌خواهد، به سایر فایل‌های شما هیچ دسترسی ندارد و توکن درایو هرگز در localStorage ذخیره نمی‌شود.',
+      q: 'دسترسی برنامه به Google Drive چگونه مدیریت می‌شود؟',
+      a: 'برنامه تنها با اسکوپ محدود drive.file به پوشه «CS2 Data» دسترسی دارد و هیچ دسترسی به سایر فایل‌های درایو شما ندارد. توکن اتصال نیز در حافظه مرورگر (localStorage) ذخیره نمی‌شود.',
     },
     {
-      q: 'چه فرمت‌های دمو و مودهایی پشتیبانی می‌شوند؟',
-      a: 'فایل‌های .dem و .dem.bz2 از Premier، FACEIT و Competitive پشتیبانی می‌شوند و هدر واقعی دمو (PBDEMS2) پیش از پارس بررسی می‌شود.',
+      q: 'چه فرمت‌هایی از دمو و کدام مودها پشتیبانی می‌شوند؟',
+      a: 'فایل‌های .dem و .dem.bz2 از مودهای Premier، FACEIT و Competitive پشتیبانی می‌شوند و پیش از آغاز پردازش، هدر معتبر دموی Source 2 (PBDEMS2) بررسی می‌گردد.',
     },
     {
-      q: 'معیارهای رنک Premier و FACEIT چطور محاسبه می‌شوند؟',
-      a: 'رتبهٔ شما روی ۷ سطح رقابتی (Premier زیر ۵k تا ۳۰k+ و FACEIT ۱ تا ۱۰+) نگاشت می‌شود و بر اساس نقش اصلی‌تان در ۹ شاخص کلیدی مقایسه می‌گردد.',
+      q: 'مقایسه رنک Premier و FACEIT بر چه مبنایی انجام می‌شود؟',
+      a: 'رنک Premier (زیر 5k تا 30k+) یا لول FACEIT (۱ تا ۱۰) در ۷ سطح رقابتی دسته‌بندی می‌شود و ۹ شاخص کلیدی شما با توجه به نقش اصلی‌تان (Entry، AWPer، Support، Lurker، IGL یا Flex) سنجیده می‌شود.',
     },
     {
-      q: 'آیا بدون ورود با گوگل هم می‌توانم امکانات را امتحان کنم؟',
-      a: 'بله. از صفحهٔ نمونهٔ زنده یک بازی واقعی de_mirage را با اسکوربورد، تفکیک CT/T، رادار ۲بعدی، اکونومی و تحلیل آمادهٔ مربی بدون لاگین بررسی کنید.',
+      q: 'بخش لیگ ۵v۵ چه کاربردی دارد؟',
+      a: 'یک آرشیو مستقل و فقط‌خواندنی از لیگ ۵v۵ دوستانه سازنده شامل پیک و بن BO3/BO5، بالانس تیم‌ها، مدال‌ها و تاریخچه بازی‌هاست. داده‌ها و دموهای شخصی شما هیچ تداخلی با این بخش ندارند.',
     },
     {
-      q: 'تب ویترین ۵v۵ چیست؟',
-      a: 'یک ویترین مجزا و فقط‌خواندنی از لیگ دوستانهٔ ۵v۵ سازنده (درفت، بالانس تیم، مدال‌ها و تاریخچه) است. کاربران عمومی کاملاً جدا هستند و وارد آن لیست نمی‌شوند.',
-    },
-    {
-      q: 'آیا کلید شخصی Gemini (BYOK) امن است؟',
-      a: 'کلید شما در سرور با AES-256-GCM و اتصال به شناسهٔ یکتای حساب رمزنگاری می‌شود، فقط به‌صورت پوشیده (AIza••••1234) نمایش می‌یابد، در حافظهٔ مرورگر ذخیره نمی‌شود و هر لحظه با یک کلیک حذف می‌شود.',
+      q: 'امنیت کلید شخصی Gemini (BYOK) چگونه تضمین می‌شود؟',
+      a: 'کلید شما در سمت سرور با AES-256-GCM و شناسه یکتای حسابتان رمزنگاری می‌شود، تنها به‌صورت پوشیده (AIza••••1234) نمایش داده می‌شود، در مرورگر ذخیره نمی‌گردد و با یک کلیک قابل حذف است.',
     },
   ],
 };
@@ -114,14 +106,14 @@ export const SEO_PAGE_DEFS = {
     paths: { en: '/', fa: '/fa' },
     ogImages: { en: '/assets/seo/og-cs2-coach-en.webp', fa: '/assets/seo/og-cs2-coach-fa.webp' },
     en: {
-      title: 'MatchMind CS2 | AI CS2 Demo Analyzer & Coach',
-      description: 'Upload CS2 .dem files for instant 2D radar heatmaps, CT/T splits, Premier & FACEIT rank benchmarks, and AI coaching stored privately in your Google Drive.',
-      ogImageAlt: 'MatchMind CS2 tactical demo analytics dashboard showing 2D radar heatmap and Premier/FACEIT benchmarks',
+      title: 'MatchMind CS2 | Demo Review, 2D Radar & AI Coach',
+      description: 'Upload CS2 .dem or .dem.bz2 replays for 2D radar heatmaps, CT/T and economy analysis, Premier & FACEIT benchmarks, and coaching archived in your Google Drive.',
+      ogImageAlt: 'MatchMind CS2 dashboard with 2D radar heatmap and Premier/FACEIT rank benchmarks',
     },
     fa: {
-      title: 'MatchMind CS2 | آنالیز دمو و بازی کانتر استرایک ۲',
-      description: 'دموهای .dem کانتر ۲ را تحلیل کنید: رادار ۲بعدی نقاط داغ، تفکیک CT/T، مقایسه با رنک Premier و FACEIT و مربی هوش مصنوعی روی Google Drive شخصی شما.',
-      ogImageAlt: 'داشبورد تحلیل دمو MatchMind CS2 با رادار ۲بعدی، آمار CT/T و مقایسه با رنک Premier و FACEIT',
+      title: 'MatchMind CS2 | آنالیز تخصصی دمو، رادار ۲بعدی و مربی CS2',
+      description: 'آنالیز فایل‌های .dem کانتر ۲: هیت‌مپ و رادار ۲بعدی، تفکیک CT/T و Eco/Force-Buy، مقایسه با رنک Premier و FACEIT و مربی‌گری مبتنی بر داده در Google Drive شخصی شما.',
+      ogImageAlt: 'داشبورد MatchMind CS2 با رادار ۲بعدی، هیت‌مپ و مقایسه با رنک Premier و FACEIT',
     },
   },
   'cs2-demo-analyzer': {

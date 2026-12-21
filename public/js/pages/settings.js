@@ -11,6 +11,7 @@ import {
   ensureByokRestoredFromVault,
   getActivePlayer,
   getSession,
+  getUserVault,
   isAuthenticated,
   isLobbyMemberSession,
   isVerifiedFirebaseSession,
@@ -18,6 +19,7 @@ import {
   logout,
   mustChangePassword,
   refreshQuotaAndByok,
+  saveUserVaultPatch,
   signInWithGoogle,
   syncSteamProfileForCurrentUser,
   unlinkLobbyGoogle,
@@ -35,7 +37,7 @@ import {
   setPersonalSummarySharing,
   subscribeDriveState,
 } from '../core/drive.js';
-import { getState, setByokState, setQuota, setSteamProfile, subscribe } from '../core/state.js';
+import { getState, setByokState, setQuota, setSteamProfile, setUserVault, subscribe } from '../core/state.js';
 import {
   esc,
   fmtDate,
@@ -451,6 +453,20 @@ function renderProfileTabHtml(ctx) {
               </div>`
         }
         ${profileDraft.steamMsg ? `<p class="text-xs ${steamMsgCls}" id="st-steam-msg">${esc(profileDraft.steamMsg)}</p>` : !profileDraft.steamId64 || ctx.editingSteam ? `<p class="field__hint">${esc(pickLabel('Optional — paste a 17-digit SteamID64 starting with 7656119 or a Steam profile URL.', 'اختیاری — شناسهٔ ۱۷ رقمی SteamID64 یا لینک پروفایل استیم خود را وارد کنید.'))}</p>` : ''}
+        ${(() => {
+          const validId = STEAM_ID64_RE.test(String(profileDraft.steamId64 || '').trim())
+            ? String(profileDraft.steamId64).trim()
+            : '';
+          const profileWebUrl = validId
+            ? `https://steamcommunity.com/profiles/${validId}/`
+            : 'https://steamcommunity.com/my/';
+          const profileSteamAppUrl = `steam://openurl/${profileWebUrl}`;
+          return `<div class="settings-row" style="gap:8px;flex-wrap:wrap;margin-top:8px" id="st-steam-quick-links">
+            <a class="btn btn--outline btn--sm" href="${esc(profileSteamAppUrl)}">${esc(pickLabel('Open in Steam App (Desktop)', 'باز کردن در برنامه استیم (دسکتاپ)'))}</a>
+            <a class="btn btn--ghost btn--sm" href="${esc(profileWebUrl)}" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Open Steam Profile (Mobile / Web)', 'صفحه پروفایل استیم (موبایل / وب)'))}</a>
+          </div>
+          ${!validId || ctx.editingSteam ? `<p class="field__hint" style="margin-top:4px">${esc(pickLabel('In Steam, copy your profile URL (steamcommunity.com/profiles/7656119...) and paste it above.', 'در صفحه استیم، لینک پروفایل خود (steamcommunity.com/profiles/7656119...) را کپی و در کادر بالا وارد کنید.'))}</p>` : ''}`;
+        })()}
         ${renderSteamProfileCard()}
       </div>
 
@@ -905,6 +921,14 @@ export async function mount(container, { router } = {}) {
     typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.profile || null : null,
     getActivePlayer()
   );
+  {
+    const vaultSteam = String(getUserVault?.()?.steamId64 || '').trim();
+    if (!profileDraft.steamId64 && STEAM_ID64_RE.test(vaultSteam)) {
+      profileDraft.steamId64 = vaultSteam;
+      profileDraft.steamInput = vaultSteam;
+      profileDraft.steamStatus = 'verified';
+    }
+  }
 
   const getContext = () => {
     const state = getState();
@@ -1007,6 +1031,15 @@ export async function mount(container, { router } = {}) {
       if (byokRes?.ok) {
         if (byokRes.byok) setByokState(byokRes.byok);
         if (byokRes.quota) setQuota(byokRes.quota);
+        if (byokRes.vault) {
+          setUserVault(byokRes.vault);
+          const vSteam = String(byokRes.vault.steamId64 || '').trim();
+          if (!profileDraft.steamId64 && STEAM_ID64_RE.test(vSteam)) {
+            profileDraft.steamId64 = vSteam;
+            profileDraft.steamInput = vSteam;
+            profileDraft.steamStatus = 'verified';
+          }
+        }
         if (
           byokRes.byokVault?.ct &&
           isVerifiedFirebaseSession() &&
@@ -1042,25 +1075,29 @@ export async function mount(container, { router } = {}) {
 
   const commitProfileAutoSave = async () => {
     if (destroyed) return;
-    if (!isVerifiedFirebaseSession() || typeof window.CS2Firebase?.updateUserProfile !== 'function') {
-      setAutoSaveStatus(
-        pickLabel('Sign in with Google to auto-save.', 'برای ذخیرهٔ خودکار با گوگل وارد شوید.'),
-        ''
-      );
-      return;
-    }
     const seq = ++autoSaveSeq;
     setAutoSaveStatus(pickLabel('Saving...', 'در حال ذخیره...'), '');
     try {
-      await window.CS2Firebase.updateUserProfile({
-        steamId64: profileDraft.steamId64 || '',
-        rankSystem: profileDraft.rankSystem,
-        rankLabel: profileDraft.rankSystem === 'unranked' ? '' : profileDraft.rankLabel,
-        rankTierId: profileDraft.rankSystem === 'unranked' ? 'unranked' : profileDraft.rankTierId,
-        mainRole: profileDraft.mainRole,
-        preferredMaps: profileDraft.preferredMaps.slice(0, 9),
-        onboardingCompleted: true,
-      });
+      const vaultSaved = isAuthenticated()
+        ? await saveUserVaultPatch({ steamId64: profileDraft.steamId64 || '' })
+        : null;
+      if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.updateUserProfile === 'function') {
+        await window.CS2Firebase.updateUserProfile({
+          steamId64: profileDraft.steamId64 || '',
+          rankSystem: profileDraft.rankSystem,
+          rankLabel: profileDraft.rankSystem === 'unranked' ? '' : profileDraft.rankLabel,
+          rankTierId: profileDraft.rankSystem === 'unranked' ? 'unranked' : profileDraft.rankTierId,
+          mainRole: profileDraft.mainRole,
+          preferredMaps: profileDraft.preferredMaps.slice(0, 9),
+          onboardingCompleted: true,
+        });
+      } else if (!vaultSaved) {
+        setAutoSaveStatus(
+          pickLabel('Sign in with Google to auto-save.', 'برای ذخیرهٔ خودکار با گوگل وارد شوید.'),
+          ''
+        );
+        return;
+      }
       if (destroyed || seq !== autoSaveSeq) return;
       setAutoSaveStatus(pickLabel('Saved ✓', 'ذخیره شد ✓'), 'ok');
     } catch (err) {
@@ -1153,6 +1190,7 @@ export async function mount(container, { router } = {}) {
     });
     if (!confirmed) return;
     if (!isVerifiedFirebaseSession() || typeof window.CS2Firebase?.updateUserProfile !== 'function') {
+      await saveUserVaultPatch({ steamId64: '' });
       profileDraft.steamId64 = '';
       profileDraft.steamInput = '';
       profileDraft.steamStatus = '';
@@ -1165,7 +1203,10 @@ export async function mount(container, { router } = {}) {
     busy.steam = true;
     render();
     try {
-      await window.CS2Firebase.updateUserProfile({ steamId64: '' });
+      await saveUserVaultPatch({ steamId64: '' });
+      if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.updateUserProfile === 'function') {
+        await window.CS2Firebase.updateUserProfile({ steamId64: '' });
+      }
       profileDraft.steamId64 = '';
       profileDraft.steamInput = '';
       profileDraft.steamStatus = '';
@@ -1222,6 +1263,7 @@ export async function mount(container, { router } = {}) {
       const res = await rpc('playerSaveByok', { apiKey });
       if (res?.byok) setByokState(res.byok);
       if (res?.quota) setQuota(res.quota);
+      if (res?.vault) setUserVault(res.vault);
       if (
         res?.byokVault?.ct &&
         isVerifiedFirebaseSession() &&
@@ -1295,6 +1337,7 @@ export async function mount(container, { router } = {}) {
       const res = await rpc('playerDeleteByok');
       if (res?.byok) setByokState(res.byok);
       if (res?.quota) setQuota(res.quota);
+      if (res?.vault) setUserVault(res.vault);
       if (
         isVerifiedFirebaseSession() &&
         typeof window.CS2Firebase?.deleteByokVault === 'function'

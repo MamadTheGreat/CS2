@@ -916,6 +916,7 @@ html[dir='rtl'] .sample-team-score__label {
   height: auto;
   aspect-ratio: 1 / 1;
   display: block;
+  direction: ltr;
 }
 
 .cs2-radar-zone {

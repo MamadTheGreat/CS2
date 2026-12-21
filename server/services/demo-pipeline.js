@@ -38,6 +38,7 @@ import {
   safeJson,
   sanitizeDriveFolderName,
   findOrCreateDriveFolder,
+  createUniqueMatchDriveFolder,
   uploadJsonToDrive,
   invalidateDemoCaches,
   listDriveDemoArchives,
@@ -1685,7 +1686,7 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
     throw createError('پروندهٔ استخراج‌شده دمو یافت نشد یا منقضی شده است؛ لطفاً فایل دمو را دوباره پردازش کنید.', 400);
   }
 
-  const safeFolderName = sanitizeDriveFolderName(matchInput.demoFolderName || job.defaultFolderName || 'CS2 Match');
+  let safeFolderName = sanitizeDriveFolderName(matchInput.demoFolderName || job.defaultFolderName || 'CS2 Match');
   const primaryPath = job.overviewPath || job.matchPath;
   const secondaryPath = job.deepPath || job.rawPath;
   const primaryDoc = JSON.parse(await fs.promises.readFile(primaryPath, 'utf8'));
@@ -1899,9 +1900,9 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
   const userDriveToken = cleanUserDriveToken(driveToken);
   const attemptDriveUpload = async (effectiveDriveToken) => {
     let parentDemoRootId = DRIVE_DEMO_FOLDER_ID;
-    let folderId = '';
+    let folderInfo = null;
     try {
-      folderId = await findOrCreateDriveFolder(effectiveDriveToken, safeFolderName, parentDemoRootId);
+      folderInfo = await createUniqueMatchDriveFolder(effectiveDriveToken, safeFolderName, parentDemoRootId);
     } catch (parentErr) {
       if (
         Number(parentErr?.status || 0) === 404 &&
@@ -1909,10 +1910,15 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
         DRIVE_FOLDER_ID !== DRIVE_DEMO_FOLDER_ID
       ) {
         parentDemoRootId = await findOrCreateDriveFolder(effectiveDriveToken, DRIVE_DEMO_ROOT_NAME, DRIVE_FOLDER_ID);
-        folderId = await findOrCreateDriveFolder(effectiveDriveToken, safeFolderName, parentDemoRootId);
+        folderInfo = await createUniqueMatchDriveFolder(effectiveDriveToken, safeFolderName, parentDemoRootId);
       } else {
         throw parentErr;
       }
+    }
+    const folderId = folderInfo.id;
+    if (folderInfo.name) {
+      safeFolderName = folderInfo.name;
+      reportOut = { ...reportOut, drive_folder_name: safeFolderName };
     }
 
     const mUp = await uploadJsonToDrive(effectiveDriveToken, {

@@ -74,7 +74,7 @@ export function registerPageRoutes(app, { rootDir, express }) {
       locale,
       req,
     });
-    res.set('Cache-Control', isDedicatedTemplate ? PUBLIC_CACHE_HEADER : 'no-store');
+    res.set('Cache-Control', isDedicatedTemplate ? 'no-cache, max-age=0, must-revalidate' : 'no-store');
     res.type('text/html; charset=utf-8').send(html);
   });
 

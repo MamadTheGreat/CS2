@@ -97,8 +97,8 @@
 
   const MAP_CALLOUT_ZONES = Object.freeze({
     de_mirage: Object.freeze([
+      { name: 'A Site', x: [-860, -120], y: [-2360, -1550] },
       { name: 'Palace', x: [-250, 350], y: [-2480, -1950] },
-      { name: 'A Site', x: [-860, -120], y: [-2150, -1550] },
       { name: 'A Ramp', x: [-120, 620], y: [-1900, -1200] },
       { name: 'Jungle', x: [-1220, -800], y: [-1700, -1180] },
       { name: 'Ticket Booth', x: [-1550, -1080], y: [-2450, -1880] },
@@ -116,14 +116,14 @@
       { name: 'Mid', x: [-560, 180], y: [-920, -180] },
     ]),
     de_inferno: Object.freeze([
-      { name: 'A Site', x: [1720, 2460], y: [180, 920] },
+      { name: 'A Site', x: [1720, 2460], y: [140, 920] },
       { name: 'Pit', x: [2220, 2720], y: [-120, 480] },
-      { name: 'Apartments', x: [1300, 2320], y: [-520, 180] },
+      { name: 'Apartments', x: [1300, 2320], y: [-520, 140] },
       { name: 'Library', x: [1650, 2240], y: [920, 1480] },
       { name: 'Arch', x: [1080, 1650], y: [1020, 1680] },
       { name: 'CT Spawn', x: [1480, 2480], y: [1480, 2480] },
       { name: 'Coffins', x: [420, 920], y: [2920, 3380] },
-      { name: 'B Site', x: [180, 980], y: [2220, 3160] },
+      { name: 'B Site', x: [100, 980], y: [2220, 3160] },
       { name: 'Banana', x: [260, 1080], y: [980, 2220] },
       { name: 'Alt Mid', x: [-400, 820], y: [-620, 220] },
       { name: 'Mid', x: [220, 1180], y: [180, 1020] },
@@ -147,13 +147,13 @@
       { name: 'T Spawn', x: [-1280, 60], y: [-1120, -260] },
     ]),
     de_nuke: Object.freeze([
+      { name: 'A Site', x: [420, 940], y: [-1060, -450], z: [-495, 160], z_required: true },
+      { name: 'B Site', x: [340, 920], y: [-1300, -450], z: [-920, -496], z_required: true },
       { name: 'Heaven', x: [840, 1260], y: [-1120, -620], z: [-320, 240], z_required: true },
       { name: 'Hut', x: [120, 520], y: [-1020, -620], z: [-495, 60], z_required: true },
       { name: 'Squeaky', x: [100, 520], y: [-1440, -1020], z: [-495, 60], z_required: true },
-      { name: 'A Site', x: [260, 960], y: [-1360, -660], z: [-495, 160], z_required: true },
       { name: 'Lobby', x: [-440, 180], y: [-1480, -740], z: [-495, 120], z_required: true },
-      { name: 'Ramp', x: [420, 1180], y: [-620, 180], z: [-640, 160] },
-      { name: 'B Site', x: [220, 1020], y: [-1380, -620], z: [-920, -496], z_required: true },
+      { name: 'Ramp', x: [420, 1180], y: [-449, 180], z: [-640, 160] },
       { name: 'Control Room', x: [-220, 220], y: [-1180, -740], z: [-920, -496], z_required: true },
       { name: 'Secret', x: [980, 1660], y: [-1760, -1060], z: [-920, -420], z_required: true },
       { name: 'Yard', x: [360, 1380], y: [-2380, -1380], z: [-495, 120] },
@@ -162,26 +162,26 @@
       { name: 'T Spawn', x: [-2260, -1240], y: [-1520, -480] },
     ]),
     de_ancient: Object.freeze([
-      { name: 'A Site', x: [-940, -160], y: [820, 1580] },
-      { name: 'A Main', x: [-1360, -520], y: [-40, 820] },
+      { name: 'A Site', x: [-1680, -1120], y: [640, 1020] },
+      { name: 'A Main', x: [-1360, -520], y: [-40, 640] },
       { name: 'Donut', x: [-180, 380], y: [460, 1180] },
       { name: 'Temple', x: [-560, 260], y: [1580, 2060] },
       { name: 'CT Spawn', x: [-560, 480], y: [1480, 2120] },
-      { name: 'B Site', x: [680, 1460], y: [260, 1080] },
-      { name: 'Cave', x: [460, 940], y: [-480, 360] },
-      { name: 'B Ramp', x: [680, 1460], y: [-720, 260] },
+      { name: 'B Site', x: [580, 1160], y: [-140, 280] },
+      { name: 'Cave', x: [460, 940], y: [-480, -140] },
+      { name: 'B Ramp', x: [680, 1460], y: [-720, -140] },
       { name: 'House', x: [120, 740], y: [740, 1380] },
       { name: 'Elbow', x: [-620, 140], y: [-460, 220] },
       { name: 'Mid', x: [-140, 560], y: [-380, 560] },
       { name: 'T Spawn', x: [-780, 420], y: [-2280, -1280] },
     ]),
     de_anubis: Object.freeze([
-      { name: 'A Site', x: [680, 1460], y: [180, 1080] },
+      { name: 'A Site', x: [880, 1580], y: [1660, 2340] },
       { name: 'A Main', x: [620, 1380], y: [-760, 180] },
       { name: 'Connector', x: [120, 720], y: [-220, 460] },
       { name: 'Palace', x: [-240, 320], y: [1120, 1820] },
       { name: 'CT Spawn', x: [-760, 360], y: [1480, 2340] },
-      { name: 'B Site', x: [-1680, -820], y: [360, 1180] },
+      { name: 'B Site', x: [-1300, -780], y: [460, 940] },
       { name: 'B Main', x: [-1560, -840], y: [-680, 360] },
       { name: 'Canal', x: [-760, 140], y: [-260, 480] },
       { name: 'Bridge', x: [-340, 260], y: [-760, -180] },
@@ -190,12 +190,12 @@
       { name: 'T Spawn', x: [-680, 560], y: [-2380, -1380] },
     ]),
     de_overpass: Object.freeze([
-      { name: 'A Site', x: [-2680, -1960], y: [340, 1080], z: [140, 620] },
+      { name: 'A Site', x: [-2680, -1720], y: [340, 1080], z: [140, 620] },
       { name: 'Bathrooms', x: [-3120, -2380], y: [-480, 340], z: [140, 620] },
       { name: 'Long A', x: [-4240, -3120], y: [-420, 680], z: [120, 620] },
       { name: 'Bank', x: [-2840, -2060], y: [1080, 1620], z: [140, 620] },
       { name: 'CT Spawn', x: [-2320, -1580], y: [880, 1520], z: [120, 620] },
-      { name: 'B Site', x: [-1180, -360], y: [-680, 220], z: [-180, 260] },
+      { name: 'B Site', x: [-1340, -860], y: [-200, 300], z: [-180, 260] },
       { name: 'Monster', x: [-980, -320], y: [-1560, -680], z: [-180, 220] },
       { name: 'Water', x: [-1760, -980], y: [-1240, -480], z: [-180, 160] },
       { name: 'Connector', x: [-2520, -1840], y: [-980, -260], z: [-120, 320] },
@@ -204,26 +204,66 @@
       { name: 'T Spawn', x: [-2020, -1080], y: [-2780, -1880] },
     ]),
     de_train: Object.freeze([
-      { name: 'A Site', x: [-60, 860], y: [-620, 280], z: [-260, 180] },
+      { name: 'A Site', x: [-389, 631], y: [-208, 527], z: [-260, 180] },
       { name: 'Ivy', x: [680, 1480], y: [220, 1080], z: [-240, 180] },
-      { name: 'A Main', x: [-860, -60], y: [-240, 360], z: [-260, 180] },
+      { name: 'A Main', x: [-860, -390], y: [-240, 360], z: [-260, 180] },
       { name: 'Popdog', x: [-680, -180], y: [-1280, -560], z: [-280, 180] },
-      { name: 'Connector', x: [-180, 540], y: [-1180, -580], z: [-260, 180] },
-      { name: 'B Site', x: [-220, 820], y: [-1820, -1060], z: [-280, 180] },
-      { name: 'B Upper', x: [-920, -220], y: [-1680, -1120], z: [-50, 260], z_required: true },
-      { name: 'B Lower', x: [-920, -220], y: [-1680, -1120], z: [-320, -51], z_required: true },
+      { name: 'Connector', x: [-180, 540], y: [-890, -400], z: [-260, 180] },
+      { name: 'B Site', x: [-389, 754], y: [-1596, -902], z: [-280, 180] },
+      { name: 'B Upper', x: [-920, -390], y: [-1680, -1120], z: [-50, 260], z_required: true },
+      { name: 'B Lower', x: [-920, -390], y: [-1680, -1120], z: [-320, -51], z_required: true },
       { name: 'CT Spawn', x: [1060, 1820], y: [-1240, -360] },
       { name: 'T Spawn', x: [-1980, -1140], y: [460, 1480] },
     ]),
     de_vertigo: Object.freeze([
-      { name: 'A Site', x: [-1120, -220], y: [-680, 240], z: [11700, 12100], z_required: true },
+      { name: 'A Site', x: [-560, -20], y: [-780, -480], z: [11700, 12100], z_required: true },
       { name: 'A Ramp', x: [-1480, -680], y: [-1280, -680], z: [11520, 12020], z_required: true },
-      { name: 'B Site', x: [-2420, -1580], y: [-480, 420], z: [11700, 12100], z_required: true },
+      { name: 'B Site', x: [-2460, -2060], y: [580, 1000], z: [11700, 12100], z_required: true },
       { name: 'Mid', x: [-1640, -960], y: [-420, 380], z: [11700, 12100], z_required: true },
       { name: 'CT Spawn', x: [-1820, -980], y: [420, 1080], z: [11700, 12100], z_required: true },
       { name: 'Lower Mid', x: [-1680, -820], y: [-780, 240], z: [11280, 11699], z_required: true },
       { name: 'Lower B Stairs', x: [-2420, -1580], y: [-640, 180], z: [11280, 11699], z_required: true },
       { name: 'T Spawn', x: [-1880, -960], y: [-1640, -820], z: [11280, 11699], z_required: true },
+    ]),
+  });
+
+  // Exact center pixels of the real red/orange bomb-site outline boxes inside each 1024x1024 radar PNG.
+  const MAP_BOMB_SITE_LABELS = Object.freeze({
+    de_mirage: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 556, cy: 782, deck: 'shared' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 235, cy: 289, deck: 'shared' }),
+    ]),
+    de_inferno: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 830, cy: 695, deck: 'shared' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 497, cy: 223, deck: 'shared' }),
+    ]),
+    de_dust2: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 814, cy: 172, deck: 'shared' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 212, cy: 128, deck: 'shared' }),
+    ]),
+    de_nuke: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 590, cy: 515, deck: 'upper' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 583, cy: 536, deck: 'lower' }),
+    ]),
+    de_ancient: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 309, cy: 267, deck: 'shared' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 765, cy: 419, deck: 'shared' }),
+    ]),
+    de_anubis: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 772, cy: 255, deck: 'shared' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 336, cy: 504, deck: 'shared' }),
+    ]),
+    de_overpass: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 505, cy: 210, deck: 'shared' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 714, cy: 329, deck: 'shared' }),
+    ]),
+    de_train: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 595, cy: 470, deck: 'shared' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 610, cy: 815, deck: 'shared' }),
+    ]),
+    de_vertigo: Object.freeze([
+      Object.freeze({ label: 'A', zone: 'A Site', cx: 721, cy: 598, deck: 'upper' }),
+      Object.freeze({ label: 'B', zone: 'B Site', cx: 227, cy: 241, deck: 'upper' }),
     ]),
   });
 
@@ -356,6 +396,73 @@
     return null;
   }
 
+  function normalizeBombSiteLabel(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (!s) return null;
+    if (s === 'a' || s === 'a site' || s === 'site a' || s === 'bombsite_a' || s === 'bombsitea') return 'A Site';
+    if (s === 'b' || s === 'b site' || s === 'site b' || s === 'bombsite_b' || s === 'bombsiteb') return 'B Site';
+    return null;
+  }
+
+  function resolveBombPlantCallout(mapName, pt) {
+    const norm = normalizeMapKey(mapName);
+    if (!pt || typeof pt !== 'object') return null;
+    // Direct explicit site name wins
+    const direct = normalizeBombSiteLabel(pt.bombsite || pt.area_callout);
+    if (direct) return direct;
+    if (!norm) return null;
+
+    const siteZones = (MAP_CALLOUT_ZONES[norm] || []).filter((z) => z.name === 'A Site' || z.name === 'B Site');
+    if (!siteZones.length) return null;
+
+    const meta = MAP_RADAR_META[norm];
+    const rx = toFinite(pt.radar_x);
+    const ry = toFinite(pt.radar_y);
+    if (rx !== null && ry !== null) {
+      const worldX = meta.pos_x + rx * meta.scale;
+      const worldY = meta.pos_y - ry * meta.scale;
+      const worldZ = (meta.z_threshold !== null && (pt.level === 'upper' || pt.level === 'lower'))
+        ? (pt.level === 'upper' ? meta.z_threshold + 60 : meta.z_threshold - 80)
+        : null;
+
+      for (const sz of siteZones) {
+        if (worldX < sz.x[0] || worldX > sz.x[1]) continue;
+        if (worldY < sz.y[0] || worldY > sz.y[1]) continue;
+        if (sz.z && worldZ !== null && (worldZ < sz.z[0] || worldZ > sz.z[1])) continue;
+        return sz.name;
+      }
+
+      if (meta.z_threshold !== null && worldZ !== null) {
+        const upperSites = siteZones.filter((sz) => sz.z && sz.z[0] >= meta.z_threshold);
+        const lowerSites = siteZones.filter((sz) => sz.z && sz.z[1] < meta.z_threshold);
+        if (upperSites.length && lowerSites.length) {
+          const deckSites = worldZ >= meta.z_threshold ? upperSites : lowerSites;
+          if (deckSites.length === 1) return deckSites[0].name;
+        }
+      }
+
+      const siteLabels = MAP_BOMB_SITE_LABELS[norm] || [];
+      let best = null;
+      let bestDist = Infinity;
+      for (const sl of siteLabels) {
+        if (pt.level === 'upper' && sl.deck === 'lower') continue;
+        if (pt.level === 'lower' && sl.deck === 'upper') continue;
+        const d2 = (rx - sl.cx) ** 2 + (ry - sl.cy) ** 2;
+        if (d2 < bestDist) {
+          bestDist = d2;
+          best = sl.zone;
+        }
+      }
+      if (best) return best;
+    }
+
+    // Last resort for multi-level maps when only level is known
+    if (norm === 'de_nuke' && pt.level) {
+      return pt.level === 'lower' ? 'B Site' : 'A Site';
+    }
+    return null;
+  }
+
   function resolvePointCalloutName(mapName, pt) {
     if (!pt || typeof pt !== 'object') return null;
     if (typeof pt.area_callout === 'string' && pt.area_callout.trim()) {
@@ -428,9 +535,19 @@
   }
 
   function resolveCalloutCenterPixel(mapName, areaCallout) {
-    const rects = resolveZoneRectsForMap(mapName, 'all');
+    const norm = normalizeMapKey(mapName);
     const target = String(areaCallout || '').trim().toLowerCase();
     if (!target) return null;
+    const siteLabels = (norm && MAP_BOMB_SITE_LABELS[norm]) || [];
+    const matchedSite = siteLabels.find((sl) => sl.zone.toLowerCase() === target);
+    if (matchedSite) {
+      return {
+        radar_x: matchedSite.cx,
+        radar_y: matchedSite.cy,
+        level: matchedSite.deck === 'upper' || matchedSite.deck === 'lower' ? matchedSite.deck : null,
+      };
+    }
+    const rects = resolveZoneRectsForMap(mapName, 'all');
     const found = rects.find((r) => r.name.toLowerCase() === target);
     if (!found) return null;
     return {
@@ -516,12 +633,14 @@
     return null;
   }
 
-  function pushPoint(bucket, mapKey, pt) {
+  function pushPoint(bucket, mapKey, pt, opts = {}) {
     if (!pt) return;
     const rx = clampCoord(pt.radar_x);
     const ry = clampCoord(pt.radar_y);
     if (rx === null || ry === null) return;
-    const callout = resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: pt.level, area_callout: pt.area_callout });
+    const callout = opts.isBombPlant
+      ? resolveBombPlantCallout(mapKey, { radar_x: rx, radar_y: ry, level: pt.level, area_callout: pt.area_callout, bombsite: pt.bombsite })
+      : resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: pt.level, area_callout: pt.area_callout });
     const entry = {
       radar_x: rx,
       radar_y: ry,
@@ -634,10 +753,11 @@
                     ...pos,
                     count: 1,
                     area_callout: ev.area_callout || null,
+                    bombsite: ev.data?.bombsite || null,
                     round_number: rNum,
                     actor_name: resolveName(bPid, ev.actor_name || ev.player_name),
                     side: 'T',
-                  });
+                  }, { isBombPlant: true });
                 }
               }
             }
@@ -689,7 +809,7 @@
               area_callout: r.tactical_summary?.bomb_plant_callout || null,
               round_number: rNum,
               side: 'T',
-            });
+            }, { isBombPlant: true });
           }
         }
       }
@@ -708,13 +828,13 @@
       if (pRadar) {
         (pRadar.kills || []).forEach((pt) => pushPoint(points.kills, mapKey, pt));
         (pRadar.deaths || []).forEach((pt) => pushPoint(points.deaths, mapKey, pt));
-        (pRadar.bomb_plants || []).forEach((pt) => pushPoint(points.bomb_plants, mapKey, pt));
+        (pRadar.bomb_plants || []).forEach((pt) => pushPoint(points.bomb_plants, mapKey, pt, { isBombPlant: true }));
         (pRadar.utility || []).forEach((pt) => pushPoint(points.utility, mapKey, pt));
         dataSource = 'overview_player';
       } else if (mRadar && (focusScope === 'match' || !focusPlayer)) {
         (mRadar.kills || []).forEach((pt) => pushPoint(points.kills, mapKey, pt));
         (mRadar.deaths || []).forEach((pt) => pushPoint(points.deaths, mapKey, pt));
-        (mRadar.bomb_plants || []).forEach((pt) => pushPoint(points.bomb_plants, mapKey, pt));
+        (mRadar.bomb_plants || []).forEach((pt) => pushPoint(points.bomb_plants, mapKey, pt, { isBombPlant: true }));
         (mRadar.utility || []).forEach((pt) => pushPoint(points.utility, mapKey, pt));
         if (points.kills.length || points.deaths.length || points.bomb_plants.length || points.utility.length) {
           dataSource = 'overview_match';
@@ -731,16 +851,17 @@
               count: 1,
               area_callout: r.bomb_plant_callout || null,
               round_number: r.round_number,
-            });
+            }, { isBombPlant: true });
           } else if (r.bomb_plant_callout && mapKey) {
-            const center = resolveCalloutCenterPixel(mapKey, r.bomb_plant_callout);
+            const safeSiteCallout = resolveBombPlantCallout(mapKey, { area_callout: r.bomb_plant_callout });
+            const center = safeSiteCallout ? resolveCalloutCenterPixel(mapKey, safeSiteCallout) : null;
             if (center) {
               pushPoint(points.bomb_plants, mapKey, {
                 ...center,
                 count: 1,
-                area_callout: r.bomb_plant_callout,
+                area_callout: safeSiteCallout,
                 round_number: r.round_number,
-              });
+              }, { isBombPlant: true });
             }
           }
         }
@@ -786,7 +907,7 @@
     });
   }
 
-  function quantizePointList(mapKey, list, maxCap = 64) {
+  function quantizePointList(mapKey, list, maxCap = 64, opts = {}) {
     const bins = new Map();
     for (const pt of list || []) {
       const rx = clampCoord(pt?.radar_x);
@@ -805,7 +926,9 @@
       cell.xSum += rx * w;
       cell.ySum += ry * w;
       cell.count += w;
-      const cName = pt.area_callout || resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null });
+      const cName = opts.isBombPlant
+        ? resolveBombPlantCallout(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null, area_callout: pt.area_callout, bombsite: pt.bombsite })
+        : (pt.area_callout || resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null }));
       if (cName) cell.callouts.set(cName, (cell.callouts.get(cName) || 0) + w);
     }
     return [...bins.values()]
@@ -845,12 +968,14 @@
       (MAP_CALLOUT_ZONES[mapKey] || []).forEach((z) => ensureZone(z.name));
     }
 
-    const tally = (arr, field) => {
+    const tally = (arr, field, isBombPlant = false) => {
       let sum = 0;
       for (const pt of arr || []) {
         const c = Math.max(1, Math.round(Number(pt.count) || 1));
         sum += c;
-        const cname = pt.area_callout || resolvePointCalloutName(mapKey, pt);
+        const cname = isBombPlant
+          ? resolveBombPlantCallout(mapKey, pt)
+          : (pt.area_callout || resolvePointCalloutName(mapKey, pt));
         if (cname) {
           const z = ensureZone(cname);
           z[field] += c;
@@ -863,7 +988,7 @@
     const counts = {
       kills: tally(points.kills, 'kills'),
       deaths: tally(points.deaths, 'deaths'),
-      bomb_plants: tally(points.bomb_plants, 'bomb_plants'),
+      bomb_plants: tally(points.bomb_plants, 'bomb_plants', true),
       utility: tally(points.utility, 'utility'),
     };
     counts.total = counts.kills + counts.deaths + counts.bomb_plants + counts.utility;
@@ -926,7 +1051,7 @@
       points: {
         kills: quantizePointList(mapKey, mergedKills, 72),
         deaths: quantizePointList(mapKey, mergedDeaths, 72),
-        bomb_plants: quantizePointList(mapKey, mergedPlants, 36),
+        bomb_plants: quantizePointList(mapKey, mergedPlants, 36, { isBombPlant: true }),
         utility: quantizePointList(mapKey, mergedUtility, 64),
       },
       dataSource: loadedMatches > 0 ? 'multi_match' : 'none',
@@ -1231,7 +1356,7 @@
         ? 'rgba(200, 243, 107, 0.24)'
         : hasRadarImg
           ? z.isSite
-            ? 'rgba(251, 191, 36, 0.08)'
+            ? 'rgba(148, 163, 184, 0.001)'
             : heatAlpha > 0
               ? `rgba(200, 243, 107, ${heatAlpha.toFixed(2)})`
               : 'rgba(148, 163, 184, 0.001)'
@@ -1245,35 +1370,45 @@
       const strokeCol = isSelected
         ? '#c8f36b'
         : hasRadarImg
-          ? z.isSite
-            ? 'rgba(251, 191, 36, 0.65)'
-            : 'rgba(255, 255, 255, 0)'
+          ? 'rgba(255, 255, 255, 0)'
           : z.isSite
             ? 'rgba(251, 191, 36, 0.58)'
             : zs.total > 0
               ? 'rgba(148, 193, 122, 0.44)'
               : 'rgba(148, 163, 184, 0.25)';
-      const strokeWidth = isSelected ? 3.4 : z.isSite ? 2.2 : 1.2;
-      const fontSize = z.isSite ? 20 : z.rw < 95 ? 12 : z.rw < 135 ? 14 : 15;
+      const strokeWidth = isSelected ? 3.4 : z.isSite ? 1.8 : 1.2;
+      const fontSize = z.rw < 95 ? 12 : z.rw < 135 ? 14 : 15;
       const labelY = Math.min(1002, Math.max(22, z.cy + 5));
-      const siteTag = z.name === 'A Site' ? 'A' : z.name === 'B Site' ? 'B' : '';
       const textFill = isSelected
         ? '#ecfccb'
-        : z.isSite
-          ? '#fde047'
-          : hasRadarImg
-            ? 'rgba(241, 245, 249, 0.88)'
-            : '#b6c5d3';
+        : hasRadarImg
+          ? 'rgba(241, 245, 249, 0.88)'
+          : '#b6c5d3';
       const labelStroke = hasRadarImg
         ? 'stroke="rgba(7, 12, 17, 0.9)" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill"'
         : '';
+      // On real radar PNGs, bomb sites show ONLY a single 'A' or 'B' centered inside the map's red outline box (rendered below).
+      const zoneLabelMarkup = (hasRadarImg && z.isSite)
+        ? ''
+        : `<text x="${z.cx}" y="${labelY}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="${fontSize}" font-weight="${isSelected || z.isSite ? '800' : '700'}" fill="${textFill}" ${labelStroke} style="pointer-events:none;user-select:none">${escHtml(z.isSite ? (z.name === 'A Site' ? 'A' : 'B') : formatRadarLabelShort(z.name))}</text>`;
       return `<g class="cs2-radar-zone ${isSelected ? 'is-selected' : ''}" data-zone-name="${escHtml(z.name)}" tabindex="0" role="button" aria-label="${escHtml(z.name)}">
         <title>${escHtml(`${z.name} — K:${zs.kills} D:${zs.deaths} P:${zs.bomb_plants}`)}</title>
-        <rect x="${z.rx}" y="${z.ry}" width="${z.rw}" height="${z.rh}" rx="12" fill="${baseFill}" stroke="${strokeCol}" stroke-width="${strokeWidth}" ${z.deck === 'lower' ? 'stroke-dasharray="8 4"' : ''}></rect>
-        ${siteTag ? `<circle cx="${z.cx}" cy="${z.cy}" r="24" fill="rgba(251,191,36,0.18)" stroke="rgba(251,191,36,0.78)" stroke-width="2.4"></circle>` : ''}
-        <text x="${z.cx}" y="${labelY}" text-anchor="middle" font-size="${fontSize}" font-weight="${isSelected || z.isSite ? '800' : '700'}" fill="${textFill}" ${labelStroke} style="pointer-events:none;user-select:none">${escHtml(formatRadarLabelShort(z.name))}</text>
+        <rect x="${z.rx}" y="${z.ry}" width="${z.rw}" height="${z.rh}" rx="12" fill="${baseFill}" stroke="${strokeCol}" stroke-width="${strokeWidth}" ${z.deck === 'lower' && !hasRadarImg ? 'stroke-dasharray="8 4"' : ''}></rect>
+        ${zoneLabelMarkup}
       </g>`;
     }).join('');
+
+    // Match the displayed radar PNG deck (levelFilter 'all' shows upper deck PNG on multi-level maps).
+    const displayedDeck = levelFilter === 'lower' ? 'lower' : 'upper';
+    const siteLabelsSvg = hasRadarImg
+      ? (MAP_BOMB_SITE_LABELS[dataset.mapKey] || [])
+        .filter((sl) => sl.deck === 'shared' || sl.deck === displayedDeck)
+        .map((sl) => {
+          const isSelected = activeZone && activeZone === sl.zone;
+          return `<text class="cs2-radar-site-letter${isSelected ? ' is-selected' : ''}" x="${sl.cx}" y="${sl.cy + 10}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="30" font-weight="900" fill="${isSelected ? '#ecfccb' : '#ffffff'}" stroke="rgba(7, 12, 17, 0.92)" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill" style="pointer-events:none;user-select:none;direction:ltr">${escHtml(sl.label)}</text>`;
+        })
+        .join('')
+      : '';
 
     const utilitySvg = layers.utility ? renderRadarMarkersSvg(dataset.points.utility, 'utility', levelFilter, activeZone, selectedEvent) : '';
     const plantsSvg = layers.bomb_plants ? renderRadarMarkersSvg(dataset.points.bomb_plants, 'bomb_plants', levelFilter, activeZone, selectedEvent) : '';
@@ -1293,9 +1428,10 @@
       <rect x="0" y="0" width="1024" height="1024" rx="24" fill="url(#cs2RadarBgGrad)"></rect>
       ${hasRadarImg ? `<g clip-path="url(#cs2RadarClip)"><image href="${escHtml(radarImgUrl)}" x="0" y="0" width="1024" height="1024" preserveAspectRatio="none" class="cs2-radar-map-img"></image></g>` : `<g class="cs2-radar-grid" aria-hidden="true">${gridLines.join('')}</g>`}
       <rect x="6" y="6" width="1012" height="1012" rx="20" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="2"></rect>
-      <text x="28" y="48" font-size="22" font-weight="900" fill="rgba(200,243,107,0.82)" stroke="rgba(7,12,17,0.88)" stroke-width="4" paint-order="stroke fill" style="letter-spacing:2px;pointer-events:none">${escHtml(dataset.mapCode)}</text>
-      ${dataset.isMultiLevel ? `<text x="996" y="48" text-anchor="end" font-size="16" font-weight="800" fill="rgba(226,232,240,0.85)" stroke="rgba(7,12,17,0.88)" stroke-width="4" paint-order="stroke fill" style="pointer-events:none">${escHtml(levelFilter.toUpperCase())}</text>` : ''}
+      <text x="28" y="48" text-anchor="start" direction="ltr" unicode-bidi="isolate" font-size="22" font-weight="900" fill="rgba(200,243,107,0.88)" stroke="rgba(7,12,17,0.9)" stroke-width="4" paint-order="stroke fill" style="letter-spacing:2px;pointer-events:none;direction:ltr;unicode-bidi:isolate">${escHtml(dataset.mapCode)}</text>
+      ${dataset.isMultiLevel ? `<text x="996" y="48" text-anchor="end" direction="ltr" unicode-bidi="isolate" font-size="16" font-weight="800" fill="rgba(226,232,240,0.88)" stroke="rgba(7,12,17,0.9)" stroke-width="4" paint-order="stroke fill" style="pointer-events:none;direction:ltr;unicode-bidi:isolate">${escHtml(levelFilter.toUpperCase())}</text>` : ''}
       <g class="cs2-radar-zones">${zoneNodes}</g>
+      <g class="cs2-radar-site-labels" aria-hidden="true">${siteLabelsSvg}</g>
       <g class="cs2-radar-layer-utility">${utilitySvg}</g>
       <g class="cs2-radar-layer-bomb">${plantsSvg}</g>
       <g class="cs2-radar-layer-deaths">${deathsSvg}</g>
@@ -2040,6 +2176,7 @@
     MAP_RADAR_META,
     MAP_RADAR_IMAGES,
     MAP_CALLOUT_ZONES,
+    MAP_BOMB_SITE_LABELS,
     MAP_DISPLAY_INFO,
     SUPPORTED_RADAR_MAPS,
     normalizeMapKey,
@@ -2048,6 +2185,7 @@
     worldToRadarPixel,
     worldToRadarPoint,
     resolveAreaCallout,
+    resolveBombPlantCallout,
     resolveZoneRectsForMap,
     resolveCalloutCenterPixel,
     extractMatchRadarPoints,

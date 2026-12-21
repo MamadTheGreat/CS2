@@ -18,6 +18,7 @@ import {
 } from '../middleware/auth.js';
 import { resolveUserQuotaKey, getUserQuotaSnapshot } from '../services/quota.js';
 import { getUserByokMeta } from '../services/byok.js';
+import { hydrateUserVaultIntoSession } from '../services/user-vault.js';
 import {
   clean,
   loadCurrentAppData,
@@ -52,6 +53,7 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
       setPlayerSessionCookie(res, req, token, { remember });
 
       const qUid = resolveUserQuotaKey({ authType: 'firebase', uid: claims.uid, user: ctx.user });
+      const vault = await hydrateUserVaultIntoSession(qUid, { forceRefresh: true });
       const byok = getUserByokMeta(qUid);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
 
@@ -67,6 +69,7 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
         player: ctx.player,
         byok,
         quota,
+        vault,
       });
     } catch (err) {
       next(err);
@@ -102,6 +105,10 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
       const remember = Boolean(req.body?.remember);
       const token = signPlayerToken(player.id, { remember });
       setPlayerSessionCookie(res, req, token, { remember });
+      const qUid = resolveUserQuotaKey({ authType: 'lobby', player: { id: String(player.id) } });
+      const vault = await hydrateUserVaultIntoSession(qUid, { forceRefresh: true });
+      const byok = getUserByokMeta(qUid);
+      const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
       res.json({
         token,
         remember,
@@ -119,6 +126,9 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
           role: 'community_member',
           isLobbyMember: true,
         },
+        byok,
+        quota,
+        vault,
       });
     } catch (err) {
       next(err);
@@ -141,6 +151,7 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
       }
       if (auth.authType === 'firebase') {
         const qUid = resolveUserQuotaKey(auth);
+        const vault = await hydrateUserVaultIntoSession(qUid);
         const byok = getUserByokMeta(qUid);
         const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
         return res.json({
@@ -154,9 +165,11 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
           player: auth.player,
           byok,
           quota,
+          vault,
         });
       }
       const qUid = resolveUserQuotaKey(auth);
+      const vault = await hydrateUserVaultIntoSession(qUid);
       const byok = getUserByokMeta(qUid);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
       res.json({
@@ -178,6 +191,7 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
         },
         byok,
         quota,
+        vault,
       });
     } catch (err) {
       if ((err?.status === 401 || err?.statusCode === 401) && parseCookies(req)[PLAYER_COOKIE_NAME]) {

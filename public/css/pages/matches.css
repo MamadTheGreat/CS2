@@ -885,6 +885,7 @@ button.match-rnd-cell.is-tp:focus-visible {
   height: auto;
   aspect-ratio: 1 / 1;
   display: block;
+  direction: ltr;
 }
 
 .cs2-radar-zone {

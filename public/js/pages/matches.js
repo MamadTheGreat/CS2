@@ -1013,14 +1013,23 @@ function renderDetailTabBody(localState, match, metrics, locale) {
     const tpHtml = metrics.turningPoints.length
       ? metrics.turningPoints
           .map(
-            (tp) => `
+            (tp) => {
+              const rObj = (metrics.rounds || []).find((r) => Number(r.round_number) === Number(tp.round_number)) || null;
+              const safePlantCallout = tp.bomb_plant_callout && typeof window !== 'undefined' && window.CS2RadarMap?.resolveBombPlantCallout
+                ? (window.CS2RadarMap.resolveBombPlantCallout(match?.mapName || '', {
+                    ...(tp.bomb_plant_radar_position || rObj?.bomb_plant_radar_position || {}),
+                    area_callout: tp.bomb_plant_callout,
+                  }) || tp.bomb_plant_callout)
+                : tp.bomb_plant_callout;
+              return `
               <div class="match-tp-item">
                 <div class="match-tp-item__body">
-                  <strong class="text-sm">${esc(isFa ? `راند ${fmtDigits(tp.round_number)}` : `Round ${tp.round_number}`)}${tp.winner_side ? ` · ${esc(tp.winner_side)}` : ''}${tp.bomb_plant_callout ? ` · ${esc(tp.bomb_plant_callout)}` : ''}</strong>
+                  <strong class="text-sm">${esc(isFa ? `راند ${fmtDigits(tp.round_number)}` : `Round ${tp.round_number}`)}${tp.winner_side ? ` · ${esc(tp.winner_side)}` : ''}${safePlantCallout ? ` · ${esc(safePlantCallout)}` : ''}</strong>
                   <span class="text-xs text-secondary">${esc(formatTurningPointReason(tp.reason, locale))}</span>
                 </div>
                 ${tp.swing_score != null ? `<span class="match-tp-item__meta">${esc(isFa ? 'تأثیر' : 'Swing')} ${esc(fmtNum(tp.swing_score, 1))}</span>` : ''}
-              </div>`
+              </div>`;
+            }
           )
           .join('')
       : `<p class="text-xs text-muted">${esc(isFa ? 'نقطهٔ عطفی برای این مسابقه ثبت نشده است.' : 'No turning points recorded for this match.')}</p>`;
@@ -1900,7 +1909,13 @@ export async function mount(ctx) {
 
     const side = String(tpObj.winner_side || rObj?.winner_side || '').toUpperCase();
     const sideBadgeCls = side === 'CT' ? 'is-ct-ink' : side === 'T' ? 'is-t-ink' : '';
-    const callout = String(tpObj.bomb_plant_callout || rObj?.bomb_plant_callout || '').trim();
+    const rawCallout = String(tpObj.bomb_plant_callout || rObj?.bomb_plant_callout || '').trim();
+    const callout = rawCallout && typeof window !== 'undefined' && window.CS2RadarMap?.resolveBombPlantCallout
+      ? (window.CS2RadarMap.resolveBombPlantCallout(match?.mapName || '', {
+          ...(rObj?.bomb_plant_radar_position || {}),
+          area_callout: rawCallout,
+        }) || rawCallout)
+      : rawCallout;
     const rawReason = String(tpObj.reason || rObj?.turning_point_reason || '').trim();
     const localizedClauses = rawReason
       ? rawReason.split(/\s*;\s*/).map((part) => formatTurningPointReason(part, locale)).filter(Boolean)

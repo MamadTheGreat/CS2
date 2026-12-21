@@ -9,6 +9,7 @@ import {
   RADAR_CANVAS_SIZE,
   getMapRadarMeta,
   isMapSupportedForCallouts,
+  resolveBombPlantCallout,
   resolveCalloutFromEvent,
   worldToRadarPixel,
   worldToRadarPoint,
@@ -2399,7 +2400,18 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   }
   for (const b of bomb) {
     const bPos = normalizePosObj(b.position);
-    const bCallout = resolveAndCountCallout(bPos);
+    const bEvName = String(b.event || '').toLowerCase();
+    const isRealBombPlant = bEvName.includes('plant') && !bEvName.includes('begin') && !bEvName.includes('abort');
+    let bCallout = null;
+    if (isRealBombPlant) {
+      if (bPos) calloutEligibleCount += 1;
+      if (calloutsSupported) {
+        bCallout = resolveBombPlantCallout(mapNameRaw, bPos, b.bombsite ?? null);
+        if (bPos && bCallout) calloutMappedCount += 1;
+      }
+    } else {
+      bCallout = resolveAndCountCallout(bPos);
+    }
     const bRadarPos = resolveAndCountRadar(bPos);
     addEvent(
       roundForRow(b),

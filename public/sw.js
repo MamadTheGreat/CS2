@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v35';
+const CACHE_NAME = 'cs2-lobby-pwa-v36';
 const CORE_ASSETS = [
   '/',
   '/fa',

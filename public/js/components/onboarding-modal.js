@@ -349,6 +349,10 @@ export function openOnboardingModal({
       };
 
       try {
+        if (payload.steamId64) {
+          const authMod = await import('../core/auth.js');
+          await authMod.saveUserVaultPatch?.({ steamId64: payload.steamId64 });
+        }
         if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.updateUserProfile === 'function') {
           await window.CS2Firebase.updateUserProfile(payload);
         }

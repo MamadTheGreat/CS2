@@ -963,6 +963,21 @@ async function driveSmartUpload({ fileId = '', metadata = {}, blobOrText, blob =
 }
 
 async function getSavedDriveRootFolderId() {
+  try {
+    const authMod = await import('./auth.js');
+    const vaultId = String(authMod.getUserVault?.()?.personalDriveFolderId || '').trim();
+    if (/^[a-zA-Z0-9_-]{4,128}$/.test(vaultId)) return vaultId;
+    if (authMod.isAuthenticated?.()) {
+      const apiMod = await import('./api.js');
+      const stateMod = await import('./state.js');
+      const vaultRes = await apiMod.rpc('playerVaultGet').catch(() => null);
+      if (vaultRes?.ok && vaultRes.vault) {
+        stateMod.setUserVault?.(vaultRes.vault);
+        const fetchedId = String(vaultRes.vault.personalDriveFolderId || '').trim();
+        if (/^[a-zA-Z0-9_-]{4,128}$/.test(fetchedId)) return fetchedId;
+      }
+    }
+  } catch {}
   if (typeof window === 'undefined' || !window.CS2Firebase) return '';
   try {
     const fb = window.CS2Firebase;
@@ -982,6 +997,16 @@ async function getSavedDriveRootFolderId() {
 async function persistSavedDriveRootFolderId(folderId) {
   const cleanId = String(folderId || '').trim();
   if (!/^[a-zA-Z0-9_-]{4,128}$/.test(cleanId)) return;
+  try {
+    const authMod = await import('./auth.js');
+    const curVaultId = String(authMod.getUserVault?.()?.personalDriveFolderId || '').trim();
+    if (authMod.isAuthenticated?.() && curVaultId !== cleanId) {
+      void authMod.saveUserVaultPatch?.({
+        personalDriveFolderId: cleanId,
+        personalDriveFolderName: ROOT_FOLDER_NAME,
+      });
+    }
+  } catch {}
   if (typeof window === 'undefined' || !window.CS2Firebase?.updateUserProfile) return;
   try {
     const state = window.CS2Firebase.getState?.();
@@ -1377,17 +1402,78 @@ export async function linkExistingDriveFolderWithPicker() {
   };
 }
 
-async function resolveUniqueSubfolderName(rootId, desiredName) {
-  const base = sanitizeDriveName(desiredName, `CS2 Match ${new Date().toISOString().slice(0, 10)}`);
+function extractFolderTagId(name) {
+  const m = String(name || '').match(/\((\d{3,6})\)/);
+  return m ? m[1] : '';
+}
+
+function buildTaggedFolderName(base, tagId) {
+  const stripped = String(base || '')
+    .replace(/\s*\(\d{3,6}\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim() || 'CS2 Match';
+  const scoreMatch = stripped.match(/^(.+?)\s+(\d+\s*[-:]\s*\d+(?:\s*[^]*)?)$/);
+  if (scoreMatch) {
+    const mapPart = scoreMatch[1].trim().slice(0, 56);
+    const scorePart = scoreMatch[2].trim().replace(/\s+/g, ' ').slice(0, 18);
+    return `${mapPart} (${tagId}) ${scorePart}`.trim();
+  }
+  return `${stripped.slice(0, 70)} (${tagId})`.trim();
+}
+
+function pickUniqueNumericTag(usedIds) {
+  for (let i = 0; i < 64; i++) {
+    const id = String(1000 + Math.floor(Math.random() * 9000));
+    if (!usedIds.has(id)) return id;
+  }
+  for (let n = 1000; n <= 9999; n++) {
+    const id = String(n);
+    if (!usedIds.has(id)) return id;
+  }
+  for (let n = 10000; n <= 99999; n++) {
+    const id = String(n);
+    if (!usedIds.has(id)) return id;
+  }
+  return String(Date.now()).slice(-6);
+}
+
+async function listChildFolderNames(rootId) {
+  const names = [];
+  let pageToken = '';
   const q = `'${driveQueryEscape(rootId)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-  const list = await driveFetch(`/files?q=${encodeURIComponent(q)}&spaces=drive&pageSize=200&fields=files(id,name)`);
-  const taken = new Set((list?.files || []).map((f) => String(f.name || '').trim().toLowerCase()));
-  if (!taken.has(base.toLowerCase())) return base;
-  for (let i = 2; i <= 50; i++) {
-    const candidate = `${base.slice(0, 72)} (${i})`;
+  for (let page = 0; page < 10; page++) {
+    const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const list = await driveFetch(`/files?q=${encodeURIComponent(q)}&spaces=drive&pageSize=200&fields=nextPageToken,files(id,name)${tokenParam}`);
+    const files = Array.isArray(list?.files) ? list.files : [];
+    for (const f of files) {
+      if (f?.name) names.push(String(f.name).trim());
+    }
+    pageToken = String(list?.nextPageToken || '').trim();
+    if (!pageToken) break;
+  }
+  return names;
+}
+
+async function resolveUniqueSubfolderName(rootId, desiredName, { forceTag = false } = {}) {
+  const base = sanitizeDriveName(desiredName, `CS2 Match ${new Date().toISOString().slice(0, 10)}`);
+  const existingNames = await listChildFolderNames(rootId);
+  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
+  const usedIds = new Set();
+  for (const n of existingNames) {
+    const tag = extractFolderTagId(n);
+    if (tag) usedIds.add(tag);
+  }
+  const existingTag = extractFolderTagId(base);
+  if (!forceTag && !taken.has(base.toLowerCase())) return base;
+  if (existingTag && !usedIds.has(existingTag) && !taken.has(base.toLowerCase())) return base;
+
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const tagId = pickUniqueNumericTag(usedIds);
+    usedIds.add(tagId);
+    const candidate = buildTaggedFolderName(base, tagId);
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }
-  return `${base.slice(0, 66)}-${Date.now().toString(36)}`;
+  return buildTaggedFolderName(base, String(Date.now()).slice(-6));
 }
 
 async function createMatchSubfolder(desiredName) {
@@ -1404,7 +1490,7 @@ async function createMatchSubfolder(desiredName) {
   }
   let finalName;
   try {
-    finalName = await resolveUniqueSubfolderName(rootId, desiredName);
+    finalName = await resolveUniqueSubfolderName(rootId, desiredName, { forceTag: true });
   } catch (err) {
     if (Number(err?.httpStatus) === 404) {
       driveState.rootFolderId = '';
@@ -1416,7 +1502,7 @@ async function createMatchSubfolder(desiredName) {
         linkErr.code = 'DRIVE_FOLDER_LINK_REQUIRED';
         throw linkErr;
       }
-      finalName = await resolveUniqueSubfolderName(rootId, desiredName);
+      finalName = await resolveUniqueSubfolderName(rootId, desiredName, { forceTag: true });
     } else {
       throw err;
     }

@@ -20,6 +20,11 @@ import {
   attachByokRecoveryMeta,
 } from '../services/byok.js';
 import { verifyGeminiApiKeyLive } from '../services/gemini.js';
+import {
+  hydrateUserVaultIntoSession,
+  saveUserVaultByokKey,
+  removeUserVaultByokKey,
+} from '../services/user-vault.js';
 
 export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
   app.get('/api/player/quota', async (req, res, next) => {
@@ -38,10 +43,11 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
     try {
       const auth = await requirePlayerAuth(req);
       const qUid = resolveUserQuotaKey(auth);
+      const vault = await hydrateUserVaultIntoSession(qUid);
       const byok = getUserByokMeta(qUid);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
       const byokVault = byok.enabled ? exportEncryptedByokVaultRecord(qUid) : null;
-      res.json({ ok: true, byok, quota, byokVault });
+      res.json({ ok: true, byok, quota, byokVault, vault });
     } catch (err) {
       next(err);
     }
@@ -86,6 +92,7 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
       }
       if (testingSaved) {
         clearUserByokError(qUid, check.verifiedAt);
+        await saveUserVaultByokKey(qUid, keyToTest, { lastTestOk: true, lastTestedAt: check.verifiedAt }).catch(() => null);
       }
       const byok = getUserByokMeta(qUid);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
@@ -120,6 +127,10 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
         lastTestOk: true,
         lastTestedAt: check.verifiedAt,
       });
+      const vaultOut = await saveUserVaultByokKey(qUid, validKey, {
+        lastTestOk: true,
+        lastTestedAt: check.verifiedAt,
+      }).catch(() => null);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: true });
       const byokVault = exportEncryptedByokVaultRecord(qUid);
       res.json({
@@ -128,6 +139,8 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
         byok,
         quota,
         byokVault,
+        ...(vaultOut?.vault ? { vault: vaultOut.vault } : {}),
+        vaultSynced: Boolean(vaultOut),
       });
     } catch (err) {
       next(err);
@@ -170,8 +183,15 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
       }
       const qUid = resolveUserQuotaKey(auth);
       const byok = removeUserByokSecret(qUid);
+      const vaultOut = await removeUserVaultByokKey(qUid).catch(() => null);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: false });
-      res.json({ ok: true, byok, quota });
+      res.json({
+        ok: true,
+        byok,
+        quota,
+        ...(vaultOut?.vault ? { vault: vaultOut.vault } : {}),
+        vaultSynced: Boolean(vaultOut),
+      });
     } catch (err) {
       next(err);
     }

@@ -8,6 +8,7 @@ import {
   getActivePlayer,
   getPlayerCalibrationPayload,
   getSessionToken,
+  getUserVault,
   isAuthenticated,
   isVerifiedFirebaseSession,
   mustChangePassword,
@@ -389,6 +390,25 @@ export function renderUploadHtml(vm = {}) {
             <input type="url" class="input dir-ltr" id="upload-url-input" placeholder="${esc(t('demoWizard.urlPlaceholder', {}, 'Steam replay URL (replay*.valve.net / .dem.bz2)'))}" value="${esc(vm.urlValue || '')}" autocomplete="off"${vm.busy ? ' disabled' : ''}>
             <button type="submit" class="btn btn--outline"${vm.busy ? ' disabled' : ''}>${esc(t('demoWizard.urlBtn', {}, 'Run URL'))}</button>
           </form>
+          ${(() => {
+            const rawId = String(
+              window.CS2Firebase?.getState?.()?.profile?.steamId64 ||
+              getUserVault?.()?.steamId64 ||
+              ''
+            ).trim();
+            const validId = /^7656119\d{10}$/.test(rawId) ? rawId : '';
+            const premierWebUrl = validId
+              ? `https://steamcommunity.com/profiles/${validId}/gcpd/730/?tab=matchhistorypremier`
+              : 'https://steamcommunity.com/my/gcpd/730/?tab=matchhistorypremier';
+            const premierSteamAppUrl = `steam://openurl/${premierWebUrl}`;
+            return `<div class="stack stack--sm" style="align-items:center;gap:6px;margin-top:8px;max-width:560px;width:100%">
+              <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
+                <a class="btn btn--outline btn--sm" href="${esc(premierSteamAppUrl)}" id="upload-steam-premier-app">${esc(isFa ? 'لیست بازی‌های Premier در برنامه استیم' : 'Premier Matches (Steam App)')}</a>
+                <a class="btn btn--ghost btn--sm" href="${esc(premierWebUrl)}" target="_blank" rel="noopener noreferrer" id="upload-steam-premier-web">${esc(isFa ? 'لیست بازی‌های Premier (موبایل / وب)' : 'Premier Matches (Mobile / Web)')}</a>
+              </div>
+              <p class="text-xs text-muted" style="text-align:center;margin:0">${esc(isFa ? 'در صفحه تاریخچه Premier استیم، روی «Download GOTV Replay» بزنید یا لینک فایل .bz2 را کپی کرده و در کادر بالا وارد کنید.' : 'On Steam Premier history, click “Download GOTV Replay” or copy the .bz2 link and paste it above.')}</p>
+            </div>`;
+          })()}
         </section>`
       : '';
 
