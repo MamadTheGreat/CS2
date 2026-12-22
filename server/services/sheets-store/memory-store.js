@@ -35,7 +35,8 @@ import {
   parseSheetRows,
   createInitialLobby,
   publicLobby,
-  ensureTabsAndSetup,
+  ensureSheetsBootstrapped,
+  notifyInvalidateAiCache,
   getAppDataFromSheets,
   resolveAccountMutation,
   applyPlayerAccountSheetMutation,
@@ -323,10 +324,7 @@ export async function loadCurrentAppData() {
 export async function loadPlayerAccountsForAuth() {
   const token = await getServiceAccessToken();
   if (!token) return memoryStore.playerAccounts;
-  if (!sheetsBootstrapped) {
-    await ensureTabsAndSetup(token);
-    sheetsBootstrapped = true;
-  }
+  await ensureSheetsBootstrapped(token);
   const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:I')}`);
   return parseSheetRows(res.values || []);
 }
@@ -375,10 +373,7 @@ export async function persistPlayerAccountRecord(playerId, updatedRecord) {
   }
   const token = await getServiceAccessToken();
   if (token) {
-    if (!sheetsBootstrapped) {
-      await ensureTabsAndSetup(token);
-      sheetsBootstrapped = true;
-    }
+    await ensureSheetsBootstrapped(token);
     const rawRes = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerAccounts!A:I')}`);
     await applyPlayerAccountSheetMutation(token, rawRes.values || [], cleanPid, {
       action: 'upsert',
@@ -449,10 +444,7 @@ export async function loadPersonalSummaryForPlayer(playerId) {
   }
   const token = await getServiceAccessToken();
   if (token) {
-    if (!sheetsBootstrapped) {
-      await ensureTabsAndSetup(token);
-      sheetsBootstrapped = true;
-    }
+    await ensureSheetsBootstrapped(token);
     const res = await sheetsFetch(token, `/values/${encodeURIComponent('PersonalSummaries!A:D')}`);
     const rows = parseSheetRows(res.values || []);
     const matched = rows.find((r) => String(r.playerId || '') === pid);
@@ -499,10 +491,7 @@ export async function savePersonalSummaryForPlayer(playerId, { enabled, summary,
 
   const token = await getServiceAccessToken();
   if (token) {
-    if (!sheetsBootstrapped) {
-      await ensureTabsAndSetup(token);
-      sheetsBootstrapped = true;
-    }
+    await ensureSheetsBootstrapped(token);
     const rawRes = await sheetsFetch(token, `/values/${encodeURIComponent('PersonalSummaries!A:D')}`);
     const rows = rawRes.values || [];
     let foundRowIndex = -1;
@@ -550,7 +539,7 @@ export async function savePersonalSummaryForPlayer(playerId, { enabled, summary,
 
   clearAppDataSnapshot();
   invalidateDemoCaches();
-  storeHandlers.onInvalidateAiCache();
+  notifyInvalidateAiCache();
   return {
     playerId: pid,
     enabled: nextEnabled,
@@ -604,10 +593,7 @@ export async function loadPlayerGoalForPlayer(playerId, locale = 'fa') {
   }
   const token = await getServiceAccessToken();
   if (token) {
-    if (!sheetsBootstrapped) {
-      await ensureTabsAndSetup(token);
-      sheetsBootstrapped = true;
-    }
+    await ensureSheetsBootstrapped(token);
     const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerGoals!A:C')}`);
     const rows = parseSheetRows(res.values || []);
     const matched = rows.find((r) => String(r.playerId || '') === pid);
@@ -739,10 +725,7 @@ export async function savePlayerGoalForPlayer(playerId, goalInput, locale = 'fa'
 
   const token = await getServiceAccessToken();
   if (token) {
-    if (!sheetsBootstrapped) {
-      await ensureTabsAndSetup(token);
-      sheetsBootstrapped = true;
-    }
+    await ensureSheetsBootstrapped(token);
     const rawRes = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerGoals!A:C')}`);
     const rows = rawRes.values || [];
     let foundRowIndex = -1;
@@ -799,10 +782,7 @@ export async function loadAllPlayerGoalsMap() {
   const map = new Map();
   const token = await getServiceAccessToken();
   if (token) {
-    if (!sheetsBootstrapped) {
-      await ensureTabsAndSetup(token);
-      sheetsBootstrapped = true;
-    }
+    await ensureSheetsBootstrapped(token);
     const res = await sheetsFetch(token, `/values/${encodeURIComponent('PlayerGoals!A:C')}`);
     const rows = parseSheetRows(res.values || []);
     rows.forEach((r) => {

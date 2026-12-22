@@ -1203,6 +1203,10 @@ export function configureSheetsStoreHandlers(handlers = {}) {
   }
 }
 
+export function notifyInvalidateAiCache() {
+  storeHandlers.onInvalidateAiCache();
+}
+
 export async function getAppDataFromSheets(token) {
   if (!sheetsBootstrapped) {
     await ensureTabsAndSetup(token);
