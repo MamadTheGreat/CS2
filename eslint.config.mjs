@@ -6,7 +6,6 @@ export default [
       'dist/**/*',
       'node_modules/**/*',
       'demo-extractor/**/*',
-      'graphify-out/**/*',
     ],
   },
   firebaseRulesPlugin.configs['flat/recommended'],
