@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۲ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** معماری ماژولار پس از تکمیل نقشهٔ راه قبلی (`v2.0` — ۴۴/۴۴ اقدام)  
-> **فاز فعلی پروژه:** 🟡 **فاز ۳ در حال اجرا (`گام‌های ۳.۱، ۳.۲ و ۳.۳ ✅`) — `۲۷ / ۳۴` اقدام عملی تکمیل شده**  
-> **اقدام عملی بعدی:** **`اقدام ۳.۴.۲`** — تفکیک `/public/js/pages/matches.js` به `matches-data.js` و `matches-views.js` + به‌روزرسانی `smoke_contract_test.mjs` و `sw.js`  
+> **فاز فعلی پروژه:** ✅ **تمام فازها تکمیل شده‌اند (نقشهٔ راه `v3.0` بسته شد) — `۳۴ / ۳۴` اقدام عملی تکمیل شده**  
+> **اقدام عملی بعدی:** **`ندارد — نقشهٔ راه `v3.0` با موفقیت کامل به پایان رسید ✅`** *(برای توسعهٔ قابلیت‌های بعدی از `/docs/PROJECT_MAP.md` و `/docs/CODING_CONVENTIONS.md` استفاده کنید.)*  
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
 > **پس از انجام هر تغییر و اتمام هر «اقدام عملی» (سطح ۳)، «گام اصلی» (سطح ۲) یا «فاز اصلی» (سطح ۱)، وضعیت آن مورد باید فوراً در همین فایل (`STATUS.md`) به‌روزرسانی شود:**  
@@ -102,7 +102,7 @@
 └── demo-extractor/                      # بدون dossier_builder.py و dossier.schema.json (بقیه حفظ می‌شوند)
 ```
 
-*(یادداشت آگاهانه: فایل‌های `demo-extractor/node_pipeline.mjs` و `public/i18n/i18n.js` به دلیل ماهیت یکپارچه و وابستگی شدید تست/اسکریپت فعلاً تفکیک نمی‌شوند؛ وضعیت `public/radar-map.js` نیز در اقدام `۳.۴.۳` به‌صورت مستند بررسی می‌شود.)*
+*(یادداشت آگاهانه: فایل‌های `demo-extractor/node_pipeline.mjs` و `public/i18n/i18n.js` به دلیل ماهیت یکپارچه و وابستگی شدید تست/اسکریپت تفکیک نمی‌شوند؛ **`public/radar-map.js` (`۲٬۵۷۷` خط) نیز طبق تصمیم فنی نهایی اقدام `۳.۴.۳` یکپارچه حفظ می‌شود** — اسکریپت کلاسیک IIFE/UMD، state و canvas متمرکز و ۱۰ ارجاع `vm.runInNewContext` در تست.)*
 
 ---
 
@@ -115,9 +115,9 @@
 | **فاز ۰** | خط مبنا، ابزار راستی‌آزمایی و ایجاد ساختار `docs/` | ✅ **تکمیل شده** | ۱ گام | ۳ / ۳ | ثبت آمار و وضعیت تست مبنا، ساخت چک‌لیست ایمنی حذف و آماده‌سازی پوشه‌های `docs/` |
 | **فاز ۱** | پاکسازی ایمن فایل‌های بلااستفاده | ✅ **تکمیل شده** | ۳ گام | ۹ / ۹ | حذف ایمن ۱۸۰ فایل بلااستفاده (`-20.24 MB` / `-50.8%`) با حفظ کامل موارد فعال |
 | **فاز ۲** | ساماندهی مستندات و ساخت `DOCS_INDEX.md` | ✅ **تکمیل شده** | ۲ گام | ۵ / ۵ | انتقال مستندات به `docs/guides/` و `docs/archive/`، نگارش `DOCS_INDEX.md` و بازنویسی `README.md` |
-| **فاز ۳** | رفع تکرارهای کوچک و تفکیک ماژول‌های سنگین | 🟡 **در حال اجرا** | ۴ گام | ۱۰ / ۱۲ | یکپارچه‌سازی helper مپ و تفکیک ۷ فایل سنگین بک‌اند و فرانت‌اند با الگوی Barrel |
-| **فاز ۴** | تدوین نقشهٔ جامع پروژه، استاندارد کدنویسی و ممیزی نهایی | ⚪ **در انتظار** | ۲ گام | ۰ / ۵ | نگارش `PROJECT_MAP.md` و `CODING_CONVENTIONS.md` و تأیید نهایی کل زنجیرهٔ تست |
-| **مجموع** | **پاکسازی، بهینه‌سازی ساختار و مستندسازی مرجع `v3.0`** | 🟡 **در حال اجرا** | **۱۲ گام** | **۲۷ / ۳۴** | مخزن سبک، ماژول‌های خوش‌ساخت، مستندات منظم و نقشهٔ راه کامل برای توسعه‌دهندگان آینده |
+| **فاز ۳** | رفع تکرارهای کوچک و تفکیک ماژول‌های سنگین | ✅ **تکمیل شده** | ۴ گام | ۱۲ / ۱۲ | یکپارچه‌سازی helper مپ و تفکیک ۷ فایل سنگین بک‌اند و فرانت‌اند با الگوی Barrel |
+| **فاز ۴** | تدوین نقشهٔ جامع پروژه، استاندارد کدنویسی و ممیزی نهایی | ✅ **تکمیل شده** | ۲ گام | ۵ / ۵ | نگارش `PROJECT_MAP.md` و `CODING_CONVENTIONS.md` و تأیید نهایی کل زنجیرهٔ تست |
+| **مجموع** | **پاکسازی، بهینه‌سازی ساختار و مستندسازی مرجع `v3.0`** | ✅ **تکمیل شده** | **۱۲ گام** | **۳۴ / ۳۴** | مخزن سبک، ماژول‌های خوش‌ساخت، مستندات منظم و نقشهٔ راه کامل برای توسعه‌دهندگان آینده |
 
 ---
 
@@ -172,7 +172,7 @@
 
 ---
 
-#### فاز اصلی ۳: رفع تکرارهای کوچک و تفکیک ماژول‌های سنگین (`🟡 در حال اجرا`)
+#### فاز اصلی ۳: رفع تکرارهای کوچک و تفکیک ماژول‌های سنگین (`✅ تکمیل شده`)
 
 ##### گام ۳.۱ — یکپارچه‌سازی helperهای تکراری مپ‌ها (`✅ تکمیل شده`)
 *وابستگی: فاز ۲. هدف: حذف تکرار `normalizeMapSlug`، `VALID_MAP_FILES` و برچسب مپ‌ها بین چند فایل.*
@@ -192,33 +192,33 @@
 - [x] **اقدام ۳.۳.۲:** تفکیک `/server/services/demo-pipeline.js` (۲٬۱۵۵ خط) به ۴ فایل در `/server/services/demo-pipeline/`: `job-store.js` (مدیریت jobs/TTL/cleanup)، `runner.js` (اجرای Node/Python و دانلود URL)، `preview-builder.js` (تطبیق بازیکن و ساخت preview) و `drive-archiver.js` (آپلود/ثبت آرشیو در Drive)؛ تبدیل `demo-pipeline.js` به re-export نازک و همگام‌سازی `smoke_contract_test.mjs`. *تأیید: عبور کامل تست‌های آپلود، صف و ضدبمب.*
 - [x] **اقدام ۳.۳.۳:** اجرای گیت یکپارچگی کل بک‌اند پس از تفکیک‌ها (`smoke_contract_test.mjs --strict`، `npm run i18n:check`، `compile_applet`، `lint_applet`) و ثبت تعداد خطوط جدید هر ماژول در بخش ۶. *تأیید: `0 failed` و صفر هشدار import دایره‌ای.*
 
-##### گام ۳.۴ — تفکیک هدفمند ماژول‌های سنگین فرانت‌اند (`drive.js`، `matches.js`، `settings.js`) (`🟡 در حال اجرا`)
+##### گام ۳.۴ — تفکیک هدفمند ماژول‌های سنگین فرانت‌اند (`drive.js`، `matches.js`، `settings.js`) (`✅ تکمیل شده`)
 *وابستگی: گام ۳.۳. یادآور: پس از هر اقدام این گام، `CACHE_NAME` در `/public/sw.js` ارتقا یابد.*
 - [x] **اقدام ۳.۴.۱:** تفکیک `/public/js/core/drive.js` (۲٬۶۴۴ خط) به ۳ فایل در `/public/js/core/drive/`: `drive-auth.js` (توکن RAM و تمدید پس‌زمینه)، `drive-fs.js` (پوشه `CS2 Data`، Picker و عملیات فایل) و `drive-index.js` (نرمال‌سازی/ذخیره/بارگذاری ایندکس مسابقات و امتیاز)؛ حفظ `drive.js` به‌عنوان re-export نازک و ثبت فایل‌های جدید در `CORE_ASSETS` فایل `sw.js`. *تأیید: عبور تست چرخهٔ حیات توکن Drive و عدم ذخیرهٔ توکن در `localStorage`.*
-- [ ] **اقدام ۳.۴.۲:** تفکیک `/public/js/pages/matches.js` (۱٬۹۸۳ خط) به `/public/js/pages/matches/matches-data.js` (فیلتر، مرتب‌سازی، متریک‌ها و ریکپ محلی) و `/public/js/pages/matches/matches-views.js` (رندر آرشیو، کارت‌های ساید و تب‌های جزئیات)؛ نگه‌داشتن کنترلر `mount` در `matches.js` و همگام‌سازی `smoke_contract_test.mjs` و `sw.js`. *تأیید: عملکرد درست آرشیو و همهٔ زیرتب‌های جزئیات بازی.*
-- [ ] **اقدام ۳.۴.۳:** تفکیک `/public/js/pages/settings.js` (۱٬۸۲۴ خط) به `/public/js/pages/settings/settings-tabs.js` (رندر ۴ تب پروفایل، Drive، BYOK و عضویت کلاب) و نگه‌داشتن منطق/رویدادها در `settings.js`؛ همچنین ثبت تصمیم فنی دربارهٔ نگه‌داشتن `public/radar-map.js` یکپارچه (به‌دلیل ماهیت canvas/state متمرکز و ۱۰ تست متصل). همگام‌سازی `smoke_contract_test.mjs` و `sw.js`. *تأیید: عبور تست‌های BYOK، تنظیمات و کلاب.*
+- [x] **اقدام ۳.۴.۲:** تفکیک `/public/js/pages/matches.js` (۱٬۹۸۳ خط) به `/public/js/pages/matches/matches-data.js` (فیلتر، مرتب‌سازی، متریک‌ها و ریکپ محلی) و `/public/js/pages/matches/matches-views.js` (رندر آرشیو، کارت‌های ساید و تب‌های جزئیات)؛ نگه‌داشتن کنترلر `mount` در `matches.js` و همگام‌سازی `smoke_contract_test.mjs` و `sw.js`. *تأیید: عملکرد درست آرشیو و همهٔ زیرتب‌های جزئیات بازی.*
+- [x] **اقدام ۳.۴.۳:** تفکیک `/public/js/pages/settings.js` (۱٬۸۲۴ خط) به `/public/js/pages/settings/settings-tabs.js` (رندر ۴ تب پروفایل، Drive، BYOK و عضویت کلاب) و نگه‌داشتن منطق/رویدادها در `settings.js`؛ همچنین ثبت تصمیم فنی دربارهٔ نگه‌داشتن `public/radar-map.js` یکپارچه (به‌دلیل ماهیت canvas/state متمرکز و ۱۰ تست متصل). همگام‌سازی `smoke_contract_test.mjs` و `sw.js`. *تأیید: عبور تست‌های BYOK، تنظیمات و کلاب.*
 
 ---
 
-#### فاز اصلی ۴: تدوین نقشهٔ جامع پروژه، استاندارد کدنویسی و ممیزی نهایی (`⚪ در انتظار`)
+#### فاز اصلی ۴: تدوین نقشهٔ جامع پروژه، استاندارد کدنویسی و ممیزی نهایی (`✅ تکمیل شده`)
 
-##### گام ۴.۱ — نگارش `docs/PROJECT_MAP.md` و `docs/CODING_CONVENTIONS.md` (`⚪ در انتظار`)
+##### گام ۴.۱ — نگارش `docs/PROJECT_MAP.md` و `docs/CODING_CONVENTIONS.md` (`✅ تکمیل شده`)
 *وابستگی: فاز ۳ (تا نام‌ها، مسیرها و تعداد خطوط نهایی و واقعی باشند).*
-- [ ] **اقدام ۴.۱.۱:** تدوین بخش اول `/docs/PROJECT_MAP.md`: معرفی شفاف اهداف `MatchMind CS2` (دو فضای کاملاً ایزوله: تحلیل فردی vs کلاب ۵v۵)، دیاگرام متنی جریان داده‌ها (`Firebase Auth` ← `Session HttpOnly` ← `Firestore /users/{uid}`، `Google Drive RAM-only CS2 Data`، `Google Sheets`، `Demo Extractor Node/Python`، `Quota/BYOK/Gemini`) و درخت واقعی پوشه‌ها پس از فاز ۳. *تأیید: تطابق ۱۰۰٪ با فایل‌های واقعی روی دیسک.*
-- [ ] **اقدام ۴.۱.۲:** تدوین بخش دوم `/docs/PROJECT_MAP.md`: جدول مرجع سریع **«هر قابلیت در کدام فایل است؟»** (ورود، پروفایل/هدف، آپلود دمو، رادار ۲بعدی و یوتیلیتی، مربی هوشمند و `solo_pro`، سهمیه و BYOK، کلاب ۵v۵، تیم‌ساز/درفت، مدال‌ها، رنگ‌بندی بهاره/فرتنگ، پنل ادمین و سئو) تا فرد تازه‌وارد فوراً فایل هدف را پیدا کند. *تأیید: پوشش کامل تمام قابلیت‌های کاربر و ادمین.*
-- [ ] **اقدام ۴.۱.۳:** تدوین `/docs/CODING_CONVENTIONS.md` به‌عنوان راهنمای عملی توسعهٔ آینده: قواعد ساختار ماژول و اندازهٔ هدف فایل‌ها، الگوی Barrel Re-export، استانداردهای CSS (توکن‌ها، منطق دوجهته `RTL/LTR`، تم اختصاصی Obsidian & Champagne Gold کلاب و رنگ‌بندی تیم‌ها)، قوانین `i18n` دوزبانه (`fa`/`en`)، قوانین امنیتی اجباری، و ۳ دستورالعمل گام‌به‌گام («چطور یک صفحهٔ جدید، یک مسیر API جدید، یا یک قابلیت کلاب ۵v۵ اضافه کنیم؟»). *تأیید: عملی، روشن و بدون تعارض با ساختار فعلی.*
+- [x] **اقدام ۴.۱.۱:** تدوین بخش اول `/docs/PROJECT_MAP.md`: معرفی شفاف اهداف `MatchMind CS2` (دو فضای کاملاً ایزوله: تحلیل فردی vs کلاب ۵v۵)، دیاگرام متنی جریان داده‌ها (`Firebase Auth` ← `Session HttpOnly` ← `Firestore /users/{uid}`، `Google Drive RAM-only CS2 Data`، `Google Sheets`، `Demo Extractor Node/Python`، `Quota/BYOK/Gemini`) و درخت واقعی پوشه‌ها پس از فاز ۳. *تأیید: تطابق ۱۰۰٪ با فایل‌های واقعی روی دیسک.*
+- [x] **اقدام ۴.۱.۲:** تدوین بخش دوم `/docs/PROJECT_MAP.md`: جدول مرجع سریع **«هر قابلیت در کدام فایل است؟»** (ورود، پروفایل/هدف، آپلود دمو، رادار ۲بعدی و یوتیلیتی، مربی هوشمند و `solo_pro`، سهمیه و BYOK، کلاب ۵v۵، تیم‌ساز/درفت، مدال‌ها، رنگ‌بندی بهاره/فرتنگ، پنل ادمین و سئو) تا فرد تازه‌وارد فوراً فایل هدف را پیدا کند. *تأیید: پوشش کامل تمام قابلیت‌های کاربر و ادمین.*
+- [x] **اقدام ۴.۱.۳:** تدوین `/docs/CODING_CONVENTIONS.md` به‌عنوان راهنمای عملی توسعهٔ آینده: قواعد ساختار ماژول و اندازهٔ هدف فایل‌ها، الگوی Barrel Re-export، استانداردهای CSS (توکن‌ها، منطق دوجهته `RTL/LTR`، تم اختصاصی Obsidian & Champagne Gold کلاب و رنگ‌بندی تیم‌ها)، قوانین `i18n` دوزبانه (`fa`/`en`)، قوانین امنیتی اجباری، و ۳ دستورالعمل گام‌به‌گام («چطور یک صفحهٔ جدید، یک مسیر API جدید، یا یک قابلیت کلاب ۵v۵ اضافه کنیم؟»). *تأیید: عملی، روشن و بدون تعارض با ساختار فعلی.*
 
-##### گام ۴.۲ — ممیزی پایانی و بستن نقشهٔ راه `v3.0` (`⚪ در انتظار`)
+##### گام ۴.۲ — ممیزی پایانی و بستن نقشهٔ راه `v3.0` (`✅ تکمیل شده`)
 *وابستگی: گام ۴.۱.*
-- [ ] **اقدام ۴.۲.۱:** تأیید پوشش ۱۰۰٪ فایل‌های JS جدید در `scripts/check-syntax.mjs`، `public/sw.js` و `scripts/validate-i18n.mjs` و اجرای کامل گیت نهایی: `node demo-extractor/tests/smoke_contract_test.mjs --strict`، `npm run i18n:check`، `compile_applet` و `lint_applet`. *تأیید: صفر خطا و صفر هشدار شکست.*
-- [ ] **اقدام ۴.۲.۲:** به‌روزرسانی نهایی `/docs/DOCS_INDEX.md` با لینک `PROJECT_MAP.md` و `CODING_CONVENTIONS.md`، ثبت جدول مقایسهٔ «قبل vs بعد» (تعداد فایل‌ها، حجم کل مخزن، سقف خطوط بزرگ‌ترین ماژول‌ها و نتیجهٔ تست‌ها) در بخش ۶ همین فایل و بستن نقشهٔ راه `v3.0` روی **`۳۴ / ۳۴ ✅`**. *تأیید: تمام چک‌باکس‌ها تیک خورده و تمام فازها تکمیل شده باشند.*
+- [x] **اقدام ۴.۲.۱:** تأیید پوشش ۱۰۰٪ فایل‌های JS جدید در `scripts/check-syntax.mjs`، `public/sw.js` و `scripts/validate-i18n.mjs` و اجرای کامل گیت نهایی: `node demo-extractor/tests/smoke_contract_test.mjs --strict`، `npm run i18n:check`، `compile_applet` و `lint_applet`. *تأیید: صفر خطا و صفر هشدار شکست.*
+- [x] **اقدام ۴.۲.۲:** به‌روزرسانی نهایی `/docs/DOCS_INDEX.md` با لینک `PROJECT_MAP.md` و `CODING_CONVENTIONS.md`، ثبت جدول مقایسهٔ «قبل vs بعد» (تعداد فایل‌ها، حجم کل مخزن، سقف خطوط بزرگ‌ترین ماژول‌ها و نتیجهٔ تست‌ها) در بخش ۶ همین فایل و بستن نقشهٔ راه `v3.0` روی **`۳۴ / ۳۴ ✅`**. *تأیید: تمام چک‌باکس‌ها تیک خورده و تمام فازها تکمیل شده باشند.*
 
 ---
 
 ## ۵. قرارداد یادآور اقدام عملی بعدی
 
-> **وضعیت فعلی:** `۲۷ / ۳۴` اقدام انجام‌شده (**فاز ۳ — گام ۳.۴ در حال اجرا**).  
-> **اقدام عملی بعدی:** **`اقدام ۳.۴.۲`** — تفکیک `/public/js/pages/matches.js` به `matches-data.js` و `matches-views.js` + همگام‌سازی `smoke_contract_test.mjs` و `sw.js`.
+> **وضعیت فعلی:** **`۳۴ / ۳۴` اقدام عملی تکمیل شده — تمام ۵ فاز و ۱۲ گام نقشهٔ راه `v3.0` با موفقیت بسته شدند ✅**  
+> **اقدام عملی بعدی:** ندارد *(مستندات مرجع فعال: `/docs/DOCS_INDEX.md`، `/docs/PROJECT_MAP.md` و `/docs/CODING_CONVENTIONS.md`).*
 
 ---
 
@@ -254,6 +254,35 @@
 - **۲۲ دسامبر ۲۰۲۶ — اقدام ۳.۳.۲ (تفکیک `demo-pipeline.js`):** ماژول‌های `/server/services/demo-pipeline/job-store.js` (`289` خط)، `preview-builder.js` (`600` خط)، `runner.js` (`755` خط، شامل `demoVenvSetupPromise`) و `drive-archiver.js` (`521` خط) با گراف کاملاً غیرحلقه‌ای ساخته شدند و `/server/services/demo-pipeline.js` به پوستهٔ Barrel نازک **۲۷ خطی** (کاهش از `2,155` خط) تبدیل شد. هر ۳ محل خواندن سورس در `smoke_contract_test.mjs` همگام شدند. تست‌ها: بررسی **۴۰ export زنده** و تست واحد `normalizeDemoMapName`/`computeDemoOverallPct` (**OK**)، `smoke_contract_test.mjs --strict` (**98 passed, 0 warnings, 0 failed — PASSED**)، `compile_applet` (**Build succeeded**)، `lint_applet` (**PASSED — 91 JS files + eslint firestore.rules**). **اقدام عملی بعدی: اقدام ۳.۳.۳**.
 - **۲۲ دسامبر ۲۰۲۶ — اقدام ۳.۳.۳ (گیت یکپارچگی کل بک‌اند و تکمیل گام ۳.۳ ✅):** ممیزی گراف وابستگی روی تمام **۵۴ فایل `server/**/*.js`**: **`MISSING_IMPORTS: 0`** و **`CYCLES: 0`** (صفر import دایره‌ای). آمار خطوط نهایی بک‌اند پس از تفکیک: `server/config/maps.js` (`45`) · `demo-insights.js` (`46`؛ کاهش از `4,559`) ← `normalizers.js` (`436`)، `queries.js` (`932`)، `coaching.js` (`1,794`)، `recaps.js` (`1,436`) · `sheets-store.js` (`38`؛ کاهش از `3,809`) ← `constants.js` (`138`)، `medals-goals.js` (`638`)، `invites.js` (`140`)، `google-api.js` (`2,245`)، `memory-store.js` (`720`) · `ai-context.js` (`21`؛ کاهش از `2,368`) ← `calibration-policy.js` (`494`)، `trends-comparison.js` (`739`)، `chat-context.js` (`1,124`) · `demo-pipeline.js` (`27`؛ کاهش از `2,155`) ← `job-store.js` (`289`)، `runner.js` (`755`)، `preview-builder.js` (`600`)، `drive-archiver.js` (`521`). تمام ۴ گیت تأیید سبز شدند: `smoke_contract_test.mjs --strict` (**98 passed, 0 warnings, 0 failed — PASSED**)، `npm run i18n:check` (**fa=2254/en=2254، 36 ns، HTML t()=431، server=112 — PASSED**)، `compile_applet` (**Build succeeded**)، `lint_applet` (**PASSED — 91 JS files + eslint firestore.rules**). **گام ۳.۳ تکمیل شد (`۲۶ / ۳۴`). اقدام عملی بعدی: اقدام ۳.۴.۱**.
 - **۲۲ دسامبر ۲۰۲۶ — اقدام ۳.۴.۱ (تفکیک `/public/js/core/drive.js`):** ماژول‌های `/public/js/core/drive/drive-auth.js` (`739` خط)، `drive-fs.js` (`858` خط) و `drive-index.js` (`1,141` خط) با الگوی `driveRuntimeHooks` و گراف کاملاً غیرحلقه‌ای (`DRIVE_CYCLES: 0`) ساخته شدند و `/public/js/core/drive.js` به پوستهٔ Barrel نازک **۲۳ خطی** (کاهش از `2,644` خط) تبدیل شد. `public/sw.js` به **`cs2-lobby-pwa-v48`** ارتقا یافت و هر ۳ فایل جدید به `CORE_ASSETS` اضافه شدند. تست زندهٔ ESM نیز ۳ export فراموش‌شده (`PROACTIVE_RENEW_BEFORE_MS`، `loadGisScript`، `ensureDriveConfigSync`) و import `registerDriveAuthBridge` در `drive-index.js` را شکار و فوراً برطرف کرد. تست‌ها: بررسی زندهٔ **۳۷ export**، ثبت ۵/۵ hook، **`0` نوشتن در `localStorage`/`sessionStorage`**، `smoke_contract_test.mjs --strict` (**98 passed, 0 warnings, 0 failed — PASSED**)، `compile_applet` (**Build succeeded**)، `lint_applet` (**PASSED — 94 JS files + eslint firestore.rules**). **اقدام عملی بعدی: اقدام ۳.۴.۲**.
+- **۲۲ دسامبر ۲۰۲۶ — اقدام ۳.۴.۲ (تفکیک `/public/js/pages/matches.js`):** ماژول‌های `/public/js/pages/matches/matches-data.js` (`366` خط — فیلتر، مرتب‌سازی، متریک‌ها، اسکوربورد و ریکپ محلی) و `/public/js/pages/matches/matches-views.js` (`777` خط — رندر آرشیو، کارت‌های ساید و ۶ زیرتب جزئیات) با گراف کاملاً غیرحلقه‌ای (`cycles: 0`) ساخته شدند و `/public/js/pages/matches.js` به کنترلر `mount` و پوستهٔ Barrel (**`837` خط**؛ کاهش از `1,920` خط) تبدیل شد و importهای بلااستفاده (`createNewDriveRootFolder`، `linkExistingDriveFolderWithPicker`، `ds`) پاکسازی شدند. بخش ۲۴ تست `demo-extractor/tests/smoke_contract_test.mjs` برای خواندن تجمیعی `matches.js` + `matches-data.js` + `matches-views.js` همگام شد، `public/sw.js` به **`cs2-lobby-pwa-v49`** ارتقا یافت و هر دو ماژول جدید به `CORE_ASSETS` اضافه شدند. تست‌ها: تست زندهٔ ESM روی **۱۳ export** و رندر آرشیو + هر **۶ زیرتب** در دو زبان `en`/`fa` (**OK، `cycles: 0`**)، `smoke_contract_test.mjs --strict` (**98 passed, 0 warnings, 0 failed — PASSED**)، `npm run i18n:check` (**fa=2254/en=2254، HTML t()=431، server=112 — PASSED**)، `compile_applet` (**Build succeeded**)، `lint_applet` (**PASSED — 96 JS files + eslint firestore.rules**). **اقدام عملی بعدی: اقدام ۳.۴.۳**.
+- **۲۲ دسامبر ۲۰۲۶ — اقدام ۳.۴.۳ (تفکیک `/public/js/pages/settings.js`، تصمیم `radar-map.js` و تکمیل فاز ۳ ✅):** ماژول `/public/js/pages/settings/settings-tabs.js` (**`848` خط** — رندر خالص ۴ تب `profile`، `drive`، `byok` و `lobby`، نرمال‌سازی تب و ساخت `profileDraft`) استخراج شد و `/public/js/pages/settings.js` به کنترلر `mount` و پوستهٔ Barrel (**`1,006` خط**؛ کاهش از `1,824` خط، حذف importهای بلااستفاده) با گراف کاملاً غیرحلقه‌ای (`cycles: 0`) تبدیل شد. هر ۳ نقطهٔ خواندن سورس در `demo-extractor/tests/smoke_contract_test.mjs` (`settingsJs412`، `settingsJs413`، `settingsSrc430`) همگام شدند، `public/sw.js` به **`cs2-lobby-pwa-v50`** ارتقا یافت و `/js/pages/settings/settings-tabs.js` به `CORE_ASSETS` اضافه شد. **تصمیم فنی `/public/radar-map.js` (`2,577` خط):** **حفظ به‌صورت یکپارچه** (عدم تفکیک) به دلیل ماهیت اسکریپت کلاسیک IIFE/UMD (بارگذاری با `<script src="/radar-map.js">` نه ESM)، وابستگی متمرکز canvas/zoom/utility/multi-level state و **۱۰ ارجاع مستقیم** در تست‌های `vm.runInNewContext` فایل `smoke_contract_test.mjs`. تست‌ها: تست زندهٔ ESM روی **۵ export**، تمام aliasهای تب، وضعیت مهمان، هر **۴ تب** برای `public_user` (عدم نشت `verified-club-badge` و `st-summary-toggle`) و `community_member` در دو زبان `en`/`fa` (**OK، `cycles: 0`**)، `smoke_contract_test.mjs --strict` (**98 passed, 0 warnings, 0 failed — PASSED**)، `npm run i18n:check` (**fa=2254/en=2254 در 36 ns، HTML t()=431، server=112 — PASSED**)، `compile_applet` (**Build succeeded**)، `lint_applet` (**PASSED — 97 JS files + eslint firestore.rules**). **گام ۳.۴ و کل فاز ۳ تکمیل شدند (`۲۹ / ۳۴`). اقدام عملی بعدی: اقدام ۴.۱.۱**.
+- **۲۲ دسامبر ۲۰۲۶ — اقدام ۴.۱.۱ (تدوین بخش اول `/docs/PROJECT_MAP.md`):** فایل `/docs/PROJECT_MAP.md` ایجاد شد و شامل معرفی شفاف اهداف `MatchMind CS2` و دو فضای کاملاً ایزوله (تحلیل فردی `solo_pro` vs کلاب دوستانهٔ ۵v۵)، اصول غیرقابل‌مذاکرهٔ معماری، دیاگرام متنی جریان داده‌ها (`Firebase Auth` ← `Session HttpOnly` ← `Firestore /users/{uid}`، `Google Drive RAM-only CS2 Data`، `Demo Extractor Node/Python`، `Quota/BYOK/Gemini`، `Google Sheets`) و درخت واقعی پوشه‌ها و تعداد خطوط ماژول‌ها پس از فاز ۳ است. تمام **۱۶۴ مسیر** فهرست‌شده مستقیماً روی دیسک راستی‌آزمایی شدند (**`MISSING=0`**). *(یادداشت مشاهده‌شده در بررسی دیسک: پوشه‌های خالی باقی‌ماندهٔ `graphify-out/` و `src/assets/` صفر فایل دارند و در درخت فعال مستند نشدند.)* **اقدام عملی بعدی: اقدام ۴.۱.۲**.
+- **۲۲ دسامبر ۲۰۲۶ — اقدام ۴.۱.۲ (تدوین بخش دوم `/docs/PROJECT_MAP.md`):** جدول جامع مرجع سریع **«هر قابلیت در کدام فایل است؟»** در بخش ۴ فایل `/docs/PROJECT_MAP.md` تکمیل شد (۱۸ حوزه شامل ورود/نشست، پروفایل/Steam، هدف مسابقه بعدی، Google Drive RAM-only، آپلود/استخراج دمو، آرشیو/ریکپ دیسکورد، رادار ۲بعدی و یوتیلیتی ناموفق، مپ‌ادوایس Pick/Ban، بنچمارک رنک/مربی هوشمند/`solo_pro`، سهمیهٔ UTC و BYOK، کلاب ۵v۵، تیم‌ساز/درفت/وتو، مدال‌ها، رنگ‌بندی بهاره/فرتنگ و تم Champagne Gold، پنل ادمین و `CS2L-`، سئو/لندینگ/`/sample`، `i18n`، PWA و امنیت HTTP) همراه با زیربخش مرجع سریع دستورات تست و اعتبارسنجی. **اقدام عملی بعدی: اقدام ۴.۱.۳**.
+- **۲۲ دسامبر ۲۰۲۶ — اقدام ۴.۱.۳ (تدوین `/docs/CODING_CONVENTIONS.md` و تکمیل گام ۴.۱ ✅):** فایل `/docs/CODING_CONVENTIONS.md` شامل قواعد ساختار ماژول و سقف اندازهٔ هدف، استثناهای یکپارچه (`radar-map.js`، `i18n.js`، `node_pipeline.mjs`)، الگوی Barrel Re-export غیرحلقه‌ای، استانداردهای CSS و توکن‌های واقعی `tokens.css` (همراه تم Obsidian & Champagne Gold کلاب و رنگ‌بندی ثابت `#B4F71E` بهاره و `#E52131` فرتنگ)، قواعد منطق دوجهته `RTL`/`LTR`، قوانین `i18n` دوزبانه، ۶ الزام امنیتی اجباری و **۳ دستورالعمل گام‌به‌گام** (صفحهٔ جدید SPA، مسیر API جدید، قابلیت کلاب ۵v۵) تدوین شد. **گام ۴.۱ تکمیل شد (`۳۲ / ۳۴`). اقدام عملی بعدی: اقدام ۴.۲.۱**.
+- **۲۲ دسامبر ۲۰۲۶ — اقدام ۴.۲.۱ (ممیزی پوشش و اجرای کامل گیت نهایی ✅):** پوشش **۱۰۰٪** تمام **۲۴ ماژول JS جدید** فاز ۳ (`17` سرور + `7` کلاینت) تأیید شد: `missingDisk: []`، `missingSw: []` (همه در `CORE_ASSETS` نسخهٔ `cs2-lobby-pwa-v50`)، اسکن بازگشتی در `scripts/check-syntax.mjs` و `scripts/validate-i18n.mjs`. ممیزی کل گراف وابستگی: **`server`: `54` فایل (`0` missing, `0` cycles)** و **`public/js`: `38` فایل (`0` missing, `0` cycles)**. تمام ۴ گیت نهایی سبز شدند: `smoke_contract_test.mjs --strict` (**98 passed, 0 baseline warnings, 0 failed — PASSED**)، `npm run i18n:check` (**fa=2254/en=2254 در 36 ns، HTML t()=431، server=112 — PASSED**)، `compile_applet` (**Build succeeded**)، `lint_applet` (**PASSED — 97 JS files + eslint firestore.rules**). **اقدام عملی بعدی: اقدام ۴.۲.۲ (آخرین اقدام نقشهٔ راه `v3.0`)**.
+- **۲۲ دسامبر ۲۰۲۶ — اقدام ۴.۲.۲ (بستن نهایی نقشهٔ راه `v3.0` روی `۳۴ / ۳۴ ✅`):** فایل‌های `/docs/DOCS_INDEX.md` و `/README.md` با لینک‌های فعال و وضعیت «مرجع» برای `PROJECT_MAP.md` و `CODING_CONVENTIONS.md` به‌روزرسانی شدند (پوشش **۱۵ از ۱۵** فایل `.md` مخزن). **گام ۴.۲، فاز ۴ و کل نقشهٔ راه `v3.0` تکمیل شدند (`۳۴ / ۳۴` — ۱۲/۱۲ گام، ۵/۵ فاز ✅).**
+
+### جدول مقایسهٔ نهایی «قبل vs بعد» (`v3.0`)
+
+| شاخص | خط مبنا (پیش از فاز ۰) | وضعیت نهایی (پس از اقدام ۴.۲.۲) | تغییر |
+| :--- | :---: | :---: | :---: |
+| **تعداد کل فایل‌های مخزن** *(خارج از `node_modules`/`.git`/`dist`/`vendor`/`.aistudio`/`.venv`)* | `393` فایل | **`236` فایل** *(با احتساب ۲۴ ماژول و مستندات جدید)* | **`-157` فایل (`-39.9%`)** |
+| **حجم کل مخزن** | `39.84 MB` | **`16.13 MB`** (`16,909,788` بایت) | **`-23.71 MB` (`-59.5%`)** |
+| **مستندات (`.md`)** | پراکنده در ریشه | **`15` فایل منظم** (`README` + `STATUS` در ریشه، مابقی در `docs/` و `demo-extractor/`) | **۱۰۰٪ فهرست‌شده در `DOCS_INDEX.md`** |
+| **نقطهٔ ورود سرور (`server.js`)** | `91` خط | **`90` خط** | نازک و بدون منطق تجاری |
+| **`server/services/demo-insights.js`** | `4,559` خط | **`46` خط** *(Barrel + ۴ زیرماژول)* | **`-99.0%` در فایل ورودی** |
+| **`server/services/sheets-store.js`** | `3,809` خط | **`38` خط** *(Barrel + ۵ زیرماژول)* | **`-99.0%` در فایل ورودی** |
+| **`server/services/ai-context.js`** | `2,368` خط | **`21` خط** *(Barrel + ۳ زیرماژول)* | **`-99.1%` در فایل ورودی** |
+| **`server/services/demo-pipeline.js`** | `2,155` خط | **`27` خط** *(Barrel + ۴ زیرماژول)* | **`-98.7%` در فایل ورودی** |
+| **`public/js/core/drive.js`** | `2,644` خط | **`23` خط** *(Barrel + ۳ زیرماژول)* | **`-99.1%` در فایل ورودی** |
+| **`public/js/pages/matches.js`** | `1,983` خط | **`836` خط** *(کنترلر + ۲ زیرماژول)* | **`-57.8%` در فایل ورودی** |
+| **`public/js/pages/settings.js`** | `1,824` خط | **`1,006` خط** *(کنترلر + `settings-tabs.js`)* | **`-44.8%` در فایل ورودی** |
+| **فایل‌های استثنای یکپارچه (آگاهانه)** | `radar-map.js` · `i18n.js` · `node_pipeline.mjs` | حفظ بدون تغییر (`2,577` · `5,024` · `5,375` خط) | مستندسازی‌شده در `PROJECT_MAP` و `CODING_CONVENTIONS` |
+| **فایل‌های JS بررسی‌شده در `lint` / `check-syntax`** | `73` فایل | **`97` فایل JS** | **`+24` ماژول تفکیک‌شده (`0` error, `0` cycle)** |
+| **سرویس‌ورکر (`public/sw.js`)** | `v46` | **`cs2-lobby-pwa-v50`** | همهٔ ماژول‌های هسته جدید precache شدند |
+| **تست قراردادی (`smoke_contract_test.mjs --strict`)** | `98 passed, 0 failed` | **`98 passed, 0 warnings, 0 failed`** | **صفر رگرسیون ✅** |
+| **اعتبارسنجی دوزبانه (`npm run i18n:check`)** | `fa=2254 / en=2254` · `server=112` | **`fa=2254 / en=2254` · `HTML t()=431` · `server=112`** | **PASSED ✅** |
+| **بیلد و لینت (`compile_applet` + `lint_applet`)** | سبز | **هر دو سبز (`eslint firestore.rules` OK)** | **PASSED ✅** |
 
 
 

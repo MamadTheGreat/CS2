@@ -1,0 +1,126 @@
+# استانداردهای نگارش کد و توسعهٔ آینده (`CODING_CONVENTIONS.md`)
+
+> **وضعیت سند:** 🟢 فعال — مرجع عملی توسعهٔ `MatchMind CS2` پس از تکمیل فاز ۳ (`v3.0`)  
+> **مستندات مکمل:** [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md) · [`/STATUS.md`](../STATUS.md)
+
+این سند قواعد عملی و غیرمذاکرهٔ افزودن یا تغییر کد در پروژه را تعریف می‌کند تا هیچ قابلیت جدیدی یکپارچگی معماری، امنیت، `i18n`، کش آفلاین یا تست‌های قراردادی را نشکند.
+
+---
+
+## ۱. ساختار ماژول‌ها، سقف اندازه و الگوی Barrel Re-export
+
+### قواعد اندازهٔ هدف فایل‌ها
+- **نقطهٔ ورود سرور (`/server.js`):** همیشه نازک بماند (فعلاً `90` خط) و فقط middlewareها، wire کردن سرویس‌ها و ثبت ماژول‌های `server/routes/*` را انجام دهد.
+- **مسیرهای API (`/server/routes/*.routes.js`):** منطق تجاری سنگین را مستقیماً در route ننویسید؛ به `server/services/*` بسپارید.
+- **اندازهٔ هدف ماژول جدید:** ترجیحاً زیر **۶۰۰ تا ۹۰۰ خط** و **تک‌مسئولیتی** (data/normalizer، view/renderer، controller/API، یا store).
+- **زمان تفکیک:** اگر یک فایل ESM از ~۱٬۵۰۰ خط عبور کرد و چند مسئولیت مستقل داشت، آن را به پوشهٔ هم‌نام تفکیک کنید.
+- **استثناهای آگاهانه (یکپارچه بمانند):**
+  - `/public/radar-map.js` (`2,577` خط — اسکریپت کلاسیک IIFE/UMD با state متمرکز و ۱۰ ارجاع `vm.runInNewContext` در تست)
+  - `/public/i18n/i18n.js` (`5,024` خط — موتور ترجمه و دیکشنری مرکزی)
+  - `/demo-extractor/node_pipeline.mjs` (`5,375` خط — پایپ‌لاین استخراج دمو)
+
+### الگوی اجباری Barrel Re-export
+هر زمان فایل بزرگی تفکیک می‌شود، فایل اصلی باید به‌عنوان پوستهٔ نازک `re-export` حفظ شود تا **هیچ import بیرونی نشکند**:
+
+```js
+// server/services/example.js (Barrel نازک — بدون منطق تجاری)
+export { normalizeFoo, mapBar } from './example/normalizers.js';
+export { buildBazReport } from './example/reports.js';
+```
+
+- **صفر وابستگی دایره‌ای (`cycles: 0`):** زیرماژول‌های داخلی (`./example/a.js` و `./example/b.js`) هرگز نباید فایل Barrel والد (`../example.js`) را import کنند؛ اگر بین دو زیرماژول اشتراک لازم است، جهت وابستگی را یک‌طرفه نگه دارید یا از hook/callback ران‌تایم (مانند `driveRuntimeHooks` در `public/js/core/drive/`) استفاده کنید.
+- **حفظ سازگاری تست و PWA:**
+  - اگر تست `demo-extractor/tests/smoke_contract_test.mjs` سورس خام فایل را می‌خواند، مسیر خواندن در تست را به مجموعهٔ فایل Barrel + زیرماژول‌ها همگام کنید.
+  - اگر فایل جدیدی به `/public/js/` اضافه می‌کنید، آن را به `CORE_ASSETS` در `/public/sw.js` بیفزایید و **`CACHE_NAME`** را یک نسخه ارتقا دهید.
+
+---
+
+## ۲. استانداردهای CSS، توکن‌ها، دوجهته بودن (`RTL/LTR`) و تم‌های بصری
+
+### توکن‌های اصلی (`/public/css/tokens.css`)
+- **فضای اصلی تحلیل فردی (Obsidian Slate + Tactical Acid Lime + CT Cyan):**
+  - بوم و سطوح: `--bg-canvas` (`#090d11`), `--bg-surface-1` (`#111820`), `--bg-surface-2` (`#161f28`), `--bg-surface-3` (`#1d2834`)
+  - خطوط جداکننده: `--border-subtle`, `--border-muted`, `--border-strong` (`#293540`)
+  - متن‌ها: `--ink-primary` (`#edf2f5`), `--ink-secondary` (`#a4b2be`), `--ink-muted` (`#7d8c9a`)
+  - رنگ‌های تأکیدی و معنایی: `--accent-primary` (`#c8f36b`), `--accent-ct` (`#38bdf8`), `--accent-t` (`#f59e0b`), `--accent-danger` (`#ff6269`), `--accent-success` (`#34d399`)
+- **فضای اختصاصی کلاب ۵v۵ (`/public/css/pages/lobby.css` — Obsidian & Champagne Gold):**
+  - سطوح عمیق: `#0B0E11`, `#11161B`, `#171F27`
+  - طلایی شامپاین کلاب: `#F3CE74` (روشن), `#997B28` (مات), `rgba(212, 175, 55, 0.11)` (گرادیان/هایلایت)
+  - رنگ‌بندی ثابت تیم‌ها (با حاشیهٔ سیاه خوانایی `-webkit-text-stroke: 2px #000000`):
+    - **تیم بهاره** (`.lobby-team-name--bahare`): `#B4F71E`
+    - **تیم فرتنگ** (`.lobby-team-name--fartang`): `#E52131`
+- هرگز رنگ تیم‌ها یا تم طلایی کلاب را به صفحات تحلیل فردی (`coach`, `upload`, `matches`, `maps`) نشت ندهید و برعکس.
+
+### قواعد دوجهته (`RTL` / `LTR`) و CSS تمیز
+- از **ویژگی‌های منطقی CSS** به‌جای جهت‌های ثابت فیزیکی استفاده کنید: `margin-inline-start` / `padding-inline-end` / `inset-inline-start` / `border-inline-start` / `text-align: start`.
+- هر صفحهٔ جدید فقط یک فایل استایل در `/public/css/pages/<page>.css` داشته باشد.
+- از نوشتن `style="..."` داخل HTML/JS پرهیز کنید؛ مگر برای مقادیر کاملاً پویا (مثل درصد عرض نوار پیشرفت یا مختصات رادار).
+- اندازهٔ فونت هیچ متنی نباید از کف خوانایی (`--fs-2xs: 0.75rem` / `12px`) کمتر شود.
+
+---
+
+## ۳. قوانین دوزبانه‌سازی (`i18n` فارسی و انگلیسی)
+
+- هیچ متن کاربرپسندی نباید به‌صورت hardcode در HTML یا JS یا پاسخ خطای سرور نوشته شود.
+- **سمت کلاینت:** کلیدهای جدید را در `/public/i18n/i18n.js` به‌صورت هم‌زمان در **هر دو زبان `fa` و `en`** اضافه کنید (با نام‌گذاری namespace محور مثل `settings.byokTitle`).
+- **سمت سرور:** پیام‌های خطا و پاسخ‌های API را در `/server/locales/registry.js` به‌صورت هم‌زمان در `fa` و `en` ثبت کنید.
+- **نبود فارسی در دیکشنری `en`:** اسکریپت ممیزی وجود حروف فارسی در کلیدهای انگلیسی و عدم تطابق placeholderها (`{count}`, `{name}`, ...) را رد می‌کند.
+- **الزام اجرا پس از هر تغییر متنی:**
+  ```bash
+  npm run i18n:check
+  ```
+- برای جزئیات افزودن زبان جدید از [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md) استفاده کنید.
+
+---
+
+## ۴. قوانین امنیتی و ایزوله‌سازی اجباری
+
+1. **جداسازی کامل `public_user` (`fb_*`) از کلاب ۵v۵:**
+   - تمام مسیرهای نوشتن کلاب ۵v۵ باید با گارد `allowPublicUser: false` در `server/middleware/auth.js` محافظت شوند (`POST /api/lobby`).
+   - در مربی هوشمند (`ai-context/chat-context.js`)، کاربران `solo_pro` نباید هیچ ارجاعی به تیم‌های بهاره/فرتنگ، درفت یا مدال‌های کلاب دریافت کنند.
+2. **صفر راز در مرورگر (`Zero Secrets`):**
+   - هیچ کلید API سرور، کلید BYOK کاربر یا توکن Google Drive را در `localStorage` یا `sessionStorage` ذخیره نکنید.
+   - توکن Google Drive (`drive.file`) **صرفاً در RAM** نگهداری می‌شود (`public/js/core/drive/drive-auth.js`).
+3. **BYOK و سهمیهٔ UTC:**
+   - کلید شخصی Gemini صرفاً سمت سرور با `AES-256-GCM + AAD` مقید به `uid` در `/users/{uid}/vault/gemini` رمزنگاری می‌شود (`server/services/byok.js`).
+   - در خطاها و لاگ‌ها همیشه خروجی را از `redactApiKeySecrets` عبور دهید تا هیچ بخشی از کلید نشت نکند.
+   - پیش از مصرف سهمیهٔ کاربر در عملیات سنگین دمو/AI بررسی پیش‌نیاز انجام دهید و در خطای بالادستی سهمیه را `refund` کنید (`server/services/quota.js`).
+4. **امنیت دمو و آپلود:**
+   - هر فایل `.dem`/`.dem.bz2` ورودی باید از بررسی Magic Header و ضدبمب BZ2 (`server/services/demo-security.js`) و صف محدود FIFO (`server/services/demo-queue.js`) عبور کند.
+5. **قوانین Firestore (`/firestore.rules`):**
+   - الگوی پیش‌فرض Master Deny (`allow read, write: if false;`) باید حفظ شود.
+   - کلکسیون‌های `/system/membership` و `/system/quota` صرفاً توسط ادمین/سرور قابل نوشتن هستند.
+   - هر تغییر در `firestore.rules` باید با `npm run lint` بررسی شود.
+6. **ممنوعیت Injection و XSS:**
+   - هنگام تولید HTML رشته‌ای در فرانت‌اند، تمام مقادیر کاربر/API را از `esc()` عبور دهید.
+   - از `window.alert` / `window.confirm` / `window.open` استفاده نکنید؛ دیالوگ داخلی بسازید.
+
+---
+
+## ۵. سه دستورالعمل گام‌به‌گام (Recipes)
+
+### دستورالعمل ۱: چطور یک صفحهٔ جدید (SPA) اضافه کنیم؟
+1. فایل منطق صفحه را در `/public/js/pages/<name>.js` بسازید و تابع `export function mount(container, { router })` را پیاده‌سازی کنید.
+2. استایل صفحه را در `/public/css/pages/<name>.css` (فقط با توکن‌های `tokens.css` و ویژگی‌های منطقی `RTL/LTR`) ایجاد کنید.
+3. مسیر جدید را در `/public/js/core/router.js` (و در صورت نیاز منوی `/public/js/components/header.js`) ثبت کنید و در `/public/app.html` لینک CSS صفحه را بیفزایید.
+4. تمام کلیدهای متنی جدید را در `fa` و `en` داخل `/public/i18n/i18n.js` اضافه کنید.
+5. فایل‌های JS/CSS جدید را به `CORE_ASSETS` در `/public/sw.js` بیفزایید و `CACHE_NAME` را ارتقا دهید.
+6. اگر صفحه عمومی/سئومحور است، روت SSR و اسلات‌های متا را در `/server/routes/pages.routes.js` و `/server/seo/` ثبت کنید.
+7. گیت تأیید را اجرا کنید: `npm run i18n:check && npm run build && npm run lint && node demo-extractor/tests/smoke_contract_test.mjs --strict`.
+
+### دستورالعمل ۲: چطور یک مسیر API جدید اضافه کنیم؟
+1. منطق تجاری را در یک سرویس مشخص داخل `/server/services/` بنویسید (و اگر سرویس Barrel دارد، تابع را از آن `re-export` کنید).
+2. مسیر Express را در ماژول مرتبط در `/server/routes/*.routes.js` ثبت کنید (مثلاً `personal.routes.js` برای تحلیل فردی یا `quota-byok.routes.js` برای سهمیه).
+3. گارد احراز هویت مناسب را صریح اضافه کنید:
+   - کاربران عادی و اعضا: `requirePlayerAuth`
+   - عملیات محدود به کلاب/ادمین: `requireAdminOrPlayer` (با `allowPublicUser: false` در صورت نیاز)
+4. ورودی‌ها را اعتبارسنجی کنید، خطاها را با پیام‌های دوزبانهٔ `/server/locales/registry.js` به `next(err)` بفرستید و برای مسیرهای مصرف‌کنندهٔ AI/دمو از `quota.js` (با `refund` در خطا) و `rate-limit.js` استفاده کنید.
+5. یک تست قراردادی مرتبط به `demo-extractor/tests/smoke_contract_test.mjs` اضافه کنید و گیت کامل را اجرا کنید.
+
+### دستورالعمل ۳: چطور یک قابلیت کلاب ۵v۵ اضافه کنیم؟
+1. **سمت سرور:** منطق محاسباتی یا ذخیره در Sheets را در زیرماژول مناسب `/server/services/sheets-store/` (مثل `medals-goals.js` یا `google-api.js`) اضافه کنید و در `sheets-store.js` re-export کنید.
+2. **مسیر API:** روت را در `/server/routes/lobby.routes.js` ثبت کنید و حتماً اطمینان حاصل کنید که کاربر عمومی (`public_user` / `fb_*`) امکان نوشتن ندارد (`allowPublicUser: false`).
+3. **فرانت‌اند:** کد UI را در `/public/js/lobby/<feature>.js` قرار دهید و فقط استایل‌های `/public/css/pages/lobby.css` (تم Obsidian & Champagne Gold و رنگ‌بندی `#B4F71E` بهاره / `#E52131` فرتنگ) را به‌روز کنید.
+4. **ایزوله‌سازی:** هیچ کلاس، متن یا دادهٔ کلاب را در صفحات فردی (`dashboard`, `matches`, `coach`, `maps`, `upload`) یا پرامپت `solo_pro` وارد نکنید؛ برای اعضاء رسمی در تنظیمات از فلگ `isMember` در `settings-tabs.js` استفاده کنید.
+5. **ثبت در `sw.js` و `i18n`:** فایل جدید را به `CORE_ASSETS` در `/public/sw.js` بیفزایید، `CACHE_NAME` را بالا ببرید و کلیدهای دوزبانه را در `i18n.js` اضافه کنید.
+6. **راستی‌آزمایی نهایی:** `npm run i18n:check`، `npm run build`، `npm run lint` و `node demo-extractor/tests/smoke_contract_test.mjs --strict`.

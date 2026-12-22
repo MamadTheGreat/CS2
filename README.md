@@ -10,7 +10,7 @@
 - **Full Documentation Index & Usage Rules:** [`docs/DOCS_INDEX.md`](./docs/DOCS_INDEX.md)
 - **Active Roadmap & Progress Log (`v3.0`):** [`STATUS.md`](./STATUS.md)
 - **Operational Guides:** [`docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./docs/guides/OAUTH_PRODUCTION_GUIDE.md) · [`docs/guides/I18N_CONTRIBUTING.md`](./docs/guides/I18N_CONTRIBUTING.md)
-- **Architecture & Coding Standards *(Phase 4)*:** `docs/PROJECT_MAP.md` · `docs/CODING_CONVENTIONS.md`
+- **Architecture & Coding Standards:** [`docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 - **Public Legal Pages:** `/privacy` · `/about` · [`firestore.rules`](./firestore.rules)
 
 ## Quick Start
@@ -42,5 +42,5 @@ node demo-extractor/tests/smoke_contract_test.mjs --strict
 
 - **فهرست کامل مستندات و نحوهٔ استفاده:** [`docs/DOCS_INDEX.md`](./docs/DOCS_INDEX.md)
 - **نقشهٔ راه و پیشرفت زنده (`v3.0`):** [`STATUS.md`](./STATUS.md)
-- **نقشهٔ معماری و استاندارد کدنویسی *(فاز ۴)*:** `docs/PROJECT_MAP.md` · `docs/CODING_CONVENTIONS.md`
+- **نقشهٔ معماری و استاندارد کدنویسی:** [`docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 - **راهنماهای فعال:** [`docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./docs/guides/OAUTH_PRODUCTION_GUIDE.md) · [`docs/guides/I18N_CONTRIBUTING.md`](./docs/guides/I18N_CONTRIBUTING.md)

@@ -4457,7 +4457,11 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
 // ---------------------------------------------------------------------------
 {
   const serverJs333 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'personal.routes.js'), 'utf8');
-  const matchesJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8');
+  const matchesJs333 = [
+    fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches', 'matches-data.js'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches', 'matches-views.js'), 'utf8'),
+  ].join('\n');
   const apiJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'api.js'), 'utf8');
   const i18nJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
@@ -4850,7 +4854,10 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
 console.log('\n26) Action 4.1.2 — Encrypted BYOK Store (AES-256-GCM + AAD), Masking, Redaction, Quota Lift/Revert, UI & SW v27');
 {
   const serverJs412 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8');
-  const settingsJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings.js'), 'utf8');
+  const settingsJs412 = [
+    fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings.js'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings', 'settings-tabs.js'), 'utf8'),
+  ].join('\n');
   const i18nJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs412 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
@@ -5044,7 +5051,10 @@ console.log('\n27) Action 4.1.3 — BYOK Error Classification, Zero Secret Leak,
   const serverJs413 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
   const chatJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'chat-widget.js'), 'utf8');
   const coachJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'coach.js'), 'utf8');
-  const settingsJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings.js'), 'utf8');
+  const settingsJs413 = [
+    fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings.js'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings', 'settings-tabs.js'), 'utf8'),
+  ].join('\n');
   const i18nJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
   const swJs413 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
@@ -5799,7 +5809,10 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     const seriesSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/series.js'), 'utf8');
     const lobbyCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/lobby.css'), 'utf8');
     const headerSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/header.js'), 'utf8');
-    const settingsSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings.js'), 'utf8');
+    const settingsSrc430 = [
+      fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings.js'), 'utf8'),
+      fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings/settings-tabs.js'), 'utf8'),
+    ].join('\n');
     const shellCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
     const settingsCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/settings.css'), 'utf8');
     const landingHtmlSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/landing.html'), 'utf8');
