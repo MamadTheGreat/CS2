@@ -3,7 +3,7 @@
   "name": "MatchMind CS2",
   "short_name": "MatchMind CS2",
   "description": "MatchMind CS2 | AI CS2 Demo Analyzer & Coach — Personal Counter-Strike 2 analytics with .dem parsing, private Google Drive storage, and a rank-calibrated AI coach.",
-  "start_url": "/",
+  "start_url": "/?pwa=1",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",

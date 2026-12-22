@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { PLAYER_COOKIE_NAME, parseCookies, verifyPlayerTokenMeta } from '../middleware/auth.js';
 import { resolveRequestLocale } from '../locales/registry.js';
 import { resolveBaseUrl } from '../seo/meta.js';
 import { renderSitemapXml, renderRobotsTxt } from '../seo/sitemap.js';
@@ -68,6 +69,15 @@ export function registerPageRoutes(app, { rootDir, express }) {
   });
 
   app.get(['/', '/fa'], (req, res) => {
+    if (String(req.query?.pwa || '') === '1') {
+      const cookies = parseCookies(req);
+      const rawToken = cookies?.[PLAYER_COOKIE_NAME];
+      const meta = rawToken ? verifyPlayerTokenMeta(rawToken) : null;
+      if (meta) {
+        res.set('Cache-Control', 'no-store');
+        return res.redirect(302, req.path === '/fa' ? '/dashboard?lang=fa' : '/dashboard');
+      }
+    }
     const locale = req.path === '/fa' ? 'fa' : 'en';
     const { html, isDedicatedTemplate } = renderLandingPageHtml({
       rootDir,

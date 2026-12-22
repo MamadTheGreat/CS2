@@ -734,6 +734,48 @@ function computeUnionRect(elements) {
   };
 }
 
+function computeRawUnionBounds(elements) {
+  let minTop = Infinity;
+  let minLeft = Infinity;
+  let maxBottom = -Infinity;
+  let maxRight = -Infinity;
+  for (const el of elements) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    minTop = Math.min(minTop, r.top);
+    minLeft = Math.min(minLeft, r.left);
+    maxBottom = Math.max(maxBottom, r.bottom);
+    maxRight = Math.max(maxRight, r.right);
+  }
+  if (!Number.isFinite(minTop)) return null;
+  return {
+    top: minTop,
+    left: minLeft,
+    right: maxRight,
+    bottom: maxBottom,
+    width: Math.max(0, maxRight - minLeft),
+    height: Math.max(0, maxBottom - minTop),
+  };
+}
+
+function centerHorizontalTabStrip(anchorEl) {
+  if (!anchorEl || typeof anchorEl.closest !== 'function') return;
+  const tabBar = anchorEl.closest('.settings-nav, .match-tabs');
+  if (!tabBar) return;
+  const barRect = tabBar.getBoundingClientRect();
+  const tabRect = anchorEl.getBoundingClientRect();
+  if (tabRect.left < barRect.left + 8 || tabRect.right > barRect.right - 8) {
+    const delta = (tabRect.left + tabRect.width / 2) - (barRect.left + barRect.width / 2);
+    try {
+      tabBar.scrollLeft += delta;
+    } catch {
+      try {
+        anchorEl.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+      } catch {}
+    }
+  }
+}
+
 function isFixedPositioned(el) {
   if (!el || typeof window === 'undefined' || !window.getComputedStyle) return false;
   let cur = el;
@@ -1063,17 +1105,11 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       clearPulseHint();
       return;
     }
-    // Ensure a horizontally scrollable tab is scrolled cleanly into view inside .match-tabs
-    const tabBar = el.closest('.match-tabs');
+    // Ensure a horizontally scrollable tab is scrolled cleanly into view inside .settings-nav or .match-tabs
+    const tabBar = el.closest('.settings-nav, .match-tabs');
     if (tabBar && lastScrolledPulseStepId !== step.id) {
       lastScrolledPulseStepId = step.id;
-      const barRect = tabBar.getBoundingClientRect();
-      const tabRect = el.getBoundingClientRect();
-      if (tabRect.left < barRect.left + 8 || tabRect.right > barRect.right - 8) {
-        try {
-          el.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
-        } catch {}
-      }
+      centerHorizontalTabStrip(el);
     }
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) {
@@ -1192,33 +1228,53 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
 
     const targets = resolveTargetElements(step);
     const hasUnion = Boolean(resolveTargetUnion(step));
-    if (scrollIntoView && targets.length && lastScrolledStepId !== step.id) {
+    const anchorEl = targets.length
+      ? (step.scrollTarget ? (queryVisibleTarget(step.scrollTarget) || targets[0]) : targets[0])
+      : null;
+    const rawBounds = targets.length ? computeRawUnionBounds(targets) : null;
+    const clippedRect = targets.length ? computeUnionRect(targets) : null;
+    const headerPad = isMobileViewport() ? 72 : 84;
+    const isOffscreen = Boolean(
+      rawBounds &&
+      anchorEl &&
+      !isFixedPositioned(anchorEl) &&
+      (rawBounds.bottom <= headerPad || rawBounds.top >= window.innerHeight - 48)
+    );
+
+    if (targets.length && anchorEl && !isFixedPositioned(anchorEl) && ((scrollIntoView && lastScrolledStepId !== step.id) || (scrollIntoView && !clippedRect) || (isOffscreen && !clippedRect))) {
       lastScrolledStepId = step.id;
-      const anchorEl = step.scrollTarget ? (queryVisibleTarget(step.scrollTarget) || targets[0]) : targets[0];
-      if (!isFixedPositioned(anchorEl)) {
-        if (typeof step.scrollFraction === 'number') {
-          scrollElementToFraction(anchorEl, step.scrollFraction);
-          if (scrollSyncTimer) clearTimeout(scrollSyncTimer);
-          scrollSyncTimer = setTimeout(() => {
-            if (!destroyed) scheduleSync({ scrollIntoView: false });
-          }, 340);
-        } else {
-          const rect = computeUnionRect(targets);
-          if (rect) {
-            const isTallPanel = hasUnion && rect.height > window.innerHeight * 0.65;
-            if (isTallPanel) {
-              anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' });
-            } else {
-              const inView = rect.top >= 48 && rect.bottom <= window.innerHeight - 56;
-              if (!inView && typeof anchorEl.scrollIntoView === 'function') {
-                try {
-                  anchorEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-                } catch {}
-              }
-            }
+      centerHorizontalTabStrip(anchorEl);
+      if (typeof step.scrollFraction === 'number') {
+        scrollElementToFraction(anchorEl, step.scrollFraction);
+      } else if (rawBounds) {
+        const isTallPanel = hasUnion && rawBounds.height > window.innerHeight * 0.65;
+        const inView = rawBounds.top >= headerPad && rawBounds.bottom <= window.innerHeight - 56;
+        if (isTallPanel) {
+          const nextTop = Math.max(0, Math.round(window.scrollY + rawBounds.top - headerPad));
+          if (Math.abs(nextTop - window.scrollY) > 6) {
+            window.scrollTo({ top: nextTop, behavior: 'smooth' });
+          }
+        } else if (!inView) {
+          const targetMidY = window.scrollY + rawBounds.top + rawBounds.height / 2;
+          const desiredTop = Math.max(0, Math.round(targetMidY - Math.max(window.innerHeight * 0.36, headerPad + rawBounds.height / 2)));
+          if (Math.abs(desiredTop - window.scrollY) > 6) {
+            window.scrollTo({ top: desiredTop, behavior: 'smooth' });
+          } else if (typeof anchorEl.scrollIntoView === 'function') {
+            try {
+              anchorEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+            } catch {}
           }
         }
       }
+      if (scrollSyncTimer) clearTimeout(scrollSyncTimer);
+      const resyncAfterScroll = () => {
+        if (destroyed) return;
+        centerHorizontalTabStrip(anchorEl);
+        scheduleSync({ scrollIntoView: false });
+      };
+      setTimeout(resyncAfterScroll, 140);
+      setTimeout(resyncAfterScroll, 320);
+      scrollSyncTimer = setTimeout(resyncAfterScroll, 560);
     }
 
     const cutoutRect = applyCutoutGeometry(panes, ringEl, targets);
@@ -1454,6 +1510,7 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
   window.addEventListener('cs2:routechange', onRouteChange);
   window.addEventListener('resize', onResizeOrScroll);
   window.addEventListener('scroll', onResizeOrScroll, true);
+  window.addEventListener('scrollend', onResizeOrScroll, true);
 
   activeCtrl = {
     onEvent: (type, detail = {}) => {
@@ -1548,6 +1605,7 @@ export function startWorkspaceTour({ router = null, startStepId = '', force = fa
       window.removeEventListener('cs2:routechange', onRouteChange);
       window.removeEventListener('resize', onResizeOrScroll);
       window.removeEventListener('scroll', onResizeOrScroll, true);
+      window.removeEventListener('scrollend', onResizeOrScroll, true);
       if (root) {
         root.innerHTML = '';
         root.hidden = true;

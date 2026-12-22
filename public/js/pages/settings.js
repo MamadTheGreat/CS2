@@ -44,6 +44,7 @@ import {
   fmtDate,
   fmtDigits,
   getLocale,
+  scrollToPageTopInstant,
   showConfirmModal,
   syncDocumentLocale,
   t,
@@ -1388,6 +1389,9 @@ export async function mount(container, { router } = {}) {
       activeTab = normalizeSettingsTab(tabBtn.getAttribute('data-settings-tab'));
       syncTabUrl(activeTab);
       render();
+      if (!(typeof window !== 'undefined' && window.__CS2TourActive)) {
+        scrollToPageTopInstant();
+      }
       return;
     }
 

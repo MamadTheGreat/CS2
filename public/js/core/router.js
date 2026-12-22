@@ -2,7 +2,7 @@
  * History API + Lazy ES Module loader preserving in-memory state (Drive tokens & chat).
  */
 import { restoreSession } from './auth.js';
-import { esc, getLocale, renderEmptyState, renderSkeleton, syncDocumentLocale, t, toast } from './ui.js';
+import { esc, getLocale, renderEmptyState, renderSkeleton, scrollToPageTopInstant, syncDocumentLocale, t, toast } from './ui.js';
 
 export const ROUTES = [
   {
@@ -390,7 +390,7 @@ export function createRouter({
     }
   }
 
-  async function navigate(rawPath, { replace = false, push = true } = {}) {
+  async function navigate(rawPath, { replace = false, push = true, preserveScroll = false } = {}) {
     const resolved = resolveRoute(rawPath) || resolveRoute('/dashboard');
     if (!resolved) return null;
 
@@ -409,6 +409,11 @@ export function createRouter({
 
     syncNavActiveState(resolved);
     syncTitle(resolved);
+
+    const shouldResetScroll = !preserveScroll && !(typeof window !== 'undefined' && window.__CS2TourActive);
+    if (shouldResetScroll) {
+      scrollToPageTopInstant();
+    }
 
     if (target) {
       target.classList.add('is-route-loading');
@@ -519,6 +524,10 @@ export function createRouter({
 
     if (target && seq === navSeq) {
       target.classList.remove('is-route-loading');
+    }
+
+    if (shouldResetScroll && seq === navSeq) {
+      scrollToPageTopInstant();
     }
 
     currentMatch = resolved;

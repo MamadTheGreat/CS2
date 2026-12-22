@@ -33,6 +33,7 @@ import {
   getLocale,
   lockBodyScroll,
   renderEmptyState,
+  scrollToPageTopInstant,
   t,
   toast,
   unlockBodyScroll,
@@ -1523,6 +1524,9 @@ export async function mount(ctx) {
           } catch {}
         }
         render();
+        if (!(typeof window !== 'undefined' && window.__CS2TourActive)) {
+          scrollToPageTopInstant();
+        }
         if (nextTab === 'recap' && !localState.recap) {
           void loadRecap();
         }

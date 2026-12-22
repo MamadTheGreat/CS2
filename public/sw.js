@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v41';
+const CACHE_NAME = 'cs2-lobby-pwa-v42';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -84,11 +84,12 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/sw.js') return;
 
   if (request.mode === 'navigate') {
-    const isPublicRoute = PUBLIC_NAV_ROUTES.has(url.pathname);
+    const isPwaLaunch = url.searchParams.has('pwa');
+    const isPublicRoute = PUBLIC_NAV_ROUTES.has(url.pathname) && !isPwaLaunch;
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (isPublicRoute && response && response.ok) {
+          if (isPublicRoute && response && response.ok && !response.redirected) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname, copy)).catch(() => {});
           }

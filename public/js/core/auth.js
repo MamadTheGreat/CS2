@@ -19,7 +19,16 @@ import { getLocale, t, toast } from './ui.js';
 
 const REMEMBER_USER_KEY = 'cs2_remember_username';
 const REMEMBER_PREF_KEY = 'cs2_remember_me_pref';
+const SIGNED_IN_HINT_KEY = 'cs2_signed_in_hint_v1';
 const STEAM_ID64_RE = /^7656119[0-9]{10}$/;
+
+function syncSignedInHint(active) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (active) localStorage.setItem(SIGNED_IN_HINT_KEY, '1');
+    else localStorage.removeItem(SIGNED_IN_HINT_KEY);
+  } catch {}
+}
 
 let bootPromise = null;
 let syncedUserId = '';
@@ -572,6 +581,7 @@ export async function restoreSession({ force = false } = {}) {
           vault: data.vault || undefined,
         });
         if (!data.player.mustChangePassword) {
+          syncSignedInHint(true);
           const rawRedirectDriveToken = String(
             redirectAuth?.driveAccessToken || fbApi?.getDriveAccessToken?.() || ''
           ).trim();
@@ -596,10 +606,12 @@ export async function restoreSession({ force = false } = {}) {
         return true;
       }
       setSession(null);
+      syncSignedInHint(false);
       return false;
     } catch (err) {
       if (Number(err?.httpStatus) === 401) {
         setSession(null);
+        syncSignedInHint(false);
       }
       return false;
     } finally {
@@ -672,6 +684,9 @@ export async function signInWithGoogle({
     vault: serverRes.vault || undefined,
   });
   setAuthReady(true);
+  if (!serverRes.player?.mustChangePassword) {
+    syncSignedInHint(true);
+  }
   failedRestoreCt = '';
 
   const fbSteamId = String(fbRes?.profile?.steamId64 || '').trim();
@@ -741,6 +756,9 @@ export async function loginWithCredentials({ username, password, remember = true
   });
   setAuthReady(true);
   setRememberedUsername(cleanUser, Boolean(remember));
+  if (!res.player?.mustChangePassword) {
+    syncSignedInHint(true);
+  }
 
   if (!res.player?.mustChangePassword) {
     if (res.vault?.steamId64 && STEAM_ID64_RE.test(String(res.vault.steamId64))) {
@@ -770,6 +788,9 @@ export async function changePassword({ currentPassword = '', newPassword = '', c
     player: res.player,
     remember: Boolean(res.remember ?? getSession().remember),
   });
+  if (!res.player?.mustChangePassword) {
+    syncSignedInHint(true);
+  }
 
   if (typeof driveBridge.onSyncHint === 'function') {
     void driveBridge.onSyncHint({ autoRefresh: true }).catch(() => {});
@@ -889,6 +910,7 @@ export async function logout({ silent = false } = {}) {
     tourMod?.stopWorkspaceTour?.({ reason: 'logout' });
   } catch {}
   resetAll();
+  syncSignedInHint(false);
 
   if (!silent && hadSession) {
     toast(t('authFlow.loggedOutToast', {}, 'Signed out cleanly.'), 'info');
@@ -929,4 +951,5 @@ setSessionExpiredHandler((hadToken) => {
   } else {
     setSession(null);
   }
+  syncSignedInHint(false);
 });

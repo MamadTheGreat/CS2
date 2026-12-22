@@ -7,6 +7,45 @@
 
   const LOCALE_STORAGE_KEY = 'cs2_locale_v1';
   const AUTH_INTENT_KEY = 'cs2_auth_intent';
+  const SIGNED_IN_HINT_KEY = 'cs2_signed_in_hint_v1';
+
+  const isStandalonePwa = (() => {
+    try {
+      const mql = (q) => Boolean(window.matchMedia && window.matchMedia(q).matches);
+      if (mql('(display-mode: standalone)') || mql('(display-mode: fullscreen)') || mql('(display-mode: minimal-ui)')) {
+        return true;
+      }
+      if (window.navigator && window.navigator.standalone === true) return true;
+      return /[?&]pwa=1(?:&|$)/.test(window.location.search || '');
+    } catch {
+      return false;
+    }
+  })();
+
+  if (isStandalonePwa) {
+    const activeLocale = document.documentElement?.lang === 'fa' ? 'fa' : 'en';
+    const targetUrl = activeLocale === 'fa' ? '/dashboard?lang=fa' : '/dashboard';
+    fetch('/api/player/me', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.player && !data.player.mustChangePassword) {
+          try {
+            localStorage.setItem(SIGNED_IN_HINT_KEY, '1');
+          } catch {}
+          window.location.replace(targetUrl);
+        } else {
+          try {
+            localStorage.removeItem(SIGNED_IN_HINT_KEY);
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }
 
   const drawer = document.getElementById('landing-drawer');
   const backdrop = document.getElementById('landing-drawer-backdrop');

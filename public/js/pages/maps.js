@@ -48,6 +48,7 @@ export const ACTIVE_DUTY_MAPS = Object.freeze([
 
 const ACTIVE_SLUGS = new Set(ACTIVE_DUTY_MAPS.map((m) => m.slug));
 const OVERVIEW_CACHE = new Map();
+const DEEP_CACHE = new Map();
 let mapAdviceScriptPromise = null;
 let radarScriptPromise = null;
 
@@ -342,10 +343,14 @@ export function renderMapsPageHtml(localState, locale = getLocale()) {
   ];
 
   const scopedMatches = (localState.matches || []).filter(
-    (m) => mode === 'all' || String(m?.mode || '').toLowerCase() === mode
+    (m) => mode === 'all' || String(m?.mode || '').trim().toLowerCase() === mode
   );
   const demoMatchesInScope = scopedMatches.filter((m) => m?.demoArchive?.overviewFileId);
-  const loadedDemosCount = demoMatchesInScope.filter((m) => OVERVIEW_CACHE.has(m.demoArchive.overviewFileId)).length;
+  const loadedDemosCount = demoMatchesInScope.filter(
+    (m) =>
+      OVERVIEW_CACHE.has(m.demoArchive.overviewFileId) &&
+      (!m.demoArchive.deepFileId || DEEP_CACHE.has(m.demoArchive.deepFileId))
+  ).length;
 
   const driveBarHtml = !localState.driveConnected
     ? `
@@ -611,17 +616,19 @@ export async function mount(ctx) {
     const mode = normalizeModeKey(localState.mode);
     const mapMatches = (localState.matches || []).filter((m) => {
       if (!m) return false;
-      if (mode !== 'all' && String(m.mode || '').toLowerCase() !== mode) return false;
+      if (mode !== 'all' && String(m.mode || '').trim().toLowerCase() !== mode) return false;
       return normalizeMapSlug(m.mapName) === localState.selectedMapSlug;
     });
-    const demoMatches = mapMatches.filter((m) => m?.demoArchive?.overviewFileId);
+    const demoMatches = mapMatches.filter((m) => m?.demoArchive?.overviewFileId || m?.demoArchive?.deepFileId);
     const entries = demoMatches
       .map((m) => {
-        const ov = OVERVIEW_CACHE.get(m.demoArchive.overviewFileId);
-        if (!ov) return null;
+        const ov = m?.demoArchive?.overviewFileId ? OVERVIEW_CACHE.get(m.demoArchive.overviewFileId) : null;
+        const dp = m?.demoArchive?.deepFileId ? DEEP_CACHE.get(m.demoArchive.deepFileId) : null;
+        if (!ov && !dp) return null;
         const fbSteamId = typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.profile?.steamId64 || '' : '';
         return {
           overview: ov,
+          deep: dp,
           mapName: `de_${localState.selectedMapSlug}`,
           focusSteamId: fbSteamId || getActivePlayer()?.steamId || m.steamId || '',
           focusPlayerName: m.steamPlayerName || getActivePlayer()?.name || '',
@@ -767,9 +774,11 @@ export async function mount(ctx) {
     if (disposed || localState.driveBatchLoading || !getDriveAccessToken()) return;
     const mode = normalizeModeKey(localState.mode);
     const targets = (localState.matches || []).filter((m) => {
-      if (!m?.demoArchive?.overviewFileId) return false;
-      if (mode !== 'all' && String(m.mode || '').toLowerCase() !== mode) return false;
-      return !OVERVIEW_CACHE.has(m.demoArchive.overviewFileId);
+      const ovId = m?.demoArchive?.overviewFileId;
+      const dpId = m?.demoArchive?.deepFileId;
+      if (!ovId && !dpId) return false;
+      if (mode !== 'all' && String(m.mode || '').trim().toLowerCase() !== mode) return false;
+      return Boolean((ovId && !OVERVIEW_CACHE.has(ovId)) || (dpId && !DEEP_CACHE.has(dpId)));
     });
     if (!targets.length) {
       if (!silent) await fetchMapAdvice();
@@ -787,13 +796,24 @@ export async function mount(ctx) {
     const worker = async () => {
       while (idx < targets.length && !disposed) {
         const current = targets[idx++];
-        const fid = current.demoArchive.overviewFileId;
-        try {
-          const doc = await readPersonalDemoFileJson(fid);
-          if (doc && typeof doc === 'object') {
-            OVERVIEW_CACHE.set(fid, doc);
-          }
-        } catch {}
+        const ovId = current?.demoArchive?.overviewFileId;
+        const dpId = current?.demoArchive?.deepFileId;
+        await Promise.all([
+          ovId && !OVERVIEW_CACHE.has(ovId)
+            ? readPersonalDemoFileJson(ovId)
+                .then((doc) => {
+                  if (doc && typeof doc === 'object') OVERVIEW_CACHE.set(ovId, doc);
+                })
+                .catch(() => {})
+            : Promise.resolve(),
+          dpId && !DEEP_CACHE.has(dpId)
+            ? readPersonalDemoFileJson(dpId)
+                .then((doc) => {
+                  if (doc && typeof doc === 'object') DEEP_CACHE.set(dpId, doc);
+                })
+                .catch(() => {})
+            : Promise.resolve(),
+        ]);
         localState.driveBatchDone += 1;
         if (!disposed) render();
       }
@@ -818,9 +838,11 @@ export async function mount(ctx) {
   const hasUncachedDemosForCurrentMode = () => {
     const mode = normalizeModeKey(localState.mode);
     return (localState.matches || []).some((m) => {
-      if (!m?.demoArchive?.overviewFileId) return false;
-      if (mode !== 'all' && String(m.mode || '').toLowerCase() !== mode) return false;
-      return !OVERVIEW_CACHE.has(m.demoArchive.overviewFileId);
+      const ovId = m?.demoArchive?.overviewFileId;
+      const dpId = m?.demoArchive?.deepFileId;
+      if (!ovId && !dpId) return false;
+      if (mode !== 'all' && String(m.mode || '').trim().toLowerCase() !== mode) return false;
+      return Boolean((ovId && !OVERVIEW_CACHE.has(ovId)) || (dpId && !DEEP_CACHE.has(dpId)));
     });
   };
 

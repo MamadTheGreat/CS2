@@ -3470,10 +3470,12 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           throwsByP.set(ut.player_id, b);
         }
         addThrowTypeCount(b, ut.utility_type);
-        if (ut.end_radar_position) {
+        const uRadarPos = ut.end_radar_position || ut.start_radar_position || null;
+        const uCallout = ut.end_area_callout || ut.start_area_callout || null;
+        if (uRadarPos) {
           const uSide = resolveRoundPlayerSide(ut.player_id);
-          bumpPlayerRadarCell(radarUtilByP, ut.player_id, ut.end_radar_position, ut.end_area_callout || null, uSide, ut.utility_type);
-          bumpRadarCell(matchRadarUtil, ut.end_radar_position, ut.end_area_callout || null, uSide, ut.utility_type);
+          bumpPlayerRadarCell(radarUtilByP, ut.player_id, uRadarPos, uCallout, uSide, ut.utility_type);
+          bumpRadarCell(matchRadarUtil, uRadarPos, uCallout, uSide, ut.utility_type);
         }
       }
     } else if (hasSmokeDetonationsOnly) {
@@ -3623,12 +3625,14 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           wAcc.kills += 1;
           if (kEv.data?.headshot) wAcc.headshot_kills += 1;
         }
-        if (kEv.area_callout) {
-          bumpHotspot(killCalloutsByP, mappedKillsTotalByP, att, kEv.area_callout, killCalloutRadarByP, kEv.radar_position || null);
+        const kRadarForMap = kEv.radar_position || (!kEv.position ? kEv.target_radar_position : null);
+        const kZoneForMap = kEv.area_callout || (!kEv.position ? (kEv.target_area_callout || null) : null);
+        if (kZoneForMap) {
+          bumpHotspot(killCalloutsByP, mappedKillsTotalByP, att, kZoneForMap, killCalloutRadarByP, kRadarForMap || null);
         }
-        if (kEv.radar_position) {
-          bumpPlayerRadarCell(radarKillsByP, att, kEv.radar_position, kEv.area_callout || null, aSide);
-          bumpRadarCell(matchRadarKills, kEv.radar_position, kEv.area_callout || null, aSide);
+        if (kRadarForMap) {
+          bumpPlayerRadarCell(radarKillsByP, att, kRadarForMap, kZoneForMap, aSide);
+          bumpRadarCell(matchRadarKills, kRadarForMap, kZoneForMap, aSide);
         }
       }
       if (vic) {
@@ -4301,10 +4305,10 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           ...(() => {
             const hk = formatTopHotspots(killCalloutsByP, mappedKillsTotalByP, pid, 3, killCalloutRadarByP);
             const hd = formatTopHotspots(deathCalloutsByP, mappedDeathsTotalByP, pid, 3, deathCalloutRadarByP);
-            const rKills = formatRadarHotspots(radarKillsByP.get(pid), 5);
-            const rDeaths = formatRadarHotspots(radarDeathsByP.get(pid), 5);
-            const rPlants = formatRadarHotspots(radarPlantsByP.get(pid), 3);
-            const rUtil = formatRadarHotspots(radarUtilByP.get(pid), 5);
+            const rKills = formatRadarHotspots(radarKillsByP.get(pid), 128);
+            const rDeaths = formatRadarHotspots(radarDeathsByP.get(pid), 128);
+            const rPlants = formatRadarHotspots(radarPlantsByP.get(pid), 64);
+            const rUtil = formatRadarHotspots(radarUtilByP.get(pid), 128);
             const hasPlayerRadar = rKills.length || rDeaths.length || rPlants.length || rUtil.length;
             return {
               ...(hk.length ? { hotspot_kill_callouts: hk } : {}),
@@ -5069,10 +5073,10 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       voice_comms: mkAvail('unavailable', null, 'Voice communications are not decoded.'),
     },
     radar_summary: (() => {
-      const mKills = formatRadarHotspots(matchRadarKills, 16);
-      const mDeaths = formatRadarHotspots(matchRadarDeaths, 16);
-      const mPlants = formatRadarHotspots(matchRadarPlants, 16);
-      const mUtil = formatRadarHotspots(matchRadarUtil, 16);
+      const mKills = formatRadarHotspots(matchRadarKills, 256);
+      const mDeaths = formatRadarHotspots(matchRadarDeaths, 256);
+      const mPlants = formatRadarHotspots(matchRadarPlants, 128);
+      const mUtil = formatRadarHotspots(matchRadarUtil, 256);
       const status = !radarMeta
         ? 'unavailable'
         : (radarMappedCount === 0

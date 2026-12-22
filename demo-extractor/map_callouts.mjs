@@ -208,6 +208,7 @@ export function isMapSupportedForCallouts(mapName) {
 }
 
 export const RADAR_CANVAS_SIZE = 1024;
+export const RADAR_EDGE_MARGIN = 128;
 
 export function getMapRadarMeta(mapName) {
   const norm = normalizeMapName(mapName);
@@ -230,9 +231,18 @@ export function worldToRadarPixel(mapName, x, y) {
   const ny = toFiniteCoord(y);
   if (nx === null || ny === null) return null;
   const meta = MAP_RADAR_META[norm];
-  const px = (nx - meta.pos_x) / meta.scale;
-  const py = (meta.pos_y - ny) / meta.scale;
-  if (px < 0 || px > RADAR_CANVAS_SIZE || py < 0 || py > RADAR_CANVAS_SIZE) return null;
+  const rawPx = (nx - meta.pos_x) / meta.scale;
+  const rawPy = (meta.pos_y - ny) / meta.scale;
+  if (
+    rawPx < -RADAR_EDGE_MARGIN ||
+    rawPx > RADAR_CANVAS_SIZE + RADAR_EDGE_MARGIN ||
+    rawPy < -RADAR_EDGE_MARGIN ||
+    rawPy > RADAR_CANVAS_SIZE + RADAR_EDGE_MARGIN
+  ) {
+    return null;
+  }
+  const px = Math.max(0, Math.min(RADAR_CANVAS_SIZE, rawPx));
+  const py = Math.max(0, Math.min(RADAR_CANVAS_SIZE, rawPy));
   return { px: Math.round(px * 10) / 10, py: Math.round(py * 10) / 10 };
 }
 
