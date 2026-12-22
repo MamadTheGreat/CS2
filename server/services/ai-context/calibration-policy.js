@@ -129,39 +129,59 @@ export function buildRadarFocusPromptInstruction(radarFocus, { locale = 'fa', ha
 }
 
 export function normalizeResponseStyle(raw) {
-  const s = clean(raw || 'coach', 16).toLowerCase();
-  return s === 'simple' ? 'simple' : 'coach';
+  const s = clean(raw || 'balanced', 16).toLowerCase();
+  if (s === 'concise' || s === 'simple' || s === 'short') return 'concise';
+  if (s === 'deep' || s === 'detailed' || s === 'pro') return 'deep';
+  if (s === 'coach') return 'coach';
+  return 'balanced';
 }
 
 export function buildResponseStyleInstruction(responseStyle, locale = 'fa') {
   const norm = normalizeServerLocale(locale) || 'fa';
   const langMeta = getServerLocaleMeta(norm);
+  const style = normalizeResponseStyle(responseStyle);
   if (norm === 'fa') {
-    if (responseStyle === 'simple') {
+    if (style === 'concise') {
       return [
-        'TERMINOLOGY MODE = SIMPLE (ساده):',
-        '- Use clear, everyday Persian accessible to a newer CS2 player. Avoid raw tick numbers, formulas, and heavy jargon unless briefly translated in plain words (e.g., explain trade as «انتقام گرفتن سریع از کیلِ هم‌تیمی» or ADR as «میانگین دمیج در هر راند»).',
-        '- IMPORTANT: `simple` adjusts terminology depth ONLY — do NOT force shorter or longer answers; match length naturally to the question itself.',
+        'DEPTH & TERMINOLOGY MODE = CONCISE (خلاصه):',
+        '- Keep explanations crisp, direct, and beginner-friendly in natural Persian. Avoid heavy jargon and raw formulas unless briefly translated.',
+        '- Prioritize brevity: deliver only the top 1–3 highest-impact takeaways with exact numbers. No padding, no extra paragraphs.',
+      ].join('\n');
+    }
+    if (style === 'deep') {
+      return [
+        'DEPTH & TERMINOLOGY MODE = DEEP (عمیق و حرفه‌ای در سطح کادر فنی Tier-1):',
+        '- Produce a comprehensive, pro-staff tactical dossier in authoritative technical Persian (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, spacing, map callout) with exact denominators, deltas, and sample sizes.',
+        '- Go markedly deeper than balanced/concise modes: diagnose root causes behind every metric gap (why it happens in-round, which side/phase leaks most, and what decision habit causes it), connect interdependent metrics (e.g. early death % -> 4v5 deficit -> KAST & ADR drop), and give step-by-step actionable protocols with measurable pass/fail thresholds.',
+        '- Never repeat the same point across sections and never pad with generic fluff — every extra sentence must carry verified data, tactical cause-effect, or a concrete execution rule.',
       ].join('\n');
     }
     return [
-      'TERMINOLOGY MODE = COACH (تخصصی):',
-      '- Use crisp, technical Tier-1 CS2 coaching Persian (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, map callout) and exact denominators/sample sizes when present.',
-      '- IMPORTANT: `coach` adjusts terminology depth ONLY — match length and depth naturally to the question itself; never pad a quick numeric question with filler.',
+      'DEPTH & TERMINOLOGY MODE = BALANCED / COACH (متعادل / تخصصی):',
+      '- Use crisp, technical CS2 coaching Persian (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, map callout) with exact numbers and sample sizes when present.',
+      '- Provide clear, actionable insight with balanced length — neither overly brief nor exhaustive.',
     ].join('\n');
   }
 
-  if (responseStyle === 'simple') {
+  if (style === 'concise') {
     return [
-      `TERMINOLOGY MODE = SIMPLE (${langMeta.languageName}):`,
-      `- Use clear, everyday ${langMeta.languageName} accessible to a newer CS2 player. Avoid raw tick numbers, formulas, and heavy jargon unless briefly translated in plain words (e.g., explain trade as "quickly avenging a teammate's death" or ADR as "average damage per round").`,
-      '- IMPORTANT: `simple` adjusts terminology depth ONLY — do NOT force shorter or longer answers; match length naturally to the question itself.',
+      `DEPTH & TERMINOLOGY MODE = CONCISE (${langMeta.languageName}):`,
+      `- Use clear, approachable ${langMeta.languageName}. Avoid heavy jargon and raw formulas unless briefly translated in plain words.`,
+      '- Prioritize brevity: deliver only the top 1–3 highest-impact takeaways with exact numbers. Zero padding.',
+    ].join('\n');
+  }
+  if (style === 'deep') {
+    return [
+      `DEPTH & TERMINOLOGY MODE = DEEP (Tier-1 Pro-Staff Tactical Dossier in ${langMeta.languageName}):`,
+      `- Write a comprehensive, authoritative tactical breakdown in technical ${langMeta.languageName} (KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, spacing, map callout) citing exact denominators, signed deltas, and sample sizes.`,
+      '- Go substantially deeper than balanced/concise: explain root-cause mechanisms behind each metric gap (in-round trigger, side/phase leak, decision error), link connected metrics (e.g. early death% -> 4v5 rounds -> ADR/KAST dip), and deliver step-by-step protocols with measurable pass/fail targets.',
+      '- Zero fluff and zero repetition across sections — every extra sentence must add verified evidence, causal tactical insight, or a concrete execution rule.',
     ].join('\n');
   }
   return [
-    `TERMINOLOGY MODE = COACH (${langMeta.languageName}):`,
-    `- Use crisp, technical Tier-1 CS2 coaching ${langMeta.languageName} (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, map callout) and exact denominators/sample sizes when present.`,
-    '- IMPORTANT: `coach` adjusts terminology depth ONLY — match length and depth naturally to the question itself; never pad a quick numeric question with filler.',
+    `DEPTH & TERMINOLOGY MODE = BALANCED / COACH (${langMeta.languageName}):`,
+    `- Use crisp, technical CS2 coaching ${langMeta.languageName} (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, map callout) and exact denominators/sample sizes when present.`,
+    '- Deliver clear, actionable insight at balanced depth — concise enough to scan, thorough enough to execute.',
   ].join('\n');
 }
 

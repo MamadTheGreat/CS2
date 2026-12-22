@@ -559,15 +559,47 @@ export async function savePersonalSummaryForPlayer(playerId, { enabled, summary,
   };
 }
 
+const MAX_ACTIVE_PLAYER_GOALS = 8;
+
+function unpackStoredGoals(rawVal, pid, locale = 'fa') {
+  if (!rawVal) return [];
+  const rawList = Array.isArray(rawVal)
+    ? rawVal
+    : (rawVal && typeof rawVal === 'object' && Array.isArray(rawVal.items) ? rawVal.items : null);
+  if (rawList) {
+    const out = [];
+    const seenIds = new Set();
+    for (const item of rawList) {
+      if (out.length >= MAX_ACTIVE_PLAYER_GOALS) break;
+      const g = sanitizeNextMatchGoalPayload(item, pid, locale);
+      if (!g) continue;
+      if (seenIds.has(g.id)) continue;
+      seenIds.add(g.id);
+      out.push(g);
+    }
+    return out;
+  }
+  const single = sanitizeNextMatchGoalPayload(rawVal, pid, locale);
+  return single ? [single] : [];
+}
+
+function packStoredGoals(items) {
+  if (!Array.isArray(items) || !items.length) return null;
+  if (items.length === 1) return items[0];
+  return { items: items.slice(0, MAX_ACTIVE_PLAYER_GOALS), activeId: items[0].id };
+}
+
 export async function loadPlayerGoalForPlayer(playerId, locale = 'fa') {
   const pid = String(playerId || '');
   if (isSyntheticPublicUserId(pid)) {
     const rec = memoryStore.publicUserGoals.get(pid);
-    if (!rec) return { playerId: pid, updatedAt: '', goal: null };
+    if (!rec) return { playerId: pid, updatedAt: '', goal: null, goals: [] };
+    const goals = unpackStoredGoals(rec.goals || rec.goal, pid, locale);
     return {
       playerId: pid,
       updatedAt: String(rec.updatedAt || ''),
-      goal: sanitizeNextMatchGoalPayload(rec.goal, pid, locale),
+      goal: goals[0] || null,
+      goals,
     };
   }
   const token = await getServiceAccessToken();
@@ -580,23 +612,27 @@ export async function loadPlayerGoalForPlayer(playerId, locale = 'fa') {
     const rows = parseSheetRows(res.values || []);
     const matched = rows.find((r) => String(r.playerId || '') === pid);
     if (!matched) {
-      return { playerId: pid, updatedAt: '', goal: null };
+      return { playerId: pid, updatedAt: '', goal: null, goals: [] };
     }
     const rawGoal = safeJson(matched.goalJson, null);
+    const goals = unpackStoredGoals(rawGoal, pid, locale);
     return {
       playerId: pid,
       updatedAt: String(matched.updatedAt || ''),
-      goal: sanitizeNextMatchGoalPayload(rawGoal, pid, locale),
+      goal: goals[0] || null,
+      goals,
     };
   }
   const mem = memoryStore.playerGoals.find((r) => String(r.playerId) === pid);
   if (!mem) {
-    return { playerId: pid, updatedAt: '', goal: null };
+    return { playerId: pid, updatedAt: '', goal: null, goals: [] };
   }
+  const goals = unpackStoredGoals(mem.goals || mem.goal, pid, locale);
   return {
     playerId: pid,
     updatedAt: String(mem.updatedAt || ''),
-    goal: sanitizeNextMatchGoalPayload(mem.goal, pid, locale),
+    goal: goals[0] || null,
+    goals,
   };
 }
 
@@ -604,36 +640,102 @@ export async function savePlayerGoalForPlayer(playerId, goalInput, locale = 'fa'
   const pid = clean(playerId, 80);
   if (!pid) throw createError(tServer(locale, 'playerIdRequired'), 400);
   const now = new Date().toISOString();
-  const isDelete = goalInput === null || Boolean(goalInput?.clear);
-  let nextGoal = null;
-  if (!isDelete) {
+  const isClearAll = goalInput === null || Boolean(goalInput?.clear);
+  const removeId = clean(goalInput?.removeId || goalInput?.deleteId || '', 80);
+  const isBatch = Array.isArray(goalInput?.goals);
+  const isAppend = Boolean(goalInput?.append || goalInput?.mode === 'append');
+
+  let nextGoals = [];
+  if (isClearAll) {
+    nextGoals = [];
+  } else {
     const existing = await loadPlayerGoalForPlayer(pid, locale);
-    nextGoal = sanitizeNextMatchGoalPayload(
-      {
-        ...(goalInput && typeof goalInput === 'object' ? goalInput : {}),
-        createdAt: clean(goalInput?.createdAt, 40) || existing.goal?.createdAt || now,
-        updatedAt: now,
-      },
-      pid,
-      locale
-    );
-    if (!nextGoal) {
-      throw createError(tServer(locale, 'goalTextRequired'), 400);
+    const currentList = Array.isArray(existing.goals) ? [...existing.goals] : (existing.goal ? [existing.goal] : []);
+
+    if (removeId) {
+      nextGoals = currentList.filter((g) => String(g.id) !== removeId);
+    } else if (isBatch) {
+      const sanitizedBatch = [];
+      for (let i = 0; i < goalInput.goals.length && sanitizedBatch.length < MAX_ACTIVE_PLAYER_GOALS; i++) {
+        const rawItem = goalInput.goals[i];
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const g = sanitizeNextMatchGoalPayload(
+          {
+            ...rawItem,
+            id: clean(rawItem.id, 80) || `goal_${Date.now().toString(36)}_${i}`,
+            createdAt: clean(rawItem.createdAt, 40) || now,
+            updatedAt: now,
+          },
+          pid,
+          locale
+        );
+        if (g) sanitizedBatch.push(g);
+      }
+      if (!sanitizedBatch.length) {
+        throw createError(tServer(locale, 'goalTextRequired'), 400);
+      }
+      if (isAppend) {
+        const normTxt = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        const existingByText = new Set(currentList.map((g) => normTxt(g.text)));
+        const existingById = new Set(currentList.map((g) => String(g.id)));
+        const added = sanitizedBatch.filter((g) => !existingById.has(String(g.id)) && !existingByText.has(normTxt(g.text)));
+        nextGoals = [...added, ...currentList].slice(0, MAX_ACTIVE_PLAYER_GOALS);
+      } else {
+        nextGoals = sanitizedBatch.slice(0, MAX_ACTIVE_PLAYER_GOALS);
+      }
+    } else {
+      const rawObj = goalInput && typeof goalInput === 'object' ? goalInput : {};
+      const matchId = clean(rawObj.id, 80);
+      const existingMatch = matchId ? currentList.find((g) => String(g.id) === matchId) : null;
+      const single = sanitizeNextMatchGoalPayload(
+        {
+          ...rawObj,
+          id: existingMatch?.id || matchId || `goal_${Date.now().toString(36)}`,
+          createdAt: clean(rawObj.createdAt, 40) || existingMatch?.createdAt || existing.goal?.createdAt || now,
+          updatedAt: now,
+        },
+        pid,
+        locale
+      );
+      if (!single) {
+        throw createError(tServer(locale, 'goalTextRequired'), 400);
+      }
+      if (existingMatch) {
+        nextGoals = currentList.map((g) => (String(g.id) === String(single.id) ? single : g));
+      } else if (isAppend) {
+        const normTxt = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        const dup = currentList.find((g) => normTxt(g.text) === normTxt(single.text));
+        nextGoals = dup
+          ? currentList.map((g) => (g.id === dup.id ? { ...single, id: dup.id } : g))
+          : [single, ...currentList].slice(0, MAX_ACTIVE_PLAYER_GOALS);
+      } else {
+        nextGoals = [single];
+      }
     }
   }
+
+  const packed = packStoredGoals(nextGoals);
+  const primaryGoal = nextGoals[0] || null;
+
   if (isSyntheticPublicUserId(pid)) {
-    if (nextGoal) {
-      memoryStore.publicUserGoals.set(pid, { playerId: pid, goal: nextGoal, updatedAt: now });
+    if (nextGoals.length) {
+      memoryStore.publicUserGoals.set(pid, {
+        playerId: pid,
+        goal: primaryGoal,
+        goals: nextGoals,
+        updatedAt: now,
+      });
     } else {
       memoryStore.publicUserGoals.delete(pid);
     }
     return {
       playerId: pid,
       updatedAt: now,
-      goal: nextGoal,
+      goal: primaryGoal,
+      goals: nextGoals,
     };
   }
-  const goalJson = nextGoal ? JSON.stringify(nextGoal) : '';
+  const goalJson = packed ? JSON.stringify(packed) : '';
 
   const token = await getServiceAccessToken();
   if (token) {
@@ -662,7 +764,7 @@ export async function savePlayerGoalForPlayer(playerId, goalInput, locale = 'fa'
           }),
         }
       );
-    } else if (nextGoal) {
+    } else if (packed) {
       await sheetsFetch(
         token,
         `/values/${encodeURIComponent('PlayerGoals!A:C')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
@@ -676,8 +778,8 @@ export async function savePlayerGoalForPlayer(playerId, goalInput, locale = 'fa'
     }
   } else {
     const idx = memoryStore.playerGoals.findIndex((r) => String(r.playerId) === pid);
-    if (nextGoal) {
-      const rec = { playerId: pid, goal: nextGoal, updatedAt: now };
+    if (nextGoals.length) {
+      const rec = { playerId: pid, goal: primaryGoal, goals: nextGoals, updatedAt: now };
       if (idx >= 0) memoryStore.playerGoals[idx] = rec;
       else memoryStore.playerGoals.push(rec);
     } else if (idx >= 0) {
@@ -688,7 +790,8 @@ export async function savePlayerGoalForPlayer(playerId, goalInput, locale = 'fa'
   return {
     playerId: pid,
     updatedAt: now,
-    goal: nextGoal,
+    goal: primaryGoal,
+    goals: nextGoals,
   };
 }
 
@@ -705,16 +808,16 @@ export async function loadAllPlayerGoalsMap() {
     rows.forEach((r) => {
       const pid = String(r.playerId || '');
       if (!pid) return;
-      const g = sanitizeNextMatchGoalPayload(safeJson(r.goalJson, null), pid);
-      if (g) map.set(pid, g);
+      const goals = unpackStoredGoals(safeJson(r.goalJson, null), pid);
+      if (goals[0]) map.set(pid, goals[0]);
     });
     return map;
   }
   (memoryStore.playerGoals || []).forEach((r) => {
     const pid = String(r.playerId || '');
     if (!pid) return;
-    const g = sanitizeNextMatchGoalPayload(r.goal, pid);
-    if (g) map.set(pid, g);
+    const goals = unpackStoredGoals(r.goals || r.goal, pid);
+    if (goals[0]) map.set(pid, goals[0]);
   });
   return map;
 }

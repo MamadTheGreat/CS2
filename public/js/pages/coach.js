@@ -431,19 +431,42 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
       ? `<div class="card card--surface-2 text-xs text-danger" role="alert">${esc(localState.aiError)}</div>`
       : '';
 
+  const reportStyle = String(localState.aiAnalysis?.responseStyle || localState.responseStyle || 'balanced').toLowerCase();
+  const reportStyleLabel = reportStyle === 'concise'
+    ? (isFa ? 'خلاصه' : 'Concise')
+    : reportStyle === 'deep'
+      ? (isFa ? 'عمیق' : 'Deep')
+      : (isFa ? 'متعادل' : 'Balanced');
+  const reportStyleCls = reportStyle === 'deep'
+    ? 'coach-depth-badge coach-depth-badge--deep'
+    : reportStyle === 'concise'
+      ? 'coach-depth-badge coach-depth-badge--concise'
+      : 'coach-depth-badge';
+
   const reportHtml = analysis
     ? `
       <div class="coach-analysis-hero">
         <div class="stack stack--sm">
-          <span class="text-2xs text-muted">${esc(analysis.primaryRole || '')}${analysis.secondaryRole ? ` · ${esc(analysis.secondaryRole)}` : ''}</span>
+          <div class="cluster">
+            <span class="${reportStyleCls}">${esc(isFa ? `سطح تحلیل: ${reportStyleLabel}` : `Depth: ${reportStyleLabel}`)}</span>
+            <span class="text-2xs text-muted">${esc(analysis.primaryRole || '')}${analysis.secondaryRole ? ` · ${esc(analysis.secondaryRole)}` : ''}</span>
+          </div>
           <h3 class="text-sm">${esc(analysis.playstyleTitle || (isFa ? 'پروفایل تاکتیکی' : 'Tactical Profile'))}</h3>
-          <p class="text-sm text-secondary">${esc(analysis.roleSummary || '')}</p>
+          <p class="text-sm text-secondary coach-analysis-summary">${esc(analysis.roleSummary || '')}</p>
         </div>
-        <div class="stack stack--sm" style="align-items:center">
+        <div class="stack stack--sm coach-fit-wrap">
           <span class="coach-fit-score">${esc(fmtDigits(analysis.roleFitScore ?? 0))}</span>
           <span class="text-2xs text-muted">${esc(isFa ? 'امتیاز تناسب نقش' : 'Role Fit')}</span>
         </div>
       </div>
+      ${
+        (analysis.statisticalBenchmarks || []).length
+          ? `<div class="coach-report-box coach-report-box--bench">
+              <h4 class="text-sm">${esc(isFa ? 'مقایسه‌های آماری کلیدی' : 'Key Statistical Benchmarks')}</h4>
+              <ul class="coach-report-list">${analysis.statisticalBenchmarks.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+            </div>`
+          : ''
+      }
       <div class="coach-report-grid">
         <div class="coach-report-box coach-report-box--strong">
           <h4 class="text-sm">${esc(isFa ? 'نقاط قوت' : 'Strengths')}</h4>
@@ -455,10 +478,34 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
         </div>
       </div>
       ${
+        (analysis.tacticalBreakdown || []).length
+          ? `<div class="coach-report-box coach-report-box--tactical">
+              <h4 class="text-sm">${esc(isFa ? 'تحلیل تاکتیکی عمیق (سایدها، یوتیلیتی و مپ)' : 'Deep Tactical Breakdown (Sides, Utility & Zones)')}</h4>
+              <ul class="coach-report-list">${analysis.tacticalBreakdown.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+            </div>`
+          : ''
+      }
+      ${
         (analysis.drillPlan || []).length
           ? `<div class="coach-report-box">
               <h4 class="text-sm">${esc(isFa ? 'برنامه تمرینی پیشنهادی' : 'Targeted Drill Plan')}</h4>
               <ul class="coach-report-list">${analysis.drillPlan.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+            </div>`
+          : ''
+      }
+      ${
+        (analysis.threeMatchRoadmap || []).length
+          ? `<div class="coach-report-box coach-report-box--roadmap">
+              <h4 class="text-sm">${esc(isFa ? 'نقشهٔ راه ۳ بازی آینده' : 'Next 3-Match Execution Roadmap')}</h4>
+              <ol class="coach-roadmap-list">${analysis.threeMatchRoadmap.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+            </div>`
+          : ''
+      }
+      ${
+        analysis.bestMapNote || analysis.teamSynergyNote
+          ? `<div class="coach-report-grid">
+              ${analysis.bestMapNote ? `<div class="coach-report-box"><h4 class="text-sm">${esc(isFa ? 'استراتژی مپ و پیک/بن' : 'Map Pool & Veto Strategy')}</h4><p class="text-sm text-secondary">${esc(analysis.bestMapNote)}</p></div>` : ''}
+              ${analysis.teamSynergyNote ? `<div class="coach-report-box"><h4 class="text-sm">${esc(isFa ? 'هماهنگی و سبک بازی تیمی' : 'Synergy & Queue Habits')}</h4><p class="text-sm text-secondary">${esc(analysis.teamSynergyNote)}</p></div>` : ''}
             </div>`
           : ''
       }

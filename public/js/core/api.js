@@ -219,7 +219,7 @@ export function rpc(name, arg) {
     playerSavePersonalSummary: ['POST', '/api/player/personal-summary', arg],
     playerGetGoal: ['GET', '/api/player/goal', null],
     playerSaveGoal: ['POST', '/api/player/goal', arg],
-    playerDeleteGoal: ['DELETE', '/api/player/goal', null],
+    playerDeleteGoal: ['DELETE', '/api/player/goal', arg || null],
     playerEvaluateGoal: ['POST', '/api/player/goal/evaluate', arg],
     playerUpdateProfile: ['POST', '/api/player/update-profile', arg],
     personalRankBenchmark: ['POST', '/api/personal/rank-benchmark', arg],

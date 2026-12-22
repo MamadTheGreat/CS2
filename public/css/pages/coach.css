@@ -347,6 +347,37 @@
   background-color: var(--bg-surface-2);
 }
 
+.coach-fit-wrap {
+  align-items: center;
+}
+
+.coach-analysis-summary {
+  line-height: 1.65;
+}
+
+.coach-depth-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-3);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-secondary);
+}
+
+.coach-depth-badge--deep {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.coach-depth-badge--concise {
+  border-color: var(--accent-ct);
+  color: var(--accent-ct);
+}
+
 .coach-fit-score {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -380,7 +411,20 @@
   border-inline-start: 3px solid var(--accent-t);
 }
 
-.coach-report-list {
+.coach-report-box--bench {
+  border-inline-start: 3px solid var(--accent-ct);
+}
+
+.coach-report-box--tactical {
+  border-inline-start: 3px solid var(--accent-primary);
+}
+
+.coach-report-box--roadmap {
+  border-inline-start: 3px solid var(--accent-success);
+}
+
+.coach-report-list,
+.coach-roadmap-list {
   margin: 0;
   padding-inline-start: 18px;
   display: flex;
@@ -388,6 +432,7 @@
   gap: var(--sp-2);
   font-size: var(--fs-sm);
   color: var(--ink-secondary);
+  line-height: 1.55;
 }
 
 /* --- Inline Chat Starters Card --- */

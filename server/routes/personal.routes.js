@@ -328,7 +328,20 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       if (auth.mustChangePassword) {
         throw createError(tServer(auth.locale, 'mustChangePassword'), 403);
       }
-      const payload = req.body?.goal !== undefined ? req.body.goal : (req.body || {});
+      let payload;
+      if (Array.isArray(req.body?.goals)) {
+        payload = {
+          goals: req.body.goals,
+          append: req.body.mode === 'append' || Boolean(req.body.append),
+          mode: req.body.mode || (req.body.append ? 'append' : 'replace'),
+        };
+      } else if (req.body?.goal !== undefined) {
+        payload = req.body.goal && typeof req.body.goal === 'object'
+          ? { ...req.body.goal, ...(req.body.append !== undefined ? { append: Boolean(req.body.append) } : {}) }
+          : req.body.goal;
+      } else {
+        payload = req.body || {};
+      }
       const result = await savePlayerGoalForPlayer(auth.player.id, payload, auth.locale);
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -342,7 +355,12 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       if (auth.mustChangePassword) {
         throw createError(tServer(auth.locale, 'mustChangePassword'), 403);
       }
-      const result = await savePlayerGoalForPlayer(auth.player.id, { clear: true }, auth.locale);
+      const removeId = clean(req.query?.goalId || req.body?.goalId || req.body?.id || '', 80);
+      const result = await savePlayerGoalForPlayer(
+        auth.player.id,
+        removeId ? { removeId } : { clear: true },
+        auth.locale
+      );
       res.json({ ok: true, ...result });
     } catch (err) {
       next(err);

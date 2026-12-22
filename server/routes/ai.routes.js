@@ -353,21 +353,54 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             ? 'ACTIVE DATA SOURCE = COMBINED DUAL-MODE (group5v5Profile + personalSteamProfile + dualSourceComparison). Compare how the player performs in 5v5 friendly lobby vs personal Steam/Premier/FACEIT matches using `dualSourceComparison` (`separate_sources_only: true`). Keep the two pools strictly labeled and NEVER sum their matches, win rates, or medals.'
             : 'ACTIVE DATA SOURCE = GROUP 5v5 LOBBY ONLY. Focus strictly on group5v5Profile, lobbyAverages, teammatesContext, and group demoTacticalSummary.';
 
+        const depthKey = responseStyle === 'concise' ? 'concise' : responseStyle === 'deep' ? 'deep' : 'balanced';
+        const isDeepMode = depthKey === 'deep';
+        const isConciseMode = depthKey === 'concise';
+
         const ai = getGeminiClient(locale, userByokAnalysis.active ? userByokAnalysis.apiKey : '');
         const outputLanguageName = localeMeta.languageName;
         const personaInstruction = locale === 'fa'
-          ? (responseStyle === 'simple'
-              ? 'You are a clear, supportive CS2 Coach speaking natural, beginner-friendly Persian (فارسی ساده، روان و قابل‌فهم). No emojis.'
-              : 'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.')
-          : (responseStyle === 'simple'
-              ? `You are a clear, supportive CS2 Coach writing strictly in natural, beginner-friendly ${outputLanguageName}. No emojis.`
-              : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst writing strictly in formal, technical ${outputLanguageName}. No emojis.`);
+          ? (isConciseMode
+              ? 'You are a clear, supportive CS2 Coach speaking natural, concise, beginner-friendly Persian (فارسی ساده، کوتاه و کاربردی). No emojis.'
+              : isDeepMode
+                ? 'You are a Tier-1 Championship CS2 Head Coach & Tactical Analyst producing an exhaustive, pro-staff Persian match & career dossier (فارسی فوق‌العاده عمیق، تحلیلی، ریشه‌ای و کاربردی در سطح مربی حرفه‌ای Tier-1). No emojis.'
+                : 'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.')
+          : (isConciseMode
+              ? `You are a clear, supportive CS2 Coach writing crisp, concise, beginner-friendly ${outputLanguageName}. No emojis.`
+              : isDeepMode
+                ? `You are a Tier-1 Championship CS2 Head Coach & Tactical Analyst producing an exhaustive, pro-staff tactical dossier in authoritative ${outputLanguageName}. No emojis.`
+                : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst writing strictly in formal, technical ${outputLanguageName}. No emojis.`);
+
+        const depthDirective = isConciseMode
+          ? (locale === 'fa'
+              ? 'حالت گزارش = خلاصه (CONCISE): پاسخ‌ها باید بسیار کوتاه، سریع‌خوان و مستقیم باشند. فقط مهم‌ترین ۲ تا ۳ نکتهٔ کلیدی را بنویسید، بدون پاراگراف طولانی یا جزئیات فرعی.'
+              : `REPORT DEPTH = CONCISE: Keep every field tight, punchy, and fast to scan. Deliver only the top 2–3 highest-impact points with exact numbers; no lengthy prose.`)
+          : isDeepMode
+            ? (locale === 'fa'
+                ? [
+                    'حالت گزارش = عمیق و حرفه‌ای (DEEP — سطح کادر فنی Tier-1):',
+                    '- این گزارش باید به‌طور چشمگیری عمیق‌تر، فنی‌تر، مفصل‌تر و کاربردی‌تر از حالت‌های خلاصه و متعادل باشد.',
+                    '- در هر بخش فقط آمار را تکرار نکنید؛ بلکه (۱) شاهد عددی دقیق با مخرج/دلتا/نمونه، (۲) علت ریشه‌ای داخل بازی (مثلاً زمان راند، ساید CT یا T، نوع خرید یا فاصلهٔ ترید)، (۳) ارتباط بین شاخص‌ها (مثلاً چطور مرگ زودرس روی ADR و KAST اثر می‌گذارد) و (۴) دستورالعمل اجرایی دقیق و قابل‌اندازه‌گیری ارائه دهید.',
+                    '- بخش‌های `tacticalBreakdown` (تحلیل تاکتیکی عمیق سایدها، یوتیلیتی، اکونومی و زون‌های مپ) و `threeMatchRoadmap` (برنامهٔ گام‌به‌گام ۳ بازی آینده) را به‌صورت کامل و کاربردی پر کنید.',
+                    '- برای هر تمرین در `drillPlan` حتماً نام/نوع تمرین، مدت‌زمان (مثلاً ۱۰ دقیقه)، نحوهٔ اجرای دقیق و معیار قبولی عددی را بنویسید.',
+                  ].join('\n')
+                : [
+                    'REPORT DEPTH = DEEP (Tier-1 Pro-Staff Tactical Dossier):',
+                    '- This report must be dramatically deeper, more analytical, more technical, and more actionable than Concise and Balanced modes.',
+                    '- Never merely restate numbers. For every major finding include: (1) exact verified metric with denominator/delta/sample, (2) in-round root-cause diagnosis (timing, CT vs T side, buy tier, spacing/trade failure), (3) cross-metric linkage (e.g. how early deaths drive 4v5 deficit, ADR, and KAST drop), and (4) an explicit in-game correction rule.',
+                    '- Fully populate `tacticalBreakdown` (CT/T phase leaks, opening/trade discipline, utility/economy decisions, and radar zone habits) and `threeMatchRoadmap` (concrete Match 1, Match 2, and Match 3 execution milestones).',
+                    '- Every item in `drillPlan` must state the exact drill format, duration, execution cues, and measurable pass/fail target.',
+                  ].join('\n'))
+            : (locale === 'fa'
+                ? 'حالت گزارش = متعادل (BALANCED): تحلیل فنی و شفاف با طول متعادل — ۳ تا ۴ نکتهٔ مستند در هر بخش با توصیهٔ عملی.'
+                : 'REPORT DEPTH = BALANCED: Clear, evidence-backed technical analysis with moderate length — 3–4 focused items per section with actionable cues.');
 
         const calibrationHint = buildCalibrationPromptLine(playerCalibration, locale);
         const systemInstruction = [
           personaInstruction,
           `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing JSON text fields strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except standard CS2 technical terms and proper player/map names).`,
-          buildResponseStyleInstruction(responseStyle, locale),
+          buildResponseStyleInstruction(depthKey, locale),
+          depthDirective,
           sourceRule,
           ...(calibrationHint ? [calibrationHint] : []),
           'PRIORITY & GROUNDING RULES:',
@@ -387,14 +420,26 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
 
         const promptText = [
           isPersonalOnly
-            ? `Analyze this CS2 player in solo_pro mode as an individual pro coach using ONLY the verified personal data below. Write all analysis fields strictly in ${outputLanguageName}.`
-            : `Analyze this CS2 player as a pro personal & team coach using ONLY the verified data below. Write all analysis fields strictly in ${outputLanguageName}.`,
+            ? (isDeepMode
+                ? `Conduct an exhaustive, Tier-1 pro-staff tactical audit in solo_pro mode using ONLY the verified personal data below. Diagnose root causes, cross-metric interactions, CT/T & map phase leaks, and give a concrete 3-match roadmap and measurable drills. Write all analysis fields strictly in ${outputLanguageName}.`
+                : isConciseMode
+                  ? `Give a concise executive summary of this CS2 player in solo_pro mode using ONLY the verified personal data below. Keep every field short and direct. Write all analysis fields strictly in ${outputLanguageName}.`
+                  : `Analyze this CS2 player in solo_pro mode as an individual pro coach using ONLY the verified personal data below. Write all analysis fields strictly in ${outputLanguageName}.`)
+            : (isDeepMode
+                ? `Conduct an exhaustive, Tier-1 pro-staff tactical audit as a personal & team coach using ONLY the verified data below. Diagnose root causes, cross-metric interactions, CT/T & map phase leaks, and give a concrete 3-match roadmap and measurable drills. Write all analysis fields strictly in ${outputLanguageName}.`
+                : `Analyze this CS2 player as a pro personal & team coach using ONLY the verified data below. Write all analysis fields strictly in ${outputLanguageName}.`),
           `Verified Context JSON:\n${JSON.stringify(compactProfile)}`,
         ].join('\n\n');
 
         const roleExampleHint = locale === 'fa'
           ? 'Main CS2 role + concise Persian label, e.g. Entry Fragger (تهاجمی خط مقدم)'
           : `Main CS2 role + concise ${outputLanguageName} label, e.g. Entry Fragger (Primary Space Creator)`;
+
+        const depthLimits = isConciseMode
+          ? { roleSummary: 420, item: 190, maxBench: 3, maxStr: 3, maxImp: 3, maxDrill: 3, synergy: 280, map: 280, sources: 260, tactical: 0, roadmap: 0 }
+          : isDeepMode
+            ? { roleSummary: 2200, item: 620, maxBench: 8, maxStr: 6, maxImp: 6, maxDrill: 7, synergy: 1100, map: 1000, sources: 550, tactical: 6, roadmap: 3 }
+            : { roleSummary: 950, item: 360, maxBench: 5, maxStr: 4, maxImp: 4, maxDrill: 5, synergy: 600, map: 500, sources: 360, tactical: 0, roadmap: 0 };
 
         const responseSchema = {
           type: 'object',
@@ -405,43 +450,85 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             playstyleTitle: { type: 'string', description: `Short 3-6 word ${outputLanguageName} tactical playstyle title` },
             roleSummary: {
               type: 'string',
-              description: isPersonalOnly
-                ? `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, rank tier positioning (currentTierLabel vs nextTierLabel), CT vs T contrast, and exact stats.`
-                : `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).`,
+              description: isConciseMode
+                ? `1-2 crisp, direct ${outputLanguageName} sentences capturing playstyle identity and the #1 stat takeaway.`
+                : isDeepMode
+                  ? (isPersonalOnly
+                      ? `6-8 deeply analytical ${outputLanguageName} sentences synthesizing playstyle archetype, exact rankBenchmark tier positioning (currentTierLabel vs nextTierLabel), CT vs T split dynamics, win-condition profile, sample confidence, and how the player's core metrics interact.`
+                      : `6-8 deeply analytical ${outputLanguageName} sentences synthesizing playstyle archetype, CT vs T split dynamics, win-condition profile, sample confidence, cross-metric interactions, and group vs Steam contrast when dataSource=both.`)
+                  : (isPersonalOnly
+                      ? `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, rank tier positioning (currentTierLabel vs nextTierLabel), CT vs T contrast, and exact stats.`
+                      : `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).`),
             },
             statisticalBenchmarks: {
               type: 'array',
               items: { type: 'string' },
-              description: isPersonalOnly
-                ? `4-5 precise numeric ${outputLanguageName} comparisons from rankBenchmark (against current & next rank targets), CT vs T split, and Opening/Trade/KAST/Utility.`
-                : `4-5 precise numeric ${outputLanguageName} comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).`,
+              description: isConciseMode
+                ? `2-3 tight numeric ${outputLanguageName} comparisons highlighting the biggest lead and biggest gap.`
+                : isDeepMode
+                  ? `6-8 granular numeric ${outputLanguageName} comparisons (exact value, denominator/sample, signed delta vs current & next tier target, CT vs T delta, Opening/Trade/KAST/Utility/Clutch) explaining what each gap costs in round-win terms.`
+                  : (isPersonalOnly
+                      ? `4-5 precise numeric ${outputLanguageName} comparisons from rankBenchmark (against current & next rank targets), CT vs T split, and Opening/Trade/KAST/Utility.`
+                      : `4-5 precise numeric ${outputLanguageName} comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).`),
             },
             strengths: {
               type: 'array',
               items: { type: 'string' },
-              description: `3-4 proven strengths in ${outputLanguageName} backed by exact match/demo numbers, rank benchmark leads, or radar kill zones.`,
+              description: isConciseMode
+                ? `2-3 short proven strengths in ${outputLanguageName} with one exact stat each.`
+                : isDeepMode
+                  ? `5-6 deeply explained proven strengths in ${outputLanguageName}: cite exact numbers, explain why this creates round advantage, and specify how to exploit/scale it on the player's best maps and sides.`
+                  : `3-4 proven strengths in ${outputLanguageName} backed by exact match/demo numbers, rank benchmark leads, or radar kill zones.`,
             },
             improvements: {
               type: 'array',
               items: { type: 'string' },
-              description: `3-4 concrete tactical/mechanical/utility/positioning leaks in ${outputLanguageName} citing exact rank gaps or radar death hotspots.`,
+              description: isConciseMode
+                ? `2-3 top priority leaks in ${outputLanguageName} in one crisp sentence each.`
+                : isDeepMode
+                  ? `5-6 prioritized root-cause leaks in ${outputLanguageName} ordered by round-win impact. Each item MUST include: (a) exact evidence/metric gap, (b) probable in-round root cause/trigger, and (c) the concrete in-game rule to fix it.`
+                  : `3-4 concrete tactical/mechanical/utility/positioning leaks in ${outputLanguageName} citing exact rank gaps or radar death hotspots.`,
             },
             drillPlan: {
               type: 'array',
               items: { type: 'string' },
-              description: `4-5 concrete CS2 drills and in-game tactical rules in ${outputLanguageName} directly solving the identified gaps and radar hotspots.`,
+              description: isConciseMode
+                ? `2-3 short CS2 drills in ${outputLanguageName} targeting the #1 weakness.`
+                : isDeepMode
+                  ? `6-7 detailed CS2 training protocols in ${outputLanguageName}. Each MUST include drill name/mode, duration (minutes), step-by-step execution focus, and a measurable pass/fail threshold.`
+                  : `4-5 concrete CS2 drills and in-game tactical rules in ${outputLanguageName} directly solving the identified gaps and radar hotspots.`,
             },
+            ...(isDeepMode ? {
+              tacticalBreakdown: {
+                type: 'array',
+                items: { type: 'string' },
+                description: `4-6 deep tactical phase notes in ${outputLanguageName} analyzing CT vs T side habits, opening-duel & trade spacing, utility/economy decisions, and recurring radar death/kill zones (grounded strictly in verified context).`,
+              },
+              threeMatchRoadmap: {
+                type: 'array',
+                items: { type: 'string' },
+                description: `Exactly 3 concrete match-by-match execution milestones in ${outputLanguageName} for Match 1, Match 2, and Match 3 — each specifying one primary focus habit and one numeric KPI checkpoint.`,
+              },
+            } : {}),
             teamSynergyNote: {
               type: 'string',
-              description: isPersonalOnly
-                ? `2-3 ${outputLanguageName} sentences on solo-queue/duo adaptation, trading habits, and utility timing for Premier/FACEIT matches.`
-                : `2-3 ${outputLanguageName} sentences on 5v5 team pairing (naming specific teammates if group data exists) or solo-queue/duo adaptation habits for personal Steam matches.`,
+              description: isConciseMode
+                ? `1 concise ${outputLanguageName} sentence on solo-queue/duo or team habit.`
+                : isDeepMode
+                  ? `4-5 detailed ${outputLanguageName} sentences on solo-queue/duo role pairing, trade timing windows, flash setup cadence, and mid-round communication habits (naming specific teammates only if group data exists).`
+                  : (isPersonalOnly
+                      ? `2-3 ${outputLanguageName} sentences on solo-queue/duo adaptation, trading habits, and utility timing for Premier/FACEIT matches.`
+                      : `2-3 ${outputLanguageName} sentences on 5v5 team pairing (naming specific teammates if group data exists) or solo-queue/duo adaptation habits for personal Steam matches.`),
             },
             bestMapNote: {
               type: 'string',
-              description: isPersonalOnly
-                ? `2-3 ${outputLanguageName} sentences analyzing mapPickBanAdvice (recommended first pick, priority ban, CT/T splits, and sample confidence).`
-                : `2-3 ${outputLanguageName} sentences analyzing mapBreakdown strengths, weak maps, and map pool / veto priority.`,
+              description: isConciseMode
+                ? `1 concise ${outputLanguageName} sentence naming top pick map and priority ban/focus map.`
+                : isDeepMode
+                  ? `4-5 detailed ${outputLanguageName} sentences dissecting the map veto matrix (first pick, priority ban, sample confidence warnings, CT vs T side splits per map, and tactical traps to avoid).`
+                  : (isPersonalOnly
+                      ? `2-3 ${outputLanguageName} sentences analyzing mapPickBanAdvice (recommended first pick, priority ban, CT/T splits, and sample confidence).`
+                      : `2-3 ${outputLanguageName} sentences analyzing mapBreakdown strengths, weak maps, and map pool / veto priority.`),
             },
             dataSourcesNote: {
               type: 'string',
@@ -458,17 +545,29 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             'strengths',
             'improvements',
             'drillPlan',
+            ...(isDeepMode ? ['tacticalBreakdown', 'threeMatchRoadmap'] : []),
             'teamSynergyNote',
             'bestMapNote',
             'dataSourcesNote',
           ],
         };
 
-        const attempts = [
-          { model: 'gemini-4-hydrogen', timeoutMs: 22000, delayMs: 0, thinkingLevel: 'medium' },
-          { model: 'gemini-4-hydrogen', timeoutMs: 18000, delayMs: 300, thinkingLevel: 'low' },
-          { model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 700, thinkingLevel: null },
-        ];
+        const attempts = isDeepMode
+          ? [
+              { model: 'gemini-4-hydrogen', timeoutMs: 38000, delayMs: 0, thinkingLevel: 'high' },
+              { model: 'gemini-4-hydrogen', timeoutMs: 30000, delayMs: 300, thinkingLevel: 'medium' },
+              { model: 'gemini-3.5-flash-lite', timeoutMs: 22000, delayMs: 600, thinkingLevel: null },
+            ]
+          : isConciseMode
+            ? [
+                { model: 'gemini-4-hydrogen', timeoutMs: 16000, delayMs: 0, thinkingLevel: 'low' },
+                { model: 'gemini-3.5-flash-lite', timeoutMs: 14000, delayMs: 300, thinkingLevel: null },
+              ]
+            : [
+                { model: 'gemini-4-hydrogen', timeoutMs: 24000, delayMs: 0, thinkingLevel: 'medium' },
+                { model: 'gemini-4-hydrogen', timeoutMs: 18000, delayMs: 300, thinkingLevel: 'low' },
+                { model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 700, thinkingLevel: null },
+              ];
 
         let rawText = '';
         let lastErr = null;
@@ -593,14 +692,20 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             secondaryRole: clean(parsed.secondaryRole, 100),
             roleFitScore: Math.max(50, Math.min(99, Math.round(num(parsed.roleFitScore) || 78))),
             playstyleTitle: clean(parsed.playstyleTitle, 110),
-            roleSummary: clean(parsed.roleSummary, 950),
-            statisticalBenchmarks: (Array.isArray(parsed.statisticalBenchmarks) ? parsed.statisticalBenchmarks : []).map((x) => clean(x, 360)).filter(Boolean).slice(0, 5),
-            strengths: (Array.isArray(parsed.strengths) ? parsed.strengths : []).map((x) => clean(x, 360)).filter(Boolean).slice(0, 5),
-            improvements: (Array.isArray(parsed.improvements) ? parsed.improvements : []).map((x) => clean(x, 360)).filter(Boolean).slice(0, 5),
-            drillPlan: (Array.isArray(parsed.drillPlan) ? parsed.drillPlan : []).map((x) => clean(x, 380)).filter(Boolean).slice(0, 5),
-            teamSynergyNote: clean(parsed.teamSynergyNote, 600),
-            bestMapNote: clean(parsed.bestMapNote, 500),
-            dataSourcesNote: clean(parsed.dataSourcesNote, 360),
+            roleSummary: clean(parsed.roleSummary, depthLimits.roleSummary),
+            statisticalBenchmarks: (Array.isArray(parsed.statisticalBenchmarks) ? parsed.statisticalBenchmarks : []).map((x) => clean(x, depthLimits.item)).filter(Boolean).slice(0, depthLimits.maxBench),
+            strengths: (Array.isArray(parsed.strengths) ? parsed.strengths : []).map((x) => clean(x, depthLimits.item)).filter(Boolean).slice(0, depthLimits.maxStr),
+            improvements: (Array.isArray(parsed.improvements) ? parsed.improvements : []).map((x) => clean(x, depthLimits.item)).filter(Boolean).slice(0, depthLimits.maxImp),
+            drillPlan: (Array.isArray(parsed.drillPlan) ? parsed.drillPlan : []).map((x) => clean(x, depthLimits.item)).filter(Boolean).slice(0, depthLimits.maxDrill),
+            ...(depthLimits.tactical > 0
+              ? {
+                  tacticalBreakdown: (Array.isArray(parsed.tacticalBreakdown) ? parsed.tacticalBreakdown : []).map((x) => clean(x, depthLimits.item)).filter(Boolean).slice(0, depthLimits.tactical),
+                  threeMatchRoadmap: (Array.isArray(parsed.threeMatchRoadmap) ? parsed.threeMatchRoadmap : []).map((x) => clean(x, depthLimits.item)).filter(Boolean).slice(0, depthLimits.roadmap),
+                }
+              : {}),
+            teamSynergyNote: clean(parsed.teamSynergyNote, depthLimits.synergy),
+            bestMapNote: clean(parsed.bestMapNote, depthLimits.map),
+            dataSourcesNote: clean(parsed.dataSourcesNote, depthLimits.sources),
           },
         };
 
@@ -911,7 +1016,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
       const isPersonalSourceOnly = coachingMode === 'solo_pro';
       const systemInstruction = locale === 'fa'
         ? [
-            responseStyle === 'simple'
+            responseStyle === 'concise'
               ? `شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ MatchMind CS2 هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.`
               : `شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ MatchMind CS2 هستید.`,
             `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را منحصراً به زبان فارسی روان بنویسید و کلمات/جملات زبان دیگر را (جز نام رسمی مپ/سلاح/پلیر) قاطی نکنید.`,
@@ -974,9 +1079,14 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             '- قالب نوشتن `reply` را هم‌راستا با `responseShape` ساده و طبیعی نگه دارید: در `text` فقط پاسخ مستقیم بدون جدول یا بولت اضافی؛ در `comparison` جدول فشردهٔ مارک‌داون (`| شاخص | ستون۱ | ستون۲ |`) + یک جمله جمع‌بندی؛ در `timeline` خطوط کوتاه مرحله‌ای به ترتیب زمان (`- شروع: ...` ← `اپنینگ: ...` ← `پایان: ...`)؛ در `plan` ۱ تا ۳ تمرین شماره‌دار با معیار سنجش (`1. ...`)؛ در `recap` پاراگراف کوتاه و روان گزارشگرگونه.',
             `- کلیدهای دادهٔ واقعی و فعال در این درخواست: ${activeDataKeysText}.`,
             '- `followUps`: حداکثر ۰ تا ۳ دکمهٔ ادامهٔ کوتاه با لحن طبیعی خود بازیکن (مثلاً «کجا تو خرید اشتباه کردم؟» یا «چرا تو این زون می‌میرم؟» نه «گزارش اکونومی»). فقط از `requiresData`هایی استفاده کنید که در فهرست فعال بالا حضور دارند؛ هیچ دکمهٔ بن‌بست یا تکراری تولید نکنید و وقتی `needsClarification: true` است، `followUps` را آرایهٔ خالی `[]` بگذارید.',
+            '',
+            '۶. پیشنهاد هدف‌های قابل‌تأیید برای داشبورد (`goalSuggestions`):',
+            '- هر زمان کاربر درخواست «ثبت/پیشنهاد هدف بازی بعدی» کرد، یا در ادامهٔ پیام‌های هدف‌گذاری دربارهٔ شخصی‌سازی/تغییر/اولویت‌بندی اهداف با شما صحبت کرد، آرایهٔ `goalSuggestions` را پر کنید (در درخواست اولیهٔ پیشنهاد هدف، **دقیقاً ۵ هدف اولویت‌دار** بر اساس عملکرد کل بازی‌های ثبت‌شده و شکاف‌های واقعی رنک/دمو با `priority` از 1 تا 5 تولید کنید).',
+            '- هر آیتم در `goalSuggestions` شامل: `id` کوتاه، `text` (متن فارسی شفاف و اجرایی هدف)، `metricKey` (از enum معتبر)، `baselineValue` (عدد واقعی از داده‌های موجود یا null)، `targetValue` (هدف عددی منطقی و قابل‌دستیابی یا null)، `rationale` (دلیل کوتاه ۱ جمله‌ای با استناد به آمار بازیکن) و `priority` (۱ تا ۵) باشد.',
+            '- در گفتگوی پیگیری (مثلاً وقتی بازیکن می‌گوید «روی مپ اینفرنو تمرکز کن» یا «آسان‌ترش کن»)، فهرست به‌روزرسانی‌شدهٔ `goalSuggestions` را مطابق خواستهٔ جدیدش دوباره برگردانید تا بتواند مستقیماً از همین چت انتخاب و ثبت کند. برای سؤال‌های عادی غیرهدف‌گذاری، `goalSuggestions` را `[]` بگذارید.',
           ].join('\n')
         : [
-            responseStyle === 'simple'
+            responseStyle === 'concise'
               ? `You are a friendly, supportive CS2 Coach for MatchMind CS2 who explains insights in plain, approachable ${outputLanguageName} for both newer and experienced players.`
               : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst for MatchMind CS2 writing in crisp, technical ${outputLanguageName}.`,
             `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except official player/map names when referencing records).`,
@@ -1034,6 +1144,11 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             '- Match `reply` formatting cleanly to `responseShape`: direct text in `text`; compact markdown table + 1 summary line in `comparison`; chronological bullet steps in `timeline`; 1–3 numbered measurable drills in `plan`; cohesive broadcast-style summary in `recap`.',
             `- Active \`requiresData\` keys for this request: ${activeDataKeysText}.`,
             `- \`followUps\`: 0 to 3 short natural player-voiced next-step buttons strictly in ${outputLanguageName} using ONLY keys from the active list above. Return [] when \`needsClarification: true\`.`,
+            '',
+            '6. Interactive Dashboard Goal Proposals (`goalSuggestions`):',
+            '- Whenever the player asks to set/propose/suggest next-match goals, or continues chatting to customize/refine proposed goals, populate `goalSuggestions` (on initial goal-setting requests, provide **exactly 5 prioritized, data-grounded goals** ordered by impact across all recorded matches, with `priority` 1..5).',
+            '- Each item must include: `id`, `text` (clear actionable goal sentence), `metricKey` (from the allowed enum), `baselineValue` (verified number from context or null), `targetValue` (realistic next-match target or null), `rationale` (1 short evidence-backed sentence), and `priority` (1-5).',
+            '- On follow-up refinement turns (e.g., "focus on Inferno", "make them easier"), return the updated `goalSuggestions` list so the player can select and confirm directly from chat. For normal non-goal questions, leave `goalSuggestions: []`.',
           ].join('\n');
 
       const conversationText = history.length
@@ -1387,6 +1502,39 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               required: ['id', 'label', 'value'],
             },
           },
+          goalSuggestions: {
+            type: 'array',
+            description: 'Up to 5 prioritized, selectable next-match goals when user asks to set, propose, or refine goals (exact 5 on initial goal-setting requests). Empty array [] for ordinary Q&A.',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', description: 'Short unique id like sug_1' },
+                text: { type: 'string', description: `Clear actionable goal statement in ${outputLanguageName} (max 160 chars)` },
+                metricKey: {
+                  type: 'string',
+                  enum: [
+                    'adr',
+                    'kd',
+                    'hs_pct',
+                    'opening_win_pct',
+                    'untraded_death_pct',
+                    'early_death_pct',
+                    'utility_damage_per_round',
+                    'friendly_blind_pct',
+                    'unused_utility_per_death',
+                    'clutch_win_pct',
+                    'ef_per_game',
+                    'custom',
+                  ],
+                },
+                baselineValue: { type: ['number', 'null'], description: 'Verified current player baseline from context, or null if unavailable' },
+                targetValue: { type: ['number', 'null'], description: 'Realistic next-match target number, or null for custom qualitative goals' },
+                rationale: { type: 'string', description: `Concise 1-sentence reason grounded in verified stats (${outputLanguageName})` },
+                priority: { type: 'integer', description: '1 (highest impact) to 5' },
+              },
+              required: ['id', 'text', 'metricKey', 'rationale', 'priority'],
+            },
+          },
         },
         required: ['reply', 'needsClarification', 'options'],
       };
@@ -1507,6 +1655,21 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
         throw mapGeminiError(lastErr, locale);
       }
 
+      const ALLOWED_GOAL_METRICS = new Set([
+        'adr',
+        'kd',
+        'hs_pct',
+        'opening_win_pct',
+        'untraded_death_pct',
+        'early_death_pct',
+        'utility_damage_per_round',
+        'friendly_blind_pct',
+        'unused_utility_per_death',
+        'clutch_win_pct',
+        'ef_per_game',
+        'custom',
+      ]);
+
       const parsed = safeJson(rawOutput, null);
       let replyText = '';
       let options = [];
@@ -1514,6 +1677,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
       let allowMultiple = false;
       let responseShape = 'text';
       let followUps = [];
+      let goalSuggestions = [];
 
       if (parsed && typeof parsed === 'object' && typeof parsed.reply === 'string') {
         replyText = clean(parsed.reply, 4500);
@@ -1532,6 +1696,37 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
         needsClarification = Boolean(parsed.needsClarification) && options.length > 0;
         allowMultiple = Boolean(parsed.allowMultiple);
         followUps = sanitizeAndValidateFollowUps(parsed.followUps, availableDataFlags, needsClarification);
+        if (Array.isArray(parsed.goalSuggestions)) {
+          goalSuggestions = parsed.goalSuggestions
+            .slice(0, 5)
+            .map((g, idx) => {
+              const text = clean(g?.text, 180);
+              if (!text) return null;
+              const rawMk = clean(g?.metricKey || 'custom', 32).toLowerCase();
+              const metricKey = ALLOWED_GOAL_METRICS.has(rawMk) ? rawMk : 'custom';
+              const rawBase = g?.baselineValue;
+              const baselineValue = (rawBase !== null && rawBase !== undefined && rawBase !== '' && Number.isFinite(Number(rawBase)))
+                ? Math.round(Number(rawBase) * 100) / 100
+                : null;
+              const rawTgt = g?.targetValue;
+              const targetValue = (rawTgt !== null && rawTgt !== undefined && rawTgt !== '' && Number.isFinite(Number(rawTgt)))
+                ? Math.round(Number(rawTgt) * 100) / 100
+                : null;
+              const priority = Math.max(1, Math.min(5, Math.round(num(g?.priority) || (idx + 1))));
+              return {
+                id: clean(g?.id || `sug_${idx + 1}`, 40) || `sug_${idx + 1}`,
+                text,
+                metricKey,
+                baselineValue: metricKey === 'custom' ? null : baselineValue,
+                targetValue: metricKey === 'custom' ? null : targetValue,
+                rationale: clean(g?.rationale, 240),
+                priority,
+                source: dataSource === 'group' ? 'group' : 'personal',
+              };
+            })
+            .filter(Boolean)
+            .sort((a, b) => a.priority - b.priority);
+        }
       } else {
         replyText = clean(rawOutput, 4500);
       }
@@ -1545,6 +1740,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
         reply: replyText,
         responseShape,
         followUps,
+        goalSuggestions,
         proactiveOpener,
         dataConfidence,
         availableDataFlags,

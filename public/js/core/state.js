@@ -60,6 +60,7 @@ function createInitialFilters() {
 function createInitialGoals() {
   return {
     active: null,
+    items: [],
     loading: false,
     lastEvaluated: null,
   };
@@ -413,9 +414,24 @@ export function resetFilters() {
 }
 
 export function setActiveGoal(goal) {
+  const next = goal ? { ...goal } : null;
   store.goals = {
     ...store.goals,
-    active: goal ? { ...goal } : null,
+    active: next,
+    items: next ? [next] : [],
+  };
+  emitChange(['goals']);
+  return store.goals;
+}
+
+export function setActiveGoals(goals = []) {
+  const list = Array.isArray(goals)
+    ? goals.filter((g) => g && g.text).map((g) => ({ ...g }))
+    : [];
+  store.goals = {
+    ...store.goals,
+    items: list,
+    active: list[0] || null,
   };
   emitChange(['goals']);
   return store.goals;

@@ -7,6 +7,7 @@ import {
   getState,
   resetAll,
   setActiveGoal,
+  setActiveGoals,
   setAdminActive,
   setAuthReady,
   setByokState,
@@ -187,11 +188,24 @@ export function hydrateGoalFromFirestoreRecord(fbGoal, pid = '') {
 }
 
 export async function syncActiveGoalFromFirestore(firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null) {
-  if (!isVerifiedFirebaseSession(firebaseApi) || typeof firebaseApi?.loadActiveUserGoal !== 'function') {
+  if (!isVerifiedFirebaseSession(firebaseApi)) {
     return null;
   }
   const pid = String(getActivePlayer()?.id || '');
   try {
+    if (typeof firebaseApi?.loadActiveUserGoals === 'function') {
+      const fbGoals = await firebaseApi.loadActiveUserGoals();
+      if (String(getActivePlayer()?.id || '') !== pid) return null;
+      const hydratedList = (Array.isArray(fbGoals) ? fbGoals : [])
+        .filter((g) => g && g.text)
+        .map((g) => hydrateGoalFromFirestoreRecord(g, pid));
+      if (hydratedList.length) {
+        setActiveGoals(hydratedList);
+        return hydratedList[0];
+      }
+      return null;
+    }
+    if (typeof firebaseApi?.loadActiveUserGoal !== 'function') return null;
     const fbGoal = await firebaseApi.loadActiveUserGoal();
     if (String(getActivePlayer()?.id || '') !== pid) return null;
     if (fbGoal && fbGoal.text) {

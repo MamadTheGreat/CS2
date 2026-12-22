@@ -11,8 +11,10 @@ import {
   isVerifiedFirebaseSession,
 } from '../core/auth.js';
 import { getDriveAccessToken } from '../core/drive.js';
+import { rpc } from '../core/api.js';
 import {
   getState,
+  setActiveGoals,
   setByokRecovery,
   setChatState,
   setQuota,
@@ -178,7 +180,7 @@ export function renderChatWidgetHtml(
       </div>`;
   } else {
     bodyHtml = messages
-      .map((msg) => {
+      .map((msg, msgIdx) => {
         const isUser = msg.role === 'user';
         const followUpsHtml =
           !isUser && Array.isArray(msg.followUps) && msg.followUps.length
@@ -193,9 +195,86 @@ export function renderChatWidgetHtml(
                 })
                 .join('')}</div>`
             : '';
+
+        let suggestionsHtml = '';
+        if (!isUser && Array.isArray(msg.goalSuggestions) && msg.goalSuggestions.length) {
+          const selectedArr = Array.isArray(msg.selectedGoalIds) ? msg.selectedGoalIds : [];
+          const savedArr = Array.isArray(msg.savedGoalIds) ? msg.savedGoalIds : [];
+          const selectedSet = new Set(selectedArr);
+          const savedSet = new Set(savedArr);
+          const savingGoals = Boolean(msg.savingGoals);
+          const pendingCount = msg.goalSuggestions.filter(
+            (g) => selectedSet.has(g.id) && !savedSet.has(g.id)
+          ).length;
+
+          const rowsHtml = msg.goalSuggestions
+            .map((g, gIdx) => {
+              const isSaved = savedSet.has(g.id);
+              const isChecked = isSaved || selectedSet.has(g.id);
+              const hasNums = g.metricKey !== 'custom' && g.targetValue !== null && g.targetValue !== undefined;
+              const numLabel = hasNums
+                ? `${g.baselineValue !== null && g.baselineValue !== undefined ? fmtDigits(g.baselineValue) : '—'} → ${fmtDigits(g.targetValue)}`
+                : '';
+              const metricLbl = t(`goal.metric_${g.metricKey}`, {}, g.metricKey);
+              return `
+                <label class="chat-goal-item${isSaved ? ' is-saved' : ''}${isChecked ? ' is-selected' : ''}">
+                  <input
+                    type="checkbox"
+                    class="chat-goal-item__check"
+                    data-chat-goal-toggle="${esc(g.id)}"
+                    data-msg-idx="${msgIdx}"
+                    ${isChecked ? 'checked' : ''}
+                    ${isSaved || savingGoals ? 'disabled' : ''}
+                  >
+                  <div class="chat-goal-item__body">
+                    <div class="chat-goal-item__top">
+                      <span class="chat-goal-item__prio num">#${esc(fmtDigits(g.priority || gIdx + 1))}</span>
+                      <strong class="chat-goal-item__text">${esc(g.text)}</strong>
+                      ${isSaved ? `<span class="status-label status-label--ok">${esc(t('goal.chatSavedBadge', {}, 'Saved'))}</span>` : ''}
+                    </div>
+                    <div class="chat-goal-item__meta">
+                      <span>${esc(metricLbl)}${numLabel ? ` · <span class="dir-ltr num">${esc(numLabel)}</span>` : ''}</span>
+                    </div>
+                    ${g.rationale ? `<p class="chat-goal-item__why">${esc(g.rationale)}</p>` : ''}
+                  </div>
+                </label>`;
+            })
+            .join('');
+
+          const allSaved = savedSet.size >= msg.goalSuggestions.length;
+          const confirmLabel = allSaved
+            ? t('goal.chatAllSavedBtn', {}, 'Saved to Active Goals')
+            : savingGoals
+              ? t('goal.modalSaving', {}, 'Saving...')
+              : t(
+                  'goal.chatConfirmBtn',
+                  { count: fmtDigits(pendingCount) },
+                  pendingCount > 0 ? `Save ${pendingCount} Selected Goal(s)` : 'Select Goals to Save'
+                );
+
+          suggestionsHtml = `
+            <div class="chat-goals-card" data-chat-goals-msg="${msgIdx}">
+              <div class="chat-goals-card__head">
+                <strong class="text-xs">${esc(t('goal.chatSuggestTitle', {}, 'Suggested Prioritized Goals'))}</strong>
+                <span class="text-2xs text-muted">${esc(t('goal.chatSuggestHint', {}, 'Tick any goals to save, or reply below to refine them first.'))}</span>
+              </div>
+              <div class="chat-goals-card__list">${rowsHtml}</div>
+              <div class="chat-goals-card__foot">
+                <button
+                  type="button"
+                  class="btn btn--primary btn--sm"
+                  data-chat-action="save-goals"
+                  data-msg-idx="${msgIdx}"
+                  ${allSaved || savingGoals || pendingCount === 0 ? 'disabled' : ''}
+                >${esc(confirmLabel)}</button>
+              </div>
+            </div>`;
+        }
+
         return `
           <div class="chat-msg chat-msg--${isUser ? 'user' : 'ai'}">
             <div class="chat-msg__bubble">${formatSafeReplyText(msg.text)}</div>
+            ${suggestionsHtml}
             ${followUpsHtml}
           </div>`;
       })
@@ -447,6 +526,7 @@ export async function sendChatMessage(
 
     if (finalResult.quota) setQuota(finalResult.quota);
     const currentMsgs = getState().chat.messages;
+    const goalSuggestions = Array.isArray(finalResult.goalSuggestions) ? finalResult.goalSuggestions : [];
     setChatState({
       busy: false,
       error: '',
@@ -458,6 +538,10 @@ export async function sendChatMessage(
           role: 'assistant',
           text: String(finalResult.reply),
           followUps: Array.isArray(finalResult.followUps) ? finalResult.followUps : [],
+          goalSuggestions,
+          selectedGoalIds: [],
+          savedGoalIds: [],
+          savingGoals: false,
           at: finalResult.generatedAt || new Date().toISOString(),
         },
       ],
@@ -547,7 +631,83 @@ export function mountChatWidget(initialCtx = {}) {
       setChatRadarFocus(null);
     } else if (action === 'retry-site-quota' && lastPromptForRetry) {
       void sendChatMessage(lastPromptForRetry, { useSiteQuotaOnce: true });
+    } else if (action === 'save-goals') {
+      const msgIdx = Number(actionBtn.getAttribute('data-msg-idx'));
+      const msgs = [...getState().chat.messages];
+      const msg = msgs[msgIdx];
+      if (!msg || !Array.isArray(msg.goalSuggestions) || msg.savingGoals) return;
+      const selectedSet = new Set(Array.isArray(msg.selectedGoalIds) ? msg.selectedGoalIds : []);
+      const savedSet = new Set(Array.isArray(msg.savedGoalIds) ? msg.savedGoalIds : []);
+      const toSave = msg.goalSuggestions.filter((g) => selectedSet.has(g.id) && !savedSet.has(g.id));
+      if (!toSave.length) return;
+
+      msgs[msgIdx] = { ...msg, savingGoals: true };
+      setChatState({ messages: msgs });
+
+      const publicUser = isPublicUserSession();
+      const payloads = toSave.map((g, i) => ({
+        id: `goal_ai_${Date.now().toString(36)}_${i}`,
+        text: g.text,
+        metricKey: g.metricKey || 'custom',
+        baselineValue: g.metricKey === 'custom' ? null : (g.baselineValue ?? null),
+        targetValue: g.metricKey === 'custom' ? null : (g.targetValue ?? null),
+        source: publicUser ? 'personal' : (g.source || 'personal'),
+      }));
+
+      void (async () => {
+        try {
+          const res = await rpc('playerSaveGoal', { goals: payloads, mode: 'append' });
+          const updatedGoals = Array.isArray(res?.goals) ? res.goals : payloads;
+          setActiveGoals(updatedGoals);
+          if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.saveUserGoal === 'function') {
+            for (const item of payloads) {
+              void window.CS2Firebase.saveUserGoal(item).catch(() => {});
+            }
+          }
+          const latestMsgs = [...getState().chat.messages];
+          if (latestMsgs[msgIdx]) {
+            const nextSaved = new Set(Array.isArray(latestMsgs[msgIdx].savedGoalIds) ? latestMsgs[msgIdx].savedGoalIds : []);
+            toSave.forEach((g) => nextSaved.add(g.id));
+            latestMsgs[msgIdx] = {
+              ...latestMsgs[msgIdx],
+              savingGoals: false,
+              savedGoalIds: [...nextSaved],
+            };
+            setChatState({ messages: latestMsgs });
+          }
+          toast(
+            t(
+              'goal.chatSavedToast',
+              { count: fmtDigits(toSave.length) },
+              `${toSave.length} goal(s) saved to your dashboard.`
+            ),
+            'ok'
+          );
+        } catch (err) {
+          const latestMsgs = [...getState().chat.messages];
+          if (latestMsgs[msgIdx]) {
+            latestMsgs[msgIdx] = { ...latestMsgs[msgIdx], savingGoals: false };
+            setChatState({ messages: latestMsgs });
+          }
+          toast(err?.message || t('goal.modalErrSave', {}, 'Could not save the goal.'), 'danger');
+        }
+      })();
     }
+  };
+
+  const onChange = (ev) => {
+    const chk = ev.target?.closest?.('[data-chat-goal-toggle]');
+    if (!chk) return;
+    const goalId = chk.getAttribute('data-chat-goal-toggle') || '';
+    const msgIdx = Number(chk.getAttribute('data-msg-idx'));
+    const msgs = [...getState().chat.messages];
+    const msg = msgs[msgIdx];
+    if (!msg || !goalId) return;
+    const nextSelected = new Set(Array.isArray(msg.selectedGoalIds) ? msg.selectedGoalIds : []);
+    if (chk.checked) nextSelected.add(goalId);
+    else nextSelected.delete(goalId);
+    msgs[msgIdx] = { ...msg, selectedGoalIds: [...nextSelected] };
+    setChatState({ messages: msgs });
   };
 
   const onSubmit = (ev) => {
@@ -568,6 +728,7 @@ export function mountChatWidget(initialCtx = {}) {
   };
 
   root.addEventListener('click', onClick);
+  root.addEventListener('change', onChange);
   root.addEventListener('submit', onSubmit);
   document.addEventListener('keydown', onKeyDown);
 
@@ -591,6 +752,7 @@ export function mountChatWidget(initialCtx = {}) {
       syncChatScrollLock(false);
       unsub();
       root.removeEventListener('click', onClick);
+      root.removeEventListener('change', onChange);
       root.removeEventListener('submit', onSubmit);
       document.removeEventListener('keydown', onKeyDown);
       mountedCtrl = null;

@@ -4,7 +4,7 @@
  */
 import { rpc } from '../core/api.js';
 import { isPublicUserSession, isVerifiedFirebaseSession } from '../core/auth.js';
-import { setActiveGoal, setGoalsLoading, subscribe } from '../core/state.js';
+import { setActiveGoal, setActiveGoals, setGoalsLoading, subscribe, getState } from '../core/state.js';
 import {
   esc,
   fmtDigits,
@@ -89,6 +89,7 @@ function getEvalBadge(status) {
 export function renderGoalCardHtml(
   goal,
   {
+    goals = null,
     publicOnly = false,
     loading = false,
     showAskAi = true,
@@ -106,62 +107,119 @@ export function renderGoalCardHtml(
       </section>`;
   }
 
-  const active = goal && goal.text ? goal : null;
-  if (!active) {
+  const list = Array.isArray(goals)
+    ? goals.filter((g) => g && g.text)
+    : (goal && goal.text ? [goal] : []);
+
+  if (!list.length) {
     return `
       <section class="card goal-card goal-card--empty" aria-label="${esc(cardAria)}">
         <div class="card__header">
           <div>
             <h3 class="card__title">${esc(cardTitle)}</h3>
-            <p class="card__desc">${esc(t('goal.emptyDesc', {}, 'No next-match goal set yet. Add a clear target or ask the AI coach for a drill.'))}</p>
+            <p class="card__desc">${esc(t('goal.emptyDesc', {}, 'No next-match goal set yet. Add a clear target or let AI suggest 5 prioritized goals.'))}</p>
           </div>
         </div>
         <div class="cluster">
           <button type="button" class="btn btn--primary btn--sm" data-goal-action="new">${esc(t('goal.addBtn', {}, '+ Set Goal'))}</button>
-          ${showAskAi ? `<button type="button" class="btn btn--ghost btn--sm" data-goal-action="ask-ai">${esc(t('goal.askAiBtn', {}, 'Ask AI for Drill'))}</button>` : ''}
+          ${showAskAi ? `<button type="button" class="btn btn--accent-outline btn--sm" data-goal-action="ask-ai">${esc(t('goal.askAiBtn', {}, 'Set Goal with AI'))}</button>` : ''}
         </div>
       </section>`;
   }
 
-  const meta = getGoalMetricMeta(active.metricKey);
-  const hasNums =
-    active.metricKey !== 'custom' &&
-    (active.targetValue !== null && active.targetValue !== undefined && active.targetValue !== '');
-  const baseText = formatGoalMetricValue(active.baselineValue, meta.unit);
-  const targetText = formatGoalMetricValue(active.targetValue, meta.unit);
-  const metricLineHtml = hasNums
-    ? `<span class="goal-card__metric">${esc(meta.label)} · <span class="num dir-ltr">${esc(baseText)}</span> → <strong class="num dir-ltr text-accent">${esc(targetText)}</strong></span>`
-    : `<span class="goal-card__metric">${esc(meta.label)}</span>`;
+  const renderMetricBadge = (item) => {
+    const meta = getGoalMetricMeta(item.metricKey);
+    const hasNums =
+      item.metricKey !== 'custom' &&
+      (item.targetValue !== null && item.targetValue !== undefined && item.targetValue !== '');
+    if (!hasNums) {
+      return `<span class="goal-card__metric">${esc(meta.label)}</span>`;
+    }
+    const baseText = formatGoalMetricValue(item.baselineValue, meta.unit);
+    const targetText = formatGoalMetricValue(item.targetValue, meta.unit);
+    return `<span class="goal-card__metric">${esc(meta.label)} · <span class="num dir-ltr">${esc(baseText)}</span> → <strong class="num dir-ltr text-accent">${esc(targetText)}</strong></span>`;
+  };
 
-  const sourceLabel = getSourceLabel(active.source, publicOnly);
-  const dateLabel = formatGoalDateLabel(active.updatedAt || active.createdAt);
-  const evalInfo = getEvalBadge(active.evaluation?.status || active.status);
-  const evalNote = String(active.evaluation?.summary || active.evaluationNote || '').trim();
+  if (list.length === 1) {
+    const active = list[0];
+    const sourceLabel = getSourceLabel(active.source, publicOnly);
+    const dateLabel = formatGoalDateLabel(active.updatedAt || active.createdAt);
+    const evalInfo = getEvalBadge(active.evaluation?.status || active.status);
+    const evalNote = String(active.evaluation?.summary || active.evaluationNote || '').trim();
+
+    return `
+      <section class="card goal-card" aria-label="${esc(cardAria)}">
+        <div class="card__header">
+          <div>
+            <div class="cluster">
+              <h3 class="card__title">${esc(cardTitle)}</h3>
+              ${evalInfo ? `<span class="status-label ${evalInfo.cls}">${esc(evalInfo.label)}</span>` : ''}
+            </div>
+            <div class="meta-row">
+              <span>${esc(sourceLabel)}</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span>${esc(dateLabel)}</span>
+            </div>
+          </div>
+          <div class="cluster">
+            ${showAskAi ? `<button type="button" class="btn btn--accent-outline btn--sm" data-goal-action="ask-ai">${esc(t('goal.askAiBtn', {}, 'Set Goal with AI'))}</button>` : ''}
+            <button type="button" class="btn btn--outline btn--sm" data-goal-action="edit" data-goal-id="${esc(active.id || '')}">${esc(t('goal.editBtn', {}, 'Edit'))}</button>
+            <button type="button" class="btn btn--ghost btn--sm text-danger" data-goal-action="delete" data-goal-id="${esc(active.id || '')}">${esc(t('goal.deleteBtn', {}, 'Delete'))}</button>
+          </div>
+        </div>
+        <p class="goal-card__text">${esc(active.text)}</p>
+        <div class="goal-card__meta">
+          ${renderMetricBadge(active)}
+        </div>
+        ${evalNote ? `<p class="text-xs text-muted goal-card__eval-note">${esc(evalNote)}</p>` : ''}
+      </section>`;
+  }
+
+  const itemsHtml = list
+    .map((item, idx) => {
+      const evalInfo = getEvalBadge(item.evaluation?.status || item.status);
+      const evalNote = String(item.evaluation?.summary || item.evaluationNote || '').trim();
+      return `
+        <li class="goal-list__item" data-goal-item-id="${esc(item.id || '')}">
+          <div class="goal-list__main">
+            <span class="goal-list__idx num">${esc(fmtDigits(idx + 1))}</span>
+            <div class="goal-list__content">
+              <p class="goal-list__text">${esc(item.text)}</p>
+              <div class="goal-card__meta">
+                ${renderMetricBadge(item)}
+                ${evalInfo ? `<span class="status-label ${evalInfo.cls}">${esc(evalInfo.label)}</span>` : ''}
+              </div>
+              ${evalNote ? `<p class="text-xs text-muted goal-card__eval-note">${esc(evalNote)}</p>` : ''}
+            </div>
+          </div>
+          <div class="goal-list__actions">
+            <button type="button" class="btn btn--outline btn--sm" data-goal-action="edit" data-goal-id="${esc(item.id || '')}">${esc(t('goal.editBtn', {}, 'Edit'))}</button>
+            <button type="button" class="btn btn--ghost btn--sm text-danger" data-goal-action="delete" data-goal-id="${esc(item.id || '')}" aria-label="${esc(t('goal.deleteBtn', {}, 'Delete'))}">✕</button>
+          </div>
+        </li>`;
+    })
+    .join('');
 
   return `
-    <section class="card goal-card" aria-label="${esc(cardAria)}">
+    <section class="card goal-card goal-card--multi" aria-label="${esc(cardAria)}">
       <div class="card__header">
         <div>
           <div class="cluster">
             <h3 class="card__title">${esc(cardTitle)}</h3>
-            ${evalInfo ? `<span class="status-label ${evalInfo.cls}">${esc(evalInfo.label)}</span>` : ''}
+            <span class="status-label status-label--ct">${esc(fmtDigits(list.length))}</span>
           </div>
           <div class="meta-row">
-            <span>${esc(sourceLabel)}</span>
+            <span>${esc(getSourceLabel(list[0].source, publicOnly))}</span>
             <span class="meta-sep" aria-hidden="true">·</span>
-            <span>${esc(dateLabel)}</span>
+            <span>${esc(formatGoalDateLabel(list[0].updatedAt || list[0].createdAt))}</span>
           </div>
         </div>
         <div class="cluster">
-          <button type="button" class="btn btn--outline btn--sm" data-goal-action="edit">${esc(t('goal.editBtn', {}, 'Edit'))}</button>
-          <button type="button" class="btn btn--ghost btn--sm text-danger" data-goal-action="delete">${esc(t('goal.deleteBtn', {}, 'Delete'))}</button>
+          <button type="button" class="btn btn--outline btn--sm" data-goal-action="new">${esc(t('goal.addBtn', {}, '+ Set Goal'))}</button>
+          ${showAskAi ? `<button type="button" class="btn btn--accent-outline btn--sm" data-goal-action="ask-ai">${esc(t('goal.askAiBtn', {}, 'Set Goal with AI'))}</button>` : ''}
         </div>
       </div>
-      <p class="goal-card__text">${esc(active.text)}</p>
-      <div class="goal-card__meta">
-        ${metricLineHtml}
-      </div>
-      ${evalNote ? `<p class="text-xs text-muted goal-card__eval-note">${esc(evalNote)}</p>` : ''}
+      <ul class="goal-list">${itemsHtml}</ul>
     </section>`;
 }
 
@@ -340,7 +398,7 @@ export function openGoalModal({
     if (delBtn) {
       delBtn.addEventListener('click', async () => {
         finish(null);
-        const deleted = await confirmAndDeleteGoal({ onDeleted });
+        const deleted = await confirmAndDeleteGoal({ goalId: goal?.id || '', onDeleted });
         if (deleted) return;
       });
     }
@@ -383,6 +441,7 @@ export function openGoalModal({
       }
 
       const payload = {
+        ...(isEdit && goal?.id ? { id: goal.id } : {}),
         text: cleanText,
         source,
         metricKey,
@@ -396,11 +455,15 @@ export function openGoalModal({
       }
 
       try {
-        const res = await rpc('playerSaveGoal', { goal: payload });
+        const res = await rpc('playerSaveGoal', { goal: payload, append: !isEdit });
         const saved = res?.goal || { ...payload, updatedAt: new Date().toISOString() };
-        setActiveGoal(saved);
-        if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.saveActiveUserGoal === 'function') {
-          void window.CS2Firebase.saveActiveUserGoal(saved).catch(() => {});
+        if (Array.isArray(res?.goals)) {
+          setActiveGoals(res.goals);
+        } else {
+          setActiveGoal(saved);
+        }
+        if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.saveUserGoal === 'function') {
+          void window.CS2Firebase.saveUserGoal(saved).catch(() => {});
         }
         toast(t('goal.savedToast', {}, 'Next-match goal saved.'), 'ok');
         if (typeof onSaved === 'function') onSaved(saved);
@@ -420,7 +483,7 @@ export function openGoalModal({
   });
 }
 
-export async function confirmAndDeleteGoal({ onDeleted = null } = {}) {
+export async function confirmAndDeleteGoal({ goalId = '', onDeleted = null } = {}) {
   const ok = await showConfirmModal({
     title: t('goal.deleteConfirmTitle', {}, 'Delete Next-Match Goal'),
     description: t('goal.deleteConfirmDesc', {}, 'Remove your current active goal?'),
@@ -431,10 +494,17 @@ export async function confirmAndDeleteGoal({ onDeleted = null } = {}) {
   if (!ok) return false;
   try {
     setGoalsLoading(true);
-    await rpc('playerDeleteGoal');
-    setActiveGoal(null);
-    if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.clearActiveUserGoal === 'function') {
-      void window.CS2Firebase.clearActiveUserGoal().catch(() => {});
+    const res = await rpc('playerDeleteGoal', goalId ? { goalId } : undefined);
+    if (Array.isArray(res?.goals)) {
+      setActiveGoals(res.goals);
+    } else if (goalId) {
+      const current = Array.isArray(getState().goals?.items) ? getState().goals.items : [];
+      setActiveGoals(current.filter((g) => String(g.id) !== String(goalId)));
+    } else {
+      setActiveGoals([]);
+    }
+    if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.deleteUserGoal === 'function') {
+      void window.CS2Firebase.deleteUserGoal(goalId || '').catch(() => {});
     }
     toast(t('goal.deletedToast', {}, 'Active goal deleted.'), 'info');
     if (typeof onDeleted === 'function') onDeleted();
@@ -451,6 +521,7 @@ export function bindGoalCardActions(
   rootEl,
   {
     getGoal = () => null,
+    getGoals = () => [],
     playerName = '',
     publicOnly = isPublicUserSession(),
     onAskAi = null,
@@ -465,9 +536,14 @@ export function bindGoalCardActions(
     const btn = ev.target?.closest?.('[data-goal-action]');
     if (!btn) return;
     const action = btn.getAttribute('data-goal-action');
+    const goalId = btn.getAttribute('data-goal-id') || '';
     if (action === 'new' || action === 'edit') {
+      const list = Array.isArray(getGoals()) ? getGoals() : [];
+      const targetGoal = action === 'edit'
+        ? (list.find((g) => goalId && String(g.id) === goalId) || getGoal())
+        : null;
       void openGoalModal({
-        goal: action === 'edit' ? getGoal() : null,
+        goal: targetGoal,
         playerName,
         publicOnly,
         baselineResolver,
@@ -475,12 +551,20 @@ export function bindGoalCardActions(
         onDeleted,
       });
     } else if (action === 'delete') {
-      void confirmAndDeleteGoal({ onDeleted });
+      void confirmAndDeleteGoal({ goalId, onDeleted });
     } else if (action === 'ask-ai') {
       if (typeof onAskAi === 'function') {
         const prompt = publicOnly
-          ? t('goal.askPersonalPrompt', {}, 'Suggest a short training plan and goal for my next match.')
-          : t('goal.askGroupPrompt', {}, 'Suggest a short training plan and goal for my next match.');
+          ? t(
+              'goal.askPersonalPrompt',
+              {},
+              'Based on my overall performance across all recorded matches, propose 5 prioritized next-match goals with realistic targets so I can select and confirm them directly here.'
+            )
+          : t(
+              'goal.askGroupPrompt',
+              {},
+              'Based on my overall performance across all recorded matches, propose 5 prioritized next-match goals with realistic targets so I can select and confirm them directly here.'
+            );
         onAskAi(prompt);
       }
     }
@@ -494,11 +578,15 @@ export function mountGoalCard(container, options = {}) {
   if (!container) return { update: () => {}, destroy: () => {} };
 
   let currentGoal = options.goal || null;
+  let currentGoals = Array.isArray(options.goals)
+    ? options.goals
+    : (currentGoal ? [currentGoal] : []);
   let isLoading = Boolean(options.loading);
   const publicOnly = options.publicOnly !== undefined ? Boolean(options.publicOnly) : isPublicUserSession();
 
   const render = () => {
     container.innerHTML = renderGoalCardHtml(currentGoal, {
+      goals: currentGoals,
       publicOnly,
       loading: isLoading,
       showAskAi: options.showAskAi !== false,
@@ -509,11 +597,15 @@ export function mountGoalCard(container, options = {}) {
     ...options,
     publicOnly,
     getGoal: () => currentGoal,
+    getGoals: () => currentGoals,
   });
 
   const unsub = subscribe(
     (snap) => {
       currentGoal = snap.goals?.active || null;
+      currentGoals = Array.isArray(snap.goals?.items)
+        ? snap.goals.items
+        : (currentGoal ? [currentGoal] : []);
       isLoading = Boolean(snap.goals?.loading);
       render();
     },
@@ -523,8 +615,9 @@ export function mountGoalCard(container, options = {}) {
   render();
 
   return {
-    update: (nextGoal, nextLoading = false) => {
+    update: (nextGoal, nextLoading = false, nextGoals = null) => {
       currentGoal = nextGoal;
+      currentGoals = Array.isArray(nextGoals) ? nextGoals : (nextGoal ? [nextGoal] : []);
       isLoading = Boolean(nextLoading);
       render();
     },

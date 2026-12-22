@@ -634,9 +634,9 @@ function requireVerifiedFirebaseUser() {
   return user;
 }
 
-export async function loadActiveUserGoal() {
+export async function loadActiveUserGoals() {
   const user = requireVerifiedFirebaseUser();
-  if (!user) return null;
+  if (!user) return [];
   const uid = user.uid;
   const colPath = `users/${uid}/goals`;
   try {
@@ -647,18 +647,24 @@ export async function loadActiveUserGoal() {
     );
     const snap = await getDocs(q);
     const docs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-    const active = docs
+    const activeList = docs
       .filter((g) => g.status === 'active')
       .sort((a, b) => {
         const ta = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : Date.parse(a.updatedAt || 0) || 0;
         const tb = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : Date.parse(b.updatedAt || 0) || 0;
         return tb - ta;
-      })[0] || null;
-    state.activeGoal = active;
-    return active;
+      });
+    state.activeGoal = activeList[0] || null;
+    state.activeGoals = activeList;
+    return activeList;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, colPath);
   }
+}
+
+export async function loadActiveUserGoal() {
+  const list = await loadActiveUserGoals();
+  return list[0] || null;
 }
 
 export async function saveUserGoal(rawGoal) {
@@ -1530,6 +1536,7 @@ const api = {
   deleteByokVault,
   deleteCurrentUserAccountData,
   loadActiveUserGoal,
+  loadActiveUserGoals,
   saveUserGoal,
   updateUserGoalEvaluation,
   deleteUserGoal,

@@ -113,13 +113,12 @@ export function computeDashboardKpis(matches = []) {
     }
   }
 
-  const decided = wins + losses;
   return {
     total,
     wins,
     losses,
     ties,
-    winRate: decided > 0 ? Math.round((wins / decided) * 1000) / 10 : Math.round((wins / total) * 1000) / 10,
+    winRate: Math.round((wins / total) * 1000) / 10,
     adrAvg: adrCount > 0 ? Math.round((adrSum / adrCount) * 10) / 10 : null,
     kd: deaths > 0 ? Math.round((kills / deaths) * 100) / 100 : kills > 0 ? kills : 0,
     hsPct: hsCount > 0 ? Math.round((hsSum / hsCount) * 10) / 10 : null,
@@ -174,8 +173,7 @@ export function computeBestAndWorstMaps(matches = []) {
   }
 
   const rows = [...buckets.values()].map((r) => {
-    const decided = r.wins + r.losses;
-    const winRate = decided > 0 ? Math.round((r.wins / decided) * 100) : Math.round((r.wins / r.games) * 100);
+    const winRate = r.games > 0 ? Math.round((r.wins / r.games) * 100) : 0;
     const kd = r.deaths > 0 ? Math.round((r.kills / r.deaths) * 100) / 100 : r.kills;
     const adr = r.adrCount > 0 ? Math.round(r.adrSum / r.adrCount) : null;
     const avgScore = Math.round((r.scoreSum / r.games) * 10) / 10;
@@ -636,7 +634,15 @@ export function renderDashboardHtml({
           <span class="dash-kpi__label">${esc(t('personal.kpiWr', {}, 'Win Rate'))}</span>
         </div>
         <div class="dash-kpi__value dir-ltr">${esc(kpis.winRate !== null ? fmtPct(kpis.winRate, 1) : '—')}</div>
-        <div class="dash-kpi__sub">${esc(t('personal.kpiTotalSub', { wins: fmtDigits(kpis.wins), losses: fmtDigits(kpis.losses) }, `${kpis.wins}W · ${kpis.losses}L`))}</div>
+        <div class="dash-kpi__sub">${esc(
+          kpis.ties > 0
+            ? t(
+                'personal.kpiTotalSubWithTies',
+                { wins: fmtDigits(kpis.wins), losses: fmtDigits(kpis.losses), ties: fmtDigits(kpis.ties) },
+                `${kpis.wins}W · ${kpis.losses}L · ${kpis.ties}T`
+              )
+            : t('personal.kpiTotalSub', { wins: fmtDigits(kpis.wins), losses: fmtDigits(kpis.losses) }, `${kpis.wins}W · ${kpis.losses}L`)
+        )}</div>
       </article>
     </section>`;
 
@@ -741,10 +747,14 @@ export async function mount(ctx) {
     if (goalCtrl) goalCtrl.destroy();
     goalCtrl = mountGoalCard(host, {
       goal: snap.goals?.active || null,
+      goals: Array.isArray(snap.goals?.items) ? snap.goals.items : (snap.goals?.active ? [snap.goals.active] : []),
       loading: Boolean(snap.goals?.loading),
       publicOnly: true,
       playerName: String(snap.session?.player?.name || ''),
-      onAskAi: (prompt) => openChatWithPrompt(prompt),
+      onAskAi: (prompt) => openChatWithPrompt({
+        prompt,
+        context: { dataSource: 'personal', scope: { mode: 'all' } },
+      }),
     });
   };
 
@@ -832,7 +842,12 @@ export async function mount(ctx) {
       }
       if (action === 'ask-gap') {
         const prompt = buildGapPrompt();
-        if (prompt) openChatWithPrompt(prompt);
+        if (prompt) {
+          openChatWithPrompt({
+            prompt,
+            context: { dataSource: 'personal', scope: { mode: 'all' } },
+          });
+        }
         return;
       }
     }
