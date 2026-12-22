@@ -8,7 +8,8 @@
     "build": "node scripts/check-syntax.mjs",
     "start": "node server.js",
     "lint": "node scripts/check-syntax.mjs && npx eslint firestore.rules",
-    "i18n:check": "node scripts/validate-i18n.mjs"
+    "i18n:check": "node scripts/validate-i18n.mjs",
+    "demos:fetch": "node scripts/fetch-test-demos.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

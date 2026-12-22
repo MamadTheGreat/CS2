@@ -54,11 +54,20 @@
 
 ---
 
-## ۴. مسیر فایل‌های دمو خام برای تست (Raw Fixtures)
+## ۴. فایل‌های دمو خام برای تست (Raw Fixtures)
 
-- دموهای خام پردازش‌نشده (`.dem` / `.dem.bz2`) در **`/demo-extractor/tests/fixtures/raw/`** قرار می‌گیرند و در `.gitignore` نادیده گرفته می‌شوند (تا مخزن سنگین نشود).
-- خروجی‌های سبک JSON مرجع برای تست‌های خودکار در **`/demo-extractor/tests/fixtures/`** نگهداری می‌شوند (`inferno_regulation_reference.parsed.json` و `mirage_ot_reference.parsed.json`).
-- هیچ فایل دمو خامی را داخل `/public/` قرار ندهید.
+- دموهای خام پردازش‌نشده (`.dem` / `.dem.bz2`) در ریلیز عمومی گیت‌هاب نگهداری می‌شوند:
+  **`https://github.com/MamadTheGreat/CS2/releases/tag/Test-Demo-Fixture`**
+- مسیر محلی آن‌ها **`/demo-extractor/tests/fixtures/raw/`** است (در `.gitignore` نادیده گرفته می‌شود تا مخزن سنگین نشود).
+- برای دریافت خودکار همهٔ دموهای خام (شامل هر مپ جدیدی که کاربر به همین Release اضافه کند):
+  ```bash
+  npm run demos:fetch                                  # دانلود فقط فایل‌های جدید یا ناقص
+  node scripts/fetch-test-demos.mjs --only=Dust2       # دانلود یک مپ خاص
+  node scripts/fetch-test-demos.mjs --dry-run          # فقط لیست فایل‌های موجود روی Release
+  ```
+- خروجی‌های سبک JSON مرجع برای تست‌های خودکار سریع در **`/demo-extractor/tests/fixtures/`** نگهداری می‌شوند (`inferno_regulation_reference.parsed.json` و `mirage_ot_reference.parsed.json`).
+- هر زمان کاربر روی استخراجگر/رادار تغییر خواست و تست واقعی دمو لازم بود، ابتدا `npm run demos:fetch` را اجرا کنید، سپس پایپ‌لاین را روی فایل‌های `raw/` تست بگیرید. هیچ فایل دمو خامی را داخل `/public/` قرار ندهید.
+
 
 ---
 
