@@ -1,1 +1,5 @@
 .data/
+
+# Local raw CS2 demo test fixtures (large .dem / .dem.bz2 files)
+demo-extractor/tests/fixtures/raw/*
+!demo-extractor/tests/fixtures/raw/.gitkeep
