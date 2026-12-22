@@ -118,6 +118,51 @@ export function getLocalizedTeamName(teamOrId, fallback = '') {
   return rawName || tag || String(fallback || id || '');
 }
 
+export function resolveTeamBrandKey(teamOrId) {
+  if (!teamOrId) return '';
+  const hay =
+    typeof teamOrId === 'object'
+      ? `${teamOrId.id || ''} ${teamOrId.tag || ''} ${teamOrId.name || ''}`.toLowerCase()
+      : String(teamOrId || '').toLowerCase();
+  if (hay.includes('bahare') || hay.includes('بهاره')) return 'bahare';
+  if (hay.includes('fartang') || hay.includes('فرتنگ')) return 'fartang';
+  return '';
+}
+
+export function renderTeamNameHtml(teamOrId, fallback = '') {
+  const label = getLocalizedTeamName(teamOrId, fallback);
+  const brand = resolveTeamBrandKey(teamOrId) || resolveTeamBrandKey(label);
+  if (brand === 'bahare') {
+    return `<span class="lobby-team-name lobby-team-name--bahare">${esc(label)}</span>`;
+  }
+  if (brand === 'fartang') {
+    return `<span class="lobby-team-name lobby-team-name--fartang">${esc(label)}</span>`;
+  }
+  return `<span>${esc(label)}</span>`;
+}
+
+export function formatLobbyTextWithTeamColorsHtml(text) {
+  const raw = String(text ?? '');
+  if (!raw) return '';
+  const tokenRe = /(Bahare|بهاره|Fartang|فرتنگ)/gi;
+  let out = '';
+  let lastIdx = 0;
+  for (const match of raw.matchAll(tokenRe)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIdx) out += esc(raw.slice(lastIdx, idx));
+    const token = match[0];
+    const lower = token.toLowerCase();
+    const cls =
+      lower === 'bahare' || token === 'بهاره'
+        ? 'lobby-team-name lobby-team-name--bahare'
+        : 'lobby-team-name lobby-team-name--fartang';
+    out += `<span class="${cls}">${esc(token)}</span>`;
+    lastIdx = idx + token.length;
+  }
+  if (lastIdx < raw.length) out += esc(raw.slice(lastIdx));
+  return out;
+}
+
 export function getLobbyMapThumbUrl(mapObj) {
   const custom = typeof mapObj === 'object' ? String(mapObj?.image || '').trim() : '';
   if (custom && (/^\/assets\//i.test(custom) || /^https?:\/\//i.test(custom))) return custom;

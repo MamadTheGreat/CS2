@@ -7,6 +7,7 @@ import {
   computeDynamicGoldMedalsHistory,
   ensureLobbyData,
   formatLobbyDate,
+  formatLobbyTextWithTeamColorsHtml,
   indexById,
   isLobbyReadOnly,
   normalizeLobbyData,
@@ -221,7 +222,7 @@ export function renderMedalDetailBodyHtml(medalKey, data) {
       <img class="medal-modal__img" src="${esc(encodeURI(meta.img))}" alt="${esc(pickLobbyText(meta.en, meta.fa))}">
       <div>
         <span class="medal-card__tier medal-card__tier--${esc(tierInfo.tier)}">${esc(tierInfo.label)}</span>
-        <h3 class="medal-modal__name">${esc(pickLobbyText(meta.en, meta.fa))}</h3>
+        <h3 class="medal-modal__name">${formatLobbyTextWithTeamColorsHtml(pickLobbyText(meta.en, meta.fa))}</h3>
         <p class="text-xs text-muted" style="margin:4px 0 0;">${esc(
           tierInfo.tier === 'gold'
             ? pickLobbyText('Chronological Gold Medal Holders (Current & Previous)', 'فهرست دارندگان فعلی و قبلی به ترتیب دریافت مدال')
@@ -346,7 +347,7 @@ export function showMedalDetailModal(medalKey, data, { onNavigate } = {}) {
   backdrop.innerHTML = `
     <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="cs2-medal-modal-title">
       <div class="modal__head">
-        <h2 class="modal__title" id="cs2-medal-modal-title">${esc(title)}</h2>
+        <h2 class="modal__title" id="cs2-medal-modal-title">${formatLobbyTextWithTeamColorsHtml(title)}</h2>
         <button type="button" class="modal__close" data-medal-modal-close aria-label="${esc(closeLabel)}">✕</button>
       </div>
       <div class="modal__body">
@@ -474,10 +475,10 @@ export function renderLobbyMedalsPageHtml({
                 <article class="medal-card medal-card--${esc(tierInfo.tier)}">
                   <span class="medal-card__tier medal-card__tier--${esc(tierInfo.tier)}">${esc(tierInfo.label)}</span>
                   <img class="medal-card__img" src="${esc(encodeURI(meta.img))}" alt="${esc(pickLobbyText(meta.en, meta.fa))}" loading="lazy">
-                  <h3 class="medal-card__title">${esc(pickLobbyText(meta.en, meta.fa))}</h3>
+                  <h3 class="medal-card__title">${formatLobbyTextWithTeamColorsHtml(pickLobbyText(meta.en, meta.fa))}</h3>
                   <a href="/lobby/players/${encodeURIComponent(String(m.playerId || ''))}" data-nav-link class="lobby-table__player-link">${esc(player?.name || m.playerId || 'Player')}</a>
                   ${m.valueLabel ? `<span class="medal-card__value dir-ltr">${esc(m.valueLabel)}</span>` : ''}
-                  <span class="medal-card__meta">${esc(m.refLabel || '')}${m.refDate ? ` · ${esc(formatLobbyDate(m.refDate))}` : ''}</span>
+                  <span class="medal-card__meta">${formatLobbyTextWithTeamColorsHtml(m.refLabel || '')}${m.refDate ? ` · ${esc(formatLobbyDate(m.refDate))}` : ''}</span>
                   <button type="button" class="btn btn--ghost btn--xs" data-open-medal="${esc(m.medalKey)}">${esc(pickLobbyText('View History', 'جزئیات و تاریخچه'))}</button>
                 </article>`;
             })
@@ -508,7 +509,7 @@ export function renderLobbyMedalsPageHtml({
                 >
                   <span class="medal-card__tier medal-card__tier--${esc(tierInfo.tier)}">${esc(tierInfo.label)}</span>
                   <img class="medal-card__img" src="${esc(encodeURI(meta.img))}" alt="${esc(pickLobbyText(meta.en, meta.fa))}" loading="lazy">
-                  <h3 class="medal-card__title">${esc(pickLobbyText(meta.en, meta.fa))}</h3>
+                  <h3 class="medal-card__title">${formatLobbyTextWithTeamColorsHtml(pickLobbyText(meta.en, meta.fa))}</h3>
                   ${
                     isGold
                       ? `<span class="medal-card__holder">${esc(holderName)}</span>

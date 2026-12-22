@@ -5772,6 +5772,8 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     const settingsSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings.js'), 'utf8');
     const shellCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
     const settingsCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/settings.css'), 'utf8');
+    const landingHtmlSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/landing.html'), 'utf8');
+    const appHtmlSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/app.html'), 'utf8');
     const swSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
     const noTdDirLtr = [playersSrc430, teamsSrc430, matchesLobbySrc430, seriesSrc430].every(
@@ -5832,6 +5834,32 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
       /\.h2h-team__bg-logo\s*\{[^}]*inset:\s*0;[^}]*margin:\s*auto;/s.test(lobbyCssSrc430) &&
       !/\.h2h-team__bg-logo\s*\{[^}]*inset-inline-start/s.test(lobbyCssSrc430);
 
+    const teamColorsOk = lobbyCssSrc430.includes('.lobby-team-name--bahare') &&
+      lobbyCssSrc430.includes('#B4F71E') &&
+      lobbyCssSrc430.includes('.lobby-team-name--fartang') &&
+      lobbyCssSrc430.includes('#E52131') &&
+      lobbyCssSrc430.includes('-webkit-text-stroke: 2px #000000') &&
+      lobbyCssSrc430.includes('paint-order: stroke fill') &&
+      /\.h2h-team__name\s*\{[^}]*color:\s*#ffffff/s.test(lobbyCssSrc430) &&
+      teamsHtml430.includes('<h2 class="h2h-team__name">فرتنگ</h2>') &&
+      teamsHtml430.includes('<h2 class="h2h-team__name">بهاره</h2>') &&
+      teamsHtml430.includes('<th class="num"><span class="lobby-team-name lobby-team-name--fartang">فرتنگ</span></th>') &&
+      teamsHtml430.includes('<th class="num"><span class="lobby-team-name lobby-team-name--bahare">بهاره</span></th>') &&
+      matchesHtml430.includes('<span class="lobby-team-name lobby-team-name--fartang">فرتنگ</span>') &&
+      matchesHtml430.includes('<span class="lobby-team-name lobby-team-name--bahare">بهاره</span>') &&
+      matchesEnHtml430.includes('<span class="lobby-team-name lobby-team-name--fartang">Fartang</span>') &&
+      matchesEnHtml430.includes('<span class="lobby-team-name lobby-team-name--bahare">Bahare</span>') &&
+      seriesHtml430.includes('lobby-team-name--fartang') &&
+      medalsHtmlDefault.includes('<span class="lobby-team-name lobby-team-name--fartang">فرتنگ</span>') &&
+      medalsHtmlDefault.includes('<span class="lobby-team-name lobby-team-name--bahare">بهاره</span>');
+
+    const landingHeaderGoldOk = !/\.showcase-link\s*\{[^}]*accent-ct/s.test(shellCssSrc430) &&
+      /\.showcase-link\s*\{[^}]*color:\s*#F3CE74/s.test(shellCssSrc430) &&
+      /\.showcase-link--member\s*\{[^}]*color:\s*#F3CE74/s.test(shellCssSrc430) &&
+      /\.drawer__link--showcase\s*\{[^}]*color:\s*#F3CE74/s.test(shellCssSrc430) &&
+      landingHtmlSrc430.includes('<a class="showcase-link" href="/lobby"><span class="showcase-dot"') &&
+      appHtmlSrc430.includes('class="showcase-link" href="/lobby" data-nav-link data-nav-key="lobby"><span class="showcase-dot"');
+
     const vipClubStylingOk = headerSrc430.includes('avatar-btn--club') &&
       headerSrc430.includes('verified-club-badge') &&
       settingsSrc430.includes('settings-avatar--club') &&
@@ -5853,8 +5881,8 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     const zeroLabiCopyOk = [...walkFilesForLabi(path.join(ROOT_DIR, 'public')), ...walkFilesForLabi(path.join(ROOT_DIR, 'server'))]
       .every((fp) => !/لابی/.test(fs.readFileSync(fp, 'utf8')));
 
-    const awardsSectionW1 = medalsHtmlW1.split('فهرست مدال‌های لیگ')[0] || medalsHtmlW1;
-    const awardsSectionM2 = medalsHtmlM2.split('فهرست مدال‌های لیگ')[0] || medalsHtmlM2;
+    const awardsSectionW1 = (medalsHtmlW1.split('فهرست مدال‌های لیگ')[0] || medalsHtmlW1).replace(/<[^>]+>/g, '');
+    const awardsSectionM2 = (medalsHtmlM2.split('فهرست مدال‌های لیگ')[0] || medalsHtmlM2).replace(/<[^>]+>/g, '');
 
     assert(
       p1Agg430?.wins === 1 && p1Agg430?.winRate === 50 &&
@@ -5882,6 +5910,8 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
       teamsBgLogosOk &&
       localizedTeamNamesOk &&
       luxuryGoldCssOk &&
+      teamColorsOk &&
+      landingHeaderGoldOk &&
       filteredWinnerMatches430.length === 1 && filteredWinnerMatches430[0]?.id === 'm2' &&
       builtSeries430.every((s) => s.standings.length >= 1 && s.topPlayers[0]?.overallScore > 0) &&
       noTdDirLtr &&
@@ -5891,9 +5921,9 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
       vipClubStylingOk &&
       zeroLabiCopyOk &&
       /cs2-lobby-pwa-v\d+/.test(swSrc430),
-      '5v5 Club updates verified: centered H2H team bg logos, FA/EN-only team names, Obsidian & Champagne Gold CSS palette, RTL scores, Gold PNG badges, interactive medals & VIP styling',
-      `p1WR=${p1Agg430?.winRate}%, locTeams=${localizedTeamNamesOk}, goldCss=${luxuryGoldCssOk}, uniqueMedals=${defaultCardCount430}, vip=${vipClubStylingOk}`,
-      '5v5 Club polish, centered H2H logos, localized team names & Champagne Gold theme verified'
+      '5v5 Club updates verified: Bahare/Fartang team colors & black stroke, white H2H banner names, unified Champagne Gold landing header button, centered logos, localized team names & VIP styling',
+      `p1WR=${p1Agg430?.winRate}%, teamColors=${teamColorsOk}, landingGold=${landingHeaderGoldOk}, locTeams=${localizedTeamNamesOk}, goldCss=${luxuryGoldCssOk}`,
+      '5v5 Club polish, Bahare/Fartang team colors, Champagne Gold landing header & VIP styling verified'
     );
   } finally {
     if (prevWin430 === undefined) delete globalThis.window;

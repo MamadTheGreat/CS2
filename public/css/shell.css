@@ -170,9 +170,10 @@
   padding-block: 4px;
   padding-inline: var(--sp-3);
   border-radius: var(--r-sm);
-  border: 1px solid var(--accent-ct-border);
-  background-color: transparent;
-  color: var(--accent-ct);
+  border: 1px solid rgba(212, 175, 55, 0.58);
+  background-color: rgba(212, 175, 55, 0.14);
+  color: #F3CE74;
+  box-shadow: 0 0 12px rgba(212, 175, 55, 0.14);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   white-space: nowrap;
@@ -180,40 +181,39 @@
   transition:
     background-color var(--dur-fast) var(--ease-out),
     border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
-.showcase-link:hover {
-  background-color: var(--accent-ct-soft);
-  border-color: var(--accent-ct);
-  color: var(--ink-primary);
-}
-
+.showcase-link:hover,
 .showcase-link.is-active,
 .showcase-link[aria-current='page'] {
-  background-color: var(--accent-ct-soft);
-  border-color: var(--accent-ct);
-  color: var(--ink-primary);
+  background-color: rgba(212, 175, 55, 0.24);
+  border-color: #D4AF37;
+  color: #F3CE74;
+  box-shadow: 0 0 18px rgba(212, 175, 55, 0.24);
 }
 
 .showcase-link--member {
-  border-color: rgba(245, 184, 75, 0.62);
-  background-color: rgba(245, 184, 75, 0.14);
-  color: #fcd34d;
-  box-shadow: 0 0 12px rgba(245, 184, 75, 0.14);
+  border-color: rgba(212, 175, 55, 0.62);
+  background-color: rgba(212, 175, 55, 0.14);
+  color: #F3CE74;
+  box-shadow: 0 0 12px rgba(212, 175, 55, 0.16);
 }
 
 .showcase-link--member:hover,
 .showcase-link--member.is-active,
 .showcase-link--member[aria-current='page'] {
-  background-color: rgba(245, 184, 75, 0.24);
-  border-color: #f5b84b;
-  color: #fef08a;
+  background-color: rgba(212, 175, 55, 0.24);
+  border-color: #D4AF37;
+  color: #F3CE74;
+  box-shadow: 0 0 18px rgba(212, 175, 55, 0.26);
 }
 
+.showcase-link .showcase-dot,
 .showcase-link--member .showcase-dot {
-  background-color: #f5b84b;
-  box-shadow: 0 0 8px rgba(245, 184, 75, 0.7);
+  background-color: #D4AF37;
+  box-shadow: 0 0 8px rgba(243, 206, 116, 0.72);
 }
 
 /* Zone 3: Actions, Quota Indicator, Language Switcher, Avatar */
@@ -553,9 +553,16 @@ html[dir='rtl'] {
 
 .drawer__link--showcase {
   margin-block-start: var(--sp-2);
-  border: 1px solid rgba(245, 184, 75, 0.55);
-  background-color: rgba(245, 184, 75, 0.12);
-  color: #fcd34d;
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  background-color: rgba(212, 175, 55, 0.14);
+  color: #F3CE74;
+}
+
+.drawer__link--showcase:hover,
+.drawer__link--showcase.is-active {
+  background-color: rgba(212, 175, 55, 0.24);
+  border-color: #D4AF37;
+  color: #F3CE74;
 }
 
 .drawer__foot {
@@ -1029,7 +1036,7 @@ body.is-modal-open {
   width: 6px;
   height: 6px;
   border-radius: var(--r-pill);
-  background-color: var(--accent-ct);
+  background-color: #D4AF37;
   flex-shrink: 0;
 }
 

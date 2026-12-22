@@ -7,6 +7,7 @@ import {
   ensureLobbyData,
   formatLobbyCount,
   formatLobbyDate,
+  formatLobbyTextWithTeamColorsHtml,
   getLobbyMapThumbUrl,
   getLocalizedTeamName,
   indexById,
@@ -16,6 +17,7 @@ import {
   renderLobbyBannerHtml,
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
+  renderTeamNameHtml,
   resolveMatchWinnerId,
 } from './banner.js';
 import { subscribe } from '../core/state.js';
@@ -49,15 +51,19 @@ export function filterLobbyMatches(matches, { query = '', categoryId = '', mapId
     .sort((a, b) => String(b.date || b.id || '').localeCompare(String(a.date || a.id || '')));
 }
 
-function renderScoreboardTableHtml(rows, teamName, playerMap) {
+function renderScoreboardTableHtml(rows, teamOrName, playerMap) {
   if (!rows.length) return '';
   const sorted = rows
     .slice()
     .sort((a, b) => (Number(b.adr || 0) - Number(a.adr || 0)) || (Number(b.k ?? b.kills ?? 0) - Number(a.k ?? a.kills ?? 0)));
+  const teamHeadingHtml =
+    teamOrName && typeof teamOrName === 'object'
+      ? renderTeamNameHtml(teamOrName)
+      : formatLobbyTextWithTeamColorsHtml(teamOrName);
 
   return `
     <div class="lobby-scoreboard-wrap">
-      <div class="text-xs text-muted" style="margin-bottom:6px;font-weight:600;">${esc(teamName)}</div>
+      <div class="text-xs text-muted" style="margin-bottom:6px;font-weight:600;">${teamHeadingHtml}</div>
       <table class="lobby-table">
         <thead>
           <tr>
@@ -124,8 +130,8 @@ export function renderMatchCardHtml(match, lookups, { expanded = false } = {}) {
         ${
           stats.length
             ? `
-              ${renderScoreboardTableHtml(t1Rows, t1Name, playerMap)}
-              ${renderScoreboardTableHtml(t2Rows, t2Name, playerMap)}
+              ${renderScoreboardTableHtml(t1Rows, t1, playerMap)}
+              ${renderScoreboardTableHtml(t2Rows, t2, playerMap)}
               ${renderScoreboardTableHtml(unassigned, pickLobbyText('Players', 'بازیکنان'), playerMap)}
             `
             : `<p class="text-xs text-muted" style="margin:12px 0 0;">${esc(pickLobbyText('Detailed scoreboard rows are not attached for this match.', 'جدول امتیاز بازیکنان برای این مسابقه ثبت نشده است.'))}</p>`
@@ -144,9 +150,9 @@ export function renderMatchCardHtml(match, lookups, { expanded = false } = {}) {
         <img class="lobby-match-card__thumb" src="${esc(thumbUrl)}" alt="${esc(mapObj.name || 'Map')}" loading="lazy">
         <div class="lobby-match-card__teams">
           <div class="lobby-match-card__matchup">
-            <span class="${wId && wId === String(match.team1Id) ? 'lobby-match-card__winner' : ''}">${esc(t1Name)}</span>
+            <span class="${wId && wId === String(match.team1Id) ? 'lobby-match-card__winner' : ''}">${renderTeamNameHtml(t1)}</span>
             <span class="text-muted">${esc(pickLobbyText('vs', 'مقابل'))}</span>
-            <span class="${wId && wId === String(match.team2Id) ? 'lobby-match-card__winner' : ''}">${esc(t2Name)}</span>
+            <span class="${wId && wId === String(match.team2Id) ? 'lobby-match-card__winner' : ''}">${renderTeamNameHtml(t2)}</span>
           </div>
           <div class="lobby-match-card__meta">
             <span class="dir-ltr">${esc(mapObj.name || '—')}</span>
@@ -159,7 +165,7 @@ export function renderMatchCardHtml(match, lookups, { expanded = false } = {}) {
           <span class="lobby-match-card__score-sep">:</span>
           <span>${esc(fmtDigits(s2))}</span>
         </div>
-        <span class="lobby-match-card__tag">${esc(cat?.name || pickLobbyText('Friendly 5v5', 'دوستانه ۵v۵'))}</span>
+        <span class="lobby-match-card__tag">${formatLobbyTextWithTeamColorsHtml(cat?.name || pickLobbyText('Friendly 5v5', 'دوستانه ۵v۵'))}</span>
         <span class="lobby-match-card__chev" aria-hidden="true">▾</span>
       </button>
       ${bodyHtml}

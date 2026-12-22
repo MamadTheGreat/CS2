@@ -7,6 +7,7 @@ import {
   ensureLobbyData,
   formatLobbyCount,
   formatLobbyDate,
+  formatLobbyTextWithTeamColorsHtml,
   getLocalizedTeamName,
   indexById,
   isLobbyReadOnly,
@@ -15,6 +16,7 @@ import {
   renderLobbyBannerHtml,
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
+  renderTeamNameHtml,
   resolveMatchWinnerId,
 } from './banner.js';
 import { renderMatchCardHtml } from './matches.js';
@@ -98,8 +100,16 @@ export function buildSeriesSummaries(data) {
       }
 
       const standings = Array.from(winsByTeam.entries())
-        .map(([teamId, wins]) => ({ teamId, name: getLocalizedTeamName(teamMap.get(teamId) || teamId), wins }))
+        .map(([teamId, wins]) => {
+          const teamObj = teamMap.get(teamId) || teamId;
+          return { teamId, teamObj, name: getLocalizedTeamName(teamObj), wins };
+        })
         .sort((a, b) => b.wins - a.wins);
+
+      const leaderTeamObj =
+        standings.length && !(standings.length > 1 && standings[0].wins === standings[1].wins)
+          ? standings[0].teamObj
+          : null;
 
       const leader = standings.length
         ? standings.length > 1 && standings[0].wins === standings[1].wins
@@ -124,6 +134,7 @@ export function buildSeriesSummaries(data) {
         matches: sortedMatches,
         standings,
         leader,
+        leaderTeamObj,
         mapNames: Array.from(mapNames),
         topPlayers,
       };
@@ -171,6 +182,7 @@ export function renderLobbySeriesPageHtml({
   const gridHtml = seriesList
     .map((s) => {
       const isActive = s.id === activeSeries.id;
+      const leaderHtml = s.leaderTeamObj ? renderTeamNameHtml(s.leaderTeamObj) : esc(s.leader);
       const mapsHtml = s.mapNames
         .slice(0, 4)
         .map((mn) => `<span class="lobby-chip dir-ltr">${esc(mn)}</span>`)
@@ -184,14 +196,14 @@ export function renderLobbySeriesPageHtml({
         >
           <div class="lobby-series-card__head">
             <div>
-              <h2 class="lobby-series-card__title">${esc(s.name)}</h2>
+              <h2 class="lobby-series-card__title">${formatLobbyTextWithTeamColorsHtml(s.name)}</h2>
               <div class="lobby-series-card__date">${esc(formatLobbyDate(s.date))}</div>
             </div>
             <span class="lobby-chip">${esc(pickLobbyText(`${s.matches.length} games`, `${fmtDigits(s.matches.length)} بازی`))}</span>
           </div>
           <div class="lobby-series-card__score">
             <span class="text-muted">${esc(pickLobbyText('Series Leader', 'پیشتاز دسته/هفته'))}</span>
-            <strong class="text-accent">${esc(s.leader)}</strong>
+            <strong class="text-accent">${leaderHtml}</strong>
           </div>
           ${mapsHtml ? `<div class="lobby-series-card__chips">${mapsHtml}</div>` : ''}
         </button>`;
@@ -250,8 +262,8 @@ export function renderLobbySeriesPageHtml({
       <section class="lobby-series-detail" aria-label="${esc(activeSeries.name)}">
         <div class="lobby-section-head">
           <div>
-            <h2 class="lobby-section-title">${esc(activeSeries.name)}</h2>
-            <p class="text-xs text-muted" style="margin:4px 0 0;">${esc(formatLobbyDate(activeSeries.date))} · ${esc(activeSeries.leader)}</p>
+            <h2 class="lobby-section-title">${formatLobbyTextWithTeamColorsHtml(activeSeries.name)}</h2>
+            <p class="text-xs text-muted" style="margin:4px 0 0;">${esc(formatLobbyDate(activeSeries.date))} · ${activeSeries.leaderTeamObj ? renderTeamNameHtml(activeSeries.leaderTeamObj) : esc(activeSeries.leader)}</p>
           </div>
           <span class="lobby-badge">${esc(pickLobbyText(`${activeSeries.matches.length} Matches`, `${fmtDigits(activeSeries.matches.length)} مسابقه`))}</span>
         </div>

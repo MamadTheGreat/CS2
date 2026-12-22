@@ -14,6 +14,7 @@ import {
   renderLobbyBannerHtml,
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
+  renderTeamNameHtml,
   resolveMatchWinnerId,
   resolveTeamLogoUrl,
 } from './banner.js';
@@ -160,8 +161,8 @@ export function renderLobbyTeamsPageHtml({
               <tr>
                 <th>${esc(pickLobbyText('Map', 'مپ'))}</th>
                 <th>${esc(pickLobbyText('Date', 'تاریخ'))}</th>
-                <th class="num">${esc(getLocalizedTeamName(h2h.teamA))}</th>
-                <th class="num">${esc(getLocalizedTeamName(h2h.teamB))}</th>
+                <th class="num">${renderTeamNameHtml(h2h.teamA)}</th>
+                <th class="num">${renderTeamNameHtml(h2h.teamB)}</th>
               </tr>
             </thead>
             <tbody>
