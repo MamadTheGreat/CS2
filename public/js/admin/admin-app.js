@@ -392,7 +392,7 @@ function renderPlayersTab(data) {
         </form>
       </section>
       <section class="admin-card">
-        <h2 class="admin-card-title">${esc(tr('Lobby Players', 'بازیکنان لابی'))} (${data.players.length})</h2>
+        <h2 class="admin-card-title">${esc(tr('Club Players', 'بازیکنان کلاب'))} (${data.players.length})</h2>
         ${data.players.length
           ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('Name', 'نام'))}</th><th>${esc(tr('Team', 'تیم'))}</th><th>${esc(tr('Account', 'حساب'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
           : `<div class="admin-empty">${esc(tr('No players registered yet.', 'هنوز بازیکنی ثبت نشده است.'))}</div>`}
@@ -631,7 +631,7 @@ function renderLinksTab(data, lobbyLinks = state.lobbyLinks) {
         </div>
 
         <div class="admin-field">
-          <label for="link-player-select">${esc(tr('Lobby Player', 'بازیکن لابی'))}</label>
+          <label for="link-player-select">${esc(tr('Club Player', 'بازیکن کلاب'))}</label>
           <select id="link-player-select" class="admin-select">${playerSelectOptions}</select>
         </div>
 
@@ -706,7 +706,7 @@ function renderLinksTab(data, lobbyLinks = state.lobbyLinks) {
 
       <section class="admin-card">
         <div class="admin-card-head">
-          <h2 class="admin-card-title">${esc(tr('Lobby Membership Links', 'وضعیت اتصال اعضای لابی'))} (${withGoogleCount}/${players.length})</h2>
+          <h2 class="admin-card-title">${esc(tr('Club Membership Links', 'وضعیت اتصال اعضای کلاب'))} (${withGoogleCount}/${players.length})</h2>
         </div>
         <div class="admin-table-wrap">
           <table class="admin-table">

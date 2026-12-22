@@ -197,8 +197,23 @@
 }
 
 .showcase-link--member {
-  background-color: var(--accent-ct-soft);
-  color: var(--ink-primary);
+  border-color: rgba(245, 184, 75, 0.62);
+  background-color: rgba(245, 184, 75, 0.14);
+  color: #fcd34d;
+  box-shadow: 0 0 12px rgba(245, 184, 75, 0.14);
+}
+
+.showcase-link--member:hover,
+.showcase-link--member.is-active,
+.showcase-link--member[aria-current='page'] {
+  background-color: rgba(245, 184, 75, 0.24);
+  border-color: #f5b84b;
+  color: #fef08a;
+}
+
+.showcase-link--member .showcase-dot {
+  background-color: #f5b84b;
+  box-shadow: 0 0 8px rgba(245, 184, 75, 0.7);
 }
 
 /* Zone 3: Actions, Quota Indicator, Language Switcher, Avatar */
@@ -317,6 +332,12 @@
   border-color: var(--border-muted);
 }
 
+.avatar-btn--club,
+.avatar-btn--club:hover {
+  border: 2px solid #f5b84b;
+  box-shadow: 0 0 0 2px rgba(245, 184, 75, 0.26), 0 0 14px rgba(245, 184, 75, 0.36);
+}
+
 .avatar-btn img {
   width: 32px;
   height: 32px;
@@ -360,10 +381,27 @@
 }
 
 .dropdown-name {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
   color: var(--ink-primary);
+}
+
+.verified-club-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.verified-club-badge svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .dropdown-sub {
@@ -515,8 +553,9 @@ html[dir='rtl'] {
 
 .drawer__link--showcase {
   margin-block-start: var(--sp-2);
-  border: 1px solid var(--accent-ct-border);
-  color: var(--accent-ct);
+  border: 1px solid rgba(245, 184, 75, 0.55);
+  background-color: rgba(245, 184, 75, 0.12);
+  color: #fcd34d;
 }
 
 .drawer__foot {

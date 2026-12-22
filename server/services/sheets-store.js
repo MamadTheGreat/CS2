@@ -2252,7 +2252,7 @@ export async function savePlayerToSheet(token, item) {
 
   let targetPlayerId = item.id ? clean(item.id, 80) : '';
   if (isSyntheticPublicUserId(targetPlayerId)) {
-    throw createError('شناسهٔ کاربر عمومی نمی‌تواند به فهرست بازیکنان لابی اضافه شود.', 400);
+    throw createError('شناسهٔ کاربر عمومی نمی‌تواند به فهرست بازیکنان کلاب اضافه شود.', 400);
   }
   let foundRowIndex = -1;
   if (targetPlayerId) {
@@ -3217,7 +3217,7 @@ export function savePlayerInMemory(item) {
   if (!name) throw createError('نام بازیکن را وارد کنید.', 400);
 
   if (isSyntheticPublicUserId(item?.id)) {
-    throw createError('شناسهٔ کاربر عمومی نمی‌تواند به فهرست بازیکنان لابی اضافه شود.', 400);
+    throw createError('شناسهٔ کاربر عمومی نمی‌تواند به فهرست بازیکنان کلاب اضافه شود.', 400);
   }
   const existing = item.id ? memoryStore.players.find((p) => String(p.id) === String(item.id)) : null;
   const targetPlayerId = existing ? String(existing.id) : uid();

@@ -151,7 +151,7 @@ export function renderMatchCardHtml(match, lookups, { expanded = false } = {}) {
             <span>${esc(formatLobbyDate(match.date))}</span>
           </div>
         </div>
-        <div class="lobby-match-card__score dir-ltr">
+        <div class="lobby-match-card__score">
           <span>${esc(fmtDigits(s1))}</span>
           <span class="lobby-match-card__score-sep">:</span>
           <span>${esc(fmtDigits(s2))}</span>

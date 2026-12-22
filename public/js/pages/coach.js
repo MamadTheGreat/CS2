@@ -343,7 +343,7 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
       ? `
         <div class="coach-seg" role="group" aria-label="${esc(isFa ? 'منبع داده مربی' : 'Coach data source')}">
           <button type="button" class="coach-seg__btn${dataSource === 'personal' ? ' is-active' : ''}" data-coach-source="personal">${esc(isFa ? 'شخصی' : 'Personal')}</button>
-          <button type="button" class="coach-seg__btn${dataSource === 'group' ? ' is-active' : ''}" data-coach-source="group">${esc(isFa ? 'لابی ۵v۵' : '5v5 Lobby')}</button>
+          <button type="button" class="coach-seg__btn${dataSource === 'group' ? ' is-active' : ''}" data-coach-source="group">${esc(isFa ? 'کلاب ۵v۵' : '5v5 Club')}</button>
           <button type="button" class="coach-seg__btn${dataSource === 'both' ? ' is-active' : ''}" data-coach-source="both">${esc(isFa ? 'مقایسه دوگانه' : 'Compare Both')}</button>
         </div>`
       : '';

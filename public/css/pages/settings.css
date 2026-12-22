@@ -219,7 +219,15 @@
   flex-shrink: 0;
 }
 
+.settings-avatar--club {
+  border: 2px solid #f5b84b;
+  box-shadow: 0 0 0 3px rgba(245, 184, 75, 0.22), 0 0 14px rgba(245, 184, 75, 0.3);
+}
+
 .settings-identity__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 1.05rem;
   font-weight: 650;
   color: var(--text-primary);

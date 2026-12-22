@@ -3759,7 +3759,7 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
     byok: null,
   }, 'fa');
 
-  const noLeakPattern = /(فرتنگ|بهاره|لابی ۵v۵|5v5\s*lobby)/i;
+  const noLeakPattern = /(فرتنگ|بهاره|لابی\s*۵v۵|کلاب\s*۵v۵|5v5\s*lobby|5v5\s*club)/i;
   const effectiveForStranger = uiBenchSandbox.resolveEffectiveDataSource('group', { publicUser: true, lobbyMember: false });
 
   assert(
@@ -3996,7 +3996,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   const dwFaStrings = dwRequiredKeys.map((k) => i18n331.t(k));
   i18n331.setLocale('en');
   const dwEnStrings = dwRequiredKeys.map((k) => i18n331.t(k));
-  const wizNoLeak = /(فرتنگ|بهاره|لابی ۵v۵|5v5\s*lobby)/i;
+  const wizNoLeak = /(فرتنگ|بهاره|لابی\s*۵v۵|کلاب\s*۵v۵|5v5\s*lobby|5v5\s*club)/i;
 
   assert(
     i18n331.getMissingKeys('en', 'fa').length === 0 &&
@@ -4329,7 +4329,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   ctxOnlyPick.personalSteamWorkspace.rankBenchmark.summary.biggestGapToNextTier = null;
   const openerSoloPickFa = srvSandbox332.buildProactiveChatOpener(ctxOnlyPick, 'fa');
 
-  const lobbyLeakRe332 = /(Fartang|Bahare|فرتنگ|بهاره|لابی ۵v۵|group-demo-leak)/i;
+  const lobbyLeakRe332 = /(Fartang|Bahare|فرتنگ|بهاره|لابی\s*۵v۵|کلاب\s*۵v۵|5v5\s*club|group-demo-leak)/i;
   const forbiddenKeys332 = ['siteStatsTotals', 'teamsOverview', 'lobbyState', 'currentPlayerGroup', 'playersCareer', 'medals', 'dualSourceComparison'];
 
   const ctxEnJson = JSON.stringify(ctxEn);
@@ -4526,7 +4526,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     primaryDoc: null,
     locale: 'en',
   });
-  const lobbyLeakRe333 = /(فرتنگ|بهاره|لابی\s*۵v۵|Fartang|Bahare|5v5\s+lobby)/i;
+  const lobbyLeakRe333 = /(فرتنگ|بهاره|لابی\s*۵v۵|کلاب\s*۵v۵|Fartang|Bahare|5v5\s+lobby|5v5\s+club)/i;
 
   assert(
     recapEn.hasDemo === true &&
@@ -5654,7 +5654,7 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     'Single + multi-match typed utility & failed X markers verified'
   );
 
-  // 30C: 5v5 Club fixes — winnerId fallback, Overall Score sort, Gold-only badges (0 PNGs), Medal order & Match/Week filters, Teams H2H, RTL tables & Series FA label
+  // 30C: 5v5 Club polish — RTL match score order, Series Overall Score, Gold medal & team-logo avatars, deduplicated Medals & modal, Teams logos/map BGs, VIP Gold/Verified styling, and کلاب rename
   const prevWin430 = globalThis.window;
   let curLocale430 = 'fa';
   globalThis.window = {
@@ -5678,8 +5678,8 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
 
     const lobbyFx430 = {
       teams: [
-        { id: 'tA', name: 'Team Alpha' },
-        { id: 'tB', name: 'Team Bravo' },
+        { id: 'team-fartang', name: 'فرتنگ' },
+        { id: 'team-bahare', name: 'بهاره' },
       ],
       maps: [
         { id: 'de_mirage', name: 'Mirage', active: true },
@@ -5690,8 +5690,8 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
         { id: 'w2', name: 'Week 2', date: '2026-12-18' },
       ],
       players: [
-        { id: 'p1', name: 'AcePlayer', role: 'Rifler' },
-        { id: 'p2', name: 'SolidPlayer', role: 'Support' },
+        { id: 'p1', name: 'AcePlayer', role: 'Rifler', teamId: 'team-fartang', image: 'https://example.com/ace.jpg' },
+        { id: 'p2', name: 'SolidPlayer', role: 'Support', teamId: 'team-bahare' },
       ],
       matches: [
         {
@@ -5699,14 +5699,14 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
           date: '2026-12-10',
           mapId: 'de_mirage',
           categoryId: 'w1',
-          team1Id: 'tA',
-          team2Id: 'tB',
+          team1Id: 'team-fartang',
+          team2Id: 'team-bahare',
           score1: 13,
           score2: 8,
-          winnerId: 'tA', // Legacy winnerId without winnerTeamId
+          winnerId: 'team-fartang', // Legacy winnerId without winnerTeamId
           stats: [
-            { playerId: 'p1', teamId: 'tA', k: 26, d: 14, a: 6, adr: 112, hs: 58, mvps: 5 },
-            { playerId: 'p2', teamId: 'tB', k: 15, d: 18, a: 3, adr: 72, hs: 40, mvps: 1 },
+            { playerId: 'p1', teamId: 'team-fartang', k: 26, d: 14, a: 6, adr: 112, hs: 58, mvps: 5 },
+            { playerId: 'p2', teamId: 'team-bahare', k: 15, d: 18, a: 3, adr: 72, hs: 40, mvps: 1 },
           ],
         },
         {
@@ -5714,14 +5714,14 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
           date: '2026-12-18',
           mapId: 'de_inferno',
           categoryId: 'w2',
-          team1Id: 'tA',
-          team2Id: 'tB',
+          team1Id: 'team-fartang',
+          team2Id: 'team-bahare',
           score1: 9,
           score2: 13,
-          // Neither winnerTeamId nor winnerId — should still resolve tB from score2 > score1
+          // Neither winnerTeamId nor winnerId — should still resolve team-bahare from score2 > score1
           stats: [
-            { playerId: 'p1', teamId: 'tA', k: 22, d: 16, a: 4, adr: 95, hs: 52, mvps: 3 },
-            { playerId: 'p2', teamId: 'tB', k: 18, d: 15, a: 5, adr: 84, hs: 45, mvps: 4 },
+            { playerId: 'p1', teamId: 'team-fartang', k: 22, d: 16, a: 4, adr: 95, hs: 52, mvps: 3 },
+            { playerId: 'p2', teamId: 'team-bahare', k: 18, d: 15, a: 5, adr: 84, hs: 45, mvps: 4 },
           ],
         },
       ],
@@ -5740,15 +5740,21 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     const mergedMedals430 = medalsMod430.buildMergedMedalsList(lobbyFx430);
     const tierRanks430 = mergedMedals430.map((m) => medalsMod430.getMedalTierInfo(m.medalKey, m.scope).tierRank);
     const medalsTierOrderOk = tierRanks430.every((r, i) => i === 0 || r >= tierRanks430[i - 1]);
+    const uniqueCards430 = medalsMod430.buildUniqueMedalCards(lobbyFx430);
+    const medalsHtmlDefault = medalsMod430.renderLobbyMedalsPageHtml({ data: lobbyFx430 });
     const medalsHtmlW1 = medalsMod430.renderLobbyMedalsPageHtml({ data: lobbyFx430, weeklyFilter: 'w1' });
     const medalsHtmlM2 = medalsMod430.renderLobbyMedalsPageHtml({ data: lobbyFx430, matchFilter: 'm2' });
+    const goldModalHtml430 = medalsMod430.renderMedalDetailBodyHtml('hall_of_fame_mvp', lobbyFx430);
+    const bronzeModalHtml430 = medalsMod430.renderMedalDetailBodyHtml('match_mvp', lobbyFx430);
 
     const h2h430 = teamsMod430.computeTeamsHeadToHead(lobbyFx430);
     const teamsHtml430 = teamsMod430.renderLobbyTeamsPageHtml({ data: lobbyFx430 });
 
     const seriesFaItem430 = bannerMod430.LOBBY_SUBNAV_ITEMS.find((it) => it.key === 'series');
-    const filteredWinnerMatches430 = matchesMod430.filterLobbyMatches(lobbyFx430.matches, { winnerId: 'tB' });
+    const filteredWinnerMatches430 = matchesMod430.filterLobbyMatches(lobbyFx430.matches, { winnerId: 'team-bahare' });
+    const matchesHtml430 = matchesMod430.renderLobbyMatchesPageHtml({ data: lobbyFx430 });
     const builtSeries430 = seriesMod430.buildSeriesSummaries(lobbyFx430);
+    const seriesHtml430 = seriesMod430.renderLobbySeriesPageHtml({ data: lobbyFx430 });
 
     const playersSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/players.js'), 'utf8');
     const bannerSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/banner.js'), 'utf8');
@@ -5756,13 +5762,64 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     const matchesLobbySrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/matches.js'), 'utf8');
     const seriesSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/series.js'), 'utf8');
     const lobbyCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/lobby.css'), 'utf8');
+    const headerSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/header.js'), 'utf8');
+    const settingsSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings.js'), 'utf8');
+    const shellCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
+    const settingsCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/settings.css'), 'utf8');
     const swSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
     const noTdDirLtr = [playersSrc430, teamsSrc430, matchesLobbySrc430, seriesSrc430].every(
       (s) => !/<td[^>]*\bdir-ltr\b/i.test(s)
     );
-    const noPngMedals = !/\.png/i.test(playersSrc430) && !/\.png/i.test(bannerSrc430) && !/medal-card__img/i.test(playersSrc430);
+    const noMatchScoreDirLtr = !/lobby-match-card__score[^"']*dir-ltr/i.test(matchesLobbySrc430) &&
+      !matchesHtml430.includes('lobby-match-card__score dir-ltr');
+    const goldPngBadgesOk = playersHtml430.includes('lobby-gold-badge__img') &&
+      playersHtml430.includes('hall%20of%20fame%20MVP.png') &&
+      !playersHtml430.includes('fartang%20weekly%20MVP.png') &&
+      !playersHtml430.includes('match%20MVP.png');
+    const avatarsOk = playersHtml430.includes('lobby-table__avatar') &&
+      playersHtml430.includes('https://example.com/ace.jpg') &&
+      playersHtml430.includes('Bahare_logo_62e57989.png');
     const seriesFaNormalized = seriesFaItem430?.fa === 'دسته‌ها/هفته‌ها' &&
-      ![bannerSrc430, matchesLobbySrc430, seriesSrc430].some((s) => /سریز/.test(s));
+      ![bannerSrc430, matchesLobbySrc430, seriesSrc430].some((s) => /سریز/.test(s)) &&
+      seriesHtml430.includes('امتیاز کلی') &&
+      seriesHtml430.includes('lobby-score-pill');
+    const bannerNoLobbyMemberBadge = !bannerSrc430.includes('عضو لابی') && !bannerSrc430.includes('Lobby Member');
+
+    const defaultCardCount430 = (medalsHtmlDefault.match(/class="medal-card\b/g) || []).length;
+    const goldCardsHoldersOk = uniqueCards430.length === 11 &&
+      defaultCardCount430 === 11 &&
+      medalsHtmlDefault.includes('medal-card__holder') &&
+      medalsHtmlDefault.includes('AcePlayer') &&
+      goldModalHtml430.includes('دارنده فعلی') &&
+      bronzeModalHtml430.includes('Inferno') &&
+      bronzeModalHtml430.includes('دسته / هفته');
+
+    const teamsBgLogosOk = teamsHtml430.includes('h2h-team__bg-logo') &&
+      teamsHtml430.includes('Fartang_logo_899dda60.png') &&
+      teamsHtml430.includes('Bahare_logo_62e57989.png') &&
+      teamsHtml430.includes('h2h-map-card__bg');
+
+    const vipClubStylingOk = headerSrc430.includes('avatar-btn--club') &&
+      headerSrc430.includes('verified-club-badge') &&
+      settingsSrc430.includes('settings-avatar--club') &&
+      settingsSrc430.includes('verified-club-badge') &&
+      shellCssSrc430.includes('.avatar-btn--club') &&
+      shellCssSrc430.includes('.showcase-link--member') &&
+      shellCssSrc430.includes('#f5b84b') &&
+      settingsCssSrc430.includes('.settings-avatar--club');
+
+    const walkFilesForLabi = (dir) => {
+      const out = [];
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) out.push(...walkFilesForLabi(full));
+        else if (/\.(js|mjs|html|css)$/i.test(ent.name)) out.push(full);
+      }
+      return out;
+    };
+    const zeroLabiCopyOk = [...walkFilesForLabi(path.join(ROOT_DIR, 'public')), ...walkFilesForLabi(path.join(ROOT_DIR, 'server'))]
+      .every((fp) => !/لابی/.test(fs.readFileSync(fp, 'utf8')));
 
     const awardsSectionW1 = medalsHtmlW1.split('فهرست مدال‌های لیگ')[0] || medalsHtmlW1;
     const awardsSectionM2 = medalsHtmlM2.split('فهرست مدال‌های لیگ')[0] || medalsHtmlM2;
@@ -5772,12 +5829,14 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
       p2Agg430?.wins === 1 && p2Agg430?.winRate === 50 &&
       p1Agg430?.overallScore > p2Agg430?.overallScore &&
       playersHtml430.includes('امتیاز کلی') &&
-      playersHtml430.includes('lobby-gold-badge') &&
       !playersHtml430.includes('medal-card--silver') &&
       playersHtml430.indexOf('AcePlayer') < playersHtml430.indexOf('SolidPlayer') &&
-      noPngMedals &&
+      goldPngBadgesOk &&
+      avatarsOk &&
+      noMatchScoreDirLtr &&
       medalsTierOrderOk &&
       medalsMod430.getMedalTierInfo(mergedMedals430[0]?.medalKey, mergedMedals430[0]?.scope).tier === 'gold' &&
+      goldCardsHoldersOk &&
       medalsHtmlW1.includes('data-medal-week-filter') &&
       medalsHtmlW1.includes('data-medal-match-filter') &&
       awardsSectionW1.includes('MVP هفتگی فرتنگ') &&
@@ -5788,15 +5847,19 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
       h2h430.byMap.length === 2 &&
       h2h430.byMap.every((r) => (r.winsA + r.winsB) === 1) &&
       !teamsHtml430.includes('h2h-score dir-ltr') &&
+      teamsBgLogosOk &&
       filteredWinnerMatches430.length === 1 && filteredWinnerMatches430[0]?.id === 'm2' &&
-      builtSeries430.every((s) => s.standings.length >= 1) &&
+      builtSeries430.every((s) => s.standings.length >= 1 && s.topPlayers[0]?.overallScore > 0) &&
       noTdDirLtr &&
       lobbyCssSrc430.includes('[dir="rtl"] .lobby-table th.num') &&
       seriesFaNormalized &&
+      bannerNoLobbyMemberBadge &&
+      vipClubStylingOk &&
+      zeroLabiCopyOk &&
       /cs2-lobby-pwa-v\d+/.test(swSrc430),
-      '5v5 Club resolves winnerId/scores, sorts by Overall Score, shows Gold-only SVG badges, orders Gold->Silver->Bronze with Match/Week filters, aligns RTL tables & renames Series to دسته‌ها/هفته‌ها',
-      `p1WR=${p1Agg430?.winRate}%, h2h=${h2h430.winsA}:${h2h430.winsB}, tiers=${tierRanks430.join(',')}, noPng=${noPngMedals}, rtlOk=${noTdDirLtr}`,
-      '5v5 Club leaderboard, medals, teams H2H, RTL tables & Series rename verified'
+      '5v5 Club updates verified: RTL match scores, weekly Overall Score, Gold PNG badges + player/team avatars, deduplicated interactive medals & modals, team logo/map BGs, VIP Gold/Verified styling & کلاب rename',
+      `p1WR=${p1Agg430?.winRate}%, uniqueMedals=${defaultCardCount430}, goldPng=${goldPngBadgesOk}, avatars=${avatarsOk}, vip=${vipClubStylingOk}, zeroLabi=${zeroLabiCopyOk}`,
+      '5v5 Club polish, interactive medals, VIP styling & کلاب rename verified'
     );
   } finally {
     if (prevWin430 === undefined) delete globalThis.window;

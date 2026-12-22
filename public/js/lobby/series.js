@@ -3,6 +3,7 @@
  * map chips, participating matches, and top series performers strictly from real data.
  */
 import {
+  computeLobbyMatchScore,
   ensureLobbyData,
   formatLobbyCount,
   formatLobbyDate,
@@ -79,6 +80,7 @@ export function buildSeriesSummaries(data) {
               d: 0,
               adrSum: 0,
               adrCount: 0,
+              scoreSum: 0,
               games: 0,
             };
             prev.k += Number(st.k ?? st.kills ?? 0) || 0;
@@ -87,6 +89,7 @@ export function buildSeriesSummaries(data) {
               prev.adrSum += Number(st.adr) || 0;
               prev.adrCount += 1;
             }
+            prev.scoreSum += computeLobbyMatchScore(st);
             prev.games += 1;
             playerTotals.set(pid, prev);
           }
@@ -108,8 +111,9 @@ export function buildSeriesSummaries(data) {
           ...p,
           kd: p.d > 0 ? p.k / p.d : p.k,
           avgAdr: p.adrCount > 0 ? p.adrSum / p.adrCount : null,
+          overallScore: p.games > 0 ? Math.round((p.scoreSum / p.games) * 10) / 10 : 0,
         }))
-        .sort((a, b) => (b.avgAdr ?? -1) - (a.avgAdr ?? -1) || b.kd - a.kd)
+        .sort((a, b) => b.overallScore - a.overallScore || (b.avgAdr ?? -1) - (a.avgAdr ?? -1) || b.kd - a.kd)
         .slice(0, 5);
 
       return {
@@ -200,6 +204,7 @@ export function renderLobbySeriesPageHtml({
           <thead>
             <tr>
               <th>${esc(pickLobbyText('Top Performer', 'برترین بازیکن'))}</th>
+              <th class="num">${esc(pickLobbyText('Overall Score', 'امتیاز کلی'))}</th>
               <th class="num">${esc(pickLobbyText('Games', 'بازی'))}</th>
               <th class="num">K / D</th>
               <th class="num">K/D</th>
@@ -212,6 +217,7 @@ export function renderLobbySeriesPageHtml({
                 (p) => `
                   <tr>
                     <td><a href="/lobby/players/${encodeURIComponent(p.id)}" data-nav-link class="lobby-table__player-link">${esc(p.name)}</a></td>
+                    <td class="num"><span class="lobby-score-pill dir-ltr">${esc(fmtDigits(p.overallScore.toFixed(1)))}</span></td>
                     <td class="num"><span class="dir-ltr">${esc(formatLobbyCount(p.games))}</span></td>
                     <td class="num"><span class="dir-ltr">${esc(fmtDigits(`${p.k} / ${p.d}`))}</span></td>
                     <td class="num"><span class="dir-ltr">${esc(fmtDigits(p.kd.toFixed(2)))}</span></td>

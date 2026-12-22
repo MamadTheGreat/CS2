@@ -60,6 +60,35 @@ export function getMapSlug(mapOrName) {
   return 'mirage';
 }
 
+export const TEAM_LOGO_PATHS = {
+  bahare: '/assets/aistudio/Bahare_logo_62e57989.png',
+  fartang: '/assets/aistudio/Fartang_logo_899dda60.png',
+};
+
+export const GOLD_MEDAL_IMAGES = {
+  hall_of_fame_mvp: '/assets/aistudio/hall of fame MVP.png',
+  headshot_ace_gold: '/assets/aistudio/headshot ace overall (gold).png',
+  kd_legend: '/assets/aistudio/k-d legend.png',
+  support_legend: '/assets/aistudio/support legend.png',
+};
+
+export function resolveTeamLogoUrl(teamOrId) {
+  if (!teamOrId) return '';
+  if (typeof teamOrId === 'object') {
+    const custom = String(teamOrId.image || '').trim();
+    if (custom && (/^\/assets\//i.test(custom) || /^https?:\/\//i.test(custom) || /^data:image\//i.test(custom))) {
+      return custom;
+    }
+  }
+  const haystack =
+    typeof teamOrId === 'object'
+      ? `${teamOrId.id || ''} ${teamOrId.tag || ''} ${teamOrId.name || ''}`.toLowerCase()
+      : String(teamOrId || '').toLowerCase();
+  if (haystack.includes('bahare') || haystack.includes('بهاره')) return TEAM_LOGO_PATHS.bahare;
+  if (haystack.includes('fartang') || haystack.includes('فرتنگ')) return TEAM_LOGO_PATHS.fartang;
+  return '';
+}
+
 export function getLobbyMapThumbUrl(mapObj) {
   const custom = typeof mapObj === 'object' ? String(mapObj?.image || '').trim() : '';
   if (custom && (/^\/assets\//i.test(custom) || /^https?:\/\//i.test(custom))) return custom;
@@ -150,12 +179,11 @@ export function computeStatKd(stat) {
 
 export function renderLobbyBannerHtml({ activeSubKey = 'overview', readOnly = isLobbyReadOnly() } = {}) {
   const isAdmin = isAdminSession();
-  const isMember = isLobbyMemberSession();
   const badgeHtml = isAdmin
     ? `<span class="lobby-badge lobby-badge--member">${esc(pickLobbyText('Admin Access', 'دسترسی ادمین'))}</span>`
-    : !readOnly && isMember
-      ? `<span class="lobby-badge lobby-badge--member">${esc(pickLobbyText('Lobby Member', 'عضو لابی'))}</span>`
-      : `<span class="lobby-badge lobby-badge--readonly">${esc(pickLobbyText('Read-Only Showcase', 'ویترین فقط‌خواندنی'))}</span>`;
+    : readOnly
+      ? `<span class="lobby-badge lobby-badge--readonly">${esc(pickLobbyText('Read-Only Showcase', 'ویترین فقط‌خواندنی'))}</span>`
+      : '';
 
   const subnavHtml = LOBBY_SUBNAV_ITEMS.map((item) => {
     const active = item.key === activeSubKey;
@@ -187,8 +215,8 @@ export function renderLobbyBannerHtml({ activeSubKey = 'overview', readOnly = is
                   'نمای عمومی و فقط‌خواندنی تاریخچه مسابقات، دسته‌ها/هفته‌ها، درفت مپ و جدول بازیکنان. دموهای شخصی و گوگل درایو شما کاملاً خصوصی و جدا هستند.'
                 )
               : pickLobbyText(
-                  'Interactive community 5v5 league hub. Personal Google Drive matches remain separate from shared lobby records.',
-                  'مرکز تعاملی لیگ ۵v۵ دوستانه. مسابقات گوگل درایو شخصی شما از رکوردهای لابی جدا باقی می‌مانند.'
+                  'Interactive community 5v5 league hub. Personal Google Drive matches remain separate from shared club records.',
+                  'مرکز تعاملی لیگ ۵v۵ دوستانه. مسابقات گوگل درایو شخصی شما از رکوردهای کلاب جدا باقی می‌مانند.'
                 )
           )}</p>
         </div>
@@ -260,10 +288,9 @@ export const GOLD_MEDAL_LABELS = {
   support_legend: { en: 'Support Legend', fa: 'افسانهٔ ساپورت' },
 };
 
-export function computeDynamicGoldMedals(data) {
-  const safe = normalizeLobbyData(data);
+function initGoldStatsMap(players) {
   const byId = new Map();
-  for (const p of safe.players) {
+  for (const p of Array.isArray(players) ? players : []) {
     const id = String(p?.id || '');
     if (!id) continue;
     byId.set(id, {
@@ -282,36 +309,36 @@ export function computeDynamicGoldMedals(data) {
       scoreSum: 0,
     });
   }
+  return byId;
+}
 
-  let latestDate = '';
-  for (const m of safe.matches) {
-    const dStr = String(m?.date || '');
-    if (dStr && dStr > latestDate) latestDate = dStr;
-    const wId = resolveMatchWinnerId(m);
-    const stats = Array.isArray(m?.stats) ? m.stats : [];
-    for (const s of stats) {
-      const pid = String(s?.playerId || '');
-      if (!pid || !byId.has(pid)) continue;
-      const r = byId.get(pid);
-      r.games += 1;
-      if (wId && String(s.teamId || '') === wId) r.wins += 1;
-      r.k += Number(s.k ?? s.kills ?? 0) || 0;
-      r.d += Number(s.d ?? s.deaths ?? 0) || 0;
-      r.a += Number(s.a ?? s.assists ?? 0) || 0;
-      r.ef += Number(s.ef ?? 0) || 0;
-      r.ud += Number(s.ud ?? 0) || 0;
-      if (s.hs !== undefined && s.hs !== null && s.hs !== '') {
-        r.hsSum += Number(s.hs) || 0;
-        r.hsCount += 1;
-      }
-      if (s.adr !== undefined && s.adr !== null && s.adr !== '') {
-        r.adrSum += Number(s.adr) || 0;
-        r.adrCount += 1;
-      }
-      r.scoreSum += computeLobbyMatchScore(s);
+function accumulateGoldStatsMatch(byId, match) {
+  const wId = resolveMatchWinnerId(match);
+  const stats = Array.isArray(match?.stats) ? match.stats : [];
+  for (const s of stats) {
+    const pid = String(s?.playerId || '');
+    if (!pid || !byId.has(pid)) continue;
+    const r = byId.get(pid);
+    r.games += 1;
+    if (wId && String(s.teamId || '') === wId) r.wins += 1;
+    r.k += Number(s.k ?? s.kills ?? 0) || 0;
+    r.d += Number(s.d ?? s.deaths ?? 0) || 0;
+    r.a += Number(s.a ?? s.assists ?? 0) || 0;
+    r.ef += Number(s.ef ?? 0) || 0;
+    r.ud += Number(s.ud ?? 0) || 0;
+    if (s.hs !== undefined && s.hs !== null && s.hs !== '') {
+      r.hsSum += Number(s.hs) || 0;
+      r.hsCount += 1;
     }
+    if (s.adr !== undefined && s.adr !== null && s.adr !== '') {
+      r.adrSum += Number(s.adr) || 0;
+      r.adrCount += 1;
+    }
+    r.scoreSum += computeLobbyMatchScore(s);
   }
+}
 
+function evaluateGoldWinnersFromStatsMap(byId, latestDate = '') {
   const active = Array.from(byId.values())
     .filter((r) => r.games > 0)
     .map((r) => ({
@@ -399,3 +426,68 @@ export function computeDynamicGoldMedals(data) {
 
   return out;
 }
+
+export function computeDynamicGoldMedals(data) {
+  const safe = normalizeLobbyData(data);
+  const byId = initGoldStatsMap(safe.players);
+  let latestDate = '';
+  for (const m of safe.matches) {
+    const dStr = String(m?.date || '');
+    if (dStr && dStr > latestDate) latestDate = dStr;
+    accumulateGoldStatsMatch(byId, m);
+  }
+  return evaluateGoldWinnersFromStatsMap(byId, latestDate);
+}
+
+export function computeDynamicGoldMedalsHistory(data) {
+  const safe = normalizeLobbyData(data);
+  const mapMap = indexById(safe.maps);
+  const byId = initGoldStatsMap(safe.players);
+  const history = {
+    hall_of_fame_mvp: [],
+    headshot_ace_gold: [],
+    kd_legend: [],
+    support_legend: [],
+  };
+
+  const chronological = safe.matches
+    .slice()
+    .sort((a, b) => String(a?.date || a?.createdAt || a?.id || '').localeCompare(String(b?.date || b?.createdAt || b?.id || '')));
+
+  for (let i = 0; i < chronological.length; i += 1) {
+    const m = chronological[i];
+    const mDate = String(m?.date || m?.createdAt || '');
+    const mapName = String(mapMap.get(String(m?.mapId))?.name || m?.mapName || m?.mapId || '');
+    accumulateGoldStatsMatch(byId, m);
+    const holders = evaluateGoldWinnersFromStatsMap(byId, mDate);
+    for (const h of holders) {
+      const list = history[h.medalKey];
+      if (!list) continue;
+      const prev = list.length ? list[list.length - 1] : null;
+      if (!prev || prev.playerId !== h.playerId) {
+        list.push({
+          medalKey: h.medalKey,
+          playerId: h.playerId,
+          acquiredAt: mDate,
+          retainedUntil: mDate,
+          matchId: String(m?.id || ''),
+          matchLabel: mapName,
+          valueLabel: h.valueLabel,
+          latestValueLabel: h.valueLabel,
+          isCurrent: false,
+        });
+      } else {
+        prev.retainedUntil = mDate || prev.retainedUntil;
+        prev.latestValueLabel = h.valueLabel;
+      }
+    }
+  }
+
+  for (const key of Object.keys(history)) {
+    const arr = history[key];
+    if (arr.length) arr[arr.length - 1].isCurrent = true;
+  }
+
+  return history;
+}
+

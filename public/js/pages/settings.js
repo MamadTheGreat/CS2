@@ -204,12 +204,22 @@ function renderProfileTabHtml(ctx) {
   const safeAvatar = /^https?:\/\//i.test(avatarUrl) || /^data:image\//i.test(avatarUrl) ? avatarUrl : '';
 
   const roleBadge = isMember
-    ? `<span class="status-label status-label--ok">${esc(pickLabel('Club Member', 'عضو کلاب'))}</span>`
+    ? `<span class="status-label status-label--ok">${esc(pickLabel('Official 5v5 Club Member', 'عضو رسمی کلاب ۵v۵'))}</span>`
     : `<span class="status-label">${esc(pickLabel('Personal Account', 'حساب شخصی'))}</span>`;
 
+  const verifiedClubBadgeHtml = isMember
+    ? `<span class="verified-club-badge" title="${esc(pickLabel('Official 5v5 Club Member', 'عضو رسمی کلاب ۵v۵'))}" aria-label="${esc(pickLabel('Official 5v5 Club Member', 'عضو رسمی کلاب ۵v۵'))}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#1d9bf0" d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z"/>
+          <path fill="#ffffff" d="M10.5 16.2l-3.7-3.7 1.4-1.4 2.3 2.3 5.3-5.3 1.4 1.4-6.7 6.7z"/>
+        </svg>
+      </span>`
+    : '';
+
+  const avatarCls = `settings-avatar${isMember ? ' settings-avatar--club' : ''}`;
   const avatarHtml = safeAvatar
-    ? `<img class="settings-avatar" src="${esc(safeAvatar)}" alt="${esc(displayName)}" referrerpolicy="no-referrer">`
-    : `<div class="settings-avatar" aria-hidden="true">${esc(getInitials(displayName, email))}</div>`;
+    ? `<img class="${avatarCls}" src="${esc(safeAvatar)}" alt="${esc(displayName)}" referrerpolicy="no-referrer">`
+    : `<div class="${avatarCls}" aria-hidden="true">${esc(getInitials(displayName, email))}</div>`;
 
   const tierGridHtml = `<div id="st-tier-section">${renderTierSectionInnerHtml(profileDraft)}</div>`;
 
@@ -401,7 +411,7 @@ function renderProfileTabHtml(ctx) {
         <div class="settings-identity__info">
           ${avatarHtml}
           <div>
-            <h2 class="settings-identity__name">${esc(displayName)}</h2>
+            <h2 class="settings-identity__name">${esc(displayName)}${verifiedClubBadgeHtml}</h2>
             ${email ? `<p class="settings-identity__email dir-ltr">${esc(email)}</p>` : ''}
             <div class="settings-row" style="margin-top:6px;">
               ${roleBadge}

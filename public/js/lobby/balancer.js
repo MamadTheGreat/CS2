@@ -258,8 +258,8 @@ export function renderBalancerPageHtml({
             <p class="text-xs text-muted" style="margin:4px 0 0;">${esc(
               readOnly
                 ? pickLobbyText(
-                    'You can freely test balanced lineups and copy them for Discord. Official lobby team saving is restricted to members & admins.',
-                    'می‌توانید به‌صورت آزاد ترکیب متعادل بسازید و متن آن را برای دیسکورد کپی کنید. ثبت رسمی ترکیب در لابی صرفاً برای اعضا و ادمین فعال است.'
+                    'You can freely test balanced lineups and copy them for Discord. Official club team saving is restricted to members & admins.',
+                    'می‌توانید به‌صورت آزاد ترکیب متعادل بسازید و متن آن را برای دیسکورد کپی کنید. ثبت رسمی ترکیب در کلاب صرفاً برای اعضا و ادمین فعال است.'
                   )
                 : pickLobbyText('Select up to 10 players and assign official balanced teams.', 'تا ۱۰ بازیکن را انتخاب کرده و ترکیب متعادل رسمی را ثبت کنید.')
             )}</p>

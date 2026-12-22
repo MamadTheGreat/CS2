@@ -207,7 +207,7 @@ export function buildAdaptiveChatPolicyInstructions(locale = 'fa', dataSource = 
       '  • سؤال سریع/عددی (مثلاً «چند تا هدشات زدم؟»): ۱ تا ۲ خط متن ساده + عدد دقیق و منبع. بدون تیتر، جدول یا توصیهٔ تمرینی اضافه.',
       isPersonalOnly
         ? '  • مقایسه (مثلاً «CT بهترم یا T؟» یا «اینفرنو بهترم یا میراژ؟»): جدول/مقایسهٔ کوتاه و شفاف + ۱ جمله جمع‌بندی.'
-        : '  • مقایسه (مثلاً «CT بهترم یا T؟» یا «لابی ۵v۵ یا استیم شخصی؟»): جدول/مقایسهٔ کوتاه و شفاف + ۱ جمله جمع‌بندی.',
+        : '  • مقایسه (مثلاً «CT بهترم یا T؟» یا «کلاب ۵v۵ یا استیم شخصی؟»): جدول/مقایسهٔ کوتاه و شفاف + ۱ جمله جمع‌بندی.',
       '  • بررسی یک راند خاص (مثلاً «راند ۱۴ چی شد؟»): تایم‌لاین کوتاه چندخطی (خرید ← درگیری ← چرخش ← پایان). بدون تحلیل کل مسابقه.',
       '  • چرایی/عیب‌یابی (مثلاً «چرا انقدر مردم؟»): علت اصلی مستند در خط اول + ۲ تا ۳ شاهد عددی واقعی (راند/سلاح/منطقه مپ) + حداکثر ۱ اصلاح مشخص در صورت ارتباط.',
       '  • درخواست تمرین/بهبود: ۱ تا ۳ تمرین عملی با موقعیت اجرا و معیار سنجش. بدون کپی کردن کل اسکوربورد.',
@@ -1027,7 +1027,7 @@ export function compareGroupVsPersonalProfiles(groupInput = null, personalInput 
 
   const noteText = isEn
     ? 'This comparison displays both records side by side without ever merging or summing matches, win rates, or medals between the 5v5 lobby and personal Steam matches.'
-    : 'این مقایسه دو کارنامه را مجزا و کنار هم نمایش می‌دهد و هیچ آمار، نرخ برد یا مدالی را بین لابی ۵v۵ و فضای استیم شخصی جمع نمی‌زند.';
+    : 'این مقایسه دو کارنامه را مجزا و کنار هم نمایش می‌دهد و هیچ آمار، نرخ برد یا مدالی را بین کلاب ۵v۵ و فضای استیم شخصی جمع نمی‌زند.';
 
   const baseMeta = {
     separate_sources_only: true,
@@ -1048,7 +1048,7 @@ export function compareGroupVsPersonalProfiles(groupInput = null, personalInput 
       : (gGames < 1 && pGames < 1
           ? 'در هیچ‌کدام از دو منبع مسابقه‌ای ثبت نشده است.'
           : gGames < 1
-            ? 'برای مقایسه، حداقل یک بازی در لابی گروهی ۵v۵ لازم است.'
+            ? 'برای مقایسه، حداقل یک بازی در کلاب گروهی ۵v۵ لازم است.'
             : 'برای مقایسه، حداقل یک بازی در فضای استیم شخصی (CS2 Data) لازم است.');
     return {
       ...baseMeta,
@@ -1206,8 +1206,8 @@ export function compareGroupVsPersonalProfiles(groupInput = null, personalInput 
       const srcLabel = coreComparison.kd.stronger_source === 'personal' ? 'Personal Steam' : '5v5 Lobby';
       highlightsList.push(`K/D ratio is higher in ${srcLabel} (${coreComparison.kd.group_5v5} in 5v5 Lobby vs ${coreComparison.kd.personal_steam} in Personal Steam).`);
     } else {
-      const srcFa = coreComparison.kd.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
-      highlightsList.push(`نسبت K/D در ${srcFa} بالاتر است (${coreComparison.kd.group_5v5} در لابی ۵v۵ vs ${coreComparison.kd.personal_steam} در استیم شخصی).`);
+      const srcFa = coreComparison.kd.stronger_source === 'personal' ? 'استیم شخصی' : 'کلاب ۵v۵';
+      highlightsList.push(`نسبت K/D در ${srcFa} بالاتر است (${coreComparison.kd.group_5v5} در کلاب ۵v۵ vs ${coreComparison.kd.personal_steam} در استیم شخصی).`);
     }
   }
   if (coreComparison.adr_avg.status === 'available' && coreComparison.adr_avg.stronger_source && coreComparison.adr_avg.stronger_source !== 'even') {
@@ -1215,7 +1215,7 @@ export function compareGroupVsPersonalProfiles(groupInput = null, personalInput 
       const srcLabel = coreComparison.adr_avg.stronger_source === 'personal' ? 'Personal Steam' : '5v5 Lobby';
       highlightsList.push(`Average ADR is higher in ${srcLabel} (${coreComparison.adr_avg.group_5v5} vs ${coreComparison.adr_avg.personal_steam}).`);
     } else {
-      const srcFa = coreComparison.adr_avg.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+      const srcFa = coreComparison.adr_avg.stronger_source === 'personal' ? 'استیم شخصی' : 'کلاب ۵v۵';
       highlightsList.push(`میانگین ADR در ${srcFa} بیشتر است (${coreComparison.adr_avg.group_5v5} در برابر ${coreComparison.adr_avg.personal_steam}).`);
     }
   }
@@ -1224,7 +1224,7 @@ export function compareGroupVsPersonalProfiles(groupInput = null, personalInput 
       const srcLabel = coreComparison.win_rate_pct.stronger_source === 'personal' ? 'Personal Steam' : '5v5 Lobby';
       highlightsList.push(`Win rate is higher in ${srcLabel} (${coreComparison.win_rate_pct.group_5v5}% in ${gGames} group matches vs ${coreComparison.win_rate_pct.personal_steam}% in ${pGames} personal matches).`);
     } else {
-      const srcFa = coreComparison.win_rate_pct.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+      const srcFa = coreComparison.win_rate_pct.stronger_source === 'personal' ? 'استیم شخصی' : 'کلاب ۵v۵';
       highlightsList.push(`نرخ برد در ${srcFa} بالاتر است (${coreComparison.win_rate_pct.group_5v5}% در ${gGames} بازی گروهی vs ${coreComparison.win_rate_pct.personal_steam}% در ${pGames} بازی شخصی).`);
     }
   }
@@ -1235,7 +1235,7 @@ export function compareGroupVsPersonalProfiles(groupInput = null, personalInput 
         const srcLabel = topShared.stronger_source === 'personal' ? 'Personal Steam' : '5v5 Lobby';
         highlightsList.push(`On shared map ${topShared.map_name}, performance was stronger in ${srcLabel} (K/D: ${topShared.group_5v5.kd ?? '—'} vs ${topShared.personal_steam.kd ?? '—'}).`);
       } else {
-        const srcFa = topShared.stronger_source === 'personal' ? 'استیم شخصی' : 'لابی ۵v۵';
+        const srcFa = topShared.stronger_source === 'personal' ? 'استیم شخصی' : 'کلاب ۵v۵';
         highlightsList.push(`در مپ مشترک ${topShared.map_name} عملکرد در ${srcFa} قوی‌تر بوده است (K/D: ${topShared.group_5v5.kd ?? '—'} vs ${topShared.personal_steam.kd ?? '—'}).`);
       }
     }

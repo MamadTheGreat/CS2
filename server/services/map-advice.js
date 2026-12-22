@@ -183,15 +183,15 @@ export function classifyPlayerRoleFromStats(stats, lobbyAvg, locale = 'fa') {
     }
   } else {
     if (primary === 'entry') {
-      reasonText = `فشار تهاجمی بالاتر از میانگین لابی (ADR ${stats.adrAvg ?? '—'} در برابر ${lobbyAvg.adrAvg}، کیل/بازی ${stats.killsPerGame}).`;
+      reasonText = `فشار تهاجمی بالاتر از میانگین کلاب (ADR ${stats.adrAvg ?? '—'} در برابر ${lobbyAvg.adrAvg}، کیل/بازی ${stats.killsPerGame}).`;
     } else if (primary === 'lurker') {
       reasonText = `بقا و بستن راند مؤثر (K/D ${stats.kd ?? '—'}، مرگ/بازی ${stats.deathsPerGame}، MVP/بازی ${stats.mvpPerGame}).`;
     } else if (primary === 'support') {
       reasonText = `مشارکت بالا در یوتیلیتی و اسیست (AST ${stats.assistsPerGame}${hasEf ? `، EF ${stats.efPerGame}` : ''}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
     } else if (primary === 'anchor') {
-      reasonText = `ثبات و مرگ پایین‌تر از میانگین لابی (مرگ/بازی ${stats.deathsPerGame} در برابر ${lobbyAvg.deathsPerGame}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
+      reasonText = `ثبات و مرگ پایین‌تر از میانگین کلاب (مرگ/بازی ${stats.deathsPerGame} در برابر ${lobbyAvg.deathsPerGame}${hasUd ? `، UD ${stats.udPerGame}` : ''}).`;
     } else {
-      reasonText = 'شاخص‌های درگیری، بقا و یوتیلیتی متعادل و نزدیک به میانگین لابی است.';
+      reasonText = 'شاخص‌های درگیری، بقا و یوتیلیتی متعادل و نزدیک به میانگین کلاب است.';
     }
   }
 
@@ -263,7 +263,7 @@ export function computeLobbyTacticalAnalysis(data = {}, options = {}) {
           ? 'At least one recorded 5v5 group match is required for lobby analysis.'
           : 'Player rosters for both teams are not defined.')
       : (!matches.length
-          ? 'برای تحلیل لابی ۵v۵ حداقل یک مسابقهٔ گروهی ثبت‌شده لازم است.'
+          ? 'برای تحلیل کلاب ۵v۵ حداقل یک مسابقهٔ گروهی ثبت‌شده لازم است.'
           : 'ترکیب بازیکنان حاضر در دو تیم مشخص نیست.');
     return {
       status: 'insufficient_data',

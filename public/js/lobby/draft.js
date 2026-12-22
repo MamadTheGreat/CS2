@@ -188,7 +188,7 @@ export function renderDraftPageHtml({
           </div>
           <div class="draft-tile__body">
             <span class="draft-tile__name dir-ltr">${esc(m.name || id)}</span>
-            <span class="draft-tile__meta">${esc(pickLobbyText(`${games} lobby games`, `${fmtDigits(games)} بازی در لابی`))}</span>
+            <span class="draft-tile__meta">${esc(pickLobbyText(`${games} club games`, `${fmtDigits(games)} بازی در کلاب`))}</span>
           </div>
         </button>`;
     })
@@ -283,7 +283,7 @@ export async function mount(container) {
 
   const sendDraftAction = async (actionObj) => {
     if (isLobbyReadOnly()) {
-      toast(pickLobbyText('Read-only showcase: draft actions require lobby membership.', 'ویترین فقط‌خواندنی: تغییر درفت نیازمند عضویت در لابی است.'), 'info');
+      toast(pickLobbyText('Read-only showcase: draft actions require club membership.', 'ویترین فقط‌خواندنی: تغییر درفت نیازمند عضویت در کلاب است.'), 'info');
       return;
     }
     busy = true;

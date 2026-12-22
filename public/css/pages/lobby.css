@@ -937,6 +937,34 @@
   flex-shrink: 0;
 }
 
+.lobby-avatar--team {
+  object-fit: contain;
+  padding: 4px;
+  background: rgba(12, 18, 26, 0.9);
+}
+
+.lobby-table__avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-2);
+  display: inline-grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.68rem;
+  color: var(--accent-ct, #38bdf8);
+  flex-shrink: 0;
+}
+
+.lobby-table__avatar--team {
+  object-fit: contain;
+  padding: 2px;
+  background: rgba(12, 18, 26, 0.9);
+}
+
 .lobby-player-name-cell {
   display: inline-flex;
   align-items: center;
@@ -954,19 +982,21 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  padding: 2px;
   border-radius: 6px;
-  background: rgba(245, 184, 75, 0.16);
+  background: rgba(245, 184, 75, 0.14);
   border: 1px solid rgba(245, 184, 75, 0.55);
   color: #fbbf24;
   flex-shrink: 0;
-  box-shadow: 0 0 10px rgba(245, 184, 75, 0.15);
+  box-shadow: 0 0 10px rgba(245, 184, 75, 0.18);
 }
 
-.lobby-gold-badge svg {
-  width: 13px;
-  height: 13px;
+.lobby-gold-badge__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   display: block;
 }
 
@@ -1018,7 +1048,14 @@
   border-radius: var(--radius-lg, 14px);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface-1);
-  transition: border-color 140ms ease, transform 140ms ease;
+  color: inherit;
+  font: inherit;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.medal-card--interactive {
+  width: 100%;
+  cursor: pointer;
 }
 
 .medal-card--gold {
@@ -1037,6 +1074,11 @@
 .medal-card:hover {
   border-color: rgba(245, 184, 75, 0.65);
   transform: translateY(-2px);
+}
+
+.medal-card--interactive:focus-visible {
+  outline: 2px solid var(--accent-ct, #38bdf8);
+  outline-offset: 2px;
 }
 
 .medal-card__tier {
@@ -1082,9 +1124,21 @@
   color: var(--text-primary);
 }
 
+.medal-card__holder {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #fcd34d;
+}
+
 .medal-card__meta {
   font-size: 0.78rem;
   color: var(--text-muted);
+}
+
+.medal-card__hint {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent-ct, #38bdf8);
 }
 
 .medal-card__value {
@@ -1094,35 +1148,166 @@
   color: var(--accent-primary);
 }
 
+/* Medal Detail Modal */
+.medal-modal__hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4, 16px);
+  padding-bottom: var(--space-3, 12px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.medal-modal__img {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.medal-modal__name {
+  margin: 6px 0 0;
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.medal-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+}
+
+.medal-history-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+  padding: 10px 14px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-2);
+}
+
+.medal-history-row.is-current {
+  border-color: rgba(245, 184, 75, 0.55);
+  background: linear-gradient(90deg, rgba(245, 184, 75, 0.1), var(--bg-surface-2));
+}
+
+.medal-history-row__order {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  min-width: 28px;
+}
+
+.medal-history-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.medal-history-row__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  flex-wrap: wrap;
+}
+
+.medal-history-row__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.medal-history-row__badge--current {
+  background: rgba(245, 184, 75, 0.18);
+  border: 1px solid rgba(245, 184, 75, 0.5);
+  color: #fcd34d;
+}
+
+.medal-history-row__badge--prev {
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: var(--text-muted);
+}
+
+.medal-history-row__sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 /* Teams Head-to-Head */
 .h2h-banner {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: var(--space-4, 16px);
-  align-items: center;
-  padding: var(--space-5, 20px);
+  align-items: stretch;
+  padding: var(--space-4, 16px) var(--space-5, 20px);
   border-radius: var(--radius-lg, 14px);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface-1);
+  overflow: hidden;
 }
 
 .h2h-team {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
+  min-height: 112px;
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-md, 10px);
+  overflow: hidden;
+}
+
+.h2h-team__bg-logo {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  width: min(170px, 75%);
+  height: 108%;
+  object-fit: contain;
+  opacity: 0.22;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.55));
+}
+
+.h2h-team__content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 6px;
 }
 
 .h2h-team__name {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.2rem;
-  font-weight: 700;
+  font-size: 1.25rem;
+  font-weight: 750;
   color: var(--text-primary);
+  text-shadow: 0 2px 10px rgba(5, 8, 12, 0.85);
 }
 
 .h2h-score {
+  align-self: center;
   display: flex;
   align-items: center;
   gap: var(--space-3, 12px);
@@ -1134,6 +1319,7 @@
   font-size: 1.5rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  z-index: 1;
 }
 
 .h2h-bar {
@@ -1159,13 +1345,39 @@
 }
 
 .h2h-map-card {
+  position: relative;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-1);
+  overflow: hidden;
+}
+
+.h2h-map-card__bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.34;
+  pointer-events: none;
+  user-select: none;
+  transform: scale(1.03);
+}
+
+.h2h-map-card__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(9, 13, 17, 0.62) 0%, rgba(9, 13, 17, 0.88) 100%);
+  pointer-events: none;
+}
+
+.h2h-map-card__body {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: var(--space-3, 12px);
-  border-radius: var(--radius-md, 10px);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-1);
 }
 
 @media (max-width: 640px) {

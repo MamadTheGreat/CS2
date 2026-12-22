@@ -1,6 +1,6 @@
 /* CS2 Coach 5v5 Showcase Players Leaderboard & Member Profile (v2.0)
  * Handles /lobby/players (sortable leaderboard) and /lobby/players/:id (member profile).
- * Intentionally does NOT reference or load any medal PNG images (strictly isolated to medals.js).
+ * Renders Gold medal artwork badges inline beside Gold holders and player/team-logo avatars.
  */
 import {
   computeDynamicGoldMedals,
@@ -8,6 +8,7 @@ import {
   ensureLobbyData,
   formatLobbyCount,
   formatLobbyDate,
+  GOLD_MEDAL_IMAGES,
   GOLD_MEDAL_LABELS,
   indexById,
   isLobbyReadOnly,
@@ -17,8 +18,9 @@ import {
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
   resolveMatchWinnerId,
+  resolveTeamLogoUrl,
 } from './banner.js';
-import { subscribe } from '../core/state.js';
+import { getState, subscribe } from '../core/state.js';
 import { esc, fmtDigits, renderSkeleton } from '../core/ui.js';
 
 function renderGoldMedalsInlineHtml(goldMedals) {
@@ -28,14 +30,15 @@ function renderGoldMedalsInlineHtml(goldMedals) {
       const lbl = GOLD_MEDAL_LABELS[gm.medalKey];
       const title = lbl ? pickLobbyText(lbl.en, lbl.fa) : String(gm.medalKey || 'Gold Medal');
       const fullTitle = gm.valueLabel ? `${title} (${gm.valueLabel})` : title;
+      const imgUrl = GOLD_MEDAL_IMAGES[gm.medalKey] || '';
+      if (!imgUrl) return '';
       return `<span class="lobby-gold-badge" title="${esc(fullTitle)}" aria-label="${esc(fullTitle)}">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 2.5l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.4l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 2.5z"/>
-        </svg>
+        <img class="lobby-gold-badge__img" src="${esc(encodeURI(imgUrl))}" alt="${esc(title)}" width="22" height="22" loading="lazy">
       </span>`;
     })
+    .filter(Boolean)
     .join('');
-  return `<span class="lobby-gold-badges">${badges}</span>`;
+  return badges ? `<span class="lobby-gold-badges">${badges}</span>` : '';
 }
 
 export function aggregateLobbyPlayers(data) {
@@ -62,13 +65,28 @@ export function aggregateLobbyPlayers(data) {
     medalsByPlayer.set(pid, (medalsByPlayer.get(pid) || 0) + list.length);
   }
 
+  const teamMap = indexById(safe.teams);
+  let curSess = null;
+  try {
+    curSess = getState()?.session || null;
+  } catch {
+    curSess = null;
+  }
+  const sessPid = curSess?.isLobbyMember ? String(curSess?.player?.id || '') : '';
+  const sessAvatar = sessPid
+    ? String(curSess?.user?.photoURL || curSess?.user?.avatarUrl || curSess?.player?.avatarUrl || curSess?.player?.image || '').trim()
+    : '';
+
   const rowsById = new Map();
   for (const p of safe.players) {
     const id = String(p.id);
+    const explicitImg = String(p.image || p.avatarUrl || '').trim();
     rowsById.set(id, {
       id,
       name: String(p.name || id),
-      image: String(p.image || ''),
+      teamId: String(p.teamId || ''),
+      image: explicitImg || (sessPid === id ? sessAvatar : ''),
+      teamCounts: new Map(),
       games: 0,
       wins: 0,
       k: 0,
@@ -95,7 +113,9 @@ export function aggregateLobbyPlayers(data) {
       if (!pid || !rowsById.has(pid)) continue;
       const r = rowsById.get(pid);
       r.games += 1;
-      if (wId && String(s.teamId || '') === wId) r.wins += 1;
+      const stTeamId = String(s.teamId || '');
+      if (stTeamId) r.teamCounts.set(stTeamId, (r.teamCounts.get(stTeamId) || 0) + 1);
+      if (wId && stTeamId === wId) r.wins += 1;
       r.k += Number(s.k ?? s.kills ?? 0) || 0;
       r.d += Number(s.d ?? s.deaths ?? 0) || 0;
       r.a += Number(s.a ?? s.assists ?? 0) || 0;
@@ -113,26 +133,47 @@ export function aggregateLobbyPlayers(data) {
     }
   }
 
-  return Array.from(rowsById.values()).map((r) => ({
-    ...r,
-    kd: r.d > 0 ? r.k / r.d : r.k,
-    winRate: r.games > 0 ? (r.wins / r.games) * 100 : 0,
-    avgAdr: r.adrCount > 0 ? r.adrSum / r.adrCount : null,
-    avgHs: r.hsCount > 0 ? r.hsSum / r.hsCount : null,
-    overallScore: r.games > 0 ? Math.round((r.scoreSum / r.games) * 10) / 10 : 0,
-    recentMatches: r.recentMatches
-      .slice()
-      .sort((a, b) => String(b.match.date || b.match.id).localeCompare(String(a.match.date || a.match.id))),
-  }));
+  return Array.from(rowsById.values()).map((r) => {
+    let resolvedTeamId = r.teamId;
+    if (!resolvedTeamId && r.teamCounts.size) {
+      resolvedTeamId = Array.from(r.teamCounts.entries()).sort((a, b) => b[1] - a[1])[0][0];
+    }
+    const teamObj = resolvedTeamId ? (teamMap.get(resolvedTeamId) || resolvedTeamId) : '';
+    const teamLogoUrl = resolveTeamLogoUrl(teamObj);
+    return {
+      ...r,
+      teamId: resolvedTeamId,
+      teamLogoUrl,
+      kd: r.d > 0 ? r.k / r.d : r.k,
+      winRate: r.games > 0 ? (r.wins / r.games) * 100 : 0,
+      avgAdr: r.adrCount > 0 ? r.adrSum / r.adrCount : null,
+      avgHs: r.hsCount > 0 ? r.hsSum / r.hsCount : null,
+      overallScore: r.games > 0 ? Math.round((r.scoreSum / r.games) * 10) / 10 : 0,
+      recentMatches: r.recentMatches
+        .slice()
+        .sort((a, b) => String(b.match.date || b.match.id).localeCompare(String(a.match.date || a.match.id))),
+    };
+  });
 }
 
-function getAvatarHtml(player) {
-  const safeImg = /^https?:\/\//i.test(player.image) || /^data:image\//i.test(player.image) ? player.image : '';
+function isSafeAvatarSrc(src) {
+  return /^https?:\/\//i.test(src) || /^data:image\//i.test(src) || /^\/assets\//i.test(src);
+}
+
+function getAvatarHtml(player, size = 'lg') {
+  const baseCls = size === 'sm' ? 'lobby-table__avatar' : 'lobby-avatar';
+  const rawImg = String(player?.image || '').trim();
+  const safeImg = isSafeAvatarSrc(rawImg) ? rawImg : '';
   if (safeImg) {
-    return `<img class="lobby-avatar" src="${esc(safeImg)}" alt="${esc(player.name)}" loading="lazy" referrerpolicy="no-referrer">`;
+    return `<img class="${baseCls}" src="${esc(safeImg)}" alt="${esc(player.name)}" loading="lazy" referrerpolicy="no-referrer">`;
   }
-  const initials = String(player.name || 'P').trim().slice(0, 2).toUpperCase();
-  return `<div class="lobby-avatar" aria-hidden="true">${esc(initials)}</div>`;
+  const teamLogo = String(player?.teamLogoUrl || '').trim();
+  const safeLogo = isSafeAvatarSrc(teamLogo) ? teamLogo : '';
+  if (safeLogo) {
+    return `<img class="${baseCls} ${baseCls}--team" src="${esc(safeLogo)}" alt="${esc(player.name)}" loading="lazy" referrerpolicy="no-referrer">`;
+  }
+  const initials = String(player?.name || 'P').trim().slice(0, 2).toUpperCase();
+  return `<div class="${baseCls}" aria-hidden="true">${esc(initials)}</div>`;
 }
 
 export function renderLobbyPlayersPageHtml({
@@ -220,10 +261,10 @@ export function renderLobbyPlayersPageHtml({
 
         <section class="lobby-player-hero">
           <div class="lobby-player-hero__id">
-            ${getAvatarHtml(p)}
+            ${getAvatarHtml(p, 'lg')}
             <div>
               <h2 class="lobby-section-title lobby-player-name-cell">${esc(p.name)}${renderGoldMedalsInlineHtml(p.goldMedals)}</h2>
-              <p class="text-xs text-muted" style="margin:4px 0 0;">${esc(pickLobbyText(`${p.games} lobby matches · ${p.wins} wins`, `${fmtDigits(p.games)} مسابقه · ${fmtDigits(p.wins)} برد`))}</p>
+              <p class="text-xs text-muted" style="margin:4px 0 0;">${esc(pickLobbyText(`${p.games} club matches · ${p.wins} wins`, `${fmtDigits(p.games)} مسابقه · ${fmtDigits(p.wins)} برد`))}</p>
             </div>
           </div>
           <span class="lobby-badge">${esc(pickLobbyText(`${p.medalsCount} Medals`, `${fmtDigits(p.medalsCount)} مدال`))}</span>
@@ -319,6 +360,7 @@ export function renderLobbyPlayersPageHtml({
                             <td class="num"><span class="dir-ltr">${esc(formatLobbyCount(idx + 1))}</span></td>
                             <td>
                               <div class="lobby-player-name-cell">
+                                ${getAvatarHtml(p, 'sm')}
                                 <a href="/lobby/players/${encodeURIComponent(p.id)}" data-nav-link class="lobby-table__player-link">${esc(p.name)}</a>
                                 ${renderGoldMedalsInlineHtml(p.goldMedals)}
                               </div>

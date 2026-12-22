@@ -5,6 +5,7 @@ import {
   ensureLobbyData,
   formatLobbyCount,
   formatLobbyDate,
+  getLobbyMapThumbUrl,
   indexById,
   isLobbyReadOnly,
   normalizeLobbyData,
@@ -13,6 +14,7 @@ import {
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
   resolveMatchWinnerId,
+  resolveTeamLogoUrl,
 } from './banner.js';
 import { subscribe } from '../core/state.js';
 import { esc, fmtDigits, renderSkeleton } from '../core/ui.js';
@@ -53,6 +55,7 @@ export function computeTeamsHeadToHead(data) {
     const mKey = String(m.mapId || 'unknown');
     const mp = byMap.get(mKey) || {
       mapId: mKey,
+      mapObj: mapMap.get(mKey) || { id: mKey, name: mKey },
       name: String(mapMap.get(mKey)?.name || mKey),
       games: 0,
       winsA: 0,
@@ -119,20 +122,25 @@ export function renderLobbyTeamsPageHtml({
             .map((mp) => {
               const tot = Math.max(1, mp.winsA + mp.winsB);
               const wPctA = Math.round((mp.winsA / tot) * 100);
+              const mapBgUrl = getLobbyMapThumbUrl(mp.mapObj || { id: mp.mapId, name: mp.name });
               return `
                 <article class="h2h-map-card">
-                  <div class="lobby-section-head">
-                    <strong class="dir-ltr">${esc(mp.name)}</strong>
-                    <span class="text-xs text-muted">${esc(pickLobbyText(`${mp.games} games`, `${fmtDigits(mp.games)} بازی`))}</span>
-                  </div>
-                  <div class="lobby-section-head text-sm num">
-                    <span>${esc(formatLobbyCount(mp.winsA))}</span>
-                    <span class="text-muted">—</span>
-                    <span>${esc(formatLobbyCount(mp.winsB))}</span>
-                  </div>
-                  <div class="h2h-bar" aria-hidden="true">
-                    <div class="h2h-bar__a" style="width:${wPctA}%"></div>
-                    <div class="h2h-bar__b" style="width:${100 - wPctA}%"></div>
+                  <img class="h2h-map-card__bg" src="${esc(mapBgUrl)}" alt="" loading="lazy" aria-hidden="true">
+                  <div class="h2h-map-card__scrim" aria-hidden="true"></div>
+                  <div class="h2h-map-card__body">
+                    <div class="lobby-section-head">
+                      <strong class="dir-ltr">${esc(mp.name)}</strong>
+                      <span class="text-xs text-muted">${esc(pickLobbyText(`${mp.games} games`, `${fmtDigits(mp.games)} بازی`))}</span>
+                    </div>
+                    <div class="lobby-section-head text-sm num">
+                      <span>${esc(formatLobbyCount(mp.winsA))}</span>
+                      <span class="text-muted">—</span>
+                      <span>${esc(formatLobbyCount(mp.winsB))}</span>
+                    </div>
+                    <div class="h2h-bar" aria-hidden="true">
+                      <div class="h2h-bar__a" style="width:${wPctA}%"></div>
+                      <div class="h2h-bar__b" style="width:${100 - wPctA}%"></div>
+                    </div>
                   </div>
                 </article>`;
             })
@@ -177,13 +185,19 @@ export function renderLobbyTeamsPageHtml({
         pickLobbyText('Head-to-head stats and map breakdowns will appear once friendly matches are logged.', 'پس از ثبت مسابقات دوستانه، آمار رو در رو و تفکیک مپ‌ها اینجا نمایش داده می‌شود.')
       );
 
+  const logoA = resolveTeamLogoUrl(h2h.teamA);
+  const logoB = resolveTeamLogoUrl(h2h.teamB);
+
   return `
     <div class="container lobby-page">
       ${bannerHtml}
       <section class="h2h-banner" aria-label="${esc(pickLobbyText('Team head-to-head summary', 'خلاصه تقابل دو تیم'))}">
         <div class="h2h-team">
-          <h2 class="h2h-team__name">${esc(h2h.teamA.name)}</h2>
-          <span class="text-xs text-muted">${esc(pickLobbyText(`${h2h.roundsA} total rounds`, `${fmtDigits(h2h.roundsA)} راند مجموع`))}</span>
+          ${logoA ? `<img class="h2h-team__bg-logo" src="${esc(logoA)}" alt="" aria-hidden="true" loading="lazy">` : ''}
+          <div class="h2h-team__content">
+            <h2 class="h2h-team__name">${esc(h2h.teamA.name)}</h2>
+            <span class="text-xs text-muted">${esc(pickLobbyText(`${h2h.roundsA} total rounds`, `${fmtDigits(h2h.roundsA)} راند مجموع`))}</span>
+          </div>
         </div>
         <div class="h2h-score">
           <span>${esc(formatLobbyCount(h2h.winsA))}</span>
@@ -191,8 +205,11 @@ export function renderLobbyTeamsPageHtml({
           <span>${esc(formatLobbyCount(h2h.winsB))}</span>
         </div>
         <div class="h2h-team">
-          <h2 class="h2h-team__name">${esc(h2h.teamB.name)}</h2>
-          <span class="text-xs text-muted">${esc(pickLobbyText(`${h2h.roundsB} total rounds`, `${fmtDigits(h2h.roundsB)} راند مجموع`))}</span>
+          ${logoB ? `<img class="h2h-team__bg-logo" src="${esc(logoB)}" alt="" aria-hidden="true" loading="lazy">` : ''}
+          <div class="h2h-team__content">
+            <h2 class="h2h-team__name">${esc(h2h.teamB.name)}</h2>
+            <span class="text-xs text-muted">${esc(pickLobbyText(`${h2h.roundsB} total rounds`, `${fmtDigits(h2h.roundsB)} راند مجموع`))}</span>
+          </div>
         </div>
       </section>
       <div class="h2h-bar" aria-hidden="true">

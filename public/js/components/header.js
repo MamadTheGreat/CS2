@@ -76,6 +76,16 @@ function getInitials(name = '') {
   return clean.slice(0, 2).toUpperCase();
 }
 
+function renderVerifiedClubBadgeHtml() {
+  const verifiedTitle = t('nav.verifiedClubMember', {}, 'Official 5v5 Club Member');
+  return `<span class="verified-club-badge" title="${esc(verifiedTitle)}" aria-label="${esc(verifiedTitle)}">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#1d9bf0" d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z"/>
+      <path fill="#ffffff" d="M10.5 16.2l-3.7-3.7 1.4-1.4 2.3 2.3 5.3-5.3 1.4 1.4-6.7 6.7z"/>
+    </svg>
+  </span>`;
+}
+
 export function renderAvatarMenuHtml({ session, quota, byok, isMember, menuOpen = false } = {}) {
   const player = session?.player || null;
   if (!player) {
@@ -87,20 +97,23 @@ export function renderAvatarMenuHtml({ session, quota, byok, isMember, menuOpen 
     session?.user?.email ||
       (isMember ? t('nav.lobby5v5', {}, '5v5 Club') : t('nav.dashboard', {}, 'Personal Workspace'))
   );
-  const rawPhoto = String(session?.user?.photoURL || player.avatarUrl || '').trim();
-  const safePhoto = /^https:\/\//i.test(rawPhoto) ? rawPhoto : '';
+  const rawPhoto = String(
+    session?.user?.photoURL || session?.user?.avatarUrl || player.avatarUrl || player.image || ''
+  ).trim();
+  const safePhoto = /^https:\/\//i.test(rawPhoto) || /^\/assets\//i.test(rawPhoto) ? rawPhoto : '';
   const avatarInner = safePhoto
     ? `<img src="${esc(safePhoto)}" alt="" width="32" height="32" referrerpolicy="no-referrer">`
     : `<span class="avatar-initials" aria-hidden="true">${esc(getInitials(displayName))}</span>`;
 
   const quotaLine = getQuotaSummaryText(quota, byok);
   const clubLabel = t('nav.lobby5v5', {}, '5v5 Club');
+  const verifiedBadgeHtml = isMember ? renderVerifiedClubBadgeHtml() : '';
 
   return `
     <div class="menu-anchor" data-avatar-menu>
       <button
         type="button"
-        class="avatar-btn"
+        class="avatar-btn${isMember ? ' avatar-btn--club' : ''}"
         data-avatar-toggle
         aria-haspopup="menu"
         aria-expanded="${menuOpen ? 'true' : 'false'}"
@@ -108,7 +121,7 @@ export function renderAvatarMenuHtml({ session, quota, byok, isMember, menuOpen 
       >${avatarInner}</button>
       <div class="dropdown-menu${menuOpen ? ' is-open' : ''}" role="menu" data-avatar-dropdown>
         <div class="dropdown-head">
-          <span class="dropdown-name">${esc(displayName)}</span>
+          <span class="dropdown-name">${esc(displayName)}${verifiedBadgeHtml}</span>
           <span class="dropdown-sub truncate">${esc(subtitle)}</span>
           ${quotaLine ? `<span class="dropdown-sub quota-menu-line">${esc(quotaLine)}</span>` : ''}
         </div>
