@@ -358,6 +358,7 @@
         "entity_id": { "type": ["string", "integer", "null"] },
         "player_id": { "type": ["string", "null"] },
         "utility_type": { "type": "string" },
+        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
         "throw_tick": { "type": ["integer", "null"], "minimum": 0 },
         "detonate_tick": { "type": ["integer", "null"], "minimum": 0 },
         "start_position": { "$ref": "#/$defs/position" },
@@ -369,6 +370,9 @@
         "enemies_blinded": { "$ref": "#/$defs/nullableInt" },
         "teammates_blinded": { "$ref": "#/$defs/nullableInt" },
         "damage_dealt": { "type": ["number", "null"], "minimum": 0 },
+        "popped_midair": { "type": ["boolean", "null"] },
+        "failed": { "type": ["boolean", "null"] },
+        "effective": { "type": ["boolean", "null"] },
         "trajectory": { "$ref": "#/$defs/trajectory" }
       }
     },

@@ -3067,6 +3067,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const molotovDamageByP = new Map();
   const teamUtilDamageByP = new Map();
   const throwsByP = new Map();
+  const failedThrowsByP = new Map();
   const nonKnifeDeathsByP = new Map();
   const deathsCheckedByP = new Map();
   const unusedUtilCountByP = new Map();
@@ -3302,19 +3303,21 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       rInner.set(label, acc);
     }
   };
-  const bumpRadarCell = (bucketMap, radarPos, areaCallout = null, side = null, utilityType = null) => {
+  const bumpRadarCell = (bucketMap, radarPos, areaCallout = null, side = null, utilityType = null, isFailed = false) => {
     if (!radarPos || !Number.isFinite(radarPos.radar_x) || !Number.isFinite(radarPos.radar_y)) return;
     const gx = Math.min(Math.floor(RADAR_CANVAS_SIZE / RADAR_HOTSPOT_GRID) - 1, Math.max(0, Math.floor(radarPos.radar_x / RADAR_HOTSPOT_GRID)));
     const gy = Math.min(Math.floor(RADAR_CANVAS_SIZE / RADAR_HOTSPOT_GRID) - 1, Math.max(0, Math.floor(radarPos.radar_y / RADAR_HOTSPOT_GRID)));
     const lvlKey = radarPos.level || '';
     const utilKey = utilityType || '';
-    const key = `${gx}:${gy}:${lvlKey}:${utilKey}`;
+    const failKey = utilityType ? (isFailed ? '1' : '0') : '';
+    const key = `${gx}:${gy}:${lvlKey}:${utilKey}:${failKey}`;
     let cell = bucketMap.get(key);
     if (!cell) {
       cell = {
         xSum: 0,
         ySum: 0,
         count: 0,
+        failed_count: 0,
         level: radarPos.level || null,
         utility_type: utilityType || null,
         callouts: new Map(),
@@ -3325,17 +3328,18 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     cell.xSum += radarPos.radar_x;
     cell.ySum += radarPos.radar_y;
     cell.count += 1;
+    if (isFailed) cell.failed_count += 1;
     if (areaCallout) cell.callouts.set(areaCallout, (cell.callouts.get(areaCallout) || 0) + 1);
     if (side === 'CT' || side === 'T') cell.sides.set(side, (cell.sides.get(side) || 0) + 1);
   };
-  const bumpPlayerRadarCell = (outerMap, pid, radarPos, areaCallout = null, side = null, utilityType = null) => {
+  const bumpPlayerRadarCell = (outerMap, pid, radarPos, areaCallout = null, side = null, utilityType = null, isFailed = false) => {
     if (!pid || !radarPos) return;
     let inner = outerMap.get(pid);
     if (!inner) {
       inner = new Map();
       outerMap.set(pid, inner);
     }
-    bumpRadarCell(inner, radarPos, areaCallout, side, utilityType);
+    bumpRadarCell(inner, radarPos, areaCallout, side, utilityType, isFailed);
   };
   const pickTopKey = (m) => {
     if (!m || !m.size) return null;
@@ -3365,6 +3369,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           ...(side ? { side } : {}),
           ...(cell.level ? { level: cell.level } : {}),
           ...(cell.utility_type ? { utility_type: cell.utility_type } : {}),
+          ...(cell.failed_count > 0 ? { failed_count: cell.failed_count, failed: cell.failed_count >= cell.count } : {}),
         };
       });
   };
@@ -3427,6 +3432,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const hasFlashThrows = grenadeGroups.some((g) => g.type === 'flashbang');
   const blindsDatasetAvailable = blinds.length > 0 || (Array.isArray(parsed.datasets?.blinds) && hasFlashThrows);
   const damagesDatasetAvailable = damages.length > 0;
+  const firesDatasetAvailable = fires.length > 0;
   const throwsDatasetAvailable = hasGrenadeDataset || hasSmokeDetonationsOnly;
 
   const deduplicationMethod = hasGrenadeDataset
@@ -3440,18 +3446,6 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const ovRound = overviewRounds[rIdx];
     const isKnifeRound = dr.phase === 'knife';
     const rThrows = Array.isArray(dr.utility_throws) ? dr.utility_throws : [];
-    for (const ut of rThrows) {
-      if (blindsDatasetAvailable && ut.utility_type === 'flashbang') {
-        ut.enemies_blinded = 0;
-        ut.teammates_blinded = 0;
-      }
-      if (damagesDatasetAvailable && (ut.utility_type === 'hegrenade' || ut.utility_type === 'molotov' || ut.utility_type === 'incgrenade')) {
-        ut.damage_dealt = 0;
-      }
-    }
-
-    if (isKnifeRound) continue;
-
     const resolveRoundPlayerSide = (pid, fallbackSide = null) => {
       if (!pid) return fallbackSide === 'CT' || fallbackSide === 'T' ? fallbackSide : null;
       const sid = pid.replace(/^steam:/, '');
@@ -3461,40 +3455,47 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       return fallbackSide === 'CT' || fallbackSide === 'T' ? fallbackSide : null;
     };
 
-    if (hasGrenadeDataset) {
-      for (const ut of rThrows) {
-        if (!ut.player_id) continue;
-        let b = throwsByP.get(ut.player_id);
-        if (!b) {
-          b = emptyThrowCounts();
-          throwsByP.set(ut.player_id, b);
-        }
-        addThrowTypeCount(b, ut.utility_type);
-        const uRadarPos = ut.end_radar_position || ut.start_radar_position || null;
-        const uCallout = ut.end_area_callout || ut.start_area_callout || null;
-        if (uRadarPos) {
-          const uSide = resolveRoundPlayerSide(ut.player_id);
-          bumpPlayerRadarCell(radarUtilByP, ut.player_id, uRadarPos, uCallout, uSide, ut.utility_type);
-          bumpRadarCell(matchRadarUtil, uRadarPos, uCallout, uSide, ut.utility_type);
-        }
+    const roundFireEvents = dr.events.filter((e) => e.type === 'fire');
+    const matchedFireIds = new Set();
+    const fireMatchWindowTicks = Math.round(tickRate * 4);
+    for (const ut of rThrows) {
+      if (!ut.side) ut.side = resolveRoundPlayerSide(ut.player_id, null);
+      if (blindsDatasetAvailable && ut.utility_type === 'flashbang') {
+        ut.enemies_blinded = 0;
+        ut.teammates_blinded = 0;
       }
-    } else if (hasSmokeDetonationsOnly) {
-      for (const ev of dr.events) {
-        if (ev.type === 'smoke' && ev.actor_id) {
-          let b = throwsByP.get(ev.actor_id);
-          if (!b) {
-            b = emptyThrowCounts();
-            throwsByP.set(ev.actor_id, b);
+      if (damagesDatasetAvailable && (ut.utility_type === 'hegrenade' || ut.utility_type === 'molotov' || ut.utility_type === 'incgrenade')) {
+        ut.damage_dealt = 0;
+      }
+      if (firesDatasetAvailable && (ut.utility_type === 'molotov' || ut.utility_type === 'incgrenade')) {
+        const tMin = Math.max(0, (ut.throw_tick != null ? ut.throw_tick : 0) - 2);
+        const tDet = ut.detonate_tick != null ? ut.detonate_tick : tMin;
+        const tMax = tDet + fireMatchWindowTicks;
+        let bestFire = null;
+        let bestScore = Infinity;
+        for (const fEv of roundFireEvents) {
+          if (matchedFireIds.has(fEv.event_id)) continue;
+          if (fEv.actor_id && ut.player_id && fEv.actor_id !== ut.player_id) continue;
+          if (fEv.tick < tMin || fEv.tick > tMax) continue;
+          const distPenalty = (fEv.position && ut.end_position)
+            ? Math.hypot(fEv.position.x - ut.end_position.x, fEv.position.y - ut.end_position.y) * 0.02
+            : 0;
+          const score = Math.abs(fEv.tick - tDet) + distPenalty;
+          if (score < bestScore) {
+            bestScore = score;
+            bestFire = fEv;
           }
-          addThrowTypeCount(b, 'smokegrenade');
-          if (ev.radar_position) {
-            const sSide = resolveRoundPlayerSide(ev.actor_id, ev.side);
-            bumpPlayerRadarCell(radarUtilByP, ev.actor_id, ev.radar_position, ev.area_callout || null, sSide, 'smokegrenade');
-            bumpRadarCell(matchRadarUtil, ev.radar_position, ev.area_callout || null, sSide, 'smokegrenade');
-          }
+        }
+        if (bestFire) {
+          matchedFireIds.add(bestFire.event_id);
+          ut.popped_midair = false;
+        } else {
+          ut.popped_midair = true;
         }
       }
     }
+
+    if (isKnifeRound) continue;
 
     const rWinnerTeamId = dr.outcome?.winner_team_id || null;
     for (const tid of teamIds) {
@@ -4094,6 +4095,65 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       }
     }
 
+    if (hasGrenadeDataset) {
+      for (const ut of rThrows) {
+        const uType = normalizeUtilityType(ut.utility_type);
+        let isFailed = null;
+        if (uType === 'flashbang') {
+          if (blindsDatasetAvailable) isFailed = (ut.enemies_blinded || 0) === 0;
+        } else if (uType === 'hegrenade') {
+          if (damagesDatasetAvailable) isFailed = (ut.damage_dealt || 0) === 0;
+        } else if (uType === 'molotov' || uType === 'incgrenade') {
+          if (ut.popped_midair === true) isFailed = true;
+          else if (damagesDatasetAvailable) isFailed = (ut.damage_dealt || 0) === 0;
+        } else if (uType === 'smokegrenade' || uType === 'decoy') {
+          isFailed = false;
+        }
+        if (isFailed !== null) {
+          ut.failed = isFailed;
+          ut.effective = !isFailed;
+        }
+        if (!ut.player_id) continue;
+        let b = throwsByP.get(ut.player_id);
+        if (!b) {
+          b = emptyThrowCounts();
+          throwsByP.set(ut.player_id, b);
+        }
+        addThrowTypeCount(b, ut.utility_type);
+        if (isFailed === true) {
+          let fb = failedThrowsByP.get(ut.player_id);
+          if (!fb) {
+            fb = emptyThrowCounts();
+            failedThrowsByP.set(ut.player_id, fb);
+          }
+          addThrowTypeCount(fb, ut.utility_type);
+        }
+        const uRadarPos = ut.end_radar_position || ut.start_radar_position || null;
+        const uCallout = ut.end_area_callout || ut.start_area_callout || null;
+        if (uRadarPos) {
+          const uSide = ut.side || resolveRoundPlayerSide(ut.player_id);
+          bumpPlayerRadarCell(radarUtilByP, ut.player_id, uRadarPos, uCallout, uSide, ut.utility_type, isFailed === true);
+          bumpRadarCell(matchRadarUtil, uRadarPos, uCallout, uSide, ut.utility_type, isFailed === true);
+        }
+      }
+    } else if (hasSmokeDetonationsOnly) {
+      for (const ev of dr.events) {
+        if (ev.type === 'smoke' && ev.actor_id) {
+          let b = throwsByP.get(ev.actor_id);
+          if (!b) {
+            b = emptyThrowCounts();
+            throwsByP.set(ev.actor_id, b);
+          }
+          addThrowTypeCount(b, 'smokegrenade');
+          if (ev.radar_position) {
+            const sSide = resolveRoundPlayerSide(ev.actor_id, ev.side);
+            bumpPlayerRadarCell(radarUtilByP, ev.actor_id, ev.radar_position, ev.area_callout || null, sSide, 'smokegrenade', false);
+            bumpRadarCell(matchRadarUtil, ev.radar_position, ev.area_callout || null, sSide, 'smokegrenade', false);
+          }
+        }
+      }
+    }
+
     const roundByType = {};
     if (hasGrenadeDataset) {
       for (const ut of rThrows) {
@@ -4203,6 +4263,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         : (hasGrenadeDataset && blindsDatasetAvailable && damagesDatasetAvailable ? 'available' : 'limited');
 
       const pThrows = throwsByP.get(pid) || emptyThrowCounts();
+      const pFailedThrows = failedThrowsByP.get(pid) || emptyThrowCounts();
+      const hasFailedEval = hasGrenadeDataset && (blindsDatasetAvailable || damagesDatasetAvailable || firesDatasetAvailable);
       const playerThrowsSummary = hasGrenadeDataset
         ? { ...pThrows }
         : hasSmokeDetonationsOnly
@@ -4279,6 +4341,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         utility_summary: {
           status: utilSummaryStatus,
           throws: playerThrowsSummary,
+          ...(hasFailedEval ? { failed_throws: { ...pFailedThrows } } : {}),
           flash_assists: kills.length ? (flashAssistsByP.get(pid) || 0) : null,
           effective_blinds: blindsDatasetAvailable ? (effectiveBlindsByP.get(pid) || 0) : null,
           enemy_blinds: blindsDatasetAvailable ? (enemyBlindsByP.get(pid) || 0) : null,
@@ -4527,13 +4590,13 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     }
     return any ? Math.round(total * 10) / 10 : null;
   };
-  const aggThrowCounts = (list) => ({
-    total: sumNullableInt(list, (p) => p.utility_summary?.throws?.total),
-    flashbang: sumNullableInt(list, (p) => p.utility_summary?.throws?.flashbang),
-    smokegrenade: sumNullableInt(list, (p) => p.utility_summary?.throws?.smokegrenade),
-    hegrenade: sumNullableInt(list, (p) => p.utility_summary?.throws?.hegrenade),
-    molotov_inc: sumNullableInt(list, (p) => p.utility_summary?.throws?.molotov_inc),
-    decoy: sumNullableInt(list, (p) => p.utility_summary?.throws?.decoy),
+  const aggThrowCounts = (list, field = 'throws') => ({
+    total: sumNullableInt(list, (p) => p.utility_summary?.[field]?.total),
+    flashbang: sumNullableInt(list, (p) => p.utility_summary?.[field]?.flashbang),
+    smokegrenade: sumNullableInt(list, (p) => p.utility_summary?.[field]?.smokegrenade),
+    hegrenade: sumNullableInt(list, (p) => p.utility_summary?.[field]?.hegrenade),
+    molotov_inc: sumNullableInt(list, (p) => p.utility_summary?.[field]?.molotov_inc),
+    decoy: sumNullableInt(list, (p) => p.utility_summary?.[field]?.decoy),
   });
 
   const matchUtilLimitations = [];
@@ -4544,15 +4607,18 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const matchUtilStatus = !(throwsDatasetAvailable || blindsDatasetAvailable || damagesDatasetAvailable)
     ? 'unavailable'
     : (hasGrenadeDataset && blindsDatasetAvailable && damagesDatasetAvailable ? 'available' : 'limited');
+  const hasMatchFailedEval = hasGrenadeDataset && (blindsDatasetAvailable || damagesDatasetAvailable || firesDatasetAvailable);
 
   const summaryUtility = {
     status: matchUtilStatus,
-    total_throws: aggThrowCounts(playersOut),
+    total_throws: aggThrowCounts(playersOut, 'throws'),
+    ...(hasMatchFailedEval ? { failed_throws: aggThrowCounts(playersOut, 'failed_throws') } : {}),
     by_team: teamIds.map((tid) => {
       const tp = playersOut.filter((p) => p.team_id === tid);
       return {
         team_id: tid,
-        throws: aggThrowCounts(tp),
+        throws: aggThrowCounts(tp, 'throws'),
+        ...(hasMatchFailedEval ? { failed_throws: aggThrowCounts(tp, 'failed_throws') } : {}),
         flash_assists: sumNullableInt(tp, (p) => p.utility_summary?.flash_assists),
         effective_blinds: sumNullableInt(tp, (p) => p.utility_summary?.effective_blinds),
         enemy_blinds: sumNullableInt(tp, (p) => p.utility_summary?.enemy_blinds),

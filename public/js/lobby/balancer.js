@@ -287,7 +287,7 @@ export function renderBalancerPageHtml({
             </select>
           </div>
           <div class="field">
-            <label class="field__label" for="bal-cat">${esc(pickLobbyText('Series Scope', 'محدوده سریز'))}</label>
+            <label class="field__label" for="bal-cat">${esc(pickLobbyText('Series Scope', 'محدوده دسته/هفته'))}</label>
             <select class="input" id="bal-cat" data-balancer-cat>
               <option value="">${esc(pickLobbyText('Latest 6 Matches', '۶ بازی آخر'))}</option>
               ${safe.categories.map((c) => `<option value="${esc(c.id)}"${String(categoryId) === String(c.id) ? ' selected' : ''}>${esc(c.name || c.id)}</option>`).join('')}

@@ -12,6 +12,7 @@ import {
   renderLobbyBannerHtml,
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
+  resolveMatchWinnerId,
 } from './banner.js';
 import { subscribe } from '../core/state.js';
 import { esc, fmtDigits, renderSkeleton } from '../core/ui.js';
@@ -44,7 +45,7 @@ export function computeTeamsHeadToHead(data) {
     roundsA += sA;
     roundsB += sB;
 
-    const wId = String(m.winnerTeamId || '');
+    const wId = resolveMatchWinnerId(m);
     if (wId === String(teamA.id)) winsA += 1;
     else if (wId === String(teamB.id)) winsB += 1;
     else ties += 1;
@@ -160,10 +161,10 @@ export function renderLobbyTeamsPageHtml({
                 .map(
                   (c) => `
                     <tr>
-                      <td class="dir-ltr">${esc(c.mapName)}</td>
+                      <td><span class="dir-ltr">${esc(c.mapName)}</span></td>
                       <td>${esc(formatLobbyDate(c.date))}</td>
-                      <td class="num dir-ltr${c.winnerId === String(h2h.teamA.id) ? ' text-accent' : ''}">${esc(formatLobbyCount(c.scoreA))}</td>
-                      <td class="num dir-ltr${c.winnerId === String(h2h.teamB.id) ? ' text-accent' : ''}">${esc(formatLobbyCount(c.scoreB))}</td>
+                      <td class="num${c.winnerId === String(h2h.teamA.id) ? ' text-accent' : ''}"><span class="dir-ltr">${esc(formatLobbyCount(c.scoreA))}</span></td>
+                      <td class="num${c.winnerId === String(h2h.teamB.id) ? ' text-accent' : ''}"><span class="dir-ltr">${esc(formatLobbyCount(c.scoreB))}</span></td>
                     </tr>`
                 )
                 .join('')}
@@ -184,7 +185,7 @@ export function renderLobbyTeamsPageHtml({
           <h2 class="h2h-team__name">${esc(h2h.teamA.name)}</h2>
           <span class="text-xs text-muted">${esc(pickLobbyText(`${h2h.roundsA} total rounds`, `${fmtDigits(h2h.roundsA)} راند مجموع`))}</span>
         </div>
-        <div class="h2h-score dir-ltr">
+        <div class="h2h-score">
           <span>${esc(formatLobbyCount(h2h.winsA))}</span>
           <span class="text-muted">:</span>
           <span>${esc(formatLobbyCount(h2h.winsB))}</span>

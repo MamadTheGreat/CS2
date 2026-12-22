@@ -1033,6 +1033,163 @@ pre {
   border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
+.cs2-radar-fs__badge.is-util-failed {
+  background: rgba(255, 98, 105, 0.18);
+  color: #fda4af;
+  border: 1px solid rgba(255, 98, 105, 0.45);
+}
+
+.cs2-radar-util-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
+  background: rgba(7, 12, 17, 0.55);
+}
+
+.cs2-radar-fs__subbar {
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+
+.cs2-radar-util-chip {
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 0.65;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.cs2-radar-util-chip:hover {
+  opacity: 0.92;
+  border-color: var(--border-strong);
+}
+
+.cs2-radar-util-chip.active {
+  opacity: 1;
+  color: var(--ink-primary);
+}
+
+.cs2-radar-util-chip.active.is-smoke {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.14);
+  color: #bae6fd;
+}
+
+.cs2-radar-util-chip.active.is-flash {
+  border-color: rgba(253, 224, 71, 0.55);
+  background: rgba(253, 224, 71, 0.13);
+  color: #fef08a;
+}
+
+.cs2-radar-util-chip.active.is-molly {
+  border-color: rgba(249, 115, 22, 0.6);
+  background: rgba(249, 115, 22, 0.15);
+  color: #fed7aa;
+}
+
+.cs2-radar-util-chip.active.is-he {
+  border-color: rgba(192, 132, 252, 0.58);
+  background: rgba(192, 132, 252, 0.15);
+  color: #e9d5ff;
+}
+
+.cs2-radar-util-chip.active.is-decoy {
+  border-color: rgba(148, 163, 184, 0.55);
+  background: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
+}
+
+.cs2-radar-util-chip.is-util-failed {
+  opacity: 0.85;
+  border-color: rgba(255, 98, 105, 0.32);
+  color: #fda4af;
+}
+
+.cs2-radar-util-chip.active.is-util-failed {
+  opacity: 1;
+  border-color: rgba(255, 98, 105, 0.65);
+  background: rgba(239, 68, 68, 0.18);
+  color: #ffe4e6;
+}
+
+.cs2-glyph.is-smoke {
+  border-radius: 50%;
+  border: 2px dashed #38bdf8;
+  background: rgba(56, 189, 248, 0.22);
+}
+
+.cs2-glyph.is-flash {
+  border-radius: 50%;
+  border: 2px dashed #fde047;
+  background: rgba(253, 224, 71, 0.22);
+}
+
+.cs2-glyph.is-molly {
+  border-radius: 50%;
+  border: 2px dashed #f97316;
+  background: rgba(249, 115, 22, 0.24);
+}
+
+.cs2-glyph.is-he {
+  border-radius: 50%;
+  border: 2px dashed #c084fc;
+  background: rgba(192, 132, 252, 0.24);
+}
+
+.cs2-glyph.is-decoy {
+  border-radius: 50%;
+  border: 2px dashed #94a3b8;
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.cs2-glyph.is-util-failed {
+  border-radius: 50%;
+  border: 1.5px dashed #fb7185;
+  background: rgba(239, 68, 68, 0.2);
+  color: #ff6b72;
+  font-weight: var(--fw-extrabold);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.cs2-radar-zone-util-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.cs2-radar-util-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.cs2-radar-util-mini.is-util-failed {
+  border-color: rgba(255, 98, 105, 0.35);
+  color: #fda4af;
+}
+
 .cs2-radar-fs__tag {
   display: inline-flex;
   align-items: center;

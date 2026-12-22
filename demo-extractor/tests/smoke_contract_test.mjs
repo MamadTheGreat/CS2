@@ -5517,6 +5517,293 @@ console.log('\n29) Action 4.2.2 — Firestore Security Rules, Tenant Isolation &
   );
 }
 
+console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5v5 Club RTL, Overall Score, Gold Badges, Medal Filters & H2H');
+{
+  // 30A: Extractor detects per-type utility & failed throws (mid-air molotov, 0-dmg molotov/HE, 0-blind flash) + emits typed/failed radar hotspots
+  const utilPair430 = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', playback_ticks: 45000, date: '2026-12-22T01:00:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-22T01:00:00.000Z',
+    warnings: [],
+    roundTickSideLookup: new Map([['1:101', 'T'], ['1:102', 'T'], ['1:201', 'CT']]),
+    datasets: {
+      players: [
+        { steamid: '101', name: 'SupportT', side: 'T' },
+        { steamid: '102', name: 'EntryT', side: 'T' },
+        { steamid: '201', name: 'AnchorCT', side: 'CT' },
+      ],
+      rounds: [
+        { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 7000, official_end_tick: 7200, winner_side: 'T', reason_name: 'elimination', is_knife_round: false },
+      ],
+      kills: [
+        { round_num: 1, tick: 3500, attacker_steamid: '102', attacker_side: 'T', victim_steamid: '201', victim_side: 'CT', weapon: 'ak47', attacker_position: { x: -500, y: -1850, z: 0 }, victim_position: { x: -900, y: -1950, z: 0 } },
+      ],
+      damages: [
+        { round_num: 1, tick: 2600, attacker_steamid: '101', victim_steamid: '201', weapon: 'hegrenade', dmg_health: 42 },
+      ],
+      shots: [],
+      blinds: [
+        { round_num: 1, tick: 2150, attacker_steamid: '101', victim_steamid: '201', blind_duration: 2.3 },
+      ],
+      bomb: [],
+      fires: [
+        { round_num: 1, tick: 2350, start_tick: 2350, end_tick: 2800, thrower_steamid: '101', x: -1150, y: -1800, z: 0 },
+      ],
+      smokes: [
+        { round_num: 1, tick: 1900, start_tick: 1900, end_tick: 3180, thrower_steamid: '101', thrower_side: 'T', x: -200, y: -550, z: -100 },
+      ],
+      grenades: [
+        { round_num: 1, tick: 1900, start_tick: 1820, thrower_steamid: '101', type: 'smokegrenade', entity_id: 9001, x: -200, y: -550, z: -100 },
+        { round_num: 1, tick: 2150, start_tick: 2080, thrower_steamid: '101', type: 'flashbang', entity_id: 9002, x: -450, y: -1750, z: 0 },
+        { round_num: 1, tick: 2220, start_tick: 2180, thrower_steamid: '101', type: 'flashbang', entity_id: 9003, x: -750, y: -1400, z: 0 },
+        { round_num: 1, tick: 2350, start_tick: 2290, thrower_steamid: '101', type: 'incgrenade', entity_id: 9004, x: -1150, y: -1800, z: 0 },
+        { round_num: 1, tick: 2450, start_tick: 2390, thrower_steamid: '101', type: 'molotov', entity_id: 9005, x: -650, y: -1950, z: 40 },
+        { round_num: 1, tick: 2600, start_tick: 2540, thrower_steamid: '101', type: 'hegrenade', entity_id: 9006, x: -850, y: -1900, z: 0 },
+        { round_num: 1, tick: 2750, start_tick: 2690, thrower_steamid: '101', type: 'hegrenade', entity_id: 9007, x: 50, y: -2150, z: 60 },
+      ],
+      item_events: [],
+      round_economy: [],
+      stats: [{ steamid: '101', rounds_played: 1, kills: 0, deaths: 0, assists: 1, headshots: 0, dmg: 42 }],
+    },
+  }, {
+    sourceFiles: [{ file_name: 'util_430.json', file_size_bytes: 1024, sha256: 'e'.repeat(64) }],
+    overviewFile: 'util_430.overview.json',
+    deepFile: 'util_430.deep.json',
+  });
+  utilPair430.overview.provenance.deep_file_sha256 = 'f'.repeat(64);
+  const utilOvErrs430 = validateAgainstSchema(overviewSchema, overviewSchema, utilPair430.overview);
+  const utilDpErrs430 = validateAgainstSchema(deepSchema, deepSchema, utilPair430.deep);
+  const utilThrows430 = utilPair430.deep.rounds[0]?.utility_throws || [];
+  const p101Summary430 = utilPair430.overview.players.find((p) => p.player_id === 'steam:101');
+  const p101UtilHs430 = p101Summary430?.tactical_metrics?.radar_hotspots?.utility || [];
+  const matchUtilSummary430 = utilPair430.overview.summary?.utility_summary;
+  const ovBytes430 = Buffer.byteLength(JSON.stringify(utilPair430.overview), 'utf8');
+
+  const midairMol = utilThrows430.find((u) => u.utility_type === 'molotov');
+  const zeroDmgInc = utilThrows430.find((u) => u.utility_type === 'incgrenade');
+  const okHe = utilThrows430.find((u) => u.utility_type === 'hegrenade' && u.damage_dealt > 0);
+  const failHe = utilThrows430.find((u) => u.utility_type === 'hegrenade' && (u.damage_dealt || 0) === 0);
+  const okFlash = utilThrows430.find((u) => u.utility_type === 'flashbang' && u.enemies_blinded > 0);
+  const failFlash = utilThrows430.find((u) => u.utility_type === 'flashbang' && (u.enemies_blinded || 0) === 0);
+
+  assert(
+    utilOvErrs430.length === 0 &&
+    utilDpErrs430.length === 0 &&
+    ovBytes430 < 40960 &&
+    midairMol?.popped_midair === true && midairMol?.failed === true &&
+    zeroDmgInc?.popped_midair === false && zeroDmgInc?.failed === true &&
+    okHe?.failed === false && failHe?.failed === true &&
+    okFlash?.failed === false && failFlash?.failed === true &&
+    p101Summary430?.utility_summary?.failed_throws?.total === 4 &&
+    matchUtilSummary430?.failed_throws?.total === 4 &&
+    p101UtilHs430.some((h) => h.utility_type === 'molotov' && h.failed === true) &&
+    p101UtilHs430.some((h) => h.utility_type === 'hegrenade' && !h.failed) &&
+    p101UtilHs430.some((h) => h.utility_type === 'hegrenade' && h.failed === true),
+    'Extractor detects mid-air molotov, 0-dmg molotov/HE, and 0-blind flashbang as failed utility with typed radar hotspots & schema parity',
+    `ovErrs=${utilOvErrs430.length}, dpErrs=${utilDpErrs430.length}, failed=${p101Summary430?.utility_summary?.failed_throws?.total}, bins=${p101UtilHs430.length}, bytes=${ovBytes430}`,
+    'Per-type + failed utility extraction & schema parity verified'
+  );
+
+  // 30B: CS2RadarMap separates utility subtypes & failed markers (single + multi-match) and renders subtype subbar + X glyphs
+  const radarSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const radarSb430 = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSb430.globalThis = radarSb430.window;
+  vm.runInNewContext(radarSrc430, radarSb430, { filename: 'public/radar-map.js' });
+  const Radar430 = radarSb430.window.CS2RadarMap || radarSb430.module.exports;
+
+  const singleUtilDs430 = Radar430.extractMatchRadarPoints({
+    overview: utilPair430.overview,
+    deep: utilPair430.deep,
+    mapName: 'de_mirage',
+    focusSteamId: '101',
+    focusScope: 'player',
+  });
+  const multiUtilDs430 = Radar430.aggregateMultiMatchRadarData([
+    { overview: utilPair430.overview, mapName: 'de_mirage', focusSteamId: '101' },
+    { overview: utilPair430.overview, mapName: 'de_mirage', focusSteamId: '101' },
+  ], 'de_mirage');
+  const utilSvgAll430 = Radar430.renderRadarComponentHtml(singleUtilDs430, {
+    levelFilter: 'all',
+    layers: { kills: false, deaths: false, bomb_plants: false, utility: true },
+  }, { radarId: 'u430_all', mode: 'single' });
+  const utilSvgFailedOnly430 = Radar430.renderRadarComponentHtml(multiUtilDs430, {
+    levelFilter: 'all',
+    layers: { kills: false, deaths: false, bomb_plants: false, utility: true },
+    utilityFailedOnly: true,
+  }, { radarId: 'u430_fail', mode: 'multi' });
+
+  assert(
+    singleUtilDs430.counts.utility === 7 &&
+    singleUtilDs430.counts.utilityFailed === 4 &&
+    singleUtilDs430.counts.utilityByType.smokegrenade === 1 &&
+    singleUtilDs430.counts.utilityByType.flashbang === 2 &&
+    singleUtilDs430.counts.utilityByType.molotov_inc === 2 &&
+    singleUtilDs430.counts.utilityByType.hegrenade === 2 &&
+    multiUtilDs430.counts.utility === 14 &&
+    multiUtilDs430.counts.utilityFailed === 8 &&
+    multiUtilDs430.counts.utilityByType.molotov_inc === 4 &&
+    utilSvgAll430.includes('cs2-radar-util-subbar') &&
+    utilSvgAll430.includes('data-util-subtype="molotov_inc"') &&
+    utilSvgAll430.includes('is-util-failed') &&
+    utilSvgAll430.includes('stroke="#ff6b72"') &&
+    utilSvgFailedOnly430.includes('is-util-failed') &&
+    !utilSvgFailedOnly430.includes('is-util-smokegrenade"'),
+    'CS2RadarMap tracks per-type utility counts, preserves failed throws across single & multi-match aggregation, and renders typed + X markers',
+    `single=${singleUtilDs430.counts.utility}/${singleUtilDs430.counts.utilityFailed}, multi=${multiUtilDs430.counts.utility}/${multiUtilDs430.counts.utilityFailed}`,
+    'Single + multi-match typed utility & failed X markers verified'
+  );
+
+  // 30C: 5v5 Club fixes — winnerId fallback, Overall Score sort, Gold-only badges (0 PNGs), Medal order & Match/Week filters, Teams H2H, RTL tables & Series FA label
+  const prevWin430 = globalThis.window;
+  let curLocale430 = 'fa';
+  globalThis.window = {
+    CS2I18n: {
+      getLocale: () => curLocale430,
+      setLocale: (l) => { curLocale430 = l === 'en' ? 'en' : 'fa'; },
+      t: (_k, _v, f) => f || '',
+    },
+    location: { origin: 'http://localhost:3000', pathname: '/lobby/players' },
+  };
+
+  try {
+    const [bannerMod430, playersMod430, medalsMod430, teamsMod430, matchesMod430, seriesMod430] = await Promise.all([
+      import(new URL('../../public/js/lobby/banner.js', import.meta.url).href),
+      import(new URL('../../public/js/lobby/players.js', import.meta.url).href),
+      import(new URL('../../public/js/lobby/medals.js', import.meta.url).href),
+      import(new URL('../../public/js/lobby/teams.js', import.meta.url).href),
+      import(new URL('../../public/js/lobby/matches.js', import.meta.url).href),
+      import(new URL('../../public/js/lobby/series.js', import.meta.url).href),
+    ]);
+
+    const lobbyFx430 = {
+      teams: [
+        { id: 'tA', name: 'Team Alpha' },
+        { id: 'tB', name: 'Team Bravo' },
+      ],
+      maps: [
+        { id: 'de_mirage', name: 'Mirage', active: true },
+        { id: 'de_inferno', name: 'Inferno', active: true },
+      ],
+      categories: [
+        { id: 'w1', name: 'Week 1', date: '2026-12-10' },
+        { id: 'w2', name: 'Week 2', date: '2026-12-18' },
+      ],
+      players: [
+        { id: 'p1', name: 'AcePlayer', role: 'Rifler' },
+        { id: 'p2', name: 'SolidPlayer', role: 'Support' },
+      ],
+      matches: [
+        {
+          id: 'm1',
+          date: '2026-12-10',
+          mapId: 'de_mirage',
+          categoryId: 'w1',
+          team1Id: 'tA',
+          team2Id: 'tB',
+          score1: 13,
+          score2: 8,
+          winnerId: 'tA', // Legacy winnerId without winnerTeamId
+          stats: [
+            { playerId: 'p1', teamId: 'tA', k: 26, d: 14, a: 6, adr: 112, hs: 58, mvps: 5 },
+            { playerId: 'p2', teamId: 'tB', k: 15, d: 18, a: 3, adr: 72, hs: 40, mvps: 1 },
+          ],
+        },
+        {
+          id: 'm2',
+          date: '2026-12-18',
+          mapId: 'de_inferno',
+          categoryId: 'w2',
+          team1Id: 'tA',
+          team2Id: 'tB',
+          score1: 9,
+          score2: 13,
+          // Neither winnerTeamId nor winnerId — should still resolve tB from score2 > score1
+          stats: [
+            { playerId: 'p1', teamId: 'tA', k: 22, d: 16, a: 4, adr: 95, hs: 52, mvps: 3 },
+            { playerId: 'p2', teamId: 'tB', k: 18, d: 15, a: 5, adr: 84, hs: 45, mvps: 4 },
+          ],
+        },
+      ],
+      medals: [
+        { id: 'med_b1', playerId: 'p2', medalKey: 'match_mvp', scope: 'match', refId: 'm2', refLabel: 'Inferno', refDate: '2026-12-18' },
+        { id: 'med_s1', playerId: 'p1', medalKey: 'fartang_weekly_mvp', scope: 'weekly', refId: 'w1', refLabel: 'Week 1', refDate: '2026-12-10' },
+      ],
+      lobbyState: { mode: 'bo3', step: 'pick', turn: 'A', picks: { A: [], B: [] }, bans: [] },
+    };
+
+    const aggPlayers430 = playersMod430.aggregateLobbyPlayers(lobbyFx430);
+    const p1Agg430 = aggPlayers430.find((x) => x.id === 'p1');
+    const p2Agg430 = aggPlayers430.find((x) => x.id === 'p2');
+    const playersHtml430 = playersMod430.renderLobbyPlayersPageHtml({ data: lobbyFx430 });
+
+    const mergedMedals430 = medalsMod430.buildMergedMedalsList(lobbyFx430);
+    const tierRanks430 = mergedMedals430.map((m) => medalsMod430.getMedalTierInfo(m.medalKey, m.scope).tierRank);
+    const medalsTierOrderOk = tierRanks430.every((r, i) => i === 0 || r >= tierRanks430[i - 1]);
+    const medalsHtmlW1 = medalsMod430.renderLobbyMedalsPageHtml({ data: lobbyFx430, weeklyFilter: 'w1' });
+    const medalsHtmlM2 = medalsMod430.renderLobbyMedalsPageHtml({ data: lobbyFx430, matchFilter: 'm2' });
+
+    const h2h430 = teamsMod430.computeTeamsHeadToHead(lobbyFx430);
+    const teamsHtml430 = teamsMod430.renderLobbyTeamsPageHtml({ data: lobbyFx430 });
+
+    const seriesFaItem430 = bannerMod430.LOBBY_SUBNAV_ITEMS.find((it) => it.key === 'series');
+    const filteredWinnerMatches430 = matchesMod430.filterLobbyMatches(lobbyFx430.matches, { winnerId: 'tB' });
+    const builtSeries430 = seriesMod430.buildSeriesSummaries(lobbyFx430);
+
+    const playersSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/players.js'), 'utf8');
+    const bannerSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/banner.js'), 'utf8');
+    const teamsSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/teams.js'), 'utf8');
+    const matchesLobbySrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/matches.js'), 'utf8');
+    const seriesSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/lobby/series.js'), 'utf8');
+    const lobbyCssSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/lobby.css'), 'utf8');
+    const swSrc430 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const noTdDirLtr = [playersSrc430, teamsSrc430, matchesLobbySrc430, seriesSrc430].every(
+      (s) => !/<td[^>]*\bdir-ltr\b/i.test(s)
+    );
+    const noPngMedals = !/\.png/i.test(playersSrc430) && !/\.png/i.test(bannerSrc430) && !/medal-card__img/i.test(playersSrc430);
+    const seriesFaNormalized = seriesFaItem430?.fa === 'دسته‌ها/هفته‌ها' &&
+      ![bannerSrc430, matchesLobbySrc430, seriesSrc430].some((s) => /سریز/.test(s));
+
+    const awardsSectionW1 = medalsHtmlW1.split('فهرست مدال‌های لیگ')[0] || medalsHtmlW1;
+    const awardsSectionM2 = medalsHtmlM2.split('فهرست مدال‌های لیگ')[0] || medalsHtmlM2;
+
+    assert(
+      p1Agg430?.wins === 1 && p1Agg430?.winRate === 50 &&
+      p2Agg430?.wins === 1 && p2Agg430?.winRate === 50 &&
+      p1Agg430?.overallScore > p2Agg430?.overallScore &&
+      playersHtml430.includes('امتیاز کلی') &&
+      playersHtml430.includes('lobby-gold-badge') &&
+      !playersHtml430.includes('medal-card--silver') &&
+      playersHtml430.indexOf('AcePlayer') < playersHtml430.indexOf('SolidPlayer') &&
+      noPngMedals &&
+      medalsTierOrderOk &&
+      medalsMod430.getMedalTierInfo(mergedMedals430[0]?.medalKey, mergedMedals430[0]?.scope).tier === 'gold' &&
+      medalsHtmlW1.includes('data-medal-week-filter') &&
+      medalsHtmlW1.includes('data-medal-match-filter') &&
+      awardsSectionW1.includes('MVP هفتگی فرتنگ') &&
+      !awardsSectionW1.includes('MVP مسابقه') &&
+      awardsSectionM2.includes('MVP مسابقه') &&
+      !awardsSectionM2.includes('MVP هفتگی فرتنگ') &&
+      h2h430.winsA === 1 && h2h430.winsB === 1 &&
+      h2h430.byMap.length === 2 &&
+      h2h430.byMap.every((r) => (r.winsA + r.winsB) === 1) &&
+      !teamsHtml430.includes('h2h-score dir-ltr') &&
+      filteredWinnerMatches430.length === 1 && filteredWinnerMatches430[0]?.id === 'm2' &&
+      builtSeries430.every((s) => s.standings.length >= 1) &&
+      noTdDirLtr &&
+      lobbyCssSrc430.includes('[dir="rtl"] .lobby-table th.num') &&
+      seriesFaNormalized &&
+      /cs2-lobby-pwa-v\d+/.test(swSrc430),
+      '5v5 Club resolves winnerId/scores, sorts by Overall Score, shows Gold-only SVG badges, orders Gold->Silver->Bronze with Match/Week filters, aligns RTL tables & renames Series to دسته‌ها/هفته‌ها',
+      `p1WR=${p1Agg430?.winRate}%, h2h=${h2h430.winsA}:${h2h430.winsB}, tiers=${tierRanks430.join(',')}, noPng=${noPngMedals}, rtlOk=${noTdDirLtr}`,
+      '5v5 Club leaderboard, medals, teams H2H, RTL tables & Series rename verified'
+    );
+  } finally {
+    if (prevWin430 === undefined) delete globalThis.window;
+    else globalThis.window = prevWin430;
+  }
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

@@ -1078,10 +1078,23 @@ function renderDetailTabBody(localState, match, metrics, locale) {
       : '';
 
     const util = metrics.utility?.throws || {};
+    const failedUtil = metrics.utility?.failed_throws || {};
     const smokeThrows = util.smokegrenade ?? util.smoke ?? util.smokes ?? 0;
     const flashThrows = util.flashbang ?? util.flash ?? util.flashes ?? 0;
     const molotovThrows = util.molotov_inc ?? util.molotov ?? util.incendiary ?? util.fire ?? 0;
     const heThrows = util.hegrenade ?? util.he ?? 0;
+    const flashFailed = failedUtil.flashbang ?? 0;
+    const molotovFailed = (failedUtil.molotov || 0) + (failedUtil.incgrenade || 0) + (failedUtil.molotov_inc || 0);
+    const heFailed = failedUtil.hegrenade ?? 0;
+    const fmtUtilCount = (total, failedCount) => {
+      const base = fmtDigits(total);
+      if (failedCount > 0) {
+        return isFa
+          ? `${base} (${fmtDigits(failedCount)} ناموفق)`
+          : `${base} (${failedCount} failed)`;
+      }
+      return base;
+    };
     const enemyFlashed = metrics.ef || metrics.utility?.enemy_blinds || metrics.utility?.effective_blinds || 0;
     const utilDamage = metrics.ud || metrics.utility?.total_utility_damage || 0;
 
@@ -1113,9 +1126,9 @@ function renderDetailTabBody(localState, match, metrics, locale) {
         <h2 class="text-sm">${esc(isFa ? 'یوتیلیتی' : 'Utility Summary')}</h2>
         <div class="match-kv-grid">
           <div class="match-kv"><span>${esc(isFa ? 'اسموک' : 'Smokes')}</span><b>${esc(fmtDigits(smokeThrows))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'فلش' : 'Flashes')}</span><b>${esc(fmtDigits(flashThrows))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'مولوتف/آتش' : 'Molotov / Incendiary')}</span><b>${esc(fmtDigits(molotovThrows))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'نارنجک HE' : 'HE Grenades')}</span><b>${esc(fmtDigits(heThrows))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'فلش' : 'Flashes')}</span><b>${esc(fmtUtilCount(flashThrows, flashFailed))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'مولوتف/آتش' : 'Molotov / Incendiary')}</span><b>${esc(fmtUtilCount(molotovThrows, molotovFailed))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'نارنجک HE' : 'HE Grenades')}</span><b>${esc(fmtUtilCount(heThrows, heFailed))}</b></div>
           <div class="match-kv"><span>${esc(isFa ? 'دشمن فلش‌شده' : 'Enemies Flashed')}</span><b>${esc(fmtDigits(enemyFlashed))}</b></div>
           <div class="match-kv"><span>${esc(isFa ? 'دمیج یوتیلیتی' : 'Utility Damage')}</span><b>${esc(fmtDigits(utilDamage))}</b></div>
         </div>

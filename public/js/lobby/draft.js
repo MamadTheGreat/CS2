@@ -12,6 +12,7 @@ import {
   renderLobbyBannerHtml,
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
+  resolveMatchWinnerId,
 } from './banner.js';
 import { post } from '../core/api.js';
 import { getInMemoryAdminPin } from '../core/auth.js';
@@ -38,8 +39,9 @@ export function buildDraftAdvisorRows(data) {
     if (!statsByMap.has(mid)) continue;
     const row = statsByMap.get(mid);
     row.games += 1;
-    if (String(match.winnerTeamId || '') === String(match.team1Id || '')) row.winsA += 1;
-    else if (String(match.winnerTeamId || '') === String(match.team2Id || '')) row.winsB += 1;
+    const wId = resolveMatchWinnerId(match);
+    if (wId && wId === String(match.team1Id || '')) row.winsA += 1;
+    else if (wId && wId === String(match.team2Id || '')) row.winsB += 1;
     if (String(match.date || '') > row.lastDate) row.lastDate = String(match.date || '');
   }
 

@@ -10,7 +10,7 @@ import { esc, fmtDate, fmtDigits, getLocale, t } from '../core/ui.js';
 export const LOBBY_SUBNAV_ITEMS = [
   { key: 'overview', href: '/lobby', en: 'Overview', fa: 'نمای کلی', icon: '📊' },
   { key: 'matches', href: '/lobby/matches', en: 'Matches', fa: 'مسابقات', icon: '🎯' },
-  { key: 'series', href: '/lobby/series', en: 'Series', fa: 'سریزها', icon: '🗂️' },
+  { key: 'series', href: '/lobby/series', en: 'Series', fa: 'دسته‌ها/هفته‌ها', icon: '🗂️' },
   { key: 'draft', href: '/lobby/draft', en: 'Map Draft', fa: 'درفت مپ', icon: '🗺️' },
   { key: 'balancer', href: '/lobby/balancer', en: 'Team Balancer', fa: 'تیم‌ساز', icon: '⚖️' },
   { key: 'players', href: '/lobby/players', en: 'Players', fa: 'بازیکنان', icon: '👥' },
@@ -78,14 +78,32 @@ export function indexById(list) {
   return map;
 }
 
+export function resolveMatchWinnerId(match) {
+  if (!match || typeof match !== 'object') return '';
+  const explicit = String(match.winnerTeamId || match.winnerId || '').trim();
+  if (explicit) return explicit;
+  const s1 = Number(match.score1);
+  const s2 = Number(match.score2);
+  if (Number.isFinite(s1) && Number.isFinite(s2)) {
+    if (s1 > s2) return String(match.team1Id || '').trim();
+    if (s2 > s1) return String(match.team2Id || '').trim();
+  }
+  return '';
+}
+
 export function normalizeLobbyData(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const matches = (Array.isArray(src.matches) ? src.matches : []).map((m) => {
+    if (!m || typeof m !== 'object') return m;
+    const wId = resolveMatchWinnerId(m);
+    return { ...m, winnerTeamId: wId, winnerId: wId };
+  });
   return {
     players: Array.isArray(src.players) ? src.players : [],
     teams: Array.isArray(src.teams) ? src.teams : [],
     maps: Array.isArray(src.maps) ? src.maps : [],
     categories: Array.isArray(src.categories) ? src.categories : [],
-    matches: Array.isArray(src.matches) ? src.matches : [],
+    matches,
     rounds: Array.isArray(src.rounds) ? src.rounds : [],
     medals: Array.isArray(src.medals) ? src.medals : [],
     demoArchives: Array.isArray(src.demoArchives) ? src.demoArchives : [],
@@ -166,7 +184,7 @@ export function renderLobbyBannerHtml({ activeSubKey = 'overview', readOnly = is
             readOnly
               ? pickLobbyText(
                   'Public read-only view of match history, series, map drafts, and leaderboards. Your personal demos and Google Drive remain completely private.',
-                  'نمای عمومی و فقط‌خواندنی تاریخچه مسابقات، سریزها، درفت مپ و جدول بازیکنان. دموهای شخصی و گوگل درایو شما کاملاً خصوصی و جدا هستند.'
+                  'نمای عمومی و فقط‌خواندنی تاریخچه مسابقات، دسته‌ها/هفته‌ها، درفت مپ و جدول بازیکنان. دموهای شخصی و گوگل درایو شما کاملاً خصوصی و جدا هستند.'
                 )
               : pickLobbyText(
                   'Interactive community 5v5 league hub. Personal Google Drive matches remain separate from shared lobby records.',
@@ -210,4 +228,174 @@ export function renderLobbyErrorHtml(message) {
 
 export function formatLobbyCount(n) {
   return fmtDigits(Number(n) || 0);
+}
+
+export function computeLobbyMatchScore(stat) {
+  if (!stat || typeof stat !== 'object') return 0;
+  const kills = Number(stat.k ?? stat.kills ?? 0) || 0;
+  const deaths = Number(stat.d ?? stat.deaths ?? 0) || 0;
+  const kd = deaths > 0 ? kills / deaths : kills;
+  const hsPct = Math.min(100, Math.max(0, Number(stat.hs ?? 0) || 0));
+  const assists = Number(stat.a ?? stat.assists ?? 0) || 0;
+  const damage = Number(stat.damage ?? 0) || 0;
+  const adr = Number(stat.adr ?? 0) || 0;
+  const ud = Number(stat.ud ?? 0) || 0;
+  const rawMvp = stat.mvp ?? stat.mvps ?? 0;
+  const mvp = typeof rawMvp === 'boolean' ? (rawMvp ? 1 : 0) : (Number(rawMvp) || 0);
+  const score =
+    Math.min(kd / 2, 1) * 3 +
+    Math.min(damage / 3000, 1) * 2.2 +
+    Math.min(mvp / 5, 1) * 1.5 +
+    Math.min(adr / 150, 1) * 1.2 +
+    Math.min(assists / 10, 1) * 0.8 +
+    Math.min(ud / 350, 1) * 0.8 +
+    (hsPct / 100) * 0.5;
+  return Math.round(score * 10) / 10;
+}
+
+export const GOLD_MEDAL_LABELS = {
+  hall_of_fame_mvp: { en: 'Hall of Fame MVP', fa: 'MVP تالار افتخار' },
+  headshot_ace_gold: { en: 'Headshot Ace (Gold)', fa: 'هدشات ایس طلایی' },
+  kd_legend: { en: 'K/D Legend', fa: 'افسانهٔ K/D' },
+  support_legend: { en: 'Support Legend', fa: 'افسانهٔ ساپورت' },
+};
+
+export function computeDynamicGoldMedals(data) {
+  const safe = normalizeLobbyData(data);
+  const byId = new Map();
+  for (const p of safe.players) {
+    const id = String(p?.id || '');
+    if (!id) continue;
+    byId.set(id, {
+      id,
+      games: 0,
+      wins: 0,
+      k: 0,
+      d: 0,
+      a: 0,
+      ef: 0,
+      ud: 0,
+      hsSum: 0,
+      hsCount: 0,
+      adrSum: 0,
+      adrCount: 0,
+      scoreSum: 0,
+    });
+  }
+
+  let latestDate = '';
+  for (const m of safe.matches) {
+    const dStr = String(m?.date || '');
+    if (dStr && dStr > latestDate) latestDate = dStr;
+    const wId = resolveMatchWinnerId(m);
+    const stats = Array.isArray(m?.stats) ? m.stats : [];
+    for (const s of stats) {
+      const pid = String(s?.playerId || '');
+      if (!pid || !byId.has(pid)) continue;
+      const r = byId.get(pid);
+      r.games += 1;
+      if (wId && String(s.teamId || '') === wId) r.wins += 1;
+      r.k += Number(s.k ?? s.kills ?? 0) || 0;
+      r.d += Number(s.d ?? s.deaths ?? 0) || 0;
+      r.a += Number(s.a ?? s.assists ?? 0) || 0;
+      r.ef += Number(s.ef ?? 0) || 0;
+      r.ud += Number(s.ud ?? 0) || 0;
+      if (s.hs !== undefined && s.hs !== null && s.hs !== '') {
+        r.hsSum += Number(s.hs) || 0;
+        r.hsCount += 1;
+      }
+      if (s.adr !== undefined && s.adr !== null && s.adr !== '') {
+        r.adrSum += Number(s.adr) || 0;
+        r.adrCount += 1;
+      }
+      r.scoreSum += computeLobbyMatchScore(s);
+    }
+  }
+
+  const active = Array.from(byId.values())
+    .filter((r) => r.games > 0)
+    .map((r) => ({
+      ...r,
+      kd: r.d > 0 ? r.k / r.d : r.k,
+      avgHs: r.hsCount > 0 ? r.hsSum / r.hsCount : 0,
+      avgAdr: r.adrCount > 0 ? r.adrSum / r.adrCount : 0,
+      overallScore: r.games > 0 ? r.scoreSum / r.games : 0,
+      supportScore: r.a + r.ef * 0.5 + r.ud * 0.05,
+    }));
+
+  if (!active.length) return [];
+
+  const mkGold = (medalKey, row, valueLabel) => ({
+    id: `overall:${medalKey}`,
+    medalKey,
+    scope: 'overall',
+    tier: 'gold',
+    playerId: row.id,
+    refId: 'overall',
+    refLabel: pickLobbyText('Overall Hall of Fame', 'تالار افتخار کلی لیگ'),
+    refDate: latestDate,
+    awardedAt: latestDate,
+    valueLabel,
+    dynamic: true,
+  });
+
+  const out = [];
+  const mvp = [...active].sort(
+    (a, b) =>
+      b.overallScore - a.overallScore ||
+      b.wins - a.wins ||
+      b.kd - a.kd ||
+      b.avgAdr - a.avgAdr ||
+      b.games - a.games ||
+      a.id.localeCompare(b.id)
+  )[0];
+  if (mvp && mvp.overallScore > 0) {
+    out.push(mkGold('hall_of_fame_mvp', mvp, `${mvp.overallScore.toFixed(1)}/10`));
+  }
+
+  const hsWinner = [...active]
+    .filter((r) => r.hsCount > 0 && r.avgHs > 0)
+    .sort(
+      (a, b) =>
+        b.avgHs - a.avgHs ||
+        b.k - a.k ||
+        b.overallScore - a.overallScore ||
+        b.games - a.games ||
+        a.id.localeCompare(b.id)
+    )[0];
+  if (hsWinner) {
+    out.push(mkGold('headshot_ace_gold', hsWinner, `${Math.round(hsWinner.avgHs)}% HS`));
+  }
+
+  const kdWinner = [...active]
+    .filter((r) => r.k > 0)
+    .sort(
+      (a, b) =>
+        b.kd - a.kd ||
+        b.k - a.k ||
+        b.overallScore - a.overallScore ||
+        b.games - a.games ||
+        a.id.localeCompare(b.id)
+    )[0];
+  if (kdWinner) {
+    out.push(mkGold('kd_legend', kdWinner, `K/D ${kdWinner.kd.toFixed(2)}`));
+  }
+
+  const supWinner = [...active]
+    .filter((r) => r.supportScore > 0)
+    .sort(
+      (a, b) =>
+        b.supportScore - a.supportScore ||
+        b.a - a.a ||
+        b.ef + b.ud - (a.ef + a.ud) ||
+        b.overallScore - a.overallScore ||
+        b.games - a.games ||
+        a.id.localeCompare(b.id)
+    )[0];
+  if (supWinner) {
+    const valLbl = supWinner.ud > 0 ? `${supWinner.a} AST · ${Math.round(supWinner.ud)} UD` : `${supWinner.a} AST`;
+    out.push(mkGold('support_legend', supWinner, valLbl));
+  }
+
+  return out;
 }

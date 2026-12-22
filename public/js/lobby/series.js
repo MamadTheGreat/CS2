@@ -13,6 +13,7 @@ import {
   renderLobbyBannerHtml,
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
+  resolveMatchWinnerId,
 } from './banner.js';
 import { renderMatchCardHtml } from './matches.js';
 import { subscribe } from '../core/state.js';
@@ -61,7 +62,7 @@ export function buildSeriesSummaries(data) {
       const playerTotals = new Map();
 
       for (const m of sortedMatches) {
-        const wId = String(m.winnerTeamId || '');
+        const wId = resolveMatchWinnerId(m);
         if (wId) winsByTeam.set(wId, (winsByTeam.get(wId) || 0) + 1);
         const mp = mapMap.get(String(m.mapId));
         if (mp?.name) mapNames.add(String(mp.name));
@@ -98,7 +99,7 @@ export function buildSeriesSummaries(data) {
 
       const leader = standings.length
         ? standings.length > 1 && standings[0].wins === standings[1].wins
-          ? pickLobbyText('Tied Series', 'سریز برابر')
+          ? pickLobbyText('Tied Series', 'دسته برابر')
           : standings[0].name
         : pickLobbyText('No Winner Yet', 'بدون برنده');
 
@@ -145,10 +146,10 @@ export function renderLobbySeriesPageHtml({
       <div class="container lobby-page">
         ${bannerHtml}
         ${renderLobbyEmptyHtml(
-          pickLobbyText('No series published yet', 'هنوز سریزی ثبت نشده است'),
+          pickLobbyText('No series published yet', 'هنوز دسته یا هفته‌ای ثبت نشده است'),
           pickLobbyText(
             'When 5v5 lobby series and match nights are added, their full recap cards and top performers will appear here.',
-            'پس از ثبت شب‌های مسابقه و سریزهای لیگ ۵v۵، کارت‌های خلاصه و برترین بازیکنان هر سریز اینجا نمایش داده می‌شوند.'
+            'پس از ثبت شب‌های مسابقه و دسته‌ها/هفته‌های لیگ ۵v۵، کارت‌های خلاصه و برترین بازیکنان هر هفته اینجا نمایش داده می‌شوند.'
           )
         )}
       </div>`;
@@ -184,7 +185,7 @@ export function renderLobbySeriesPageHtml({
             <span class="lobby-chip">${esc(pickLobbyText(`${s.matches.length} games`, `${fmtDigits(s.matches.length)} بازی`))}</span>
           </div>
           <div class="lobby-series-card__score">
-            <span class="text-muted">${esc(pickLobbyText('Series Leader', 'پیشتاز سریز'))}</span>
+            <span class="text-muted">${esc(pickLobbyText('Series Leader', 'پیشتاز دسته/هفته'))}</span>
             <strong class="text-accent">${esc(s.leader)}</strong>
           </div>
           ${mapsHtml ? `<div class="lobby-series-card__chips">${mapsHtml}</div>` : ''}
@@ -211,10 +212,10 @@ export function renderLobbySeriesPageHtml({
                 (p) => `
                   <tr>
                     <td><a href="/lobby/players/${encodeURIComponent(p.id)}" data-nav-link class="lobby-table__player-link">${esc(p.name)}</a></td>
-                    <td class="num dir-ltr">${esc(formatLobbyCount(p.games))}</td>
-                    <td class="num dir-ltr">${esc(fmtDigits(`${p.k} / ${p.d}`))}</td>
-                    <td class="num dir-ltr">${esc(fmtDigits(p.kd.toFixed(2)))}</td>
-                    <td class="num dir-ltr">${esc(p.avgAdr !== null ? fmtDigits(p.avgAdr.toFixed(0)) : '—')}</td>
+                    <td class="num"><span class="dir-ltr">${esc(formatLobbyCount(p.games))}</span></td>
+                    <td class="num"><span class="dir-ltr">${esc(fmtDigits(`${p.k} / ${p.d}`))}</span></td>
+                    <td class="num"><span class="dir-ltr">${esc(fmtDigits(p.kd.toFixed(2)))}</span></td>
+                    <td class="num"><span class="dir-ltr">${esc(p.avgAdr !== null ? fmtDigits(p.avgAdr.toFixed(0)) : '—')}</span></td>
                   </tr>`
               )
               .join('')}
@@ -227,14 +228,14 @@ export function renderLobbySeriesPageHtml({
     ? `<div class="lobby-match-list">${activeSeries.matches
         .map((m) => renderMatchCardHtml(m, lookups, { expanded: expandedMatchIds.has(String(m.id)) }))
         .join('')}</div>`
-    : `<p class="text-sm text-muted">${esc(pickLobbyText('No matches recorded inside this series yet.', 'هنوز مسابقه‌ای در این سریز ثبت نشده است.'))}</p>`;
+    : `<p class="text-sm text-muted">${esc(pickLobbyText('No matches recorded inside this series yet.', 'هنوز مسابقه‌ای در این دسته/هفته ثبت نشده است.'))}</p>`;
 
   return `
     <div class="container lobby-page">
       ${bannerHtml}
       <section class="stack stack--sm">
         <div class="lobby-section-head">
-          <h2 class="lobby-section-title">${esc(pickLobbyText(`Series Gallery (${seriesList.length})`, `گالری سریزها (${fmtDigits(seriesList.length)})`))}</h2>
+          <h2 class="lobby-section-title">${esc(pickLobbyText(`Series Gallery (${seriesList.length})`, `دسته‌ها/هفته‌ها (${fmtDigits(seriesList.length)})`))}</h2>
         </div>
         <div class="lobby-series-grid">${gridHtml}</div>
       </section>

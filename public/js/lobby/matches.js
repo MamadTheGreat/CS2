@@ -15,6 +15,7 @@ import {
   renderLobbyBannerHtml,
   renderLobbyEmptyHtml,
   renderLobbyErrorHtml,
+  resolveMatchWinnerId,
 } from './banner.js';
 import { subscribe } from '../core/state.js';
 import { esc, fmtDigits, renderSkeleton } from '../core/ui.js';
@@ -31,7 +32,7 @@ export function filterLobbyMatches(matches, { query = '', categoryId = '', mapId
       if (!m) return false;
       if (categoryId && String(m.categoryId || '') !== categoryId) return false;
       if (mapId && String(m.mapId || '') !== mapId) return false;
-      if (winnerId && String(m.winnerTeamId || '') !== winnerId) return false;
+      if (winnerId && resolveMatchWinnerId(m) !== winnerId) return false;
       if (!q) return true;
       const t1 = String(teamMap.get(String(m.team1Id))?.name || '').toLowerCase();
       const t2 = String(teamMap.get(String(m.team2Id))?.name || '').toLowerCase();
@@ -84,11 +85,11 @@ function renderScoreboardTableHtml(rows, teamName, playerMap) {
               return `
                 <tr>
                   <td>${linkHtml}</td>
-                  <td class="num dir-ltr">${esc(fmtDigits(`${k} / ${d} / ${a}`))}</td>
-                  <td class="num dir-ltr">${esc(fmtDigits(computeStatKd(s)))}</td>
-                  <td class="num dir-ltr">${esc(fmtDigits(adr))}</td>
-                  <td class="num dir-ltr">${esc(fmtDigits(hs))}</td>
-                  <td class="num dir-ltr">${esc(fmtDigits(mvps))}</td>
+                  <td class="num"><span class="dir-ltr">${esc(fmtDigits(`${k} / ${d} / ${a}`))}</span></td>
+                  <td class="num"><span class="dir-ltr">${esc(fmtDigits(computeStatKd(s)))}</span></td>
+                  <td class="num"><span class="dir-ltr">${esc(fmtDigits(adr))}</span></td>
+                  <td class="num"><span class="dir-ltr">${esc(fmtDigits(hs))}</span></td>
+                  <td class="num"><span class="dir-ltr">${esc(fmtDigits(mvps))}</span></td>
                 </tr>`;
             })
             .join('')}
@@ -103,7 +104,7 @@ export function renderMatchCardHtml(match, lookups, { expanded = false } = {}) {
   const t1 = teamMap.get(String(match.team1Id)) || { id: match.team1Id, name: pickLobbyText('Team A', 'تیم الف') };
   const t2 = teamMap.get(String(match.team2Id)) || { id: match.team2Id, name: pickLobbyText('Team B', 'تیم ب') };
   const cat = catMap.get(String(match.categoryId));
-  const wId = String(match.winnerTeamId || '');
+  const wId = resolveMatchWinnerId(match);
   const s1 = Number(match.score1 ?? 0) || 0;
   const s2 = Number(match.score2 ?? 0) || 0;
   const thumbUrl = getLobbyMapThumbUrl(mapObj);
@@ -196,7 +197,7 @@ export function renderLobbyMatchesPageHtml({
           <div class="lobby-kpi__value">${esc(formatLobbyCount(safe.matches.length))}</div>
         </div>
         <div class="lobby-kpi">
-          <div class="lobby-kpi__label">${esc(pickLobbyText('Series', 'سریزها'))}</div>
+          <div class="lobby-kpi__label">${esc(pickLobbyText('Series', 'دسته‌ها/هفته‌ها'))}</div>
           <div class="lobby-kpi__value">${esc(formatLobbyCount(safe.categories.length))}</div>
         </div>
         <div class="lobby-kpi">
@@ -210,8 +211,8 @@ export function renderLobbyMatchesPageHtml({
       </section>
       <section class="lobby-quick-grid" aria-label="${esc(pickLobbyText('Showcase sections', 'بخش‌های ویترین'))}">
         <a href="/lobby/series" data-nav-link class="lobby-quick-card">
-          <span class="lobby-quick-card__title">${esc(pickLobbyText('Series Gallery →', 'گالری سریزها ←'))}</span>
-          <span class="lobby-quick-card__desc">${esc(pickLobbyText('Multi-map events, winners, and series MVPs.', 'مجموعه رویدادها، برنده‌ها و برترین بازیکنان هر سریز.'))}</span>
+          <span class="lobby-quick-card__title">${esc(pickLobbyText('Series Gallery →', 'دسته‌ها/هفته‌ها ←'))}</span>
+          <span class="lobby-quick-card__desc">${esc(pickLobbyText('Multi-map events, winners, and series MVPs.', 'مجموعه رویدادها، برنده‌ها و برترین بازیکنان هر دسته و هفته.'))}</span>
         </a>
         <a href="/lobby/draft" data-nav-link class="lobby-quick-card">
           <span class="lobby-quick-card__title">${esc(pickLobbyText('Map Draft Room →', 'اتاق درفت مپ ←'))}</span>
@@ -234,8 +235,8 @@ export function renderLobbyMatchesPageHtml({
           value="${esc(filters.query || '')}"
           placeholder="${esc(pickLobbyText('Search team, map, or player...', 'جستجوی تیم، مپ یا بازیکن...'))}"
         >
-        <select class="input" data-lobby-filter="categoryId" aria-label="${esc(pickLobbyText('Filter by series', 'فیلتر سریز'))}">
-          <option value="">${esc(pickLobbyText('All Series', 'همه سریزها'))}</option>
+        <select class="input" data-lobby-filter="categoryId" aria-label="${esc(pickLobbyText('Filter by series', 'فیلتر دسته/هفته'))}">
+          <option value="">${esc(pickLobbyText('All Series', 'همه دسته‌ها/هفته‌ها'))}</option>
           ${safe.categories
             .map((c) => `<option value="${esc(c.id)}"${String(filters.categoryId || '') === String(c.id) ? ' selected' : ''}>${esc(c.name || c.id)}</option>`)
             .join('')}

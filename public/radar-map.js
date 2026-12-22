@@ -644,6 +644,43 @@
     return null;
   }
 
+  const UTILITY_SUBTYPE_ORDER = ['smokegrenade', 'flashbang', 'molotov_inc', 'hegrenade', 'decoy'];
+  const UTILITY_SUBTYPE_STYLE = {
+    smokegrenade: { stroke: '#38bdf8', fill: 'rgba(56,189,248,0.22)', text: '#bae6fd', short: 'S', en: 'Smoke', fa: 'اسموک' },
+    flashbang: { stroke: '#fde047', fill: 'rgba(253,224,71,0.22)', text: '#fef9c3', short: 'F', en: 'Flash', fa: 'فلش' },
+    molotov_inc: { stroke: '#f97316', fill: 'rgba(249,115,22,0.24)', text: '#ffedd5', short: 'M', en: 'Molotov / Inc', fa: 'مولوتف / آتش' },
+    hegrenade: { stroke: '#c084fc', fill: 'rgba(192,132,252,0.24)', text: '#f3e8ff', short: 'HE', en: 'HE Grenade', fa: 'نارنجک HE' },
+    decoy: { stroke: '#94a3b8', fill: 'rgba(148,163,184,0.20)', text: '#e2e8f0', short: 'D', en: 'Decoy', fa: 'دکوی' },
+    other: { stroke: '#38bdf8', fill: 'rgba(56,189,248,0.20)', text: '#bae6fd', short: 'U', en: 'Utility', fa: 'یوتیلیتی' },
+  };
+
+  function normalizeUtilitySubtype(raw) {
+    const s = String(raw || '').toLowerCase().trim();
+    if (!s || s === 'utility' || s === 'other') return 'other';
+    if (s.includes('smoke')) return 'smokegrenade';
+    if (s.includes('flash')) return 'flashbang';
+    if (s.includes('molotov') || s.includes('inc') || s === 'fire' || s === 'inferno') return 'molotov_inc';
+    if (s === 'he' || s.includes('hegrenade') || s.includes('frag')) return 'hegrenade';
+    if (s.includes('decoy')) return 'decoy';
+    return 'other';
+  }
+
+  function inferUtilityFailed(sub, pt, dmgVal, enemiesBlinded) {
+    if (pt?.failed !== undefined && pt?.failed !== null) return Boolean(pt.failed);
+    if (pt?.effective !== undefined && pt?.effective !== null && (sub === 'flashbang' || sub === 'hegrenade' || sub === 'molotov_inc')) {
+      return !pt.effective;
+    }
+    if (sub === 'molotov_inc') {
+      if (pt?.popped_midair) return true;
+      if (dmgVal !== null && dmgVal === 0) return true;
+    } else if (sub === 'flashbang') {
+      if (enemiesBlinded !== null && enemiesBlinded === 0) return true;
+    } else if (sub === 'hegrenade') {
+      if (dmgVal !== null && dmgVal === 0) return true;
+    }
+    return false;
+  }
+
   function pushPoint(bucket, mapKey, pt, opts = {}) {
     if (!pt) return;
     const rx = clampCoord(pt.radar_x);
@@ -652,10 +689,18 @@
     const callout = opts.isBombPlant
       ? resolveBombPlantCallout(mapKey, { radar_x: rx, radar_y: ry, level: pt.level, area_callout: pt.area_callout, bombsite: pt.bombsite })
       : resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: pt.level, area_callout: pt.area_callout });
-    const entry = {
+    const count = Math.max(1, Math.round(Number(pt.count) || 1));
+    const dmgVal = toFinite(pt.damage_dealt ?? pt.damage);
+    const enemiesBlinded = toFinite(pt.enemies_blinded);
+    const teammatesBlinded = toFinite(pt.teammates_blinded);
+    const poppedMidair = Boolean(pt.popped_midair);
+    const rawUtilType = pt.utility_type || pt.grenade_type || pt.type || null;
+    const utilSubtype = opts.isUtility || rawUtilType ? normalizeUtilitySubtype(rawUtilType || 'utility') : null;
+    const fcRaw = toFinite(pt.failed_count);
+    const baseEntry = {
       radar_x: rx,
       radar_y: ry,
-      count: Math.max(1, Math.round(Number(pt.count) || 1)),
+      count,
       level: pt.level === 'upper' || pt.level === 'lower' ? pt.level : null,
       area_callout: callout || null,
       round_number: toFinite(pt.round_number),
@@ -664,11 +709,36 @@
       actor_name: pt.actor_name ? String(pt.actor_name).slice(0, 64) : null,
       victim_name: pt.victim_name ? String(pt.victim_name).slice(0, 64) : null,
       headshot: Boolean(pt.headshot),
-      utility_type: pt.utility_type ? String(pt.utility_type).slice(0, 32) : null,
-      damage: toFinite(pt.damage),
+      utility_type: rawUtilType ? String(rawUtilType).slice(0, 32) : null,
+      utility_subtype: utilSubtype,
+      damage: dmgVal,
+      enemies_blinded: enemiesBlinded,
+      teammates_blinded: teammatesBlinded,
+      popped_midair: poppedMidair,
       is_trade: Boolean(pt.is_trade),
     };
-    bucket.push(entry);
+
+    if (fcRaw !== null && fcRaw > 0 && fcRaw < count) {
+      const failCount = Math.min(count, Math.max(1, Math.round(fcRaw)));
+      const okCount = count - failCount;
+      if (okCount > 0) {
+        bucket.push({ ...baseEntry, count: okCount, failed: false, failed_count: 0 });
+      }
+      bucket.push({ ...baseEntry, count: failCount, failed: true, failed_count: failCount });
+      return;
+    }
+
+    const isFailed = fcRaw !== null
+      ? fcRaw > 0
+      : utilSubtype
+        ? inferUtilityFailed(utilSubtype, pt, dmgVal, enemiesBlinded)
+        : Boolean(pt.failed);
+
+    bucket.push({
+      ...baseEntry,
+      failed: isFailed,
+      failed_count: fcRaw !== null ? Math.min(count, Math.max(0, Math.round(fcRaw))) : (isFailed ? count : 0),
+    });
   }
 
   function extractMatchRadarPoints(opts = {}) {
@@ -793,8 +863,10 @@
                   actor_name: resolveName(uPid, ev.actor_name || ev.player_name),
                   utility_type: ev.utility_type || ev.grenade_type || ev.data?.utility_type || evType,
                   weapon: ev.weapon_id || ev.weapon || null,
+                  damage_dealt: toFinite(ev.damage_dealt ?? ev.damage ?? ev.data?.damage_dealt ?? ev.data?.damage),
+                  failed: ev.failed ?? ev.data?.failed,
                   side: ev.actor_side || ev.side || null,
-                });
+                }, { isUtility: true });
               }
             }
           }
@@ -815,9 +887,14 @@
               actor_name: resolveName(thPid, th.player_name),
               utility_type: th.utility_type || th.grenade_type || th.type || 'utility',
               weapon: th.weapon || null,
-              damage: toFinite(th.damage),
+              damage_dealt: toFinite(th.damage_dealt ?? th.damage),
+              enemies_blinded: toFinite(th.enemies_blinded),
+              teammates_blinded: toFinite(th.teammates_blinded),
+              popped_midair: Boolean(th.popped_midair),
+              failed: th.failed,
+              effective: th.effective,
               side: th.side || null,
-            });
+            }, { isUtility: true });
           }
         }
         const pPos = readEventRadarPos(mapKey, r.tactical_summary?.bomb_plant_radar_position, null, qUnits);
@@ -849,13 +926,13 @@
         (pRadar.kills || []).forEach((pt) => pushPoint(points.kills, mapKey, pt));
         (pRadar.deaths || []).forEach((pt) => pushPoint(points.deaths, mapKey, pt));
         (pRadar.bomb_plants || []).forEach((pt) => pushPoint(points.bomb_plants, mapKey, pt, { isBombPlant: true }));
-        (pRadar.utility || []).forEach((pt) => pushPoint(points.utility, mapKey, pt));
+        (pRadar.utility || []).forEach((pt) => pushPoint(points.utility, mapKey, pt, { isUtility: true }));
         dataSource = 'overview_player';
       } else if (mRadar && (focusScope === 'match' || !focusPlayer)) {
         (mRadar.kills || []).forEach((pt) => pushPoint(points.kills, mapKey, pt));
         (mRadar.deaths || []).forEach((pt) => pushPoint(points.deaths, mapKey, pt));
         (mRadar.bomb_plants || []).forEach((pt) => pushPoint(points.bomb_plants, mapKey, pt, { isBombPlant: true }));
-        (mRadar.utility || []).forEach((pt) => pushPoint(points.utility, mapKey, pt));
+        (mRadar.utility || []).forEach((pt) => pushPoint(points.utility, mapKey, pt, { isUtility: true }));
         if (points.kills.length || points.deaths.length || points.bomb_plants.length || points.utility.length) {
           dataSource = 'overview_match';
         }
@@ -937,15 +1014,32 @@
       const gx = Math.min(Math.floor(RADAR_CANVAS_SIZE / RADAR_GRID_SIZE) - 1, Math.max(0, Math.floor(rx / RADAR_GRID_SIZE)));
       const gy = Math.min(Math.floor(RADAR_CANVAS_SIZE / RADAR_GRID_SIZE) - 1, Math.max(0, Math.floor(ry / RADAR_GRID_SIZE)));
       const lvl = pt.level === 'upper' || pt.level === 'lower' ? pt.level : '';
-      const key = `${gx}:${gy}:${lvl}`;
+      const utilSub = opts.isUtility ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : '';
+      const isFail = opts.isUtility
+        ? Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= w))
+        : false;
+      const key = opts.isUtility
+        ? `${gx}:${gy}:${lvl}:${utilSub}:${isFail ? 'fail' : 'ok'}`
+        : `${gx}:${gy}:${lvl}`;
       let cell = bins.get(key);
       if (!cell) {
-        cell = { xSum: 0, ySum: 0, count: 0, level: lvl || null, callouts: new Map() };
+        cell = {
+          xSum: 0,
+          ySum: 0,
+          count: 0,
+          level: lvl || null,
+          callouts: new Map(),
+          utility_type: opts.isUtility ? (pt.utility_type || utilSub) : null,
+          utility_subtype: opts.isUtility ? utilSub : null,
+          failed: isFail,
+          failed_count: 0,
+        };
         bins.set(key, cell);
       }
       cell.xSum += rx * w;
       cell.ySum += ry * w;
       cell.count += w;
+      if (isFail) cell.failed_count += w;
       const cName = opts.isBombPlant
         ? resolveBombPlantCallout(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null, area_callout: pt.area_callout, bombsite: pt.bombsite })
         : (pt.area_callout || resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null }));
@@ -954,16 +1048,27 @@
     return [...bins.values()]
       .map((cell) => {
         const topCallout = [...cell.callouts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-        return {
+        const out = {
           radar_x: clampCoord(cell.xSum / cell.count),
           radar_y: clampCoord(cell.ySum / cell.count),
           count: cell.count,
           level: cell.level,
           area_callout: topCallout,
         };
+        if (opts.isUtility) {
+          out.utility_type = cell.utility_type || cell.utility_subtype;
+          out.utility_subtype = cell.utility_subtype;
+          out.failed = cell.failed;
+          out.failed_count = cell.failed ? cell.count : 0;
+        }
+        return out;
       })
       .sort((a, b) => b.count - a.count)
       .slice(0, maxCap);
+  }
+
+  function createEmptyUtilityTypeMap() {
+    return { smokegrenade: 0, flashbang: 0, molotov_inc: 0, hegrenade: 0, decoy: 0, other: 0 };
   }
 
   function buildRadarDataset({
@@ -980,7 +1085,16 @@
     const zonesSummary = {};
     const ensureZone = (name) => {
       if (!zonesSummary[name]) {
-        zonesSummary[name] = { name, kills: 0, deaths: 0, bomb_plants: 0, utility: 0, total: 0 };
+        zonesSummary[name] = {
+          name,
+          kills: 0,
+          deaths: 0,
+          bomb_plants: 0,
+          utility: 0,
+          utility_failed: 0,
+          utilityByType: createEmptyUtilityTypeMap(),
+          total: 0,
+        };
       }
       return zonesSummary[name];
     };
@@ -988,7 +1102,11 @@
       (MAP_CALLOUT_ZONES[mapKey] || []).forEach((z) => ensureZone(z.name));
     }
 
-    const tally = (arr, field, isBombPlant = false) => {
+    const utilityByType = createEmptyUtilityTypeMap();
+    const utilityFailedByType = createEmptyUtilityTypeMap();
+    let utilityFailed = 0;
+
+    const tally = (arr, field, isBombPlant = false, isUtility = false) => {
       let sum = 0;
       for (const pt of arr || []) {
         const c = Math.max(1, Math.round(Number(pt.count) || 1));
@@ -1000,6 +1118,17 @@
         const z = ensureZone(zoneName);
         z[field] += c;
         z.total += c;
+        if (isUtility) {
+          const sub = normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type);
+          const fc = pt.failed ? c : Math.min(c, Math.max(0, Math.round(Number(pt.failed_count) || 0)));
+          utilityByType[sub] = (utilityByType[sub] || 0) + c;
+          z.utilityByType[sub] = (z.utilityByType[sub] || 0) + c;
+          if (fc > 0) {
+            utilityFailed += fc;
+            utilityFailedByType[sub] = (utilityFailedByType[sub] || 0) + fc;
+            z.utility_failed += fc;
+          }
+        }
       }
       return sum;
     };
@@ -1008,7 +1137,10 @@
       kills: tally(points.kills, 'kills'),
       deaths: tally(points.deaths, 'deaths'),
       bomb_plants: tally(points.bomb_plants, 'bomb_plants', true),
-      utility: tally(points.utility, 'utility'),
+      utility: tally(points.utility, 'utility', false, true),
+      utilityByType,
+      utilityFailedByType,
+      utilityFailed,
     };
     counts.total = counts.kills + counts.deaths + counts.bomb_plants + counts.utility;
 
@@ -1071,7 +1203,7 @@
         kills: quantizePointList(mapKey, mergedKills, Infinity),
         deaths: quantizePointList(mapKey, mergedDeaths, Infinity),
         bomb_plants: quantizePointList(mapKey, mergedPlants, Infinity, { isBombPlant: true }),
-        utility: quantizePointList(mapKey, mergedUtility, Infinity),
+        utility: quantizePointList(mapKey, mergedUtility, Infinity, { isUtility: true }),
       },
       dataSource: loadedMatches > 0 ? 'multi_match' : 'none',
       focusScope: 'player',
@@ -1099,6 +1231,16 @@
       layerDeaths: tFn('radar.layerDeaths', null, 'Deaths'),
       layerPlants: tFn('radar.layerPlants', null, 'Bomb Plant'),
       layerUtility: tFn('radar.layerUtility', null, 'Utility'),
+      utilSmoke: tFn('radar.utilSmoke', null, 'Smoke'),
+      utilFlash: tFn('radar.utilFlash', null, 'Flash'),
+      utilMolotov: tFn('radar.utilMolotov', null, 'Molotov / Inc'),
+      utilHe: tFn('radar.utilHe', null, 'HE'),
+      utilDecoy: tFn('radar.utilDecoy', null, 'Decoy'),
+      utilFailed: tFn('radar.utilFailed', null, 'Failed (×)'),
+      utilEffective: tFn('radar.utilEffective', null, 'Effective'),
+      utilReasonMidair: tFn('radar.utilReasonMidair', null, 'Popped in mid-air (no fire)'),
+      utilReasonZeroDmg: tFn('radar.utilReasonZeroDmg', null, '0 enemy damage'),
+      utilReasonZeroBlind: tFn('radar.utilReasonZeroBlind', null, '0 enemies blinded'),
       deckAll: tFn('radar.deckAll', null, 'All Levels'),
       deckUpper: tFn('radar.deckUpper', null, 'Upper Deck'),
       deckLower: tFn('radar.deckLower', null, 'Lower Deck'),
@@ -1261,12 +1403,59 @@
     return s;
   }
 
-  function renderRadarMarkersSvg(points, type, levelFilter, activeZone, selectedEvent = null) {
+  function resolveUtilityViewFilter(viewState) {
+    const raw = viewState?.utilitySubtypes && typeof viewState.utilitySubtypes === 'object'
+      ? viewState.utilitySubtypes
+      : {};
+    return {
+      subtypes: {
+        smokegrenade: raw.smokegrenade !== false,
+        flashbang: raw.flashbang !== false,
+        molotov_inc: raw.molotov_inc !== false,
+        hegrenade: raw.hegrenade !== false,
+        decoy: raw.decoy !== false,
+        other: raw.other !== false,
+      },
+      failedOnly: Boolean(viewState?.utilityFailedOnly),
+    };
+  }
+
+  function formatUtilitySubtypeLabel(sub, isFa = getLocale() === 'fa') {
+    const L = defaultLabels();
+    if (sub === 'smokegrenade') return isFa ? L.utilSmoke : 'Smoke';
+    if (sub === 'flashbang') return isFa ? L.utilFlash : 'Flash';
+    if (sub === 'molotov_inc') return isFa ? L.utilMolotov : 'Molotov / Inc';
+    if (sub === 'hegrenade') return isFa ? L.utilHe : 'HE Grenade';
+    if (sub === 'decoy') return isFa ? L.utilDecoy : 'Decoy';
+    return L.layerUtility;
+  }
+
+  function describeUtilityFailureReason(pt, L) {
+    const sub = normalizeUtilitySubtype(pt?.utility_subtype || pt?.utility_type);
+    if (sub === 'molotov_inc') {
+      if (pt?.popped_midair) return L.utilReasonMidair;
+      return L.utilReasonZeroDmg;
+    }
+    if (sub === 'flashbang') return L.utilReasonZeroBlind;
+    if (sub === 'hegrenade') return L.utilReasonZeroDmg;
+    return L.utilFailed;
+  }
+
+  function renderRadarMarkersSvg(points, type, levelFilter, activeZone, selectedEvent = null, viewState = null) {
+    const utilFilter = type === 'utility' ? resolveUtilityViewFilter(viewState) : null;
+    const L = defaultLabels();
+    const isFa = getLocale() === 'fa';
     const indexed = (points || [])
       .map((pt, rawIdx) => ({ pt, rawIdx }))
       .filter(({ pt }) => {
         if (levelFilter === 'upper' && pt.level === 'lower') return false;
         if (levelFilter === 'lower' && pt.level === 'upper') return false;
+        if (type === 'utility' && utilFilter) {
+          const sub = normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type);
+          if (utilFilter.subtypes[sub] === false) return false;
+          const isFailed = Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= Math.max(1, Number(pt.count) || 1)));
+          if (utilFilter.failedOnly && !isFailed) return false;
+        }
         return true;
       });
 
@@ -1274,7 +1463,7 @@
       const x = Number(pt.radar_x);
       const y = Number(pt.radar_y);
       const w = Math.max(1, Number(pt.count) || 1);
-      const rBase = type === 'bomb_plants' ? 14 : type === 'utility' ? 11 : 12;
+      const rBase = type === 'bomb_plants' ? 14 : type === 'utility' ? 11.5 : 12;
       const radius = Math.min(28, rBase + Math.sqrt(w - 1) * 4.5);
       const callout = pt.area_callout || '';
       const isSelected = Boolean(selectedEvent && selectedEvent.type === type && selectedEvent.idx === rawIdx);
@@ -1283,8 +1472,21 @@
       const selRing = isSelected
         ? `<circle class="cs2-rm-pt-ring" cx="${x}" cy="${y}" r="${(radius + 11).toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="3" stroke-dasharray="5 3"></circle>`
         : '';
+
+      const utilSub = type === 'utility' ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : null;
+      const utilStyle = utilSub ? (UTILITY_SUBTYPE_STYLE[utilSub] || UTILITY_SUBTYPE_STYLE.other) : null;
+      const isUtilFailed = type === 'utility'
+        ? Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= w))
+        : false;
+
       const titleParts = [
-        type === 'kills' ? 'Kill' : type === 'deaths' ? 'Death' : type === 'bomb_plants' ? 'Bomb Plant' : 'Utility',
+        type === 'kills'
+          ? 'Kill'
+          : type === 'deaths'
+            ? 'Death'
+            : type === 'bomb_plants'
+              ? 'Bomb Plant'
+              : `${formatUtilitySubtypeLabel(utilSub, isFa)}${isUtilFailed ? ` (${L.utilFailed} — ${describeUtilityFailureReason(pt, L)})` : ''}`,
         callout ? `@ ${callout}` : '',
         pt.level ? `(${pt.level})` : '',
         w > 1 ? `×${w}` : '',
@@ -1326,13 +1528,22 @@
           ${w > 1 ? `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="10.5" font-weight="900" fill="#1b1203">${w}</text>` : ''}
         </g>`;
       }
-      // utility
-      return `<g class="cs2-rm-pt is-utility${isSelected ? ' is-selected' : ''}" data-callout="${escHtml(callout)}" data-pt-type="utility" data-pt-idx="${rawIdx}" opacity="${opacity}">
+      // utility (typed + optional failed × marker)
+      const strokeCol = utilStyle?.stroke || '#38bdf8';
+      const fillCol = isUtilFailed ? 'rgba(239, 68, 68, 0.22)' : (utilStyle?.fill || 'rgba(56,189,248,0.22)');
+      const textCol = utilStyle?.text || '#bae6fd';
+      const arm = Math.max(5.2, radius * 0.52);
+      const centerMark = isUtilFailed
+        ? `<line x1="${(x - arm).toFixed(1)}" y1="${(y - arm).toFixed(1)}" x2="${(x + arm).toFixed(1)}" y2="${(y + arm).toFixed(1)}" stroke="#ff6b72" stroke-width="2.5" stroke-linecap="round"></line>
+           <line x1="${(x + arm).toFixed(1)}" y1="${(y - arm).toFixed(1)}" x2="${(x - arm).toFixed(1)}" y2="${(y + arm).toFixed(1)}" stroke="#ff6b72" stroke-width="2.5" stroke-linecap="round"></line>
+           ${w > 1 ? `<text x="${(x + radius + 3).toFixed(1)}" y="${(y - radius + 4).toFixed(1)}" font-size="10.5" font-weight="900" fill="${textCol}" stroke="#090d11" stroke-width="3" paint-order="stroke">${w}</text>` : ''}`
+        : `<text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="${w > 1 ? '10' : '8.5'}" font-weight="900" fill="${textCol}">${w > 1 ? w : (utilStyle?.short || 'U')}</text>`;
+      return `<g class="cs2-rm-pt is-utility is-util-${escHtml(utilSub)}${isUtilFailed ? ' is-util-failed' : ''}${isSelected ? ' is-selected' : ''}" data-callout="${escHtml(callout)}" data-pt-type="utility" data-pt-idx="${rawIdx}" data-util-subtype="${escHtml(utilSub)}" data-util-failed="${isUtilFailed ? '1' : '0'}" opacity="${opacity}">
         <title>${escHtml(titleParts)}</title>
         <circle cx="${x}" cy="${y}" r="${hitR}" fill="rgba(0,0,0,0.001)" class="cs2-rm-hit"></circle>
         ${selRing}
-        <circle cx="${x}" cy="${y}" r="${radius.toFixed(1)}" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2.6" stroke-dasharray="4 2"></circle>
-        ${w > 1 ? `<text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="10" font-weight="800" fill="#bae6fd">${w}</text>` : ''}
+        <circle cx="${x}" cy="${y}" r="${radius.toFixed(1)}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.6" stroke-dasharray="4 2"></circle>
+        ${centerMark}
       </g>`;
     }).join('');
   }
@@ -1429,10 +1640,10 @@
         .join('')
       : '';
 
-    const utilitySvg = layers.utility ? renderRadarMarkersSvg(dataset.points.utility, 'utility', levelFilter, activeZone, selectedEvent) : '';
-    const plantsSvg = layers.bomb_plants ? renderRadarMarkersSvg(dataset.points.bomb_plants, 'bomb_plants', levelFilter, activeZone, selectedEvent) : '';
-    const deathsSvg = layers.deaths ? renderRadarMarkersSvg(dataset.points.deaths, 'deaths', levelFilter, activeZone, selectedEvent) : '';
-    const killsSvg = layers.kills ? renderRadarMarkersSvg(dataset.points.kills, 'kills', levelFilter, activeZone, selectedEvent) : '';
+    const utilitySvg = layers.utility ? renderRadarMarkersSvg(dataset.points.utility, 'utility', levelFilter, activeZone, selectedEvent, viewState) : '';
+    const plantsSvg = layers.bomb_plants ? renderRadarMarkersSvg(dataset.points.bomb_plants, 'bomb_plants', levelFilter, activeZone, selectedEvent, viewState) : '';
+    const deathsSvg = layers.deaths ? renderRadarMarkersSvg(dataset.points.deaths, 'deaths', levelFilter, activeZone, selectedEvent, viewState) : '';
+    const killsSvg = layers.kills ? renderRadarMarkersSvg(dataset.points.kills, 'kills', levelFilter, activeZone, selectedEvent, viewState) : '';
 
     return `<svg class="cs2-radar-svg" dir="ltr" viewBox="0 0 1024 1024" role="img" aria-label="${escHtml(`${L.svgAria}: ${dataset.mapLabel}`)}">
       <defs>
@@ -1509,6 +1720,24 @@
       ? (activeStats.deaths > 0 ? (activeStats.kills / activeStats.deaths).toFixed(2) : (activeStats.kills > 0 ? `${activeStats.kills}.00` : '—'))
       : '—';
 
+    const renderZoneUtilBreakdownHtml = (zs) => {
+      if (!zs || !zs.utility) return '';
+      const ubt = zs.utilityByType || {};
+      const chips = [
+        ['smokegrenade', L.utilSmoke, 'is-smoke'],
+        ['flashbang', L.utilFlash, 'is-flash'],
+        ['molotov_inc', L.utilMolotov, 'is-molly'],
+        ['hegrenade', L.utilHe, 'is-he'],
+        ['decoy', L.utilDecoy, 'is-decoy'],
+      ]
+        .filter(([k]) => (ubt[k] || 0) > 0)
+        .map(([k, lbl, cls]) => `<span class="cs2-radar-util-mini ${cls}"><i class="cs2-glyph ${cls}" aria-hidden="true"></i>${escHtml(lbl)} <b class="tnum">${ubt[k]}</b></span>`);
+      if (zs.utility_failed > 0) {
+        chips.push(`<span class="cs2-radar-util-mini is-util-failed"><i class="cs2-glyph is-util-failed" aria-hidden="true">×</i>${escHtml(L.utilFailed)} <b class="tnum">${zs.utility_failed}</b></span>`);
+      }
+      return chips.length ? `<div class="cs2-radar-zone-util-row">${chips.join('')}</div>` : '';
+    };
+
     return `<aside class="cs2-radar-inspector" aria-label="${escHtml(L.calloutTitle)}">
       <div class="cs2-radar-inspector-head">
         <b>${escHtml(L.calloutTitle)}</b>
@@ -1525,6 +1754,7 @@
           <div class="cs2-radar-metric is-plant"><span>${escHtml(L.layerPlants)}</span><b>${activeStats.bomb_plants}</b></div>
           <div class="cs2-radar-metric is-util"><span>${escHtml(L.layerUtility)}</span><b>${activeStats.utility}</b></div>
         </div>
+        ${renderZoneUtilBreakdownHtml(activeStats)}
         <div class="cs2-radar-coach-actions">
           <button type="button" class="cs2-radar-coach-btn" data-radar-action="ask-zone" data-zone-name="${escHtml(activeStats.name)}" data-event-focus="${escHtml(viewState.selectedEventType || 'all')}" data-radar-id="${escHtml(radarId)}">${escHtml(formatLabelTpl(L.askZoneBtn, { zone: displayZoneName(activeStats.name) }))}</button>
           ${activeStats.deaths > 0 && viewState.layers?.deaths !== false ? `<button type="button" class="cs2-radar-coach-btn is-death-focus" data-radar-action="ask-zone" data-zone-name="${escHtml(activeStats.name)}" data-event-focus="deaths" data-radar-id="${escHtml(radarId)}">${escHtml(formatLabelTpl(L.askZoneDeathsBtn, { zone: displayZoneName(activeStats.name), n: activeStats.deaths }))}</button>` : ''}
@@ -1546,7 +1776,7 @@
                 <span class="${nameCls}">${escHtml(labelText)}</span>
                 ${showDeckTag ? `<span class="cs2-rz-deck is-${deck}" title="${escHtml(deckTitle)}">${escHtml(deckLabel)}</span>` : ''}
               </span>
-              <span class="cs2-rz-counts tnum">K ${z.kills} · D ${z.deaths}${z.bomb_plants ? ` · P ${z.bomb_plants}` : ''}${z.utility ? ` · U ${z.utility}` : ''}</span>
+              <span class="cs2-rz-counts tnum">K ${z.kills} · D ${z.deaths}${z.bomb_plants ? ` · P ${z.bomb_plants}` : ''}${z.utility ? ` · U ${z.utility}${z.utility_failed ? ` (×${z.utility_failed})` : ''}` : ''}</span>
             </button>
             <button type="button" class="cs2-radar-zone-ask" data-radar-action="ask-zone" data-zone-name="${escHtml(z.name)}" data-event-focus="${z.deaths > z.kills && z.deaths > 0 ? 'deaths' : 'all'}" data-radar-id="${escHtml(radarId)}" aria-label="${escHtml(formatLabelTpl(L.askZoneRowAria, { zone: labelText }))}">${escHtml(L.askZoneRowBtn)}</button>
           </div>`;
@@ -1557,9 +1787,52 @@
         <span class="cs2-leg-item"><i class="cs2-glyph is-kill" aria-hidden="true"></i>${escHtml(L.layerKills)}</span>
         <span class="cs2-leg-item"><i class="cs2-glyph is-death" aria-hidden="true">×</i>${escHtml(L.layerDeaths)}</span>
         <span class="cs2-leg-item"><i class="cs2-glyph is-plant" aria-hidden="true"></i>${escHtml(L.layerPlants)}</span>
-        <span class="cs2-leg-item"><i class="cs2-glyph is-util" aria-hidden="true"></i>${escHtml(L.layerUtility)}</span>
+        <span class="cs2-leg-item"><i class="cs2-glyph is-smoke" aria-hidden="true"></i>${escHtml(L.utilSmoke)}</span>
+        <span class="cs2-leg-item"><i class="cs2-glyph is-flash" aria-hidden="true"></i>${escHtml(L.utilFlash)}</span>
+        <span class="cs2-leg-item"><i class="cs2-glyph is-molly" aria-hidden="true"></i>${escHtml(L.utilMolotov)}</span>
+        <span class="cs2-leg-item"><i class="cs2-glyph is-he" aria-hidden="true"></i>${escHtml(L.utilHe)}</span>
+        <span class="cs2-leg-item"><i class="cs2-glyph is-util-failed" aria-hidden="true">×</i>${escHtml(L.utilFailed)}</span>
       </div>
     </aside>`;
+  }
+
+  function renderUtilitySubbarHtml(dataset, viewState = {}, radarId = '', isFs = false) {
+    const L = defaultLabels();
+    const counts = dataset?.counts || {};
+    const ubt = counts.utilityByType || createEmptyUtilityTypeMap();
+    const uFailed = Math.max(0, Number(counts.utilityFailed) || 0);
+    const filter = resolveUtilityViewFilter(viewState);
+    const items = [
+      ['smokegrenade', L.utilSmoke, 'is-smoke', ubt.smokegrenade || 0],
+      ['flashbang', L.utilFlash, 'is-flash', ubt.flashbang || 0],
+      ['molotov_inc', L.utilMolotov, 'is-molly', ubt.molotov_inc || 0],
+      ['hegrenade', L.utilHe, 'is-he', ubt.hegrenade || 0],
+    ];
+    if ((ubt.decoy || 0) > 0) {
+      items.push(['decoy', L.utilDecoy, 'is-decoy', ubt.decoy || 0]);
+    }
+    const chipAttr = (sub) => isFs
+      ? `data-fs-util-subtype="${sub}"`
+      : `data-radar-action="toggle-util-subtype" data-util-subtype="${sub}" data-radar-id="${escHtml(radarId)}"`;
+    const failAttr = isFs
+      ? `data-fs-util-failed="1"`
+      : `data-radar-action="toggle-util-failed" data-radar-id="${escHtml(radarId)}"`;
+
+    return `<div class="cs2-radar-util-subbar" role="group" aria-label="${escHtml(L.layerUtility)}">
+      ${items.map(([sub, lbl, cls, cnt]) => {
+        const active = filter.subtypes[sub] !== false;
+        return `<button type="button" class="cs2-radar-util-chip ${cls}${active ? ' active' : ''}" aria-pressed="${active}" ${chipAttr(sub)}>
+          <i class="cs2-glyph ${cls}" aria-hidden="true"></i>
+          <span>${escHtml(lbl)}</span>
+          <b class="tnum">${cnt}</b>
+        </button>`;
+      }).join('')}
+      <button type="button" class="cs2-radar-util-chip is-util-failed${filter.failedOnly ? ' active' : ''}" aria-pressed="${filter.failedOnly}" ${failAttr}>
+        <i class="cs2-glyph is-util-failed" aria-hidden="true">×</i>
+        <span>${escHtml(L.utilFailed)}</span>
+        <b class="tnum">${uFailed}</b>
+      </button>
+    </div>`;
   }
 
   function renderRadarComponentHtml(dataset, viewState = {}, opts = {}) {
@@ -1575,7 +1848,7 @@
     const levelFilter = dataset?.isMultiLevel && ['all', 'upper', 'lower'].includes(viewState.levelFilter)
       ? viewState.levelFilter
       : 'all';
-    const counts = dataset?.counts || { kills: 0, deaths: 0, bomb_plants: 0, utility: 0, total: 0 };
+    const counts = dataset?.counts || { kills: 0, deaths: 0, bomb_plants: 0, utility: 0, utilityFailed: 0, total: 0 };
     const subtitle = opts.subtitle || (mode === 'multi' ? L.subtitleMulti : L.subtitleSingle);
 
     const deckControlsHtml = dataset?.isMultiLevel
@@ -1640,6 +1913,7 @@
           <b class="tnum">${counts.utility}</b>
         </button>
       </div>
+      ${layers.utility ? renderUtilitySubbarHtml(dataset, viewState, radarId, false) : ''}
 
       <div class="cs2-radar-grid-layout">
         <div class="cs2-radar-canvas-box is-expandable" data-radar-action="open-fullscreen" data-radar-id="${escHtml(radarId)}" title="${escHtml(getLocale() === 'fa' ? 'برای نمایش تمام‌صفحه، بزرگ‌نمایی و جابه‌جایی کلیک کنید' : 'Click to open fullscreen pan & zoom map')}">
@@ -1708,6 +1982,8 @@
     if (selectedEvent && selectedEvent.point) {
       const pt = selectedEvent.point;
       const meta = typeMeta[selectedEvent.type] || typeMeta.kills;
+      const utilSub = selectedEvent.type === 'utility' ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : null;
+      const isUtilFailed = selectedEvent.type === 'utility' && Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= Math.max(1, Number(pt.count) || 1)));
       const rows = [];
       if (pt.area_callout) rows.push([isFa ? 'زون' : 'Callout Zone', pt.area_callout, true]);
       if (pt.round_number) rows.push([isFa ? 'راند' : 'Round', `R${pt.round_number}`, true]);
@@ -1717,14 +1993,17 @@
       if (pt.actor_name && selectedEvent.type === 'deaths') rows.push([isFa ? 'قاتل' : 'Killer', pt.actor_name, true]);
       if (pt.victim_name) rows.push([isFa ? 'قربانی' : 'Victim', pt.victim_name, true]);
       if (pt.weapon) rows.push([isFa ? 'سلاح' : 'Weapon', pt.weapon, true]);
-      if (pt.utility_type) rows.push([isFa ? 'نوع یوتیلیتی' : 'Utility Type', pt.utility_type, true]);
-      if (pt.damage) rows.push([isFa ? 'دمیج' : 'Damage', `${pt.damage}`, true]);
+      if (utilSub) rows.push([isFa ? 'نوع یوتیلیتی' : 'Utility Type', formatUtilitySubtypeLabel(utilSub, isFa), !isFa]);
+      if (isUtilFailed) rows.push([isFa ? 'نتیجه یوتیلیتی' : 'Utility Outcome', `${L.utilFailed} — ${describeUtilityFailureReason(pt, L)}`, false]);
+      if (pt.enemies_blinded != null) rows.push([isFa ? 'دشمن فلش‌شده' : 'Enemies Blinded', `${pt.enemies_blinded}`, true]);
+      if (pt.teammates_blinded != null && pt.teammates_blinded > 0) rows.push([isFa ? 'هم‌تیمی فلش‌شده' : 'Teammates Blinded', `${pt.teammates_blinded}`, true]);
+      if (pt.damage != null && (pt.damage > 0 || selectedEvent.type === 'utility')) rows.push([isFa ? 'دمیج' : 'Damage', `${pt.damage}`, true]);
       if (pt.count > 1) rows.push([isFa ? 'تعداد در این نقطه' : 'Stacked Events', `×${pt.count}`, true]);
       rows.push([isFa ? 'مختصات رادار' : 'Coordinates', `${Math.round(pt.radar_x)}, ${Math.round(pt.radar_y)}`, true]);
 
       return `<aside class="cs2-radar-fs__side" aria-label="${escHtml(isFa ? 'جزئیات رویداد' : 'Event details')}">
         <div class="cs2-radar-fs__side-head">
-          <span class="cs2-radar-fs__badge ${meta.cls}">${escHtml(isFa ? meta.fa : meta.en)}</span>
+          <span class="cs2-radar-fs__badge ${isUtilFailed ? 'is-util-failed' : meta.cls}">${escHtml(isUtilFailed ? `${formatUtilitySubtypeLabel(utilSub, isFa)} · ${L.utilFailed}` : (isFa ? meta.fa : meta.en))}</span>
           <button type="button" class="cs2-radar-clear-btn" data-fs-action="clear-event">${escHtml(isFa ? 'بستن' : 'Close')}</button>
         </div>
         <div class="cs2-radar-fs__side-title">
@@ -1884,6 +2163,7 @@
             <button type="button" class="cs2-radar-fs__text-btn" data-fs-action="reset">${escHtml(isFa ? 'بازنشانی' : 'Reset')}</button>
             <button type="button" class="cs2-radar-fs__close-btn" data-fs-action="close" aria-label="${escHtml(isFa ? 'بستن' : 'Close')}">✕</button>
           </div>
+          ${layers.utility ? `<div class="cs2-radar-fs__subbar">${renderUtilitySubbarHtml(dataset, viewState, 'fsRadar', true)}</div>` : ''}
         </div>
         <div class="cs2-radar-fs__body${sideHtml ? ' has-side' : ''}">
           <div class="cs2-radar-fs__stage" id="cs2-fs-stage">
@@ -2081,6 +2361,26 @@
         }
         return;
       }
+      const fsUtilSub = target.closest('[data-fs-util-subtype]');
+      if (fsUtilSub) {
+        const sub = fsUtilSub.getAttribute('data-fs-util-subtype');
+        if (sub) {
+          if (!viewState.utilitySubtypes || typeof viewState.utilitySubtypes !== 'object') {
+            viewState.utilitySubtypes = { smokegrenade: true, flashbang: true, molotov_inc: true, hegrenade: true, decoy: true, other: true };
+          }
+          viewState.utilitySubtypes[sub] = viewState.utilitySubtypes[sub] === false;
+          if (selectedEvent && selectedEvent.type === 'utility') selectedEvent = null;
+          renderFsChrome();
+        }
+        return;
+      }
+      const fsUtilFail = target.closest('[data-fs-util-failed]');
+      if (fsUtilFail) {
+        viewState.utilityFailedOnly = !viewState.utilityFailedOnly;
+        if (selectedEvent && selectedEvent.type === 'utility') selectedEvent = null;
+        renderFsChrome();
+        return;
+      }
       const fsLevel = target.closest('[data-fs-level]');
       if (fsLevel) {
         const lvl = fsLevel.getAttribute('data-fs-level');
@@ -2158,6 +2458,22 @@
             viewState.layers[lKey] = !viewState.layers[lKey];
             notify();
           }
+          return;
+        }
+        if (act === 'toggle-util-subtype') {
+          const sub = actionEl.dataset.utilSubtype;
+          if (sub) {
+            if (!viewState.utilitySubtypes || typeof viewState.utilitySubtypes !== 'object') {
+              viewState.utilitySubtypes = { smokegrenade: true, flashbang: true, molotov_inc: true, hegrenade: true, decoy: true, other: true };
+            }
+            viewState.utilitySubtypes[sub] = viewState.utilitySubtypes[sub] === false;
+            notify();
+          }
+          return;
+        }
+        if (act === 'toggle-util-failed') {
+          viewState.utilityFailedOnly = !viewState.utilityFailedOnly;
+          notify();
           return;
         }
         if (act === 'set-level') {
@@ -2241,6 +2557,7 @@
     MAP_DISPLAY_INFO,
     SUPPORTED_RADAR_MAPS,
     normalizeMapKey,
+    normalizeUtilitySubtype,
     getSupportedRadarMaps,
     getRadarImageUrl,
     worldToRadarPixel,

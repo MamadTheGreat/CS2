@@ -261,6 +261,7 @@
       "properties": {
         "status": { "$ref": "#/$defs/metricStatus" },
         "throws": { "$ref": "#/$defs/utilityThrowCounts" },
+        "failed_throws": { "$ref": "#/$defs/utilityThrowCounts" },
         "flash_assists": { "$ref": "#/$defs/nullableInt" },
         "effective_blinds": { "$ref": "#/$defs/nullableInt" },
         "enemy_blinds": { "$ref": "#/$defs/nullableInt" },
@@ -355,7 +356,9 @@
         "area_callout": { "$ref": "#/$defs/nullableString" },
         "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
         "level": { "type": ["string", "null"], "enum": ["upper", "lower", null] },
-        "utility_type": { "$ref": "#/$defs/nullableString" }
+        "utility_type": { "$ref": "#/$defs/nullableString" },
+        "failed": { "type": "boolean" },
+        "failed_count": { "type": "integer", "minimum": 0 }
       }
     },
     "playerRadarHotspots": {
@@ -665,6 +668,7 @@
           "properties": {
             "status": { "$ref": "#/$defs/metricStatus" },
             "total_throws": { "$ref": "#/$defs/utilityThrowCounts" },
+            "failed_throws": { "$ref": "#/$defs/utilityThrowCounts" },
             "by_team": {
               "type": "array",
               "items": {
@@ -674,6 +678,7 @@
                 "properties": {
                   "team_id": { "type": "string", "minLength": 1 },
                   "throws": { "$ref": "#/$defs/utilityThrowCounts" },
+                  "failed_throws": { "$ref": "#/$defs/utilityThrowCounts" },
                   "flash_assists": { "$ref": "#/$defs/nullableInt" },
                   "effective_blinds": { "$ref": "#/$defs/nullableInt" },
                   "enemy_blinds": { "$ref": "#/$defs/nullableInt" },

@@ -369,11 +369,36 @@
   color: var(--text-muted);
 }
 
+[dir="rtl"] .lobby-table th {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+[dir="rtl"] .lobby-table th,
+[dir="rtl"] .lobby-table td {
+  text-align: right;
+}
+
+[dir="ltr"] .lobby-table th,
+[dir="ltr"] .lobby-table td {
+  text-align: left;
+}
+
 .lobby-table td.num,
 .lobby-table th.num {
   text-align: end;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+[dir="rtl"] .lobby-table th.num,
+[dir="rtl"] .lobby-table td.num {
+  text-align: left;
+}
+
+[dir="ltr"] .lobby-table th.num,
+[dir="ltr"] .lobby-table td.num {
+  text-align: right;
 }
 
 .lobby-table__player-link {
@@ -912,7 +937,71 @@
   flex-shrink: 0;
 }
 
+.lobby-player-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lobby-gold-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lobby-gold-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(245, 184, 75, 0.16);
+  border: 1px solid rgba(245, 184, 75, 0.55);
+  color: #fbbf24;
+  flex-shrink: 0;
+  box-shadow: 0 0 10px rgba(245, 184, 75, 0.15);
+}
+
+.lobby-gold-badge svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.lobby-score-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(200, 243, 107, 0.12);
+  border: 1px solid rgba(200, 243, 107, 0.35);
+  color: var(--accent-primary);
+  font-weight: 700;
+}
+
 /* Medals Hall (lazy PNGs) */
+.lobby-medals-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3, 12px);
+}
+
+.lobby-medals-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.lobby-medals-filters .input {
+  min-width: 170px;
+}
+
 .medal-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -932,9 +1021,50 @@
   transition: border-color 140ms ease, transform 140ms ease;
 }
 
+.medal-card--gold {
+  border-color: rgba(245, 184, 75, 0.48);
+  background: linear-gradient(180deg, rgba(245, 184, 75, 0.08) 0%, var(--bg-surface-1) 65%);
+}
+
+.medal-card--silver {
+  border-color: rgba(203, 213, 225, 0.36);
+}
+
+.medal-card--bronze {
+  border-color: rgba(217, 119, 6, 0.38);
+}
+
 .medal-card:hover {
-  border-color: rgba(245, 184, 75, 0.45);
+  border-color: rgba(245, 184, 75, 0.65);
   transform: translateY(-2px);
+}
+
+.medal-card__tier {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.medal-card__tier--gold {
+  background: rgba(245, 184, 75, 0.16);
+  border-color: rgba(245, 184, 75, 0.45);
+  color: #fcd34d;
+}
+
+.medal-card__tier--silver {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(203, 213, 225, 0.4);
+  color: #e2e8f0;
+}
+
+.medal-card__tier--bronze {
+  background: rgba(217, 119, 6, 0.16);
+  border-color: rgba(217, 119, 6, 0.42);
+  color: #fdba74;
 }
 
 .medal-card__img {
