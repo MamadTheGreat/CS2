@@ -89,6 +89,35 @@ export function resolveTeamLogoUrl(teamOrId) {
   return '';
 }
 
+export function getLocalizedTeamName(teamOrId, fallback = '') {
+  const isFa = getLocale() === 'fa';
+  if (!teamOrId) return String(fallback || '');
+  const id = typeof teamOrId === 'object' ? String(teamOrId.id || '') : String(teamOrId || '');
+  const rawName = typeof teamOrId === 'object' ? String(teamOrId.name || '').trim() : String(teamOrId || '').trim();
+  const tag = typeof teamOrId === 'object' ? String(teamOrId.tag || '').trim() : '';
+  const hay = `${id} ${tag} ${rawName}`.toLowerCase();
+
+  if (hay.includes('bahare') || hay.includes('بهاره')) {
+    return isFa ? 'بهاره' : 'Bahare';
+  }
+  if (hay.includes('fartang') || hay.includes('فرتنگ')) {
+    return isFa ? 'فرتنگ' : 'Fartang';
+  }
+
+  if (rawName.includes('/')) {
+    const parts = rawName.split('/').map((s) => s.trim()).filter(Boolean);
+    const faPart = parts.find((p) => /[\u0600-\u06FF]/.test(p));
+    const enPart = parts.find((p) => /[A-Za-z]/.test(p) && !/[\u0600-\u06FF]/.test(p));
+    if (isFa && faPart) return faPart;
+    if (!isFa && enPart) return enPart;
+  }
+
+  if (!isFa && tag && /[\u0600-\u06FF]/.test(rawName) && !/[\u0600-\u06FF]/.test(tag)) {
+    return tag;
+  }
+  return rawName || tag || String(fallback || id || '');
+}
+
 export function getLobbyMapThumbUrl(mapObj) {
   const custom = typeof mapObj === 'object' ? String(mapObj?.image || '').trim() : '';
   if (custom && (/^\/assets\//i.test(custom) || /^https?:\/\//i.test(custom))) return custom;

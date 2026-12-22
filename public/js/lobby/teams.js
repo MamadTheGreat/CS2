@@ -6,6 +6,7 @@ import {
   formatLobbyCount,
   formatLobbyDate,
   getLobbyMapThumbUrl,
+  getLocalizedTeamName,
   indexById,
   isLobbyReadOnly,
   normalizeLobbyData,
@@ -159,8 +160,8 @@ export function renderLobbyTeamsPageHtml({
               <tr>
                 <th>${esc(pickLobbyText('Map', 'مپ'))}</th>
                 <th>${esc(pickLobbyText('Date', 'تاریخ'))}</th>
-                <th class="num">${esc(h2h.teamA.name)}</th>
-                <th class="num">${esc(h2h.teamB.name)}</th>
+                <th class="num">${esc(getLocalizedTeamName(h2h.teamA))}</th>
+                <th class="num">${esc(getLocalizedTeamName(h2h.teamB))}</th>
               </tr>
             </thead>
             <tbody>
@@ -187,6 +188,8 @@ export function renderLobbyTeamsPageHtml({
 
   const logoA = resolveTeamLogoUrl(h2h.teamA);
   const logoB = resolveTeamLogoUrl(h2h.teamB);
+  const teamAName = getLocalizedTeamName(h2h.teamA);
+  const teamBName = getLocalizedTeamName(h2h.teamB);
 
   return `
     <div class="container lobby-page">
@@ -195,7 +198,7 @@ export function renderLobbyTeamsPageHtml({
         <div class="h2h-team">
           ${logoA ? `<img class="h2h-team__bg-logo" src="${esc(logoA)}" alt="" aria-hidden="true" loading="lazy">` : ''}
           <div class="h2h-team__content">
-            <h2 class="h2h-team__name">${esc(h2h.teamA.name)}</h2>
+            <h2 class="h2h-team__name">${esc(teamAName)}</h2>
             <span class="text-xs text-muted">${esc(pickLobbyText(`${h2h.roundsA} total rounds`, `${fmtDigits(h2h.roundsA)} راند مجموع`))}</span>
           </div>
         </div>
@@ -207,7 +210,7 @@ export function renderLobbyTeamsPageHtml({
         <div class="h2h-team">
           ${logoB ? `<img class="h2h-team__bg-logo" src="${esc(logoB)}" alt="" aria-hidden="true" loading="lazy">` : ''}
           <div class="h2h-team__content">
-            <h2 class="h2h-team__name">${esc(h2h.teamB.name)}</h2>
+            <h2 class="h2h-team__name">${esc(teamBName)}</h2>
             <span class="text-xs text-muted">${esc(pickLobbyText(`${h2h.roundsB} total rounds`, `${fmtDigits(h2h.roundsB)} راند مجموع`))}</span>
           </div>
         </div>

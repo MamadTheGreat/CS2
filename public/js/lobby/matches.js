@@ -8,6 +8,7 @@ import {
   formatLobbyCount,
   formatLobbyDate,
   getLobbyMapThumbUrl,
+  getLocalizedTeamName,
   indexById,
   isLobbyReadOnly,
   normalizeLobbyData,
@@ -103,6 +104,8 @@ export function renderMatchCardHtml(match, lookups, { expanded = false } = {}) {
   const mapObj = mapMap.get(String(match.mapId)) || { name: match.mapId || 'Mirage' };
   const t1 = teamMap.get(String(match.team1Id)) || { id: match.team1Id, name: pickLobbyText('Team A', 'تیم الف') };
   const t2 = teamMap.get(String(match.team2Id)) || { id: match.team2Id, name: pickLobbyText('Team B', 'تیم ب') };
+  const t1Name = getLocalizedTeamName(t1);
+  const t2Name = getLocalizedTeamName(t2);
   const cat = catMap.get(String(match.categoryId));
   const wId = resolveMatchWinnerId(match);
   const s1 = Number(match.score1 ?? 0) || 0;
@@ -121,8 +124,8 @@ export function renderMatchCardHtml(match, lookups, { expanded = false } = {}) {
         ${
           stats.length
             ? `
-              ${renderScoreboardTableHtml(t1Rows, t1.name, playerMap)}
-              ${renderScoreboardTableHtml(t2Rows, t2.name, playerMap)}
+              ${renderScoreboardTableHtml(t1Rows, t1Name, playerMap)}
+              ${renderScoreboardTableHtml(t2Rows, t2Name, playerMap)}
               ${renderScoreboardTableHtml(unassigned, pickLobbyText('Players', 'بازیکنان'), playerMap)}
             `
             : `<p class="text-xs text-muted" style="margin:12px 0 0;">${esc(pickLobbyText('Detailed scoreboard rows are not attached for this match.', 'جدول امتیاز بازیکنان برای این مسابقه ثبت نشده است.'))}</p>`
@@ -141,9 +144,9 @@ export function renderMatchCardHtml(match, lookups, { expanded = false } = {}) {
         <img class="lobby-match-card__thumb" src="${esc(thumbUrl)}" alt="${esc(mapObj.name || 'Map')}" loading="lazy">
         <div class="lobby-match-card__teams">
           <div class="lobby-match-card__matchup">
-            <span class="${wId && wId === String(match.team1Id) ? 'lobby-match-card__winner' : ''}">${esc(t1.name)}</span>
+            <span class="${wId && wId === String(match.team1Id) ? 'lobby-match-card__winner' : ''}">${esc(t1Name)}</span>
             <span class="text-muted">${esc(pickLobbyText('vs', 'مقابل'))}</span>
-            <span class="${wId && wId === String(match.team2Id) ? 'lobby-match-card__winner' : ''}">${esc(t2.name)}</span>
+            <span class="${wId && wId === String(match.team2Id) ? 'lobby-match-card__winner' : ''}">${esc(t2Name)}</span>
           </div>
           <div class="lobby-match-card__meta">
             <span class="dir-ltr">${esc(mapObj.name || '—')}</span>
@@ -250,7 +253,7 @@ export function renderLobbyMatchesPageHtml({
         <select class="input" data-lobby-filter="winnerId" aria-label="${esc(pickLobbyText('Filter by winner', 'فیلتر برنده'))}">
           <option value="">${esc(pickLobbyText('All Winners', 'همه برنده‌ها'))}</option>
           ${safe.teams
-            .map((tm) => `<option value="${esc(tm.id)}"${String(filters.winnerId || '') === String(tm.id) ? ' selected' : ''}>${esc(tm.name || tm.id)}</option>`)
+            .map((tm) => `<option value="${esc(tm.id)}"${String(filters.winnerId || '') === String(tm.id) ? ' selected' : ''}>${esc(getLocalizedTeamName(tm))}</option>`)
             .join('')}
         </select>
         <button type="button" class="btn btn--ghost btn--sm" data-lobby-clear-filters>

@@ -7,6 +7,7 @@ import {
   ensureLobbyData,
   formatLobbyCount,
   formatLobbyDate,
+  getLocalizedTeamName,
   indexById,
   isLobbyReadOnly,
   normalizeLobbyData,
@@ -97,7 +98,7 @@ export function buildSeriesSummaries(data) {
       }
 
       const standings = Array.from(winsByTeam.entries())
-        .map(([teamId, wins]) => ({ teamId, name: teamMap.get(teamId)?.name || teamId, wins }))
+        .map(([teamId, wins]) => ({ teamId, name: getLocalizedTeamName(teamMap.get(teamId) || teamId), wins }))
         .sort((a, b) => b.wins - a.wins);
 
       const leader = standings.length
