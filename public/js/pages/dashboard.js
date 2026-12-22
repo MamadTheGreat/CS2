@@ -37,75 +37,18 @@ import { mountGoalCard } from '../components/goal-card.js';
 import { maybeShowOnboarding } from '../components/onboarding-modal.js';
 import { maybeStartWorkspaceTour } from '../components/workspace-tour.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
+import {
+  formatMapLabel,
+  getMapThumbnailUrl,
+  normalizeMapSlug,
+} from '../core/maps-meta.js';
 
-const MAP_ASSET_SLUGS = {
-  mirage: 'mirage',
-  de_mirage: 'mirage',
-  inferno: 'inferno',
-  de_inferno: 'inferno',
-  dust2: 'dust2',
-  'dust ii': 'dust2',
-  de_dust2: 'dust2',
-  nuke: 'nuke',
-  de_nuke: 'nuke',
-  ancient: 'ancient',
-  de_ancient: 'ancient',
-  anubis: 'anubis',
-  de_anubis: 'anubis',
-  overpass: 'overpass',
-  de_overpass: 'overpass',
-  train: 'train',
-  de_train: 'train',
-  vertigo: 'vertigo',
-  de_vertigo: 'vertigo',
-  cache: 'cache',
-  de_cache: 'cache',
-};
+export { getMapThumbnailUrl };
 
 const DASHBOARD_BENCH_CACHE = new Map();
 
 function normalizeMapKey(rawName) {
-  const cleaned = String(rawName || '').trim().toLowerCase();
-  if (!cleaned) return 'unknown';
-  const bare = cleaned.split('/').pop().replace(/^de_/, '').replace(/[^a-z0-9]/g, '');
-  if (bare === 'dustii' || bare === 'dust2') return 'dust2';
-  return MAP_ASSET_SLUGS[cleaned] || MAP_ASSET_SLUGS[bare] || bare || 'unknown';
-}
-
-export function getMapThumbnailUrl(mapName) {
-  const key = normalizeMapKey(mapName);
-  const valid = new Set([
-    'mirage',
-    'inferno',
-    'dust2',
-    'nuke',
-    'ancient',
-    'anubis',
-    'overpass',
-    'train',
-    'vertigo',
-    'cache',
-  ]);
-  return valid.has(key) ? `/assets/maps/${key}.webp` : '/assets/maps/mirage.webp';
-}
-
-function formatMapLabel(rawName) {
-  const key = normalizeMapKey(rawName);
-  const labels = {
-    mirage: 'Mirage',
-    inferno: 'Inferno',
-    dust2: 'Dust II',
-    nuke: 'Nuke',
-    ancient: 'Ancient',
-    anubis: 'Anubis',
-    overpass: 'Overpass',
-    train: 'Train',
-    vertigo: 'Vertigo',
-    cache: 'Cache',
-  };
-  if (labels[key]) return labels[key];
-  const s = String(rawName || '').replace(/^de_/i, '').replace(/[_-]+/g, ' ').trim();
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Unknown';
+  return normalizeMapSlug(rawName, { fallback: 'unknown' });
 }
 
 export function computeDashboardKpis(matches = []) {

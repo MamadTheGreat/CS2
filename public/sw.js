@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v46';
+const CACHE_NAME = 'cs2-lobby-pwa-v48';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -19,6 +19,10 @@ const CORE_ASSETS = [
   '/js/core/api.js',
   '/js/core/auth.js',
   '/js/core/drive.js',
+  '/js/core/drive/drive-auth.js',
+  '/js/core/drive/drive-fs.js',
+  '/js/core/drive/drive-index.js',
+  '/js/core/maps-meta.js',
   '/js/core/router.js',
   '/js/core/state.js',
   '/js/core/ui.js',

@@ -2532,9 +2532,9 @@ console.log('\n15) Action 4.2.1 — Phase 0 Full Gate (Zero False Warnings, Real
   );
 
   // 15C: Server analysis engine (/server/services/demo-pipeline.js + demo-insights.js) processes both legacy real Nuke & upgraded v1.2.0 pairs with zero false warnings
-  const demoPipelineLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline.js'), 'utf8').split('\n');
-  const demoInsightsLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights.js'), 'utf8').split('\n');
-  const sheetsStoreLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store.js'), 'utf8').split('\n');
+  const demoPipelineLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'preview-builder.js'), 'utf8').split('\n');
+  const diCoachingLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'coaching.js'), 'utf8').split('\n');
+  const sheetsStoreLines = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store', 'constants.js'), 'utf8').split('\n');
   const extractLinesBlock = (linesArr, label, startPrefix, endPrefix) => {
     const startIdx = linesArr.findIndex((line) => line.startsWith(startPrefix));
     const endIdx = endPrefix ? linesArr.findIndex((line, idx) => idx > startIdx && line.startsWith(endPrefix)) : linesArr.length;
@@ -2543,11 +2543,21 @@ console.log('\n15) Action 4.2.1 — Phase 0 Full Gate (Zero False Warnings, Real
     }
     return linesArr.slice(startIdx, endIdx).join('\n').replace(/\bexport\s+/g, '');
   };
-  const extractSheetsStoreBlock = (startPrefix, endPrefix) => extractLinesBlock(sheetsStoreLines, 'sheets-store.js', startPrefix, endPrefix);
+  const extractSheetsStoreBlock = (startPrefix, endPrefix) => extractLinesBlock(sheetsStoreLines, 'sheets-store/constants.js', startPrefix, endPrefix);
+  const serverMapsCfg = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'maps.js'), 'utf8').replace(/\bexport\s+/g, '');
+  const diNormalizersSrc = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'normalizers.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const diQueriesSrc = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'queries.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
   const serverChunk = [
+    serverMapsCfg,
     extractSheetsStoreBlock('export function clean(', 'export function scoreForMatchServer('),
-    extractLinesBlock(demoPipelineLines, 'demo-pipeline.js', 'export function normalizeDemoMapName(', 'export function buildMatchPreviewFromExtraction('),
-    extractLinesBlock(demoInsightsLines, 'demo-insights.js', 'export function buildDossierPlayerLookup(', 'export async function extractDemoTacticalSummaryForPlayer('),
+    extractLinesBlock(demoPipelineLines, 'demo-pipeline/preview-builder.js', 'export function normalizeDemoMapName(', 'export function buildMatchPreviewFromExtraction('),
+    diNormalizersSrc,
+    extractLinesBlock(diCoachingLines, 'demo-insights/coaching.js', 'export function buildPlayerCoachingSignals(', null),
+    diQueriesSrc,
   ].join('\n');
   const serverCtx = {
     Number,
@@ -3209,7 +3219,8 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
   const mapsJs313 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'maps.js'), 'utf8');
   const chatJs313 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'chat-widget.js'), 'utf8');
   const serverJs313 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8');
-  const aiContext313 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
+  const aiContext313 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context', 'calibration-policy.js'), 'utf8');
+  const aiChatCtx313 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context', 'chat-context.js'), 'utf8');
   const radarFnSlice = aiContext313.slice(
     aiContext313.indexOf('export const ALLOWED_RADAR_FOCUS_LAYERS'),
     aiContext313.indexOf('export function normalizeResponseStyle(')
@@ -3250,7 +3261,7 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
     faInst.includes('areaCallout="Ramp"') &&
     faInst.includes('طبقه=lower') &&
     enZeroInst.includes('0 events are currently recorded in "Mid"') &&
-    aiContext313.includes('radarFocus: cleanRadarFocus') &&
+    aiChatCtx313.includes('radarFocus: cleanRadarFocus') &&
     serverJs313.includes('sanitizeRadarFocusInput(req.body?.radarFocus)'),
     'Modular client & ai.routes.js cleanly wire, sanitize, scope-bind & prompt-inject radarFocus across single & multi modes',
     `cleanSan=${JSON.stringify(cleanSan)}, badSan=${badSan}`,
@@ -3261,7 +3272,7 @@ console.log('\n18) Action 3.1.3 — Radar Zone & Filter Integration with AI Coac
 console.log('\n19) Action 3.2.1 — computeRankBenchmarkComparison() Deterministic Rank Benchmark Engine');
 {
   const serverJs321 = `${fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'personal.routes.js'), 'utf8')}\n${fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8')}`;
-  const aiContext321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
+  const aiContext321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context', 'chat-context.js'), 'utf8');
   const rankBenchCfg321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
   const rankEngine321 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'rank-engine.js'), 'utf8')
     .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
@@ -3642,7 +3653,7 @@ console.log('\n20) Action 3.2.2 — Personal Map Analyzer & Premier/FACEIT Pick-
   // 20D: Full modular client + server + SW wiring check for Action 3.2.2
   const mapsJs322 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'maps.js'), 'utf8');
   const serverJs322 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'personal.routes.js'), 'utf8');
-  const aiContext322 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8');
+  const aiContext322 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context', 'chat-context.js'), 'utf8');
   const swJs322 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
 
   assert(
@@ -3816,8 +3827,9 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
 
   // 22A: Test real server buildInstantDemoCoachReport() on Mirage OT overview+deep pair (FA & EN) and scoreboard-only fallback
   const srvLines331 = serverJs331.split('\n');
-  const pipeLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline.js'), 'utf8').split('\n');
-  const insLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights.js'), 'utf8').split('\n');
+  const pipeLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'preview-builder.js'), 'utf8').split('\n');
+  const diCoachingLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'coaching.js'), 'utf8').split('\n');
+  const diRecapsLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'recaps.js'), 'utf8').split('\n');
   const extractBlock331 = (linesArr, label, startPrefix, endPrefix) => {
     const startIdx = linesArr.findIndex((line) => line.startsWith(startPrefix));
     const endIdx = endPrefix ? linesArr.findIndex((line, idx) => idx > startIdx && line.startsWith(endPrefix)) : linesArr.length;
@@ -3827,22 +3839,32 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     return linesArr.slice(startIdx, endIdx).join('\n').replace(/\bexport\s+/g, '');
   };
 
-  const sheetsStoreLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store.js'), 'utf8').split('\n');
-  const extractSheetsStore331 = (startPrefix, endPrefix) => extractBlock331(sheetsStoreLines331, 'sheets-store.js', startPrefix, endPrefix);
+  const sheetsStoreLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store', 'constants.js'), 'utf8').split('\n');
+  const extractSheetsStore331 = (startPrefix, endPrefix) => extractBlock331(sheetsStoreLines331, 'sheets-store/constants.js', startPrefix, endPrefix);
   const rankBenchCfg331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'rank-benchmarks.js'), 'utf8').replace(/\bexport\s+/g, '');
   const rankEngine331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'rank-engine.js'), 'utf8')
     .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
     .replace(/\bexport\s+/g, '');
-  const aiContextLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8').split('\n');
+  const aiContextLines331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context', 'calibration-policy.js'), 'utf8').split('\n');
+  const serverMapsCfg331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'maps.js'), 'utf8').replace(/\bexport\s+/g, '');
+  const diNormalizers331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'normalizers.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const diQueries331 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'queries.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
   const chunk331 = [
+    serverMapsCfg331,
     rankBenchCfg331,
     extractSheetsStore331('export function clean(', 'export function scoreForMatchServer('),
-    extractBlock331(pipeLines331, 'demo-pipeline.js', 'export function normalizeDemoMapName(', 'export function buildMatchPreviewFromExtraction('),
-    extractBlock331(insLines331, 'demo-insights.js', 'export function buildDossierPlayerLookup(', 'export async function extractDemoTacticalSummaryForPlayer('),
-    extractBlock331(insLines331, 'demo-insights.js', 'export function resolvePersonalMetricsFromInsights(', 'export async function extractPersonalDemoTacticalSummary('),
+    extractBlock331(pipeLines331, 'demo-pipeline/preview-builder.js', 'export function normalizeDemoMapName(', 'export function buildMatchPreviewFromExtraction('),
+    diNormalizers331,
+    extractBlock331(diCoachingLines331, 'demo-insights/coaching.js', 'export function buildPlayerCoachingSignals(', null),
+    diQueries331,
+    extractBlock331(diRecapsLines331, 'demo-insights/recaps.js', 'export function resolvePersonalMetricsFromInsights(', 'export async function extractPersonalDemoTacticalSummary('),
     rankEngine331,
     extractBlock331(aiContextLines331, 'ai-context.js', 'export function sanitizePlayerCalibrationContext(', 'export const ALLOWED_RADAR_FOCUS_LAYERS'),
-    extractBlock331(insLines331, 'demo-insights.js', 'export function buildInstantDemoCoachReport(', null),
+    extractBlock331(diRecapsLines331, 'demo-insights/recaps.js', 'export function buildInstantDemoCoachReport(', null),
   ].join('\n');
 
   const srvInstantSandbox = {
@@ -4046,7 +4068,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
 
   // Extract locale registry + helper functions + radar hotspots + rank benchmark + chat context helpers
   const demoInsights332 = fs
-    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights.js'), 'utf8')
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'recaps.js'), 'utf8')
     .replace(/\bexport\s+/g, '');
   const localeRegistryModule332 = fs
     .readFileSync(path.join(ROOT_DIR, 'server', 'locales', 'registry.js'), 'utf8')
@@ -4060,25 +4082,29 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'rank-engine.js'), 'utf8')
     .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
     .replace(/\bexport\s+/g, '');
-  const aiContext332 = fs
-    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context.js'), 'utf8')
+  const aiCalPolicy332 = fs
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context', 'calibration-policy.js'), 'utf8')
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const aiChatCtx332 = fs
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'ai-context', 'chat-context.js'), 'utf8')
     .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
     .replace(/\bexport\s+/g, '');
   const rankBenchChunk = [
     rankEngine332,
     extractFnBlock332(
-      aiContext332,
+      aiCalPolicy332,
       'function sanitizePlayerCalibrationContext(',
       'const ALLOWED_RADAR_FOCUS_LAYERS'
     ),
   ].join('\n\n');
   const chatPolicyChunk = extractFnBlock332(
-    aiContext332,
+    aiCalPolicy332,
     'function buildAdaptiveChatPolicyInstructions(',
-    'function sanitizePersonalMatchesInput('
+    ''
   );
   const chatContextChunk = extractFnBlock332(
-    aiContext332,
+    aiChatCtx332,
     'function extractScopedMatchDemoExtras(',
     ''
   );
@@ -4437,7 +4463,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   const swJs333 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
 
   const demoInsights333 = fs
-    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights.js'), 'utf8')
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'recaps.js'), 'utf8')
     .replace(/\bexport\s+/g, '');
   const recapFnStart = demoInsights333.indexOf('function buildPersonalMatchRecap(');
   const recapFnEnd = demoInsights333.indexOf('function buildInstantDemoCoachReport(');
@@ -4774,7 +4800,7 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
     quotaByokRoutes411.indexOf("app.get('/api/player/quota'"),
     quotaByokRoutes411.indexOf("app.get('/api/player/quota'") + 600
   );
-  const demoPipelineSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline.js'), 'utf8');
+  const demoPipelineSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'runner.js'), 'utf8');
   const demoRoutesSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'demo.routes.js'), 'utf8');
   const aiRoutesSrc411 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js'), 'utf8');
   const serverRoutesCombined411 = `${serverJs411}\n${demoRoutesSrc411}\n${aiRoutesSrc411}`;
@@ -5363,7 +5389,11 @@ console.log('\n29) Action 4.2.2 — Firestore Security Rules, Tenant Isolation &
   const allClientJs422 = collectClientJs422(path.join(ROOT_DIR, 'public', 'js'))
     .map((f) => fs.readFileSync(f, 'utf8'))
     .join('\n');
-  const driveJs422 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive.js'), 'utf8');
+  const driveJs422 = [
+    fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-auth.js'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-fs.js'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-index.js'), 'utf8'),
+  ].join('\n');
   const stateJs422 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/state.js'), 'utf8');
   const fbClient422 = fs.readFileSync(path.join(ROOT_DIR, 'public/firebase-client.js'), 'utf8');
 

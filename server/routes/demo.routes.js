@@ -10,6 +10,7 @@ import {
   DEMO_CHUNK_BYTES,
   DRIVE_UPLOAD_URL,
 } from '../config/env.js';
+import { normalizeServerMapName } from '../config/maps.js';
 import {
   resolveRequestLocale,
   tServer,
@@ -338,24 +339,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         throw createError('تشخیص ساختار اسکوربورد از این تصاویر ناموفق بود.', 422);
       }
 
-      const mapRaw = clean(parsed.mapName, 40).toLowerCase().replace(/^de_/, '').trim();
-      const mapAliases = {
-        dust2: 'Dust II',
-        'dust 2': 'Dust II',
-        'dust ii': 'Dust II',
-        mirage: 'Mirage',
-        train: 'Train',
-        nuke: 'Nuke',
-        overpass: 'Overpass',
-        inferno: 'Inferno',
-        ancient: 'Ancient',
-        cache: 'Cache',
-        anubis: 'Anubis',
-      };
-      const resolvedMapName =
-        mapAliases[mapRaw] ||
-        DEFAULT_MAPS.find((m) => m.name.toLowerCase() === mapRaw)?.name ||
-        clean(parsed.mapName, 40);
+      const resolvedMapName = normalizeServerMapName(parsed.mapName, DEFAULT_MAPS, 40);
 
       const team1Score = Math.round(num(parsed.team1Score));
       const team2Score = Math.round(num(parsed.team2Score));

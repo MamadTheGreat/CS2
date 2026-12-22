@@ -1,0 +1,1124 @@
+/* AI Context — Tactical Profiles, Demo Extras & Full Chatbot Site Context Builder */
+import { normalizeServerLocale, formatServerDateByLocale, tServer } from '../../locales/registry.js';
+import { createError } from '../../middleware/security-headers.js';
+import { clean, num, mvpVal, scoreForMatchServer } from '../sheets-store.js';
+import { normMatchToken } from '../demo-pipeline.js';
+import {
+  createRadarHotspotsAccumulator,
+  collectPlayerRadarHotspotsIntoAcc,
+  finalizeRadarHotspotsSummary,
+} from '../demo-insights.js';
+import { computeRankBenchmarkComparison } from '../rank-engine.js';
+import { personalMapAdviceEngine, computeLobbyTacticalAnalysis } from '../map-advice.js';
+import { sanitizeRadarFocusInput } from './calibration-policy.js';
+import { computeMultiMatchTrends, compareGroupVsPersonalProfiles } from './trends-comparison.js';
+
+export function buildPersonalDemoArchivesList(personalMatches = []) {
+  return (Array.isArray(personalMatches) ? personalMatches : [])
+    .filter((m) => m?.demoArchive && (m.demoArchive.overviewFileId || m.demoArchive.deepFileId))
+    .map((m) => ({
+      isPersonal: true,
+      folderId: m.demoArchive.folderId || '',
+      folderName: m.demoArchive.folderName || `${String(m.date || '').slice(0, 10)}_${m.mapName}`,
+      siteMatchId: String(m.id),
+      personalMatchId: String(m.id),
+      mapName: m.mapName || 'Unknown',
+      scoreSummary: `${num(m.team1Score)}:${num(m.team2Score)} (${m.result})`,
+      contractFormat: m.demoArchive.contractFormat || 'cs2-ai-v1',
+      matchFileId: m.demoArchive.overviewFileId || '',
+      matchFileName: m.demoArchive.overviewFileName || 'overview.json',
+      rawFileId: m.demoArchive.deepFileId || '',
+      rawFileName: m.demoArchive.deepFileName || 'deep.json',
+      reportFileId: m.demoArchive.reportFileId || '',
+      createdAt: m.date || '',
+    }));
+}
+
+export function computePersonalTacticalProfile(player, personalMatches = [], mapFilterName = '', locale = 'fa') {
+  const normLocale = normalizeServerLocale(locale) || 'fa';
+  const mapNorm = normMatchToken(mapFilterName);
+  const scoped = (Array.isArray(personalMatches) ? personalMatches : []).filter((m) => {
+    if (!mapNorm) return true;
+    return normMatchToken(m.mapName) === mapNorm;
+  });
+
+  let games = 0, wins = 0, losses = 0, ties = 0;
+  let kills = 0, deaths = 0, assists = 0, damage = 0, adrSum = 0, hsSum = 0, ef = 0, ud = 0, mvp = 0, scoreSum = 0;
+  const byMap = new Map();
+  const byMode = new Map();
+  const recentGames = [];
+
+  scoped.forEach((m) => {
+    games += 1;
+    if (m.result === 'W') wins += 1;
+    else if (m.result === 'L') losses += 1;
+    else ties += 1;
+
+    const st = m.stats || {};
+    const gScore = scoreForMatchServer(st);
+    const k = num(st.kills), d = num(st.deaths), a = num(st.assists);
+    const dmg = num(st.damage), adr = num(st.adr), hs = Math.min(100, num(st.hs));
+    const gEf = num(st.ef), gUd = num(st.ud), gMvp = mvpVal(st.mvp);
+
+    kills += k;
+    deaths += d;
+    assists += a;
+    damage += dmg;
+    adrSum += adr;
+    hsSum += hs;
+    ef += gEf;
+    ud += gUd;
+    mvp += gMvp;
+    scoreSum += gScore;
+
+    const mLabel = clean(m.mapName, 40) || 'Unknown';
+    const mc = byMap.get(mLabel) || { mapName: mLabel, games: 0, wins: 0, kills: 0, deaths: 0, adrSum: 0, scoreSum: 0 };
+    mc.games += 1;
+    if (m.result === 'W') mc.wins += 1;
+    mc.kills += k;
+    mc.deaths += d;
+    mc.adrSum += adr;
+    mc.scoreSum += gScore;
+    byMap.set(mLabel, mc);
+
+    const modeKey = m.mode || 'premier';
+    const md = byMode.get(modeKey) || { mode: modeKey, games: 0, wins: 0, kills: 0, deaths: 0 };
+    md.games += 1;
+    if (m.result === 'W') md.wins += 1;
+    md.kills += k;
+    md.deaths += d;
+    byMode.set(modeKey, md);
+
+    recentGames.push({
+      id: m.id,
+      date: String(m.date || '').slice(0, 10),
+      mapName: mLabel,
+      mode: modeKey,
+      source: m.source,
+      scoreline: `${m.team1Score}:${m.team2Score}`,
+      result: m.result,
+      won: m.result === 'W',
+      kills: k,
+      deaths: d,
+      assists: a,
+      hsPct: Math.round(hs),
+      adr: Math.round(adr * 10) / 10,
+      ef: gEf,
+      ud: gUd,
+      mvp: gMvp,
+      rating: gScore,
+      hasDemoArchive: Boolean(m.demoArchive?.overviewFileId),
+    });
+  });
+
+  if (!games) {
+    return null;
+  }
+
+  return {
+    player: {
+      id: String(player.id),
+      name: clean(player.name, 60),
+    },
+    scopeLabel: mapFilterName
+      ? tServer(normLocale, 'personalScopeMap', { map: mapFilterName })
+      : tServer(normLocale, 'personalScopeAll'),
+    statsSummary: {
+      games,
+      wins,
+      losses,
+      ties,
+      winRatePct: Math.round((wins / games) * 100),
+      avgScore: Math.round((scoreSum / games) * 10) / 10,
+      kd: Math.round((deaths > 0 ? kills / deaths : kills) * 100) / 100,
+      adrAvg: Math.round((adrSum / games) * 10) / 10,
+      hsPct: Math.round(hsSum / games),
+      kills,
+      deaths,
+      assists,
+      assistsPerGame: Math.round((assists / games) * 10) / 10,
+      efPerGame: Math.round((ef / games) * 10) / 10,
+      udPerGame: Math.round((ud / games) * 10) / 10,
+      mvpTotal: mvp,
+      demosCount: scoped.filter((m) => m.demoArchive?.overviewFileId).length,
+    },
+    modeBreakdown: Array.from(byMode.values()).map((md) => ({
+      mode: md.mode,
+      games: md.games,
+      winRate: Math.round((md.wins / md.games) * 100),
+      kd: Math.round((md.deaths > 0 ? md.kills / md.deaths : md.kills) * 100) / 100,
+    })),
+    mapBreakdown: Array.from(byMap.values())
+      .map((mc) => ({
+        mapName: mc.mapName,
+        games: mc.games,
+        winRate: Math.round((mc.wins / mc.games) * 100),
+        kd: Math.round((mc.deaths > 0 ? mc.kills / mc.deaths : mc.kills) * 100) / 100,
+        adrAvg: Math.round((mc.adrSum / mc.games) * 10) / 10,
+        avgScore: Math.round((mc.scoreSum / mc.games) * 10) / 10,
+      }))
+      .sort((a, b) => b.avgScore - a.avgScore || b.games - a.games),
+    recentGames: recentGames.slice(-8),
+    trends: computeMultiMatchTrends(
+      recentGames.map((g) => ({
+        date: g.date,
+        won: g.result === 'W' ? true : (g.result === 'L' ? false : null),
+        kills: g.kills,
+        deaths: g.deaths,
+        hsPct: g.hsPct,
+        adr: g.adr,
+        ef: g.ef,
+        ud: g.ud,
+      })),
+      { sourceLabel: 'personal', windowSize: 5, minPerWindow: 3, locale: normLocale },
+    ),
+  };
+}
+
+export function matchMatchesScope(match, categoryId, mapId, dataMaps) {
+  if (categoryId === '__none__' && match.categoryId) return false;
+  if (categoryId && categoryId !== '__none__' && String(match.categoryId || '') !== String(categoryId)) return false;
+  if (mapId) {
+    const mapObj = (dataMaps || []).find((m) => String(m.id) === String(mapId));
+    const targetName = mapObj?.name || '';
+    if (String(match.mapId) !== String(mapId) && (!targetName || match.mapName !== targetName)) return false;
+  }
+  return true;
+}
+
+export function computePlayerTacticalProfile(data, playerId, categoryId = '', mapId = '', locale = 'fa') {
+  const normLocale = normalizeServerLocale(locale) || 'fa';
+  const player = (data.players || []).find((p) => String(p.id) === String(playerId));
+  if (!player) throw createError(tServer(normLocale, 'playerNotFound'), 404);
+
+  const scopedMatches = (data.matches || []).filter((m) => matchMatchesScope(m, categoryId, mapId, data.maps));
+  const playerTeam = (data.teams || []).find((t) => String(t.id) === String(player.teamId));
+
+  let games = 0, wins = 0, losses = 0, kills = 0, deaths = 0, assists = 0, damage = 0, adrSum = 0, hsSum = 0, ef = 0, ud = 0, mvp = 0, scoreSum = 0;
+  const recentGames = [];
+  const byMap = new Map();
+
+  let lobbyGames = 0, lobbyKills = 0, lobbyDeaths = 0, lobbyAssists = 0, lobbyDamage = 0, lobbyAdrSum = 0, lobbyHsSum = 0, lobbyEf = 0, lobbyUd = 0, lobbyScoreSum = 0;
+
+  scopedMatches.forEach((m) => {
+    const stats = Array.isArray(m.stats) ? m.stats : [];
+    stats.forEach((s) => {
+      if (!s || !s.playerId) return;
+      const gScore = scoreForMatchServer(s);
+      lobbyGames += 1;
+      lobbyKills += num(s.kills);
+      lobbyDeaths += num(s.deaths);
+      lobbyAssists += num(s.assists);
+      lobbyDamage += num(s.damage);
+      lobbyAdrSum += num(s.adr);
+      lobbyHsSum += Math.min(100, num(s.hs));
+      lobbyEf += num(s.ef);
+      lobbyUd += num(s.ud);
+      lobbyScoreSum += gScore;
+
+      if (String(s.playerId) !== String(player.id)) return;
+      games += 1;
+      const won = m.winnerId && String(m.winnerId) === String(s.teamId);
+      if (won) wins += 1;
+      const gKills = num(s.kills);
+      const gDeaths = num(s.deaths);
+      const gAssists = num(s.assists);
+      const gHs = Math.min(100, num(s.hs));
+      const gDmg = num(s.damage);
+      const gAdr = num(s.adr);
+      const gEf = num(s.ef);
+      const gUd = num(s.ud);
+      const gMvp = mvpVal(s.mvp);
+
+      kills += gKills;
+      deaths += gDeaths;
+      assists += gAssists;
+      hsSum += gHs;
+      damage += gDmg;
+      adrSum += gAdr;
+      ef += gEf;
+      ud += gUd;
+      mvp += gMvp;
+      scoreSum += gScore;
+
+      const mLabel = clean(m.mapName, 40) || 'Unknown';
+      const mapCur = byMap.get(mLabel) || { mapName: mLabel, games: 0, wins: 0, kills: 0, deaths: 0, adrSum: 0, scoreSum: 0 };
+      mapCur.games += 1;
+      if (won) mapCur.wins += 1;
+      mapCur.kills += gKills;
+      mapCur.deaths += gDeaths;
+      mapCur.adrSum += gAdr;
+      mapCur.scoreSum += gScore;
+      byMap.set(mLabel, mapCur);
+
+      recentGames.push({
+        date: String(m.date || '').slice(0, 10),
+        mapName: mLabel,
+        scoreline: `${num(m.score1)}:${num(m.score2)}`,
+        won: Boolean(won),
+        kills: gKills,
+        deaths: gDeaths,
+        assists: gAssists,
+        hsPct: Math.round(gHs),
+        adr: Math.round(gAdr * 10) / 10,
+        ef: gEf,
+        ud: gUd,
+        mvp: gMvp,
+        rating: gScore,
+      });
+    });
+  });
+
+  if (!games) {
+    throw createError(tServer(normLocale, 'noGroupMatchesInFilter'), 400);
+  }
+
+  const kd = Math.round((deaths > 0 ? kills / deaths : kills) * 100) / 100;
+  const avgScore = Math.round((scoreSum / games) * 10) / 10;
+  const adrAvg = Math.round((adrSum / games) * 10) / 10;
+  const hsPct = Math.round(hsSum / games);
+  const winRate = Math.round((wins / games) * 100);
+  const efPerGame = Math.round((ef / games) * 10) / 10;
+  const udPerGame = Math.round((ud / games) * 10) / 10;
+  const assistsPerGame = Math.round((assists / games) * 10) / 10;
+
+  const lobbyAverages = lobbyGames ? {
+    avgScore: Math.round((lobbyScoreSum / lobbyGames) * 10) / 10,
+    kd: Math.round((lobbyDeaths > 0 ? lobbyKills / lobbyDeaths : lobbyKills) * 100) / 100,
+    adrAvg: Math.round((lobbyAdrSum / lobbyGames) * 10) / 10,
+    hsPct: Math.round(lobbyHsSum / lobbyGames),
+    efPerGame: Math.round((lobbyEf / lobbyGames) * 10) / 10,
+    udPerGame: Math.round((lobbyUd / lobbyGames) * 10) / 10,
+    assistsPerGame: Math.round((lobbyAssists / lobbyGames) * 10) / 10,
+  } : null;
+
+  const mapBreakdown = Array.from(byMap.values())
+    .map((m) => ({
+      mapName: m.mapName,
+      games: m.games,
+      winRate: Math.round((m.wins / m.games) * 100),
+      kd: Math.round((m.deaths > 0 ? m.kills / m.deaths : m.kills) * 100) / 100,
+      adrAvg: Math.round((m.adrSum / m.games) * 10) / 10,
+      avgScore: Math.round((m.scoreSum / m.games) * 10) / 10,
+    }))
+    .sort((a, b) => b.avgScore - a.avgScore || b.games - a.games);
+
+  const catObj = categoryId && categoryId !== '__none__'
+    ? (data.categories || []).find((c) => String(c.id) === String(categoryId))
+    : null;
+  const mapObj = mapId ? (data.maps || []).find((m) => String(m.id) === String(mapId)) : null;
+  const scopeParts = [
+    categoryId === '__none__'
+      ? tServer(normLocale, 'uncategorizedGames')
+      : (catObj ? tServer(normLocale, 'categoryLabel', { name: catObj.name }) : tServer(normLocale, 'allCategories')),
+    mapObj ? tServer(normLocale, 'mapLabel', { name: mapObj.name }) : tServer(normLocale, 'allMaps'),
+  ];
+
+  return {
+    player: {
+      id: String(player.id),
+      name: clean(player.name, 60),
+      teamName: clean(playerTeam?.name || '', 60) || tServer(normLocale, 'noBaseTeam'),
+    },
+    scopeLabel: scopeParts.join(' · '),
+    statsSummary: {
+      games,
+      wins,
+      winRate,
+      avgScore,
+      kd,
+      hsPct,
+      adrAvg,
+      assists,
+      assistsPerGame,
+      damage,
+      ef,
+      efPerGame,
+      ud,
+      udPerGame,
+      mvp,
+    },
+    lobbyAverages,
+    mapBreakdown,
+    recentGames: recentGames.slice(-5),
+    trends: computeMultiMatchTrends(
+      recentGames.map((g) => ({
+        date: g.date,
+        won: g.won,
+        kills: g.kills,
+        deaths: g.deaths,
+        hsPct: g.hsPct,
+        adr: g.adr,
+        ef: g.ef,
+        ud: g.ud,
+      })),
+      { sourceLabel: 'group', windowSize: 5, minPerWindow: 3, locale: normLocale },
+    ),
+    _allGamesForTrends: recentGames.map((g) => ({
+      date: g.date,
+      won: g.won,
+      kills: g.kills,
+      deaths: g.deaths,
+      hsPct: g.hsPct,
+      adr: g.adr,
+      ef: g.ef,
+      ud: g.ud,
+    })),
+  };
+}
+
+export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
+  if (!scopedMatchDemoCoaching || typeof scopedMatchDemoCoaching !== 'object') return null;
+  const fpc = scopedMatchDemoCoaching.focused_player_coaching || null;
+  if (!fpc) return null;
+
+  const mapNameRaw = scopedMatchDemoCoaching.map_name || '';
+  const radarAcc = createRadarHotspotsAccumulator();
+  collectPlayerRadarHotspotsIntoAcc(radarAcc, {
+    pm: fpc,
+    ovPlayer: fpc?.tactical_metrics?.radar_hotspots ? { tactical_metrics: fpc.tactical_metrics } : null,
+    mapName: mapNameRaw,
+  });
+  const radarHotspots = finalizeRadarHotspotsSummary(radarAcc);
+
+  const demoRoundValid = Boolean(
+    scopedMatchDemoCoaching.round_derived_metrics_reliable === true &&
+    (!scopedMatchDemoCoaching.quality_status || scopedMatchDemoCoaching.quality_status === 'valid')
+  );
+
+  let sideSplitsByMap = null;
+  if (demoRoundValid && personalMapAdviceEngine?.normalizeMapInfo) {
+    const mapInfo = personalMapAdviceEngine.normalizeMapInfo(mapNameRaw);
+    if (mapInfo && mapInfo.key && mapInfo.key !== 'unknown' && (num(fpc.ct?.rounds) > 0 || num(fpc.t?.rounds) > 0)) {
+      const teamsReport = Array.isArray(scopedMatchDemoCoaching.teams_tactical_report)
+        ? scopedMatchDemoCoaching.teams_tactical_report
+        : [];
+      const myTeamReport = teamsReport.find((tr) => tr?.teamId && fpc?.teamId && String(tr.teamId) === String(fpc.teamId)) || null;
+      const ctR = Math.max(0, Math.round(num(fpc.ct?.rounds)));
+      const tR = Math.max(0, Math.round(num(fpc.t?.rounds)));
+      sideSplitsByMap = {
+        [mapInfo.key]: {
+          demosCount: 1,
+          ctRounds: ctR,
+          ctWins: myTeamReport?.ctSide?.won != null ? Math.max(0, Math.round(num(myTeamReport.ctSide.won))) : null,
+          ctKills: Math.max(0, num(fpc.ct?.kills)),
+          ctDeaths: Math.max(0, num(fpc.ct?.deaths)),
+          ctDmg: Math.round(num(fpc.ct?.adr) * ctR),
+          tRounds: tR,
+          tWins: myTeamReport?.tSide?.won != null ? Math.max(0, Math.round(num(myTeamReport.tSide.won))) : null,
+          tKills: Math.max(0, num(fpc.t?.kills)),
+          tDeaths: Math.max(0, num(fpc.t?.deaths)),
+          tDmg: Math.round(num(fpc.t?.adr) * tR),
+        },
+      };
+    }
+  }
+
+  const openKills = Math.max(0, num(fpc.openingDuels?.kills));
+  const openDeaths = Math.max(0, num(fpc.openingDuels?.deaths));
+  const openAtt = openKills + openDeaths;
+  const deathsTotal = Math.max(0, num(fpc.trades?.deathsTotal));
+  const deathsTraded = Math.max(0, num(fpc.trades?.deathsTraded));
+  const untradedDeaths = Math.max(0, deathsTotal - deathsTraded);
+  const clutchesFaced = Math.max(0, num(fpc.tacticalMetrics?.clutches?.faced ?? fpc.agg?.clutches_faced));
+  const clutchesWon = Math.max(0, num(fpc.agg?.clutches_won));
+  const totalRounds = Math.max(0, Math.round(num(fpc.agg?.rounds_played)));
+  const flashes = Math.max(0, num(fpc.utilityAudit?.flashbang));
+  const smokes = Math.max(0, num(fpc.utilityAudit?.smokegrenade));
+  const he = Math.max(0, num(fpc.utilityAudit?.hegrenade));
+  const molly = Math.max(0, num(fpc.utilityAudit?.molotov_inc));
+  const totalUtil = flashes + smokes + he + molly;
+  const pmDeathsForEarly = fpc.agg?.deaths != null ? Math.max(0, num(fpc.agg.deaths)) : deathsTotal;
+  const earlyDeathsUnder20s = fpc.tacticalMetrics?.early_deaths_under_20s != null
+    ? Math.min(pmDeathsForEarly, Math.max(0, num(fpc.tacticalMetrics.early_deaths_under_20s)))
+    : (fpc.tacticalMetrics?.early_death_pct != null && pmDeathsForEarly > 0
+      ? Math.min(pmDeathsForEarly, Math.max(0, Math.round((num(fpc.tacticalMetrics.early_death_pct) / 100) * pmDeathsForEarly)))
+      : 0);
+
+  const demoSummary = {
+    source: scopedMatchDemoCoaching.source || 'personal-steam-drive',
+    demosAnalyzedCount: 1,
+    totalDemoRounds: totalRounds,
+    ctSide: fpc.ct || null,
+    tSide: fpc.t || null,
+    openingKills: openKills,
+    openingDeaths: openDeaths,
+    openingWinPct: openAtt > 0 ? Math.round((openKills / openAtt) * 100) : null,
+    untradedDeathPct: deathsTotal > 0 ? Math.round((untradedDeaths / deathsTotal) * 100) : 0,
+    utilityDiscipline: {
+      flashes,
+      smokes,
+      he,
+      molotovs: molly,
+      utilPer10Rounds: totalRounds > 0 ? Math.round((totalUtil / totalRounds) * 100) / 10 : 0,
+    },
+    topWeapons: Array.isArray(fpc.aimAndWeapons?.topKillWeapons) ? fpc.aimAndWeapons.topKillWeapons.slice(0, 5) : [],
+    benchmarkDemoStats: demoRoundValid ? {
+      validDemoMatches: 1,
+      totalDemoMatches: 1,
+      kastPct: fpc.agg?.kast_pct != null ? Math.round(num(fpc.agg.kast_pct) * 10) / 10 : null,
+      openingKills: openKills,
+      openingDeaths: openDeaths,
+      openingAttempts: openAtt,
+      openingWinPct: openAtt > 0 ? Math.round((openKills / openAtt) * 1000) / 10 : null,
+      earlyDeathsUnder20s,
+      earlyDeathDeathsTotal: pmDeathsForEarly,
+      earlyDeathPct: pmDeathsForEarly > 0 ? Math.round((earlyDeathsUnder20s / pmDeathsForEarly) * 1000) / 10 : null,
+      deathsTotal,
+      deathsTraded,
+      untradedDeaths,
+      untradedDeathPct: deathsTotal > 0 ? Math.round((untradedDeaths / deathsTotal) * 1000) / 10 : null,
+      clutchesWon,
+      clutchesFaced,
+      clutchWinPct: clutchesFaced > 0 ? Math.round((clutchesWon / clutchesFaced) * 1000) / 10 : null,
+    } : { validDemoMatches: 0, totalDemoMatches: 1 },
+  };
+
+  return {
+    radarHotspots,
+    sideSplitsByMap,
+    demoSummary,
+  };
+}
+
+export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [], scope = {}, scopedMatchDemoCoaching = null, personalOpt = null) {
+  const locale = normalizeServerLocale(personalOpt?.locale) || 'fa';
+  const dataSource = ['group', 'personal', 'both'].includes(personalOpt?.dataSource) ? personalOpt.dataSource : 'group';
+  const coachingMode = dataSource === 'personal' ? 'solo_pro' : dataSource === 'both' ? 'dual_compare' : 'lobby_5v5';
+  const includeGroup = dataSource !== 'personal';
+  const includePersonal = dataSource !== 'group';
+
+  const teams = Array.isArray(data.teams) ? data.teams : [];
+  const maps = Array.isArray(data.maps) ? data.maps : [];
+  const categories = Array.isArray(data.categories) ? data.categories : [];
+  const players = Array.isArray(data.players) ? data.players : [];
+  const allMatches = Array.isArray(data.matches) ? data.matches : [];
+  const allRounds = Array.isArray(data.rounds) ? data.rounds : [];
+  const allMedals = Array.isArray(data.medals) ? data.medals : [];
+  const allDemoArchives = Array.isArray(demoArchivesList) ? demoArchivesList : [];
+  const personalMatchesAll = Array.isArray(personalOpt?.personalMatches) ? personalOpt.personalMatches : [];
+  const personalArchivesAll = Array.isArray(personalOpt?.personalArchives) ? personalOpt.personalArchives : [];
+
+  const teamNameById = new Map(teams.map((t) => [String(t.id), clean(t.name, 60)]));
+  const catNameById = new Map(categories.map((c) => [String(c.id), clean(c.name, 80)]));
+  const playerById = new Map(players.map((p) => [String(p.id), p]));
+
+  const resolveTeamName = (tid, fallback = '') =>
+    teamNameById.get(String(tid || '')) || clean(fallback, 60) || (tid ? String(tid) : '—');
+  const resolvePlayerName = (pid) =>
+    clean(playerById.get(String(pid || ''))?.name || '', 60) || String(pid || tServer(locale, 'unknownPlayer'));
+
+  const scopeMode = scope?.mode === 'category' ? 'category' : scope?.mode === 'match' ? 'match' : 'all';
+  let activeScope = { mode: scopeMode, dataSource, coachingMode, locale };
+
+  let matches = includeGroup ? allMatches : [];
+  let rounds = includeGroup ? allRounds : [];
+  let medals = includeGroup ? allMedals : [];
+  let demoArchives = includeGroup ? allDemoArchives : [];
+  let scopedPersonalMatches = includePersonal ? personalMatchesAll : [];
+  let scopedPersonalArchives = includePersonal ? personalArchivesAll : [];
+
+  if (scopeMode === 'category') {
+    if (dataSource === 'personal') {
+      const targetMode = clean(scope.categoryId || '', 32);
+      const modeMatches = targetMode ? personalMatchesAll.filter((pm) => String(pm.mode) === targetMode) : personalMatchesAll;
+      scopedPersonalMatches = modeMatches;
+      const pmIds = new Set(modeMatches.map((pm) => String(pm.id)));
+      scopedPersonalArchives = personalArchivesAll.filter((pa) => pmIds.has(String(pa.personalMatchId || '')));
+      activeScope = {
+        mode: 'category',
+        dataSource,
+        coachingMode,
+        locale,
+        categoryId: targetMode,
+        categoryName: targetMode ? tServer(locale, 'personalModeLabel', { mode: targetMode }) : tServer(locale, 'allPersonalModes'),
+        personalMatchesCount: scopedPersonalMatches.length,
+      };
+    } else {
+      const targetCatId = String(scope.categoryId || '');
+      const matchedCategory = categories.find((c) => String(c.id) === targetCatId);
+      const catMatches = allMatches.filter((m) => String(m.categoryId || '') === targetCatId);
+      if (catMatches.length > 0) {
+        matches = catMatches;
+        const matchIdSet = new Set(matches.map((m) => String(m.id)));
+        rounds = allRounds.filter((r) => matchIdSet.has(String(r?.matchId || '')));
+        medals = allMedals.filter((md) => matchIdSet.has(String(md.refMatchId || '')) || String(md.categoryId || '') === targetCatId);
+        demoArchives = allDemoArchives.filter((da) => matchIdSet.has(String(da.siteMatchId || '')));
+        activeScope = {
+          mode: 'category',
+          dataSource,
+          locale,
+          categoryId: targetCatId,
+          categoryName: matchedCategory?.name || catNameById.get(targetCatId) || tServer(locale, 'selectedCategory'),
+          matchesCount: matches.length,
+        };
+      } else {
+        activeScope = {
+          mode: 'category',
+          dataSource,
+          locale,
+          categoryId: targetCatId,
+          categoryName: matchedCategory?.name || tServer(locale, 'unknownCategory'),
+          matchesCount: 0,
+          notice: tServer(locale, 'noMatchesInCategoryNotice'),
+        };
+      }
+    }
+  } else if (scopeMode === 'match') {
+    const targetMatchId = String(scope.matchId || '');
+    const matchedPersonal = includePersonal
+      ? (personalMatchesAll.find((pm) => String(pm.id) === targetMatchId) || (dataSource === 'personal' ? personalMatchesAll[personalMatchesAll.length - 1] : null))
+      : null;
+
+    if (matchedPersonal) {
+      matches = [];
+      rounds = [];
+      medals = [];
+      demoArchives = [];
+      scopedPersonalMatches = [matchedPersonal];
+      scopedPersonalArchives = personalArchivesAll.filter((pa) => String(pa.personalMatchId || '') === String(matchedPersonal.id));
+      activeScope = {
+        mode: 'match',
+        dataSource,
+        coachingMode,
+        locale,
+        isPersonalMatch: true,
+        matchId: String(matchedPersonal.id),
+        mapName: matchedPersonal.mapName,
+        modeLabel: matchedPersonal.mode,
+        scoreline: `${matchedPersonal.team1Score}:${matchedPersonal.team2Score}`,
+        result: matchedPersonal.result,
+        matchSummary: tServer(locale, 'personalMatchSummary', {
+          mode: matchedPersonal.mode,
+          map: matchedPersonal.mapName,
+          score: `${matchedPersonal.team1Score}:${matchedPersonal.team2Score}`,
+          result: matchedPersonal.result,
+        }),
+        hasDemoArchive: scopedPersonalArchives.length > 0,
+      };
+    } else if (includeGroup) {
+      const matchedMatch = allMatches.find((m) => String(m.id) === targetMatchId) || allMatches[allMatches.length - 1];
+      if (matchedMatch) {
+        matches = [matchedMatch];
+        rounds = allRounds.filter((r) => String(r?.matchId || '') === String(matchedMatch.id));
+        medals = allMedals.filter((md) => String(md.refMatchId || '') === String(matchedMatch.id));
+        demoArchives = allDemoArchives.filter((da) => String(da.siteMatchId || '') === String(matchedMatch.id));
+        scopedPersonalMatches = [];
+        scopedPersonalArchives = [];
+        const mIdx = allMatches.findIndex((m) => String(m.id) === String(matchedMatch.id));
+        activeScope = {
+          mode: 'match',
+          dataSource,
+          locale,
+          isPersonalMatch: false,
+          matchId: String(matchedMatch.id),
+          matchNo: mIdx >= 0 ? mIdx + 1 : 1,
+          mapName: clean(matchedMatch.mapName, 40) || 'Unknown',
+          scoreline: `${num(matchedMatch.score1)}:${num(matchedMatch.score2)}`,
+          team1: resolveTeamName(matchedMatch.team1Id, matchedMatch.team1Name),
+          team2: resolveTeamName(matchedMatch.team2Id, matchedMatch.team2Name),
+          winner: matchedMatch.winnerId ? resolveTeamName(matchedMatch.winnerId) : tServer(locale, 'tieOrUnknown'),
+          matchSummary: tServer(locale, 'groupMatchSummary', {
+            no: mIdx >= 0 ? mIdx + 1 : 1,
+            map: clean(matchedMatch.mapName, 40) || 'Unknown',
+            score: `${num(matchedMatch.score1)}:${num(matchedMatch.score2)}`,
+          }),
+          hasDemoArchive: demoArchives.length > 0,
+        };
+      }
+    }
+  }
+
+  const careerMap = new Map();
+  players.forEach((p) => {
+    careerMap.set(String(p.id), {
+      playerId: String(p.id),
+      name: clean(p.name, 60),
+      defaultTeam: p.teamId ? resolveTeamName(p.teamId) : tServer(locale, 'noTeam'),
+      games: 0,
+      wins: 0,
+      kills: 0,
+      deaths: 0,
+      assists: 0,
+      damage: 0,
+      adrSum: 0,
+      hsSum: 0,
+      ef: 0,
+      ud: 0,
+      mvp: 0,
+      ratingSum: 0,
+    });
+  });
+
+  const roundCountsByMatch = new Map();
+  rounds.forEach((r) => {
+    const mid = String(r?.matchId || '');
+    const wid = String(r?.winnerId || '');
+    if (!mid || !wid) return;
+    const entry = roundCountsByMatch.get(mid) || {};
+    entry[wid] = (entry[wid] || 0) + 1;
+    roundCountsByMatch.set(mid, entry);
+  });
+
+  const myMapAgg = new Map();
+  const myMatches = [];
+
+  const compactMatchesAll = matches.map((m, idx) => {
+    const stats = Array.isArray(m.stats) ? m.stats : [];
+    const catName = m.categoryId ? catNameById.get(String(m.categoryId)) || String(m.categoryId) : tServer(locale, 'uncategorized');
+    const t1Name = resolveTeamName(m.team1Id, m.team1Name);
+    const t2Name = resolveTeamName(m.team2Id, m.team2Name);
+    const wName = m.winnerId ? resolveTeamName(m.winnerId) : tServer(locale, 'tieOrUnknown');
+    const dateISO = String(m.date || '').slice(0, 10);
+    const dateFa = formatServerDateByLocale(m.date, locale);
+    const rMap = roundCountsByMatch.get(String(m.id)) || {};
+
+    const lineItems = stats
+      .filter((s) => s && s.playerId)
+      .map((s) => {
+        const pid = String(s.playerId);
+        const k = num(s.kills);
+        const d = num(s.deaths);
+        const a = num(s.assists);
+        const hs = Math.round(Math.min(100, num(s.hs)));
+        const dmg = num(s.damage);
+        const adr = Math.round(num(s.adr) * 10) / 10;
+        const ef = num(s.ef);
+        const ud = num(s.ud);
+        const mvp = mvpVal(s.mvp);
+        const rating = scoreForMatchServer(s);
+        const won = Boolean(m.winnerId && String(m.winnerId) === String(s.teamId));
+
+        if (!careerMap.has(pid)) {
+          careerMap.set(pid, {
+            playerId: pid,
+            name: resolvePlayerName(pid),
+            defaultTeam: tServer(locale, 'unknownTeam'),
+            games: 0,
+            wins: 0,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            damage: 0,
+            adrSum: 0,
+            hsSum: 0,
+            ef: 0,
+            ud: 0,
+            mvp: 0,
+            ratingSum: 0,
+          });
+        }
+        const c = careerMap.get(pid);
+        c.games += 1;
+        if (won) c.wins += 1;
+        c.kills += k;
+        c.deaths += d;
+        c.assists += a;
+        c.damage += dmg;
+        c.adrSum += adr;
+        c.hsSum += hs;
+        c.ef += ef;
+        c.ud += ud;
+        c.mvp += mvp;
+        c.ratingSum += rating;
+
+        if (pid === String(authPlayer.id)) {
+          const mapLabel = clean(m.mapName, 40) || 'Unknown';
+          const mc = myMapAgg.get(mapLabel) || { map: mapLabel, games: 0, wins: 0, k: 0, d: 0, a: 0, ratingSum: 0 };
+          mc.games += 1;
+          if (won) mc.wins += 1;
+          mc.k += k;
+          mc.d += d;
+          mc.a += a;
+          mc.ratingSum += rating;
+          myMapAgg.set(mapLabel, mc);
+
+          myMatches.push({
+            matchNo: idx + 1,
+            matchId: String(m.id),
+            dateISO,
+            dateFa,
+            category: catName,
+            map: mapLabel,
+            scoreline: `${num(m.score1)}:${num(m.score2)}`,
+            myTeam: resolveTeamName(s.teamId),
+            won,
+            k,
+            d,
+            a,
+            hs,
+            dmg,
+            adr,
+            ef,
+            ud,
+            mvp,
+            rating,
+          });
+        }
+
+        return {
+          playerId: pid,
+          player: resolvePlayerName(pid),
+          team: resolveTeamName(s.teamId),
+          k,
+          d,
+          a,
+          hs,
+          dmg,
+          adr,
+          ef,
+          ud,
+          mvp,
+          rating,
+        };
+      });
+
+    return {
+      matchNo: idx + 1,
+      matchId: String(m.id),
+      dateISO,
+      dateFa,
+      category: catName,
+      map: clean(m.mapName, 40) || '—',
+      team1: t1Name,
+      team2: t2Name,
+      score1: num(m.score1),
+      score2: num(m.score2),
+      winner: wName,
+      notes: clean(m.notes, 180) || '',
+      roundsRecorded: Object.keys(rMap).length
+        ? { [t1Name]: rMap[String(m.team1Id)] || 0, [t2Name]: rMap[String(m.team2Id)] || 0 }
+        : null,
+      stats: lineItems,
+    };
+  });
+
+  const maxMatchesInPrompt = scopeMode === 'match' ? 1 : scopeMode === 'category' ? 15 : 20;
+  let includedMatches = compactMatchesAll;
+  if (compactMatchesAll.length > maxMatchesInPrompt) {
+    const myIds = new Set(myMatches.slice(-8).map((x) => x.matchId));
+    const recentSlice = compactMatchesAll.slice(-maxMatchesInPrompt);
+    const recentIds = new Set(recentSlice.map((x) => x.matchId));
+    const extraMyMatches = compactMatchesAll.filter((x) => myIds.has(x.matchId) && !recentIds.has(x.matchId));
+    includedMatches = [...extraMyMatches, ...recentSlice];
+  }
+
+  const playersCareer = Array.from(careerMap.values()).map((c) => {
+    const playerMedalCount = medals.filter((md) => String(md.playerId) === c.playerId).length;
+    return {
+      playerId: c.playerId,
+      name: c.name,
+      defaultTeam: c.defaultTeam,
+      games: c.games,
+      wins: c.wins,
+      winRatePct: c.games ? Math.round((c.wins / c.games) * 100) : 0,
+      kills: c.kills,
+      deaths: c.deaths,
+      kd: Math.round((c.deaths ? c.kills / c.deaths : c.kills) * 100) / 100,
+      assists: c.assists,
+      hsAvgPct: c.games ? Math.round(c.hsSum / c.games) : 0,
+      damage: c.damage,
+      adrAvg: c.games ? Math.round((c.adrSum / c.games) * 10) / 10 : 0,
+      ef: c.ef,
+      ud: c.ud,
+      mvp: c.mvp,
+      avgRating: c.games ? Math.round((c.ratingSum / c.games) * 10) / 10 : 0,
+      recordedMedals: playerMedalCount,
+    };
+  });
+
+  const medalTitles = {
+    match_mvp: tServer(locale, 'medalMatchMvp'),
+    match_headshot_ace: tServer(locale, 'medalMatchHsAce'),
+    utility_impact: tServer(locale, 'medalUtilityImpact'),
+    fartang_weekly_mvp: tServer(locale, 'medalFartangWeekly'),
+    bahare_weekly_mvp: tServer(locale, 'medalBahareWeekly'),
+    kd_specialist: tServer(locale, 'medalKdSpecialist'),
+    assist_leader: tServer(locale, 'medalAssistLeader'),
+  };
+
+  const compactMedals = medals.slice(-40).map((md) => ({
+    scope: md.scope,
+    medal: medalTitles[md.medalKey] || md.medalKey,
+    player: resolvePlayerName(md.playerId),
+    ref: clean(md.refLabel, 60),
+    date: formatServerDateByLocale(md.refDate, locale),
+    value: clean(md.valueLabel, 40),
+  }));
+
+  const myCareer = playersCareer.find((p) => p.playerId === String(authPlayer.id)) || null;
+  const lobby = data.lobbyState || {};
+  const mapNameById = new Map(maps.map((m) => [String(m.id), clean(m.name, 40)]));
+
+  // Team-level map win rates and recent form for team coaching & map veto advice
+  const teamOverviewMap = new Map();
+  teams.forEach((t) => {
+    teamOverviewMap.set(String(t.id), {
+      teamId: String(t.id),
+      teamName: clean(t.name, 60),
+      games: 0,
+      wins: 0,
+      byMap: new Map(),
+      recentResults: [],
+    });
+  });
+  matches.forEach((m) => {
+    const mapLabel = clean(m.mapName, 40) || 'Unknown';
+    [
+      { tid: String(m.team1Id || ''), sFor: num(m.score1), sAg: num(m.score2) },
+      { tid: String(m.team2Id || ''), sFor: num(m.score2), sAg: num(m.score1) },
+    ].forEach(({ tid, sFor, sAg }) => {
+      if (!tid || !teamOverviewMap.has(tid)) return;
+      const tb = teamOverviewMap.get(tid);
+      const won = Boolean(m.winnerId && String(m.winnerId) === tid);
+      tb.games += 1;
+      if (won) tb.wins += 1;
+      const mc = tb.byMap.get(mapLabel) || { map: mapLabel, games: 0, wins: 0 };
+      mc.games += 1;
+      if (won) mc.wins += 1;
+      tb.byMap.set(mapLabel, mc);
+      tb.recentResults.push(`${mapLabel} (${sFor}:${sAg} ${won ? 'W' : 'L'})`);
+    });
+  });
+  const teamsOverview = Array.from(teamOverviewMap.values()).map((tb) => ({
+    teamId: tb.teamId,
+    teamName: tb.teamName,
+    games: tb.games,
+    wins: tb.wins,
+    winRatePct: tb.games ? Math.round((tb.wins / tb.games) * 100) : 0,
+    mapPerformance: Array.from(tb.byMap.values()).map((mc) => ({
+      map: mc.map,
+      games: mc.games,
+      wins: mc.wins,
+      winRatePct: mc.games ? Math.round((mc.wins / mc.games) * 100) : 0,
+    })),
+    recent5: tb.recentResults.slice(-5),
+  }));
+
+  const personalProfile = includePersonal
+    ? computePersonalTacticalProfile(authPlayer, scopedPersonalMatches, '', locale)
+    : null;
+  const maxPersonalInPrompt = scopeMode === 'match' ? 1 : 20;
+  const includedPersonalMatches = scopedPersonalMatches.slice(-maxPersonalInPrompt).map((pm) => ({
+    personalMatchId: pm.id,
+    dateISO: String(pm.date || '').slice(0, 10),
+    dateFa: formatServerDateByLocale(pm.date, locale),
+    map: pm.mapName,
+    mode: pm.mode,
+    scoreline: `${pm.team1Score}:${pm.team2Score}`,
+    result: pm.result,
+    source: pm.source,
+    stats: pm.stats,
+    rating: pm.score10,
+    notes: pm.notes || '',
+    demoFolder: pm.demoArchive?.folderName || '',
+  }));
+
+  const combinedDemoArchives = [
+    ...demoArchives.map((da) => ({
+      source: 'group',
+      folderName: da.folderName,
+      siteMatchId: da.siteMatchId || '',
+      mapName: da.mapName || '',
+      scoreSummary: da.scoreSummary || '',
+      contractFormat: da.contractFormat || (da.hasOverview ? 'cs2-ai-v1' : 'legacy-dossier'),
+      hasOverview: Boolean(da.matchFileId),
+      hasDeep: Boolean(da.rawFileId),
+    })),
+    ...scopedPersonalArchives.map((pa) => ({
+      source: 'personal',
+      folderName: pa.folderName,
+      siteMatchId: pa.personalMatchId,
+      mapName: pa.mapName,
+      scoreSummary: pa.scoreSummary,
+      contractFormat: pa.contractFormat || 'cs2-ai-v1',
+      hasOverview: Boolean(pa.matchFileId),
+      hasDeep: Boolean(pa.rawFileId),
+    })),
+  ];
+
+  const cleanRadarFocus = sanitizeRadarFocusInput(personalOpt?.radarFocus);
+  if (cleanRadarFocus) {
+    activeScope = {
+      ...activeScope,
+      radarFocus: cleanRadarFocus,
+    };
+  }
+
+  const scopedMatchExtras = includePersonal && scopedMatchDemoCoaching
+    ? extractScopedMatchDemoExtras(scopedMatchDemoCoaching)
+    : null;
+  const personalDemoSummaryInput = personalOpt?.personalDemoSummary || null;
+  const effectiveDemoSummaryForBench = personalDemoSummaryInput || scopedMatchExtras?.demoSummary || null;
+  const effectiveSideSplitsByMap = personalDemoSummaryInput?.sideSplitsByMap || scopedMatchExtras?.sideSplitsByMap || null;
+  const effectiveRadarHotspots = personalDemoSummaryInput?.radarHotspots || scopedMatchExtras?.radarHotspots || null;
+  const effectiveDemoSnapshotSrc = personalDemoSummaryInput || scopedMatchExtras?.demoSummary || null;
+  const demoSummarySnapshot = effectiveDemoSnapshotSrc ? {
+    demosAnalyzedCount: effectiveDemoSnapshotSrc.demosAnalyzedCount || 1,
+    ctSide: effectiveDemoSnapshotSrc.ctSide || null,
+    tSide: effectiveDemoSnapshotSrc.tSide || null,
+    openingWinPct: effectiveDemoSnapshotSrc.openingWinPct ?? null,
+    untradedDeathPct: effectiveDemoSnapshotSrc.untradedDeathPct ?? null,
+    earlyDeathPct: effectiveDemoSnapshotSrc.benchmarkDemoStats?.earlyDeathPct ?? null,
+    utilPer10Rounds: effectiveDemoSnapshotSrc.utilityDiscipline?.utilPer10Rounds ?? null,
+    topWeapons: Array.isArray(effectiveDemoSnapshotSrc.topWeapons) ? effectiveDemoSnapshotSrc.topWeapons.slice(0, 4) : [],
+  } : null;
+
+  return {
+    locale,
+    dataSource,
+    coachingMode,
+    activeScope,
+    ...(includeGroup ? {
+      siteStatsTotals: {
+        totalPlayers: players.length,
+        totalMatches: matches.length,
+        matchesIncludedInList: includedMatches.length,
+        totalCategories: categories.length,
+        activeMaps: maps.filter((m) => m.active !== false).map((m) => clean(m.name, 40)),
+        teams: teams.map((t) => clean(t.name, 60)),
+        categories: categories.map((c) => ({
+          id: String(c.id),
+          name: clean(c.name, 80),
+          description: clean(c.description, 160),
+          matchCount: allMatches.filter((m) => String(m.categoryId || '') === String(c.id)).length,
+        })),
+      },
+      teamsOverview,
+      currentPlayerGroup: {
+        playerId: String(authPlayer.id),
+        name: clean(authPlayer.name, 60),
+        username: authPlayer.username || '',
+        career: myCareer,
+        trends: computeMultiMatchTrends(
+          myMatches.map((x) => ({
+            date: x.dateISO,
+            won: x.won,
+            kills: x.k,
+            deaths: x.d,
+            hsPct: x.hs,
+            adr: x.adr,
+            ef: x.ef,
+            ud: x.ud,
+          })),
+          { sourceLabel: 'group', windowSize: 5, minPerWindow: 3, locale },
+        ),
+        mapBreakdown: Array.from(myMapAgg.values()).map((x) => ({
+          map: x.map,
+          games: x.games,
+          wins: x.wins,
+          kd: Math.round((x.d ? x.k / x.d : x.k) * 100) / 100,
+          assists: x.a,
+          avgRating: x.games ? Math.round((x.ratingSum / x.games) * 10) / 10 : 0,
+        })),
+        matches: myMatches.slice(-20),
+      },
+      playersCareer,
+      matches: includedMatches,
+      medals: compactMedals,
+      lobbyState: {
+        draftMode: lobby.mode || '',
+        draftStep: lobby.step || '',
+        draftResultMaps: Array.isArray(lobby.result)
+          ? lobby.result.map((id) => mapNameById.get(String(id)) || id)
+          : [],
+        teamAssignment: lobby.teamAssignment
+          ? {
+              teamA: (lobby.teamAssignment.teamA || []).map(resolvePlayerName),
+              teamB: (lobby.teamAssignment.teamB || []).map(resolvePlayerName),
+              balancePct: lobby.teamAssignment.balancePct || 0,
+              weekLabel: lobby.teamAssignment.weekLabel || '',
+            }
+          : null,
+        ...(scopeMode !== 'match'
+          ? {
+              lobbyAnalysis: computeLobbyTacticalAnalysis(data, {
+                matches: scopeMode === 'category' && matches.length > 0 ? matches : allMatches,
+                lobbyState: lobby,
+                locale,
+              }),
+            }
+          : {}),
+      },
+    } : {}),
+    ...(includePersonal ? {
+      personalSteamWorkspace: {
+        connectedIndexProvided: personalMatchesAll.length > 0,
+        hasPersonalDriveToken: Boolean(personalOpt?.hasPersonalDriveToken),
+        totalPersonalMatches: scopedPersonalMatches.length,
+        statsSummary: personalProfile?.statsSummary || null,
+        trends: personalProfile?.trends || null,
+        modeBreakdown: personalProfile?.modeBreakdown || [],
+        mapBreakdown: personalProfile?.mapBreakdown || [],
+        matches: includedPersonalMatches,
+        ...(personalProfile ? {
+          rankBenchmark: computeRankBenchmarkComparison({
+            calibration: personalOpt?.playerCalibration || null,
+            personalMatches: scopedPersonalMatches,
+            statsSummary: personalProfile.statsSummary,
+            demoSummary: effectiveDemoSummaryForBench,
+            locale,
+          }),
+          mapPickBanAdvice: personalMapAdviceEngine.computePersonalMapPickBanAdvice({
+            matches: personalMatchesAll,
+            mode: (scopeMode === 'category' && scope.categoryId) ? clean(scope.categoryId, 32) : 'all',
+            calibration: personalOpt?.playerCalibration || null,
+            precomputedSideSplitsByMap: effectiveSideSplitsByMap,
+            playerIdentity: { name: authPlayer?.name || '', steamId: authPlayer?.steamId || authPlayer?.steamId64 || '' },
+            locale,
+          }),
+        } : {}),
+        ...(effectiveRadarHotspots ? { radarHotspots: effectiveRadarHotspots } : {}),
+        ...(demoSummarySnapshot ? { demoSummarySnapshot } : {}),
+      },
+    } : {}),
+    demoArchives: combinedDemoArchives,
+    ...(dataSource === 'both' ? {
+      dualSourceComparison: compareGroupVsPersonalProfiles(
+        myCareer ? {
+          statsSummary: {
+            games: myCareer.games,
+            wins: myCareer.wins,
+            deaths: myCareer.deaths,
+            winRatePct: myCareer.winRatePct,
+            kd: myCareer.deaths > 0 ? myCareer.kd : null,
+            adrAvg: myCareer.adrAvg,
+            hsPct: myCareer.hsAvgPct,
+            avgScore: myCareer.avgRating,
+            assists: myCareer.assists,
+            ef: myCareer.ef,
+            ud: myCareer.ud,
+          },
+          mapBreakdown: Array.from(myMapAgg.values()).map((x) => ({
+            mapName: x.map,
+            games: x.games,
+            wins: x.wins,
+            kd: x.d > 0 ? Math.round((x.k / x.d) * 100) / 100 : null,
+            avgScore: x.games ? Math.round((x.ratingSum / x.games) * 10) / 10 : null,
+          })),
+          trends: computeMultiMatchTrends(
+            myMatches.map((x) => ({
+              date: x.dateISO,
+              won: x.won,
+              kills: x.k,
+              deaths: x.d,
+              hsPct: x.hs,
+              adr: x.adr,
+              ef: x.ef,
+              ud: x.ud,
+            })),
+            { sourceLabel: 'group', windowSize: 5, minPerWindow: 3, locale },
+          ),
+        } : null,
+        personalProfile ? {
+          statsSummary: personalProfile.statsSummary,
+          mapBreakdown: personalProfile.mapBreakdown,
+          trends: personalProfile.trends,
+        } : null,
+        locale,
+      ),
+    } : {}),
+    ...(scopedMatchDemoCoaching ? { scopedMatchDemoCoaching } : {}),
+    ...(personalOpt?.playerCalibration ? { playerCalibration: personalOpt.playerCalibration } : {}),
+  };
+}

@@ -33,37 +33,21 @@ import {
   toast,
 } from '../core/ui.js';
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
+import {
+  ACTIVE_DUTY_MAPS,
+  getMapThumbnailUrl as getSharedMapThumbnailUrl,
+  normalizeMapSlug,
+} from '../core/maps-meta.js';
 
-export const ACTIVE_DUTY_MAPS = Object.freeze([
-  Object.freeze({ key: 'de_mirage', slug: 'mirage', label: 'Mirage' }),
-  Object.freeze({ key: 'de_inferno', slug: 'inferno', label: 'Inferno' }),
-  Object.freeze({ key: 'de_dust2', slug: 'dust2', label: 'Dust II' }),
-  Object.freeze({ key: 'de_nuke', slug: 'nuke', label: 'Nuke' }),
-  Object.freeze({ key: 'de_ancient', slug: 'ancient', label: 'Ancient' }),
-  Object.freeze({ key: 'de_anubis', slug: 'anubis', label: 'Anubis' }),
-  Object.freeze({ key: 'de_overpass', slug: 'overpass', label: 'Overpass' }),
-  Object.freeze({ key: 'de_train', slug: 'train', label: 'Train' }),
-  Object.freeze({ key: 'de_vertigo', slug: 'vertigo', label: 'Vertigo' }),
-]);
+export { ACTIVE_DUTY_MAPS, normalizeMapSlug };
 
-const ACTIVE_SLUGS = new Set(ACTIVE_DUTY_MAPS.map((m) => m.slug));
 const OVERVIEW_CACHE = new Map();
 const DEEP_CACHE = new Map();
 let mapAdviceScriptPromise = null;
 let radarScriptPromise = null;
 
-export function normalizeMapSlug(rawName) {
-  const cleaned = String(rawName || '').trim().toLowerCase();
-  if (!cleaned) return 'mirage';
-  const bare = cleaned.split('/').pop().replace(/^de_/, '').replace(/[^a-z0-9]/g, '');
-  if (bare === 'dustii' || bare === 'dust2') return 'dust2';
-  if (ACTIVE_SLUGS.has(bare)) return bare;
-  return bare || 'mirage';
-}
-
 export function getMapThumbnailUrl(mapName) {
-  const slug = normalizeMapSlug(mapName);
-  return ACTIVE_SLUGS.has(slug) ? `/assets/maps/${slug}.webp` : '/assets/maps/mirage.webp';
+  return getSharedMapThumbnailUrl(mapName, { activeDutyOnly: true });
 }
 
 function normalizeModeKey(rawMode) {

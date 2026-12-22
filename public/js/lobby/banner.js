@@ -6,6 +6,7 @@ import { rpc } from '../core/api.js';
 import { canMutateLobby, isAdminSession, isLobbyMemberSession } from '../core/auth.js';
 import { getState, setLobbyData } from '../core/state.js';
 import { esc, fmtDate, fmtDigits, getLocale, t } from '../core/ui.js';
+import { normalizeMapSlug, VALID_MAP_FILES } from '../core/maps-meta.js';
 
 export const LOBBY_SUBNAV_ITEMS = [
   { key: 'overview', href: '/lobby', en: 'Overview', fa: 'نمای کلی', icon: '📊' },
@@ -17,29 +18,6 @@ export const LOBBY_SUBNAV_ITEMS = [
   { key: 'medals', href: '/lobby/medals', en: 'Medals', fa: 'مدال‌ها', icon: '🏅' },
   { key: 'teams', href: '/lobby/teams', en: 'Teams', fa: 'تیم‌ها', icon: '🛡️' },
 ];
-
-const MAP_SLUG_ALIASES = {
-  'dust ii': 'dust2',
-  'dust 2': 'dust2',
-  dust2: 'dust2',
-  de_dust2: 'dust2',
-  mirage: 'mirage',
-  de_mirage: 'mirage',
-  inferno: 'inferno',
-  de_inferno: 'inferno',
-  nuke: 'nuke',
-  de_nuke: 'nuke',
-  ancient: 'ancient',
-  de_ancient: 'ancient',
-  anubis: 'anubis',
-  de_anubis: 'anubis',
-  overpass: 'overpass',
-  de_overpass: 'overpass',
-  train: 'train',
-  de_train: 'train',
-  vertigo: 'vertigo',
-  de_vertigo: 'vertigo',
-};
 
 let inflightPromise = null;
 
@@ -53,11 +31,8 @@ export function isLobbyReadOnly() {
 
 export function getMapSlug(mapOrName) {
   const raw = typeof mapOrName === 'object' ? String(mapOrName?.name || mapOrName?.id || '') : String(mapOrName || '');
-  const clean = raw.toLowerCase().replace(/^map-/, '').replace(/-/g, ' ').trim();
-  if (MAP_SLUG_ALIASES[clean]) return MAP_SLUG_ALIASES[clean];
-  const compact = clean.replace(/\s+/g, '');
-  if (MAP_SLUG_ALIASES[compact]) return MAP_SLUG_ALIASES[compact];
-  return 'mirage';
+  const slug = normalizeMapSlug(raw);
+  return VALID_MAP_FILES.has(slug) ? slug : 'mirage';
 }
 
 export const TEAM_LOGO_PATHS = {

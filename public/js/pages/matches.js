@@ -40,80 +40,17 @@ import {
 } from '../core/ui.js';
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
 import { attachDatePicker, parseIsoYmd, toIsoYmd } from '../components/date-picker.js';
+import {
+  formatMapLabel,
+  getMapThumbnailUrl,
+  normalizeMapSlug,
+} from '../core/maps-meta.js';
 
-const MAP_SLUGS = {
-  mirage: 'mirage',
-  de_mirage: 'mirage',
-  inferno: 'inferno',
-  de_inferno: 'inferno',
-  dust2: 'dust2',
-  'dust ii': 'dust2',
-  de_dust2: 'dust2',
-  nuke: 'nuke',
-  de_nuke: 'nuke',
-  ancient: 'ancient',
-  de_ancient: 'ancient',
-  anubis: 'anubis',
-  de_anubis: 'anubis',
-  overpass: 'overpass',
-  de_overpass: 'overpass',
-  train: 'train',
-  de_train: 'train',
-  vertigo: 'vertigo',
-  de_vertigo: 'vertigo',
-  cache: 'cache',
-  de_cache: 'cache',
-};
-
-const VALID_MAP_FILES = new Set([
-  'mirage',
-  'inferno',
-  'dust2',
-  'nuke',
-  'ancient',
-  'anubis',
-  'overpass',
-  'train',
-  'vertigo',
-  'cache',
-]);
+export { formatMapLabel, getMapThumbnailUrl };
 
 const DETAIL_TABS = ['overview', 'sides', 'radar', 'economy', 'weapons', 'recap'];
 const DRIVE_JSON_CACHE = new Map();
 let radarScriptPromise = null;
-
-function normalizeMapSlug(rawName) {
-  const cleaned = String(rawName || '').trim().toLowerCase();
-  if (!cleaned) return 'mirage';
-  const bare = cleaned.split('/').pop().replace(/^de_/, '').replace(/[^a-z0-9]/g, '');
-  if (bare === 'dustii' || bare === 'dust2') return 'dust2';
-  return MAP_SLUGS[cleaned] || MAP_SLUGS[bare] || bare || 'mirage';
-}
-
-export function getMapThumbnailUrl(mapName) {
-  const slug = normalizeMapSlug(mapName);
-  return VALID_MAP_FILES.has(slug) ? `/assets/maps/${slug}.webp` : '/assets/maps/mirage.webp';
-}
-
-export function formatMapLabel(rawName) {
-  const slug = normalizeMapSlug(rawName);
-  const labels = {
-    mirage: 'Mirage',
-    inferno: 'Inferno',
-    dust2: 'Dust II',
-    nuke: 'Nuke',
-    ancient: 'Ancient',
-    anubis: 'Anubis',
-    overpass: 'Overpass',
-    train: 'Train',
-    vertigo: 'Vertigo',
-    cache: 'Cache',
-  };
-  if (labels[slug]) return labels[slug];
-  return String(rawName || 'Unknown')
-    .replace(/^de_/i, '')
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
 
 function normalizeModeKey(rawMode) {
   const m = String(rawMode || '').trim().toLowerCase();

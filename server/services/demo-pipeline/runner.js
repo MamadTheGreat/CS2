@@ -1,0 +1,755 @@
+/* Demo Pipeline — Python/Node Runner, Quota Settlement, Queue Execution & Safe URL Download */
+import fs from 'fs';
+import path from 'path';
+import { Readable } from 'stream';
+import { spawn, spawnSync } from 'child_process';
+import { DEMO_EXTRACTOR_DIR, DEMO_MAX_BYTES } from '../../config/env.js';
+import { createError } from '../../middleware/security-headers.js';
+import {
+  checkAndConsumeUserQuota,
+  getUserQuotaSnapshot,
+  refundUserQuota,
+} from '../quota.js';
+import {
+  DEMO_URL_IDLE_TIMEOUT_MS,
+  DEMO_URL_TOTAL_TIMEOUT_MS,
+  inspectDemoMagicHeader,
+  validateDemoFileHeaderOnDisk,
+  fetchDemoUrlFollowingSafeRedirects,
+} from '../demo-security.js';
+import {
+  configureDemoQueueHandlers,
+  enqueueDemoProcessingJob,
+} from '../demo-queue.js';
+import { uid, clean, loadCurrentAppData } from '../sheets-store.js';
+import {
+  DEMO_PIPELINE_MAX_MS,
+  DEMO_PIPELINE_STALL_MS,
+  DEMO_BOOTSTRAP_VENV_DIR,
+  demoJobs,
+  updateJobProgress,
+  persistDemoJobMeta,
+} from './job-store.js';
+import { verifyAiPairConsistency, buildMatchPreviewFromExtraction } from './preview-builder.js';
+
+let demoVenvSetupPromise = null;
+
+export function testPythonCandidate(candidate) {
+  if (!candidate) return { ok: false, hasAwpy: false };
+  try {
+    if (candidate.includes('/') && !fs.existsSync(candidate)) {
+      return { ok: false, hasAwpy: false };
+    }
+    const ver = spawnSync(candidate, ['-c', 'import sys; sys.exit(0)'], {
+      stdio: 'ignore',
+      timeout: 4000,
+    });
+    if (ver.error || ver.status !== 0) {
+      return { ok: false, hasAwpy: false };
+    }
+    const awpyCheck = spawnSync(candidate, ['-c', 'import awpy, polars; sys.exit(0)'], {
+      stdio: 'ignore',
+      timeout: 12000,
+    });
+    return { ok: true, hasAwpy: !awpyCheck.error && awpyCheck.status === 0 };
+  } catch {
+    return { ok: false, hasAwpy: false };
+  }
+}
+
+export async function bootstrapDemoVenv(basePython, job) {
+  const venvPy = path.join(DEMO_BOOTSTRAP_VENV_DIR, 'bin', 'python');
+  if (testPythonCandidate(venvPy).hasAwpy) return venvPy;
+
+  if (!demoVenvSetupPromise) {
+    demoVenvSetupPromise = (async () => {
+      const reqFile = path.join(DEMO_EXTRACTOR_DIR, 'requirements.txt');
+      if (!fs.existsSync(reqFile)) {
+        throw createError('فایل demo-extractor/requirements.txt یافت نشد.', 500);
+      }
+      await fs.promises.rm(DEMO_BOOTSTRAP_VENV_DIR, { recursive: true, force: true }).catch(() => {});
+      const venvRes = spawnSync(basePython, ['-m', 'venv', DEMO_BOOTSTRAP_VENV_DIR], {
+        cwd: DEMO_EXTRACTOR_DIR,
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      if (venvRes.error || venvRes.status !== 0) {
+        throw createError(`ایجاد محیط پایتون دمو ناموفق بود: ${clean(venvRes.stderr || venvRes.error?.message || '', 200)}`, 500);
+      }
+      const pipRes = spawnSync(venvPy, ['-m', 'pip', 'install', '--no-cache-dir', '-r', reqFile], {
+        cwd: DEMO_EXTRACTOR_DIR,
+        encoding: 'utf8',
+        timeout: 180_000,
+      });
+      if (pipRes.error || pipRes.status !== 0) {
+        throw createError(`نصب کتابخانه‌های demo-extractor ناموفق بود: ${clean(pipRes.stderr || pipRes.error?.message || '', 220)}`, 500);
+      }
+      return venvPy;
+    })().finally(() => {
+      demoVenvSetupPromise = null;
+    });
+  }
+
+  if (job) {
+    updateJobProgress(job, {
+      stage: job.progress?.stage || 'decoding',
+      stagePct: job.progress?.stagePct || 2,
+      detail: 'در حال آماده‌سازی محیط Python و Awpy برای اولین بار...',
+    });
+  }
+  return demoVenvSetupPromise;
+}
+
+let cachedPythonBin = null;
+let cachedPythonChecked = false;
+
+export async function resolveDemoPython() {
+  if (cachedPythonChecked) {
+    if (cachedPythonBin && (!cachedPythonBin.includes('/') || fs.existsSync(cachedPythonBin))) {
+      return cachedPythonBin;
+    }
+    return null;
+  }
+
+  const candidates = [
+    process.env.DEMO_PYTHON_BIN,
+    path.join(DEMO_EXTRACTOR_DIR, '.venv', 'bin', 'python'),
+    path.join(DEMO_EXTRACTOR_DIR, '.venv', 'bin', 'python3'),
+    path.join(DEMO_EXTRACTOR_DIR, 'venv', 'bin', 'python'),
+    path.join(DEMO_EXTRACTOR_DIR, 'venv', 'bin', 'python3'),
+    path.join(DEMO_BOOTSTRAP_VENV_DIR, 'bin', 'python'),
+    path.join(DEMO_BOOTSTRAP_VENV_DIR, 'bin', 'python3'),
+    '/usr/bin/python3',
+    '/usr/bin/python3.11',
+    '/usr/bin/python3.10',
+    '/usr/local/bin/python3',
+    '/usr/bin/python',
+    'python3',
+    'python',
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    const check = testPythonCandidate(candidate);
+    if (check.hasAwpy) {
+      cachedPythonBin = candidate;
+      cachedPythonChecked = true;
+      return candidate;
+    }
+  }
+
+  cachedPythonChecked = true;
+  cachedPythonBin = null;
+  return null;
+}
+
+export function spawnPipelineProcess({ bin, args, cwd, env, job }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, {
+      cwd,
+      shell: false,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    job.childProcess = child;
+    let stdoutTail = '';
+    let stdoutLineBuf = '';
+    let stderr = '';
+    let settled = false;
+    let lastActivityAt = Date.now();
+
+    const hardTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      clearInterval(stallCheckInterval);
+      try { child.kill('SIGKILL'); } catch {}
+      reject(createError('زمان پردازش فایل دمو بیش از سقف ۶۰ دقیقه طول کشید.', 504));
+    }, DEMO_PIPELINE_MAX_MS);
+
+    const stallCheckInterval = setInterval(() => {
+      if (settled) return;
+      if (Date.now() - lastActivityAt > DEMO_PIPELINE_STALL_MS) {
+        settled = true;
+        clearTimeout(hardTimer);
+        clearInterval(stallCheckInterval);
+        try { child.kill('SIGKILL'); } catch {}
+        reject(createError('پردازشگر دمو بیش از ۲۵ دقیقه هیچ پاسخی ارسال نکرد و متوقف شد.', 504));
+      }
+    }, 15_000);
+
+    const handleProgressLine = (line) => {
+      if (!line) return;
+      lastActivityAt = Date.now();
+      if (line.startsWith('PROGRESS:')) {
+        try {
+          const parsed = JSON.parse(line.slice(9));
+          if (parsed && typeof parsed.stage === 'string') {
+            updateJobProgress(job, {
+              stage: parsed.stage,
+              stagePct: parsed.stagePct,
+              detail: parsed.detail,
+            });
+          }
+        } catch {}
+        return;
+      }
+      if (stdoutTail.length < 4000) stdoutTail += `${line}\n`;
+    };
+
+    child.stdout.on('data', (chunk) => {
+      lastActivityAt = Date.now();
+      stdoutLineBuf += chunk.toString('utf8');
+      const lines = stdoutLineBuf.split(/\r?\n/);
+      stdoutLineBuf = lines.pop() ?? '';
+      for (const line of lines) handleProgressLine(line.trim());
+    });
+    child.stderr.on('data', (chunk) => {
+      lastActivityAt = Date.now();
+      if (stderr.length < 16000) stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      job.childProcess = null;
+      clearTimeout(hardTimer);
+      clearInterval(stallCheckInterval);
+      reject(createError(`خطا در اجرای پردازشگر دمو: ${err.message}`, 500));
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      job.childProcess = null;
+      clearTimeout(hardTimer);
+      clearInterval(stallCheckInterval);
+      if (stdoutLineBuf.trim()) handleProgressLine(stdoutLineBuf.trim());
+      if (job.aborted) {
+        reject(createError('پردازش دمو لغو شد.', 499));
+        return;
+      }
+      if (code !== 0) {
+        const pipeErrMatch = stderr.match(/PIPELINE_ERROR:(.+)/);
+        const detail = clean(pipeErrMatch ? pipeErrMatch[1] : (stderr || stdoutTail), 300);
+        const err = createError(`استخراج فایل دمو ناموفق بود${detail ? `: ${detail}` : ` (کد ${code})`}`, 422);
+        err.rawStderr = stderr;
+        reject(err);
+        return;
+      }
+      resolve({ stdout: stdoutTail, stderr });
+    });
+  });
+}
+
+export async function runDemoPipelineNode(job) {
+  const nodeScriptPath = path.join(DEMO_EXTRACTOR_DIR, 'node_pipeline.mjs');
+  if (!fs.existsSync(nodeScriptPath)) {
+    throw createError('اسکریپت پردازشگر داخلی Node.js یافت نشد.', 500);
+  }
+  const args = [nodeScriptPath, job.uploadPath, '--dem-out', job.demPath, '--out', job.outDir];
+  if (job.isCompressed) args.push('--bz2');
+  return spawnPipelineProcess({
+    bin: process.execPath,
+    args,
+    cwd: DEMO_EXTRACTOR_DIR,
+    env: { ...process.env },
+    job,
+  });
+}
+
+export async function runDemoPipeline(job) {
+  const pythonBin = await resolveDemoPython();
+  const pyScriptPath = path.join(DEMO_EXTRACTOR_DIR, 'web_pipeline.py');
+  if (pythonBin && fs.existsSync(pyScriptPath)) {
+    const args = [pyScriptPath, job.uploadPath, '--dem-out', job.demPath, '--out', job.outDir];
+    if (job.isCompressed) args.push('--bz2');
+    const safePath = [
+      pythonBin.includes('/') ? path.dirname(pythonBin) : '',
+      '/usr/local/bin',
+      '/usr/bin',
+      '/bin',
+      process.env.PATH || '',
+    ].filter(Boolean).join(':');
+    try {
+      return await spawnPipelineProcess({
+        bin: pythonBin,
+        args,
+        cwd: DEMO_EXTRACTOR_DIR,
+        env: { ...process.env, PATH: safePath },
+        job,
+      });
+    } catch (pyErr) {
+      if (job.aborted) throw pyErr;
+      const errText = `${pyErr?.message || ''} ${pyErr?.rawStderr || ''}`;
+      const isEnvFailure = /ENOENT|No module named|ModuleNotFoundError|ImportError|awpy|polars|اجرای پردازشگر/i.test(errText);
+      if (!isEnvFailure) throw pyErr;
+      // Clear cached Python binary and seamlessly fall back to built-in Node.js Rust demoparser2 pipeline
+      cachedPythonBin = null;
+      cachedPythonChecked = true;
+      await fs.promises.rm(job.demPath, { force: true }).catch(() => {});
+      await fs.promises.rm(job.outDir, { recursive: true, force: true }).catch(() => {});
+      await fs.promises.mkdir(job.outDir, { recursive: true });
+      updateJobProgress(job, {
+        stage: job.isCompressed ? 'decompressing' : 'decoding',
+        stagePct: 2,
+        detail: 'در حال ادامه پردازش با موتور داخلی پرسرعت Node.js...',
+      });
+    }
+  }
+  return runDemoPipelineNode(job);
+}
+
+export function refundDemoJobQuotaOnce(job) {
+  const qm = job?.quotaMeta;
+  if (!qm || qm.adminBypass || qm.refunded) return false;
+  if (qm.charged === false) return false;
+  qm.refunded = true;
+  return refundUserQuota({ uid: qm.uid, kind: qm.kind || 'demoParses', dateUtc: qm.dateUtc || '' });
+}
+
+export function chargeDemoJobQuotaOnce(job) {
+  const qm = job?.quotaMeta;
+  if (!qm) return null;
+  if (qm.adminBypass || qm.charged) {
+    return getUserQuotaSnapshot({ uid: qm.uid, isAdminBypass: Boolean(qm.adminBypass) });
+  }
+  try {
+    const res = checkAndConsumeUserQuota({
+      uid: qm.uid,
+      kind: qm.kind || 'demoParses',
+      isAdminBypass: Boolean(qm.adminBypass),
+      locale: job.locale || 'fa',
+    });
+    qm.charged = true;
+    qm.refunded = false;
+    qm.dateUtc = res.dateUtc || qm.dateUtc || '';
+    return res.snapshot;
+  } catch {
+    return getUserQuotaSnapshot({ uid: qm.uid, isAdminBypass: Boolean(qm.adminBypass) });
+  }
+}
+
+export async function processDemoJobInBackground(job) {
+  try {
+    try {
+      await validateDemoFileHeaderOnDisk(job.uploadPath, job.isCompressed, job.locale || 'fa');
+      await runDemoPipeline(job);
+    } finally {
+      // Never retain compressed .bz2 or raw .dem binaries after extraction completes or fails.
+      await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
+      await fs.promises.rm(job.demPath, { force: true }).catch(() => {});
+    }
+
+    if (job.aborted) return;
+
+    updateJobProgress(job, {
+      stage: 'finalizing',
+      stagePct: 35,
+      detail: 'در حال خواندن فایل‌های خروجی JSON و تطبیق بازیکنان...',
+    });
+
+    const files = await fs.promises.readdir(job.outDir);
+    const overviewName = files.find((f) => f.endsWith('.overview.json'));
+    const deepName = files.find((f) => f.endsWith('.deep.json'));
+    const legacyMatchName = files.find((f) => f.endsWith('.match.json'));
+    const legacyRawName = files.find((f) => f.endsWith('.raw.json'));
+    const primaryName = overviewName || legacyMatchName;
+    const secondaryName = deepName || legacyRawName;
+    const reportName = files.find((f) => f === 'extraction-report.json');
+
+    if (!primaryName || !secondaryName || !reportName) {
+      throw createError('خروجی‌های استاندارد برنامه demo-extractor (.overview.json / .deep.json) تولید نشدند.', 500);
+    }
+
+    const matchPath = path.join(job.outDir, primaryName);
+    const rawPath = path.join(job.outDir, secondaryName);
+    const reportPath = path.join(job.outDir, reportName);
+
+    const [matchStat, rawStat, primaryDoc, secondaryDoc, report, appData] = await Promise.all([
+      fs.promises.stat(matchPath),
+      fs.promises.stat(rawPath),
+      fs.promises.readFile(matchPath, 'utf8').then((t) => JSON.parse(t)),
+      fs.promises.readFile(rawPath, 'utf8').then((t) => JSON.parse(t)),
+      fs.promises.readFile(reportPath, 'utf8').then((t) => JSON.parse(t)),
+      loadCurrentAppData().catch(() => ({ players: [] })),
+    ]);
+
+    if (job.aborted) return;
+
+    updateJobProgress(job, {
+      stage: 'finalizing',
+      stagePct: 80,
+      detail: 'در حال آماده‌سازی جدول آمار مسابقه و راندها...',
+    });
+
+    const isAiPair = primaryDoc?.contract === 'cs2-ai-overview' || secondaryDoc?.contract === 'cs2-ai-deep';
+    if (isAiPair) {
+      const pairCheck = verifyAiPairConsistency(primaryDoc, secondaryDoc);
+      if (!pairCheck.ok) {
+        throw createError(`تطابق فایل‌های overview و deep برقرار نیست: ${pairCheck.error}`, 422);
+      }
+    }
+
+    const preview = buildMatchPreviewFromExtraction({
+      jobId: job.id,
+      overview: isAiPair ? primaryDoc : null,
+      deep: isAiPair ? secondaryDoc : null,
+      dossier: !isAiPair ? primaryDoc : null,
+      raw: !isAiPair ? secondaryDoc : null,
+      report,
+      sourceFileName: job.sourceFileName,
+      sitePlayers: appData.players || [],
+      matchFileSizeBytes: matchStat?.size || 0,
+      rawFileSizeBytes: rawStat?.size || 0,
+    });
+
+    job.overviewPath = overviewName ? matchPath : '';
+    job.deepPath = deepName ? rawPath : '';
+    job.matchPath = matchPath;
+    job.rawPath = rawPath;
+    job.reportPath = reportPath;
+    job.defaultFolderName = preview.defaultFolderName;
+    job.preview = preview;
+    job.status = 'ready';
+    updateJobProgress(job, {
+      stage: 'ready',
+      stagePct: 100,
+      detail: 'فایل دمو با موفقیت پردازش شد و تا زمان ثبت نتایج در کش موقت نگه داشته می‌شود.',
+    });
+    await persistDemoJobMeta(job);
+  } catch (err) {
+    if (job.aborted) {
+      refundDemoJobQuotaOnce(job);
+      demoJobs.delete(job.id);
+      if (job.dir) {
+        await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+      }
+      return;
+    }
+    refundDemoJobQuotaOnce(job);
+    job.status = 'error';
+    job.error = clean(err?.message || 'خطا در پردازش فایل دمو', 300);
+    updateJobProgress(job, {
+      stage: 'error',
+      stagePct: 0,
+      detail: job.error,
+    });
+    await persistDemoJobMeta(job);
+  }
+}
+
+configureDemoQueueHandlers({
+  updateJobProgress,
+  persistDemoJobMeta,
+  processDemoJobInBackground,
+});
+
+function isRetryableSteamDownloadError(err, job, controller) {
+  if (job?.aborted || controller?.signal?.aborted) return false;
+  const code = String(err?.code || '').toUpperCase();
+  if (
+    code === 'INVALID_DEMO_HEADER' ||
+    code === 'DEMO_BZ2_BOMB_DETECTED' ||
+    code === 'DEMO_QUEUE_FULL'
+  ) {
+    return false;
+  }
+  const status = Number(err?.status || err?.statusCode || 0);
+  if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+    return false;
+  }
+  if (code === 'TRUNCATED_STREAM') return true;
+  const msg = `${err?.name || ''} ${err?.message || ''} ${err?.cause?.code || ''} ${err?.cause?.message || ''}`.toLowerCase();
+  return /terminated|econnreset|etimedout|epipe|eai_again|socket hang up|und_err|fetch failed|premature close|network error|connection closed|other side closed/.test(
+    msg
+  );
+}
+
+function formatSteamDownloadErrorMessage(err, locale = 'fa') {
+  const isEn = String(locale || '').toLowerCase().startsWith('en');
+  const raw = String(err?.message || '').trim();
+  const low = `${raw} ${err?.cause?.message || ''}`.toLowerCase();
+  if (/terminated|other side closed|econnreset|premature close|socket hang up/.test(low)) {
+    return isEn
+      ? 'Steam replay server dropped the connection mid-download after several retries. Please try again in a moment.'
+      : 'ارتباط با سرور دانلود استیم در حین دریافت فایل چند بار قطع شد؛ لطفاً چند لحظه دیگر دوباره تلاش کنید.';
+  }
+  if (/etimedout|timed out/.test(low)) {
+    return isEn
+      ? 'Connection to the Steam replay server timed out. Please try again.'
+      : 'زمان انتظار برای دریافت فایل از سرور استیم به پایان رسید؛ لطفاً دوباره تلاش کنید.';
+  }
+  return raw || (isEn ? 'Failed to download demo from Steam.' : 'خطا در دانلود یا پردازش لینک دمو');
+}
+
+export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
+  const MAX_DOWNLOAD_ATTEMPTS = 4;
+  const isEn = String(job?.locale || '').toLowerCase().startsWith('en');
+  const controller = new AbortController();
+  job.downloadAbortController = controller;
+  let totalTimer = null;
+  let idleTimer = null;
+  const resetIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(
+      () =>
+        controller.abort(
+          createError(
+            isEn
+              ? 'Timed out waiting for data from the Steam server.'
+              : 'زمان انتظار برای دریافت داده از سرور استیم به پایان رسید.',
+            504
+          )
+        ),
+      DEMO_URL_IDLE_TIMEOUT_MS
+    );
+  };
+  totalTimer = setTimeout(
+    () =>
+      controller.abort(
+        createError(
+          isEn ? 'Demo download exceeded the maximum allowed duration.' : 'دانلود فایل دمو بیش از حد مجاز طول کشید.',
+          504
+        )
+      ),
+    DEMO_URL_TOTAL_TIMEOUT_MS
+  );
+  resetIdleTimer();
+
+  try {
+    let totalBytes = 0;
+    let downloadedBytes = 0;
+    let headerChecked = false;
+    let headerChunks = [];
+    let lastProgressAt = 0;
+
+    for (let attempt = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt++) {
+      if (job.aborted) {
+        throw createError(isEn ? 'Demo download was cancelled.' : 'دریافت فایل دمو لغو شد.', 499);
+      }
+
+      const resumeOffset = attempt > 1 && downloadedBytes > 0 ? downloadedBytes : 0;
+      updateJobProgress(job, {
+        stage: 'uploading',
+        stagePct: resumeOffset > 0 && totalBytes > 0
+          ? Math.min(99, Math.max(2, Math.round((resumeOffset / totalBytes) * 100)))
+          : Math.max(2, Number(job.progress?.stagePct || 2)),
+        detail: resumeOffset > 0
+          ? (isEn
+              ? `Connection dropped — resuming Steam download (${(resumeOffset / 1048576).toFixed(1)} MB, attempt ${attempt}/${MAX_DOWNLOAD_ATTEMPTS})...`
+              : `ارتباط قطع شد؛ در حال ادامهٔ دانلود از استیم (${(resumeOffset / 1048576).toFixed(1)} مگابایت، تلاش ${attempt} از ${MAX_DOWNLOAD_ATTEMPTS})...`)
+          : (isEn
+              ? 'Connecting to Steam replay server...'
+              : 'در حال برقراری ارتباط با سرور دانلود استیم...'),
+      });
+      await persistDemoJobMeta(job);
+
+      try {
+        resetIdleTimer();
+        const extraHeaders = resumeOffset > 0 ? { Range: `bytes=${resumeOffset}-` } : {};
+        const res = await fetchDemoUrlFollowingSafeRedirects(initialUrl, controller.signal, { extraHeaders });
+
+        if (!res.ok) {
+          try { await res.body?.cancel(); } catch {}
+          if (res.status === 416 && totalBytes > 0 && resumeOffset >= totalBytes) {
+            break;
+          }
+          if (res.status === 404 || res.status === 410) {
+            throw createError(
+              isEn
+                ? 'Demo file was not found or has expired on Steam (replay links typically stay live for ~2 weeks).'
+                : 'فایل دمو در این لینک استیم یافت نشد یا منقضی شده است (لینک‌های استیم معمولاً حدود ۲ هفته فعال می‌مانند).',
+              404
+            );
+          }
+          throw createError(
+            isEn
+              ? `Steam server failed to send the demo file (HTTP ${res.status}).`
+              : `سرور استیم نتوانست فایل دمو را ارسال کند (کد ${res.status}).`,
+            502
+          );
+        }
+
+        const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+        if (contentType.includes('text/html') || contentType.includes('application/json') || contentType.includes('text/xml')) {
+          try { await res.body?.cancel(); } catch {}
+          throw createError(
+            isEn
+              ? 'The link returned a web page instead of a demo file; the replay may have expired.'
+              : 'لینک واردشده به جای فایل دمو یک صفحه متنی برگرداند؛ احتمالاً دمو در استیم منقضی شده است.',
+            422
+          );
+        }
+
+        const contentRange = String(res.headers.get('content-range') || '');
+        const rangeMatch = contentRange.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+        const isResumed206 = res.status === 206 && rangeMatch && Number(rangeMatch[1]) === resumeOffset;
+
+        if (isResumed206) {
+          const parsedTotal = rangeMatch[3] !== '*' ? Number(rangeMatch[3]) : 0;
+          if (parsedTotal > 0) totalBytes = parsedTotal;
+        } else {
+          const contentLengthHeader = Number(res.headers.get('content-length') || 0);
+          totalBytes = Number.isFinite(contentLengthHeader) && contentLengthHeader > 0 ? contentLengthHeader : 0;
+          downloadedBytes = 0;
+          headerChecked = false;
+          headerChunks = [];
+        }
+
+        if (totalBytes > DEMO_MAX_BYTES) {
+          try { await res.body?.cancel(); } catch {}
+          throw createError(
+            isEn ? 'Demo file exceeds the 600 MB limit.' : 'حجم فایل دمو بیشتر از سقف مجاز ۶۰۰ مگابایت است.',
+            413
+          );
+        }
+        if (totalBytes > 0) {
+          job.fileSize = totalBytes;
+        }
+
+        if (!res.body) {
+          throw createError(
+            isEn ? 'Steam server returned an empty response body.' : 'پاسخ دریافتی از سرور استیم بدون بدنهٔ فایل بود.',
+            502
+          );
+        }
+
+        const nodeStream = Readable.fromWeb(res.body);
+        const writeStream = fs.createWriteStream(job.uploadPath, { flags: isResumed206 ? 'a' : 'w' });
+
+        await new Promise((resolve, reject) => {
+          let done = false;
+          const fail = (err) => {
+            if (done) return;
+            done = true;
+            try { nodeStream.destroy(); } catch {}
+            try { writeStream.destroy(); } catch {}
+            reject(err);
+          };
+
+          writeStream.on('error', (err) => fail(createError(`خطا در ذخیره موقت فایل دمو: ${err.message}`, 500)));
+          writeStream.on('finish', () => {
+            if (done) return;
+            done = true;
+            resolve();
+          });
+
+          nodeStream.on('error', (err) => {
+            if (job.aborted) return fail(createError(isEn ? 'Demo download was cancelled.' : 'دریافت فایل دمو لغو شد.', 499));
+            const reason = controller.signal.reason;
+            fail(reason instanceof Error ? reason : err);
+          });
+
+          nodeStream.on('data', (chunk) => {
+            resetIdleTimer();
+            if (job.aborted) {
+              fail(createError(isEn ? 'Demo download was cancelled.' : 'دریافت فایل دمو لغو شد.', 499));
+              return;
+            }
+            downloadedBytes += chunk.length;
+            if (downloadedBytes > DEMO_MAX_BYTES) {
+              fail(createError(isEn ? 'Downloaded file exceeded 600 MB.' : 'حجم فایل دریافتی از حد مجاز ۶۰۰ مگابایت بیشتر شد.', 413));
+              return;
+            }
+
+            if (!headerChecked) {
+              headerChunks.push(chunk);
+              const merged = Buffer.concat(headerChunks);
+              if (merged.length >= 8) {
+                headerChecked = true;
+                headerChunks = [];
+                const hdrCheck = inspectDemoMagicHeader(merged, job.isCompressed, job.locale || 'fa');
+                if (!hdrCheck.ok) {
+                  const hdrErr = createError(hdrCheck.error, 422);
+                  hdrErr.code = hdrCheck.code;
+                  fail(hdrErr);
+                  return;
+                }
+              }
+            }
+
+            if (!writeStream.write(chunk)) {
+              nodeStream.pause();
+              writeStream.once('drain', () => nodeStream.resume());
+            }
+
+            const now = Date.now();
+            if (now - lastProgressAt >= 350) {
+              lastProgressAt = now;
+              const dlMb = (downloadedBytes / (1024 * 1024)).toFixed(1);
+              const pct = totalBytes > 0
+                ? Math.min(99, Math.max(2, Math.round((downloadedBytes / totalBytes) * 100)))
+                : Math.min(90, 5 + Math.round((downloadedBytes / (1024 * 1024)) * 0.7));
+              const detail = totalBytes > 0
+                ? (isEn
+                    ? `Downloading from Steam: ${dlMb} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB`
+                    : `در حال دانلود از سرور استیم: ${dlMb} از ${(totalBytes / (1024 * 1024)).toFixed(1)} مگابایت`)
+                : (isEn
+                    ? `Downloading from Steam: ${dlMb} MB received...`
+                    : `در حال دانلود از سرور استیم: ${dlMb} مگابایت دریافت شد...`);
+              updateJobProgress(job, { stage: 'uploading', stagePct: pct, detail });
+            }
+          });
+
+          nodeStream.on('end', () => {
+            if (done) return;
+            writeStream.end();
+          });
+        });
+
+        if (totalBytes > 0 && downloadedBytes < totalBytes) {
+          const truncErr = new Error('terminated');
+          truncErr.code = 'TRUNCATED_STREAM';
+          throw truncErr;
+        }
+        break;
+      } catch (attemptErr) {
+        if (attempt < MAX_DOWNLOAD_ATTEMPTS && isRetryableSteamDownloadError(attemptErr, job, controller)) {
+          const delayMs = 800 * attempt;
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        throw attemptErr;
+      }
+    }
+
+    if (downloadedBytes <= 0) {
+      throw createError(
+        isEn ? 'The downloaded Steam demo file was empty.' : 'فایل دریافت‌شده از لینک استیم خالی بود.',
+        422
+      );
+    }
+
+    job.fileSize = totalBytes || downloadedBytes;
+    job.receivedBytes = downloadedBytes;
+    job.receivedChunks = 1;
+    job.totalChunks = 1;
+    updateJobProgress(job, {
+      stage: job.isCompressed ? 'decompressing' : 'decoding',
+      stagePct: 0,
+      detail: job.isCompressed
+        ? (isEn ? 'Download complete — extracting .dem from .bz2...' : 'دانلود از استیم کامل شد؛ در حال استخراج فایل .dem از .bz2...')
+        : (isEn ? 'Download complete — decoding demo...' : 'دانلود از استیم کامل شد؛ در حال دیکدینگ دمو...'),
+    });
+    await persistDemoJobMeta(job);
+    enqueueDemoProcessingJob(job, { locale: job.locale || 'fa' });
+  } catch (err) {
+    refundDemoJobQuotaOnce(job);
+    await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
+    if (job.aborted) {
+      demoJobs.delete(job.id);
+      if (job.dir) await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+      return;
+    }
+    job.status = 'error';
+    job.error = clean(formatSteamDownloadErrorMessage(err, job.locale || 'fa'), 300);
+    updateJobProgress(job, {
+      stage: 'error',
+      stagePct: 0,
+      detail: job.error,
+    });
+    await persistDemoJobMeta(job);
+  } finally {
+    job.downloadAbortController = null;
+    if (idleTimer) clearTimeout(idleTimer);
+    if (totalTimer) clearTimeout(totalTimer);
+  }
+}
+
