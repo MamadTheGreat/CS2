@@ -8,10 +8,10 @@
 
 **MatchMind CS2** یک پلتفرم دوزبانه (`fa` راست‌به‌چپ / `en` چپ‌به‌راست) تحلیل دموهای Counter-Strike 2 (`.dem` / `.dem.bz2`) و مربی‌گری هوشمند است که از **دو فضای کاملاً ایزوله** تشکیل می‌شود:
 
-1. **تحلیل فردی (`solo_pro` / `public_user` / `fb_*`):** ورود با Google Sign-In ← نشست `HttpOnly` ← تنظیمات و اهداف در **Cloud Firestore** (`/users/{uid}`، `goals`، `matches`، `vault/gemini`) + آرشیو JSON دموها در پوشهٔ شخصی **`CS2 Data`** روی **Google Drive** خود کاربر (`drive.file`، **توکن صرفاً در RAM**).
-2. **کلاب دوستانهٔ ۵v۵ (`community_member` / ادمین):** تیم‌ساز بهاره/فرتنگ، درفت وزنی، وتوی BO3/BO5، تاریخچه مسابقات و مدال‌ها با ذخیره در **Google Sheets / Drive** ادمین (`sheets-store` و لینک دعوت `CS2L-`).
+1. **تحلیل فردی (`solo_pro` / `public_user` / `fb_*`):** ورود با Google Sign-In ← نشست `HttpOnly` ← تنظیمات، اهداف و صندوق‌های رمزنگاری‌شده در **Cloud Firestore** (`/users/{uid}`، `goals`، `matches`، `vault/gemini`، `vault/sync`) + آرشیو JSON دموها، `lineups.json` و `strats.json` در پوشهٔ شخصی **`CS2 Data`** روی **Google Drive** خود کاربر (`drive.file`، **توکن صرفاً در RAM**).
+2. **کلاب دوستانهٔ ۵v۵ (`community_member` / ادمین):** تیم‌ساز بهاره/فرتنگ، درفت وزنی، وتوی BO3/BO5، تختهٔ تاکتیک کلاب، تاریخچه مسابقات و مدال‌ها با ذخیره در **Google Sheets / Drive** ادمین (`sheets-store` و لینک دعوت `CS2L-`).
 
-- **وضعیت فعلی پروژه:** نقشهٔ راه بازسازی `v3.0` کامل شده است (`۳۴ / ۳۴` ✅ — `16.13 MB`، `236` فایل، سرویس‌ورکر `cs2-lobby-pwa-v50`).
+- **وضعیت فعلی پروژه:** نقشهٔ راه **`v4.0`** به‌صورت کامل بسته شد (**`۵۶ / ۵۶ ✅`** — ۸ فاز، ۲۰ گام؛ `113` فایل JS، `cycles: 0`، `missing_imports: 0`، کلاینت `i18n`: `2,790` کلید در `47` namespace، سرور `i18n`: `157` کلید، سرویس‌ورکر **`cs2-lobby-pwa-v84`** با `79` asset و پوشش ۱۰۰٪ `/public/js/`، `146` تست قراردادی موفق و `10/10` تست امنیتی Firestore).
 
 ---
 
@@ -34,16 +34,17 @@
    - هیچ کاربر عمومی نباید اجازهٔ نوشتن روی کلاب ۵v۵ داشته باشد (`allowPublicUser: false` در `POST /api/lobby`).
    - در مربی هوشمند `solo_pro` (`server/services/ai-context/chat-context.js`)، هیچ نام، داده یا کپی مربوط به تیم‌های بهاره/فرتنگ، درفت یا مدال‌های کلاب نباید نشت کند.
 2. **صفر راز در مرورگر (`Zero Secrets`):**
-   - هیچ API Key سرور، کلید شخصی Gemini (`BYOK`) یا توکن Google Drive را در `localStorage` یا `sessionStorage` ذخیره نکنید.
+   - هیچ API Key سرور (`STEAM_WEB_API_KEY`, `FACEIT_API_KEY`)، کلید شخصی Gemini (`BYOK`)، کد `steamAuthCode` یا توکن Google Drive را در `localStorage` یا `sessionStorage` ذخیره نکنید.
    - توکن Google Drive فقط در حافظهٔ RAM نگهداری می‌شود (`public/js/core/drive/drive-auth.js`).
-   - کلید BYOK فقط سمت سرور با `AES-256-GCM + AAD` مقید به `uid` رمزنگاری می‌شود (`server/services/byok.js`) و در خطاها/لاگ‌ها باید از `redactApiKeySecrets` عبور کند.
-3. **الگوی Barrel Re-export و صفر چرخه (`cycles: 0`):**
+   - کلید BYOK (`server/services/byok.js` → `/vault/gemini`) و کد همگام‌سازی استیم (`server/services/sync-vault.js` → `/vault/sync`) فقط سمت سرور با `AES-256-GCM + AAD` مقید به `uid` رمزنگاری می‌شوند و در خطاها/لاگ‌ها باید از `redactApiKeySecrets` عبور کنند.
+3. **الگوی Barrel Re-export، `null`-Safe و صفر چرخه (`cycles: 0`):**
    - سرویس‌های `demo-insights.js`، `sheets-store.js`، `ai-context.js`، `demo-pipeline.js` و `public/js/core/drive.js` پوسته‌های نازک `re-export` هستند؛ importهای بیرونی و نام exportها را نشکنید.
    - زیرماژول‌های داخلی هرگز نباید فایل Barrel والد را import کنند.
-   - فایل‌های `/public/radar-map.js` (IIFE کلاسیک با ۱۰ تست VM)، `/public/i18n/i18n.js` و `/demo-extractor/node_pipeline.mjs` را **بدون درخواست صریح تفکیک نکنید**.
-4. **امنیت دمو و Firestore:**
-   - فایل‌های دمو باید از Magic Header و ضدبمب BZ2 (`server/services/demo-security.js`) و صف محدود FIFO (`server/services/demo-queue.js`) عبور کنند.
-   - الگوی Master Deny در `/firestore.rules` و ادمین‌محور بودن `/system/membership` و `/system/quota` باید حفظ شود.
+   - متریک‌های فاقد نمونهٔ کافی یا دموهای قدیمی صریحاً `null` می‌مانند (هرگز با `0` پر نشوند).
+   - فایل‌های `/public/radar-map.js` (IIFE کلاسیک با 2D Replay)، `/public/i18n/i18n.js` و `/demo-extractor/node_pipeline.mjs` را **بدون درخواست صریح تفکیک نکنید**.
+4. **امنیت دمو، ضد-SSRF و Firestore:**
+   - فایل‌های دمو (دستی یا Auto-Sync استیم/FACEIT) باید از whitelist دامنه، Magic Header و ضدبمب BZ2 (`server/services/demo-security.js`) و صف محدود FIFO (`server/services/demo-queue.js`) عبور کنند.
+   - الگوی Master Deny در `/firestore.rules` و ادمین‌محور بودن `/system/membership` و `/system/quota` و قفل `/vault/sync` باید حفظ شود.
    - در HTML رشته‌ای همیشه مقادیر کاربر/API را با `esc()` امن کنید و از `window.alert` / `window.confirm` / `window.open` استفاده نکنید.
 5. **دوزبانه‌سازی و تم بصری:**
    - هیچ متن کاربرپسندی را hardcode نکنید؛ کلیدها را هم‌زمان در `fa` و `en` داخل `/public/i18n/i18n.js` (کلاینت) و `/server/locales/registry.js` (سرور) اضافه کنید.
@@ -65,7 +66,7 @@
   node scripts/fetch-test-demos.mjs --only=Dust2       # دانلود یک مپ خاص
   node scripts/fetch-test-demos.mjs --dry-run          # فقط لیست فایل‌های موجود روی Release
   ```
-- خروجی‌های سبک JSON مرجع برای تست‌های خودکار سریع در **`/demo-extractor/tests/fixtures/`** نگهداری می‌شوند (`inferno_regulation_reference.parsed.json` و `mirage_ot_reference.parsed.json`).
+- خروجی‌های سبک JSON مرجع برای تست‌های خودکار سریع در **`/demo-extractor/tests/fixtures/`** نگهداری می‌شوند (`inferno_regulation_reference.parsed.json`، `mirage_ot_reference.parsed.json` و `v4_mechanics_replay_reference.parsed.json`).
 - هر زمان کاربر روی استخراجگر/رادار تغییر خواست و تست واقعی دمو لازم بود، ابتدا `npm run demos:fetch` را اجرا کنید، سپس پایپ‌لاین را روی فایل‌های `raw/` تست بگیرید. هیچ فایل دمو خامی را داخل `/public/` قرار ندهید.
 
 
@@ -76,10 +77,11 @@
 پیش از اعلام اتمام هر تسک کدی، تمام این دستورات باید بدون خطا عبور کنند:
 
 ```bash
-npm run i18n:check                                          # تطابق دوزبانه fa/en، HTML و سرور
-npm run build                                               # بررسی سینتکس تمام فایل‌های JS
+npm run i18n:check                                          # تطابق دوزبانه fa/en، HTML و سرور (2790 / 157)
+npm run build                                               # بررسی سینتکس تمام فایل‌های JS (113 فایل)
 npm run lint                                                # سینتکس + eslint firestore.rules
-node demo-extractor/tests/smoke_contract_test.mjs --strict  # تست قراردادی کامل (۹۸ بررسی)
+node demo-extractor/tests/smoke_contract_test.mjs --strict  # تست قراردادی کامل (146 بررسی)
+bun test firestore.rules.test.ts                            # تست قوانین امنیت Firestore (10 تست)
 ```
 
 ---

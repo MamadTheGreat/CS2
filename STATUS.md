@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۲ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** ساختار ماژولار `v3.0` (`۳۴ / ۳۴ ✅`) + بهبودهای پس از آن (`To-Do List` با Undo ۱۵ثانیه‌ای، تاریخچهٔ اهداف رسیده، تفکیک ساید تیمی `CT/T`، تطبیق سلاح‌های صداخفه‌کن و خرید Eco، بردارهای خوشه‌ای رادار ۲بعدی، تفکیک ۳ حالت مربی هوشمند و رفع خطای پاپ‌آپ خودکار Google Drive)  
-> **فاز فعلی پروژه:** 🟡 **فاز ۶ در حال اجرا (فازهای ۰ تا ۵ ✅ · اولویت ۶: ردیاب بن/چیت و ماتریس هم‌تیمی‌های مکرر · گام ۶.۱ ✅ · گام ۶.۲ 🟡)** · پیشرفت کل: **`۵۱ / ۵۶`** اقدام عملی  
-> **اقدام عملی بعدی:** **`اقدام ۶.۲.۳ — تکمیل کلیدهای i18n.js و server/locales/registry.js، ارتقای sw.js و اجرای گیت تأیید فاز ۶`**  
+> **فاز فعلی پروژه:** ✅ **تمام فازهای `۰` تا `۷` تکمیل شد (`۲۰ / ۲۰` گام ✅)** · پیشرفت کل: **`۵۶ / ۵۶ ✅`** اقدام عملی  
+> **وضعیت نهایی:** **`v4.0` به‌صورت رسمی بسته شد** — همهٔ ۵۶ اقدام عملی، گیت‌های کیفیت/امنیت و تست واقعی دموهای خام با **`0 failed`** تأیید شده‌اند (پیشنهاد بهبود بعدی خارج از دامنهٔ `v4.0`: کالیبراسیون `TTD` بدون `spotted_by` در `v4.1`).  
 > **مستندات فنی مکمل:** [`/docs/V4_ANALYTICS_AND_REPLAY_SPEC.md`](./docs/V4_ANALYTICS_AND_REPLAY_SPEC.md) · [`/docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md`](./docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`/docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -112,9 +112,9 @@
 | **فاز ۳** | **اولویت ۳:** پخش زنده و متحرک راند روی رادار ۲بعدی (`2D Replay`) | ✅ **تکمیل شده** | ۳ گام ✅ | ۹ / ۹ ✅ | تکمیل `snapshots_by_player` با بودجهٔ Drive + موتور انیمیشن ۶۰fps تایم‌لاین و کنترلر `0.5x..4x` روی رادار |
 | **فاز ۴** | **اولویت ۴:** بانک لاین‌آپ نارنجک و تختهٔ تاکتیک تیمی (`Strat Board`) | ✅ **تکمیل شده** | ۳ گام ✅ | ۸ / ۸ ✅ | کتابخانهٔ لاین‌آپ مپ‌ها + ذخیره از دمو در `CS2 Data` + تختهٔ تاکتیک دوحالته (شخصی vs کلاب ۵v۵ ایزوله) |
 | **فاز ۵** | **اولویت ۵:** همگام‌سازی خودکار مسابقات (`Steam Share Code & FACEIT`) | ✅ **تکمیل شده** | ۳ گام ✅ | ۸ / ۸ ✅ | اتصال بدون پسورد به Steam Match Share Code و FACEIT API، صف پس‌زمینه با ضدتکرار و ضد-SSRF |
-| **فاز ۶** | **اولویت ۶:** ردیاب بن/چیت (`VAC/Game Ban`) و ماتریس هم‌تیمی‌ها | 🟡 **در حال اجرا** | ۲ گام (`✅ ۶.۱ · 🟡 ۶.۲`) | ۵ / ۶ | کش دسته‌ای بن‌های استیم در اسکوربورد و داشبورد + ماتریس برد/ترید/فلش با هم‌تیمی‌های مکرر |
-| **فاز ۷** | ممیزی پایانی، بهینه‌سازی سئو/مستندات و بستن `v4.0` | ⏳ **در انتظار** | ۲ گام | ۰ / ۴ | همگام‌سازی مستندات `PROJECT_MAP`/`FEATURE`، بررسی چرخه/سرویس‌ورکر و تأیید کامل کل گیت |
-| **مجموع** | **نقشهٔ راه جامع `MatchMind CS2 v4.0`** | 🟡 **در حال اجرا** | **۲۰ گام** | **۵۱ / ۵۶** | تبدیل برنامه به پیشرفته‌ترین پلتفرم دوزبانهٔ تحلیل دمو و مربی‌گری هوشمند CS2 |
+| **فاز ۶** | **اولویت ۶:** ردیاب بن/چیت (`VAC/Game Ban`) و ماتریس هم‌تیمی‌ها | ✅ **تکمیل شده** | ۲ گام ✅ | ۶ / ۶ ✅ | کش دسته‌ای بن‌های استیم در اسکوربورد و داشبورد + ماتریس برد/ترید/فلش با هم‌تیمی‌های مکرر |
+| **فاز ۷** | ممیزی پایانی، بهینه‌سازی سئو/مستندات و بستن `v4.0` | ✅ **تکمیل شده** | ۲ گام ✅ | ۴ / ۴ ✅ | همگام‌سازی مستندات `PROJECT_MAP`/`FEATURE`، بررسی چرخه/سرویس‌ورکر و تأیید کامل کل گیت |
+| **مجموع** | **کل برنامهٔ تبدیل به پلتفرم عمومی `MatchMind CS2 v4.0`** | ✅ **تکمیل شده** | **۲۰ گام ✅** | **۵۶ / ۵۶ ✅** | تبدیل برنامه به پیشرفته‌ترین پلتفرم دوزبانهٔ تحلیل دمو و مربی‌گری هوشمند CS2 |
 
 ---
 
@@ -242,7 +242,7 @@
 
 ---
 
-#### فاز اصلی ۶ (اولویت ۶): ردیاب بن/چیت و ماتریس پیشرفتهٔ هم‌تیمی‌های مکرر (`🟡 در حال اجرا`)
+#### فاز اصلی ۶ (اولویت ۶): ردیاب بن/چیت و ماتریس پیشرفتهٔ هم‌تیمی‌های مکرر (`✅ تکمیل شده`)
 
 ##### گام ۶.۱ — ردیاب بن/چیت (VAC / Game Ban Tracker) (`✅ تکمیل شده`)
 *وابستگی: فاز ۵ (یا تاریخچهٔ اسکوربورد دموها). مرجع فنی: بخش ۳ الف از [`V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md`](./docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md).*
@@ -250,32 +250,32 @@
 - [x] **اقدام ۶.۱.۲:** افزودن نشانگر صریح `VAC Ban` / `Game Ban` (همراه تعداد روز از آخرین بن) به جدول اسکوربورد دمو در `/public/js/pages/matches/matches-views.js` با تفکیک هم‌تیمی vs حریف. *تأیید: نمایش تمیز کنار نام بازیکن در هر دو زبان و حالت موبایل.*
 - [x] **اقدام ۶.۱.۳:** افزودن کارت **«سلامت لابی‌ها (بن‌های ثبت‌شده)»** و فیلتر «فقط بازی‌های دارای بن» به آرشیو `/public/js/pages/matches.js` و ویجت خلاصه در داشبورد. *تأیید: محاسبهٔ دقیق تعداد بازی‌ها و تفکیک تیمی.*
 
-##### گام ۶.۲ — ماتریس هم‌تیمی‌های مکرر (`Frequent Teammates`) و گیت فاز ۶ (`🟡 در حال اجرا`)
+##### گام ۶.۲ — ماتریس هم‌تیمی‌های مکرر (`Frequent Teammates`) و گیت فاز ۶ (`✅ تکمیل شده`)
 *وابستگی: گام ۶.۱. مرجع فنی: بخش ۳ ب از [`V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md`](./docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md).*
 - [x] **اقدام ۶.۲.۱:** پیاده‌سازی تجمیع‌گر سمت کلاینت ماتریس هم‌تیمی‌های شخصی روی ایندکس و اسکوربورد دموهای `CS2 Data` در `/public/js/pages/matches/matches-data.js`: تشخیص هم‌تیمی‌های با `>= 2` بازی مشترک، محاسبهٔ نرخ برد مشترک، دلتای نرخ برد نسبت به بازی بدون او، میانگین ADR/K/D کنار هم، نرخ ترید و میزان هم‌تیمی‌فلش. *تأیید: تست واحد دقت محاسبه و حذف کامل خود بازیکن از لیست هم‌تیمی‌ها.*
 - [x] **اقدام ۶.۲.۲:** طراحی رابط کاربری جدول و کارت‌های «هم‌تیمی‌های مکرر» در `/public/js/pages/matches/matches-views.js` (برای فضای شخصی) همراه با اتصال داده‌های هم‌تیمی شخصی به کانتکست `solo_pro` در `chat-context.js` با تضمین صفر نشت اسامی کلاب ۵v۵. *تأیید: جداسازی ۱۰۰٪ فضای شخصی و کلاب ۵v۵.*
-- [ ] **اقدام ۶.۲.۳:** تکمیل کلیدهای `i18n.js` و `server/locales/registry.js`، ارتقای `/public/sw.js`، افزودن تست‌های قرارداد ردیاب بن و ماتریس هم‌تیمی‌ها به `smoke_contract_test.mjs` و اجرای کامل گیت تأیید فاز ۶. *تأیید: تکمیل کامل فاز ۶.*
+- [x] **اقدام ۶.۲.۳:** تکمیل کلیدهای `i18n.js` و `server/locales/registry.js`، ارتقای `/public/sw.js`، افزودن تست‌های قرارداد ردیاب بن و ماتریس هم‌تیمی‌ها به `smoke_contract_test.mjs` و اجرای کامل گیت تأیید فاز ۶. *تأیید: تکمیل کامل فاز ۶.*
 
 ---
 
-#### فاز اصلی ۷: ممیزی یکپارچگی پایانی، بهینه‌سازی سئو/مستندات و بستن نقشهٔ راه `v4.0` (`⏳ در انتظار`)
+#### فاز اصلی ۷: ممیزی یکپارچگی پایانی، بهینه‌سازی سئو/مستندات و بستن نقشهٔ راه `v4.0` (`✅ تکمیل شده`)
 
-##### گام ۷.۱ — همگام‌سازی مستندات، سئو و ممیزی معماری/وابستگی (`⏳ در انتظار`)
+##### گام ۷.۱ — همگام‌سازی مستندات، سئو و ممیزی معماری/وابستگی (`✅ تکمیل شده`)
 *وابستگی: فاز ۶.*
-- [ ] **اقدام ۷.۱.۱:** به‌روزرسانی صفحات معرفی و سئو (`/server/seo/feature-slots.js`، `meta.js`، `schemas.js`، `public/about.html`) و مستندات معماری (`/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md` و `/AGENTS.md`) متناسب با قابلیت‌های جدید `v4.0`. *تأیید: تطابق کامل درخت فایل‌ها و کلیدهای دوزبانه.*
-- [ ] **اقدام ۷.۱.۲:** اجرای ممیزی کامل گراف وابستگی (`cycles: 0`, `missing_imports: 0`)، بررسی حجم نهایی فایل‌های کلاینت/سرور، بررسی پوشش ۱۰۰٪ فایل‌های `/public/js/` در `CORE_ASSETS` فایل `/public/sw.js` و اطمینان از صفر نوشتن راز در `localStorage`/`sessionStorage`. *تأیید: صفر خطای معماری یا PWA.*
+- [x] **اقدام ۷.۱.۱:** به‌روزرسانی صفحات معرفی و سئو (`/server/seo/feature-slots.js`، `meta.js`، `schemas.js`، `public/about.html`) و مستندات معماری (`/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md` و `/AGENTS.md`) متناسب با قابلیت‌های جدید `v4.0`. *تأیید: تطابق کامل درخت فایل‌ها و کلیدهای دوزبانه.*
+- [x] **اقدام ۷.۱.۲:** اجرای ممیزی کامل گراف وابستگی (`cycles: 0`, `missing_imports: 0`)، بررسی حجم نهایی فایل‌های کلاینت/سرور، بررسی پوشش ۱۰۰٪ فایل‌های `/public/js/` در `CORE_ASSETS` فایل `/public/sw.js` و اطمینان از صفر نوشتن راز در `localStorage`/`sessionStorage`. *تأیید: صفر خطای معماری یا PWA.*
 
-##### گام ۷.۲ — گیت رگرسیون نهایی و بستن رسمی نقشهٔ راه `v4.0` (`⏳ در انتظار`)
+##### گام ۷.۲ — گیت رگرسیون نهایی و بستن رسمی نقشهٔ راه `v4.0` (`✅ تکمیل شده`)
 *وابستگی: گام ۷.۱.*
-- [ ] **اقدام ۷.۲.۱:** اجرای تست واقعی پایپ‌لاین استخراج روی دموهای خام `demo-extractor/tests/fixtures/raw/` (با `npm run demos:fetch`) و عبور هم‌زمان تمام ۵ گیت پایانی: `npm run i18n:check`، `npm run build`، `npm run lint`، `node demo-extractor/tests/smoke_contract_test.mjs --strict` و `bun test firestore.rules.test.ts`. *تأیید: `0 failed` در همهٔ تست‌ها.*
-- [ ] **اقدام ۷.۲.۲:** ثبت جدول مقایسهٔ نهایی «قبل vs بعد (`v3.0` → `v4.0`)» در بخش ۶ همین فایل و بستن نقشهٔ راه `v4.0` روی **`۵۶ / ۵۶ ✅`**. *تأیید: تیک‌خوردن تمام ۵۶ اقدام و سبز بودن وضعیت کل نقشهٔ راه.*
+- [x] **اقدام ۷.۲.۱:** اجرای تست واقعی پایپ‌لاین استخراج روی دموهای خام `demo-extractor/tests/fixtures/raw/` (با `npm run demos:fetch`) و عبور هم‌زمان تمام ۵ گیت پایانی: `npm run i18n:check`، `npm run build`، `npm run lint`، `node demo-extractor/tests/smoke_contract_test.mjs --strict` و `bun test firestore.rules.test.ts`. *تأیید: `0 failed` در همهٔ تست‌ها.*
+- [x] **اقدام ۷.۲.۲:** ثبت جدول مقایسهٔ نهایی «قبل vs بعد (`v3.0` → `v4.0`)» در بخش ۶ همین فایل و بستن نقشهٔ راه `v4.0` روی **`۵۶ / ۵۶ ✅`**. *تأیید: تیک‌خوردن تمام ۵۶ اقدام و سبز بودن وضعیت کل نقشهٔ راه.*
 
 ---
 
 ## ۵. قرارداد یادآور اقدام عملی بعدی
 
-> **وضعیت فعلی:** **`۵۱ / ۵۶` اقدام عملی تکمیل شده — فاز ۰ ✅ · فاز ۱ ✅ · فاز ۲ ✅ · فاز ۳ ✅ · فاز ۴ ✅ · فاز ۵ ✅ · فاز ۶ (`۵ / ۶` در حال اجرا — گام ۶.۱ ✅ · گام ۶.۲ 🟡)**  
-> **اقدام عملی بعدی:** **`اقدام ۶.۲.۳ — تکمیل کلیدهای i18n.js و server/locales/registry.js، ارتقای sw.js و اجرای گیت تأیید فاز ۶`**  
+> **وضعیت فعلی:** **`۵۶ / ۵۶ ✅` اقدام عملی تکمیل شده — فاز ۰ ✅ · فاز ۱ ✅ · فاز ۲ ✅ · فاز ۳ ✅ · فاز ۴ ✅ · فاز ۵ ✅ · فاز ۶ ✅ · فاز ۷ ✅ (تمام `۲۰ / ۲۰` گام تکمیل شد)**  
+> **اقدام عملی بعدی:** **هیچ اقدام بازی در نقشهٔ راه `v4.0` باقی نمانده است.** *(اولویت پیشنهادی برای نسخهٔ بعدی `v4.1`: کالیبراسیون `time_to_damage_ms` با تشخیص مانع/دید واقعی هنگام نبود فیلد `spotted_by` در دموهای خام و پایش بازخورد کاربران).*  
 > **مستندات پیش‌نیاز پیش از کدنویسی:** ابتدا [`/docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md)، [`/docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md) و سند فنی متناظر با فاز فعال را بررسی کنید.
 
 ---
@@ -957,3 +957,94 @@
     3. `npm run i18n:check`: **PASSED** (`fa=2708, en=2708` در `46` فضای نام، سرور `fa=150, en=150`).
     4. `compile_applet` و `lint_applet`: **PASSED** (`113` فایل JS + `eslint firestore.rules`).
   - **اقدام عملی بعدی: اقدام ۶.۲.۳**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۶.۲.۳` و بستن رسمی `گام ۶.۲` و `فاز ۶` (ردیاب بن/چیت و ماتریس هم‌تیمی‌های مکرر) (`۵۲ / ۵۶` — فاز ۶: `۶ / ۶ ✅`):**
+  - **فایل‌های تغییریافته:** `/public/i18n/i18n.js`، `/server/locales/registry.js`، `/public/js/pages/matches/matches-views.js`، `/public/js/components/lobby-health-card.js`، `/public/sw.js` (`cs2-lobby-pwa-v83`)، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - تکمیل کلیدهای دوزبانهٔ `lobbyHealth` (`۲۷` کلید جدید برای برچسب‌های بن، خلاصهٔ اسکوربورد، چیپ‌های آرشیو، حالت خالی و خطای اتصال Drive) و افزودن فضای نام کامل **`frequentTeammates`** (`۵۵` کلید متقارن `fa`/`en` با رعایت عدم استفاده از واژهٔ «لابی» در متن فارسی و صفر کاراکتر فارسی در `en`) در `/public/i18n/i18n.js` (مجموع کلاینت: **`fa=2790, en=2790`** در **`47`** فضای نام).
+    - افزودن **`۷`** کلید دوزبانهٔ جدید سمت سرور در `/server/locales/registry.js` برای ردیاب بن و ماتریس هم‌تیمی‌ها (`steamBansRateLimited`, `steamBansCachedNote`, `steamBansPartialNote`, `frequentTeammatesTitle`, `frequentTeammatesPersonalOnly`, `frequentTeammatesNullDeepNote`, `frequentTeammatesNoClubLeak` — مجموع سرور: **`fa=157, en=157`**).
+    - اتصال ایمن و fallback-safe کلیدهای `lobbyHealth.*` و `frequentTeammates.*` در `/public/js/pages/matches/matches-views.js` (`trHealthUi` و `trTeammates`) و `/public/js/components/lobby-health-card.js` (`trHealth`) بدون شکستن سازگاری تست‌های VM.
+    - ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v83`** و تأیید پوشش کامل ماژول‌های فاز ۶ در `CORE_ASSETS`.
+    - افزودن بخش گیت پایانی **`[78] Action 6.2.3 (Phase 6 Final Gate)`** در `/demo-extractor/tests/smoke_contract_test.mjs` شامل: بارگذاری VM و راستی‌آزمایی parity دوزبانهٔ کلاینت/سرور و نبود نام‌های کلاب/لابی، پوشش `sw.js v83`، سیم‌کشی i18n و نبود `localStorage`/`sessionStorage`، رندر زندهٔ دوزبانهٔ نشانگر بن، کارت سلامت مسابقات و جدول هم‌تیمی‌های مکرر، افت کیفیت صادقانهٔ `getPlayerBansBatch` در نبود `STEAM_WEB_API_KEY` (`available: false`, `apiCalls: 0`) و ایزوله‌سازی کامل کانتکست `solo_pro` از اسامی کلاب ۵v۵.
+  - **نتیجهٔ گیت‌های تأیید نهایی فاز ۶ (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت **`fa=2790, en=2790`** در **`47`** فضای نام، HTML `unique=471, missingFa=0, missingEn=0`، سرور **`fa=157, en=157`**، `missInEn=0, missInFa=0, phMismatch=0, persianInEn=0`).
+    2. `compile_applet` و `lint_applet`: **PASSED** (`Build succeeded` + `Syntax check PASSED: 113 JS files verified cleanly.` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[78]`): **PASSED** (**`146 passed, 0 baseline warnings, 0 failed`**).
+    4. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۷.۱.۱**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۱.۱`: همگام‌سازی صفحات معرفی/سئو و مستندات معماری با قابلیت‌های `v4.0` (`۵۳ / ۵۶` — فاز ۷: `۱ / ۴` · گام ۷.۱ 🟡):**
+  - **فایل‌های تغییریافته:** `/server/seo/meta.js`، `/server/seo/schemas.js`، `/server/seo/feature-slots.js`، `/public/about.html`، `/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md`، `/AGENTS.md` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - به‌روزرسانی متادیتای سئو (`SEO_PAGE_DEFS` و `LANDING_FAQ_ITEMS`) در `/server/seo/meta.js`، شرح و لیست ۸قابلیتی JSON-LD (`WebApplication.featureList`) در `/server/seo/schemas.js`، کارت‌ها/جداول مشخصات/FAQهای دوزبانه در `/server/seo/feature-slots.js` و متن معرفی دوزبانه در `/public/about.html` با پوشش کامل ویژگی‌های واقعی `v4.0` (مکانیک ایم و Hitbox، یابندهٔ اشتباهات و فلش، ریپلی ۲بعدی ۶۰fps، بانک لاین‌آپ و تختهٔ تاکتیک ایزوله، Auto-Sync رمزنگاری‌شدهٔ Steam/FACEIT، ردیاب بن VAC/Game Ban و ماتریس هم‌تیمی‌های مکرر).
+    - رعایت استانداردهای `applet-seo` (طول عناوین انگلیسی `38–55` کاراکتر و توضیحات `130–148` کاراکتر)، صفر کاراکتر فارسی در متن انگلیسی، صفر نشت نام‌های کلاب ۵v۵ در صفحات فردی، و عدم استفاده از واژهٔ «لابی» در شرح فضای شخصی فارسی.
+    - همگام‌سازی کامل مستندات معماری (`/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md` و `/AGENTS.md`) با آمار واقعی روی دیسک (`server.js` `98` خط، `10` ماژول route، سرویس‌های جدید `v4.0`، `13` کامپوننت مشترک، `public/data/lineups/*`، `firestore.rules` `654` خط شامل `/vault/sync`، `113` فایل JS، کلاینت `i18n`: `2,790` کلید در `47` namespace، سرور `i18n`: `157` کلید، سرویس‌ورکر `cs2-lobby-pwa-v83` با `63` مسیر `CORE_ASSETS` و `146` تست قراردادی).
+  - **نتیجهٔ گیت‌های تأیید:**
+    1. ممیزی خودکار سئو/SSR (`meta.js`, `schemas.js`, `feature-slots.js` روی `feature-page.html` و `legal-slots.js` روی `about.html`): **PASSED** (`SEO_V4_AUDIT_OK` — صفر placeholder باقی‌مانده، صفر فارسی در `en`، صفر نشت کلاب).
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=2790, en=2790` در `47` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=157, en=157`).
+    3. `compile_applet` و `lint_applet`: **PASSED** (`Build succeeded` + `113 JS files` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`146 passed, 0 baseline warnings, 0 failed`**).
+  - **اقدام عملی بعدی: اقدام ۷.۱.۲**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۱.۲` و بستن `گام ۷.۱`: ممیزی گراف وابستگی، حجم فایل‌ها، پوشش ۱۰۰٪ `CORE_ASSETS` در `sw.js` و امنیت حافظهٔ مرورگر (`۵۴ / ۵۶` — فاز ۷: `۲ / ۴` · گام ۷.۱ ✅):**
+  - **فایل‌های تغییریافته:** `/public/js/core/drive/drive-fs.js`، `/public/js/core/auth.js`، `/public/js/components/workspace-tour.js`، `/public/sw.js` (`cs2-lobby-pwa-v84`)، `/docs/PROJECT_MAP.md`، `/AGENTS.md` و `/STATUS.md`.
+  - **یافته‌ها و اصلاحات واقعی انجام‌شده:**
+    1. **رفع ۴ import دینامیک شکسته (`missing_imports: 4 → 0`):** در `/public/js/core/drive/drive-fs.js` مسیرهای نسبی `./auth.js`، `./api.js` و `./state.js` داخل `getSavedDriveRootFolderId` و `persistSavedDriveRootFolderId` (به‌جامانده از انتقال به زیرپوشهٔ `core/drive/`) به `../auth.js`، `../api.js` و `../state.js` اصلاح شدند.
+    2. **حذف چرخهٔ وابستگی (`cycles: 1 → 0`):** چرخهٔ `public/js/core/auth.js` ↔ `public/js/components/workspace-tour.js` با جایگزینی `await import('../components/workspace-tour.js')` با رویداد سفارشی `cs2:auth-logout` و گوش‌دادن به آن در `bindGlobalTourEventBridge()` به‌طور کامل برطرف شد.
+    3. **پوشش ۱۰۰٪ `/public/js/` در سرویس‌ورکر (`46 / 46`):** ۱۶ فایل باقیمانده (صفحات تنبل، ماژول‌های کلاب، `admin-app.js` و `date-picker.js`) به `CORE_ASSETS` در `/public/sw.js` افزوده شدند (مجموع **`79`** asset، `dupes: 0`, `brokenAssets: 0`) و `CACHE_NAME` به **`cs2-lobby-pwa-v84`** ارتقا یافت.
+    4. **آمار نهایی حجم ماژول‌ها:** `server/` (`62` فایل، `1.41 MB` — بزرگ‌ترین: `ai.routes.js` `120KB`)، `public/js/` (`46` فایل، `1.52 MB` — بزرگ‌ترین: `matches-views.js` `110KB`)، `public/css/` (`16` فایل، `0.35 MB`)، `public/data/lineups/` (`10` فایل، `0.05 MB`)، `public/` کل (`167` فایل، `14.95 MB`)، `demo-extractor/` بدون `vendor/raw` (`22` فایل، `1.45 MB`).
+    5. **ممیزی `localStorage`/`sessionStorage` (`Zero Secrets`):** تمام نوشتن‌ها صرفاً شامل ترجیح زبان، پرچم UI/تور/کارت، `email/displayName` غیرمحرمانه برای GIS silent refresh، شناسهٔ جاب آپلود فعال، intent موقت ورود و fallback محلی To-Do کلاب هستند؛ **صفر** کلید API، **صفر** BYOK، **صفر** `steamAuthCode`، **صفر** توکن Google Drive و **صفر** PIN ادمین در حافظهٔ مرورگر ذخیره می‌شود.
+  - **نتیجهٔ گیت‌های تأیید:**
+    1. اسکریپت ممیزی گراف و PWA: **PASSED** (`{"filesScanned":114,"missingImports":0,"cycles":0,"cacheName":"cs2-lobby-pwa-v84","coreAssets":79,"dupes":0,"brokenAssets":0,"publicJsTotal":46,"missingPublicJsInSw":0}`).
+    2. `npm run i18n:check`: **PASSED** (`fa=2790, en=2790` در `47` namespace، سرور `fa=157, en=157`).
+    3. `compile_applet` و `lint_applet`: **PASSED** (`Build succeeded` + `113 JS files` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`146 passed, 0 baseline warnings, 0 failed`**).
+  - **اقدام عملی بعدی: اقدام ۷.۲.۱**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۲.۱`: تست واقعی پایپ‌لاین استخراج روی دموهای خام و عبور هم‌زمان تمام ۵ گیت پایانی (`۵۵ / ۵۶` — فاز ۷: `۳ / ۴` · گام ۷.۲ 🟡):**
+  - **فایل تغییریافته:** صرفاً `/STATUS.md` (دریافت دموهای خام در مسیر gitignored `/demo-extractor/tests/fixtures/raw/` بدون دست‌کاری کد اجرایی).
+  - **نتیجهٔ اجرای واقعی `node_pipeline.mjs` روی ۲ دموی خام (`npm run demos:fetch` — `235 MB`):**
+    1. **`Dust2.dem.bz2` (`de_dust2`, `102.92 MB`):** زمان استخراج `13.13s`، خروجی `overview.json = 206.5 KB` و `deep.json = 4.89 MB` (`< 8 MB` ✅)، **۰ خطای اسکیما** در هر دو فایل، `10/10` بازیکن دارای `aim_mechanics` / `aim_rating` / `hitgroup_breakdown` / `flash_metrics`، `18/18` راند دارای `snapshots_by_player` (`65,840` سطر ۱۲ستونی)، `143/143` پرتاب دارای `trajectory` فشرده، `31` اشتباه قطعی (`UNTRADED_EARLY_DEATH: 21`, `WASTED_UTILITY_CLUSTER: 6`, `REPEATED_ZONE_DEATH: 3`, `TEAM_DAMAGE_EXCESS: 1`)، `counter_strafe_pct` میانگین `56.3%`، `crosshair_placement_deg` میانگین `6.0°` و مدت فلش کل دشمن/هم‌تیمی/خودی `112.7s / 112.2s / 32.7s`.
+    2. **`Inferno.dem.bz2` (`de_inferno`, `131.90 MB`):** زمان استخراج `17.14s`، خروجی `overview.json = 236.1 KB` و `deep.json = 6.32 MB` (`< 8 MB` ✅)، **۰ خطای اسکیما** در هر دو فایل، `10/10` بازیکن دارای `aim_mechanics` / `aim_rating` / `hitgroup_breakdown` / `flash_metrics`، `21/21` راند دارای `snapshots_by_player` (`83,180` سطر ۱۲ستونی)، `268/268` پرتاب دارای `trajectory` فشرده، `28` اشتباه قطعی (`UNTRADED_EARLY_DEATH: 14`, `WASTED_UTILITY_CLUSTER: 9`, `REPEATED_ZONE_DEATH: 5`)، `counter_strafe_pct` میانگین `43.2%`، `crosshair_placement_deg` میانگین `9.6°` و مدت فلش کل دشمن/هم‌تیمی/خودی `145.3s / 65.8s / 27.8s`.
+    - **یادداشت کالیبراسیون واقعی (`TTD`):** در هر دو دموی خام به‌علت نبود فیلد `spotted_by` در ردیف‌های fallback، محاسبه‌گر `time_to_damage_ms` از مخروط دید `±35°` بدون raycast دیوار استفاده می‌کند که میانگین `TTD` را روی `~1466–1469 ms` (نزدیک ابتدای پنجرهٔ `1.5s`) بالا می‌برد و میانگین `aim_rating` را روی `29.9–39.5` می‌کشد؛ به‌عنوان بهبود پیشنهادی پس از `v4.0` (نسخهٔ `v4.1`) ثبت شد تا بدون تغییر خارج از دامنه در گیت نهایی، شفاف بماند.
+  - **نتیجهٔ کامل تمام ۵ گیت پایانی + ۲ تست تکمیلی (`0 failed` در همه):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت **`fa=2790, en=2790`** در **`47`** فضای نام، HTML `unique=471, missingFa=0, missingEn=0`، سرور **`fa=157, en=157`**، `missInEn=0, missInFa=0, phMismatch=0, persianInEn=0`).
+    2. `npm run build`: **PASSED** (`Syntax check PASSED: 113 JS files verified cleanly.`).
+    3. `npm run lint`: **PASSED** (`113` فایل JS + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`146 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**، `FIRESTORE RULES STATIC AUDIT PASSED — 12 dirty-dozen invariants checked`).
+    6. تست‌های تکمیلی: `v4_metrics_harness_test.mjs` (**`7/7 PASSED`**, `raw/ demos discovered: 2`) و `mistakes_unit_test.mjs` (**`9/9 PASSED`**).
+  - **اقدام عملی بعدی: اقدام ۷.۲.۲**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۲.۲` و بستن رسمی نقشهٔ راه **`MatchMind CS2 v4.0`** (`۵۶ / ۵۶ ✅` — تمام ۸ فاز و ۲۰ گام تکمیل شده):**
+  - **فایل‌های همگام‌شده:** `/STATUS.md`، `/AGENTS.md` و `/docs/PROJECT_MAP.md` (بدون تغییر در کد اجرایی برنامه؛ تمامی گیت‌های نهایی در `اقدام ۷.۲.۱` با **`0 failed`** تأیید شده‌اند).
+  - **بررسی نهایی چک‌باکس‌ها:** `۵۶` مورد `[x]` و `۰` مورد `[ ]`.
+
+### جدول مقایسهٔ نهایی: قبل vs بعد (`v3.0` → `v4.0`)
+
+| شاخص | خط پایهٔ `v3.0` (آغاز `v4.0`) | وضعیت نهایی **`v4.0`** | تغییر |
+| :--- | :---: | :---: | :---: |
+| **پیشرفت نقشهٔ راه** | `۳۴ / ۳۴ ✅` (بازسازی ماژولار `v3.0`) | **`۵۶ / ۵۶ ✅`** (۸ فاز، ۲۰ گام) | تکمیل کامل `۶` محور نسل جدید |
+| **فایل‌های JS تحت بررسی نحوی** | `98` فایل | **`113` فایل** | `+15` ماژول جدید |
+| **کلیدهای کلاینت `i18n` (`fa` / `en`)** | `2,261` کلید در `36` فضای نام | **`2,790` کلید در `47` فضای نام** | `+529` کلید، `+11` namespace (`0` ناهماهنگی) |
+| **ارجاعات `t()` در HTML** | `438` کلید یکتا | **`471` کلید یکتا** | `+33` کلید (`0` کمبود در `fa/en`) |
+| **کلیدهای سرور `i18n` (`fa` / `en`)** | `112` کلید | **`157` کلید** | `+45` کلید (`0` خطا) |
+| **سرویس‌ورکر و کش آفلاین (`sw.js`)** | `cs2-lobby-pwa-v56` (`42` asset) | **`cs2-lobby-pwa-v84` (`79` asset)** | پوشش **۱۰۰٪ (`46/46`)** `/public/js/` |
+| **گراف وابستگی (`missing_imports` / `cycles`)** | `4` مسیر نسبی شکسته، `1` چرخه | **`missing_imports: 0` · `cycles: 0`** | پاک‌سازی کامل در `114` فایل |
+| **تست قراردادی (`smoke_contract_test --strict`)** | `98 passed, 0 failed` | **`146 passed, 0 warnings, 0 failed`** | `+48` تست قراردادی و امنیتی |
+| **تست قوانین Firestore (`firestore.rules.test.ts`)** | `9 pass, 0 fail` (`54 expect()`) | **`10 pass, 0 fail` (`90 expect()`)** | پوشش کامل `/users/{uid}/vault/sync` |
+| **تست‌های واحد و دموهای خام** | فقط فیکسچرهای سبک مرجع | **`v4_metrics_harness` (`7/7`) + `mistakes_unit` (`9/9`) + `Dust2`/`Inferno` خام** | `0` خطای اسکیما، `deep.json < 8 MB` |
+| **مکانیک ایم و Hitbox (`فاز ۱`)** | وجود نداشت | **`Aim Rating`، `Counter-Strafe`، `TTD`، `Crosshair Placement`، `Spray`، `Hitbox SVG` و بنچمارک ایم** | فعال در جزئیات بازی، `/coach` و مربی AI |
+| **فلش، اشتباهات و روند (`فاز ۲`)** | فقط تعداد فلش کلی بدون تشخیص اشتباه | **مدت دقیق فلش (دشمن/هم‌تیمی/خودی) + `best_flash_throw` + `Mistake Finder` ۸دسته + نمودار روند ۵/۱۰/۲۰** | متصل به `To-Do List` و مربی شخصی |
+| **ریپلی متحرک ۲بعدی (`فاز ۳`)** | نقشهٔ ایستا و رویدادهای منفرد | **اسنپ‌شات ۱۲ستونی + انیمیشن ۶۰fps تایم‌لاین (`0.5x..4x`)، FOV، بمب، کیل‌فید و پرش به نقاط عطف** | `snapshots_by_player` روی ۱۸/۱۸ و ۲۱/۲۱ راند خام |
+| **لاین‌آپ و تختهٔ تاکتیک (`فاز ۴`)** | وجود نداشت | **بانک لاین‌آپ ۹ مپ + ذخیره در `CS2 Data/lineups.json` + تختهٔ تاکتیک دوحالته (شخصی vs کلاب ۵v۵)** | قفل `allowPublicUser: false` و ایزوله‌سازی کامل |
+| **همگام‌سازی خودکار (`فاز ۵`)** | صرفاً آپلود دستی `.dem` / `.bz2` | **Steam Share Code + FACEIT Open API v4 + رمزنگاری `AES-256-GCM + AAD` + ضد-SSRF و صف سهمیه‌محور** | صفر راز در مرورگر، برچسب `Demo Expired` |
+| **ردیاب بن و هم‌تیمی‌ها (`فاز ۶`)** | وجود نداشت | **بررسی دسته‌ای `VAC/Game Ban` با کش ۱۲ساعته + کارت سلامت مسابقات + ماتریس هم‌تیمی‌های مکرر** | کش صرفاً RAM، صفر نشت کلاب ۵v۵ |
+| **صفحات سئو و معرفی (`فاز ۷`)** | توصیف `v3.0` | **به‌روزرسانی کامل متا، JSON-LD `featureList` هشت‌گانه، صفحات قابلیت و `about.html`** | `SEO_V4_AUDIT_OK` دوزبانه |
+
+  - **اولویت‌های پیشنهادی پس از `v4.0` (`v4.1`):**
+    1. کالیبراسیون `time_to_damage_ms` با تشخیص مانع/دید واقعی در نبود `spotted_by` (رفع تورم `~1466–1469 ms` مشاهده‌شده در دموهای خام `Dust2`/`Inferno`).
+    2. پایش عملکرد واقعی Auto-Sync استیم/فیس‌ایت و ردیاب بن روی کلیدهای محیطی پروداکشن (`STEAM_WEB_API_KEY`، `FACEIT_API_KEY`).
+  - **وضعیت نهایی:** **`v4.0` CLOSED — `56 / 56 ✅` (NO OPEN TASKS)**
+
+

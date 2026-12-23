@@ -1015,6 +1015,9 @@ function bindGlobalTourEventBridge() {
     const detail = ev?.detail || {};
     notifyTourEvent(String(detail.type || ''), detail);
   });
+  window.addEventListener('cs2:auth-logout', () => {
+    stopWorkspaceTour({ reason: 'logout' });
+  });
 }
 
 export function notifyTourEvent(type, detail = {}) {

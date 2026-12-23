@@ -610,13 +610,19 @@ export function renderLobbyHealthCardHtml(
             : `All ${scannedTxt} scanned matches are clean of VAC / Game bans`
         );
 
-  const enemySub = isFa
-    ? `${locNumStr(uniqEnemy, locale)} بازیکن یکتا`
-    : `${uniqEnemy} unique player${uniqEnemy === 1 ? '' : 's'}`;
-  const mateSub = isFa
-    ? `${locNumStr(uniqMate, locale)} بازیکن یکتا`
-    : `${uniqMate} unique player${uniqMate === 1 ? '' : 's'}`;
-  const pctSub = isFa ? `${pctTxt} مسابقات` : `${pctTxt} of lobbies`;
+  const enemySub = trHealth(
+    locale,
+    uniqEnemy === 1 ? 'emptyUniqueOne' : 'emptyUniqueMany',
+    { count: locNumStr(uniqEnemy, locale) },
+    isFa ? `${locNumStr(uniqEnemy, locale)} بازیکن یکتا` : `${uniqEnemy} unique player${uniqEnemy === 1 ? '' : 's'}`
+  );
+  const mateSub = trHealth(
+    locale,
+    uniqMate === 1 ? 'emptyUniqueOne' : 'emptyUniqueMany',
+    { count: locNumStr(uniqMate, locale) },
+    isFa ? `${locNumStr(uniqMate, locale)} بازیکن یکتا` : `${uniqMate} unique player${uniqMate === 1 ? '' : 's'}`
+  );
+  const pctSub = trHealth(locale, 'pctOfMatches', { pct: pctTxt }, isFa ? `${pctTxt} مسابقات` : `${pctTxt} of lobbies`);
 
   const actionHtml =
     variant === 'dashboard'
@@ -710,7 +716,7 @@ export function mountLobbyHealthCard(
           await scanLobbyHealthForMatches(matches, { focusPlayer: getActivePlayer() });
         }
       } catch (err) {
-        toast(err?.message || 'Could not connect Google Drive', 'danger');
+        toast(err?.message || trHealth(getLocale(), 'connectDriveErr', null, 'Could not connect Google Drive.'), 'danger');
       }
       return;
     }

@@ -106,12 +106,14 @@
 
       <section class="legal-doc" lang="en" dir="ltr" aria-labelledby="about-en-heading">
         <h2 class="legal-doc__heading" id="about-en-heading">MatchMind CS2 — Overview (English)</h2>
-        <p class="legal-doc__tagline">Counter-Strike 2 personal demo analytics, tactical coaching, and a friendly 5v5 lobby showcase.</p>
-        <p>MatchMind CS2 enables any Counter-Strike 2 player to upload and analyze <code>.dem</code> and <code>.dem.bz2</code> match replays, track side-split (CT/T), economy, clutch, weapon, and map-callout performance, and receive tactical coaching feedback powered by deterministic match extraction and Gemini AI.</p>
-        <h3>Unified Google Sign-In &amp; Personal Google Drive (<code>CS2 Data</code>)</h3>
-        <p>Players can sign in with their Google account in one unified flow. With explicit user consent, MatchMind CS2 connects using only the limited <code>drive.file</code> scope to store match indexes and extracted reports inside the player's own <code>CS2 Data</code> folder in Google Drive, while lightweight user preferences and goals live privately in Cloud Firestore under owner-only rules.</p>
+        <p class="legal-doc__tagline">Counter-Strike 2 personal demo analytics, animated 2D round replay, lineups, Auto-Sync, tactical coaching, and an isolated 5v5 showcase.</p>
+        <p>MatchMind CS2 enables any Counter-Strike 2 player to analyze <code>.dem</code> and <code>.dem.bz2</code> match replays (via manual upload or optional Steam/FACEIT Auto-Sync) and inspect Aim Mechanics (Aim Rating, Counter-Strafing %, Time to Damage, Crosshair Placement, Spray Control, and interactive body Hitbox), 8-category Mistake Finder reports, exact flash durations, 5/10/20-match trend charts, cached VAC/Game Ban checks, and a personal Frequent Teammates matrix.</p>
+        <h3>Animated 2D Round Replay, Lineup Bank &amp; Tactical Strat Board</h3>
+        <p>All 9 competitive maps (111 callouts, with Upper/Lower deck toggles on Nuke, Train, and Vertigo) support a 60fps 2D round replay with Turning Point jumps, a bilingual grenade lineup bank with <code>setpos/setang</code> console commands, and a touch-ready Strat Board exporting clean PNG or JSON plans.</p>
+        <h3>Unified Google Sign-In, Personal Google Drive (<code>CS2 Data</code>) &amp; Encrypted Vaults</h3>
+        <p>Players sign in with their Google account in one unified flow. With explicit consent, MatchMind CS2 uses only the limited <code>drive.file</code> scope to store match indexes, extracted reports, <code>lineups.json</code>, and <code>strats.json</code> inside the player's own <code>CS2 Data</code> folder (keeping the Drive token strictly in browser memory). Preferences, goals, and encrypted optional secrets (<code>/vault/gemini</code> and <code>/vault/sync</code>, encrypted server-side with AES-256-GCM + AAD bound to your UID) live privately in Cloud Firestore under owner-only rules.</p>
         <h3>Isolated 5v5 Community Showcase</h3>
-        <p>Alongside the personal workspace, MatchMind CS2 hosts a separate friendly 5v5 community lobby showcase (weighted map drafts, BO3 vetoes, team balancing, and match history). Public users are never added to the community roster, and personal Google Drive records are never shared publicly by default.</p>
+        <p>Alongside the personal workspace, MatchMind CS2 hosts a separate friendly 5v5 community lobby showcase (weighted map drafts, BO3 vetoes, team balancing, club strat boards, and match history). Public users are never added to the community roster, and personal Google Drive records or teammate matrices never mix with showcase data.</p>
         <div class="legal-doc__links">
           <a class="btn btn--outline btn--sm" href="/">Open MatchMind CS2</a>
           <a class="btn btn--ghost btn--sm" href="/privacy">Privacy Policy</a>
@@ -120,12 +122,14 @@
 
       <section class="legal-doc" lang="fa" dir="rtl" aria-labelledby="about-fa-heading">
         <h2 class="legal-doc__heading" id="about-fa-heading">دربارهٔ MatchMind CS2 (نسخهٔ فارسی)</h2>
-        <p class="legal-doc__tagline">پلتفرم تخصصی تحلیل دموهای Counter-Strike 2، مربی هوشمند و ویترین جداگانهٔ کلاب دوستانهٔ ۵v۵.</p>
-        <p>در <strong>MatchMind CS2</strong> هر بازیکن CS2 می‌تواند دموهای <code>.dem</code> و <code>.dem.bz2</code> را بارگذاری و تحلیل کند، آمار دقیق <code>CT/T</code>، اکونومی، کلاچ‌ها، عملکرد اسلحه و Calloutهای مپ را بررسی نماید و بر پایهٔ داده‌های استخراج‌شده بازخورد مربی هوشمند دریافت کند.</p>
-        <h3>ورود یکپارچه با گوگل و پوشهٔ شخصی <code>CS2 Data</code></h3>
-        <p>کاربران در یک مسیر یکپارچه با اکانت گوگل خود وارد می‌شوند. برنامه با رضایت کاربر و صرفاً با مجوز محدود <code>drive.file</code>، شاخص مسابقه‌ها و گزارش‌های شخصی را در پوشهٔ <code>CS2 Data</code> روی Google Drive خود کاربر ذخیره می‌کند و تنظیمات سبک پروفایل و هدف بازی بعدی به‌صورت ایزوله در Cloud Firestore نگهداری می‌شوند.</p>
+        <p class="legal-doc__tagline">پلتفرم تخصصی تحلیل دموهای Counter-Strike 2، ریپلی ۲بعدی، بانک لاین‌آپ، Auto-Sync، مربی هوشمند و ویترین جداگانهٔ کلاب دوستانهٔ ۵v۵.</p>
+        <p>در <strong>MatchMind CS2</strong> هر بازیکن CS2 می‌تواند دموهای <code>.dem</code> و <code>.dem.bz2</code> را به‌صورت دستی یا از طریق Auto-Sync استیم و FACEIT تحلیل کند و شاخص‌های مکانیک ایم (<code>Aim Rating</code>، <code>Counter-Strafing %</code>، <code>Time to Damage</code>، <code>Crosshair Placement</code>، کنترل رگبار و Hitbox گرافیکی بدن)، یابندهٔ ۸دسته اشتباهات راندی، مدت دقیق فلش، نمودار روند ۵/۱۰/۲۰ بازی، بررسی کش‌شدهٔ بن‌های VAC/Game Ban و ماتریس هم‌تیمی‌های مکرر را بررسی نماید.</p>
+        <h3>ریپلی متحرک ۲بعدی، بانک لاین‌آپ و تختهٔ تاکتیک</h3>
+        <p>هر ۹ مپ رقابتی (۱۱۱ منطقهٔ Callout همراه تفکیک ارتفاعی Nuke، Train و Vertigo) از پخش متحرک ۲بعدی ۶۰fps با پرش به نقاط عطف، بانک لاین‌آپ دوزبانه با دستور تمرینی <code>setpos/setang</code> و تختهٔ تاکتیک لمسی با خروجی PNG و JSON پشتیبانی می‌کنند.</p>
+        <h3>ورود یکپارچه با گوگل، پوشهٔ شخصی <code>CS2 Data</code> و صندوق‌های رمزنگاری‌شده</h3>
+        <p>کاربران در یک مسیر یکپارچه با اکانت گوگل خود وارد می‌شوند. برنامه با رضایت کاربر و صرفاً با مجوز محدود <code>drive.file</code>، شاخص مسابقه‌ها، گزارش‌های شخصی، <code>lineups.json</code> و <code>strats.json</code> را در پوشهٔ <code>CS2 Data</code> روی Google Drive خود کاربر ذخیره می‌کند و توکن درایو فقط در RAM مرورگر می‌ماند. تنظیمات سبک، اهداف و رازهای اختیاری (<code>/vault/gemini</code> و <code>/vault/sync</code> با رمزنگاری AES-256-GCM + AAD مقید به <code>uid</code>) به‌صورت ایزوله در Cloud Firestore نگهداری می‌شوند.</p>
         <h3>جداسازی کامل از کلاب دوستانهٔ ۵v۵</h3>
-        <p>در کنار فضای تحلیل فردی، ویترین مسابقه‌های دوستانهٔ ۵v۵ سازنده (درفت وزنی مپ، وتوی BO3 و آمار تیمی) به‌صورت جداگانه ارائه می‌شود. کاربران عمومی هرگز وارد فهرست بازیکنان کلاب دوستانه نمی‌شوند و فایل‌های شخصی درایو یا پروفایل آن‌ها به‌طور پیش‌فرض عمومی نمی‌گردند.</p>
+        <p>در کنار فضای تحلیل فردی، ویترین مسابقه‌های دوستانهٔ ۵v۵ سازنده (درفت وزنی مپ، وتوی BO3، تختهٔ تاکتیک کلاب و آمار تیمی) به‌صورت جداگانه ارائه می‌شود. کاربران عمومی هرگز وارد فهرست بازیکنان کلاب نمی‌شوند و فایل‌های شخصی درایو یا ماتریس هم‌تیمی‌های آن‌ها هرگز با داده‌های ویترین ترکیب نمی‌گردند.</p>
         <div class="legal-doc__links">
           <a class="btn btn--outline btn--sm" href="/fa">ورود به MatchMind CS2</a>
           <a class="btn btn--ghost btn--sm" href="/fa/privacy">سیاست حریم خصوصی</a>

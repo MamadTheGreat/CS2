@@ -15279,6 +15279,235 @@ console.log('\n66) Action 5.1.2 — Steam Match Sharing Code Base57 Decoder & SS
   );
 }
 
+// [78] Action 6.2.3: Phase 6 Final Gate — i18n Parity, Service Worker v83, Ban Tracker & Frequent Teammates Contracts, Zero Club Leakage
+{
+  let ok78 = false;
+  let detail78 = '';
+  const prevDoc78 = globalThis.document;
+  const prevWin78 = globalThis.window;
+  try {
+    // 1) Load /public/i18n/i18n.js in isolated VM context and audit lobbyHealth & frequentTeammates namespaces
+    const i18nSrc78 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+    const vmCtx78 = {
+      console,
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      navigator: { language: 'fa-IR' },
+      document: {
+        documentElement: { lang: 'fa', dir: 'rtl', setAttribute() {} },
+        querySelectorAll: () => [],
+      },
+      dispatchEvent: () => {},
+      CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    };
+    vmCtx78.window = vmCtx78;
+    vm.runInNewContext(i18nSrc78, vmCtx78, { filename: 'public/i18n/i18n.js' });
+    const i18nApi78 = vmCtx78.CS2I18n;
+
+    const missEn78 = i18nApi78.getMissingKeys('en', 'fa');
+    const missFa78 = i18nApi78.getMissingKeys('fa', 'en');
+    const requiredLobbyHealthKeys78 = [
+      'title', 'subtitle', 'noDemosDesc', 'scanning', 'unavailableDesc', 'unavailableBadge',
+      'driveDesc', 'connectDrive', 'errorDesc', 'retryBtn', 'idleDesc', 'scanBtn', 'rescanBtn',
+      'headlineFlagged', 'headlineClean', 'cleanBadge', 'viewFlaggedBtn', 'filterFlaggedBtn',
+      'clearFilterBtn', 'statAffected', 'statEnemy', 'statTeammate', 'statClean', 'ramNote',
+      'checkingStatus', 'sbUnavailable', 'sbError', 'sbClean', 'sbFlagged',
+      'relTeammate', 'relOpponent', 'relSelf', 'relPlayer', 'today', 'daysAgo', 'lastBanTip',
+      'vacBansCount', 'gameBansCount', 'chipOpp', 'chipMate', 'chipBan', 'chipPrefix', 'chipTitle',
+      'filterOnlyLabel', 'filterOnlyCount', 'emptyFlaggedTitle', 'emptyFlaggedNeedScan',
+      'emptyUniqueOne', 'emptyUniqueMany', 'pctOfMatches', 'connectDriveErr',
+    ];
+    const requiredTmKeys78 = [
+      'tabMatches', 'tabTeammates', 'viewTabsAria', 'title', 'subtitle',
+      'minGamesAria', 'min2', 'min3', 'sortAria', 'sortGames', 'sortWinrate', 'sortDelta', 'sortAdr', 'sortTrades',
+      'scanBtn', 'scanningBtn', 'askCoachBtn', 'metaScanned', 'metaDeep', 'metaOverallWr',
+      'progressReading', 'progressPreparing', 'driveTitle', 'driveDesc', 'connectDrive',
+      'noDemosTitle', 'noDemosDesc', 'uploadDemo', 'errorTitle', 'errorDesc', 'retryBtn',
+      'idleTitle', 'idleDesc', 'idleCta', 'emptyTitle', 'emptyDescLower', 'emptyDescUpload', 'showMin2',
+      'colTeammate', 'colGames', 'colWinRate', 'colAdrKd', 'colTrades', 'colFlashes',
+      'recordWL', 'recordWLT', 'vsWithout', 'youPrefix', 'tradedYou',
+      'mobileGames', 'mobileWinDelta', 'mobileTheirAdrKd', 'mobileTrades', 'deepFootnote', 'playerFallback',
+    ];
+
+    const checkNs = (ns, keys) => {
+      let ok = true;
+      for (const k of keys) {
+        const full = `${ns}.${k}`;
+        i18nApi78.setLocale('fa');
+        const faVal = i18nApi78.t(full, { count: '2', done: '1', total: '2', banned: '1', scanned: '2', days: '5', when: '5d', parts: 'x', label: 'x', min: '2', val: '50%', w: '2', l: '1', t: '0', adr: '70', kd: '1.0', rate: '40%', pct: '10%' });
+        i18nApi78.setLocale('en');
+        const enVal = i18nApi78.t(full, { count: '2', done: '1', total: '2', banned: '1', scanned: '2', days: '5', when: '5d', parts: 'x', label: 'x', min: '2', val: '50%', w: '2', l: '1', t: '0', adr: '70', kd: '1.0', rate: '40%', pct: '10%' });
+        if (!faVal || faVal === full || !enVal || enVal === full) { ok = false; break; }
+        if (/[\u0600-\u06FF]/.test(enVal)) { ok = false; break; }
+        if (/بهاره|فرتنگ|bahare|fartang/i.test(faVal + ' ' + enVal)) { ok = false; break; }
+        if (/لابی/.test(faVal)) { ok = false; break; }
+      }
+      return ok;
+    };
+
+    const clientI18nOk78 =
+      missEn78.length === 0 &&
+      missFa78.length === 0 &&
+      checkNs('lobbyHealth', requiredLobbyHealthKeys78) &&
+      checkNs('frequentTeammates', requiredTmKeys78);
+
+    // 2) Server locale registry parity for Phase 6 keys
+    const { SERVER_LOCALE_REGISTRY, tServer } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/locales/registry.js')).href
+    );
+    const phase6ServerKeys78 = [
+      'steamBansKeyMissing',
+      'steamBansInvalidIds',
+      'steamBansUpstreamError',
+      'steamBansRateLimited',
+      'steamBansCachedNote',
+      'steamBansPartialNote',
+      'frequentTeammatesTitle',
+      'frequentTeammatesPersonalOnly',
+      'frequentTeammatesNullDeepNote',
+      'frequentTeammatesNoClubLeak',
+    ];
+    const serverI18nOk78 = phase6ServerKeys78.every((k) => {
+      const faMsg = SERVER_LOCALE_REGISTRY.fa?.messages?.[k];
+      const enMsg = SERVER_LOCALE_REGISTRY.en?.messages?.[k];
+      return (
+        typeof faMsg === 'string' && faMsg.length > 0 &&
+        typeof enMsg === 'string' && enMsg.length > 0 &&
+        !/[\u0600-\u06FF]/.test(enMsg) &&
+        !/بهاره|فرتنگ|bahare|fartang/i.test(faMsg + ' ' + enMsg) &&
+        tServer('fa', k) === faMsg &&
+        tServer('en', k) === enMsg
+      );
+    });
+
+    // 3) Service worker v83 & Phase 6 CORE_ASSETS coverage
+    const swSrc78 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVerMatch78 = swSrc78.match(/const\s+CACHE_NAME\s*=\s*'cs2-lobby-pwa-v(\d+)'/);
+    const swVer78 = swVerMatch78 ? Number(swVerMatch78[1]) : 0;
+    const requiredSwAssets78 = [
+      '/i18n/i18n.js',
+      '/js/core/api.js',
+      '/js/components/lobby-health-card.js',
+      '/js/components/chat-widget.js',
+      '/js/pages/matches.js',
+      '/js/pages/matches/matches-data.js',
+      '/js/pages/matches/matches-views.js',
+    ];
+    const swOk78 = swVer78 >= 83 && requiredSwAssets78.every((a) => swSrc78.includes(`'${a}'`));
+
+    // 4) Runtime i18n wiring for Ban Tracker & Frequent Teammates in matches-views.js & lobby-health-card.js
+    const viewsSrc78 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js'), 'utf8');
+    const healthSrc78 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/lobby-health-card.js'), 'utf8');
+    const dataSrc78 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js'), 'utf8');
+    const steamSrc78 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/steam.js'), 'utf8');
+
+    const wiringAndStorageOk78 =
+      viewsSrc78.includes('function trHealthUi(') &&
+      viewsSrc78.includes('function trTeammates(') &&
+      healthSrc78.includes('trHealth(') &&
+      !/localStorage|sessionStorage/.test(healthSrc78) &&
+      !/localStorage|sessionStorage/.test(dataSrc78) &&
+      !/بهاره|فرتنگ|bahare|fartang/i.test(healthSrc78 + dataSrc78) &&
+      steamSrc78.includes('getPlayerBansBatch') &&
+      steamSrc78.includes('STEAM_WEB_API_KEY');
+
+    // 5) Live CS2I18n-backed render check across EN & FA
+    const viewsMod78 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js')).href
+    );
+    const healthMod78 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'public/js/components/lobby-health-card.js')).href
+    );
+    globalThis.window = { CS2I18n: i18nApi78 };
+
+    i18nApi78.setLocale('en');
+    globalThis.document = { documentElement: { lang: 'en', dir: 'ltr' } };
+    const badgeEn78 = viewsMod78.renderPlayerBanBadgeHtml(
+      { vacBanned: true, numberOfVacBans: 1, numberOfGameBans: 0, daysSinceLastBan: 14 },
+      { relation: 'enemy', locale: 'en' }
+    );
+    const tmEn78 = viewsMod78.renderFrequentTeammatesSectionHtml({ status: 'idle', minGames: 2 }, 'en');
+
+    i18nApi78.setLocale('fa');
+    globalThis.document = { documentElement: { lang: 'fa', dir: 'rtl' } };
+    const badgeFa78 = viewsMod78.renderPlayerBanBadgeHtml(
+      { vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 2, daysSinceLastBan: 7 },
+      { relation: 'teammate', locale: 'fa' }
+    );
+    const tmFa78 = viewsMod78.renderFrequentTeammatesSectionHtml({ status: 'idle', minGames: 2 }, 'fa');
+    const healthFa78 = healthMod78.renderLobbyHealthCardHtml(
+      { status: 'unavailable', demoMatches: 2 },
+      { variant: 'archive', locale: 'fa', matches: [] }
+    );
+
+    const renderOk78 =
+      badgeEn78.includes('VAC Ban') && badgeEn78.includes('14d ago') && badgeEn78.includes('Opponent') &&
+      badgeFa78.includes('Game Ban') && badgeFa78.includes('روز پیش') && badgeFa78.includes('هم‌تیمی') &&
+      tmEn78.includes('Frequent Teammates &amp; Synergy') &&
+      tmFa78.includes('هم‌تیمی‌های مکرر و هم‌افزایی') &&
+      healthFa78.includes('data-lobby-health-state="unavailable"') &&
+      !/لابی|بهاره|فرتنگ/.test(tmFa78 + badgeFa78 + healthFa78);
+
+    // 6) End-to-end Ban Tracker honest degradation (missing STEAM_WEB_API_KEY -> available:false, 0 fabricated clean rows)
+    const steamMod78 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/services/steam.js')).href
+    );
+    const prevKey78 = process.env.STEAM_WEB_API_KEY;
+    delete process.env.STEAM_WEB_API_KEY;
+    let banHonestOk78 = false;
+    try {
+      const res78 = await steamMod78.getPlayerBansBatch(['76561198000000099'], {
+        locale: 'en',
+        fetchFn: async () => { throw new Error('Should not fetch without API key'); },
+      });
+      banHonestOk78 = Boolean(
+        res78?.body?.available === false &&
+        res78?.body?.code === 'steam_api_key_missing' &&
+        res78?.body?.apiCalls === 0
+      );
+    } finally {
+      if (prevKey78 !== undefined) process.env.STEAM_WEB_API_KEY = prevKey78;
+    }
+
+    // 7) Strict club isolation check on AI context
+    const aiCtxMod78 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/services/ai-context.js')).href
+    );
+    const sanitized78 = aiCtxMod78.sanitizePersonalFrequentTeammatesInput({
+      minGames: 2,
+      scannedMatches: 3,
+      deepMatches: 0,
+      overallWinRatePct: 66.7,
+      teammates: [
+        { name: 'ValidMate', games_together: 2, wins_together: 2, losses_together: 0, win_rate_together_pct: 100, deep_games_together: 0, trades_for_you: 5 },
+        { name: 'بهاره_تیم', games_together: 3 },
+        { name: 'fartang_squad', games_together: 3 },
+      ],
+    });
+    const isoOk78 = Boolean(
+      sanitized78 &&
+      sanitized78.teammates.length === 1 &&
+      sanitized78.teammates[0].name === 'ValidMate' &&
+      sanitized78.teammates[0].trades_for_you === null
+    );
+
+    ok78 = Boolean(clientI18nOk78 && serverI18nOk78 && swOk78 && wiringAndStorageOk78 && renderOk78 && banHonestOk78 && isoOk78);
+    detail78 = `clientI18n=${clientI18nOk78}, serverI18n=${serverI18nOk78}, sw=v${swVer78}(${swOk78}), wiring=${wiringAndStorageOk78}, render=${renderOk78}, banHonest=${banHonestOk78}, iso=${isoOk78}`;
+  } catch (err) {
+    ok78 = false;
+    detail78 = err?.stack || err?.message || String(err);
+  } finally {
+    globalThis.document = prevDoc78;
+    globalThis.window = prevWin78;
+  }
+
+  assert(
+    ok78,
+    'Action 6.2.3 (Phase 6 Final Gate): i18n FA/EN parity, server registry keys, sw.js v83 coverage, Ban Tracker honest degradation, Frequent Teammates rendering, RAM-only storage & strict club isolation all verify cleanly',
+    detail78,
+    'Action 6.2.3 Phase 6 Final Gate PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

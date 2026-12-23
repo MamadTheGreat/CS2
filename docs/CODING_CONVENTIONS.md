@@ -1,7 +1,7 @@
 # استانداردهای نگارش کد و توسعهٔ آینده (`CODING_CONVENTIONS.md`)
 
-> **وضعیت سند:** 🟢 فعال — مرجع عملی توسعهٔ `MatchMind CS2` پس از تکمیل فاز ۳ (`v3.0`)  
-> **مستندات مکمل:** [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md) · [`/STATUS.md`](../STATUS.md)
+> **وضعیت سند:** 🟢 فعال — مرجع عملی توسعهٔ `MatchMind CS2` در نسخهٔ `v4.0` (پس از تکمیل فازهای ۰ تا ۶)  
+> **مستندات مکمل:** [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/V4_ANALYTICS_AND_REPLAY_SPEC.md`](./V4_ANALYTICS_AND_REPLAY_SPEC.md) · [`/docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md`](./V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md) · [`/STATUS.md`](../STATUS.md)
 
 این سند قواعد عملی و غیرمذاکرهٔ افزودن یا تغییر کد در پروژه را تعریف می‌کند تا هیچ قابلیت جدیدی یکپارچگی معماری، امنیت، `i18n`، کش آفلاین یا تست‌های قراردادی را نشکند.
 
@@ -10,14 +10,14 @@
 ## ۱. ساختار ماژول‌ها، سقف اندازه و الگوی Barrel Re-export
 
 ### قواعد اندازهٔ هدف فایل‌ها
-- **نقطهٔ ورود سرور (`/server.js`):** همیشه نازک بماند (فعلاً `90` خط) و فقط middlewareها، wire کردن سرویس‌ها و ثبت ماژول‌های `server/routes/*` را انجام دهد.
+- **نقطهٔ ورود سرور (`/server.js`):** همیشه نازک بماند (فعلاً `98` خط) و فقط middlewareها، wire کردن سرویس‌ها و ثبت ماژول‌های `server/routes/*` (`10` ماژول) را انجام دهد.
 - **مسیرهای API (`/server/routes/*.routes.js`):** منطق تجاری سنگین را مستقیماً در route ننویسید؛ به `server/services/*` بسپارید.
 - **اندازهٔ هدف ماژول جدید:** ترجیحاً زیر **۶۰۰ تا ۹۰۰ خط** و **تک‌مسئولیتی** (data/normalizer، view/renderer، controller/API، یا store).
 - **زمان تفکیک:** اگر یک فایل ESM از ~۱٬۵۰۰ خط عبور کرد و چند مسئولیت مستقل داشت، آن را به پوشهٔ هم‌نام تفکیک کنید.
 - **استثناهای آگاهانه (یکپارچه بمانند):**
-  - `/public/radar-map.js` (`2,577` خط — اسکریپت کلاسیک IIFE/UMD با state متمرکز و ۱۰ ارجاع `vm.runInNewContext` در تست)
-  - `/public/i18n/i18n.js` (`5,024` خط — موتور ترجمه و دیکشنری مرکزی)
-  - `/demo-extractor/node_pipeline.mjs` (`5,375` خط — پایپ‌لاین استخراج دمو)
+  - `/public/radar-map.js` (`5,187` خط — اسکریپت کلاسیک IIFE/UMD با state متمرکز، 2D Replay و ارجاعات `vm.runInNewContext` در تست)
+  - `/public/i18n/i18n.js` (`6,197` خط — موتور ترجمه و دیکشنری مرکزی با `2,790` کلید در `47` namespace)
+  - `/demo-extractor/node_pipeline.mjs` (`8,043` خط — پایپ‌لاین استخراج دمو `v4.0`)
 
 ### الگوی اجباری Barrel Re-export
 هر زمان فایل بزرگی تفکیک می‌شود، فایل اصلی باید به‌عنوان پوستهٔ نازک `re-export` حفظ شود تا **هیچ import بیرونی نشکند**:
@@ -79,20 +79,21 @@ export { buildBazReport } from './example/reports.js';
    - تمام مسیرهای نوشتن کلاب ۵v۵ باید با گارد `allowPublicUser: false` در `server/middleware/auth.js` محافظت شوند (`POST /api/lobby`).
    - در مربی هوشمند (`ai-context/chat-context.js`)، کاربران `solo_pro` نباید هیچ ارجاعی به تیم‌های بهاره/فرتنگ، درفت یا مدال‌های کلاب دریافت کنند.
 2. **صفر راز در مرورگر (`Zero Secrets`):**
-   - هیچ کلید API سرور، کلید BYOK کاربر یا توکن Google Drive را در `localStorage` یا `sessionStorage` ذخیره نکنید.
+   - هیچ کلید API سرور (`STEAM_WEB_API_KEY`, `FACEIT_API_KEY`)، کلید BYOK، کد `steamAuthCode` یا توکن Google Drive را در `localStorage` یا `sessionStorage` ذخیره نکنید.
    - توکن Google Drive (`drive.file`) **صرفاً در RAM** نگهداری می‌شود (`public/js/core/drive/drive-auth.js`).
-3. **BYOK و سهمیهٔ UTC:**
-   - کلید شخصی Gemini صرفاً سمت سرور با `AES-256-GCM + AAD` مقید به `uid` در `/users/{uid}/vault/gemini` رمزنگاری می‌شود (`server/services/byok.js`).
+3. **BYOK، Sync Vault و سهمیهٔ UTC:**
+   - کلید شخصی Gemini (`/users/{uid}/vault/gemini` از طریق `byok.js`) و کدهای همگام‌سازی استیم (`/users/{uid}/vault/sync` از طریق `sync-vault.js`) صرفاً سمت سرور با `AES-256-GCM + AAD` مقید به `uid` رمزنگاری می‌شوند و هرگز به صورت متن ساده به مرورگر برنمی‌گردند.
    - در خطاها و لاگ‌ها همیشه خروجی را از `redactApiKeySecrets` عبور دهید تا هیچ بخشی از کلید نشت نکند.
-   - پیش از مصرف سهمیهٔ کاربر در عملیات سنگین دمو/AI بررسی پیش‌نیاز انجام دهید و در خطای بالادستی سهمیه را `refund` کنید (`server/services/quota.js`).
-4. **امنیت دمو و آپلود:**
-   - هر فایل `.dem`/`.dem.bz2` ورودی باید از بررسی Magic Header و ضدبمب BZ2 (`server/services/demo-security.js`) و صف محدود FIFO (`server/services/demo-queue.js`) عبور کند.
-5. **قوانین Firestore (`/firestore.rules`):**
+   - پیش از مصرف سهمیهٔ کاربر در عملیات سنگین دمو/AI/Auto-Sync بررسی پیش‌نیاز انجام دهید و در خطای بالادستی سهمیه را `refund` کنید (`server/services/quota.js`).
+4. **امنیت دمو، دانلود و ضد-SSRF:**
+   - هر فایل `.dem`/`.dem.bz2` ورودی (دستی یا Auto-Sync از Valve/FACEIT CDN) باید از بررسی whitelist دامنه، Magic Header و ضدبمب BZ2 (`server/services/demo-security.js`) و صف محدود FIFO (`server/services/demo-queue.js`) عبور کند.
+5. **قوانین Firestore (`/firestore.rules`) و تست:**
    - الگوی پیش‌فرض Master Deny (`allow read, write: if false;`) باید حفظ شود.
    - کلکسیون‌های `/system/membership` و `/system/quota` صرفاً توسط ادمین/سرور قابل نوشتن هستند.
-   - هر تغییر در `firestore.rules` باید با `npm run lint` بررسی شود.
-6. **ممنوعیت Injection و XSS:**
+   - هر تغییر در `firestore.rules` باید با `npm run lint` و `bun test firestore.rules.test.ts` بررسی شود.
+6. **ممنوعیت Injection، XSS و سیاست `null`-Safe:**
    - هنگام تولید HTML رشته‌ای در فرانت‌اند، تمام مقادیر کاربر/API را از `esc()` عبور دهید.
+   - متریک‌های فاقد نمونهٔ کافی در دموهای قدیمی صریحاً `null` می‌مانند (هرگز با `0` پر نشوند).
    - از `window.alert` / `window.confirm` / `window.open` استفاده نکنید؛ دیالوگ داخلی بسازید.
 
 ---

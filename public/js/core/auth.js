@@ -986,8 +986,9 @@ export async function logout({ silent = false } = {}) {
     }
   } catch {}
   try {
-    const tourMod = await import('../components/workspace-tour.js');
-    tourMod?.stopWorkspaceTour?.({ reason: 'logout' });
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('cs2:auth-logout'));
+    }
   } catch {}
   resetAll();
   syncSignedInHint(false);

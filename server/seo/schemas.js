@@ -28,8 +28,8 @@ export function buildWebApplicationSchema({ baseUrl, locale = 'en', description 
     description:
       description ||
       (isFa
-        ? 'پلتفرم رایگان تحلیل دمو کانتر استرایک ۲ با رادار ۲بعدی، تفکیک CT/T، معیارهای هم‌رنک Premier و FACEIT، ذخیره‌سازی خصوصی در Google Drive و مربی هوشمند.'
-        : 'Free Counter-Strike 2 demo analyzer with 2D radar heatmaps, CT/T splits, Premier & FACEIT rank benchmarks, private Google Drive storage, and rank-calibrated AI coaching.'),
+        ? 'پلتفرم رایگان تحلیل دمو کانتر استرایک ۲ با مکانیک ایم و Hitbox، یابنده اشتباهات، پخش متحرک ۲بعدی راند، بانک لاین‌آپ و تخته تاکتیک، Auto-Sync استیم/FACEIT، ردیاب بن و ذخیره‌سازی خصوصی در Google Drive.'
+        : 'Free Counter-Strike 2 demo analyzer with Aim Rating & Hitbox, Mistake Finder, animated 2D round replay, grenade lineups & Strat Board, Steam/FACEIT Auto-Sync, VAC/Game Ban tracking, and private Google Drive storage.'),
     offers: {
       '@type': 'Offer',
       price: '0',
@@ -37,20 +37,24 @@ export function buildWebApplicationSchema({ baseUrl, locale = 'en', description 
     },
     featureList: isFa
       ? [
-          'پارس فایل‌های دمو CS2 با فرمت .dem و .dem.bz2',
-          'رادار تعاملی ۲بعدی برای ۹ مپ و ۱۱۱ منطقه callout',
-          'معیارهای هم‌رنک Premier و FACEIT سطح ۱ تا ۱۰ تعدیل‌شده بر اساس نقش',
-          'پیشنهاد شخصی پیک و بن مپ',
-          'ذخیره‌سازی خصوصی CS2 Data در Google Drive با اسکوپ drive.file',
-          'پشتیبانی اختیاری از کلید شخصی Gemini (BYOK)',
+          'پارس فایل‌های دمو CS2 با فرمت .dem و .dem.bz2 و همگام‌سازی خودکار Steam و FACEIT',
+          'متریک‌های مکانیکی تیراندازی (Aim Rating، Counter-Strafing، TTD، Crosshair Placement) و نقشه Hitbox بدن',
+          'یابنده خودکار ۸دسته اشتباهات راندی، مدت دقیق فلش و نمودار روند ۵/۱۰/۲۰ بازی',
+          'پخش متحرک ۲بعدی راند (60fps Replay) و رادار حرارتی برای ۹ مپ و ۱۱۱ منطقه callout',
+          'بانک لاین‌آپ نارنجک با دستور setpos/setang و تخته تاکتیک ایزوله (شخصی در برابر کلاب ۵v۵)',
+          'معیارهای هم‌رنک Premier و FACEIT سطح ۱ تا ۱۰ تعدیل‌شده بر اساس نقش و پیشنهاد پیک/بن مپ',
+          'ردیاب کش‌شده VAC / Game Ban و ماتریس هم‌تیمی‌های مکرر کاملاً جدا از ویترین ۵v۵',
+          'ذخیره‌سازی خصوصی CS2 Data در Google Drive (drive.file) و کلید BYOK رمزنگاری‌شده',
         ]
       : [
-          'CS2 .dem and .dem.bz2 replay parsing',
-          'Interactive 2D radar heatmap across 9 maps and 111 callouts',
-          'Role-adjusted Premier & FACEIT Level 1-10 benchmarks',
-          'Personal map pick/ban recommendations',
-          'Private Google Drive CS2 Data storage (drive.file scope)',
-          'Optional BYOK Gemini API key integration',
+          'CS2 .dem and .dem.bz2 replay parsing with Steam & FACEIT Auto-Sync',
+          'Aim Mechanics (Aim Rating, Counter-Strafing %, Time to Damage, Crosshair Placement) & interactive Hitbox SVG',
+          '8-category Mistake Finder, exact enemy/team/self flash durations, and 5/10/20-match trend charts',
+          'Animated 2D round replay (60fps) and radar heatmaps across 9 maps and 111 callouts',
+          'Bilingual grenade lineup bank with setpos/setang commands & isolated Strat Board',
+          'Role-adjusted Premier & FACEIT Level 1-10 benchmarks and personal map pick/ban advice',
+          'Cached VAC / Game Ban tracker & personal Frequent Teammates matrix isolated from 5v5 showcase',
+          'Private Google Drive CS2 Data storage (drive.file scope) & encrypted BYOK Gemini integration',
         ],
   };
 }

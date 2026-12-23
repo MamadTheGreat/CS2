@@ -297,12 +297,12 @@ export async function driveSmartUpload({ fileId = '', metadata = {}, blobOrText,
 
 async function getSavedDriveRootFolderId() {
   try {
-    const authMod = await import('./auth.js');
+    const authMod = await import('../auth.js');
     const vaultId = String(authMod.getUserVault?.()?.personalDriveFolderId || '').trim();
     if (/^[a-zA-Z0-9_-]{4,128}$/.test(vaultId)) return vaultId;
     if (authMod.isAuthenticated?.()) {
-      const apiMod = await import('./api.js');
-      const stateMod = await import('./state.js');
+      const apiMod = await import('../api.js');
+      const stateMod = await import('../state.js');
       const vaultRes = await apiMod.rpc('playerVaultGet').catch(() => null);
       if (vaultRes?.ok && vaultRes.vault) {
         stateMod.setUserVault?.(vaultRes.vault);
@@ -331,7 +331,7 @@ async function persistSavedDriveRootFolderId(folderId) {
   const cleanId = String(folderId || '').trim();
   if (!/^[a-zA-Z0-9_-]{4,128}$/.test(cleanId)) return;
   try {
-    const authMod = await import('./auth.js');
+    const authMod = await import('../auth.js');
     const curVaultId = String(authMod.getUserVault?.()?.personalDriveFolderId || '').trim();
     if (authMod.isAuthenticated?.() && curVaultId !== cleanId) {
       void authMod.saveUserVaultPatch?.({
