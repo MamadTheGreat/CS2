@@ -255,7 +255,7 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
     </div>`;
 }
 
-export function renderSideMetricCard(title, sideData, accentCls, isFa) {
+export function renderSideMetricCard(title, sideData, accentCls, isFa, variant = 'player') {
   if (!sideData) {
     return `
       <article class="match-side-card ${accentCls}">
@@ -268,6 +268,18 @@ export function renderSideMetricCard(title, sideData, accentCls, isFa) {
   const roundsWon = sideData.rounds_won ?? sideData.roundsWon ?? 0;
   const roundsPlayed = sideData.rounds_played ?? sideData.rounds ?? 0;
   const winPct = sideData.win_pct ?? (roundsPlayed > 0 ? (roundsWon / roundsPlayed) * 100 : null);
+  const isTeam = variant === 'team';
+  const hasKD = sideData.kills != null || sideData.deaths != null;
+  const teamKdRatio = hasKD
+    ? (sideData.kd_ratio != null
+      ? Number(sideData.kd_ratio)
+      : Number(sideData.deaths ?? 0) > 0
+        ? Number(sideData.kills ?? 0) / Number(sideData.deaths)
+        : Number(sideData.kills ?? 0))
+    : null;
+  const isCtCard = String(accentCls || '').includes('--ct');
+  const sideObjLabel = isCtCard ? (isFa ? 'ریتیک‌ها' : 'Retakes Won') : (isFa ? 'پست‌پلنت' : 'Post-Plant');
+  const sideObjVal = isCtCard ? sideData.retakes_won : sideData.post_plant_rounds_won;
   return `
     <article class="match-side-card ${accentCls}">
       <div class="match-side-card__head">
@@ -277,15 +289,17 @@ export function renderSideMetricCard(title, sideData, accentCls, isFa) {
       <div class="match-kv-grid">
         <div class="match-kv"><span>${esc(isFa ? 'نرخ برد' : 'Win %')}</span><b>${esc(winPct == null ? '—' : fmtPct(winPct, 1))}</b></div>
         ${
-          sideData.kills != null || sideData.deaths != null
-            ? `<div class="match-kv"><span>K / D</span><b>${esc(fmtDigits(`${sideData.kills ?? 0} / ${sideData.deaths ?? 0}`))}</b></div>
+          isTeam
+            ? `<div class="match-kv"><span>K / D</span><b>${esc(hasKD ? fmtDigits(`${sideData.kills ?? 0} / ${sideData.deaths ?? 0}`) : '—')}</b></div>
+               <div class="match-kv"><span>K/D Ratio</span><b>${esc(teamKdRatio == null ? '—' : fmtNum(teamKdRatio, 2))}</b></div>
+               <div class="match-kv"><span>${esc(isFa ? 'راند آغازین' : 'Opening Won')}</span><b>${esc(sideData.opening_rounds_won == null ? '—' : fmtDigits(sideData.opening_rounds_won))}</b></div>
+               <div class="match-kv"><span>${esc(sideObjLabel)}</span><b>${esc(sideObjVal == null ? '—' : fmtDigits(sideObjVal))}</b></div>
+               <div class="match-kv"><span>${esc(isFa ? 'دمیج یوتیلیتی' : 'Utility Damage')}</span><b>${esc(sideData.utility_damage == null ? '—' : fmtNum(sideData.utility_damage, 0))}</b></div>`
+            : `<div class="match-kv"><span>K / D</span><b>${esc(fmtDigits(`${sideData.kills ?? 0} / ${sideData.deaths ?? 0}`))}</b></div>
                <div class="match-kv"><span>K/D Ratio</span><b>${esc(sideData.kd_ratio == null ? '—' : fmtNum(sideData.kd_ratio, 2))}</b></div>
                <div class="match-kv"><span>ADR</span><b>${esc(sideData.adr == null ? '—' : fmtNum(sideData.adr, 1))}</b></div>
                <div class="match-kv"><span>KAST</span><b>${esc(sideData.kast_pct == null ? '—' : fmtPct(sideData.kast_pct, 1))}</b></div>
                <div class="match-kv"><span>Opening</span><b>${esc(fmtDigits(`${sideData.opening_kills ?? 0} / ${sideData.opening_deaths ?? 0}`))}</b></div>`
-            : `<div class="match-kv"><span>${esc(isFa ? 'ریتیک‌ها' : 'Retakes Won')}</span><b>${esc(fmtDigits(sideData.retakes_won ?? 0))}</b></div>
-               <div class="match-kv"><span>${esc(isFa ? 'پست‌پلنت' : 'Post-Plant')}</span><b>${esc(fmtDigits(sideData.post_plant_rounds_won ?? 0))}</b></div>
-               <div class="match-kv"><span>${esc(isFa ? 'راند آغازین' : 'Opening Won')}</span><b>${esc(fmtDigits(sideData.opening_rounds_won ?? 0))}</b></div>`
         }
       </div>
     </article>`;
@@ -435,8 +449,8 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       ${
         metrics.teamCt || metrics.teamT
           ? `<div class="match-two-col">
-              ${renderSideMetricCard(isFa ? 'نتیجه تیم — CT' : 'Team — CT Side', metrics.teamCt, 'match-side-card--ct', isFa)}
-              ${renderSideMetricCard(isFa ? 'نتیجه تیم — T' : 'Team — T Side', metrics.teamT, 'match-side-card--t', isFa)}
+              ${renderSideMetricCard(isFa ? 'نتیجه تیم — CT' : 'Team — CT Side', metrics.teamCt, 'match-side-card--ct', isFa, 'team')}
+              ${renderSideMetricCard(isFa ? 'نتیجه تیم — T' : 'Team — T Side', metrics.teamT, 'match-side-card--t', isFa, 'team')}
             </div>`
           : ''
       }
@@ -575,7 +589,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
               <td class="col-num">${esc(fmtDigits(w.kills ?? 0))}</td>
               <td class="col-num">${esc(w.headshot_pct == null ? '—' : fmtPct(w.headshot_pct, 1))}</td>
               <td class="col-num">${esc(fmtDigits(w.damage_dealt ?? 0))}</td>
-              <td class="col-num"><span class="dir-ltr">${esc(w.shots == null ? '—' : fmtDigits(isFa ? `${w.shots} / ${w.hits ?? 0}` : `${w.hits ?? 0} / ${w.shots}`))}</span></td>
+              <td class="col-num"><span class="dir-ltr" title="${esc(isFa ? `${w.hits ?? 0} اصابت از ${w.shots ?? 0} شلیک` : `${w.hits ?? 0} hits / ${w.shots ?? 0} shots`)}">${esc(w.shots == null ? '—' : fmtDigits(`${w.hits ?? 0} / ${w.shots}`))}</span></td>
               <td class="col-num">${esc(w.accuracy_proxy_pct == null ? '—' : fmtPct(w.accuracy_proxy_pct, 1))}</td>
             </tr>`
           )

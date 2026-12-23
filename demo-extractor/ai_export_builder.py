@@ -189,7 +189,8 @@ def build_ai_pair(raw: dict[str, Any], *, overview_file: str, deep_file: str) ->
     unassigned = 0
 
     def add_event(rn: int | None, tick: Any, etype: str, actor: Any, targets: list[Any], side: Any,
-                  weapon: Any, position: Any, source: str, data: dict[str, Any]) -> None:
+                  weapon: Any, position: Any, source: str, data: dict[str, Any],
+                  extra: dict[str, Any] | None = None) -> None:
         nonlocal unassigned
         tick_value = _num(tick)
         if rn is None or tick_value is None:
@@ -202,6 +203,10 @@ def build_ai_pair(raw: dict[str, Any], *, overview_file: str, deep_file: str) ->
               "type": etype, "actor_id": actor, "target_ids": [x for x in targets if x],
               "team_id": None, "side": _side(side), "weapon_id": str(weapon) if weapon else None,
               "position": position, "data_source": source, "data": data}
+        if extra:
+            for ek, ev_val in extra.items():
+                if ev_val is not None:
+                    ev[ek] = ev_val
         event_rows_by_round[rn].append(ev)
         event_lookup[rn].append(ev)
 
@@ -239,9 +244,12 @@ def build_ai_pair(raw: dict[str, Any], *, overview_file: str, deep_file: str) ->
     for row in kills:
         attacker = row.get("attacker_steamid", row.get("attacker_steam_id"))
         victim = row.get("victim_steamid", row.get("victim_steam_id"))
+        att_pos = row.get("attacker_position") if isinstance(row.get("attacker_position"), dict) else row.get("position")
+        vic_pos = row.get("victim_position") if isinstance(row.get("victim_position"), dict) else None
         add_event(round_for(row), row.get("tick"), "kill", f"steam:{attacker}" if attacker else None,
-                  [f"steam:{victim}" if victim else None], row.get("attacker_side"), row.get("weapon"), None,
-                  "kills", {k: row.get(k) for k in ("headshot", "is_trade", "hitgroup", "attacker_side", "victim_side")})
+                  [f"steam:{victim}" if victim else None], row.get("attacker_side"), row.get("weapon"), att_pos,
+                  "kills", {k: row.get(k) for k in ("headshot", "is_trade", "hitgroup", "attacker_side", "victim_side")},
+                  {"target_position": vic_pos} if vic_pos else None)
     for row in damages:
         attacker = row.get("attacker_steamid", row.get("attacker_steam_id"))
         victim = row.get("victim_steamid", row.get("victim_steam_id"))

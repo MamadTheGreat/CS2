@@ -19,6 +19,8 @@ import { getLocale, t, toast } from '../ui.js';
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const ROOT_FOLDER_NAME = 'CS2 Data';
 export const INDEX_FILE_NAME = 'matches-index.json';
+export const GOALS_FILE_NAME = 'goals.json';
+export const TODOS_FILE_NAME = 'todos.json';
 
 export const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 export const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
@@ -53,6 +55,10 @@ export const driveState = {
   indexFileId: '',
   indexExists: false,
   indexData: null,
+  goalsFileId: '',
+  goalsData: null,
+  todosFileId: '',
+  todosData: null,
   loading: false,
   saving: false,
   error: '',
@@ -70,6 +76,8 @@ let silentRefreshPromise = null;
 export const drivePromises = {
   rootFolderPromise: null,
   loadIndexPromise: null,
+  loadGoalsPromise: null,
+  loadTodosPromise: null,
   summaryStatusPromise: null,
   lifecycleBound: false,
 };
@@ -164,7 +172,7 @@ function scheduleSilentRefresh() {
     refreshTimer = null;
     const player = getActivePlayer();
     if (!player || player.mustChangePassword || !authState.user?.email) return;
-    void tryRefreshDriveTokenSilent(authState.user.email, { forceRenew: true }).catch(() => false);
+    void tryRefreshDriveTokenSilent(authState.user.email, { forceRenew: true, allowPopup: false }).catch(() => false);
   }, msUntilRenew);
 }
 
@@ -248,6 +256,8 @@ export function clearDriveSession({ clearPlayer = true, clearUser = true, target
 export function resetDriveCache() {
   drivePromises.rootFolderPromise = null;
   drivePromises.loadIndexPromise = null;
+  drivePromises.loadGoalsPromise = null;
+  drivePromises.loadTodosPromise = null;
   drivePromises.summaryStatusPromise = null;
   driveState.rootFolderId = '';
   driveState.savedRootFolderId = '';
@@ -256,6 +266,10 @@ export function resetDriveCache() {
   driveState.indexFileId = '';
   driveState.indexExists = false;
   driveState.indexData = null;
+  driveState.goalsFileId = '';
+  driveState.goalsData = null;
+  driveState.todosFileId = '';
+  driveState.todosData = null;
   driveState.loading = false;
   driveState.saving = false;
   driveState.error = '';
@@ -441,7 +455,7 @@ export async function verifyDriveTokenAccess(token) {
   }
 }
 
-export async function tryRefreshDriveTokenSilent(emailHint = '', { forceRenew = false } = {}) {
+export async function tryRefreshDriveTokenSilent(emailHint = '', { forceRenew = false, allowPopup = false } = {}) {
   const existing = getDriveAccessToken();
   if (existing && !forceRenew) return true;
   const session = getSession();
@@ -462,14 +476,7 @@ export async function tryRefreshDriveTokenSilent(emailHint = '', { forceRenew = 
   const player = getActivePlayer();
   if (!player || player.mustChangePassword) return false;
 
-  ensureDriveConfigSync();
-  if (!authState.initialized) await initDriveConfig();
-  if (!window.google?.accounts?.oauth2?.initTokenClient) await loadGisScript();
-  if (!authState.initialized || !window.google?.accounts?.oauth2?.initTokenClient) return false;
-
-  const clientId = String(authState.cfg?.personalDriveOAuthClientId || authState.cfg?.oAuthClientId || '').trim();
   const targetPlayerId = String(player.id || '');
-
   if (!authState.user?.email && targetPlayerId) {
     const savedHint = loadUserHint(targetPlayerId);
     if (savedHint) {
@@ -481,6 +488,18 @@ export async function tryRefreshDriveTokenSilent(emailHint = '', { forceRenew = 
     }
   }
 
+  // GIS initTokenClient({ prompt: 'none' }) still opens a browser popup window (`display=popup`).
+  // Never call it automatically outside an explicit user gesture or browsers block it and log GSI_LOGGER errors.
+  if (!allowPopup) {
+    return Boolean(getDriveAccessToken());
+  }
+
+  ensureDriveConfigSync();
+  if (!authState.initialized) await initDriveConfig();
+  if (!window.google?.accounts?.oauth2?.initTokenClient) await loadGisScript();
+  if (!authState.initialized || !window.google?.accounts?.oauth2?.initTokenClient) return false;
+
+  const clientId = String(authState.cfg?.personalDriveOAuthClientId || authState.cfg?.oAuthClientId || '').trim();
   const hint = String(emailHint || authState.user?.email || '').trim();
   if (!clientId || !hint) return false;
   if (silentRefreshPromise) return silentRefreshPromise;
@@ -720,8 +739,8 @@ export async function resolveDriveToken({ interactive = false } = {}) {
   if (tok) return tok;
 
   const st = getDriveAuthState();
-  if (st.hasSignedInUser) {
-    await tryRefreshDriveTokenSilent(st.email || '').catch(() => false);
+  if (st.hasSignedInUser && !interactive) {
+    await tryRefreshDriveTokenSilent(st.email || '', { allowPopup: false }).catch(() => false);
     tok = getDriveAccessToken();
     if (tok) return tok;
   }

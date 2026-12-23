@@ -1247,10 +1247,115 @@ pre {
   color: var(--ink-secondary);
 }
 
-.cs2-radar-fs__coach-btn {
+.cs2-radar-fs__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-start: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.cs2-radar-fs__stack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  color: var(--ink-secondary);
+}
+
+.cs2-radar-fs__stack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
+
+.cs2-radar-fs__stack-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-inline-start-width: 3px;
+  background: rgba(15, 23, 42, 0.65);
+  font-size: var(--fs-2xs);
+}
+
+.cs2-radar-fs__stack-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cs2-radar-fs__stack-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: var(--r-sm);
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid currentColor;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: var(--fw-bold);
+  line-height: 1.2;
+}
+
+.cs2-radar-fs__stack-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--ink-secondary);
+}
+
+.cs2-radar-fs__stack-more {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.cs2-radar-fs__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block-start: auto;
+}
+
+.cs2-radar-fs__coach-btn,
+.cs2-radar-fs__pos-btn {
   width: 100%;
   justify-content: center;
-  margin-block-start: auto;
+}
+
+.cs2-radar-fs__pos-btn {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+}
+
+.cs2-radar-fs__pos-btn:hover {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(125, 211, 252, 0.72);
+}
+
+.cs2-rm-vector-line {
+  pointer-events: none;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.75));
+}
+
+.cs2-rm-vector-label {
+  pointer-events: none;
+  user-select: none;
 }
 
 .cs2-radar-fs__inspector {

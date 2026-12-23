@@ -4,14 +4,25 @@
  */
 import { rpc } from '../core/api.js';
 import { isPublicUserSession, isVerifiedFirebaseSession } from '../core/auth.js';
-import { setActiveGoal, setActiveGoals, setGoalsLoading, subscribe, getState } from '../core/state.js';
+import { getDriveAccessToken, loadDriveGoals, saveDriveGoals } from '../core/drive.js';
+import {
+  appendGoalHistory,
+  setActiveGoal,
+  setActiveGoals,
+  setGoalHistory,
+  setGoalsLoading,
+  subscribe,
+  getState,
+} from '../core/state.js';
 import {
   esc,
   fmtDigits,
   getLocale,
+  lockBodyScroll,
   showConfirmModal,
   t,
   toast,
+  unlockBodyScroll,
 } from '../core/ui.js';
 
 export const GOAL_METRICS = [
@@ -86,25 +97,248 @@ function getEvalBadge(status) {
   return null;
 }
 
+const GOAL_COLLAPSE_KEY = 'cs2_dash_goal_collapsed';
+
+export function isGoalCardCollapsed() {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(GOAL_COLLAPSE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setGoalCardCollapsed(collapsed) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(GOAL_COLLAPSE_KEY, collapsed ? '1' : '0');
+    }
+  } catch {}
+}
+
+export function computeGoalSpectrum(item) {
+  const meta = getGoalMetricMeta(item?.metricKey);
+  const isCustom = meta.key === 'custom';
+  const rawCurrent =
+    item?.evaluation?.actualValue !== null && item?.evaluation?.actualValue !== undefined && item?.evaluation?.actualValue !== ''
+      ? Number(item.evaluation.actualValue)
+      : item?.baselineValue !== null && item?.baselineValue !== undefined && item?.baselineValue !== ''
+        ? Number(item.baselineValue)
+        : NaN;
+  const rawTarget =
+    item?.targetValue !== null && item?.targetValue !== undefined && item?.targetValue !== ''
+      ? Number(item.targetValue)
+      : NaN;
+  const hasCurrent = !isCustom && Number.isFinite(rawCurrent);
+  const hasTarget = !isCustom && Number.isFinite(rawTarget);
+
+  if (isCustom || (!hasCurrent && !hasTarget)) {
+    return {
+      isCustom: true,
+      meta,
+      hasCurrent: false,
+      hasTarget: false,
+      currentValue: null,
+      targetValue: null,
+      currentPct: null,
+      targetPct: null,
+    };
+  }
+
+  const lowerBetter = meta.direction === 'lower';
+  const isPct = meta.unit === '%';
+  const vals = [hasCurrent ? rawCurrent : rawTarget, hasTarget ? rawTarget : rawCurrent];
+  let lo = Math.min(...vals);
+  let hi = Math.max(...vals);
+  const rawSpan = Math.max(0, hi - lo);
+  const minSpan = isPct
+    ? 18
+    : meta.key === 'kd'
+      ? 0.45
+      : meta.key === 'unused_utility_per_death'
+        ? 0.8
+        : meta.key === 'utility_damage_per_round'
+          ? 3
+          : meta.key === 'ef_per_game'
+            ? 4
+            : 22;
+  const pad = Math.max(rawSpan * 0.4, minSpan * 0.45);
+  lo = Math.max(0, lo - pad);
+  hi = isPct ? Math.min(100, hi + pad) : hi + pad;
+  if (hi - lo < 1e-4) {
+    hi = isPct ? Math.min(100, lo + minSpan) : lo + minSpan;
+    if (isPct && hi - lo < 1e-4) lo = Math.max(0, hi - minSpan);
+  }
+
+  const toPct = (v) => {
+    const ratio = lowerBetter ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo);
+    return Math.max(5, Math.min(95, Math.round(ratio * 1000) / 10));
+  };
+
+  return {
+    isCustom: false,
+    meta,
+    lowerBetter,
+    hasCurrent,
+    hasTarget,
+    currentValue: hasCurrent ? rawCurrent : null,
+    targetValue: hasTarget ? rawTarget : null,
+    currentPct: hasCurrent ? toPct(rawCurrent) : null,
+    targetPct: hasTarget ? toPct(rawTarget) : null,
+  };
+}
+
+function renderTargetReticleSvg() {
+  return `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+    <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/>
+    <circle cx="12" cy="12" r="3" fill="currentColor"/>
+    <path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </svg>`;
+}
+
+function renderGoalSpectrumHtml(item, { compact = false } = {}) {
+  const spec = computeGoalSpectrum(item);
+  const isFa = getLocale() === 'fa';
+  const currentLbl = spec.hasCurrent ? formatGoalMetricValue(spec.currentValue, spec.meta.unit) : '';
+  const targetLbl = spec.hasTarget ? formatGoalMetricValue(spec.targetValue, spec.meta.unit) : '';
+  const curWord = isFa ? 'فعلی' : 'Current';
+  const tgtWord = isFa ? 'هدف' : 'Target';
+
+  const ariaParts = [spec.meta.label];
+  if (spec.hasCurrent) ariaParts.push(`${curWord}: ${currentLbl}`);
+  if (spec.hasTarget) ariaParts.push(`${tgtWord}: ${targetLbl}`);
+  const titleAttr = ariaParts.join(' · ');
+
+  if (spec.isCustom) {
+    if (compact) {
+      return `
+        <div class="goal-spectrum goal-spectrum--compact goal-spectrum--custom" title="${esc(item?.text || spec.meta.label)}" aria-label="${esc(item?.text || spec.meta.label)}">
+          <div class="goal-spectrum__track goal-spectrum__track--custom" dir="ltr"></div>
+        </div>`;
+    }
+    return `
+      <div class="goal-spectrum goal-spectrum--custom" aria-label="${esc(spec.meta.label)}">
+        <div class="goal-spectrum__head">
+          <span class="goal-spectrum__metric">${esc(spec.meta.label)}</span>
+          <span class="text-2xs text-muted">${esc(isFa ? 'هدف کیفی' : 'Qualitative')}</span>
+        </div>
+        <div class="goal-spectrum__track goal-spectrum__track--custom" dir="ltr"></div>
+      </div>`;
+  }
+
+  const currentMarkerHtml = spec.hasCurrent
+    ? `<span class="goal-spectrum__marker goal-spectrum__marker--current" style="left:${spec.currentPct}%" title="${esc(`${curWord}: ${currentLbl}`)}" aria-label="${esc(`${curWord}: ${currentLbl}`)}"></span>`
+    : '';
+  const targetMarkerHtml = spec.hasTarget
+    ? `<span class="goal-spectrum__marker goal-spectrum__marker--target" style="left:${spec.targetPct}%" title="${esc(`${tgtWord}: ${targetLbl}`)}" aria-label="${esc(`${tgtWord}: ${targetLbl}`)}">${renderTargetReticleSvg()}</span>`
+    : '';
+
+  if (compact) {
+    return `
+      <div class="goal-spectrum goal-spectrum--compact" title="${esc(titleAttr)}" aria-label="${esc(titleAttr)}">
+        <div class="goal-spectrum__track" dir="ltr">
+          ${currentMarkerHtml}
+          ${targetMarkerHtml}
+        </div>
+      </div>`;
+  }
+
+  return `
+    <div class="goal-spectrum" aria-label="${esc(titleAttr)}">
+      <div class="goal-spectrum__head">
+        <span class="goal-spectrum__metric">${esc(spec.meta.label)}</span>
+        <span class="goal-spectrum__legend">
+          ${spec.hasCurrent ? `<span class="goal-spectrum__legend-item"><span class="goal-spectrum__dot" aria-hidden="true"></span>${esc(curWord)}: <strong class="num dir-ltr">${esc(currentLbl)}</strong></span>` : ''}
+          ${spec.hasTarget ? `<span class="goal-spectrum__legend-item goal-spectrum__legend-item--target"><span class="goal-spectrum__reticle-dot" aria-hidden="true"></span>${esc(tgtWord)}: <strong class="num dir-ltr">${esc(targetLbl)}</strong></span>` : ''}
+        </span>
+      </div>
+      <div class="goal-spectrum__track" dir="ltr" title="${esc(titleAttr)}">
+        ${currentMarkerHtml}
+        ${targetMarkerHtml}
+      </div>
+      <div class="goal-spectrum__axis" dir="ltr" aria-hidden="true">
+        <span>${esc(isFa ? 'ضعیف' : 'Worst')}</span>
+        <span>${esc(isFa ? 'متوسط' : 'Mid')}</span>
+        <span>${esc(isFa ? 'عالی' : 'Best')}</span>
+      </div>
+    </div>`;
+}
+
+function renderCollapseToggleBtn(collapsed, controlsId) {
+  const isFa = getLocale() === 'fa';
+  const label = collapsed
+    ? (isFa ? 'باز کردن هدف‌ها' : 'Expand goals')
+    : (isFa ? 'جمع کردن هدف‌ها' : 'Collapse goals');
+  return `
+    <button
+      type="button"
+      class="btn btn--ghost btn--sm card-collapse-btn${collapsed ? ' is-collapsed' : ''}"
+      data-goal-action="toggle-collapse"
+      aria-expanded="${collapsed ? 'false' : 'true'}"
+      aria-controls="${esc(controlsId)}"
+      aria-label="${esc(label)}"
+      title="${esc(label)}"
+    >
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="6 9 12 15 18 9"></polyline>
+      </svg>
+    </button>`;
+}
+
+function renderHistoryTabHtml(history = [], isFa = getLocale() === 'fa') {
+  const count = Array.isArray(history) ? history.length : 0;
+  const label = isFa ? 'تاریخچه اهداف' : 'Goals History';
+  return `
+    <button type="button" class="goal-card__history-tab" data-goal-action="history" aria-label="${esc(label)}">
+      <span class="goal-card__history-tab-label">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+          <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+          <path d="M4 22h16"></path>
+          <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+          <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+          <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+        </svg>
+        <span>${esc(label)}</span>
+      </span>
+      <span class="cluster">
+        ${count > 0 ? `<span class="status-label status-label--ok num">${esc(fmtDigits(count))}</span>` : ''}
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="${isFa ? '15 18 9 12 15 6' : '9 18 15 12 9 6'}"></polyline>
+        </svg>
+      </span>
+    </button>`;
+}
+
 export function renderGoalCardHtml(
   goal,
   {
     goals = null,
+    history = null,
     publicOnly = false,
     loading = false,
     showAskAi = true,
+    collapsed = false,
   } = {}
 ) {
+  const isFa = getLocale() === 'fa';
   const cardTitle = t('goal.cardTitle', {}, 'Active Next-Match Goal');
   const cardAria = t('goal.cardAria', {}, cardTitle);
+  const bodyId = 'goal-card-body';
+  const histList = Array.isArray(history)
+    ? history
+    : (Array.isArray(getState().goals?.history) ? getState().goals.history : []);
+  const historyTabHtml = renderHistoryTabHtml(histList, isFa);
 
   if (loading) {
     return `
-      <section class="card goal-card" aria-label="${esc(cardAria)}" aria-busy="true">
-        <div class="skeleton" style="height:20px;width:45%;margin-block-end:12px"></div>
-        <div class="skeleton" style="height:16px;width:85%;margin-block-end:8px"></div>
-        <div class="skeleton" style="height:14px;width:55%"></div>
-      </section>`;
+      <div class="goal-card-wrap">
+        <section class="card goal-card" aria-label="${esc(cardAria)}" aria-busy="true">
+          <div class="skeleton" style="height:20px;width:45%;margin-block-end:12px"></div>
+          <div class="skeleton" style="height:16px;width:85%;margin-block-end:8px"></div>
+          <div class="skeleton" style="height:14px;width:55%"></div>
+        </section>
+        ${historyTabHtml}
+      </div>`;
   }
 
   const list = Array.isArray(goals)
@@ -113,114 +347,95 @@ export function renderGoalCardHtml(
 
   if (!list.length) {
     return `
-      <section class="card goal-card goal-card--empty" aria-label="${esc(cardAria)}">
-        <div class="card__header">
-          <div>
-            <h3 class="card__title">${esc(cardTitle)}</h3>
-            <p class="card__desc">${esc(t('goal.emptyDesc', {}, 'No next-match goal set yet. Add a clear target or let AI suggest 5 prioritized goals.'))}</p>
-          </div>
-        </div>
-        <div class="cluster">
-          <button type="button" class="btn btn--primary btn--sm" data-goal-action="new">${esc(t('goal.addBtn', {}, '+ Set Goal'))}</button>
-          ${showAskAi ? `<button type="button" class="btn btn--accent-outline btn--sm" data-goal-action="ask-ai">${esc(t('goal.askAiBtn', {}, 'Set Goal with AI'))}</button>` : ''}
-        </div>
-      </section>`;
-  }
-
-  const renderMetricBadge = (item) => {
-    const meta = getGoalMetricMeta(item.metricKey);
-    const hasNums =
-      item.metricKey !== 'custom' &&
-      (item.targetValue !== null && item.targetValue !== undefined && item.targetValue !== '');
-    if (!hasNums) {
-      return `<span class="goal-card__metric">${esc(meta.label)}</span>`;
-    }
-    const baseText = formatGoalMetricValue(item.baselineValue, meta.unit);
-    const targetText = formatGoalMetricValue(item.targetValue, meta.unit);
-    return `<span class="goal-card__metric">${esc(meta.label)} · <span class="num dir-ltr">${esc(baseText)}</span> → <strong class="num dir-ltr text-accent">${esc(targetText)}</strong></span>`;
-  };
-
-  if (list.length === 1) {
-    const active = list[0];
-    const sourceLabel = getSourceLabel(active.source, publicOnly);
-    const dateLabel = formatGoalDateLabel(active.updatedAt || active.createdAt);
-    const evalInfo = getEvalBadge(active.evaluation?.status || active.status);
-    const evalNote = String(active.evaluation?.summary || active.evaluationNote || '').trim();
-
-    return `
-      <section class="card goal-card" aria-label="${esc(cardAria)}">
-        <div class="card__header">
-          <div>
-            <div class="cluster">
+      <div class="goal-card-wrap">
+        <section class="card goal-card goal-card--empty" aria-label="${esc(cardAria)}">
+          <div class="card__header">
+            <div>
               <h3 class="card__title">${esc(cardTitle)}</h3>
-              ${evalInfo ? `<span class="status-label ${evalInfo.cls}">${esc(evalInfo.label)}</span>` : ''}
-            </div>
-            <div class="meta-row">
-              <span>${esc(sourceLabel)}</span>
-              <span class="meta-sep" aria-hidden="true">·</span>
-              <span>${esc(dateLabel)}</span>
+              <p class="card__desc">${esc(t('goal.emptyDesc', {}, 'No next-match goal set yet. Add a clear target or let AI suggest 5 prioritized goals.'))}</p>
             </div>
           </div>
           <div class="cluster">
+            <button type="button" class="btn btn--primary btn--sm" data-goal-action="new">${esc(t('goal.addBtn', {}, '+ Set Goal'))}</button>
             ${showAskAi ? `<button type="button" class="btn btn--accent-outline btn--sm" data-goal-action="ask-ai">${esc(t('goal.askAiBtn', {}, 'Set Goal with AI'))}</button>` : ''}
-            <button type="button" class="btn btn--outline btn--sm" data-goal-action="edit" data-goal-id="${esc(active.id || '')}">${esc(t('goal.editBtn', {}, 'Edit'))}</button>
-            <button type="button" class="btn btn--ghost btn--sm text-danger" data-goal-action="delete" data-goal-id="${esc(active.id || '')}">${esc(t('goal.deleteBtn', {}, 'Delete'))}</button>
           </div>
-        </div>
-        <p class="goal-card__text">${esc(active.text)}</p>
-        <div class="goal-card__meta">
-          ${renderMetricBadge(active)}
-        </div>
-        ${evalNote ? `<p class="text-xs text-muted goal-card__eval-note">${esc(evalNote)}</p>` : ''}
-      </section>`;
+        </section>
+        ${historyTabHtml}
+      </div>`;
   }
 
+  if (collapsed) {
+    const compactBarsHtml = list.map((item) => renderGoalSpectrumHtml(item, { compact: true })).join('');
+    return `
+      <div class="goal-card-wrap">
+        <section class="card goal-card goal-card--collapsed" aria-label="${esc(cardAria)}">
+          <div class="goal-card__head-row">
+            <div class="cluster">
+              <h3 class="card__title">${esc(cardTitle)}</h3>
+              <span class="status-label status-label--ct">${esc(fmtDigits(list.length))}</span>
+            </div>
+            ${renderCollapseToggleBtn(true, bodyId)}
+          </div>
+          <div class="goal-spectrum-stack" id="${esc(bodyId)}">
+            ${compactBarsHtml}
+          </div>
+        </section>
+        ${historyTabHtml}
+      </div>`;
+  }
+
+  const achieveTitle = isFa ? 'ثبت به‌عنوان هدف رسیده (انتقال به تاریخچه)' : 'Mark as achieved (move to history)';
   const itemsHtml = list
     .map((item, idx) => {
       const evalInfo = getEvalBadge(item.evaluation?.status || item.status);
       const evalNote = String(item.evaluation?.summary || item.evaluationNote || '').trim();
       return `
         <li class="goal-list__item" data-goal-item-id="${esc(item.id || '')}">
-          <div class="goal-list__main">
-            <span class="goal-list__idx num">${esc(fmtDigits(idx + 1))}</span>
-            <div class="goal-list__content">
-              <p class="goal-list__text">${esc(item.text)}</p>
-              <div class="goal-card__meta">
-                ${renderMetricBadge(item)}
-                ${evalInfo ? `<span class="status-label ${evalInfo.cls}">${esc(evalInfo.label)}</span>` : ''}
+          <div class="goal-list__top">
+            <div class="goal-list__main">
+              ${list.length > 1 ? `<span class="goal-list__idx num">${esc(fmtDigits(idx + 1))}</span>` : ''}
+              <div class="goal-list__content">
+                <p class="goal-list__text">${esc(item.text)}</p>
+                ${evalInfo ? `<div class="goal-card__meta"><span class="status-label ${evalInfo.cls}">${esc(evalInfo.label)}</span></div>` : ''}
               </div>
-              ${evalNote ? `<p class="text-xs text-muted goal-card__eval-note">${esc(evalNote)}</p>` : ''}
+            </div>
+            <div class="goal-list__actions">
+              <button type="button" class="btn btn--ghost btn--sm text-success" data-goal-action="achieve" data-goal-id="${esc(item.id || '')}" title="${esc(achieveTitle)}" aria-label="${esc(achieveTitle)}">✓</button>
+              <button type="button" class="btn btn--outline btn--sm" data-goal-action="edit" data-goal-id="${esc(item.id || '')}">${esc(t('goal.editBtn', {}, 'Edit'))}</button>
+              <button type="button" class="btn btn--ghost btn--sm text-danger" data-goal-action="delete" data-goal-id="${esc(item.id || '')}" aria-label="${esc(t('goal.deleteBtn', {}, 'Delete'))}">✕</button>
             </div>
           </div>
-          <div class="goal-list__actions">
-            <button type="button" class="btn btn--outline btn--sm" data-goal-action="edit" data-goal-id="${esc(item.id || '')}">${esc(t('goal.editBtn', {}, 'Edit'))}</button>
-            <button type="button" class="btn btn--ghost btn--sm text-danger" data-goal-action="delete" data-goal-id="${esc(item.id || '')}" aria-label="${esc(t('goal.deleteBtn', {}, 'Delete'))}">✕</button>
-          </div>
+          ${renderGoalSpectrumHtml(item, { compact: false })}
+          ${evalNote ? `<p class="text-xs text-muted goal-card__eval-note">${esc(evalNote)}</p>` : ''}
         </li>`;
     })
     .join('');
 
   return `
-    <section class="card goal-card goal-card--multi" aria-label="${esc(cardAria)}">
-      <div class="card__header">
-        <div>
+    <div class="goal-card-wrap">
+      <section class="card goal-card goal-card--multi" aria-label="${esc(cardAria)}">
+        <div class="goal-card__head-row">
+          <div>
+            <div class="cluster">
+              <h3 class="card__title">${esc(cardTitle)}</h3>
+              <span class="status-label status-label--ct">${esc(fmtDigits(list.length))}</span>
+            </div>
+            <div class="meta-row">
+              <span>${esc(getSourceLabel(list[0].source, publicOnly))}</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span>${esc(formatGoalDateLabel(list[0].updatedAt || list[0].createdAt))}</span>
+            </div>
+          </div>
           <div class="cluster">
-            <h3 class="card__title">${esc(cardTitle)}</h3>
-            <span class="status-label status-label--ct">${esc(fmtDigits(list.length))}</span>
-          </div>
-          <div class="meta-row">
-            <span>${esc(getSourceLabel(list[0].source, publicOnly))}</span>
-            <span class="meta-sep" aria-hidden="true">·</span>
-            <span>${esc(formatGoalDateLabel(list[0].updatedAt || list[0].createdAt))}</span>
+            <button type="button" class="btn btn--outline btn--sm" data-goal-action="new">${esc(t('goal.addBtn', {}, '+ Set Goal'))}</button>
+            ${showAskAi ? `<button type="button" class="btn btn--accent-outline btn--sm" data-goal-action="ask-ai">${esc(t('goal.askAiBtn', {}, 'Set Goal with AI'))}</button>` : ''}
+            ${renderCollapseToggleBtn(false, bodyId)}
           </div>
         </div>
-        <div class="cluster">
-          <button type="button" class="btn btn--outline btn--sm" data-goal-action="new">${esc(t('goal.addBtn', {}, '+ Set Goal'))}</button>
-          ${showAskAi ? `<button type="button" class="btn btn--accent-outline btn--sm" data-goal-action="ask-ai">${esc(t('goal.askAiBtn', {}, 'Set Goal with AI'))}</button>` : ''}
-        </div>
-      </div>
-      <ul class="goal-list">${itemsHtml}</ul>
-    </section>`;
+        <ul class="goal-list" id="${esc(bodyId)}">${itemsHtml}</ul>
+      </section>
+      ${historyTabHtml}
+    </div>`;
 }
 
 export function openGoalModal({
@@ -462,6 +677,9 @@ export function openGoalModal({
         } else {
           setActiveGoal(saved);
         }
+        if (getDriveAccessToken()) {
+          void saveDriveGoals(getState().goals?.items || []).catch(() => {});
+        }
         if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.saveUserGoal === 'function') {
           void window.CS2Firebase.saveUserGoal(saved).catch(() => {});
         }
@@ -503,6 +721,9 @@ export async function confirmAndDeleteGoal({ goalId = '', onDeleted = null } = {
     } else {
       setActiveGoals([]);
     }
+    if (getDriveAccessToken()) {
+      void saveDriveGoals(getState().goals?.items || []).catch(() => {});
+    }
     if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.deleteUserGoal === 'function') {
       void window.CS2Firebase.deleteUserGoal(goalId || '').catch(() => {});
     }
@@ -517,6 +738,172 @@ export async function confirmAndDeleteGoal({ goalId = '', onDeleted = null } = {
   }
 }
 
+export async function archiveAchievedGoal(goal) {
+  if (!goal || !goal.text) return false;
+  const isFa = getLocale() === 'fa';
+  const goalId = String(goal.id || '').trim();
+  const entry = {
+    id: goalId || `gh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    text: String(goal.text || '').trim(),
+    metricKey: String(goal.metricKey || 'custom'),
+    source: String(goal.source || 'personal'),
+    baselineValue: goal.baselineValue ?? null,
+    targetValue: goal.targetValue ?? null,
+    actualValue: goal.evaluation?.actualValue ?? goal.targetValue ?? null,
+    evaluation: goal.evaluation ? { ...goal.evaluation } : { status: 'achieved' },
+    achievedAt: new Date().toISOString(),
+  };
+
+  try {
+    setGoalsLoading(true);
+    appendGoalHistory(entry);
+    const currentActive = Array.isArray(getState().goals?.items) ? getState().goals.items : [];
+    const remaining = goalId
+      ? currentActive.filter((g) => String(g.id) !== goalId)
+      : currentActive.filter((g) => g.text !== goal.text);
+    const nextHistory = Array.isArray(getState().goals?.history) ? getState().goals.history : [entry];
+    setActiveGoals(remaining, nextHistory);
+
+    if (goalId) {
+      await rpc('playerDeleteGoal', { goalId }).catch(() => {});
+    }
+    if (getDriveAccessToken()) {
+      void saveDriveGoals(remaining, nextHistory).catch(() => {});
+    }
+    if (goalId && isVerifiedFirebaseSession() && typeof window.CS2Firebase?.deleteUserGoal === 'function') {
+      void window.CS2Firebase.deleteUserGoal(goalId).catch(() => {});
+    }
+    toast(
+      isFa
+        ? 'تبریک! این هدف به تاریخچه اهداف منتقل شد.'
+        : 'Goal achieved and moved to Goals History!',
+      'ok'
+    );
+    return true;
+  } catch (err) {
+    toast(err?.message || (isFa ? 'خطا در ثبت هدف.' : 'Could not archive goal.'), 'danger');
+    return false;
+  } finally {
+    setGoalsLoading(false);
+  }
+}
+
+export function openGoalHistoryModal({ publicOnly = isPublicUserSession() } = {}) {
+  if (typeof document === 'undefined') return;
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+
+  const isFa = getLocale() === 'fa';
+  const prevFocused = document.activeElement;
+  const title = isFa ? 'تاریخچه اهداف' : 'Goals History';
+  const desc = isFa
+    ? 'اهدافی که به آن‌ها رسیده‌اید در اینجا ذخیره و نگهداری می‌شوند.'
+    : 'Goals you have achieved are archived here.';
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop is-open';
+
+  const renderContent = () => {
+    const history = Array.isArray(getState().goals?.history) ? getState().goals.history : [];
+    const listHtml = history.length
+      ? `<ul class="goal-history-list">
+          ${history
+            .map((item) => {
+              const meta = getGoalMetricMeta(item.metricKey);
+              const targetLbl =
+                item.targetValue !== null && item.targetValue !== undefined && item.targetValue !== ''
+                  ? formatGoalMetricValue(item.targetValue, meta.unit)
+                  : '';
+              const actualLbl =
+                item.actualValue !== null && item.actualValue !== undefined && item.actualValue !== ''
+                  ? formatGoalMetricValue(item.actualValue, meta.unit)
+                  : '';
+              const note = String(item.evaluation?.summary || '').trim();
+              return `
+                <li class="goal-history-item" data-history-id="${esc(item.id || '')}">
+                  <div class="goal-history-item__top">
+                    <p class="goal-history-item__text">${esc(item.text)}</p>
+                    <button type="button" class="btn btn--ghost btn--sm text-muted" data-history-remove="${esc(item.id || '')}" aria-label="${esc(isFa ? 'حذف از تاریخچه' : 'Remove from history')}">✕</button>
+                  </div>
+                  <div class="goal-history-item__meta">
+                    <span class="status-label status-label--ok">${esc(isFa ? 'انجام‌شده' : 'Achieved')}</span>
+                    ${meta.key !== 'custom' ? `<span>${esc(meta.label)}</span>` : ''}
+                    ${targetLbl ? `<span>${esc(isFa ? 'هدف:' : 'Target:')} <strong class="num dir-ltr">${esc(targetLbl)}</strong></span>` : ''}
+                    ${actualLbl && actualLbl !== targetLbl ? `<span>${esc(isFa ? 'نتیجه:' : 'Result:')} <strong class="num dir-ltr">${esc(actualLbl)}</strong></span>` : ''}
+                    <span class="meta-sep" aria-hidden="true">·</span>
+                    <span>${esc(getSourceLabel(item.source, publicOnly))}</span>
+                    <span class="meta-sep" aria-hidden="true">·</span>
+                    <span>${esc(formatGoalDateLabel(item.achievedAt || item.updatedAt))}</span>
+                  </div>
+                  ${note ? `<p class="text-xs text-muted">${esc(note)}</p>` : ''}
+                </li>`;
+            })
+            .join('')}
+        </ul>`
+      : `<p class="todo-card__empty text-sm text-muted">${esc(
+          isFa
+            ? 'هنوز هدفی به تاریخچه منتقل نشده است. با رسیدن به هر هدف یا کلیک روی دکمهٔ ✓ کنار آن، هدف در اینجا ثبت می‌شود.'
+            : 'No achieved goals yet. When you reach a goal or click the ✓ button beside it, it will appear here.'
+        )}</p>`;
+
+    backdrop.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="goal-history-heading">
+        <div class="modal__head">
+          <h2 class="modal__title" id="goal-history-heading">${esc(title)}</h2>
+          <button type="button" class="modal__close" data-history-close aria-label="${esc(isFa ? 'بستن' : 'Close')}">✕</button>
+        </div>
+        <div class="modal__body">
+          <p class="text-sm text-secondary">${esc(desc)}</p>
+          ${listHtml}
+        </div>
+        <div class="modal__foot">
+          <button type="button" class="btn btn--primary" data-history-close>${esc(isFa ? 'بستن' : 'Close')}</button>
+        </div>
+      </div>`;
+  };
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    unlockBodyScroll();
+    if (prevFocused && typeof prevFocused.focus === 'function') {
+      try {
+        prevFocused.focus();
+      } catch {}
+    }
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop || ev.target?.closest?.('[data-history-close]')) {
+      close();
+      return;
+    }
+    const rmBtn = ev.target?.closest?.('[data-history-remove]');
+    if (rmBtn) {
+      const id = rmBtn.getAttribute('data-history-remove') || '';
+      const current = Array.isArray(getState().goals?.history) ? getState().goals.history : [];
+      const next = current.filter((h) => String(h.id) !== String(id));
+      setGoalHistory(next);
+      if (getDriveAccessToken()) {
+        void saveDriveGoals(getState().goals?.items || [], next).catch(() => {});
+      }
+      renderContent();
+    }
+  });
+
+  renderContent();
+  lockBodyScroll();
+  document.addEventListener('keydown', onKeyDown);
+  root.appendChild(backdrop);
+}
+
 export function bindGoalCardActions(
   rootEl,
   {
@@ -527,6 +914,7 @@ export function bindGoalCardActions(
     onAskAi = null,
     onSaved = null,
     onDeleted = null,
+    onToggleCollapse = null,
     baselineResolver = null,
   } = {}
 ) {
@@ -534,9 +922,33 @@ export function bindGoalCardActions(
 
   const onClick = (ev) => {
     const btn = ev.target?.closest?.('[data-goal-action]');
-    if (!btn) return;
+    if (!btn) {
+      const card = ev.target?.closest?.('.goal-card');
+      if (card && !card.classList.contains('goal-card--empty') && typeof onToggleCollapse === 'function') {
+        const interactive = ev.target?.closest?.('button, a, input, textarea, select, label, form, .goal-list__actions');
+        const selText = typeof window !== 'undefined' ? String(window.getSelection?.()?.toString() || '').trim() : '';
+        if (!interactive && !selText) {
+          onToggleCollapse();
+        }
+      }
+      return;
+    }
     const action = btn.getAttribute('data-goal-action');
     const goalId = btn.getAttribute('data-goal-id') || '';
+    if (action === 'toggle-collapse') {
+      if (typeof onToggleCollapse === 'function') onToggleCollapse();
+      return;
+    }
+    if (action === 'history') {
+      openGoalHistoryModal({ publicOnly });
+      return;
+    }
+    if (action === 'achieve') {
+      const list = Array.isArray(getGoals()) ? getGoals() : [];
+      const targetGoal = list.find((g) => goalId && String(g.id) === goalId) || getGoal();
+      if (targetGoal) void archiveAchievedGoal(targetGoal);
+      return;
+    }
     if (action === 'new' || action === 'edit') {
       const list = Array.isArray(getGoals()) ? getGoals() : [];
       const targetGoal = action === 'edit'
@@ -581,15 +993,19 @@ export function mountGoalCard(container, options = {}) {
   let currentGoals = Array.isArray(options.goals)
     ? options.goals
     : (currentGoal ? [currentGoal] : []);
+  let currentHistory = Array.isArray(getState().goals?.history) ? getState().goals.history : [];
   let isLoading = Boolean(options.loading);
+  let collapsed = options.collapsed !== undefined ? Boolean(options.collapsed) : isGoalCardCollapsed();
   const publicOnly = options.publicOnly !== undefined ? Boolean(options.publicOnly) : isPublicUserSession();
 
   const render = () => {
     container.innerHTML = renderGoalCardHtml(currentGoal, {
       goals: currentGoals,
+      history: currentHistory,
       publicOnly,
       loading: isLoading,
       showAskAi: options.showAskAi !== false,
+      collapsed,
     });
   };
 
@@ -598,6 +1014,11 @@ export function mountGoalCard(container, options = {}) {
     publicOnly,
     getGoal: () => currentGoal,
     getGoals: () => currentGoals,
+    onToggleCollapse: () => {
+      collapsed = !collapsed;
+      setGoalCardCollapsed(collapsed);
+      render();
+    },
   });
 
   const unsub = subscribe(
@@ -606,6 +1027,7 @@ export function mountGoalCard(container, options = {}) {
       currentGoals = Array.isArray(snap.goals?.items)
         ? snap.goals.items
         : (currentGoal ? [currentGoal] : []);
+      currentHistory = Array.isArray(snap.goals?.history) ? snap.goals.history : [];
       isLoading = Boolean(snap.goals?.loading);
       render();
     },
@@ -613,6 +1035,9 @@ export function mountGoalCard(container, options = {}) {
   );
 
   render();
+  if (getDriveAccessToken()) {
+    void loadDriveGoals().catch(() => {});
+  }
 
   return {
     update: (nextGoal, nextLoading = false, nextGoals = null) => {

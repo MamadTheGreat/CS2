@@ -34,6 +34,7 @@ import {
   toast,
 } from '../core/ui.js';
 import { mountGoalCard } from '../components/goal-card.js';
+import { mountTodoCard } from '../components/todo-card.js';
 import { maybeShowOnboarding } from '../components/onboarding-modal.js';
 import { maybeStartWorkspaceTour } from '../components/workspace-tour.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
@@ -595,7 +596,10 @@ export function renderDashboardHtml({
             <a class="btn btn--outline btn--lg" href="/upload" data-nav-link>${esc(isFa ? 'آپلود اولین فایل .dem' : 'Upload Your First .dem')}</a>
           </div>
         </section>
-        <div id="dash-goal-mount"></div>
+        <div class="dash-goal-todo-grid">
+          <div id="dash-goal-mount"></div>
+          <div id="dash-todo-mount"></div>
+        </div>
       </div>`;
   }
 
@@ -646,18 +650,22 @@ export function renderDashboardHtml({
       </article>
     </section>`;
 
-  const splitRowHtml = `
-    <div class="dash-split">
+  const goalTodoRowHtml = `
+    <div class="dash-goal-todo-grid">
       <div class="dash-split__goal" id="dash-goal-mount"></div>
-      <div class="dash-split__bench">${renderBenchSummaryCardHtml(bench, { loading: benchLoading, error: benchError })}</div>
+      <div class="dash-split__todo" id="dash-todo-mount"></div>
     </div>`;
+
+  const benchRowHtml = `
+    <div class="dash-bench-row">${renderBenchSummaryCardHtml(bench, { loading: benchLoading, error: benchError })}</div>`;
 
   return `
     <div class="container container--app dash">
       ${heroHtml}
       ${driveBannerHtml}
       ${kpisHtml}
-      ${splitRowHtml}
+      ${goalTodoRowHtml}
+      ${benchRowHtml}
       ${renderRecentMatchesHtml(matches)}
       ${renderBestWorstMapsHtml(mapSummary)}
     </div>`;
@@ -669,6 +677,7 @@ export async function mount(ctx) {
 
   let destroyed = false;
   let goalCtrl = null;
+  let todoCtrl = null;
   let currentBench = null;
   let benchLoading = false;
   let benchError = '';
@@ -758,6 +767,19 @@ export async function mount(ctx) {
     });
   };
 
+  const mountTodo = () => {
+    const host = container.querySelector('#dash-todo-mount');
+    if (!host) {
+      if (todoCtrl) {
+        todoCtrl.destroy();
+        todoCtrl = null;
+      }
+      return;
+    }
+    if (todoCtrl) todoCtrl.destroy();
+    todoCtrl = mountTodoCard(host);
+  };
+
   const paint = () => {
     if (destroyed) return;
     const snap = getState();
@@ -782,9 +804,16 @@ export async function mount(ctx) {
 
     if (auth && !mustChangePassword()) {
       mountGoal(snap);
-    } else if (goalCtrl) {
-      goalCtrl.destroy();
-      goalCtrl = null;
+      mountTodo();
+    } else {
+      if (goalCtrl) {
+        goalCtrl.destroy();
+        goalCtrl = null;
+      }
+      if (todoCtrl) {
+        todoCtrl.destroy();
+        todoCtrl = null;
+      }
     }
   };
 
@@ -815,7 +844,7 @@ export async function mount(ctx) {
         actionBtn.disabled = true;
         try {
           await signInWithGoogle({ remember: true, locale: getLocale() });
-          await syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
+          await syncPersonalDriveHint({ autoRefresh: false }).catch(() => false);
           if (getDriveAccessToken()) {
             await loadMatchesIndex({ forceReload: false, createIfMissing: true }).catch(() => {});
           }
@@ -904,7 +933,7 @@ export async function mount(ctx) {
   if (destroyed) return { unmount: () => {} };
 
   if (isAuthenticated() && !mustChangePassword()) {
-    await syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
+    await syncPersonalDriveHint({ autoRefresh: false }).catch(() => false);
     const matches = getState().matches || [];
     if (!matches.length && getDriveAccessToken()) {
       await loadMatchesIndex({ forceReload: false, createIfMissing: true }).catch(() => {});
@@ -928,6 +957,10 @@ export async function mount(ctx) {
       if (goalCtrl) {
         goalCtrl.destroy();
         goalCtrl = null;
+      }
+      if (todoCtrl) {
+        todoCtrl.destroy();
+        todoCtrl = null;
       }
     },
   };

@@ -81,6 +81,14 @@ export const BLUEPRINT_LIMITS = Object.freeze({
   matchResults: ['W', 'L', 'T'],
   driveFileIdMax: 128,
   driveFileIdPattern: /^[a-zA-Z0-9_-]*$/,
+  // UserPracticeTodo
+  todoIdMin: 4,
+  todoIdMax: 64,
+  todoIdPattern: /^[a-zA-Z0-9_-]+$/,
+  todoTextMin: 2,
+  todoTextMax: 300,
+  todoDescMax: 500,
+  todoSources: ['manual', 'ai_report'],
 });
 
 const state = {
@@ -98,6 +106,7 @@ const state = {
   quota: null,
   byokVault: null,
   activeGoal: null,
+  todos: [],
   matchSummaries: [],
   matchSummaryFingerprints: new Map(),
   lastError: null,
@@ -325,6 +334,7 @@ export function getState() {
     quota: state.quota,
     byokVault: state.byokVault,
     activeGoal: state.activeGoal,
+    todos: state.todos,
     matchSummaries: state.matchSummaries,
     lastError: state.lastError,
   };
@@ -802,6 +812,110 @@ export async function deleteUserGoal(goalId = '') {
   return true;
 }
 
+export function sanitizeTodoId(rawId) {
+  const cleaned = String(rawId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, BLUEPRINT_LIMITS.todoIdMax);
+  if (cleaned.length >= BLUEPRINT_LIMITS.todoIdMin && BLUEPRINT_LIMITS.todoIdPattern.test(cleaned)) {
+    return cleaned;
+  }
+  return `todo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function sanitizeUserTodoInput(rawTodo, ownerUid, todoIdOverride = '') {
+  const uid = String(ownerUid || '').trim();
+  const id = sanitizeTodoId(todoIdOverride || rawTodo?.id || '');
+  const textRaw = String(rawTodo?.text || '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, BLUEPRINT_LIMITS.todoTextMax);
+  if (textRaw.length < BLUEPRINT_LIMITS.todoTextMin) {
+    throw new Error('Todo text must be at least 2 characters');
+  }
+  const descRaw = String(rawTodo?.description || '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, BLUEPRINT_LIMITS.todoDescMax);
+  const srcRaw = String(rawTodo?.source || 'manual').trim().toLowerCase();
+  const source = BLUEPRINT_LIMITS.todoSources.includes(srcRaw) ? srcRaw : 'manual';
+  const payload = { id, ownerUid: uid, text: textRaw, source };
+  if (descRaw) payload.description = descRaw;
+  return payload;
+}
+
+export async function loadUserTodos() {
+  const user = requireVerifiedFirebaseUser();
+  if (!user) return [];
+  const uid = user.uid;
+  const colPath = `users/${uid}/todos`;
+  try {
+    const q = query(
+      collection(state.db, 'users', uid, 'todos'),
+      where('ownerUid', '==', uid),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs
+      .map((d) => ({ ...d.data(), id: d.id }))
+      .sort((a, b) => {
+        const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : Date.parse(a.createdAt || 0) || 0;
+        const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : Date.parse(b.createdAt || 0) || 0;
+        return tb - ta;
+      });
+    state.todos = items;
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, colPath);
+  }
+}
+
+export async function saveUserTodo(rawTodo) {
+  const user = requireVerifiedFirebaseUser();
+  if (!user) throw new Error('Verified authenticated Firebase user is required');
+  const uid = user.uid;
+  await ensureUserProfile(user);
+
+  const sanitized = sanitizeUserTodoInput(rawTodo, uid, rawTodo?.id || '');
+  const ref = doc(state.db, 'users', uid, 'todos', sanitized.id);
+  const docPath = `users/${uid}/todos/${sanitized.id}`;
+  const payload = {
+    ...sanitized,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(ref, payload);
+    const nowIso = new Date().toISOString();
+    const saved = { ...payload, createdAt: nowIso, updatedAt: nowIso };
+    state.todos = [saved, ...state.todos.filter((t) => String(t.id) !== saved.id)];
+    notifyListeners();
+    return saved;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, docPath);
+  }
+}
+
+export async function deleteUserTodo(todoId) {
+  const user = requireVerifiedFirebaseUser();
+  if (!user) throw new Error('Verified authenticated Firebase user is required');
+  const uid = user.uid;
+  const cleanId = sanitizeTodoId(todoId);
+  if (!cleanId) return false;
+  const docPath = `users/${uid}/todos/${cleanId}`;
+  try {
+    await deleteDoc(doc(state.db, 'users', uid, 'todos', cleanId));
+    state.todos = state.todos.filter((t) => String(t.id) !== cleanId);
+    notifyListeners();
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, docPath);
+  }
+}
+
 export async function listPersonalMatchSummaries({ forceReload = false } = {}) {
   const user = requireVerifiedFirebaseUser();
   if (!user) return [];
@@ -1058,6 +1172,7 @@ export async function deleteCurrentUserAccountData() {
   };
 
   await deleteSubcol('goals');
+  await deleteSubcol('todos');
   await deleteSubcol('matches');
   await deleteDoc(doc(state.db, 'users', uid, 'vault', 'gemini')).catch(() => {});
   await deleteDoc(doc(state.db, 'users', uid)).catch(() => {});
@@ -1315,6 +1430,7 @@ export async function init() {
             state.quota = null;
             state.byokVault = null;
             state.activeGoal = null;
+            state.todos = [];
             state.matchSummaries = [];
             state.matchSummaryFingerprints.clear();
             resolveProfileWaiters();
@@ -1489,6 +1605,7 @@ export async function signOut() {
   state.quota = null;
   state.byokVault = null;
   state.activeGoal = null;
+  state.todos = [];
   state.matchSummaries = [];
   state.matchSummaryFingerprints.clear();
   notifyListeners();
@@ -1540,12 +1657,16 @@ const api = {
   saveUserGoal,
   updateUserGoalEvaluation,
   deleteUserGoal,
+  loadUserTodos,
+  saveUserTodo,
+  deleteUserTodo,
   listPersonalMatchSummaries,
   upsertPersonalMatchSummary,
   deletePersonalMatchSummary,
   syncPersonalMatchSummaries,
   normalizeBlueprintMapId,
   sanitizeUserGoalInput,
+  sanitizeUserTodoInput,
   sanitizePersonalMatchSummaryInput,
   testConnection,
   sanitizePublicUserProfileInput,

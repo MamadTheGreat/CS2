@@ -6,12 +6,15 @@ import {
   isVerifiedFirebaseSession,
   mustChangePassword,
   registerDriveAuthBridge,
+  writeLocalTodosFallback,
 } from '../auth.js';
-import { setMatches, setPersonalSummary, setQuota } from '../state.js';
+import { getState, setActiveGoals, setMatches, setPersonalSummary, setQuota, setTodos } from '../state.js';
 import { getLocale, showConfirmModal, t } from '../ui.js';
 import {
   ROOT_FOLDER_NAME,
   INDEX_FILE_NAME,
+  GOALS_FILE_NAME,
+  TODOS_FILE_NAME,
   DRIVE_API_BASE,
   PROACTIVE_RENEW_BEFORE_MS,
   tokenMem,
@@ -397,6 +400,203 @@ export async function saveMatchesIndex(nextIndex) {
     driveState.saving = false;
     notifyDriveListeners();
   }
+}
+
+async function readDriveRootJsonFile(fileName, fileIdKey) {
+  const token = getDriveAccessToken();
+  if (!token) return { found: false, fileId: '', data: null };
+  const rootId = await ensureCs2DataRootFolder({ createIfMissing: false });
+  if (!rootId) return { found: false, fileId: '', data: null };
+
+  let fileId = String(driveState[fileIdKey] || '').trim();
+  if (!fileId) {
+    const q = encodeURIComponent(
+      `'${driveQueryEscape(rootId)}' in parents and name = '${driveQueryEscape(fileName)}' and trashed = false`
+    );
+    const list = await driveFetch(`/files?q=${q}&pageSize=5&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc`);
+    const found = Array.isArray(list?.files) ? list.files[0] : null;
+    fileId = found?.id ? String(found.id) : '';
+  }
+  if (!fileId) {
+    return { found: false, fileId: '', data: null };
+  }
+
+  try {
+    const rawText = await driveFetch(`/files/${encodeURIComponent(fileId)}?alt=media`, { responseType: 'text' });
+    const parsed = rawText ? JSON.parse(rawText) : null;
+    driveState[fileIdKey] = fileId;
+    return { found: true, fileId, data: parsed };
+  } catch (err) {
+    if (Number(err?.httpStatus) === 404) {
+      driveState[fileIdKey] = '';
+      return { found: false, fileId: '', data: null };
+    }
+    throw err;
+  }
+}
+
+async function writeDriveRootJsonFile(fileName, fileIdKey, payload) {
+  const token = getDriveAccessToken();
+  if (!token) return null;
+  const rootId = await ensureCs2DataRootFolder({ createIfMissing: true });
+  if (!rootId) return null;
+
+  const text = JSON.stringify(payload, null, 2);
+  let uploaded = null;
+  const existingId = String(driveState[fileIdKey] || '').trim();
+  if (existingId) {
+    try {
+      uploaded = await driveMultipartUpload({
+        fileId: existingId,
+        metadata: { name: fileName },
+        blobOrText: text,
+        contentType: 'application/json',
+      });
+    } catch (patchErr) {
+      if (Number(patchErr?.httpStatus) === 404) {
+        driveState[fileIdKey] = '';
+      } else {
+        throw patchErr;
+      }
+    }
+  }
+  if (!uploaded) {
+    uploaded = await driveMultipartUpload({
+      metadata: {
+        name: fileName,
+        mimeType: 'application/json',
+        parents: [rootId],
+      },
+      blobOrText: text,
+      contentType: 'application/json',
+    });
+  }
+  if (uploaded?.id) {
+    driveState[fileIdKey] = String(uploaded.id);
+  }
+  return uploaded;
+}
+
+export async function saveDriveGoals(goalsList, historyList = undefined) {
+  const token = getDriveAccessToken();
+  if (!token) return null;
+  const items = (Array.isArray(goalsList) ? goalsList : [])
+    .filter((g) => g && typeof g === 'object' && String(g.text || '').trim());
+  const rawHistory = historyList !== undefined
+    ? historyList
+    : (Array.isArray(getState().goals?.history) ? getState().goals.history : driveState.goalsData?.history);
+  const history = (Array.isArray(rawHistory) ? rawHistory : [])
+    .filter((h) => h && typeof h === 'object' && String(h.text || '').trim())
+    .slice(0, 100);
+  const payload = {
+    schemaVersion: 2,
+    updatedAt: new Date().toISOString(),
+    goals: items,
+    history,
+  };
+  await writeDriveRootJsonFile(GOALS_FILE_NAME, 'goalsFileId', payload);
+  driveState.goalsData = payload;
+  notifyDriveListeners();
+  return payload;
+}
+
+export async function loadDriveGoals({ forceReload = false } = {}) {
+  const token = getDriveAccessToken();
+  if (!token) return null;
+  if (drivePromises.loadGoalsPromise && !forceReload) {
+    return drivePromises.loadGoalsPromise;
+  }
+  const work = (async () => {
+    const res = await readDriveRootJsonFile(GOALS_FILE_NAME, 'goalsFileId');
+    if (res.found && res.data && typeof res.data === 'object') {
+      const goals = Array.isArray(res.data.goals)
+        ? res.data.goals.filter((g) => g && typeof g === 'object' && String(g.text || '').trim())
+        : [];
+      const history = Array.isArray(res.data.history)
+        ? res.data.history.filter((h) => h && typeof h === 'object' && String(h.text || '').trim()).slice(0, 100)
+        : [];
+      driveState.goalsData = { ...res.data, goals, history };
+      setActiveGoals(goals, history);
+      notifyDriveListeners();
+      return goals;
+    }
+    const localGoals = Array.isArray(getState().goals?.items)
+      ? getState().goals.items.filter((g) => g && typeof g === 'object' && String(g.text || '').trim())
+      : [];
+    const localHistory = Array.isArray(getState().goals?.history)
+      ? getState().goals.history.filter((h) => h && typeof h === 'object' && String(h.text || '').trim())
+      : [];
+    if (localGoals.length || localHistory.length) {
+      await saveDriveGoals(localGoals, localHistory).catch(() => null);
+    }
+    return localGoals;
+  })();
+  drivePromises.loadGoalsPromise = work;
+  try {
+    return await work;
+  } finally {
+    if (drivePromises.loadGoalsPromise === work) drivePromises.loadGoalsPromise = null;
+  }
+}
+
+export async function saveDriveTodos(todoList) {
+  const token = getDriveAccessToken();
+  if (!token) return null;
+  const items = (Array.isArray(todoList) ? todoList : [])
+    .filter((it) => it && typeof it === 'object' && it.id && String(it.text || '').trim());
+  const payload = {
+    schemaVersion: 1,
+    updatedAt: new Date().toISOString(),
+    todos: items,
+  };
+  await writeDriveRootJsonFile(TODOS_FILE_NAME, 'todosFileId', payload);
+  driveState.todosData = payload;
+  notifyDriveListeners();
+  return payload;
+}
+
+export async function loadDriveTodos({ forceReload = false } = {}) {
+  const token = getDriveAccessToken();
+  if (!token) return null;
+  if (drivePromises.loadTodosPromise && !forceReload) {
+    return drivePromises.loadTodosPromise;
+  }
+  const work = (async () => {
+    const pid = String(getActivePlayer()?.id || '');
+    const res = await readDriveRootJsonFile(TODOS_FILE_NAME, 'todosFileId');
+    if (res.found && res.data && typeof res.data === 'object') {
+      const todos = Array.isArray(res.data.todos)
+        ? res.data.todos.filter((it) => it && typeof it === 'object' && it.id && String(it.text || '').trim())
+        : [];
+      driveState.todosData = { ...res.data, todos };
+      setTodos(todos);
+      if (pid) writeLocalTodosFallback(todos, pid);
+      notifyDriveListeners();
+      return todos;
+    }
+    const localTodos = Array.isArray(getState().todos?.items)
+      ? getState().todos.items.filter((it) => it && typeof it === 'object' && it.id && String(it.text || '').trim())
+      : [];
+    if (localTodos.length) {
+      await saveDriveTodos(localTodos).catch(() => null);
+    }
+    return localTodos;
+  })();
+  drivePromises.loadTodosPromise = work;
+  try {
+    return await work;
+  } finally {
+    if (drivePromises.loadTodosPromise === work) drivePromises.loadTodosPromise = null;
+  }
+}
+
+export async function syncDrivePracticeState({ forceReload = false } = {}) {
+  if (!getDriveAccessToken()) return null;
+  const [goals, todos] = await Promise.all([
+    loadDriveGoals({ forceReload }).catch(() => null),
+    loadDriveTodos({ forceReload }).catch(() => null),
+  ]);
+  return { goals, todos };
 }
 
 export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = '', onProgress = null } = {}) {
@@ -1076,20 +1276,20 @@ export function bindDriveLifecycle() {
     if (getDriveAccessToken()) {
       const remaining = tokenMem.expiresAt ? tokenMem.expiresAt - Date.now() : Infinity;
       if (remaining < PROACTIVE_RENEW_BEFORE_MS) {
-        void tryRefreshDriveTokenSilent(authState.user.email, { forceRenew: true }).catch(() => false);
+        void tryRefreshDriveTokenSilent(authState.user.email, { forceRenew: true, allowPopup: false }).catch(() => false);
       }
       return;
     }
 
     if (Date.now() - Number(authState.lastSilentAttemptAt || 0) < 60_000) return;
-    void tryRefreshDriveTokenSilent(authState.user.email).catch(() => false);
+    void tryRefreshDriveTokenSilent(authState.user.email, { allowPopup: false }).catch(() => false);
   };
 
   document.addEventListener('visibilitychange', tryRenewOnReturn);
   window.addEventListener('focus', tryRenewOnReturn);
 
   void Promise.all([initDriveConfig(), loadGisScript()]).then(async () => {
-    await syncPersonalDriveHint({ autoRefresh: true });
+    await syncPersonalDriveHint({ autoRefresh: false });
   });
 
   return () => {
@@ -1115,6 +1315,7 @@ registerDriveAuthBridge({
     if (stored) {
       const rootId = await ensureCs2DataRootFolder({ forceVerify: true, createIfMissing: false }).catch(() => '');
       void loadMatchesIndex({ forceReload: true, createIfMissing: false }).catch(() => {});
+      void syncDrivePracticeState({ forceReload: true }).catch(() => {});
       if (typeof window !== 'undefined' && typeof window.CS2Firebase?.updateUserProfile === 'function') {
         const patch = { driveFolderLinked: true };
         if (rootId) patch.driveRootFolderId = rootId;

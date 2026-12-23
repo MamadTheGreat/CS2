@@ -497,6 +497,8 @@ function computeDemoDossierAndRaw(demPath) {
     'hegrenade_detonate',
     'flashbang_detonate',
     'smokegrenade_detonate',
+    'decoy_detonate',
+    'grenade_thrown',
     'inferno_startburn',
     'inferno_expire',
     'item_purchase',
@@ -1270,6 +1272,18 @@ function computeDemoDossierAndRaw(demPath) {
       z: g.Z ?? g.z ?? null,
     }));
 
+  const grenadeThrows = (eventTables.grenade_thrown || [])
+    .filter(isLiveTick)
+    .map((gt) => ({
+      tick: num(gt.tick),
+      round_num: findRoundNumForTick(gt.tick, gt.total_rounds_played),
+      thrower_steamid: sidStr(gt.user_steamid ?? gt.steamid),
+      type: gt.weapon ?? gt.grenade_type ?? gt.type ?? 'grenade',
+      x: gt.user_X ?? gt.X ?? null,
+      y: gt.user_Y ?? gt.Y ?? null,
+      z: gt.user_Z ?? gt.Z ?? 0,
+    }));
+
   // Build player registry & aggregate match stats (excluding knife round)
   const liveRoundNums = new Set(rounds.filter((r) => !r.is_knife_round).map((r) => r.round_num));
   const totalLiveRounds = Math.max(1, liveRoundNums.size || rounds.length || 1);
@@ -1316,8 +1330,17 @@ function computeDemoDossierAndRaw(demPath) {
 
   for (let i = 0; i < rounds.length; i++) {
     const r = rounds[i];
-    const liveStart = Math.max(num(r.freeze_end_tick), num(r.start_tick));
+    const freezeEnd = num(r.freeze_end_tick);
+    const liveStart = Math.max(freezeEnd, num(r.start_tick));
     const roundSpan = Math.max(1, num(r.end_tick) - liveStart);
+    const econTick = freezeEnd > 0 ? freezeEnd : liveStart;
+    if (econTick > 0) {
+      if (!tickToRoundNums.has(econTick)) {
+        roundSideTickTargets.push(econTick);
+        tickToRoundNums.set(econTick, []);
+      }
+      tickToRoundNums.get(econTick).push({ rn: r.round_num, kind: 'econ' });
+    }
     const sampleTick = Math.max(
       num(r.start_tick),
       Math.min(num(r.end_tick), liveStart + Math.min(128, Math.max(16, Math.floor(roundSpan / 2))))
@@ -1427,8 +1450,10 @@ function computeDemoDossierAndRaw(demPath) {
         'utility_damage_total',
         'enemies_flashed_total',
         'mvps',
+        'current_equip_value',
       ],
       ['team_num', 'team_rounds_total', 'kills_total', 'deaths_total', 'assists_total', 'damage_total', 'mvps'],
+      ['team_num', 'current_equip_value'],
       ['team_num'],
     ];
     let tickRows = [];
@@ -1439,7 +1464,30 @@ function computeDemoDossierAndRaw(demPath) {
       } catch {}
     }
 
-    const roundEconStartSum = new Map(); // rn -> { CT: number, T: number, countCT: number, countT: number, seenSids: Set<string>, seen: boolean }
+    const hasEquipInTickRows = tickRows.some((tr) => tr?.current_equip_value != null);
+    let econFallbackRows = [];
+    if (!hasEquipInTickRows) {
+      try {
+        econFallbackRows = demoparser2.parseTicks(resolvedDem, ['team_num', 'current_equip_value'], roundSideTickTargets) || [];
+      } catch {}
+    }
+
+    const roundEconFreezeSum = new Map(); // rn -> preferred freeze-end buy values
+    const roundEconStartSum = new Map(); // rn -> fallback mid-round values
+    const recordEconSample = (map, rn, sid, side, rawVal) => {
+      if (!sid || !side || rawVal == null) return;
+      const eq = Math.max(0, Math.round(num(rawVal)));
+      const eCur = map.get(rn) || { CT: 0, T: 0, countCT: 0, countT: 0, seenSids: new Set(), seen: false };
+      if (!eCur.seenSids.has(sid)) {
+        eCur.seenSids.add(sid);
+        eCur[side] = (eCur[side] || 0) + eq;
+        if (side === 'CT') eCur.countCT += 1;
+        else eCur.countT += 1;
+        eCur.seen = true;
+        map.set(rn, eCur);
+      }
+    };
+
     for (const tr of tickRows) {
       const tk = num(tr?.tick);
       const sid = sidStr(tr?.steamid);
@@ -1449,7 +1497,9 @@ function computeDemoDossierAndRaw(demPath) {
         ensurePlayer(sid, tr?.name, tr?.team_num);
       }
       for (const tag of tags) {
-        if (tag.kind === 'mid' && sid && side) {
+        if (tag.kind === 'econ' && sid && side && tr?.current_equip_value != null) {
+          recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr.current_equip_value);
+        } else if (tag.kind === 'mid' && sid && side) {
           roundTickSideLookup.set(`${tag.rn}:${sid}`, side);
           if (tr?.team_rounds_total != null) {
             const sc = num(tr.team_rounds_total);
@@ -1460,16 +1510,7 @@ function computeDemoDossierAndRaw(demPath) {
             roundStartScoreByRn.set(tag.rn, cur);
           }
           if (tr?.current_equip_value != null) {
-            const eq = Math.max(0, Math.round(num(tr.current_equip_value)));
-            const eCur = roundEconStartSum.get(tag.rn) || { CT: 0, T: 0, countCT: 0, countT: 0, seenSids: new Set(), seen: false };
-            if (!eCur.seenSids.has(sid)) {
-              eCur.seenSids.add(sid);
-              eCur[side] = (eCur[side] || 0) + eq;
-              if (side === 'CT') eCur.countCT += 1;
-              else eCur.countT += 1;
-              eCur.seen = true;
-              roundEconStartSum.set(tag.rn, eCur);
-            }
+            recordEconSample(roundEconStartSum, tag.rn, sid, side, tr.current_equip_value);
           }
         } else if (tag.kind === 'end') {
           const cur = roundEndScoreByRn.get(tag.rn) || { bySid: {} };
@@ -1513,9 +1554,20 @@ function computeDemoDossierAndRaw(demPath) {
       }
     }
 
-    // Attach aggregated round_economy rows when current_equip_value was sampled
+    for (const tr of econFallbackRows) {
+      const tk = num(tr?.tick);
+      const sid = sidStr(tr?.steamid);
+      const side = sideFromTeamNum(tr?.team_num);
+      const tags = tickToRoundNums.get(tk) || [];
+      for (const tag of tags) {
+        if (tag.kind === 'econ') recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr?.current_equip_value);
+        else if (tag.kind === 'mid') recordEconSample(roundEconStartSum, tag.rn, sid, side, tr?.current_equip_value);
+      }
+    }
+
+    // Attach aggregated round_economy rows preferring freeze_end buy-phase equipment value
     for (const r of rounds) {
-      const eCur = roundEconStartSum.get(r.round_num);
+      const eCur = roundEconFreezeSum.get(r.round_num) || roundEconStartSum.get(r.round_num);
       if (eCur && eCur.seen) {
         r._econ_by_side = { CT: eCur.CT, T: eCur.T, countCT: eCur.countCT, countT: eCur.countT };
       }
@@ -1939,6 +1991,7 @@ function computeDemoDossierAndRaw(demPath) {
     fires,
     smokes,
     grenades,
+    grenade_throws: grenadeThrows,
     death_inventories: deathInventories,
     item_events: itemEvents,
     round_economy: roundEconomyRows,
@@ -2110,6 +2163,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const fires = parsed.datasets?.fires || [];
   const smokes = parsed.datasets?.smokes || [];
   const grenades = parsed.datasets?.grenades || [];
+  const grenadeThrows = Array.isArray(parsed.datasets?.grenade_throws) ? parsed.datasets.grenade_throws : [];
   const itemEvents = parsed.datasets?.item_events || [];
   const roundEconomy = parsed.datasets?.round_economy || [];
   const statsRows = parsed.datasets?.stats || parsed.statsRows || [];
@@ -2300,8 +2354,12 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       position: position || null,
       ...(extraCallouts && extraCallouts.radar_position ? { radar_position: extraCallouts.radar_position } : {}),
       ...(extraCallouts && extraCallouts.area_callout !== undefined ? { area_callout: extraCallouts.area_callout } : {}),
+      ...(extraCallouts && extraCallouts.target_position ? { target_position: extraCallouts.target_position } : {}),
       ...(extraCallouts && extraCallouts.target_area_callout !== undefined ? { target_area_callout: extraCallouts.target_area_callout } : {}),
       ...(extraCallouts && extraCallouts.target_radar_position ? { target_radar_position: extraCallouts.target_radar_position } : {}),
+      ...(extraCallouts && extraCallouts.start_position ? { start_position: extraCallouts.start_position } : {}),
+      ...(extraCallouts && extraCallouts.start_area_callout !== undefined ? { start_area_callout: extraCallouts.start_area_callout } : {}),
+      ...(extraCallouts && extraCallouts.start_radar_position ? { start_radar_position: extraCallouts.start_radar_position } : {}),
       data_source: source,
       data: data || {},
     });
@@ -2337,10 +2395,11 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         assister_steamid: k.assister_steamid ?? null,
         assistedflash: Boolean(k.assistedflash),
       },
-      (kAreaCallout !== null || kTargetCallout !== null || kRadarPos || kTargetRadarPos)
+      (kAreaCallout !== null || kTargetCallout !== null || kRadarPos || kTargetRadarPos || kVicPos)
         ? {
           ...(kAreaCallout !== null || kTargetCallout !== null ? { area_callout: kAreaCallout, target_area_callout: kTargetCallout } : {}),
           ...(kRadarPos ? { radar_position: kRadarPos } : {}),
+          ...(kVicPos ? { target_position: kVicPos } : {}),
           ...(kTargetRadarPos ? { target_radar_position: kTargetRadarPos } : {}),
         }
         : null
@@ -2432,14 +2491,78 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         : null
     );
   }
+  const normalizeUtilityType = (rawType) => {
+    const s = String(rawType ?? '').toLowerCase().trim();
+    if (!s) return 'unknown';
+    if (s.includes('flash')) return 'flashbang';
+    if (s.includes('smoke')) return 'smokegrenade';
+    if (s === 'he' || s.includes('hegrenade')) return 'hegrenade';
+    if (s.includes('incgrenade') || s.includes('incendiary')) return 'incgrenade';
+    if (s.includes('molotov') || s.includes('inferno')) return 'molotov';
+    if (s.includes('decoy')) return 'decoy';
+    return s.replace(/^weapon_/, '').replace(/projectile$/, '') || 'unknown';
+  };
+
+  // Index grenade_thrown origin coordinates so utility_throws and smoke/fire fallbacks always retain throw origin.
+  const thrownOriginByKey = new Map();
+  for (const gt of grenadeThrows) {
+    const rn = roundForRow(gt);
+    const sid = sidStr(gt.thrower_steamid ?? gt.user_steamid ?? gt.steamid);
+    const normType = normalizeUtilityType(gt.type ?? gt.weapon ?? gt.grenade_type);
+    const pos = normalizePosObj(
+      gt.x != null && gt.y != null
+        ? { x: num(gt.x), y: num(gt.y), z: num(gt.z ?? 0) }
+        : (gt.position || null)
+    );
+    if (rn == null || !sid || !pos) continue;
+    const key = `${rn}|${sid}|${normType}`;
+    let list = thrownOriginByKey.get(key);
+    if (!list) {
+      list = [];
+      thrownOriginByKey.set(key, list);
+    }
+    list.push({ tick: num(gt.tick), pos, used: false });
+  }
+  for (const list of thrownOriginByKey.values()) {
+    list.sort((a, b) => a.tick - b.tick);
+  }
+  const matchThrownOrigin = (rn, sid, rawType, detTick, consume = false) => {
+    if (rn == null || !sid) return null;
+    const normType = normalizeUtilityType(rawType);
+    const candidateKeys = normType === 'molotov' || normType === 'incgrenade'
+      ? [`${rn}|${sid}|molotov`, `${rn}|${sid}|incgrenade`]
+      : [`${rn}|${sid}|${normType}`];
+    const maxWindow = Math.round(tickRate * 14);
+    let best = null;
+    let bestDt = Infinity;
+    for (const k of candidateKeys) {
+      const list = thrownOriginByKey.get(k);
+      if (!list) continue;
+      for (const item of list) {
+        if (consume && item.used) continue;
+        const dt = detTick - item.tick;
+        if (dt >= -Math.round(tickRate * 0.5) && dt <= maxWindow && Math.abs(dt) < bestDt) {
+          best = item;
+          bestDt = Math.abs(dt);
+        }
+      }
+    }
+    if (best && consume) best.used = true;
+    return best ? best.pos : null;
+  };
+
   for (const [rows, evType, srcName] of [[fires, 'fire', 'fires'], [smokes, 'smoke', 'smokes']]) {
     for (const row of rows) {
       const hasPos = typeof row.x === 'number' && typeof row.y === 'number' && typeof row.z === 'number';
       const fPos = hasPos ? { x: row.x, y: row.y, z: row.z } : null;
       const fCallout = fPos ? resolveCalloutQuiet(fPos) : null;
       const fRadarPos = fPos ? resolveRadarQuiet(fPos) : null;
+      const rn = roundForRow(row);
+      const startPos = matchThrownOrigin(rn, row.thrower_steamid, row.type ?? evType, num(row.start_tick ?? row.tick), false);
+      const startCallout = startPos ? resolveCalloutQuiet(startPos) : null;
+      const startRadarPos = startPos ? resolveRadarQuiet(startPos) : null;
       addEvent(
-        roundForRow(row),
+        rn,
         row.start_tick ?? row.tick,
         evType,
         row.thrower_steamid ? `steam:${row.thrower_steamid}` : null,
@@ -2449,10 +2572,13 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         fPos,
         srcName,
         { end_tick: row.end_tick ?? null, type: row.type ?? null },
-        (fCallout !== null || fRadarPos)
+        (fCallout !== null || fRadarPos || startPos || startRadarPos)
           ? {
             ...(fCallout !== null ? { area_callout: fCallout } : {}),
             ...(fRadarPos ? { radar_position: fRadarPos } : {}),
+            ...(startPos ? { start_position: startPos } : {}),
+            ...(startCallout !== null ? { start_area_callout: startCallout } : {}),
+            ...(startRadarPos ? { start_radar_position: startRadarPos } : {}),
           }
           : null
       );
@@ -2467,17 +2593,6 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   }
 
   // 4. Deduplicated logical grenade throws & quantized delta trajectories
-  const normalizeUtilityType = (rawType) => {
-    const s = String(rawType ?? '').toLowerCase().trim();
-    if (!s) return 'unknown';
-    if (s.includes('flash')) return 'flashbang';
-    if (s.includes('smoke')) return 'smokegrenade';
-    if (s === 'he' || s.includes('hegrenade')) return 'hegrenade';
-    if (s.includes('incgrenade') || s.includes('incendiary')) return 'incgrenade';
-    if (s.includes('molotov') || s.includes('inferno')) return 'molotov';
-    if (s.includes('decoy')) return 'decoy';
-    return s.replace(/^weapon_/, '').replace(/projectile$/, '') || 'unknown';
-  };
 
   const scale = 0.25;
   const grenadeRowsWithRound = [];
@@ -2621,8 +2736,13 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       y: Math.round(arr[2] * scale * 1000) / 1000,
       z: Math.round(arr[3] * scale * 1000) / 1000,
     });
-    const startPos = toPos(encoded[0]);
+    let startPos = toPos(encoded[0]);
     const endPos = toPos(encoded[encoded.length - 1]);
+    const flightDistUnits = Math.hypot(endPos.x - startPos.x, endPos.y - startPos.y, endPos.z - startPos.z);
+    if (flightDistUnits < 16) {
+      const originPos = matchThrownOrigin(grp.rn, grp.sid, grp.type, Math.max(0, encoded[encoded.length - 1][0]), true);
+      if (originPos) startPos = originPos;
+    }
     const startCallout = resolveCalloutQuiet(startPos);
     const endCallout = resolveAndCountCallout(endPos);
     const startRadarPos = resolveRadarQuiet(startPos);
@@ -2682,7 +2802,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     if (avgEquip == null) return { category: null, avgEquip: null };
     // Allow pistol classification on OT start only when equipment matches pistol money (<= $1,000/player)
     if (isOtStart && avgEquip <= 1000) return { category: 'pistol', avgEquip };
-    if (avgEquip < 1600) return { category: 'eco', avgEquip };
+    // Standard CS2 eco threshold: < $2,000/player (< $10,000 team buy)
+    if (avgEquip < 2000) return { category: 'eco', avgEquip };
     if (avgEquip < 2900) return { category: 'force', avgEquip };
     if (avgEquip < 3900) return { category: 'half_buy', avgEquip };
     return { category: 'full_buy', avgEquip };
@@ -3216,8 +3337,12 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     knife: { display_name: 'Knife', category: 'melee' },
     taser: { display_name: 'Zeus x27', category: 'other' },
   };
+  const SILENCED_BASE_TO_VAR = {
+    m4a1: 'm4a1_silencer',
+    hkp2000: 'usp_silencer',
+  };
   const canonicalizeWeaponId = (rawWeapon) => {
-    const w = String(rawWeapon || '').trim().toLowerCase().replace(/^weapon_/, '');
+    const w = String(rawWeapon || '').trim().toLowerCase().replace(/^weapon_/, '').replace(/_off$/, '');
     if (!w) return 'unknown';
     if (w === 'm4a1-s' || w === 'm4a1s') return 'm4a1_silencer';
     if (w === 'm4a4') return 'm4a1';
@@ -4061,7 +4186,32 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
             dPsa.damage_dealt += dmgVal;
             if (utilKind) dPsa.utility_damage += dmgVal;
           }
-          const wAcc = getWeaponAcc(ev.actor_id, ev.weapon_id);
+          let resolvedDmgWeapon = ev.weapon_id;
+          const baseDmgWid = canonicalizeWeaponId(ev.weapon_id);
+          const silVariant = SILENCED_BASE_TO_VAR[baseDmgWid];
+          if (silVariant) {
+            const matchedKill = rKills.find((k) => {
+              if (k.actor_id !== ev.actor_id) return false;
+              const kVic = k.target_ids[0] || null;
+              if (kVic !== vic) return false;
+              if (Math.abs(k.tick - ev.tick) > 2) return false;
+              return canonicalizeWeaponId(k.weapon_id) === silVariant;
+            });
+            if (matchedKill) {
+              resolvedDmgWeapon = silVariant;
+            } else {
+              const usedSilInRound = dr.events.some(
+                (re) => re.actor_id === ev.actor_id && (re.type === 'kill' || re.type === 'shot') && canonicalizeWeaponId(re.weapon_id) === silVariant
+              );
+              const usedBaseInRound = dr.events.some(
+                (re) => re.actor_id === ev.actor_id && (re.type === 'kill' || re.type === 'shot') && canonicalizeWeaponId(re.weapon_id) === baseDmgWid
+              );
+              if (usedSilInRound && !usedBaseInRound) {
+                resolvedDmgWeapon = silVariant;
+              }
+            }
+          }
+          const wAcc = getWeaponAcc(ev.actor_id, resolvedDmgWeapon);
           if (wAcc) {
             wAcc.damage_dealt += dmgVal;
             wAcc.hits += 1;
@@ -4475,6 +4625,25 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
             };
           }
           const pMap = weaponStatsByP.get(pid);
+          if (pMap) {
+            // Reconcile leftover CS2 player_hurt base-class damage/hits (e.g. non-lethal hits) into silenced variant
+            for (const [baseId, silId] of Object.entries(SILENCED_BASE_TO_VAR)) {
+              const baseAcc = pMap.get(baseId);
+              const silAcc = pMap.get(silId);
+              if (
+                baseAcc &&
+                silAcc &&
+                silAcc.kills > 0 &&
+                baseAcc.kills === 0 &&
+                baseAcc.shots === 0 &&
+                (baseAcc.damage_dealt > 0 || baseAcc.hits > 0)
+              ) {
+                silAcc.damage_dealt += baseAcc.damage_dealt;
+                silAcc.hits += baseAcc.hits;
+                pMap.delete(baseId);
+              }
+            }
+          }
           const list = pMap
             ? Array.from(pMap.values())
               .filter((w) => w.kills > 0 || w.damage_dealt > 0 || w.shots > 0)

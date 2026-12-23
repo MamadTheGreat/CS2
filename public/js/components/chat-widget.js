@@ -10,7 +10,7 @@ import {
   isPublicUserSession,
   isVerifiedFirebaseSession,
 } from '../core/auth.js';
-import { getDriveAccessToken } from '../core/drive.js';
+import { getDriveAccessToken, saveDriveGoals } from '../core/drive.js';
 import { rpc } from '../core/api.js';
 import {
   getState,
@@ -659,6 +659,9 @@ export function mountChatWidget(initialCtx = {}) {
           const res = await rpc('playerSaveGoal', { goals: payloads, mode: 'append' });
           const updatedGoals = Array.isArray(res?.goals) ? res.goals : payloads;
           setActiveGoals(updatedGoals);
+          if (getDriveAccessToken()) {
+            void saveDriveGoals(updatedGoals).catch(() => {});
+          }
           if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.saveUserGoal === 'function') {
             for (const item of payloads) {
               void window.CS2Firebase.saveUserGoal(item).catch(() => {});

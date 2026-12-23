@@ -200,6 +200,26 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidUserTodo(data, uid, todoId) {
+      return data is map &&
+        data.keys().hasAll(['id', 'ownerUid', 'text', 'source', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerUid', 'text', 'description', 'source', 'createdAt', 'updatedAt']) &&
+        data.id == todoId &&
+        data.id is string &&
+        data.id.size() >= 4 &&
+        data.id.size() <= 64 &&
+        data.id.matches('^[a-zA-Z0-9_-]+$') &&
+        data.ownerUid == uid &&
+        isValidUserUid(data.ownerUid) &&
+        data.text is string &&
+        data.text.size() >= 2 &&
+        data.text.size() <= 300 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        data.source in ['manual', 'ai_report'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidPersonalMatch(data, uid, matchId) {
       return data is map &&
         data.keys().hasAll([
@@ -418,6 +438,43 @@ service cloud.firestore {
           );
 
         allow delete: if isValidId(goalId) && isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
+      }
+
+      // Per-user CS2 Practice To-Do List subcollection
+      match /todos/{todoId} {
+        allow get: if isValidId(todoId) && isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+        allow list: if isValidUserUid(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerUid == uid;
+
+        allow create: if isValidId(todoId) &&
+          isValidUserUid(uid) &&
+          isVerifiedOwner(uid) &&
+          isValidUserTodo(incoming(), uid, todoId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isValidId(todoId) &&
+          isValidUserUid(uid) &&
+          isValidUserTodo(incoming(), uid, todoId) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid)) &&
+          (
+            isAdmin() ||
+            (
+              isVerifiedOwner(uid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'text',
+                'description',
+                'source',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(todoId) && isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
       }
 
       // Per-user Personal Match Summaries subcollection

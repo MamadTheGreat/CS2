@@ -14,6 +14,7 @@ import {
   setQuota,
   setSession,
   setSteamProfile,
+  setTodos,
   setUserVault,
 } from './state.js';
 import { getLocale, t, toast } from './ui.js';
@@ -217,6 +218,70 @@ export async function syncActiveGoalFromFirestore(firebaseApi = typeof window !=
   } catch {
     return null;
   }
+}
+
+export function hydrateTodoFromFirestoreRecord(fbTodo) {
+  if (!fbTodo || !fbTodo.text) return null;
+  const createdAt = fbTodo.createdAt?.toDate
+    ? fbTodo.createdAt.toDate().toISOString()
+    : String(fbTodo.createdAt || new Date().toISOString());
+  const updatedAt = fbTodo.updatedAt?.toDate
+    ? fbTodo.updatedAt.toDate().toISOString()
+    : String(fbTodo.updatedAt || createdAt);
+  return {
+    id: String(fbTodo.id || ''),
+    text: String(fbTodo.text || ''),
+    description: String(fbTodo.description || ''),
+    source: fbTodo.source === 'ai_report' ? 'ai_report' : 'manual',
+    createdAt,
+    updatedAt,
+    storage: 'firestore',
+  };
+}
+
+export function getLocalTodosStorageKey(pid = '') {
+  const cleanPid = String(pid || getActivePlayer()?.id || 'guest').replace(/[^a-zA-Z0-9_:-]/g, '_');
+  return `cs2_practice_todos_v1:${cleanPid}`;
+}
+
+export function readLocalTodosFallback(pid = '') {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(getLocalTodosStorageKey(pid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((t) => t && t.id && t.text) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeLocalTodosFallback(items = [], pid = '') {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(getLocalTodosStorageKey(pid), JSON.stringify(Array.isArray(items) ? items.slice(0, 100) : []));
+  } catch {}
+}
+
+export async function syncPracticeTodos(firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null) {
+  const pid = String(getActivePlayer()?.id || '');
+  if (!pid) return [];
+  if (isVerifiedFirebaseSession(firebaseApi) && typeof firebaseApi?.loadUserTodos === 'function') {
+    try {
+      const fbTodos = await firebaseApi.loadUserTodos();
+      if (String(getActivePlayer()?.id || '') !== pid) return [];
+      const hydrated = (Array.isArray(fbTodos) ? fbTodos : [])
+        .map((item) => hydrateTodoFromFirestoreRecord(item))
+        .filter(Boolean);
+      setTodos(hydrated);
+      return hydrated;
+    } catch {
+      return [];
+    }
+  }
+  const localItems = readLocalTodosFallback(pid);
+  setTodos(localItems);
+  return localItems;
 }
 
 function handleUserSwitchCleanup(prevPid, nextPid) {
@@ -650,6 +715,7 @@ export async function bootstrapWorkspaceSession(pid = '') {
       void window.CS2Firebase.listPersonalMatchSummaries({ forceReload: false }).catch(() => {});
     }
   }
+  void syncPracticeTodos();
 }
 
 export async function signInWithGoogle({

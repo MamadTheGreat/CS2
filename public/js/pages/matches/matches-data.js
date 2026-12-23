@@ -243,6 +243,76 @@ export function sortScoreboardRows(rows = [], sortState = { key: 'score', dir: '
   });
 }
 
+const SILENCED_WEAPON_PAIRS = [
+  ['m4a1', 'm4a1_silencer'],
+  ['hkp2000', 'usp_silencer'],
+];
+
+export function reconcileSilencedWeaponStats(weaponsInput = []) {
+  if (!Array.isArray(weaponsInput) || !weaponsInput.length) return [];
+  const list = weaponsInput.map((w) => ({ ...w }));
+  const byId = new Map(list.map((w) => [String(w.weapon_id || '').toLowerCase(), w]));
+  const dropIds = new Set();
+
+  for (const [baseId, silId] of SILENCED_WEAPON_PAIRS) {
+    const base = byId.get(baseId);
+    const sil = byId.get(silId);
+    if (!base || !sil) continue;
+    const baseKills = Number(base.kills || 0);
+    const silKills = Number(sil.kills || 0);
+    const baseDmg = Number(base.damage_dealt || 0);
+    const silDmg = Number(sil.damage_dealt || 0);
+    const baseHits = Number(base.hits || 0);
+    const silHits = Number(sil.hits || 0);
+
+    // CS2 Source 2 reports player_hurt with the base class (m4a1 / hkp2000) for silenced kills.
+    if (silKills > 0 && silDmg === 0 && silHits === 0 && baseKills === 0 && (baseDmg > 0 || baseHits > 0)) {
+      sil.damage_dealt = Math.round((silDmg + baseDmg) * 10) / 10;
+      if (base.hits != null) sil.hits = silHits + baseHits;
+      if (sil.shots == null && base.shots != null) sil.shots = Number(base.shots || 0);
+      else if (base.shots != null && Number(sil.shots || 0) === 0) sil.shots = Number(base.shots || 0);
+      const sShots = Number(sil.shots ?? 0);
+      const sHits = Number(sil.hits ?? 0);
+      if (sShots > 0) {
+        sil.accuracy_proxy_pct = Math.min(100, Math.round((sHits / sShots) * 1000) / 10);
+      }
+      dropIds.add(baseId);
+    }
+  }
+
+  return list
+    .filter((w) => !dropIds.has(String(w.weapon_id || '').toLowerCase()))
+    .sort((a, b) => (Number(b.kills || 0) - Number(a.kills || 0)) || (Number(b.damage_dealt || 0) - Number(a.damage_dealt || 0)));
+}
+
+function deriveTeamSideSplitsFromRounds(rounds = [], teamId = '') {
+  if (!Array.isArray(rounds) || !rounds.length || !teamId) return { CT: null, T: null };
+  const acc = {
+    CT: { rounds_played: 0, rounds_won: 0 },
+    T: { rounds_played: 0, rounds_won: 0 },
+  };
+  for (const r of rounds) {
+    if (!r || r.is_knife_round) continue;
+    const s = String(r.side_by_team?.[teamId] || '').toUpperCase();
+    if (s !== 'CT' && s !== 'T') continue;
+    acc[s].rounds_played += 1;
+    if (String(r.winner_team_id || '') === teamId) {
+      acc[s].rounds_won += 1;
+    }
+  }
+  const makeSide = (k) => {
+    const a = acc[k];
+    if (!a.rounds_played) return null;
+    return {
+      rounds_played: a.rounds_played,
+      rounds_won: a.rounds_won,
+      win_pct: Math.round((a.rounds_won / a.rounds_played) * 1000) / 10,
+      status: 'limited',
+    };
+  };
+  return { CT: makeSide('CT'), T: makeSide('T') };
+}
+
 export function extractMatchDetailMetrics(match, overviewDoc = null, player = null) {
   const st = match?.stats || {};
   const kills = Number(st.kills || 0);
@@ -259,33 +329,43 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
   const fp = findDemoFocusPlayer(overviewDoc, match, player);
   const teams = Array.isArray(overviewDoc?.teams) ? overviewDoc.teams : [];
   const focusTeamId = fp?.team_id ? String(fp.team_id) : '';
-  const focusTeam = teams.find((tm) => String(tm?.team_id || '') === focusTeamId) || teams[0] || null;
+  const focusTeam = teams.find((tm) => focusTeamId && String(tm?.team_id || '') === focusTeamId) || teams[0] || null;
+  const resolvedTeamId = focusTeam?.team_id ? String(focusTeam.team_id) : focusTeamId;
   const oppTeam = teams.find((tm) => tm !== focusTeam) || teams[1] || null;
+
+  const rounds = Array.isArray(overviewDoc?.rounds)
+    ? overviewDoc.rounds.filter((r) => r && !r.is_knife_round)
+    : [];
 
   const sideCt = fp?.side_splits?.CT || null;
   const sideT = fp?.side_splits?.T || null;
-  const teamCt = focusTeam?.side_splits?.CT || null;
-  const teamT = focusTeam?.side_splits?.T || null;
+  let teamCt = focusTeam?.side_splits?.CT || null;
+  let teamT = focusTeam?.side_splits?.T || null;
+  const teamCtPlayed = Number(teamCt?.rounds_played ?? 0);
+  const teamTPlayed = Number(teamT?.rounds_played ?? 0);
+  if ((!teamCt || !teamT || (teamCtPlayed === 0 && teamTPlayed === 0)) && rounds.length && resolvedTeamId) {
+    const derived = deriveTeamSideSplitsFromRounds(rounds, resolvedTeamId);
+    if (!teamCt || teamCtPlayed === 0) teamCt = derived.CT || teamCt;
+    if (!teamT || teamTPlayed === 0) teamT = derived.T || teamT;
+  }
 
-  const weapons = Array.isArray(fp?.weapon_stats?.weapons) ? fp.weapon_stats.weapons : [];
+  const rawWeapons = Array.isArray(fp?.weapon_stats?.weapons) ? fp.weapon_stats.weapons : [];
+  const weapons = reconcileSilencedWeaponStats(rawWeapons);
   const utility = fp?.utility_summary || null;
 
   const teamTac = Array.isArray(overviewDoc?.tactical_metrics?.by_team)
-    ? overviewDoc.tactical_metrics.by_team.find((x) => !focusTeamId || String(x.team_id || '') === focusTeamId) ||
+    ? overviewDoc.tactical_metrics.by_team.find((x) => !resolvedTeamId || String(x.team_id || '') === resolvedTeamId) ||
       overviewDoc.tactical_metrics.by_team[0]
     : null;
   const clutches = fp?.tactical_metrics?.clutches || teamTac?.clutches || null;
 
   const teamEcon = Array.isArray(overviewDoc?.economy_breakdown?.by_team)
-    ? overviewDoc.economy_breakdown.by_team.find((x) => !focusTeamId || String(x.team_id || '') === focusTeamId) ||
+    ? overviewDoc.economy_breakdown.by_team.find((x) => !resolvedTeamId || String(x.team_id || '') === resolvedTeamId) ||
       overviewDoc.economy_breakdown.by_team[0]
     : null;
 
   const turningPoints = Array.isArray(overviewDoc?.tactical_metrics?.turning_points)
     ? overviewDoc.tactical_metrics.turning_points
-    : [];
-  const rounds = Array.isArray(overviewDoc?.rounds)
-    ? overviewDoc.rounds.filter((r) => r && !r.is_knife_round)
     : [];
   const scoreboard = Array.isArray(overviewDoc?.players) ? overviewDoc.players : [];
 

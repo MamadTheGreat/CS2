@@ -435,6 +435,79 @@
   line-height: 1.55;
 }
 
+.coach-analysis-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.coach-drills-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.coach-drills-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.coach-drill-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.coach-drill-item:hover {
+  border-color: var(--border-strong);
+}
+
+.coach-drill-item.is-selected {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-primary-soft);
+}
+
+.coach-drill-item.is-saved {
+  border-color: var(--accent-success);
+  opacity: 0.85;
+  cursor: default;
+}
+
+.coach-drill-item__check {
+  margin-block-start: 4px;
+  accent-color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.coach-drill-item__text {
+  font-size: var(--fs-sm);
+  color: var(--ink-primary);
+  line-height: 1.5;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.coach-drills-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding-block-start: var(--sp-1);
+}
+
 /* --- Inline Chat Starters Card --- */
 .coach-starters-card {
   display: flex;
@@ -470,6 +543,149 @@
   background-color: var(--accent-primary-soft);
 }
 
+.coach-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-2);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-secondary);
+}
+
+.coach-source-pill--personal {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+.coach-source-pill--group {
+  border-color: rgba(200, 243, 107, 0.45);
+  color: var(--accent-primary);
+}
+
+.coach-source-pill--both {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--accent-t);
+}
+
+/* --- Dual Compare Panel (Personal vs 5v5 Club) --- */
+.coach-dual-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-1);
+}
+
+.coach-dual-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.coach-dual-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+}
+
+.coach-dual-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.coach-dual-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-xs);
+}
+
+.coach-dual-table th,
+.coach-dual-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.coach-dual-table th {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-muted);
+}
+
+.coach-dual-table td.is-num,
+.coach-dual-table th.is-num {
+  text-align: end;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.coach-dual-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.coach-dual-maps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-start: var(--sp-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.coach-dual-map-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background-color: var(--bg-surface-2);
+  font-size: var(--fs-xs);
+}
+
+.coach-metric-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-block-start: 2px;
+  padding-block-start: 6px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--fs-2xs);
+}
+
+.coach-metric-compare__cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: var(--r-sm);
+  background-color: var(--bg-surface-2);
+}
+
+.coach-metric-compare__cell span {
+  color: var(--ink-muted);
+}
+
+.coach-metric-compare__cell strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+}
+
 /* --- Responsive --- */
 @media (max-width: 1024px) {
   .coach-metrics-grid {
@@ -490,7 +706,8 @@
   }
 
   .coach-analysis-card,
-  .coach-starters-card {
+  .coach-starters-card,
+  .coach-dual-card {
     padding: var(--sp-4);
   }
 }

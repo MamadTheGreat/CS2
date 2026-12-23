@@ -19,6 +19,7 @@ import {
   computeDossierCoachingInsights,
   resolvePersonalMetricsFromInsights,
   extractPersonalDemoTacticalSummary,
+  extractDemoTacticalSummaryForPlayer,
   buildPersonalMatchRecap,
 } from '../services/demo-insights.js';
 import {
@@ -48,6 +49,9 @@ import {
   sanitizePlayerCalibrationContext,
   sanitizePersonalMatchesInput,
   computePersonalTacticalProfile,
+  computePlayerTacticalProfile,
+  compareGroupVsPersonalProfiles,
+  matchMatchesScope,
 } from '../services/ai-context.js';
 
 function extractPersonalDriveAccessToken(req) {
@@ -160,6 +164,12 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       }
 
       const payload = req.body && typeof req.body === 'object' ? req.body : {};
+      const rawDataSource = clean(payload.dataSource || 'personal', 16).toLowerCase();
+      const canAccessGroup = !isSyntheticPublicUserId(auth.player.id) && auth.role !== 'public_user' && Boolean(auth.isLobbyMember);
+      const dataSource = (canAccessGroup && ['personal', 'group', 'both'].includes(rawDataSource))
+        ? rawDataSource
+        : 'personal';
+
       const rawCalib = payload.playerCalibration && typeof payload.playerCalibration === 'object'
         ? payload.playerCalibration
         : {
@@ -172,76 +182,155 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
           };
       const calibration = sanitizePlayerCalibrationContext(rawCalib) || rawCalib;
       const mapFilterName = clean(payload.mapName, 40);
-      const personalMatchesAll = sanitizePersonalMatchesInput(payload.personalMatches);
       const mapNorm = normMatchToken(mapFilterName);
-      const scopedPersonal = personalMatchesAll.filter((m) => !mapNorm || normMatchToken(m.mapName) === mapNorm);
 
-      const personalProfile = scopedPersonal.length
-        ? computePersonalTacticalProfile(auth.player, scopedPersonal, '', locale)
-        : null;
-
+      // Personal profile & benchmark (computed for 'personal' and 'both')
+      let personalProfile = null;
+      let personalDemoSummary = null;
+      let personalRankBenchmark = null;
+      let scopedPersonal = [];
       let sanitizedStatsSummary = null;
-      if (!personalProfile && payload.statsSummary && typeof payload.statsSummary === 'object') {
-        const s = payload.statsSummary;
-        const g = Math.max(0, Math.min(10000, Math.round(Number(s.games) || 0)));
-        if (g > 0) {
-          sanitizedStatsSummary = {
-            games: g,
-            adrAvg: s.adrAvg != null && Number.isFinite(Number(s.adrAvg)) ? Math.max(0, Number(s.adrAvg)) : null,
-            kd: s.kd != null && Number.isFinite(Number(s.kd)) ? Math.max(0, Number(s.kd)) : null,
-            hsPct: s.hsPct != null && Number.isFinite(Number(s.hsPct)) ? Math.max(0, Math.min(100, Number(s.hsPct))) : null,
-            udPerGame: s.udPerGame != null && Number.isFinite(Number(s.udPerGame)) ? Math.max(0, Number(s.udPerGame)) : null,
+      let sanitizedDemoMetrics = null;
+
+      if (dataSource === 'personal' || dataSource === 'both') {
+        const personalMatchesAll = sanitizePersonalMatchesInput(payload.personalMatches);
+        scopedPersonal = personalMatchesAll.filter((m) => !mapNorm || normMatchToken(m.mapName) === mapNorm);
+        personalProfile = scopedPersonal.length
+          ? computePersonalTacticalProfile(auth.player, scopedPersonal, mapFilterName || '', locale)
+          : null;
+
+        if (!personalProfile && payload.statsSummary && typeof payload.statsSummary === 'object') {
+          const s = payload.statsSummary;
+          const g = Math.max(0, Math.min(10000, Math.round(Number(s.games) || 0)));
+          if (g > 0) {
+            sanitizedStatsSummary = {
+              games: g,
+              adrAvg: s.adrAvg != null && Number.isFinite(Number(s.adrAvg)) ? Math.max(0, Number(s.adrAvg)) : null,
+              kd: s.kd != null && Number.isFinite(Number(s.kd)) ? Math.max(0, Number(s.kd)) : null,
+              hsPct: s.hsPct != null && Number.isFinite(Number(s.hsPct)) ? Math.max(0, Math.min(100, Number(s.hsPct))) : null,
+              udPerGame: s.udPerGame != null && Number.isFinite(Number(s.udPerGame)) ? Math.max(0, Number(s.udPerGame)) : null,
+            };
+          }
+        }
+
+        if (payload.demoMetrics && typeof payload.demoMetrics === 'object') {
+          const d = payload.demoMetrics;
+          const validDemos = Math.max(0, Math.min(500, Math.round(Number(d.validDemoMatches ?? d.validDemosCount ?? 0) || 0)));
+          const optNum = (v, max = 100) => (
+            v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))
+              ? Math.max(0, Math.min(max, Number(v)))
+              : null
+          );
+          sanitizedDemoMetrics = {
+            validDemoMatches: validDemos,
+            kastPct: optNum(d.kastPct ?? d.kast_pct, 100),
+            openingKills: optNum(d.openingKills, 10000),
+            openingDeaths: optNum(d.openingDeaths, 10000),
+            openingAttempts: optNum(d.openingAttempts, 20000),
+            openingWinPct: optNum(d.openingWinPct ?? d.opening_duel_win_pct, 100),
+            earlyDeathsUnder20s: optNum(d.earlyDeathsUnder20s, 10000),
+            earlyDeathDeathsTotal: optNum(d.earlyDeathDeathsTotal ?? d.deathsTotal, 10000),
+            earlyDeathPct: optNum(d.earlyDeathPct ?? d.early_death_pct, 100),
+            deathsTotal: optNum(d.deathsTotal, 10000),
+            deathsTraded: optNum(d.deathsTraded, 10000),
+            untradedDeathPct: optNum(d.untradedDeathPct ?? d.untraded_death_pct, 100),
+            clutchesWon: optNum(d.clutchesWon, 5000),
+            clutchesFaced: optNum(d.clutchesFaced, 5000),
+            clutchWinPct: optNum(d.clutchWinPct ?? d.clutch_win_pct, 100),
           };
         }
+
+        const personalDriveToken = clean(payload.personalDriveToken, 4096);
+        if (!sanitizedDemoMetrics && personalProfile && personalDriveToken && scopedPersonal.some((m) => isValidDriveFileId(m?.demoArchive?.overviewFileId))) {
+          try {
+            const reqLocalCache = new Map();
+            personalDemoSummary = await extractPersonalDemoTacticalSummary(auth.player, scopedPersonal, personalDriveToken, reqLocalCache, locale);
+          } catch {}
+        }
+
+        personalRankBenchmark = computeRankBenchmarkComparison({
+          calibration,
+          personalMatches: scopedPersonal.length ? scopedPersonal : null,
+          statsSummary: personalProfile?.statsSummary || sanitizedStatsSummary,
+          demoMetrics: sanitizedDemoMetrics,
+          demoSummary: personalDemoSummary,
+          locale,
+        });
       }
 
-      let sanitizedDemoMetrics = null;
-      if (payload.demoMetrics && typeof payload.demoMetrics === 'object') {
-        const d = payload.demoMetrics;
-        const validDemos = Math.max(0, Math.min(500, Math.round(Number(d.validDemoMatches ?? d.validDemosCount ?? 0) || 0)));
-        const optNum = (v, max = 100) => (
-          v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))
-            ? Math.max(0, Math.min(max, Number(v)))
-            : null
-        );
-        sanitizedDemoMetrics = {
-          validDemoMatches: validDemos,
-          kastPct: optNum(d.kastPct ?? d.kast_pct, 100),
-          openingKills: optNum(d.openingKills, 10000),
-          openingDeaths: optNum(d.openingDeaths, 10000),
-          openingAttempts: optNum(d.openingAttempts, 20000),
-          openingWinPct: optNum(d.openingWinPct ?? d.opening_duel_win_pct, 100),
-          earlyDeathsUnder20s: optNum(d.earlyDeathsUnder20s, 10000),
-          earlyDeathDeathsTotal: optNum(d.earlyDeathDeathsTotal ?? d.deathsTotal, 10000),
-          earlyDeathPct: optNum(d.earlyDeathPct ?? d.early_death_pct, 100),
-          deathsTotal: optNum(d.deathsTotal, 10000),
-          deathsTraded: optNum(d.deathsTraded, 10000),
-          untradedDeathPct: optNum(d.untradedDeathPct ?? d.untraded_death_pct, 100),
-          clutchesWon: optNum(d.clutchesWon, 5000),
-          clutchesFaced: optNum(d.clutchesFaced, 5000),
-          clutchWinPct: optNum(d.clutchWinPct ?? d.clutch_win_pct, 100),
-        };
-      }
+      // 5v5 Club (lobby group) profile & benchmark (strictly gated to lobby members)
+      let groupProfile = null;
+      let groupDemoSummary = null;
+      let groupRankBenchmark = null;
+      let groupGamesCount = 0;
 
-      let demoSummary = null;
-      const personalDriveToken = clean(payload.personalDriveToken, 4096);
-      if (!sanitizedDemoMetrics && personalProfile && personalDriveToken && scopedPersonal.some((m) => isValidDriveFileId(m?.demoArchive?.overviewFileId))) {
+      if (canAccessGroup && (dataSource === 'group' || dataSource === 'both')) {
+        const data = auth.data || (await loadCurrentAppData());
+        const mapObj = mapNorm
+          ? (data.maps || []).find((m) => normMatchToken(m.name) === mapNorm || normMatchToken(m.id) === mapNorm)
+          : null;
+        const groupMapId = mapObj?.id ? String(mapObj.id) : '';
         try {
-          const reqLocalCache = new Map();
-          demoSummary = await extractPersonalDemoTacticalSummary(auth.player, scopedPersonal, personalDriveToken, reqLocalCache, locale);
-        } catch {}
+          groupProfile = computePlayerTacticalProfile(data, auth.player.id, '', groupMapId, locale);
+        } catch {
+          groupProfile = null;
+        }
+        if (groupProfile) {
+          groupGamesCount = Math.max(0, Math.round(Number(groupProfile?.statsSummary?.games) || 0));
+          const scopedGroupMatches = (data.matches || []).filter((m) => matchMatchesScope(m, '', groupMapId, data.maps));
+          try {
+            groupDemoSummary = await extractDemoTacticalSummaryForPlayer(data, auth.player.id, scopedGroupMatches, locale);
+          } catch {
+            groupDemoSummary = null;
+          }
+        }
+        groupRankBenchmark = computeRankBenchmarkComparison({
+          calibration,
+          statsSummary: groupProfile?.statsSummary || null,
+          demoSummary: groupDemoSummary,
+          locale,
+        });
       }
 
-      const rankBenchmark = computeRankBenchmarkComparison({
-        calibration,
-        personalMatches: scopedPersonal.length ? scopedPersonal : null,
-        statsSummary: personalProfile?.statsSummary || sanitizedStatsSummary,
-        demoMetrics: sanitizedDemoMetrics,
-        demoSummary,
-        locale,
-      });
+      const sampleMeta = {
+        dataSource,
+        personalGames: scopedPersonal.length || Math.max(0, Math.round(Number(personalProfile?.statsSummary?.games ?? sanitizedStatsSummary?.games) || 0)),
+        groupGames: groupGamesCount,
+        personalDemoMatches: Math.max(0, Math.round(Number(personalDemoSummary?.validDemoMatches ?? personalDemoSummary?.validDemosCount ?? sanitizedDemoMetrics?.validDemoMatches) || 0)),
+        groupDemoMatches: Math.max(0, Math.round(Number(groupDemoSummary?.validDemoMatches ?? groupDemoSummary?.validDemosCount) || 0)),
+      };
 
-      res.json({ ok: true, rankBenchmark });
+      if (dataSource === 'group') {
+        return res.json({
+          ok: true,
+          dataSource,
+          rankBenchmark: groupRankBenchmark,
+          sampleMeta,
+        });
+      }
+
+      if (dataSource === 'both') {
+        const dualComparison = compareGroupVsPersonalProfiles(groupProfile, personalProfile, locale);
+        const primaryBench = (sampleMeta.personalGames > 0 || !groupRankBenchmark)
+          ? personalRankBenchmark
+          : groupRankBenchmark;
+        return res.json({
+          ok: true,
+          dataSource,
+          rankBenchmark: primaryBench,
+          personalRankBenchmark,
+          groupRankBenchmark,
+          dualComparison,
+          sampleMeta,
+        });
+      }
+
+      res.json({
+        ok: true,
+        dataSource: 'personal',
+        rankBenchmark: personalRankBenchmark,
+        sampleMeta,
+      });
     } catch (err) {
       next(err);
     }

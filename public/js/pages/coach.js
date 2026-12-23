@@ -38,6 +38,7 @@ import {
 } from '../core/ui.js';
 import { openChatWithPrompt, renderByokRecoveryCardHtml } from '../components/chat-widget.js';
 import { renderQuotaBarHtml } from '../components/quota-bar.js';
+import { addPracticeTodos } from '../components/todo-card.js';
 
 const METRIC_META = Object.freeze({
   adr: {
@@ -387,6 +388,14 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
       </article>`;
   };
 
+  const dualData = dataSource === 'both' ? (localState.dualData || null) : null;
+  const dualPersonalMap = new Map(
+    (Array.isArray(dualData?.personalRankBenchmark?.metrics) ? dualData.personalRankBenchmark.metrics : []).map((x) => [x.key, x])
+  );
+  const dualGroupMap = new Map(
+    (Array.isArray(dualData?.groupRankBenchmark?.metrics) ? dualData.groupRankBenchmark.metrics : []).map((x) => [x.key, x])
+  );
+
   const metricsHtml = orderedMetrics
     .map((m) => {
       const label = getMetricLabel(m.key, locale);
@@ -394,6 +403,21 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
       const infoAriaLabel = isFa ? `توضیح شاخص ${label}` : `About ${label}`;
       const vis = computeMetricBarVisual(m);
       const isInsuff = m.status === 'insufficient_data' || m.playerValue == null;
+
+      const pDual = dualPersonalMap.get(m.key);
+      const gDual = dualGroupMap.get(m.key);
+      const metricCompareHtml = (dataSource === 'both' && (pDual || gDual))
+        ? `<div class="coach-metric-compare">
+            <div class="coach-metric-compare__cell">
+              <span>${esc(isFa ? 'شخصی' : 'Personal')}</span>
+              <strong class="dir-ltr">${esc(pDual?.playerValue != null ? formatBenchmarkValue(pDual, pDual.playerValue) : '—')}</strong>
+            </div>
+            <div class="coach-metric-compare__cell">
+              <span>${esc(isFa ? 'کلاب ۵v۵' : '5v5 Club')}</span>
+              <strong class="dir-ltr">${esc(gDual?.playerValue != null ? formatBenchmarkValue(gDual, gDual.playerValue) : '—')}</strong>
+            </div>
+          </div>`
+        : '';
 
       return `
         <article class="coach-metric-card" data-metric-key="${esc(m.key)}" data-lower-better="${lowerBetter ? 'true' : 'false'}">
@@ -420,6 +444,7 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
                 </div>
                 <span class="text-2xs text-secondary">${esc(statusBadgeText(m.status, isFa))}${m.preliminarySample ? ` · ${esc(isFa ? 'نمونه اولیه' : 'Preliminary')}` : ''}</span>`
           }
+          ${metricCompareHtml}
         </article>`;
     })
     .join('');
@@ -487,10 +512,79 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
       }
       ${
         (analysis.drillPlan || []).length
-          ? `<div class="coach-report-box">
-              <h4 class="text-sm">${esc(isFa ? 'برنامه تمرینی پیشنهادی' : 'Targeted Drill Plan')}</h4>
-              <ul class="coach-report-list">${analysis.drillPlan.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-            </div>`
+          ? (() => {
+              const drills = analysis.drillPlan;
+              const selectedSet = new Set(Array.isArray(localState.selectedDrillIdx) ? localState.selectedDrillIdx : []);
+              const savedSet = new Set(Array.isArray(localState.savedDrillIdx) ? localState.savedDrillIdx : []);
+              const unsavedCount = drills.filter((_, idx) => !savedSet.has(idx)).length;
+              const selectedUnsaved = drills.filter((_, idx) => selectedSet.has(idx) && !savedSet.has(idx));
+              const allSelected = unsavedCount > 0 && selectedUnsaved.length === unsavedCount;
+              return `
+              <div class="coach-report-box coach-drills-box">
+                <div class="coach-drills-head">
+                  <div>
+                    <h4 class="text-sm">${esc(isFa ? 'برنامه تمرینی پیشنهادی' : 'Targeted Drill Plan')}</h4>
+                    <p class="text-2xs text-muted">${esc(
+                      isFa
+                        ? 'موارد دلخواه را تیک بزنید و به لیست تمرین (To-Do) داشبورد اضافه کنید.'
+                        : 'Select drills to add directly to your dashboard Practice To-Do List.'
+                    )}</p>
+                  </div>
+                  ${
+                    unsavedCount > 1
+                      ? `<button type="button" class="btn btn--ghost btn--sm" data-coach-action="toggle-all-drills"${localState.savingDrills ? ' disabled' : ''}>${esc(
+                          allSelected
+                            ? (isFa ? 'لغو انتخاب همه' : 'Clear all')
+                            : (isFa ? 'انتخاب همه' : 'Select all')
+                        )}</button>`
+                      : ''
+                  }
+                </div>
+                <div class="coach-drills-list" role="group" aria-label="${esc(isFa ? 'انتخاب تمرین‌ها برای لیست کارها' : 'Select drills for to-do list')}">
+                  ${drills
+                    .map((drillText, idx) => {
+                      const isSaved = savedSet.has(idx);
+                      const isSelected = selectedSet.has(idx) && !isSaved;
+                      const cls = isSaved
+                        ? 'coach-drill-item is-saved'
+                        : isSelected
+                          ? 'coach-drill-item is-selected'
+                          : 'coach-drill-item';
+                      return `
+                        <label class="${cls}">
+                          <input
+                            type="checkbox"
+                            class="coach-drill-item__check"
+                            data-coach-drill-toggle="${idx}"
+                            ${isSelected ? 'checked' : ''}
+                            ${isSaved || localState.savingDrills ? 'disabled' : ''}
+                          >
+                          <span class="coach-drill-item__text">${esc(drillText)}</span>
+                          ${isSaved ? `<span class="status-label status-label--ok">${esc(isFa ? 'اضافه شد' : 'Added')}</span>` : ''}
+                        </label>`;
+                    })
+                    .join('')}
+                </div>
+                <div class="coach-drills-foot">
+                  ${
+                    savedSet.size > 0
+                      ? `<a class="btn btn--ghost btn--sm" href="/dashboard" data-nav-link>${esc(isFa ? 'مشاهده در داشبورد' : 'View on Dashboard')}</a>`
+                      : ''
+                  }
+                  ${
+                    unsavedCount > 0
+                      ? `<button type="button" class="btn btn--primary btn--sm" data-coach-action="save-drills-todo"${selectedUnsaved.length === 0 || localState.savingDrills ? ' disabled' : ''}>${esc(
+                          localState.savingDrills
+                            ? (isFa ? 'در حال افزودن...' : 'Adding...')
+                            : isFa
+                              ? `افزودن به To-Do (${fmtDigits(selectedUnsaved.length)})`
+                              : `Add to To-Do (${selectedUnsaved.length})`
+                        )}</button>`
+                      : `<span class="text-xs text-muted">${esc(isFa ? 'همهٔ تمرین‌ها به لیست اضافه شدند.' : 'All drills added to your list.')}</span>`
+                  }
+                </div>
+              </div>`;
+            })()
           : ''
       }
       ${
@@ -526,6 +620,117 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
         'Suggest one measurable goal for my next match',
       ];
 
+  const sampleMeta = localState.sampleMeta || null;
+  const sourceLabelText = dataSource === 'group'
+    ? (isFa ? 'کلاب ۵v۵' : '5v5 Club')
+    : dataSource === 'both'
+      ? (isFa ? 'مقایسه دوگانه' : 'Compare Both')
+      : (isFa ? 'شخصی' : 'Personal');
+  const sourceSampleText = (() => {
+    if (localState.benchmarkLoading && !bench) {
+      return isFa ? 'در حال بارگذاری...' : 'Loading...';
+    }
+    if (dataSource === 'group') {
+      const g = Number(sampleMeta?.groupGames ?? 0);
+      return isFa ? `${fmtDigits(g)} بازی کلاب` : `${g} club matches`;
+    }
+    if (dataSource === 'both') {
+      const p = Number(sampleMeta?.personalGames ?? 0);
+      const g = Number(sampleMeta?.groupGames ?? 0);
+      return isFa
+        ? `شخصی: ${fmtDigits(p)} · کلاب: ${fmtDigits(g)}`
+        : `Personal: ${p} · Club: ${g}`;
+    }
+    const p = Number(sampleMeta?.personalGames ?? localState.matches?.length ?? 0);
+    return isFa ? `${fmtDigits(p)} بازی شخصی` : `${p} personal matches`;
+  })();
+
+  const dualCompareHtml = (() => {
+    if (dataSource !== 'both') return '';
+    const cmp = dualData?.dualComparison || null;
+    if (localState.benchmarkLoading && !cmp) {
+      return `<section class="coach-dual-card">
+        <div class="skeleton" style="height:110px;width:100%"></div>
+      </section>`;
+    }
+    if (!cmp) return '';
+    const gGames = Number(cmp.group_games ?? sampleMeta?.groupGames ?? 0);
+    const pGames = Number(cmp.personal_games ?? sampleMeta?.personalGames ?? 0);
+    const fmtDualCell = (val, unit) => {
+      if (val == null || !Number.isFinite(Number(val))) return '—';
+      const n = Number(val);
+      if (unit === 'games') return fmtDigits(Math.round(n));
+      if (unit === 'percent') return `${fmtNum(n, 1)}%`;
+      if (unit === 'ratio') return fmtNum(n, 2);
+      return fmtNum(n, 1);
+    };
+    const coreRows = cmp.core_comparison && typeof cmp.core_comparison === 'object'
+      ? Object.values(cmp.core_comparison)
+      : [];
+    const sharedMaps = Array.isArray(cmp.shared_maps_comparison) ? cmp.shared_maps_comparison : [];
+
+    return `<section class="coach-dual-card">
+      <div class="coach-dual-head">
+        <div class="stack stack--xs">
+          <h2 class="text-sm">${esc(isFa ? 'مقایسه کنار هم: شخصی در برابر کلاب ۵v۵' : 'Side-by-Side: Personal vs 5v5 Club')}</h2>
+          <p class="text-2xs text-muted">${esc(cmp.note || (isFa ? 'این دو کارنامه به‌صورت مجزا مقایسه می‌شوند و هیچ‌گاه با هم جمع نمی‌شوند.' : 'Both records are compared separately without ever merging or summing matches.'))}</p>
+        </div>
+        <div class="coach-dual-counts">
+          <span class="coach-source-pill coach-source-pill--personal">${esc(isFa ? `شخصی: ${fmtDigits(pGames)} بازی` : `Personal: ${pGames}`)}</span>
+          <span class="coach-source-pill coach-source-pill--group">${esc(isFa ? `کلاب ۵v۵: ${fmtDigits(gGames)} بازی` : `5v5 Club: ${gGames}`)}</span>
+        </div>
+      </div>
+      ${
+        cmp.status === 'insufficient_data' || !coreRows.length
+          ? `<p class="text-xs text-muted">${esc(cmp.reason || (isFa ? 'برای مقایسه دوگانه، حداقل یک بازی در هر دو منبع لازم است.' : 'At least one match in each source is required for dual comparison.'))}</p>`
+          : `<div class="coach-dual-table-wrap">
+              <table class="coach-dual-table">
+                <thead>
+                  <tr>
+                    <th>${esc(isFa ? 'شاخص' : 'Metric')}</th>
+                    <th class="is-num">${esc(isFa ? 'شخصی (استیم)' : 'Personal')}</th>
+                    <th class="is-num">${esc(isFa ? 'کلاب ۵v۵' : '5v5 Club')}</th>
+                    <th class="is-num">${esc(isFa ? 'تفاوت (شخصی − کلاب)' : 'Delta (Personal − Club)')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${coreRows.map((row) => {
+                    const pVal = row.personal_value ?? row.personal_steam ?? null;
+                    const gVal = row.group_value ?? row.group_5v5 ?? null;
+                    const delta = row.delta_personal_minus_group;
+                    const dec = row.unit === 'games' ? 0 : row.unit === 'ratio' ? 2 : 1;
+                    const suffix = row.unit === 'percent' ? '%' : '';
+                    const dCls = delta == null || Math.abs(Number(delta)) < 1e-4
+                      ? 'coach-delta--even'
+                      : Number(delta) > 0
+                        ? 'coach-delta--pos'
+                        : 'coach-delta--neg';
+                    return `<tr>
+                      <td>${esc(isFa ? (row.label_fa || row.label || row.key) : (row.label_en || row.label || row.key))}</td>
+                      <td class="is-num">${esc(fmtDualCell(pVal, row.unit))}</td>
+                      <td class="is-num">${esc(fmtDualCell(gVal, row.unit))}</td>
+                      <td class="is-num ${dCls}">${esc(delta == null ? '—' : fmtSignedDelta(Number(delta), dec, suffix))}</td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+            ${
+              sharedMaps.length
+                ? `<div class="coach-dual-maps">
+                    <span class="text-2xs text-muted">${esc(isFa ? 'مپ‌های مشترک' : 'Shared Maps')}</span>
+                    ${sharedMaps.map((sm) => `<div class="coach-dual-map-row">
+                      <strong class="entity-name-ltr">${esc(sm.map_name)}</strong>
+                      <span class="text-xs text-secondary dir-ltr">P: ${esc(sm.personal_steam?.adr_avg ?? '—')} ADR · ${esc(sm.personal_steam?.kd ?? '—')} K/D (${esc(sm.personal_steam?.games ?? 0)})</span>
+                      <span class="text-xs text-secondary dir-ltr">5v5: ${esc(sm.group_5v5?.adr_avg ?? '—')} ADR · ${esc(sm.group_5v5?.kd ?? '—')} K/D (${esc(sm.group_5v5?.games ?? 0)})</span>
+                    </div>`).join('')}
+                  </div>`
+                : ''
+            }`
+      }
+    </section>`;
+  })();
+
   return `
     <div class="coach-page">
       <header class="coach-head">
@@ -544,7 +749,10 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
 
       <section class="coach-tier-strip">
         <div class="coach-tier-strip__meta">
-          <span class="text-2xs text-muted">${esc(isFa ? 'سطح هدف فعلی' : 'Target Rank Tier')}</span>
+          <div class="cluster" style="gap:8px;flex-wrap:wrap">
+            <span class="text-2xs text-muted">${esc(isFa ? 'سطح هدف فعلی' : 'Target Rank Tier')}</span>
+            <span class="coach-source-pill coach-source-pill--${esc(dataSource)}">${esc(sourceLabelText)} · ${esc(sourceSampleText)}</span>
+          </div>
           <strong class="text-sm">${esc(currentTier)} → ${esc(nextTier)}</strong>
         </div>
         <div class="coach-tier-strip__pills">
@@ -554,6 +762,8 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
         </div>
       </section>
 
+      ${dualCompareHtml}
+
       <section class="coach-highlights">
         ${renderHighlight(strong, 'strong')}
         ${renderHighlight(gap, 'gap')}
@@ -561,7 +771,7 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
 
       <section class="stack stack--sm">
         <div class="cluster" style="justify-content:space-between">
-          <h2 class="text-sm">${esc(isFa ? 'معیار رنک ۹ شاخصی' : '9-Metric Rank Benchmarks')}</h2>
+          <h2 class="text-sm">${esc(isFa ? `معیار رنک ۹ شاخصی (${sourceLabelText})` : `9-Metric Rank Benchmarks (${sourceLabelText})`)}</h2>
           <a class="text-xs text-muted" href="/settings" data-nav-link>${esc(isFa ? 'تنظیم رنک و نقش' : 'Edit Rank & Role')}</a>
         </div>
         <div class="coach-metrics-grid">${metricsHtml}</div>
@@ -570,7 +780,10 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
       <section class="coach-analysis-card">
         <div class="coach-analysis-head">
           <div>
-            <h2 class="text-sm">${esc(isFa ? 'گزارش عمیق مربی AI' : 'Deep AI Coach Analysis')}</h2>
+            <div class="cluster" style="gap:8px;flex-wrap:wrap">
+              <h2 class="text-sm">${esc(isFa ? 'گزارش عمیق مربی AI' : 'Deep AI Coach Analysis')}</h2>
+              <span class="coach-source-pill coach-source-pill--${esc(dataSource)}">${esc(sourceLabelText)}</span>
+            </div>
             <p class="text-xs text-muted">${esc(isFa ? 'تحلیل کامل نقش، نقاط قوت، ضعف‌های اولویت‌دار و برنامهٔ تمرینی اختصاصی.' : 'Full playstyle diagnosis, prioritized weaknesses, and custom drill plan.')}</p>
           </div>
           <div class="coach-analysis-controls">
@@ -585,7 +798,18 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
           </div>
         </div>
         ${recoveryHtml}
-        ${localState.aiLoading ? `<div class="skeleton" style="height:140px;width:100%"></div>` : reportHtml}
+        ${
+          localState.aiLoading
+            ? `<div class="coach-analysis-loading">
+                <div class="skeleton" style="height:120px;width:100%"></div>
+                ${
+                  localState.responseStyle === 'deep'
+                    ? `<p class="text-xs text-muted">${esc(isFa ? 'تحلیل عمیق با بررسی کامل‌تر تاکتیکی انجام می‌شود و ممکن است ۳۰ تا ۶۰ ثانیه زمان ببرد...' : 'Deep tactical audit inspects more detail and may take 30–60 seconds...')}</p>`
+                    : ''
+                }
+              </div>`
+            : reportHtml
+        }
       </section>
 
       <section class="coach-starters-card">
@@ -613,6 +837,7 @@ export async function mount(ctx) {
   if (!container) return { unmount: () => {} };
 
   let disposed = false;
+  let benchmarkSeq = 0;
   const snap0 = getState();
   const localState = {
     publicUser: isPublicUserSession(),
@@ -625,11 +850,21 @@ export async function mount(ctx) {
     quota: snap0.quota || null,
     byok: snap0.byok || null,
     rankBenchmark: null,
+    dualData: null,
+    sampleMeta: null,
+    benchmarkLoading: false,
+    benchmarkBySource: { personal: null, group: null, both: null },
+    dualBySource: { personal: null, group: null, both: null },
+    sampleMetaBySource: { personal: null, group: null, both: null },
+    analysisBySource: { personal: null, group: null, both: null },
     responseStyle: 'balanced',
     aiAnalysis: null,
     aiLoading: false,
     aiError: '',
     byokRecoveryPayload: null,
+    selectedDrillIdx: [],
+    savedDrillIdx: [],
+    savingDrills: false,
   };
 
   const render = () => {
@@ -653,20 +888,50 @@ export async function mount(ctx) {
     container.innerHTML = renderCoachPageHtml(localState, locale);
   };
 
-  const fetchBenchmark = async () => {
+  const fetchBenchmark = async (targetSource = localState.dataSource) => {
     if (disposed || !isAuthenticated()) return;
+    const effectiveSource = resolveEffectiveDataSource(targetSource, {
+      publicUser: localState.publicUser,
+      lobbyMember: localState.lobbyMember,
+    });
+    const seq = ++benchmarkSeq;
+    localState.benchmarkLoading = true;
+    render();
     try {
       const res = await post('/api/personal/rank-benchmark', {
-        personalMatches: (localState.matches || []).slice(0, 120),
-        personalDriveToken: getDriveAccessToken() || '',
+        dataSource: effectiveSource,
+        personalMatches: effectiveSource !== 'group' ? (localState.matches || []).slice(0, 120) : [],
+        personalDriveToken: effectiveSource !== 'group' ? getDriveAccessToken() || '' : '',
         playerCalibration: getPlayerCalibrationPayload(),
         locale: getLocale(),
       });
-      if (!disposed && res?.rankBenchmark) {
-        localState.rankBenchmark = res.rankBenchmark;
+      if (disposed) return;
+      if (res?.rankBenchmark) {
+        localState.benchmarkBySource[effectiveSource] = res.rankBenchmark;
+      }
+      if (res?.sampleMeta) {
+        localState.sampleMetaBySource[effectiveSource] = res.sampleMeta;
+      }
+      if (effectiveSource === 'both') {
+        localState.dualBySource.both = {
+          dualComparison: res?.dualComparison || null,
+          personalRankBenchmark: res?.personalRankBenchmark || null,
+          groupRankBenchmark: res?.groupRankBenchmark || null,
+        };
+      }
+      if (seq === benchmarkSeq && localState.dataSource === effectiveSource) {
+        localState.rankBenchmark = localState.benchmarkBySource[effectiveSource] || null;
+        localState.sampleMeta = localState.sampleMetaBySource[effectiveSource] || null;
+        localState.dualData = effectiveSource === 'both' ? (localState.dualBySource.both || null) : null;
+      }
+    } catch {
+      // Keep any cached data if fetch fails
+    } finally {
+      if (!disposed && seq === benchmarkSeq) {
+        localState.benchmarkLoading = false;
         render();
       }
-    } catch {}
+    }
   };
 
   const runDeepAnalysis = async ({ useSiteQuotaOnce = false } = {}, _retryAfterRestore = false) => {
@@ -711,9 +976,18 @@ export async function mount(ctx) {
       if (disposed) return;
       if (res?.quota) setQuota(res.quota);
       if (res?.analysis) {
-        localState.aiAnalysis = res;
+        localState.analysisBySource[effectiveSource] = res;
+        if (localState.dataSource === effectiveSource) {
+          localState.aiAnalysis = res;
+          localState.selectedDrillIdx = [];
+          localState.savedDrillIdx = [];
+          localState.savingDrills = false;
+        }
         if (res.visualData?.rankBenchmark) {
-          localState.rankBenchmark = res.visualData.rankBenchmark;
+          localState.benchmarkBySource[effectiveSource] = res.visualData.rankBenchmark;
+          if (localState.dataSource === effectiveSource) {
+            localState.rankBenchmark = res.visualData.rankBenchmark;
+          }
         }
       }
     } catch (err) {
@@ -791,8 +1065,18 @@ export async function mount(ctx) {
         publicUser: localState.publicUser,
         lobbyMember: localState.lobbyMember,
       });
+      if (nextSrc === localState.dataSource) return;
       localState.dataSource = nextSrc;
+      localState.rankBenchmark = localState.benchmarkBySource[nextSrc] || null;
+      localState.sampleMeta = localState.sampleMetaBySource[nextSrc] || null;
+      localState.dualData = nextSrc === 'both' ? (localState.dualBySource.both || null) : null;
+      localState.aiAnalysis = localState.analysisBySource[nextSrc] || null;
+      localState.aiError = '';
+      localState.byokRecoveryPayload = null;
+      localState.selectedDrillIdx = [];
+      localState.savedDrillIdx = [];
       render();
+      await fetchBenchmark(nextSrc);
       return;
     }
 
@@ -867,6 +1151,58 @@ export async function mount(ctx) {
         prompt: '',
         context: { dataSource: resolveEffectiveDataSource(localState.dataSource, localState), scope: { mode: 'all' } },
       });
+    } else if (act === 'toggle-all-drills') {
+      const drills = Array.isArray(localState.aiAnalysis?.analysis?.drillPlan)
+        ? localState.aiAnalysis.analysis.drillPlan
+        : [];
+      const savedSet = new Set(localState.savedDrillIdx);
+      const unsavedIdx = drills.map((_, idx) => idx).filter((idx) => !savedSet.has(idx));
+      const selectedSet = new Set(localState.selectedDrillIdx);
+      const allSelected = unsavedIdx.length > 0 && unsavedIdx.every((idx) => selectedSet.has(idx));
+      localState.selectedDrillIdx = allSelected ? [] : unsavedIdx;
+      render();
+    } else if (act === 'save-drills-todo') {
+      if (localState.savingDrills) return;
+      const drills = Array.isArray(localState.aiAnalysis?.analysis?.drillPlan)
+        ? localState.aiAnalysis.analysis.drillPlan
+        : [];
+      const savedSet = new Set(localState.savedDrillIdx);
+      const targetIdx = (Array.isArray(localState.selectedDrillIdx) ? localState.selectedDrillIdx : [])
+        .filter((idx) => idx >= 0 && idx < drills.length && !savedSet.has(idx));
+      if (!targetIdx.length) return;
+      localState.savingDrills = true;
+      render();
+      try {
+        const res = await addPracticeTodos(
+          targetIdx.map((idx) => ({ text: drills[idx], description: '' })),
+          { source: 'ai_report' }
+        );
+        const nextSaved = new Set(localState.savedDrillIdx);
+        targetIdx.forEach((idx) => nextSaved.add(idx));
+        localState.savedDrillIdx = Array.from(nextSaved);
+        localState.selectedDrillIdx = localState.selectedDrillIdx.filter((idx) => !nextSaved.has(idx));
+        const isFaToast = getLocale() === 'fa';
+        if (res.added.length) {
+          toast(
+            isFaToast
+              ? `${fmtDigits(res.added.length)} تمرین به لیست To-Do داشبورد اضافه شد.`
+              : `Added ${res.added.length} drill(s) to your Practice To-Do List.`,
+            'ok'
+          );
+        } else {
+          toast(
+            isFaToast
+              ? 'موارد انتخاب‌شده قبلاً در لیست تمرین وجود داشتند.'
+              : 'Selected drills were already in your Practice To-Do List.',
+            'info'
+          );
+        }
+      } catch (err) {
+        toast(err?.message || (getLocale() === 'fa' ? 'افزودن به لیست انجام نشد.' : 'Could not add drills.'), 'danger');
+      } finally {
+        localState.savingDrills = false;
+        render();
+      }
     }
   };
 
@@ -874,6 +1210,16 @@ export async function mount(ctx) {
     const target = ev.target;
     if (target?.matches?.('[data-coach-style]')) {
       localState.responseStyle = target.value || 'balanced';
+      return;
+    }
+    if (target?.matches?.('[data-coach-drill-toggle]')) {
+      const idx = Number(target.getAttribute('data-coach-drill-toggle'));
+      if (!Number.isInteger(idx) || idx < 0) return;
+      const next = new Set(Array.isArray(localState.selectedDrillIdx) ? localState.selectedDrillIdx : []);
+      if (target.checked) next.add(idx);
+      else next.delete(idx);
+      localState.selectedDrillIdx = Array.from(next);
+      render();
     }
   };
 
@@ -893,8 +1239,8 @@ export async function mount(ctx) {
 
   const unsubDrive = subscribeDriveState(() => {
     if (disposed) return;
-    if (getDriveAccessToken() && !getDriveState().loading) {
-      void fetchBenchmark();
+    if (getDriveAccessToken() && !getDriveState().loading && localState.dataSource !== 'group') {
+      void fetchBenchmark(localState.dataSource);
     }
   });
 

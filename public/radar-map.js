@@ -697,6 +697,36 @@
     const rawUtilType = pt.utility_type || pt.grenade_type || pt.type || null;
     const utilSubtype = opts.isUtility || rawUtilType ? normalizeUtilitySubtype(rawUtilType || 'utility') : null;
     const fcRaw = toFinite(pt.failed_count);
+    const computePairDistM = (p1x, p1y, w1, p2x, p2y, w2) => {
+      if (w1 && w2 && Number.isFinite(w1.x) && Number.isFinite(w1.y) && Number.isFinite(w2.x) && Number.isFinite(w2.y)) {
+        const dz = Number.isFinite(w1.z) && Number.isFinite(w2.z) ? (w2.z - w1.z) : 0;
+        return Math.round(Math.hypot(w2.x - w1.x, w2.y - w1.y, dz) * 0.0254 * 10) / 10;
+      }
+      const meta = MAP_RADAR_META[mapKey];
+      if (meta && Number.isFinite(meta.scale) && Number.isFinite(p1x) && Number.isFinite(p1y) && Number.isFinite(p2x) && Number.isFinite(p2y)) {
+        return Math.round(Math.hypot(p2x - p1x, p2y - p1y) * meta.scale * 0.0254 * 10) / 10;
+      }
+      return null;
+    };
+    const cpX = clampCoord(pt.counterpart_x);
+    const cpY = clampCoord(pt.counterpart_y);
+    const orX = clampCoord(pt.origin_x);
+    const orY = clampCoord(pt.origin_y);
+    const worldPos = pt.world_pos && Number.isFinite(toFinite(pt.world_pos.x)) && Number.isFinite(toFinite(pt.world_pos.y))
+      ? { x: toFinite(pt.world_pos.x), y: toFinite(pt.world_pos.y), z: toFinite(pt.world_pos.z) ?? 0 }
+      : null;
+    const cpWorld = pt.counterpart_world_pos && Number.isFinite(toFinite(pt.counterpart_world_pos.x)) && Number.isFinite(toFinite(pt.counterpart_world_pos.y))
+      ? { x: toFinite(pt.counterpart_world_pos.x), y: toFinite(pt.counterpart_world_pos.y), z: toFinite(pt.counterpart_world_pos.z) ?? 0 }
+      : null;
+    const orWorld = pt.origin_world_pos && Number.isFinite(toFinite(pt.origin_world_pos.x)) && Number.isFinite(toFinite(pt.origin_world_pos.y))
+      ? { x: toFinite(pt.origin_world_pos.x), y: toFinite(pt.origin_world_pos.y), z: toFinite(pt.origin_world_pos.z) ?? 0 }
+      : null;
+    let distM = toFinite(pt.distance_m);
+    if (distM === null && cpX !== null && cpY !== null) {
+      distM = computePairDistM(rx, ry, worldPos, cpX, cpY, cpWorld);
+    } else if (distM === null && orX !== null && orY !== null) {
+      distM = computePairDistM(orX, orY, orWorld, rx, ry, worldPos);
+    }
     const baseEntry = {
       radar_x: rx,
       radar_y: ry,
@@ -716,6 +746,24 @@
       teammates_blinded: teammatesBlinded,
       popped_midair: poppedMidair,
       is_trade: Boolean(pt.is_trade),
+      ...(cpX !== null && cpY !== null ? {
+        counterpart_x: cpX,
+        counterpart_y: cpY,
+        counterpart_level: pt.counterpart_level === 'upper' || pt.counterpart_level === 'lower' ? pt.counterpart_level : null,
+        counterpart_callout: pt.counterpart_callout
+          ? resolvePointCalloutName(mapKey, { radar_x: cpX, radar_y: cpY, level: pt.counterpart_level, area_callout: pt.counterpart_callout })
+          : resolvePointCalloutName(mapKey, { radar_x: cpX, radar_y: cpY, level: pt.counterpart_level }),
+        counterpart_role: pt.counterpart_role === 'attacker' || pt.counterpart_role === 'victim' ? pt.counterpart_role : null,
+      } : {}),
+      ...(orX !== null && orY !== null ? {
+        origin_x: orX,
+        origin_y: orY,
+        origin_level: pt.origin_level === 'upper' || pt.origin_level === 'lower' ? pt.origin_level : null,
+        origin_callout: pt.origin_callout
+          ? resolvePointCalloutName(mapKey, { radar_x: orX, radar_y: orY, level: pt.origin_level, area_callout: pt.origin_callout })
+          : resolvePointCalloutName(mapKey, { radar_x: orX, radar_y: orY, level: pt.origin_level }),
+      } : {}),
+      ...(distM !== null && distM >= 0 ? { distance_m: distM } : {}),
     };
 
     if (fcRaw !== null && fcRaw > 0 && fcRaw < count) {
@@ -796,8 +844,13 @@
             const isHs = Boolean(ev.headshot || ev.is_headshot || ev.data?.headshot);
             const isTrade = Boolean(ev.is_trade || ev.trade || ev.data?.is_trade);
             const dmgVal = toFinite(ev.damage ?? ev.data?.damage);
+            const attWorldPos = ev.position && typeof ev.position === 'object' ? ev.position : null;
+            const vicWorldPos = ev.target_position && typeof ev.target_position === 'object' ? ev.target_position : null;
             if (!hasPlayerFilter || (killerPid && String(killerPid) === focusPid)) {
               if (killPos) {
+                const hasDistinctVictim = deathPos && (
+                  Math.hypot(deathPos.radar_x - killPos.radar_x, deathPos.radar_y - killPos.radar_y) >= 1.5
+                );
                 pushPoint(points.kills, mapKey, {
                   ...killPos,
                   count: 1,
@@ -810,11 +863,23 @@
                   headshot: isHs,
                   is_trade: isTrade,
                   damage: dmgVal,
+                  world_pos: attWorldPos,
+                  ...(hasDistinctVictim ? {
+                    counterpart_x: deathPos.radar_x,
+                    counterpart_y: deathPos.radar_y,
+                    counterpart_level: deathPos.level || null,
+                    counterpart_callout: ev.target_area_callout || null,
+                    counterpart_role: 'victim',
+                    counterpart_world_pos: vicWorldPos,
+                  } : {}),
                 });
               }
             }
             if (!hasPlayerFilter || (victimPid && String(victimPid) === focusPid)) {
               if (deathPos) {
+                const hasDistinctAttacker = killPos && (
+                  Math.hypot(killPos.radar_x - deathPos.radar_x, killPos.radar_y - deathPos.radar_y) >= 1.5
+                );
                 pushPoint(points.deaths, mapKey, {
                   ...deathPos,
                   count: 1,
@@ -827,6 +892,15 @@
                   headshot: isHs,
                   is_trade: isTrade,
                   damage: dmgVal,
+                  world_pos: vicWorldPos,
+                  ...(hasDistinctAttacker ? {
+                    counterpart_x: killPos.radar_x,
+                    counterpart_y: killPos.radar_y,
+                    counterpart_level: killPos.level || null,
+                    counterpart_callout: ev.area_callout || null,
+                    counterpart_role: 'attacker',
+                    counterpart_world_pos: attWorldPos,
+                  } : {}),
                 });
               }
             }
@@ -854,6 +928,8 @@
             const uPid = ev.actor_id || ev.player_id || ev.actor_player_id || null;
             if (!hasPlayerFilter || !uPid || String(uPid) === focusPid) {
               const pos = readEventRadarPos(mapKey, ev.radar_position, ev.position, qUnits);
+              const originPos = readEventRadarPos(mapKey, ev.start_radar_position, ev.start_position, qUnits);
+              const hasOrigin = pos && originPos && Math.hypot(pos.radar_x - originPos.radar_x, pos.radar_y - originPos.radar_y) >= 2;
               if (pos) {
                 pushPoint(points.utility, mapKey, {
                   ...pos,
@@ -866,6 +942,14 @@
                   damage_dealt: toFinite(ev.damage_dealt ?? ev.damage ?? ev.data?.damage_dealt ?? ev.data?.damage),
                   failed: ev.failed ?? ev.data?.failed,
                   side: ev.actor_side || ev.side || null,
+                  world_pos: ev.position && typeof ev.position === 'object' ? ev.position : null,
+                  ...(hasOrigin ? {
+                    origin_x: originPos.radar_x,
+                    origin_y: originPos.radar_y,
+                    origin_level: originPos.level || null,
+                    origin_callout: ev.start_area_callout || null,
+                    origin_world_pos: ev.start_position && typeof ev.start_position === 'object' ? ev.start_position : null,
+                  } : {}),
                 }, { isUtility: true });
               }
             }
@@ -875,9 +959,12 @@
           if (!th || typeof th !== 'object') continue;
           const thPid = th.player_id || null;
           if (hasPlayerFilter && (!thPid || String(thPid) !== focusPid)) continue;
-          const pos =
-            readEventRadarPos(mapKey, th.end_radar_position, th.end_position, qUnits) ||
-            readEventRadarPos(mapKey, th.start_radar_position, th.start_position, qUnits);
+          const endPos = readEventRadarPos(mapKey, th.end_radar_position, th.end_position, qUnits);
+          const startPos = readEventRadarPos(mapKey, th.start_radar_position, th.start_position, qUnits);
+          const pos = endPos || startPos;
+          const hasOrigin = Boolean(
+            endPos && startPos && Math.hypot(endPos.radar_x - startPos.radar_x, endPos.radar_y - startPos.radar_y) >= 2
+          );
           if (pos) {
             pushPoint(points.utility, mapKey, {
               ...pos,
@@ -894,6 +981,14 @@
               failed: th.failed,
               effective: th.effective,
               side: th.side || null,
+              world_pos: th.end_position && typeof th.end_position === 'object' ? th.end_position : null,
+              ...(hasOrigin ? {
+                origin_x: startPos.radar_x,
+                origin_y: startPos.radar_y,
+                origin_level: startPos.level || null,
+                origin_callout: th.start_area_callout || null,
+                origin_world_pos: th.start_position && typeof th.start_position === 'object' ? th.start_position : null,
+              } : {}),
             }, { isUtility: true });
           }
         }
@@ -1004,6 +1099,49 @@
     });
   }
 
+  const RADAR_MAX_CLUSTER_MEMBERS = 20;
+
+  function slimRadarMember(pt, rx, ry, lvl, callout, isUtility, utilSub, isFail) {
+    const m = {
+      radar_x: rx,
+      radar_y: ry,
+      level: lvl || null,
+      area_callout: callout || pt?.area_callout || null,
+    };
+    if (pt?.round_number != null) m.round_number = pt.round_number;
+    if (pt?.side) m.side = pt.side;
+    if (pt?.actor_name) m.actor_name = pt.actor_name;
+    if (pt?.victim_name) m.victim_name = pt.victim_name;
+    if (pt?.weapon) m.weapon = pt.weapon;
+    if (pt?.headshot) m.headshot = true;
+    if (pt?.is_trade) m.is_trade = true;
+    if (pt?.damage != null) m.damage = pt.damage;
+    if (pt?.enemies_blinded != null) m.enemies_blinded = pt.enemies_blinded;
+    if (pt?.teammates_blinded != null) m.teammates_blinded = pt.teammates_blinded;
+    if (pt?.distance_m != null && Number.isFinite(Number(pt.distance_m))) m.distance_m = Number(pt.distance_m);
+    if (pt?.bombsite) m.bombsite = pt.bombsite;
+    if (toFinite(pt?.counterpart_x) !== null && toFinite(pt?.counterpart_y) !== null) {
+      m.counterpart_x = clampCoord(pt.counterpart_x);
+      m.counterpart_y = clampCoord(pt.counterpart_y);
+      if (pt.counterpart_level) m.counterpart_level = pt.counterpart_level;
+      if (pt.counterpart_callout) m.counterpart_callout = pt.counterpart_callout;
+      if (pt.counterpart_role) m.counterpart_role = pt.counterpart_role;
+    }
+    if (toFinite(pt?.origin_x) !== null && toFinite(pt?.origin_y) !== null) {
+      m.origin_x = clampCoord(pt.origin_x);
+      m.origin_y = clampCoord(pt.origin_y);
+      if (pt.origin_level) m.origin_level = pt.origin_level;
+      if (pt.origin_callout) m.origin_callout = pt.origin_callout;
+    }
+    if (isUtility) {
+      m.utility_type = pt?.utility_type || utilSub;
+      m.utility_subtype = utilSub;
+      m.failed = isFail;
+      if (pt?.failure_reason) m.failure_reason = pt.failure_reason;
+    }
+    return m;
+  }
+
   function quantizePointList(mapKey, list, maxCap = 64, opts = {}) {
     const bins = new Map();
     for (const pt of list || []) {
@@ -1033,8 +1171,13 @@
           utility_subtype: opts.isUtility ? utilSub : null,
           failed: isFail,
           failed_count: 0,
+          singleSample: w === 1 ? pt : null,
+          members: [],
+          membersTotal: 0,
         };
         bins.set(key, cell);
+      } else {
+        cell.singleSample = null;
       }
       cell.xSum += rx * w;
       cell.ySum += ry * w;
@@ -1044,10 +1187,45 @@
         ? resolveBombPlantCallout(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null, area_callout: pt.area_callout, bombsite: pt.bombsite })
         : (pt.area_callout || resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null }));
       if (cName) cell.callouts.set(cName, (cell.callouts.get(cName) || 0) + w);
+
+      const incomingMembers = Array.isArray(pt?.members) && pt.members.length > 0
+        ? pt.members
+        : [pt];
+      cell.membersTotal += Math.max(incomingMembers.length, Number(pt?.members_total) || 0);
+      for (const mRaw of incomingMembers) {
+        if (cell.members.length >= RADAR_MAX_CLUSTER_MEMBERS) break;
+        const mrx = clampCoord(mRaw?.radar_x) ?? rx;
+        const mry = clampCoord(mRaw?.radar_y) ?? ry;
+        const mLvl = mRaw?.level === 'upper' || mRaw?.level === 'lower' ? mRaw.level : (lvl || '');
+        const mSub = opts.isUtility ? normalizeUtilitySubtype(mRaw?.utility_subtype || mRaw?.utility_type || utilSub) : '';
+        const mFail = opts.isUtility ? Boolean(mRaw?.failed ?? isFail) : false;
+        const mCallout = opts.isBombPlant
+          ? resolveBombPlantCallout(mapKey, { radar_x: mrx, radar_y: mry, level: mLvl || null, area_callout: mRaw?.area_callout || cName, bombsite: mRaw?.bombsite || pt.bombsite })
+          : (mRaw?.area_callout || cName || resolvePointCalloutName(mapKey, { radar_x: mrx, radar_y: mry, level: mLvl || null }));
+        cell.members.push(slimRadarMember(mRaw, mrx, mry, mLvl, mCallout, Boolean(opts.isUtility), mSub, mFail));
+      }
     }
     return [...bins.values()]
       .map((cell) => {
         const topCallout = [...cell.callouts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+        if (cell.count === 1 && cell.singleSample) {
+          const s = cell.singleSample;
+          const singleOut = {
+            ...s,
+            radar_x: clampCoord(cell.xSum),
+            radar_y: clampCoord(cell.ySum),
+            count: 1,
+            level: cell.level,
+            area_callout: topCallout || s.area_callout || null,
+          };
+          if (opts.isUtility) {
+            singleOut.utility_type = cell.utility_type || cell.utility_subtype;
+            singleOut.utility_subtype = cell.utility_subtype;
+            singleOut.failed = cell.failed;
+            singleOut.failed_count = cell.failed ? 1 : 0;
+          }
+          return singleOut;
+        }
         const out = {
           radar_x: clampCoord(cell.xSum / cell.count),
           radar_y: clampCoord(cell.ySum / cell.count),
@@ -1055,6 +1233,10 @@
           level: cell.level,
           area_callout: topCallout,
         };
+        if (cell.members.length > 0) {
+          out.members = cell.members;
+          out.members_total = Math.max(cell.membersTotal, cell.members.length, cell.count);
+        }
         if (opts.isUtility) {
           out.utility_type = cell.utility_type || cell.utility_subtype;
           out.utility_subtype = cell.utility_subtype;
@@ -1644,6 +1826,7 @@
     const plantsSvg = layers.bomb_plants ? renderRadarMarkersSvg(dataset.points.bomb_plants, 'bomb_plants', levelFilter, activeZone, selectedEvent, viewState) : '';
     const deathsSvg = layers.deaths ? renderRadarMarkersSvg(dataset.points.deaths, 'deaths', levelFilter, activeZone, selectedEvent, viewState) : '';
     const killsSvg = layers.kills ? renderRadarMarkersSvg(dataset.points.kills, 'kills', levelFilter, activeZone, selectedEvent, viewState) : '';
+    const vectorSvg = renderRadarVectorOverlaySvg(selectedEvent, getLocale() === 'fa');
 
     return `<svg class="cs2-radar-svg" dir="ltr" viewBox="0 0 1024 1024" role="img" aria-label="${escHtml(`${L.svgAria}: ${dataset.mapLabel}`)}">
       <defs>
@@ -1666,7 +1849,132 @@
       <g class="cs2-radar-layer-bomb">${plantsSvg}</g>
       <g class="cs2-radar-layer-deaths">${deathsSvg}</g>
       <g class="cs2-radar-layer-kills">${killsSvg}</g>
+      <g class="cs2-radar-layer-vector" aria-hidden="true" style="pointer-events:none">${vectorSvg}</g>
     </svg>`;
+  }
+
+  const CLUSTER_VECTOR_PALETTE = Object.freeze({
+    kills: ['#c8f36b', '#4ade80', '#38bdf8', '#facc15', '#a78bfa', '#2dd4bf'],
+    deaths: ['#ff6b72', '#fb923c', '#f472b6', '#fbbf24', '#e879f9', '#f87171'],
+    utility: ['#38bdf8', '#facc15', '#fb923c', '#a78bfa', '#4ade80', '#f472b6'],
+  });
+
+  function renderRadarVectorOverlaySvg(selectedEvent, isFa = false) {
+    if (!selectedEvent || !selectedEvent.point) return '';
+    const pt = selectedEvent.point;
+    const type = selectedEvent.type;
+    const baseX = toFinite(pt.radar_x);
+    const baseY = toFinite(pt.radar_y);
+    if (baseX === null || baseY === null) return '';
+
+    const sourceItems = Array.isArray(pt.members) && pt.members.length > 0 ? pt.members : [pt];
+    const isCluster = sourceItems.length > 1;
+    const palette = CLUSTER_VECTOR_PALETTE[type] || CLUSTER_VECTOR_PALETTE.kills;
+
+    const vectors = [];
+    for (let i = 0; i < sourceItems.length; i += 1) {
+      const m = sourceItems[i];
+      if (!m) continue;
+      const x1 = toFinite(m.radar_x) ?? baseX;
+      const y1 = toFinite(m.radar_y) ?? baseY;
+      let x2 = null;
+      let y2 = null;
+      let lineColor = palette[i % palette.length];
+      let markerStroke = '#ff6b72';
+      let markerFill = 'rgba(255, 107, 114, 0.25)';
+      let roleLabel = '';
+      let isOrigin = false;
+
+      if ((type === 'kills' || type === 'deaths') && toFinite(m.counterpart_x) !== null && toFinite(m.counterpart_y) !== null) {
+        x2 = toFinite(m.counterpart_x);
+        y2 = toFinite(m.counterpart_y);
+        if (type === 'kills') {
+          if (!isCluster) lineColor = '#c8f36b';
+          markerStroke = isCluster ? lineColor : '#ff6b72';
+          markerFill = 'rgba(220, 38, 38, 0.28)';
+          roleLabel = isFa ? 'مضروب' : 'Victim';
+        } else {
+          if (!isCluster) lineColor = '#ff6b72';
+          markerStroke = isCluster ? lineColor : '#fb923c';
+          markerFill = 'rgba(251, 146, 60, 0.28)';
+          roleLabel = isFa ? 'ضارب' : 'Shooter';
+        }
+      } else if (type === 'utility' && toFinite(m.origin_x) !== null && toFinite(m.origin_y) !== null) {
+        x2 = toFinite(m.origin_x);
+        y2 = toFinite(m.origin_y);
+        const utilSub = normalizeUtilitySubtype(m.utility_subtype || m.utility_type || pt.utility_subtype || pt.utility_type);
+        const st = UTILITY_SUBTYPE_STYLE[utilSub] || UTILITY_SUBTYPE_STYLE.other;
+        lineColor = isCluster ? palette[i % palette.length] : (st.stroke || '#38bdf8');
+        markerStroke = lineColor;
+        markerFill = 'rgba(15, 23, 42, 0.82)';
+        roleLabel = isFa ? 'پرتاب' : 'Throw';
+        isOrigin = true;
+      } else {
+        continue;
+      }
+
+      const pxDist = Math.hypot(x2 - x1, y2 - y1);
+      if (pxDist < 2) continue;
+      vectors.push({
+        idx: i + 1,
+        round: m.round_number,
+        x1,
+        y1,
+        x2,
+        y2,
+        lineColor,
+        markerStroke,
+        markerFill,
+        roleLabel,
+        isOrigin,
+        distanceM: m.distance_m != null && Number.isFinite(Number(m.distance_m)) ? Number(m.distance_m) : null,
+      });
+    }
+
+    if (!vectors.length) return '';
+
+    const multi = vectors.length > 1 || isCluster;
+    const linesSvg = vectors.map((v) => `
+      <line class="cs2-rm-vector-halo" x1="${v.x1}" y1="${v.y1}" x2="${v.x2}" y2="${v.y2}" stroke="rgba(7, 12, 17, 0.84)" stroke-width="${multi ? '5.2' : '6.5'}" stroke-dasharray="10 7" stroke-linecap="round"></line>
+      <line class="cs2-rm-vector-line" x1="${v.x1}" y1="${v.y1}" x2="${v.x2}" y2="${v.y2}" stroke="${v.lineColor}" stroke-width="${multi ? '2.5' : '3'}" stroke-dasharray="10 7" stroke-linecap="round"></line>
+    `).join('');
+
+    const markersSvg = vectors.map((v) => {
+      if (v.isOrigin) {
+        return `<circle cx="${v.x2}" cy="${v.y2}" r="${multi ? '9.5' : '11'}" fill="${v.markerFill}" stroke="${v.markerStroke}" stroke-width="2.8"></circle>
+          <circle cx="${v.x2}" cy="${v.y2}" r="3.2" fill="${v.markerStroke}"></circle>`;
+      }
+      if (type === 'kills') {
+        return `<circle cx="${v.x2}" cy="${v.y2}" r="${multi ? '11' : '13'}" fill="${v.markerFill}" stroke="${v.markerStroke}" stroke-width="2.8"></circle>
+          <line x1="${(v.x2 - 5).toFixed(1)}" y1="${(v.y2 - 5).toFixed(1)}" x2="${(v.x2 + 5).toFixed(1)}" y2="${(v.y2 + 5).toFixed(1)}" stroke="#fff5f5" stroke-width="2.2" stroke-linecap="round"></line>
+          <line x1="${(v.x2 + 5).toFixed(1)}" y1="${(v.y2 - 5).toFixed(1)}" x2="${(v.x2 - 5).toFixed(1)}" y2="${(v.y2 + 5).toFixed(1)}" stroke="#fff5f5" stroke-width="2.2" stroke-linecap="round"></line>`;
+      }
+      return `<circle cx="${v.x2}" cy="${v.y2}" r="${multi ? '11' : '13'}" fill="${v.markerFill}" stroke="${v.markerStroke}" stroke-width="2.8"></circle>
+        <circle cx="${v.x2}" cy="${v.y2}" r="4" fill="#fff7ed" stroke="${v.markerStroke}" stroke-width="1.5"></circle>`;
+    }).join('');
+
+    const labelsSvg = vectors.map((v) => {
+      const labelY = v.y2 > 60 ? v.y2 - 16 : v.y2 + 26;
+      const endpointText = multi
+        ? `#${v.idx}${v.round ? ` · R${v.round}` : ''}`
+        : v.roleLabel;
+      const mx = (v.x1 + v.x2) / 2;
+      const my = (v.y1 + v.y2) / 2;
+      const distLabel = v.distanceM !== null ? `${v.distanceM.toFixed(1)}m` : '';
+      const distW = multi ? 48 : 56;
+      const distH = multi ? 19 : 22;
+      const distBadge = distLabel
+        ? `<g class="cs2-rm-vector-dist">
+             <rect x="${(mx - distW / 2).toFixed(1)}" y="${(my - distH / 2).toFixed(1)}" width="${distW}" height="${distH}" rx="${Math.round(distH / 2)}" fill="rgba(7, 12, 17, 0.9)" stroke="${v.lineColor}" stroke-width="1.4"></rect>
+             <text x="${mx.toFixed(1)}" y="${(my + 3.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="${multi ? '10.2' : '11.5'}" font-weight="800" fill="#f8fafc">${escHtml(distLabel)}</text>
+           </g>`
+        : '';
+      return `
+        <text class="cs2-rm-vector-label" x="${v.x2}" y="${labelY.toFixed(1)}" text-anchor="middle" direction="${multi ? 'ltr' : (isFa ? 'rtl' : 'ltr')}" font-size="${multi ? '11.5' : '12.5'}" font-weight="800" fill="${multi ? v.lineColor : '#f8fafc'}" stroke="rgba(7, 12, 17, 0.95)" stroke-width="3.8" stroke-linejoin="round" paint-order="stroke fill">${escHtml(endpointText)}</text>
+        ${distBadge}`;
+    }).join('');
+
+    return `${linesSvg}${markersSvg}${labelsSvg}`;
   }
 
   function renderZoneInspectorHtml(dataset, viewState = {}, radarId = '') {
@@ -1971,6 +2279,50 @@
     return { prompt: prompt.slice(0, 880), displayText: `${typeEn} @ ${zone}`, radarFocus };
   }
 
+  function buildPositioningCoachQuery(dataset, viewState, evInfo, opts = {}) {
+    const isFa = (opts.locale || getLocale()) === 'fa';
+    const pt = evInfo?.point;
+    const type = evInfo?.type || 'kills';
+    if (!pt) return null;
+    const mapLabel = dataset?.mapLabel || dataset?.mapKey || 'Map';
+    const zone = pt.area_callout || (isFa ? 'ناحیه نامشخص' : 'Unknown zone');
+    const typeEn = type === 'kills' ? 'Kill' : type === 'deaths' ? 'Death' : type === 'bomb_plants' ? 'Bomb Plant' : 'Utility';
+    const typeFa = type === 'kills' ? 'کیل' : type === 'deaths' ? 'مرگ' : type === 'bomb_plants' ? 'کاشت بمب' : 'یوتیلیتی';
+    const parts = [];
+    if (pt.round_number) parts.push(isFa ? `راند ${pt.round_number}` : `Round ${pt.round_number}`);
+    if (pt.side) parts.push(String(pt.side).toUpperCase());
+    if (pt.weapon) parts.push(pt.weapon);
+    if (pt.utility_type) parts.push(pt.utility_type);
+    if (pt.failed) parts.push(isFa ? 'ناموفق' : 'Failed');
+    if (pt.headshot) parts.push(isFa ? 'هدشات' : 'Headshot');
+    if (pt.is_trade) parts.push(isFa ? 'ترید' : 'Trade');
+    if (type === 'kills' && pt.counterpart_callout) {
+      parts.push(isFa ? `موقعیت مضروب: ${pt.counterpart_callout}` : `Victim at: ${pt.counterpart_callout}`);
+    } else if (type === 'deaths' && pt.counterpart_callout) {
+      parts.push(isFa ? `موقعیت ضارب: ${pt.counterpart_callout}` : `Shooter at: ${pt.counterpart_callout}`);
+    } else if (type === 'utility' && pt.origin_callout) {
+      parts.push(isFa ? `محل پرتاب: ${pt.origin_callout}` : `Thrown from: ${pt.origin_callout}`);
+    }
+    if (pt.distance_m != null && Number.isFinite(Number(pt.distance_m))) {
+      parts.push(isFa ? `فاصله: ${Number(pt.distance_m).toFixed(1)} متر` : `Distance: ${Number(pt.distance_m).toFixed(1)}m`);
+    }
+    const metaStr = parts.join(' | ');
+    const prompt = isFa
+      ? `جای‌گیری (پوزیشنینگ) من در این رویداد روی مپ ${mapLabel} را بررسی کن: «${typeFa}» در زون «${zone}»${metaStr ? ` (${metaStr})` : ''}. آیا جای‌گیری من درست بود یا اشتباه؟ دقیق توضیح بده چطور این جای‌گیری باعث این نتیجه شد و در موقعیت مشابه چه زاویه یا جای‌گیری بهتری بگیرم؟`
+      : `Analyze my positioning in this event on ${mapLabel}: ${typeEn} at "${zone}"${metaStr ? ` (${metaStr})` : ''}. Was my positioning right or wrong? Explain how it led to this outcome and what better angle or position I should take next time.`;
+    const radarFocus = {
+      mapKey: dataset?.mapKey || '',
+      mapLabel,
+      zoneName: pt.area_callout || '',
+      eventType: type,
+      levelFilter: viewState?.levelFilter || 'all',
+      roundNumber: pt.round_number || null,
+      weapon: pt.weapon || null,
+      focus: 'positioning',
+    };
+    return { prompt: prompt.slice(0, 920), displayText: `${isFa ? 'جای‌گیری' : 'Positioning'}: ${typeEn} @ ${zone}`, radarFocus };
+  }
+
   function renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach }) {
     const typeMeta = {
       kills: { en: 'Kill Event', fa: 'رویداد کیل', cls: 'is-kill' },
@@ -1992,6 +2344,22 @@
       if (pt.actor_name && selectedEvent.type !== 'deaths') rows.push([isFa ? 'بازیکن' : 'Player', pt.actor_name, true]);
       if (pt.actor_name && selectedEvent.type === 'deaths') rows.push([isFa ? 'قاتل' : 'Killer', pt.actor_name, true]);
       if (pt.victim_name) rows.push([isFa ? 'قربانی' : 'Victim', pt.victim_name, true]);
+      if (selectedEvent.type === 'kills' && toFinite(pt.counterpart_x) !== null) {
+        rows.push([isFa ? 'محل مضروب' : 'Victim Position', pt.counterpart_callout || `${Math.round(pt.counterpart_x)}, ${Math.round(pt.counterpart_y)}`, true]);
+      } else if (selectedEvent.type === 'deaths' && toFinite(pt.counterpart_x) !== null) {
+        rows.push([isFa ? 'محل ضارب' : 'Shooter Position', pt.counterpart_callout || `${Math.round(pt.counterpart_x)}, ${Math.round(pt.counterpart_y)}`, true]);
+      } else if (selectedEvent.type === 'utility' && toFinite(pt.origin_x) !== null) {
+        rows.push([isFa ? 'محل پرتاب' : 'Throw Origin', pt.origin_callout || `${Math.round(pt.origin_x)}, ${Math.round(pt.origin_y)}`, true]);
+      }
+      if (pt.distance_m != null && Number.isFinite(Number(pt.distance_m))) {
+        rows.push([
+          selectedEvent.type === 'utility'
+            ? (isFa ? 'مسافت پرتاب' : 'Throw Distance')
+            : (isFa ? 'فاصله درگیری' : 'Engagement Distance'),
+          `${Number(pt.distance_m).toFixed(1)} m`,
+          true,
+        ]);
+      }
       if (pt.weapon) rows.push([isFa ? 'سلاح' : 'Weapon', pt.weapon, true]);
       if (utilSub) rows.push([isFa ? 'نوع یوتیلیتی' : 'Utility Type', formatUtilitySubtypeLabel(utilSub, isFa), !isFa]);
       if (isUtilFailed) rows.push([isFa ? 'نتیجه یوتیلیتی' : 'Utility Outcome', `${L.utilFailed} — ${describeUtilityFailureReason(pt, L)}`, false]);
@@ -2000,6 +2368,63 @@
       if (pt.damage != null && (pt.damage > 0 || selectedEvent.type === 'utility')) rows.push([isFa ? 'دمیج' : 'Damage', `${pt.damage}`, true]);
       if (pt.count > 1) rows.push([isFa ? 'تعداد در این نقطه' : 'Stacked Events', `×${pt.count}`, true]);
       rows.push([isFa ? 'مختصات رادار' : 'Coordinates', `${Math.round(pt.radar_x)}, ${Math.round(pt.radar_y)}`, true]);
+
+      const clusterMembers = Array.isArray(pt.members) && pt.members.length > 1 ? pt.members : null;
+      const palette = CLUSTER_VECTOR_PALETTE[selectedEvent.type] || CLUSTER_VECTOR_PALETTE.kills;
+      const stackHtml = clusterMembers
+        ? (() => {
+            const extraCount = Math.max(0, (Number(pt.members_total) || Number(pt.count) || clusterMembers.length) - clusterMembers.length);
+            const itemsHtml = clusterMembers.map((m, idx) => {
+              const color = palette[idx % palette.length];
+              const targetLabel = selectedEvent.type === 'kills'
+                ? (isFa ? 'مضروب' : 'Victim')
+                : selectedEvent.type === 'deaths'
+                  ? (isFa ? 'ضارب' : 'Shooter')
+                  : (isFa ? 'پرتاب از' : 'From');
+              const originText = (selectedEvent.type === 'kills' || selectedEvent.type === 'deaths')
+                ? (toFinite(m.counterpart_x) !== null
+                    ? (m.counterpart_callout || `${Math.round(m.counterpart_x)}, ${Math.round(m.counterpart_y)}`)
+                    : '—')
+                : (toFinite(m.origin_x) !== null
+                    ? (m.origin_callout || `${Math.round(m.origin_x)}, ${Math.round(m.origin_y)}`)
+                    : '—');
+              const distText = m.distance_m != null && Number.isFinite(Number(m.distance_m))
+                ? `${Number(m.distance_m).toFixed(1)}m`
+                : '';
+              const whoText = selectedEvent.type === 'kills'
+                ? (m.victim_name || m.actor_name || '')
+                : selectedEvent.type === 'deaths'
+                  ? (m.actor_name || m.victim_name || '')
+                  : formatUtilitySubtypeLabel(normalizeUtilitySubtype(m.utility_subtype || m.utility_type || utilSub), isFa);
+              return `<div class="cs2-radar-fs__stack-item" style="border-inline-start-color:${color}">
+                <div class="cs2-radar-fs__stack-top">
+                  <span class="cs2-radar-fs__stack-idx" style="color:${color}">#${idx + 1}</span>
+                  ${m.round_number ? `<span class="cs2-radar-fs__tag dir-ltr">R${m.round_number}</span>` : ''}
+                  ${m.side ? `<span class="cs2-radar-fs__tag dir-ltr">${escHtml(String(m.side).toUpperCase())}</span>` : ''}
+                  ${m.headshot ? `<span class="cs2-radar-fs__tag is-hs">${escHtml(isFa ? 'HS' : 'HS')}</span>` : ''}
+                  ${m.is_trade ? `<span class="cs2-radar-fs__tag is-trade">${escHtml(isFa ? 'Trade' : 'Trade')}</span>` : ''}
+                  ${m.weapon ? `<span class="text-muted dir-ltr">${escHtml(m.weapon)}</span>` : ''}
+                </div>
+                <div class="cs2-radar-fs__stack-meta">
+                  <span class="entity-name-ltr">${escHtml(whoText || '—')}</span>
+                  ${distText ? `<strong class="dir-ltr">${escHtml(distText)}</strong>` : ''}
+                </div>
+                <div class="cs2-radar-fs__stack-meta">
+                  <span>${escHtml(targetLabel)}:</span>
+                  <span class="entity-name-ltr">${escHtml(originText)}</span>
+                </div>
+              </div>`;
+            }).join('');
+            return `<section class="cs2-radar-fs__stack">
+              <div class="cs2-radar-fs__stack-head">
+                <span>${escHtml(isFa ? 'جزئیات تک‌تک رویدادهای این نقطه' : 'Events stacked at this point')}</span>
+                <span class="dir-ltr">×${pt.count}</span>
+              </div>
+              <div class="cs2-radar-fs__stack-list">${itemsHtml}</div>
+              ${extraCount > 0 ? `<p class="cs2-radar-fs__stack-more">${escHtml(isFa ? `+${extraCount} رویداد دیگر` : `+${extraCount} more events`)}</p>` : ''}
+            </section>`;
+          })()
+        : '';
 
       return `<aside class="cs2-radar-fs__side" aria-label="${escHtml(isFa ? 'جزئیات رویداد' : 'Event details')}">
         <div class="cs2-radar-fs__side-head">
@@ -2014,10 +2439,16 @@
         <dl class="cs2-radar-fs__dl">
           ${rows.map(([k, v, ltr]) => `<div><dt>${escHtml(k)}</dt><dd class="${ltr ? 'dir-ltr' : ''}">${escHtml(v)}</dd></div>`).join('')}
         </dl>
+        ${stackHtml}
         ${hasCoach ? `
-          <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__coach-btn" data-fs-action="ask-event">
-            ${escHtml(isFa ? 'پرسش از مربی درباره این رویداد' : 'Ask AI Coach about this event')}
-          </button>` : ''}
+          <div class="cs2-radar-fs__actions">
+            <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__pos-btn" data-fs-action="ask-positioning">
+              ${escHtml(isFa ? 'جای‌گیری در این رویداد' : 'Positioning in this event')}
+            </button>
+            <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__coach-btn" data-fs-action="ask-event">
+              ${escHtml(isFa ? 'پرسش از مربی درباره این رویداد' : 'Ask AI Coach about this event')}
+            </button>
+          </div>` : ''}
       </aside>`;
     }
 
@@ -2410,6 +2841,10 @@
           viewState.selectedZone = '';
           viewState.selectedEventType = 'all';
           renderFsChrome();
+        } else if (act === 'ask-positioning' && selectedEvent && hasCoach) {
+          const query = buildPositioningCoachQuery(dataset, viewState, selectedEvent, { locale: callbacks.locale });
+          closeFs();
+          if (query) callbacks.onAskCoach(query);
         } else if (act === 'ask-event' && selectedEvent && hasCoach) {
           const query = buildEventCoachQuery(dataset, viewState, selectedEvent, { locale: callbacks.locale });
           closeFs();

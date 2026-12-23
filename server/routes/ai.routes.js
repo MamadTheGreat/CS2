@@ -438,7 +438,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
         const depthLimits = isConciseMode
           ? { roleSummary: 420, item: 190, maxBench: 3, maxStr: 3, maxImp: 3, maxDrill: 3, synergy: 280, map: 280, sources: 260, tactical: 0, roadmap: 0 }
           : isDeepMode
-            ? { roleSummary: 2200, item: 620, maxBench: 8, maxStr: 6, maxImp: 6, maxDrill: 7, synergy: 1100, map: 1000, sources: 550, tactical: 6, roadmap: 3 }
+            ? { roleSummary: 1800, item: 520, maxBench: 6, maxStr: 5, maxImp: 5, maxDrill: 6, synergy: 900, map: 850, sources: 480, tactical: 5, roadmap: 3 }
             : { roleSummary: 950, item: 360, maxBench: 5, maxStr: 4, maxImp: 4, maxDrill: 5, synergy: 600, map: 500, sources: 360, tactical: 0, roadmap: 0 };
 
         const responseSchema = {
@@ -454,8 +454,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
                 ? `1-2 crisp, direct ${outputLanguageName} sentences capturing playstyle identity and the #1 stat takeaway.`
                 : isDeepMode
                   ? (isPersonalOnly
-                      ? `6-8 deeply analytical ${outputLanguageName} sentences synthesizing playstyle archetype, exact rankBenchmark tier positioning (currentTierLabel vs nextTierLabel), CT vs T split dynamics, win-condition profile, sample confidence, and how the player's core metrics interact.`
-                      : `6-8 deeply analytical ${outputLanguageName} sentences synthesizing playstyle archetype, CT vs T split dynamics, win-condition profile, sample confidence, cross-metric interactions, and group vs Steam contrast when dataSource=both.`)
+                      ? `4-6 deeply analytical ${outputLanguageName} sentences synthesizing playstyle archetype, exact rankBenchmark tier positioning (currentTierLabel vs nextTierLabel), CT vs T split dynamics, win-condition profile, sample confidence, and how the player's core metrics interact.`
+                      : `4-6 deeply analytical ${outputLanguageName} sentences synthesizing playstyle archetype, CT vs T split dynamics, win-condition profile, sample confidence, cross-metric interactions, and group vs Steam contrast when dataSource=both.`)
                   : (isPersonalOnly
                       ? `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, rank tier positioning (currentTierLabel vs nextTierLabel), CT vs T contrast, and exact stats.`
                       : `3-4 detailed ${outputLanguageName} sentences explaining tactical identity, CT vs T contrast, and exact stats (or group vs Steam contrast when dataSource=both).`),
@@ -466,7 +466,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               description: isConciseMode
                 ? `2-3 tight numeric ${outputLanguageName} comparisons highlighting the biggest lead and biggest gap.`
                 : isDeepMode
-                  ? `6-8 granular numeric ${outputLanguageName} comparisons (exact value, denominator/sample, signed delta vs current & next tier target, CT vs T delta, Opening/Trade/KAST/Utility/Clutch) explaining what each gap costs in round-win terms.`
+                  ? `5-6 granular numeric ${outputLanguageName} comparisons (exact value, denominator/sample, signed delta vs current & next tier target, CT vs T delta, Opening/Trade/KAST/Utility/Clutch) explaining what each gap costs in round-win terms.`
                   : (isPersonalOnly
                       ? `4-5 precise numeric ${outputLanguageName} comparisons from rankBenchmark (against current & next rank targets), CT vs T split, and Opening/Trade/KAST/Utility.`
                       : `4-5 precise numeric ${outputLanguageName} comparisons (K/D, ADR, CT vs T split, Opening/Trade/KAST, Utility/Flashes, or 5v5 vs Steam delta).`),
@@ -477,7 +477,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               description: isConciseMode
                 ? `2-3 short proven strengths in ${outputLanguageName} with one exact stat each.`
                 : isDeepMode
-                  ? `5-6 deeply explained proven strengths in ${outputLanguageName}: cite exact numbers, explain why this creates round advantage, and specify how to exploit/scale it on the player's best maps and sides.`
+                  ? `4-5 deeply explained proven strengths in ${outputLanguageName}: cite exact numbers, explain why this creates round advantage, and specify how to exploit/scale it on the player's best maps and sides.`
                   : `3-4 proven strengths in ${outputLanguageName} backed by exact match/demo numbers, rank benchmark leads, or radar kill zones.`,
             },
             improvements: {
@@ -486,7 +486,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               description: isConciseMode
                 ? `2-3 top priority leaks in ${outputLanguageName} in one crisp sentence each.`
                 : isDeepMode
-                  ? `5-6 prioritized root-cause leaks in ${outputLanguageName} ordered by round-win impact. Each item MUST include: (a) exact evidence/metric gap, (b) probable in-round root cause/trigger, and (c) the concrete in-game rule to fix it.`
+                  ? `4-5 prioritized root-cause leaks in ${outputLanguageName} ordered by round-win impact. Each item MUST include: (a) exact evidence/metric gap, (b) probable in-round root cause/trigger, and (c) the concrete in-game rule to fix it.`
                   : `3-4 concrete tactical/mechanical/utility/positioning leaks in ${outputLanguageName} citing exact rank gaps or radar death hotspots.`,
             },
             drillPlan: {
@@ -495,14 +495,14 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               description: isConciseMode
                 ? `2-3 short CS2 drills in ${outputLanguageName} targeting the #1 weakness.`
                 : isDeepMode
-                  ? `6-7 detailed CS2 training protocols in ${outputLanguageName}. Each MUST include drill name/mode, duration (minutes), step-by-step execution focus, and a measurable pass/fail threshold.`
+                  ? `5-6 detailed CS2 training protocols in ${outputLanguageName}. Each MUST include drill name/mode, duration (minutes), step-by-step execution focus, and a measurable pass/fail threshold.`
                   : `4-5 concrete CS2 drills and in-game tactical rules in ${outputLanguageName} directly solving the identified gaps and radar hotspots.`,
             },
             ...(isDeepMode ? {
               tacticalBreakdown: {
                 type: 'array',
                 items: { type: 'string' },
-                description: `4-6 deep tactical phase notes in ${outputLanguageName} analyzing CT vs T side habits, opening-duel & trade spacing, utility/economy decisions, and recurring radar death/kill zones (grounded strictly in verified context).`,
+                description: `4-5 deep tactical phase notes in ${outputLanguageName} analyzing CT vs T side habits, opening-duel & trade spacing, utility/economy decisions, and recurring radar death/kill zones (grounded strictly in verified context).`,
               },
               threeMatchRoadmap: {
                 type: 'array',
@@ -552,26 +552,44 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
           ],
         };
 
+        const parseAnalysisJson = (text) => {
+          const raw = String(text || '').trim();
+          if (!raw) return null;
+          let obj = safeJson(raw, null);
+          if (obj && typeof obj === 'object' && obj.primaryRole) return obj;
+          const fenced = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+          obj = safeJson(fenced, null);
+          if (obj && typeof obj === 'object' && obj.primaryRole) return obj;
+          const start = fenced.indexOf('{');
+          const end = fenced.lastIndexOf('}');
+          if (start >= 0 && end > start) {
+            obj = safeJson(fenced.slice(start, end + 1), null);
+            if (obj && typeof obj === 'object' && obj.primaryRole) return obj;
+          }
+          return null;
+        };
+
         const attempts = isDeepMode
           ? [
-              { model: 'gemini-4-hydrogen', timeoutMs: 38000, delayMs: 0, thinkingLevel: 'high' },
-              { model: 'gemini-4-hydrogen', timeoutMs: 30000, delayMs: 300, thinkingLevel: 'medium' },
-              { model: 'gemini-3.5-flash-lite', timeoutMs: 22000, delayMs: 600, thinkingLevel: null },
+              { model: 'gemini-4-hydrogen', timeoutMs: 75000, delayMs: 0, thinkingLevel: 'medium' },
+              { model: 'gemini-4-hydrogen', timeoutMs: 55000, delayMs: 400, thinkingLevel: 'low' },
+              { model: 'gemini-3.5-flash-lite', timeoutMs: 40000, delayMs: 700, thinkingLevel: null },
             ]
           : isConciseMode
             ? [
-                { model: 'gemini-4-hydrogen', timeoutMs: 16000, delayMs: 0, thinkingLevel: 'low' },
-                { model: 'gemini-3.5-flash-lite', timeoutMs: 14000, delayMs: 300, thinkingLevel: null },
+                { model: 'gemini-4-hydrogen', timeoutMs: 24000, delayMs: 0, thinkingLevel: 'low' },
+                { model: 'gemini-3.5-flash-lite', timeoutMs: 18000, delayMs: 300, thinkingLevel: null },
               ]
             : [
-                { model: 'gemini-4-hydrogen', timeoutMs: 24000, delayMs: 0, thinkingLevel: 'medium' },
-                { model: 'gemini-4-hydrogen', timeoutMs: 18000, delayMs: 300, thinkingLevel: 'low' },
-                { model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 700, thinkingLevel: null },
+                { model: 'gemini-4-hydrogen', timeoutMs: 40000, delayMs: 0, thinkingLevel: 'low' },
+                { model: 'gemini-4-hydrogen', timeoutMs: 30000, delayMs: 350, thinkingLevel: 'minimal' },
+                { model: 'gemini-3.5-flash-lite', timeoutMs: 26000, delayMs: 600, thinkingLevel: null },
               ];
 
-        let rawText = '';
+        let parsed = null;
         let lastErr = null;
-        for (const att of attempts) {
+        for (let attIdx = 0; attIdx < attempts.length; attIdx++) {
+          const att = attempts[attIdx];
           if (att.delayMs) {
             await new Promise((r) => setTimeout(r, att.delayMs));
           }
@@ -596,26 +614,36 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               'Gemini request timed out'
             );
             const text = extractInteractionText(interaction);
-            if (text) {
-              rawText = text;
-              break;
+            if (!text) {
+              const emptyErr = createError(tServer(locale, 'noModelText'), 502);
+              emptyErr.retryableParse = true;
+              throw emptyErr;
             }
-            throw createError(tServer(locale, 'noModelText'), 502);
+            const candidate = parseAnalysisJson(text);
+            if (!candidate) {
+              const parseErr = createError(tServer(locale, 'analysisFailed'), 502);
+              parseErr.retryableParse = true;
+              throw parseErr;
+            }
+            parsed = candidate;
+            break;
           } catch (err) {
             lastErr = err;
-            if (!isRetryableGeminiError(err)) {
+            const shouldRetry = Boolean(err?.retryableParse) || isRetryableGeminiError(err);
+            console.warn(
+              `[ai/player-analysis] attempt ${attIdx + 1}/${attempts.length} failed (${depthKey}, ${att.model}, thinking=${att.thinkingLevel || 'default'}): ${String(err?.message || err).slice(0, 140)}`
+            );
+            if (!shouldRetry) {
               throw mapGeminiError(err, locale);
             }
           }
         }
 
-        if (!rawText) {
+        if (!parsed) {
+          if (lastErr?.retryableParse) {
+            throw createError(tServer(locale, 'analysisFailed'), 502);
+          }
           throw mapGeminiError(lastErr, locale);
-        }
-
-        const parsed = safeJson(rawText, null);
-        if (!parsed || typeof parsed !== 'object' || !parsed.primaryRole) {
-          throw createError(tServer(locale, 'analysisFailed'), 502);
         }
 
         const scopeLabelText = dataSource === 'personal'

@@ -293,7 +293,14 @@
   overflow-wrap: anywhere;
 }
 
-/* --- Row 3: 60% / 40% Goal & Rank Benchmark Summary --- */
+/* --- Row 3: Active Goal & Practice To-Do List side-by-side --- */
+.dash-goal-todo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+  align-items: start;
+}
+
 .dash-split {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
@@ -302,14 +309,16 @@
 }
 
 .dash-split__goal,
-.dash-split__bench {
+.dash-split__todo,
+.dash-split__bench,
+.dash-bench-row {
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-.dash-split__goal > .goal-card,
-.dash-split__bench > .card {
+.dash-split__bench > .card,
+.dash-bench-row > .card {
   flex: 1;
 }
 
@@ -607,6 +616,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .dash-goal-todo-grid,
   .dash-split {
     grid-template-columns: minmax(0, 1fr);
   }

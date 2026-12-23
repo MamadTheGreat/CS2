@@ -61,8 +61,16 @@ function createInitialGoals() {
   return {
     active: null,
     items: [],
+    history: [],
     loading: false,
     lastEvaluated: null,
+  };
+}
+
+function createInitialTodos() {
+  return {
+    items: [],
+    loading: false,
   };
 }
 
@@ -127,6 +135,7 @@ const store = {
   personalSummary: createInitialPersonalSummary(),
   filters: createInitialFilters(),
   goals: createInitialGoals(),
+  todos: createInitialTodos(),
   lobby: createInitialLobby(),
   chat: createInitialChat(),
   ui: {
@@ -163,6 +172,7 @@ export function getState() {
     personalSummary: store.personalSummary,
     filters: store.filters,
     goals: store.goals,
+    todos: store.todos,
     lobby: store.lobby,
     chat: store.chat,
     ui: store.ui,
@@ -199,7 +209,7 @@ export function setSession(nextSession) {
       store.userVault = createInitialUserVault();
       store.quota = null;
     }
-    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'goals', 'chat']);
+    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'goals', 'todos', 'chat']);
     return store.session;
   }
 
@@ -253,9 +263,10 @@ export function resetPersonalData({ silent = false } = {}) {
   store.personalSummary = createInitialPersonalSummary();
   store.filters = createInitialFilters();
   store.goals = createInitialGoals();
+  store.todos = createInitialTodos();
   store.chat = createInitialChat();
   if (!silent) {
-    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'personalSummary', 'filters', 'goals', 'chat']);
+    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'personalSummary', 'filters', 'goals', 'todos', 'chat']);
   }
 }
 
@@ -274,6 +285,7 @@ export function resetAll() {
     'personalSummary',
     'filters',
     'goals',
+    'todos',
     'chat',
     'ui',
   ]);
@@ -424,14 +436,46 @@ export function setActiveGoal(goal) {
   return store.goals;
 }
 
-export function setActiveGoals(goals = []) {
+export function setActiveGoals(goals = [], history = undefined) {
   const list = Array.isArray(goals)
     ? goals.filter((g) => g && g.text).map((g) => ({ ...g }))
     : [];
+  const nextHistory = history !== undefined
+    ? (Array.isArray(history) ? history.filter((h) => h && h.text).map((h) => ({ ...h })) : [])
+    : (Array.isArray(store.goals?.history) ? store.goals.history : []);
   store.goals = {
     ...store.goals,
     items: list,
     active: list[0] || null,
+    history: nextHistory,
+  };
+  emitChange(['goals']);
+  return store.goals;
+}
+
+export function setGoalHistory(history = []) {
+  const list = Array.isArray(history)
+    ? history.filter((h) => h && h.text).map((h) => ({ ...h }))
+    : [];
+  store.goals = {
+    ...store.goals,
+    history: list.slice(0, 100),
+  };
+  emitChange(['goals']);
+  return store.goals;
+}
+
+export function appendGoalHistory(entry) {
+  if (!entry || !entry.text) return store.goals;
+  const current = Array.isArray(store.goals?.history) ? store.goals.history : [];
+  const entryId = String(entry.id || '').trim();
+  const deduped = current.filter((h) => {
+    if (entryId && h.id && String(h.id) === entryId) return false;
+    return true;
+  });
+  store.goals = {
+    ...store.goals,
+    history: [{ ...entry }, ...deduped].slice(0, 100),
   };
   emitChange(['goals']);
   return store.goals;
@@ -453,6 +497,49 @@ export function setLastEvaluatedGoal(evalResult) {
   };
   emitChange(['goals']);
   return store.goals;
+}
+
+export function setTodos(items = []) {
+  const list = Array.isArray(items)
+    ? items.filter((item) => item && item.text).map((item) => ({ ...item }))
+    : [];
+  store.todos = {
+    ...store.todos,
+    items: list,
+  };
+  emitChange(['todos']);
+  return store.todos;
+}
+
+export function setTodosLoading(loading) {
+  store.todos = {
+    ...store.todos,
+    loading: Boolean(loading),
+  };
+  emitChange(['todos']);
+  return store.todos;
+}
+
+export function upsertTodoItem(item) {
+  if (!item || !item.id || !item.text) return store.todos;
+  const idStr = String(item.id);
+  store.todos = {
+    ...store.todos,
+    items: [{ ...item }, ...store.todos.items.filter((t) => String(t.id) !== idStr)],
+  };
+  emitChange(['todos']);
+  return store.todos;
+}
+
+export function removeTodoItem(todoId) {
+  const idStr = String(todoId || '');
+  if (!idStr) return store.todos;
+  store.todos = {
+    ...store.todos,
+    items: store.todos.items.filter((t) => String(t.id) !== idStr),
+  };
+  emitChange(['todos']);
+  return store.todos;
 }
 
 export function setLobbyData(data, { loading = false, loaded = true } = {}) {

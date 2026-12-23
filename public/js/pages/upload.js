@@ -18,11 +18,12 @@ import {
 import {
   connectPersonalDrive,
   getDriveAccessToken,
+  saveDriveGoals,
   savePersonalMatch,
   syncPersonalDriveHint,
   uploadDemoJobFilesToPersonalDrive,
 } from '../core/drive.js';
-import { getState, setActiveGoal, setQuota, subscribe } from '../core/state.js';
+import { getState, setActiveGoal, setActiveGoals, setQuota, subscribe } from '../core/state.js';
 import { esc, fmtDigits, fmtNum, fmtPct, getLocale, showConfirmModal, t, toast } from '../core/ui.js';
 import { mountQuotaBar, normalizeQuotaSnapshot } from '../components/quota-bar.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
@@ -934,7 +935,34 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
       if (gRes?.evaluated && gRes.evaluation) {
         goalEvaluation = gRes.evaluation;
       }
-      if (gRes?.goal) setActiveGoal(gRes.goal);
+      if (gRes?.goal) {
+        if (String(goalEvaluation?.status || gRes.goal.evaluation?.status || '').toLowerCase() === 'achieved') {
+          const histEntry = {
+            id: gRes.goal.id || `gh_${Date.now().toString(36)}`,
+            text: String(gRes.goal.text || '').trim(),
+            metricKey: String(gRes.goal.metricKey || 'custom'),
+            source: String(gRes.goal.source || 'personal'),
+            baselineValue: gRes.goal.baselineValue ?? null,
+            targetValue: gRes.goal.targetValue ?? null,
+            actualValue: goalEvaluation?.actualValue ?? gRes.goal.evaluation?.actualValue ?? gRes.goal.targetValue ?? null,
+            evaluation: goalEvaluation || gRes.goal.evaluation || { status: 'achieved' },
+            achievedAt: new Date().toISOString(),
+          };
+          const prevHist = Array.isArray(getState().goals?.history) ? getState().goals.history : [];
+          const nextHist = [histEntry, ...prevHist.filter((h) => String(h.id) !== String(histEntry.id))].slice(0, 100);
+          const prevActive = Array.isArray(getState().goals?.items) ? getState().goals.items : [];
+          const remaining = prevActive.filter((g) => String(g.id) !== String(gRes.goal.id));
+          setActiveGoals(remaining, nextHist);
+          if (getDriveAccessToken()) {
+            void saveDriveGoals(remaining, nextHist).catch(() => {});
+          }
+        } else {
+          setActiveGoal(gRes.goal);
+          if (getDriveAccessToken()) {
+            void saveDriveGoals(getState().goals?.items || []).catch(() => {});
+          }
+        }
+      }
       setActiveStep(4, gRes?.evaluated ? 'done' : 'skipped');
     } catch {
       setActiveStep(4, 'skipped');
@@ -1333,7 +1361,12 @@ export async function mount(ctx) {
     } else if (action === 'save-suggested-goal' && activeVm.report?.suggestedGoal) {
       try {
         const res = await rpc('playerSaveGoal', { goal: { ...activeVm.report.suggestedGoal, source: 'personal' } });
-        if (res?.goal) setActiveGoal(res.goal);
+        if (res?.goal) {
+          setActiveGoal(res.goal);
+          if (getDriveAccessToken()) {
+            void saveDriveGoals(getState().goals?.items || []).catch(() => {});
+          }
+        }
         if (isVerifiedFirebaseSession() && res?.goal) {
           void window.CS2Firebase?.saveActiveUserGoal?.(res.goal).catch(() => {});
         }
@@ -1514,7 +1547,7 @@ export async function mount(ctx) {
   }
   if (!destroyed && isAuthenticated() && !mustChangePassword()) {
     void refreshQuotaAndByok().catch(() => false);
-    void syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
+    void syncPersonalDriveHint({ autoRefresh: false }).catch(() => false);
     if (!activeVm.busy && !activeVm.awaitingConfirm && !activeVm.completed && !activeVm.jobId) {
       void tryResumeStoredOrCachedJob();
     } else if (activeVm.busy && activeVm.jobId && !activePollTimer) {

@@ -3,7 +3,7 @@
  * Strictly holds Google Drive OAuth access tokens in volatile closure RAM (never localStorage/sessionStorage).
  */
 export {
-  DRIVE_SCOPE, ROOT_FOLDER_NAME, INDEX_FILE_NAME, subscribeDriveState,
+  DRIVE_SCOPE, ROOT_FOLDER_NAME, INDEX_FILE_NAME, GOALS_FILE_NAME, TODOS_FILE_NAME, subscribeDriveState,
   getDriveAccessToken, setDriveAccessToken, clearDriveSession, resetDriveCache,
   getDriveAuthState, getDriveState, initDriveConfig, verifyDriveTokenAccess,
   tryRefreshDriveTokenSilent, syncPersonalDriveHint, connectPersonalDrive,
@@ -17,6 +17,7 @@ export {
 
 export {
   scoreForMatch, normalizeMatchRecord, loadMatchesIndex, saveMatchesIndex,
+  loadDriveGoals, saveDriveGoals, loadDriveTodos, saveDriveTodos, syncDrivePracticeState,
   uploadDemoJobFilesToPersonalDrive, computePersonalSummary, loadServerSummaryStatus,
   setPersonalSummarySharing, savePersonalMatch, deletePersonalMatch, updatePersonalMatch,
   readPersonalDemoFileJson, migrateLegacyDriveData, bindDriveLifecycle,

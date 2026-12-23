@@ -47,6 +47,7 @@ export function runStaticRulesAudit(rulesText: string, blueprintJson: any): void
   assert.match(rulesText, /isValidMembershipState\(/);
   assert.match(rulesText, /isValidDailyUsage\(/);
   assert.match(rulesText, /isValidUserGoal\(/);
+  assert.match(rulesText, /isValidUserTodo\(/);
   assert.match(rulesText, /isValidPersonalMatch\(/);
   assert.match(rulesText, /isValidAdminDoc\(/);
   assert.match(rulesText, /request\.time/);
@@ -97,6 +98,7 @@ try {
       expect(blueprint.firestore['/users/{uid}/system/quota']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/system/membership']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/goals/{goalId}']).toBeDefined();
+      expect(blueprint.firestore['/users/{uid}/todos/{todoId}']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/matches/{matchId}']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/vault/gemini']).toBeDefined();
       expect(blueprint.firestore['/admins/{uid}']).toBeDefined();
@@ -126,9 +128,16 @@ try {
     });
 
     test('Pillar 7: Goals Subcollection Isolation & Terminal Lock', () => {
-      const goalsBlock = rulesText.slice(rulesText.indexOf('match /goals/{goalId}'), rulesText.indexOf('match /matches/{matchId}'));
+      const goalsBlock = rulesText.slice(rulesText.indexOf('match /goals/{goalId}'), rulesText.indexOf('match /todos/{todoId}'));
       expect(goalsBlock).toContain('resource.data.ownerUid == uid');
       expect(goalsBlock).toContain('existing().status == \'active\'');
+    });
+
+    test('Pillar 7b: Practice Todos Subcollection Isolation', () => {
+      const todosBlock = rulesText.slice(rulesText.indexOf('match /todos/{todoId}'), rulesText.indexOf('match /matches/{matchId}'));
+      expect(todosBlock).toContain('resource.data.ownerUid == uid');
+      expect(todosBlock).toContain('isVerifiedOwner(uid)');
+      expect(todosBlock).toContain('isValidUserTodo(');
     });
 
     test('Pillar 8: Personal Matches Subcollection Isolation', () => {

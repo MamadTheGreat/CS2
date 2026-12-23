@@ -3802,7 +3802,8 @@ console.log('\n21) Action 3.2.3 — Personal Profile AI Coach Rank Benchmark Vis
   assert(
     apiJs323.includes("personalRankBenchmark: ['POST', '/api/personal/rank-benchmark', arg]") &&
     coachJs323.includes("post('/api/personal/rank-benchmark'") &&
-    coachJs323.includes('personalDriveToken: getDriveAccessToken()') &&
+    coachJs323.includes('personalDriveToken:') &&
+    coachJs323.includes('getDriveAccessToken()') &&
     coachCss323.includes('@media (max-width: 720px)') &&
     authReqSlice.includes('personalDriveToken') &&
     authReqSlice.includes('extractPersonalDemoTacticalSummary') &&

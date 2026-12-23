@@ -281,8 +281,12 @@
         "position": { "$ref": "#/$defs/position" },
         "radar_position": { "$ref": "#/$defs/radarPosition" },
         "area_callout": { "$ref": "#/$defs/nullableString" },
+        "target_position": { "$ref": "#/$defs/position" },
         "target_area_callout": { "$ref": "#/$defs/nullableString" },
         "target_radar_position": { "$ref": "#/$defs/radarPosition" },
+        "start_position": { "$ref": "#/$defs/position" },
+        "start_area_callout": { "$ref": "#/$defs/nullableString" },
+        "start_radar_position": { "$ref": "#/$defs/radarPosition" },
         "data_source": { "type": "string", "description": "Dataset or decoder event from which this normalized event was built." },
         "data": {
           "type": "object",
