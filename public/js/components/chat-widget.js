@@ -31,6 +31,7 @@ import {
   unlockBodyScroll,
 } from '../core/ui.js';
 import { renderQuotaBarHtml } from './quota-bar.js';
+import { getCachedFrequentTeammatesForChat } from '../pages/matches/matches-data.js';
 
 let mountedCtrl = null;
 let lastPromptForRetry = '';
@@ -417,14 +418,17 @@ export async function sendChatMessage(
   if (activeAbortCtrl) activeAbortCtrl.abort();
   activeAbortCtrl = new AbortController();
 
+  const resolvedSource = publicUser ? 'personal' : snap.chat.context?.dataSource || 'personal';
+  const cachedTeammates = resolvedSource !== 'group' ? getCachedFrequentTeammatesForChat() : null;
   const payload = {
     message: cleanText,
     isFollowUp,
     stream: true,
     useSiteQuotaOnce: Boolean(useSiteQuotaOnce),
-    dataSource: publicUser ? 'personal' : snap.chat.context?.dataSource || 'personal',
+    dataSource: resolvedSource,
     personalMatches: Array.isArray(snap.matches) ? snap.matches.slice(0, 60) : [],
     personalDriveToken: getDriveAccessToken() || '',
+    ...(cachedTeammates ? { personalFrequentTeammates: cachedTeammates } : {}),
     playerCalibration: getPlayerCalibrationPayload(),
     radarFocus: snap.chat.radarFocus || null,
     scope: snap.chat.context?.scope || { mode: 'all' },

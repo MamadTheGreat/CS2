@@ -81,6 +81,10 @@ export const BLUEPRINT_LIMITS = Object.freeze({
   matchResults: ['W', 'L', 'T'],
   driveFileIdMax: 128,
   driveFileIdPattern: /^[a-zA-Z0-9_-]*$/,
+  externalMatchKeyMax: 96,
+  externalMatchKeyPattern: /^[a-zA-Z0-9_.:-]*$/,
+  sourceSha256Max: 64,
+  sourceSha256Pattern: /^([a-fA-F0-9]{64})?$/,
   // UserPracticeTodo
   todoIdMin: 4,
   todoIdMax: 64,
@@ -105,6 +109,7 @@ const state = {
   membership: null,
   quota: null,
   byokVault: null,
+  syncVault: null,
   activeGoal: null,
   todos: [],
   matchSummaries: [],
@@ -333,6 +338,7 @@ export function getState() {
     membership: state.membership,
     quota: state.quota,
     byokVault: state.byokVault,
+    syncVault: state.syncVault,
     activeGoal: state.activeGoal,
     todos: state.todos,
     matchSummaries: state.matchSummaries,
@@ -602,6 +608,20 @@ export function sanitizePersonalMatchSummaryInput(rawMatch, ownerUid) {
       ? rawDriveId
       : '';
 
+  const rawExternalMatchKey = String(rawMatch?.externalMatchKey || rawMatch?.external_match_key || '').trim();
+  const externalMatchKey =
+    rawExternalMatchKey.length >= 4 &&
+    rawExternalMatchKey.length <= BLUEPRINT_LIMITS.externalMatchKeyMax &&
+    BLUEPRINT_LIMITS.externalMatchKeyPattern.test(rawExternalMatchKey)
+      ? rawExternalMatchKey
+      : '';
+
+  const rawSourceSha256 = String(rawMatch?.sourceSha256 || rawMatch?.source_sha256 || '').trim().toLowerCase();
+  const sourceSha256 =
+    rawSourceSha256.length === BLUEPRINT_LIMITS.sourceSha256Max && BLUEPRINT_LIMITS.sourceSha256Pattern.test(rawSourceSha256)
+      ? rawSourceSha256
+      : '';
+
   const out = {
     id,
     ownerUid: uid,
@@ -617,6 +637,8 @@ export function sanitizePersonalMatchSummaryInput(rawMatch, ownerUid) {
     kd,
   };
   if (driveFileId) out.driveFileId = driveFileId;
+  if (externalMatchKey) out.externalMatchKey = externalMatchKey;
+  if (sourceSha256) out.sourceSha256 = sourceSha256;
   return out;
 }
 
@@ -633,6 +655,8 @@ function matchSummaryFingerprint(s) {
     s.adr,
     s.kd,
     s.driveFileId || '',
+    s.externalMatchKey || '',
+    s.sourceSha256 || '',
   ].join('|');
 }
 
@@ -956,6 +980,19 @@ export async function upsertPersonalMatchSummary(rawMatch) {
     return sanitized;
   }
 
+  // Prevent creating duplicate PersonalMatchSummary docs for the same externalMatchKey or sourceSha256
+  if (sanitized.externalMatchKey || sanitized.sourceSha256) {
+    const duplicate = state.matchSummaries.find(
+      (m) =>
+        String(m.id) !== sanitized.id &&
+        ((sanitized.externalMatchKey && m.externalMatchKey === sanitized.externalMatchKey) ||
+          (sanitized.sourceSha256 && m.sourceSha256 === sanitized.sourceSha256))
+    );
+    if (duplicate) {
+      return duplicate;
+    }
+  }
+
   await ensureUserProfile(user);
   const docPath = `users/${uid}/matches/${sanitized.id}`;
   const ref = doc(state.db, 'users', uid, 'matches', sanitized.id);
@@ -980,6 +1017,8 @@ export async function upsertPersonalMatchSummary(rawMatch) {
       adr: sanitized.adr,
       kd: sanitized.kd,
       driveFileId: sanitized.driveFileId || '',
+      externalMatchKey: sanitized.externalMatchKey || '',
+      sourceSha256: sanitized.sourceSha256 || '',
       updatedAt: serverTimestamp(),
     };
     try {
@@ -1066,14 +1105,16 @@ export async function testConnection() {
 
 export async function loadUserSystemState(uid) {
   if (!state.db || !state.authReady || !state.auth?.currentUser || state.auth.currentUser.uid !== uid) {
-    return { membership: null, quota: null, byokVault: null };
+    return { membership: null, quota: null, byokVault: null, syncVault: null };
   }
   const membershipPath = `users/${uid}/system/membership`;
   const quotaPath = `users/${uid}/system/quota`;
   const vaultPath = `users/${uid}/vault/gemini`;
+  const syncVaultPath = `users/${uid}/vault/sync`;
   let membership = null;
   let quota = null;
   let byokVault = null;
+  let syncVault = null;
   try {
     const snap = await getDoc(doc(state.db, 'users', uid, 'system', 'membership'));
     membership = snap.exists() ? snap.data() : { isLobbyMember: false, linkedLobbyPlayerId: '' };
@@ -1098,10 +1139,19 @@ export async function loadUserSystemState(uid) {
       handleFirestoreError(err, OperationType.GET, vaultPath);
     }
   }
+  try {
+    const snap = await getDoc(doc(state.db, 'users', uid, 'vault', 'sync'));
+    syncVault = snap.exists() ? snap.data() : null;
+  } catch (err) {
+    if (String(err?.code || '').includes('permission-denied')) {
+      handleFirestoreError(err, OperationType.GET, syncVaultPath);
+    }
+  }
   state.membership = membership;
   state.quota = quota;
   state.byokVault = byokVault;
-  return { membership, quota, byokVault };
+  state.syncVault = syncVault;
+  return { membership, quota, byokVault, syncVault };
 }
 
 export async function saveByokVault(vault) {
@@ -1152,6 +1202,75 @@ export async function deleteByokVault() {
   return true;
 }
 
+const VALID_SYNC_VAULT_STATUSES = new Set([
+  'idle',
+  'synced',
+  'up_to_date',
+  'demo_expired',
+  'auth_error',
+  'error',
+]);
+const SYNC_VAULT_STEAM_RE = /^7656119[0-9]{10}$/;
+const SYNC_VAULT_ISO_RE = /^[0-9T:+.Z-]+$/;
+
+export async function saveSyncVault(vault) {
+  const user = requireVerifiedFirebaseUser();
+  if (!user) throw new Error('Verified authenticated Firebase user is required');
+  if (!vault || !vault.iv || !vault.tag || !vault.ct) {
+    throw new Error('Encrypted Sync vault payload is incomplete');
+  }
+  const uid = user.uid;
+  await ensureUserProfile(user);
+  const docPath = `users/${uid}/vault/sync`;
+  const ref = doc(state.db, 'users', uid, 'vault', 'sync');
+  const rawStatus = String(vault.lastSyncStatus || 'idle').trim();
+  const safeStatus = VALID_SYNC_VAULT_STATUSES.has(rawStatus) ? rawStatus : 'idle';
+  const rawLastSyncAt = String(vault.lastSyncAt || '').trim().slice(0, 40);
+  const safeLastSyncAt = rawLastSyncAt && SYNC_VAULT_ISO_RE.test(rawLastSyncAt) ? rawLastSyncAt : '';
+  const rawSteam = String(vault.steamId64 || '').trim();
+  const safeSteam = SYNC_VAULT_STEAM_RE.test(rawSteam) ? rawSteam : '';
+  const payload = {
+    ownerUid: uid,
+    v: 1,
+    iv: String(vault.iv || '').trim(),
+    tag: String(vault.tag || '').trim(),
+    ct: String(vault.ct || '').trim(),
+    maskedAuthCode: String(vault.maskedAuthCode || '').trim().slice(0, 24),
+    hasAuthCode: Boolean(vault.hasAuthCode),
+    hasShareCode: Boolean(vault.hasShareCode),
+    steamId64: safeSteam,
+    faceitLinked: Boolean(vault.faceitLinked),
+    lastSyncStatus: safeStatus,
+    lastSyncAt: safeLastSyncAt,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(ref, payload);
+    state.syncVault = { ...payload, updatedAt: new Date().toISOString() };
+    notifyListeners();
+    return state.syncVault;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, docPath);
+  }
+}
+
+export async function deleteSyncVault() {
+  const user = requireVerifiedFirebaseUser();
+  if (!user) return false;
+  const uid = user.uid;
+  const docPath = `users/${uid}/vault/sync`;
+  try {
+    await deleteDoc(doc(state.db, 'users', uid, 'vault', 'sync'));
+  } catch (error) {
+    if (!String(error?.code || '').includes('not-found')) {
+      handleFirestoreError(error, OperationType.DELETE, docPath);
+    }
+  }
+  state.syncVault = null;
+  notifyListeners();
+  return true;
+}
+
 export async function deleteCurrentUserAccountData() {
   const user = state.auth?.currentUser;
   if (!user || !user.uid || !state.db) {
@@ -1175,10 +1294,12 @@ export async function deleteCurrentUserAccountData() {
   await deleteSubcol('todos');
   await deleteSubcol('matches');
   await deleteDoc(doc(state.db, 'users', uid, 'vault', 'gemini')).catch(() => {});
+  await deleteDoc(doc(state.db, 'users', uid, 'vault', 'sync')).catch(() => {});
   await deleteDoc(doc(state.db, 'users', uid)).catch(() => {});
 
   state.profile = null;
   state.byokVault = null;
+  state.syncVault = null;
   state.membership = null;
   state.quota = null;
 
@@ -1429,6 +1550,7 @@ export async function init() {
             state.membership = null;
             state.quota = null;
             state.byokVault = null;
+            state.syncVault = null;
             state.activeGoal = null;
             state.todos = [];
             state.matchSummaries = [];
@@ -1604,6 +1726,7 @@ export async function signOut() {
   state.membership = null;
   state.quota = null;
   state.byokVault = null;
+  state.syncVault = null;
   state.activeGoal = null;
   state.todos = [];
   state.matchSummaries = [];
@@ -1651,6 +1774,8 @@ const api = {
   loadUserSystemState,
   saveByokVault,
   deleteByokVault,
+  saveSyncVault,
+  deleteSyncVault,
   deleteCurrentUserAccountData,
   loadActiveUserGoal,
   loadActiveUserGoals,

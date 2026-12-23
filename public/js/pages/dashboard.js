@@ -35,6 +35,8 @@ import {
 } from '../core/ui.js';
 import { mountGoalCard } from '../components/goal-card.js';
 import { mountTodoCard } from '../components/todo-card.js';
+import { mountAutoSyncBar } from '../components/auto-sync-bar.js';
+import { mountLobbyHealthCard } from '../components/lobby-health-card.js';
 import { mountTrendChart, TREND_METRIC_PRESETS } from '../components/trend-chart.js';
 import { maybeShowOnboarding } from '../components/onboarding-modal.js';
 import { maybeStartWorkspaceTour } from '../components/workspace-tour.js';
@@ -657,6 +659,7 @@ export function renderDashboardHtml({
     return `
       <div class="container container--app dash">
         ${heroHtml}
+        <div id="dash-auto-sync-mount"></div>
         ${driveBannerHtml}
         <section class="dash-empty">
           <img class="dash-empty__img" src="/assets/personal-empty.webp" alt="${esc(isFa ? 'هنوز مسابقه‌ای ثبت نشده است' : 'No personal CS2 matches yet')}" width="168" height="168" loading="lazy" decoding="async">
@@ -732,14 +735,19 @@ export function renderDashboardHtml({
   const trendRowHtml = `
     <div class="dash-trend-row" id="dash-trend-mount"></div>`;
 
+  const healthRowHtml = `
+    <div class="dash-health-row" id="dash-lobby-health-mount"></div>`;
+
   return `
     <div class="container container--app dash">
       ${heroHtml}
+      <div id="dash-auto-sync-mount"></div>
       ${driveBannerHtml}
       ${kpisHtml}
       ${goalTodoRowHtml}
       ${benchRowHtml}
       ${trendRowHtml}
+      ${healthRowHtml}
       ${renderRecentMatchesHtml(matches)}
       ${renderBestWorstMapsHtml(mapSummary)}
     </div>`;
@@ -753,6 +761,8 @@ export async function mount(ctx) {
   let goalCtrl = null;
   let todoCtrl = null;
   let trendCtrl = null;
+  let autoSyncCtrl = null;
+  let lobbyHealthCtrl = null;
   let currentBench = null;
   let currentTrendSeries = null;
   let trendWindow = 10;
@@ -863,6 +873,37 @@ export async function mount(ctx) {
     todoCtrl = mountTodoCard(host);
   };
 
+  const mountAutoSync = () => {
+    const host = container.querySelector('#dash-auto-sync-mount');
+    if (!host) {
+      if (autoSyncCtrl) {
+        autoSyncCtrl.destroy();
+        autoSyncCtrl = null;
+      }
+      return;
+    }
+    if (autoSyncCtrl) autoSyncCtrl.destroy();
+    autoSyncCtrl = mountAutoSyncBar(host, {
+      variant: 'dashboard',
+    });
+  };
+
+  const mountLobbyHealth = (matches) => {
+    const host = container.querySelector('#dash-lobby-health-mount');
+    if (!host) {
+      if (lobbyHealthCtrl) {
+        lobbyHealthCtrl.destroy();
+        lobbyHealthCtrl = null;
+      }
+      return;
+    }
+    if (lobbyHealthCtrl) lobbyHealthCtrl.destroy();
+    lobbyHealthCtrl = mountLobbyHealthCard(host, {
+      variant: 'dashboard',
+      matches,
+    });
+  };
+
   const mountTrend = (matches) => {
     const host = container.querySelector('#dash-trend-mount');
     if (!host) {
@@ -913,10 +954,16 @@ export async function mount(ctx) {
     });
 
     if (auth && !mustChangePassword()) {
+      mountAutoSync();
       mountGoal(snap);
       mountTodo();
       mountTrend(matches);
+      mountLobbyHealth(matches);
     } else {
+      if (autoSyncCtrl) {
+        autoSyncCtrl.destroy();
+        autoSyncCtrl = null;
+      }
       if (goalCtrl) {
         goalCtrl.destroy();
         goalCtrl = null;
@@ -928,6 +975,10 @@ export async function mount(ctx) {
       if (trendCtrl) {
         trendCtrl.destroy();
         trendCtrl = null;
+      }
+      if (lobbyHealthCtrl) {
+        lobbyHealthCtrl.destroy();
+        lobbyHealthCtrl = null;
       }
     }
   };
@@ -1078,9 +1129,17 @@ export async function mount(ctx) {
         todoCtrl.destroy();
         todoCtrl = null;
       }
+      if (autoSyncCtrl) {
+        autoSyncCtrl.destroy();
+        autoSyncCtrl = null;
+      }
       if (trendCtrl) {
         trendCtrl.destroy();
         trendCtrl = null;
+      }
+      if (lobbyHealthCtrl) {
+        lobbyHealthCtrl.destroy();
+        lobbyHealthCtrl = null;
       }
     },
   };

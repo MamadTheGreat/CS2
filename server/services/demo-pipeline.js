@@ -25,3 +25,9 @@ export {
   commitDemoArchiveRecord, finalizeDemoJobForMatch, getDemoArchivesList,
   resolveDemoArchiveByFolder,
 } from './demo-pipeline/drive-archiver.js';
+
+export {
+  cleanPersonalDriveToken, sanitizePersonalDriveFolderName,
+  ensurePersonalCs2DataMatchFolder, streamLocalFileToPersonalDrive,
+} from './demo-pipeline/personal-drive-stream.js';
+

@@ -10,6 +10,8 @@ import {
 import { createGlobalApiRateLimiter } from './server/middleware/rate-limit.js';
 import { createAuthGuards } from './server/middleware/auth.js';
 import { redactApiKeySecrets } from './server/services/byok.js';
+import { redactSyncSecrets } from './server/services/sync-vault.js';
+import { redactFaceitSecrets } from './server/services/faceit.js';
 import {
   prepareAndUploadDemoArchive,
   commitDemoArchiveRecord,
@@ -33,6 +35,7 @@ import { registerVaultRoutes } from './server/routes/vault.routes.js';
 import { registerLobbyRoutes } from './server/routes/lobby.routes.js';
 import { registerDemoRoutes } from './server/routes/demo.routes.js';
 import { registerPersonalRoutes } from './server/routes/personal.routes.js';
+import { registerSyncRoutes } from './server/routes/sync.routes.js';
 import { registerAiRoutes } from './server/routes/ai.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -76,10 +79,14 @@ registerVaultRoutes(app, { requirePlayerAuth });
 registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlayer, invalidateAiCache });
 registerDemoRoutes(app, { express, requireAdminOrPlayer });
 registerPersonalRoutes(app, { requirePlayerAuth });
+registerSyncRoutes(app, { requirePlayerAuth });
 registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight });
 
+const redactAllServerSecrets = (val) =>
+  redactFaceitSecrets(redactSyncSecrets(redactApiKeySecrets(val)));
+
 app.use('/api', createApiNotFoundHandler());
-app.use(createCentralErrorHandler({ redactSecrets: redactApiKeySecrets }));
+app.use(createCentralErrorHandler({ redactSecrets: redactAllServerSecrets }));
 
 const httpServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`MatchMind CS2 server running at http://0.0.0.0:${PORT}`);

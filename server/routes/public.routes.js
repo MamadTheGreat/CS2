@@ -5,7 +5,7 @@ import { loadPublicFirebaseConfig } from '../config/firebase-config.js';
 import { resolveRequestLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
 import { checkPublicRouteRateLimit, checkSteamResolveRateLimit } from '../middleware/rate-limit.js';
-import { fetchSteamPublicProfile, resolveSteamIdFromInput } from '../services/steam.js';
+import { fetchSteamPublicProfile, getPlayerBansBatch, resolveSteamIdFromInput } from '../services/steam.js';
 import { computeDossierCoachingInsights } from '../services/demo-insights.js';
 import {
   clean,
@@ -97,6 +97,42 @@ export function registerPublicRoutes(app, { rootDir, requirePlayerAuth }) {
         locale,
         force: req.query?.force === '1',
       });
+      return res.status(result.status).json(result.body);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/steam/player-bans', async (req, res, next) => {
+    try {
+      const auth = await requirePlayerAuth(req);
+      const locale = resolveRequestLocale(req, auth.locale);
+      if (auth.mustChangePassword) {
+        throw createError(tServer(locale, 'mustChangePassword'), 403);
+      }
+      const userKey = String(auth.user?.uid || auth.player?.id || '').trim();
+      checkPublicRouteRateLimit(req, {
+        bucket: 'steam_player_bans',
+        maxCount: 30,
+        windowMs: 60_000,
+        userKey,
+      });
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const force = Boolean(body.force === true);
+      if (force) {
+        checkPublicRouteRateLimit(req, {
+          bucket: 'steam_player_bans_force',
+          maxCount: 6,
+          windowMs: 60_000,
+          userKey,
+        });
+      }
+      const rawIds = Array.isArray(body.steamIds)
+        ? body.steamIds
+        : Array.isArray(body.steamId64s)
+          ? body.steamId64s
+          : [];
+      const result = await getPlayerBansBatch(rawIds, { locale, force });
       return res.status(result.status).json(result.body);
     } catch (err) {
       next(err);

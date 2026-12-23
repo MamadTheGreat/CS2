@@ -1,0 +1,699 @@
+/* MatchMind CS2 Shared Auto-Sync Bar Component (/public/js/components/auto-sync-bar.js)
+ * Renders the live "Check & Sync New Matches" control + discovery summary,
+ * active queue progress cards, and honest "Demo Expired" badges on /dashboard and /matches.
+ * Zero secrets stored in browser storage; Drive token stays strictly in RAM headers.
+ */
+import { apiFetch, get, rpc } from '../core/api.js';
+import { getActivePlayer, getUserVault, isAuthenticated } from '../core/auth.js';
+import {
+  connectPersonalDrive,
+  getDriveAccessToken,
+  getDriveState,
+  loadMatchesIndex,
+  savePersonalMatch,
+} from '../core/drive.js';
+import { getState, setQuota } from '../core/state.js';
+import { esc, fmtDate, fmtDigits, getLocale, toast } from '../core/ui.js';
+import { formatMapLabel } from '../core/maps-meta.js';
+import { buildMatchPayloadFromPreview, matchPreviewPlayer } from '../pages/upload.js';
+
+const POLL_INTERVAL_MS = 3200;
+const ACTIVE_JOB_STATUSES = new Set(['uploading', 'queued', 'processing']);
+
+function pick(en, fa, locale = getLocale()) {
+  return locale === 'fa' ? fa : en;
+}
+
+function emptySyncState() {
+  return {
+    loaded: false,
+    loading: false,
+    running: false,
+    lastCheckedAt: '',
+    status: 'idle',
+    syncMeta: {
+      enabled: false,
+      hasAuthCode: false,
+      hasShareCode: false,
+      steamId64: '',
+      faceitLinked: false,
+      faceitNickname: '',
+      lastSyncStatus: 'idle',
+      lastSyncAt: '',
+      lastErrorCode: '',
+    },
+    capabilities: {
+      steamApiConfigured: true,
+      faceitApiConfigured: true,
+    },
+    jobs: [],
+    queue: null,
+    summary: null, // { discovered, enqueued, skippedDuplicates, deferred, expiredCount }
+    expiredMatches: [],
+    errors: [],
+    readyNeedsDrive: new Set(),
+    readyNeedsPlayerPick: new Set(),
+    archivedJobIds: new Set(),
+    archivingJobIds: new Set(),
+    message: '',
+    tone: '',
+  };
+}
+
+let sharedState = emptySyncState();
+let pollTimer = null;
+let hydratePromise = null;
+let activeOwnerUid = '';
+const listeners = new Set();
+
+function notifyListeners() {
+  for (const fn of listeners) {
+    try {
+      fn(getAutoSyncBarSnapshot());
+    } catch {}
+  }
+}
+
+export function getAutoSyncBarSnapshot() {
+  return {
+    ...sharedState,
+    syncMeta: { ...sharedState.syncMeta },
+    capabilities: { ...sharedState.capabilities },
+    jobs: sharedState.jobs.map((j) => ({ ...j })),
+    expiredMatches: sharedState.expiredMatches.map((e) => ({ ...e })),
+    errors: sharedState.errors.map((e) => ({ ...e })),
+    readyNeedsDrive: new Set(sharedState.readyNeedsDrive),
+    readyNeedsPlayerPick: new Set(sharedState.readyNeedsPlayerPick),
+    archivedJobIds: new Set(sharedState.archivedJobIds),
+    archivingJobIds: new Set(sharedState.archivingJobIds),
+  };
+}
+
+export function resetAutoSyncBarStateForTest() {
+  stopPolling();
+  sharedState = emptySyncState();
+  activeOwnerUid = '';
+  hydratePromise = null;
+}
+
+function getEffectiveUid() {
+  const s = getState().session || {};
+  return String(s.user?.uid || s.player?.id || '').trim();
+}
+
+function getEffectiveSteamId64() {
+  const metaSid = String(sharedState.syncMeta?.steamId64 || '').trim();
+  const fbSid = typeof window !== 'undefined'
+    ? String(window.CS2Firebase?.getState?.()?.profile?.steamId64 || '').trim()
+    : '';
+  const vaultSid = String(getUserVault?.()?.steamId64 || '').trim();
+  const spSid = String(getState().steamProfile?.steamId64 || '').trim();
+  return metaSid || fbSid || vaultSid || spSid || '';
+}
+
+function hasActiveJobs(jobs = sharedState.jobs) {
+  return Array.isArray(jobs) && jobs.some((j) => j && ACTIVE_JOB_STATUSES.has(String(j.status || '')));
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function schedulePolling() {
+  stopPolling();
+  if (!isAuthenticated() || !hasActiveJobs()) return;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    if (!isAuthenticated() || listeners.size === 0) return;
+    void refreshAutoSyncStatus({ silent: true });
+  }, POLL_INTERVAL_MS);
+}
+
+function applyStatusResponse(res) {
+  if (!res || typeof res !== 'object') return;
+  if (res.sync && typeof res.sync === 'object') {
+    sharedState.syncMeta = { ...sharedState.syncMeta, ...res.sync };
+  }
+  if (res.capabilities && typeof res.capabilities === 'object') {
+    sharedState.capabilities = { ...sharedState.capabilities, ...res.capabilities };
+  }
+  if (Array.isArray(res.jobs)) {
+    sharedState.jobs = res.jobs;
+    for (const j of res.jobs) {
+      if (j?.jobId && j.syncStatus === 'archived') {
+        sharedState.archivedJobIds.add(j.jobId);
+        sharedState.readyNeedsDrive.delete(j.jobId);
+        sharedState.readyNeedsPlayerPick.delete(j.jobId);
+      }
+    }
+  }
+  if (res.queue && typeof res.queue === 'object') {
+    sharedState.queue = res.queue;
+  }
+  if (res.quota && typeof res.quota === 'object') {
+    setQuota(res.quota);
+  }
+  if (
+    res.syncVault?.ct &&
+    typeof window !== 'undefined' &&
+    typeof window.CS2Firebase?.saveSyncVault === 'function' &&
+    window.CS2Firebase?.getState?.()?.syncVault?.ct !== res.syncVault.ct
+  ) {
+    void window.CS2Firebase.saveSyncVault(res.syncVault).catch(() => {});
+  }
+}
+
+async function maybeRestoreVaultIfEmpty(statusRes) {
+  if (statusRes?.sync?.enabled) return false;
+  const fbVault = typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.syncVault || null : null;
+  if (!fbVault?.ct) return false;
+  const restored = await rpc('syncRestoreVault', { syncVault: fbVault }).catch(() => null);
+  if (restored?.ok && restored.sync) {
+    sharedState.syncMeta = { ...sharedState.syncMeta, ...restored.sync };
+    return true;
+  }
+  return false;
+}
+
+async function archiveReadyJobIfPossible(job) {
+  const jobId = String(job?.jobId || '').trim();
+  if (!jobId || job?.status !== 'ready') return false;
+  if (job?.syncStatus === 'archived' || sharedState.archivedJobIds.has(jobId)) {
+    sharedState.archivedJobIds.add(jobId);
+    return false;
+  }
+  if (sharedState.archivingJobIds.has(jobId)) return false;
+
+  const driveToken = getDriveAccessToken();
+  if (!driveToken) {
+    sharedState.readyNeedsDrive.add(jobId);
+    return false;
+  }
+  sharedState.readyNeedsDrive.delete(jobId);
+
+  sharedState.archivingJobIds.add(jobId);
+  notifyListeners();
+  try {
+    const st = await get(`/api/demo/status/${encodeURIComponent(jobId)}`);
+    const pv = st?.preview || job?.preview || null;
+    const players = Array.isArray(pv?.players) ? pv.players : [];
+    const activePlayer = getActivePlayer();
+    const matchRes = matchPreviewPlayer(players, {
+      steamId64: getEffectiveSteamId64(),
+      displayName: String(activePlayer?.name || ''),
+    });
+    const selected = players[matchRes.index];
+    if (!selected || (matchRes.confidence !== 'high' && players.length > 1)) {
+      sharedState.readyNeedsPlayerPick.add(jobId);
+      return false;
+    }
+    sharedState.readyNeedsPlayerPick.delete(jobId);
+
+    const matchPayload = buildMatchPayloadFromPreview(pv, selected, {
+      steamId64: getEffectiveSteamId64(),
+    });
+    const providerMode = job.syncSource === 'faceit' ? 'faceit' : matchPayload.mode;
+    const rootFolderId = String(getDriveState()?.rootFolderId || '').trim();
+    const folderName = `${matchPayload.mapName} ${matchPayload.team1Score}-${matchPayload.team2Score}`;
+
+    const archiveRes = await apiFetch('/api/sync/save-to-drive', {
+      method: 'POST',
+      headers: { 'X-Drive-Access-Token': driveToken },
+      body: {
+        jobId,
+        rootFolderId,
+        folderName,
+      },
+    });
+    if (!archiveRes?.ok) {
+      throw new Error(archiveRes?.error || pick('Failed to archive synced demo to Drive.', 'ذخیرهٔ دموی همگام‌شده در گوگل درایو ناموفق بود.'));
+    }
+    if (archiveRes.quota) {
+      setQuota(archiveRes.quota);
+    }
+
+    const saved = await savePersonalMatch(
+      {
+        ...matchPayload,
+        mode: providerMode,
+        externalMatchKey: archiveRes.externalMatchKey || job.externalMatchKey || '',
+        sourceSha256: archiveRes.sourceSha256 || job.sourceSha256 || '',
+        demoArchive: {
+          rootFolderId: archiveRes.rootFolderId || rootFolderId,
+          folderId: archiveRes.folderId || '',
+          folderName: archiveRes.folderName || folderName,
+          overviewFileId: archiveRes.overviewFileId || '',
+          overviewFileName: archiveRes.overviewFileName || '',
+          deepFileId: archiveRes.deepFileId || '',
+          deepFileName: archiveRes.deepFileName || '',
+          reportFileId: archiveRes.reportFileId || '',
+          contractFormat: archiveRes.contractFormat || 'cs2-ai-v1',
+          hasReplayFrames: Boolean(archiveRes.hasReplayFrames),
+          replayFrameCount: Number(archiveRes.replayFrameCount || 0),
+          deepBytes: Number(archiveRes.deepBytes || 0),
+          totalBytes: Number(archiveRes.totalBytes || 0),
+          matchTimeIso: matchPayload.date,
+        },
+      },
+      { skipIfDuplicate: true, skipDiscardDemoJob: true }
+    );
+
+    sharedState.archivedJobIds.add(jobId);
+    const mapLabel = formatMapLabel(matchPayload.mapName);
+    toast(
+      saved?.skippedDuplicate
+        ? pick(`Match already indexed (${mapLabel}).`, `این مسابقه قبلاً در آرشیو ثبت شده بود (${mapLabel}).`)
+        : pick(`Synced & saved ${mapLabel} (${matchPayload.team1Score}:${matchPayload.team2Score}) to Drive.`, `بازی ${mapLabel} (${fmtDigits(`${matchPayload.team1Score}:${matchPayload.team2Score}`)}) همگام و در درایو ذخیره شد.`),
+      'success'
+    );
+    return true;
+  } catch (err) {
+    sharedState.message = err?.message || pick('Could not save synced demo to Drive.', 'ذخیرهٔ دموی همگام‌شده در درایو ناموفق بود.');
+    sharedState.tone = 'danger';
+    return false;
+  } finally {
+    sharedState.archivingJobIds.delete(jobId);
+    notifyListeners();
+  }
+}
+
+async function processReadyJobs() {
+  const readyJobs = sharedState.jobs.filter(
+    (j) => j?.status === 'ready' && j.syncStatus !== 'archived' && !sharedState.archivedJobIds.has(j.jobId)
+  );
+  if (!readyJobs.length) return;
+  for (const job of readyJobs) {
+    await archiveReadyJobIfPossible(job);
+  }
+}
+
+export async function refreshAutoSyncStatus({ silent = false } = {}) {
+  if (!isAuthenticated()) return getAutoSyncBarSnapshot();
+  const uid = getEffectiveUid();
+  if (uid && activeOwnerUid && uid !== activeOwnerUid) {
+    sharedState = emptySyncState();
+  }
+  activeOwnerUid = uid;
+
+  if (!silent) {
+    sharedState.loading = true;
+    notifyListeners();
+  }
+  try {
+    const res = await rpc('syncStatus');
+    if (res?.ok) {
+      applyStatusResponse(res);
+      await maybeRestoreVaultIfEmpty(res);
+      sharedState.loaded = true;
+      await processReadyJobs();
+    }
+  } catch {
+    // Non-fatal: keep page usable if sync endpoint is temporarily unavailable
+  } finally {
+    sharedState.loading = false;
+    notifyListeners();
+    schedulePolling();
+  }
+  return getAutoSyncBarSnapshot();
+}
+
+export async function triggerManualAutoSync() {
+  if (sharedState.running || !isAuthenticated()) return getAutoSyncBarSnapshot();
+  const locale = getLocale();
+
+  sharedState.running = true;
+  sharedState.message = '';
+  sharedState.tone = '';
+  notifyListeners();
+
+  try {
+    // If Drive token is ready and local match cache is empty, try loading index once for accurate deduplication
+    let existingMatches = Array.isArray(getState().matches) ? getState().matches : [];
+    if (!existingMatches.length && getDriveAccessToken()) {
+      try {
+        const idxRes = await loadMatchesIndex({ createIfMissing: false });
+        if (Array.isArray(idxRes?.index?.matches)) existingMatches = idxRes.index.matches;
+      } catch {}
+    }
+
+    const res = await rpc('syncRun', {
+      existingMatches: existingMatches.slice(0, 120).map((m) => ({
+        id: m?.id || '',
+        externalMatchKey: m?.externalMatchKey || '',
+        sourceSha256: m?.sourceSha256 || '',
+        date: m?.date || '',
+        mapName: m?.mapName || '',
+      })),
+    });
+
+    if (res?.ok) {
+      applyStatusResponse(res);
+      sharedState.status = String(res.status || 'idle');
+      sharedState.lastCheckedAt = new Date().toISOString();
+
+      const enqueuedList = Array.isArray(res.enqueuedJobs) ? res.enqueuedJobs : [];
+      const dupList = Array.isArray(res.duplicateSkipped) ? res.duplicateSkipped : [];
+      const expiredList = Array.isArray(res.expiredMatches) ? res.expiredMatches : [];
+      const deferredList = Array.isArray(res.deferredMatches) ? res.deferredMatches : [];
+      const errList = Array.isArray(res.errors) ? res.errors : [];
+
+      sharedState.expiredMatches = expiredList;
+      sharedState.errors = errList;
+      sharedState.summary = {
+        discovered: enqueuedList.length + dupList.length + expiredList.length + deferredList.length,
+        enqueued: enqueuedList.length,
+        skippedDuplicates: dupList.length,
+        deferred: deferredList.length,
+        expiredCount: expiredList.length,
+      };
+
+      if (enqueuedList.length > 0) {
+        const mergedJobs = [...sharedState.jobs];
+        for (const ej of enqueuedList) {
+          if (!ej?.jobId || mergedJobs.some((j) => j.jobId === ej.jobId)) continue;
+          mergedJobs.unshift({
+            jobId: ej.jobId,
+            status: ej.status || 'processing',
+            syncSource: ej.provider || '',
+            externalMatchKey: ej.externalMatchKey || '',
+            progress: ej.progress || { overallPct: 0, stage: 'uploading', detail: '' },
+            queuePosition: 0,
+            updatedAt: Date.now(),
+          });
+        }
+        sharedState.jobs = mergedJobs.slice(0, 20);
+        sharedState.message = pick(
+          `Found ${enqueuedList.length} new match(es) — processing in queue.`,
+          `${fmtDigits(enqueuedList.length)} بازی جدید کشف شد و در صف پردازش قرار گرفت.`,
+          locale
+        );
+        sharedState.tone = 'ok';
+        toast(sharedState.message, 'ok');
+      } else if (expiredList.length > 0 && dupList.length === 0) {
+        sharedState.message = pick(
+          `${expiredList.length} recent match demo(s) already expired on provider servers.`,
+          `دموی ${fmtDigits(expiredList.length)} بازی اخیر روی سرورهای مبدأ منقضی شده است.`,
+          locale
+        );
+        sharedState.tone = 'warn';
+        toast(sharedState.message, 'warning');
+      } else if (res.status === 'auth_error') {
+        sharedState.message = pick(
+          'Steam rejected your Authentication Code. Update it in Settings → Auto-Sync.',
+          'کد احراز هویت استیم رد شد. لطفاً آن را در تنظیمات ← همگام‌سازی خودکار بروزرسانی کنید.',
+          locale
+        );
+        sharedState.tone = 'danger';
+        toast(sharedState.message, 'danger');
+      } else if (errList.length > 0 && dupList.length === 0) {
+        sharedState.message = errList[0]?.error || pick('Auto-sync check encountered an error.', 'بررسی همگام‌سازی با خطا مواجه شد.', locale);
+        sharedState.tone = 'danger';
+        toast(sharedState.message, 'danger');
+      } else {
+        sharedState.message = pick(
+          dupList.length > 0
+            ? `Up to date — ${dupList.length} match(es) already synced.`
+            : 'Up to date — no new matches found.',
+          dupList.length > 0
+            ? `همه‌چیز به‌روز است — ${fmtDigits(dupList.length)} بازی قبلاً همگام شده بود.`
+            : 'همه‌چیز به‌روز است — بازی جدیدی پیدا نشد.',
+          locale
+        );
+        sharedState.tone = 'ok';
+        toast(sharedState.message, 'info');
+      }
+
+      if (hasActiveJobs()) {
+        schedulePolling();
+      }
+      await refreshAutoSyncStatus({ silent: true });
+    }
+  } catch (err) {
+    sharedState.message = err?.message || pick('Could not run auto-sync check.', 'اجرای همگام‌سازی خودکار ناموفق بود.', locale);
+    sharedState.tone = 'danger';
+    toast(sharedState.message, 'danger');
+  } finally {
+    sharedState.running = false;
+    notifyListeners();
+  }
+  return getAutoSyncBarSnapshot();
+}
+
+function summarizeExpiredItem(item, locale) {
+  const isFa = locale === 'fa';
+  const provider = String(item?.provider || '').toLowerCase() === 'faceit' ? 'FACEIT' : 'Steam';
+  const ms = item?.matchSummary && typeof item.matchSummary === 'object' ? item.matchSummary : null;
+  const mapRaw = ms?.map || ms?.mapName || '';
+  const mapLabel = mapRaw ? formatMapLabel(mapRaw) : '';
+  const dateRaw = ms?.date || ms?.finishedAt || '';
+  const dateLabel = dateRaw ? fmtDate(dateRaw) : '';
+  const ref = String(item?.matchId || item?.externalMatchKey || '').slice(-10);
+  const parts = [provider];
+  if (mapLabel) parts.push(mapLabel);
+  if (dateLabel) parts.push(dateLabel);
+  if (!mapLabel && ref) parts.push(`#${ref}`);
+  return {
+    title: parts.join(' · '),
+    badge: isFa ? 'دمو منقضی شده' : 'Demo Expired',
+    note: isFa
+      ? 'فایل بازپخش از سرور مبدأ حذف شده است؛ آماری جعل نمی‌شود.'
+      : 'Replay file expired on provider servers; no stats fabricated.',
+  };
+}
+
+export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale = getLocale(), variant = 'dashboard' } = {}) {
+  const isFa = locale === 'fa';
+  const meta = snap?.syncMeta || {};
+  const caps = snap?.capabilities || {};
+  const steamReady = Boolean(meta.hasAuthCode || meta.hasShareCode);
+  const faceitReady = Boolean(meta.faceitLinked);
+  const configured = Boolean(meta.enabled && (steamReady || faceitReady));
+  const serverMissingBoth = snap?.loaded && caps.steamApiConfigured === false && caps.faceitApiConfigured === false;
+  const jobs = Array.isArray(snap?.jobs) ? snap.jobs : [];
+  const activeJobs = jobs.filter((j) => ACTIVE_JOB_STATUSES.has(String(j?.status || '')));
+  const pendingArchiveJobs = jobs.filter(
+    (j) =>
+      j?.status === 'ready' &&
+      j.syncStatus !== 'archived' &&
+      !snap?.archivedJobIds?.has?.(j.jobId)
+  );
+  const expiredList = Array.isArray(snap?.expiredMatches) ? snap.expiredMatches : [];
+  const errorList = Array.isArray(snap?.errors) ? snap.errors : [];
+  const summary = snap?.summary || null;
+
+  if (!snap?.loaded && !configured && !activeJobs.length) {
+    return `<div class="autosync-bar autosync-bar--${esc(variant)} autosync-bar--loading" aria-busy="true">
+      <div class="autosync-bar__main">
+        <span class="autosync-bar__icon" aria-hidden="true">🔄</span>
+        <span class="text-xs text-muted">${esc(pick('Checking Auto-Sync status...', 'در حال بررسی وضعیت همگام‌سازی خودکار...', locale))}</span>
+      </div>
+    </div>`;
+  }
+
+  if (!configured && !activeJobs.length && !pendingArchiveJobs.length) {
+    return `<section class="autosync-bar autosync-bar--${esc(variant)} autosync-bar--idle" aria-label="${esc(pick('Auto-Sync', 'همگام‌سازی خودکار', locale))}">
+      <div class="autosync-bar__main">
+        <span class="autosync-bar__icon" aria-hidden="true">🔄</span>
+        <div class="autosync-bar__copy">
+          <strong class="autosync-bar__title">${esc(pick('Auto-Sync Steam & FACEIT', 'همگام‌سازی خودکار Steam و FACEIT', locale))}</strong>
+          <span class="autosync-bar__sub">${esc(pick('Link your Match Sharing Code or FACEIT account to pull new demos automatically.', 'کد اشتراک‌گذاری مچ استیم یا حساب FACEIT خود را متصل کنید تا بازی‌های جدید خودکار دریافت شوند.', locale))}</span>
+        </div>
+      </div>
+      <div class="autosync-bar__actions">
+        <a class="btn btn--outline btn--sm" href="/settings?tab=sync" data-nav-link>${esc(pick('Setup Auto-Sync', 'راه‌اندازی همگام‌سازی', locale))}</a>
+      </div>
+    </section>`;
+  }
+
+  const providerTags = [];
+  if (steamReady) {
+    const steamWarn = meta.lastSyncStatus === 'auth_error';
+    providerTags.push(
+      `<span class="autosync-provider${steamWarn ? ' is-warn' : ' is-ok'}"><span class="autosync-dot" aria-hidden="true"></span>Steam</span>`
+    );
+  }
+  if (faceitReady) {
+    const nick = meta.faceitNickname ? ` · ${meta.faceitNickname}` : '';
+    providerTags.push(
+      `<span class="autosync-provider is-ok"><span class="autosync-dot" aria-hidden="true"></span><span class="dir-ltr">FACEIT${esc(nick)}</span></span>`
+    );
+  }
+
+  const showLastTime = meta.lastSyncAt
+    ? `<span class="autosync-meta-item">${esc(pick('Last check:', 'آخرین بررسی:', locale))} ${esc(fmtDate(meta.lastSyncAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</span>`
+    : '';
+
+  const summaryHtml = summary
+    ? `<div class="autosync-summary" role="status">
+         <span class="autosync-stat"><b>${esc(fmtDigits(summary.discovered))}</b> ${esc(pick('discovered', 'کشف‌شده', locale))}</span>
+         <span class="autosync-stat"><b>${esc(fmtDigits(summary.enqueued))}</b> ${esc(pick('queued', 'در صف پردازش', locale))}</span>
+         ${summary.skippedDuplicates > 0 ? `<span class="autosync-stat"><b>${esc(fmtDigits(summary.skippedDuplicates))}</b> ${esc(pick('already synced', 'تکراری/ثبت‌شده', locale))}</span>` : ''}
+         ${summary.deferred > 0 ? `<span class="autosync-stat"><b>${esc(fmtDigits(summary.deferred))}</b> ${esc(pick('deferred', 'در نوبت بعدی', locale))}</span>` : ''}
+         ${summary.expiredCount > 0 ? `<span class="autosync-stat is-expired"><b>${esc(fmtDigits(summary.expiredCount))}</b> ${esc(pick('Demo Expired', 'دمو منقضی شده', locale))}</span>` : ''}
+       </div>`
+    : '';
+
+  const msgToneCls = snap.tone === 'ok' ? 'is-ok' : snap.tone === 'danger' ? 'is-danger' : snap.tone === 'warn' ? 'is-warn' : '';
+  const messageHtml = snap.message
+    ? `<div class="autosync-feedback ${msgToneCls}" role="status">${esc(snap.message)}</div>`
+    : '';
+
+  const capNoticeHtml = serverMissingBoth
+    ? `<div class="autosync-feedback is-warn" role="status">${esc(pick('Automatic provider polling is not enabled on this server yet.', 'دریافت خودکار از سرورهای استیم و FACEIT هنوز روی این سرور فعال نشده است.', locale))}</div>`
+    : '';
+
+  const authErrBannerHtml =
+    meta.lastSyncStatus === 'auth_error'
+      ? `<div class="autosync-feedback is-danger" role="alert">
+           <span>${esc(pick('Steam Authentication Code was rejected. Update it to resume automatic syncing.', 'کد احراز هویت استیم رد شده است. برای ادامهٔ همگام‌سازی آن را در تنظیمات بروزرسانی کنید.', locale))}</span>
+           <a href="/settings?tab=sync" data-nav-link>${esc(pick('Open Sync Settings', 'باز کردن تنظیمات', locale))}</a>
+         </div>`
+      : '';
+
+  const jobsHtml = [...activeJobs, ...pendingArchiveJobs].slice(0, 4).map((job) => {
+    const jid = String(job.jobId || '');
+    const providerLabel = job.syncSource === 'faceit' ? 'FACEIT' : 'Steam';
+    const pct = Math.max(0, Math.min(100, Math.round(Number(job.progress?.overallPct || (job.status === 'ready' ? 100 : 8)))));
+    const isQueued = job.status === 'queued';
+    const isReady = job.status === 'ready';
+    const isArchiving = Boolean(snap.archivingJobIds?.has?.(jid));
+    const needsDrive = Boolean(snap.readyNeedsDrive?.has?.(jid));
+    const needsPick = Boolean(snap.readyNeedsPlayerPick?.has?.(jid));
+
+    let detailText = String(job.progress?.detail || '').trim();
+    if (!detailText) {
+      if (isQueued) detailText = pick(`Waiting in queue${job.queuePosition ? ` (#${job.queuePosition})` : ''}...`, `در صف پردازش${job.queuePosition ? ` (نفر ${fmtDigits(job.queuePosition)})` : ''}...`, locale);
+      else if (isArchiving) detailText = pick('Archiving to Google Drive (CS2 Data)...', 'در حال ذخیره در گوگل درایو (CS2 Data)...', locale);
+      else if (needsDrive) detailText = pick('Ready — connect Google Drive to save.', 'آماده — برای ذخیره، گوگل درایو را متصل کنید.', locale);
+      else if (needsPick) detailText = pick('Ready — select your player in Upload to save.', 'آماده — برای انتخاب نام بازیکن و ذخیره به صفحهٔ آپلود بروید.', locale);
+      else detailText = pick('Processing demo...', 'در حال پردازش دمو...', locale);
+    }
+
+    const actionHtml = needsDrive
+      ? `<button type="button" class="btn btn--ct btn--xs" data-sync-bar-action="connect-drive">${esc(pick('Connect Drive', 'اتصال Drive', locale))}</button>`
+      : needsPick
+        ? `<a class="btn btn--outline btn--xs" href="/upload?jobId=${encodeURIComponent(jid)}" data-nav-link>${esc(pick('Select Player', 'انتخاب بازیکن', locale))}</a>`
+        : `<span class="autosync-job__pct dir-ltr num">${esc(fmtDigits(`${pct}%`))}</span>`;
+
+    return `<div class="autosync-job${isReady ? ' is-ready' : ''}" data-sync-job-id="${esc(jid)}">
+      <div class="autosync-job__head">
+        <div class="autosync-job__title">
+          <span class="autosync-job__prov dir-ltr">${esc(providerLabel)}</span>
+          <span class="autosync-job__detail">${esc(detailText)}</span>
+        </div>
+        ${actionHtml}
+      </div>
+      <div class="autosync-job__track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+        <div class="autosync-job__fill" style="width:${pct}%"></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const expiredHtml = expiredList.length
+    ? `<div class="autosync-expired-list" role="status">
+         ${expiredList.slice(0, 5).map((item) => {
+           const info = summarizeExpiredItem(item, locale);
+           return `<div class="autosync-expired-item">
+             <span class="autosync-expired-badge">${esc(info.badge)}</span>
+             <span class="autosync-expired-title dir-ltr">${esc(info.title)}</span>
+             <span class="autosync-expired-note">${esc(info.note)}</span>
+           </div>`;
+         }).join('')}
+       </div>`
+    : '';
+
+  const errNoteHtml =
+    errorList.length > 0 && meta.lastSyncStatus !== 'auth_error'
+      ? `<div class="autosync-feedback is-danger" role="alert">${esc(errorList[0]?.error || pick('Some matches could not be checked.', 'بررسی برخی بازی‌ها ناموفق بود.', locale))}</div>`
+      : '';
+
+  const busyNow = Boolean(snap.running);
+  const btnText = busyNow
+    ? pick('Checking...', 'در حال بررسی...', locale)
+    : pick('Check & Sync New Matches', 'بررسی و همگام‌سازی بازی‌های جدید', locale);
+
+  return `<section class="autosync-bar autosync-bar--${esc(variant)}${busyNow ? ' is-busy' : ''}" aria-label="${esc(pick('Auto-Sync Controls', 'کنترل همگام‌سازی خودکار', locale))}" dir="${isFa ? 'rtl' : 'ltr'}">
+    <div class="autosync-bar__top">
+      <div class="autosync-bar__main">
+        <span class="autosync-bar__icon${busyNow ? ' is-spinning' : ''}" aria-hidden="true">🔄</span>
+        <div class="autosync-bar__copy">
+          <div class="autosync-bar__title-row">
+            <strong class="autosync-bar__title">${esc(pick('Auto-Sync', 'همگام‌سازی خودکار', locale))}</strong>
+            <div class="autosync-providers">${providerTags.join('')}</div>
+          </div>
+          <div class="autosync-bar__meta">${showLastTime || esc(pick('Pulls new demos directly into CS2 Data.', 'دموهای جدید را مستقیم در پوشهٔ CS2 Data ذخیره می‌کند.', locale))}</div>
+        </div>
+      </div>
+      <div class="autosync-bar__actions">
+        <button type="button" class="btn btn--outline btn--sm" data-sync-bar-action="run"${busyNow ? ' disabled' : ''}>${esc(btnText)}</button>
+        <a class="btn btn--ghost btn--sm" href="/settings?tab=sync" data-nav-link title="${esc(pick('Manage Auto-Sync settings', 'تنظیمات همگام‌سازی خودکار', locale))}">${esc(pick('Manage', 'تنظیمات', locale))}</a>
+      </div>
+    </div>
+    ${capNoticeHtml}
+    ${authErrBannerHtml}
+    ${messageHtml}
+    ${summaryHtml}
+    ${jobsHtml ? `<div class="autosync-jobs">${jobsHtml}</div>` : ''}
+    ${expiredHtml}
+    ${errNoteHtml}
+  </section>`;
+}
+
+export function mountAutoSyncBar(host, { variant = 'dashboard', onMatchesUpdated = null } = {}) {
+  if (!host) return { destroy: () => {} };
+  let destroyed = false;
+
+  const paint = (snap = getAutoSyncBarSnapshot()) => {
+    if (destroyed || !host) return;
+    host.innerHTML = renderAutoSyncBarHtml(snap, { locale: getLocale(), variant });
+  };
+
+  const onClick = async (ev) => {
+    const btn = ev.target?.closest?.('[data-sync-bar-action]');
+    if (!btn) return;
+    const action = btn.getAttribute('data-sync-bar-action');
+    if (action === 'run') {
+      await triggerManualAutoSync();
+      if (typeof onMatchesUpdated === 'function') onMatchesUpdated();
+    } else if (action === 'connect-drive') {
+      try {
+        await connectPersonalDrive(false);
+        await processReadyJobs();
+        if (typeof onMatchesUpdated === 'function') onMatchesUpdated();
+      } catch (err) {
+        toast(err?.message || pick('Could not connect Google Drive.', 'اتصال گوگل درایو ناموفق بود.'), 'danger');
+      }
+    }
+  };
+
+  listeners.add(paint);
+  host.addEventListener('click', onClick);
+  paint();
+
+  if (isAuthenticated()) {
+    const uid = getEffectiveUid();
+    if (!sharedState.loaded || uid !== activeOwnerUid) {
+      if (!hydratePromise) {
+        hydratePromise = refreshAutoSyncStatus({ silent: sharedState.loaded }).finally(() => {
+          hydratePromise = null;
+        });
+      }
+    } else {
+      schedulePolling();
+    }
+  }
+
+  return {
+    destroy: () => {
+      destroyed = true;
+      listeners.delete(paint);
+      host.removeEventListener('click', onClick);
+      if (listeners.size === 0) {
+        stopPolling();
+      }
+    },
+  };
+}

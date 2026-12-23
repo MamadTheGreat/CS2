@@ -33,6 +33,7 @@ import {
   modeDisplayLabel,
   resultClass,
   resultText,
+  sortFrequentTeammates,
   sortScoreboardRows,
 } from './matches-data.js';
 import { renderHitboxSvgHtml } from '../../components/hitbox-svg.js';
@@ -763,11 +764,347 @@ export function renderAimMechanicsSectionHtml(
     </section>`;
 }
 
+function formatSignedPctDelta(val, locale) {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) {
+    return { text: '—', cls: 'is-muted' };
+  }
+  const n = Number(val);
+  const absStr = locNum(Math.abs(n), 1, locale);
+  const pct = locale === 'fa' ? `${absStr}٪` : `${absStr}%`;
+  if (n > 0.05) return { text: `+${pct}`, cls: 'is-pos' };
+  if (n < -0.05) return { text: `-${pct}`, cls: 'is-neg' };
+  return { text: locale === 'fa' ? `۰.۰٪` : '0.0%', cls: 'is-flat' };
+}
+
+export function renderFrequentTeammatesSectionHtml(tmState = null, locale = getLocale()) {
+  const isFa = locale === 'fa';
+  const state = tmState && typeof tmState === 'object' ? tmState : {};
+  const status = String(state.status || 'idle');
+  const minGames = Number(state.minGames) === 3 ? 3 : 2;
+  const sortKey = String(state.sort || 'games');
+  const matrix = state.matrix && typeof state.matrix === 'object' ? state.matrix : null;
+  const rawList = Array.isArray(matrix?.teammates) ? matrix.teammates : [];
+  const filteredByMin = rawList.filter((t) => Number(t?.games_together || 0) >= minGames);
+  const sorted = sortFrequentTeammates(filteredByMin, sortKey);
+  const progress = state.progress && typeof state.progress === 'object' ? state.progress : { done: 0, total: 0 };
+  const scanned = Number(matrix?.scannedMatches || 0);
+  const deepMatches = Number(matrix?.deepMatches || 0);
+  const overallWr = matrix?.overallWinRatePct;
+
+  const title = isFa ? 'هم‌تیمی‌های مکرر و هم‌افزایی' : 'Frequent Teammates & Synergy';
+  const subtitle = isFa
+    ? 'محاسبهٔ کاملاً شخصی روی اسکوربورد و رویدادهای دموهای CS2 Data شما (خود شما و حریف‌ها حذف می‌شوند).'
+    : 'Computed purely on your personal CS2 Data demos (self and opponents excluded).';
+
+  const toolbarHtml = `
+    <div class="tm-toolbar">
+      <div class="tm-seg" role="group" aria-label="${esc(isFa ? 'حداقل بازی مشترک' : 'Minimum shared games')}">
+        <button type="button" class="tm-seg__btn${minGames === 2 ? ' is-active' : ''}" data-teammates-min-games="2" aria-pressed="${minGames === 2 ? 'true' : 'false'}">${esc(isFa ? '۲+ بازی' : '2+ games')}</button>
+        <button type="button" class="tm-seg__btn${minGames === 3 ? ' is-active' : ''}" data-teammates-min-games="3" aria-pressed="${minGames === 3 ? 'true' : 'false'}">${esc(isFa ? '۳+ بازی' : '3+ games')}</button>
+      </div>
+      <div class="tm-toolbar__actions">
+        <select class="select" data-teammates-sort aria-label="${esc(isFa ? 'مرتب‌سازی هم‌تیمی‌ها' : 'Sort teammates')}">
+          <option value="games"${sortKey === 'games' ? ' selected' : ''}>${esc(isFa ? 'بیشترین بازی مشترک' : 'Most Games Together')}</option>
+          <option value="winrate"${sortKey === 'winrate' ? ' selected' : ''}>${esc(isFa ? 'بالاترین نرخ برد' : 'Highest Win Rate')}</option>
+          <option value="delta"${sortKey === 'delta' ? ' selected' : ''}>${esc(isFa ? 'بهترین دلتای برد' : 'Best Win-Rate Delta')}</option>
+          <option value="adr"${sortKey === 'adr' ? ' selected' : ''}>${esc(isFa ? 'بالاترین ADR' : 'Highest Avg ADR')}</option>
+          <option value="trades"${sortKey === 'trades' ? ' selected' : ''}>${esc(isFa ? 'بهترین نرخ ترید' : 'Best Trade Rate')}</option>
+        </select>
+        <button type="button" class="btn btn--outline btn--sm" data-teammates-action="scan"${status === 'loading' ? ' disabled' : ''}>${esc(status === 'loading' ? (isFa ? 'در حال بررسی…' : 'Scanning…') : (isFa ? 'به‌روزرسانی از Drive' : 'Scan Demos'))}</button>
+        ${sorted.length ? `<button type="button" class="btn btn--primary btn--sm" data-teammates-action="ask-coach">${esc(isFa ? 'تحلیل با مربی' : 'Ask Coach')}</button>` : ''}
+      </div>
+    </div>`;
+
+  const headHtml = `
+    <div class="tm-head">
+      <div>
+        <h2 class="tm-head__title">${esc(title)}</h2>
+        <p class="tm-head__sub">${esc(subtitle)}</p>
+      </div>
+      ${
+        status === 'ready'
+          ? `<div class="tm-meta num">
+              <span>${esc(isFa ? `${locDigits(scanned, locale)} دمو بررسی‌شده` : `${scanned} demos scanned`)}</span>
+              <span aria-hidden="true">·</span>
+              <span>${esc(isFa ? `${locDigits(deepMatches, locale)} با رویداد deep` : `${deepMatches} with deep events`)}</span>
+              ${overallWr !== null && overallWr !== undefined ? `<span aria-hidden="true">·</span><span>${esc(isFa ? `نرخ برد کل: ${locPct(overallWr, 1, locale)}` : `Overall WR: ${locPct(overallWr, 1, locale)}`)}</span>` : ''}
+            </div>`
+          : ''
+      }
+    </div>`;
+
+  if (status === 'loading') {
+    const doneStr = locDigits(progress.done || 0, locale);
+    const totalStr = locDigits(progress.total || 0, locale);
+    return `
+      <section class="tm-section" data-teammates-state="loading" aria-busy="true" dir="${isFa ? 'rtl' : 'ltr'}">
+        ${headHtml}
+        ${toolbarHtml}
+        <p class="tm-progress num">${esc(
+          progress.total > 0
+            ? (isFa ? `در حال خواندن دموها: ${doneStr} از ${totalStr}…` : `Reading demo scoreboards & events: ${doneStr} of ${totalStr}…`)
+            : (isFa ? 'در حال آماده‌سازی بررسی هم‌تیمی‌ها…' : 'Preparing teammate scan…')
+        )}</p>
+        <div class="tm-skeleton">
+          <div class="skeleton" style="height:40px;width:100%"></div>
+          <div class="skeleton" style="height:40px;width:100%"></div>
+          <div class="skeleton" style="height:40px;width:100%"></div>
+        </div>
+      </section>`;
+  }
+
+  if (status === 'drive_disconnected') {
+    return `
+      <section class="tm-section" data-teammates-state="drive_disconnected" dir="${isFa ? 'rtl' : 'ltr'}">
+        ${headHtml}
+        ${renderEmptyState({
+          title: isFa ? 'برای ساخت ماتریس هم‌تیمی‌ها Google Drive را وصل کنید' : 'Connect Google Drive to build your teammates matrix',
+          description: isFa
+            ? 'اطلاعات اسکوربورد و رویدادهای ترید/فلش داخل پوشهٔ شخصی CS2 Data شما نگهداری می‌شود و فقط در حافظهٔ موقت خوانده می‌شود.'
+            : 'Scoreboards and trade/flash telemetry live in your personal CS2 Data Drive folder and are processed strictly in RAM.',
+          ctaLabel: isFa ? 'اتصال Drive' : 'Connect Drive',
+          ctaAction: 'connect-drive',
+        })}
+      </section>`;
+  }
+
+  if (status === 'no_demos') {
+    return `
+      <section class="tm-section" data-teammates-state="no_demos" dir="${isFa ? 'rtl' : 'ltr'}">
+        ${headHtml}
+        ${renderEmptyState({
+          title: isFa ? 'هنوز دموی پردازش‌شده‌ای برای مقایسه وجود ندارد' : 'No parsed demos available yet',
+          description: isFa
+            ? 'برای تشخیص هم‌تیمی‌های مشترک، حداقل ۲ فایل دمو (.dem یا .dem.bz2) آپلود یا همگام‌سازی کنید.'
+            : 'Upload or sync at least 2 parsed demos to identify recurring teammates and synergy metrics.',
+          ctaLabel: isFa ? 'آپلود دمو' : 'Upload Demo',
+          ctaHref: '/upload',
+        })}
+      </section>`;
+  }
+
+  if (status === 'error') {
+    return `
+      <section class="tm-section" data-teammates-state="error" dir="${isFa ? 'rtl' : 'ltr'}">
+        ${headHtml}
+        ${toolbarHtml}
+        ${renderEmptyState({
+          title: isFa ? 'خواندن هم‌تیمی‌ها کامل نشد' : 'Could not scan teammates right now',
+          description: state.message
+            ? String(state.message)
+            : (isFa ? 'اتصال Google Drive را بررسی کنید و دوباره امتحان کنید.' : 'Check your Google Drive connection and try scanning again.'),
+          ctaLabel: isFa ? 'تلاش مجدد' : 'Retry Scan',
+          ctaAction: 'teammates-scan',
+        })}
+      </section>`;
+  }
+
+  if (status === 'idle') {
+    return `
+      <section class="tm-section" data-teammates-state="idle" dir="${isFa ? 'rtl' : 'ltr'}">
+        ${headHtml}
+        ${toolbarHtml}
+        ${renderEmptyState({
+          title: isFa ? 'آمادهٔ بررسی هم‌تیمی‌های مشترک شما' : 'Ready to analyze your recurring teammates',
+          description: isFa
+            ? 'با یک کلیک، اسکوربورد و رویدادهای دموهای شخصی شما خوانده می‌شود تا نرخ برد مشترک، دلتای برد، ترید متقابل و هم‌تیمی‌فلش نمایش داده شود.'
+            : 'Run a quick RAM-only scan across your personal demos to compare shared win rates, ADR/K/D, mutual trades, and team flashes.',
+          ctaLabel: isFa ? 'شروع بررسی هم‌تیمی‌ها' : 'Scan Teammates',
+          ctaAction: 'teammates-scan',
+        })}
+      </section>`;
+  }
+
+  if (!sorted.length) {
+    return `
+      <section class="tm-section" data-teammates-state="empty" dir="${isFa ? 'rtl' : 'ltr'}">
+        ${headHtml}
+        ${toolbarHtml}
+        ${renderEmptyState({
+          title: isFa
+            ? `هم‌تیمی با حداقل ${locDigits(minGames, locale)} بازی مشترک پیدا نشد`
+            : `No teammates with ${minGames}+ shared demos found`,
+          description:
+            minGames > 2
+              ? (isFa ? 'حداقل بازی مشترک را به ۲+ تغییر دهید یا دموهای بیشتری اضافه کنید.' : 'Lower the filter to 2+ games or add more parsed demos.')
+              : (isFa ? 'با آپلود دموهای بیشتر از بازی‌های مشترک، جدول هم‌تیمی‌های مکرر پر می‌شود.' : 'Upload more parsed demos played with the same teammates to populate this matrix.'),
+          ctaLabel: minGames > 2 ? (isFa ? 'نمایش ۲+ بازی' : 'Show 2+ games') : (isFa ? 'آپلود دمو' : 'Upload Demo'),
+          ...(minGames > 2 ? { ctaAction: 'teammates-min-2' } : { ctaHref: '/upload' }),
+        })}
+      </section>`;
+  }
+
+  const fmtTradeCell = (tm) => {
+    if (tm.deep_games_together <= 0 || tm.trades_for_you === null) {
+      return `<span class="tm-null">—</span>`;
+    }
+    const forYou = locDigits(tm.trades_for_you, locale);
+    const byYou = locDigits(tm.trades_by_you ?? 0, locale);
+    const rate = tm.trade_rate_for_you_pct !== null ? locPct(tm.trade_rate_for_you_pct, 0, locale) : '—';
+    return `<div class="tm-cell-stack num">
+      <strong>${esc(`${forYou} / ${byYou}`)}</strong>
+      <span class="tm-cell-sub">${esc(isFa ? `ترید برای شما: ${rate}` : `Traded you: ${rate}`)}</span>
+    </div>`;
+  };
+
+  const fmtFlashCell = (tm) => {
+    if (tm.deep_games_together <= 0 || tm.teammate_flashes_against_you === null) {
+      return `<span class="tm-null">—</span>`;
+    }
+    const cnt = locDigits(tm.teammate_flashes_against_you, locale);
+    const dur = tm.teammate_flash_duration_sec !== null ? `${locNum(tm.teammate_flash_duration_sec, 1, locale)}s` : '0.0s';
+    const warn = Number(tm.teammate_flashes_against_you) >= 3 || Number(tm.teammate_flash_duration_sec) >= 4;
+    return `<div class="tm-cell-stack num${warn ? ' is-warn' : ''}">
+      <strong>${esc(cnt)}</strong>
+      <span class="tm-cell-sub dir-ltr">${esc(dur)}</span>
+    </div>`;
+  };
+
+  const desktopRows = sorted
+    .map((tm) => {
+      const delta = formatSignedPctDelta(tm.solo_win_rate_delta, locale);
+      const recordStr = isFa
+        ? `${locDigits(tm.wins_together, locale)} برد / ${locDigits(tm.losses_together, locale)} باخت${tm.ties_together > 0 ? ` / ${locDigits(tm.ties_together, locale)} تساوی` : ''}`
+        : `${tm.wins_together}W · ${tm.losses_together}L${tm.ties_together > 0 ? ` · ${tm.ties_together}T` : ''}`;
+      const idTail = tm.steamId64 ? `…${String(tm.steamId64).slice(-4)}` : '';
+      const mateAdr = tm.avg_adr_together !== null ? locNum(tm.avg_adr_together, 1, locale) : '—';
+      const mateKd = tm.avg_kd_together !== null ? locNum(tm.avg_kd_together, 2, locale) : '—';
+      const yourAdr = tm.your_avg_adr_together !== null ? locNum(tm.your_avg_adr_together, 1, locale) : '—';
+      const yourKd = tm.your_avg_kd_together !== null ? locNum(tm.your_avg_kd_together, 2, locale) : '—';
+      return `
+        <tr class="tm-row" data-teammate-key="${esc(tm.key || '')}">
+          <td>
+            <div class="tm-name-cell">
+              <strong class="tm-name dir-auto">${esc(tm.name || 'Player')}</strong>
+              ${idTail ? `<span class="tm-id num dir-ltr">${esc(idTail)}</span>` : ''}
+            </div>
+          </td>
+          <td class="col-num">
+            <div class="tm-cell-stack num">
+              <strong>${esc(locDigits(tm.games_together, locale))}</strong>
+              <span class="tm-cell-sub">${esc(recordStr)}</span>
+            </div>
+          </td>
+          <td class="col-num">
+            <div class="tm-cell-stack num">
+              <strong>${esc(tm.win_rate_together_pct !== null ? locPct(tm.win_rate_together_pct, 1, locale) : '—')}</strong>
+              <span class="tm-delta ${delta.cls} dir-ltr">${esc(delta.text)} ${esc(isFa ? 'بدون او' : 'vs without')}</span>
+            </div>
+          </td>
+          <td class="col-num">
+            <div class="tm-cell-stack num">
+              <strong>${esc(mateAdr)} <span class="tm-sep">/</span> ${esc(mateKd)}</strong>
+              <span class="tm-cell-sub">${esc(isFa ? `شما: ${yourAdr} / ${yourKd}` : `You: ${yourAdr} / ${yourKd}`)}</span>
+            </div>
+          </td>
+          <td class="col-num">${fmtTradeCell(tm)}</td>
+          <td class="col-num">${fmtFlashCell(tm)}</td>
+        </tr>`;
+    })
+    .join('');
+
+  const mobileCards = sorted
+    .map((tm) => {
+      const delta = formatSignedPctDelta(tm.solo_win_rate_delta, locale);
+      const mateAdr = tm.avg_adr_together !== null ? locNum(tm.avg_adr_together, 1, locale) : '—';
+      const mateKd = tm.avg_kd_together !== null ? locNum(tm.avg_kd_together, 2, locale) : '—';
+      const tradeVal =
+        tm.deep_games_together > 0 && tm.trades_for_you !== null
+          ? `${locDigits(tm.trades_for_you, locale)}/${locDigits(tm.trades_by_you ?? 0, locale)}`
+          : '—';
+      const flashVal =
+        tm.deep_games_together > 0 && tm.teammate_flashes_against_you !== null
+          ? `${locDigits(tm.teammate_flashes_against_you, locale)} (${tm.teammate_flash_duration_sec !== null ? `${locNum(tm.teammate_flash_duration_sec, 1, locale)}s` : '0.0s'})`
+          : '—';
+      return `
+        <article class="tm-card" data-teammate-key="${esc(tm.key || '')}">
+          <div class="tm-card__top">
+            <strong class="tm-name dir-auto">${esc(tm.name || 'Player')}</strong>
+            <span class="tm-card__games num">${esc(isFa ? `${locDigits(tm.games_together, locale)} بازی` : `${tm.games_together} games`)}</span>
+          </div>
+          <div class="tm-card__grid num">
+            <div>
+              <span>${esc(isFa ? 'نرخ برد / دلتا' : 'Win Rate / Delta')}</span>
+              <strong>${esc(tm.win_rate_together_pct !== null ? locPct(tm.win_rate_together_pct, 1, locale) : '—')} · <span class="tm-delta ${delta.cls} dir-ltr">${esc(delta.text)}</span></strong>
+            </div>
+            <div>
+              <span>${esc(isFa ? 'ADR / K/D او' : 'Their ADR / K/D')}</span>
+              <strong>${esc(mateAdr)} / ${esc(mateKd)}</strong>
+            </div>
+            <div>
+              <span>${esc(isFa ? 'ترید (برای شما / شما)' : 'Trades (You / Them)')}</span>
+              <strong>${esc(tradeVal)}</strong>
+            </div>
+            <div>
+              <span>${esc(isFa ? 'هم‌تیمی‌فلش' : 'Team Flashes')}</span>
+              <strong class="dir-ltr">${esc(flashVal)}</strong>
+            </div>
+          </div>
+        </article>`;
+    })
+    .join('');
+
+  const deepNote =
+    deepMatches < scanned
+      ? `<p class="tm-footnote">${esc(
+          isFa
+            ? 'در بازی‌هایی که فایل deep.json موجود نیست، ستون‌های ترید و هم‌تیمی‌فلش با «—» نمایش داده می‌شوند تا با صفر اشتباه نشوند.'
+            : 'Matches without deep.json round events show “—” for trades and team flashes instead of zero.'
+        )}</p>`
+      : '';
+
+  return `
+    <section class="tm-section" data-teammates-state="ready" dir="${isFa ? 'rtl' : 'ltr'}" aria-label="${esc(title)}">
+      ${headHtml}
+      ${toolbarHtml}
+      <div class="tm-table-card">
+        <div class="table-wrap">
+          <table class="data-table tm-table">
+            <thead>
+              <tr>
+                <th>${esc(isFa ? 'هم‌تیمی' : 'Teammate')}</th>
+                <th class="col-num">${esc(isFa ? 'بازی مشترک' : 'Games')}</th>
+                <th class="col-num">${esc(isFa ? 'نرخ برد (دلتا)' : 'Win Rate (Delta)')}</th>
+                <th class="col-num">${esc(isFa ? 'ADR / K/D مشترک' : 'Avg ADR / K/D')}</th>
+                <th class="col-num">${esc(isFa ? 'ترید (برای شما / شما)' : 'Trades (For You / By You)')}</th>
+                <th class="col-num">${esc(isFa ? 'هم‌تیمی‌فلش' : 'Team Flashes')}</th>
+              </tr>
+            </thead>
+            <tbody>${desktopRows}</tbody>
+          </table>
+        </div>
+      </div>
+      <div class="tm-mobile-list">${mobileCards}</div>
+      ${deepNote}
+    </section>`;
+}
+
 export function renderArchiveHtml(localState, locale = getLocale()) {
   const isFa = locale === 'fa';
   const matches = Array.isArray(localState.matches) ? localState.matches : [];
-  const filters = localState.filters || { map: 'all', mode: 'all', query: '', sort: 'newest' };
-  const filtered = filterAndSortMatches(matches, filters);
+  const archiveView = localState.archiveView === 'teammates' ? 'teammates' : 'matches';
+  const filters = localState.filters || { map: 'all', mode: 'all', query: '', sort: 'newest', onlyBanned: false };
+  const lobbyHealth = localState.lobbyHealth && typeof localState.lobbyHealth === 'object' ? localState.lobbyHealth : null;
+  const healthReady = lobbyHealth?.status === 'ready';
+  const bannedMatchIds = Array.isArray(lobbyHealth?.bannedMatchIds) ? lobbyHealth.bannedMatchIds : [];
+  const banByMatchId = lobbyHealth?.byMatchId && typeof lobbyHealth.byMatchId === 'object' ? lobbyHealth.byMatchId : {};
+  const bannedMatchCount = bannedMatchIds.length;
+  const filtered = filterAndSortMatches(matches, {
+    ...filters,
+    bannedMatchIds,
+  });
+
+  const renderMatchBanChip = (matchIdRaw) => {
+    const info = banByMatchId[String(matchIdRaw || '').trim()];
+    if (!info || !info.hasBan) return '';
+    const parts = [];
+    if (info.enemies > 0) parts.push(isFa ? `${locDigits(info.enemies, locale)} حریف` : `${info.enemies} opp`);
+    if (info.teammates > 0) parts.push(isFa ? `${locDigits(info.teammates, locale)} هم‌تیمی` : `${info.teammates} mate`);
+    if (info.others > 0) parts.push(isFa ? `${locDigits(info.others, locale)} بن` : `${info.others} ban`);
+    const label = parts.length ? parts.join(' · ') : (isFa ? 'بن' : 'BAN');
+    const title = isFa ? `بازیکن دارای بن VAC/Game: ${label}` : `VAC/Game banned player(s): ${label}`;
+    return `<span class="matches-ban-chip" title="${esc(title)}">${esc(isFa ? `بن · ${label}` : `BAN · ${label}`)}</span>`;
+  };
 
   const uniqueMaps = [...new Set(matches.map((m) => normalizeMapSlug(m?.mapName)).filter(Boolean))].sort();
   const totalCount = filtered.length;
@@ -812,8 +1149,9 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       const kd = k / Math.max(1, d);
       const demo = hasDemoArchive(m);
       const customTitle = String(m.title || '').trim();
+      const banChip = renderMatchBanChip(m.id);
       return `
-        <tr class="matches-row" data-match-href="/matches/${id}" tabindex="0" role="link">
+        <tr class="matches-row${banChip ? ' matches-row--flagged' : ''}" data-match-href="/matches/${id}" tabindex="0" role="link">
           <td>
             <div class="matches-map-cell">
               <img class="matches-map-thumb" src="${esc(getMapThumbnailUrl(m.mapName))}" alt="" width="52" height="29" loading="lazy">
@@ -821,8 +1159,8 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
                 ${
                   customTitle
                     ? `<a class="matches-map-name" href="/matches/${id}" data-nav-link>${esc(customTitle)}</a>
-                       <span class="matches-map-date"><span class="dir-ltr">${esc(mapLabel)}</span> · ${esc(m.date ? fmtDate(m.date) : '—')}</span>`
-                    : `<a class="matches-map-name" href="/matches/${id}" data-nav-link><span class="dir-ltr">${esc(mapLabel)}</span></a>
+                       <span class="matches-map-date"><span class="dir-ltr">${esc(mapLabel)}</span> · ${esc(m.date ? fmtDate(m.date) : '—')}${banChip ? ` ${banChip}` : ''}</span>`
+                    : `<a class="matches-map-name" href="/matches/${id}" data-nav-link><span class="dir-ltr">${esc(mapLabel)}</span>${banChip ? ` ${banChip}` : ''}</a>
                        <span class="matches-map-date">${esc(m.date ? fmtDate(m.date) : '—')}</span>`
                 }
               </div>
@@ -852,13 +1190,14 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       const hs = Number(m.stats?.hs || 0);
       const kd = k / Math.max(1, d);
       const customTitle = String(m.title || '').trim();
+      const banChip = renderMatchBanChip(m.id);
       return `
-        <a class="matches-mob-card" href="/matches/${id}" data-nav-link>
+        <a class="matches-mob-card${banChip ? ' matches-mob-card--flagged' : ''}" href="/matches/${id}" data-nav-link>
           <div class="matches-mob-card__top">
             <div class="matches-map-cell">
               <img class="matches-map-thumb" src="${esc(getMapThumbnailUrl(m.mapName))}" alt="" width="52" height="29" loading="lazy">
               <div class="matches-map-meta">
-                <strong class="matches-map-name">${esc(customTitle || mapLabel)}</strong>
+                <strong class="matches-map-name">${esc(customTitle || mapLabel)}${banChip ? ` ${banChip}` : ''}</strong>
                 <span class="matches-map-date">${customTitle ? `<span class="dir-ltr">${esc(mapLabel)}</span> · ` : ''}${esc(modeDisplayLabel(m.mode, locale))} · ${esc(m.date ? fmtDate(m.date) : '—')}</span>
               </div>
             </div>
@@ -885,13 +1224,19 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
         imgSrc: '/assets/personal-empty.webp',
       })
     : renderEmptyState({
-        title: isFa ? 'مسابقه‌ای با این فیلتر پیدا نشد' : 'No matches match these filters',
-        description: isFa
-          ? 'فیلتر مپ، مود یا عبارت جستجو را تغییر دهید.'
-          : 'Try clearing your map, mode, or search filter.',
+        title: filters.onlyBanned
+          ? (isFa ? 'بازی دارای بن با این فیلتر پیدا نشد' : 'No flagged matches found')
+          : (isFa ? 'مسابقه‌ای با این فیلتر پیدا نشد' : 'No matches match these filters'),
+        description: filters.onlyBanned && !healthReady
+          ? (isFa ? 'برای شناسایی بازی‌های دارای بن، ابتدا «بررسی سلامت مسابقات» را اجرا کنید.' : 'Run “Scan Lobby Health” first to detect matches with banned players.')
+          : (isFa ? 'فیلتر مپ، مود یا عبارت جستجو را تغییر دهید.' : 'Try clearing your map, mode, or search filter.'),
         ctaLabel: isFa ? 'پاک‌کردن فیلترها' : 'Reset Filters',
         ctaAction: 'matches-reset-filters',
       });
+
+  const bannedToggleLabel = healthReady
+    ? (isFa ? `فقط دارای بن (${locDigits(bannedMatchCount, locale)})` : `Flagged Only (${bannedMatchCount})`)
+    : (isFa ? 'فقط بازی‌های دارای بن' : 'Flagged Only');
 
   return `
     <div class="matches-page">
@@ -904,6 +1249,8 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
           <a class="btn btn--primary btn--sm" href="/upload" data-nav-link>${esc(isFa ? 'آپلود دمو' : 'Upload Demo')}</a>
         </div>
       </header>
+
+      <div id="matches-auto-sync-mount"></div>
 
       ${driveNotice}
 
@@ -926,6 +1273,17 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
         </div>
       </section>
 
+      <div id="matches-lobby-health-mount"></div>
+
+      <nav class="matches-view-tabs" role="tablist" aria-label="${esc(isFa ? 'نمای صفحهٔ مسابقات' : 'Matches view')}">
+        <button type="button" role="tab" class="matches-view-tab${archiveView === 'matches' ? ' is-active' : ''}" data-archive-view="matches" aria-selected="${archiveView === 'matches' ? 'true' : 'false'}">${esc(isFa ? 'آرشیو بازی‌ها' : 'Match Archive')}</button>
+        <button type="button" role="tab" class="matches-view-tab${archiveView === 'teammates' ? ' is-active' : ''}" data-archive-view="teammates" aria-selected="${archiveView === 'teammates' ? 'true' : 'false'}">${esc(isFa ? 'هم‌تیمی‌های مکرر' : 'Frequent Teammates')}</button>
+      </nav>
+
+      ${
+        archiveView === 'teammates'
+          ? renderFrequentTeammatesSectionHtml(localState.teammates, locale)
+          : `
       <section class="matches-filters" aria-label="${esc(isFa ? 'فیلتر مسابقات' : 'Match filters')}">
         <div class="matches-mode-seg" role="group" aria-label="${esc(isFa ? 'فیلتر مود' : 'Mode filter')}">
           ${modes
@@ -936,6 +1294,7 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
             .join('')}
         </div>
         <div class="matches-filter-controls">
+          <button type="button" class="btn ${filters.onlyBanned ? 'btn--primary' : 'btn--outline'} btn--sm matches-banned-toggle" data-filter-banned aria-pressed="${filters.onlyBanned ? 'true' : 'false'}">${esc(bannedToggleLabel)}</button>
           <select class="select" data-filter-map aria-label="${esc(isFa ? 'فیلتر مپ' : 'Map filter')}">
             <option value="all"${filters.map === 'all' ? ' selected' : ''}>${esc(isFa ? 'همهٔ مپ‌ها' : 'All Maps')}</option>
             ${uniqueMaps
@@ -983,7 +1342,8 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
             <div class="matches-mobile-list">${mobileCards}</div>`
           : emptyHtml
       }
-      </div>
+      </div>`
+      }
     </div>`;
 }
 
@@ -1037,6 +1397,92 @@ export function renderSideMetricCard(title, sideData, accentCls, isFa, variant =
     </article>`;
 }
 
+/**
+ * Renders explicit VAC Ban / Game Ban badge next to a demo scoreboard player name,
+ * including days since last ban and distinct teammate vs opponent styling.
+ */
+export function renderPlayerBanBadgeHtml(banRecord, { relation = 'unknown', locale = getLocale() } = {}) {
+  if (!banRecord || typeof banRecord !== 'object') return '';
+  const vacCount = Math.max(0, Math.floor(Number(banRecord.numberOfVacBans) || 0));
+  const gameCount = Math.max(0, Math.floor(Number(banRecord.numberOfGameBans) || 0));
+  const hasVac = Boolean(banRecord.vacBanned || vacCount > 0);
+  const hasGame = gameCount > 0;
+  if (!hasVac && !hasGame) return '';
+
+  const isFa = locale === 'fa';
+  const daysRaw = Math.floor(Number(banRecord.daysSinceLastBan));
+  const hasDays = Number.isFinite(daysRaw) && daysRaw >= 0;
+  const relKey = relation === 'teammate' ? 'teammate' : relation === 'enemy' ? 'enemy' : relation === 'self' ? 'self' : 'unknown';
+  const relLabel =
+    relKey === 'teammate'
+      ? (isFa ? 'هم‌تیمی' : 'Teammate')
+      : relKey === 'enemy'
+        ? (isFa ? 'حریف' : 'Opponent')
+        : relKey === 'self'
+          ? (isFa ? 'شما' : 'You')
+          : '';
+
+  const daysText = hasDays
+    ? daysRaw === 0
+      ? (isFa ? 'امروز' : 'today')
+      : (isFa ? `${locDigits(daysRaw, locale)} روز پیش` : `${daysRaw}d ago`)
+    : '';
+
+  const kindText = hasVac && hasGame ? 'VAC + Game Ban' : hasVac ? 'VAC Ban' : 'Game Ban';
+  const kindCls = hasVac ? 'sb-ban-badge--vac' : 'sb-ban-badge--game';
+  const relCls = relKey === 'teammate' ? 'is-teammate' : relKey === 'enemy' ? 'is-enemy' : relKey === 'self' ? 'is-self' : '';
+
+  const tipParts = [kindText];
+  if (relLabel) tipParts.push(relLabel);
+  if (daysText) tipParts.push(isFa ? `آخرین بن: ${daysText}` : `Last ban: ${daysText}`);
+  if (vacCount > 1) tipParts.push(isFa ? `${locDigits(vacCount, locale)} بن VAC` : `${vacCount} VAC bans`);
+  if (gameCount > 1) tipParts.push(isFa ? `${locDigits(gameCount, locale)} بن بازی` : `${gameCount} Game bans`);
+  const titleAttr = tipParts.join(' · ');
+
+  return `<span class="sb-ban-badge ${kindCls} ${relCls}" title="${esc(titleAttr)}" aria-label="${esc(titleAttr)}" data-ban-relation="${esc(relKey)}">
+    <span class="sb-ban-badge__kind dir-ltr">${esc(kindText)}</span>
+    ${daysText ? `<span class="sb-ban-badge__days">${esc(daysText)}</span>` : ''}
+    ${relLabel ? `<span class="sb-ban-badge__rel">${esc(relLabel)}</span>` : ''}
+  </span>`;
+}
+
+function renderScoreboardBanSummaryHtml(sortedSb = [], playerBans = null, locale = getLocale()) {
+  if (!playerBans || typeof playerBans !== 'object') return '';
+  const isFa = locale === 'fa';
+  const status = String(playerBans.status || 'idle');
+  if (status === 'loading') {
+    return `<span class="sb-ban-status is-loading">${esc(isFa ? 'در حال بررسی وضعیت بن‌ها...' : 'Checking ban status...')}</span>`;
+  }
+  if (status === 'unavailable') {
+    return `<span class="sb-ban-status is-muted">${esc(isFa ? 'بررسی بن در دسترس نیست (کلید Steam API تنظیم نشده)' : 'Ban check unavailable (Steam API key not configured)')}</span>`;
+  }
+  if (status === 'error') {
+    return `<span class="sb-ban-status is-muted">${esc(isFa ? 'دریافت وضعیت بن فعلاً ممکن نشد' : 'Could not fetch ban status')}</span>`;
+  }
+  if (status !== 'ready') return '';
+
+  const byId = playerBans.byId && typeof playerBans.byId === 'object' ? playerBans.byId : {};
+  let teammateBans = 0;
+  let enemyBans = 0;
+  let otherBans = 0;
+  for (const row of sortedSb) {
+    const rec = row?.steamId64 ? byId[row.steamId64] : null;
+    if (!rec || !(rec.vacBanned || Number(rec.numberOfGameBans || 0) > 0)) continue;
+    if (row.relation === 'teammate' || row.relation === 'self') teammateBans += 1;
+    else if (row.relation === 'enemy') enemyBans += 1;
+    else otherBans += 1;
+  }
+  const total = teammateBans + enemyBans + otherBans;
+  if (total === 0) {
+    return `<span class="sb-ban-status is-clean">${esc(isFa ? 'بدون بن VAC / Game' : 'No VAC / Game bans')}</span>`;
+  }
+  const parts = [];
+  if (teammateBans > 0) parts.push(isFa ? `${locDigits(teammateBans, locale)} هم‌تیمی` : `${teammateBans} teammate${teammateBans > 1 ? 's' : ''}`);
+  if (enemyBans > 0) parts.push(isFa ? `${locDigits(enemyBans, locale)} حریف` : `${enemyBans} opponent${enemyBans > 1 ? 's' : ''}`);
+  if (otherBans > 0) parts.push(isFa ? `${locDigits(otherBans, locale)} بازیکن` : `${otherBans} player${otherBans > 1 ? 's' : ''}`);
+  return `<span class="sb-ban-status is-flagged">${esc(isFa ? `بن ثبت‌شده: ${parts.join(' · ')}` : `Flagged: ${parts.join(' · ')}`)}</span>`;
+}
+
 export function renderDetailTabBody(localState, match, metrics, locale) {
   const isFa = locale === 'fa';
   const tab = localState.activeTab || 'overview';
@@ -1087,11 +1533,18 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       { key: 'adr', label: 'ADR', isNum: true },
       { key: 'hs', label: 'HS%', isNum: true },
     ];
+    const banById = localState.playerBans?.byId && typeof localState.playerBans.byId === 'object'
+      ? localState.playerBans.byId
+      : {};
+    const sbBanSummaryHtml = renderScoreboardBanSummaryHtml(sortedSb, localState.playerBans, locale);
     const sbRows = sortedSb.length
       ? `
         <section class="card stack stack--sm">
           <div class="sb-head-row">
-            <h2 class="text-sm">${esc(isFa ? 'اسکوربورد کامل دمو' : 'Full Demo Scoreboard')}</h2>
+            <div class="sb-head-title-wrap">
+              <h2 class="text-sm">${esc(isFa ? 'اسکوربورد کامل دمو' : 'Full Demo Scoreboard')}</h2>
+              ${sbBanSummaryHtml}
+            </div>
             <span class="text-2xs text-muted">${esc(isFa ? 'برای مرتب‌سازی روی عنوان هر ستون کلیک کنید' : 'Click any column header to sort')}</span>
           </div>
           <div class="table-wrap">
@@ -1115,17 +1568,24 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
               </thead>
               <tbody>
                 ${sortedSb
-                  .map(
-                    (row) => `<tr class="${row.isFocus ? 'match-row--focus' : ''}">
-                      <td><strong class="dir-ltr">${esc(row.name)}</strong></td>
+                  .map((row) => {
+                    const banRec = row.steamId64 ? banById[row.steamId64] || null : null;
+                    const banBadgeHtml = renderPlayerBanBadgeHtml(banRec, { relation: row.relation, locale });
+                    return `<tr class="${row.isFocus ? 'match-row--focus' : ''}${banBadgeHtml ? ` match-row--banned is-${esc(row.relation)}` : ''}">
+                      <td>
+                        <div class="sb-player-cell">
+                          <strong class="dir-ltr">${esc(row.name)}</strong>
+                          ${banBadgeHtml}
+                        </div>
+                      </td>
                       <td class="col-num"><span class="dir-ltr sb-score-val">${esc(fmtNum(row.score, 1))}</span></td>
                       <td class="col-num"><span class="dir-ltr">${esc(fmtDigits(row.kills))}</span></td>
                       <td class="col-num"><span class="dir-ltr">${esc(fmtDigits(row.deaths))}</span></td>
                       <td class="col-num"><span class="dir-ltr">${esc(fmtDigits(row.assists))}</span></td>
                       <td class="col-num"><span class="dir-ltr">${esc(fmtNum(row.adr, 1))}</span></td>
                       <td class="col-num"><span class="dir-ltr">${esc(fmtPct(row.hs, 0))}</span></td>
-                    </tr>`
-                  )
+                    </tr>`;
+                  })
                   .join('')}
               </tbody>
             </table>

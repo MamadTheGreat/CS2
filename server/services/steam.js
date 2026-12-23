@@ -3,11 +3,18 @@
  * resolved exclusively over HTTPS to https://steamcommunity.com/id/<slug>/?xml=1 with redirect: 'error'.
  */
 
+import { getSteamWebApiKey } from '../config/env.js';
+
 const ALLOWED_STEAM_HOSTS = new Set(['steamcommunity.com', 'www.steamcommunity.com', 'api.steampowered.com']);
 const STEAM_ID64_RE = /^7656119[0-9]{10}$/;
 const PROFILE_CACHE_TTL_MS = 5 * 60_000;
 const PROFILE_CACHE_MAX = 200;
 const STEAM_PROFILE_CACHE = new Map();
+
+export const STEAM_BANS_CACHE_TTL_MS = 12 * 60 * 60_000; // 12 hours
+export const STEAM_BANS_CACHE_MAX = 5000;
+export const STEAM_BANS_BATCH_MAX = 100;
+const STEAM_BANS_CACHE = new Map();
 
 export function isAllowedSteamHostname(hostname) {
   const host = String(hostname || '').trim().toLowerCase();
@@ -617,4 +624,304 @@ export async function fetchSteamPublicProfile(
 
   setCachedProfile(id, profile);
   return { status: 200, body: { ok: true, profile } };
+}
+
+function redactSteamApiKey(rawMsg, apiKey = '') {
+  let text = String(rawMsg || '').slice(0, 320);
+  if (apiKey && text.includes(apiKey)) {
+    text = text.split(apiKey).join('[REDACTED]');
+  }
+  return text.replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]');
+}
+
+function normalizeEconomyBanState(raw) {
+  const txt = String(raw || 'none').trim().toLowerCase();
+  if (!txt || txt === 'none') return 'none';
+  if (txt === 'probation' || txt === 'banned') return txt;
+  return txt.replace(/[^a-z0-9_-]/g, '').slice(0, 24) || 'none';
+}
+
+function normalizeBanRecord(raw) {
+  const steamId64 = String(raw?.SteamId || raw?.steamId64 || '').trim();
+  if (!STEAM_ID64_RE.test(steamId64)) return null;
+  const vacBanned = Boolean(raw?.VACBanned ?? raw?.vacBanned);
+  const numberOfVacBans = Math.max(0, Math.floor(Number(raw?.NumberOfVACBans ?? raw?.numberOfVacBans) || 0));
+  const numberOfGameBans = Math.max(0, Math.floor(Number(raw?.NumberOfGameBans ?? raw?.numberOfGameBans) || 0));
+  const daysSinceLastBan = Math.max(0, Math.floor(Number(raw?.DaysSinceLastBan ?? raw?.daysSinceLastBan) || 0));
+  const communityBanned = Boolean(raw?.CommunityBanned ?? raw?.communityBanned);
+  const economyBan = normalizeEconomyBanState(raw?.EconomyBan ?? raw?.economyBan);
+  const isBanned = Boolean(vacBanned || numberOfGameBans > 0);
+  const hasAnyBan = Boolean(isBanned || communityBanned);
+  return {
+    steamId64,
+    communityBanned,
+    vacBanned,
+    numberOfVacBans,
+    numberOfGameBans,
+    daysSinceLastBan,
+    economyBan,
+    isBanned,
+    hasAnyBan,
+  };
+}
+
+function getCachedBanRecord(steamId64, nowMs = Date.now()) {
+  const hit = STEAM_BANS_CACHE.get(steamId64);
+  if (!hit) return null;
+  if (nowMs >= hit.expiresAt) {
+    STEAM_BANS_CACHE.delete(steamId64);
+    return null;
+  }
+  // Refresh insertion order (LRU) without extending expiration timestamp
+  STEAM_BANS_CACHE.delete(steamId64);
+  STEAM_BANS_CACHE.set(steamId64, hit);
+  return hit.record;
+}
+
+function setCachedBanRecord(steamId64, record, nowMs = Date.now()) {
+  if (STEAM_BANS_CACHE.has(steamId64)) {
+    STEAM_BANS_CACHE.delete(steamId64);
+  } else if (STEAM_BANS_CACHE.size >= STEAM_BANS_CACHE_MAX) {
+    const oldestKey = STEAM_BANS_CACHE.keys().next().value;
+    if (oldestKey) STEAM_BANS_CACHE.delete(oldestKey);
+  }
+  STEAM_BANS_CACHE.set(steamId64, {
+    record,
+    expiresAt: nowMs + STEAM_BANS_CACHE_TTL_MS,
+  });
+}
+
+export function getSteamBansCacheSize() {
+  return STEAM_BANS_CACHE.size;
+}
+
+export function resetSteamBansCacheForTest() {
+  STEAM_BANS_CACHE.clear();
+}
+
+/**
+ * Batched (<= 100) cached (12h TTL, max 5,000 keys) VAC/Game Ban checker via
+ * https://api.steampowered.com/ISteamUser/GetPlayerBans/v1/
+ * Honest degradation when STEAM_WEB_API_KEY is unset (never fabricates clean records).
+ */
+export async function getPlayerBansBatch(
+  rawSteamIds,
+  {
+    locale = 'en',
+    fetchFn = globalThis.fetch,
+    force = false,
+    apiKey = getSteamWebApiKey(),
+    nowMs = Date.now(),
+    timeoutMs = 6000,
+  } = {}
+) {
+  const isFa = String(locale || '').toLowerCase().startsWith('fa');
+  const inputList = Array.isArray(rawSteamIds) ? rawSteamIds : [];
+  const seen = new Set();
+  const validAll = [];
+  let invalidCount = 0;
+
+  for (const raw of inputList) {
+    const id = String(raw || '').trim();
+    if (!STEAM_ID64_RE.test(id)) {
+      if (id) invalidCount += 1;
+      continue;
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    validAll.push(id);
+  }
+
+  if (!validAll.length) {
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        code: 'invalid_steam_ids',
+        error: isFa
+          ? 'حداقل یک شناسهٔ ۱۷ رقمی معتبر SteamID64 ارسال کنید.'
+          : 'Provide at least one valid 17-digit SteamID64.',
+      },
+    };
+  }
+
+  const truncated = validAll.length > STEAM_BANS_BATCH_MAX;
+  const targetIds = validAll.slice(0, STEAM_BANS_BATCH_MAX);
+  const bans = {};
+  const uncachedIds = [];
+  let cachedCount = 0;
+
+  for (const id of targetIds) {
+    if (!force) {
+      const hit = getCachedBanRecord(id, nowMs);
+      if (hit) {
+        bans[id] = { ...hit, cached: true };
+        cachedCount += 1;
+        continue;
+      }
+    }
+    uncachedIds.push(id);
+  }
+
+  if (!uncachedIds.length) {
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        available: true,
+        bans,
+        cachedCount,
+        fetchedCount: 0,
+        apiCalls: 0,
+        invalidCount,
+        truncated,
+        missingIds: [],
+        cacheTtlMs: STEAM_BANS_CACHE_TTL_MS,
+      },
+    };
+  }
+
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanKey) {
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        available: false,
+        code: 'steam_api_key_missing',
+        message: isFa
+          ? 'کلید وب استیم (STEAM_WEB_API_KEY) روی سرور تنظیم نشده است؛ وضعیت بن بازیکنان جدید فعلاً بررسی نشد.'
+          : 'Steam Web API key (STEAM_WEB_API_KEY) is not configured on the server; uncached players were not checked.',
+        bans,
+        cachedCount,
+        fetchedCount: 0,
+        apiCalls: 0,
+        invalidCount,
+        truncated,
+        missingIds: uncachedIds,
+        cacheTtlMs: STEAM_BANS_CACHE_TTL_MS,
+      },
+    };
+  }
+
+  const apiUrl = new URL('https://api.steampowered.com/ISteamUser/GetPlayerBans/v1/');
+  apiUrl.searchParams.set('key', cleanKey);
+  apiUrl.searchParams.set('steamids', uncachedIds.join(','));
+
+  if (apiUrl.protocol !== 'https:' || apiUrl.hostname !== 'api.steampowered.com' || !isAllowedSteamHostname(apiUrl.hostname)) {
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        code: 'disallowed_steam_host',
+        error: isFa ? 'دامنهٔ استیم نامعتبر است.' : 'Disallowed Steam API hostname.',
+      },
+    };
+  }
+
+  let upstream;
+  try {
+    upstream = await fetchFn(apiUrl.toString(), {
+      method: 'GET',
+      redirect: 'error',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'MatchMindCS2/4.0',
+      },
+      signal: AbortSignal.timeout(Math.max(1500, Math.min(15_000, Number(timeoutMs) || 6000))),
+    });
+  } catch (err) {
+    return {
+      status: 502,
+      body: {
+        ok: false,
+        available: false,
+        code: 'steam_bans_network_error',
+        error: isFa
+          ? 'ارتباط با سرویس بررسی بن استیم برقرار نشد.'
+          : `Failed to reach Steam bans API: ${redactSteamApiKey(err?.message || 'network error', cleanKey)}`,
+        bans,
+        cachedCount,
+        fetchedCount: 0,
+        apiCalls: 1,
+      },
+    };
+  }
+
+  const upstreamStatus = Number(upstream?.status || 0);
+  if (!upstream?.ok) {
+    const rateLimited = upstreamStatus === 429;
+    return {
+      status: rateLimited ? 503 : 502,
+      body: {
+        ok: false,
+        available: false,
+        code: rateLimited ? 'steam_rate_limited' : 'steam_bans_upstream_error',
+        error: rateLimited
+          ? isFa
+            ? 'سرویس استیم موقتاً درخواست‌ها را محدود کرده است؛ چند دقیقه بعد دوباره تلاش کنید.'
+            : 'Steam API is temporarily rate-limiting requests; please try again shortly.'
+          : isFa
+            ? `خطا در دریافت وضعیت بن از استیم (کد ${upstreamStatus}).`
+            : `Steam bans API returned an error (HTTP ${upstreamStatus}).`,
+        bans,
+        cachedCount,
+        fetchedCount: 0,
+        apiCalls: 1,
+      },
+    };
+  }
+
+  let parsed;
+  try {
+    const rawText = await readBoundedText(upstream, 256 * 1024);
+    parsed = JSON.parse(rawText);
+  } catch {
+    return {
+      status: 502,
+      body: {
+        ok: false,
+        available: false,
+        code: 'steam_bans_invalid_json',
+        error: isFa
+          ? 'پاسخ نامعتبری از سرویس بررسی بن استیم دریافت شد.'
+          : 'Received an invalid JSON payload from Steam bans API.',
+        bans,
+        cachedCount,
+        fetchedCount: 0,
+        apiCalls: 1,
+      },
+    };
+  }
+
+  const players = Array.isArray(parsed?.players) ? parsed.players : [];
+  const requestedSet = new Set(uncachedIds);
+  const fetchedIds = new Set();
+  let fetchedCount = 0;
+
+  for (const rawPlayer of players) {
+    const rec = normalizeBanRecord(rawPlayer);
+    if (!rec || !requestedSet.has(rec.steamId64)) continue;
+    setCachedBanRecord(rec.steamId64, rec, nowMs);
+    bans[rec.steamId64] = { ...rec, cached: false };
+    fetchedIds.add(rec.steamId64);
+    fetchedCount += 1;
+  }
+
+  const missingIds = uncachedIds.filter((id) => !fetchedIds.has(id));
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      available: true,
+      bans,
+      cachedCount,
+      fetchedCount,
+      apiCalls: 1,
+      invalidCount,
+      truncated,
+      missingIds,
+      cacheTtlMs: STEAM_BANS_CACHE_TTL_MS,
+    },
+  };
 }

@@ -71,6 +71,58 @@ export function scoreForMatch(stat = {}) {
   return Math.round(score * 10) / 10;
 }
 
+const DRIVE_EXT_KEY_RE = /^[a-zA-Z0-9_.:-]{4,96}$/;
+const DRIVE_SHA256_RE = /^[a-f0-9]{64}$/;
+const DRIVE_SHARE_CODE_RE = /^CSGO(?:-[ABCDEFGHJKLMNOPQRSTUVWXYZabcdefhijkmnopqrstuvwxyz23456789]{5}){5}$/;
+
+export function normalizeExternalMatchKey(rawKey) {
+  const s = String(rawKey || '').trim();
+  if (!s || s.length > 96 || !DRIVE_EXT_KEY_RE.test(s)) return '';
+  if (/^steam_share:/i.test(s)) {
+    const rest = s.slice('steam_share:'.length);
+    return /^[0-9]{1,20}$/.test(rest) ? `steam_share:${rest}` : '';
+  }
+  if (/^faceit:/i.test(s)) {
+    const rest = s.slice('faceit:'.length);
+    return rest.length >= 3 ? `faceit:${rest}` : '';
+  }
+  if (/^sha256:/i.test(s)) {
+    const rest = s.slice('sha256:'.length).toLowerCase();
+    return DRIVE_SHA256_RE.test(rest) ? `sha256:${rest}` : '';
+  }
+  return s;
+}
+
+export function normalizeSourceSha256(rawHash) {
+  const s = String(rawHash || '').trim().toLowerCase();
+  return DRIVE_SHA256_RE.test(s) ? s : '';
+}
+
+export function findDuplicateMatchRecord(matches = [], candidate = {}) {
+  const list = Array.isArray(matches) ? matches : [];
+  const candId = String(candidate?.id || '').trim();
+  const candExtKey = normalizeExternalMatchKey(candidate?.externalMatchKey || candidate?.external_match_key || '');
+  const candSha = normalizeSourceSha256(candidate?.sourceSha256 || candidate?.source_sha256 || '');
+  const candShare = DRIVE_SHARE_CODE_RE.test(String(candidate?.shareCode || '').trim())
+    ? String(candidate.shareCode).trim()
+    : '';
+
+  for (const m of list) {
+    if (!m || typeof m !== 'object') continue;
+    if (candId && String(m.id || '') === candId) return m;
+    if (candExtKey && normalizeExternalMatchKey(m.externalMatchKey || '') === candExtKey) return m;
+    if (candSha && normalizeSourceSha256(m.sourceSha256 || '') === candSha) return m;
+    if (candShare && String(m.shareCode || '').trim() === candShare) return m;
+  }
+  return null;
+}
+
+export function hasProcessedExternalMatchKey(matches = [], externalMatchKey = '') {
+  const cleanKey = normalizeExternalMatchKey(externalMatchKey);
+  if (!cleanKey) return false;
+  return Boolean(findDuplicateMatchRecord(matches, { externalMatchKey: cleanKey }));
+}
+
 export function normalizeMatchRecord(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const s1 = Math.max(0, Math.round(Number(src.team1Score ?? src.score1 ?? 0) || 0));
@@ -116,6 +168,15 @@ export function normalizeMatchRecord(raw) {
         }
       : null;
 
+  const externalMatchKey = normalizeExternalMatchKey(
+    src.externalMatchKey || src.external_match_key || ''
+  );
+  const sourceSha256 = normalizeSourceSha256(src.sourceSha256 || src.source_sha256 || '');
+  const shareCodeRaw = String(src.shareCode || '').trim();
+  const shareCode = DRIVE_SHARE_CODE_RE.test(shareCodeRaw) ? shareCodeRaw : '';
+  const syncStatusRaw = String(src.syncStatus || '').trim().toLowerCase();
+  const syncStatus = ['synced', 'demo_expired'].includes(syncStatusRaw) ? syncStatusRaw : '';
+
   const nowIso = new Date().toISOString();
   return {
     id: String(src.id || `pm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`),
@@ -136,6 +197,10 @@ export function normalizeMatchRecord(raw) {
     steamPlayerName: String(src.steamPlayerName || '').slice(0, 64),
     steamId: String(src.steamId || '').slice(0, 40),
     notes: String(src.notes || '').slice(0, 500),
+    ...(externalMatchKey ? { externalMatchKey } : {}),
+    ...(sourceSha256 ? { sourceSha256 } : {}),
+    ...(shareCode ? { shareCode } : {}),
+    ...(syncStatus ? { syncStatus } : {}),
     demoArchive: da,
     createdAt: String(src.createdAt || nowIso),
     updatedAt: String(src.updatedAt || nowIso),
@@ -153,14 +218,20 @@ function createEmptyIndexObj() {
   };
 }
 
-function normalizeMatchesIndex(raw) {
+export function normalizeMatchesIndex(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const list = Array.isArray(src.matches) ? src.matches.map(normalizeMatchRecord) : [];
-  const seen = new Set();
+  const seenIds = new Set();
+  const seenExternalKeys = new Set();
+  const seenSha256 = new Set();
   const deduped = [];
   for (const m of list) {
-    if (seen.has(m.id)) continue;
-    seen.add(m.id);
+    if (seenIds.has(m.id)) continue;
+    if (m.externalMatchKey && seenExternalKeys.has(m.externalMatchKey)) continue;
+    if (m.sourceSha256 && seenSha256.has(m.sourceSha256)) continue;
+    seenIds.add(m.id);
+    if (m.externalMatchKey) seenExternalKeys.add(m.externalMatchKey);
+    if (m.sourceSha256) seenSha256.add(m.sourceSha256);
     deduped.push(m);
   }
   deduped.sort((a, b) => new Date(b.date || b.createdAt).getTime() - new Date(a.date || a.createdAt).getTime());
@@ -1361,6 +1432,12 @@ export async function savePersonalMatch(matchInput, opts = {}) {
   await resolveDriveToken({ interactive: Boolean(opts.interactiveAuth) });
   const loaded = await loadMatchesIndex({ createIfMissing: true });
   const currentIndex = loaded.index || createEmptyIndexObj();
+  if (opts.skipIfDuplicate) {
+    const existingDup = findDuplicateMatchRecord(currentIndex.matches, matchInput);
+    if (existingDup) {
+      return { ok: true, skippedDuplicate: true, match: existingDup, index: currentIndex, summarySynced: false, goalEvaluation: null };
+    }
+  }
   let demoArchive = matchInput?.demoArchive || null;
   if (opts.demoJobId) {
     demoArchive = await uploadDemoJobFilesToPersonalDrive({
@@ -1375,7 +1452,15 @@ export async function savePersonalMatch(matchInput, opts = {}) {
     demoArchive,
     updatedAt: new Date().toISOString(),
   });
-  const nextMatches = [record, ...currentIndex.matches.filter((m) => String(m.id) !== String(record.id))];
+  const nextMatches = [
+    record,
+    ...currentIndex.matches.filter((m) => {
+      if (String(m.id) === String(record.id)) return false;
+      if (record.externalMatchKey && m.externalMatchKey === record.externalMatchKey) return false;
+      if (record.sourceSha256 && m.sourceSha256 === record.sourceSha256) return false;
+      return true;
+    }),
+  ];
   const savedIndex = await saveMatchesIndex({ ...currentIndex, matches: nextMatches });
 
   if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.upsertPersonalMatchSummary === 'function') {

@@ -8,6 +8,7 @@ import fs from 'fs';
 import path from 'path';
 import dns from 'dns';
 import net from 'net';
+import zlib from 'zlib';
 import {
   DEMO_MAX_DECOMPRESSED_BYTES,
   DEMO_MAX_BZ2_RATIO,
@@ -29,21 +30,30 @@ export function validateDemoJobId(jobId) {
   return id;
 }
 
-export function sanitizeDemoUploadName(name) {
+export function sanitizeDemoUploadName(name, { allowGzip = false } = {}) {
   const base = path.basename(String(name ?? '').trim());
-  if (!/\.(?:dem|bz2)$/i.test(base)) {
-    throw createError('فقط فایل با پسوند .dem یا .bz2 (.dem.bz2) مجاز است.', 400);
+  const validExtRe = allowGzip ? /\.(?:dem|bz2|gz)$/i : /\.(?:dem|bz2)$/i;
+  if (!validExtRe.test(base)) {
+    throw createError(
+      allowGzip
+        ? 'فقط فایل با پسوند .dem، .dem.bz2 یا .dem.gz مجاز است.'
+        : 'فقط فایل با پسوند .dem یا .bz2 (.dem.bz2) مجاز است.',
+      400
+    );
   }
-  const isCompressed = /\.bz2$/i.test(base);
+  const isBz2 = /\.bz2$/i.test(base);
+  const isGz = allowGzip && /\.gz$/i.test(base);
+  const compression = isBz2 ? 'bz2' : (isGz ? 'gz' : 'none');
+  const isCompressed = compression !== 'none';
   const stem = base
-    .replace(/(?:\.dem)?\.bz2$/i, '')
+    .replace(/(?:\.dem)?\.(?:bz2|gz)$/i, '')
     .replace(/\.dem$/i, '')
     .replace(/[^a-zA-Z0-9._-]+/g, '_')
     .replace(/^\.+|\.+$/g, '')
     .slice(0, 48) || 'match';
   const safeDemFileName = `${stem}.dem`;
-  const uploadFileName = isCompressed ? `${stem}.dem.bz2` : safeDemFileName;
-  return { isCompressed, safeDemFileName, uploadFileName };
+  const uploadFileName = isBz2 ? `${stem}.dem.bz2` : (isGz ? `${stem}.dem.gz` : safeDemFileName);
+  return { isCompressed, compression, safeDemFileName, uploadFileName };
 }
 
 export function isPathInsideDir(targetPath, baseDir) {
@@ -52,7 +62,7 @@ export function isPathInsideDir(targetPath, baseDir) {
   return resolvedTarget.startsWith(resolvedBase + path.sep);
 }
 
-export function inspectDemoMagicHeader(buf, isCompressed, locale = 'fa') {
+export function inspectDemoMagicHeader(buf, isCompressedOrMode, locale = 'fa') {
   const isEn = normalizeServerLocale(locale) === 'en';
   if (!Buffer.isBuffer(buf) || buf.length === 0) {
     return {
@@ -61,7 +71,20 @@ export function inspectDemoMagicHeader(buf, isCompressed, locale = 'fa') {
       error: isEn ? 'Demo file header is empty or unreadable.' : 'هدر فایل دمو خالی یا غیرقابل خواندن است.',
     };
   }
-  if (isCompressed) {
+  const mode = typeof isCompressedOrMode === 'string'
+    ? isCompressedOrMode
+    : (isCompressedOrMode ? 'bz2' : 'none');
+  if (mode === 'gz') {
+    if (buf.length < 2 || buf[0] !== 0x1f || buf[1] !== 0x8b) {
+      return {
+        ok: false,
+        code: 'INVALID_DEMO_HEADER',
+        error: isEn ? 'Invalid .gz archive header (expected 1F 8B).' : 'فایل دریافتی یک آرشیو معتبر gzip (.gz) نیست.',
+      };
+    }
+    return { ok: true, format: 'GZIP' };
+  }
+  if (mode === 'bz2') {
     if (buf.length < 4) {
       return {
         ok: false,
@@ -130,13 +153,13 @@ export function checkBz2ExpansionRatio(compressedBytes, decompressedBytes, local
   return { ok: true, ratio: cBytes > 0 ? Number((dBytes / cBytes).toFixed(2)) : 1 };
 }
 
-export async function validateDemoFileHeaderOnDisk(filePath, isCompressed, locale = 'fa') {
+export async function validateDemoFileHeaderOnDisk(filePath, isCompressedOrMode, locale = 'fa') {
   let fh = null;
   try {
     fh = await fs.promises.open(filePath, 'r');
     const hdr = Buffer.alloc(16);
     const { bytesRead } = await fh.read(hdr, 0, 16, 0);
-    const check = inspectDemoMagicHeader(hdr.subarray(0, bytesRead), isCompressed, locale);
+    const check = inspectDemoMagicHeader(hdr.subarray(0, bytesRead), isCompressedOrMode, locale);
     if (!check.ok) {
       const err = createError(check.error, 422);
       err.code = check.code;
@@ -146,6 +169,70 @@ export async function validateDemoFileHeaderOnDisk(filePath, isCompressed, local
   } finally {
     if (fh) await fh.close().catch(() => {});
   }
+}
+
+export async function gunzipDemoFileWithBombGuard({ srcPath, destPath, locale = 'fa' }) {
+  await validateDemoFileHeaderOnDisk(srcPath, 'gz', locale);
+  const srcStat = await fs.promises.stat(srcPath);
+  const compressedBytes = Math.max(0, Number(srcStat?.size || 0));
+  let decompressedBytes = 0;
+
+  await new Promise((resolve, reject) => {
+    let settled = false;
+    const rs = fs.createReadStream(srcPath);
+    const gz = zlib.createGunzip();
+    const ws = fs.createWriteStream(destPath);
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      try { rs.destroy(); } catch {}
+      try { gz.destroy(); } catch {}
+      try { ws.destroy(); } catch {}
+      reject(err);
+    };
+
+    rs.on('error', fail);
+    gz.on('error', () => {
+      const e = createError(
+        normalizeServerLocale(locale) === 'en'
+          ? 'Corrupted or invalid .dem.gz archive.'
+          : 'فایل فشرده .dem.gz خراب یا نامعتبر است.',
+        422
+      );
+      e.code = 'INVALID_DEMO_HEADER';
+      fail(e);
+    });
+    gz.on('data', (chunk) => {
+      decompressedBytes += chunk.length;
+      try {
+        checkBz2ExpansionRatio(compressedBytes, decompressedBytes, locale);
+      } catch (bombErr) {
+        fail(bombErr);
+      }
+    });
+    ws.on('error', fail);
+    ws.on('finish', () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    });
+    rs.pipe(gz).pipe(ws);
+  }).catch(async (err) => {
+    await fs.promises.rm(destPath, { force: true }).catch(() => {});
+    throw err;
+  });
+
+  const magic = await validateDemoFileHeaderOnDisk(destPath, false, locale).catch(async (err) => {
+    await fs.promises.rm(destPath, { force: true }).catch(() => {});
+    throw err;
+  });
+
+  return {
+    compressedBytes,
+    decompressedBytes,
+    ratio: compressedBytes > 0 ? Number((decompressedBytes / compressedBytes).toFixed(2)) : 1,
+    format: magic.format,
+  };
 }
 
 export function isPrivateOrReservedIpv4(ip) {
@@ -246,18 +333,25 @@ export async function validateDemoDownloadUrl(rawUrl, { skipDnsLookup = false } 
 export async function fetchDemoUrlFollowingSafeRedirects(
   initialUrl,
   signal,
-  { fetchFn = globalThis.fetch, extraHeaders = {} } = {}
+  {
+    fetchFn = globalThis.fetch,
+    extraHeaders = {},
+    validateUrlFn = null,
+    skipDnsLookup = false,
+    userAgent = 'Valve/Steam HTTP Client 1.0 (730)',
+  } = {}
 ) {
+  const validator = typeof validateUrlFn === 'function' ? validateUrlFn : validateDemoDownloadUrl;
   let currentUrl = initialUrl;
   for (let hop = 0; hop <= DEMO_URL_MAX_REDIRECTS; hop++) {
-    await validateDemoDownloadUrl(currentUrl);
+    await validator(currentUrl, { skipDnsLookup });
     const res = await fetchFn(currentUrl, {
       method: 'GET',
       redirect: 'manual',
       signal,
       headers: {
-        'User-Agent': 'Valve/Steam HTTP Client 1.0 (730)',
-        Accept: 'application/octet-stream, application/x-bzip2, */*',
+        'User-Agent': userAgent,
+        Accept: 'application/octet-stream, application/x-bzip2, application/gzip, */*',
         'Accept-Encoding': 'identity',
         Connection: 'close',
         ...extraHeaders,
@@ -267,12 +361,12 @@ export async function fetchDemoUrlFollowingSafeRedirects(
       const loc = res.headers.get('location');
       try { await res.body?.cancel(); } catch {}
       if (!loc || hop >= DEMO_URL_MAX_REDIRECTS) {
-        throw createError('تغییر مسیر بیش از حد یا نامعتبر هنگام دانلود دمو از استیم.', 502);
+        throw createError('تغییر مسیر بیش از حد یا نامعتبر هنگام دانلود دمو.', 502);
       }
       currentUrl = new URL(loc, currentUrl).toString();
       continue;
     }
     return res;
   }
-  throw createError('دریافت فایل دمو از لینک استیم ناموفق بود.', 502);
+  throw createError('دریافت فایل دمو از لینک خارجی ناموفق بود.', 502);
 }

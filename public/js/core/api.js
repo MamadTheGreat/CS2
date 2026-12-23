@@ -60,6 +60,7 @@ const AUTH_CHECK_PATHS = [
   '/api/personal/',
   '/api/demo/',
   '/api/ai/',
+  '/api/sync/',
 ];
 
 function shouldHandle401(url) {
@@ -229,6 +230,15 @@ export function rpc(name, arg) {
     demoInstantReport: ['POST', '/api/demo/instant-report', arg],
     aiPlayerAnalysis: ['POST', '/api/ai/player-analysis', arg],
     aiChat: ['POST', '/api/ai/chat', arg],
+    syncStatus: ['GET', '/api/sync/status', null],
+    syncRestoreVault: ['POST', '/api/sync/restore-vault', arg],
+    syncSteamConfig: ['POST', '/api/sync/steam-config', arg],
+    syncFaceitConnect: ['POST', '/api/sync/faceit-connect', arg],
+    syncDisconnect: ['DELETE', `/api/sync/config?provider=${encodeURIComponent(String(arg?.provider || 'all'))}`, null],
+    syncUnlink: ['POST', '/api/sync/unlink', arg || { provider: 'all' }],
+    syncRun: ['POST', '/api/sync/run', arg || {}],
+    syncSaveToDrive: ['POST', '/api/sync/save-to-drive', arg || {}],
+    steamPlayerBans: ['POST', '/api/steam/player-bans', arg || {}],
   };
 
   const route = routes[name];

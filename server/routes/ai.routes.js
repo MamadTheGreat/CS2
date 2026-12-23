@@ -997,6 +997,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
         playerCalibration,
         radarFocus,
         personalDemoSummary,
+        personalFrequentTeammates: dataSource !== 'group' ? req.body?.personalFrequentTeammates : null,
       });
       const { flags: availableDataFlags, dataConfidence } = buildChatAvailableDataFlags(contextObj);
       const proactiveOpener = buildProactiveChatOpener(contextObj, locale);
@@ -1084,6 +1085,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
                   '  (ج) `personalSteamWorkspace.mapPickBanAdvice`: تحلیلگر مپ Premier/FACEIT شامل `firstPick`، `priorityBan`، تفکیک `ctSplit`/`tSplit` هر مپ و سطح اطمینان نمونه.',
                   '  (د) `personalSteamWorkspace.radarHotspots`: نقاط داغ رادار ۲بعدی بازیکن شامل `topDeathZones`، `topKillZones`، `topPlantZones` و `byMap` به‌همراه `demoSummarySnapshot` (تفکیک CT/T، Opening% و Untraded Death%).',
                   '  (هـ) `personalSteamWorkspace.mistakesSummary` و `demoSummarySnapshot.mistakesSummary`: خلاصهٔ قطعی پرتکرارترین اشتباهات شخصی (`total`، `high`/`medium`/`low`، `topMistakeCodes`، `topMistakeZones`، `recentHighSeverity` و `status`). فقط وقتی `status` برابر `available` یا `limited` است به الگوها، زون‌ها و تعداد واقعی استناد کنید (و اگر `limited` است پوشش ناقص را صادقانه ذکر کنید)؛ در صورت `null` یا `unavailable` هرگز اشتباه یا عدد حدس نزنید.',
+                  '  (و) `personalSteamWorkspace.frequentTeammates`: ماتریس شخصی هم‌تیمی‌های مکرر (`games_together`, `win_rate_together_pct`, `solo_win_rate_delta`, `avg_adr_together`, `trades_for_you`, `trades_by_you`, `teammate_flashes_against_you`). فقط وقتی موجود است استناد کنید؛ اگر آمار ترید/فلش `null` است هرگز حدس نزنید.',
                   'مرز حریم و کپی: هرگز دربارهٔ کلاب دوستانه، تیم‌ها یا بازیکنان دیگر حرف نزنید و آمار خارج از `personalSteamWorkspace` نسازید.',
                 ].join('\n')
               : dataSource === 'both'
@@ -1156,6 +1158,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
                   '  (c) `personalSteamWorkspace.mapPickBanAdvice`: Premier/FACEIT map veto engine (`firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and Bayesian sample confidence).',
                   '  (d) `personalSteamWorkspace.radarHotspots`: 2D radar hotspots (`topDeathZones`, `topKillZones`, `topPlantZones`, `byMap`) paired with `demoSummarySnapshot` (CT/T, Opening%, Untraded Death%).',
                   '  (e) `personalSteamWorkspace.mistakesSummary` & `demoSummarySnapshot.mistakesSummary`: deterministic recurring personal mistakes (`total`, `high`/`medium`/`low`, `topMistakeCodes`, `topMistakeZones`, `recentHighSeverity`, `status`). Cite exact patterns, zones, and counts ONLY when `status` is `available` or `limited` (state partial coverage honestly when `limited`); if `null` or `unavailable`, never invent mistakes or counts.',
+                  '  (f) `personalSteamWorkspace.frequentTeammates`: personal frequent teammates matrix (`games_together`, `win_rate_together_pct`, `solo_win_rate_delta`, `avg_adr_together`, `trades_for_you`, `trades_by_you`, `teammate_flashes_against_you`). Cite ONLY when present; never guess trade/flash numbers when `null`.',
                   'STRICT PRIVACY / COPY BOUNDARY: Never mention any external 5v5 friend lobby, group teams, or non-personal players, and never invent external team stats.',
                 ].join('\n')
               : dataSource === 'both'

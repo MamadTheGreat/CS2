@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v76';
+const CACHE_NAME = 'cs2-lobby-pwa-v82';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -55,6 +55,8 @@ const CORE_ASSETS = [
   '/js/components/onboarding-modal.js',
   '/js/components/workspace-tour.js',
   '/js/components/chat-widget.js',
+  '/js/components/auto-sync-bar.js',
+  '/js/components/lobby-health-card.js',
   '/assets/seo/brand-logo-128.webp',
   '/pwa-192x192.png',
   '/pwa-512x512.png',

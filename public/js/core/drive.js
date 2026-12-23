@@ -16,7 +16,8 @@ export {
 } from './drive/drive-fs.js';
 
 export {
-  scoreForMatch, normalizeMatchRecord, loadMatchesIndex, saveMatchesIndex,
+  scoreForMatch, normalizeExternalMatchKey, normalizeSourceSha256, findDuplicateMatchRecord, hasProcessedExternalMatchKey,
+  normalizeMatchRecord, normalizeMatchesIndex, loadMatchesIndex, saveMatchesIndex,
   loadDriveGoals, saveDriveGoals, loadDriveTodos, saveDriveTodos,
   normalizePersonalLineupRecord, loadDriveLineups, saveDriveLineups, upsertDriveLineup, deleteDriveLineup,
   normalizePersonalStratRecord, loadDriveStrats, saveDriveStrats, upsertDriveStrat, deleteDriveStrat,

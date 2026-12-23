@@ -252,6 +252,8 @@ service cloud.firestore {
           'adr',
           'kd',
           'driveFileId',
+          'externalMatchKey',
+          'sourceSha256',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -279,6 +281,16 @@ service cloud.firestore {
           data.driveFileId is string &&
           data.driveFileId.size() <= 128 &&
           data.driveFileId.matches('^[a-zA-Z0-9_-]*$')
+        )) &&
+        (!('externalMatchKey' in data) || (
+          data.externalMatchKey is string &&
+          data.externalMatchKey.size() <= 96 &&
+          data.externalMatchKey.matches('^[a-zA-Z0-9_.:-]*$')
+        )) &&
+        (!('sourceSha256' in data) || (
+          data.sourceSha256 is string &&
+          data.sourceSha256.size() <= 64 &&
+          data.sourceSha256.matches('^([a-fA-F0-9]{64})?$')
         )) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -322,6 +334,70 @@ service cloud.firestore {
         data.lastTestOk is bool &&
         data.lastTestedAt is string &&
         data.lastTestedAt.size() <= 40 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEncryptedSyncVault(data, uid) {
+      return data is map &&
+        data.keys().hasAll([
+          'ownerUid',
+          'v',
+          'iv',
+          'tag',
+          'ct',
+          'maskedAuthCode',
+          'hasAuthCode',
+          'hasShareCode',
+          'lastSyncStatus',
+          'lastSyncAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'v',
+          'iv',
+          'tag',
+          'ct',
+          'maskedAuthCode',
+          'hasAuthCode',
+          'hasShareCode',
+          'steamId64',
+          'faceitLinked',
+          'lastSyncStatus',
+          'lastSyncAt',
+          'updatedAt'
+        ]) &&
+        data.ownerUid == uid &&
+        isValidUserUid(data.ownerUid) &&
+        data.v is int &&
+        data.v == 1 &&
+        data.iv is string &&
+        data.iv.size() >= 12 &&
+        data.iv.size() <= 32 &&
+        data.iv.matches('^[A-Za-z0-9+/=]+$') &&
+        data.tag is string &&
+        data.tag.size() >= 16 &&
+        data.tag.size() <= 40 &&
+        data.tag.matches('^[A-Za-z0-9+/=]+$') &&
+        data.ct is string &&
+        data.ct.size() >= 16 &&
+        data.ct.size() <= 1024 &&
+        data.ct.matches('^[A-Za-z0-9+/=]+$') &&
+        data.maskedAuthCode is string &&
+        data.maskedAuthCode.size() <= 24 &&
+        data.hasAuthCode is bool &&
+        data.hasShareCode is bool &&
+        (!('steamId64' in data) || (
+          data.steamId64 is string &&
+          data.steamId64.size() <= 17 &&
+          data.steamId64.matches('^(7656119[0-9]{10})?$')
+        )) &&
+        (!('faceitLinked' in data) || data.faceitLinked is bool) &&
+        data.lastSyncStatus is string &&
+        data.lastSyncStatus in ['idle', 'synced', 'up_to_date', 'demo_expired', 'auth_error', 'error'] &&
+        data.lastSyncAt is string &&
+        data.lastSyncAt.size() <= 40 &&
+        (data.lastSyncAt == '' || data.lastSyncAt.matches('^[0-9T:+.Z-]+$')) &&
         data.updatedAt is timestamp;
     }
 
@@ -514,6 +590,8 @@ service cloud.firestore {
                 'adr',
                 'kd',
                 'driveFileId',
+                'externalMatchKey',
+                'sourceSha256',
                 'updatedAt'
               ])
             )
@@ -532,6 +610,41 @@ service cloud.firestore {
           isValidEncryptedByokVault(incoming(), uid) &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/users/$(uid));
+
+        allow delete: if isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
+      }
+
+      // Server-encrypted AES-256-GCM Auto-Sync envelope (steamAuthCode & lastShareCode; zero plaintext)
+      match /vault/sync {
+        allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+
+        allow create: if isValidUserUid(uid) &&
+          isVerifiedOwner(uid) &&
+          isValidEncryptedSyncVault(incoming(), uid) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isValidUserUid(uid) &&
+          isVerifiedOwner(uid) &&
+          isValidEncryptedSyncVault(incoming(), uid) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'v',
+            'iv',
+            'tag',
+            'ct',
+            'maskedAuthCode',
+            'hasAuthCode',
+            'hasShareCode',
+            'steamId64',
+            'faceitLinked',
+            'lastSyncStatus',
+            'lastSyncAt',
+            'updatedAt'
+          ]);
 
         allow delete: if isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
       }

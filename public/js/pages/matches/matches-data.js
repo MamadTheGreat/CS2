@@ -89,17 +89,28 @@ export function formatTurningPointReason(reason, locale = 'en') {
 
 export function filterAndSortMatches(
   matches = [],
-  { map = 'all', mode = 'all', query = '', sort = 'newest' } = {}
+  { map = 'all', mode = 'all', query = '', sort = 'newest', onlyBanned = false, bannedMatchIds = null } = {}
 ) {
   const list = Array.isArray(matches) ? matches.slice() : [];
   const normMap = String(map || 'all').toLowerCase();
   const normMode = String(mode || 'all').toLowerCase();
   const q = String(query || '').trim().toLowerCase();
+  const bannedSet =
+    bannedMatchIds instanceof Set
+      ? bannedMatchIds
+      : Array.isArray(bannedMatchIds)
+        ? new Set(bannedMatchIds.map((id) => String(id || '').trim()).filter(Boolean))
+        : null;
 
   const filtered = list.filter((m) => {
     if (!m) return false;
     if (normMap !== 'all' && normalizeMapSlug(m.mapName) !== normMap) return false;
     if (normMode !== 'all' && normalizeModeKey(m.mode) !== normMode) return false;
+    if (onlyBanned) {
+      const mid = String(m.id || '').trim();
+      const inSet = bannedSet ? bannedSet.has(mid) : false;
+      if (!inSet && !m.hasBannedPlayer) return false;
+    }
     if (q) {
       const hay = [
         m.title,
@@ -194,8 +205,53 @@ export function computePlayerHsPct(stats = {}) {
   return 0;
 }
 
+const SCOREBOARD_STEAM_ID64_RE = /^7656119[0-9]{10}$/;
+
+export function extractPlayerSteamId64(player = null) {
+  if (!player || typeof player !== 'object') return '';
+  const candidates = [
+    player.steam_id,
+    player.steamid,
+    player.steamId64,
+    player.steamId,
+    player.player_id,
+  ];
+  for (const raw of candidates) {
+    const clean = String(raw || '').replace(/^steam:/i, '').trim();
+    if (SCOREBOARD_STEAM_ID64_RE.test(clean)) return clean;
+  }
+  return '';
+}
+
+export function extractMatchScoreboardSteamIds(overviewDoc = null) {
+  const players = Array.isArray(overviewDoc?.players) ? overviewDoc.players : [];
+  const seen = new Set();
+  const ids = [];
+  for (const p of players) {
+    const sid = extractPlayerSteamId64(p);
+    if (!sid || seen.has(sid)) continue;
+    seen.add(sid);
+    ids.push(sid);
+  }
+  return ids;
+}
+
+function resolvePlayerTeamKey(player = null) {
+  if (!player || typeof player !== 'object') return '';
+  const raw =
+    player.team_id ??
+    player.teamId ??
+    player.starting_team_id ??
+    player.starting_team ??
+    player.team ??
+    player.starting_side ??
+    '';
+  return String(raw || '').trim().toLowerCase();
+}
+
 export function computeScoreboardRows(scoreboard = [], focusPlayer = null, roundCount = 0) {
   if (!Array.isArray(scoreboard)) return [];
+  const focusTeamKey = focusPlayer ? resolvePlayerTeamKey(focusPlayer) : '';
   return scoreboard.map((p) => {
     const ps = p?.stats || {};
     const kills = Math.max(0, Number(ps.kills ?? 0) || 0);
@@ -213,16 +269,26 @@ export function computeScoreboardRows(scoreboard = [], focusPlayer = null, round
     const ud = Math.max(0, Number(ps.utility_damage ?? ps.ud ?? 0) || 0);
     const mvp = Math.max(0, Number(ps.mvps ?? ps.mvp ?? 0) || 0);
     const score = scoreForMatch({ kills, deaths, assists, damage, hs, adr, ud, mvp });
+    const isFocus = Boolean(focusPlayer && p === focusPlayer);
+    const teamKey = resolvePlayerTeamKey(p);
+    let relation = 'unknown';
+    if (isFocus) relation = 'self';
+    else if (focusTeamKey && teamKey) {
+      relation = teamKey === focusTeamKey ? 'teammate' : 'enemy';
+    }
     return {
       raw: p,
       name: String(p?.display_name || p?.name || 'Player'),
+      steamId64: extractPlayerSteamId64(p),
+      teamKey,
+      relation,
       kills,
       deaths,
       assists,
       adr,
       hs,
       score,
-      isFocus: Boolean(focusPlayer && p === focusPlayer),
+      isFocus,
     };
   });
 }
@@ -911,3 +977,452 @@ export function resolveTurningPointReplayJump(deepDoc, roundNum, tpObj = null, r
     anchorSource,
   };
 }
+
+function getMapOrObjEntry(container, key) {
+  if (!container || !key) return null;
+  if (container instanceof Map) return container.get(key) || null;
+  return typeof container === 'object' ? container[key] || null : null;
+}
+
+function normalizeEventPlayerId(raw) {
+  const s = String(raw || '').replace(/^steam:/i, '').trim();
+  return SCOREBOARD_STEAM_ID64_RE.test(s) ? s : '';
+}
+
+function extractRoundTradeAndFlashStats(deepDoc, selfSteamId, teammateSteamIds, tradeWindowSec = 5) {
+  const rounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : null;
+  if (!rounds || !rounds.length || !selfSteamId || !teammateSteamIds.size) {
+    return null;
+  }
+  const tickRate = Number(deepDoc?.coordinate_system?.tick_rate) > 0
+    ? Number(deepDoc.coordinate_system.tick_rate)
+    : 64;
+  const maxTradeTicks = Math.max(1, Math.round(Number(tradeWindowSec || 5) * tickRate));
+
+  let yourDeaths = 0;
+  const tradesForYouByMate = new Map();
+  const tradesByYouByMate = new Map();
+  const flashesAgainstYouByMate = new Map();
+  const flashDurByMate = new Map();
+
+  for (const mateId of teammateSteamIds) {
+    tradesForYouByMate.set(mateId, 0);
+    tradesByYouByMate.set(mateId, 0);
+    flashesAgainstYouByMate.set(mateId, 0);
+    flashDurByMate.set(mateId, 0);
+  }
+
+  for (const round of rounds) {
+    const events = Array.isArray(round?.events) ? round.events : [];
+    if (!events.length) continue;
+
+    const killEvents = events
+      .filter((ev) => String(ev?.type || '').toLowerCase() === 'kill')
+      .slice()
+      .sort((a, b) => Number(a?.tick || 0) - Number(b?.tick || 0));
+
+    const tradedDeathIndices = new Set();
+    for (let i = 0; i < killEvents.length; i += 1) {
+      const k = killEvents[i];
+      const victimId = normalizeEventPlayerId(k?.victim_id);
+      const killerId = normalizeEventPlayerId(k?.attacker_id);
+      const deathTick = Number(k?.tick);
+      if (!victimId || !killerId || victimId === killerId || !Number.isFinite(deathTick)) continue;
+
+      if (victimId === selfSteamId) {
+        yourDeaths += 1;
+        // Look for a teammate killing your killer within the trade window
+        for (let j = i + 1; j < killEvents.length; j += 1) {
+          const next = killEvents[j];
+          const nextTick = Number(next?.tick);
+          if (!Number.isFinite(nextTick) || nextTick - deathTick > maxTradeTicks) break;
+          const nextAtt = normalizeEventPlayerId(next?.attacker_id);
+          const nextVic = normalizeEventPlayerId(next?.victim_id);
+          if (nextVic === killerId && teammateSteamIds.has(nextAtt) && !tradedDeathIndices.has(i)) {
+            tradedDeathIndices.add(i);
+            tradesForYouByMate.set(nextAtt, (tradesForYouByMate.get(nextAtt) || 0) + 1);
+            break;
+          }
+        }
+      } else if (teammateSteamIds.has(victimId)) {
+        // Look for YOU killing your teammate's killer within the trade window
+        for (let j = i + 1; j < killEvents.length; j += 1) {
+          const next = killEvents[j];
+          const nextTick = Number(next?.tick);
+          if (!Number.isFinite(nextTick) || nextTick - deathTick > maxTradeTicks) break;
+          const nextAtt = normalizeEventPlayerId(next?.attacker_id);
+          const nextVic = normalizeEventPlayerId(next?.victim_id);
+          if (nextVic === killerId && nextAtt === selfSteamId && !tradedDeathIndices.has(i)) {
+            tradedDeathIndices.add(i);
+            tradesByYouByMate.set(victimId, (tradesByYouByMate.get(victimId) || 0) + 1);
+            break;
+          }
+        }
+      }
+    }
+
+    for (const ev of events) {
+      if (String(ev?.type || '').toLowerCase() !== 'blind') continue;
+      const attackerId = normalizeEventPlayerId(ev?.attacker_id);
+      const victimId = normalizeEventPlayerId(ev?.victim_id);
+      if (victimId !== selfSteamId || !teammateSteamIds.has(attackerId)) continue;
+      const durRaw = Number(ev?.duration_seconds ?? ev?.blind_duration ?? NaN);
+      const dur = Number.isFinite(durRaw) && durRaw >= 0 ? durRaw : 0;
+      flashesAgainstYouByMate.set(attackerId, (flashesAgainstYouByMate.get(attackerId) || 0) + 1);
+      flashDurByMate.set(attackerId, (flashDurByMate.get(attackerId) || 0) + dur);
+    }
+  }
+
+  return {
+    yourDeaths,
+    tradesForYouByMate,
+    tradesByYouByMate,
+    flashesAgainstYouByMate,
+    flashDurByMate,
+  };
+}
+
+/**
+ * Pure client-side aggregator for the personal Frequent Teammates & Synergy Matrix.
+ * Strictly isolated from 5v5 club data and strictly null-safe for missing deep.json events.
+ */
+export function computeFrequentTeammatesMatrix(
+  matches = [],
+  {
+    overviewsByMatchId = {},
+    deepsByMatchId = {},
+    focusPlayer = null,
+    minGames = 2,
+    tradeWindowSec = 5,
+  } = {}
+) {
+  const safeMinGames = Math.max(1, Math.floor(Number(minGames) || 2));
+  const list = Array.isArray(matches) ? matches : [];
+  const totalMatches = list.length;
+
+  const focusSteamRaw = String(focusPlayer?.steamId || focusPlayer?.steamId64 || '')
+    .replace(/^steam:/i, '')
+    .trim();
+  const focusSteamId = SCOREBOARD_STEAM_ID64_RE.test(focusSteamRaw) ? focusSteamRaw : '';
+  const focusNameLower = String(focusPlayer?.name || focusPlayer?.displayName || '').trim().toLowerCase();
+
+  const matchRecords = [];
+  const buckets = new Map();
+  let scannedMatches = 0;
+  let deepMatches = 0;
+  let overallWins = 0;
+  let overallDecided = 0;
+
+  for (const m of list) {
+    if (!m || typeof m !== 'object') continue;
+    const mid = String(m.id || '').trim();
+    const overview = mid ? getMapOrObjEntry(overviewsByMatchId, mid) : null;
+    if (!overview || !Array.isArray(overview.players) || !overview.players.length) continue;
+
+    const focus = findDemoFocusPlayer(overview, m, focusPlayer);
+    if (!focus) continue;
+    const focusRowSteam = extractPlayerSteamId64(focus) || focusSteamId;
+    const rows = computeScoreboardRows(overview.players, focus, 0);
+    const selfRow = rows.find((r) => r.relation === 'self') || null;
+    if (!selfRow) continue;
+
+    scannedMatches += 1;
+    const res = String(m.result || '').toUpperCase();
+    const isWin = res === 'W';
+    const isLoss = res === 'L';
+    const isTie = !isWin && !isLoss && res !== '';
+    if (isWin) overallWins += 1;
+    if (isWin || isLoss || isTie) overallDecided += 1;
+
+    const dateStr = String(m.date || m.createdAt || '');
+    const dateMs = dateStr ? new Date(dateStr).getTime() || 0 : 0;
+
+    const teammateRows = [];
+    const seenKeysInMatch = new Set();
+    const teammateSteamIds = new Set();
+
+    for (const row of rows) {
+      if (row.relation !== 'teammate') continue;
+      // Extra self-exclusion guard (SteamID64 + display name)
+      if (row.isFocus) continue;
+      if (focusRowSteam && row.steamId64 && row.steamId64 === focusRowSteam) continue;
+      if (focusSteamId && row.steamId64 && row.steamId64 === focusSteamId) continue;
+      const nameLower = String(row.name || '').trim().toLowerCase();
+      if (!row.steamId64 && focusNameLower && nameLower === focusNameLower) continue;
+
+      const key = row.steamId64 || `name:${nameLower}`;
+      if (!key || key === 'name:' || seenKeysInMatch.has(key)) continue;
+      seenKeysInMatch.add(key);
+      if (row.steamId64) teammateSteamIds.add(row.steamId64);
+      teammateRows.push({ key, row });
+    }
+
+    const deepDoc = mid ? getMapOrObjEntry(deepsByMatchId, mid) : null;
+    const deepStats = deepDoc
+      ? extractRoundTradeAndFlashStats(deepDoc, focusRowSteam, teammateSteamIds, tradeWindowSec)
+      : null;
+    if (deepStats) deepMatches += 1;
+
+    const recordKeySet = new Set(teammateRows.map((x) => x.key));
+    matchRecords.push({
+      id: mid,
+      isWin,
+      isLoss,
+      isTie,
+      hasResult: isWin || isLoss || isTie,
+      teammateKeys: recordKeySet,
+    });
+
+    for (const { key, row } of teammateRows) {
+      let b = buckets.get(key);
+      if (!b) {
+        b = {
+          key,
+          steamId64: row.steamId64 || '',
+          name: row.name || 'Player',
+          games: 0,
+          wins: 0,
+          losses: 0,
+          ties: 0,
+          decided: 0,
+          mateKills: 0,
+          mateDeaths: 0,
+          mateAdrSum: 0,
+          mateAdrCount: 0,
+          yourKills: 0,
+          yourDeaths: 0,
+          yourAdrSum: 0,
+          yourAdrCount: 0,
+          deepGames: 0,
+          tradesForYou: 0,
+          tradesByYou: 0,
+          yourDeathsInDeep: 0,
+          flashesAgainstYou: 0,
+          flashDurSec: 0,
+          lastDateMs: -1,
+          lastDateStr: '',
+          matchIds: [],
+        };
+        buckets.set(key, b);
+      }
+      b.games += 1;
+      if (mid) b.matchIds.push(mid);
+      if (dateMs >= b.lastDateMs) {
+        b.lastDateMs = dateMs;
+        b.lastDateStr = dateStr;
+        if (row.name) b.name = row.name;
+      }
+      if (isWin) b.wins += 1;
+      else if (isLoss) b.losses += 1;
+      else if (isTie) b.ties += 1;
+      if (isWin || isLoss || isTie) b.decided += 1;
+
+      b.mateKills += Number(row.kills || 0);
+      b.mateDeaths += Number(row.deaths || 0);
+      if (Number(row.adr) > 0) {
+        b.mateAdrSum += Number(row.adr);
+        b.mateAdrCount += 1;
+      }
+
+      b.yourKills += Number(selfRow.kills || 0);
+      b.yourDeaths += Number(selfRow.deaths || 0);
+      if (Number(selfRow.adr) > 0) {
+        b.yourAdrSum += Number(selfRow.adr);
+        b.yourAdrCount += 1;
+      }
+
+      if (deepStats && row.steamId64 && teammateSteamIds.has(row.steamId64)) {
+        b.deepGames += 1;
+        b.yourDeathsInDeep += deepStats.yourDeaths;
+        b.tradesForYou += deepStats.tradesForYouByMate.get(row.steamId64) || 0;
+        b.tradesByYou += deepStats.tradesByYouByMate.get(row.steamId64) || 0;
+        b.flashesAgainstYou += deepStats.flashesAgainstYouByMate.get(row.steamId64) || 0;
+        b.flashDurSec += deepStats.flashDurByMate.get(row.steamId64) || 0;
+      }
+    }
+  }
+
+  const overallWinRatePct =
+    overallDecided > 0 ? Math.round((overallWins / overallDecided) * 1000) / 10 : null;
+
+  const teammates = [];
+  for (const b of buckets.values()) {
+    if (b.games < safeMinGames) continue;
+
+    const winRateTogether =
+      b.decided > 0 ? Math.round((b.wins / b.decided) * 1000) / 10 : null;
+
+    let withoutWins = 0;
+    let withoutDecided = 0;
+    for (const rec of matchRecords) {
+      if (rec.teammateKeys.has(b.key) || !rec.hasResult) continue;
+      withoutDecided += 1;
+      if (rec.isWin) withoutWins += 1;
+    }
+    const winRateWithout =
+      withoutDecided > 0 ? Math.round((withoutWins / withoutDecided) * 1000) / 10 : null;
+
+    const soloDelta =
+      winRateTogether !== null && winRateWithout !== null
+        ? Math.round((winRateTogether - winRateWithout) * 10) / 10
+        : null;
+    const overallDelta =
+      winRateTogether !== null && overallWinRatePct !== null
+        ? Math.round((winRateTogether - overallWinRatePct) * 10) / 10
+        : null;
+
+    const avgAdrTogether =
+      b.mateAdrCount > 0 ? Math.round((b.mateAdrSum / b.mateAdrCount) * 10) / 10 : null;
+    const avgKdTogether =
+      b.mateDeaths > 0
+        ? Math.round((b.mateKills / b.mateDeaths) * 100) / 100
+        : b.mateKills > 0
+          ? b.mateKills
+          : null;
+    const yourAvgAdrTogether =
+      b.yourAdrCount > 0 ? Math.round((b.yourAdrSum / b.yourAdrCount) * 10) / 10 : null;
+    const yourAvgKdTogether =
+      b.yourDeaths > 0
+        ? Math.round((b.yourKills / b.yourDeaths) * 100) / 100
+        : b.yourKills > 0
+          ? b.yourKills
+          : null;
+
+    const hasDeep = b.deepGames > 0;
+    const tradeRateForYou =
+      hasDeep && b.yourDeathsInDeep > 0
+        ? Math.round((b.tradesForYou / b.yourDeathsInDeep) * 1000) / 10
+        : null;
+
+    teammates.push({
+      key: b.key,
+      steamId64: b.steamId64,
+      name: b.name,
+      games_together: b.games,
+      wins_together: b.wins,
+      losses_together: b.losses,
+      ties_together: b.ties,
+      win_rate_together_pct: winRateTogether,
+      win_rate_without_pct: winRateWithout,
+      solo_win_rate_delta: soloDelta,
+      overall_win_rate_delta: overallDelta,
+      avg_adr_together: avgAdrTogether,
+      avg_kd_together: avgKdTogether,
+      your_avg_adr_together: yourAvgAdrTogether,
+      your_avg_kd_together: yourAvgKdTogether,
+      deep_games_together: b.deepGames,
+      trades_for_you: hasDeep ? b.tradesForYou : null,
+      trades_by_you: hasDeep ? b.tradesByYou : null,
+      your_deaths_in_deep: hasDeep ? b.yourDeathsInDeep : null,
+      trade_rate_for_you_pct: tradeRateForYou,
+      teammate_flashes_against_you: hasDeep ? b.flashesAgainstYou : null,
+      teammate_flash_duration_sec: hasDeep ? Math.round(b.flashDurSec * 100) / 100 : null,
+      last_played_at: b.lastDateStr,
+      match_ids: b.matchIds,
+    });
+  }
+
+  teammates.sort((a, b) => {
+    if (b.games_together !== a.games_together) return b.games_together - a.games_together;
+    const wrA = a.win_rate_together_pct ?? -1;
+    const wrB = b.win_rate_together_pct ?? -1;
+    if (wrB !== wrA) return wrB - wrA;
+    const adrA = a.avg_adr_together ?? -1;
+    const adrB = b.avg_adr_together ?? -1;
+    if (adrB !== adrA) return adrB - adrA;
+    return String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' });
+  });
+
+  return {
+    minGames: safeMinGames,
+    totalMatches,
+    scannedMatches,
+    deepMatches,
+    overallWinRatePct,
+    teammates,
+  };
+}
+
+let RAM_TEAMMATES_CHAT_SNAPSHOT = null;
+
+export function sortFrequentTeammates(teammates = [], sortKey = 'games') {
+  const list = Array.isArray(teammates) ? teammates.slice() : [];
+  const key = String(sortKey || 'games');
+  const numDesc = (a, b) => {
+    const av = a === null || a === undefined || !Number.isFinite(Number(a)) ? -Infinity : Number(a);
+    const bv = b === null || b === undefined || !Number.isFinite(Number(b)) ? -Infinity : Number(b);
+    return bv - av;
+  };
+  return list.sort((a, b) => {
+    if (key === 'winrate') {
+      const d = numDesc(a?.win_rate_together_pct, b?.win_rate_together_pct);
+      if (d !== 0) return d;
+    } else if (key === 'delta') {
+      const d = numDesc(a?.solo_win_rate_delta, b?.solo_win_rate_delta);
+      if (d !== 0) return d;
+    } else if (key === 'adr') {
+      const d = numDesc(a?.avg_adr_together, b?.avg_adr_together);
+      if (d !== 0) return d;
+    } else if (key === 'trades') {
+      const d = numDesc(a?.trade_rate_for_you_pct, b?.trade_rate_for_you_pct);
+      if (d !== 0) return d;
+    } else {
+      const g = Number(b?.games_together || 0) - Number(a?.games_together || 0);
+      if (g !== 0) return g;
+    }
+    const g2 = Number(b?.games_together || 0) - Number(a?.games_together || 0);
+    if (g2 !== 0) return g2;
+    const wr2 = numDesc(a?.win_rate_together_pct, b?.win_rate_together_pct);
+    if (wr2 !== 0) return wr2;
+    return String(a?.name || '').localeCompare(String(b?.name || ''), undefined, { sensitivity: 'base' });
+  });
+}
+
+export function buildFrequentTeammatesChatPayload(matrix = null, { maxTeammates = 12 } = {}) {
+  if (!matrix || typeof matrix !== 'object' || !Array.isArray(matrix.teammates)) return null;
+  const limit = Math.max(1, Math.min(20, Number(maxTeammates) || 12));
+  const nullableNum = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const teammates = matrix.teammates
+    .filter((t) => t && typeof t === 'object' && Number(t.games_together) >= 1)
+    .slice(0, limit)
+    .map((t) => ({
+      name: String(t.name || 'Player').slice(0, 48),
+      games_together: Math.max(1, Math.round(Number(t.games_together))),
+      wins_together: Math.max(0, Math.round(Number(t.wins_together) || 0)),
+      losses_together: Math.max(0, Math.round(Number(t.losses_together) || 0)),
+      ties_together: Math.max(0, Math.round(Number(t.ties_together) || 0)),
+      win_rate_together_pct: nullableNum(t.win_rate_together_pct),
+      win_rate_without_pct: nullableNum(t.win_rate_without_pct),
+      solo_win_rate_delta: nullableNum(t.solo_win_rate_delta),
+      overall_win_rate_delta: nullableNum(t.overall_win_rate_delta),
+      avg_adr_together: nullableNum(t.avg_adr_together),
+      avg_kd_together: nullableNum(t.avg_kd_together),
+      your_avg_adr_together: nullableNum(t.your_avg_adr_together),
+      your_avg_kd_together: nullableNum(t.your_avg_kd_together),
+      deep_games_together: Math.max(0, Math.round(Number(t.deep_games_together) || 0)),
+      trades_for_you: nullableNum(t.trades_for_you),
+      trades_by_you: nullableNum(t.trades_by_you),
+      trade_rate_for_you_pct: nullableNum(t.trade_rate_for_you_pct),
+      teammate_flashes_against_you: nullableNum(t.teammate_flashes_against_you),
+      teammate_flash_duration_sec: nullableNum(t.teammate_flash_duration_sec),
+    }));
+  if (!teammates.length) return null;
+  return {
+    minGames: Math.max(1, Math.round(Number(matrix.minGames) || 2)),
+    scannedMatches: Math.max(0, Math.round(Number(matrix.scannedMatches) || 0)),
+    deepMatches: Math.max(0, Math.round(Number(matrix.deepMatches) || 0)),
+    overallWinRatePct: nullableNum(matrix.overallWinRatePct),
+    teammates,
+  };
+}
+
+export function setCachedFrequentTeammates(matrix = null) {
+  RAM_TEAMMATES_CHAT_SNAPSHOT = matrix ? buildFrequentTeammatesChatPayload(matrix) : null;
+  return RAM_TEAMMATES_CHAT_SNAPSHOT;
+}
+
+export function getCachedFrequentTeammatesForChat() {
+  return RAM_TEAMMATES_CHAT_SNAPSHOT;
+}
+
+

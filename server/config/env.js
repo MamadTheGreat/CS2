@@ -40,3 +40,15 @@ export const SERVICE_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive',
 ].join(' ');
+
+export const STEAM_SYNC_MAX_MATCHES_PER_RUN = 10;
+export const FACEIT_SYNC_MAX_MATCHES_PER_RUN = 20;
+
+export function getSteamWebApiKey() {
+  return String(process.env.STEAM_WEB_API_KEY || process.env.STEAM_API_KEY || '').trim();
+}
+
+export function getFaceitApiKey() {
+  return String(process.env.FACEIT_API_KEY || '').trim();
+}
+

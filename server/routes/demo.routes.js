@@ -8,7 +8,6 @@ import {
   DEMO_MAX_BYTES,
   DEMO_MAX_ACTIVE_PER_OWNER,
   DEMO_CHUNK_BYTES,
-  DRIVE_UPLOAD_URL,
 } from '../config/env.js';
 import { normalizeServerMapName } from '../config/maps.js';
 import {
@@ -48,6 +47,7 @@ import {
   refundDemoJobQuotaOnce,
   chargeDemoJobQuotaOnce,
   downloadAndProcessDemoFromUrl,
+  streamLocalFileToPersonalDrive,
 } from '../services/demo-pipeline.js';
 import { buildInstantDemoCoachReport } from '../services/demo-insights.js';
 import {
@@ -57,149 +57,6 @@ import {
   num,
   safeJson,
 } from '../services/sheets-store.js';
-
-async function streamLocalFileToDrive(driveToken, { filePath, fileName, parentId, onBytes = null }) {
-  const CHUNK_SIZE = 8 * 1024 * 1024; // Exact multiple of 256 KiB required by Google Drive resumable API
-  const stat = await fs.promises.stat(filePath);
-  const totalSize = stat.size;
-  const metadata = JSON.stringify({
-    name: fileName,
-    parents: [parentId],
-    mimeType: 'application/json',
-  });
-
-  const parseDriveErr = async (res, fallbackPrefix) => {
-    const errText = await res.text().catch(() => '');
-    let parsedErr = null;
-    try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
-    const msg = parsedErr?.error?.message || errText || String(res.status);
-    const e = createError(`${fallbackPrefix} ${fileName}: ${msg}`, res.status);
-    if (res.status === 401) e.code = 'DRIVE_TOKEN_EXPIRED';
-    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || parsedErr?.error?.status || '';
-    return e;
-  };
-
-  if (totalSize < 2 * 1024 * 1024) {
-    const bytes = await fs.promises.readFile(filePath);
-    const boundary = `-------cs2demo-${uid()}`;
-    const prefix = Buffer.from(
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
-      'utf8'
-    );
-    const suffix = Buffer.from(`\r\n--${boundary}--`, 'utf8');
-    const body = Buffer.concat([prefix, bytes, suffix]);
-    const res = await fetch(
-      `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,webViewLink&supportsAllDrives=true`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${driveToken}`,
-          'Content-Type': `multipart/related; boundary=${boundary}`,
-        },
-        body,
-      }
-    );
-    if (!res.ok) throw await parseDriveErr(res, 'خطا در آپلود فایل');
-    if (onBytes) onBytes(totalSize);
-    return res.json();
-  }
-
-  // Initiate Google Drive resumable upload session
-  let uploadUrl = '';
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const initRes = await fetch(
-      `${DRIVE_UPLOAD_URL}?uploadType=resumable&fields=id,name,webViewLink&supportsAllDrives=true`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${driveToken}`,
-          'Content-Type': 'application/json; charset=UTF-8',
-          'X-Upload-Content-Type': 'application/json',
-          'X-Upload-Content-Length': String(totalSize),
-        },
-        body: metadata,
-      }
-    );
-    if (!initRes.ok) {
-      const err = await parseDriveErr(initRes, 'خطا در شروع آپلود فایل');
-      if (attempt === 1 && initRes.status >= 500) {
-        await new Promise((r) => setTimeout(r, 400));
-        continue;
-      }
-      throw err;
-    }
-    uploadUrl = initRes.headers.get('location') || '';
-    break;
-  }
-  if (!uploadUrl) {
-    throw createError(`آدرس آپلود گوگل درایو برای ${fileName} دریافت نشد.`, 500);
-  }
-
-  // Upload in exact 8 MB Buffer chunks with Content-Range (avoids duplex:'half' / Readable.toWeb issues)
-  const fh = await fs.promises.open(filePath, 'r');
-  try {
-    let offset = 0;
-    const chunkBuf = Buffer.allocUnsafe(CHUNK_SIZE);
-    while (offset < totalSize) {
-      const len = Math.min(CHUNK_SIZE, totalSize - offset);
-      const { bytesRead } = await fh.read(chunkBuf, 0, len, offset);
-      if (bytesRead <= 0) {
-        throw createError(`خواندن فایل ${fileName} از دیسک سرور ناقص ماند.`, 500);
-      }
-      const slice = bytesRead === chunkBuf.length ? chunkBuf : chunkBuf.subarray(0, bytesRead);
-      const end = offset + bytesRead - 1;
-      const contentRange = `bytes ${offset}-${end}/${totalSize}`;
-
-      let chunkDone = false;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        let putRes;
-        try {
-          putRes = await fetch(uploadUrl, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              'Content-Length': String(bytesRead),
-              'Content-Range': contentRange,
-            },
-            body: slice,
-          });
-        } catch (netErr) {
-          if (attempt === 3) {
-            throw createError(`خطای شبکه در انتقال مستقیم ${fileName} به گوگل درایو: ${netErr?.message || netErr}`, 502);
-          }
-          await new Promise((r) => setTimeout(r, 450 * attempt));
-          continue;
-        }
-
-        if (putRes.status === 200 || putRes.status === 201) {
-          const json = await putRes.json();
-          if (onBytes) onBytes(totalSize);
-          return json;
-        }
-        if (putRes.status === 308) {
-          const rangeHeader = String(putRes.headers.get('range') || '');
-          const m = rangeHeader.match(/bytes=0-(\d+)/i);
-          offset = m ? Number(m[1]) + 1 : end + 1;
-          if (onBytes) onBytes(Math.min(offset, totalSize));
-          chunkDone = true;
-          break;
-        }
-        const err = await parseDriveErr(putRes, 'خطا در ذخیره فایل');
-        if (attempt < 3 && (putRes.status >= 500 || putRes.status === 429)) {
-          await new Promise((r) => setTimeout(r, 500 * attempt));
-          continue;
-        }
-        throw err;
-      }
-      if (!chunkDone) {
-        throw createError(`آپلود قطعه‌ای فایل ${fileName} در گوگل درایو متوقف شد.`, 502);
-      }
-    }
-  } finally {
-    await fh.close().catch(() => {});
-  }
-  throw createError(`انتقال مستقیم فایل ${fileName} به گوگل درایو ناقص ماند.`, 502);
-}
 
 export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
   app.post('/api/parse-scoreboard', async (req, res, next) => {
@@ -775,6 +632,11 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         queue: getDemoQueueStats(),
         preview: job.status === 'ready' ? job.preview : null,
         error: job.status === 'error' ? job.error : '',
+        errorCode: job.status === 'error' ? (job.errorCode || '') : '',
+        syncStatus: job.syncStatus || '',
+        syncSource: job.syncSource || '',
+        externalMatchKey: job.externalMatchKey || '',
+        sourceSha256: job.sourceSha256 || '',
         quota: getUserQuotaSnapshot({
           uid: resolveUserQuotaKey(auth),
           isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
@@ -1059,19 +921,19 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
 
       try {
         const [uploadedPrimary, uploadedSecondary, uploadedReport] = await Promise.all([
-          streamLocalFileToDrive(driveToken, {
+          streamLocalFileToPersonalDrive(driveToken, {
             filePath: primaryPath,
             fileName: primaryFileName,
             parentId: folderId,
             onBytes: (b) => { progressByFile.primary = b; emitTransferProgress(); },
           }),
-          streamLocalFileToDrive(driveToken, {
+          streamLocalFileToPersonalDrive(driveToken, {
             filePath: secondaryPath,
             fileName: secondaryFileName,
             parentId: folderId,
             onBytes: (b) => { progressByFile.secondary = b; emitTransferProgress(); },
           }),
-          streamLocalFileToDrive(driveToken, {
+          streamLocalFileToPersonalDrive(driveToken, {
             filePath: reportPath,
             fileName: reportFileName,
             parentId: folderId,
@@ -1128,6 +990,9 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           deepBytes,
           totalBytes,
           elapsedMs: Date.now() - startedAt,
+          externalMatchKey: job.externalMatchKey || '',
+          sourceSha256: job.sourceSha256 || '',
+          syncSource: job.syncSource || '',
           ...(finalQuota ? { quota: finalQuota } : {}),
         });
         res.end();

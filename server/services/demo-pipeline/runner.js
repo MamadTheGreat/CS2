@@ -1,6 +1,7 @@
 /* Demo Pipeline — Python/Node Runner, Quota Settlement, Queue Execution & Safe URL Download */
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { Readable } from 'stream';
 import { spawn, spawnSync } from 'child_process';
 import { DEMO_EXTRACTOR_DIR, DEMO_MAX_BYTES } from '../../config/env.js';
@@ -15,6 +16,7 @@ import {
   DEMO_URL_TOTAL_TIMEOUT_MS,
   inspectDemoMagicHeader,
   validateDemoFileHeaderOnDisk,
+  gunzipDemoFileWithBombGuard,
   fetchDemoUrlFollowingSafeRedirects,
 } from '../demo-security.js';
 import {
@@ -326,13 +328,50 @@ export function chargeDemoJobQuotaOnce(job) {
   }
 }
 
+async function computeFileSha256(filePath) {
+  return new Promise((resolve) => {
+    try {
+      const hash = crypto.createHash('sha256');
+      const rs = fs.createReadStream(filePath);
+      rs.on('data', (chunk) => hash.update(chunk));
+      rs.on('end', () => resolve(hash.digest('hex')));
+      rs.on('error', () => resolve(''));
+    } catch {
+      resolve('');
+    }
+  });
+}
+
 export async function processDemoJobInBackground(job) {
   try {
     try {
-      await validateDemoFileHeaderOnDisk(job.uploadPath, job.isCompressed, job.locale || 'fa');
+      const mode = job.compression || (job.isCompressed ? 'bz2' : 'none');
+      await validateDemoFileHeaderOnDisk(job.uploadPath, mode, job.locale || 'fa');
+      if (!job.sourceSha256) {
+        job.sourceSha256 = await computeFileSha256(job.uploadPath);
+      }
+      if (mode === 'gz') {
+        const isEn = String(job?.locale || '').toLowerCase().startsWith('en');
+        updateJobProgress(job, {
+          stage: 'decompressing',
+          stagePct: 5,
+          detail: isEn
+            ? 'Verifying & decompressing .dem.gz archive (bomb guard)...'
+            : 'در حال بررسی امنیتی و باز کردن آرشیو .dem.gz...',
+        });
+        await gunzipDemoFileWithBombGuard({
+          srcPath: job.uploadPath,
+          destPath: job.demPath,
+          locale: job.locale || 'fa',
+        });
+        await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
+        job.uploadPath = job.demPath;
+        job.isCompressed = false;
+        job.compression = 'none';
+      }
       await runDemoPipeline(job);
     } finally {
-      // Never retain compressed .bz2 or raw .dem binaries after extraction completes or fails.
+      // Never retain compressed .bz2/.gz or raw .dem binaries after extraction completes or fails.
       await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
       await fs.promises.rm(job.demPath, { force: true }).catch(() => {});
     }
@@ -399,6 +438,9 @@ export async function processDemoJobInBackground(job) {
       matchFileSizeBytes: matchStat?.size || 0,
       rawFileSizeBytes: rawStat?.size || 0,
     });
+    if (job.externalMatchKey) preview.externalMatchKey = job.externalMatchKey;
+    if (job.sourceSha256) preview.sourceSha256 = job.sourceSha256;
+    if (job.syncSource) preview.syncSource = job.syncSource;
 
     job.overviewPath = overviewName ? matchPath : '';
     job.deepPath = deepName ? rawPath : '';
@@ -425,6 +467,11 @@ export async function processDemoJobInBackground(job) {
     }
     refundDemoJobQuotaOnce(job);
     job.status = 'error';
+    job.errorCode = clean(String(err?.code || ''), 64);
+    job.syncStatus = clean(
+      String(err?.syncStatus || (job.errorCode === 'DEMO_EXPIRED' ? 'demo_expired' : '')),
+      32
+    );
     job.error = clean(err?.message || 'خطا در پردازش فایل دمو', 300);
     updateJobProgress(job, {
       stage: 'error',
@@ -447,7 +494,8 @@ function isRetryableSteamDownloadError(err, job, controller) {
   if (
     code === 'INVALID_DEMO_HEADER' ||
     code === 'DEMO_BZ2_BOMB_DETECTED' ||
-    code === 'DEMO_QUEUE_FULL'
+    code === 'DEMO_QUEUE_FULL' ||
+    code === 'DEMO_EXPIRED'
   ) {
     return false;
   }
@@ -479,7 +527,16 @@ function formatSteamDownloadErrorMessage(err, locale = 'fa') {
   return raw || (isEn ? 'Failed to download demo from Steam.' : 'خطا در دانلود یا پردازش لینک دمو');
 }
 
-export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
+export async function downloadAndProcessDemoFromUrl(
+  job,
+  initialUrl,
+  {
+    fetchFn = globalThis.fetch,
+    validateUrlFn = null,
+    skipDnsLookup = false,
+    userAgent = 'Valve/Steam HTTP Client 1.0 (730)',
+  } = {}
+) {
   const MAX_DOWNLOAD_ATTEMPTS = 4;
   const isEn = String(job?.locale || '').toLowerCase().startsWith('en');
   const controller = new AbortController();
@@ -533,18 +590,24 @@ export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
           : Math.max(2, Number(job.progress?.stagePct || 2)),
         detail: resumeOffset > 0
           ? (isEn
-              ? `Connection dropped — resuming Steam download (${(resumeOffset / 1048576).toFixed(1)} MB, attempt ${attempt}/${MAX_DOWNLOAD_ATTEMPTS})...`
-              : `ارتباط قطع شد؛ در حال ادامهٔ دانلود از استیم (${(resumeOffset / 1048576).toFixed(1)} مگابایت، تلاش ${attempt} از ${MAX_DOWNLOAD_ATTEMPTS})...`)
+              ? `Connection dropped — resuming demo download (${(resumeOffset / 1048576).toFixed(1)} MB, attempt ${attempt}/${MAX_DOWNLOAD_ATTEMPTS})...`
+              : `ارتباط قطع شد؛ در حال ادامهٔ دانلود دمو (${(resumeOffset / 1048576).toFixed(1)} مگابایت، تلاش ${attempt} از ${MAX_DOWNLOAD_ATTEMPTS})...`)
           : (isEn
-              ? 'Connecting to Steam replay server...'
-              : 'در حال برقراری ارتباط با سرور دانلود استیم...'),
+              ? 'Connecting to replay server...'
+              : 'در حال برقراری ارتباط با سرور دانلود دمو...'),
       });
       await persistDemoJobMeta(job);
 
       try {
         resetIdleTimer();
         const extraHeaders = resumeOffset > 0 ? { Range: `bytes=${resumeOffset}-` } : {};
-        const res = await fetchDemoUrlFollowingSafeRedirects(initialUrl, controller.signal, { extraHeaders });
+        const res = await fetchDemoUrlFollowingSafeRedirects(initialUrl, controller.signal, {
+          fetchFn,
+          extraHeaders,
+          validateUrlFn,
+          skipDnsLookup,
+          userAgent,
+        });
 
         if (!res.ok) {
           try { await res.body?.cancel(); } catch {}
@@ -552,12 +615,15 @@ export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
             break;
           }
           if (res.status === 404 || res.status === 410) {
-            throw createError(
+            const expiredErr = createError(
               isEn
                 ? 'Demo file was not found or has expired on Steam (replay links typically stay live for ~2 weeks).'
                 : 'فایل دمو در این لینک استیم یافت نشد یا منقضی شده است (لینک‌های استیم معمولاً حدود ۲ هفته فعال می‌مانند).',
               404
             );
+            expiredErr.code = 'DEMO_EXPIRED';
+            expiredErr.syncStatus = 'demo_expired';
+            throw expiredErr;
           }
           throw createError(
             isEn
@@ -570,12 +636,15 @@ export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
         const contentType = String(res.headers.get('content-type') || '').toLowerCase();
         if (contentType.includes('text/html') || contentType.includes('application/json') || contentType.includes('text/xml')) {
           try { await res.body?.cancel(); } catch {}
-          throw createError(
+          const expiredErr = createError(
             isEn
               ? 'The link returned a web page instead of a demo file; the replay may have expired.'
               : 'لینک واردشده به جای فایل دمو یک صفحه متنی برگرداند؛ احتمالاً دمو در استیم منقضی شده است.',
             422
           );
+          expiredErr.code = 'DEMO_EXPIRED';
+          expiredErr.syncStatus = 'demo_expired';
+          throw expiredErr;
         }
 
         const contentRange = String(res.headers.get('content-range') || '');
@@ -655,7 +724,8 @@ export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
               if (merged.length >= 8) {
                 headerChecked = true;
                 headerChunks = [];
-                const hdrCheck = inspectDemoMagicHeader(merged, job.isCompressed, job.locale || 'fa');
+                const hdrMode = job.compression || (job.isCompressed ? 'bz2' : 'none');
+                const hdrCheck = inspectDemoMagicHeader(merged, hdrMode, job.locale || 'fa');
                 if (!hdrCheck.ok) {
                   const hdrErr = createError(hdrCheck.error, 422);
                   hdrErr.code = hdrCheck.code;
@@ -739,6 +809,11 @@ export async function downloadAndProcessDemoFromUrl(job, initialUrl) {
       return;
     }
     job.status = 'error';
+    job.errorCode = clean(String(err?.code || ''), 64);
+    job.syncStatus = clean(
+      String(err?.syncStatus || (job.errorCode === 'DEMO_EXPIRED' ? 'demo_expired' : '')),
+      32
+    );
     job.error = clean(formatSteamDownloadErrorMessage(err, job.locale || 'fa'), 300);
     updateJobProgress(job, {
       stage: 'error',

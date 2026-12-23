@@ -50,6 +50,8 @@ export function runStaticRulesAudit(rulesText: string, blueprintJson: any): void
   assert.match(rulesText, /isValidUserTodo\(/);
   assert.match(rulesText, /isValidPersonalMatch\(/);
   assert.match(rulesText, /isValidAdminDoc\(/);
+  assert.match(rulesText, /isValidEncryptedByokVault\(/);
+  assert.match(rulesText, /isValidEncryptedSyncVault\(/);
   assert.match(rulesText, /request\.time/);
   assert.match(rulesText, /affectedKeys\(\)\.hasOnly\(/);
 
@@ -101,8 +103,11 @@ try {
       expect(blueprint.firestore['/users/{uid}/todos/{todoId}']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/matches/{matchId}']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/vault/gemini']).toBeDefined();
+      expect(blueprint.firestore['/users/{uid}/vault/sync']).toBeDefined();
+      expect(blueprint.entities.EncryptedSyncVault).toBeDefined();
       expect(blueprint.firestore['/admins/{uid}']).toBeDefined();
       expect(rulesText).toContain('isValidEncryptedByokVault(');
+      expect(rulesText).toContain('isValidEncryptedSyncVault(');
     });
 
     test('Pillar 3 & 5: Strict Tenant Isolation (User A cannot access User B data)', () => {
@@ -140,10 +145,51 @@ try {
       expect(todosBlock).toContain('isValidUserTodo(');
     });
 
-    test('Pillar 8: Personal Matches Subcollection Isolation', () => {
-      const matchesBlock = rulesText.slice(rulesText.indexOf('match /matches/{matchId}'));
+    test('Pillar 8: Personal Matches Subcollection Isolation & externalMatchKey Validation', () => {
+      const matchesBlock = rulesText.slice(rulesText.indexOf('match /matches/{matchId}'), rulesText.indexOf('match /vault/gemini'));
       expect(matchesBlock).toContain('resource.data.ownerUid == uid');
       expect(matchesBlock).toContain('isVerifiedOwner(uid)');
+      expect(matchesBlock).toContain("'externalMatchKey'");
+      expect(matchesBlock).toContain("'sourceSha256'");
+      expect(blueprint.entities.PersonalMatchSummary?.properties?.externalMatchKey).toBeDefined();
+      expect(blueprint.entities.PersonalMatchSummary?.properties?.sourceSha256).toBeDefined();
+      const matchValidatorIdx = rulesText.indexOf('function isValidPersonalMatch(');
+      const matchValidatorBlock = rulesText.slice(matchValidatorIdx, rulesText.indexOf('function isValidAdminDoc('));
+      expect(matchValidatorBlock).toContain("data.externalMatchKey.matches('^[a-zA-Z0-9_.:-]*$')");
+      expect(matchValidatorBlock).toContain("data.sourceSha256.matches('^([a-fA-F0-9]{64})?$')");
+    });
+
+    test('Pillar 8b: Encrypted Sync Vault (/users/{uid}/vault/sync) Isolation & Zero-Plaintext', () => {
+      const syncSchemaProps = blueprint.entities.EncryptedSyncVault?.properties || {};
+      expect(syncSchemaProps.steamAuthCode).toBeUndefined();
+      expect(syncSchemaProps.authCode).toBeUndefined();
+      expect(syncSchemaProps.lastShareCode).toBeUndefined();
+      expect(syncSchemaProps.shareCode).toBeUndefined();
+      expect(syncSchemaProps.steamApiKey).toBeUndefined();
+      expect(syncSchemaProps.faceitApiKey).toBeUndefined();
+      expect(syncSchemaProps.ct).toBeDefined();
+      expect(syncSchemaProps.iv).toBeDefined();
+      expect(syncSchemaProps.tag).toBeDefined();
+
+      const validatorIdx = rulesText.indexOf('function isValidEncryptedSyncVault(');
+      const validatorBlock = rulesText.slice(validatorIdx, rulesText.indexOf('match /admins/{uid}'));
+      expect(validatorBlock).toContain('data.v == 1');
+      expect(validatorBlock).toContain("data.iv.matches('^[A-Za-z0-9+/=]+$')");
+      expect(validatorBlock).toContain("data.tag.matches('^[A-Za-z0-9+/=]+$')");
+      expect(validatorBlock).toContain("data.ct.matches('^[A-Za-z0-9+/=]+$')");
+      expect(validatorBlock).toContain('data.keys().hasOnly([');
+      expect(validatorBlock).not.toContain('steamAuthCode');
+      expect(validatorBlock).not.toContain('lastShareCode');
+
+      const syncBlock = rulesText.slice(rulesText.indexOf('match /vault/sync'));
+      expect(syncBlock).toContain('allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());');
+      expect(syncBlock).toContain('allow list: if false;');
+      expect(syncBlock).toContain('isVerifiedOwner(uid)');
+      expect(syncBlock).toContain('isValidEncryptedSyncVault(incoming(), uid)');
+      expect(syncBlock).toContain('incoming().ownerUid == existing().ownerUid');
+      expect(syncBlock).toContain('incoming().updatedAt == request.time');
+      expect(syncBlock).toContain('exists(/databases/$(database)/documents/users/$(uid))');
+      expect(syncBlock).toContain('affectedKeys().hasOnly([');
     });
 
     test('Dirty Dozen Adversarial Payload Matrix (12 Invariants)', () => {
@@ -172,6 +218,9 @@ try {
       expect(combinedClientJs).not.toContain("localStorage.setItem('personal_byok'");
       expect(combinedClientJs).not.toContain("localStorage.setItem('gemini_api_key'");
       expect(combinedClientJs).not.toContain("localStorage.setItem('drive_access_token'");
+      expect(combinedClientJs).not.toContain("localStorage.setItem('steam_auth_code'");
+      expect(combinedClientJs).not.toContain("localStorage.setItem('steamAuthCode'");
+      expect(combinedClientJs).not.toContain("sessionStorage.setItem('steamAuthCode'");
       expect(combinedClientJs).toContain('Strictly RAM-only Google OAuth token cache');
     });
   });

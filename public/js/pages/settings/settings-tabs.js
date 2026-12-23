@@ -1,7 +1,7 @@
-/* MatchMind CS2 Settings — 4-Tab HTML Renderers & Draft Helpers
+/* MatchMind CS2 Settings — 5-Tab HTML Renderers & Draft Helpers
  * Pure rendering/draft layer extracted from /public/js/pages/settings.js.
- * Tabs: Profile & Rank | Google Drive | Quota & BYOK | Club Link
- * Zero secrets, BYOK keys, or OAuth tokens are ever stored in localStorage or sessionStorage.
+ * Tabs: Profile & Rank | Google Drive | Auto-Sync (Steam & FACEIT) | Quota & BYOK | Club Link
+ * Zero secrets, BYOK keys, sync auth codes, or OAuth tokens are ever stored in localStorage or sessionStorage.
  */
 import {
   esc,
@@ -19,7 +19,7 @@ import {
 } from '../../components/onboarding-modal.js';
 import { renderQuotaCardHtml } from '../../components/quota-bar.js';
 
-export const SETTINGS_TABS = ['profile', 'drive', 'byok', 'lobby'];
+export const SETTINGS_TABS = ['profile', 'drive', 'sync', 'byok', 'lobby'];
 export const STEAM_ID64_RE = /^7656119[0-9]{10}$/;
 
 export function pickLabel(en, fa) {
@@ -40,6 +40,7 @@ export function fmtDateTime(value) {
 export function normalizeSettingsTab(raw) {
   const val = String(raw || '').trim().toLowerCase();
   if (SETTINGS_TABS.includes(val)) return val;
+  if (val === 'autosync' || val === 'steam' || val === 'faceit' || val === 'match-sync' || val === 'sharecode') return 'sync';
   if (val === 'quota' || val === 'ai' || val === 'api') return 'byok';
   if (val === 'google' || val === 'storage' || val === 'cs2data') return 'drive';
   if (val === 'invite' || val === 'link') return 'lobby';
@@ -85,10 +86,19 @@ function getInitials(name, email) {
   return base.slice(0, 2).toUpperCase();
 }
 
-export function renderNavHtml(activeTab, { byok, needPwChange }) {
+export function renderNavHtml(activeTab, { byok, needPwChange, syncState }) {
+  const syncMeta = syncState?.meta || {};
+  const syncConnected = Boolean(syncMeta.hasAuthCode || syncMeta.hasShareCode || syncMeta.faceitLinked);
+  const syncWarn = syncMeta.lastSyncStatus === 'auth_error' || syncMeta.lastSyncStatus === 'error';
   const items = [
     { id: 'profile', icon: '👤', label: pickLabel('Profile & Rank', 'پروفایل و رنک'), dot: needPwChange ? 'warn' : '' },
     { id: 'drive', icon: '🗂️', label: pickLabel('Google Drive', 'گوگل درایو'), dot: '' },
+    {
+      id: 'sync',
+      icon: '🔄',
+      label: pickLabel('Auto-Sync', 'همگام‌سازی خودکار'),
+      dot: syncWarn ? 'warn' : syncConnected ? 'ok' : '',
+    },
     {
       id: 'byok',
       icon: '🔑',
@@ -629,6 +639,409 @@ export function renderDriveTabHtml(ctx) {
     ${migrationCardHtml}`;
 }
 
+function maskShareCodeDisplay(rawCode) {
+  const code = String(rawCode || '').trim();
+  if (!code) return '';
+  const tail = code.slice(-5);
+  return `CSGO-••••-${tail}`;
+}
+
+function describeSyncStatus(status) {
+  const s = String(status || 'idle').trim();
+  if (s === 'synced') return { tone: 'ok', label: pickLabel('Synced', 'همگام‌سازی شد') };
+  if (s === 'up_to_date') return { tone: 'ok', label: pickLabel('Up to date', 'به‌روز است') };
+  if (s === 'demo_expired') return { tone: 'warn', label: pickLabel('Demo expired on Valve servers', 'دمو روی سرورهای Valve منقضی شده') };
+  if (s === 'auth_error') return { tone: 'danger', label: pickLabel('Authentication code rejected', 'کد احراز هویت رد شد') };
+  if (s === 'error') return { tone: 'danger', label: pickLabel('Last sync failed', 'آخرین همگام‌سازی ناموفق بود') };
+  return { tone: 'muted', label: pickLabel('Idle (not synced yet)', 'آماده (هنوز همگام نشده)') };
+}
+
+export function renderSyncTabHtml(ctx) {
+  const { syncState, profileDraft, showAuthCode, busy, syncMsg, syncTone } = ctx;
+  const meta = syncState?.meta && typeof syncState.meta === 'object' ? syncState.meta : {};
+  const caps = syncState?.capabilities && typeof syncState.capabilities === 'object' ? syncState.capabilities : {};
+  const faceitProfile = syncState?.faceitProfile && typeof syncState.faceitProfile === 'object' ? syncState.faceitProfile : null;
+  const loading = Boolean(syncState?.loading && !syncState?.loaded);
+
+  const hasAuthCode = Boolean(meta.hasAuthCode);
+  const hasShareCode = Boolean(meta.hasShareCode);
+  const steamConnected = hasAuthCode || hasShareCode;
+  const faceitLinked = Boolean(meta.faceitLinked);
+  const anyConnected = steamConnected || faceitLinked;
+
+  const steamIdVal = String(meta.steamId64 || profileDraft?.steamId64 || '').trim();
+  const maskedAuth = hasAuthCode ? String(meta.maskedAuthCode || '••••-••••') : '';
+  const maskedShare = hasShareCode
+    ? maskShareCodeDisplay(meta.lastShareCode) || pickLabel('Saved (encrypted)', 'ثبت‌شده (رمزنگاری‌شده)')
+    : pickLabel('Not set', 'ثبت نشده');
+
+  const statusInfo = describeSyncStatus(meta.lastSyncStatus);
+  const lastSyncTime = meta.lastSyncAt ? fmtDateTime(meta.lastSyncAt) : pickLabel('Never', 'هنوز انجام نشده');
+
+  const steamStatusCls =
+    meta.lastSyncStatus === 'auth_error' || meta.lastSyncStatus === 'error'
+      ? ' settings-byok-status--warn'
+      : steamConnected
+        ? ' settings-byok-status--active'
+        : '';
+
+  const steamBadgeHtml =
+    meta.lastSyncStatus === 'auth_error'
+      ? `<span class="status-label status-label--danger">${esc(pickLabel('Action Needed', 'نیاز به بررسی'))}</span>`
+      : steamConnected
+        ? `<span class="status-label status-label--ok">${esc(pickLabel('Encrypted & Active', 'رمزنگاری‌شده و فعال'))}</span>`
+        : `<span class="status-label">${esc(pickLabel('Not Configured', 'تنظیم نشده'))}</span>`;
+
+  const faceitBadgeHtml = faceitLinked
+    ? `<span class="status-label status-label--ok">${esc(pickLabel('Connected', 'متصل'))}</span>`
+    : `<span class="status-label">${esc(pickLabel('Not Connected', 'متصل نیست'))}</span>`;
+
+  const feedbackHtml = syncMsg
+    ? `<div class="settings-alert${syncTone === 'ok' ? ' settings-alert--ok' : syncTone === 'danger' ? ' settings-alert--danger' : ''}" role="status"><span>${esc(syncMsg)}</span></div>`
+    : '';
+
+  const steamCapNoticeHtml =
+    syncState?.loaded && caps.steamApiConfigured === false
+      ? `<div class="settings-alert" role="status"><span>${esc(
+          pickLabel(
+            'Automatic Steam polling is not enabled on this server yet. You can still save and encrypt your codes now.',
+            'دریافت خودکار تاریخچهٔ استیم هنوز روی این سرور فعال نشده است. با این حال می‌توانید کدهای خود را هم‌اکنون رمزنگاری و ذخیره کنید.'
+          )
+        )}</span></div>`
+      : '';
+
+  const faceitCapNoticeHtml =
+    syncState?.loaded && caps.faceitApiConfigured === false
+      ? `<div class="settings-alert" role="status"><span>${esc(
+          pickLabel(
+            'FACEIT automatic lookup is not enabled on this server yet. Once enabled, you can link your account directly here.',
+            'اتصال خودکار FACEIT هنوز روی این سرور فعال نشده است. پس از فعال‌سازی سرور می‌توانید حساب خود را از همین بخش متصل کنید.'
+          )
+        )}</span></div>`
+      : '';
+
+  const steamErrBannerHtml =
+    meta.lastSyncStatus === 'auth_error' || meta.lastSyncStatus === 'error' || meta.lastSyncStatus === 'demo_expired'
+      ? `<div class="settings-alert ${meta.lastSyncStatus === 'demo_expired' ? '' : 'settings-alert--danger'}" role="alert"><span>${esc(
+          meta.lastSyncStatus === 'auth_error'
+            ? pickLabel(
+                'Steam rejected your Authentication Code. Generate or copy a fresh code from Steam and save it again below.',
+                'استیم کد احراز هویت قبلی را نپذیرفت. لطفاً کد جدید را از صفحهٔ تاریخچهٔ بازی استیم کپی و در کادر زیر دوباره ذخیره کنید.'
+              )
+            : meta.lastSyncStatus === 'demo_expired'
+              ? pickLabel(
+                  'The latest Valve demo link has already expired. Paste a newer Match Sharing Code to resume syncing recent matches.',
+                  'لینک دانلود آخرین دمو روی سرورهای Valve منقضی شده است. برای دریافت بازی‌های جدیدتر، کد اشتراک‌گذاری مچ جدیدتری وارد کنید.'
+                )
+              : pickLabel(
+                  `The last sync reported an error${meta.lastErrorCode ? ` (${meta.lastErrorCode})` : ''}. Check your codes or try again later.`,
+                  `آخرین همگام‌سازی با خطا مواجه شد${meta.lastErrorCode ? ` (${meta.lastErrorCode})` : ''}. کدها را بررسی کنید یا بعداً دوباره تلاش نمایید.`
+                )
+        )}</span></div>`
+      : '';
+
+  const statusToneCls =
+    statusInfo.tone === 'ok'
+      ? 'text-success'
+      : statusInfo.tone === 'danger'
+        ? 'text-danger'
+        : statusInfo.tone === 'warn'
+          ? 'text-warn'
+          : 'text-muted';
+
+  const faceitStatsHtml = faceitLinked
+    ? `<div class="settings-stat-grid">
+         <div class="settings-stat">
+           <div class="settings-stat__label">${esc(pickLabel('FACEIT Nickname', 'نام کاربری FACEIT'))}</div>
+           <div class="settings-stat__value dir-ltr">${esc(meta.faceitNickname || faceitProfile?.nickname || '—')}</div>
+         </div>
+         <div class="settings-stat">
+           <div class="settings-stat__label">${esc(pickLabel('Player ID', 'شناسهٔ بازیکن'))}</div>
+           <div class="settings-stat__value dir-ltr settings-sync-mono-sm">${esc(meta.faceitPlayerId ? `${meta.faceitPlayerId.slice(0, 12)}…` : '—')}</div>
+         </div>
+         <div class="settings-stat">
+           <div class="settings-stat__label">${esc(pickLabel('ELO / Level', 'ELO / سطح'))}</div>
+           <div class="settings-stat__value dir-ltr num">${esc(
+             faceitProfile && (faceitProfile.elo || faceitProfile.skillLevel)
+               ? `${faceitProfile.elo ? fmtDigits(faceitProfile.elo) : '—'} · L${faceitProfile.skillLevel ? fmtDigits(faceitProfile.skillLevel) : '—'}`
+               : pickLabel('Linked', 'متصل')
+           )}</div>
+         </div>
+       </div>`
+    : '';
+
+  return `
+    <section class="settings-card">
+      <div class="settings-card__head">
+        <div>
+          <h2 class="settings-card__title">${esc(pickLabel('Auto-Sync: Steam & FACEIT', 'همگام‌سازی خودکار: Steam و FACEIT'))}</h2>
+          <p class="settings-card__desc">${esc(
+            pickLabel(
+              'Link your official CS2 Match History codes or FACEIT account so recent demos are fetched automatically and archived inside your personal Google Drive (CS2 Data).',
+              'کدهای رسمی تاریخچهٔ بازی استیم یا حساب FACEIT خود را متصل کنید تا دموهای اخیر به‌صورت خودکار دریافت، تحلیل و در پوشهٔ شخصی CS2 Data در گوگل درایو شما آرشیو شوند.'
+            )
+          )}</p>
+        </div>
+        <span class="status-label ${anyConnected ? 'status-label--ok' : ''}">${esc(
+          loading
+            ? pickLabel('Loading...', 'در حال بارگذاری...')
+            : anyConnected
+              ? pickLabel('AES-256-GCM Encrypted', 'رمزنگاری AES-256-GCM')
+              : pickLabel('Optional', 'اختیاری')
+        )}</span>
+      </div>
+      <div class="settings-sync-security-note">
+        <span>🔒</span>
+        <span>${esc(
+          pickLabel(
+            'Your Steam Authentication Code is encrypted on the server bound to your account (AES-256-GCM), never returned in plain text, and never saved in browser storage (localStorage / sessionStorage).',
+            'کد احراز هویت استیم شما فقط سمت سرور و مقید به حساب کاربری خودتان رمزنگاری (AES-256-GCM) می‌شود، هرگز به‌صورت خام به مرورگر برگردانده نمی‌شود و هیچ‌گاه در حافظهٔ مرورگر ذخیره نمی‌گردد.'
+          )
+        )}</span>
+      </div>
+      ${feedbackHtml}
+    </section>
+
+    <section class="settings-card" id="settings-sync-steam-card">
+      <div class="settings-card__head">
+        <div>
+          <h2 class="settings-card__title">${esc(pickLabel('Steam Match History (Valve Official)', 'تاریخچهٔ مسابقات استیم (رسمی Valve)'))}</h2>
+          <p class="settings-card__desc">${esc(
+            pickLabel(
+              'Uses Valve’s official Match Sharing Code progression endpoint. Only your latest share code and masked auth code status are displayed.',
+              'از سرویس رسمی Match Sharing Code شرکت Valve استفاده می‌کند. کد خام احراز هویت پس از ذخیره هرگز نمایش داده نمی‌شود.'
+            )
+          )}</p>
+        </div>
+        ${steamBadgeHtml}
+      </div>
+
+      ${steamCapNoticeHtml}
+      ${steamErrBannerHtml}
+
+      <div class="settings-byok-status${steamStatusCls}">
+        <div>
+          <strong class="dir-ltr">${esc(
+            hasAuthCode
+              ? pickLabel(`Auth Code: ${maskedAuth}`, `کد احراز هویت: ${maskedAuth}`)
+              : pickLabel('Auth Code: Not set', 'کد احراز هویت: ثبت نشده')
+          )}</strong>
+          <p class="text-xs text-muted" style="margin:4px 0 0;">
+            ${esc(pickLabel('Status:', 'وضعیت:'))}
+            <span class="${statusToneCls}">${esc(statusInfo.label)}</span>
+            · ${esc(pickLabel('Last check:', 'آخرین بررسی:'))} ${esc(lastSyncTime)}
+          </p>
+        </div>
+        ${
+          steamConnected
+            ? `<button type="button" class="btn btn--danger btn--sm" data-st-action="sync-disconnect-steam" ${busy.syncSteam || busy.syncClear ? 'disabled' : ''}>
+                 ${esc(busy.syncClear === 'steam' ? pickLabel('Clearing...', 'در حال پاک‌سازی...') : pickLabel('Disconnect Steam', 'قطع اتصال استیم'))}
+               </button>`
+            : ''
+        }
+      </div>
+
+      <div class="settings-stat-grid">
+        <div class="settings-stat">
+          <div class="settings-stat__label">${esc(pickLabel('SteamID64', 'SteamID64'))}</div>
+          <div class="settings-stat__value dir-ltr num">${esc(steamIdVal || pickLabel('Not set', 'ثبت نشده'))}</div>
+        </div>
+        <div class="settings-stat">
+          <div class="settings-stat__label">${esc(pickLabel('Masked Auth Code', 'کد احراز هویت (ماسک‌شده)'))}</div>
+          <div class="settings-stat__value dir-ltr">${esc(maskedAuth || '—')}</div>
+        </div>
+        <div class="settings-stat">
+          <div class="settings-stat__label">${esc(pickLabel('Latest Share Code', 'آخرین Share Code'))}</div>
+          <div class="settings-stat__value dir-ltr settings-sync-mono-sm">${esc(maskedShare)}</div>
+        </div>
+      </div>
+
+      <form class="stack stack--sm" id="st-sync-steam-form" autocomplete="off">
+        <div class="field">
+          <label class="field__label" for="st-sync-auth-code">${esc(pickLabel('Steam Authentication Code', 'کد احراز هویت استیم (Authentication Code)'))}</label>
+          <div class="settings-input-row">
+            <input
+              class="input dir-ltr"
+              id="st-sync-auth-code"
+              type="${showAuthCode ? 'text' : 'password'}"
+              placeholder="${esc(hasAuthCode ? pickLabel('Enter new code to replace saved code', 'برای جایگزینی کد ذخیره‌شده، کد جدید را وارد کنید') : 'XXXX-XXXXX-XXXX')}"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              maxlength="40"
+            >
+            <button type="button" class="btn btn--ghost btn--sm" data-st-action="sync-toggle-auth-vis">
+              ${esc(showAuthCode ? pickLabel('Hide', 'مخفی') : pickLabel('Show', 'نمایش'))}
+            </button>
+          </div>
+          <p class="field__hint">${esc(
+            pickLabel(
+              'Format: hyphenated alphanumeric code like XXXX-XXXXX-XXXX. Cleared from this input immediately after saving.',
+              'قالب استاندارد شبیه XXXX-XXXXX-XXXX. بلافاصله پس از ذخیره، این کادر به‌صورت خودکار خالی می‌شود.'
+            )
+          )}</p>
+        </div>
+
+        <div class="settings-grid-2">
+          <div class="field">
+            <label class="field__label" for="st-sync-share-code">${esc(pickLabel('Latest CS2 Match Sharing Code', 'آخرین کد اشتراک‌گذاری مچ (Share Code)'))}</label>
+            <input
+              class="input dir-ltr"
+              id="st-sync-share-code"
+              type="text"
+              placeholder="CSGO-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="64"
+            >
+            <p class="field__hint">${esc(
+              pickLabel(
+                'Used as the starting anchor so only newer matches are fetched.',
+                'به‌عنوان نقطهٔ شروع استفاده می‌شود تا فقط بازی‌های جدیدتر بررسی شوند.'
+              )
+            )}</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="st-sync-steam-id">${esc(pickLabel('SteamID64', 'SteamID64'))}</label>
+            <input
+              class="input dir-ltr num"
+              id="st-sync-steam-id"
+              type="text"
+              value="${esc(steamIdVal)}"
+              placeholder="76561198012345678"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="17"
+            >
+            <p class="field__hint">${esc(
+              pickLabel(
+                'Automatically pre-filled from your profile tab when available.',
+                'در صورت ثبت در تب پروفایل، به‌صورت خودکار اینجا پر می‌شود.'
+              )
+            )}</p>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <button type="submit" class="btn btn--primary btn--sm" ${busy.syncSteam || busy.syncClear ? 'disabled' : ''}>
+            ${esc(
+              busy.syncSteam
+                ? pickLabel('Encrypting & Saving...', 'در حال رمزنگاری و ذخیره...')
+                : steamConnected
+                  ? pickLabel('Update Steam Sync Codes', 'بروزرسانی کدهای همگام‌سازی استیم')
+                  : pickLabel('Save & Encrypt Steam Codes', 'ذخیره و رمزنگاری کدهای استیم')
+            )}
+          </button>
+        </div>
+      </form>
+
+      <div class="settings-guide">
+        <h3 class="settings-guide__title">${esc(pickLabel('3-step guide to copy your CS2 Steam codes', 'راهنمای گام‌به‌گام دریافت کدهای استیم CS2'))}</h3>
+        <ol class="settings-guide__list">
+          <li>
+            ${esc(pickLabel('Open ', 'وارد صفحهٔ '))}
+            <a href="https://help.steampowered.com/en/wizard/HelpWithGameIssue/?appid=730&amp;issueid=128" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Steam CS2 Game Data & Auth Code', 'دریافت Authentication Code استیم'))}</a>
+            ${esc(pickLabel(' and sign in with your Steam account.', ' شوید و با حساب استیم خود لاگین کنید.'))}
+          </li>
+          <li>
+            ${esc(pickLabel('Click ', 'گزینهٔ '))}<code>Create Authentication Code</code>${esc(pickLabel(' (or copy the existing code) — format looks like ', ' را بزنید (یا کد موجود را کپی کنید) — قالب آن شبیه '))}<code>XXXX-XXXXX-XXXX</code>${esc(pickLabel('.', ' است.'))}
+          </li>
+          <li>
+            ${esc(pickLabel('In CS2, go to ', 'در بازی CS2 به مسیر '))}<code>Watch → Your Matches</code>${esc(pickLabel(', select your most recent Premier/Competitive match, click ', ' بروید، آخرین بازی خود را انتخاب کرده، دکمهٔ '))}<code>Copy Share Code</code>${esc(pickLabel(' and paste both codes above.', ' را بزنید و هر دو کد را در کادرهای بالا وارد نمایید.'))}
+          </li>
+        </ol>
+        <p class="text-xs text-muted" style="margin:10px 0 0;">
+          ${esc(pickLabel('Tip: you can also view your recent Premier history on Steam via ', 'نکته: برای مشاهدهٔ سابقهٔ بازی‌های Premier روی وب می‌توانید از '))}
+          <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorypremier" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Steam Personal Game Data', 'صفحهٔ Personal Game Data استیم'))}</a>
+          ${esc(pickLabel('.', ' استفاده کنید.'))}
+        </p>
+      </div>
+    </section>
+
+    <section class="settings-card" id="settings-sync-faceit-card">
+      <div class="settings-card__head">
+        <div>
+          <h2 class="settings-card__title">${esc(pickLabel('FACEIT Account (Open API v4)', 'حساب FACEIT (API رسمی v4)'))}</h2>
+          <p class="settings-card__desc">${esc(
+            pickLabel(
+              'Connect your FACEIT account using your verified SteamID64 or your FACEIT nickname to sync recent CS2 match demos automatically.',
+              'برای همگام‌سازی خودکار دموهای CS2 در FACEIT، حساب خود را از طریق SteamID64 یا نام کاربری FACEIT متصل کنید.'
+            )
+          )}</p>
+        </div>
+        ${faceitBadgeHtml}
+      </div>
+
+      ${faceitCapNoticeHtml}
+      ${faceitStatsHtml}
+
+      <form class="stack stack--sm" id="st-sync-faceit-form" autocomplete="off">
+        <div class="field">
+          <label class="field__label" for="st-sync-faceit-nick">${esc(pickLabel('FACEIT Nickname (Optional if SteamID64 is set)', 'نام کاربری FACEIT (در صورت ثبت SteamID64 اختیاری است)'))}</label>
+          <div class="settings-input-row">
+            <input
+              class="input dir-ltr"
+              id="st-sync-faceit-nick"
+              type="text"
+              placeholder="${esc(meta.faceitNickname || 's1mple / YourFaceitNick')}"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="48"
+            >
+            <button type="submit" class="btn btn--outline btn--sm" ${busy.syncFaceit || busy.syncClear ? 'disabled' : ''}>
+              ${esc(
+                busy.syncFaceit
+                  ? pickLabel('Connecting...', 'در حال اتصال...')
+                  : faceitLinked
+                    ? pickLabel('Update FACEIT Link', 'بروزرسانی اتصال FACEIT')
+                    : pickLabel('Connect FACEIT', 'اتصال FACEIT')
+              )}
+            </button>
+          </div>
+        </div>
+        <div class="settings-row">
+          ${
+            STEAM_ID64_RE.test(steamIdVal)
+              ? `<button type="button" class="btn btn--primary btn--sm" data-st-action="sync-faceit-steam" ${busy.syncFaceit || busy.syncClear ? 'disabled' : ''}>
+                   ${esc(busy.syncFaceit ? pickLabel('Connecting...', 'در حال اتصال...') : pickLabel('Link via Saved SteamID64', 'اتصال سریع با SteamID64 ذخیره‌شده'))}
+                 </button>`
+              : ''
+          }
+          ${
+            faceitLinked
+              ? `<button type="button" class="btn btn--danger btn--sm" data-st-action="sync-disconnect-faceit" ${busy.syncFaceit || busy.syncClear ? 'disabled' : ''}>
+                   ${esc(busy.syncClear === 'faceit' ? pickLabel('Disconnecting...', 'در حال قطع اتصال...') : pickLabel('Disconnect FACEIT', 'قطع اتصال FACEIT'))}
+                 </button>`
+              : ''
+          }
+        </div>
+      </form>
+    </section>
+
+    ${
+      anyConnected
+        ? `<section class="settings-card settings-card--danger" id="settings-sync-clear-card">
+             <div class="settings-card__head">
+               <div>
+                 <h2 class="settings-card__title">${esc(pickLabel('Clear All Auto-Sync Data', 'پاک‌سازی کامل اطلاعات همگام‌سازی'))}</h2>
+                 <p class="settings-card__desc">${esc(
+                   pickLabel(
+                     'Immediately removes all encrypted Steam codes and FACEIT link data from both the server and your account vault. Your archived matches in Google Drive stay untouched.',
+                     'تمامی کدهای رمزنگاری‌شدهٔ استیم و اتصال FACEIT را فوراً از سرور و خزانهٔ حساب شما پاک می‌کند. فایل‌های بازی ذخیره‌شده در گوگل درایو دست‌نخورده می‌مانند.'
+                   )
+                 )}</p>
+               </div>
+             </div>
+             <div class="settings-row">
+               <button type="button" class="btn btn--danger btn--sm" data-st-action="sync-disconnect-all" ${busy.syncSteam || busy.syncFaceit || busy.syncClear ? 'disabled' : ''}>
+                 ${esc(busy.syncClear === 'all' ? pickLabel('Clearing all...', 'در حال پاک‌سازی...') : pickLabel('Remove All Sync Credentials', 'حذف کامل اطلاعات همگام‌سازی'))}
+               </button>
+             </div>
+           </section>`
+        : ''
+    }`;
+}
+
 export function renderByokTabHtml(ctx) {
   const { quota, byok, showKey, busy, byokMsg, byokTone } = ctx;
   const active = Boolean(byok?.enabled);
@@ -817,11 +1230,13 @@ export function renderSettingsPageHtml(ctx = {}) {
   const panelHtml =
     safeTab === 'drive'
       ? renderDriveTabHtml(ctx)
-      : safeTab === 'byok'
-        ? renderByokTabHtml(ctx)
-        : safeTab === 'lobby'
-          ? renderLobbyTabHtml(ctx)
-          : renderProfileTabHtml(ctx);
+      : safeTab === 'sync'
+        ? renderSyncTabHtml(ctx)
+        : safeTab === 'byok'
+          ? renderByokTabHtml(ctx)
+          : safeTab === 'lobby'
+            ? renderLobbyTabHtml(ctx)
+            : renderProfileTabHtml(ctx);
 
   return `
     <div class="container settings-page">

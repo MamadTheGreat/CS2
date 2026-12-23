@@ -1,10 +1,11 @@
-/* MatchMind CS2 Unified 4-Tab Settings Page Controller (v2.0)
+/* MatchMind CS2 Unified 5-Tab Settings Page Controller (v2.0)
  * Thin event/state controller + barrel re-exporting ./settings/settings-tabs.js.
  * Tabs: Profile (SteamID64 / Rank / Role / Maps / Language / Password),
  *       Google Drive (CS2 Data RAM-only token, Sync, Legacy Migration, Member-only Summary Toggle),
+ *       Auto-Sync (Encrypted Steam Match History Auth Code + Share Code & FACEIT Open API v4),
  *       Quota & BYOK (3-bucket UTC Quota Card + Encrypted Gemini Key AIza••••1234 + Test/Delete/3-Step Guide),
  *       Lobby Link (Optional subtle CS2L- invite code linking / unlinking).
- * Zero secrets, BYOK keys, or OAuth tokens are ever stored in localStorage or sessionStorage.
+ * Zero secrets, BYOK keys, sync auth codes, or OAuth tokens are ever stored in localStorage or sessionStorage.
  */
 import { get, post, rpc } from '../core/api.js';
 import {
@@ -82,9 +83,12 @@ export async function mount(container, { router } = {}) {
 
   let activeTab = normalizeSettingsTab(mustChangePassword() ? 'profile' : queryTab);
   let showKey = false;
+  let showAuthCode = false;
   let editingSteam = false;
   let byokMsg = '';
   let byokTone = '';
+  let syncMsg = '';
+  let syncTone = '';
   let lobbyMsg = '';
   let lobbyTone = '';
   let autoSaveText = '';
@@ -92,6 +96,33 @@ export async function mount(container, { router } = {}) {
   let autoSaveTimer = null;
   let autoSaveSeq = 0;
   let destroyed = false;
+
+  const syncState = {
+    loading: false,
+    loaded: false,
+    meta: {
+      enabled: false,
+      hasAuthCode: false,
+      maskedAuthCode: '',
+      hasShareCode: false,
+      lastShareCode: '',
+      steamId64: '',
+      faceitLinked: false,
+      faceitPlayerId: '',
+      faceitNickname: '',
+      lastSyncStatus: 'idle',
+      lastSyncAt: '',
+      lastErrorCode: '',
+      updatedAt: '',
+    },
+    faceitProfile: null,
+    jobs: [],
+    queue: null,
+    capabilities: {
+      steamApiConfigured: true,
+      faceitApiConfigured: true,
+    },
+  };
 
   const busy = {
     profile: false,
@@ -102,6 +133,9 @@ export async function mount(container, { router } = {}) {
     summary: false,
     migrate: false,
     byok: '',
+    syncSteam: false,
+    syncFaceit: false,
+    syncClear: '',
     lobby: false,
     deleteAccount: false,
   };
@@ -141,10 +175,14 @@ export async function mount(container, { router } = {}) {
       drive: getDriveState(),
       quota: state.quota,
       byok: state.byok,
+      syncState,
       showKey,
+      showAuthCode,
       busy,
       byokMsg,
       byokTone,
+      syncMsg,
+      syncTone,
       lobbyMsg,
       lobbyTone,
       autoSaveText,
@@ -158,6 +196,10 @@ export async function mount(container, { router } = {}) {
       'st-steam-input',
       'st-display-name',
       'st-byok-input',
+      'st-sync-auth-code',
+      'st-sync-share-code',
+      'st-sync-steam-id',
+      'st-sync-faceit-nick',
       'st-invite-code',
       'st-pw-current',
       'st-pw-new',
@@ -210,6 +252,54 @@ export async function mount(container, { router } = {}) {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
   };
 
+  const persistSyncVaultRecord = async (syncVault, syncMeta, { force = false, deleteIfEmpty = false } = {}) => {
+    if (!isVerifiedFirebaseSession()) return;
+    if (syncVault?.ct && typeof window.CS2Firebase?.saveSyncVault === 'function') {
+      const existingCt = window.CS2Firebase?.getState?.()?.syncVault?.ct || '';
+      if (force || existingCt !== syncVault.ct) {
+        await window.CS2Firebase.saveSyncVault(syncVault).catch(() => {});
+      }
+      return;
+    }
+    if (deleteIfEmpty && !syncMeta?.enabled && typeof window.CS2Firebase?.deleteSyncVault === 'function') {
+      await window.CS2Firebase.deleteSyncVault().catch(() => {});
+    }
+  };
+
+  const hydrateSyncStatus = async () => {
+    if (!isAuthenticated()) return;
+    syncState.loading = true;
+    try {
+      const syncRes = await rpc('syncStatus');
+      if (syncRes?.ok) {
+        if (syncRes.sync && typeof syncRes.sync === 'object') {
+          syncState.meta = { ...syncState.meta, ...syncRes.sync };
+        }
+        if (Array.isArray(syncRes.jobs)) syncState.jobs = syncRes.jobs;
+        if (syncRes.queue && typeof syncRes.queue === 'object') syncState.queue = syncRes.queue;
+        if (syncRes.capabilities && typeof syncRes.capabilities === 'object') {
+          syncState.capabilities = { ...syncState.capabilities, ...syncRes.capabilities };
+        }
+        if (syncRes.syncVault?.ct) {
+          void persistSyncVaultRecord(syncRes.syncVault, syncState.meta, { force: false });
+        } else if (!syncRes.sync?.enabled) {
+          const fbSyncVault = window.CS2Firebase?.getState?.()?.syncVault || null;
+          if (fbSyncVault?.ct) {
+            const restored = await rpc('syncRestoreVault', { syncVault: fbSyncVault }).catch(() => null);
+            if (restored?.ok && restored.sync) {
+              syncState.meta = { ...syncState.meta, ...restored.sync };
+              if (restored.syncVault?.ct) {
+                void persistSyncVaultRecord(restored.syncVault, syncState.meta, { force: false });
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+    syncState.loading = false;
+    syncState.loaded = true;
+  };
+
   let hydratedAuth = false;
   const hydrateAsyncData = async () => {
     if (!isAuthenticated()) return;
@@ -242,6 +332,7 @@ export async function mount(container, { router } = {}) {
         await ensureByokRestoredFromVault();
       }
     } catch {}
+    await hydrateSyncStatus();
     if (isLobbyMemberSession()) {
       try {
         await loadServerSummaryStatus();
@@ -573,6 +664,185 @@ export async function mount(container, { router } = {}) {
     }
   };
 
+  const handleSyncSteamSave = async () => {
+    const authEl = container.querySelector('#st-sync-auth-code');
+    const shareEl = container.querySelector('#st-sync-share-code');
+    const steamEl = container.querySelector('#st-sync-steam-id');
+    const steamAuthCode = String(authEl?.value || '').trim();
+    const lastShareCode = String(shareEl?.value || '').trim();
+    const steamId64 = String(steamEl?.value || profileDraft.steamId64 || syncState.meta?.steamId64 || '').trim();
+
+    if (!steamAuthCode && !lastShareCode) {
+      syncMsg = pickLabel(
+        'Enter your Steam Authentication Code or latest CS2 Match Sharing Code.',
+        'کد احراز هویت استیم یا آخرین کد اشتراک‌گذاری مچ CS2 را وارد کنید.'
+      );
+      syncTone = 'danger';
+      render();
+      return;
+    }
+    if (steamId64 && !STEAM_ID64_RE.test(steamId64)) {
+      syncMsg = pickLabel(
+        'Please enter a valid 17-digit SteamID64 starting with 7656119.',
+        'لطفاً یک SteamID64 معتبر ۱۷رقمی با پیشوند 7656119 وارد کنید.'
+      );
+      syncTone = 'danger';
+      render();
+      return;
+    }
+
+    busy.syncSteam = true;
+    syncMsg = '';
+    syncTone = '';
+    let savedOk = false;
+    render();
+    try {
+      const payload = { steamId64 };
+      if (steamAuthCode) payload.steamAuthCode = steamAuthCode;
+      if (lastShareCode) payload.lastShareCode = lastShareCode;
+      const res = await rpc('syncSteamConfig', payload);
+      if (res?.sync) syncState.meta = { ...syncState.meta, ...res.sync };
+      await persistSyncVaultRecord(res?.syncVault, syncState.meta, { force: true });
+      savedOk = true;
+      syncMsg = pickLabel(
+        'Steam Auto-Sync codes encrypted and saved.',
+        'کدهای همگام‌سازی خودکار استیم رمزنگاری و ذخیره شدند.'
+      );
+      syncTone = 'ok';
+      toast(syncMsg, 'ok');
+    } catch (err) {
+      syncMsg = err?.message || pickLabel('Could not save Steam sync codes.', 'ذخیرهٔ کدهای همگام‌سازی استیم ناموفق بود.');
+      syncTone = 'danger';
+      toast(syncMsg, 'danger');
+    } finally {
+      busy.syncSteam = false;
+      render();
+      const clearedAuth = container.querySelector('#st-sync-auth-code');
+      if (clearedAuth) clearedAuth.value = '';
+      if (savedOk) {
+        const clearedShare = container.querySelector('#st-sync-share-code');
+        if (clearedShare) clearedShare.value = '';
+      }
+    }
+  };
+
+  const handleSyncFaceitConnect = async ({ useSteamOnly = false } = {}) => {
+    const nickEl = container.querySelector('#st-sync-faceit-nick');
+    const nickname = useSteamOnly ? '' : String(nickEl?.value || '').trim();
+    const steamId64 = String(syncState.meta?.steamId64 || profileDraft.steamId64 || '').trim();
+
+    if (!nickname && !STEAM_ID64_RE.test(steamId64)) {
+      syncMsg = pickLabel(
+        'Enter your FACEIT nickname or save a valid SteamID64 first.',
+        'نام کاربری FACEIT خود را وارد کنید یا ابتدا SteamID64 معتبری ثبت نمایید.'
+      );
+      syncTone = 'danger';
+      render();
+      return;
+    }
+
+    busy.syncFaceit = true;
+    syncMsg = '';
+    syncTone = '';
+    let connectedOk = false;
+    render();
+    try {
+      const payload = {};
+      if (STEAM_ID64_RE.test(steamId64)) payload.steamId64 = steamId64;
+      if (nickname) payload.nickname = nickname;
+      const res = await rpc('syncFaceitConnect', payload);
+      if (res?.sync) syncState.meta = { ...syncState.meta, ...res.sync };
+      if (res?.faceitProfile) syncState.faceitProfile = res.faceitProfile;
+      await persistSyncVaultRecord(res?.syncVault, syncState.meta, { force: true });
+      connectedOk = true;
+      syncMsg = pickLabel(
+        `FACEIT account connected (${res?.sync?.faceitNickname || res?.faceitProfile?.nickname || 'Linked'}).`,
+        `حساب FACEIT با موفقیت متصل شد (${res?.sync?.faceitNickname || res?.faceitProfile?.nickname || 'متصل'}).`
+      );
+      syncTone = 'ok';
+      toast(syncMsg, 'ok');
+    } catch (err) {
+      syncMsg = err?.message || pickLabel('Could not connect FACEIT account.', 'اتصال حساب FACEIT ناموفق بود.');
+      syncTone = 'danger';
+      toast(syncMsg, 'danger');
+    } finally {
+      busy.syncFaceit = false;
+      render();
+      if (connectedOk) {
+        const clearedNick = container.querySelector('#st-sync-faceit-nick');
+        if (clearedNick) clearedNick.value = '';
+      }
+    }
+  };
+
+  const handleSyncDisconnect = async (provider = 'all') => {
+    const safeProvider = ['steam', 'faceit', 'all'].includes(provider) ? provider : 'all';
+    const title =
+      safeProvider === 'steam'
+        ? pickLabel('Disconnect Steam Auto-Sync?', 'قطع اتصال همگام‌سازی استیم؟')
+        : safeProvider === 'faceit'
+          ? pickLabel('Disconnect FACEIT Account?', 'قطع اتصال حساب FACEIT؟')
+          : pickLabel('Remove All Auto-Sync Data?', 'حذف کامل اطلاعات همگام‌سازی؟');
+    const message =
+      safeProvider === 'steam'
+        ? pickLabel(
+            'Your encrypted Steam Authentication Code and Share Code will be removed immediately.',
+            'کد احراز هویت رمزنگاری‌شده و کد اشتراک‌گذاری مچ استیم بلافاصله حذف می‌شوند.'
+          )
+        : safeProvider === 'faceit'
+          ? pickLabel(
+              'Your FACEIT account link will be removed. Matches already saved in Google Drive stay intact.',
+              'اتصال حساب FACEIT قطع می‌شود. مسابقات ذخیره‌شده در گوگل درایو دست‌نخورده باقی می‌مانند.'
+            )
+          : pickLabel(
+              'All encrypted Steam codes and FACEIT link data will be erased from the server and your vault. Matches in Google Drive stay untouched.',
+              'تمامی کدهای رمزنگاری‌شدهٔ استیم و اتصال FACEIT از سرور و خزانهٔ حساب شما حذف می‌شوند. فایل‌های گوگل درایو شما دست‌نخورده می‌مانند.'
+            );
+
+    const confirmed = await showConfirmModal({
+      title,
+      message,
+      confirmText: pickLabel('Remove', 'حذف'),
+      cancelText: pickLabel('Cancel', 'انصراف'),
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    busy.syncClear = safeProvider;
+    syncMsg = '';
+    syncTone = '';
+    render();
+    try {
+      const res = await rpc('syncDisconnect', { provider: safeProvider });
+      if (res?.sync) syncState.meta = { ...syncState.meta, ...res.sync };
+      if (safeProvider === 'faceit' || safeProvider === 'all') {
+        syncState.faceitProfile = null;
+      }
+      await persistSyncVaultRecord(res?.syncVault, syncState.meta, { force: true, deleteIfEmpty: true });
+      syncMsg =
+        safeProvider === 'steam'
+          ? pickLabel('Steam Auto-Sync credentials removed.', 'اطلاعات همگام‌سازی استیم حذف شد.')
+          : safeProvider === 'faceit'
+            ? pickLabel('FACEIT account disconnected.', 'اتصال حساب FACEIT قطع شد.')
+            : pickLabel('All Auto-Sync credentials cleared.', 'تمامی اطلاعات همگام‌سازی پاک‌سازی شد.');
+      syncTone = 'ok';
+      toast(syncMsg, 'ok');
+    } catch (err) {
+      syncMsg = err?.message || pickLabel('Could not clear sync credentials.', 'پاک‌سازی اطلاعات همگام‌سازی ناموفق بود.');
+      syncTone = 'danger';
+      toast(syncMsg, 'danger');
+    } finally {
+      busy.syncClear = '';
+      render();
+      if (safeProvider === 'steam' || safeProvider === 'all') {
+        const clearedAuth = container.querySelector('#st-sync-auth-code');
+        if (clearedAuth) clearedAuth.value = '';
+        const clearedShare = container.querySelector('#st-sync-share-code');
+        if (clearedShare) clearedShare.value = '';
+      }
+    }
+  };
+
   const onClick = async (ev) => {
     const target = ev.target;
     if (!target || !target.closest) return;
@@ -837,6 +1107,20 @@ export async function mount(container, { router } = {}) {
       await handleByokTest();
     } else if (action === 'byok-delete') {
       await handleByokDelete();
+    } else if (action === 'sync-toggle-auth-vis') {
+      showAuthCode = !showAuthCode;
+      const prevVal = container.querySelector('#st-sync-auth-code')?.value || '';
+      render();
+      const nextInp = container.querySelector('#st-sync-auth-code');
+      if (nextInp) nextInp.value = prevVal;
+    } else if (action === 'sync-faceit-steam') {
+      await handleSyncFaceitConnect({ useSteamOnly: true });
+    } else if (action === 'sync-disconnect-steam') {
+      await handleSyncDisconnect('steam');
+    } else if (action === 'sync-disconnect-faceit') {
+      await handleSyncDisconnect('faceit');
+    } else if (action === 'sync-disconnect-all') {
+      await handleSyncDisconnect('all');
     } else if (action === 'lobby-unlink') {
       const ok = await showConfirmModal({
         title: pickLabel('Unlink Google Account?', 'قطع اتصال حساب گوگل؟'),
@@ -896,6 +1180,12 @@ export async function mount(container, { router } = {}) {
     if (form.id === 'st-byok-form') {
       ev.preventDefault();
       await handleByokSave();
+    } else if (form.id === 'st-sync-steam-form') {
+      ev.preventDefault();
+      await handleSyncSteamSave();
+    } else if (form.id === 'st-sync-faceit-form') {
+      ev.preventDefault();
+      await handleSyncFaceitConnect({ useSteamOnly: false });
     } else if (form.id === 'st-password-form') {
       ev.preventDefault();
       const cur = container.querySelector('#st-pw-current')?.value || '';
@@ -1000,7 +1290,12 @@ export async function mount(container, { router } = {}) {
     container.removeEventListener('submit', onSubmit);
     unsubState();
     unsubDrive();
+    syncState.faceitProfile = null;
     const inp = container.querySelector('#st-byok-input');
     if (inp) inp.value = '';
+    const authInp = container.querySelector('#st-sync-auth-code');
+    if (authInp) authInp.value = '';
+    const shareInp = container.querySelector('#st-sync-share-code');
+    if (shareInp) shareInp.value = '';
   };
 }

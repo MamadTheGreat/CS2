@@ -17,5 +17,6 @@ export {
 
 export {
   buildPersonalDemoArchivesList, computePersonalTacticalProfile, matchMatchesScope,
-  computePlayerTacticalProfile, extractScopedMatchDemoExtras, buildChatbotSiteContext,
+  computePlayerTacticalProfile, extractScopedMatchDemoExtras,
+  sanitizePersonalFrequentTeammatesInput, buildChatbotSiteContext,
 } from './ai-context/chat-context.js';

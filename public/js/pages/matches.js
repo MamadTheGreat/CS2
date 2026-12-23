@@ -4,7 +4,7 @@
  * Sub-tabs: Overview | CT/T | 2D Radar | Economy & Clutches | Weapons | Match Recap
  * Strictly isolated from friendly 5v5 lobby names/data. Drive tokens stay strictly in RAM.
  */
-import { post } from '../core/api.js';
+import { post, rpc } from '../core/api.js';
 import {
   getActivePlayer,
   isAuthenticated,
@@ -37,6 +37,16 @@ import {
 } from '../core/ui.js';
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
 import { addPracticeTodos } from '../components/todo-card.js';
+import { mountAutoSyncBar } from '../components/auto-sync-bar.js';
+import {
+  computeLobbyHealthSummary,
+  getCachedLobbyHealthSnapshot,
+  mountLobbyHealthCard,
+  recordMatchBanResult,
+  renderLobbyHealthCardHtml,
+  scanLobbyHealthForMatches,
+  subscribeLobbyHealth,
+} from '../components/lobby-health-card.js';
 import { bindHitboxInteractions } from '../components/hitbox-svg.js';
 import { attachDatePicker, parseIsoYmd, toIsoYmd } from '../components/date-picker.js';
 import { formatMapLabel, getMapThumbnailUrl } from '../core/maps-meta.js';
@@ -47,21 +57,29 @@ import {
   buildMistakeCoachPrompt,
   buildMistakeTodoEntry,
   computePlayerHsPct,
+  computeFrequentTeammatesMatrix,
   computeScoreboardRows,
   extractMatchDetailMetrics,
+  extractMatchScoreboardSteamIds,
   extractMatchMistakesState,
+  extractPlayerSteamId64,
   filterAndSortMatches,
   findDemoFocusPlayer,
   formatTurningPointReason,
+  getCachedFrequentTeammatesForChat,
   hasDemoArchive,
   resolveTurningPointReplayJump,
+  setCachedFrequentTeammates,
+  sortFrequentTeammates,
   sortScoreboardRows,
 } from './matches/matches-data.js';
 import {
   renderAimMechanicsSectionHtml,
   renderArchiveHtml,
   renderDetailHtml,
+  renderFrequentTeammatesSectionHtml,
   renderMistakesSectionHtml,
+  renderPlayerBanBadgeHtml,
 } from './matches/matches-views.js';
 
 export {
@@ -72,17 +90,28 @@ export {
   filterAndSortMatches,
   findDemoFocusPlayer,
   computePlayerHsPct,
+  computeFrequentTeammatesMatrix,
+  sortFrequentTeammates,
+  getCachedFrequentTeammatesForChat,
   computeScoreboardRows,
+  extractPlayerSteamId64,
+  extractMatchScoreboardSteamIds,
   sortScoreboardRows,
   extractMatchDetailMetrics,
   buildLocalFallbackRecap,
   renderAimMechanicsSectionHtml,
+  renderFrequentTeammatesSectionHtml,
   renderMistakesSectionHtml,
+  renderPlayerBanBadgeHtml,
+  computeLobbyHealthSummary,
+  renderLobbyHealthCardHtml,
   renderArchiveHtml,
   renderDetailHtml,
 };
 
 const DRIVE_JSON_CACHE = new Map();
+const BAN_STATUS_CACHE = new Map(); // In-memory only (zero browser storage)
+const BAN_STATUS_CACHE_TTL_MS = 10 * 60_000;
 let radarScriptPromise = null;
 
 function ensureRadarScript() {
@@ -150,6 +179,8 @@ export async function mount(ctx) {
   let disposed = false;
   let lastRadarDataset = null;
   let activeHitboxBinding = null;
+  let autoSyncCtrl = null;
+  let lobbyHealthCtrl = null;
   const radarViewState = {
     layers: { kills: true, deaths: true, bomb_plants: true, utility: false },
     levelFilter: 'all',
@@ -159,14 +190,34 @@ export async function mount(ctx) {
     focusScope: 'player',
   };
 
+  const initialBannedOnly =
+    ctx?.query?.bannedOnly === '1' ||
+    ctx?.query?.bannedOnly === 'true' ||
+    ctx?.query?.flagged === '1';
+  const initialArchiveView =
+    !matchId && String(ctx?.query?.view || '').toLowerCase() === 'teammates'
+      ? 'teammates'
+      : 'matches';
+
   const localState = {
     matches: Array.isArray(getState().matches) ? getState().matches : [],
     driveConnected: Boolean(getDriveAccessToken() || getDriveState().connected),
+    archiveView: initialArchiveView,
     filters: {
       map: String(ctx?.query?.map || 'all').toLowerCase(),
       mode: String(ctx?.query?.mode || 'all').toLowerCase(),
       query: '',
       sort: 'newest',
+      onlyBanned: initialBannedOnly,
+    },
+    lobbyHealth: getCachedLobbyHealthSnapshot(),
+    teammates: {
+      status: 'idle',
+      minGames: 2,
+      sort: 'games',
+      progress: { done: 0, total: 0 },
+      matrix: null,
+      message: '',
     },
     activeMatch: null,
     activeTab: initialTab,
@@ -183,6 +234,8 @@ export async function mount(ctx) {
     addedMistakeIds: new Set(),
     savingMistakeId: '',
     sbSort: { key: 'score', dir: 'desc' },
+    playerBans: { status: 'idle', byId: {}, message: '' },
+    bansFetchedForMatchId: '',
   };
 
   const syncActiveMatch = () => {
@@ -304,6 +357,14 @@ export async function mount(ctx) {
       activeHitboxBinding.destroy();
       activeHitboxBinding = null;
     }
+    if (autoSyncCtrl) {
+      autoSyncCtrl.destroy();
+      autoSyncCtrl = null;
+    }
+    if (lobbyHealthCtrl) {
+      lobbyHealthCtrl.destroy();
+      lobbyHealthCtrl = null;
+    }
     const locale = getLocale();
     if (!isAuthenticated()) {
       const isFa = locale === 'fa';
@@ -322,9 +383,35 @@ export async function mount(ctx) {
     }
 
     syncActiveMatch();
+    localState.lobbyHealth = getCachedLobbyHealthSnapshot();
     container.innerHTML = matchId
       ? renderDetailHtml(localState, locale)
       : renderArchiveHtml(localState, locale);
+
+    if (!matchId) {
+      const syncHost = container.querySelector('#matches-auto-sync-mount');
+      if (syncHost) {
+        autoSyncCtrl = mountAutoSyncBar(syncHost, {
+          variant: 'matches',
+          onMatchesUpdated: () => {
+            localState.matches = Array.isArray(getState().matches) ? getState().matches : [];
+            render();
+          },
+        });
+      }
+      const healthHost = container.querySelector('#matches-lobby-health-mount');
+      if (healthHost) {
+        lobbyHealthCtrl = mountLobbyHealthCard(healthHost, {
+          variant: 'archive',
+          matches: localState.matches,
+          onlyBanned: Boolean(localState.filters.onlyBanned),
+          onToggleBannedFilter: (nextVal) => {
+            localState.filters.onlyBanned = Boolean(nextVal);
+            render();
+          },
+        });
+      }
+    }
 
     if (matchId && localState.activeTab === 'weapons') {
       activeHitboxBinding = bindHitboxInteractions(container);
@@ -345,6 +432,109 @@ export async function mount(ctx) {
     return data;
   };
 
+  let teammatesScanRunning = false;
+  const scanFrequentTeammates = async ({ force = false } = {}) => {
+    if (disposed || matchId || teammatesScanRunning) return;
+    if (!force && localState.teammates.status === 'ready') return;
+
+    const list = Array.isArray(localState.matches) ? localState.matches : [];
+    const demoMatches = list.filter((m) => Boolean(m?.demoArchive?.overviewFileId));
+    if (!demoMatches.length) {
+      localState.teammates = {
+        ...localState.teammates,
+        status: 'no_demos',
+        progress: { done: 0, total: 0 },
+        matrix: null,
+        message: '',
+      };
+      setCachedFrequentTeammates(null);
+      render();
+      return;
+    }
+
+    if (!getDriveAccessToken()) {
+      localState.teammates = {
+        ...localState.teammates,
+        status: 'drive_disconnected',
+        progress: { done: 0, total: demoMatches.length },
+        matrix: null,
+        message: '',
+      };
+      render();
+      return;
+    }
+
+    teammatesScanRunning = true;
+    localState.teammates = {
+      ...localState.teammates,
+      status: 'loading',
+      progress: { done: 0, total: demoMatches.length },
+      message: '',
+    };
+    render();
+
+    const overviewsByMatchId = {};
+    const deepsByMatchId = {};
+    let cursor = 0;
+    let done = 0;
+    const workerCount = Math.min(3, demoMatches.length);
+
+    try {
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < demoMatches.length && !disposed) {
+            const idx = cursor;
+            cursor += 1;
+            const m = demoMatches[idx];
+            const mid = String(m?.id || '').trim();
+            const da = m?.demoArchive || {};
+            const [ov, dp] = await Promise.all([
+              da.overviewFileId ? loadDriveJsonCached(da.overviewFileId).catch(() => null) : Promise.resolve(null),
+              da.deepFileId ? loadDriveJsonCached(da.deepFileId).catch(() => null) : Promise.resolve(null),
+            ]);
+            if (mid && ov && typeof ov === 'object') overviewsByMatchId[mid] = ov;
+            if (mid && dp && typeof dp === 'object') deepsByMatchId[mid] = dp;
+            done += 1;
+            if (!disposed) {
+              localState.teammates.progress = { done, total: demoMatches.length };
+              if (localState.archiveView === 'teammates') render();
+            }
+          }
+        })
+      );
+      if (disposed) return;
+      const matrix = computeFrequentTeammatesMatrix(list, {
+        overviewsByMatchId,
+        deepsByMatchId,
+        focusPlayer: getActivePlayer(),
+        minGames: 1,
+      });
+      setCachedFrequentTeammates({
+        ...matrix,
+        minGames: localState.teammates.minGames,
+        teammates: matrix.teammates.filter((t) => Number(t.games_together || 0) >= 2),
+      });
+      localState.teammates = {
+        ...localState.teammates,
+        status: 'ready',
+        progress: { done: demoMatches.length, total: demoMatches.length },
+        matrix,
+        message: '',
+      };
+    } catch (err) {
+      if (!disposed) {
+        localState.teammates = {
+          ...localState.teammates,
+          status: 'error',
+          message: err?.message || '',
+        };
+      }
+    } finally {
+      teammatesScanRunning = false;
+      if (!disposed) render();
+    }
+  };
+
   const loadMatchDemoDocs = async () => {
     syncActiveMatch();
     const m = localState.activeMatch;
@@ -363,10 +553,74 @@ export async function mount(ctx) {
       localState.overviewDoc = ov;
       localState.deepDoc = dp;
       localState.reportDoc = rp;
+      if (ov) {
+        void maybeLoadPlayerBans(ov, String(m.id || ''));
+      }
     } finally {
       localState.demoLoading = false;
       render();
     }
+  };
+
+  const maybeLoadPlayerBans = async (overviewDoc, targetMatchId) => {
+    if (disposed || !overviewDoc || !isAuthenticated()) return;
+    if (localState.bansFetchedForMatchId === targetMatchId && localState.playerBans.status !== 'idle') return;
+    const steamIds = extractMatchScoreboardSteamIds(overviewDoc);
+    if (!steamIds.length) {
+      localState.bansFetchedForMatchId = targetMatchId;
+      localState.playerBans = { status: 'idle', byId: {}, message: '' };
+      return;
+    }
+
+    const now = Date.now();
+    const cachedMap = {};
+    const missing = [];
+    for (const sid of steamIds) {
+      const hit = BAN_STATUS_CACHE.get(sid);
+      if (hit && now < hit.expiresAt) {
+        cachedMap[sid] = hit.record;
+      } else {
+        missing.push(sid);
+      }
+    }
+
+    localState.bansFetchedForMatchId = targetMatchId;
+    if (!missing.length) {
+      localState.playerBans = { status: 'ready', byId: cachedMap, message: '' };
+      render();
+      return;
+    }
+
+    localState.playerBans = { status: 'loading', byId: cachedMap, message: '' };
+    render();
+    try {
+      const res = await rpc('steamPlayerBans', { steamIds: missing });
+      if (disposed || localState.bansFetchedForMatchId !== targetMatchId) return;
+      const merged = { ...cachedMap };
+      if (res?.bans && typeof res.bans === 'object') {
+        for (const [sid, rec] of Object.entries(res.bans)) {
+          if (!rec || typeof rec !== 'object') continue;
+          BAN_STATUS_CACHE.set(sid, { record: rec, expiresAt: Date.now() + BAN_STATUS_CACHE_TTL_MS });
+          merged[sid] = rec;
+        }
+      }
+      if (res?.available === false && res?.code === 'steam_api_key_missing') {
+        localState.playerBans = {
+          status: Object.keys(merged).length ? 'ready' : 'unavailable',
+          byId: merged,
+          message: String(res.message || ''),
+        };
+      } else if (res?.ok) {
+        localState.playerBans = { status: 'ready', byId: merged, message: '' };
+        recordMatchBanResult(targetMatchId, overviewDoc, merged, localState.matches, getActivePlayer());
+      } else {
+        localState.playerBans = { status: 'error', byId: merged, message: '' };
+      }
+    } catch {
+      if (disposed || localState.bansFetchedForMatchId !== targetMatchId) return;
+      localState.playerBans = { status: Object.keys(cachedMap).length ? 'ready' : 'error', byId: cachedMap, message: '' };
+    }
+    render();
   };
 
   const loadRecap = async () => {
@@ -464,6 +718,8 @@ export async function mount(ctx) {
       if (localState.activeTab === 'mistakes' && !localState.mistakesResult) {
         void loadMistakes();
       }
+    } else if (!matchId && localState.archiveView === 'teammates' && localState.teammates.status === 'idle') {
+      void scanFrequentTeammates();
     }
   };
 
@@ -471,9 +727,68 @@ export async function mount(ctx) {
     const target = ev.target;
     if (!target || !target.closest) return;
 
+    const archiveViewBtn = target.closest('[data-archive-view]');
+    if (archiveViewBtn && !matchId) {
+      const nextView = archiveViewBtn.getAttribute('data-archive-view') === 'teammates' ? 'teammates' : 'matches';
+      if (nextView !== localState.archiveView) {
+        localState.archiveView = nextView;
+        if (typeof window !== 'undefined' && window.history?.replaceState) {
+          const nextUrl = nextView === 'teammates' ? '/matches?view=teammates' : '/matches';
+          try {
+            window.history.replaceState({ path: nextUrl }, '', nextUrl);
+          } catch {}
+        }
+        render();
+        if (nextView === 'teammates' && (localState.teammates.status === 'idle' || localState.teammates.status === 'drive_disconnected')) {
+          void scanFrequentTeammates();
+        }
+      }
+      return;
+    }
+
+    const tmMinBtn = target.closest('[data-teammates-min-games]');
+    if (tmMinBtn) {
+      const nextMin = Number(tmMinBtn.getAttribute('data-teammates-min-games')) === 3 ? 3 : 2;
+      localState.teammates.minGames = nextMin;
+      render();
+      return;
+    }
+
+    const tmActionBtn = target.closest('[data-teammates-action]');
+    if (tmActionBtn) {
+      const tmAct = tmActionBtn.getAttribute('data-teammates-action');
+      if (tmAct === 'scan') {
+        void scanFrequentTeammates({ force: true });
+        return;
+      }
+      if (tmAct === 'ask-coach') {
+        const isFa = getLocale() === 'fa';
+        const prompt = isFa
+          ? 'بر اساس ماتریس هم‌تیمی‌های مکرر شخصی من در CS2 Data، بگو با کدام هم‌تیمی‌ها بیشترین هم‌افزایی و نرخ برد را دارم و در ترید یا هم‌تیمی‌فلش روی چه نکته‌ای تمرکز کنم؟'
+          : 'Based on my personal Frequent Teammates matrix in CS2 Data, which teammates give me the best win-rate synergy and what should I adjust in mutual trades or team flashes?';
+        openChatWithPrompt({
+          prompt,
+          context: { dataSource: 'personal', scope: { mode: 'all' } },
+        });
+        return;
+      }
+    }
+
     const modeBtn = target.closest('[data-filter-mode]');
     if (modeBtn) {
       localState.filters.mode = modeBtn.getAttribute('data-filter-mode') || 'all';
+      render();
+      return;
+    }
+
+    const bannedToggleBtn = target.closest('[data-filter-banned]');
+    if (bannedToggleBtn) {
+      const next = !localState.filters.onlyBanned;
+      localState.filters.onlyBanned = next;
+      const snap = getCachedLobbyHealthSnapshot();
+      if (next && snap.status !== 'ready' && snap.status !== 'loading' && getDriveAccessToken()) {
+        void scanLobbyHealthForMatches(localState.matches, { focusPlayer: getActivePlayer() });
+      }
       render();
       return;
     }
@@ -639,14 +954,25 @@ export async function mount(ctx) {
             if (localState.activeTab === 'mistakes' && !localState.mistakesResult) {
               void loadMistakes();
             }
+          } else if (localState.archiveView === 'teammates') {
+            void scanFrequentTeammates({ force: true });
           }
         } catch (err) {
           toast(err?.message || 'Could not connect Google Drive', 'danger');
         }
         return;
       }
+      if (act === 'teammates-scan') {
+        void scanFrequentTeammates({ force: true });
+        return;
+      }
+      if (act === 'teammates-min-2') {
+        localState.teammates.minGames = 2;
+        render();
+        return;
+      }
       if (act === 'matches-reset-filters') {
-        localState.filters = { map: 'all', mode: 'all', query: '', sort: 'newest' };
+        localState.filters = { map: 'all', mode: 'all', query: '', sort: 'newest', onlyBanned: false };
         render();
         return;
       }
@@ -758,6 +1084,9 @@ export async function mount(ctx) {
     } else if (target.matches?.('[data-filter-sort]')) {
       localState.filters.sort = target.value || 'newest';
       render();
+    } else if (target.matches?.('[data-teammates-sort]')) {
+      localState.teammates.sort = target.value || 'games';
+      render();
     }
   };
 
@@ -804,6 +1133,14 @@ export async function mount(ctx) {
     if (disposed) return;
     localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
     render();
+  });
+
+  const unsubHealth = subscribeLobbyHealth((snap) => {
+    if (disposed || matchId) return;
+    localState.lobbyHealth = snap;
+    if (snap?.status !== 'loading') {
+      render();
+    }
   });
 
   let activeEditCleanup = null;
@@ -1152,6 +1489,14 @@ export async function mount(ctx) {
         activeHitboxBinding.destroy();
         activeHitboxBinding = null;
       }
+      if (autoSyncCtrl) {
+        autoSyncCtrl.destroy();
+        autoSyncCtrl = null;
+      }
+      if (lobbyHealthCtrl) {
+        lobbyHealthCtrl.destroy();
+        lobbyHealthCtrl = null;
+      }
       if (activeEditCleanup) activeEditCleanup();
       if (activeTpCleanup) activeTpCleanup();
       container.removeEventListener('click', onClick);
@@ -1160,6 +1505,7 @@ export async function mount(ctx) {
       container.removeEventListener('keydown', onKeyDown);
       unsubStore();
       unsubDrive();
+      unsubHealth();
     },
   };
 }

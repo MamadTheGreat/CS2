@@ -525,6 +525,67 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
   };
 }
 
+const CLUB_NAME_LEAK_RE = /بهاره|فرتنگ|bahare|fartang/i;
+
+export function sanitizePersonalFrequentTeammatesInput(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rawList = Array.isArray(raw.teammates) ? raw.teammates : null;
+  if (!rawList || !rawList.length) return null;
+
+  const nullableFinite = (val, decimals = 1, min = -Infinity, max = Infinity) => {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < min || n > max) return null;
+    const f = Math.pow(10, Math.max(0, decimals));
+    const r = Math.round(n * f) / f;
+    return Object.is(r, -0) ? 0 : r;
+  };
+
+  const teammates = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const name = clean(item.name || '', 48);
+    if (!name || CLUB_NAME_LEAK_RE.test(name)) continue;
+    const games = Math.floor(Number(item.games_together));
+    if (!Number.isFinite(games) || games < 1) continue;
+
+    const deepGames = Math.max(0, Math.floor(Number(item.deep_games_together) || 0));
+    const hasDeep = deepGames > 0;
+    teammates.push({
+      name,
+      games_together: Math.min(500, games),
+      wins_together: Math.max(0, Math.floor(Number(item.wins_together) || 0)),
+      losses_together: Math.max(0, Math.floor(Number(item.losses_together) || 0)),
+      ties_together: Math.max(0, Math.floor(Number(item.ties_together) || 0)),
+      win_rate_together_pct: nullableFinite(item.win_rate_together_pct, 1, 0, 100),
+      win_rate_without_pct: nullableFinite(item.win_rate_without_pct, 1, 0, 100),
+      solo_win_rate_delta: nullableFinite(item.solo_win_rate_delta, 1, -100, 100),
+      overall_win_rate_delta: nullableFinite(item.overall_win_rate_delta, 1, -100, 100),
+      avg_adr_together: nullableFinite(item.avg_adr_together, 1, 0, 500),
+      avg_kd_together: nullableFinite(item.avg_kd_together, 2, 0, 50),
+      your_avg_adr_together: nullableFinite(item.your_avg_adr_together, 1, 0, 500),
+      your_avg_kd_together: nullableFinite(item.your_avg_kd_together, 2, 0, 50),
+      deep_games_together: Math.min(games, deepGames),
+      trades_for_you: hasDeep ? nullableFinite(item.trades_for_you, 0, 0, 5000) : null,
+      trades_by_you: hasDeep ? nullableFinite(item.trades_by_you, 0, 0, 5000) : null,
+      trade_rate_for_you_pct: hasDeep ? nullableFinite(item.trade_rate_for_you_pct, 1, 0, 100) : null,
+      teammate_flashes_against_you: hasDeep ? nullableFinite(item.teammate_flashes_against_you, 0, 0, 5000) : null,
+      teammate_flash_duration_sec: hasDeep ? nullableFinite(item.teammate_flash_duration_sec, 2, 0, 5000) : null,
+    });
+    if (teammates.length >= 12) break;
+  }
+
+  if (!teammates.length) return null;
+  return {
+    source: 'personal-cs2-data',
+    minGames: Math.max(1, Math.min(20, Math.floor(Number(raw.minGames) || 2))),
+    scannedMatches: Math.max(0, Math.min(500, Math.floor(Number(raw.scannedMatches) || 0))),
+    deepMatches: Math.max(0, Math.min(500, Math.floor(Number(raw.deepMatches) || 0))),
+    overallWinRatePct: nullableFinite(raw.overallWinRatePct, 1, 0, 100),
+    teammates,
+  };
+}
+
 export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
   if (!scopedMatchDemoCoaching || typeof scopedMatchDemoCoaching !== 'object') return null;
   const fpc = scopedMatchDemoCoaching.focused_player_coaching || null;
@@ -1186,6 +1247,9 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
           || null
       )
     : null;
+  const effectiveFrequentTeammates = includePersonal
+    ? sanitizePersonalFrequentTeammatesInput(personalOpt?.personalFrequentTeammates || null)
+    : null;
   const demoSummarySnapshot = effectiveDemoSnapshotSrc ? {
     demosAnalyzedCount: effectiveDemoSnapshotSrc.demosAnalyzedCount || 1,
     ctSide: effectiveDemoSnapshotSrc.ctSide || null,
@@ -1315,6 +1379,7 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         } : {}),
         ...(effectiveRadarHotspots ? { radarHotspots: effectiveRadarHotspots } : {}),
         ...(effectiveMistakesSummary ? { mistakesSummary: effectiveMistakesSummary } : {}),
+        ...(effectiveFrequentTeammates ? { frequentTeammates: effectiveFrequentTeammates } : {}),
         ...(demoSummarySnapshot ? { demoSummarySnapshot } : {}),
       },
     } : {}),

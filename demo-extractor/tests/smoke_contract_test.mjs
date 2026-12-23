@@ -11623,6 +11623,3662 @@ console.log('\n[63] Action 4.2.3: Personal CS2 Data/strats.json & strictly membe
   );
 }
 
+// ---------------------------------------------------------------------------
+// [64] Action 4.3.2: Phase 4 Closing Gate (Club vs Personal Isolation, Lineups/Strat Board Render, i18n Parity & SW v76)
+// ---------------------------------------------------------------------------
+console.log('\n[64] Action 4.3.2: Phase 4 Closing Gate — Club vs Personal isolation, bilingual render & SW cache...');
+{
+  const i18nPath64 = path.join(ROOT_DIR, 'public/i18n/i18n.js');
+  const swPath64 = path.join(ROOT_DIR, 'public/sw.js');
+  const radarPath64 = path.join(ROOT_DIR, 'public/radar-map.js');
+  const mapsMetaPath64 = path.join(ROOT_DIR, 'public/js/core/maps-meta.js');
+  const lineupsPath64 = path.join(ROOT_DIR, 'public/js/pages/lineups.js');
+  const stratBoardPath64 = path.join(ROOT_DIR, 'public/js/components/strat-board.js');
+  const lobbyStratsPath64 = path.join(ROOT_DIR, 'public/js/lobby/strats.js');
+  const lobbyBannerPath64 = path.join(ROOT_DIR, 'public/js/lobby/banner.js');
+  const lobbyRoutesPath64 = path.join(ROOT_DIR, 'server/routes/lobby.routes.js');
+  const lineupsDir64 = path.join(ROOT_DIR, 'public/data/lineups');
+
+  const i18nSrc64 = fs.readFileSync(i18nPath64, 'utf8');
+  const swSrc64 = fs.readFileSync(swPath64, 'utf8');
+  const radarSrc64 = fs.readFileSync(radarPath64, 'utf8');
+  const mapsMetaSrc64 = fs.readFileSync(mapsMetaPath64, 'utf8').replace(/\bexport\s+/g, '');
+  const lineupsSrc64 = fs.readFileSync(lineupsPath64, 'utf8');
+  const stratBoardSrc64 = fs.readFileSync(stratBoardPath64, 'utf8');
+  const lobbyStratsSrc64 = fs.readFileSync(lobbyStratsPath64, 'utf8');
+  const lobbyBannerSrc64 = fs.readFileSync(lobbyBannerPath64, 'utf8');
+  const lobbyRoutesSrc64 = fs.readFileSync(lobbyRoutesPath64, 'utf8');
+
+  // 1) Instantiate real public/i18n/i18n.js in VM & verify lineups/stratBoard FA/EN parity + placeholders
+  let vmLocale64 = 'fa';
+  const i18nSb64 = {
+    console,
+    Math,
+    Date,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Intl,
+    navigator: { language: 'fa-IR' },
+    localStorage: {
+      getItem: () => vmLocale64,
+      setItem: (_k, v) => { vmLocale64 = v === 'en' ? 'en' : 'fa'; },
+    },
+    document: {
+      documentElement: {
+        lang: 'fa',
+        dir: 'rtl',
+        setAttribute: () => {},
+        classList: { add: () => {}, remove: () => {} },
+      },
+      querySelectorAll: () => [],
+      querySelector: () => null,
+    },
+    window: {
+      dispatchEvent: () => {},
+      CustomEvent: class CustomEvent64 { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    },
+  };
+  i18nSb64.globalThis = i18nSb64.window;
+  i18nSb64.window.document = i18nSb64.document;
+  i18nSb64.window.localStorage = i18nSb64.localStorage;
+  i18nSb64.window.navigator = i18nSb64.navigator;
+  vm.runInNewContext(i18nSrc64, i18nSb64, { filename: 'public/i18n/i18n.js' });
+  const CS2I18n64 = i18nSb64.window.CS2I18n;
+
+  const evalNsBlock64 = (marker, fromIdx = 0) => {
+    const start = i18nSrc64.indexOf(marker, fromIdx);
+    if (start < 0) return null;
+    const openIdx = i18nSrc64.indexOf('{', start);
+    let depth = 0;
+    let endIdx = -1;
+    for (let i = openIdx; i < i18nSrc64.length; i += 1) {
+      const ch = i18nSrc64[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) { endIdx = i; break; }
+      }
+    }
+    return endIdx > openIdx ? vm.runInNewContext(`(${i18nSrc64.slice(openIdx, endIdx + 1)})`, {}) : null;
+  };
+
+  const lFaIdx64 = i18nSrc64.indexOf('lineups: {');
+  const lEnIdx64 = lFaIdx64 >= 0 ? i18nSrc64.indexOf('lineups: {', lFaIdx64 + 1) : -1;
+  const sFaIdx64 = i18nSrc64.indexOf('stratBoard: {');
+  const sEnIdx64 = sFaIdx64 >= 0 ? i18nSrc64.indexOf('stratBoard: {', sFaIdx64 + 1) : -1;
+  const lFa64 = lFaIdx64 >= 0 ? evalNsBlock64('lineups: {', lFaIdx64) : null;
+  const lEn64 = lEnIdx64 >= 0 ? evalNsBlock64('lineups: {', lEnIdx64) : null;
+  const sFa64 = sFaIdx64 >= 0 ? evalNsBlock64('stratBoard: {', sFaIdx64) : null;
+  const sEn64 = sEnIdx64 >= 0 ? evalNsBlock64('stratBoard: {', sEnIdx64) : null;
+
+  const persianRe64 = /[\u0600-\u06FF]/;
+  const clubBrandRe64 = /(بهاره|فرتنگ|Bahare|Fartang)/i;
+  const getPh64 = (str) => JSON.stringify((String(str).match(/\{[a-zA-Z0-9_]+\}/g) || []).sort());
+  const checkNsParity64 = (faDict, enDict, minKeys, skipClubCheckKeys = () => false) => {
+    const faKeys = Object.keys(faDict || {}).sort();
+    const enKeys = Object.keys(enDict || {}).sort();
+    if (faKeys.length < minKeys || JSON.stringify(faKeys) !== JSON.stringify(enKeys)) return false;
+    return faKeys.every((k) => {
+      const fv = String(faDict[k] ?? '');
+      const ev = String(enDict[k] ?? '');
+      if (!fv.trim() || !ev.trim()) return false;
+      if (persianRe64.test(ev)) return false;
+      if (getPh64(fv) !== getPh64(ev)) return false;
+      if (!skipClubCheckKeys(k) && (clubBrandRe64.test(fv) || clubBrandRe64.test(ev))) return false;
+      return true;
+    });
+  };
+
+  const i18nLineupsOk64 = checkNsParity64(lFa64, lEn64, 98);
+  const i18nStratBoardOk64 = checkNsParity64(sFa64, sEn64, 69, (k) => k === 'clubLockedDesc');
+  CS2I18n64.setLocale('en');
+  const tSampleEn64 = CS2I18n64.t('lineups.pageTitleLibrary', {});
+  CS2I18n64.setLocale('fa');
+  const tSampleFa64 = CS2I18n64.t('stratBoard.exportPng', {});
+  const i18nRuntimeOk64 =
+    Boolean(CS2I18n64) &&
+    tSampleEn64 !== 'lineups.pageTitleLibrary' &&
+    tSampleFa64 !== 'stratBoard.exportPng' &&
+    !persianRe64.test(tSampleEn64) &&
+    persianRe64.test(tSampleFa64);
+
+  // 2) Curated /public/data/lineups/*.json (all 9 maps + index) completeness & club isolation
+  const expectedMaps64 = ['mirage', 'inferno', 'dust2', 'ancient', 'anubis', 'nuke', 'vertigo', 'train', 'overpass'];
+  const indexJson64 = JSON.parse(fs.readFileSync(path.join(lineupsDir64, 'index.json'), 'utf8'));
+  const curatedAll64 = [];
+  let curatedDataOk64 = Array.isArray(indexJson64?.maps) && indexJson64.maps.length === 9;
+  for (const slug of expectedMaps64) {
+    const mapRaw = fs.readFileSync(path.join(lineupsDir64, `${slug}.json`), 'utf8');
+    if (clubBrandRe64.test(mapRaw)) curatedDataOk64 = false;
+    const mapDoc = JSON.parse(mapRaw);
+    const rows = Array.isArray(mapDoc?.lineups) ? mapDoc.lineups : [];
+    if (rows.length < 6) curatedDataOk64 = false;
+    for (const r of rows) {
+      const sx = Number(r?.stand_radar_pos?.radar_x);
+      const sy = Number(r?.stand_radar_pos?.radar_y);
+      const lx = Number(r?.land_radar_pos?.radar_x);
+      const ly = Number(r?.land_radar_pos?.radar_y);
+      if (
+        !r?.title_fa ||
+        !r?.title_en ||
+        persianRe64.test(r.title_en) ||
+        !(sx >= 0 && sx <= 1024 && sy >= 0 && sy <= 1024) ||
+        !(lx >= 0 && lx <= 1024 && ly >= 0 && ly <= 1024)
+      ) {
+        curatedDataOk64 = false;
+      }
+      curatedAll64.push(r);
+    }
+  }
+
+  // 3) Bilingual FA/EN Render Matrix for Personal /lineups (Library & Board tabs) + StratBoard + XSS Escaping
+  const radarSb64 = { module: { exports: {} }, exports: {}, window: {}, document: { documentElement: { dir: 'ltr', lang: 'en' } }, console, Math };
+  radarSb64.globalThis = radarSb64.window;
+  vm.runInNewContext(radarSrc64, radarSb64, { filename: 'public/radar-map.js' });
+  const RM64 = radarSb64.window.CS2RadarMap || radarSb64.module.exports;
+
+  const esc64 = (val) =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  const fmtDigits64 = (v) =>
+    CS2I18n64.getLocale() === 'fa'
+      ? String(v ?? '').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)])
+      : String(v ?? '');
+
+  const lineupsStripped64 = lineupsSrc64
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/^export\s+\{[\s\S]*?\};\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const lineupsCtx64 = {
+    console, Math, Date, Set, Map, Array, Object, String, Number, Boolean, Promise, Error, URLSearchParams,
+    esc: esc64,
+    fmtDigits: fmtDigits64,
+    getLocale: () => CS2I18n64.getLocale(),
+    t: (k, v, f) => CS2I18n64.t(k, v, f),
+    renderEmptyState: ({ title, description, ctaLabel, ctaAction }) =>
+      `<div class="empty-state" data-action="${esc64(ctaAction)}"><h3>${esc64(title)}</h3><p>${esc64(description)}</p><button>${esc64(ctaLabel)}</button></div>`,
+    toast: () => {},
+    isAuthenticated: () => true,
+    restoreSession: async () => {},
+    signInWithGoogle: async () => {},
+    connectPersonalDrive: async () => {},
+    deleteDriveLineup: async () => {},
+    deleteDriveStrat: async () => {},
+    upsertDriveStrat: async () => {},
+    getDriveAccessToken: () => '',
+    getDriveState: () => ({ connected: true }),
+    loadDriveLineups: async () => [],
+    loadDriveStrats: async () => [],
+    subscribeDriveState: () => () => {},
+    getState: () => ({ lineups: { items: [] }, strats: { items: [] } }),
+    subscribe: () => () => {},
+    mountStratBoard: () => ({ unmount: () => {}, getDocument: () => ({}) }),
+    window: { CS2RadarMap: RM64, CS2I18n: CS2I18n64 },
+  };
+  vm.runInNewContext(`${mapsMetaSrc64}\n${lineupsStripped64}`, lineupsCtx64, { filename: 'public/js/pages/lineups.js' });
+
+  const sbStripped64 = stratBoardSrc64
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const sbCtx64 = {
+    console, Math, Date, Set, Map, Array, Object, String, Number, Boolean, Promise, Error,
+    Blob: class FakeBlob64 { constructor(parts, opts) { this.parts = parts; this.type = opts?.type || ''; } },
+    esc: esc64,
+    getLocale: () => CS2I18n64.getLocale(),
+    t: (k, v, f) => CS2I18n64.t(k, v, f),
+    toast: () => {},
+  };
+  vm.runInNewContext(`${mapsMetaSrc64}\n${sbStripped64}`, sbCtx64, { filename: 'public/js/components/strat-board.js' });
+
+  const samplePersonalLp64 = [{
+    id: 'lp_gate_64',
+    source: 'personal',
+    map: 'de_nuke',
+    slug: 'nuke',
+    side: 'T',
+    utility_type: 'smoke',
+    title_fa: 'اسموک گاراژ <img src=x onerror=alert(64)>',
+    title_en: 'Garage Smoke <img src=x onerror=alert(64)>',
+    from_callout: 'T Roof',
+    to_callout: 'Garage',
+    stand_radar_pos: { radar_x: 310, radar_y: 620, level: 'upper' },
+    land_radar_pos: { radar_x: 540, radar_y: 710, level: 'lower' },
+    throw_type: 'jumpthrow',
+    practice_cmd: 'setpos 100 -200 50; setang -25.00 90.00 0;',
+  }];
+  const samplePersonalStrats64 = [{
+    id: 'st_gate_64',
+    title: 'A Ramp <script>alert(64)</script>',
+    slug: 'mirage',
+    side: 'T',
+    level: 'upper',
+    items: [
+      { id: 'ar1', kind: 'arrow', points: [{ x: 640, y: 640 }, { x: 520, y: 580 }], color: '#c8f36b', level: 'upper' },
+      { id: 'sm1', kind: 'smoke', x: 374, y: 770, level: 'upper' },
+      { id: 'tk1', kind: 'token', side: 'T', label: 'T1', x: 650, y: 650, level: 'upper' },
+      { id: 'tx1', kind: 'text', text: 'Call <svg onload=alert(64)>', x: 500, y: 500, level: 'upper' },
+    ],
+    notes: 'Timed execute',
+  }];
+
+  const renderMatrixOk64 = ['fa', 'en'].every((loc) => {
+    CS2I18n64.setLocale(loc);
+    const libGuest = lineupsCtx64.renderLineupsPageHtml({
+      activeTab: 'library',
+      mapFilter: 'nuke',
+      sideFilter: 'all',
+      utilityFilter: 'all',
+      sourceFilter: 'all',
+      query: '',
+      selectedId: 'lp_gate_64',
+      curatedItems: curatedAll64,
+      personalItems: samplePersonalLp64,
+      authenticated: false,
+      driveConnected: false,
+    }, loc);
+    const boardAuthed = lineupsCtx64.renderLineupsPageHtml({
+      activeTab: 'board',
+      curatedItems: curatedAll64,
+      personalItems: samplePersonalLp64,
+      personalStrats: samplePersonalStrats64,
+      activeBoardStratId: 'st_gate_64',
+      authenticated: true,
+      driveConnected: true,
+    }, loc);
+    const nukeDoc = { ...samplePersonalStrats64[0], slug: 'nuke', level: 'lower', items: samplePersonalStrats64[0].items.map((i) => ({ ...i, level: 'lower' })) };
+    const sbHtml = sbCtx64.renderStratBoardHtml({
+      doc: nukeDoc,
+      canUndo: true,
+      canRedo: false,
+      activeTool: 'arrow',
+    }, loc);
+
+    const noClubLeak = ![libGuest, boardAuthed, sbHtml].some((html) =>
+      /(بهاره|فرتنگ|Bahare|Fartang|\/api\/lobby|LobbyStrats|save-club)/i.test(html)
+    );
+    const xssEscaped =
+      libGuest.includes('&lt;img src=x onerror=alert(64)&gt;') &&
+      !libGuest.includes('<img src=x onerror=alert(64)>') &&
+      boardAuthed.includes('&lt;script&gt;alert(64)&lt;/script&gt;') &&
+      !boardAuthed.includes('<script>alert(64)</script>') &&
+      sbHtml.includes('&lt;svg onload=alert(64)&gt;') &&
+      !sbHtml.includes('<svg onload=alert(64)>');
+    const controlsPresent =
+      boardAuthed.includes('data-board-action="save-personal"') &&
+      sbHtml.includes('data-sb-level="lower"') &&
+      sbHtml.includes('data-sb-action="export-png"') &&
+      sbHtml.includes('data-sb-action="export-json"');
+    const noWrongFa = loc === 'en' ? (!persianRe64.test(libGuest) && !persianRe64.test(boardAuthed) && !persianRe64.test(sbHtml)) : true;
+    return noClubLeak && xssEscaped && controlsPresent && noWrongFa;
+  });
+
+  // 4) Club 5v5 /lobby/strats Guarded Lock View (FA/EN) & Non-Fetching mount() for non-members
+  let clubStratsFetchCalls64 = 0;
+  const lobbyBannerStripped64 = lobbyBannerSrc64
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const lobbyStratsStripped64 = lobbyStratsSrc64
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const lobbyMountCtx64 = {
+    console, Math, Date, Set, Map, Array, Object, String, Number, Boolean, Promise, Error,
+    rpc: async () => ({}),
+    get: async () => { clubStratsFetchCalls64 += 1; return { strats: [] }; },
+    post: async () => ({}),
+    del: async () => ({}),
+    getInMemoryAdminPin: () => '',
+    canMutateLobby: () => false,
+    isAdminSession: () => false,
+    isLobbyMemberSession: () => false,
+    getState: () => ({ lobby: { loaded: false, data: null } }),
+    setLobbyData: () => {},
+    subscribe: () => () => {},
+    esc: esc64,
+    fmtDate: (d) => String(d || ''),
+    fmtDigits: fmtDigits64,
+    getLocale: () => CS2I18n64.getLocale(),
+    t: (k, v, f) => CS2I18n64.t(k, v, f),
+    renderSkeleton: () => '<div class="skeleton"></div>',
+    toast: () => {},
+    mountStratBoard: () => ({ unmount: () => {}, getDocument: () => ({}) }),
+    normalizeStratDocument: (d) => d || {},
+  };
+  vm.runInNewContext(`${mapsMetaSrc64}\n${lobbyBannerStripped64}\n${lobbyStratsStripped64}`, lobbyMountCtx64, {
+    filename: 'public/js/lobby/strats.js',
+  });
+
+  const fakeContainer64 = {
+    innerHTML: '',
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    querySelector: () => null,
+  };
+  const unmountClubLocked64 = await lobbyMountCtx64.mount(fakeContainer64);
+  if (typeof unmountClubLocked64 === 'function') unmountClubLocked64();
+
+  const clubLockedBilingualOk64 = ['fa', 'en'].every((loc) => {
+    CS2I18n64.setLocale(loc);
+    const lockedHtml = lobbyMountCtx64.renderClubStratsPageHtml({
+      readOnly: true,
+      strats: [{ id: 'leak_check', slug: 'mirage', side: 'T', title: 'SECRET CLUB STRAT' }],
+    });
+    const noStratLeak = !lockedHtml.includes('SECRET CLUB STRAT') && !lockedHtml.includes('lobby-strat-card') && !lockedHtml.includes('data-club-action="save"');
+    const hasPersonalRedirect = lockedHtml.includes('lobby-strats-locked') && lockedHtml.includes('href="/lineups?tab=board"');
+    const hasNoStratsNav = !lockedHtml.includes('href="/lobby/strats"');
+    return noStratLeak && hasPersonalRedirect && hasNoStratsNav;
+  });
+  const clubLockedMountSafe64 = clubStratsFetchCalls64 === 0 && fakeContainer64.innerHTML.includes('lobby-strats-locked');
+
+  // 5) Backend Cross-Space Isolation: GET /api/data + POST/DELETE /api/lobby/strats guard + Personal AI context isolation
+  const sheetsBarrel64 = await import(new URL('../../server/services/sheets-store.js', import.meta.url).href);
+  const { registerPublicRoutes } = await import(new URL('../../server/routes/public.routes.js', import.meta.url).href);
+  const { buildChatbotSiteContext } = await import(new URL('../../server/services/ai-context/chat-context.js', import.meta.url).href);
+
+  const origLobbyStrats64 = sheetsBarrel64.memoryStore.lobbyStrats.slice();
+  sheetsBarrel64.memoryStore.lobbyStrats = [{
+    id: 'cs_secret_64',
+    slug: 'mirage',
+    side: 'T',
+    title: 'Bahare Club Secret Execute',
+    items: [{ kind: 'smoke', x: 374, y: 770 }],
+    notes: 'Club-only',
+    authorPlayerId: 'club_p1',
+    authorName: 'BahareCap',
+  }];
+
+  const publicRoutes64 = new Map();
+  registerPublicRoutes(
+    {
+      get: (p, h) => publicRoutes64.set(`GET:${p}`, h),
+      post: (p, h) => publicRoutes64.set(`POST:${p}`, h),
+    },
+    { rootDir: ROOT_DIR, requirePlayerAuth: async () => null }
+  );
+  let publicDataJson64 = null;
+  await publicRoutes64.get('GET:/api/data')(
+    { headers: {}, query: {}, ip: '127.0.0.64' },
+    { json: (obj) => { publicDataJson64 = obj; }, set: () => {}, status: () => ({ json: () => {} }) },
+    () => {}
+  );
+  sheetsBarrel64.memoryStore.lobbyStrats = origLobbyStrats64;
+
+  const publicRouteZeroClubStratLeak64 =
+    publicDataJson64 &&
+    !Object.prototype.hasOwnProperty.call(publicDataJson64, 'lobbyStrats') &&
+    !JSON.stringify(publicDataJson64).includes('Bahare Club Secret Execute');
+
+  const lobbyRoutesEnforcesAllowPublicFalse64 =
+    (lobbyRoutesSrc64.match(/allowPublicUser:\s*false/g) || []).length >= 3;
+
+  const aiCtxPersonal64 = buildChatbotSiteContext(
+    {
+      teams: [
+        { id: 'team-bahare', name: 'بهاره / Bahare', tag: 'Bahare' },
+        { id: 'team-fartang', name: 'فرتنگ / Fartang', tag: 'Fartang' },
+      ],
+      players: [
+        { id: 'club_p64', name: 'ClubPlayerSecret64', teamId: 'team-bahare' },
+      ],
+      maps: [{ id: 'm1', name: 'de_mirage', active: true }],
+      matches: [{
+        id: 'club_m64',
+        mapId: 'm1',
+        team1Id: 'team-bahare',
+        team2Id: 'team-fartang',
+        score1: 13,
+        score2: 9,
+        winnerTeamId: 'team-bahare',
+        date: '2026-12-20',
+        stats: [{ playerId: 'club_p64', teamId: 'team-bahare', k: 22, d: 14, a: 4, adr: 95, hs: 50 }],
+      }],
+      lobbyStrats: [{ id: 'cs_secret_64', title: 'Secret Club Execute Bahare' }],
+      medals: [],
+      categories: [],
+      lobbyState: { teamAssignment: { teamA: ['club_p64'], teamB: [] } },
+    },
+    { id: 'fb_solo_64', name: 'Solo Gamer', isPublicUser: true, steamId: '76561198000000064' },
+    [{ siteMatchId: 'club_m64', mapName: 'de_mirage', team1Name: 'Bahare', team2Name: 'Fartang' }],
+    { mode: 'all' },
+    null,
+    {
+      locale: 'en',
+      dataSource: 'personal',
+      coachingMode: 'balanced',
+      personalMatches: [{
+        id: 'pm_64',
+        map: 'de_mirage',
+        mode: 'premier',
+        date: '2026-12-22',
+        won: true,
+        kills: 20,
+        deaths: 12,
+        assists: 5,
+        adr: 92,
+        hsPct: 48,
+      }],
+    }
+  );
+  const aiCtxStr64 = JSON.stringify(aiCtxPersonal64 || {});
+  const aiContextIsolated64 =
+    Boolean(aiCtxPersonal64?.personalSteamWorkspace) &&
+    !aiCtxPersonal64?.siteStatsTotals &&
+    !aiCtxPersonal64?.teamsOverview &&
+    !aiCtxPersonal64?.currentPlayerGroup &&
+    !/(بهاره|فرتنگ|Bahare|Fartang|ClubPlayerSecret64|Secret Club Execute|lobbyStrats)/i.test(aiCtxStr64);
+
+  // 6) Service Worker (/public/sw.js) Complete Phase 4 Asset Precaching (v76+)
+  const swMatch64 = swSrc64.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+  const swVer64 = swMatch64 ? Number(swMatch64[1]) : 0;
+  const requiredSwAssets64 = [
+    '/js/pages/lineups.js',
+    '/js/components/strat-board.js',
+    '/js/lobby/strats.js',
+    '/js/lobby/banner.js',
+    '/css/pages/lineups.css',
+    '/css/pages/lobby.css',
+    '/data/lineups/index.json',
+    ...expectedMaps64.map((s) => `/data/lineups/${s}.json`),
+  ];
+  const swComplete64 =
+    swVer64 >= 76 &&
+    requiredSwAssets64.every((asset) => swSrc64.includes(`'${asset}'`)) &&
+    swSrc64.includes("'/data/lineups/'");
+
+  assert(
+    i18nLineupsOk64 &&
+    i18nStratBoardOk64 &&
+    i18nRuntimeOk64 &&
+    curatedDataOk64 &&
+    renderMatrixOk64 &&
+    clubLockedBilingualOk64 &&
+    clubLockedMountSafe64 &&
+    publicRouteZeroClubStratLeak64 &&
+    lobbyRoutesEnforcesAllowPublicFalse64 &&
+    aiContextIsolated64 &&
+    swComplete64,
+    'Action 4.3.2 Phase 4 Closing Gate: Club 5v5 vs Personal isolation, Lineups/StratBoard FA+EN render, i18n parity, AI context isolation & sw.js v76 pass cleanly',
+    `i18n=${i18nLineupsOk64}/${i18nStratBoardOk64}/${i18nRuntimeOk64}, data=${curatedDataOk64}, render=${renderMatrixOk64}, clubLock=${clubLockedBilingualOk64}/${clubLockedMountSafe64}, pubLeak=${publicRouteZeroClubStratLeak64}, aiIso=${aiContextIsolated64}, sw=v${swVer64}(${swComplete64})`,
+    'Phase 4 Closing Gate (Action 4.3.2) verified cleanly'
+  );
+}
+
+console.log('\n65) Action 5.1.1 — Firestore /users/{uid}/vault/sync Rules + AES-256-GCM+AAD Sync Vault Service');
+{
+  const syncVaultMod = await import(new URL('../../server/services/sync-vault.js', import.meta.url).href);
+  const rulesText65 = fs.readFileSync(path.join(ROOT_DIR, 'firestore.rules'), 'utf8');
+  const blueprint65 = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'firebase-blueprint.json'), 'utf8'));
+  const rulesTest65 = fs.readFileSync(path.join(ROOT_DIR, 'firestore.rules.test.ts'), 'utf8');
+
+  const tmpSyncStore65 = path.join('/tmp', `cs2-sync-vault-65-${process.pid}.json`);
+  const prevStoreEnv65 = process.env.SYNC_VAULT_STORE_PATH;
+  const prevSecretEnv65 = process.env.SYNC_VAULT_SECRET;
+
+  const sampleAuthCode65 = 'ABCD-EFGH1-JKLM';
+  const sampleShareCode65 = 'CSGO-aBcDe-12345-fGhIj-67890-kLmNo';
+  const nextShareCode65 = 'CSGO-zYxWv-98765-uTsRq-43210-pOnMl';
+  const sampleSteamId65 = '76561198012345678';
+  const uidA65 = 'uid_sync_alpha_65';
+  const uidB65 = 'uid_sync_beta_65';
+
+  let vaultOk65 = false;
+  let vaultDetail65 = '';
+  try {
+    if (fs.existsSync(tmpSyncStore65)) fs.unlinkSync(tmpSyncStore65);
+    process.env.SYNC_VAULT_STORE_PATH = tmpSyncStore65;
+    process.env.SYNC_VAULT_SECRET = 'test-sync-vault-secret-action-511';
+    syncVaultMod.resetSyncVaultCacheForTest();
+
+    // 1) Low-level AES-256-GCM + AAD bound to uid
+    const env65 = syncVaultMod.encryptSyncVaultSecret(
+      { steamAuthCode: sampleAuthCode65, lastShareCode: sampleShareCode65, steamId64: sampleSteamId65 },
+      uidA65
+    );
+    const decOk65 = syncVaultMod.decryptSyncVaultSecret(env65, uidA65);
+    const decWrongUid65 = syncVaultMod.decryptSyncVaultSecret(env65, uidB65);
+    const tamperedCt65 = { ...env65, ct: env65.ct.slice(0, -2) + (env65.ct.endsWith('AA') ? 'BB' : 'AA') };
+    const decTamperedCt65 = syncVaultMod.decryptSyncVaultSecret(tamperedCt65, uidA65);
+    const tamperedTag65 = { ...env65, tag: env65.tag.slice(0, -2) + (env65.tag.endsWith('AA') ? 'BB' : 'AA') };
+    const decTamperedTag65 = syncVaultMod.decryptSyncVaultSecret(tamperedTag65, uidA65);
+
+    // 2) Format validation & redaction
+    let badAuthRejected65 = false;
+    try { syncVaultMod.validateSteamAuthCode('bad code!', 'fa'); } catch (e) { badAuthRejected65 = (e?.status || e?.statusCode) === 400; }
+    let badShareRejected65 = false;
+    try { syncVaultMod.validateMatchShareCode('INVALID-CODE', 'en'); } catch (e) { badShareRejected65 = (e?.status || e?.statusCode) === 400; }
+    const redacted65 = syncVaultMod.redactSyncSecrets(
+      `GET /GetNextMatchSharingCode/v1?key=abc&steamidkey=${sampleAuthCode65} code=${sampleAuthCode65}`,
+      sampleAuthCode65
+    );
+    const redactionClean65 = !redacted65.includes(sampleAuthCode65) && redacted65.includes('steamidkey=[REDACTED]');
+
+    // 3) Save + disk persistence check (0o600 & zero plaintext steamAuthCode)
+    const saved65 = syncVaultMod.saveUserSyncCredentials(uidA65, {
+      steamAuthCode: sampleAuthCode65.toLowerCase(),
+      lastShareCode: sampleShareCode65,
+      steamId64: sampleSteamId65,
+      lastSyncStatus: 'idle',
+    }, { locale: 'en' });
+    const rawDisk65 = fs.readFileSync(tmpSyncStore65, 'utf8');
+    const diskMode65 = fs.statSync(tmpSyncStore65).mode & 0o777;
+    const zeroPlainDisk65 = !rawDisk65.includes(sampleAuthCode65) && !rawDisk65.includes(sampleShareCode65);
+
+    const meta65 = syncVaultMod.getUserSyncVaultMeta(uidA65);
+    const exported65 = syncVaultMod.exportEncryptedSyncVaultRecord(uidA65);
+    const internal65 = syncVaultMod.resolveUserSyncCredentials(uidA65);
+
+    const zeroPlainMeta65 =
+      !Object.prototype.hasOwnProperty.call(meta65, 'steamAuthCode') &&
+      meta65.maskedAuthCode === '••••-••••-JKLM' &&
+      !Object.prototype.hasOwnProperty.call(exported65 || {}, 'steamAuthCode') &&
+      !Object.prototype.hasOwnProperty.call(exported65 || {}, 'lastShareCode') &&
+      Boolean(syncVaultMod.validateSyncVaultEnvelope(exported65));
+
+    // 4) Disk reload + Firestore envelope cross-restart restore + cross-UID restore block
+    syncVaultMod.resetSyncVaultCacheForTest();
+    const reloadedInternal65 = syncVaultMod.resolveUserSyncCredentials(uidA65);
+
+    if (fs.existsSync(tmpSyncStore65)) fs.unlinkSync(tmpSyncStore65);
+    syncVaultMod.resetSyncVaultCacheForTest();
+    const crossUidRestore65 = syncVaultMod.restoreEncryptedSyncVaultRecord(uidB65, exported65);
+    const selfRestore65 = syncVaultMod.restoreEncryptedSyncVaultRecord(uidA65, exported65);
+    const afterRestoreInternal65 = syncVaultMod.resolveUserSyncCredentials(uidA65);
+
+    // 5) Incremental share state update & removal
+    const updatedState65 = syncVaultMod.updateSyncVaultShareState(uidA65, {
+      lastShareCode: nextShareCode65,
+      lastSyncStatus: 'synced',
+      lastSyncAt: '2026-12-23T19:00:00Z',
+    });
+    const afterUpdateInternal65 = syncVaultMod.resolveUserSyncCredentials(uidA65);
+    const removed65 = syncVaultMod.removeUserSyncCredentials(uidA65);
+
+    // 6) Firestore rules & blueprint alignment
+    const rulesCoverage65 =
+      rulesText65.includes('function isValidEncryptedSyncVault(data, uid)') &&
+      rulesText65.includes('match /vault/sync') &&
+      rulesText65.includes('allow list: if false;') &&
+      Boolean(blueprint65.entities?.EncryptedSyncVault) &&
+      Boolean(blueprint65.firestore?.['/users/{uid}/vault/sync']) &&
+      rulesTest65.includes('Encrypted Sync Vault (/users/{uid}/vault/sync)');
+
+    vaultOk65 = Boolean(
+      decOk65?.steamAuthCode === sampleAuthCode65 &&
+      decOk65?.lastShareCode === sampleShareCode65 &&
+      decWrongUid65 === null &&
+      decTamperedCt65 === null &&
+      decTamperedTag65 === null &&
+      badAuthRejected65 &&
+      badShareRejected65 &&
+      redactionClean65 &&
+      saved65?.meta?.hasAuthCode === true &&
+      diskMode65 === 0o600 &&
+      zeroPlainDisk65 &&
+      zeroPlainMeta65 &&
+      internal65.active === true &&
+      internal65.steamAuthCode === sampleAuthCode65 &&
+      reloadedInternal65.steamAuthCode === sampleAuthCode65 &&
+      crossUidRestore65.restored === false &&
+      selfRestore65.restored === true &&
+      afterRestoreInternal65.steamAuthCode === sampleAuthCode65 &&
+      updatedState65.meta.lastShareCode === nextShareCode65 &&
+      updatedState65.meta.lastSyncStatus === 'synced' &&
+      afterUpdateInternal65.steamAuthCode === sampleAuthCode65 &&
+      afterUpdateInternal65.lastShareCode === nextShareCode65 &&
+      removed65.enabled === false &&
+      syncVaultMod.resolveUserSyncCredentials(uidA65).active === false &&
+      rulesCoverage65
+    );
+    vaultDetail65 = `aadReject=${decWrongUid65 === null}, tamperReject=${decTamperedCt65 === null && decTamperedTag65 === null}, diskZeroPlain=${zeroPlainDisk65}, mode=${diskMode65.toString(8)}, restore=${selfRestore65.restored}, crossUidBlock=${!crossUidRestore65.restored}, rules=${rulesCoverage65}`;
+  } finally {
+    syncVaultMod.resetSyncVaultCacheForTest();
+    if (prevStoreEnv65 === undefined) delete process.env.SYNC_VAULT_STORE_PATH;
+    else process.env.SYNC_VAULT_STORE_PATH = prevStoreEnv65;
+    if (prevSecretEnv65 === undefined) delete process.env.SYNC_VAULT_SECRET;
+    else process.env.SYNC_VAULT_SECRET = prevSecretEnv65;
+    if (fs.existsSync(tmpSyncStore65)) fs.unlinkSync(tmpSyncStore65);
+  }
+
+  assert(
+    vaultOk65,
+    'Action 5.1.1: /users/{uid}/vault/sync Firestore isolation rules + AES-256-GCM+AAD sync vault service work cleanly with zero plaintext leaks',
+    vaultDetail65,
+    'Action 5.1.1 sync vault crypto & Firestore isolation verified'
+  );
+}
+
+console.log('\n66) Action 5.1.2 — Steam Match Sharing Code Base57 Decoder & SSRF-Safe Sync Client');
+{
+  const steamSyncMod = await import(new URL('../../server/services/steam-sync.js', import.meta.url).href);
+  const envCfgMod = await import(new URL('../../server/config/env.js', import.meta.url).href);
+  const envExampleSrc66 = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
+
+  // 1) Known official Base57 Share Code test vector + lossless roundtrip
+  const refShareCode66 = 'CSGO-GADqf-jjyJ8-cSP2r-smZRo-TO2xK';
+  const decRef66 = steamSyncMod.decodeMatchShareCode(refShareCode66);
+  const reEncodedRef66 = steamSyncMod.encodeMatchShareCode({
+    matchId: decRef66.matchId,
+    outcomeId: decRef66.outcomeId,
+    tokenId: decRef66.tokenId,
+  });
+
+  const roundTripPayload66 = {
+    matchId: '3690123456789012345',
+    outcomeId: '3690987654321098765',
+    tokenId: 49152,
+  };
+  const encodedCustom66 = steamSyncMod.encodeMatchShareCode(roundTripPayload66);
+  const decodedCustom66 = steamSyncMod.decodeMatchShareCode(encodedCustom66);
+
+  // Reject ambiguous Base57 characters (0, 1, I, l, g) and invalid length
+  let badCharRejected66 = false;
+  try { steamSyncMod.decodeMatchShareCode('CSGO-00000-11111-IIIII-lllll-ggggg', { locale: 'en' }); } catch (e) {
+    badCharRejected66 = (e?.status || e?.statusCode) === 400;
+  }
+
+  // 2) SSRF Host Guard
+  const ssrfBlockedInputs66 = [
+    'http://api.steampowered.com/ICSGOPlayers_730/GetNextMatchSharingCode/v1',
+    'https://127.0.0.1/ICSGOPlayers_730/GetNextMatchSharingCode/v1',
+    'https://169.254.169.254/latest/meta-data/',
+    'https://evil.com/api.steampowered.com/ICSGOPlayers_730/GetNextMatchSharingCode/v1',
+    'https://steamcommunity.com/ICSGOPlayers_730/GetNextMatchSharingCode/v1',
+    'https://user:pass@api.steampowered.com/ICSGOPlayers_730/GetNextMatchSharingCode/v1',
+    'https://api.steampowered.com:8443/ICSGOPlayers_730/GetNextMatchSharingCode/v1',
+  ];
+  const ssrfAllBlocked66 = ssrfBlockedInputs66.every((badUrl) => {
+    try {
+      steamSyncMod.assertSafeSteamSyncUrl(badUrl);
+      return false;
+    } catch (e) {
+      return (e?.status || e?.statusCode) === 403;
+    }
+  });
+  const builtUrl66 = steamSyncMod.buildNextMatchSharingCodeUrl({
+    apiKey: 'STEAM_KEY_EXAMPLE_66',
+    steamId64: '76561198012345678',
+    steamAuthCode: 'ABCD-EFGH1-JKLM',
+    knownCode: refShareCode66,
+  });
+
+  // 3) <= 10 matches cap per sync run, redirect: 'error', HTTP 202, 403, cycle guard & secret redaction
+  const syntheticChain66 = Array.from({ length: 14 }, (_, idx) =>
+    steamSyncMod.encodeMatchShareCode({
+      matchId: (3700000000000000000n + BigInt(idx + 1)).toString(),
+      outcomeId: (3700000000000001000n + BigInt(idx + 1)).toString(),
+      tokenId: 1000 + idx,
+    })
+  );
+  let callCountCap66 = 0;
+  let allRedirectsError66 = true;
+  let allHostsPinned66 = true;
+  const mockFetchChain66 = async (url, init) => {
+    const u = new URL(url);
+    if (u.hostname !== 'api.steampowered.com' || u.protocol !== 'https:') allHostsPinned66 = false;
+    if (init?.redirect !== 'error') allRedirectsError66 = false;
+    const nextCode = syntheticChain66[callCountCap66];
+    callCountCap66 += 1;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ result: { nextcode: nextCode } }),
+    };
+  };
+
+  const capResult66 = await steamSyncMod.fetchRecentSteamShareCodes({
+    steamId64: '76561198012345678',
+    steamAuthCode: 'ABCD-EFGH1-JKLM',
+    knownCode: refShareCode66,
+    apiKey: 'STEAM_WEB_TEST_SECRET_66',
+    maxMatches: 50, // Deliberately request > 10 to prove strict cap
+    fetchFn: mockFetchChain66,
+  });
+
+  // Partial 2 matches + HTTP 202 termination
+  let partialIdx66 = 0;
+  const partialResult66 = await steamSyncMod.fetchRecentSteamShareCodes({
+    steamId64: '76561198012345678',
+    steamAuthCode: 'ABCD-EFGH1-JKLM',
+    knownCode: refShareCode66,
+    apiKey: 'STEAM_WEB_TEST_SECRET_66',
+    fetchFn: async () => {
+      if (partialIdx66 < 2) {
+        const nc = syntheticChain66[partialIdx66];
+        partialIdx66 += 1;
+        return { ok: true, status: 200, json: async () => ({ result: { nextcode: nc } }) };
+      }
+      return { ok: true, status: 202, json: async () => ({}) };
+    },
+  });
+
+  // Immediate up_to_date via 202
+  const upToDateResult66 = await steamSyncMod.fetchRecentSteamShareCodes({
+    steamId64: '76561198012345678',
+    steamAuthCode: 'ABCD-EFGH1-JKLM',
+    knownCode: refShareCode66,
+    apiKey: 'STEAM_WEB_TEST_SECRET_66',
+    fetchFn: async () => ({ ok: true, status: 202 }),
+  });
+
+  // 403 auth error
+  const authErrResult66 = await steamSyncMod.fetchRecentSteamShareCodes({
+    steamId64: '76561198012345678',
+    steamAuthCode: 'ABCD-EFGH1-JKLM',
+    knownCode: refShareCode66,
+    apiKey: 'STEAM_WEB_TEST_SECRET_66',
+    locale: 'en',
+    fetchFn: async () => ({ ok: false, status: 403 }),
+  });
+
+  // Network error containing apiKey + steamAuthCode must scrub secrets cleanly
+  const netErrResult66 = await steamSyncMod.fetchNextMatchSharingCodeStep({
+    steamId64: '76561198012345678',
+    steamAuthCode: 'ABCD-EFGH1-JKLM',
+    knownCode: refShareCode66,
+    apiKey: 'STEAM_WEB_TEST_SECRET_66',
+    fetchFn: async (u) => { throw new Error(`Request failed for ${u}`); },
+  });
+
+  // Missing STEAM_WEB_API_KEY throws clean 503
+  let missingKeyRejected66 = false;
+  try {
+    await steamSyncMod.fetchNextMatchSharingCodeStep({
+      steamId64: '76561198012345678',
+      steamAuthCode: 'ABCD-EFGH1-JKLM',
+      knownCode: refShareCode66,
+      apiKey: '',
+      locale: 'fa',
+    });
+  } catch (e) {
+    missingKeyRejected66 = (e?.status || e?.statusCode) === 503;
+  }
+
+  const syncModOk66 = Boolean(
+    STEAM_SHARECODE_CHECK_66(decRef66, reEncodedRef66, refShareCode66) &&
+    decodedCustom66.matchId === roundTripPayload66.matchId &&
+    decodedCustom66.outcomeId === roundTripPayload66.outcomeId &&
+    decodedCustom66.tokenId === roundTripPayload66.tokenId &&
+    badCharRejected66 &&
+    ssrfAllBlocked66 &&
+    builtUrl66.startsWith('https://api.steampowered.com/ICSGOPlayers_730/GetNextMatchSharingCode/v1?') &&
+    envExampleSrc66.includes('STEAM_WEB_API_KEY=') &&
+    envCfgMod.STEAM_SYNC_MAX_MATCHES_PER_RUN === 10 &&
+    typeof envCfgMod.getSteamWebApiKey === 'function' &&
+    allHostsPinned66 &&
+    allRedirectsError66 &&
+    capResult66.ok === true &&
+    capResult66.status === 'synced' &&
+    capResult66.matches.length === 10 &&
+    capResult66.checkedSteps === 10 &&
+    capResult66.truncatedByCap === true &&
+    capResult66.latestShareCode === syntheticChain66[9] &&
+    partialResult66.ok === true &&
+    partialResult66.status === 'synced' &&
+    partialResult66.matches.length === 2 &&
+    partialResult66.truncatedByCap === false &&
+    upToDateResult66.ok === true &&
+    upToDateResult66.status === 'up_to_date' &&
+    upToDateResult66.matches.length === 0 &&
+    authErrResult66.ok === false &&
+    authErrResult66.status === 'auth_error' &&
+    netErrResult66.ok === false &&
+    !String(netErrResult66.error || '').includes('STEAM_WEB_TEST_SECRET_66') &&
+    !String(netErrResult66.error || '').includes('ABCD-EFGH1-JKLM') &&
+    missingKeyRejected66
+  );
+
+  function STEAM_SHARECODE_CHECK_66(dec, reEnc, orig) {
+    return (
+      dec.matchId === '3230642215713767580' &&
+      dec.outcomeId === '3230647599455273103' &&
+      dec.tokenId === 55788 &&
+      dec.externalMatchKey === 'steam_share:3230642215713767580' &&
+      reEnc === orig
+    );
+  }
+
+  assert(
+    syncModOk66,
+    'Action 5.1.2: Steam Share Code Base57 decoder/encoder, SSRF host guard, <=10 match sync cap, secret redaction & STEAM_WEB_API_KEY config verify cleanly',
+    `vector=${decRef66.matchId}/${decRef66.outcomeId}/${decRef66.tokenId}, ssrfBlocked=${ssrfAllBlocked66}, cap=${capResult66.matches.length}/${capResult66.truncatedByCap}, partial=${partialResult66.matches.length}, scrub=${!String(netErrResult66.error || '').includes('ABCD-EFGH1-JKLM')}`,
+    'Action 5.1.2 Steam Share Code decoder & SSRF guard verified'
+  );
+
+  // [67] Action 5.1.3: Valve Replay URL Resolver, Explicit demo_expired Handling & externalMatchKey Dedup
+  console.log('\n[67] Action 5.1.3 — Valve Replay Resolver, demo_expired & externalMatchKey Deduplication');
+  const {
+    buildValveReplayCandidateUrls,
+    probeValveReplayUrl,
+    resolveValveDemoDownloadUrl,
+    resolveValveDemosBatch,
+    buildMatchDeduplicationIndex,
+    findDuplicateMatchInIndex,
+    filterUnprocessedMatches,
+    normalizeExternalMatchKey,
+    normalizeSourceSha256,
+  } = await import('../../server/services/steam-sync.js');
+
+  const candUrls67 = await buildValveReplayCandidateUrls({
+    shareCode: 'CSGO-GADqf-jjyJ8-cSP2r-smZRo-TO2xK',
+    clusterHints: [152],
+    allowInsecureHttpFallback: true,
+  });
+  const hasCanonicalValveUrls67 =
+    candUrls67.includes('https://replay152.valve.net/730/003230642215713767580_003230647599455273103.dem.bz2') &&
+    candUrls67.includes('http://replay152.valve.net/730/3230642215713767580_3230647599455273103_55788.dem.bz2');
+
+  let blockedExplicitSsrfCount67 = 0;
+  for (const badExplicit of [
+    'http://127.0.0.1/730/match.dem.bz2',
+    'https://evil.example.com/730/match.dem.bz2',
+    'https://replay152.valve.net/730/payload.exe',
+  ]) {
+    try {
+      await buildValveReplayCandidateUrls({
+        shareCode: 'CSGO-GADqf-jjyJ8-cSP2r-smZRo-TO2xK',
+        explicitReplayUrl: badExplicit,
+      });
+    } catch {
+      blockedExplicitSsrfCount67 += 1;
+    }
+  }
+
+  let redirectSsrfBlocked67 = false;
+  try {
+    await probeValveReplayUrl('https://replay152.valve.net/730/003230642215713767580_003230647599455273103.dem.bz2', {
+      skipDnsLookup: true,
+      fetchFn: async () => new Response(null, {
+        status: 302,
+        headers: { location: 'http://169.254.169.254/latest/meta-data/match.dem.bz2' },
+      }),
+    });
+  } catch {
+    redirectSsrfBlocked67 = true;
+  }
+
+  const probeExpired404_67 = await probeValveReplayUrl(
+    'https://replay152.valve.net/730/003230642215713767580_003230647599455273103.dem.bz2',
+    { skipDnsLookup: true, fetchFn: async () => new Response(null, { status: 404 }) }
+  );
+  const probeExpiredHtml67 = await probeValveReplayUrl(
+    'https://replay152.valve.net/730/003230642215713767580_003230647599455273103.dem.bz2',
+    {
+      skipDnsLookup: true,
+      fetchFn: async () => new Response('<html>expired</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }),
+    }
+  );
+  const probe405Bz2Ok67 = await probeValveReplayUrl(
+    'https://replay152.valve.net/730/003230642215713767580_003230647599455273103.dem.bz2',
+    {
+      skipDnsLookup: true,
+      fetchFn: async (_url, opts) => {
+        if (opts?.method === 'HEAD') return new Response(null, { status: 405 });
+        return new Response(new Uint8Array([0x42, 0x5a, 0x68, 0x39, 0x31, 0x41]), {
+          status: 206,
+          headers: { 'content-type': 'application/x-bzip2', 'content-length': '1048576' },
+        });
+      },
+    }
+  );
+  const probe405HtmlExpired67 = await probeValveReplayUrl(
+    'https://replay152.valve.net/730/003230642215713767580_003230647599455273103.dem.bz2',
+    {
+      skipDnsLookup: true,
+      fetchFn: async (_url, opts) => {
+        if (opts?.method === 'HEAD') return new Response(null, { status: 405 });
+        return new Response('<!DOCTYPE html><html>404</html>', {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        });
+      },
+    }
+  );
+
+  let dupFetchCalls67 = 0;
+  const sampleSha67 = 'a'.repeat(64);
+  const existingMatches67 = [
+    {
+      id: 'pm_existing_1',
+      externalMatchKey: 'steam_share:3230642215713767580',
+      sourceSha256: sampleSha67,
+    },
+  ];
+  const dedupSkipRes67 = await resolveValveDemoDownloadUrl({
+    shareCode: 'CSGO-GADqf-jjyJ8-cSP2r-smZRo-TO2xK',
+    clusterHints: [152],
+    existingMatches: existingMatches67,
+    skipDnsLookup: true,
+    fetchFn: async () => {
+      dupFetchCalls67 += 1;
+      return new Response(null, { status: 200 });
+    },
+  });
+
+  const expiredResolveRes67 = await resolveValveDemoDownloadUrl({
+    matchId: '3230642215713767999',
+    outcomeId: '3230647599455273999',
+    tokenId: 55789,
+    clusterHints: [152],
+    existingMatches: existingMatches67,
+    skipDnsLookup: true,
+    fetchFn: async () => new Response(null, { status: 410 }),
+  });
+
+  const batchRes67 = await resolveValveDemosBatch(
+    [
+      { shareCode: 'CSGO-GADqf-jjyJ8-cSP2r-smZRo-TO2xK', clusterHints: [152] }, // already processed -> skipped
+      { matchId: '3230642215713767999', outcomeId: '3230647599455273999', tokenId: 55789, clusterHints: [152] }, // duplicate in batch once processed below
+      { matchId: '3230642215713767999', outcomeId: '3230647599455273999', tokenId: 55789, clusterHints: [152] }, // batchDuplicate -> skipped
+      { matchId: '3230642215713768001', outcomeId: '3230647599455278001', tokenId: 55790, clusterHints: [196] }, // expired 404
+    ],
+    {
+      existingMatches: existingMatches67,
+      skipDnsLookup: true,
+      fetchFn: async (u) => {
+        if (String(u).includes('replay152.valve.net/730/003230642215713767999')) {
+          return new Response(null, { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': '2097152' } });
+        }
+        return new Response(null, { status: 404 });
+      },
+    }
+  );
+
+  const runnerText67 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-pipeline/runner.js'), 'utf8');
+  const routesText67 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/demo.routes.js'), 'utf8');
+  const driveIndexText67 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-index.js'), 'utf8');
+  const driveBarrelText67 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive.js'), 'utf8');
+  const fbClientText67 = fs.readFileSync(path.join(ROOT_DIR, 'public/firebase-client.js'), 'utf8');
+  const blueprintText67 = fs.readFileSync(path.join(ROOT_DIR, 'firebase-blueprint.json'), 'utf8');
+  const rulesText67 = fs.readFileSync(path.join(ROOT_DIR, 'firestore.rules'), 'utf8');
+
+  const dedupIdx67 = buildMatchDeduplicationIndex(existingMatches67);
+  const shaDup67 = findDuplicateMatchInIndex({ sourceSha256: sampleSha67.toUpperCase() }, dedupIdx67);
+  const normKeyOk67 = normalizeExternalMatchKey('steam_share:3230642215713767580') === 'steam_share:3230642215713767580' &&
+    normalizeExternalMatchKey('bad key with spaces') === '' &&
+    normalizeSourceSha256(sampleSha67.toUpperCase()) === sampleSha67;
+
+  const contractWired67 =
+    runnerText67.includes("expiredErr.code = 'DEMO_EXPIRED'") &&
+    runnerText67.includes("expiredErr.syncStatus = 'demo_expired'") &&
+    routesText67.includes('errorCode:') &&
+    routesText67.includes('syncStatus:') &&
+    driveIndexText67.includes('export function findDuplicateMatchRecord(') &&
+    driveIndexText67.includes('export function hasProcessedExternalMatchKey(') &&
+    driveIndexText67.includes('opts.skipIfDuplicate') &&
+    driveBarrelText67.includes('hasProcessedExternalMatchKey') &&
+    fbClientText67.includes('externalMatchKeyMax: 96') &&
+    blueprintText67.includes('"externalMatchKey"') &&
+    rulesText67.includes("'externalMatchKey'");
+
+  const action513Ok67 = Boolean(
+    hasCanonicalValveUrls67 &&
+    blockedExplicitSsrfCount67 === 3 &&
+    redirectSsrfBlocked67 &&
+    probeExpired404_67.status === 'demo_expired' &&
+    probeExpired404_67.code === 'DEMO_EXPIRED' &&
+    probeExpiredHtml67.status === 'demo_expired' &&
+    probe405Bz2Ok67.ok === true &&
+    probe405Bz2Ok67.status === 'available' &&
+    probe405HtmlExpired67.status === 'demo_expired' &&
+    dupFetchCalls67 === 0 &&
+    dedupSkipRes67.status === 'duplicate_skipped' &&
+    dedupSkipRes67.code === 'ALREADY_PROCESSED' &&
+    expiredResolveRes67.status === 'demo_expired' &&
+    expiredResolveRes67.code === 'DEMO_EXPIRED' &&
+    batchRes67.duplicateCount === 2 &&
+    batchRes67.availableCount === 1 &&
+    batchRes67.expiredCount === 1 &&
+    shaDup67.isDuplicate &&
+    shaDup67.reason === 'sourceSha256' &&
+    normKeyOk67 &&
+    filterUnprocessedMatches(existingMatches67, dedupIdx67).fresh.length === 0 &&
+    contractWired67
+  );
+
+  assert(
+    action513Ok67,
+    'Action 5.1.3: Valve replay URL resolver, SSRF redirect guard, explicit demo_expired state & externalMatchKey/sourceSha256 deduplication verify across server, Drive index & Firestore',
+    `urls=${candUrls67.length}, ssrf=${blockedExplicitSsrfCount67}/3+redir=${redirectSsrfBlocked67}, dupZeroFetch=${dupFetchCalls67 === 0}, expired=${expiredResolveRes67.code}, batch=${batchRes67.duplicateCount}dup/${batchRes67.availableCount}ok/${batchRes67.expiredCount}exp`,
+    'Action 5.1.3 Valve replay resolver & externalMatchKey dedup verified'
+  );
+}
+
+// [68] Action 5.2.1: FACEIT_API_KEY Server-Only Config & SSRF-Safe FACEIT Open API v4 Service
+{
+  console.log('\n[68] Action 5.2.1 — FACEIT Open API v4 Client, CDN Whitelist & Anti-SSRF Guards');
+  const envCfg68 = await import('../../server/config/env.js');
+  const faceitMod = await import('../../server/services/faceit.js');
+
+  const envExampleSrc68 = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
+  const walkFiles68 = (dir) => {
+    const out = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) out.push(...walkFiles68(full));
+      else if (/\.(js|html|css|json)$/i.test(ent.name)) out.push(full);
+    }
+    return out;
+  };
+  const publicFiles68 = walkFiles68(path.join(ROOT_DIR, 'public'));
+  const leakedInPublic68 = publicFiles68.some((p) => fs.readFileSync(p, 'utf8').includes('FACEIT_API_KEY'));
+
+  const okApiUrl68 = await faceitMod.assertSafeFaceitApiUrl(
+    'https://open.api.faceit.com/data/v4/players?game=cs2&nickname=TestUser',
+    { skipDnsLookup: true }
+  );
+  const badApiUrls68 = [
+    'http://open.api.faceit.com/data/v4/players?game=cs2',
+    'https://127.0.0.1/data/v4/players',
+    'https://169.254.169.254/latest/meta-data/',
+    'https://evil.example.com/data/v4/players',
+    'https://user:pass@open.api.faceit.com/data/v4/players',
+    'https://open.api.faceit.com:8443/data/v4/players',
+    'https://open.api.faceit.com/admin/internal',
+  ];
+  let blockedApiCount68 = 0;
+  for (const u of badApiUrls68) {
+    try {
+      await faceitMod.assertSafeFaceitApiUrl(u, { skipDnsLookup: true });
+    } catch {
+      blockedApiCount68 += 1;
+    }
+  }
+
+  const okCdn1_68 = await faceitMod.validateFaceitDemoDownloadUrl(
+    'https://demos-europe-west2.faceit-cdn.net/cs2/match_1.dem.gz',
+    { skipDnsLookup: true }
+  );
+  const okCdn2_68 = await faceitMod.validateFaceitDemoDownloadUrl(
+    'https://f002.backblazeb2.com/file/faceit-demos/match_2.dem.bz2',
+    { skipDnsLookup: true }
+  );
+  const okCdn3_68 = await faceitMod.validateFaceitDemoDownloadUrl(
+    'https://demos.faceit.com/cs2/match_3.dem',
+    { skipDnsLookup: true }
+  );
+
+  const badCdnUrls68 = [
+    'http://demos-europe-west2.faceit-cdn.net/cs2/match.dem.gz',
+    'http://127.0.0.1/match.dem.gz',
+    'https://127.0.0.1/match.dem.gz',
+    'https://169.254.169.254/latest/meta-data/match.dem.gz',
+    'https://10.0.0.5/match.dem.gz',
+    'https://[::1]/match.dem.gz',
+    'https://localhost/match.dem.gz',
+    'https://user:pass@demos.faceit.com/cs2/match.dem.gz',
+    'https://demos.faceit.com:8443/cs2/match.dem.gz',
+    'https://evil.example.com/cs2/match.dem.gz',
+    'https://demos.faceit.com/cs2/payload.sh',
+  ];
+  let blockedCdnCount68 = 0;
+  for (const u of badCdnUrls68) {
+    try {
+      await faceitMod.validateFaceitDemoDownloadUrl(u, { skipDnsLookup: true });
+    } catch {
+      blockedCdnCount68 += 1;
+    }
+  }
+
+  let redirectBlocked68 = false;
+  try {
+    await faceitMod.probeFaceitDemoUrl('https://demos-europe-west2.faceit-cdn.net/cs2/match.dem.gz', {
+      skipDnsLookup: true,
+      fetchFn: async () => new Response(null, {
+        status: 302,
+        headers: { location: 'https://169.254.169.254/latest/meta-data/a.dem.gz' },
+      }),
+    });
+  } catch (err) {
+    redirectBlocked68 = err?.status === 403 || err?.status === 400;
+  }
+
+  let redirectHttpDowngradeBlocked68 = false;
+  try {
+    await faceitMod.probeFaceitDemoUrl('https://demos-europe-west2.faceit-cdn.net/cs2/match.dem.gz', {
+      skipDnsLookup: true,
+      fetchFn: async () => new Response(null, {
+        status: 302,
+        headers: { location: 'http://10.0.0.1/a.dem.gz' },
+      }),
+    });
+  } catch (err) {
+    redirectHttpDowngradeBlocked68 = err?.status === 403 || err?.status === 400;
+  }
+
+  const probeGzipOk68 = await faceitMod.probeFaceitDemoUrl('https://demos-europe-west2.faceit-cdn.net/cs2/match.dem.gz', {
+    skipDnsLookup: true,
+    fetchFn: async (_u, opts) => {
+      if (opts?.method === 'HEAD') return new Response(null, { status: 405 });
+      return new Response(new Uint8Array([0x1f, 0x8b, 0x08, 0x00]), {
+        status: 206,
+        headers: { 'content-type': 'application/gzip', 'content-length': '4194304' },
+      });
+    },
+  });
+  const probeExpired410_68 = await faceitMod.probeFaceitDemoUrl('https://demos-europe-west2.faceit-cdn.net/cs2/old.dem.gz', {
+    skipDnsLookup: true,
+    fetchFn: async () => new Response(null, { status: 410 }),
+  });
+
+  let missingKeyRejected68 = false;
+  try {
+    await faceitMod.connectFaceitPlayer({
+      nickname: 's1mple',
+      apiKey: '',
+      skipDnsLookup: true,
+      fetchFn: async () => new Response('{}', { status: 200 }),
+    });
+  } catch (err) {
+    missingKeyRejected68 = err?.status === 503 && err?.code === 'FACEIT_KEY_MISSING';
+  }
+
+  let steamMismatchBlocked68 = false;
+  try {
+    await faceitMod.connectFaceitPlayer({
+      steamId64: '76561198000000001',
+      apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+      skipDnsLookup: true,
+      fetchFn: async () => new Response(JSON.stringify({
+        player_id: 'f-player-1',
+        nickname: 'SpoofedUser',
+        steam_id_64: '76561198999999999',
+        games: { cs2: { skill_level: 10, faceit_elo: 2450, region: 'EU', game_player_id: '76561198999999999' } },
+      }), { status: 200 }),
+    });
+  } catch (err) {
+    steamMismatchBlocked68 = err?.status === 403;
+  }
+
+  let seenApiRedirectMode68 = '';
+  let seenAuthHeader68 = '';
+  const connectedPlayer68 = await faceitMod.connectFaceitPlayer({
+    steamId64: '76561198000000001',
+    apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+    skipDnsLookup: true,
+    fetchFn: async (u, opts) => {
+      seenApiRedirectMode68 = opts?.redirect || '';
+      seenAuthHeader68 = opts?.headers?.Authorization || '';
+      if (!String(u).includes('game=cs2') || !String(u).includes('76561198000000001')) {
+        return new Response('bad query', { status: 400 });
+      }
+      return new Response(JSON.stringify({
+        player_id: 'f-player-1',
+        nickname: 'AriaPro',
+        country: 'IR',
+        steam_id_64: '76561198000000001',
+        games: { cs2: { skill_level: 9, faceit_elo: 1945, region: 'EU', game_player_id: '76561198000000001' } },
+      }), { status: 200 });
+    },
+  });
+
+  let redactedErrMsg68 = '';
+  try {
+    await faceitMod.getFaceitPlayerProfile('f-player-1', {
+      apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+      skipDnsLookup: true,
+      fetchFn: async () => {
+        throw new Error('Request failed with Bearer FACEIT_TEST_SECRET_KEY_68 and ?token=abc123secret');
+      },
+    });
+  } catch (err) {
+    redactedErrMsg68 = String(err?.message || '');
+  }
+
+  const historyRes68 = await faceitMod.fetchFaceitPlayerCs2History('f-player-1', {
+    limit: 99,
+    apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+    skipDnsLookup: true,
+    fetchFn: async (u) => {
+      const parsed = new URL(u);
+      const capOk = Number(parsed.searchParams.get('limit')) === 20 && parsed.searchParams.get('game') === 'cs2';
+      return new Response(JSON.stringify({
+        items: capOk ? [
+          {
+            match_id: '1-faceit-match-100',
+            game_id: 'cs2',
+            region: 'EU',
+            started_at: 1735000000,
+            finished_at: 1735002400,
+            voting: { map: { pick: ['de_mirage'] } },
+            teams: {
+              faction1: { players: [{ player_id: 'other-1' }] },
+              faction2: { players: [{ player_id: 'f-player-1' }] },
+            },
+            results: { winner: 'faction2', score: { faction1: 9, faction2: 13 } },
+          },
+        ] : [],
+      }), { status: 200 });
+    },
+  });
+
+  const matchDetails68 = await faceitMod.fetchFaceitMatchDetails('1-faceit-match-100', {
+    playerId: 'f-player-1',
+    apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+    skipDnsLookup: true,
+    fetchFn: async () => new Response(JSON.stringify({
+      match_id: '1-faceit-match-100',
+      game_id: 'cs2',
+      demo_url: [
+        'http://169.254.169.254/latest/meta-data/evil.dem.gz',
+        'https://demos-europe-west2.faceit-cdn.net/cs2/1-faceit-match-100.dem.gz',
+      ],
+      teams: { faction2: { players: [{ player_id: 'f-player-1' }] } },
+      results: { winner: 'faction2', score: { faction1: 9, faction2: 13 } },
+    }), { status: 200 }),
+  });
+
+  let badExchangeInputBlocked68 = false;
+  try {
+    await faceitMod.exchangeFaceitSignedDemoUrl('https://evil.example.com/a.dem.gz', {
+      apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+      skipDnsLookup: true,
+    });
+  } catch {
+    badExchangeInputBlocked68 = true;
+  }
+
+  let dupNetworkCalls68 = 0;
+  const dedupSkipFaceit68 = await faceitMod.resolveFaceitMatchDemoUrl('1-faceit-match-already', {
+    existingMatches: [{ id: 'pm_f1', externalMatchKey: 'faceit:1-faceit-match-already' }],
+    apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+    skipDnsLookup: true,
+    fetchFn: async () => {
+      dupNetworkCalls68 += 1;
+      return new Response('{}', { status: 200 });
+    },
+  });
+
+  const resolvedSigned68 = await faceitMod.resolveFaceitMatchDemoUrl('1-faceit-match-200', {
+    playerId: 'f-player-1',
+    apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+    skipDnsLookup: true,
+    fetchFn: async (u, opts) => {
+      const urlStr = String(u);
+      if (urlStr.includes('/data/v4/matches/1-faceit-match-200')) {
+        return new Response(JSON.stringify({
+          match_id: '1-faceit-match-200',
+          game_id: 'cs2',
+          demo_url: ['https://demos-europe-west2.faceit-cdn.net/cs2/1-faceit-match-200.dem.gz'],
+          teams: { faction1: { players: [{ player_id: 'f-player-1' }] } },
+          results: { winner: 'faction1', score: { faction1: 13, faction2: 7 } },
+        }), { status: 200 });
+      }
+      if (urlStr === faceitMod.FACEIT_DOWNLOAD_V2_URL) {
+        return new Response(JSON.stringify({
+          payload: { download_url: 'https://f002.backblazeb2.com/file/faceit-demos/1-faceit-match-200.dem.gz?token=signed123' },
+        }), { status: 200 });
+      }
+      if (urlStr.startsWith('https://demos-europe-west2.faceit-cdn.net/')) {
+        return new Response(null, { status: 403 });
+      }
+      if (urlStr.startsWith('https://f002.backblazeb2.com/')) {
+        if (opts?.method === 'HEAD') return new Response(null, { status: 405 });
+        return new Response(new Uint8Array([0x1f, 0x8b, 0x08, 0x00]), {
+          status: 206,
+          headers: { 'content-type': 'application/gzip', 'content-length': '8388608' },
+        });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  const expiredWithSummary68 = await faceitMod.resolveFaceitMatchDemoUrl('1-faceit-match-expired', {
+    playerId: 'f-player-1',
+    apiKey: 'FACEIT_TEST_SECRET_KEY_68',
+    skipDnsLookup: true,
+    fetchFn: async (u) => {
+      if (String(u).includes('/data/v4/matches/')) {
+        return new Response(JSON.stringify({
+          match_id: '1-faceit-match-expired',
+          game_id: 'cs2',
+          demo_url: [],
+          teams: { faction1: { players: [{ player_id: 'f-player-1' }] } },
+          results: { winner: 'faction2', score: { faction1: 6, faction2: 13 } },
+        }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  const action521Ok68 = Boolean(
+    envExampleSrc68.includes('FACEIT_API_KEY=') &&
+    !leakedInPublic68 &&
+    envCfg68.FACEIT_SYNC_MAX_MATCHES_PER_RUN === 20 &&
+    typeof envCfg68.getFaceitApiKey === 'function' &&
+    okApiUrl68.startsWith('https://open.api.faceit.com/data/v4/') &&
+    blockedApiCount68 === badApiUrls68.length &&
+    okCdn1_68.compression === 'gz' &&
+    okCdn2_68.compression === 'bz2' &&
+    okCdn3_68.compression === 'none' &&
+    blockedCdnCount68 === badCdnUrls68.length &&
+    redirectBlocked68 &&
+    redirectHttpDowngradeBlocked68 &&
+    probeGzipOk68.ok === true &&
+    probeGzipOk68.compression === 'gz' &&
+    probeExpired410_68.status === 'demo_expired' &&
+    probeExpired410_68.code === 'DEMO_EXPIRED' &&
+    missingKeyRejected68 &&
+    steamMismatchBlocked68 &&
+    seenApiRedirectMode68 === 'error' &&
+    seenAuthHeader68 === 'Bearer FACEIT_TEST_SECRET_KEY_68' &&
+    connectedPlayer68.playerId === 'f-player-1' &&
+    connectedPlayer68.faceitElo === 1945 &&
+    connectedPlayer68.skillLevel === 9 &&
+    connectedPlayer68.verifiedBySteamId === true &&
+    !redactedErrMsg68.includes('FACEIT_TEST_SECRET_KEY_68') &&
+    !redactedErrMsg68.includes('abc123secret') &&
+    historyRes68.limit === 20 &&
+    historyRes68.matches.length === 1 &&
+    historyRes68.matches[0].externalMatchKey === 'faceit:1-faceit-match-100' &&
+    historyRes68.matches[0].result === 'W' &&
+    historyRes68.matches[0].team1Score === 13 &&
+    historyRes68.matches[0].team2Score === 9 &&
+    historyRes68.matches[0].mapName === 'de_mirage' &&
+    matchDetails68.validDemoUrls.length === 1 &&
+    matchDetails68.rejectedDemoUrls.length === 1 &&
+    badExchangeInputBlocked68 &&
+    dupNetworkCalls68 === 0 &&
+    dedupSkipFaceit68.status === 'duplicate_skipped' &&
+    dedupSkipFaceit68.code === 'ALREADY_PROCESSED' &&
+    resolvedSigned68.ok === true &&
+    resolvedSigned68.downloadUrl.startsWith('https://f002.backblazeb2.com/file/faceit-demos/') &&
+    expiredWithSummary68.status === 'demo_expired' &&
+    expiredWithSummary68.code === 'DEMO_EXPIRED' &&
+    expiredWithSummary68.matchSummary?.team1Score === 6 &&
+    expiredWithSummary68.matchSummary?.team2Score === 13
+  );
+
+  assert(
+    action521Ok68,
+    'Action 5.2.1: FACEIT_API_KEY server isolation, SSRF CDN/redirect guards, player CS2 connect/ELO/history, signed demo exchange & expired summary preservation verify cleanly',
+    `apiBlocked=${blockedApiCount68}/${badApiUrls68.length}, cdnBlocked=${blockedCdnCount68}/${badCdnUrls68.length}, redir=${redirectBlocked68}/${redirectHttpDowngradeBlocked68}, elo=${connectedPlayer68.faceitElo}, signed=${resolvedSigned68.ok}, dedupZero=${dupNetworkCalls68 === 0}, exp=${expiredWithSummary68.code}`,
+    'Action 5.2.1 FACEIT Open API v4 & anti-SSRF CDN client verified'
+  );
+}
+
+// [69] Action 5.2.2: Auto-Sync Coordinator, /api/sync Routes, Quota/Queue/Security Guards & CS2 Data Drive Stream
+{
+  console.log('\n[69] Action 5.2.2 — Auto-Sync Service, /api/sync Routes, .dem.gz Bomb Guard, Quota & CS2 Data Drive Stream');
+  const zlibMod69 = await import('node:zlib');
+  const tmpSyncStore69 = path.join('/tmp', `cs2-sync-vault-69-${process.pid}.json`);
+  const tmpQuotaStore69 = path.join('/tmp', `cs2-quota-69-${process.pid}.json`);
+  const tmpWorkDir69 = path.join('/tmp', `cs2-sync-work-69-${process.pid}`);
+  const prevSyncStoreEnv69 = process.env.SYNC_VAULT_STORE_PATH;
+  const prevSyncSecretEnv69 = process.env.SYNC_VAULT_SECRET;
+  const prevQuotaStoreEnv69 = process.env.QUOTA_STORE_PATH;
+  const prevDemoLimitEnv69 = process.env.QUOTA_DAILY_DEMO_PARSES;
+  const prevSteamKeyEnv69 = process.env.STEAM_WEB_API_KEY;
+  const prevFaceitKeyEnv69 = process.env.FACEIT_API_KEY;
+
+  process.env.SYNC_VAULT_STORE_PATH = tmpSyncStore69;
+  process.env.SYNC_VAULT_SECRET = 'test-sync-vault-secret-action-522';
+  process.env.QUOTA_STORE_PATH = tmpQuotaStore69;
+  process.env.QUOTA_DAILY_DEMO_PARSES = '2';
+
+  const demoSecMod69 = await import('../../server/services/demo-security.js');
+  const syncVaultMod69 = await import('../../server/services/sync-vault.js');
+  const steamSyncMod69 = await import('../../server/services/steam-sync.js');
+  const quotaMod69 = await import('../../server/services/quota.js');
+  const pipelineMod69 = await import('../../server/services/demo-pipeline.js');
+  const autoSyncMod69 = await import('../../server/services/auto-sync.js');
+
+  const serverRootSrc69 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+  const syncRoutesSrc69 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'sync.routes.js'), 'utf8');
+  const demoRoutesSrc69 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'demo.routes.js'), 'utf8');
+
+  const createdJobIds69 = [];
+  const tempDirs69 = [tmpWorkDir69];
+
+  let allOk69 = false;
+  let detail69 = '';
+
+  try {
+    for (const f of [tmpSyncStore69, tmpQuotaStore69]) {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    }
+    syncVaultMod69.resetSyncVaultCacheForTest();
+    fs.mkdirSync(tmpWorkDir69, { recursive: true });
+
+    // 1) Static contract checks for routes, middleware guards & server secret redaction
+    const requiredSyncEndpoints69 = [
+      "app.get('/api/sync/status'",
+      "app.post('/api/sync/restore-vault'",
+      "app.post('/api/sync/steam-config'",
+      "app.post('/api/sync/faceit-connect'",
+      "app.delete('/api/sync/config'",
+      "app.post('/api/sync/unlink'",
+      "app.post('/api/sync/run'",
+      "app.post('/api/sync/save-to-drive'",
+    ];
+    const allEndpointsPresent69 = requiredSyncEndpoints69.every((ep) => syncRoutesSrc69.includes(ep));
+    const authGuardCount69 = (syncRoutesSrc69.match(/await\s+requirePlayerAuth\(req\)/g) || []).length;
+    const mustChangeCount69 = (syncRoutesSrc69.match(/auth\.mustChangePassword/g) || []).length;
+    const rateLimitCount69 = (syncRoutesSrc69.match(/checkPublicRouteRateLimit\(/g) || []).length;
+    const serverWired69 =
+      serverRootSrc69.includes("import { registerSyncRoutes } from './server/routes/sync.routes.js'") &&
+      serverRootSrc69.includes('registerSyncRoutes(app, { requirePlayerAuth });') &&
+      serverRootSrc69.includes('redactSyncSecrets(') &&
+      serverRootSrc69.includes('redactFaceitSecrets(') &&
+      demoRoutesSrc69.includes('streamLocalFileToPersonalDrive') &&
+      !demoRoutesSrc69.includes('async function streamLocalFileToDrive(');
+
+    // 2) .dem.gz magic header + decompression bomb guard verification
+    const validGzSrc69 = path.join(tmpWorkDir69, 'valid.dem.gz');
+    const validGzDest69 = path.join(tmpWorkDir69, 'valid.dem');
+    const validPayload69 = Buffer.concat([Buffer.from('PBDEMS2\x00', 'ascii'), Buffer.alloc(64, 0x41)]);
+    fs.writeFileSync(validGzSrc69, zlibMod69.gzipSync(validPayload69));
+    const validGzRes69 = await demoSecMod69.gunzipDemoFileWithBombGuard({
+      srcPath: validGzSrc69,
+      destPath: validGzDest69,
+      locale: 'en',
+    });
+
+    const badInnerGzSrc69 = path.join(tmpWorkDir69, 'bad-inner.dem.gz');
+    const badInnerGzDest69 = path.join(tmpWorkDir69, 'bad-inner.dem');
+    fs.writeFileSync(badInnerGzSrc69, zlibMod69.gzipSync(Buffer.from('<html>not a cs2 demo</html>', 'utf8')));
+    let badInnerRejected69 = false;
+    try {
+      await demoSecMod69.gunzipDemoFileWithBombGuard({
+        srcPath: badInnerGzSrc69,
+        destPath: badInnerGzDest69,
+        locale: 'en',
+      });
+    } catch (e) {
+      badInnerRejected69 = e?.code === 'INVALID_DEMO_HEADER' && !fs.existsSync(badInnerGzDest69);
+    }
+
+    const bombGzSrc69 = path.join(tmpWorkDir69, 'bomb.dem.gz');
+    const bombGzDest69 = path.join(tmpWorkDir69, 'bomb.dem');
+    const bombPayload69 = Buffer.alloc(5 * 1024 * 1024, 0x00);
+    bombPayload69.set(Buffer.from('PBDEMS2\x00', 'ascii'), 0);
+    fs.writeFileSync(bombGzSrc69, zlibMod69.gzipSync(bombPayload69, { level: 9 }));
+    let bombBlocked69 = false;
+    try {
+      await demoSecMod69.gunzipDemoFileWithBombGuard({
+        srcPath: bombGzSrc69,
+        destPath: bombGzDest69,
+        locale: 'en',
+      });
+    } catch (e) {
+      bombBlocked69 = e?.code === 'DEMO_BZ2_BOMB_DETECTED' && !fs.existsSync(bombGzDest69);
+    }
+
+    // 3) Auth guard & unconfigured rejection
+    let unauthRejected69 = false;
+    try {
+      autoSyncMod69.getUserSyncStatus({ auth: null, locale: 'en' });
+    } catch (e) {
+      unauthRejected69 = e?.status === 401;
+    }
+
+    const authUser69 = {
+      uid: `smoke522_${process.pid}`,
+      role: 'public_user',
+      ownerKey: `user:smoke522_${process.pid}`,
+      locale: 'en',
+      player: {
+        id: `fb_smoke522_${process.pid}`,
+        steamId64: '76561198000000522',
+      },
+    };
+    let unconfiguredRejected69 = false;
+    try {
+      await autoSyncMod69.runUserAutoSync({ auth: authUser69, skipDnsLookup: true, locale: 'en' });
+    } catch (e) {
+      unconfiguredRejected69 = e?.status === 400 && e?.code === 'SYNC_NOT_CONFIGURED';
+    }
+
+    // 4) Configure Steam + FACEIT encrypted vault & verify zero secret exposure
+    const shareCode1 = steamSyncMod69.encodeMatchShareCode({
+      matchId: 3700000000000000101n,
+      outcomeId: 3700000000000000201n,
+      tokenId: 1101,
+    });
+    const shareCode2 = steamSyncMod69.encodeMatchShareCode({
+      matchId: 3700000000000000102n,
+      outcomeId: 3700000000000000202n,
+      tokenId: 1102,
+    });
+    const shareCode3 = steamSyncMod69.encodeMatchShareCode({
+      matchId: 3700000000000000103n,
+      outcomeId: 3700000000000000203n,
+      tokenId: 1103,
+    });
+    const key1 = `steam_share:${3700000000000000101n.toString()}`;
+    const key2 = `steam_share:${3700000000000000102n.toString()}`;
+    const key3 = `steam_share:${3700000000000000103n.toString()}`;
+
+    const secretAuthCode69 = 'ABCD-522XY-ZZZZ';
+    const steamCfgRes69 = autoSyncMod69.configureUserSteamSync({
+      auth: authUser69,
+      steamAuthCode: secretAuthCode69,
+      lastShareCode: shareCode1,
+      steamId64: '76561198000000522',
+      locale: 'en',
+    });
+
+    const faceitCfgRes69 = await autoSyncMod69.connectUserFaceitSync({
+      auth: authUser69,
+      steamId64: '76561198000000522',
+      apiKey: 'FACEIT_KEY_522_SECRET',
+      skipDnsLookup: true,
+      locale: 'en',
+      fetchFn: async () => new Response(JSON.stringify({
+        player_id: 'f-player-522',
+        nickname: 'SyncTester',
+        steam_id_64: '76561198000000522',
+        games: { cs2: { skill_level: 8, faceit_elo: 1820, region: 'EU', game_player_id: '76561198000000522' } },
+      }), { status: 200 }),
+    });
+
+    const statusBefore69 = autoSyncMod69.getUserSyncStatus({ auth: authUser69, locale: 'en' });
+    const statusJsonBefore69 = JSON.stringify(statusBefore69);
+    const noSecretLeakStatus69 =
+      !statusJsonBefore69.includes(secretAuthCode69) &&
+      !statusJsonBefore69.includes('FACEIT_KEY_522_SECRET') &&
+      statusBefore69.sync?.maskedAuthCode === '••••-••••-ZZZZ' &&
+      statusBefore69.sync?.faceitLinked === true;
+
+    // 5) Run Auto-Sync with Steam (1 dup + 1 invalid downloaded demo + 1 deferred) & FACEIT (1 expired w/ summary + 1 deferred)
+    let dupValveDownloadCount69 = 0;
+    const syncRunRes69 = await autoSyncMod69.runUserAutoSync({
+      auth: authUser69,
+      existingMatches: [{ id: 'existing_1', externalMatchKey: key1 }],
+      maxEnqueue: 1,
+      clusterHints: [152],
+      skipDnsLookup: true,
+      steamApiKey: 'STEAM_KEY_522_SECRET',
+      faceitApiKey: 'FACEIT_KEY_522_SECRET',
+      awaitDownload: true,
+      locale: 'en',
+      fetchFn: async (u, opts) => {
+        const urlStr = String(u);
+        if (urlStr.startsWith('https://api.steampowered.com/ICSGOPlayers_730/GetNextMatchSharingCode/v1')) {
+          const cur = new URL(urlStr).searchParams.get('knowncode');
+          if (cur === shareCode1) {
+            return new Response(JSON.stringify({ result: { nextcode: shareCode2 } }), { status: 200 });
+          }
+          if (cur === shareCode2) {
+            return new Response(JSON.stringify({ result: { nextcode: shareCode3 } }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ result: { nextcode: 'n/a' } }), { status: 202 });
+        }
+        if (urlStr.includes('003700000000000000101')) {
+          dupValveDownloadCount69 += 1;
+          return new Response(null, { status: 200 });
+        }
+        if (urlStr.includes('replay152.valve.net/730/003700000000000000102')) {
+          if (opts?.method === 'HEAD') {
+            return new Response(null, {
+              status: 200,
+              headers: { 'content-type': 'application/x-bzip2', 'content-length': '2048' },
+            });
+          }
+          // Malicious non-BZ2 payload to trigger INVALID_DEMO_HEADER guard & cleanup inside downloadAndProcessDemoFromUrl
+          return new Response('NOT_A_BZ2_DEMO_HEADER_PAYLOAD', {
+            status: 200,
+            headers: { 'content-type': 'application/octet-stream', 'content-length': '29' },
+          });
+        }
+        if (urlStr.includes('replay152.valve.net/730/003700000000000000103')) {
+          return new Response(null, {
+            status: 200,
+            headers: { 'content-type': 'application/x-bzip2', 'content-length': '4096' },
+          });
+        }
+        if (urlStr.includes('/data/v4/players/f-player-522/history')) {
+          return new Response(JSON.stringify({
+            items: [
+              {
+                match_id: '1-faceit-exp-522',
+                game_id: 'cs2',
+                region: 'EU',
+                finished_at: 1735001000,
+                voting: { map: { pick: ['de_mirage'] } },
+                teams: { faction1: { players: [{ player_id: 'f-player-522' }] } },
+                results: { winner: 'faction2', score: { faction1: 8, faction2: 13 } },
+              },
+              {
+                match_id: '1-faceit-ok-522',
+                game_id: 'cs2',
+                region: 'EU',
+                finished_at: 1735002000,
+                voting: { map: { pick: ['de_inferno'] } },
+                teams: { faction1: { players: [{ player_id: 'f-player-522' }] } },
+                results: { winner: 'faction1', score: { faction1: 13, faction2: 10 } },
+              },
+            ],
+          }), { status: 200 });
+        }
+        if (urlStr.includes('/data/v4/players/f-player-522')) {
+          return new Response(JSON.stringify({
+            player_id: 'f-player-522',
+            nickname: 'SyncTester',
+            steam_id_64: '76561198000000522',
+            games: { cs2: { skill_level: 8, faceit_elo: 1825, region: 'EU', game_player_id: '76561198000000522' } },
+          }), { status: 200 });
+        }
+        if (urlStr.includes('/data/v4/matches/1-faceit-exp-522')) {
+          return new Response(JSON.stringify({
+            match_id: '1-faceit-exp-522',
+            game_id: 'cs2',
+            demo_url: [],
+            teams: { faction1: { players: [{ player_id: 'f-player-522' }] } },
+            results: { winner: 'faction2', score: { faction1: 8, faction2: 13 } },
+          }), { status: 200 });
+        }
+        if (urlStr.includes('/data/v4/matches/1-faceit-ok-522')) {
+          return new Response(JSON.stringify({
+            match_id: '1-faceit-ok-522',
+            game_id: 'cs2',
+            demo_url: ['https://demos-europe-west2.faceit-cdn.net/cs2/1-faceit-ok-522.dem.gz'],
+            teams: { faction1: { players: [{ player_id: 'f-player-522' }] } },
+            results: { winner: 'faction1', score: { faction1: 13, faction2: 10 } },
+          }), { status: 200 });
+        }
+        if (urlStr.startsWith('https://demos-europe-west2.faceit-cdn.net/cs2/1-faceit-ok-522.dem.gz')) {
+          if (opts?.method === 'HEAD') {
+            return new Response(null, {
+              status: 200,
+              headers: { 'content-type': 'application/gzip', 'content-length': '4096' },
+            });
+          }
+        }
+        return new Response(null, { status: 404 });
+      },
+    });
+
+    for (const ej of syncRunRes69.enqueuedJobs || []) {
+      createdJobIds69.push(ej.jobId);
+      const j = pipelineMod69.demoJobs.get(ej.jobId);
+      if (j?.dir) tempDirs69.push(j.dir);
+    }
+
+    const failedDownloadJob69 = pipelineMod69.demoJobs.get(syncRunRes69.enqueuedJobs?.[0]?.jobId);
+    const badDownloadRejected69 =
+      failedDownloadJob69?.status === 'error' &&
+      failedDownloadJob69?.errorCode === 'INVALID_DEMO_HEADER' &&
+      !fs.existsSync(failedDownloadJob69.uploadPath) &&
+      quotaMod69.getUserQuotaSnapshot({ uid: `fb:${authUser69.uid}` }).used.demoParses === 0;
+
+    // 6) Verify monotonic shareCode advancement stopped BEFORE deferred shareCode3, expired summary preserved & dedup worked
+    const cursorStoppedAtCode2_69 =
+      syncRunRes69.sync?.lastShareCode === shareCode2 &&
+      syncRunRes69.deferredMatches?.some((d) => d.externalMatchKey === key3) &&
+      syncRunRes69.deferredMatches?.some((d) => d.externalMatchKey === 'faceit:1-faceit-ok-522') &&
+      dupValveDownloadCount69 === 0 &&
+      syncRunRes69.expiredMatches?.some((e) => e.externalMatchKey === 'faceit:1-faceit-exp-522' && e.code === 'DEMO_EXPIRED' && e.matchSummary?.team1Score === 8);
+
+    // 7) Archive ready synced job to CS2 Data on personal Drive + verify single quota charge + refund check
+    const readyJobId69 = '52200000-0000-4000-8000-000000000522';
+    const readyJobDir69 = path.join(tmpWorkDir69, readyJobId69);
+    const readyOutDir69 = path.join(readyJobDir69, 'out');
+    fs.mkdirSync(readyOutDir69, { recursive: true });
+    tempDirs69.push(readyJobDir69);
+    createdJobIds69.push(readyJobId69);
+
+    const ovPath69 = path.join(readyOutDir69, 'faceit_mirage.overview.json');
+    const dpPath69 = path.join(readyOutDir69, 'faceit_mirage.deep.json');
+    const repPath69 = path.join(readyOutDir69, 'extraction-report.json');
+    fs.writeFileSync(ovPath69, JSON.stringify({ contract: 'cs2-ai-overview', coverage: { player_positions: { status: 'available', record_count: 120 } } }));
+    fs.writeFileSync(dpPath69, JSON.stringify({ contract: 'cs2-ai-deep', rounds: [] }));
+    fs.writeFileSync(repPath69, JSON.stringify({ results: [{ dataset_record_counts: { replay_snapshots: 120 }, deep_bytes: 42 }] }));
+
+    const readyJob69 = {
+      id: readyJobId69,
+      ownerKey: authUser69.ownerKey,
+      dir: readyJobDir69,
+      uploadPath: path.join(readyJobDir69, 'faceit_mirage.dem.gz'),
+      demPath: path.join(readyJobDir69, 'faceit_mirage.dem'),
+      outDir: readyOutDir69,
+      overviewPath: ovPath69,
+      deepPath: dpPath69,
+      reportPath: repPath69,
+      status: 'ready',
+      syncSource: 'faceit',
+      externalMatchKey: 'faceit:1-faceit-ok-522',
+      sourceSha256: 'e'.repeat(64),
+      defaultFolderName: '2026-12-23 Mirage 13-10',
+      aborted: false,
+      quotaMeta: {
+        uid: `fb:${authUser69.uid}`,
+        kind: 'demoParses',
+        dateUtc: quotaMod69.getUtcDateKey(),
+        adminBypass: false,
+        charged: false,
+        refunded: false,
+      },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    pipelineMod69.demoJobs.set(readyJobId69, readyJob69);
+
+    const driveRequests69 = [];
+    let driveCreateStep69 = 0;
+    const archiveRes69 = await autoSyncMod69.archiveSyncedDemoJobToPersonalDrive({
+      auth: authUser69,
+      jobId: readyJobId69,
+      driveToken: 'ya29.fake_personal_drive_token_522',
+      locale: 'en',
+      fetchFn: async (u, opts) => {
+        const urlStr = String(u);
+        driveRequests69.push({ method: opts?.method || 'GET', url: urlStr });
+        if (urlStr.startsWith('https://www.googleapis.com/drive/v3/files?q=')) {
+          return new Response(JSON.stringify({ files: [] }), { status: 200 });
+        }
+        if (urlStr.startsWith('https://www.googleapis.com/drive/v3/files?fields=')) {
+          driveCreateStep69 += 1;
+          const folderName = JSON.parse(opts.body).name;
+          return new Response(JSON.stringify({
+            id: driveCreateStep69 === 1 ? 'drv_cs2_data_root_522' : 'drv_match_sub_522',
+            name: folderName,
+          }), { status: 200 });
+        }
+        if (urlStr.startsWith('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart')) {
+          return new Response(JSON.stringify({
+            id: `drv_file_${driveRequests69.length}`,
+            name: 'uploaded.json',
+          }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+
+    const quotaAfterArchive69 = quotaMod69.getUserQuotaSnapshot({ uid: `fb:${authUser69.uid}` });
+    // Calling archive a second time must NOT double-charge quota
+    const archiveResSecond69 = await autoSyncMod69.archiveSyncedDemoJobToPersonalDrive({
+      auth: authUser69,
+      jobId: readyJobId69,
+      driveToken: 'ya29.fake_personal_drive_token_522',
+      folderId: 'drv_match_sub_522',
+      locale: 'en',
+      fetchFn: async () => new Response(JSON.stringify({ id: 'drv_file_dup', name: 'uploaded.json' }), { status: 200 }),
+    });
+    const quotaAfterSecondArchive69 = quotaMod69.getUserQuotaSnapshot({ uid: `fb:${authUser69.uid}` });
+
+    // 8) Exhaust remaining daily demoParses quota (limit=2) -> runUserAutoSync must throw 429 DAILY_QUOTA_EXCEEDED
+    quotaMod69.checkAndConsumeUserQuota({ uid: `fb:${authUser69.uid}`, kind: 'demoParses', locale: 'en' });
+    let quotaExceeded429_69 = false;
+    try {
+      await autoSyncMod69.runUserAutoSync({
+        auth: authUser69,
+        skipDnsLookup: true,
+        locale: 'en',
+      });
+    } catch (e) {
+      quotaExceeded429_69 = e?.status === 429 && e?.code === 'DAILY_QUOTA_EXCEEDED' && e?.quotaKind === 'demoParses';
+    }
+
+    // 9) Provider disconnect leaves vault spotless
+    const disconnectRes69 = autoSyncMod69.disconnectUserSync({ auth: authUser69, provider: 'all', locale: 'en' });
+
+    allOk69 = Boolean(
+      allEndpointsPresent69 &&
+      authGuardCount69 >= 8 &&
+      mustChangeCount69 >= 7 &&
+      rateLimitCount69 >= 8 &&
+      serverWired69 &&
+      validGzRes69.format === 'PBDEMS2' &&
+      badInnerRejected69 &&
+      bombBlocked69 &&
+      unauthRejected69 &&
+      unconfiguredRejected69 &&
+      steamCfgRes69.ok &&
+      faceitCfgRes69.faceitProfile?.faceitElo === 1820 &&
+      noSecretLeakStatus69 &&
+      badDownloadRejected69 &&
+      cursorStoppedAtCode2_69 &&
+      archiveRes69.ok &&
+      archiveRes69.rootFolderId === 'drv_cs2_data_root_522' &&
+      archiveRes69.folderId === 'drv_match_sub_522' &&
+      archiveRes69.externalMatchKey === 'faceit:1-faceit-ok-522' &&
+      archiveRes69.hasReplayFrames === true &&
+      quotaAfterArchive69.used.demoParses === 1 &&
+      archiveResSecond69.ok &&
+      quotaAfterSecondArchive69.used.demoParses === 1 &&
+      quotaExceeded429_69 &&
+      disconnectRes69.sync?.enabled === false
+    );
+
+    detail69 = `routes=${authGuardCount69}/8, gzBomb=${validGzRes69.format}/${bombBlocked69}, badDlRefund=${badDownloadRejected69}, cursorStop=${cursorStoppedAtCode2_69}, driveArchive=${archiveRes69.rootFolderId}/${archiveRes69.folderId}, quota1=${quotaAfterSecondArchive69.used.demoParses}, quota429=${quotaExceeded429_69}`;
+  } finally {
+    for (const jid of createdJobIds69) {
+      pipelineMod69.demoJobs.delete(jid);
+    }
+    for (const d of tempDirs69) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+    for (const f of [tmpSyncStore69, tmpQuotaStore69, `${tmpSyncStore69}.${process.pid}.tmp`, `${tmpQuotaStore69}.${process.pid}.tmp`]) {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    }
+    syncVaultMod69.resetSyncVaultCacheForTest();
+    if (prevSyncStoreEnv69 === undefined) delete process.env.SYNC_VAULT_STORE_PATH;
+    else process.env.SYNC_VAULT_STORE_PATH = prevSyncStoreEnv69;
+    if (prevSyncSecretEnv69 === undefined) delete process.env.SYNC_VAULT_SECRET;
+    else process.env.SYNC_VAULT_SECRET = prevSyncSecretEnv69;
+    if (prevQuotaStoreEnv69 === undefined) delete process.env.QUOTA_STORE_PATH;
+    else process.env.QUOTA_STORE_PATH = prevQuotaStoreEnv69;
+    if (prevDemoLimitEnv69 === undefined) delete process.env.QUOTA_DAILY_DEMO_PARSES;
+    else process.env.QUOTA_DAILY_DEMO_PARSES = prevDemoLimitEnv69;
+    if (prevSteamKeyEnv69 === undefined) delete process.env.STEAM_WEB_API_KEY;
+    else process.env.STEAM_WEB_API_KEY = prevSteamKeyEnv69;
+    if (prevFaceitKeyEnv69 === undefined) delete process.env.FACEIT_API_KEY;
+    else process.env.FACEIT_API_KEY = prevFaceitKeyEnv69;
+  }
+
+  assert(
+    allOk69,
+    'Action 5.2.2: Auto-sync coordinator, /api/sync auth/rate-limited routes, .dem.gz bomb guard, monotonic share code cursor, quota enforcement/refunds & CS2 Data Drive streaming verify cleanly',
+    detail69,
+    'Action 5.2.2 auto-sync & /api/sync security pipeline verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 70. Action 5.2.3 — Auto-Sync Steam & FACEIT Settings Panel, Masking & Vault
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[70] Action 5.2.3 — Auto-Sync Settings Panel (Steam & FACEIT), Bilingual Guide & Encrypted Vault');
+
+  const apiSrc70 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/api.js'), 'utf8');
+  const fbSrc70 = fs.readFileSync(path.join(ROOT_DIR, 'public/firebase-client.js'), 'utf8');
+  const settingsSrc70 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings.js'), 'utf8');
+  const settingsTabsSrc70 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings/settings-tabs.js'), 'utf8');
+  const swSrc70 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+  // 1) Import settings-tabs rendering functions cleanly via dynamic import
+  let renderOk70 = false;
+  let detail70 = '';
+  {
+    const tabsMod70 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/settings/settings-tabs.js')).href);
+
+    const tabsAliasOk70 =
+      Array.isArray(tabsMod70.SETTINGS_TABS) &&
+      tabsMod70.SETTINGS_TABS.includes('sync') &&
+      tabsMod70.normalizeSettingsTab('sync') === 'sync' &&
+      tabsMod70.normalizeSettingsTab('autosync') === 'sync' &&
+      tabsMod70.normalizeSettingsTab('steam') === 'sync' &&
+      tabsMod70.normalizeSettingsTab('faceit') === 'sync' &&
+      tabsMod70.normalizeSettingsTab('sharecode') === 'sync';
+
+    const baseCtx70 = {
+      authenticated: true,
+      activeTab: 'sync',
+      isMember: false,
+      isFirebase: true,
+      needPwChange: false,
+      profileDraft: { steamId64: '76561198012345678' },
+      showAuthCode: false,
+      busy: { syncSteam: false, syncFaceit: false, syncClear: '' },
+      syncMsg: '',
+      syncTone: '',
+      byok: { enabled: false },
+    };
+
+    const rawSecretCode70 = 'AB12-CD345-Z9Q1';
+    const rawShareCode70 = 'CSGO-AbCdE-12345-FgHiJ-67890-KlMnO';
+
+    const prevDocDesc70 = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const prevWinDesc70 = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const setMockLocale70 = (loc) => {
+      globalThis.document = {
+        documentElement: {
+          lang: loc,
+          dir: loc === 'fa' ? 'rtl' : 'ltr',
+          setAttribute(k, v) { this[k] = v; },
+        },
+      };
+      globalThis.window = {
+        CS2I18n: {
+          getLocale: () => loc,
+          setLocale: () => {},
+          t: (_k, _v, fb) => fb || _k,
+        },
+      };
+    };
+
+    let emptyFaHtml70 = '';
+    let configuredEnHtml70 = '';
+    let configuredFaHtml70 = '';
+    try {
+      // Unconfigured + server capabilities disabled (FA)
+      setMockLocale70('fa');
+      emptyFaHtml70 = tabsMod70.renderSettingsPageHtml({
+        ...baseCtx70,
+        locale: 'fa',
+        syncState: {
+          loading: false,
+          loaded: true,
+          meta: {
+            enabled: false,
+            hasAuthCode: false,
+            maskedAuthCode: '',
+            hasShareCode: false,
+            lastShareCode: '',
+            steamId64: '',
+            faceitLinked: false,
+            faceitPlayerId: '',
+            faceitNickname: '',
+            lastSyncStatus: 'idle',
+            lastSyncAt: '',
+            lastErrorCode: '',
+          },
+          capabilities: { steamApiConfigured: false, faceitApiConfigured: false },
+        },
+      });
+
+      // Configured + XSS probe + auth_error check (EN)
+      setMockLocale70('en');
+      configuredEnHtml70 = tabsMod70.renderSettingsPageHtml({
+        ...baseCtx70,
+        locale: 'en',
+        syncMsg: '<img src=x onerror=alert(1)>Saved',
+        syncTone: 'ok',
+        syncState: {
+          loading: false,
+          loaded: true,
+          meta: {
+            enabled: true,
+            hasAuthCode: true,
+            maskedAuthCode: '••••-••••-Z9Q1',
+            hasShareCode: true,
+            lastShareCode: rawShareCode70,
+            steamId64: '76561198012345678',
+            faceitLinked: true,
+            faceitPlayerId: 'faceit-player-12345678',
+            faceitNickname: '<script>evil()</script>ProNick',
+            lastSyncStatus: 'auth_error',
+            lastSyncAt: '2026-12-23T10:00:00.000Z',
+            lastErrorCode: 'STEAM_AUTH_REJECTED',
+          },
+          faceitProfile: { nickname: 'ProNick', elo: 2150, skillLevel: 10 },
+          capabilities: { steamApiConfigured: true, faceitApiConfigured: true },
+        },
+      });
+
+      // Configured (FA)
+      setMockLocale70('fa');
+      configuredFaHtml70 = tabsMod70.renderSettingsPageHtml({
+        ...baseCtx70,
+        locale: 'fa',
+        syncState: {
+          loading: false,
+          loaded: true,
+          meta: {
+            enabled: true,
+            hasAuthCode: true,
+            maskedAuthCode: '••••-••••-Z9Q1',
+            hasShareCode: true,
+            lastShareCode: rawShareCode70,
+            steamId64: '76561198012345678',
+            faceitLinked: true,
+            faceitPlayerId: 'faceit-player-12345678',
+            faceitNickname: 'IranAce',
+            lastSyncStatus: 'synced',
+            lastSyncAt: '2026-12-23T10:00:00.000Z',
+            lastErrorCode: '',
+          },
+          faceitProfile: { nickname: 'IranAce', elo: 1940, skillLevel: 9 },
+          capabilities: { steamApiConfigured: false, faceitApiConfigured: false },
+        },
+      });
+    } finally {
+      if (prevDocDesc70) Object.defineProperty(globalThis, 'document', prevDocDesc70);
+      else delete globalThis.document;
+      if (prevWinDesc70) Object.defineProperty(globalThis, 'window', prevWinDesc70);
+      else delete globalThis.window;
+    }
+
+    const emptyOk70 =
+      emptyFaHtml70.includes('id="st-sync-steam-form"') &&
+      emptyFaHtml70.includes('id="st-sync-faceit-form"') &&
+      emptyFaHtml70.includes('help.steampowered.com/en/wizard/HelpWithGameIssue/?appid=730&amp;issueid=128') &&
+      !emptyFaHtml70.includes('id="settings-sync-clear-card"') &&
+      emptyFaHtml70.includes('هنوز روی این سرور فعال نشده');
+
+    const configuredOk70 =
+      configuredEnHtml70.includes('••••-••••-Z9Q1') &&
+      !configuredEnHtml70.includes(rawSecretCode70) &&
+      !configuredEnHtml70.includes(rawShareCode70) &&
+      configuredEnHtml70.includes('CSGO-••••-KlMnO') &&
+      /2,?150/.test(configuredEnHtml70) &&
+      configuredEnHtml70.includes('id="settings-sync-clear-card"') &&
+      configuredEnHtml70.includes('settings-nav__dot--warn') &&
+      configuredEnHtml70.includes('data-st-action="sync-disconnect-steam"') &&
+      configuredEnHtml70.includes('data-st-action="sync-disconnect-faceit"') &&
+      configuredEnHtml70.includes('data-st-action="sync-disconnect-all"') &&
+      !configuredEnHtml70.includes('<script>evil()</script>') &&
+      configuredEnHtml70.includes('&lt;script&gt;evil()&lt;/script&gt;ProNick') &&
+      !configuredEnHtml70.includes('<img src=x onerror=alert(1)>') &&
+      configuredFaHtml70.includes('رمزنگاری AES-256-GCM') &&
+      configuredFaHtml70.includes('IranAce') &&
+      configuredFaHtml70.includes('دریافت خودکار تاریخچهٔ استیم هنوز روی این سرور فعال نشده');
+
+    // No club 5v5 leak inside renderSyncTabHtml
+    const syncFnStart70 = settingsTabsSrc70.indexOf('export function renderSyncTabHtml');
+    const syncFnEnd70 = settingsTabsSrc70.indexOf('export function renderByokTabHtml');
+    const syncFnSrc70 = syncFnStart70 >= 0 && syncFnEnd70 > syncFnStart70
+      ? settingsTabsSrc70.slice(syncFnStart70, syncFnEnd70)
+      : '';
+    const noClubLeak70 =
+      syncFnSrc70.length > 200 &&
+      !/بهاره|فرتنگ|bahare|fartang/i.test(syncFnSrc70);
+
+    // API client checks
+    const apiOk70 =
+      apiSrc70.includes("'/api/sync/'") &&
+      apiSrc70.includes('syncStatus:') &&
+      apiSrc70.includes('syncRestoreVault:') &&
+      apiSrc70.includes('syncSteamConfig:') &&
+      apiSrc70.includes('syncFaceitConnect:') &&
+      apiSrc70.includes('syncDisconnect:') &&
+      apiSrc70.includes('syncUnlink:') &&
+      apiSrc70.includes('syncRun:') &&
+      apiSrc70.includes('syncSaveToDrive:');
+
+    // Firebase client checks (mirrors firestore.rules isValidEncryptedSyncVault)
+    const fbOk70 =
+      fbSrc70.includes("'vault', 'sync'") &&
+      fbSrc70.includes('export async function saveSyncVault') &&
+      fbSrc70.includes('export async function deleteSyncVault') &&
+      fbSrc70.includes('saveSyncVault,') &&
+      fbSrc70.includes('deleteSyncVault,') &&
+      (fbSrc70.match(/state\.syncVault = null/g) || []).length >= 4 &&
+      fbSrc70.includes('maskedAuthCode:') &&
+      fbSrc70.includes('hasAuthCode:') &&
+      fbSrc70.includes('hasShareCode:') &&
+      fbSrc70.includes('lastSyncStatus:');
+
+    // Settings controller checks (zero localStorage/sessionStorage secret writes + input clearing)
+    const storageNoSyncSecrets70 =
+      !/localStorage\.setItem\([^)]*(?:sync|steamAuth|shareCode|faceit)/i.test(settingsSrc70) &&
+      !/sessionStorage\.setItem\([^)]*(?:sync|steamAuth|shareCode|faceit)/i.test(settingsSrc70);
+    const controllerOk70 =
+      settingsSrc70.includes("rpc('syncStatus')") &&
+      settingsSrc70.includes("rpc('syncRestoreVault'") &&
+      settingsSrc70.includes("rpc('syncSteamConfig'") &&
+      settingsSrc70.includes("rpc('syncFaceitConnect'") &&
+      settingsSrc70.includes("rpc('syncDisconnect'") &&
+      settingsSrc70.includes('saveSyncVault') &&
+      settingsSrc70.includes('deleteSyncVault') &&
+      (settingsSrc70.match(/#st-sync-auth-code'\);\s*if\s*\([^)]+\)\s*[^.]+\.value\s*=\s*''/g) || []).length >= 3 &&
+      storageNoSyncSecrets70;
+
+    // SW cache version >= v78
+    const swMatch70 = swSrc70.match(/cs2-lobby-pwa-v(\d+)/);
+    const swVersion70 = swMatch70 ? Number(swMatch70[1]) : 0;
+    const swOk70 = swVersion70 >= 78;
+
+    renderOk70 = Boolean(
+      tabsAliasOk70 &&
+      emptyOk70 &&
+      configuredOk70 &&
+      noClubLeak70 &&
+      apiOk70 &&
+      fbOk70 &&
+      controllerOk70 &&
+      swOk70
+    );
+
+    detail70 = `tabs=${tabsAliasOk70}, empty=${emptyOk70}, cfg=${configuredOk70}, noClubLeak=${noClubLeak70}, api=${apiOk70}, fb=${fbOk70}, ctrl=${controllerOk70}, sw=v${swVersion70}`;
+  }
+
+  assert(
+    renderOk70,
+    'Action 5.2.3: Auto-Sync Settings tab renders Steam & FACEIT bilingual setup/guide, masks codes, escapes XSS, syncs encrypted vault, clears sensitive inputs & bumps SW cache',
+    detail70,
+    'Action 5.2.3 Auto-Sync Settings UI & vault wiring verified'
+  );
+}
+
+// ======================================================================
+// [71] Action 5.3.1: Live Auto-Sync Bar on /dashboard and /matches
+// ======================================================================
+{
+  console.log('\n[71] Action 5.3.1 — Live Auto-Sync Bar on /dashboard & /matches');
+  const barPath71 = path.join(ROOT_DIR, 'public', 'js', 'components', 'auto-sync-bar.js');
+  const dashPath71 = path.join(ROOT_DIR, 'public', 'js', 'pages', 'dashboard.js');
+  const matchesPath71 = path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js');
+  const matchesViewsPath71 = path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches', 'matches-views.js');
+  const shellCssPath71 = path.join(ROOT_DIR, 'public', 'css', 'shell.css');
+  const swPath71 = path.join(ROOT_DIR, 'public', 'sw.js');
+
+  let ok71 = false;
+  let detail71 = '';
+  try {
+    const barSrc71 = fs.readFileSync(barPath71, 'utf8');
+    const dashSrc71 = fs.readFileSync(dashPath71, 'utf8');
+    const matchesSrc71 = fs.readFileSync(matchesPath71, 'utf8');
+    const matchesViewsSrc71 = fs.readFileSync(matchesViewsPath71, 'utf8');
+    const shellCssSrc71 = fs.readFileSync(shellCssPath71, 'utf8');
+    const swSrc71 = fs.readFileSync(swPath71, 'utf8');
+
+    const prevDocDesc71 = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const prevWinDesc71 = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    let mod71 = null;
+
+    let loadingHtml71 = '';
+    let idleEnHtml71 = '';
+    let idleFaHtml71 = '';
+    let activeEnHtml71 = '';
+    let activeFaHtml71 = '';
+    let errAuthHtml71 = '';
+
+    try {
+      const setMockLocale71 = (loc) => {
+        Object.defineProperty(globalThis, 'document', {
+          configurable: true,
+          value: {
+            documentElement: { lang: loc, dir: loc === 'fa' ? 'rtl' : 'ltr' },
+            querySelector: () => null,
+            querySelectorAll: () => [],
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          },
+        });
+        Object.defineProperty(globalThis, 'window', {
+          configurable: true,
+          value: {
+            CS2I18n: { getLocale: () => loc, t: (k) => k },
+            CS2Firebase: { getState: () => ({}) },
+            location: { origin: 'http://localhost:3000', pathname: '/dashboard', search: '' },
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          },
+        });
+      };
+
+      setMockLocale71('en');
+      mod71 = await import(pathToFileURL(barPath71).href);
+      const { renderAutoSyncBarHtml } = mod71;
+
+      loadingHtml71 = renderAutoSyncBarHtml(
+        { loaded: false, syncMeta: { enabled: false }, jobs: [] },
+        { locale: 'en', variant: 'dashboard' }
+      );
+
+      idleEnHtml71 = renderAutoSyncBarHtml(
+        { loaded: true, syncMeta: { enabled: false }, jobs: [] },
+        { locale: 'en', variant: 'dashboard' }
+      );
+
+      setMockLocale71('fa');
+      idleFaHtml71 = renderAutoSyncBarHtml(
+        { loaded: true, syncMeta: { enabled: false }, jobs: [] },
+        { locale: 'fa', variant: 'matches' }
+      );
+
+      const xssNick71 = '<script>pwn()</script>Ace';
+      const xssDetail71 = '<img src=x onerror=alert(2)>Parsing';
+      const xssErr71 = '<svg onload=alert(3)>Bad';
+      const xssMap71 = '<b>de_mirage</b>';
+
+      const activeSnap71 = {
+        loaded: true,
+        running: false,
+        status: 'partial',
+        syncMeta: {
+          enabled: true,
+          hasAuthCode: true,
+          hasShareCode: true,
+          faceitLinked: true,
+          faceitNickname: xssNick71,
+          lastSyncStatus: 'synced',
+          lastSyncAt: '2026-12-23T11:30:00.000Z',
+        },
+        capabilities: {
+          steamApiConfigured: false,
+          faceitApiConfigured: false,
+        },
+        summary: {
+          discovered: 6,
+          enqueued: 2,
+          skippedDuplicates: 2,
+          deferred: 1,
+          expiredCount: 1,
+        },
+        jobs: [
+          { jobId: 'j-queued-1', status: 'queued', syncSource: 'steam', queuePosition: 2, progress: { overallPct: 0, detail: '' } },
+          { jobId: 'j-proc-2', status: 'processing', syncSource: 'faceit', progress: { overallPct: 64, detail: xssDetail71 } },
+          { jobId: 'j-drive-3', status: 'ready', syncSource: 'steam', syncStatus: 'ready', progress: { overallPct: 100, detail: '' } },
+          { jobId: 'j-pick-4', status: 'ready', syncSource: 'faceit', syncStatus: 'ready', progress: { overallPct: 100, detail: '' } },
+        ],
+        readyNeedsDrive: new Set(['j-drive-3']),
+        readyNeedsPlayerPick: new Set(['j-pick-4']),
+        archivedJobIds: new Set(),
+        archivingJobIds: new Set(),
+        expiredMatches: [
+          {
+            provider: 'steam',
+            matchId: '3700000000001',
+            matchSummary: { map: xssMap71, date: '2026-12-20T18:00:00.000Z' },
+          },
+        ],
+        errors: [{ error: xssErr71 }],
+        message: 'Found 2 new match(es).',
+        tone: 'ok',
+      };
+
+      setMockLocale71('en');
+      activeEnHtml71 = renderAutoSyncBarHtml(activeSnap71, { locale: 'en', variant: 'dashboard' });
+
+      setMockLocale71('fa');
+      activeFaHtml71 = renderAutoSyncBarHtml(activeSnap71, { locale: 'fa', variant: 'matches' });
+
+      errAuthHtml71 = renderAutoSyncBarHtml(
+        {
+          loaded: true,
+          syncMeta: {
+            enabled: true,
+            hasAuthCode: true,
+            lastSyncStatus: 'auth_error',
+          },
+          capabilities: { steamApiConfigured: true, faceitApiConfigured: true },
+          jobs: [],
+          expiredMatches: [],
+          errors: [],
+        },
+        { locale: 'en', variant: 'dashboard' }
+      );
+    } finally {
+      if (prevDocDesc71) Object.defineProperty(globalThis, 'document', prevDocDesc71);
+      else delete globalThis.document;
+      if (prevWinDesc71) Object.defineProperty(globalThis, 'window', prevWinDesc71);
+      else delete globalThis.window;
+    }
+
+    const loadingOk71 = loadingHtml71.includes('autosync-bar--loading') && loadingHtml71.includes('aria-busy="true"');
+    const idleOk71 =
+      idleEnHtml71.includes('Setup Auto-Sync') &&
+      idleEnHtml71.includes('href="/settings?tab=sync"') &&
+      idleFaHtml71.includes('راه‌اندازی همگام‌سازی') &&
+      idleFaHtml71.includes('autosync-bar--matches');
+
+    const activeEnOk71 =
+      activeEnHtml71.includes('Check &amp; Sync New Matches') &&
+      activeEnHtml71.includes('discovered') &&
+      activeEnHtml71.includes('queued') &&
+      activeEnHtml71.includes('already synced') &&
+      activeEnHtml71.includes('deferred') &&
+      activeEnHtml71.includes('Demo Expired') &&
+      activeEnHtml71.includes('Waiting in queue (#2)') &&
+      activeEnHtml71.includes('64%') &&
+      activeEnHtml71.includes('data-sync-bar-action="connect-drive"') &&
+      activeEnHtml71.includes('Connect Drive') &&
+      activeEnHtml71.includes('href="/upload?jobId=j-pick-4"') &&
+      activeEnHtml71.includes('Select Player') &&
+      activeEnHtml71.includes('no stats fabricated') &&
+      activeEnHtml71.includes('not enabled on this server yet') &&
+      !activeEnHtml71.includes('<script>pwn()</script>') &&
+      activeEnHtml71.includes('&lt;script&gt;pwn()&lt;/script&gt;Ace') &&
+      !activeEnHtml71.includes('<img src=x onerror=alert(2)>') &&
+      !activeEnHtml71.includes('<svg onload=alert(3)>') &&
+      !activeEnHtml71.includes('<b>de_mirage</b>');
+
+    const activeFaOk71 =
+      activeFaHtml71.includes('بررسی و همگام‌سازی بازی‌های جدید') &&
+      activeFaHtml71.includes('کشف‌شده') &&
+      activeFaHtml71.includes('در صف پردازش') &&
+      activeFaHtml71.includes('دمو منقضی شده') &&
+      activeFaHtml71.includes('آماری جعل نمی‌شود') &&
+      activeFaHtml71.includes('اتصال Drive') &&
+      activeFaHtml71.includes('انتخاب بازیکن') &&
+      activeFaHtml71.includes('هنوز روی این سرور فعال نشده');
+
+    const authErrOk71 =
+      errAuthHtml71.includes('role="alert"') &&
+      errAuthHtml71.includes('Steam Authentication Code was rejected') &&
+      errAuthHtml71.includes('href="/settings?tab=sync"') &&
+      errAuthHtml71.includes('Open Sync Settings');
+
+    // Security & isolation hygiene
+    const noBrowserStorage71 =
+      !/localStorage|sessionStorage/.test(barSrc71.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''));
+    const driveHeaderOk71 =
+      barSrc71.includes("'X-Drive-Access-Token': driveToken") &&
+      barSrc71.includes('getDriveAccessToken()');
+    const noClubLeak71 = !/بهاره|فرتنگ|bahare|fartang/i.test(barSrc71);
+
+    // Mounts & CSS & SW cache
+    const mountsOk71 =
+      dashSrc71.includes('dash-auto-sync-mount') &&
+      dashSrc71.includes('mountAutoSyncBar') &&
+      matchesSrc71.includes('mountAutoSyncBar') &&
+      matchesViewsSrc71.includes('matches-auto-sync-mount') &&
+      shellCssSrc71.includes('.autosync-bar');
+
+    const swMatch71 = swSrc71.match(/cs2-lobby-pwa-v(\d+)/);
+    const swVersion71 = swMatch71 ? Number(swMatch71[1]) : 0;
+    const swOk71 =
+      swVersion71 >= 79 &&
+      swSrc71.includes("'/js/components/auto-sync-bar.js'");
+
+    ok71 = Boolean(
+      loadingOk71 &&
+      idleOk71 &&
+      activeEnOk71 &&
+      activeFaOk71 &&
+      authErrOk71 &&
+      noBrowserStorage71 &&
+      driveHeaderOk71 &&
+      noClubLeak71 &&
+      mountsOk71 &&
+      swOk71
+    );
+
+    detail71 = `loading=${loadingOk71}, idle=${idleOk71}, en=${activeEnOk71}, fa=${activeFaOk71}, authErr=${authErrOk71}, noStore=${noBrowserStorage71}, driveHdr=${driveHeaderOk71}, noClub=${noClubLeak71}, mounts=${mountsOk71}, sw=v${swVersion71}`;
+  } catch (err) {
+    ok71 = false;
+    detail71 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok71,
+    'Action 5.3.1: Auto-Sync live bar renders bilingual states/progress/Demo Expired, escapes XSS, keeps Drive token in RAM only, isolates club 5v5, mounts on dashboard & matches & bumps SW cache',
+    detail71,
+    'Action 5.3.1 Auto-Sync live bar verified'
+  );
+}
+
+// ======================================================================
+// [72] Action 5.3.2: Phase 5 Closing Security & i18n Gate
+// ======================================================================
+{
+  console.log('\n[72] Action 5.3.2 — Phase 5 Closing Gate (i18n, Anti-SSRF, Dedup, AES-256-GCM+AAD & SW v80)');
+  let ok72 = false;
+  let detail72 = '';
+  const prevSecret72 = process.env.SYNC_VAULT_SECRET;
+  try {
+    process.env.SYNC_VAULT_SECRET = 'phase5-closing-gate-ephemeral-test-key-32b';
+
+    const i18nSrc72 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+    const swSrc72 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const envExSrc72 = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
+
+    const { SERVER_LOCALE_REGISTRY } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/locales/registry.js')).href
+    );
+    const {
+      encryptSyncVaultSecret,
+      decryptSyncVaultSecret,
+      redactSyncSecrets,
+    } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/services/sync-vault.js')).href
+    );
+    const {
+      assertSafeSteamSyncUrl,
+      buildMatchDeduplicationIndex,
+      findDuplicateMatchInIndex,
+    } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/services/steam-sync.js')).href
+    );
+    const {
+      assertSafeFaceitApiUrl,
+      validateFaceitDemoDownloadUrl,
+      redactFaceitSecrets,
+    } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/services/faceit.js')).href
+    );
+    const { validateDemoDownloadUrl } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/services/demo-security.js')).href
+    );
+    const { sanitizeExplicitReplayUrls } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/routes/sync.routes.js')).href
+    );
+
+    // 1) Client & server Phase 5 i18n parity
+    const requiredServerKeys72 = [
+      'autoSyncAuthRequired',
+      'autoSyncNoProvider',
+      'autoSyncQueueFull',
+      'autoSyncDemoExpired',
+      'autoSyncSteamKeyMissing',
+      'autoSyncFaceitKeyMissing',
+      'autoSyncSsrfBlocked',
+      'autoSyncVaultInvalid',
+      'autoSyncInvalidCode',
+    ];
+    const serverI18nOk72 = requiredServerKeys72.every(
+      (k) =>
+        Boolean(SERVER_LOCALE_REGISTRY.fa?.messages?.[k]) &&
+        Boolean(SERVER_LOCALE_REGISTRY.en?.messages?.[k])
+    );
+    const autoSyncBlocks72 = i18nSrc72.match(/\bautoSync:\s*\{[\s\S]*?\n\s*\},/g) || [];
+    const clientI18nOk72 =
+      autoSyncBlocks72.length === 2 &&
+      autoSyncBlocks72[0].includes('دمو منقضی شده') &&
+      autoSyncBlocks72[0].includes('رمزنگاری AES-256-GCM') &&
+      autoSyncBlocks72[1].includes('Demo Expired') &&
+      autoSyncBlocks72[1].includes('AES-256-GCM Encrypted');
+
+    // 2) Zero secret leaks in /public/ + clean .env.example placeholders
+    const publicFiles72 = [];
+    const walkPublic72 = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkPublic72(full);
+        else if (/\.(?:js|html|css|json)$/.test(entry.name)) publicFiles72.push(full);
+      }
+    };
+    walkPublic72(path.join(ROOT_DIR, 'public'));
+    let secretLeakFound72 = '';
+    for (const f of publicFiles72) {
+      const txt = fs.readFileSync(f, 'utf8');
+      if (/\b(?:STEAM_WEB_API_KEY|FACEIT_API_KEY|SYNC_VAULT_SECRET)\b/.test(txt)) {
+        secretLeakFound72 = path.relative(ROOT_DIR, f);
+        break;
+      }
+    }
+    const envExOk72 =
+      /^STEAM_WEB_API_KEY=\s*$/m.test(envExSrc72) &&
+      /^FACEIT_API_KEY=\s*$/m.test(envExSrc72);
+    const zeroClientSecretStorage72 = [
+      'public/js/components/auto-sync-bar.js',
+      'public/js/pages/settings.js',
+      'public/js/pages/settings/settings-tabs.js',
+    ].every((rel) => {
+      const src = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '');
+      return !/(?:localStorage|sessionStorage)\.setItem\([^)]*(?:sync|steamAuth|shareCode|faceit|driveToken)/i.test(src);
+    });
+
+    // 3) AES-256-GCM + AAD crypto tamper & cross-UID matrix
+    const secretAuth72 = 'ZXCV-12345-QWER';
+    const secretShare72 = 'CSGO-aBcDe-12345-fGhIj-67890-kLmNo';
+    const env72 = encryptSyncVaultSecret(
+      { steamAuthCode: secretAuth72, lastShareCode: secretShare72, steamId64: '76561198000000072' },
+      'uid_phase5_a'
+    );
+    const envJson72 = JSON.stringify(env72);
+    const noPlaintext72 = !envJson72.includes(secretAuth72) && !envJson72.includes(secretShare72);
+    const roundTrip72 = decryptSyncVaultSecret(env72, 'uid_phase5_a');
+    const roundTripOk72 = roundTrip72.steamAuthCode === secretAuth72 && roundTrip72.lastShareCode === secretShare72;
+    const crossUidBlocked72 = decryptSyncVaultSecret(env72, 'uid_phase5_b') === null;
+    const rawCt72 = Buffer.from(env72.ct, 'base64');
+    rawCt72[0] ^= 0xff;
+    const tamperedCtBlocked72 = decryptSyncVaultSecret({ ...env72, ct: rawCt72.toString('base64') }, 'uid_phase5_a') === null;
+    const redactionOk72 =
+      !redactSyncSecrets(`fail code=${secretAuth72}`, secretAuth72).includes(secretAuth72) &&
+      !redactFaceitSecrets('Authorization: Bearer super_secret_faceit_tok_999', 'super_secret_faceit_tok_999').includes('super_secret_faceit_tok_999');
+
+    // 4) Anti-SSRF blocklist across Steam, FACEIT API, FACEIT CDN & Valve Demo URLs
+    const ssrfPayloads72 = [
+      'http://169.254.169.254/latest/meta-data/',
+      'https://127.0.0.1/demo.dem.bz2',
+      'https://localhost/demo.dem.bz2',
+      'https://10.0.0.1/demo.dem.bz2',
+      'https://172.16.0.5/demo.dem.bz2',
+      'https://192.168.1.10/demo.dem.bz2',
+      'https://[::1]/demo.dem.bz2',
+      'https://user:pass@replay123.valve.net/730/x.dem.bz2',
+      'https://replay123.valve.net:8443/730/x.dem.bz2',
+      'https://evil-valve.net.attacker.com/730/x.dem.bz2',
+      'file:///etc/passwd',
+    ];
+    let steamSsrfAllBlocked72 = true;
+    let faceitApiSsrfAllBlocked72 = true;
+    let faceitCdnSsrfAllBlocked72 = true;
+    let valveSsrfAllBlocked72 = true;
+    for (const u of ssrfPayloads72) {
+      try { assertSafeSteamSyncUrl(u, 'en'); steamSsrfAllBlocked72 = false; } catch {}
+      try { await assertSafeFaceitApiUrl(u, { skipDnsLookup: true, locale: 'en' }); faceitApiSsrfAllBlocked72 = false; } catch {}
+      try { await validateFaceitDemoDownloadUrl(u, { skipDnsLookup: true, locale: 'en' }); faceitCdnSsrfAllBlocked72 = false; } catch {}
+      try { await validateDemoDownloadUrl(u, { skipDnsLookup: true }); valveSsrfAllBlocked72 = false; } catch {}
+    }
+
+    // 5) sanitizeExplicitReplayUrls blocks prototype pollution, arbitrary keys & oversized maps
+    const pollutedInput72 = JSON.parse('{"__proto__":"https://evil.test/x","constructor":"https://evil.test/y","arbitrary":"https://evil.test/z","CSGO-aBcDe-12345-fGhIj-67890-kLmNo":"https://replay1.valve.net/730/ok.dem.bz2","steam_share:3700000000001":123}');
+    const cleanedMap72 = sanitizeExplicitReplayUrls(pollutedInput72);
+    const sanitizeOk72 =
+      Object.getPrototypeOf(cleanedMap72) === null &&
+      Object.keys(cleanedMap72).length === 1 &&
+      cleanedMap72['CSGO-aBcDe-12345-fGhIj-67890-kLmNo'] === 'https://replay1.valve.net/730/ok.dem.bz2' &&
+      !('__proto__' in cleanedMap72) &&
+      !('constructor' in cleanedMap72) &&
+      !('arbitrary' in cleanedMap72) &&
+      !('steam_share:3700000000001' in cleanedMap72);
+
+    // 6) Cross-provider deduplication (externalMatchKey + sourceSha256)
+    const sha72 = 'a'.repeat(64);
+    const dedupIdx72 = buildMatchDeduplicationIndex([
+      { id: 'm1', externalMatchKey: 'steam_share:3700000000999', sourceSha256: sha72 },
+      { id: 'm2', externalMatchKey: 'faceit:1-12345678-1234-1234-1234-123456789abc' },
+    ]);
+    const dupOk72 =
+      findDuplicateMatchInIndex({ externalMatchKey: 'steam_share:3700000000999' }, dedupIdx72).isDuplicate === true &&
+      findDuplicateMatchInIndex({ externalMatchKey: 'steam_share:3700000000000', sourceSha256: sha72 }, dedupIdx72).isDuplicate === true &&
+      findDuplicateMatchInIndex({ externalMatchKey: 'faceit:1-12345678-1234-1234-1234-123456789abc' }, dedupIdx72).isDuplicate === true &&
+      findDuplicateMatchInIndex({ externalMatchKey: 'steam_share:3700000000888', sourceSha256: 'b'.repeat(64) }, dedupIdx72).isDuplicate === false;
+
+    // 7) Zero 5v5 club leak across Phase 5 files
+    const phase5Files72 = [
+      'server/services/sync-vault.js',
+      'server/services/steam-sync.js',
+      'server/services/faceit.js',
+      'server/services/auto-sync.js',
+      'server/routes/sync.routes.js',
+      'public/js/components/auto-sync-bar.js',
+    ];
+    const noClubLeak72 = phase5Files72.every(
+      (rel) => !/بهاره|فرتنگ|bahare|fartang/i.test(fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8'))
+    );
+
+    // 8) Service Worker v80+ precaches Phase 5 client assets
+    const swMatch72 = swSrc72.match(/cs2-lobby-pwa-v(\d+)/);
+    const swVer72 = swMatch72 ? Number(swMatch72[1]) : 0;
+    const swOk72 =
+      swVer72 >= 80 &&
+      swSrc72.includes("'/js/components/auto-sync-bar.js'") &&
+      swSrc72.includes("'/js/pages/settings/settings-tabs.js'") &&
+      swSrc72.includes("'/firebase-client.js'");
+
+    ok72 = Boolean(
+      serverI18nOk72 &&
+      clientI18nOk72 &&
+      !secretLeakFound72 &&
+      envExOk72 &&
+      zeroClientSecretStorage72 &&
+      noPlaintext72 &&
+      roundTripOk72 &&
+      crossUidBlocked72 &&
+      tamperedCtBlocked72 &&
+      redactionOk72 &&
+      steamSsrfAllBlocked72 &&
+      faceitApiSsrfAllBlocked72 &&
+      faceitCdnSsrfAllBlocked72 &&
+      valveSsrfAllBlocked72 &&
+      sanitizeOk72 &&
+      dupOk72 &&
+      noClubLeak72 &&
+      swOk72
+    );
+
+    detail72 = `i18n=${serverI18nOk72}/${clientI18nOk72}, leak=${secretLeakFound72 || 'none'}, env=${envExOk72}, store=${zeroClientSecretStorage72}, crypto=${noPlaintext72}/${roundTripOk72}/${crossUidBlocked72}/${tamperedCtBlocked72}/${redactionOk72}, ssrf=${steamSsrfAllBlocked72}/${faceitApiSsrfAllBlocked72}/${faceitCdnSsrfAllBlocked72}/${valveSsrfAllBlocked72}, sanitize=${sanitizeOk72}, dedup=${dupOk72}, noClub=${noClubLeak72}, sw=v${swVer72}`;
+  } catch (err) {
+    ok72 = false;
+    detail72 = err?.stack || err?.message || String(err);
+  } finally {
+    if (prevSecret72 === undefined) delete process.env.SYNC_VAULT_SECRET;
+    else process.env.SYNC_VAULT_SECRET = prevSecret72;
+  }
+
+  assert(
+    ok72,
+    'Action 5.3.2 Phase 5 Closing Gate: i18n parity, zero secret leaks, AES-256-GCM+AAD cross-UID/tamper lock, Steam/FACEIT/Valve anti-SSRF, prototype-pollution sanitization, dedup, club isolation & sw.js v80 pass cleanly',
+    detail72,
+    'Phase 5 Closing Gate (Action 5.3.2) verified cleanly'
+  );
+}
+
+// ======================================================================
+// [73] Action 6.1.1: Cached Batched Steam Ban Tracker + Route
+// ======================================================================
+{
+  console.log('\n[73] Action 6.1.1 — Cached Batched Steam Player Bans (<=100, 12h TTL, 5000 cap) & POST /api/steam/player-bans');
+  let ok73 = false;
+  let detail73 = '';
+  const prevSteamKey73 = process.env.STEAM_WEB_API_KEY;
+  try {
+    const steamMod73 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/services/steam.js')).href
+    );
+    const { registerPublicRoutes } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/routes/public.routes.js')).href
+    );
+    const { SERVER_LOCALE_REGISTRY } = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/locales/registry.js')).href
+    );
+
+    const {
+      getPlayerBansBatch,
+      getSteamBansCacheSize,
+      resetSteamBansCacheForTest,
+      STEAM_BANS_BATCH_MAX,
+      STEAM_BANS_CACHE_MAX,
+      STEAM_BANS_CACHE_TTL_MS,
+    } = steamMod73;
+
+    resetSteamBansCacheForTest();
+    const constantsOk73 =
+      STEAM_BANS_BATCH_MAX === 100 &&
+      STEAM_BANS_CACHE_MAX === 5000 &&
+      STEAM_BANS_CACHE_TTL_MS === 12 * 60 * 60_000;
+
+    // 1) Validation: no valid SteamID64 -> 400
+    const badRes73 = await getPlayerBansBatch(['not-an-id', '__proto__', '12345'], {
+      locale: 'en',
+      apiKey: 'fake-key-73',
+      fetchFn: async () => { throw new Error('Should not fetch'); },
+    });
+    const badOk73 = badRes73.status === 400 && badRes73.body?.ok === false && badRes73.body?.code === 'invalid_steam_ids';
+
+    // 2) Missing STEAM_WEB_API_KEY -> honest available:false, 0 API calls, 0 fabricated clean rows
+    const makeId73 = (n) => `7656119800000${String(n).padStart(4, '0')}`;
+    const idA73 = makeId73(1);
+    const idB73 = makeId73(2);
+    let missingKeyCalls73 = 0;
+    const missingKeyRes73 = await getPlayerBansBatch([idA73, idB73], {
+      locale: 'fa',
+      apiKey: '',
+      fetchFn: async () => { missingKeyCalls73 += 1; throw new Error('Unexpected fetch'); },
+    });
+    const missingKeyOk73 =
+      missingKeyRes73.status === 200 &&
+      missingKeyRes73.body?.ok === true &&
+      missingKeyRes73.body?.available === false &&
+      missingKeyRes73.body?.code === 'steam_api_key_missing' &&
+      missingKeyRes73.body?.apiCalls === 0 &&
+      missingKeyCalls73 === 0 &&
+      Object.keys(missingKeyRes73.body?.bans || {}).length === 0 &&
+      missingKeyRes73.body?.missingIds?.length === 2;
+
+    // 3) Batch cap <=100 + SSRF/redirect:'error' + exact URL host check
+    const manyIds73 = Array.from({ length: 125 }, (_v, i) => makeId73(100 + i));
+    manyIds73.push(manyIds73[0], 'bad-id'); // duplicate + invalid
+    const seenUrls73 = [];
+    const seenOpts73 = [];
+    const t0 = 1_800_000_000_000;
+    const mockFetch73 = async (url, opts) => {
+      seenUrls73.push(String(url));
+      seenOpts73.push(opts);
+      const u = new URL(String(url));
+      const ids = (u.searchParams.get('steamids') || '').split(',').filter(Boolean);
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          players: ids.map((sid, idx) => ({
+            SteamId: sid,
+            CommunityBanned: idx === 1,
+            VACBanned: idx === 0,
+            NumberOfVACBans: idx === 0 ? 1 : 0,
+            DaysSinceLastBan: idx === 0 ? 42 : 0,
+            NumberOfGameBans: idx === 2 ? 2 : 0,
+            EconomyBan: idx === 1 ? 'probation' : 'none',
+          })),
+        }),
+      };
+    };
+
+    const batchRes73 = await getPlayerBansBatch(manyIds73, {
+      locale: 'en',
+      apiKey: 'secret-steam-key-73-xyz',
+      nowMs: t0,
+      fetchFn: mockFetch73,
+    });
+    const firstUrl73 = seenUrls73[0] ? new URL(seenUrls73[0]) : null;
+    const sentSteamIds73 = firstUrl73 ? (firstUrl73.searchParams.get('steamids') || '').split(',').filter(Boolean) : [];
+    const batchOk73 =
+      batchRes73.status === 200 &&
+      batchRes73.body?.ok === true &&
+      batchRes73.body?.available === true &&
+      batchRes73.body?.truncated === true &&
+      batchRes73.body?.invalidCount === 1 &&
+      batchRes73.body?.apiCalls === 1 &&
+      batchRes73.body?.fetchedCount === 100 &&
+      sentSteamIds73.length === 100 &&
+      firstUrl73?.protocol === 'https:' &&
+      firstUrl73?.hostname === 'api.steampowered.com' &&
+      firstUrl73?.pathname === '/ISteamUser/GetPlayerBans/v1/' &&
+      seenOpts73[0]?.redirect === 'error' &&
+      batchRes73.body?.bans?.[manyIds73[0]]?.vacBanned === true &&
+      batchRes73.body?.bans?.[manyIds73[0]]?.daysSinceLastBan === 42 &&
+      batchRes73.body?.bans?.[manyIds73[0]]?.isBanned === true &&
+      batchRes73.body?.bans?.[manyIds73[1]]?.communityBanned === true &&
+      batchRes73.body?.bans?.[manyIds73[1]]?.isBanned === false &&
+      batchRes73.body?.bans?.[manyIds73[2]]?.numberOfGameBans === 2 &&
+      batchRes73.body?.bans?.[manyIds73[2]]?.isBanned === true;
+
+    // 4) Zero extra API calls inside 12h TTL cache window (even if key is missing!)
+    const cacheHitRes73 = await getPlayerBansBatch(manyIds73.slice(0, 10), {
+      locale: 'en',
+      apiKey: '',
+      nowMs: t0 + 12 * 60 * 60_000 - 1000,
+      fetchFn: async () => { throw new Error('Cache miss inside 12h TTL'); },
+    });
+    const cacheHitOk73 =
+      cacheHitRes73.status === 200 &&
+      cacheHitRes73.body?.available === true &&
+      cacheHitRes73.body?.cachedCount === 10 &&
+      cacheHitRes73.body?.fetchedCount === 0 &&
+      cacheHitRes73.body?.apiCalls === 0 &&
+      seenUrls73.length === 1;
+
+    // 5) After 12h TTL expires -> refetches
+    const expiredRes73 = await getPlayerBansBatch([manyIds73[0]], {
+      locale: 'en',
+      apiKey: 'secret-steam-key-73-xyz',
+      nowMs: t0 + 12 * 60 * 60_000 + 1,
+      fetchFn: mockFetch73,
+    });
+    const ttlExpiryOk73 =
+      expiredRes73.status === 200 &&
+      expiredRes73.body?.cachedCount === 0 &&
+      expiredRes73.body?.fetchedCount === 1 &&
+      expiredRes73.body?.apiCalls === 1 &&
+      seenUrls73.length === 2;
+
+    // 6) Secret redaction on network error
+    const netErrRes73 = await getPlayerBansBatch([makeId73(999)], {
+      locale: 'en',
+      apiKey: 'ULTRA_SECRET_STEAM_KEY_73',
+      nowMs: t0,
+      fetchFn: async () => { throw new Error('connect fail https://api.steampowered.com/?key=ULTRA_SECRET_STEAM_KEY_73'); },
+    });
+    const redactOk73 =
+      netErrRes73.status === 502 &&
+      !JSON.stringify(netErrRes73.body).includes('ULTRA_SECRET_STEAM_KEY_73');
+
+    // 7) Cache cap enforcement (5,000 keys max)
+    resetSteamBansCacheForTest();
+    for (let batch = 0; batch < 52; batch += 1) {
+      const ids = Array.from({ length: 100 }, (_v, i) => `76561199${String(batch * 100 + i).padStart(9, '0')}`);
+      await getPlayerBansBatch(ids, { locale: 'en', apiKey: 'cap-test-key', nowMs: t0, fetchFn: mockFetch73 });
+    }
+    const capOk73 = getSteamBansCacheSize() === STEAM_BANS_CACHE_MAX;
+    resetSteamBansCacheForTest();
+
+    // 8) POST /api/steam/player-bans route auth (401 guest, 403 mustChangePassword, 200 authed, 429 force rate limit)
+    delete process.env.STEAM_WEB_API_KEY;
+    const routes73 = new Map();
+    let mockAuth73 = null;
+    registerPublicRoutes(
+      {
+        get: () => {},
+        post: (p, h) => routes73.set(`POST:${p}`, h),
+      },
+      {
+        rootDir: ROOT_DIR,
+        requirePlayerAuth: async () => {
+          if (!mockAuth73) {
+            const e = new Error('Unauthorized');
+            e.status = 401;
+            throw e;
+          }
+          return mockAuth73;
+        },
+      }
+    );
+    const handler73 = routes73.get('POST:/api/steam/player-bans');
+    const callRoute73 = async (body, ip = '127.0.73.1') => {
+      let status = 200;
+      let payload = null;
+      let nextErr = null;
+      await handler73(
+        { body, headers: {}, ip },
+        {
+          status(s) { status = s; return this; },
+          json(j) { payload = j; return this; },
+        },
+        (e) => { nextErr = e; }
+      );
+      return { status: nextErr?.status || status, payload, nextErr };
+    };
+
+    mockAuth73 = null;
+    const guest73 = await callRoute73({ steamIds: [idA73] }, '127.0.73.10');
+    mockAuth73 = { user: { uid: 'u73_pw' }, player: { id: 'p73_pw' }, locale: 'en', mustChangePassword: true };
+    const pwGate73 = await callRoute73({ steamIds: [idA73] }, '127.0.73.11');
+    mockAuth73 = { user: { uid: 'u73_ok' }, player: { id: 'p73_ok' }, locale: 'en', mustChangePassword: false };
+    const authed73 = await callRoute73({ steamIds: [idA73] }, '127.0.73.12');
+
+    let forceLimited73 = false;
+    for (let i = 0; i < 8; i += 1) {
+      const r = await callRoute73({ steamIds: [idA73], force: true }, '127.0.73.13');
+      if (r.status === 429) { forceLimited73 = true; break; }
+    }
+    const routeOk73 =
+      Boolean(handler73) &&
+      guest73.status === 401 &&
+      pwGate73.status === 403 &&
+      authed73.status === 200 &&
+      authed73.payload?.available === false &&
+      authed73.payload?.code === 'steam_api_key_missing' &&
+      forceLimited73;
+
+    // 9) Server locale keys
+    const localeOk73 = ['steamBansKeyMissing', 'steamBansInvalidIds', 'steamBansUpstreamError'].every(
+      (k) => Boolean(SERVER_LOCALE_REGISTRY.fa?.messages?.[k]) && Boolean(SERVER_LOCALE_REGISTRY.en?.messages?.[k])
+    );
+
+    ok73 = Boolean(
+      constantsOk73 &&
+      badOk73 &&
+      missingKeyOk73 &&
+      batchOk73 &&
+      cacheHitOk73 &&
+      ttlExpiryOk73 &&
+      redactOk73 &&
+      capOk73 &&
+      routeOk73 &&
+      localeOk73
+    );
+    detail73 = `const=${constantsOk73}, bad=${badOk73}, noKey=${missingKeyOk73}, batch=${batchOk73}, hit=${cacheHitOk73}, ttl=${ttlExpiryOk73}, redact=${redactOk73}, cap=${capOk73}, route=${routeOk73}, i18n=${localeOk73}`;
+  } catch (err) {
+    ok73 = false;
+    detail73 = err?.stack || err?.message || String(err);
+  } finally {
+    if (prevSteamKey73 === undefined) delete process.env.STEAM_WEB_API_KEY;
+    else process.env.STEAM_WEB_API_KEY = prevSteamKey73;
+  }
+
+  assert(
+    ok73,
+    'Action 6.1.1: getPlayerBansBatch enforces batch<=100, 12h TTL cache, 5000 key cap, honest missing-key fallback, secret redaction & POST /api/steam/player-bans auth/rate-limits',
+    detail73,
+    'Action 6.1.1 Steam ban tracker service & route verified'
+  );
+}
+
+// -----------------------------------------------------------------------------
+// [74] Action 6.1.2 — Scoreboard VAC/Game Ban Badges (Teammate vs Opponent)
+// -----------------------------------------------------------------------------
+{
+  let ok74 = false;
+  let detail74 = '';
+  const prevDoc74 = globalThis.document;
+  const prevWin74 = globalThis.window;
+  try {
+    const matchesDataUrl74 = pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js')).href;
+    const matchesViewsUrl74 = pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js')).href;
+    const {
+      extractPlayerSteamId64,
+      extractMatchScoreboardSteamIds,
+      computeScoreboardRows,
+    } = await import(matchesDataUrl74);
+    const {
+      renderPlayerBanBadgeHtml,
+      renderDetailTabBody,
+    } = await import(matchesViewsUrl74);
+
+    const idSelf74 = '76561198000000001';
+    const idMate74 = '76561198000000002';
+    const idEnemy74 = '76561198000000003';
+    const idClean74 = '76561198000000004';
+    const idOther74 = '76561198000000005';
+
+    // 1) SteamID64 extraction & deduplication
+    const extractOk74 =
+      extractPlayerSteamId64({ steam_id: `steam:${idSelf74}` }) === idSelf74 &&
+      extractPlayerSteamId64({ steamid: idMate74 }) === idMate74 &&
+      extractPlayerSteamId64({ steamId64: idEnemy74 }) === idEnemy74 &&
+      extractPlayerSteamId64({ player_id: `steam:${idClean74}` }) === idClean74 &&
+      extractPlayerSteamId64({ player_id: 'bot_01' }) === '' &&
+      extractPlayerSteamId64(null) === '';
+
+    const mockPlayers74 = [
+      { player_id: `steam:${idSelf74}`, display_name: 'FocusPlayer', team_id: 2, stats: { kills: 20, deaths: 10, assists: 5, adr: 95, hs_pct: 50 } },
+      { steam_id: idMate74, display_name: 'MateBanned', team_id: 2, stats: { kills: 14, deaths: 12, assists: 4, adr: 70, hs_pct: 40 } },
+      { steamid: idEnemy74, display_name: 'Enemy<VAC>', team_id: 3, stats: { kills: 28, deaths: 8, assists: 2, adr: 118, hs_pct: 65 } },
+      { player_id: idClean74, display_name: 'CleanEnemy', team_id: 3, stats: { kills: 12, deaths: 15, assists: 3, adr: 60, hs_pct: 33 } },
+      { steam_id: idMate74, display_name: 'DupEntry', team_id: 2, stats: { kills: 1, deaths: 1, assists: 0, adr: 10, hs_pct: 0 } },
+      { player_id: 'not_a_steam_id', display_name: 'BotNoId', stats: { kills: 0, deaths: 5, assists: 0, adr: 5, hs_pct: 0 } },
+      { steam_id: idOther74, display_name: 'NoTeamPlayer', stats: { kills: 5, deaths: 5, assists: 1, adr: 40, hs_pct: 20 } },
+    ];
+    const dedupIds74 = extractMatchScoreboardSteamIds({ players: mockPlayers74 });
+    const dedupOk74 =
+      dedupIds74.length === 5 &&
+      dedupIds74[0] === idSelf74 &&
+      dedupIds74[1] === idMate74 &&
+      dedupIds74[2] === idEnemy74 &&
+      dedupIds74[3] === idClean74 &&
+      dedupIds74[4] === idOther74;
+
+    // 2) Scoreboard relation tagging (self / teammate / enemy / unknown)
+    const rows74 = computeScoreboardRows(mockPlayers74, mockPlayers74[0], 24);
+    const relOk74 =
+      rows74[0]?.relation === 'self' &&
+      rows74[1]?.relation === 'teammate' &&
+      rows74[2]?.relation === 'enemy' &&
+      rows74[3]?.relation === 'enemy' &&
+      rows74[5]?.relation === 'unknown' &&
+      rows74[6]?.relation === 'unknown';
+
+    // 3) renderPlayerBanBadgeHtml in both EN and FA
+    const cleanBadge74 = renderPlayerBanBadgeHtml({ vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 0 }, { relation: 'enemy', locale: 'en' });
+    const nullBadge74 = renderPlayerBanBadgeHtml(null, { relation: 'teammate', locale: 'fa' });
+    const vacEn74 = renderPlayerBanBadgeHtml({ vacBanned: true, numberOfVacBans: 1, numberOfGameBans: 0, daysSinceLastBan: 42 }, { relation: 'enemy', locale: 'en' });
+    const vacFa74 = renderPlayerBanBadgeHtml({ vacBanned: true, numberOfVacBans: 1, numberOfGameBans: 0, daysSinceLastBan: 42 }, { relation: 'enemy', locale: 'fa' });
+    const gameEn74 = renderPlayerBanBadgeHtml({ vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 2, daysSinceLastBan: 0 }, { relation: 'teammate', locale: 'en' });
+    const gameFa74 = renderPlayerBanBadgeHtml({ vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 2, daysSinceLastBan: 0 }, { relation: 'teammate', locale: 'fa' });
+    const bothBadge74 = renderPlayerBanBadgeHtml({ vacBanned: true, numberOfVacBans: 1, numberOfGameBans: 1, daysSinceLastBan: 7 }, { relation: 'self', locale: 'en' });
+
+    const badgeOk74 =
+      cleanBadge74 === '' &&
+      nullBadge74 === '' &&
+      vacEn74.includes('VAC Ban') &&
+      vacEn74.includes('42d ago') &&
+      vacEn74.includes('is-enemy') &&
+      vacEn74.includes('Opponent') &&
+      vacEn74.includes('data-ban-relation="enemy"') &&
+      vacFa74.includes('VAC Ban') &&
+      vacFa74.includes('۴۲ روز پیش') &&
+      vacFa74.includes('حریف') &&
+      gameEn74.includes('Game Ban') &&
+      gameEn74.includes('today') &&
+      gameEn74.includes('is-teammate') &&
+      gameEn74.includes('Teammate') &&
+      gameEn74.includes('data-ban-relation="teammate"') &&
+      gameFa74.includes('Game Ban') &&
+      gameFa74.includes('امروز') &&
+      gameFa74.includes('هم‌تیمی') &&
+      bothBadge74.includes('VAC + Game Ban') &&
+      bothBadge74.includes('is-self');
+
+    // 4) Full scoreboard overview tab HTML (ready + unavailable + XSS escaping)
+    const baseMetrics74 = {
+      rounds: [],
+      turningPoints: [],
+      scoreboard: mockPlayers74.slice(0, 4),
+      focusPlayer: mockPlayers74[0],
+      kills: 20, deaths: 10, assists: 5, kd: 2.0, adr: 95, hs: 50,
+    };
+    const mockBansReady74 = {
+      status: 'ready',
+      byId: {
+        [idMate74]: { vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 1, daysSinceLastBan: 12 },
+        [idEnemy74]: { vacBanned: true, numberOfVacBans: 1, numberOfGameBans: 0, daysSinceLastBan: 42 },
+        [idClean74]: { vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 0, daysSinceLastBan: 0 },
+      },
+    };
+    globalThis.document = { documentElement: { lang: 'en', dir: 'ltr' } };
+    globalThis.window = {};
+    const overviewReadyEn74 = renderDetailTabBody(
+      { activeTab: 'overview', sbSort: { key: 'score', dir: 'desc' }, playerBans: mockBansReady74 },
+      { id: 'm74' },
+      baseMetrics74,
+      'en'
+    );
+    const overviewUnavailEn74 = renderDetailTabBody(
+      { activeTab: 'overview', sbSort: { key: 'score', dir: 'desc' }, playerBans: { status: 'unavailable', byId: {} } },
+      { id: 'm74' },
+      baseMetrics74,
+      'en'
+    );
+    globalThis.document = { documentElement: { lang: 'fa', dir: 'rtl' } };
+    const overviewReadyFa74 = renderDetailTabBody(
+      { activeTab: 'overview', sbSort: { key: 'score', dir: 'desc' }, playerBans: mockBansReady74 },
+      { id: 'm74' },
+      baseMetrics74,
+      'fa'
+    );
+    const overviewOk74 =
+      overviewReadyEn74.includes('sb-player-cell') &&
+      overviewReadyEn74.includes('sb-ban-badge') &&
+      overviewReadyEn74.includes('sb-ban-status is-flagged') &&
+      overviewReadyEn74.includes('match-row--banned is-enemy') &&
+      overviewReadyEn74.includes('match-row--banned is-teammate') &&
+      overviewReadyEn74.includes('1 teammate · 1 opponent') &&
+      overviewReadyEn74.includes('Enemy&lt;VAC&gt;') &&
+      !overviewReadyEn74.includes('Enemy<VAC>') &&
+      overviewUnavailEn74.includes('Ban check unavailable') &&
+      overviewReadyFa74.includes('بن ثبت‌شده: ۱ هم‌تیمی · ۱ حریف') &&
+      overviewReadyFa74.includes('۴۲ روز پیش') &&
+      overviewReadyFa74.includes('۱۲ روز پیش');
+
+    // 5) API wiring, RAM-only cache (zero browser storage), RTL/mobile CSS, and SW bump
+    const apiSrc74 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/api.js'), 'utf8');
+    const matchesSrc74 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const matchesCss74 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/matches.css'), 'utf8');
+    const swSrc74 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVerMatch74 = swSrc74.match(/cs2-lobby-pwa-v(\d+)/);
+    const swVer74 = swVerMatch74 ? Number(swVerMatch74[1]) : 0;
+
+    const wiringOk74 =
+      apiSrc74.includes("steamPlayerBans: ['POST', '/api/steam/player-bans'") &&
+      matchesSrc74.includes('const BAN_STATUS_CACHE = new Map()') &&
+      matchesSrc74.includes('maybeLoadPlayerBans') &&
+      !/localStorage\.setItem\([^)]*ban/i.test(matchesSrc74) &&
+      !/sessionStorage\.setItem\([^)]*ban/i.test(matchesSrc74) &&
+      matchesCss74.includes('.sb-ban-badge.is-teammate') &&
+      matchesCss74.includes('.sb-ban-badge.is-enemy') &&
+      matchesCss74.includes('[dir="rtl"] .match-row--banned') &&
+      matchesCss74.includes('@media (max-width: 640px)') &&
+      swVer74 >= 81;
+
+    ok74 = Boolean(extractOk74 && dedupOk74 && relOk74 && badgeOk74 && overviewOk74 && wiringOk74);
+    detail74 = `extract=${extractOk74}, dedup=${dedupOk74}, rel=${relOk74}, badge=${badgeOk74}, overview=${overviewOk74}, wiring=${wiringOk74}, sw=v${swVer74}`;
+  } catch (err) {
+    ok74 = false;
+    detail74 = err?.stack || err?.message || String(err);
+  } finally {
+    globalThis.document = prevDoc74;
+    globalThis.window = prevWin74;
+  }
+
+  assert(
+    ok74,
+    'Action 6.1.2: scoreboard renders VAC/Game ban badges with days-since-ban, teammate vs opponent separation, bilingual fa/en output, XSS escaping, honest unavailable state & RAM-only cache',
+    detail74,
+    'Action 6.1.2 scoreboard ban badges verified'
+  );
+}
+
+// -----------------------------------------------------------------------------
+// [75] Action 6.1.3 — Lobby Health Card & Flagged-Only Archive Filter
+// -----------------------------------------------------------------------------
+{
+  let ok75 = false;
+  let detail75 = '';
+  const prevDoc75 = globalThis.document;
+  const prevWin75 = globalThis.window;
+  try {
+    const healthUrl75 = pathToFileURL(path.join(ROOT_DIR, 'public/js/components/lobby-health-card.js')).href;
+    const matchesDataUrl75 = pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js')).href;
+    const matchesViewsUrl75 = pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js')).href;
+    const {
+      computeLobbyHealthSummary,
+      renderLobbyHealthCardHtml,
+      resetLobbyHealthCacheForTest,
+    } = await import(healthUrl75);
+    const { filterAndSortMatches } = await import(matchesDataUrl75);
+    const { renderArchiveHtml } = await import(matchesViewsUrl75);
+
+    resetLobbyHealthCacheForTest();
+
+    const sidSelf = '76561198100000001';
+    const sidEnemyRepeat = '76561198100000002';
+    const sidEnemyOne = '76561198100000003';
+    const sidMateBan = '76561198100000004';
+    const sidClean = '76561198100000005';
+
+    const matches75 = [
+      { id: 'm1', mapName: 'de_mirage', mode: 'premier', result: 'L', team1Score: 8, team2Score: 13, stats: { kills: 15, deaths: 16, assists: 3, adr: 72, hs: 40 }, demoArchive: { overviewFileId: 'ov1' } },
+      { id: 'm2', mapName: 'de_inferno', mode: 'premier', result: 'W', team1Score: 13, team2Score: 9, stats: { kills: 21, deaths: 12, assists: 6, adr: 91, hs: 52 }, demoArchive: { overviewFileId: 'ov2' } },
+      { id: 'm3', mapName: 'de_dust2', mode: 'faceit', result: 'W', team1Score: 13, team2Score: 7, stats: { kills: 19, deaths: 10, assists: 4, adr: 88, hs: 48 }, demoArchive: { overviewFileId: 'ov3' } },
+      { id: 'm4', mapName: 'de_ancient', mode: 'competitive', result: 'L', team1Score: 5, team2Score: 13, stats: { kills: 9, deaths: 14, assists: 2, adr: 55, hs: 30 } }, // scoreboard-only (no demo)
+    ];
+
+    const overviews75 = {
+      m1: {
+        players: [
+          { steam_id: sidSelf, team_id: 2, display_name: 'Me' },
+          { steam_id: sidEnemyRepeat, team_id: 3, display_name: 'RepeatCheat' },
+          { steam_id: sidEnemyOne, team_id: 3, display_name: 'EnemyGameBan' },
+          { steam_id: sidClean, team_id: 2, display_name: 'CleanMate' },
+        ],
+      },
+      m2: {
+        players: [
+          { steam_id: sidSelf, team_id: 2, display_name: 'Me' },
+          { steam_id: sidEnemyRepeat, team_id: 3, display_name: 'RepeatCheat' },
+          { steam_id: sidMateBan, team_id: 2, display_name: 'MateBanned' },
+        ],
+      },
+      m3: {
+        players: [
+          { steam_id: sidSelf, team_id: 3, display_name: 'Me' },
+          { steam_id: sidClean, team_id: 2, display_name: 'CleanEnemy' },
+        ],
+      },
+    };
+
+    const bans75 = {
+      [sidSelf]: { vacBanned: true, numberOfVacBans: 1, numberOfGameBans: 0, daysSinceLastBan: 500 }, // excluded as self!
+      [sidEnemyRepeat]: { vacBanned: true, numberOfVacBans: 1, numberOfGameBans: 0, daysSinceLastBan: 12 },
+      [sidEnemyOne]: { vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 1, daysSinceLastBan: 3 },
+      [sidMateBan]: { vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 2, daysSinceLastBan: 20 },
+      [sidClean]: { vacBanned: false, numberOfVacBans: 0, numberOfGameBans: 0, daysSinceLastBan: 0 },
+    };
+
+    // 1) Pure aggregation math (excludes self, deduplicates unique players, accurate per-match counts)
+    const sum75 = computeLobbyHealthSummary(matches75, overviews75, bans75, { steamId: sidSelf });
+    const mathOk75 =
+      sum75.totalMatches === 4 &&
+      sum75.demoMatches === 3 &&
+      sum75.scannedMatches === 3 &&
+      sum75.matchesWithBans === 2 &&
+      sum75.matchesWithEnemyBan === 2 &&
+      sum75.matchesWithTeammateBan === 1 &&
+      sum75.cleanMatches === 1 &&
+      sum75.uniqueBannedEnemies === 2 &&
+      sum75.uniqueBannedTeammates === 1 &&
+      sum75.enemyBanAppearances === 3 &&
+      sum75.teammateBanAppearances === 1 &&
+      sum75.affectedPct === 66.7 &&
+      sum75.bannedMatchIds.length === 2 &&
+      sum75.bannedMatchIds.includes('m1') &&
+      sum75.bannedMatchIds.includes('m2') &&
+      sum75.byMatchId.m1?.enemies === 2 &&
+      sum75.byMatchId.m2?.teammates === 1 &&
+      sum75.byMatchId.m2?.enemies === 1 &&
+      sum75.byMatchId.m3?.hasBan === false;
+
+    // 2) filterAndSortMatches onlyBanned filter (Set & Array)
+    const onlySet75 = filterAndSortMatches(matches75, { onlyBanned: true, bannedMatchIds: new Set(sum75.bannedMatchIds) });
+    const onlyArr75 = filterAndSortMatches(matches75, { onlyBanned: true, bannedMatchIds: sum75.bannedMatchIds });
+    const filterOk75 =
+      onlySet75.length === 2 &&
+      onlyArr75.length === 2 &&
+      onlySet75.every((m) => m.id === 'm1' || m.id === 'm2');
+
+    // 3) Card HTML states in both EN and FA
+    globalThis.document = { documentElement: { lang: 'en', dir: 'ltr' } };
+    globalThis.window = {};
+    const readyDashEn75 = renderLobbyHealthCardHtml({ status: 'ready', ...sum75 }, { variant: 'dashboard', locale: 'en', matches: matches75, driveConnected: true });
+    const readyArchEn75 = renderLobbyHealthCardHtml({ status: 'ready', ...sum75 }, { variant: 'archive', locale: 'en', matches: matches75, driveConnected: true, onlyBanned: false });
+    const unavailEn75 = renderLobbyHealthCardHtml({ status: 'unavailable' }, { variant: 'dashboard', locale: 'en', matches: matches75, driveConnected: true });
+    const idleEn75 = renderLobbyHealthCardHtml({ status: 'idle' }, { variant: 'archive', locale: 'en', matches: matches75, driveConnected: true });
+
+    globalThis.document = { documentElement: { lang: 'fa', dir: 'rtl' } };
+    const readyArchFa75 = renderLobbyHealthCardHtml({ status: 'ready', ...sum75 }, { variant: 'archive', locale: 'fa', matches: matches75, driveConnected: true, onlyBanned: true });
+    const cleanFa75 = renderLobbyHealthCardHtml(
+      { status: 'ready', scannedMatches: 3, demoMatches: 3, matchesWithBans: 0, matchesWithEnemyBan: 0, matchesWithTeammateBan: 0, cleanMatches: 3, uniqueBannedEnemies: 0, uniqueBannedTeammates: 0, affectedPct: 0 },
+      { variant: 'dashboard', locale: 'fa', matches: matches75, driveConnected: true }
+    );
+
+    const cardOk75 =
+      readyDashEn75.includes('data-lobby-health-state="ready"') &&
+      readyDashEn75.includes('2 of 3 matches had at least 1 banned player') &&
+      readyDashEn75.includes('href="/matches?bannedOnly=1"') &&
+      readyArchEn75.includes('data-lobby-health-action="toggle-filter"') &&
+      readyArchEn75.includes('Flagged Only (2)') &&
+      unavailEn75.includes('data-lobby-health-state="unavailable"') &&
+      unavailEn75.includes('Steam API key is not configured') &&
+      idleEn75.includes('data-lobby-health-state="idle"') &&
+      readyArchFa75.includes('۲ بازی از ۳ بازی دارای حداقل ۱ بازیکن بن‌شده') &&
+      readyArchFa75.includes('نمایش همهٔ بازی‌ها') &&
+      cleanFa75.includes('همهٔ ۳ بازی بررسی‌شده بدون بازیکن بن‌شده بودند') &&
+      !/بهاره|فرتنگ/.test(readyArchFa75 + readyDashEn75);
+
+    // 4) Archive view integration (#matches-lobby-health-mount, [data-filter-banned], row chip)
+    globalThis.document = { documentElement: { lang: 'en', dir: 'ltr' } };
+    const archiveHtml75 = renderArchiveHtml(
+      {
+        matches: matches75,
+        driveConnected: true,
+        filters: { map: 'all', mode: 'all', query: '', sort: 'newest', onlyBanned: true },
+        lobbyHealth: { status: 'ready', ...sum75 },
+      },
+      'en'
+    );
+    const archiveOk75 =
+      archiveHtml75.includes('id="matches-lobby-health-mount"') &&
+      archiveHtml75.includes('data-filter-banned') &&
+      archiveHtml75.includes('Flagged Only (2)') &&
+      archiveHtml75.includes('matches-ban-chip') &&
+      archiveHtml75.includes('matches-row--flagged') &&
+      !archiveHtml75.includes('/matches/m3') &&
+      archiveHtml75.includes('/matches/m1') &&
+      archiveHtml75.includes('/matches/m2');
+
+    // 5) Wiring, RAM-only cache, logical CSS, dashboard mount, club isolation & SW v82
+    const healthSrc75 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/lobby-health-card.js'), 'utf8');
+    const dashSrc75 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/dashboard.js'), 'utf8');
+    const matchesSrc75 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const shellCss75 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
+    const swSrc75 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVerMatch75 = swSrc75.match(/cs2-lobby-pwa-v(\d+)/);
+    const swVer75 = swVerMatch75 ? Number(swVerMatch75[1]) : 0;
+
+    const wiringOk75 =
+      !/localStorage|sessionStorage/.test(healthSrc75) &&
+      !/بهاره|فرتنگ/.test(healthSrc75) &&
+      dashSrc75.includes('mountLobbyHealthCard') &&
+      dashSrc75.includes('dash-lobby-health-mount') &&
+      matchesSrc75.includes('bannedOnly') &&
+      matchesSrc75.includes('recordMatchBanResult') &&
+      matchesSrc75.includes('[data-filter-banned]') &&
+      shellCss75.includes('.lobby-health__grid') &&
+      shellCss75.includes('border-inline-start') &&
+      swSrc75.includes("'/js/components/lobby-health-card.js'") &&
+      swVer75 >= 82;
+
+    ok75 = Boolean(mathOk75 && filterOk75 && cardOk75 && archiveOk75 && wiringOk75);
+    detail75 = `math=${mathOk75}, filter=${filterOk75}, card=${cardOk75}, archive=${archiveOk75}, wiring=${wiringOk75}, sw=v${swVer75}`;
+  } catch (err) {
+    ok75 = false;
+    detail75 = err?.stack || err?.message || String(err);
+  } finally {
+    globalThis.document = prevDoc75;
+    globalThis.window = prevWin75;
+  }
+
+  assert(
+    ok75,
+    'Action 6.1.3: Lobby Health card computes exact per-match & team-separated ban counts, filters flagged-only archive matches, mounts on dashboard & matches, stays RAM-only & bumps SW v82',
+    detail75,
+    'Action 6.1.3 Lobby Health card & archive filter verified'
+  );
+}
+
+// [76] Action 6.2.1: Client-side Frequent Teammates matrix aggregator (win-rate delta, ADR/K/D, trades, team flash, self-exclusion, null-safety)
+{
+  let ok76 = false;
+  let detail76 = '';
+  try {
+    const dataMod76 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js')).href
+    );
+    const { computeFrequentTeammatesMatrix } = dataMod76;
+
+    const sidSelf = '76561198000000001';
+    const sidA = '76561198000000002';
+    const sidB = '76561198000000003';
+    const sidC = '76561198000000004';
+    const sidEnemy = '76561198000000099';
+    const sidEnemy2 = '76561198000000098';
+
+    const matches76 = [
+      { id: 'm1', map: 'Mirage', result: 'W', score: '13-8', date: '2026-12-01T10:00:00Z' },
+      { id: 'm2', map: 'Inferno', result: 'W', score: '13-10', date: '2026-12-05T10:00:00Z' },
+      { id: 'm3', map: 'Dust2', result: 'L', score: '9-13', date: '2026-12-10T10:00:00Z' },
+      { id: 'm4', map: 'Anubis', result: 'L', score: '7-13', date: '2026-12-15T10:00:00Z' },
+    ];
+
+    const mkPlayer = (steamId, name, team, kills, deaths, adr) => ({
+      steam_id: steamId,
+      player_id: `steam:${steamId}`,
+      display_name: name,
+      name,
+      team,
+      stats: {
+        kills,
+        deaths,
+        assists: 2,
+        adr,
+        hs_pct: 50,
+      },
+    });
+
+    const overviews76 = {
+      m1: {
+        players: [
+          mkPlayer(sidSelf, 'SelfOldName', 'CT', 20, 10, 90),
+          mkPlayer(sidA, 'MateA_Old', 'CT', 18, 12, 80),
+          // Duplicate row for MateA inside the same match must NOT double-count
+          mkPlayer(sidA, 'MateA_Old', 'CT', 18, 12, 80),
+          mkPlayer(sidB, 'MateB_Once', 'CT', 10, 14, 55),
+          mkPlayer(sidEnemy, 'EnemyOne', 'T', 12, 16, 65),
+          mkPlayer(sidEnemy2, 'EnemyTwo', 'T', 9, 17, 50),
+        ],
+      },
+      m2: {
+        players: [
+          mkPlayer(sidSelf, 'SelfRenamed', 'T', 15, 15, 75),
+          mkPlayer(sidA, 'MateA_Mid', 'T', 22, 10, 100),
+          mkPlayer(sidC, 'MateC_NoDeep', 'T', 14, 14, 70),
+          mkPlayer(sidEnemy, 'EnemyOne', 'CT', 11, 15, 60),
+        ],
+      },
+      m3: {
+        players: [
+          mkPlayer(sidSelf, 'SelfRenamed', 'CT', 10, 20, 60),
+          mkPlayer(sidA, 'MateA_New', 'CT', 12, 18, 60),
+          mkPlayer(sidC, 'MateC_NoDeep', 'CT', 8, 18, 50),
+          mkPlayer(sidEnemy, 'EnemyOne', 'T', 24, 9, 105),
+        ],
+      },
+      m4: {
+        players: [
+          mkPlayer(sidSelf, 'SelfRenamed', 'T', 16, 16, 72),
+          mkPlayer(sidEnemy, 'EnemyOne', 'CT', 20, 12, 95),
+          mkPlayer(sidEnemy2, 'EnemyTwo', 'CT', 14, 14, 68),
+        ],
+      },
+    };
+
+    const deeps76 = {
+      m1: {
+        coordinate_system: { tick_rate: 64 },
+        rounds: [
+          {
+            round_number: 1,
+            events: [
+              // 1) Self killed by EnemyOne at tick 100, traded by MateA at tick 260 (2.5s <= 5s) -> trades_for_you += 1
+              { type: 'kill', tick: 100, attacker_id: `steam:${sidEnemy}`, victim_id: `steam:${sidSelf}` },
+              { type: 'kill', tick: 260, attacker_id: `steam:${sidA}`, victim_id: `steam:${sidEnemy}` },
+              // 2) Self killed by EnemyTwo at tick 1000, traded by MateA at tick 1400 (6.25s > 5s) -> NOT counted
+              { type: 'kill', tick: 1000, attacker_id: `steam:${sidEnemy2}`, victim_id: `steam:${sidSelf}` },
+              { type: 'kill', tick: 1400, attacker_id: `steam:${sidA}`, victim_id: `steam:${sidEnemy2}` },
+              // 3) MateA killed by EnemyOne at tick 2000, traded by Self at tick 2192 (3.0s <= 5s) -> trades_by_you += 1
+              { type: 'kill', tick: 2000, attacker_id: `steam:${sidEnemy}`, victim_id: `steam:${sidA}` },
+              { type: 'kill', tick: 2192, attacker_id: `steam:${sidSelf}`, victim_id: `steam:${sidEnemy}` },
+              // 4) Team flash by MateA on Self (1.85s)
+              { type: 'blind', tick: 3000, attacker_id: `steam:${sidA}`, victim_id: `steam:${sidSelf}`, duration_seconds: 1.85 },
+              // 5) Enemy flash on Self must NOT be counted as teammate flash
+              { type: 'blind', tick: 3200, attacker_id: `steam:${sidEnemy}`, victim_id: `steam:${sidSelf}`, duration_seconds: 2.5 },
+            ],
+          },
+        ],
+      },
+    };
+
+    const matrixMin2 = computeFrequentTeammatesMatrix(matches76, {
+      overviewsByMatchId: overviews76,
+      deepsByMatchId: deeps76,
+      focusPlayer: { steamId: sidSelf, name: 'SelfRenamed' },
+      minGames: 2,
+      tradeWindowSec: 5,
+    });
+
+    const matrixMin1 = computeFrequentTeammatesMatrix(matches76, {
+      overviewsByMatchId: overviews76,
+      deepsByMatchId: deeps76,
+      focusPlayer: { steamId: sidSelf, name: 'SelfRenamed' },
+      minGames: 1,
+      tradeWindowSec: 5,
+    });
+
+    const selfExcludedOk =
+      !matrixMin1.teammates.some((t) => t.steamId64 === sidSelf) &&
+      !matrixMin1.teammates.some((t) => t.name === 'SelfOldName' || t.name === 'SelfRenamed');
+
+    const enemyExcludedOk =
+      !matrixMin1.teammates.some((t) => t.steamId64 === sidEnemy || t.steamId64 === sidEnemy2);
+
+    const filterMinGamesOk =
+      matrixMin2.teammates.length === 2 &&
+      !matrixMin2.teammates.some((t) => t.steamId64 === sidB) &&
+      matrixMin1.teammates.length === 3 &&
+      matrixMin1.teammates.some((t) => t.steamId64 === sidB);
+
+    const mateA = matrixMin2.teammates.find((t) => t.steamId64 === sidA);
+    const mateAOk = Boolean(
+      mateA &&
+      mateA.name === 'MateA_New' &&
+      mateA.games_together === 3 &&
+      mateA.wins_together === 2 &&
+      mateA.losses_together === 1 &&
+      mateA.ties_together === 0 &&
+      mateA.win_rate_together_pct === 66.7 &&
+      mateA.win_rate_without_pct === 0 &&
+      mateA.solo_win_rate_delta === 66.7 &&
+      mateA.overall_win_rate_delta === 16.7 &&
+      mateA.avg_adr_together === 80 &&
+      mateA.avg_kd_together === 1.3 &&
+      mateA.your_avg_adr_together === 75 &&
+      mateA.your_avg_kd_together === 1 &&
+      mateA.deep_games_together === 1 &&
+      mateA.your_deaths_in_deep === 2 &&
+      mateA.trades_for_you === 1 &&
+      mateA.trades_by_you === 1 &&
+      mateA.trade_rate_for_you_pct === 50 &&
+      mateA.teammate_flashes_against_you === 1 &&
+      mateA.teammate_flash_duration_sec === 1.85 &&
+      matrixMin2.teammates[0]?.steamId64 === sidA
+    );
+
+    // Null-safety: MateC has 2 shared games (m2, m3) with NO deep.json
+    const mateC = matrixMin2.teammates.find((t) => t.steamId64 === sidC);
+    const nullSafetyOk = Boolean(
+      mateC &&
+      mateC.games_together === 2 &&
+      mateC.win_rate_together_pct === 50 &&
+      mateC.deep_games_together === 0 &&
+      mateC.trades_for_you === null &&
+      mateC.trades_by_you === null &&
+      mateC.your_deaths_in_deep === null &&
+      mateC.trade_rate_for_you_pct === null &&
+      mateC.teammate_flashes_against_you === null &&
+      mateC.teammate_flash_duration_sec === null
+    );
+
+    // Barrel re-export & zero 5v5 club leakage
+    const matchesBarrelSrc76 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const matchesDataSrc76 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js'), 'utf8');
+    const barrelAndIsoOk =
+      matchesBarrelSrc76.includes('computeFrequentTeammatesMatrix') &&
+      !/بهاره|فرتنگ/.test(matchesDataSrc76);
+
+    ok76 = Boolean(
+      matrixMin2.scannedMatches === 4 &&
+      matrixMin2.deepMatches === 1 &&
+      matrixMin2.overallWinRatePct === 50 &&
+      selfExcludedOk &&
+      enemyExcludedOk &&
+      filterMinGamesOk &&
+      mateAOk &&
+      nullSafetyOk &&
+      barrelAndIsoOk
+    );
+    detail76 = `selfExcl=${selfExcludedOk}, enemyExcl=${enemyExcludedOk}, minGames=${filterMinGamesOk}, mateA=${mateAOk}, nullSafe=${nullSafetyOk}, barrelIso=${barrelAndIsoOk}`;
+  } catch (err) {
+    ok76 = false;
+    detail76 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok76,
+    'Action 6.2.1: computeFrequentTeammatesMatrix computes exact win-rate delta, ADR/K/D, trades (5s window), team flashes, excludes self/enemies, deduplicates rows, stays null-safe & isolated',
+    detail76,
+    'Action 6.2.1 Frequent Teammates matrix aggregator verified'
+  );
+}
+
+// [77] Action 6.2.2: Frequent Teammates UI table/cards, archive view toggle & solo_pro AI Coach context isolation
+{
+  let ok77 = false;
+  let detail77 = '';
+  const prevDoc77 = globalThis.document;
+  const prevWin77 = globalThis.window;
+  try {
+    const viewsMod77 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js')).href
+    );
+    const dataMod77 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js')).href
+    );
+    const aiCtxMod77 = await import(
+      pathToFileURL(path.join(ROOT_DIR, 'server/services/ai-context.js')).href
+    );
+    const { renderFrequentTeammatesSectionHtml, renderArchiveHtml } = viewsMod77;
+    const {
+      buildFrequentTeammatesChatPayload,
+      setCachedFrequentTeammates,
+      getCachedFrequentTeammatesForChat,
+      sortFrequentTeammates,
+    } = dataMod77;
+    const { sanitizePersonalFrequentTeammatesInput, buildChatbotSiteContext } = aiCtxMod77;
+
+    const sampleMatrix77 = {
+      minGames: 2,
+      scannedMatches: 5,
+      deepMatches: 3,
+      overallWinRatePct: 50,
+      teammates: [
+        {
+          key: '76561198000000002',
+          steamId64: '76561198000000002',
+          name: 'Alpha<script>xss</script>',
+          games_together: 4,
+          wins_together: 3,
+          losses_together: 1,
+          ties_together: 0,
+          win_rate_together_pct: 75,
+          win_rate_without_pct: 0,
+          solo_win_rate_delta: 75,
+          overall_win_rate_delta: 25,
+          avg_adr_together: 88.5,
+          avg_kd_together: 1.32,
+          your_avg_adr_together: 79.2,
+          your_avg_kd_together: 1.15,
+          deep_games_together: 2,
+          trades_for_you: 4,
+          trades_by_you: 3,
+          your_deaths_in_deep: 10,
+          trade_rate_for_you_pct: 40,
+          teammate_flashes_against_you: 2,
+          teammate_flash_duration_sec: 3.1,
+        },
+        {
+          key: '76561198000000004',
+          steamId64: '76561198000000004',
+          name: 'BravoNoDeep',
+          games_together: 2,
+          wins_together: 0,
+          losses_together: 2,
+          ties_together: 0,
+          win_rate_together_pct: 0,
+          win_rate_without_pct: 66.7,
+          solo_win_rate_delta: -66.7,
+          overall_win_rate_delta: -50,
+          avg_adr_together: 61.0,
+          avg_kd_together: 0.78,
+          your_avg_adr_together: 70.0,
+          your_avg_kd_together: 0.95,
+          deep_games_together: 0,
+          trades_for_you: null,
+          trades_by_you: null,
+          your_deaths_in_deep: null,
+          trade_rate_for_you_pct: null,
+          teammate_flashes_against_you: null,
+          teammate_flash_duration_sec: null,
+        },
+      ],
+    };
+
+    // 1) All UI states in EN & FA + XSS escaping + null-safety
+    globalThis.document = { documentElement: { lang: 'en', dir: 'ltr' } };
+    globalThis.window = {};
+    const readyEn77 = renderFrequentTeammatesSectionHtml({ status: 'ready', minGames: 2, sort: 'games', matrix: sampleMatrix77 }, 'en');
+    const min3En77 = renderFrequentTeammatesSectionHtml({ status: 'ready', minGames: 3, sort: 'games', matrix: sampleMatrix77 }, 'en');
+    const idleEn77 = renderFrequentTeammatesSectionHtml({ status: 'idle', minGames: 2 }, 'en');
+    const loadEn77 = renderFrequentTeammatesSectionHtml({ status: 'loading', minGames: 2, progress: { done: 2, total: 5 } }, 'en');
+    const discEn77 = renderFrequentTeammatesSectionHtml({ status: 'drive_disconnected', minGames: 2 }, 'en');
+    const noDemoEn77 = renderFrequentTeammatesSectionHtml({ status: 'no_demos', minGames: 2 }, 'en');
+    const errEn77 = renderFrequentTeammatesSectionHtml({ status: 'error', minGames: 2, message: 'Oops' }, 'en');
+    const emptyEn77 = renderFrequentTeammatesSectionHtml({ status: 'ready', minGames: 3, matrix: { ...sampleMatrix77, teammates: [] } }, 'en');
+
+    globalThis.document = { documentElement: { lang: 'fa', dir: 'rtl' } };
+    const readyFa77 = renderFrequentTeammatesSectionHtml({ status: 'ready', minGames: 2, sort: 'games', matrix: sampleMatrix77 }, 'fa');
+
+    const uiOk77 =
+      readyEn77.includes('data-teammates-state="ready"') &&
+      readyEn77.includes('Alpha&lt;script&gt;xss&lt;/script&gt;') &&
+      !readyEn77.includes('<script>xss</script>') &&
+      readyEn77.includes('+75.0%') &&
+      readyEn77.includes('-66.7%') &&
+      readyEn77.includes('tm-null') &&
+      readyEn77.includes('deep.json') &&
+      min3En77.includes('Alpha&lt;script&gt;xss&lt;/script&gt;') &&
+      !min3En77.includes('BravoNoDeep') &&
+      idleEn77.includes('data-teammates-state="idle"') &&
+      loadEn77.includes('data-teammates-state="loading"') &&
+      loadEn77.includes('2 of 5') &&
+      discEn77.includes('data-teammates-state="drive_disconnected"') &&
+      noDemoEn77.includes('data-teammates-state="no_demos"') &&
+      errEn77.includes('data-teammates-state="error"') &&
+      emptyEn77.includes('data-teammates-state="empty"') &&
+      readyFa77.includes('هم‌تیمی‌های مکرر و هم‌افزایی') &&
+      readyFa77.includes('tm-mobile-list') &&
+      !/لابی|بهاره|فرتنگ/.test(readyFa77 + readyEn77);
+
+    // 2) Sort & Archive view toggle
+    const byDelta = sortFrequentTeammates(sampleMatrix77.teammates, 'delta');
+    const byAdr = sortFrequentTeammates(sampleMatrix77.teammates, 'adr');
+    globalThis.document = { documentElement: { lang: 'en', dir: 'ltr' } };
+    const archiveTmHtml77 = renderArchiveHtml(
+      { matches: [], driveConnected: true, archiveView: 'teammates', teammates: { status: 'ready', minGames: 2, matrix: sampleMatrix77 } },
+      'en'
+    );
+    const tabsOk77 =
+      byDelta[0]?.key === '76561198000000002' &&
+      byAdr[0]?.key === '76561198000000002' &&
+      archiveTmHtml77.includes('data-archive-view="matches"') &&
+      archiveTmHtml77.includes('data-archive-view="teammates"') &&
+      archiveTmHtml77.includes('data-teammates-state="ready"');
+
+    // 3) RAM-only chat payload helper
+    const payload77 = buildFrequentTeammatesChatPayload(sampleMatrix77);
+    setCachedFrequentTeammates(sampleMatrix77);
+    const cached77 = getCachedFrequentTeammatesForChat();
+    setCachedFrequentTeammates(null);
+    const cleared77 = getCachedFrequentTeammatesForChat();
+    const ramCacheOk77 = Boolean(
+      payload77 &&
+      payload77.teammates.length === 2 &&
+      payload77.teammates[1].trades_for_you === null &&
+      cached77?.teammates?.length === 2 &&
+      cleared77 === null
+    );
+
+    // 4) Server sanitizer & strict solo_pro vs 5v5 club isolation
+    const poisonedInput77 = {
+      minGames: 2,
+      scannedMatches: 5,
+      deepMatches: 2,
+      overallWinRatePct: 50,
+      teammates: [
+        { name: 'CleanMate', games_together: 3, wins_together: 2, losses_together: 1, win_rate_together_pct: 66.7, deep_games_together: 1, trades_for_you: 2, trades_by_you: 1, trade_rate_for_you_pct: 40, teammate_flashes_against_you: 1, teammate_flash_duration_sec: 1.5 },
+        { name: 'NoDeepMate', games_together: 2, deep_games_together: 0, trades_for_you: 99, teammate_flashes_against_you: 99 },
+        { name: 'بهاره کاپیتان', games_together: 5 },
+        { name: 'FartangPro', games_together: 5 },
+      ],
+    };
+    const sanitized77 = sanitizePersonalFrequentTeammatesInput(poisonedInput77);
+    const ctxSolo77 = buildChatbotSiteContext(
+      { teams: [{ id: 't1', name: 'بهاره' }, { id: 't2', name: 'فرتنگ' }], players: [{ id: 'p1', name: 'ClubPlayer' }], matches: [], maps: [], categories: [], rounds: [], medals: [] },
+      { id: 'fb_user_1', name: 'SoloUser' },
+      [],
+      { mode: 'all' },
+      null,
+      { dataSource: 'personal', locale: 'fa', personalMatches: [], personalFrequentTeammates: poisonedInput77 }
+    );
+    const ctxGroup77 = buildChatbotSiteContext(
+      { teams: [{ id: 't1', name: 'بهاره' }, { id: 't2', name: 'فرتنگ' }], players: [{ id: 'p1', name: 'ClubPlayer' }], matches: [], maps: [], categories: [], rounds: [], medals: [] },
+      { id: 'p1', name: 'ClubPlayer' },
+      [],
+      { mode: 'all' },
+      null,
+      { dataSource: 'group', locale: 'fa', personalMatches: [], personalFrequentTeammates: poisonedInput77 }
+    );
+    const ctxSoloJson77 = JSON.stringify(ctxSolo77);
+    const ctxIsoOk77 = Boolean(
+      sanitized77 &&
+      sanitized77.teammates.length === 2 &&
+      sanitized77.teammates[0].name === 'CleanMate' &&
+      sanitized77.teammates[1].trades_for_you === null &&
+      sanitized77.teammates[1].teammate_flashes_against_you === null &&
+      ctxSolo77.personalSteamWorkspace?.frequentTeammates?.teammates?.length === 2 &&
+      !/بهاره|فرتنگ|bahare|fartang/i.test(ctxSoloJson77) &&
+      !ctxGroup77.personalSteamWorkspace
+    );
+
+    // 5) Wiring & CSS hygiene
+    const widgetSrc77 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/chat-widget.js'), 'utf8');
+    const aiRoutesSrc77 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/ai.routes.js'), 'utf8');
+    const matchesCss77 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/matches.css'), 'utf8');
+    const matchesJs77 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const wiringOk77 =
+      widgetSrc77.includes('getCachedFrequentTeammatesForChat') &&
+      widgetSrc77.includes('personalFrequentTeammates') &&
+      aiRoutesSrc77.includes('personalFrequentTeammates') &&
+      aiRoutesSrc77.includes('frequentTeammates') &&
+      matchesCss77.includes('.tm-table-card') &&
+      matchesCss77.includes('tabular-nums') &&
+      matchesJs77.includes('scanFrequentTeammates') &&
+      !/localStorage|sessionStorage/.test(matchesJs77);
+
+    ok77 = Boolean(uiOk77 && tabsOk77 && ramCacheOk77 && ctxIsoOk77 && wiringOk77);
+    detail77 = `ui=${uiOk77}, tabs=${tabsOk77}, ramCache=${ramCacheOk77}, ctxIso=${ctxIsoOk77}, wiring=${wiringOk77}`;
+  } catch (err) {
+    ok77 = false;
+    detail77 = err?.stack || err?.message || String(err);
+  } finally {
+    globalThis.document = prevDoc77;
+    globalThis.window = prevWin77;
+  }
+
+  assert(
+    ok77,
+    'Action 6.2.2: Frequent Teammates UI table/cards render cleanly in EN/FA with XSS escaping & null-safety, switch via /matches tabs, keep RAM-only cache, and inject strictly isolated solo_pro context',
+    detail77,
+    'Action 6.2.2 Frequent Teammates UI & solo_pro chat-context isolation verified'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;
@@ -11634,3 +15290,6 @@ if (failed > 0) {
   process.exit(1);
 }
 console.log('RESULT: PASSED');
+
+
+
