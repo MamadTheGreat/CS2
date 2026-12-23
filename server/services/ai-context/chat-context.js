@@ -7,6 +7,7 @@ import {
   createRadarHotspotsAccumulator,
   collectPlayerRadarHotspotsIntoAcc,
   finalizeRadarHotspotsSummary,
+  MISTAKE_DEFINITIONS,
 } from '../demo-insights.js';
 import { computeRankBenchmarkComparison } from '../rank-engine.js';
 import { personalMapAdviceEngine, computeLobbyTacticalAnalysis } from '../map-advice.js';
@@ -367,6 +368,163 @@ export function computePlayerTacticalProfile(data, playerId, categoryId = '', ma
   };
 }
 
+export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const mapLabel = clean(fallbackMapName || '', 40);
+  const srcSummary = raw.summary && typeof raw.summary === 'object' ? raw.summary : raw;
+  const rawMistakesList = Array.isArray(raw.mistakes) ? raw.mistakes : [];
+
+  const statusRaw = clean(srcSummary.status || raw.status || '', 24).toLowerCase();
+  const hasExplicitStatus = ['available', 'limited', 'unavailable'].includes(statusRaw);
+  if (statusRaw === 'unavailable') return null;
+
+  const byCode = {};
+  let hasValidTotals = false;
+  let total = 0;
+  let high = 0;
+  let medium = 0;
+  let low = 0;
+
+  if (srcSummary.by_code && typeof srcSummary.by_code === 'object') {
+    for (const [k, v] of Object.entries(srcSummary.by_code)) {
+      if (!MISTAKE_DEFINITIONS[k]) continue;
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) {
+        byCode[k] = Math.round(n);
+      }
+    }
+  }
+
+  const rawTotal = srcSummary.total;
+  if (rawTotal !== null && rawTotal !== undefined && rawTotal !== '' && Number.isFinite(Number(rawTotal))) {
+    hasValidTotals = true;
+    high = Math.max(0, Math.round(Number(srcSummary.high) || 0));
+    medium = Math.max(0, Math.round(Number(srcSummary.medium) || 0));
+    low = Math.max(0, Math.round(Number(srcSummary.low) || 0));
+    total = Math.max(0, Math.round(Number(rawTotal)));
+    if (total === 0 && (high + medium + low) > 0) total = high + medium + low;
+  } else if (rawMistakesList.length > 0 || (hasExplicitStatus && statusRaw !== 'unavailable')) {
+    hasValidTotals = true;
+    for (const mk of rawMistakesList) {
+      if (!mk || typeof mk !== 'object') continue;
+      const code = clean(mk.code || '', 48);
+      if (!code || !MISTAKE_DEFINITIONS[code]) continue;
+      const sev = clean(mk.severity || MISTAKE_DEFINITIONS[code].severity || 'medium', 12);
+      byCode[code] = (byCode[code] || 0) + 1;
+      if (sev === 'high') high += 1;
+      else if (sev === 'low') low += 1;
+      else medium += 1;
+    }
+    total = high + medium + low;
+  }
+
+  if (!hasValidTotals) return null;
+
+  let topMistakeCodes = [];
+  if (Array.isArray(raw.topMistakeCodes) && raw.topMistakeCodes.length > 0) {
+    topMistakeCodes = raw.topMistakeCodes
+      .filter((it) => it && MISTAKE_DEFINITIONS[it.code] && Number(it.count) > 0)
+      .slice(0, 5)
+      .map((it) => ({
+        code: clean(it.code, 48),
+        count: Math.max(1, Math.round(Number(it.count))),
+        severity: clean(it.severity || MISTAKE_DEFINITIONS[it.code].severity || 'medium', 12),
+        category: clean(it.category || MISTAKE_DEFINITIONS[it.code].category || 'other', 24),
+      }));
+  } else {
+    topMistakeCodes = Object.entries(byCode)
+      .filter(([, cnt]) => cnt > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([code, count]) => ({
+        code,
+        count,
+        severity: MISTAKE_DEFINITIONS[code]?.severity || 'medium',
+        category: MISTAKE_DEFINITIONS[code]?.category || 'other',
+      }));
+  }
+
+  let topMistakeZones = [];
+  if (Array.isArray(raw.topMistakeZones) && raw.topMistakeZones.length > 0) {
+    topMistakeZones = raw.topMistakeZones
+      .filter((z) => z && clean(z.callout || '', 48) && MISTAKE_DEFINITIONS[z.code] && Number(z.count) > 0)
+      .slice(0, 4)
+      .map((z) => ({
+        mapName: clean(z.mapName || mapLabel || '', 40) || null,
+        callout: clean(z.callout, 48),
+        code: clean(z.code, 48),
+        count: Math.max(1, Math.round(Number(z.count))),
+      }));
+  } else if (rawMistakesList.length > 0) {
+    const zMap = new Map();
+    for (const mk of rawMistakesList) {
+      if (!mk || typeof mk !== 'object') continue;
+      const code = clean(mk.code || '', 48);
+      const callout = clean(mk.area_callout || mk.callout || mk.zone || '', 48);
+      if (!code || !MISTAKE_DEFINITIONS[code] || !callout) continue;
+      const mName = clean(mk.mapName || mapLabel || '', 40);
+      const key = `${mName}|${callout}|${code}`;
+      const prev = zMap.get(key) || { mapName: mName || null, callout, code, count: 0 };
+      prev.count += 1;
+      zMap.set(key, prev);
+    }
+    topMistakeZones = Array.from(zMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 4);
+  }
+
+  let recentHighSeverity = [];
+  if (Array.isArray(raw.recentHighSeverity) && raw.recentHighSeverity.length > 0) {
+    recentHighSeverity = raw.recentHighSeverity
+      .filter((it) => it && MISTAKE_DEFINITIONS[it.code])
+      .slice(-4)
+      .map((it) => ({
+        mapName: clean(it.mapName || mapLabel || '', 40) || null,
+        round: it.round != null && Number.isFinite(Number(it.round)) ? Math.max(0, Math.round(Number(it.round))) : null,
+        code: clean(it.code, 48),
+        callout: clean(it.callout || '', 48) || null,
+      }));
+  } else if (rawMistakesList.length > 0) {
+    recentHighSeverity = rawMistakesList
+      .filter((mk) => {
+        const code = clean(mk?.code || '', 48);
+        if (!code || !MISTAKE_DEFINITIONS[code]) return false;
+        const sev = clean(mk.severity || MISTAKE_DEFINITIONS[code].severity || '', 12);
+        return sev === 'high';
+      })
+      .slice(-4)
+      .map((mk) => ({
+        mapName: clean(mk.mapName || mapLabel || '', 40) || null,
+        round: mk.round_number != null && Number.isFinite(Number(mk.round_number)) ? Math.max(0, Math.round(Number(mk.round_number))) : null,
+        code: clean(mk.code, 48),
+        callout: clean(mk.area_callout || mk.callout || mk.zone || '', 48) || null,
+      }));
+  }
+
+  const demosWithMistakesCount = Number.isFinite(Number(raw.demosWithMistakesCount))
+    ? Math.max(0, Math.round(Number(raw.demosWithMistakesCount)))
+    : 1;
+  const totalDemosChecked = Number.isFinite(Number(raw.totalDemosChecked))
+    ? Math.max(demosWithMistakesCount, Math.round(Number(raw.totalDemosChecked)))
+    : demosWithMistakesCount;
+
+  return {
+    status: statusRaw === 'limited' ? 'limited' : 'available',
+    demosWithMistakesCount,
+    totalDemosChecked,
+    total,
+    high,
+    medium,
+    low,
+    by_code: byCode,
+    topMistakeCodes,
+    topMistakeZones,
+    recentHighSeverity,
+    limitation: raw.limitation ? clean(raw.limitation, 200) : (srcSummary.limitation ? clean(srcSummary.limitation, 200) : null),
+  };
+}
+
 export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
   if (!scopedMatchDemoCoaching || typeof scopedMatchDemoCoaching !== 'object') return null;
   const fpc = scopedMatchDemoCoaching.focused_player_coaching || null;
@@ -435,6 +593,59 @@ export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
       ? Math.min(pmDeathsForEarly, Math.max(0, Math.round((num(fpc.tacticalMetrics.early_death_pct) / 100) * pmDeathsForEarly)))
       : 0);
 
+  const rawAim = fpc.aimAndWeapons?.aimMechanics || fpc.tacticalMetrics?.aim_mechanics || null;
+  const toFiniteOrNull = (val, decimals = 1, min = null, max = null) => {
+    if (val === null || val === undefined || val === '' || !Number.isFinite(Number(val))) return null;
+    const n = Number(val);
+    if (min !== null && n < min) return null;
+    if (max !== null && n > max) return null;
+    const f = Math.pow(10, Math.max(0, decimals));
+    const r = Math.round(n * f) / f;
+    return Object.is(r, -0) ? 0 : r;
+  };
+  const aimParsed = rawAim && typeof rawAim === 'object' ? {
+    aim_rating: toFiniteOrNull(rawAim.aim_rating ?? rawAim.aimRating, 1, 0, 100),
+    time_to_damage_ms: toFiniteOrNull(rawAim.time_to_damage_ms ?? rawAim.timeToDamageMs, 0, 1),
+    crosshair_placement_deg: toFiniteOrNull(rawAim.crosshair_placement_deg ?? rawAim.crosshairPlacementDeg, 1, 0, 180),
+    counter_strafe_pct: toFiniteOrNull(rawAim.counter_strafe_pct ?? rawAim.counterStrafePct, 1, 0, 100),
+    spotted_accuracy_pct: toFiniteOrNull(rawAim.spotted_accuracy_pct ?? rawAim.spottedAccuracyPct, 1, 0, 100),
+    first_shot_accuracy_pct: toFiniteOrNull(rawAim.first_shot_accuracy_pct ?? rawAim.firstShotAccuracyPct, 1, 0, 100),
+    spray_control_score: toFiniteOrNull(rawAim.spray_control_score ?? rawAim.sprayControlScore, 1, 0, 100),
+    sample_duels: toFiniteOrNull(rawAim.sample_duels ?? rawAim.sampleDuels, 0, 0),
+    sample_ttd_duels: toFiniteOrNull(rawAim.sample_ttd_duels ?? rawAim.sampleTtdDuels, 0, 0),
+    counter_strafe_shots: toFiniteOrNull(rawAim.counter_strafe_shots ?? rawAim.counterStrafeShots, 0, 0),
+  } : null;
+  const hasAnyAimMetric = Boolean(
+    aimParsed && (
+      aimParsed.aim_rating !== null ||
+      aimParsed.time_to_damage_ms !== null ||
+      aimParsed.crosshair_placement_deg !== null ||
+      aimParsed.counter_strafe_pct !== null
+    )
+  );
+  const aimMechanicsOut = hasAnyAimMetric ? {
+    ...aimParsed,
+    demos_with_aim_count: 1,
+  } : null;
+  const aimBenchFields = {
+    demosWithAimMetrics: hasAnyAimMetric ? 1 : 0,
+    aimRating: aimMechanicsOut?.aim_rating ?? null,
+    timeToDamageMs: aimMechanicsOut?.time_to_damage_ms ?? null,
+    crosshairPlacementDeg: aimMechanicsOut?.crosshair_placement_deg ?? null,
+    counterStrafePct: aimMechanicsOut?.counter_strafe_pct ?? null,
+    spottedAccuracyPct: aimMechanicsOut?.spotted_accuracy_pct ?? null,
+    firstShotAccuracyPct: aimMechanicsOut?.first_shot_accuracy_pct ?? null,
+    sprayControlScore: aimMechanicsOut?.spray_control_score ?? null,
+  };
+
+  const rawScopedMistakes = fpc.mistakesSummary
+    || fpc.mistakes_summary
+    || scopedMatchDemoCoaching.mistakesSummary
+    || scopedMatchDemoCoaching.mistakes_summary
+    || (Array.isArray(fpc.mistakes) ? { mistakes: fpc.mistakes, status: 'available' } : null)
+    || (Array.isArray(scopedMatchDemoCoaching.mistakes) ? { mistakes: scopedMatchDemoCoaching.mistakes, status: 'available' } : null);
+  const mistakesSummaryOut = normalizeMistakesContextSummary(rawScopedMistakes, mapNameRaw);
+
   const demoSummary = {
     source: scopedMatchDemoCoaching.source || 'personal-steam-drive',
     demosAnalyzedCount: 1,
@@ -453,6 +664,8 @@ export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
       utilPer10Rounds: totalRounds > 0 ? Math.round((totalUtil / totalRounds) * 100) / 10 : 0,
     },
     topWeapons: Array.isArray(fpc.aimAndWeapons?.topKillWeapons) ? fpc.aimAndWeapons.topKillWeapons.slice(0, 5) : [],
+    ...(aimMechanicsOut ? { aimMechanics: aimMechanicsOut } : { aimMechanics: null }),
+    ...(mistakesSummaryOut ? { mistakesSummary: mistakesSummaryOut } : {}),
     benchmarkDemoStats: demoRoundValid ? {
       validDemoMatches: 1,
       totalDemoMatches: 1,
@@ -471,7 +684,8 @@ export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
       clutchesWon,
       clutchesFaced,
       clutchWinPct: clutchesFaced > 0 ? Math.round((clutchesWon / clutchesFaced) * 1000) / 10 : null,
-    } : { validDemoMatches: 0, totalDemoMatches: 1 },
+      ...aimBenchFields,
+    } : { validDemoMatches: 0, totalDemoMatches: 1, ...aimBenchFields },
   };
 
   return {
@@ -953,6 +1167,25 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
   const effectiveSideSplitsByMap = personalDemoSummaryInput?.sideSplitsByMap || scopedMatchExtras?.sideSplitsByMap || null;
   const effectiveRadarHotspots = personalDemoSummaryInput?.radarHotspots || scopedMatchExtras?.radarHotspots || null;
   const effectiveDemoSnapshotSrc = personalDemoSummaryInput || scopedMatchExtras?.demoSummary || null;
+  const snapshotAimSrc = effectiveDemoSnapshotSrc?.aimMechanics && typeof effectiveDemoSnapshotSrc.aimMechanics === 'object'
+    ? effectiveDemoSnapshotSrc.aimMechanics
+    : null;
+  const snapshotAimHasData = Boolean(
+    snapshotAimSrc && (
+      snapshotAimSrc.aim_rating != null ||
+      snapshotAimSrc.time_to_damage_ms != null ||
+      snapshotAimSrc.crosshair_placement_deg != null ||
+      snapshotAimSrc.counter_strafe_pct != null
+    )
+  );
+  const effectiveMistakesSummary = includePersonal
+    ? normalizeMistakesContextSummary(
+        personalOpt?.personalMistakesSummary
+          || personalDemoSummaryInput?.mistakesSummary
+          || scopedMatchExtras?.demoSummary?.mistakesSummary
+          || null
+      )
+    : null;
   const demoSummarySnapshot = effectiveDemoSnapshotSrc ? {
     demosAnalyzedCount: effectiveDemoSnapshotSrc.demosAnalyzedCount || 1,
     ctSide: effectiveDemoSnapshotSrc.ctSide || null,
@@ -962,6 +1195,18 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
     earlyDeathPct: effectiveDemoSnapshotSrc.benchmarkDemoStats?.earlyDeathPct ?? null,
     utilPer10Rounds: effectiveDemoSnapshotSrc.utilityDiscipline?.utilPer10Rounds ?? null,
     topWeapons: Array.isArray(effectiveDemoSnapshotSrc.topWeapons) ? effectiveDemoSnapshotSrc.topWeapons.slice(0, 4) : [],
+    aimMechanics: snapshotAimHasData ? {
+      aim_rating: snapshotAimSrc.aim_rating ?? null,
+      time_to_damage_ms: snapshotAimSrc.time_to_damage_ms ?? null,
+      crosshair_placement_deg: snapshotAimSrc.crosshair_placement_deg ?? null,
+      counter_strafe_pct: snapshotAimSrc.counter_strafe_pct ?? null,
+      spotted_accuracy_pct: snapshotAimSrc.spotted_accuracy_pct ?? null,
+      first_shot_accuracy_pct: snapshotAimSrc.first_shot_accuracy_pct ?? null,
+      spray_control_score: snapshotAimSrc.spray_control_score ?? null,
+      sample_duels: snapshotAimSrc.sample_duels ?? null,
+      demos_with_aim_count: snapshotAimSrc.demos_with_aim_count ?? effectiveDemoSnapshotSrc.benchmarkDemoStats?.demosWithAimMetrics ?? null,
+    } : null,
+    mistakesSummary: effectiveMistakesSummary,
   } : null;
 
   return {
@@ -1069,6 +1314,7 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
           }),
         } : {}),
         ...(effectiveRadarHotspots ? { radarHotspots: effectiveRadarHotspots } : {}),
+        ...(effectiveMistakesSummary ? { mistakesSummary: effectiveMistakesSummary } : {}),
         ...(demoSummarySnapshot ? { demoSummarySnapshot } : {}),
       },
     } : {}),
@@ -1118,7 +1364,12 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         locale,
       ),
     } : {}),
-    ...(scopedMatchDemoCoaching ? { scopedMatchDemoCoaching } : {}),
+    ...(() => {
+      if (!scopedMatchDemoCoaching) return {};
+      const srcStr = String(scopedMatchDemoCoaching.source || '').toLowerCase();
+      if (!includePersonal && srcStr.startsWith('personal')) return {};
+      return { scopedMatchDemoCoaching };
+    })(),
     ...(personalOpt?.playerCalibration ? { playerCalibration: personalOpt.playerCalibration } : {}),
   };
 }

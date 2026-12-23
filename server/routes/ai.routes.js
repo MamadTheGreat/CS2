@@ -32,6 +32,8 @@ import {
   extractDemoTacticalSummaryForPlayer,
   resolvePersonalMetricsFromInsights,
   extractPersonalDemoTacticalSummary,
+  detectPlayerMistakes,
+  summarizeMistakes,
 } from '../services/demo-insights.js';
 import {
   clean,
@@ -345,8 +347,9 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               'ACTIVE COACHING MODE = `solo_pro` (PERSONAL STEAM WORKSPACE ONLY — CS2 Data Google Drive).',
               'Focus exclusively on `personalSteamProfile`:',
               '  (a) `rankBenchmark` (compare player KPIs cleanly against `currentTierLabel` and `nextTierLabel`, citing exact signed deltas without inventing any `insufficient_data` metrics);',
-              '  (b) `mapPickBanAdvice` (use ranked map performance, `firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and sample confidence for Premier/FACEIT);',
-              '  (c) `demoTacticalSummary.radarHotspots` (`topDeathZones`, `topKillZones`, `topPlantZones` callouts) alongside `trends` and tactical metrics.',
+              '  (b) `rankBenchmark.aimMechanics` & `demoTacticalSummary.aimMechanics` (`aim_rating`, `time_to_damage_ms`, `counter_strafe_pct`, `crosshair_placement_deg` — cite exact mechanical numbers ONLY when `hasData: true` / non-null; if `hasData: false` or `null`, state honestly that aim telemetry requires newly analyzed demos and NEVER guess or invent values);',
+              '  (c) `mapPickBanAdvice` (use ranked map performance, `firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and sample confidence for Premier/FACEIT);',
+              '  (d) `demoTacticalSummary.radarHotspots` (`topDeathZones`, `topKillZones`, `topPlantZones` callouts) alongside `trends` and tactical metrics.',
               'STRICT PRIVACY / COPY BOUNDARY: Never mention friendly 5v5 lobby entities, teams, or dual-source lobby comparisons.',
             ].join('\n')
           : dataSource === 'both'
@@ -408,11 +411,11 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             ? '1. Every single statistic, ratio, weapon, flash count, CT/T split, rank delta, map pick/ban win rate, round number, radar callout, and trend MUST come exclusively from `personalSteamProfile` in the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.'
             : '1. Every single statistic, ratio, weapon, flash count, CT/T split, round number, callout, trend, and teammate name MUST come exclusively from the provided JSON Context. Never invent stats, positions, POV/comms claims, or unrecorded causes.',
           isPersonalOnly
-            ? '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal `solo_pro` insight following priority: (a) rank benchmark gap/strength vs `currentTierLabel`/`nextTierLabel` or personal baseline shifts (`trends`, `side_splits`), (b) high-leverage demo/radar leaks (`radarHotspots.topDeathZones`, `5v4`, clutches, `early_deaths_under_20s`), (c) sample sufficiency and confidence (respect `insufficient_data` and `preliminarySample`).'
+            ? '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal `solo_pro` insight following priority: (a) rank benchmark gap/strength vs `currentTierLabel`/`nextTierLabel` or personal baseline shifts (`trends`, `side_splits`), (b) high-leverage demo/radar/mistake leaks (`mistakesSummary.topMistakeCodes`, `mistakesSummary.topMistakeZones`, `radarHotspots.topDeathZones`, `5v4`, clutches, `early_deaths_under_20s`), (c) sample sufficiency and confidence (respect `insufficient_data` and `preliminarySample`).'
             : '2. Lead `roleSummary`, `strengths`, and `improvements` with the SINGLE highest-signal insight following priority: (a) noticeable anomaly/shift relative to the player baseline (`trends`, `side_splits`, `dualSourceComparison`), (b) high-leverage match impact (`5v4`, `anti_eco_loss`, clutches, `early_deaths_under_20s`, `turning_points`), (c) sample sufficiency and confidence (never judge traits from tiny samples).',
           '3. Keep observed facts, derived calculations, and coaching hypotheses clearly separated. Respect qualityAlerts / quality_status and null-vs-zero semantics (null means unavailable, never 0).',
           '4. Whenever `precomputedMetricsByDemo` is present, proactively inspect those stored metrics even if the player did not ask about a named statistic. Use only `eligible_for_coaching: true`, include the sample/denominator and limitation, and treat `limited` or low-confidence results as tentative. Keep each demo separate; do not merge its metrics into another match. Use round-dependent data only for a demo whose `roundDerivedMetricsReliable` is true.',
-          '5. When demoTacticalSummary or `trends` is present, choose only the strongest evidence relevant to the profile (`side_splits`, `tactical_metrics`, `utility_summary`, `weapon_stats`, `radarHotspots`, `economy_breakdown`, or multi-match `trends`). Do not mechanically enumerate every category; adapt item length to what the evidence actually supports.',
+          '5. When demoTacticalSummary or `trends` is present, choose only the strongest evidence relevant to the profile (`side_splits`, `aimMechanics`, `mistakesSummary`, `tactical_metrics`, `utility_summary`, `weapon_stats`, `radarHotspots`, `economy_breakdown`, or multi-match `trends`). Cite `aim_rating`, `time_to_damage_ms`, `counter_strafe_pct`, `crosshair_placement_deg`, or mistake patterns/counts ONLY when explicitly non-null and `status !== "unavailable"` (note `limited` coverage honestly). Do not mechanically enumerate every category; adapt item length to what the evidence actually supports.',
           '6. Use `summary.event_counts.grenade_throws` and `utility_summary` ONLY when `coverage.grenade_throws.status` is `available` or `complete` (validating unique projectile deduplication); otherwise treat raw throw counts as unavailable unless unique projectile identity has been verified.',
           '7. If demoTacticalSummary is absent, rely strictly on recorded match stats, mapBreakdown, recentGames, `rankBenchmark`, `mapPickBanAdvice`, `trends`, and clearly state in dataSourcesNote that detailed demo overview/deep files were not attached or Drive demo reading was unavailable.',
           '8. Give actionable, concrete CS2 coaching solutions tied to the chosen evidence. Avoid unsupported benchmarks or exact position claims; give a specific practice action when the data supports one.',
@@ -909,6 +912,27 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
                         },
                       };
                     }
+                    let matchMistakeRes = null;
+                    if (secondaryDoc && Array.isArray(secondaryDoc.rounds) && secondaryDoc.rounds.length > 0) {
+                      try {
+                        matchMistakeRes = detectPlayerMistakes(secondaryDoc, primaryDoc, focused.player_id);
+                      } catch {
+                        matchMistakeRes = null;
+                      }
+                    } else if (Array.isArray(matchedOvPlayer?.mistakes)) {
+                      matchMistakeRes = {
+                        status: 'available',
+                        mistakes: matchedOvPlayer.mistakes,
+                        summary: summarizeMistakes(matchedOvPlayer.mistakes, { status: 'available' }),
+                      };
+                    }
+                    if (matchMistakeRes?.summary && matchMistakeRes.summary.status !== 'unavailable') {
+                      focused = {
+                        ...focused,
+                        mistakesSummary: matchMistakeRes.summary,
+                        mistakes: Array.isArray(matchMistakeRes.mistakes) ? matchMistakeRes.mistakes.slice(0, 30) : [],
+                      };
+                    }
                   }
                   scopedMatchDemoCoaching = {
                     source: 'personal-drive',
@@ -1056,8 +1080,10 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
                   'حالت مربی‌گری فعال: `solo_pro` (فقط فضای شخصی استیم — `personalSteamWorkspace` و درایو شخصی `CS2 Data`).',
                   'منابع اختصاصی `solo_pro` که باید هنگام ارتباط مستقیم به آن‌ها استناد کنید:',
                   '  (الف) `personalSteamWorkspace.rankBenchmark`: مقایسهٔ عددی بازیکن در برابر هدف رنک فعلی (`currentTierLabel`) و یک پله بالاتر (`nextTierLabel`) با دلتاهای دقیق (بدون ساختن شاخص `insufficient_data`).',
-                  '  (ب) `personalSteamWorkspace.mapPickBanAdvice`: تحلیلگر مپ Premier/FACEIT شامل `firstPick`، `priorityBan`، تفکیک `ctSplit`/`tSplit` هر مپ و سطح اطمینان نمونه.',
-                  '  (ج) `personalSteamWorkspace.radarHotspots`: نقاط داغ رادار ۲بعدی بازیکن شامل `topDeathZones`، `topKillZones`، `topPlantZones` و `byMap` به‌همراه `demoSummarySnapshot` (تفکیک CT/T، Opening% و Untraded Death%).',
+                  '  (ب) `personalSteamWorkspace.rankBenchmark.aimMechanics` و `demoSummarySnapshot.aimMechanics`: متریک‌های مکانیکی ایم (`aim_rating`، `time_to_damage_ms`، `counter_strafe_pct`، `crosshair_placement_deg`). فقط وقتی مقدار عددی غیر `null` است (`hasData: true`) به آن استناد کنید؛ در غیر این صورت (۰ نمونه یا `null`) هرگز عدد حدس نزنید و صادقانه کمبود دموی جدید را بیان کنید.',
+                  '  (ج) `personalSteamWorkspace.mapPickBanAdvice`: تحلیلگر مپ Premier/FACEIT شامل `firstPick`، `priorityBan`، تفکیک `ctSplit`/`tSplit` هر مپ و سطح اطمینان نمونه.',
+                  '  (د) `personalSteamWorkspace.radarHotspots`: نقاط داغ رادار ۲بعدی بازیکن شامل `topDeathZones`، `topKillZones`، `topPlantZones` و `byMap` به‌همراه `demoSummarySnapshot` (تفکیک CT/T، Opening% و Untraded Death%).',
+                  '  (هـ) `personalSteamWorkspace.mistakesSummary` و `demoSummarySnapshot.mistakesSummary`: خلاصهٔ قطعی پرتکرارترین اشتباهات شخصی (`total`، `high`/`medium`/`low`، `topMistakeCodes`، `topMistakeZones`، `recentHighSeverity` و `status`). فقط وقتی `status` برابر `available` یا `limited` است به الگوها، زون‌ها و تعداد واقعی استناد کنید (و اگر `limited` است پوشش ناقص را صادقانه ذکر کنید)؛ در صورت `null` یا `unavailable` هرگز اشتباه یا عدد حدس نزنید.',
                   'مرز حریم و کپی: هرگز دربارهٔ کلاب دوستانه، تیم‌ها یا بازیکنان دیگر حرف نزنید و آمار خارج از `personalSteamWorkspace` نسازید.',
                 ].join('\n')
               : dataSource === 'both'
@@ -1072,7 +1098,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             '- لحن طبیعی، روشن و خطاب به همین بازیکن باشد؛ از نام او فقط وقتی در جمله طبیعی است استفاده کنید. تنوع را از زاویهٔ سؤال و شواهد مرتبط بسازید، نه با عبارت‌های کلیشه‌ای.',
             '- واقعیت، محاسبه و برداشت مربی را به زبان طبیعی از هم جدا کنید: آمار مستقیم را به منبع نسبت دهید؛ شاخص مشتق‌شده را با صورت/مخرج یا تعداد نمونه توضیح دهید؛ علت تاکتیکی تأییدنشده را احتمالی بیان کنید.',
             isPersonalSourceOnly
-              ? '- شاخص‌های قطعی را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `rankBenchmark` (شکاف/برتری رنک)، `mapPickBanAdvice` (پیک/بن شخصی و `ctSplit`/`tSplit`)، `radarHotspots` (`topDeathZones`/`topKillZones`/`topPlantZones`)، `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats` و روند چندمسابقه‌ای `trends`.'
+              ? '- شاخص‌های قطعی را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `rankBenchmark` (شکاف/برتری رنک)، `rankBenchmark.aimMechanics` (`aim_rating`/`time_to_damage_ms`/`counter_strafe_pct`/`crosshair_placement_deg` فقط وقتی `hasData: true`)، `mistakesSummary` (`topMistakeCodes`/`topMistakeZones`/`recentHighSeverity` فقط وقتی `status !== "unavailable"`)، `mapPickBanAdvice` (پیک/بن شخصی و `ctSplit`/`tSplit`)، `radarHotspots` (`topDeathZones`/`topKillZones`/`topPlantZones`)، `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats` و روند چندمسابقه‌ای `trends`.'
               : '- شاخص‌های قطعی جدید را هرجا موجود و مرتبط‌اند خودکار بررسی کنید: `utility_summary` یکتا، `tactical_metrics` (کلاچ، `5v4`/`4v3`/`4v5`، مولتی‌کیل، `early_deaths_under_20s`، پست‌پلنت و `turning_points`)، `side_splits` (CT/T)، `economy_breakdown`، `weapon_stats`، نقاط داغ `area_callout`، روند چندمسابقه‌ای `trends`، تحلیل کلاب `lobbyState.lobbyAnalysis` (پیشنهاد پیک/بن با اطمینان تعداد بازی، نقش‌ها، سینرژی و تقابل‌های فرتنگ vs بهاره) و `dualSourceComparison` (در حالت `both`).',
             '- اگر سؤال به عملکرد بازیکن یا مسابقه مربوط است، `precomputed_coaching_metrics` را خودکار بررسی کنید. فقط از موارد `eligible_for_coaching: true` استفاده کنید، مقدار، مخرج/نمونه و محدودیت را رعایت کنید و شاخص‌های `unavailable` یا `eligible_for_coaching: false` را به‌عنوان شاهد به کار نبرید.',
             '- شاخص ذخیره‌شده و فرمول آن را بر محاسبهٔ دوباره از رویدادهای خام ترجیح دهید. اگر شاخص `limited` یا اطمینان آن `low` است، آن را فقط نشانه‌ای برای بررسی معرفی کنید، نه ویژگی ثابت بازیکن. آمار یک مسابقه را با تاریخچهٔ بازی‌های دیگر جمع نکنید.',
@@ -1126,8 +1152,10 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
                   'ACTIVE COACHING MODE = `solo_pro` (Personal Steam matches & personal `CS2 Data` Drive only — `personalSteamWorkspace`).',
                   'Primary `solo_pro` intelligence sources to inspect and cite whenever relevant:',
                   '  (a) `personalSteamWorkspace.rankBenchmark`: compare KPIs against `currentTierLabel` and `nextTierLabel` using exact signed deltas (respect `insufficient_data` & `preliminarySample`).',
-                  '  (b) `personalSteamWorkspace.mapPickBanAdvice`: Premier/FACEIT map veto engine (`firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and Bayesian sample confidence).',
-                  '  (c) `personalSteamWorkspace.radarHotspots`: 2D radar hotspots (`topDeathZones`, `topKillZones`, `topPlantZones`, `byMap`) paired with `demoSummarySnapshot` (CT/T, Opening%, Untraded Death%).',
+                  '  (b) `personalSteamWorkspace.rankBenchmark.aimMechanics` & `demoSummarySnapshot.aimMechanics`: mechanical aim telemetry (`aim_rating`, `time_to_damage_ms`, `counter_strafe_pct`, `crosshair_placement_deg`). Cite exact numbers ONLY when `hasData: true` / non-null; if `0` samples or `null`, never guess or fabricate values and state honestly that newly analyzed demos are required.',
+                  '  (c) `personalSteamWorkspace.mapPickBanAdvice`: Premier/FACEIT map veto engine (`firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and Bayesian sample confidence).',
+                  '  (d) `personalSteamWorkspace.radarHotspots`: 2D radar hotspots (`topDeathZones`, `topKillZones`, `topPlantZones`, `byMap`) paired with `demoSummarySnapshot` (CT/T, Opening%, Untraded Death%).',
+                  '  (e) `personalSteamWorkspace.mistakesSummary` & `demoSummarySnapshot.mistakesSummary`: deterministic recurring personal mistakes (`total`, `high`/`medium`/`low`, `topMistakeCodes`, `topMistakeZones`, `recentHighSeverity`, `status`). Cite exact patterns, zones, and counts ONLY when `status` is `available` or `limited` (state partial coverage honestly when `limited`); if `null` or `unavailable`, never invent mistakes or counts.',
                   'STRICT PRIVACY / COPY BOUNDARY: Never mention any external 5v5 friend lobby, group teams, or non-personal players, and never invent external team stats.',
                 ].join('\n')
               : dataSource === 'both'
@@ -1142,7 +1170,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             '- Keep a natural, direct tone addressed to this player; use their name only where it flows naturally. Vary responses by insight and angle, not canned phrases.',
             '- Separate direct facts, derived calculations, and coaching hypotheses: cite direct numbers to their source; show numerator/denominator or sample size for derived ratios; phrase unverified tactical causes carefully as hypotheses.',
             isPersonalSourceOnly
-              ? '- Check deterministic `solo_pro` metrics automatically when present and relevant: `rankBenchmark` (rank gaps/strengths vs target tiers), `mapPickBanAdvice` (pick/ban priority and `ctSplit`/`tSplit` splits), `radarHotspots` (`topDeathZones`/`topKillZones`/`topPlantZones`), deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, and multi-match `trends`.'
+              ? '- Check deterministic `solo_pro` metrics automatically when present and relevant: `rankBenchmark` (rank gaps/strengths vs target tiers), `rankBenchmark.aimMechanics` (`aim_rating`/`time_to_damage_ms`/`counter_strafe_pct`/`crosshair_placement_deg` ONLY when `hasData: true`), `mistakesSummary` (`topMistakeCodes`/`topMistakeZones`/`recentHighSeverity` ONLY when `status !== "unavailable"`), `mapPickBanAdvice` (pick/ban priority and `ctSplit`/`tSplit` splits), `radarHotspots` (`topDeathZones`/`topKillZones`/`topPlantZones`), deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, and multi-match `trends`.'
               : '- Check deterministic metrics automatically when present and relevant: deduplicated `utility_summary`, `tactical_metrics` (clutches, `5v4`/`4v3`/`4v5`, multikills, `early_deaths_under_20s`, post-plant, `turning_points`), `side_splits` (CT/T), `economy_breakdown`, `weapon_stats`, `area_callout` hotspots, multi-match `trends`, `lobbyState.lobbyAnalysis`, and `dualSourceComparison`.',
             '- When `precomputed_coaching_metrics` is present, inspect it automatically. Use ONLY metrics where `eligible_for_coaching: true`, include sample/denominator and limitations, and never cite `unavailable` or `eligible_for_coaching: false` metrics as evidence.',
             '- Prefer precomputed metrics and their formulas over recomputing from raw events. Treat `limited` or `low`-confidence stats as tentative cues, not fixed player traits. Never sum single-match stats into multi-match career totals.',

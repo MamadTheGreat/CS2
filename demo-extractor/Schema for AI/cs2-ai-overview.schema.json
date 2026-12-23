@@ -3,7 +3,7 @@
   "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-overview-1.2.0.json",
   "title": "CS2 AI Match Overview",
   "description": "Compact factual source for match-level questions (v1.2.0, backward-compatible with v1.1.0). Generated for one demo and paired with exactly one cs2-ai-deep document using the same match_id and source SHA-256.",
-  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document. All v1.2.0 sections (utility_summary, tactical_metrics, side_splits, economy_breakdown, weapon_stats, area_callout) are optional at schema level to preserve backward compatibility with v1.1.0 documents.",
+  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document. All v1.2.0 sections (utility_summary, tactical_metrics, side_splits, economy_breakdown, weapon_stats, area_callout) and v4.0 optional analytics extensions (aim_mechanics, hitgroup_breakdown, flash_metrics, mistakes) are optional and null-safe at schema level to preserve backward compatibility with previous documents.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -269,6 +269,24 @@
         "self_blinds": { "$ref": "#/$defs/nullableInt" },
         "enemy_blind_duration_seconds": { "type": ["number", "null"], "minimum": 0 },
         "team_blind_duration_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_blind_avg_sec_per_flash": { "type": ["number", "null"], "minimum": 0 },
+        "team_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "team_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "self_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "self_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "best_flash_throw": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/bestFlashThrow" }
+          ]
+        },
+        "flash_metrics": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/flashMetrics" }
+          ]
+        },
         "he_damage": { "type": ["number", "null"], "minimum": 0 },
         "molotov_damage": { "type": ["number", "null"], "minimum": 0 },
         "total_utility_damage": { "type": ["number", "null"], "minimum": 0 },
@@ -287,6 +305,223 @@
           }
         },
         "deduplication_method": { "$ref": "#/$defs/nullableString" },
+        "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "bestFlashThrow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "round_id": { "$ref": "#/$defs/nullableString" },
+        "round_number": { "type": ["integer", "null"], "minimum": 1 },
+        "throw_id": { "$ref": "#/$defs/nullableString" },
+        "event_id": { "$ref": "#/$defs/nullableString" },
+        "tick": { "$ref": "#/$defs/nullableInt" },
+        "enemies_blinded": { "$ref": "#/$defs/nullableInt" },
+        "teammates_blinded": { "$ref": "#/$defs/nullableInt" },
+        "enemy_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
+        "area_callout": { "$ref": "#/$defs/nullableString" },
+        "start_area_callout": { "$ref": "#/$defs/nullableString" },
+        "start_radar_position": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/radarPosition" }
+          ]
+        },
+        "end_radar_position": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/radarPosition" }
+          ]
+        }
+      }
+    },
+    "flashMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "$ref": "#/$defs/metricStatus" },
+        "enemy_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_blind_avg_sec_per_flash": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "effective_flash_count": { "$ref": "#/$defs/nullableInt" },
+        "team_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "team_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "self_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "self_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "best_flash_throw": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/bestFlashThrow" }
+          ]
+        },
+        "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "hitgroupCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "total_hits": { "$ref": "#/$defs/nullableInt" },
+        "hits_total": { "$ref": "#/$defs/nullableInt" },
+        "head": { "$ref": "#/$defs/nullableInt" },
+        "chest": { "$ref": "#/$defs/nullableInt" },
+        "stomach": { "$ref": "#/$defs/nullableInt" },
+        "arms": { "$ref": "#/$defs/nullableInt" },
+        "legs": { "$ref": "#/$defs/nullableInt" },
+        "other": { "$ref": "#/$defs/nullableInt" }
+      }
+    },
+    "hitgroupDamages": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "total_damage": { "type": ["number", "null"], "minimum": 0 },
+        "head": { "type": ["number", "null"], "minimum": 0 },
+        "chest": { "type": ["number", "null"], "minimum": 0 },
+        "stomach": { "type": ["number", "null"], "minimum": 0 },
+        "arms": { "type": ["number", "null"], "minimum": 0 },
+        "legs": { "type": ["number", "null"], "minimum": 0 },
+        "other": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "hitgroupPercentages": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "head": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "chest": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "stomach": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "arms": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "legs": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "other": { "type": ["number", "null"], "minimum": 0, "maximum": 100 }
+      }
+    },
+    "hitgroupBreakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "$ref": "#/$defs/metricStatus" },
+        "total_hits": { "$ref": "#/$defs/nullableInt" },
+        "hits_total": { "$ref": "#/$defs/nullableInt" },
+        "head": { "$ref": "#/$defs/nullableInt" },
+        "chest": { "$ref": "#/$defs/nullableInt" },
+        "stomach": { "$ref": "#/$defs/nullableInt" },
+        "arms": { "$ref": "#/$defs/nullableInt" },
+        "legs": { "$ref": "#/$defs/nullableInt" },
+        "other": { "$ref": "#/$defs/nullableInt" },
+        "counts": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/hitgroupCounts" }
+          ]
+        },
+        "damage_by_hitgroup": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/hitgroupDamages" }
+          ]
+        },
+        "pct_by_hitgroup": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/hitgroupPercentages" }
+          ]
+        },
+        "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "aimMechanics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "$ref": "#/$defs/metricStatus" },
+        "aim_rating": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "time_to_damage_ms": { "type": ["number", "null"], "minimum": 0 },
+        "crosshair_placement_deg": { "type": ["number", "null"], "minimum": 0, "maximum": 180 },
+        "counter_strafe_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "counter_strafe_shots": { "$ref": "#/$defs/nullableInt" },
+        "counter_strafe_good_shots": { "$ref": "#/$defs/nullableInt" },
+        "spotted_accuracy_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "spotted_shots": { "$ref": "#/$defs/nullableInt" },
+        "spotted_hits": { "$ref": "#/$defs/nullableInt" },
+        "first_shot_accuracy_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "first_shot_attempts": { "$ref": "#/$defs/nullableInt" },
+        "first_shot_hits": { "$ref": "#/$defs/nullableInt" },
+        "spray_control_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "spray_bursts": { "$ref": "#/$defs/nullableInt" },
+        "sample_duels": { "$ref": "#/$defs/nullableInt" },
+        "sample_ttd_duels": { "$ref": "#/$defs/nullableInt" },
+        "hitgroups": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/hitgroupBreakdown" }
+          ]
+        },
+        "hitgroup_breakdown": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/hitgroupBreakdown" }
+          ]
+        },
+        "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "mistakeCode": {
+      "type": "string",
+      "enum": [
+        "CAUGHT_WITH_UTILITY",
+        "FATAL_TEAM_FLASH",
+        "UNTRADED_EARLY_DEATH",
+        "WASTED_UTILITY_CLUSTER",
+        "TEAM_DAMAGE_EXCESS",
+        "EXPOSED_BOMB_PLANT",
+        "LATE_RETAKE_NO_TIME",
+        "REPEATED_ZONE_DEATH"
+      ]
+    },
+    "mistakeRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "severity"],
+      "properties": {
+        "mistake_id": { "$ref": "#/$defs/nullableString" },
+        "player_id": { "$ref": "#/$defs/nullableString" },
+        "team_id": { "$ref": "#/$defs/nullableString" },
+        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "round_id": { "$ref": "#/$defs/nullableString" },
+        "round_number": { "type": ["integer", "null"], "minimum": 1 },
+        "code": { "$ref": "#/$defs/mistakeCode" },
+        "category": { "$ref": "#/$defs/nullableString" },
+        "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+        "area_callout": { "$ref": "#/$defs/nullableString" },
+        "radar_position": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/radarPosition" }
+          ]
+        },
+        "tick": { "$ref": "#/$defs/nullableInt" },
+        "event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "weapon_id": { "$ref": "#/$defs/nullableString" },
+        "metric_value": { "$ref": "#/$defs/nullableNumber" },
+        "suggestion_key": { "$ref": "#/$defs/nullableString" },
+        "detail": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "mistakesSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "$ref": "#/$defs/metricStatus" },
+        "total": { "$ref": "#/$defs/nullableInt" },
+        "high": { "$ref": "#/$defs/nullableInt" },
+        "medium": { "$ref": "#/$defs/nullableInt" },
+        "low": { "$ref": "#/$defs/nullableInt" },
+        "by_code": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
         "limitation": { "$ref": "#/$defs/nullableString" }
       }
     },
@@ -427,6 +662,30 @@
           "items": { "$ref": "#/$defs/calloutHotspot" }
         },
         "radar_hotspots": { "$ref": "#/$defs/playerRadarHotspots" },
+        "aim_mechanics": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/aimMechanics" }
+          ]
+        },
+        "hitgroup_breakdown": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/hitgroupBreakdown" }
+          ]
+        },
+        "mistakes": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/mistakeRecord" } }
+          ]
+        },
+        "mistakes_summary": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/mistakesSummary" }
+          ]
+        },
         "limitation": { "$ref": "#/$defs/nullableString" }
       }
     },
@@ -443,6 +702,18 @@
         "turning_points": {
           "type": "array",
           "items": { "$ref": "#/$defs/turningPoint" }
+        },
+        "mistakes": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/mistakeRecord" } }
+          ]
+        },
+        "mistakes_summary": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/mistakesSummary" }
+          ]
         },
         "limitation": { "$ref": "#/$defs/nullableString" }
       }
@@ -683,12 +954,24 @@
                   "effective_blinds": { "$ref": "#/$defs/nullableInt" },
                   "enemy_blinds": { "$ref": "#/$defs/nullableInt" },
                   "team_blinds": { "$ref": "#/$defs/nullableInt" },
+                  "flash_metrics": {
+                    "oneOf": [
+                      { "type": "null" },
+                      { "$ref": "#/$defs/flashMetrics" }
+                    ]
+                  },
                   "he_damage": { "type": ["number", "null"], "minimum": 0 },
                   "molotov_damage": { "type": ["number", "null"], "minimum": 0 },
                   "total_utility_damage": { "type": ["number", "null"], "minimum": 0 },
                   "total_unused_on_death": { "$ref": "#/$defs/nullableInt" }
                 }
               }
+            },
+            "flash_metrics": {
+              "oneOf": [
+                { "type": "null" },
+                { "$ref": "#/$defs/flashMetrics" }
+              ]
             },
             "deduplication_method": { "$ref": "#/$defs/nullableString" },
             "limitation": { "$ref": "#/$defs/nullableString" }

@@ -5,7 +5,8 @@ import { scoreForMatch } from '../../core/drive.js';
 import { fmtDate, fmtDigits } from '../../core/ui.js';
 import { formatMapLabel, normalizeMapSlug } from '../../core/maps-meta.js';
 
-export const DETAIL_TABS = ['overview', 'sides', 'radar', 'economy', 'weapons', 'recap'];
+export const DETAIL_TABS = ['overview', 'sides', 'radar', 'economy', 'weapons', 'mistakes', 'recap'];
+export const MISTAKE_SEVERITIES = ['all', 'high', 'medium', 'low'];
 
 export function normalizeModeKey(rawMode) {
   const m = String(rawMode || '').trim().toLowerCase();
@@ -369,6 +370,10 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     : [];
   const scoreboard = Array.isArray(overviewDoc?.players) ? overviewDoc.players : [];
 
+  const aimMechanics = extractPlayerAimMechanics(fp, match);
+  const hitgroupBreakdown = extractPlayerHitgroupBreakdown(fp, match, aimMechanics);
+  const flashMetrics = extractPlayerFlashMetrics(fp, match);
+
   return {
     kills,
     deaths,
@@ -394,7 +399,91 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     turningPoints,
     rounds,
     scoreboard,
+    aimMechanics,
+    hitgroupBreakdown,
+    flashMetrics,
   };
+}
+
+function finiteOrNull(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function extractPlayerAimMechanics(focusPlayer = null, match = null) {
+  const raw =
+    focusPlayer?.tactical_metrics?.aim_mechanics ||
+    focusPlayer?.aim_mechanics ||
+    match?.aimMechanics ||
+    null;
+  if (!raw || typeof raw !== 'object') return null;
+
+  const status = String(raw.status || '').toLowerCase() || null;
+  const aimRating = finiteOrNull(raw.aim_rating);
+  const ttdMs = finiteOrNull(raw.time_to_damage_ms);
+  const chDeg = finiteOrNull(raw.crosshair_placement_deg);
+  const csPct = finiteOrNull(raw.counter_strafe_pct);
+  const spottedPct = finiteOrNull(raw.spotted_accuracy_pct);
+  const firstShotPct = finiteOrNull(raw.first_shot_accuracy_pct);
+  const sprayScore = finiteOrNull(raw.spray_control_score);
+
+  const hasAnyNumeric =
+    aimRating !== null ||
+    ttdMs !== null ||
+    chDeg !== null ||
+    csPct !== null ||
+    spottedPct !== null ||
+    firstShotPct !== null ||
+    sprayScore !== null;
+
+  if (!hasAnyNumeric && status === 'unavailable') return null;
+  if (!hasAnyNumeric && status === null && !raw.hitgroups) return null;
+
+  return {
+    status: hasAnyNumeric ? (status || 'available') : 'unavailable',
+    aim_rating: aimRating,
+    time_to_damage_ms: ttdMs,
+    crosshair_placement_deg: chDeg,
+    counter_strafe_pct: csPct,
+    counter_strafe_shots: finiteOrNull(raw.counter_strafe_shots),
+    counter_strafe_good_shots: finiteOrNull(raw.counter_strafe_good_shots),
+    spotted_accuracy_pct: spottedPct,
+    spotted_shots: finiteOrNull(raw.spotted_shots),
+    spotted_hits: finiteOrNull(raw.spotted_hits),
+    first_shot_accuracy_pct: firstShotPct,
+    first_shot_attempts: finiteOrNull(raw.first_shot_attempts),
+    first_shot_hits: finiteOrNull(raw.first_shot_hits),
+    spray_control_score: sprayScore,
+    spray_bursts: finiteOrNull(raw.spray_bursts),
+    sample_duels: finiteOrNull(raw.sample_duels),
+    sample_ttd_duels: finiteOrNull(raw.sample_ttd_duels),
+    hitgroups: raw.hitgroups && typeof raw.hitgroups === 'object' ? raw.hitgroups : null,
+  };
+}
+
+export function extractPlayerHitgroupBreakdown(focusPlayer = null, match = null, aimMechanics = null) {
+  const candidate =
+    focusPlayer?.tactical_metrics?.hitgroup_breakdown ||
+    focusPlayer?.hitgroup_breakdown ||
+    match?.hitgroupBreakdown ||
+    aimMechanics?.hitgroups ||
+    focusPlayer?.tactical_metrics?.aim_mechanics?.hitgroups ||
+    null;
+
+  if (!candidate || typeof candidate !== 'object') return null;
+  if (String(candidate.status || '').toLowerCase() === 'unavailable') return null;
+
+  const countSrc = candidate.counts && typeof candidate.counts === 'object' ? candidate.counts : candidate;
+  const totalHits = Math.max(
+    Number(candidate.total_hits ?? candidate.hits_total ?? 0) || 0,
+    ['head', 'chest', 'stomach', 'arms', 'legs', 'other'].reduce(
+      (sum, k) => sum + Math.max(0, Number(countSrc?.[k] ?? 0) || 0),
+      0
+    )
+  );
+  if (totalHits <= 0) return null;
+  return candidate;
 }
 
 export function buildLocalFallbackRecap(match, locale = 'en') {
@@ -443,3 +532,271 @@ export function buildLocalFallbackRecap(match, locale = 'en') {
     hasDemo: hasDemoArchive(match),
   };
 }
+
+export function extractPlayerFlashMetrics(focusPlayer = null, match = null) {
+  const util = focusPlayer?.utility_summary || null;
+  const fm = util?.flash_metrics || match?.flashMetrics || null;
+  const enemyTotal = finiteOrNull(
+    fm?.enemy_blind_duration_total_sec ??
+      util?.enemy_blind_duration_total_sec ??
+      util?.enemy_blind_duration_seconds
+  );
+  const teamTotal = finiteOrNull(
+    fm?.team_blind_duration_total_sec ??
+      util?.team_blind_duration_total_sec ??
+      util?.team_blind_duration_seconds
+  );
+  const selfTotal = finiteOrNull(
+    fm?.self_blind_duration_total_sec ?? util?.self_blind_duration_total_sec
+  );
+  const avgPerFlash = finiteOrNull(
+    fm?.enemy_blind_avg_sec_per_flash ?? util?.enemy_blind_avg_sec_per_flash
+  );
+  const enemyCount = finiteOrNull(fm?.enemy_blind_count ?? util?.enemy_blinds);
+  const teamCount = finiteOrNull(fm?.team_blind_count ?? util?.team_blinds);
+  const selfCount = finiteOrNull(fm?.self_blind_count ?? util?.self_blinds);
+  const effectiveFlashCount = finiteOrNull(fm?.effective_flash_count);
+  const rawBest = fm?.best_flash_throw || util?.best_flash_throw || null;
+  const bestFlashThrow =
+    rawBest && typeof rawBest === 'object' && finiteOrNull(rawBest.enemy_blind_duration_sec) !== null
+      ? {
+          round_number: finiteOrNull(rawBest.round_number),
+          throw_id: rawBest.throw_id ? String(rawBest.throw_id) : null,
+          event_id: rawBest.event_id ? String(rawBest.event_id) : null,
+          enemies_blinded: finiteOrNull(rawBest.enemies_blinded),
+          teammates_blinded: finiteOrNull(rawBest.teammates_blinded),
+          enemy_blind_duration_sec: finiteOrNull(rawBest.enemy_blind_duration_sec),
+          area_callout: rawBest.area_callout ? String(rawBest.area_callout) : null,
+        }
+      : null;
+
+  const hasAnyDuration = enemyTotal !== null || teamTotal !== null || selfTotal !== null || avgPerFlash !== null;
+  if (!hasAnyDuration && !bestFlashThrow) return null;
+
+  return {
+    status: String(fm?.status || (avgPerFlash !== null || selfTotal !== null ? 'available' : 'limited')),
+    enemy_blind_duration_total_sec: enemyTotal,
+    enemy_blind_avg_sec_per_flash: avgPerFlash,
+    enemy_blind_count: enemyCount,
+    effective_flash_count: effectiveFlashCount,
+    team_blind_duration_total_sec: teamTotal,
+    team_blind_count: teamCount,
+    self_blind_duration_total_sec: selfTotal,
+    self_blind_count: selfCount,
+    best_flash_throw: bestFlashThrow,
+  };
+}
+
+const MISTAKE_FALLBACK_COPY = {
+  fa: {
+    CAUGHT_WITH_UTILITY: {
+      title: 'مرگ با نارنجک یا چاقو در دست',
+      suggestion: 'پیش از درگیری و پیک، سلاح اصلی را آماده نگه دارید و یوتیلیتی را از پشت کاور پرتاب کنید.',
+    },
+    FATAL_TEAM_FLASH: {
+      title: 'فلش مرگبار روی هم‌تیمی',
+      suggestion: 'پیش از پرتاب فلش پاپ یا ورودی سایت، حتماً زمان‌بندی را به هم‌تیمی اعلام کنید.',
+    },
+    UNTRADED_EARLY_DEATH: {
+      title: 'مرگ زودهنگام بدون ترید (زیر ۲۰ ثانیه)',
+      suggestion: 'آغاز راند را با فاصلهٔ ترید از هم‌تیمی بازی کنید تا در صورت پیک اولیه جبران شود.',
+    },
+    WASTED_UTILITY_CLUSTER: {
+      title: 'خوشهٔ هدررفت یوتیلیتی',
+      suggestion: 'زاویهٔ پرتاب مولوتف و HE را مرور کنید و از پرتاب مولوتف داخل اسموک فعال بپرهیزید.',
+    },
+    TEAM_DAMAGE_EXCESS: {
+      title: 'آسیب بیش‌ازحد به هم‌تیمی',
+      suggestion: 'در کنترل اسپری و پرتاب نارنجک HE/مولوتف در فضاهای تنگ مراقب خط حرکت هم‌تیمی‌ها باشید.',
+    },
+    EXPOSED_BOMB_PLANT: {
+      title: 'پلنت بمب بدون کاور',
+      suggestion: 'پیش از کاشت بمب زاویه‌های باز را اسموک کنید یا از هم‌تیمی پوشش مستقیم بخواهید.',
+    },
+    LATE_RETAKE_NO_TIME: {
+      title: 'ریتیک دیرهنگام بدون زمان دیفیوز',
+      suggestion: 'زمان باقی‌ماندهٔ بمب و داشتن کیت را بسنجید و در صورت نبود زمان، سلاح را سیو کنید.',
+    },
+    REPEATED_ZONE_DEATH: {
+      title: 'مرگ تکراری در یک زون',
+      suggestion: 'زاویهٔ دفاع/پیک در این کال‌آوت را تغییر دهید یا با فلش هم‌تیمی وارد درگیری شوید.',
+    },
+  },
+  en: {
+    CAUGHT_WITH_UTILITY: {
+      title: 'Caught with Utility or Knife Out',
+      suggestion: 'Keep your primary weapon ready when exposed and throw utility from behind solid cover.',
+    },
+    FATAL_TEAM_FLASH: {
+      title: 'Fatal Team Flash',
+      suggestion: 'Call pop-flashes and site-entry flashes ahead of time so teammates can turn away.',
+    },
+    UNTRADED_EARLY_DEATH: {
+      title: 'Untraded Early Death (<20s)',
+      suggestion: 'Play early-round peeks at trade distance with a teammate to avoid giving free openers.',
+    },
+    WASTED_UTILITY_CLUSTER: {
+      title: 'Wasted Utility Cluster',
+      suggestion: 'Review your molotov and HE lineups and avoid throwing molotovs into active smokes.',
+    },
+    TEAM_DAMAGE_EXCESS: {
+      title: 'Excessive Team Damage',
+      suggestion: 'Watch teammate lanes during spray transfers and tighten HE/molotov usage in choke points.',
+    },
+    EXPOSED_BOMB_PLANT: {
+      title: 'Exposed Bomb Plant',
+      suggestion: 'Smoke open sightlines or ask a teammate for active crossfire cover before planting.',
+    },
+    LATE_RETAKE_NO_TIME: {
+      title: 'Late Retake With No Time',
+      suggestion: 'Track the 40s bomb timer and kit status early; save gear when a retake is mathematically lost.',
+    },
+    REPEATED_ZONE_DEATH: {
+      title: 'Repeated Deaths in Same Zone',
+      suggestion: 'Switch angles, vary your timing, or ask for a support flash before re-contesting this callout.',
+    },
+  },
+};
+
+export function getMistakeCopyFallback(code, locale = 'en') {
+  const lang = locale === 'fa' ? 'fa' : 'en';
+  const map = MISTAKE_FALLBACK_COPY[lang];
+  return map[code] || { title: String(code || 'Mistake'), suggestion: '' };
+}
+
+export function extractMatchMistakesState(mistakesResult = null, focusPlayer = null, overviewDoc = null, deepDoc = null) {
+  let rawList = null;
+  let status = 'unavailable';
+  let summary = null;
+  let scope = 'player';
+  let limitation = null;
+
+  if (mistakesResult && typeof mistakesResult === 'object') {
+    status = String(mistakesResult.status || 'unavailable');
+    scope = String(mistakesResult.scope || 'player');
+    rawList = Array.isArray(mistakesResult.mistakes) ? mistakesResult.mistakes : [];
+    summary = mistakesResult.summary && typeof mistakesResult.summary === 'object' ? mistakesResult.summary : null;
+    limitation = summary?.limitation || null;
+  } else if (Array.isArray(focusPlayer?.mistakes)) {
+    status = 'available';
+    scope = 'player';
+    rawList = focusPlayer.mistakes;
+  } else if (Array.isArray(overviewDoc?.mistakes)) {
+    status = 'available';
+    scope = 'match';
+    rawList = overviewDoc.mistakes;
+  } else if (Array.isArray(deepDoc?.mistakes)) {
+    status = 'available';
+    scope = 'match';
+    rawList = deepDoc.mistakes;
+  }
+
+  if (status === 'unavailable' || rawList === null) {
+    return {
+      status: 'unavailable',
+      scope,
+      mistakes: [],
+      summary: { total: null, high: null, medium: null, low: null, by_code: {}, limitation },
+      limitation,
+    };
+  }
+
+  const mistakes = rawList.filter((m) => m && typeof m === 'object' && m.code);
+  let high = 0;
+  let medium = 0;
+  let low = 0;
+  const byCode = {};
+  for (const m of mistakes) {
+    const sev = m.severity === 'high' || m.severity === 'low' ? m.severity : 'medium';
+    if (sev === 'high') high += 1;
+    else if (sev === 'low') low += 1;
+    else medium += 1;
+    byCode[m.code] = (byCode[m.code] || 0) + 1;
+  }
+
+  return {
+    status,
+    scope,
+    mistakes,
+    summary: {
+      total: mistakes.length,
+      high,
+      medium,
+      low,
+      by_code: byCode,
+      limitation,
+    },
+    limitation,
+  };
+}
+
+export function filterMistakesBySeverity(mistakes = [], severity = 'all') {
+  const list = Array.isArray(mistakes) ? mistakes : [];
+  const sev = MISTAKE_SEVERITIES.includes(String(severity)) ? String(severity) : 'all';
+  if (sev === 'all') return list;
+  return list.filter((m) => (m?.severity === 'high' || m?.severity === 'low' ? m.severity : 'medium') === sev);
+}
+
+export function buildMistakeTodoEntry(mistake, match = null, locale = 'en', translated = null) {
+  if (!mistake || typeof mistake !== 'object') return null;
+  const isFa = locale === 'fa';
+  const mapLabel = formatMapLabel(match?.mapName || '');
+  const fallback = getMistakeCopyFallback(mistake.code, locale);
+  const title = (translated?.title || fallback.title || mistake.code).trim();
+  const suggestion = (translated?.suggestion || fallback.suggestion || '').trim();
+  const where = mistake.area_callout ? `${mistake.area_callout}` : '';
+  const when = mistake.round_number != null
+    ? (isFa ? `راند ${fmtDigits(mistake.round_number)}` : `R${mistake.round_number}`)
+    : '';
+  const metaParts = [mapLabel, where, when].filter(Boolean);
+  const text = metaParts.length
+    ? `${title} (${metaParts.join(' · ')})`
+    : title;
+  const descParts = [];
+  if (suggestion) descParts.push(suggestion);
+  if (mistake.detail) descParts.push(String(mistake.detail).trim());
+  return {
+    text: text.slice(0, 300),
+    description: descParts.join(' ').slice(0, 500),
+  };
+}
+
+export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', translated = null) {
+  if (!mistake || typeof mistake !== 'object') return '';
+  const isFa = locale === 'fa';
+  const mapLabel = formatMapLabel(match?.mapName || '');
+  const scoreStr = match ? `${match.team1Score ?? 0}:${match.team2Score ?? 0}` : '';
+  const fallback = getMistakeCopyFallback(mistake.code, locale);
+  const title = (translated?.title || fallback.title || mistake.code).trim();
+  const callout = mistake.area_callout || (isFa ? 'نامشخص' : 'Unknown');
+  const roundPart = mistake.round_number != null
+    ? (isFa ? `راند ${mistake.round_number}` : `Round ${mistake.round_number}`)
+    : (isFa ? 'الگوی کل بازی' : 'match-level pattern');
+  const sevLabel = isFa
+    ? (mistake.severity === 'high' ? 'زیاد' : mistake.severity === 'low' ? 'کم' : 'متوسط')
+    : String(mistake.severity || 'medium');
+  const detail = mistake.detail ? String(mistake.detail).trim() : '';
+
+  if (isFa) {
+    return [
+      `این اشتباه راندی در مپ ${mapLabel}${scoreStr ? ` (نتیجه ${scoreStr})` : ''} را تحلیل کن:`,
+      `- نوع اشتباه: ${title} (${mistake.code})`,
+      `- زمان/مکان: ${roundPart} · ${callout} · شدت: ${sevLabel}`,
+      detail ? `- جزئیات دمو: ${detail}` : '',
+      'بگو دلیل اصلی این خطا چیست و یک تمرین عملی دقیق برای تکرار نشدن آن بده.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+  return [
+    `Analyze this round mistake on ${mapLabel}${scoreStr ? ` (${scoreStr})` : ''}:`,
+    `- Mistake: ${title} (${mistake.code})`,
+    `- Context: ${roundPart} · ${callout} · severity: ${sevLabel}`,
+    detail ? `- Demo detail: ${detail}` : '',
+    'Explain why this happened and give one concrete drill to stop repeating it.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+

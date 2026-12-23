@@ -30,18 +30,25 @@ import {
   lockBodyScroll,
   renderEmptyState,
   scrollToPageTopInstant,
+  t as i18nT,
   toast,
   unlockBodyScroll,
 } from '../core/ui.js';
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
+import { addPracticeTodos } from '../components/todo-card.js';
+import { bindHitboxInteractions } from '../components/hitbox-svg.js';
 import { attachDatePicker, parseIsoYmd, toIsoYmd } from '../components/date-picker.js';
 import { formatMapLabel, getMapThumbnailUrl } from '../core/maps-meta.js';
 import {
   DETAIL_TABS,
+  MISTAKE_SEVERITIES,
   buildLocalFallbackRecap,
+  buildMistakeCoachPrompt,
+  buildMistakeTodoEntry,
   computePlayerHsPct,
   computeScoreboardRows,
   extractMatchDetailMetrics,
+  extractMatchMistakesState,
   filterAndSortMatches,
   findDemoFocusPlayer,
   formatTurningPointReason,
@@ -49,8 +56,10 @@ import {
   sortScoreboardRows,
 } from './matches/matches-data.js';
 import {
+  renderAimMechanicsSectionHtml,
   renderArchiveHtml,
   renderDetailHtml,
+  renderMistakesSectionHtml,
 } from './matches/matches-views.js';
 
 export {
@@ -64,6 +73,8 @@ export {
   sortScoreboardRows,
   extractMatchDetailMetrics,
   buildLocalFallbackRecap,
+  renderAimMechanicsSectionHtml,
+  renderMistakesSectionHtml,
   renderArchiveHtml,
   renderDetailHtml,
 };
@@ -135,6 +146,7 @@ export async function mount(ctx) {
 
   let disposed = false;
   let lastRadarDataset = null;
+  let activeHitboxBinding = null;
   const radarViewState = {
     layers: { kills: true, deaths: true, bomb_plants: true, utility: false },
     levelFilter: 'all',
@@ -162,6 +174,11 @@ export async function mount(ctx) {
     radarLoading: false,
     recap: null,
     recapLoading: false,
+    mistakesResult: null,
+    mistakesLoading: false,
+    mistakeSeverity: 'all',
+    addedMistakeIds: new Set(),
+    savingMistakeId: '',
     sbSort: { key: 'score', dir: 'desc' },
   };
 
@@ -238,6 +255,10 @@ export async function mount(ctx) {
 
   const render = () => {
     if (disposed) return;
+    if (activeHitboxBinding) {
+      activeHitboxBinding.destroy();
+      activeHitboxBinding = null;
+    }
     const locale = getLocale();
     if (!isAuthenticated()) {
       const isFa = locale === 'fa';
@@ -259,6 +280,10 @@ export async function mount(ctx) {
     container.innerHTML = matchId
       ? renderDetailHtml(localState, locale)
       : renderArchiveHtml(localState, locale);
+
+    if (matchId && localState.activeTab === 'weapons') {
+      activeHitboxBinding = bindHitboxInteractions(container);
+    }
 
     if (matchId && localState.activeTab === 'radar' && (localState.overviewDoc || localState.deepDoc)) {
       void renderRadarIntoHost();
@@ -327,6 +352,42 @@ export async function mount(ctx) {
     }
   };
 
+  const loadMistakes = async () => {
+    syncActiveMatch();
+    const m = localState.activeMatch;
+    if (!m || localState.mistakesLoading) return;
+    if (!hasDemoArchive(m) && !localState.overviewDoc && !localState.deepDoc) return;
+    if (!localState.overviewDoc && !localState.deepDoc && !getDriveAccessToken()) return;
+    localState.mistakesLoading = true;
+    render();
+    try {
+      const player = getActivePlayer();
+      const res = await post('/api/personal/match-mistakes', {
+        match: m,
+        overviewDoc: localState.overviewDoc || null,
+        deepDoc: localState.deepDoc || null,
+        playerId: player?.steamId || m.steamId || '',
+        personalDriveToken: getDriveAccessToken() || '',
+        locale: getLocale(),
+      });
+      if (!disposed && res && typeof res === 'object') {
+        localState.mistakesResult = res;
+      }
+    } catch {
+      if (!disposed) {
+        localState.mistakesResult = {
+          status: 'unavailable',
+          scope: 'player',
+          mistakes: [],
+          summary: { total: null, high: null, medium: null, low: null, by_code: {} },
+        };
+      }
+    } finally {
+      localState.mistakesLoading = false;
+      render();
+    }
+  };
+
   const hydrateData = async () => {
     if (!isAuthenticated()) {
       await restoreSession().catch(() => {});
@@ -354,6 +415,9 @@ export async function mount(ctx) {
       }
       if (localState.activeTab === 'recap' && !localState.recap) {
         void loadRecap();
+      }
+      if (localState.activeTab === 'mistakes' && !localState.mistakesResult) {
+        void loadMistakes();
       }
     }
   };
@@ -397,6 +461,101 @@ export async function mount(ctx) {
         if (nextTab === 'recap' && !localState.recap) {
           void loadRecap();
         }
+        if (nextTab === 'mistakes' && !localState.mistakesResult) {
+          void loadMistakes();
+        }
+      }
+      return;
+    }
+
+    const sevBtn = target.closest('[data-mistake-severity]');
+    if (sevBtn) {
+      const nextSev = String(sevBtn.getAttribute('data-mistake-severity') || 'all');
+      if (MISTAKE_SEVERITIES.includes(nextSev) && nextSev !== localState.mistakeSeverity) {
+        localState.mistakeSeverity = nextSev;
+        render();
+      }
+      return;
+    }
+
+    const mistakeTodoBtn = target.closest('[data-mistake-todo]');
+    if (mistakeTodoBtn && localState.activeMatch) {
+      const mid = String(mistakeTodoBtn.getAttribute('data-mistake-todo') || '');
+      if (!mid || localState.savingMistakeId || localState.addedMistakeIds.has(mid)) return;
+      const locale = getLocale();
+      const isFa = locale === 'fa';
+      const player = getActivePlayer();
+      const metrics = extractMatchDetailMetrics(localState.activeMatch, localState.overviewDoc, player);
+      const mState = extractMatchMistakesState(
+        localState.mistakesResult,
+        metrics.focusPlayer,
+        localState.overviewDoc,
+        localState.deepDoc
+      );
+      const found = mState.mistakes.find((x, idx) => String(x.mistake_id || `${x.code}_${x.round_number ?? 'm'}_${idx}`) === mid);
+      if (!found) return;
+      const tTitle = i18nT(`mistakes.codes.${found.code}.title`, {}, '');
+      const tSuggestion = i18nT(`mistakes.codes.${found.code}.suggestion`, {}, '');
+      const entry = buildMistakeTodoEntry(found, localState.activeMatch, locale, {
+        title: tTitle && !tTitle.startsWith('mistakes.') ? tTitle : '',
+        suggestion: tSuggestion && !tSuggestion.startsWith('mistakes.') ? tSuggestion : '',
+      });
+      if (!entry) return;
+      localState.savingMistakeId = mid;
+      render();
+      try {
+        const res = await addPracticeTodos([entry], { source: 'manual' });
+        localState.addedMistakeIds.add(mid);
+        if (res?.added?.length) {
+          toast(
+            i18nT('mistakes.toastTodoAdded', {}, isFa ? 'تمرین این اشتباه به لیست To-Do داشبورد اضافه شد.' : 'Added practice drill to your dashboard To-Do List.'),
+            'success'
+          );
+        } else {
+          toast(
+            i18nT('mistakes.toastTodoDuplicate', {}, isFa ? 'این تمرین قبلاً در لیست To-Do شما وجود داشت.' : 'This practice drill is already in your To-Do List.'),
+            'info'
+          );
+        }
+      } catch {
+        toast(
+          i18nT('mistakes.toastTodoError', {}, isFa ? 'افزودن به لیست To-Do ناموفق بود.' : 'Could not add this drill to your To-Do List.'),
+          'danger'
+        );
+      } finally {
+        localState.savingMistakeId = '';
+        render();
+      }
+      return;
+    }
+
+    const mistakeAskBtn = target.closest('[data-mistake-ask]');
+    if (mistakeAskBtn && localState.activeMatch) {
+      const mid = String(mistakeAskBtn.getAttribute('data-mistake-ask') || '');
+      if (!mid) return;
+      const locale = getLocale();
+      const player = getActivePlayer();
+      const metrics = extractMatchDetailMetrics(localState.activeMatch, localState.overviewDoc, player);
+      const mState = extractMatchMistakesState(
+        localState.mistakesResult,
+        metrics.focusPlayer,
+        localState.overviewDoc,
+        localState.deepDoc
+      );
+      const found = mState.mistakes.find((x, idx) => String(x.mistake_id || `${x.code}_${x.round_number ?? 'm'}_${idx}`) === mid);
+      if (!found) return;
+      const tTitle = i18nT(`mistakes.codes.${found.code}.title`, {}, '');
+      const prompt = buildMistakeCoachPrompt(found, localState.activeMatch, locale, {
+        title: tTitle && !tTitle.startsWith('mistakes.') ? tTitle : '',
+      });
+      if (prompt) {
+        openChatWithPrompt({
+          prompt,
+          context: {
+            dataSource: 'personal',
+            scope: { mode: 'match', matchId: String(localState.activeMatch.id || '') },
+          },
+        });
       }
       return;
     }
@@ -430,7 +589,12 @@ export async function mount(ctx) {
           const res = await loadMatchesIndex({ createIfMissing: false, forceReload: true });
           if (Array.isArray(res?.index?.matches)) localState.matches = res.index.matches;
           render();
-          if (matchId) await loadMatchDemoDocs();
+          if (matchId) {
+            await loadMatchDemoDocs();
+            if (localState.activeTab === 'mistakes' && !localState.mistakesResult) {
+              void loadMistakes();
+            }
+          }
         } catch (err) {
           toast(err?.message || 'Could not connect Google Drive', 'danger');
         }
@@ -823,6 +987,10 @@ export async function mount(ctx) {
   return {
     unmount: () => {
       disposed = true;
+      if (activeHitboxBinding) {
+        activeHitboxBinding.destroy();
+        activeHitboxBinding = null;
+      }
       if (activeEditCleanup) activeEditCleanup();
       if (activeTpCleanup) activeTpCleanup();
       container.removeEventListener('click', onClick);

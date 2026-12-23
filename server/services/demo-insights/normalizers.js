@@ -434,3 +434,341 @@ export function normalizeTeamEconomySummaryV2(entry) {
     bonus_round_wins: numOrNull(entry.bonus_round_wins),
   };
 }
+
+const HITGROUP_KEYS_V4 = ['head', 'chest', 'stomach', 'arms', 'legs', 'other'];
+
+export function normalizeHitgroupBreakdownV4(rawHg) {
+  if (!rawHg || typeof rawHg !== 'object') return null;
+  const countsRaw = rawHg.counts && typeof rawHg.counts === 'object' ? rawHg.counts : rawHg;
+  const dmgRaw = rawHg.damage_by_hitgroup && typeof rawHg.damage_by_hitgroup === 'object' ? rawHg.damage_by_hitgroup : null;
+  const pctRaw = rawHg.pct_by_hitgroup && typeof rawHg.pct_by_hitgroup === 'object' ? rawHg.pct_by_hitgroup : null;
+
+  const toCountOrNull = (v) => {
+    const n = numOrNull(v);
+    return n != null && n >= 0 ? Math.round(n) : null;
+  };
+  const toDmgOrNull = (v) => {
+    const n = numOrNull(v);
+    return n != null && n >= 0 ? Math.round(n * 10) / 10 : null;
+  };
+  const toPctOrNull = (v) => {
+    const n = numOrNull(v);
+    return n != null && n >= 0 && n <= 100 ? Math.round(n * 10) / 10 : null;
+  };
+
+  const counts = {};
+  HITGROUP_KEYS_V4.forEach((k) => { counts[k] = toCountOrNull(countsRaw[k]); });
+  const hasAnyCount = HITGROUP_KEYS_V4.some((k) => counts[k] != null);
+  const sumCounts = HITGROUP_KEYS_V4.reduce((acc, k) => acc + (counts[k] || 0), 0);
+  const totalHitsRaw = toCountOrNull(rawHg.total_hits ?? rawHg.hits_total);
+  const totalHits = totalHitsRaw != null ? totalHitsRaw : (hasAnyCount ? sumCounts : null);
+
+  let damageByHitgroup = null;
+  if (dmgRaw) {
+    const dmgObj = {};
+    HITGROUP_KEYS_V4.forEach((k) => { dmgObj[k] = toDmgOrNull(dmgRaw[k]); });
+    if (HITGROUP_KEYS_V4.some((k) => dmgObj[k] != null)) {
+      damageByHitgroup = dmgObj;
+    }
+  }
+
+  let pctByHitgroup = null;
+  if (pctRaw) {
+    const pctObj = {};
+    HITGROUP_KEYS_V4.forEach((k) => { pctObj[k] = toPctOrNull(pctRaw[k]); });
+    if (HITGROUP_KEYS_V4.some((k) => pctObj[k] != null)) {
+      pctByHitgroup = pctObj;
+    }
+  }
+  if (!pctByHitgroup && totalHits != null && totalHits > 0 && hasAnyCount) {
+    pctByHitgroup = {};
+    HITGROUP_KEYS_V4.forEach((k) => {
+      pctByHitgroup[k] = counts[k] != null ? Math.round((counts[k] / totalHits) * 1000) / 10 : null;
+    });
+  }
+
+  const allowedStatus = new Set(['available', 'limited', 'partial', 'unavailable']);
+  const status = allowedStatus.has(rawHg.status)
+    ? rawHg.status
+    : (totalHits != null && totalHits > 0 ? 'available' : 'unavailable');
+
+  return {
+    status,
+    total_hits: totalHits,
+    counts: hasAnyCount ? counts : null,
+    damage_by_hitgroup: damageByHitgroup,
+    pct_by_hitgroup: pctByHitgroup,
+    limitation: rawHg.limitation || null,
+  };
+}
+
+export function normalizeAimMechanicsV4(rawAm, fallbackHitgroup = null) {
+  if (!rawAm || typeof rawAm !== 'object') return null;
+  const roundDec = (v, d = 1) => {
+    const n = numOrNull(v);
+    if (n == null) return null;
+    const f = Math.pow(10, d);
+    const out = Math.round(n * f) / f;
+    return Object.is(out, -0) ? 0 : out;
+  };
+  const intOrNull = (v) => {
+    const n = numOrNull(v);
+    return n != null && n >= 0 ? Math.round(n) : null;
+  };
+
+  const hitgroup = normalizeHitgroupBreakdownV4(rawAm.hitgroup_breakdown || rawAm.hitgroups) || fallbackHitgroup || null;
+  const aimRating = roundDec(rawAm.aim_rating, 1);
+  const timeToDamageMs = roundDec(rawAm.time_to_damage_ms, 0);
+  const crosshairDeg = roundDec(rawAm.crosshair_placement_deg, 1);
+  const counterStrafePct = roundDec(rawAm.counter_strafe_pct, 1);
+  const spottedAccPct = roundDec(rawAm.spotted_accuracy_pct, 1);
+  const firstShotAccPct = roundDec(rawAm.first_shot_accuracy_pct, 1);
+  const sprayControlScore = roundDec(rawAm.spray_control_score, 1);
+
+  const hasAnyMetric = [
+    aimRating,
+    timeToDamageMs,
+    crosshairDeg,
+    counterStrafePct,
+    spottedAccPct,
+    firstShotAccPct,
+    sprayControlScore,
+  ].some((v) => v != null);
+
+  const allowedStatus = new Set(['available', 'limited', 'partial', 'unavailable']);
+  let status = allowedStatus.has(rawAm.status) ? rawAm.status : '';
+  if (!status) {
+    if (!hasAnyMetric) status = 'unavailable';
+    else if (aimRating != null && counterStrafePct != null && crosshairDeg != null && timeToDamageMs != null) status = 'available';
+    else status = 'limited';
+  }
+
+  return {
+    status,
+    aim_rating: aimRating,
+    time_to_damage_ms: timeToDamageMs,
+    crosshair_placement_deg: crosshairDeg,
+    counter_strafe_pct: counterStrafePct,
+    counter_strafe_shots: intOrNull(rawAm.counter_strafe_shots),
+    counter_strafe_good_shots: intOrNull(rawAm.counter_strafe_good_shots),
+    spotted_accuracy_pct: spottedAccPct,
+    spotted_shots: intOrNull(rawAm.spotted_shots),
+    spotted_hits: intOrNull(rawAm.spotted_hits),
+    first_shot_accuracy_pct: firstShotAccPct,
+    first_shot_attempts: intOrNull(rawAm.first_shot_attempts),
+    first_shot_hits: intOrNull(rawAm.first_shot_hits),
+    spray_control_score: sprayControlScore,
+    spray_bursts: intOrNull(rawAm.spray_bursts),
+    sample_duels: intOrNull(rawAm.sample_duels),
+    sample_ttd_duels: intOrNull(rawAm.sample_ttd_duels),
+    hitgroup_breakdown: hitgroup,
+    limitation: rawAm.limitation || null,
+  };
+}
+
+export function aggregateHitgroupBreakdownV4(entries = []) {
+  const list = (Array.isArray(entries) ? entries : [])
+    .map((e) => normalizeHitgroupBreakdownV4(e))
+    .filter((e) => e && e.status !== 'unavailable' && e.total_hits != null && e.total_hits > 0 && (e.counts || e.pct_by_hitgroup));
+  if (!list.length) return null;
+
+  const summedCounts = { head: 0, chest: 0, stomach: 0, arms: 0, legs: 0, other: 0 };
+  const summedDamage = { head: 0, chest: 0, stomach: 0, arms: 0, legs: 0, other: 0 };
+  let totalHits = 0;
+  let demosWithCounts = 0;
+  let demosWithDamage = 0;
+
+  for (const item of list) {
+    if (item.counts && HITGROUP_KEYS_V4.some((k) => item.counts[k] != null)) {
+      demosWithCounts += 1;
+      const itemTotal = item.total_hits > 0
+        ? item.total_hits
+        : HITGROUP_KEYS_V4.reduce((acc, k) => acc + (item.counts[k] || 0), 0);
+      totalHits += itemTotal;
+      HITGROUP_KEYS_V4.forEach((k) => { summedCounts[k] += item.counts[k] || 0; });
+    }
+    if (item.damage_by_hitgroup && HITGROUP_KEYS_V4.some((k) => item.damage_by_hitgroup[k] != null)) {
+      demosWithDamage += 1;
+      HITGROUP_KEYS_V4.forEach((k) => { summedDamage[k] += item.damage_by_hitgroup[k] || 0; });
+    }
+  }
+
+  let pctByHitgroup = null;
+  if (demosWithCounts > 0 && totalHits > 0) {
+    pctByHitgroup = {};
+    HITGROUP_KEYS_V4.forEach((k) => {
+      pctByHitgroup[k] = Math.round((summedCounts[k] / totalHits) * 1000) / 10;
+    });
+  } else {
+    // Fallback if only percentages existed without counts
+    const pctWeighted = { head: 0, chest: 0, stomach: 0, arms: 0, legs: 0, other: 0 };
+    let weightSum = 0;
+    for (const item of list) {
+      if (!item.pct_by_hitgroup) continue;
+      const w = item.total_hits > 0 ? item.total_hits : 1;
+      weightSum += w;
+      HITGROUP_KEYS_V4.forEach((k) => { pctWeighted[k] += (item.pct_by_hitgroup[k] || 0) * w; });
+    }
+    if (weightSum > 0) {
+      totalHits = list.reduce((acc, it) => acc + (it.total_hits || 0), 0);
+      pctByHitgroup = {};
+      HITGROUP_KEYS_V4.forEach((k) => {
+        pctByHitgroup[k] = Math.round((pctWeighted[k] / weightSum) * 10) / 10;
+      });
+    }
+  }
+
+  if (!pctByHitgroup && totalHits <= 0) return null;
+
+  let damageOut = null;
+  if (demosWithDamage > 0) {
+    damageOut = {};
+    HITGROUP_KEYS_V4.forEach((k) => { damageOut[k] = Math.round(summedDamage[k] * 10) / 10; });
+  }
+
+  return {
+    status: 'available',
+    demos_count: list.length,
+    total_hits: totalHits,
+    counts: demosWithCounts > 0 ? summedCounts : null,
+    damage_by_hitgroup: damageOut,
+    pct_by_hitgroup: pctByHitgroup,
+    limitation: null,
+  };
+}
+
+export function aggregateAimMechanicsMultiMatch(entries = []) {
+  const normalizedList = (Array.isArray(entries) ? entries : [])
+    .map((e) => normalizeAimMechanicsV4(e))
+    .filter(Boolean);
+  if (!normalizedList.length) return null;
+
+  const roundDec = (v, d = 1) => {
+    const f = Math.pow(10, d);
+    const out = Math.round(v * f) / f;
+    return Object.is(out, -0) ? 0 : out;
+  };
+
+  // Weighted average over non-null items only (strict null-skipping: legacy/partial nulls never dilute)
+  const weightedAvg = (items, valueSelector, weightSelector, decimals = 1) => {
+    let sum = 0;
+    let wSum = 0;
+    let count = 0;
+    for (const item of items) {
+      const val = valueSelector(item);
+      if (val == null || !Number.isFinite(val)) continue;
+      const rawW = weightSelector ? weightSelector(item) : 1;
+      const w = rawW != null && Number.isFinite(rawW) && rawW > 0 ? rawW : 1;
+      sum += val * w;
+      wSum += w;
+      count += 1;
+    }
+    return count > 0 && wSum > 0 ? { value: roundDec(sum / wSum, decimals), count, weight: Math.round(wSum) } : { value: null, count: 0, weight: 0 };
+  };
+
+  // Pooled exact numerator/denominator ratio when counts exist, else weighted pct average
+  const pooledPct = (items, pctKey, hitsKey, shotsKey) => {
+    let numSum = 0;
+    let denSum = 0;
+    let fallbackSum = 0;
+    let fallbackWeight = 0;
+    let count = 0;
+    for (const item of items) {
+      const pct = item[pctKey];
+      if (pct == null || !Number.isFinite(pct)) continue;
+      count += 1;
+      const den = item[shotsKey];
+      const numer = item[hitsKey];
+      if (den != null && den > 0) {
+        denSum += den;
+        numSum += numer != null ? numer : (pct / 100) * den;
+      } else {
+        fallbackSum += pct;
+        fallbackWeight += 1;
+      }
+    }
+    if (count === 0) return { value: null, shots: 0, hits: 0, count: 0 };
+    if (denSum > 0 && fallbackWeight === 0) {
+      return {
+        value: roundDec(Math.min(100, Math.max(0, (numSum / denSum) * 100)), 1),
+        shots: Math.round(denSum),
+        hits: Math.round(numSum),
+        count,
+      };
+    }
+    // Mixed counts + count-less entries: fall back cleanly preserving available shots sum
+    const totalW = (denSum > 0 ? denSum : 0) + fallbackWeight;
+    const avg = weightedAvg(items, (it) => it[pctKey], (it) => (it[shotsKey] > 0 ? it[shotsKey] : 1), 1);
+    return {
+      value: avg.value,
+      shots: denSum > 0 ? Math.round(denSum) : 0,
+      hits: numSum > 0 ? Math.round(numSum) : 0,
+      count: totalW > 0 ? count : 0,
+    };
+  };
+
+  const validMetricEntries = normalizedList.filter((e) => (
+    e.aim_rating != null
+    || e.time_to_damage_ms != null
+    || e.crosshair_placement_deg != null
+    || e.counter_strafe_pct != null
+    || e.spotted_accuracy_pct != null
+    || e.first_shot_accuracy_pct != null
+    || e.spray_control_score != null
+  ));
+
+  const hitgroupOut = aggregateHitgroupBreakdownV4(normalizedList.map((e) => e.hitgroup_breakdown).filter(Boolean));
+  if (!validMetricEntries.length && !hitgroupOut) return null;
+
+  const ratingRes = weightedAvg(validMetricEntries, (e) => e.aim_rating, (e) => (e.sample_duels > 0 ? e.sample_duels : 1), 1);
+  const ttdRes = weightedAvg(validMetricEntries, (e) => e.time_to_damage_ms, (e) => (e.sample_ttd_duels > 0 ? e.sample_ttd_duels : (e.sample_duels > 0 ? e.sample_duels : 1)), 0);
+  const chRes = weightedAvg(validMetricEntries, (e) => e.crosshair_placement_deg, (e) => (e.sample_duels > 0 ? e.sample_duels : 1), 1);
+  const csRes = pooledPct(validMetricEntries, 'counter_strafe_pct', 'counter_strafe_good_shots', 'counter_strafe_shots');
+  const spotRes = pooledPct(validMetricEntries, 'spotted_accuracy_pct', 'spotted_hits', 'spotted_shots');
+  const fsRes = pooledPct(validMetricEntries, 'first_shot_accuracy_pct', 'first_shot_hits', 'first_shot_attempts');
+  const sprayRes = weightedAvg(validMetricEntries, (e) => e.spray_control_score, (e) => (e.spray_bursts > 0 ? e.spray_bursts : 1), 1);
+
+  const sumIntField = (key) => {
+    let total = 0;
+    let seen = false;
+    for (const item of validMetricEntries) {
+      if (item[key] != null && Number.isFinite(item[key])) {
+        total += Math.round(item[key]);
+        seen = true;
+      }
+    }
+    return seen ? total : null;
+  };
+
+  let status = 'unavailable';
+  if (ratingRes.value != null && csRes.value != null && chRes.value != null && ttdRes.value != null) {
+    status = 'available';
+  } else if (validMetricEntries.length > 0) {
+    status = 'limited';
+  }
+
+  return {
+    status,
+    demos_with_aim_count: validMetricEntries.length,
+    demos_with_rating_count: ratingRes.count,
+    aim_rating: ratingRes.value,
+    time_to_damage_ms: ttdRes.value,
+    crosshair_placement_deg: chRes.value,
+    counter_strafe_pct: csRes.value,
+    counter_strafe_shots: csRes.shots > 0 ? csRes.shots : sumIntField('counter_strafe_shots'),
+    counter_strafe_good_shots: csRes.hits > 0 ? csRes.hits : sumIntField('counter_strafe_good_shots'),
+    spotted_accuracy_pct: spotRes.value,
+    spotted_shots: spotRes.shots > 0 ? spotRes.shots : sumIntField('spotted_shots'),
+    spotted_hits: spotRes.hits > 0 ? spotRes.hits : sumIntField('spotted_hits'),
+    first_shot_accuracy_pct: fsRes.value,
+    first_shot_attempts: fsRes.shots > 0 ? fsRes.shots : sumIntField('first_shot_attempts'),
+    first_shot_hits: fsRes.hits > 0 ? fsRes.hits : sumIntField('first_shot_hits'),
+    spray_control_score: sprayRes.value,
+    spray_bursts: sumIntField('spray_bursts'),
+    sample_duels: sumIntField('sample_duels'),
+    sample_ttd_duels: sumIntField('sample_ttd_duels'),
+    hitgroup_breakdown: hitgroupOut,
+    limitation: null,
+  };
+}
+

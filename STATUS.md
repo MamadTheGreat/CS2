@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۲ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** ساختار ماژولار `v3.0` (`۳۴ / ۳۴ ✅`) + بهبودهای پس از آن (`To-Do List` با Undo ۱۵ثانیه‌ای، تاریخچهٔ اهداف رسیده، تفکیک ساید تیمی `CT/T`، تطبیق سلاح‌های صداخفه‌کن و خرید Eco، بردارهای خوشه‌ای رادار ۲بعدی، تفکیک ۳ حالت مربی هوشمند و رفع خطای پاپ‌آپ خودکار Google Drive)  
-> **فاز فعلی پروژه:** 🟡 **در انتظار شروع — فاز ۰ (گام ۰.۱، خط مبنای `v4.0`)** · پیشرفت کل: **`۰ / ۵۶`** اقدام عملی  
-> **اقدام عملی بعدی:** **`اقدام ۰.۱.۱ — ثبت خط مبنای فنی `v4.0` و بررسی اسکیمای فعلی استخراجگر و محدودیت‌های Firestore/Drive`**  
+> **فاز فعلی پروژه:** 🟡 **در حال اجرا — فاز ۲ (اولویت ۲: یابندهٔ اشتباهات، جزئیات فلش و نمودار روند · گام ۲.۳)** · پیشرفت کل: **`۱۸ / ۵۶`** اقدام عملی  
+> **اقدام عملی بعدی:** **`اقدام ۲.۳.۱ — ساخت کامپوننت سبک نمودار خطی SVG تعاملی در /public/js/components/trend-chart.js با پشتیبانی دوزبانه (RTL/LTR)، تولتیپ هر بازی، خطوط روند و سوئیچ بین ۵ / ۱۰ / ۲۰ بازی اخیر`**  
 > **مستندات فنی مکمل:** [`/docs/V4_ANALYTICS_AND_REPLAY_SPEC.md`](./docs/V4_ANALYTICS_AND_REPLAY_SPEC.md) · [`/docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md`](./docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`/docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -106,15 +106,15 @@
 
 | فاز اصلی | محور و اولویت | وضعیت | گام‌های اصلی | اقدامات عملی (انجام‌شده / کل) | خلاصهٔ هدف فاز |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **فاز ۰** | خط مبنا، اسکیماها و ابزار راستی‌آزمایی `v4.0` | ⏳ **در انتظار شروع** | ۱ گام | ۰ / ۳ | ثبت خط مبنای فنی، همگام‌سازی اختیاری اسکیماهای JSON و آماده‌سازی فیکسچر تست |
-| **فاز ۱** | **اولویت ۱:** متریک‌های مکانیکی ایم/حرکت، Hitbox و Aim Rating | ⏳ **در انتظار** | ۳ گام | ۰ / ۹ | استخراج دقیق `Counter-Strafe`، `TTD`، `Crosshair Placement`، `Spray`، SVG بدن و تزریق به بنچمارک و مربی |
-| **فاز ۲** | **اولویت ۲:** یابندهٔ اشتباهات، جزئیات فلش و نمودار روند تاریخی | ⏳ **در انتظار** | ۳ گام | ۰ / ۹ | استخراج مدت فلش (ثانیه)، تشخیص ۸ دسته اشتباه راندی، اتصال به To-Do و نمودار روند ۵–۲۰ بازی |
+| **فاز ۰** | خط مبنا، اسکیماها و ابزار راستی‌آزمایی `v4.0` | ✅ **تکمیل شده** | ۱ گام ✅ | ۳ / ۳ ✅ | ثبت خط مبنای فنی، همگام‌سازی اختیاری اسکیماهای JSON و آماده‌سازی فیکسچر تست |
+| **فاز ۱** | **اولویت ۱:** متریک‌های مکانیکی ایم/حرکت، Hitbox و Aim Rating | ✅ **تکمیل شده** | ۳ گام ✅ | ۹ / ۹ ✅ | استخراج دقیق `Counter-Strafe`، `TTD`، `Crosshair Placement`، `Spray`، SVG بدن و تزریق به بنچمارک و مربی |
+| **فاز ۲** | **اولویت ۲:** یابندهٔ اشتباهات، جزئیات فلش و نمودار روند تاریخی | 🟡 **در حال اجرا** | ۳ گام | ۶ / ۹ | استخراج مدت فلش (ثانیه)، تشخیص ۸ دسته اشتباه راندی، اتصال به To-Do و نمودار روند ۵–۲۰ بازی |
 | **فاز ۳** | **اولویت ۳:** پخش زنده و متحرک راند روی رادار ۲بعدی (`2D Replay`) | ⏳ **در انتظار** | ۳ گام | ۰ / ۹ | تکمیل `snapshots_by_player` با بودجهٔ Drive + موتور انیمیشن ۶۰fps تایم‌لاین و کنترلر `0.5x..4x` روی رادار |
 | **فاز ۴** | **اولویت ۴:** بانک لاین‌آپ نارنجک و تختهٔ تاکتیک تیمی (`Strat Board`) | ⏳ **در انتظار** | ۳ گام | ۰ / ۸ | کتابخانهٔ لاین‌آپ مپ‌ها + ذخیره از دمو در `CS2 Data` + تختهٔ تاکتیک دوحالته (شخصی vs کلاب ۵v۵ ایزوله) |
 | **فاز ۵** | **اولویت ۵:** همگام‌سازی خودکار مسابقات (`Steam Share Code & FACEIT`) | ⏳ **در انتظار** | ۳ گام | ۰ / ۸ | اتصال بدون پسورد به Steam Match Share Code و FACEIT API، صف پس‌زمینه با ضدتکرار و ضد-SSRF |
 | **فاز ۶** | **اولویت ۶:** ردیاب بن/چیت (`VAC/Game Ban`) و ماتریس هم‌تیمی‌ها | ⏳ **در انتظار** | ۲ گام | ۰ / ۶ | کش دسته‌ای بن‌های استیم در اسکوربورد و داشبورد + ماتریس برد/ترید/فلش با هم‌تیمی‌های مکرر |
 | **فاز ۷** | ممیزی پایانی، بهینه‌سازی سئو/مستندات و بستن `v4.0` | ⏳ **در انتظار** | ۲ گام | ۰ / ۴ | همگام‌سازی مستندات `PROJECT_MAP`/`FEATURE`، بررسی چرخه/سرویس‌ورکر و تأیید کامل کل گیت |
-| **مجموع** | **نقشهٔ راه جامع `MatchMind CS2 v4.0`** | ⏳ **در انتظار** | **۲۰ گام** | **۰ / ۵۶** | تبدیل برنامه به پیشرفته‌ترین پلتفرم دوزبانهٔ تحلیل دمو و مربی‌گری هوشمند CS2 |
+| **مجموع** | **نقشهٔ راه جامع `MatchMind CS2 v4.0`** | 🟡 **در حال اجرا** | **۲۰ گام** | **۱۸ / ۵۶** | تبدیل برنامه به پیشرفته‌ترین پلتفرم دوزبانهٔ تحلیل دمو و مربی‌گری هوشمند CS2 |
 
 ---
 
@@ -124,51 +124,51 @@
 
 ---
 
-#### فاز اصلی ۰: خط مبنا، آماده‌سازی اسکیما و محیط تست `v4.0` (`⏳ در انتظار شروع`)
+#### فاز اصلی ۰: خط مبنا، آماده‌سازی اسکیما و محیط تست `v4.0` (`✅ تکمیل شده`)
 
-##### گام ۰.۱ — ثبت خط مبنا و باز کردن ایمن اسکیماهای JSON برای توسعهٔ `v4.0` (`⏳ در انتظار شروع`)
+##### گام ۰.۱ — ثبت خط مبنا و باز کردن ایمن اسکیماهای JSON برای توسعهٔ `v4.0` (`✅ تکمیل شده`)
 *وابستگی: ندارد. مرجع فنی: بخش‌های ۱ و ۳ از `V4_ANALYTICS_AND_REPLAY_SPEC.md`.*
-- [ ] **اقدام ۰.۱.۱:** اجرای بررسی‌های مبنا روی وضعیت فعلی مخزن (`npm run i18n:check`، `npm run build`، `npm run lint`، `node demo-extractor/tests/smoke_contract_test.mjs --strict`، `bun test firestore.rules.test.ts`) و ثبت دقیق آمار نسخهٔ پایه در بخش ۶ همین فایل. *تأیید: سبز بودن ۱۰۰٪ همهٔ ۵ گیت مبنا بدون خطا.*
-- [ ] **اقدام ۰.۱.۲:** افزودن تعریف‌های اختیاری سازگار با گذشته (`backward-compatible`) برای `aim_mechanics`، `flash_metrics` و `mistakes` در `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json` (و در صورت نیاز `cs2-ai-deep.schema.json`) با حفظ کامل `null`-safety برای فایل‌های قبلی. *تأیید: اعتبارسنجی JSON Schema روی فیکسچرهای `inferno` و `mirage` بدون شکست.*
-- [ ] **اقدام ۰.۱.۳:** ساخت بخش/فیلدهای نمونهٔ تست در `/demo-extractor/tests/` (روی دموهای خام `raw/` در صورت موجود بودن یا فیکسچر سبک) جهت تست خودکار متریک‌های فاز ۱ تا ۳ پیش از کدنویسی UI. *تأیید: اجرای موفق اسکریپت تست اولیه.*
+- [x] **اقدام ۰.۱.۱:** اجرای بررسی‌های مبنا روی وضعیت فعلی مخزن (`npm run i18n:check`، `npm run build`، `npm run lint`، `node demo-extractor/tests/smoke_contract_test.mjs --strict`، `bun test firestore.rules.test.ts`) و ثبت دقیق آمار نسخهٔ پایه در بخش ۶ همین فایل. *تأیید: سبز بودن ۱۰۰٪ همهٔ ۵ گیت مبنا بدون خطا.*
+- [x] **اقدام ۰.۱.۲:** افزودن تعریف‌های اختیاری سازگار با گذشته (`backward-compatible`) برای `aim_mechanics`، `flash_metrics` و `mistakes` در `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json` (و در صورت نیاز `cs2-ai-deep.schema.json`) با حفظ کامل `null`-safety برای فایل‌های قبلی. *تأیید: اعتبارسنجی JSON Schema روی فیکسچرهای `inferno` و `mirage` بدون شکست.*
+- [x] **اقدام ۰.۱.۳:** ساخت بخش/فیلدهای نمونهٔ تست در `/demo-extractor/tests/` (روی دموهای خام `raw/` در صورت موجود بودن یا فیکسچر سبک) جهت تست خودکار متریک‌های فاز ۱ تا ۳ پیش از کدنویسی UI. *تأیید: اجرای موفق اسکریپت تست اولیه.*
 
 ---
 
-#### فاز اصلی ۱ (اولویت ۱): متریک‌های مکانیکی تیراندازی و حرکت، Hitbox و Aim Rating (`⏳ در انتظار`)
+#### فاز اصلی ۱ (اولویت ۱): متریک‌های مکانیکی تیراندازی و حرکت، Hitbox و Aim Rating (`✅ تکمیل شده`)
 
-##### گام ۱.۱ — استخراج دقیق مکانیک ایم، حرکت و Hitbox در پایپ‌لاین دمو (`⏳ در انتظار`)
+##### گام ۱.۱ — استخراج دقیق مکانیک ایم، حرکت و Hitbox در پایپ‌لاین دمو (`✅ تکمیل شده`)
 *وابستگی: فاز ۰. مرجع فنی: بخش ۱ از [`V4_ANALYTICS_AND_REPLAY_SPEC.md`](./docs/V4_ANALYTICS_AND_REPLAY_SPEC.md).*
-- [ ] **اقدام ۱.۱.۱:** توسعهٔ خواندن ستون‌های تیک در `/demo-extractor/node_pipeline.mjs` (`velocity_x/y/z`، `pitch`، `yaw`، `eye_position` و وضعیت اسکوپ/نشستن) در تیک‌های راندهای زنده (`isLiveTick`) با بهینه‌سازی حافظه و حذف کامل سلاح‌های غیربالستیک و Warmup. *تأیید: عدم افت چشمگیر سرعت استخراج و صفر کرش روی فیکسچرهای موجود.*
-- [ ] **اقدام ۱.۱.۲:** پیاده‌سازی محاسبه‌گر `counter_strafe_pct` (مقایسهٔ سرعت افقی لحظهٔ `weapon_fire` با آستانهٔ سلاح) و `hitgroup_breakdown` (`Head/Chest/Stomach/Arms/Legs` بر اساس `player_hurt`) در `node_pipeline.mjs`. *تأیید: تست واحد روی مقادیر محاسبه‌شده و بازگشت `null` در صورت نبود نمونهٔ کافی (`< 15` شلیک).*
-- [ ] **اقدام ۱.۱.۳:** پیاده‌سازی محاسبه‌گر `crosshair_placement_deg` (انحراف زاویه پیش از درگیری)، `time_to_damage_ms` (میانهٔ واکنش از ورود به دید تا اولین آسیب با فیلتر پرت‌های `<80ms` و `>1800ms`)، `spotted_accuracy_pct`، `first_shot_accuracy_pct`، `spray_control_score` و **`aim_rating` (۰–۱۰۰)**. *تأیید: ثبت مقادیر واقعی روی فیکسچرهای واقعی دمو و رعایت `null`-safety.*
-- [ ] **اقدام ۱.۱.۴:** جمع‌آوری `aim_mechanics` و `hitgroup_breakdown` در خروجی بازیکنِ `overview.json` + تجمیع ایمن میانگین چندمسابقه‌ای در `/server/services/demo-insights/recaps.js` و `/server/services/demo-insights/coaching.js`. *تأیید: عبور ۹۸/۹۸ + تست‌های جدید `smoke_contract_test.mjs`.*
+- [x] **اقدام ۱.۱.۱:** توسعهٔ خواندن ستون‌های تیک در `/demo-extractor/node_pipeline.mjs` (`velocity_x/y/z`، `pitch`، `yaw`، `eye_position` و وضعیت اسکوپ/نشستن) در تیک‌های راندهای زنده (`isLiveTick`) با بهینه‌سازی حافظه و حذف کامل سلاح‌های غیربالستیک و Warmup. *تأیید: عدم افت چشمگیر سرعت استخراج و صفر کرش روی فیکسچرهای موجود.*
+- [x] **اقدام ۱.۱.۲:** پیاده‌سازی محاسبه‌گر `counter_strafe_pct` (مقایسهٔ سرعت افقی لحظهٔ `weapon_fire` با آستانهٔ سلاح) و `hitgroup_breakdown` (`Head/Chest/Stomach/Arms/Legs` بر اساس `player_hurt`) در `node_pipeline.mjs`. *تأیید: تست واحد روی مقادیر محاسبه‌شده و بازگشت `null` در صورت نبود نمونهٔ کافی (`< 15` شلیک).*
+- [x] **اقدام ۱.۱.۳:** پیاده‌سازی محاسبه‌گر `crosshair_placement_deg` (انحراف زاویه پیش از درگیری)، `time_to_damage_ms` (میانهٔ واکنش از ورود به دید تا اولین آسیب با فیلتر پرت‌های `<80ms` و `>1800ms`)، `spotted_accuracy_pct`، `first_shot_accuracy_pct`، `spray_control_score` و **`aim_rating` (۰–۱۰۰)**. *تأیید: ثبت مقادیر واقعی روی فیکسچرهای واقعی دمو و رعایت `null`-safety.*
+- [x] **اقدام ۱.۱.۴:** جمع‌آوری `aim_mechanics` و `hitgroup_breakdown` در خروجی بازیکنِ `overview.json` + تجمیع ایمن میانگین چندمسابقه‌ای در `/server/services/demo-insights/recaps.js` و `/server/services/demo-insights/coaching.js`. *تأیید: عبور ۹۸/۹۸ + تست‌های جدید `smoke_contract_test.mjs`.*
 
-##### گام ۱.۲ — نمایش گرافیکی Hitbox، مکانیک ایم در جزئیات بازی، بنچمارک رنک و مربی AI (`⏳ در انتظار`)
+##### گام ۱.۲ — نمایش گرافیکی Hitbox، مکانیک ایم در جزئیات بازی، بنچمارک رنک و مربی AI (`✅ تکمیل شده`)
 *وابستگی: گام ۱.۱.*
-- [ ] **اقدام ۱.۲.۱:** ساخت کامپوننت گرافیکی دوزبانه `/public/js/components/hitbox-svg.js` (نمای تعاملی بدن انسان با تفکیک رنگی درصد اصابت سر، سینه، شکم، دست‌ها و پاها همراه تولتیپ تعداد ضربه و دمیج). *تأیید: رندر تمیز در دو حالت RTL/LTR و واکنش‌پذیری موبایل.*
-- [ ] **اقدام ۱.۲.۲:** افزودن بخش «مکانیک تیراندازی و Hitbox» به `/public/js/pages/matches/matches-views.js` و `/public/css/pages/matches.css` (نمایش `Aim Rating`، `TTD`، `Counter-Strafe%`، `Crosshair Placement`، `Spray`، `First-Shot Acc` و Hitbox SVG همراه حالت صادقانه برای دموهای قدیمی فاقد این فیلدها). *تأیید: نمایش صحیح هم برای دموهای جدید و هم بازی‌های قدیمی.*
-- [ ] **اقدام ۱.۲.۳:** اتصال متریک‌های کلیدی ایم (`Aim Rating` / `Time to Damage` / `Counter-Strafe%` / `Crosshair Placement`) به `/server/services/rank-engine.js` و کانتکست مربی هوشمند (`/server/services/ai-context/chat-context.js` و صفحهٔ `/coach`) با حفظ کامل قانون Zero-Hallucination و ایزوله‌سازی `solo_pro`. *تأیید: تحلیل AI Coach به متریک‌های مکانیکی واقعی کاربر اشاره کند (و هرگز در `0` نمونه حدس نزند).*
+- [x] **اقدام ۱.۲.۱:** ساخت کامپوننت گرافیکی دوزبانه `/public/js/components/hitbox-svg.js` (نمای تعاملی بدن انسان با تفکیک رنگی درصد اصابت سر، سینه، شکم، دست‌ها و پاها همراه تولتیپ تعداد ضربه و دمیج). *تأیید: رندر تمیز در دو حالت RTL/LTR و واکنش‌پذیری موبایل.*
+- [x] **اقدام ۱.۲.۲:** افزودن بخش «مکانیک تیراندازی و Hitbox» به `/public/js/pages/matches/matches-views.js` و `/public/css/pages/matches.css` (نمایش `Aim Rating`، `TTD`، `Counter-Strafe%`، `Crosshair Placement`، `Spray`، `First-Shot Acc` و Hitbox SVG همراه حالت صادقانه برای دموهای قدیمی فاقد این فیلدها). *تأیید: نمایش صحیح هم برای دموهای جدید و هم بازی‌های قدیمی.*
+- [x] **اقدام ۱.۲.۳:** اتصال متریک‌های کلیدی ایم (`Aim Rating` / `Time to Damage` / `Counter-Strafe%` / `Crosshair Placement`) به `/server/services/rank-engine.js` و کانتکست مربی هوشمند (`/server/services/ai-context/chat-context.js` و صفحهٔ `/coach`) با حفظ کامل قانون Zero-Hallucination و ایزوله‌سازی `solo_pro`. *تأیید: تحلیل AI Coach به متریک‌های مکانیکی واقعی کاربر اشاره کند (و هرگز در `0` نمونه حدس نزند).*
 
-##### گام ۱.۳ — دوزبانه‌سازی، کش آفلاین PWA و گیت تأیید فاز ۱ (`⏳ در انتظار`)
+##### گام ۱.۳ — دوزبانه‌سازی، کش آفلاین PWA و گیت تأیید فاز ۱ (`✅ تکمیل شده`)
 *وابستگی: گام ۱.۲.*
-- [ ] **اقدام ۱.۳.۱:** افزودن تمام کلیدهای متنی مکانیک و Hitbox در `fa` و `en` داخل `/public/i18n/i18n.js` و `/server/locales/registry.js` + ثبت `/js/components/hitbox-svg.js` در `CORE_ASSETS` فایل `/public/sw.js` و ارتقای `CACHE_NAME`. *تأیید: `npm run i18n:check` PASSED.*
-- [ ] **اقدام ۱.۳.۲:** افزودن تست قراردادی برای `aim_mechanics` و `Hitbox` به `/demo-extractor/tests/smoke_contract_test.mjs` و اجرای کامل گیت تأیید (`i18n:check` + `build` + `lint` + `smoke_contract_test.mjs --strict`). *تأیید: تکمیل کامل فاز ۱ بدون رگرسیون.*
+- [x] **اقدام ۱.۳.۱:** افزودن تمام کلیدهای متنی مکانیک و Hitbox در `fa` و `en` داخل `/public/i18n/i18n.js` و `/server/locales/registry.js` + ثبت `/js/components/hitbox-svg.js` در `CORE_ASSETS` فایل `/public/sw.js` و ارتقای `CACHE_NAME`. *تأیید: `npm run i18n:check` PASSED.*
+- [x] **اقدام ۱.۳.۲:** افزودن تست قراردادی برای `aim_mechanics` و `Hitbox` به `/demo-extractor/tests/smoke_contract_test.mjs` و اجرای کامل گیت تأیید (`i18n:check` + `build` + `lint` + `smoke_contract_test.mjs --strict`). *تأیید: تکمیل کامل فاز ۱ بدون رگرسیون.*
 
 ---
 
-#### فاز اصلی ۲ (اولویت ۲): یابندهٔ اشتباهات خودکار، جزئیات فلش/تایمر و نمودار روند تاریخی (`⏳ در انتظار`)
+#### فاز اصلی ۲ (اولویت ۲): یابندهٔ اشتباهات خودکار، جزئیات فلش/تایمر و نمودار روند تاریخی (`🟡 در حال اجرا`)
 
-##### گام ۲.۱ — استخراج مدت زمان دقیق فلش (ثانیه) و موتور قوانین یابندهٔ اشتباهات (`⏳ در انتظار`)
+##### گام ۲.۱ — استخراج مدت زمان دقیق فلش (ثانیه) و موتور قوانین یابندهٔ اشتباهات (`✅ تکمیل شده`)
 *وابستگی: فاز ۱. مرجع فنی: بخش ۲ از [`V4_ANALYTICS_AND_REPLAY_SPEC.md`](./docs/V4_ANALYTICS_AND_REPLAY_SPEC.md).*
-- [ ] **اقدام ۲.۱.۱:** محاسبهٔ `enemy_blind_duration_total_sec`، `enemy_blind_avg_sec_per_flash`، `team_blind_duration_total_sec`، `self_blind_duration_total_sec` و ثبت `best_flash_throw` در `/demo-extractor/node_pipeline.mjs` (تطبیق با فیلد `blind_duration` موجود). *تأیید: تطابق اعداد تجمیعی با رویدادهای `blind` در `deep.json`.*
-- [ ] **اقدام ۲.۱.۲:** پیاده‌سازی موتور قطعی تشخیص اشتباهات راندی (`Mistake Finder`) در پایپ‌لاین/سرویس `/server/services/demo-insights/mistakes.js` (و re-export از `demo-insights.js`) برای ۸ دستهٔ استاندارد (`CAUGHT_WITH_UTILITY`, `FATAL_TEAM_FLASH`, `UNTRADED_EARLY_DEATH`, `WASTED_UTILITY_CLUSTER`, `TEAM_DAMAGE_EXCESS`, `EXPOSED_BOMB_PLANT`, `LATE_RETAKE_NO_TIME`, `REPEATED_ZONE_DEATH`). *تأیید: هر اشتباه خروجی شامل `round_number`, `code`, `severity`, `area_callout` و `event_ids` معتبر باشد.*
-- [ ] **اقدام ۲.۱.۳:** نگارش تست‌های واحد ضدتوهم برای هر ۸ قانون اشتباه (اطمینان از نبود مثبت کاذب در راندهای اکوی پایان راند یا زمانی که دادهٔ اسلحه/بمب موجود نیست). *تأیید: عبور ۱۰۰٪ تست‌های واحد.*
+- [x] **اقدام ۲.۱.۱:** محاسبهٔ `enemy_blind_duration_total_sec`، `enemy_blind_avg_sec_per_flash`، `team_blind_duration_total_sec`، `self_blind_duration_total_sec` و ثبت `best_flash_throw` در `/demo-extractor/node_pipeline.mjs` (تطبیق با فیلد `blind_duration` موجود). *تأیید: تطابق اعداد تجمیعی با رویدادهای `blind` در `deep.json`.*
+- [x] **اقدام ۲.۱.۲:** پیاده‌سازی موتور قطعی تشخیص اشتباهات راندی (`Mistake Finder`) در پایپ‌لاین/سرویس `/server/services/demo-insights/mistakes.js` (و re-export از `demo-insights.js`) برای ۸ دستهٔ استاندارد (`CAUGHT_WITH_UTILITY`, `FATAL_TEAM_FLASH`, `UNTRADED_EARLY_DEATH`, `WASTED_UTILITY_CLUSTER`, `TEAM_DAMAGE_EXCESS`, `EXPOSED_BOMB_PLANT`, `LATE_RETAKE_NO_TIME`, `REPEATED_ZONE_DEATH`). *تأیید: هر اشتباه خروجی شامل `round_number`, `code`, `severity`, `area_callout` و `event_ids` معتبر باشد.*
+- [x] **اقدام ۲.۱.۳:** نگارش تست‌های واحد ضدتوهم برای هر ۸ قانون اشتباه (اطمینان از نبود مثبت کاذب در راندهای اکوی پایان راند یا زمانی که دادهٔ اسلحه/بمب موجود نیست). *تأیید: عبور ۱۰۰٪ تست‌های واحد.*
 
-##### گام ۲.۲ — رابط کاربری یابندهٔ اشتباهات و اتصال مستقیم به To-Do List و مربی AI (`⏳ در انتظار`)
+##### گام ۲.۲ — رابط کاربری یابندهٔ اشتباهات و اتصال مستقیم به To-Do List و مربی AI (`✅ تکمیل شده`)
 *وابستگی: گام ۲.۱.*
-- [ ] **اقدام ۲.۲.۱:** ارتقای کارت‌های یوتیلیتی/فلش در `/public/js/pages/matches/matches-views.js` برای نمایش **ثانیهٔ کورشدن دشمن**، میانگین کورشدن هر فلش و ثانیهٔ کورشدن هم‌تیمی/خودی. *تأیید: نمایش خوانا و دوزبانه در تب یوتیلیتی.*
-- [ ] **اقدام ۲.۲.۲:** افزودن زیرتب/بخش **«اشتباهات راندی (Mistake Finder)»** به جزئیات بازی (`/public/js/pages/matches/matches-views.js` + `matches.js`) با فیلتر شدت (`زیاد / متوسط / کم`) و ۲ دکمهٔ عملی روی هر اشتباه: **«افزودن به To-Do تمرین»** (`addPracticeTodos`) و **«پرسش از مربی دربارهٔ این اشتباه»** (`openChatWithPrompt`). *تأیید: افزوده شدن واقعی تمرین به داشبورد/Drive و باز شدن چت با کانتکست همان اشتباه.*
-- [ ] **اقدام ۲.۲.۳:** تزریق خلاصهٔ پرتکرارترین اشتباهات شخصی به کانتکست `solo_pro` در `/server/services/ai-context/chat-context.js` (و ایزوله نگه داشتن کلاب ۵v۵). *تأیید: پاسخ‌های مربی به الگوهای اشتباه واقعی کاربر اشاره کنند.*
+- [x] **اقدام ۲.۲.۱:** ارتقای کارت‌های یوتیلیتی/فلش در `/public/js/pages/matches/matches-views.js` برای نمایش **ثانیهٔ کورشدن دشمن**، میانگین کورشدن هر فلش و ثانیهٔ کورشدن هم‌تیمی/خودی. *تأیید: نمایش خوانا و دوزبانه در تب یوتیلیتی.*
+- [x] **اقدام ۲.۲.۲:** افزودن زیرتب/بخش **«اشتباهات راندی (Mistake Finder)»** به جزئیات بازی (`/public/js/pages/matches/matches-views.js` + `matches.js`) با فیلتر شدت (`زیاد / متوسط / کم`) و ۲ دکمهٔ عملی روی هر اشتباه: **«افزودن به To-Do تمرین»** (`addPracticeTodos`) و **«پرسش از مربی دربارهٔ این اشتباه»** (`openChatWithPrompt`). *تأیید: افزوده شدن واقعی تمرین به داشبورد/Drive و باز شدن چت با کانتکست همان اشتباه.*
+- [x] **اقدام ۲.۲.۳:** تزریق خلاصهٔ پرتکرارترین اشتباهات شخصی به کانتکست `solo_pro` در `/server/services/ai-context/chat-context.js` (و ایزوله نگه داشتن کلاب ۵v۵). *تأیید: پاسخ‌های مربی به الگوهای اشتباه واقعی کاربر اشاره کنند.*
 
 ##### گام ۲.۳ — نمودار روند تاریخی چندبازی (`Trend Chart`) و گیت فاز ۲ (`⏳ در انتظار`)
 *وابستگی: گام ۲.۲.*
@@ -274,8 +274,8 @@
 
 ## ۵. قرارداد یادآور اقدام عملی بعدی
 
-> **وضعیت فعلی:** **`۰ / ۵۶` اقدام عملی تکمیل شده — فاز ۰ (خط مبنای `v4.0`) در انتظار شروع ⏳**  
-> **اقدام عملی بعدی:** **`اقدام ۰.۱.۱ — اجرای گیت مبنا (`i18n:check`، `build`، `lint`، `smoke_contract_test.mjs --strict`، `firestore.rules.test.ts`) و ثبت آمار خط مبنای `v4.0` در بخش ۶`**  
+> **وضعیت فعلی:** **`۱۸ / ۵۶` اقدام عملی تکمیل شده — فاز ۱ تکمیل شد ✅ · فاز ۲ (اولویت ۲: یابندهٔ اشتباهات، جزئیات فلش و نمودار روند · گام ۲.۲ ✅ · آمادهٔ گام ۲.۳) در حال اجرا 🟡**  
+> **اقدام عملی بعدی:** **`اقدام ۲.۳.۱ — ساخت کامپوننت سبک نمودار خطی SVG تعاملی در /public/js/components/trend-chart.js با پشتیبانی دوزبانه (RTL/LTR)، تولتیپ هر بازی، خطوط روند و سوئیچ بین ۵ / ۱۰ / ۲۰ بازی اخیر`**  
 > **مستندات پیش‌نیاز پیش از کدنویسی:** ابتدا [`/docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md)، [`/docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md) و سند فنی متناظر با فاز فعال را بررسی کنید.
 
 ---
@@ -289,3 +289,223 @@
   - وضعیت تست‌ها در ممیزی آغاز `v4.0`: سرویس‌ورکر فعال **`cs2-lobby-pwa-v56`**، `npm run i18n:check` (**PASSED** — سرور `fa=112/en=112`)، `compile_applet` (**Build succeeded**)، `lint_applet` (**PASSED — 98 JS files + eslint firestore.rules**)، `smoke_contract_test.mjs` (**98 passed, 0 failed**) و `bun test firestore.rules.test.ts` (**9 pass, 0 fail**).
   - محتوای قبلی `/STATUS.md` (`v3.0`) جایگزین نقشهٔ راه جامع توسعهٔ ۶ محور اصلی **`v4.0`** شد و دو سند مشخصات فنی مکمل در `/docs/V4_ANALYTICS_AND_REPLAY_SPEC.md` و `/docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md` ایجاد و در `/docs/DOCS_INDEX.md` ثبت شدند. هیچ تغییری در کد اجرایی برنامه داده نشده است.
   - **اقدام عملی بعدی: اقدام ۰.۱.۱**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۰.۱.۱`: اجرای گیت‌های مبنای `v4.0` و ثبت آمار دقیق خط پایه (`۱ / ۵۶`):**
+  - **فایل تغییریافته:** صرفاً `/STATUS.md` (بدون هیچ تغییر در کد اجرایی برنامه یا اسکیماها).
+  - **آمار دقیق مخزن در خط پایه `v4.0`:** مجموع **`295`** فایل مخزن بدون `node_modules`/`.git`/`tmp` (**`18.22 MB`**)، **`98`** فایل JS تحت بررسی نحوی، **`cs2-lobby-pwa-v56`** در `/public/sw.js` با **`42`** مسیر در `CORE_ASSETS`.
+  - **نتایج کامل ۵ گیت مبنا (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (`fa=2261, en=2261` در `36` فضای نام کلاینت، `438` ارجاع `t()` در HTML با `0` کمبود، سرور `fa=112, en=112`، parity کامل با `0` خطا).
+    2. `npm run build`: **PASSED** (`Syntax check PASSED: 98 JS files verified cleanly`).
+    3. `npm run lint`: **PASSED** (`98` فایل JS + `eslint firestore.rules` بدون خطا).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`98 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`9 pass, 0 fail`**, **`54 expect()`**, `FIRESTORE RULES STATIC AUDIT PASSED — 12 dirty-dozen invariants checked`).
+  - **اقدام عملی بعدی: اقدام ۰.۱.۲**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۰.۱.۲`: افزودن تعریف‌های اختیاری سازگار با گذشته در اسکیماهای JSON استخراجگر (`۲ / ۵۶`):**
+  - **فایل‌های تغییریافته:** `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json`، `/demo-extractor/Schema for AI/cs2-ai-deep.schema.json` و `/STATUS.md`.
+  - **جزئیات تغییرات اسکیما (`backward-compatible` و `null`-safe):**
+    - در `cs2-ai-overview.schema.json`: افزودن `$defs` جدید (`bestFlashThrow`, `flashMetrics`, `hitgroupCounts`, `hitgroupDamages`, `hitgroupPercentages`, `hitgroupBreakdown`, `aimMechanics`, `mistakeCode`, `mistakeRecord`, `mistakesSummary`) و اتصال اختیاری/قابل-`null` آن‌ها به `playerUtilitySummary`، `playerTacticalMetrics`، `matchTacticalMetrics` و `summary.utility_summary`.
+    - در `cs2-ai-deep.schema.json`: افزودن `$defs` مکمل (`bestFlashThrow`, `flashMetrics`, `mistakeCode`, `mistakeRecord`) و اتصال اختیاری/قابل-`null` آن‌ها به `roundTacticalSummary.mistakes`، `roundUtilitySummary` (`flash_metrics`، مدت فلش، `best_flash_throw`) و فیلدهای مدت فلش روی `utilityThrow`.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`98 passed, 0 baseline warnings, 0 failed`** — سلامت `$ref`/`enum`/`null` و اعتبارسنجی `mirage`، `inferno` و `nuke` تأیید شد).
+    2. راستی‌آزمایی قراردادی فیکسچرهای `mirage_ot_reference.parsed.json` و `inferno_regulation_reference.parsed.json` در هر ۳ حالت قدیمی (بدون فیلدهای جدید)، `null`-safe و مقداردهی‌شده برای `aim_mechanics`، `hitgroups`، `flash_metrics` و `mistakes`: **PASSED** (`V4_SCHEMA_CONTRACT_TEST_OK`).
+    3. `npm run i18n:check` + `npm run build` + `npm run lint`: **PASSED** (`fa=2261/en=2261`, `98 JS files`, `eslint firestore.rules`).
+  - **اقدام عملی بعدی: اقدام ۰.۱.۳**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۰.۱.۳` و بستن `گام ۰.۱ / فاز ۰` (`۳ / ۵۶`):**
+  - **فایل‌های ایجادشده/تغییریافته:**
+    - ایجاد `/demo-extractor/tests/fixtures/v4_mechanics_replay_reference.parsed.json` (فیکسچر مرجع ۴ راندی `de_mirage` شامل `shots` بالستیک و غیربالستیک، بازیکن `<15` شلیک برای `null`-threshold، اصابت‌های ۷گانهٔ `hitgroups` با تفکیک تیم‌دمیج، ردیف‌های `player_ticks` با `velocity_x/y/z`، `pitch`، `yaw`، `is_scoped`، `duck_amount`، داده‌های `blinds` دشمن/هم‌تیمی/خود، پوشش ۸ کد `mistakeCode` و `replay_trajectories`).
+    - ایجاد اسکریپت تست پیش‌از-UI `/demo-extractor/tests/v4_metrics_harness_test.mjs` برای راستی‌آزمایی `buildAiPairFromParsed`، کشف اختیاری دموهای خام `/demo-extractor/tests/fixtures/raw/` (`0` دمو در مخزن فعلی)، متریک‌های نمونهٔ فاز ۱–۳ (تفکیک سلاح غیربالستیک، `hitgroups`، فلش به ثانیه، ۸ اشتباه، اسنپ‌شات ۱۲ ستونی، بازسازی `delta_tick_and_position` با کوانتیزاسیون `4` و بودجهٔ `< 8 MB` فایل `deep.json`).
+    - به‌روزرسانی `/demo-extractor/tests/smoke_contract_test.mjs` (افزودن بخش `[31]` متصل به `runV4MetricsHarness`) و `/STATUS.md`.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (`6/6` بررسی موفق؛ `ovErrs=0, dpErrs=0, throws=1, deepBytes=28661`).
+    2. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`99 passed, 0 baseline warnings, 0 failed`**).
+    3. `npm run i18n:check` + `npm run build` + `npm run lint`: **PASSED** (`fa=2261/en=2261`, `98 JS files`, `eslint firestore.rules`).
+  - **اقدام عملی بعدی: اقدام ۱.۱.۱**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۱.۱`: خواندن ستون‌های تیک مکانیک در `node_pipeline.mjs` با حذف سلاح‌های غیربالستیک و Warmup (`۴ / ۵۶`):**
+  - **فایل‌های تغییریافته:** `/demo-extractor/node_pipeline.mjs`، `/demo-extractor/tests/v4_metrics_harness_test.mjs`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - افزودن فیلتر سلاح‌های غیربالستیک (`NON_BALLISTIC_WEAPONS`، `normalizeWeaponId`، `isNonBallisticWeapon`، `isBallisticWeapon`، `filterLiveBallisticShots`) برای حذف کامل چاقوها، بمب `c4`، نارنجک‌ها و `taser` به‌همراه حذف تیک‌های Warmup، Freeze Time و راند چاقو (`is_knife_round`).
+    - پیاده‌سازی `computeEyePosition` (محاسبهٔ قد سر `z + 64 - 18 * duck_amount`) و `normalizePlayerTickRow` برای یکسان‌سازی `velocity_x/y/z` (با `velocity_X/Y/Z` در `demoparser2`)، `speed_2d`، `pitch`، `yaw`، `eye_position`، `is_scoped`، `duck_amount` و `active_weapon`.
+    - پیاده‌سازی `collectLiveCombatTickTargets` (فقط تیک‌های شلیک بالستیک و پنجرهٔ درگیری/پیش‌درگیری `~125-250ms` در راندهای زنده با سقف ایمن `28,000` تیک جهت کنترل حافظه و سرعت) و `extractCombatPlayerTicks` با لایهٔ fallback مقاوم در برابر تفاوت پروپرتی‌های دمو و آزادسازی فوری آبجکت‌های خام برای GC و ذخیره در `datasets.player_ticks` و `datasets.ballistic_shots`.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (`6/6` بررسی موفق؛ پوشش کامل تیک‌های بالستیک، حذف ۳ مورد غیربالستیک، `eye_position.z = -76` و بودجهٔ حجم).
+    2. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[32]` + تست فشار `40,000` شلیک): **PASSED** (**`100 passed, 0 baseline warnings, 0 failed`**).
+    3. `npm run i18n:check` + `npm run build` + `npm run lint`: **PASSED** (`fa=2261/en=2261`, `98 JS files`, `eslint firestore.rules`).
+  - **اقدام عملی بعدی: اقدام ۱.۱.۲**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۱.۲`: پیاده‌سازی محاسبه‌گرهای `counter_strafe_pct` و `hitgroup_breakdown` در `node_pipeline.mjs` (`۵ / ۵۶`):**
+  - **فایل‌های تغییریافته:** `/demo-extractor/node_pipeline.mjs`، `/demo-extractor/tests/v4_metrics_harness_test.mjs`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - تعریف جدول آستانهٔ سرعت مجاز سلاح‌ها (`%۳۴ * MaxPlayerSpeed` شامل حالت `is_scoped` برای اسنایپرها، حذف شاتگان‌ها از متریک counter-strafe با `SHOTGUN_WEAPONS` و `isShotgunWeapon`، و شرط زمینی بودن با `|velocity_z| <= 50`) همراه توابع `buildPlayerTickLookup`، `findTickRowNearShot` و `computePlayerCounterStrafeMetrics` با بازگشت قطعی `counter_strafe_pct: null` هنگام کمتر بودن نمونه از `15` شلیک معتبر یا نبود تیک سرعت.
+    - پیاده‌سازی `normalizeHitgroupKey` (پشتیبانی کدهای عددی `1..7`/`0` و برچسب‌های متنی `Head/Chest/Stomach/Arms/Legs`) و `computePlayerHitgroupBreakdown` روی رویدادهای `player_hurt` با حذف خودآسیبی، تیم‌دمیج (`playerSideByRound` / `victim_side`)، راند چاقو، Warmup/Freeze Time و سلاح‌های غیربالستیک، و محاسبهٔ `counts`، `damage_by_hitgroup` و `pct_by_hitgroup` با حفظ `null`-safety برای دموهای فاقد فیلد `hitgroup`.
+    - اتصال خودکار هر دو محاسبه‌گر به خروجی `players[].tactical_metrics` (`hitgroup_breakdown` و `aim_mechanics`) درون `buildAiPairFromParsed` با حفظ سازگاری کامل با فیکسچرهای قدیمی.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (`6/6` بررسی موفق؛ صحت خودکار `hitgroup_breakdown` روی `7` اصابت و بازگشت `counter_strafe_pct: null` برای نمونهٔ کوچک `<15`).
+    2. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[33]` — واحد آستانهٔ سلاح/اسکوپ/پرش، نمونهٔ `16` و `14` شلیک، `hitgroup` و خروجی سرتاسری `buildAiPairFromParsed`): **PASSED** (**`101 passed, 0 baseline warnings, 0 failed`**).
+    3. `npm run i18n:check` + `npm run build` + `npm run lint`: **PASSED** (`fa=2261/en=2261`, `98 JS files`, `eslint firestore.rules`).
+  - **اقدام عملی بعدی: اقدام ۱.۱.۳**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۱.۳`: پیاده‌سازی محاسبه‌گرهای `crosshair_placement_deg`، `time_to_damage_ms`، دقت شلیک و `aim_rating` (`۶ / ۵۶`):**
+  - **فایل‌های تغییریافته:** `/demo-extractor/node_pipeline.mjs`، `/demo-extractor/tests/v4_metrics_harness_test.mjs`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - توسعهٔ پنجرهٔ جمع‌آوری تیک‌های درگیری در `collectLiveCombatTickTargets` (`[0.125..1.5]s` پیش از آسیب/کیل در راندهای زنده) و پشتیبانی اختیاری `spotted`/`spotted_by` در `normalizePlayerTickRow` همراه شاخص‌گذاری سریع `buildPlayerTickRoundIndex`.
+    - پیاده‌سازی محاسبه‌گر هندسی کروی (`normalizeAngleDeg`، `computeLookAngles`، `computeAngularErrorDeg`) برای `crosshair_placement_deg` در فاصلهٔ `~200–350ms` پیش از اولین شلیک/آسیب دوئل (حداقل `6` دوئل)، `time_to_damage_ms` با میانهٔ واکنش از ورود به دید (`spotted_by` یا مخروط دید `±35°`) تا اولین آسیب و حذف پرت‌های `<80ms` و `>1800ms` (حداقل `5` دوئل معتبر) و `spotted_accuracy_pct` (حداقل `10` شلیک).
+    - پیاده‌سازی `computePlayerFirstShotAndSprayMetrics` (`first_shot_accuracy_pct` با مکث `>400ms` و حداقل `8` تلاش، و `spray_control_score` روی رگبارهای `>=4` تیر با فاصلهٔ `<=200ms` و حداقل `3` رگبار متناسب با فاصلهٔ درگیری) و `computePlayerAimRating` (ترکیب وزن‌دار `۰–۱۰۰` با شرط ضدتوهم حداقل `3` زیرمتریک غیر-`null`) + اتصال سرتاسری با `computePlayerAimMechanics` در `buildAiPairFromParsed`.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (`7/7` بررسی موفق؛ صحت کامل گاردهای `<min-sample -> null` روی فیکسچر مرجع جزئی).
+    2. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[34]` — زاویهٔ مرزی `179°/-179°`، میانهٔ `TTD = 375ms` و حذف ۵ پرت، `crosshair = 4°`، `spotted = 72.7%`، `first_shot = 100%`، `spray`، `aim_rating = 90.6` و اعتبارسنجی اسکیماها): **PASSED** (**`102 passed, 0 baseline warnings, 0 failed`**).
+    3. `npm run i18n:check` + `npm run build` + `npm run lint`: **PASSED** (`fa=2261/en=2261`, `98 JS files`, `eslint firestore.rules`).
+  - **اقدام عملی بعدی: اقدام ۱.۱.۴**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۱.۴` و بستن `گام ۱.۱`: جمع‌آوری `aim_mechanics`/`hitgroup_breakdown` و تجمیع ایمن چندمسابقه‌ای (`۷ / ۵۶`):**
+  - **فایل‌های تغییریافته:** `/server/services/demo-insights/normalizers.js`، `/server/services/demo-insights/coaching.js`، `/server/services/demo-insights/recaps.js`، `/server/services/demo-insights.js`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - پیاده‌سازی توابع نرمال‌ساز و تجمیع‌گر `null`-safe در `/server/services/demo-insights/normalizers.js` (`normalizeHitgroupBreakdownV4`، `normalizeAimMechanicsV4`، `aggregateHitgroupBreakdownV4` و `aggregateAimMechanicsMultiMatch`) و export آن‌ها از barrel `/server/services/demo-insights.js`: دموهای قدیمی فاقد داده یا متریک‌های `null` هرگز به سمت `0` رقیق نمی‌شوند، نرخ‌های درصدی بر اساس مجموع شمارنده‌ها (`counter_strafe_good_shots / counter_strafe_shots`، `spotted_hits / spotted_shots`، `first_shot_hits / first_shot_attempts`) و متریک‌های دوئلی با وزن‌دهی نمونه تجمیع می‌شوند، و درصد Hitbox کل بر پایهٔ مجموع اصابت‌های واقعی بازمحاسبه می‌گردد.
+    - اتصال `aimMechanics` و `hitgroupBreakdown` به خروجی `computeDossierCoachingInsights` (همراه fallback `hitgroupDamagePct` در خواندن فقط-overview و سیگنال‌های اختیاری مکانیکی در `buildPlayerCoachingSignals`) با حفظ مقدار صریح `null` در مسیرهای legacy.
+    - پیاده‌سازی تجمیع ایزوله در `/server/services/demo-insights/recaps.js` هم برای فضای شخصی (`extractPersonalDemoTacticalSummary` + فیلدهای `benchmarkDemoStats` و `demoTrendRecords`) و هم برای کلاب ۵v۵ (`extractDemoTacticalSummaryForPlayer`)، به‌همراه خروجی تک‌مسابقه روی `buildPersonalMatchRecap` و `buildInstantDemoCoachReport`.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (`7/7` بررسی موفق).
+    2. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[35]` — تست نرمال‌سازی، تجمیع وزن‌دار چندمسابقه‌ای روی دموهای ترکیبی `legacy + partial + full` بدون رقیق‌شدن، `computeDossierCoachingInsights` و اجرای واقعی `extractPersonalDemoTacticalSummary` و `buildPersonalMatchRecap`/`buildInstantDemoCoachReport`): **PASSED** (**`103 passed, 0 baseline warnings, 0 failed`**).
+    3. `npm run i18n:check` + `npm run build` + `npm run lint`: **PASSED** (`fa=2261/en=2261`, `98 JS files`, `eslint firestore.rules`).
+  - **اقدام عملی بعدی: اقدام ۱.۲.۱**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۲.۱`: ساخت کامپوننت گرافیکی دوزبانهٔ Hitbox بدن (`/public/js/components/hitbox-svg.js`) (`۸ / ۵۶`):**
+  - **فایل‌های ایجادشده/تغییریافته:** `/public/js/components/hitbox-svg.js`، `/public/css/shell.css`، `/public/sw.js`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - ساخت کامپوننت `/public/js/components/hitbox-svg.js` با خروجی‌های `HITBOX_ZONES`، `normalizeHitboxInput` (پشتیبانی `v4 hitgroup_breakdown`، `aim_mechanics.hitgroups`، قالب قدیمی `hitgroupDamagePct` و گارد صریح حالت ناموجود/`null`/`0` ضربه بدون تولید عدد ساختگی)، `getHitboxZoneHeatColor` (طیف ۵مرحله‌ای کالیبره‌شده از slate خنثی تا قرمز حرارتی)، `renderHitboxSvgHtml`، `bindHitboxInteractions` و `mountHitboxSvg`.
+    - ترسیم سیلوت تشریحی ۵بخشی (`head`, `chest`, `stomach`, تقارن `arms` و تقارن `legs`) با برچسب درصد روی بدن، تولتیپ تعاملی تعداد ضربه و دمیج، لیست ردیف‌های همگام‌سازی‌شده با هاور/کلیک/لمس/کیبورد و فرار XSS با `esc()`.
+    - افزودن استایل `.cs2-hitbox*` در `/public/css/shell.css` با ویژگی‌های منطقی (`padding-inline`، `inset-inline-start`، `border-inline-start`، `text-align: start`) و واکنش‌پذیری کامل موبایل (`@media (max-width: 640px)` + اهداف لمسی `var(--touch-min)`).
+    - ثبت `/js/components/hitbox-svg.js` در `CORE_ASSETS` فایل `/public/sw.js` و ارتقای کش به **`cs2-lobby-pwa-v57`**.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[36]` — بررسی کامل نرمال‌سازی، رنگ‌بندی حرارتی، رندر دوزبانه `fa RTL` / `en LTR`، حالت ناموجود `null`، گارد XSS، CSS منطقی موبایل و ثبت `sw.js`): **PASSED** (**`104 passed, 0 baseline warnings, 0 failed`**).
+    2. `npm run i18n:check` (`fa=2261, en=2261`) + `npm run build` (`99 JS files`) + `npm run lint` (`99 JS files + eslint firestore.rules`): **PASSED**.
+    3. `compile_applet` + `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۱.۲.۲**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۲.۲`: افزودن بخش «مکانیک تیراندازی و Hitbox» در جزئیات بازی (`۹ / ۵۶`):**
+  - **فایل‌های تغییریافته:** `/public/js/pages/matches/matches-data.js`، `/public/js/pages/matches/matches-views.js`، `/public/js/pages/matches.js`، `/public/css/pages/matches.css`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - افزودن `extractPlayerAimMechanics` و `extractPlayerHitgroupBreakdown` با گارد کامل `null`-safety در `matches-data.js` و اتصال آن‌ها به خروجی `extractMatchDetailMetrics`.
+    - طراحی و پیاده‌سازی `renderAimMechanicsSectionHtml` در `matches-views.js` داخل تب «سلاح‌ها و ایم» (`data-detail-tab="weapons"`) شامل کارت برجستهٔ `Aim Rating (۰–۱۰۰)` + ۵ متریک کلیدی دیگر (`TTD ms`، `Counter-Strafe%`، `Crosshair Placement °`، `Spray Control` و `First-Shot Acc`)، زیرعنوان متادیتا (`Spotted Accuracy` و تعداد دوئل‌ها) و جاسازی کامپوننت تعاملی `renderHitboxSvgHtml`.
+    - پیاده‌سازی حالت‌های صادقانه (`Zero-Hallucination`) برای بازی‌های فقط-اسکوربورد (`scoreboard-only`)، قطع‌بودن Drive (`drive-disconnected`)، دموهای قدیمی (`legacy-unavailable` با نمایش سیلوت غیرفعال Hitbox) و نمونه‌های ناقص (`null` ← `—` به‌جای `0%`).
+    - اتصال چرخهٔ حیات `bindHitboxInteractions` و `destroy()` در `matches.js` و افزودن استایل‌های واکنش‌گرا با ویژگی‌های منطقی `RTL/LTR` در `matches.css`.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[37]` — تست کامل رندر دوزبانهٔ `en`/`fa`، متریک‌های جزئی `null`، حالت دموهای قدیمی، حالت اسکوربورد، CSS منطقی موبایل و binding کنترلر): **PASSED** (**`105 passed, 0 baseline warnings, 0 failed`**).
+    2. `npm run i18n:check` (`fa=2261, en=2261`) + `npm run build` (`99 JS files`) + `npm run lint` (`99 JS files + eslint firestore.rules`): **PASSED**.
+    3. `compile_applet` + `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۱.۲.۳**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۲.۳` و بستن `گام ۱.۲`: اتصال متریک‌های کلیدی ایم به `rank-engine.js`، کانتکست مربی هوشمند و صفحهٔ `/coach` (`۱۰ / ۵۶`):**
+  - **فایل‌های تغییریافته:** `/server/config/rank-benchmarks.js`، `/server/services/rank-engine.js`، `/server/services/ai-context/chat-context.js`، `/server/routes/ai.routes.js`، `/public/js/pages/coach.js`، `/public/css/pages/coach.css`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - افزودن اهداف مرجع سطح‌بندی‌شدهٔ رنک (`CS2_AIM_BENCHMARKS` برای `tier_1..tier_7`) و تعریف `CS2_AIM_BENCHMARK_METRIC_DEFS` برای ۴ متریک کلیدی ایم (`aim_rating`، `time_to_damage_ms` با جهت `lower_better`، `counter_strafe_pct` و `crosshair_placement_deg` با جهت `lower_better`) بدون دست‌کاری قرارداد ۹ شاخص اصلی (`metricsTotal === 9`).
+    - محاسبهٔ بخش مستقل و `null`-safe با نام `aimMechanics` داخل `computeRankBenchmarkComparison()` در `rank-engine.js` همراه برچسب `preliminarySample` در ۱ دمو، `insufficient_data / no_aim_demo_metrics` در ۰ دمو (بدون ساختن عدد یا `0`)، `strongestAimMetric` و `weakestAimMetric`.
+    - ارسال `aimMechanics` و فیلدهای ایم `benchmarkDemoStats` از `extractScopedMatchDemoExtras` و `buildChatbotSiteContext` صرفاً داخل `personalSteamWorkspace.demoSummarySnapshot` (ایزوله‌سازی کامل `solo_pro` بدون نشت داده‌های کلاب ۵v۵) و تقویت پرامپت‌های `player-analysis` و `chat` در `ai.routes.js` با قانون ضدتوهم برای `null` / `0` نمونه.
+    - افزودن بخش «مکانیک‌های ایم (تحلیل دمو)» به صفحهٔ `/coach` همراه ۴ کارت دوزبانه (`fa RTL` با ارقام فارسی صریح / `en LTR`)، دکمهٔ راهنمای `i` با کلاس اختصاصی `.coach-aim-info-btn` (حفظ قرارداد ۹ دکمهٔ `.coach-metric-info-btn`)، نوار پیشرفت معکوس برای متریک‌های `lower_better`، وضعیت صادقانهٔ نبود داده و مخفی‌سازی کامل در تب `کلاب ۵v۵`.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[38]` — پوشش ۰ دمو، ۱ دمو جزئی، چند دموی کامل، ایزوله‌سازی `solo_pro` بدون نشت `بهاره/فرتنگ`، رندر دوزبانه `/coach`، پرامپت‌ها و CSS منطقی): **PASSED** (**`106 passed, 0 baseline warnings, 0 failed`**).
+    2. `npm run i18n:check` (`fa=2261, en=2261`، سرور `fa=112, en=112`) + `npm run build` (`99 JS files`) + `npm run lint` (`99 JS files + eslint firestore.rules`): **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۱.۳.۱**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۳.۱`: دوزبانه‌سازی کامل مکانیک ایم و Hitbox در کلاینت/سرور و ارتقای سرویس‌ورکر (`۱۱ / ۵۶`):**
+  - **فایل‌های تغییریافته:** `/public/i18n/i18n.js`، `/server/locales/registry.js`، `/public/sw.js`، `/public/js/components/hitbox-svg.js`، `/public/js/pages/matches/matches-views.js`، `/public/js/pages/coach.js` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - افزودن ۲ فضای نام کامل دوزبانه (`hitbox` و `aimMechanics`) به صورت یکپارچه داخل `/public/i18n/i18n.js` در هر دو زبان `fa` و `en` (افزایش کلیدهای کلاینت از `2261` به **`2341`** در **`38`** فضای نام با صفر ناهماهنگی و `persianInEn=0`).
+    - افزودن **`14`** کلید پیام دوزبانهٔ سرور برای مکانیک ایم و مناطق Hitbox در `/server/locales/registry.js` (افزایش کلیدهای سرور از `112` به **`126`** در `fa` و `en`).
+    - اتصال کلیدهای `hitbox.*` در `/public/js/components/hitbox-svg.js` (`hitbox.hits`، `hitbox.hitSingular`، `hitbox.damage`) و افزودن توابع کمکی locale-safe برای خواندن `aimMechanics.*` در `/public/js/pages/matches/matches-views.js` (`trAim`) و `/public/js/pages/coach.js` (`trAimCoach`).
+    - تأیید ثبت `/js/components/hitbox-svg.js` در `CORE_ASSETS` فایل `/public/sw.js` و ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v57` به **`cs2-lobby-pwa-v58`**.
+  - **نتیجهٔ تست‌ها:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت **`fa=2341, en=2341`** در **`38`** فضای نام، HTML `unique=438, missingFa=0, missingEn=0`، سرور **`fa=126, en=126`**، `missInEn=0, missInFa=0, phMismatch=0, persianInEn=0`).
+    2. `npm run build` و `npm run lint`: **PASSED** (`99 JS files` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`106 passed, 0 baseline warnings, 0 failed`**).
+  - **اقدام عملی بعدی: اقدام ۱.۳.۲**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۳.۲` و بستن رسمی `گام ۱.۳ / فاز ۱` (`۱۲ / ۵۶` — فاز ۱: `۹ / ۹ ✅`):**
+  - **فایل‌های تغییریافته:** `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات تست قراردادی اضافه‌شده (بخش `[39]` در `smoke_contract_test.mjs`):**
+    - بارگذاری ایزولهٔ `/public/i18n/i18n.js` در VM و راستی‌آزمایی کامل برابری `fa`/`en` برای هر دو فضای نام `hitbox` و `aimMechanics` (وجود کلیدهای اجباری، صفر مقدار خالی، تطابق placeholderها، صفر کاراکتر فارسی در `en` و عملکرد واقعی `CS2I18n.t()` در دو زبان).
+    - راستی‌آزمایی کامل ۱۴ کلید دوزبانهٔ سرور برای مکانیک ایم و Hitbox در `/server/locales/registry.js` (`tServer`).
+    - بررسی ثبت `/js/components/hitbox-svg.js` در `CORE_ASSETS` فایل `/public/sw.js`، `CACHE_NAME >= cs2-lobby-pwa-v58`، اتصال کلیدهای `i18n` در `hitbox-svg.js`/`matches-views.js`/`coach.js` و نبود استفاده از `localStorage`/`sessionStorage` در `hitbox-svg.js`.
+    - تأیید قرارداد `null`-safety در `cs2-ai-overview.schema.json` برای `aim_mechanics` و `hitgroup_breakdown` به‌همراه رندر سرتاسری `renderHitboxSvgHtml` (`fa RTL`, `en LTR`, `null` fallback) و `renderAimMechanicsSectionHtml`.
+  - **نتیجهٔ کامل گیت تأیید فاز ۱:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت **`fa=2341, en=2341`** در **`38`** فضای نام، HTML `unique=438, missingFa=0, missingEn=0`، سرور **`fa=126, en=126`**، `missInEn=0, missInFa=0, phMismatch=0, persianInEn=0`).
+    2. `npm run build` و `npm run lint`: **PASSED** (`99 JS files` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (`7/7` بررسی موفق).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`107 passed, 0 baseline warnings, 0 failed`**).
+  - **اقدام عملی بعدی: اقدام ۲.۱.۱**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۱.۱`: محاسبهٔ مدت دقیق فلش (دشمن/هم‌تیمی/خود) و ثبت `best_flash_throw` در `node_pipeline.mjs` (`۱۳ / ۵۶` — فاز ۲: `۱ / ۹`):**
+  - **فایل‌های تغییریافته:** `/demo-extractor/node_pipeline.mjs`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - افزودن توابع `isBetterFlashCandidate`، `considerBestFlash` و `buildFlashMetricsObject` به‌همراه ردیابی دقیق `selfBlindDurByP`، `effectiveFlashThrowsByP`، `bestFlashByP`، `bestFlashByTeam` و `bestFlashMatch` داخل `buildAiPairFromParsed` (بدون تغییر رفتار آستانهٔ قبلی `EFFECTIVE_BLIND_MIN_SECONDS = 1.0`).
+    - ثبت مدت دقیق فلش روی هر پرتاب فلش در `deep.rounds[].utility_throws` (`enemy_blind_duration_sec`، `team_blind_duration_sec`، `self_blind_duration_sec`) و روی خلاصهٔ راند `deep.rounds[].utility_summary` (`enemy_blind_duration_total_sec`، `enemy_blind_avg_sec_per_flash`، `team_blind_duration_total_sec`، `team_blind_count`، `self_blind_duration_total_sec`، `self_blind_count`، `best_flash_throw` و `flash_metrics` منطبق با `cs2-ai-deep.schema.json`).
+    - انتشار `flash_metrics` یکپارچه و فشرده در `overview.json` روی بازیکن، تیم و کل بازی (و مقدار صریح `null` هنگام نبود رویداد `blind` تا سقف حجم `<40KB` تست `Mirage spatial` کاملاً حفظ شود).
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[40]` — تطبیق ۱۰۰٪ جمع رویدادهای `blind` در `deep.json`، انتخاب دقیق `best_flash_throw`، گارد `null` برای بازیکن `0` فلش و دموهای بدون `blinds`، اعتبارسنجی کامل اسکیماهای `overview`/`deep` و تست حجم `<40KB`): **PASSED** (**`108 passed, 0 baseline warnings, 0 failed`**).
+    2. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (`7/7`).
+    3. `npm run i18n:check` (`fa=2341, en=2341`، سرور `fa=126, en=126`) + `npm run build` (`99 JS files`) + `npm run lint` (`99 JS files + eslint firestore.rules`): **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۲.۱.۲**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۱.۲`: پیاده‌سازی موتور قطعی تشخیص اشتباهات راندی (`Mistake Finder`) در `mistakes.js` (`۱۴ / ۵۶` — فاز ۲: `۲ / ۹`):**
+  - **فایل‌های ایجادشده/تغییریافته:** `/server/services/demo-insights/mistakes.js` (جدید، صفر وابستگی و صفر چرخه)، `/server/services/demo-insights.js` (re-export از barrel)، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - پیاده‌سازی کامل هر ۸ دستهٔ استاندارد (`CAUGHT_WITH_UTILITY`, `FATAL_TEAM_FLASH`, `UNTRADED_EARLY_DEATH`, `WASTED_UTILITY_CLUSTER`, `TEAM_DAMAGE_EXCESS`, `EXPOSED_BOMB_PLANT`, `LATE_RETAKE_NO_TIME`, `REPEATED_ZONE_DEATH`) به‌صورت ۱۰۰٪ قطعی، بدون حدس AI و منطبق با `additionalProperties: false` در اسکیماهای `overview` و `deep`.
+    - خروجی توابع `createMistakeRecord`، `summarizeMistakes`، `detectMatchMistakes`، `detectPlayerMistakes` و `aggregateMistakeSummaries` همراه `round_number`, `code`, `severity`, `category`, `area_callout`, `event_ids` یکتا، `evaluations` پوشش داده و گاردهای اولیهٔ ضدتوهم (حذف Warmup/Knife، اکو/پست‌راند، کاور اسموک پلنت و `null`-safety).
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[41]` — شناسایی هر ۸ دسته از طریق barrel، اعتبارسنجی `event_ids` واقعی و اسکیماهای `mistakeRecord`/`mistakesSummary`، فیلتر بازیکن و حالت `null`): **PASSED** (**`109 passed, 0 baseline warnings, 0 failed`**).
+    2. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (`7/7`).
+    3. `npm run i18n:check` (`fa=2341, en=2341`، سرور `fa=126, en=126`) + `npm run build` (`100 JS files`) + `npm run lint` (`100 JS files + eslint firestore.rules`): **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۲.۱.۳**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۱.۳` و بستن `گام ۲.۱`: تست‌های واحد ضدتوهم برای هر ۸ قانون یابندهٔ اشتباهات (`۱۵ / ۵۶` — فاز ۲: `۳ / ۹`):**
+  - **فایل‌های ایجادشده/تغییریافته:** `/demo-extractor/tests/mistakes_unit_test.mjs` (جدید)، `/demo-extractor/tests/smoke_contract_test.mjs` (بخش جدید `[42]`) و `/STATUS.md`.
+  - **پوشش تست‌های ضدتوهم (`9/9`):**
+    - گاردهای سراسری (ورودی `null`/`empty`، راندهای `knife`/`warmup`).
+    - نبود مثبت کاذب در هر ۸ قانون: اکو/پست‌راند/خشاب‌خالی/سلاح‌ناموجود و اسنپ‌شات قدیمی در `CAUGHT_WITH_UTILITY`؛ مرز `<=1.5s`، پنجرهٔ `>4.0s` و دشمن/خود در `FATAL_TEAM_FLASH`؛ مرگ تریدشده، مرز دقیق `20.0s`، تیم‌کیل و نبود `live_start_tick` در `UNTRADED_EARLY_DEATH`؛ پرتاب‌های زیر آستانه و اسموک منقضی/دور در `WASTED_UTILITY_CLUSTER`؛ خوددمیج/دمیج دشمن/مجموع `<40` و `<80` در `TEAM_DAMAGE_EXCESS`؛ پلنت با اسموک و مرگ `>2s` در `EXPOSED_BOMB_PLANT`؛ شروع دیفیوز، دمیج فعال و گارد محافظه‌کارانهٔ نبود کیت در `LATE_RETAKE_NO_TIME`؛ `<3` مرگ، نرخ برد `>=25%` و کال‌آوت `unknown/null` در `REPEATED_ZONE_DEATH`.
+  - **نتیجهٔ تست‌ها:**
+    1. `node demo-extractor/tests/mistakes_unit_test.mjs`: **PASSED** (`9/9`).
+    2. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[42]`): **PASSED** (**`110 passed, 0 baseline warnings, 0 failed`**).
+    3. `npm run i18n:check` (`fa=2341, en=2341`، سرور `fa=126, en=126`) + `npm run build` (`100 JS files`) + `npm run lint` (`100 JS files + eslint firestore.rules`): **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۲.۲.۱**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۲.۱`: ارتقای کارت‌های یوتیلیتی/فلش با نمایش مدت دقیق کورشدن دشمن/میانگین/هم‌تیمی/خودی و `best_flash_throw` (`۱۶ / ۵۶` — فاز ۲: `۴ / ۹`):**
+  - **فایل‌های تغییریافته:** `/public/i18n/i18n.js`، `/public/js/pages/matches/matches-data.js`، `/public/js/pages/matches/matches-views.js`، `/public/css/pages/matches.css`، `/public/sw.js`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - افزودن فضای نام دوزبانهٔ `flashMetrics` (۱۵ کلید `fa`/`en`) در `/public/i18n/i18n.js` (افزایش کلیدهای کلاینت از `2341` به **`2356`** در **`39`** فضای نام، `persianInEn=0`).
+    - افزودن `extractPlayerFlashMetrics` (کاملاً `null`-safe با پشتیبانی از `flash_metrics` جدید و fallback فیلدهای قدیمی `enemy_blind_duration_seconds`/`team_blind_duration_seconds`) در `matches-data.js` و اتصال آن به `extractMatchDetailMetrics`.
+    - پیاده‌سازی و export تابع `renderFlashDurationCardsHtml` در `matches-views.js` و نصب داخل کارت `Utility Summary` در تب `weapons`: ۴ کارت KPI (`کورشدن دشمن`، `میانگین هر فلش`، `کورشدن هم‌تیمی`، `کورشدن خودی`) با هشدار کهربایی `.has-warning` هنگام `> 0` برای هم‌تیمی/خودی، بنر `best_flash_throw` (`data-best-flash-throw`) و حالت صادقانهٔ نبود داده (`data-flash-duration-unavailable="1"`).
+    - افزودن استایل‌های واکنش‌گرا با ویژگی‌های منطقی `RTL/LTR` در `/public/css/pages/matches.css` (`4→2→1` ستون) و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v59`**.
+  - **نتیجهٔ تست‌ها:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت **`fa=2356, en=2356`** در **`39`** فضای نام، HTML `unique=438, missingFa=0, missingEn=0`، سرور **`fa=126, en=126`**، `missInEn=0, missInFa=0, phMismatch=0, persianInEn=0`).
+    2. `npm run build` و `npm run lint`: **PASSED** (`100 JS files` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[43]` — پوشش `flash_metrics`، fallback قدیمی، `null`، رندر `fa RTL`/`en LTR`، هشدار هم‌تیمی/خودی، `best_flash_throw`، برابری `i18n`، CSS منطقی و `sw.js v59`): **PASSED** (**`111 passed, 0 baseline warnings, 0 failed`**).
+  - **اقدام عملی بعدی: اقدام ۲.۲.۲**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۲.۲`: افزودن زیرتب «اشتباهات راندی (Mistake Finder)» به جزئیات بازی با فیلتر شدت و اتصال واقعی به To-Do و مربی AI (`۱۷ / ۵۶` — فاز ۲: `۵ / ۹`):**
+  - **فایل‌های تغییریافته:** `/server/routes/personal.routes.js`، `/server/locales/registry.js`، `/public/js/core/api.js`، `/public/i18n/i18n.js`، `/public/js/pages/matches/matches-data.js`، `/public/js/pages/matches/matches-views.js`، `/public/js/pages/matches.js`، `/public/css/pages/matches.css`، `/public/sw.js`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - افزودن مسیر شخصی و ایزولهٔ `POST /api/personal/match-mistakes` در `personal.routes.js` (متصل به موتور قطعی `detectPlayerMistakes` / `detectMatchMistakes` بدون مصرف Gemini و کاملاً ایزوله از کلاب ۵v۵، همراه پشتیبانی از دانلود `deep.json`/`overview.json` از Google Drive و fallback صادقانه برای دموهای فاقد جریان رویدادها) + ثبت `personalMatchMistakes` در `public/js/core/api.js`.
+    - افزودن فضای نام دوزبانهٔ `mistakes` (شامل عنوان و پیشنهاد تمرینی هر ۸ دسته، برچسب‌های شدت/دسته‌بندی، حالت‌های خالی/ناموجود و پیام‌های توست) در `public/i18n/i18n.js` (`fa=2416, en=2416` در **`40`** فضای نام) و کلید `mistakesUnavailable` در `server/locales/registry.js` (`fa=127, en=127`).
+    - افزودن تب `mistakes` به `DETAIL_TABS` و توابع خالص `extractMatchMistakesState`، `filterMistakesBySeverity`، `buildMistakeTodoEntry` و `buildMistakeCoachPrompt` در `matches-data.js`.
+    - پیاده‌سازی و export تابع `renderMistakesSectionHtml` در `matches-views.js` همراه KPIهای خلاصه (کل/زیاد/متوسط/کم)، نوار پوشش جزئی (`limited`)، فیلتر شدت (`همه / زیاد / متوسط / کم`)، حالت‌های صادقانه (`loading` / `scoreboard-only` / `drive-disconnected` / `unavailable` / `clean`) و ۲ دکمهٔ عملی روی هر اشتباه: **«افزودن به To-Do تمرین»** (`addPracticeTodos` با قفل ضدتکرار و وضعیت `.is-added`) و **«پرسش از مربی دربارهٔ این اشتباه»** (`openChatWithPrompt` در کانتکست شخصی `personal`).
+    - افزودن استایل‌های واکنش‌گرا با ویژگی‌های منطقی `RTL/LTR` در `matches.css` و ارتقای `CACHE_NAME` در `public/sw.js` به **`cs2-lobby-pwa-v60`**.
+  - **نتیجهٔ تست‌ها:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت **`fa=2416, en=2416`** در **`40`** فضای نام، HTML `unique=438, missingFa=0, missingEn=0`، سرور **`fa=127, en=127`**، `missInEn=0, missInFa=0, phMismatch=0, persianInEn=0`).
+    2. `npm run build` و `npm run lint`: **PASSED** (`100 JS files` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[44]` — تست تب `mistakes`، فیلتر شدت، ساخت To-Do و پرامپت مربی، رندر دوزبانه `fa RTL`/`en LTR`، حالت‌های صادقانه، endpoint شخصی، CSS منطقی و `sw.js v60`): **PASSED** (**`112 passed, 0 baseline warnings, 0 failed`**).
+  - **اقدام عملی بعدی: اقدام ۲.۲.۳**
+
+- **۲۳ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۲.۳` و بستن `گام ۲.۲`: تزریق خلاصهٔ پرتکرارترین اشتباهات شخصی به کانتکست `solo_pro` و ایزوله‌سازی کامل کلاب ۵v۵ (`۱۸ / ۵۶` — فاز ۲: `۶ / ۹`):**
+  - **فایل‌های تغییریافته:** `/server/services/demo-insights/recaps.js`، `/server/services/ai-context/chat-context.js`، `/server/routes/ai.routes.js`، `/demo-extractor/tests/smoke_contract_test.mjs` و `/STATUS.md`.
+  - **جزئیات فنی پیاده‌سازی:**
+    - تجمیع قطعی اشتباهات شخصی در `extractPersonalDemoTacticalSummary` داخل `recaps.js` (استفاده صرف از فایل‌های `deep`/`overview` بارگذاری‌شده بدون درخواست اضافهٔ Drive) با خروجی فشردهٔ `mistakesSummary` شامل `status` (`available`/`limited`)، `demosWithMistakesCount`، `totalDemosChecked`، شمارش `total`/`high`/`medium`/`low`، `by_code`، `topMistakeCodes` (سقف ۵)، `topMistakeZones` (سقف ۴) و `recentHighSeverity` (سقف ۴)؛ بازگشت `null` در صورت نبود تله‌متری اشتباه.
+    - افزودن نرمال‌ساز `null`-safe با نام `normalizeMistakesContextSummary` در `chat-context.js` (محدود به کدهای معتبر `MISTAKE_DEFINITIONS`)، استخراج `mistakesSummary` در `extractScopedMatchDemoExtras` و تزریق انحصاری آن داخل `personalSteamWorkspace.mistakesSummary` و `demoSummarySnapshot.mistakesSummary` فقط وقتی `includePersonal` فعال است.
+    - افزودن گارد دفاع‌درعمق روی `scopedMatchDemoCoaching` در `chat-context.js` تا اگر `dataSource === 'group'` باشد، پیلودهای با `source` شخصی (`personal-*`) هرگز وارد کانتکست کلاب ۵v۵ نشوند.
+    - استخراج `mistakesSummary` تک‌مسابقه برای چت شخصی در `ai.routes.js` (از روی `secondaryDoc`/`primaryDoc` موجود) و به‌روزرسانی پرامپت‌های دوزبانهٔ `solo_pro` (`fa` بند `هـ` و `en` بند `e`) و قواعد `player-analysis` با قانون ضدتوهم (`Zero-Hallucination`) برای استناد صرف هنگام `status !== "unavailable"` و اعلام صادقانهٔ پوشش `limited`.
+  - **نتیجهٔ تست‌ها:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت **`fa=2416, en=2416`** در **`40`** فضای نام، HTML `unique=438, missingFa=0, missingEn=0`، سرور **`fa=127, en=127`**، `missInEn=0, missInFa=0, phMismatch=0, persianInEn=0`).
+    2. `npm run build` و `npm run lint`: **PASSED** (`100 JS files` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict` (شامل بخش جدید `[45]` و همگام‌سازی استخراج VM بخش `[23]` — تست `normalizeMistakesContextSummary`، `solo_pro` با و بدون داده، ایزوله‌سازی کامل دوطرفه با `lobby_5v5`، `dual_compare` و پرامپت‌های دوزبانه): **PASSED** (**`113 passed, 0 baseline warnings, 0 failed`**).
+  - **اقدام عملی بعدی: اقدام ۲.۳.۱**

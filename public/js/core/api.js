@@ -225,6 +225,7 @@ export function rpc(name, arg) {
     personalRankBenchmark: ['POST', '/api/personal/rank-benchmark', arg],
     personalMapAdvice: ['POST', '/api/personal/map-advice', arg],
     personalMatchRecap: ['POST', '/api/personal/match-recap', arg],
+    personalMatchMistakes: ['POST', '/api/personal/match-mistakes', arg],
     demoInstantReport: ['POST', '/api/demo/instant-report', arg],
     aiPlayerAnalysis: ['POST', '/api/ai/player-analysis', arg],
     aiChat: ['POST', '/api/ai/chat', arg],

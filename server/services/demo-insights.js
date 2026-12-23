@@ -17,6 +17,10 @@ export {
   normalizePlayerSideStatsV2,
   normalizePlayerWeaponStatsV2,
   normalizeTeamEconomySummaryV2,
+  normalizeHitgroupBreakdownV4,
+  normalizeAimMechanicsV4,
+  aggregateHitgroupBreakdownV4,
+  aggregateAimMechanicsMultiMatch,
 } from './demo-insights/normalizers.js';
 
 export {
@@ -44,3 +48,15 @@ export {
   buildPersonalMatchRecap,
   buildInstantDemoCoachReport,
 } from './demo-insights/recaps.js';
+
+export {
+  MISTAKE_CODES,
+  MISTAKE_DEFINITIONS,
+  MISTAKE_THRESHOLDS,
+  createMistakeRecord,
+  summarizeMistakes,
+  detectMatchMistakes,
+  detectPlayerMistakes,
+  aggregateMistakeSummaries,
+} from './demo-insights/mistakes.js';
+

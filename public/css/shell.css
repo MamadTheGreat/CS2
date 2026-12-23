@@ -2153,4 +2153,413 @@ body.is-modal-open {
   }
 }
 
+/* --- Interactive CS2 Hitbox SVG Component (v4.0, RTL/LTR logical) --- */
+.cs2-hitbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding-block: var(--sp-4);
+  padding-inline: var(--sp-4);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  min-width: 0;
+}
 
+.cs2-hitbox--compact {
+  padding-block: var(--sp-3);
+  padding-inline: var(--sp-3);
+  gap: var(--sp-3);
+}
+
+.cs2-hitbox__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+}
+
+.cs2-hitbox__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cs2-hitbox__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+  text-align: start;
+}
+
+.cs2-hitbox__sub {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+  text-align: start;
+  line-height: 1.5;
+}
+
+.cs2-hitbox__summary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-secondary);
+}
+
+.cs2-hitbox__dot {
+  color: var(--ink-muted);
+}
+
+.cs2-hitbox__grid {
+  display: grid;
+  grid-template-columns: minmax(190px, 240px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: stretch;
+}
+
+.cs2-hitbox--compact .cs2-hitbox__grid {
+  grid-template-columns: minmax(168px, 204px) minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+
+.cs2-hitbox__stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding-block: var(--sp-3);
+  padding-inline: var(--sp-3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  min-width: 0;
+}
+
+.cs2-hitbox__svg-frame {
+  width: 100%;
+  max-width: 210px;
+  margin-inline: auto;
+}
+
+.cs2-hitbox__svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+  user-select: none;
+}
+
+.cs2-hitbox__zone {
+  fill: var(--hb-fill, #18222e);
+  stroke: var(--hb-stroke, #304154);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition:
+    fill var(--dur-fast) var(--ease-out),
+    stroke var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.cs2-hitbox__zone .cs2-hitbox__detail {
+  stroke: rgba(237, 242, 245, 0.24);
+  stroke-width: 1.1;
+  pointer-events: none;
+}
+
+.cs2-hitbox__zone.is-dimmed {
+  opacity: 0.55;
+}
+
+.cs2-hitbox__zone:hover,
+.cs2-hitbox__zone.is-active {
+  stroke-width: 2.4;
+  opacity: 1;
+}
+
+.cs2-hitbox__zone:focus-visible {
+  outline: none;
+  stroke: var(--accent-primary);
+  stroke-width: 2.8;
+}
+
+.cs2-hitbox__svg-labels {
+  pointer-events: none;
+}
+
+.cs2-hitbox__svg-pct {
+  fill: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #090d11;
+  stroke-width: 3.2px;
+  stroke-linejoin: round;
+}
+
+.cs2-hitbox__svg-leader {
+  stroke: rgba(237, 242, 245, 0.35);
+  stroke-width: 1;
+}
+
+.cs2-hitbox__tooltip {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 10px;
+  z-index: 4;
+  min-width: 158px;
+  max-width: calc(100% - 16px);
+  padding-block: 7px;
+  padding-inline: 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  border-inline-start: 3px solid var(--hb-tip-accent, var(--accent-primary));
+  background-color: rgba(12, 18, 25, 0.94);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  text-align: start;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.cs2-hitbox__tooltip.is-pinned {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  inset-block-start: auto;
+  inset-inline-start: auto;
+  background-color: var(--bg-surface-1);
+}
+
+.cs2-hitbox__tip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.cs2-hitbox__tip-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background-color: var(--hb-tip-accent, var(--accent-primary));
+  flex-shrink: 0;
+}
+
+.cs2-hitbox__tip-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs2-hitbox__tip-pct {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+  flex-shrink: 0;
+}
+
+.cs2-hitbox__tip-meta {
+  margin-block-start: 2px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-secondary);
+}
+
+.cs2-hitbox__breakdown {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.cs2-hitbox__row {
+  width: 100%;
+  min-height: var(--touch-min);
+  padding-block: 8px;
+  padding-inline: 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+  color: var(--ink-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.cs2-hitbox__row:hover,
+.cs2-hitbox__row.is-active {
+  border-color: var(--hb-bar, var(--accent-primary));
+  background-color: var(--bg-surface-3);
+}
+
+.cs2-hitbox__row.is-zero {
+  opacity: 0.72;
+}
+
+.cs2-hitbox__row.is-zero.is-active,
+.cs2-hitbox__row.is-zero:hover {
+  opacity: 1;
+}
+
+.cs2-hitbox__row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+}
+
+.cs2-hitbox__row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--fw-semibold);
+  color: var(--ink-primary);
+  min-width: 0;
+}
+
+.cs2-hitbox__swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background-color: var(--hb-bar, var(--ink-muted));
+  flex-shrink: 0;
+}
+
+.cs2-hitbox__row-pct {
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+  flex-shrink: 0;
+}
+
+.cs2-hitbox__track {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.cs2-hitbox__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background-color: var(--hb-bar, var(--accent-primary));
+  transition: width var(--dur-base) var(--ease-out);
+}
+
+.cs2-hitbox__row-meta {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.cs2-hitbox__other-note,
+.cs2-hitbox__hint {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  text-align: start;
+  line-height: 1.5;
+}
+
+.cs2-hitbox__other-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  padding-block-start: var(--sp-1);
+  border-block-start: 1px solid var(--border-subtle);
+  color: var(--ink-secondary);
+}
+
+/* Honest Legacy / Unavailable State */
+.cs2-hitbox__empty-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding-block: var(--sp-3);
+  padding-inline: var(--sp-3);
+  border-radius: var(--r-md);
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface-2);
+}
+
+.cs2-hitbox__empty-silhouette {
+  width: 72px;
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.cs2-hitbox__empty-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: start;
+  min-width: 0;
+}
+
+.cs2-hitbox__empty-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.cs2-hitbox__empty-desc {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+@media (max-width: 640px) {
+  .cs2-hitbox {
+    padding-block: var(--sp-3);
+    padding-inline: var(--sp-3);
+    gap: var(--sp-3);
+  }
+
+  .cs2-hitbox__grid,
+  .cs2-hitbox--compact .cs2-hitbox__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cs2-hitbox__svg-frame {
+    max-width: 185px;
+  }
+
+  .cs2-hitbox__empty-wrap {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .cs2-hitbox__empty-copy {
+    align-items: center;
+    text-align: center;
+  }
+}

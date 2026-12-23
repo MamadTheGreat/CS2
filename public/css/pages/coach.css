@@ -201,7 +201,8 @@
   color: var(--ink-secondary);
 }
 
-.coach-metric-info-btn {
+.coach-metric-info-btn,
+.coach-aim-info-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -225,13 +226,15 @@
     transform var(--dur-fast) var(--ease-out);
 }
 
-.coach-metric-info-btn:hover {
+.coach-metric-info-btn:hover,
+.coach-aim-info-btn:hover {
   border-color: var(--accent-primary);
   background-color: rgba(200, 243, 107, 0.14);
   color: var(--accent-primary);
 }
 
-.coach-metric-info-btn:active {
+.coach-metric-info-btn:active,
+.coach-aim-info-btn:active {
   transform: scale(0.94);
 }
 
@@ -686,9 +689,45 @@
   color: var(--ink-primary);
 }
 
+/* --- Aim Mechanics Benchmark Grid (v4.0) --- */
+.coach-aim-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.coach-aim-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.coach-aim-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.coach-aim-card {
+  border-inline-start: 3px solid var(--accent-ct);
+}
+
+.coach-aim-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface-1);
+}
+
 /* --- Responsive --- */
 @media (max-width: 1024px) {
-  .coach-metrics-grid {
+  .coach-metrics-grid,
+  .coach-aim-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -707,13 +746,15 @@
 
   .coach-analysis-card,
   .coach-starters-card,
-  .coach-dual-card {
+  .coach-dual-card,
+  .coach-aim-empty {
     padding: var(--sp-4);
   }
 }
 
 @media (max-width: 480px) {
-  .coach-metrics-grid {
+  .coach-metrics-grid,
+  .coach-aim-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

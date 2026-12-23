@@ -19,6 +19,8 @@ import {
   normalizePlayerSideStatsV2,
   normalizePlayerWeaponStatsV2,
   normalizeTeamEconomySummaryV2,
+  normalizeHitgroupBreakdownV4,
+  normalizeAimMechanicsV4,
 } from './normalizers.js';
 
 export function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDataReliable = true) {
@@ -216,6 +218,39 @@ export function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDat
   const topRifle = (pm.weaponStats?.weapons || []).find((w) => ['rifle', 'pistol'].includes(w.category) && w.kills >= 4 && w.headshot_pct != null);
   if (topRifle && topRifle.headshot_pct >= 55) {
     pushStrength({ metric: `weapon_hs_${topRifle.weapon_id}`, side_scope: 'overall', value: topRifle.headshot_pct, unit: 'percent', numerator: topRifle.headshot_kills, denominator: topRifle.kills, sample_size: topRifle.kills, confidence: topRifle.kills >= 10 ? 'moderate' : 'low', score: (topRifle.headshot_pct - 40) / 20, label_fa: `دقت هدشات بالا با ${topRifle.display_name} (${topRifle.headshot_pct}% از ${topRifle.kills} کیل)` });
+  }
+
+  // 13. v4.0 Mechanical aim & counter-strafe signals (strictly null-safe & sample-gated)
+  const aim = pm.tacticalMetrics?.aim_mechanics || pm.aimAndWeapons?.aimMechanics || null;
+  if (aim && aim.status !== 'unavailable') {
+    if (aim.counter_strafe_pct != null && aim.counter_strafe_shots >= 15) {
+      const csDen = aim.counter_strafe_shots;
+      const csGood = aim.counter_strafe_good_shots != null ? aim.counter_strafe_good_shots : Math.round((aim.counter_strafe_pct / 100) * csDen);
+      const csConf = csDen >= 60 ? 'high' : (csDen >= 30 ? 'moderate' : 'low');
+      if (aim.counter_strafe_pct >= 82) {
+        pushStrength({ metric: 'counter_strafe_pct', side_scope: 'overall', value: aim.counter_strafe_pct, unit: 'percent', numerator: csGood, denominator: csDen, sample_size: csDen, confidence: csConf, score: (aim.counter_strafe_pct - 72) / 10, label_fa: `توقف دقیق هنگام شلیک (${aim.counter_strafe_pct}% در ${csDen} تیر)` });
+      } else if (aim.counter_strafe_pct <= 62) {
+        pushWeakness({ metric: 'counter_strafe_pct', side_scope: 'overall', value: aim.counter_strafe_pct, unit: 'percent', numerator: csGood, denominator: csDen, sample_size: csDen, confidence: csConf, score: (72 - aim.counter_strafe_pct) / 9, label_fa: `شلیک حین حرکت بالا (${aim.counter_strafe_pct}% Counter-Strafe در ${csDen} تیر)` });
+      }
+    }
+    if (aim.crosshair_placement_deg != null && aim.sample_duels >= 6) {
+      const chDuels = aim.sample_duels;
+      const chConf = chDuels >= 16 ? 'high' : (chDuels >= 10 ? 'moderate' : 'low');
+      if (aim.crosshair_placement_deg <= 5.5) {
+        pushStrength({ metric: 'crosshair_placement_deg', side_scope: 'overall', value: aim.crosshair_placement_deg, unit: 'degrees', numerator: Math.round(aim.crosshair_placement_deg * chDuels), denominator: chDuels, sample_size: chDuels, confidence: chConf, score: (7.5 - aim.crosshair_placement_deg) / 1.8, label_fa: `پیش‌نشانه‌گیری تمیز کراس‌هیر (${aim.crosshair_placement_deg}° در ${chDuels} دوئل)` });
+      } else if (aim.crosshair_placement_deg >= 11.0) {
+        pushWeakness({ metric: 'crosshair_placement_deg', side_scope: 'overall', value: aim.crosshair_placement_deg, unit: 'degrees', numerator: Math.round(aim.crosshair_placement_deg * chDuels), denominator: chDuels, sample_size: chDuels, confidence: chConf, score: (aim.crosshair_placement_deg - 8.5) / 1.8, label_fa: `انحراف زیاد کراس‌هیر پیش از درگیری (${aim.crosshair_placement_deg}° در ${chDuels} دوئل)` });
+      }
+    }
+    if (aim.time_to_damage_ms != null && aim.sample_ttd_duels >= 5) {
+      const ttdDuels = aim.sample_ttd_duels;
+      const ttdConf = ttdDuels >= 14 ? 'high' : (ttdDuels >= 8 ? 'moderate' : 'low');
+      if (aim.time_to_damage_ms <= 350) {
+        pushStrength({ metric: 'time_to_damage_ms', side_scope: 'overall', value: aim.time_to_damage_ms, unit: 'ms', numerator: Math.round(aim.time_to_damage_ms * ttdDuels), denominator: ttdDuels, sample_size: ttdDuels, confidence: ttdConf, score: (430 - aim.time_to_damage_ms) / 55, label_fa: `واکنش سریع تا اولین دمیج (${aim.time_to_damage_ms}ms در ${ttdDuels} دوئل)` });
+      } else if (aim.time_to_damage_ms >= 600) {
+        pushWeakness({ metric: 'time_to_damage_ms', side_scope: 'overall', value: aim.time_to_damage_ms, unit: 'ms', numerator: Math.round(aim.time_to_damage_ms * ttdDuels), denominator: ttdDuels, sample_size: ttdDuels, confidence: ttdConf, score: (aim.time_to_damage_ms - 500) / 55, label_fa: `کندی واکنش تا دمیج اول (${aim.time_to_damage_ms}ms TTD در ${ttdDuels} دوئل)` });
+      }
+    }
   }
 
   const cleanOut = (arr) => arr
@@ -796,6 +831,10 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           }
         : null;
       const pWeaponStatsV2 = normalizePlayerWeaponStatsV2(p.weapon_stats);
+      const pHitgroupV4 = normalizeHitgroupBreakdownV4(
+        pTacV2?.hitgroup_breakdown || pTacV2?.aim_mechanics?.hitgroup_breakdown || pTacV2?.aim_mechanics?.hitgroups
+      );
+      const pAimMechanicsV4 = normalizeAimMechanicsV4(pTacV2?.aim_mechanics, pHitgroupV4);
       const killHotspots = normalizeCalloutHotspots(pTacV2?.hotspot_kill_callouts, 3);
       const deathHotspots = normalizeCalloutHotspots(pTacV2?.hotspot_death_callouts, 3);
 
@@ -1028,14 +1067,35 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           knifeShots,
         },
         aimAndWeapons: {
-          hitgroupDamagePct: hitgroupDmgTotal
-            ? {
+          hitgroupDamagePct: (() => {
+            if (hitgroupDmgTotal > 0) {
+              return {
                 head: Math.round((hitgroups.head / hitgroupDmgTotal) * 100),
                 chest: Math.round((hitgroups.chest / hitgroupDmgTotal) * 100),
                 stomach: Math.round((hitgroups.stomach / hitgroupDmgTotal) * 100),
                 limb: Math.round((hitgroups.limb / hitgroupDmgTotal) * 100),
+              };
+            }
+            const dmgV4 = pHitgroupV4?.damage_by_hitgroup;
+            if (dmgV4) {
+              const v4Head = num(dmgV4.head);
+              const v4Chest = num(dmgV4.chest);
+              const v4Stomach = num(dmgV4.stomach);
+              const v4Limb = num(dmgV4.arms) + num(dmgV4.legs);
+              const v4Sum = v4Head + v4Chest + v4Stomach + v4Limb;
+              if (v4Sum > 0) {
+                return {
+                  head: Math.round((v4Head / v4Sum) * 100),
+                  chest: Math.round((v4Chest / v4Sum) * 100),
+                  stomach: Math.round((v4Stomach / v4Sum) * 100),
+                  limb: Math.round((v4Limb / v4Sum) * 100),
+                };
               }
-            : null,
+            }
+            return null;
+          })(),
+          hitgroupBreakdown: pHitgroupV4,
+          aimMechanics: pAimMechanicsV4,
           topKillWeapons: topKillWeaponsOut,
           killedByWeapons: Object.entries(killedByWeapons)
             .sort((a, b) => b[1] - a[1])
@@ -1066,7 +1126,7 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           multikills: effMultikills,
         },
         notableRounds: { bestRounds, costlyRounds },
-        // Phase 1 v1.2.0 structured sections (null when absent on v1.1.0)
+        // Phase 1 v1.2.0 + v4.0 structured sections (null when absent on previous documents)
         utilitySummaryV2: p.utility_summary || null,
         tacticalMetrics: pTacV2
           ? {
@@ -1079,6 +1139,8 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
               post_plant_deaths: numOrNull(pTacV2.post_plant_deaths),
               hotspot_kill_callouts: killHotspots,
               hotspot_death_callouts: deathHotspots,
+              hitgroup_breakdown: pHitgroupV4,
+              aim_mechanics: pAimMechanicsV4,
               limitation: pTacV2.limitation || null,
             }
           : null,
@@ -1390,6 +1452,7 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
               ...(m.callouts?.killHotspots?.[0] ? { top_kill_area: m.callouts.killHotspots[0].area_callout } : {}),
               ...(m.callouts?.deathHotspots?.[0] ? { top_death_area: m.callouts.deathHotspots[0].area_callout } : {}),
               ...(m.aimAndWeapons.topKillWeapons?.[0] ? { top_weapon: m.aimAndWeapons.topKillWeapons[0].weapon } : {}),
+              ...(m.tacticalMetrics?.aim_mechanics?.aim_rating != null ? { aim_rating: m.tacticalMetrics.aim_mechanics.aim_rating } : {}),
               ...(m.coachingSignals?.top_strengths?.[0] ? { top_strength: m.coachingSignals.top_strengths[0].metric } : {}),
               ...(m.coachingSignals?.top_weaknesses?.[0] ? { top_weakness: m.coachingSignals.top_weaknesses[0].metric } : {}),
             })),
@@ -1701,6 +1764,8 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
         hitgroupDamagePct: hitgroupDmgTotal
           ? { head: Math.round((hitgroups.head / hitgroupDmgTotal) * 100), chest: Math.round((hitgroups.chest / hitgroupDmgTotal) * 100), stomach: Math.round((hitgroups.stomach / hitgroupDmgTotal) * 100), limb: Math.round((hitgroups.limb / hitgroupDmgTotal) * 100) }
           : null,
+        hitgroupBreakdown: null,
+        aimMechanics: null,
         topKillWeapons: Object.entries(killWeapons).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([weapon, kills]) => ({ weapon, kills, hsPct: kills ? Math.round(((killHsWeapons[weapon] || 0) / kills) * 100) : 0 })),
         killedByWeapons: Object.entries(killedByWeapons).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([weapon, count]) => ({ weapon, count })),
         mostKilledByOpponent: Object.entries(killedByPlayers).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([opponent, count]) => ({ opponent, count })),

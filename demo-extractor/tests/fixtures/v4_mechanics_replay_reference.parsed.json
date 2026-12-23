@@ -1,0 +1,372 @@
+{
+  "_reference_expected": {
+    "map_name": "de_mirage",
+    "score": {
+      "team:initial-ct": 3,
+      "team:initial-t": 1
+    },
+    "winner_team_id": "team:initial-ct",
+    "non_knife_rounds": 4,
+    "phase1_aim_mechanics": {
+      "player_id": "steam:101",
+      "valid_rifle_shots": 16,
+      "good_counter_strafe_shots": 12,
+      "expected_counter_strafe_pct": 75.0,
+      "ignored_non_ballistic_shots": 3,
+      "hitgroups": {
+        "total_hits": 7,
+        "head": 2,
+        "chest": 2,
+        "stomach": 1,
+        "arms": 1,
+        "legs": 1,
+        "other": 0
+      },
+      "ttd_valid_ms_median": 375,
+      "ttd_outliers_excluded": 2,
+      "small_sample_player_id": "steam:102",
+      "small_sample_expects_null": true
+    },
+    "phase2_flash_and_mistakes": {
+      "player_id": "steam:101",
+      "enemy_blind_duration_total_sec": 4.7,
+      "team_blind_duration_total_sec": 2.1,
+      "self_blind_duration_total_sec": 0.7,
+      "expected_mistake_codes": [
+        "CAUGHT_WITH_UTILITY",
+        "FATAL_TEAM_FLASH",
+        "UNTRADED_EARLY_DEATH",
+        "WASTED_UTILITY_CLUSTER",
+        "TEAM_DAMAGE_EXCESS",
+        "EXPOSED_BOMB_PLANT",
+        "LATE_RETAKE_NO_TIME",
+        "REPEATED_ZONE_DEATH"
+      ]
+    },
+    "phase3_replay_contract": {
+      "snapshot_columns": [
+        "tick",
+        "x_q",
+        "y_q",
+        "z_q",
+        "yaw_tenths",
+        "pitch_tenths",
+        "health",
+        "armor",
+        "alive",
+        "active_weapon",
+        "money",
+        "equipment_value"
+      ],
+      "quantization_game_units": 4,
+      "trajectory_encoding": "delta_tick_and_position"
+    }
+  },
+  "header": {
+    "map_name": "de_mirage",
+    "playback_ticks": 60000,
+    "playback_time": 937.5,
+    "date": "2026-12-23T05:00:00Z"
+  },
+  "tickRate": 64,
+  "parserVersion": "0.42.3",
+  "nowIso": "2026-12-23T05:30:00.000Z",
+  "warnings": [],
+  "roundTickSideLookup": {
+    "1:101": "CT", "1:102": "CT", "1:103": "CT", "1:104": "CT", "1:105": "CT",
+    "1:201": "T", "1:202": "T", "1:203": "T", "1:204": "T", "1:205": "T",
+    "2:101": "CT", "2:102": "CT", "2:103": "CT", "2:104": "CT", "2:105": "CT",
+    "2:201": "T", "2:202": "T", "2:203": "T", "2:204": "T", "2:205": "T",
+    "3:101": "CT", "3:102": "CT", "3:103": "CT", "3:104": "CT", "3:105": "CT",
+    "3:201": "T", "3:202": "T", "3:203": "T", "3:204": "T", "3:205": "T",
+    "4:101": "CT", "4:102": "CT", "4:103": "CT", "4:104": "CT", "4:105": "CT",
+    "4:201": "T", "4:202": "T", "4:203": "T", "4:204": "T", "4:205": "T"
+  },
+  "datasets": {
+    "rounds": [
+      {
+        "round_num": 1,
+        "start_tick": 10000,
+        "freeze_end_tick": 10640,
+        "end_tick": 14640,
+        "official_end_tick": 14840,
+        "winner_side": "CT",
+        "reason_name": "elimination",
+        "is_knife_round": false
+      },
+      {
+        "round_num": 2,
+        "start_tick": 20000,
+        "freeze_end_tick": 20640,
+        "end_tick": 25040,
+        "official_end_tick": 25240,
+        "winner_side": "T",
+        "reason_name": "bomb_exploded",
+        "is_knife_round": false
+      },
+      {
+        "round_num": 3,
+        "start_tick": 30000,
+        "freeze_end_tick": 30640,
+        "end_tick": 34640,
+        "official_end_tick": 34840,
+        "winner_side": "CT",
+        "reason_name": "bomb_defused",
+        "is_knife_round": false
+      },
+      {
+        "round_num": 4,
+        "start_tick": 40000,
+        "freeze_end_tick": 40640,
+        "end_tick": 44640,
+        "official_end_tick": 44840,
+        "winner_side": "CT",
+        "reason_name": "elimination",
+        "is_knife_round": false
+      }
+    ],
+    "kills": [
+      {
+        "round_num": 1,
+        "tick": 11408,
+        "attacker_steamid": "201",
+        "attacker_name": "Bravo1",
+        "attacker_side": "T",
+        "victim_steamid": "103",
+        "victim_name": "Alpha3",
+        "victim_side": "CT",
+        "weapon": "ak47",
+        "headshot": true,
+        "hitgroup": 1,
+        "is_trade": false,
+        "attacker_position": { "x": -180, "y": -520, "z": -160 },
+        "victim_position": { "x": -1040, "y": -640, "z": -40 },
+        "victim_inventory": ["weapon_ak47", "weapon_flashbang"]
+      },
+      {
+        "round_num": 1,
+        "tick": 12200,
+        "attacker_steamid": "101",
+        "attacker_name": "Alpha1",
+        "attacker_side": "CT",
+        "victim_steamid": "201",
+        "victim_name": "Bravo1",
+        "victim_side": "T",
+        "weapon": "m4a1_silencer",
+        "headshot": true,
+        "hitgroup": 1,
+        "is_trade": false,
+        "attacker_position": { "x": -620, "y": -1040, "z": -140 },
+        "victim_position": { "x": -240, "y": -520, "z": -160 },
+        "victim_inventory": ["weapon_ak47"]
+      },
+      {
+        "round_num": 1,
+        "tick": 12450,
+        "attacker_steamid": "101",
+        "attacker_name": "Alpha1",
+        "attacker_side": "CT",
+        "victim_steamid": "202",
+        "victim_name": "Bravo2",
+        "victim_side": "T",
+        "assister_steamid": "102",
+        "assistedflash": true,
+        "weapon": "m4a1_silencer",
+        "headshot": false,
+        "hitgroup": 2,
+        "is_trade": false,
+        "attacker_position": { "x": -610, "y": -1030, "z": -140 },
+        "victim_position": { "x": -200, "y": -490, "z": -160 }
+      },
+      {
+        "round_num": 2,
+        "tick": 21660,
+        "attacker_steamid": "201",
+        "attacker_name": "Bravo1",
+        "attacker_side": "T",
+        "victim_steamid": "104",
+        "victim_name": "Alpha4",
+        "victim_side": "CT",
+        "weapon": "ak47",
+        "headshot": false,
+        "hitgroup": 2,
+        "is_trade": false,
+        "attacker_position": { "x": -120, "y": -1650, "z": -160 },
+        "victim_position": { "x": -510, "y": -1920, "z": -110 }
+      },
+      {
+        "round_num": 2,
+        "tick": 22550,
+        "attacker_steamid": "101",
+        "attacker_name": "Alpha1",
+        "attacker_side": "CT",
+        "victim_steamid": "203",
+        "victim_name": "Bravo3",
+        "victim_side": "T",
+        "weapon": "m4a1_silencer",
+        "headshot": false,
+        "hitgroup": 2,
+        "is_trade": false,
+        "attacker_position": { "x": -960, "y": -1450, "z": -120 },
+        "victim_position": { "x": -520, "y": -1950, "z": -110 }
+      },
+      {
+        "round_num": 2,
+        "tick": 23600,
+        "attacker_steamid": "202",
+        "attacker_name": "Bravo2",
+        "attacker_side": "T",
+        "victim_steamid": "101",
+        "victim_name": "Alpha1",
+        "victim_side": "CT",
+        "weapon": "ak47",
+        "headshot": true,
+        "hitgroup": 1,
+        "is_trade": false,
+        "attacker_position": { "x": -220, "y": -1820, "z": -130 },
+        "victim_position": { "x": -1020, "y": -640, "z": -40 }
+      },
+      {
+        "round_num": 3,
+        "tick": 32400,
+        "attacker_steamid": "204",
+        "attacker_name": "Bravo4",
+        "attacker_side": "T",
+        "victim_steamid": "101",
+        "victim_name": "Alpha1",
+        "victim_side": "CT",
+        "weapon": "ak47",
+        "headshot": false,
+        "hitgroup": 3,
+        "is_trade": false,
+        "attacker_position": { "x": -1750, "y": 420, "z": -80 },
+        "victim_position": { "x": -1020, "y": -640, "z": -40 }
+      },
+      {
+        "round_num": 4,
+        "tick": 42200,
+        "attacker_steamid": "205",
+        "attacker_name": "Bravo5",
+        "attacker_side": "T",
+        "victim_steamid": "101",
+        "victim_name": "Alpha1",
+        "victim_side": "CT",
+        "weapon": "awp",
+        "headshot": false,
+        "hitgroup": 2,
+        "is_trade": false,
+        "attacker_position": { "x": -540, "y": -680, "z": -160 },
+        "victim_position": { "x": -1020, "y": -640, "z": -40 }
+      }
+    ],
+    "damages": [
+      { "round_num": 1, "tick": 12180, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "201", "victim_side": "T", "weapon": "m4a1_silencer", "dmg_health": 32, "hitgroup": 2 },
+      { "round_num": 1, "tick": 12200, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "201", "victim_side": "T", "weapon": "m4a1_silencer", "dmg_health": 68, "hitgroup": 1 },
+      { "round_num": 1, "tick": 12420, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "202", "victim_side": "T", "weapon": "m4a1_silencer", "dmg_health": 27, "hitgroup": 3 },
+      { "round_num": 1, "tick": 12432, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "202", "victim_side": "T", "weapon": "m4a1_silencer", "dmg_health": 21, "hitgroup": 4 },
+      { "round_num": 1, "tick": 12450, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "202", "victim_side": "T", "weapon": "m4a1_silencer", "dmg_health": 52, "hitgroup": 2 },
+      { "round_num": 2, "tick": 21800, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "102", "victim_side": "CT", "weapon": "hegrenade", "dmg_health": 46, "hitgroup": 0 },
+      { "round_num": 2, "tick": 22510, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "203", "victim_side": "T", "weapon": "m4a1_silencer", "dmg_health": 91, "hitgroup": 1 },
+      { "round_num": 2, "tick": 22550, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "203", "victim_side": "T", "weapon": "m4a1_silencer", "dmg_health": 19, "hitgroup": 6 },
+      { "round_num": 4, "tick": 41600, "attacker_steamid": "102", "attacker_side": "CT", "victim_steamid": "202", "victim_side": "T", "weapon": "usp_silencer", "dmg_health": 34, "hitgroup": 1 }
+    ],
+    "shots": [
+      { "round_num": 1, "tick": 12174, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12180, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12186, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12193, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12200, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12414, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12420, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12426, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12432, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12450, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 2, "tick": 22504, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 2, "tick": 22510, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 2, "tick": 22520, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 2, "tick": 22530, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 2, "tick": 22540, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 2, "tick": 22550, "steamid": "101", "side": "CT", "weapon": "m4a1_silencer" },
+      { "round_num": 1, "tick": 12000, "steamid": "101", "side": "CT", "weapon": "knife" },
+      { "round_num": 1, "tick": 12020, "steamid": "101", "side": "CT", "weapon": "smokegrenade" },
+      { "round_num": 2, "tick": 21740, "steamid": "101", "side": "CT", "weapon": "hegrenade" },
+      { "round_num": 4, "tick": 41600, "steamid": "102", "side": "CT", "weapon": "usp_silencer" }
+    ],
+    "blinds": [
+      { "round_num": 1, "tick": 12120, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "201", "victim_side": "T", "duration": 2.8 },
+      { "round_num": 1, "tick": 12122, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "202", "victim_side": "T", "duration": 1.9 },
+      { "round_num": 2, "tick": 21520, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "104", "victim_side": "CT", "duration": 2.1 },
+      { "round_num": 2, "tick": 21521, "attacker_steamid": "101", "attacker_side": "CT", "victim_steamid": "101", "victim_side": "CT", "duration": 0.7 }
+    ],
+    "bomb": [
+      { "round_num": 2, "tick": 22500, "event": "planted", "steamid": "203", "bombsite": "A", "position": { "x": -520, "y": -1950, "z": -110 } },
+      { "round_num": 2, "tick": 25040, "event": "exploded", "steamid": "203", "bombsite": "A", "position": { "x": -520, "y": -1950, "z": -110 } },
+      { "round_num": 3, "tick": 32100, "event": "planted", "steamid": "201", "bombsite": "B", "position": { "x": -1910, "y": 310, "z": -60 } },
+      { "round_num": 3, "tick": 34640, "event": "defused", "steamid": "102", "bombsite": "B", "position": { "x": -1910, "y": 310, "z": -60 } }
+    ],
+    "fires": [
+      { "round_num": 1, "tick": 11900, "start_tick": 11900, "end_tick": 12348, "thrower_steamid": "101", "type": "incgrenade", "x": -500, "y": -1850, "z": -120 }
+    ],
+    "smokes": [
+      { "round_num": 1, "tick": 11700, "start_tick": 11700, "end_tick": 12980, "thrower_steamid": "101", "type": "smoke", "x": -350, "y": -750, "z": -160 }
+    ],
+    "grenades": [
+      { "round_num": 1, "tick": 12115, "start_tick": 12075, "thrower_steamid": "101", "type": "flashbang", "entity_id": 5001, "x": -300, "y": -600, "z": -100 },
+      { "round_num": 2, "tick": 21515, "start_tick": 21475, "thrower_steamid": "101", "type": "flashbang", "entity_id": 5002, "x": -510, "y": -1880, "z": -90 },
+      { "round_num": 2, "tick": 21800, "start_tick": 21740, "thrower_steamid": "101", "type": "hegrenade", "entity_id": 5003, "x": -480, "y": -1840, "z": -110 },
+      { "round_num": 3, "tick": 31200, "start_tick": 31150, "thrower_steamid": "101", "type": "molotov", "entity_id": 5004, "x": -1800, "y": 200, "z": 60 },
+      { "round_num": 4, "tick": 41200, "start_tick": 41150, "thrower_steamid": "101", "type": "incgrenade", "entity_id": 5005, "x": -1750, "y": 150, "z": 55 }
+    ],
+    "item_events": [],
+    "round_economy": [
+      { "round_num": 1, "side": "CT", "equipment_value": 4200, "player_count": 5 },
+      { "round_num": 1, "side": "T", "equipment_value": 4100, "player_count": 5 },
+      { "round_num": 2, "side": "CT", "equipment_value": 19500, "player_count": 5 },
+      { "round_num": 2, "side": "T", "equipment_value": 18200, "player_count": 5 },
+      { "round_num": 3, "side": "CT", "equipment_value": 21400, "player_count": 5 },
+      { "round_num": 3, "side": "T", "equipment_value": 19800, "player_count": 5 },
+      { "round_num": 4, "side": "CT", "equipment_value": 23000, "player_count": 5 },
+      { "round_num": 4, "side": "T", "equipment_value": 17500, "player_count": 5 }
+    ],
+    "stats": [
+      { "steamid": "101", "name": "Alpha1", "rounds_played": 4, "kills": 3, "deaths": 3, "assists": 0, "headshots": 1, "dmg": 340, "adr": 85, "kast": 75, "opening_kills": 0, "trade_kills": 0, "utility_damage": 0, "enemies_flashed": 2, "mvps": 2 },
+      { "steamid": "102", "name": "Alpha2", "rounds_played": 4, "kills": 1, "deaths": 0, "assists": 1, "headshots": 0, "dmg": 120, "adr": 30, "kast": 100, "opening_kills": 0, "trade_kills": 0, "utility_damage": 0, "enemies_flashed": 0, "mvps": 1 },
+      { "steamid": "103", "name": "Alpha3", "rounds_played": 4, "kills": 0, "deaths": 1, "assists": 0, "headshots": 0, "dmg": 0, "adr": 0, "kast": 75, "opening_kills": 0, "trade_kills": 0, "utility_damage": 0, "enemies_flashed": 0, "mvps": 0 },
+      { "steamid": "104", "name": "Alpha4", "rounds_played": 4, "kills": 0, "deaths": 1, "assists": 0, "headshots": 0, "dmg": 0, "adr": 0, "kast": 75, "opening_kills": 0, "trade_kills": 0, "utility_damage": 0, "enemies_flashed": 0, "mvps": 0 },
+      { "steamid": "201", "name": "Bravo1", "rounds_played": 4, "kills": 2, "deaths": 1, "assists": 0, "headshots": 1, "dmg": 200, "adr": 50, "kast": 50, "opening_kills": 2, "trade_kills": 0, "utility_damage": 0, "enemies_flashed": 0, "mvps": 0 }
+    ],
+    "players": [
+      { "steamid": "101", "name": "Alpha1", "side": "CT" },
+      { "steamid": "102", "name": "Alpha2", "side": "CT" },
+      { "steamid": "103", "name": "Alpha3", "side": "CT" },
+      { "steamid": "104", "name": "Alpha4", "side": "CT" },
+      { "steamid": "105", "name": "Alpha5", "side": "CT" },
+      { "steamid": "201", "name": "Bravo1", "side": "T" },
+      { "steamid": "202", "name": "Bravo2", "side": "T" },
+      { "steamid": "203", "name": "Bravo3", "side": "T" },
+      { "steamid": "204", "name": "Bravo4", "side": "T" },
+      { "steamid": "205", "name": "Bravo5", "side": "T" }
+    ],
+    "player_ticks": [
+      { "tick": 12156, "round_num": 1, "steamid": "101", "x": -620, "y": -1040, "z": -140, "velocity_x": 18, "velocity_y": 12, "velocity_z": 0, "pitch": 2.4, "yaw": 54.0, "is_scoped": false, "duck_amount": 0, "active_weapon": "m4a1_silencer", "health": 100, "armor": 100, "alive": true, "balance": 800, "current_equip_value": 4200 },
+      { "tick": 12174, "round_num": 1, "steamid": "101", "x": -620, "y": -1040, "z": -140, "velocity_x": 15, "velocity_y": 10, "velocity_z": 0, "pitch": 1.2, "yaw": 53.5, "is_scoped": false, "duck_amount": 0, "active_weapon": "m4a1_silencer", "health": 100, "armor": 100, "alive": true, "balance": 800, "current_equip_value": 4200 },
+      { "tick": 12180, "round_num": 1, "steamid": "101", "x": -620, "y": -1040, "z": -140, "velocity_x": 8, "velocity_y": 5, "velocity_z": 0, "pitch": 0.4, "yaw": 53.1, "is_scoped": false, "duck_amount": 0, "active_weapon": "m4a1_silencer", "health": 100, "armor": 100, "alive": true, "balance": 800, "current_equip_value": 4200 },
+      { "tick": 12400, "round_num": 1, "steamid": "101", "x": -610, "y": -1030, "z": -140, "velocity_x": 180, "velocity_y": 90, "velocity_z": 0, "pitch": 4.8, "yaw": 49.0, "is_scoped": false, "duck_amount": 0, "active_weapon": "m4a1_silencer", "health": 86, "armor": 95, "alive": true, "balance": 800, "current_equip_value": 4200 },
+      { "tick": 12420, "round_num": 1, "steamid": "101", "x": -610, "y": -1030, "z": -140, "velocity_x": 190, "velocity_y": 95, "velocity_z": 0, "pitch": 1.6, "yaw": 52.0, "is_scoped": false, "duck_amount": 0, "active_weapon": "m4a1_silencer", "health": 86, "armor": 95, "alive": true, "balance": 800, "current_equip_value": 4200 },
+      { "tick": 12156, "round_num": 1, "steamid": "201", "x": -240, "y": -520, "z": -160, "velocity_x": 45, "velocity_y": 0, "velocity_z": 0, "pitch": 0.5, "yaw": -127.0, "is_scoped": false, "duck_amount": 0, "active_weapon": "ak47", "health": 100, "armor": 100, "alive": true, "balance": 800, "current_equip_value": 4100 }
+    ],
+    "replay_trajectories": [
+      {
+        "throw_id": "r1:g1",
+        "round_num": 1,
+        "utility_type": "flashbang",
+        "thrower_steamid": "101",
+        "points": [
+          { "tick": 12075, "x": -620, "y": -1040, "z": -80 },
+          { "tick": 12095, "x": -460, "y": -820, "z": -40 },
+          { "tick": 12115, "x": -300, "y": -600, "z": -100 }
+        ]
+      }
+    ]
+  }
+}

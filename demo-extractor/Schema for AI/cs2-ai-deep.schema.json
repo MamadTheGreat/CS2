@@ -3,7 +3,7 @@
   "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-deep-1.1.0.json",
   "title": "CS2 AI Deep Match Data",
   "description": "Round-indexed evidence for detailed AI questions (v1.1.0, backward-compatible with v1.0.0). Store each event once, sample player states, and return only requested round/player/tick windows to the model.",
-  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero. All v1.1.0 fields (area_callout, tactical_summary, economy classification tags, utility_summary, weapon_stats) are optional at schema level to preserve backward compatibility with v1.0.0 documents.",
+  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero. All v1.1.0 fields (area_callout, tactical_summary, economy classification tags, utility_summary, weapon_stats) and v4.0 optional extensions (flash_metrics, mistakes) are optional and null-safe at schema level to preserve backward compatibility with v1.0.0 documents.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "contract_version", "provenance", "coordinate_system", "player_index", "rounds", "coverage", "quality"],
@@ -184,6 +184,12 @@
               "kills": { "type": "integer", "minimum": 2 }
             }
           }
+        },
+        "mistakes": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/mistakeRecord" } }
+          ]
         }
       }
     },
@@ -199,8 +205,117 @@
         "flash_assists": { "$ref": "#/$defs/nullableInt" },
         "enemy_blinds": { "$ref": "#/$defs/nullableInt" },
         "team_blinds": { "$ref": "#/$defs/nullableInt" },
+        "self_blinds": { "$ref": "#/$defs/nullableInt" },
+        "enemy_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_blind_avg_sec_per_flash": { "type": ["number", "null"], "minimum": 0 },
+        "team_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "team_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "self_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "self_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "best_flash_throw": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/bestFlashThrow" }
+          ]
+        },
+        "flash_metrics": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/flashMetrics" }
+          ]
+        },
         "he_damage": { "type": ["number", "null"], "minimum": 0 },
         "molotov_damage": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "bestFlashThrow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "round_id": { "$ref": "#/$defs/nullableString" },
+        "round_number": { "type": ["integer", "null"], "minimum": 1 },
+        "throw_id": { "$ref": "#/$defs/nullableString" },
+        "event_id": { "$ref": "#/$defs/nullableString" },
+        "tick": { "$ref": "#/$defs/nullableInt" },
+        "enemies_blinded": { "$ref": "#/$defs/nullableInt" },
+        "teammates_blinded": { "$ref": "#/$defs/nullableInt" },
+        "enemy_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
+        "area_callout": { "$ref": "#/$defs/nullableString" },
+        "start_area_callout": { "$ref": "#/$defs/nullableString" },
+        "start_radar_position": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/radarPosition" }
+          ]
+        },
+        "end_radar_position": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/radarPosition" }
+          ]
+        }
+      }
+    },
+    "flashMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enemy_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_blind_avg_sec_per_flash": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "effective_flash_count": { "$ref": "#/$defs/nullableInt" },
+        "team_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "team_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "self_blind_duration_total_sec": { "type": ["number", "null"], "minimum": 0 },
+        "self_blind_count": { "$ref": "#/$defs/nullableInt" },
+        "best_flash_throw": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/bestFlashThrow" }
+          ]
+        }
+      }
+    },
+    "mistakeCode": {
+      "type": "string",
+      "enum": [
+        "CAUGHT_WITH_UTILITY",
+        "FATAL_TEAM_FLASH",
+        "UNTRADED_EARLY_DEATH",
+        "WASTED_UTILITY_CLUSTER",
+        "TEAM_DAMAGE_EXCESS",
+        "EXPOSED_BOMB_PLANT",
+        "LATE_RETAKE_NO_TIME",
+        "REPEATED_ZONE_DEATH"
+      ]
+    },
+    "mistakeRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "severity"],
+      "properties": {
+        "mistake_id": { "$ref": "#/$defs/nullableString" },
+        "player_id": { "$ref": "#/$defs/nullableString" },
+        "team_id": { "$ref": "#/$defs/nullableString" },
+        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "round_id": { "$ref": "#/$defs/nullableString" },
+        "round_number": { "type": ["integer", "null"], "minimum": 1 },
+        "code": { "$ref": "#/$defs/mistakeCode" },
+        "category": { "$ref": "#/$defs/nullableString" },
+        "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+        "area_callout": { "$ref": "#/$defs/nullableString" },
+        "radar_position": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/radarPosition" }
+          ]
+        },
+        "tick": { "$ref": "#/$defs/nullableInt" },
+        "event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "weapon_id": { "$ref": "#/$defs/nullableString" },
+        "metric_value": { "$ref": "#/$defs/nullableNumber" },
+        "suggestion_key": { "$ref": "#/$defs/nullableString" },
+        "detail": { "$ref": "#/$defs/nullableString" }
       }
     },
     "boundaries": {
@@ -373,6 +488,9 @@
         "end_radar_position": { "$ref": "#/$defs/radarPosition" },
         "enemies_blinded": { "$ref": "#/$defs/nullableInt" },
         "teammates_blinded": { "$ref": "#/$defs/nullableInt" },
+        "enemy_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
+        "team_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
+        "self_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
         "damage_dealt": { "type": ["number", "null"], "minimum": 0 },
         "popped_midair": { "type": ["boolean", "null"] },
         "failed": { "type": ["boolean", "null"] },

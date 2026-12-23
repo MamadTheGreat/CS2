@@ -11,6 +11,7 @@ import {
   getLocale,
   renderEmptyState,
   t,
+  toPersianDigits,
 } from '../../core/ui.js';
 import {
   formatMapLabel,
@@ -19,17 +20,748 @@ import {
 } from '../../core/maps-meta.js';
 import {
   DETAIL_TABS,
+  MISTAKE_SEVERITIES,
   buildLocalFallbackRecap,
   computeScoreboardRows,
   extractMatchDetailMetrics,
+  extractMatchMistakesState,
   filterAndSortMatches,
+  filterMistakesBySeverity,
   formatTurningPointReason,
+  getMistakeCopyFallback,
   hasDemoArchive,
   modeDisplayLabel,
   resultClass,
   resultText,
   sortScoreboardRows,
 } from './matches-data.js';
+import { renderHitboxSvgHtml } from '../../components/hitbox-svg.js';
+
+function locDigits(val, locale) {
+  const s = fmtDigits(val);
+  return locale === 'fa' ? toPersianDigits(s) : s;
+}
+
+function locNum(val, decimals, locale) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '—';
+  const raw = decimals > 0 ? num.toFixed(decimals) : String(Math.round(num));
+  return locale === 'fa' ? toPersianDigits(raw) : raw;
+}
+
+function locPct(val, decimals, locale) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '—';
+  const s = locNum(num, decimals, locale);
+  return locale === 'fa' ? `${s}٪` : `${s}%`;
+}
+
+function getAimRatingTier(rating, isFa) {
+  if (rating === null || !Number.isFinite(Number(rating))) {
+    return { cls: 'is-muted', label: isFa ? 'نمونه ناکافی' : 'Insufficient sample' };
+  }
+  const r = Number(rating);
+  if (r >= 78) return { cls: 'is-elite', label: isFa ? 'سطح بسیار بالا' : 'Sharp / Elite' };
+  if (r >= 60) return { cls: 'is-solid', label: isFa ? 'پایدار و خوب' : 'Solid' };
+  if (r >= 42) return { cls: 'is-mid', label: isFa ? 'نیازمند تثبیت' : 'Developing' };
+  return { cls: 'is-low', label: isFa ? 'اولویت تمرین' : 'Needs focus' };
+}
+
+function trAim(locale, key, vars, fallback) {
+  if (getLocale() === locale) {
+    const resolved = t(key, vars || {}, '');
+    if (resolved && resolved !== key) return resolved;
+  }
+  return fallback;
+}
+
+function trFlash(locale, key, vars, fallback) {
+  if (getLocale() === locale) {
+    const resolved = t(key, vars || {}, '');
+    if (resolved && resolved !== key) return resolved;
+  }
+  return fallback;
+}
+
+function trMistake(locale, key, vars, fallback) {
+  if (getLocale() === locale) {
+    const resolved = t(key, vars || {}, '');
+    if (resolved && resolved !== key) return resolved;
+  }
+  return fallback;
+}
+
+export function renderMistakesSectionHtml(
+  mistakesState = null,
+  _match = null,
+  {
+    locale = getLocale(),
+    severityFilter = 'all',
+    addedIds = null,
+    savingId = '',
+    hasDemo = false,
+    hasOverviewOrDeep = false,
+    demoLoading = false,
+    mistakesLoading = false,
+    driveConnected = true,
+  } = {}
+) {
+  const isFa = locale === 'fa';
+  const activeSev = MISTAKE_SEVERITIES.includes(String(severityFilter)) ? String(severityFilter) : 'all';
+  const addedSet = addedIds instanceof Set ? addedIds : new Set(Array.isArray(addedIds) ? addedIds : []);
+  const fmtCount = (n) => (n == null || !Number.isFinite(Number(n)) ? '—' : isFa ? toPersianDigits(String(Math.round(Number(n)))) : String(Math.round(Number(n))));
+
+  const title = trMistake(locale, 'mistakes.title', null, isFa ? 'یابندهٔ اشتباهات راندی (Mistake Finder)' : 'Round Mistake Finder');
+  const subtitle = trMistake(
+    locale,
+    'mistakes.subtitle',
+    null,
+    isFa
+      ? 'تشخیص قطعی ۸ دسته اشتباه پرتکرار از رویدادهای واقعی دمو بدون حدس هوش مصنوعی'
+      : 'Deterministic detection across 8 mistake categories from real demo events (zero AI guesswork)'
+  );
+
+  if ((demoLoading || mistakesLoading) && (!mistakesState || mistakesState.status === 'unavailable')) {
+    return `
+      <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="loading" aria-busy="true" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-mistakes-head">
+          <div>
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(trMistake(locale, 'mistakes.loading', null, isFa ? 'در حال تحلیل رویدادهای دمو برای یافتن اشتباهات...' : 'Scanning round events for mistakes...'))}</p>
+          </div>
+        </div>
+        <div class="skeleton" style="height:84px;width:100%"></div>
+        <div class="skeleton" style="height:120px;width:100%"></div>
+      </section>`;
+  }
+
+  if (!hasDemo && !hasOverviewOrDeep && (!mistakesState || mistakesState.status === 'unavailable')) {
+    return `
+      <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="scoreboard-only" dir="${isFa ? 'rtl' : 'ltr'}">
+        ${renderEmptyState({
+          title: trMistake(locale, 'mistakes.scoreboardOnlyTitle', null, isFa ? 'تحلیل اشتباهات نیازمند فایل دمو است' : 'Mistake analysis requires a parsed demo'),
+          description: trMistake(
+            locale,
+            'mistakes.scoreboardOnlyDesc',
+            null,
+            isFa
+              ? 'این مسابقه فقط با اسکوربورد ثبت شده و رویدادهای راندبه‌راند برای تشخیص اشتباه ندارد.'
+              : 'This match is scoreboard-only and lacks round-by-round events for mistake detection.'
+          ),
+          ctaLabel: trMistake(locale, 'mistakes.uploadCta', null, isFa ? 'آپلود دمو' : 'Upload Demo'),
+          ctaHref: '/upload',
+        })}
+      </section>`;
+  }
+
+  if (hasDemo && !hasOverviewOrDeep && !driveConnected) {
+    return `
+      <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="drive-disconnected" dir="${isFa ? 'rtl' : 'ltr'}">
+        ${renderEmptyState({
+          title: trMistake(locale, 'mistakes.driveDisconnectedTitle', null, isFa ? 'برای تحلیل اشتباهات راندی، Google Drive را وصل کنید' : 'Connect Google Drive to scan match mistakes'),
+          description: trMistake(
+            locale,
+            'mistakes.driveDisconnectedDesc',
+            null,
+            isFa
+              ? 'دادهٔ عمیق راندها (deep.json) در پوشهٔ شخصی CS2 Data ذخیره شده است.'
+              : 'Full round telemetry (deep.json) is stored inside your personal CS2 Data folder.'
+          ),
+          ctaLabel: trMistake(locale, 'mistakes.connectDriveCta', null, isFa ? 'اتصال Drive' : 'Connect Drive'),
+          ctaAction: 'connect-drive',
+        })}
+      </section>`;
+  }
+
+  if (!mistakesState || mistakesState.status === 'unavailable') {
+    return `
+      <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="unavailable" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-mistakes-head">
+          <div>
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(subtitle)}</p>
+          </div>
+        </div>
+        ${renderEmptyState({
+          title: trMistake(locale, 'mistakes.unavailableTitle', null, isFa ? 'دادهٔ کافی برای تشخیص اشتباهات ثبت نشده است' : 'Insufficient telemetry for mistake detection'),
+          description: mistakesState?.limitation
+            ? String(mistakesState.limitation)
+            : trMistake(
+                locale,
+                'mistakes.unavailableDesc',
+                null,
+                isFa
+                  ? 'این دمو فاقد جریان رویدادهای راندبه‌راند موردنیاز برای اجرای موتور قطعی است.'
+                  : 'This demo does not include the round event streams required by the deterministic engine.'
+              ),
+        })}
+      </section>`;
+  }
+
+  const allList = Array.isArray(mistakesState.mistakes) ? mistakesState.mistakes : [];
+  const filtered = filterMistakesBySeverity(allList, activeSev);
+  const sum = mistakesState.summary || {};
+  const scopeLabel =
+    mistakesState.scope === 'match'
+      ? trMistake(locale, 'mistakes.scopeMatch', null, isFa ? 'نمای کل بازی (شناسهٔ بازیکن در دمو تطبیق نیافت)' : 'Full match view (player ID could not be matched in demo)')
+      : trMistake(locale, 'mistakes.scopePlayer', null, isFa ? 'تمرکز: عملکرد فردی شما' : 'Scope: Your personal gameplay');
+
+  const sevLabels = {
+    all: trMistake(locale, 'mistakes.filterAll', null, isFa ? 'همه' : 'All'),
+    high: trMistake(locale, 'mistakes.filterHigh', null, isFa ? 'زیاد' : 'High'),
+    medium: trMistake(locale, 'mistakes.filterMedium', null, isFa ? 'متوسط' : 'Medium'),
+    low: trMistake(locale, 'mistakes.filterLow', null, isFa ? 'کم' : 'Low'),
+  };
+  const sevBadgeLabels = {
+    high: trMistake(locale, 'mistakes.severity.high', null, isFa ? 'زیاد' : 'High'),
+    medium: trMistake(locale, 'mistakes.severity.medium', null, isFa ? 'متوسط' : 'Medium'),
+    low: trMistake(locale, 'mistakes.severity.low', null, isFa ? 'کم' : 'Low'),
+  };
+  const catFallback = {
+    positioning: isFa ? 'پوزیشن‌گیری' : 'Positioning',
+    utility: isFa ? 'یوتیلیتی' : 'Utility',
+    discipline: isFa ? 'انضباط تیمی' : 'Team Discipline',
+    objective: isFa ? 'آبجکتیو / بمب' : 'Objective / Bomb',
+    timing: isFa ? 'تایمینگ' : 'Timing',
+  };
+
+  const countsByFilter = {
+    all: sum.total ?? allList.length,
+    high: sum.high ?? 0,
+    medium: sum.medium ?? 0,
+    low: sum.low ?? 0,
+  };
+
+  const limitedBanner =
+    mistakesState.status === 'limited'
+      ? `<div class="match-mistakes-note" data-mistakes-limited>${esc(
+          trMistake(locale, 'mistakes.limitedNote', null, isFa ? 'پوشش جزئی قوانین در این دمو — برخی جریان‌های داده برای بررسی کامل موجود نبودند.' : 'Partial rule coverage — some demo streams were unavailable in this file.')
+        )}</div>`
+      : '';
+
+  if (allList.length === 0) {
+    return `
+      <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="clean" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-mistakes-head">
+          <div>
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(subtitle)}</p>
+          </div>
+          <span class="match-mistakes-scope">${esc(scopeLabel)}</span>
+        </div>
+        ${limitedBanner}
+        ${renderEmptyState({
+          title: trMistake(locale, 'mistakes.cleanTitle', null, isFa ? 'اشتباه قابل‌توجهی در این بازی ثبت نشد' : 'No significant mistakes detected'),
+          description: trMistake(
+            locale,
+            'mistakes.cleanDesc',
+            null,
+            isFa
+              ? 'تمام قوانین فعال بررسی شدند و الگوی اشتباه بحرانی یا پرتکرار شناسایی نشد.'
+              : 'All active rules were evaluated and no critical or repeated mistake patterns were triggered.'
+          ),
+        })}
+      </section>`;
+  }
+
+  const cardsHtml = filtered.length
+    ? filtered
+        .map((m, idx) => {
+          const mid = String(m.mistake_id || `${m.code}_${m.round_number ?? 'm'}_${idx}`);
+          const sev = m.severity === 'high' || m.severity === 'low' ? m.severity : 'medium';
+          const fallbackCopy = getMistakeCopyFallback(m.code, locale);
+          const itemTitle = trMistake(locale, `mistakes.codes.${m.code}.title`, null, fallbackCopy.title);
+          const itemTip = trMistake(locale, `mistakes.codes.${m.code}.suggestion`, null, fallbackCopy.suggestion);
+          const catLabel = trMistake(locale, `mistakes.category.${m.category}`, null, catFallback[m.category] || m.category || '');
+          const roundText =
+            m.round_number != null
+              ? trMistake(
+                  locale,
+                  'mistakes.roundLabel',
+                  { round: isFa ? toPersianDigits(String(m.round_number)) : String(m.round_number) },
+                  isFa ? `راند ${toPersianDigits(String(m.round_number))}` : `Round ${m.round_number}`
+                )
+              : trMistake(locale, 'mistakes.matchLevelLabel', null, isFa ? 'الگوی کل بازی' : 'Match Pattern');
+          const calloutText = m.area_callout || trMistake(locale, 'mistakes.calloutUnknown', null, isFa ? 'نامشخص' : 'Unknown');
+          const isAdded = addedSet.has(mid);
+          const isSaving = savingId === mid;
+          const todoLabel = isSaving
+            ? trMistake(locale, 'mistakes.btnAddingTodo', null, isFa ? 'در حال افزودن...' : 'Adding...')
+            : isAdded
+              ? trMistake(locale, 'mistakes.btnAddedTodo', null, isFa ? 'به To-Do اضافه شد' : 'Added to To-Do')
+              : trMistake(locale, 'mistakes.btnAddTodo', null, isFa ? 'افزودن به To-Do تمرین' : 'Add to Practice To-Do');
+          const askLabel = trMistake(locale, 'mistakes.btnAskCoach', null, isFa ? 'پرسش از مربی دربارهٔ این اشتباه' : 'Ask Coach about this mistake');
+
+          return `
+            <article class="match-mistake-card match-mistake-card--${sev}" data-mistake-card data-mistake-id="${esc(mid)}" data-mistake-code="${esc(m.code)}" data-mistake-severity="${sev}">
+              <div class="match-mistake-card__top">
+                <div class="match-mistake-card__badges">
+                  <span class="match-mistake-sev match-mistake-sev--${sev}">${esc(sevBadgeLabels[sev])}</span>
+                  ${catLabel ? `<span class="match-mistake-cat">${esc(catLabel)}</span>` : ''}
+                </div>
+                <span class="match-mistake-meta">${esc(roundText)} · <span class="dir-ltr">${esc(calloutText)}</span></span>
+              </div>
+              <h3 class="match-mistake-card__title">${esc(itemTitle)}</h3>
+              ${m.detail ? `<p class="match-mistake-card__detail dir-auto">${esc(m.detail)}</p>` : ''}
+              ${itemTip ? `<p class="match-mistake-card__tip">${esc(itemTip)}</p>` : ''}
+              <div class="match-mistake-card__actions">
+                <button
+                  type="button"
+                  class="btn btn--outline btn--sm match-mistake-todo-btn${isAdded ? ' is-added' : ''}"
+                  data-mistake-todo="${esc(mid)}"
+                  ${isAdded || isSaving ? 'disabled' : ''}
+                >${esc(todoLabel)}</button>
+                <button
+                  type="button"
+                  class="btn btn--accent-outline btn--sm"
+                  data-mistake-ask="${esc(mid)}"
+                >${esc(askLabel)}</button>
+              </div>
+            </article>`;
+        })
+        .join('')
+    : `<p class="text-xs text-muted" data-mistakes-filter-empty>${esc(
+        trMistake(locale, 'mistakes.filterEmpty', null, isFa ? 'در سطح شدت انتخاب‌شده اشتباهی وجود ندارد.' : 'No mistakes match the selected severity filter.')
+      )}</p>`;
+
+  return `
+    <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="${esc(mistakesState.status)}" dir="${isFa ? 'rtl' : 'ltr'}">
+      <div class="match-mistakes-head">
+        <div>
+          <h2 class="text-sm">${esc(title)}</h2>
+          <p class="text-xs text-muted">${esc(subtitle)}</p>
+        </div>
+        <span class="match-mistakes-scope">${esc(scopeLabel)}</span>
+      </div>
+
+      <div class="match-mistakes-summary">
+        <div class="match-mistakes-stat">
+          <span>${esc(trMistake(locale, 'mistakes.summaryTotal', null, isFa ? 'مجموع اشتباهات' : 'Total Mistakes'))}</span>
+          <b>${esc(fmtCount(countsByFilter.all))}</b>
+        </div>
+        <div class="match-mistakes-stat match-mistakes-stat--high">
+          <span>${esc(trMistake(locale, 'mistakes.summaryHigh', null, isFa ? 'شدت زیاد' : 'High Severity'))}</span>
+          <b>${esc(fmtCount(countsByFilter.high))}</b>
+        </div>
+        <div class="match-mistakes-stat match-mistakes-stat--medium">
+          <span>${esc(trMistake(locale, 'mistakes.summaryMedium', null, isFa ? 'شدت متوسط' : 'Medium Severity'))}</span>
+          <b>${esc(fmtCount(countsByFilter.medium))}</b>
+        </div>
+        <div class="match-mistakes-stat match-mistakes-stat--low">
+          <span>${esc(trMistake(locale, 'mistakes.summaryLow', null, isFa ? 'شدت کم' : 'Low Severity'))}</span>
+          <b>${esc(fmtCount(countsByFilter.low))}</b>
+        </div>
+      </div>
+
+      ${limitedBanner}
+
+      <div class="match-mistakes-filters" role="group" aria-label="${esc(title)}">
+        ${MISTAKE_SEVERITIES.map((sev) => {
+          const isActive = activeSev === sev;
+          return `<button
+            type="button"
+            class="match-mistake-filter match-mistake-filter--${sev}${isActive ? ' is-active' : ''}"
+            data-mistake-severity="${sev}"
+            aria-pressed="${isActive ? 'true' : 'false'}"
+          >${esc(sevLabels[sev])} (${esc(fmtCount(countsByFilter[sev]))})</button>`;
+        }).join('')}
+      </div>
+
+      <div class="match-mistakes-list">
+        ${cardsHtml}
+      </div>
+    </section>
+  `;
+}
+
+function formatFlashSec(val, locale, isFa) {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
+  const fixed = Number(val).toFixed(2).replace(/\.?0+$/, '');
+  const digits = isFa ? toPersianDigits(fixed) : fixed;
+  const unit = trFlash(locale, 'flashMetrics.unitSec', null, isFa ? 'ثانیه' : 's');
+  return isFa ? `${digits} ${unit}` : `${digits}${unit}`;
+}
+
+export function renderFlashDurationCardsHtml(utility = null, flashMetrics = null, { locale = getLocale() } = {}) {
+  const isFa = locale === 'fa';
+  const fm = flashMetrics || utility?.flash_metrics || null;
+  const title = trFlash(locale, 'flashMetrics.title', null, isFa ? 'مدت زمان تأثیر فلش' : 'Flash Blind Duration');
+  const subtitle = trFlash(
+    locale,
+    'flashMetrics.subtitle',
+    null,
+    isFa ? 'تفکیک دقیق ثانیه‌های کورشدن دشمن، هم‌تیمی و خود در این بازی' : 'Exact seconds spent blinding enemies, teammates, and yourself'
+  );
+
+  if (!fm) {
+    const unavailable = trFlash(
+      locale,
+      'flashMetrics.unavailable',
+      null,
+      isFa
+        ? 'مدت دقیق کورشدن فلش در این بازی ثبت نشده است (در دموهای جدید محاسبه می‌شود).'
+        : 'Detailed flash blind duration is unavailable for this match (calculated in newly parsed demos).'
+    );
+    return `
+      <div class="match-flash-panel match-flash-panel--empty" data-match-flash-duration data-flash-duration-unavailable="1">
+        <div class="match-flash-panel__head">
+          <strong class="text-xs">${esc(title)}</strong>
+          <span class="text-xs text-muted">${esc(unavailable)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  const fmtCount = (n) => (n !== null && n !== undefined && Number.isFinite(Number(n)) ? (isFa ? toPersianDigits(String(Math.round(Number(n)))) : String(Math.round(Number(n)))) : null);
+  const enTotal = fm.enemy_blind_duration_total_sec;
+  const avgFlash = fm.enemy_blind_avg_sec_per_flash;
+  const tmTotal = fm.team_blind_duration_total_sec;
+  const sfTotal = fm.self_blind_duration_total_sec;
+  const enCount = fmtCount(fm.enemy_blind_count);
+  const effCount = fmtCount(fm.effective_flash_count);
+  const tmCount = fmtCount(fm.team_blind_count);
+  const sfCount = fmtCount(fm.self_blind_count);
+
+  const labelEn = trFlash(locale, 'flashMetrics.enemyBlindTotal', null, isFa ? 'کورشدن دشمن' : 'Enemy Blind');
+  const labelAvg = trFlash(locale, 'flashMetrics.avgPerFlash', null, isFa ? 'میانگین هر فلش' : 'Avg / Flash');
+  const labelTeam = trFlash(locale, 'flashMetrics.teamBlindTotal', null, isFa ? 'کورشدن هم‌تیمی' : 'Team Blind');
+  const labelSelf = trFlash(locale, 'flashMetrics.selfBlindTotal', null, isFa ? 'کورشدن خودی' : 'Self Blind');
+
+  const enSub = enCount ? trFlash(locale, 'flashMetrics.blindEvents', { count: enCount }, isFa ? `${enCount} مورد` : `${enCount} blind(s)`) : '—';
+  const avgSub = effCount
+    ? trFlash(locale, 'flashMetrics.effectiveFlashes', { count: effCount }, isFa ? `${effCount} فلش مؤثر` : `${effCount} effective flash(es)`)
+    : avgFlash === null
+      ? trFlash(locale, 'flashMetrics.zeroFlashesHint', null, isFa ? 'بدون پرتاب فلش' : 'No flashes thrown')
+      : '—';
+  const tmSub = tmCount ? trFlash(locale, 'flashMetrics.blindEvents', { count: tmCount }, isFa ? `${tmCount} مورد` : `${tmCount} blind(s)`) : '—';
+  const sfSub = sfCount ? trFlash(locale, 'flashMetrics.blindEvents', { count: sfCount }, isFa ? `${sfCount} مورد` : `${sfCount} blind(s)`) : '—';
+
+  const best = fm.best_flash_throw;
+  let bestHtml = '';
+  if (best && Number(best.enemy_blind_duration_sec) > 0) {
+    const bRound = best.round_number != null ? (isFa ? toPersianDigits(String(best.round_number)) : String(best.round_number)) : '—';
+    const bCallout = best.area_callout || trFlash(locale, 'flashMetrics.calloutUnknown', null, isFa ? 'نامشخص' : 'Unknown');
+    const bEnemies = best.enemies_blinded != null ? (isFa ? toPersianDigits(String(best.enemies_blinded)) : String(best.enemies_blinded)) : '0';
+    const bSec = isFa ? toPersianDigits(Number(best.enemy_blind_duration_sec).toFixed(2).replace(/\.?0+$/, '')) : Number(best.enemy_blind_duration_sec).toFixed(2).replace(/\.?0+$/, '');
+    const bestTitle = trFlash(locale, 'flashMetrics.bestFlashTitle', null, isFa ? 'بهترین فلش بازی' : 'Best Flash Throw');
+    const bestMeta = trFlash(
+      locale,
+      'flashMetrics.bestFlashMeta',
+      { round: bRound, callout: bCallout, enemies: bEnemies, sec: bSec },
+      isFa
+        ? `راند ${bRound} · ${bCallout} · ${bEnemies} دشمن (${bSec} ثانیه)`
+        : `R${bRound} · ${bCallout} · ${bEnemies} enemy (${bSec}s)`
+    );
+    const teamWarn = best.teammates_blinded > 0
+      ? trFlash(
+          locale,
+          'flashMetrics.bestFlashTeamNote',
+          { count: isFa ? toPersianDigits(String(best.teammates_blinded)) : String(best.teammates_blinded) },
+          isFa ? `${toPersianDigits(String(best.teammates_blinded))} هم‌تیمی` : `${best.teammates_blinded} team`
+        )
+      : '';
+    bestHtml = `
+      <div class="match-best-flash" data-best-flash-throw>
+        <div class="match-best-flash__body">
+          <span class="match-best-flash__label">${esc(bestTitle)}</span>
+          <strong class="match-best-flash__meta">${esc(bestMeta)}</strong>
+        </div>
+        ${teamWarn ? `<span class="match-best-flash__warn">${esc(teamWarn)}</span>` : ''}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="match-flash-panel" data-match-flash-duration dir="${isFa ? 'rtl' : 'ltr'}">
+      <div class="match-flash-panel__head">
+        <strong class="text-xs">${esc(title)}</strong>
+        <span class="text-xs text-muted">${esc(subtitle)}</span>
+      </div>
+      <div class="match-flash-grid">
+        <div class="match-flash-tile match-flash-tile--enemy" data-flash-card="enemy">
+          <span class="match-flash-tile__label">${esc(labelEn)}</span>
+          <b class="match-flash-tile__value num">${esc(formatFlashSec(enTotal, locale, isFa))}</b>
+          <span class="match-flash-tile__sub">${esc(enSub)}</span>
+        </div>
+        <div class="match-flash-tile match-flash-tile--avg" data-flash-card="avg">
+          <span class="match-flash-tile__label">${esc(labelAvg)}</span>
+          <b class="match-flash-tile__value num">${esc(formatFlashSec(avgFlash, locale, isFa))}</b>
+          <span class="match-flash-tile__sub">${esc(avgSub)}</span>
+        </div>
+        <div class="match-flash-tile match-flash-tile--team ${Number(tmTotal) > 0 ? 'has-warning' : ''}" data-flash-card="team">
+          <span class="match-flash-tile__label">${esc(labelTeam)}</span>
+          <b class="match-flash-tile__value num">${esc(formatFlashSec(tmTotal, locale, isFa))}</b>
+          <span class="match-flash-tile__sub">${esc(tmSub)}</span>
+        </div>
+        <div class="match-flash-tile match-flash-tile--self ${Number(sfTotal) > 0 ? 'has-warning' : ''}" data-flash-card="self">
+          <span class="match-flash-tile__label">${esc(labelSelf)}</span>
+          <b class="match-flash-tile__value num">${esc(formatFlashSec(sfTotal, locale, isFa))}</b>
+          <span class="match-flash-tile__sub">${esc(sfSub)}</span>
+        </div>
+      </div>
+      ${bestHtml}
+    </div>
+  `;
+}
+
+/**
+ * Renders the "Aim Mechanics & Hitbox" section for Match Detail views.
+ * Strictly honors Zero-Hallucination null-safety for legacy and scoreboard-only matches.
+ */
+export function renderAimMechanicsSectionHtml(
+  metrics = {},
+  {
+    locale = getLocale(),
+    hasDemo = false,
+    hasOverview = false,
+    demoLoading = false,
+    driveConnected = true,
+  } = {}
+) {
+  const isFa = locale === 'fa';
+  const title = trAim(locale, 'aimMechanics.title', null, isFa ? 'مکانیک تیراندازی و Hitbox' : 'Aim Mechanics & Hitbox');
+  const subtitle = trAim(
+    locale,
+    'aimMechanics.subtitle',
+    null,
+    isFa
+      ? 'دقت پیش‌نشانه، زمان واکنش (TTD)، توقف پیش از شلیک، کنترل اسپری و محل اصابت گلوله'
+      : 'Crosshair placement, time to damage, counter-strafing, spray control, and bullet hitbox breakdown'
+  );
+
+  if (demoLoading && !hasOverview) {
+    return `
+      <section class="card stack stack--sm match-aim-card" data-aim-state="loading" aria-busy="true" aria-label="${esc(title)}">
+        <div class="match-aim-head">
+          <div>
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(isFa ? 'در حال بارگذاری جزئیات مکانیکی دمو...' : 'Loading demo aim telemetry...')}</p>
+          </div>
+        </div>
+        <div class="skeleton" style="height:120px;width:100%"></div>
+        <div class="skeleton" style="height:240px;width:100%"></div>
+      </section>`;
+  }
+
+  if (!hasDemo && !hasOverview) {
+    return `
+      <section class="card stack stack--sm match-aim-card" data-aim-state="scoreboard-only" aria-label="${esc(title)}">
+        <div class="match-aim-head">
+          <div>
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(subtitle)}</p>
+          </div>
+        </div>
+        <div class="match-aim-legacy-note">
+          <div class="match-aim-legacy-note__body">
+            <strong>${esc(isFa ? 'این مسابقه فقط به‌صورت اسکوربورد ثبت شده است' : 'Scoreboard-only match')}</strong>
+            <p class="text-xs text-secondary">${esc(
+              isFa
+                ? 'محاسبهٔ متریک‌های مکانیکی ایم (TTD، Counter-Strafe، Crosshair Placement، Spray) و نمای بدن Hitbox نیازمند فایل دمو (.dem) است.'
+                : 'Aim Rating, TTD, Counter-Strafe%, Crosshair Placement, Spray Control, and interactive Hitbox analytics require a parsed .dem replay.'
+            )}</p>
+          </div>
+          <a class="btn btn--outline btn--sm" href="/upload" data-nav-link>${esc(isFa ? 'آپلود دمو' : 'Upload Demo')}</a>
+        </div>
+      </section>`;
+  }
+
+  if (hasDemo && !hasOverview && !driveConnected) {
+    return `
+      <section class="card stack stack--sm match-aim-card" data-aim-state="drive-disconnected" aria-label="${esc(title)}">
+        <div class="match-aim-head">
+          <div>
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(subtitle)}</p>
+          </div>
+        </div>
+        <div class="match-aim-legacy-note">
+          <div class="match-aim-legacy-note__body">
+            <strong>${esc(isFa ? 'برای مشاهدهٔ مکانیک تیراندازی و Hitbox درایو را وصل کنید' : 'Connect Google Drive to view Aim Mechanics & Hitbox')}</strong>
+            <p class="text-xs text-secondary">${esc(
+              isFa
+                ? 'فایل خلاصهٔ دمو در پوشهٔ شخصی CS2 Data ذخیره شده است و پس از اتصال نمایش داده می‌شود.'
+                : 'Your parsed demo overview sits inside your personal CS2 Data Drive folder.'
+            )}</p>
+          </div>
+          <button type="button" class="btn btn--primary btn--sm" data-matches-action="connect-drive">${esc(isFa ? 'اتصال Drive' : 'Connect Drive')}</button>
+        </div>
+      </section>`;
+  }
+
+  const am = metrics?.aimMechanics || null;
+  const hg = metrics?.hitgroupBreakdown || am?.hitgroups || null;
+
+  const hasAnyAimValue = Boolean(
+    am &&
+      (am.aim_rating !== null ||
+        am.time_to_damage_ms !== null ||
+        am.counter_strafe_pct !== null ||
+        am.crosshair_placement_deg !== null ||
+        am.spray_control_score !== null ||
+        am.first_shot_accuracy_pct !== null ||
+        am.spotted_accuracy_pct !== null)
+  );
+  const hitboxMarkup = renderHitboxSvgHtml(hg, { locale, showHeader: true });
+  const hasHitboxData = hitboxMarkup.includes('data-hitbox-available="1"');
+
+  if (!hasAnyAimValue && !hasHitboxData) {
+    return `
+      <section class="card stack stack--md match-aim-card" data-aim-state="legacy-unavailable" aria-label="${esc(title)}">
+        <div class="match-aim-head">
+          <div>
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(subtitle)}</p>
+          </div>
+        </div>
+        <div class="match-aim-legacy-note">
+          <div class="match-aim-legacy-note__body">
+            <strong>${esc(isFa ? 'متریک‌های مکانیکی برای این دمو ثبت نشده است' : 'Legacy demo — mechanical telemetry unavailable')}</strong>
+            <p class="text-xs text-secondary">${esc(
+              isFa
+                ? 'این دمو پیش از افزودن استخراجگر مکانیکی نسخهٔ ۴ پردازش شده است و فاقد داده‌های تیک سرعت و محل اصابت است. این آمار برای دموهای جدید به‌صورت خودکار ثبت می‌شود.'
+                : 'This match was parsed before tick-level aim mechanics were tracked, so sample-insufficient fields are kept blank rather than estimated. Newly uploaded demos include full Aim & Hitbox analytics.'
+            )}</p>
+          </div>
+        </div>
+        ${hitboxMarkup}
+      </section>`;
+  }
+
+  const rating = am?.aim_rating ?? null;
+  const tier = getAimRatingTier(rating, isFa);
+  const ratingPctWidth = rating === null ? 0 : Math.max(0, Math.min(100, Number(rating)));
+
+  const fmtSampleDuels = (n) =>
+    n != null && n > 0
+      ? (isFa ? `بر اساس ${locDigits(n, locale)} دوئل` : `Across ${n} duels`)
+      : (isFa ? 'دادهٔ کافی ثبت نشده' : 'Insufficient duel sample');
+
+  const metricCards = [
+    {
+      key: 'aim_rating',
+      label: isFa ? 'Aim Rating' : 'Aim Rating',
+      val: rating === null ? '—' : locNum(rating, 1, locale),
+      unit: rating === null ? '' : (isFa ? `/ ${toPersianDigits('100')}` : '/ 100'),
+      sub: rating === null ? (isFa ? 'کمتر از ۳ شاخص معتبر' : 'Needs 3+ valid metrics') : tier.label,
+      cls: tier.cls,
+      isRating: true,
+    },
+    {
+      key: 'time_to_damage_ms',
+      label: isFa ? 'زمان تا آسیب (TTD)' : 'Time to Damage (TTD)',
+      val: am?.time_to_damage_ms == null ? '—' : locNum(am.time_to_damage_ms, 0, locale),
+      unit: am?.time_to_damage_ms == null ? '' : 'ms',
+      sub:
+        am?.time_to_damage_ms == null
+          ? (isFa ? 'نمونه دوئل ناکافی' : 'Insufficient duel sample')
+          : `${fmtSampleDuels(am.sample_ttd_duels ?? am.sample_duels)} · ${isFa ? 'کمتر بهتر' : 'Lower is faster'}`,
+      cls: '',
+    },
+    {
+      key: 'counter_strafe_pct',
+      label: isFa ? 'Counter-Strafe%' : 'Counter-Strafe%',
+      val: am?.counter_strafe_pct == null ? '—' : locPct(am.counter_strafe_pct, 1, locale),
+      unit: '',
+      sub:
+        am?.counter_strafe_pct == null
+          ? (isFa ? 'حداقل ۱۵ شلیک معتبر لازم است' : 'Requires 15+ ballistic shots')
+          : (am?.counter_strafe_shots > 0
+              ? (isFa ? `از ${locDigits(am.counter_strafe_shots, locale)} شلیک بالستیک` : `Across ${am.counter_strafe_shots} ballistic shots`)
+              : (isFa ? 'نسبت توقف دقیق هنگام شلیک' : 'Clean movement stops on fire')),
+      cls: '',
+    },
+    {
+      key: 'crosshair_placement_deg',
+      label: isFa ? 'Crosshair Placement' : 'Crosshair Placement',
+      val: am?.crosshair_placement_deg == null ? '—' : locNum(am.crosshair_placement_deg, 1, locale),
+      unit: am?.crosshair_placement_deg == null ? '' : '°',
+      sub:
+        am?.crosshair_placement_deg == null
+          ? (isFa ? 'نمونه زاویه ناکافی' : 'Insufficient angle sample')
+          : `${fmtSampleDuels(am.sample_duels)} · ${isFa ? 'زاویه کمتر بهتر' : 'Tighter angle is better'}`,
+      cls: '',
+    },
+    {
+      key: 'spray_control_score',
+      label: isFa ? 'کنترل اسپری (Spray)' : 'Spray Control',
+      val: am?.spray_control_score == null ? '—' : locNum(am.spray_control_score, 1, locale),
+      unit: am?.spray_control_score == null ? '' : (isFa ? `/ ${toPersianDigits('100')}` : '/ 100'),
+      sub:
+        am?.spray_control_score == null
+          ? (isFa ? 'حداقل ۳ رگبار پیوسته لازم است' : 'Requires 3+ spray bursts')
+          : (am?.spray_bursts > 0
+              ? (isFa ? `بر اساس ${locDigits(am.spray_bursts, locale)} رگبار (۴+ تیر)` : `Across ${am.spray_bursts} spray bursts`)
+              : (isFa ? 'تداوم اصابت در رگبار' : 'Sustained burst hit consistency')),
+      cls: '',
+    },
+    {
+      key: 'first_shot_accuracy_pct',
+      label: isFa ? 'دقت تیر اول (First-Shot Acc)' : 'First-Shot Acc',
+      val: am?.first_shot_accuracy_pct == null ? '—' : locPct(am.first_shot_accuracy_pct, 1, locale),
+      unit: '',
+      sub:
+        am?.first_shot_accuracy_pct == null
+          ? (isFa ? 'نمونه تیر اول ناکافی' : 'Requires 8+ opening bursts')
+          : (am?.first_shot_attempts > 0
+              ? (isFa ? `از ${locDigits(am.first_shot_attempts, locale)} شروع دوئل` : `Across ${am.first_shot_attempts} opening shots`)
+              : (isFa ? 'اصابت تیر نخست پس از مکث' : 'First-bullet hit rate')),
+      cls: '',
+    },
+  ];
+
+  const metaBits = [];
+  if (am?.spotted_accuracy_pct != null) {
+    metaBits.push(
+      isFa
+        ? `دقت روی هدف دیده‌شده: ${locPct(am.spotted_accuracy_pct, 1, locale)}`
+        : `Spotted Accuracy: ${locPct(am.spotted_accuracy_pct, 1, locale)}`
+    );
+  }
+  if (am?.sample_duels != null && am.sample_duels > 0) {
+    metaBits.push(isFa ? `${locDigits(am.sample_duels, locale)} دوئل بررسی‌شده` : `${am.sample_duels} duels analyzed`);
+  }
+
+  return `
+    <section class="card stack stack--md match-aim-card" data-aim-state="available" aria-label="${esc(title)}">
+      <div class="match-aim-head">
+        <div>
+          <h2 class="text-sm">${esc(title)}</h2>
+          <p class="text-xs text-muted">${esc(subtitle)}</p>
+        </div>
+        ${
+          metaBits.length
+            ? `<div class="meta-row num">${metaBits
+                .map((b) => `<span>${esc(b)}</span>`)
+                .join('<span aria-hidden="true">·</span>')}</div>`
+            : ''
+        }
+      </div>
+
+      <div class="match-aim-grid">
+        ${metricCards
+          .map(
+            (card) => `
+          <article class="match-aim-tile${card.isRating ? ' match-aim-tile--rating' : ''}${card.cls ? ` ${esc(card.cls)}` : ''}${card.val === '—' ? ' is-null' : ''}" data-aim-metric="${esc(card.key)}">
+            <span class="match-aim-tile__label">${esc(card.label)}</span>
+            <div class="match-aim-tile__val-row">
+              <strong class="match-aim-tile__val num dir-ltr">${esc(card.val)}</strong>
+              ${card.unit ? `<span class="match-aim-tile__unit num dir-ltr">${esc(card.unit)}</span>` : ''}
+            </div>
+            ${
+              card.isRating
+                ? `<div class="match-aim-rating-track" aria-hidden="true"><span class="match-aim-rating-fill" style="width:${esc(String(ratingPctWidth))}%"></span></div>`
+                : ''
+            }
+            <span class="match-aim-tile__sub">${esc(card.sub)}</span>
+          </article>`
+          )
+          .join('')}
+      </div>
+
+      ${hitboxMarkup}
+    </section>`;
+}
 
 export function renderArchiveHtml(localState, locale = getLocale()) {
   const isFa = locale === 'fa';
@@ -617,7 +1349,17 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
     const enemyFlashed = metrics.ef || metrics.utility?.enemy_blinds || metrics.utility?.effective_blinds || 0;
     const utilDamage = metrics.ud || metrics.utility?.total_utility_damage || 0;
 
+    const aimMechanicsHtml = renderAimMechanicsSectionHtml(metrics, {
+      locale,
+      hasDemo,
+      hasOverview: Boolean(localState.overviewDoc),
+      demoLoading: Boolean(localState.demoLoading),
+      driveConnected: Boolean(localState.driveConnected),
+    });
+
     return `
+      ${aimMechanicsHtml}
+
       <section class="card stack stack--sm">
         <h2 class="text-sm">${esc(isFa ? 'تفکیک سلاح‌ها' : 'Weapons Breakdown')}</h2>
         ${
@@ -651,8 +1393,29 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
           <div class="match-kv"><span>${esc(isFa ? 'دشمن فلش‌شده' : 'Enemies Flashed')}</span><b>${esc(fmtDigits(enemyFlashed))}</b></div>
           <div class="match-kv"><span>${esc(isFa ? 'دمیج یوتیلیتی' : 'Utility Damage')}</span><b>${esc(fmtDigits(utilDamage))}</b></div>
         </div>
+        ${renderFlashDurationCardsHtml(metrics.utility, metrics.flashMetrics, { locale })}
       </section>
     `;
+  }
+
+  if (tab === 'mistakes') {
+    const mistakesState = extractMatchMistakesState(
+      localState.mistakesResult,
+      metrics.focusPlayer,
+      localState.overviewDoc,
+      localState.deepDoc
+    );
+    return renderMistakesSectionHtml(mistakesState, match, {
+      locale,
+      severityFilter: localState.mistakeSeverity || 'all',
+      addedIds: localState.addedMistakeIds || null,
+      savingId: localState.savingMistakeId || '',
+      hasDemo,
+      hasOverviewOrDeep: Boolean(localState.overviewDoc || localState.deepDoc),
+      demoLoading: Boolean(localState.demoLoading),
+      mistakesLoading: Boolean(localState.mistakesLoading),
+      driveConnected: Boolean(localState.driveConnected),
+    });
   }
 
   // tab === 'recap'
@@ -716,7 +1479,8 @@ export function renderDetailHtml(localState, locale = getLocale()) {
     sides: 'CT / T',
     radar: isFa ? 'رادار ۲بعدی' : '2D Radar',
     economy: isFa ? 'اکونومی و کلاچ' : 'Economy & Clutches',
-    weapons: isFa ? 'سلاح‌ها' : 'Weapons',
+    weapons: trAim(locale, 'aimMechanics.tabLabel', null, isFa ? 'سلاح‌ها و ایم' : 'Weapons & Aim'),
+    mistakes: trMistake(locale, 'mistakes.tabLabel', null, isFa ? 'اشتباهات راندی' : 'Mistakes'),
     recap: isFa ? 'خلاصه بازی' : 'Match Recap',
   };
 

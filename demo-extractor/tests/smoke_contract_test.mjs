@@ -12,8 +12,32 @@ import path from 'node:path';
 import vm from 'node:vm';
 import nodeCrypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-import { buildAiPairFromParsed } from '../node_pipeline.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  buildAiPairFromParsed,
+  buildPlayerTickLookup,
+  buildPlayerTickRoundIndex,
+  collectLiveCombatTickTargets,
+  computeAngularErrorDeg,
+  computeEyePosition,
+  computeLookAngles,
+  computePlayerAimMechanics,
+  computePlayerAimRating,
+  computePlayerCounterStrafeMetrics,
+  computePlayerDuelAndSpottedMetrics,
+  computePlayerFirstShotAndSprayMetrics,
+  computePlayerHitgroupBreakdown,
+  extractCombatPlayerTicks,
+  filterLiveBallisticShots,
+  getWeaponCounterStrafeThreshold,
+  isBallisticWeapon,
+  isNonBallisticWeapon,
+  isShotgunWeapon,
+  normalizeAngleDeg,
+  normalizeHitgroupKey,
+  normalizePlayerTickRow,
+} from '../node_pipeline.mjs';
+import { runV4MetricsHarness } from './v4_metrics_harness_test.mjs';
 import {
   CALLOUT_MAPPING_VERSION,
   SUPPORTED_CALLOUT_MAPS,
@@ -27,6 +51,16 @@ import {
   worldToRadarPixel,
   worldToRadarPoint,
 } from '../map_callouts.mjs';
+import {
+  normalizeHitgroupBreakdownV4,
+  normalizeAimMechanicsV4,
+  aggregateHitgroupBreakdownV4,
+  aggregateAimMechanicsMultiMatch,
+  computeDossierCoachingInsights,
+  extractPersonalDemoTacticalSummary,
+  buildPersonalMatchRecap,
+  buildInstantDemoCoachReport,
+} from '../../server/services/demo-insights.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -4104,9 +4138,17 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     'function buildAdaptiveChatPolicyInstructions(',
     ''
   );
+  const mistakesDefsSrc332 = fs
+    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'mistakes.js'), 'utf8')
+    .replace(/\bexport\s+/g, '');
+  const mistakesDefsChunk332 = extractFnBlock332(
+    mistakesDefsSrc332,
+    'const MISTAKE_DEFINITIONS =',
+    'const MISTAKE_THRESHOLDS ='
+  );
   const chatContextChunk = extractFnBlock332(
     aiChatCtx332,
-    'function extractScopedMatchDemoExtras(',
+    'function normalizeMistakesContextSummary(',
     ''
   );
 
@@ -4114,6 +4156,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   const vmCode332 = [
     localeRegistryModule332,
     radarHelpersChunk,
+    mistakesDefsChunk332,
     rankBenchCfg332,
     rankBenchChunk,
     chatPolicyChunk,
@@ -5973,6 +6016,2700 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     if (prevWin430 === undefined) delete globalThis.window;
     else globalThis.window = prevWin430;
   }
+}
+
+// ---------------------------------------------------------------------------
+// 31. Action 0.1.3 — v4.0 Phase 1-3 Pre-UI Metrics & Replay Fixture Harness
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[31] Action 0.1.3 — v4.0 Phase 1-3 Pre-UI Test Harness & Fixture Contract');
+  let v4HarnessResult = null;
+  let v4HarnessError = '';
+  try {
+    v4HarnessResult = runV4MetricsHarness({ quiet: true });
+  } catch (err) {
+    v4HarnessError = err instanceof Error ? err.message : String(err);
+  }
+  assert(
+    Boolean(v4HarnessResult?.ok) &&
+    v4HarnessResult.ovErrs === 0 &&
+    v4HarnessResult.dpErrs === 0 &&
+    v4HarnessResult.utilityThrows > 0 &&
+    v4HarnessResult.deepBytes > 0 &&
+    v4HarnessResult.deepBytes < 8 * 1024 * 1024,
+    'v4.0 Phase 1-3 reference fixture & schema harness passes (aim/hitgroups/flash/8-mistakes/12-col replay/delta trajectory)',
+    v4HarnessError || `ovErrs=${v4HarnessResult?.ovErrs}, dpErrs=${v4HarnessResult?.dpErrs}, throws=${v4HarnessResult?.utilityThrows}, deepBytes=${v4HarnessResult?.deepBytes}`,
+    'v4.0 Phase 1-3 pre-UI metrics & replay fixture harness verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 32. Action 1.1.1 — Live Combat Tick Extraction, Eye Position & Ballistic Filter
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[32] Action 1.1.1 — Live Tick Columns, Eye Position & Non-Ballistic/Warmup Filtering');
+
+  // 1) Weapon & eye_position normalization checks
+  const nonBallisticOk =
+    ['knife', 'weapon_knife_karambit', 'c4', 'hegrenade', 'flashbang', 'smokegrenade', 'molotov', 'incgrenade', 'decoy', 'weapon_taser', '']
+      .every((w) => isNonBallisticWeapon(w) && !isBallisticWeapon(w)) &&
+    ['weapon_ak47', 'm4a1_silencer', 'awp', 'deagle', 'usp_silencer', 'mp9']
+      .every((w) => isBallisticWeapon(w) && !isNonBallisticWeapon(w));
+
+  const eyeStand = computeEyePosition({ x: -620, y: -1040, z: -140 }, 0);
+  const eyeCrouch = computeEyePosition({ x: -620, y: -1040, z: -140 }, 1);
+  const eyeBad = computeEyePosition({ x: null, y: -1040, z: -140 }, 0);
+  const eyePosOk =
+    eyeStand?.z === -76 &&
+    eyeCrouch?.z === -94 &&
+    eyeBad === null;
+
+  // 2) Normalization across raw demoparser2 uppercase/alias fields vs fixture fields
+  const rawDemRow = normalizePlayerTickRow({
+    tick: 12180,
+    steamid: '76561198000000101',
+    X: -620.14,
+    Y: -1040.26,
+    Z: -140,
+    velocity_X: 60,
+    velocity_Y: 80,
+    velocity_Z: 0,
+    pitch: 1.25,
+    yaw: 53.75,
+    is_scoped: true,
+    duck_amount: 0.5,
+    active_weapon_name: 'weapon_awp',
+    is_alive: true,
+  }, 1);
+  const normRowOk =
+    rawDemRow?.steamid === '76561198000000101' &&
+    rawDemRow?.round_num === 1 &&
+    rawDemRow?.velocity_x === 60 &&
+    rawDemRow?.velocity_y === 80 &&
+    rawDemRow?.velocity_z === 0 &&
+    rawDemRow?.speed_2d === 100 &&
+    rawDemRow?.pitch === 1.25 &&
+    rawDemRow?.yaw === 53.75 &&
+    rawDemRow?.is_scoped === true &&
+    rawDemRow?.duck_amount === 0.5 &&
+    rawDemRow?.active_weapon === 'awp' &&
+    rawDemRow?.eye_position?.z === -85;
+
+  // 3) Exclusion of Warmup, freeze-time, knife round, and non-ballistic shots/events
+  const testRounds111 = [
+    { round_num: 1, start_tick: 1000, freeze_end_tick: 1200, end_tick: 2500, official_end_tick: 2600, is_knife_round: true },
+    { round_num: 2, start_tick: 3000, freeze_end_tick: 3640, end_tick: 7000, official_end_tick: 7100, is_knife_round: false },
+  ];
+  const testShots111 = [
+    { tick: 400, round_num: null, steamid: '101', weapon: 'ak47' },          // Warmup
+    { tick: 1500, round_num: 1, steamid: '101', weapon: 'knife' },          // Knife round + knife
+    { tick: 3200, round_num: 2, steamid: '101', weapon: 'ak47' },           // Freeze-time shot
+    { tick: 4100, round_num: 2, steamid: '101', weapon: 'weapon_flashbang' }, // Utility
+    { tick: 4200, round_num: 2, steamid: '101', weapon: 'weapon_ak47' },    // Valid live ballistic
+  ];
+  const liveBallistic111 = filterLiveBallisticShots(testShots111, testRounds111);
+  const targets111 = collectLiveCombatTickTargets({
+    shots: testShots111,
+    damages: [
+      { tick: 500, round_num: null, weapon: 'ak47' },      // Warmup
+      { tick: 4500, round_num: 2, weapon: 'hegrenade' },   // Utility dmg excluded
+      { tick: 4600, round_num: 2, weapon: 'ak47' },        // Valid live dmg -> adds 4600 + lookbacks
+    ],
+    kills: [{ tick: 1800, round_num: 1, weapon: 'knife' }], // Knife round excluded
+    rounds: testRounds111,
+    tickRate: 64,
+  });
+  const filterOk =
+    liveBallistic111.length === 1 &&
+    liveBallistic111[0].tick === 4200 &&
+    liveBallistic111[0].weapon === 'ak47' &&
+    targets111.includes(4200) &&
+    targets111.includes(4600) &&
+    targets111.includes(4600 - 16) &&
+    !targets111.includes(400) &&
+    !targets111.includes(1500) &&
+    !targets111.includes(1800) &&
+    !targets111.includes(3200) &&
+    !targets111.includes(4100) &&
+    !targets111.includes(4500);
+
+  // 4) Fallback resilience & warmup/dead filtering + budget speed test in extractCombatPlayerTicks
+  let attemptCount = 0;
+  const mockExtract = extractCombatPlayerTicks('mock.dem', targets111, {
+    findRoundNumForTick: (t) => (t >= 3000 ? 2 : 1),
+    isLiveRoundNum: (rn) => rn === 2,
+    wantedPlayers: ['101', '201'],
+    parseTicksFn: (_dem, props) => {
+      attemptCount += 1;
+      if (props.includes('is_alive')) {
+        throw new Error('simulated unsupported prop is_alive');
+      }
+      return [
+        { tick: 4200, steamid: '101', X: -100, Y: 200, Z: 0, velocity_X: 10, velocity_Y: 0, velocity_Z: 0, pitch: 0.5, yaw: 90, is_scoped: false, duck_amount: 0, active_weapon_name: 'ak47', is_warmup_period: true }, // warmup ignored
+        { tick: 4200, steamid: '101', X: -100, Y: 200, Z: 0, velocity_X: 10, velocity_Y: 0, velocity_Z: 0, pitch: 0.5, yaw: 90, is_scoped: false, duck_amount: 0, active_weapon_name: 'ak47', is_alive: false }, // dead ignored
+        { tick: 4200, steamid: '101', X: -100, Y: 200, Z: 0, velocity_X: 10, velocity_Y: 0, velocity_Z: 0, pitch: 0.5, yaw: 90, is_scoped: false, duck_amount: 0.25, active_weapon_name: 'weapon_ak47' }, // kept
+        { tick: 4200, steamid: '101', X: -100, Y: 200, Z: 0, velocity_X: 10, velocity_Y: 0, velocity_Z: 0, pitch: 0.5, yaw: 90, is_scoped: false, duck_amount: 0.25, active_weapon_name: 'weapon_ak47' }, // dup ignored
+      ];
+    },
+  });
+
+  // Stress test speed & cap: 40,000 synthetic shots capped under 28,000 in < 250ms
+  const t0Perf = Date.now();
+  const stressShots = Array.from({ length: 40000 }, (_, i) => ({ tick: 3700 + i, round_num: 2, steamid: '101', weapon: 'ak47' }));
+  const cappedTargets = collectLiveCombatTickTargets({ shots: stressShots, rounds: [{ round_num: 2, start_tick: 3000, freeze_end_tick: 3640, end_tick: 50000, is_knife_round: false }], maxTicks: 28000 });
+  const stressMs = Date.now() - t0Perf;
+
+  assert(
+    nonBallisticOk &&
+    eyePosOk &&
+    normRowOk &&
+    filterOk &&
+    attemptCount === 2 &&
+    mockExtract.usedProps.includes('velocity_X') &&
+    mockExtract.playerTicks.length === 1 &&
+    mockExtract.playerTicks[0].active_weapon === 'ak47' &&
+    cappedTargets.length <= 28000 &&
+    stressMs < 500,
+    'Action 1.1.1 combat tick extraction reads velocity_x/y/z, pitch, yaw, eye_position, is_scoped, duck_amount with fallback safety & excludes Warmup/knife/non-ballistic weapons',
+    `eye=${eyeStand?.z}/${eyeCrouch?.z}, targets=${targets111.length}, attempts=${attemptCount}, kept=${mockExtract.playerTicks.length}, cap=${cappedTargets.length} in ${stressMs}ms`,
+    'Action 1.1.1 live combat tick extraction & ballistic/warmup guards verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 33. Action 1.1.2 — Counter-Strafe % & Hitgroup Breakdown (+ <15 Null Guard)
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[33] Action 1.1.2 — Counter-Strafe % & Hitgroup Breakdown + <15 Shot Null Guard');
+
+  // 1) Weapon counter-strafe thresholds & shotgun/utility exclusion
+  const thresholdOk =
+    getWeaponCounterStrafeThreshold('weapon_ak47', false) === 73.1 &&
+    getWeaponCounterStrafeThreshold('m4a1_silencer', false) === 76.5 &&
+    getWeaponCounterStrafeThreshold('awp', false) === 68 &&
+    getWeaponCounterStrafeThreshold('awp', true) === 34 &&
+    isShotgunWeapon('nova') &&
+    isShotgunWeapon('weapon_xm1014') &&
+    getWeaponCounterStrafeThreshold('nova', false) === null &&
+    getWeaponCounterStrafeThreshold('weapon_knife', false) === null &&
+    getWeaponCounterStrafeThreshold('hegrenade', false) === null;
+
+  // 2) Counter-strafe metric calculator (>=15 shots exact %, airborne failure, scoped AWP check, <15 null guard)
+  const csRounds = [
+    { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 5000, official_end_tick: 5100, is_knife_round: false },
+  ];
+  const csShots16 = [];
+  const csTicks16 = [];
+  for (let i = 0; i < 16; i += 1) {
+    const tk = 2000 + i * 20;
+    const isGood = i < 12;
+    const isAirborneBad = i === 15; // low horizontal speed but jumping (|vz| > 50) -> fails counter-strafe
+    csShots16.push({ tick: tk, round_num: 1, steamid: '101', weapon: 'weapon_ak47' });
+    csTicks16.push({
+      tick: tk,
+      round_num: 1,
+      steamid: '101',
+      X: 100,
+      Y: 200,
+      Z: 0,
+      velocity_X: isAirborneBad ? 15 : (isGood ? 35 : 140),
+      velocity_Y: isAirborneBad ? 0 : (isGood ? 30 : 80),
+      velocity_Z: isAirborneBad ? 140 : 0,
+      pitch: 0,
+      yaw: 90,
+      is_scoped: false,
+      duck_amount: 0,
+      active_weapon_name: 'ak47',
+    });
+  }
+  // Ignored shots (shotgun, knife, warmup, freeze-time)
+  csShots16.push(
+    { tick: 2500, round_num: 1, steamid: '101', weapon: 'nova' },
+    { tick: 2520, round_num: 1, steamid: '101', weapon: 'knife' },
+    { tick: 500, round_num: null, steamid: '101', weapon: 'ak47' },
+    { tick: 1200, round_num: 1, steamid: '101', weapon: 'ak47' }
+  );
+  csTicks16.push({ tick: 2500, round_num: 1, steamid: '101', velocity_X: 200, velocity_Y: 0, velocity_Z: 0, X: 0, Y: 0, Z: 0 });
+
+  const cs16Res = computePlayerCounterStrafeMetrics({
+    steamid: '101',
+    shots: csShots16,
+    playerTicks: csTicks16,
+    rounds: csRounds,
+  });
+
+  // Scoped AWP stricter cap (34 u/s) vs unscoped (68 u/s)
+  const awpShots = Array.from({ length: 15 }, (_, i) => ({ tick: 3000 + i * 10, round_num: 1, steamid: '202', weapon: 'awp' }));
+  const awpTicks = awpShots.map((s, i) => ({
+    tick: s.tick,
+    round_num: 1,
+    steamid: '202',
+    X: 0,
+    Y: 0,
+    Z: 0,
+    velocity_X: 50,
+    velocity_Y: 0,
+    velocity_Z: 0,
+    is_scoped: i >= 10, // first 10 unscoped pass (50 <= 68), last 5 scoped fail (50 > 34) -> 10/15 = 66.7%
+  }));
+  const csAwpRes = computePlayerCounterStrafeMetrics({
+    steamid: '202',
+    shots: awpShots,
+    playerTicks: awpTicks,
+    rounds: csRounds,
+  });
+
+  // < 15 matched shots -> must return null percentage
+  const cs14Res = computePlayerCounterStrafeMetrics({
+    steamid: '101',
+    shots: csShots16.slice(0, 14),
+    playerTicks: csTicks16,
+    rounds: csRounds,
+  });
+
+  // 0 velocity ticks -> unavailable & null
+  const csZeroRes = computePlayerCounterStrafeMetrics({
+    steamid: '101',
+    shots: csShots16,
+    playerTicks: [],
+    rounds: csRounds,
+  });
+
+  const csOk =
+    cs16Res.status === 'available' &&
+    cs16Res.counter_strafe_shots === 16 &&
+    cs16Res.counter_strafe_good_shots === 12 &&
+    cs16Res.counter_strafe_pct === 75 &&
+    csAwpRes.status === 'available' &&
+    csAwpRes.counter_strafe_good_shots === 10 &&
+    csAwpRes.counter_strafe_pct === 66.7 &&
+    cs14Res.status === 'limited' &&
+    cs14Res.counter_strafe_shots === 14 &&
+    cs14Res.counter_strafe_pct === null &&
+    csZeroRes.status === 'unavailable' &&
+    csZeroRes.counter_strafe_shots === 0 &&
+    csZeroRes.counter_strafe_pct === null;
+
+  // 3) Hitgroup breakdown unit checks (numeric + string, team-dmg/utility/knife exclusion, legacy unavailable null-guard)
+  const hgKeyOk =
+    normalizeHitgroupKey(1) === 'head' &&
+    normalizeHitgroupKey(2) === 'chest' &&
+    normalizeHitgroupKey(3) === 'stomach' &&
+    normalizeHitgroupKey(4) === 'arms' &&
+    normalizeHitgroupKey(5) === 'arms' &&
+    normalizeHitgroupKey(6) === 'legs' &&
+    normalizeHitgroupKey(7) === 'legs' &&
+    normalizeHitgroupKey(0) === 'other' &&
+    normalizeHitgroupKey('UpperChest') === 'chest' &&
+    normalizeHitgroupKey('left_arm') === 'arms' &&
+    normalizeHitgroupKey('RightLeg') === 'legs' &&
+    normalizeHitgroupKey(null) === null;
+
+  const hgRounds = [
+    { round_num: 1, start_tick: 1000, freeze_end_tick: 1200, end_tick: 2500, is_knife_round: true },
+    { round_num: 2, start_tick: 3000, freeze_end_tick: 3640, end_tick: 8000, is_knife_round: false },
+  ];
+  const sideMap = new Map([
+    ['2:101', 'CT'],
+    ['2:102', 'CT'],
+    ['2:201', 'T'],
+  ]);
+  const hgDamages = [
+    { tick: 4000, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'ak47', hitgroup: 1, dmg_health: 100 },
+    { tick: 4020, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'ak47', hitgroup: 2, dmg_health: 27 },
+    { tick: 4040, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'ak47', hitgroup: 'chest', dmg_health: 27 },
+    { tick: 4060, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'ak47', hitgroup: 3, dmg_health: 34 },
+    { tick: 4080, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'ak47', hitgroup: 5, dmg_health: 20 },
+    { tick: 4100, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'ak47', hitgroup: 7, dmg_health: 18 },
+    // Exclusions:
+    { tick: 4120, round_num: 2, attacker_steamid: '101', victim_steamid: '102', weapon: 'ak47', hitgroup: 1, dmg_health: 50 },       // team damage via sideMap
+    { tick: 4140, round_num: 2, attacker_steamid: '101', victim_steamid: '101', weapon: 'ak47', hitgroup: 2, dmg_health: 10 },       // self damage
+    { tick: 4160, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'hegrenade', hitgroup: 0, dmg_health: 45 },  // non-ballistic utility
+    { tick: 1500, round_num: 1, attacker_steamid: '101', victim_steamid: '201', weapon: 'knife', hitgroup: 2, dmg_health: 55 },      // knife round
+    { tick: 3200, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'ak47', hitgroup: 1, dmg_health: 100 },      // freeze-time
+  ];
+  const hgRes = computePlayerHitgroupBreakdown({
+    steamid: '101',
+    damages: hgDamages,
+    rounds: hgRounds,
+    playerSideByRound: sideMap,
+  });
+  const hgNoFieldRes = computePlayerHitgroupBreakdown({
+    steamid: '101',
+    damages: [{ tick: 4000, round_num: 2, attacker_steamid: '101', victim_steamid: '201', weapon: 'ak47', dmg_health: 27 }],
+    rounds: hgRounds,
+    playerSideByRound: sideMap,
+  });
+  const hgUnavailableRes = computePlayerHitgroupBreakdown({
+    steamid: '101',
+    damages: hgDamages,
+    rounds: hgRounds,
+    damagesAvailable: false,
+  });
+
+  const hgOk =
+    hgKeyOk &&
+    hgRes.status === 'available' &&
+    hgRes.total_hits === 6 &&
+    hgRes.head === 1 &&
+    hgRes.chest === 2 &&
+    hgRes.stomach === 1 &&
+    hgRes.arms === 1 &&
+    hgRes.legs === 1 &&
+    hgRes.other === 0 &&
+    hgRes.damage_by_hitgroup?.total_damage === 226 &&
+    hgRes.pct_by_hitgroup?.chest === 33.3 &&
+    hgRes.pct_by_hitgroup?.head === 16.7 &&
+    hgNoFieldRes.status === 'unavailable' &&
+    hgNoFieldRes.pct_by_hitgroup === null &&
+    hgUnavailableRes.status === 'unavailable' &&
+    hgUnavailableRes.total_hits === null;
+
+  // 4) End-to-end buildAiPairFromParsed with 16 matched player_ticks + schema validation
+  const v4FxFull = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'v4_mechanics_replay_reference.parsed.json'), 'utf8'));
+  const extraTickLookup = buildPlayerTickLookup(v4FxFull.datasets.player_ticks);
+  const fullTicks = [...(v4FxFull.datasets.player_ticks || [])];
+  let idx101 = 0;
+  for (const sh of (v4FxFull.datasets.shots || [])) {
+    if (sh.steamid !== '101' || !isBallisticWeapon(sh.weapon)) continue;
+    const key = `101:${sh.tick}`;
+    if (!extraTickLookup.has(key)) {
+      const good = idx101 < 12;
+      fullTicks.push({
+        tick: sh.tick,
+        round_num: sh.round_num,
+        steamid: '101',
+        x: -600,
+        y: -1000,
+        z: -140,
+        velocity_x: good ? 20 : 180,
+        velocity_y: good ? 10 : 0,
+        velocity_z: 0,
+        pitch: 0,
+        yaw: 45,
+        is_scoped: false,
+        duck_amount: 0,
+        active_weapon: sh.weapon,
+      });
+    } else if (idx101 >= 12) {
+      // keep existing speed matching 12 good / 4 moving
+    }
+    idx101 += 1;
+  }
+  const e2eParsed = {
+    ...v4FxFull,
+    datasets: { ...v4FxFull.datasets, player_ticks: fullTicks },
+    roundTickSideLookup: new Map(Object.entries(v4FxFull.roundTickSideLookup || {})),
+  };
+  const { overview: e2eOv, deep: e2eDeep } = buildAiPairFromParsed(e2eParsed, {
+    sourceFiles: [{ file_name: 'v4_full_cs.parsed.json', file_size_bytes: 4096, sha256: 'a'.repeat(64) }],
+    overviewFile: 'e2e_cs.overview.json',
+    deepFile: 'e2e_cs.deep.json',
+  });
+  e2eOv.provenance.deep_file_sha256 = 'b'.repeat(64);
+  const e2eOvErrs = validateAgainstSchema(overviewSchema, overviewSchema, e2eOv);
+  const e2eDeepErrs = validateAgainstSchema(deepSchema, deepSchema, e2eDeep);
+  const e2eP101 = e2eOv.players.find((p) => p.player_id === 'steam:101');
+  const e2eP102 = e2eOv.players.find((p) => p.player_id === 'steam:102');
+  const e2eOk =
+    e2eOvErrs.length === 0 &&
+    e2eDeepErrs.length === 0 &&
+    ['available', 'limited'].includes(e2eP101?.tactical_metrics?.aim_mechanics?.status) &&
+    e2eP101?.tactical_metrics?.aim_mechanics?.counter_strafe_shots === 16 &&
+    e2eP101?.tactical_metrics?.aim_mechanics?.counter_strafe_pct != null &&
+    e2eP101?.tactical_metrics?.hitgroup_breakdown?.status === 'available' &&
+    e2eP101?.tactical_metrics?.hitgroup_breakdown?.total_hits === 7 &&
+    e2eP102?.tactical_metrics?.aim_mechanics?.counter_strafe_pct === null;
+
+  assert(
+    thresholdOk && csOk && hgOk && e2eOk,
+    'Action 1.1.2 counter_strafe_pct & hitgroup_breakdown calculators enforce weapon speed caps, team/knife/utility filters, <15 shot null-guard & schema compliance',
+    `cs16=${cs16Res.counter_strafe_pct}% (${cs16Res.counter_strafe_good_shots}/${cs16Res.counter_strafe_shots}), awp=${csAwpRes.counter_strafe_pct}%, hg=${hgRes.total_hits} (${hgRes.damage_by_hitgroup?.total_damage} dmg), e2eCs=${e2eP101?.tactical_metrics?.aim_mechanics?.counter_strafe_pct}%`,
+    'Action 1.1.2 counter_strafe_pct & hitgroup_breakdown calculators verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 34. Action 1.1.3 — Crosshair Placement, TTD (80-1800ms), Spotted/First-Shot/Spray & Aim Rating
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[34] Action 1.1.3 — Crosshair Placement, TTD Median + Outlier Filter, Accuracy Metrics & Aim Rating');
+
+  // 1) Spherical angle wrap-around & Source 2 pitch convention checks
+  const wrapDiff = Math.abs(normalizeAngleDeg(179 - (-179)));
+  const lookEast = computeLookAngles({ x: 0, y: 0, z: 64 }, { x: 500, y: 0, z: 64 });
+  const lookDown = computeLookAngles({ x: 0, y: 0, z: 100 }, { x: 100, y: 0, z: 0 });
+  const err5Deg = computeAngularErrorDeg(5.0, 0, { x: 0, y: 0, z: 64 }, { x: 500, y: 0, z: 64 });
+  const mathOk =
+    Math.abs(wrapDiff - 2) < 1e-6 &&
+    lookEast?.yaw === 0 &&
+    lookEast?.pitch === 0 &&
+    lookDown?.pitch === 45 &&
+    err5Deg === 5;
+
+  // 2) Construct a 7-duel dataset (tickRate=64) testing:
+  //    - 5 valid TTD exposures: 250ms (16tk), 375ms (24tk), 375ms (24tk), 500ms (32tk), 625ms (40tk) -> median = 375ms
+  //    - 2 TTD outliers: 31.25ms (2tk < 80ms wallbang) & 2187.5ms (140tk > 1800ms chase) -> excluded
+  //    - 7 pre-duel crosshair errors (~4 deg) >= MIN_CROSSHAIR_PLACEMENT_DUELS (6)
+  //    - 10+ spotted shots, 8+ first shots (>400ms gap), 3+ spray bursts (>=4 shots <200ms)
+  const rounds34 = [
+    { round_num: 1, start_tick: 1000, freeze_end_tick: 1640, end_tick: 9500, official_end_tick: 9600, is_knife_round: false },
+    { round_num: 2, start_tick: 10000, freeze_end_tick: 10640, end_tick: 19500, official_end_tick: 19600, is_knife_round: false },
+  ];
+  const shots34 = [];
+  const damages34 = [];
+  const kills34 = [];
+  const ticks34 = [];
+  const sideMap34 = new Map([
+    ['1:101', 'CT'], ['1:102', 'CT'], ['1:201', 'T'], ['1:202', 'T'], ['1:203', 'T'],
+    ['2:101', 'CT'], ['2:102', 'CT'], ['2:201', 'T'], ['2:202', 'T'], ['2:203', 'T'], ['2:204', 'T'],
+  ]);
+
+  const duelSpecs = [
+    { rn: 1, enemy: '201', expOff: 16, dmgTick: 2200, errYaw: 4.0, baseX: 0, baseY: 0 },     // 250ms valid
+    { rn: 1, enemy: '202', expOff: 24, dmgTick: 3200, errYaw: 6.0, baseX: 0, baseY: 0 },     // 375ms valid
+    { rn: 1, enemy: '203', expOff: 24, dmgTick: 4200, errYaw: 2.0, baseX: 0, baseY: 0 },     // 375ms valid
+    { rn: 2, enemy: '201', expOff: 32, dmgTick: 12200, errYaw: 5.0, baseX: 0, baseY: 0 },    // 500ms valid
+    { rn: 2, enemy: '202', expOff: 40, dmgTick: 13200, errYaw: 3.0, baseX: 0, baseY: 0 },    // 625ms valid
+    { rn: 2, enemy: '203', expOff: 2, dmgTick: 14200, errYaw: 4.0, baseX: 0, baseY: 0 },     // 31.25ms outlier (<80ms)
+    { rn: 2, enemy: '204', expOff: 140, dmgTick: 15200, errYaw: 4.0, baseX: 0, baseY: 0 },   // 2187.5ms outlier (>1800ms)
+  ];
+
+  duelSpecs.forEach((d, idx) => {
+    const expTick = d.dmgTick - d.expOff;
+    const preTick = d.dmgTick - 16; // 250ms pre-duel
+    // Attacker ticks at exposure, pre-duel, and damage ticks
+    const tickSet = Array.from(new Set([expTick - 20, expTick, preTick, d.dmgTick])).sort((a, b) => a - b);
+    for (const tk of tickSet) {
+      const isBeforeExp = tk < expTick;
+      // Add an unspotted tick before expTick to verify spotted_by filtering
+      ticks34.push({
+        tick: tk,
+        round_num: d.rn,
+        steamid: '101',
+        x: d.baseX,
+        y: d.baseY,
+        z: 0,
+        velocity_x: tk === d.dmgTick && idx < 6 ? 12 : 170,
+        velocity_y: 0,
+        velocity_z: 0,
+        pitch: 0,
+        yaw: tk === preTick ? d.errYaw : 0, // enemy sits directly due East (+X, yaw=0, pitch=0)
+        is_scoped: false,
+        duck_amount: 0,
+        active_weapon: 'ak47',
+        alive: true,
+      });
+      ticks34.push({
+        tick: tk,
+        round_num: d.rn,
+        steamid: d.enemy,
+        x: 500,
+        y: 0,
+        z: 0,
+        velocity_x: 0,
+        velocity_y: 0,
+        velocity_z: 0,
+        pitch: 0,
+        yaw: 180,
+        is_scoped: false,
+        duck_amount: 0,
+        active_weapon: 'ak47',
+        alive: true,
+        spotted_by: isBeforeExp ? [] : ['101'],
+      });
+    }
+    shots34.push({ tick: d.dmgTick, round_num: d.rn, steamid: '101', side: 'CT', weapon: 'ak47' });
+    damages34.push({
+      tick: d.dmgTick,
+      round_num: d.rn,
+      attacker_steamid: '101',
+      attacker_side: 'CT',
+      victim_steamid: d.enemy,
+      victim_side: 'T',
+      weapon: 'ak47',
+      dmg_health: 34,
+      hitgroup: 2,
+    });
+  });
+
+  // Add 3 spray bursts (5 shots each, <200ms gap = 6 ticks) spaced >400ms apart in round 2
+  // so total first-shot attempts = 7 + 3 = 10 (>= 8), total shots = 22 (>= 15), spotted shots >= 10, spray bursts = 3 (>= 3)
+  const burstBases = [16000, 17000, 18000];
+  burstBases.forEach((baseTk, bIdx) => {
+    for (let j = 0; j < 5; j += 1) {
+      const tk = baseTk + j * 6;
+      const isHit = j === 0 || j === 3 || (j === 4 && bIdx < 2);
+      shots34.push({ tick: tk, round_num: 2, steamid: '101', side: 'CT', weapon: 'ak47' });
+      ticks34.push({
+        tick: tk,
+        round_num: 2,
+        steamid: '101',
+        x: 0,
+        y: 0,
+        z: 0,
+        velocity_x: j < 3 ? 20 : 10,
+        velocity_y: 0,
+        velocity_z: 0,
+        pitch: 0,
+        yaw: 0,
+        is_scoped: false,
+        duck_amount: 0,
+        active_weapon: 'ak47',
+        alive: true,
+      });
+      ticks34.push({
+        tick: tk,
+        round_num: 2,
+        steamid: '201',
+        x: 500,
+        y: 0,
+        z: 0,
+        velocity_x: 0,
+        velocity_y: 0,
+        velocity_z: 0,
+        pitch: 0,
+        yaw: 180,
+        is_scoped: false,
+        duck_amount: 0,
+        active_weapon: 'ak47',
+        alive: true,
+        spotted_by: ['101'],
+      });
+      if (isHit) {
+        damages34.push({
+          tick: tk,
+          round_num: 2,
+          attacker_steamid: '101',
+          attacker_side: 'CT',
+          victim_steamid: '201',
+          victim_side: 'T',
+          weapon: 'ak47',
+          dmg_health: j === 0 ? 100 : 27,
+          hitgroup: j === 0 ? 1 : 2,
+        });
+      }
+    }
+    kills34.push({
+      tick: baseTk + 24,
+      round_num: 2,
+      attacker_steamid: '101',
+      attacker_side: 'CT',
+      victim_steamid: '201',
+      victim_side: 'T',
+      weapon: 'ak47',
+      headshot: true,
+      hitgroup: 1,
+    });
+  });
+
+  const duelSpotRes = computePlayerDuelAndSpottedMetrics({
+    steamid: '101',
+    shots: shots34,
+    damages: damages34,
+    kills: kills34,
+    rounds: rounds34,
+    playerTicks: ticks34,
+    tickRate: 64,
+    playerSideByRound: sideMap34,
+  });
+  const firstSprayRes = computePlayerFirstShotAndSprayMetrics({
+    steamid: '101',
+    shots: shots34,
+    damages: damages34,
+    kills: kills34,
+    rounds: rounds34,
+    playerTicks: ticks34,
+    tickRate: 64,
+    playerSideByRound: sideMap34,
+  });
+
+  // Low-sample & missing-damage null-guard checks
+  const lowDuelRes = computePlayerDuelAndSpottedMetrics({
+    steamid: '101',
+    shots: shots34.slice(0, 4),
+    damages: damages34.slice(0, 4),
+    rounds: rounds34,
+    playerTicks: ticks34,
+    tickRate: 64,
+    playerSideByRound: sideMap34,
+  });
+  const noDmgFirstSpray = computePlayerFirstShotAndSprayMetrics({
+    steamid: '101',
+    shots: shots34,
+    damages: damages34,
+    rounds: rounds34,
+    damagesAvailable: false,
+  });
+
+  const unit34Ok =
+    duelSpotRes.time_to_damage_ms === 375 &&
+    duelSpotRes.sample_ttd_duels === 5 &&
+    duelSpotRes.ttd_outliers_excluded === 5 &&
+    duelSpotRes.sample_duels === 10 &&
+    duelSpotRes.crosshair_placement_deg === 4 &&
+    duelSpotRes.spotted_shots === 22 &&
+    duelSpotRes.spotted_hits === 16 &&
+    duelSpotRes.spotted_accuracy_pct === 72.7 &&
+    firstSprayRes.first_shot_attempts === 10 &&
+    firstSprayRes.first_shot_hits === 10 &&
+    firstSprayRes.first_shot_accuracy_pct === 100 &&
+    firstSprayRes.spray_bursts === 3 &&
+    firstSprayRes.spray_control_score != null &&
+    firstSprayRes.spray_control_score > 0 &&
+    firstSprayRes.spray_control_score <= 100 &&
+    lowDuelRes.crosshair_placement_deg === null &&
+    lowDuelRes.time_to_damage_ms === null &&
+    lowDuelRes.spotted_accuracy_pct === null &&
+    noDmgFirstSpray.first_shot_accuracy_pct === null &&
+    noDmgFirstSpray.spray_control_score === null;
+
+  // Check exact average of crosshair placement (2+4+6+5+3+4+4)/7 = 4.0 deg
+  const chOk = duelSpotRes.crosshair_placement_deg === 4;
+
+  // 3) Aim Rating normalization & zero-hallucination (<3 submetrics -> null)
+  const highRating = computePlayerAimRating({
+    time_to_damage_ms: 240,
+    crosshair_placement_deg: 3.5,
+    counter_strafe_pct: 88,
+    spotted_accuracy_pct: 42,
+    headshot_pct: 55,
+  });
+  const lowRating = computePlayerAimRating({
+    time_to_damage_ms: 680,
+    crosshair_placement_deg: 13.5,
+    counter_strafe_pct: 52,
+    spotted_accuracy_pct: 18,
+    headshot_pct: 22,
+  });
+  const nullRatingInsufficient = computePlayerAimRating({
+    time_to_damage_ms: null,
+    crosshair_placement_deg: null,
+    counter_strafe_pct: 80,
+    spotted_accuracy_pct: null,
+    headshot_pct: 45,
+  });
+  const ratingOk =
+    highRating != null &&
+    lowRating != null &&
+    highRating > lowRating &&
+    highRating >= 75 &&
+    highRating <= 100 &&
+    lowRating >= 15 &&
+    lowRating <= 45 &&
+    nullRatingInsufficient === null;
+
+  // 4) Full End-to-End buildAiPairFromParsed + Overview/Deep Schema validation
+  const full34Parsed = {
+    header: { map_name: 'de_mirage', playback_ticks: 22000, playback_time: 343.75, date: '2026-12-23T06:00:00Z' },
+    tickRate: 64,
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-23T06:00:00.000Z',
+    warnings: [],
+    roundTickSideLookup: sideMap34,
+    datasets: {
+      rounds: rounds34,
+      kills: kills34,
+      damages: damages34,
+      shots: shots34,
+      blinds: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      players: [
+        { steamid: '101', name: 'SharpCT', side: 'CT' },
+        { steamid: '102', name: 'QuietCT', side: 'CT' },
+        { steamid: '201', name: 'TargetT1', side: 'T' },
+        { steamid: '202', name: 'TargetT2', side: 'T' },
+        { steamid: '203', name: 'TargetT3', side: 'T' },
+        { steamid: '204', name: 'TargetT4', side: 'T' },
+      ],
+      stats: [
+        { steamid: '101', name: 'SharpCT', rounds_played: 2, kills: 3, deaths: 0, assists: 0, headshots: 3, dmg: 600, adr: 300, kast: 100, opening_kills: 1, trade_kills: 0, utility_damage: 0, enemies_flashed: 0, mvps: 2 },
+        { steamid: '102', name: 'QuietCT', rounds_played: 2, kills: 0, deaths: 0, assists: 0, headshots: 0, dmg: 0, adr: 0, kast: 100, opening_kills: 0, trade_kills: 0, utility_damage: 0, enemies_flashed: 0, mvps: 0 },
+      ],
+      player_ticks: ticks34,
+    },
+  };
+  const { overview: ov34, deep: dp34 } = buildAiPairFromParsed(full34Parsed, {
+    sourceFiles: [{ file_name: 'aim34.parsed.json', file_size_bytes: 2048, sha256: 'c'.repeat(64) }],
+    overviewFile: 'aim34.overview.json',
+    deepFile: 'aim34.deep.json',
+  });
+  ov34.provenance.deep_file_sha256 = 'd'.repeat(64);
+  const ov34Errs = validateAgainstSchema(overviewSchema, overviewSchema, ov34);
+  const dp34Errs = validateAgainstSchema(deepSchema, deepSchema, dp34);
+  const ovP101 = ov34.players.find((p) => p.player_id === 'steam:101');
+  const ovP102 = ov34.players.find((p) => p.player_id === 'steam:102');
+  const am101 = ovP101?.tactical_metrics?.aim_mechanics;
+  const am102 = ovP102?.tactical_metrics?.aim_mechanics;
+  const e2e34Ok =
+    ov34Errs.length === 0 &&
+    dp34Errs.length === 0 &&
+    am101?.status === 'available' &&
+    am101?.time_to_damage_ms === 375 &&
+    am101?.crosshair_placement_deg === 4 &&
+    am101?.counter_strafe_pct != null &&
+    am101?.spotted_accuracy_pct === 72.7 &&
+    am101?.first_shot_accuracy_pct === 100 &&
+    am101?.spray_control_score != null &&
+    am101?.aim_rating != null &&
+    am101?.aim_rating >= 0 &&
+    am101?.aim_rating <= 100 &&
+    am102?.status === 'unavailable' &&
+    am102?.aim_rating === null;
+
+  assert(
+    mathOk && chOk && unit34Ok && ratingOk && e2e34Ok,
+    'Action 1.1.3 computes crosshair_placement_deg, TTD median (excluding <80ms/>1800ms), spotted/first_shot/spray, aim_rating 0-100 & null guards cleanly',
+    `ttd=${duelSpotRes.time_to_damage_ms}ms(outliers=${duelSpotRes.ttd_outliers_excluded}), ch=${duelSpotRes.crosshair_placement_deg}deg, spot=${duelSpotRes.spotted_accuracy_pct}%, fs=${firstSprayRes.first_shot_accuracy_pct}%, spray=${firstSprayRes.spray_control_score}, rating=${am101?.aim_rating}`,
+    'Action 1.1.3 aim mechanics & rating suite verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [35] Action 1.1.4 — Overview Player Collection & Multi-Match Aggregation (coaching.js + recaps.js)
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[35] Action 1.1.4 — Overview aim_mechanics/hitgroup_breakdown + Null-Safe Multi-Match Aggregation');
+
+  // 1) Normalizer & null-safety checks on legacy / unavailable / valid payloads
+  const hgNull = normalizeHitgroupBreakdownV4(null);
+  const amNull = normalizeAimMechanicsV4(null);
+  const amUnavail = normalizeAimMechanicsV4({ status: 'unavailable', aim_rating: null, counter_strafe_pct: null });
+  const hgFlatNorm = normalizeHitgroupBreakdownV4({
+    status: 'available',
+    total_hits: 20,
+    head: 10,
+    chest: 6,
+    stomach: 4,
+    arms: 0,
+    legs: 0,
+    other: 0,
+  });
+  const norm35Ok =
+    hgNull === null &&
+    amNull === null &&
+    amUnavail?.status === 'unavailable' &&
+    amUnavail?.aim_rating === null &&
+    hgFlatNorm?.status === 'available' &&
+    hgFlatNorm?.counts?.head === 10 &&
+    hgFlatNorm?.pct_by_hitgroup?.head === 50 &&
+    hgFlatNorm?.pct_by_hitgroup?.chest === 30;
+
+  // 2) Multi-match aggregation across [legacy null, partial v4, full v4] — null never pulls average toward 0!
+  const allLegacyAgg = aggregateAimMechanicsMultiMatch([null, undefined, { status: 'unavailable' }]);
+  const hgAllNull = aggregateHitgroupBreakdownV4([null, { status: 'unavailable', total_hits: 0 }]);
+
+  const demo2Partial = {
+    status: 'limited',
+    aim_rating: null,
+    time_to_damage_ms: null,
+    crosshair_placement_deg: 6.0,
+    sample_duels: 10,
+    counter_strafe_pct: 80.0,
+    counter_strafe_shots: 20,
+    counter_strafe_good_shots: 16,
+    spotted_accuracy_pct: null,
+    first_shot_accuracy_pct: null,
+    spray_control_score: null,
+    hitgroup_breakdown: {
+      status: 'available',
+      total_hits: 20,
+      counts: { head: 10, chest: 10, stomach: 0, arms: 0, legs: 0, other: 0 },
+      damage_by_hitgroup: { head: 800, chest: 250, stomach: 0, arms: 0, legs: 0, other: 0 },
+    },
+  };
+  const demo3Full = {
+    status: 'available',
+    aim_rating: 78.0,
+    time_to_damage_ms: 340,
+    sample_ttd_duels: 10,
+    crosshair_placement_deg: 4.0,
+    sample_duels: 20,
+    counter_strafe_pct: 60.0,
+    counter_strafe_shots: 40,
+    counter_strafe_good_shots: 24,
+    spotted_accuracy_pct: 50.0,
+    spotted_shots: 40,
+    spotted_hits: 20,
+    first_shot_accuracy_pct: 40.0,
+    first_shot_attempts: 10,
+    first_shot_hits: 4,
+    spray_control_score: 70.0,
+    spray_bursts: 5,
+    hitgroup_breakdown: {
+      status: 'available',
+      total_hits: 80,
+      counts: { head: 20, chest: 40, stomach: 10, arms: 6, legs: 4, other: 0 },
+      damage_by_hitgroup: { head: 1600, chest: 1000, stomach: 250, arms: 120, legs: 80, other: 0 },
+    },
+  };
+
+  const mixedAgg = aggregateAimMechanicsMultiMatch([null, demo2Partial, demo3Full]);
+  const multiAgg35Ok =
+    allLegacyAgg === null &&
+    hgAllNull === null &&
+    mixedAgg !== null &&
+    mixedAgg.demos_with_aim_count === 2 &&
+    mixedAgg.demos_with_rating_count === 1 &&
+    mixedAgg.aim_rating === 78.0 &&
+    mixedAgg.time_to_damage_ms === 340 &&
+    mixedAgg.crosshair_placement_deg === 4.7 &&
+    mixedAgg.counter_strafe_pct === 66.7 &&
+    mixedAgg.counter_strafe_shots === 60 &&
+    mixedAgg.counter_strafe_good_shots === 40 &&
+    mixedAgg.spotted_accuracy_pct === 50.0 &&
+    mixedAgg.first_shot_accuracy_pct === 40.0 &&
+    mixedAgg.spray_control_score === 70.0 &&
+    mixedAgg.sample_duels === 30 &&
+    mixedAgg.hitgroup_breakdown?.total_hits === 100 &&
+    mixedAgg.hitgroup_breakdown?.counts?.head === 30 &&
+    mixedAgg.hitgroup_breakdown?.counts?.chest === 50 &&
+    mixedAgg.hitgroup_breakdown?.pct_by_hitgroup?.head === 30 &&
+    mixedAgg.hitgroup_breakdown?.pct_by_hitgroup?.chest === 50 &&
+    mixedAgg.hitgroup_breakdown?.damage_by_hitgroup?.head === 2400;
+
+  // 3) computeDossierCoachingInsights on legacy mirage fixture vs synthetic v4 overview.json (overview-only read)
+  const mirRaw35 = JSON.parse(fs.readFileSync(MIRAGE_FIXTURE_PATH, 'utf8'));
+  const mirPair35 = buildAiPairFromParsed(
+    { ...mirRaw35, roundTickSideLookup: new Map(Object.entries(mirRaw35.roundTickSideLookup || {})) },
+    { sourceFiles: [{ file_name: 'mir35.json', file_size_bytes: 1024, sha256: 'e'.repeat(64) }], overviewFile: 'mir35.overview.json', deepFile: 'mir35.deep.json' }
+  );
+  const mirFirstPid = mirPair35.overview.players[0]?.player_id;
+  const legacyInsights35 = computeDossierCoachingInsights(mirPair35.overview, [], [], mirFirstPid, null, null, 'en');
+  const legacyPm35 = legacyInsights35?.focused_player_coaching;
+
+  // Build synthetic v4 overview pair (rich shots + hitgroups + ticks)
+  const baseOv35 = JSON.parse(JSON.stringify(mirPair35.overview));
+  const v4OvA = JSON.parse(JSON.stringify(baseOv35));
+  const targetSid35 = String(v4OvA.players[0].steamid || String(v4OvA.players[0].player_id).replace(/^steam:/, ''));
+  const targetName35 = String(v4OvA.players[0].display_name || 'Focus35');
+  v4OvA.players[0].tactical_metrics = {
+    ...(v4OvA.players[0].tactical_metrics || {}),
+    hitgroup_breakdown: demo2Partial.hitgroup_breakdown,
+    aim_mechanics: demo2Partial,
+  };
+  const v4OvB = JSON.parse(JSON.stringify(baseOv35));
+  v4OvB.players[0].tactical_metrics = {
+    ...(v4OvB.players[0].tactical_metrics || {}),
+    hitgroup_breakdown: demo3Full.hitgroup_breakdown,
+    aim_mechanics: demo3Full,
+  };
+
+  const v4Insights35 = computeDossierCoachingInsights(v4OvB, [], [], v4OvB.players[0].player_id, null, null, 'en');
+  const v4Pm35 = v4Insights35?.focused_player_coaching;
+  const coaching35Ok =
+    legacyPm35?.aimAndWeapons?.aimMechanics === null &&
+    legacyPm35?.tacticalMetrics?.aim_mechanics === null &&
+    v4Pm35?.aimAndWeapons?.aimMechanics?.aim_rating === 78 &&
+    v4Pm35?.aimAndWeapons?.aimMechanics?.counter_strafe_pct === 60 &&
+    v4Pm35?.tacticalMetrics?.aim_mechanics?.time_to_damage_ms === 340 &&
+    v4Pm35?.aimAndWeapons?.hitgroupBreakdown?.counts?.head === 20 &&
+    v4Pm35?.aimAndWeapons?.hitgroupDamagePct?.head > 0 &&
+    v4Pm35?.coachingSignals?.top_weaknesses?.some((s) => s.metric === 'counter_strafe_pct');
+
+  // 4) Real async extractPersonalDemoTacticalSummary across mixed [legacy, partial, full] via cached Drive IDs (no network)
+  const player35 = { id: 'fb_test35', name: targetName35, steamId64: targetSid35, steamId: targetSid35 };
+  const driveCache35 = new Map([
+    ['driveov35legacy01', baseOv35],
+    ['driveov35part0002', v4OvA],
+    ['driveov35full0003', v4OvB],
+  ]);
+  const personalMatches35 = [
+    { id: 'm35_1', date: '2026-12-20T10:00:00Z', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 9, result: 'W', steamId: targetSid35, steamPlayerName: targetName35, stats: v4OvA.players[0].stats, demoArchive: { folderName: 'd1', overviewFileId: 'driveov35legacy01' } },
+    { id: 'm35_2', date: '2026-12-21T10:00:00Z', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 10, result: 'W', steamId: targetSid35, steamPlayerName: targetName35, stats: v4OvA.players[0].stats, demoArchive: { folderName: 'd2', overviewFileId: 'driveov35part0002' } },
+    { id: 'm35_3', date: '2026-12-22T10:00:00Z', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 8, result: 'W', steamId: targetSid35, steamPlayerName: targetName35, stats: v4OvB.players[0].stats, demoArchive: { folderName: 'd3', overviewFileId: 'driveov35full0003' } },
+  ];
+  const personalSummary35 = await extractPersonalDemoTacticalSummary(player35, personalMatches35, 'fake-drive-token-35', driveCache35, 'en');
+  const legacyOnlySummary35 = await extractPersonalDemoTacticalSummary(player35, [personalMatches35[0]], 'fake-drive-token-35', driveCache35, 'en');
+
+  // Also check single-match recap + instant report surfacing
+  const recapV4_35 = buildPersonalMatchRecap({ match: personalMatches35[2], primaryDoc: v4OvB, player: player35, locale: 'en' });
+  const recapLegacy_35 = buildPersonalMatchRecap({ match: personalMatches35[0], primaryDoc: baseOv35, player: player35, locale: 'en' });
+  const instantV4_35 = buildInstantDemoCoachReport({ primaryDoc: v4OvB, match: personalMatches35[2], player: player35, locale: 'en' });
+
+  const recaps35Ok =
+    personalSummary35?.demosAnalyzedCount === 3 &&
+    personalSummary35?.aimMechanics?.demos_with_aim_count === 2 &&
+    personalSummary35?.aimMechanics?.aim_rating === 78 &&
+    personalSummary35?.aimMechanics?.time_to_damage_ms === 340 &&
+    personalSummary35?.aimMechanics?.crosshair_placement_deg === 4.7 &&
+    personalSummary35?.aimMechanics?.counter_strafe_pct === 66.7 &&
+    personalSummary35?.hitgroupBreakdown?.total_hits === 100 &&
+    personalSummary35?.hitgroupBreakdown?.counts?.head === 30 &&
+    personalSummary35?.benchmarkDemoStats?.aimRating === 78 &&
+    personalSummary35?.benchmarkDemoStats?.timeToDamageMs === 340 &&
+    personalSummary35?.benchmarkDemoStats?.counterStrafePct === 66.7 &&
+    personalSummary35?.benchmarkDemoStats?.demosWithAimMetrics === 2 &&
+    personalSummary35?.demoTrendRecords?.length === 3 &&
+    personalSummary35?.demoTrendRecords?.[0]?.aimRating === null &&
+    personalSummary35?.demoTrendRecords?.[2]?.aimRating === 78 &&
+    legacyOnlySummary35?.aimMechanics === null &&
+    legacyOnlySummary35?.benchmarkDemoStats?.aimRating === null &&
+    recapV4_35?.aimMechanics?.aim_rating === 78 &&
+    recapV4_35?.hitgroupBreakdown?.counts?.head === 20 &&
+    recapLegacy_35?.aimMechanics === null &&
+    instantV4_35?.aimMechanics?.aim_rating === 78 &&
+    instantV4_35?.hitgroupBreakdown?.total_hits === 80;
+
+  assert(
+    norm35Ok && multiAgg35Ok && coaching35Ok && recaps35Ok,
+    'Action 1.1.4 exposes normalized aim_mechanics & hitgroup_breakdown on overview insights, match recaps & instant reports, and computes null-safe weighted multi-match averages in coaching.js & recaps.js',
+    `demos=${personalSummary35?.demosAnalyzedCount}, withAim=${personalSummary35?.aimMechanics?.demos_with_aim_count}, csPct=${personalSummary35?.aimMechanics?.counter_strafe_pct}%, ch=${personalSummary35?.aimMechanics?.crosshair_placement_deg}deg, ttd=${personalSummary35?.aimMechanics?.time_to_damage_ms}ms, hits=${personalSummary35?.hitgroupBreakdown?.total_hits}`,
+    'Action 1.1.4 multi-match & coaching/recaps aggregation verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [36] Action 1.2.1 — Bilingual Interactive Human Hitbox SVG Component
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[36] Action 1.2.1 — Bilingual Interactive Human Hitbox SVG Component');
+  const hitboxMod = await import(new URL('../../public/js/components/hitbox-svg.js', import.meta.url).href);
+  const {
+    HITBOX_ZONES,
+    normalizeHitboxInput,
+    getHitboxZoneHeatColor,
+    renderHitboxSvgHtml,
+    bindHitboxInteractions,
+    mountHitboxSvg,
+  } = hitboxMod;
+
+  const sampleBreakdown = {
+    status: 'available',
+    total_hits: 88,
+    counts: { head: 29, chest: 34, stomach: 14, arms: 6, legs: 3, other: 2 },
+    damage_by_hitgroup: { head: 2410, chest: 1020, stomach: 420, arms: 132, legs: 63, other: 95 },
+  };
+  const normFull = normalizeHitboxInput(sampleBreakdown);
+  const normCompact = normalizeHitboxInput({ aim_mechanics: { hitgroups: { total_hits: 20, head: 10, chest: 6, stomach: 4, arms: 0, legs: 0 } } });
+  const normLegacy = normalizeHitboxInput({ head: 40, chest: 30, stomach: 20, limb: 10 });
+  const normNull = normalizeHitboxInput(null);
+  const normUnavail = normalizeHitboxInput({ status: 'unavailable' });
+  const normZero = normalizeHitboxInput({ status: 'available', total_hits: 0, counts: { head: 0, chest: 0, stomach: 0, arms: 0, legs: 0 } });
+
+  const norm36Ok =
+    Array.isArray(HITBOX_ZONES) &&
+    HITBOX_ZONES.join(',') === 'head,chest,stomach,arms,legs' &&
+    normFull.available === true &&
+    normFull.totalHits === 88 &&
+    normFull.totalDamage === 4140 &&
+    normFull.otherCount === 2 &&
+    normFull.topZone === 'chest' &&
+    normFull.zones.head.count === 29 &&
+    normFull.zones.head.damage === 2410 &&
+    normFull.zones.chest.pct === 39.5 &&
+    normCompact.available === true &&
+    normCompact.hasDamageData === false &&
+    normCompact.zones.head.pct === 50 &&
+    normLegacy.available === true &&
+    normLegacy.damageOnly === true &&
+    normLegacy.zones.arms.pct === 5 &&
+    normLegacy.zones.legs.pct === 5 &&
+    normNull.available === false &&
+    normUnavail.available === false &&
+    normZero.available === false;
+
+  const hNone = getHitboxZoneHeatColor(0, { count: 0 });
+  const hLow = getHitboxZoneHeatColor(8, { count: 4 });
+  const hMod = getHitboxZoneHeatColor(22, { count: 12 });
+  const hHigh = getHitboxZoneHeatColor(35, { count: 24 });
+  const hPeak = getHitboxZoneHeatColor(48, { count: 40 });
+  const hPeakActive = getHitboxZoneHeatColor(48, { count: 40, active: true });
+  const heat36Ok =
+    hNone.tier === 'none' &&
+    hLow.tier === 'low' &&
+    hMod.tier === 'moderate' &&
+    hHigh.tier === 'high' &&
+    hPeak.tier === 'peak' &&
+    hNone.fill !== hPeak.fill &&
+    hLow.fill !== hHigh.fill &&
+    hPeakActive.fill !== hPeak.fill;
+
+  const enHtml = renderHitboxSvgHtml(sampleBreakdown, { locale: 'en' });
+  const faHtml = renderHitboxSvgHtml(sampleBreakdown, { locale: 'fa' });
+  const unavailEnHtml = renderHitboxSvgHtml(null, { locale: 'en' });
+  const unavailFaHtml = renderHitboxSvgHtml({ status: 'unavailable' }, { locale: 'fa' });
+  const xssHtml = renderHitboxSvgHtml(sampleBreakdown, { locale: 'en', title: '<script>alert(1)</script>' });
+
+  const hasAllZonesInHtml = (html) =>
+    HITBOX_ZONES.every(
+      (z) =>
+        new RegExp(`<g[^>]*data-hitbox-zone="${z}"`).test(html) &&
+        new RegExp(`<button[^>]*data-hitbox-zone="${z}"`).test(html)
+    );
+
+  const html36Ok =
+    enHtml.includes('dir="ltr"') &&
+    hasAllZonesInHtml(enHtml) &&
+    enHtml.includes('data-hitbox-tooltip') &&
+    enHtml.includes('39.5%') &&
+    enHtml.includes('34 hits') &&
+    enHtml.includes('1,020 dmg') &&
+    enHtml.includes('2 hits') &&
+    faHtml.includes('dir="rtl"') &&
+    hasAllZonesInHtml(faHtml) &&
+    faHtml.includes('data-hitbox-tooltip') &&
+    faHtml.includes('سر') &&
+    faHtml.includes('سینه') &&
+    faHtml.includes('شکم') &&
+    faHtml.includes('دست‌ها') &&
+    faHtml.includes('پاها') &&
+    faHtml.includes('ضربه') &&
+    faHtml.includes('دمیج') &&
+    faHtml.includes('۳۹.۵٪') &&
+    faHtml.includes('۳۴ ضربه') &&
+    unavailEnHtml.includes('data-hitbox-available="0"') &&
+    !unavailEnHtml.includes('data-hitbox-zone=') &&
+    unavailFaHtml.includes('data-hitbox-available="0"') &&
+    unavailFaHtml.includes('ثبت نشده') &&
+    !xssHtml.includes('<script>alert(1)</script>') &&
+    xssHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;');
+
+  // Verify SSR/null guards on interactive mounters + CSS logical properties + SW precache
+  const ssrBindSafe = typeof bindHitboxInteractions(null)?.destroy === 'function';
+  const ssrMountSafe = typeof mountHitboxSvg(null, sampleBreakdown)?.destroy === 'function';
+  const shellCss36 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
+  const hbCssIdx = shellCss36.indexOf('.cs2-hitbox {');
+  const hbCssBlock = hbCssIdx >= 0 ? shellCss36.slice(hbCssIdx) : '';
+  const css36Ok =
+    hbCssBlock.includes('.cs2-hitbox__grid') &&
+    hbCssBlock.includes('padding-inline:') &&
+    hbCssBlock.includes('inset-inline-start:') &&
+    hbCssBlock.includes('border-inline-start:') &&
+    hbCssBlock.includes('text-align: start') &&
+    hbCssBlock.includes('var(--touch-min)') &&
+    hbCssBlock.includes('@media (max-width: 640px)') &&
+    !/\b(margin-left|margin-right|padding-left|padding-right|text-align:\s*(left|right))\b/.test(hbCssBlock);
+
+  const swJs36 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+  const sw36Ok = swJs36.includes("'/js/components/hitbox-svg.js'") && /cs2-lobby-pwa-v5[7-9]|cs2-lobby-pwa-v[6-9]\d/.test(swJs36);
+
+  assert(
+    norm36Ok && heat36Ok && html36Ok && ssrBindSafe && ssrMountSafe && css36Ok && sw36Ok,
+    'Action 1.2.1 renders interactive bilingual RTL/LTR Hitbox SVG with 5 anatomical zones, calibrated heat colors, hit/damage tooltips, honest null fallback, responsive mobile logical CSS, and SW precache',
+    `norm=${norm36Ok}, heat=${heat36Ok}, html=${html36Ok}, ssr=${ssrBindSafe && ssrMountSafe}, css=${css36Ok}, sw=${sw36Ok}`,
+    'Action 1.2.1 Hitbox SVG component verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [37] Action 1.2.2 — Aim Mechanics & Hitbox Section in Match Details (matches-views.js)
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[37] Action 1.2.2 — Aim Mechanics & Hitbox Section in Match Details (New vs Legacy Demos)');
+  const matchesDataMod = await import(new URL('../../public/js/pages/matches/matches-data.js', import.meta.url).href);
+  const matchesViewsMod = await import(new URL('../../public/js/pages/matches/matches-views.js', import.meta.url).href);
+  const { extractMatchDetailMetrics } = matchesDataMod;
+  const { renderDetailHtml, renderAimMechanicsSectionHtml } = matchesViewsMod;
+
+  const baseMatch37 = {
+    id: 'm37_demo',
+    date: '2026-12-23T06:10:00Z',
+    mapName: 'Mirage',
+    mode: 'premier',
+    team1Score: 13,
+    team2Score: 9,
+    result: 'W',
+    steamId: '76561198000000101',
+    steamPlayerName: 'Focus37',
+    stats: { kills: 24, deaths: 14, assists: 5, adr: 94.5, hs: 52, ef: 6, ud: 140, mvp: 3 },
+    demoArchive: { overviewFileId: 'ov37', deepFileId: 'dp37' },
+  };
+
+  const fullOverview37 = {
+    players: [
+      {
+        player_id: 'steam:76561198000000101',
+        display_name: 'Focus37',
+        stats: baseMatch37.stats,
+        tactical_metrics: {
+          aim_mechanics: {
+            status: 'available',
+            aim_rating: 78.4,
+            time_to_damage_ms: 342,
+            sample_ttd_duels: 14,
+            crosshair_placement_deg: 4.7,
+            sample_duels: 22,
+            counter_strafe_pct: 81.5,
+            counter_strafe_shots: 135,
+            spotted_accuracy_pct: 36.2,
+            first_shot_accuracy_pct: 42.0,
+            first_shot_attempts: 25,
+            spray_control_score: 71.0,
+            spray_bursts: 9,
+          },
+          hitgroup_breakdown: {
+            status: 'available',
+            total_hits: 82,
+            counts: { head: 28, chest: 32, stomach: 14, arms: 5, legs: 3, other: 0 },
+            damage_by_hitgroup: { head: 2240, chest: 960, stomach: 420, arms: 110, legs: 63, other: 0 },
+          },
+        },
+        weapon_stats: { weapons: [{ weapon_id: 'ak47', display_name: 'AK-47', kills: 16, headshot_pct: 56.2, damage_dealt: 1850, hits: 48, shots: 140, accuracy_proxy_pct: 34.3 }] },
+      },
+    ],
+    rounds: [],
+    teams: [],
+  };
+
+  const legacyOverview37 = {
+    players: [
+      {
+        player_id: 'steam:76561198000000101',
+        display_name: 'Focus37',
+        stats: baseMatch37.stats,
+        weapon_stats: { weapons: [{ weapon_id: 'ak47', display_name: 'AK-47', kills: 16, headshot_pct: 56.2, damage_dealt: 1850, hits: 48, shots: 140, accuracy_proxy_pct: 34.3 }] },
+      },
+    ],
+    rounds: [],
+    teams: [],
+  };
+
+  const fullMetrics37 = extractMatchDetailMetrics(baseMatch37, fullOverview37, { steamId: '76561198000000101', name: 'Focus37' });
+  const legacyMetrics37 = extractMatchDetailMetrics(baseMatch37, legacyOverview37, { steamId: '76561198000000101', name: 'Focus37' });
+
+  const detailFullEn = renderDetailHtml(
+    { activeMatch: baseMatch37, activeTab: 'weapons', overviewDoc: fullOverview37, driveConnected: true },
+    'en'
+  );
+  const detailFullFa = renderDetailHtml(
+    { activeMatch: baseMatch37, activeTab: 'weapons', overviewDoc: fullOverview37, driveConnected: true },
+    'fa'
+  );
+  const detailLegacyEn = renderDetailHtml(
+    { activeMatch: baseMatch37, activeTab: 'weapons', overviewDoc: legacyOverview37, driveConnected: true },
+    'en'
+  );
+  const detailLegacyFa = renderDetailHtml(
+    { activeMatch: baseMatch37, activeTab: 'weapons', overviewDoc: legacyOverview37, driveConnected: true },
+    'fa'
+  );
+  const scoreboardOnlyMatch = { ...baseMatch37, demoArchive: null };
+  const detailScoreboardOnly = renderDetailHtml(
+    { activeMatch: scoreboardOnlyMatch, activeTab: 'weapons', overviewDoc: null, driveConnected: true },
+    'en'
+  );
+
+  // Partial v4 (counter_strafe_pct = null due to <15 shots) must render '—' and NEVER '0%'
+  const partialSectionHtml = renderAimMechanicsSectionHtml(
+    {
+      aimMechanics: {
+        status: 'limited',
+        aim_rating: null,
+        time_to_damage_ms: 390,
+        sample_ttd_duels: 6,
+        counter_strafe_pct: null,
+        counter_strafe_shots: 8,
+        crosshair_placement_deg: 5.5,
+        sample_duels: 8,
+        spray_control_score: null,
+        first_shot_accuracy_pct: null,
+      },
+      hitgroupBreakdown: fullMetrics37.hitgroupBreakdown,
+    },
+    { locale: 'en', hasDemo: true, hasOverview: true, driveConnected: true }
+  );
+
+  const metrics37Ok =
+    fullMetrics37.aimMechanics?.aim_rating === 78.4 &&
+    fullMetrics37.aimMechanics?.time_to_damage_ms === 342 &&
+    fullMetrics37.aimMechanics?.counter_strafe_pct === 81.5 &&
+    fullMetrics37.hitgroupBreakdown?.total_hits === 82 &&
+    legacyMetrics37.aimMechanics === null &&
+    legacyMetrics37.hitgroupBreakdown === null;
+
+  const fullRender37Ok =
+    detailFullEn.includes('data-aim-state="available"') &&
+    detailFullEn.includes('data-aim-metric="aim_rating"') &&
+    detailFullEn.includes('data-aim-metric="time_to_damage_ms"') &&
+    detailFullEn.includes('data-aim-metric="counter_strafe_pct"') &&
+    detailFullEn.includes('data-aim-metric="crosshair_placement_deg"') &&
+    detailFullEn.includes('data-aim-metric="spray_control_score"') &&
+    detailFullEn.includes('data-aim-metric="first_shot_accuracy_pct"') &&
+    detailFullEn.includes('78.4') &&
+    detailFullEn.includes('342') &&
+    detailFullEn.includes('81.5%') &&
+    detailFullEn.includes('4.7') &&
+    detailFullEn.includes('71.0') &&
+    detailFullEn.includes('42.0%') &&
+    detailFullEn.includes('data-hitbox-available="1"') &&
+    detailFullEn.includes('Weapons Breakdown') &&
+    detailFullFa.includes('مکانیک تیراندازی و Hitbox') &&
+    detailFullFa.includes('زمان تا آسیب (TTD)') &&
+    detailFullFa.includes('کنترل اسپری') &&
+    detailFullFa.includes('دقت تیر اول') &&
+    detailFullFa.includes('سلاح‌ها و ایم') &&
+    detailFullFa.includes('۷۸.۴') &&
+    detailFullFa.includes('۳۴۲') &&
+    detailFullFa.includes('۸۱.۵٪') &&
+    detailFullFa.includes('data-hitbox-available="1"');
+
+  const legacyNull37Ok =
+    detailLegacyEn.includes('data-aim-state="legacy-unavailable"') &&
+    detailLegacyEn.includes('data-hitbox-available="0"') &&
+    !detailLegacyEn.includes('data-aim-state="available"') &&
+    detailLegacyFa.includes('data-aim-state="legacy-unavailable"') &&
+    detailLegacyFa.includes('ثبت نشده') &&
+    detailScoreboardOnly.includes('data-aim-state="scoreboard-only"') &&
+    partialSectionHtml.includes('data-aim-state="available"') &&
+    partialSectionHtml.includes('390') &&
+    partialSectionHtml.includes('Requires 15+ ballistic shots') &&
+    !partialSectionHtml.includes('>0%<');
+
+  const matchesCss37 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/matches.css'), 'utf8');
+  const aimCssIdx = matchesCss37.indexOf('.match-aim-card {');
+  const aimCssBlock = aimCssIdx >= 0 ? matchesCss37.slice(aimCssIdx) : '';
+  const css37Ok =
+    aimCssBlock.includes('.match-aim-grid') &&
+    aimCssBlock.includes('.match-aim-tile--rating') &&
+    aimCssBlock.includes('border-inline-start:') &&
+    aimCssBlock.includes('padding-inline:') &&
+    aimCssBlock.includes('text-align: start') &&
+    aimCssBlock.includes('@media (max-width: 1024px)') &&
+    aimCssBlock.includes('@media (max-width: 460px)') &&
+    !/\b(margin-left|margin-right|padding-left|padding-right|text-align:\s*(left|right))\b/.test(aimCssBlock);
+
+  const matchesCtrl37 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+  const ctrl37Ok =
+    matchesCtrl37.includes("bindHitboxInteractions") &&
+    matchesCtrl37.includes("activeHitboxBinding.destroy()");
+
+  assert(
+    metrics37Ok && fullRender37Ok && legacyNull37Ok && css37Ok && ctrl37Ok,
+    'Action 1.2.2 integrates 6-metric Aim Mechanics & Hitbox SVG section cleanly into Match Details with honest legacy/partial/scoreboard states and responsive logical CSS',
+    `metrics=${metrics37Ok}, full=${fullRender37Ok}, legacyNull=${legacyNull37Ok}, css=${css37Ok}, ctrl=${ctrl37Ok}`,
+    'Action 1.2.2 Match Detail Aim & Hitbox integration verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [38] Action 1.2.3 — Aim Mechanics in rank-engine.js, AI Coach Context & /coach
+// ---------------------------------------------------------------------------
+{
+  console.log('\n[38] Action 1.2.3 — Aim Mechanics in rank-engine, AI Coach Context (solo_pro), & /coach');
+  const rankEngineMod = await import(new URL('../../server/services/rank-engine.js', import.meta.url).href);
+  const chatCtxMod = await import(new URL('../../server/services/ai-context/chat-context.js', import.meta.url).href);
+  const coachPageMod = await import(new URL('../../public/js/pages/coach.js', import.meta.url).href);
+
+  const { computeRankBenchmarkComparison } = rankEngineMod;
+  const { extractScopedMatchDemoExtras, buildChatbotSiteContext } = chatCtxMod;
+  const { renderCoachPageHtml, computeMetricBarVisual } = coachPageMod;
+
+  // 38A: Zero demos / legacy demos => core 9 untouched, aimMechanics strictly null (Zero-Hallucination)
+  const emptyAimBench = computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'faceit', rankLabel: 'faceit_7', rankTierId: 'tier_4', mainRole: 'flex' },
+    personalMatches: [{ mapName: 'Mirage', stats: { kills: 18, deaths: 15, adr: 80, hs: 48, ud: 150 } }],
+    demoSummary: { benchmarkDemoStats: { validDemoMatches: 2, kastPct: 73, demosWithAimMetrics: 0 } },
+    locale: 'en',
+  });
+  const emptyAimByKey = Object.fromEntries((emptyAimBench.aimMechanics?.metrics || []).map((m) => [m.key, m]));
+  const zeroGuardOk =
+    emptyAimBench.summary.metricsTotal === 9 &&
+    emptyAimBench.aimMechanics?.hasData === false &&
+    emptyAimBench.aimMechanics?.demosWithAimMetrics === 0 &&
+    emptyAimBench.aimMechanics?.metrics?.length === 4 &&
+    emptyAimBench.aimMechanics.metrics.every((m) => m.playerValue === null && m.status === 'insufficient_data' && m.insufficientReason === 'no_aim_demo_metrics') &&
+    emptyAimByKey.time_to_damage_ms?.polarity === 'lower_better' &&
+    emptyAimByKey.crosshair_placement_deg?.polarity === 'lower_better';
+
+  // 38B: Valid v4 demos => exact targets, deltas, polarities, strongest/weakest aim metric
+  const validAimBench = computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'premier', rankLabel: '18000', rankTierId: 'tier_4', mainRole: 'entry' },
+    personalMatches: Array.from({ length: 4 }, () => ({ mapName: 'Mirage', stats: { kills: 20, deaths: 15, adr: 85, hs: 50, ud: 140 } })),
+    demoSummary: {
+      aimMechanics: {
+        demos_with_aim_count: 3,
+        aim_rating: 74.5,
+        time_to_damage_ms: 420,
+        counter_strafe_pct: 82.0,
+        crosshair_placement_deg: 10.2,
+      },
+      benchmarkDemoStats: {
+        validDemoMatches: 3,
+        demosWithAimMetrics: 3,
+        kastPct: 75,
+        aimRating: 74.5,
+        timeToDamageMs: 420,
+        counterStrafePct: 82.0,
+        crosshairPlacementDeg: 10.2,
+      },
+    },
+    locale: 'en',
+  });
+  const validAimByKey = Object.fromEntries((validAimBench.aimMechanics?.metrics || []).map((m) => [m.key, m]));
+  const partialAimBench = computeRankBenchmarkComparison({
+    calibration: { rankSystem: 'premier', rankLabel: '18000', rankTierId: 'tier_4', mainRole: 'flex' },
+    demoSummary: {
+      benchmarkDemoStats: {
+        validDemoMatches: 1,
+        demosWithAimMetrics: 1,
+        aimRating: 69.0,
+        timeToDamageMs: null,
+        counterStrafePct: 78.0,
+        crosshairPlacementDeg: null,
+      },
+    },
+    locale: 'fa',
+  });
+  const partialAimByKey = Object.fromEntries((partialAimBench.aimMechanics?.metrics || []).map((m) => [m.key, m]));
+  const validBenchOk =
+    validAimBench.summary.metricsTotal === 9 &&
+    validAimBench.aimMechanics?.hasData === true &&
+    validAimBench.aimMechanics?.preliminarySample === false &&
+    validAimBench.aimMechanics?.evaluatedCount === 4 &&
+    validAimByKey.aim_rating.status === 'above_next_tier' &&
+    validAimByKey.time_to_damage_ms.status === 'above_next_tier' &&
+    validAimByKey.time_to_damage_ms.deltaCurrent === -80 &&
+    validAimByKey.counter_strafe_pct.status === 'above_next_tier' &&
+    validAimByKey.crosshair_placement_deg.status === 'below_tier' &&
+    validAimByKey.crosshair_placement_deg.deltaCurrent === 1.9 &&
+    validAimBench.aimMechanics.weakestAimMetric === 'crosshair_placement_deg' &&
+    partialAimBench.aimMechanics.preliminarySample === true &&
+    partialAimByKey.aim_rating.preliminarySample === true &&
+    partialAimByKey.time_to_damage_ms.status === 'insufficient_data' &&
+    partialAimByKey.time_to_damage_ms.insufficientReason === 'metric_unavailable' &&
+    partialAimByKey.time_to_damage_ms.playerValue === null;
+
+  // 38C: extractScopedMatchDemoExtras & buildChatbotSiteContext solo_pro isolation
+  const clubLeakData = {
+    players: [{ id: 'p_club_1', name: 'ClubPlayer', teamId: 't_bahare' }],
+    teams: [{ id: 't_bahare', name: 'بهاره' }, { id: 't_fartang', name: 'فرتنگ' }],
+    matches: [{ id: 'cm_1', mapName: 'Mirage', team1Id: 't_bahare', team2Id: 't_fartang', score1: 13, score2: 7, winnerId: 't_bahare', stats: [] }],
+    rounds: [],
+    medals: [{ id: 'md_1', scope: 'match', medalKey: 'bahare_weekly_mvp', playerId: 'p_club_1' }],
+    maps: [],
+    categories: [],
+    lobbyState: { teamAssignment: { teamA: ['p_club_1'], teamB: [] } },
+  };
+  const scopedCoachingWithAim = {
+    map_name: 'Mirage',
+    round_derived_metrics_reliable: true,
+    quality_status: 'valid',
+    focused_player_coaching: {
+      agg: { rounds_played: 22, deaths: 14, kast_pct: 74.2, clutches_won: 1, clutches_faced: 2 },
+      openingDuels: { kills: 4, deaths: 2 },
+      trades: { deathsTotal: 14, deathsTraded: 7 },
+      utilityAudit: { flashbang: 8, smokegrenade: 6, hegrenade: 4, molotov_inc: 3 },
+      tacticalMetrics: {
+        early_deaths_under_20s: 2,
+        clutches: { faced: 2 },
+        aim_mechanics: {
+          aim_rating: 74.5,
+          time_to_damage_ms: 420,
+          crosshair_placement_deg: 6.1,
+          counter_strafe_pct: 81.2,
+          sample_duels: 18,
+          sample_ttd_duels: 12,
+          counter_strafe_shots: 95,
+        },
+      },
+      aimAndWeapons: { topKillWeapons: [{ weapon: 'AK-47', kills: 12 }] },
+      ct: { rounds: 12, kills: 11, deaths: 7, adr: 88 },
+      t: { rounds: 10, kills: 9, deaths: 7, adr: 79 },
+    },
+  };
+  const scopedCoachingNoAim = {
+    ...scopedCoachingWithAim,
+    focused_player_coaching: {
+      ...scopedCoachingWithAim.focused_player_coaching,
+      tacticalMetrics: { early_deaths_under_20s: 2, clutches: { faced: 2 } },
+      aimAndWeapons: { topKillWeapons: [{ weapon: 'AK-47', kills: 12 }] },
+    },
+  };
+  const extrasWithAim = extractScopedMatchDemoExtras(scopedCoachingWithAim);
+  const extrasNoAim = extractScopedMatchDemoExtras(scopedCoachingNoAim);
+  const soloCtxWithAim = buildChatbotSiteContext(
+    clubLeakData,
+    { id: 'fb_user_38', name: 'SoloPlayer38', isPublicUser: true },
+    [],
+    { mode: 'all' },
+    scopedCoachingWithAim,
+    {
+      dataSource: 'personal',
+      locale: 'fa',
+      personalMatches: [{ id: 'pm_38', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 9, result: 'W', stats: { kills: 20, deaths: 14, adr: 84, hs: 48, ud: 130 } }],
+      playerCalibration: { rankSystem: 'premier', rankLabel: '18000', rankTierId: 'tier_4', mainRole: 'entry' },
+    }
+  );
+  const soloCtxNoAim = buildChatbotSiteContext(
+    clubLeakData,
+    { id: 'fb_user_38', name: 'SoloPlayer38', isPublicUser: true },
+    [],
+    { mode: 'all' },
+    scopedCoachingNoAim,
+    {
+      dataSource: 'personal',
+      locale: 'en',
+      personalMatches: [{ id: 'pm_38', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 9, result: 'W', stats: { kills: 20, deaths: 14, adr: 84, hs: 48, ud: 130 } }],
+      playerCalibration: { rankSystem: 'premier', rankLabel: '18000', rankTierId: 'tier_4', mainRole: 'entry' },
+    }
+  );
+  const soloJson38 = JSON.stringify(soloCtxWithAim);
+  const ctx38Ok =
+    extrasWithAim?.demoSummary?.aimMechanics?.aim_rating === 74.5 &&
+    extrasWithAim?.demoSummary?.benchmarkDemoStats?.demosWithAimMetrics === 1 &&
+    extrasNoAim?.demoSummary?.aimMechanics === null &&
+    extrasNoAim?.demoSummary?.benchmarkDemoStats?.demosWithAimMetrics === 0 &&
+    soloCtxWithAim.coachingMode === 'solo_pro' &&
+    soloCtxWithAim.personalSteamWorkspace?.demoSummarySnapshot?.aimMechanics?.time_to_damage_ms === 420 &&
+    soloCtxWithAim.personalSteamWorkspace?.rankBenchmark?.aimMechanics?.hasData === true &&
+    soloCtxNoAim.personalSteamWorkspace?.demoSummarySnapshot?.aimMechanics === null &&
+    soloCtxNoAim.personalSteamWorkspace?.rankBenchmark?.aimMechanics?.hasData === false &&
+    !soloJson38.includes('بهاره') &&
+    !soloJson38.includes('فرتنگ') &&
+    !soloJson38.includes('bahare_weekly_mvp') &&
+    !soloCtxWithAim.currentPlayerGroup &&
+    !soloCtxWithAim.teamsOverview;
+
+  // 38D: renderCoachPageHtml (FA & EN) + lower_better bar visual + club tab isolation + AI prompt checks
+  const coachEnWithAim = renderCoachPageHtml({ publicUser: true, lobbyMember: false, dataSource: 'personal', rankBenchmark: validAimBench, matches: [] }, 'en');
+  const coachFaWithAim = renderCoachPageHtml({ publicUser: true, lobbyMember: false, dataSource: 'personal', rankBenchmark: validAimBench, matches: [] }, 'fa');
+  const coachEnNoAim = renderCoachPageHtml({ publicUser: true, lobbyMember: false, dataSource: 'personal', rankBenchmark: emptyAimBench, matches: [] }, 'en');
+  const coachGroupTab = renderCoachPageHtml({ publicUser: false, lobbyMember: true, dataSource: 'group', rankBenchmark: validAimBench, matches: [] }, 'en');
+  const ttdBarVis = computeMetricBarVisual(validAimByKey.time_to_damage_ms, 'en');
+  const chBarVis = computeMetricBarVisual(validAimByKey.crosshair_placement_deg, 'en');
+
+  const coachUi38Ok =
+    coachEnWithAim.includes('data-coach-aim-section') &&
+    coachEnWithAim.includes('data-aim-metric-key="aim_rating"') &&
+    coachEnWithAim.includes('data-aim-metric-key="time_to_damage_ms"') &&
+    coachEnWithAim.includes('data-aim-metric-key="counter_strafe_pct"') &&
+    coachEnWithAim.includes('data-aim-metric-key="crosshair_placement_deg"') &&
+    coachEnWithAim.includes('data-metric-info="time_to_damage_ms"') &&
+    coachEnWithAim.includes('420 ms') &&
+    coachEnWithAim.includes('10.2°') &&
+    coachFaWithAim.includes('مکانیک‌های ایم') &&
+    coachFaWithAim.includes('۴۲۰ ms') &&
+    coachFaWithAim.includes('۱۰.۲°') &&
+    coachFaWithAim.includes('۷۴.۵') &&
+    coachEnNoAim.includes('data-coach-aim-empty') &&
+    coachEnNoAim.includes('No values are guessed') &&
+    !coachEnNoAim.includes('0 ms') &&
+    !coachGroupTab.includes('data-coach-aim-section') &&
+    ttdBarVis.fillClass === 'coach-bar__fill--good' &&
+    chBarVis.fillClass === 'coach-bar__fill--bad';
+
+  const aiRoutes38 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/ai.routes.js'), 'utf8');
+  const coachCss38 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/coach.css'), 'utf8');
+  const aimCoachCssIdx = coachCss38.indexOf('.coach-aim-section {');
+  const aimCoachCssBlock = aimCoachCssIdx >= 0 ? coachCss38.slice(aimCoachCssIdx) : '';
+  const promptAndCss38Ok =
+    aiRoutes38.includes('rankBenchmark.aimMechanics') &&
+    aiRoutes38.includes('demoSummarySnapshot.aimMechanics') &&
+    aiRoutes38.includes('never guess or fabricate values') &&
+    aiRoutes38.includes('هرگز عدد حدس نزنید') &&
+    aimCoachCssBlock.includes('border-inline-start:') &&
+    !/\b(margin-left|margin-right|padding-left|padding-right|text-align:\s*(left|right))\b/.test(aimCoachCssBlock);
+
+  assert(
+    zeroGuardOk && validBenchOk && ctx38Ok && coachUi38Ok && promptAndCss38Ok,
+    'Action 1.2.3 wires 4 aim mechanics cleanly into rank-engine, solo_pro AI Coach context/prompts (Zero-Hallucination & club-isolated), and /coach page with i info guides',
+    `zeroGuard=${zeroGuardOk}, validBench=${validBenchOk}, ctx=${ctx38Ok}, coachUi=${coachUi38Ok}, promptCss=${promptAndCss38Ok}`,
+    'Action 1.2.3 Aim Mechanics rank/AI/coach integration verified'
+  );
+}
+
+// ============================================================================
+// [39] Action 1.3.1 & 1.3.2 — Aim & Hitbox Bilingual i18n, SW v58 & Phase 1 Gate
+// ============================================================================
+{
+  console.log('\n[39] Action 1.3.1 & 1.3.2 — Aim Mechanics & Hitbox i18n, SW v58 & Phase 1 Contract Gate');
+
+  // 39A: Load public/i18n/i18n.js in a clean VM sandbox and verify exact fa/en parity
+  // for both hitbox and aimMechanics namespaces (keys, placeholders, non-empty, zero Persian in en).
+  const i18nSrc39 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const i18nSandbox39 = {
+    console,
+    URLSearchParams,
+    location: { search: '', pathname: '/' },
+    navigator: { language: 'en-US', languages: ['en-US'] },
+    document: {
+      documentElement: { lang: 'en', dir: 'ltr', dataset: {}, setAttribute: () => {}, removeAttribute: () => {}, getAttribute: () => null },
+      querySelectorAll: () => [],
+      dispatchEvent: () => {},
+    },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  };
+  i18nSandbox39.window = i18nSandbox39;
+  i18nSandbox39.globalThis = i18nSandbox39;
+  vm.runInNewContext(i18nSrc39, i18nSandbox39, { filename: 'public/i18n/i18n.js' });
+  const i18nApi39 = i18nSandbox39.CS2I18n;
+
+  const flattenKeys39 = (obj, prefix = '', out = new Map()) => {
+    for (const [k, v] of Object.entries(obj || {})) {
+      const fullKey = prefix ? `${prefix}.${k}` : k;
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        flattenKeys39(v, fullKey, out);
+      } else {
+        out.set(fullKey, String(v ?? ''));
+      }
+    }
+    return out;
+  };
+  const extractPh39 = (str) =>
+    [...String(str || '').matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort().join(',');
+  const hasPersian39 = (str) => /[\u0600-\u06FF]/.test(String(str || ''));
+
+  const requiredHitboxKeys39 = [
+    'hitbox.title',
+    'hitbox.subtitle',
+    'hitbox.ariaLabel',
+    'hitbox.unavailableTitle',
+    'hitbox.unavailableDesc',
+    'hitbox.hits',
+    'hitbox.hitSingular',
+    'hitbox.damage',
+    'hitbox.damageOnlyBadge',
+    'hitbox.selectHint',
+    'hitbox.otherNote',
+    'hitbox.zone.head',
+    'hitbox.zone.chest',
+    'hitbox.zone.stomach',
+    'hitbox.zone.arms',
+    'hitbox.zone.legs',
+    'hitbox.zoneShort.head',
+    'hitbox.zoneShort.chest',
+    'hitbox.zoneShort.stomach',
+    'hitbox.zoneShort.arms',
+    'hitbox.zoneShort.legs',
+  ];
+  const requiredAimKeys39 = [
+    'aimMechanics.title',
+    'aimMechanics.subtitle',
+    'aimMechanics.tabLabel',
+    'aimMechanics.coachSectionTitle',
+    'aimMechanics.coachEmptyState',
+    'aimMechanics.coachNoTelemetry',
+    'aimMechanics.coachPersonalOnly',
+    'aimMechanics.coachDrillWeakest',
+    'aimMechanics.coachGuideBadge',
+    'aimMechanics.coachDemosCount',
+    'aimMechanics.coachPreliminary',
+    'aimMechanics.reasonNoAimMetrics',
+    'aimMechanics.reasonMetricUnavailable',
+    'aimMechanics.labelAimRating',
+    'aimMechanics.labelTimeToDamage',
+    'aimMechanics.labelCounterStrafe',
+    'aimMechanics.labelCrosshairPlacement',
+    'aimMechanics.labelSprayControl',
+    'aimMechanics.labelFirstShotAcc',
+    'aimMechanics.infoAimRatingWhat',
+    'aimMechanics.infoAimRatingFormula',
+    'aimMechanics.infoAimRatingBetter',
+    'aimMechanics.infoTtdWhat',
+    'aimMechanics.infoTtdFormula',
+    'aimMechanics.infoTtdBetter',
+    'aimMechanics.infoCounterStrafeWhat',
+    'aimMechanics.infoCounterStrafeFormula',
+    'aimMechanics.infoCounterStrafeBetter',
+    'aimMechanics.infoCrosshairWhat',
+    'aimMechanics.infoCrosshairFormula',
+    'aimMechanics.infoCrosshairBetter',
+  ];
+
+  // Parse fa & en hitbox/aimMechanics blocks directly from i18n.js source via safe regex + eval
+  const evalBlockAfter = (marker, startFrom) => {
+    const idx = i18nSrc39.indexOf(marker, startFrom);
+    if (idx < 0) return { obj: null, endIdx: -1 };
+    const openIdx = i18nSrc39.indexOf('{', idx);
+    let depth = 0;
+    let endIdx = -1;
+    for (let i = openIdx; i < i18nSrc39.length; i += 1) {
+      const ch = i18nSrc39[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = i + 1;
+          break;
+        }
+      }
+    }
+    if (endIdx < 0) return { obj: null, endIdx: -1 };
+    const literal = i18nSrc39.slice(openIdx, endIdx);
+    return { obj: vm.runInNewContext(`(${literal})`, {}), endIdx };
+  };
+
+  const faHitboxParsed = evalBlockAfter('    hitbox: {', 0);
+  const enHitboxParsed = evalBlockAfter('    hitbox: {', faHitboxParsed.endIdx + 1);
+  const faAimParsed = evalBlockAfter('    aimMechanics: {', 0);
+  const enAimParsed = evalBlockAfter('    aimMechanics: {', faAimParsed.endIdx + 1);
+
+  const faNsMap = new Map([
+    ...flattenKeys39(faHitboxParsed.obj, 'hitbox'),
+    ...flattenKeys39(faAimParsed.obj, 'aimMechanics'),
+  ]);
+  const enNsMap = new Map([
+    ...flattenKeys39(enHitboxParsed.obj, 'hitbox'),
+    ...flattenKeys39(enAimParsed.obj, 'aimMechanics'),
+  ]);
+
+  let clientParityOk39 =
+    Boolean(i18nApi39) &&
+    faNsMap.size >= 60 &&
+    faNsMap.size === enNsMap.size &&
+    requiredHitboxKeys39.every((k) => faNsMap.has(k) && enNsMap.has(k)) &&
+    requiredAimKeys39.every((k) => faNsMap.has(k) && enNsMap.has(k));
+
+  if (clientParityOk39) {
+    for (const [key, faVal] of faNsMap.entries()) {
+      const enVal = enNsMap.get(key);
+      if (
+        !enNsMap.has(key) ||
+        !faVal.trim() ||
+        !String(enVal || '').trim() ||
+        extractPh39(faVal) !== extractPh39(enVal) ||
+        hasPersian39(enVal)
+      ) {
+        clientParityOk39 = false;
+        break;
+      }
+    }
+  }
+
+  // Verify live CS2I18n.t() resolution works for both locales
+  i18nApi39.setLocale('en');
+  const enTCheck39 =
+    i18nApi39.t('hitbox.title') === 'Hitbox Distribution' &&
+    i18nApi39.t('aimMechanics.title') === 'Aim Mechanics & Hitbox' &&
+    i18nApi39.t('aimMechanics.coachDemosCount', { count: 3 }) === '3 demo(s) with aim telemetry';
+  i18nApi39.setLocale('fa');
+  const faTCheck39 =
+    hasPersian39(i18nApi39.t('hitbox.title')) &&
+    hasPersian39(i18nApi39.t('aimMechanics.title')) &&
+    i18nApi39.t('aimMechanics.coachDemosCount', { count: 3 }).includes('3');
+
+  // 39B: Server locale registry parity for all 14 Aim & Hitbox keys
+  const { SERVER_LOCALE_REGISTRY, tServer } = await import('../../server/locales/registry.js');
+  const requiredServerKeys39 = [
+    'aimMetricRating',
+    'aimMetricTtd',
+    'aimMetricCounterStrafe',
+    'aimMetricCrosshair',
+    'aimMetricSpray',
+    'aimMetricFirstShot',
+    'aimTelemetryUnavailable',
+    'hitboxDistributionTitle',
+    'hitboxUnavailable',
+    'hitboxZoneHead',
+    'hitboxZoneChest',
+    'hitboxZoneStomach',
+    'hitboxZoneArms',
+    'hitboxZoneLegs',
+  ];
+  const faSrv39 = SERVER_LOCALE_REGISTRY?.fa?.messages || {};
+  const enSrv39 = SERVER_LOCALE_REGISTRY?.en?.messages || {};
+  const serverParityOk39 = requiredServerKeys39.every((k) => {
+    const fv = String(faSrv39[k] || '').trim();
+    const ev = String(enSrv39[k] || '').trim();
+    return (
+      fv.length > 0 &&
+      ev.length > 0 &&
+      !hasPersian39(ev) &&
+      extractPh39(fv) === extractPh39(ev) &&
+      tServer('en', k) === ev &&
+      tServer('fa', k) === fv
+    );
+  });
+
+  // 39C: Service Worker v58+ & hitbox-svg.js precaching + zero-secrets hygiene
+  const swSrc39 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+  const swVerMatch39 = swSrc39.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+  const swVerNum39 = swVerMatch39 ? Number(swVerMatch39[1]) : 0;
+  const swOk39 = swVerNum39 >= 58 && swSrc39.includes("'/js/components/hitbox-svg.js'");
+
+  const hitboxSrc39 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/hitbox-svg.js'), 'utf8');
+  const matchesViewsSrc39 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js'), 'utf8');
+  const coachSrc39 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/coach.js'), 'utf8');
+  const wiringAndHygieneOk39 =
+    hitboxSrc39.includes("'hitbox.hits'") &&
+    hitboxSrc39.includes("'hitbox.hitSingular'") &&
+    hitboxSrc39.includes("'hitbox.damage'") &&
+    !hitboxSrc39.includes('localStorage') &&
+    !hitboxSrc39.includes('sessionStorage') &&
+    matchesViewsSrc39.includes('function trAim(') &&
+    matchesViewsSrc39.includes("'aimMechanics.title'") &&
+    matchesViewsSrc39.includes("'aimMechanics.tabLabel'") &&
+    coachSrc39.includes('function trAimCoach(') &&
+    coachSrc39.includes("'aimMechanics.coachSectionTitle'") &&
+    coachSrc39.includes("'aimMechanics.coachEmptyState'");
+
+  // 39D: Overview JSON schema contract exposes nullable aim_mechanics & hitgroup_breakdown
+  const overviewSchema39 = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/Schema for AI/cs2-ai-overview.schema.json'), 'utf8')
+  );
+  const schemaOk39 =
+    Boolean(overviewSchema39?.$defs?.aimMechanics) &&
+    Boolean(overviewSchema39?.$defs?.hitgroupBreakdown) &&
+    Boolean(overviewSchema39?.$defs?.playerTacticalMetrics?.properties?.aim_mechanics) &&
+    Boolean(overviewSchema39?.$defs?.playerTacticalMetrics?.properties?.hitgroup_breakdown);
+
+  // 39E: Cross-module Phase 1 smoke check (renderHitboxSvgHtml + renderAimMechanicsSectionHtml)
+  const { renderHitboxSvgHtml } = await import('../../public/js/components/hitbox-svg.js');
+  const { renderAimMechanicsSectionHtml } = await import('../../public/js/pages/matches/matches-views.js');
+  const sampleHit39 = {
+    total_hits: 10,
+    total_damage: 340,
+    counts: { head: 3, chest: 4, stomach: 2, arms: 1, legs: 0 },
+    damage_by_hitgroup: { head: 150, chest: 110, stomach: 60, arms: 20, legs: 0 },
+    pct_by_hitgroup: { head: 30, chest: 40, stomach: 20, arms: 10, legs: 0 },
+  };
+  const hbEn39 = renderHitboxSvgHtml(sampleHit39, { locale: 'en' });
+  const hbFa39 = renderHitboxSvgHtml(sampleHit39, { locale: 'fa' });
+  const hbNull39 = renderHitboxSvgHtml(null, { locale: 'en' });
+  const secEn39 = renderAimMechanicsSectionHtml(
+    {
+      aimMechanics: {
+        aim_rating: 78.4,
+        time_to_damage_ms: 390,
+        counter_strafe_pct: 82.1,
+        crosshair_placement_deg: 6.4,
+        spray_control_score: 71.0,
+        first_shot_accuracy_pct: 64.5,
+      },
+      hitgroupBreakdown: sampleHit39,
+    },
+    { locale: 'en', hasDemo: true, hasOverview: true, driveConnected: true }
+  );
+  const e2eUiOk39 =
+    hbEn39.includes('30%') &&
+    hbEn39.includes('data-hitbox-zone="head"') &&
+    hbFa39.includes('dir="rtl"') &&
+    hbNull39.includes('cs2-hitbox--unavailable') &&
+    hbNull39.includes('data-hitbox-available="0"') &&
+    secEn39.includes('78.4') &&
+    secEn39.includes('390') &&
+    secEn39.includes('ms');
+
+  assert(
+    clientParityOk39 && enTCheck39 && faTCheck39 && serverParityOk39 && swOk39 && wiringAndHygieneOk39 && schemaOk39 && e2eUiOk39,
+    'Action 1.3.1 & 1.3.2 Phase 1 contract gate passes: client/server hitbox+aimMechanics i18n parity, SW v58+ precache, zero-secrets, schema contract, and bilingual Hitbox+Aim rendering',
+    `clientParity=${clientParityOk39}, enT=${enTCheck39}, faT=${faTCheck39}, serverParity=${serverParityOk39}, sw=${swOk39} (v${swVerNum39}), wiring=${wiringAndHygieneOk39}, schema=${schemaOk39}, e2eUi=${e2eUiOk39}`,
+    'Action 1.3.1 & 1.3.2 Phase 1 closing contract verified'
+  );
+}
+
+// ============================================================================
+// [40] Action 2.1.1 — Flash Blind Duration Metrics & best_flash_throw
+// ============================================================================
+{
+  console.log('\n[40] Action 2.1.1 — Flash Blind Duration Metrics, best_flash_throw & Blind Event Reconciliation');
+
+  const infBase40 = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+  const r1_40 = infBase40.datasets.rounds[0];
+  const r2_40 = infBase40.datasets.rounds[1] || infBase40.datasets.rounds[0];
+  const t1_40 = (r1_40.freeze_end_tick || 10640) + 300;
+  const t2_40 = (r2_40.freeze_end_tick || 14000) + 300;
+
+  const fxFlash40 = {
+    ...infBase40,
+    roundTickSideLookup: new Map(Object.entries(infBase40.roundTickSideLookup || {})),
+    datasets: {
+      ...infBase40.datasets,
+      grenades: [
+        // Player 101 throws 2 flashes in R1 (Flash A = 4.0s enemy + 0.5s team + 0.7s self, Flash B = 0.6s enemy < 1.0s)
+        { tick: t1_40, start_tick: t1_40, round_num: r1_40.round_num, entity_id: 951, thrower_steamid: '101', type: 'flashbang', x: 100, y: 100, z: 20 },
+        { tick: t1_40 + 40, start_tick: t1_40, round_num: r1_40.round_num, entity_id: 951, thrower_steamid: '101', type: 'flashbang', x: 400, y: 400, z: 40 },
+        { tick: t1_40 + 300, start_tick: t1_40 + 300, round_num: r1_40.round_num, entity_id: 952, thrower_steamid: '101', type: 'flashbang', x: 120, y: 120, z: 20 },
+        { tick: t1_40 + 340, start_tick: t1_40 + 300, round_num: r1_40.round_num, entity_id: 952, thrower_steamid: '101', type: 'flashbang', x: 420, y: 420, z: 40 },
+        // Player 101 throws 1 flash in R2 (Flash C = 0 enemy, 1.1s self)
+        { tick: t2_40, start_tick: t2_40, round_num: r2_40.round_num, entity_id: 953, thrower_steamid: '101', type: 'flashbang', x: 130, y: 130, z: 20 },
+        { tick: t2_40 + 40, start_tick: t2_40, round_num: r2_40.round_num, entity_id: 953, thrower_steamid: '101', type: 'flashbang', x: 430, y: 430, z: 40 },
+        // Player 201 throws 1 flash in R2 (Flash D = 3.1s enemy, 0 teammates)
+        { tick: t2_40 + 500, start_tick: t2_40 + 500, round_num: r2_40.round_num, entity_id: 954, thrower_steamid: '201', type: 'flashbang', x: 500, y: 500, z: 20 },
+        { tick: t2_40 + 540, start_tick: t2_40 + 500, round_num: r2_40.round_num, entity_id: 954, thrower_steamid: '201', type: 'flashbang', x: 200, y: 200, z: 40 },
+      ],
+      blinds: [
+        // Flash A (101 in R1)
+        { tick: t1_40 + 42, round_num: r1_40.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', duration: 2.4 },
+        { tick: t1_40 + 43, round_num: r1_40.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '202', victim_side: 'T', duration: 1.6 },
+        { tick: t1_40 + 44, round_num: r1_40.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '102', victim_side: 'CT', duration: 0.5 },
+        { tick: t1_40 + 45, round_num: r1_40.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '101', victim_side: 'CT', duration: 0.7 },
+        // Flash B (101 in R1) — below 1.0s effective threshold
+        { tick: t1_40 + 342, round_num: r1_40.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '201', victim_side: 'T', duration: 0.6 },
+        // Flash C (101 in R2) — self blind only
+        { tick: t2_40 + 42, round_num: r2_40.round_num, attacker_steamid: '101', attacker_side: 'CT', victim_steamid: '101', victim_side: 'CT', duration: 1.1 },
+        // Flash D (201 in R2) — clean enemy blind
+        { tick: t2_40 + 542, round_num: r2_40.round_num, attacker_steamid: '201', attacker_side: 'T', victim_steamid: '101', victim_side: 'CT', duration: 3.1 },
+      ],
+    },
+  };
+
+  const pair40 = buildAiPairFromParsed(fxFlash40, {
+    sourceFiles: [{ file_name: 'flash_v4.json', file_size_bytes: 1024, sha256: 'f'.repeat(64) }],
+    overviewFile: 'flash_v4.overview.json',
+    deepFile: 'flash_v4.deep.json',
+  });
+  const ovErrs40 = validateAgainstSchema(overviewSchema, overviewSchema, pair40.overview);
+  const dpErrs40 = validateAgainstSchema(deepSchema, deepSchema, pair40.deep);
+
+  // Reconcile deep.json blind events sum strictly against round/player/match flash_metrics
+  let evEnemySum40 = 0;
+  let evTeamSum40 = 0;
+  let evSelfSum40 = 0;
+  const pTeamMap40 = new Map(pair40.overview.players.map((p) => [p.player_id, p.team_id]));
+  for (const dr of pair40.deep.rounds) {
+    let rEn = 0;
+    let rTm = 0;
+    let rSf = 0;
+    for (const ev of (dr.events || [])) {
+      if (ev.type !== 'blind' || !ev.actor_id) continue;
+      const vic = ev.target_ids?.[0] || null;
+      const dur = Number(ev.data?.duration || 0);
+      if (vic === ev.actor_id) rSf += dur;
+      else if (vic && pTeamMap40.get(vic) && pTeamMap40.get(vic) === pTeamMap40.get(ev.actor_id)) rTm += dur;
+      else if (vic) rEn += dur;
+    }
+    evEnemySum40 += rEn;
+    evTeamSum40 += rTm;
+    evSelfSum40 += rSf;
+    if (
+      Math.abs((dr.utility_summary?.enemy_blind_duration_total_sec ?? -1) - Math.round(rEn * 100) / 100) > 0.01 ||
+      Math.abs((dr.utility_summary?.team_blind_duration_total_sec ?? -1) - Math.round(rTm * 100) / 100) > 0.01 ||
+      Math.abs((dr.utility_summary?.self_blind_duration_total_sec ?? -1) - Math.round(rSf * 100) / 100) > 0.01
+    ) {
+      throw new Error(`Round ${dr.round_number} blind duration mismatch`);
+    }
+  }
+
+  const p101Fm40 = pair40.overview.players.find((p) => p.player_id === 'steam:101')?.utility_summary?.flash_metrics;
+  const p102Fm40 = pair40.overview.players.find((p) => p.player_id === 'steam:102')?.utility_summary?.flash_metrics;
+  const p201Fm40 = pair40.overview.players.find((p) => p.player_id === 'steam:201')?.utility_summary?.flash_metrics;
+  const matchFm40 = pair40.overview.summary?.utility_summary?.flash_metrics;
+  const r1Deep40 = pair40.deep.rounds.find((r) => r.round_number === r1_40.round_num);
+  const flashA40 = r1Deep40?.utility_throws?.find((u) => u.utility_type === 'flashbang' && u.enemy_blind_duration_sec === 4);
+
+  const metricsOk40 =
+    p101Fm40?.status === 'available' &&
+    p101Fm40?.enemy_blind_duration_total_sec === 4.6 &&
+    p101Fm40?.enemy_blind_avg_sec_per_flash === 1.53 &&
+    p101Fm40?.enemy_blind_count === 3 &&
+    p101Fm40?.effective_flash_count === 1 &&
+    p101Fm40?.team_blind_duration_total_sec === 0.5 &&
+    p101Fm40?.team_blind_count === 1 &&
+    p101Fm40?.self_blind_duration_total_sec === 1.8 &&
+    p101Fm40?.self_blind_count === 2 &&
+    p101Fm40?.best_flash_throw?.round_number === r1_40.round_num &&
+    p101Fm40?.best_flash_throw?.enemies_blinded === 2 &&
+    p101Fm40?.best_flash_throw?.teammates_blinded === 1 &&
+    p101Fm40?.best_flash_throw?.enemy_blind_duration_sec === 4 &&
+    p102Fm40?.enemy_blind_avg_sec_per_flash === null &&
+    p102Fm40?.best_flash_throw === null &&
+    p201Fm40?.enemy_blind_duration_total_sec === 3.1 &&
+    p201Fm40?.effective_flash_count === 1 &&
+    p201Fm40?.best_flash_throw?.enemy_blind_duration_sec === 3.1 &&
+    matchFm40?.enemy_blind_duration_total_sec === Math.round(evEnemySum40 * 100) / 100 &&
+    matchFm40?.team_blind_duration_total_sec === Math.round(evTeamSum40 * 100) / 100 &&
+    matchFm40?.self_blind_duration_total_sec === Math.round(evSelfSum40 * 100) / 100 &&
+    matchFm40?.best_flash_throw?.enemy_blind_duration_sec === 4 &&
+    flashA40?.team_blind_duration_sec === 0.5 &&
+    flashA40?.self_blind_duration_sec === 0.7;
+
+  // Null-safety when blinds dataset is absent
+  const fxNoBlinds40 = {
+    ...infBase40,
+    roundTickSideLookup: new Map(Object.entries(infBase40.roundTickSideLookup || {})),
+    datasets: { ...infBase40.datasets, blinds: [] },
+  };
+  const pairNoBlinds40 = buildAiPairFromParsed(fxNoBlinds40, {
+    sourceFiles: [{ file_name: 'no_blinds.json', file_size_bytes: 512, sha256: 'e'.repeat(64) }],
+    overviewFile: 'no_blinds.overview.json',
+    deepFile: 'no_blinds.deep.json',
+  });
+  const nullGuardOk40 =
+    pairNoBlinds40.overview.summary?.utility_summary?.flash_metrics === null &&
+    pairNoBlinds40.overview.players.every((p) => p.utility_summary?.flash_metrics === null) &&
+    pairNoBlinds40.deep.rounds.every((dr) => dr.utility_summary?.enemy_blind_duration_total_sec === null && dr.utility_summary?.best_flash_throw === null);
+
+  assert(
+    ovErrs40.length === 0 && dpErrs40.length === 0 && metricsOk40 && nullGuardOk40,
+    'Action 2.1.1 computes enemy/team/self blind durations, avg/flash, effective throws, and best_flash_throw reconciled strictly against deep.json blind events with full null-safety & schema compliance',
+    `ovErrs=${ovErrs40.length}, dpErrs=${dpErrs40.length}, metricsOk=${metricsOk40}, nullGuardOk=${nullGuardOk40}, p101=${JSON.stringify(p101Fm40)}, match=${JSON.stringify(matchFm40)}`,
+    'Action 2.1.1 flash duration metrics & best_flash_throw verified'
+  );
+}
+
+// ============================================================================
+// [41] Action 2.1.2 — Deterministic 8-Category Mistake Finder Service
+// ============================================================================
+{
+  console.log('\n[41] Action 2.1.2 — Deterministic Mistake Finder (8 Codes, Barrel Re-export & Schema Contract)');
+
+  const {
+    MISTAKE_CODES,
+    detectMatchMistakes,
+    detectPlayerMistakes,
+    aggregateMistakeSummaries,
+  } = await import('../../server/services/demo-insights.js');
+
+  const deep41 = {
+    tick_rate: 64,
+    players: [
+      { player_id: 'steam:101', team_id: 'team_a' },
+      { player_id: 'steam:102', team_id: 'team_a' },
+      { player_id: 'steam:201', team_id: 'team_b' },
+    ],
+    rounds: [
+      {
+        round_id: 'r1',
+        round_number: 1,
+        phase: 'regulation',
+        side_by_team: { team_a: 'CT', team_b: 'T' },
+        boundaries: { freeze_start_tick: 0, live_start_tick: 1000, end_tick: 8000, official_end_tick: 8100, duration_seconds_live: 109.4, status: 'complete' },
+        economy: { team_buy_categories: { team_a: 'full_buy', team_b: 'full_buy' } },
+        utility_throws: [
+          { throw_id: 'r1:u1', player_id: 'steam:101', side: 'CT', utility_type: 'molotov', popped_midair: true, detonate_tick: 2100, end_area_callout: 'Banana' },
+          { throw_id: 'r1:u2', player_id: 'steam:101', side: 'CT', utility_type: 'molotov', popped_midair: true, detonate_tick: 2200, end_area_callout: 'Banana' },
+        ],
+        events: [
+          // 1) CAUGHT_WITH_UTILITY + 3) UNTRADED_EARLY_DEATH (10s after live_start_tick)
+          {
+            event_id: 'r1:e1', type: 'kill', tick: 1640, actor_id: 'steam:201', target_ids: ['steam:101'],
+            weapon_id: 'ak47', area_callout: 'Mid', victim_area_callout: 'Mid',
+            data: { victim_active_weapon: 'flashbang', attacker_side: 'T', victim_side: 'CT' },
+          },
+          // 2) FATAL_TEAM_FLASH (101 blinds teammate 102 for 2.1s, 102 dies 2s later)
+          {
+            event_id: 'r1:e2', type: 'blind', tick: 2500, actor_id: 'steam:101', target_ids: ['steam:102'],
+            area_callout: 'Apps', data: { duration: 2.1, attacker_side: 'CT', victim_side: 'CT' },
+          },
+          {
+            event_id: 'r1:e3', type: 'kill', tick: 2628, actor_id: 'steam:201', target_ids: ['steam:102'],
+            weapon_id: 'ak47', area_callout: 'Apps', victim_area_callout: 'Apps',
+            data: { attacker_side: 'T', victim_side: 'CT' },
+          },
+          // 5) TEAM_DAMAGE_EXCESS (>= 40 dmg in one round)
+          {
+            event_id: 'r1:e4', type: 'damage', tick: 2400, actor_id: 'steam:101', target_ids: ['steam:102'],
+            weapon_id: 'hegrenade', area_callout: 'Banana', data: { dmg_health: 46, attacker_side: 'CT', victim_side: 'CT' },
+          },
+        ],
+      },
+      {
+        round_id: 'r2',
+        round_number: 2,
+        phase: 'regulation',
+        side_by_team: { team_a: 'CT', team_b: 'T' },
+        boundaries: { freeze_start_tick: 9000, live_start_tick: 10000, end_tick: 17000, official_end_tick: 17100, duration_seconds_live: 109.4, status: 'complete' },
+        events: [
+          // 6) EXPOSED_BOMB_PLANT (planter 201 dies 1s after plant with no smoke)
+          {
+            event_id: 'r2:e1', type: 'bomb_planted', tick: 12000, actor_id: 'steam:201', target_ids: [],
+            area_callout: 'A Site', position: { x: 100, y: 100 }, data: { attacker_side: 'T' },
+          },
+          {
+            event_id: 'r2:e2', type: 'kill', tick: 12064, actor_id: 'steam:101', target_ids: ['steam:201'],
+            weapon_id: 'm4a1', area_callout: 'A Site', victim_area_callout: 'A Site',
+            data: { attacker_side: 'CT', victim_side: 'T' },
+          },
+          // Repeated deaths for 101 at Mid (2nd death in Mid)
+          {
+            event_id: 'r2:e3', type: 'kill', tick: 13000, actor_id: 'steam:201', target_ids: ['steam:101'],
+            weapon_id: 'ak47', area_callout: 'Mid', victim_area_callout: 'Mid',
+            data: { attacker_side: 'T', victim_side: 'CT' },
+          },
+        ],
+      },
+      {
+        round_id: 'r3',
+        round_number: 3,
+        phase: 'regulation',
+        side_by_team: { team_a: 'CT', team_b: 'T' },
+        boundaries: { freeze_start_tick: 18000, live_start_tick: 19000, end_tick: 27000, official_end_tick: 27100, duration_seconds_live: 125.0, status: 'complete' },
+        events: [
+          // 8) REPEATED_ZONE_DEATH (3rd death for 101 at Mid, 0 kills -> 0% win rate)
+          {
+            event_id: 'r3:e1', type: 'kill', tick: 21000, actor_id: 'steam:201', target_ids: ['steam:101'],
+            weapon_id: 'ak47', area_callout: 'Mid', victim_area_callout: 'Mid',
+            data: { attacker_side: 'T', victim_side: 'CT' },
+          },
+          // 7) LATE_RETAKE_NO_TIME (102 alive at bomb_exploded with no defuse start and no final damage)
+          {
+            event_id: 'r3:e2', type: 'bomb_planted', tick: 22000, actor_id: 'steam:201', target_ids: [],
+            area_callout: 'B Site', position: { x: 800, y: 800 }, data: { attacker_side: 'T' },
+          },
+          {
+            event_id: 'r3:e3', type: 'bomb_exploded', tick: 24560, actor_id: null, target_ids: [],
+            area_callout: 'B Site', position: { x: 800, y: 800 },
+          },
+        ],
+      },
+    ],
+  };
+
+  const res41 = detectMatchMistakes(deep41, null, { tickRate: 64 });
+  const codesFound41 = new Set(res41.mistakes.map((m) => m.code));
+  const all8Detected41 = MISTAKE_CODES.length === 8 && MISTAKE_CODES.every((c) => codesFound41.has(c));
+
+  const validEventIds41 = new Set();
+  for (const dr of deep41.rounds) {
+    for (const ev of dr.events) if (ev.event_id) validEventIds41.add(ev.event_id);
+    for (const ut of (dr.utility_throws || [])) if (ut.throw_id) validEventIds41.add(ut.throw_id);
+  }
+  const recordsValid41 = res41.mistakes.every((m) => {
+    const schemaErrs = validateAgainstSchema(overviewSchema, overviewSchema.$defs.mistakeRecord, m);
+    return (
+      schemaErrs.length === 0 &&
+      Array.isArray(m.event_ids) &&
+      m.event_ids.length > 0 &&
+      m.event_ids.every((id) => validEventIds41.has(id)) &&
+      m.round_number >= 1 &&
+      Boolean(m.area_callout)
+    );
+  });
+  const sumErrs41 = validateAgainstSchema(overviewSchema, overviewSchema.$defs.mistakesSummary, res41.summary);
+  const p101Res41 = detectPlayerMistakes(deep41, null, 'steam:101', { tickRate: 64 });
+  const agg41 = aggregateMistakeSummaries([res41.summary, { status: 'unavailable', total: null }]);
+  const emptyRes41 = detectMatchMistakes(null);
+
+  assert(
+    res41.status === 'available' &&
+    all8Detected41 &&
+    recordsValid41 &&
+    sumErrs41.length === 0 &&
+    p101Res41.mistakes.every((m) => m.player_id === 'steam:101') &&
+    agg41.total === res41.summary.total &&
+    agg41.status === 'limited' &&
+    emptyRes41.status === 'unavailable' &&
+    emptyRes41.summary.total === null,
+    'Action 2.1.2 Mistake Finder detects all 8 deterministic categories via demo-insights.js barrel with valid event_ids, round_number, area_callout, severity, and strict JSON Schema compliance',
+    `status=${res41.status}, codes=${Array.from(codesFound41).join(',')}, all8=${all8Detected41}, recordsValid=${recordsValid41}, sumErrs=${sumErrs41.length}, emptyStatus=${emptyRes41.status}`,
+    'Action 2.1.2 8-category Mistake Finder verified'
+  );
+}
+
+// ============================================================================
+// [42] Action 2.1.3 — Mistake Finder Anti-Hallucination Unit Suite
+// ============================================================================
+{
+  console.log('\n[42] Action 2.1.3 — Mistake Finder Anti-Hallucination Unit Suite (All 8 Rules)');
+  const { runMistakesUnitSuite } = await import('./mistakes_unit_test.mjs');
+  const unitRes42 = runMistakesUnitSuite();
+  assert(
+    unitRes42?.ok === true && unitRes42.passed === 9,
+    'Action 2.1.3 anti-hallucination unit suite passes for all 8 mistake rules (zero false positives on eco/post-round/knife/warmup/smoke-cover/traded/missing-streams)',
+    `passed=${unitRes42?.passed}`,
+    `Action 2.1.3 ${unitRes42.passed}/9 anti-hallucination suites verified`
+  );
+}
+
+// ============================================================================
+// [43] Action 2.2.1 — Flash Blind Duration Cards (matches-views.js, i18n, CSS, SW v59)
+// ============================================================================
+{
+  console.log('\n[43] Action 2.2.1 — Flash Blind Duration Cards & Best Flash Throw');
+  const matchesData43 = await import(new URL('../../public/js/pages/matches/matches-data.js', import.meta.url).href);
+  const matchesViews43 = await import(new URL('../../public/js/pages/matches/matches-views.js', import.meta.url).href);
+  const { extractPlayerFlashMetrics, extractMatchDetailMetrics } = matchesData43;
+  const { renderFlashDurationCardsHtml, renderDetailHtml } = matchesViews43;
+
+  // 43A: extractPlayerFlashMetrics — v4 full, legacy flat fallback, and null-safe empty
+  const v4Player43 = {
+    player_id: 'steam:76561198000000221',
+    display_name: 'Flasher43',
+    stats: { kills: 18, deaths: 12, assists: 7, adr: 88, hs: 44, ef: 8, ud: 95, mvp: 2 },
+    utility_summary: {
+      throws: { smokegrenade: 5, flashbang: 7, molotov_inc: 3, hegrenade: 2 },
+      enemy_blinds: 8,
+      team_blinds: 2,
+      self_blinds: 1,
+      flash_metrics: {
+        status: 'available',
+        enemy_blind_duration_total_sec: 14.25,
+        enemy_blind_avg_sec_per_flash: 2.85,
+        enemy_blind_count: 8,
+        effective_flash_count: 5,
+        team_blind_duration_total_sec: 3.2,
+        team_blind_count: 2,
+        self_blind_duration_total_sec: 0,
+        self_blind_count: 0,
+        best_flash_throw: {
+          round_number: 11,
+          throw_id: 'r11:u4',
+          event_id: 'r11:e9',
+          enemies_blinded: 3,
+          teammates_blinded: 1,
+          enemy_blind_duration_sec: 5.5,
+          area_callout: 'A Ramp',
+        },
+      },
+    },
+  };
+  const legacyPlayer43 = {
+    player_id: 'steam:76561198000000222',
+    display_name: 'Legacy43',
+    utility_summary: {
+      enemy_blind_duration_seconds: 6.4,
+      team_blind_duration_seconds: 1.5,
+      enemy_blinds: 3,
+      team_blinds: 1,
+    },
+  };
+
+  const fmV4 = extractPlayerFlashMetrics(v4Player43, null);
+  const fmLegacy = extractPlayerFlashMetrics(legacyPlayer43, null);
+  const fmNull = extractPlayerFlashMetrics({ utility_summary: {} }, null);
+  const detailMetrics43 = extractMatchDetailMetrics(
+    {
+      id: 'm43',
+      mapName: 'Mirage',
+      mode: 'premier',
+      team1Score: 13,
+      team2Score: 10,
+      result: 'W',
+      steamId: '76561198000000221',
+      steamPlayerName: 'Flasher43',
+      stats: v4Player43.stats,
+      demoArchive: { overviewFileId: 'ov43', deepFileId: 'dp43' },
+    },
+    { players: [v4Player43], rounds: [], teams: [] },
+    { steamId: '76561198000000221', name: 'Flasher43' }
+  );
+
+  // 43B: Render checks in EN (LTR), FA (RTL + Persian digits), self-blind warning, and null empty state
+  const htmlEn43 = renderFlashDurationCardsHtml(v4Player43.utility_summary, fmV4, { locale: 'en' });
+  const htmlFa43 = renderFlashDurationCardsHtml(v4Player43.utility_summary, fmV4, { locale: 'fa' });
+  const htmlSelfWarn43 = renderFlashDurationCardsHtml(
+    null,
+    { ...fmV4, team_blind_duration_total_sec: 0, self_blind_duration_total_sec: 1.4, self_blind_count: 1, best_flash_throw: null },
+    { locale: 'en' }
+  );
+  const htmlNull43 = renderFlashDurationCardsHtml(null, fmNull, { locale: 'fa' });
+  const detailWeaponsHtml43 = renderDetailHtml(
+    {
+      activeMatch: {
+        id: 'm43',
+        mapName: 'Mirage',
+        mode: 'premier',
+        team1Score: 13,
+        team2Score: 10,
+        result: 'W',
+        steamId: '76561198000000221',
+        steamPlayerName: 'Flasher43',
+        stats: v4Player43.stats,
+        demoArchive: { overviewFileId: 'ov43', deepFileId: 'dp43' },
+      },
+      overviewDoc: { players: [v4Player43], rounds: [], teams: [] },
+      activeTab: 'weapons',
+      driveConnected: true,
+      demoLoading: false,
+    },
+    'en'
+  );
+
+  // 43C: i18n flashMetrics parity in clean VM sandbox
+  const i18nSrc43 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const i18nSandbox43 = {
+    console,
+    URLSearchParams,
+    location: { search: '', pathname: '/' },
+    navigator: { language: 'en-US', languages: ['en-US'] },
+    document: {
+      documentElement: { lang: 'en', dir: 'ltr', dataset: {}, setAttribute: () => {}, removeAttribute: () => {}, getAttribute: () => null },
+      querySelectorAll: () => [],
+      dispatchEvent: () => {},
+    },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  };
+  i18nSandbox43.window = i18nSandbox43;
+  i18nSandbox43.globalThis = i18nSandbox43;
+  vm.runInNewContext(i18nSrc43, i18nSandbox43, { filename: 'public/i18n/i18n.js' });
+  const evalFlashBlock = (startFrom) => {
+    const idx = i18nSrc43.indexOf('    flashMetrics: {', startFrom);
+    if (idx < 0) return { obj: null, endIdx: -1 };
+    const openIdx = i18nSrc43.indexOf('{', idx);
+    let depth = 0;
+    let endIdx = -1;
+    for (let i = openIdx; i < i18nSrc43.length; i += 1) {
+      const ch = i18nSrc43[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = i + 1;
+          break;
+        }
+      }
+    }
+    if (endIdx < 0) return { obj: null, endIdx: -1 };
+    return { obj: vm.runInNewContext(`(${i18nSrc43.slice(openIdx, endIdx)})`, {}), endIdx };
+  };
+  const faFlashBlock = evalFlashBlock(0);
+  const enFlashBlock = evalFlashBlock(faFlashBlock.endIdx + 1);
+  const requiredFlashKeys43 = [
+    'title',
+    'subtitle',
+    'unavailable',
+    'enemyBlindTotal',
+    'avgPerFlash',
+    'teamBlindTotal',
+    'selfBlindTotal',
+    'effectiveFlashes',
+    'blindEvents',
+    'unitSec',
+    'bestFlashTitle',
+    'bestFlashMeta',
+    'bestFlashTeamNote',
+    'calloutUnknown',
+    'zeroFlashesHint',
+  ];
+  const faFlash43 = faFlashBlock.obj;
+  const enFlash43 = enFlashBlock.obj;
+  const i18nApi43 = i18nSandbox43.CS2I18n;
+  let liveTCheck43 = false;
+  if (i18nApi43 && typeof i18nApi43.setLocale === 'function' && typeof i18nApi43.t === 'function') {
+    i18nApi43.setLocale('en');
+    const enTitle43 = i18nApi43.t('flashMetrics.title');
+    i18nApi43.setLocale('fa');
+    const faTitle43 = i18nApi43.t('flashMetrics.title');
+    liveTCheck43 =
+      Boolean(enTitle43 && enTitle43 !== 'flashMetrics.title' && !/[\u0600-\u06FF]/.test(enTitle43)) &&
+      Boolean(faTitle43 && faTitle43 !== 'flashMetrics.title' && /[\u0600-\u06FF]/.test(faTitle43));
+  }
+  const i18nParity43 =
+    Boolean(faFlash43 && enFlash43) &&
+    liveTCheck43 &&
+    requiredFlashKeys43.every(
+      (k) =>
+        typeof faFlash43[k] === 'string' &&
+        faFlash43[k].trim().length > 0 &&
+        typeof enFlash43[k] === 'string' &&
+        enFlash43[k].trim().length > 0 &&
+        !/[\u0600-\u06FF]/.test(enFlash43[k])
+    );
+
+  // 43D: Logical RTL/LTR CSS + sw.js CACHE_NAME >= v59
+  const matchesCss43 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/matches.css'), 'utf8');
+  const flashCssStart43 = matchesCss43.indexOf('.match-flash-panel {');
+  const flashCssBlock43 = flashCssStart43 >= 0 ? matchesCss43.slice(flashCssStart43) : '';
+  const logicalCss43 =
+    flashCssBlock43.includes('border-inline-start') &&
+    flashCssBlock43.includes('padding-inline') &&
+    flashCssBlock43.includes('margin-block-start') &&
+    !/\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/.test(flashCssBlock43);
+
+  const swSrc43 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+  const swMatch43 = swSrc43.match(/const\s+CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/);
+  const swVersion43 = swMatch43 ? Number(swMatch43[1]) : 0;
+
+  assert(
+    fmV4?.enemy_blind_duration_total_sec === 14.25 &&
+      fmV4?.enemy_blind_avg_sec_per_flash === 2.85 &&
+      fmV4?.team_blind_duration_total_sec === 3.2 &&
+      fmV4?.self_blind_duration_total_sec === 0 &&
+      fmV4?.best_flash_throw?.area_callout === 'A Ramp' &&
+      detailMetrics43?.flashMetrics?.enemy_blind_duration_total_sec === 14.25 &&
+      fmLegacy?.enemy_blind_duration_total_sec === 6.4 &&
+      fmLegacy?.team_blind_duration_total_sec === 1.5 &&
+      fmLegacy?.enemy_blind_avg_sec_per_flash === null &&
+      fmLegacy?.self_blind_duration_total_sec === null &&
+      fmNull === null &&
+      htmlEn43.includes('data-match-flash-duration') &&
+      htmlEn43.includes('dir="ltr"') &&
+      htmlEn43.includes('14.25s') &&
+      htmlEn43.includes('2.85s') &&
+      htmlEn43.includes('3.2s') &&
+      htmlEn43.includes('0s') &&
+      htmlEn43.includes('data-best-flash-throw') &&
+      htmlEn43.includes('A Ramp') &&
+      /data-flash-card="team"/.test(htmlEn43) &&
+      htmlEn43.includes('match-flash-tile--team has-warning') &&
+      !htmlEn43.includes('match-flash-tile--self has-warning') &&
+      htmlFa43.includes('dir="rtl"') &&
+      htmlFa43.includes('۱۴.۲۵ ثانیه') &&
+      htmlFa43.includes('۲.۸۵ ثانیه') &&
+      htmlFa43.includes('۳.۲ ثانیه') &&
+      htmlSelfWarn43.includes('match-flash-tile--self has-warning') &&
+      !htmlSelfWarn43.includes('match-flash-tile--team has-warning') &&
+      !htmlSelfWarn43.includes('data-best-flash-throw') &&
+      htmlNull43.includes('data-flash-duration-unavailable="1"') &&
+      detailWeaponsHtml43.includes('data-match-flash-duration') &&
+      i18nParity43 &&
+      logicalCss43 &&
+      swVersion43 >= 59,
+    'Action 2.2.1 Flash blind duration cards render enemy/avg/team/self seconds, warning state, best flash throw, legacy/null fallbacks, bilingual i18n parity, logical CSS, and sw.js >= v59',
+    `fmV4=${Boolean(fmV4)}, legacyNullAvg=${fmLegacy?.enemy_blind_avg_sec_per_flash === null}, fmNull=${fmNull}, i18n=${i18nParity43}, css=${logicalCss43}, sw=v${swVersion43}`,
+    'Action 2.2.1 flash duration UI cards verified'
+  );
+}
+
+// ============================================================================
+// [44] Action 2.2.2 — Round Mistake Finder Tab, Filters, To-Do & AI Coach Wiring
+// ============================================================================
+{
+  console.log('\n[44] Action 2.2.2 — Mistake Finder Tab, Severity Filter, To-Do & AI Coach Actions');
+  const matchesData44 = await import(new URL('../../public/js/pages/matches/matches-data.js', import.meta.url).href);
+  const matchesViews44 = await import(new URL('../../public/js/pages/matches/matches-views.js', import.meta.url).href);
+  const {
+    DETAIL_TABS,
+    extractMatchMistakesState,
+    filterMistakesBySeverity,
+    buildMistakeTodoEntry,
+    buildMistakeCoachPrompt,
+  } = matchesData44;
+  const { renderMistakesSectionHtml, renderDetailHtml } = matchesViews44;
+
+  const sampleMistakes44 = [
+    {
+      mistake_id: 'mst_r3_high',
+      code: 'FATAL_TEAM_FLASH',
+      severity: 'high',
+      category: 'utility',
+      round_number: 3,
+      area_callout: 'A Main',
+      detail: 'Team flash (2.2s) preceded teammate death.',
+    },
+    {
+      mistake_id: 'mst_r7_med',
+      code: 'EXPOSED_BOMB_PLANT',
+      severity: 'medium',
+      category: 'objective',
+      round_number: 7,
+      area_callout: 'B Site',
+      detail: 'Planter died within 1.2s without smoke cover.',
+    },
+    {
+      mistake_id: 'mst_r12_low',
+      code: 'LATE_RETAKE_NO_TIME',
+      severity: 'low',
+      category: 'timing',
+      round_number: 12,
+      area_callout: 'A Site',
+      detail: 'Survived explosion without attempting defuse.',
+    },
+  ];
+  const sampleMatch44 = {
+    id: 'm44_demo',
+    mapName: 'Mirage',
+    mode: 'premier',
+    team1Score: 13,
+    team2Score: 10,
+    result: 'W',
+    stats: { kills: 20, deaths: 14, assists: 4, adr: 88, hs: 48, ef: 4, ud: 110, mvp: 2 },
+    demoArchive: { overviewFileId: 'ov44', deepFileId: 'dp44' },
+  };
+
+  const mState44 = extractMatchMistakesState({
+    status: 'available',
+    scope: 'player',
+    mistakes: sampleMistakes44,
+    summary: { total: 3, high: 1, medium: 1, low: 1, by_code: {} },
+  });
+  const unavail44 = extractMatchMistakesState(null, null, null, null);
+  const filteredHigh44 = filterMistakesBySeverity(sampleMistakes44, 'high');
+  const filteredLow44 = filterMistakesBySeverity(sampleMistakes44, 'low');
+
+  const todoFa44 = buildMistakeTodoEntry(sampleMistakes44[0], sampleMatch44, 'fa');
+  const todoEn44 = buildMistakeTodoEntry(sampleMistakes44[0], sampleMatch44, 'en');
+  const promptFa44 = buildMistakeCoachPrompt(sampleMistakes44[0], sampleMatch44, 'fa');
+  const promptEn44 = buildMistakeCoachPrompt(sampleMistakes44[0], sampleMatch44, 'en');
+
+  const htmlEnAll44 = renderMistakesSectionHtml(mState44, sampleMatch44, {
+    locale: 'en',
+    severityFilter: 'all',
+    addedIds: new Set(['mst_r3_high']),
+    hasDemo: true,
+    hasOverviewOrDeep: true,
+  });
+  const htmlFaHigh44 = renderMistakesSectionHtml(mState44, sampleMatch44, {
+    locale: 'fa',
+    severityFilter: 'high',
+    hasDemo: true,
+    hasOverviewOrDeep: true,
+  });
+  const htmlScoreboard44 = renderMistakesSectionHtml(unavail44, sampleMatch44, {
+    locale: 'en',
+    hasDemo: false,
+    hasOverviewOrDeep: false,
+  });
+  const htmlUnavail44 = renderMistakesSectionHtml(unavail44, sampleMatch44, {
+    locale: 'fa',
+    hasDemo: true,
+    hasOverviewOrDeep: true,
+  });
+  const htmlClean44 = renderMistakesSectionHtml(
+    extractMatchMistakesState({ status: 'available', scope: 'player', mistakes: [], summary: { total: 0, high: 0, medium: 0, low: 0 } }),
+    sampleMatch44,
+    { locale: 'en', hasDemo: true, hasOverviewOrDeep: true }
+  );
+  const detailMistakesTab44 = renderDetailHtml(
+    {
+      activeMatch: sampleMatch44,
+      overviewDoc: { players: [], rounds: [], teams: [] },
+      deepDoc: { rounds: [] },
+      mistakesResult: { status: 'available', scope: 'player', mistakes: sampleMistakes44 },
+      activeTab: 'mistakes',
+      mistakeSeverity: 'medium',
+      driveConnected: true,
+      demoLoading: false,
+      mistakesLoading: false,
+    },
+    'en'
+  );
+
+  // Verify controller wiring (addPracticeTodos + openChatWithPrompt), server endpoint, api helper, logical CSS, i18n, and sw.js >= v60
+  const matchesJsSrc44 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+  const personalRoutesSrc44 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/personal.routes.js'), 'utf8');
+  const apiJsSrc44 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/api.js'), 'utf8');
+  const matchesCssSrc44 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/matches.css'), 'utf8');
+  const mistakesCssStart44 = matchesCssSrc44.indexOf('.match-mistakes-card {');
+  const mistakesCssBlock44 = mistakesCssStart44 >= 0 ? matchesCssSrc44.slice(mistakesCssStart44) : '';
+  const logicalCss44 =
+    mistakesCssBlock44.includes('border-inline-start') &&
+    mistakesCssBlock44.includes('padding-inline') &&
+    !/\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/.test(mistakesCssBlock44);
+
+  const i18nSrc44 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const i18nSandbox44 = {
+    console,
+    URLSearchParams,
+    location: { search: '', pathname: '/' },
+    navigator: { language: 'en-US', languages: ['en-US'] },
+    document: {
+      documentElement: { lang: 'en', dir: 'ltr', dataset: {}, setAttribute: () => {}, removeAttribute: () => {}, getAttribute: () => null },
+      querySelectorAll: () => [],
+      dispatchEvent: () => {},
+    },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  };
+  i18nSandbox44.window = i18nSandbox44;
+  i18nSandbox44.globalThis = i18nSandbox44;
+  vm.runInNewContext(i18nSrc44, i18nSandbox44, { filename: 'public/i18n/i18n.js' });
+  i18nSandbox44.CS2I18n.setLocale('en');
+  const enMistakeTab44 = i18nSandbox44.CS2I18n.t('mistakes.tabLabel');
+  const enMistakeTitle44 = i18nSandbox44.CS2I18n.t('mistakes.codes.FATAL_TEAM_FLASH.title');
+  i18nSandbox44.CS2I18n.setLocale('fa');
+  const faMistakeTab44 = i18nSandbox44.CS2I18n.t('mistakes.tabLabel');
+  const faMistakeTitle44 = i18nSandbox44.CS2I18n.t('mistakes.codes.FATAL_TEAM_FLASH.title');
+
+  const swSrc44 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+  const swVer44 = Number((swSrc44.match(/const\s+CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/) || [])[1] || 0);
+
+  assert(
+    DETAIL_TABS.includes('mistakes') &&
+      mState44.summary.total === 3 &&
+      mState44.summary.high === 1 &&
+      mState44.summary.medium === 1 &&
+      mState44.summary.low === 1 &&
+      unavail44.status === 'unavailable' &&
+      unavail44.summary.total === null &&
+      filteredHigh44.length === 1 &&
+      filteredHigh44[0].mistake_id === 'mst_r3_high' &&
+      filteredLow44.length === 1 &&
+      filteredLow44[0].mistake_id === 'mst_r12_low' &&
+      todoFa44?.text.includes('Mirage') &&
+      todoEn44?.text.includes('A Main') &&
+      promptFa44.includes('FATAL_TEAM_FLASH') &&
+      promptEn44.includes('FATAL_TEAM_FLASH') &&
+      htmlEnAll44.includes('data-mistake-severity="all"') &&
+      htmlEnAll44.includes('data-mistake-severity="high"') &&
+      htmlEnAll44.includes('data-mistake-todo="mst_r3_high"') &&
+      htmlEnAll44.includes('data-mistake-ask="mst_r7_med"') &&
+      htmlEnAll44.includes('match-mistake-todo-btn is-added') &&
+      htmlFaHigh44.includes('dir="rtl"') &&
+      htmlFaHigh44.includes('data-mistake-id="mst_r3_high"') &&
+      !htmlFaHigh44.includes('data-mistake-id="mst_r7_med"') &&
+      !htmlFaHigh44.includes('data-mistake-id="mst_r12_low"') &&
+      htmlScoreboard44.includes('data-mistakes-state="scoreboard-only"') &&
+      htmlUnavail44.includes('data-mistakes-state="unavailable"') &&
+      htmlClean44.includes('data-mistakes-state="clean"') &&
+      detailMistakesTab44.includes('data-detail-tab="mistakes"') &&
+      detailMistakesTab44.includes('data-mistake-id="mst_r7_med"') &&
+      !detailMistakesTab44.includes('data-mistake-id="mst_r3_high"') &&
+      matchesJsSrc44.includes("addPracticeTodos") &&
+      matchesJsSrc44.includes("openChatWithPrompt") &&
+      matchesJsSrc44.includes("'/api/personal/match-mistakes'") &&
+      personalRoutesSrc44.includes("app.post('/api/personal/match-mistakes'") &&
+      apiJsSrc44.includes("personalMatchMistakes: ['POST', '/api/personal/match-mistakes', arg]") &&
+      logicalCss44 &&
+      enMistakeTab44 === 'Mistakes' &&
+      faMistakeTab44 === 'اشتباهات راندی' &&
+      enMistakeTitle44 && !/[\u0600-\u06FF]/.test(enMistakeTitle44) &&
+      /[\u0600-\u06FF]/.test(faMistakeTitle44) &&
+      swVer44 >= 60,
+    'Action 2.2.2 Mistake Finder tab renders 8-category mistakes, severity filters, To-Do & AI Coach actions, honest legacy/scoreboard/clean states, personal-only server endpoint, bilingual i18n, logical CSS, and sw.js >= v60',
+    `tabs=${DETAIL_TABS.join(',')}, hi=${filteredHigh44.length}, css=${logicalCss44}, sw=v${swVer44}`,
+    'Action 2.2.2 Mistake Finder UI & actions verified'
+  );
+}
+
+// ============================================================================
+// [45] Action 2.2.3 — Personal Mistakes Injection into solo_pro AI Context
+// ============================================================================
+{
+  const chatCtxMod45 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/ai-context/chat-context.js')).href);
+  const { normalizeMistakesContextSummary, extractScopedMatchDemoExtras, buildChatbotSiteContext } = chatCtxMod45;
+
+  const clubData45 = {
+    players: [{ id: 'p_club_45', name: 'ClubMate45', teamId: 't_bahare' }],
+    teams: [{ id: 't_bahare', name: 'بهاره' }, { id: 't_fartang', name: 'فرتنگ' }],
+    matches: [{ id: 'cm_45', mapName: 'Mirage', team1Id: 't_bahare', team2Id: 't_fartang', score1: 13, score2: 8, winnerId: 't_bahare', stats: [] }],
+    rounds: [],
+    medals: [{ id: 'md_45', scope: 'match', medalKey: 'bahare_mvp', playerId: 'p_club_45' }],
+    maps: [],
+    categories: [],
+    lobbyState: { teamAssignment: { teamA: ['p_club_45'], teamB: [] } },
+  };
+  const personalMatches45 = [
+    { id: 'pm_45', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 10, result: 'W', stats: { kills: 19, deaths: 15, adr: 85, hs: 46, ud: 120 } },
+  ];
+  const sampleMistakes45 = [
+    { mistake_id: 'm1', code: 'FATAL_TEAM_FLASH', severity: 'high', round_number: 4, area_callout: 'A Ramp', mapName: 'Mirage' },
+    { mistake_id: 'm2', code: 'UNTRADED_EARLY_DEATH', severity: 'high', round_number: 9, area_callout: 'Mid', mapName: 'Mirage' },
+    { mistake_id: 'm3', code: 'UNTRADED_EARLY_DEATH', severity: 'high', round_number: 15, area_callout: 'Mid', mapName: 'Mirage' },
+    { mistake_id: 'm4', code: 'TEAM_DAMAGE_EXCESS', severity: 'medium', round_number: 18, area_callout: 'Palace', mapName: 'Mirage' },
+  ];
+  const scopedCoachingWithMistakes45 = {
+    source: 'personal-drive',
+    map_name: 'Mirage',
+    round_derived_metrics_reliable: true,
+    quality_status: 'valid',
+    focused_player_coaching: {
+      agg: { rounds_played: 23, deaths: 15, kast_pct: 72.1, clutches_won: 1, clutches_faced: 2 },
+      openingDuels: { kills: 3, deaths: 4 },
+      trades: { deathsTotal: 15, deathsTraded: 6 },
+      utilityAudit: { flashbang: 7, smokegrenade: 5, hegrenade: 3, molotov_inc: 3 },
+      tacticalMetrics: { early_deaths_under_20s: 3, clutches: { faced: 2 } },
+      aimAndWeapons: { topKillWeapons: [{ weapon: 'AK-47', kills: 11 }] },
+      ct: { rounds: 12, kills: 10, deaths: 8, adr: 82 },
+      t: { rounds: 11, kills: 9, deaths: 7, adr: 88 },
+      mistakes: sampleMistakes45,
+    },
+  };
+  const scopedCoachingNoMistakes45 = {
+    ...scopedCoachingWithMistakes45,
+    focused_player_coaching: {
+      ...scopedCoachingWithMistakes45.focused_player_coaching,
+      mistakes: undefined,
+    },
+  };
+  const normInvalid45 = normalizeMistakesContextSummary({ status: 'unavailable', total: null });
+  const normBadCode45 = normalizeMistakesContextSummary({
+    status: 'available',
+    total: 1,
+    high: 1,
+    by_code: { UNKNOWN_FAKE_CODE: 99, FATAL_TEAM_FLASH: 1 },
+  });
+  const extras45 = extractScopedMatchDemoExtras(scopedCoachingWithMistakes45);
+
+  const soloWithMistakes45 = buildChatbotSiteContext(
+    clubData45,
+    { id: 'fb_45', name: 'Solo45', isPublicUser: true },
+    [],
+    { mode: 'all' },
+    scopedCoachingWithMistakes45,
+    {
+      dataSource: 'personal',
+      locale: 'fa',
+      personalMatches: personalMatches45,
+      playerCalibration: { rankSystem: 'premier', rankLabel: '16000', rankTierId: 'tier_4', mainRole: 'entry' },
+    }
+  );
+  const soloNoMistakes45 = buildChatbotSiteContext(
+    clubData45,
+    { id: 'fb_45', name: 'Solo45', isPublicUser: true },
+    [],
+    { mode: 'all' },
+    scopedCoachingNoMistakes45,
+    {
+      dataSource: 'personal',
+      locale: 'en',
+      personalMatches: personalMatches45,
+      personalDemoSummary: {
+        demosAnalyzedCount: 1,
+        totalDemoRounds: 23,
+        mistakesSummary: { status: 'unavailable', total: null },
+      },
+    }
+  );
+  const groupIsolated45 = buildChatbotSiteContext(
+    clubData45,
+    { id: 'p_club_45', name: 'ClubMate45' },
+    [],
+    { mode: 'all' },
+    scopedCoachingWithMistakes45,
+    {
+      dataSource: 'group',
+      locale: 'fa',
+      personalMatches: personalMatches45,
+      personalDemoSummary: {
+        demosAnalyzedCount: 1,
+        totalDemoRounds: 23,
+        mistakesSummary: extras45?.demoSummary?.mistakesSummary,
+      },
+    }
+  );
+  const dualCtx45 = buildChatbotSiteContext(
+    clubData45,
+    { id: 'p_club_45', name: 'ClubMate45' },
+    [],
+    { mode: 'all' },
+    scopedCoachingWithMistakes45,
+    {
+      dataSource: 'both',
+      locale: 'en',
+      personalMatches: personalMatches45,
+    }
+  );
+
+  const soloJson45 = JSON.stringify(soloWithMistakes45);
+  const soloNoClubLeak45 =
+    !soloJson45.includes('بهاره') &&
+    !soloJson45.includes('فرتنگ') &&
+    !soloJson45.includes('bahare_mvp') &&
+    soloWithMistakes45.teamsOverview === undefined &&
+    soloWithMistakes45.currentPlayerGroup === undefined;
+
+  const groupJson45 = JSON.stringify(groupIsolated45);
+  const groupNoPersonalMistakeLeak45 =
+    groupIsolated45.personalSteamWorkspace === undefined &&
+    !groupJson45.includes('FATAL_TEAM_FLASH') &&
+    !groupJson45.includes('UNTRADED_EARLY_DEATH') &&
+    !groupJson45.includes('mistakesSummary');
+
+  const ms45 = soloWithMistakes45.personalSteamWorkspace?.mistakesSummary;
+  const aiRoutesSrc45 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/ai.routes.js'), 'utf8');
+  const recapsSrc45 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-insights/recaps.js'), 'utf8');
+  const promptOk45 =
+    aiRoutesSrc45.includes('personalSteamWorkspace.mistakesSummary') &&
+    aiRoutesSrc45.includes('demoSummarySnapshot.mistakesSummary') &&
+    aiRoutesSrc45.includes('topMistakeCodes') &&
+    aiRoutesSrc45.includes('topMistakeZones') &&
+    aiRoutesSrc45.includes('detectPlayerMistakes(secondaryDoc, primaryDoc, focused.player_id)') &&
+    aiRoutesSrc45.includes('status !== "unavailable"') &&
+    recapsSrc45.includes('aggregateMistakeSummaries(mistakeSummaries)') &&
+    recapsSrc45.includes('detectPlayerMistakes(secondaryDoc, primaryDoc, pm.player_id)');
+
+  assert(
+    normInvalid45 === null &&
+      normBadCode45?.total === 1 &&
+      normBadCode45?.by_code?.UNKNOWN_FAKE_CODE === undefined &&
+      normBadCode45?.by_code?.FATAL_TEAM_FLASH === 1 &&
+      ms45?.status === 'available' &&
+      ms45?.total === 4 &&
+      ms45?.high === 3 &&
+      ms45?.medium === 1 &&
+      ms45?.low === 0 &&
+      ms45?.topMistakeCodes?.[0]?.code === 'UNTRADED_EARLY_DEATH' &&
+      ms45?.topMistakeCodes?.[0]?.count === 2 &&
+      ms45?.topMistakeZones?.[0]?.callout === 'Mid' &&
+      ms45?.topMistakeZones?.[0]?.count === 2 &&
+      ms45?.recentHighSeverity?.length === 3 &&
+      soloWithMistakes45.personalSteamWorkspace?.demoSummarySnapshot?.mistakesSummary?.total === 4 &&
+      soloNoMistakes45.personalSteamWorkspace?.mistakesSummary === undefined &&
+      soloNoMistakes45.personalSteamWorkspace?.demoSummarySnapshot?.mistakesSummary === null &&
+      soloNoClubLeak45 &&
+      groupNoPersonalMistakeLeak45 &&
+      dualCtx45.personalSteamWorkspace?.mistakesSummary?.total === 4 &&
+      dualCtx45.currentPlayerGroup?.mistakesSummary === undefined &&
+      promptOk45,
+    'Action 2.2.3 injects recurring personal mistakesSummary strictly into solo_pro / personalSteamWorkspace with Zero-Hallucination null handling, full 5v5 club isolation, and bilingual coach prompt guards',
+    `total=${ms45?.total}, top=${ms45?.topMistakeCodes?.[0]?.code}(${ms45?.topMistakeCodes?.[0]?.count}), zone=${ms45?.topMistakeZones?.[0]?.callout}, clubIsolated=${soloNoClubLeak45 && groupNoPersonalMistakeLeak45}, prompt=${promptOk45}`,
+    'Action 2.2.3 solo_pro mistakesSummary context & isolation verified'
+  );
 }
 
 const passed = results.filter((r) => r.status === 'PASS').length;

@@ -7,6 +7,8 @@ import {
   CS2_RANK_BENCHMARKS,
   CS2_RANK_ROLE_MODIFIERS,
   CS2_RANK_BENCHMARK_METRIC_DEFS,
+  CS2_AIM_BENCHMARKS,
+  CS2_AIM_BENCHMARK_METRIC_DEFS,
 } from '../config/rank-benchmarks.js';
 import { normalizeServerLocale } from '../locales/registry.js';
 import { clean, num } from './sheets-store.js';
@@ -452,6 +454,140 @@ export function computeRankBenchmarkComparison(options = {}) {
   else if (totalMatches >= 3 || validDemoMatches >= 2) confidence = 'medium';
   else if (totalMatches >= 1) confidence = 'preliminary';
 
+  // Deterministic Aim Mechanics benchmark block (kept separate from the core 9-metric contract)
+  const rawAimObj = (demoSummary && typeof demoSummary === 'object' && demoSummary.aimMechanics && typeof demoSummary.aimMechanics === 'object')
+    ? demoSummary.aimMechanics
+    : ((demoSrc && demoSrc.aimMechanics && typeof demoSrc.aimMechanics === 'object') ? demoSrc.aimMechanics : null);
+
+  const pickAimNum = (candidates, decimals = 1, { min = null, max = null } = {}) => {
+    for (const c of candidates) {
+      if (c === null || c === undefined || c === '' || !Number.isFinite(Number(c))) continue;
+      const n = Number(c);
+      if (min !== null && n < min) continue;
+      if (max !== null && n > max) continue;
+      return roundRankValue(n, decimals);
+    }
+    return null;
+  };
+
+  const aimRawValues = {
+    aim_rating: pickAimNum([rawAimObj?.aim_rating, rawAimObj?.aimRating, demoSrc?.aimRating, demoSrc?.aim_rating], 1, { min: 0, max: 100 }),
+    time_to_damage_ms: pickAimNum([rawAimObj?.time_to_damage_ms, rawAimObj?.timeToDamageMs, demoSrc?.timeToDamageMs, demoSrc?.time_to_damage_ms], 0, { min: 1 }),
+    counter_strafe_pct: pickAimNum([rawAimObj?.counter_strafe_pct, rawAimObj?.counterStrafePct, demoSrc?.counterStrafePct, demoSrc?.counter_strafe_pct], 1, { min: 0, max: 100 }),
+    crosshair_placement_deg: pickAimNum([rawAimObj?.crosshair_placement_deg, rawAimObj?.crosshairPlacementDeg, demoSrc?.crosshairPlacementDeg, demoSrc?.crosshair_placement_deg], 1, { min: 0, max: 180 }),
+  };
+
+  const hasAnyAimValue = Object.values(aimRawValues).some((v) => v !== null);
+  const explicitAimDemoCount = (() => {
+    for (const c of [demoSrc?.demosWithAimMetrics, rawAimObj?.demos_with_aim_count, rawAimObj?.demosWithAimMetrics]) {
+      if (c !== null && c !== undefined && c !== '' && Number.isFinite(Number(c))) {
+        return Math.max(0, Math.round(Number(c)));
+      }
+    }
+    return null;
+  })();
+  const demosWithAimMetrics = explicitAimDemoCount !== null
+    ? explicitAimDemoCount
+    : (hasAnyAimValue ? Math.max(1, validDemoMatches) : 0);
+  const aimEligible = demosWithAimMetrics >= 1;
+  const aimPreliminarySample = demosWithAimMetrics > 0 && demosWithAimMetrics < 2;
+
+  const curAimTargets = CS2_AIM_BENCHMARKS[tierInfo.currentTierId] || CS2_AIM_BENCHMARKS.tier_3;
+  const nextAimTargets = CS2_AIM_BENCHMARKS[tierInfo.nextTierId] || CS2_AIM_BENCHMARKS.tier_4;
+
+  const aimMetricsRaw = [];
+  for (const def of CS2_AIM_BENCHMARK_METRIC_DEFS) {
+    const currentTierTarget = roundRankValue(curAimTargets[def.key], def.decimals);
+    const nextTierTarget = roundRankValue(nextAimTargets[def.key], def.decimals);
+    const playerValue = aimEligible ? aimRawValues[def.key] : null;
+
+    if (playerValue === null || !Number.isFinite(playerValue)) {
+      aimMetricsRaw.push({
+        key: def.key,
+        unit: def.unit,
+        polarity: def.polarity,
+        source: def.source,
+        playerValue: null,
+        currentTierTarget,
+        nextTierTarget,
+        deltaCurrent: null,
+        deltaNext: null,
+        status: 'insufficient_data',
+        insufficientReason: aimEligible ? 'metric_unavailable' : 'no_aim_demo_metrics',
+      });
+      continue;
+    }
+
+    const deltaCurrent = roundRankValue(playerValue - currentTierTarget, def.decimals);
+    const deltaNext = roundRankValue(playerValue - nextTierTarget, def.decimals);
+    const advantageCurrent = def.polarity === 'lower_better'
+      ? (currentTierTarget - playerValue)
+      : (playerValue - currentTierTarget);
+    const advantageNext = def.polarity === 'lower_better'
+      ? (nextTierTarget - playerValue)
+      : (playerValue - nextTierTarget);
+
+    let status = 'at_tier';
+    if (!tierInfo.isTopTier && advantageNext >= -eps) {
+      status = 'above_next_tier';
+    } else if (advantageCurrent >= def.tolerance - eps) {
+      status = 'above_tier';
+    } else if (Math.abs(advantageCurrent) <= def.tolerance + eps) {
+      status = 'at_tier';
+    } else {
+      status = 'below_tier';
+    }
+
+    const normalizedAdvantage = advantageCurrent / def.tolerance;
+    const normalizedGapToNext = (def.polarity === 'lower_better'
+      ? (playerValue - nextTierTarget)
+      : (nextTierTarget - playerValue)) / def.tolerance;
+
+    aimMetricsRaw.push({
+      key: def.key,
+      unit: def.unit,
+      polarity: def.polarity,
+      source: def.source,
+      playerValue,
+      currentTierTarget,
+      nextTierTarget,
+      deltaCurrent,
+      deltaNext,
+      status,
+      ...(aimPreliminarySample ? { preliminarySample: true } : {}),
+      _normAdv: normalizedAdvantage,
+      _normGapNext: normalizedGapToNext,
+    });
+  }
+
+  const evaluatedAim = aimMetricsRaw.filter((m) => m.status !== 'insufficient_data');
+  let strongestAimMetric = null;
+  let strongestAimScore = -Infinity;
+  let weakestAimMetric = null;
+  let weakestAimScore = -Infinity;
+  for (const m of evaluatedAim) {
+    if (m._normAdv > strongestAimScore && m._normAdv > 0) {
+      strongestAimScore = m._normAdv;
+      strongestAimMetric = m.key;
+    }
+    if (m._normGapNext > weakestAimScore && m._normGapNext > 0) {
+      weakestAimScore = m._normGapNext;
+      weakestAimMetric = m.key;
+    }
+  }
+  if (!strongestAimMetric && evaluatedAim.length) {
+    const sortedBestAim = [...evaluatedAim].sort((a, b) => b._normAdv - a._normAdv);
+    if (sortedBestAim[0] && sortedBestAim[0].status !== 'below_tier') {
+      strongestAimMetric = sortedBestAim[0].key;
+    }
+  }
+  const cleanAimMetrics = aimMetricsRaw.map((m) => {
+    const copy = { ...m };
+    delete copy._normAdv;
+    delete copy._normGapNext;
+    return copy;
+  });
+
   return {
     contract: 'cs2-coach-rank-benchmark',
     version: '1.0.0',
@@ -483,5 +619,15 @@ export function computeRankBenchmarkComparison(options = {}) {
       biggestGapToNextTier,
     },
     metrics: cleanMetrics,
+    aimMechanics: {
+      hasData: evaluatedAim.length > 0,
+      demosWithAimMetrics,
+      preliminarySample: aimPreliminarySample,
+      evaluatedCount: evaluatedAim.length,
+      totalCount: cleanAimMetrics.length,
+      strongestAimMetric,
+      weakestAimMetric,
+      metrics: cleanAimMetrics,
+    },
   };
 }

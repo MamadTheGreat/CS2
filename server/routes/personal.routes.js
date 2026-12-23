@@ -21,6 +21,9 @@ import {
   extractPersonalDemoTacticalSummary,
   extractDemoTacticalSummaryForPlayer,
   buildPersonalMatchRecap,
+  detectMatchMistakes,
+  detectPlayerMistakes,
+  summarizeMistakes,
 } from '../services/demo-insights.js';
 import {
   clean,
@@ -129,6 +132,117 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         geminiCallsUsed: 0,
         locale,
         recap,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/personal/match-mistakes', async (req, res, next) => {
+    try {
+      const auth = await requirePlayerAuth(req);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const locale = resolveRequestLocale(req, body.locale);
+      const match = body.match && typeof body.match === 'object' ? body.match : {};
+
+      let primaryDoc = (body.overviewDoc && typeof body.overviewDoc === 'object' && !Array.isArray(body.overviewDoc))
+        ? body.overviewDoc
+        : ((body.primaryDoc && typeof body.primaryDoc === 'object' && !Array.isArray(body.primaryDoc)) ? body.primaryDoc : null);
+      let deepDoc = (body.deepDoc && typeof body.deepDoc === 'object' && !Array.isArray(body.deepDoc))
+        ? body.deepDoc
+        : ((body.secondaryDoc && typeof body.secondaryDoc === 'object' && !Array.isArray(body.secondaryDoc)) ? body.secondaryDoc : null);
+
+      if (primaryDoc && JSON.stringify(primaryDoc).length > 4_000_000) primaryDoc = null;
+      if (deepDoc && JSON.stringify(deepDoc).length > 14_000_000) deepDoc = null;
+
+      const personalDriveToken = clean(body.personalDriveToken || '', 4096) || extractPersonalDriveAccessToken(req);
+      const da = match.demoArchive && typeof match.demoArchive === 'object' ? match.demoArchive : {};
+      const overviewFileId = clean(body.overviewFileId || da.overviewFileId || '', 128);
+      const deepFileId = clean(body.deepFileId || da.deepFileId || '', 128);
+
+      if ((!primaryDoc || !deepDoc) && personalDriveToken) {
+        const reqCache = new Map();
+        const [dlPrimary, dlDeep] = await Promise.all([
+          (!primaryDoc && isValidDriveFileId(overviewFileId))
+            ? downloadPersonalDriveJsonFile(personalDriveToken, overviewFileId, reqCache).catch(() => null)
+            : Promise.resolve(null),
+          (!deepDoc && isValidDriveFileId(deepFileId))
+            ? downloadPersonalDriveJsonFile(personalDriveToken, deepFileId, reqCache).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        if (dlPrimary) primaryDoc = dlPrimary;
+        if (dlDeep) deepDoc = dlDeep;
+      }
+
+      const normSteam = (raw) => String(raw || '').replace(/^steam:/i, '').trim();
+      let resolvedPlayerId = '';
+      const explicitPid = normSteam(body.playerId || match.steamId || auth.player?.steamId || '');
+      const playersList = Array.isArray(primaryDoc?.players) ? primaryDoc.players : [];
+      if (explicitPid) {
+        resolvedPlayerId = `steam:${explicitPid}`;
+      } else if (playersList.length) {
+        const targetName = String(match.steamPlayerName || auth.player?.name || '').trim().toLowerCase();
+        const byName = targetName
+          ? playersList.find((p) => String(p?.display_name || p?.name || '').trim().toLowerCase() === targetName)
+          : null;
+        const matched = byName || null;
+        if (matched?.player_id) resolvedPlayerId = `steam:${normSteam(matched.player_id)}`;
+      }
+
+      let scope = resolvedPlayerId ? 'player' : 'match';
+      let result = null;
+
+      // Run deterministic engine whenever deepDoc round streams exist
+      if (deepDoc && Array.isArray(deepDoc.rounds) && deepDoc.rounds.length > 0) {
+        result = resolvedPlayerId
+          ? detectPlayerMistakes(deepDoc, primaryDoc, resolvedPlayerId)
+          : detectMatchMistakes(deepDoc, primaryDoc);
+        // Fallback to match scope if resolved playerId had zero entries in deep rounds
+        if (resolvedPlayerId && result.status !== 'unavailable' && result.mistakes.length === 0) {
+          const playerExistsInDoc = playersList.some((p) => normSteam(p?.player_id) === normSteam(resolvedPlayerId));
+          if (!playerExistsInDoc) {
+            scope = 'match';
+            result = detectMatchMistakes(deepDoc, primaryDoc);
+          }
+        }
+      } else {
+        // Honest fallback: check if precomputed mistakes array exists in overviewDoc
+        const precomputedPlayer = resolvedPlayerId
+          ? playersList.find((p) => normSteam(p?.player_id) === normSteam(resolvedPlayerId))
+          : null;
+        const preList = Array.isArray(precomputedPlayer?.mistakes)
+          ? precomputedPlayer.mistakes
+          : (Array.isArray(primaryDoc?.mistakes) ? primaryDoc.mistakes : null);
+        if (preList) {
+          scope = Array.isArray(precomputedPlayer?.mistakes) ? 'player' : 'match';
+          result = {
+            status: 'available',
+            mistakes: preList,
+            summary: summarizeMistakes(preList, { status: 'available' }),
+            evaluations: {},
+          };
+        } else {
+          result = {
+            status: 'unavailable',
+            mistakes: [],
+            summary: summarizeMistakes([], {
+              status: 'unavailable',
+              limitation: tServer(locale, 'mistakesUnavailable') || 'No deep round event stream is available for mistake detection.',
+            }),
+            evaluations: {},
+          };
+        }
+      }
+
+      res.json({
+        ok: true,
+        geminiCallsUsed: 0,
+        locale,
+        scope,
+        status: result.status,
+        mistakes: result.mistakes,
+        summary: result.summary,
+        evaluations: result.evaluations || {},
       });
     } catch (err) {
       next(err);

@@ -214,26 +214,142 @@ const METRIC_META = Object.freeze({
   },
 });
 
+const AIM_METRIC_META = Object.freeze({
+  aim_rating: {
+    en: 'Aim Rating',
+    fa: 'امتیاز ایم',
+    unit: '',
+    decimals: 1,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'امتیاز ترکیبی مکانیک‌های شلیک شما بر اساس واکنش، توقف دقیق، پیش‌نشانه‌گیری و دقت دوئل‌ها.',
+        formula: 'میانگین وزنی ۴ شاخص مکانیکی (TTD، Counter-Strafe، Crosshair Placement و دقت شلیک) در مقیاس ۰ تا ۱۰۰.',
+        better: 'هرچه بیشتر باشد بهتر است (عدد بالاتر نشان‌دهندهٔ کنترل مکانیکی دقیق‌تر نسبت به هم‌رنک است).',
+      },
+      en: {
+        what: 'Composite shooting mechanics score combining reaction speed, movement stop discipline, crosshair placement, and duel accuracy.',
+        formula: 'Weighted blend of verified v4 aim telemetry (TTD, Counter-Strafe, Crosshair Placement, and accuracy) on a 0–100 scale.',
+        better: 'Higher is better (tracks clean mechanical consistency against players at your target rank).',
+      },
+    },
+  },
+  time_to_damage_ms: {
+    en: 'Time to Damage',
+    fa: 'زمان تا اولین دمیج (TTD)',
+    unit: 'ms',
+    decimals: 0,
+    polarity: 'lower_better',
+    info: {
+      fa: {
+        what: 'میانگین زمانی که از لحظهٔ دیده‌شدن حریف تا وارد شدن اولین دمیج شما طول می‌کشد (بر حسب میلی‌ثانیه).',
+        formula: 'میانگین وزنی اختلاف زمانی دیده شدن هدف تا ثبت اولین آسیب در دوئل‌های معتبر دمو.',
+        better: 'هرچه کمتر باشد بهتر است (TTD پایین‌تر یعنی سریع‌تر واکنش نشان می‌دهید و دوئل را زودتر آغاز می‌کنید).',
+      },
+      en: {
+        what: 'Average elapsed time from spotting an enemy to dealing your first point of damage (in milliseconds).',
+        formula: 'Duel-weighted mean delta between enemy visibility and first verified damage tick in analyzed demos.',
+        better: 'Lower is better (faster TTD wins open peeks before opponents can adjust).',
+      },
+    },
+  },
+  counter_strafe_pct: {
+    en: 'Counter-Strafe %',
+    fa: 'دقت توقف (Counter-Strafe)',
+    unit: '%',
+    decimals: 1,
+    polarity: 'higher_better',
+    info: {
+      fa: {
+        what: 'درصد شلیک‌هایی که دقیقاً پس از توقف کامل (یا با سرعت بسیار کم) انجام شده‌اند تا پخش‌شدن تیر به حداقل برسد.',
+        formula: '(تعداد شلیک‌های انجام‌شده در سرعت مجاز ÷ کل شلیک‌های سنجش‌شده با رایفل/پیستول) × ۱۰۰.',
+        better: 'هرچه بیشتر باشد بهتر است (بالای ۸۰٪ یعنی تقریباً همیشه هنگام شلیک پایدار و دقیق هستید).',
+      },
+      en: {
+        what: 'Percentage of eligible gunshots fired at near-zero movement speed for full weapon accuracy.',
+        formula: '(Shots fired within accurate velocity threshold ÷ total evaluated shots) × 100.',
+        better: 'Higher is better (80%+ reflects disciplined stopping before pulling the trigger).',
+      },
+    },
+  },
+  crosshair_placement_deg: {
+    en: 'Crosshair Placement',
+    fa: 'پیش‌نشانه‌گیری (زاویه)',
+    unit: '°',
+    decimals: 1,
+    polarity: 'lower_better',
+    info: {
+      fa: {
+        what: 'میانگین زاویهٔ انحراف کراس‌هیر شما نسبت به سر حریف درست پیش از شروع درگیری (بر حسب درجه).',
+        formula: 'میانگین وزنی اختلاف زاویهٔ دید بازیکن تا موقعیت دشمن در لحظهٔ برخورد دوئل‌ها.',
+        better: 'هرچه کمتر باشد بهتر است (زاویهٔ کمتر یعنی بدون نیاز به فلیک بزرگ، مستقیم روی هدف شلیک می‌کنید).',
+      },
+      en: {
+        what: 'Average angular error between your crosshair and the enemy at engagement onset (in degrees).',
+        formula: 'Duel-weighted mean angle offset between player view vector and target head/center when spotted.',
+        better: 'Lower is better (tighter pre-aim cuts down large flicks and speeds up kills).',
+      },
+    },
+  },
+});
+
+const AIM_METRIC_ORDER = Object.keys(AIM_METRIC_META);
 const METRIC_ORDER = Object.keys(METRIC_META);
 
+function getAnyMetricMeta(key) {
+  return METRIC_META[key] || AIM_METRIC_META[key] || null;
+}
+
+function toFaDigitsLocal(str) {
+  return String(str).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+}
+
+function locFmtDigits(val, locale) {
+  const s = locale === 'fa' ? toFaDigitsLocal(String(val ?? '')) : String(val ?? '');
+  return s;
+}
+
+function locFmtNum(val, decimals, locale) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return '—';
+  const fixed = n.toFixed(Math.max(0, Number(decimals) || 0));
+  return locale === 'fa' ? toFaDigitsLocal(fixed) : fixed;
+}
+
+function locFmtSignedDelta(val, decimals, suffix, locale) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return '—';
+  const abs = Math.abs(n).toFixed(Math.max(0, Number(decimals) || 0));
+  const sign = n > 1e-6 ? '+' : n < -1e-6 ? '−' : '';
+  const body = `${sign}${abs}${suffix || ''}`;
+  return locale === 'fa' ? toFaDigitsLocal(body) : body;
+}
+
 export function getMetricLabel(key, locale = getLocale()) {
-  const meta = METRIC_META[key];
+  const meta = getAnyMetricMeta(key);
   if (!meta) return String(key || '');
   return locale === 'fa' ? meta.fa : meta.en;
 }
 
 export function isLowerBetterMetric(metric) {
-  return metric?.polarity === 'lower_better' || METRIC_META[metric?.key]?.polarity === 'lower_better';
+  return metric?.polarity === 'lower_better' || getAnyMetricMeta(metric?.key)?.polarity === 'lower_better';
 }
 
-export function formatBenchmarkValue(metric, rawVal) {
+export function formatBenchmarkValue(metric, rawVal, locale = getLocale()) {
   if (rawVal === null || rawVal === undefined || !Number.isFinite(Number(rawVal))) return '—';
-  const meta = METRIC_META[metric?.key] || { decimals: 1, unit: '' };
-  const unit = metric?.unit !== undefined ? metric.unit : meta.unit;
-  return `${fmtNum(rawVal, meta.decimals)}${unit === '%' ? '%' : ''}`;
+  const meta = getAnyMetricMeta(metric?.key) || { decimals: 1, unit: '' };
+  const rawUnit = metric?.unit !== undefined ? metric.unit : meta.unit;
+  const suffix = rawUnit === '%' || rawUnit === 'pct'
+    ? '%'
+    : rawUnit === 'ms'
+      ? ' ms'
+      : rawUnit === '°' || rawUnit === 'deg'
+        ? '°'
+        : '';
+  return `${locFmtNum(rawVal, meta.decimals, locale)}${suffix}`;
 }
 
-export function computeMetricBarVisual(metric) {
+export function computeMetricBarVisual(metric, locale = getLocale()) {
   if (!metric || metric.status === 'insufficient_data' || metric.playerValue == null) {
     return { pct: 0, fillClass: '', deltaClass: 'coach-delta--even', deltaText: '—' };
   }
@@ -242,8 +358,15 @@ export function computeMetricBarVisual(metric) {
   const cur = Number(metric.currentTierTarget ?? val);
   const next = Number(metric.nextTierTarget ?? cur);
   const deltaCur = Number(metric.deltaCurrent ?? val - cur);
-  const meta = METRIC_META[metric.key] || { decimals: 1, unit: '' };
-  const unit = metric.unit !== undefined ? metric.unit : meta.unit;
+  const meta = getAnyMetricMeta(metric.key) || { decimals: 1, unit: '' };
+  const rawUnit = metric.unit !== undefined ? metric.unit : meta.unit;
+  const suffix = rawUnit === '%' || rawUnit === 'pct'
+    ? '%'
+    : rawUnit === 'ms'
+      ? ' ms'
+      : rawUnit === '°' || rawUnit === 'deg'
+        ? '°'
+        : '';
 
   const isAdvantage = lowerBetter ? deltaCur < 0 : deltaCur > 0;
   const isBehind = lowerBetter ? deltaCur > 0 : deltaCur < 0;
@@ -282,12 +405,21 @@ export function computeMetricBarVisual(metric) {
     pct,
     fillClass,
     deltaClass,
-    deltaText: fmtSignedDelta(deltaCur, meta.decimals, unit === '%' ? '%' : ''),
+    deltaText: locFmtSignedDelta(deltaCur, meta.decimals, suffix, locale),
     lowerBetter,
   };
 }
 
+function trAimCoach(locale, key, vars, fallback) {
+  if (getLocale() === locale) {
+    const resolved = t(key, vars || {}, '');
+    if (resolved && resolved !== key) return resolved;
+  }
+  return fallback;
+}
+
 function insufficientReasonText(reason, isFa) {
+  const loc = isFa ? 'fa' : 'en';
   switch (String(reason || '')) {
     case 'no_matches':
       return isFa ? 'هنوز بازی ثبت نشده' : 'No matches logged yet';
@@ -297,6 +429,10 @@ function insufficientReasonText(reason, isFa) {
       return isFa ? 'نیازمند حداقل ۴ کلاچ' : 'Needs ≥ 4 clutch attempts';
     case 'zero_deaths':
       return isFa ? 'مرگی ثبت نشده' : '0 deaths recorded';
+    case 'no_aim_demo_metrics':
+      return trAimCoach(loc, 'aimMechanics.reasonNoAimMetrics', null, isFa ? 'نیازمند تحلیل دموی جدید' : 'Requires newly analyzed demo');
+    case 'metric_unavailable':
+      return trAimCoach(loc, 'aimMechanics.reasonMetricUnavailable', null, isFa ? 'در این دمو ثبت نشده' : 'Not recorded in demo');
     default:
       return isFa ? 'دادهٔ کافی موجود نیست' : 'Insufficient data';
   }
@@ -401,7 +537,7 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
       const label = getMetricLabel(m.key, locale);
       const lowerBetter = isLowerBetterMetric(m);
       const infoAriaLabel = isFa ? `توضیح شاخص ${label}` : `About ${label}`;
-      const vis = computeMetricBarVisual(m);
+      const vis = computeMetricBarVisual(m, locale);
       const isInsuff = m.status === 'insufficient_data' || m.playerValue == null;
 
       const pDual = dualPersonalMap.get(m.key);
@@ -410,11 +546,11 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
         ? `<div class="coach-metric-compare">
             <div class="coach-metric-compare__cell">
               <span>${esc(isFa ? 'شخصی' : 'Personal')}</span>
-              <strong class="dir-ltr">${esc(pDual?.playerValue != null ? formatBenchmarkValue(pDual, pDual.playerValue) : '—')}</strong>
+              <strong class="dir-ltr">${esc(pDual?.playerValue != null ? formatBenchmarkValue(pDual, pDual.playerValue, locale) : '—')}</strong>
             </div>
             <div class="coach-metric-compare__cell">
               <span>${esc(isFa ? 'کلاب ۵v۵' : '5v5 Club')}</span>
-              <strong class="dir-ltr">${esc(gDual?.playerValue != null ? formatBenchmarkValue(gDual, gDual.playerValue) : '—')}</strong>
+              <strong class="dir-ltr">${esc(gDual?.playerValue != null ? formatBenchmarkValue(gDual, gDual.playerValue, locale) : '—')}</strong>
             </div>
           </div>`
         : '';
@@ -432,15 +568,15 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
                 <p class="text-xs text-muted">${esc(insufficientReasonText(m.insufficientReason, isFa))}</p>`
               : `
                 <div class="coach-metric-card__value-row">
-                  <strong class="coach-metric-card__val">${esc(formatBenchmarkValue(m, m.playerValue))}</strong>
+                  <strong class="coach-metric-card__val">${esc(formatBenchmarkValue(m, m.playerValue, locale))}</strong>
                   <span class="coach-metric-card__delta ${vis.deltaClass}">${esc(vis.deltaText)}</span>
                 </div>
                 <div class="coach-bar" aria-label="${esc(label)}">
                   <div class="coach-bar__fill ${vis.fillClass}" style="width:${vis.pct}%"></div>
                 </div>
                 <div class="coach-metric-card__targets">
-                  <span>${esc(isFa ? 'هم‌رنک' : 'Tier')}: ${esc(formatBenchmarkValue(m, m.currentTierTarget))}</span>
-                  <span>${esc(isFa ? 'بعدی' : 'Next')}: ${esc(formatBenchmarkValue(m, m.nextTierTarget))}</span>
+                  <span>${esc(isFa ? 'هم‌رنک' : 'Tier')}: ${esc(formatBenchmarkValue(m, m.currentTierTarget, locale))}</span>
+                  <span>${esc(isFa ? 'بعدی' : 'Next')}: ${esc(formatBenchmarkValue(m, m.nextTierTarget, locale))}</span>
                 </div>
                 <span class="text-2xs text-secondary">${esc(statusBadgeText(m.status, isFa))}${m.preliminarySample ? ` · ${esc(isFa ? 'نمونه اولیه' : 'Preliminary')}` : ''}</span>`
           }
@@ -448,6 +584,101 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
         </article>`;
     })
     .join('');
+
+  const aimBench = dataSource === 'both'
+    ? (dualData?.personalRankBenchmark?.aimMechanics || bench?.aimMechanics || null)
+    : (dataSource === 'personal' ? (bench?.aimMechanics || null) : null);
+  const aimSectionHtml = (() => {
+    if (dataSource === 'group') return '';
+    const aimRawList = Array.isArray(aimBench?.metrics) ? aimBench.metrics : [];
+    const aimByKey = new Map(aimRawList.map((m) => [m.key, m]));
+    const orderedAim = AIM_METRIC_ORDER.map((k) => aimByKey.get(k) || {
+      key: k,
+      status: 'insufficient_data',
+      insufficientReason: 'no_aim_demo_metrics',
+    });
+    const hasAimData = Boolean(aimBench?.hasData);
+    const demosAimCount = Math.max(0, Number(aimBench?.demosWithAimMetrics ?? 0));
+    const prelimTag = trAimCoach(locale, 'aimMechanics.coachPreliminary', null, isFa ? 'نمونهٔ اولیه' : 'Preliminary');
+    const sampleNote = hasAimData
+      ? `${trAimCoach(
+          locale,
+          'aimMechanics.coachDemosCount',
+          { count: locFmtDigits(demosAimCount, locale) },
+          isFa
+            ? `${locFmtDigits(demosAimCount, locale)} دمو با تله‌متری ایم`
+            : `${demosAimCount} demo${demosAimCount === 1 ? '' : 's'} with aim telemetry`
+        )}${aimBench?.preliminarySample ? ` · ${prelimTag}` : ''}`
+      : trAimCoach(locale, 'aimMechanics.coachNoTelemetry', null, isFa ? 'تله‌متری مکانیکی هنوز ثبت نشده' : 'No aim telemetry yet');
+    const aimCardsHtml = orderedAim.map((m) => {
+      const label = getMetricLabel(m.key, locale);
+      const lowerBetter = isLowerBetterMetric(m);
+      const infoAriaLabel = isFa ? `توضیح شاخص ${label}` : `About ${label}`;
+      const vis = computeMetricBarVisual(m, locale);
+      const isInsuff = m.status === 'insufficient_data' || m.playerValue == null;
+      return `
+        <article class="coach-metric-card coach-aim-card" data-aim-metric-key="${esc(m.key)}" data-lower-better="${lowerBetter ? 'true' : 'false'}">
+          <div class="coach-metric-card__top">
+            <span class="coach-metric-card__label">${esc(label)}</span>
+            <button type="button" class="coach-aim-info-btn" data-metric-info="${esc(m.key)}" aria-label="${esc(infoAriaLabel)}" title="${esc(infoAriaLabel)}">i</button>
+          </div>
+          ${
+            isInsuff
+              ? `
+                <div class="coach-metric-card__val text-muted">—</div>
+                <p class="text-xs text-muted">${esc(insufficientReasonText(m.insufficientReason, isFa))}</p>`
+              : `
+                <div class="coach-metric-card__value-row">
+                  <strong class="coach-metric-card__val dir-ltr">${esc(formatBenchmarkValue(m, m.playerValue, locale))}</strong>
+                  <span class="coach-metric-card__delta dir-ltr ${vis.deltaClass}">${esc(vis.deltaText)}</span>
+                </div>
+                <div class="coach-bar" aria-label="${esc(label)}">
+                  <div class="coach-bar__fill ${vis.fillClass}" style="width:${vis.pct}%"></div>
+                </div>
+                <div class="coach-metric-card__targets">
+                  <span>${esc(isFa ? 'هم‌رنک' : 'Tier')}: ${esc(formatBenchmarkValue(m, m.currentTierTarget, locale))}</span>
+                  <span>${esc(isFa ? 'بعدی' : 'Next')}: ${esc(formatBenchmarkValue(m, m.nextTierTarget, locale))}</span>
+                </div>
+                <span class="text-2xs text-secondary">${esc(statusBadgeText(m.status, isFa))}${m.preliminarySample ? ` · ${esc(prelimTag)}` : ''}</span>`
+          }
+        </article>`;
+    }).join('');
+
+    const askWeakestAimBtn = hasAimData && aimBench?.weakestAimMetric
+      ? `<button type="button" class="btn btn--outline btn--sm" data-coach-ask-metric="${esc(aimBench.weakestAimMetric)}">${esc(trAimCoach(locale, 'aimMechanics.coachDrillWeakest', null, isFa ? 'تمرین برای ضعیف‌ترین ایم' : 'Drill weakest aim metric'))}</button>`
+      : '';
+    const sectionTitle = trAimCoach(locale, 'aimMechanics.coachSectionTitle', null, isFa ? 'مکانیک‌های ایم (تحلیل دمو)' : 'Aim Mechanics Benchmarks');
+    const personalOnlySuffix = dataSource === 'both'
+      ? ` · ${trAimCoach(locale, 'aimMechanics.coachPersonalOnly', null, isFa ? 'فقط دموهای شخصی' : 'Personal demos only')}`
+      : '';
+    const emptyMsg = trAimCoach(
+      locale,
+      'aimMechanics.coachEmptyState',
+      null,
+      isFa
+        ? 'برای مقایسهٔ Aim Rating، Time to Damage، Counter-Strafe و Crosshair Placement با هم‌رنک، حداقل یک دمو با داده‌های مکانیکی جدید تحلیل کنید. هیچ عددی حدس زده نمی‌شود.'
+        : 'Analyze at least one demo with mechanical telemetry to compare Aim Rating, Time to Damage, Counter-Strafe %, and Crosshair Placement against your rank tier. No values are guessed.'
+    );
+
+    return `
+      <section class="coach-aim-section stack stack--sm" data-coach-aim-section>
+        <div class="coach-aim-section__head">
+          <div class="stack stack--xs">
+            <h2 class="text-sm">${esc(sectionTitle)}</h2>
+            <p class="text-2xs text-muted">${esc(sampleNote)}${esc(personalOnlySuffix)}</p>
+          </div>
+          ${askWeakestAimBtn}
+        </div>
+        ${
+          hasAimData
+            ? `<div class="coach-aim-grid">${aimCardsHtml}</div>`
+            : `<div class="coach-aim-empty" data-coach-aim-empty>
+                <p class="text-xs text-secondary">${esc(emptyMsg)}</p>
+                <div class="coach-aim-grid">${aimCardsHtml}</div>
+              </div>`
+        }
+      </section>`;
+  })();
 
   const analysis = localState.aiAnalysis?.analysis || null;
   const recoveryHtml = localState.byokRecoveryPayload
@@ -777,6 +1008,8 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
         <div class="coach-metrics-grid">${metricsHtml}</div>
       </section>
 
+      ${aimSectionHtml}
+
       <section class="coach-analysis-card">
         <div class="coach-analysis-head">
           <div>
@@ -1083,14 +1316,16 @@ export async function mount(ctx) {
     const infoBtn = target.closest('[data-metric-info]');
     if (infoBtn) {
       const mk = infoBtn.getAttribute('data-metric-info') || '';
-      const meta = METRIC_META[mk];
+      const meta = getAnyMetricMeta(mk);
       if (meta) {
         const curLocale = getLocale() === 'fa' ? 'fa' : 'en';
         const isFaModal = curLocale === 'fa';
         const detail = meta.info?.[curLocale];
         if (detail) {
           showInfoModal({
-            badge: isFaModal ? 'راهنمای شاخص رنک' : 'Rank Benchmark Guide',
+            badge: AIM_METRIC_META[mk]
+              ? trAimCoach(curLocale, 'aimMechanics.coachGuideBadge', null, isFaModal ? 'راهنمای مکانیک ایم' : 'Aim Mechanics Guide')
+              : (isFaModal ? 'راهنمای شاخص رنک' : 'Rank Benchmark Guide'),
             title: getMetricLabel(mk, curLocale),
             sections: [
               { label: isFaModal ? 'این شاخص چیست؟' : 'What is it?', text: detail.what },

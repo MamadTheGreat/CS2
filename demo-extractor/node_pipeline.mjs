@@ -448,6 +448,1384 @@ function isKnifeWeapon(weapon) {
   return w.includes('knife') || w.includes('bayonet') || w.includes('karambit') || w.includes('daggers') || w.includes('knifegg');
 }
 
+const NON_BALLISTIC_WEAPONS = new Set([
+  'knife', 'knife_t', 'knife_ct', 'knife_css', 'knife_karambit', 'knife_m9_bayonet',
+  'knife_butterfly', 'knife_flip', 'knife_gut', 'knife_falchion', 'knife_tactical',
+  'knife_push', 'knife_bowie', 'knife_ursus', 'knife_gypsy_jackknife', 'knife_stiletto',
+  'knife_widowmaker', 'knife_canis', 'knife_cord', 'knife_outdoor', 'knife_skeleton',
+  'knife_kukri', 'bayonet', 'karambit', 'daggers', 'knifegg',
+  'c4', 'hegrenade', 'flashbang', 'smokegrenade', 'molotov', 'incgrenade', 'decoy',
+  'taser', 'zeus', 'fists', 'axe', 'hammer', 'spanner', 'breachcharge', 'bumpmine',
+  'shield', 'tagrenade', 'snowball', 'healthshot', 'inferno',
+]);
+
+const STANDING_EYE_Z_OFFSET = 64;
+const CROUCH_EYE_Z_DELTA = 18;
+const MAX_COMBAT_TICK_TARGETS = 28000;
+
+function normalizeWeaponId(weapon) {
+  const raw = String(weapon || '').trim().toLowerCase();
+  if (!raw) return '';
+  return raw.replace(/^(?:weapon_|item_)/, '');
+}
+
+function isNonBallisticWeapon(weapon) {
+  const norm = normalizeWeaponId(weapon);
+  if (!norm) return true;
+  if (NON_BALLISTIC_WEAPONS.has(norm)) return true;
+  return isKnifeWeapon(norm);
+}
+
+function isBallisticWeapon(weapon) {
+  return !isNonBallisticWeapon(weapon);
+}
+
+function roundDec(val, decimals = 1) {
+  const factor = 10 ** decimals;
+  return Math.round(val * factor) / factor;
+}
+
+function finiteOrNull(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function computeEyePosition(pos, duckAmount = 0) {
+  if (!pos || typeof pos !== 'object') return null;
+  const nx = finiteOrNull(pos.x ?? pos.X ?? pos.pos_x);
+  const ny = finiteOrNull(pos.y ?? pos.Y ?? pos.pos_y);
+  const nz = finiteOrNull(pos.z ?? pos.Z ?? pos.pos_z);
+  if (nx == null || ny == null || nz == null) return null;
+  const rawDuck = finiteOrNull(duckAmount);
+  const clampedDuck = rawDuck == null ? 0 : Math.max(0, Math.min(1, rawDuck));
+  const eyeZ = nz + (STANDING_EYE_Z_OFFSET - CROUCH_EYE_Z_DELTA * clampedDuck);
+  return {
+    x: roundDec(nx, 1),
+    y: roundDec(ny, 1),
+    z: roundDec(eyeZ, 1),
+  };
+}
+
+function normalizePlayerTickRow(row, roundNum = null) {
+  if (!row || typeof row !== 'object') return null;
+  const tick = finiteOrNull(row.tick);
+  const sid = sidStr(row.steamid ?? row.user_steamid);
+  if (tick == null || tick < 0 || !sid) return null;
+
+  const x = finiteOrNull(row.x ?? row.X ?? row.pos_x);
+  const y = finiteOrNull(row.y ?? row.Y ?? row.pos_y);
+  const z = finiteOrNull(row.z ?? row.Z ?? row.pos_z);
+  const vx = finiteOrNull(row.velocity_x ?? row.velocity_X);
+  const vy = finiteOrNull(row.velocity_y ?? row.velocity_Y);
+  const vz = finiteOrNull(row.velocity_z ?? row.velocity_Z);
+  const pitch = finiteOrNull(row.pitch);
+  const yaw = finiteOrNull(row.yaw);
+  const rawDuck = finiteOrNull(row.duck_amount ?? row.m_flDuckAmount);
+  const duckAmount = rawDuck == null ? null : Math.max(0, Math.min(1, roundDec(rawDuck, 3)));
+  const isScopedRaw = row.is_scoped ?? row.m_bIsScoped;
+  const isScoped = isScopedRaw == null ? null : Boolean(isScopedRaw);
+  const weaponRaw = row.active_weapon ?? row.active_weapon_name ?? row.weapon_id ?? row.weapon;
+  const activeWeapon = weaponRaw ? (normalizeWeaponId(weaponRaw) || null) : null;
+  const speed2d = (vx != null && vy != null) ? roundDec(Math.hypot(vx, vy), 1) : null;
+
+  const existingEye = row.eye_position && typeof row.eye_position === 'object'
+    ? (() => {
+      const ex = finiteOrNull(row.eye_position.x);
+      const ey = finiteOrNull(row.eye_position.y);
+      const ez = finiteOrNull(row.eye_position.z);
+      return (ex != null && ey != null && ez != null)
+        ? { x: roundDec(ex, 1), y: roundDec(ey, 1), z: roundDec(ez, 1) }
+        : null;
+    })()
+    : null;
+  const eyePosition = existingEye || (x != null && y != null && z != null ? computeEyePosition({ x, y, z }, duckAmount ?? 0) : null);
+
+  const health = finiteOrNull(row.health);
+  const armor = finiteOrNull(row.armor);
+  const balance = finiteOrNull(row.balance ?? row.money);
+  const equipVal = finiteOrNull(row.current_equip_value ?? row.equipment_value);
+
+  return {
+    tick: Math.round(tick),
+    round_num: roundNum != null ? roundNum : (finiteOrNull(row.round_num) ?? null),
+    steamid: sid,
+    ...(x != null ? { x: roundDec(x, 1) } : { x: null }),
+    ...(y != null ? { y: roundDec(y, 1) } : { y: null }),
+    ...(z != null ? { z: roundDec(z, 1) } : { z: null }),
+    ...(eyePosition ? { eye_position: eyePosition } : {}),
+    velocity_x: vx != null ? roundDec(vx, 2) : null,
+    velocity_y: vy != null ? roundDec(vy, 2) : null,
+    velocity_z: vz != null ? roundDec(vz, 2) : null,
+    speed_2d: speed2d,
+    pitch: pitch != null ? roundDec(pitch, 3) : null,
+    yaw: yaw != null ? roundDec(yaw, 3) : null,
+    is_scoped: isScoped,
+    duck_amount: duckAmount,
+    active_weapon: activeWeapon,
+    ...(typeof (row.is_alive ?? row.alive) === 'boolean' ? { alive: Boolean(row.is_alive ?? row.alive) } : {}),
+    ...(row.spotted != null || row.is_spotted != null ? { spotted: Boolean(row.spotted ?? row.is_spotted) } : {}),
+    ...(Array.isArray(row.spotted_by) ? { spotted_by: row.spotted_by.map((id) => sidStr(id)).filter(Boolean) } : {}),
+    ...(health != null ? { health: Math.max(0, Math.round(health)) } : {}),
+    ...(armor != null ? { armor: Math.max(0, Math.round(armor)) } : {}),
+    ...(balance != null ? { balance: Math.max(0, Math.round(balance)) } : {}),
+    ...(equipVal != null ? { current_equip_value: Math.max(0, Math.round(equipVal)) } : {}),
+  };
+}
+
+function buildLiveRoundWindowHelpers(rounds = []) {
+  const byRoundNum = new Map();
+  const liveWindows = [];
+  for (const r of (Array.isArray(rounds) ? rounds : [])) {
+    if (!r || r.is_knife_round) continue;
+    const rn = finiteOrNull(r.round_num);
+    if (rn == null) continue;
+    const freezeEnd = finiteOrNull(r.freeze_end_tick);
+    const startTick = finiteOrNull(r.start_tick) ?? 0;
+    const liveStart = freezeEnd != null && freezeEnd >= startTick ? freezeEnd : startTick;
+    const endTick = finiteOrNull(r.official_end_tick) ?? finiteOrNull(r.end_tick) ?? liveStart;
+    if (endTick < liveStart) continue;
+    const win = { round_num: Math.round(rn), start: Math.round(liveStart), end: Math.round(endTick) };
+    byRoundNum.set(win.round_num, win);
+    liveWindows.push(win);
+  }
+  liveWindows.sort((a, b) => a.start - b.start);
+
+  const isLiveMechanicalTick = (tickVal, roundNum = null) => {
+    const tk = finiteOrNull(tickVal);
+    if (tk == null || tk < 0) return false;
+    if (roundNum != null) {
+      const win = byRoundNum.get(Math.round(Number(roundNum)));
+      if (!win) return false;
+      return tk >= win.start && tk <= win.end;
+    }
+    for (const win of liveWindows) {
+      if (tk >= win.start && tk <= win.end) return true;
+    }
+    return false;
+  };
+
+  return { byRoundNum, liveWindows, isLiveMechanicalTick };
+}
+
+function filterLiveBallisticShots(shots = [], rounds = []) {
+  const hasRoundDefs = Array.isArray(rounds) && rounds.length > 0;
+  const { isLiveMechanicalTick } = buildLiveRoundWindowHelpers(rounds);
+  const out = [];
+  for (const s of (Array.isArray(shots) ? shots : [])) {
+    if (!s || !sidStr(s.steamid)) continue;
+    if (!isBallisticWeapon(s.weapon)) continue;
+    const tk = finiteOrNull(s.tick);
+    if (tk == null || tk < 0) continue;
+    if (hasRoundDefs && !isLiveMechanicalTick(tk, s.round_num ?? null)) continue;
+    out.push({
+      tick: Math.round(tk),
+      round_num: s.round_num ?? null,
+      steamid: sidStr(s.steamid),
+      side: s.side ?? null,
+      weapon: normalizeWeaponId(s.weapon),
+      is_ballistic: true,
+    });
+  }
+  return out;
+}
+
+function collectLiveCombatTickTargets({
+  shots = [],
+  damages = [],
+  kills = [],
+  rounds = [],
+  tickRate = 64,
+  maxTicks = MAX_COMBAT_TICK_TARGETS,
+} = {}) {
+  const hasRoundDefs = Array.isArray(rounds) && rounds.length > 0;
+  const { byRoundNum, isLiveMechanicalTick } = buildLiveRoundWindowHelpers(rounds);
+  const tickSet = new Set();
+  const preDuelOffset1 = Math.max(4, Math.round((Number(tickRate) || 64) * 0.25));
+  const preDuelOffset2 = Math.max(2, Math.round((Number(tickRate) || 64) * 0.125));
+  const preDuelLookbackOffsets = Array.from(new Set([
+    preDuelOffset2,
+    preDuelOffset1,
+    Math.max(6, Math.round((Number(tickRate) || 64) * 0.375)),
+    Math.max(10, Math.round((Number(tickRate) || 64) * 0.625)),
+    Math.max(16, Math.round((Number(tickRate) || 64) * 1.0)),
+    Math.max(24, Math.round((Number(tickRate) || 64) * 1.5)),
+  ]));
+
+  const tryAddTick = (tk, rn = null) => {
+    const cleanTick = Math.round(Number(tk));
+    if (!Number.isFinite(cleanTick) || cleanTick <= 0) return;
+    if (hasRoundDefs && !isLiveMechanicalTick(cleanTick, rn)) return;
+    tickSet.add(cleanTick);
+  };
+
+  for (const s of (Array.isArray(shots) ? shots : [])) {
+    if (!s || !isBallisticWeapon(s.weapon)) continue;
+    tryAddTick(s.tick, s.round_num ?? null);
+  }
+
+  const pushCombatEventWithLookback = (ev) => {
+    if (!ev) return;
+    const rn = ev.round_num ?? null;
+    if (hasRoundDefs && !isLiveMechanicalTick(ev.tick, rn)) return;
+    const baseTick = Math.round(Number(ev.tick));
+    tickSet.add(baseTick);
+    const win = rn != null ? byRoundNum.get(Math.round(Number(rn))) : null;
+    const minFloor = win ? win.start : 1;
+    for (const off of preDuelLookbackOffsets) {
+      const preTk = baseTick - off;
+      if (preTk >= minFloor) tickSet.add(preTk);
+    }
+  };
+
+  for (const d of (Array.isArray(damages) ? damages : [])) {
+    if (!d || (d.weapon && isNonBallisticWeapon(d.weapon))) continue;
+    pushCombatEventWithLookback(d);
+  }
+  for (const k of (Array.isArray(kills) ? kills : [])) {
+    if (!k || (k.weapon && isNonBallisticWeapon(k.weapon))) continue;
+    pushCombatEventWithLookback(k);
+  }
+
+  const sorted = Array.from(tickSet).sort((a, b) => a - b);
+  const cap = Math.max(1, Number(maxTicks) || MAX_COMBAT_TICK_TARGETS);
+  if (sorted.length <= cap) return sorted;
+
+  // Deterministic uniform striding when extreme OT demos exceed the tick budget
+  const thinned = [];
+  const step = sorted.length / cap;
+  for (let i = 0; i < cap; i++) {
+    thinned.push(sorted[Math.min(sorted.length - 1, Math.floor(i * step))]);
+  }
+  return Array.from(new Set(thinned)).sort((a, b) => a - b);
+}
+
+function extractCombatPlayerTicks(demPath, combatTickTargets = [], {
+  findRoundNumForTick = null,
+  isLiveRoundNum = null,
+  wantedPlayers = null,
+  parseTicksFn = null,
+  warnings = null,
+} = {}) {
+  const targets = Array.isArray(combatTickTargets) ? combatTickTargets.filter((t) => Number.isFinite(Number(t)) && t > 0) : [];
+  if (!targets.length) {
+    return { playerTicks: [], usedProps: [] };
+  }
+
+  const parseFn = typeof parseTicksFn === 'function' ? parseTicksFn : demoparser2.parseTicks;
+  const combatTickPropAttempts = [
+    ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name', 'is_alive'],
+    ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name'],
+    ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount'],
+    ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw'],
+    ['X', 'Y', 'Z', 'pitch', 'yaw'],
+  ];
+
+  let rawRows = null;
+  let usedProps = [];
+  let lastErr = null;
+  const playerFilter = Array.isArray(wantedPlayers) && wantedPlayers.length ? wantedPlayers : undefined;
+
+  for (const props of combatTickPropAttempts) {
+    try {
+      rawRows = parseFn(demPath, props, targets, playerFilter) || [];
+      usedProps = props;
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (lastErr && !rawRows) {
+    if (Array.isArray(warnings)) {
+      warnings.push(`Combat player_ticks extraction unavailable: ${lastErr?.message || lastErr}`);
+    }
+    return { playerTicks: [], usedProps: [] };
+  }
+
+  const playerTicks = [];
+  const seenKeys = new Set();
+  for (let i = 0; i < rawRows.length; i++) {
+    const raw = rawRows[i];
+    if (!raw || raw.is_warmup_period === true || raw.is_warmup_period === 1) continue;
+    if (raw.is_alive === false) continue;
+    const rn = typeof findRoundNumForTick === 'function' ? findRoundNumForTick(raw.tick, raw.total_rounds_played) : null;
+    if (typeof isLiveRoundNum === 'function' && rn != null && !isLiveRoundNum(rn)) continue;
+    const norm = normalizePlayerTickRow(raw, rn);
+    if (!norm) continue;
+    const dedupKey = `${norm.steamid}:${norm.tick}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    playerTicks.push(norm);
+  }
+  rawRows = null; // Allow V8 GC to release raw decoder objects immediately
+  return { playerTicks, usedProps };
+}
+
+const SHOTGUN_WEAPONS = new Set(['nova', 'xm1014', 'mag7', 'sawedoff']);
+const COUNTER_STRAFE_RATIO = 0.34;
+const MIN_COUNTER_STRAFE_SHOTS = 15;
+const DEFAULT_COUNTER_STRAFE_SPEED_CAP = 85;
+const WEAPON_MAX_MOVE_SPEED = {
+  ak47: 215, galilar: 215, sg556: 210, sg553: 210,
+  m4a1: 225, m4a1_silencer: 225, m4a1_silencer_off: 225, m4a4: 225,
+  famas: 220, aug: 220, awp: 200, ssg08: 230, scar20: 215, g3sg1: 215,
+  mac10: 240, mp9: 240, mp7: 220, mp5sd: 235, ump45: 230, p90: 230, bizon: 240,
+  glock: 240, usp_silencer: 240, usp_silencer_off: 240, hkp2000: 240,
+  p250: 240, fiveseven: 240, tec9: 240, cz75a: 240, elite: 240, deagle: 230, revolver: 220,
+  m249: 195, negev: 195,
+};
+const WEAPON_SCOPED_MAX_MOVE_SPEED = {
+  awp: 100, scar20: 120, g3sg1: 120, aug: 150, sg556: 150, sg553: 150, ssg08: 230,
+};
+
+function isShotgunWeapon(weapon) {
+  return SHOTGUN_WEAPONS.has(normalizeWeaponId(weapon));
+}
+
+function getWeaponCounterStrafeThreshold(weapon, isScoped = false) {
+  const norm = normalizeWeaponId(weapon);
+  if (!norm || isNonBallisticWeapon(norm) || isShotgunWeapon(norm)) return null;
+  const baseMax = (isScoped && WEAPON_SCOPED_MAX_MOVE_SPEED[norm])
+    ? WEAPON_SCOPED_MAX_MOVE_SPEED[norm]
+    : WEAPON_MAX_MOVE_SPEED[norm];
+  if (baseMax != null) {
+    return roundDec(baseMax * COUNTER_STRAFE_RATIO, 1);
+  }
+  return DEFAULT_COUNTER_STRAFE_SPEED_CAP;
+}
+
+function buildPlayerTickLookup(playerTicks = []) {
+  const lookup = new Map();
+  for (const row of (Array.isArray(playerTicks) ? playerTicks : [])) {
+    const norm = (row && row.eye_position !== undefined && row.speed_2d !== undefined && row.velocity_x !== undefined)
+      ? row
+      : normalizePlayerTickRow(row, row?.round_num ?? null);
+    if (!norm) continue;
+    const key = `${norm.steamid}:${norm.tick}`;
+    if (!lookup.has(key)) lookup.set(key, norm);
+  }
+  return lookup;
+}
+
+function findTickRowNearShot(tickLookup, sid, tick) {
+  if (!(tickLookup instanceof Map) || !sid || tick == null) return null;
+  const tk = Math.round(Number(tick));
+  return tickLookup.get(`${sid}:${tk}`)
+    || tickLookup.get(`${sid}:${tk - 1}`)
+    || tickLookup.get(`${sid}:${tk + 1}`)
+    || null;
+}
+
+function computePlayerCounterStrafeMetrics({
+  steamid,
+  shots = [],
+  ballisticShots = null,
+  playerTicks = [],
+  tickLookup = null,
+  rounds = [],
+  minShots = MIN_COUNTER_STRAFE_SHOTS,
+} = {}) {
+  const cleanSid = sidStr(steamid);
+  if (!cleanSid) {
+    return {
+      status: 'unavailable',
+      counter_strafe_pct: null,
+      counter_strafe_shots: 0,
+      counter_strafe_good_shots: null,
+      sample_size: 0,
+      limitation: 'Missing player steamid.',
+    };
+  }
+
+  const lookup = tickLookup instanceof Map ? tickLookup : buildPlayerTickLookup(playerTicks);
+  const eligibleShots = (Array.isArray(ballisticShots) ? ballisticShots : filterLiveBallisticShots(shots, rounds))
+    .filter((s) => s && sidStr(s.steamid) === cleanSid && !isShotgunWeapon(s.weapon));
+
+  let matchedShots = 0;
+  let goodShots = 0;
+
+  for (const s of eligibleShots) {
+    const tkRow = findTickRowNearShot(lookup, cleanSid, s.tick);
+    if (!tkRow) continue;
+    const speed2d = finiteOrNull(tkRow.speed_2d)
+      ?? (finiteOrNull(tkRow.velocity_x) != null && finiteOrNull(tkRow.velocity_y) != null
+        ? Math.hypot(tkRow.velocity_x, tkRow.velocity_y)
+        : null);
+    if (speed2d == null) continue;
+    const threshold = getWeaponCounterStrafeThreshold(s.weapon, Boolean(tkRow.is_scoped));
+    if (threshold == null) continue;
+    matchedShots += 1;
+    const vz = finiteOrNull(tkRow.velocity_z) ?? 0;
+    const grounded = Math.abs(vz) <= 50;
+    if (grounded && speed2d <= threshold) {
+      goodShots += 1;
+    }
+  }
+
+  const minReq = Math.max(1, Math.round(Number(minShots) || MIN_COUNTER_STRAFE_SHOTS));
+  if (matchedShots === 0) {
+    return {
+      status: 'unavailable',
+      counter_strafe_pct: null,
+      counter_strafe_shots: 0,
+      counter_strafe_good_shots: null,
+      sample_size: 0,
+      limitation: 'No firing tick velocity samples available.',
+    };
+  }
+  if (matchedShots < minReq) {
+    return {
+      status: 'limited',
+      counter_strafe_pct: null,
+      counter_strafe_shots: matchedShots,
+      counter_strafe_good_shots: goodShots,
+      sample_size: matchedShots,
+      limitation: `Insufficient ballistic rifle/SMG/pistol shots (${matchedShots}/${minReq} minimum).`,
+    };
+  }
+
+  return {
+    status: 'available',
+    counter_strafe_pct: roundDec((goodShots / matchedShots) * 100, 1),
+    counter_strafe_shots: matchedShots,
+    counter_strafe_good_shots: goodShots,
+    sample_size: matchedShots,
+    limitation: null,
+  };
+}
+
+function normalizeHitgroupKey(hitgroupRaw) {
+  if (hitgroupRaw === null || hitgroupRaw === undefined || hitgroupRaw === '') return null;
+  if (typeof hitgroupRaw === 'number' || /^\d+$/.test(String(hitgroupRaw).trim())) {
+    const code = Math.round(Number(hitgroupRaw));
+    if (code === 1) return 'head';
+    if (code === 2) return 'chest';
+    if (code === 3) return 'stomach';
+    if (code === 4 || code === 5) return 'arms';
+    if (code === 6 || code === 7) return 'legs';
+    return 'other';
+  }
+  const s = String(hitgroupRaw).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (s === 'head') return 'head';
+  if (s === 'chest' || s === 'upperchest' || s === 'upper_chest') return 'chest';
+  if (s === 'stomach' || s === 'gear') return 'stomach';
+  if (s === 'arms' || s === 'arm' || s === 'leftarm' || s === 'rightarm' || s === 'left_arm' || s === 'right_arm') return 'arms';
+  if (s === 'legs' || s === 'leg' || s === 'leftleg' || s === 'rightleg' || s === 'left_leg' || s === 'right_leg') return 'legs';
+  return 'other';
+}
+
+function computePlayerHitgroupBreakdown({
+  steamid,
+  damages = [],
+  rounds = [],
+  damagesAvailable = true,
+  playerSideByRound = null,
+} = {}) {
+  const cleanSid = sidStr(steamid);
+  if (!cleanSid || !damagesAvailable) {
+    return {
+      status: 'unavailable',
+      total_hits: null,
+      hits_total: null,
+      head: null,
+      chest: null,
+      stomach: null,
+      arms: null,
+      legs: null,
+      other: null,
+      counts: null,
+      damage_by_hitgroup: null,
+      pct_by_hitgroup: null,
+      limitation: !cleanSid ? 'Missing player steamid.' : 'Damage events were not decoded.',
+    };
+  }
+
+  const hasRoundDefs = Array.isArray(rounds) && rounds.length > 0;
+  const { isLiveMechanicalTick } = buildLiveRoundWindowHelpers(rounds);
+  const knifeRoundNums = new Set(
+    (Array.isArray(rounds) ? rounds : [])
+      .filter((r) => r && r.is_knife_round && r.round_num != null)
+      .map((r) => Math.round(Number(r.round_num)))
+  );
+  const resolveSide = (rn, sid, rawSide) => {
+    const direct = sideFromTeamNum(rawSide);
+    if (direct) return direct;
+    if (playerSideByRound instanceof Map && rn != null && sid) {
+      return playerSideByRound.get(`${rn}:${sid}`) || null;
+    }
+    return null;
+  };
+
+  const counts = { total_hits: 0, head: 0, chest: 0, stomach: 0, arms: 0, legs: 0, other: 0 };
+  const dmgByHg = { total_damage: 0, head: 0, chest: 0, stomach: 0, arms: 0, legs: 0, other: 0 };
+  let enemyBallisticHits = 0;
+
+  for (const d of (Array.isArray(damages) ? damages : [])) {
+    if (!d) continue;
+    const attSid = sidStr(d.attacker_steamid);
+    if (attSid !== cleanSid) continue;
+    const vicSid = sidStr(d.victim_steamid);
+    if (vicSid && vicSid === cleanSid) continue;
+    if (d.round_num != null && knifeRoundNums.has(Math.round(Number(d.round_num)))) continue;
+    if (hasRoundDefs && d.tick != null && !isLiveMechanicalTick(d.tick, d.round_num ?? null)) continue;
+
+    const attSide = resolveSide(d.round_num, attSid, d.attacker_side);
+    const vicSide = resolveSide(d.round_num, vicSid, d.victim_side);
+    if (attSide && vicSide && attSide === vicSide) continue;
+    if (!isBallisticWeapon(d.weapon)) continue;
+
+    enemyBallisticHits += 1;
+    const hgKey = normalizeHitgroupKey(d.hitgroup);
+    if (!hgKey) continue;
+
+    const dmgVal = Math.max(0, finiteOrNull(d.dmg_health ?? d.damage_health) ?? 0);
+    counts.total_hits += 1;
+    counts[hgKey] += 1;
+    dmgByHg.total_damage += dmgVal;
+    dmgByHg[hgKey] += dmgVal;
+  }
+
+  if (counts.total_hits === 0) {
+    return {
+      status: 'unavailable',
+      total_hits: enemyBallisticHits > 0 ? null : 0,
+      hits_total: enemyBallisticHits > 0 ? null : 0,
+      head: enemyBallisticHits > 0 ? null : 0,
+      chest: enemyBallisticHits > 0 ? null : 0,
+      stomach: enemyBallisticHits > 0 ? null : 0,
+      arms: enemyBallisticHits > 0 ? null : 0,
+      legs: enemyBallisticHits > 0 ? null : 0,
+      other: enemyBallisticHits > 0 ? null : 0,
+      counts: enemyBallisticHits > 0 ? null : { ...counts },
+      damage_by_hitgroup: enemyBallisticHits > 0 ? null : { ...dmgByHg },
+      pct_by_hitgroup: null,
+      limitation: enemyBallisticHits > 0
+        ? 'Damage events lacked body hitgroup fields.'
+        : 'Player recorded 0 ballistic hits against enemies.',
+    };
+  }
+
+  const roundedDmg = {
+    total_damage: roundDec(dmgByHg.total_damage, 1),
+    head: roundDec(dmgByHg.head, 1),
+    chest: roundDec(dmgByHg.chest, 1),
+    stomach: roundDec(dmgByHg.stomach, 1),
+    arms: roundDec(dmgByHg.arms, 1),
+    legs: roundDec(dmgByHg.legs, 1),
+    other: roundDec(dmgByHg.other, 1),
+  };
+  const pcts = {
+    head: roundDec((counts.head / counts.total_hits) * 100, 1),
+    chest: roundDec((counts.chest / counts.total_hits) * 100, 1),
+    stomach: roundDec((counts.stomach / counts.total_hits) * 100, 1),
+    arms: roundDec((counts.arms / counts.total_hits) * 100, 1),
+    legs: roundDec((counts.legs / counts.total_hits) * 100, 1),
+    other: roundDec((counts.other / counts.total_hits) * 100, 1),
+  };
+
+  return {
+    status: 'available',
+    total_hits: counts.total_hits,
+    hits_total: counts.total_hits,
+    head: counts.head,
+    chest: counts.chest,
+    stomach: counts.stomach,
+    arms: counts.arms,
+    legs: counts.legs,
+    other: counts.other,
+    counts: { ...counts },
+    damage_by_hitgroup: roundedDmg,
+    pct_by_hitgroup: pcts,
+    limitation: null,
+  };
+}
+
+const MIN_CROSSHAIR_PLACEMENT_DUELS = 6;
+const MIN_TTD_DUELS = 5;
+const TTD_MIN_VALID_MS = 80;
+const TTD_MAX_VALID_MS = 1800;
+const MIN_SPOTTED_SHOTS = 10;
+const MIN_FIRST_SHOT_ATTEMPTS = 8;
+const MIN_SPRAY_BURSTS = 3;
+const SPRAY_MIN_SHOTS = 4;
+const DUEL_EXPOSURE_FOV_DEG = 35;
+
+function normalizeAngleDeg(deg) {
+  const n = Number(deg);
+  if (!Number.isFinite(n)) return 0;
+  let wrapped = ((n + 180) % 360 + 360) % 360 - 180;
+  if (wrapped <= -180) wrapped += 360;
+  return wrapped;
+}
+
+function computeLookAngles(fromEyePos, toEyePos) {
+  if (!fromEyePos || !toEyePos) return null;
+  const fx = finiteOrNull(fromEyePos.x);
+  const fy = finiteOrNull(fromEyePos.y);
+  const fz = finiteOrNull(fromEyePos.z);
+  const tx = finiteOrNull(toEyePos.x);
+  const ty = finiteOrNull(toEyePos.y);
+  const tz = finiteOrNull(toEyePos.z);
+  if (fx == null || fy == null || fz == null || tx == null || ty == null || tz == null) return null;
+  const dx = tx - fx;
+  const dy = ty - fy;
+  const dz = tz - fz;
+  const horiz = Math.hypot(dx, dy);
+  if (horiz < 1e-3 && Math.abs(dz) < 1e-3) return null;
+  const yaw = normalizeAngleDeg(Math.atan2(dy, dx) * (180 / Math.PI));
+  const pitch = Math.max(-89, Math.min(89, -Math.atan2(dz, horiz) * (180 / Math.PI)));
+  const distance = Math.hypot(dx, dy, dz);
+  return { yaw: roundDec(yaw, 3), pitch: roundDec(pitch, 3), distance: roundDec(distance, 1) };
+}
+
+function computeAngularErrorDeg(yaw, pitch, fromEyePos, toEyePos) {
+  const y = finiteOrNull(yaw);
+  const p = finiteOrNull(pitch);
+  if (y == null || p == null) return null;
+  const ideal = computeLookAngles(fromEyePos, toEyePos);
+  if (!ideal) return null;
+  const dYaw = normalizeAngleDeg(ideal.yaw - y);
+  const dPitch = normalizeAngleDeg(ideal.pitch - p);
+  return roundDec(Math.min(180, Math.hypot(dYaw, dPitch)), 2);
+}
+
+function buildPlayerTickRoundIndex(playerTicks = []) {
+  const ticksBySidRound = new Map();
+  const ticksByRound = new Map();
+  const ticksBySid = new Map();
+  const allRows = [];
+
+  for (const raw of (Array.isArray(playerTicks) ? playerTicks : [])) {
+    const norm = (raw && raw.eye_position !== undefined && raw.speed_2d !== undefined && raw.velocity_x !== undefined)
+      ? raw
+      : normalizePlayerTickRow(raw, raw?.round_num ?? null);
+    if (!norm) continue;
+    allRows.push(norm);
+    const sid = norm.steamid;
+    let sidArr = ticksBySid.get(sid);
+    if (!sidArr) {
+      sidArr = [];
+      ticksBySid.set(sid, sidArr);
+    }
+    sidArr.push(norm);
+
+    if (norm.round_num != null) {
+      const rn = Math.round(Number(norm.round_num));
+      let rnArr = ticksByRound.get(rn);
+      if (!rnArr) {
+        rnArr = [];
+        ticksByRound.set(rn, rnArr);
+      }
+      rnArr.push(norm);
+
+      const srKey = `${rn}:${sid}`;
+      let srArr = ticksBySidRound.get(srKey);
+      if (!srArr) {
+        srArr = [];
+        ticksBySidRound.set(srKey, srArr);
+      }
+      srArr.push(norm);
+    }
+  }
+
+  const byTickAsc = (a, b) => a.tick - b.tick;
+  for (const arr of ticksBySidRound.values()) arr.sort(byTickAsc);
+  for (const arr of ticksByRound.values()) arr.sort(byTickAsc);
+  for (const arr of ticksBySid.values()) arr.sort(byTickAsc);
+  allRows.sort(byTickAsc);
+
+  return { ticksBySidRound, ticksByRound, ticksBySid, allRows };
+}
+
+function resolveAimSide(playerSideByRound, rn, sid, rawSide) {
+  const direct = sideFromTeamNum(rawSide);
+  if (direct) return direct;
+  if (playerSideByRound instanceof Map && rn != null && sid) {
+    return playerSideByRound.get(`${Math.round(Number(rn))}:${sid}`) || null;
+  }
+  return null;
+}
+
+function collectPlayerEnemyBallisticDamages({
+  cleanSid,
+  damages = [],
+  kills = [],
+  rounds = [],
+  playerSideByRound = null,
+} = {}) {
+  const hasRoundDefs = Array.isArray(rounds) && rounds.length > 0;
+  const { isLiveMechanicalTick } = buildLiveRoundWindowHelpers(rounds);
+  const knifeRoundNums = new Set(
+    (Array.isArray(rounds) ? rounds : [])
+      .filter((r) => r && r.is_knife_round && r.round_num != null)
+      .map((r) => Math.round(Number(r.round_num)))
+  );
+
+  const out = [];
+  for (const d of (Array.isArray(damages) ? damages : [])) {
+    if (!d) continue;
+    const attSid = sidStr(d.attacker_steamid);
+    if (attSid !== cleanSid) continue;
+    const vicSid = sidStr(d.victim_steamid);
+    if (!vicSid || vicSid === cleanSid) continue;
+    const rn = d.round_num != null ? Math.round(Number(d.round_num)) : null;
+    if (rn != null && knifeRoundNums.has(rn)) continue;
+    if (hasRoundDefs && d.tick != null && !isLiveMechanicalTick(d.tick, rn)) continue;
+    const attSide = resolveAimSide(playerSideByRound, rn, attSid, d.attacker_side);
+    const vicSide = resolveAimSide(playerSideByRound, rn, vicSid, d.victim_side);
+    if (attSide && vicSide && attSide === vicSide) continue;
+    if (!isBallisticWeapon(d.weapon)) continue;
+    const tk = finiteOrNull(d.tick);
+    if (tk == null || tk < 0) continue;
+    out.push({
+      tick: Math.round(tk),
+      round_num: rn,
+      victim_steamid: vicSid,
+      attacker_side: attSide,
+      victim_side: vicSide,
+      weapon: normalizeWeaponId(d.weapon),
+      dmg_health: Math.max(0, finiteOrNull(d.dmg_health ?? d.damage_health) ?? 0),
+      attacker_position: d.attacker_position || null,
+      victim_position: d.victim_position || null,
+    });
+  }
+
+  for (const k of (Array.isArray(kills) ? kills : [])) {
+    if (!k) continue;
+    const attSid = sidStr(k.attacker_steamid);
+    if (attSid !== cleanSid) continue;
+    const vicSid = sidStr(k.victim_steamid);
+    if (!vicSid || vicSid === cleanSid) continue;
+    const rn = k.round_num != null ? Math.round(Number(k.round_num)) : null;
+    if (rn != null && knifeRoundNums.has(rn)) continue;
+    if (hasRoundDefs && k.tick != null && !isLiveMechanicalTick(k.tick, rn)) continue;
+    const attSide = resolveAimSide(playerSideByRound, rn, attSid, k.attacker_side);
+    const vicSide = resolveAimSide(playerSideByRound, rn, vicSid, k.victim_side);
+    if (attSide && vicSide && attSide === vicSide) continue;
+    if (!isBallisticWeapon(k.weapon)) continue;
+    const tk = Math.round(finiteOrNull(k.tick) ?? -1);
+    if (tk < 0) continue;
+    const alreadyCovered = out.some(
+      (ev) => ev.victim_steamid === vicSid && (rn == null || ev.round_num === rn) && Math.abs(ev.tick - tk) <= 4
+    );
+    if (!alreadyCovered) {
+      out.push({
+        tick: tk,
+        round_num: rn,
+        victim_steamid: vicSid,
+        attacker_side: attSide,
+        victim_side: vicSide,
+        weapon: normalizeWeaponId(k.weapon),
+        dmg_health: 100,
+        attacker_position: k.attacker_position || null,
+        victim_position: k.victim_position || null,
+      });
+    } else if (k.victim_position || k.attacker_position) {
+      for (const ev of out) {
+        if (ev.victim_steamid === vicSid && (rn == null || ev.round_num === rn) && Math.abs(ev.tick - tk) <= 4) {
+          if (!ev.victim_position && k.victim_position) ev.victim_position = k.victim_position;
+          if (!ev.attacker_position && k.attacker_position) ev.attacker_position = k.attacker_position;
+        }
+      }
+    }
+  }
+
+  out.sort((a, b) => a.tick - b.tick);
+  return out;
+}
+
+function matchShotsToEnemyDamages(playerShots = [], enemyDamages = []) {
+  const sortedShots = [...playerShots].sort((a, b) => a.tick - b.tick);
+  const usedDmgIndices = new Set();
+  const matchedShotIndices = new Set();
+  const shotToDamageMap = new Map();
+
+  for (let si = 0; si < sortedShots.length; si += 1) {
+    const sh = sortedShots[si];
+    let bestIdx = -1;
+    let bestDelta = Infinity;
+    for (let di = 0; di < enemyDamages.length; di += 1) {
+      if (usedDmgIndices.has(di)) continue;
+      const dmg = enemyDamages[di];
+      if (sh.round_num != null && dmg.round_num != null && sh.round_num !== dmg.round_num) continue;
+      const delta = dmg.tick - sh.tick;
+      if (delta >= -1 && delta <= 2) {
+        const absD = Math.abs(delta);
+        if (absD < bestDelta) {
+          bestDelta = absD;
+          bestIdx = di;
+          if (absD === 0) break;
+        }
+      }
+    }
+    if (bestIdx >= 0) {
+      usedDmgIndices.add(bestIdx);
+      matchedShotIndices.add(si);
+      shotToDamageMap.set(si, enemyDamages[bestIdx]);
+    }
+  }
+
+  return { sortedShots, matchedShotIndices, shotToDamageMap };
+}
+
+function getEyePosFromRowOrPos(rowOrPos, fallbackDuck = 0) {
+  if (!rowOrPos || typeof rowOrPos !== 'object') return null;
+  if (rowOrPos.eye_position && finiteOrNull(rowOrPos.eye_position.x) != null) {
+    return rowOrPos.eye_position;
+  }
+  const x = finiteOrNull(rowOrPos.x ?? rowOrPos.pos_x);
+  const y = finiteOrNull(rowOrPos.y ?? rowOrPos.pos_y);
+  const z = finiteOrNull(rowOrPos.z ?? rowOrPos.pos_z);
+  if (x == null || y == null || z == null) return null;
+  return computeEyePosition({ x, y, z }, rowOrPos.duck_amount ?? fallbackDuck);
+}
+
+function computePlayerFirstShotAndSprayMetrics({
+  steamid,
+  shots = [],
+  ballisticShots = null,
+  damages = [],
+  kills = [],
+  rounds = [],
+  tickLookup = null,
+  playerTicks = [],
+  tickRate = 64,
+  damagesAvailable = true,
+  playerSideByRound = null,
+} = {}) {
+  const cleanSid = sidStr(steamid);
+  const rate = num(tickRate) > 0 ? num(tickRate) : 64;
+  if (!cleanSid || !damagesAvailable) {
+    return {
+      first_shot_accuracy_pct: null,
+      first_shot_attempts: 0,
+      first_shot_hits: 0,
+      spray_control_score: null,
+      spray_bursts: 0,
+    };
+  }
+
+  const eligibleShots = (Array.isArray(ballisticShots) ? ballisticShots : filterLiveBallisticShots(shots, rounds))
+    .filter((s) => s && sidStr(s.steamid) === cleanSid);
+  if (!eligibleShots.length) {
+    return {
+      first_shot_accuracy_pct: null,
+      first_shot_attempts: 0,
+      first_shot_hits: 0,
+      spray_control_score: null,
+      spray_bursts: 0,
+    };
+  }
+
+  const enemyDamages = collectPlayerEnemyBallisticDamages({
+    cleanSid,
+    damages,
+    kills,
+    rounds,
+    playerSideByRound,
+  });
+  const { sortedShots, matchedShotIndices, shotToDamageMap } = matchShotsToEnemyDamages(eligibleShots, enemyDamages);
+  const lookup = tickLookup instanceof Map
+    ? tickLookup
+    : (Array.isArray(playerTicks) && playerTicks.length ? buildPlayerTickLookup(playerTicks) : null);
+
+  const firstShotGapTicks = Math.max(2, Math.round(0.4 * rate));
+  const sprayMaxGapTicks = Math.max(1, Math.round(0.2 * rate));
+
+  let firstShotAttempts = 0;
+  let firstShotHits = 0;
+  const sprayBursts = [];
+  let currentBurst = [];
+
+  for (let i = 0; i < sortedShots.length; i += 1) {
+    const sh = sortedShots[i];
+    const prev = i > 0 ? sortedShots[i - 1] : null;
+    const sameRound = prev && (sh.round_num == null || prev.round_num == null || sh.round_num === prev.round_num);
+    const gap = sameRound ? (sh.tick - prev.tick) : Infinity;
+
+    if (!sameRound || gap > firstShotGapTicks) {
+      firstShotAttempts += 1;
+      if (matchedShotIndices.has(i)) firstShotHits += 1;
+    }
+
+    if (sameRound && gap <= sprayMaxGapTicks && !isShotgunWeapon(sh.weapon)) {
+      currentBurst.push(i);
+    } else {
+      if (currentBurst.length >= SPRAY_MIN_SHOTS) {
+        sprayBursts.push(currentBurst);
+      }
+      currentBurst = isShotgunWeapon(sh.weapon) ? [] : [i];
+    }
+  }
+  if (currentBurst.length >= SPRAY_MIN_SHOTS) {
+    sprayBursts.push(currentBurst);
+  }
+
+  const firstShotAccPct = firstShotAttempts >= MIN_FIRST_SHOT_ATTEMPTS
+    ? roundDec((firstShotHits / firstShotAttempts) * 100, 1)
+    : null;
+
+  const burstScores = [];
+  for (const burstIndices of sprayBursts) {
+    const tailIndices = burstIndices.slice(3);
+    if (!tailIndices.length) continue;
+    let tailHits = 0;
+    let estDist = null;
+    for (const bi of burstIndices) {
+      const dmg = shotToDamageMap.get(bi);
+      if (dmg && estDist == null) {
+        const aEye = getEyePosFromRowOrPos(dmg.attacker_position) || (lookup ? getEyePosFromRowOrPos(findTickRowNearShot(lookup, cleanSid, sortedShots[bi].tick)) : null);
+        const vEye = getEyePosFromRowOrPos(dmg.victim_position) || (lookup ? getEyePosFromRowOrPos(findTickRowNearShot(lookup, dmg.victim_steamid, sortedShots[bi].tick)) : null);
+        const look = computeLookAngles(aEye, vEye);
+        if (look?.distance != null) estDist = look.distance;
+      }
+    }
+    for (const ti of tailIndices) {
+      if (matchedShotIndices.has(ti)) tailHits += 1;
+    }
+    const dist = estDist ?? 650;
+    const expectedTailRate = dist < 450 ? 0.42 : (dist <= 1000 ? 0.30 : 0.18);
+    const actualTailRate = tailHits / tailIndices.length;
+    const score = tailHits === 0 ? 0 : Math.min(100, roundDec((actualTailRate / expectedTailRate) * 65, 1));
+    burstScores.push(score);
+  }
+
+  const sprayControlScore = burstScores.length >= MIN_SPRAY_BURSTS
+    ? roundDec(burstScores.reduce((a, b) => a + b, 0) / burstScores.length, 1)
+    : null;
+
+  return {
+    first_shot_accuracy_pct: firstShotAccPct,
+    first_shot_attempts: firstShotAttempts,
+    first_shot_hits: firstShotHits,
+    spray_control_score: sprayControlScore,
+    spray_bursts: sprayBursts.length,
+  };
+}
+
+function computeMedianNum(values = []) {
+  if (!Array.isArray(values) || !values.length) return null;
+  const sorted = values.slice().sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function computePlayerDuelAndSpottedMetrics({
+  steamid,
+  shots = [],
+  ballisticShots = null,
+  damages = [],
+  kills = [],
+  rounds = [],
+  playerTicks = [],
+  tickLookup = null,
+  tickIndex = null,
+  tickRate = 64,
+  damagesAvailable = true,
+  playerSideByRound = null,
+} = {}) {
+  const cleanSid = sidStr(steamid);
+  const rate = num(tickRate) > 0 ? num(tickRate) : 64;
+  const lookup = tickLookup instanceof Map ? tickLookup : buildPlayerTickLookup(playerTicks);
+  const index = tickIndex && tickIndex.ticksBySidRound ? tickIndex : buildPlayerTickRoundIndex(playerTicks);
+
+  const empty = {
+    crosshair_placement_deg: null,
+    time_to_damage_ms: null,
+    spotted_accuracy_pct: null,
+    spotted_shots: 0,
+    spotted_hits: 0,
+    sample_duels: 0,
+    sample_ttd_duels: 0,
+    ttd_outliers_excluded: 0,
+  };
+  if (!cleanSid || !damagesAvailable || !index.allRows.length) return empty;
+
+  const { byRoundNum } = buildLiveRoundWindowHelpers(rounds);
+  const eligibleShots = (Array.isArray(ballisticShots) ? ballisticShots : filterLiveBallisticShots(shots, rounds))
+    .filter((s) => s && sidStr(s.steamid) === cleanSid)
+    .sort((a, b) => a.tick - b.tick);
+  const enemyDamages = collectPlayerEnemyBallisticDamages({
+    cleanSid,
+    damages,
+    kills,
+    rounds,
+    playerSideByRound,
+  });
+
+  // 1) Cluster enemy damages into duel engagements by (round_num, enemy_steamid)
+  const duelClusterGap = Math.round(2.5 * rate);
+  const duels = [];
+  const lastDuelByKey = new Map();
+  for (const ev of enemyDamages) {
+    const key = `${ev.round_num ?? 'x'}:${ev.victim_steamid}`;
+    const prev = lastDuelByKey.get(key);
+    if (prev && ev.tick - prev.lastTick <= duelClusterGap) {
+      prev.events.push(ev);
+      prev.lastTick = ev.tick;
+    } else {
+      const duel = {
+        round_num: ev.round_num,
+        enemy_steamid: ev.victim_steamid,
+        firstTick: ev.tick,
+        lastTick: ev.tick,
+        events: [ev],
+      };
+      duels.push(duel);
+      lastDuelByKey.set(key, duel);
+    }
+  }
+
+  const getPlayerTicksWindow = (sid, rn, minTk, maxTk) => {
+    const source = rn != null
+      ? (index.ticksBySidRound.get(`${rn}:${sid}`) || [])
+      : (index.ticksBySid.get(sid) || []);
+    return source.filter((r) => r.tick >= minTk && r.tick <= maxTk);
+  };
+
+  const preMinOffset = Math.max(1, Math.round(0.08 * rate));
+  const preMaxOffset = Math.max(6, Math.round(0.55 * rate));
+  const preIdealOffset = Math.max(2, Math.round(0.25 * rate));
+  const ttdSearchWindow = Math.max(16, Math.round(2.4 * rate));
+  const syncWindow = Math.max(2, Math.round(0.15 * rate));
+
+  const crosshairErrors = [];
+  const validTtdMs = [];
+  let ttdOutliersExcluded = 0;
+
+  for (const duel of duels) {
+    const rn = duel.round_num;
+    const roundWin = rn != null ? byRoundNum.get(rn) : null;
+    const roundFloor = roundWin ? roundWin.start : 0;
+    const firstDmgTick = duel.firstTick;
+
+    // Earliest shot belonging to this duel
+    let firstDuelTick = firstDmgTick;
+    for (const sh of eligibleShots) {
+      if (rn != null && sh.round_num != null && sh.round_num !== rn) continue;
+      if (sh.tick >= firstDmgTick - Math.round(0.45 * rate) && sh.tick <= firstDmgTick + 2) {
+        if (sh.tick < firstDuelTick) firstDuelTick = sh.tick;
+        break;
+      }
+    }
+
+    // A) Crosshair placement angular error (~200-350ms pre first shot/damage)
+    const preCandidates = getPlayerTicksWindow(
+      cleanSid,
+      rn,
+      Math.max(roundFloor, firstDuelTick - preMaxOffset),
+      firstDuelTick - preMinOffset
+    ).filter((r) => r.yaw != null && r.pitch != null && getEyePosFromRowOrPos(r) != null);
+
+    if (preCandidates.length) {
+      const targetTk = firstDuelTick - preIdealOffset;
+      preCandidates.sort((a, b) => Math.abs(a.tick - targetTk) - Math.abs(b.tick - targetTk));
+      const attPre = preCandidates[0];
+      const enemyNear = getPlayerTicksWindow(
+        duel.enemy_steamid,
+        rn,
+        attPre.tick - Math.round(0.35 * rate),
+        attPre.tick + Math.round(0.25 * rate)
+      ).filter((r) => getEyePosFromRowOrPos(r) != null);
+      let enemyEye = null;
+      if (enemyNear.length) {
+        enemyNear.sort((a, b) => Math.abs(a.tick - attPre.tick) - Math.abs(b.tick - attPre.tick));
+        enemyEye = getEyePosFromRowOrPos(enemyNear[0]);
+      } else {
+        const evWithPos = duel.events.find((ev) => ev.victim_position);
+        if (evWithPos) enemyEye = getEyePosFromRowOrPos(evWithPos.victim_position);
+      }
+      if (enemyEye) {
+        const errDeg = computeAngularErrorDeg(attPre.yaw, attPre.pitch, getEyePosFromRowOrPos(attPre), enemyEye);
+        if (errDeg != null) crosshairErrors.push(errDeg);
+      }
+    }
+
+    // B) Time to Damage (ms): earliest exposed tick before first damage, excluding <80ms and >1800ms
+    const ttdFloor = Math.max(roundFloor, firstDmgTick - ttdSearchWindow);
+    const attWin = getPlayerTicksWindow(cleanSid, rn, ttdFloor, firstDmgTick)
+      .filter((r) => r.yaw != null && r.pitch != null && getEyePosFromRowOrPos(r) != null);
+    const enemyWin = getPlayerTicksWindow(duel.enemy_steamid, rn, ttdFloor, firstDmgTick)
+      .filter((r) => getEyePosFromRowOrPos(r) != null && r.alive !== false);
+
+    if (attWin.length && enemyWin.length) {
+      let earliestExposureTick = null;
+      for (const attRow of attWin) {
+        let bestEnemy = null;
+        let bestDelta = Infinity;
+        for (const eRow of enemyWin) {
+          const dTk = Math.abs(eRow.tick - attRow.tick);
+          if (dTk <= syncWindow && dTk < bestDelta) {
+            bestDelta = dTk;
+            bestEnemy = eRow;
+          }
+        }
+        if (!bestEnemy) continue;
+        let isExposed = false;
+        if (Array.isArray(bestEnemy.spotted_by)) {
+          isExposed = bestEnemy.spotted_by.includes(cleanSid);
+        } else if (bestEnemy.spotted !== false) {
+          const ang = computeAngularErrorDeg(
+            attRow.yaw,
+            attRow.pitch,
+            getEyePosFromRowOrPos(attRow),
+            getEyePosFromRowOrPos(bestEnemy)
+          );
+          if (ang != null && ang <= DUEL_EXPOSURE_FOV_DEG) {
+            isExposed = true;
+          }
+        }
+        if (isExposed) {
+          earliestExposureTick = attRow.tick;
+          break;
+        }
+      }
+      if (earliestExposureTick != null) {
+        const ttdMs = ((firstDmgTick - earliestExposureTick) / rate) * 1000;
+        if (ttdMs < TTD_MIN_VALID_MS || ttdMs > TTD_MAX_VALID_MS) {
+          ttdOutliersExcluded += 1;
+        } else {
+          validTtdMs.push(ttdMs);
+        }
+      }
+    }
+  }
+
+  // 2) Spotted Accuracy % (shots where an enemy was inside spotted / FOV window [-150ms, +150ms])
+  const { matchedShotIndices } = matchShotsToEnemyDamages(eligibleShots, enemyDamages);
+  let spottedShots = 0;
+  let spottedHits = 0;
+  const spottedHalfWin = Math.max(2, Math.round(0.15 * rate));
+
+  for (let i = 0; i < eligibleShots.length; i += 1) {
+    const sh = eligibleShots[i];
+    const attRow = findTickRowNearShot(lookup, cleanSid, sh.tick);
+    if (!attRow || attRow.yaw == null || attRow.pitch == null) continue;
+    const attEye = getEyePosFromRowOrPos(attRow);
+    if (!attEye) continue;
+    const attSide = resolveAimSide(playerSideByRound, sh.round_num, cleanSid, sh.side);
+
+    const roundPool = sh.round_num != null
+      ? (index.ticksByRound.get(Math.round(Number(sh.round_num))) || [])
+      : index.allRows;
+    const enemyRowsNear = roundPool.filter((r) => {
+      if (r.steamid === cleanSid || r.alive === false) return false;
+      if (Math.abs(r.tick - sh.tick) > spottedHalfWin) return false;
+      const eSide = resolveAimSide(playerSideByRound, sh.round_num ?? r.round_num, r.steamid, null);
+      if (attSide && eSide && attSide === eSide) return false;
+      return getEyePosFromRowOrPos(r) != null;
+    });
+    if (!enemyRowsNear.length) continue;
+
+    let anySpotted = false;
+    for (const eRow of enemyRowsNear) {
+      if (Array.isArray(eRow.spotted_by)) {
+        if (eRow.spotted_by.includes(cleanSid)) {
+          anySpotted = true;
+          break;
+        }
+      } else if (eRow.spotted !== false) {
+        const ang = computeAngularErrorDeg(attRow.yaw, attRow.pitch, attEye, getEyePosFromRowOrPos(eRow));
+        if (ang != null && ang <= DUEL_EXPOSURE_FOV_DEG) {
+          anySpotted = true;
+          break;
+        }
+      }
+    }
+
+    const hit = matchedShotIndices.has(i);
+    if (anySpotted || hit) {
+      spottedShots += 1;
+      if (hit) spottedHits += 1;
+    }
+  }
+
+  const crosshairPlacementDeg = crosshairErrors.length >= MIN_CROSSHAIR_PLACEMENT_DUELS
+    ? roundDec(crosshairErrors.reduce((a, b) => a + b, 0) / crosshairErrors.length, 1)
+    : null;
+  const medianTtd = computeMedianNum(validTtdMs);
+  const timeToDamageMs = validTtdMs.length >= MIN_TTD_DUELS && medianTtd != null
+    ? Math.max(0, Math.round(medianTtd))
+    : null;
+  const spottedAccuracyPct = spottedShots >= MIN_SPOTTED_SHOTS
+    ? roundDec(Math.min(100, (spottedHits / spottedShots) * 100), 1)
+    : null;
+
+  return {
+    crosshair_placement_deg: crosshairPlacementDeg,
+    time_to_damage_ms: timeToDamageMs,
+    spotted_accuracy_pct: spottedAccuracyPct,
+    spotted_shots: spottedShots,
+    spotted_hits: spottedHits,
+    sample_duels: duels.length,
+    sample_ttd_duels: validTtdMs.length,
+    ttd_outliers_excluded: ttdOutliersExcluded,
+  };
+}
+
+function computePlayerAimRating({
+  time_to_damage_ms = null,
+  crosshair_placement_deg = null,
+  counter_strafe_pct = null,
+  spotted_accuracy_pct = null,
+  headshot_pct = null,
+} = {}) {
+  const clampPct = (v) => Math.max(0, Math.min(100, v));
+  const components = [];
+
+  const ttd = finiteOrNull(time_to_damage_ms);
+  if (ttd != null) {
+    const score = clampPct(((900 - Math.max(200, Math.min(900, ttd))) / 700) * 100);
+    components.push({ weight: 0.25, score });
+  }
+  const ch = finiteOrNull(crosshair_placement_deg);
+  if (ch != null) {
+    const score = clampPct(((18 - Math.max(2, Math.min(18, ch))) / 16) * 100);
+    components.push({ weight: 0.25, score });
+  }
+  const cs = finiteOrNull(counter_strafe_pct);
+  if (cs != null) {
+    const score = clampPct(((Math.max(30, Math.min(95, cs)) - 30) / 65) * 100);
+    components.push({ weight: 0.20, score });
+  }
+  const sa = finiteOrNull(spotted_accuracy_pct);
+  if (sa != null) {
+    const score = clampPct(((Math.max(10, Math.min(55, sa)) - 10) / 45) * 100);
+    components.push({ weight: 0.15, score });
+  }
+  const hs = finiteOrNull(headshot_pct);
+  if (hs != null) {
+    const score = clampPct(((Math.max(15, Math.min(65, hs)) - 15) / 50) * 100);
+    components.push({ weight: 0.15, score });
+  }
+
+  // Zero-hallucination rule: require at least 3 of 5 submetrics (missing <= 2)
+  if (components.length < 3) return null;
+  const totalWeight = components.reduce((acc, c) => acc + c.weight, 0);
+  if (totalWeight <= 0) return null;
+  const weighted = components.reduce((acc, c) => acc + c.score * c.weight, 0) / totalWeight;
+  return roundDec(clampPct(weighted), 1);
+}
+
+function computePlayerAimMechanics({
+  steamid,
+  shots = [],
+  ballisticShots = null,
+  damages = [],
+  kills = [],
+  rounds = [],
+  playerTicks = [],
+  tickLookup = null,
+  tickIndex = null,
+  tickRate = 64,
+  damagesAvailable = true,
+  headshotPct = null,
+  playerSideByRound = null,
+  hitgroupBreakdown = null,
+} = {}) {
+  const cs = computePlayerCounterStrafeMetrics({
+    steamid,
+    shots,
+    ballisticShots,
+    playerTicks,
+    tickLookup,
+    rounds,
+  });
+  const duelSpotted = computePlayerDuelAndSpottedMetrics({
+    steamid,
+    shots,
+    ballisticShots,
+    damages,
+    kills,
+    rounds,
+    playerTicks,
+    tickLookup,
+    tickIndex,
+    tickRate,
+    damagesAvailable,
+    playerSideByRound,
+  });
+  const firstSpray = computePlayerFirstShotAndSprayMetrics({
+    steamid,
+    shots,
+    ballisticShots,
+    damages,
+    kills,
+    rounds,
+    tickLookup,
+    playerTicks,
+    tickRate,
+    damagesAvailable,
+    playerSideByRound,
+  });
+  const aimRating = computePlayerAimRating({
+    time_to_damage_ms: duelSpotted.time_to_damage_ms,
+    crosshair_placement_deg: duelSpotted.crosshair_placement_deg,
+    counter_strafe_pct: cs.counter_strafe_pct,
+    spotted_accuracy_pct: duelSpotted.spotted_accuracy_pct,
+    headshot_pct: headshotPct,
+  });
+
+  const nonNullCore = [
+    cs.counter_strafe_pct,
+    duelSpotted.crosshair_placement_deg,
+    duelSpotted.time_to_damage_ms,
+    duelSpotted.spotted_accuracy_pct,
+    firstSpray.first_shot_accuracy_pct,
+    firstSpray.spray_control_score,
+  ].filter((v) => v != null).length;
+
+  let status = 'limited';
+  if (
+    aimRating != null &&
+    cs.counter_strafe_pct != null &&
+    duelSpotted.crosshair_placement_deg != null &&
+    duelSpotted.time_to_damage_ms != null
+  ) {
+    status = 'available';
+  } else if (nonNullCore === 0 && aimRating == null) {
+    status = 'unavailable';
+  }
+
+  let limitation = null;
+  if (status !== 'available') {
+    const missing = [];
+    if (cs.counter_strafe_pct == null) missing.push('counter_strafe');
+    if (duelSpotted.crosshair_placement_deg == null) missing.push('crosshair_placement');
+    if (duelSpotted.time_to_damage_ms == null) missing.push('time_to_damage');
+    if (duelSpotted.spotted_accuracy_pct == null) missing.push('spotted_accuracy');
+    if (firstSpray.first_shot_accuracy_pct == null) missing.push('first_shot_accuracy');
+    if (firstSpray.spray_control_score == null) missing.push('spray_control');
+    limitation = cs.limitation || (missing.length
+      ? `Insufficient duel/tick sample size for: ${missing.join(', ')}.`
+      : 'Partial aim mechanics coverage.');
+  }
+
+  return {
+    status,
+    aim_rating: aimRating,
+    time_to_damage_ms: duelSpotted.time_to_damage_ms,
+    crosshair_placement_deg: duelSpotted.crosshair_placement_deg,
+    counter_strafe_pct: cs.counter_strafe_pct,
+    counter_strafe_shots: cs.counter_strafe_shots,
+    counter_strafe_good_shots: cs.counter_strafe_good_shots,
+    spotted_accuracy_pct: duelSpotted.spotted_accuracy_pct,
+    spotted_shots: duelSpotted.spotted_shots,
+    spotted_hits: duelSpotted.spotted_hits,
+    first_shot_accuracy_pct: firstSpray.first_shot_accuracy_pct,
+    first_shot_attempts: firstSpray.first_shot_attempts,
+    first_shot_hits: firstSpray.first_shot_hits,
+    spray_control_score: firstSpray.spray_control_score,
+    spray_bursts: firstSpray.spray_bursts,
+    sample_duels: duelSpotted.sample_duels,
+    sample_ttd_duels: duelSpotted.sample_ttd_duels,
+    ...(hitgroupBreakdown ? { hitgroups: hitgroupBreakdown, hitgroup_breakdown: hitgroupBreakdown } : {}),
+    limitation,
+  };
+}
+
 function computeDemoDossierAndRaw(demPath) {
   const started = Date.now();
   const warnings = [];
@@ -1970,6 +3348,27 @@ function computeDemoDossierAndRaw(demPath) {
     }
   }
 
+  const liveBallisticShots = filterLiveBallisticShots(shots, rounds);
+  const playerIdsForTicks = Array.from(playerMap.keys());
+  const combatTickTargets = collectLiveCombatTickTargets({
+    shots: liveBallisticShots,
+    damages,
+    kills,
+    rounds,
+    tickRate,
+  });
+  let playerTicks = [];
+  if (combatTickTargets.length) {
+    emitProgress('decoding', 92, 'در حال استخراج بردار حرکت و زاویه دید تیک‌های درگیری...');
+    const tickExtract = extractCombatPlayerTicks(resolvedDem, combatTickTargets, {
+      findRoundNumForTick,
+      isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
+      wantedPlayers: playerIdsForTicks,
+      warnings,
+    });
+    playerTicks = tickExtract.playerTicks;
+  }
+
   emitProgress('generating', 25, 'در حال ساخت فایل شواهد عمیق deep.json و فایل خلاصه overview.json...');
 
   const datasets = {
@@ -1987,6 +3386,8 @@ function computeDemoDossierAndRaw(demPath) {
     kill_assists: killAssists,
     blinds,
     shots,
+    ballistic_shots: liveBallisticShots,
+    player_ticks: playerTicks,
     bomb,
     fires,
     smokes,
@@ -3183,6 +4584,84 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const selfBlindsByP = new Map();
   const enemyBlindDurByP = new Map();
   const teamBlindDurByP = new Map();
+  const selfBlindDurByP = new Map();
+  const effectiveFlashThrowsByP = new Map();
+  const bestFlashByP = new Map();
+  const bestFlashByTeam = new Map();
+  let bestFlashMatch = null;
+  const round2Flash = (v) => Math.round(num(v) * 100) / 100;
+  const isBetterFlashCandidate = (candidate, current) => {
+    if (!candidate || !(num(candidate.enemy_blind_duration_sec) > 0)) return false;
+    if (!current) return true;
+    const cDur = round2Flash(candidate.enemy_blind_duration_sec);
+    const curDur = round2Flash(current.enemy_blind_duration_sec);
+    if (cDur !== curDur) return cDur > curDur;
+    const cEn = num(candidate.enemies_blinded);
+    const curEn = num(current.enemies_blinded);
+    if (cEn !== curEn) return cEn > curEn;
+    const cTm = num(candidate.teammates_blinded);
+    const curTm = num(current.teammates_blinded);
+    if (cTm !== curTm) return cTm < curTm;
+    const cTick = candidate.tick != null ? num(candidate.tick) : Infinity;
+    const curTick = current.tick != null ? num(current.tick) : Infinity;
+    return cTick < curTick;
+  };
+  const considerBestFlash = (mapOrNull, key, candidate) => {
+    if (!candidate || !(num(candidate.enemy_blind_duration_sec) > 0)) return;
+    if (mapOrNull) {
+      if (isBetterFlashCandidate(candidate, mapOrNull.get(key) || null)) {
+        mapOrNull.set(key, candidate);
+      }
+    } else if (isBetterFlashCandidate(candidate, bestFlashMatch)) {
+      bestFlashMatch = candidate;
+    }
+  };
+  const buildFlashMetricsObject = ({
+    includeOverviewMeta = false,
+    blindsAvailable = false,
+    throwsAvailable = false,
+    flashThrowsCount = 0,
+    enemyBlindDur = 0,
+    enemyBlindCount = 0,
+    effectiveFlashCount = null,
+    teamBlindDur = 0,
+    teamBlindCount = 0,
+    selfBlindDur = 0,
+    selfBlindCount = 0,
+    bestFlash = null,
+  }) => {
+    const enemyDurOut = blindsAvailable ? round2Flash(enemyBlindDur) : null;
+    const avgPerFlash = (blindsAvailable && throwsAvailable && flashThrowsCount > 0)
+      ? round2Flash(enemyBlindDur / flashThrowsCount)
+      : null;
+    const base = {
+      enemy_blind_duration_total_sec: enemyDurOut,
+      enemy_blind_avg_sec_per_flash: avgPerFlash,
+      enemy_blind_count: blindsAvailable ? Math.max(0, Math.round(num(enemyBlindCount))) : null,
+      effective_flash_count: (blindsAvailable && throwsAvailable && effectiveFlashCount != null)
+        ? Math.max(0, Math.round(num(effectiveFlashCount)))
+        : null,
+      team_blind_duration_total_sec: blindsAvailable ? round2Flash(teamBlindDur) : null,
+      team_blind_count: blindsAvailable ? Math.max(0, Math.round(num(teamBlindCount))) : null,
+      self_blind_duration_total_sec: blindsAvailable ? round2Flash(selfBlindDur) : null,
+      self_blind_count: blindsAvailable ? Math.max(0, Math.round(num(selfBlindCount))) : null,
+      best_flash_throw: blindsAvailable ? (bestFlash || null) : null,
+    };
+    if (!includeOverviewMeta) return base;
+    let status = 'unavailable';
+    let limitation = null;
+    if (!blindsAvailable) {
+      status = 'unavailable';
+      limitation = 'Player blind events were not decoded.';
+    } else if (!throwsAvailable) {
+      status = 'limited';
+      limitation = 'Grenade throw counts absent; per-flash average duration and effective flash throw counts are unavailable.';
+    } else {
+      status = 'available';
+      limitation = null;
+    }
+    return { status, ...base, limitation };
+  };
   const utilDamageByP = new Map();
   const heDamageByP = new Map();
   const molotovDamageByP = new Map();
@@ -3588,6 +5067,9 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       if (blindsDatasetAvailable && ut.utility_type === 'flashbang') {
         ut.enemies_blinded = 0;
         ut.teammates_blinded = 0;
+        ut.enemy_blind_duration_sec = 0;
+        ut.team_blind_duration_sec = 0;
+        ut.self_blind_duration_sec = 0;
       }
       if (damagesDatasetAvailable && (ut.utility_type === 'hegrenade' || ut.utility_type === 'molotov' || ut.utility_type === 'incgrenade')) {
         ut.damage_dealt = 0;
@@ -4106,8 +5588,32 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     let roundFlashAssists = 0;
     let roundEnemyBlinds = 0;
     let roundTeamBlinds = 0;
+    let roundSelfBlinds = 0;
+    let roundEnemyBlindDur = 0;
+    let roundTeamBlindDur = 0;
+    let roundSelfBlindDur = 0;
     let roundHeDamage = 0;
     let roundMolotovDamage = 0;
+    const roundFlashStatsByThrow = new Map();
+    const getRoundFlashStat = (ut) => {
+      if (!ut) return null;
+      let fs = roundFlashStatsByThrow.get(ut);
+      if (!fs) {
+        fs = {
+          throwObj: ut,
+          event_id: null,
+          tick: ut.detonate_tick != null ? ut.detonate_tick : (ut.throw_tick != null ? ut.throw_tick : null),
+          enemies_blinded: 0,
+          teammates_blinded: 0,
+          enemy_blind_duration_sec: 0,
+          team_blind_duration_sec: 0,
+          self_blind_duration_sec: 0,
+          isEffective: false,
+        };
+        roundFlashStatsByThrow.set(ut, fs);
+      }
+      return fs;
+    };
 
     const findMatchingThrow = (actorId, types, evTick, maxAfterDetTicks) => {
       let best = null;
@@ -4150,22 +5656,44 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         const isSameTeam = !isSelf && Boolean((aTeam && vTeam) ? aTeam === vTeam : (aSide && vSide && aSide === vSide));
         const dur = Math.max(0, num(ev.data?.duration));
         const matchedFlash = findMatchingThrow(ev.actor_id, ['flashbang'], ev.tick, Math.round(tickRate * 3));
+        const flashStat = matchedFlash ? getRoundFlashStat(matchedFlash) : null;
 
         if (isSelf) {
           selfBlindsByP.set(ev.actor_id, (selfBlindsByP.get(ev.actor_id) || 0) + 1);
+          selfBlindDurByP.set(ev.actor_id, (selfBlindDurByP.get(ev.actor_id) || 0) + dur);
+          roundSelfBlinds += 1;
+          roundSelfBlindDur += dur;
+          if (flashStat) {
+            flashStat.self_blind_duration_sec += dur;
+            if (!flashStat.event_id && ev.event_id) flashStat.event_id = ev.event_id;
+          }
         } else if (isSameTeam) {
           teamBlindsByP.set(ev.actor_id, (teamBlindsByP.get(ev.actor_id) || 0) + 1);
           teamBlindDurByP.set(ev.actor_id, (teamBlindDurByP.get(ev.actor_id) || 0) + dur);
           roundTeamBlinds += 1;
-          if (matchedFlash) matchedFlash.teammates_blinded = (matchedFlash.teammates_blinded || 0) + 1;
+          roundTeamBlindDur += dur;
+          if (matchedFlash) {
+            matchedFlash.teammates_blinded = (matchedFlash.teammates_blinded || 0) + 1;
+            flashStat.teammates_blinded += 1;
+            flashStat.team_blind_duration_sec += dur;
+            if (!flashStat.event_id && ev.event_id) flashStat.event_id = ev.event_id;
+          }
         } else if (vic) {
           enemyBlindsByP.set(ev.actor_id, (enemyBlindsByP.get(ev.actor_id) || 0) + 1);
           enemyBlindDurByP.set(ev.actor_id, (enemyBlindDurByP.get(ev.actor_id) || 0) + dur);
+          roundEnemyBlindDur += dur;
           if (dur >= EFFECTIVE_BLIND_MIN_SECONDS) {
             effectiveBlindsByP.set(ev.actor_id, (effectiveBlindsByP.get(ev.actor_id) || 0) + 1);
           }
           roundEnemyBlinds += 1;
-          if (matchedFlash) matchedFlash.enemies_blinded = (matchedFlash.enemies_blinded || 0) + 1;
+          if (matchedFlash) {
+            matchedFlash.enemies_blinded = (matchedFlash.enemies_blinded || 0) + 1;
+            flashStat.enemies_blinded += 1;
+            flashStat.enemy_blind_duration_sec += dur;
+            if (dur >= EFFECTIVE_BLIND_MIN_SECONDS) flashStat.isEffective = true;
+            if (!flashStat.event_id && ev.event_id) flashStat.event_id = ev.event_id;
+            if (flashStat.tick == null && ev.tick != null) flashStat.tick = ev.tick;
+          }
         }
       } else if (ev.type === 'damage' && ev.actor_id) {
         const utilKind = classifyUtilWeapon(ev.weapon_id);
@@ -4314,12 +5842,83 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       const smokeEvCount = dr.events.filter((e) => e.type === 'smoke').length;
       if (smokeEvCount > 0) roundByType.smokegrenade = smokeEvCount;
     }
+    let roundFlashThrowsCount = 0;
+    let roundEffectiveFlashThrows = 0;
+    let roundBestFlash = null;
+    if (hasGrenadeDataset) {
+      for (const ut of rThrows) {
+        if (normalizeUtilityType(ut.utility_type) !== 'flashbang') continue;
+        roundFlashThrowsCount += 1;
+        if (!blindsDatasetAvailable) continue;
+        const fs = roundFlashStatsByThrow.get(ut);
+        const enemyDur = fs ? round2Flash(fs.enemy_blind_duration_sec) : 0;
+        const teamDur = fs ? round2Flash(fs.team_blind_duration_sec) : 0;
+        const selfDur = fs ? round2Flash(fs.self_blind_duration_sec) : 0;
+        ut.enemy_blind_duration_sec = enemyDur;
+        ut.team_blind_duration_sec = teamDur;
+        ut.self_blind_duration_sec = selfDur;
+        if (fs?.isEffective) {
+          roundEffectiveFlashThrows += 1;
+          if (ut.player_id) {
+            effectiveFlashThrowsByP.set(ut.player_id, (effectiveFlashThrowsByP.get(ut.player_id) || 0) + 1);
+          }
+        }
+        if (enemyDur > 0) {
+          const candidate = {
+            round_id: dr.round_id || null,
+            round_number: dr.round_number != null ? Math.max(1, Math.round(num(dr.round_number))) : null,
+            throw_id: ut.throw_id || null,
+            event_id: fs?.event_id || null,
+            tick: fs?.tick != null ? Math.round(num(fs.tick)) : (ut.detonate_tick != null ? Math.round(num(ut.detonate_tick)) : null),
+            enemies_blinded: fs ? fs.enemies_blinded : (ut.enemies_blinded || 0),
+            teammates_blinded: fs ? fs.teammates_blinded : (ut.teammates_blinded || 0),
+            enemy_blind_duration_sec: enemyDur,
+            area_callout: ut.end_area_callout || ut.start_area_callout || null,
+            start_area_callout: ut.start_area_callout || null,
+            start_radar_position: ut.start_radar_position || null,
+            end_radar_position: ut.end_radar_position || null,
+          };
+          if (isBetterFlashCandidate(candidate, roundBestFlash)) roundBestFlash = candidate;
+          if (ut.player_id) {
+            considerBestFlash(bestFlashByP, ut.player_id, candidate);
+            const pSid = ut.player_id.replace(/^steam:/, '');
+            const pTid = playerTeam.get(pSid) || null;
+            if (pTid) considerBestFlash(bestFlashByTeam, pTid, candidate);
+          }
+          considerBestFlash(null, null, candidate);
+        }
+      }
+    }
+
+    const roundFlashMetrics = buildFlashMetricsObject({
+      includeOverviewMeta: false,
+      blindsAvailable: blindsDatasetAvailable,
+      throwsAvailable: hasGrenadeDataset,
+      flashThrowsCount: roundFlashThrowsCount,
+      enemyBlindDur: roundEnemyBlindDur,
+      enemyBlindCount: roundEnemyBlinds,
+      effectiveFlashCount: hasGrenadeDataset ? roundEffectiveFlashThrows : null,
+      teamBlindDur: roundTeamBlindDur,
+      teamBlindCount: roundTeamBlinds,
+      selfBlindDur: roundSelfBlindDur,
+      selfBlindCount: roundSelfBlinds,
+      bestFlash: roundBestFlash,
+    });
     dr.utility_summary = {
       unique_throws: hasGrenadeDataset ? rThrows.length : (hasSmokeDetonationsOnly ? (roundByType.smokegrenade || 0) : null),
       by_type: roundByType,
       flash_assists: kills.length ? roundFlashAssists : null,
       enemy_blinds: blindsDatasetAvailable ? roundEnemyBlinds : null,
       team_blinds: blindsDatasetAvailable ? roundTeamBlinds : null,
+      self_blinds: blindsDatasetAvailable ? roundSelfBlinds : null,
+      enemy_blind_duration_total_sec: roundFlashMetrics.enemy_blind_duration_total_sec,
+      enemy_blind_avg_sec_per_flash: roundFlashMetrics.enemy_blind_avg_sec_per_flash,
+      team_blind_duration_total_sec: roundFlashMetrics.team_blind_duration_total_sec,
+      team_blind_count: roundFlashMetrics.team_blind_count,
+      self_blind_duration_total_sec: roundFlashMetrics.self_blind_duration_total_sec,
+      self_blind_count: roundFlashMetrics.self_blind_count,
+      best_flash_throw: roundFlashMetrics.best_flash_throw,
+      flash_metrics: roundFlashMetrics,
       he_damage: damagesDatasetAvailable ? Math.round(roundHeDamage * 10) / 10 : null,
       molotov_damage: damagesDatasetAvailable ? Math.round(roundMolotovDamage * 10) / 10 : null,
     };
@@ -4370,6 +5969,15 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const b = mk || emptyMultiKillStats();
     return { '2k': b.k2, '3k': b.k3, '4k': b.k4, '5k': b.k5, total_multi_kill_rounds: b.total };
   };
+
+  const playerTicksDataset = Array.isArray(parsed.datasets?.player_ticks) ? parsed.datasets.player_ticks : [];
+  const tickLookupV4 = buildPlayerTickLookup(playerTicksDataset);
+  const tickIndexV4 = buildPlayerTickRoundIndex(playerTicksDataset);
+  const liveBallisticShotsV4 = Array.isArray(parsed.datasets?.ballistic_shots)
+    ? parsed.datasets.ballistic_shots
+    : filterLiveBallisticShots(shots, rounds);
+  const hasTickVelocityDataset = playerTicksDataset.some((t) => finiteOrNull(t?.velocity_x) != null && finiteOrNull(t?.velocity_y) != null);
+  const hasHitgroupDataset = damages.some((d) => d?.hitgroup != null);
 
   const statBySid = new Map(statsRows.map((s) => [String(s.steamid), s]));
   const mvpsBySteamId = {};
@@ -4499,6 +6107,24 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           self_blinds: blindsDatasetAvailable ? (selfBlindsByP.get(pid) || 0) : null,
           enemy_blind_duration_seconds: blindsDatasetAvailable ? round2(enemyBlindDurByP.get(pid) || 0) : null,
           team_blind_duration_seconds: blindsDatasetAvailable ? round2(teamBlindDurByP.get(pid) || 0) : null,
+          ...(blindsDatasetAvailable
+            ? {
+              flash_metrics: buildFlashMetricsObject({
+                includeOverviewMeta: true,
+                blindsAvailable: true,
+                throwsAvailable: hasGrenadeDataset,
+                flashThrowsCount: hasGrenadeDataset ? (pThrows.flashbang || 0) : 0,
+                enemyBlindDur: enemyBlindDurByP.get(pid) || 0,
+                enemyBlindCount: enemyBlindsByP.get(pid) || 0,
+                effectiveFlashCount: hasGrenadeDataset ? (effectiveFlashThrowsByP.get(pid) || 0) : null,
+                teamBlindDur: teamBlindDurByP.get(pid) || 0,
+                teamBlindCount: teamBlindsByP.get(pid) || 0,
+                selfBlindDur: selfBlindDurByP.get(pid) || 0,
+                selfBlindCount: selfBlindsByP.get(pid) || 0,
+                bestFlash: bestFlashByP.get(pid) || null,
+              }),
+            }
+            : { flash_metrics: null }),
           he_damage: damagesDatasetAvailable ? round1(heDamageByP.get(pid) || 0) : null,
           molotov_damage: damagesDatasetAvailable ? round1(molotovDamageByP.get(pid) || 0) : null,
           total_utility_damage: damagesDatasetAvailable ? round1(utilDamageByP.get(pid) || 0) : null,
@@ -4536,6 +6162,42 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
                   },
                 }
                 : {}),
+            };
+          })(),
+          ...(() => {
+            const pHitgroup = hasHitgroupDataset
+              ? computePlayerHitgroupBreakdown({
+                steamid: sid,
+                damages,
+                rounds,
+                damagesAvailable: damagesDatasetAvailable,
+                playerSideByRound: parsed.roundTickSideLookup,
+              })
+              : null;
+            const playerHsPct = killsCount > 0 && hsCount != null
+              ? roundDec((hsCount / killsCount) * 100, 1)
+              : null;
+            const pAimMechanics = hasTickVelocityDataset
+              ? computePlayerAimMechanics({
+                steamid: sid,
+                shots,
+                ballisticShots: liveBallisticShotsV4,
+                damages,
+                kills,
+                rounds,
+                playerTicks: playerTicksDataset,
+                tickLookup: tickLookupV4,
+                tickIndex: tickIndexV4,
+                tickRate,
+                damagesAvailable: damagesDatasetAvailable,
+                headshotPct: playerHsPct,
+                playerSideByRound: parsed.roundTickSideLookup,
+                hitgroupBreakdown: pHitgroup,
+              })
+              : null;
+            return {
+              ...(pHitgroup ? { hitgroup_breakdown: pHitgroup } : {}),
+              ...(pAimMechanics ? { aim_mechanics: pAimMechanics } : {}),
             };
           })(),
           limitation: tacticalLimitation,
@@ -4778,26 +6440,64 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     : (hasGrenadeDataset && blindsDatasetAvailable && damagesDatasetAvailable ? 'available' : 'limited');
   const hasMatchFailedEval = hasGrenadeDataset && (blindsDatasetAvailable || damagesDatasetAvailable || firesDatasetAvailable);
 
+  const sumRawByP = (list, map) => list.reduce((acc, p) => acc + (map.get(p.player_id) || 0), 0);
+  const matchTotalThrows = aggThrowCounts(playersOut, 'throws');
+  const matchFlashMetrics = blindsDatasetAvailable
+    ? buildFlashMetricsObject({
+      includeOverviewMeta: true,
+      blindsAvailable: true,
+      throwsAvailable: hasGrenadeDataset,
+      flashThrowsCount: hasGrenadeDataset ? (matchTotalThrows.flashbang || 0) : 0,
+      enemyBlindDur: sumRawByP(playersOut, enemyBlindDurByP),
+      enemyBlindCount: sumRawByP(playersOut, enemyBlindsByP),
+      effectiveFlashCount: hasGrenadeDataset ? sumRawByP(playersOut, effectiveFlashThrowsByP) : null,
+      teamBlindDur: sumRawByP(playersOut, teamBlindDurByP),
+      teamBlindCount: sumRawByP(playersOut, teamBlindsByP),
+      selfBlindDur: sumRawByP(playersOut, selfBlindDurByP),
+      selfBlindCount: sumRawByP(playersOut, selfBlindsByP),
+      bestFlash: bestFlashMatch,
+    })
+    : null;
+
   const summaryUtility = {
     status: matchUtilStatus,
-    total_throws: aggThrowCounts(playersOut, 'throws'),
+    total_throws: matchTotalThrows,
     ...(hasMatchFailedEval ? { failed_throws: aggThrowCounts(playersOut, 'failed_throws') } : {}),
     by_team: teamIds.map((tid) => {
       const tp = playersOut.filter((p) => p.team_id === tid);
+      const tThrows = aggThrowCounts(tp, 'throws');
+      const teamFlashMetrics = blindsDatasetAvailable
+        ? buildFlashMetricsObject({
+          includeOverviewMeta: true,
+          blindsAvailable: true,
+          throwsAvailable: hasGrenadeDataset,
+          flashThrowsCount: hasGrenadeDataset ? (tThrows.flashbang || 0) : 0,
+          enemyBlindDur: sumRawByP(tp, enemyBlindDurByP),
+          enemyBlindCount: sumRawByP(tp, enemyBlindsByP),
+          effectiveFlashCount: hasGrenadeDataset ? sumRawByP(tp, effectiveFlashThrowsByP) : null,
+          teamBlindDur: sumRawByP(tp, teamBlindDurByP),
+          teamBlindCount: sumRawByP(tp, teamBlindsByP),
+          selfBlindDur: sumRawByP(tp, selfBlindDurByP),
+          selfBlindCount: sumRawByP(tp, selfBlindsByP),
+          bestFlash: bestFlashByTeam.get(tid) || null,
+        })
+        : null;
       return {
         team_id: tid,
-        throws: aggThrowCounts(tp, 'throws'),
+        throws: tThrows,
         ...(hasMatchFailedEval ? { failed_throws: aggThrowCounts(tp, 'failed_throws') } : {}),
         flash_assists: sumNullableInt(tp, (p) => p.utility_summary?.flash_assists),
         effective_blinds: sumNullableInt(tp, (p) => p.utility_summary?.effective_blinds),
         enemy_blinds: sumNullableInt(tp, (p) => p.utility_summary?.enemy_blinds),
         team_blinds: sumNullableInt(tp, (p) => p.utility_summary?.team_blinds),
+        flash_metrics: teamFlashMetrics,
         he_damage: sumNullableFloat(tp, (p) => p.utility_summary?.he_damage),
         molotov_damage: sumNullableFloat(tp, (p) => p.utility_summary?.molotov_damage),
         total_utility_damage: sumNullableFloat(tp, (p) => p.utility_summary?.total_utility_damage),
         total_unused_on_death: sumNullableInt(tp, (p) => p.utility_summary?.unused_utility_on_death?.total_unused_count),
       };
     }),
+    flash_metrics: matchFlashMetrics,
     deduplication_method: deduplicationMethod,
     limitation: matchUtilLimitations.length ? matchUtilLimitations.join(' ') : null,
   };
@@ -5489,7 +7189,7 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
     ),
     event_types: Object.keys(parsed.eventTables).length,
     event_rows: (parsed.datasets.kills?.length || 0) + (parsed.datasets.damages?.length || 0),
-    snapshot_rows: 0,
+    snapshot_rows: parsed.datasets.player_ticks?.length || 0,
     warnings: overview.quality.warnings,
     elapsed_seconds: parsed.elapsedSeconds,
     overview_file: path.basename(overviewTarget),
@@ -5537,7 +7237,34 @@ async function mainCli() {
   }
 }
 
-export { computeDemoDossierAndRaw, buildAiPairFromParsed, assertSafeBz2Expansion, verifyDemMagicHeader };
+export {
+  computeDemoDossierAndRaw,
+  buildAiPairFromParsed,
+  assertSafeBz2Expansion,
+  verifyDemMagicHeader,
+  normalizeWeaponId,
+  isBallisticWeapon,
+  isNonBallisticWeapon,
+  isShotgunWeapon,
+  getWeaponCounterStrafeThreshold,
+  computeEyePosition,
+  normalizePlayerTickRow,
+  buildPlayerTickLookup,
+  filterLiveBallisticShots,
+  collectLiveCombatTickTargets,
+  extractCombatPlayerTicks,
+  computePlayerCounterStrafeMetrics,
+  normalizeHitgroupKey,
+  computePlayerHitgroupBreakdown,
+  normalizeAngleDeg,
+  computeLookAngles,
+  computeAngularErrorDeg,
+  buildPlayerTickRoundIndex,
+  computePlayerFirstShotAndSprayMetrics,
+  computePlayerDuelAndSpottedMetrics,
+  computePlayerAimRating,
+  computePlayerAimMechanics,
+};
 
 if (import.meta.url === `file://${process.argv[1]}` || path.basename(process.argv[1] || '') === 'node_pipeline.mjs') {
   void mainCli();
