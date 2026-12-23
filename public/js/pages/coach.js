@@ -39,6 +39,73 @@ import {
 import { openChatWithPrompt, renderByokRecoveryCardHtml } from '../components/chat-widget.js';
 import { renderQuotaBarHtml } from '../components/quota-bar.js';
 import { addPracticeTodos } from '../components/todo-card.js';
+import { mountTrendChart, TREND_METRIC_PRESETS } from '../components/trend-chart.js';
+
+const COACH_TREND_METRICS = Object.freeze([
+  TREND_METRIC_PRESETS.adr,
+  TREND_METRIC_PRESETS.kd,
+  TREND_METRIC_PRESETS.hs,
+  TREND_METRIC_PRESETS.aimRating,
+  TREND_METRIC_PRESETS.ttdMs,
+]);
+
+function optFiniteCoach(val, min = 0, max = Infinity) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
+
+/**
+ * Strictly isolates Trend Chart series by active Coach data source.
+ * Never merges Personal matches and 5v5 Club matches into one series.
+ */
+export function buildCoachTrendData(localState = {}) {
+  const effectiveSource = resolveEffectiveDataSource(localState.dataSource, {
+    publicUser: Boolean(localState.publicUser),
+    lobbyMember: Boolean(localState.lobbyMember),
+  });
+  if (effectiveSource === 'both') {
+    return { source: 'both', items: [], isolated: true };
+  }
+  if (effectiveSource === 'group') {
+    const groupSeries = Array.isArray(localState.trendSeriesBySource?.group)
+      ? localState.trendSeriesBySource.group
+      : [];
+    return { source: 'group', items: groupSeries, isolated: true };
+  }
+  const srvPersonal = Array.isArray(localState.trendSeriesBySource?.personal)
+    ? localState.trendSeriesBySource.personal
+    : null;
+  if (srvPersonal && srvPersonal.length > 0) {
+    return { source: 'personal', items: srvPersonal, isolated: true };
+  }
+  const fallbackPersonal = (Array.isArray(localState.matches) ? localState.matches : []).map((m, idx) => {
+    const st = m?.stats && typeof m.stats === 'object' ? m.stats : {};
+    const kills = Math.max(0, Number(st.kills) || 0);
+    const deaths = Math.max(0, Number(st.deaths) || 0);
+    const adrVal = optFiniteCoach(st.adr, 0.01, 500);
+    const kdVal = deaths > 0 ? Math.round((kills / deaths) * 100) / 100 : (kills > 0 ? kills : null);
+    const hsVal = kills > 0 ? optFiniteCoach(st.hs, 0, 100) : null;
+    const aimVal = optFiniteCoach(m?.aimMechanics?.aim_rating, 0, 100);
+    const ttdVal = optFiniteCoach(m?.aimMechanics?.time_to_damage_ms, 1, 5000);
+    const s1 = m?.team1Score;
+    const s2 = m?.team2Score;
+    return {
+      id: String(m?.id || `cp_${idx}`),
+      date: String(m?.date || m?.createdAt || ''),
+      mapName: String(m?.mapName || ''),
+      result: String(m?.result || '').toUpperCase(),
+      score: Number.isFinite(Number(s1)) && Number.isFinite(Number(s2)) ? `${s1}:${s2}` : '',
+      adr: adrVal === null ? null : Math.round(adrVal * 10) / 10,
+      kd: kdVal,
+      hs: hsVal === null ? null : Math.round(hsVal * 10) / 10,
+      aimRating: aimVal === null ? null : Math.round(aimVal * 10) / 10,
+      ttdMs: ttdVal === null ? null : Math.round(ttdVal),
+    };
+  });
+  return { source: 'personal', items: fallbackPersonal, isolated: true };
+}
 
 const METRIC_META = Object.freeze({
   adr: {
@@ -1010,6 +1077,27 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
 
       ${aimSectionHtml}
 
+      ${
+        dataSource === 'both'
+          ? `<section class="coach-trend-both-note" data-coach-trend-source="both-isolated">
+              <div class="stack stack--xs">
+                <h2 class="text-sm">${esc(isFa ? 'نمودار روند تاریخی (ایزوله)' : 'Historical Trend Chart (Isolated)')}</h2>
+                <p class="text-xs text-secondary">${esc(
+                  isFa
+                    ? 'برای جلوگیری از ترکیب داده‌های شخصی و کلاب ۵v۵، نمودار روند فقط برای یکی از دو حالت مجزا نمایش داده می‌شود.'
+                    : 'To avoid mixing Personal and 5v5 Club matches, switch to either source to inspect its isolated trend chart.'
+                )}</p>
+              </div>
+              <div class="cluster">
+                <button type="button" class="btn btn--outline btn--sm" data-coach-source="personal">${esc(isFa ? 'مشاهده روند شخصی' : 'View Personal Trend')}</button>
+                <button type="button" class="btn btn--outline btn--sm" data-coach-source="group">${esc(isFa ? 'مشاهده روند کلاب ۵v۵' : 'View 5v5 Club Trend')}</button>
+              </div>
+            </section>`
+          : `<section class="coach-trend-section" data-coach-trend-source="${esc(dataSource)}">
+              <div id="coach-trend-mount"></div>
+            </section>`
+      }
+
       <section class="coach-analysis-card">
         <div class="coach-analysis-head">
           <div>
@@ -1071,6 +1159,7 @@ export async function mount(ctx) {
 
   let disposed = false;
   let benchmarkSeq = 0;
+  let trendCtrl = null;
   const snap0 = getState();
   const localState = {
     publicUser: isPublicUserSession(),
@@ -1087,6 +1176,9 @@ export async function mount(ctx) {
     sampleMeta: null,
     benchmarkLoading: false,
     benchmarkBySource: { personal: null, group: null, both: null },
+    trendSeriesBySource: { personal: null, group: null },
+    trendWindow: 10,
+    trendMetric: 'adr',
     dualBySource: { personal: null, group: null, both: null },
     sampleMetaBySource: { personal: null, group: null, both: null },
     analysisBySource: { personal: null, group: null, both: null },
@@ -1100,10 +1192,53 @@ export async function mount(ctx) {
     savingDrills: false,
   };
 
+  const mountTrend = () => {
+    const host = container.querySelector('#coach-trend-mount');
+    if (!host) {
+      if (trendCtrl) {
+        trendCtrl.destroy();
+        trendCtrl = null;
+      }
+      return;
+    }
+    if (trendCtrl) trendCtrl.destroy();
+    const locale = getLocale();
+    const isFa = locale === 'fa';
+    const trendData = buildCoachTrendData(localState);
+    if (trendData.source === 'both') {
+      trendCtrl = null;
+      return;
+    }
+    const isGroup = trendData.source === 'group';
+    trendCtrl = mountTrendChart(host, trendData.items, {
+      chartId: isGroup ? 'coachTrendGroup' : 'coachTrendPersonal',
+      locale: isFa ? 'fa' : 'en',
+      title: isGroup
+        ? (isFa ? 'روند عملکرد (کلاب ۵v۵)' : 'Performance Trend (5v5 Club)')
+        : (isFa ? 'روند عملکرد (شخصی)' : 'Performance Trend (Personal)'),
+      subtitle: isGroup
+        ? (isFa
+          ? 'صرفاً از تاریخچهٔ مسابقات کلاب ۵v۵ — جدا از داده‌های شخصی'
+          : 'Strictly scoped to 5v5 Club match history — isolated from personal demos')
+        : (isFa
+          ? 'صرفاً از مسابقات و دموهای شخصی شما'
+          : 'Strictly scoped to your personal matches and analyzed demos'),
+      metrics: COACH_TREND_METRICS,
+      activeMetric: localState.trendMetric,
+      windowSize: localState.trendWindow,
+      onWindowChange: (w) => { localState.trendWindow = w; },
+      onMetricChange: (m) => { localState.trendMetric = m; },
+    });
+  };
+
   const render = () => {
     if (disposed) return;
     const locale = getLocale();
     if (!isAuthenticated()) {
+      if (trendCtrl) {
+        trendCtrl.destroy();
+        trendCtrl = null;
+      }
       const isFa = locale === 'fa';
       container.innerHTML = `
         <div class="coach-page">
@@ -1119,6 +1254,7 @@ export async function mount(ctx) {
       return;
     }
     container.innerHTML = renderCoachPageHtml(localState, locale);
+    mountTrend();
   };
 
   const fetchBenchmark = async (targetSource = localState.dataSource) => {
@@ -1151,6 +1287,14 @@ export async function mount(ctx) {
           personalRankBenchmark: res?.personalRankBenchmark || null,
           groupRankBenchmark: res?.groupRankBenchmark || null,
         };
+        if (Array.isArray(res?.personalTrendSeries)) {
+          localState.trendSeriesBySource.personal = res.personalTrendSeries;
+        }
+        if (Array.isArray(res?.groupTrendSeries)) {
+          localState.trendSeriesBySource.group = res.groupTrendSeries;
+        }
+      } else if (Array.isArray(res?.trendSeries)) {
+        localState.trendSeriesBySource[effectiveSource] = res.trendSeries;
       }
       if (seq === benchmarkSeq && localState.dataSource === effectiveSource) {
         localState.rankBenchmark = localState.benchmarkBySource[effectiveSource] || null;
@@ -1489,6 +1633,10 @@ export async function mount(ctx) {
       container.removeEventListener('change', onChange);
       unsubStore();
       unsubDrive();
+      if (trendCtrl) {
+        trendCtrl.destroy();
+        trendCtrl = null;
+      }
     },
   };
 }

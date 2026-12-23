@@ -21,6 +21,8 @@ const ICON_SVG = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>',
   maps:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>',
+  lineups:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><path d="M8.2 16.2C10.8 12.2 13.6 9.4 17.5 6.8"/><polyline points="14.5 5.8 18.4 6.2 17.9 10.1"/><circle cx="18.8" cy="6.4" r="1.4"/></svg>',
   coach:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 2.7 1.5 5 3.8 6.2V18a2 2 0 0 0 2 2h2.4a2 2 0 0 0 2-2v-2.8C17.5 14 19 11.7 19 9a7 7 0 0 0-7-7Z"/><path d="M9.5 22h5"/></svg>',
   upload:
@@ -49,6 +51,13 @@ export function getWorkspaceNavItems() {
       label: t('nav.mapsTab', {}, 'Maps'),
       mobLabel: t('nav.mapsMobShort', {}, 'Maps'),
       icon: ICON_SVG.maps,
+    },
+    {
+      key: 'lineups',
+      href: '/lineups',
+      label: t('nav.lineupsTab', {}, 'Lineups'),
+      mobLabel: t('nav.lineupsMobShort', {}, 'Lineups'),
+      icon: ICON_SVG.lineups,
     },
     {
       key: 'coach',

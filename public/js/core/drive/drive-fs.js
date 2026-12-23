@@ -163,32 +163,33 @@ export async function driveMultipartUpload({ fileId = '', metadata = {}, blobOrT
   return res.json();
 }
 
-async function driveResumableUpload({ metadata = {}, blob, contentType = 'application/json', onProgress = null }, retried = false) {
+async function driveResumableUpload({ fileId = '', metadata = {}, blob, contentType = 'application/json', onProgress = null }, retried = false) {
   const tok = await resolveDriveToken({ interactive: false });
   const totalSize = Number(blob?.size || 0);
   if (!totalSize) {
-    return driveMultipartUpload({ metadata, blobOrText: blob, contentType }, retried);
+    return driveMultipartUpload({ fileId, metadata, blobOrText: blob, contentType }, retried);
   }
-  const initRes = await fetch(
-    `${DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,size,modifiedTime,parents,trashed`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${tok}`,
-        'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': contentType,
-        'X-Upload-Content-Length': String(totalSize),
-      },
-      body: JSON.stringify(metadata),
-    }
-  );
+  const isUpdate = Boolean(fileId);
+  const initEndpoint = isUpdate
+    ? `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(fileId)}?uploadType=resumable&fields=id,name,size,modifiedTime,parents,trashed`
+    : `${DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,size,modifiedTime,parents,trashed`;
+  const initRes = await fetch(initEndpoint, {
+    method: isUpdate ? 'PATCH' : 'POST',
+    headers: {
+      Authorization: `Bearer ${tok}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Type': contentType,
+      'X-Upload-Content-Length': String(totalSize),
+    },
+    body: JSON.stringify(metadata),
+  });
 
   if (initRes.status === 401) {
     clearDriveSession({ clearPlayer: false, clearUser: false });
     if (!retried) {
       const ok = await tryRefreshDriveTokenSilent().catch(() => false);
       if (ok && getDriveAccessToken()) {
-        return driveResumableUpload({ metadata, blob, contentType, onProgress }, true);
+        return driveResumableUpload({ fileId, metadata, blob, contentType, onProgress }, true);
       }
     }
     const err = new Error(t('drive.errSessionExpiredShort', {}, 'Drive token expired.'));
@@ -198,7 +199,13 @@ async function driveResumableUpload({ metadata = {}, blob, contentType = 'applic
   }
   if (!initRes.ok) {
     const info = await parseDriveError(initRes);
-    throw new Error(info.msg);
+    const err = new Error(info.msg);
+    err.httpStatus = initRes.status;
+    err.driveReason = info.reason;
+    if (initRes.status === 403 && /storageQuotaExceeded/i.test(`${info.reason} ${info.msg}`)) {
+      err.code = 'DRIVE_STORAGE_FULL';
+    }
+    throw err;
   }
   const uploadUri = initRes.headers.get('Location');
   if (!uploadUri) throw new Error(t('drive.errResumableUri', {}, 'Missing Drive upload URI.'));
@@ -244,9 +251,34 @@ async function driveResumableUpload({ metadata = {}, blob, contentType = 'applic
     const info = await parseDriveError(putRes);
     const err = new Error(info.msg);
     err.httpStatus = putRes.status;
+    err.driveReason = info.reason;
+    if (putRes.status === 403 && /storageQuotaExceeded/i.test(`${info.reason} ${info.msg}`)) {
+      err.code = 'DRIVE_STORAGE_FULL';
+    }
     throw err;
   }
   throw new Error(t('drive.uploadIncomplete', {}, 'Resumable upload did not finish cleanly.'));
+}
+
+export function hasReplayFramesInDeepDoc(doc) {
+  if (!doc || typeof doc !== 'object') return false;
+  if (Array.isArray(doc.rounds)) {
+    for (const r of doc.rounds) {
+      if (!r || !Array.isArray(r.snapshots_by_player)) continue;
+      for (const ps of r.snapshots_by_player) {
+        if (Array.isArray(ps?.rows) && ps.rows.length > 0) return true;
+      }
+    }
+  }
+  const snapCov = doc.coverage?.snapshots;
+  if (snapCov && Number(snapCov.record_count) > 0 && (snapCov.status === 'complete' || snapCov.status === 'partial')) {
+    return true;
+  }
+  const posCov = doc.coverage?.player_positions;
+  if (posCov && Number(posCov.record_count) > 0 && (posCov.status === 'available' || posCov.status === 'partial')) {
+    return true;
+  }
+  return false;
 }
 
 export async function driveSmartUpload({ fileId = '', metadata = {}, blobOrText, blob = null, contentType = 'application/json', onProgress = null }) {
@@ -255,8 +287,8 @@ export async function driveSmartUpload({ fileId = '', metadata = {}, blobOrText,
     rawContent instanceof Blob
       ? rawContent
       : new Blob([typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent)], { type: contentType });
-  if (!fileId && resolvedBlob.size >= CHUNK_SIZE) {
-    return driveResumableUpload({ metadata, blob: resolvedBlob, contentType, onProgress });
+  if (resolvedBlob.size >= CHUNK_SIZE) {
+    return driveResumableUpload({ fileId, metadata, blob: resolvedBlob, contentType, onProgress });
   }
   const out = await driveMultipartUpload({ fileId, metadata, blobOrText: resolvedBlob, contentType });
   if (onProgress) onProgress(100);

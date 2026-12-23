@@ -8712,6 +8712,2917 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
   );
 }
 
+// ============================================================================
+// [46] Action 2.3.1 — Interactive SVG Trend Chart Component (RTL/LTR, 5/10/20)
+// ============================================================================
+{
+  const trendSrc46 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/trend-chart.js'), 'utf8');
+  const shellCss46 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
+  const swSrc46 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+  const trendCssStart46 = shellCss46.indexOf('.cs2-trend {');
+  const trendCssBlock46 = trendCssStart46 >= 0 ? shellCss46.slice(trendCssStart46) : '';
+
+  const noSecretsOrLibs46 =
+    !trendSrc46.includes('localStorage') &&
+    !trendSrc46.includes('sessionStorage') &&
+    !/from\s+['"](chart\.js|echarts|recharts|d3|apexcharts)/i.test(trendSrc46);
+  const logicalCssOk46 =
+    trendCssBlock46.length > 200 &&
+    !/\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/.test(trendCssBlock46);
+  const swVerMatch46 = swSrc46.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/);
+  const swOk46 =
+    swSrc46.includes("'/js/components/trend-chart.js'") &&
+    Number(swVerMatch46?.[1] || 0) >= 61;
+
+  const trendMod46 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/trend-chart.js')).href);
+  const {
+    TREND_WINDOWS,
+    TREND_METRIC_PRESETS,
+    normalizeTrendSeries,
+    computeLinearTrend,
+    renderTrendChartHtml,
+  } = trendMod46;
+
+  // Build 24 synthetic matches including intentional null gaps and an XSS payload in mapName
+  const matches46 = Array.from({ length: 24 }, (_, i) => ({
+    id: `t_${i}`,
+    date: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
+    mapName: i === 22 ? '<img src=x onerror=alert(1)>' : (i % 2 === 0 ? 'Mirage' : 'Inferno'),
+    result: i % 3 === 0 ? 'L' : 'W',
+    score: i % 3 === 0 ? '10-13' : '13-9',
+    adr: i === 18 ? null : 70 + i * 1.4,
+    kd: 0.9 + (i % 5) * 0.12,
+    ttdMs: i < 20 ? null : 360 - (i - 20) * 18,
+  }));
+
+  const s5 = normalizeTrendSeries(matches46, { windowSize: 5, valueGetter: (m) => m.adr });
+  const s10 = normalizeTrendSeries(matches46, { windowSize: 10, valueGetter: (m) => m.adr });
+  const s20 = normalizeTrendSeries(matches46, { windowSize: 20, valueGetter: (m) => m.adr });
+  const sTtd = normalizeTrendSeries(matches46, {
+    windowSize: 5,
+    lowerBetter: true,
+    valueGetter: (m) => m.ttdMs,
+  });
+  const sSingle = normalizeTrendSeries([{ id: 'one', adr: 88, mapName: 'Ancient' }], {
+    windowSize: 10,
+    valueGetter: (m) => m.adr,
+  });
+  const sNullOnly = normalizeTrendSeries([{ id: 'n1', adr: null }, { id: 'n2', adr: undefined }], {
+    windowSize: 10,
+    valueGetter: (m) => m.adr,
+  });
+
+  const ltUp46 = computeLinearTrend([{ x: 0, y: 70 }, { x: 1, y: 75 }, { x: 2, y: 80 }]);
+  const ltShort46 = computeLinearTrend([{ x: 0, y: 70 }]);
+
+  const htmlEn46 = renderTrendChartHtml(matches46, {
+    locale: 'en',
+    chartId: 'testEn46',
+    windowSize: 10,
+    metrics: [
+      TREND_METRIC_PRESETS.adr,
+      TREND_METRIC_PRESETS.kd,
+      TREND_METRIC_PRESETS.ttdMs,
+    ],
+    activeMetric: 'adr',
+  });
+  const htmlFa46 = renderTrendChartHtml(matches46, {
+    locale: 'fa',
+    chartId: 'testFa46',
+    windowSize: 20,
+    metricKey: 'adr',
+  });
+  const htmlEmpty46 = renderTrendChartHtml([], { locale: 'fa', chartId: 'empty46', metricKey: 'adr' });
+  const htmlNoMetric46 = renderTrendChartHtml([{ id: 'a', adr: null }], { locale: 'en', chartId: 'nom46', metricKey: 'adr' });
+  const htmlSingle46 = renderTrendChartHtml([{ id: 'only1', adr: 91, mapName: 'Nuke' }], { locale: 'en', chartId: 'one46', metricKey: 'adr' });
+
+  // Confirm null point splits polyline into 2 separate <path class="cs2-trend__line"> segments
+  const lineSegCount46 = (htmlEn46.match(/class="cs2-trend__line"/g) || []).length;
+  const xssEscaped46 = !htmlEn46.includes('<img src=x onerror=alert(1)>') && htmlEn46.includes('&lt;img src=x onerror=alert(1)&gt;');
+
+  assert(
+    noSecretsOrLibs46 &&
+      logicalCssOk46 &&
+      swOk46 &&
+      TREND_WINDOWS.join(',') === '5,10,20' &&
+      s5.totalCount === 5 &&
+      s10.totalCount === 10 &&
+      s10.validCount === 9 &&
+      s20.totalCount === 20 &&
+      s10.trendDirection === 'improving' &&
+      sTtd.trendDirection === 'improving' &&
+      sTtd.validCount === 4 &&
+      sSingle.hasData &&
+      !sSingle.canDrawLine &&
+      !sNullOnly.hasData &&
+      ltUp46 &&
+      Math.abs(ltUp46.slope - 5) < 1e-6 &&
+      ltShort46 === null &&
+      htmlEn46.includes('dir="ltr"') &&
+      htmlEn46.includes('data-trend-window="5"') &&
+      htmlEn46.includes('data-trend-window="10"') &&
+      htmlEn46.includes('data-trend-window="20"') &&
+      htmlEn46.includes('data-trend-metric="adr"') &&
+      htmlEn46.includes('data-trend-metric="ttdMs"') &&
+      htmlEn46.includes('data-trend-valid="0"') &&
+      htmlEn46.includes('cs2-tc-grad-testEn46') &&
+      lineSegCount46 === 2 &&
+      xssEscaped46 &&
+      htmlFa46.includes('dir="rtl"') &&
+      htmlFa46.includes('cs2-tc-grad-testFa46') &&
+      htmlFa46.includes('data-trend-window-active="20"') &&
+      htmlEmpty46.includes('data-trend-empty="no-matches"') &&
+      htmlNoMetric46.includes('data-trend-empty="no-metric"') &&
+      htmlSingle46.includes('At least 2 valid matches'),
+    'Action 2.3.1 trend-chart.js provides zero-dep interactive SVG line charts with 5/10/20 windows, null-safe segmented lines, lowerBetter polarity, FA/EN RTL/LTR, XSS escaping, logical CSS, and SW v61+ precache',
+    `s10=${s10.validCount}/${s10.totalCount}, segs=${lineSegCount46}, ttd=${sTtd.trendDirection}, sw=${swVerMatch46?.[1]}, xssEscaped=${xssEscaped46}, cssLogical=${logicalCssOk46}`,
+    'Action 2.3.1 interactive SVG Trend Chart component verified'
+  );
+}
+
+// ============================================================================
+// [47] Action 2.3.2 — Trend Chart Mounted on /dashboard & /coach (Isolated)
+// ============================================================================
+{
+  const dashMod47 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/dashboard.js')).href);
+  const coachMod47 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/coach.js')).href);
+  const recapsSrc47 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-insights/recaps.js'), 'utf8');
+  const personalRoutesSrc47 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/personal.routes.js'), 'utf8');
+  const dashSrc47 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/dashboard.js'), 'utf8');
+  const coachSrc47 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/coach.js'), 'utf8');
+
+  const samplePersonalMatches47 = [
+    { id: 'pm_1', date: '2026-11-01', mapName: 'Mirage', result: 'W', team1Score: 13, team2Score: 9, stats: { kills: 21, deaths: 14, adr: 92.4, hs: 48 } },
+    { id: 'pm_2', date: '2026-11-02', mapName: 'Inferno', result: 'L', team1Score: 10, team2Score: 13, stats: { kills: 15, deaths: 17, adr: 68.1, hs: 40 } },
+  ];
+  const sampleSrvPersonalTrend47 = [
+    { id: 'pm_1', date: '2026-11-01', mapName: 'Mirage', result: 'W', score: '13:9', adr: 92.4, kd: 1.5, hs: 48, aimRating: 74.5, ttdMs: 312 },
+    { id: 'pm_2', date: '2026-11-02', mapName: 'Inferno', result: 'L', score: '10:13', adr: 68.1, kd: 0.88, hs: 40, aimRating: null, ttdMs: null },
+  ];
+  const sampleSrvGroupTrend47 = [
+    { id: 'gm_1', date: '2026-11-03', mapName: 'Ancient', result: 'W', score: '13:6', adr: 101.2, kd: 1.9, hs: 55, aimRating: 82.0, ttdMs: 280 },
+  ];
+
+  // Dashboard enrichment merges Aim Rating / TTD ms strictly by id/date+map without turning null into 0
+  const dashSeries47 = dashMod47.buildDashboardTrendSeries(samplePersonalMatches47, sampleSrvPersonalTrend47);
+  const dashHtml47 = dashMod47.renderDashboardHtml({
+    auth: true,
+    player: { id: 'fb_47', name: 'Dash47' },
+    matches: samplePersonalMatches47,
+  });
+
+  // Coach strict source isolation checks
+  const coachPersonal47 = coachMod47.buildCoachTrendData({
+    publicUser: false,
+    lobbyMember: true,
+    dataSource: 'personal',
+    matches: samplePersonalMatches47,
+    trendSeriesBySource: { personal: sampleSrvPersonalTrend47, group: sampleSrvGroupTrend47 },
+  });
+  const coachGroup47 = coachMod47.buildCoachTrendData({
+    publicUser: false,
+    lobbyMember: true,
+    dataSource: 'group',
+    matches: samplePersonalMatches47,
+    trendSeriesBySource: { personal: sampleSrvPersonalTrend47, group: sampleSrvGroupTrend47 },
+  });
+  const coachGroupEmptyNoLeak47 = coachMod47.buildCoachTrendData({
+    publicUser: false,
+    lobbyMember: true,
+    dataSource: 'group',
+    matches: samplePersonalMatches47,
+    trendSeriesBySource: { personal: sampleSrvPersonalTrend47, group: [] },
+  });
+  const coachBoth47 = coachMod47.buildCoachTrendData({
+    publicUser: false,
+    lobbyMember: true,
+    dataSource: 'both',
+    matches: samplePersonalMatches47,
+    trendSeriesBySource: { personal: sampleSrvPersonalTrend47, group: sampleSrvGroupTrend47 },
+  });
+  const coachPublicForced47 = coachMod47.buildCoachTrendData({
+    publicUser: true,
+    lobbyMember: false,
+    dataSource: 'group',
+    matches: samplePersonalMatches47,
+    trendSeriesBySource: { personal: sampleSrvPersonalTrend47, group: sampleSrvGroupTrend47 },
+  });
+
+  const coachHtmlPersonal47 = coachMod47.renderCoachPageHtml({
+    publicUser: false,
+    lobbyMember: true,
+    dataSource: 'personal',
+    matches: samplePersonalMatches47,
+  }, 'fa');
+  const coachHtmlGroup47 = coachMod47.renderCoachPageHtml({
+    publicUser: false,
+    lobbyMember: true,
+    dataSource: 'group',
+    matches: [],
+  }, 'fa');
+  const coachHtmlBoth47 = coachMod47.renderCoachPageHtml({
+    publicUser: false,
+    lobbyMember: true,
+    dataSource: 'both',
+    matches: samplePersonalMatches47,
+  }, 'en');
+
+  const wiringOk47 =
+    recapsSrc47.includes('matchId: String(arch.siteMatchId') &&
+    recapsSrc47.includes('matchId: String(pmMatch.id') &&
+    personalRoutesSrc47.includes('buildPersonalTrendSeries') &&
+    personalRoutesSrc47.includes('buildGroupTrendSeries') &&
+    personalRoutesSrc47.includes('personalTrendSeries') &&
+    personalRoutesSrc47.includes('groupTrendSeries') &&
+    dashSrc47.includes('mountTrendChart') &&
+    dashSrc47.includes('TREND_METRIC_PRESETS.aimRating') &&
+    dashSrc47.includes('TREND_METRIC_PRESETS.ttdMs') &&
+    coachSrc47.includes('mountTrendChart') &&
+    coachSrc47.includes('coachTrendGroup') &&
+    coachSrc47.includes('coachTrendPersonal');
+
+  assert(
+    wiringOk47 &&
+      dashSeries47.length === 2 &&
+      dashSeries47[0].aimRating === 74.5 &&
+      dashSeries47[0].ttdMs === 312 &&
+      dashSeries47[1].aimRating === null &&
+      dashSeries47[1].ttdMs === null &&
+      dashHtml47.includes('id="dash-trend-mount"') &&
+      coachPersonal47.source === 'personal' &&
+      coachPersonal47.items.length === 2 &&
+      coachPersonal47.items.every((r) => r.id.startsWith('pm_')) &&
+      coachGroup47.source === 'group' &&
+      coachGroup47.items.length === 1 &&
+      coachGroup47.items[0].id === 'gm_1' &&
+      coachGroupEmptyNoLeak47.source === 'group' &&
+      coachGroupEmptyNoLeak47.items.length === 0 &&
+      coachBoth47.source === 'both' &&
+      coachBoth47.items.length === 0 &&
+      coachPublicForced47.source === 'personal' &&
+      coachPublicForced47.items.every((r) => r.id.startsWith('pm_')) &&
+      coachHtmlPersonal47.includes('data-coach-trend-source="personal"') &&
+      coachHtmlGroup47.includes('data-coach-trend-source="group"') &&
+      coachHtmlBoth47.includes('data-coach-trend-source="both-isolated"'),
+    'Action 2.3.2 mounts the interactive Trend Chart on /dashboard and /coach with all 5 metrics (ADR/K/D/HS%/Aim Rating/TTD ms), null-safety, and strict Personal vs 5v5 Club source isolation',
+    `dashAim=${dashSeries47[0].aimRating}, dashNull=${dashSeries47[1].aimRating}, grpEmpty=${coachGroupEmptyNoLeak47.items.length}, bothItems=${coachBoth47.items.length}, pubSrc=${coachPublicForced47.source}`,
+    'Action 2.3.2 /dashboard & /coach Trend Chart integration verified'
+  );
+}
+
+// ============================================================================
+// [48] Action 2.3.3 — Phase 2 Closing Contract Gate (i18n, SW v62 & Integrity)
+// ============================================================================
+{
+  const swSrc48 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+  const i18nSrc48 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+  const srvLocaleMod48 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/locales/registry.js')).href);
+  const trendChartMod48 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/trend-chart.js')).href);
+
+  const swVer48 = Number(swSrc48.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const swOk48 = swVer48 >= 62 && swSrc48.includes("'/js/components/trend-chart.js'");
+
+  const evalBlock48 = (marker, startFrom = 0) => {
+    const idx = i18nSrc48.indexOf(marker, startFrom);
+    if (idx < 0) return { obj: null, endIdx: -1 };
+    const openIdx = i18nSrc48.indexOf('{', idx);
+    let depth = 0;
+    let endIdx = -1;
+    for (let i = openIdx; i < i18nSrc48.length; i += 1) {
+      const ch = i18nSrc48[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = i;
+          break;
+        }
+      }
+    }
+    if (endIdx < 0) return { obj: null, endIdx: -1 };
+    const obj = vm.runInNewContext(`(${i18nSrc48.slice(openIdx, endIdx + 1)})`, {});
+    return { obj, endIdx };
+  };
+  const faStart48 = i18nSrc48.indexOf('fa: {');
+  const enStart48 = i18nSrc48.indexOf('en: {', faStart48 + 1);
+  const faTrendRes48 = evalBlock48('trendChart: {', faStart48 >= 0 ? faStart48 : 0);
+  const enTrendRes48 = evalBlock48('trendChart: {', enStart48 >= 0 ? enStart48 : faTrendRes48.endIdx + 1);
+  const faTrend48 = faTrendRes48.obj;
+  const enTrend48 = enTrendRes48.obj;
+  const collectLeaves = (obj, prefix = '') => {
+    const out = {};
+    if (!obj || typeof obj !== 'object') return out;
+    for (const [k, v] of Object.entries(obj)) {
+      const fk = prefix ? `${prefix}.${k}` : k;
+      if (v && typeof v === 'object' && !Array.isArray(v)) Object.assign(out, collectLeaves(v, fk));
+      else out[fk] = String(v ?? '');
+    }
+    return out;
+  };
+  const faLeaves48 = collectLeaves(faTrend48);
+  const enLeaves48 = collectLeaves(enTrend48);
+  const faKeys48 = Object.keys(faLeaves48).sort();
+  const enKeys48 = Object.keys(enLeaves48).sort();
+  const clientParityOk48 =
+    faKeys48.length >= 35 &&
+    JSON.stringify(faKeys48) === JSON.stringify(enKeys48) &&
+    enKeys48.every((k) => !/[\u0600-\u06FF]/.test(enLeaves48[k]));
+
+  const srvTrendKeys48 = [
+    'trendChartTitle',
+    'trendChartUnavailable',
+    'trendChartPersonalOnly',
+    'trendChartGroupOnly',
+    'trendChartNoMixNote',
+  ];
+  const srvParityOk48 = srvTrendKeys48.every((k) => {
+    const faMsg = srvLocaleMod48.tServer('fa', k);
+    const enMsg = srvLocaleMod48.tServer('en', k);
+    return (
+      Boolean(faMsg && faMsg !== k && /[\u0600-\u06FF]/.test(faMsg)) &&
+      Boolean(enMsg && enMsg !== k && !/[\u0600-\u06FF]/.test(enMsg))
+    );
+  });
+
+  const zeroSecrets48 = [
+    'public/js/components/trend-chart.js',
+    'public/js/components/hitbox-svg.js',
+    'public/js/pages/dashboard.js',
+    'public/js/pages/coach.js',
+  ].every((rel) => {
+    const src = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+    return !src.includes('localStorage') && !src.includes('sessionStorage');
+  });
+
+  const renderCheckFa48 = trendChartMod48.renderTrendChartHtml(
+    [{ id: 'c1', date: '2026-12-01', mapName: 'Mirage', result: 'W', adr: 88 }, { id: 'c2', date: '2026-12-02', mapName: 'Dust2', result: 'L', adr: 72 }],
+    { locale: 'fa', chartId: 'gate48Fa', metricKey: 'adr' }
+  );
+  const renderCheckEn48 = trendChartMod48.renderTrendChartHtml(
+    [{ id: 'c1', date: '2026-12-01', mapName: 'Mirage', result: 'W', adr: 88 }, { id: 'c2', date: '2026-12-02', mapName: 'Dust2', result: 'L', adr: 72 }],
+    { locale: 'en', chartId: 'gate48En', metricKey: 'adr' }
+  );
+
+  assert(
+    swOk48 &&
+      clientParityOk48 &&
+      srvParityOk48 &&
+      zeroSecrets48 &&
+      renderCheckFa48.includes('dir="rtl"') &&
+      renderCheckEn48.includes('dir="ltr"') &&
+      renderCheckFa48.includes('data-trend-available="1"') &&
+      renderCheckEn48.includes('data-trend-available="1"'),
+    'Action 2.3.3 Phase 2 closing contract gate passes: client/server trendChart i18n parity, SW v62+ precache, zero-secrets, and bilingual trend rendering',
+    `clientKeys=${faKeys48.length}, srvKeys=${srvTrendKeys48.length}, sw=v${swVer48}, zeroSecrets=${zeroSecrets48}`,
+    'Action 2.3.3 Phase 2 closing contract gate verified'
+  );
+}
+
+// ============================================================================
+// [49] Action 3.1.1 — 12-Column Replay Snapshots (Adaptive Sampling & Schema)
+// ============================================================================
+{
+  console.log('\n[49] Action 3.1.1 — 12-Column Replay Snapshots & Schema Validation');
+  const pipeMod49 = await import(pathToFileURL(path.join(ROOT_DIR, 'demo-extractor/node_pipeline.mjs')).href);
+  const {
+    REPLAY_SNAPSHOT_COLUMNS,
+    REPLAY_BASE_INTERVAL_TICKS,
+    REPLAY_EVENT_INTERVAL_TICKS,
+    collectReplaySnapshotTickTargets,
+    extractReplaySnapshots,
+    buildRoundSnapshotsByPlayer,
+    buildAiPairFromParsed,
+  } = pipeMod49;
+
+  // 49A: Adaptive tick sampling (base=16 + 8-tick dense window around kills/plants, skips knife rounds)
+  const testRounds49 = [
+    { round_num: 1, start_tick: 100, freeze_end_tick: 200, end_tick: 300, official_end_tick: 300, is_knife_round: true },
+    { round_num: 2, start_tick: 1000, freeze_end_tick: 1200, end_tick: 2000, official_end_tick: 2000, is_knife_round: false },
+  ];
+  const plan49 = collectReplaySnapshotTickTargets({
+    rounds: testRounds49,
+    kills: [{ tick: 1500, round_num: 2 }],
+    bomb: [{ tick: 1800, round_num: 2, event: 'planted' }],
+    tickRate: 64,
+  });
+  const baseStepsOk49 =
+    REPLAY_BASE_INTERVAL_TICKS === 16 &&
+    REPLAY_EVENT_INTERVAL_TICKS === 8 &&
+    plan49.eventWindowSampling === 'enabled' &&
+    plan49.ticks.every((t) => t >= 1200 && t <= 2000) &&
+    plan49.ticks.includes(1200) &&
+    plan49.ticks.includes(1216) &&
+    plan49.ticks.includes(2000) &&
+    // Dense 8-tick window near kill at 1500 (1500-1200=300, 300%8=4 -> aligned ticks include 1496, 1504, 1500 exact)
+    plan49.ticks.includes(1500) &&
+    plan49.ticks.includes(1496) &&
+    plan49.ticks.includes(1504) &&
+    // Sparse outside event window (e.g. between 1216 and 1232 no 1224)
+    !plan49.ticks.includes(1224) &&
+    // Bomb plant at 1800 triggers dense window too
+    plan49.ticks.includes(1800) &&
+    plan49.ticks.includes(1792);
+
+  // Deterministic thinning cap preserves round bounds & key event ticks
+  const planCap49 = collectReplaySnapshotTickTargets({
+    rounds: testRounds49,
+    kills: [{ tick: 1500, round_num: 2 }],
+    bomb: [{ tick: 1800, round_num: 2, event: 'planted' }],
+    tickRate: 64,
+    maxTicks: 10,
+  });
+  const capOk49 =
+    planCap49.ticks.length <= 10 &&
+    planCap49.ticks.includes(1200) &&
+    planCap49.ticks.includes(1500) &&
+    planCap49.ticks.includes(1800) &&
+    planCap49.ticks.includes(2000);
+
+  // Zero-event sampling reports 'none'
+  const planNoEv49 = collectReplaySnapshotTickTargets({ rounds: testRounds49, kills: [], bomb: [], tickRate: 64 });
+  const noEvOk49 = planNoEv49.eventWindowSampling === 'none' && planNoEv49.ticks.length > 0;
+
+  // 49B: extractReplaySnapshots preserves dead players, handles armor_value fallback, drops warmup, dedupes
+  let attemptCount49 = 0;
+  const mockParseTicks49 = (_path, props) => {
+    attemptCount49 += 1;
+    if (attemptCount49 === 1 && props.includes('armor_value')) {
+      throw new Error('no armor_value');
+    }
+    return [
+      { tick: 1200, steamid: '76561198000000101', X: 100.5, Y: -200.25, Z: 12, yaw: 90.4, pitch: -4.2, health: 100, armor: 100, is_alive: true, active_weapon_name: 'weapon_ak47', balance: 4200, current_equip_value: 3900 },
+      { tick: 1200, steamid: '76561198000000101', X: 100.5, Y: -200.25, Z: 12, yaw: 90.4, pitch: -4.2, health: 100, armor: 100, is_alive: true, active_weapon_name: 'weapon_ak47', balance: 4200, current_equip_value: 3900 },
+      { tick: 1500, steamid: '76561198000000101', X: 150, Y: -180, Z: 12, yaw: 12.6, pitch: 1.1, health: 0, armor: 0, is_alive: false, active_weapon_name: null, balance: 2400, current_equip_value: 0 },
+      { tick: 1200, steamid: '76561198000000102', is_warmup_period: true, X: 0, Y: 0, Z: 0, is_alive: true },
+    ];
+  };
+  const extracted49 = extractReplaySnapshots('mock.dem', [1200, 1500], {
+    findRoundNumForTick: () => 2,
+    isLiveRoundNum: () => true,
+    parseTicksFn: mockParseTicks49,
+  });
+  const extractOk49 =
+    extracted49.replaySnapshots.length === 2 &&
+    extracted49.replaySnapshots[0].armor === 100 &&
+    extracted49.replaySnapshots[0].active_weapon === 'ak47' &&
+    extracted49.replaySnapshots[1].alive === false &&
+    extracted49.replaySnapshots[1].health === 0 &&
+    extracted49.usedProps.includes('armor');
+
+  // 49C: 12-column quantization & null-safety (never coerces missing to 0)
+  const expectedCols49 = ['tick', 'x_q', 'y_q', 'z_q', 'yaw_tenths', 'pitch_tenths', 'health', 'armor', 'alive', 'active_weapon', 'money', 'equipment_value'];
+  const built49 = buildRoundSnapshotsByPlayer([
+    { tick: 1500, steamid: '101', x: 150.25, y: -180.5, z: 12.0, yaw: 12.64, pitch: -0.02, health: 0, armor: 0, alive: false, active_weapon: 'weapon_m4a1_silencer', money: 2400, equipment_value: 0 },
+    { tick: 1200, steamid: '101', x: 100.5, y: null, z: undefined, yaw: null, pitch: null, health: null, armor: null, alive: null, active_weapon: null, balance: null, current_equip_value: null },
+  ], { quantization: 0.25, baseIntervalTicks: 16, eventWindowSampling: 'enabled' });
+  const nullRow49 = built49[0]?.rows?.[0];
+  const deadRow49 = built49[0]?.rows?.[1];
+  const buildOk49 =
+    JSON.stringify(REPLAY_SNAPSHOT_COLUMNS) === JSON.stringify(expectedCols49) &&
+    built49.length === 1 &&
+    built49[0].player_id === 'steam:101' &&
+    JSON.stringify(built49[0].columns) === JSON.stringify(expectedCols49) &&
+    nullRow49.length === 12 &&
+    nullRow49[0] === 1200 &&
+    nullRow49[1] === 402 &&
+    nullRow49[2] === null &&
+    nullRow49[3] === null &&
+    nullRow49[4] === null &&
+    nullRow49[5] === null &&
+    nullRow49[6] === null &&
+    nullRow49[7] === null &&
+    nullRow49[8] === null &&
+    nullRow49[9] === null &&
+    nullRow49[10] === null &&
+    nullRow49[11] === null &&
+    deadRow49[0] === 1500 &&
+    deadRow49[1] === 601 &&
+    deadRow49[2] === -722 &&
+    deadRow49[3] === 48 &&
+    deadRow49[4] === 126 &&
+    deadRow49[5] === 0 &&
+    deadRow49[8] === false &&
+    deadRow49[9] === 'm4a1_silencer';
+
+  // 49D: End-to-end buildAiPairFromParsed + strict cs2-ai-deep.schema.json validation + legacy compat
+  const baseParsed49 = {
+    header: { map_name: 'de_mirage', tick_rate: 64 },
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-23T00:00:00.000Z',
+    elapsedSeconds: 0.1,
+    eventTables: {},
+    datasets: {
+      players: [
+        { steamid: '76561198000000101', name: 'ReplayCT', side: 'CT' },
+        { steamid: '76561198000000102', name: 'ReplayT', side: 'T' },
+      ],
+      stats: [],
+      rounds: [
+        { round_num: 1, start_tick: 100, freeze_end_tick: 200, end_tick: 600, official_end_tick: 600, winner_side: 'CT', is_knife_round: false },
+      ],
+      kills: [{ tick: 400, round_num: 1, attacker_steamid: '76561198000000101', victim_steamid: '76561198000000102', weapon: 'ak47' }],
+      damages: [],
+      kill_assists: [],
+      blinds: [],
+      shots: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: [],
+      grenade_throws: [],
+      death_inventories: [],
+      item_events: [],
+      round_economy: [],
+      replay_snapshots: [
+        { tick: 200, round_num: 1, steamid: '76561198000000101', x: 10, y: -20, z: 4, yaw: 90.0, pitch: 0, health: 100, armor: 100, alive: true, active_weapon: 'ak47', balance: 3000, current_equip_value: 3900 },
+        { tick: 400, round_num: 1, steamid: '76561198000000102', x: 50, y: 20, z: 4, yaw: -90.0, pitch: 2.5, health: 0, armor: 50, alive: false, active_weapon: 'glock', balance: 800, current_equip_value: 200 },
+      ],
+      replay_sampling: { requested: true, base_interval_ticks: 16, event_interval_ticks: 8, event_window_sampling: 'enabled' },
+    },
+  };
+  const pairWithReplay49 = buildAiPairFromParsed(baseParsed49, {
+    sourceFiles: [{ file_name: 'replay49.dem', file_size_bytes: 2048, sha256: 'f'.repeat(64) }],
+  });
+  const dpErrs49 = validateAgainstSchema(deepSchema, deepSchema, pairWithReplay49.deep);
+  const ovErrs49 = validateAgainstSchema(overviewSchema, overviewSchema, pairWithReplay49.overview);
+
+  const legacyParsed49 = {
+    ...baseParsed49,
+    datasets: { ...baseParsed49.datasets },
+  };
+  delete legacyParsed49.datasets.replay_snapshots;
+  delete legacyParsed49.datasets.replay_sampling;
+  const pairLegacy49 = buildAiPairFromParsed(legacyParsed49, {
+    sourceFiles: [{ file_name: 'legacy49.dem', file_size_bytes: 2048, sha256: 'a'.repeat(64) }],
+  });
+
+  const endToEndOk49 =
+    dpErrs49.length === 0 &&
+    ovErrs49.length === 0 &&
+    pairWithReplay49.deep.rounds[0].snapshots_by_player.length === 2 &&
+    pairWithReplay49.deep.coverage.snapshots.status === 'complete' &&
+    pairWithReplay49.deep.coverage.snapshots.record_count === 2 &&
+    pairWithReplay49.overview.coverage.player_positions.status === 'available' &&
+    pairWithReplay49.overview.coverage.player_positions.record_count === 2 &&
+    pairLegacy49.deep.rounds[0].snapshots_by_player.length === 0 &&
+    pairLegacy49.deep.coverage.snapshots.status === 'not_requested' &&
+    pairLegacy49.overview.coverage.player_positions.status === 'not_requested';
+
+  assert(
+    baseStepsOk49 && capOk49 && noEvOk49 && extractOk49 && buildOk49 && endToEndOk49,
+    'Action 3.1.1 populates 12-column quantized snapshots_by_player with adaptive sampling (base=16, event=8), null-safety, dead-player retention, legacy compat, and 100% cs2-ai-deep.schema.json validity',
+    `base=${baseStepsOk49}, cap=${capOk49}, noEv=${noEvOk49}, extract=${extractOk49}, build=${buildOk49}, e2e=${endToEndOk49}, dpErrs=${dpErrs49.slice(0, 2).join(';')}, ovErrs=${ovErrs49.slice(0, 2).join(';')}`,
+    'Action 3.1.1 12-column replay snapshots & schema contract verified'
+  );
+}
+
+// ============================================================================
+// [50] Action 3.1.2 — Delta Trajectory Encoding & ~8 MB deep.json Size Budget
+// ============================================================================
+{
+  console.log('\n[50] Action 3.1.2 — Delta Trajectory Encoding & ~8 MB Budget Guard');
+  const pipeMod50 = await import(pathToFileURL(path.join(ROOT_DIR, 'demo-extractor/node_pipeline.mjs')).href);
+  const {
+    DEEP_JSON_BUDGET_BYTES,
+    DEEP_TRAJECTORY_MAX_POINTS,
+    DEEP_TRAJECTORY_COMPACT_MAX_POINTS,
+    encodeDeltaTrajectory,
+    decodeDeltaTrajectory,
+    enforceDeepJsonSizeBudget,
+    buildAiPairFromParsed,
+  } = pipeMod50;
+
+  // 50A: Dedup stationary points, lossless round-trip, thinning keeps ends, and throwOrigin completion
+  const longPts50 = [];
+  for (let i = 0; i < 120; i += 1) {
+    longPts50.push({ tick: 1000 + i * 2, x: i * 8, y: i * 4, z: 20 + Math.sin(i / 10) * 60 });
+  }
+  longPts50.push({ tick: 1240, x: 960, y: 480, z: 20 });
+  longPts50.push({ tick: 1242, x: 960, y: 480, z: 20 });
+  longPts50.push({ tick: 1244, x: 960, y: 480, z: 20 });
+  const encLong50 = encodeDeltaTrajectory(longPts50, { scale: 0.25, maxPoints: DEEP_TRAJECTORY_MAX_POINTS });
+  const decLong50 = decodeDeltaTrajectory(encLong50);
+  const trajLongOk50 =
+    encLong50.encoding === 'delta_tick_and_position' &&
+    encLong50.scale_game_units === 0.25 &&
+    encLong50.deltas.length + 1 <= DEEP_TRAJECTORY_MAX_POINTS &&
+    encLong50.deltas.every((d) => d.length === 4 && Number.isInteger(d[0]) && d[0] >= 0) &&
+    decLong50[0].tick === 1000 &&
+    decLong50[decLong50.length - 1].tick === 1244 &&
+    decLong50[decLong50.length - 1].x === 960;
+
+  // Short/stationary trajectory with throwOrigin completion
+  const shortEnc50 = encodeDeltaTrajectory(
+    [{ tick: 2100, x: 500, y: 500, z: 40 }],
+    { scale: 0.25, throwOrigin: { x: 100, y: 200, z: 64 }, throwTick: 2020 }
+  );
+  const shortDec50 = decodeDeltaTrajectory(shortEnc50);
+  const shortOriginOk50 =
+    shortEnc50.origin[0] === 2020 &&
+    shortEnc50.deltas.length === 1 &&
+    shortDec50[0].x === 100 &&
+    shortDec50[1].x === 500;
+
+  // 50B: Budget compaction ladder (trajectory compact + snapshot stride preserving alive flip & bounds)
+  const simRounds50 = [];
+  const simKills50 = [];
+  const simSnaps50 = [];
+  const simGrenades50 = [];
+  const players50 = Array.from({ length: 10 }, (_, idx) => ({
+    steamid: `765611980000005${String(idx).padStart(2, '0')}`,
+    name: `P${idx}`,
+    side: idx < 5 ? 'CT' : 'T',
+  }));
+  for (let r = 1; r <= 24; r += 1) {
+    const startTick = r * 10000;
+    const liveStart = startTick + 960;
+    const endTick = liveStart + 3840; // 60s @ 64 tick
+    simRounds50.push({
+      round_num: r,
+      start_tick: startTick,
+      freeze_end_tick: liveStart,
+      end_tick: endTick,
+      official_end_tick: endTick,
+      winner_side: r % 2 === 0 ? 'CT' : 'T',
+      is_knife_round: false,
+    });
+    simKills50.push({
+      tick: liveStart + 1280,
+      round_num: r,
+      attacker_steamid: players50[0].steamid,
+      victim_steamid: players50[5].steamid,
+      weapon: 'ak47',
+    });
+    // 10 players @ 16-tick stride (approx 240 rows per player per round = 2,400 rows/round -> ~57,600 rows for 24 rounds)
+    for (let p = 0; p < 10; p += 1) {
+      const sid = players50[p].steamid;
+      for (let t = liveStart; t <= endTick; t += 16) {
+        const isDead = p === 5 && t >= liveStart + 1280;
+        simSnaps50.push({
+          tick: t,
+          round_num: r,
+          steamid: sid,
+          x: -800 + p * 40 + ((t - liveStart) / 16) * 2,
+          y: 300 + p * 35,
+          z: 16,
+          yaw: 45.5,
+          pitch: -1.2,
+          health: isDead ? 0 : 100,
+          armor: isDead ? 0 : 100,
+          alive: !isDead,
+          active_weapon: isDead ? 'glock' : 'ak47',
+          balance: 4000,
+          current_equip_value: isDead ? 200 : 3900,
+        });
+      }
+    }
+    // 8 grenade throws per round with 32 points each
+    for (let g = 0; g < 8; g += 1) {
+      for (let s = 0; s < 32; s += 1) {
+        simGrenades50.push({
+          tick: liveStart + 200 + g * 100 + s * 4,
+          round_num: r,
+          entity_id: r * 100 + g,
+          thrower_steamid: players50[g % 10].steamid,
+          grenade_type: g % 2 === 0 ? 'smokegrenade' : 'flashbang',
+          x: 100 + s * 10,
+          y: 200 + s * 5,
+          z: 60 + Math.sin(s / 8) * 80,
+        });
+      }
+    }
+  }
+  const fullRegPair50 = buildAiPairFromParsed({
+    header: { map_name: 'de_mirage', tick_rate: 64 },
+    parserVersion: '0.42.3',
+    nowIso: '2026-12-23T00:00:00.000Z',
+    elapsedSeconds: 1.0,
+    eventTables: {},
+    datasets: {
+      players: players50,
+      stats: [],
+      rounds: simRounds50,
+      kills: simKills50,
+      damages: [],
+      kill_assists: [],
+      blinds: [],
+      shots: [],
+      bomb: [],
+      fires: [],
+      smokes: [],
+      grenades: simGrenades50,
+      grenade_throws: [],
+      death_inventories: [],
+      item_events: [],
+      round_economy: [],
+      replay_snapshots: simSnaps50,
+      replay_sampling: { requested: true, base_interval_ticks: 16, event_interval_ticks: 8, event_window_sampling: 'enabled' },
+    },
+  }, {
+    sourceFiles: [{ file_name: 'reg24.dem', file_size_bytes: 50_000_000, sha256: 'c'.repeat(64) }],
+  });
+  const regDeepBytes50 = Buffer.byteLength(JSON.stringify(fullRegPair50.deep), 'utf8');
+  const regSchemaErrs50 = validateAgainstSchema(deepSchema, deepSchema, fullRegPair50.deep);
+  const regBudgetOk50 =
+    regSchemaErrs50.length === 0 &&
+    regDeepBytes50 <= DEEP_JSON_BUDGET_BYTES &&
+    fullRegPair50.deep.coverage.snapshots.record_count > 0;
+
+  // Forced tight budget triggers trajectory_compact + snapshot compaction while preserving alive flip
+  const tightDeep50 = JSON.parse(JSON.stringify(fullRegPair50.deep));
+  const tightOv50 = JSON.parse(JSON.stringify(fullRegPair50.overview));
+  const tightTarget50 = Math.max(50_000, Math.round(regDeepBytes50 * 0.45));
+  const tightReport50 = enforceDeepJsonSizeBudget(tightDeep50, tightOv50, { budgetBytes: tightTarget50 });
+  const victimSnaps50 = tightDeep50.rounds[0].snapshots_by_player.find((p) => p.player_id === `steam:${players50[5].steamid}`);
+  const hasAliveFlip50 = Boolean(
+    victimSnaps50 &&
+    victimSnaps50.rows.some((r) => r[8] === true) &&
+    victimSnaps50.rows.some((r) => r[8] === false)
+  );
+  const maxTrajPtsAfter50 = tightDeep50.rounds[0].utility_throws.reduce(
+    (m, u) => Math.max(m, (u.trajectory?.deltas?.length || 0) + 1),
+    0
+  );
+  const tightSchemaErrs50 = validateAgainstSchema(deepSchema, deepSchema, tightDeep50);
+  const tightOk50 =
+    tightReport50.applied === true &&
+    tightReport50.trajectoriesCompacted > 0 &&
+    maxTrajPtsAfter50 <= DEEP_TRAJECTORY_COMPACT_MAX_POINTS &&
+    tightReport50.finalBytes < tightReport50.initialBytes &&
+    tightDeep50.coverage.snapshots.record_count === tightReport50.totalRowsAfter &&
+    tightOv50.coverage.player_positions.record_count === tightReport50.totalRowsAfter &&
+    hasAliveFlip50 &&
+    tightSchemaErrs50.length === 0;
+
+  assert(
+    trajLongOk50 && shortOriginOk50 && regBudgetOk50 && tightOk50,
+    'Action 3.1.2 delta trajectory encoding & ~8 MB deep.json size budget pass (full 24-round regulation fits under budget & compaction preserves alive flips + schema validity)',
+    `regMB=${(regDeepBytes50 / (1024 * 1024)).toFixed(2)}, regStage=${fullRegPair50.webPreview.deep_budget.stage}, tightStage=${tightReport50.stage}, tightMB=${(tightReport50.finalBytes / (1024 * 1024)).toFixed(2)}, maxTraj=${maxTrajPtsAfter50}, aliveFlip=${hasAliveFlip50}`,
+    `Action 3.1.2 verified (24R deep.json=${(regDeepBytes50 / (1024 * 1024)).toFixed(2)} MB <= 8.0 MB, compaction=${tightReport50.stage})`
+  );
+}
+
+// ============================================================================
+// [51] Action 3.1.3 — Drive Replay Metadata, Resumable PATCH & Upload Wiring
+// ============================================================================
+{
+  console.log('\n[51] Action 3.1.3 — Drive Replay Frames Detection & Upload Integration');
+  const driveFsSrc51 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-fs.js'), 'utf8');
+  const driveIdxSrc51 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-index.js'), 'utf8');
+  const driveBarrelSrc51 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive.js'), 'utf8');
+  const uploadSrc51 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/upload.js'), 'utf8');
+  const demoRoutesSrc51 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/demo.routes.js'), 'utf8');
+  const swSrc51 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+  const swVer51 = Number(swSrc51.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const swOk51 = swVer51 >= 63;
+
+  // Extract pure hasReplayFramesInDeepDoc into VM to verify behavior without browser imports
+  const fnMatch51 = driveFsSrc51.match(/export function hasReplayFramesInDeepDoc\([\s\S]*?\n\}/);
+  let detectorOk51 = false;
+  if (fnMatch51) {
+    const fnCode51 = fnMatch51[0].replace(/^export\s+/, '');
+    const sandbox51 = {};
+    vm.runInNewContext(`${fnCode51}\nthis.fn = hasReplayFramesInDeepDoc;`, sandbox51);
+    const detect51 = sandbox51.fn;
+    detectorOk51 =
+      detect51({ rounds: [{ snapshots_by_player: [{ rows: [[100, 1, 2, 3, 0, 0, 100, 100, true, 'ak47', 4000, 3900]] }] }] }) === true &&
+      detect51({ coverage: { snapshots: { status: 'complete', record_count: 120 } } }) === true &&
+      detect51({ coverage: { player_positions: { status: 'available', record_count: 120 } } }) === true &&
+      detect51({ rounds: [{ snapshots_by_player: [] }], coverage: { snapshots: { status: 'not_requested', record_count: 0 } } }) === false &&
+      detect51({ coverage: { player_positions: { status: 'unavailable', record_count: 0 } } }) === false &&
+      detect51(null) === false;
+  }
+
+  const fsResumableOk51 =
+    driveFsSrc51.includes("method: isUpdate ? 'PATCH' : 'POST'") &&
+    driveFsSrc51.includes('if (resolvedBlob.size >= CHUNK_SIZE)') &&
+    driveFsSrc51.includes("err.code = 'DRIVE_STORAGE_FULL'") &&
+    driveBarrelSrc51.includes('hasReplayFramesInDeepDoc');
+
+  const idxWiringOk51 =
+    driveIdxSrc51.includes('hasReplayFrames: rawReplayFlag') &&
+    driveIdxSrc51.includes('replayFrameCount:') &&
+    driveIdxSrc51.includes('deepBytes:') &&
+    driveIdxSrc51.includes('hasReplayFrames: donePayload.hasReplayFrames');
+
+  const uploadWiringOk51 =
+    uploadSrc51.includes('archiveWithReplay') &&
+    uploadSrc51.includes('activeVm.preview?.hasReplayFrames') &&
+    uploadSrc51.includes('demoArchive: archiveWithReplay');
+
+  const routeWiringOk51 =
+    demoRoutesSrc51.includes('hasReplayFrames,') &&
+    demoRoutesSrc51.includes('replayFrameCount,') &&
+    demoRoutesSrc51.includes('deepBytes,') &&
+    demoRoutesSrc51.includes("stage !== 'snapshots_omitted_budget'");
+
+  const zeroSecrets51 = [driveFsSrc51, driveIdxSrc51, uploadSrc51].every(
+    (s) => !s.includes('localStorage.setItem') && !s.includes('sessionStorage.setItem')
+  );
+
+  assert(
+    swOk51 && detectorOk51 && fsResumableOk51 && idxWiringOk51 && uploadWiringOk51 && routeWiringOk51 && zeroSecrets51,
+    'Action 3.1.3 Drive resumable PATCH upload, hasReplayFrames detection/indexing across server+drive+upload, zero-secrets, and SW v63+ pass cleanly',
+    `sw=v${swVer51}, detector=${detectorOk51}, fsResumable=${fsResumableOk51}, idx=${idxWiringOk51}, upload=${uploadWiringOk51}, route=${routeWiringOk51}, zeroSecrets=${zeroSecrets51}`,
+    'Action 3.1.3 Drive replay metadata & resumable upload verified'
+  );
+}
+
+// ============================================================================
+// [52] Action 3.2.1 — ReplayEngine VM Tests (Binary Search, Lerp, Angle Wrap, rAF)
+// ============================================================================
+{
+  console.log('\n[52] Action 3.2.1 — ReplayEngine Interpolation Engine VM Verification');
+  const radarSrc52 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const swSrc52 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+  const swVer52 = Number(swSrc52.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const swOk52 = swVer52 >= 64;
+
+  const radarSb52 = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSb52.globalThis = radarSb52.window;
+  vm.runInNewContext(radarSrc52, radarSb52, { filename: 'public/radar-map.js' });
+  const Radar52 = radarSb52.window.CS2RadarMap || radarSb52.module.exports;
+
+  // 52A: shortestAngleDelta & shortestAngleLerp (wrap ±180°, 0/360, null safety)
+  const angleOk52 =
+    Radar52.DEFAULT_REPLAY_TICK_RATE === 64 &&
+    JSON.stringify(Radar52.REPLAY_SPEED_PRESETS) === JSON.stringify([0.5, 1, 2, 4]) &&
+    Radar52.shortestAngleDelta(170, -170) === 20 &&
+    Radar52.shortestAngleDelta(-170, 170) === -20 &&
+    Radar52.shortestAngleDelta(350, 10) === 20 &&
+    Radar52.shortestAngleDelta(null, 90) === null &&
+    Radar52.shortestAngleDelta(90, '') === null &&
+    Radar52.shortestAngleLerp(170, -170, 0.5) === 180 &&
+    Radar52.shortestAngleLerp(-170, 170, 0.5) === 180 &&
+    Radar52.shortestAngleLerp(350, 10, 0.5) === 0 &&
+    Radar52.shortestAngleLerp(170, -170, 0.25) === 175 &&
+    Radar52.shortestAngleLerp(170, -170, 0.75) === -175 &&
+    Radar52.shortestAngleLerp(null, null, 0.5) === null &&
+    Radar52.shortestAngleLerp(null, 45, 0.5) === 45 &&
+    Radar52.shortestAngleLerp(-45, null, 0.5) === -45;
+
+  // 52B: binarySearchSnapshotBracket
+  const sampleRows52 = [
+    [100, 0, 0, 0, 1700, 0, 100, 100, true, 'ak47', 4000, 3900],
+    [116, 400, 800, 160, -1700, -100, 80, 90, true, 'ak47', 4000, 3900],
+    [132, 800, 1600, 320, -1500, 0, 0, 0, false, null, 4000, 200],
+    [148, 1200, 2400, 480, 0, 0, 0, 0, false, null, 4000, 200],
+  ];
+  const bEmpty52 = Radar52.binarySearchSnapshotBracket([], 100);
+  const bBefore52 = Radar52.binarySearchSnapshotBracket(sampleRows52, 80);
+  const bExact52 = Radar52.binarySearchSnapshotBracket(sampleRows52, 116);
+  const bMid52 = Radar52.binarySearchSnapshotBracket(sampleRows52, 108);
+  const bAfter52 = Radar52.binarySearchSnapshotBracket(sampleRows52, 200);
+  const searchOk52 =
+    bEmpty52 === null &&
+    bBefore52.index === 0 && bBefore52.alpha === 0 && bBefore52.exact === false &&
+    bExact52.index === 1 && bExact52.alpha === 0 && bExact52.exact === true &&
+    bMid52.index === 0 && bMid52.prev[0] === 100 && bMid52.next[0] === 116 && Math.abs(bMid52.alpha - 0.5) < 1e-9 &&
+    bAfter52.index === 3 && bAfter52.alpha === 0 && bAfter52.exact === false;
+
+  // 52C: interpolatePlayerSnapshot (linear coords, yaw wrap, null safety, alive->dead & dead hold guard)
+  const midAlive52 = Radar52.interpolatePlayerSnapshot(sampleRows52, 108, 0.25);
+  const crossDeath52 = Radar52.interpolatePlayerSnapshot(sampleRows52, 124, 0.25);
+  const whileDead52 = Radar52.interpolatePlayerSnapshot(sampleRows52, 140, 0.25);
+  const nullRows52 = [
+    [200, null, 400, null, null, null, null, null, null, null, null, null],
+    [216, null, 800, null, null, null, null, null, null, null, null, null],
+  ];
+  const nullInterp52 = Radar52.interpolatePlayerSnapshot(nullRows52, 208, 0.25);
+  const interpOk52 =
+    midAlive52.interpolated === true &&
+    midAlive52.x === 50 && midAlive52.y === 100 && midAlive52.z === 20 &&
+    midAlive52.yaw === 180 && midAlive52.pitch === -5 &&
+    midAlive52.health === 100 && midAlive52.armor === 100 && midAlive52.alive === true &&
+    midAlive52.activeWeapon === 'ak47' &&
+    crossDeath52.interpolated === false && crossDeath52.x === 100 && crossDeath52.y === 200 && crossDeath52.yaw === -170 &&
+    whileDead52.interpolated === false && whileDead52.x === 200 && whileDead52.y === 400 && whileDead52.alive === false &&
+    nullInterp52.x === null && nullInterp52.y === 150 && nullInterp52.z === null &&
+    nullInterp52.yaw === null && nullInterp52.pitch === null &&
+    nullInterp52.health === null && nullInterp52.money === null;
+
+  // 52D: decodeTrajectoryToPoints
+  const decodedTraj52 = Radar52.decodeTrajectoryToPoints({
+    encoding: 'delta_tick_and_position',
+    scale_game_units: 0.25,
+    origin: [1000, 400, -800, 200],
+    deltas: [
+      [8, 40, 80, 20],
+      [8, 40, 80, -10],
+    ],
+  });
+  const trajOk52 =
+    decodedTraj52.length === 3 &&
+    decodedTraj52[0].tick === 1000 && decodedTraj52[0].x === 100 && decodedTraj52[0].y === -200 && decodedTraj52[0].z === 50 &&
+    decodedTraj52[2].tick === 1016 && decodedTraj52[2].x === 120 && decodedTraj52[2].y === -160 && decodedTraj52[2].z === 52.5 &&
+    Radar52.decodeTrajectoryToPoints(null).length === 0;
+
+  // 52E: createReplayEngine with deterministic fake rAF/cAF clock
+  let fakeNowMs = 0;
+  let nextRafId = 1;
+  const rafQueue = new Map();
+  const cancelledIds = [];
+  const emittedFrames = [];
+  const stepRaf = (advanceMs) => {
+    fakeNowMs += advanceMs;
+    const entries = [...rafQueue.entries()];
+    rafQueue.clear();
+    for (const [, cb] of entries) cb(fakeNowMs);
+  };
+
+  const replayDoc52 = {
+    coordinate_system: { map_name: 'de_mirage', quantization_game_units: 0.25 },
+    player_index: [
+      { player_id: 'steam:101', display_name: 'Alpha', team_id: 'team:initial-ct' },
+      { player_id: 'steam:201', display_name: 'Bravo', team_id: 'team:initial-t' },
+    ],
+    rounds: [
+      {
+        round_number: 1,
+        phase: 'regulation',
+        side_by_team: { 'team:initial-ct': 'CT', 'team:initial-t': 'T' },
+        boundaries: { live_start_tick: 1000, official_end_tick: 1256 },
+        outcome: { winner_side: 'CT' },
+        utility_throws: [
+          {
+            utility_type: 'smokegrenade',
+            trajectory: {
+              encoding: 'delta_tick_and_position',
+              scale_game_units: 0.25,
+              origin: [1000, 0, 0, 0],
+              deltas: [[16, 40, 20, 10]],
+            },
+          },
+        ],
+        snapshots_by_player: [
+          {
+            player_id: 'steam:101',
+            rows: [
+              [1000, -4000, -2000, 0, 1700, 0, 100, 100, true, 'm4a1_silencer', 3100, 4100],
+              [1256, -3200, -1600, 0, -1700, 0, 100, 100, true, 'm4a1_silencer', 3100, 4100],
+            ],
+          },
+          {
+            player_id: 'steam:201',
+            rows: [
+              [1000, -2000, -1000, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+              [1128, -1600, -800, 0, 900, 0, 0, 0, false, null, 4000, 200],
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const engine52 = Radar52.createReplayEngine(replayDoc52, {
+    tickRate: 64,
+    initialSpeed: 1,
+    requestAnimationFrameFn: (cb) => {
+      const id = nextRafId++;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrameFn: (id) => {
+      cancelledIds.push(id);
+      rafQueue.delete(id);
+    },
+    nowFn: () => fakeNowMs,
+    onFrame: (f) => emittedFrames.push(f),
+  });
+
+  const initSt = engine52.getState();
+  const roundsList52 = engine52.getRounds();
+  const initFrame52 = engine52.sampleFrame();
+  const startPlaySt = engine52.play(); // tick 1000, speed 1x
+  stepRaf(250); // +0.25s * 64 * 1 = +16 ticks -> 1016
+  const after1x = engine52.getState().currentTick;
+  engine52.setSpeed(2);
+  stepRaf(250); // +0.25s * 64 * 2 = +32 ticks -> 1048
+  const after2x = engine52.getState().currentTick;
+  engine52.setSpeed(0.5);
+  stepRaf(250); // +0.25s * 64 * 0.5 = +8 ticks -> 1056
+  const after05x = engine52.getState().currentTick;
+  // Test dt clamping: 5000ms lag must clamp to 0.25s -> +8 ticks at 0.5x -> 1064
+  stepRaf(5000);
+  const afterClamp = engine52.getState().currentTick;
+  engine52.pause();
+  const pausedPlaying = engine52.getState().playing;
+  // Test seek & step helpers
+  engine52.seekProgress(0.5); // 1128
+  const atHalfTick = engine52.getState().currentTick;
+  const atHalfFrame = engine52.sampleFrame();
+  const p1AtHalf = atHalfFrame.players.find((p) => p.playerId === 'steam:101');
+  engine52.stepSeconds(1); // +64 -> 1192
+  const afterStepSec = engine52.getState().currentTick;
+  engine52.stepTicks(-32); // 1160
+  const afterStepTick = engine52.getState().currentTick;
+  // Test auto-stop at endTick with 4x speed
+  engine52.setSpeed(4);
+  engine52.play();
+  stepRaf(250); // +64 -> 1224
+  stepRaf(250); // +64 -> clamped to 1256, auto-stop
+  const endSt = engine52.getState();
+  engine52.seekSeconds(0.5);
+  const seekSecTick = engine52.getState().currentTick;
+  const countBeforeDestroy = emittedFrames.length;
+  engine52.destroy();
+  engine52.seekTick(1100);
+  const countAfterDestroy = emittedFrames.length;
+
+  const engineOk52 =
+    swOk52 &&
+    initSt.roundNumber === 1 && initSt.startTick === 1000 && initSt.endTick === 1256 &&
+    initSt.durationSec === 4 && initSt.hasReplayFrames === true && initSt.playerCount === 2 &&
+    roundsList52.length === 1 && roundsList52[0].hasReplayFrames === true &&
+    initFrame52.utilityThrows.length === 1 && initFrame52.utilityThrows[0].points.length === 2 &&
+    initFrame52.players[0].radarPos != null && Number.isFinite(initFrame52.players[0].radarPos.radar_x) &&
+    startPlaySt.playing === true &&
+    after1x === 1016 && after2x === 1048 && after05x === 1056 && afterClamp === 1064 &&
+    pausedPlaying === false && cancelledIds.length > 0 &&
+    atHalfTick === 1128 &&
+    p1AtHalf.x === -900 && p1AtHalf.y === -450 && p1AtHalf.yaw === 180 &&
+    afterStepSec === 1192 && afterStepTick === 1160 &&
+    endSt.currentTick === 1256 && endSt.playing === false &&
+    seekSecTick === 1032 &&
+    countAfterDestroy === countBeforeDestroy;
+
+  assert(
+    angleOk52 && searchOk52 && interpOk52 && trajOk52 && engineOk52,
+    'Action 3.2.1 ReplayEngine VM suite passes (binary search, linear x/y/z, ±180° shortestAngleLerp, null safety, alive->dead hold guard, delta trajectory decode, 64-tick rAF speeds 0.5x/1x/2x/4x, dt clamp, seek/step, destroy & SW v64+)',
+    `sw=v${swVer52}, angle=${angleOk52}, search=${searchOk52}, interp=${interpOk52}, traj=${trajOk52}, engine=${engineOk52}, after1x=${after1x}, after2x=${after2x}, after05x=${after05x}, afterClamp=${afterClamp}, p1Half=${JSON.stringify(p1AtHalf && { x: p1AtHalf.x, y: p1AtHalf.y, yaw: p1AtHalf.yaw })}, end=${JSON.stringify({ tick: endSt.currentTick, playing: endSt.playing })}`,
+    'Action 3.2.1 ReplayEngine VM verification passed'
+  );
+}
+
+// ============================================================================
+// [53] Action 3.2.2 — Live 10-Player Replay Layer SVG Renderer VM Verification
+// ============================================================================
+{
+  console.log('\n[53] Action 3.2.2 — Live 10-Player Replay Layer (CT/T, FOV, HP, Bomb, Weapon, Dead X, Multi-Floor)');
+  const radarSrc53 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const swSrc53 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+  const swVer53 = Number(swSrc53.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const swOk53 = swVer53 >= 65;
+
+  const radarSb53 = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSb53.globalThis = radarSb53.window;
+  vm.runInNewContext(radarSrc53, radarSb53, { filename: 'public/radar-map.js' });
+  const Radar53 = radarSb53.window.CS2RadarMap || radarSb53.module.exports;
+
+  // 53A: Yaw angle conversion, weapon short labels, FOV cone, opacity rules
+  const yawOk53 =
+    Radar53.worldYawToRadarAngleRad(0) === 0 &&
+    Math.abs(Radar53.worldYawToRadarAngleRad(90) - (-Math.PI / 2)) < 1e-9 &&
+    Math.abs(Radar53.worldYawToRadarAngleRad(-90) - (Math.PI / 2)) < 1e-9 &&
+    Math.abs(Radar53.worldYawToRadarAngleRad(180) - (-Math.PI)) < 1e-9 &&
+    Radar53.worldYawToRadarAngleRad(null) === null &&
+    Radar53.worldYawToRadarAngleRad('') === null;
+
+  const weaponOk53 =
+    Radar53.formatReplayWeaponShort('weapon_ak47') === 'AK' &&
+    Radar53.formatReplayWeaponShort('m4a1_silencer') === 'M4A1-S' &&
+    Radar53.formatReplayWeaponShort('awp') === 'AWP' &&
+    Radar53.formatReplayWeaponShort('c4') === 'C4' &&
+    Radar53.formatReplayWeaponShort('knife_karambit') === 'KNIFE' &&
+    Radar53.formatReplayWeaponShort(null) === '';
+
+  const fovOk53 =
+    Radar53.buildReplayFovConePath(512, 512, 0).startsWith('M 512.0 512.0 L ') &&
+    Radar53.buildReplayFovConePath(512, 512, null) === '';
+
+  const opacityOk53 =
+    Radar53.resolveReplayPlayerLevelOpacity('lower', 'all', true) === 1 &&
+    Radar53.resolveReplayPlayerLevelOpacity('upper', 'upper', true) === 1 &&
+    Radar53.resolveReplayPlayerLevelOpacity('lower', 'upper', true) === 0.26 &&
+    Radar53.resolveReplayPlayerLevelOpacity('upper', 'lower', true) === 0.26 &&
+    Radar53.resolveReplayPlayerLevelOpacity(null, 'upper', true) === 0.85 &&
+    Radar53.resolveReplayPlayerLevelOpacity('lower', 'upper', false) === 1;
+
+  // 53B: Full 10-player frame on de_nuke (5 CT + 5 T, 2 dead, 1 bomb carrier, 1 null HP, 1 XSS name, multi-floor)
+  const tenPlayers53 = [
+    { playerId: 'steam:ct1', displayName: 'CT1', side: 'CT', alive: true, health: 100, yaw: 0, activeWeapon: 'm4a1_silencer', radarPos: { radar_x: 420, radar_y: 480, level: 'upper' } },
+    { playerId: 'steam:ct2', displayName: 'CT2', side: 'CT', alive: true, health: 45, yaw: 90, activeWeapon: 'awp', radarPos: { radar_x: 500, radar_y: 520, level: 'lower' } },
+    { playerId: 'steam:ct3', displayName: 'CT3', side: 'CT', alive: true, health: null, yaw: null, activeWeapon: null, radarPos: { radar_x: 540, radar_y: 450, level: 'upper' } },
+    { playerId: 'steam:ct4', displayName: 'CT4', side: 'CT', alive: true, health: 18, yaw: 180, activeWeapon: 'usp_silencer', radarPos: { radar_x: 480, radar_y: 600, level: 'upper' } },
+    { playerId: 'steam:ct5', displayName: 'CT5', side: 'CT', alive: false, health: 0, yaw: 0, activeWeapon: null, radarPos: { radar_x: 460, radar_y: 410, level: 'upper' } },
+    { playerId: 'steam:t1', displayName: '<script>x</script>', side: 'T', alive: true, health: 92, yaw: -90, activeWeapon: 'c4', hasBomb: true, radarPos: { radar_x: 610, radar_y: 520, level: 'upper' } },
+    { playerId: 'steam:t2', displayName: 'T2', side: 'T', alive: true, health: 100, yaw: 45, activeWeapon: 'ak47', radarPos: { radar_x: 640, radar_y: 470, level: 'lower' } },
+    { playerId: 'steam:t3', displayName: 'T3', side: 'T', alive: true, health: 75, yaw: -30, activeWeapon: 'glock', radarPos: { radar_x: 680, radar_y: 550, level: 'upper' } },
+    { playerId: 'steam:t4', displayName: 'T4', side: 'T', alive: true, health: 60, yaw: 120, activeWeapon: 'smokegrenade', radarPos: { radar_x: 590, radar_y: 630, level: 'upper' } },
+    { playerId: 'steam:t5', displayName: 'T5', side: 'T', alive: false, health: 0, yaw: 15, activeWeapon: null, radarPos: { radar_x: 700, radar_y: 490, level: 'lower' } },
+  ];
+
+  const nukeUpperSvg53 = Radar53.renderReplayPlayersSvg(tenPlayers53, {
+    mapKey: 'de_nuke',
+    levelFilter: 'upper',
+    isMultiLevel: true,
+    focusPlayerId: 'steam:ct1',
+    isFa: false,
+  });
+
+  const all10Count = (nukeUpperSvg53.match(/class="cs2-replay-player /g) || []).length;
+  const deadCount = (nukeUpperSvg53.match(/data-replay-alive="0"/g) || []).length;
+  const aliveCount = (nukeUpperSvg53.match(/data-replay-alive="1"/g) || []).length;
+  const fovCount = (nukeUpperSvg53.match(/class="cs2-replay-fov"/g) || []).length;
+  const hpBarCount = (nukeUpperSvg53.match(/class="cs2-replay-hp-bar"/g) || []).length;
+  const bombBadgeCount = (nukeUpperSvg53.match(/class="cs2-replay-bomb-badge"/g) || []).length;
+  const dimmedCount = (nukeUpperSvg53.match(/data-replay-dimmed="1"/g) || []).length;
+  const deadBeforeAlive = nukeUpperSvg53.indexOf('data-replay-alive="0"') < nukeUpperSvg53.indexOf('data-replay-alive="1"');
+  const xssSafe53 = !nukeUpperSvg53.includes('<script>') && nukeUpperSvg53.includes('&lt;script&gt;');
+  const hasColors53 = nukeUpperSvg53.includes('#38bdf8') && nukeUpperSvg53.includes('#f59e0b');
+  const hasWeapons53 = nukeUpperSvg53.includes('>M4A1-S<') && nukeUpperSvg53.includes('>AWP<') && nukeUpperSvg53.includes('>AK<') && nukeUpperSvg53.includes('>C4<');
+  const hasFocusRing53 = nukeUpperSvg53.includes('class="cs2-replay-focus-ring"');
+  const hasHpColors53 = nukeUpperSvg53.includes('#4ade80') && nukeUpperSvg53.includes('#facc15') && nukeUpperSvg53.includes('#f87171');
+
+  const layerOk53 =
+    all10Count === 10 &&
+    deadCount === 2 &&
+    aliveCount === 8 &&
+    fovCount === 7 && // 8 alive minus ct3 (yaw=null)
+    hpBarCount === 7 && // 8 alive minus ct3 (health=null)
+    bombBadgeCount === 1 &&
+    dimmedCount === 3 && // ct2, t2, t5 are on 'lower' while filter='upper'
+    deadBeforeAlive &&
+    xssSafe53 &&
+    hasColors53 &&
+    hasWeapons53 &&
+    hasFocusRing53 &&
+    hasHpColors53;
+
+  // 53C: Integration with renderRadarSvgMarkup (no interference with static layers) + bomb carrier tracking in ReplayEngine
+  const sampleDs53 = Radar53.extractMatchRadarPoints({
+    mapName: 'de_nuke',
+    focusScope: 'match',
+    overview: {
+      match: { map_name: 'de_nuke' },
+      radar_summary: { kills: [{ radar_x: 300, radar_y: 300, count: 1 }] },
+    },
+  });
+  const staticSvg53 = Radar53.renderRadarSvgMarkup(sampleDs53, { layers: { kills: true } });
+  const replaySvg53 = Radar53.renderRadarSvgMarkup(sampleDs53, { replayMode: true, levelFilter: 'upper', layers: { kills: true } }, { replayPlayers: tenPlayers53 });
+  const modeIsolationOk53 =
+    staticSvg53.includes('data-pt-type="kills"') &&
+    !staticSvg53.includes('cs2-radar-layer-replay-players') &&
+    !replaySvg53.includes('data-pt-type="kills"') &&
+    replaySvg53.includes('cs2-radar-layer-replay-players');
+
+  const carrierEngine53 = Radar53.createReplayEngine({
+    coordinate_system: { map_name: 'de_mirage', quantization_game_units: 0.25 },
+    player_index: [{ player_id: 'steam:t1', display_name: 'T1', team_id: 'team:t' }],
+    rounds: [{
+      round_number: 1,
+      side_by_team: { 'team:t': 'T' },
+      boundaries: { live_start_tick: 100, official_end_tick: 300 },
+      events: [
+        { type: 'bomb', tick: 120, action: 'pickup', actor_id: 'steam:t1' },
+        { type: 'bomb', tick: 220, action: 'planted', actor_id: 'steam:t1' },
+      ],
+      snapshots_by_player: [{
+        player_id: 'steam:t1',
+        rows: [
+          [100, 0, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+          [300, 400, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+        ],
+      }],
+    }],
+  });
+  const fBeforePickup = carrierEngine53.sampleFrame(110);
+  const fWhileCarried = carrierEngine53.sampleFrame(160);
+  const fAfterPlant = carrierEngine53.sampleFrame(250);
+  const carrierOk53 =
+    fBeforePickup.bombCarrierId === null && fBeforePickup.players[0].hasBomb === false &&
+    fWhileCarried.bombCarrierId === 'steam:t1' && fWhileCarried.players[0].hasBomb === true &&
+    fAfterPlant.bombCarrierId === null && fAfterPlant.players[0].hasBomb === false;
+
+  assert(
+    swOk53 && yawOk53 && weaponOk53 && fovOk53 && opacityOk53 && layerOk53 && modeIsolationOk53 && carrierOk53,
+    'Action 3.2.2 live 10-player replay layer renders CT/T circles, FOV cones, mini HP bars, C4 bomb badge, weapons, dead X markers, multi-floor dimming, XSS safety, static/replay separation & bomb carrier tracking (SW v65+)',
+    `sw=v${swVer53}, yaw=${yawOk53}, weapon=${weaponOk53}, fov=${fovOk53}, opacity=${opacityOk53}, layer=${layerOk53} (all=${all10Count},dead=${deadCount},alive=${aliveCount},fov=${fovCount},hp=${hpBarCount},bomb=${bombBadgeCount},dim=${dimmedCount}), modeIso=${modeIsolationOk53}, carrier=${carrierOk53}`,
+    'Action 3.2.2 live 10-player replay layer verified'
+  );
+}
+
+// ============================================================================
+// [54] Action 3.2.3 — Live Utility, Tracers, Kill Feed & 40s C4 Bomb Timer
+// ============================================================================
+{
+  console.log('\n[54] Action 3.2.3 — Live Utility Effects, Tracers, Kill Feed & 40s C4 Countdown');
+  const radarSrc54 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const swSrc54 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+  const swVer54 = Number(swSrc54.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const swOk54 = swVer54 >= 66;
+
+  const radarSb54 = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSb54.globalThis = radarSb54.window;
+  vm.runInNewContext(radarSrc54, radarSb54, { filename: 'public/radar-map.js' });
+  const Radar54 = radarSb54.window.CS2RadarMap || radarSb54.module.exports;
+
+  const utilityThrows54 = [
+    {
+      throw_id: 'smk1',
+      utility_type: 'smokegrenade',
+      throw_tick: 1000,
+      detonate_tick: 1128, // 2s flight @ 64 tick
+      start_radar_position: { radar_x: 200, radar_y: 300 },
+      end_radar_position: { radar_x: 400, radar_y: 300 },
+      points: [
+        { tick: 1000, x: -1000, y: -500, z: 0 },
+        { tick: 1128, x: -600, y: -500, z: 0 },
+      ],
+    },
+    {
+      throw_id: 'mol1',
+      utility_type: 'molotov',
+      throw_tick: 1000,
+      detonate_tick: 1064,
+      start_radar_position: { radar_x: 300, radar_y: 300 },
+      end_radar_position: { radar_x: 500, radar_y: 400 },
+    },
+    {
+      throw_id: 'fls1',
+      utility_type: 'flashbang',
+      throw_tick: 1050,
+      detonate_tick: 1100,
+      start_radar_position: { radar_x: 250, radar_y: 250 },
+      end_radar_position: { radar_x: 420, radar_y: 260 },
+    },
+    {
+      throw_id: 'he1',
+      utility_type: 'hegrenade',
+      throw_tick: 1050,
+      detonate_tick: 1100,
+      start_radar_position: { radar_x: 250, radar_y: 250 },
+      end_radar_position: { radar_x: 460, radar_y: 290 },
+    },
+  ];
+
+  // Smoke flight midpoint (1064), active (1200), fade last 2s (1128 + 17*64 = 2216), expired (1128 + 18*64 = 2280)
+  const uFlight = Radar54.computeReplayActiveUtility(utilityThrows54, 1064, 64, 'de_mirage');
+  const smkFlight = uFlight.find((u) => u.throwId === 'smk1');
+  const uFade = Radar54.computeReplayActiveUtility(utilityThrows54, 1128 + 17 * 64, 64, 'de_mirage');
+  const smkFade = uFade.find((u) => u.throwId === 'smk1');
+  const uExp = Radar54.computeReplayActiveUtility(utilityThrows54, 1128 + 18 * 64 + 1, 64, 'de_mirage');
+
+  // Molotov active at detonate+3s (1256), expired at detonate+7s (1512)
+  const molActive = Radar54.computeReplayActiveUtility(utilityThrows54, 1064 + 3 * 64, 64, 'de_mirage').find((u) => u.throwId === 'mol1');
+  const molExpired = Radar54.computeReplayActiveUtility(utilityThrows54, 1064 + 7 * 64 + 1, 64, 'de_mirage').find((u) => u.throwId === 'mol1');
+
+  // Flash active at detonate+0.6s (1138), expired at detonate+1.2s (1178)
+  const flsActive = Radar54.computeReplayActiveUtility(utilityThrows54, 1100 + 38, 64, 'de_mirage').find((u) => u.throwId === 'fls1');
+  const flsExpired = Radar54.computeReplayActiveUtility(utilityThrows54, 1100 + 78, 64, 'de_mirage').find((u) => u.throwId === 'fls1');
+
+  // HE wave active at detonate+0.4s (1125), expired at detonate+1.0s (1164)
+  const heActive = Radar54.computeReplayActiveUtility(utilityThrows54, 1100 + 25, 64, 'de_mirage').find((u) => u.throwId === 'he1');
+  const heExpired = Radar54.computeReplayActiveUtility(utilityThrows54, 1100 + 64, 64, 'de_mirage').find((u) => u.throwId === 'he1');
+
+  const utilTimingOk54 =
+    smkFlight?.state === 'in_flight' && smkFlight.trail.length === 2 &&
+    smkFade?.state === 'active_smoke' && Math.abs(smkFade.remainingSec - 1) < 0.05 && Math.abs(smkFade.fadeRatio - 0.5) < 0.05 &&
+    uExp.every((u) => u.throwId !== 'smk1') &&
+    molActive?.state === 'active_fire' && !molExpired &&
+    flsActive?.state === 'flash_wave' && flsActive.progress > 0.4 && flsActive.progress < 0.6 && !flsExpired &&
+    heActive?.state === 'he_wave' && !heExpired;
+
+  // Events: 5 kills (feed cap = 4 newest first), tracers, and 40s C4 bomb lifecycle
+  const events54 = [
+    { type: 'shot', tick: 1200, actor_side: 'CT', radar_position: { radar_x: 300, radar_y: 300 }, target_position: { x: 0, y: 0 }, target_radar_position: { radar_x: 500, radar_y: 320 } },
+    { type: 'kill', tick: 1100, actor_name: 'K1', victim_name: 'V1', actor_side: 'CT', victim_side: 'T', weapon: 'ak47', headshot: true, radar_position: { radar_x: 300, radar_y: 300 }, target_radar_position: { radar_x: 450, radar_y: 350 } },
+    { type: 'kill', tick: 1150, actor_name: 'K2', victim_name: 'V2', actor_side: 'T', victim_side: 'CT', weapon: 'awp', radar_position: { radar_x: 400, radar_y: 300 }, target_radar_position: { radar_x: 500, radar_y: 400 } },
+    { type: 'kill', tick: 1210, actor_name: 'K3', victim_name: 'V3', actor_side: 'CT', victim_side: 'T', weapon: 'm4a1_silencer', radar_position: { radar_x: 320, radar_y: 310 }, target_radar_position: { radar_x: 480, radar_y: 320 } },
+    { type: 'kill', tick: 1215, actor_name: '<script>K4</script>', victim_name: 'V4', actor_side: 'T', victim_side: 'CT', weapon: 'deagle', headshot: true, radar_position: { radar_x: 340, radar_y: 330 }, target_radar_position: { radar_x: 510, radar_y: 360 } },
+    { type: 'kill', tick: 1220, actor_name: 'K5', victim_name: 'V5', actor_side: 'CT', victim_side: 'T', weapon: 'usp_silencer', radar_position: { radar_x: 350, radar_y: 350 }, target_radar_position: { radar_x: 520, radar_y: 370 } },
+    { type: 'bomb', tick: 1000, action: 'pickup', actor_id: 'steam:t1' },
+    { type: 'bomb', tick: 1200, action: 'planted', actor_id: 'steam:t1', bombsite: 'A', radar_position: { radar_x: 700, radar_y: 380 } },
+  ];
+
+  const tracers54 = Radar54.computeReplayTracers(events54, 1222, 64, 'de_mirage');
+  const feed54 = Radar54.computeReplayKillFeed(events54, 1222);
+  const bombPlanted = Radar54.computeReplayBombState(events54, 1200 + 32 * 64, 64, 'de_mirage'); // 8s left -> urgent
+  const bombCritical = Radar54.computeReplayBombState(events54, 1200 + 37 * 64, 64, 'de_mirage'); // 3s left -> critical
+  const bombExploded = Radar54.computeReplayBombState(events54, 1200 + 40 * 64, 64, 'de_mirage'); // 0s -> exploded
+  const bombDefused = Radar54.computeReplayBombState(
+    [...events54, { type: 'bomb', tick: 1200 + 25 * 64, action: 'defused', actor_id: 'steam:ct1' }],
+    1200 + 30 * 64,
+    64,
+    'de_mirage'
+  );
+
+  const eventsOk54 =
+    tracers54.length === 4 && // shot@1200 + kills@1210,1215,1220 inside 0.45s (28.8 ticks) window
+    feed54.length === 4 &&
+    feed54[0].attackerName === 'K5' &&
+    feed54[3].attackerName === 'K2' &&
+    bombPlanted.status === 'planted' && Math.abs(bombPlanted.remainingSec - 8) < 0.05 && bombPlanted.urgent === true && bombPlanted.critical === false &&
+    bombCritical.status === 'planted' && Math.abs(bombCritical.remainingSec - 3) < 0.05 && bombCritical.critical === true &&
+    bombExploded.status === 'exploded' && bombExploded.remainingSec === 0 &&
+    bombDefused.status === 'defused' && Math.abs(bombDefused.remainingSec - 15) < 0.05;
+
+  // Integrated Z-order & XSS rendering through renderRadarSvgMarkup
+  const fullFrame54 = {
+    tick: 1222,
+    players: [{ playerId: 'steam:t1', displayName: 'T1', side: 'T', alive: true, health: 80, yaw: 0, activeWeapon: 'ak47', radarPos: { radar_x: 400, radar_y: 400 } }],
+    activeUtility: [smkFlight, smkFade, molActive, flsActive, heActive].filter(Boolean),
+    tracers: tracers54,
+    killFeed: feed54,
+    bombState: bombPlanted,
+  };
+  const ds54 = Radar54.extractMatchRadarPoints({
+    mapName: 'de_mirage',
+    overview: { match: { map_name: 'de_mirage' } },
+  });
+  const svg54 = Radar54.renderRadarSvgMarkup(ds54, { replayMode: true, replayFrame: fullFrame54 });
+  const zOrderOk54 =
+    svg54.indexOf('cs2-radar-layer-replay-effects') > 0 &&
+    svg54.indexOf('cs2-radar-layer-replay-effects') < svg54.indexOf('cs2-radar-layer-replay-players') &&
+    svg54.indexOf('cs2-radar-layer-replay-players') < svg54.indexOf('cs2-radar-layer-replay-hud');
+  const svgContentsOk54 =
+    svg54.includes('data-replay-effect="smoke"') &&
+    svg54.includes('data-replay-effect="molotov"') &&
+    svg54.includes('data-replay-effect="flash"') &&
+    svg54.includes('data-replay-effect="he"') &&
+    svg54.includes('data-replay-effect="in_flight"') &&
+    svg54.includes('data-replay-tracer="kill"') &&
+    svg54.includes('data-replay-bomb-timer="planted"') &&
+    svg54.includes('C4 · 8.0s') &&
+    svg54.includes('data-replay-killfeed-count="4"') &&
+    !svg54.includes('<script>') &&
+    svg54.includes('&lt;script&gt;');
+
+  // ReplayEngine sampleFrame integration check
+  const eng54 = Radar54.createReplayEngine({
+    coordinate_system: { map_name: 'de_mirage', quantization_game_units: 0.25 },
+    player_index: [{ player_id: 'steam:t1', display_name: 'T1', team_id: 'team:t' }],
+    rounds: [{
+      round_number: 1,
+      side_by_team: { 'team:t': 'T' },
+      boundaries: { live_start_tick: 1000, official_end_tick: 4000 },
+      events: events54,
+      utility_throws: utilityThrows54,
+      snapshots_by_player: [{
+        player_id: 'steam:t1',
+        rows: [
+          [1000, 0, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+          [4000, 0, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+        ],
+      }],
+    }],
+  });
+  const engFrame54 = eng54.sampleFrame(1222);
+  const engOk54 =
+    engFrame54.bombState.status === 'planted' &&
+    engFrame54.killFeed.length === 4 &&
+    engFrame54.tracers.length === 4 &&
+    engFrame54.activeUtility.length === 2 &&
+    engFrame54.activeUtility.some((u) => u.state === 'active_smoke') &&
+    engFrame54.activeUtility.some((u) => u.state === 'active_fire') &&
+    engFrame54.players[0].hasBomb === false; // bomb already planted
+
+  assert(
+    swOk54 && utilTimingOk54 && eventsOk54 && zOrderOk54 && svgContentsOk54 && engOk54,
+    'Action 3.2.3 live replay utility (in-flight trajectory, 18s smoke fade, 7s molotov, 1.2s flash, 0.9s HE), tracers, mini Kill Feed, 40s C4 countdown, Z-order & XSS safety pass (SW v66+)',
+    `sw=v${swVer54}, util=${utilTimingOk54}, events=${eventsOk54}, zOrder=${zOrderOk54}, svg=${svgContentsOk54}, eng=${engOk54}, tracers=${tracers54.length}, feed=${feed54.length}`,
+    'Action 3.2.3 live replay utility, events & 40s C4 bomb timer verified'
+  );
+}
+
+// ============================================================================
+// [55] Action 3.2.4 — Fullscreen Radar Replay Controller HUD & Keyboard/Touch
+// ============================================================================
+{
+  console.log('\n[55] Action 3.2.4 — Fullscreen Radar Replay Controller HUD & Keyboard Shortcuts');
+  const radarSrc55 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const baseCss55 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'base.css'), 'utf8');
+  const swSrc55 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+  const swVer55 = Number(swSrc55.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const swOk55 = swVer55 >= 67;
+
+  const radarSb55 = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSb55.globalThis = radarSb55.window;
+  vm.runInNewContext(radarSrc55, radarSb55, { filename: 'public/radar-map.js' });
+  const Radar55 = radarSb55.window.CS2RadarMap || radarSb55.module.exports;
+
+  const clockOk55 =
+    Radar55.formatReplayClock(0) === '0:00' &&
+    Radar55.formatReplayClock(-5) === '0:00' &&
+    Radar55.formatReplayClock(NaN) === '0:00' &&
+    Radar55.formatReplayClock(65.4) === '1:05' &&
+    Radar55.formatReplayClock(125) === '2:05';
+
+  const labelOk55 =
+    Radar55.formatReplayRoundLabel({ roundNumber: 1, phase: 'regulation' }, false) === 'R1' &&
+    Radar55.formatReplayRoundLabel({ roundNumber: 24, phase: 'regulation' }, false) === 'R24' &&
+    Radar55.formatReplayRoundLabel({ roundNumber: 25, phase: 'overtime' }, false) === 'R25 · OT1' &&
+    Radar55.formatReplayRoundLabel({ roundNumber: 1, phase: 'knife' }, true) === 'کارد' &&
+    Radar55.formatReplayRoundLabel({ roundNumber: 1, phase: 'knife' }, false) === 'KNIFE';
+
+  const sampleRound55 = {
+    events: [
+      { type: 'kill', tick: 1500, actor_side: 'CT', actor_name: '<img src=x onerror=1>' },
+      { type: 'bomb', tick: 2000, action: 'planted', bombsite: 'A' },
+      { type: 'bomb', tick: 2500, action: 'defused' },
+      { type: 'bomb', tick: 3000, action: 'exploded' },
+      { type: 'shot', tick: 1200 },
+    ],
+  };
+  const markers55 = Radar55.extractReplayTimelineMarkers(sampleRound55, 1000, 3000);
+  const emptyMarkers55 = Radar55.extractReplayTimelineMarkers(sampleRound55, 1000, 1000);
+  const markersOk55 =
+    markers55.length === 4 &&
+    emptyMarkers55.length === 0 &&
+    markers55[0].kind === 'kill' && Math.abs(markers55[0].ratio - 0.25) < 0.001 &&
+    markers55[1].kind === 'plant' && Math.abs(markers55[1].ratio - 0.5) < 0.001 &&
+    markers55[2].kind === 'defuse' && Math.abs(markers55[2].ratio - 0.75) < 0.001 &&
+    markers55[3].kind === 'explode' && markers55[3].ratio === 1;
+
+  const rounds55 = [
+    { roundNumber: 1, phase: 'regulation', hasReplayFrames: true },
+    { roundNumber: 2, phase: 'regulation', hasReplayFrames: false },
+    { roundNumber: 25, phase: 'overtime', hasReplayFrames: true },
+  ];
+  const barFa55 = Radar55.renderReplayControllerBarHtml({
+    isFa: true,
+    rounds: rounds55,
+    activeRoundNumber: 25,
+    playing: true,
+    hasReplayFrames: true,
+    speed: 2,
+    elapsedSec: 32,
+    durationSec: 115,
+    progress: 0.28,
+    markers: markers55,
+  });
+  const barEmptyEn55 = Radar55.renderReplayControllerBarHtml({
+    isFa: false,
+    rounds: rounds55,
+    activeRoundNumber: 2,
+    playing: false,
+    hasReplayFrames: false,
+    speed: 1,
+    elapsedSec: 0,
+    durationSec: 0,
+    progress: 0,
+    markers: [],
+  });
+  const barHtmlOk55 =
+    barFa55.includes('data-fs-replay-round') &&
+    barFa55.includes('R25 · OT1') &&
+    barFa55.includes('بدون فریم') &&
+    barFa55.includes('data-fs-replay-action="toggle-play"') &&
+    barFa55.includes('aria-pressed="true"') &&
+    barFa55.includes('dir="ltr"') &&
+    barFa55.includes('data-fs-replay-scrubber') &&
+    barFa55.includes('cs2-radar-replay-marker is-plant') &&
+    barFa55.includes('cs2-radar-replay-marker is-defuse') &&
+    barFa55.includes('inset-inline-start:50.00%') &&
+    barFa55.includes('data-fs-replay-speed="0.5"') &&
+    barFa55.includes('data-fs-replay-speed="1"') &&
+    barFa55.includes('data-fs-replay-speed="2"') &&
+    barFa55.includes('data-fs-replay-speed="4"') &&
+    barFa55.includes('0:32 / 1:55') &&
+    !barFa55.includes('<img src=x') &&
+    barFa55.includes('&lt;img src=x') &&
+    barEmptyEn55.includes('cs2-radar-replay-empty') &&
+    barEmptyEn55.includes('no frames') &&
+    barEmptyEn55.includes(' disabled');
+
+  const wiringOk55 =
+    radarSrc55.includes('data-fs-mode="overview"') &&
+    radarSrc55.includes('data-fs-mode="replay"') &&
+    radarSrc55.includes("ev.code === 'Space'") &&
+    radarSrc55.includes("ev.key === 'ArrowLeft'") &&
+    radarSrc55.includes("ev.key === 'ArrowRight'") &&
+    radarSrc55.includes('inFormControl') &&
+    radarSrc55.includes('replayEngine.destroy()') &&
+    radarSrc55.includes('callbacks.initialRoundNumber') &&
+    radarSrc55.includes('callbacks.initialSeconds') &&
+    radarSrc55.includes('syncReplayFrameDom') &&
+    !radarSrc55.match(/onFrame:\s*\(frame\)\s*=>\s*renderFsChrome/);
+
+  const cssBlockStart55 = baseCss55.indexOf('/* ============================================================================\n * Action 3.2.4');
+  const cssBlock55 = cssBlockStart55 >= 0 ? baseCss55.slice(cssBlockStart55) : '';
+  const cssOk55 =
+    cssBlock55.includes('.cs2-radar-fs__replay-bar') &&
+    cssBlock55.includes('border-block-start:') &&
+    cssBlock55.includes('padding-inline:') &&
+    cssBlock55.includes('direction: ltr;') &&
+    !/\b(left|right)\s*:/.test(cssBlock55) &&
+    baseCss55.includes('.cs2-radar-replay-scrubber::-webkit-slider-thumb') &&
+    baseCss55.includes('min-height: 40px;');
+
+  assert(
+    swOk55 && clockOk55 && labelOk55 && markersOk55 && barHtmlOk55 && wiringOk55 && cssOk55,
+    'Action 3.2.4 fullscreen radar replay HUD (overview/replay toggle, round selector R1..OT, Play/Pause, timeline scrubber with kill/plant/defuse pips, 0.5x/1x/2x/4x speeds, Space/Arrows shortcuts, logical RTL/LTR & mobile CSS, non-destructive rAF DOM updates, SW v67+)',
+    `sw=v${swVer55}, clock=${clockOk55}, label=${labelOk55}, markers=${markersOk55}, bar=${barHtmlOk55}, wiring=${wiringOk55}, css=${cssOk55}`,
+    'Action 3.2.4 fullscreen replay controller verified'
+  );
+}
+
+// ============================================================================
+// [56] Action 3.3.1 — Turning Points "Play this round in radar" Jump
+// ============================================================================
+{
+  console.log('\n[56] Action 3.3.1 — Turning Points Jump to Live Round Replay');
+  const matchesDataSrc56 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches', 'matches-data.js'), 'utf8');
+  const matchesJsSrc56 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8');
+  const swSrc56 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+  const swVer56 = Number(swSrc56.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const swOk56 = swVer56 >= 68;
+
+  const fnMatch56 = matchesDataSrc56.match(/export function resolveTurningPointReplayJump\([\s\S]*?\n\}/);
+  const sb56 = { Number, String, Array, Math, Infinity, NaN, RegExp };
+  if (fnMatch56) {
+    vm.runInNewContext(fnMatch56[0].replace(/^export\s+/, ''), sb56, { filename: 'resolveTurningPointReplayJump.js' });
+  }
+  const jumpFn = sb56.resolveTurningPointReplayJump;
+
+  const deep56 = {
+    coordinate_system: { tick_rate: 64 },
+    rounds: [
+      {
+        round_number: 12,
+        boundaries: { live_start_tick: 1000, official_end_tick: 4000 },
+        snapshots_by_player: [{ player_id: 'steam:1', rows: [[1000], [4000]] }],
+        events: [
+          { type: 'kill', tick: 1500 },
+          { type: 'bomb', tick: 2600, action: 'planted' },
+        ],
+      },
+      {
+        round_number: 13,
+        boundaries: { live_start_tick: 5000, official_end_tick: 8000 },
+        snapshots_by_player: [],
+        events: [{ type: 'kill', tick: 5500 }],
+      },
+    ],
+  };
+
+  const explicitJump = jumpFn?.(deep56, 12, { tick: 3000 }, null, 4); // 3000 - 256 = 2744
+  const bombJump = jumpFn?.(deep56, 12, { reason: 'post_plant clutch' }, null, 4); // 2600 - 256 = 2344
+  const killJump = jumpFn?.(deep56, 12, { reason: 'eco upset' }, null, 4); // 1500 - 256 = 1244
+  const clampJump = jumpFn?.(deep56, 12, { tick: 1100 }, null, 4); // clamped to startTick 1000
+  const legacyJump = jumpFn?.(deep56, 13, { reason: 'eco upset' }, null, 4); // hasReplayFrames = false
+  const missingJump = jumpFn?.(deep56, 99, null, null, 4); // missing_round
+
+  const jumpLogicOk56 =
+    typeof jumpFn === 'function' &&
+    explicitJump?.hasReplayFrames === true && explicitJump.anchorSource === 'explicit' && explicitJump.targetTick === 2744 &&
+    bombJump?.anchorSource === 'bomb' && bombJump.targetTick === 2344 &&
+    killJump?.anchorSource === 'first_kill' && killJump.targetTick === 1244 &&
+    clampJump?.targetTick === 1000 &&
+    legacyJump?.hasReplayFrames === false && legacyJump.available === false &&
+    missingJump?.anchorSource === 'missing_round' && missingJump.available === false;
+
+  const wiringOk56 =
+    matchesJsSrc56.includes('resolveTurningPointReplayJump') &&
+    matchesJsSrc56.includes('data-tp-replay') &&
+    matchesJsSrc56.includes("initialMode: 'replay'") &&
+    matchesJsSrc56.includes('initialRoundNumber: jump.roundNumber ?? roundNum') &&
+    matchesJsSrc56.includes('initialTick: jump.hasReplayFrames ? jump.targetTick : null') &&
+    matchesJsSrc56.includes('deepDoc: localState.deepDoc || null') &&
+    matchesJsSrc56.includes('focusPlayerId');
+
+  assert(
+    swOk56 && jumpLogicOk56 && wiringOk56,
+    'Action 3.3.1 Turning Points "Play this round in radar" jump computes lead-in ticks (explicit/bomb/kill/clamped/legacy/missing) and wires fullscreen replay + focusPlayerId into matches.js (SW v68+)',
+    `sw=v${swVer56}, jump=${jumpLogicOk56}, wiring=${wiringOk56}, explicit=${explicitJump?.targetTick}, bomb=${bombJump?.targetTick}, kill=${killJump?.targetTick}`,
+    'Action 3.3.1 Turning Points replay jump verified'
+  );
+}
+
+// ============================================================================
+// [57] Action 3.3.2 — Phase 3 Closing Contract Gate (i18n, SW v69, Replay E2E)
+// ============================================================================
+{
+  console.log('\n[57] Action 3.3.2 — Phase 3 Closing Gate (radarReplay i18n, SW v69, ReplayEngine E2E & Zero-Secrets)');
+  const i18nSrc57 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
+  const srvLocaleSrc57 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'locales', 'registry.js'), 'utf8');
+  const swSrc57 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+  const radarSrc57 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const matchesJs57 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8');
+  const matchesData57 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches', 'matches-data.js'), 'utf8');
+
+  // 1) Classic VM check for client radarReplay i18n parity & zero Persian in en
+  const evalNsBlock57 = (marker, fromIdx) => {
+    const start = i18nSrc57.indexOf(marker, fromIdx);
+    if (start < 0) return null;
+    const openIdx = i18nSrc57.indexOf('{', start);
+    let depth = 0;
+    let endIdx = -1;
+    for (let i = openIdx; i < i18nSrc57.length; i += 1) {
+      const ch = i18nSrc57[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) { endIdx = i; break; }
+      }
+    }
+    if (endIdx < 0) return null;
+    return vm.runInNewContext(`(${i18nSrc57.slice(openIdx, endIdx + 1)})`, {});
+  };
+  const firstRadarIdx57 = i18nSrc57.indexOf('radarReplay: {');
+  const secondRadarIdx57 = firstRadarIdx57 >= 0 ? i18nSrc57.indexOf('radarReplay: {', firstRadarIdx57 + 1) : -1;
+  const faDict57 = firstRadarIdx57 >= 0 ? evalNsBlock57('radarReplay: {', firstRadarIdx57) : null;
+  const enDict57 = secondRadarIdx57 >= 0 ? evalNsBlock57('radarReplay: {', secondRadarIdx57) : null;
+  const faKeys57 = Object.keys(faDict57 || {}).sort();
+  const enKeys57 = Object.keys(enDict57 || {}).sort();
+  const persianRe57 = /[\u0600-\u06FF]/;
+  const clientI18nOk57 =
+    firstRadarIdx57 >= 0 &&
+    secondRadarIdx57 > firstRadarIdx57 &&
+    faKeys57.length >= 20 &&
+    JSON.stringify(faKeys57) === JSON.stringify(enKeys57) &&
+    enKeys57.every((k) => !persianRe57.test(String(enDict57[k] || '')));
+
+  // 2) Server registry check for radarReplay keys
+  const srvKeys = ['radarReplayTitle', 'radarReplayUnavailable', 'radarReplayBudgetNote', 'radarReplayTurnPointAction'];
+  const srvI18nOk57 = srvKeys.every((k) => (srvLocaleSrc57.match(new RegExp(`\\b${k}:`)) || []).length >= 1) &&
+    srvKeys.every((k) => (srvLocaleSrc57.match(new RegExp(`\\b${k}:`, 'g')) || []).length === 2);
+
+  // 3) SW v69 & Phase 3 precache assets
+  const swVer57 = Number(swSrc57.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const swAssetsOk57 =
+    swVer57 >= 69 &&
+    swSrc57.includes("'/radar-map.js'") &&
+    swSrc57.includes("'/js/pages/matches.js'") &&
+    swSrc57.includes("'/js/pages/matches/matches-data.js'") &&
+    swSrc57.includes("'/js/pages/matches/matches-views.js'");
+
+  // 4) ReplayEngine full end-to-end VM sanity (10 players + turning point jump + static isolation)
+  const radarSb57 = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSb57.globalThis = radarSb57.window;
+  vm.runInNewContext(radarSrc57, radarSb57, { filename: 'public/radar-map.js' });
+  const Radar57 = radarSb57.window.CS2RadarMap || radarSb57.module.exports;
+
+  const fnMatch57 = matchesData57.match(/export function resolveTurningPointReplayJump\([\s\S]*?\n\}/);
+  const jumpSb57 = { Number, String, Array, Math, Infinity, NaN, RegExp };
+  vm.runInNewContext(fnMatch57[0].replace(/^export\s+/, ''), jumpSb57, { filename: 'jump57.js' });
+
+  const players57 = [];
+  const snaps57 = [];
+  for (let i = 0; i < 10; i += 1) {
+    const isCt = i < 5;
+    const pid = `steam:${isCt ? 'ct' : 't'}${i}`;
+    players57.push({ player_id: pid, display_name: `P${i}`, team_id: isCt ? 'team:ct' : 'team:t' });
+    snaps57.push({
+      player_id: pid,
+      rows: [
+        [1000, (-500 + i * 40) * 4, -1800 * 4, 0, -1750, 0, 100, 100, true, isCt ? 'm4a1_silencer' : 'ak47', 4000, 4100],
+        [2000, (-400 + i * 40) * 4, -1700 * 4, 0, 1750, 0, i === 9 ? 0 : 80, 100, i !== 9, isCt ? 'm4a1_silencer' : 'ak47', 4000, 4100],
+      ],
+    });
+  }
+  const deep57 = {
+    coordinate_system: { map_name: 'de_mirage', tick_rate: 64, quantization_game_units: 0.25 },
+    player_index: players57,
+    rounds: [{
+      round_number: 7,
+      phase: 'regulation',
+      side_by_team: { 'team:ct': 'CT', 'team:t': 'T' },
+      boundaries: { live_start_tick: 1000, official_end_tick: 2000 },
+      events: [
+        { type: 'bomb', tick: 1500, action: 'planted', bombsite: 'A', radar_position: { radar_x: 680, radar_y: 420 } },
+        { type: 'kill', tick: 1700, actor_side: 'CT', victim_side: 'T', actor_name: 'P0', victim_name: 'P9', weapon: 'm4a1_silencer' },
+      ],
+      utility_throws: [],
+      snapshots_by_player: snaps57,
+    }],
+  };
+  const jump57 = jumpSb57.resolveTurningPointReplayJump(deep57, 7, { reason: 'bomb plant retake' }, null, 4);
+  const eng57 = Radar57.createReplayEngine(deep57, { roundNumber: jump57.roundNumber });
+  eng57.seekTick(jump57.targetTick);
+  const frameMid = eng57.sampleFrame(1500);
+  const ds57 = Radar57.extractMatchRadarPoints({ mapName: 'de_mirage' });
+  const replaySvg57 = Radar57.renderRadarSvgMarkup(ds57, { replayMode: true, replayFrame: frameMid, focusPlayerId: 'steam:ct0' });
+  const staticSvg57 = Radar57.renderRadarSvgMarkup(ds57, { replayMode: false });
+  eng57.destroy();
+
+  const e2eOk57 =
+    jump57.anchorSource === 'bomb' &&
+    jump57.targetTick === 1244 &&
+    frameMid.players.length === 10 &&
+    frameMid.bombState.status === 'planted' &&
+    replaySvg57.includes('cs2-replay-focus-ring') &&
+    replaySvg57.includes('data-replay-bomb-timer="planted"') &&
+    !staticSvg57.includes('cs2-radar-layer-replay-players') &&
+    !staticSvg57.includes('cs2-radar-layer-replay-hud');
+
+  // 5) Zero-secrets check across Phase 3 client modules (never store API keys or Drive tokens)
+  const p3Files57 = [radarSrc57, matchesJs57, matchesData57];
+  const zeroSecretsOk57 = p3Files57.every((src) => !/(localStorage|sessionStorage)\.setItem\([^)]*(token|key|secret|auth)/i.test(src));
+
+  assert(
+    clientI18nOk57 && srvI18nOk57 && swAssetsOk57 && e2eOk57 && zeroSecretsOk57,
+    'Action 3.3.2 Phase 3 closing contract gate passes: radarReplay fa/en i18n parity, server keys, SW v69 precache, 10-player ReplayEngine+TurningPoint E2E, static/replay isolation & zero-secrets',
+    `sw=v${swVer57}, i18nClient=${clientI18nOk57}(${faKeys57.length}), i18nSrv=${srvI18nOk57}, e2e=${e2eOk57}, secrets=${zeroSecretsOk57}`,
+    'Phase 3 (Animated 2D Round Replay) closing gate verified'
+  );
+}
+
+// ============================================================================
+// [58] Action 4.1.1 — Curated Bilingual Lineup Reference JSONs (9 CS2 Maps)
+// ============================================================================
+{
+  console.log('\n[58] Action 4.1.1 — Curated Bilingual Lineup Reference Data (/public/data/lineups/*.json)');
+  const lineupsDir58 = path.join(ROOT_DIR, 'public', 'data', 'lineups');
+  const radarSrc58 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+  const swSrc58 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+  const swVer58 = Number(swSrc58.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+
+  const radarSb58 = { module: { exports: {} }, exports: {}, window: {}, console, Math };
+  radarSb58.globalThis = radarSb58.window;
+  vm.runInNewContext(radarSrc58, radarSb58, { filename: 'public/radar-map.js' });
+  const Radar58 = radarSb58.window.CS2RadarMap || radarSb58.module.exports;
+
+  const expectedSlugs58 = ['mirage', 'inferno', 'dust2', 'ancient', 'anubis', 'nuke', 'vertigo', 'train', 'overpass'];
+  const multiLevelSlugs58 = new Set(['nuke', 'vertigo', 'train']);
+  const validSides58 = new Set(['T', 'CT']);
+  const validUtils58 = new Set(['smoke', 'flash', 'molotov', 'he']);
+  const validThrows58 = new Set(['jumpthrow', 'standing', 'running', 'w_jumpthrow', 'crouch']);
+  const cmdRegex58 = /^setpos\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?);\s*setang\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+0;?$/;
+  const persianRe58 = /[\u0600-\u06FF]/;
+
+  const indexPath58 = path.join(lineupsDir58, 'index.json');
+  const indexDoc58 = fs.existsSync(indexPath58) ? JSON.parse(fs.readFileSync(indexPath58, 'utf8')) : null;
+  const globalIds58 = new Set();
+  const seenThrowTypes58 = new Set();
+  let totalLineups58 = 0;
+  let schemaFailures58 = [];
+
+  for (const slug of expectedSlugs58) {
+    const filePath = path.join(lineupsDir58, `${slug}.json`);
+    if (!fs.existsSync(filePath)) {
+      schemaFailures58.push(`${slug}:missing_file`);
+      continue;
+    }
+    const doc = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const expectedMap = `de_${slug}`;
+    const isMulti = multiLevelSlugs58.has(slug);
+    if (doc.version !== 1 || doc.slug !== slug || doc.map !== expectedMap || doc.is_multi_level !== isMulti || !Array.isArray(doc.lineups)) {
+      schemaFailures58.push(`${slug}:bad_header`);
+      continue;
+    }
+
+    const idxEntry = indexDoc58?.maps?.find((m) => m.slug === slug);
+    if (!idxEntry || idxEntry.map !== expectedMap || idxEntry.lineup_count !== doc.lineups.length || idxEntry.is_multi_level !== isMulti || idxEntry.file !== `/data/lineups/${slug}.json`) {
+      schemaFailures58.push(`${slug}:index_mismatch`);
+    }
+
+    const sidesInMap = new Set();
+    const utilsInMap = new Set();
+
+    for (const item of doc.lineups) {
+      totalLineups58 += 1;
+      if (!item || typeof item !== 'object') {
+        schemaFailures58.push(`${slug}:non_object_item`);
+        continue;
+      }
+      if (!item.id || globalIds58.has(item.id)) schemaFailures58.push(`${slug}:${item.id}:dup_or_empty_id`);
+      globalIds58.add(item.id);
+
+      if (item.map !== expectedMap) schemaFailures58.push(`${item.id}:bad_map`);
+      if (!validSides58.has(item.side)) schemaFailures58.push(`${item.id}:bad_side`);
+      if (!validUtils58.has(item.utility_type)) schemaFailures58.push(`${item.id}:bad_utility`);
+      if (!validThrows58.has(item.throw_type)) schemaFailures58.push(`${item.id}:bad_throw`);
+      sidesInMap.add(item.side);
+      utilsInMap.add(item.utility_type);
+      seenThrowTypes58.add(item.throw_type);
+
+      if (!item.title_fa || !item.title_en || !item.aim_cue_fa || !item.aim_cue_en || !item.from_callout || !item.to_callout || !item.tickrate_note) {
+        schemaFailures58.push(`${item.id}:missing_text_fields`);
+      }
+      if (persianRe58.test(item.title_en) || persianRe58.test(item.aim_cue_en) || persianRe58.test(item.from_callout) || persianRe58.test(item.to_callout) || persianRe58.test(item.tickrate_note) || persianRe58.test(item.practice_cmd || '')) {
+        schemaFailures58.push(`${item.id}:persian_in_english_or_cmd`);
+      }
+
+      const cmdMatch = String(item.practice_cmd || '').trim().match(cmdRegex58);
+      if (!cmdMatch) {
+        schemaFailures58.push(`${item.id}:bad_practice_cmd`);
+        continue;
+      }
+
+      const sx = Number(cmdMatch[1]);
+      const sy = Number(cmdMatch[2]);
+      const sz = Number(cmdMatch[3]);
+      const pitch = Number(cmdMatch[4]);
+      const yaw = Number(cmdMatch[5]);
+      if (pitch < -89 || pitch > 89 || yaw < -180 || yaw > 180) {
+        schemaFailures58.push(`${item.id}:bad_angles`);
+      }
+
+      const standPt = Radar58.worldToRadarPoint(expectedMap, sx, sy, sz);
+      const fromResolved = Radar58.resolveAreaCallout(expectedMap, sx, sy, sz);
+      if (!standPt) {
+        schemaFailures58.push(`${item.id}:stand_out_of_radar`);
+      } else {
+        const dx = Math.abs((item.stand_radar_pos?.radar_x ?? -999) - standPt.radar_x);
+        const dy = Math.abs((item.stand_radar_pos?.radar_y ?? -999) - standPt.radar_y);
+        const expectedLevel = isMulti ? standPt.level : null;
+        if (dx > 0.15 || dy > 0.15 || item.stand_radar_pos?.level !== expectedLevel) {
+          schemaFailures58.push(`${item.id}:stand_projection_mismatch`);
+        }
+      }
+      if (fromResolved !== item.from_callout) {
+        schemaFailures58.push(`${item.id}:callout_mismatch(${fromResolved}!=${item.from_callout})`);
+      }
+
+      const lr = item.land_radar_pos;
+      const landLevelOk = isMulti ? (lr?.level === 'upper' || lr?.level === 'lower') : lr?.level === null;
+      if (!lr || typeof lr.radar_x !== 'number' || typeof lr.radar_y !== 'number' || lr.radar_x < 0 || lr.radar_x > 1024 || lr.radar_y < 0 || lr.radar_y > 1024 || !landLevelOk) {
+        schemaFailures58.push(`${item.id}:bad_land_pos`);
+      }
+
+      const throwDistPx = Math.hypot((lr?.radar_x ?? 0) - (item.stand_radar_pos?.radar_x ?? 0), (lr?.radar_y ?? 0) - (item.stand_radar_pos?.radar_y ?? 0));
+      if (throwDistPx < 20) {
+        schemaFailures58.push(`${item.id}:zero_length_throw`);
+      }
+    }
+
+    if (doc.lineups.length < 5 || !sidesInMap.has('T') || !sidesInMap.has('CT') || utilsInMap.size < 3) {
+      schemaFailures58.push(`${slug}:insufficient_coverage`);
+    }
+  }
+
+  const allThrowTypesCovered58 = validThrows58.size === seenThrowTypes58.size;
+
+  assert(
+    swVer58 >= 70 &&
+    indexDoc58?.maps?.length === 9 &&
+    totalLineups58 >= 54 &&
+    allThrowTypesCovered58 &&
+    schemaFailures58.length === 0,
+    'Action 4.1.1 curated lineup JSONs across all 9 maps pass strict schema, bilingual parity, setpos/setang projection, callout geometry, multi-level tags & SW v70',
+    `sw=v${swVer58}, maps=${indexDoc58?.maps?.length}, lineups=${totalLineups58}, throwTypes=${seenThrowTypes58.size}/5, failures=${JSON.stringify(schemaFailures58)}`,
+    'Action 4.1.1 curated lineup reference JSONs verified'
+  );
+}
+
+// ============================================================================
+// [59] Action 4.1.2 — Personal Drive lineups.json Load/Save/Upsert/Delete & Non-Blocking Sync
+// ============================================================================
+{
+  console.log('\n[59] Action 4.1.2 — Personal Google Drive lineups.json Store & Lifecycle');
+  const driveBarrelSrc59 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive.js'), 'utf8');
+  const driveAuthSrc59 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-auth.js'), 'utf8');
+  const driveIdxSrc59 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-index.js'), 'utf8');
+  const stateSrc59 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/state.js'), 'utf8');
+  const mapsMetaSrc59 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/maps-meta.js'), 'utf8');
+  const swSrc59 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+  const swVer59 = Number(swSrc59.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const exportsOk59 = [
+    'LINEUPS_FILE_NAME',
+    'normalizePersonalLineupRecord',
+    'loadDriveLineups',
+    'saveDriveLineups',
+    'upsertDriveLineup',
+    'deleteDriveLineup',
+  ].every((sym) => driveBarrelSrc59.includes(sym));
+
+  const stateWireOk59 =
+    stateSrc59.includes('createInitialLineups') &&
+    stateSrc59.includes('setPersonalLineups') &&
+    driveAuthSrc59.includes("LINEUPS_FILE_NAME = 'lineups.json'") &&
+    driveAuthSrc59.includes('lineupsFileId') &&
+    driveAuthSrc59.includes('loadLineupsPromise') &&
+    driveIdxSrc59.includes("void syncDrivePracticeState({ forceReload: true })");
+
+  // VM end-to-end CRUD simulation against real production slice from drive-index.js & maps-meta.js
+  const blockStart59 = driveIdxSrc59.indexOf('function normalizeRadarPointInput(');
+  const blockEnd59 = driveIdxSrc59.indexOf('\nexport async function uploadDemoJobFilesToPersonalDrive');
+  const sliceCode59 = (blockStart59 >= 0 && blockEnd59 > blockStart59)
+    ? driveIdxSrc59.slice(blockStart59, blockEnd59).replace(/export\s+(async\s+)?function\s+/g, '$1function ')
+    : '';
+  const mapsCode59 = mapsMetaSrc59.replace(/export\s+/g, '');
+
+  let crudOk59 = false;
+  if (sliceCode59) {
+    // Persistent simulated Google Drive backend across "browser reloads"
+    const remoteDriveFiles59 = new Map();
+    const stateStore59 = { lineups: { items: [], loading: false } };
+    const driveState59 = { lineupsFileId: '', lineupsData: null };
+    const drivePromises59 = { loadLineupsPromise: null };
+    let notifyCount59 = 0;
+    let activeToken59 = 'ram_drive_tok_v1';
+
+    const sb59 = {
+      LINEUPS_FILE_NAME: 'lineups.json',
+      driveState: driveState59,
+      drivePromises: drivePromises59,
+      requireActivePlayerSession: () => {},
+      getDriveAccessToken: () => activeToken59,
+      resolveDriveToken: async () => activeToken59,
+      getLocale: () => 'en',
+      getState: () => stateStore59,
+      setPersonalLineups: (items) => { stateStore59.lineups.items = Array.isArray(items) ? items.slice() : []; },
+      notifyDriveListeners: () => { notifyCount59 += 1; },
+      loadDriveGoals: async () => [],
+      loadDriveTodos: async () => [],
+      readDriveRootJsonFile: async (fileName) => {
+        const entry = remoteDriveFiles59.get(fileName);
+        return entry ? { found: true, fileId: entry.id, data: JSON.parse(JSON.stringify(entry.data)) } : { found: false, fileId: '', data: null };
+      },
+      writeDriveRootJsonFile: async (fileName, fileIdKey, payload) => {
+        const id = driveState59[fileIdKey] || `drv_${fileName}`;
+        remoteDriveFiles59.set(fileName, { id, data: JSON.parse(JSON.stringify(payload)) });
+        driveState59[fileIdKey] = id;
+        return { id, name: fileName };
+      },
+      Date,
+      Math,
+      JSON,
+      Array,
+      Set,
+      String,
+      Number,
+      Object,
+      Error,
+      Promise,
+    };
+
+    vm.runInNewContext(`${mapsCode59}\n${sliceCode59}`, sb59, { filename: 'drive-lineups-vm.js' });
+
+    // Run async CRUD lifecycle inside VM
+    const runCrud59 = async () => {
+      const up1 = await sb59.upsertDriveLineup({
+        id: 'lp_custom_mirage_1',
+        map: 'Dust II',
+        side: 'T',
+        utility_type: 'incgrenade',
+        title: 'CT Smoke',
+        title_fa: 'اسموک تست',
+        from_callout: 'A Ramp',
+        to_callout: 'A Site',
+        stand_radar_pos: { radar_x: 1500, radar_y: -20 },
+        land_radar_pos: { radar_x: 556, radar_y: 782 },
+        stand_world_pos: { x: 240, y: -1420, z: -160 },
+        land_world_pos: { x: -800, y: -1600, z: -160 },
+        throw_type: 'jumpthrow',
+        demoRef: { matchId: 'pm_1', roundNumber: 4, tick: 12000, damage: 64, eventKey: 'pm_1:r4:t12000' },
+      });
+
+      const upDup = await sb59.upsertDriveLineup({
+        id: 'lp_custom_mirage_2',
+        map: 'de_mirage',
+        side: 'CT',
+        utility_type: 'flashbang',
+        title_en: 'Ramp Flash',
+        stand_radar_pos: { radar_x: 306, radar_y: 718.6 },
+        land_radar_pos: { radar_x: 678, radar_y: 638.6 },
+        demoRef: { matchId: 'pm_1', roundNumber: 5, tick: 15000, enemiesBlinded: 2, eventKey: 'pm_1:r5:t15000' },
+      });
+
+      // Simulate browser refresh / new device login (clear all volatile RAM caches)
+      driveState59.lineupsFileId = '';
+      driveState59.lineupsData = null;
+      stateStore59.lineups.items = [];
+
+      const synced = await sb59.syncDrivePracticeState({ forceReload: true });
+      const reloaded = await sb59.loadDriveLineups();
+      const storeLenBeforeDelete = stateStore59.lineups.items.length;
+      const delRes = await sb59.deleteDriveLineup('lp_custom_mirage_1');
+
+      // Re-verify after second cache wipe
+      driveState59.lineupsFileId = '';
+      driveState59.lineupsData = null;
+      stateStore59.lineups.items = [];
+      const afterDeleteReload = await sb59.loadDriveLineups({ forceReload: true });
+
+      return (
+        up1.ok === true &&
+        up1.lineup.map === 'de_dust2' &&
+        up1.lineup.utility_type === 'molotov' &&
+        up1.lineup.stand_radar_pos.radar_x === 1024 &&
+        up1.lineup.stand_radar_pos.radar_y === 0 &&
+        /^setpos 240 -1420 -160; setang /.test(up1.lineup.practice_cmd) &&
+        upDup.total === 2 &&
+        Array.isArray(synced?.lineups) && synced.lineups.length === 2 &&
+        reloaded.length === 2 &&
+        storeLenBeforeDelete === 2 &&
+        delRes.deleted === true &&
+        delRes.total === 1 &&
+        afterDeleteReload.length === 1 &&
+        stateStore59.lineups.items.length === 1 &&
+        afterDeleteReload[0].id === 'lp_custom_mirage_2' &&
+        afterDeleteReload[0].utility_type === 'flash' &&
+        notifyCount59 > 0
+      );
+    };
+
+    crudOk59 = await runCrud59();
+  }
+
+  const zeroSecrets59 =
+    [driveBarrelSrc59, driveIdxSrc59, stateSrc59].every(
+      (s) => !s.includes('localStorage.setItem') && !s.includes('sessionStorage.setItem')
+    ) &&
+    !/(localStorage|sessionStorage)\.setItem\([^)]*(token|key|secret|auth|lineup)/i.test(driveAuthSrc59);
+
+  assert(
+    swVer59 >= 71 && exportsOk59 && stateWireOk59 && crudOk59 && zeroSecrets59,
+    'Action 4.1.2 personal Drive lineups.json CRUD (normalize, save, reload after cache wipe, delete), non-blocking login sync, barrel re-exports, zero-secrets & SW v71 verify cleanly',
+    `sw=v${swVer59}, exports=${exportsOk59}, wire=${stateWireOk59}, crud=${crudOk59}, zeroSecrets=${zeroSecrets59}`,
+    'Action 4.1.2 Drive lineups.json CRUD & sync verified'
+  );
+}
+
+// ============================================================================
+// [60] Action 4.1.3 — Fullscreen Radar "Save as Personal Lineup" One-Click Drive Capture
+// ============================================================================
+{
+  console.log('\n[60] Action 4.1.3 — Fullscreen Radar Utility Save-as-Personal-Lineup Flow');
+  const radarSrc60 = fs.readFileSync(path.join(ROOT_DIR, 'public/radar-map.js'), 'utf8');
+  const matchesSrc60 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+  const baseCssSrc60 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/base.css'), 'utf8');
+  const swSrc60 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+  const swVer60 = Number(swSrc60.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+
+  // Load radar-map.js inside VM
+  const createdEls60 = [];
+  const makeFakeEl60 = (tag = 'div') => {
+    const attrs = new Map();
+    const cls = new Set();
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id: '',
+      className: '',
+      style: {},
+      dataset: {},
+      value: '',
+      disabled: false,
+      _html: '',
+      children: [],
+      classList: {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        contains: (n) => cls.has(n),
+        toggle: (n, f) => (f === undefined ? (cls.has(n) ? cls.delete(n) : cls.add(n)) : (f ? cls.add(n) : cls.delete(n))),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      remove: () => {},
+      appendChild: (c) => { el.children.push(c); return c; },
+      focus: () => {},
+      setSelectionRange: () => {},
+      set innerHTML(v) { this._html = String(v); },
+      get innerHTML() { return this._html; },
+      insertAdjacentHTML: (_pos, html) => { el._lastInsertedSideHtml = String(html); el._html += String(html); },
+      querySelector: (sel) => {
+        if (sel === '.cs2-radar-fs__body') return bodyMock60;
+        if (sel === '#cs2-fs-stage') return stageMock60;
+        if (sel === '#cs2-fs-viewport') return vpMock60;
+        if (sel === '.cs2-radar-fs__side') return sidePlaceholder60;
+        if (sel === '[data-fs-lineup-title]') return titleInputMock60;
+        return null;
+      },
+      querySelectorAll: () => [],
+      closest: () => null,
+      matches: () => false,
+    };
+    createdEls60.push(el);
+    return el;
+  };
+  const sidePlaceholder60 = makeFakeEl60('aside');
+  const vpMock60 = makeFakeEl60('div');
+  vpMock60.style = {};
+  const stageMock60 = makeFakeEl60('div');
+  stageMock60.clientWidth = 800;
+  stageMock60.clientHeight = 720;
+  stageMock60.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 720 });
+  const titleInputMock60 = makeFakeEl60('input');
+  titleInputMock60.value = 'Custom Ramp Smoke';
+  const bodyMock60 = makeFakeEl60('div');
+
+  const radarSb60 = {
+    module: { exports: {} },
+    exports: {},
+    window: { innerWidth: 1280, innerHeight: 860, addEventListener: () => {}, removeEventListener: () => {} },
+    document: {
+      documentElement: { dir: 'rtl', lang: 'fa', classList: { add: () => {}, remove: () => {}, contains: () => false } },
+      body: { style: {}, classList: { add: () => {}, remove: () => {} }, appendChild: () => {} },
+      getElementById: () => null,
+      createElement: (tag) => makeFakeEl60(tag),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      elementFromPoint: () => null,
+    },
+    console,
+    Math,
+    Date,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Promise,
+    Error,
+  };
+  radarSb60.globalThis = radarSb60.window;
+  vm.runInNewContext(radarSrc60, radarSb60, { filename: 'public/radar-map.js' });
+  const RM60 = radarSb60.window.CS2RadarMap || radarSb60.module.exports;
+
+  // Build synthetic Mirage deep doc with successful Smoke, successful Flash (enemies_blinded=2), failed Flash (0), & Decoy
+  const deepDoc60 = {
+    coordinate_system: { map_name: 'de_mirage', tick_rate: 64 },
+    players: [{ player_id: 'steam:76561198000000060', display_name: 'Tester60' }],
+    rounds: [
+      {
+        round_number: 6,
+        utility_throws: [
+          {
+            player_id: 'steam:76561198000000060',
+            player_name: 'Tester60',
+            side: 'T',
+            utility_type: 'smokegrenade',
+            start_tick: 12800,
+            start_position: { x: 240, y: -1420, z: -160 },
+            end_position: { x: -1650, y: -1950, z: -160 },
+            start_area_callout: 'T Ramp <script>alert(1)</script>',
+            end_area_callout: 'CT',
+            effective: true,
+          },
+          {
+            player_id: 'steam:76561198000000060',
+            player_name: 'Tester60',
+            side: 'T',
+            utility_type: 'flashbang',
+            start_tick: 13200,
+            start_position: { x: 180, y: -1380, z: -160 },
+            end_position: { x: -720, y: -1620, z: -40 },
+            start_area_callout: 'A Ramp',
+            end_area_callout: 'A Site',
+            enemies_blinded: 2,
+          },
+          {
+            player_id: 'steam:76561198000000060',
+            player_name: 'Tester60',
+            side: 'T',
+            utility_type: 'flashbang',
+            start_tick: 13400,
+            start_position: { x: 180, y: -1380, z: -160 },
+            end_position: { x: -500, y: -1200, z: -40 },
+            start_area_callout: 'A Ramp',
+            end_area_callout: 'Jungle',
+            enemies_blinded: 0,
+            failed: true,
+          },
+          {
+            player_id: 'steam:76561198000000060',
+            player_name: 'Tester60',
+            side: 'T',
+            utility_type: 'decoy',
+            start_tick: 13600,
+            start_position: { x: 180, y: -1380, z: -160 },
+            end_position: { x: -1200, y: -800, z: -120 },
+            start_area_callout: 'A Ramp',
+            end_area_callout: 'Mid',
+          },
+        ],
+      },
+    ],
+  };
+
+  const ds60 = RM60.extractMatchRadarPoints({
+    deep: deepDoc60,
+    mapName: 'de_mirage',
+    focusSteamId: '76561198000000060',
+    focusScope: 'player',
+  });
+
+  const smokePt60 = ds60.points.utility.find((p) => p.utility_subtype === 'smokegrenade' && !p.failed);
+  const effFlashPt60 = ds60.points.utility.find((p) => p.utility_subtype === 'flashbang' && !p.failed);
+  const failedFlashPt60 = ds60.points.utility.find((p) => p.utility_subtype === 'flashbang' && p.failed);
+  const decoyPt60 = ds60.points.utility.find((p) => p.utility_subtype === 'decoy');
+
+  const smokeSaveable60 = RM60.collectSaveableUtilityThrows(smokePt60);
+  const flashSaveable60 = RM60.collectSaveableUtilityThrows(effFlashPt60);
+  const failedFlashSaveable60 = RM60.collectSaveableUtilityThrows(failedFlashPt60);
+  const decoySaveable60 = RM60.collectSaveableUtilityThrows(decoyPt60);
+
+  const smokeDraft60 = RM60.buildPersonalLineupDraftFromUtilityEvent(smokeSaveable60[0], ds60, {
+    matchId: 'pm_60_test',
+    customTitle: 'A CT Smoke (Demo R6)',
+    throwType: 'jumpthrow',
+  });
+  const flashDraft60 = RM60.buildPersonalLineupDraftFromUtilityEvent(flashSaveable60[0], ds60, {
+    matchId: 'pm_60_test',
+  });
+
+  // Test fullscreen modal interaction: select utility dot -> click toggle-save-lineup -> type name -> confirm-save-lineup
+  const viewState60 = { layers: { kills: true, deaths: true, bomb_plants: true, utility: true }, levelFilter: 'all' };
+  let savedDraftFromUi60 = null;
+  RM60.openRadarFullscreen(ds60, viewState60, {
+    mode: 'single',
+    locale: 'fa',
+    matchId: 'pm_60_test',
+    onSaveLineup: async (draft) => {
+      savedDraftFromUi60 = draft;
+      return { ok: true, lineup: draft };
+    },
+    onAskCoach: () => {},
+  });
+
+  const modalEl60 = createdEls60.find((el) => el.id === 'cs2-radar-fs-modal');
+  const smokeIdx60 = ds60.points.utility.indexOf(smokePt60);
+  stageMock60.onclick?.({
+    target: {
+      closest: (sel) => (sel === '.cs2-rm-pt' ? { dataset: { ptType: 'utility', ptIdx: String(smokeIdx60) } } : null),
+    },
+  });
+  const initialPanelHtml60 = modalEl60?._html || '';
+
+  // Click toggle-save-lineup
+  modalEl60?.onclick?.({
+    target: {
+      closest: (sel) => (sel === '[data-fs-action]' ? { getAttribute: (k) => (k === 'data-fs-action' ? 'toggle-save-lineup' : null) } : null),
+    },
+  });
+  const formHtml60 = bodyMock60._lastInsertedSideHtml || '';
+
+  // Edit title and switch throw type
+  modalEl60?.oninput?.({ target: { value: 'اسموک CT میراژ (راند ۶)', matches: (s) => s === '[data-fs-lineup-title]' } });
+  modalEl60?.onchange?.({ target: { value: 'jumpthrow', matches: (s) => s === '[data-fs-lineup-throw-type]' } });
+
+  // Click confirm-save-lineup
+  modalEl60?.onclick?.({
+    target: {
+      closest: (sel) => (sel === '[data-fs-action]' ? { getAttribute: (k) => (k === 'data-fs-action' ? 'confirm-save-lineup' : null) } : null),
+    },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  const afterSaveHtml60 = bodyMock60._lastInsertedSideHtml || '';
+
+  const matchesWired60 =
+    matchesSrc60.includes('upsertDriveLineup') &&
+    matchesSrc60.includes('onSaveLineup') &&
+    matchesSrc60.includes('savedLineupKeys') &&
+    matchesSrc60.includes('matchId: String(');
+  const logicalCssOk60 =
+    baseCssSrc60.includes('.cs2-radar-fs__save-lineup-btn') &&
+    baseCssSrc60.includes('.cs2-radar-fs__lineup-form') &&
+    !/cs2-radar-fs__(?:lineup|save-lineup)[^{]*\{[^}]*\b(?:left|right|margin-left|margin-right|padding-left|padding-right)\s*:/m.test(baseCssSrc60);
+
+  assert(
+    swVer60 >= 72 &&
+    smokeSaveable60.length === 1 &&
+    flashSaveable60.length === 1 &&
+    failedFlashSaveable60.length === 0 &&
+    decoySaveable60.length === 0 &&
+    smokeDraft60?.map === 'de_mirage' &&
+    smokeDraft60?.utility_type === 'smoke' &&
+    smokeDraft60?.throw_type === 'jumpthrow' &&
+    smokeDraft60?.stand_radar_pos?.radar_x === smokePt60.origin_x &&
+    smokeDraft60?.land_radar_pos?.radar_x === smokePt60.radar_x &&
+    smokeDraft60?.stand_world_pos?.x === 240 &&
+    smokeDraft60?.land_world_pos?.x === -1650 &&
+    /^setpos 240 -1420 -160; setang /.test(smokeDraft60?.practice_cmd || '') &&
+    flashDraft60?.demoRef?.enemiesBlinded === 2 &&
+    initialPanelHtml60.includes('data-fs-action="toggle-save-lineup"') &&
+    initialPanelHtml60.includes('ذخیره به‌عنوان لاین‌آپ شخصی') &&
+    formHtml60.includes('data-fs-lineup-form="1"') &&
+    formHtml60.includes('&lt;script&gt;alert(1)&lt;/script&gt;') &&
+    !formHtml60.includes('<script>alert(1)</script>') &&
+    savedDraftFromUi60?.title === 'اسموک CT میراژ (راند ۶)' &&
+    savedDraftFromUi60?.throw_type === 'jumpthrow' &&
+    savedDraftFromUi60?.stand_radar_pos?.radar_x === smokePt60.origin_x &&
+    savedDraftFromUi60?.land_radar_pos?.radar_x === smokePt60.radar_x &&
+    afterSaveHtml60.includes('is-saved') &&
+    matchesWired60 &&
+    logicalCssOk60,
+    'Action 4.1.3 fullscreen radar utility Save-as-Personal-Lineup flow, origin/land coords, XSS escaping, matches.js Drive wiring, logical CSS & SW v72 verify cleanly',
+    `sw=v${swVer60}, smokeOrigin=(${smokeDraft60?.stand_radar_pos?.radar_x},${smokeDraft60?.stand_radar_pos?.radar_y}), savedTitle="${savedDraftFromUi60?.title}", matches=${matchesWired60}, css=${logicalCssOk60}`,
+    'Action 4.1.3 fullscreen radar lineup capture verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [61] Action 4.2.1: /lineups Page, Router/Header/SSR Wiring, Filters, Trajectory SVG & Copy Cmd
+// ---------------------------------------------------------------------------
+console.log('\n[61] Action 4.2.1: Grenade Lineups page, filters, 2D trajectory radar, bilingual UI & router wiring...');
+{
+  const lineupsJsPath61 = path.join(ROOT_DIR, 'public/js/pages/lineups.js');
+  const lineupsCssPath61 = path.join(ROOT_DIR, 'public/css/pages/lineups.css');
+  const routerJsPath61 = path.join(ROOT_DIR, 'public/js/core/router.js');
+  const headerJsPath61 = path.join(ROOT_DIR, 'public/js/components/header.js');
+  const appHtmlPath61 = path.join(ROOT_DIR, 'public/app.html');
+  const shellCssPath61 = path.join(ROOT_DIR, 'public/css/shell.css');
+  const pagesRoutesPath61 = path.join(ROOT_DIR, 'server/routes/pages.routes.js');
+  const swJsPath61 = path.join(ROOT_DIR, 'public/sw.js');
+  const mapsMetaPath61 = path.join(ROOT_DIR, 'public/js/core/maps-meta.js');
+  const mirageLineupsPath61 = path.join(ROOT_DIR, 'public/data/lineups/mirage.json');
+  const nukeLineupsPath61 = path.join(ROOT_DIR, 'public/data/lineups/nuke.json');
+  const radarJsPath61 = path.join(ROOT_DIR, 'public/radar-map.js');
+
+  const lineupsSrc61 = fs.readFileSync(lineupsJsPath61, 'utf8');
+  const lineupsCssSrc61 = fs.readFileSync(lineupsCssPath61, 'utf8');
+  const routerSrc61 = fs.readFileSync(routerJsPath61, 'utf8');
+  const headerSrc61 = fs.readFileSync(headerJsPath61, 'utf8');
+  const appHtmlSrc61 = fs.readFileSync(appHtmlPath61, 'utf8');
+  const shellCssSrc61 = fs.readFileSync(shellCssPath61, 'utf8');
+  const pagesRoutesSrc61 = fs.readFileSync(pagesRoutesPath61, 'utf8');
+  const swSrc61 = fs.readFileSync(swJsPath61, 'utf8');
+  const mapsMetaSrc61 = fs.readFileSync(mapsMetaPath61, 'utf8').replace(/\bexport\s+/g, '');
+  const mirageData61 = JSON.parse(fs.readFileSync(mirageLineupsPath61, 'utf8'));
+  const nukeData61 = JSON.parse(fs.readFileSync(nukeLineupsPath61, 'utf8'));
+  const radarSrc61 = fs.readFileSync(radarJsPath61, 'utf8');
+
+  const escHelper61 = (val) =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  const fmtDigits61 = (s) => String(s ?? '');
+
+  // Load real radar-map.js in VM
+  const radarSb61 = {
+    module: { exports: {} },
+    exports: {},
+    window: {},
+    document: { documentElement: { dir: 'ltr', lang: 'en' } },
+    console,
+    Math,
+    Date,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Error,
+  };
+  radarSb61.globalThis = radarSb61.window;
+  vm.runInNewContext(radarSrc61, radarSb61, { filename: 'public/radar-map.js' });
+  const RM61 = radarSb61.window.CS2RadarMap || radarSb61.module.exports;
+
+  // Load real lineups.js pure + render helpers in VM
+  const lineupsStripped61 = lineupsSrc61
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/^export\s+\{[\s\S]*?\};\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+
+  const lineupsSb61 = {
+    console,
+    Math,
+    Date,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Promise,
+    Error,
+    URLSearchParams,
+    esc: escHelper61,
+    fmtDigits: fmtDigits61,
+    getLocale: () => 'en',
+    renderEmptyState: ({ title, description, ctaLabel, ctaAction }) =>
+      `<div class="empty-state" data-action="${escHelper61(ctaAction)}"><h3>${escHelper61(title)}</h3><p>${escHelper61(description)}</p><button>${escHelper61(ctaLabel)}</button></div>`,
+    toast: () => {},
+    isAuthenticated: () => true,
+    restoreSession: async () => {},
+    signInWithGoogle: async () => {},
+    connectPersonalDrive: async () => {},
+    deleteDriveLineup: async () => {},
+    getDriveAccessToken: () => '',
+    getDriveState: () => ({ connected: false }),
+    loadDriveLineups: async () => [],
+    subscribeDriveState: () => () => {},
+    getState: () => ({ lineups: { items: [] } }),
+    subscribe: () => () => {},
+    window: { CS2RadarMap: RM61 },
+  };
+  vm.runInNewContext(mapsMetaSrc61 + '\n' + lineupsStripped61, lineupsSb61, { filename: 'public/js/pages/lineups.js' });
+
+  const curatedAll61 = [...(mirageData61.lineups || []), ...(nukeData61.lineups || [])];
+  const personalXSS61 = [
+    {
+      id: 'lp_personal_61',
+      source: 'personal',
+      map: 'de_nuke',
+      slug: 'nuke',
+      side: 'T',
+      utility_type: 'smoke',
+      title: 'Outside Cross Smoke <script>alert(61)</script>',
+      from_callout: 'Outside',
+      to_callout: 'Secret',
+      stand_radar_pos: { radar_x: 340, radar_y: 620, level: 'upper' },
+      land_radar_pos: { radar_x: 560, radar_y: 710, level: 'lower' },
+      throw_type: 'jumpthrow',
+      practice_cmd: 'setpos 100 -200 50; setang -25.00 90.00 0;',
+    },
+  ];
+  const allItems61 = [...personalXSS61, ...curatedAll61];
+
+  const onlyTSmokesMirage61 = lineupsSb61.filterLineups(allItems61, {
+    map: 'mirage',
+    side: 'T',
+    utilityType: 'smoke',
+    source: 'curated',
+  });
+  const onlyPersonal61 = lineupsSb61.filterLineups(allItems61, {
+    map: 'all',
+    source: 'personal',
+    query: 'Secret',
+  });
+
+  // Render SVG with selected lineup trajectory overlay (stand -> land vector line)
+  const targetNukeLp61 = onlyPersonal61[0];
+  const { dataset: nukeDs61, indexById: nukeIdxMap61 } = lineupsSb61.buildLineupsRadarDataset(
+    'nuke',
+    lineupsSb61.filterLineups(allItems61, { map: 'nuke' }),
+    RM61
+  );
+  const selIdx61 = nukeIdxMap61.get(targetNukeLp61.id);
+  const svgNuke61 = RM61.renderRadarSvgMarkup(
+    nukeDs61,
+    { layers: { kills: false, deaths: false, bomb_plants: false, utility: true }, levelFilter: 'lower' },
+    { quality: 'hd', selectedEvent: { type: 'utility', idx: selIdx61, point: nukeDs61.points.utility[selIdx61] } }
+  );
+
+  // Bilingual FA & EN HTML rendering & XSS check
+  const faHtml61 = lineupsSb61.renderLineupsPageHtml(
+    {
+      mapFilter: 'nuke',
+      sideFilter: 'all',
+      utilityFilter: 'all',
+      sourceFilter: 'all',
+      query: '',
+      selectedId: targetNukeLp61.id,
+      curatedItems: curatedAll61,
+      personalItems: personalXSS61,
+      authenticated: true,
+      driveConnected: true,
+    },
+    'fa'
+  );
+  const enHtml61 = lineupsSb61.renderLineupsPageHtml(
+    {
+      mapFilter: 'mirage',
+      sideFilter: 'T',
+      utilityFilter: 'smoke',
+      sourceFilter: 'curated',
+      query: '',
+      selectedId: onlyTSmokesMirage61[0]?.id || '',
+      curatedItems: curatedAll61,
+      personalItems: personalXSS61,
+      authenticated: true,
+      driveConnected: true,
+    },
+    'en'
+  );
+
+  const routingWired61 =
+    routerSrc61.includes("name: 'lineups'") &&
+    routerSrc61.includes("modulePath: '/js/pages/lineups.js'") &&
+    routerSrc61.includes("cssPath: '/css/pages/lineups.css'") &&
+    headerSrc61.includes("key: 'lineups'") &&
+    headerSrc61.includes("href: '/lineups'") &&
+    appHtmlSrc61.includes('href="/lineups"') &&
+    pagesRoutesSrc61.includes("'/lineups'") &&
+    shellCssSrc61.includes('repeat(6, minmax(0, 1fr))');
+
+  const clubIsolationOk61 = !/(بهاره|فرتنگ|Bahare|Fartang|lobby\/strats|LobbyStrats)/i.test(lineupsSrc61 + lineupsCssSrc61);
+  const zeroSecretsOk61 = !/(localStorage|sessionStorage)\.(setItem|getItem)/i.test(lineupsSrc61) && !/\bwindow\.(alert|confirm|prompt|open)\s*\(/i.test(lineupsSrc61);
+  const logicalCssOk61 =
+    !/\b(margin-left|margin-right|padding-left|padding-right)\s*:/i.test(lineupsCssSrc61) &&
+    !/\bleft\s*:/i.test(lineupsCssSrc61) &&
+    !/\bright\s*:/i.test(lineupsCssSrc61);
+  const swMatch61 = swSrc61.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+  const swVer61 = swMatch61 ? Number(swMatch61[1]) : 0;
+  const swAssetsOk61 = swSrc61.includes("'/js/pages/lineups.js'") && swSrc61.includes("'/css/pages/lineups.css'") && swVer61 >= 73;
+
+  assert(
+    routingWired61 &&
+    onlyTSmokesMirage61.length === 3 &&
+    onlyPersonal61.length === 1 &&
+    svgNuke61.includes('cs2-rm-vector-line') &&
+    svgNuke61.includes('LOWER') &&
+    faHtml61.includes('کتابخانهٔ لاین‌آپ یوتیلیتی') &&
+    faHtml61.includes('کپی دستور تمرین') &&
+    faHtml61.includes('data-copy-cmd="lp_personal_61"') &&
+    faHtml61.includes('&lt;script&gt;alert(61)&lt;/script&gt;') &&
+    !faHtml61.includes('<script>alert(61)</script>') &&
+    enHtml61.includes('Grenade Lineups Library') &&
+    enHtml61.includes('Copy Practice Cmd') &&
+    clubIsolationOk61 &&
+    zeroSecretsOk61 &&
+    logicalCssOk61 &&
+    swAssetsOk61,
+    'Action 4.2.1 /lineups page, filters, 2D radar throw trajectory SVG, bilingual FA/EN copy UI, XSS escaping, router/header/SSR wiring, zero club leak, logical CSS & sw.js v73 verify cleanly',
+    `routing=${routingWired61}, tSmokesMirage=${onlyTSmokesMirage61.length}, personal=${onlyPersonal61.length}, vec=${svgNuke61.includes('cs2-rm-vector-line')}, clubIso=${clubIsolationOk61}, sw=v${swVer61}`,
+    'Action 4.2.1 lineups page verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [62] Action 4.2.2: Interactive Strat Board Component, Undo/Redo, PNG/JSON & Mobile Touch
+// ---------------------------------------------------------------------------
+console.log('\n[62] Action 4.2.2: Tactical Strat Board tools, Undo/Redo, PNG/JSON export & /lineups sub-tab...');
+{
+  const sbJsPath62 = path.join(ROOT_DIR, 'public/js/components/strat-board.js');
+  const lineupsJsPath62 = path.join(ROOT_DIR, 'public/js/pages/lineups.js');
+  const lineupsCssPath62 = path.join(ROOT_DIR, 'public/css/pages/lineups.css');
+  const mapsMetaPath62 = path.join(ROOT_DIR, 'public/js/core/maps-meta.js');
+  const swJsPath62 = path.join(ROOT_DIR, 'public/sw.js');
+
+  const sbSrc62 = fs.readFileSync(sbJsPath62, 'utf8');
+  const lineupsSrc62 = fs.readFileSync(lineupsJsPath62, 'utf8');
+  const lineupsCssSrc62 = fs.readFileSync(lineupsCssPath62, 'utf8');
+  const mapsMetaSrc62 = fs.readFileSync(mapsMetaPath62, 'utf8').replace(/\bexport\s+/g, '');
+  const swSrc62 = fs.readFileSync(swJsPath62, 'utf8');
+
+  const escHelper62 = (val) =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const sbStripped62 = sbSrc62
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+
+  const sbCtx62 = {
+    console,
+    Math,
+    Date,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Promise,
+    Error,
+    Blob: class FakeBlob62 {
+      constructor(parts, opts) { this.parts = parts; this.type = opts?.type || ''; }
+    },
+    esc: escHelper62,
+    getLocale: () => 'en',
+    toast: () => {},
+  };
+  vm.runInNewContext(mapsMetaSrc62 + '\n' + sbStripped62, sbCtx62, { filename: 'public/js/components/strat-board.js' });
+
+  // 1) History controller Undo / Redo / Clear & item normalization
+  const hist62 = sbCtx62.createStratHistoryController({ slug: 'mirage', side: 'T', title: 'A Execute' });
+  hist62.commit((d) => ({
+    ...d,
+    items: [
+      { id: 'a1', kind: 'arrow', points: [{ x: 700, y: 630 }, { x: 650, y: 620 }, { x: 580, y: 600 }], color: '#c8f36b', level: 'upper' },
+      { id: 's1', kind: 'smoke', x: 374, y: 770, level: 'upper' },
+      { id: 't1', kind: 'token', label: 'T1', x: 690, y: 640, level: 'upper' },
+      { id: 'x1', kind: 'text', text: 'Split <script>xss</script>', x: 520, y: 540, level: 'upper' },
+    ],
+    notes: '1:15 execute with Window + CT smoke',
+  }));
+  const afterCommitCount62 = hist62.get().items.length;
+  const hitToken62 = sbCtx62.findStratItemAtPoint(hist62.get().items, 692, 642, 'upper');
+  const hitArrow62 = sbCtx62.findStratItemAtPoint(hist62.get().items, 650, 620, 'upper');
+  hist62.undo();
+  const afterUndoCount62 = hist62.get().items.length;
+  hist62.redo();
+  const afterRedoCount62 = hist62.get().items.length;
+
+  // 2) SVG markup + Canvas2D PNG renderer + JSON serialization + XSS escaping
+  const docSnap62 = hist62.get();
+  const svgHtml62 = sbCtx62.renderStratBoardSvgMarkup(docSnap62, { selectedItemId: 't1' });
+  const faBoardHtml62 = sbCtx62.renderStratBoardHtml({ doc: docSnap62, canUndo: true, canRedo: false, activeTool: 'arrow' }, 'fa');
+  const jsonText62 = sbCtx62.serializeStratJson(docSnap62);
+  const parsedBack62 = JSON.parse(jsonText62);
+
+  const canvasOps62 = [];
+  const fakeCanvasCtx62 = {
+    clearRect: () => canvasOps62.push('clearRect'),
+    fillRect: () => canvasOps62.push('fillRect'),
+    drawImage: () => canvasOps62.push('drawImage'),
+    beginPath: () => {},
+    closePath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    arc: () => {},
+    rect: () => {},
+    roundRect: () => {},
+    stroke: () => canvasOps62.push('stroke'),
+    fill: () => canvasOps62.push('fill'),
+    setLineDash: () => {},
+    save: () => {},
+    restore: () => {},
+    measureText: (txt) => ({ width: String(txt || '').length * 8 }),
+    strokeText: (txt) => canvasOps62.push(`strokeText:${txt}`),
+    fillText: (txt) => canvasOps62.push(`fillText:${txt}`),
+  };
+  sbCtx62.drawStratStateToCanvas2D(fakeCanvasCtx62, docSnap62, { width: 1024, height: 1024 });
+
+  const lineupsMountedSubTab62 =
+    lineupsSrc62.includes("from '../components/strat-board.js'") &&
+    lineupsSrc62.includes('data-lineups-tab="board"') &&
+    lineupsSrc62.includes('mountStratBoard(');
+  const touchAndCssOk62 =
+    lineupsCssSrc62.includes('.sb-stage') &&
+    lineupsCssSrc62.includes('touch-action: none') &&
+    !/\b(margin-left|margin-right|padding-left|padding-right)\s*:/i.test(lineupsCssSrc62) &&
+    !/\bleft\s*:/i.test(lineupsCssSrc62) &&
+    !/\bright\s*:/i.test(lineupsCssSrc62);
+  const isoAndSafe62 =
+    !/(بهاره|فرتنگ|Bahare|Fartang|lobby\/strats|LobbyStrats)/i.test(sbSrc62) &&
+    !/(localStorage|sessionStorage)\.(setItem|getItem)/i.test(sbSrc62) &&
+    !/\bwindow\.(alert|confirm|prompt|open)\s*\(/i.test(sbSrc62);
+  const swMatch62 = swSrc62.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+  const swVer62 = swMatch62 ? Number(swMatch62[1]) : 0;
+  const swOk62 = swSrc62.includes("'/js/components/strat-board.js'") && swVer62 >= 74;
+
+  assert(
+    afterCommitCount62 === 4 &&
+    afterUndoCount62 === 0 &&
+    afterRedoCount62 === 4 &&
+    hitToken62?.id === 't1' &&
+    hitArrow62?.id === 'a1' &&
+    svgHtml62.includes('<polygon') &&
+    svgHtml62.includes('cs2-sb-token') &&
+    svgHtml62.includes('&lt;script&gt;xss&lt;/script&gt;') &&
+    !svgHtml62.includes('<script>xss</script>') &&
+    !/(بهاره|فرتنگ)/.test(faBoardHtml62) &&
+    faBoardHtml62.includes('ذخیره تصویر PNG') &&
+    faBoardHtml62.includes('برگشت (Undo)') &&
+    parsedBack62.slug === 'mirage' &&
+    parsedBack62.items.length === 4 &&
+    canvasOps62.includes('drawImage') &&
+    canvasOps62.some((op) => op.startsWith('fillText:MatchMind CS2')) &&
+    lineupsMountedSubTab62 &&
+    touchAndCssOk62 &&
+    isoAndSafe62 &&
+    swOk62,
+    'Action 4.2.2 Strat Board tools, Undo/Redo, SVG+Canvas2D PNG export, JSON serialization, XSS escaping, /lineups sub-tab, touch-action CSS, club isolation & sw.js v74 verify cleanly',
+    `items=${afterCommitCount62}->undo=${afterUndoCount62}->redo=${afterRedoCount62}, ops=${canvasOps62.length}, tab=${lineupsMountedSubTab62}, sw=v${swVer62}`,
+    'Action 4.2.2 Strat Board verified'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [63] Action 4.2.3: Dual Isolated Strategy Storage (Personal Drive strats.json vs. Club 5v5 /lobby/strats)
+// ---------------------------------------------------------------------------
+console.log('\n[63] Action 4.2.3: Personal CS2 Data/strats.json & strictly member-only 5v5 club strategies...');
+{
+  const statePath63 = path.join(ROOT_DIR, 'public/js/core/state.js');
+  const driveAuthPath63 = path.join(ROOT_DIR, 'public/js/core/drive/drive-auth.js');
+  const driveIndexPath63 = path.join(ROOT_DIR, 'public/js/core/drive/drive-index.js');
+  const driveBarrelPath63 = path.join(ROOT_DIR, 'public/js/core/drive.js');
+  const lineupsPath63 = path.join(ROOT_DIR, 'public/js/pages/lineups.js');
+  const lineupsCssPath63 = path.join(ROOT_DIR, 'public/css/pages/lineups.css');
+  const lobbyStratsPath63 = path.join(ROOT_DIR, 'public/js/lobby/strats.js');
+  const lobbyBannerPath63 = path.join(ROOT_DIR, 'public/js/lobby/banner.js');
+  const lobbyCssPath63 = path.join(ROOT_DIR, 'public/css/pages/lobby.css');
+  const routerPath63 = path.join(ROOT_DIR, 'public/js/core/router.js');
+  const swPath63 = path.join(ROOT_DIR, 'public/sw.js');
+
+  const stateSrc63 = fs.readFileSync(statePath63, 'utf8');
+  const driveAuthSrc63 = fs.readFileSync(driveAuthPath63, 'utf8');
+  const driveIndexSrc63 = fs.readFileSync(driveIndexPath63, 'utf8');
+  const driveBarrelSrc63 = fs.readFileSync(driveBarrelPath63, 'utf8');
+  const lineupsSrc63 = fs.readFileSync(lineupsPath63, 'utf8');
+  const lineupsCssSrc63 = fs.readFileSync(lineupsCssPath63, 'utf8');
+  const lobbyStratsSrc63 = fs.readFileSync(lobbyStratsPath63, 'utf8');
+  const lobbyBannerSrc63 = fs.readFileSync(lobbyBannerPath63, 'utf8');
+  const lobbyCssSrc63 = fs.readFileSync(lobbyCssPath63, 'utf8');
+  const routerSrc63 = fs.readFileSync(routerPath63, 'utf8');
+  const swSrc63 = fs.readFileSync(swPath63, 'utf8');
+
+  // 1) Personal Drive strats wiring & isolation checks
+  const personalStorageWired63 =
+    stateSrc63.includes('setPersonalStrats') &&
+    stateSrc63.includes('store.strats = createInitialStrats()') &&
+    driveAuthSrc63.includes("STRATS_FILE_NAME = 'strats.json'") &&
+    driveAuthSrc63.includes('setPersonalStrats([])') &&
+    driveIndexSrc63.includes('export async function upsertDriveStrat') &&
+    driveIndexSrc63.includes('export async function deleteDriveStrat') &&
+    driveIndexSrc63.includes('loadDriveStrats({ forceReload })') &&
+    driveBarrelSrc63.includes('upsertDriveStrat') &&
+    driveBarrelSrc63.includes('deleteDriveStrat') &&
+    lineupsSrc63.includes('upsertDriveStrat') &&
+    lineupsSrc63.includes('data-board-action="save-personal"') &&
+    !/(بهاره|فرتنگ|Bahare|Fartang|lobby\/strats|LobbyStrats)/i.test(lineupsSrc63 + driveIndexSrc63);
+
+  // Evaluate RAM reset isolation on client state module
+  const stateMod63 = await import(new URL('../../public/js/core/state.js', import.meta.url).href);
+  stateMod63.setPersonalStrats([{ id: 'st_ram_1', title: 'Test', slug: 'mirage', side: 'T', items: [] }]);
+  const beforeResetStrats63 = stateMod63.getState().strats.items.length;
+  stateMod63.resetPersonalData({ silent: true });
+  const afterResetStrats63 = stateMod63.getState().strats.items.length;
+
+  // 2) Server 5v5 club strategies store + routes + allowPublicUser: false guard
+  const sheetsBarrel63 = await import(new URL('../../server/services/sheets-store.js', import.meta.url).href);
+  const { registerLobbyRoutes } = await import(new URL('../../server/routes/lobby.routes.js', import.meta.url).href);
+  const { createAuthGuards, signPlayerToken, signFirebaseSessionToken } = await import(new URL('../../server/middleware/auth.js', import.meta.url).href);
+
+  // Backup and reset memoryStore.lobbyStrats
+  const origStrats63 = sheetsBarrel63.memoryStore.lobbyStrats.slice();
+  const origPlayers63 = sheetsBarrel63.memoryStore.players.slice();
+  const origAccounts63 = sheetsBarrel63.memoryStore.playerAccounts.slice();
+  sheetsBarrel63.memoryStore.lobbyStrats = [];
+
+  // Ensure GET /api/data (public showcase) never exposes lobbyStrats
+  const memAppData63 = sheetsBarrel63.getMemoryAppData();
+  const noPublicLeak63 = !Object.prototype.hasOwnProperty.call(memAppData63, 'lobbyStrats') &&
+    sheetsBarrel63.SHEET_TABS.lobbyStrats === 'LobbyStrats' &&
+    Array.isArray(sheetsBarrel63.SHEET_HEADERS.LobbyStrats) &&
+    sheetsBarrel63.SHEET_HEADERS.LobbyStrats.includes('stratJson');
+
+  // Test serialization + XSS sanitization + oversized payload rejection
+  const serializedRow63 = sheetsBarrel63.serializeClubStratRow({
+    id: 'cs_row_1',
+    slug: 'de_dust2',
+    side: 'CT',
+    title: 'Long Hold <script>x</script>',
+    items: [{ kind: 'smoke', x: 500, y: 400, level: 'upper' }],
+    notes: 'Play passive <b>info</b>',
+    authorPlayerId: 'p1',
+    authorName: 'Ali',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const parsedRows63 = sheetsBarrel63.parseClubStratsFromSheetValues([
+    sheetsBarrel63.SHEET_HEADERS.LobbyStrats,
+    serializedRow63,
+  ]);
+  let oversizedRejected63 = false;
+  try {
+    sheetsBarrel63.normalizeClubStratPayload({ title: 'huge', notes: 'x'.repeat(160000) }, { authorPlayerId: 'p1', authorName: 'Ali' });
+  } catch (err) {
+    oversizedRejected63 = Number(err?.status) === 400;
+  }
+
+  // Test HTTP route security boundaries (Guest -> 401, public_user -> 403, community_member -> 200, admin PIN -> 200)
+  sheetsBarrel63.memoryStore.players.push({
+    id: 'club_p63',
+    name: 'Reza Club',
+    teamId: 'team-bahare',
+    image: '',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  });
+  sheetsBarrel63.memoryStore.playerAccounts.push({
+    playerId: 'club_p63',
+    username: 'rezaclub63',
+    passwordHash: 'hash_placeholder',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    mustChangePassword: 'false',
+    linkedEmail: 'rezaclub63@gmail.com',
+    linkedAt: '2026-01-01T00:00:00.000Z',
+    inviteTokenHash: '',
+    inviteExpiresAt: '',
+  });
+
+  const authGuards63 = createAuthGuards({
+    loadCurrentAppData: sheetsBarrel63.loadCurrentAppData,
+    loadPlayerAccountsForAuth: sheetsBarrel63.loadPlayerAccountsForAuth,
+    buildFirebasePlayerContext: sheetsBarrel63.buildFirebasePlayerContext,
+  });
+
+  const routes63 = new Map();
+  const fakeApp63 = {
+    get: (p, h) => routes63.set(`GET:${p}`, h),
+    post: (p, h) => routes63.set(`POST:${p}`, h),
+    delete: (p, h) => routes63.set(`DELETE:${p}`, h),
+  };
+  registerLobbyRoutes(fakeApp63, {
+    ...authGuards63,
+    invalidateAiCache: () => {},
+  });
+
+  const invokeRoute63 = async (key, reqPartial) => {
+    const handler = routes63.get(key);
+    let jsonPayload = null;
+    let caughtErr = null;
+    const req = {
+      headers: {},
+      query: {},
+      params: {},
+      body: {},
+      method: key.split(':')[0],
+      ...reqPartial,
+    };
+    const res = { json: (obj) => { jsonPayload = obj; } };
+    await handler(req, res, (err) => { caughtErr = err; });
+    return { status: caughtErr ? (caughtErr.status || 500) : 200, err: caughtErr, json: jsonPayload };
+  };
+
+  const publicTok63 = signFirebaseSessionToken({
+    uid: 'pub_uid_63',
+    email: 'publicuser63@example.com',
+    displayName: 'Public Solo',
+  });
+  const clubTok63 = signPlayerToken('club_p63');
+
+  const guestGet63 = await invokeRoute63('GET:/api/lobby/strats', {});
+  const publicGet63 = await invokeRoute63('GET:/api/lobby/strats', { headers: { authorization: `Bearer ${publicTok63}` } });
+  const publicPost63 = await invokeRoute63('POST:/api/lobby/strats', {
+    headers: { authorization: `Bearer ${publicTok63}` },
+    body: { strat: { slug: 'mirage', side: 'T', title: 'Intrusion' } },
+  });
+  const publicDel63 = await invokeRoute63('DELETE:/api/lobby/strats/:id', {
+    headers: { authorization: `Bearer ${publicTok63}` },
+    params: { id: 'any_id' },
+  });
+
+  const memberPost63 = await invokeRoute63('POST:/api/lobby/strats', {
+    headers: { authorization: `Bearer ${clubTok63}` },
+    body: { strat: { slug: 'inferno', side: 'T', title: 'B Split <script>bad</script>', notes: 'Smoke CT' } },
+  });
+  const createdClubStratId63 = memberPost63.json?.strat?.id || '';
+  const memberGet63 = await invokeRoute63('GET:/api/lobby/strats', {
+    headers: { authorization: `Bearer ${clubTok63}` },
+  });
+  const memberDel63 = await invokeRoute63('DELETE:/api/lobby/strats/:id', {
+    headers: { authorization: `Bearer ${clubTok63}` },
+    params: { id: createdClubStratId63 },
+  });
+
+  // Restore memoryStore arrays
+  sheetsBarrel63.memoryStore.lobbyStrats = origStrats63;
+  sheetsBarrel63.memoryStore.players = origPlayers63;
+  sheetsBarrel63.memoryStore.playerAccounts = origAccounts63;
+
+  // 3) Frontend /lobby/strats UI + Sub-nav isolation + Router + SW + Logical CSS
+  const bannerJs63 = await import(new URL('../../public/js/lobby/banner.js', import.meta.url).href);
+  const stratsJs63 = await import(new URL('../../public/js/lobby/strats.js', import.meta.url).href);
+
+  const guestBanner63 = bannerJs63.renderLobbyBannerHtml({ activeSubKey: 'overview', readOnly: true });
+  const memberBanner63 = bannerJs63.renderLobbyBannerHtml({ activeSubKey: 'strats', readOnly: false });
+  const lockedPageHtml63 = stratsJs63.renderClubStratsPageHtml({ readOnly: true, strats: [] });
+  const memberPageHtml63 = stratsJs63.renderClubStratsPageHtml({
+    readOnly: false,
+    strats: [
+      {
+        id: 'cs_1',
+        slug: 'mirage',
+        side: 'T',
+        title: 'Mid Split <img onerror=alert(1)>',
+        authorName: 'Reza',
+        items: [{ kind: 'smoke', x: 374, y: 770 }],
+      },
+    ],
+    activeStratId: 'cs_1',
+  });
+
+  const routerWired63 =
+    routerSrc63.includes("name: 'lobby-strats'") &&
+    routerSrc63.includes("modulePath: '/js/lobby/strats.js'") &&
+    lobbyBannerSrc63.includes("key: 'strats'") &&
+    lobbyBannerSrc63.includes('memberOnly: true');
+
+  const logicalCssOk63 =
+    !/\b(margin-left|margin-right|padding-left|padding-right)\s*:/i.test(lobbyCssSrc63) &&
+    !/\bleft\s*:/i.test(lobbyCssSrc63) &&
+    !/\bright\s*:/i.test(lobbyCssSrc63) &&
+    !/\b(margin-left|margin-right|padding-left|padding-right)\s*:/i.test(lineupsCssSrc63);
+
+  const swMatch63 = swSrc63.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+  const swVer63 = swMatch63 ? Number(swMatch63[1]) : 0;
+  const swOk63 = swSrc63.includes("'/js/lobby/strats.js'") && swVer63 >= 75;
+  const zeroUnsafeBrowserCalls63 = !/\bwindow\.(alert|confirm|prompt|open)\s*\(/i.test(lineupsSrc63 + lobbyStratsSrc63);
+
+  assert(
+    personalStorageWired63 &&
+    beforeResetStrats63 === 1 &&
+    afterResetStrats63 === 0 &&
+    noPublicLeak63 &&
+    parsedRows63[0]?.slug === 'dust2' &&
+    !String(parsedRows63[0]?.title || '').includes('<script>') &&
+    oversizedRejected63 &&
+    guestGet63.status === 401 &&
+    publicGet63.status === 403 &&
+    publicPost63.status === 403 &&
+    publicDel63.status === 403 &&
+    memberPost63.status === 200 &&
+    memberPost63.json?.strat?.authorPlayerId === 'club_p63' &&
+    memberGet63.status === 200 &&
+    memberGet63.json?.strats?.length === 1 &&
+    memberDel63.status === 200 &&
+    memberDel63.json?.deleted === true &&
+    !guestBanner63.includes('/lobby/strats') &&
+    memberBanner63.includes('/lobby/strats') &&
+    lockedPageHtml63.includes('lobby-strats-locked') &&
+    memberPageHtml63.includes('&lt;img onerror=alert(1)&gt;') &&
+    !memberPageHtml63.includes('<img onerror=alert(1)>') &&
+    routerWired63 &&
+    logicalCssOk63 &&
+    swOk63 &&
+    zeroUnsafeBrowserCalls63,
+    'Action 4.2.3 dual isolated storage (CS2 Data/strats.json & LobbyStrats /api/lobby/strats), allowPublicUser:false security gates (guest=401, public=403, member=200), UI isolation, logical CSS & sw.js v75 verify cleanly',
+    `guest=${guestGet63.status}, pubGet/Post/Del=${publicGet63.status}/${publicPost63.status}/${publicDel63.status}, mem=${memberPost63.status}/${memberGet63.status}/${memberDel63.status}, noLeak=${noPublicLeak63}, sw=v${swVer63}`,
+    'Action 4.2.3 dual isolated strats verified'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

@@ -20,6 +20,7 @@ import {
   readPersonalDemoFileJson,
   subscribeDriveState,
   updatePersonalMatch,
+  upsertDriveLineup,
 } from '../core/drive.js';
 import { getState, removeMatch, subscribe, upsertMatch } from '../core/state.js';
 import {
@@ -53,6 +54,7 @@ import {
   findDemoFocusPlayer,
   formatTurningPointReason,
   hasDemoArchive,
+  resolveTurningPointReplayJump,
   sortScoreboardRows,
 } from './matches/matches-data.js';
 import {
@@ -66,6 +68,7 @@ export {
   formatMapLabel,
   getMapThumbnailUrl,
   formatTurningPointReason,
+  resolveTurningPointReplayJump,
   filterAndSortMatches,
   findDemoFocusPlayer,
   computePlayerHsPct,
@@ -224,9 +227,51 @@ export async function mount(ctx) {
         mode: 'single',
       });
 
+      const rawFocusSteam = String(player?.steamId || m.steamId || '').trim();
+      const focusPlayerId = rawFocusSteam
+        ? (rawFocusSteam.startsWith('steam:') ? rawFocusSteam : `steam:${rawFocusSteam}`)
+        : null;
+
+      const getSavedLineupKeys = () => {
+        const items = getState().lineups?.items;
+        return Array.isArray(items)
+          ? items.map((it) => String(it?.demoRef?.eventKey || '').trim()).filter(Boolean)
+          : [];
+      };
+
+      const handleSavePersonalLineup = async (draft) => {
+        if (!draft || typeof draft !== 'object') return null;
+        const isFa = getLocale() === 'fa';
+        if (!isAuthenticated()) {
+          throw new Error(isFa ? 'ابتدا با حساب گوگل خود وارد شوید.' : 'Please sign in with Google first.');
+        }
+        const saved = await upsertDriveLineup(
+          {
+            ...draft,
+            demoRef: {
+              ...(draft.demoRef && typeof draft.demoRef === 'object' ? draft.demoRef : {}),
+              matchId: String(m.id || ''),
+            },
+          },
+          { interactiveAuth: true }
+        );
+        toast(
+          isFa
+            ? 'لاین‌آپ در کتابخانه شخصی شما (CS2 Data/lineups.json) ذخیره شد.'
+            : 'Saved to your personal lineup library (CS2 Data/lineups.json).',
+          'success'
+        );
+        return saved;
+      };
+
       window.CS2RadarMap.bindRadarInteractions(host, dataset, radarViewState, {
         mode: 'single',
         locale,
+        matchId: String(m.id || ''),
+        deepDoc: localState.deepDoc || null,
+        focusPlayerId,
+        savedLineupKeys: getSavedLineupKeys(),
+        onSaveLineup: handleSavePersonalLineup,
         onChange: () => {
           void renderRadarIntoHost();
         },
@@ -937,6 +982,7 @@ export async function mount(ctx) {
           </div>
           <div class="match-edit-actions">
             <button type="button" class="btn btn--ghost btn--sm" data-tp-close>${esc(isFa ? 'بستن' : 'Close')}</button>
+            <button type="button" class="btn btn--secondary btn--sm" data-tp-replay>${esc(i18nT('radarReplay.tpPlayInRadar') !== 'radarReplay.tpPlayInRadar' ? i18nT('radarReplay.tpPlayInRadar') : (isFa ? '🎬 پخش این راند در رادار' : '🎬 Play this round in radar'))}</button>
             <button type="button" class="btn btn--primary btn--sm" data-tp-ask>${esc(isFa ? 'تحلیل این راند با مربی AI' : 'Ask AI Coach about this round')}</button>
           </div>
         </div>
@@ -964,6 +1010,121 @@ export async function mount(ctx) {
     backdrop.addEventListener('click', (ev) => {
       if (ev.target === backdrop || ev.target.closest?.('[data-tp-close]')) {
         closeModal();
+        return;
+      }
+      const replayBtn = ev.target.closest?.('[data-tp-replay]');
+      if (replayBtn) {
+        if (replayBtn.disabled) return;
+        const origLabel = replayBtn.textContent;
+        replayBtn.disabled = true;
+        replayBtn.textContent = i18nT('radarReplay.tpOpeningRadar') !== 'radarReplay.tpOpeningRadar' ? i18nT('radarReplay.tpOpeningRadar') : (isFa ? 'در حال باز کردن رادار…' : 'Opening radar…');
+        void (async () => {
+          try {
+            if (!localState.deepDoc && match?.demoArchive?.deepFileId && getDriveAccessToken()) {
+              const fetchedDeep = await loadDriveJsonCached(match.demoArchive.deepFileId).catch(() => null);
+              if (fetchedDeep && typeof fetchedDeep === 'object' && !disposed) {
+                localState.deepDoc = fetchedDeep;
+              }
+            }
+            if (!localState.overviewDoc && !localState.deepDoc) {
+              toast(
+                isFa
+                  ? 'برای پخش این راند در رادار، ابتدا فایل دمو را از Google Drive متصل کنید.'
+                  : 'Connect Google Drive with this demo archive to play this round in radar.',
+                'warning'
+              );
+              return;
+            }
+            if (!window.CS2RadarMap) {
+              await ensureRadarScript();
+            }
+            if (disposed || !window.CS2RadarMap?.openRadarFullscreen) {
+              toast(isFa ? 'موتور رادار در دسترس نیست.' : 'Radar engine is unavailable.', 'error');
+              return;
+            }
+            const rawFocusSteam = String(player?.steamId || match.steamId || '').trim();
+            const focusPlayerId = rawFocusSteam
+              ? (rawFocusSteam.startsWith('steam:') ? rawFocusSteam : `steam:${rawFocusSteam}`)
+              : null;
+            const dataset = window.CS2RadarMap.extractMatchRadarPoints({
+              overview: localState.overviewDoc,
+              deep: localState.deepDoc,
+              mapName: match.mapName,
+              focusSteamId: rawFocusSteam,
+              focusPlayerName: match.steamPlayerName || player?.name || '',
+              focusStats: match.stats || null,
+              focusScope: radarViewState.focusScope,
+            });
+            lastRadarDataset = dataset;
+            if (!dataset || !dataset.supported) {
+              toast(isFa ? 'نقشهٔ این مسابقه توسط رادار ۲بعدی پشتیبانی نمی‌شود.' : 'This map is not supported by the 2D radar.', 'warning');
+              return;
+            }
+            const jump = resolveTurningPointReplayJump(localState.deepDoc, roundNum, tpObj, rObj, 4);
+            closeModal();
+            const savedItems = getState().lineups?.items;
+            const savedKeys = Array.isArray(savedItems)
+              ? savedItems.map((it) => String(it?.demoRef?.eventKey || '').trim()).filter(Boolean)
+              : [];
+            window.CS2RadarMap.openRadarFullscreen(dataset, radarViewState, {
+              mode: 'single',
+              locale,
+              matchId: String(match.id || ''),
+              deepDoc: localState.deepDoc || null,
+              focusPlayerId,
+              initialMode: 'replay',
+              initialRoundNumber: jump.roundNumber ?? roundNum,
+              initialTick: jump.hasReplayFrames ? jump.targetTick : null,
+              tickRate: jump.tickRate,
+              savedLineupKeys: savedKeys,
+              onSaveLineup: async (draft) => {
+                if (!draft || typeof draft !== 'object') return null;
+                if (!isAuthenticated()) {
+                  throw new Error(isFa ? 'ابتدا با حساب گوگل خود وارد شوید.' : 'Please sign in with Google first.');
+                }
+                const saved = await upsertDriveLineup(
+                  {
+                    ...draft,
+                    demoRef: {
+                      ...(draft.demoRef && typeof draft.demoRef === 'object' ? draft.demoRef : {}),
+                      matchId: String(match.id || ''),
+                    },
+                  },
+                  { interactiveAuth: true }
+                );
+                toast(
+                  isFa
+                    ? 'لاین‌آپ در کتابخانه شخصی شما (CS2 Data/lineups.json) ذخیره شد.'
+                    : 'Saved to your personal lineup library (CS2 Data/lineups.json).',
+                  'success'
+                );
+                return saved;
+              },
+              onChange: () => {
+                void renderRadarIntoHost();
+              },
+              onAskCoach: (queryObj) => {
+                if (!queryObj) return;
+                setChatRadarFocus(queryObj.radarFocus);
+                openChatWithPrompt({
+                  prompt: queryObj.prompt,
+                  radarFocus: queryObj.radarFocus,
+                  context: {
+                    dataSource: 'personal',
+                    scope: { mode: 'match', matchId: String(match.id || '') },
+                  },
+                });
+              },
+            });
+          } catch (err) {
+            toast(err?.message || (isFa ? 'خطا در باز کردن پخش راند.' : 'Failed to open round replay.'), 'error');
+          } finally {
+            if (replayBtn.isConnected) {
+              replayBtn.disabled = false;
+              replayBtn.textContent = origLabel;
+            }
+          }
+        })();
         return;
       }
       if (ev.target.closest?.('[data-tp-ask]')) {

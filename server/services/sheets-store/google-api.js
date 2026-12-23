@@ -39,6 +39,11 @@ import {
   normalizeLinkedEmail,
   sanitizePlayersWithAccounts,
 } from './invites.js';
+import {
+  normalizeClubStratPayload,
+  parseClubStratsFromSheetValues,
+  serializeClubStratRow,
+} from './strats.js';
 
 export const localDemoFiles = new Map();
 
@@ -2245,5 +2250,105 @@ export async function saveLobbyToSheet(token, action) {
   }
 
   return getAppDataFromSheets(token);
+}
+
+export async function loadClubStratsFromSheet(token, mapFilter = '') {
+  if (!sheetsBootstrapped) {
+    await ensureTabsAndSetup(token);
+    sheetsBootstrapped = true;
+  }
+  const res = await sheetsFetch(token, `/values/${encodeURIComponent(`${SHEET_TABS.lobbyStrats}!A:I`)}`);
+  return parseClubStratsFromSheetValues(res.values || [], mapFilter);
+}
+
+export async function saveClubStratToSheet(token, input, authorMeta = {}, locale = 'fa') {
+  if (!sheetsBootstrapped) {
+    await ensureTabsAndSetup(token);
+    sheetsBootstrapped = true;
+  }
+  const existingRes = await sheetsFetch(token, `/values/${encodeURIComponent(`${SHEET_TABS.lobbyStrats}!A:I`)}`);
+  const values = existingRes.values || [];
+  const allExisting = parseClubStratsFromSheetValues(values);
+  const candidateId = clean(input?.id, 80).replace(/[^a-zA-Z0-9_-]/g, '');
+  const existingRecord = candidateId ? allExisting.find((item) => item.id === candidateId) || null : null;
+  const savedRecord = normalizeClubStratPayload(input, authorMeta, { existingRecord, locale });
+
+  let foundRowIndex = -1;
+  for (let i = 1; i < values.length; i += 1) {
+    if (clean(values[i]?.[0], 80) === savedRecord.id) {
+      foundRowIndex = i;
+      break;
+    }
+  }
+
+  const rowValues = serializeClubStratRow(savedRecord);
+  if (foundRowIndex >= 0) {
+    const rowNum = foundRowIndex + 1;
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent(`${SHEET_TABS.lobbyStrats}!A${rowNum}:I${rowNum}`)}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [rowValues] }),
+      }
+    );
+  } else {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent(`${SHEET_TABS.lobbyStrats}!A:I`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ values: [rowValues] }),
+      }
+    );
+  }
+
+  const strats = await loadClubStratsFromSheet(token);
+  return { strat: savedRecord, strats };
+}
+
+export async function deleteClubStratFromSheet(token, stratId) {
+  if (!sheetsBootstrapped) {
+    await ensureTabsAndSetup(token);
+    sheetsBootstrapped = true;
+  }
+  const targetId = clean(stratId, 80);
+  if (!targetId) {
+    return { deleted: false, id: '', strats: await loadClubStratsFromSheet(token) };
+  }
+  const meta = await getSpreadsheetMeta(token);
+  const sheetId = (meta.sheets || []).find((s) => s.properties.title === SHEET_TABS.lobbyStrats)?.properties?.sheetId;
+  if (sheetId === undefined) {
+    return { deleted: false, id: targetId, strats: [] };
+  }
+  const colRes = await sheetsFetch(token, `/values/${encodeURIComponent(`${SHEET_TABS.lobbyStrats}!A:A`)}`);
+  const rows = colRes.values || [];
+  const rowIndices = [];
+  for (let i = 1; i < rows.length; i += 1) {
+    if (clean(rows[i]?.[0], 80) === targetId) {
+      rowIndices.push(i);
+    }
+  }
+  if (rowIndices.length) {
+    await sheetsFetch(token, ':batchUpdate', {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: rowIndices
+          .sort((a, b) => b - a)
+          .map((rowIndex) => ({
+            deleteDimension: {
+              range: {
+                sheetId,
+                dimension: 'ROWS',
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1,
+              },
+            },
+          })),
+      }),
+    });
+  }
+  const strats = await loadClubStratsFromSheet(token);
+  return { deleted: rowIndices.length > 0, id: targetId, strats };
 }
 

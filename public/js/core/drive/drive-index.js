@@ -8,13 +8,16 @@ import {
   registerDriveAuthBridge,
   writeLocalTodosFallback,
 } from '../auth.js';
-import { getState, setActiveGoals, setMatches, setPersonalSummary, setQuota, setTodos } from '../state.js';
+import { getState, setActiveGoals, setMatches, setPersonalLineups, setPersonalStrats, setPersonalSummary, setQuota, setTodos } from '../state.js';
 import { getLocale, showConfirmModal, t } from '../ui.js';
+import { normalizeMapSlug } from '../maps-meta.js';
 import {
   ROOT_FOLDER_NAME,
   INDEX_FILE_NAME,
   GOALS_FILE_NAME,
   TODOS_FILE_NAME,
+  LINEUPS_FILE_NAME,
+  STRATS_FILE_NAME,
   DRIVE_API_BASE,
   PROACTIVE_RENEW_BEFORE_MS,
   tokenMem,
@@ -88,6 +91,9 @@ export function normalizeMatchRecord(raw) {
     ud: Math.max(0, Math.round(Number(stRaw.ud) || 0)),
     mvp: Math.max(0, Math.round(Number(stRaw.mvp) || 0)),
   };
+  const rawReplayFlag = src.demoArchive?.hasReplayFrames;
+  const rawReplayCount = src.demoArchive?.replayFrameCount;
+  const rawDeepBytes = src.demoArchive?.deepBytes;
   const da =
     src.demoArchive && typeof src.demoArchive === 'object' && src.demoArchive.folderId
       ? {
@@ -100,6 +106,13 @@ export function normalizeMatchRecord(raw) {
           reportFileId: String(src.demoArchive.reportFileId || ''),
           contractFormat: String(src.demoArchive.contractFormat || 'cs2-ai-v1'),
           matchTimeIso: String(src.demoArchive.matchTimeIso || ''),
+          ...(typeof rawReplayFlag === 'boolean' ? { hasReplayFrames: rawReplayFlag } : {}),
+          ...(rawReplayCount != null && Number.isFinite(Number(rawReplayCount)) && Number(rawReplayCount) >= 0
+            ? { replayFrameCount: Math.round(Number(rawReplayCount)) }
+            : {}),
+          ...(rawDeepBytes != null && Number.isFinite(Number(rawDeepBytes)) && Number(rawDeepBytes) >= 0
+            ? { deepBytes: Math.round(Number(rawDeepBytes)) }
+            : {}),
         }
       : null;
 
@@ -590,13 +603,473 @@ export async function loadDriveTodos({ forceReload = false } = {}) {
   }
 }
 
+function normalizeRadarPointInput(raw) {
+  if (!raw || typeof raw !== 'object') return { radar_x: 512, radar_y: 512, level: null };
+  const rx = Number(raw.radar_x ?? raw.px ?? raw.x);
+  const ry = Number(raw.radar_y ?? raw.py ?? raw.y);
+  const clampPx = (val) => (Number.isFinite(val) ? Math.max(0, Math.min(1024, Math.round(val * 10) / 10)) : 512);
+  const lvlRaw = String(raw.level || '').trim().toLowerCase();
+  const level = lvlRaw === 'upper' || lvlRaw === 'lower' ? lvlRaw : null;
+  return {
+    radar_x: clampPx(rx),
+    radar_y: clampPx(ry),
+    level,
+  };
+}
+
+function normalizeWorldCoordInput(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const x = Number(raw.x);
+  const y = Number(raw.y);
+  const z = Number(raw.z);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return {
+    x: Math.round(x * 10) / 10,
+    y: Math.round(y * 10) / 10,
+    z: Number.isFinite(z) ? Math.round(z * 10) / 10 : 0,
+  };
+}
+
+export function normalizePersonalLineupRecord(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const slug = normalizeMapSlug(src.slug || src.map || src.mapName || 'mirage', { fallback: 'mirage' });
+  const mapKey = `de_${slug}`;
+  const sideRaw = String(src.side || '').trim().toUpperCase();
+  const side = sideRaw === 'CT' ? 'CT' : 'T';
+  const utilRaw = String(src.utility_type || src.utilityType || src.grenade || 'smoke').trim().toLowerCase();
+  const utilityType = ['smoke', 'flash', 'molotov', 'he'].includes(utilRaw)
+    ? utilRaw
+    : utilRaw === 'incgrenade' || utilRaw === 'molly'
+      ? 'molotov'
+      : utilRaw === 'flashbang'
+        ? 'flash'
+        : utilRaw === 'hegrenade'
+          ? 'he'
+          : 'smoke';
+  const throwRaw = String(src.throw_type || src.throwType || 'standing').trim().toLowerCase();
+  const throwType = ['jumpthrow', 'standing', 'running', 'w_jumpthrow', 'crouch'].includes(throwRaw) ? throwRaw : 'standing';
+  const standWorld = normalizeWorldCoordInput(src.stand_world_pos || src.standWorldPos);
+  const landWorld = normalizeWorldCoordInput(src.land_world_pos || src.landWorldPos);
+  const standRadar = normalizeRadarPointInput(src.stand_radar_pos || src.standRadarPos);
+  const landRadar = normalizeRadarPointInput(src.land_radar_pos || src.landRadarPos);
+  let practiceCmd = String(src.practice_cmd || src.practiceCmd || '').trim().slice(0, 180);
+  if (!practiceCmd && standWorld) {
+    const yawDeg =
+      landWorld && (landWorld.x !== standWorld.x || landWorld.y !== standWorld.y)
+        ? Math.round((Math.atan2(landWorld.y - standWorld.y, landWorld.x - standWorld.x) * 180) / Math.PI * 100) / 100
+        : 0;
+    practiceCmd = `setpos ${standWorld.x} ${standWorld.y} ${standWorld.z}; setang -20.00 ${yawDeg.toFixed(2)} 0;`;
+  }
+  const titleBase = String(src.title || src.title_fa || src.title_en || '').trim().slice(0, 120);
+  const titleFa = String(src.title_fa || titleBase).trim().slice(0, 120);
+  const titleEn = String(src.title_en || titleBase).trim().slice(0, 120);
+  const aimBase = String(src.aim_cue || src.aim_cue_fa || src.aim_cue_en || '').trim().slice(0, 300);
+  const aimFa = String(src.aim_cue_fa || aimBase).trim().slice(0, 300);
+  const aimEn = String(src.aim_cue_en || aimBase).trim().slice(0, 300);
+  const refRaw = src.demoRef && typeof src.demoRef === 'object' ? src.demoRef : null;
+  const demoRef = refRaw
+    ? {
+        matchId: String(refRaw.matchId || '').slice(0, 80),
+        roundNumber: refRaw.roundNumber != null && Number.isFinite(Number(refRaw.roundNumber)) ? Number(refRaw.roundNumber) : null,
+        tick: refRaw.tick != null && Number.isFinite(Number(refRaw.tick)) ? Number(refRaw.tick) : null,
+        enemiesBlinded: refRaw.enemiesBlinded != null && Number.isFinite(Number(refRaw.enemiesBlinded)) ? Number(refRaw.enemiesBlinded) : null,
+        damage: refRaw.damage != null && Number.isFinite(Number(refRaw.damage)) ? Number(refRaw.damage) : null,
+        eventKey: String(refRaw.eventKey || '').slice(0, 140),
+      }
+    : null;
+  const nowIso = new Date().toISOString();
+  return {
+    id: String(src.id || `lp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 96),
+    source: 'personal',
+    map: mapKey,
+    slug,
+    side,
+    utility_type: utilityType,
+    title: titleBase || titleEn || titleFa,
+    title_fa: titleFa || titleBase,
+    title_en: titleEn || titleBase,
+    from_callout: String(src.from_callout || src.fromCallout || '').trim().slice(0, 80),
+    to_callout: String(src.to_callout || src.toCallout || '').trim().slice(0, 80),
+    stand_radar_pos: standRadar,
+    land_radar_pos: landRadar,
+    ...(standWorld ? { stand_world_pos: standWorld } : {}),
+    ...(landWorld ? { land_world_pos: landWorld } : {}),
+    throw_type: throwType,
+    tickrate_note: String(src.tickrate_note || src.tickrateNote || 'CS2 Subtick').trim().slice(0, 60),
+    practice_cmd: practiceCmd,
+    aim_cue: aimBase || aimEn || aimFa,
+    aim_cue_fa: aimFa || aimBase,
+    aim_cue_en: aimEn || aimBase,
+    notes: String(src.notes || '').trim().slice(0, 400),
+    ...(demoRef ? { demoRef } : {}),
+    createdAt: String(src.createdAt || nowIso),
+    updatedAt: String(src.updatedAt || nowIso),
+  };
+}
+
+function normalizePersonalLineupsList(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const seen = new Set();
+  const deduped = [];
+  for (const raw of arr) {
+    if (!raw || typeof raw !== 'object') continue;
+    const norm = normalizePersonalLineupRecord(raw);
+    if (!norm.id || seen.has(norm.id)) continue;
+    seen.add(norm.id);
+    deduped.push(norm);
+    if (deduped.length >= 250) break;
+  }
+  deduped.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+  return deduped;
+}
+
+export async function saveDriveLineups(lineupsList, { interactiveAuth = false } = {}) {
+  requireActivePlayerSession();
+  if (!getDriveAccessToken()) {
+    await resolveDriveToken({ interactive: Boolean(interactiveAuth) });
+  }
+  const items = normalizePersonalLineupsList(lineupsList);
+  const payload = {
+    schemaVersion: 1,
+    updatedAt: new Date().toISOString(),
+    lineups: items,
+  };
+  const uploaded = await writeDriveRootJsonFile(LINEUPS_FILE_NAME, 'lineupsFileId', payload);
+  if (!uploaded) {
+    const err = new Error(
+      getLocale() === 'fa'
+        ? 'ابتدا پوشهٔ CS2 Data در گوگل درایو را متصل کنید.'
+        : 'Please connect your CS2 Data folder in Google Drive first.'
+    );
+    err.code = 'DRIVE_FOLDER_LINK_REQUIRED';
+    throw err;
+  }
+  driveState.lineupsData = payload;
+  setPersonalLineups(items);
+  notifyDriveListeners();
+  return payload;
+}
+
+export async function loadDriveLineups({ forceReload = false, resolveToken = false } = {}) {
+  let token = getDriveAccessToken();
+  if (!token && resolveToken) {
+    token = await resolveDriveToken({ interactive: false }).catch(() => '');
+  }
+  if (!token) return null;
+  if (!forceReload && Array.isArray(driveState.lineupsData?.lineups) && driveState.lineupsFileId) {
+    return driveState.lineupsData.lineups;
+  }
+  if (drivePromises.loadLineupsPromise && !forceReload) {
+    return drivePromises.loadLineupsPromise;
+  }
+  const work = (async () => {
+    const res = await readDriveRootJsonFile(LINEUPS_FILE_NAME, 'lineupsFileId');
+    if (res.found && res.data && typeof res.data === 'object') {
+      const rawItems = Array.isArray(res.data.lineups) ? res.data.lineups : [];
+      const lineups = normalizePersonalLineupsList(rawItems);
+      driveState.lineupsData = { schemaVersion: 1, updatedAt: String(res.data.updatedAt || new Date().toISOString()), lineups };
+      setPersonalLineups(lineups);
+      notifyDriveListeners();
+      return lineups;
+    }
+    const localItems = Array.isArray(getState().lineups?.items)
+      ? normalizePersonalLineupsList(getState().lineups.items)
+      : [];
+    driveState.lineupsData = { schemaVersion: 1, updatedAt: new Date().toISOString(), lineups: localItems };
+    setPersonalLineups(localItems);
+    notifyDriveListeners();
+    return localItems;
+  })();
+  drivePromises.loadLineupsPromise = work;
+  try {
+    return await work;
+  } finally {
+    if (drivePromises.loadLineupsPromise === work) drivePromises.loadLineupsPromise = null;
+  }
+}
+
+export async function upsertDriveLineup(lineupInput, opts = {}) {
+  requireActivePlayerSession();
+  if (!getDriveAccessToken()) {
+    await resolveDriveToken({ interactive: Boolean(opts.interactiveAuth) });
+  }
+  const loaded = await loadDriveLineups({ forceReload: Boolean(opts.forceReload), resolveToken: false }).catch(() => null);
+  const current = Array.isArray(loaded)
+    ? loaded
+    : Array.isArray(driveState.lineupsData?.lineups)
+      ? driveState.lineupsData.lineups
+      : [];
+  const nextRecord = normalizePersonalLineupRecord({
+    ...(lineupInput && typeof lineupInput === 'object' ? lineupInput : {}),
+    updatedAt: new Date().toISOString(),
+  });
+  const evKey = String(nextRecord.demoRef?.eventKey || '').trim();
+  const filtered = current.filter((item) => {
+    if (String(item.id) === String(nextRecord.id)) return false;
+    if (evKey && String(item.demoRef?.eventKey || '').trim() === evKey && !opts.allowDuplicateEvent) return false;
+    return true;
+  });
+  const savedPayload = await saveDriveLineups([nextRecord, ...filtered], opts);
+  const savedRecord = savedPayload.lineups.find((it) => it.id === nextRecord.id) || nextRecord;
+  return {
+    ok: true,
+    lineup: savedRecord,
+    lineups: savedPayload.lineups,
+    total: savedPayload.lineups.length,
+  };
+}
+
+export async function deleteDriveLineup(lineupId, opts = {}) {
+  requireActivePlayerSession();
+  if (!getDriveAccessToken()) {
+    await resolveDriveToken({ interactive: Boolean(opts.interactiveAuth) });
+  }
+  const targetId = String(lineupId || '').trim();
+  if (!targetId) {
+    return { ok: true, deleted: false, id: '', lineups: Array.isArray(driveState.lineupsData?.lineups) ? driveState.lineupsData.lineups : [] };
+  }
+  const loaded = await loadDriveLineups({ forceReload: Boolean(opts.forceReload), resolveToken: false }).catch(() => null);
+  const current = Array.isArray(loaded)
+    ? loaded
+    : Array.isArray(driveState.lineupsData?.lineups)
+      ? driveState.lineupsData.lineups
+      : [];
+  const filtered = current.filter((item) => String(item.id) !== targetId);
+  const deleted = filtered.length !== current.length;
+  const savedPayload = deleted
+    ? await saveDriveLineups(filtered, opts)
+    : { lineups: current };
+  return {
+    ok: true,
+    deleted,
+    id: targetId,
+    lineups: savedPayload.lineups,
+    total: savedPayload.lineups.length,
+  };
+}
+
+const VALID_STRAT_TOKENS = new Set(['T1', 'T2', 'T3', 'T4', 'T5', 'CT1', 'CT2', 'CT3', 'CT4', 'CT5']);
+
+function clampStratCoord(val, fallback = 512) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(8, Math.min(1016, Math.round(n * 10) / 10));
+}
+
+function sanitizePersonalStratItem(raw, idx = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const kind = String(raw.kind || raw.type || '').trim().toLowerCase();
+  const level = raw.level === 'lower' ? 'lower' : 'upper';
+  const id = String(raw.id || `it_${Date.now().toString(36)}_${idx}`).slice(0, 64);
+  if (kind === 'arrow') {
+    const pts = (Array.isArray(raw.points) ? raw.points : [])
+      .filter((pt) => pt && (Array.isArray(pt) || typeof pt === 'object'))
+      .map((pt) => ({
+        x: clampStratCoord(Array.isArray(pt) ? pt[0] : pt.x),
+        y: clampStratCoord(Array.isArray(pt) ? pt[1] : pt.y),
+      }))
+      .slice(0, 180);
+    if (pts.length < 2) return null;
+    const color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || '')) ? String(raw.color) : '#c8f36b';
+    return { id, kind: 'arrow', points: pts, color, level };
+  }
+  if (kind === 'smoke' || kind === 'flash' || kind === 'molotov' || kind === 'he') {
+    return { id, kind, x: clampStratCoord(raw.x), y: clampStratCoord(raw.y), level };
+  }
+  if (kind === 'token') {
+    const rawLbl = String(raw.label || 'T1').trim().toUpperCase();
+    const label = VALID_STRAT_TOKENS.has(rawLbl) ? rawLbl : 'T1';
+    return {
+      id,
+      kind: 'token',
+      label,
+      side: label.startsWith('CT') ? 'CT' : 'T',
+      x: clampStratCoord(raw.x),
+      y: clampStratCoord(raw.y),
+      level,
+    };
+  }
+  if (kind === 'text') {
+    const text = String(raw.text || '').replace(/[<>]/g, '').trim().slice(0, 48);
+    if (!text) return null;
+    const color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || '')) ? String(raw.color) : '#edf2f5';
+    return { id, kind: 'text', text, color, x: clampStratCoord(raw.x), y: clampStratCoord(raw.y), level };
+  }
+  return null;
+}
+
+export function normalizePersonalStratRecord(raw = {}) {
+  const slug = normalizeMapSlug(raw.slug || raw.map || 'mirage') || 'mirage';
+  const side = String(raw.side || '').trim().toUpperCase() === 'CT' ? 'CT' : 'T';
+  const level = raw.level === 'lower' ? 'lower' : 'upper';
+  const now = new Date().toISOString();
+  const id = String(raw.id || `strat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 80);
+  const title = String(raw.title || '').replace(/[<>]/g, '').trim().slice(0, 100);
+  const notes = String(raw.notes || '').replace(/[<>]/g, '').trim().slice(0, 600);
+  const items = (Array.isArray(raw.items) ? raw.items : [])
+    .map((it, idx) => sanitizePersonalStratItem(it, idx))
+    .filter(Boolean)
+    .slice(0, 200);
+  return {
+    id,
+    version: 1,
+    source: 'personal',
+    slug,
+    map: `de_${slug}`,
+    side,
+    level,
+    title,
+    items,
+    notes,
+    createdAt: String(raw.createdAt || now),
+    updatedAt: String(raw.updatedAt || now),
+  };
+}
+
+function normalizePersonalStratsList(list) {
+  const seenIds = new Set();
+  const deduped = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!item || typeof item !== 'object') continue;
+    const norm = normalizePersonalStratRecord(item);
+    if (!norm.id || seenIds.has(norm.id)) continue;
+    seenIds.add(norm.id);
+    deduped.push(norm);
+    if (deduped.length >= 200) break;
+  }
+  deduped.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+  return deduped;
+}
+
+export async function saveDriveStrats(stratsList, { interactiveAuth = false } = {}) {
+  requireActivePlayerSession();
+  if (!getDriveAccessToken()) {
+    await resolveDriveToken({ interactive: Boolean(interactiveAuth) });
+  }
+  const items = normalizePersonalStratsList(stratsList);
+  const payload = {
+    schemaVersion: 1,
+    updatedAt: new Date().toISOString(),
+    strats: items,
+  };
+  const uploaded = await writeDriveRootJsonFile(STRATS_FILE_NAME, 'stratsFileId', payload);
+  if (!uploaded) {
+    const err = new Error(
+      getLocale() === 'fa'
+        ? 'ابتدا پوشهٔ CS2 Data در گوگل درایو را متصل کنید.'
+        : 'Please connect your CS2 Data folder in Google Drive first.'
+    );
+    err.code = 'DRIVE_FOLDER_LINK_REQUIRED';
+    throw err;
+  }
+  driveState.stratsData = payload;
+  setPersonalStrats(items);
+  notifyDriveListeners();
+  return payload;
+}
+
+export async function loadDriveStrats({ forceReload = false, resolveToken = false } = {}) {
+  let token = getDriveAccessToken();
+  if (!token && resolveToken) {
+    token = await resolveDriveToken({ interactive: false }).catch(() => '');
+  }
+  if (!token) return null;
+  if (!forceReload && Array.isArray(driveState.stratsData?.strats) && driveState.stratsFileId) {
+    return driveState.stratsData.strats;
+  }
+  if (drivePromises.loadStratsPromise && !forceReload) {
+    return drivePromises.loadStratsPromise;
+  }
+  const work = (async () => {
+    const res = await readDriveRootJsonFile(STRATS_FILE_NAME, 'stratsFileId');
+    if (res.found && res.data && typeof res.data === 'object') {
+      const rawItems = Array.isArray(res.data.strats) ? res.data.strats : [];
+      const strats = normalizePersonalStratsList(rawItems);
+      driveState.stratsData = { schemaVersion: 1, updatedAt: String(res.data.updatedAt || new Date().toISOString()), strats };
+      setPersonalStrats(strats);
+      notifyDriveListeners();
+      return strats;
+    }
+    const localItems = Array.isArray(getState().strats?.items)
+      ? normalizePersonalStratsList(getState().strats.items)
+      : [];
+    driveState.stratsData = { schemaVersion: 1, updatedAt: new Date().toISOString(), strats: localItems };
+    setPersonalStrats(localItems);
+    notifyDriveListeners();
+    return localItems;
+  })();
+  drivePromises.loadStratsPromise = work;
+  try {
+    return await work;
+  } finally {
+    if (drivePromises.loadStratsPromise === work) drivePromises.loadStratsPromise = null;
+  }
+}
+
+export async function upsertDriveStrat(stratInput, opts = {}) {
+  requireActivePlayerSession();
+  if (!getDriveAccessToken()) {
+    await resolveDriveToken({ interactive: Boolean(opts.interactiveAuth) });
+  }
+  const loaded = await loadDriveStrats({ forceReload: Boolean(opts.forceReload), resolveToken: false }).catch(() => null);
+  const current = Array.isArray(loaded)
+    ? loaded
+    : Array.isArray(driveState.stratsData?.strats)
+      ? driveState.stratsData.strats
+      : [];
+  const nextRecord = normalizePersonalStratRecord({
+    ...(stratInput && typeof stratInput === 'object' ? stratInput : {}),
+    updatedAt: new Date().toISOString(),
+  });
+  const filtered = current.filter((item) => String(item.id) !== String(nextRecord.id));
+  const savedPayload = await saveDriveStrats([nextRecord, ...filtered], opts);
+  const savedRecord = savedPayload.strats.find((it) => it.id === nextRecord.id) || nextRecord;
+  return {
+    ok: true,
+    strat: savedRecord,
+    strats: savedPayload.strats,
+    total: savedPayload.strats.length,
+  };
+}
+
+export async function deleteDriveStrat(stratId, opts = {}) {
+  requireActivePlayerSession();
+  if (!getDriveAccessToken()) {
+    await resolveDriveToken({ interactive: Boolean(opts.interactiveAuth) });
+  }
+  const targetId = String(stratId || '').trim();
+  if (!targetId) {
+    return { ok: true, deleted: false, id: '', strats: Array.isArray(driveState.stratsData?.strats) ? driveState.stratsData.strats : [] };
+  }
+  const loaded = await loadDriveStrats({ forceReload: Boolean(opts.forceReload), resolveToken: false }).catch(() => null);
+  const current = Array.isArray(loaded)
+    ? loaded
+    : Array.isArray(driveState.stratsData?.strats)
+      ? driveState.stratsData.strats
+      : [];
+  const filtered = current.filter((item) => String(item.id) !== targetId);
+  const deleted = filtered.length !== current.length;
+  const savedPayload = deleted
+    ? await saveDriveStrats(filtered, opts)
+    : { strats: current };
+  return {
+    ok: true,
+    deleted,
+    id: targetId,
+    strats: savedPayload.strats,
+    total: savedPayload.strats.length,
+  };
+}
+
 export async function syncDrivePracticeState({ forceReload = false } = {}) {
   if (!getDriveAccessToken()) return null;
-  const [goals, todos] = await Promise.all([
+  const [goals, todos, lineups, strats] = await Promise.all([
     loadDriveGoals({ forceReload }).catch(() => null),
     loadDriveTodos({ forceReload }).catch(() => null),
+    loadDriveLineups({ forceReload }).catch(() => null),
+    loadDriveStrats({ forceReload }).catch(() => null),
   ]);
-  return { goals, todos };
+  return { goals, todos, lineups, strats };
 }
 
 export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = '', onProgress = null } = {}) {
@@ -702,6 +1175,13 @@ export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = ''
         deepFileName: donePayload.deepFileName || '',
         reportFileId: donePayload.reportFileId || '',
         contractFormat: donePayload.contractFormat || manifest.contractFormat || 'cs2-ai-v1',
+        ...(typeof donePayload.hasReplayFrames === 'boolean' ? { hasReplayFrames: donePayload.hasReplayFrames } : {}),
+        ...(donePayload.replayFrameCount != null && Number.isFinite(Number(donePayload.replayFrameCount)) && Number(donePayload.replayFrameCount) >= 0
+          ? { replayFrameCount: Math.round(Number(donePayload.replayFrameCount)) }
+          : {}),
+        ...(donePayload.deepBytes != null && Number.isFinite(Number(donePayload.deepBytes)) && Number(donePayload.deepBytes) >= 0
+          ? { deepBytes: Math.round(Number(donePayload.deepBytes)) }
+          : {}),
       };
     }
 

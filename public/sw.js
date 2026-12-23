@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v60';
+const CACHE_NAME = 'cs2-lobby-pwa-v76';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -10,11 +10,23 @@ const CORE_ASSETS = [
   '/personal-map-advice.js',
   '/firebase-client.js',
   '/sample/mirage-sample.json',
+  '/data/lineups/index.json',
+  '/data/lineups/ancient.json',
+  '/data/lineups/anubis.json',
+  '/data/lineups/dust2.json',
+  '/data/lineups/inferno.json',
+  '/data/lineups/mirage.json',
+  '/data/lineups/nuke.json',
+  '/data/lineups/overpass.json',
+  '/data/lineups/train.json',
+  '/data/lineups/vertigo.json',
   '/css/tokens.css',
   '/css/base.css',
   '/css/shell.css',
   '/css/tour.css',
   '/css/landing.css',
+  '/css/pages/lobby.css',
+  '/css/pages/lineups.css',
   '/js/landing.js',
   '/js/core/api.js',
   '/js/core/auth.js',
@@ -26,14 +38,20 @@ const CORE_ASSETS = [
   '/js/core/router.js',
   '/js/core/state.js',
   '/js/core/ui.js',
+  '/js/pages/lineups.js',
+  '/js/pages/matches.js',
   '/js/pages/matches/matches-data.js',
   '/js/pages/matches/matches-views.js',
   '/js/pages/settings/settings-tabs.js',
+  '/js/lobby/banner.js',
+  '/js/lobby/strats.js',
   '/js/components/header.js',
   '/js/components/goal-card.js',
   '/js/components/todo-card.js',
   '/js/components/hitbox-svg.js',
+  '/js/components/trend-chart.js',
   '/js/components/quota-bar.js',
+  '/js/components/strat-board.js',
   '/js/components/onboarding-modal.js',
   '/js/components/workspace-tour.js',
   '/js/components/chat-widget.js',
@@ -131,11 +149,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static images, icons, manifest, SEO assets, and i18n bundles.
+  // Stale-while-revalidate for static images, icons, manifest, SEO assets, curated lineups, and i18n bundles.
   if (
     /\.(?:png|jpg|jpeg|webp|ico|webmanifest|svg)$/i.test(url.pathname) ||
     url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/i18n/')
+    url.pathname.startsWith('/i18n/') ||
+    url.pathname.startsWith('/data/lineups/')
   ) {
     event.respondWith(
       caches.match(request).then((cached) => {

@@ -1348,6 +1348,99 @@ pre {
   border-color: rgba(125, 211, 252, 0.72);
 }
 
+.cs2-radar-fs__lineup-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cs2-radar-fs__save-lineup-btn {
+  width: 100%;
+  justify-content: center;
+  background: rgba(180, 247, 30, 0.12);
+  border-color: rgba(180, 247, 30, 0.45);
+  color: #dffea0;
+}
+
+.cs2-radar-fs__save-lineup-btn:hover {
+  background: rgba(180, 247, 30, 0.2);
+  border-color: rgba(180, 247, 30, 0.7);
+}
+
+.cs2-radar-fs__save-lineup-btn.is-saved {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(74, 222, 128, 0.48);
+  color: #bbf7d0;
+}
+
+.cs2-radar-fs__lineup-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(180, 247, 30, 0.28);
+  background: rgba(15, 23, 42, 0.86);
+}
+
+.cs2-radar-fs__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-secondary);
+}
+
+.cs2-radar-fs__field .input {
+  width: 100%;
+  min-height: 32px;
+  padding-inline: 8px;
+  padding-block: 5px;
+  font-size: var(--fs-xs);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(7, 12, 17, 0.9);
+  color: var(--ink-primary);
+}
+
+.cs2-radar-fs__lineup-coords {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  font-size: var(--fs-2xs);
+  color: var(--ink-secondary);
+}
+
+.cs2-radar-fs__lineup-coords small {
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+}
+
+.cs2-radar-fs__lineup-err {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  color: #fda4af;
+}
+
+.cs2-radar-fs__lineup-btns {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.cs2-radar-fs__lineup-submit {
+  flex: 1;
+  justify-content: center;
+  background: rgba(180, 247, 30, 0.16);
+  border-color: rgba(180, 247, 30, 0.52);
+  color: #ecfccb;
+}
+
 .cs2-rm-vector-line {
   pointer-events: none;
   filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.75));
@@ -1734,5 +1827,250 @@ pre {
     border-block-start: 1px solid var(--border-subtle);
     padding: 12px 14px;
   }
+  .cs2-radar-fs__replay-bar {
+    padding-inline: 10px;
+    padding-block: 10px 12px;
+    gap: 8px;
+  }
+  .cs2-radar-replay-row {
+    gap: 8px;
+  }
+  .cs2-radar-replay-btn,
+  .cs2-radar-replay-select,
+  .cs2-radar-replay-speed-btn {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .cs2-radar-replay-scrubber::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+  .cs2-radar-replay-scrubber::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
 }
 
+/* ============================================================================
+ * Action 3.2.4 — Fullscreen Radar Replay Controller HUD (Logical RTL/LTR)
+ * ============================================================================ */
+.cs2-radar-fs__mode-seg {
+  border-color: rgba(200, 243, 107, 0.28);
+}
+
+.cs2-radar-fs__replay-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-inline: var(--sp-4);
+  padding-block: 10px 14px;
+  border-block-start: 1px solid var(--border-subtle);
+  background: rgba(10, 16, 23, 0.96);
+  z-index: 3;
+}
+
+.cs2-radar-replay-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cs2-radar-replay-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cs2-radar-replay-select {
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-2);
+  color: var(--ink-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.cs2-radar-replay-transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cs2-radar-replay-btn {
+  min-width: 38px;
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-2);
+  color: var(--ink-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cs2-radar-replay-btn.is-play {
+  min-width: 44px;
+  border-color: rgba(200, 243, 107, 0.55);
+  background: rgba(200, 243, 107, 0.16);
+  color: #ecfccb;
+}
+
+.cs2-radar-replay-btn.is-play.is-playing {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(251, 191, 36, 0.18);
+  color: #fef3c7;
+}
+
+.cs2-radar-replay-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cs2-radar-replay-time {
+  min-width: 82px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--ink-secondary);
+}
+
+.cs2-radar-replay-speed-seg {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-strong);
+  background: rgba(15, 23, 34, 0.9);
+  overflow: hidden;
+}
+
+.cs2-radar-replay-speed-btn {
+  min-width: 44px;
+  min-height: 34px;
+  padding-inline: 8px;
+  border: 0;
+  border-inline-start: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cs2-radar-replay-speed-btn:first-child {
+  border-inline-start: 0;
+}
+
+.cs2-radar-replay-speed-btn.active {
+  background: rgba(200, 243, 107, 0.2);
+  color: #ecfccb;
+}
+
+.cs2-radar-replay-timeline {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  direction: ltr;
+}
+
+.cs2-radar-replay-markers {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  height: 10px;
+  pointer-events: none;
+}
+
+.cs2-radar-replay-marker {
+  position: absolute;
+  inset-block-start: 1px;
+  width: 4px;
+  height: 8px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  background: #e2e8f0;
+}
+
+.cs2-radar-replay-marker.is-kill.is-ct {
+  background: #38bdf8;
+}
+
+.cs2-radar-replay-marker.is-kill.is-t {
+  background: #f59e0b;
+}
+
+.cs2-radar-replay-marker.is-plant {
+  width: 6px;
+  height: 10px;
+  background: #ef4444;
+}
+
+.cs2-radar-replay-marker.is-defuse {
+  width: 6px;
+  height: 10px;
+  background: #4ade80;
+}
+
+.cs2-radar-replay-marker.is-explode {
+  width: 6px;
+  height: 10px;
+  background: #f97316;
+}
+
+.cs2-radar-replay-scrubber {
+  width: 100%;
+  margin-block-start: 8px;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+  outline: none;
+  cursor: pointer;
+  touch-action: pan-x;
+}
+
+.cs2-radar-replay-scrubber::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #c8f36b;
+  border: 2px solid #0b1117;
+  cursor: pointer;
+}
+
+.cs2-radar-replay-scrubber::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #c8f36b;
+  border: 2px solid #0b1117;
+  cursor: pointer;
+}
+
+.cs2-radar-replay-empty {
+  padding-inline: 12px;
+  padding-block: 8px;
+  border-radius: var(--r-xs);
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 34, 0.65);
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+}
+
+.cs2-radar-replay-badge-empty {
+  padding-inline: 10px;
+  padding-block: 6px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-muted);
+  font-size: var(--fs-xs);
+}

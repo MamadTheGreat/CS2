@@ -670,3 +670,9 @@
     padding-inline: var(--sp-4);
   }
 }
+
+/* --- Historical Trend Chart Row (v4.0) --- */
+.dash-trend-row {
+  min-width: 0;
+}
+

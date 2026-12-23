@@ -35,4 +35,11 @@ export {
   loadCurrentAppData, loadPlayerAccountsForAuth, persistPlayerPasswordUpdate, persistPlayerAccountRecord,
   buildFirebasePlayerContext, loadPersonalSummaryForPlayer, savePersonalSummaryForPlayer,
   loadPlayerGoalForPlayer, savePlayerGoalForPlayer, loadAllPlayerGoalsMap,
+  loadClubStrats, saveClubStrat, deleteClubStrat,
 } from './sheets-store/memory-store.js';
+
+export {
+  CLUB_STRAT_MAX_BYTES, CLUB_STRAT_MAX_ITEMS, CLUB_STRAT_MAX_RECORDS,
+  normalizeClubStratSlug, sanitizeClubStratItems, normalizeClubStratPayload,
+  serializeClubStratRow, parseClubStratsFromSheetValues,
+} from './sheets-store/strats.js';

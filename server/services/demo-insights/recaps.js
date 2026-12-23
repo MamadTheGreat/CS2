@@ -199,6 +199,8 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
       const myTeamReport = (insights.teams_tactical_report || []).find((tr) => tr.teamId === pm.teamId) || null;
       const matchDateRef = scopedById.get(String(arch.siteMatchId))?.date || arch.createdAt || '';
       demoTrendRecords.push({
+        matchId: String(arch.siteMatchId || ''),
+        mapName: arch.mapName || insights.map_name || '',
         date: matchDateRef,
         roundDerivedMetricsReliable: insights.round_derived_metrics_reliable === true,
         openingKills: pm.openingDuels?.kills ?? null,
@@ -711,6 +713,8 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
 
     const myTeamReport = (insights.teams_tactical_report || []).find((tr) => tr.teamId === pm.teamId) || null;
     demoTrendRecords.push({
+      matchId: String(pmMatch.id || arch.siteMatchId || ''),
+      mapName: pmMatch.mapName || insights.map_name || '',
       date: pmMatch.date || arch.createdAt || '',
       roundDerivedMetricsReliable: insights.round_derived_metrics_reliable === true,
       openingKills: pm.openingDuels?.kills ?? null,

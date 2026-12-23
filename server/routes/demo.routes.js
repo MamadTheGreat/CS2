@@ -1082,6 +1082,36 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         const finalQuota = chargeDemoJobQuotaOnce(job);
         await persistDemoJobMeta(job).catch(() => {});
 
+        let hasReplayFrames = false;
+        let replayFrameCount = 0;
+        let deepBytes = stSecondary.size;
+        try {
+          const repRaw = await fs.promises.readFile(reportPath, 'utf8');
+          const repJson = JSON.parse(repRaw);
+          const firstRes = Array.isArray(repJson?.results) ? repJson.results[0] : repJson;
+          const snapRows = Number(firstRes?.dataset_record_counts?.replay_snapshots);
+          const stage = String(firstRes?.budget_compaction_stage || '');
+          if (Number.isFinite(snapRows) && snapRows > 0 && stage !== 'snapshots_omitted_budget') {
+            hasReplayFrames = true;
+            replayFrameCount = Math.round(snapRows);
+          }
+          const repDeepBytes = Number(firstRes?.deep_bytes);
+          if (Number.isFinite(repDeepBytes) && repDeepBytes > 0) {
+            deepBytes = Math.round(repDeepBytes);
+          }
+        } catch {}
+        if (!hasReplayFrames) {
+          try {
+            const ovRaw = await fs.promises.readFile(primaryPath, 'utf8');
+            const ovJson = JSON.parse(ovRaw);
+            const posCov = ovJson?.coverage?.player_positions;
+            if (posCov && Number(posCov.record_count) > 0 && (posCov.status === 'available' || posCov.status === 'partial')) {
+              hasReplayFrames = true;
+              replayFrameCount = Math.round(Number(posCov.record_count));
+            }
+          } catch {}
+        }
+
         writeEvent({
           type: 'done',
           ok: true,
@@ -1093,6 +1123,9 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           deepFileName: uploadedSecondary.name || secondaryFileName,
           reportFileId: uploadedReport.id || '',
           contractFormat: primaryFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
+          hasReplayFrames,
+          replayFrameCount,
+          deepBytes,
           totalBytes,
           elapsedMs: Date.now() - startedAt,
           ...(finalQuota ? { quota: finalQuota } : {}),

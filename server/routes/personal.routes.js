@@ -269,6 +269,125 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     }
   });
 
+  function toOptFinite(val, min = 0, max = Infinity) {
+    if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n)) return null;
+    if (n < min || n > max) return null;
+    return n;
+  }
+
+  function buildTrendDemoLookup(demoTrendRecords = []) {
+    const byId = new Map();
+    const byDateMap = new Map();
+    for (const rec of (Array.isArray(demoTrendRecords) ? demoTrendRecords : [])) {
+      if (!rec || typeof rec !== 'object') continue;
+      const mid = String(rec.matchId || '').trim();
+      if (mid) byId.set(mid, rec);
+      const dKey = String(rec.date || '').slice(0, 10);
+      const mKey = normMatchToken(rec.mapName || '');
+      if (dKey && mKey) byDateMap.set(`${dKey}|${mKey}`, rec);
+    }
+    return (matchId, dateStr, mapName) => {
+      const mid = String(matchId || '').trim();
+      if (mid && byId.has(mid)) return byId.get(mid);
+      const dKey = String(dateStr || '').slice(0, 10);
+      const mKey = normMatchToken(mapName || '');
+      if (dKey && mKey && byDateMap.has(`${dKey}|${mKey}`)) return byDateMap.get(`${dKey}|${mKey}`);
+      return null;
+    };
+  }
+
+  function buildPersonalTrendSeries(matches = [], demoTrendRecords = []) {
+    const lookupDemo = buildTrendDemoLookup(demoTrendRecords);
+    const rows = (Array.isArray(matches) ? matches : []).map((m, idx) => {
+      const st = m?.stats && typeof m.stats === 'object' ? m.stats : {};
+      const kills = Math.max(0, num(st.kills));
+      const deaths = Math.max(0, num(st.deaths));
+      const adrRaw = toOptFinite(st.adr, 0.01, 500);
+      const hsRaw = kills > 0 ? toOptFinite(st.hs, 0, 100) : null;
+      const kd = deaths > 0 ? Math.round((kills / deaths) * 100) / 100 : (kills > 0 ? kills : null);
+      const dateStr = String(m?.date || m?.createdAt || '');
+      const mapName = clean(m?.mapName, 40) || '';
+      const demo = lookupDemo(m?.id, dateStr, mapName);
+      const aimRating = toOptFinite(demo?.aimRating ?? m?.aimMechanics?.aim_rating, 0, 100);
+      const ttdMs = toOptFinite(demo?.ttdMs ?? m?.aimMechanics?.time_to_damage_ms, 1, 5000);
+      const rawRes = String(m?.result || '').trim().toUpperCase();
+      const result = rawRes === 'W' || rawRes === 'L' || rawRes === 'D' ? rawRes : (rawRes === 'T' ? 'D' : '');
+      const s1 = m?.team1Score;
+      const s2 = m?.team2Score;
+      const score = Number.isFinite(Number(s1)) && Number.isFinite(Number(s2)) ? `${num(s1)}:${num(s2)}` : '';
+      return {
+        rawIdx: idx,
+        id: String(m?.id || `p_${idx}`),
+        date: dateStr,
+        mapName,
+        result,
+        score,
+        adr: adrRaw === null ? null : Math.round(adrRaw * 10) / 10,
+        kd,
+        hs: hsRaw === null ? null : Math.round(hsRaw * 10) / 10,
+        aimRating: aimRating === null ? null : Math.round(aimRating * 10) / 10,
+        ttdMs: ttdMs === null ? null : Math.round(ttdMs),
+      };
+    });
+    rows.sort((a, b) => {
+      const ta = Date.parse(a.date);
+      const tb = Date.parse(b.date);
+      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+      return a.rawIdx - b.rawIdx;
+    });
+    return rows.slice(-40).map(({ rawIdx, ...rest }) => rest);
+  }
+
+  function buildGroupTrendSeries(data, playerId, groupMapId = '', demoTrendRecords = []) {
+    const pid = String(playerId || '').trim();
+    if (!pid || !data || !Array.isArray(data.matches)) return [];
+    const lookupDemo = buildTrendDemoLookup(demoTrendRecords);
+    const scoped = data.matches.filter((m) => matchMatchesScope(m, '', groupMapId, data.maps));
+    const rows = [];
+    scoped.forEach((m, idx) => {
+      const stat = (Array.isArray(m?.stats) ? m.stats : []).find((s) => s && String(s.playerId) === pid);
+      if (!stat) return;
+      const kills = Math.max(0, num(stat.kills));
+      const deaths = Math.max(0, num(stat.deaths));
+      const adrRaw = toOptFinite(stat.adr, 0.01, 500);
+      const hsRaw = kills > 0 ? toOptFinite(stat.hs, 0, 100) : null;
+      const kd = deaths > 0 ? Math.round((kills / deaths) * 100) / 100 : (kills > 0 ? kills : null);
+      const dateStr = String(m?.date || '');
+      const mapName = clean(m?.mapName, 40) || '';
+      const demo = lookupDemo(m?.id, dateStr, mapName);
+      const aimRating = toOptFinite(demo?.aimRating, 0, 100);
+      const ttdMs = toOptFinite(demo?.ttdMs, 1, 5000);
+      const result = m?.winnerId
+        ? (String(m.winnerId) === String(stat.teamId) ? 'W' : 'L')
+        : '';
+      const score = Number.isFinite(Number(m?.score1)) && Number.isFinite(Number(m?.score2))
+        ? `${num(m.score1)}:${num(m.score2)}`
+        : '';
+      rows.push({
+        rawIdx: idx,
+        id: String(m?.id || `g_${idx}`),
+        date: dateStr,
+        mapName,
+        result,
+        score,
+        adr: adrRaw === null ? null : Math.round(adrRaw * 10) / 10,
+        kd,
+        hs: hsRaw === null ? null : Math.round(hsRaw * 10) / 10,
+        aimRating: aimRating === null ? null : Math.round(aimRating * 10) / 10,
+        ttdMs: ttdMs === null ? null : Math.round(ttdMs),
+      });
+    });
+    rows.sort((a, b) => {
+      const ta = Date.parse(a.date);
+      const tb = Date.parse(b.date);
+      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+      return a.rawIdx - b.rawIdx;
+    });
+    return rows.slice(-40).map(({ rawIdx, ...rest }) => rest);
+  }
+
   async function handleRankBenchmarkRequest(req, res, next) {
     try {
       const locale = resolveRequestLocale(req);
@@ -406,6 +525,20 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         });
       }
 
+      const personalTrendSeries = (dataSource === 'personal' || dataSource === 'both')
+        ? buildPersonalTrendSeries(scopedPersonal, personalDemoSummary?.demoTrendRecords || [])
+        : [];
+      const groupTrendSeries = (canAccessGroup && (dataSource === 'group' || dataSource === 'both'))
+        ? buildGroupTrendSeries(
+            auth.data || null,
+            auth.player.id,
+            mapNorm
+              ? ((auth.data?.maps || []).find((m) => normMatchToken(m.name) === mapNorm || normMatchToken(m.id) === mapNorm)?.id || '')
+              : '',
+            groupDemoSummary?.demoTrendRecords || []
+          )
+        : [];
+
       const sampleMeta = {
         dataSource,
         personalGames: scopedPersonal.length || Math.max(0, Math.round(Number(personalProfile?.statsSummary?.games ?? sanitizedStatsSummary?.games) || 0)),
@@ -419,6 +552,7 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
           ok: true,
           dataSource,
           rankBenchmark: groupRankBenchmark,
+          trendSeries: groupTrendSeries,
           sampleMeta,
         });
       }
@@ -434,6 +568,8 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
           rankBenchmark: primaryBench,
           personalRankBenchmark,
           groupRankBenchmark,
+          personalTrendSeries,
+          groupTrendSeries,
           dualComparison,
           sampleMeta,
         });
@@ -443,6 +579,7 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         ok: true,
         dataSource: 'personal',
         rankBenchmark: personalRankBenchmark,
+        trendSeries: personalTrendSeries,
         sampleMeta,
       });
     } catch (err) {

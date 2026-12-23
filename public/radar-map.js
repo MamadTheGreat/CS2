@@ -734,6 +734,7 @@
       level: pt.level === 'upper' || pt.level === 'lower' ? pt.level : null,
       area_callout: callout || null,
       round_number: toFinite(pt.round_number),
+      tick: toFinite(pt.tick ?? pt.start_tick),
       weapon: pt.weapon ? String(pt.weapon) : null,
       side: pt.side ? String(pt.side) : null,
       actor_name: pt.actor_name ? String(pt.actor_name).slice(0, 64) : null,
@@ -746,6 +747,8 @@
       teammates_blinded: teammatesBlinded,
       popped_midair: poppedMidair,
       is_trade: Boolean(pt.is_trade),
+      ...(worldPos ? { world_pos: worldPos } : {}),
+      ...(orWorld ? { origin_world_pos: orWorld } : {}),
       ...(cpX !== null && cpY !== null ? {
         counterpart_x: cpX,
         counterpart_y: cpY,
@@ -936,10 +939,13 @@
                   count: 1,
                   area_callout: ev.area_callout || null,
                   round_number: rNum,
+                  tick: toFinite(ev.tick ?? ev.start_tick),
                   actor_name: resolveName(uPid, ev.actor_name || ev.player_name),
                   utility_type: ev.utility_type || ev.grenade_type || ev.data?.utility_type || evType,
                   weapon: ev.weapon_id || ev.weapon || null,
                   damage_dealt: toFinite(ev.damage_dealt ?? ev.damage ?? ev.data?.damage_dealt ?? ev.data?.damage),
+                  enemies_blinded: toFinite(ev.enemies_blinded ?? ev.data?.enemies_blinded),
+                  teammates_blinded: toFinite(ev.teammates_blinded ?? ev.data?.teammates_blinded),
                   failed: ev.failed ?? ev.data?.failed,
                   side: ev.actor_side || ev.side || null,
                   world_pos: ev.position && typeof ev.position === 'object' ? ev.position : null,
@@ -971,6 +977,7 @@
               count: 1,
               area_callout: th.end_area_callout || th.start_area_callout || null,
               round_number: rNum,
+              tick: toFinite(th.start_tick ?? th.tick),
               actor_name: resolveName(thPid, th.player_name),
               utility_type: th.utility_type || th.grenade_type || th.type || 'utility',
               weapon: th.weapon || null,
@@ -1109,6 +1116,7 @@
       area_callout: callout || pt?.area_callout || null,
     };
     if (pt?.round_number != null) m.round_number = pt.round_number;
+    if (pt?.tick != null && Number.isFinite(Number(pt.tick))) m.tick = Number(pt.tick);
     if (pt?.side) m.side = pt.side;
     if (pt?.actor_name) m.actor_name = pt.actor_name;
     if (pt?.victim_name) m.victim_name = pt.victim_name;
@@ -1120,6 +1128,13 @@
     if (pt?.teammates_blinded != null) m.teammates_blinded = pt.teammates_blinded;
     if (pt?.distance_m != null && Number.isFinite(Number(pt.distance_m))) m.distance_m = Number(pt.distance_m);
     if (pt?.bombsite) m.bombsite = pt.bombsite;
+    if (pt?.world_pos && toFinite(pt.world_pos.x) !== null && toFinite(pt.world_pos.y) !== null) {
+      m.world_pos = {
+        x: Math.round(toFinite(pt.world_pos.x) * 10) / 10,
+        y: Math.round(toFinite(pt.world_pos.y) * 10) / 10,
+        z: Math.round((toFinite(pt.world_pos.z) ?? 0) * 10) / 10,
+      };
+    }
     if (toFinite(pt?.counterpart_x) !== null && toFinite(pt?.counterpart_y) !== null) {
       m.counterpart_x = clampCoord(pt.counterpart_x);
       m.counterpart_y = clampCoord(pt.counterpart_y);
@@ -1132,6 +1147,13 @@
       m.origin_y = clampCoord(pt.origin_y);
       if (pt.origin_level) m.origin_level = pt.origin_level;
       if (pt.origin_callout) m.origin_callout = pt.origin_callout;
+      if (pt?.origin_world_pos && toFinite(pt.origin_world_pos.x) !== null && toFinite(pt.origin_world_pos.y) !== null) {
+        m.origin_world_pos = {
+          x: Math.round(toFinite(pt.origin_world_pos.x) * 10) / 10,
+          y: Math.round(toFinite(pt.origin_world_pos.y) * 10) / 10,
+          z: Math.round((toFinite(pt.origin_world_pos.z) ?? 0) * 10) / 10,
+        };
+      }
     }
     if (isUtility) {
       m.utility_type = pt?.utility_type || utilSub;
@@ -1822,11 +1844,41 @@
         .join('')
       : '';
 
-    const utilitySvg = layers.utility ? renderRadarMarkersSvg(dataset.points.utility, 'utility', levelFilter, activeZone, selectedEvent, viewState) : '';
-    const plantsSvg = layers.bomb_plants ? renderRadarMarkersSvg(dataset.points.bomb_plants, 'bomb_plants', levelFilter, activeZone, selectedEvent, viewState) : '';
-    const deathsSvg = layers.deaths ? renderRadarMarkersSvg(dataset.points.deaths, 'deaths', levelFilter, activeZone, selectedEvent, viewState) : '';
-    const killsSvg = layers.kills ? renderRadarMarkersSvg(dataset.points.kills, 'kills', levelFilter, activeZone, selectedEvent, viewState) : '';
-    const vectorSvg = renderRadarVectorOverlaySvg(selectedEvent, getLocale() === 'fa');
+    const replayMode = Boolean(renderOpts.replayMode || viewState.replayMode);
+    const replayFrame = renderOpts.replayFrame || viewState.replayFrame || null;
+    const replayPlayersInput = Array.isArray(renderOpts.replayPlayers)
+      ? renderOpts.replayPlayers
+      : (Array.isArray(replayFrame?.players) ? replayFrame.players : null);
+    const utilitySvg = !replayMode && layers.utility ? renderRadarMarkersSvg(dataset.points.utility, 'utility', levelFilter, activeZone, selectedEvent, viewState) : '';
+    const plantsSvg = !replayMode && layers.bomb_plants ? renderRadarMarkersSvg(dataset.points.bomb_plants, 'bomb_plants', levelFilter, activeZone, selectedEvent, viewState) : '';
+    const deathsSvg = !replayMode && layers.deaths ? renderRadarMarkersSvg(dataset.points.deaths, 'deaths', levelFilter, activeZone, selectedEvent, viewState) : '';
+    const killsSvg = !replayMode && layers.kills ? renderRadarMarkersSvg(dataset.points.kills, 'kills', levelFilter, activeZone, selectedEvent, viewState) : '';
+    const vectorSvg = !replayMode ? renderRadarVectorOverlaySvg(selectedEvent, getLocale() === 'fa') : '';
+    const replayEffectsSvg = replayMode && replayFrame
+      ? renderReplayEffectsSvg(replayFrame, {
+          mapKey: dataset.mapKey,
+          levelFilter,
+          isMultiLevel: Boolean(dataset.isMultiLevel),
+          isFa: getLocale() === 'fa',
+        })
+      : '';
+    const replayPlayersSvg = (replayMode || replayPlayersInput)
+      ? renderReplayPlayersSvg(replayPlayersInput || [], {
+          mapKey: dataset.mapKey,
+          levelFilter,
+          isMultiLevel: Boolean(dataset.isMultiLevel),
+          bombCarrierId: renderOpts.bombCarrierId || replayFrame?.bombCarrierId || null,
+          focusPlayerId: renderOpts.focusPlayerId || viewState.focusPlayerId || null,
+          showNames: renderOpts.showReplayNames !== false,
+          showWeapons: renderOpts.showReplayWeapons !== false,
+          showFov: renderOpts.showReplayFov !== false,
+          showHp: renderOpts.showReplayHp !== false,
+          isFa: getLocale() === 'fa',
+        })
+      : '';
+    const replayHudSvg = replayMode && replayFrame && renderOpts.showReplayHud !== false
+      ? renderReplayHudOverlaySvg(replayFrame, { isFa: getLocale() === 'fa' })
+      : '';
 
     return `<svg class="cs2-radar-svg" dir="ltr" viewBox="0 0 1024 1024" role="img" aria-label="${escHtml(`${L.svgAria}: ${dataset.mapLabel}`)}">
       <defs>
@@ -1850,6 +1902,9 @@
       <g class="cs2-radar-layer-deaths">${deathsSvg}</g>
       <g class="cs2-radar-layer-kills">${killsSvg}</g>
       <g class="cs2-radar-layer-vector" aria-hidden="true" style="pointer-events:none">${vectorSvg}</g>
+      ${replayEffectsSvg ? `<g class="cs2-radar-layer-replay-effects" style="pointer-events:none">${replayEffectsSvg}</g>` : ''}
+      ${replayPlayersSvg ? `<g class="cs2-radar-layer-replay-players">${replayPlayersSvg}</g>` : ''}
+      ${replayHudSvg ? `<g class="cs2-radar-layer-replay-hud" style="pointer-events:none">${replayHudSvg}</g>` : ''}
     </svg>`;
   }
 
@@ -2323,7 +2378,199 @@
     return { prompt: prompt.slice(0, 920), displayText: `${isFa ? 'جای‌گیری' : 'Positioning'}: ${typeEn} @ ${zone}`, radarFocus };
   }
 
-  function renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach }) {
+  const LINEUP_THROW_TYPES = ['standing', 'jumpthrow', 'w_jumpthrow', 'running', 'crouch'];
+
+  function mapSubtypeToLineupUtilityType(rawSub) {
+    const sub = normalizeUtilitySubtype(rawSub);
+    if (sub === 'smokegrenade') return 'smoke';
+    if (sub === 'flashbang') return 'flash';
+    if (sub === 'molotov_inc') return 'molotov';
+    if (sub === 'hegrenade') return 'he';
+    return null;
+  }
+
+  function isSuccessfulUtilityThrowForLineup(pt) {
+    if (!pt || typeof pt !== 'object') return false;
+    const orX = clampCoord(pt.origin_x);
+    const orY = clampCoord(pt.origin_y);
+    const rx = clampCoord(pt.radar_x);
+    const ry = clampCoord(pt.radar_y);
+    if (orX === null || orY === null || rx === null || ry === null) return false;
+    const sub = normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type);
+    const uType = mapSubtypeToLineupUtilityType(sub);
+    if (!uType) return false;
+    if (pt.failed === true) return false;
+    if (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= Math.max(1, Number(pt.count) || 1) && !Array.isArray(pt.members)) {
+      return false;
+    }
+    if (sub === 'flashbang') {
+      const eb = toFinite(pt.enemies_blinded);
+      if (eb !== null && eb <= 0) return false;
+    } else if (sub === 'molotov_inc' || sub === 'hegrenade') {
+      const dmg = toFinite(pt.damage ?? pt.damage_dealt);
+      if (dmg !== null && dmg <= 0) return false;
+      if (pt.popped_midair || pt.effective === false) return false;
+    }
+    return true;
+  }
+
+  function collectSaveableUtilityThrows(point) {
+    if (!point || typeof point !== 'object') return [];
+    const rawList = Array.isArray(point.members) && point.members.length > 0 ? point.members : [point];
+    const seen = new Set();
+    const valid = [];
+    for (const item of rawList) {
+      if (!isSuccessfulUtilityThrowForLineup(item)) continue;
+      const sub = normalizeUtilitySubtype(item.utility_subtype || item.utility_type || point.utility_subtype || point.utility_type);
+      const uType = mapSubtypeToLineupUtilityType(sub);
+      const key = `${item.round_number ?? 0}:${uType}:${Math.round(item.origin_x)}_${Math.round(item.origin_y)}:${Math.round(item.radar_x)}_${Math.round(item.radar_y)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      valid.push(item);
+    }
+    valid.sort((a, b) => {
+      const aImpact = (Number(a.enemies_blinded) > 0 ? 100 + Number(a.enemies_blinded) * 10 : 0) + (Number(a.damage ?? a.damage_dealt) || 0);
+      const bImpact = (Number(b.enemies_blinded) > 0 ? 100 + Number(b.enemies_blinded) * 10 : 0) + (Number(b.damage ?? b.damage_dealt) || 0);
+      if (bImpact !== aImpact) return bImpact - aImpact;
+      return (Number(a.round_number) || 0) - (Number(b.round_number) || 0);
+    });
+    return valid;
+  }
+
+  function buildPersonalLineupDraftFromUtilityEvent(pointOrMember, dataset, opts = {}) {
+    if (!isSuccessfulUtilityThrowForLineup(pointOrMember)) return null;
+    const pt = pointOrMember;
+    const rawMap = dataset?.mapKey || dataset?.rawMapName || opts.map || opts.mapName || '';
+    const mapKey = normalizeMapKey(rawMap) || (String(rawMap).toLowerCase().startsWith('de_') ? String(rawMap).toLowerCase() : `de_${String(rawMap || 'mirage').toLowerCase().replace(/^de_/, '')}`);
+    const slug = mapKey.replace(/^de_/, '') || 'mirage';
+    const sub = normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type);
+    const utilityType = mapSubtypeToLineupUtilityType(sub);
+    if (!utilityType) return null;
+
+    const orX = clampCoord(pt.origin_x);
+    const orY = clampCoord(pt.origin_y);
+    const rx = clampCoord(pt.radar_x);
+    const ry = clampCoord(pt.radar_y);
+    if (orX === null || orY === null || rx === null || ry === null) return null;
+
+    const originLevel = pt.origin_level === 'upper' || pt.origin_level === 'lower' ? pt.origin_level : null;
+    const landLevel = pt.level === 'upper' || pt.level === 'lower' ? pt.level : null;
+    const fromCallout = String(
+      pt.origin_callout || resolvePointCalloutName(mapKey, { radar_x: orX, radar_y: orY, level: originLevel }) || ''
+    ).trim();
+    const toCallout = String(
+      pt.area_callout || resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: landLevel }) || ''
+    ).trim();
+    const side = String(pt.side || '').trim().toUpperCase() === 'CT' ? 'CT' : 'T';
+    const throwTypeRaw = String(opts.throwType || opts.throw_type || 'standing').trim().toLowerCase();
+    const throwType = LINEUP_THROW_TYPES.includes(throwTypeRaw) ? throwTypeRaw : 'standing';
+
+    const standWorld = pt.origin_world_pos && toFinite(pt.origin_world_pos.x) !== null && toFinite(pt.origin_world_pos.y) !== null
+      ? {
+          x: Math.round(toFinite(pt.origin_world_pos.x) * 10) / 10,
+          y: Math.round(toFinite(pt.origin_world_pos.y) * 10) / 10,
+          z: Math.round((toFinite(pt.origin_world_pos.z) ?? 0) * 10) / 10,
+        }
+      : null;
+    const landWorld = pt.world_pos && toFinite(pt.world_pos.x) !== null && toFinite(pt.world_pos.y) !== null
+      ? {
+          x: Math.round(toFinite(pt.world_pos.x) * 10) / 10,
+          y: Math.round(toFinite(pt.world_pos.y) * 10) / 10,
+          z: Math.round((toFinite(pt.world_pos.z) ?? 0) * 10) / 10,
+        }
+      : null;
+
+    let practiceCmd = '';
+    if (standWorld) {
+      let yawDeg = 0;
+      if (landWorld && (landWorld.x !== standWorld.x || landWorld.y !== standWorld.y)) {
+        yawDeg = Math.round((Math.atan2(landWorld.y - standWorld.y, landWorld.x - standWorld.x) * 180) / Math.PI * 100) / 100;
+      } else if (rx !== orX || ry !== orY) {
+        yawDeg = Math.round((Math.atan2(-(ry - orY), rx - orX) * 180) / Math.PI * 100) / 100;
+      }
+      practiceCmd = `setpos ${standWorld.x} ${standWorld.y} ${standWorld.z}; setang -20.00 ${yawDeg.toFixed(2)} 0;`;
+    }
+
+    const utilNames = {
+      smoke: { en: 'Smoke', fa: 'اسموک' },
+      flash: { en: 'Flash', fa: 'فلش' },
+      molotov: { en: 'Molotov', fa: 'مولوتف' },
+      he: { en: 'HE Grenade', fa: 'نارنجک HE' },
+    }[utilityType];
+    const customTitle = String(opts.customTitle || opts.title || '').trim().slice(0, 120);
+    const defaultEn = `${utilNames.en}: ${fromCallout || 'Origin'} → ${toCallout || 'Target'}`;
+    const defaultFa = `${utilNames.fa} ${fromCallout || 'مبدأ'} به ${toCallout || 'هدف'}`;
+    const titleEn = customTitle || defaultEn;
+    const titleFa = customTitle || defaultFa;
+
+    const roundNum = toFinite(pt.round_number);
+    const eb = toFinite(pt.enemies_blinded);
+    const dmg = toFinite(pt.damage ?? pt.damage_dealt);
+    const cuePartsEn = [];
+    const cuePartsFa = [];
+    if (roundNum != null) {
+      cuePartsEn.push(`R${roundNum}`);
+      cuePartsFa.push(`راند ${roundNum}`);
+    }
+    if (eb != null && eb > 0) {
+      cuePartsEn.push(`${eb} enemies blinded`);
+      cuePartsFa.push(`${eb} دشمن فلش‌شده`);
+    }
+    if (dmg != null && dmg > 0) {
+      cuePartsEn.push(`${dmg} DMG`);
+      cuePartsFa.push(`${dmg} دمیج`);
+    }
+    const extraEn = cuePartsEn.length ? ` (${cuePartsEn.join(', ')})` : '';
+    const extraFa = cuePartsFa.length ? ` (${cuePartsFa.join('، ')})` : '';
+    const aimCueEn = `Saved from match demo (${fromCallout || `${Math.round(orX)},${Math.round(orY)}`} → ${toCallout || `${Math.round(rx)},${Math.round(ry)}`})${extraEn}.`;
+    const aimCueFa = `ذخیره‌شده از دمو (${fromCallout || `${Math.round(orX)},${Math.round(orY)}`} به ${toCallout || `${Math.round(rx)},${Math.round(ry)}`})${extraFa}.`;
+
+    const matchRef = String(opts.matchId || '').trim().slice(0, 80);
+    const eventKey = `${matchRef || mapKey}:r${roundNum ?? 0}:${utilityType}:${Math.round(orX)}_${Math.round(orY)}->${Math.round(rx)}_${Math.round(ry)}`;
+
+    return {
+      source: 'personal',
+      map: mapKey,
+      slug,
+      side,
+      utility_type: utilityType,
+      title: customTitle || defaultEn,
+      title_fa: titleFa,
+      title_en: titleEn,
+      from_callout: fromCallout,
+      to_callout: toCallout,
+      stand_radar_pos: { radar_x: orX, radar_y: orY, level: originLevel },
+      land_radar_pos: { radar_x: rx, radar_y: ry, level: landLevel },
+      ...(standWorld ? { stand_world_pos: standWorld } : {}),
+      ...(landWorld ? { land_world_pos: landWorld } : {}),
+      throw_type: throwType,
+      tickrate_note: 'CS2 Subtick',
+      practice_cmd: practiceCmd,
+      aim_cue_fa: aimCueFa,
+      aim_cue_en: aimCueEn,
+      demoRef: {
+        matchId: matchRef,
+        roundNumber: roundNum,
+        tick: toFinite(pt.tick),
+        enemiesBlinded: eb,
+        damage: dmg,
+        eventKey,
+      },
+    };
+  }
+
+  function formatThrowTypeLabel(tt, isFa = false) {
+    const map = {
+      standing: isFa ? 'ایستاده (Standing)' : 'Standing',
+      jumpthrow: isFa ? 'جامپ‌ترو (Jumpthrow)' : 'Jumpthrow',
+      w_jumpthrow: isFa ? 'حرکت جلو + جامپ (W-Jumpthrow)' : 'W-Jumpthrow',
+      running: isFa ? 'در حال دویدن (Running)' : 'Running',
+      crouch: isFa ? 'نشسته (Crouch)' : 'Crouch',
+    };
+    return map[tt] || map.standing;
+  }
+
+  function renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach, lineupCtx = null }) {
     const typeMeta = {
       kills: { en: 'Kill Event', fa: 'رویداد کیل', cls: 'is-kill' },
       deaths: { en: 'Death Event', fa: 'رویداد مرگ', cls: 'is-death' },
@@ -2426,6 +2673,91 @@
           })()
         : '';
 
+      const saveCandidates = selectedEvent.type === 'utility' && lineupCtx?.enabled && Array.isArray(lineupCtx.candidates)
+        ? lineupCtx.candidates
+        : [];
+      const lineupSaveHtml = saveCandidates.length > 0
+        ? (() => {
+            const cIdx = Math.max(0, Math.min(saveCandidates.length - 1, Number(lineupCtx.candidateIdx) || 0));
+            const activeCand = saveCandidates[cIdx];
+            const previewDraft = buildPersonalLineupDraftFromUtilityEvent(activeCand, dataset, {
+              matchId: lineupCtx.matchId || '',
+              throwType: lineupCtx.throwType || 'standing',
+              customTitle: lineupCtx.title || '',
+            });
+            const evKey = previewDraft?.demoRef?.eventKey || '';
+            const isSaved = Boolean(evKey && lineupCtx.savedKeys?.has?.(evKey));
+            const formOpen = Boolean(lineupCtx.formOpen);
+            const titleValue = lineupCtx.title != null && String(lineupCtx.title).trim() !== ''
+              ? String(lineupCtx.title)
+              : (isFa ? previewDraft?.title_fa : previewDraft?.title_en) || '';
+            const routeText = `${previewDraft?.from_callout || `${Math.round(activeCand.origin_x)},${Math.round(activeCand.origin_y)}`} → ${previewDraft?.to_callout || `${Math.round(activeCand.radar_x)},${Math.round(activeCand.radar_y)}`}`;
+            const coordPairText = `(${Math.round(activeCand.origin_x)}, ${Math.round(activeCand.origin_y)}) → (${Math.round(activeCand.radar_x)}, ${Math.round(activeCand.radar_y)})`;
+
+            const candOptionsHtml = saveCandidates.length > 1
+              ? saveCandidates.map((cand, idx) => {
+                  const subLabel = formatUtilitySubtypeLabel(normalizeUtilitySubtype(cand.utility_subtype || cand.utility_type), isFa);
+                  const rPart = cand.round_number ? `R${cand.round_number} · ` : '';
+                  const impact = cand.enemies_blinded > 0
+                    ? `${cand.enemies_blinded} ${isFa ? 'فلش' : 'blind'}`
+                    : (cand.damage > 0 ? `${cand.damage} DMG` : (cand.origin_callout || '—'));
+                  return `<option value="${idx}"${idx === cIdx ? ' selected' : ''}>${escHtml(`#${idx + 1} · ${rPart}${subLabel} · ${impact}`)}</option>`;
+                }).join('')
+              : '';
+
+            const throwOptionsHtml = LINEUP_THROW_TYPES.map((tt) => (
+              `<option value="${tt}"${(lineupCtx.throwType || 'standing') === tt ? ' selected' : ''}>${escHtml(formatThrowTypeLabel(tt, isFa))}</option>`
+            )).join('');
+
+            const trLineup = (key, fb) => {
+              try {
+                if (typeof window !== 'undefined' && window.CS2I18n && typeof window.CS2I18n.t === 'function') {
+                  const curLoc = typeof window.CS2I18n.getLocale === 'function' ? window.CS2I18n.getLocale() : '';
+                  if (!curLoc || curLoc === (isFa ? 'fa' : 'en')) {
+                    const out = window.CS2I18n.t(key, {}, fb);
+                    if (out && out !== key) return out;
+                  }
+                }
+              } catch (_) {}
+              return fb;
+            };
+
+            return `
+              <div class="cs2-radar-fs__lineup-box" data-fs-lineup-box="1">
+                <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__save-lineup-btn${isSaved ? ' is-saved' : ''}" data-fs-action="toggle-save-lineup" aria-expanded="${formOpen ? 'true' : 'false'}">
+                  <span>${escHtml(isSaved
+                    ? trLineup('lineups.radarSavedBtn', isFa ? '✓ ذخیره به‌عنوان لاین‌آپ شخصی (ذخیره‌شده)' : '✓ Save as personal lineup (Saved)')
+                    : trLineup('lineups.radarSaveBtn', isFa ? '★ ذخیره به‌عنوان لاین‌آپ شخصی' : '★ Save as personal lineup'))}</span>
+                </button>
+                ${formOpen ? `
+                  <div class="cs2-radar-fs__lineup-form" data-fs-lineup-form="1">
+                    ${saveCandidates.length > 1 ? `
+                      <label class="cs2-radar-fs__field">
+                        <span>${escHtml(trLineup('lineups.radarSelectThrow', isFa ? 'انتخاب پرتاب' : 'Select throw'))}</span>
+                        <select class="input input--sm" data-fs-lineup-throw-select>${candOptionsHtml}</select>
+                      </label>` : ''}
+                    <label class="cs2-radar-fs__field">
+                      <span>${escHtml(trLineup('lineups.radarLineupName', isFa ? 'نام لاین‌آپ' : 'Lineup name'))}</span>
+                      <input type="text" class="input input--sm" maxlength="120" data-fs-lineup-title value="${escHtml(titleValue)}" placeholder="${escHtml(trLineup('lineups.radarLineupPlaceholder', isFa ? 'مثلاً: اسموک CT از T Ramp' : 'e.g. CT Smoke from T Ramp'))}" />
+                    </label>
+                    <label class="cs2-radar-fs__field">
+                      <span>${escHtml(trLineup('lineups.radarThrowType', isFa ? 'نوع پرتاب' : 'Throw type'))}</span>
+                      <select class="input input--sm" data-fs-lineup-throw-type>${throwOptionsHtml}</select>
+                    </label>
+                    <div class="cs2-radar-fs__lineup-coords dir-ltr">
+                      <span>${escHtml(routeText)}</span>
+                      <small>${escHtml(coordPairText)}</small>
+                    </div>
+                    ${lineupCtx.error ? `<p class="cs2-radar-fs__lineup-err">${escHtml(lineupCtx.error)}</p>` : ''}
+                    <div class="cs2-radar-fs__lineup-btns">
+                      <button type="button" class="cs2-radar-clear-btn" data-fs-action="cancel-save-lineup"${lineupCtx.saving ? ' disabled' : ''}>${escHtml(trLineup('lineups.cancelBtn', isFa ? 'انصراف' : 'Cancel'))}</button>
+                      <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__lineup-submit" data-fs-action="confirm-save-lineup"${lineupCtx.saving ? ' disabled' : ''}>${escHtml(lineupCtx.saving ? trLineup('lineups.saving', isFa ? 'در حال ذخیره...' : 'Saving...') : trLineup('lineups.radarSaveToDrive', isFa ? 'ذخیره در درایو' : 'Save to Drive'))}</button>
+                    </div>
+                  </div>` : ''}
+              </div>`;
+          })()
+        : '';
+
       return `<aside class="cs2-radar-fs__side" aria-label="${escHtml(isFa ? 'جزئیات رویداد' : 'Event details')}">
         <div class="cs2-radar-fs__side-head">
           <span class="cs2-radar-fs__badge ${isUtilFailed ? 'is-util-failed' : meta.cls}">${escHtml(isUtilFailed ? `${formatUtilitySubtypeLabel(utilSub, isFa)} · ${L.utilFailed}` : (isFa ? meta.fa : meta.en))}</span>
@@ -2440,14 +2772,16 @@
           ${rows.map(([k, v, ltr]) => `<div><dt>${escHtml(k)}</dt><dd class="${ltr ? 'dir-ltr' : ''}">${escHtml(v)}</dd></div>`).join('')}
         </dl>
         ${stackHtml}
-        ${hasCoach ? `
+        ${(lineupSaveHtml || hasCoach) ? `
           <div class="cs2-radar-fs__actions">
-            <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__pos-btn" data-fs-action="ask-positioning">
-              ${escHtml(isFa ? 'جای‌گیری در این رویداد' : 'Positioning in this event')}
-            </button>
-            <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__coach-btn" data-fs-action="ask-event">
-              ${escHtml(isFa ? 'پرسش از مربی درباره این رویداد' : 'Ask AI Coach about this event')}
-            </button>
+            ${lineupSaveHtml}
+            ${hasCoach ? `
+              <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__pos-btn" data-fs-action="ask-positioning">
+                ${escHtml(isFa ? 'جای‌گیری در این رویداد' : 'Positioning in this event')}
+              </button>
+              <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__coach-btn" data-fs-action="ask-event">
+                ${escHtml(isFa ? 'پرسش از مربی درباره این رویداد' : 'Ask AI Coach about this event')}
+              </button>` : ''}
           </div>` : ''}
       </aside>`;
     }
@@ -2478,6 +2812,144 @@
     return '';
   }
 
+  function formatReplayClock(seconds) {
+    const n = Number(seconds);
+    if (!Number.isFinite(n) || n <= 0) return '0:00';
+    const total = Math.floor(n);
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  }
+
+  function formatReplayRoundLabel(round, isFa = false) {
+    if (!round || typeof round !== 'object') return isFa ? 'راند' : 'R?';
+    const rn = Number(round.roundNumber ?? round.round_number ?? 1);
+    const phase = String(round.phase || '').toLowerCase();
+    if (phase === 'knife') return isFa ? 'کارد' : 'KNIFE';
+    if (phase === 'overtime' || rn > 24) {
+      const otNum = Math.max(1, rn - 24);
+      return `R${rn} · OT${otNum}`;
+    }
+    return `R${rn}`;
+  }
+
+  function extractReplayTimelineMarkers(round, startTick, endTick) {
+    const events = Array.isArray(round?.events) ? round.events : [];
+    const sTick = Number.isFinite(Number(startTick)) ? Number(startTick) : 0;
+    const eTick = Number.isFinite(Number(endTick)) ? Number(endTick) : sTick;
+    const span = Math.max(0, eTick - sTick);
+    if (!events.length || span <= 0) return [];
+
+    const out = [];
+    for (let i = 0; i < events.length; i += 1) {
+      const ev = events[i];
+      if (!ev || ev.tick == null) continue;
+      const tk = Number(ev.tick);
+      if (!Number.isFinite(tk)) continue;
+      const t = String(ev.type || '').toLowerCase();
+      let kind = '';
+      let side = '';
+      let label = '';
+      if (t === 'kill') {
+        kind = 'kill';
+        side = normalizeReplaySideKey(ev.actor_side || ev.attacker_side);
+        label = String(ev.actor_name || ev.attacker_name || 'Kill').slice(0, 16);
+      } else if (t === 'bomb') {
+        const act = String(ev.action || ev.event || '').toLowerCase();
+        if (act === 'planted' || act === 'bomb_planted') {
+          kind = 'plant';
+          side = 'T';
+          label = `C4${ev.bombsite ? ` ${ev.bombsite}` : ''}`;
+        } else if (act === 'defused' || act === 'bomb_defused') {
+          kind = 'defuse';
+          side = 'CT';
+          label = 'DEF';
+        } else if (act === 'exploded' || act === 'bomb_exploded') {
+          kind = 'explode';
+          side = 'T';
+          label = 'BOOM';
+        }
+      }
+      if (!kind) continue;
+      const ratio = Math.max(0, Math.min(1, (tk - sTick) / span));
+      out.push({ tick: tk, ratio, kind, side, label });
+    }
+    const order = { plant: 0, defuse: 1, explode: 2, kill: 3 };
+    out.sort((a, b) => a.tick - b.tick || (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+    return out;
+  }
+
+  function renderReplayControllerBarHtml(opts = {}) {
+    const isFa = Boolean(opts.isFa);
+    const rounds = Array.isArray(opts.rounds) ? opts.rounds : [];
+    const activeRoundNumber = opts.activeRoundNumber != null ? Number(opts.activeRoundNumber) : null;
+    const playing = Boolean(opts.playing);
+    const hasReplayFrames = Boolean(opts.hasReplayFrames);
+    const speed = Number.isFinite(Number(opts.speed)) && Number(opts.speed) > 0 ? Number(opts.speed) : 1;
+    const elapsedSec = Number(opts.elapsedSec) || 0;
+    const durationSec = Number(opts.durationSec) || 0;
+    const progress = Math.max(0, Math.min(1, Number(opts.progress) || 0));
+    const sliderVal = Math.round(progress * 1000);
+    const markers = Array.isArray(opts.markers) ? opts.markers : [];
+    const noFramesLabel = isFa ? 'بدون فریم' : 'no frames';
+    const roundAria = isFa ? 'انتخاب راند برای پخش' : 'Select round for replay';
+    const playLabel = playing ? (isFa ? 'توقف' : 'Pause') : (isFa ? 'پخش' : 'Play');
+    const backAria = isFa ? '۵ ثانیه عقب' : 'Back 5 seconds';
+    const fwdAria = isFa ? '۵ ثانیه جلو' : 'Forward 5 seconds';
+    const scrubAria = isFa ? 'خط زمان راند' : 'Round timeline scrubber';
+
+    const roundOptionsHtml = rounds.map((r) => {
+      const rn = Number(r.roundNumber);
+      const selected = activeRoundNumber === rn ? ' selected' : '';
+      const baseLbl = formatReplayRoundLabel(r, isFa);
+      const suffix = r.hasReplayFrames === false ? ` (${noFramesLabel})` : '';
+      return `<option value="${rn}" data-has-frames="${r.hasReplayFrames === false ? '0' : '1'}"${selected}>${escHtml(`${baseLbl}${suffix}`)}</option>`;
+    }).join('');
+
+    const markersHtml = markers.map((m) => {
+      const pct = Math.max(0, Math.min(100, (Number(m.ratio) || 0) * 100)).toFixed(2);
+      const kindCls = m.kind === 'plant' || m.kind === 'defuse' || m.kind === 'explode' ? `is-${m.kind}` : 'is-kill';
+      const sideCls = m.side === 'CT' ? ' is-ct' : (m.side === 'T' ? ' is-t' : '');
+      const titleText = `${formatReplayClock(durationSec * (Number(m.ratio) || 0))} · ${m.label || m.kind}`;
+      return `<i class="cs2-radar-replay-marker ${kindCls}${sideCls}" style="inset-inline-start:${pct}%" title="${escHtml(titleText)}"></i>`;
+    }).join('');
+
+    const speedButtonsHtml = REPLAY_SPEED_PRESETS.map((sp) => {
+      const isAct = Math.abs(speed - sp) < 0.01;
+      return `<button type="button" class="cs2-radar-replay-speed-btn${isAct ? ' active' : ''}" data-fs-replay-speed="${sp}" aria-pressed="${isAct ? 'true' : 'false'}">${sp}x</button>`;
+    }).join('');
+
+    const emptyNoticeHtml = !hasReplayFrames
+      ? `<div class="cs2-radar-replay-empty">${escHtml(isFa
+          ? 'فریم‌های پخش زندهٔ بازیکنان برای این مسابقه/راند ثبت نشده است. برای مشاهدهٔ پخش متحرک، دموی جدید با استخراجگر v4 بارگذاری کنید.'
+          : 'Live player replay frames are not available for this match/round. Upload a demo processed with the v4 extractor to enable animated replay.')}</div>`
+      : '';
+
+    return `<div class="cs2-radar-fs__replay-bar" data-fs-replay-bar="1">
+      <div class="cs2-radar-replay-row">
+        <div class="cs2-radar-replay-group">
+          ${rounds.length > 0
+            ? `<select class="cs2-radar-replay-select dir-ltr" data-fs-replay-round aria-label="${escHtml(roundAria)}">${roundOptionsHtml}</select>`
+            : `<span class="cs2-radar-replay-badge-empty">${escHtml(isFa ? 'بدون راند' : 'No rounds')}</span>`}
+          <div class="cs2-radar-replay-transport">
+            <button type="button" class="cs2-radar-replay-btn" data-fs-replay-action="step-back" aria-label="${escHtml(backAria)}" title="${escHtml(backAria)}"${hasReplayFrames ? '' : ' disabled'}>«5s</button>
+            <button type="button" class="cs2-radar-replay-btn is-play${playing ? ' is-playing' : ''}" data-fs-replay-action="toggle-play" aria-label="${escHtml(playLabel)}" aria-pressed="${playing ? 'true' : 'false'}"${hasReplayFrames ? '' : ' disabled'}>${playing ? '❚❚' : '▶'}</button>
+            <button type="button" class="cs2-radar-replay-btn" data-fs-replay-action="step-forward" aria-label="${escHtml(fwdAria)}" title="${escHtml(fwdAria)}"${hasReplayFrames ? '' : ' disabled'}>5s»</button>
+          </div>
+          <span class="cs2-radar-replay-time dir-ltr tnum" data-fs-replay-time>${escHtml(`${formatReplayClock(elapsedSec)} / ${formatReplayClock(durationSec)}`)}</span>
+        </div>
+        <div class="cs2-radar-replay-speed-seg dir-ltr" role="group" aria-label="${escHtml(isFa ? 'سرعت پخش' : 'Playback speed')}">
+          ${speedButtonsHtml}
+        </div>
+      </div>
+      <div class="cs2-radar-replay-timeline" dir="ltr">
+        <div class="cs2-radar-replay-markers" aria-hidden="true">${markersHtml}</div>
+        <input type="range" class="cs2-radar-replay-scrubber" data-fs-replay-scrubber min="0" max="1000" step="1" value="${sliderVal}" aria-label="${escHtml(scrubAria)}"${hasReplayFrames ? '' : ' disabled'} />
+      </div>
+      ${emptyNoticeHtml}
+    </div>`;
+  }
+
   function openRadarFullscreen(dataset, viewState, callbacks = {}) {
     if (typeof document === 'undefined' || !dataset || !dataset.supported) return;
     const existing = document.getElementById('cs2-radar-fs-modal');
@@ -2487,18 +2959,73 @@
     const L = defaultLabels();
     const counts = dataset.counts || { kills: 0, deaths: 0, bomb_plants: 0, utility: 0, total: 0 };
     const hasCoach = typeof callbacks.onAskCoach === 'function';
+    const hasSaveLineup = typeof callbacks.onSaveLineup === 'function';
+    const savedLineupKeys = new Set(Array.isArray(callbacks.savedLineupKeys) ? callbacks.savedLineupKeys.map((k) => String(k || '')) : []);
+    const deepDoc = callbacks.deepDoc || callbacks.replayDoc || null;
+    const externalReplayEngine = callbacks.replayEngine || null;
 
+    let fsMode = callbacks.initialMode === 'replay' ? 'replay' : 'overview';
+    let replayEngine = externalReplayEngine;
+    let ownsReplayEngine = false;
+    let currentReplayFrame = null;
+    let isScrubbing = false;
     let scale = 1;
     let tx = 0;
     let ty = 0;
     let baseSize = 720;
     let selectedEvent = null;
+    const lineupSaveUi = {
+      open: false,
+      candidateIdx: 0,
+      title: '',
+      throwType: 'standing',
+      saving: false,
+      error: '',
+    };
     const activePointers = new Map();
     let dragStart = null;
     let didDrag = false;
     let pinchStartDist = 0;
     let pinchStartScale = 1;
     const prevBodyOverflow = document.body.style.overflow;
+
+    const getLineupCtx = () => {
+      if (!hasSaveLineup || !selectedEvent || selectedEvent.type !== 'utility') {
+        return { enabled: false, candidates: [] };
+      }
+      const candidates = collectSaveableUtilityThrows(selectedEvent.point);
+      return {
+        enabled: true,
+        candidates,
+        candidateIdx: lineupSaveUi.candidateIdx,
+        formOpen: lineupSaveUi.open,
+        title: lineupSaveUi.title,
+        throwType: lineupSaveUi.throwType,
+        saving: lineupSaveUi.saving,
+        error: lineupSaveUi.error,
+        savedKeys: savedLineupKeys,
+        matchId: callbacks.matchId || '',
+      };
+    };
+
+    const syncLineupUiForEvent = () => {
+      lineupSaveUi.open = false;
+      lineupSaveUi.candidateIdx = 0;
+      lineupSaveUi.throwType = 'standing';
+      lineupSaveUi.saving = false;
+      lineupSaveUi.error = '';
+      if (!hasSaveLineup || !selectedEvent || selectedEvent.type !== 'utility') {
+        lineupSaveUi.title = '';
+        return;
+      }
+      const cands = collectSaveableUtilityThrows(selectedEvent.point);
+      if (cands.length > 0) {
+        const draft = buildPersonalLineupDraftFromUtilityEvent(cands[0], dataset, { matchId: callbacks.matchId || '' });
+        lineupSaveUi.title = draft ? (isFa ? draft.title_fa : draft.title_en) : '';
+      } else {
+        lineupSaveUi.title = '';
+      }
+    };
 
     const modal = document.createElement('div');
     modal.id = 'cs2-radar-fs-modal';
@@ -2507,6 +3034,61 @@
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', `${dataset.mapLabel || 'Map'} — ${L.title}`);
     modal.setAttribute('dir', isFa ? 'rtl' : 'ltr');
+
+    const getRawRoundObj = (roundNumber) => {
+      const list = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
+      return list.find((r) => Number(r?.round_number) === Number(roundNumber)) || null;
+    };
+
+    const syncReplayFrameDom = (frame) => {
+      currentReplayFrame = frame;
+      if (fsMode !== 'replay') return;
+      const vp = modal.querySelector('#cs2-fs-viewport');
+      if (vp) {
+        vp.innerHTML = renderRadarSvgMarkup(dataset, viewState, {
+          quality: 'hd',
+          replayMode: true,
+          replayFrame: frame,
+          focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+        });
+      }
+      const scrubber = modal.querySelector('[data-fs-replay-scrubber]');
+      if (scrubber && !isScrubbing) {
+        scrubber.value = String(Math.round((Number(frame?.progress) || 0) * 1000));
+      }
+      const timeEl = modal.querySelector('[data-fs-replay-time]');
+      if (timeEl) {
+        timeEl.textContent = `${formatReplayClock(frame?.elapsedSec)} / ${formatReplayClock(frame?.durationSec)}`;
+      }
+      const playBtn = modal.querySelector('[data-fs-replay-action="toggle-play"]');
+      if (playBtn) {
+        const isPlaying = Boolean(frame?.playing);
+        playBtn.textContent = isPlaying ? '❚❚' : '▶';
+        playBtn.classList.toggle('is-playing', isPlaying);
+        playBtn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
+        playBtn.setAttribute('aria-label', isPlaying ? (isFa ? 'توقف' : 'Pause') : (isFa ? 'پخش' : 'Play'));
+      }
+    };
+
+    const ensureReplayEngine = () => {
+      if (!replayEngine && deepDoc && Array.isArray(deepDoc.rounds) && deepDoc.rounds.length > 0) {
+        replayEngine = createReplayEngine(deepDoc, {
+          roundNumber: callbacks.initialRoundNumber != null ? callbacks.initialRoundNumber : null,
+          tickRate: callbacks.tickRate || deepDoc?.coordinate_system?.tick_rate || DEFAULT_REPLAY_TICK_RATE,
+          onFrame: (frame) => syncReplayFrameDom(frame),
+        });
+        ownsReplayEngine = true;
+        if (callbacks.initialTick != null && Number.isFinite(Number(callbacks.initialTick))) {
+          replayEngine.seekTick(Number(callbacks.initialTick));
+        } else if (callbacks.initialSeconds != null && Number.isFinite(Number(callbacks.initialSeconds))) {
+          replayEngine.seekSeconds(Number(callbacks.initialSeconds));
+        }
+      }
+      if (replayEngine) {
+        currentReplayFrame = replayEngine.sampleFrame();
+      }
+      return replayEngine;
+    };
 
     const computeBaseSize = () => {
       const stage = modal.querySelector('#cs2-fs-stage');
@@ -2549,7 +3131,40 @@
       applyTransform();
     };
 
+    const wireReplayControls = () => {
+      const roundSel = modal.querySelector('[data-fs-replay-round]');
+      if (roundSel) {
+        roundSel.onchange = () => {
+          const eng = ensureReplayEngine();
+          if (!eng) return;
+          eng.loadRound(Number(roundSel.value));
+          currentReplayFrame = eng.sampleFrame();
+          renderFsChrome();
+        };
+      }
+      const scrubber = modal.querySelector('[data-fs-replay-scrubber]');
+      if (scrubber) {
+        scrubber.onpointerdown = () => { isScrubbing = true; };
+        scrubber.onpointerup = () => { isScrubbing = false; };
+        scrubber.onpointercancel = () => { isScrubbing = false; };
+        scrubber.oninput = () => {
+          const eng = ensureReplayEngine();
+          if (!eng) return;
+          const ratio = Math.max(0, Math.min(1, Number(scrubber.value) / 1000));
+          eng.seekProgress(ratio);
+        };
+        scrubber.onchange = () => {
+          isScrubbing = false;
+          const eng = ensureReplayEngine();
+          if (!eng) return;
+          const ratio = Math.max(0, Math.min(1, Number(scrubber.value) / 1000));
+          eng.seekProgress(ratio);
+        };
+      }
+    };
+
     const renderFsChrome = () => {
+      const isReplay = fsMode === 'replay';
       const layers = {
         kills: viewState.layers?.kills !== false,
         deaths: viewState.layers?.deaths !== false,
@@ -2559,33 +3174,66 @@
       const levelFilter = dataset.isMultiLevel && ['all', 'upper', 'lower'].includes(viewState.levelFilter)
         ? viewState.levelFilter
         : 'all';
-      const sideHtml = renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach });
+      let replayBarHtml = '';
+      if (isReplay) {
+        const eng = ensureReplayEngine();
+        const st = eng ? eng.getState() : null;
+        const roundsList = eng ? eng.getRounds() : [];
+        const rawRound = st ? getRawRoundObj(st.roundNumber) : null;
+        const markers = st && rawRound ? extractReplayTimelineMarkers(rawRound, st.startTick, st.endTick) : [];
+        replayBarHtml = renderReplayControllerBarHtml({
+          isFa,
+          rounds: roundsList,
+          activeRoundNumber: st?.roundNumber ?? null,
+          playing: Boolean(st?.playing),
+          hasReplayFrames: Boolean(st?.hasReplayFrames),
+          speed: st?.speed ?? 1,
+          elapsedSec: currentReplayFrame?.elapsedSec ?? st?.elapsedSec ?? 0,
+          durationSec: currentReplayFrame?.durationSec ?? st?.durationSec ?? 0,
+          progress: currentReplayFrame?.progress ?? st?.progress ?? 0,
+          markers,
+        });
+      }
+      const sideHtml = isReplay ? '' : renderFsEventSidePanel(dataset, selectedEvent, viewState, {
+        isFa,
+        L,
+        hasCoach,
+        lineupCtx: getLineupCtx(),
+      });
+      const hintText = isReplay
+        ? (isFa ? 'Space: پخش/توقف · چپ/راست: ±۵ ثانیه · اسکرول برای زوم' : 'Space: Play/Pause · Arrows: ±5s · Scroll to zoom')
+        : (isFa ? 'بکشید · اسکرول برای زوم · کلیک روی دایره برای جزئیات' : 'Drag to pan · Scroll to zoom · Click a dot for details');
 
       modal.innerHTML = `
         <div class="cs2-radar-fs__bar">
           <div class="cs2-radar-fs__title">
             <strong class="entity-name-ltr">${escHtml(dataset.mapLabel || 'Map')}</strong>
-            <span class="cs2-radar-fs__hint">${escHtml(isFa ? 'بکشید · اسکرول برای زوم · کلیک روی دایره برای جزئیات' : 'Drag to pan · Scroll to zoom · Click a dot for details')}</span>
+            <span class="cs2-radar-fs__hint">${escHtml(hintText)}</span>
           </div>
           <div class="cs2-radar-fs__controls">
+            <div class="cs2-radar-seg cs2-radar-fs__mode-seg" role="group" aria-label="${escHtml(isFa ? 'حالت نمایش رادار' : 'Radar view mode')}">
+              <button type="button" class="cs2-radar-seg-btn${!isReplay ? ' active' : ''}" data-fs-mode="overview" aria-pressed="${!isReplay ? 'true' : 'false'}">${escHtml(isFa ? '📊 نمای کلی' : '📊 Overview')}</button>
+              <button type="button" class="cs2-radar-seg-btn${isReplay ? ' active' : ''}" data-fs-mode="replay" aria-pressed="${isReplay ? 'true' : 'false'}">${escHtml(isFa ? '🎬 پخش راند' : '🎬 Round Replay')}</button>
+            </div>
             ${dataset.isMultiLevel ? `
               <div class="cs2-radar-seg" role="group">
                 ${[['all', L.deckAll], ['upper', L.deckUpper], ['lower', L.deckLower]]
                   .map(([k, lbl]) => `<button type="button" class="cs2-radar-seg-btn ${levelFilter === k ? 'active' : ''}" data-fs-level="${k}">${escHtml(lbl)}</button>`)
                   .join('')}
               </div>` : ''}
-            <button type="button" class="cs2-radar-layer-btn ${layers.kills ? 'active is-kill' : ''}" data-fs-layer="kills">
-              <i class="cs2-glyph is-kill" aria-hidden="true"></i><span>${escHtml(L.layerKills)}</span><b class="tnum">${counts.kills}</b>
-            </button>
-            <button type="button" class="cs2-radar-layer-btn ${layers.deaths ? 'active is-death' : ''}" data-fs-layer="deaths">
-              <i class="cs2-glyph is-death" aria-hidden="true">×</i><span>${escHtml(L.layerDeaths)}</span><b class="tnum">${counts.deaths}</b>
-            </button>
-            <button type="button" class="cs2-radar-layer-btn ${layers.bomb_plants ? 'active is-plant' : ''}" data-fs-layer="bomb_plants">
-              <i class="cs2-glyph is-plant" aria-hidden="true"></i><span>${escHtml(L.layerPlants)}</span><b class="tnum">${counts.bomb_plants}</b>
-            </button>
-            <button type="button" class="cs2-radar-layer-btn ${layers.utility ? 'active is-util' : ''}" data-fs-layer="utility">
-              <i class="cs2-glyph is-util" aria-hidden="true"></i><span>${escHtml(L.layerUtility)}</span><b class="tnum">${counts.utility}</b>
-            </button>
+            ${!isReplay ? `
+              <button type="button" class="cs2-radar-layer-btn ${layers.kills ? 'active is-kill' : ''}" data-fs-layer="kills">
+                <i class="cs2-glyph is-kill" aria-hidden="true"></i><span>${escHtml(L.layerKills)}</span><b class="tnum">${counts.kills}</b>
+              </button>
+              <button type="button" class="cs2-radar-layer-btn ${layers.deaths ? 'active is-death' : ''}" data-fs-layer="deaths">
+                <i class="cs2-glyph is-death" aria-hidden="true">×</i><span>${escHtml(L.layerDeaths)}</span><b class="tnum">${counts.deaths}</b>
+              </button>
+              <button type="button" class="cs2-radar-layer-btn ${layers.bomb_plants ? 'active is-plant' : ''}" data-fs-layer="bomb_plants">
+                <i class="cs2-glyph is-plant" aria-hidden="true"></i><span>${escHtml(L.layerPlants)}</span><b class="tnum">${counts.bomb_plants}</b>
+              </button>
+              <button type="button" class="cs2-radar-layer-btn ${layers.utility ? 'active is-util' : ''}" data-fs-layer="utility">
+                <i class="cs2-glyph is-util" aria-hidden="true"></i><span>${escHtml(L.layerUtility)}</span><b class="tnum">${counts.utility}</b>
+              </button>` : ''}
           </div>
           <div class="cs2-radar-fs__zoom">
             <button type="button" class="cs2-radar-fs__icon-btn" data-fs-action="zoom-out" aria-label="${escHtml(isFa ? 'کوچک‌نمایی' : 'Zoom out')}">−</button>
@@ -2594,19 +3242,28 @@
             <button type="button" class="cs2-radar-fs__text-btn" data-fs-action="reset">${escHtml(isFa ? 'بازنشانی' : 'Reset')}</button>
             <button type="button" class="cs2-radar-fs__close-btn" data-fs-action="close" aria-label="${escHtml(isFa ? 'بستن' : 'Close')}">✕</button>
           </div>
-          ${layers.utility ? `<div class="cs2-radar-fs__subbar">${renderUtilitySubbarHtml(dataset, viewState, 'fsRadar', true)}</div>` : ''}
+          ${!isReplay && layers.utility ? `<div class="cs2-radar-fs__subbar">${renderUtilitySubbarHtml(dataset, viewState, 'fsRadar', true)}</div>` : ''}
         </div>
-        <div class="cs2-radar-fs__body${sideHtml ? ' has-side' : ''}">
+        <div class="cs2-radar-fs__body${sideHtml ? ' has-side' : ''}${isReplay ? ' is-replay-mode' : ''}">
           <div class="cs2-radar-fs__stage" id="cs2-fs-stage">
             <div class="cs2-radar-fs__viewport" id="cs2-fs-viewport">
-              ${renderRadarSvgMarkup(dataset, viewState, { quality: 'hd', selectedEvent })}
+              ${isReplay
+                ? renderRadarSvgMarkup(dataset, viewState, {
+                    quality: 'hd',
+                    replayMode: true,
+                    replayFrame: currentReplayFrame,
+                    focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+                  })
+                : renderRadarSvgMarkup(dataset, viewState, { quality: 'hd', selectedEvent })}
             </div>
           </div>
           ${sideHtml}
-        </div>`;
+        </div>
+        ${replayBarHtml}`;
       baseSize = computeBaseSize();
       applyTransform();
       wireStage();
+      if (isReplay) wireReplayControls();
     };
 
     const onResize = () => {
@@ -2616,6 +3273,10 @@
 
     const hadModalOpen = document.documentElement?.classList?.contains('is-modal-open');
     const closeFs = () => {
+      if (replayEngine) {
+        if (ownsReplayEngine) replayEngine.destroy();
+        else replayEngine.pause();
+      }
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', onResize);
       document.body.style.overflow = prevBodyOverflow;
@@ -2630,15 +3291,48 @@
     };
 
     const onKeyDown = (ev) => {
+      const targetTag = String(ev.target?.tagName || '').toUpperCase();
+      const inFormControl = targetTag === 'INPUT' || targetTag === 'SELECT' || targetTag === 'TEXTAREA' || Boolean(ev.target?.isContentEditable);
       if (ev.key === 'Escape') {
         ev.preventDefault();
-        if (selectedEvent) {
+        if (lineupSaveUi.open) {
+          lineupSaveUi.open = false;
+          lineupSaveUi.error = '';
+          updateFsSidePanelDom();
+          return;
+        }
+        if (selectedEvent && fsMode !== 'replay') {
           selectedEvent = null;
+          syncLineupUiForEvent();
           renderFsChrome();
         } else {
           closeFs();
         }
-      } else if (ev.key === '+' || ev.key === '=') {
+        return;
+      }
+      if (inFormControl) return;
+      if (fsMode === 'replay' && (ev.code === 'Space' || ev.key === ' ')) {
+        ev.preventDefault();
+        const eng = ensureReplayEngine();
+        if (eng) {
+          eng.togglePlay();
+          syncReplayFrameDom(eng.sampleFrame());
+        }
+        return;
+      }
+      if (fsMode === 'replay' && ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        const eng = ensureReplayEngine();
+        if (eng) eng.stepSeconds(-5);
+        return;
+      }
+      if (fsMode === 'replay' && ev.key === 'ArrowRight') {
+        ev.preventDefault();
+        const eng = ensureReplayEngine();
+        if (eng) eng.stepSeconds(5);
+        return;
+      }
+      if (ev.key === '+' || ev.key === '=') {
         zoomAt(1.25);
       } else if (ev.key === '-') {
         zoomAt(0.8);
@@ -2758,6 +3452,7 @@
               }
               viewState.selectedEventType = pType;
             }
+            syncLineupUiForEvent();
             renderFsChrome();
             return;
           }
@@ -2769,6 +3464,7 @@
         if (zoneEl && zoneEl.dataset.zoneName) {
           const zName = zoneEl.dataset.zoneName;
           selectedEvent = null;
+          syncLineupUiForEvent();
           viewState.selectedZone = viewState.selectedZone === zName ? '' : zName;
           viewState.selectedEventType = 'all';
           renderFsChrome();
@@ -2776,10 +3472,141 @@
       };
     };
 
+    const updateFsSidePanelDom = () => {
+      if (fsMode === 'replay') return;
+      const bodyEl = modal.querySelector('.cs2-radar-fs__body');
+      if (!bodyEl) return;
+      const prevSide = bodyEl.querySelector('.cs2-radar-fs__side');
+      const nextHtml = renderFsEventSidePanel(dataset, selectedEvent, viewState, {
+        isFa,
+        L,
+        hasCoach,
+        lineupCtx: getLineupCtx(),
+      });
+      if (prevSide) prevSide.remove();
+      if (nextHtml) {
+        bodyEl.insertAdjacentHTML('beforeend', nextHtml);
+        bodyEl.classList.add('has-side');
+        const titleInput = bodyEl.querySelector('[data-fs-lineup-title]');
+        if (titleInput && lineupSaveUi.open) {
+          titleInput.focus();
+          try {
+            const len = titleInput.value.length;
+            titleInput.setSelectionRange(len, len);
+          } catch {}
+        }
+      } else {
+        bodyEl.classList.remove('has-side');
+      }
+    };
+
+    const confirmSavePersonalLineup = async () => {
+      if (!hasSaveLineup || lineupSaveUi.saving || !selectedEvent || selectedEvent.type !== 'utility') return;
+      const cands = collectSaveableUtilityThrows(selectedEvent.point);
+      if (!cands.length) return;
+      const cIdx = Math.max(0, Math.min(cands.length - 1, Number(lineupSaveUi.candidateIdx) || 0));
+      const draft = buildPersonalLineupDraftFromUtilityEvent(cands[cIdx], dataset, {
+        matchId: callbacks.matchId || '',
+        customTitle: lineupSaveUi.title,
+        throwType: lineupSaveUi.throwType,
+      });
+      if (!draft) return;
+      lineupSaveUi.saving = true;
+      lineupSaveUi.error = '';
+      updateFsSidePanelDom();
+      try {
+        const res = await callbacks.onSaveLineup(draft, { dataset, selectedEvent });
+        const savedKey = res?.lineup?.demoRef?.eventKey || draft.demoRef?.eventKey;
+        if (savedKey) savedLineupKeys.add(String(savedKey));
+        lineupSaveUi.saving = false;
+        lineupSaveUi.open = false;
+        lineupSaveUi.error = '';
+        updateFsSidePanelDom();
+      } catch (err) {
+        lineupSaveUi.saving = false;
+        lineupSaveUi.error = err?.message || (isFa ? 'ذخیره لاین‌آپ در گوگل درایو ناموفق بود.' : 'Failed to save lineup to Google Drive.');
+        updateFsSidePanelDom();
+      }
+    };
+
+    modal.oninput = (ev) => {
+      const target = ev.target;
+      if (target?.matches?.('[data-fs-lineup-title]')) {
+        lineupSaveUi.title = String(target.value || '');
+      }
+    };
+
+    modal.onchange = (ev) => {
+      const target = ev.target;
+      if (target?.matches?.('[data-fs-lineup-throw-type]')) {
+        const val = String(target.value || 'standing').toLowerCase();
+        lineupSaveUi.throwType = LINEUP_THROW_TYPES.includes(val) ? val : 'standing';
+      } else if (target?.matches?.('[data-fs-lineup-throw-select]')) {
+        const nextIdx = Number(target.value);
+        const cands = selectedEvent?.type === 'utility' ? collectSaveableUtilityThrows(selectedEvent.point) : [];
+        if (Number.isInteger(nextIdx) && nextIdx >= 0 && nextIdx < cands.length) {
+          lineupSaveUi.candidateIdx = nextIdx;
+          const draft = buildPersonalLineupDraftFromUtilityEvent(cands[nextIdx], dataset, { matchId: callbacks.matchId || '' });
+          lineupSaveUi.title = draft ? (isFa ? draft.title_fa : draft.title_en) : '';
+          lineupSaveUi.error = '';
+          updateFsSidePanelDom();
+        }
+      }
+    };
+
+    modal.onkeydown = (ev) => {
+      if (ev.key === 'Enter' && ev.target?.matches?.('[data-fs-lineup-title]')) {
+        ev.preventDefault();
+        void confirmSavePersonalLineup();
+      }
+    };
+
     modal.onclick = (ev) => {
       const target = ev.target;
       if (!target || !target.closest) return;
 
+      const fsModeBtn = target.closest('[data-fs-mode]');
+      if (fsModeBtn) {
+        const nextMode = fsModeBtn.getAttribute('data-fs-mode') === 'replay' ? 'replay' : 'overview';
+        if (nextMode !== fsMode) {
+          if (fsMode === 'replay' && replayEngine) replayEngine.pause();
+          fsMode = nextMode;
+          selectedEvent = null;
+          syncLineupUiForEvent();
+          renderFsChrome();
+        }
+        return;
+      }
+      const fsSpeedBtn = target.closest('[data-fs-replay-speed]');
+      if (fsSpeedBtn) {
+        const eng = ensureReplayEngine();
+        const spd = Number(fsSpeedBtn.getAttribute('data-fs-replay-speed'));
+        if (eng && Number.isFinite(spd) && spd > 0) {
+          eng.setSpeed(spd);
+          modal.querySelectorAll('[data-fs-replay-speed]').forEach((btn) => {
+            const act = Math.abs(Number(btn.getAttribute('data-fs-replay-speed')) - spd) < 0.01;
+            btn.classList.toggle('active', act);
+            btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+          });
+        }
+        return;
+      }
+      const fsReplayAct = target.closest('[data-fs-replay-action]');
+      if (fsReplayAct) {
+        const eng = ensureReplayEngine();
+        const rAct = fsReplayAct.getAttribute('data-fs-replay-action');
+        if (eng) {
+          if (rAct === 'toggle-play') {
+            eng.togglePlay();
+            syncReplayFrameDom(eng.sampleFrame());
+          } else if (rAct === 'step-back') {
+            eng.stepSeconds(-5);
+          } else if (rAct === 'step-forward') {
+            eng.stepSeconds(5);
+          }
+        }
+        return;
+      }
       const fsLayer = target.closest('[data-fs-layer]');
       if (fsLayer) {
         const lKey = fsLayer.getAttribute('data-fs-layer');
@@ -2835,12 +3662,30 @@
           applyTransform();
         } else if (act === 'clear-event') {
           selectedEvent = null;
+          syncLineupUiForEvent();
           renderFsChrome();
         } else if (act === 'clear-zone') {
           selectedEvent = null;
+          syncLineupUiForEvent();
           viewState.selectedZone = '';
           viewState.selectedEventType = 'all';
           renderFsChrome();
+        } else if (act === 'toggle-save-lineup' && selectedEvent && hasSaveLineup) {
+          lineupSaveUi.open = !lineupSaveUi.open;
+          lineupSaveUi.error = '';
+          if (lineupSaveUi.open && !lineupSaveUi.title) {
+            const cands = collectSaveableUtilityThrows(selectedEvent.point);
+            const cIdx = Math.max(0, Math.min(cands.length - 1, Number(lineupSaveUi.candidateIdx) || 0));
+            const draft = cands[cIdx] ? buildPersonalLineupDraftFromUtilityEvent(cands[cIdx], dataset, { matchId: callbacks.matchId || '' }) : null;
+            lineupSaveUi.title = draft ? (isFa ? draft.title_fa : draft.title_en) : '';
+          }
+          updateFsSidePanelDom();
+        } else if (act === 'cancel-save-lineup') {
+          lineupSaveUi.open = false;
+          lineupSaveUi.error = '';
+          updateFsSidePanelDom();
+        } else if (act === 'confirm-save-lineup') {
+          void confirmSavePersonalLineup();
         } else if (act === 'ask-positioning' && selectedEvent && hasCoach) {
           const query = buildPositioningCoachQuery(dataset, viewState, selectedEvent, { locale: callbacks.locale });
           closeFs();
@@ -2982,6 +3827,1307 @@
     hostEl.onmouseleave = null;
   }
 
+  // =========================================================================
+  // v4.0 Phase 3 — Animated 2D Round Replay Interpolation Engine (ReplayEngine)
+  // =========================================================================
+  const DEFAULT_REPLAY_TICK_RATE = 64;
+  const REPLAY_SPEED_PRESETS = Object.freeze([0.5, 1, 2, 4]);
+  const DEFAULT_REPLAY_QUANTIZATION = 0.25;
+  const REPLAY_MAX_FRAME_DT_SEC = 0.25;
+
+  function normalizeReplayAngleDeg(deg) {
+    if (deg == null || deg === '') return null;
+    const n = Number(deg);
+    if (!Number.isFinite(n)) return null;
+    let wrapped = ((n + 180) % 360 + 360) % 360 - 180;
+    if (wrapped === -180) wrapped = 180;
+    return wrapped === 0 ? 0 : wrapped;
+  }
+
+  function shortestAngleDelta(fromDeg, toDeg) {
+    const a = normalizeReplayAngleDeg(fromDeg);
+    const b = normalizeReplayAngleDeg(toDeg);
+    if (a == null || b == null) return null;
+    let diff = b - a;
+    if (diff > 180) diff -= 360;
+    else if (diff < -180) diff += 360;
+    return diff === 0 ? 0 : diff;
+  }
+
+  function shortestAngleLerp(fromDeg, toDeg, t) {
+    const a = normalizeReplayAngleDeg(fromDeg);
+    const b = normalizeReplayAngleDeg(toDeg);
+    if (a == null && b == null) return null;
+    if (a == null) return b;
+    if (b == null) return a;
+    const clampedT = Math.max(0, Math.min(1, Number(t) || 0));
+    if (clampedT <= 0) return a;
+    if (clampedT >= 1) return b;
+    const delta = shortestAngleDelta(a, b);
+    const out = normalizeReplayAngleDeg(a + delta * clampedT);
+    return out === 0 ? 0 : out;
+  }
+
+  function lerpReplayNumber(a, b, t) {
+    const na = a == null || a === '' ? NaN : Number(a);
+    const nb = b == null || b === '' ? NaN : Number(b);
+    const aOk = Number.isFinite(na);
+    const bOk = Number.isFinite(nb);
+    if (!aOk && !bOk) return null;
+    if (!aOk) return nb;
+    if (!bOk) return na;
+    const clampedT = Math.max(0, Math.min(1, Number(t) || 0));
+    const val = na + (nb - na) * clampedT;
+    return val === 0 ? 0 : val;
+  }
+
+  function binarySearchSnapshotBracket(rows, targetTick) {
+    if (!Array.isArray(rows) || !rows.length) return null;
+    const tk = Number(targetTick);
+    const n = rows.length;
+    const firstTick = Number(rows[0][0]);
+    if (!Number.isFinite(tk) || tk <= firstTick) {
+      return { prev: rows[0], next: rows[0], alpha: 0, exact: tk === firstTick, index: 0 };
+    }
+    const lastTick = Number(rows[n - 1][0]);
+    if (tk >= lastTick) {
+      return { prev: rows[n - 1], next: rows[n - 1], alpha: 0, exact: tk === lastTick, index: n - 1 };
+    }
+
+    let lo = 0;
+    let hi = n - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const midTick = Number(rows[mid][0]);
+      if (midTick === tk) {
+        return { prev: rows[mid], next: rows[mid], alpha: 0, exact: true, index: mid };
+      }
+      if (midTick < tk) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    const prevIdx = Math.max(0, Math.min(n - 2, hi));
+    const nextIdx = prevIdx + 1;
+    const prev = rows[prevIdx];
+    const next = rows[nextIdx];
+    const prevTick = Number(prev[0]);
+    const nextTick = Number(next[0]);
+    const span = nextTick - prevTick;
+    const alpha = span > 0 ? Math.max(0, Math.min(1, (tk - prevTick) / span)) : 0;
+    return { prev, next, alpha, exact: false, index: prevIdx };
+  }
+
+  function decodeTrajectoryToPoints(trajectory) {
+    if (!trajectory || trajectory.encoding !== 'delta_tick_and_position' || !Array.isArray(trajectory.origin) || trajectory.origin.length < 4) {
+      return [];
+    }
+    const scale = Number.isFinite(Number(trajectory.scale_game_units)) && Number(trajectory.scale_game_units) > 0
+      ? Number(trajectory.scale_game_units)
+      : DEFAULT_REPLAY_QUANTIZATION;
+    let tick = Math.round(Number(trajectory.origin[0]) || 0);
+    let qx = Math.round(Number(trajectory.origin[1]) || 0);
+    let qy = Math.round(Number(trajectory.origin[2]) || 0);
+    let qz = Math.round(Number(trajectory.origin[3]) || 0);
+    const out = [{
+      tick,
+      x: Math.round(qx * scale * 1000) / 1000,
+      y: Math.round(qy * scale * 1000) / 1000,
+      z: Math.round(qz * scale * 1000) / 1000,
+    }];
+    const deltas = Array.isArray(trajectory.deltas) ? trajectory.deltas : [];
+    for (let i = 0; i < deltas.length; i++) {
+      const d = deltas[i];
+      if (!Array.isArray(d) || d.length < 4) continue;
+      tick += Math.max(0, Math.round(Number(d[0]) || 0));
+      qx += Math.round(Number(d[1]) || 0);
+      qy += Math.round(Number(d[2]) || 0);
+      qz += Math.round(Number(d[3]) || 0);
+      out.push({
+        tick,
+        x: Math.round(qx * scale * 1000) / 1000,
+        y: Math.round(qy * scale * 1000) / 1000,
+        z: Math.round(qz * scale * 1000) / 1000,
+      });
+    }
+    return out;
+  }
+
+  function interpolatePlayerSnapshot(rows, targetTick, quantization = DEFAULT_REPLAY_QUANTIZATION) {
+    const bracket = binarySearchSnapshotBracket(rows, targetTick);
+    if (!bracket) return null;
+    const q = Number.isFinite(Number(quantization)) && Number(quantization) > 0
+      ? Number(quantization)
+      : DEFAULT_REPLAY_QUANTIZATION;
+    const { prev, next, alpha, exact } = bracket;
+    const prevAlive = typeof prev[8] === 'boolean' ? prev[8] : null;
+    const nextAlive = typeof next[8] === 'boolean' ? next[8] : null;
+    // Do not slide dead players or morph across alive->dead boundaries
+    const holdPrev = exact || prev === next || prevAlive === false || (prevAlive === true && nextAlive === false);
+    const t = holdPrev ? 0 : alpha;
+
+    const toCoord = (val) => (val == null || !Number.isFinite(Number(val)) ? null : Number(val) * q);
+    const toAngle = (val) => (val == null || !Number.isFinite(Number(val)) ? null : Number(val) / 10);
+
+    const x = lerpReplayNumber(toCoord(prev[1]), toCoord(next[1]), t);
+    const y = lerpReplayNumber(toCoord(prev[2]), toCoord(next[2]), t);
+    const z = lerpReplayNumber(toCoord(prev[3]), toCoord(next[3]), t);
+    const yaw = shortestAngleLerp(toAngle(prev[4]), toAngle(next[4]), t);
+    const pitch = lerpReplayNumber(toAngle(prev[5]), toAngle(next[5]), t);
+
+    return {
+      tick: Number.isFinite(Number(targetTick)) ? Number(targetTick) : Number(prev[0]),
+      sourceTick: Number(prev[0]),
+      x: x == null ? null : Math.round(x * 100) / 100,
+      y: y == null ? null : Math.round(y * 100) / 100,
+      z: z == null ? null : Math.round(z * 100) / 100,
+      yaw: yaw == null ? null : Math.round(yaw * 10) / 10,
+      pitch: pitch == null ? null : Math.round(pitch * 10) / 10,
+      health: prev[6] == null || !Number.isFinite(Number(prev[6])) ? null : Math.max(0, Math.round(Number(prev[6]))),
+      armor: prev[7] == null || !Number.isFinite(Number(prev[7])) ? null : Math.max(0, Math.round(Number(prev[7]))),
+      alive: prevAlive,
+      activeWeapon: typeof prev[9] === 'string' && prev[9].trim() ? prev[9].trim() : null,
+      money: prev[10] == null || !Number.isFinite(Number(prev[10])) ? null : Math.max(0, Math.round(Number(prev[10]))),
+      equipmentValue: prev[11] == null || !Number.isFinite(Number(prev[11])) ? null : Math.max(0, Math.round(Number(prev[11]))),
+      interpolated: !holdPrev && alpha > 0 && alpha < 1,
+      alpha: t,
+    };
+  }
+
+  function createReplayEngine(deepDocOrRound, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const isFullDoc = Boolean(deepDocOrRound && Array.isArray(deepDocOrRound.rounds));
+    const rounds = isFullDoc
+      ? deepDocOrRound.rounds
+      : (deepDocOrRound && typeof deepDocOrRound === 'object' ? [deepDocOrRound] : []);
+    const mapName = String(
+      opts.mapName ||
+      (isFullDoc ? deepDocOrRound.coordinate_system?.map_name : '') ||
+      ''
+    );
+    const quantization = Number.isFinite(Number(opts.quantization)) && Number(opts.quantization) > 0
+      ? Number(opts.quantization)
+      : (Number.isFinite(Number(isFullDoc ? deepDocOrRound.coordinate_system?.quantization_game_units : NaN)) &&
+          Number(deepDocOrRound.coordinate_system.quantization_game_units) > 0
+        ? Number(deepDocOrRound.coordinate_system.quantization_game_units)
+        : DEFAULT_REPLAY_QUANTIZATION);
+    const tickRate = Number.isFinite(Number(opts.tickRate)) && Number(opts.tickRate) > 0
+      ? Number(opts.tickRate)
+      : DEFAULT_REPLAY_TICK_RATE;
+
+    const rafFn = typeof opts.requestAnimationFrameFn === 'function'
+      ? opts.requestAnimationFrameFn
+      : (typeof requestAnimationFrame === 'function' ? (cb) => requestAnimationFrame(cb) : null);
+    const cafFn = typeof opts.cancelAnimationFrameFn === 'function'
+      ? opts.cancelAnimationFrameFn
+      : (typeof cancelAnimationFrame === 'function' ? (id) => cancelAnimationFrame(id) : null);
+    const nowFn = typeof opts.nowFn === 'function'
+      ? opts.nowFn
+      : () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+
+    const playerMetaById = new Map();
+    if (isFullDoc && Array.isArray(deepDocOrRound.player_index)) {
+      for (let i = 0; i < deepDocOrRound.player_index.length; i++) {
+        const p = deepDocOrRound.player_index[i];
+        if (!p || !p.player_id) continue;
+        playerMetaById.set(String(p.player_id), {
+          playerId: String(p.player_id),
+          displayName: String(p.display_name || p.player_id),
+          teamId: p.team_id ? String(p.team_id) : null,
+        });
+      }
+    }
+
+    let activeRound = null;
+    let activeRoundNumber = null;
+    let activePlayers = [];
+    let activeUtility = [];
+    let startTick = 0;
+    let endTick = 0;
+    let currentTick = 0;
+    let speed = Number.isFinite(Number(opts.initialSpeed)) && Number(opts.initialSpeed) > 0
+      ? Math.max(0.25, Math.min(8, Number(opts.initialSpeed)))
+      : 1;
+    let playing = false;
+    let rafId = null;
+    let lastTs = null;
+    let destroyed = false;
+    const onFrameCb = typeof opts.onFrame === 'function' ? opts.onFrame : null;
+
+    function getRounds() {
+      return rounds.map((r, idx) => {
+        const snaps = Array.isArray(r?.snapshots_by_player) ? r.snapshots_by_player : [];
+        const hasFrames = snaps.some((ps) => Array.isArray(ps?.rows) && ps.rows.length > 0);
+        return {
+          roundNumber: Number(r?.round_number || idx + 1),
+          phase: String(r?.phase || 'regulation'),
+          winnerSide: r?.outcome?.winner_side || null,
+          hasReplayFrames: hasFrames,
+        };
+      });
+    }
+
+    function stopRaf() {
+      if (rafId != null && cafFn) {
+        cafFn(rafId);
+      }
+      rafId = null;
+      lastTs = null;
+    }
+
+    function pause() {
+      playing = false;
+      stopRaf();
+      return getState();
+    }
+
+    function loadRound(roundNumber) {
+      pause();
+      if (!rounds.length) {
+        activeRound = null;
+        activeRoundNumber = null;
+        activePlayers = [];
+        activeUtility = [];
+        startTick = 0;
+        endTick = 0;
+        currentTick = 0;
+        return getState();
+      }
+      let target = null;
+      if (roundNumber != null) {
+        const wanted = Number(roundNumber);
+        target = rounds.find((r) => Number(r?.round_number) === wanted) || null;
+      }
+      if (!target) {
+        target =
+          rounds.find((r) => Array.isArray(r?.snapshots_by_player) && r.snapshots_by_player.some((ps) => Array.isArray(ps?.rows) && ps.rows.length > 0)) ||
+          rounds.find((r) => r?.phase !== 'knife') ||
+          rounds[0];
+      }
+      activeRound = target;
+      activeRoundNumber = Number(target.round_number || 1);
+      const sideByTeam = target.side_by_team && typeof target.side_by_team === 'object' ? target.side_by_team : {};
+
+      const snaps = Array.isArray(target.snapshots_by_player) ? target.snapshots_by_player : [];
+      activePlayers = snaps
+        .filter((ps) => ps && ps.player_id && Array.isArray(ps.rows) && ps.rows.length > 0)
+        .map((ps) => {
+          const pid = String(ps.player_id);
+          const meta = playerMetaById.get(pid) || { playerId: pid, displayName: pid, teamId: null };
+          const sortedRows = ps.rows
+            .filter((row) => Array.isArray(row) && row.length >= 12 && Number.isFinite(Number(row[0])))
+            .slice()
+            .sort((a, b) => Number(a[0]) - Number(b[0]));
+          return {
+            playerId: pid,
+            displayName: meta.displayName,
+            teamId: meta.teamId,
+            side: meta.teamId ? (sideByTeam[meta.teamId] || null) : null,
+            rows: sortedRows,
+          };
+        })
+        .filter((p) => p.rows.length > 0);
+
+      activeUtility = (Array.isArray(target.utility_throws) ? target.utility_throws : []).map((ut) => ({
+        ...ut,
+        points: Array.isArray(ut?.points) && ut.points.length
+          ? ut.points
+          : decodeTrajectoryToPoints(ut?.trajectory),
+      }));
+
+      let minT = Number.isFinite(Number(target.boundaries?.live_start_tick))
+        ? Number(target.boundaries.live_start_tick)
+        : Infinity;
+      let maxT = Number.isFinite(Number(target.boundaries?.official_end_tick ?? target.boundaries?.end_tick))
+        ? Number(target.boundaries.official_end_tick ?? target.boundaries.end_tick)
+        : -Infinity;
+      for (let i = 0; i < activePlayers.length; i++) {
+        const rows = activePlayers[i].rows;
+        const pMin = Number(rows[0][0]);
+        const pMax = Number(rows[rows.length - 1][0]);
+        if (pMin < minT) minT = pMin;
+        if (pMax > maxT) maxT = pMax;
+      }
+      if (!Number.isFinite(minT)) minT = 0;
+      if (!Number.isFinite(maxT) || maxT < minT) maxT = minT;
+      startTick = minT;
+      endTick = maxT;
+      currentTick = startTick;
+      return getState();
+    }
+
+    function getState() {
+      const span = Math.max(0, endTick - startTick);
+      const elapsedTicks = Math.max(0, Math.min(span, currentTick - startTick));
+      return {
+        roundNumber: activeRoundNumber,
+        currentTick: Math.round(currentTick * 100) / 100,
+        startTick,
+        endTick,
+        tickRate,
+        speed,
+        playing,
+        durationSec: tickRate > 0 ? Math.round((span / tickRate) * 100) / 100 : 0,
+        elapsedSec: tickRate > 0 ? Math.round((elapsedTicks / tickRate) * 100) / 100 : 0,
+        progress: span > 0 ? Math.max(0, Math.min(1, elapsedTicks / span)) : 0,
+        playerCount: activePlayers.length,
+        hasReplayFrames: activePlayers.length > 0,
+      };
+    }
+
+    function sampleFrame(tickOverride = null) {
+      const tk = tickOverride != null && Number.isFinite(Number(tickOverride))
+        ? Math.max(startTick, Math.min(endTick, Number(tickOverride)))
+        : currentTick;
+      const players = [];
+      const roundEvents = Array.isArray(activeRound?.events) ? activeRound.events : [];
+      const bombState = computeReplayBombState(roundEvents, tk, tickRate, mapName);
+      let bombCarrierId = bombState.carrierId || null;
+      const isBombLiveOnMap = bombState.status === 'planted' || bombState.status === 'defused' || bombState.status === 'exploded';
+
+      for (let i = 0; i < activePlayers.length; i++) {
+        const p = activePlayers[i];
+        const interp = interpolatePlayerSnapshot(p.rows, tk, quantization);
+        if (!interp) continue;
+        const radarPos = mapName && interp.x != null && interp.y != null
+          ? worldToRadarPoint(mapName, interp.x, interp.y, interp.z)
+          : null;
+        const holdsC4 = !isBombLiveOnMap && interp.alive === true && String(interp.activeWeapon || '').toLowerCase() === 'c4';
+        const hasBomb = !isBombLiveOnMap && (holdsC4 || (interp.alive === true && bombCarrierId != null && String(bombCarrierId) === p.playerId));
+        if (hasBomb && !bombCarrierId) bombCarrierId = p.playerId;
+        players.push({
+          playerId: p.playerId,
+          displayName: p.displayName,
+          teamId: p.teamId,
+          side: p.side,
+          ...interp,
+          hasBomb,
+          radarPos,
+        });
+      }
+      const activeUtilityEffects = computeReplayActiveUtility(activeUtility, tk, tickRate, mapName, quantization);
+      const tracers = computeReplayTracers(roundEvents, tk, tickRate, mapName, quantization);
+      const killFeed = computeReplayKillFeed(roundEvents, tk, playerMetaById, REPLAY_EFFECT_TIMINGS.KILL_FEED_MAX_ITEMS);
+      const span = Math.max(0, endTick - startTick);
+      const elapsedTicks = Math.max(0, Math.min(span, tk - startTick));
+      return {
+        roundNumber: activeRoundNumber,
+        tick: Math.round(tk * 100) / 100,
+        elapsedSec: tickRate > 0 ? Math.round((elapsedTicks / tickRate) * 100) / 100 : 0,
+        durationSec: tickRate > 0 ? Math.round((span / tickRate) * 100) / 100 : 0,
+        progress: span > 0 ? Math.max(0, Math.min(1, elapsedTicks / span)) : 0,
+        speed,
+        playing,
+        hasReplayFrames: activePlayers.length > 0,
+        bombCarrierId,
+        bombState,
+        players,
+        utilityThrows: activeUtility,
+        activeUtility: activeUtilityEffects,
+        tracers,
+        killFeed,
+      };
+    }
+
+    function emitFrame() {
+      if (onFrameCb && !destroyed) onFrameCb(sampleFrame());
+    }
+
+    function tickLoop(ts) {
+      if (!playing || destroyed) return;
+      const now = Number.isFinite(Number(ts)) ? Number(ts) : nowFn();
+      if (lastTs == null) {
+        lastTs = now;
+      } else {
+        const rawDtSec = Math.max(0, (now - lastTs) / 1000);
+        const dtSec = Math.min(REPLAY_MAX_FRAME_DT_SEC, rawDtSec);
+        lastTs = now;
+        currentTick += dtSec * tickRate * speed;
+        if (currentTick >= endTick) {
+          currentTick = endTick;
+          playing = false;
+          stopRaf();
+          emitFrame();
+          return;
+        }
+      }
+      emitFrame();
+      if (playing && rafFn) {
+        rafId = rafFn(tickLoop);
+      }
+    }
+
+    function play() {
+      if (destroyed || !activePlayers.length) return getState();
+      if (currentTick >= endTick) currentTick = startTick;
+      if (playing) return getState();
+      playing = true;
+      lastTs = nowFn();
+      if (rafFn) {
+        rafId = rafFn(tickLoop);
+      }
+      return getState();
+    }
+
+    function togglePlay() {
+      return playing ? pause() : play();
+    }
+
+    function seekTick(tick) {
+      if (!Number.isFinite(Number(tick))) return getState();
+      currentTick = Math.max(startTick, Math.min(endTick, Number(tick)));
+      emitFrame();
+      return getState();
+    }
+
+    function seekProgress(ratio) {
+      const r = Math.max(0, Math.min(1, Number(ratio) || 0));
+      return seekTick(startTick + (endTick - startTick) * r);
+    }
+
+    function seekSeconds(sec) {
+      const s = Number(sec);
+      if (!Number.isFinite(s)) return getState();
+      return seekTick(startTick + s * tickRate);
+    }
+
+    function stepTicks(delta) {
+      return seekTick(currentTick + (Number(delta) || 0));
+    }
+
+    function stepSeconds(deltaSec) {
+      return seekTick(currentTick + (Number(deltaSec) || 0) * tickRate);
+    }
+
+    function setSpeed(mult) {
+      const n = Number(mult);
+      if (Number.isFinite(n) && n > 0) {
+        speed = Math.max(0.25, Math.min(8, n));
+      }
+      return speed;
+    }
+
+    function destroy() {
+      destroyed = true;
+      pause();
+      activePlayers = [];
+      activeUtility = [];
+      activeRound = null;
+    }
+
+    loadRound(opts.roundNumber != null ? opts.roundNumber : null);
+
+    return {
+      getRounds,
+      getState,
+      loadRound,
+      sampleFrame,
+      play,
+      pause,
+      togglePlay,
+      seekTick,
+      seekProgress,
+      seekSeconds,
+      stepTicks,
+      stepSeconds,
+      setSpeed,
+      destroy,
+    };
+  }
+
+  // =========================================================================
+  // v4.0 Action 3.2.2 — Live 10-Player Replay Layer SVG Renderer
+  // =========================================================================
+  const REPLAY_TEAM_COLORS = Object.freeze({
+    CT: Object.freeze({
+      fill: '#38bdf8',
+      stroke: '#e0f2fe',
+      halo: 'rgba(7, 12, 17, 0.92)',
+      fov: 'rgba(56, 189, 248, 0.24)',
+      fovEdge: 'rgba(186, 230, 253, 0.52)',
+      dead: '#38bdf8',
+    }),
+    T: Object.freeze({
+      fill: '#f59e0b',
+      stroke: '#fef3c7',
+      halo: 'rgba(7, 12, 17, 0.92)',
+      fov: 'rgba(245, 158, 11, 0.24)',
+      fovEdge: 'rgba(253, 230, 138, 0.52)',
+      dead: '#f59e0b',
+    }),
+    UNKNOWN: Object.freeze({
+      fill: '#94a3b8',
+      stroke: '#f1f5f9',
+      halo: 'rgba(7, 12, 17, 0.92)',
+      fov: 'rgba(148, 163, 184, 0.20)',
+      fovEdge: 'rgba(226, 232, 240, 0.45)',
+      dead: '#94a3b8',
+    }),
+  });
+
+  const REPLAY_FOV_LENGTH_PX = 68;
+  const REPLAY_FOV_HALF_ANGLE_DEG = 32;
+  const REPLAY_PLAYER_RADIUS_PX = 13.5;
+  const REPLAY_DIMMED_DECK_OPACITY = 0.26;
+
+  const REPLAY_WEAPON_SHORT_MAP = Object.freeze({
+    ak47: 'AK',
+    m4a1: 'M4A4',
+    m4a1_silencer: 'M4A1-S',
+    awp: 'AWP',
+    ssg08: 'SSG',
+    aug: 'AUG',
+    sg556: 'SG',
+    famas: 'FAMAS',
+    galilar: 'GALIL',
+    fiveseven: '5-7',
+    tec9: 'TEC9',
+    cz75a: 'CZ',
+    deagle: 'DEAG',
+    revolver: 'R8',
+    p250: 'P250',
+    elite: 'DUAL',
+    hkp2000: 'P2K',
+    usp_silencer: 'USP-S',
+    glock: 'GLK',
+    mp9: 'MP9',
+    mac10: 'MAC10',
+    mp7: 'MP7',
+    mp5sd: 'MP5',
+    ump45: 'UMP',
+    p90: 'P90',
+    bizon: 'BIZON',
+    xm1014: 'XM',
+    nova: 'NOVA',
+    mag7: 'MAG7',
+    sawedoff: 'SAW',
+    negev: 'NEGEV',
+    m249: 'M249',
+    taser: 'ZEUS',
+    c4: 'C4',
+    smokegrenade: 'SMK',
+    flashbang: 'FLS',
+    molotov: 'MOL',
+    incgrenade: 'INC',
+    hegrenade: 'HE',
+    decoy: 'DEC',
+  });
+
+  function worldYawToRadarAngleRad(yawDeg) {
+    if (yawDeg == null || yawDeg === '') return null;
+    const n = Number(yawDeg);
+    if (!Number.isFinite(n)) return null;
+    // World +X = radar +X (right), World +Y = radar -Y (up) -> negate yaw
+    const rad = (-n * Math.PI) / 180;
+    return rad === 0 ? 0 : rad;
+  }
+
+  function formatReplayWeaponShort(weaponRaw) {
+    if (weaponRaw == null) return '';
+    const cleaned = String(weaponRaw).trim().toLowerCase().replace(/^weapon_/, '');
+    if (!cleaned) return '';
+    if (REPLAY_WEAPON_SHORT_MAP[cleaned]) return REPLAY_WEAPON_SHORT_MAP[cleaned];
+    if (cleaned.includes('knife') || cleaned.includes('bayonet') || cleaned.includes('karambit')) return 'KNIFE';
+    return cleaned.slice(0, 6).toUpperCase();
+  }
+
+  function resolveReplayPlayerLevelOpacity(playerLevel, levelFilter = 'all', isMultiLevel = false) {
+    if (!isMultiLevel || (levelFilter !== 'upper' && levelFilter !== 'lower')) return 1;
+    const normLevel = playerLevel === 'upper' || playerLevel === 'lower' ? playerLevel : null;
+    if (!normLevel) return 0.85;
+    return normLevel === levelFilter ? 1 : REPLAY_DIMMED_DECK_OPACITY;
+  }
+
+  function resolveReplayHpColor(hp) {
+    const n = Number(hp);
+    if (!Number.isFinite(n)) return '#94a3b8';
+    if (n >= 60) return '#4ade80';
+    if (n >= 30) return '#facc15';
+    return '#f87171';
+  }
+
+  function buildReplayFovConePath(cx, cy, yawDeg, lengthPx = REPLAY_FOV_LENGTH_PX, halfAngleDeg = REPLAY_FOV_HALF_ANGLE_DEG) {
+    const nx = toFinite(cx);
+    const ny = toFinite(cy);
+    const centerRad = worldYawToRadarAngleRad(yawDeg);
+    if (nx === null || ny === null || centerRad === null) return '';
+    const r = Math.max(18, Math.min(180, Number(lengthPx) || REPLAY_FOV_LENGTH_PX));
+    const halfRad = (Math.max(8, Math.min(80, Number(halfAngleDeg) || REPLAY_FOV_HALF_ANGLE_DEG)) * Math.PI) / 180;
+    const a1 = centerRad - halfRad;
+    const a2 = centerRad + halfRad;
+    const x1 = nx + Math.cos(a1) * r;
+    const y1 = ny + Math.sin(a1) * r;
+    const x2 = nx + Math.cos(a2) * r;
+    const y2 = ny + Math.sin(a2) * r;
+    return `M ${nx.toFixed(1)} ${ny.toFixed(1)} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
+  }
+
+  function resolveReplayPlayerShortLabel(player) {
+    const raw = String(player?.displayName || player?.name || player?.playerId || '').trim();
+    if (!raw) return '?';
+    const cleaned = raw.replace(/^steam:/i, '');
+    return cleaned.length > 10 ? `${cleaned.slice(0, 9)}…` : cleaned;
+  }
+
+  function resolveReplayPlayerBadgeChar(player, idx) {
+    const raw = String(player?.displayName || player?.name || '').trim();
+    if (raw) {
+      const m = raw.match(/[A-Za-z0-9\u0600-\u06FF]/);
+      if (m) return m[0].toUpperCase();
+    }
+    return String(((idx || 0) % 10) + 1);
+  }
+
+  function normalizeReplaySideKey(rawSide) {
+    const s = String(rawSide || '').trim().toUpperCase();
+    if (s === 'CT' || s === 'COUNTERTERRORIST' || s === 'COUNTER-TERRORIST') return 'CT';
+    if (s === 'T' || s === 'TERRORIST') return 'T';
+    return 'UNKNOWN';
+  }
+
+  function renderReplayPlayersSvg(frameOrPlayers, opts = {}) {
+    const list = Array.isArray(frameOrPlayers)
+      ? frameOrPlayers
+      : (Array.isArray(frameOrPlayers?.players) ? frameOrPlayers.players : []);
+    if (!list.length) return '';
+
+    const options = opts && typeof opts === 'object' ? opts : {};
+    const mapKey = options.mapKey ? normalizeMapKey(options.mapKey) : null;
+    const isMultiLevel = Boolean(options.isMultiLevel ?? (mapKey && MAP_DISPLAY_INFO[mapKey]?.multiLevel));
+    const levelFilter = isMultiLevel && (options.levelFilter === 'upper' || options.levelFilter === 'lower')
+      ? options.levelFilter
+      : 'all';
+    const explicitBombCarrier = options.bombCarrierId != null
+      ? String(options.bombCarrierId)
+      : (!Array.isArray(frameOrPlayers) && frameOrPlayers?.bombCarrierId != null ? String(frameOrPlayers.bombCarrierId) : null);
+    const focusPlayerId = options.focusPlayerId != null ? String(options.focusPlayerId) : null;
+    const showFov = options.showFov !== false;
+    const showHp = options.showHp !== false;
+    const showWeapons = options.showWeapons !== false;
+    const showNames = options.showNames !== false;
+    const isFa = Boolean(options.isFa);
+
+    const deadMarkup = [];
+    const aliveMarkup = [];
+
+    for (let i = 0; i < list.length; i += 1) {
+      const p = list[i];
+      if (!p || typeof p !== 'object') continue;
+      let rx = toFinite(p.radarPos?.radar_x ?? p.radar_x);
+      let ry = toFinite(p.radarPos?.radar_y ?? p.radar_y);
+      let lvl = p.radarPos?.level || p.level || null;
+      if ((rx === null || ry === null) && mapKey && p.x != null && p.y != null) {
+        const mapped = worldToRadarPoint(mapKey, p.x, p.y, p.z ?? null);
+        if (mapped) {
+          rx = mapped.radar_x;
+          ry = mapped.radar_y;
+          if (!lvl && mapped.level) lvl = mapped.level;
+        }
+      }
+      if (rx === null || ry === null) continue;
+      rx = Math.max(0, Math.min(RADAR_CANVAS_SIZE, rx));
+      ry = Math.max(0, Math.min(RADAR_CANVAS_SIZE, ry));
+
+      const sideKey = normalizeReplaySideKey(p.side);
+      const colors = REPLAY_TEAM_COLORS[sideKey] || REPLAY_TEAM_COLORS.UNKNOWN;
+      const pid = String(p.playerId || p.player_id || `p${i}`);
+      const shortName = resolveReplayPlayerShortLabel(p);
+      const badgeChar = resolveReplayPlayerBadgeChar(p, i);
+      const opacity = resolveReplayPlayerLevelOpacity(lvl, levelFilter, isMultiLevel);
+      const isDimmed = opacity < 0.99;
+      const isFocused = focusPlayerId != null && pid === focusPlayerId;
+      const alive = p.alive !== false;
+      const deckAttr = lvl === 'upper' || lvl === 'lower' ? ` data-replay-level="${lvl}"` : '';
+      const opAttr = opacity < 1 ? ` opacity="${opacity.toFixed(2)}" data-replay-dimmed="${isDimmed ? '1' : '0'}"` : '';
+
+      if (!alive) {
+        const deadTitle = `${shortName} (${sideKey}) — ${isFa ? 'کشته‌شده' : 'Eliminated'}${lvl ? ` · ${lvl}` : ''}`;
+        const deadArm = 6.5;
+        deadMarkup.push(`<g class="cs2-replay-player is-dead is-${sideKey.toLowerCase()}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="0" data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
+          <title>${escHtml(deadTitle)}</title>
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="10.5" fill="rgba(7, 12, 17, 0.56)" stroke="${colors.dead}" stroke-width="1.6" stroke-dasharray="3 2"></circle>
+          <line x1="${(rx - deadArm).toFixed(1)}" y1="${(ry - deadArm).toFixed(1)}" x2="${(rx + deadArm).toFixed(1)}" y2="${(ry + deadArm).toFixed(1)}" stroke="${colors.dead}" stroke-width="3" stroke-linecap="round"></line>
+          <line x1="${(rx + deadArm).toFixed(1)}" y1="${(ry - deadArm).toFixed(1)}" x2="${(rx - deadArm).toFixed(1)}" y2="${(ry + deadArm).toFixed(1)}" stroke="${colors.dead}" stroke-width="3" stroke-linecap="round"></line>
+        </g>`);
+        continue;
+      }
+
+      const rawWeapon = p.activeWeapon ?? p.active_weapon ?? null;
+      const weaponTag = showWeapons ? formatReplayWeaponShort(rawWeapon) : '';
+      const hasBomb = Boolean(
+        p.hasBomb === true ||
+        p.carryingBomb === true ||
+        String(rawWeapon || '').trim().toLowerCase().replace(/^weapon_/, '') === 'c4' ||
+        (explicitBombCarrier != null && explicitBombCarrier === pid)
+      );
+      const hpRaw = p.health != null && Number.isFinite(Number(p.health))
+        ? Math.max(0, Math.min(100, Math.round(Number(p.health))))
+        : null;
+      const fovPath = showFov ? buildReplayFovConePath(rx, ry, p.yaw, REPLAY_FOV_LENGTH_PX, REPLAY_FOV_HALF_ANGLE_DEG) : '';
+
+      const titleParts = [`${shortName} (${sideKey})`];
+      if (hpRaw !== null) titleParts.push(`${hpRaw} HP`);
+      if (weaponTag) titleParts.push(weaponTag);
+      if (hasBomb) titleParts.push('C4');
+      if (lvl) titleParts.push(lvl);
+
+      const fovSvg = fovPath
+        ? `<path class="cs2-replay-fov" d="${fovPath}" fill="${colors.fov}" stroke="${colors.fovEdge}" stroke-width="1" style="pointer-events:none"></path>`
+        : '';
+
+      const focusRingSvg = isFocused
+        ? `<circle class="cs2-replay-focus-ring" cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${(REPLAY_PLAYER_RADIUS_PX + 5.5).toFixed(1)}" fill="none" stroke="#c8f36b" stroke-width="2.6" stroke-dasharray="5 3" style="pointer-events:none"></circle>`
+        : '';
+
+      // Mini HP bar below player dot (omitted when health is null per Zero-Hallucination rule)
+      let hpBarSvg = '';
+      if (showHp && hpRaw !== null) {
+        const bw = 28;
+        const bh = 4.2;
+        const bx = rx - bw / 2;
+        const by = ry + REPLAY_PLAYER_RADIUS_PX + 3.2;
+        const fillW = Math.max(0, (hpRaw / 100) * (bw - 1.6));
+        const hpColor = resolveReplayHpColor(hpRaw);
+        hpBarSvg = `<g class="cs2-replay-hp-bar" style="pointer-events:none">
+          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw}" height="${bh}" rx="2" fill="rgba(7, 12, 17, 0.92)" stroke="rgba(226, 232, 240, 0.3)" stroke-width="0.7"></rect>
+          <rect x="${(bx + 0.8).toFixed(1)}" y="${(by + 0.8).toFixed(1)}" width="${fillW.toFixed(1)}" height="${(bh - 1.6).toFixed(1)}" rx="1.2" fill="${hpColor}"></rect>
+        </g>`;
+      }
+
+      // Bomb carrier C4 icon badge on top-right corner of player circle
+      const bombBadgeSvg = hasBomb
+        ? `<g class="cs2-replay-bomb-badge" transform="translate(${(rx + 10.5).toFixed(1)}, ${(ry - 10.5).toFixed(1)})" style="pointer-events:none">
+            <rect x="-8" y="-6.5" width="16" height="13" rx="3" fill="#dc2626" stroke="#fef08a" stroke-width="1.4"></rect>
+            <text x="0" y="3.2" text-anchor="middle" direction="ltr" font-size="7.5" font-weight="900" fill="#fef9c3">C4</text>
+          </g>`
+        : '';
+
+      // Short weapon micro-badge (only when weapon is known)
+      let weaponSvg = '';
+      if (weaponTag) {
+        const wy = ry - REPLAY_PLAYER_RADIUS_PX - 5;
+        const wWidth = Math.max(24, weaponTag.length * 6.2 + 8);
+        weaponSvg = `<g class="cs2-replay-weapon-badge" style="pointer-events:none">
+          <rect x="${(rx - wWidth / 2).toFixed(1)}" y="${(wy - 9.5).toFixed(1)}" width="${wWidth.toFixed(1)}" height="12" rx="3" fill="rgba(7, 12, 17, 0.86)" stroke="rgba(148, 163, 184, 0.42)" stroke-width="0.8"></rect>
+          <text x="${rx.toFixed(1)}" y="${(wy - 0.5).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="8.2" font-weight="800" fill="#e2e8f0">${escHtml(weaponTag)}</text>
+        </g>`;
+      }
+
+      const nameSvg = showNames
+        ? `<text class="cs2-replay-player-name" x="${rx.toFixed(1)}" y="${(ry + REPLAY_PLAYER_RADIUS_PX + (showHp && hpRaw !== null ? 17.5 : 13)).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="9.5" font-weight="700" fill="#f8fafc" stroke="rgba(7, 12, 17, 0.94)" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill" style="pointer-events:none">${escHtml(shortName)}</text>`
+        : '';
+
+      aliveMarkup.push(`<g class="cs2-replay-player is-alive is-${sideKey.toLowerCase()}${isFocused ? ' is-focused' : ''}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="1" data-replay-has-bomb="${hasBomb ? '1' : '0'}" data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
+        <title>${escHtml(titleParts.join(' · '))}</title>
+        ${fovSvg}
+        ${focusRingSvg}
+        <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${(REPLAY_PLAYER_RADIUS_PX + 2).toFixed(1)}" fill="${colors.halo}"></circle>
+        <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${REPLAY_PLAYER_RADIUS_PX.toFixed(1)}" fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="2"></circle>
+        <text x="${rx.toFixed(1)}" y="${(ry + 4).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="11.5" font-weight="900" fill="#071019" style="pointer-events:none">${escHtml(badgeChar)}</text>
+        ${bombBadgeSvg}
+        ${hpBarSvg}
+        ${weaponSvg}
+        ${nameSvg}
+      </g>`);
+    }
+
+    return `${deadMarkup.join('')}${aliveMarkup.join('')}`;
+  }
+
+  // =========================================================================
+  // v4.0 Action 3.2.3 — Live Utility Effects, Tracers, Kill Feed & 40s C4
+  // =========================================================================
+  const REPLAY_EFFECT_TIMINGS = Object.freeze({
+    BOMB_TIMER_SEC: 40,
+    SMOKE_DURATION_SEC: 18,
+    SMOKE_FADE_SEC: 2,
+    MOLOTOV_DURATION_SEC: 7,
+    MOLOTOV_FADE_SEC: 1.2,
+    FLASH_WAVE_SEC: 1.2,
+    HE_WAVE_SEC: 0.9,
+    TRACER_DURATION_SEC: 0.45,
+    KILL_FEED_MAX_ITEMS: 4,
+  });
+
+  function resolveReplayEventRadarPos(mapKey, radarPos, worldPos, qUnits = DEFAULT_REPLAY_QUANTIZATION) {
+    return readEventRadarPos(mapKey, radarPos, worldPos, qUnits);
+  }
+
+  function interpolateTrajectoryPointAtTick(points, currentTick) {
+    if (!Array.isArray(points) || !points.length) return null;
+    if (points.length === 1) return { current: points[0], trail: [points[0]] };
+    const tk = Number(currentTick);
+    if (!Number.isFinite(tk) || tk <= Number(points[0].tick)) {
+      return { current: points[0], trail: [points[0]] };
+    }
+    const last = points[points.length - 1];
+    if (tk >= Number(last.tick)) {
+      return { current: last, trail: points.slice() };
+    }
+    const trail = [points[0]];
+    for (let i = 1; i < points.length; i += 1) {
+      const p0 = points[i - 1];
+      const p1 = points[i];
+      const t0 = Number(p0.tick);
+      const t1 = Number(p1.tick);
+      if (tk >= t1) {
+        trail.push(p1);
+        continue;
+      }
+      const span = t1 - t0;
+      const alpha = span > 0 ? Math.max(0, Math.min(1, (tk - t0) / span)) : 0;
+      const cur = {
+        tick: tk,
+        x: p0.x + (p1.x - p0.x) * alpha,
+        y: p0.y + (p1.y - p0.y) * alpha,
+        z: (p0.z != null && p1.z != null) ? (p0.z + (p1.z - p0.z) * alpha) : (p0.z ?? p1.z ?? null),
+      };
+      trail.push(cur);
+      return { current: cur, trail };
+    }
+    return { current: last, trail };
+  }
+
+  function computeReplayActiveUtility(utilityThrows, currentTick, tickRate = DEFAULT_REPLAY_TICK_RATE, mapName = '', qUnits = DEFAULT_REPLAY_QUANTIZATION) {
+    const list = Array.isArray(utilityThrows) ? utilityThrows : [];
+    if (!list.length) return [];
+    const tk = Number(currentTick);
+    const rate = Number.isFinite(Number(tickRate)) && Number(tickRate) > 0 ? Number(tickRate) : DEFAULT_REPLAY_TICK_RATE;
+    if (!Number.isFinite(tk)) return [];
+    const mapKey = mapName ? normalizeMapKey(mapName) : null;
+
+    const out = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const ut = list[i];
+      if (!ut || typeof ut !== 'object') continue;
+      const subtype = normalizeUtilitySubtype(ut.utility_type || ut.grenade_type || ut.type);
+      const pts = Array.isArray(ut.points) && ut.points.length
+        ? ut.points
+        : decodeTrajectoryToPoints(ut.trajectory);
+      const throwTick = Number.isFinite(Number(ut.throw_tick))
+        ? Number(ut.throw_tick)
+        : (pts.length ? Number(pts[0].tick) : NaN);
+      const detonateTick = Number.isFinite(Number(ut.detonate_tick))
+        ? Number(ut.detonate_tick)
+        : (pts.length > 1 ? Number(pts[pts.length - 1].tick) : NaN);
+
+      const startPos = resolveReplayEventRadarPos(mapKey, ut.start_radar_position, ut.start_position || (pts[0] || null), qUnits);
+      const endPos = resolveReplayEventRadarPos(mapKey, ut.end_radar_position, ut.end_position || (pts.length ? pts[pts.length - 1] : null), qUnits);
+
+      // Phase 1: In-flight grenade along trajectory
+      if (Number.isFinite(throwTick) && Number.isFinite(detonateTick) && detonateTick > throwTick && tk >= throwTick && tk < detonateTick) {
+        let trailRadar = [];
+        let headRadar = null;
+        if (pts.length >= 2 && mapKey) {
+          const interp = interpolateTrajectoryPointAtTick(pts, tk);
+          if (interp) {
+            for (let j = 0; j < interp.trail.length; j += 1) {
+              const rp = worldToRadarPoint(mapKey, interp.trail[j].x, interp.trail[j].y, interp.trail[j].z);
+              if (rp) trailRadar.push(rp);
+            }
+            headRadar = worldToRadarPoint(mapKey, interp.current.x, interp.current.y, interp.current.z);
+          }
+        } else if (startPos && endPos) {
+          const alpha = Math.max(0, Math.min(1, (tk - throwTick) / (detonateTick - throwTick)));
+          headRadar = {
+            radar_x: startPos.radar_x + (endPos.radar_x - startPos.radar_x) * alpha,
+            radar_y: startPos.radar_y + (endPos.radar_y - startPos.radar_y) * alpha,
+            level: alpha < 0.5 ? startPos.level : endPos.level,
+          };
+          trailRadar = [startPos, headRadar];
+        }
+        if (headRadar) {
+          out.push({
+            throwId: ut.throw_id || `u${i}`,
+            subtype,
+            state: 'in_flight',
+            progress: (tk - throwTick) / (detonateTick - throwTick),
+            opacity: 1,
+            radarPos: headRadar,
+            trail: trailRadar,
+            level: headRadar.level || null,
+          });
+        }
+        continue;
+      }
+
+      // Phase 2: Post-detonation active area effects
+      if (!Number.isFinite(detonateTick) || tk < detonateTick || !endPos) continue;
+      const ageSec = (tk - detonateTick) / rate;
+
+      if (subtype === 'smokegrenade') {
+        const customDur = Number(ut.duration_sec);
+        const durSec = Number.isFinite(customDur) && customDur >= 15 && customDur <= 22
+          ? customDur
+          : REPLAY_EFFECT_TIMINGS.SMOKE_DURATION_SEC;
+        if (ageSec < durSec) {
+          const remainingSec = durSec - ageSec;
+          const fadeRatio = remainingSec < REPLAY_EFFECT_TIMINGS.SMOKE_FADE_SEC
+            ? Math.max(0, remainingSec / REPLAY_EFFECT_TIMINGS.SMOKE_FADE_SEC)
+            : 1;
+          out.push({
+            throwId: ut.throw_id || `u${i}`,
+            subtype,
+            state: 'active_smoke',
+            ageSec: Math.round(ageSec * 100) / 100,
+            remainingSec: Math.round(remainingSec * 100) / 100,
+            durationSec: durSec,
+            fadeRatio: Math.round(fadeRatio * 1000) / 1000,
+            opacity: Math.round(fadeRatio * 0.72 * 1000) / 1000,
+            radarPos: endPos,
+            level: endPos.level || null,
+          });
+        }
+      } else if (subtype === 'molotov_inc') {
+        const customDur = Number(ut.duration_sec);
+        const durSec = Number.isFinite(customDur) && customDur >= 5 && customDur <= 9
+          ? customDur
+          : REPLAY_EFFECT_TIMINGS.MOLOTOV_DURATION_SEC;
+        if (ageSec < durSec) {
+          const remainingSec = durSec - ageSec;
+          const fadeRatio = remainingSec < REPLAY_EFFECT_TIMINGS.MOLOTOV_FADE_SEC
+            ? Math.max(0, remainingSec / REPLAY_EFFECT_TIMINGS.MOLOTOV_FADE_SEC)
+            : 1;
+          const pulse = 0.84 + 0.16 * Math.sin(ageSec * 12);
+          out.push({
+            throwId: ut.throw_id || `u${i}`,
+            subtype,
+            state: 'active_fire',
+            ageSec: Math.round(ageSec * 100) / 100,
+            remainingSec: Math.round(remainingSec * 100) / 100,
+            durationSec: durSec,
+            fadeRatio: Math.round(fadeRatio * 1000) / 1000,
+            opacity: Math.round(fadeRatio * pulse * 0.72 * 1000) / 1000,
+            radarPos: endPos,
+            level: endPos.level || null,
+          });
+        }
+      } else if (subtype === 'flashbang') {
+        const durSec = REPLAY_EFFECT_TIMINGS.FLASH_WAVE_SEC;
+        if (ageSec < durSec) {
+          const progress = Math.max(0, Math.min(1, ageSec / durSec));
+          out.push({
+            throwId: ut.throw_id || `u${i}`,
+            subtype,
+            state: 'flash_wave',
+            ageSec: Math.round(ageSec * 100) / 100,
+            remainingSec: Math.round((durSec - ageSec) * 100) / 100,
+            progress: Math.round(progress * 1000) / 1000,
+            opacity: Math.round((1 - progress) * 0.92 * 1000) / 1000,
+            radarPos: endPos,
+            level: endPos.level || null,
+          });
+        }
+      } else if (subtype === 'hegrenade') {
+        const durSec = REPLAY_EFFECT_TIMINGS.HE_WAVE_SEC;
+        if (ageSec < durSec) {
+          const progress = Math.max(0, Math.min(1, ageSec / durSec));
+          out.push({
+            throwId: ut.throw_id || `u${i}`,
+            subtype,
+            state: 'he_wave',
+            ageSec: Math.round(ageSec * 100) / 100,
+            remainingSec: Math.round((durSec - ageSec) * 100) / 100,
+            progress: Math.round(progress * 1000) / 1000,
+            opacity: Math.round((1 - progress) * 0.88 * 1000) / 1000,
+            radarPos: endPos,
+            level: endPos.level || null,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  function computeReplayTracers(events, currentTick, tickRate = DEFAULT_REPLAY_TICK_RATE, mapName = '', qUnits = DEFAULT_REPLAY_QUANTIZATION) {
+    const list = Array.isArray(events) ? events : [];
+    if (!list.length) return [];
+    const tk = Number(currentTick);
+    const rate = Number.isFinite(Number(tickRate)) && Number(tickRate) > 0 ? Number(tickRate) : DEFAULT_REPLAY_TICK_RATE;
+    if (!Number.isFinite(tk)) return [];
+    const mapKey = mapName ? normalizeMapKey(mapName) : null;
+    const windowTicks = REPLAY_EFFECT_TIMINGS.TRACER_DURATION_SEC * rate;
+
+    const out = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const ev = list[i];
+      if (!ev || typeof ev !== 'object') continue;
+      const evType = String(ev.type || ev.event_type || '').toLowerCase();
+      if (evType !== 'kill' && evType !== 'shot') continue;
+      const evTick = Number(ev.tick);
+      if (!Number.isFinite(evTick) || evTick > tk || tk - evTick > windowTicks) continue;
+      const fromPos = resolveReplayEventRadarPos(mapKey, ev.radar_position, ev.position, qUnits);
+      const toPos = resolveReplayEventRadarPos(mapKey, ev.target_radar_position, ev.target_position, qUnits);
+      if (!fromPos || !toPos) continue;
+      const ageSec = (tk - evTick) / rate;
+      const opacity = Math.max(0, Math.min(1, 1 - ageSec / REPLAY_EFFECT_TIMINGS.TRACER_DURATION_SEC));
+      out.push({
+        tick: evTick,
+        isKill: evType === 'kill',
+        headshot: Boolean(ev.headshot || ev.is_headshot || ev.data?.headshot),
+        side: normalizeReplaySideKey(ev.actor_side || ev.side),
+        from: fromPos,
+        to: toPos,
+        opacity: Math.round(opacity * 1000) / 1000,
+        level: fromPos.level || toPos.level || null,
+      });
+    }
+    return out;
+  }
+
+  function computeReplayKillFeed(events, currentTick, playerMetaById = null, maxItems = REPLAY_EFFECT_TIMINGS.KILL_FEED_MAX_ITEMS) {
+    const list = Array.isArray(events) ? events : [];
+    const tk = Number(currentTick);
+    if (!list.length || !Number.isFinite(tk)) return [];
+    const cap = Math.max(1, Math.min(8, Number(maxItems) || REPLAY_EFFECT_TIMINGS.KILL_FEED_MAX_ITEMS));
+    const lookupName = (id, fallback) => {
+      if (fallback && String(fallback).trim()) return String(fallback).trim();
+      if (id != null && playerMetaById && typeof playerMetaById.get === 'function') {
+        const meta = playerMetaById.get(String(id));
+        if (meta?.displayName) return String(meta.displayName);
+      }
+      return id != null ? String(id).replace(/^steam:/i, '') : '?';
+    };
+
+    const kills = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const ev = list[i];
+      if (!ev || String(ev.type || ev.event_type || '').toLowerCase() !== 'kill') continue;
+      const evTick = Number(ev.tick);
+      if (!Number.isFinite(evTick) || evTick > tk) continue;
+      const killerId = ev.actor_id || ev.killer_id || ev.actor_player_id || null;
+      const victimId = (Array.isArray(ev.target_ids) && ev.target_ids[0]) || ev.victim_id || ev.target_player_id || null;
+      kills.push({
+        tick: evTick,
+        attackerName: lookupName(killerId, ev.actor_name || ev.killer_name),
+        victimName: lookupName(victimId, ev.victim_name || ev.target_name),
+        attackerSide: normalizeReplaySideKey(ev.actor_side || ev.side),
+        victimSide: normalizeReplaySideKey(ev.target_side || ev.victim_side),
+        weapon: formatReplayWeaponShort(ev.weapon_id || ev.weapon || ev.data?.weapon) || '',
+        headshot: Boolean(ev.headshot || ev.is_headshot || ev.data?.headshot),
+        isTrade: Boolean(ev.is_trade || ev.trade || ev.data?.is_trade),
+      });
+    }
+    kills.sort((a, b) => b.tick - a.tick);
+    return kills.slice(0, cap);
+  }
+
+  function computeReplayBombState(events, currentTick, tickRate = DEFAULT_REPLAY_TICK_RATE, mapName = '', qUnits = DEFAULT_REPLAY_QUANTIZATION) {
+    const list = Array.isArray(events) ? events : [];
+    const tk = Number(currentTick);
+    const rate = Number.isFinite(Number(tickRate)) && Number(tickRate) > 0 ? Number(tickRate) : DEFAULT_REPLAY_TICK_RATE;
+    const mapKey = mapName ? normalizeMapKey(mapName) : null;
+    const state = {
+      status: 'idle',
+      carrierId: null,
+      plantTick: null,
+      remainingSec: null,
+      durationSec: REPLAY_EFFECT_TIMINGS.BOMB_TIMER_SEC,
+      progress: 0,
+      bombsite: null,
+      radarPos: null,
+      urgent: false,
+      critical: false,
+    };
+    if (!list.length || !Number.isFinite(tk)) return state;
+
+    const bombEvents = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const ev = list[i];
+      if (!ev || String(ev.type || ev.event_type || '').toLowerCase() !== 'bomb') continue;
+      const evTick = Number(ev.tick);
+      if (Number.isFinite(evTick) && evTick > tk) continue;
+      bombEvents.push({ ev, tick: Number.isFinite(evTick) ? evTick : 0 });
+    }
+    bombEvents.sort((a, b) => a.tick - b.tick);
+
+    for (let i = 0; i < bombEvents.length; i += 1) {
+      const { ev, tick: evTick } = bombEvents[i];
+      const act = String(ev.data?.event || ev.bomb_action || ev.action || '').toLowerCase();
+      if (act === 'pickup' || act === 'picked_up' || act === 'bomb_pickup') {
+        state.status = 'carried';
+        state.carrierId = ev.actor_id || ev.player_id || state.carrierId;
+        state.radarPos = null;
+      } else if (act === 'dropped' || act === 'drop' || act === 'bomb_dropped') {
+        state.status = 'dropped';
+        state.carrierId = null;
+        state.radarPos = resolveReplayEventRadarPos(mapKey, ev.radar_position, ev.position, qUnits) || state.radarPos;
+      } else if (act === 'planted' || act === 'plant' || act === 'bomb_planted') {
+        state.status = 'planted';
+        state.carrierId = null;
+        state.plantTick = evTick;
+        state.bombsite = ev.data?.bombsite || ev.bombsite || state.bombsite;
+        state.radarPos = resolveReplayEventRadarPos(mapKey, ev.radar_position, ev.position, qUnits) || state.radarPos;
+      } else if (act === 'defused' || act === 'defuse' || act === 'bomb_defused') {
+        state.status = 'defused';
+        state.carrierId = null;
+        if (state.plantTick != null) {
+          const elapsed = Math.max(0, (evTick - state.plantTick) / rate);
+          state.remainingSec = Math.round(Math.max(0, REPLAY_EFFECT_TIMINGS.BOMB_TIMER_SEC - elapsed) * 10) / 10;
+          state.progress = Math.min(1, elapsed / REPLAY_EFFECT_TIMINGS.BOMB_TIMER_SEC);
+        }
+      } else if (act === 'exploded' || act === 'explode' || act === 'detonated' || act === 'bomb_exploded') {
+        state.status = 'exploded';
+        state.carrierId = null;
+        state.remainingSec = 0;
+        state.progress = 1;
+      }
+    }
+
+    if (state.status === 'planted' && state.plantTick != null) {
+      const elapsedSec = Math.max(0, (tk - state.plantTick) / rate);
+      const rem = Math.max(0, REPLAY_EFFECT_TIMINGS.BOMB_TIMER_SEC - elapsedSec);
+      state.remainingSec = Math.round(rem * 10) / 10;
+      state.progress = Math.round(Math.min(1, elapsedSec / REPLAY_EFFECT_TIMINGS.BOMB_TIMER_SEC) * 1000) / 1000;
+      if (rem <= 0) {
+        state.status = 'exploded';
+        state.remainingSec = 0;
+        state.progress = 1;
+      } else {
+        state.urgent = rem <= 10;
+        state.critical = rem <= 5;
+      }
+    }
+    return state;
+  }
+
+  function renderReplayEffectsSvg(frame, opts = {}) {
+    if (!frame || typeof frame !== 'object') return '';
+    const options = opts && typeof opts === 'object' ? opts : {};
+    const mapKey = options.mapKey ? normalizeMapKey(options.mapKey) : null;
+    const isMultiLevel = Boolean(options.isMultiLevel ?? (mapKey && MAP_DISPLAY_INFO[mapKey]?.multiLevel));
+    const levelFilter = isMultiLevel && (options.levelFilter === 'upper' || options.levelFilter === 'lower')
+      ? options.levelFilter
+      : 'all';
+
+    const parts = [];
+    const utils = Array.isArray(frame.activeUtility) ? frame.activeUtility : [];
+    for (let i = 0; i < utils.length; i += 1) {
+      const u = utils[i];
+      if (!u || !u.radarPos) continue;
+      const rx = toFinite(u.radarPos.radar_x);
+      const ry = toFinite(u.radarPos.radar_y);
+      if (rx === null || ry === null) continue;
+      const deckOp = resolveReplayPlayerLevelOpacity(u.level || u.radarPos.level, levelFilter, isMultiLevel);
+      const effOp = Math.max(0, Math.min(1, (Number(u.opacity) || 1) * deckOp));
+
+      if (u.state === 'active_smoke') {
+        parts.push(`<g class="cs2-replay-smoke" data-replay-effect="smoke" data-remaining="${u.remainingSec}" opacity="${effOp.toFixed(2)}">
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="46" fill="rgba(148, 163, 184, 0.72)" stroke="rgba(226, 232, 240, 0.85)" stroke-width="2.2"></circle>
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="34" fill="rgba(203, 213, 225, 0.45)"></circle>
+          <text x="${rx.toFixed(1)}" y="${(ry + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="11" font-weight="800" fill="#0f172a">${Math.ceil(u.remainingSec)}s</text>
+        </g>`);
+      } else if (u.state === 'active_fire') {
+        parts.push(`<g class="cs2-replay-fire" data-replay-effect="molotov" data-remaining="${u.remainingSec}" opacity="${effOp.toFixed(2)}">
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="40" fill="rgba(239, 68, 68, 0.36)" stroke="rgba(251, 146, 60, 0.92)" stroke-width="2.4" stroke-dasharray="6 3"></circle>
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="26" fill="rgba(249, 115, 22, 0.48)"></circle>
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="12" fill="rgba(253, 224, 71, 0.65)"></circle>
+        </g>`);
+      } else if (u.state === 'flash_wave') {
+        const rad = 12 + (Number(u.progress) || 0) * 58;
+        parts.push(`<g class="cs2-replay-flash" data-replay-effect="flash" opacity="${effOp.toFixed(2)}">
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${rad.toFixed(1)}" fill="rgba(254, 249, 195, 0.16)" stroke="#fef08a" stroke-width="3.2"></circle>
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${(rad * 0.48).toFixed(1)}" fill="rgba(255, 255, 255, 0.34)"></circle>
+        </g>`);
+      } else if (u.state === 'he_wave') {
+        const rad = 10 + (Number(u.progress) || 0) * 38;
+        parts.push(`<g class="cs2-replay-he" data-replay-effect="he" opacity="${effOp.toFixed(2)}">
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${rad.toFixed(1)}" fill="rgba(251, 146, 60, 0.22)" stroke="#f97316" stroke-width="2.8"></circle>
+        </g>`);
+      } else if (u.state === 'in_flight') {
+        const st = UTILITY_SUBTYPE_STYLE[u.subtype] || UTILITY_SUBTYPE_STYLE.other;
+        const ptsAttr = Array.isArray(u.trail) && u.trail.length >= 2
+          ? u.trail.map((pt) => `${Number(pt.radar_x).toFixed(1)},${Number(pt.radar_y).toFixed(1)}`).join(' ')
+          : '';
+        parts.push(`<g class="cs2-replay-grenade-flight" data-replay-effect="in_flight" data-subtype="${escHtml(u.subtype)}" opacity="${deckOp.toFixed(2)}">
+          ${ptsAttr ? `<polyline points="${ptsAttr}" fill="none" stroke="${st.stroke}" stroke-width="2.5" stroke-dasharray="5 3" stroke-linecap="round"></polyline>` : ''}
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="7.5" fill="rgba(7, 12, 17, 0.9)" stroke="${st.stroke}" stroke-width="2.2"></circle>
+          <text x="${rx.toFixed(1)}" y="${(ry + 3).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="8" font-weight="900" fill="${st.text}">${escHtml(st.short || 'U')}</text>
+        </g>`);
+      }
+    }
+
+    const tracers = Array.isArray(frame.tracers) ? frame.tracers : [];
+    for (let i = 0; i < tracers.length; i += 1) {
+      const tr = tracers[i];
+      if (!tr || !tr.from || !tr.to) continue;
+      const deckOp = resolveReplayPlayerLevelOpacity(tr.level, levelFilter, isMultiLevel);
+      const op = Math.max(0, Math.min(1, (Number(tr.opacity) || 0) * deckOp));
+      const stroke = tr.isKill ? '#ff6b72' : (tr.side === 'CT' ? '#7dd3fc' : '#fcd34d');
+      parts.push(`<line class="cs2-replay-tracer${tr.isKill ? ' is-kill' : ''}" data-replay-tracer="${tr.isKill ? 'kill' : 'shot'}" x1="${tr.from.radar_x.toFixed(1)}" y1="${tr.from.radar_y.toFixed(1)}" x2="${tr.to.radar_x.toFixed(1)}" y2="${tr.to.radar_y.toFixed(1)}" stroke="${stroke}" stroke-width="${tr.isKill ? '3' : '1.8'}" stroke-linecap="round" opacity="${op.toFixed(2)}"></line>`);
+    }
+
+    const bs = frame.bombState;
+    if (bs && bs.radarPos && (bs.status === 'planted' || bs.status === 'dropped' || bs.status === 'defused' || bs.status === 'exploded')) {
+      const bx = bs.radarPos.radar_x;
+      const by = bs.radarPos.radar_y;
+      const color = bs.status === 'defused' ? '#4ade80' : (bs.status === 'dropped' ? '#facc15' : '#ef4444');
+      parts.push(`<g class="cs2-replay-bomb-world is-${bs.status}" data-replay-bomb-status="${bs.status}">
+        <circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="${bs.status === 'planted' ? '19' : '14'}" fill="rgba(239, 68, 68, 0.22)" stroke="${color}" stroke-width="2.4"></circle>
+        <rect x="${(bx - 11).toFixed(1)}" y="${(by - 8).toFixed(1)}" width="22" height="16" rx="3" fill="#0f172a" stroke="${color}" stroke-width="1.8"></rect>
+        <text x="${bx.toFixed(1)}" y="${(by + 3.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="9" font-weight="900" fill="${color}">C4</text>
+      </g>`);
+    }
+
+    return parts.join('');
+  }
+
+  function renderReplayHudOverlaySvg(frame, opts = {}) {
+    if (!frame || typeof frame !== 'object') return '';
+    const isFa = Boolean(opts.isFa);
+    const parts = [];
+
+    // 40s C4 Bomb Countdown Badge (top-center)
+    const bs = frame.bombState;
+    if (bs && (bs.status === 'planted' || bs.status === 'defused' || bs.status === 'exploded')) {
+      let badgeLabel = '';
+      let borderCol = '#ef4444';
+      let textCol = '#fef2f2';
+      let barW = 0;
+      if (bs.status === 'planted' && bs.remainingSec != null) {
+        badgeLabel = `C4 · ${bs.remainingSec.toFixed(1)}s`;
+        borderCol = bs.critical ? '#ff4d4f' : (bs.urgent ? '#f59e0b' : '#ef4444');
+        textCol = bs.critical ? '#fee2e2' : (bs.urgent ? '#fef3c7' : '#ffffff');
+        barW = Math.max(0, Math.min(1, 1 - (Number(bs.progress) || 0))) * 144;
+      } else if (bs.status === 'defused') {
+        badgeLabel = isFa ? 'C4 · خنثی شد' : 'C4 · DEFUSED';
+        borderCol = '#4ade80';
+        textCol = '#dcfce7';
+      } else {
+        badgeLabel = isFa ? 'C4 · منفجر شد' : 'C4 · DETONATED';
+        borderCol = '#ef4444';
+        textCol = '#fecaca';
+      }
+      parts.push(`<g class="cs2-replay-bomb-timer is-${bs.status}" data-replay-bomb-timer="${escHtml(bs.status)}">
+        <rect x="432" y="18" width="160" height="36" rx="10" fill="rgba(7, 12, 17, 0.90)" stroke="${borderCol}" stroke-width="2"></rect>
+        <text x="512" y="39" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="14" font-weight="900" fill="${textCol}">${escHtml(badgeLabel)}</text>
+        ${bs.status === 'planted' ? `<rect x="440" y="46" width="${barW.toFixed(1)}" height="3.5" rx="1.5" fill="${borderCol}"></rect>` : ''}
+      </g>`);
+    }
+
+    // Mini Kill Feed (top-right)
+    const feed = Array.isArray(frame.killFeed) ? frame.killFeed : [];
+    if (feed.length > 0) {
+      const rows = feed.map((k, idx) => {
+        const y = 62 + idx * 24;
+        const aCol = k.attackerSide === 'CT' ? '#7dd3fc' : (k.attackerSide === 'T' ? '#fcd34d' : '#e2e8f0');
+        const vCol = k.victimSide === 'CT' ? '#7dd3fc' : (k.victimSide === 'T' ? '#fcd34d' : '#e2e8f0');
+        const aName = String(k.attackerName || '?').slice(0, 10);
+        const vName = String(k.victimName || '?').slice(0, 10);
+        const mid = `${k.weapon || '×'}${k.headshot ? ' HS' : ''}`;
+        return `<g class="cs2-replay-killfeed-row" data-replay-kf-row="${idx}">
+          <rect x="756" y="${y}" width="250" height="20" rx="5" fill="rgba(7, 12, 17, 0.84)" stroke="rgba(148, 163, 184, 0.3)" stroke-width="1"></rect>
+          <text x="881" y="${y + 13.5}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="10.2" font-weight="800">
+            <tspan fill="${aCol}">${escHtml(aName)}</tspan>
+            <tspan fill="#cbd5e1"> [${escHtml(mid)}] </tspan>
+            <tspan fill="${vCol}">${escHtml(vName)}</tspan>
+          </text>
+        </g>`;
+      }).join('');
+      parts.push(`<g class="cs2-replay-killfeed" data-replay-killfeed-count="${feed.length}">${rows}</g>`);
+    }
+
+    return parts.join('');
+  }
+
   return {
     RADAR_CANVAS_SIZE,
     RADAR_GRID_SIZE,
@@ -3003,10 +5149,38 @@
     resolveCalloutCenterPixel,
     extractMatchRadarPoints,
     aggregateMultiMatchRadarData,
+    isSuccessfulUtilityThrowForLineup,
+    collectSaveableUtilityThrows,
+    buildPersonalLineupDraftFromUtilityEvent,
     buildRadarCoachQuery,
     renderRadarSvgMarkup,
     renderRadarComponentHtml,
     openRadarFullscreen,
     bindRadarInteractions,
+    REPLAY_SPEED_PRESETS,
+    DEFAULT_REPLAY_TICK_RATE,
+    shortestAngleDelta,
+    shortestAngleLerp,
+    binarySearchSnapshotBracket,
+    decodeTrajectoryToPoints,
+    interpolatePlayerSnapshot,
+    createReplayEngine,
+    REPLAY_TEAM_COLORS,
+    worldYawToRadarAngleRad,
+    formatReplayWeaponShort,
+    resolveReplayPlayerLevelOpacity,
+    buildReplayFovConePath,
+    renderReplayPlayersSvg,
+    REPLAY_EFFECT_TIMINGS,
+    computeReplayActiveUtility,
+    computeReplayTracers,
+    computeReplayKillFeed,
+    computeReplayBombState,
+    renderReplayEffectsSvg,
+    renderReplayHudOverlaySvg,
+    formatReplayClock,
+    formatReplayRoundLabel,
+    extractReplayTimelineMarkers,
+    renderReplayControllerBarHtml,
   };
 });

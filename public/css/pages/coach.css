@@ -758,3 +758,23 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* --- Historical Trend Chart Section (v4.0, strictly source-isolated) --- */
+.coach-trend-section {
+  min-width: 0;
+}
+
+.coach-trend-both-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding-block: var(--sp-4);
+  padding-inline: var(--sp-5);
+  border-radius: var(--r-md);
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface-1);
+  text-align: start;
+}
+

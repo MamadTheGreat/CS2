@@ -912,9 +912,14 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
     });
     if (expectedToken !== activeVm.runToken) return;
 
+    const archiveWithReplay =
+      archive && typeof archive.hasReplayFrames !== 'boolean' && typeof activeVm.preview?.hasReplayFrames === 'boolean'
+        ? { ...archive, hasReplayFrames: activeVm.preview.hasReplayFrames }
+        : archive;
+
     const saved = await savePersonalMatch({
       ...matchPayload,
-      demoArchive: archive,
+      demoArchive: archiveWithReplay,
     });
     if (expectedToken !== activeVm.runToken) return;
     activeVm.savedMatchId = String(saved?.id || '');

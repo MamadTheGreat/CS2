@@ -35,6 +35,7 @@ import {
 } from '../core/ui.js';
 import { mountGoalCard } from '../components/goal-card.js';
 import { mountTodoCard } from '../components/todo-card.js';
+import { mountTrendChart, TREND_METRIC_PRESETS } from '../components/trend-chart.js';
 import { maybeShowOnboarding } from '../components/onboarding-modal.js';
 import { maybeStartWorkspaceTour } from '../components/workspace-tour.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
@@ -47,6 +48,75 @@ import {
 export { getMapThumbnailUrl };
 
 const DASHBOARD_BENCH_CACHE = new Map();
+const DASHBOARD_TREND_CACHE = new Map();
+const DASHBOARD_TREND_METRICS = Object.freeze([
+  TREND_METRIC_PRESETS.adr,
+  TREND_METRIC_PRESETS.kd,
+  TREND_METRIC_PRESETS.hs,
+  TREND_METRIC_PRESETS.aimRating,
+  TREND_METRIC_PRESETS.ttdMs,
+]);
+
+function optFinite(val, min = 0, max = Infinity) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
+
+export function buildDashboardTrendSeries(matches = [], serverTrendSeries = null) {
+  const srvList = Array.isArray(serverTrendSeries) ? serverTrendSeries : [];
+  const byId = new Map();
+  const byDateMap = new Map();
+  for (const row of srvList) {
+    if (!row || typeof row !== 'object') continue;
+    const rid = String(row.id || '').trim();
+    if (rid) byId.set(rid, row);
+    const dKey = String(row.date || '').slice(0, 10);
+    const mKey = normalizeMapKey(row.mapName || '');
+    if (dKey && mKey && mKey !== 'unknown') byDateMap.set(`${dKey}|${mKey}`, row);
+  }
+
+  const list = Array.isArray(matches) ? matches : [];
+  return list.map((m, idx) => {
+    const st = m?.stats && typeof m.stats === 'object' ? m.stats : {};
+    const kills = Math.max(0, Number(st.kills) || 0);
+    const deaths = Math.max(0, Number(st.deaths) || 0);
+    const dateStr = String(m?.date || m?.createdAt || '');
+    const mapLabel = formatMapLabel(m?.mapName);
+    const mapKey = normalizeMapKey(m?.mapName);
+    const mid = String(m?.id || '').trim();
+    const srv = (mid && byId.get(mid)) || (dateStr && mapKey !== 'unknown' ? byDateMap.get(`${dateStr.slice(0, 10)}|${mapKey}`) : null);
+
+    const adrVal = optFinite(st.adr, 0.01, 500) ?? optFinite(srv?.adr, 0.01, 500);
+    const kdVal = deaths > 0
+      ? Math.round((kills / deaths) * 100) / 100
+      : (kills > 0 ? kills : optFinite(srv?.kd, 0, 50));
+    const hsVal = kills > 0
+      ? (optFinite(st.hs, 0, 100) ?? optFinite(srv?.hs, 0, 100))
+      : optFinite(srv?.hs, 0, 100);
+    const aimVal = optFinite(srv?.aimRating ?? m?.aimMechanics?.aim_rating, 0, 100);
+    const ttdVal = optFinite(srv?.ttdMs ?? m?.aimMechanics?.time_to_damage_ms, 1, 5000);
+    const s1 = m?.team1Score;
+    const s2 = m?.team2Score;
+    const score = Number.isFinite(Number(s1)) && Number.isFinite(Number(s2))
+      ? `${s1}:${s2}`
+      : String(srv?.score || '');
+
+    return {
+      id: mid || `d_${idx}`,
+      date: dateStr || String(srv?.date || ''),
+      mapName: mapLabel || String(srv?.mapName || ''),
+      result: String(m?.result || srv?.result || '').toUpperCase(),
+      score,
+      adr: adrVal === null ? null : Math.round(adrVal * 10) / 10,
+      kd: kdVal === null ? null : Math.round(kdVal * 100) / 100,
+      hs: hsVal === null ? null : Math.round(hsVal * 10) / 10,
+      aimRating: aimVal === null ? null : Math.round(aimVal * 10) / 10,
+      ttdMs: ttdVal === null ? null : Math.round(ttdVal),
+    };
+  });
+}
 
 function normalizeMapKey(rawName) {
   return normalizeMapSlug(rawName, { fallback: 'unknown' });
@@ -659,6 +729,9 @@ export function renderDashboardHtml({
   const benchRowHtml = `
     <div class="dash-bench-row">${renderBenchSummaryCardHtml(bench, { loading: benchLoading, error: benchError })}</div>`;
 
+  const trendRowHtml = `
+    <div class="dash-trend-row" id="dash-trend-mount"></div>`;
+
   return `
     <div class="container container--app dash">
       ${heroHtml}
@@ -666,6 +739,7 @@ export function renderDashboardHtml({
       ${kpisHtml}
       ${goalTodoRowHtml}
       ${benchRowHtml}
+      ${trendRowHtml}
       ${renderRecentMatchesHtml(matches)}
       ${renderBestWorstMapsHtml(mapSummary)}
     </div>`;
@@ -678,7 +752,11 @@ export async function mount(ctx) {
   let destroyed = false;
   let goalCtrl = null;
   let todoCtrl = null;
+  let trendCtrl = null;
   let currentBench = null;
+  let currentTrendSeries = null;
+  let trendWindow = 10;
+  let trendMetric = 'adr';
   let benchLoading = false;
   let benchError = '';
   let syncing = false;
@@ -711,6 +789,7 @@ export async function mount(ctx) {
     const cached = DASHBOARD_BENCH_CACHE.get(cacheKey);
     if (cached) {
       currentBench = cached;
+      currentTrendSeries = DASHBOARD_TREND_CACHE.get(cacheKey) || null;
       lastBenchKey = cacheKey;
       paint();
       return;
@@ -732,6 +811,10 @@ export async function mount(ctx) {
       if (res?.ok && res.rankBenchmark) {
         currentBench = res.rankBenchmark;
         DASHBOARD_BENCH_CACHE.set(cacheKey, res.rankBenchmark);
+        if (Array.isArray(res.trendSeries)) {
+          currentTrendSeries = res.trendSeries;
+          DASHBOARD_TREND_CACHE.set(cacheKey, res.trendSeries);
+        }
       }
     } catch (err) {
       if (destroyed) return;
@@ -780,6 +863,33 @@ export async function mount(ctx) {
     todoCtrl = mountTodoCard(host);
   };
 
+  const mountTrend = (matches) => {
+    const host = container.querySelector('#dash-trend-mount');
+    if (!host) {
+      if (trendCtrl) {
+        trendCtrl.destroy();
+        trendCtrl = null;
+      }
+      return;
+    }
+    if (trendCtrl) trendCtrl.destroy();
+    const isFa = getLocale() === 'fa';
+    const items = buildDashboardTrendSeries(matches, currentTrendSeries);
+    trendCtrl = mountTrendChart(host, items, {
+      chartId: 'dashTrendPersonal',
+      locale: isFa ? 'fa' : 'en',
+      title: isFa ? 'روند عملکرد مسابقات اخیر' : 'Recent Performance Trend',
+      subtitle: isFa
+        ? 'تغییرات شاخص‌های کلیدی و مکانیک ایم در ۵، ۱۰ و ۲۰ بازی اخیر'
+        : 'Track core stats and aim mechanics across your last 5, 10, and 20 matches',
+      metrics: DASHBOARD_TREND_METRICS,
+      activeMetric: trendMetric,
+      windowSize: trendWindow,
+      onWindowChange: (w) => { trendWindow = w; },
+      onMetricChange: (m) => { trendMetric = m; },
+    });
+  };
+
   const paint = () => {
     if (destroyed) return;
     const snap = getState();
@@ -805,6 +915,7 @@ export async function mount(ctx) {
     if (auth && !mustChangePassword()) {
       mountGoal(snap);
       mountTodo();
+      mountTrend(matches);
     } else {
       if (goalCtrl) {
         goalCtrl.destroy();
@@ -813,6 +924,10 @@ export async function mount(ctx) {
       if (todoCtrl) {
         todoCtrl.destroy();
         todoCtrl = null;
+      }
+      if (trendCtrl) {
+        trendCtrl.destroy();
+        trendCtrl = null;
       }
     }
   };
@@ -913,6 +1028,7 @@ export async function mount(ctx) {
           void loadRankBenchmark(list, getPlayerCalibrationPayload());
         } else {
           currentBench = null;
+          currentTrendSeries = null;
           lastBenchKey = '';
         }
       }
@@ -961,6 +1077,10 @@ export async function mount(ctx) {
       if (todoCtrl) {
         todoCtrl.destroy();
         todoCtrl = null;
+      }
+      if (trendCtrl) {
+        trendCtrl.destroy();
+        trendCtrl = null;
       }
     },
   };

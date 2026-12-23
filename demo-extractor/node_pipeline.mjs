@@ -462,6 +462,28 @@ const NON_BALLISTIC_WEAPONS = new Set([
 const STANDING_EYE_Z_OFFSET = 64;
 const CROUCH_EYE_Z_DELTA = 18;
 const MAX_COMBAT_TICK_TARGETS = 28000;
+const REPLAY_SNAPSHOT_COLUMNS = Object.freeze([
+  'tick',
+  'x_q',
+  'y_q',
+  'z_q',
+  'yaw_tenths',
+  'pitch_tenths',
+  'health',
+  'armor',
+  'alive',
+  'active_weapon',
+  'money',
+  'equipment_value',
+]);
+const REPLAY_BASE_INTERVAL_TICKS = 16;
+const REPLAY_EVENT_INTERVAL_TICKS = 8;
+const REPLAY_EVENT_WINDOW_SEC = 1.5;
+const MAX_REPLAY_TICK_TARGETS = 12000;
+const DEEP_JSON_BUDGET_BYTES = 8 * 1024 * 1024; // ~8 MB optimal Drive/browser budget
+const DEEP_TRAJECTORY_MAX_POINTS = 48;
+const DEEP_TRAJECTORY_COMPACT_MAX_POINTS = 16;
+const REPLAY_BUDGET_COMPACT_INTERVALS = Object.freeze([24, 32, 48]);
 
 function normalizeWeaponId(weapon) {
   const raw = String(weapon || '').trim().toLowerCase();
@@ -542,9 +564,13 @@ function normalizePlayerTickRow(row, roundNum = null) {
   const eyePosition = existingEye || (x != null && y != null && z != null ? computeEyePosition({ x, y, z }, duckAmount ?? 0) : null);
 
   const health = finiteOrNull(row.health);
-  const armor = finiteOrNull(row.armor);
+  const armor = finiteOrNull(row.armor ?? row.armor_value ?? row.m_ArmorValue);
   const balance = finiteOrNull(row.balance ?? row.money);
   const equipVal = finiteOrNull(row.current_equip_value ?? row.equipment_value);
+  const aliveRaw = row.is_alive ?? row.alive;
+  const aliveVal = typeof aliveRaw === 'boolean'
+    ? aliveRaw
+    : (aliveRaw === 0 || aliveRaw === 1 ? Boolean(aliveRaw) : undefined);
 
   return {
     tick: Math.round(tick),
@@ -563,7 +589,7 @@ function normalizePlayerTickRow(row, roundNum = null) {
     is_scoped: isScoped,
     duck_amount: duckAmount,
     active_weapon: activeWeapon,
-    ...(typeof (row.is_alive ?? row.alive) === 'boolean' ? { alive: Boolean(row.is_alive ?? row.alive) } : {}),
+    ...(aliveVal !== undefined ? { alive: aliveVal } : {}),
     ...(row.spotted != null || row.is_spotted != null ? { spotted: Boolean(row.spotted ?? row.is_spotted) } : {}),
     ...(Array.isArray(row.spotted_by) ? { spotted_by: row.spotted_by.map((id) => sidStr(id)).filter(Boolean) } : {}),
     ...(health != null ? { health: Math.max(0, Math.round(health)) } : {}),
@@ -761,6 +787,638 @@ function extractCombatPlayerTicks(demPath, combatTickTargets = [], {
   }
   rawRows = null; // Allow V8 GC to release raw decoder objects immediately
   return { playerTicks, usedProps };
+}
+
+function collectReplaySnapshotTickTargets({
+  kills = [],
+  bomb = [],
+  rounds = [],
+  tickRate = 64,
+  baseIntervalTicks = REPLAY_BASE_INTERVAL_TICKS,
+  eventIntervalTicks = REPLAY_EVENT_INTERVAL_TICKS,
+  eventWindowSec = REPLAY_EVENT_WINDOW_SEC,
+  maxTicks = MAX_REPLAY_TICK_TARGETS,
+} = {}) {
+  const safeBase = Math.max(1, Math.round(Number(baseIntervalTicks) || REPLAY_BASE_INTERVAL_TICKS));
+  const safeEventStep = Math.max(1, Math.min(safeBase, Math.round(Number(eventIntervalTicks) || REPLAY_EVENT_INTERVAL_TICKS)));
+  const safeTickRate = Math.max(1, Number(tickRate) || 64);
+  const windowTicks = Math.max(safeEventStep, Math.round(safeTickRate * Math.max(0, Number(eventWindowSec) || 0)));
+  const { liveWindows } = buildLiveRoundWindowHelpers(rounds);
+
+  if (!liveWindows.length) {
+    return {
+      ticks: [],
+      baseIntervalTicks: safeBase,
+      eventIntervalTicks: safeEventStep,
+      eventWindowSampling: 'none',
+      eventCount: 0,
+    };
+  }
+
+  const keyEventsByRound = new Map();
+  const pushKeyEvent = (ev) => {
+    if (!ev) return;
+    const tk = finiteOrNull(ev.tick);
+    if (tk == null || tk < 0) return;
+    const cleanTick = Math.round(tk);
+    const rn = finiteOrNull(ev.round_num);
+    let targetWin = null;
+    if (rn != null) {
+      targetWin = liveWindows.find((w) => w.round_num === Math.round(rn)) || null;
+    }
+    if (!targetWin) {
+      targetWin = liveWindows.find((w) => cleanTick >= w.start && cleanTick <= w.end) || null;
+    }
+    if (!targetWin || cleanTick < targetWin.start || cleanTick > targetWin.end) return;
+    let list = keyEventsByRound.get(targetWin.round_num);
+    if (!list) {
+      list = [];
+      keyEventsByRound.set(targetWin.round_num, list);
+    }
+    list.push(cleanTick);
+  };
+
+  for (const k of (Array.isArray(kills) ? kills : [])) {
+    pushKeyEvent(k);
+  }
+  const keyBombTypes = new Set(['planted', 'defused', 'exploded', 'beginplant', 'begindefuse']);
+  for (const b of (Array.isArray(bomb) ? bomb : [])) {
+    const bType = String(b?.event || b?.type || b?.action || '').trim().toLowerCase();
+    if (!bType || keyBombTypes.has(bType)) {
+      pushKeyEvent(b);
+    }
+  }
+
+  const tickSet = new Set();
+  const priorityTicks = new Set();
+  let totalEventCount = 0;
+
+  for (const win of liveWindows) {
+    const start = Math.max(0, Math.round(win.start));
+    const end = Math.max(start, Math.round(win.end));
+    for (let t = start; t <= end; t += safeBase) {
+      tickSet.add(t);
+    }
+    tickSet.add(start);
+    tickSet.add(end);
+    priorityTicks.add(start);
+    priorityTicks.add(end);
+
+    const evTicks = keyEventsByRound.get(win.round_num) || [];
+    if (evTicks.length) {
+      totalEventCount += evTicks.length;
+      for (const et of evTicks) {
+        tickSet.add(et);
+        priorityTicks.add(et);
+        const lo = Math.max(start, et - windowTicks);
+        const hi = Math.min(end, et + windowTicks);
+        const alignedStart = start + Math.ceil((lo - start) / safeEventStep) * safeEventStep;
+        for (let t = alignedStart; t <= hi; t += safeEventStep) {
+          if (t >= start && t <= end) tickSet.add(t);
+        }
+      }
+    }
+  }
+
+  const sorted = Array.from(tickSet).sort((a, b) => a - b);
+  const cap = Math.max(1, Number(maxTicks) || MAX_REPLAY_TICK_TARGETS);
+  if (sorted.length <= cap) {
+    return {
+      ticks: sorted,
+      baseIntervalTicks: safeBase,
+      eventIntervalTicks: safeEventStep,
+      eventWindowSampling: totalEventCount > 0 ? 'enabled' : 'none',
+      eventCount: totalEventCount,
+    };
+  }
+
+  // Deterministic thinning when extreme OT demos exceed the replay tick cap, preserving key events & round bounds
+  const kept = new Set();
+  const priorityArr = Array.from(priorityTicks).sort((a, b) => a - b);
+  if (priorityArr.length >= cap) {
+    const pStep = priorityArr.length / cap;
+    for (let i = 0; i < cap; i++) {
+      kept.add(priorityArr[Math.min(priorityArr.length - 1, Math.floor(i * pStep))]);
+    }
+  } else {
+    for (const pt of priorityArr) kept.add(pt);
+    const remainingBudget = cap - kept.size;
+    const candidates = sorted.filter((t) => !kept.has(t));
+    const step = candidates.length / Math.max(1, remainingBudget);
+    for (let i = 0; i < remainingBudget && i < candidates.length; i++) {
+      kept.add(candidates[Math.min(candidates.length - 1, Math.floor(i * step))]);
+    }
+  }
+
+  return {
+    ticks: Array.from(kept).sort((a, b) => a - b),
+    baseIntervalTicks: safeBase,
+    eventIntervalTicks: safeEventStep,
+    eventWindowSampling: totalEventCount > 0 ? 'enabled' : 'none',
+    eventCount: totalEventCount,
+  };
+}
+
+function extractReplaySnapshots(demPath, replayTickTargets = [], {
+  findRoundNumForTick = null,
+  isLiveRoundNum = null,
+  wantedPlayers = null,
+  parseTicksFn = null,
+  warnings = null,
+} = {}) {
+  const targets = Array.isArray(replayTickTargets)
+    ? replayTickTargets.map((t) => Math.round(Number(t))).filter((t) => Number.isFinite(t) && t >= 0)
+    : [];
+  if (!targets.length) {
+    return { replaySnapshots: [], usedProps: [] };
+  }
+
+  const parseFn = typeof parseTicksFn === 'function' ? parseTicksFn : demoparser2.parseTicks;
+  const replayPropAttempts = [
+    ['X', 'Y', 'Z', 'yaw', 'pitch', 'health', 'armor_value', 'is_alive', 'active_weapon_name', 'balance', 'current_equip_value'],
+    ['X', 'Y', 'Z', 'yaw', 'pitch', 'health', 'armor', 'is_alive', 'active_weapon_name', 'balance', 'current_equip_value'],
+    ['X', 'Y', 'Z', 'yaw', 'pitch', 'health', 'is_alive', 'active_weapon_name', 'balance', 'current_equip_value'],
+    ['X', 'Y', 'Z', 'yaw', 'pitch', 'health', 'is_alive', 'active_weapon_name'],
+    ['X', 'Y', 'Z', 'yaw', 'pitch', 'is_alive'],
+  ];
+
+  let rawRows = null;
+  let usedProps = [];
+  let lastErr = null;
+  const playerFilter = Array.isArray(wantedPlayers) && wantedPlayers.length ? wantedPlayers : undefined;
+
+  for (const props of replayPropAttempts) {
+    try {
+      rawRows = parseFn(demPath, props, targets, playerFilter) || [];
+      usedProps = props;
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (lastErr && !rawRows) {
+    if (Array.isArray(warnings)) {
+      warnings.push(`Replay snapshots extraction unavailable: ${lastErr?.message || lastErr}`);
+    }
+    return { replaySnapshots: [], usedProps: [] };
+  }
+
+  const replaySnapshots = [];
+  const seenKeys = new Set();
+  for (let i = 0; i < rawRows.length; i++) {
+    const raw = rawRows[i];
+    if (!raw || raw.is_warmup_period === true || raw.is_warmup_period === 1) continue;
+    const rn = typeof findRoundNumForTick === 'function' ? findRoundNumForTick(raw.tick, raw.total_rounds_played) : null;
+    if (typeof isLiveRoundNum === 'function' && rn != null && !isLiveRoundNum(rn)) continue;
+    const norm = normalizePlayerTickRow(raw, rn);
+    if (!norm) continue;
+    const dedupKey = `${norm.steamid}:${norm.tick}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    replaySnapshots.push({
+      tick: norm.tick,
+      round_num: norm.round_num,
+      steamid: norm.steamid,
+      x: norm.x,
+      y: norm.y,
+      z: norm.z,
+      yaw: norm.yaw,
+      pitch: norm.pitch,
+      health: norm.health ?? null,
+      armor: norm.armor ?? null,
+      alive: typeof norm.alive === 'boolean' ? norm.alive : null,
+      active_weapon: norm.active_weapon ?? null,
+      balance: norm.balance ?? null,
+      current_equip_value: norm.current_equip_value ?? null,
+    });
+  }
+  rawRows = null;
+  return { replaySnapshots, usedProps };
+}
+
+function quantizeIntOrNull(val, divisor = 1) {
+  const n = finiteOrNull(val);
+  if (n == null || !Number.isFinite(divisor) || divisor <= 0) return null;
+  const r = Math.round(n / divisor);
+  return r === 0 ? 0 : r;
+}
+
+function scaleTenthsIntOrNull(val) {
+  const n = finiteOrNull(val);
+  if (n == null) return null;
+  const r = Math.round(n * 10);
+  return r === 0 ? 0 : r;
+}
+
+function nonNegIntOrNull(val) {
+  const n = finiteOrNull(val);
+  if (n == null) return null;
+  const r = Math.max(0, Math.round(n));
+  return r === 0 ? 0 : r;
+}
+
+function buildRoundSnapshotsByPlayer(snapshotRows = [], {
+  quantization = 0.25,
+  baseIntervalTicks = REPLAY_BASE_INTERVAL_TICKS,
+  eventWindowSampling = 'enabled',
+  validPlayerIds = null,
+} = {}) {
+  const q = Number.isFinite(Number(quantization)) && Number(quantization) > 0 ? Number(quantization) : 0.25;
+  const baseInterval = baseIntervalTicks != null && Number.isFinite(Number(baseIntervalTicks)) && Number(baseIntervalTicks) >= 1
+    ? Math.round(Number(baseIntervalTicks))
+    : null;
+  const eventWindow = eventWindowSampling === 'enabled' ? 'enabled' : 'none';
+  const rowsByPlayer = new Map();
+
+  for (const row of (Array.isArray(snapshotRows) ? snapshotRows : [])) {
+    if (!row) continue;
+    const rawTick = finiteOrNull(row.tick);
+    if (rawTick == null || rawTick < 0) continue;
+    const sid = sidStr(row.steamid ?? (typeof row.player_id === 'string' ? row.player_id.replace(/^steam:/, '') : ''));
+    const pid = typeof row.player_id === 'string' && row.player_id.trim()
+      ? row.player_id.trim()
+      : (sid ? `steam:${sid}` : '');
+    if (!pid) continue;
+    if (validPlayerIds instanceof Set && validPlayerIds.size && !validPlayerIds.has(pid)) continue;
+
+    const tick = Math.max(0, Math.round(rawTick));
+    const aliveRaw = row.alive ?? row.is_alive;
+    const alive = typeof aliveRaw === 'boolean'
+      ? aliveRaw
+      : (aliveRaw === 0 || aliveRaw === 1 ? Boolean(aliveRaw) : null);
+    const weapRaw = row.active_weapon ?? row.active_weapon_name ?? row.weapon_id ?? row.weapon;
+    const activeWeapon = weapRaw ? (normalizeWeaponId(weapRaw) || null) : null;
+
+    const rowTuple = [
+      tick,
+      quantizeIntOrNull(row.x ?? row.X, q),
+      quantizeIntOrNull(row.y ?? row.Y, q),
+      quantizeIntOrNull(row.z ?? row.Z, q),
+      scaleTenthsIntOrNull(row.yaw),
+      scaleTenthsIntOrNull(row.pitch),
+      nonNegIntOrNull(row.health),
+      nonNegIntOrNull(row.armor ?? row.armor_value ?? row.m_ArmorValue),
+      alive,
+      activeWeapon,
+      nonNegIntOrNull(row.money ?? row.balance),
+      nonNegIntOrNull(row.equipment_value ?? row.current_equip_value),
+    ];
+
+    let byTick = rowsByPlayer.get(pid);
+    if (!byTick) {
+      byTick = new Map();
+      rowsByPlayer.set(pid, byTick);
+    }
+    byTick.set(tick, rowTuple);
+  }
+
+  const out = [];
+  const sortedPids = Array.from(rowsByPlayer.keys()).sort((a, b) => a.localeCompare(b));
+  for (const pid of sortedPids) {
+    const byTick = rowsByPlayer.get(pid);
+    const sortedRows = Array.from(byTick.values()).sort((a, b) => a[0] - b[0]);
+    if (!sortedRows.length) continue;
+    out.push({
+      player_id: pid,
+      sampling: {
+        base_interval_ticks: baseInterval,
+        event_window_sampling: eventWindow,
+      },
+      columns: [...REPLAY_SNAPSHOT_COLUMNS],
+      rows: sortedRows,
+    });
+  }
+  return out;
+}
+
+function thinIndexedPointsKeepEnds(items = [], maxPoints = DEEP_TRAJECTORY_MAX_POINTS) {
+  const cap = Math.max(2, Math.round(Number(maxPoints) || DEEP_TRAJECTORY_MAX_POINTS));
+  if (!Array.isArray(items) || items.length <= cap) return Array.isArray(items) ? items : [];
+  const lastIdx = items.length - 1;
+  const out = [items[0]];
+  const innerCount = cap - 2;
+  if (innerCount > 0) {
+    const step = lastIdx / (innerCount + 1);
+    let prevIdx = 0;
+    for (let i = 1; i <= innerCount; i++) {
+      let idx = Math.round(i * step);
+      if (idx <= prevIdx) idx = prevIdx + 1;
+      if (idx >= lastIdx) break;
+      out.push(items[idx]);
+      prevIdx = idx;
+    }
+  }
+  out.push(items[lastIdx]);
+  return out;
+}
+
+function encodeDeltaTrajectory(points = [], {
+  scale = 0.25,
+  maxPoints = DEEP_TRAJECTORY_MAX_POINTS,
+  throwOrigin = null,
+  throwTick = null,
+} = {}) {
+  const qScale = Number.isFinite(Number(scale)) && Number(scale) > 0 ? Number(scale) : 0.25;
+  const raw = [];
+  for (const pt of (Array.isArray(points) ? points : [])) {
+    if (!pt) continue;
+    const x = finiteOrNull(pt.x ?? pt.X);
+    const y = finiteOrNull(pt.y ?? pt.Y);
+    const z = finiteOrNull(pt.z ?? pt.Z);
+    if (x == null || y == null || z == null) continue;
+    const tk = Math.max(0, Math.round(num(pt.tick ?? pt.start_tick)));
+    const qx = Math.round(x / qScale);
+    const qy = Math.round(y / qScale);
+    const qz = Math.round(z / qScale);
+    raw.push([tk, qx === 0 ? 0 : qx, qy === 0 ? 0 : qy, qz === 0 ? 0 : qz]);
+  }
+  if (!raw.length) return null;
+  raw.sort((a, b) => a[0] - b[0]);
+
+  // Collapse consecutive exact duplicates & redundant middle stationary points while keeping origin & end
+  const deduped = [];
+  for (let i = 0; i < raw.length; i++) {
+    const cur = raw[i];
+    const prev = deduped.length ? deduped[deduped.length - 1] : null;
+    if (prev && prev[0] === cur[0] && prev[1] === cur[1] && prev[2] === cur[2] && prev[3] === cur[3]) {
+      continue;
+    }
+    if (deduped.length >= 2) {
+      const pp = deduped[deduped.length - 2];
+      if (prev[1] === pp[1] && prev[2] === pp[2] && prev[3] === pp[3] &&
+          cur[1] === prev[1] && cur[2] === prev[2] && cur[3] === prev[3]) {
+        deduped[deduped.length - 1] = cur;
+        continue;
+      }
+    }
+    deduped.push(cur);
+  }
+
+  // If trajectory barely moved (<16 units) and throwOrigin is supplied, prepend it so flight animation has a real arc
+  if (throwOrigin && typeof throwOrigin === 'object') {
+    const ox = finiteOrNull(throwOrigin.x);
+    const oy = finiteOrNull(throwOrigin.y);
+    const oz = finiteOrNull(throwOrigin.z);
+    if (ox != null && oy != null && oz != null) {
+      const first = deduped[0];
+      const last = deduped[deduped.length - 1];
+      const dx = (last[1] - first[1]) * qScale;
+      const dy = (last[2] - first[2]) * qScale;
+      const dz = (last[3] - first[3]) * qScale;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 16) {
+        const oqx = Math.round(ox / qScale);
+        const oqy = Math.round(oy / qScale);
+        const oqz = Math.round(oz / qScale);
+        const ot = throwTick != null && Number.isFinite(Number(throwTick))
+          ? Math.max(0, Math.min(first[0], Math.round(Number(throwTick))))
+          : first[0];
+        if (oqx !== first[1] || oqy !== first[2] || oqz !== first[3]) {
+          deduped.unshift([ot, oqx === 0 ? 0 : oqx, oqy === 0 ? 0 : oqy, oqz === 0 ? 0 : oqz]);
+        }
+      }
+    }
+  }
+
+  const kept = thinIndexedPointsKeepEnds(deduped, maxPoints);
+  const origin = kept[0];
+  const deltas = [];
+  for (let i = 1; i < kept.length; i++) {
+    const prev = kept[i - 1];
+    const cur = kept[i];
+    const dt = Math.max(0, cur[0] - prev[0]);
+    const dx = cur[1] - prev[1];
+    const dy = cur[2] - prev[2];
+    const dz = cur[3] - prev[3];
+    deltas.push([dt === 0 ? 0 : dt, dx === 0 ? 0 : dx, dy === 0 ? 0 : dy, dz === 0 ? 0 : dz]);
+  }
+  return {
+    encoding: 'delta_tick_and_position',
+    scale_game_units: qScale,
+    origin,
+    deltas,
+  };
+}
+
+function decodeDeltaTrajectory(trajectory) {
+  if (!trajectory || trajectory.encoding !== 'delta_tick_and_position' || !Array.isArray(trajectory.origin) || trajectory.origin.length < 4) {
+    return [];
+  }
+  const scale = Number.isFinite(Number(trajectory.scale_game_units)) && Number(trajectory.scale_game_units) > 0
+    ? Number(trajectory.scale_game_units)
+    : 0.25;
+  let [tick, qx, qy, qz] = trajectory.origin.map((v) => Math.round(num(v)));
+  const out = [{
+    tick,
+    x: Math.round(qx * scale * 1000) / 1000,
+    y: Math.round(qy * scale * 1000) / 1000,
+    z: Math.round(qz * scale * 1000) / 1000,
+  }];
+  for (const d of (Array.isArray(trajectory.deltas) ? trajectory.deltas : [])) {
+    if (!Array.isArray(d) || d.length < 4) continue;
+    tick += Math.max(0, Math.round(num(d[0])));
+    qx += Math.round(num(d[1]));
+    qy += Math.round(num(d[2]));
+    qz += Math.round(num(d[3]));
+    out.push({
+      tick,
+      x: Math.round(qx * scale * 1000) / 1000,
+      y: Math.round(qy * scale * 1000) / 1000,
+      z: Math.round(qz * scale * 1000) / 1000,
+    });
+  }
+  return out;
+}
+
+function compactSnapshotRowsForBudget(rows = [], targetIntervalTicks = 24, importantTicks = null) {
+  if (!Array.isArray(rows) || rows.length <= 2) return rows;
+  const out = [rows[0]];
+  let lastKeptTick = rows[0][0];
+  let prevAlive = rows[0][8];
+  const lastIdx = rows.length - 1;
+  for (let i = 1; i < lastIdx; i++) {
+    const r = rows[i];
+    const tick = r[0];
+    const alive = r[8];
+    const aliveChanged = alive !== prevAlive;
+    prevAlive = alive;
+    const isImportant = importantTicks instanceof Set && importantTicks.has(tick);
+    if (aliveChanged || isImportant || (tick - lastKeptTick) >= targetIntervalTicks) {
+      out.push(r);
+      lastKeptTick = tick;
+    }
+  }
+  if (out[out.length - 1][0] !== rows[lastIdx][0]) {
+    out.push(rows[lastIdx]);
+  }
+  return out;
+}
+
+function countDeepReplayRows(deep) {
+  let total = 0;
+  let roundsWithRows = 0;
+  let nonKnifeRounds = 0;
+  for (const dr of (Array.isArray(deep?.rounds) ? deep.rounds : [])) {
+    if (dr?.phase !== 'knife') nonKnifeRounds += 1;
+    let rRows = 0;
+    for (const ps of (Array.isArray(dr?.snapshots_by_player) ? dr.snapshots_by_player : [])) {
+      if (Array.isArray(ps?.rows)) rRows += ps.rows.length;
+    }
+    total += rRows;
+    if (dr?.phase !== 'knife' && rRows > 0) roundsWithRows += 1;
+  }
+  return { total, roundsWithRows, nonKnifeRounds };
+}
+
+function enforceDeepJsonSizeBudget(deep, overview = null, {
+  budgetBytes = DEEP_JSON_BUDGET_BYTES,
+  compactTrajPoints = DEEP_TRAJECTORY_COMPACT_MAX_POINTS,
+  preserveEventWindow = true,
+} = {}) {
+  const safeBudget = Math.max(1024, Math.round(Number(budgetBytes) || DEEP_JSON_BUDGET_BYTES));
+  const measure = () => Buffer.byteLength(JSON.stringify(deep), 'utf8');
+  const initialBytes = measure();
+  let currentInterval = null;
+  for (const dr of (Array.isArray(deep?.rounds) ? deep.rounds : [])) {
+    const first = Array.isArray(dr?.snapshots_by_player) ? dr.snapshots_by_player[0] : null;
+    if (first?.sampling?.base_interval_ticks) {
+      currentInterval = first.sampling.base_interval_ticks;
+      break;
+    }
+  }
+
+  if (initialBytes <= safeBudget) {
+    return {
+      applied: false,
+      initialBytes,
+      finalBytes: initialBytes,
+      budgetBytes: safeBudget,
+      stage: 'none',
+      snapshotIntervalTicks: currentInterval,
+      trajectoriesCompacted: 0,
+      totalRowsAfter: countDeepReplayRows(deep).total,
+    };
+  }
+
+  let stage = 'none';
+  let bytes = initialBytes;
+  let trajectoriesCompacted = 0;
+
+  // Stage 1: Compact utility grenade trajectories (keeps origin + detonation)
+  for (const dr of (Array.isArray(deep?.rounds) ? deep.rounds : [])) {
+    for (const ut of (Array.isArray(dr?.utility_throws) ? dr.utility_throws : [])) {
+      const traj = ut?.trajectory;
+      if (!traj || !Array.isArray(traj.deltas) || traj.deltas.length + 1 <= compactTrajPoints) continue;
+      const decoded = decodeDeltaTrajectory(traj);
+      const reencoded = encodeDeltaTrajectory(decoded, {
+        scale: traj.scale_game_units || 0.25,
+        maxPoints: compactTrajPoints,
+      });
+      if (reencoded) {
+        ut.trajectory = reencoded;
+        trajectoriesCompacted += 1;
+      }
+    }
+  }
+  if (trajectoriesCompacted > 0) {
+    stage = 'trajectory_compact';
+    bytes = measure();
+  }
+
+  // Stage 2..N: Progressively thin replay snapshots while preserving round bounds & alive flips
+  const syncCoverage = (statusReason, intervalLabel) => {
+    const { total, roundsWithRows, nonKnifeRounds } = countDeepReplayRows(deep);
+    if (deep?.coverage?.snapshots) {
+      deep.coverage.snapshots.record_count = total;
+      deep.coverage.snapshots.status = total > 0
+        ? (roundsWithRows >= nonKnifeRounds && nonKnifeRounds > 0 ? 'complete' : 'partial')
+        : 'unavailable';
+      deep.coverage.snapshots.reason = statusReason;
+    }
+    if (overview?.coverage?.player_positions) {
+      overview.coverage.player_positions.record_count = total;
+      overview.coverage.player_positions.status = total > 0
+        ? (roundsWithRows >= nonKnifeRounds && nonKnifeRounds > 0 ? 'available' : 'partial')
+        : 'unavailable';
+      overview.coverage.player_positions.reason = statusReason;
+    }
+    if (deep?.quality?.warnings && !deep.quality.warnings.includes(statusReason)) {
+      deep.quality.warnings.push(statusReason);
+    }
+    if (overview?.quality?.warnings && !overview.quality.warnings.includes(statusReason)) {
+      overview.quality.warnings.push(statusReason);
+    }
+    currentInterval = intervalLabel;
+  };
+
+  if (bytes > safeBudget) {
+    for (const stride of REPLAY_BUDGET_COMPACT_INTERVALS) {
+      for (const dr of (Array.isArray(deep?.rounds) ? deep.rounds : [])) {
+        let importantTicks = null;
+        if (preserveEventWindow && stride <= 32 && Array.isArray(dr?.events)) {
+          importantTicks = new Set();
+          for (const ev of dr.events) {
+            if (ev?.type === 'kill' || ev?.type === 'bomb') {
+              importantTicks.add(Math.round(num(ev.tick)));
+            }
+          }
+        }
+        for (const ps of (Array.isArray(dr?.snapshots_by_player) ? dr.snapshots_by_player : [])) {
+          if (!Array.isArray(ps?.rows) || !ps.rows.length) continue;
+          ps.rows = compactSnapshotRowsForBudget(ps.rows, stride, importantTicks);
+          if (ps.sampling) {
+            ps.sampling.base_interval_ticks = Math.max(stride, Number(ps.sampling.base_interval_ticks) || stride);
+          }
+        }
+      }
+      stage = `snapshot_stride_${stride}`;
+      currentInterval = stride;
+      bytes = measure();
+      if (bytes <= safeBudget) break;
+    }
+  }
+
+  // Final safeguard: keep only round start, death/alive flips, and round end; drop snapshots if still over budget
+  if (bytes > safeBudget) {
+    for (const dr of (Array.isArray(deep?.rounds) ? deep.rounds : [])) {
+      for (const ps of (Array.isArray(dr?.snapshots_by_player) ? dr.snapshots_by_player : [])) {
+        if (!Array.isArray(ps?.rows) || !ps.rows.length) continue;
+        ps.rows = compactSnapshotRowsForBudget(ps.rows, Number.MAX_SAFE_INTEGER, null);
+        if (ps.sampling) {
+          ps.sampling.event_window_sampling = 'none';
+        }
+      }
+    }
+    stage = 'snapshot_key_states_only';
+    bytes = measure();
+  }
+
+  if (bytes > safeBudget) {
+    for (const dr of (Array.isArray(deep?.rounds) ? deep.rounds : [])) {
+      dr.snapshots_by_player = [];
+    }
+    stage = 'snapshots_omitted_budget';
+    bytes = measure();
+  }
+
+  const finalCounts = countDeepReplayRows(deep);
+  const reasonMsg = stage === 'snapshots_omitted_budget'
+    ? `Replay snapshots omitted to keep deep.json within ${(safeBudget / (1024 * 1024)).toFixed(1)} MB budget (initial ${(initialBytes / (1024 * 1024)).toFixed(2)} MB).`
+    : `deep.json automatically compacted (${stage}) from ${(initialBytes / (1024 * 1024)).toFixed(2)} MB to ${(bytes / (1024 * 1024)).toFixed(2)} MB (budget ${(safeBudget / (1024 * 1024)).toFixed(1)} MB).`;
+  syncCoverage(reasonMsg, currentInterval);
+
+  return {
+    applied: true,
+    initialBytes,
+    finalBytes: bytes,
+    budgetBytes: safeBudget,
+    stage,
+    snapshotIntervalTicks: currentInterval,
+    trajectoriesCompacted,
+    totalRowsAfter: finalCounts.total,
+  };
 }
 
 const SHOTGUN_WEAPONS = new Set(['nova', 'xm1014', 'mag7', 'sawedoff']);
@@ -1826,7 +2484,7 @@ function computePlayerAimMechanics({
   };
 }
 
-function computeDemoDossierAndRaw(demPath) {
+function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true } = {}) {
   const started = Date.now();
   const warnings = [];
   const resolvedDem = path.resolve(demPath);
@@ -3369,6 +4027,42 @@ function computeDemoDossierAndRaw(demPath) {
     playerTicks = tickExtract.playerTicks;
   }
 
+  let replaySnapshots = [];
+  let replaySamplingMeta = {
+    requested: Boolean(includeReplaySnapshots),
+    base_interval_ticks: REPLAY_BASE_INTERVAL_TICKS,
+    event_interval_ticks: REPLAY_EVENT_INTERVAL_TICKS,
+    event_window_sampling: 'none',
+  };
+  if (includeReplaySnapshots) {
+    const replayPlan = collectReplaySnapshotTickTargets({
+      kills,
+      bomb,
+      rounds,
+      tickRate,
+      baseIntervalTicks: REPLAY_BASE_INTERVAL_TICKS,
+      eventIntervalTicks: REPLAY_EVENT_INTERVAL_TICKS,
+      eventWindowSec: REPLAY_EVENT_WINDOW_SEC,
+      maxTicks: MAX_REPLAY_TICK_TARGETS,
+    });
+    replaySamplingMeta = {
+      requested: true,
+      base_interval_ticks: replayPlan.baseIntervalTicks,
+      event_interval_ticks: replayPlan.eventIntervalTicks,
+      event_window_sampling: replayPlan.eventWindowSampling,
+    };
+    if (replayPlan.ticks.length) {
+      emitProgress('decoding', 96, 'در حال استخراج فریم‌های بازپخش ۲بعدی بازیکنان...');
+      const replayExtract = extractReplaySnapshots(resolvedDem, replayPlan.ticks, {
+        findRoundNumForTick,
+        isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
+        wantedPlayers: playerIdsForTicks,
+        warnings,
+      });
+      replaySnapshots = replayExtract.replaySnapshots;
+    }
+  }
+
   emitProgress('generating', 25, 'در حال ساخت فایل شواهد عمیق deep.json و فایل خلاصه overview.json...');
 
   const datasets = {
@@ -3388,6 +4082,8 @@ function computeDemoDossierAndRaw(demPath) {
     shots,
     ballistic_shots: liveBallisticShots,
     player_ticks: playerTicks,
+    replay_snapshots: replaySnapshots,
+    replay_sampling: replaySamplingMeta,
     bomb,
     fires,
     smokes,
@@ -3996,6 +4692,28 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   // 4. Deduplicated logical grenade throws & quantized delta trajectories
 
   const scale = 0.25;
+  const replaySnapshotsInput = Array.isArray(parsed.datasets?.replay_snapshots)
+    ? parsed.datasets.replay_snapshots
+    : null;
+  const replaySamplingRaw = parsed.datasets?.replay_sampling && typeof parsed.datasets.replay_sampling === 'object'
+    ? parsed.datasets.replay_sampling
+    : null;
+  const replayRequested = Boolean(replaySamplingRaw?.requested) || (replaySnapshotsInput !== null);
+  const replayBaseInterval = replaySamplingRaw?.base_interval_ticks ?? REPLAY_BASE_INTERVAL_TICKS;
+  const replayEventWindow = replaySamplingRaw?.event_window_sampling ?? 'enabled';
+  const replayRowsByRound = new Map();
+  if (Array.isArray(replaySnapshotsInput) && replaySnapshotsInput.length) {
+    for (const sr of replaySnapshotsInput) {
+      const rn = roundForRow(sr);
+      if (rn == null) continue;
+      let list = replayRowsByRound.get(rn);
+      if (!list) {
+        list = [];
+        replayRowsByRound.set(rn, list);
+      }
+      list.push(sr);
+    }
+  }
   const grenadeRowsWithRound = [];
   for (const g of grenades) {
     const rn = roundForRow(g);
@@ -4111,39 +4829,47 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   let skippedTraj = 0;
   for (const grp of grenadeGroups) {
     grp.points.sort((a, b) => num(a.tick) - num(b.tick));
-    const encoded = [];
-    for (const pt of grp.points) {
-      if (pt.x == null || pt.y == null || pt.z == null) continue;
-      const t = Math.max(0, Math.round(num(pt.tick ?? pt.start_tick)));
-      encoded.push([
-        t,
-        Math.round(num(pt.x) / scale),
-        Math.round(num(pt.y) / scale),
-        Math.round(num(pt.z) / scale),
-      ]);
-    }
-    if (!encoded.length) {
+    const validPts = grp.points.filter((pt) => pt && pt.x != null && pt.y != null && pt.z != null);
+    if (!validPts.length) {
       skippedTraj += 1;
       continue;
     }
-    const deltas = [];
-    for (let i = 1; i < encoded.length; i++) {
-      const prev = encoded[i - 1];
-      const cur = encoded[i];
-      deltas.push([Math.max(0, cur[0] - prev[0]), cur[1] - prev[1], cur[2] - prev[2], cur[3] - prev[3]]);
-    }
-    const toPos = (arr) => ({
-      x: Math.round(arr[1] * scale * 1000) / 1000,
-      y: Math.round(arr[2] * scale * 1000) / 1000,
-      z: Math.round(arr[3] * scale * 1000) / 1000,
+    const baseEncoded = encodeDeltaTrajectory(validPts, {
+      scale,
+      maxPoints: DEEP_TRAJECTORY_MAX_POINTS,
     });
-    let startPos = toPos(encoded[0]);
-    const endPos = toPos(encoded[encoded.length - 1]);
-    const flightDistUnits = Math.hypot(endPos.x - startPos.x, endPos.y - startPos.y, endPos.z - startPos.z);
-    if (flightDistUnits < 16) {
-      const originPos = matchThrownOrigin(grp.rn, grp.sid, grp.type, Math.max(0, encoded[encoded.length - 1][0]), true);
-      if (originPos) startPos = originPos;
+    if (!baseEncoded) {
+      skippedTraj += 1;
+      continue;
     }
+    const decodedBase = decodeDeltaTrajectory(baseEncoded);
+    let startPos = {
+      x: decodedBase[0].x,
+      y: decodedBase[0].y,
+      z: decodedBase[0].z,
+    };
+    const endPos = {
+      x: decodedBase[decodedBase.length - 1].x,
+      y: decodedBase[decodedBase.length - 1].y,
+      z: decodedBase[decodedBase.length - 1].z,
+    };
+    const flightDistUnits = Math.hypot(endPos.x - startPos.x, endPos.y - startPos.y, endPos.z - startPos.z);
+    let throwOriginForTraj = null;
+    if (flightDistUnits < 16) {
+      const originPos = matchThrownOrigin(grp.rn, grp.sid, grp.type, Math.max(0, decodedBase[decodedBase.length - 1].tick), true);
+      if (originPos) {
+        startPos = originPos;
+        throwOriginForTraj = originPos;
+      }
+    }
+    const trajectory = throwOriginForTraj
+      ? (encodeDeltaTrajectory(validPts, {
+        scale,
+        maxPoints: DEEP_TRAJECTORY_MAX_POINTS,
+        throwOrigin: throwOriginForTraj,
+        throwTick: Math.max(0, Math.round(num(grp.startTick ?? baseEncoded.origin[0]))),
+      }) || baseEncoded)
+      : baseEncoded;
     const startCallout = resolveCalloutQuiet(startPos);
     const endCallout = resolveAndCountCallout(endPos);
     const startRadarPos = resolveRadarQuiet(startPos);
@@ -4155,20 +4881,15 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       entity_id: grp.entityId ?? null,
       player_id: grp.sid ? `steam:${grp.sid}` : null,
       utility_type: String(grp.type || 'unknown'),
-      throw_tick: Math.max(0, Math.round(num(grp.startTick ?? encoded[0][0]))),
-      detonate_tick: Math.max(0, encoded[encoded.length - 1][0]),
+      throw_tick: Math.max(0, Math.round(num(grp.startTick ?? trajectory.origin[0]))),
+      detonate_tick: Math.max(0, trajectory.origin[0] + trajectory.deltas.reduce((s, d) => s + Math.max(0, d[0]), 0)),
       start_position: startPos,
       end_position: endPos,
       ...(startCallout !== null ? { start_area_callout: startCallout } : {}),
       ...(endCallout !== null ? { end_area_callout: endCallout } : {}),
       ...(startRadarPos ? { start_radar_position: startRadarPos } : {}),
       ...(endRadarPos ? { end_radar_position: endRadarPos } : {}),
-      trajectory: {
-        encoding: 'delta_tick_and_position',
-        scale_game_units: scale,
-        origin: encoded[0],
-        deltas,
-      },
+      trajectory,
     });
     utilityByRound.set(grp.rn, list);
   }
@@ -4491,7 +5212,13 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         purchases,
       },
       events: rEvents,
-      snapshots_by_player: [],
+      snapshots_by_player: replayRowsByRound.has(rn)
+        ? buildRoundSnapshotsByPlayer(replayRowsByRound.get(rn), {
+          quantization: scale,
+          baseIntervalTicks: replayBaseInterval,
+          eventWindowSampling: replayEventWindow,
+        })
+        : [],
       utility_throws: utilityByRound.get(rn) || [],
     });
   });
@@ -6919,6 +7646,30 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         ? `${missingEntityIdGroups} throw(s) used fallback deduplication; ${skippedTraj} group(s) lacked coordinates.`
         : 'Unique grenade throws deduplicated via stable projectile entity_id.';
 
+  const totalReplayRows = deepRounds.reduce(
+    (acc, dr) => acc + (Array.isArray(dr.snapshots_by_player)
+      ? dr.snapshots_by_player.reduce((s, p) => s + (Array.isArray(p?.rows) ? p.rows.length : 0), 0)
+      : 0),
+    0
+  );
+  const nonKnifeDeepRoundsCount = deepRounds.filter((dr) => dr.phase !== 'knife').length;
+  const roundsWithReplayCount = deepRounds.filter(
+    (dr) => dr.phase !== 'knife' && Array.isArray(dr.snapshots_by_player) && dr.snapshots_by_player.length > 0
+  ).length;
+  const overviewSnapStatus = totalReplayRows > 0
+    ? (roundsWithReplayCount >= nonKnifeDeepRoundsCount && nonKnifeDeepRoundsCount > 0 ? 'available' : 'partial')
+    : (replayRequested ? 'unavailable' : 'not_requested');
+  const deepSnapStatus = totalReplayRows > 0
+    ? (roundsWithReplayCount >= nonKnifeDeepRoundsCount && nonKnifeDeepRoundsCount > 0 ? 'complete' : 'partial')
+    : (replayRequested ? 'unavailable' : 'not_requested');
+  const snapReason = totalReplayRows > 0
+    ? (roundsWithReplayCount >= nonKnifeDeepRoundsCount
+      ? null
+      : `Replay snapshots captured for ${roundsWithReplayCount} of ${nonKnifeDeepRoundsCount} live rounds (base=${replayBaseInterval}, event_window=${replayEventWindow}).`)
+    : (replayRequested
+      ? 'Replay snapshots were requested but no player position ticks were decoded.'
+      : 'Spatial snapshots were not requested.');
+
   const overview = {
     contract: 'cs2-ai-overview',
     contract_version: '1.2.0',
@@ -6974,7 +7725,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     rounds: overviewRounds,
     key_moments: keyMoments,
     coverage: {
-      player_positions: mkAvail('not_requested', 0, 'High-frequency spatial snapshots were not requested in fast web mode.'),
+      player_positions: mkAvail(overviewSnapStatus, totalReplayRows, snapReason),
       economy: mkAvail(
         roundEconomy.length ? (econCoverage === 'complete' ? 'available' : 'partial') : (itemEvents.length ? 'partial' : 'unavailable'),
         roundEconomy.length + itemEvents.length,
@@ -7088,7 +7839,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     rounds: deepRounds,
     coverage: {
       events: mkAvail(unassigned > 0 ? 'partial' : 'complete', totalDeepEvents, unassigned > 0 ? `${unassigned} event(s) could not be assigned.` : null),
-      snapshots: mkAvail('not_requested', 0, 'Spatial snapshots were not requested.'),
+      snapshots: mkAvail(deepSnapStatus, totalReplayRows, snapReason),
       economy: mkAvail(
         roundEconomy.length ? (econCoverage === 'complete' ? 'complete' : 'partial') : (itemEvents.length ? 'partial' : 'unavailable'),
         roundEconomy.length + itemEvents.length,
@@ -7121,12 +7872,17 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     },
   };
 
+  const sizeBudgetReport = enforceDeepJsonSizeBudget(deep, overview, {
+    budgetBytes: DEEP_JSON_BUDGET_BYTES,
+  });
+
   const webPreview = {
     mvps_by_steamid: mvpsBySteamId,
     names_seen_by_steamid: namesSeenBySteamId,
     scoreboard_by_steamid: scoreboardBySteamId,
     non_knife_round_numbers: deepRounds.filter((r) => r.phase !== 'knife').map((r) => r.round_number),
     knife_round_numbers: deepRounds.filter((r) => r.phase === 'knife').map((r) => r.round_number),
+    deep_budget: sizeBudgetReport,
   };
 
   return { overview, deep, webPreview };
@@ -7189,7 +7945,10 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
     ),
     event_types: Object.keys(parsed.eventTables).length,
     event_rows: (parsed.datasets.kills?.length || 0) + (parsed.datasets.damages?.length || 0),
-    snapshot_rows: parsed.datasets.player_ticks?.length || 0,
+    snapshot_rows: (parsed.datasets.replay_snapshots?.length || parsed.datasets.player_ticks?.length || 0),
+    deep_bytes: (webPreview?.deep_budget?.finalBytes ?? Buffer.byteLength(JSON.stringify(deep), 'utf8')),
+    deep_budget_bytes: DEEP_JSON_BUDGET_BYTES,
+    budget_compaction_stage: webPreview?.deep_budget?.stage || 'none',
     warnings: overview.quality.warnings,
     elapsed_seconds: parsed.elapsedSeconds,
     overview_file: path.basename(overviewTarget),
@@ -7264,6 +8023,18 @@ export {
   computePlayerDuelAndSpottedMetrics,
   computePlayerAimRating,
   computePlayerAimMechanics,
+  REPLAY_SNAPSHOT_COLUMNS,
+  REPLAY_BASE_INTERVAL_TICKS,
+  REPLAY_EVENT_INTERVAL_TICKS,
+  DEEP_JSON_BUDGET_BYTES,
+  DEEP_TRAJECTORY_MAX_POINTS,
+  DEEP_TRAJECTORY_COMPACT_MAX_POINTS,
+  collectReplaySnapshotTickTargets,
+  extractReplaySnapshots,
+  buildRoundSnapshotsByPlayer,
+  encodeDeltaTrajectory,
+  decodeDeltaTrajectory,
+  enforceDeepJsonSizeBudget,
 };
 
 if (import.meta.url === `file://${process.argv[1]}` || path.basename(process.argv[1] || '') === 'node_pipeline.mjs') {

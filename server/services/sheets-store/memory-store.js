@@ -40,7 +40,15 @@ import {
   getAppDataFromSheets,
   resolveAccountMutation,
   applyPlayerAccountSheetMutation,
+  loadClubStratsFromSheet,
+  saveClubStratToSheet,
+  deleteClubStratFromSheet,
 } from './google-api.js';
+import {
+  CLUB_STRAT_MAX_RECORDS,
+  normalizeClubStratPayload,
+  normalizeClubStratSlug,
+} from './strats.js';
 
 export const memoryStore = {
   players: [],
@@ -54,6 +62,7 @@ export const memoryStore = {
   rounds: [],
   medals: [],
   demoArchives: [],
+  lobbyStrats: [],
   localDemoFiles,
   publicUserGoals: new Map(),
   lobby: createInitialLobby(),
@@ -800,4 +809,50 @@ export async function loadAllPlayerGoalsMap() {
     if (goals[0]) map.set(pid, goals[0]);
   });
   return map;
+}
+
+export async function loadClubStrats({ mapFilter = '' } = {}) {
+  const token = await getServiceAccessToken();
+  if (token) {
+    return loadClubStratsFromSheet(token, mapFilter);
+  }
+  const wantedMap = mapFilter && String(mapFilter).trim().toLowerCase() !== 'all'
+    ? normalizeClubStratSlug(mapFilter)
+    : '';
+  const all = (Array.isArray(memoryStore.lobbyStrats) ? memoryStore.lobbyStrats : []).slice();
+  const filtered = wantedMap ? all.filter((s) => s.slug === wantedMap) : all;
+  filtered.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime());
+  return filtered.slice(0, CLUB_STRAT_MAX_RECORDS);
+}
+
+export async function saveClubStrat(input, authorMeta = {}, locale = 'fa') {
+  const token = await getServiceAccessToken();
+  if (token) {
+    return saveClubStratToSheet(token, input, authorMeta, locale);
+  }
+  const current = Array.isArray(memoryStore.lobbyStrats) ? memoryStore.lobbyStrats : [];
+  const candidateId = clean(input?.id, 80).replace(/[^a-zA-Z0-9_-]/g, '');
+  const existingRecord = candidateId ? current.find((s) => String(s.id) === candidateId) || null : null;
+  const savedRecord = normalizeClubStratPayload(input, authorMeta, { existingRecord, locale });
+  const nextList = [savedRecord, ...current.filter((s) => String(s.id) !== savedRecord.id)]
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime())
+    .slice(0, CLUB_STRAT_MAX_RECORDS);
+  memoryStore.lobbyStrats = nextList;
+  return { strat: savedRecord, strats: nextList };
+}
+
+export async function deleteClubStrat(stratId) {
+  const token = await getServiceAccessToken();
+  if (token) {
+    return deleteClubStratFromSheet(token, stratId);
+  }
+  const targetId = clean(stratId, 80);
+  const current = Array.isArray(memoryStore.lobbyStrats) ? memoryStore.lobbyStrats : [];
+  if (!targetId) {
+    return { deleted: false, id: '', strats: current.slice() };
+  }
+  const filtered = current.filter((s) => String(s.id) !== targetId);
+  const deleted = filtered.length !== current.length;
+  memoryStore.lobbyStrats = filtered;
+  return { deleted, id: targetId, strats: filtered.slice() };
 }

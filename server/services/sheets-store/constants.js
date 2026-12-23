@@ -14,6 +14,7 @@ export const SHEET_TABS = {
   personalSummaries: 'PersonalSummaries',
   playerGoals: 'PlayerGoals',
   demoArchives: 'DemoArchives',
+  lobbyStrats: 'LobbyStrats',
 };
 
 export const SHEET_HEADERS = {
@@ -57,6 +58,17 @@ export const SHEET_HEADERS = {
     'mapName',
     'scoreSummary',
     'createdAt',
+  ],
+  LobbyStrats: [
+    'id',
+    'mapSlug',
+    'side',
+    'title',
+    'stratJson',
+    'authorPlayerId',
+    'authorName',
+    'createdAt',
+    'updatedAt',
   ],
 };
 

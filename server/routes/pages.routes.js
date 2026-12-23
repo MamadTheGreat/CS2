@@ -167,7 +167,7 @@ export function registerPageRoutes(app, { rootDir, express }) {
   });
 
   app.get(
-    ['/dashboard', '/upload', '/matches', '/matches/*', '/maps', '/coach', '/settings'],
+    ['/dashboard', '/upload', '/matches', '/matches/*', '/maps', '/lineups', '/coach', '/settings'],
     (req, res) => {
       const locale = resolveRequestLocale(req, req.query?.locale || req.query?.lang);
       const { html } = renderWorkspaceShellHtml({

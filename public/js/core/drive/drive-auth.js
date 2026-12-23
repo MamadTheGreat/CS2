@@ -13,7 +13,7 @@ import {
   mustChangePassword,
   registerDriveAuthBridge,
 } from '../auth.js';
-import { setMatches, setPersonalSummary } from '../state.js';
+import { setMatches, setPersonalLineups, setPersonalStrats, setPersonalSummary } from '../state.js';
 import { getLocale, t, toast } from '../ui.js';
 
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -21,6 +21,8 @@ export const ROOT_FOLDER_NAME = 'CS2 Data';
 export const INDEX_FILE_NAME = 'matches-index.json';
 export const GOALS_FILE_NAME = 'goals.json';
 export const TODOS_FILE_NAME = 'todos.json';
+export const LINEUPS_FILE_NAME = 'lineups.json';
+export const STRATS_FILE_NAME = 'strats.json';
 
 export const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 export const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
@@ -59,6 +61,10 @@ export const driveState = {
   goalsData: null,
   todosFileId: '',
   todosData: null,
+  lineupsFileId: '',
+  lineupsData: null,
+  stratsFileId: '',
+  stratsData: null,
   loading: false,
   saving: false,
   error: '',
@@ -78,6 +84,8 @@ export const drivePromises = {
   loadIndexPromise: null,
   loadGoalsPromise: null,
   loadTodosPromise: null,
+  loadLineupsPromise: null,
+  loadStratsPromise: null,
   summaryStatusPromise: null,
   lifecycleBound: false,
 };
@@ -258,6 +266,8 @@ export function resetDriveCache() {
   drivePromises.loadIndexPromise = null;
   drivePromises.loadGoalsPromise = null;
   drivePromises.loadTodosPromise = null;
+  drivePromises.loadLineupsPromise = null;
+  drivePromises.loadStratsPromise = null;
   drivePromises.summaryStatusPromise = null;
   driveState.rootFolderId = '';
   driveState.savedRootFolderId = '';
@@ -270,6 +280,10 @@ export function resetDriveCache() {
   driveState.goalsData = null;
   driveState.todosFileId = '';
   driveState.todosData = null;
+  driveState.lineupsFileId = '';
+  driveState.lineupsData = null;
+  driveState.stratsFileId = '';
+  driveState.stratsData = null;
   driveState.loading = false;
   driveState.saving = false;
   driveState.error = '';
@@ -281,6 +295,8 @@ export function resetDriveCache() {
   driveState.summaryUpdatedAt = '';
   driveState.serverSummary = null;
   setMatches([]);
+  setPersonalLineups([]);
+  setPersonalStrats([]);
   setPersonalSummary({ enabled: false, updatedAt: '', summary: null });
   notifyDriveListeners();
 }

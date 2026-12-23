@@ -3,8 +3,8 @@
  * Strictly holds Google Drive OAuth access tokens in volatile closure RAM (never localStorage/sessionStorage).
  */
 export {
-  DRIVE_SCOPE, ROOT_FOLDER_NAME, INDEX_FILE_NAME, GOALS_FILE_NAME, TODOS_FILE_NAME, subscribeDriveState,
-  getDriveAccessToken, setDriveAccessToken, clearDriveSession, resetDriveCache,
+  DRIVE_SCOPE, ROOT_FOLDER_NAME, INDEX_FILE_NAME, GOALS_FILE_NAME, TODOS_FILE_NAME, LINEUPS_FILE_NAME, STRATS_FILE_NAME,
+  subscribeDriveState, getDriveAccessToken, setDriveAccessToken, clearDriveSession, resetDriveCache,
   getDriveAuthState, getDriveState, initDriveConfig, verifyDriveTokenAccess,
   tryRefreshDriveTokenSilent, syncPersonalDriveHint, connectPersonalDrive,
   disconnectPersonalDrive, requestLegacyDriveAccessToken, resolveDriveToken,
@@ -12,13 +12,15 @@ export {
 
 export {
   pickCanonicalRootFolderCandidate, ensureCs2DataRootFolder, createNewDriveRootFolder,
-  deletePersonalDriveCs2DataFolder, linkExistingDriveFolderWithPicker,
+  deletePersonalDriveCs2DataFolder, linkExistingDriveFolderWithPicker, hasReplayFramesInDeepDoc,
 } from './drive/drive-fs.js';
 
 export {
   scoreForMatch, normalizeMatchRecord, loadMatchesIndex, saveMatchesIndex,
-  loadDriveGoals, saveDriveGoals, loadDriveTodos, saveDriveTodos, syncDrivePracticeState,
-  uploadDemoJobFilesToPersonalDrive, computePersonalSummary, loadServerSummaryStatus,
-  setPersonalSummarySharing, savePersonalMatch, deletePersonalMatch, updatePersonalMatch,
-  readPersonalDemoFileJson, migrateLegacyDriveData, bindDriveLifecycle,
+  loadDriveGoals, saveDriveGoals, loadDriveTodos, saveDriveTodos,
+  normalizePersonalLineupRecord, loadDriveLineups, saveDriveLineups, upsertDriveLineup, deleteDriveLineup,
+  normalizePersonalStratRecord, loadDriveStrats, saveDriveStrats, upsertDriveStrat, deleteDriveStrat,
+  syncDrivePracticeState, uploadDemoJobFilesToPersonalDrive, computePersonalSummary,
+  loadServerSummaryStatus, setPersonalSummarySharing, savePersonalMatch, deletePersonalMatch,
+  updatePersonalMatch, readPersonalDemoFileJson, migrateLegacyDriveData, bindDriveLifecycle,
 } from './drive/drive-index.js';

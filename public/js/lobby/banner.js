@@ -17,6 +17,7 @@ export const LOBBY_SUBNAV_ITEMS = [
   { key: 'players', href: '/lobby/players', en: 'Players', fa: 'بازیکنان', icon: '👥' },
   { key: 'medals', href: '/lobby/medals', en: 'Medals', fa: 'مدال‌ها', icon: '🏅' },
   { key: 'teams', href: '/lobby/teams', en: 'Teams', fa: 'تیم‌ها', icon: '🛡️' },
+  { key: 'strats', href: '/lobby/strats', en: 'Club Strats', fa: 'تختهٔ تاکتیک کلاب', icon: '🧭', memberOnly: true },
 ];
 
 let inflightPromise = null;
@@ -234,7 +235,8 @@ export function renderLobbyBannerHtml({ activeSubKey = 'overview', readOnly = is
       ? `<span class="lobby-badge lobby-badge--readonly">${esc(pickLobbyText('Read-Only Showcase', 'ویترین فقط‌خواندنی'))}</span>`
       : '';
 
-  const subnavHtml = LOBBY_SUBNAV_ITEMS.map((item) => {
+  const visibleNavItems = LOBBY_SUBNAV_ITEMS.filter((item) => !(item.memberOnly && readOnly));
+  const subnavHtml = visibleNavItems.map((item) => {
     const active = item.key === activeSubKey;
     return `
       <a
@@ -244,7 +246,7 @@ export function renderLobbyBannerHtml({ activeSubKey = 'overview', readOnly = is
         ${active ? 'aria-current="page"' : ''}
       >
         <span aria-hidden="true">${item.icon}</span>
-        <span>${esc(pickLobbyText(item.en, item.fa))}</span>
+        <span>${esc(item.key === 'strats' ? t('stratBoard.clubSubnavLabel', {}, pickLobbyText(item.en, item.fa)) : pickLobbyText(item.en, item.fa))}</span>
       </a>`;
   }).join('');
 

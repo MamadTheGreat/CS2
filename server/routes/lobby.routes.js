@@ -51,6 +51,9 @@ import {
   buildFirebasePlayerContext,
   savePlayerGoalForPlayer,
   loadAllPlayerGoalsMap,
+  loadClubStrats,
+  saveClubStrat,
+  deleteClubStrat,
 } from '../services/sheets-store.js';
 
 export async function evaluateActiveGoalsForGroupMatch({
@@ -328,6 +331,60 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
         memoryStore.lobby = lobbyAction(memoryStore.lobby, rawState, activeMaps);
         res.json(getMemoryAppData());
       }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/lobby/strats', async (req, res, next) => {
+    try {
+      const explicitPin = req.headers?.['x-admin-pin'];
+      await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
+      const mapFilter = clean(req.query?.map, 32);
+      const strats = await loadClubStrats({ mapFilter });
+      res.json({ ok: true, strats });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/lobby/strats', async (req, res, next) => {
+    try {
+      const locale = resolveRequestLocale(req);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const explicitPin = body.pin ?? req.headers?.['x-admin-pin'];
+      const auth = await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
+      const rawStrat = body.strat && typeof body.strat === 'object' && !Array.isArray(body.strat)
+        ? body.strat
+        : body;
+      if (!rawStrat || typeof rawStrat !== 'object' || Array.isArray(rawStrat)) {
+        throw createError(tServer(auth.locale || locale, 'invalidRequest'), 400);
+      }
+      const cleanInput = { ...rawStrat };
+      delete cleanInput.pin;
+      const authorMeta = {
+        authorPlayerId: auth.role === 'admin' ? 'admin' : clean(auth.player?.id || auth.ownerKey, 80),
+        authorName: auth.role === 'admin' ? 'Admin' : clean(auth.player?.name || 'Club Member', 60),
+      };
+      const result = await saveClubStrat(cleanInput, authorMeta, auth.locale || locale);
+      res.json({ ok: true, strat: result.strat, strats: result.strats });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/lobby/strats/:id', async (req, res, next) => {
+    try {
+      const locale = resolveRequestLocale(req);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const explicitPin = body.pin ?? req.headers?.['x-admin-pin'];
+      const auth = await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
+      const stratId = clean(req.params?.id, 80);
+      if (!stratId) {
+        throw createError(tServer(auth.locale || locale, 'stratNotFound'), 400);
+      }
+      const result = await deleteClubStrat(stratId);
+      res.json({ ok: true, deleted: result.deleted, id: result.id, strats: result.strats });
     } catch (err) {
       next(err);
     }

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-23",
+  "maps": [
+    {
+      "slug": "mirage",
+      "map": "de_mirage",
+      "map_label": "Mirage",
+      "is_multi_level": false,
+      "file": "/data/lineups/mirage.json",
+      "lineup_count": 6
+    },
+    {
+      "slug": "inferno",
+      "map": "de_inferno",
+      "map_label": "Inferno",
+      "is_multi_level": false,
+      "file": "/data/lineups/inferno.json",
+      "lineup_count": 6
+    },
+    {
+      "slug": "dust2",
+      "map": "de_dust2",
+      "map_label": "Dust II",
+      "is_multi_level": false,
+      "file": "/data/lineups/dust2.json",
+      "lineup_count": 6
+    },
+    {
+      "slug": "ancient",
+      "map": "de_ancient",
+      "map_label": "Ancient",
+      "is_multi_level": false,
+      "file": "/data/lineups/ancient.json",
+      "lineup_count": 6
+    },
+    {
+      "slug": "anubis",
+      "map": "de_anubis",
+      "map_label": "Anubis",
+      "is_multi_level": false,
+      "file": "/data/lineups/anubis.json",
+      "lineup_count": 6
+    },
+    {
+      "slug": "nuke",
+      "map": "de_nuke",
+      "map_label": "Nuke",
+      "is_multi_level": true,
+      "file": "/data/lineups/nuke.json",
+      "lineup_count": 6
+    },
+    {
+      "slug": "vertigo",
+      "map": "de_vertigo",
+      "map_label": "Vertigo",
+      "is_multi_level": true,
+      "file": "/data/lineups/vertigo.json",
+      "lineup_count": 6
+    },
+    {
+      "slug": "train",
+      "map": "de_train",
+      "map_label": "Train",
+      "is_multi_level": true,
+      "file": "/data/lineups/train.json",
+      "lineup_count": 6
+    },
+    {
+      "slug": "overpass",
+      "map": "de_overpass",
+      "map_label": "Overpass",
+      "is_multi_level": false,
+      "file": "/data/lineups/overpass.json",
+      "lineup_count": 6
+    }
+  ]
+}

@@ -74,6 +74,20 @@ function createInitialTodos() {
   };
 }
 
+function createInitialLineups() {
+  return {
+    items: [],
+    loading: false,
+  };
+}
+
+function createInitialStrats() {
+  return {
+    items: [],
+    loading: false,
+  };
+}
+
 function createInitialChat() {
   return {
     open: false,
@@ -136,6 +150,8 @@ const store = {
   filters: createInitialFilters(),
   goals: createInitialGoals(),
   todos: createInitialTodos(),
+  lineups: createInitialLineups(),
+  strats: createInitialStrats(),
   lobby: createInitialLobby(),
   chat: createInitialChat(),
   ui: {
@@ -173,6 +189,8 @@ export function getState() {
     filters: store.filters,
     goals: store.goals,
     todos: store.todos,
+    lineups: store.lineups,
+    strats: store.strats,
     lobby: store.lobby,
     chat: store.chat,
     ui: store.ui,
@@ -209,7 +227,7 @@ export function setSession(nextSession) {
       store.userVault = createInitialUserVault();
       store.quota = null;
     }
-    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'goals', 'todos', 'chat']);
+    emitChange(['session', 'quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'goals', 'todos', 'lineups', 'strats', 'chat']);
     return store.session;
   }
 
@@ -264,9 +282,11 @@ export function resetPersonalData({ silent = false } = {}) {
   store.filters = createInitialFilters();
   store.goals = createInitialGoals();
   store.todos = createInitialTodos();
+  store.lineups = createInitialLineups();
+  store.strats = createInitialStrats();
   store.chat = createInitialChat();
   if (!silent) {
-    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'personalSummary', 'filters', 'goals', 'todos', 'chat']);
+    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'personalSummary', 'filters', 'goals', 'todos', 'lineups', 'strats', 'chat']);
   }
 }
 
@@ -286,6 +306,8 @@ export function resetAll() {
     'filters',
     'goals',
     'todos',
+    'lineups',
+    'strats',
     'chat',
     'ui',
   ]);
@@ -540,6 +562,30 @@ export function removeTodoItem(todoId) {
   };
   emitChange(['todos']);
   return store.todos;
+}
+
+export function setPersonalLineups(items = []) {
+  const list = Array.isArray(items)
+    ? items.filter((item) => item && typeof item === 'object' && item.id).map((item) => ({ ...item }))
+    : [];
+  store.lineups = {
+    ...store.lineups,
+    items: list,
+  };
+  emitChange(['lineups']);
+  return store.lineups;
+}
+
+export function setPersonalStrats(items = []) {
+  const list = Array.isArray(items)
+    ? items.filter((item) => item && typeof item === 'object' && item.id).map((item) => ({ ...item }))
+    : [];
+  store.strats = {
+    ...store.strats,
+    items: list,
+  };
+  emitChange(['strats']);
+  return store.strats;
 }
 
 export function setLobbyData(data, { loading = false, loaded = true } = {}) {

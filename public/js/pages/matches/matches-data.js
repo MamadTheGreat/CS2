@@ -799,4 +799,115 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
     .join('\n');
 }
 
+export function resolveTurningPointReplayJump(deepDoc, roundNum, tpObj = null, roundObj = null, leadInSec = 4) {
+  const rn = Number(roundNum);
+  const safeLeadSec = Number.isFinite(Number(leadInSec)) && Number(leadInSec) > 0 ? Number(leadInSec) : 0;
+  const tickRate = Number(deepDoc?.coordinate_system?.tick_rate) > 0
+    ? Number(deepDoc.coordinate_system.tick_rate)
+    : 64;
+  if (!Number.isFinite(rn) || rn < 1) {
+    return {
+      available: false,
+      hasReplayFrames: false,
+      roundNumber: null,
+      startTick: null,
+      endTick: null,
+      targetTick: null,
+      anchorTick: null,
+      leadInSec: safeLeadSec,
+      tickRate,
+      anchorSource: 'none',
+    };
+  }
+  const rounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
+  const rawRound = rounds.find((r) => Number(r?.round_number) === rn) || null;
+  if (!rawRound) {
+    return {
+      available: false,
+      hasReplayFrames: false,
+      roundNumber: rn,
+      startTick: null,
+      endTick: null,
+      targetTick: null,
+      anchorTick: null,
+      leadInSec: safeLeadSec,
+      tickRate,
+      anchorSource: 'missing_round',
+    };
+  }
 
+  const snaps = Array.isArray(rawRound.snapshots_by_player) ? rawRound.snapshots_by_player : [];
+  const hasReplayFrames = snaps.some((ps) => Array.isArray(ps?.rows) && ps.rows.length > 0);
+  let startTick = Number.isFinite(Number(rawRound.boundaries?.live_start_tick))
+    ? Number(rawRound.boundaries.live_start_tick)
+    : Infinity;
+  let endTick = Number.isFinite(Number(rawRound.boundaries?.official_end_tick ?? rawRound.boundaries?.end_tick))
+    ? Number(rawRound.boundaries.official_end_tick ?? rawRound.boundaries.end_tick)
+    : -Infinity;
+
+  for (let i = 0; i < snaps.length; i += 1) {
+    const rows = Array.isArray(snaps[i]?.rows) ? snaps[i].rows : [];
+    if (!rows.length) continue;
+    const firstT = Number(rows[0]?.[0]);
+    const lastT = Number(rows[rows.length - 1]?.[0]);
+    if (Number.isFinite(firstT) && firstT < startTick) startTick = firstT;
+    if (Number.isFinite(lastT) && lastT > endTick) endTick = lastT;
+  }
+  if (!Number.isFinite(startTick)) startTick = 0;
+  if (!Number.isFinite(endTick) || endTick < startTick) endTick = startTick;
+
+  const events = Array.isArray(rawRound.events) ? rawRound.events : [];
+  const inBounds = (tk) => Number.isFinite(tk) && tk >= startTick && tk <= endTick;
+  const reasonText = String(tpObj?.reason || roundObj?.turning_point_reason || '').toLowerCase();
+  const mentionsBomb = /plant|bomb|defus|retake|post_plant|explode/.test(reasonText);
+
+  let anchorTick = startTick;
+  let anchorSource = 'round_start';
+
+  const explicitTickRaw = tpObj?.tick ?? tpObj?.event_tick ?? roundObj?.turning_point_tick ?? rawRound?.tactical_summary?.turning_point_tick;
+  const explicitTick = explicitTickRaw != null && explicitTickRaw !== '' ? Number(explicitTickRaw) : NaN;
+  if (inBounds(explicitTick)) {
+    anchorTick = explicitTick;
+    anchorSource = 'explicit';
+  } else {
+    const bombEvents = events
+      .filter((ev) => String(ev?.type || '').toLowerCase() === 'bomb' && inBounds(Number(ev?.tick)))
+      .sort((a, b) => Number(a.tick) - Number(b.tick));
+    const preferredBomb = bombEvents.find((ev) => {
+      const act = String(ev?.action || ev?.event || '').toLowerCase();
+      return act === 'planted' || act === 'bomb_planted' || act === 'defused' || act === 'bomb_defused' || act === 'exploded' || act === 'bomb_exploded';
+    }) || null;
+    const firstKill = events
+      .filter((ev) => String(ev?.type || '').toLowerCase() === 'kill' && inBounds(Number(ev?.tick)))
+      .sort((a, b) => Number(a.tick) - Number(b.tick))[0] || null;
+
+    if (mentionsBomb && preferredBomb) {
+      anchorTick = Number(preferredBomb.tick);
+      anchorSource = 'bomb';
+    } else if (firstKill) {
+      anchorTick = Number(firstKill.tick);
+      anchorSource = 'first_kill';
+    } else if (preferredBomb) {
+      anchorTick = Number(preferredBomb.tick);
+      anchorSource = 'bomb';
+    }
+  }
+
+  const leadTicks = safeLeadSec * tickRate;
+  const targetTick = anchorSource === 'round_start'
+    ? startTick
+    : Math.max(startTick, Math.min(endTick, Math.round(anchorTick - leadTicks)));
+
+  return {
+    available: hasReplayFrames,
+    hasReplayFrames,
+    roundNumber: rn,
+    startTick,
+    endTick,
+    targetTick,
+    anchorTick,
+    leadInSec: safeLeadSec,
+    tickRate,
+    anchorSource,
+  };
+}
