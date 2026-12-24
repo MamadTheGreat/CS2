@@ -19,11 +19,25 @@ import { getInMemoryAdminPin } from '../core/auth.js';
 import { setLobbyData, subscribe } from '../core/state.js';
 import { esc, fmtDigits, renderSkeleton, toast } from '../core/ui.js';
 
-export function buildDraftAdvisorRows(data) {
+export function isMapEnabledForDraftMode(mapObj, mode = 'bo5') {
+  if (!mapObj) return false;
+  const fallback = mapObj.active !== false;
+  if (mode === 'bo3') {
+    return mapObj.bo3Active !== undefined && mapObj.bo3Active !== null && mapObj.bo3Active !== ''
+      ? mapObj.bo3Active !== false && String(mapObj.bo3Active).toLowerCase() !== 'false'
+      : fallback;
+  }
+  return mapObj.bo5Active !== undefined && mapObj.bo5Active !== null && mapObj.bo5Active !== ''
+    ? mapObj.bo5Active !== false && String(mapObj.bo5Active).toLowerCase() !== 'false'
+    : fallback;
+}
+
+export function buildDraftAdvisorRows(data, mode = '') {
   const safe = normalizeLobbyData(data);
+  const effMode = mode === 'bo3' || mode === 'bo5' ? mode : (safe.lobbyState?.mode === 'bo3' ? 'bo3' : 'bo5');
   const statsByMap = new Map();
   for (const m of safe.maps) {
-    if (m.active === false) continue;
+    if (!isMapEnabledForDraftMode(m, effMode)) continue;
     statsByMap.set(String(m.id), {
       id: String(m.id),
       name: String(m.name || m.id),
@@ -87,24 +101,24 @@ export function renderDraftPageHtml({
     return `<div class="container lobby-page">${bannerHtml}${renderLobbyErrorHtml(error)}</div>`;
   }
 
-  const activeMaps = safe.maps.filter((m) => m.active !== false);
+  const s = safe.lobbyState || {};
+  const mode = s.mode === 'bo3' ? 'bo3' : 'bo5';
+  const activeMaps = safe.maps.filter((m) => isMapEnabledForDraftMode(m, mode));
   if (!activeMaps.length) {
     return `
       <div class="container lobby-page">
         ${bannerHtml}
         ${renderLobbyEmptyHtml(
-          pickLobbyText('No active maps configured', 'مپ فعالی تعریف نشده است'),
-          pickLobbyText('Active Duty maps will appear here for BO3 and BO5 vetoes.', 'مپ‌های فعال برای پیک و بن BO3 و BO5 اینجا نمایش داده می‌شوند.')
+          pickLobbyText(`No active maps configured for ${mode.toUpperCase()}`, `مپ فعالی برای درفت ${mode.toUpperCase()} تعریف نشده است`),
+          pickLobbyText(`Enable maps for ${mode.toUpperCase()} in the Admin Panel Maps tab.`, `از پنل ادمین (تب مپ‌ها)، مپ‌های دلخواه را برای ${mode.toUpperCase()} تیک بزنید.`)
         )}
       </div>`;
   }
 
   const mapMap = indexById(safe.maps);
-  const s = safe.lobbyState || {};
-  const mode = s.mode === 'bo3' ? 'bo3' : 'bo5';
   const step = String(s.step || 'pick');
   const turn = s.turn === 'B' ? 'B' : 'A';
-  const advisorRows = buildDraftAdvisorRows(safe);
+  const advisorRows = buildDraftAdvisorRows(safe, mode);
   const gamesByMap = new Map(advisorRows.map((r) => [r.id, r.games]));
 
   const statusText = readOnly

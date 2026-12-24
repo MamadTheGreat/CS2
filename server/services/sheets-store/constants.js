@@ -20,7 +20,7 @@ export const SHEET_TABS = {
 export const SHEET_HEADERS = {
   Players: ['id', 'name', 'teamId', 'image', 'createdAt'],
   Teams: ['id', 'name', 'tag', 'image', 'createdAt'],
-  Maps: ['id', 'name', 'image', 'active', 'createdAt'],
+  Maps: ['id', 'name', 'image', 'active', 'createdAt', 'bo3Active', 'bo5Active'],
   Categories: ['id', 'name', 'description', 'createdAt'],
   Matches: [
     'id',
@@ -92,6 +92,8 @@ export const DEFAULT_MAPS = [
   name,
   image: id === 'map-cache' ? '/assets/aistudio/images_6c288211.jpeg' : '',
   active: true,
+  bo3Active: true,
+  bo5Active: true,
 }));
 
 export const BO3_MAP_NAMES = ['Mirage', 'Dust II', 'Inferno', 'Anubis', 'Nuke', 'Ancient', 'Cache'];

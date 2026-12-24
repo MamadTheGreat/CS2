@@ -773,11 +773,28 @@ export function resolveBo3Lobby(s, bo3MapIds) {
 }
 
 export function lobbyAction(current, action, activeMaps) {
-  const activeMapsList = (Array.isArray(activeMaps) ? activeMaps : []).map((m) =>
-    typeof m === 'string' ? { id: String(m), name: String(m) } : { id: String(m.id), name: String(m.name || '') }
-  );
-  const activeMapIds = activeMapsList.map((m) => m.id);
-  const bo3MapIds = activeMapIds;
+  const parsePoolFlag = (val, fallback) => {
+    if (typeof val === 'boolean') return val;
+    if (val !== undefined && val !== null && val !== '') return String(val).toLowerCase() !== 'false';
+    return fallback;
+  };
+  const mapsList = (Array.isArray(activeMaps) ? activeMaps : []).map((m) => {
+    if (typeof m === 'string') {
+      return { id: String(m), name: String(m), active: true, bo3Active: true, bo5Active: true };
+    }
+    const isAct = m?.active !== undefined && m?.active !== '' ? parsePoolFlag(m.active, true) : true;
+    const isBo3 = m?.bo3Active !== undefined && m?.bo3Active !== '' ? parsePoolFlag(m.bo3Active, isAct) : isAct;
+    const isBo5 = m?.bo5Active !== undefined && m?.bo5Active !== '' ? parsePoolFlag(m.bo5Active, isAct) : isAct;
+    return {
+      id: String(m.id),
+      name: String(m.name || ''),
+      active: isAct,
+      bo3Active: isBo3,
+      bo5Active: isBo5,
+    };
+  });
+  const bo3MapIds = mapsList.filter((m) => m.bo3Active !== false).map((m) => m.id);
+  const activeMapIds = mapsList.filter((m) => m.bo5Active !== false).map((m) => m.id);
 
   let s = JSON.parse(JSON.stringify(current || {}));
   const act = action?.action;
@@ -1141,6 +1158,18 @@ export async function ensureTabsAndSetup(token) {
     });
   }
 
+  const mapsHeader = rawMapValues?.[0] || [];
+  if (mapsHeader.length && (!mapsHeader.includes('bo3Active') || !mapsHeader.includes('bo5Active'))) {
+    await sheetsFetch(
+      token,
+      `/values/${encodeURIComponent('Maps!F1:G1')}?valueInputOption=RAW`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [['bo3Active', 'bo5Active']] }),
+      }
+    );
+  }
+
   const currentMaps = parseSheetRows(rawMapValues).filter(
     (m) => String(m.id) !== 'map-vertigo' && String(m.name).toLowerCase() !== 'vertigo'
   );
@@ -1151,11 +1180,11 @@ export async function ensureTabsAndSetup(token) {
     if (!exists) {
       await sheetsFetch(
         token,
-        `/values/${encodeURIComponent('Maps!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        `/values/${encodeURIComponent('Maps!A:G')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
         {
           method: 'POST',
           body: JSON.stringify({
-            values: [[defMap.id, defMap.name, defMap.image || '', true, now]],
+            values: [[defMap.id, defMap.name, defMap.image || '', true, now, true, true]],
           }),
         }
       );
@@ -1228,10 +1257,21 @@ export async function getAppDataFromSheets(token) {
   const playerGoalRows = parseSheetRows(tabValues[SHEET_TABS.playerGoals]);
   const players = sanitizePlayersWithAccounts(rawPlayers, accountRows, personalSummaryRows, playerGoalRows);
   const rawTeams = parseSheetRows(tabValues[SHEET_TABS.teams]);
-  const rawMaps = parseSheetRows(tabValues[SHEET_TABS.maps]).map((m) => ({
-    ...m,
-    active: String(m.active).toLowerCase() !== 'false',
-  }));
+  const rawMaps = parseSheetRows(tabValues[SHEET_TABS.maps]).map((m) => {
+    const isAct = String(m.active).toLowerCase() !== 'false';
+    const isBo3 = m.bo3Active !== undefined && String(m.bo3Active).trim() !== ''
+      ? String(m.bo3Active).toLowerCase() !== 'false'
+      : isAct;
+    const isBo5 = m.bo5Active !== undefined && String(m.bo5Active).trim() !== ''
+      ? String(m.bo5Active).toLowerCase() !== 'false'
+      : isAct;
+    return {
+      ...m,
+      active: isAct,
+      bo3Active: isBo3,
+      bo5Active: isBo5,
+    };
+  });
   const categories = parseSheetRows(tabValues[SHEET_TABS.categories]);
   const matches = parseSheetRows(tabValues[SHEET_TABS.matches]).map((m) => ({
     ...m,
@@ -1732,34 +1772,66 @@ export async function saveCategoryToSheet(token, item) {
 export async function saveMapToSheet(token, item) {
   const mapId = item?.id ? clean(item.id, 80) : '';
   const now = new Date().toISOString();
+  const parseFlag = (val, fallback) => {
+    if (typeof val === 'boolean') return val;
+    if (val !== undefined && val !== null && val !== '') return String(val).toLowerCase() !== 'false';
+    return fallback;
+  };
   if (mapId) {
-    const res = await sheetsFetch(token, `/values/${encodeURIComponent('Maps!A:E')}`);
+    const res = await sheetsFetch(token, `/values/${encodeURIComponent('Maps!A:G')}`);
     const rows = res.values || [];
+    const header = rows[0] || [];
+    if (!header.includes('bo3Active') || !header.includes('bo5Active')) {
+      await sheetsFetch(
+        token,
+        `/values/${encodeURIComponent('Maps!F1:G1')}?valueInputOption=RAW`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ values: [['bo3Active', 'bo5Active']] }),
+        }
+      );
+    }
     for (let i = 1; i < rows.length; i++) {
       if (String(rows[i][0] || '') === mapId) {
         const existingName = String(rows[i][1] || '');
         const existingImage = String(rows[i][2] || '');
         const existingActive = String(rows[i][3]).toLowerCase() !== 'false';
         const createdAt = rows[i][4] || now;
+        const existingBo3 = rows[i][5] !== undefined && String(rows[i][5]).trim() !== ''
+          ? String(rows[i][5]).toLowerCase() !== 'false'
+          : existingActive;
+        const existingBo5 = rows[i][6] !== undefined && String(rows[i][6]).trim() !== ''
+          ? String(rows[i][6]).toLowerCase() !== 'false'
+          : existingActive;
         const nextName = item.name !== undefined && clean(item.name, 60) ? clean(item.name, 60) : existingName;
         const nextImage = item.image !== undefined && String(item.image || '').trim()
           ? await uploadImageToDrive(token, item.image)
           : existingImage;
-        const nextActive = typeof item.active === 'boolean'
-          ? item.active
-          : (item.active !== undefined ? String(item.active).toLowerCase() !== 'false' : existingActive);
+        const hasPoolField = item.bo3Active !== undefined || item.bo5Active !== undefined;
+        let nextBo3 = existingBo3;
+        let nextBo5 = existingBo5;
+        let nextActive = existingActive;
+        if (hasPoolField) {
+          nextBo3 = parseFlag(item.bo3Active, existingBo3);
+          nextBo5 = parseFlag(item.bo5Active, existingBo5);
+          nextActive = Boolean(nextBo3 || nextBo5);
+        } else if (item.active !== undefined) {
+          nextActive = parseFlag(item.active, existingActive);
+          nextBo3 = nextActive;
+          nextBo5 = nextActive;
+        }
         const rowNum = i + 1;
         await sheetsFetch(
           token,
-          `/values/${encodeURIComponent(`Maps!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`,
+          `/values/${encodeURIComponent(`Maps!A${rowNum}:G${rowNum}`)}?valueInputOption=RAW`,
           {
             method: 'PUT',
             body: JSON.stringify({
-              values: [[mapId, nextName, nextImage, nextActive, createdAt]],
+              values: [[mapId, nextName, nextImage, nextActive, createdAt, nextBo3, nextBo5]],
             }),
           }
         );
-        return { id: mapId, active: nextActive };
+        return { id: mapId, active: nextActive, bo3Active: nextBo3, bo5Active: nextBo5 };
       }
     }
     throw createError('مپ مورد نظر یافت نشد.', 404);
@@ -1767,19 +1839,24 @@ export async function saveMapToSheet(token, item) {
   const name = clean(item?.name, 60);
   if (!name) throw createError('نام مپ را وارد کنید.', 400);
   const imageUrl = await uploadImageToDrive(token, item?.image);
-  const nextActive = item?.active !== undefined ? Boolean(item.active) : true;
+  const baseActive = item?.active !== undefined ? parseFlag(item.active, true) : true;
+  const hasBo3 = item?.bo3Active !== undefined;
+  const hasBo5 = item?.bo5Active !== undefined;
+  const nextBo3 = hasBo3 ? parseFlag(item.bo3Active, true) : baseActive;
+  const nextBo5 = hasBo5 ? parseFlag(item.bo5Active, true) : baseActive;
+  const nextActive = hasBo3 || hasBo5 ? Boolean(nextBo3 || nextBo5) : baseActive;
   const newId = uid();
   await sheetsFetch(
     token,
-    `/values/${encodeURIComponent('Maps!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+    `/values/${encodeURIComponent('Maps!A:G')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
     {
       method: 'POST',
       body: JSON.stringify({
-        values: [[newId, name, imageUrl, nextActive, now]],
+        values: [[newId, name, imageUrl, nextActive, now, nextBo3, nextBo5]],
       }),
     }
   );
-  return { id: newId, active: nextActive };
+  return { id: newId, active: nextActive, bo3Active: nextBo3, bo5Active: nextBo5 };
 }
 
 export async function saveMatchToSheet(token, m, driveToken = '') {
@@ -2261,16 +2338,28 @@ export async function saveLobbyToSheet(token, action) {
     sheetsBootstrapped = true;
   }
 
-  const query = [`${SHEET_TABS.lobby}!A:C`, `${SHEET_TABS.maps}!A:E`]
+  const query = [`${SHEET_TABS.lobby}!A:C`, `${SHEET_TABS.maps}!A:G`]
     .map((r) => `ranges=${encodeURIComponent(r)}`)
     .join('&');
   const batch = await sheetsFetch(token, `/values:batchGet?${query}`);
 
   const lobbyVals = batch.valueRanges?.[0]?.values || [];
   const mapVals = batch.valueRanges?.[1]?.values || [];
-  const parsedMaps = parseSheetRows(mapVals).filter(
-    (m) => String(m.active).toLowerCase() !== 'false'
-  );
+  const parsedMaps = parseSheetRows(mapVals).map((m) => {
+    const isAct = String(m.active).toLowerCase() !== 'false';
+    const isBo3 = m.bo3Active !== undefined && String(m.bo3Active).trim() !== ''
+      ? String(m.bo3Active).toLowerCase() !== 'false'
+      : isAct;
+    const isBo5 = m.bo5Active !== undefined && String(m.bo5Active).trim() !== ''
+      ? String(m.bo5Active).toLowerCase() !== 'false'
+      : isAct;
+    return {
+      ...m,
+      active: isAct,
+      bo3Active: isBo3,
+      bo5Active: isBo5,
+    };
+  });
   const activeMaps = parsedMaps.length ? parsedMaps : DEFAULT_MAPS;
 
   const currentLobby = lobbyVals.length > 1 ? safeJson(lobbyVals[1][1], {}) : {};

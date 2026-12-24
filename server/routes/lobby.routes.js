@@ -316,7 +316,7 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
       if (token) {
         res.json(await saveLobbyToSheet(token, rawState));
       } else {
-        const activeMaps = memoryStore.maps.filter((x) => x.active !== false);
+        const activeMaps = memoryStore.maps.length ? memoryStore.maps : [];
         memoryStore.lobby = lobbyAction(memoryStore.lobby, rawState, activeMaps);
         res.json(getMemoryAppData());
       }

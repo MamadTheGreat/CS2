@@ -24,7 +24,7 @@ import {
   resolveTeamLogoUrl,
 } from './banner.js';
 import { getState, subscribe } from '../core/state.js';
-import { esc, fmtDigits, renderSkeleton } from '../core/ui.js';
+import { esc, fmtDigits, renderSkeleton, toast } from '../core/ui.js';
 
 function renderGoldMedalsInlineHtml(goldMedals) {
   if (!Array.isArray(goldMedals) || !goldMedals.length) return '';
@@ -424,7 +424,7 @@ export function renderLobbyPlayersPageHtml({
         filtered.length
           ? `
             <div class="lobby-series-detail">
-              <div class="lobby-scoreboard-wrap">
+              <div class="lobby-scoreboard-wrap lobby-scoreboard-wrap--sticky">
                 <table class="lobby-table">
                   <thead>
                     <tr>
@@ -496,6 +496,11 @@ export function renderLobbyPlayersPageHtml({
                   </tbody>
                 </table>
               </div>
+              <div class="lobby-table-actions">
+                <button type="button" class="btn btn--outline btn--sm" data-players-export-jpg>
+                  ${esc(pickLobbyText('Save Table Image (JPEG)', 'عکس از جدول (JPEG)'))}
+                </button>
+              </div>
             </div>`
           : renderLobbyEmptyHtml(
               pickLobbyText('No players recorded yet', 'هنوز بازیکنی ثبت نشده است'),
@@ -503,6 +508,307 @@ export function renderLobbyPlayersPageHtml({
             )
       }
     </div>`;
+}
+
+function getFilteredSortedPlayers(data, { query = '', sortBy = 'overall', ratingMode = 'fair' } = {}) {
+  const safe = normalizeLobbyData(data);
+  const allPlayers = aggregateLobbyPlayers(safe);
+  const isFair = ratingMode !== 'raw';
+  const q = String(query || '').trim().toLowerCase();
+  const pickScore = (p) => (isFair ? p.fairScore : p.overallScore);
+  const pickAdr = (p) => (isFair ? p.fairAdr : p.avgAdr);
+  const pickKd = (p) => (isFair ? p.fairKd : p.kd);
+  const pickWr = (p) => (isFair ? p.fairWinRate : p.winRate);
+  return allPlayers
+    .filter((p) => !q || p.name.toLowerCase().includes(q))
+    .slice()
+    .sort((a, b) => {
+      if (sortBy === 'adr') return (pickAdr(b) ?? -1) - (pickAdr(a) ?? -1) || pickScore(b) - pickScore(a) || pickKd(b) - pickKd(a);
+      if (sortBy === 'kd') return pickKd(b) - pickKd(a) || pickScore(b) - pickScore(a);
+      if (sortBy === 'wr') return pickWr(b) - pickWr(a) || pickScore(b) - pickScore(a);
+      if (sortBy === 'games') return b.games - a.games || pickScore(b) - pickScore(a);
+      if (sortBy === 'medals') return b.medalsCount - a.medalsCount || pickScore(b) - pickScore(a);
+      return pickScore(b) - pickScore(a) || (pickAdr(b) ?? -1) - (pickAdr(a) ?? -1) || pickKd(b) - pickKd(a) || b.games - a.games;
+    });
+}
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
+  if (!Array.isArray(rows) || !rows.length || typeof document === 'undefined') {
+    toast(pickLobbyText('No table rows to export.', 'ردیفی برای خروجی عکس وجود ندارد.'), 'info');
+    return;
+  }
+
+  if (document.fonts && typeof document.fonts.ready?.then === 'function') {
+    await document.fonts.ready.catch(() => {});
+  }
+
+  const isFair = ratingMode !== 'raw';
+  const isRtl =
+    document.documentElement?.getAttribute('dir') === 'rtl' ||
+    document.body?.dir === 'rtl' ||
+    (typeof window !== 'undefined' && window.CS2I18n?.getLocale?.() === 'fa');
+  const fontFamily = getComputedStyle(document.body).fontFamily || 'Vazirmatn, system-ui, sans-serif';
+  const monoFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+  const baselineScore = rows.find((p) => p.games > 0)?.baselineScore || 0;
+
+  const cols = [
+    { key: 'rank', label: '#', width: 52, align: 'center' },
+    { key: 'player', label: pickLobbyText('Player', 'بازیکن'), width: 250, align: 'start' },
+    { key: 'score', label: pickLobbyText('Overall Score', 'امتیاز کلی'), width: 132, align: 'center' },
+    { key: 'games', label: pickLobbyText('Games', 'بازی'), width: 92, align: 'center' },
+    { key: 'wr', label: pickLobbyText('Win %', 'برد٪'), width: 88, align: 'center' },
+    { key: 'kd', label: 'K/D', width: 88, align: 'center' },
+    { key: 'adr', label: 'ADR', width: 92, align: 'center' },
+    { key: 'hs', label: 'HS%', width: 86, align: 'center' },
+    { key: 'medals', label: pickLobbyText('Medals', 'مدال'), width: 84, align: 'center' },
+  ];
+
+  // Order columns visually based on RTL/LTR so it matches the on-screen table
+  const orderedCols = isRtl ? cols.slice().reverse() : cols;
+  const tableWidth = orderedCols.reduce((sum, c) => sum + c.width, 0);
+  const outerPad = 14;
+  const cardPadX = 14;
+  const cardPadY = 14;
+  const titleH = 48;
+  const theadH = 40;
+  const rowH = isFair ? 50 : 42;
+  const footH = 26;
+  const cardW = tableWidth + cardPadX * 2;
+  const cardH = cardPadY + titleH + theadH + rows.length * rowH + footH + cardPadY;
+  const canvasW = cardW + outerPad * 2;
+  const canvasH = cardH + outerPad * 2;
+  const scale = 2;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(canvasW * scale);
+  canvas.height = Math.round(canvasH * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.scale(scale, scale);
+  ctx.textBaseline = 'middle';
+
+  // Background (tight obsidian margin around card)
+  ctx.fillStyle = '#0B0E11';
+  ctx.fillRect(0, 0, canvasW, canvasH);
+
+  // Card frame
+  const cardX = outerPad;
+  const cardY = outerPad;
+  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 12);
+  ctx.fillStyle = '#11161B';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.36)';
+  ctx.stroke();
+
+  const innerX = cardX + cardPadX;
+  const titleY = cardY + cardPadY;
+  const titleText = pickLobbyText(
+    `Club 5v5 Leaderboard (${rows.length} Players)`,
+    `جدول بازیکنان کلاب ۵v۵ (${fmtDigits(rows.length)} بازیکن)`
+  );
+  const modeText = isFair
+    ? pickLobbyText(
+        `Fair Bayes (m=${BAYES_PRIOR_OVERALL_GAMES} · club avg ${baselineScore.toFixed(1)})`,
+        `عادلانه / بیزی (m=${fmtDigits(BAYES_PRIOR_OVERALL_GAMES)} · میانگین کلاب ${fmtDigits(baselineScore.toFixed(1))})`
+      )
+    : pickLobbyText('Raw unadjusted averages', 'میانگین خام بدون نرمال‌سازی');
+
+  ctx.direction = isRtl ? 'rtl' : 'ltr';
+  ctx.fillStyle = '#F3CE74';
+  ctx.font = `700 18px ${fontFamily}`;
+  ctx.textAlign = isRtl ? 'right' : 'left';
+  ctx.fillText(titleText, isRtl ? innerX + tableWidth : innerX, titleY + 18);
+
+  ctx.fillStyle = '#9aa8b8';
+  ctx.font = `500 12px ${fontFamily}`;
+  ctx.textAlign = isRtl ? 'left' : 'right';
+  ctx.fillText(modeText, isRtl ? innerX : innerX + tableWidth, titleY + 18);
+
+  // Header row
+  const theadY = titleY + titleH;
+  drawRoundedRectPath(ctx, innerX, theadY, tableWidth, theadH, 6);
+  ctx.fillStyle = '#171F27';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.32)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(innerX, theadY + theadH);
+  ctx.lineTo(innerX + tableWidth, theadY + theadH);
+  ctx.stroke();
+
+  let cursorX = innerX;
+  const colPositions = orderedCols.map((c) => {
+    const pos = { ...c, x: cursorX };
+    cursorX += c.width;
+    return pos;
+  });
+
+  ctx.fillStyle = '#d4dde8';
+  ctx.font = `700 12.5px ${fontFamily}`;
+  for (const col of colPositions) {
+    ctx.direction = isRtl ? 'rtl' : 'ltr';
+    if (col.align === 'start') {
+      ctx.textAlign = isRtl ? 'right' : 'left';
+      ctx.fillText(col.label, isRtl ? col.x + col.width - 12 : col.x + 12, theadY + theadH / 2);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillText(col.label, col.x + col.width / 2, theadY + theadH / 2);
+    }
+  }
+
+  // Body rows
+  const pickScore = (p) => (isFair ? p.fairScore : p.overallScore);
+  const pickAdr = (p) => (isFair ? p.fairAdr : p.avgAdr);
+  const pickKd = (p) => (isFair ? p.fairKd : p.kd);
+  const pickWr = (p) => (isFair ? p.fairWinRate : p.winRate);
+  const pickHs = (p) => (isFair ? p.fairHs : p.avgHs);
+
+  for (let i = 0; i < rows.length; i += 1) {
+    const p = rows[i];
+    const ry = theadY + theadH + i * rowH;
+    const cy = ry + rowH / 2;
+
+    if (i % 2 === 1) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+      ctx.fillRect(innerX, ry, tableWidth, rowH);
+    }
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(innerX, ry + rowH);
+    ctx.lineTo(innerX + tableWidth, ry + rowH);
+    ctx.stroke();
+
+    const dispScore = pickScore(p);
+    const dispWr = pickWr(p);
+    const dispKd = pickKd(p);
+    const dispAdr = pickAdr(p);
+    const dispHs = pickHs(p);
+
+    for (const col of colPositions) {
+      const centerX = col.x + col.width / 2;
+      if (col.key === 'rank') {
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.font = `700 13px ${monoFamily}`;
+        ctx.fillStyle = i < 3 ? '#F3CE74' : '#cbd5e1';
+        ctx.fillText(formatLobbyCount(i + 1), centerX, cy);
+      } else if (col.key === 'player') {
+        const nameX = isRtl ? col.x + col.width - 12 : col.x + 12;
+        ctx.direction = isRtl ? 'rtl' : 'ltr';
+        ctx.textAlign = isRtl ? 'right' : 'left';
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `600 13.5px ${fontFamily}`;
+        let displayName = String(p.name || p.id);
+        if (displayName.length > 24) displayName = `${displayName.slice(0, 23)}…`;
+        ctx.fillText(displayName, nameX, p.lowSample ? cy - 8 : cy);
+        if (p.lowSample || (Array.isArray(p.goldMedals) && p.goldMedals.length)) {
+          const tags = [];
+          if (p.lowSample) tags.push(pickLobbyText('Low sample', 'کم‌نمونه'));
+          if (p.goldMedals?.length) tags.push(pickLobbyText(`${p.goldMedals.length} Gold`, `${fmtDigits(p.goldMedals.length)} طلا`));
+          ctx.fillStyle = '#e5b96b';
+          ctx.font = `500 10.5px ${fontFamily}`;
+          ctx.fillText(tags.join(' · '), nameX, p.lowSample ? cy + 9 : cy + 12);
+        }
+      } else if (col.key === 'score') {
+        const pillW = 54;
+        const pillH = 22;
+        const pillY = isFair && p.games > 0 ? cy - 17 : cy - pillH / 2;
+        drawRoundedRectPath(ctx, centerX - pillW / 2, pillY, pillW, pillH, 5);
+        ctx.fillStyle = 'rgba(212, 175, 55, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.48)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#F3CE74';
+        ctx.font = `700 13px ${monoFamily}`;
+        ctx.fillText(fmtDigits(dispScore.toFixed(1)), centerX, pillY + pillH / 2 + 0.5);
+
+        if (isFair && p.games > 0) {
+          ctx.direction = isRtl ? 'rtl' : 'ltr';
+          ctx.fillStyle = '#8b9bb0';
+          ctx.font = `500 10.5px ${fontFamily}`;
+          ctx.fillText(pickLobbyText(`raw ${p.overallScore.toFixed(1)}`, `خام ${fmtDigits(p.overallScore.toFixed(1))}`), centerX, cy + 14);
+        }
+      } else if (col.key === 'games') {
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `600 13px ${monoFamily}`;
+        ctx.fillText(formatLobbyCount(p.games), centerX, isFair && p.games > 0 ? cy - 7 : cy);
+        if (isFair && p.games > 0) {
+          ctx.fillStyle = '#8b9bb0';
+          ctx.font = `500 10.5px ${monoFamily}`;
+          ctx.fillText(fmtDigits(`${p.sampleWeightPct}%`), centerX, cy + 10);
+        }
+      } else if (col.key === 'wr') {
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `600 13px ${monoFamily}`;
+        ctx.fillText(fmtDigits(`${dispWr.toFixed(0)}%`), centerX, cy);
+      } else if (col.key === 'kd') {
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `600 13px ${monoFamily}`;
+        ctx.fillText(fmtDigits(dispKd.toFixed(2)), centerX, cy);
+      } else if (col.key === 'adr') {
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `600 13px ${monoFamily}`;
+        ctx.fillText(dispAdr !== null ? fmtDigits(dispAdr.toFixed(1)) : '—', centerX, cy);
+      } else if (col.key === 'hs') {
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `600 13px ${monoFamily}`;
+        ctx.fillText(dispHs !== null ? fmtDigits(`${dispHs.toFixed(0)}%`) : '—', centerX, cy);
+      } else if (col.key === 'medals') {
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.medalsCount > 0 ? '#F3CE74' : '#94a3b8';
+        ctx.font = `600 13px ${monoFamily}`;
+        ctx.fillText(formatLobbyCount(p.medalsCount), centerX, cy);
+      }
+    }
+  }
+
+  // Minimal footer stamp
+  const footY = theadY + theadH + rows.length * rowH + footH / 2 + 2;
+  ctx.direction = isRtl ? 'rtl' : 'ltr';
+  ctx.fillStyle = '#64748b';
+  ctx.font = `500 11px ${fontFamily}`;
+  ctx.textAlign = isRtl ? 'right' : 'left';
+  const nowStr = new Date().toISOString().slice(0, 10);
+  ctx.fillText(`MatchMind CS2 · ${nowStr}`, isRtl ? innerX + tableWidth : innerX, footY);
+
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = `cs2-club-leaderboard-${isFair ? 'fair' : 'raw'}-${nowStr}.jpg`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  toast(pickLobbyText('Leaderboard JPEG saved.', 'عکس جدول با فرمت JPEG دانلود شد.'), 'ok');
 }
 
 export async function mount(container, { route } = {}) {
@@ -542,6 +848,11 @@ export async function mount(container, { route } = {}) {
   const onClick = (ev) => {
     if (ev.target?.closest?.('[data-lobby-retry]')) {
       void load(true);
+      return;
+    }
+    if (ev.target?.closest?.('[data-players-export-jpg]')) {
+      const rows = getFilteredSortedPlayers(data, { query, sortBy, ratingMode });
+      void exportLeaderboardJpeg(rows, { ratingMode });
       return;
     }
     const modeBtn = ev.target?.closest?.('[data-players-mode]');

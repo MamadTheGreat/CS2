@@ -115,6 +115,45 @@ export function renderLobbyTeamsPageHtml({
 
   const h2h = computeTeamsHeadToHead(safe);
 
+  const getTeamThermalRole = (team) => {
+    const raw = `${team?.id || ''} ${team?.tag || ''} ${team?.name || ''}`.toLowerCase();
+    if (raw.includes('fartang') || raw.includes('فرتنگ')) return 'fartang';
+    if (raw.includes('bahare') || raw.includes('بهاره')) return 'bahare';
+    return '';
+  };
+  const roleA = getTeamThermalRole(h2h.teamA) || 'fartang';
+  const roleB = getTeamThermalRole(h2h.teamB) || 'bahare';
+
+  const renderThermalBarHtml = (winsA, winsB, opts = {}) => {
+    const totalDecided = (Number(winsA) || 0) + (Number(winsB) || 0);
+    if (totalDecided <= 0) {
+      return `<div class="h2h-bar h2h-bar--neutral" aria-hidden="true"></div>`;
+    }
+    const pctA = Math.round(((Number(winsA) || 0) / totalDecided) * 100);
+    const pctB = 100 - pctA;
+    const isRtl = typeof document !== 'undefined'
+      ? (document.documentElement?.getAttribute('dir') === 'rtl' || document.body?.dir === 'rtl')
+      : (typeof window !== 'undefined' && window.CS2I18n?.getLocale?.() !== 'en');
+    const colorA = roleA === 'bahare' ? '#B4F71E' : '#E52131';
+    const colorB = roleB === 'fartang' ? '#E52131' : '#B4F71E';
+    const leftPct = isRtl ? pctB : pctA;
+    const leftColor = isRtl ? colorB : colorA;
+    const rightColor = isRtl ? colorA : colorB;
+    const gradient =
+      leftPct <= 0
+        ? rightColor
+        : leftPct >= 100
+          ? leftColor
+          : `linear-gradient(90deg, ${leftColor} 0%, ${leftColor} ${Math.max(0, leftPct - 4)}%, ${rightColor} ${Math.min(100, leftPct + 4)}%, ${rightColor} 100%)`;
+    const cls = opts.compact ? 'h2h-bar h2h-bar--thermal h2h-bar--compact' : 'h2h-bar h2h-bar--thermal';
+    const ariaTitle = `${getLocalizedTeamName(h2h.teamA)} ${pctA}% — ${getLocalizedTeamName(h2h.teamB)} ${pctB}%`;
+    return `
+      <div class="${cls}" style="background:${gradient};" title="${esc(ariaTitle)}" aria-label="${esc(ariaTitle)}">
+        <div class="h2h-bar__a h2h-bar__seg--${esc(roleA)}" style="width:${pctA}%"></div>
+        <div class="h2h-bar__b h2h-bar__seg--${esc(roleB)}" style="width:${pctB}%"></div>
+      </div>`;
+  };
+
   const mapBreakdownHtml = h2h.byMap.length
     ? `
       <section class="stack stack--sm">
@@ -122,8 +161,9 @@ export function renderLobbyTeamsPageHtml({
         <div class="h2h-map-grid">
           ${h2h.byMap
             .map((mp) => {
-              const tot = Math.max(1, mp.winsA + mp.winsB);
-              const wPctA = Math.round((mp.winsA / tot) * 100);
+              const tot = mp.winsA + mp.winsB;
+              const wPctA = tot > 0 ? Math.round((mp.winsA / tot) * 100) : 0;
+              const wPctB = tot > 0 ? 100 - wPctA : 0;
               const mapBgUrl = getLobbyMapThumbUrl(mp.mapObj || { id: mp.mapId, name: mp.name });
               return `
                 <article class="h2h-map-card">
@@ -135,14 +175,11 @@ export function renderLobbyTeamsPageHtml({
                       <span class="text-xs text-muted">${esc(pickLobbyText(`${mp.games} games`, `${fmtDigits(mp.games)} بازی`))}</span>
                     </div>
                     <div class="lobby-section-head text-sm num">
-                      <span>${esc(formatLobbyCount(mp.winsA))}</span>
+                      <span class="h2h-map-stat h2h-map-stat--${esc(roleA)}">${esc(formatLobbyCount(mp.winsA))}${tot > 0 ? ` <small>(${esc(fmtDigits(`${wPctA}%`))})</small>` : ''}</span>
                       <span class="text-muted">—</span>
-                      <span>${esc(formatLobbyCount(mp.winsB))}</span>
+                      <span class="h2h-map-stat h2h-map-stat--${esc(roleB)}">${esc(formatLobbyCount(mp.winsB))}${tot > 0 ? ` <small>(${esc(fmtDigits(`${wPctB}%`))})</small>` : ''}</span>
                     </div>
-                    <div class="h2h-bar" aria-hidden="true">
-                      <div class="h2h-bar__a" style="width:${wPctA}%"></div>
-                      <div class="h2h-bar__b" style="width:${100 - wPctA}%"></div>
-                    </div>
+                    ${renderThermalBarHtml(mp.winsA, mp.winsB, { compact: true })}
                   </div>
                 </article>`;
             })
@@ -216,10 +253,7 @@ export function renderLobbyTeamsPageHtml({
           </div>
         </div>
       </section>
-      <div class="h2h-bar" aria-hidden="true">
-        <div class="h2h-bar__a" style="width:${h2h.pctA}%"></div>
-        <div class="h2h-bar__b" style="width:${h2h.pctB}%"></div>
-      </div>
+      ${renderThermalBarHtml(h2h.winsA, h2h.winsB)}
       ${mapBreakdownHtml}
       ${clashesHtml}
     </div>`;

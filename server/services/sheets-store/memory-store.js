@@ -135,6 +135,11 @@ export function saveCategoryInMemory(item) {
 
 export function saveMapInMemory(item) {
   const mapId = item?.id ? clean(item.id, 80) : '';
+  const parseFlag = (val, fallback) => {
+    if (typeof val === 'boolean') return val;
+    if (val !== undefined && val !== null && val !== '') return String(val).toLowerCase() !== 'false';
+    return fallback;
+  };
   if (mapId) {
     const existing = memoryStore.maps.find((m) => String(m.id) === mapId);
     if (!existing) throw createError('مپ مورد نظر یافت نشد.', 404);
@@ -144,25 +149,46 @@ export function saveMapInMemory(item) {
     if (item.image !== undefined && String(item.image || '').trim()) {
       existing.image = validateImageDataUrl(item.image);
     }
-    if (typeof item.active === 'boolean') {
-      existing.active = item.active;
+    const prevActive = existing.active !== false;
+    const prevBo3 = existing.bo3Active !== undefined ? existing.bo3Active !== false : prevActive;
+    const prevBo5 = existing.bo5Active !== undefined ? existing.bo5Active !== false : prevActive;
+    const hasPoolField = item.bo3Active !== undefined || item.bo5Active !== undefined;
+    if (hasPoolField) {
+      existing.bo3Active = parseFlag(item.bo3Active, prevBo3);
+      existing.bo5Active = parseFlag(item.bo5Active, prevBo5);
+      existing.active = Boolean(existing.bo3Active || existing.bo5Active);
     } else if (item.active !== undefined) {
-      existing.active = String(item.active).toLowerCase() !== 'false';
+      const nextActive = parseFlag(item.active, prevActive);
+      existing.active = nextActive;
+      existing.bo3Active = nextActive;
+      existing.bo5Active = nextActive;
     }
-    return { id: mapId, active: existing.active !== false };
+    return {
+      id: mapId,
+      active: existing.active !== false,
+      bo3Active: existing.bo3Active !== false,
+      bo5Active: existing.bo5Active !== false,
+    };
   }
   const name = clean(item?.name, 60);
   if (!name) throw createError('نام مپ را وارد کنید.', 400);
   const newId = uid();
-  const nextActive = item?.active !== undefined ? Boolean(item.active) : true;
+  const baseActive = item?.active !== undefined ? parseFlag(item.active, true) : true;
+  const hasBo3 = item?.bo3Active !== undefined;
+  const hasBo5 = item?.bo5Active !== undefined;
+  const nextBo3 = hasBo3 ? parseFlag(item.bo3Active, true) : baseActive;
+  const nextBo5 = hasBo5 ? parseFlag(item.bo5Active, true) : baseActive;
+  const nextActive = hasBo3 || hasBo5 ? Boolean(nextBo3 || nextBo5) : baseActive;
   memoryStore.maps.push({
     id: newId,
     name,
     image: validateImageDataUrl(item?.image),
     active: nextActive,
+    bo3Active: nextBo3,
+    bo5Active: nextBo5,
     createdAt: new Date().toISOString(),
   });
-  return { id: newId, active: nextActive };
+  return { id: newId, active: nextActive, bo3Active: nextBo3, bo5Active: nextBo5 };
 }
 
 export function savePlayerInMemory(item) {

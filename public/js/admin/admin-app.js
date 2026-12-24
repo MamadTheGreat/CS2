@@ -761,17 +761,41 @@ function renderTeamsTab(data) {
     </div>`;
 }
 
+function isMapInBo3Pool(m) {
+  if (!m) return false;
+  if (m.bo3Active !== undefined && m.bo3Active !== null && m.bo3Active !== '') {
+    return m.bo3Active !== false && String(m.bo3Active).toLowerCase() !== 'false';
+  }
+  return m.active !== false;
+}
+
+function isMapInBo5Pool(m) {
+  if (!m) return false;
+  if (m.bo5Active !== undefined && m.bo5Active !== null && m.bo5Active !== '') {
+    return m.bo5Active !== false && String(m.bo5Active).toLowerCase() !== 'false';
+  }
+  return m.active !== false;
+}
+
 function renderMapsTab(data) {
-  const activeCount = data.maps.filter((m) => m.active !== false).length;
+  const bo3Count = data.maps.filter(isMapInBo3Pool).length;
+  const bo5Count = data.maps.filter(isMapInBo5Pool).length;
   const rowsHtml = data.maps.map((m) => {
     const imgSrc = safeImgUrl(m.image);
-    const isActive = m.active !== false;
+    const inBo3 = isMapInBo3Pool(m);
+    const inBo5 = isMapInBo5Pool(m);
     return `
       <tr>
         <td>
           <label class="admin-pool-check">
-            <input type="checkbox" data-toggle-map-active="${esc(m.id)}" ${isActive ? 'checked' : ''} ${state.busy ? 'disabled' : ''}>
-            <span class="${isActive ? 'admin-badge admin-badge--ok' : 'admin-badge admin-badge--muted'}">${esc(isActive ? tr('In Draft', 'فعال در درفت') : tr('Excluded', 'غیرفعال'))}</span>
+            <input type="checkbox" data-toggle-map-pool="bo3" data-map-id="${esc(m.id)}" ${inBo3 ? 'checked' : ''} ${state.busy ? 'disabled' : ''}>
+            <span class="${inBo3 ? 'admin-badge admin-badge--ok' : 'admin-badge admin-badge--muted'}">${esc(inBo3 ? tr('BO3 On', 'فعال') : tr('Off', 'خاموش'))}</span>
+          </label>
+        </td>
+        <td>
+          <label class="admin-pool-check">
+            <input type="checkbox" data-toggle-map-pool="bo5" data-map-id="${esc(m.id)}" ${inBo5 ? 'checked' : ''} ${state.busy ? 'disabled' : ''}>
+            <span class="${inBo5 ? 'admin-badge admin-badge--ok' : 'admin-badge admin-badge--muted'}">${esc(inBo5 ? tr('BO5 On', 'فعال') : tr('Off', 'خاموش'))}</span>
           </label>
         </td>
         <td>${imgSrc ? `<img class="admin-thumb" src="${esc(imgSrc)}" alt="" loading="lazy">` : '—'}</td>
@@ -782,11 +806,16 @@ function renderMapsTab(data) {
       </tr>`;
   }).join('');
 
-  const poolWarning = activeCount < 5
-    ? `<div class="admin-warn-box">${esc(tr(`Only ${activeCount} maps are active. Select at least 5 maps for BO5 draft and 7 for standard BO3 veto.`, `فقط ${activeCount} مپ فعال است. برای درفت BO5 حداقل ۵ مپ و برای وتوی BO3 حداقل ۷ مپ فعال پیشنهاد می‌شود.`))}</div>`
-    : activeCount < 7
-      ? `<div class="admin-warn-box">${esc(tr(`${activeCount} maps active — BO5 is ready, and standard BO3 veto works best with 7 active maps.`, `${activeCount} مپ فعال است — درفت BO5 آماده است؛ برای وتوی استاندارد BO3 حداقل ۷ مپ فعال پیشنهاد می‌شود.`))}</div>`
-      : '';
+  const warnings = [];
+  if (bo3Count < 7) {
+    warnings.push(tr(`BO3 has ${bo3Count} active maps (7 maps recommended for standard BO3 veto).`, `درفت BO3 فقط ${bo3Count} مپ فعال دارد (برای وتوی استاندارد BO3 حداقل ۷ مپ فعال پیشنهاد می‌شود).`));
+  }
+  if (bo5Count < 5) {
+    warnings.push(tr(`BO5 has ${bo5Count} active maps (at least 5 maps required for BO5 draft).`, `درفت BO5 فقط ${bo5Count} مپ فعال دارد (برای درفت BO5 حداقل ۵ مپ فعال لازم است).`));
+  }
+  const poolWarning = warnings.length
+    ? `<div class="admin-warn-box">${warnings.map((w) => `<div>${esc(w)}</div>`).join('')}</div>`
+    : '';
 
   return `
     <div class="admin-grid">
@@ -802,8 +831,12 @@ function renderMapsTab(data) {
             <input id="map-image" name="image" class="admin-input" placeholder="/assets/maps/mirage.webp">
           </div>
           <label class="admin-pool-check">
-            <input type="checkbox" name="active" value="1" checked>
-            <span>${esc(tr('Include in BO3 / BO5 map draft', 'نمایش در درفت مپ BO3 و BO5'))}</span>
+            <input type="checkbox" name="bo3Active" value="1" checked>
+            <span>${esc(tr('Include in BO3 map draft', 'نمایش در درفت BO3'))}</span>
+          </label>
+          <label class="admin-pool-check">
+            <input type="checkbox" name="bo5Active" value="1" checked>
+            <span>${esc(tr('Include in BO5 map draft', 'نمایش در درفت BO5'))}</span>
           </label>
           <div class="admin-form-actions">
             <button type="submit" class="btn btn--primary" ${state.busy ? 'disabled' : ''}>${esc(tr('Save Map', 'ثبت مپ'))}</button>
@@ -813,11 +846,14 @@ function renderMapsTab(data) {
       <section class="admin-card">
         <div class="admin-card-head">
           <h2 class="admin-card-title">${esc(tr('Map Pool', 'مجموعه مپ‌ها'))} (${data.maps.length})</h2>
-          <span class="admin-badge admin-badge--ok">${esc(tr(`${activeCount} Active for BO3/BO5`, `${activeCount} مپ فعال برای درفت`))}</span>
+          <div class="admin-form-actions" style="gap:6px;">
+            <span class="admin-badge admin-badge--ok">${esc(tr(`BO3: ${bo3Count}`, `BO3: ${bo3Count} مپ`))}</span>
+            <span class="admin-badge admin-badge--ok">${esc(tr(`BO5: ${bo5Count}`, `BO5: ${bo5Count} مپ`))}</span>
+          </div>
         </div>
         ${poolWarning}
         ${data.maps.length
-          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('BO3/BO5 Draft', 'درفت BO3/BO5'))}</th><th>${esc(tr('Preview', 'پیش‌نمایش'))}</th><th>${esc(tr('Name', 'نام'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('BO3 Draft', 'درفت BO3'))}</th><th>${esc(tr('BO5 Draft', 'درفت BO5'))}</th><th>${esc(tr('Preview', 'پیش‌نمایش'))}</th><th>${esc(tr('Name', 'نام'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
           : `<div class="admin-empty">${esc(tr('No maps added yet.', 'هنوز مپی ثبت نشده است.'))}</div>`}
       </section>
     </div>`;
@@ -1268,10 +1304,17 @@ async function saveItem(type, item, { preserveMatchDraft = false } = {}) {
   }
 }
 
-async function toggleMapActive(mapId, nextActive) {
+async function toggleMapPool(mapId, pool, nextEnabled) {
+  const field = pool === 'bo3' ? 'bo3Active' : 'bo5Active';
+  const label = pool === 'bo3' ? 'BO3' : 'BO5';
   const target = state.data.maps.find((m) => String(m.id) === String(mapId));
-  const prevActive = target ? target.active !== false : !nextActive;
-  if (target) target.active = nextActive;
+  const prevBo3 = target ? isMapInBo3Pool(target) : true;
+  const prevBo5 = target ? isMapInBo5Pool(target) : true;
+  const prevActive = target ? target.active !== false : true;
+  if (target) {
+    target[field] = Boolean(nextEnabled);
+    target.active = Boolean(isMapInBo3Pool(target) || isMapInBo5Pool(target));
+  }
   state.busy = true;
   state.error = '';
   render();
@@ -1281,18 +1324,25 @@ async function toggleMapActive(mapId, nextActive) {
       body: JSON.stringify({
         pin: state.pin,
         type: 'maps',
-        item: { id: String(mapId), active: Boolean(nextActive) },
+        item: {
+          id: String(mapId),
+          [field]: Boolean(nextEnabled),
+        },
       }),
     });
     state.data = normalizeData(next);
     showToast(
-      nextActive
-        ? tr('Map added to BO3/BO5 draft pool.', 'مپ در درفت BO3/BO5 فعال شد.')
-        : tr('Map excluded from BO3/BO5 draft pool.', 'مپ از درفت BO3/BO5 خارج شد.'),
+      nextEnabled
+        ? tr(`Map enabled for ${label} draft.`, `مپ در درفت ${label} فعال شد.`)
+        : tr(`Map disabled for ${label} draft.`, `مپ از درفت ${label} خارج شد.`),
       'ok'
     );
   } catch (err) {
-    if (target) target.active = prevActive;
+    if (target) {
+      target.bo3Active = prevBo3;
+      target.bo5Active = prevBo5;
+      target.active = prevActive;
+    }
     state.error = err?.message || tr('Failed to update map pool.', 'به‌روزرسانی وضعیت مپ ناموفق بود.');
     showToast(state.error, 'err');
   } finally {
@@ -1944,10 +1994,11 @@ function bindEvents(root) {
     void runAdminScoreboardOcr(root);
   });
 
-  root.querySelectorAll('[data-toggle-map-active]').forEach((chk) => {
+  root.querySelectorAll('[data-toggle-map-pool]').forEach((chk) => {
     chk.addEventListener('change', () => {
-      const mapId = chk.getAttribute('data-toggle-map-active') || '';
-      void toggleMapActive(mapId, Boolean(chk.checked));
+      const pool = chk.getAttribute('data-toggle-map-pool') === 'bo3' ? 'bo3' : 'bo5';
+      const mapId = chk.getAttribute('data-map-id') || '';
+      void toggleMapPool(mapId, pool, Boolean(chk.checked));
     });
   });
 
@@ -2093,10 +2144,14 @@ function bindEvents(root) {
       showToast(tr('Image URL must start with /assets/, https://, http://, or valid image data URL.', 'آدرس تصویر نامعتبر است.'), 'err');
       return;
     }
+    const bo3Active = fd.get('bo3Active') === '1';
+    const bo5Active = fd.get('bo5Active') === '1';
     await saveItem('maps', {
       name: String(fd.get('name') || '').trim(),
       image,
-      active: fd.get('active') === '1',
+      active: bo3Active || bo5Active,
+      bo3Active,
+      bo5Active,
     });
   });
 
