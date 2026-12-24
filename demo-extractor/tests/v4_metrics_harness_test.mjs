@@ -80,6 +80,13 @@ export function validateAgainstSchema(root, schemaNode, value, loc = '$', errors
     if (schema.maximum !== undefined && value > schema.maximum) errors.push(`${loc}: > max ${schema.maximum}`);
     if (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum) errors.push(`${loc}: <= ${schema.exclusiveMinimum}`);
   }
+  if (typeof value === 'string') {
+    if (schema.minLength !== undefined && value.length < schema.minLength) errors.push(`${loc}: length < ${schema.minLength}`);
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) errors.push(`${loc}: length > ${schema.maxLength}`);
+    if (schema.pattern !== undefined && !(new RegExp(schema.pattern).test(value))) {
+      errors.push(`${loc}: ${JSON.stringify(value)} does not match pattern ${schema.pattern}`);
+    }
+  }
   if (Array.isArray(value)) {
     if (schema.minItems !== undefined && value.length < schema.minItems) errors.push(`${loc}: items < ${schema.minItems}`);
     if (schema.maxItems !== undefined && value.length > schema.maxItems) errors.push(`${loc}: items > ${schema.maxItems}`);

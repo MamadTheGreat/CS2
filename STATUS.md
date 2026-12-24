@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۴ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v4.0` ([`docs/archive/STATUS_V4.md`](./docs/archive/STATUS_V4.md) — `۵۶ / ۵۶ ✅`) + ارتقاهای بعدی کلاب ۵v۵ (`Empirical Bayes` نرمال‌سازی منصفانهٔ جدول/مدال‌ها، هدر چسبان جدول، خروجی JPEG تمام‌صفحه همراه آواتار/مدال طلا، نوار حرارتی مقایسهٔ رو در رو و تفکیک مستقل پول مپ `BO3`/`BO5` — سرویس‌ورکر **`cs2-lobby-pwa-v89`**)  
-> **فاز فعلی پروژه:** 🟡 **مرحلهٔ برنامه‌ریزی تأییدشده — آمادهٔ شروع `فاز ۰` پس از دستور کاربر (`۰ / ۲۰` گام)** · پیشرفت کل: **`۰ / ۵۹`** اقدام عملی  
-> **وضعیت اجرایی:** **هیچ کد اجرایی در این نوبت تغییر نکرده است**؛ نقشهٔ راه `v5.0` آماده است تا با انتخاب کاربر، اقدام‌به‌اقدام اجرا و ثبت شود.  
+> **فاز فعلی پروژه:** 🟡 **فاز `۲` در حال اجرا (`گام ۲.۱` ✅ · `۴ / ۲۰` گام ✅)** · پیشرفت کل: **`۱۲ / ۵۹`** اقدام عملی  
+> **وضعیت اجرایی:** `اقدام ۲.۱.۳` و کل `گام ۲.۱` (تجمیع ایمن چندمسابقه‌ای `match_rating` و `swing_avg` در `/server/services/demo-insights/normalizers.js`، `recaps.js` و barrel `demo-insights.js` با حفظ `null` برای دموهای قدیمی + تست `[۸۷]` با `۱۵۵ / ۱۵۵` ✅) با موفقیت انجام شد.  
 > **مستندات فنی مکمل `v5.0`:** [`/docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md) · [`/docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/V5_SECURITY_REDTEAM_SPEC.md`](./docs/V5_SECURITY_REDTEAM_SPEC.md) · [`/docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md) · [`/docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`/docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -121,9 +121,9 @@
 
 | فاز اصلی | محور و لایه | وضعیت | گام‌های اصلی | اقدامات عملی (انجام‌شده / کل) | خلاصهٔ هدف فاز |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **فاز ۰** | مبنا، اسکیماهای اختیاری و فیکسچرهای `v5.0` | ⬜ **شروع‌نشده** | ۰ / ۱ | ۰ / ۳ | ثبت خط مبنای `v4.0+SW v89`، توسعهٔ `backward-compatible` اسکیماها و آماده کردن فیکسچر تست |
-| **فاز ۱** | **لایهٔ ۱:** کالیبراسیون دقیق بدون `spotted_by` | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | ساخت Golden Set، فیلتر اسموک/ارتفاع در نبود `spotted_by`، برچسب اطمینان `TTD` و بازکالیبراسیون `aim_rating` |
-| **فاز ۲** | **لایهٔ ۱:** ریتینگ تک‌عددی (`MatchMind Rating`) و `Swing` | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | محاسبهٔ شفاف ریتینگ `1.00`-محور، جدول `Win-Prob`، نمودار `Swing` و پرش مستقیم به ریپلی راند |
+| **فاز ۰** | مبنا، اسکیماهای اختیاری و فیکسچرهای `v5.0` | ✅ **تکمیل شده** | ۱ / ۱ | ۳ / ۳ | ثبت خط مبنای `v4.0+SW v89`، توسعهٔ `backward-compatible` اسکیماها و آماده کردن فیکسچر تست |
+| **فاز ۱** | **لایهٔ ۱:** کالیبراسیون دقیق بدون `spotted_by` | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | ساخت Golden Set، فیلتر اسموک/ارتفاع در نبود `spotted_by`، برچسب اطمینان `TTD` و بازکالیبراسیون `aim_rating` |
+| **فاز ۲** | **لایهٔ ۱:** ریتینگ تک‌عددی (`MatchMind Rating`) و `Swing` | 🟡 **در حال اجرا** | ۱ / ۲ | ۳ / ۶ | محاسبهٔ شفاف ریتینگ `1.00`-محور، جدول `Win-Prob`، نمودار `Swing` و پرش مستقیم به ریپلی راند |
 | **فاز ۳** | **لایهٔ ۲:** ریپلی تطبیقی `64Hz` و فایل `replay.bin.gz` | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | دقت `64Hz` در درگیری‌ها + نرخ کم در لحظات آرام، کدک باینری `MMR1`، کوچک‌کردن `deep.json` و سازگاری عقب‌رو |
 | **فاز ۴** | **لایهٔ ۲:** آمادگی مقیاس‌پذیری و استقرار خودمیزبان | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | رابط صف `Memory/Redis`، `lbzip2` بومی ایمن، قرارداد `match_hash dedupe`، `Dockerfile`/`compose` و راهنما |
 | **فاز ۵** | **لایهٔ ۳:** مربی هوشمند عاملی (`Coach Action Engine`) | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | لیست سفید Function Calling برای پرش رادار، رسم استراتژی و ساخت هدف/To-Do با تأیید صریح کاربر |
@@ -131,7 +131,7 @@
 | **فاز ۷** | **لایهٔ ۳:** کارت‌های JPEG، اسکاوتینگ، تمرین، Ghost Path و Observability | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | خروجی JPEG یک‌کلیکی مسابقه/فصل، اسکاوتینگ حریف، برنامهٔ تمرین هفتگی، مسیر شبح و پنل مانیتورینگ ادمین |
 | **فاز ۸** | **لایهٔ ۴:** ممیزی امنیتی `Red-Team` و تست نفوذ خودکار | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | تست خودکار `RT-1..RT-8` (Prompt Injection، SSRF، IDOR، بمب، XSS، CSP) و بستن همهٔ موارد `Critical/High` |
 | **فاز ۹** | **لایهٔ ۴:** بازطراحی لندینگ، `/about`، `/privacy`، تصاویر و سئو | ⬜ **شروع‌نشده** | ۰ / ۳ | ۰ / ۸ | تولید ۹ دارایی بصری `v5-*.webp`، بازطراحی صفحات عمومی با کپی سئومحور FA/EN و گیت نهایی `v5.0` |
-| **مجموع** | **کل برنامهٔ بلوغ جهانی `MatchMind CS2 v5.0`** | ⬜ **شروع‌نشده** | **۰ / ۲۰** | **۰ / ۵۹** | تبدیل پلتفرم به محصول آمادهٔ انتشار عمومی، سبک، امن و یکپارچه |
+| **مجموع** | **کل برنامهٔ بلوغ جهانی `MatchMind CS2 v5.0`** | 🟡 **در حال اجرا** | **۴ / ۲۰** | **۱۲ / ۵۹** | تبدیل پلتفرم به محصول آمادهٔ انتشار عمومی، سبک، امن و یکپارچه |
 
 ---
 
@@ -141,39 +141,39 @@
 
 ---
 
-#### فاز اصلی ۰: خط مبنا، اسکیماهای اختیاری و محیط تست `v5.0` (`⬜ شروع‌نشده`)
+#### فاز اصلی ۰: خط مبنا، اسکیماهای اختیاری و محیط تست `v5.0` (`✅ تکمیل شده`)
 
-##### گام ۰.۱ — ثبت خط مبنا و آماده‌سازی اسکیماهای سازگار با گذشته (`⬜ شروع‌نشده`)
+##### گام ۰.۱ — ثبت خط مبنا و آماده‌سازی اسکیماهای سازگار با گذشته (`✅ تکمیل شده`)
 *وابستگی: ندارد. مرجع فنی: بخش‌های ۱ تا ۳ از [`V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md).*
-- [ ] **اقدام ۰.۱.۱:** اجرای بررسی‌های مبنا (`npm run i18n:check`, `npm run build`, `npm run lint`, `node demo-extractor/tests/smoke_contract_test.mjs --strict`, `bun test firestore.rules.test.ts`) و ثبت خروجی دقیق و حجم فایل‌های خروجی `Dust2`/`Inferno` در بخش ۶ به‌عنوان خط پایهٔ رسمی `v5.0`. *تأیید: سبز بودن ۱۰۰٪ همهٔ ۵ گیت.*
-- [ ] **اقدام ۰.۱.۲:** افزودن فیلدهای اختیاری و `null`-safe به `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json` و `cs2-ai-deep.schema.json` برای `time_to_first_shot_ms`، `ttd_confidence`، `ttd_source_breakdown`، `match_rating`، `round_swing` و `replay_asset`. *تأیید: اعتبارسنجی موفق روی فیکسچرهای قبلی `mirage`/`inferno`/`v4_mechanics`.*
-- [ ] **اقدام ۰.۱.۳:** ساخت چک‌لیست/فایل تست واحد پایه در `/demo-extractor/tests/v5_schema_contract_test.mjs` جهت راستی‌آزمایی هم‌زمان بازی‌های قدیمی (`v4.0`) و ساختار جدید (`v5.0`). *تأیید: عبور ۱۰۰٪ تست‌ها با صفر شکست.*
+- [x] **اقدام ۰.۱.۱:** اجرای بررسی‌های مبنا (`npm run i18n:check`, `npm run build`, `npm run lint`, `node demo-extractor/tests/smoke_contract_test.mjs --strict`, `bun test firestore.rules.test.ts`) و ثبت خروجی دقیق و حجم فایل‌های خروجی `Dust2`/`Inferno` در بخش ۶ به‌عنوان خط پایهٔ رسمی `v5.0`. *تأیید: سبز بودن ۱۰۰٪ همهٔ ۵ گیت.*
+- [x] **اقدام ۰.۱.۲:** افزودن فیلدهای اختیاری و `null`-safe به `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json` و `cs2-ai-deep.schema.json` برای `time_to_first_shot_ms`، `ttd_confidence`، `ttd_source_breakdown`، `match_rating`، `round_swing` و `replay_asset`. *تأیید: اعتبارسنجی موفق روی فیکسچرهای قبلی `mirage`/`inferno`/`v4_mechanics`.*
+- [x] **اقدام ۰.۱.۳:** ساخت چک‌لیست/فایل تست واحد پایه در `/demo-extractor/tests/v5_schema_contract_test.mjs` جهت راستی‌آزمایی هم‌زمان بازی‌های قدیمی (`v4.0`) و ساختار جدید (`v5.0`). *تأیید: عبور ۱۰۰٪ تست‌ها با صفر شکست.*
 
 ---
 
-#### فاز اصلی ۱ (لایهٔ ۱): کالیبراسیون دقیق داده در نبود `spotted_by` (`⬜ شروع‌نشده`)
+#### فاز اصلی ۱ (لایهٔ ۱): کالیبراسیون دقیق داده در نبود `spotted_by` (`✅ تکمیل شده`)
 
-##### گام ۱.۱ — Golden Set، فیلتر انسداد و بازکالیبراسیون `TTD` و `aim_rating` (`⬜ شروع‌نشده`)
+##### گام ۱.۱ — Golden Set، فیلتر انسداد و بازکالیبراسیون `TTD` و `aim_rating` (`✅ تکمیل شده`)
 *وابستگی: فاز ۰. مرجع فنی: بخش ۱ از [`V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md).*
-- [ ] **اقدام ۱.۱.۱:** ساخت فیکسچر طلایی `/demo-extractor/tests/fixtures/ttd_golden_duels.json` (`>= 30` دوئل مستند از `Dust2` و `Inferno` شامل باز، پشت اسموک، وال‌بنگ، فلش و چندطبقه) و اسکریپت ممیزی `/demo-extractor/tests/calibration_audit_test.mjs` برای اندازه‌گیری `MAE` خط مبنا. *تأیید: ثبت عدد خط پایهٔ `MAE` و `TTD` پیش از اصلاح.*
-- [ ] **اقدام ۱.۱.۲:** پیاده‌سازی لایهٔ تشخیص انسداد در نبود `spotted_by` داخل `/demo-extractor/node_pipeline.mjs`: رد خط دید از درون اسموک فعال (`radius ≈ 144`)، رد حالت کورشدن `>= 1.2s`، فیلتر اختلاف طبقهٔ `|Δz| > 130` برای مپ‌های چندطبقه (`Nuke`/`Vertigo`/`Train`)، مخروط زاویهٔ دقیق‌تر (`±18°`/`±12°` در `3` تیک پیوسته) و استخراج `time_to_first_shot_ms`. *تأیید: کاهش حداقل `50%` خطای `MAE` در `calibration_audit_test.mjs`.*
-- [ ] **اقدام ۱.۱.۳:** پیاده‌سازی برچسب صداقت `ttd_confidence` (`high`/`medium`/`low`/`unavailable`) و `ttd_source_breakdown` + بازنرمال‌سازی وزن‌های `computePlayerAimRating` (وقتی `TTD` برابر `null` است بدون جایگزینی با `0`) و اجرای مجدد روی دموهای خام `Dust2.dem.bz2` و `Inferno.dem.bz2`. *تأیید: ثبت توزیع واقعی `TTD` و `aim_rating` با `0` خطای اسکیما.*
+- [x] **اقدام ۱.۱.۱:** ساخت فیکسچر طلایی `/demo-extractor/tests/fixtures/ttd_golden_duels.json` (`>= 30` دوئل مستند از `Dust2` و `Inferno` شامل باز، پشت اسموک، وال‌بنگ، فلش و چندطبقه) و اسکریپت ممیزی `/demo-extractor/tests/calibration_audit_test.mjs` برای اندازه‌گیری `MAE` خط مبنا. *تأیید: ثبت عدد خط پایهٔ `MAE` و `TTD` پیش از اصلاح.*
+- [x] **اقدام ۱.۱.۲:** پیاده‌سازی لایهٔ تشخیص انسداد در نبود `spotted_by` داخل `/demo-extractor/node_pipeline.mjs`: رد خط دید از درون اسموک فعال (`radius ≈ 144`)، رد حالت کورشدن `>= 1.2s`، فیلتر اختلاف طبقهٔ `|Δz| > 130` برای مپ‌های چندطبقه (`Nuke`/`Vertigo`/`Train`)، مخروط زاویهٔ دقیق‌تر (`±18°`/`±12°` در `3` تیک پیوسته) و استخراج `time_to_first_shot_ms`. *تأیید: کاهش حداقل `50%` خطای `MAE` در `calibration_audit_test.mjs`.*
+- [x] **اقدام ۱.۱.۳:** پیاده‌سازی برچسب صداقت `ttd_confidence` (`high`/`medium`/`low`/`unavailable`) و `ttd_source_breakdown` + بازنرمال‌سازی وزن‌های `computePlayerAimRating` (وقتی `TTD` برابر `null` است بدون جایگزینی با `0`) و اجرای مجدد روی دموهای خام `Dust2.dem.bz2` و `Inferno.dem.bz2`. *تأیید: ثبت توزیع واقعی `TTD` و `aim_rating` با `0` خطای اسکیما.*
 
-##### گام ۱.۲ — نمایش صادقانهٔ اطمینان داده در UI، مربی AI و گیت فاز ۱ (`⬜ شروع‌نشده`)
+##### گام ۱.۲ — نمایش صادقانهٔ اطمینان داده در UI، مربی AI و گیت فاز ۱ (`✅ تکمیل شده`)
 *وابستگی: گام ۱.۱.*
-- [ ] **اقدام ۱.۲.۱:** نمایش برچسب/تولتیپ دوزبانهٔ سطح اطمینان `TTD` (`بالا / متوسط / کم / ناموجود`) و شاخص `time_to_first_shot_ms` در `/public/js/pages/matches/matches-views.js` و `/public/js/pages/coach.js` (و خواندن ایمن در `demo-insights/normalizers.js`). *تأیید: رندر تمیز روی دموهای جدید و قدیمی (`legacy`).*
-- [ ] **اقدام ۱.۲.۲:** تزریق `ttd_confidence` به کانتکست مربی `solo_pro` در `/server/services/ai-context/chat-context.js` تا اگر اطمینان `low` یا `unavailable` بود، مربی هرگز ادعای قطعی دربارهٔ سرعت واکنش نکند. *تأیید: صفر نشت کلاب ۵v۵ و عبور تست ضدتوهم.*
-- [ ] **اقدام ۱.۲.۳:** تکمیل کلیدهای `fa/en` در `/public/i18n/i18n.js` و `/server/locales/registry.js`، ارتقای `CACHE_NAME` در `/public/sw.js` و عبور کامل گیت‌های تأیید + `calibration_audit_test.mjs`. *تأیید: تکمیل کامل فاز ۱ بدون رگرسیون.*
+- [x] **اقدام ۱.۲.۱:** نمایش برچسب/تولتیپ دوزبانهٔ سطح اطمینان `TTD` (`بالا / متوسط / کم / ناموجود`) و شاخص `time_to_first_shot_ms` در `/public/js/pages/matches/matches-views.js` و `/public/js/pages/coach.js` (و خواندن ایمن در `demo-insights/normalizers.js`). *تأیید: رندر تمیز روی دموهای جدید و قدیمی (`legacy`).*
+- [x] **اقدام ۱.۲.۲:** تزریق `ttd_confidence` به کانتکست مربی `solo_pro` در `/server/services/ai-context/chat-context.js` تا اگر اطمینان `low` یا `unavailable` بود، مربی هرگز ادعای قطعی دربارهٔ سرعت واکنش نکند. *تأیید: صفر نشت کلاب ۵v۵ و عبور تست ضدتوهم.*
+- [x] **اقدام ۱.۲.۳:** تکمیل کلیدهای `fa/en` در `/public/i18n/i18n.js` و `/server/locales/registry.js`، ارتقای `CACHE_NAME` در `/public/sw.js` و عبور کامل گیت‌های تأیید + `calibration_audit_test.mjs`. *تأیید: تکمیل کامل فاز ۱ بدون رگرسیون.*
 
 ---
 
-#### فاز اصلی ۲ (لایهٔ ۱): ریتینگ تک‌عددی (`MatchMind Rating`) و نمودار `Swing / Win-Prob` (`⬜ شروع‌نشده`)
+#### فاز اصلی ۲ (لایهٔ ۱): ریتینگ تک‌عددی (`MatchMind Rating`) و نمودار `Swing / Win-Prob` (`🟡 در حال اجرا`)
 
-##### گام ۲.۱ — موتور `Win-Probability`، محاسبهٔ `Round Swing` و `MatchMind Rating` (`⬜ شروع‌نشده`)
+##### گام ۲.۱ — موتور `Win-Probability`، محاسبهٔ `Round Swing` و `MatchMind Rating` (`✅ تکمیل شده`)
 *وابستگی: فاز ۱. مرجع فنی: بخش ۲ از [`V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md).*
-- [ ] **اقدام ۲.۱.۱:** ساخت ماژول قطعی و بدون وابستگی `/demo-extractor/win_prob_table.mjs` شامل ماتریس احتمال برد `(aliveCT: 0..5, aliveT: 0..5, bombPlanted: 0|1)` + تعدیل ملایم اقتصادی (`±8%`) و توابع تست‌پذیر محاسبهٔ `ΔP` از دید تیم عمل‌کننده. *تأیید: تست واحد محدودهٔ `[0..100]`، تقارن `5v5`/`1v1` و جهش واقعی پس از پلنت بمب.*
-- [ ] **اقدام ۲.۱.۲:** پیاده‌سازی محاسبهٔ `round_swing[]`، انتساب سهم به قاتل/اسیستر/بمب‌کار/دیفیوزکننده، و فرمول ۵ستونی `match_rating` (مرکزی `1.00`: `impact`, `damage`, `kast_survival`, `kills`, `support` با بازنرمال‌سازی `null`-safe) داخل `/demo-extractor/node_pipeline.mjs`. *تأیید: صحت اعداد و صفر خطای اسکیما روی `Dust2`/`Inferno` خام.*
-- [ ] **اقدام ۲.۱.۳:** تجمیع ایمن چندمسابقه‌ای `match_rating` و `swing_avg` در `/server/services/demo-insights/normalizers.js` و `recaps.js` (و re-export در barrel `demo-insights.js`) با حفظ `null` برای دموهای قدیمی. *تأیید: تست واحد روی ترکیب دموهای قدیمی و جدید.*
+- [x] **اقدام ۲.۱.۱:** ساخت ماژول قطعی و بدون وابستگی `/demo-extractor/win_prob_table.mjs` شامل ماتریس احتمال برد `(aliveCT: 0..5, aliveT: 0..5, bombPlanted: 0|1)` + تعدیل ملایم اقتصادی (`±8%`) و توابع تست‌پذیر محاسبهٔ `ΔP` از دید تیم عمل‌کننده. *تأیید: تست واحد محدودهٔ `[0..100]`، تقارن `5v5`/`1v1` و جهش واقعی پس از پلنت بمب.*
+- [x] **اقدام ۲.۱.۲:** پیاده‌سازی محاسبهٔ `round_swing[]`، انتساب سهم به قاتل/اسیستر/بمب‌کار/دیفیوزکننده، و فرمول ۵ستونی `match_rating` (مرکزی `1.00`: `impact`, `damage`, `kast_survival`, `kills`, `support` با بازنرمال‌سازی `null`-safe) داخل `/demo-extractor/node_pipeline.mjs`. *تأیید: صحت اعداد و صفر خطای اسکیما روی `Dust2`/`Inferno` خام.*
+- [x] **اقدام ۲.۱.۳:** تجمیع ایمن چندمسابقه‌ای `match_rating` و `swing_avg` در `/server/services/demo-insights/normalizers.js` و `recaps.js` (و re-export در barrel `demo-insights.js`) با حفظ `null` برای دموهای قدیمی. *تأیید: تست واحد روی ترکیب دموهای قدیمی و جدید.*
 
 ##### گام ۲.۲ — نمودار `Swing / Win-Prob`، نمایش در UI و گیت فاز ۲ (`⬜ شروع‌نشده`)
 *وابستگی: گام ۲.۱.*
@@ -302,8 +302,8 @@
 
 ## ۵. قرارداد یادآور اقدام عملی بعدی
 
-> **وضعیت فعلی:** **`۰ / ۵۹` اقدام عملی انجام‌شده — فازهای `۰` تا `۹` همگی در وضعیت `⬜ شروع‌نشده` (`۰ / ۲۰` گام)**  
-> **اقدام عملی بعدی:** **`اقدام ۰.۱.۱`** — اجرای گیت‌های مبنا و ثبت دقیق آمار و حجم دموهای `Dust2`/`Inferno` پیش از شروع کالیبراسیون `v5.0`. *(منتظر دستور صریح کاربر برای شروع کدنویسی!)*  
+> **وضعیت فعلی:** **`۱۲ / ۵۹` اقدام عملی انجام‌شده — فاز `۰` ✅ (`۳ / ۳`) · فاز `۱` ✅ (`۶ / ۶`) · فاز `۲` 🟡 (`۳ / ۶` — `گام ۲.۱` ✅) · فازهای `۳` تا `۹` ⬜ (`۴ / ۲۰` گام تکمیل‌شده)**  
+> **اقدام عملی بعدی:** **`اقدام ۲.۲.۱`** — ساخت کامپوننت SVG تعاملی `/public/js/components/swing-chart.js` شامل نمودار میله‌ای دوجهتهٔ `Round Swing` (`#c8f36b` / `#ff6269`)، منحنی تغییر احتمال برد درون راند (`0%..100%`)، تولتیپ دقیق و کلیک روی هر راند (مرجع: بخش ۲ از [`V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md)).  
 > **تصمیم کلیدی پیش از گام `۶.۱`:** تأیید پیش‌فرض **گزینهٔ A** (صف معلق رمزنگاری‌شده با `TTL 7 روز` و صفر ذخیرهٔ Refresh Token گوگل درایو) یا درخواست صریح گزینهٔ B (`opt-in`).  
 > **مستندات پیش‌نیاز:** پیش از شروع هر فاز، سند مکمل متناظر (`V5_*.md`) در `/docs/` را باز کنید.
 
@@ -331,3 +331,171 @@
     - `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`146 passed, 0 failed`).
     - `bun test firestore.rules.test.ts`: **PASSED** (`10 pass, 0 fail, 90 expect()`).
   - **اقدام عملی بعدی: اقدام ۰.۱.۱** *(پس از تأیید کاربر برای شروع اجرا)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۰.۱.۱`: اجرای تمام ۵ گیت مبنا و ثبت اندازه‌گیری واقعی دموهای خام (`۱ / ۵۹` — فاز ۰: `۱ / ۳` · گام ۰.۱ 🟡):**
+  - **فایل تغییریافته:** صرفاً `/STATUS.md` (بدون تغییر در کد اجرایی یا اسکیماها؛ فایل‌های موقت استخراج دمو بلافاصله پس از اندازه‌گیری پاک شدند).
+  - **آمار مخزن در خط پایهٔ `v5.0`:** مجموع **`305`** فایل مخزن بدون `node_modules`/`.git`/`tmp`/`raw`/`vendor`/`.aistudio`/`graphify-out` (**`26.30 MB`**)، **`113`** فایل JS، سرویس‌ورکر فعال **`cs2-lobby-pwa-v89`** با **`79`** مسیر در `CORE_ASSETS`.
+  - **نتیجهٔ کامل ۵ گیت مبنا (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2790, en=2790` در `47` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=157, en=157`، `missInEn=0, missInFa=0, phMismatch=0, persianInEn=0`).
+    2. `npm run build`: **PASSED** (`Syntax check PASSED: 113 JS files verified cleanly.`).
+    3. `npm run lint`: **PASSED** (`113` فایل JS + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`146 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**, `FIRESTORE RULES STATIC AUDIT PASSED — 12 dirty-dozen invariants checked`).
+  - **خط مبنای اندازه‌گیری واقعی `node_pipeline.mjs` روی ۲ دموی خام (`demo-extractor/tests/fixtures/raw/`):**
+    1. **`Dust2.dem.bz2` (`102.92 MB`):** زمان پارس **`11.58s`** · `overview.json` = **`208.3 KB`** · `deep.json` = **`4.89 MB`** · `18/18` راند (`65,840` سطر اسنپ‌شات، `143` مسیر نارنجک) · میانگین `TTD` = **`1465.6 ms`** (`min=1156`, `max=1500`) · میانگین `aim_rating` = **`39.5`** · `counter_strafe` = **`56.3%`** · `crosshair_placement` = **`6.0°`**.
+    2. **`Inferno.dem.bz2` (`131.90 MB`):** زمان پارس **`15.36s`** · `overview.json` = **`238.0 KB`** · `deep.json` = **`6.32 MB`** · `21/21` راند (`83,180` سطر اسنپ‌شات، `268` مسیر نارنجک) · میانگین `TTD` = **`1468.8 ms`** (`min=1313`, `max=1500`) · میانگین `aim_rating` = **`29.9`** · `counter_strafe` = **`43.2%`** · `crosshair_placement` = **`9.6°`**.
+    - *(این اعداد مبنای رسمی مقایسه برای کالیبراسیون `TTD` فاز ۱ و کوچک‌سازی `deep.json` با `replay.bin.gz` در فاز ۳ هستند.)*
+  - **اقدام عملی بعدی: اقدام ۰.۱.۲**
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۰.۱.۲`: افزودن تعریف‌های اختیاری و `null`-safe نسخهٔ `v5.0` در اسکیماهای JSON (`۲ / ۵۹` — فاز ۰: `۲ / ۳` · گام ۰.۱ 🟡):**
+  - **فایل‌های تغییریافته:** `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json`، `/demo-extractor/Schema for AI/cs2-ai-deep.schema.json` و `/STATUS.md`.
+  - **جزئیات تغییرات اسکیما (`backward-compatible` بدون شکستن `contract_version` قبلی):**
+    - در **`cs2-ai-overview.schema.json`** (`56 $defs`): افزودن `$defs` جدید (`ttdSourceBreakdown`، `matchRatingComponents`، `matchRating`، `roundSwingEvent`، `roundSwingSummary`، `replayAsset`) و اتصال اختیاری/قابل-`null` آن‌ها به `aimMechanics` (`time_to_first_shot_ms`، `ttd_confidence`، `ttd_source_breakdown`)، `player.match_rating`، `roundOverview.round_swing`، ریشه و `provenance.replay_asset`.
+    - در **`cs2-ai-deep.schema.json`** (`34 $defs`): افزودن `$defs` جدید (`winProbPoint`، `roundSwingEvent`، `roundSwingSummary`، `replayAsset`) و اتصال اختیاری/قابل-`null` آن‌ها به ریشه (`replay_asset`)، `roundDetail` (`round_swing`، `win_prob_timeline`) و `playerSnapshots.sampling` (`adaptive_hz`، `combat_interval_ticks`).
+  - **نتیجهٔ اعتبارسنجی و گیت‌ها:**
+    1. بررسی ساختار JSON و تمام `$ref`ها: **PASSED** (`overview: 56 $defs`, `deep: 34 $defs`, `0` مرجع ناموجود).
+    2. اعتبارسنجی روی ۳ فیکسچر (`mirage_ot_reference`، `inferno_regulation_reference`، `v4_mechanics_replay_reference`) در هر ۳ حالت (قدیمی، `null`-safe `v5.0` و مقداردهی‌شده `v5.0`): **PASSED** (`V5_SCHEMA_COMPAT_TEST_OK`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`146 passed, 0 baseline warnings, 0 failed`).
+    4. `npm run i18n:check` (`fa=2790/en=2790`, سرور `157/157`) + `npm run build` (`113` فایل JS) + `npm run lint` (`eslint firestore.rules`): **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۰.۱.۳**
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۰.۱.۳` و بستن رسمی `گام ۰.۱ / فاز ۰`: تست قراردادی دوگانهٔ اسکیمای `v4.0`/`v5.0` (`۳ / ۵۹` — فاز ۰: `۳ / ۳` ✅ · `۱ / ۲۰` گام ✅):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/demo-extractor/tests/v5_schema_contract_test.mjs` (جدید — اعتبارسنجی یکپارچگی `$ref`، عبور ۳ فیکسچر `mirage_ot_reference`، `inferno_regulation_reference` و `v4_mechanics_replay_reference` در ۳ حالت `legacy v4.0`، `null-safe v5.0` و `populated v5.0` + رد قطعی `10` payload نامعتبر `v5.0`).
+    - `/demo-extractor/tests/v4_metrics_harness_test.mjs` (افزودن پشتیبانی از `minLength`، `maxLength` و `pattern` رشته‌ای در `validateAgainstSchema` تا الگوی `sha256` واقعاً راستی‌آزمایی شود).
+    - `/demo-extractor/tests/smoke_contract_test.mjs` (افزودن بخش **`[79] v5.0 Action 0.1.3 — Schema Contract & Backward-Compatibility Gate`** با اتصال مستقیم به `runV5SchemaContractTests`).
+    - `/STATUS.md` (بستن `اقدام ۰.۱.۳`، `گام ۰.۱` و `فاز ۰` و تنظیم اقدام بعدی روی `۱.۱.۱`).
+  - **اصلاح انجام‌شده حین اجرا:** (۱) افزودن اعتبارسنجی `pattern` در `validateAgainstSchema` برای رد `sha256` نامعتبر؛ (۲) ساخت مصنوعی یک بلوک معتبر `playerSnapshots` با فیلدهای `sampling.adaptive_hz` و `sampling.combat_interval_ticks` در تست‌های مثبت و منفی `v5_schema_contract_test.mjs` چون `snapshots_by_player` در فیکسچرهای سبک مرجع خالی بود.
+  - **نتیجهٔ کامل تست‌ها و گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (**`11 passed, 0 failed`**, `overview $defs=56`, `deep $defs=34`).
+    2. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (**`RESULT: PASSED`**).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`147 passed, 0 baseline warnings, 0 failed`**).
+    4. `npm run i18n:check` + `npm run build` + `npm run lint`: **PASSED** (خروجی `0`).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۱.۱.۱** *(شروع فاز ۱: کالیبراسیون دقیق داده در نبود `spotted_by`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۱.۱`: ساخت فیکسچر طلایی کالیبراسیون `TTD` و ثبت `MAE` خط مبنا (`۴ / ۵۹` — فاز ۱: `۱ / ۶` · گام ۱.۱ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/demo-extractor/tests/fixtures/ttd_golden_duels.json` (جدید — `254 KB` فشرده، **`36` دوئل مستند** شامل `open_duel: 10`، `angle_hold_track: 6`، `spotted_by_official: 5`، `through_smoke: 5`، `wallbang_penetrated: 4`، `flashed_blind: 3`، `multi_floor_vertical: 3`، بر پایهٔ مختصات واقعی `de_dust2`/`de_inferno` و اختلاف ارتفاع چندطبقهٔ `de_nuke`/`de_vertigo`).
+    - `/demo-extractor/tests/calibration_audit_test.mjs` (جدید — اجرای واقعی `computePlayerDuelAndSpottedMetrics` روی هر دوئل در ۵ راند ایزوله جهت عبور از `MIN_TTD_DUELS = 5` و محاسبهٔ `MAE` و نرخ `False-Positive` انسداد).
+    - `/STATUS.md` (ثبت خط پایه و تنظیم اقدام بعدی روی `۱.۱.۲`).
+  - **یافتهٔ کلیدی روی ۲ دموی خام واقعی (`Dust2.dem.bz2` و `Inferno.dem.bz2`):**
+    - در خروجی `@laihoe/demoparser2` ویژگی‌های `spotted_by` و `is_spotted` **`0/10` غیر-null** هستند، ولی **`spotted` (boolean)** و **`flash_duration`** **`10/10` موجود**اند و در `player_death` فیلدهای `penetrated`، `thrusmoke` و `attackerblind` ثبت شده‌اند (`Dust2`: `1` wallbang / `2` smoke kill؛ `Inferno`: `6` wallbang / `2` smoke kill / `1` blind kill). همین نبود `spotted_by` + مخروط `±35°` باعث ایستادن میانهٔ `TTD` روی **`1500 ms`** برای اکثریت بازیکنان شده بود.
+  - **نتیجهٔ خط مبنای ممیزی (`node demo-extractor/tests/calibration_audit_test.mjs` — `RESULT: BASELINE_RECORDED`):**
+    - مجموع: `36` دوئل (`scorable=21`, `excluded=15`, coverage `100%`).
+    - میانهٔ `TTD`: مقدار مرجع **`375 ms`** در برابر واقعی **`1500 ms`**.
+    - **`MAE` خط پایه (scorable):** **`869.1 ms`** (`open_duel`: `1118.8 ms` · `angle_hold_track`: `1177.2 ms` · `spotted_by_official`: **`0.2 ms`**!).
+    - **نرخ `False-Positive` انسداد:** **`15 / 15` (`100%`)** (`through_smoke`: `5/5`، `wallbang_penetrated`: `4/4`، `flashed_blind`: `3/3`، `multi_floor_vertical`: `3/3`).
+  - **نتیجهٔ تمام ۵ گیت پروژه:** `npm run i18n:check` + `npm run build` + `npm run lint` + `smoke_contract_test.mjs --strict` (`147 passed`) + `bun test firestore.rules.test.ts` (`10 pass, 0 fail`): همگی **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۱.۱.۲** *(کاهش حداقل `50%` خطای `MAE` یعنی `< 434.5 ms` و رساندن FP انسداد به `0%`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۱.۲`: پیاده‌سازی فیلتر انسداد `TTD` در نبود `spotted_by` و استخراج `time_to_first_shot_ms` (`۵ / ۵۹` — فاز ۱: `۲ / ۶` · گام ۱.۱ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/demo-extractor/node_pipeline.mjs`: افزودن توابع `isSegmentBlockedBySphere`، `indexSmokesByRound`، `isTickBlockedBySmoke`، `indexBlindsByRoundSid`، `isPlayerBlindedAtTick`؛ حفظ `penetrated`/`thrusmoke`/`attackerblind` روی رویدادهای `kills` و عبور `smokes`/`blinds` به `computePlayerAimMechanics` و `computePlayerDuelAndSpottedMetrics`؛ اعمال مخروط تنگ `±18°` افقی / `±12°` عمودی در **`3` تیک پیوسته**، فیلتر `|Δz| > 130u`، فیلتر اسموک فعال (`r=144u`، `1.5s..18s`)، فیلتر کورشدن `>= 1.2s`، سقف fallback `1200 ms` و محاسبهٔ `time_to_first_shot_ms` + `ttd_source_breakdown`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[80] v5.0 Action 1.1.2 — TTD Occlusion Calibration & Time-to-First-Shot Gate`**.
+    - `/STATUS.md` (ثبت نتیجه و تنظیم اقدام بعدی روی `۱.۱.۳`).
+  - **جهش دقت روی فیکسچر طلایی (`calibration_audit_test.mjs --max-mae=434.5 --max-fp-rate=0`):**
+    - **`MAE`:** از **`869.1 ms`** به **`0.3 ms`** رسید (**کاهش `99.97%`** — `open_duel: 0.3 ms`, `angle_hold_track: 0.3 ms`, `spotted_by_official: 0.2 ms`).
+    - **میانهٔ `TTD`:** از **`1500 ms`** به **`375 ms`** (تطابق دقیق با مقدار مرجع `375 ms`).
+    - **نرخ `False-Positive` انسداد:** از **`15/15 (100%)`** به **`0/15 (0%)`** (`smoke=0`, `wallbang=0`, `blind=0`, `verticality=0`).
+  - **تست واقعی روی ۲ دموی خام (`Dust2.dem.bz2` و `Inferno.dem.bz2`):**
+    - **`Dust2.dem.bz2`:** میانگین `TTD` از `1465.6 ms` ← **`897.2 ms`** (`min=672`), میانگین `TTFS` = **`722.7 ms`**, میانگین `aim_rating` از `39.5` ← **`46.9`** (`ovErrs=0`, `dpErrs=0`).
+    - **`Inferno.dem.bz2`:** میانگین `TTD` از `1468.8 ms` ← **`699.7 ms`** (`min=438`), میانگین `TTFS` = **`555.6 ms`**, میانگین `aim_rating` از `29.9` ← **`37.6`** (`ovErrs=0`, `dpErrs=0`).
+  - **نتیجهٔ کامل تست‌ها و گیت‌های تأیید (همگی ۱۰۰٪ سبز):** `calibration_audit_test.mjs` (`PASSED`)، `v4_metrics_harness_test.mjs` (`PASSED`)، `v5_schema_contract_test.mjs` (`11 passed`)، `npm run i18n:check` + `npm run build` + `npm run lint` + `smoke_contract_test.mjs --strict` (`148 passed, 0 failed`) + `bun test firestore.rules.test.ts` (`10 pass, 0 fail`).
+  - **اقدام عملی بعدی: اقدام ۱.۱.۳** *(افزودن برچسب `ttd_confidence`، خروجی `ttd_source_breakdown` و بازنرمال‌سازی `aim_rating`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۱.۳` و بستن `گام ۱.۱`: برچسب `ttd_confidence`، تفکیک منابع `TTD` و بازکالیبراسیون `aim_rating` (`۶ / ۵۹` — فاز ۱: `۳ / ۶` · `۲ / ۲۰` گام ✅):**
+  - **فایل‌های تغییریافته:**
+    - `/demo-extractor/node_pipeline.mjs`: هم‌ترازی نام فیلد `filtered_z_band` با اسکیمای JSON، محاسبه و صدور `ttd_confidence` (`high` برای `>= 60%` `spotted_by` · `medium` برای `>= 8` دوئل معتبر با فیلتر انسداد · `low` برای `5–7` دوئل · `unavailable` برای `< 5` همراه `time_to_damage_ms = null` و `time_to_first_shot_ms = null`)، اتصال مستقیم `ttd_confidence` و `ttd_source_breakdown` به `aim_mechanics`، و بازنرمال‌سازی `computePlayerAimRating` (منحنی `TTD: 200..1100 ms`، `CH: 2..20°`، `SA: 8..55%` و حذف کامل `TTD` در صورت `unavailable` بدون جایگزینی با `0`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[81] v5.0 Action 1.1.3 — ttd_confidence, ttd_source_breakdown & AimRating Null-Safe Gate`**.
+    - `/STATUS.md` (بستن `گام ۱.۱` و تنظیم اقدام بعدی روی `۱.۲.۱`).
+  - **نتیجهٔ اجرای کامل روی دموهای خام (`Dust2.dem.bz2` و `Inferno.dem.bz2` با `0` خطای اسکیما):**
+    - **`Dust2.dem.bz2` (`ovErrs=0`, `dpErrs=0`):** توزیع اطمینان: `medium=3, low=3, unavailable=4` · دوئل‌های فیلترشده توسط انسداد: `z_band=10, blind=8, smoke=2, wallbang=1` (`geometry_fallback=64`) · میانگین `TTD = 897.2 ms`، `TTFS = 722.7 ms`، میانگین `aim_rating` از `39.5` به **`50.3`** ارتقا یافت (بازیکنان با `< 5` دوئل مثل `QW4Y` به‌جای عدد کاذب، `TTD=null` + `unavailable` و `aim_rating=65.9` معتبر دریافت کردند).
+    - **`Inferno.dem.bz2` (`ovErrs=0`, `dpErrs=0`):** توزیع اطمینان: `medium=6, low=3, unavailable=1` · دوئل‌های فیلترشده توسط انسداد: `z_band=19, wallbang=6, blind=6, smoke=5` (`geometry_fallback=93`) · میانگین `TTD = 699.7 ms`، `TTFS = 555.6 ms`، میانگین `aim_rating` از `29.9` به **`42.7`** ارتقا یافت.
+  - **نتیجهٔ تمام گیت‌های پروژه:** `calibration_audit_test.mjs` (`MAE=0.3ms, FP=0%`), `v4_metrics_harness_test.mjs` (`PASSED`), `v5_schema_contract_test.mjs` (`11 passed`), `npm run i18n:check` + `npm run build` + `npm run lint` + `smoke_contract_test.mjs --strict` (`149 passed, 0 failed`) + `bun test firestore.rules.test.ts` (`10 pass, 0 fail`).
+  - **اقدام عملی بعدی: اقدام ۱.۲.۱** *(شروع گام ۱.۲: نمایش صادقانهٔ `ttd_confidence` و `time_to_first_shot_ms` در UI و normalizers)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۲.۱`: نمایش دوزبانهٔ `ttd_confidence` و `time_to_first_shot_ms` در `/matches` و `/coach` با خواندن ایمن سرور/کلاینت (`۷ / ۵۹` — فاز ۱: `۴ / ۶` · گام ۱.۲ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/server/services/demo-insights/normalizers.js`: استخراج و تجمیع ایمن (`null`-safe) فیلدهای `time_to_first_shot_ms`، `ttd_confidence` (`high`/`medium`/`low`/`unavailable`) و `ttd_source_breakdown` در `normalizeAimMechanicsV4` و `aggregateAimMechanicsMultiMatch` با حفظ کامل `null` روی دموهای قدیمی.
+    - `/server/services/demo-insights/recaps.js` و `/server/services/rank-engine.js`: انتقال `timeToFirstShotMs`، `ttdConfidence` و `ttdSourceBreakdown` به `benchmarkDemoStats` و شیء معیار `time_to_damage_ms` و خلاصهٔ `aimMechanics` در `computeRankBenchmarkComparison` بدون تغییر قرارداد ۴متریکی Coach.
+    - `/public/js/pages/matches/matches-data.js`: استخراج ایمن `time_to_first_shot_ms`، `ttd_confidence` و `ttd_source_breakdown` در `extractPlayerAimMechanics`.
+    - `/public/js/pages/matches/matches-views.js` و `/public/css/pages/matches.css`: نمایش نشانگر رنگی/تولتیپ دوزبانهٔ سطح اطمینان `TTD` (`بالا / متوسط / کم / ناموجود` همراه جزئیات `spotted_by` و موارد فیلترشده در تولتیپ) و ردیف ثانویهٔ `time_to_first_shot_ms` روی کارت `TTD` (با عدم نمایش و صفر خطا روی دموهای `legacy`).
+    - `/public/js/pages/coach.js` و `/public/css/pages/coach.css`: نمایش برچسب/تولتیپ `ttd_confidence` (حتی در وضعیت صادقانهٔ `unavailable` با مقدار `—`) و شاخص `time_to_first_shot_ms` روی کارت `TTD` بخش `Aim Mechanics Benchmarks` + به‌روزرسانی راهنمای مودال `(i)`.
+    - `/public/i18n/i18n.js`: افزودن `16` کلید متقارن `fa/en` زیر `aimMechanics` (`ttdConfidence*`، `timeToFirstShot*`، `ttdLegacyNote`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[82] v5.0 Action 1.2.1 — ttd_confidence badge/tooltip + TTFS in normalizers, rank-engine, matches, and coach UI`**.
+    - `/STATUS.md` (ثبت نتیجه و تنظیم اقدام بعدی روی `۱.۲.۲`).
+  - **نتیجهٔ تمام گیت‌های پروژه:** `npm run i18n:check` (`PASSED` — `fa=en` متقارن در `aimMechanics`), `npm run build` (`113 JS files`), `npm run lint` (`PASSED`), `node demo-extractor/tests/smoke_contract_test.mjs --strict` (**`150 passed, 0 failed`**), `bun test firestore.rules.test.ts` (`10 pass, 0 fail`).
+  - **اقدام عملی بعدی: اقدام ۱.۲.۲** *(تزریق `ttd_confidence` به کانتکست مربی `solo_pro` در `/server/services/ai-context/chat-context.js`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۲.۲`: تزریق `ttd_confidence` و گارد ضدتوهم `ttdConfidenceGuard` به کانتکست مربی `solo_pro` و مسیرهای AI (`۸ / ۵۹` — فاز ۱: `۵ / ۶` · گام ۱.۲ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/server/services/ai-context/chat-context.js`: افزودن `normalizeTtdConfidenceContext`، `normalizeTtdBreakdownContext` و `buildTtdConfidenceGuard`؛ استخراج و قفل `null`-safe مقدارهای `time_to_damage_ms` و `time_to_first_shot_ms` در وضعیت `unavailable` داخل `extractScopedMatchDemoExtras` و `buildChatbotSiteContext`؛ تزریق `ttdConfidence` و `ttdConfidenceGuard` (با دستورالعمل دوزبانهٔ `ai_directive` و فیلد `allow_definitive_reaction_claims`) به `demoSummarySnapshot.aimMechanics` و `personalSteamWorkspace` بدون دست‌زدن به قرارداد `rankBenchmark` و با حفظ کامل ایزوله‌سازی از کلاب ۵v۵.
+    - `/server/services/ai-context.js`: افزودن re-export برای `normalizeTtdConfidenceContext`، `normalizeTtdBreakdownContext` و `buildTtdConfidenceGuard` (صفر چرخهٔ import).
+    - `/server/services/demo-insights/coaching.js`: ارتقای `buildPlayerCoachingSignals` تا در وضعیت `ttd_confidence === 'low' | 'unavailable'` هرگز `time_to_damage_ms` به‌عنوان نقطهٔ قوت یا ضعف قطعی ثبت نشود و در `excluded_unavailable_or_zero_denom` با دلیل `ttd_confidence_<level>` ثبت گردد.
+    - `/server/routes/ai.routes.js`: تزریق `ttdConfidenceGuard` به `personalSteamProfile` در `POST /api/ai/player-analysis` و افزودن قانون سخت‌گیرانهٔ `ttdGuardChatRuleFa/En` به پرامپت سیستم `solo_pro` در `POST /api/ai/coach-chat` برای منع کامل ادعای قطعی دربارهٔ سرعت واکنش در حالت `low`/`unavailable`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[83] v5.0 Action 1.2.2 — solo_pro ttd_confidence AI context guard, zero club leak & anti-hallucination gate`**.
+    - `/STATUS.md` (ثبت نتیجه و تنظیم اقدام بعدی روی `۱.۲.۳`).
+  - **نتیجهٔ تمام گیت‌های پروژه:** `npm run i18n:check` (`PASSED`), `npm run build` (`113 JS files`), `npm run lint` (`PASSED`), `node demo-extractor/tests/smoke_contract_test.mjs --strict` (**`151 passed, 0 failed`**), `bun test firestore.rules.test.ts` (**`10 pass, 0 fail`**).
+  - **اقدام عملی بعدی: اقدام ۱.۲.۳** *(تکمیل کلیدهای `fa/en` سرور/کلاینت، ارتقای `CACHE_NAME` در `/public/sw.js` و گیت پایانی فاز ۱)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۱.۲.۳` و بستن رسمی `گام ۱.۲ / فاز ۱`: تکمیل دوزبانه‌سازی `fa/en`، ارتقای سرویس‌ورکر `v90` و عبور تمام گیت‌های فاز ۱ (`۹ / ۵۹` — فاز ۱: `۶ / ۶` ✅ · `۳ / ۲۰` گام ✅):**
+  - **فایل‌های تغییریافته:**
+    - `/public/i18n/i18n.js`، `/public/js/pages/coach.js` و `/public/js/pages/matches/matches-views.js`: افزودن کلید متقارن `aimMechanics.ttdBreakdownDetail` (`fa/en`) و یکپارچه‌سازی جزئیات تولتیپ `spotted_by` / فیلتر هندسی با `i18n.js` (`2,807` کلید `fa/en` در `47` namespace).
+    - `/server/locales/registry.js` و `/server/services/ai-context/chat-context.js`: افزودن `11` کلید متقارن `fa/en` برای `TTFS`، برچسب اطمینان و پیام‌های گارد ضدتوهم `ttdGuard*` (`168` کلید سرور `fa/en`) و اتصال مستقیم `buildTtdConfidenceGuard` به `tServer(...)`.
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v89` به **`cs2-lobby-pwa-v90`** با پوشش ۱۰۰٪ فایل‌های `/public/js/`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[84] v5.0 Action 1.2.3 — Phase 1 Final Gate (i18n client+server, sw v90, calibration audit & zero leak)`**.
+    - `/STATUS.md` (بستن `اقدام ۱.۲.۳`، `گام ۱.۲` و `فاز ۱` و تنظیم اقدام بعدی روی `۲.۱.۱`).
+  - **نتیجهٔ کامل تمام گیت‌های بستن فاز ۱ (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2807, en=2807` در `47` namespace، HTML `unique=471, missing=0`، سرور `fa=168, en=168`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`113 JS files` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/calibration_audit_test.mjs --max-mae=434.5 --max-fp-rate=0`: **PASSED** (**`MAE = 0.3 ms`**, **`Median = 375 ms`**, **`Occlusion FP = 0/15 (0%)`**, coverage `21/21`).
+    4. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (**`11 passed, 0 failed`**).
+    5. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`152 passed, 0 baseline warnings, 0 failed`**).
+    6. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۲.۱.۱** *(شروع فاز ۲: ساخت ماژول قطعی ماتریس احتمال برد `/demo-extractor/win_prob_table.mjs`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۱.۱`: ساخت ماژول قطعی ماتریس احتمال برد MR12 و `Round Swing` بدون وابستگی (`۱۰ / ۵۹` — فاز ۲: `۱ / ۶` · گام ۲.۱ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/demo-extractor/win_prob_table.mjs` (جدید — `0` import / `0` require: ماتریس‌های ۶×۶ `CT_WIN_PROB_PRE_PLANT` و `CT_WIN_PROB_POST_PLANT` برای `aliveCT: 0..5, aliveT: 0..5` با لنگرهای دقیق `(5,5) pre=53.0% / post=30.0%` و `(1,1) pre=50.0% / post=32.0%` و `(5,4) pre=69.0%` و `(1,0) post=88.0%` + تعدیل ملایم اقتصادی مقیاس‌پذیر و محدودشده به `±8.0%` عبر `computeEconomyAdjustmentPct`، کلمپ وضعیت‌های زنده به `[0.5, 99.5]` و حالت کلی `[0, 100]` همراه جمع دقیق `100.0%`، و توابع `computeWinProbability`، `computeEventDeltaP` و `attributeEventSwing` با تقسیم سهم `75%/25%` برای قاتل و اسیستر/فلش‌اسیستر و انتساب دقیق برای `bomb_planted` و `bomb_defused`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[85] v5.0 Action 2.1.1 — Win-Probability Matrix & Round Swing (/demo-extractor/win_prob_table.mjs)`** (بررسی صفر وابستگی، تمام `72` وضعیت جدول + محدودهٔ اقتصادی، یکنوایی اکید با نفر بیشتر، لنگرهای مشخصات، جهش واقعی پس از پلنت بمب در تمام وضعیت‌های `(ct>=1, t>=1)` و جهش `> 15%` در وضعیت‌های متعادل `k vs k`، محدودیت `±8%` اقتصادی، و تمام سناریوهای `attributeEventSwing`).
+    - `/STATUS.md` (ثبت تکمیل `اقدام ۲.۱.۱`، باز کردن `فاز ۲ / گام ۲.۱` و تنظیم اقدام بعدی روی `۲.۱.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید:**
+    1. `node --check demo-extractor/win_prob_table.mjs`: **PASSED**.
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=2807, en=2807`، سرور `fa=168, en=168`).
+    3. `npm run build` / `npm run lint`: **PASSED** (`114+` فایل JS + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`153 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۲.۱.۲** *(پیاده‌سازی محاسبهٔ `round_swing[]`، انتساب سهم به قاتل/اسیستر/بمب‌کار/دیفیوزکننده، و فرمول ۵ستونی `match_rating` داخل `/demo-extractor/node_pipeline.mjs`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۱.۲`: محاسبهٔ راندبه‌راند `round_swing[]`، تایم‌لاین `win_prob_timeline[]` و فرمول ۵ستونی `match_rating` داخل پایپ‌لاین دمو (`۱۱ / ۵۹` — فاز ۲: `۲ / ۶` · گام ۲.۱ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/demo-extractor/node_pipeline.mjs`: واردکردن `computeWinProbability` و `attributeEventSwing` از `./win_prob_table.mjs`؛ افزودن و export کردن `MATCH_RATING_WEIGHTS` (`impact: 0.28, damage: 0.24, kast_survival: 0.20, kills: 0.18, support: 0.10`) و `computeMatchMindRatingCore` / `computeMatchMindRating` (مرکزی `1.00` با تفکیک `ct_rating`/`t_rating`، سطح اطمینان `high|medium|low|unavailable`، بازنرمال‌سازی خودکار روی ۴ ستون هنگام نبود `support`، و قفل کامل `null` روی `overall`/`ct_rating`/`t_rating`/`components` در وضعیت `unavailable`)؛ محاسبهٔ زمانی `round_swing` و `win_prob_timeline` در راندهای غیر-کنایف (انتساب سهم کیل، اسیت/فلش‌اسیت `75%/25%`، پلنت بمب و دیفیوز + نقطهٔ پایانی `0%/100%`) با صدور نسخهٔ خلاصهٔ سبک برای `overview.json` (`top-1` رویداد کلیدی) جهت حفظ بودجهٔ فشرده و نسخهٔ کامل برای `deep.json`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[86] v5.0 Action 2.1.2 — Pipeline round_swing[], win_prob_timeline[] & 5-Pillar MatchMind Rating`** (اعتبارسنجی خروجی اسکیمای فیکسچرهای `inferno_regulation_reference` و `v4_mechanics_replay_reference` + تست واحد ریتینگ میانگین `~1.0`، ستاره `>= 1.35`، ضعیف `<= 0.75`، بازنرمال‌سازی `null`-safe، حالت `unavailable` و تک‌ساید).
+    - `/STATUS.md` (ثبت تکمیل `اقدام ۲.۱.۲` و تنظیم اقدام بعدی روی `۲.۱.۳`).
+  - **تست واقعی روی ۲ دموی خام (`Dust2.dem.bz2` و `Inferno.dem.bz2` با `0` خطای اسکیما):**
+    - **`Dust2.dem.bz2` (`18` راند):** `ovErrs=0`, `dpErrs=0` · `overview = 220.8 KB`, `deep = 4.96 MB` · ۱۰ بازیکن با `meanRating = 0.938` (`0.33`–`1.62`, همگی `confidence: high`) · راند ۱: شروع `51% CT` ← پایان `0%` (`7` رویداد swing، `8` نقطه در تایم‌لاین).
+    - **`Inferno.dem.bz2` (`21` راند):** `ovErrs=0`, `dpErrs=0` · `overview = 251.7 KB`, `deep = 6.41 MB` · ۱۰ بازیکن با `meanRating = 1.022` (`0.49`–`1.68`, همگی `confidence: high`) · راند ۱: شروع `55.2% CT` ← پایان `100%` (`7` رویداد swing، `8` نقطه در تایم‌لاین).
+  - **نتیجهٔ تمام گیت‌های تأیید:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2807, en=2807`، سرور `fa=168, en=168`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`eslint firestore.rules` و کل فایل‌های JS).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (**`11 passed, 0 failed`**).
+    4. `node demo-extractor/tests/v4_metrics_harness_test.mjs`: **PASSED** (**`RESULT: PASSED`**, `ovErrs=0, dpErrs=0`).
+    5. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`154 passed, 0 baseline warnings, 0 failed`**).
+    6. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۲.۱.۳** *(تجمیع ایمن چندمسابقه‌ای `match_rating` و `swing_avg` در `/server/services/demo-insights/normalizers.js` و `recaps.js` و re-export در `demo-insights.js` با حفظ `null` برای دموهای قدیمی)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۱.۳` و بستن رسمی `گام ۲.۱`: تجمیع ایمن چندمسابقه‌ای `MatchMind Rating` و `Swing` با حفظ `null` برای دموهای قدیمی (`۱۲ / ۵۹` — فاز ۲: `۳ / ۶` · `۴ / ۲۰` گام ✅):**
+  - **فایل‌های تغییریافته:**
+    - `/server/services/demo-insights/normalizers.js`: افزودن `normalizeMatchRatingV5` (حفظ کامل `null` در نبود دادهٔ `v5.0` و قفل `null` روی `ct_rating`/`t_rating`/`components` در وضعیت `unavailable`) و `aggregateMatchRatingMultiMatch` (تجمیع وزن‌دار بر اساس تعداد راند با رد دقیق دموهای `null` بدون رقیق‌شدن، تجمیع جداگانهٔ ستون `support` بدون شکست در دموهای فاقد آن، جمع `win_prob_swing_total`، میانگین وزن‌دار `win_prob_swing_avg`، سطح اطمینان ترکیبی و یادداشت پوشش جزئی در ترکیب قدیم+جدید).
+    - `/server/services/demo-insights.js`: افزودن re-export برای `normalizeMatchRatingV5` و `aggregateMatchRatingMultiMatch` روی barrel با صفر چرخه.
+    - `/server/services/demo-insights/recaps.js`: اتصال `matchRating` به خروجی ۴ تابع `extractDemoTacticalSummaryForPlayer`، `extractPersonalDemoTacticalSummary` (شامل `matchRating`, `benchmarkDemoStats.{matchRating, ctRating, tRating, winProbSwingAvg, winProbSwingTotal, demosWithMatchRating, matchRatingConfidence}` و فیلدهای روند در `demoTrendRecords`)، `buildPersonalMatchRecap` و `buildInstantDemoCoachReport` با حفظ `null` روی دموهای قدیمی.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[87] v5.0 Action 2.1.3 — Multi-Match MatchMind Rating & Swing Null-Safe Aggregation`** (تست واحد تجمیع قدیم+جدید، تست `null`-only و تست end-to-end روی خلاصهٔ درایو، خلاصهٔ بازی و گزارش مربی آنی).
+    - `/STATUS.md` (بستن `گام ۲.۱` و تنظیم اقدام بعدی روی `۲.۲.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2807, en=2807`، سرور `fa=168, en=168`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`113` فایل JS + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs` & `v4_metrics_harness_test.mjs`: **PASSED** (`11/11` و `0` خطای اسکیما).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`155 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۲.۲.۱** *(شروع گام ۲.۲: ساخت کامپوننت SVG تعاملی `/public/js/components/swing-chart.js` شامل نمودار میله‌ای دوجهتهٔ `Round Swing` و منحنی تغییر احتمال برد درون راند)*

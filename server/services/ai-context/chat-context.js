@@ -586,6 +586,107 @@ export function sanitizePersonalFrequentTeammatesInput(raw) {
   };
 }
 
+const ALLOWED_TTD_CONFIDENCE_CTX = new Set(['high', 'medium', 'low', 'unavailable']);
+const TTD_BREAKDOWN_KEYS_CTX = [
+  'spotted_by',
+  'geometry_fallback',
+  'filtered_smoke',
+  'filtered_wallbang',
+  'filtered_blind',
+  'filtered_z_band',
+];
+
+export function normalizeTtdConfidenceContext(rawVal) {
+  const s = String(rawVal ?? '').trim().toLowerCase();
+  return ALLOWED_TTD_CONFIDENCE_CTX.has(s) ? s : null;
+}
+
+export function normalizeTtdBreakdownContext(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  let hasAny = false;
+  for (const key of TTD_BREAKDOWN_KEYS_CTX) {
+    const val = raw[key];
+    if (val !== null && val !== undefined && val !== '' && Number.isFinite(Number(val))) {
+      out[key] = Math.max(0, Math.round(Number(val)));
+      hasAny = true;
+    } else {
+      out[key] = null;
+    }
+  }
+  return hasAny ? out : null;
+}
+
+export function buildTtdConfidenceGuard({
+  ttdConfidence = null,
+  timeToDamageMs = null,
+  timeToFirstShotMs = null,
+  sampleTtdDuels = null,
+  ttdSourceBreakdown = null,
+  locale = 'fa',
+} = {}) {
+  const normLocale = normalizeServerLocale(locale) || 'fa';
+  const conf = normalizeTtdConfidenceContext(ttdConfidence);
+  const rawTtd = timeToDamageMs !== null && timeToDamageMs !== undefined && timeToDamageMs !== '' && Number.isFinite(Number(timeToDamageMs))
+    ? Math.max(0, Math.round(Number(timeToDamageMs)))
+    : null;
+  const rawTtfs = timeToFirstShotMs !== null && timeToFirstShotMs !== undefined && timeToFirstShotMs !== '' && Number.isFinite(Number(timeToFirstShotMs))
+    ? Math.max(0, Math.round(Number(timeToFirstShotMs)))
+    : null;
+  const duels = sampleTtdDuels !== null && sampleTtdDuels !== undefined && sampleTtdDuels !== '' && Number.isFinite(Number(sampleTtdDuels))
+    ? Math.max(0, Math.round(Number(sampleTtdDuels)))
+    : null;
+  const breakdown = normalizeTtdBreakdownContext(ttdSourceBreakdown);
+
+  // Never expose a numeric reaction speed when confidence is explicitly unavailable
+  const safeTtdMs = conf === 'unavailable' ? null : rawTtd;
+  const safeTtfsMs = conf === 'unavailable' ? null : rawTtfs;
+
+  let allowDefinitiveReactionClaims = false;
+  let claimTier = 'none';
+  if (conf === 'high') {
+    allowDefinitiveReactionClaims = safeTtdMs !== null;
+    claimTier = safeTtdMs !== null ? 'definitive' : 'prohibited';
+  } else if (conf === 'medium') {
+    allowDefinitiveReactionClaims = safeTtdMs !== null;
+    claimTier = safeTtdMs !== null ? 'definitive_occlusion_calibrated' : 'prohibited';
+  } else if (conf === 'low') {
+    allowDefinitiveReactionClaims = false;
+    claimTier = 'prohibited_low_sample';
+  } else if (conf === 'unavailable') {
+    allowDefinitiveReactionClaims = false;
+    claimTier = 'prohibited_unavailable';
+  } else if (safeTtdMs !== null) {
+    allowDefinitiveReactionClaims = duels === null || duels >= 8;
+    claimTier = 'legacy_uncalibrated';
+  }
+
+  let directiveKey = 'ttdGuardMissing';
+  if (conf === 'unavailable' || (safeTtdMs === null && conf !== null)) {
+    directiveKey = 'ttdGuardUnavailable';
+  } else if (conf === 'low') {
+    directiveKey = 'ttdGuardLow';
+  } else if (conf === 'medium') {
+    directiveKey = 'ttdGuardMedium';
+  } else if (conf === 'high') {
+    directiveKey = 'ttdGuardHigh';
+  } else if (safeTtdMs !== null) {
+    directiveKey = 'ttdGuardLegacy';
+  }
+  const aiDirective = tServer(normLocale, directiveKey);
+
+  return {
+    ttd_confidence: conf,
+    allow_definitive_reaction_claims: allowDefinitiveReactionClaims,
+    claim_tier: claimTier,
+    time_to_damage_ms: safeTtdMs,
+    time_to_first_shot_ms: safeTtfsMs,
+    sample_ttd_duels: duels,
+    ...(breakdown ? { ttd_source_breakdown: breakdown } : {}),
+    ai_directive: aiDirective,
+  };
+}
+
 export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
   if (!scopedMatchDemoCoaching || typeof scopedMatchDemoCoaching !== 'object') return null;
   const fpc = scopedMatchDemoCoaching.focused_player_coaching || null;
@@ -664,9 +765,17 @@ export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
     const r = Math.round(n * f) / f;
     return Object.is(r, -0) ? 0 : r;
   };
+  const ttdConfidence = normalizeTtdConfidenceContext(rawAim?.ttd_confidence ?? rawAim?.ttdConfidence);
+  const ttdSourceBreakdown = normalizeTtdBreakdownContext(rawAim?.ttd_source_breakdown ?? rawAim?.ttdSourceBreakdown);
+  const rawTtfsVal = toFiniteOrNull(rawAim?.time_to_first_shot_ms ?? rawAim?.timeToFirstShotMs, 0, 0);
+  const rawTtdVal = toFiniteOrNull(rawAim?.time_to_damage_ms ?? rawAim?.timeToDamageMs, 0, 1);
+
   const aimParsed = rawAim && typeof rawAim === 'object' ? {
     aim_rating: toFiniteOrNull(rawAim.aim_rating ?? rawAim.aimRating, 1, 0, 100),
-    time_to_damage_ms: toFiniteOrNull(rawAim.time_to_damage_ms ?? rawAim.timeToDamageMs, 0, 1),
+    time_to_damage_ms: ttdConfidence === 'unavailable' ? null : rawTtdVal,
+    time_to_first_shot_ms: ttdConfidence === 'unavailable' ? null : rawTtfsVal,
+    ttd_confidence: ttdConfidence,
+    ttd_source_breakdown: ttdSourceBreakdown,
     crosshair_placement_deg: toFiniteOrNull(rawAim.crosshair_placement_deg ?? rawAim.crosshairPlacementDeg, 1, 0, 180),
     counter_strafe_pct: toFiniteOrNull(rawAim.counter_strafe_pct ?? rawAim.counterStrafePct, 1, 0, 100),
     spotted_accuracy_pct: toFiniteOrNull(rawAim.spotted_accuracy_pct ?? rawAim.spottedAccuracyPct, 1, 0, 100),
@@ -680,18 +789,33 @@ export function extractScopedMatchDemoExtras(scopedMatchDemoCoaching) {
     aimParsed && (
       aimParsed.aim_rating !== null ||
       aimParsed.time_to_damage_ms !== null ||
+      aimParsed.time_to_first_shot_ms !== null ||
       aimParsed.crosshair_placement_deg !== null ||
       aimParsed.counter_strafe_pct !== null
     )
   );
+  const ttdConfidenceGuard = (hasAnyAimMetric || ttdConfidence !== null)
+    ? buildTtdConfidenceGuard({
+        ttdConfidence,
+        timeToDamageMs: aimParsed?.time_to_damage_ms ?? null,
+        timeToFirstShotMs: aimParsed?.time_to_first_shot_ms ?? null,
+        sampleTtdDuels: aimParsed?.sample_ttd_duels ?? null,
+        ttdSourceBreakdown,
+        locale: 'fa',
+      })
+    : null;
   const aimMechanicsOut = hasAnyAimMetric ? {
     ...aimParsed,
+    ...(ttdConfidenceGuard ? { ttd_confidence_guard: ttdConfidenceGuard } : {}),
     demos_with_aim_count: 1,
   } : null;
   const aimBenchFields = {
     demosWithAimMetrics: hasAnyAimMetric ? 1 : 0,
     aimRating: aimMechanicsOut?.aim_rating ?? null,
     timeToDamageMs: aimMechanicsOut?.time_to_damage_ms ?? null,
+    timeToFirstShotMs: aimMechanicsOut?.time_to_first_shot_ms ?? null,
+    ttdConfidence: ttdConfidence ?? null,
+    ttdSourceBreakdown: ttdSourceBreakdown ?? null,
     crosshairPlacementDeg: aimMechanicsOut?.crosshair_placement_deg ?? null,
     counterStrafePct: aimMechanicsOut?.counter_strafe_pct ?? null,
     spottedAccuracyPct: aimMechanicsOut?.spotted_accuracy_pct ?? null,
@@ -1231,14 +1355,32 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
   const snapshotAimSrc = effectiveDemoSnapshotSrc?.aimMechanics && typeof effectiveDemoSnapshotSrc.aimMechanics === 'object'
     ? effectiveDemoSnapshotSrc.aimMechanics
     : null;
+  const snapshotTtdConf = normalizeTtdConfidenceContext(
+    snapshotAimSrc?.ttd_confidence ?? snapshotAimSrc?.ttdConfidence ?? effectiveDemoSnapshotSrc?.benchmarkDemoStats?.ttdConfidence
+  );
+  const snapshotTtdBreakdown = normalizeTtdBreakdownContext(
+    snapshotAimSrc?.ttd_source_breakdown ?? snapshotAimSrc?.ttdSourceBreakdown ?? effectiveDemoSnapshotSrc?.benchmarkDemoStats?.ttdSourceBreakdown
+  );
   const snapshotAimHasData = Boolean(
     snapshotAimSrc && (
       snapshotAimSrc.aim_rating != null ||
       snapshotAimSrc.time_to_damage_ms != null ||
+      snapshotAimSrc.time_to_first_shot_ms != null ||
       snapshotAimSrc.crosshair_placement_deg != null ||
-      snapshotAimSrc.counter_strafe_pct != null
+      snapshotAimSrc.counter_strafe_pct != null ||
+      snapshotTtdConf !== null
     )
   );
+  const snapshotTtdGuard = (snapshotAimHasData || snapshotTtdConf !== null)
+    ? buildTtdConfidenceGuard({
+        ttdConfidence: snapshotTtdConf,
+        timeToDamageMs: snapshotAimSrc?.time_to_damage_ms ?? null,
+        timeToFirstShotMs: snapshotAimSrc?.time_to_first_shot_ms ?? null,
+        sampleTtdDuels: snapshotAimSrc?.sample_ttd_duels ?? null,
+        ttdSourceBreakdown: snapshotTtdBreakdown,
+        locale,
+      })
+    : null;
   const effectiveMistakesSummary = includePersonal
     ? normalizeMistakesContextSummary(
         personalOpt?.personalMistakesSummary
@@ -1261,15 +1403,21 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
     topWeapons: Array.isArray(effectiveDemoSnapshotSrc.topWeapons) ? effectiveDemoSnapshotSrc.topWeapons.slice(0, 4) : [],
     aimMechanics: snapshotAimHasData ? {
       aim_rating: snapshotAimSrc.aim_rating ?? null,
-      time_to_damage_ms: snapshotAimSrc.time_to_damage_ms ?? null,
+      time_to_damage_ms: snapshotTtdConf === 'unavailable' ? null : (snapshotAimSrc.time_to_damage_ms ?? null),
+      time_to_first_shot_ms: snapshotTtdConf === 'unavailable' ? null : (snapshotAimSrc.time_to_first_shot_ms ?? null),
+      ttd_confidence: snapshotTtdConf,
+      ttd_source_breakdown: snapshotTtdBreakdown,
+      ...(snapshotTtdGuard ? { ttd_confidence_guard: snapshotTtdGuard } : {}),
       crosshair_placement_deg: snapshotAimSrc.crosshair_placement_deg ?? null,
       counter_strafe_pct: snapshotAimSrc.counter_strafe_pct ?? null,
       spotted_accuracy_pct: snapshotAimSrc.spotted_accuracy_pct ?? null,
       first_shot_accuracy_pct: snapshotAimSrc.first_shot_accuracy_pct ?? null,
       spray_control_score: snapshotAimSrc.spray_control_score ?? null,
       sample_duels: snapshotAimSrc.sample_duels ?? null,
+      sample_ttd_duels: snapshotAimSrc.sample_ttd_duels ?? null,
       demos_with_aim_count: snapshotAimSrc.demos_with_aim_count ?? effectiveDemoSnapshotSrc.benchmarkDemoStats?.demosWithAimMetrics ?? null,
     } : null,
+    ...(snapshotTtdGuard ? { ttdConfidenceGuard: snapshotTtdGuard } : {}),
     mistakesSummary: effectiveMistakesSummary,
   } : null;
 
@@ -1350,8 +1498,8 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
           : {}),
       },
     } : {}),
-    ...(includePersonal ? {
-      personalSteamWorkspace: {
+    ...(includePersonal ? (() => {
+      const workspaceObj = {
         connectedIndexProvided: personalMatchesAll.length > 0,
         hasPersonalDriveToken: Boolean(personalOpt?.hasPersonalDriveToken),
         totalPersonalMatches: scopedPersonalMatches.length,
@@ -1381,8 +1529,24 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         ...(effectiveMistakesSummary ? { mistakesSummary: effectiveMistakesSummary } : {}),
         ...(effectiveFrequentTeammates ? { frequentTeammates: effectiveFrequentTeammates } : {}),
         ...(demoSummarySnapshot ? { demoSummarySnapshot } : {}),
-      },
-    } : {}),
+      };
+      const benchTtdConf = normalizeTtdConfidenceContext(workspaceObj.rankBenchmark?.aimMechanics?.ttdConfidence);
+      const workspaceTtdGuard = (snapshotTtdGuard || benchTtdConf !== null)
+        ? buildTtdConfidenceGuard({
+            ttdConfidence: benchTtdConf ?? snapshotTtdConf,
+            timeToDamageMs: (workspaceObj.rankBenchmark?.aimMechanics?.metrics?.find((m) => m.key === 'time_to_damage_ms')?.playerValue ?? snapshotAimSrc?.time_to_damage_ms ?? null),
+            timeToFirstShotMs: workspaceObj.rankBenchmark?.aimMechanics?.timeToFirstShotMs ?? snapshotAimSrc?.time_to_first_shot_ms ?? null,
+            sampleTtdDuels: snapshotAimSrc?.sample_ttd_duels ?? null,
+            ttdSourceBreakdown: workspaceObj.rankBenchmark?.aimMechanics?.ttdSourceBreakdown ?? snapshotTtdBreakdown,
+            locale,
+          })
+        : null;
+      if (workspaceTtdGuard) {
+        workspaceObj.ttdConfidence = workspaceTtdGuard.ttd_confidence;
+        workspaceObj.ttdConfidenceGuard = workspaceTtdGuard;
+      }
+      return { personalSteamWorkspace: workspaceObj };
+    })() : {}),
     demoArchives: combinedDemoArchives,
     ...(dataSource === 'both' ? {
       dualSourceComparison: compareGroupVsPersonalProfiles(

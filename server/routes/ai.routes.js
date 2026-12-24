@@ -74,6 +74,7 @@ import {
   matchMatchesScope,
   computePlayerTacticalProfile,
   buildChatbotSiteContext,
+  buildTtdConfidenceGuard,
 } from '../services/ai-context.js';
 
 export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }) {
@@ -307,6 +308,17 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
             })
           : null;
 
+        const personalTtdGuard = personalProfile && (personalDemoClean?.aimMechanics || personalRankBenchmark?.aimMechanics)
+          ? buildTtdConfidenceGuard({
+              ttdConfidence: personalRankBenchmark?.aimMechanics?.ttdConfidence ?? personalDemoClean?.aimMechanics?.ttd_confidence ?? null,
+              timeToDamageMs: personalDemoClean?.aimMechanics?.time_to_damage_ms ?? null,
+              timeToFirstShotMs: personalRankBenchmark?.aimMechanics?.timeToFirstShotMs ?? personalDemoClean?.aimMechanics?.time_to_first_shot_ms ?? null,
+              sampleTtdDuels: personalDemoClean?.aimMechanics?.sample_ttd_duels ?? null,
+              ttdSourceBreakdown: personalRankBenchmark?.aimMechanics?.ttdSourceBreakdown ?? personalDemoClean?.aimMechanics?.ttd_source_breakdown ?? null,
+              locale,
+            })
+          : null;
+
         const compactProfile = {
           dataSource,
           player: {
@@ -335,6 +347,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               ...(personalDemoClean ? { demoTacticalSummary: personalDemoClean } : {}),
               ...(personalRankBenchmark ? { rankBenchmark: personalRankBenchmark } : {}),
               ...(personalMapAdvice ? { mapPickBanAdvice: personalMapAdvice } : {}),
+              ...(personalTtdGuard ? { ttdConfidence: personalTtdGuard.ttd_confidence, ttdConfidenceGuard: personalTtdGuard } : {}),
             },
           } : {}),
           ...(dualSourceComparison ? { dualSourceComparison } : {}),
@@ -347,7 +360,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
               'ACTIVE COACHING MODE = `solo_pro` (PERSONAL STEAM WORKSPACE ONLY — CS2 Data Google Drive).',
               'Focus exclusively on `personalSteamProfile`:',
               '  (a) `rankBenchmark` (compare player KPIs cleanly against `currentTierLabel` and `nextTierLabel`, citing exact signed deltas without inventing any `insufficient_data` metrics);',
-              '  (b) `rankBenchmark.aimMechanics` & `demoTacticalSummary.aimMechanics` (`aim_rating`, `time_to_damage_ms`, `counter_strafe_pct`, `crosshair_placement_deg` — cite exact mechanical numbers ONLY when `hasData: true` / non-null; if `hasData: false` or `null`, state honestly that aim telemetry requires newly analyzed demos and NEVER guess or invent values);',
+              '  (b) `rankBenchmark.aimMechanics`, `demoTacticalSummary.aimMechanics`, and `ttdConfidenceGuard` (`aim_rating`, `time_to_damage_ms`, `time_to_first_shot_ms`, `ttd_confidence`, `counter_strafe_pct`, `crosshair_placement_deg` — cite exact mechanical numbers ONLY when `hasData: true` / non-null; if `ttd_confidence` is `"low"` or `"unavailable"` or `allow_definitive_reaction_claims: false`, NEVER make definitive claims about reaction speed or label TTD slow/fast; if `hasData: false` or `null`, state honestly that aim telemetry requires newly analyzed demos and NEVER guess or invent values);',
               '  (c) `mapPickBanAdvice` (use ranked map performance, `firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and sample confidence for Premier/FACEIT);',
               '  (d) `demoTacticalSummary.radarHotspots` (`topDeathZones`, `topKillZones`, `topPlantZones` callouts) alongside `trends` and tactical metrics.',
               'STRICT PRIVACY / COPY BOUNDARY: Never mention friendly 5v5 lobby entities, teams, or dual-source lobby comparisons.',
@@ -1067,6 +1080,14 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
       const activeDataKeysText = Object.entries(availableDataFlags).filter(([, v]) => v).map(([k]) => k).join(', ') || 'any';
 
       const isPersonalSourceOnly = coachingMode === 'solo_pro';
+      const activeTtdGuard = isPersonalSourceOnly ? (contextObj?.personalSteamWorkspace?.ttdConfidenceGuard || null) : null;
+      const ttdGuardChatRuleFa = activeTtdGuard && activeTtdGuard.allow_definitive_reaction_claims === false
+        ? `قانون اجباری TTD در این گفتگو: ${activeTtdGuard.ai_directive}`
+        : '';
+      const ttdGuardChatRuleEn = activeTtdGuard && activeTtdGuard.allow_definitive_reaction_claims === false
+        ? `MANDATORY TTD RELIABILITY GUARD: ${activeTtdGuard.ai_directive}`
+        : '';
+
       const systemInstruction = locale === 'fa'
         ? [
             responseStyle === 'concise'
@@ -1081,7 +1102,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
                   'حالت مربی‌گری فعال: `solo_pro` (فقط فضای شخصی استیم — `personalSteamWorkspace` و درایو شخصی `CS2 Data`).',
                   'منابع اختصاصی `solo_pro` که باید هنگام ارتباط مستقیم به آن‌ها استناد کنید:',
                   '  (الف) `personalSteamWorkspace.rankBenchmark`: مقایسهٔ عددی بازیکن در برابر هدف رنک فعلی (`currentTierLabel`) و یک پله بالاتر (`nextTierLabel`) با دلتاهای دقیق (بدون ساختن شاخص `insufficient_data`).',
-                  '  (ب) `personalSteamWorkspace.rankBenchmark.aimMechanics` و `demoSummarySnapshot.aimMechanics`: متریک‌های مکانیکی ایم (`aim_rating`، `time_to_damage_ms`، `counter_strafe_pct`، `crosshair_placement_deg`). فقط وقتی مقدار عددی غیر `null` است (`hasData: true`) به آن استناد کنید؛ در غیر این صورت (۰ نمونه یا `null`) هرگز عدد حدس نزنید و صادقانه کمبود دموی جدید را بیان کنید.',
+                  '  (ب) `personalSteamWorkspace.rankBenchmark.aimMechanics`، `demoSummarySnapshot.aimMechanics` و `personalSteamWorkspace.ttdConfidenceGuard`: متریک‌های مکانیکی ایم (`aim_rating`، `time_to_damage_ms`، `time_to_first_shot_ms`، `ttd_confidence`، `counter_strafe_pct`، `crosshair_placement_deg`). فقط وقتی مقدار عددی غیر `null` است (`hasData: true`) به آن استناد کنید؛ اگر `ttd_confidence` برابر `low` یا `unavailable` بود (یا `allow_definitive_reaction_claims: false`) هرگز ادعای قطعی دربارهٔ کندی یا سرعت واکنش نکنید و در صورت `0` یا `null` هرگز عدد حدس نزنید.',
+                  ...(ttdGuardChatRuleFa ? [`  ${ttdGuardChatRuleFa}`] : []),
                   '  (ج) `personalSteamWorkspace.mapPickBanAdvice`: تحلیلگر مپ Premier/FACEIT شامل `firstPick`، `priorityBan`، تفکیک `ctSplit`/`tSplit` هر مپ و سطح اطمینان نمونه.',
                   '  (د) `personalSteamWorkspace.radarHotspots`: نقاط داغ رادار ۲بعدی بازیکن شامل `topDeathZones`، `topKillZones`، `topPlantZones` و `byMap` به‌همراه `demoSummarySnapshot` (تفکیک CT/T، Opening% و Untraded Death%).',
                   '  (هـ) `personalSteamWorkspace.mistakesSummary` و `demoSummarySnapshot.mistakesSummary`: خلاصهٔ قطعی پرتکرارترین اشتباهات شخصی (`total`، `high`/`medium`/`low`، `topMistakeCodes`، `topMistakeZones`، `recentHighSeverity` و `status`). فقط وقتی `status` برابر `available` یا `limited` است به الگوها، زون‌ها و تعداد واقعی استناد کنید (و اگر `limited` است پوشش ناقص را صادقانه ذکر کنید)؛ در صورت `null` یا `unavailable` هرگز اشتباه یا عدد حدس نزنید.',
@@ -1154,7 +1176,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight }
                   'ACTIVE COACHING MODE = `solo_pro` (Personal Steam matches & personal `CS2 Data` Drive only — `personalSteamWorkspace`).',
                   'Primary `solo_pro` intelligence sources to inspect and cite whenever relevant:',
                   '  (a) `personalSteamWorkspace.rankBenchmark`: compare KPIs against `currentTierLabel` and `nextTierLabel` using exact signed deltas (respect `insufficient_data` & `preliminarySample`).',
-                  '  (b) `personalSteamWorkspace.rankBenchmark.aimMechanics` & `demoSummarySnapshot.aimMechanics`: mechanical aim telemetry (`aim_rating`, `time_to_damage_ms`, `counter_strafe_pct`, `crosshair_placement_deg`). Cite exact numbers ONLY when `hasData: true` / non-null; if `0` samples or `null`, never guess or fabricate values and state honestly that newly analyzed demos are required.',
+                  '  (b) `personalSteamWorkspace.rankBenchmark.aimMechanics`, `demoSummarySnapshot.aimMechanics`, and `personalSteamWorkspace.ttdConfidenceGuard`: mechanical aim telemetry (`aim_rating`, `time_to_damage_ms`, `time_to_first_shot_ms`, `ttd_confidence`, `counter_strafe_pct`, `crosshair_placement_deg`). Cite exact numbers ONLY when `hasData: true` / non-null; if `ttd_confidence` is `"low"` or `"unavailable"` (or `allow_definitive_reaction_claims: false`), NEVER make definitive claims about reaction speed; if `0` samples or `null`, never guess or fabricate values and state honestly that newly analyzed demos are required.',
+                  ...(ttdGuardChatRuleEn ? [`  ${ttdGuardChatRuleEn}`] : []),
                   '  (c) `personalSteamWorkspace.mapPickBanAdvice`: Premier/FACEIT map veto engine (`firstPick`, `priorityBan`, `ctSplit`/`tSplit` side splits, and Bayesian sample confidence).',
                   '  (d) `personalSteamWorkspace.radarHotspots`: 2D radar hotspots (`topDeathZones`, `topKillZones`, `topPlantZones`, `byMap`) paired with `demoSummarySnapshot` (CT/T, Opening%, Untraded Death%).',
                   '  (e) `personalSteamWorkspace.mistakesSummary` & `demoSummarySnapshot.mistakesSummary`: deterministic recurring personal mistakes (`total`, `high`/`medium`/`low`, `topMistakeCodes`, `topMistakeZones`, `recentHighSeverity`, `status`). Cite exact patterns, zones, and counts ONLY when `status` is `available` or `limited` (state partial coverage honestly when `limited`); if `null` or `unavailable`, never invent mistakes or counts.',

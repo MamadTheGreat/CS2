@@ -519,6 +519,27 @@ export function normalizeAimMechanicsV4(rawAm, fallbackHitgroup = null) {
   const hitgroup = normalizeHitgroupBreakdownV4(rawAm.hitgroup_breakdown || rawAm.hitgroups) || fallbackHitgroup || null;
   const aimRating = roundDec(rawAm.aim_rating, 1);
   const timeToDamageMs = roundDec(rawAm.time_to_damage_ms, 0);
+  const rawTtfs = roundDec(rawAm.time_to_first_shot_ms, 0);
+  const timeToFirstShotMs = rawTtfs != null && rawTtfs >= 0 ? rawTtfs : null;
+  const allowedTtdConfidence = new Set(['high', 'medium', 'low', 'unavailable']);
+  const rawTtdConf = String(rawAm.ttd_confidence || '').trim().toLowerCase();
+  const ttdConfidence = allowedTtdConfidence.has(rawTtdConf) ? rawTtdConf : null;
+  const rawBreakdown = rawAm.ttd_source_breakdown && typeof rawAm.ttd_source_breakdown === 'object'
+    ? rawAm.ttd_source_breakdown
+    : null;
+  const normBreakdown = rawBreakdown
+    ? {
+        spotted_by: intOrNull(rawBreakdown.spotted_by),
+        geometry_fallback: intOrNull(rawBreakdown.geometry_fallback),
+        filtered_smoke: intOrNull(rawBreakdown.filtered_smoke),
+        filtered_wallbang: intOrNull(rawBreakdown.filtered_wallbang),
+        filtered_blind: intOrNull(rawBreakdown.filtered_blind),
+        filtered_z_band: intOrNull(rawBreakdown.filtered_z_band),
+      }
+    : null;
+  const ttdSourceBreakdown = normBreakdown && Object.values(normBreakdown).some((v) => v != null)
+    ? normBreakdown
+    : null;
   const crosshairDeg = roundDec(rawAm.crosshair_placement_deg, 1);
   const counterStrafePct = roundDec(rawAm.counter_strafe_pct, 1);
   const spottedAccPct = roundDec(rawAm.spotted_accuracy_pct, 1);
@@ -528,6 +549,7 @@ export function normalizeAimMechanicsV4(rawAm, fallbackHitgroup = null) {
   const hasAnyMetric = [
     aimRating,
     timeToDamageMs,
+    timeToFirstShotMs,
     crosshairDeg,
     counterStrafePct,
     spottedAccPct,
@@ -547,6 +569,9 @@ export function normalizeAimMechanicsV4(rawAm, fallbackHitgroup = null) {
     status,
     aim_rating: aimRating,
     time_to_damage_ms: timeToDamageMs,
+    time_to_first_shot_ms: timeToFirstShotMs,
+    ttd_confidence: ttdConfidence,
+    ttd_source_breakdown: ttdSourceBreakdown,
     crosshair_placement_deg: crosshairDeg,
     crosshair_offset_yaw_deg: roundDec(rawAm.crosshair_offset_yaw_deg, 2),
     crosshair_offset_pitch_deg: roundDec(rawAm.crosshair_offset_pitch_deg, 2),
@@ -716,6 +741,7 @@ export function aggregateAimMechanicsMultiMatch(entries = []) {
   const validMetricEntries = normalizedList.filter((e) => (
     e.aim_rating != null
     || e.time_to_damage_ms != null
+    || e.time_to_first_shot_ms != null
     || e.crosshair_placement_deg != null
     || e.counter_strafe_pct != null
     || e.spotted_accuracy_pct != null
@@ -728,6 +754,7 @@ export function aggregateAimMechanicsMultiMatch(entries = []) {
 
   const ratingRes = weightedAvg(validMetricEntries, (e) => e.aim_rating, (e) => (e.sample_duels > 0 ? e.sample_duels : 1), 1);
   const ttdRes = weightedAvg(validMetricEntries, (e) => e.time_to_damage_ms, (e) => (e.sample_ttd_duels > 0 ? e.sample_ttd_duels : (e.sample_duels > 0 ? e.sample_duels : 1)), 0);
+  const ttfsRes = weightedAvg(validMetricEntries, (e) => e.time_to_first_shot_ms, (e) => (e.sample_ttd_duels > 0 ? e.sample_ttd_duels : (e.sample_duels > 0 ? e.sample_duels : 1)), 0);
   const chRes = weightedAvg(validMetricEntries, (e) => e.crosshair_placement_deg, (e) => (e.sample_duels > 0 ? e.sample_duels : 1), 1);
   const csRes = pooledPct(validMetricEntries, 'counter_strafe_pct', 'counter_strafe_good_shots', 'counter_strafe_shots');
   const spotRes = pooledPct(validMetricEntries, 'spotted_accuracy_pct', 'spotted_hits', 'spotted_shots');
@@ -746,6 +773,70 @@ export function aggregateAimMechanicsMultiMatch(entries = []) {
     return seen ? total : null;
   };
 
+  const breakdownKeys = [
+    'spotted_by',
+    'geometry_fallback',
+    'filtered_smoke',
+    'filtered_wallbang',
+    'filtered_blind',
+    'filtered_z_band',
+  ];
+  let aggTtdBreakdown = null;
+  for (const item of normalizedList) {
+    const bd = item.ttd_source_breakdown;
+    if (!bd || typeof bd !== 'object') continue;
+    if (!aggTtdBreakdown) {
+      aggTtdBreakdown = {
+        spotted_by: 0,
+        geometry_fallback: 0,
+        filtered_smoke: 0,
+        filtered_wallbang: 0,
+        filtered_blind: 0,
+        filtered_z_band: 0,
+      };
+    }
+    for (const bk of breakdownKeys) {
+      if (bd[bk] != null && Number.isFinite(bd[bk])) {
+        aggTtdBreakdown[bk] += Math.max(0, Math.round(bd[bk]));
+      }
+    }
+  }
+
+  const confEntries = normalizedList.filter((e) => e.ttd_confidence != null);
+  let aggTtdConfidence = null;
+  if (confEntries.length > 0) {
+    const validTtdConfEntries = confEntries.filter((e) => e.time_to_damage_ms != null && e.ttd_confidence !== 'unavailable');
+    if (ttdRes.value == null || validTtdConfEntries.length === 0) {
+      aggTtdConfidence = 'unavailable';
+    } else if (confEntries.length === 1) {
+      aggTtdConfidence = confEntries[0].ttd_confidence;
+    } else {
+      const spottedTotal = aggTtdBreakdown ? Number(aggTtdBreakdown.spotted_by || 0) : 0;
+      const geomTotal = aggTtdBreakdown ? Number(aggTtdBreakdown.geometry_fallback || 0) : 0;
+      const validSourceTotal = spottedTotal + geomTotal;
+      let totalTtdDuels = 0;
+      let highWeight = 0;
+      let totalWeight = 0;
+      for (const item of validTtdConfEntries) {
+        const w = item.sample_ttd_duels > 0 ? item.sample_ttd_duels : (item.sample_duels > 0 ? item.sample_duels : 1);
+        totalWeight += w;
+        if (item.ttd_confidence === 'high') highWeight += w;
+        if (item.sample_ttd_duels != null && item.sample_ttd_duels > 0) {
+          totalTtdDuels += item.sample_ttd_duels;
+        }
+      }
+      if ((validSourceTotal > 0 && (spottedTotal / validSourceTotal) >= 0.6) || (totalWeight > 0 && (highWeight / totalWeight) >= 0.6)) {
+        aggTtdConfidence = 'high';
+      } else if (totalTtdDuels >= 8 || (totalTtdDuels === 0 && validTtdConfEntries.some((e) => e.ttd_confidence === 'medium' || e.ttd_confidence === 'high'))) {
+        aggTtdConfidence = 'medium';
+      } else if (totalTtdDuels >= 5 || (totalTtdDuels === 0 && validTtdConfEntries.length > 0)) {
+        aggTtdConfidence = 'low';
+      } else {
+        aggTtdConfidence = 'unavailable';
+      }
+    }
+  }
+
   let status = 'unavailable';
   if (ratingRes.value != null && csRes.value != null && chRes.value != null && ttdRes.value != null) {
     status = 'available';
@@ -759,6 +850,9 @@ export function aggregateAimMechanicsMultiMatch(entries = []) {
     demos_with_rating_count: ratingRes.count,
     aim_rating: ratingRes.value,
     time_to_damage_ms: ttdRes.value,
+    time_to_first_shot_ms: ttfsRes.value,
+    ttd_confidence: aggTtdConfidence,
+    ttd_source_breakdown: aggTtdBreakdown,
     crosshair_placement_deg: chRes.value,
     counter_strafe_pct: csRes.value,
     counter_strafe_shots: csRes.shots > 0 ? csRes.shots : sumIntField('counter_strafe_shots'),
@@ -775,6 +869,244 @@ export function aggregateAimMechanicsMultiMatch(entries = []) {
     sample_ttd_duels: sumIntField('sample_ttd_duels'),
     hitgroup_breakdown: hitgroupOut,
     limitation: null,
+  };
+}
+
+const MATCH_RATING_COMPONENT_KEYS = ['impact', 'damage', 'kast_survival', 'kills', 'support'];
+const ALLOWED_MATCH_RATING_CONFIDENCE = new Set(['high', 'medium', 'low', 'unavailable']);
+
+export function normalizeMatchRatingV5(rawMr) {
+  if (!rawMr || typeof rawMr !== 'object') return null;
+  const roundDec = (v, d = 2) => {
+    const n = numOrNull(v);
+    if (n == null) return null;
+    const f = Math.pow(10, d);
+    const out = Math.round(n * f) / f;
+    return Object.is(out, -0) ? 0 : out;
+  };
+  const ratingOrNull = (v) => {
+    const r = roundDec(v, 2);
+    return r != null && r >= 0 && r <= 3.5 ? r : null;
+  };
+
+  const overall = ratingOrNull(rawMr.overall);
+  const ctRating = ratingOrNull(rawMr.ct_rating);
+  const tRating = ratingOrNull(rawMr.t_rating);
+  const swingAvg = roundDec(rawMr.win_prob_swing_avg, 2);
+  const swingTotal = roundDec(rawMr.win_prob_swing_total, 1);
+
+  const rawComp = rawMr.components && typeof rawMr.components === 'object' ? rawMr.components : null;
+  let components = null;
+  if (rawComp) {
+    const parsedComp = {};
+    let hasAnyComp = false;
+    for (const k of MATCH_RATING_COMPONENT_KEYS) {
+      const val = ratingOrNull(rawComp[k]);
+      parsedComp[k] = val;
+      if (val != null) hasAnyComp = true;
+    }
+    if (hasAnyComp) components = parsedComp;
+  }
+
+  const rawConf = String(rawMr.confidence || '').trim().toLowerCase();
+  const hasExplicitConf = ALLOWED_MATCH_RATING_CONFIDENCE.has(rawConf);
+  const hasAnyMetric = (
+    overall != null
+    || ctRating != null
+    || tRating != null
+    || swingAvg != null
+    || swingTotal != null
+    || components != null
+  );
+  if (!hasAnyMetric && !hasExplicitConf) return null;
+
+  const isUnavailable = overall == null || rawConf === 'unavailable';
+  const confidence = hasExplicitConf
+    ? rawConf
+    : (isUnavailable ? 'unavailable' : 'medium');
+
+  const safeOverall = isUnavailable && rawConf === 'unavailable' ? null : overall;
+  const safeCt = isUnavailable && rawConf === 'unavailable' ? null : ctRating;
+  const safeT = isUnavailable && rawConf === 'unavailable' ? null : tRating;
+  const safeComponents = isUnavailable && rawConf === 'unavailable' ? null : components;
+
+  return {
+    version: typeof rawMr.version === 'string' && rawMr.version.trim() ? clean(rawMr.version.trim(), 16) : '1.0',
+    overall: safeOverall,
+    ct_rating: safeCt,
+    t_rating: safeT,
+    win_prob_swing_avg: swingAvg,
+    win_prob_swing_total: swingTotal,
+    components: safeComponents,
+    confidence,
+    limitation: rawMr.limitation ? clean(String(rawMr.limitation), 240) : null,
+  };
+}
+
+export function aggregateMatchRatingMultiMatch(entries = []) {
+  const inputList = Array.isArray(entries) ? entries : [];
+  if (!inputList.length) return null;
+
+  const roundDec = (v, d = 2) => {
+    const f = Math.pow(10, d);
+    const out = Math.round(v * f) / f;
+    return Object.is(out, -0) ? 0 : out;
+  };
+  const posNumOrZero = (v) => {
+    const n = numOrNull(v);
+    return n != null && n > 0 ? n : 0;
+  };
+
+  const parsedEntries = inputList.map((entry) => {
+    if (!entry || typeof entry !== 'object') {
+      return { mr: null, rounds: 0, ctRounds: 0, tRounds: 0, swingRounds: 0 };
+    }
+    const rawMr = 'match_rating' in entry ? entry.match_rating : entry;
+    const mr = normalizeMatchRatingV5(rawMr);
+    const rounds = posNumOrZero(entry.rounds_played ?? entry.rounds);
+    const ctRounds = posNumOrZero(entry.ct_rounds);
+    const tRounds = posNumOrZero(entry.t_rounds);
+    const swingRounds = posNumOrZero(entry.swing_rounds) || rounds;
+    return { mr, rounds, ctRounds, tRounds, swingRounds };
+  });
+
+  const weightedAvg = (items, valSel, weightSel, decimals = 2) => {
+    let sum = 0;
+    let wSum = 0;
+    let count = 0;
+    for (const item of items) {
+      const v = valSel(item);
+      if (v == null || !Number.isFinite(v)) continue;
+      const rw = weightSel ? weightSel(item) : 1;
+      const w = rw != null && Number.isFinite(rw) && rw > 0 ? rw : 1;
+      sum += v * w;
+      wSum += w;
+      count += 1;
+    }
+    return count > 0 && wSum > 0 ? { value: roundDec(sum / wSum, decimals), count, weight: wSum } : { value: null, count: 0, weight: 0 };
+  };
+
+  const validOverallEntries = parsedEntries.filter((e) => e.mr && e.mr.overall != null);
+  const validSwingAvgEntries = parsedEntries.filter((e) => e.mr && e.mr.win_prob_swing_avg != null);
+  const validSwingTotalEntries = parsedEntries.filter((e) => e.mr && e.mr.win_prob_swing_total != null);
+
+  if (!validOverallEntries.length && !validSwingAvgEntries.length && !validSwingTotalEntries.length) {
+    return null;
+  }
+
+  const overallRes = weightedAvg(
+    validOverallEntries,
+    (e) => e.mr.overall,
+    (e) => (e.rounds > 0 ? e.rounds : 1),
+    2
+  );
+  const ctRes = weightedAvg(
+    validOverallEntries,
+    (e) => e.mr.ct_rating,
+    (e) => (e.ctRounds > 0 ? e.ctRounds : (e.rounds > 0 ? e.rounds * 0.5 : 1)),
+    2
+  );
+  const tRes = weightedAvg(
+    validOverallEntries,
+    (e) => e.mr.t_rating,
+    (e) => (e.tRounds > 0 ? e.tRounds : (e.rounds > 0 ? e.rounds * 0.5 : 1)),
+    2
+  );
+
+  let swingTotalOut = null;
+  if (validSwingTotalEntries.length > 0) {
+    let totalSwing = 0;
+    for (const e of validSwingTotalEntries) totalSwing += e.mr.win_prob_swing_total;
+    swingTotalOut = roundDec(totalSwing, 1);
+  }
+
+  let swingAvgOut = null;
+  if (validSwingAvgEntries.length > 0) {
+    const swAvgRes = weightedAvg(
+      validSwingAvgEntries,
+      (e) => e.mr.win_prob_swing_avg,
+      (e) => (e.swingRounds > 0 ? e.swingRounds : 1),
+      2
+    );
+    swingAvgOut = swAvgRes.value;
+  }
+
+  let componentsOut = null;
+  if (validOverallEntries.length > 0) {
+    const compObj = {};
+    let hasAnyComp = false;
+    for (const k of MATCH_RATING_COMPONENT_KEYS) {
+      const res = weightedAvg(
+        validOverallEntries,
+        (e) => e.mr.components?.[k] ?? null,
+        (e) => (e.rounds > 0 ? e.rounds : 1),
+        2
+      );
+      compObj[k] = res.value;
+      if (res.value != null) hasAnyComp = true;
+    }
+    if (hasAnyComp) componentsOut = compObj;
+  }
+
+  let confidenceOut = 'unavailable';
+  if (overallRes.value != null) {
+    let ratedRoundsKnown = 0;
+    let highWeight = 0;
+    let totalWeight = 0;
+    for (const e of validOverallEntries) {
+      const w = e.rounds > 0 ? e.rounds : 1;
+      ratedRoundsKnown += e.rounds;
+      totalWeight += w;
+      if (e.mr.confidence === 'high') highWeight += w;
+    }
+    const allHighOrMed = validOverallEntries.every((e) => e.mr.confidence === 'high' || e.mr.confidence === 'medium');
+    if ((totalWeight > 0 && (highWeight / totalWeight) >= 0.5) && (ratedRoundsKnown === 0 || ratedRoundsKnown >= 8)) {
+      confidenceOut = 'high';
+    } else if (ratedRoundsKnown >= 4 || (ratedRoundsKnown === 0 && allHighOrMed)) {
+      confidenceOut = 'medium';
+    } else {
+      confidenceOut = 'low';
+    }
+  }
+
+  const demosTotalCount = parsedEntries.length;
+  const demosWithRatingCount = validOverallEntries.length;
+  const demosWithSwingCount = Math.max(validSwingAvgEntries.length, validSwingTotalEntries.length);
+
+  let status = 'unavailable';
+  if (overallRes.value != null) {
+    status = demosWithRatingCount >= demosTotalCount && componentsOut?.support != null && swingAvgOut != null
+      ? 'available'
+      : 'limited';
+  } else if (swingAvgOut != null || swingTotalOut != null) {
+    status = 'limited';
+  }
+
+  const limitations = [];
+  if (demosWithRatingCount > 0 && demosWithRatingCount < demosTotalCount) {
+    limitations.push(`Partial MatchMind Rating coverage (${demosWithRatingCount}/${demosTotalCount} demos; legacy demos skipped).`);
+  }
+  if (componentsOut && componentsOut.support == null) {
+    limitations.push('Support pillar omitted across checked demos; remaining weights re-normalized.');
+  }
+  if (overallRes.value != null && swingAvgOut == null) {
+    limitations.push('Round-level Win-Probability Swing was unavailable.');
+  }
+
+  return {
+    version: '1.0',
+    status,
+    demos_total_count: demosTotalCount,
+    demos_with_rating_count: demosWithRatingCount,
+    demos_with_swing_count: demosWithSwingCount,
+    overall: overallRes.value,
+    ct_rating: ctRes.value,
+    t_rating: tRes.value,
+    win_prob_swing_avg: swingAvgOut,
+    win_prob_swing_total: swingTotalOut,
+    components: componentsOut,
+    confidence: confidenceOut,
+    limitation: limitations.length ? limitations.join(' ') : null,
   };
 }
 

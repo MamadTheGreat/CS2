@@ -656,6 +656,71 @@ export function renderAimMechanicsSectionHtml(
       ? (isFa ? `بر اساس ${locDigits(n, locale)} دوئل` : `Across ${n} duels`)
       : (isFa ? 'دادهٔ کافی ثبت نشده' : 'Insufficient duel sample');
 
+  const resolveTtdConfidenceBadge = () => {
+    const level = ['high', 'medium', 'low', 'unavailable'].includes(String(am?.ttd_confidence || '').toLowerCase())
+      ? String(am.ttd_confidence).toLowerCase()
+      : null;
+    if (!level) return null;
+    const capLevel = level.charAt(0).toUpperCase() + level.slice(1);
+    const labelMap = {
+      high: isFa ? 'اطمینان: بالا' : 'Confidence: High',
+      medium: isFa ? 'اطمینان: متوسط' : 'Confidence: Medium',
+      low: isFa ? 'اطمینان: کم' : 'Confidence: Low',
+      unavailable: isFa ? 'اطمینان: ناموجود' : 'Confidence: Unavailable',
+    };
+    const tipMap = {
+      high: isFa
+        ? 'دادهٔ رسمی خط دید (spotted_by) در اکثریت دوئل‌ها موجود است و زمان واکنش دقت بالایی دارد.'
+        : 'Official engine visibility (spotted_by) covered most duels for high-precision TTD.',
+      medium: isFa
+        ? 'محاسبه‌شده با فیلتر هندسی بدون spotted_by (حذف اسموک، وال‌بنگ، فلش و اختلاف طبقه) روی حداقل ۸ دوئل تمیز.'
+        : 'Occlusion-filtered geometry fallback (excluding smoke, wallbang, blind, and vertical floor splits) across 8+ clean duels.',
+      low: isFa
+        ? 'نمونهٔ محدود (۵ تا ۷ دوئل تمیز بدون دادهٔ رسمی خط دید) — با احتیاط تفسیر کنید.'
+        : 'Limited clean sample (5–7 occlusion-filtered duels without spotted_by) — interpret with caution.',
+      unavailable: isFa
+        ? 'تعداد دوئل تمیز کمتر از ۵ بوده است؛ برای جلوگیری از خطا، عدد TTD ثبت نشده است.'
+        : 'Fewer than 5 unoccluded duels recorded; TTD is kept blank instead of estimating.',
+    };
+    const label = trAim(locale, `aimMechanics.ttdConfidence${capLevel}`, null, labelMap[level]);
+    let tooltip = trAim(locale, `aimMechanics.ttdConfidence${capLevel}Tip`, null, tipMap[level]);
+    const bd = am?.ttd_source_breakdown && typeof am.ttd_source_breakdown === 'object' ? am.ttd_source_breakdown : null;
+    if (bd) {
+      const spottedN = locDigits(Number(bd.spotted_by || 0), locale);
+      const geomN = locDigits(Number(bd.geometry_fallback || 0), locale);
+      const filteredN = locDigits(
+        Number(bd.filtered_smoke || 0) +
+          Number(bd.filtered_wallbang || 0) +
+          Number(bd.filtered_blind || 0) +
+          Number(bd.filtered_z_band || 0),
+        locale
+      );
+      const detail = trAim(
+        locale,
+        'aimMechanics.ttdBreakdownDetail',
+        { spotted: spottedN, geom: geomN, filtered: filteredN },
+        isFa
+          ? `spotted_by: ${spottedN} · هندسی: ${geomN} · فیلترشده: ${filteredN}`
+          : `spotted_by: ${spottedN} · geometry: ${geomN} · filtered: ${filteredN}`
+      );
+      tooltip = `${tooltip} (${detail})`;
+    }
+    return { level, label, tooltip };
+  };
+
+  const ttdConfBadge = resolveTtdConfidenceBadge();
+  const ttfsVal = am?.time_to_first_shot_ms != null && Number.isFinite(Number(am.time_to_first_shot_ms))
+    ? Number(am.time_to_first_shot_ms)
+    : null;
+  const ttfsSub = ttfsVal !== null
+    ? trAim(
+        locale,
+        'aimMechanics.timeToFirstShotShort',
+        { ms: locNum(ttfsVal, 0, locale) },
+        isFa ? `اولین شلیک: ${locNum(ttfsVal, 0, locale)} ms` : `First shot: ${locNum(ttfsVal, 0, locale)} ms`
+      )
+    : '';
+
   const metricCards = [
     {
       key: 'aim_rating',
@@ -673,8 +738,12 @@ export function renderAimMechanicsSectionHtml(
       unit: am?.time_to_damage_ms == null ? '' : 'ms',
       sub:
         am?.time_to_damage_ms == null
-          ? (isFa ? 'نمونه دوئل ناکافی' : 'Insufficient duel sample')
+          ? (ttdConfBadge?.level === 'unavailable'
+              ? (isFa ? 'کمتر از ۵ دوئل تمیز بدون مانع' : '< 5 clean unoccluded duels')
+              : (isFa ? 'نمونه دوئل ناکافی' : 'Insufficient duel sample'))
           : `${fmtSampleDuels(am.sample_ttd_duels ?? am.sample_duels)} · ${isFa ? 'کمتر بهتر' : 'Lower is faster'}`,
+      secondarySub: ttfsSub,
+      badge: ttdConfBadge,
       cls: '',
     },
     {
@@ -762,7 +831,14 @@ export function renderAimMechanicsSectionHtml(
           .map(
             (card) => `
           <article class="match-aim-tile${card.isRating ? ' match-aim-tile--rating' : ''}${card.cls ? ` ${esc(card.cls)}` : ''}${card.val === '—' ? ' is-null' : ''}" data-aim-metric="${esc(card.key)}">
-            <span class="match-aim-tile__label">${esc(card.label)}</span>
+            <div class="match-aim-tile__head-row">
+              <span class="match-aim-tile__label">${esc(card.label)}</span>
+              ${
+                card.badge
+                  ? `<span class="match-aim-confidence match-aim-confidence--${esc(card.badge.level)}" data-ttd-confidence="${esc(card.badge.level)}" title="${esc(card.badge.tooltip)}" aria-label="${esc(card.badge.tooltip)}">${esc(card.badge.label)}</span>`
+                  : ''
+              }
+            </div>
             <div class="match-aim-tile__val-row">
               <strong class="match-aim-tile__val num dir-ltr">${esc(card.val)}</strong>
               ${card.unit ? `<span class="match-aim-tile__unit num dir-ltr">${esc(card.unit)}</span>` : ''}
@@ -770,6 +846,11 @@ export function renderAimMechanicsSectionHtml(
             ${
               card.isRating
                 ? `<div class="match-aim-rating-track" aria-hidden="true"><span class="match-aim-rating-fill" style="width:${esc(String(ratingPctWidth))}%"></span></div>`
+                : ''
+            }
+            ${
+              card.secondarySub
+                ? `<span class="match-aim-tile__secondary num" data-aim-ttfs>${esc(card.secondarySub)}</span>`
                 : ''
             }
             <span class="match-aim-tile__sub">${esc(card.sub)}</span>

@@ -242,9 +242,12 @@ export function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDat
         pushWeakness({ metric: 'crosshair_placement_deg', side_scope: 'overall', value: aim.crosshair_placement_deg, unit: 'degrees', numerator: Math.round(aim.crosshair_placement_deg * chDuels), denominator: chDuels, sample_size: chDuels, confidence: chConf, score: (aim.crosshair_placement_deg - 8.5) / 1.8, label_fa: `انحراف زیاد کراس‌هیر پیش از درگیری (${aim.crosshair_placement_deg}° در ${chDuels} دوئل)` });
       }
     }
-    if (aim.time_to_damage_ms != null && aim.sample_ttd_duels >= 5) {
+    const rawTtdConfidence = String(aim.ttd_confidence || '').trim().toLowerCase();
+    if (rawTtdConfidence === 'unavailable' || rawTtdConfidence === 'low') {
+      excluded.push({ metric: 'time_to_damage_ms', reason: `ttd_confidence_${rawTtdConfidence}` });
+    } else if (aim.time_to_damage_ms != null && aim.sample_ttd_duels >= 5) {
       const ttdDuels = aim.sample_ttd_duels;
-      const ttdConf = ttdDuels >= 14 ? 'high' : (ttdDuels >= 8 ? 'moderate' : 'low');
+      const ttdConf = rawTtdConfidence === 'high' ? 'high' : (rawTtdConfidence === 'medium' ? 'moderate' : (ttdDuels >= 14 ? 'high' : (ttdDuels >= 8 ? 'moderate' : 'low')));
       if (aim.time_to_damage_ms <= 350) {
         pushStrength({ metric: 'time_to_damage_ms', side_scope: 'overall', value: aim.time_to_damage_ms, unit: 'ms', numerator: Math.round(aim.time_to_damage_ms * ttdDuels), denominator: ttdDuels, sample_size: ttdDuels, confidence: ttdConf, score: (430 - aim.time_to_damage_ms) / 55, label_fa: `واکنش سریع تا اولین دمیج (${aim.time_to_damage_ms}ms در ${ttdDuels} دوئل)` });
       } else if (aim.time_to_damage_ms >= 600) {

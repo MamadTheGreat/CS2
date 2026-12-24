@@ -309,14 +309,14 @@ const AIM_METRIC_META = Object.freeze({
     polarity: 'lower_better',
     info: {
       fa: {
-        what: 'میانگین زمانی که از لحظهٔ دیده‌شدن حریف تا وارد شدن اولین دمیج شما طول می‌کشد (بر حسب میلی‌ثانیه).',
-        formula: 'میانگین وزنی اختلاف زمانی دیده شدن هدف تا ثبت اولین آسیب در دوئل‌های معتبر دمو.',
-        better: 'هرچه کمتر باشد بهتر است (TTD پایین‌تر یعنی سریع‌تر واکنش نشان می‌دهید و دوئل را زودتر آغاز می‌کنید).',
+        what: 'میانگین زمانی که از لحظهٔ دیده‌شدن حریف تا وارد شدن اولین دمیج شما طول می‌کشد (به‌همراه زمان تا اولین شلیک — TTFS).',
+        formula: 'اولویت با دادهٔ رسمی خط دید (spotted_by) است و در نبود آن دوئل‌های پشت اسموک، وال‌بنگ، فلش و اختلاف طبقه فیلتر می‌شوند. سطح اطمینان (بالا/متوسط/کم/ناموجود) صادقانه نمایش داده می‌شود.',
+        better: 'هرچه کمتر باشد بهتر است (TTD و TTFS پایین‌تر یعنی واکنش سریع‌تر در دوئل‌های تمیز بدون مانع).',
       },
       en: {
-        what: 'Average elapsed time from spotting an enemy to dealing your first point of damage (in milliseconds).',
-        formula: 'Duel-weighted mean delta between enemy visibility and first verified damage tick in analyzed demos.',
-        better: 'Lower is better (faster TTD wins open peeks before opponents can adjust).',
+        what: 'Average elapsed time from spotting an enemy to dealing your first point of damage (alongside Time to First Shot — TTFS).',
+        formula: 'Prioritizes engine spotted_by visibility and occlusion-filters smoke, wallbang, blind, and vertical floor splits when absent. Reports honest High/Medium/Low/Unavailable confidence.',
+        better: 'Lower is better (faster TTD & TTFS wins open peeks before opponents can adjust).',
       },
     },
   },
@@ -683,6 +683,77 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
       const infoAriaLabel = isFa ? `توضیح شاخص ${label}` : `About ${label}`;
       const vis = computeMetricBarVisual(m, locale);
       const isInsuff = m.status === 'insufficient_data' || m.playerValue == null;
+
+      let ttdMetaHtml = '';
+      if (m.key === 'time_to_damage_ms') {
+        const rawConf = String(m.ttdConfidence || aimBench?.ttdConfidence || '').trim().toLowerCase();
+        const ttdConf = ['high', 'medium', 'low', 'unavailable'].includes(rawConf) ? rawConf : null;
+        const ttfsRaw = m.timeToFirstShotMs ?? aimBench?.timeToFirstShotMs ?? null;
+        const ttfsNum = ttfsRaw !== null && ttfsRaw !== undefined && Number.isFinite(Number(ttfsRaw)) ? Number(ttfsRaw) : null;
+
+        let confBadgeHtml = '';
+        if (ttdConf) {
+          const cap = ttdConf.charAt(0).toUpperCase() + ttdConf.slice(1);
+          const lblFallback = {
+            high: isFa ? 'اطمینان: بالا' : 'Confidence: High',
+            medium: isFa ? 'اطمینان: متوسط' : 'Confidence: Medium',
+            low: isFa ? 'اطمینان: کم' : 'Confidence: Low',
+            unavailable: isFa ? 'اطمینان: ناموجود' : 'Confidence: Unavailable',
+          };
+          const tipFallback = {
+            high: isFa
+              ? 'دادهٔ رسمی خط دید (spotted_by) در اکثریت دوئل‌ها موجود است.'
+              : 'Official spotted_by visibility covered most duels.',
+            medium: isFa
+              ? 'فیلتر هندسی بدون spotted_by روی حداقل ۸ دوئل تمیز.'
+              : 'Occlusion-filtered geometry across 8+ clean duels.',
+            low: isFa
+              ? 'نمونهٔ محدود (۵ تا ۷ دوئل تمیز بدون spotted_by).'
+              : 'Limited clean sample (5–7 duels without spotted_by).',
+            unavailable: isFa
+              ? 'کمتر از ۵ دوئل تمیز ثبت شد؛ برای جلوگیری از خطا، عدد TTD حذف شده است.'
+              : 'Fewer than 5 clean duels recorded; TTD omitted to prevent inflation.',
+          };
+          const confLabel = trAimCoach(locale, `aimMechanics.ttdConfidence${cap}`, null, lblFallback[ttdConf]);
+          let confTip = trAimCoach(locale, `aimMechanics.ttdConfidence${cap}Tip`, null, tipFallback[ttdConf]);
+          const bd = m.ttdSourceBreakdown || aimBench?.ttdSourceBreakdown || null;
+          if (bd && typeof bd === 'object') {
+            const spottedN = locFmtDigits(Number(bd.spotted_by || 0), locale);
+            const geomN = locFmtDigits(Number(bd.geometry_fallback || 0), locale);
+            const filtN = locFmtDigits(
+              Number(bd.filtered_smoke || 0) + Number(bd.filtered_wallbang || 0) + Number(bd.filtered_blind || 0) + Number(bd.filtered_z_band || 0),
+              locale
+            );
+            const detail = trAimCoach(
+              locale,
+              'aimMechanics.ttdBreakdownDetail',
+              { spotted: spottedN, geom: geomN, filtered: filtN },
+              isFa
+                ? `spotted_by: ${spottedN} · هندسی: ${geomN} · فیلترشده: ${filtN}`
+                : `spotted_by: ${spottedN} · geometry: ${geomN} · filtered: ${filtN}`
+            );
+            confTip = `${confTip} (${detail})`;
+          }
+          confBadgeHtml = `<span class="coach-aim-confidence coach-aim-confidence--${esc(ttdConf)}" data-ttd-confidence="${esc(ttdConf)}" title="${esc(confTip)}" aria-label="${esc(confTip)}">${esc(confLabel)}</span>`;
+        }
+
+        let ttfsHtml = '';
+        if (ttfsNum !== null) {
+          const ttfsStr = locFmtNum(ttfsNum, 0, locale);
+          const ttfsLabel = trAimCoach(
+            locale,
+            'aimMechanics.timeToFirstShotShort',
+            { ms: ttfsStr },
+            isFa ? `اولین شلیک: ${ttfsStr} ms` : `First shot: ${ttfsStr} ms`
+          );
+          ttfsHtml = `<span class="coach-aim-ttfs num" data-coach-ttfs>${esc(ttfsLabel)}</span>`;
+        }
+
+        if (confBadgeHtml || ttfsHtml) {
+          ttdMetaHtml = `<div class="coach-aim-ttd-meta" data-coach-ttd-meta>${confBadgeHtml}${ttfsHtml}</div>`;
+        }
+      }
+
       return `
         <article class="coach-metric-card coach-aim-card" data-aim-metric-key="${esc(m.key)}" data-lower-better="${lowerBetter ? 'true' : 'false'}">
           <div class="coach-metric-card__top">
@@ -693,6 +764,7 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
             isInsuff
               ? `
                 <div class="coach-metric-card__val text-muted">—</div>
+                ${ttdMetaHtml}
                 <p class="text-xs text-muted">${esc(insufficientReasonText(m.insufficientReason, isFa))}</p>`
               : `
                 <div class="coach-metric-card__value-row">
@@ -706,6 +778,7 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
                   <span>${esc(isFa ? 'هم‌رنک' : 'Tier')}: ${esc(formatBenchmarkValue(m, m.currentTierTarget, locale))}</span>
                   <span>${esc(isFa ? 'بعدی' : 'Next')}: ${esc(formatBenchmarkValue(m, m.nextTierTarget, locale))}</span>
                 </div>
+                ${ttdMetaHtml}
                 <span class="text-2xs text-secondary">${esc(statusBadgeText(m.status, isFa))}${m.preliminarySample ? ` · ${esc(prelimTag)}` : ''}</span>`
           }
         </article>`;

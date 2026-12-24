@@ -494,6 +494,22 @@ export function extractPlayerAimMechanics(focusPlayer = null, match = null) {
   const status = String(raw.status || '').toLowerCase() || null;
   const aimRating = finiteOrNull(raw.aim_rating);
   const ttdMs = finiteOrNull(raw.time_to_damage_ms);
+  const ttfsRaw = finiteOrNull(raw.time_to_first_shot_ms);
+  const ttfsMs = ttfsRaw !== null && ttfsRaw >= 0 ? ttfsRaw : null;
+  const allowedTtdConf = new Set(['high', 'medium', 'low', 'unavailable']);
+  const rawConf = String(raw.ttd_confidence || '').trim().toLowerCase();
+  const ttdConfidence = allowedTtdConf.has(rawConf) ? rawConf : null;
+  const rawBd = raw.ttd_source_breakdown && typeof raw.ttd_source_breakdown === 'object' ? raw.ttd_source_breakdown : null;
+  const ttdSourceBreakdown = rawBd
+    ? {
+        spotted_by: finiteOrNull(rawBd.spotted_by),
+        geometry_fallback: finiteOrNull(rawBd.geometry_fallback),
+        filtered_smoke: finiteOrNull(rawBd.filtered_smoke),
+        filtered_wallbang: finiteOrNull(rawBd.filtered_wallbang),
+        filtered_blind: finiteOrNull(rawBd.filtered_blind),
+        filtered_z_band: finiteOrNull(rawBd.filtered_z_band),
+      }
+    : null;
   const chDeg = finiteOrNull(raw.crosshair_placement_deg);
   const csPct = finiteOrNull(raw.counter_strafe_pct);
   const spottedPct = finiteOrNull(raw.spotted_accuracy_pct);
@@ -503,6 +519,7 @@ export function extractPlayerAimMechanics(focusPlayer = null, match = null) {
   const hasAnyNumeric =
     aimRating !== null ||
     ttdMs !== null ||
+    ttfsMs !== null ||
     chDeg !== null ||
     csPct !== null ||
     spottedPct !== null ||
@@ -516,6 +533,9 @@ export function extractPlayerAimMechanics(focusPlayer = null, match = null) {
     status: hasAnyNumeric ? (status || 'available') : 'unavailable',
     aim_rating: aimRating,
     time_to_damage_ms: ttdMs,
+    time_to_first_shot_ms: ttfsMs,
+    ttd_confidence: ttdConfidence,
+    ttd_source_breakdown: ttdSourceBreakdown,
     crosshair_placement_deg: chDeg,
     crosshair_offset_yaw_deg: finiteOrNull(raw.crosshair_offset_yaw_deg),
     crosshair_offset_pitch_deg: finiteOrNull(raw.crosshair_offset_pitch_deg),

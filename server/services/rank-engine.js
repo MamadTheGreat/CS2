@@ -477,7 +477,19 @@ export function computeRankBenchmarkComparison(options = {}) {
     crosshair_placement_deg: pickAimNum([rawAimObj?.crosshair_placement_deg, rawAimObj?.crosshairPlacementDeg, demoSrc?.crosshairPlacementDeg, demoSrc?.crosshair_placement_deg], 1, { min: 0, max: 180 }),
   };
 
-  const hasAnyAimValue = Object.values(aimRawValues).some((v) => v !== null);
+  const timeToFirstShotMs = pickAimNum(
+    [rawAimObj?.time_to_first_shot_ms, rawAimObj?.timeToFirstShotMs, demoSrc?.timeToFirstShotMs, demoSrc?.time_to_first_shot_ms],
+    0,
+    { min: 0 }
+  );
+  const allowedTtdConf = new Set(['high', 'medium', 'low', 'unavailable']);
+  const rawTtdConfidence = [rawAimObj?.ttd_confidence, rawAimObj?.ttdConfidence, demoSrc?.ttdConfidence, demoSrc?.ttd_confidence]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .find((v) => allowedTtdConf.has(v)) || null;
+  const ttdSourceBreakdown = [rawAimObj?.ttd_source_breakdown, rawAimObj?.ttdSourceBreakdown, demoSrc?.ttdSourceBreakdown, demoSrc?.ttd_source_breakdown]
+    .find((v) => v && typeof v === 'object') || null;
+
+  const hasAnyAimValue = Object.values(aimRawValues).some((v) => v !== null) || timeToFirstShotMs !== null;
   const explicitAimDemoCount = (() => {
     for (const c of [demoSrc?.demosWithAimMetrics, rawAimObj?.demos_with_aim_count, rawAimObj?.demosWithAimMetrics]) {
       if (c !== null && c !== undefined && c !== '' && Number.isFinite(Number(c))) {
@@ -491,6 +503,7 @@ export function computeRankBenchmarkComparison(options = {}) {
     : (hasAnyAimValue ? Math.max(1, validDemoMatches) : 0);
   const aimEligible = demosWithAimMetrics >= 1;
   const aimPreliminarySample = demosWithAimMetrics > 0 && demosWithAimMetrics < 2;
+  const ttdConfidence = aimEligible ? rawTtdConfidence : null;
 
   const curAimTargets = CS2_AIM_BENCHMARKS[tierInfo.currentTierId] || CS2_AIM_BENCHMARKS.tier_3;
   const nextAimTargets = CS2_AIM_BENCHMARKS[tierInfo.nextTierId] || CS2_AIM_BENCHMARKS.tier_4;
@@ -514,6 +527,9 @@ export function computeRankBenchmarkComparison(options = {}) {
         deltaNext: null,
         status: 'insufficient_data',
         insufficientReason: aimEligible ? 'metric_unavailable' : 'no_aim_demo_metrics',
+        ...(def.key === 'time_to_damage_ms' && ttdConfidence ? { ttdConfidence } : {}),
+        ...(def.key === 'time_to_damage_ms' && aimEligible && timeToFirstShotMs !== null ? { timeToFirstShotMs } : {}),
+        ...(def.key === 'time_to_damage_ms' && aimEligible && ttdSourceBreakdown ? { ttdSourceBreakdown } : {}),
       });
       continue;
     }
@@ -555,6 +571,9 @@ export function computeRankBenchmarkComparison(options = {}) {
       deltaNext,
       status,
       ...(aimPreliminarySample ? { preliminarySample: true } : {}),
+      ...(def.key === 'time_to_damage_ms' && ttdConfidence ? { ttdConfidence } : {}),
+      ...(def.key === 'time_to_damage_ms' && timeToFirstShotMs !== null ? { timeToFirstShotMs } : {}),
+      ...(def.key === 'time_to_damage_ms' && ttdSourceBreakdown ? { ttdSourceBreakdown } : {}),
       _normAdv: normalizedAdvantage,
       _normGapNext: normalizedGapToNext,
     });
@@ -627,6 +646,9 @@ export function computeRankBenchmarkComparison(options = {}) {
       totalCount: cleanAimMetrics.length,
       strongestAimMetric,
       weakestAimMetric,
+      timeToFirstShotMs: aimEligible ? timeToFirstShotMs : null,
+      ttdConfidence,
+      ttdSourceBreakdown: aimEligible ? ttdSourceBreakdown : null,
       metrics: cleanAimMetrics,
     },
   };

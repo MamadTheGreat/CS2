@@ -3,7 +3,7 @@
   "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-overview-1.2.0.json",
   "title": "CS2 AI Match Overview",
   "description": "Compact factual source for match-level questions (v1.2.0, backward-compatible with v1.1.0). Generated for one demo and paired with exactly one cs2-ai-deep document using the same match_id and source SHA-256.",
-  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document. All v1.2.0 sections (utility_summary, tactical_metrics, side_splits, economy_breakdown, weapon_stats, area_callout) and v4.0 optional analytics extensions (aim_mechanics, hitgroup_breakdown, flash_metrics, mistakes) are optional and null-safe at schema level to preserve backward compatibility with previous documents.",
+  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document. All v1.2.0 sections (utility_summary, tactical_metrics, side_splits, economy_breakdown, weapon_stats, area_callout), v4.0 optional analytics extensions (aim_mechanics, hitgroup_breakdown, flash_metrics, mistakes), and v5.0 optional extensions (time_to_first_shot_ms, ttd_confidence, ttd_source_breakdown, match_rating, round_swing, replay_asset) are optional and null-safe at schema level to preserve backward compatibility with previous documents.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -64,6 +64,13 @@
     "radar_summary": {
       "$ref": "#/$defs/radarSummary",
       "description": "Optional quantized 2D radar hotspot summary on the 1024x1024 official radar canvas."
+    },
+    "replay_asset": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/replayAsset" }
+      ],
+      "description": "v5.0 optional pointer to the decoupled compressed replay asset (e.g. replay.bin.gz in MMR1 format)."
     },
     "quality": { "$ref": "#/$defs/quality" }
   },
@@ -136,7 +143,13 @@
           }
         },
         "deep_file_name": { "type": "string" },
-        "deep_file_sha256": { "type": ["string", "null"], "pattern": "^[A-Fa-f0-9]{64}$" }
+        "deep_file_sha256": { "type": ["string", "null"], "pattern": "^[A-Fa-f0-9]{64}$" },
+        "replay_asset": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/replayAsset" }
+          ]
+        }
       }
     },
     "match": {
@@ -239,7 +252,14 @@
         "utility_summary": { "$ref": "#/$defs/playerUtilitySummary" },
         "tactical_metrics": { "$ref": "#/$defs/playerTacticalMetrics" },
         "side_splits": { "$ref": "#/$defs/playerSideSplits" },
-        "weapon_stats": { "$ref": "#/$defs/playerWeaponStats" }
+        "weapon_stats": { "$ref": "#/$defs/playerWeaponStats" },
+        "match_rating": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/matchRating" }
+          ],
+          "description": "v5.0 transparent single-number MatchMind Rating centered at 1.00."
+        }
       }
     },
     "utilityThrowCounts": {
@@ -438,6 +458,14 @@
         "status": { "$ref": "#/$defs/metricStatus" },
         "aim_rating": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
         "time_to_damage_ms": { "type": ["number", "null"], "minimum": 0 },
+        "time_to_first_shot_ms": { "type": ["number", "null"], "minimum": 0 },
+        "ttd_confidence": { "type": ["string", "null"], "enum": ["high", "medium", "low", "unavailable", null] },
+        "ttd_source_breakdown": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/ttdSourceBreakdown" }
+          ]
+        },
         "crosshair_placement_deg": { "type": ["number", "null"], "minimum": 0, "maximum": 180 },
         "crosshair_offset_yaw_deg": { "type": ["number", "null"], "minimum": -180, "maximum": 180 },
         "crosshair_offset_pitch_deg": { "type": ["number", "null"], "minimum": -180, "maximum": 180 },
@@ -471,6 +499,105 @@
           ]
         },
         "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "ttdSourceBreakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "spotted_by": { "$ref": "#/$defs/nullableInt" },
+        "geometry_fallback": { "$ref": "#/$defs/nullableInt" },
+        "filtered_smoke": { "$ref": "#/$defs/nullableInt" },
+        "filtered_wallbang": { "$ref": "#/$defs/nullableInt" },
+        "filtered_blind": { "$ref": "#/$defs/nullableInt" },
+        "filtered_z_band": { "$ref": "#/$defs/nullableInt" }
+      }
+    },
+    "matchRatingComponents": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "impact": { "type": ["number", "null"], "minimum": 0 },
+        "damage": { "type": ["number", "null"], "minimum": 0 },
+        "kast_survival": { "type": ["number", "null"], "minimum": 0 },
+        "kills": { "type": ["number", "null"], "minimum": 0 },
+        "support": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "matchRating": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": { "$ref": "#/$defs/nullableString" },
+        "overall": { "type": ["number", "null"], "minimum": 0 },
+        "ct_rating": { "type": ["number", "null"], "minimum": 0 },
+        "t_rating": { "type": ["number", "null"], "minimum": 0 },
+        "win_prob_swing_avg": { "$ref": "#/$defs/nullableNumber" },
+        "win_prob_swing_total": { "$ref": "#/$defs/nullableNumber" },
+        "components": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/matchRatingComponents" }
+          ]
+        },
+        "confidence": { "type": ["string", "null"], "enum": ["high", "medium", "low", "unavailable", null] },
+        "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "roundSwingEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_id": { "$ref": "#/$defs/nullableString" },
+        "tick": { "$ref": "#/$defs/nullableInt" },
+        "event_type": { "type": ["string", "null"], "enum": ["kill", "bomb_planted", "bomb_defused", "round_end", null] },
+        "team_id": { "$ref": "#/$defs/nullableString" },
+        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "actor_id": { "$ref": "#/$defs/nullableString" },
+        "victim_id": { "$ref": "#/$defs/nullableString" },
+        "assister_id": { "$ref": "#/$defs/nullableString" },
+        "prob_before_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "prob_after_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "swing_pct": { "$ref": "#/$defs/nullableNumber" },
+        "alive_ct": { "$ref": "#/$defs/nullableInt" },
+        "alive_t": { "$ref": "#/$defs/nullableInt" },
+        "bomb_planted": { "type": ["boolean", "null"] }
+      }
+    },
+    "roundSwingSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "round_number": { "type": ["integer", "null"], "minimum": 1 },
+        "start_ct_prob_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "end_ct_prob_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "ct_swing_total": { "$ref": "#/$defs/nullableNumber" },
+        "t_swing_total": { "$ref": "#/$defs/nullableNumber" },
+        "player_swings": {
+          "type": "object",
+          "additionalProperties": { "type": ["number", "null"] }
+        },
+        "key_events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/roundSwingEvent" }
+        }
+      }
+    },
+    "replayAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": { "$ref": "#/$defs/nullableString" },
+        "format": { "type": ["string", "null"], "enum": ["mmr1", "legacy_json", null] },
+        "version": { "type": ["integer", "null"], "minimum": 1 },
+        "adaptive_hz": { "type": ["boolean", "null"] },
+        "tickrate": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "size_bytes": { "$ref": "#/$defs/nullableInt" },
+        "uncompressed_bytes": { "$ref": "#/$defs/nullableInt" },
+        "sha256": { "type": ["string", "null"], "pattern": "^[A-Fa-f0-9]{64}$" },
+        "frame_count": { "$ref": "#/$defs/nullableInt" },
+        "combat_burst_frames": { "$ref": "#/$defs/nullableInt" },
+        "round_count": { "$ref": "#/$defs/nullableInt" }
       }
     },
     "mistakeCode": {
@@ -1044,7 +1171,14 @@
         },
         "is_turning_point": { "type": "boolean" },
         "turning_point_reason": { "$ref": "#/$defs/nullableString" },
-        "turning_point_score": { "$ref": "#/$defs/nullableNumber" }
+        "turning_point_score": { "$ref": "#/$defs/nullableNumber" },
+        "round_swing": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/roundSwingSummary" }
+          ],
+          "description": "v5.0 optional round-level win-probability swing summary."
+        }
       }
     },
     "momentRef": {

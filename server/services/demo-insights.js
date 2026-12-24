@@ -21,6 +21,8 @@ export {
   normalizeAimMechanicsV4,
   aggregateHitgroupBreakdownV4,
   aggregateAimMechanicsMultiMatch,
+  normalizeMatchRatingV5,
+  aggregateMatchRatingMultiMatch,
 } from './demo-insights/normalizers.js';
 
 export {

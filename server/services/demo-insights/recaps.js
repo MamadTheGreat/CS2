@@ -28,6 +28,8 @@ import {
   normalizeAimMechanicsV4,
   aggregateHitgroupBreakdownV4,
   aggregateAimMechanicsMultiMatch,
+  normalizeMatchRatingV5,
+  aggregateMatchRatingMultiMatch,
 } from './normalizers.js';
 import { computeDossierCoachingInsights } from './coaching.js';
 import {
@@ -89,6 +91,7 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
     const hitgroupAgg = { head: 0, chest: 0, stomach: 0, limb: 0, count: 0 };
     const hitgroupEntries = [];
     const aimMechanicsEntries = [];
+    const matchRatingEntries = [];
     const weaponKills = {};
     const killedByWeapons = {};
     const perDemoHighlights = [];
@@ -190,8 +193,17 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
       }
       const pmHitgroupV4 = pm.aimAndWeapons?.hitgroupBreakdown || pm.tacticalMetrics?.hitgroup_breakdown || null;
       const pmAimV4 = pm.aimAndWeapons?.aimMechanics || pm.tacticalMetrics?.aim_mechanics || null;
+      const matchedOvPlayerDemo = (Array.isArray(primaryDoc?.players) ? primaryDoc.players : [])
+        .find((p) => String(p.player_id) === String(pm.player_id || playerQuery)) || null;
+      const normMatchRatingDemo = normalizeMatchRatingV5(matchedOvPlayerDemo?.match_rating || pm.matchRating || pm.match_rating || null);
       if (pmHitgroupV4) hitgroupEntries.push(pmHitgroupV4);
       if (pmAimV4) aimMechanicsEntries.push(pmAimV4);
+      matchRatingEntries.push({
+        match_rating: normMatchRatingDemo,
+        rounds_played: num(pm.agg?.rounds_played),
+        ct_rounds: num(pm.ct?.rounds),
+        t_rounds: num(pm.t?.rounds),
+      });
 
       (pm.aimAndWeapons.topKillWeapons || []).forEach((w) => { weaponKills[w.weapon] = (weaponKills[w.weapon] || 0) + w.kills; });
       (pm.aimAndWeapons.killedByWeapons || []).forEach((w) => { killedByWeapons[w.weapon] = (killedByWeapons[w.weapon] || 0) + w.count; });
@@ -217,6 +229,11 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
         ttdMs: pmAimV4?.time_to_damage_ms ?? null,
         crosshairDeg: pmAimV4?.crosshair_placement_deg ?? null,
         counterStrafePct: pmAimV4?.counter_strafe_pct ?? null,
+        matchRating: normMatchRatingDemo?.overall ?? null,
+        ctRating: normMatchRatingDemo?.ct_rating ?? null,
+        tRating: normMatchRatingDemo?.t_rating ?? null,
+        winProbSwingAvg: normMatchRatingDemo?.win_prob_swing_avg ?? null,
+        winProbSwingTotal: normMatchRatingDemo?.win_prob_swing_total ?? null,
       });
       perDemoHighlights.push({
         folderName: arch.folderName,
@@ -237,6 +254,7 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
     const totalBlinds = extras.enemyBlinds + extras.teamBlinds + extras.selfBlinds;
     const aggAimV4 = aggregateAimMechanicsMultiMatch(aimMechanicsEntries);
     const aggHitgroupV4 = aggregateHitgroupBreakdownV4(hitgroupEntries) || aggAimV4?.hitgroup_breakdown || null;
+    const aggMatchRatingV5 = aggregateMatchRatingMultiMatch(matchRatingEntries);
 
     return {
       demosAnalyzedCount: demosCount,
@@ -284,6 +302,7 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
         : null,
       hitgroupBreakdown: aggHitgroupV4,
       aimMechanics: aggAimV4,
+      matchRating: aggMatchRatingV5,
       pistolPhase: {
         rounds: extras.pistolRounds, kills: extras.pistolKills, deaths: extras.pistolDeaths,
         kd: extras.pistolDeaths ? Math.round((extras.pistolKills / extras.pistolDeaths) * 100) / 100 : extras.pistolKills,
@@ -505,6 +524,7 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
   const hitgroupAgg = { head: 0, chest: 0, stomach: 0, limb: 0, count: 0 };
   const hitgroupEntries = [];
   const aimMechanicsEntries = [];
+  const matchRatingEntries = [];
   const weaponKills = {};
   const killedByWeapons = {};
   const perDemoHighlights = [];
@@ -661,8 +681,15 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
       || pm.tacticalMetrics?.aim_mechanics
       || normalizeAimMechanicsV4(matchedOvPlayer?.tactical_metrics?.aim_mechanics, pmHitgroupV4)
       || null;
+    const normMatchRatingSingle = normalizeMatchRatingV5(matchedOvPlayer?.match_rating || pm.matchRating || pm.match_rating || null);
     if (pmHitgroupV4) hitgroupEntries.push(pmHitgroupV4);
     if (pmAimV4) aimMechanicsEntries.push(pmAimV4);
+    matchRatingEntries.push({
+      match_rating: normMatchRatingSingle,
+      rounds_played: pmRoundsPlayed,
+      ct_rounds: num(pm.ct?.rounds),
+      t_rounds: num(pm.t?.rounds),
+    });
 
     // Deterministic personal mistakes aggregation (uses already-loaded deep/overview docs only)
     const demoMapLabel = clean(pmMatch.mapName || insights.map_name || primaryDoc?.match?.map_name || '', 40);
@@ -731,6 +758,11 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
       ttdMs: pmAimV4?.time_to_damage_ms ?? null,
       crosshairDeg: pmAimV4?.crosshair_placement_deg ?? null,
       counterStrafePct: pmAimV4?.counter_strafe_pct ?? null,
+      matchRating: normMatchRatingSingle?.overall ?? null,
+      ctRating: normMatchRatingSingle?.ct_rating ?? null,
+      tRating: normMatchRatingSingle?.t_rating ?? null,
+      winProbSwingAvg: normMatchRatingSingle?.win_prob_swing_avg ?? null,
+      winProbSwingTotal: normMatchRatingSingle?.win_prob_swing_total ?? null,
     });
     perDemoHighlights.push({
       folderName: arch.folderName || pmMatch.mapName,
@@ -824,6 +856,7 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
   const radarHotspotsSummary = finalizeRadarHotspotsSummary(radarHotspotsAcc);
   const aggAimV4 = aggregateAimMechanicsMultiMatch(aimMechanicsEntries);
   const aggHitgroupV4 = aggregateHitgroupBreakdownV4(hitgroupEntries) || aggAimV4?.hitgroup_breakdown || null;
+  const aggMatchRatingV5 = aggregateMatchRatingMultiMatch(matchRatingEntries);
   const aggMistakesRaw = aggregateMistakeSummaries(mistakeSummaries);
   const demosWithMistakesCount = mistakeSummaries.filter((s) => s && s.status !== 'unavailable' && s.total != null).length;
   const mistakesSummary = aggMistakesRaw && aggMistakesRaw.status !== 'unavailable' ? {
@@ -904,6 +937,7 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
       : null,
     hitgroupBreakdown: aggHitgroupV4,
     aimMechanics: aggAimV4,
+    matchRating: aggMatchRatingV5,
     pistolPhase: {
       rounds: extras.pistolRounds, kills: extras.pistolKills, deaths: extras.pistolDeaths,
       kd: extras.pistolDeaths ? Math.round((extras.pistolKills / extras.pistolDeaths) * 100) / 100 : extras.pistolKills,
@@ -943,11 +977,21 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
       demosWithAimMetrics: aggAimV4?.demos_with_aim_count ?? 0,
       aimRating: aggAimV4?.aim_rating ?? null,
       timeToDamageMs: aggAimV4?.time_to_damage_ms ?? null,
+      timeToFirstShotMs: aggAimV4?.time_to_first_shot_ms ?? null,
+      ttdConfidence: aggAimV4?.ttd_confidence ?? null,
+      ttdSourceBreakdown: aggAimV4?.ttd_source_breakdown ?? null,
       crosshairPlacementDeg: aggAimV4?.crosshair_placement_deg ?? null,
       counterStrafePct: aggAimV4?.counter_strafe_pct ?? null,
       spottedAccuracyPct: aggAimV4?.spotted_accuracy_pct ?? null,
       firstShotAccuracyPct: aggAimV4?.first_shot_accuracy_pct ?? null,
       sprayControlScore: aggAimV4?.spray_control_score ?? null,
+      demosWithMatchRating: aggMatchRatingV5?.demos_with_rating_count ?? 0,
+      matchRating: aggMatchRatingV5?.overall ?? null,
+      ctRating: aggMatchRatingV5?.ct_rating ?? null,
+      tRating: aggMatchRatingV5?.t_rating ?? null,
+      winProbSwingAvg: aggMatchRatingV5?.win_prob_swing_avg ?? null,
+      winProbSwingTotal: aggMatchRatingV5?.win_prob_swing_total ?? null,
+      matchRatingConfidence: aggMatchRatingV5?.confidence ?? null,
     },
     multikills: { k2: extras.k2, k3: extras.k3, k4: extras.k4, k5: extras.k5 },
     topWeapons,
@@ -1221,6 +1265,12 @@ export function buildPersonalMatchRecap({
   const aimMechanics = hasDemo && rawAimSingle
     ? (typeof normalizeAimMechanicsV4 === 'function' ? normalizeAimMechanicsV4(rawAimSingle, hitgroupBreakdown) : rawAimSingle)
     : null;
+  const rawMatchRatingSingle = hasDemo
+    ? (ovPlayer?.match_rating || pm?.matchRating || pm?.match_rating || null)
+    : null;
+  const matchRating = hasDemo && rawMatchRatingSingle
+    ? (typeof normalizeMatchRatingV5 === 'function' ? normalizeMatchRatingV5(rawMatchRatingSingle) : rawMatchRatingSingle)
+    : null;
 
   return {
     matchId: String(m.id || ''),
@@ -1244,6 +1294,7 @@ export function buildPersonalMatchRecap({
     openingDuels,
     hitgroupBreakdown,
     aimMechanics,
+    matchRating,
     discordText: discordLines.join('\n'),
   };
 }
@@ -1545,6 +1596,9 @@ export function buildInstantDemoCoachReport({
     pm?.aimAndWeapons?.aimMechanics || pm?.tacticalMetrics?.aim_mechanics || ovPlayer?.tactical_metrics?.aim_mechanics || null,
     instantHitgroup
   );
+  const instantMatchRating = normalizeMatchRatingV5(
+    ovPlayer?.match_rating || pm?.matchRating || pm?.match_rating || null
+  );
 
   return {
     locale: loc,
@@ -1592,6 +1646,7 @@ export function buildInstantDemoCoachReport({
     },
     hitgroupBreakdown: instantHitgroup,
     aimMechanics: instantAimMechanics,
+    matchRating: instantMatchRating,
     suggestedGoal,
     goalEvaluation: goalEvaluation || null,
   };

@@ -38,6 +38,8 @@ import {
   normalizePlayerTickRow,
 } from '../node_pipeline.mjs';
 import { runV4MetricsHarness } from './v4_metrics_harness_test.mjs';
+import { runV5SchemaContractTests } from './v5_schema_contract_test.mjs';
+import { runCalibrationAudit } from './calibration_audit_test.mjs';
 import {
   CALLOUT_MAPPING_VERSION,
   SUPPORTED_CALLOUT_MAPS,
@@ -56,6 +58,8 @@ import {
   normalizeAimMechanicsV4,
   aggregateHitgroupBreakdownV4,
   aggregateAimMechanicsMultiMatch,
+  normalizeMatchRatingV5,
+  aggregateMatchRatingMultiMatch,
   computeDossierCoachingInsights,
   extractPersonalDemoTacticalSummary,
   buildPersonalMatchRecap,
@@ -15507,6 +15511,1255 @@ console.log('\n66) Action 5.1.2 — Steam Match Sharing Code Base57 Decoder & SS
     'Action 6.2.3 (Phase 6 Final Gate): i18n FA/EN parity, server registry keys, sw.js v83 coverage, Ban Tracker honest degradation, Frequent Teammates rendering, RAM-only storage & strict club isolation all verify cleanly',
     detail78,
     'Action 6.2.3 Phase 6 Final Gate PASSED'
+  );
+}
+
+console.log('\n[79] v5.0 Action 0.1.3 — Schema Contract & Backward-Compatibility Gate');
+{
+  let ok79 = false;
+  let detail79 = '';
+  try {
+    const summary79 = runV5SchemaContractTests();
+    ok79 = summary79.passed >= 11 && summary79.failed === 0;
+    detail79 = `passed=${summary79.passed}, failed=${summary79.failed}, ovDefs=${summary79.overviewDefs}, dpDefs=${summary79.deepDefs}`;
+  } catch (err) {
+    ok79 = false;
+    detail79 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok79,
+    'v5.0 Action 0.1.3: legacy (v4.0), null-safe v5.0, populated v5.0 fixtures and 10 negative payload rejections pass both JSON schemas',
+    detail79,
+    'v5.0 Action 0.1.3 schema contract test PASSED'
+  );
+}
+
+console.log('\n[80] v5.0 Action 1.1.2 — TTD Occlusion Calibration & Time-to-First-Shot Gate');
+{
+  let ok80 = false;
+  let detail80 = '';
+  try {
+    const audit80 = runCalibrationAudit({ maxMaeMs: 434.5, maxFalsePositiveRate: 0, quiet: true });
+    ok80 = audit80.total_duels >= 30
+      && audit80.scorable_coverage_pct === 100
+      && audit80.mae_ms != null && audit80.mae_ms <= 5
+      && audit80.false_positive_rate_pct === 0;
+    detail80 = `duels=${audit80.total_duels}, med=${audit80.predicted_median_ms}ms, mae=${audit80.mae_ms}ms, fp=${audit80.false_positives}/${audit80.excluded_duels}`;
+  } catch (err) {
+    ok80 = false;
+    detail80 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok80,
+    'v5.0 Action 1.1.2: TTD occlusion fallback (smoke, blind >= 1.2s, wallbang, |dz| > 130u, +-18/+-12 cone x3 ticks) reduces MAE by >99% with 0% occlusion FP',
+    detail80,
+    'v5.0 Action 1.1.2 TTD occlusion calibration gate PASSED'
+  );
+}
+
+console.log('\n[81] v5.0 Action 1.1.3 — ttd_confidence, ttd_source_breakdown & AimRating Null-Safe Gate');
+{
+  let ok81 = false;
+  let detail81 = '';
+  try {
+    const ratingNoTtd = computePlayerAimRating({
+      time_to_damage_ms: null,
+      ttd_confidence: 'unavailable',
+      crosshair_placement_deg: 5.0,
+      counter_strafe_pct: 80,
+      spotted_accuracy_pct: 38,
+      headshot_pct: 48,
+    });
+    const ratingIgnoredUnavailable = computePlayerAimRating({
+      time_to_damage_ms: 999,
+      ttd_confidence: 'unavailable',
+      crosshair_placement_deg: 5.0,
+      counter_strafe_pct: 80,
+      spotted_accuracy_pct: 38,
+      headshot_pct: 48,
+    });
+    const ratingZeroTtd = computePlayerAimRating({
+      time_to_damage_ms: 0,
+      ttd_confidence: 'high',
+      crosshair_placement_deg: 5.0,
+      counter_strafe_pct: 80,
+      spotted_accuracy_pct: 38,
+      headshot_pct: 48,
+    });
+    const ratingNullTooFew = computePlayerAimRating({
+      time_to_damage_ms: 350,
+      ttd_confidence: 'unavailable',
+      crosshair_placement_deg: 5.0,
+      counter_strafe_pct: 80,
+      spotted_accuracy_pct: null,
+      headshot_pct: null,
+    });
+
+    // Test ttd_confidence tiers + ttd_source_breakdown.filtered_z_band via computePlayerAimMechanics
+    const mkSyntheticTier = (count, useSpotted) => {
+      const rounds = [];
+      const damages = [];
+      const shots = [];
+      const ticks = [];
+      const sideMap = new Map();
+      const att = '76561198000001001';
+      for (let i = 1; i <= count; i += 1) {
+        const vic = `7656119800000200${i}`;
+        sideMap.set(`${i}:${att}`, 'T');
+        sideMap.set(`${i}:${vic}`, 'CT');
+        rounds.push({ round_num: i, start_tick: 100, freeze_end_tick: 200, end_tick: 2000 });
+        const dmgTk = 600;
+        const expTk = dmgTk - 20; // 312.5ms
+        damages.push({ tick: dmgTk, round_num: i, attacker_steamid: att, victim_steamid: vic, dmg_health: 27, weapon: 'ak47' });
+        shots.push({ tick: dmgTk, round_num: i, steamid: att, weapon: 'ak47' });
+        for (let t = expTk - 4; t <= dmgTk; t += 4) {
+          ticks.push({ tick: t, round_num: i, steamid: att, x: 100, y: 100, z: 0, yaw: t < expTk ? 30 : 0, pitch: 0, alive: true });
+          ticks.push({
+            tick: t,
+            round_num: i,
+            steamid: vic,
+            x: 500,
+            y: 100,
+            z: 0,
+            yaw: 180,
+            pitch: 0,
+            alive: true,
+            ...(useSpotted ? { spotted_by: t >= expTk ? [att] : [] } : {}),
+          });
+        }
+      }
+      // Also include 1 vertical-floor excluded duel to verify filtered_z_band key
+      const vRn = count + 1;
+      const vVic = '76561198000002999';
+      sideMap.set(`${vRn}:${att}`, 'T');
+      sideMap.set(`${vRn}:${vVic}`, 'CT');
+      rounds.push({ round_num: vRn, start_tick: 100, freeze_end_tick: 200, end_tick: 2000 });
+      damages.push({ tick: 600, round_num: vRn, attacker_steamid: att, victim_steamid: vVic, dmg_health: 27, weapon: 'ak47' });
+      shots.push({ tick: 600, round_num: vRn, steamid: att, weapon: 'ak47' });
+      for (let t = 560; t <= 600; t += 4) {
+        ticks.push({ tick: t, round_num: vRn, steamid: att, x: 100, y: 100, z: 0, yaw: 0, pitch: 0, alive: true });
+        ticks.push({ tick: t, round_num: vRn, steamid: vVic, x: 500, y: 100, z: 220, yaw: 180, pitch: 0, alive: true });
+      }
+      return computePlayerAimMechanics({
+        steamid: att,
+        shots,
+        damages,
+        kills: [],
+        rounds,
+        playerTicks: ticks,
+        tickRate: 64,
+        damagesAvailable: true,
+        headshotPct: 50,
+        playerSideByRound: sideMap,
+      });
+    };
+
+    const mechHigh = mkSyntheticTier(6, true);
+    const mechMedium = mkSyntheticTier(9, false);
+    const mechLow = mkSyntheticTier(6, false);
+    const mechUnavail = mkSyntheticTier(4, false);
+
+    ok81 = ratingNoTtd != null
+      && ratingNoTtd === ratingIgnoredUnavailable
+      && ratingZeroTtd > ratingNoTtd
+      && ratingNullTooFew === null
+      && mechHigh.ttd_confidence === 'high'
+      && mechMedium.ttd_confidence === 'medium'
+      && mechLow.ttd_confidence === 'low'
+      && mechUnavail.ttd_confidence === 'unavailable'
+      && mechUnavail.time_to_damage_ms === null
+      && mechUnavail.time_to_first_shot_ms === null
+      && mechLow.ttd_source_breakdown?.filtered_z_band === 1
+      && !('filtered_verticality' in (mechLow.ttd_source_breakdown || {}));
+
+    detail81 = `tiers=[${mechHigh.ttd_confidence},${mechMedium.ttd_confidence},${mechLow.ttd_confidence},${mechUnavail.ttd_confidence}], ratingNoTtd=${ratingNoTtd}, zBand=${mechLow.ttd_source_breakdown?.filtered_z_band}`;
+  } catch (err) {
+    ok81 = false;
+    detail81 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok81,
+    'v5.0 Action 1.1.3: ttd_confidence (high/medium/low/unavailable), schema-aligned ttd_source_breakdown (filtered_z_band), and zero-free aim_rating renormalization verify cleanly',
+    detail81,
+    'v5.0 Action 1.1.3 ttd_confidence & aim_rating gate PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [82] v5.0 Action 1.2.1: ttd_confidence badge/tooltip + TTFS in normalizers, rank-engine, matches, and coach UI (new & legacy)
+// ---------------------------------------------------------------------------
+{
+  let ok82 = false;
+  let detail82 = '';
+  try {
+    const { normalizeAimMechanicsV4, aggregateAimMechanicsMultiMatch } = await import('../../server/services/demo-insights/normalizers.js');
+    const { computeRankBenchmarkComparison } = await import('../../server/services/rank-engine.js');
+    const { extractPlayerAimMechanics } = await import('../../public/js/pages/matches/matches-data.js');
+    const { renderAimMechanicsSectionHtml } = await import('../../public/js/pages/matches/matches-views.js');
+    const { renderCoachPageHtml } = await import('../../public/js/pages/coach.js');
+
+    const v5Raw = {
+      status: 'available',
+      aim_rating: 62.4,
+      time_to_damage_ms: 412,
+      time_to_first_shot_ms: 338,
+      ttd_confidence: 'medium',
+      ttd_source_breakdown: {
+        spotted_by: 0,
+        geometry_fallback: 12,
+        filtered_smoke: 2,
+        filtered_wallbang: 1,
+        filtered_blind: 1,
+        filtered_z_band: 2,
+      },
+      crosshair_placement_deg: 6.1,
+      counter_strafe_pct: 79.5,
+      spotted_accuracy_pct: 41.0,
+      first_shot_accuracy_pct: 58.0,
+      spray_control_score: 68.0,
+      sample_duels: 18,
+      sample_ttd_duels: 12,
+    };
+    const v5UnavailRaw = {
+      status: 'limited',
+      aim_rating: 58.0,
+      time_to_damage_ms: null,
+      time_to_first_shot_ms: null,
+      ttd_confidence: 'unavailable',
+      ttd_source_breakdown: {
+        spotted_by: 0,
+        geometry_fallback: 3,
+        filtered_smoke: 1,
+        filtered_wallbang: 0,
+        filtered_blind: 1,
+        filtered_z_band: 1,
+      },
+      crosshair_placement_deg: 7.4,
+      counter_strafe_pct: 76.0,
+      sample_duels: 6,
+      sample_ttd_duels: 3,
+    };
+    const legacyRaw = {
+      status: 'available',
+      aim_rating: 71.2,
+      time_to_damage_ms: 390,
+      crosshair_placement_deg: 5.4,
+      counter_strafe_pct: 83.0,
+      sample_duels: 14,
+      sample_ttd_duels: 10,
+    };
+
+    const normV5 = normalizeAimMechanicsV4(v5Raw);
+    const normLegacy = normalizeAimMechanicsV4(legacyRaw);
+    const aggV5Single = aggregateAimMechanicsMultiMatch([v5Raw]);
+    const aggUnavail = aggregateAimMechanicsMultiMatch([v5UnavailRaw]);
+    const aggMixed = aggregateAimMechanicsMultiMatch([v5Raw, legacyRaw]);
+
+    const normOk =
+      normV5?.time_to_first_shot_ms === 338 &&
+      normV5?.ttd_confidence === 'medium' &&
+      normV5?.ttd_source_breakdown?.filtered_z_band === 2 &&
+      normLegacy?.time_to_first_shot_ms === null &&
+      normLegacy?.ttd_confidence === null &&
+      normLegacy?.ttd_source_breakdown === null &&
+      aggV5Single?.ttd_confidence === 'medium' &&
+      aggV5Single?.time_to_first_shot_ms === 338 &&
+      aggUnavail?.ttd_confidence === 'unavailable' &&
+      aggUnavail?.time_to_damage_ms === null &&
+      aggMixed?.ttd_confidence === 'medium' &&
+      aggMixed?.time_to_first_shot_ms === 338;
+
+    const clientExtractedV5 = extractPlayerAimMechanics({ tactical_metrics: { aim_mechanics: v5Raw } });
+    const clientExtractedLegacy = extractPlayerAimMechanics({ tactical_metrics: { aim_mechanics: legacyRaw } });
+    const extractOk =
+      clientExtractedV5?.ttd_confidence === 'medium' &&
+      clientExtractedV5?.time_to_first_shot_ms === 338 &&
+      clientExtractedLegacy?.ttd_confidence === null &&
+      clientExtractedLegacy?.time_to_first_shot_ms === null;
+
+    const benchV5 = computeRankBenchmarkComparison({
+      calibration: { rankSystem: 'premier', rankTier: 'tier_3' },
+      statsSummary: { matchesCount: 4 },
+      demoSummary: { benchmarkDemoStats: { validDemoMatches: 2 }, aimMechanics: aggV5Single },
+    });
+    const benchUnavail = computeRankBenchmarkComparison({
+      calibration: { rankSystem: 'premier', rankTier: 'tier_3' },
+      statsSummary: { matchesCount: 2 },
+      demoSummary: { benchmarkDemoStats: { validDemoMatches: 1 }, aimMechanics: aggUnavail },
+    });
+    const benchLegacy = computeRankBenchmarkComparison({
+      calibration: { rankSystem: 'premier', rankTier: 'tier_3' },
+      statsSummary: { matchesCount: 2 },
+      demoSummary: { benchmarkDemoStats: { validDemoMatches: 1 }, aimMechanics: normalizeAimMechanicsV4(legacyRaw) },
+    });
+
+    const ttdMetricV5 = benchV5.aimMechanics?.metrics?.find((m) => m.key === 'time_to_damage_ms');
+    const ttdMetricUnavail = benchUnavail.aimMechanics?.metrics?.find((m) => m.key === 'time_to_damage_ms');
+    const ttdMetricLegacy = benchLegacy.aimMechanics?.metrics?.find((m) => m.key === 'time_to_damage_ms');
+    const rankOk =
+      benchV5.aimMechanics?.ttdConfidence === 'medium' &&
+      benchV5.aimMechanics?.timeToFirstShotMs === 338 &&
+      ttdMetricV5?.ttdConfidence === 'medium' &&
+      ttdMetricV5?.timeToFirstShotMs === 338 &&
+      ttdMetricUnavail?.ttdConfidence === 'unavailable' &&
+      ttdMetricUnavail?.playerValue === null &&
+      ttdMetricLegacy?.ttdConfidence === undefined &&
+      ttdMetricLegacy?.timeToFirstShotMs === undefined;
+
+    const matchHtmlFa = renderAimMechanicsSectionHtml(
+      { aimMechanics: clientExtractedV5, hitgroupBreakdown: null },
+      { locale: 'fa', hasDemo: true, hasOverview: true, driveConnected: true }
+    );
+    const matchHtmlEn = renderAimMechanicsSectionHtml(
+      { aimMechanics: clientExtractedV5, hitgroupBreakdown: null },
+      { locale: 'en', hasDemo: true, hasOverview: true, driveConnected: true }
+    );
+    const matchHtmlUnavail = renderAimMechanicsSectionHtml(
+      { aimMechanics: extractPlayerAimMechanics({ tactical_metrics: { aim_mechanics: v5UnavailRaw } }), hitgroupBreakdown: null },
+      { locale: 'fa', hasDemo: true, hasOverview: true, driveConnected: true }
+    );
+    const matchHtmlLegacy = renderAimMechanicsSectionHtml(
+      { aimMechanics: clientExtractedLegacy, hitgroupBreakdown: null },
+      { locale: 'en', hasDemo: true, hasOverview: true, driveConnected: true }
+    );
+
+    const coachHtmlFa = renderCoachPageHtml({ publicUser: true, lobbyMember: false, dataSource: 'personal', rankBenchmark: benchV5 }, 'fa');
+    const coachHtmlEn = renderCoachPageHtml({ publicUser: true, lobbyMember: false, dataSource: 'personal', rankBenchmark: benchV5 }, 'en');
+    const coachHtmlUnavail = renderCoachPageHtml({ publicUser: true, lobbyMember: false, dataSource: 'personal', rankBenchmark: benchUnavail }, 'fa');
+    const coachHtmlLegacy = renderCoachPageHtml({ publicUser: true, lobbyMember: false, dataSource: 'personal', rankBenchmark: benchLegacy }, 'en');
+
+    const uiOk =
+      matchHtmlFa.includes('data-ttd-confidence="medium"') &&
+      matchHtmlFa.includes('اطمینان: متوسط') &&
+      matchHtmlFa.includes('data-aim-ttfs') &&
+      matchHtmlFa.includes('۳۳۸') &&
+      !matchHtmlFa.includes('لابی') &&
+      matchHtmlEn.includes('data-ttd-confidence="medium"') &&
+      matchHtmlEn.includes('Confidence: Medium') &&
+      matchHtmlEn.includes('First shot: 338 ms') &&
+      matchHtmlUnavail.includes('data-ttd-confidence="unavailable"') &&
+      matchHtmlUnavail.includes('اطمینان: ناموجود') &&
+      !matchHtmlLegacy.includes('data-ttd-confidence') &&
+      !matchHtmlLegacy.includes('data-aim-ttfs') &&
+      coachHtmlFa.includes('data-ttd-confidence="medium"') &&
+      coachHtmlFa.includes('data-coach-ttfs') &&
+      coachHtmlFa.includes('۳۳۸') &&
+      !coachHtmlFa.includes('لابی') &&
+      coachHtmlEn.includes('data-ttd-confidence="medium"') &&
+      coachHtmlEn.includes('Confidence: Medium') &&
+      coachHtmlEn.includes('First shot: 338 ms') &&
+      coachHtmlUnavail.includes('data-ttd-confidence="unavailable"') &&
+      !coachHtmlLegacy.includes('data-ttd-confidence') &&
+      !coachHtmlLegacy.includes('data-coach-ttfs');
+
+    ok82 = normOk && extractOk && rankOk && uiOk;
+    detail82 = `norm=${normOk}, extract=${extractOk}, rank=${rankOk}, ui=${uiOk}`;
+  } catch (err) {
+    ok82 = false;
+    detail82 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok82,
+    'v5.0 Action 1.2.1: ttd_confidence badge/tooltip and time_to_first_shot_ms render cleanly on v5 and legacy demos in matches & coach UI',
+    detail82,
+    'v5.0 Action 1.2.1 TTD confidence & TTFS UI gate PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [83] v5.0 Action 1.2.2: solo_pro ttd_confidence AI context guard, zero club leak & anti-hallucination gate
+// ---------------------------------------------------------------------------
+{
+  let ok83 = false;
+  let detail83 = '';
+  try {
+    const {
+      normalizeTtdConfidenceContext,
+      buildTtdConfidenceGuard,
+      extractScopedMatchDemoExtras,
+      buildChatbotSiteContext,
+    } = await import('../../server/services/ai-context.js');
+    const { computeDossierCoachingInsights, buildPlayerCoachingSignals } = await import('../../server/services/demo-insights/coaching.js');
+
+    const guardHigh = buildTtdConfidenceGuard({ ttdConfidence: 'high', timeToDamageMs: 360, timeToFirstShotMs: 280, sampleTtdDuels: 15, locale: 'en' });
+    const guardMed = buildTtdConfidenceGuard({ ttdConfidence: 'medium', timeToDamageMs: 420, timeToFirstShotMs: 340, sampleTtdDuels: 11, locale: 'fa' });
+    const guardLow = buildTtdConfidenceGuard({ ttdConfidence: 'low', timeToDamageMs: 790, timeToFirstShotMs: 610, sampleTtdDuels: 6, locale: 'fa' });
+    const guardUnavail = buildTtdConfidenceGuard({ ttdConfidence: 'unavailable', timeToDamageMs: 999, timeToFirstShotMs: 888, sampleTtdDuels: 3, locale: 'en' });
+    const guardLegacy = buildTtdConfidenceGuard({ ttdConfidence: null, timeToDamageMs: 450, sampleTtdDuels: 10, locale: 'en' });
+
+    const guardOk =
+      normalizeTtdConfidenceContext('HIGH') === 'high' &&
+      normalizeTtdConfidenceContext('bad_val') === null &&
+      guardHigh.allow_definitive_reaction_claims === true &&
+      guardMed.allow_definitive_reaction_claims === true &&
+      guardLow.allow_definitive_reaction_claims === false &&
+      guardLow.claim_tier === 'prohibited_low_sample' &&
+      !guardLow.ai_directive.includes('لابی') &&
+      guardUnavail.allow_definitive_reaction_claims === false &&
+      guardUnavail.time_to_damage_ms === null &&
+      guardUnavail.time_to_first_shot_ms === null &&
+      guardLegacy.ttd_confidence === null &&
+      guardLegacy.claim_tier === 'legacy_uncalibrated';
+
+    const clubSentinelData = {
+      teams: [{ id: 't1', name: 'بهاره' }, { id: 't2', name: 'فرتنگ' }],
+      maps: [{ id: 'm1', name: 'Mirage', active: true }],
+      categories: [{ id: 'c1', name: 'Club5v5' }],
+      players: [{ id: 'p1', name: 'MemberOne' }],
+      matches: [{ id: 'cm1', mapId: 'm1', categoryId: 'c1', date: '2026-12-01', stats: [{ playerId: 'p1', teamId: 't1', kills: 20, deaths: 10, adr: 95, hs: 50, ef: 3, ud: 80 }] }],
+      medals: [{ id: 'med1', playerId: 'p1', label: 'bahare_weekly_mvp' }],
+    };
+
+    const mkScopedDemo = (aimObj) => ({
+      source: 'personal-steam-drive',
+      map_name: 'Mirage',
+      focused_player_coaching: {
+        name: 'SoloPro83',
+        agg: { rounds_played: 22, kills: 19, deaths: 14, kast_pct: 72 },
+        openingDuels: { kills: 3, deaths: 2 },
+        trades: { deathsTotal: 14, deathsTraded: 7 },
+        utilityAudit: { flashbang: 6, smokegrenade: 5, hegrenade: 3, molotov_inc: 3 },
+        tacticalMetrics: {
+          early_deaths_under_20s: 2,
+          clutches: { faced: 1 },
+          aim_mechanics: aimObj,
+        },
+        aimAndWeapons: { topKillWeapons: [{ weapon: 'AK-47', kills: 11 }] },
+        ct: { rounds: 12, kills: 10, deaths: 7, adr: 84 },
+        t: { rounds: 10, kills: 9, deaths: 7, adr: 80 },
+      },
+    });
+
+    const lowScoped = mkScopedDemo({
+      aim_rating: 54.0,
+      time_to_damage_ms: 820,
+      time_to_first_shot_ms: 610,
+      ttd_confidence: 'low',
+      crosshair_placement_deg: 7.2,
+      counter_strafe_pct: 78.0,
+      sample_duels: 9,
+      sample_ttd_duels: 6,
+    });
+    const unavailScoped = mkScopedDemo({
+      aim_rating: 61.5,
+      time_to_damage_ms: 900,
+      time_to_first_shot_ms: 700,
+      ttd_confidence: 'unavailable',
+      crosshair_placement_deg: 6.4,
+      counter_strafe_pct: 80.1,
+      sample_duels: 7,
+      sample_ttd_duels: 3,
+    });
+
+    const ctxLow = buildChatbotSiteContext(
+      clubSentinelData,
+      { id: 'fb_user_83', name: 'SoloPro83', isPublicUser: true },
+      [],
+      { mode: 'all' },
+      lowScoped,
+      {
+        dataSource: 'personal',
+        locale: 'fa',
+        personalMatches: [{ id: 'pm_83', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 9, result: 'W', stats: { kills: 19, deaths: 14, adr: 82, hs: 46, ud: 110 } }],
+        playerCalibration: { rankSystem: 'premier', rankLabel: '15000', rankTierId: 'tier_3', mainRole: 'flex' },
+      }
+    );
+    const ctxUnavail = buildChatbotSiteContext(
+      clubSentinelData,
+      { id: 'fb_user_83', name: 'SoloPro83', isPublicUser: true },
+      [],
+      { mode: 'all' },
+      unavailScoped,
+      {
+        dataSource: 'personal',
+        locale: 'en',
+        personalMatches: [{ id: 'pm_83b', mapName: 'Mirage', mode: 'premier', team1Score: 13, team2Score: 9, result: 'W', stats: { kills: 19, deaths: 14, adr: 82, hs: 46, ud: 110 } }],
+        playerCalibration: { rankSystem: 'premier', rankLabel: '15000', rankTierId: 'tier_3', mainRole: 'flex' },
+      }
+    );
+
+    const lowJson = JSON.stringify(ctxLow);
+    const unavailJson = JSON.stringify(ctxUnavail);
+    const ctxOk =
+      ctxLow.coachingMode === 'solo_pro' &&
+      ctxLow.personalSteamWorkspace?.ttdConfidence === 'low' &&
+      ctxLow.personalSteamWorkspace?.ttdConfidenceGuard?.allow_definitive_reaction_claims === false &&
+      ctxLow.personalSteamWorkspace?.demoSummarySnapshot?.aimMechanics?.ttd_confidence === 'low' &&
+      ctxLow.personalSteamWorkspace?.demoSummarySnapshot?.aimMechanics?.time_to_first_shot_ms === 610 &&
+      ctxUnavail.personalSteamWorkspace?.ttdConfidence === 'unavailable' &&
+      ctxUnavail.personalSteamWorkspace?.ttdConfidenceGuard?.allow_definitive_reaction_claims === false &&
+      ctxUnavail.personalSteamWorkspace?.demoSummarySnapshot?.aimMechanics?.time_to_damage_ms === null &&
+      ctxUnavail.personalSteamWorkspace?.demoSummarySnapshot?.aimMechanics?.time_to_first_shot_ms === null &&
+      !lowJson.includes('بهاره') &&
+      !lowJson.includes('فرتنگ') &&
+      !lowJson.includes('bahare_weekly_mvp') &&
+      !lowJson.includes('لابی') &&
+      !unavailJson.includes('بهاره') &&
+      !unavailJson.includes('فرتنگ') &&
+      !ctxLow.currentPlayerGroup &&
+      !ctxLow.teamsOverview;
+
+    // Coaching deterministic precompute must suppress definitive TTD reaction claims when ttd_confidence is low or unavailable
+    const extrasLow = extractScopedMatchDemoExtras(lowScoped);
+    const coachingInsightLow = computeDossierCoachingInsights(
+      {
+        contract: 'cs2-ai-overview',
+        schema_version: '1.2.0',
+        match: { map_name: 'Mirage', tick_rate: 64 },
+        quality: { status: 'valid', checks: [] },
+        rounds: [{ round_number: 1, is_knife_round: false, duration_seconds: 95 }],
+        players: [{
+          player_id: 'steam:76561198000000083',
+          display_name: 'SoloPro83',
+          stats: {
+            kills: 19,
+            deaths: 14,
+            assists: 4,
+            damage: 1800,
+            adr: 82,
+            rounds_played: 22,
+            kast_pct: 72,
+            headshot_pct: 46,
+            opening_kills: 3,
+            opening_deaths: 2,
+            clutches_faced: 1,
+            clutches_won: 0,
+          },
+          tactical_metrics: {
+            status: 'available',
+            aim_mechanics: {
+              aim_rating: 54.0,
+              time_to_damage_ms: 820,
+              ttd_confidence: 'low',
+              crosshair_placement_deg: 7.2,
+              counter_strafe_pct: 78.0,
+              sample_duels: 9,
+              sample_ttd_duels: 6,
+            },
+          },
+        }],
+      },
+      [],
+      [],
+      'SoloPro83',
+      null,
+      null,
+      'fa'
+    );
+    const signalsLow = coachingInsightLow?.focused_player_coaching?.coachingSignals || null;
+    const signalsUnavail = buildPlayerCoachingSignals({
+      agg: { rounds_played: 22, kd: 1.2, adr: 80, kast_pct: 72 },
+      ct: { rounds: 11 },
+      t: { rounds: 11 },
+      openingDuels: {},
+      trades: {},
+      flashAudit: {},
+      utilityAudit: {},
+      tacticalMetrics: {
+        aim_mechanics: {
+          aim_rating: 60.0,
+          time_to_damage_ms: 920,
+          ttd_confidence: 'unavailable',
+          sample_ttd_duels: 3,
+        },
+      },
+    }, null, true);
+    const precompLowOk = Boolean(
+      extrasLow?.demoSummary?.benchmarkDemoStats?.ttdConfidence === 'low' &&
+      signalsLow &&
+      !signalsLow.top_strengths?.some((s) => s.metric === 'time_to_damage_ms') &&
+      !signalsLow.top_weaknesses?.some((w) => w.metric === 'time_to_damage_ms') &&
+      signalsLow.excluded_unavailable_or_zero_denom?.some((e) => e.metric === 'time_to_damage_ms' && e.reason === 'ttd_confidence_low') &&
+      !signalsUnavail.top_weaknesses?.some((w) => w.metric === 'time_to_damage_ms') &&
+      signalsUnavail.excluded_unavailable_or_zero_denom?.some((e) => e.metric === 'time_to_damage_ms' && e.reason === 'ttd_confidence_unavailable')
+    );
+
+    const aiRoutesSrc83 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/ai.routes.js'), 'utf8');
+    const routesOk =
+      aiRoutesSrc83.includes('ttdConfidenceGuard') &&
+      aiRoutesSrc83.includes('allow_definitive_reaction_claims') &&
+      aiRoutesSrc83.includes('هرگز ادعای قطعی دربارهٔ کندی یا سرعت واکنش نکنید') &&
+      aiRoutesSrc83.includes('NEVER make definitive claims about reaction speed');
+
+    ok83 = guardOk && ctxOk && precompLowOk && routesOk;
+    detail83 = `guard=${guardOk}, ctx=${ctxOk}, precompLow=${precompLowOk}, routes=${routesOk}`;
+  } catch (err) {
+    ok83 = false;
+    detail83 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok83,
+    'v5.0 Action 1.2.2: solo_pro AI Coach injects ttd_confidence guardrails, suppresses low/unavailable reaction-speed claims, and preserves zero club isolation',
+    detail83,
+    'v5.0 Action 1.2.2 solo_pro AI TTD guard PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [84] v5.0 Action 1.2.3: Phase 1 Final Gate (i18n client+server, sw v90, calibration audit & zero leak)
+// ---------------------------------------------------------------------------
+{
+  let ok84 = false;
+  let detail84 = '';
+  try {
+    const i18nSrc84 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+    const i18nSandbox84 = { module: { exports: {} }, exports: {}, window: undefined, globalThis: undefined, console, Intl };
+    i18nSandbox84.window = i18nSandbox84;
+    i18nSandbox84.globalThis = i18nSandbox84;
+    vm.runInNewContext(i18nSrc84, i18nSandbox84);
+    const i18nApi84 = i18nSandbox84.module.exports;
+
+    const reqClientKeys84 = [
+      'aimMechanics.ttdConfidenceTitle',
+      'aimMechanics.ttdConfidenceHigh',
+      'aimMechanics.ttdConfidenceMedium',
+      'aimMechanics.ttdConfidenceLow',
+      'aimMechanics.ttdConfidenceUnavailable',
+      'aimMechanics.ttdConfidenceHighShort',
+      'aimMechanics.ttdConfidenceMediumShort',
+      'aimMechanics.ttdConfidenceLowShort',
+      'aimMechanics.ttdConfidenceUnavailableShort',
+      'aimMechanics.ttdConfidenceHighTip',
+      'aimMechanics.ttdConfidenceMediumTip',
+      'aimMechanics.ttdConfidenceLowTip',
+      'aimMechanics.ttdConfidenceUnavailableTip',
+      'aimMechanics.ttdBreakdownDetail',
+      'aimMechanics.timeToFirstShotShort',
+      'aimMechanics.timeToFirstShotLabel',
+      'aimMechanics.ttdLegacyNote',
+    ];
+    const clientKeysOk =
+      reqClientKeys84.every((k) => {
+        const fa = i18nApi84.t(k, null, 'fa');
+        const en = i18nApi84.t(k, null, 'en');
+        return fa !== k && en !== k && !fa.includes('لابی') && !/[\u0600-\u06FF]/.test(en);
+      }) &&
+      i18nApi84.getMissingKeys('en', 'fa').length === 0 &&
+      i18nApi84.getMissingKeys('fa', 'en').length === 0;
+
+    const { SERVER_LOCALE_REGISTRY } = await import('../../server/locales/registry.js');
+    const faSrv84 = SERVER_LOCALE_REGISTRY.fa?.messages || {};
+    const enSrv84 = SERVER_LOCALE_REGISTRY.en?.messages || {};
+    const reqSrvKeys84 = [
+      'aimMetricTtfs',
+      'ttdConfidenceHigh',
+      'ttdConfidenceMedium',
+      'ttdConfidenceLow',
+      'ttdConfidenceUnavailable',
+      'ttdGuardUnavailable',
+      'ttdGuardLow',
+      'ttdGuardMedium',
+      'ttdGuardHigh',
+      'ttdGuardLegacy',
+      'ttdGuardMissing',
+    ];
+    const srvKeysOk =
+      reqSrvKeys84.every((k) => {
+        const fa = String(faSrv84[k] || '');
+        const en = String(enSrv84[k] || '');
+        return fa.length > 0 && en.length > 0 && !fa.includes('لابی') && !/[\u0600-\u06FF]/.test(en);
+      }) &&
+      Object.keys(faSrv84).length === Object.keys(enSrv84).length;
+
+    const swSrc84 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVer84 = Number((swSrc84.match(/const\s+CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/) || [])[1] || 0);
+    const walkJs84 = (dir) => {
+      const acc = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) acc.push(...walkJs84(full));
+        else if (entry.isFile() && entry.name.endsWith('.js')) acc.push(`/${path.relative(path.join(ROOT_DIR, 'public'), full).replace(/\\/g, '/')}`);
+      }
+      return acc;
+    };
+    const allPublicJs84 = walkJs84(path.join(ROOT_DIR, 'public/js'));
+    const missingFromSw84 = allPublicJs84.filter((p) => !swSrc84.includes(`'${p}'`));
+    const swOk = swVer84 >= 90 && missingFromSw84.length === 0;
+
+    const { runCalibrationAudit } = await import('./calibration_audit_test.mjs');
+    const calReport84 = runCalibrationAudit({ maxMaeMs: 434.5, maxFalsePositiveRate: 0, quiet: true });
+    const calOk = calReport84.mae_ms <= 5 && calReport84.false_positive_rate_pct === 0 && calReport84.scorable_coverage_pct === 100;
+
+    ok84 = clientKeysOk && srvKeysOk && swOk && calOk;
+    detail84 = `clientI18n=${clientKeysOk}, serverI18n=${srvKeysOk}, sw=v${swVer84}/miss=${missingFromSw84.length}, calMae=${calReport84.mae_ms}ms/fp=${calReport84.false_positive_rate_pct}%`;
+  } catch (err) {
+    ok84 = false;
+    detail84 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok84,
+    'v5.0 Action 1.2.3 (Phase 1 Final Gate): bilingual client+server i18n parity, sw.js >= v90 100% JS coverage, zero club/lobby leaks & TTD calibration audit all PASS',
+    detail84,
+    'v5.0 Action 1.2.3 Phase 1 Final Gate PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [85] v5.0 Action 2.1.1: Win-Probability Matrix & Round Swing (/demo-extractor/win_prob_table.mjs)
+// ---------------------------------------------------------------------------
+{
+  let ok85 = false;
+  let detail85 = '';
+  try {
+    const wpSrc85 = fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/win_prob_table.mjs'), 'utf8');
+    const zeroDepOk = !/^\s*import\s+/m.test(wpSrc85) && !/\brequire\s*\(/m.test(wpSrc85);
+
+    const {
+      CT_WIN_PROB_PRE_PLANT,
+      CT_WIN_PROB_POST_PLANT,
+      MAX_ECON_ADJUSTMENT_PCT,
+      computeEconomyAdjustmentPct,
+      computeWinProbability,
+      computeEventDeltaP,
+      attributeEventSwing,
+    } = await import('../win_prob_table.mjs');
+
+    // 1. Exhaustive [0..100] & sum=100 check across all 72 (aliveCT, aliveT, bombPlanted) states + econ bounds
+    let allStatesValid = true;
+    let monotonicValid = true;
+    for (const table of [CT_WIN_PROB_PRE_PLANT, CT_WIN_PROB_POST_PLANT]) {
+      const isPost = table === CT_WIN_PROB_POST_PLANT;
+      for (let ct = 0; ct <= 5; ct += 1) {
+        for (let t = 0; t <= 5; t += 1) {
+          for (const eqDiff of [null, -1.5, 0, 1.5]) {
+            const res = computeWinProbability({ aliveCT: ct, aliveT: t, bombPlanted: isPost, eqTierDiff: eqDiff });
+            if (
+              res.ct_win_prob_pct < 0 || res.ct_win_prob_pct > 100 ||
+              res.t_win_prob_pct < 0 || res.t_win_prob_pct > 100 ||
+              Math.abs((res.ct_win_prob_pct + res.t_win_prob_pct) - 100) > 0.01 ||
+              Math.abs(res.econ_adjustment_pct) > MAX_ECON_ADJUSTMENT_PCT + 1e-6
+            ) {
+              allStatesValid = false;
+            }
+          }
+          if (ct >= 1 && t >= 1) {
+            if (ct < 5 && table[ct + 1][t] <= table[ct][t]) monotonicValid = false;
+            if (t < 5 && table[ct][t + 1] >= table[ct][t]) monotonicValid = false;
+          }
+        }
+      }
+    }
+
+    // 2. Spec anchors & 5v5 / 1v1 symmetry / bomb-plant jump
+    const s5v5Pre = computeWinProbability({ aliveCT: 5, aliveT: 5, bombPlanted: false });
+    const s5v5Post = computeWinProbability({ aliveCT: 5, aliveT: 5, bombPlanted: true });
+    const s1v1Pre = computeWinProbability({ aliveCT: 1, aliveT: 1, bombPlanted: false });
+    const s1v1Post = computeWinProbability({ aliveCT: 1, aliveT: 1, bombPlanted: true });
+    const s5v4Pre = computeWinProbability({ aliveCT: 5, aliveT: 4, bombPlanted: false });
+    const sWinnerIgnoredLive = computeWinProbability({ aliveCT: 5, aliveT: 5, bombPlanted: false, winnerSide: 'T' });
+
+    const anchorsOk =
+      s5v5Pre.ct_win_prob_pct === 53.0 &&
+      s5v5Post.t_win_prob_pct === 70.0 &&
+      s1v1Pre.ct_win_prob_pct === 50.0 &&
+      s1v1Pre.t_win_prob_pct === 50.0 &&
+      s1v1Post.t_win_prob_pct === 68.0 &&
+      s5v4Pre.ct_win_prob_pct === 69.0 &&
+      sWinnerIgnoredLive.ct_win_prob_pct === 53.0;
+
+    // 3. Bomb plant produces positive T win-probability jump for every live (ct>=1, t>=1) and strong jump (>=15%) in even k-vs-k states
+    let plantJumpOk = true;
+    for (let ct = 1; ct <= 5; ct += 1) {
+      for (let t = 1; t <= 5; t += 1) {
+        const dp = computeEventDeltaP({
+          beforeState: { aliveCT: ct, aliveT: t, bombPlanted: false },
+          afterState: { aliveCT: ct, aliveT: t, bombPlanted: true },
+          actingSide: 'T',
+        });
+        const minJump = ct === t ? 15 : 0;
+        if (!(dp.acting_delta_pct > minJump && dp.delta_t_pct === dp.acting_delta_pct)) {
+          plantJumpOk = false;
+        }
+      }
+    }
+
+    // 4. Economic adjustment bounds (<= +-8%) & live-state effect
+    const econHigh = computeEconomyAdjustmentPct({ ctEquipValue: 26000, tEquipValue: 3000, aliveCT: 5, aliveT: 5, bombPlanted: false });
+    const econLow = computeEconomyAdjustmentPct({ ctEquipValue: 3000, tEquipValue: 26000, aliveCT: 5, aliveT: 5, bombPlanted: false });
+    const econDead = computeEconomyAdjustmentPct({ ctEquipValue: 26000, tEquipValue: 3000, aliveCT: 0, aliveT: 5, bombPlanted: false });
+    const econOk = econHigh === 8.0 && econLow === -8.0 && econDead === 0;
+
+    // 5. Acting-team ΔP attribution (kill, kill+assister 25%, bomb_planted, bomb_defused, teamkill)
+    const killSolo = attributeEventSwing({
+      eventId: 'k1',
+      tick: 3200,
+      eventType: 'kill',
+      actingSide: 'CT',
+      actorId: 'ct1',
+      victimId: 't1',
+      victimSide: 'T',
+      beforeState: { aliveCT: 5, aliveT: 5, bombPlanted: false },
+      afterState: { aliveCT: 5, aliveT: 4, bombPlanted: false },
+    });
+    const killAssist = attributeEventSwing({
+      eventId: 'k2',
+      tick: 3400,
+      eventType: 'kill',
+      actingSide: 'CT',
+      actorId: 'ct1',
+      assisterId: 'ct2',
+      victimId: 't1',
+      victimSide: 'T',
+      beforeState: { aliveCT: 5, aliveT: 5, bombPlanted: false },
+      afterState: { aliveCT: 5, aliveT: 4, bombPlanted: false },
+    });
+    const plantSw = attributeEventSwing({
+      eventId: 'p1',
+      tick: 4100,
+      eventType: 'bomb_planted',
+      actorId: 't3',
+      beforeState: { aliveCT: 3, aliveT: 3, bombPlanted: false },
+      afterState: { aliveCT: 3, aliveT: 3, bombPlanted: true },
+    });
+    const defuseSw = attributeEventSwing({
+      eventId: 'd1',
+      tick: 6900,
+      eventType: 'bomb_defused',
+      actorId: 'ct2',
+      beforeState: { aliveCT: 1, aliveT: 0, bombPlanted: true },
+      afterState: { aliveCT: 1, aliveT: 0, bombPlanted: true, bombDefused: true },
+    });
+    const teamkillSw = attributeEventSwing({
+      eventId: 'tk1',
+      tick: 3500,
+      eventType: 'kill',
+      actingSide: 'CT',
+      actorId: 'ct1',
+      victimId: 'ct2',
+      victimSide: 'CT',
+      beforeState: { aliveCT: 5, aliveT: 5, bombPlanted: false },
+      afterState: { aliveCT: 4, aliveT: 5, bombPlanted: false },
+    });
+
+    const attrOk =
+      killSolo.event.swing_pct === 16.0 &&
+      killSolo.player_deltas.ct1 === 16.0 &&
+      killSolo.player_deltas.t1 === -16.0 &&
+      killAssist.player_deltas.ct1 === 12.0 &&
+      killAssist.player_deltas.ct2 === 4.0 &&
+      killAssist.player_deltas.t1 === -16.0 &&
+      plantSw.event.side === 'T' &&
+      plantSw.event.swing_pct === 20.5 &&
+      plantSw.player_deltas.t3 === 20.5 &&
+      defuseSw.event.side === 'CT' &&
+      defuseSw.event.swing_pct === 12.0 &&
+      defuseSw.player_deltas.ct2 === 12.0 &&
+      teamkillSw.event.swing_pct < 0 &&
+      teamkillSw.player_deltas.ct1 === teamkillSw.event.swing_pct &&
+      teamkillSw.player_deltas.ct2 === undefined;
+
+    ok85 = zeroDepOk && allStatesValid && monotonicValid && anchorsOk && plantJumpOk && econOk && attrOk;
+    detail85 = `zeroDep=${zeroDepOk}, bounds=${allStatesValid}, mono=${monotonicValid}, anchors=${anchorsOk}, plantJump=${plantJumpOk}, econ=${econOk}, attr=${attrOk}`;
+  } catch (err) {
+    ok85 = false;
+    detail85 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok85,
+    'v5.0 Action 2.1.1: dependency-free win_prob_table.mjs satisfies [0..100] bounds, monotonicity, 5v5/1v1 symmetry, bomb-plant jump, +-8% econ & ΔP attribution',
+    detail85,
+    'v5.0 Action 2.1.1 win_prob_table.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [86] v5.0 Action 2.1.2: Pipeline round_swing[], win_prob_timeline[] & 5-Pillar MatchMind Rating
+// ---------------------------------------------------------------------------
+{
+  let ok86 = false;
+  let detail86 = '';
+  try {
+    const {
+      MATCH_RATING_WEIGHTS: weights86,
+      computeMatchMindRating: rateFn86,
+    } = await import('../node_pipeline.mjs');
+
+    const weightSum86 = Object.values(weights86 || {}).reduce((acc, v) => acc + v, 0);
+    const weightsOk =
+      weights86?.impact === 0.28 &&
+      weights86?.damage === 0.24 &&
+      weights86?.kast_survival === 0.20 &&
+      weights86?.kills === 0.18 &&
+      weights86?.support === 0.10 &&
+      Math.abs(weightSum86 - 1.0) < 1e-9;
+
+    const fixturePaths86 = [
+      INFERNO_FIXTURE_PATH,
+      path.join(__dirname, 'fixtures', 'v4_mechanics_replay_reference.parsed.json'),
+    ];
+
+    let fixturesSchemaOk = true;
+    let fixturesRatingOk = true;
+    let fixturesSwingOk = true;
+    for (const fxPath of fixturePaths86) {
+      const parsedRawFx = JSON.parse(fs.readFileSync(fxPath, 'utf8'));
+      const parsedFx = {
+        ...parsedRawFx,
+        roundTickSideLookup: new Map(Object.entries(parsedRawFx.roundTickSideLookup || {})),
+      };
+      const pairFx = buildAiPairFromParsed(parsedFx, {
+        sourceFiles: [{ file_name: path.basename(fxPath), file_size_bytes: 2048, sha256: 'e'.repeat(64) }],
+        overviewFile: `${path.basename(fxPath)}.overview.json`,
+        deepFile: `${path.basename(fxPath)}.deep.json`,
+      });
+      pairFx.overview.provenance.deep_file_sha256 = 'f'.repeat(64);
+      const ovErrsFx = validateAgainstSchema(overviewSchema, overviewSchema, pairFx.overview);
+      const dpErrsFx = validateAgainstSchema(deepSchema, deepSchema, pairFx.deep);
+      if (ovErrsFx.length > 0 || dpErrsFx.length > 0) {
+        fixturesSchemaOk = false;
+      }
+
+      const playersFx = pairFx.overview?.players || [];
+      let ratedPlayersFx = 0;
+      if (!playersFx.length) fixturesRatingOk = false;
+      for (const p of playersFx) {
+        const mr = p.match_rating;
+        if (!mr || mr.version !== '1.0' || !['high', 'medium', 'low', 'unavailable'].includes(mr.confidence)) {
+          fixturesRatingOk = false;
+          continue;
+        }
+        if ((p.stats?.rounds_played || 0) > 0) {
+          ratedPlayersFx += 1;
+          if (
+            typeof mr.overall !== 'number' ||
+            mr.overall < 0 ||
+            mr.overall > 3.5 ||
+            !mr.components ||
+            typeof mr.components.impact !== 'number' ||
+            typeof mr.components.damage !== 'number' ||
+            typeof mr.components.kast_survival !== 'number' ||
+            typeof mr.components.kills !== 'number' ||
+            typeof mr.win_prob_swing_avg !== 'number' ||
+            typeof mr.win_prob_swing_total !== 'number'
+          ) {
+            fixturesRatingOk = false;
+          }
+        } else if (
+          mr.confidence !== 'unavailable' ||
+          mr.overall !== null ||
+          mr.ct_rating !== null ||
+          mr.t_rating !== null ||
+          mr.components !== null
+        ) {
+          fixturesRatingOk = false;
+        }
+      }
+      if (ratedPlayersFx < 2) fixturesRatingOk = false;
+
+      const ovRoundByNo = new Map((pairFx.overview?.rounds || []).map((r) => [r.round_number, r]));
+      const nonKnifeDeep = (pairFx.deep?.rounds || []).filter((r) => !r.is_knife_round);
+      if (!nonKnifeDeep.length) fixturesSwingOk = false;
+      for (const dr of nonKnifeDeep) {
+        const ovr = ovRoundByNo.get(dr.round_number);
+        const rs = dr.round_swing;
+        const tl = dr.win_prob_timeline;
+        if (
+          !rs ||
+          !ovr?.round_swing ||
+          rs.start_ct_prob_pct !== ovr.round_swing.start_ct_prob_pct ||
+          rs.end_ct_prob_pct !== ovr.round_swing.end_ct_prob_pct ||
+          rs.ct_swing_total !== ovr.round_swing.ct_swing_total ||
+          rs.t_swing_total !== ovr.round_swing.t_swing_total ||
+          !rs.player_swings || typeof rs.player_swings !== 'object' ||
+          !Array.isArray(rs.key_events) ||
+          !Array.isArray(ovr.round_swing.key_events) ||
+          ovr.round_swing.key_events.length > 1 ||
+          !Array.isArray(tl) ||
+          tl.length < 2 ||
+          tl[0].elapsed_seconds !== 0 ||
+          (tl[tl.length - 1].ct_win_prob_pct !== 0 && tl[tl.length - 1].ct_win_prob_pct !== 100)
+        ) {
+          fixturesSwingOk = false;
+          continue;
+        }
+        for (let i = 0; i < tl.length; i += 1) {
+          const pt = tl[i];
+          if (
+            pt.ct_win_prob_pct < 0 || pt.ct_win_prob_pct > 100 ||
+            pt.t_win_prob_pct < 0 || pt.t_win_prob_pct > 100 ||
+            Math.abs((pt.ct_win_prob_pct + pt.t_win_prob_pct) - 100) > 0.05 ||
+            (i > 0 && pt.tick < tl[i - 1].tick)
+          ) {
+            fixturesSwingOk = false;
+          }
+        }
+      }
+    }
+
+    const avgRated = rateFn86({
+      overall: {
+        roundsPlayed: 24,
+        kills: 17,
+        deaths: 16,
+        assists: 4,
+        adr: 79.5,
+        kastPct: 70,
+        openingKills: 2,
+        openingDeaths: 2,
+        tradeKills: 2,
+        utilityDamage: 108,
+        flashAssists: 1.5,
+        multiKills: { k2: 3, k3: 1, k4: 0, k5: 0 },
+        clutchesWon: 0,
+        swingTotal: 12,
+        swingRounds: 24,
+      },
+      ct: { roundsPlayed: 12, kills: 9, deaths: 8, assists: 2, adr: 78, kastPct: 70, openingKills: 1, openingDeaths: 1, tradeKills: 1, utilityDamage: 54, flashAssists: 1, multiKills: { k2: 2, k3: 0, k4: 0, k5: 0 }, clutchesWon: 0, swingTotal: 6, swingRounds: 12 },
+      t: { roundsPlayed: 12, kills: 8, deaths: 8, assists: 2, adr: 81, kastPct: 70, openingKills: 1, openingDeaths: 1, tradeKills: 1, utilityDamage: 54, flashAssists: 0.5, multiKills: { k2: 1, k3: 1, k4: 0, k5: 0 }, clutchesWon: 0, swingTotal: 6, swingRounds: 12 },
+      hasDeepStreams: true,
+      hasSwing: true,
+    });
+    const starRated = rateFn86({
+      overall: {
+        roundsPlayed: 24,
+        kills: 30,
+        deaths: 12,
+        assists: 6,
+        adr: 112,
+        kastPct: 83,
+        openingKills: 5,
+        openingDeaths: 1,
+        tradeKills: 4,
+        utilityDamage: 160,
+        flashAssists: 3,
+        multiKills: { k2: 5, k3: 3, k4: 1, k5: 0 },
+        clutchesWon: 2,
+        swingTotal: 140,
+        swingRounds: 24,
+      },
+      hasDeepStreams: true,
+      hasSwing: true,
+    });
+    const weakRated = rateFn86({
+      overall: {
+        roundsPlayed: 24,
+        kills: 7,
+        deaths: 21,
+        assists: 1,
+        adr: 42,
+        kastPct: 41,
+        openingKills: 0,
+        openingDeaths: 5,
+        tradeKills: 0,
+        utilityDamage: 15,
+        flashAssists: 0,
+        multiKills: { k2: 0, k3: 0, k4: 0, k5: 0 },
+        clutchesWon: 0,
+        swingTotal: -95,
+        swingRounds: 24,
+      },
+      hasDeepStreams: true,
+      hasSwing: true,
+    });
+    const renormRated = rateFn86({
+      overall: {
+        roundsPlayed: 24,
+        kills: 18,
+        deaths: 15,
+        assists: 4,
+        adr: 82,
+        kastPct: 72,
+        openingKills: 2,
+        openingDeaths: 2,
+        tradeKills: null,
+        utilityDamage: null,
+        flashAssists: null,
+        supportAvailable: false,
+        multiKills: { k2: 3, k3: 1, k4: 0, k5: 0 },
+        clutchesWon: 0,
+        swingTotal: 15,
+        swingRounds: 24,
+      },
+      hasDeepStreams: true,
+      hasSwing: true,
+    });
+    const unavailRated = rateFn86({
+      overall: { roundsPlayed: 0 },
+      ct: null,
+      t: null,
+      hasDeepStreams: false,
+      hasSwing: false,
+    });
+    const ctOnlyRated = rateFn86({
+      overall: { roundsPlayed: 12, kills: 10, deaths: 7, assists: 2, adr: 84, kastPct: 75, swingTotal: 18, swingRounds: 12 },
+      ct: { roundsPlayed: 12, kills: 10, deaths: 7, assists: 2, adr: 84, kastPct: 75, swingTotal: 18, swingRounds: 12 },
+      t: null,
+      hasDeepStreams: false,
+      hasSwing: true,
+    });
+
+    const unitRatingOk =
+      avgRated.overall >= 0.90 && avgRated.overall <= 1.15 &&
+      avgRated.confidence === 'high' &&
+      typeof avgRated.ct_rating === 'number' && typeof avgRated.t_rating === 'number' &&
+      starRated.overall >= 1.35 && starRated.confidence === 'high' &&
+      weakRated.overall <= 0.75 &&
+      renormRated.components?.support === null && renormRated.overall >= 0.90 &&
+      typeof renormRated.limitation === 'string' && renormRated.limitation.includes('Support') &&
+      unavailRated.overall === null && unavailRated.components === null &&
+      unavailRated.win_prob_swing_avg === null && unavailRated.win_prob_swing_total === null &&
+      unavailRated.confidence === 'unavailable' &&
+      typeof ctOnlyRated.ct_rating === 'number' && ctOnlyRated.t_rating === null;
+
+    ok86 = weightsOk && fixturesSchemaOk && fixturesRatingOk && fixturesSwingOk && unitRatingOk;
+    detail86 = `weights=${weightsOk}, schema=${fixturesSchemaOk}, ratings=${fixturesRatingOk}, swing=${fixturesSwingOk}, unit=${unitRatingOk} (avg=${avgRated.overall}, star=${starRated.overall}, weak=${weakRated.overall}, renorm=${renormRated.overall})`;
+  } catch (err) {
+    ok86 = false;
+    detail86 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok86,
+    'v5.0 Action 2.1.2: node_pipeline.mjs emits schema-valid round_swing[], win_prob_timeline[], and null-safe 5-pillar MatchMind Rating',
+    detail86,
+    'v5.0 Action 2.1.2 Pipeline round_swing & MatchMind Rating PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [87] v5.0 Action 2.1.3: Multi-Match MatchMind Rating & Swing Null-Safe Aggregation
+// ---------------------------------------------------------------------------
+{
+  let ok87 = false;
+  let detail87 = '';
+  try {
+    // 1. Null-safe normalizer & empty / all-legacy aggregation
+    const normOk =
+      normalizeMatchRatingV5(null) === null &&
+      normalizeMatchRatingV5(undefined) === null &&
+      normalizeMatchRatingV5({}) === null &&
+      normalizeMatchRatingV5({ overall: null, ct_rating: 0.59, t_rating: 0.44, confidence: 'unavailable' })?.ct_rating === null &&
+      aggregateMatchRatingMultiMatch([]) === null &&
+      aggregateMatchRatingMultiMatch([null, undefined, { match_rating: null, rounds_played: 24 }]) === null;
+
+    // 2. Mixed legacy + two v5.0 demos (round-weighted, strict null-skipping on support & legacy)
+    const mrA = {
+      version: '1.0',
+      overall: 1.20,
+      ct_rating: 1.30,
+      t_rating: 1.10,
+      win_prob_swing_avg: 3.0,
+      win_prob_swing_total: 60.0,
+      components: { impact: 1.25, damage: 1.20, kast_survival: 1.15, kills: 1.20, support: 1.10 },
+      confidence: 'high',
+    };
+    const mrB = {
+      version: '1.0',
+      overall: 0.90,
+      ct_rating: 0.90,
+      t_rating: 0.90,
+      win_prob_swing_avg: -1.5,
+      win_prob_swing_total: -15.0,
+      components: { impact: 0.95, damage: 0.90, kast_survival: 0.85, kills: 0.90, support: null },
+      confidence: 'medium',
+    };
+    const mixedAgg = aggregateMatchRatingMultiMatch([
+      null,
+      { match_rating: null, rounds_played: 24, ct_rounds: 12, t_rounds: 12 },
+      { match_rating: mrA, rounds_played: 20, ct_rounds: 10, t_rounds: 10 },
+      { match_rating: mrB, rounds_played: 10, ct_rounds: 5, t_rounds: 5 },
+    ]);
+    const mixedOk =
+      mixedAgg &&
+      mixedAgg.demos_total_count === 4 &&
+      mixedAgg.demos_with_rating_count === 2 &&
+      mixedAgg.demos_with_swing_count === 2 &&
+      mixedAgg.overall === 1.10 &&
+      mixedAgg.ct_rating === 1.17 &&
+      mixedAgg.t_rating === 1.03 &&
+      mixedAgg.win_prob_swing_total === 45.0 &&
+      mixedAgg.win_prob_swing_avg === 1.50 &&
+      mixedAgg.components?.support === 1.10 &&
+      mixedAgg.components?.impact === 1.15 &&
+      mixedAgg.status === 'limited' &&
+      mixedAgg.confidence === 'high' &&
+      typeof mixedAgg.limitation === 'string' &&
+      mixedAgg.limitation.includes('2/4');
+
+    // 3. Real async extractPersonalDemoTacticalSummary, buildPersonalMatchRecap, and buildInstantDemoCoachReport across [legacy, v5A, v5B]
+    const infRaw87 = JSON.parse(fs.readFileSync(INFERNO_FIXTURE_PATH, 'utf8'));
+    const infPair87 = buildAiPairFromParsed(
+      { ...infRaw87, roundTickSideLookup: new Map(Object.entries(infRaw87.roundTickSideLookup || {})) },
+      { sourceFiles: [{ file_name: 'inf87.json', file_size_bytes: 1024, sha256: 'c'.repeat(64) }], overviewFile: 'inf87.overview.json', deepFile: 'inf87.deep.json' }
+    );
+    const sid87 = String(infPair87.overview.players[0].steamid || String(infPair87.overview.players[0].player_id).replace(/^steam:/, ''));
+    const name87 = String(infPair87.overview.players[0].display_name || 'Player87');
+
+    const legacyOv87 = JSON.parse(JSON.stringify(infPair87.overview));
+    legacyOv87.players.forEach((p) => { delete p.match_rating; });
+    (legacyOv87.rounds || []).forEach((r) => { delete r.round_swing; });
+
+    const v5OvA87 = JSON.parse(JSON.stringify(infPair87.overview));
+    v5OvA87.players[0].match_rating = mrA;
+    v5OvA87.players[0].stats.rounds_played = 20;
+    v5OvA87.players[0].side_splits = {
+      CT: { ...(v5OvA87.players[0].side_splits?.CT || {}), rounds_played: 10 },
+      T: { ...(v5OvA87.players[0].side_splits?.T || {}), rounds_played: 10 },
+    };
+
+    const v5OvB87 = JSON.parse(JSON.stringify(infPair87.overview));
+    v5OvB87.players[0].match_rating = mrB;
+    v5OvB87.players[0].stats.rounds_played = 10;
+    v5OvB87.players[0].side_splits = {
+      CT: { ...(v5OvB87.players[0].side_splits?.CT || {}), rounds_played: 5 },
+      T: { ...(v5OvB87.players[0].side_splits?.T || {}), rounds_played: 5 },
+    };
+
+    const driveCache87 = new Map([
+      ['driveov87legacy01', legacyOv87],
+      ['driveov87v5a00002', v5OvA87],
+      ['driveov87v5b00003', v5OvB87],
+    ]);
+    const player87 = { id: 'fb_test87', name: name87, steamId64: sid87, steamId: sid87 };
+    const matches87 = [
+      { id: 'm87_1', date: '2026-12-20T10:00:00Z', mapName: 'Inferno', mode: 'premier', team1Score: 13, team2Score: 9, result: 'W', steamId: sid87, steamPlayerName: name87, stats: v5OvA87.players[0].stats, demoArchive: { folderName: 'd87_1', overviewFileId: 'driveov87legacy01' } },
+      { id: 'm87_2', date: '2026-12-21T10:00:00Z', mapName: 'Inferno', mode: 'premier', team1Score: 13, team2Score: 7, result: 'W', steamId: sid87, steamPlayerName: name87, stats: v5OvA87.players[0].stats, demoArchive: { folderName: 'd87_2', overviewFileId: 'driveov87v5a00002' } },
+      { id: 'm87_3', date: '2026-12-22T10:00:00Z', mapName: 'Inferno', mode: 'premier', team1Score: 9, team2Score: 13, result: 'L', steamId: sid87, steamPlayerName: name87, stats: v5OvB87.players[0].stats, demoArchive: { folderName: 'd87_3', overviewFileId: 'driveov87v5b00003' } },
+    ];
+
+    const summaryLegacyOnly87 = await extractPersonalDemoTacticalSummary(player87, [matches87[0]], 'fake-drive-token-87', driveCache87, 'en');
+    const summaryMixed87 = await extractPersonalDemoTacticalSummary(player87, matches87, 'fake-drive-token-87', driveCache87, 'en');
+    const recapLegacy87 = buildPersonalMatchRecap({ match: matches87[0], primaryDoc: legacyOv87, player: player87, locale: 'en' });
+    const recapV5_87 = buildPersonalMatchRecap({ match: matches87[1], primaryDoc: v5OvA87, player: player87, locale: 'en' });
+    const instantLegacy87 = buildInstantDemoCoachReport({ primaryDoc: legacyOv87, match: matches87[0], player: player87, locale: 'en' });
+    const instantV5_87 = buildInstantDemoCoachReport({ primaryDoc: v5OvA87, match: matches87[1], player: player87, locale: 'en' });
+
+    const recapsOk =
+      summaryLegacyOnly87?.matchRating === null &&
+      summaryLegacyOnly87?.benchmarkDemoStats?.matchRating === null &&
+      summaryLegacyOnly87?.benchmarkDemoStats?.winProbSwingAvg === null &&
+      summaryLegacyOnly87?.demoTrendRecords?.[0]?.matchRating === null &&
+      summaryMixed87?.matchRating?.demos_total_count === 3 &&
+      summaryMixed87?.matchRating?.demos_with_rating_count === 2 &&
+      summaryMixed87?.matchRating?.overall === 1.10 &&
+      summaryMixed87?.matchRating?.win_prob_swing_avg === 1.50 &&
+      summaryMixed87?.matchRating?.win_prob_swing_total === 45.0 &&
+      summaryMixed87?.matchRating?.components?.support === 1.10 &&
+      summaryMixed87?.benchmarkDemoStats?.demosWithMatchRating === 2 &&
+      summaryMixed87?.benchmarkDemoStats?.matchRating === 1.10 &&
+      summaryMixed87?.benchmarkDemoStats?.winProbSwingAvg === 1.50 &&
+      summaryMixed87?.benchmarkDemoStats?.winProbSwingTotal === 45.0 &&
+      summaryMixed87?.demoTrendRecords?.length === 3 &&
+      summaryMixed87?.demoTrendRecords[0]?.matchRating === null &&
+      summaryMixed87?.demoTrendRecords[1]?.matchRating === 1.20 &&
+      summaryMixed87?.demoTrendRecords[2]?.matchRating === 0.90 &&
+      summaryMixed87?.demoTrendRecords[1]?.winProbSwingAvg === 3.0 &&
+      recapLegacy87?.matchRating === null &&
+      recapV5_87?.matchRating?.overall === 1.20 &&
+      recapV5_87?.matchRating?.win_prob_swing_avg === 3.0 &&
+      instantLegacy87?.matchRating === null &&
+      instantV5_87?.matchRating?.overall === 1.20;
+
+    ok87 = Boolean(normOk && mixedOk && recapsOk);
+    detail87 = `norm=${normOk}, mixed=${mixedOk}, recaps=${recapsOk} (mixedOverall=${summaryMixed87?.matchRating?.overall}, swingAvg=${summaryMixed87?.matchRating?.win_prob_swing_avg})`;
+  } catch (err) {
+    ok87 = false;
+    detail87 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok87,
+    'v5.0 Action 2.1.3: multi-match MatchMind Rating & swing_avg aggregate cleanly across mixed legacy (null-preserved) and v5.0 demos via normalizers, recaps & barrel',
+    detail87,
+    'v5.0 Action 2.1.3 Multi-Match MatchMind Rating & Swing Aggregation PASSED'
   );
 }
 

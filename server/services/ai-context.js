@@ -16,6 +16,7 @@ export {
 } from './ai-context/trends-comparison.js';
 
 export {
+  normalizeTtdConfidenceContext, normalizeTtdBreakdownContext, buildTtdConfidenceGuard,
   buildPersonalDemoArchivesList, computePersonalTacticalProfile, matchMatchesScope,
   computePlayerTacticalProfile, extractScopedMatchDemoExtras,
   sanitizePersonalFrequentTeammatesInput, buildChatbotSiteContext,
