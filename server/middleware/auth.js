@@ -530,6 +530,7 @@ export function createAuthGuards({
       return {
         locale,
         role: 'admin',
+        isAdmin: true,
         isLobbyMember: true,
         ownerKey: 'admin',
         player: null,

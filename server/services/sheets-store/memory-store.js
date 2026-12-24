@@ -133,6 +133,38 @@ export function saveCategoryInMemory(item) {
   syncMedalsInMemory(Array.from(affectedCats).map((id) => ({ scope: 'weekly', refId: id })));
 }
 
+export function saveMapInMemory(item) {
+  const mapId = item?.id ? clean(item.id, 80) : '';
+  if (mapId) {
+    const existing = memoryStore.maps.find((m) => String(m.id) === mapId);
+    if (!existing) throw createError('مپ مورد نظر یافت نشد.', 404);
+    if (item.name !== undefined && clean(item.name, 60)) {
+      existing.name = clean(item.name, 60);
+    }
+    if (item.image !== undefined && String(item.image || '').trim()) {
+      existing.image = validateImageDataUrl(item.image);
+    }
+    if (typeof item.active === 'boolean') {
+      existing.active = item.active;
+    } else if (item.active !== undefined) {
+      existing.active = String(item.active).toLowerCase() !== 'false';
+    }
+    return { id: mapId, active: existing.active !== false };
+  }
+  const name = clean(item?.name, 60);
+  if (!name) throw createError('نام مپ را وارد کنید.', 400);
+  const newId = uid();
+  const nextActive = item?.active !== undefined ? Boolean(item.active) : true;
+  memoryStore.maps.push({
+    id: newId,
+    name,
+    image: validateImageDataUrl(item?.image),
+    active: nextActive,
+    createdAt: new Date().toISOString(),
+  });
+  return { id: newId, active: nextActive };
+}
+
 export function savePlayerInMemory(item) {
   const name = clean(item.name, 60);
   const teamId = clean(item.teamId, 80);
@@ -242,16 +274,16 @@ export function saveMatchInMemory(m) {
   const players = Array.isArray(m.players) ? m.players : [];
   const stats = players.map((p) => ({
     playerId: clean(p.playerId, 80),
-    kills: num(p.kills),
-    deaths: num(p.deaths),
-    assists: num(p.assists),
-    hs: num(p.hs),
+    kills: num(p.kills ?? p.k),
+    deaths: num(p.deaths ?? p.d),
+    assists: num(p.assists ?? p.a),
+    hs: num(p.hs ?? p.hsPct),
     ...(p.headshots != null ? { headshots: num(p.headshots) } : {}),
-    damage: num(p.damage),
+    damage: num(p.damage ?? p.dmg),
     adr: num(p.adr),
-    ef: num(p.ef),
-    ud: num(p.ud),
-    mvp: typeof p.mvp === 'boolean' ? (p.mvp ? 1 : 0) : num(p.mvp),
+    ef: num(p.ef ?? p.enemiesFlashed),
+    ud: num(p.ud ?? p.utilityDamage),
+    mvp: typeof (p.mvp ?? p.mvps) === 'boolean' ? ((p.mvp ?? p.mvps) ? 1 : 0) : num(p.mvp ?? p.mvps),
     teamId: clean(p.teamId, 80),
   }));
   const parsedDate = new Date(m.date || Date.now());

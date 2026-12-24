@@ -61,6 +61,9 @@ function renderScoreboardTableHtml(rows, teamOrName, playerMap) {
       ? renderTeamNameHtml(teamOrName)
       : formatLobbyTextWithTeamColorsHtml(teamOrName);
 
+  const hasDamage = sorted.some((s) => Number(s.damage ?? s.dmg ?? 0) > 0);
+  const hasEf = sorted.some((s) => Number(s.ef ?? s.enemiesFlashed ?? 0) > 0);
+  const hasUd = sorted.some((s) => Number(s.ud ?? s.utilityDamage ?? 0) > 0);
   return `
     <div class="lobby-scoreboard-wrap">
       <div class="text-xs text-muted" style="margin-bottom:6px;font-weight:600;">${teamHeadingHtml}</div>
@@ -70,8 +73,11 @@ function renderScoreboardTableHtml(rows, teamOrName, playerMap) {
             <th>${esc(pickLobbyText('Player', 'بازیکن'))}</th>
             <th class="num">K / D / A</th>
             <th class="num">K/D</th>
+            ${hasDamage ? '<th class="num">DMG</th>' : ''}
             <th class="num">ADR</th>
             <th class="num">HS%</th>
+            ${hasEf ? '<th class="num">EF</th>' : ''}
+            ${hasUd ? '<th class="num">UD</th>' : ''}
             <th class="num">MVP</th>
           </tr>
         </thead>
@@ -83,9 +89,12 @@ function renderScoreboardTableHtml(rows, teamOrName, playerMap) {
               const k = Number(s.k ?? s.kills ?? 0) || 0;
               const d = Number(s.d ?? s.deaths ?? 0) || 0;
               const a = Number(s.a ?? s.assists ?? 0) || 0;
+              const dmgVal = Number(s.damage ?? s.dmg ?? 0) || 0;
               const adr = s.adr !== undefined && s.adr !== null && s.adr !== '' ? Number(s.adr).toFixed(0) : '—';
               const hs = s.hs !== undefined && s.hs !== null && s.hs !== '' ? `${Number(s.hs).toFixed(0)}%` : '—';
-              const mvps = s.mvps !== undefined && s.mvps !== null ? Number(s.mvps) : 0;
+              const efVal = Number(s.ef ?? s.enemiesFlashed ?? 0) || 0;
+              const udVal = Number(s.ud ?? s.utilityDamage ?? 0) || 0;
+              const mvps = Number(s.mvps ?? s.mvp ?? 0) || 0;
               const linkHtml = pObj?.id
                 ? `<a href="/lobby/players/${encodeURIComponent(String(pObj.id))}" data-nav-link class="lobby-table__player-link">${esc(name)}</a>`
                 : `<span>${esc(name)}</span>`;
@@ -94,8 +103,11 @@ function renderScoreboardTableHtml(rows, teamOrName, playerMap) {
                   <td>${linkHtml}</td>
                   <td class="num"><span class="dir-ltr">${esc(fmtDigits(`${k} / ${d} / ${a}`))}</span></td>
                   <td class="num"><span class="dir-ltr">${esc(fmtDigits(computeStatKd(s)))}</span></td>
+                  ${hasDamage ? `<td class="num"><span class="dir-ltr">${esc(fmtDigits(dmgVal))}</span></td>` : ''}
                   <td class="num"><span class="dir-ltr">${esc(fmtDigits(adr))}</span></td>
                   <td class="num"><span class="dir-ltr">${esc(fmtDigits(hs))}</span></td>
+                  ${hasEf ? `<td class="num"><span class="dir-ltr">${esc(fmtDigits(efVal))}</span></td>` : ''}
+                  ${hasUd ? `<td class="num"><span class="dir-ltr">${esc(fmtDigits(udVal))}</span></td>` : ''}
                   <td class="num"><span class="dir-ltr">${esc(fmtDigits(mvps))}</span></td>
                 </tr>`;
             })

@@ -34,6 +34,7 @@ import {
   savePlayerToSheet,
   savePlayerAccountToSheet,
   saveCategoryToSheet,
+  saveMapToSheet,
   saveMatchToSheet,
   deleteFromSheet,
   saveLobbyToSheet,
@@ -41,10 +42,12 @@ import {
   syncMedalsInMemory,
   getMemoryAppData,
   saveCategoryInMemory,
+  saveMapInMemory,
   savePlayerInMemory,
   savePlayerAccountInMemory,
   saveMatchInMemory,
   setAppDataSnapshot,
+  clearAppDataSnapshot,
   loadCurrentAppData,
   loadPlayerAccountsForAuth,
   persistPlayerAccountRecord,
@@ -179,17 +182,7 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
             }
           );
         } else if (type === 'maps') {
-          const imageUrl = await uploadImageToDrive(token, item.image);
-          await sheetsFetch(
-            token,
-            `/values/${encodeURIComponent('Maps!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-            {
-              method: 'POST',
-              body: JSON.stringify({
-                values: [[uid(), clean(item.name, 60), imageUrl, true, new Date().toISOString()]],
-              }),
-            }
-          );
+          await saveMapToSheet(token, item);
         } else if (type === 'matches') {
           const isMatchEdit = Boolean(item.id);
           const hasDemoJob = Boolean(item.demoJobId);
@@ -203,6 +196,7 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
             locale,
           }).catch(() => {});
         }
+        clearAppDataSnapshot();
         invalidateAiCache();
         res.json(await getAppDataFromSheets(token));
       } else {
@@ -218,13 +212,7 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
             createdAt: new Date().toISOString(),
           });
         } else if (type === 'maps') {
-          memoryStore.maps.push({
-            id: uid(),
-            name: clean(item.name, 60),
-            image: validateImageDataUrl(item.image),
-            active: true,
-            createdAt: new Date().toISOString(),
-          });
+          saveMapInMemory(item);
         } else if (type === 'matches') {
           const isMatchEdit = Boolean(item.id);
           const hasDemoJob = Boolean(item.demoJobId);
@@ -272,6 +260,7 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
       const token = await getServiceAccessToken();
       if (token) {
         await deleteFromSheet(token, key, payload.id);
+        clearAppDataSnapshot();
         invalidateAiCache();
         res.json(await getAppDataFromSheets(token));
       } else {

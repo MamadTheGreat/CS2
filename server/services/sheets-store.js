@@ -26,11 +26,11 @@ export {
   resolveLobby, resolveBo3Lobby, lobbyAction, getSpreadsheetMeta, ensureTabsAndSetup,
   ensureSheetsBootstrapped, configureSheetsStoreHandlers, getAppDataFromSheets, resolveAccountMutation,
   savePlayerToSheet, applyPlayerAccountSheetMutation, savePlayerAccountToSheet, syncScopesToMedalsSheet,
-  saveCategoryToSheet, saveMatchToSheet, deleteFromSheet, saveLobbyToSheet,
+  saveCategoryToSheet, saveMapToSheet, saveMatchToSheet, deleteFromSheet, saveLobbyToSheet,
 } from './sheets-store/google-api.js';
 
 export {
-  memoryStore, syncMedalsInMemory, getMemoryAppData, saveCategoryInMemory, savePlayerInMemory,
+  memoryStore, syncMedalsInMemory, getMemoryAppData, saveCategoryInMemory, saveMapInMemory, savePlayerInMemory,
   savePlayerAccountInMemory, saveMatchInMemory, setAppDataSnapshot, clearAppDataSnapshot,
   loadCurrentAppData, loadPlayerAccountsForAuth, persistPlayerPasswordUpdate, persistPlayerAccountRecord,
   buildFirebasePlayerContext, loadPersonalSummaryForPlayer, savePersonalSummaryForPlayer,

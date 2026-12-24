@@ -32,7 +32,131 @@ const state = {
   editingPlayerId: '',
   editingCategoryId: '',
   matchDraftRows: [],
+  matchEntryMode: 'manual',
+  matchFormDraft: null,
+  inlineSeriesOpen: false,
+  inlineSeriesName: '',
+  inlineSeriesDesc: '',
+  inlineSeriesBusy: false,
+  demoJobId: '',
+  demoFolderName: '',
+  demoPlayerMap: {},
+  demoBusy: false,
+  demoError: '',
+  demoProgressPct: 0,
+  demoProgressDetail: '',
+  demoUrl: '',
+  demoPreview: null,
+  demoRowMappings: [],
+  ocrBusy: false,
+  ocrError: '',
+  ocrWarnings: [],
+  ocrDetectedPages: null,
+  ocr1Name: '',
+  ocr2Name: '',
 };
+
+const ADMIN_DEMO_CHUNK_BYTES = 4 * 1024 * 1024;
+let adminDemoPollTimer = null;
+let adminDemoRunToken = 0;
+let adminOcrFile1 = null;
+let adminOcrFile2 = null;
+
+function createEmptyStatRow(playerId = '', teamId = '') {
+  return {
+    playerId,
+    teamId,
+    kills: 0,
+    deaths: 0,
+    assists: 0,
+    hs: 0,
+    damage: 0,
+    adr: 0,
+    ef: 0,
+    ud: 0,
+    mvp: 0,
+  };
+}
+
+function clearAdminDemoTimer() {
+  if (adminDemoPollTimer) {
+    clearTimeout(adminDemoPollTimer);
+    adminDemoPollTimer = null;
+  }
+}
+
+function resetMatchFormState({ discardServerDemo = false } = {}) {
+  const prevJobId = state.demoJobId;
+  clearAdminDemoTimer();
+  adminDemoRunToken += 1;
+  state.editingMatchId = '';
+  state.matchDraftRows = [];
+  state.matchFormDraft = null;
+  state.inlineSeriesOpen = false;
+  state.inlineSeriesName = '';
+  state.inlineSeriesDesc = '';
+  state.inlineSeriesBusy = false;
+  state.demoJobId = '';
+  state.demoFolderName = '';
+  state.demoPlayerMap = {};
+  state.demoBusy = false;
+  state.demoError = '';
+  state.demoProgressPct = 0;
+  state.demoProgressDetail = '';
+  state.demoUrl = '';
+  state.demoPreview = null;
+  state.demoRowMappings = [];
+  state.ocrBusy = false;
+  state.ocrError = '';
+  state.ocrWarnings = [];
+  state.ocrDetectedPages = null;
+  state.ocr1Name = '';
+  state.ocr2Name = '';
+  adminOcrFile1 = null;
+  adminOcrFile2 = null;
+  if (discardServerDemo && prevJobId && state.pin) {
+    void apiJson('/api/demo/discard', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin, jobId: prevJobId }),
+    }).catch(() => {});
+  }
+}
+
+function normNameForMatch(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
+}
+
+function findMatchingClubPlayerId(rawName, players = []) {
+  const needle = normNameForMatch(rawName);
+  if (!needle || needle.length < 2) return '';
+  for (const p of players) {
+    if (normNameForMatch(p?.name) === needle) return String(p.id);
+    if (p?.username && normNameForMatch(p.username) === needle) return String(p.id);
+  }
+  return '';
+}
+
+function findMatchingMapId(rawMapName, maps = []) {
+  const normMap = (s) => String(s || '').toLowerCase().replace(/^de_/, '').replace(/[^a-z0-9]+/g, '');
+  const needle = normMap(rawMapName);
+  if (!needle) return '';
+  const alias = needle === 'dustii' ? 'dust2' : needle;
+  for (const m of maps) {
+    const cand = normMap(m?.name || m?.id);
+    const candAlias = cand === 'dustii' ? 'dust2' : cand;
+    if (candAlias === alias || normMap(m?.id) === alias) return String(m.id);
+  }
+  return '';
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function detectInitialLocale() {
   try {
@@ -212,6 +336,7 @@ function renderMatchesTab(data) {
   const editing = state.editingMatchId
     ? data.matches.find((m) => String(m.id) === String(state.editingMatchId)) || null
     : null;
+  const draft = state.matchFormDraft || null;
 
   const teamOptions = (selected) => data.teams
     .map((t) => `<option value="${esc(t.id)}" ${String(t.id) === String(selected || '') ? 'selected' : ''}>${esc(t.name)}</option>`)
@@ -222,21 +347,190 @@ function renderMatchesTab(data) {
   const catOptions = (selected) => `<option value="">${esc(tr('— None —', '— بدون سریز —'))}</option>` + data.categories
     .map((c) => `<option value="${esc(c.id)}" ${String(c.id) === String(selected || '') ? 'selected' : ''}>${esc(c.name)}</option>`)
     .join('');
+  const playerOptions = (selected, allowBlank = false) =>
+    (allowBlank ? `<option value="">${esc(tr('— Unmapped —', '— بدون نگاشت —'))}</option>` : '') +
+    data.players
+      .map((p) => `<option value="${esc(p.id)}" ${String(p.id) === String(selected || '') ? 'selected' : ''}>${esc(p.name)}</option>`)
+      .join('');
 
-  const playerOptions = (selected) => data.players
-    .map((p) => `<option value="${esc(p.id)}" ${String(p.id) === String(selected || '') ? 'selected' : ''}>${esc(p.name)}</option>`)
-    .join('');
+  const dateVal = draft?.date
+    ? String(draft.date).slice(0, 10)
+    : (editing?.date ? String(editing.date).slice(0, 10) : new Date().toISOString().slice(0, 10));
+  const selectedMapId = draft?.mapId ?? editing?.mapId ?? data.maps[0]?.id ?? '';
+  const selectedTeam1Id = draft?.team1Id ?? editing?.team1Id ?? data.teams[0]?.id ?? '';
+  const selectedTeam2Id = draft?.team2Id ?? editing?.team2Id ?? data.teams[1]?.id ?? data.teams[0]?.id ?? '';
+  const score1Val = draft?.score1 ?? editing?.score1 ?? 13;
+  const score2Val = draft?.score2 ?? editing?.score2 ?? 0;
+  const selectedCatId = draft?.categoryId ?? editing?.categoryId ?? '';
+  const notesVal = draft?.notes ?? editing?.notes ?? '';
+
+  const numCell = (field, label, val, { step = '1', max = '' } = {}) => `
+    <div class="admin-stat-cell">
+      <span class="admin-stat-cell__lbl">${esc(label)}</span>
+      <input class="admin-input" type="number" min="0" ${max ? `max="${esc(max)}"` : ''} step="${esc(step)}" data-stat-field="${esc(field)}" value="${esc(val ?? 0)}" placeholder="${esc(label)}" title="${esc(label)}" aria-label="${esc(label)}">
+    </div>`;
 
   const statRowsHtml = state.matchDraftRows.map((row, idx) => `
     <div class="admin-stat-row" data-stat-idx="${idx}">
-      <select class="admin-select" data-stat-field="playerId" aria-label="${esc(tr('Player', 'بازیکن'))}">${playerOptions(row.playerId)}</select>
-      <select class="admin-select" data-stat-field="teamId" aria-label="${esc(tr('Team', 'تیم'))}">${teamOptions(row.teamId)}</select>
-      <input class="admin-input" type="number" min="0" data-stat-field="kills" value="${esc(row.kills ?? 0)}" placeholder="K" title="Kills">
-      <input class="admin-input" type="number" min="0" data-stat-field="deaths" value="${esc(row.deaths ?? 0)}" placeholder="D" title="Deaths">
-      <input class="admin-input" type="number" min="0" data-stat-field="assists" value="${esc(row.assists ?? 0)}" placeholder="A" title="Assists">
-      <input class="admin-input" type="number" min="0" step="0.1" data-stat-field="adr" value="${esc(row.adr ?? 0)}" placeholder="ADR" title="ADR">
+      <div class="admin-stat-cell admin-stat-cell--wide">
+        <span class="admin-stat-cell__lbl">${esc(tr('Player', 'بازیکن'))}</span>
+        <select class="admin-select" data-stat-field="playerId" aria-label="${esc(tr('Player', 'بازیکن'))}">${playerOptions(row.playerId)}</select>
+      </div>
+      <div class="admin-stat-cell admin-stat-cell--wide">
+        <span class="admin-stat-cell__lbl">${esc(tr('Team', 'تیم'))}</span>
+        <select class="admin-select" data-stat-field="teamId" aria-label="${esc(tr('Team', 'تیم'))}">${teamOptions(row.teamId)}</select>
+      </div>
+      ${numCell('kills', 'K', row.kills)}
+      ${numCell('deaths', 'D', row.deaths)}
+      ${numCell('assists', 'A', row.assists)}
+      ${numCell('hs', 'HS%', row.hs, { max: '100' })}
+      ${numCell('damage', 'DMG', row.damage)}
+      ${numCell('adr', 'ADR', row.adr, { step: '0.1' })}
+      ${numCell('ef', 'EF', row.ef)}
+      ${numCell('ud', 'UD', row.ud)}
+      ${numCell('mvp', 'MVP', row.mvp)}
       <button type="button" class="btn btn--ghost btn--sm" data-remove-stat="${idx}" title="${esc(tr('Remove row', 'حذف ردیف'))}">×</button>
     </div>`).join('');
+
+  const demoPreviewPlayers = Array.isArray(state.demoPreview?.players) ? state.demoPreview.players : [];
+  const demoMappingHtml = demoPreviewPlayers.length
+    ? `
+      <div class="admin-card-head">
+        <div>
+          <strong>${esc(tr('Extracted Match Ready', 'دمو استخراج شد و آمادهٔ ثبت است'))}:</strong>
+          <span class="dir-ltr"> ${esc(state.demoPreview.mapName || 'CS2')} (${esc(state.demoPreview.group1Score ?? 0)} : ${esc(state.demoPreview.group2Score ?? 0)})</span>
+          <div class="admin-muted">${esc(tr('Map each Steam player to a club player & team, then click Apply to fill the scoreboard form below.', 'هر بازیکن استیم را به بازیکن و تیم کلاب متصل کنید و سپس دکمهٔ «انتقال به فرم» را بزنید.'))}</div>
+        </div>
+        <div class="admin-row-actions">
+          <button type="button" class="btn btn--primary btn--sm" data-apply-demo-preview>${esc(tr('Apply to Form', 'انتقال به فرم مسابقه'))}</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-discard-demo>${esc(tr('Discard Demo', 'حذف دمو'))}</button>
+        </div>
+      </div>
+      <div class="admin-demo-map-list">
+        ${demoPreviewPlayers.map((p, idx) => {
+          const mapEntry = state.demoRowMappings[idx] || {};
+          const pName = String(p.displayName || p.name || p.steamid || `Player ${idx + 1}`);
+          const kda = `${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0} · ADR ${p.adr ?? 0} · DMG ${p.damage ?? 0}`;
+          const grpLbl = Number(p.group) === 2 ? tr('T2', 'تیم ۲') : tr('T1', 'تیم ۱');
+          return `
+            <div class="admin-demo-map-row" data-demo-map-idx="${idx}">
+              <div>
+                <strong class="dir-ltr">${esc(pName)}</strong>
+                <div class="admin-muted dir-ltr">${esc(`${grpLbl} · ${kda}`)}</div>
+              </div>
+              <select class="admin-select" data-demo-map-field="sitePlayerId" aria-label="${esc(tr('Club player', 'بازیکن کلاب'))}">${playerOptions(mapEntry.sitePlayerId || '', true)}</select>
+              <select class="admin-select" data-demo-map-field="teamId" aria-label="${esc(tr('Team', 'تیم'))}">${teamOptions(mapEntry.teamId || (Number(p.group) === 2 ? selectedTeam2Id : selectedTeam1Id))}</select>
+              <span class="admin-badge admin-badge--muted dir-ltr">HS ${esc(p.hs ?? 0)}% · MVP ${esc(p.mvp ?? 0)}</span>
+            </div>`;
+        }).join('')}
+      </div>`
+    : '';
+
+  const importerPanelHtml = state.matchEntryMode === 'demo'
+    ? `
+      <div class="admin-import-box">
+        <div class="admin-card-head">
+          <div>
+            <strong>${esc(tr('Import CS2 Demo (.dem / .dem.bz2) or Replay URL', 'آپلود فایل دمو (.dem / .dem.bz2) یا لینک دانلود استیم'))}</strong>
+            <div class="admin-muted">${esc(tr('Extracts full match stats, radar replay & economy data, then maps players to your club match.', 'تمام آمار، رادار دوبعدی و اکونومی بازی استخراج می‌شود و بازیکنان به کلاب متصل می‌شوند.'))}</div>
+          </div>
+          ${state.demoBusy ? `<button type="button" class="btn btn--sm admin-btn-danger" data-cancel-demo>${esc(tr('Cancel', 'لغو پردازش'))}</button>` : ''}
+        </div>
+        ${state.demoError ? `<div class="admin-error-box" role="alert">${esc(state.demoError)}</div>` : ''}
+        ${!state.demoPreview ? `
+          <div class="admin-form-row">
+            <div class="admin-field">
+              <label for="admin-demo-file">${esc(tr('Demo File (.dem or .dem.bz2)', 'فایل دمو (.dem یا .dem.bz2)'))}</label>
+              <input id="admin-demo-file" type="file" accept=".dem,.bz2" class="admin-input" ${state.demoBusy ? 'disabled' : ''}>
+            </div>
+            <div class="admin-field">
+              <label for="admin-demo-url">${esc(tr('Direct Steam / Replay URL', 'لینک مستقیم فایل دمو استیم'))}</label>
+              <div class="admin-inline-row">
+                <input id="admin-demo-url" type="url" dir="ltr" class="admin-input" placeholder="https://replay*.valve.net/...dem.bz2" value="${esc(state.demoUrl || '')}" ${state.demoBusy ? 'disabled' : ''}>
+                <button type="button" class="btn btn--outline btn--sm" data-run-demo-url ${state.demoBusy ? 'disabled' : ''}>${esc(tr('Fetch & Parse', 'دانلود و پردازش'))}</button>
+              </div>
+            </div>
+          </div>` : ''}
+        ${(state.demoBusy || state.demoProgressPct > 0 || state.demoProgressDetail) && !state.demoPreview ? `
+          <div class="admin-field">
+            <div class="admin-card-head">
+              <span class="admin-muted">${esc(state.demoProgressDetail || tr('Processing…', 'در حال پردازش…'))}</span>
+              <span class="admin-badge admin-badge--ok dir-ltr">${esc(Math.round(state.demoProgressPct || 0))}%</span>
+            </div>
+            <div class="admin-progress-track">
+              <div class="admin-progress-fill ${state.demoError ? 'is-error' : ''}" style="width:${Math.max(2, Math.min(100, Math.round(state.demoProgressPct || 0)))}%"></div>
+            </div>
+          </div>` : ''}
+        ${demoMappingHtml}
+      </div>`
+    : state.matchEntryMode === 'ocr'
+      ? `
+        <div class="admin-import-box">
+          <div>
+            <strong>${esc(tr('Import from 1 or 2 Scoreboard Screenshots', 'استخراج آمار از ۱ یا ۲ عکس اسکوربورد انتهای بازی'))}</strong>
+            <div class="admin-muted">${esc(tr('Upload both Standard (K/D/A, HS%, DMG) and Cycle Stats (MVP, UD, EF, ADR, DMG) screenshots in any order to fill all columns automatically.', 'هر دو صفحه اسکوربورد (صفحه اصلی و Cycle stats) را به هر ترتیبی آپلود کنید تا تمام ستون‌های بازیکنان به‌صورت خودکار پر شوند.'))}</div>
+          </div>
+          ${state.ocrError ? `<div class="admin-error-box" role="alert">${esc(state.ocrError)}</div>` : ''}
+          ${state.ocrWarnings?.length ? `<div class="admin-warn-box">${state.ocrWarnings.map((w) => `<div>${esc(w)}</div>`).join('')}</div>` : ''}
+          <div class="admin-ocr-grid">
+            <div class="admin-ocr-slot">
+              <label for="admin-ocr-file-1"><strong>${esc(tr('Page 1 — Standard (K/D/A, HS%, DMG)', 'صفحه ۱ — اصلی (K/D/A, HS%, DMG)'))}</strong></label>
+              <input id="admin-ocr-file-1" type="file" accept="image/png,image/jpeg,image/webp" class="admin-input" ${state.ocrBusy ? 'disabled' : ''}>
+              <span class="admin-muted">${esc(state.ocr1Name || tr('Required or swap with Page 2', 'تصویر اول اسکوربورد'))}</span>
+            </div>
+            <div class="admin-ocr-slot">
+              <label for="admin-ocr-file-2"><strong>${esc(tr('Page 2 — Cycle stats (MVP, UD, EF, ADR)', 'صفحه ۲ — Cycle stats (MVP, UD, EF, ADR)'))}</strong></label>
+              <input id="admin-ocr-file-2" type="file" accept="image/png,image/jpeg,image/webp" class="admin-input" ${state.ocrBusy ? 'disabled' : ''}>
+              <span class="admin-muted">${esc(state.ocr2Name || tr('Optional second screenshot', 'تصویر دوم اسکوربورد (اختیاری)'))}</span>
+            </div>
+          </div>
+          <div class="admin-form-actions">
+            <button type="button" class="btn btn--primary btn--sm" data-run-admin-ocr ${state.ocrBusy ? 'disabled' : ''}>
+              ${esc(state.ocrBusy ? tr('Analyzing screenshots…', 'در حال خواندن اسکوربورد…') : tr('Analyze & Fill Scoreboard', 'تحلیل عکس‌ها و پر کردن فرم'))}
+            </button>
+            ${state.ocrDetectedPages ? `<span class="admin-badge admin-badge--ok">${esc(
+              [
+                state.ocrDetectedPages.standard ? tr('Standard ✓', 'صفحه اصلی ✓') : '',
+                state.ocrDetectedPages.cycleStats ? tr('Cycle stats ✓', 'Cycle stats ✓') : '',
+              ].filter(Boolean).join(' · ') || tr('Partial read', 'خوانش ناقص')
+            )}</span>` : ''}
+          </div>
+        </div>`
+      : '';
+
+  const attachedDemoBannerHtml = state.demoJobId
+    ? `
+      <div class="admin-attached-banner">
+        <div>
+          <strong>${esc(tr('Demo Archive Attached', 'فایل دمو به این مسابقه پیوست شد'))}:</strong>
+          <span class="dir-ltr"> ${esc(state.demoFolderName || state.demoJobId)}</span>
+          <span class="admin-muted"> — ${esc(tr('Will be archived when you save the match.', 'با زدن دکمه ثبت مسابقه، دمو هم همراه آن آرشیو می‌شود.'))}</span>
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" data-discard-demo>${esc(tr('Remove Demo', 'حذف پیوست دمو'))}</button>
+      </div>`
+    : '';
+
+  const inlineSeriesHtml = state.inlineSeriesOpen
+    ? `
+      <div class="admin-inline-series-box">
+        <div class="admin-form-row">
+          <div class="admin-field">
+            <label for="inline-series-name">${esc(tr('New Series Name', 'نام سریز جدید'))}</label>
+            <input id="inline-series-name" maxlength="80" class="admin-input" value="${esc(state.inlineSeriesName)}" placeholder="${esc(tr('e.g. Week 12 Finals', 'مثلاً هفته ۱۲'))}">
+          </div>
+          <div class="admin-field">
+            <label for="inline-series-desc">${esc(tr('Description (optional)', 'توضیحات (اختیاری)'))}</label>
+            <input id="inline-series-desc" maxlength="300" class="admin-input" value="${esc(state.inlineSeriesDesc)}" placeholder="${esc(tr('Optional note', 'یادداشت کوتاه'))}">
+          </div>
+        </div>
+        <div class="admin-form-actions">
+          <button type="button" class="btn btn--primary btn--sm" data-save-inline-series ${state.inlineSeriesBusy ? 'disabled' : ''}>
+            ${esc(state.inlineSeriesBusy ? tr('Creating…', 'در حال ساخت…') : tr('Create & Select', 'ساخت و انتخاب'))}
+          </button>
+          <button type="button" class="btn btn--ghost btn--sm" data-cancel-inline-series>${esc(tr('Cancel', 'انصراف'))}</button>
+        </div>
+      </div>`
+    : '';
 
   const rowsHtml = data.matches
     .slice()
@@ -262,61 +556,91 @@ function renderMatchesTab(data) {
         </tr>`;
     }).join('');
 
-  const dateVal = editing?.date ? String(editing.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
-
   return `
-    <div class="admin-grid">
+    <div class="admin-grid admin-grid--stacked">
       <section class="admin-card">
         <div class="admin-card-head">
           <h2 class="admin-card-title">${esc(editing ? tr('Edit Match', 'ویرایش مسابقه') : tr('New Match', 'ثبت مسابقه جدید'))}</h2>
-          ${editing ? `<button type="button" class="btn btn--ghost btn--sm" data-cancel-edit="matches">${esc(tr('Cancel', 'انصراف'))}</button>` : ''}
+          <div class="admin-row-actions">
+            <div class="admin-mode-tabs" role="tablist" aria-label="${esc(tr('Match entry method', 'روش ثبت مسابقه'))}">
+              <button type="button" role="tab" aria-selected="${state.matchEntryMode === 'manual' ? 'true' : 'false'}" class="admin-mode-tab ${state.matchEntryMode === 'manual' ? 'is-active' : ''}" data-match-mode="manual">${esc(tr('Manual Entry', 'ورود دستی'))}</button>
+              <button type="button" role="tab" aria-selected="${state.matchEntryMode === 'demo' ? 'true' : 'false'}" class="admin-mode-tab ${state.matchEntryMode === 'demo' ? 'is-active' : ''}" data-match-mode="demo">${esc(tr('Demo File / URL', 'آپلود دمو / لینک'))}</button>
+              <button type="button" role="tab" aria-selected="${state.matchEntryMode === 'ocr' ? 'true' : 'false'}" class="admin-mode-tab ${state.matchEntryMode === 'ocr' ? 'is-active' : ''}" data-match-mode="ocr">${esc(tr('Scoreboard Photos (1–2)', 'اسکرین‌شات اسکوربورد (۱ یا ۲ عکس)'))}</button>
+            </div>
+            ${editing ? `<button type="button" class="btn btn--ghost btn--sm" data-cancel-edit="matches">${esc(tr('Cancel', 'انصراف'))}</button>` : ''}
+          </div>
         </div>
+
+        ${importerPanelHtml}
+        ${attachedDemoBannerHtml}
+
         <form class="admin-form" id="admin-match-form">
           <input type="hidden" name="id" value="${esc(editing?.id || '')}">
-          <div class="admin-form-row">
+          <div class="admin-form-grid-3">
             <div class="admin-field">
               <label for="m-date">${esc(tr('Date', 'تاریخ'))}</label>
               <input id="m-date" name="date" type="date" class="admin-input" value="${esc(dateVal)}" required>
             </div>
             <div class="admin-field">
               <label for="m-map">${esc(tr('Map', 'مپ'))}</label>
-              <select id="m-map" name="mapId" class="admin-select" required>${mapOptions(editing?.mapId)}</select>
+              <select id="m-map" name="mapId" class="admin-select" required>${mapOptions(selectedMapId)}</select>
+            </div>
+            <div class="admin-field">
+              <label for="m-cat">${esc(tr('Series', 'سریز'))}</label>
+              <div class="admin-cat-row">
+                <select id="m-cat" name="categoryId" class="admin-select">${catOptions(selectedCatId)}</select>
+                <button type="button" class="btn btn--outline btn--sm" data-toggle-inline-series>${esc(state.inlineSeriesOpen ? tr('Close', 'بستن') : tr('+ New Series', '+ سریز جدید'))}</button>
+              </div>
+              ${inlineSeriesHtml}
             </div>
           </div>
           <div class="admin-form-row">
             <div class="admin-field">
               <label for="m-t1">${esc(tr('Team 1', 'تیم ۱'))}</label>
-              <select id="m-t1" name="team1Id" class="admin-select" required>${teamOptions(editing?.team1Id)}</select>
+              <select id="m-t1" name="team1Id" class="admin-select" required>${teamOptions(selectedTeam1Id)}</select>
             </div>
             <div class="admin-field">
               <label for="m-t2">${esc(tr('Team 2', 'تیم ۲'))}</label>
-              <select id="m-t2" name="team2Id" class="admin-select" required>${teamOptions(editing?.team2Id || data.teams[1]?.id)}</select>
+              <select id="m-t2" name="team2Id" class="admin-select" required>${teamOptions(selectedTeam2Id)}</select>
             </div>
           </div>
-          <div class="admin-form-row">
+          <div class="admin-form-grid-3">
             <div class="admin-field">
               <label for="m-s1">${esc(tr('Score 1', 'امتیاز ۱'))}</label>
-              <input id="m-s1" name="score1" type="number" min="0" class="admin-input" value="${esc(editing?.score1 ?? 13)}" required>
+              <input id="m-s1" name="score1" type="number" min="0" class="admin-input" value="${esc(score1Val)}" required>
             </div>
             <div class="admin-field">
               <label for="m-s2">${esc(tr('Score 2', 'امتیاز ۲'))}</label>
-              <input id="m-s2" name="score2" type="number" min="0" class="admin-input" value="${esc(editing?.score2 ?? 0)}" required>
+              <input id="m-s2" name="score2" type="number" min="0" class="admin-input" value="${esc(score2Val)}" required>
             </div>
-          </div>
-          <div class="admin-field">
-            <label for="m-cat">${esc(tr('Series', 'سریز'))}</label>
-            <select id="m-cat" name="categoryId" class="admin-select">${catOptions(editing?.categoryId)}</select>
-          </div>
-          <div class="admin-field">
-            <label for="m-notes">${esc(tr('Notes', 'یادداشت'))}</label>
-            <textarea id="m-notes" name="notes" maxlength="300" class="admin-textarea">${esc(editing?.notes || '')}</textarea>
+            <div class="admin-field">
+              <label for="m-notes">${esc(tr('Notes', 'یادداشت'))}</label>
+              <input id="m-notes" name="notes" maxlength="300" class="admin-input" value="${esc(notesVal)}" placeholder="${esc(tr('Optional match notes', 'یادداشت اختیاری'))}">
+            </div>
           </div>
           <div class="admin-field">
             <div class="admin-card-head">
-              <label>${esc(tr('Player Scoreboard Rows', 'ردیف‌های اسکوربورد بازیکنان'))}</label>
+              <label>${esc(tr('Full 2-Page Player Scoreboard (K / D / A / HS% / DMG / ADR / EF / UD / MVP)', 'اسکوربورد کامل ۲ صفحه‌ای بازیکنان (K / D / A / HS% / DMG / ADR / EF / UD / MVP)'))}</label>
               <button type="button" class="btn btn--outline btn--sm" data-add-stat-row ${!data.players.length || !data.teams.length ? 'disabled' : ''}>${esc(tr('+ Add Row', '+ افزودن ردیف'))}</button>
             </div>
-            <div class="admin-stat-rows" id="admin-stat-rows">${statRowsHtml || `<div class="admin-muted">${esc(tr('Optional — add K/D/A/ADR rows if desired.', 'اختیاری — در صورت نیاز ردیف K/D/A/ADR اضافه کنید.'))}</div>`}</div>
+            <div class="admin-stat-scroll">
+              ${state.matchDraftRows.length ? `
+                <div class="admin-stat-head" aria-hidden="true">
+                  <span>${esc(tr('Player', 'بازیکن'))}</span>
+                  <span>${esc(tr('Team', 'تیم'))}</span>
+                  <span>K</span>
+                  <span>D</span>
+                  <span>A</span>
+                  <span>HS%</span>
+                  <span>DMG</span>
+                  <span>ADR</span>
+                  <span>EF</span>
+                  <span>UD</span>
+                  <span>MVP</span>
+                  <span></span>
+                </div>` : ''}
+              <div class="admin-stat-rows" id="admin-stat-rows">${statRowsHtml || `<div class="admin-muted">${esc(tr('Add player rows manually, or import from a demo file / scoreboard photos above.', 'می‌توانید ردیف‌ها را دستی اضافه کنید یا از دمو/اسکرین‌شات بالا به‌صورت خودکار پر کنید.'))}</div>`}</div>
+            </div>
           </div>
           <div class="admin-form-actions">
             <button type="submit" class="btn btn--primary" ${state.busy || !data.maps.length || !data.teams.length ? 'disabled' : ''}>
@@ -438,10 +762,18 @@ function renderTeamsTab(data) {
 }
 
 function renderMapsTab(data) {
+  const activeCount = data.maps.filter((m) => m.active !== false).length;
   const rowsHtml = data.maps.map((m) => {
     const imgSrc = safeImgUrl(m.image);
+    const isActive = m.active !== false;
     return `
       <tr>
+        <td>
+          <label class="admin-pool-check">
+            <input type="checkbox" data-toggle-map-active="${esc(m.id)}" ${isActive ? 'checked' : ''} ${state.busy ? 'disabled' : ''}>
+            <span class="${isActive ? 'admin-badge admin-badge--ok' : 'admin-badge admin-badge--muted'}">${esc(isActive ? tr('In Draft', 'فعال در درفت') : tr('Excluded', 'غیرفعال'))}</span>
+          </label>
+        </td>
         <td>${imgSrc ? `<img class="admin-thumb" src="${esc(imgSrc)}" alt="" loading="lazy">` : '—'}</td>
         <td class="dir-ltr"><strong>${esc(m.name)}</strong></td>
         <td>
@@ -449,6 +781,12 @@ function renderMapsTab(data) {
         </td>
       </tr>`;
   }).join('');
+
+  const poolWarning = activeCount < 5
+    ? `<div class="admin-warn-box">${esc(tr(`Only ${activeCount} maps are active. Select at least 5 maps for BO5 draft and 7 for standard BO3 veto.`, `فقط ${activeCount} مپ فعال است. برای درفت BO5 حداقل ۵ مپ و برای وتوی BO3 حداقل ۷ مپ فعال پیشنهاد می‌شود.`))}</div>`
+    : activeCount < 7
+      ? `<div class="admin-warn-box">${esc(tr(`${activeCount} maps active — BO5 is ready, and standard BO3 veto works best with 7 active maps.`, `${activeCount} مپ فعال است — درفت BO5 آماده است؛ برای وتوی استاندارد BO3 حداقل ۷ مپ فعال پیشنهاد می‌شود.`))}</div>`
+      : '';
 
   return `
     <div class="admin-grid">
@@ -463,15 +801,23 @@ function renderMapsTab(data) {
             <label for="map-image">${esc(tr('Optional Image URL', 'لینک تصویر (اختیاری)'))}</label>
             <input id="map-image" name="image" class="admin-input" placeholder="/assets/maps/mirage.webp">
           </div>
+          <label class="admin-pool-check">
+            <input type="checkbox" name="active" value="1" checked>
+            <span>${esc(tr('Include in BO3 / BO5 map draft', 'نمایش در درفت مپ BO3 و BO5'))}</span>
+          </label>
           <div class="admin-form-actions">
             <button type="submit" class="btn btn--primary" ${state.busy ? 'disabled' : ''}>${esc(tr('Save Map', 'ثبت مپ'))}</button>
           </div>
         </form>
       </section>
       <section class="admin-card">
-        <h2 class="admin-card-title">${esc(tr('Map Pool', 'مجموعه مپ‌ها'))} (${data.maps.length})</h2>
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(tr('Map Pool', 'مجموعه مپ‌ها'))} (${data.maps.length})</h2>
+          <span class="admin-badge admin-badge--ok">${esc(tr(`${activeCount} Active for BO3/BO5`, `${activeCount} مپ فعال برای درفت`))}</span>
+        </div>
+        ${poolWarning}
         ${data.maps.length
-          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('Preview', 'پیش‌نمایش'))}</th><th>${esc(tr('Name', 'نام'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+          ? `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>${esc(tr('BO3/BO5 Draft', 'درفت BO3/BO5'))}</th><th>${esc(tr('Preview', 'پیش‌نمایش'))}</th><th>${esc(tr('Name', 'نام'))}</th><th>${esc(tr('Actions', 'عملیات'))}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
           : `<div class="admin-empty">${esc(tr('No maps added yet.', 'هنوز مپی ثبت نشده است.'))}</div>`}
       </section>
     </div>`;
@@ -886,7 +1232,7 @@ async function copyInviteCode(code) {
   }
 }
 
-async function saveItem(type, item) {
+async function saveItem(type, item, { preserveMatchDraft = false } = {}) {
   state.busy = true;
   state.error = '';
   render();
@@ -896,10 +1242,13 @@ async function saveItem(type, item) {
       body: JSON.stringify({ pin: state.pin, type, item }),
     });
     state.data = normalizeData(next);
-    state.editingMatchId = '';
-    state.editingPlayerId = '';
-    state.editingCategoryId = '';
-    state.matchDraftRows = [];
+    if (!preserveMatchDraft) {
+      if (type === 'matches') {
+        resetMatchFormState({ discardServerDemo: false });
+      }
+      state.editingPlayerId = '';
+      state.editingCategoryId = '';
+    }
     if (state.pin && (type === 'playerAccount' || type === 'players')) {
       const linksRes = await apiJson('/api/admin/lobby-links/status', {
         method: 'POST',
@@ -908,11 +1257,90 @@ async function saveItem(type, item) {
       if (Array.isArray(linksRes?.links)) state.lobbyLinks = linksRes.links;
     }
     showToast(tr('Saved successfully.', 'با موفقیت ذخیره شد.'), 'ok');
+    return true;
   } catch (err) {
     state.error = err?.message || tr('Save failed.', 'ذخیره ناموفق بود.');
     showToast(state.error, 'err');
+    return false;
   } finally {
     state.busy = false;
+    render();
+  }
+}
+
+async function toggleMapActive(mapId, nextActive) {
+  const target = state.data.maps.find((m) => String(m.id) === String(mapId));
+  const prevActive = target ? target.active !== false : !nextActive;
+  if (target) target.active = nextActive;
+  state.busy = true;
+  state.error = '';
+  render();
+  try {
+    const next = await apiJson('/api/save', {
+      method: 'POST',
+      body: JSON.stringify({
+        pin: state.pin,
+        type: 'maps',
+        item: { id: String(mapId), active: Boolean(nextActive) },
+      }),
+    });
+    state.data = normalizeData(next);
+    showToast(
+      nextActive
+        ? tr('Map added to BO3/BO5 draft pool.', 'مپ در درفت BO3/BO5 فعال شد.')
+        : tr('Map excluded from BO3/BO5 draft pool.', 'مپ از درفت BO3/BO5 خارج شد.'),
+      'ok'
+    );
+  } catch (err) {
+    if (target) target.active = prevActive;
+    state.error = err?.message || tr('Failed to update map pool.', 'به‌روزرسانی وضعیت مپ ناموفق بود.');
+    showToast(state.error, 'err');
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
+async function createInlineSeries(root) {
+  syncMatchFormDraftFromDom(root);
+  syncDraftRowsFromDom(root);
+  const nameInput = root.querySelector('#inline-series-name');
+  const descInput = root.querySelector('#inline-series-desc');
+  const name = String(nameInput?.value ?? state.inlineSeriesName ?? '').trim();
+  const description = String(descInput?.value ?? state.inlineSeriesDesc ?? '').trim();
+  if (!name) {
+    showToast(tr('Enter a series name.', 'نام سریز را وارد کنید.'), 'err');
+    return;
+  }
+  const prevIds = new Set(state.data.categories.map((c) => String(c.id)));
+  state.inlineSeriesBusy = true;
+  state.inlineSeriesName = name;
+  state.inlineSeriesDesc = description;
+  render();
+  try {
+    const next = await apiJson('/api/save', {
+      method: 'POST',
+      body: JSON.stringify({
+        pin: state.pin,
+        type: 'categories',
+        item: { name, description },
+      }),
+    });
+    state.data = normalizeData(next);
+    const created = state.data.categories.find((c) => !prevIds.has(String(c.id)))
+      || state.data.categories.find((c) => String(c.name).trim() === name);
+    state.matchFormDraft = {
+      ...(state.matchFormDraft || {}),
+      categoryId: created ? String(created.id) : (state.matchFormDraft?.categoryId || ''),
+    };
+    state.inlineSeriesOpen = false;
+    state.inlineSeriesName = '';
+    state.inlineSeriesDesc = '';
+    showToast(tr('Series created and selected.', 'سریز جدید ساخته و انتخاب شد.'), 'ok');
+  } catch (err) {
+    showToast(err?.message || tr('Failed to create series.', 'ساخت سریز جدید ناموفق بود.'), 'err');
+  } finally {
+    state.inlineSeriesBusy = false;
     render();
   }
 }
@@ -928,8 +1356,7 @@ async function deleteItem(type, id) {
     });
     state.data = normalizeData(next);
     if (type === 'matches' && state.editingMatchId === String(id)) {
-      state.editingMatchId = '';
-      state.matchDraftRows = [];
+      resetMatchFormState({ discardServerDemo: false });
     }
     if (type === 'players' && state.editingPlayerId === String(id)) state.editingPlayerId = '';
     if (type === 'categories' && state.editingCategoryId === String(id)) state.editingCategoryId = '';
@@ -943,9 +1370,40 @@ async function deleteItem(type, id) {
   }
 }
 
+function syncMatchFormDraftFromDom(root) {
+  const form = root.querySelector('#admin-match-form');
+  if (!form) return;
+  const val = (sel) => form.querySelector(sel)?.value ?? '';
+  state.matchFormDraft = {
+    date: val('#m-date'),
+    mapId: val('#m-map'),
+    team1Id: val('#m-t1'),
+    team2Id: val('#m-t2'),
+    score1: val('#m-s1'),
+    score2: val('#m-s2'),
+    categoryId: val('#m-cat'),
+    notes: val('#m-notes'),
+  };
+}
+
+function syncDemoMappingsFromDom(root) {
+  const previewPlayers = Array.isArray(state.demoPreview?.players) ? state.demoPreview.players : [];
+  if (!previewPlayers.length) return;
+  root.querySelectorAll('[data-demo-map-idx]').forEach((rowEl) => {
+    const idx = Number(rowEl.getAttribute('data-demo-map-idx'));
+    if (!Number.isInteger(idx) || idx < 0) return;
+    state.demoRowMappings[idx] = {
+      sitePlayerId: rowEl.querySelector('[data-demo-map-field="sitePlayerId"]')?.value || '',
+      teamId: rowEl.querySelector('[data-demo-map-field="teamId"]')?.value || '',
+    };
+  });
+}
+
 function syncDraftRowsFromDom(root) {
+  const rowEls = root.querySelectorAll('.admin-stat-row');
+  if (!rowEls.length && state.matchDraftRows.length) return;
   const rows = [];
-  root.querySelectorAll('.admin-stat-row').forEach((rowEl) => {
+  rowEls.forEach((rowEl) => {
     const getVal = (field) => rowEl.querySelector(`[data-stat-field="${field}"]`)?.value ?? '';
     rows.push({
       playerId: getVal('playerId'),
@@ -953,10 +1411,316 @@ function syncDraftRowsFromDom(root) {
       kills: Number(getVal('kills') || 0),
       deaths: Number(getVal('deaths') || 0),
       assists: Number(getVal('assists') || 0),
+      hs: Number(getVal('hs') || 0),
+      damage: Number(getVal('damage') || 0),
       adr: Number(getVal('adr') || 0),
+      ef: Number(getVal('ef') || 0),
+      ud: Number(getVal('ud') || 0),
+      mvp: Number(getVal('mvp') || 0),
     });
   });
   state.matchDraftRows = rows;
+}
+
+function buildInitialDemoMappings(preview) {
+  const players = Array.isArray(preview?.players) ? preview.players : [];
+  const t1 = state.matchFormDraft?.team1Id || state.data.teams[0]?.id || '';
+  const t2 = state.matchFormDraft?.team2Id || state.data.teams[1]?.id || t1;
+  return players.map((p) => {
+    const suggested = p?.suggestedSitePlayerId || findMatchingClubPlayerId(p?.displayName || p?.name, state.data.players) || '';
+    const clubP = suggested ? state.data.players.find((cp) => String(cp.id) === String(suggested)) : null;
+    const teamId = Number(p?.group) === 2 ? t2 : (clubP?.teamId || t1);
+    return {
+      sitePlayerId: suggested ? String(suggested) : '',
+      teamId: String(teamId || t1),
+    };
+  });
+}
+
+async function pollAdminDemoStatus(jobId, token) {
+  if (!jobId || token !== adminDemoRunToken) return;
+  try {
+    const st = await apiJson(`/api/demo/status/${encodeURIComponent(jobId)}`, {
+      headers: { 'X-Admin-Pin': state.pin },
+    });
+    if (token !== adminDemoRunToken) return;
+    if (st?.progress) {
+      const stagePct = Number(st.progress.stagePct) || 0;
+      state.demoProgressPct = Math.max(state.demoProgressPct, Number(st.progress.overallPct) || (st.progress.stage === 'uploading' ? Math.round(stagePct * 0.4) : 40 + Math.round(stagePct * 0.55)));
+      state.demoProgressDetail = String(st.progress.detail || state.demoProgressDetail);
+    }
+    if (st?.status === 'ready') {
+      clearAdminDemoTimer();
+      state.demoBusy = false;
+      state.demoProgressPct = 100;
+      state.demoPreview = st.preview || {};
+      state.demoFolderName = String(st.preview?.defaultFolderName || '');
+      state.demoRowMappings = buildInitialDemoMappings(state.demoPreview);
+      showToast(tr('Demo parsed! Map players and click Apply to Form.', 'دمو پردازش شد؛ بازیکنان را نگاشت کرده و روی «انتقال به فرم» بزنید.'), 'ok');
+      render();
+      return;
+    }
+    if (st?.status === 'error') {
+      clearAdminDemoTimer();
+      state.demoBusy = false;
+      state.demoError = String(st.error || tr('Demo extraction failed.', 'استخراج دمو ناموفق بود.'));
+      showToast(state.demoError, 'err');
+      render();
+      return;
+    }
+    render();
+    adminDemoPollTimer = setTimeout(() => void pollAdminDemoStatus(jobId, token), 1200);
+  } catch (err) {
+    if (token !== adminDemoRunToken) return;
+    clearAdminDemoTimer();
+    state.demoBusy = false;
+    state.demoError = err?.message || tr('Failed to check demo status.', 'خطا در بررسی وضعیت دمو.');
+    showToast(state.demoError, 'err');
+    render();
+  }
+}
+
+async function startAdminDemoFileUpload(file) {
+  if (!file || state.demoBusy) return;
+  if (!/\.(dem|dem\.bz2)$/i.test(String(file.name || '').trim())) {
+    state.demoError = tr('Only .dem or .dem.bz2 replay files are supported.', 'فقط فایل‌های .dem یا .dem.bz2 پشتیبانی می‌شوند.');
+    showToast(state.demoError, 'err');
+    render();
+    return;
+  }
+  clearAdminDemoTimer();
+  const token = ++adminDemoRunToken;
+  state.demoBusy = true;
+  state.demoError = '';
+  state.demoPreview = null;
+  state.demoRowMappings = [];
+  state.demoProgressPct = 3;
+  state.demoProgressDetail = tr('Initializing demo upload…', 'آماده‌سازی آپلود دمو…');
+  render();
+  try {
+    const totalChunks = Math.max(1, Math.ceil(file.size / ADMIN_DEMO_CHUNK_BYTES));
+    const initRes = await apiJson('/api/demo/upload-init', {
+      method: 'POST',
+      body: JSON.stringify({
+        pin: state.pin,
+        fileName: file.name,
+        fileSize: file.size,
+        totalChunks,
+      }),
+    });
+    if (token !== adminDemoRunToken) return;
+    const jobId = initRes?.jobId;
+    const chunkBytes = Number(initRes?.chunkBytes) || ADMIN_DEMO_CHUNK_BYTES;
+    const serverChunks = Number(initRes?.totalChunks) || totalChunks;
+    if (!jobId) throw new Error(tr('Failed to start demo upload.', 'شروع آپلود دمو ناموفق بود.'));
+    state.demoJobId = jobId;
+
+    for (let i = 0; i < serverChunks; i++) {
+      if (token !== adminDemoRunToken) return;
+      const start = i * chunkBytes;
+      const end = Math.min(file.size, start + chunkBytes);
+      const chunk = file.slice(start, end);
+      const res = await fetch('/api/demo/upload-chunk', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CS2-Locale': state.locale,
+          'X-Admin-Pin': state.pin,
+          'X-Demo-Job-Id': jobId,
+          'X-Chunk-Index': String(i),
+        },
+        body: chunk,
+      });
+      const json = await res.json().catch(() => null);
+      if (token !== adminDemoRunToken) return;
+      if (!res.ok) throw new Error(json?.error || `Chunk upload failed (${res.status})`);
+      state.demoProgressPct = Math.max(state.demoProgressPct, Math.round(((i + 1) / serverChunks) * 35));
+      state.demoProgressDetail = tr(`Uploading chunk ${i + 1} of ${serverChunks}…`, `در حال آپلود بخش ${i + 1} از ${serverChunks}…`);
+      render();
+    }
+
+    if (token !== adminDemoRunToken) return;
+    state.demoProgressPct = 38;
+    state.demoProgressDetail = tr('Validating header & starting extraction…', 'بررسی فایل و شروع استخراج…');
+    render();
+
+    const extRes = await apiJson('/api/demo/extract', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin, jobId }),
+    });
+    if (token !== adminDemoRunToken) return;
+    if (extRes?.status === 'ready') {
+      await pollAdminDemoStatus(jobId, token);
+    } else {
+      adminDemoPollTimer = setTimeout(() => void pollAdminDemoStatus(jobId, token), 1000);
+    }
+  } catch (err) {
+    if (token !== adminDemoRunToken) return;
+    clearAdminDemoTimer();
+    state.demoBusy = false;
+    state.demoError = err?.message || tr('Demo upload failed.', 'آپلود فایل دمو ناموفق بود.');
+    showToast(state.demoError, 'err');
+    render();
+  }
+}
+
+async function startAdminDemoFromUrl(rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (!url || state.demoBusy) return;
+  clearAdminDemoTimer();
+  const token = ++adminDemoRunToken;
+  state.demoUrl = url;
+  state.demoBusy = true;
+  state.demoError = '';
+  state.demoPreview = null;
+  state.demoRowMappings = [];
+  state.demoProgressPct = 4;
+  state.demoProgressDetail = tr('Connecting to replay server…', 'در حال اتصال به سرور دانلود دمو…');
+  render();
+  try {
+    const res = await apiJson('/api/demo/from-url', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin, url }),
+    });
+    if (token !== adminDemoRunToken) return;
+    if (!res?.jobId) throw new Error(tr('Failed to start URL download.', 'شروع دانلود از لینک ناموفق بود.'));
+    state.demoJobId = res.jobId;
+    if (res.progress?.detail) state.demoProgressDetail = String(res.progress.detail);
+    render();
+    adminDemoPollTimer = setTimeout(() => void pollAdminDemoStatus(res.jobId, token), 900);
+  } catch (err) {
+    if (token !== adminDemoRunToken) return;
+    clearAdminDemoTimer();
+    state.demoBusy = false;
+    state.demoError = err?.message || tr('Failed to fetch demo from URL.', 'دریافت دمو از لینک ناموفق بود.');
+    showToast(state.demoError, 'err');
+    render();
+  }
+}
+
+function applyDemoPreviewToForm(root) {
+  syncMatchFormDraftFromDom(root);
+  syncDemoMappingsFromDom(root);
+  const pv = state.demoPreview;
+  if (!pv) return;
+  const matchedMapId = findMatchingMapId(pv.mapName, state.data.maps);
+  const t1 = state.matchFormDraft?.team1Id || state.data.teams[0]?.id || '';
+  const t2 = state.matchFormDraft?.team2Id || state.data.teams[1]?.id || t1;
+  const playerMap = {};
+  const nextRows = [];
+  (Array.isArray(pv.players) ? pv.players : []).forEach((p, idx) => {
+    const mp = state.demoRowMappings[idx] || {};
+    const sitePid = String(mp.sitePlayerId || '');
+    const teamId = String(mp.teamId || (Number(p.group) === 2 ? t2 : t1));
+    const sid = String(p.steamid || p.playerId || '').replace(/^steam:/, '').trim();
+    if (sid && sitePid) playerMap[sid] = sitePid;
+    if (!sitePid) return;
+    nextRows.push({
+      playerId: sitePid,
+      teamId,
+      kills: Number(p.kills) || 0,
+      deaths: Number(p.deaths) || 0,
+      assists: Number(p.assists) || 0,
+      hs: Number(p.hs) || 0,
+      damage: Number(p.damage) || 0,
+      adr: Number(p.adr) || 0,
+      ef: Number(p.ef) || 0,
+      ud: Number(p.ud) || 0,
+      mvp: Number(p.mvp) || 0,
+    });
+  });
+  state.demoPlayerMap = playerMap;
+  state.matchFormDraft = {
+    ...(state.matchFormDraft || {}),
+    date: pv.matchTimeIso ? String(pv.matchTimeIso).slice(0, 10) : (state.matchFormDraft?.date || new Date().toISOString().slice(0, 10)),
+    mapId: matchedMapId || state.matchFormDraft?.mapId || state.data.maps[0]?.id || '',
+    team1Id: t1,
+    team2Id: t2,
+    score1: Number(pv.group1Score ?? pv.team1Score ?? 0),
+    score2: Number(pv.group2Score ?? pv.team2Score ?? 0),
+  };
+  if (nextRows.length) {
+    state.matchDraftRows = nextRows;
+  }
+  state.demoPreview = null;
+  state.demoRowMappings = [];
+  state.matchEntryMode = 'manual';
+  showToast(
+    tr(`Applied ${nextRows.length} mapped players to the form. Review and click Save Match.`, `${nextRows.length} بازیکن با تمام آمار ۲ صفحه‌ای به فرم منتقل شد. بررسی و ثبت کنید.`),
+    'ok'
+  );
+  render();
+}
+
+async function runAdminScoreboardOcr(root) {
+  if (!adminOcrFile1 && !adminOcrFile2) {
+    state.ocrError = tr('Select at least one scoreboard screenshot.', 'حداقل یک تصویر اسکوربورد انتخاب کنید.');
+    showToast(state.ocrError, 'err');
+    render();
+    return;
+  }
+  syncMatchFormDraftFromDom(root);
+  state.ocrBusy = true;
+  state.ocrError = '';
+  state.ocrWarnings = [];
+  render();
+  try {
+    const images = [];
+    if (adminOcrFile1) images.push(await fileToDataUrl(adminOcrFile1));
+    if (adminOcrFile2) images.push(await fileToDataUrl(adminOcrFile2));
+    const res = await apiJson('/api/parse-scoreboard', {
+      method: 'POST',
+      body: JSON.stringify({
+        pin: state.pin,
+        images,
+        knownPlayers: state.data.players.map((p) => p.name).filter(Boolean),
+      }),
+    });
+    state.ocrWarnings = Array.isArray(res?.warnings) ? res.warnings : [];
+    state.ocrDetectedPages = res?.detectedPages || null;
+    const t1 = state.matchFormDraft?.team1Id || state.data.teams[0]?.id || '';
+    const t2 = state.matchFormDraft?.team2Id || state.data.teams[1]?.id || t1;
+    const fallbackPlayerId = state.data.players[0]?.id || '';
+    const mapRow = (p, teamId) => ({
+      playerId: findMatchingClubPlayerId(p?.name, state.data.players) || fallbackPlayerId,
+      teamId,
+      kills: Number(p?.kills) || 0,
+      deaths: Number(p?.deaths) || 0,
+      assists: Number(p?.assists) || 0,
+      hs: Number(p?.hs) || 0,
+      damage: Number(p?.damage) || 0,
+      adr: Number(p?.adr) || 0,
+      ef: Number(p?.ef) || 0,
+      ud: Number(p?.ud) || 0,
+      mvp: Number(p?.mvp) || 0,
+    });
+    const rows = [
+      ...(Array.isArray(res?.team1Players) ? res.team1Players.map((p) => mapRow(p, t1)) : []),
+      ...(Array.isArray(res?.team2Players) ? res.team2Players.map((p) => mapRow(p, t2)) : []),
+    ];
+    const matchedMapId = findMatchingMapId(res?.mapName, state.data.maps);
+    state.matchFormDraft = {
+      ...(state.matchFormDraft || {}),
+      mapId: matchedMapId || state.matchFormDraft?.mapId || state.data.maps[0]?.id || '',
+      score1: Number(res?.team1Score ?? state.matchFormDraft?.score1 ?? 0),
+      score2: Number(res?.team2Score ?? state.matchFormDraft?.score2 ?? 0),
+    };
+    if (rows.length) {
+      state.matchDraftRows = rows;
+    }
+    showToast(
+      tr(`Extracted ${rows.length} player rows from screenshot(s). Review player names & save.`, `${rows.length} بازیکن با تمام ستون‌ها استخراج شد. نام‌ها را بررسی کرده و ذخیره کنید.`),
+      'ok'
+    );
+  } catch (err) {
+    state.ocrError = err?.message || tr('OCR analysis failed.', 'تحلیل تصاویر اسکوربورد ناموفق بود.');
+    showToast(state.ocrError, 'err');
+  } finally {
+    state.ocrBusy = false;
+    render();
+  }
 }
 
 function bindEvents(root) {
@@ -1004,6 +1768,7 @@ function bindEvents(root) {
   }
 
   root.querySelector('[data-admin-signout]')?.addEventListener('click', () => {
+    resetMatchFormState({ discardServerDemo: true });
     state.pin = '';
     state.verified = false;
     state.error = '';
@@ -1011,10 +1776,8 @@ function bindEvents(root) {
     state.linksError = '';
     state.latestInvite = null;
     state.selectedLinkPlayerId = '';
-    state.editingMatchId = '';
     state.editingPlayerId = '';
     state.editingCategoryId = '';
-    state.matchDraftRows = [];
     render();
   });
 
@@ -1053,19 +1816,148 @@ function bindEvents(root) {
     btn.addEventListener('click', () => {
       const kind = btn.getAttribute('data-cancel-edit');
       if (kind === 'matches') {
-        state.editingMatchId = '';
-        state.matchDraftRows = [];
+        resetMatchFormState({ discardServerDemo: true });
       } else if (kind === 'players') state.editingPlayerId = '';
       else if (kind === 'categories') state.editingCategoryId = '';
       render();
     });
   });
 
+  root.querySelectorAll('[data-match-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-match-mode');
+      if (!['manual', 'demo', 'ocr'].includes(mode)) return;
+      syncMatchFormDraftFromDom(root);
+      syncDraftRowsFromDom(root);
+      syncDemoMappingsFromDom(root);
+      state.matchEntryMode = mode;
+      render();
+    });
+  });
+
+  root.querySelector('[data-toggle-inline-series]')?.addEventListener('click', () => {
+    syncMatchFormDraftFromDom(root);
+    syncDraftRowsFromDom(root);
+    state.inlineSeriesOpen = !state.inlineSeriesOpen;
+    render();
+  });
+
+  root.querySelector('[data-cancel-inline-series]')?.addEventListener('click', () => {
+    syncMatchFormDraftFromDom(root);
+    syncDraftRowsFromDom(root);
+    state.inlineSeriesOpen = false;
+    state.inlineSeriesName = '';
+    state.inlineSeriesDesc = '';
+    render();
+  });
+
+  root.querySelector('#inline-series-name')?.addEventListener('input', (e) => {
+    state.inlineSeriesName = String(e.currentTarget.value || '');
+  });
+  root.querySelector('#inline-series-desc')?.addEventListener('input', (e) => {
+    state.inlineSeriesDesc = String(e.currentTarget.value || '');
+  });
+
+  root.querySelector('[data-save-inline-series]')?.addEventListener('click', () => {
+    void createInlineSeries(root);
+  });
+
+  root.querySelector('#admin-demo-url')?.addEventListener('input', (e) => {
+    state.demoUrl = String(e.currentTarget.value || '');
+  });
+
+  root.querySelector('#admin-demo-file')?.addEventListener('change', (e) => {
+    const file = e.currentTarget.files?.[0];
+    if (file) {
+      syncMatchFormDraftFromDom(root);
+      syncDraftRowsFromDom(root);
+      void startAdminDemoFileUpload(file);
+    }
+    e.currentTarget.value = '';
+  });
+
+  root.querySelector('[data-run-demo-url]')?.addEventListener('click', () => {
+    syncMatchFormDraftFromDom(root);
+    syncDraftRowsFromDom(root);
+    const val = root.querySelector('#admin-demo-url')?.value || state.demoUrl || '';
+    void startAdminDemoFromUrl(val);
+  });
+
+  root.querySelector('[data-cancel-demo]')?.addEventListener('click', () => {
+    const prevJobId = state.demoJobId;
+    clearAdminDemoTimer();
+    adminDemoRunToken += 1;
+    state.demoBusy = false;
+    state.demoProgressPct = 0;
+    state.demoProgressDetail = '';
+    state.demoJobId = '';
+    state.demoPreview = null;
+    state.demoRowMappings = [];
+    if (prevJobId && state.pin) {
+      void apiJson('/api/demo/discard', {
+        method: 'POST',
+        body: JSON.stringify({ pin: state.pin, jobId: prevJobId }),
+      }).catch(() => {});
+    }
+    render();
+  });
+
+  root.querySelector('[data-discard-demo]')?.addEventListener('click', () => {
+    const prevJobId = state.demoJobId;
+    state.demoJobId = '';
+    state.demoFolderName = '';
+    state.demoPlayerMap = {};
+    state.demoPreview = null;
+    state.demoRowMappings = [];
+    state.demoProgressPct = 0;
+    state.demoProgressDetail = '';
+    if (prevJobId && state.pin) {
+      void apiJson('/api/demo/discard', {
+        method: 'POST',
+        body: JSON.stringify({ pin: state.pin, jobId: prevJobId }),
+      }).catch(() => {});
+    }
+    render();
+  });
+
+  root.querySelector('[data-apply-demo-preview]')?.addEventListener('click', () => {
+    applyDemoPreviewToForm(root);
+  });
+
+  root.querySelector('#admin-ocr-file-1')?.addEventListener('change', (e) => {
+    syncMatchFormDraftFromDom(root);
+    syncDraftRowsFromDom(root);
+    adminOcrFile1 = e.currentTarget.files?.[0] || null;
+    state.ocr1Name = adminOcrFile1?.name || '';
+    render();
+  });
+
+  root.querySelector('#admin-ocr-file-2')?.addEventListener('change', (e) => {
+    syncMatchFormDraftFromDom(root);
+    syncDraftRowsFromDom(root);
+    adminOcrFile2 = e.currentTarget.files?.[0] || null;
+    state.ocr2Name = adminOcrFile2?.name || '';
+    render();
+  });
+
+  root.querySelector('[data-run-admin-ocr]')?.addEventListener('click', () => {
+    void runAdminScoreboardOcr(root);
+  });
+
+  root.querySelectorAll('[data-toggle-map-active]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const mapId = chk.getAttribute('data-toggle-map-active') || '';
+      void toggleMapActive(mapId, Boolean(chk.checked));
+    });
+  });
+
   root.querySelectorAll('[data-edit-match]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      resetMatchFormState({ discardServerDemo: true });
       const id = btn.getAttribute('data-edit-match') || '';
       const match = state.data.matches.find((m) => String(m.id) === String(id));
       state.editingMatchId = id;
+      state.matchEntryMode = 'manual';
       state.matchDraftRows = Array.isArray(match?.stats)
         ? match.stats.map((s) => ({
             playerId: s.playerId || '',
@@ -1073,7 +1965,12 @@ function bindEvents(root) {
             kills: s.kills ?? s.k ?? 0,
             deaths: s.deaths ?? s.d ?? 0,
             assists: s.assists ?? s.a ?? 0,
+            hs: s.hs ?? s.hsPct ?? 0,
+            damage: s.damage ?? s.dmg ?? 0,
             adr: s.adr ?? 0,
+            ef: s.ef ?? s.enemiesFlashed ?? 0,
+            ud: s.ud ?? s.utilityDamage ?? 0,
+            mvp: typeof (s.mvp ?? s.mvps) === 'boolean' ? ((s.mvp ?? s.mvps) ? 1 : 0) : (s.mvp ?? s.mvps ?? 0),
           }))
         : [];
       render();
@@ -1095,20 +1992,15 @@ function bindEvents(root) {
   });
 
   root.querySelector('[data-add-stat-row]')?.addEventListener('click', () => {
+    syncMatchFormDraftFromDom(root);
     syncDraftRowsFromDom(root);
-    state.matchDraftRows.push({
-      playerId: state.data.players[0]?.id || '',
-      teamId: state.data.teams[0]?.id || '',
-      kills: 0,
-      deaths: 0,
-      assists: 0,
-      adr: 0,
-    });
+    state.matchDraftRows.push(createEmptyStatRow(state.data.players[0]?.id || '', state.matchFormDraft?.team1Id || state.data.teams[0]?.id || ''));
     render();
   });
 
   root.querySelectorAll('[data-remove-stat]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      syncMatchFormDraftFromDom(root);
       syncDraftRowsFromDom(root);
       const idx = Number(btn.getAttribute('data-remove-stat'));
       if (Number.isInteger(idx) && idx >= 0) {
@@ -1134,6 +2026,7 @@ function bindEvents(root) {
 
   root.querySelector('#admin-match-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    syncMatchFormDraftFromDom(root);
     syncDraftRowsFromDom(root);
     const fd = new FormData(e.currentTarget);
     const team1Id = String(fd.get('team1Id') || '');
@@ -1146,7 +2039,7 @@ function bindEvents(root) {
     const mapObj = state.data.maps.find((m) => String(m.id) === mapId);
     const t1Obj = state.data.teams.find((t) => String(t.id) === team1Id);
     const t2Obj = state.data.teams.find((t) => String(t.id) === team2Id);
-    await saveItem('matches', {
+    const payload = {
       id: String(fd.get('id') || '').trim() || undefined,
       date: String(fd.get('date') || ''),
       mapId,
@@ -1160,7 +2053,13 @@ function bindEvents(root) {
       categoryId: String(fd.get('categoryId') || ''),
       notes: String(fd.get('notes') || '').trim(),
       players: state.matchDraftRows,
-    });
+    };
+    if (state.demoJobId) {
+      payload.demoJobId = state.demoJobId;
+      payload.demoFolderName = state.demoFolderName || `${mapObj?.name || 'CS2'} ${payload.score1}-${payload.score2}`;
+      payload.demoPlayerMap = state.demoPlayerMap || {};
+    }
+    await saveItem('matches', payload);
   });
 
   root.querySelector('#admin-player-form')?.addEventListener('submit', async (e) => {
@@ -1197,6 +2096,7 @@ function bindEvents(root) {
     await saveItem('maps', {
       name: String(fd.get('name') || '').trim(),
       image,
+      active: fd.get('active') === '1',
     });
   });
 

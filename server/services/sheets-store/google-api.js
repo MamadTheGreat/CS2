@@ -777,11 +777,7 @@ export function lobbyAction(current, action, activeMaps) {
     typeof m === 'string' ? { id: String(m), name: String(m) } : { id: String(m.id), name: String(m.name || '') }
   );
   const activeMapIds = activeMapsList.map((m) => m.id);
-  const bo3Set = new Set(BO3_MAP_NAMES.map((n) => n.toLowerCase()));
-  const bo3Matched = activeMapsList
-    .filter((m) => bo3Set.has(m.name.toLowerCase()) || bo3Set.has(m.id.toLowerCase()))
-    .map((m) => m.id);
-  const bo3MapIds = bo3Matched.length >= 7 ? bo3Matched.slice(0, 7) : activeMapIds;
+  const bo3MapIds = activeMapIds;
 
   let s = JSON.parse(JSON.stringify(current || {}));
   const act = action?.action;
@@ -854,7 +850,7 @@ export function lobbyAction(current, action, activeMaps) {
     const mapId = String(action.mapId || action.picks?.[0] || '');
 
     if (!bo3MapIds.includes(mapId)) {
-      throw createError('مپ انتخاب‌شده در استخر ۷ مپ معتبر نیست.', 400);
+      throw createError('مپ انتخاب‌شده در مجموعهٔ مپ‌های فعال معتبر نیست.', 400);
     }
     if (pickedSet.has(mapId) || bannedSet.has(mapId)) {
       throw createError('این مپ قبلاً انتخاب یا بن شده است.', 400);
@@ -1733,6 +1729,59 @@ export async function saveCategoryToSheet(token, item) {
   );
 }
 
+export async function saveMapToSheet(token, item) {
+  const mapId = item?.id ? clean(item.id, 80) : '';
+  const now = new Date().toISOString();
+  if (mapId) {
+    const res = await sheetsFetch(token, `/values/${encodeURIComponent('Maps!A:E')}`);
+    const rows = res.values || [];
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '') === mapId) {
+        const existingName = String(rows[i][1] || '');
+        const existingImage = String(rows[i][2] || '');
+        const existingActive = String(rows[i][3]).toLowerCase() !== 'false';
+        const createdAt = rows[i][4] || now;
+        const nextName = item.name !== undefined && clean(item.name, 60) ? clean(item.name, 60) : existingName;
+        const nextImage = item.image !== undefined && String(item.image || '').trim()
+          ? await uploadImageToDrive(token, item.image)
+          : existingImage;
+        const nextActive = typeof item.active === 'boolean'
+          ? item.active
+          : (item.active !== undefined ? String(item.active).toLowerCase() !== 'false' : existingActive);
+        const rowNum = i + 1;
+        await sheetsFetch(
+          token,
+          `/values/${encodeURIComponent(`Maps!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              values: [[mapId, nextName, nextImage, nextActive, createdAt]],
+            }),
+          }
+        );
+        return { id: mapId, active: nextActive };
+      }
+    }
+    throw createError('مپ مورد نظر یافت نشد.', 404);
+  }
+  const name = clean(item?.name, 60);
+  if (!name) throw createError('نام مپ را وارد کنید.', 400);
+  const imageUrl = await uploadImageToDrive(token, item?.image);
+  const nextActive = item?.active !== undefined ? Boolean(item.active) : true;
+  const newId = uid();
+  await sheetsFetch(
+    token,
+    `/values/${encodeURIComponent('Maps!A:E')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        values: [[newId, name, imageUrl, nextActive, now]],
+      }),
+    }
+  );
+  return { id: newId, active: nextActive };
+}
+
 export async function saveMatchToSheet(token, m, driveToken = '') {
   const isEdit = Boolean(m.id);
   const id = isEdit ? clean(m.id, 80) : uid();
@@ -1744,16 +1793,16 @@ export async function saveMatchToSheet(token, m, driveToken = '') {
   const players = Array.isArray(m.players) ? m.players : [];
   const stats = players.map((p) => ({
     playerId: clean(p.playerId, 80),
-    kills: num(p.kills),
-    deaths: num(p.deaths),
-    assists: num(p.assists),
-    hs: num(p.hs),
+    kills: num(p.kills ?? p.k),
+    deaths: num(p.deaths ?? p.d),
+    assists: num(p.assists ?? p.a),
+    hs: num(p.hs ?? p.hsPct),
     ...(p.headshots != null ? { headshots: num(p.headshots) } : {}),
-    damage: num(p.damage),
+    damage: num(p.damage ?? p.dmg),
     adr: num(p.adr),
-    ef: num(p.ef),
-    ud: num(p.ud),
-    mvp: typeof p.mvp === 'boolean' ? (p.mvp ? 1 : 0) : num(p.mvp),
+    ef: num(p.ef ?? p.enemiesFlashed),
+    ud: num(p.ud ?? p.utilityDamage),
+    mvp: typeof (p.mvp ?? p.mvps) === 'boolean' ? ((p.mvp ?? p.mvps) ? 1 : 0) : num(p.mvp ?? p.mvps),
     teamId: clean(p.teamId, 80),
   }));
   const now = new Date().toISOString();
