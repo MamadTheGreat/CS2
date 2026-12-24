@@ -1062,6 +1062,107 @@
   font-weight: 700;
 }
 
+.lobby-norm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3, 12px);
+  padding: 10px 14px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  background: rgba(17, 22, 27, 0.92);
+}
+
+.lobby-norm-bar__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.lobby-norm-bar__title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #F3CE74;
+}
+
+.lobby-norm-bar__desc {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.lobby-norm-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-sm, 8px);
+  background: #0B0E11;
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  gap: 3px;
+}
+
+.lobby-norm-toggle__btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.lobby-norm-toggle__btn:hover {
+  color: var(--text-primary);
+}
+
+.lobby-norm-toggle__btn.is-active {
+  background: rgba(212, 175, 55, 0.18);
+  color: #F3CE74;
+}
+
+.lobby-sample-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #e5b96b;
+  background: rgba(229, 152, 52, 0.14);
+  border: 1px solid rgba(229, 152, 52, 0.34);
+  white-space: nowrap;
+}
+
+.lobby-cell-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+[dir="rtl"] .lobby-cell-stack {
+  align-items: flex-start;
+}
+
+.lobby-cell-sub {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.lobby-kpi__sub {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
 /* Medals Hall (lazy PNGs) */
 .lobby-medals-controls {
   display: flex;

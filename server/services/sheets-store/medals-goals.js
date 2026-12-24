@@ -1,6 +1,9 @@
 /* Sheets Store — Match/Weekly Medal Records, Personal Summary & Goal Evaluation */
 import { normalizeServerLocale } from '../../locales/registry.js';
 import {
+  BAYES_PRIOR_WEEKLY_GAMES,
+  bayesianRatio,
+  bayesianShrink,
   clean,
   num,
   mvpVal,
@@ -99,8 +102,17 @@ export function computeMatchMedalRecords(match, existingMedals = []) {
   return records;
 }
 
-export function aggregateWeeklyStats(matches, teamFilter = '') {
+export function aggregateWeeklyStats(matches, teamFilter = '', opts = {}) {
+  const priorGames = Number.isFinite(Number(opts.priorGames))
+    ? Math.max(0, Number(opts.priorGames))
+    : BAYES_PRIOR_WEEKLY_GAMES;
   const byPlayer = new Map();
+  let totalGames = 0;
+  let totalKills = 0;
+  let totalDeaths = 0;
+  let totalAssists = 0;
+  let totalRating = 0;
+
   matches.forEach((m) => {
     const stats = Array.isArray(m.stats) ? m.stats : [];
     stats.forEach((s) => {
@@ -117,21 +129,51 @@ export function aggregateWeeklyStats(matches, teamFilter = '') {
         ud: 0,
         ratingSum: 0,
       };
+      const k = num(s.kills);
+      const d = num(s.deaths);
+      const a = num(s.assists);
+      const sc = scoreForMatchServer(s);
       cur.games += 1;
-      cur.kills += num(s.kills);
-      cur.deaths += num(s.deaths);
-      cur.assists += num(s.assists);
+      cur.kills += k;
+      cur.deaths += d;
+      cur.assists += a;
       cur.ef += num(s.ef);
       cur.ud += num(s.ud);
-      cur.ratingSum += scoreForMatchServer(s);
+      cur.ratingSum += sc;
       byPlayer.set(pid, cur);
+
+      totalGames += 1;
+      totalKills += k;
+      totalDeaths += d;
+      totalAssists += a;
+      totalRating += sc;
     });
   });
-  return Array.from(byPlayer.values()).map((a) => ({
-    ...a,
-    avgScoreRaw: a.games > 0 ? a.ratingSum / a.games : 0,
-    kdRaw: a.deaths > 0 ? a.kills / a.deaths : a.kills,
-  }));
+
+  const muScore = totalGames > 0 ? totalRating / totalGames : 0;
+  const muK = totalGames > 0 ? totalKills / totalGames : 0;
+  const muD = totalGames > 0 ? totalDeaths / totalGames : 0;
+  const muA = totalGames > 0 ? totalAssists / totalGames : 0;
+
+  return Array.from(byPlayer.values()).map((a) => {
+    const avgScoreRaw = a.games > 0 ? a.ratingSum / a.games : 0;
+    const kdRaw = a.deaths > 0 ? a.kills / a.deaths : a.kills;
+    const assistsPerGame = a.games > 0 ? a.assists / a.games : 0;
+    const fairScore = bayesianShrink(a.ratingSum, a.games, muScore, priorGames);
+    const fairKd = bayesianRatio(a.kills, a.deaths, a.games, muK, muD, priorGames);
+    const fairAssistsPerGame = bayesianShrink(a.assists, a.games, muA, priorGames);
+    const sampleWeightPct = a.games > 0 ? Math.round((a.games / (a.games + priorGames)) * 100) : 0;
+    return {
+      ...a,
+      avgScoreRaw,
+      kdRaw,
+      assistsPerGame,
+      fairScore,
+      fairKd,
+      fairAssistsPerGame,
+      sampleWeightPct,
+    };
+  });
 }
 
 export function computeWeeklyMedalRecords(category, weekMatches, existingMedals = []) {
@@ -163,54 +205,82 @@ export function computeWeeklyMedalRecords(category, weekMatches, existingMedals 
     };
   };
 
-  const sortByAvg = (list) =>
+  const sortByFairScore = (list) =>
     [...list].sort(
       (a, b) =>
+        b.fairScore - a.fairScore ||
         b.avgScoreRaw - a.avgScoreRaw ||
         b.games - a.games ||
-        b.kdRaw - a.kdRaw ||
+        b.fairKd - a.fairKd ||
         b.kills - a.kills ||
         a.playerId.localeCompare(b.playerId)
     )[0];
 
   const records = [];
-  const fartangWinner = sortByAvg(aggregateWeeklyStats(weekMatches, 'team-fartang'));
+  const fartangWinner = sortByFairScore(aggregateWeeklyStats(weekMatches, 'team-fartang'));
   if (fartangWinner && fartangWinner.avgScoreRaw > 0) {
     records.push(
-      mkRecord('fartang_weekly_mvp', fartangWinner, `${fartangWinner.avgScoreRaw.toFixed(1)}/10 (${fartangWinner.games} بازی)`)
+      mkRecord(
+        'fartang_weekly_mvp',
+        fartangWinner,
+        `${fartangWinner.fairScore.toFixed(1)}/10 (خام ${fartangWinner.avgScoreRaw.toFixed(1)} · ${fartangWinner.games} بازی)`
+      )
     );
   }
 
-  const baharehWinner = sortByAvg(aggregateWeeklyStats(weekMatches, 'team-bahare'));
+  const baharehWinner = sortByFairScore(aggregateWeeklyStats(weekMatches, 'team-bahare'));
   if (baharehWinner && baharehWinner.avgScoreRaw > 0) {
     records.push(
-      mkRecord('bahare_weekly_mvp', baharehWinner, `${baharehWinner.avgScoreRaw.toFixed(1)}/10 (${baharehWinner.games} بازی)`)
+      mkRecord(
+        'bahare_weekly_mvp',
+        baharehWinner,
+        `${baharehWinner.fairScore.toFixed(1)}/10 (خام ${baharehWinner.avgScoreRaw.toFixed(1)} · ${baharehWinner.games} بازی)`
+      )
     );
   }
 
   const allAgg = aggregateWeeklyStats(weekMatches, '');
-  const kdWinner = [...allAgg].sort(
-    (a, b) =>
-      b.kdRaw - a.kdRaw ||
-      b.kills - a.kills ||
-      b.avgScoreRaw - a.avgScoreRaw ||
-      b.games - a.games ||
-      a.playerId.localeCompare(b.playerId)
-  )[0];
+  const kdWinner = [...allAgg]
+    .filter((a) => a.kills > 0)
+    .sort(
+      (a, b) =>
+        b.fairKd - a.fairKd ||
+        b.kdRaw - a.kdRaw ||
+        b.kills - a.kills ||
+        b.fairScore - a.fairScore ||
+        b.games - a.games ||
+        a.playerId.localeCompare(b.playerId)
+    )[0];
   if (kdWinner && kdWinner.kills > 0) {
-    records.push(mkRecord('kd_specialist', kdWinner, `K/D ${kdWinner.kdRaw.toFixed(2)} (${kdWinner.kills}/${kdWinner.deaths})`));
+    records.push(
+      mkRecord(
+        'kd_specialist',
+        kdWinner,
+        `K/D ${kdWinner.fairKd.toFixed(2)} (خام ${kdWinner.kdRaw.toFixed(2)} · ${kdWinner.kills}/${kdWinner.deaths})`
+      )
+    );
   }
 
-  const assistWinner = [...allAgg].sort(
-    (a, b) =>
-      b.assists - a.assists ||
-      b.ef + b.ud - (a.ef + a.ud) ||
-      b.avgScoreRaw - a.avgScoreRaw ||
-      b.games - a.games ||
-      a.playerId.localeCompare(b.playerId)
-  )[0];
+  const assistWinner = [...allAgg]
+    .filter((a) => a.assists > 0)
+    .sort(
+      (a, b) =>
+        b.fairAssistsPerGame - a.fairAssistsPerGame ||
+        b.assistsPerGame - a.assistsPerGame ||
+        b.assists - a.assists ||
+        b.ef + b.ud - (a.ef + a.ud) ||
+        b.fairScore - a.fairScore ||
+        b.games - a.games ||
+        a.playerId.localeCompare(b.playerId)
+    )[0];
   if (assistWinner && assistWinner.assists > 0) {
-    records.push(mkRecord('assist_leader', assistWinner, `${assistWinner.assists} اسیست`));
+    records.push(
+      mkRecord(
+        'assist_leader',
+        assistWinner,
+        `${assistWinner.fairAssistsPerGame.toFixed(1)} اسیست/بازی (${assistWinner.assists} کل · ${assistWinner.games} بازی)`
+      )
+    );
   }
 
   return records;

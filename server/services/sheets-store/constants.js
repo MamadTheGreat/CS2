@@ -141,6 +141,27 @@ export function scoreForMatchServer(stat) {
 }
 
 
+export const BAYES_PRIOR_OVERALL_GAMES = 3;
+export const BAYES_PRIOR_WEEKLY_GAMES = 1.5;
+
+export function bayesianShrink(valueSum, games, baselineAvg, priorGames = BAYES_PRIOR_OVERALL_GAMES) {
+  const n = Math.max(0, Number(games) || 0);
+  const m = Math.max(0, Number(priorGames) || 0);
+  if (n <= 0) return 0;
+  const base = Number.isFinite(Number(baselineAvg)) ? Number(baselineAvg) : 0;
+  if (m <= 0) return (Number(valueSum) || 0) / n;
+  return ((Number(valueSum) || 0) + m * base) / (n + m);
+}
+
+export function bayesianRatio(numSum, denSum, games, baselineNumPerGame, baselineDenPerGame, priorGames = BAYES_PRIOR_OVERALL_GAMES) {
+  const n = Math.max(0, Number(games) || 0);
+  const m = Math.max(0, Number(priorGames) || 0);
+  if (n <= 0) return 0;
+  const adjNum = (Number(numSum) || 0) + m * Math.max(0, Number(baselineNumPerGame) || 0);
+  const adjDen = (Number(denSum) || 0) + m * Math.max(0, Number(baselineDenPerGame) || 0);
+  return adjDen > 0 ? adjNum / adjDen : adjNum;
+}
+
 export function safeJson(str, fallback) {
   try {
     return JSON.parse(str || '');

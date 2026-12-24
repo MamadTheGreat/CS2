@@ -389,19 +389,82 @@ function accumulateGoldStatsMatch(byId, match) {
   }
 }
 
-function evaluateGoldWinnersFromStatsMap(byId, latestDate = '') {
-  const active = Array.from(byId.values())
-    .filter((r) => r.games > 0)
-    .map((r) => ({
-      ...r,
-      kd: r.d > 0 ? r.k / r.d : r.k,
-      avgHs: r.hsCount > 0 ? r.hsSum / r.hsCount : 0,
-      avgAdr: r.adrCount > 0 ? r.adrSum / r.adrCount : 0,
-      overallScore: r.games > 0 ? r.scoreSum / r.games : 0,
-      supportScore: r.a + r.ef * 0.5 + r.ud * 0.05,
-    }));
+export const BAYES_PRIOR_OVERALL_GAMES = 3;
 
-  if (!active.length) return [];
+export function bayesianShrink(valueSum, games, baselineAvg, priorGames = BAYES_PRIOR_OVERALL_GAMES) {
+  const n = Math.max(0, Number(games) || 0);
+  const m = Math.max(0, Number(priorGames) || 0);
+  if (n <= 0) return 0;
+  const base = Number.isFinite(Number(baselineAvg)) ? Number(baselineAvg) : 0;
+  if (m <= 0) return (Number(valueSum) || 0) / n;
+  return ((Number(valueSum) || 0) + m * base) / (n + m);
+}
+
+export function bayesianRatio(numSum, denSum, games, baselineNumPerGame, baselineDenPerGame, priorGames = BAYES_PRIOR_OVERALL_GAMES) {
+  const n = Math.max(0, Number(games) || 0);
+  const m = Math.max(0, Number(priorGames) || 0);
+  if (n <= 0) return 0;
+  const adjNum = (Number(numSum) || 0) + m * Math.max(0, Number(baselineNumPerGame) || 0);
+  const adjDen = (Number(denSum) || 0) + m * Math.max(0, Number(baselineDenPerGame) || 0);
+  return adjDen > 0 ? adjNum / adjDen : adjNum;
+}
+
+function evaluateGoldWinnersFromStatsMap(byId, latestDate = '') {
+  const rawActive = Array.from(byId.values()).filter((r) => r.games > 0);
+  if (!rawActive.length) return [];
+
+  let totalGames = 0;
+  let totalScore = 0;
+  let totalK = 0;
+  let totalD = 0;
+  let totalHsSum = 0;
+  let totalHsCount = 0;
+  let totalAdrSum = 0;
+  let totalAdrCount = 0;
+  let totalSupport = 0;
+
+  for (const r of rawActive) {
+    totalGames += r.games;
+    totalScore += r.scoreSum;
+    totalK += r.k;
+    totalD += r.d;
+    totalHsSum += r.hsSum;
+    totalHsCount += r.hsCount;
+    totalAdrSum += r.adrSum;
+    totalAdrCount += r.adrCount;
+    totalSupport += r.a + r.ef * 0.5 + r.ud * 0.05;
+  }
+
+  const m = BAYES_PRIOR_OVERALL_GAMES;
+  const muScore = totalGames > 0 ? totalScore / totalGames : 0;
+  const muK = totalGames > 0 ? totalK / totalGames : 0;
+  const muD = totalGames > 0 ? totalD / totalGames : 0;
+  const muHs = totalHsCount > 0 ? totalHsSum / totalHsCount : 0;
+  const muAdr = totalAdrCount > 0 ? totalAdrSum / totalAdrCount : 0;
+  const muSupportPerGame = totalGames > 0 ? totalSupport / totalGames : 0;
+
+  const active = rawActive.map((r) => {
+    const supportScore = r.a + r.ef * 0.5 + r.ud * 0.05;
+    const supportPerGame = r.games > 0 ? supportScore / r.games : 0;
+    const kd = r.d > 0 ? r.k / r.d : r.k;
+    const avgHs = r.hsCount > 0 ? r.hsSum / r.hsCount : 0;
+    const avgAdr = r.adrCount > 0 ? r.adrSum / r.adrCount : 0;
+    const overallScore = r.games > 0 ? r.scoreSum / r.games : 0;
+    return {
+      ...r,
+      kd,
+      avgHs,
+      avgAdr,
+      overallScore,
+      supportScore,
+      supportPerGame,
+      fairScore: bayesianShrink(r.scoreSum, r.games, muScore, m),
+      fairKd: bayesianRatio(r.k, r.d, r.games, muK, muD, m),
+      fairHs: r.hsCount > 0 ? bayesianShrink(r.hsSum, r.hsCount, muHs, m) : 0,
+      fairAdr: r.adrCount > 0 ? bayesianShrink(r.adrSum, r.adrCount, muAdr, m) : 0,
+      fairSupportPerGame: bayesianShrink(supportScore, r.games, muSupportPerGame, m),
+    };
+  });
 
   const mkGold = (medalKey, row, valueLabel) => ({
     id: `overall:${medalKey}`,
@@ -420,58 +483,92 @@ function evaluateGoldWinnersFromStatsMap(byId, latestDate = '') {
   const out = [];
   const mvp = [...active].sort(
     (a, b) =>
+      b.fairScore - a.fairScore ||
       b.overallScore - a.overallScore ||
       b.wins - a.wins ||
-      b.kd - a.kd ||
-      b.avgAdr - a.avgAdr ||
+      b.fairKd - a.fairKd ||
+      b.fairAdr - a.fairAdr ||
       b.games - a.games ||
       a.id.localeCompare(b.id)
   )[0];
   if (mvp && mvp.overallScore > 0) {
-    out.push(mkGold('hall_of_fame_mvp', mvp, `${mvp.overallScore.toFixed(1)}/10`));
+    out.push(
+      mkGold(
+        'hall_of_fame_mvp',
+        mvp,
+        pickLobbyText(
+          `${mvp.fairScore.toFixed(1)}/10 (raw ${mvp.overallScore.toFixed(1)} · ${mvp.games}G)`,
+          `${mvp.fairScore.toFixed(1)}/10 (خام ${mvp.overallScore.toFixed(1)} · ${mvp.games} بازی)`
+        )
+      )
+    );
   }
 
   const hsWinner = [...active]
     .filter((r) => r.hsCount > 0 && r.avgHs > 0)
     .sort(
       (a, b) =>
+        b.fairHs - a.fairHs ||
         b.avgHs - a.avgHs ||
         b.k - a.k ||
-        b.overallScore - a.overallScore ||
+        b.fairScore - a.fairScore ||
         b.games - a.games ||
         a.id.localeCompare(b.id)
     )[0];
   if (hsWinner) {
-    out.push(mkGold('headshot_ace_gold', hsWinner, `${Math.round(hsWinner.avgHs)}% HS`));
+    out.push(
+      mkGold(
+        'headshot_ace_gold',
+        hsWinner,
+        pickLobbyText(
+          `${Math.round(hsWinner.fairHs)}% HS (raw ${Math.round(hsWinner.avgHs)}% · ${hsWinner.games}G)`,
+          `${Math.round(hsWinner.fairHs)}% HS (خام ${Math.round(hsWinner.avgHs)}% · ${hsWinner.games} بازی)`
+        )
+      )
+    );
   }
 
   const kdWinner = [...active]
     .filter((r) => r.k > 0)
     .sort(
       (a, b) =>
+        b.fairKd - a.fairKd ||
         b.kd - a.kd ||
         b.k - a.k ||
-        b.overallScore - a.overallScore ||
+        b.fairScore - a.fairScore ||
         b.games - a.games ||
         a.id.localeCompare(b.id)
     )[0];
   if (kdWinner) {
-    out.push(mkGold('kd_legend', kdWinner, `K/D ${kdWinner.kd.toFixed(2)}`));
+    out.push(
+      mkGold(
+        'kd_legend',
+        kdWinner,
+        pickLobbyText(
+          `K/D ${kdWinner.fairKd.toFixed(2)} (raw ${kdWinner.kd.toFixed(2)} · ${kdWinner.games}G)`,
+          `K/D ${kdWinner.fairKd.toFixed(2)} (خام ${kdWinner.kd.toFixed(2)} · ${kdWinner.games} بازی)`
+        )
+      )
+    );
   }
 
   const supWinner = [...active]
     .filter((r) => r.supportScore > 0)
     .sort(
       (a, b) =>
-        b.supportScore - a.supportScore ||
+        b.fairSupportPerGame - a.fairSupportPerGame ||
+        b.supportPerGame - a.supportPerGame ||
         b.a - a.a ||
         b.ef + b.ud - (a.ef + a.ud) ||
-        b.overallScore - a.overallScore ||
+        b.fairScore - a.fairScore ||
         b.games - a.games ||
         a.id.localeCompare(b.id)
     )[0];
   if (supWinner) {
-    const valLbl = supWinner.ud > 0 ? `${supWinner.a} AST · ${Math.round(supWinner.ud)} UD` : `${supWinner.a} AST`;
+    const valLbl = pickLobbyText(
+      `${supWinner.fairSupportPerGame.toFixed(1)}/G (${supWinner.a} AST · ${supWinner.games}G)`,
+      `${supWinner.fairSupportPerGame.toFixed(1)}/بازی (${supWinner.a} اسیست · ${supWinner.games} بازی)`
+    );
     out.push(mkGold('support_legend', supWinner, valLbl));
   }
 

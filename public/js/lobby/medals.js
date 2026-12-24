@@ -306,7 +306,7 @@ export function renderMedalDetailBodyHtml(medalKey, data) {
           <td><a href="/lobby/players/${encodeURIComponent(String(m.playerId || ''))}" data-nav-link class="lobby-table__player-link">${esc(pName)}</a></td>
           <td>${esc(weekLabel)}</td>
           <td>${esc(matchLabel)}</td>
-          <td class="num"><span class="dir-ltr">${esc(m.valueLabel || '—')}</span></td>
+          <td class="num"><span dir="auto">${esc(m.valueLabel || '—')}</span></td>
           <td>${esc(m.refDate || m.awardedAt ? formatLobbyDate(m.refDate || m.awardedAt) : '—')}</td>
         </tr>`;
     })
@@ -477,7 +477,7 @@ export function renderLobbyMedalsPageHtml({
                   <img class="medal-card__img" src="${esc(encodeURI(meta.img))}" alt="${esc(pickLobbyText(meta.en, meta.fa))}" loading="lazy">
                   <h3 class="medal-card__title">${formatLobbyTextWithTeamColorsHtml(pickLobbyText(meta.en, meta.fa))}</h3>
                   <a href="/lobby/players/${encodeURIComponent(String(m.playerId || ''))}" data-nav-link class="lobby-table__player-link">${esc(player?.name || m.playerId || 'Player')}</a>
-                  ${m.valueLabel ? `<span class="medal-card__value dir-ltr">${esc(m.valueLabel)}</span>` : ''}
+                  ${m.valueLabel ? `<span class="medal-card__value" dir="auto">${esc(m.valueLabel)}</span>` : ''}
                   <span class="medal-card__meta">${formatLobbyTextWithTeamColorsHtml(m.refLabel || '')}${m.refDate ? ` · ${esc(formatLobbyDate(m.refDate))}` : ''}</span>
                   <button type="button" class="btn btn--ghost btn--xs" data-open-medal="${esc(m.medalKey)}">${esc(pickLobbyText('View History', 'جزئیات و تاریخچه'))}</button>
                 </article>`;
@@ -513,7 +513,7 @@ export function renderLobbyMedalsPageHtml({
                   ${
                     isGold
                       ? `<span class="medal-card__holder">${esc(holderName)}</span>
-                         ${currentAward?.valueLabel ? `<span class="medal-card__value dir-ltr">${esc(currentAward.valueLabel)}</span>` : ''}
+                         ${currentAward?.valueLabel ? `<span class="medal-card__value" dir="auto">${esc(currentAward.valueLabel)}</span>` : ''}
                          <span class="medal-card__meta">${esc(pickLobbyText('Click for current & previous holders', 'مشاهده دارندگان فعلی و قبلی'))}</span>`
                       : `<span class="medal-card__meta">${esc(pickLobbyText(`${awardCount} awarded`, `${fmtDigits(awardCount)} بار اهدا شده`))}</span>
                          <span class="medal-card__hint">${esc(pickLobbyText('Click for winners list', 'مشاهده برندگان'))}</span>`
