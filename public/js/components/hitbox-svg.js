@@ -416,6 +416,122 @@ export function renderHitboxSvgHtml(hitgroupInput, options = {}) {
 
   const normalized = normalizeHitboxInput(hitgroupInput);
 
+  // Optional average crosshair placement overlay (strictly null-safe)
+  const am = options?.aimMechanics && typeof options.aimMechanics === 'object' ? options.aimMechanics : null;
+  const chNumOrNull = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const chDeg = chNumOrNull(am?.crosshair_placement_deg);
+  const chYaw = chNumOrNull(am?.crosshair_offset_yaw_deg);
+  const chPitch = chNumOrNull(am?.crosshair_offset_pitch_deg);
+  const chDistU = chNumOrNull(am?.crosshair_avg_distance_u);
+  const chHasTotal = chDeg !== null && chDeg >= 0;
+  const chHasDir = chYaw !== null && chPitch !== null;
+  const headX = 110;
+  const headY = 42;
+  let crosshairSvgOverlay = '';
+  let crosshairNoteHtml = '';
+  if (chHasTotal || chHasDir) {
+    const isFa = locale === 'fa';
+    const fmtDec = (val, d = 1) => {
+      const s = Number(val).toFixed(d);
+      return isFa ? toPersianDigits(s) : s;
+    };
+    const ringRadius = chHasTotal ? Math.max(16, Math.min(82, chDeg * 6.8)) : 0;
+    const ringMarkup = chHasTotal
+      ? `<circle cx="${headX}" cy="${headY}" r="${ringRadius.toFixed(1)}" class="cs2-hitbox__ch-ring" />`
+      : '';
+
+    if (chHasDir) {
+      const distForProj = chDistU !== null && chDistU > 0 ? chDistU : 850;
+      const dxWorld = distForProj * Math.tan((chYaw * Math.PI) / 180);
+      const dyWorld = distForProj * Math.tan((chPitch * Math.PI) / 180);
+      // Scale aligned to CS2 standing model (~64u eye-to-feet ≈ 326px => ~4.5 px/u visual fit)
+      const pxPerUnit = 4.5;
+      const rawCx = headX + dxWorld * pxPerUnit;
+      const rawCy = headY + dyWorld * pxPerUnit;
+      const cx = Math.max(24, Math.min(196, rawCx));
+      const cy = Math.max(18, Math.min(368, rawCy));
+      const clamped = Math.abs(rawCx - cx) > 0.5 || Math.abs(rawCy - cy) > 0.5;
+      const distLineLen = Math.hypot(cx - headX, cy - headY);
+      const lineMarkup = distLineLen >= 4
+        ? `<line x1="${headX}" y1="${headY}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}" class="cs2-hitbox__ch-line" />`
+        : '';
+
+      const absY = Math.abs(chPitch);
+      const absX = Math.abs(chYaw);
+      const vDirLabel = absY < 0.15
+        ? (isFa ? 'هم‌سطح سر' : 'head level')
+        : chPitch > 0
+          ? (isFa ? `${fmtDec(absY, 1)}° پایین‌تر` : `${fmtDec(absY, 1)}° low`)
+          : (isFa ? `${fmtDec(absY, 1)}° بالاتر` : `${fmtDec(absY, 1)}° high`);
+      const hDirLabel = absX < 0.15
+        ? ''
+        : chYaw > 0
+          ? (isFa ? `${fmtDec(absX, 1)}° راست` : `${fmtDec(absX, 1)}° right`)
+          : (isFa ? `${fmtDec(absX, 1)}° چپ` : `${fmtDec(absX, 1)}° left`);
+      const unitDistText = chDistU !== null && chDistU > 0
+        ? (isFa
+            ? `حدود ${toPersianDigits(String(Math.round(Math.hypot(dxWorld, dyWorld))))}u از سر (فاصلهٔ میانگین دوئل ${toPersianDigits(String(Math.round(chDistU)))}u)`
+            : `~${Math.round(Math.hypot(dxWorld, dyWorld))}u from head (avg duel ${Math.round(chDistU)}u)`)
+        : '';
+
+      const zoneLabel = dyWorld <= 8
+        ? (isFa ? 'سطح سر' : 'Head height')
+        : dyWorld <= 16
+          ? (isFa ? 'گردن / بالای سینه' : 'Neck / upper chest')
+          : dyWorld <= 28
+            ? (isFa ? 'سطح سینه' : 'Chest height')
+            : dyWorld <= 42
+              ? (isFa ? 'سطح شکم' : 'Stomach height')
+              : (isFa ? 'پایین‌تنه' : 'Lower body');
+
+      crosshairSvgOverlay = `
+        <g class="cs2-hitbox__ch-overlay" aria-hidden="true">
+          ${ringMarkup}
+          <circle cx="${headX}" cy="${headY}" r="3.2" class="cs2-hitbox__ch-origin" />
+          ${lineMarkup}
+          <g transform="translate(${cx.toFixed(1)}, ${cy.toFixed(1)})" class="cs2-hitbox__ch-reticle${clamped ? ' is-clamped' : ''}">
+            <circle cx="0" cy="0" r="10.5" class="cs2-hitbox__ch-halo" />
+            <line x1="-11" y1="0" x2="-4" y2="0" class="cs2-hitbox__ch-tick" />
+            <line x1="4" y1="0" x2="11" y2="0" class="cs2-hitbox__ch-tick" />
+            <line x1="0" y1="-11" x2="0" y2="-4" class="cs2-hitbox__ch-tick" />
+            <line x1="0" y1="4" x2="0" y2="11" class="cs2-hitbox__ch-tick" />
+            <circle cx="0" cy="0" r="2.1" class="cs2-hitbox__ch-dot" />
+          </g>
+        </g>`;
+
+      const biasParts = [vDirLabel, hDirLabel].filter(Boolean).join(' · ');
+      crosshairNoteHtml = `
+        <div class="cs2-hitbox__ch-card" data-hitbox-crosshair="directional">
+          <div class="cs2-hitbox__ch-card-top">
+            <span class="cs2-hitbox__ch-swatch" aria-hidden="true"></span>
+            <strong class="cs2-hitbox__ch-title">${esc(isFa ? 'میانگین محل کراس‌هیر' : 'Avg Crosshair Position')}</strong>
+            ${chHasTotal ? `<span class="cs2-hitbox__ch-deg num dir-ltr">${esc(`${fmtDec(chDeg, 1)}°`)}</span>` : ''}
+          </div>
+          <div class="cs2-hitbox__ch-meta">${esc(`${zoneLabel} · ${biasParts}`)}</div>
+          ${unitDistText ? `<div class="cs2-hitbox__ch-sub num">${esc(unitDistText)}</div>` : ''}
+        </div>`;
+    } else if (chHasTotal) {
+      crosshairSvgOverlay = `
+        <g class="cs2-hitbox__ch-overlay" aria-hidden="true">
+          ${ringMarkup}
+          <circle cx="${headX}" cy="${headY}" r="3.2" class="cs2-hitbox__ch-origin" />
+        </g>`;
+      crosshairNoteHtml = `
+        <div class="cs2-hitbox__ch-card is-ring-only" data-hitbox-crosshair="radial">
+          <div class="cs2-hitbox__ch-card-top">
+            <span class="cs2-hitbox__ch-swatch is-ring" aria-hidden="true"></span>
+            <strong class="cs2-hitbox__ch-title">${esc(isFa ? 'میانگین فاصلهٔ کراس‌هیر از سر' : 'Avg Crosshair Offset')}</strong>
+            <span class="cs2-hitbox__ch-deg num dir-ltr">${esc(`${fmtDec(chDeg, 1)}°`)}</span>
+          </div>
+          <div class="cs2-hitbox__ch-sub">${esc(isFa ? 'جهت دقیق (بالا/پایین، چپ/راست) برای دموهای جدید محاسبه می‌شود.' : 'Directional offset (up/down, left/right) is recorded on newly parsed demos.')}</div>
+        </div>`;
+    }
+  }
+
   if (!normalized.available) {
     const emptyTitle = String(options?.unavailableTitle || copyText(locale, 'hitbox.unavailableTitle', dict.unavailableTitle));
     const emptyDesc = String(options?.unavailableDesc || copyText(locale, 'hitbox.unavailableDesc', dict.unavailableDesc));
@@ -547,6 +663,7 @@ export function renderHitboxSvgHtml(hitgroupInput, options = {}) {
         <text x="86" y="266" class="cs2-hitbox__svg-pct" text-anchor="middle">${esc(pctTag(zLegs, locale))}</text>
         <text x="134" y="266" class="cs2-hitbox__svg-pct" text-anchor="middle">${esc(pctTag(zLegs, locale))}</text>
       </g>
+      ${crosshairSvgOverlay}
     </svg>`;
 
   const legendHtml = showLegend
@@ -654,6 +771,7 @@ export function renderHitboxSvgHtml(hitgroupInput, options = {}) {
             </div>
             <div class="cs2-hitbox__tip-meta num" data-tip-meta>${esc(initCounts)}</div>
           </div>
+          ${crosshairNoteHtml}
         </div>
         ${legendHtml}
       </div>

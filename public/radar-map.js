@@ -2237,6 +2237,15 @@
       (layers.bomb_plants ? counts.bomb_plants : 0) +
       (layers.utility ? counts.utility : 0);
 
+    const showReplayBtn = Boolean(opts.hasReplay);
+    const replayLabel = getLocale() === 'fa' ? 'پخش راند' : 'Round Replay';
+    const replayBtnHtml = showReplayBtn
+      ? `<button type="button" class="cs2-radar-layer-btn is-replay" data-radar-action="open-replay" data-radar-id="${escHtml(radarId)}" aria-label="${escHtml(replayLabel)}">
+          <i class="cs2-glyph is-replay" aria-hidden="true">▶</i>
+          <span>${escHtml(replayLabel)}</span>
+        </button>`
+      : '';
+
     return `<div class="cs2-radar-shell" data-cs2-radar-id="${escHtml(radarId)}">
       <div class="cs2-radar-head">
         <div class="cs2-radar-title-wrap">
@@ -2255,6 +2264,7 @@
       </div>
 
       <div class="cs2-radar-toolbar" role="group" aria-label="${escHtml(L.layersAria)}">
+        ${replayBtnHtml}
         <button type="button" class="cs2-radar-layer-btn ${layers.kills ? 'active is-kill' : ''}" aria-pressed="${layers.kills}" data-radar-action="toggle-layer" data-layer="kills" data-radar-id="${escHtml(radarId)}">
           <i class="cs2-glyph is-kill" aria-hidden="true"></i>
           <span>${escHtml(L.layerKills)}</span>
@@ -3728,6 +3738,10 @@
       const actionEl = e.target.closest('[data-radar-action]');
       if (actionEl) {
         const act = actionEl.dataset.radarAction;
+        if (act === 'open-replay') {
+          openRadarFullscreen(dataset, viewState, { ...callbacks, initialMode: 'replay' });
+          return;
+        }
         if (act === 'open-fullscreen') {
           openRadarFullscreen(dataset, viewState, callbacks);
           return;

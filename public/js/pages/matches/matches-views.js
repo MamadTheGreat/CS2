@@ -621,7 +621,7 @@ export function renderAimMechanicsSectionHtml(
         am.first_shot_accuracy_pct !== null ||
         am.spotted_accuracy_pct !== null)
   );
-  const hitboxMarkup = renderHitboxSvgHtml(hg, { locale, showHeader: true });
+  const hitboxMarkup = renderHitboxSvgHtml(hg, { locale, showHeader: true, aimMechanics: am });
   const hasHitboxData = hitboxMarkup.includes('data-hitbox-available="1"');
 
   if (!hasAnyAimValue && !hasHitboxData) {
@@ -1800,7 +1800,10 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       </section>
 
       <section class="card stack stack--sm">
-        <h2 class="text-sm">${esc(isFa ? 'اکونومی بر اساس نوع خرید' : 'Economy by Buy Type')}</h2>
+        <div class="match-section-head">
+          <h2 class="text-sm">${esc(isFa ? 'اکونومی بر اساس نوع خرید' : 'Economy by Buy Type')}</h2>
+          <span class="text-xs text-muted">${esc(isFa ? 'تیم شما (آستانهٔ اکو: کمتر از $2,000 به ازای هر بازیکن)' : 'Your team (Eco threshold: < $2,000 avg/player)')}</span>
+        </div>
         ${
           metrics.teamEcon
             ? `<div class="table-wrap">
@@ -1816,7 +1819,28 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
                   </thead>
                   <tbody>${buyRows}</tbody>
                 </table>
-              </div>`
+              </div>
+              ${
+                metrics.oppEcon?.categories
+                  ? (() => {
+                      const oc = metrics.oppEcon.categories;
+                      const fmtPair = (key, lbl) => {
+                        const row = oc[key];
+                        const r = Number(row?.rounds ?? 0);
+                        const w = Number(row?.wins ?? 0);
+                        const avg = row?.avg_equipment_value != null ? ` ($${Number(row.avg_equipment_value).toLocaleString()})` : '';
+                        return `${lbl}: ${fmtDigits(r)}${r > 0 ? ` (${fmtDigits(w)} ${isFa ? 'برد' : 'W'})${avg}` : ''}`;
+                      };
+                      const summaryText = [
+                        fmtPair('eco', isFa ? 'اکو' : 'Eco'),
+                        fmtPair('force', isFa ? 'فورس' : 'Force'),
+                        fmtPair('half_buy', isFa ? 'نیمه‌بای' : 'Half'),
+                        fmtPair('full_buy', isFa ? 'فول‌بای' : 'Full'),
+                      ].join(' · ');
+                      return `<p class="text-xs text-secondary">${esc(isFa ? 'تیم حریف — ' : 'Opponent — ')}<span class="dir-ltr">${esc(summaryText)}</span></p>`;
+                    })()
+                  : ''
+              }`
             : `<p class="text-xs text-muted">${esc(isFa ? 'دادهٔ اکونومی راندبه‌راند برای این مسابقه استخراج نشده است.' : 'Round-by-round economy data is not available for this match.')}</p>`
         }
       </section>

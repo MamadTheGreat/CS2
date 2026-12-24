@@ -426,9 +426,14 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     : null;
   const clutches = fp?.tactical_metrics?.clutches || teamTac?.clutches || null;
 
-  const teamEcon = Array.isArray(overviewDoc?.economy_breakdown?.by_team)
-    ? overviewDoc.economy_breakdown.by_team.find((x) => !resolvedTeamId || String(x.team_id || '') === resolvedTeamId) ||
-      overviewDoc.economy_breakdown.by_team[0]
+  const econTeams = Array.isArray(overviewDoc?.economy_breakdown?.by_team)
+    ? overviewDoc.economy_breakdown.by_team
+    : [];
+  const teamEcon = econTeams.length
+    ? econTeams.find((x) => !resolvedTeamId || String(x.team_id || '') === resolvedTeamId) || econTeams[0]
+    : null;
+  const oppEcon = econTeams.length > 1
+    ? econTeams.find((x) => x !== teamEcon) || null
     : null;
 
   const turningPoints = Array.isArray(overviewDoc?.tactical_metrics?.turning_points)
@@ -462,6 +467,7 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     utility,
     clutches,
     teamEcon,
+    oppEcon,
     turningPoints,
     rounds,
     scoreboard,
@@ -511,6 +517,12 @@ export function extractPlayerAimMechanics(focusPlayer = null, match = null) {
     aim_rating: aimRating,
     time_to_damage_ms: ttdMs,
     crosshair_placement_deg: chDeg,
+    crosshair_offset_yaw_deg: finiteOrNull(raw.crosshair_offset_yaw_deg),
+    crosshair_offset_pitch_deg: finiteOrNull(raw.crosshair_offset_pitch_deg),
+    crosshair_abs_yaw_deg: finiteOrNull(raw.crosshair_abs_yaw_deg),
+    crosshair_abs_pitch_deg: finiteOrNull(raw.crosshair_abs_pitch_deg),
+    crosshair_avg_distance_u: finiteOrNull(raw.crosshair_avg_distance_u),
+    crosshair_offset_samples: finiteOrNull(raw.crosshair_offset_samples),
     counter_strafe_pct: csPct,
     counter_strafe_shots: finiteOrNull(raw.counter_strafe_shots),
     counter_strafe_good_shots: finiteOrNull(raw.counter_strafe_good_shots),

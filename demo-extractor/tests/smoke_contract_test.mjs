@@ -11150,6 +11150,7 @@ console.log('\n[61] Action 4.2.1: Grenade Lineups page, filters, 2D trajectory r
   // Bilingual FA & EN HTML rendering & XSS check
   const faHtml61 = lineupsSb61.renderLineupsPageHtml(
     {
+      activeTab: 'library',
       mapFilter: 'nuke',
       sideFilter: 'all',
       utilityFilter: 'all',
@@ -11165,6 +11166,7 @@ console.log('\n[61] Action 4.2.1: Grenade Lineups page, filters, 2D trajectory r
   );
   const enHtml61 = lineupsSb61.renderLineupsPageHtml(
     {
+      activeTab: 'library',
       mapFilter: 'mirage',
       sideFilter: 'T',
       utilityFilter: 'smoke',

@@ -278,6 +278,7 @@ export async function mount(ctx) {
       host.innerHTML = window.CS2RadarMap.renderRadarComponentHtml(dataset, radarViewState, {
         radarId: `matchRadar_${m.id}`,
         mode: 'single',
+        hasReplay: Boolean(localState.deepDoc),
       });
 
       const rawFocusSteam = String(player?.steamId || m.steamId || '').trim();

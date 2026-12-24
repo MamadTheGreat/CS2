@@ -493,7 +493,22 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
     </div>`;
   }
 
-  if (!configured && !activeJobs.length && !pendingArchiveJobs.length) {
+  const hasActiveOrPendingJobs = activeJobs.length > 0 || pendingArchiveJobs.length > 0;
+  const hasAuthError = meta.lastSyncStatus === 'auth_error';
+  const hasFeedback = Boolean(snap?.message || summary || errorList.length > 0);
+  if (
+    variant === 'dashboard' &&
+    snap?.loaded &&
+    (steamReady || faceitReady) &&
+    !hasActiveOrPendingJobs &&
+    !hasAuthError &&
+    !hasFeedback &&
+    !snap?.running
+  ) {
+    return '';
+  }
+
+  if (!configured && !steamReady && !faceitReady && !hasActiveOrPendingJobs) {
     return `<section class="autosync-bar autosync-bar--${esc(variant)} autosync-bar--idle" aria-label="${esc(pick('Auto-Sync', 'همگام‌سازی خودکار', locale))}">
       <div class="autosync-bar__main">
         <span class="autosync-bar__icon" aria-hidden="true">🔄</span>

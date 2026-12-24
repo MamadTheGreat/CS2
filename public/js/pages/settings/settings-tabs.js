@@ -657,7 +657,7 @@ function describeSyncStatus(status) {
 }
 
 export function renderSyncTabHtml(ctx) {
-  const { syncState, profileDraft, showAuthCode, busy, syncMsg, syncTone } = ctx;
+  const { syncState, profileDraft, showAuthCode, syncPanels, busy, syncMsg, syncTone } = ctx;
   const meta = syncState?.meta && typeof syncState.meta === 'object' ? syncState.meta : {};
   const caps = syncState?.capabilities && typeof syncState.capabilities === 'object' ? syncState.capabilities : {};
   const faceitProfile = syncState?.faceitProfile && typeof syncState.faceitProfile === 'object' ? syncState.faceitProfile : null;
@@ -668,6 +668,9 @@ export function renderSyncTabHtml(ctx) {
   const steamConnected = hasAuthCode || hasShareCode;
   const faceitLinked = Boolean(meta.faceitLinked);
   const anyConnected = steamConnected || faceitLinked;
+  const steamAuthError = meta.lastSyncStatus === 'auth_error';
+  const steamExpanded = typeof syncPanels?.steam === 'boolean' ? syncPanels.steam : (!steamConnected || steamAuthError);
+  const faceitExpanded = typeof syncPanels?.faceit === 'boolean' ? syncPanels.faceit : !faceitLinked;
 
   const steamIdVal = String(meta.steamId64 || profileDraft?.steamId64 || '').trim();
   const maskedAuth = hasAuthCode ? String(meta.maskedAuthCode || '••••-••••') : '';
@@ -802,20 +805,28 @@ export function renderSyncTabHtml(ctx) {
       ${feedbackHtml}
     </section>
 
-    <section class="settings-card" id="settings-sync-steam-card">
-      <div class="settings-card__head">
-        <div>
+    <section class="settings-card settings-card--collapsible${steamExpanded ? ' is-open' : ' is-collapsed'}" id="settings-sync-steam-card">
+      <button type="button" class="settings-card__toggle" data-st-action="sync-toggle-steam" aria-expanded="${steamExpanded ? 'true' : 'false'}" aria-controls="settings-sync-steam-body">
+        <div class="settings-card__toggle-copy">
           <h2 class="settings-card__title">${esc(pickLabel('Steam Match History (Valve Official)', 'تاریخچهٔ مسابقات استیم (رسمی Valve)'))}</h2>
           <p class="settings-card__desc">${esc(
-            pickLabel(
-              'Uses Valve’s official Match Sharing Code progression endpoint. Only your latest share code and masked auth code status are displayed.',
-              'از سرویس رسمی Match Sharing Code شرکت Valve استفاده می‌کند. کد خام احراز هویت پس از ذخیره هرگز نمایش داده نمی‌شود.'
-            )
+            steamConnected && !steamExpanded
+              ? (steamAuthError
+                  ? pickLabel('Connected, but your auth code needs attention.', 'متصل، اما کد احراز هویت نیاز به بررسی دارد.')
+                  : pickLabel(`Connected to Steam${maskedAuth ? ` · ${maskedAuth}` : ''}`, `متصل به استیم${maskedAuth ? ` · ${maskedAuth}` : ''}`))
+              : pickLabel(
+                  'Uses Valve’s official Match Sharing Code progression endpoint. Only your latest share code and masked auth code status are displayed.',
+                  'از سرویس رسمی Match Sharing Code شرکت Valve استفاده می‌کند. کد خام احراز هویت پس از ذخیره هرگز نمایش داده نمی‌شود.'
+                )
           )}</p>
         </div>
-        ${steamBadgeHtml}
-      </div>
+        <div class="settings-card__toggle-meta">
+          ${steamBadgeHtml}
+          <span class="settings-card__chevron" aria-hidden="true">▾</span>
+        </div>
+      </button>
 
+      <div class="settings-card__body" id="settings-sync-steam-body"${steamExpanded ? '' : ' hidden'}>
       ${steamCapNoticeHtml}
       ${steamErrBannerHtml}
 
@@ -956,22 +967,32 @@ export function renderSyncTabHtml(ctx) {
           ${esc(pickLabel('.', ' استفاده کنید.'))}
         </p>
       </div>
+      </div>
     </section>
 
-    <section class="settings-card" id="settings-sync-faceit-card">
-      <div class="settings-card__head">
-        <div>
+    <section class="settings-card settings-card--collapsible${faceitExpanded ? ' is-open' : ' is-collapsed'}" id="settings-sync-faceit-card">
+      <button type="button" class="settings-card__toggle" data-st-action="sync-toggle-faceit" aria-expanded="${faceitExpanded ? 'true' : 'false'}" aria-controls="settings-sync-faceit-body">
+        <div class="settings-card__toggle-copy">
           <h2 class="settings-card__title">${esc(pickLabel('FACEIT Account (Open API v4)', 'حساب FACEIT (API رسمی v4)'))}</h2>
           <p class="settings-card__desc">${esc(
-            pickLabel(
-              'Connect your FACEIT account using your verified SteamID64 or your FACEIT nickname to sync recent CS2 match demos automatically.',
-              'برای همگام‌سازی خودکار دموهای CS2 در FACEIT، حساب خود را از طریق SteamID64 یا نام کاربری FACEIT متصل کنید.'
-            )
+            faceitLinked && !faceitExpanded
+              ? pickLabel(
+                  `Connected to FACEIT${meta.faceitNickname ? ` · ${meta.faceitNickname}` : ''}`,
+                  `متصل به FACEIT${meta.faceitNickname ? ` · ${meta.faceitNickname}` : ''}`
+                )
+              : pickLabel(
+                  'Connect your FACEIT account using your verified SteamID64 or your FACEIT nickname to sync recent CS2 match demos automatically.',
+                  'برای همگام‌سازی خودکار دموهای CS2 در FACEIT، حساب خود را از طریق SteamID64 یا نام کاربری FACEIT متصل کنید.'
+                )
           )}</p>
         </div>
-        ${faceitBadgeHtml}
-      </div>
+        <div class="settings-card__toggle-meta">
+          ${faceitBadgeHtml}
+          <span class="settings-card__chevron" aria-hidden="true">▾</span>
+        </div>
+      </button>
 
+      <div class="settings-card__body" id="settings-sync-faceit-body"${faceitExpanded ? '' : ' hidden'}>
       ${faceitCapNoticeHtml}
       ${faceitStatsHtml}
 
@@ -1016,6 +1037,7 @@ export function renderSyncTabHtml(ctx) {
           }
         </div>
       </form>
+      </div>
     </section>
 
     ${

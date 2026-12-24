@@ -84,6 +84,7 @@ export async function mount(container, { router } = {}) {
   let activeTab = normalizeSettingsTab(mustChangePassword() ? 'profile' : queryTab);
   let showKey = false;
   let showAuthCode = false;
+  let syncPanels = { steam: null, faceit: null };
   let editingSteam = false;
   let byokMsg = '';
   let byokTone = '';
@@ -178,6 +179,7 @@ export async function mount(container, { router } = {}) {
       syncState,
       showKey,
       showAuthCode,
+      syncPanels,
       busy,
       byokMsg,
       byokTone,
@@ -1113,6 +1115,17 @@ export async function mount(container, { router } = {}) {
       render();
       const nextInp = container.querySelector('#st-sync-auth-code');
       if (nextInp) nextInp.value = prevVal;
+    } else if (action === 'sync-toggle-steam') {
+      const steamConnectedNow = Boolean(syncState?.meta?.hasAuthCode || syncState?.meta?.hasShareCode);
+      const steamAuthErrNow = syncState?.meta?.lastSyncStatus === 'auth_error';
+      const curOpen = typeof syncPanels.steam === 'boolean' ? syncPanels.steam : (!steamConnectedNow || steamAuthErrNow);
+      syncPanels.steam = !curOpen;
+      render();
+    } else if (action === 'sync-toggle-faceit') {
+      const faceitLinkedNow = Boolean(syncState?.meta?.faceitLinked);
+      const curOpen = typeof syncPanels.faceit === 'boolean' ? syncPanels.faceit : !faceitLinkedNow;
+      syncPanels.faceit = !curOpen;
+      render();
     } else if (action === 'sync-faceit-steam') {
       await handleSyncFaceitConnect({ useSteamOnly: true });
     } else if (action === 'sync-disconnect-steam') {

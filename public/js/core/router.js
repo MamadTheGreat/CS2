@@ -64,7 +64,7 @@ export const ROUTES = [
     modulePath: '/js/pages/lineups.js',
     cssPath: '/css/pages/lineups.css',
     titleKey: 'nav.lineups',
-    fallbackTitle: 'Grenade Lineups — MatchMind CS2',
+    fallbackTitle: 'Strat Board — MatchMind CS2',
   },
   {
     pattern: /^\/coach\/?$/,

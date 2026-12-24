@@ -824,6 +824,23 @@ button.match-rnd-cell.is-tp:focus-visible {
   color: #e0f2fe;
 }
 
+.cs2-radar-layer-btn.is-replay {
+  border-color: rgba(200, 243, 107, 0.48);
+  background-color: rgba(200, 243, 107, 0.1);
+  color: #ecfccb;
+  font-weight: var(--fw-bold, 700);
+}
+
+.cs2-radar-layer-btn.is-replay:hover {
+  border-color: rgba(200, 243, 107, 0.8);
+  background-color: rgba(200, 243, 107, 0.18);
+}
+
+.cs2-glyph.is-replay {
+  color: #b4f71e;
+  font-size: 10px;
+}
+
 .cs2-glyph {
   display: inline-flex;
   align-items: center;

@@ -2313,6 +2313,120 @@ body.is-modal-open {
   stroke-width: 1;
 }
 
+.cs2-hitbox__ch-overlay {
+  pointer-events: none;
+}
+
+.cs2-hitbox__ch-ring {
+  fill: rgba(180, 247, 30, 0.04);
+  stroke: rgba(180, 247, 30, 0.52);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3.5;
+}
+
+.cs2-hitbox__ch-origin {
+  fill: #f8fafc;
+  stroke: #0b1118;
+  stroke-width: 1.2;
+}
+
+.cs2-hitbox__ch-line {
+  stroke: #b4f71e;
+  stroke-width: 1.4;
+  stroke-dasharray: 3.5 3;
+  opacity: 0.9;
+}
+
+.cs2-hitbox__ch-halo {
+  fill: rgba(180, 247, 30, 0.14);
+  stroke: rgba(180, 247, 30, 0.55);
+  stroke-width: 1;
+}
+
+.cs2-hitbox__ch-reticle.is-clamped .cs2-hitbox__ch-halo {
+  stroke-dasharray: 3 2;
+}
+
+.cs2-hitbox__ch-tick {
+  stroke: #b4f71e;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.cs2-hitbox__ch-dot {
+  fill: #ecfccb;
+  stroke: #090d11;
+  stroke-width: 1;
+}
+
+.cs2-hitbox__ch-card {
+  width: 100%;
+  margin-block-start: 8px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(180, 247, 30, 0.34);
+  border-inline-start: 3px solid #b4f71e;
+  background-color: rgba(16, 24, 18, 0.88);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: start;
+}
+
+.cs2-hitbox__ch-card.is-ring-only {
+  border-color: rgba(148, 163, 184, 0.35);
+  border-inline-start-color: rgba(180, 247, 30, 0.65);
+  background-color: var(--bg-surface-1);
+}
+
+.cs2-hitbox__ch-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cs2-hitbox__ch-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: #b4f71e;
+  box-shadow: 0 0 0 2px rgba(180, 247, 30, 0.25);
+  flex-shrink: 0;
+}
+
+.cs2-hitbox__ch-swatch.is-ring {
+  background-color: transparent;
+  border: 1.5px dashed #b4f71e;
+  box-shadow: none;
+}
+
+.cs2-hitbox__ch-title {
+  font-size: 0.78rem;
+  color: var(--ink-primary);
+  font-weight: 700;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cs2-hitbox__ch-deg {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #c8f36b;
+  flex-shrink: 0;
+}
+
+.cs2-hitbox__ch-meta {
+  font-size: 0.74rem;
+  color: var(--ink-primary);
+}
+
+.cs2-hitbox__ch-sub {
+  font-size: 0.7rem;
+  color: var(--ink-secondary);
+}
+
 .cs2-hitbox__tooltip {
   position: absolute;
   inset-block-start: 10px;

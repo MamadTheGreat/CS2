@@ -1739,14 +1739,28 @@ function computeLookAngles(fromEyePos, toEyePos) {
 }
 
 function computeAngularErrorDeg(yaw, pitch, fromEyePos, toEyePos) {
+  const detail = computeAngularOffsetDetail(yaw, pitch, fromEyePos, toEyePos);
+  return detail ? detail.total_deg : null;
+}
+
+function computeAngularOffsetDetail(yaw, pitch, fromEyePos, toEyePos) {
   const y = finiteOrNull(yaw);
   const p = finiteOrNull(pitch);
   if (y == null || p == null) return null;
   const ideal = computeLookAngles(fromEyePos, toEyePos);
   if (!ideal) return null;
-  const dYaw = normalizeAngleDeg(ideal.yaw - y);
-  const dPitch = normalizeAngleDeg(ideal.pitch - p);
-  return roundDec(Math.min(180, Math.hypot(dYaw, dPitch)), 2);
+  // Source 2 convention: yaw increases CCW (left), pitch increases looking down.
+  // offset_yaw_deg > 0 => crosshair sits to the RIGHT of enemy head.
+  // offset_pitch_deg > 0 => crosshair sits BELOW enemy head (chest/stomach).
+  const offsetYawDeg = normalizeAngleDeg(ideal.yaw - y);
+  const offsetPitchDeg = normalizeAngleDeg(p - ideal.pitch);
+  const totalDeg = roundDec(Math.min(180, Math.hypot(offsetYawDeg, offsetPitchDeg)), 2);
+  return {
+    total_deg: totalDeg,
+    offset_yaw_deg: roundDec(offsetYawDeg, 2),
+    offset_pitch_deg: roundDec(offsetPitchDeg, 2),
+    distance_u: ideal.distance,
+  };
 }
 
 function buildPlayerTickRoundIndex(playerTicks = []) {
@@ -2091,6 +2105,12 @@ function computePlayerDuelAndSpottedMetrics({
 
   const empty = {
     crosshair_placement_deg: null,
+    crosshair_offset_yaw_deg: null,
+    crosshair_offset_pitch_deg: null,
+    crosshair_abs_yaw_deg: null,
+    crosshair_abs_pitch_deg: null,
+    crosshair_avg_distance_u: null,
+    crosshair_offset_samples: 0,
     time_to_damage_ms: null,
     spotted_accuracy_pct: null,
     spotted_shots: 0,
@@ -2150,6 +2170,9 @@ function computePlayerDuelAndSpottedMetrics({
   const syncWindow = Math.max(2, Math.round(0.15 * rate));
 
   const crosshairErrors = [];
+  const crosshairOffsetYaws = [];
+  const crosshairOffsetPitches = [];
+  const crosshairDistances = [];
   const validTtdMs = [];
   let ttdOutliersExcluded = 0;
 
@@ -2196,8 +2219,15 @@ function computePlayerDuelAndSpottedMetrics({
         if (evWithPos) enemyEye = getEyePosFromRowOrPos(evWithPos.victim_position);
       }
       if (enemyEye) {
-        const errDeg = computeAngularErrorDeg(attPre.yaw, attPre.pitch, getEyePosFromRowOrPos(attPre), enemyEye);
-        if (errDeg != null) crosshairErrors.push(errDeg);
+        const errDetail = computeAngularOffsetDetail(attPre.yaw, attPre.pitch, getEyePosFromRowOrPos(attPre), enemyEye);
+        if (errDetail != null) {
+          crosshairErrors.push(errDetail.total_deg);
+          crosshairOffsetYaws.push(errDetail.offset_yaw_deg);
+          crosshairOffsetPitches.push(errDetail.offset_pitch_deg);
+          if (errDetail.distance_u != null && errDetail.distance_u > 0) {
+            crosshairDistances.push(errDetail.distance_u);
+          }
+        }
       }
     }
 
@@ -2303,6 +2333,22 @@ function computePlayerDuelAndSpottedMetrics({
   const crosshairPlacementDeg = crosshairErrors.length >= MIN_CROSSHAIR_PLACEMENT_DUELS
     ? roundDec(crosshairErrors.reduce((a, b) => a + b, 0) / crosshairErrors.length, 1)
     : null;
+  const hasChOffsetSample = crosshairOffsetYaws.length >= MIN_CROSSHAIR_PLACEMENT_DUELS;
+  const crosshairOffsetYawDeg = hasChOffsetSample
+    ? roundDec(crosshairOffsetYaws.reduce((a, b) => a + b, 0) / crosshairOffsetYaws.length, 2)
+    : null;
+  const crosshairOffsetPitchDeg = hasChOffsetSample
+    ? roundDec(crosshairOffsetPitches.reduce((a, b) => a + b, 0) / crosshairOffsetPitches.length, 2)
+    : null;
+  const crosshairAbsYawDeg = hasChOffsetSample
+    ? roundDec(crosshairOffsetYaws.reduce((a, b) => a + Math.abs(b), 0) / crosshairOffsetYaws.length, 2)
+    : null;
+  const crosshairAbsPitchDeg = hasChOffsetSample
+    ? roundDec(crosshairOffsetPitches.reduce((a, b) => a + Math.abs(b), 0) / crosshairOffsetPitches.length, 2)
+    : null;
+  const crosshairAvgDistanceU = hasChOffsetSample && crosshairDistances.length > 0
+    ? roundDec(crosshairDistances.reduce((a, b) => a + b, 0) / crosshairDistances.length, 1)
+    : null;
   const medianTtd = computeMedianNum(validTtdMs);
   const timeToDamageMs = validTtdMs.length >= MIN_TTD_DUELS && medianTtd != null
     ? Math.max(0, Math.round(medianTtd))
@@ -2313,6 +2359,12 @@ function computePlayerDuelAndSpottedMetrics({
 
   return {
     crosshair_placement_deg: crosshairPlacementDeg,
+    crosshair_offset_yaw_deg: crosshairOffsetYawDeg,
+    crosshair_offset_pitch_deg: crosshairOffsetPitchDeg,
+    crosshair_abs_yaw_deg: crosshairAbsYawDeg,
+    crosshair_abs_pitch_deg: crosshairAbsPitchDeg,
+    crosshair_avg_distance_u: crosshairAvgDistanceU,
+    crosshair_offset_samples: hasChOffsetSample ? crosshairOffsetYaws.length : 0,
     time_to_damage_ms: timeToDamageMs,
     spotted_accuracy_pct: spottedAccuracyPct,
     spotted_shots: spottedShots,
@@ -2466,6 +2518,12 @@ function computePlayerAimMechanics({
     aim_rating: aimRating,
     time_to_damage_ms: duelSpotted.time_to_damage_ms,
     crosshair_placement_deg: duelSpotted.crosshair_placement_deg,
+    crosshair_offset_yaw_deg: duelSpotted.crosshair_offset_yaw_deg,
+    crosshair_offset_pitch_deg: duelSpotted.crosshair_offset_pitch_deg,
+    crosshair_abs_yaw_deg: duelSpotted.crosshair_abs_yaw_deg,
+    crosshair_abs_pitch_deg: duelSpotted.crosshair_abs_pitch_deg,
+    crosshair_avg_distance_u: duelSpotted.crosshair_avg_distance_u,
+    crosshair_offset_samples: duelSpotted.crosshair_offset_samples,
     counter_strafe_pct: cs.counter_strafe_pct,
     counter_strafe_shots: cs.counter_strafe_shots,
     counter_strafe_good_shots: cs.counter_strafe_good_shots,

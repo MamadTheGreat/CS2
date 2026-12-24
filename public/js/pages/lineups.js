@@ -440,7 +440,7 @@ function getAllLoadedCuratedItems() {
 
 export function renderLineupsPageHtml(localState, locale = getLocale()) {
   const isFa = locale === 'fa';
-  const activeTab = localState.activeTab === 'board' ? 'board' : 'library';
+  const activeTab = localState.activeTab === 'library' ? 'library' : 'board';
   const mapFilter = normalizeLineupMapFilter(localState.mapFilter);
   const sideFilter = normalizeLineupSideFilter(localState.sideFilter);
   const utilityFilter = normalizeUtilityFilter(localState.utilityFilter);
@@ -824,9 +824,9 @@ export function renderLineupsPageHtml(localState, locale = getLocale()) {
           )}</p>
         </div>
         <div class="lineups-head__summary">
-          <div class="lineups-tabs" role="tablist" aria-label="${esc(trLineup(locale, 'lineups.tabListAria', isFa ? 'نمای صفحه لاین‌آپ' : 'Lineups view mode'))}">
-            <button type="button" role="tab" class="lineups-tab-btn${activeTab === 'library' ? ' is-active' : ''}" data-lineups-tab="library" aria-selected="${activeTab === 'library' ? 'true' : 'false'}">${esc(trLineup(locale, 'lineups.tabLibrary', isFa ? 'کتابخانهٔ لاین‌آپ' : 'Lineup Library'))}</button>
+          <div class="lineups-tabs" role="tablist" aria-label="${esc(trLineup(locale, 'lineups.tabListAria', isFa ? 'نمای صفحه تخته تاکتیک' : 'Strat board view mode'))}">
             <button type="button" role="tab" class="lineups-tab-btn${activeTab === 'board' ? ' is-active' : ''}" data-lineups-tab="board" aria-selected="${activeTab === 'board' ? 'true' : 'false'}">${esc(trLineup(locale, 'lineups.tabBoard', isFa ? 'تختهٔ تاکتیک' : 'Strat Board'))}</button>
+            <button type="button" role="tab" class="lineups-tab-btn${activeTab === 'library' ? ' is-active' : ''}" data-lineups-tab="library" aria-selected="${activeTab === 'library' ? 'true' : 'false'}">${esc(trLineup(locale, 'lineups.tabLibrary', isFa ? 'کتابخانهٔ لاین‌آپ' : 'Lineup Library'))}</button>
           </div>
           ${
             activeTab === 'library'
@@ -990,7 +990,7 @@ export async function mount(ctx) {
   const initialMap = normalizeLineupMapFilter(ctx?.query?.map || 'mirage');
 
   const localState = {
-    activeTab: ctx?.query?.tab === 'board' ? 'board' : 'library',
+    activeTab: ctx?.query?.tab === 'library' ? 'library' : 'board',
     mapFilter: initialMap,
     sideFilter: normalizeLineupSideFilter(ctx?.query?.side || 'all'),
     utilityFilter: normalizeUtilityFilter(ctx?.query?.utility || 'all'),
