@@ -543,6 +543,74 @@ function drawRoundedRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function loadCanvasImage(src, { timeoutMs = 2500 } = {}) {
+  return new Promise((resolve) => {
+    const raw = String(src || '').trim();
+    if (!raw || !isSafeAvatarSrc(raw)) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    const isExternal = /^https?:\/\//i.test(raw) && typeof window !== 'undefined' && !raw.startsWith(window.location.origin);
+    if (isExternal) img.crossOrigin = 'anonymous';
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => done(null), timeoutMs);
+    img.onload = () => done(img.naturalWidth > 0 ? img : null);
+    img.onerror = () => done(null);
+    try {
+      img.src = /^https?:\/\//i.test(raw) || /^data:image\//i.test(raw) ? raw : encodeURI(raw);
+    } catch {
+      done(null);
+    }
+  });
+}
+
+function drawImageFit(ctx, img, x, y, w, h, mode = 'cover') {
+  const iw = img.naturalWidth || img.width || 1;
+  const ih = img.naturalHeight || img.height || 1;
+  if (mode === 'contain') {
+    const scale = Math.min(w / iw, h / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    return;
+  }
+  const imgRatio = iw / ih;
+  const boxRatio = w / h;
+  let sx = 0;
+  let sy = 0;
+  let sw = iw;
+  let sh = ih;
+  if (imgRatio > boxRatio) {
+    sw = ih * boxRatio;
+    sx = (iw - sw) / 2;
+  } else if (imgRatio < boxRatio) {
+    sh = iw / boxRatio;
+    sy = (ih - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+function fitTextToWidth(ctx, text, maxWidth) {
+  const str = String(text || '');
+  if (!maxWidth || maxWidth <= 8 || ctx.measureText(str).width <= maxWidth) return str;
+  const ellipsis = '…';
+  let lo = 0;
+  let hi = str.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (ctx.measureText(str.slice(0, mid) + ellipsis).width <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? str.slice(0, lo) + ellipsis : ellipsis;
+}
+
 async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
   if (!Array.isArray(rows) || !rows.length || typeof document === 'undefined') {
     toast(pickLobbyText('No table rows to export.', 'ردیفی برای خروجی عکس وجود ندارد.'), 'info');
@@ -552,6 +620,28 @@ async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
   if (document.fonts && typeof document.fonts.ready?.then === 'function') {
     await document.fonts.ready.catch(() => {});
   }
+
+  // Preload unique avatar, team-logo, and Gold medal PNG assets in parallel (CORS-safe)
+  const uniqueUrls = new Set();
+  for (const p of rows) {
+    const explicitImg = String(p?.image || '').trim();
+    const teamLogo = String(p?.teamLogoUrl || '').trim();
+    if (explicitImg && isSafeAvatarSrc(explicitImg)) uniqueUrls.add(explicitImg);
+    if (teamLogo && isSafeAvatarSrc(teamLogo)) uniqueUrls.add(teamLogo);
+    if (Array.isArray(p?.goldMedals)) {
+      for (const gm of p.goldMedals) {
+        const mUrl = GOLD_MEDAL_IMAGES[gm?.medalKey] || '';
+        if (mUrl) uniqueUrls.add(mUrl);
+      }
+    }
+  }
+  const imageCache = new Map();
+  await Promise.all(
+    Array.from(uniqueUrls).map(async (u) => {
+      const loaded = await loadCanvasImage(u);
+      if (loaded) imageCache.set(u, loaded);
+    })
+  );
 
   const isFair = ratingMode !== 'raw';
   const isRtl =
@@ -564,14 +654,14 @@ async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
 
   const cols = [
     { key: 'rank', label: '#', width: 52, align: 'center' },
-    { key: 'player', label: pickLobbyText('Player', 'بازیکن'), width: 250, align: 'start' },
-    { key: 'score', label: pickLobbyText('Overall Score', 'امتیاز کلی'), width: 132, align: 'center' },
-    { key: 'games', label: pickLobbyText('Games', 'بازی'), width: 92, align: 'center' },
-    { key: 'wr', label: pickLobbyText('Win %', 'برد٪'), width: 88, align: 'center' },
-    { key: 'kd', label: 'K/D', width: 88, align: 'center' },
-    { key: 'adr', label: 'ADR', width: 92, align: 'center' },
-    { key: 'hs', label: 'HS%', width: 86, align: 'center' },
-    { key: 'medals', label: pickLobbyText('Medals', 'مدال'), width: 84, align: 'center' },
+    { key: 'player', label: pickLobbyText('Player', 'بازیکن'), width: 320, align: 'start' },
+    { key: 'score', label: pickLobbyText('Overall Score', 'امتیاز کلی'), width: 130, align: 'center' },
+    { key: 'games', label: pickLobbyText('Games', 'بازی'), width: 90, align: 'center' },
+    { key: 'wr', label: pickLobbyText('Win %', 'برد٪'), width: 86, align: 'center' },
+    { key: 'kd', label: 'K/D', width: 86, align: 'center' },
+    { key: 'adr', label: 'ADR', width: 90, align: 'center' },
+    { key: 'hs', label: 'HS%', width: 84, align: 'center' },
+    { key: 'medals', label: pickLobbyText('Medals', 'مدال'), width: 82, align: 'center' },
   ];
 
   // Order columns visually based on RTL/LTR so it matches the on-screen table
@@ -582,7 +672,7 @@ async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
   const cardPadY = 14;
   const titleH = 48;
   const theadH = 40;
-  const rowH = isFair ? 50 : 42;
+  const rowH = isFair ? 52 : 44;
   const footH = 26;
   const cardW = tableWidth + cardPadX * 2;
   const cardH = cardPadY + titleH + theadH + rows.length * rowH + footH + cardPadY;
@@ -707,21 +797,124 @@ async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
         ctx.fillStyle = i < 3 ? '#F3CE74' : '#cbd5e1';
         ctx.fillText(formatLobbyCount(i + 1), centerX, cy);
       } else if (col.key === 'player') {
-        const nameX = isRtl ? col.x + col.width - 12 : col.x + 12;
+        const padSide = 10;
+        const avSize = 30;
+        const avY = cy - avSize / 2;
+        const avX = isRtl ? col.x + col.width - padSide - avSize : col.x + padSide;
+
+        // Draw avatar / team logo / initials badge matching .lobby-table__avatar
+        const explicitUrl = String(p?.image || '').trim();
+        const teamLogoUrl = String(p?.teamLogoUrl || '').trim();
+        const avatarImg = explicitUrl ? imageCache.get(explicitUrl) : null;
+        const logoImg = teamLogoUrl ? imageCache.get(teamLogoUrl) : null;
+        const chosenImg = avatarImg || logoImg;
+        const isTeamLogo = !avatarImg && Boolean(logoImg);
+
+        ctx.save();
+        drawRoundedRectPath(ctx, avX, avY, avSize, avSize, 7);
+        ctx.fillStyle = isTeamLogo ? '#0B0E11' : '#171F27';
+        ctx.fill();
+        ctx.clip();
+        if (chosenImg) {
+          if (isTeamLogo) {
+            drawImageFit(ctx, chosenImg, avX + 2, avY + 2, avSize - 4, avSize - 4, 'contain');
+          } else {
+            drawImageFit(ctx, chosenImg, avX, avY, avSize, avSize, 'cover');
+          }
+        } else {
+          const initials = String(p?.name || 'P').trim().slice(0, 2).toUpperCase();
+          ctx.direction = 'ltr';
+          ctx.fillStyle = '#F3CE74';
+          ctx.font = `700 11px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.fillText(initials, avX + avSize / 2, cy + 0.5);
+        }
+        ctx.restore();
+        drawRoundedRectPath(ctx, avX, avY, avSize, avSize, 7);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.38)';
+        ctx.stroke();
+
+        // Measure inline Gold medal badges and optional Low sample pill
+        const medalList = Array.isArray(p.goldMedals)
+          ? p.goldMedals.filter((gm) => Boolean(GOLD_MEDAL_IMAGES[gm?.medalKey]))
+          : [];
+        const badgeSize = 24;
+        const badgeGap = 4;
+        const medalsTotalW = medalList.length ? medalList.length * badgeSize + (medalList.length - 1) * badgeGap : 0;
+
+        let sampleW = 0;
+        const sampleLabel = p.lowSample ? pickLobbyText('Low sample', 'کم‌نمونه') : '';
+        if (sampleLabel) {
+          ctx.font = `600 10px ${fontFamily}`;
+          sampleW = Math.ceil(ctx.measureText(sampleLabel).width) + 12;
+        }
+
+        const innerGap = 8;
+        const reservedAfterName =
+          (sampleW ? sampleW + 6 : 0) +
+          (medalsTotalW ? medalsTotalW + 6 : 0);
+        const maxNameW = col.width - padSide * 2 - avSize - innerGap - reservedAfterName;
+
+        // Draw player name inline after avatar
+        let cur = isRtl ? avX - innerGap : avX + avSize + innerGap;
         ctx.direction = isRtl ? 'rtl' : 'ltr';
         ctx.textAlign = isRtl ? 'right' : 'left';
         ctx.fillStyle = '#f8fafc';
         ctx.font = `600 13.5px ${fontFamily}`;
-        let displayName = String(p.name || p.id);
-        if (displayName.length > 24) displayName = `${displayName.slice(0, 23)}…`;
-        ctx.fillText(displayName, nameX, p.lowSample ? cy - 8 : cy);
-        if (p.lowSample || (Array.isArray(p.goldMedals) && p.goldMedals.length)) {
-          const tags = [];
-          if (p.lowSample) tags.push(pickLobbyText('Low sample', 'کم‌نمونه'));
-          if (p.goldMedals?.length) tags.push(pickLobbyText(`${p.goldMedals.length} Gold`, `${fmtDigits(p.goldMedals.length)} طلا`));
+        const fittedName = fitTextToWidth(ctx, String(p.name || p.id), Math.max(48, maxNameW));
+        const nameW = ctx.measureText(fittedName).width;
+        ctx.fillText(fittedName, cur, cy + 0.5);
+        cur = isRtl ? cur - nameW - 7 : cur + nameW + 7;
+
+        // Draw Low sample pill inline if applicable
+        if (sampleLabel) {
+          const pillH = 18;
+          const pillX = isRtl ? cur - sampleW : cur;
+          const pillY = cy - pillH / 2;
+          drawRoundedRectPath(ctx, pillX, pillY, sampleW, pillH, 5);
+          ctx.fillStyle = 'rgba(229, 152, 52, 0.16)';
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(229, 152, 52, 0.40)';
+          ctx.stroke();
+
+          ctx.direction = isRtl ? 'rtl' : 'ltr';
+          ctx.textAlign = 'center';
           ctx.fillStyle = '#e5b96b';
-          ctx.font = `500 10.5px ${fontFamily}`;
-          ctx.fillText(tags.join(' · '), nameX, p.lowSample ? cy + 9 : cy + 12);
+          ctx.font = `600 10px ${fontFamily}`;
+          ctx.fillText(sampleLabel, pillX + sampleW / 2, cy + 0.5);
+          cur = isRtl ? pillX - 6 : pillX + sampleW + 6;
+        }
+
+        // Draw Gold medal artwork badges inline beside the name
+        for (const gm of medalList) {
+          const mUrl = GOLD_MEDAL_IMAGES[gm.medalKey];
+          const mImg = imageCache.get(mUrl);
+          const bx = isRtl ? cur - badgeSize : cur;
+          const by = cy - badgeSize / 2;
+
+          drawRoundedRectPath(ctx, bx, by, badgeSize, badgeSize, 6);
+          const grad = ctx.createLinearGradient(bx, by, bx + badgeSize, by + badgeSize);
+          grad.addColorStop(0, 'rgba(243, 206, 116, 0.22)');
+          grad.addColorStop(1, 'rgba(153, 123, 40, 0.16)');
+          ctx.fillStyle = grad;
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(212, 175, 55, 0.62)';
+          ctx.stroke();
+
+          if (mImg) {
+            drawImageFit(ctx, mImg, bx + 2, by + 2, badgeSize - 4, badgeSize - 4, 'contain');
+          } else {
+            ctx.direction = 'ltr';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#F3CE74';
+            ctx.font = `700 11px ${fontFamily}`;
+            ctx.fillText('★', bx + badgeSize / 2, cy + 0.5);
+          }
+
+          cur = isRtl ? bx - badgeGap : bx + badgeSize + badgeGap;
         }
       } else if (col.key === 'score') {
         const pillW = 54;
@@ -800,15 +993,18 @@ async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
   const nowStr = new Date().toISOString().slice(0, 10);
   ctx.fillText(`MatchMind CS2 · ${nowStr}`, isRtl ? innerX + tableWidth : innerX, footY);
 
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = `cs2-club-leaderboard-${isFair ? 'fair' : 'raw'}-${nowStr}.jpg`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-
-  toast(pickLobbyText('Leaderboard JPEG saved.', 'عکس جدول با فرمت JPEG دانلود شد.'), 'ok');
+  try {
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = `cs2-club-leaderboard-${isFair ? 'fair' : 'raw'}-${nowStr}.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    toast(pickLobbyText('Leaderboard JPEG saved.', 'عکس جدول با فرمت JPEG دانلود شد.'), 'ok');
+  } catch {
+    toast(pickLobbyText('Could not export image due to browser security rules.', 'امکان ساخت خروجی JPEG به دلیل محدودیت امنیتی مرورگر نبود.'), 'danger');
+  }
 }
 
 export async function mount(container, { route } = {}) {
