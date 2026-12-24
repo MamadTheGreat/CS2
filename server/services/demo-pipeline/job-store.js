@@ -5,6 +5,7 @@ import { DEMO_TEMP_ROOT } from '../../config/env.js';
 import { createError } from '../../middleware/security-headers.js';
 import { validateDemoJobId, isPathInsideDir } from '../demo-security.js';
 import { clean } from '../sheets-store.js';
+import { cleanupExpiredMatchDedupeEntries } from './match-dedupe.js';
 
 export const DEMO_JOB_TTL_MS = 24 * 60 * 60 * 1000;
 export const DEMO_READY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -93,6 +94,8 @@ export async function persistDemoJobMeta(job) {
     syncSource: String(job.syncSource || ''),
     externalMatchKey: String(job.externalMatchKey || ''),
     sourceSha256: String(job.sourceSha256 || ''),
+    matchHash: String(job.matchHash || ''),
+    dedupeHit: Boolean(job.dedupeHit),
     sourceFileName: job.sourceFileName || '',
     fileSize: Number(job.fileSize || 0),
     totalChunks: Number(job.totalChunks || 0),
@@ -104,6 +107,7 @@ export async function persistDemoJobMeta(job) {
     syncStatus: job.syncStatus || '',
     overviewPath: job.overviewPath || job.matchPath || '',
     deepPath: job.deepPath || job.rawPath || '',
+    replayPath: job.replayPath || '',
     matchPath: job.matchPath || job.overviewPath || '',
     rawPath: job.rawPath || job.deepPath || '',
     reportPath: job.reportPath || '',
@@ -153,6 +157,13 @@ export async function getOrRestoreDemoJob(jobId) {
       }
       rawMeta.matchPath = rawMeta.matchPath || primaryPath;
       rawMeta.rawPath = rawMeta.rawPath || secondaryPath;
+      if (rawMeta.replayPath) {
+        if (!isPathInsideDir(rawMeta.replayPath, jobDir) || !fs.existsSync(rawMeta.replayPath)) {
+          rawMeta.replayPath = '';
+        }
+      } else {
+        rawMeta.replayPath = '';
+      }
     } else if (rawMeta.status === 'uploading') {
       if (!rawMeta.uploadPath || !isPathInsideDir(rawMeta.uploadPath, jobDir) || !fs.existsSync(rawMeta.uploadPath)) {
         return null;
@@ -226,6 +237,7 @@ export async function getDirSizeBytes(dirPath) {
 
 export async function cleanupExpiredDemoJobs() {
   const now = Date.now();
+  await cleanupExpiredMatchDedupeEntries({ nowMs: now }).catch(() => {});
   for (const [id, job] of demoJobs.entries()) {
     const ttl = job.status === 'ready' ? DEMO_READY_TTL_MS : DEMO_JOB_TTL_MS;
     if (now - Number(job.updatedAt || job.createdAt || 0) > ttl) {

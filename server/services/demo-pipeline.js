@@ -11,13 +11,14 @@ export {
 
 export {
   testPythonCandidate, bootstrapDemoVenv, resolveDemoPython, spawnPipelineProcess,
-  runDemoPipelineNode, runDemoPipeline, refundDemoJobQuotaOnce, chargeDemoJobQuotaOnce,
+  runDemoPipelineNode, runDemoPipeline, getDemoDecompressionCapabilities,
+  refundDemoJobQuotaOnce, chargeDemoJobQuotaOnce,
   processDemoJobInBackground, downloadAndProcessDemoFromUrl,
 } from './demo-pipeline/runner.js';
 
 export {
   normalizeDemoMapName, normMatchToken, splitNamePartsForMatch, suggestSitePlayerId,
-  verifyAiPairConsistency, buildMatchPreviewFromExtraction,
+  verifyAiPairConsistency, normalizeReplayAssetMeta, buildMatchPreviewFromExtraction,
 } from './demo-pipeline/preview-builder.js';
 
 export {
@@ -27,7 +28,21 @@ export {
 } from './demo-pipeline/drive-archiver.js';
 
 export {
+  MAX_REPLAY_ASSET_BYTES, REPLAY_ASSET_MIME_TYPE, validateReplayAssetSize,
   cleanPersonalDriveToken, sanitizePersonalDriveFolderName,
   ensurePersonalCs2DataMatchFolder, streamLocalFileToPersonalDrive,
 } from './demo-pipeline/personal-drive-stream.js';
+
+export {
+  NATIVE_BZIP2_PRIORITY, resetNativeBzip2Cache, detectNativeBzip2Tools,
+  buildNativeBzip2Args, selectBz2DecompressEngine,
+  decompressBz2WithNativeCli, decompressBz2WithJsStream, decompressBz2File,
+} from './demo-pipeline/decompress.js';
+
+export {
+  DEFAULT_DEDUPE_TTL_SEC, DEFAULT_DEDUPE_TTL_MS, MATCH_HASH_RE, MAX_DEDUPE_REPLAY_BYTES,
+  computeAnonymousMatchHash, computeAnonymousMatchHashCandidates, sanitizeDedupeMeta,
+  lookupMatchDedupeEntry, cleanupExpiredMatchDedupeEntries, storeMatchDedupeEntry,
+  materializeMatchDedupeToOutDir, getMatchDedupeStats, resetMatchDedupeStats,
+} from './demo-pipeline/match-dedupe.js';
 

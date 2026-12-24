@@ -912,10 +912,18 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
     });
     if (expectedToken !== activeVm.runToken) return;
 
-    const archiveWithReplay =
-      archive && typeof archive.hasReplayFrames !== 'boolean' && typeof activeVm.preview?.hasReplayFrames === 'boolean'
-        ? { ...archive, hasReplayFrames: activeVm.preview.hasReplayFrames }
-        : archive;
+    const archiveWithReplay = {
+      ...(archive || {}),
+      ...(typeof archive?.hasReplayFrames !== 'boolean' && typeof activeVm.preview?.hasReplayFrames === 'boolean'
+        ? { hasReplayFrames: activeVm.preview.hasReplayFrames }
+        : {}),
+      ...(archive?.replayFrameCount == null && activeVm.preview?.replayFrameCount != null
+        ? { replayFrameCount: activeVm.preview.replayFrameCount }
+        : {}),
+      ...(!archive?.replayAsset && activeVm.preview?.replayAsset
+        ? { replayAsset: activeVm.preview.replayAsset }
+        : {}),
+    };
 
     const saved = await savePersonalMatch({
       ...matchPayload,

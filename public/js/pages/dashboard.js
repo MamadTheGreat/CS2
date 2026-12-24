@@ -51,7 +51,8 @@ export { getMapThumbnailUrl };
 
 const DASHBOARD_BENCH_CACHE = new Map();
 const DASHBOARD_TREND_CACHE = new Map();
-const DASHBOARD_TREND_METRICS = Object.freeze([
+export const DASHBOARD_TREND_METRICS = Object.freeze([
+  TREND_METRIC_PRESETS.matchRating,
   TREND_METRIC_PRESETS.adr,
   TREND_METRIC_PRESETS.kd,
   TREND_METRIC_PRESETS.hs,
@@ -99,6 +100,7 @@ export function buildDashboardTrendSeries(matches = [], serverTrendSeries = null
       : optFinite(srv?.hs, 0, 100);
     const aimVal = optFinite(srv?.aimRating ?? m?.aimMechanics?.aim_rating, 0, 100);
     const ttdVal = optFinite(srv?.ttdMs ?? m?.aimMechanics?.time_to_damage_ms, 1, 5000);
+    const matchRatingVal = optFinite(srv?.matchRating ?? m?.matchRating?.overall ?? m?.match_rating?.overall ?? m?.matchRating, 0, 5);
     const s1 = m?.team1Score;
     const s2 = m?.team2Score;
     const score = Number.isFinite(Number(s1)) && Number.isFinite(Number(s2))
@@ -116,6 +118,7 @@ export function buildDashboardTrendSeries(matches = [], serverTrendSeries = null
       hs: hsVal === null ? null : Math.round(hsVal * 10) / 10,
       aimRating: aimVal === null ? null : Math.round(aimVal * 10) / 10,
       ttdMs: ttdVal === null ? null : Math.round(ttdVal),
+      matchRating: matchRatingVal === null ? null : Math.round(matchRatingVal * 100) / 100,
     };
   });
 }

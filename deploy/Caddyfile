@@ -1,0 +1,47 @@
+# MatchMind CS2 Caddy Reverse Proxy & Automatic HTTPS Configuration
+# Set MATCHMIND_DOMAIN (e.g. matchmind.example.com) for automatic Let's Encrypt TLS.
+# Defaults to `localhost` for safe local verification.
+
+{$MATCHMIND_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Allow large chunked CS2 demo uploads (.dem / .dem.bz2) up to 620 MB.
+	request_body {
+		max_size 620MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+		-Server
+	}
+
+	# Health probe shortcut
+	@health path /api/health
+	handle @health {
+		reverse_proxy app:3000 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Reverse proxy with streaming flush and extended timeouts for demo parsing & Drive NDJSON progress
+	handle {
+		reverse_proxy app:3000 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 30m
+				read_timeout 60m
+				write_timeout 10m
+			}
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

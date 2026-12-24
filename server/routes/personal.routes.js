@@ -312,6 +312,7 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       const demo = lookupDemo(m?.id, dateStr, mapName);
       const aimRating = toOptFinite(demo?.aimRating ?? m?.aimMechanics?.aim_rating, 0, 100);
       const ttdMs = toOptFinite(demo?.ttdMs ?? m?.aimMechanics?.time_to_damage_ms, 1, 5000);
+      const matchRating = toOptFinite(demo?.matchRating ?? m?.matchRating?.overall ?? m?.match_rating?.overall ?? m?.matchRating, 0, 5);
       const rawRes = String(m?.result || '').trim().toUpperCase();
       const result = rawRes === 'W' || rawRes === 'L' || rawRes === 'D' ? rawRes : (rawRes === 'T' ? 'D' : '');
       const s1 = m?.team1Score;
@@ -329,6 +330,7 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         hs: hsRaw === null ? null : Math.round(hsRaw * 10) / 10,
         aimRating: aimRating === null ? null : Math.round(aimRating * 10) / 10,
         ttdMs: ttdMs === null ? null : Math.round(ttdMs),
+        matchRating: matchRating === null ? null : Math.round(matchRating * 100) / 100,
       };
     });
     rows.sort((a, b) => {
@@ -359,6 +361,7 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       const demo = lookupDemo(m?.id, dateStr, mapName);
       const aimRating = toOptFinite(demo?.aimRating, 0, 100);
       const ttdMs = toOptFinite(demo?.ttdMs, 1, 5000);
+      const matchRating = toOptFinite(demo?.matchRating, 0, 5);
       const result = m?.winnerId
         ? (String(m.winnerId) === String(stat.teamId) ? 'W' : 'L')
         : '';
@@ -377,6 +380,7 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         hs: hsRaw === null ? null : Math.round(hsRaw * 10) / 10,
         aimRating: aimRating === null ? null : Math.round(aimRating * 10) / 10,
         ttdMs: ttdMs === null ? null : Math.round(ttdMs),
+        matchRating: matchRating === null ? null : Math.round(matchRating * 100) / 100,
       });
     });
     rows.sort((a, b) => {

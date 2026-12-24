@@ -8,6 +8,21 @@ import { createError } from '../../middleware/security-headers.js';
 import { uid } from '../sheets-store.js';
 
 const DRIVE_ID_RE = /^[A-Za-z0-9_-]{10,160}$/;
+export const MAX_REPLAY_ASSET_BYTES = 16 * 1024 * 1024; // 16 MB safety ceiling for replay.bin.gz
+export const REPLAY_ASSET_MIME_TYPE = 'application/gzip';
+
+export function validateReplayAssetSize(sizeBytes, { maxBytes = MAX_REPLAY_ASSET_BYTES } = {}) {
+  const n = Number(sizeBytes);
+  const limit = Math.max(1024, Math.round(Number(maxBytes) || MAX_REPLAY_ASSET_BYTES));
+  if (!Number.isFinite(n) || n <= 0) {
+    return { ok: false, sizeBytes: 0, maxBytes: limit, reason: 'empty' };
+  }
+  const rounded = Math.round(n);
+  if (rounded > limit) {
+    return { ok: false, sizeBytes: rounded, maxBytes: limit, reason: 'too_large' };
+  }
+  return { ok: true, sizeBytes: rounded, maxBytes: limit, reason: '' };
+}
 
 export function cleanPersonalDriveToken(raw, fallbackMsg = 'توکن دسترسی گوگل درایو نامعتبر یا ارسال نشده است.') {
   let token = String(raw || '').trim();
@@ -159,8 +174,10 @@ export async function streamLocalFileToPersonalDrive(
   if (totalSize < 2 * 1024 * 1024) {
     const bytes = await fs.promises.readFile(filePath);
     const boundary = `-------cs2demo-${uid()}`;
+    const isTextMime = /^text\/|json|xml/i.test(contentType);
+    const partContentType = isTextMime ? `${contentType}; charset=UTF-8` : contentType;
     const prefix = Buffer.from(
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${contentType}; charset=UTF-8\r\n\r\n`,
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${partContentType}\r\n\r\n`,
       'utf8'
     );
     const suffix = Buffer.from(`\r\n--${boundary}--`, 'utf8');

@@ -55,6 +55,15 @@ export const TREND_METRIC_PRESETS = Object.freeze({
     lowerBetter: true,
     accent: '#a78bfa',
   }),
+  matchRating: Object.freeze({
+    key: 'matchRating',
+    labelEn: 'Match Rating',
+    labelFa: 'امتیاز MatchMind',
+    unit: '',
+    decimals: 2,
+    lowerBetter: false,
+    accent: '#f472b6',
+  }),
 });
 
 const TREND_COPY = Object.freeze({
@@ -800,7 +809,11 @@ function renderInnerChartMarkup(input, options = {}) {
 
   const yGridHtml = ticks.map((tickVal) => {
     const y = mapY(tickVal).toFixed(1);
-    const label = formatNumber(tickVal, locale, metricCfg.decimals === 0 ? 0 : (tickVal % 1 === 0 ? 0 : 1));
+    const hasHundredths = Math.abs(Math.round(tickVal * 10) - tickVal * 10) > 1e-4;
+    const tickDecimals = metricCfg.decimals === 0
+      ? 0
+      : (Math.abs(tickVal - Math.round(tickVal)) < 1e-4 ? 0 : (metricCfg.decimals >= 2 && hasHundredths ? 2 : 1));
+    const label = formatNumber(tickVal, locale, tickDecimals);
     return `
       <g class="cs2-trend__grid-row">
         <line x1="${PAD_LEFT}" y1="${y}" x2="${CHART_VB_W - PAD_RIGHT}" y2="${y}" class="cs2-trend__grid-line" />

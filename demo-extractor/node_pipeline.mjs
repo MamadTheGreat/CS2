@@ -18,6 +18,13 @@ import {
   computeWinProbability,
   attributeEventSwing,
 } from './win_prob_table.mjs';
+import {
+  encodeMmr1Binary,
+  decodeMmr1Binary,
+  encodeReplayToGzip,
+  decodeReplayFromGzip,
+  stripSnapshotsForSlimDeep,
+} from './replay_codec.mjs';
 
 const require = createRequire(import.meta.url);
 const demoparser2 = require('@laihoe/demoparser2');
@@ -342,8 +349,9 @@ async function decompressBz2WithProgress(srcPath, dstDemPath) {
     await fh.close();
   }
 
-  // Prefer native multi-core C libbz2 (lbzip2/pbzip2 -> parallel fast_bz2.py -> bzip2) before pure-JS fallback
-  if (await tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize)) {
+  // Prefer native multi-core C libbz2 (lbzip2/pbzip2 -> parallel fast_bz2.py -> bzip2) unless ALLOW_NATIVE_BZIP2 is disabled
+  const allowNativeBzip2 = !/^(0|false|no|off)$/i.test(String(process.env.ALLOW_NATIVE_BZIP2 || '').trim());
+  if (allowNativeBzip2 && await tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize)) {
     return;
   }
 
@@ -484,6 +492,16 @@ const REPLAY_BASE_INTERVAL_TICKS = 16;
 const REPLAY_EVENT_INTERVAL_TICKS = 8;
 const REPLAY_EVENT_WINDOW_SEC = 1.5;
 const MAX_REPLAY_TICK_TARGETS = 12000;
+const REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS = 1; // 64Hz @ 64 tickrate
+const REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS = 4; // 16Hz @ 64 tickrate (2..4 => 16..32Hz)
+const REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS = 8; // 8Hz @ 64 tickrate
+const REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS = 32; // 2Hz @ 64 tickrate
+const REPLAY_ADAPTIVE_COMBAT_WINDOW_SEC = 1.0;
+const REPLAY_ADAPTIVE_UTILITY_WINDOW_SEC = 2.0;
+const REPLAY_ADAPTIVE_CLOSE_FIRE_RADIUS = 1600;
+const REPLAY_ADAPTIVE_FIRE_FALLBACK_WINDOW_SEC = 1.5;
+const REPLAY_ADAPTIVE_MAX_GRENADE_FLIGHT_SEC = 4.5;
+const MAX_ADAPTIVE_REPLAY_TICK_TARGETS = 24000;
 const DEEP_JSON_BUDGET_BYTES = 8 * 1024 * 1024; // ~8 MB optimal Drive/browser budget
 const DEEP_TRAJECTORY_MAX_POINTS = 48;
 const DEEP_TRAJECTORY_COMPACT_MAX_POINTS = 16;
@@ -793,16 +811,620 @@ function extractCombatPlayerTicks(demPath, combatTickTargets = [], {
   return { playerTicks, usedProps };
 }
 
-function collectReplaySnapshotTickTargets({
+function mergeTickIntervals(intervals = []) {
+  if (!Array.isArray(intervals) || !intervals.length) return [];
+  const sorted = intervals
+    .filter((iv) => iv && Number.isFinite(iv[0]) && Number.isFinite(iv[1]) && iv[1] >= iv[0])
+    .map((iv) => [Math.round(iv[0]), Math.round(iv[1])])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (!sorted.length) return [];
+  const merged = [sorted[0]];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = merged[merged.length - 1];
+    const cur = sorted[i];
+    if (cur[0] <= prev[1] + 1) {
+      if (cur[1] > prev[1]) prev[1] = cur[1];
+    } else {
+      merged.push(cur);
+    }
+  }
+  return merged;
+}
+
+function buildCloseFirePositionIndex(playerPositions = []) {
+  const byRound = new Map();
+  for (const row of (Array.isArray(playerPositions) ? playerPositions : [])) {
+    if (!row) continue;
+    const tk = finiteOrNull(row.tick);
+    const x = finiteOrNull(row.x ?? row.X);
+    const y = finiteOrNull(row.y ?? row.Y);
+    const z = finiteOrNull(row.z ?? row.Z) ?? 0;
+    const sid = sidStr(row.steamid ?? row.user_steamid);
+    if (tk == null || x == null || y == null || !sid) continue;
+    const rn = finiteOrNull(row.round_num);
+    const rKey = rn != null ? Math.round(rn) : '__all__';
+    let list = byRound.get(rKey);
+    if (!list) {
+      list = [];
+      byRound.set(rKey, list);
+    }
+    const sideRaw = String(row.side || '').trim().toUpperCase();
+    list.push({
+      tick: Math.round(tk),
+      sid,
+      side: sideRaw === 'CT' || sideRaw === 'T' ? sideRaw : null,
+      x,
+      y,
+      z,
+    });
+  }
+  for (const list of byRound.values()) {
+    list.sort((a, b) => a.tick - b.tick);
+  }
+  return byRound;
+}
+
+function isWeaponFireNearEnemy(shot, roundNum, posIndex, fallbackCombatTicks, {
+  closeFireRadius = REPLAY_ADAPTIVE_CLOSE_FIRE_RADIUS,
+  tickRate = 64,
+  fallbackWindowSec = REPLAY_ADAPTIVE_FIRE_FALLBACK_WINDOW_SEC,
+} = {}) {
+  const tk = finiteOrNull(shot?.tick);
+  if (tk == null) return { accepted: false, mode: 'invalid' };
+  const cleanTick = Math.round(tk);
+  const shooterSid = sidStr(shot?.steamid ?? shot?.user_steamid);
+  const shooterSideRaw = String(shot?.side || '').trim().toUpperCase();
+  const shooterSide = shooterSideRaw === 'CT' || shooterSideRaw === 'T' ? shooterSideRaw : null;
+  const maxPosTickDelta = Math.max(8, Math.round(tickRate * 0.5));
+  const radiusSq = closeFireRadius * closeFireRadius;
+
+  const list = posIndex.get(roundNum) || posIndex.get('__all__') || null;
+  if (list && list.length && shooterSid) {
+    // Binary search first index >= cleanTick - maxPosTickDelta
+    const loTick = cleanTick - maxPosTickDelta;
+    const hiTick = cleanTick + maxPosTickDelta;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].tick < loTick) lo = mid + 1;
+      else hi = mid;
+    }
+
+    let shooterPos = finiteOrNull(shot?.x ?? shot?.X) != null && finiteOrNull(shot?.y ?? shot?.Y) != null
+      ? {
+          x: Number(shot.x ?? shot.X),
+          y: Number(shot.y ?? shot.Y),
+          z: finiteOrNull(shot?.z ?? shot?.Z) ?? 0,
+          side: shooterSide,
+          delta: 0,
+        }
+      : null;
+    const enemies = [];
+    for (let i = lo; i < list.length && list[i].tick <= hiTick; i++) {
+      const p = list[i];
+      const delta = Math.abs(p.tick - cleanTick);
+      if (p.sid === shooterSid) {
+        if (!shooterPos || delta < shooterPos.delta) {
+          shooterPos = { x: p.x, y: p.y, z: p.z, side: p.side || shooterSide, delta };
+        }
+      } else {
+        enemies.push(p);
+      }
+    }
+
+    const effShooterSide = shooterPos?.side || shooterSide;
+    const rivalSamples = effShooterSide
+      ? enemies.filter((e) => e.side && e.side !== effShooterSide)
+      : enemies;
+    if (shooterPos && rivalSamples.length > 0) {
+      for (const en of rivalSamples) {
+        const dx = en.x - shooterPos.x;
+        const dy = en.y - shooterPos.y;
+        const dz = en.z - shooterPos.z;
+        if ((dx * dx + dy * dy + dz * dz) <= radiusSq) {
+          return { accepted: true, mode: 'position' };
+        }
+      }
+      return { accepted: false, mode: 'position' };
+    }
+  }
+
+  // Fallback when spatial positions are absent: accept fire within +-1.5s of damage/kill/blind
+  if (Array.isArray(fallbackCombatTicks) && fallbackCombatTicks.length) {
+    const winTicks = Math.max(16, Math.round(tickRate * fallbackWindowSec));
+    let lo = 0;
+    let hi = fallbackCombatTicks.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (fallbackCombatTicks[mid] < cleanTick - winTicks) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo < fallbackCombatTicks.length && fallbackCombatTicks[lo] <= cleanTick + winTicks) {
+      return { accepted: true, mode: 'fallback' };
+    }
+  }
+
+  return { accepted: false, mode: 'fallback' };
+}
+
+function collectAdaptiveReplayTickTargets({
+  shots = [],
+  damages = [],
   kills = [],
   bomb = [],
+  blinds = [],
+  grenades = [],
+  grenadeThrows = [],
+  smokes = [],
+  fires = [],
+  playerPositions = [],
+  rounds = [],
+  tickRate = 64,
+  combatIntervalTicks = REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS,
+  utilityIntervalTicks = REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS,
+  quietIntervalTicks = REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS,
+  freezeIntervalTicks = REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS,
+  combatWindowSec = REPLAY_ADAPTIVE_COMBAT_WINDOW_SEC,
+  utilityWindowSec = REPLAY_ADAPTIVE_UTILITY_WINDOW_SEC,
+  closeFireRadius = REPLAY_ADAPTIVE_CLOSE_FIRE_RADIUS,
+  maxTicks = MAX_ADAPTIVE_REPLAY_TICK_TARGETS,
+} = {}) {
+  const safeTickRate = Math.max(1, Number(tickRate) || 64);
+  const safeCombatStep = Math.max(1, Math.round(Number(combatIntervalTicks) || REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS));
+  const safeUtilityStep = Math.max(safeCombatStep, Math.min(8, Math.round(Number(utilityIntervalTicks) || REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS)));
+  const safeQuietStep = Math.max(safeUtilityStep, Math.round(Number(quietIntervalTicks) || REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS));
+  const safeFreezeStep = Math.max(safeQuietStep, Math.round(Number(freezeIntervalTicks) || REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS));
+  const combatWinTicks = Math.max(safeCombatStep, Math.round(safeTickRate * Math.max(0, Number(combatWindowSec) || 0)));
+  const utilityWinTicks = Math.max(safeUtilityStep, Math.round(safeTickRate * Math.max(0, Number(utilityWindowSec) || 0)));
+  const maxGrenadeFlightTicks = Math.max(safeUtilityStep, Math.round(safeTickRate * REPLAY_ADAPTIVE_MAX_GRENADE_FLIGHT_SEC));
+
+  const roundRanges = [];
+  for (const r of (Array.isArray(rounds) ? rounds : [])) {
+    if (!r || r.is_knife_round) continue;
+    const rnRaw = finiteOrNull(r.round_num);
+    if (rnRaw == null) continue;
+    const rn = Math.round(rnRaw);
+    const startTick = Math.max(0, Math.round(finiteOrNull(r.start_tick) ?? 0));
+    const freezeEndRaw = finiteOrNull(r.freeze_end_tick);
+    const liveStart = freezeEndRaw != null && Math.round(freezeEndRaw) >= startTick ? Math.round(freezeEndRaw) : startTick;
+    const liveEndRaw = finiteOrNull(r.end_tick);
+    const officialEndRaw = finiteOrNull(r.official_end_tick);
+    const liveEnd = liveEndRaw != null && Math.round(liveEndRaw) >= liveStart
+      ? Math.round(liveEndRaw)
+      : (officialEndRaw != null && Math.round(officialEndRaw) >= liveStart ? Math.round(officialEndRaw) : liveStart);
+    const roundEnd = officialEndRaw != null && Math.round(officialEndRaw) >= liveEnd ? Math.round(officialEndRaw) : liveEnd;
+    roundRanges.push({
+      round_num: rn,
+      start: startTick,
+      liveStart,
+      liveEnd,
+      end: roundEnd,
+    });
+  }
+  roundRanges.sort((a, b) => a.start - b.start || a.round_num - b.round_num);
+
+  if (!roundRanges.length) {
+    return {
+      ticks: [],
+      tickTiers: new Map(),
+      adaptiveHz: true,
+      baseIntervalTicks: safeQuietStep,
+      eventIntervalTicks: safeCombatStep,
+      combatIntervalTicks: safeCombatStep,
+      utilityIntervalTicks: safeUtilityStep,
+      quietIntervalTicks: safeQuietStep,
+      freezeIntervalTicks: safeFreezeStep,
+      eventWindowSampling: 'none',
+      eventCount: 0,
+      stats: {
+        total_ticks: 0,
+        combat_64hz_ticks: 0,
+        utility_ticks: 0,
+        quiet_8hz_ticks: 0,
+        freeze_2hz_ticks: 0,
+        ratio_64hz_to_8hz: 0,
+        combat_share_pct: 0,
+        estimated_frames_10p: 0,
+        rounds_covered: 0,
+        combat_windows_count: 0,
+        utility_windows_count: 0,
+        close_fire_accepted: 0,
+        far_fire_skipped: 0,
+        density_multiplier_vs_v4: 0,
+        capped: false,
+      },
+    };
+  }
+
+  const findRound = (evTick, evRn) => {
+    if (evRn != null) {
+      const target = roundRanges.find((w) => w.round_num === Math.round(evRn));
+      if (target) return target;
+    }
+    return roundRanges.find((w) => evTick >= w.start && evTick <= w.end) || null;
+  };
+
+  const combatEventsByRound = new Map();
+  const utilitySpansByRound = new Map();
+  const fallbackFireRefByRound = new Map();
+  const pushToMapList = (map, key, val) => {
+    let list = map.get(key);
+    if (!list) {
+      list = [];
+      map.set(key, list);
+    }
+    list.push(val);
+  };
+
+  const keyBombTypes = new Set(['planted', 'defused', 'exploded', 'beginplant', 'begindefuse']);
+  let totalCombatEvents = 0;
+
+  // 1) Kills -> Combat (+-1.0s @ 64Hz) & Utility (+-2.0s @ 16-32Hz)
+  for (const k of (Array.isArray(kills) ? kills : [])) {
+    const tk = finiteOrNull(k?.tick);
+    if (tk == null || tk < 0) continue;
+    const cleanTick = Math.round(tk);
+    const r = findRound(cleanTick, finiteOrNull(k?.round_num));
+    if (!r || cleanTick < r.liveStart || cleanTick > r.end) continue;
+    pushToMapList(combatEventsByRound, r.round_num, cleanTick);
+    pushToMapList(fallbackFireRefByRound, r.round_num, cleanTick);
+    pushToMapList(utilitySpansByRound, r.round_num, [Math.max(r.liveStart, cleanTick - utilityWinTicks), Math.min(r.liveEnd, cleanTick + utilityWinTicks)]);
+    totalCombatEvents += 1;
+  }
+
+  // 2) Damages (player_hurt) -> Combat (+-1.0s @ 64Hz)
+  for (const d of (Array.isArray(damages) ? damages : [])) {
+    const tk = finiteOrNull(d?.tick);
+    if (tk == null || tk < 0) continue;
+    const dmgVal = finiteOrNull(d?.dmg_health ?? d?.dmg ?? d?.damage);
+    if (dmgVal != null && dmgVal <= 0) continue;
+    const cleanTick = Math.round(tk);
+    const r = findRound(cleanTick, finiteOrNull(d?.round_num));
+    if (!r || cleanTick < r.liveStart || cleanTick > r.liveEnd) continue;
+    pushToMapList(combatEventsByRound, r.round_num, cleanTick);
+    pushToMapList(fallbackFireRefByRound, r.round_num, cleanTick);
+    totalCombatEvents += 1;
+  }
+
+  // 3) Bomb events -> Combat (+-1.0s @ 64Hz) & Utility (+-2.0s @ 16-32Hz for planted/defused)
+  for (const b of (Array.isArray(bomb) ? bomb : [])) {
+    const tk = finiteOrNull(b?.tick);
+    if (tk == null || tk < 0) continue;
+    const bType = String(b?.event || b?.type || b?.action || '').trim().toLowerCase();
+    if (bType && !keyBombTypes.has(bType)) continue;
+    const cleanTick = Math.round(tk);
+    const r = findRound(cleanTick, finiteOrNull(b?.round_num));
+    if (!r || cleanTick < r.liveStart || cleanTick > r.end) continue;
+    pushToMapList(combatEventsByRound, r.round_num, cleanTick);
+    totalCombatEvents += 1;
+    if (!bType || bType === 'planted' || bType === 'defused' || bType === 'exploded') {
+      pushToMapList(utilitySpansByRound, r.round_num, [Math.max(r.liveStart, cleanTick - utilityWinTicks), Math.min(r.liveEnd, cleanTick + utilityWinTicks)]);
+    }
+  }
+
+  // 4) Blinds (player_blind >= 0.45s) -> Combat (+-1.0s @ 64Hz)
+  for (const bl of (Array.isArray(blinds) ? blinds : [])) {
+    const tk = finiteOrNull(bl?.tick);
+    if (tk == null || tk < 0) continue;
+    const dur = finiteOrNull(bl?.duration ?? bl?.blind_duration);
+    if (dur != null && dur < 0.45) continue;
+    const cleanTick = Math.round(tk);
+    const r = findRound(cleanTick, finiteOrNull(bl?.round_num));
+    if (!r || cleanTick < r.liveStart || cleanTick > r.liveEnd) continue;
+    pushToMapList(combatEventsByRound, r.round_num, cleanTick);
+    pushToMapList(fallbackFireRefByRound, r.round_num, cleanTick);
+    totalCombatEvents += 1;
+  }
+
+  // 5) Sort fallback combat ticks per round & evaluate close weapon_fire events
+  for (const list of fallbackFireRefByRound.values()) {
+    list.sort((a, b) => a - b);
+  }
+  const posIndex = buildCloseFirePositionIndex(playerPositions);
+  let closeFireAccepted = 0;
+  let farFireSkipped = 0;
+  for (const sh of (Array.isArray(shots) ? shots : [])) {
+    const tk = finiteOrNull(sh?.tick);
+    if (tk == null || tk < 0) continue;
+    const cleanTick = Math.round(tk);
+    const r = findRound(cleanTick, finiteOrNull(sh?.round_num));
+    if (!r || cleanTick < r.liveStart || cleanTick > r.liveEnd) continue;
+    const verdict = isWeaponFireNearEnemy(sh, r.round_num, posIndex, fallbackFireRefByRound.get(r.round_num) || null, {
+      closeFireRadius,
+      tickRate: safeTickRate,
+    });
+    if (verdict.accepted) {
+      pushToMapList(combatEventsByRound, r.round_num, cleanTick);
+      closeFireAccepted += 1;
+      totalCombatEvents += 1;
+    } else {
+      farFireSkipped += 1;
+    }
+  }
+
+  // 6) Utility flight spans from grenade trajectory entities, grenadeThrows, smokes, fires
+  const grenadeEntitySpans = new Map();
+  for (const g of (Array.isArray(grenades) ? grenades : [])) {
+    const tk = finiteOrNull(g?.tick ?? g?.start_tick);
+    if (tk == null || tk < 0) continue;
+    const cleanTick = Math.round(tk);
+    const r = findRound(cleanTick, finiteOrNull(g?.round_num));
+    if (!r || cleanTick < r.liveStart || cleanTick > r.liveEnd) continue;
+    const ent = g?.entity_id ?? g?.grenade_entity_id ?? g?.projectile_entity_id;
+    const startTk = finiteOrNull(g?.start_tick);
+    const endTk = finiteOrNull(g?.end_tick);
+    if (startTk != null && endTk != null && endTk >= startTk) {
+      const lo = Math.max(r.liveStart, Math.round(startTk));
+      const hi = Math.min(r.liveEnd, Math.min(lo + maxGrenadeFlightTicks, Math.round(endTk)));
+      pushToMapList(utilitySpansByRound, r.round_num, [lo, hi]);
+    } else if (ent != null && String(ent).trim() !== '' && String(ent).trim() !== '0') {
+      const key = `${r.round_num}:${String(ent).trim()}`;
+      const cur = grenadeEntitySpans.get(key);
+      if (!cur) grenadeEntitySpans.set(key, { rn: r.round_num, min: cleanTick, max: cleanTick, liveStart: r.liveStart, liveEnd: r.liveEnd });
+      else {
+        if (cleanTick < cur.min) cur.min = cleanTick;
+        if (cleanTick > cur.max) cur.max = cleanTick;
+      }
+    } else {
+      const lo = Math.max(r.liveStart, cleanTick - Math.round(safeTickRate * 0.5));
+      const hi = Math.min(r.liveEnd, cleanTick + Math.round(safeTickRate * 0.5));
+      pushToMapList(utilitySpansByRound, r.round_num, [lo, hi]);
+    }
+  }
+  for (const span of grenadeEntitySpans.values()) {
+    const lo = Math.max(span.liveStart, span.min);
+    const hi = Math.min(span.liveEnd, Math.min(lo + maxGrenadeFlightTicks, span.max));
+    if (hi >= lo) pushToMapList(utilitySpansByRound, span.rn, [lo, hi]);
+  }
+  const defaultFlightTicks = Math.max(safeUtilityStep, Math.round(safeTickRate * 1.8));
+  for (const gt of (Array.isArray(grenadeThrows) ? grenadeThrows : [])) {
+    const tk = finiteOrNull(gt?.tick);
+    if (tk == null || tk < 0) continue;
+    const cleanTick = Math.round(tk);
+    const r = findRound(cleanTick, finiteOrNull(gt?.round_num));
+    if (!r || cleanTick < r.liveStart || cleanTick > r.liveEnd) continue;
+    const lo = Math.max(r.liveStart, cleanTick);
+    const hi = Math.min(r.liveEnd, cleanTick + defaultFlightTicks);
+    pushToMapList(utilitySpansByRound, r.round_num, [lo, hi]);
+  }
+  for (const u of [...(Array.isArray(smokes) ? smokes : []), ...(Array.isArray(fires) ? fires : [])]) {
+    const tk = finiteOrNull(u?.start_tick ?? u?.tick);
+    if (tk == null || tk < 0) continue;
+    const cleanTick = Math.round(tk);
+    const r = findRound(cleanTick, finiteOrNull(u?.round_num));
+    if (!r || cleanTick < r.liveStart || cleanTick > r.liveEnd) continue;
+    const lo = Math.max(r.liveStart, cleanTick - Math.round(safeTickRate * 1.2));
+    const hi = Math.min(r.liveEnd, cleanTick + Math.round(safeTickRate * 0.5));
+    pushToMapList(utilitySpansByRound, r.round_num, [lo, hi]);
+  }
+
+  // 7) Assign highest-priority tier per tick: combat (4) > utility (3) > quiet (2) > freeze (1)
+  const TIER_RANK = { freeze: 1, quiet: 2, utility: 3, combat: 4 };
+  const tickTierMap = new Map();
+  const priorityTicks = new Set();
+  const setTickTier = (t, tier, isPriority = false) => {
+    const prev = tickTierMap.get(t);
+    if (!prev || TIER_RANK[tier] > TIER_RANK[prev]) {
+      tickTierMap.set(t, tier);
+    }
+    if (isPriority) priorityTicks.add(t);
+  };
+
+  let combatWindowsCount = 0;
+  let utilityWindowsCount = 0;
+
+  for (const r of roundRanges) {
+    // Freeze window: [start .. liveStart) @ 2Hz
+    if (r.liveStart > r.start) {
+      for (let t = r.start; t < r.liveStart; t += safeFreezeStep) {
+        setTickTier(t, 'freeze', t === r.start);
+      }
+      setTickTier(r.start, 'freeze', true);
+    }
+
+    // Post-round window: (liveEnd .. end] @ 2Hz
+    if (r.end > r.liveEnd) {
+      for (let t = r.liveEnd + safeFreezeStep; t < r.end; t += safeFreezeStep) {
+        setTickTier(t, 'freeze', false);
+      }
+      setTickTier(r.end, 'freeze', true);
+    }
+
+    // Quiet live baseline: [liveStart .. liveEnd] @ 8Hz
+    for (let t = r.liveStart; t <= r.liveEnd; t += safeQuietStep) {
+      setTickTier(t, 'quiet', t === r.liveStart);
+    }
+    setTickTier(r.liveStart, 'quiet', true);
+    setTickTier(r.liveEnd, 'quiet', true);
+
+    // Utility flight & setup windows: @ 16-32Hz
+    const mergedUtility = mergeTickIntervals(utilitySpansByRound.get(r.round_num) || []);
+    utilityWindowsCount += mergedUtility.length;
+    for (const [lo, hi] of mergedUtility) {
+      const alignedStart = r.liveStart + Math.ceil((lo - r.liveStart) / safeUtilityStep) * safeUtilityStep;
+      for (let t = alignedStart; t <= hi; t += safeUtilityStep) {
+        if (t >= r.liveStart && t <= r.liveEnd) setTickTier(t, 'utility', false);
+      }
+    }
+
+    // Combat burst windows: +-1.0s @ 64Hz (highest priority)
+    const rawCombatEvents = combatEventsByRound.get(r.round_num) || [];
+    const combatRawSpans = rawCombatEvents.map((et) => [Math.max(r.liveStart, et - combatWinTicks), Math.min(r.liveEnd, et + combatWinTicks)]);
+    const mergedCombat = mergeTickIntervals(combatRawSpans);
+    combatWindowsCount += mergedCombat.length;
+    for (const [lo, hi] of mergedCombat) {
+      for (let t = lo; t <= hi; t += safeCombatStep) {
+        setTickTier(t, 'combat', false);
+      }
+    }
+    for (const et of rawCombatEvents) {
+      setTickTier(et, 'combat', true);
+    }
+  }
+
+  let sortedTicks = Array.from(tickTierMap.keys()).sort((a, b) => a - b);
+  const cap = Math.max(1, Math.round(Number(maxTicks) || MAX_ADAPTIVE_REPLAY_TICK_TARGETS));
+  let capped = false;
+
+  if (sortedTicks.length > cap) {
+    capped = true;
+    const kept = new Set();
+    const priorityArr = Array.from(priorityTicks).sort((a, b) => a - b);
+    if (priorityArr.length >= cap) {
+      const pStep = priorityArr.length / cap;
+      for (let i = 0; i < cap; i++) {
+        kept.add(priorityArr[Math.min(priorityArr.length - 1, Math.floor(i * pStep))]);
+      }
+    } else {
+      for (const pt of priorityArr) kept.add(pt);
+      const remaining = cap - kept.size;
+      const nonPriorityByTier = {
+        combat: [],
+        utility: [],
+        quiet: [],
+        freeze: [],
+      };
+      for (const t of sortedTicks) {
+        if (kept.has(t)) continue;
+        const tier = tickTierMap.get(t) || 'quiet';
+        if (nonPriorityByTier[tier]) nonPriorityByTier[tier].push(t);
+        else nonPriorityByTier.quiet.push(t);
+      }
+      const addThinned = (cands, quota) => {
+        if (quota <= 0 || !cands.length) return 0;
+        if (cands.length <= quota) {
+          for (const t of cands) kept.add(t);
+          return cands.length;
+        }
+        const step = cands.length / quota;
+        for (let i = 0; i < quota; i++) {
+          kept.add(cands[Math.min(cands.length - 1, Math.floor(i * step))]);
+        }
+        return quota;
+      };
+      // Reserve baseline coverage for quiet/utility/freeze rotation so all tiers stay continuous across every round
+      const quietQuota = Math.min(nonPriorityByTier.quiet.length, Math.floor(remaining * 0.20));
+      const utilityQuota = Math.min(nonPriorityByTier.utility.length, Math.floor(remaining * 0.10));
+      const freezeQuota = Math.min(nonPriorityByTier.freeze.length, Math.floor(remaining * 0.05));
+      let used = 0;
+      used += addThinned(nonPriorityByTier.quiet, quietQuota);
+      used += addThinned(nonPriorityByTier.utility, utilityQuota);
+      used += addThinned(nonPriorityByTier.freeze, freezeQuota);
+      // Spend remaining budget prioritizing combat bursts (64Hz), then leftover utility/quiet/freeze
+      const afterSkeleton = remaining - used;
+      used += addThinned(nonPriorityByTier.combat, Math.min(nonPriorityByTier.combat.length, afterSkeleton));
+      for (const tierName of ['utility', 'quiet', 'freeze']) {
+        if (remaining - used <= 0) break;
+        const extra = nonPriorityByTier[tierName].filter((t) => !kept.has(t));
+        used += addThinned(extra, Math.min(extra.length, remaining - used));
+      }
+    }
+    sortedTicks = Array.from(kept).sort((a, b) => a - b);
+    for (const key of Array.from(tickTierMap.keys())) {
+      if (!kept.has(key)) tickTierMap.delete(key);
+    }
+  }
+
+  let combat64HzTicks = 0;
+  let utilityTicks = 0;
+  let quiet8HzTicks = 0;
+  let freeze2HzTicks = 0;
+  for (const t of sortedTicks) {
+    const tier = tickTierMap.get(t);
+    if (tier === 'combat') combat64HzTicks += 1;
+    else if (tier === 'utility') utilityTicks += 1;
+    else if (tier === 'quiet') quiet8HzTicks += 1;
+    else freeze2HzTicks += 1;
+  }
+
+  // Estimate legacy v4.0 baseline tick count (base=16 across live windows) for density ratio
+  const legacyV4Ticks = roundRanges.reduce((acc, r) => acc + Math.floor((r.end - r.liveStart) / REPLAY_BASE_INTERVAL_TICKS) + 1, 0);
+  const ratio64To8 = quiet8HzTicks > 0 ? Math.round((combat64HzTicks / quiet8HzTicks) * 100) / 100 : (combat64HzTicks > 0 ? combat64HzTicks : 0);
+  const totalTicks = sortedTicks.length;
+
+  return {
+    ticks: sortedTicks,
+    tickTiers: tickTierMap,
+    adaptiveHz: true,
+    baseIntervalTicks: safeQuietStep,
+    eventIntervalTicks: safeCombatStep,
+    combatIntervalTicks: safeCombatStep,
+    utilityIntervalTicks: safeUtilityStep,
+    quietIntervalTicks: safeQuietStep,
+    freezeIntervalTicks: safeFreezeStep,
+    eventWindowSampling: totalCombatEvents > 0 || utilityWindowsCount > 0 ? 'enabled' : 'none',
+    eventCount: totalCombatEvents,
+    stats: {
+      total_ticks: totalTicks,
+      combat_64hz_ticks: combat64HzTicks,
+      utility_ticks: utilityTicks,
+      quiet_8hz_ticks: quiet8HzTicks,
+      freeze_2hz_ticks: freeze2HzTicks,
+      ratio_64hz_to_8hz: ratio64To8,
+      combat_share_pct: totalTicks > 0 ? Math.round((combat64HzTicks / totalTicks) * 1000) / 10 : 0,
+      estimated_frames_10p: totalTicks * 10,
+      rounds_covered: roundRanges.length,
+      combat_windows_count: combatWindowsCount,
+      utility_windows_count: utilityWindowsCount,
+      close_fire_accepted: closeFireAccepted,
+      far_fire_skipped: farFireSkipped,
+      density_multiplier_vs_v4: legacyV4Ticks > 0 ? Math.round((totalTicks / legacyV4Ticks) * 100) / 100 : 0,
+      capped,
+    },
+  };
+}
+
+function collectReplaySnapshotTickTargets({
+  shots = [],
+  damages = [],
+  kills = [],
+  bomb = [],
+  blinds = [],
+  grenades = [],
+  grenadeThrows = [],
+  smokes = [],
+  fires = [],
+  playerPositions = [],
   rounds = [],
   tickRate = 64,
   baseIntervalTicks = REPLAY_BASE_INTERVAL_TICKS,
   eventIntervalTicks = REPLAY_EVENT_INTERVAL_TICKS,
   eventWindowSec = REPLAY_EVENT_WINDOW_SEC,
   maxTicks = MAX_REPLAY_TICK_TARGETS,
+  adaptiveHz = false,
+  combatIntervalTicks = REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS,
+  utilityIntervalTicks = REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS,
+  quietIntervalTicks = REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS,
+  freezeIntervalTicks = REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS,
+  combatWindowSec = REPLAY_ADAPTIVE_COMBAT_WINDOW_SEC,
+  utilityWindowSec = REPLAY_ADAPTIVE_UTILITY_WINDOW_SEC,
+  closeFireRadius = REPLAY_ADAPTIVE_CLOSE_FIRE_RADIUS,
 } = {}) {
+  if (adaptiveHz === true) {
+    return collectAdaptiveReplayTickTargets({
+      shots,
+      damages,
+      kills,
+      bomb,
+      blinds,
+      grenades,
+      grenadeThrows,
+      smokes,
+      fires,
+      playerPositions,
+      rounds,
+      tickRate,
+      combatIntervalTicks,
+      utilityIntervalTicks,
+      quietIntervalTicks,
+      freezeIntervalTicks,
+      combatWindowSec,
+      utilityWindowSec,
+      closeFireRadius,
+      maxTicks,
+    });
+  }
   const safeBase = Math.max(1, Math.round(Number(baseIntervalTicks) || REPLAY_BASE_INTERVAL_TICKS));
   const safeEventStep = Math.max(1, Math.min(safeBase, Math.round(Number(eventIntervalTicks) || REPLAY_EVENT_INTERVAL_TICKS)));
   const safeTickRate = Math.max(1, Number(tickRate) || 64);
@@ -1027,6 +1649,8 @@ function buildRoundSnapshotsByPlayer(snapshotRows = [], {
   quantization = 0.25,
   baseIntervalTicks = REPLAY_BASE_INTERVAL_TICKS,
   eventWindowSampling = 'enabled',
+  adaptiveHz = null,
+  combatIntervalTicks = null,
   validPlayerIds = null,
 } = {}) {
   const q = Number.isFinite(Number(quantization)) && Number(quantization) > 0 ? Number(quantization) : 0.25;
@@ -1034,6 +1658,10 @@ function buildRoundSnapshotsByPlayer(snapshotRows = [], {
     ? Math.round(Number(baseIntervalTicks))
     : null;
   const eventWindow = eventWindowSampling === 'enabled' ? 'enabled' : 'none';
+  const safeAdaptive = typeof adaptiveHz === 'boolean' ? adaptiveHz : null;
+  const safeCombatInterval = combatIntervalTicks != null && Number.isFinite(Number(combatIntervalTicks)) && Number(combatIntervalTicks) >= 1
+    ? Math.round(Number(combatIntervalTicks))
+    : null;
   const rowsByPlayer = new Map();
 
   for (const row of (Array.isArray(snapshotRows) ? snapshotRows : [])) {
@@ -1089,6 +1717,8 @@ function buildRoundSnapshotsByPlayer(snapshotRows = [], {
       sampling: {
         base_interval_ticks: baseInterval,
         event_window_sampling: eventWindow,
+        ...(safeAdaptive !== null ? { adaptive_hz: safeAdaptive } : {}),
+        ...(safeCombatInterval !== null ? { combat_interval_ticks: safeCombatInterval } : {}),
       },
       columns: [...REPLAY_SNAPSHOT_COLUMNS],
       rows: sortedRows,
@@ -1374,6 +2004,12 @@ function enforceDeepJsonSizeBudget(deep, overview = null, {
           ps.rows = compactSnapshotRowsForBudget(ps.rows, stride, importantTicks);
           if (ps.sampling) {
             ps.sampling.base_interval_ticks = Math.max(stride, Number(ps.sampling.base_interval_ticks) || stride);
+            if (Object.prototype.hasOwnProperty.call(ps.sampling, 'adaptive_hz')) {
+              ps.sampling.adaptive_hz = false;
+            }
+            if (Object.prototype.hasOwnProperty.call(ps.sampling, 'combat_interval_ticks')) {
+              ps.sampling.combat_interval_ticks = Math.max(stride, Number(ps.sampling.combat_interval_ticks) || stride);
+            }
           }
         }
       }
@@ -1392,6 +2028,12 @@ function enforceDeepJsonSizeBudget(deep, overview = null, {
         ps.rows = compactSnapshotRowsForBudget(ps.rows, Number.MAX_SAFE_INTEGER, null);
         if (ps.sampling) {
           ps.sampling.event_window_sampling = 'none';
+          if (Object.prototype.hasOwnProperty.call(ps.sampling, 'adaptive_hz')) {
+            ps.sampling.adaptive_hz = false;
+          }
+          if (Object.prototype.hasOwnProperty.call(ps.sampling, 'combat_interval_ticks')) {
+            ps.sampling.combat_interval_ticks = null;
+          }
         }
       }
     }
@@ -3023,7 +3665,7 @@ function computeMatchMindRating({
   };
 }
 
-function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true } = {}) {
+function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adaptiveReplayHz = true } = {}) {
   const started = Date.now();
   const warnings = [];
   const resolvedDem = path.resolve(demPath);
@@ -4572,26 +5214,61 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true } = {
   let replaySnapshots = [];
   let replaySamplingMeta = {
     requested: Boolean(includeReplaySnapshots),
-    base_interval_ticks: REPLAY_BASE_INTERVAL_TICKS,
-    event_interval_ticks: REPLAY_EVENT_INTERVAL_TICKS,
+    adaptive_hz: Boolean(adaptiveReplayHz),
+    base_interval_ticks: adaptiveReplayHz ? REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS : REPLAY_BASE_INTERVAL_TICKS,
+    event_interval_ticks: adaptiveReplayHz ? REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS : REPLAY_EVENT_INTERVAL_TICKS,
+    combat_interval_ticks: adaptiveReplayHz ? REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS : null,
+    utility_interval_ticks: adaptiveReplayHz ? REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS : null,
+    quiet_interval_ticks: adaptiveReplayHz ? REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS : null,
+    freeze_interval_ticks: adaptiveReplayHz ? REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS : null,
     event_window_sampling: 'none',
+    adaptive_stats: null,
   };
   if (includeReplaySnapshots) {
-    const replayPlan = collectReplaySnapshotTickTargets({
-      kills,
-      bomb,
-      rounds,
-      tickRate,
-      baseIntervalTicks: REPLAY_BASE_INTERVAL_TICKS,
-      eventIntervalTicks: REPLAY_EVENT_INTERVAL_TICKS,
-      eventWindowSec: REPLAY_EVENT_WINDOW_SEC,
-      maxTicks: MAX_REPLAY_TICK_TARGETS,
-    });
+    const replayPlan = adaptiveReplayHz
+      ? collectAdaptiveReplayTickTargets({
+          shots: liveBallisticShots,
+          damages,
+          kills,
+          bomb,
+          blinds,
+          grenades,
+          grenadeThrows,
+          smokes,
+          fires,
+          playerPositions: playerTicks,
+          rounds,
+          tickRate,
+          combatIntervalTicks: REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS,
+          utilityIntervalTicks: REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS,
+          quietIntervalTicks: REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS,
+          freezeIntervalTicks: REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS,
+          combatWindowSec: REPLAY_ADAPTIVE_COMBAT_WINDOW_SEC,
+          utilityWindowSec: REPLAY_ADAPTIVE_UTILITY_WINDOW_SEC,
+          closeFireRadius: REPLAY_ADAPTIVE_CLOSE_FIRE_RADIUS,
+          maxTicks: MAX_ADAPTIVE_REPLAY_TICK_TARGETS,
+        })
+      : collectReplaySnapshotTickTargets({
+          kills,
+          bomb,
+          rounds,
+          tickRate,
+          baseIntervalTicks: REPLAY_BASE_INTERVAL_TICKS,
+          eventIntervalTicks: REPLAY_EVENT_INTERVAL_TICKS,
+          eventWindowSec: REPLAY_EVENT_WINDOW_SEC,
+          maxTicks: MAX_REPLAY_TICK_TARGETS,
+        });
     replaySamplingMeta = {
       requested: true,
+      adaptive_hz: Boolean(replayPlan.adaptiveHz),
       base_interval_ticks: replayPlan.baseIntervalTicks,
       event_interval_ticks: replayPlan.eventIntervalTicks,
+      combat_interval_ticks: replayPlan.adaptiveHz ? replayPlan.combatIntervalTicks : null,
+      utility_interval_ticks: replayPlan.adaptiveHz ? replayPlan.utilityIntervalTicks : null,
+      quiet_interval_ticks: replayPlan.adaptiveHz ? replayPlan.quietIntervalTicks : null,
+      freeze_interval_ticks: replayPlan.adaptiveHz ? replayPlan.freezeIntervalTicks : null,
       event_window_sampling: replayPlan.eventWindowSampling,
+      adaptive_stats: replayPlan.stats || null,
     };
     if (replayPlan.ticks.length) {
       emitProgress('decoding', 96, 'در حال استخراج فریم‌های بازپخش ۲بعدی بازیکنان...');
@@ -4792,7 +5469,7 @@ function buildPlayerCoachingMetrics(player, roundDataReliable) {
   return metrics;
 }
 
-function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match.overview.json', deepFile = 'match.deep.json' } = {}) {
+function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match.overview.json', deepFile = 'match.deep.json', deferSnapshotBudget = false } = {}) {
   const rounds = Array.isArray(parsed.datasets?.rounds) ? parsed.datasets.rounds.slice().sort((a, b) => num(a.round_num) - num(b.round_num)) : [];
   const kills = parsed.datasets?.kills || [];
   const damages = parsed.datasets?.damages || [];
@@ -5243,6 +5920,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const replayRequested = Boolean(replaySamplingRaw?.requested) || (replaySnapshotsInput !== null);
   const replayBaseInterval = replaySamplingRaw?.base_interval_ticks ?? REPLAY_BASE_INTERVAL_TICKS;
   const replayEventWindow = replaySamplingRaw?.event_window_sampling ?? 'enabled';
+  const replayAdaptiveHz = typeof replaySamplingRaw?.adaptive_hz === 'boolean' ? replaySamplingRaw.adaptive_hz : null;
+  const replayCombatInterval = replaySamplingRaw?.combat_interval_ticks ?? null;
   const replayRowsByRound = new Map();
   if (Array.isArray(replaySnapshotsInput) && replaySnapshotsInput.length) {
     for (const sr of replaySnapshotsInput) {
@@ -5759,6 +6438,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           quantization: scale,
           baseIntervalTicks: replayBaseInterval,
           eventWindowSampling: replayEventWindow,
+          adaptiveHz: replayAdaptiveHz,
+          combatIntervalTicks: replayCombatInterval,
         })
         : [],
       utility_throws: utilityByRound.get(rn) || [],
@@ -8854,9 +9535,21 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     },
   };
 
-  const sizeBudgetReport = enforceDeepJsonSizeBudget(deep, overview, {
-    budgetBytes: DEEP_JSON_BUDGET_BYTES,
-  });
+  const sizeBudgetReport = deferSnapshotBudget
+    ? {
+      applied: false,
+      deferred: true,
+      initialBytes: null,
+      finalBytes: null,
+      budgetBytes: DEEP_JSON_BUDGET_BYTES,
+      stage: 'none',
+      snapshotIntervalTicks: null,
+      trajectoriesCompacted: 0,
+      totalRowsAfter: countDeepReplayRows(deep).total,
+    }
+    : enforceDeepJsonSizeBudget(deep, overview, {
+      budgetBytes: DEEP_JSON_BUDGET_BYTES,
+    });
 
   const webPreview = {
     mvps_by_steamid: mvpsBySteamId,
@@ -8894,6 +9587,7 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
 
   const deepTarget = path.join(outResolved, `${stem}-${groupKey}.deep.json`);
   const overviewTarget = path.join(outResolved, `${stem}-${groupKey}.overview.json`);
+  const replayTarget = path.join(outResolved, `${stem}-${groupKey}.replay.bin.gz`);
   const reportTarget = path.join(outResolved, 'extraction-report.json');
 
   const sourceFiles = [
@@ -8908,7 +9602,63 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
     sourceFiles,
     overviewFile: path.basename(overviewTarget),
     deepFile: path.basename(deepTarget),
+    deferSnapshotBudget: true,
   });
+
+  let replayReportMeta = {
+    replay_file: null,
+    replay_bytes: 0,
+    replay_uncompressed_bytes: 0,
+    replay_compression_ratio: null,
+    replay_asset: null,
+  };
+  const totalSnapshotRowsForCodec = Array.isArray(deep?.rounds)
+    ? deep.rounds.reduce((sum, r) => (
+      sum + (Array.isArray(r?.snapshots_by_player)
+        ? r.snapshots_by_player.reduce((ps, p) => ps + (Array.isArray(p?.rows) ? p.rows.length : 0), 0)
+        : 0)
+    ), 0)
+    : 0;
+  if (totalSnapshotRowsForCodec > 0) {
+    emitProgress('generating', 48, 'در حال فشرده‌سازی ریپلی باینری (replay.bin.gz)...');
+    const replayFileName = path.basename(replayTarget);
+    const tickRateNum = Number(parsed.tickRate) || Number(parsed.header?.tick_rate) || 64;
+    const encodedReplay = encodeReplayToGzip(deep, {
+      fileName: replayFileName,
+      tickrate: tickRateNum,
+      adaptiveHz: Boolean(parsed.datasets?.replay_sampling?.adaptive_hz),
+    });
+    const replayTmp = `${replayTarget}.tmp-${process.pid}-${Date.now()}`;
+    await fs.promises.writeFile(replayTmp, encodedReplay.gzipBuffer);
+    await fs.promises.rename(replayTmp, replayTarget);
+    const slimRes = stripSnapshotsForSlimDeep(deep, encodedReplay.replayAsset, overview);
+    const slimBudgetReport = enforceDeepJsonSizeBudget(deep, overview, {
+      budgetBytes: DEEP_JSON_BUDGET_BYTES,
+    });
+    if (webPreview && typeof webPreview === 'object') {
+      webPreview.replay_asset = encodedReplay.replayAsset;
+      webPreview.deep_budget = {
+        ...slimBudgetReport,
+        deferred: false,
+        beforeReplayStripBytes: slimRes.beforeBytes,
+        savedByReplayAssetBytes: slimRes.savedBytes,
+      };
+    }
+    replayReportMeta = {
+      replay_file: replayFileName,
+      replay_bytes: encodedReplay.replayAsset.size_bytes,
+      replay_uncompressed_bytes: encodedReplay.replayAsset.uncompressed_bytes,
+      replay_compression_ratio: encodedReplay.stats.compressionRatio,
+      replay_asset: encodedReplay.replayAsset,
+    };
+  } else {
+    const fallbackBudgetReport = enforceDeepJsonSizeBudget(deep, overview, {
+      budgetBytes: DEEP_JSON_BUDGET_BYTES,
+    });
+    if (webPreview && typeof webPreview === 'object') {
+      webPreview.deep_budget = fallbackBudgetReport;
+    }
+  }
 
   emitProgress('generating', 55, 'در حال ذخیره فایل شواهد عمیق (deep.json)...');
   await writeJsonAtomic(deepTarget, deep);
@@ -8935,6 +9685,7 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
     elapsed_seconds: parsed.elapsedSeconds,
     overview_file: path.basename(overviewTarget),
     deep_file: path.basename(deepTarget),
+    ...replayReportMeta,
     web_preview: webPreview,
   };
 
@@ -9010,15 +9761,29 @@ export {
   REPLAY_SNAPSHOT_COLUMNS,
   REPLAY_BASE_INTERVAL_TICKS,
   REPLAY_EVENT_INTERVAL_TICKS,
+  REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS,
+  REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS,
+  REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS,
+  REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS,
+  REPLAY_ADAPTIVE_COMBAT_WINDOW_SEC,
+  REPLAY_ADAPTIVE_UTILITY_WINDOW_SEC,
+  REPLAY_ADAPTIVE_CLOSE_FIRE_RADIUS,
+  MAX_ADAPTIVE_REPLAY_TICK_TARGETS,
   DEEP_JSON_BUDGET_BYTES,
   DEEP_TRAJECTORY_MAX_POINTS,
   DEEP_TRAJECTORY_COMPACT_MAX_POINTS,
+  collectAdaptiveReplayTickTargets,
   collectReplaySnapshotTickTargets,
   extractReplaySnapshots,
   buildRoundSnapshotsByPlayer,
   encodeDeltaTrajectory,
   decodeDeltaTrajectory,
   enforceDeepJsonSizeBudget,
+  encodeMmr1Binary,
+  decodeMmr1Binary,
+  encodeReplayToGzip,
+  decodeReplayFromGzip,
+  stripSnapshotsForSlimDeep,
 };
 
 if (import.meta.url === `file://${process.argv[1]}` || path.basename(process.argv[1] || '') === 'node_pipeline.mjs') {

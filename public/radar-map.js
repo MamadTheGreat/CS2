@@ -2889,6 +2889,233 @@
     return out;
   }
 
+  function extractReplayCombatBurstRanges(round, startTick, endTick, options = {}) {
+    const sTick = Number.isFinite(Number(startTick)) ? Number(startTick) : 0;
+    const eTick = Number.isFinite(Number(endTick)) ? Number(endTick) : sTick;
+    const span = Math.max(0, eTick - sTick);
+    const snaps = Array.isArray(round?.snapshots_by_player) ? round.snapshots_by_player : [];
+    const optAdaptive = Boolean(options?.adaptiveHz);
+    const hasAdaptiveMeta = Boolean(
+      optAdaptive ||
+      (Number(round?.combat_frames) > 0) ||
+      snaps.some((ps) => ps?.sampling?.adaptive_hz === true || Number(ps?.sampling?.combat_interval_ticks) === 1)
+    );
+    if (!snaps.length || span <= 0) {
+      return { isAdaptive64Hz: hasAdaptiveMeta, ranges: [] };
+    }
+
+    const tickSet = new Set();
+    for (let i = 0; i < snaps.length; i += 1) {
+      const rows = Array.isArray(snaps[i]?.rows) ? snaps[i].rows : [];
+      for (let j = 0; j < rows.length; j += 1) {
+        const tk = Number(rows[j]?.[0]);
+        if (Number.isFinite(tk)) tickSet.add(Math.round(tk));
+      }
+    }
+    const ticks = Array.from(tickSet).sort((a, b) => a - b);
+    if (ticks.length < 2) {
+      return { isAdaptive64Hz: hasAdaptiveMeta, ranges: [] };
+    }
+
+    const ranges = [];
+    let bStart = null;
+    let bEnd = null;
+    for (let i = 1; i < ticks.length; i += 1) {
+      const prev = ticks[i - 1];
+      const cur = ticks[i];
+      const gap = cur - prev;
+      if (gap === 1) {
+        if (bStart === null) {
+          bStart = prev;
+          bEnd = cur;
+        } else {
+          bEnd = cur;
+        }
+      } else if (bStart !== null && gap <= 2) {
+        bEnd = cur;
+      } else if (bStart !== null) {
+        ranges.push({
+          startTick: bStart,
+          endTick: bEnd,
+          startRatio: Math.max(0, Math.min(1, (bStart - sTick) / span)),
+          endRatio: Math.max(0, Math.min(1, (bEnd - sTick) / span)),
+        });
+        bStart = null;
+        bEnd = null;
+      }
+    }
+    if (bStart !== null) {
+      ranges.push({
+        startTick: bStart,
+        endTick: bEnd,
+        startRatio: Math.max(0, Math.min(1, (bStart - sTick) / span)),
+        endRatio: Math.max(0, Math.min(1, (bEnd - sTick) / span)),
+      });
+    }
+
+    return {
+      isAdaptive64Hz: hasAdaptiveMeta || ranges.length > 0,
+      ranges,
+    };
+  }
+
+  function isTickInCombatBurst(ranges, tick) {
+    if (!Array.isArray(ranges) || !ranges.length) return false;
+    const tk = Number(tick);
+    if (!Number.isFinite(tk)) return false;
+    let lo = 0;
+    let hi = ranges.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const r = ranges[mid];
+      if (tk < r.startTick) hi = mid - 1;
+      else if (tk > r.endTick) lo = mid + 1;
+      else return true;
+    }
+    return false;
+  }
+
+  function extractReplayWinProbSparkline(round, startTick, endTick, overviewRound = null) {
+    const sTick = Number.isFinite(Number(startTick)) ? Number(startTick) : 0;
+    const eTick = Number.isFinite(Number(endTick)) ? Number(endTick) : sTick;
+    const span = Math.max(0, eTick - sTick);
+    const rawTimeline = Array.isArray(round?.win_prob_timeline) && round.win_prob_timeline.length > 0
+      ? round.win_prob_timeline
+      : (Array.isArray(overviewRound?.win_prob_timeline) && overviewRound.win_prob_timeline.length > 0
+          ? overviewRound.win_prob_timeline
+          : null);
+    const roundSwing = (round?.round_swing && typeof round.round_swing === 'object')
+      ? round.round_swing
+      : ((overviewRound?.round_swing && typeof overviewRound.round_swing === 'object') ? overviewRound.round_swing : null);
+
+    const clampPct = (v) => Math.max(0, Math.min(100, Math.round(v * 10) / 10));
+    const toNum = (v) => {
+      if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const points = [];
+    let isSummaryFallback = false;
+
+    if (rawTimeline) {
+      for (let i = 0; i < rawTimeline.length; i += 1) {
+        const pt = rawTimeline[i];
+        if (!pt || typeof pt !== 'object') continue;
+        const ctRaw = toNum(pt.ct_win_prob_pct ?? pt.ctProbPct);
+        const tRaw = toNum(pt.t_win_prob_pct ?? pt.tProbPct);
+        const ctPct = ctRaw !== null ? clampPct(ctRaw) : (tRaw !== null ? clampPct(100 - tRaw) : null);
+        if (ctPct === null) continue;
+        const tPct = tRaw !== null ? clampPct(tRaw) : clampPct(100 - ctPct);
+        const tk = toNum(pt.tick);
+        let ratio = 0;
+        if (tk !== null && span > 0) {
+          ratio = Math.max(0, Math.min(1, (tk - sTick) / span));
+        } else if (rawTimeline.length > 1) {
+          ratio = i / (rawTimeline.length - 1);
+        }
+        points.push({
+          tick: tk !== null ? Math.round(tk) : null,
+          ratio: Math.round(ratio * 10000) / 10000,
+          ctProbPct: ctPct,
+          tProbPct: tPct,
+          bombPlanted: Boolean(pt.bomb_planted),
+        });
+      }
+      points.sort((a, b) => a.ratio - b.ratio || ((a.tick ?? 0) - (b.tick ?? 0)));
+    } else if (roundSwing) {
+      const startCt = toNum(roundSwing.start_ct_prob_pct);
+      const endCt = toNum(roundSwing.end_ct_prob_pct);
+      if (startCt !== null && endCt !== null) {
+        isSummaryFallback = true;
+        const sc = clampPct(startCt);
+        const ec = clampPct(endCt);
+        points.push({ tick: sTick, ratio: 0, ctProbPct: sc, tProbPct: clampPct(100 - sc), bombPlanted: false });
+        points.push({ tick: eTick, ratio: 1, ctProbPct: ec, tProbPct: clampPct(100 - ec), bombPlanted: false });
+      }
+    }
+
+    if (!points.length) {
+      return {
+        available: false,
+        isSummaryFallback: false,
+        points: [],
+        startCtPct: null,
+        endCtPct: null,
+        winnerSide: round?.outcome?.winner_side || overviewRound?.outcome?.winner_side || null,
+      };
+    }
+
+    return {
+      available: true,
+      isSummaryFallback,
+      points,
+      startCtPct: points[0].ctProbPct,
+      endCtPct: points[points.length - 1].ctProbPct,
+      winnerSide: round?.outcome?.winner_side || overviewRound?.outcome?.winner_side || null,
+    };
+  }
+
+  function interpolateReplayWinProbAtRatio(winProbData, ratio) {
+    if (!winProbData || !winProbData.available || !Array.isArray(winProbData.points) || !winProbData.points.length) {
+      return null;
+    }
+    const r = Math.max(0, Math.min(1, Number(ratio) || 0));
+    const pts = winProbData.points;
+    let cur = pts[0];
+    for (let i = 1; i < pts.length; i += 1) {
+      if (pts[i].ratio <= r + 1e-6) cur = pts[i];
+      else break;
+    }
+    return {
+      ctProbPct: cur.ctProbPct,
+      tProbPct: cur.tProbPct,
+      bombPlanted: Boolean(cur.bombPlanted),
+      ratio: cur.ratio,
+    };
+  }
+
+  function buildWinProbSparklineSvgMarkup(winProbData, progress = 0) {
+    if (!winProbData || !winProbData.available || !Array.isArray(winProbData.points) || winProbData.points.length < 2) {
+      return '';
+    }
+    const pts = winProbData.points;
+    const coords = [];
+    // Step-hold line matching discrete CS2 win-probability events
+    for (let i = 0; i < pts.length; i += 1) {
+      const x = Math.round(pts[i].ratio * 1000) / 10;
+      const y = Math.round((100 - pts[i].ctProbPct) * 10) / 10;
+      if (i > 0 && !winProbData.isSummaryFallback) {
+        const prevY = Math.round((100 - pts[i - 1].ctProbPct) * 10) / 10;
+        coords.push(`${x},${prevY}`);
+      }
+      coords.push(`${x},${y}`);
+    }
+    if (pts[pts.length - 1].ratio < 1) {
+      const lastY = Math.round((100 - pts[pts.length - 1].ctProbPct) * 10) / 10;
+      coords.push(`100,${lastY}`);
+    }
+    const linePts = coords.join(' ');
+    const areaPts = `0,100 ${linePts} 100,100`;
+    const headX = Math.max(0, Math.min(100, Math.round((Number(progress) || 0) * 1000) / 10));
+    const cur = interpolateReplayWinProbAtRatio(winProbData, progress);
+    const headY = cur ? Math.round((100 - cur.ctProbPct) * 10) / 10 : 50;
+    return `<svg class="cs2-radar-replay-winprob-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="0" y1="50" x2="100" y2="50" class="cs2-radar-replay-wp-mid"></line>
+      <polygon points="${areaPts}" class="cs2-radar-replay-wp-area"></polygon>
+      <polyline points="${linePts}" class="cs2-radar-replay-wp-line"></polyline>
+      <line x1="${headX}" y1="0" x2="${headX}" y2="100" class="cs2-radar-replay-wp-head" data-fs-replay-wp-head></line>
+      <circle cx="${headX}" cy="${headY}" r="3.2" class="cs2-radar-replay-wp-dot" data-fs-replay-wp-dot></circle>
+    </svg>`;
+  }
+
+  function formatReplayWinProbBadgeText(wp) {
+    if (!wp || wp.ctProbPct == null) return '';
+    const ct = Math.round(Number(wp.ctProbPct));
+    const t = Math.round(Number(wp.tProbPct != null ? wp.tProbPct : (100 - ct)));
+    return ct >= t ? `CT ${ct}%` : `T ${t}%`;
+  }
+
   function renderReplayControllerBarHtml(opts = {}) {
     const isFa = Boolean(opts.isFa);
     const rounds = Array.isArray(opts.rounds) ? opts.rounds : [];
@@ -2901,12 +3128,21 @@
     const progress = Math.max(0, Math.min(1, Number(opts.progress) || 0));
     const sliderVal = Math.round(progress * 1000);
     const markers = Array.isArray(opts.markers) ? opts.markers : [];
+    const adaptiveHz = Boolean(opts.adaptiveHz);
+    const isCombatBurst = Boolean(opts.isCombatBurst);
+    const burstRanges = Array.isArray(opts.burstRanges) ? opts.burstRanges : [];
+    const winProbData = opts.winProbData && opts.winProbData.available ? opts.winProbData : null;
+    const curWinProb = winProbData ? interpolateReplayWinProbAtRatio(winProbData, progress) : null;
     const noFramesLabel = isFa ? 'بدون فریم' : 'no frames';
     const roundAria = isFa ? 'انتخاب راند برای پخش' : 'Select round for replay';
     const playLabel = playing ? (isFa ? 'توقف' : 'Pause') : (isFa ? 'پخش' : 'Play');
     const backAria = isFa ? '۵ ثانیه عقب' : 'Back 5 seconds';
     const fwdAria = isFa ? '۵ ثانیه جلو' : 'Forward 5 seconds';
     const scrubAria = isFa ? 'خط زمان راند' : 'Round timeline scrubber';
+    const i18nRef = globalRef?.CS2I18n;
+    const tReplay = (key, fallback) => (i18nRef && typeof i18nRef.t === 'function' ? i18nRef.t(key, undefined, fallback) : fallback);
+    const hzTitle = tReplay('radarReplay.adaptiveHzTitle', isFa ? 'نمونه‌برداری تطبیقی ۶۴ تیک در لحظهٔ درگیری داغ' : 'Adaptive 64Hz sampling during hot combat');
+    const wpAria = tReplay('radarReplay.winProbLiveAria', isFa ? 'احتمال برد زندهٔ راند' : 'Live round win probability');
 
     const roundOptionsHtml = rounds.map((r) => {
       const rn = Number(r.roundNumber);
@@ -2916,6 +3152,13 @@
       return `<option value="${rn}" data-has-frames="${r.hasReplayFrames === false ? '0' : '1'}"${selected}>${escHtml(`${baseLbl}${suffix}`)}</option>`;
     }).join('');
 
+    const burstBandsHtml = burstRanges.map((b) => {
+      const leftPct = Math.max(0, Math.min(100, (Number(b.startRatio) || 0) * 100));
+      const rightPct = Math.max(leftPct, Math.min(100, (Number(b.endRatio) || 0) * 100));
+      const widthPct = Math.max(0.5, rightPct - leftPct);
+      return `<i class="cs2-radar-replay-burst-band" style="inset-inline-start:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"></i>`;
+    }).join('');
+
     const markersHtml = markers.map((m) => {
       const pct = Math.max(0, Math.min(100, (Number(m.ratio) || 0) * 100)).toFixed(2);
       const kindCls = m.kind === 'plant' || m.kind === 'defuse' || m.kind === 'explode' ? `is-${m.kind}` : 'is-kill';
@@ -2923,6 +3166,19 @@
       const titleText = `${formatReplayClock(durationSec * (Number(m.ratio) || 0))} · ${m.label || m.kind}`;
       return `<i class="cs2-radar-replay-marker ${kindCls}${sideCls}" style="inset-inline-start:${pct}%" title="${escHtml(titleText)}"></i>`;
     }).join('');
+
+    const hzBadgeHtml = adaptiveHz
+      ? `<span class="cs2-radar-replay-hz dir-ltr tnum${isCombatBurst ? ' is-active' : ''}" data-fs-replay-hz data-active="${isCombatBurst ? '1' : '0'}" title="${escHtml(hzTitle)}" aria-live="off">64Hz</span>`
+      : '';
+
+    const wpText = curWinProb ? formatReplayWinProbBadgeText(curWinProb) : '';
+    const wpSideCls = curWinProb ? (curWinProb.ctProbPct >= curWinProb.tProbPct ? 'is-ct' : 'is-t') : '';
+    const winProbWrapHtml = winProbData
+      ? `<div class="cs2-radar-replay-winprob-wrap" dir="ltr" title="${escHtml(wpAria)}">
+          ${buildWinProbSparklineSvgMarkup(winProbData, progress)}
+          <span class="cs2-radar-replay-winprob-val tnum ${wpSideCls}" data-fs-replay-winprob aria-label="${escHtml(wpAria)}">${escHtml(wpText)}</span>
+        </div>`
+      : '';
 
     const speedButtonsHtml = REPLAY_SPEED_PRESETS.map((sp) => {
       const isAct = Math.abs(speed - sp) < 0.01;
@@ -2947,14 +3203,18 @@
             <button type="button" class="cs2-radar-replay-btn" data-fs-replay-action="step-forward" aria-label="${escHtml(fwdAria)}" title="${escHtml(fwdAria)}"${hasReplayFrames ? '' : ' disabled'}>5s»</button>
           </div>
           <span class="cs2-radar-replay-time dir-ltr tnum" data-fs-replay-time>${escHtml(`${formatReplayClock(elapsedSec)} / ${formatReplayClock(durationSec)}`)}</span>
+          ${hzBadgeHtml}
         </div>
         <div class="cs2-radar-replay-speed-seg dir-ltr" role="group" aria-label="${escHtml(isFa ? 'سرعت پخش' : 'Playback speed')}">
           ${speedButtonsHtml}
         </div>
       </div>
-      <div class="cs2-radar-replay-timeline" dir="ltr">
-        <div class="cs2-radar-replay-markers" aria-hidden="true">${markersHtml}</div>
-        <input type="range" class="cs2-radar-replay-scrubber" data-fs-replay-scrubber min="0" max="1000" step="1" value="${sliderVal}" aria-label="${escHtml(scrubAria)}"${hasReplayFrames ? '' : ' disabled'} />
+      <div class="cs2-radar-replay-timeline-row${winProbData ? ' has-winprob' : ''}" dir="ltr">
+        <div class="cs2-radar-replay-timeline" dir="ltr">
+          <div class="cs2-radar-replay-markers" aria-hidden="true">${burstBandsHtml}${markersHtml}</div>
+          <input type="range" class="cs2-radar-replay-scrubber" data-fs-replay-scrubber min="0" max="1000" step="1" value="${sliderVal}" aria-label="${escHtml(scrubAria)}"${hasReplayFrames ? '' : ' disabled'} />
+        </div>
+        ${winProbWrapHtml}
       </div>
       ${emptyNoticeHtml}
     </div>`;
@@ -2972,6 +3232,7 @@
     const hasSaveLineup = typeof callbacks.onSaveLineup === 'function';
     const savedLineupKeys = new Set(Array.isArray(callbacks.savedLineupKeys) ? callbacks.savedLineupKeys.map((k) => String(k || '')) : []);
     const deepDoc = callbacks.deepDoc || callbacks.replayDoc || null;
+    const overviewDoc = callbacks.overviewDoc || null;
     const externalReplayEngine = callbacks.replayEngine || null;
 
     let fsMode = callbacks.initialMode === 'replay' ? 'replay' : 'overview';
@@ -3050,6 +3311,11 @@
       return list.find((r) => Number(r?.round_number) === Number(roundNumber)) || null;
     };
 
+    const getOverviewRoundObj = (roundNumber) => {
+      const list = Array.isArray(overviewDoc?.rounds) ? overviewDoc.rounds : [];
+      return list.find((r) => Number(r?.round_number) === Number(roundNumber)) || null;
+    };
+
     const syncReplayFrameDom = (frame) => {
       currentReplayFrame = frame;
       if (fsMode !== 'replay') return;
@@ -3062,13 +3328,41 @@
           focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
         });
       }
+      const progressVal = Math.max(0, Math.min(1, Number(frame?.progress) || 0));
       const scrubber = modal.querySelector('[data-fs-replay-scrubber]');
       if (scrubber && !isScrubbing) {
-        scrubber.value = String(Math.round((Number(frame?.progress) || 0) * 1000));
+        scrubber.value = String(Math.round(progressVal * 1000));
       }
       const timeEl = modal.querySelector('[data-fs-replay-time]');
       if (timeEl) {
         timeEl.textContent = `${formatReplayClock(frame?.elapsedSec)} / ${formatReplayClock(frame?.durationSec)}`;
+      }
+      const hzEl = modal.querySelector('[data-fs-replay-hz]');
+      if (hzEl) {
+        const isBurst = Boolean(frame?.isCombatBurst);
+        hzEl.classList.toggle('is-active', isBurst);
+        hzEl.setAttribute('data-active', isBurst ? '1' : '0');
+      }
+      const wpValEl = modal.querySelector('[data-fs-replay-winprob]');
+      if (wpValEl) {
+        const wp = frame?.winProb || null;
+        if (wp && wp.ctProbPct != null) {
+          wpValEl.textContent = formatReplayWinProbBadgeText(wp);
+          const isCt = wp.ctProbPct >= (wp.tProbPct != null ? wp.tProbPct : (100 - wp.ctProbPct));
+          wpValEl.classList.toggle('is-ct', isCt);
+          wpValEl.classList.toggle('is-t', !isCt);
+        }
+        const headX = String(Math.round(progressVal * 1000) / 10);
+        const wpHead = modal.querySelector('[data-fs-replay-wp-head]');
+        if (wpHead) {
+          wpHead.setAttribute('x1', headX);
+          wpHead.setAttribute('x2', headX);
+        }
+        const wpDot = modal.querySelector('[data-fs-replay-wp-dot]');
+        if (wpDot && wp && wp.ctProbPct != null) {
+          wpDot.setAttribute('cx', headX);
+          wpDot.setAttribute('cy', String(Math.round((100 - wp.ctProbPct) * 10) / 10));
+        }
       }
       const playBtn = modal.querySelector('[data-fs-replay-action="toggle-play"]');
       if (playBtn) {
@@ -3085,6 +3379,7 @@
         replayEngine = createReplayEngine(deepDoc, {
           roundNumber: callbacks.initialRoundNumber != null ? callbacks.initialRoundNumber : null,
           tickRate: callbacks.tickRate || deepDoc?.coordinate_system?.tick_rate || DEFAULT_REPLAY_TICK_RATE,
+          overviewDoc,
           onFrame: (frame) => syncReplayFrameDom(frame),
         });
         ownsReplayEngine = true;
@@ -3190,7 +3485,16 @@
         const st = eng ? eng.getState() : null;
         const roundsList = eng ? eng.getRounds() : [];
         const rawRound = st ? getRawRoundObj(st.roundNumber) : null;
+        const ovRound = st ? getOverviewRoundObj(st.roundNumber) : null;
         const markers = st && rawRound ? extractReplayTimelineMarkers(rawRound, st.startTick, st.endTick) : [];
+        const burstInfo = st && rawRound
+          ? extractReplayCombatBurstRanges(rawRound, st.startTick, st.endTick, {
+              adaptiveHz: Boolean(deepDoc?.__replaySource?.adaptiveHz || deepDoc?.replay_asset?.adaptive_hz),
+            })
+          : { isAdaptive64Hz: false, ranges: [] };
+        const winProbData = st
+          ? extractReplayWinProbSparkline(rawRound, st.startTick, st.endTick, ovRound)
+          : { available: false, points: [] };
         replayBarHtml = renderReplayControllerBarHtml({
           isFa,
           rounds: roundsList,
@@ -3202,6 +3506,10 @@
           durationSec: currentReplayFrame?.durationSec ?? st?.durationSec ?? 0,
           progress: currentReplayFrame?.progress ?? st?.progress ?? 0,
           markers,
+          adaptiveHz: Boolean(currentReplayFrame?.adaptiveHz ?? burstInfo.isAdaptive64Hz),
+          isCombatBurst: Boolean(currentReplayFrame?.isCombatBurst),
+          burstRanges: burstInfo.ranges,
+          winProbData,
         });
       }
       const sideHtml = isReplay ? '' : renderFsEventSidePanel(dataset, selectedEvent, viewState, {
@@ -4006,6 +4314,757 @@
     };
   }
 
+  // =========================================================================
+  // MMR1 Binary Replay Decoder (v5.0 Action 3.2.1)
+  // Native DecompressionStream('gzip') + anti-bomb guard + transparent fallback
+  // + 100% legacy v4.0 snapshots_by_player compatibility + LRU cache (max 2)
+  // =========================================================================
+  const MMR1_MAGIC = 'MMR1';
+  const MMR1_MAGIC_BYTES = Object.freeze([0x4d, 0x4d, 0x52, 0x31]);
+  const MMR1_VERSION = 1;
+  const MMR1_HEADER_BYTES = 32;
+  const MMR1_MAX_PLAYERS = 16;
+  const MMR1_MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024; // 64 MB anti-bomb ceiling
+  const MMR1_FLAG_ADAPTIVE_HZ = 1 << 0;
+  const MMR1_FLAG_HAS_WEAPON_ID = 1 << 1;
+  const MMR1_FLAG_HAS_ECONOMY = 1 << 2;
+  const MMR1_FLAG_HAS_ARMOR = 1 << 3;
+  const REPLAY_CACHE_MAX_MATCHES = 2;
+
+  const MMR1_P_DX = 1 << 0;
+  const MMR1_P_DY = 1 << 1;
+  const MMR1_P_DZ = 1 << 2;
+  const MMR1_P_DYAW = 1 << 3;
+  const MMR1_P_DPITCH = 1 << 4;
+  const MMR1_P_HEALTH = 1 << 5;
+  const MMR1_P_ARMOR = 1 << 6;
+  const MMR1_P_WEAPON = 1 << 7;
+  const MMR1_P_MONEY = 1 << 8;
+  const MMR1_P_EQUIP = 1 << 9;
+  const MMR1_P_NULL_MASK = 1 << 10;
+  const MMR1_P_STATE = 1 << 11;
+
+  const MMR1_N_X = 1 << 0;
+  const MMR1_N_Y = 1 << 1;
+  const MMR1_N_Z = 1 << 2;
+  const MMR1_N_YAW = 1 << 3;
+  const MMR1_N_PITCH = 1 << 4;
+  const MMR1_N_HEALTH = 1 << 5;
+  const MMR1_N_ARMOR = 1 << 6;
+  const MMR1_N_WEAPON = 1 << 7;
+  const MMR1_N_MONEY = 1 << 8;
+  const MMR1_N_EQUIP = 1 << 9;
+  const MMR1_ALL_NULL_MASK =
+    MMR1_N_X | MMR1_N_Y | MMR1_N_Z | MMR1_N_YAW | MMR1_N_PITCH |
+    MMR1_N_HEALTH | MMR1_N_ARMOR | MMR1_N_WEAPON | MMR1_N_MONEY | MMR1_N_EQUIP;
+
+  const MMR1_S_ALIVE_NULL = 1 << 0;
+  const MMR1_S_SCOPED = 1 << 1;
+  const MMR1_S_DUCKED = 1 << 2;
+  const MMR1_S_HAS_C4 = 1 << 3;
+
+  const MMR1_SNAPSHOT_COLUMNS = Object.freeze([
+    'tick', 'x_q', 'y_q', 'z_q', 'yaw_tenths', 'pitch_tenths',
+    'health', 'armor', 'alive', 'active_weapon', 'money', 'equipment_value',
+  ]);
+
+  function toReplayUint8Array(input) {
+    if (input instanceof Uint8Array) return input;
+    if (ArrayBuffer.isView(input)) {
+      return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    }
+    if (input instanceof ArrayBuffer) {
+      return new Uint8Array(input);
+    }
+    return null;
+  }
+
+  function hasMmr1Magic(bytes) {
+    return Boolean(
+      bytes &&
+      bytes.byteLength >= 4 &&
+      bytes[0] === MMR1_MAGIC_BYTES[0] &&
+      bytes[1] === MMR1_MAGIC_BYTES[1] &&
+      bytes[2] === MMR1_MAGIC_BYTES[2] &&
+      bytes[3] === MMR1_MAGIC_BYTES[3]
+    );
+  }
+
+  function createMmr1Reader(bytes, startOffset, endOffset) {
+    let pos = startOffset;
+    const end = endOffset;
+    const requireBytes = (count) => {
+      if (pos + count > end) {
+        throw new RangeError(`MMR1 truncated stream: need ${count} byte(s) at offset ${pos}, end=${end}`);
+      }
+    };
+    return {
+      readU8() {
+        requireBytes(1);
+        return bytes[pos++];
+      },
+      readU16LE() {
+        requireBytes(2);
+        const v = bytes[pos] | (bytes[pos + 1] << 8);
+        pos += 2;
+        return v;
+      },
+      readUvarint() {
+        let shift = 0;
+        let result = 0;
+        let bigResult = null;
+        for (let i = 0; i < 10; i++) {
+          requireBytes(1);
+          const b = bytes[pos++];
+          if (bigResult !== null) {
+            bigResult |= BigInt(b & 0x7f) << BigInt(shift);
+            if ((b & 0x80) === 0) {
+              const asNum = Number(bigResult);
+              if (!Number.isSafeInteger(asNum)) throw new RangeError('MMR1 uvarint exceeds safe integer range');
+              return asNum;
+            }
+          } else if (shift >= 28) {
+            bigResult = BigInt(result) | (BigInt(b & 0x7f) << BigInt(shift));
+            if ((b & 0x80) === 0) {
+              const asNum = Number(bigResult);
+              if (!Number.isSafeInteger(asNum)) throw new RangeError('MMR1 uvarint exceeds safe integer range');
+              return asNum;
+            }
+          } else {
+            result |= (b & 0x7f) << shift;
+            if ((b & 0x80) === 0) return result >>> 0;
+          }
+          shift += 7;
+        }
+        throw new RangeError('MMR1 malformed varint (>10 bytes)');
+      },
+      readZigzagVarint() {
+        let shift = 0;
+        let zz = 0n;
+        for (let i = 0; i < 10; i++) {
+          requireBytes(1);
+          const b = bytes[pos++];
+          zz |= BigInt(b & 0x7f) << BigInt(shift);
+          if ((b & 0x80) === 0) {
+            const decoded = (zz & 1n) === 0n ? (zz >> 1n) : -((zz >> 1n) + 1n);
+            const asNum = Number(decoded);
+            if (!Number.isSafeInteger(asNum)) throw new RangeError('MMR1 zigzag varint exceeds safe integer range');
+            return asNum;
+          }
+          shift += 7;
+        }
+        throw new RangeError('MMR1 malformed zigzag varint (>10 bytes)');
+      },
+    };
+  }
+
+  function createMmr1EmptyPrevState() {
+    return {
+      x_q: null,
+      y_q: null,
+      z_q: null,
+      yaw_tenths: null,
+      pitch_tenths: null,
+      health: null,
+      armor: null,
+      weapon_idx: 0,
+      money: null,
+      equipment_value: null,
+      null_mask: MMR1_ALL_NULL_MASK,
+      alive: null,
+      scoped: false,
+      ducked: false,
+      has_c4: false,
+    };
+  }
+
+  function packMmr1StateByte(row) {
+    let s = 0;
+    if (row.alive === null) s |= MMR1_S_ALIVE_NULL;
+    if (row.scoped) s |= MMR1_S_SCOPED;
+    if (row.ducked) s |= MMR1_S_DUCKED;
+    if (row.has_c4) s |= MMR1_S_HAS_C4;
+    return s;
+  }
+
+  function decodeMmr1Binary(inputBytes) {
+    const bytes = toReplayUint8Array(inputBytes);
+    if (!bytes || bytes.byteLength < MMR1_HEADER_BYTES) {
+      throw new RangeError('MMR1 invalid input: buffer shorter than 32-byte header');
+    }
+    if (!hasMmr1Magic(bytes)) {
+      throw new Error('MMR1 invalid magic header');
+    }
+
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const version = view.getUint16(4, true);
+    if (version !== MMR1_VERSION) {
+      throw new Error(`MMR1 unsupported version: ${version}`);
+    }
+    const tickrate = view.getUint16(6, true);
+    const roundCount = view.getUint16(8, true);
+    const playerCount = view.getUint16(10, true);
+    const flags = view.getUint32(12, true);
+    const metadataLength = view.getUint32(16, true);
+
+    if (playerCount > MMR1_MAX_PLAYERS) {
+      throw new RangeError(`MMR1 invalid playerCount: ${playerCount}`);
+    }
+    const metaStart = MMR1_HEADER_BYTES;
+    const metaEnd = metaStart + metadataLength;
+    if (metaEnd > bytes.byteLength) {
+      throw new RangeError(`MMR1 truncated metadata block: need ${metadataLength} byte(s)`);
+    }
+
+    const DecoderCtor = (typeof TextDecoder === 'function') ? TextDecoder : globalRef?.TextDecoder;
+    if (typeof DecoderCtor !== 'function') {
+      throw new Error('MMR1 TextDecoder unavailable in current runtime');
+    }
+    const textDecoder = new DecoderCtor('utf-8', { fatal: true });
+    const metadata = JSON.parse(textDecoder.decode(bytes.subarray(metaStart, metaEnd)));
+    const playerIds = Array.isArray(metadata?.playerIds) ? metadata.playerIds : [];
+    const weaponDict = Array.isArray(metadata?.weaponDict) ? metadata.weaponDict : [];
+    const roundMetaList = Array.isArray(metadata?.rounds) ? metadata.rounds : [];
+    const quantization = Number.isFinite(Number(metadata?.q)) && Number(metadata.q) > 0
+      ? Number(metadata.q)
+      : DEFAULT_REPLAY_QUANTIZATION;
+
+    if (playerIds.length !== playerCount) {
+      throw new Error(`MMR1 header/metadata playerCount mismatch: ${playerCount} vs ${playerIds.length}`);
+    }
+    if (roundMetaList.length !== roundCount) {
+      throw new Error(`MMR1 header/metadata roundCount mismatch: ${roundCount} vs ${roundMetaList.length}`);
+    }
+
+    const adaptiveHz = Boolean(flags & MMR1_FLAG_ADAPTIVE_HZ);
+    const payloadBase = metaEnd;
+    const decodedRounds = [];
+    let totalFrames = 0;
+    let totalPlayerSamples = 0;
+    let totalCombatBurstFrames = 0;
+
+    for (let rIdx = 0; rIdx < roundMetaList.length; rIdx++) {
+      const rm = roundMetaList[rIdx];
+      const startOffset = payloadBase + (Number(rm.byte_offset) || 0);
+      const nextMeta = roundMetaList[rIdx + 1];
+      const endOffset = nextMeta
+        ? payloadBase + (Number(nextMeta.byte_offset) || 0)
+        : bytes.byteLength;
+      if (startOffset < payloadBase || startOffset > bytes.byteLength || endOffset < startOffset || endOffset > bytes.byteLength) {
+        throw new RangeError(`MMR1 invalid round byte_offset for round ${rm?.round_number}`);
+      }
+
+      const reader = createMmr1Reader(bytes, startOffset, endOffset);
+      const prevByPlayer = Array.from({ length: playerCount }, () => createMmr1EmptyPrevState());
+      const rowsByPlayer = Array.from({ length: playerCount }, () => []);
+      const frameCount = Math.max(0, Math.trunc(Number(rm.frame_count) || 0));
+      let prevTick = 0;
+      const combatTicks = new Set();
+
+      for (let fIdx = 0; fIdx < frameCount; fIdx++) {
+        const deltaTick = reader.readUvarint();
+        const tick = fIdx === 0 ? deltaTick : (prevTick + deltaTick);
+        if (adaptiveHz && fIdx > 0 && deltaTick === 1) {
+          combatTicks.add(prevTick);
+          combatTicks.add(tick);
+        }
+        prevTick = tick;
+
+        const aliveBitmask = reader.readU16LE();
+        const presentBitmask = reader.readU16LE();
+
+        for (let pIdx = 0; pIdx < playerCount; pIdx++) {
+          if ((presentBitmask & (1 << pIdx)) === 0) continue;
+          const prev = prevByPlayer[pIdx];
+          const flagsDelta = reader.readUvarint();
+
+          const nullMask = (flagsDelta & MMR1_P_NULL_MASK) ? reader.readU16LE() : prev.null_mask;
+          const stateByte = (flagsDelta & MMR1_P_STATE) ? reader.readU8() : packMmr1StateByte(prev);
+
+          let x_q = (nullMask & MMR1_N_X) ? null : prev.x_q;
+          let y_q = (nullMask & MMR1_N_Y) ? null : prev.y_q;
+          let z_q = (nullMask & MMR1_N_Z) ? null : prev.z_q;
+          let yaw_tenths = (nullMask & MMR1_N_YAW) ? null : prev.yaw_tenths;
+          let pitch_tenths = (nullMask & MMR1_N_PITCH) ? null : prev.pitch_tenths;
+          let health = (nullMask & MMR1_N_HEALTH) ? null : prev.health;
+          let armor = (nullMask & MMR1_N_ARMOR) ? null : prev.armor;
+          let weapon_idx = (nullMask & MMR1_N_WEAPON) ? 0 : prev.weapon_idx;
+          let money = (nullMask & MMR1_N_MONEY) ? null : prev.money;
+          let equipment_value = (nullMask & MMR1_N_EQUIP) ? null : prev.equipment_value;
+
+          if (flagsDelta & MMR1_P_DX) {
+            const dx = reader.readZigzagVarint();
+            x_q = prev.x_q === null ? dx : (prev.x_q + dx);
+          }
+          if (flagsDelta & MMR1_P_DY) {
+            const dy = reader.readZigzagVarint();
+            y_q = prev.y_q === null ? dy : (prev.y_q + dy);
+          }
+          if (flagsDelta & MMR1_P_DZ) {
+            const dz = reader.readZigzagVarint();
+            z_q = prev.z_q === null ? dz : (prev.z_q + dz);
+          }
+          if (flagsDelta & MMR1_P_DYAW) {
+            const dyaw = reader.readZigzagVarint();
+            yaw_tenths = prev.yaw_tenths === null ? dyaw : (prev.yaw_tenths + dyaw);
+          }
+          if (flagsDelta & MMR1_P_DPITCH) {
+            const dpitch = reader.readZigzagVarint();
+            pitch_tenths = prev.pitch_tenths === null ? dpitch : (prev.pitch_tenths + dpitch);
+          }
+          if (flagsDelta & MMR1_P_HEALTH) health = reader.readZigzagVarint();
+          if (flagsDelta & MMR1_P_ARMOR) armor = reader.readZigzagVarint();
+          if (flagsDelta & MMR1_P_WEAPON) weapon_idx = reader.readUvarint();
+          if (flagsDelta & MMR1_P_MONEY) money = reader.readZigzagVarint();
+          if (flagsDelta & MMR1_P_EQUIP) equipment_value = reader.readZigzagVarint();
+
+          const alive = (stateByte & MMR1_S_ALIVE_NULL) ? null : Boolean(aliveBitmask & (1 << pIdx));
+          const activeWeapon = weapon_idx > 0 ? (weaponDict[weapon_idx - 1] ?? null) : null;
+
+          rowsByPlayer[pIdx].push([
+            tick, x_q, y_q, z_q, yaw_tenths, pitch_tenths,
+            health, armor, alive, activeWeapon, money, equipment_value,
+          ]);
+
+          prev.x_q = x_q;
+          prev.y_q = y_q;
+          prev.z_q = z_q;
+          prev.yaw_tenths = yaw_tenths;
+          prev.pitch_tenths = pitch_tenths;
+          prev.health = health;
+          prev.armor = armor;
+          prev.weapon_idx = weapon_idx;
+          prev.money = money;
+          prev.equipment_value = equipment_value;
+          prev.null_mask = nullMask;
+          prev.alive = alive;
+          prev.scoped = Boolean(stateByte & MMR1_S_SCOPED);
+          prev.ducked = Boolean(stateByte & MMR1_S_DUCKED);
+          prev.has_c4 = Boolean(stateByte & MMR1_S_HAS_C4);
+
+          totalPlayerSamples += 1;
+        }
+        totalFrames += 1;
+      }
+
+      const snapshots_by_player = [];
+      for (let pIdx = 0; pIdx < playerCount; pIdx++) {
+        if (!rowsByPlayer[pIdx].length) continue;
+        snapshots_by_player.push({
+          player_id: playerIds[pIdx],
+          sampling: {
+            base_interval_ticks: adaptiveHz ? 8 : 16,
+            event_window_sampling: 'enabled',
+            ...(adaptiveHz ? { adaptive_hz: true, combat_interval_ticks: 1 } : {}),
+          },
+          columns: [...MMR1_SNAPSHOT_COLUMNS],
+          rows: rowsByPlayer[pIdx],
+        });
+      }
+
+      const combatFrames = Number.isFinite(Number(rm.combat_frames))
+        ? Math.max(0, Math.round(Number(rm.combat_frames)))
+        : combatTicks.size;
+      totalCombatBurstFrames += combatFrames;
+
+      decodedRounds.push({
+        round_number: rm.round_number,
+        start_tick: rm.start_tick,
+        end_tick: rm.end_tick,
+        frame_count: frameCount,
+        ...(combatFrames > 0 ? { combat_frames: combatFrames } : {}),
+        snapshots_by_player,
+      });
+    }
+
+    return {
+      header: {
+        magic: MMR1_MAGIC,
+        version,
+        tickrate,
+        roundCount,
+        playerCount,
+        flags,
+        adaptiveHz,
+        hasWeaponId: Boolean(flags & MMR1_FLAG_HAS_WEAPON_ID),
+        hasEconomy: Boolean(flags & MMR1_FLAG_HAS_ECONOMY),
+        hasArmor: Boolean(flags & MMR1_FLAG_HAS_ARMOR),
+        metadataLength,
+      },
+      quantization,
+      metadata,
+      rounds: decodedRounds,
+      stats: {
+        roundCount,
+        playerCount,
+        frameCount: totalFrames,
+        playerSampleCount: totalPlayerSamples,
+        combatBurstFrames: totalCombatBurstFrames,
+      },
+    };
+  }
+
+  function getDecompressionStreamCtor() {
+    if (typeof DecompressionStream === 'function') return DecompressionStream;
+    if (globalRef && typeof globalRef.DecompressionStream === 'function') return globalRef.DecompressionStream;
+    return null;
+  }
+
+  function canDecompressReplayGzip() {
+    return typeof getDecompressionStreamCtor() === 'function';
+  }
+
+  async function decompressReplayGzip(gzipInput, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const bytes = toReplayUint8Array(gzipInput);
+    if (!bytes || !bytes.byteLength) {
+      const err = new Error('MMR1 empty replay payload');
+      err.code = 'MMR1_EMPTY_PAYLOAD';
+      throw err;
+    }
+    // Allow direct pass-through of already-uncompressed MMR1 streams.
+    if (hasMmr1Magic(bytes)) {
+      return bytes;
+    }
+    const maxOutputLength = Math.max(
+      MMR1_HEADER_BYTES,
+      Math.min(256 * 1024 * 1024, Math.round(Number(opts.maxOutputLength) || MMR1_MAX_DECOMPRESSED_BYTES))
+    );
+
+    const DS = opts.decompressionStreamCtor !== undefined
+      ? opts.decompressionStreamCtor
+      : getDecompressionStreamCtor();
+
+    if (typeof DS === 'function') {
+      const ds = new DS('gzip');
+      const writer = ds.writable.getWriter();
+      const reader = ds.readable.getReader();
+      const writePromise = writer.write(bytes).then(() => writer.close()).catch((writeErr) => {
+        // Propagate cleanly when the stream terminates early or receives invalid gzip bytes.
+        return Promise.reject(writeErr);
+      });
+      const chunks = [];
+      let total = 0;
+      try {
+        while (true) {
+          const step = await reader.read();
+          if (step.done) break;
+          const chunk = toReplayUint8Array(step.value);
+          if (!chunk || !chunk.byteLength) continue;
+          total += chunk.byteLength;
+          if (total > maxOutputLength) {
+            await reader.cancel('MMR1_DECOMPRESSED_TOO_LARGE').catch(() => {});
+            const err = new RangeError(`MMR1 decompressed replay exceeds ${maxOutputLength} bytes limit`);
+            err.code = 'MMR1_DECOMPRESSED_TOO_LARGE';
+            throw err;
+          }
+          chunks.push(chunk);
+        }
+        await writePromise;
+      } catch (err) {
+        await writePromise.catch(() => {});
+        if (err?.code === 'MMR1_DECOMPRESSED_TOO_LARGE') throw err;
+        const wrap = new Error(`MMR1 gzip decompression failed: ${err?.message || err}`);
+        wrap.code = 'MMR1_DECOMPRESSION_FAILED';
+        throw wrap;
+      }
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        out.set(chunks[i], offset);
+        offset += chunks[i].byteLength;
+      }
+      return out;
+    }
+
+    if (typeof opts.gunzipFn === 'function') {
+      const raw = await opts.gunzipFn(bytes, { maxOutputLength });
+      const out = toReplayUint8Array(raw);
+      if (!out || !out.byteLength) {
+        const err = new Error('MMR1 fallback gunzip returned empty payload');
+        err.code = 'MMR1_DECOMPRESSION_FAILED';
+        throw err;
+      }
+      if (out.byteLength > maxOutputLength) {
+        const err = new RangeError(`MMR1 decompressed replay exceeds ${maxOutputLength} bytes limit`);
+        err.code = 'MMR1_DECOMPRESSED_TOO_LARGE';
+        throw err;
+      }
+      return out;
+    }
+
+    const err = new Error('DecompressionStream(gzip) is not supported in this browser.');
+    err.code = 'MMR1_DECOMPRESSION_UNAVAILABLE';
+    throw err;
+  }
+
+  async function decodeReplayFromGzip(gzipInput, options = {}) {
+    const rawBytes = await decompressReplayGzip(gzipInput, options);
+    return decodeMmr1Binary(rawBytes);
+  }
+
+  function createReplayLruCache(maxEntries = REPLAY_CACHE_MAX_MATCHES) {
+    const limit = Math.max(1, Math.trunc(Number(maxEntries) || REPLAY_CACHE_MAX_MATCHES));
+    const map = new Map();
+    return {
+      maxEntries: limit,
+      get size() {
+        return map.size;
+      },
+      has(key) {
+        const k = String(key || '').trim();
+        return Boolean(k && map.has(k));
+      },
+      get(key) {
+        const k = String(key || '').trim();
+        if (!k || !map.has(k)) return null;
+        const val = map.get(k);
+        // Refresh recency order (LRU -> MRU)
+        map.delete(k);
+        map.set(k, val);
+        return val;
+      },
+      set(key, value) {
+        const k = String(key || '').trim();
+        if (!k || value == null) return value;
+        if (map.has(k)) map.delete(k);
+        map.set(k, value);
+        while (map.size > limit) {
+          const oldestKey = map.keys().next().value;
+          map.delete(oldestKey);
+        }
+        return value;
+      },
+      delete(key) {
+        const k = String(key || '').trim();
+        return k ? map.delete(k) : false;
+      },
+      clear() {
+        map.clear();
+      },
+      keys() {
+        return Array.from(map.keys());
+      },
+      stats() {
+        return {
+          size: map.size,
+          maxEntries: limit,
+          keys: Array.from(map.keys()),
+        };
+      },
+    };
+  }
+
+  const replayMatchCache = createReplayLruCache(REPLAY_CACHE_MAX_MATCHES);
+
+  function getCachedReplayMatch(matchKey) {
+    return replayMatchCache.get(matchKey);
+  }
+
+  function setCachedReplayMatch(matchKey, decodedReplay) {
+    return replayMatchCache.set(matchKey, decodedReplay);
+  }
+
+  function clearReplayMatchCache() {
+    replayMatchCache.clear();
+  }
+
+  function getReplayMatchCacheStats() {
+    return replayMatchCache.stats();
+  }
+
+  function hasEmbeddedReplaySnapshots(deepDoc) {
+    if (!deepDoc || !Array.isArray(deepDoc.rounds)) return false;
+    for (let i = 0; i < deepDoc.rounds.length; i++) {
+      const snaps = deepDoc.rounds[i]?.snapshots_by_player;
+      if (!Array.isArray(snaps)) continue;
+      for (let j = 0; j < snaps.length; j++) {
+        if (Array.isArray(snaps[j]?.rows) && snaps[j].rows.length > 0) return true;
+      }
+    }
+    return false;
+  }
+
+  function hydrateDeepDocWithReplay(deepDoc, decodedReplay) {
+    if (!decodedReplay || !Array.isArray(decodedReplay.rounds)) return deepDoc || null;
+    const replayByRound = new Map();
+    for (let i = 0; i < decodedReplay.rounds.length; i++) {
+      const rr = decodedReplay.rounds[i];
+      if (!rr || rr.round_number == null) continue;
+      replayByRound.set(Number(rr.round_number), rr);
+    }
+
+    const baseDoc = deepDoc && typeof deepDoc === 'object' ? deepDoc : {};
+    const baseRounds = Array.isArray(baseDoc.rounds) ? baseDoc.rounds : [];
+    const seenRoundNums = new Set();
+    const mergedRounds = baseRounds.map((r) => {
+      if (!r || typeof r !== 'object') return r;
+      const rn = Number(r.round_number);
+      const rr = Number.isFinite(rn) ? replayByRound.get(rn) : null;
+      if (!rr) return r;
+      seenRoundNums.add(rn);
+      return {
+        ...r,
+        snapshots_by_player: rr.snapshots_by_player,
+        ...(rr.combat_frames > 0 ? { combat_frames: rr.combat_frames } : {}),
+      };
+    });
+    for (let i = 0; i < decodedReplay.rounds.length; i++) {
+      const rr = decodedReplay.rounds[i];
+      const rn = Number(rr?.round_number);
+      if (Number.isFinite(rn) && !seenRoundNums.has(rn)) {
+        mergedRounds.push({
+          round_number: rr.round_number,
+          boundaries: {
+            live_start_tick: rr.start_tick,
+            official_end_tick: rr.end_tick,
+          },
+          snapshots_by_player: rr.snapshots_by_player,
+          ...(rr.combat_frames > 0 ? { combat_frames: rr.combat_frames } : {}),
+        });
+      }
+    }
+
+    const baseCoord = baseDoc.coordinate_system && typeof baseDoc.coordinate_system === 'object'
+      ? baseDoc.coordinate_system
+      : {};
+    const coord = {
+      ...baseCoord,
+      quantization_game_units: Number.isFinite(Number(baseCoord.quantization_game_units)) && Number(baseCoord.quantization_game_units) > 0
+        ? Number(baseCoord.quantization_game_units)
+        : (decodedReplay.quantization || DEFAULT_REPLAY_QUANTIZATION),
+      tick_rate: Number.isFinite(Number(baseCoord.tick_rate)) && Number(baseCoord.tick_rate) > 0
+        ? Number(baseCoord.tick_rate)
+        : (decodedReplay.header?.tickrate || DEFAULT_REPLAY_TICK_RATE),
+    };
+
+    const playerIndex = Array.isArray(baseDoc.player_index) && baseDoc.player_index.length > 0
+      ? baseDoc.player_index
+      : (Array.isArray(decodedReplay.metadata?.playerIds)
+          ? decodedReplay.metadata.playerIds.map((pid) => ({ player_id: pid, display_name: pid, team_id: null }))
+          : []);
+
+    return {
+      ...baseDoc,
+      coordinate_system: coord,
+      player_index: playerIndex,
+      rounds: mergedRounds,
+      __replaySource: {
+        format: 'mmr1',
+        version: decodedReplay.header?.version || MMR1_VERSION,
+        adaptiveHz: Boolean(decodedReplay.header?.adaptiveHz),
+        tickrate: decodedReplay.header?.tickrate || DEFAULT_REPLAY_TICK_RATE,
+        roundCount: decodedReplay.stats?.roundCount || decodedReplay.rounds.length,
+        frameCount: decodedReplay.stats?.frameCount || 0,
+        combatBurstFrames: decodedReplay.stats?.combatBurstFrames || 0,
+      },
+    };
+  }
+
+  async function resolveReplaySource(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const matchKey = String(opts.matchKey || '').trim();
+    const deepDoc = opts.deepDoc || null;
+    const cache = opts.cache && typeof opts.cache.get === 'function' ? opts.cache : replayMatchCache;
+    const embeddedAvailable = hasEmbeddedReplaySnapshots(deepDoc);
+    const preferLegacyIfEmbedded = Boolean(opts.preferLegacyIfEmbedded);
+
+    if (matchKey) {
+      const cached = cache.get(matchKey);
+      if (cached) {
+        return {
+          ok: true,
+          source: 'mmr1-cache',
+          cacheHit: true,
+          fallbackReason: '',
+          deepDoc: hydrateDeepDocWithReplay(deepDoc, cached),
+          decodedReplay: cached,
+          adaptiveHz: Boolean(cached.header?.adaptiveHz),
+          roundCount: cached.stats?.roundCount || cached.rounds?.length || 0,
+          frameCount: cached.stats?.frameCount || 0,
+        };
+      }
+    }
+
+    const canLoadBinary = Boolean(opts.replayBinary) || typeof opts.loadReplayBinary === 'function';
+    if (canLoadBinary && (!preferLegacyIfEmbedded || !embeddedAvailable)) {
+      try {
+        const rawBinary = opts.replayBinary ? opts.replayBinary : await opts.loadReplayBinary();
+        if (rawBinary) {
+          const decoded = await decodeReplayFromGzip(rawBinary, {
+            decompressionStreamCtor: opts.decompressionStreamCtor,
+            gunzipFn: opts.gunzipFn,
+            maxOutputLength: opts.maxOutputLength,
+          });
+          if (matchKey) cache.set(matchKey, decoded);
+          return {
+            ok: true,
+            source: 'mmr1-binary',
+            cacheHit: false,
+            fallbackReason: '',
+            deepDoc: hydrateDeepDocWithReplay(deepDoc, decoded),
+            decodedReplay: decoded,
+            adaptiveHz: Boolean(decoded.header?.adaptiveHz),
+            roundCount: decoded.stats?.roundCount || decoded.rounds?.length || 0,
+            frameCount: decoded.stats?.frameCount || 0,
+          };
+        }
+      } catch (err) {
+        const reason = String(err?.code || err?.message || 'MMR1_DECODE_ERROR');
+        if (embeddedAvailable) {
+          return {
+            ok: true,
+            source: 'legacy-json',
+            cacheHit: false,
+            fallbackReason: reason,
+            deepDoc,
+            decodedReplay: null,
+            adaptiveHz: false,
+            roundCount: Array.isArray(deepDoc?.rounds) ? deepDoc.rounds.length : 0,
+            frameCount: 0,
+          };
+        }
+        return {
+          ok: false,
+          source: 'unavailable',
+          cacheHit: false,
+          fallbackReason: reason,
+          deepDoc,
+          decodedReplay: null,
+          adaptiveHz: false,
+          roundCount: 0,
+          frameCount: 0,
+        };
+      }
+    }
+
+    if (embeddedAvailable) {
+      return {
+        ok: true,
+        source: 'legacy-json',
+        cacheHit: false,
+        fallbackReason: '',
+        deepDoc,
+        decodedReplay: null,
+        adaptiveHz: false,
+        roundCount: Array.isArray(deepDoc?.rounds) ? deepDoc.rounds.length : 0,
+        frameCount: 0,
+      };
+    }
+
+    return {
+      ok: false,
+      source: 'unavailable',
+      cacheHit: false,
+      fallbackReason: 'NO_REPLAY_DATA',
+      deepDoc,
+      decodedReplay: null,
+      adaptiveHz: false,
+      roundCount: 0,
+      frameCount: 0,
+    };
+  }
+
   function createReplayEngine(deepDocOrRound, options = {}) {
     const opts = options && typeof options === 'object' ? options : {};
     const isFullDoc = Boolean(deepDocOrRound && Array.isArray(deepDocOrRound.rounds));
@@ -4054,6 +5113,17 @@
     let activeRoundNumber = null;
     let activePlayers = [];
     let activeUtility = [];
+    let activeCombatBurst = { isAdaptive64Hz: false, ranges: [] };
+    let activeWinProbData = { available: false, points: [] };
+    const overviewRoundsList = opts.overviewDoc && Array.isArray(opts.overviewDoc.rounds)
+      ? opts.overviewDoc.rounds
+      : [];
+    const docAdaptiveHint = Boolean(
+      isFullDoc && (
+        deepDocOrRound.__replaySource?.adaptiveHz === true ||
+        deepDocOrRound.replay_asset?.adaptive_hz === true
+      )
+    );
     let startTick = 0;
     let endTick = 0;
     let currentTick = 0;
@@ -4165,6 +5235,9 @@
       startTick = minT;
       endTick = maxT;
       currentTick = startTick;
+      activeCombatBurst = extractReplayCombatBurstRanges(target, startTick, endTick, { adaptiveHz: docAdaptiveHint });
+      const matchedOvRound = overviewRoundsList.find((r) => Number(r?.round_number) === activeRoundNumber) || null;
+      activeWinProbData = extractReplayWinProbSparkline(target, startTick, endTick, matchedOvRound);
       return getState();
     }
 
@@ -4222,15 +5295,24 @@
       const killFeed = computeReplayKillFeed(roundEvents, tk, playerMetaById, REPLAY_EFFECT_TIMINGS.KILL_FEED_MAX_ITEMS);
       const span = Math.max(0, endTick - startTick);
       const elapsedTicks = Math.max(0, Math.min(span, tk - startTick));
+      const progressVal = span > 0 ? Math.max(0, Math.min(1, elapsedTicks / span)) : 0;
+      const isCombatBurst = isTickInCombatBurst(activeCombatBurst.ranges, tk);
+      const winProb = activeWinProbData.available
+        ? interpolateReplayWinProbAtRatio(activeWinProbData, progressVal)
+        : null;
       return {
         roundNumber: activeRoundNumber,
         tick: Math.round(tk * 100) / 100,
         elapsedSec: tickRate > 0 ? Math.round((elapsedTicks / tickRate) * 100) / 100 : 0,
         durationSec: tickRate > 0 ? Math.round((span / tickRate) * 100) / 100 : 0,
-        progress: span > 0 ? Math.max(0, Math.min(1, elapsedTicks / span)) : 0,
+        progress: progressVal,
         speed,
         playing,
         hasReplayFrames: activePlayers.length > 0,
+        adaptiveHz: Boolean(activeCombatBurst.isAdaptive64Hz),
+        isCombatBurst,
+        sampleHz: activeCombatBurst.isAdaptive64Hz && isCombatBurst ? 64 : null,
+        winProb,
         bombCarrierId,
         bombState,
         players,
@@ -5195,6 +6277,29 @@
     formatReplayClock,
     formatReplayRoundLabel,
     extractReplayTimelineMarkers,
+    extractReplayCombatBurstRanges,
+    isTickInCombatBurst,
+    extractReplayWinProbSparkline,
+    interpolateReplayWinProbAtRatio,
     renderReplayControllerBarHtml,
+    MMR1_MAGIC,
+    MMR1_VERSION,
+    MMR1_HEADER_BYTES,
+    MMR1_MAX_PLAYERS,
+    MMR1_MAX_DECOMPRESSED_BYTES,
+    MMR1_FLAG_ADAPTIVE_HZ,
+    REPLAY_CACHE_MAX_MATCHES,
+    decodeMmr1Binary,
+    canDecompressReplayGzip,
+    decompressReplayGzip,
+    decodeReplayFromGzip,
+    createReplayLruCache,
+    getCachedReplayMatch,
+    setCachedReplayMatch,
+    clearReplayMatchCache,
+    getReplayMatchCacheStats,
+    hasEmbeddedReplaySnapshots,
+    hydrateDeepDocWithReplay,
+    resolveReplaySource,
   };
 });

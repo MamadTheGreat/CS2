@@ -2,11 +2,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadPublicFirebaseConfig } from '../config/firebase-config.js';
+import {
+  APP_ROLE,
+  ALLOW_NATIVE_BZIP2,
+  DEDUPE_CACHE_TTL_SEC,
+} from '../config/env.js';
 import { resolveRequestLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
 import { checkPublicRouteRateLimit, checkSteamResolveRateLimit } from '../middleware/rate-limit.js';
 import { fetchSteamPublicProfile, getPlayerBansBatch, resolveSteamIdFromInput } from '../services/steam.js';
 import { computeDossierCoachingInsights } from '../services/demo-insights.js';
+import { getDemoQueueStats } from '../services/demo-queue.js';
+import {
+  getDemoDecompressionCapabilities,
+  getMatchDedupeStats,
+} from '../services/demo-pipeline.js';
 import {
   clean,
   num,
@@ -19,8 +29,88 @@ import {
   downloadDriveJsonFile,
 } from '../services/sheets-store.js';
 
+export function buildPublicHealthPayload({
+  queueStats = null,
+  decompression = null,
+  dedupeStats = null,
+  uptimeSec,
+  appRole = APP_ROLE,
+  nodeVersion = process.version,
+} = {}) {
+  const q = queueStats && typeof queueStats === 'object' ? queueStats : {};
+  const d = decompression && typeof decompression === 'object' ? decompression : {};
+  const dd = dedupeStats && typeof dedupeStats === 'object' ? dedupeStats : {};
+
+  const safeQueue = {
+    driver: q.driver === 'redis' ? 'redis' : 'memory',
+    appRole: typeof q.appRole === 'string' && q.appRole ? q.appRole : appRole,
+    workerEnabled: q.workerEnabled !== undefined ? Boolean(q.workerEnabled) : (appRole === 'all' || appRole === 'worker'),
+    active: Math.max(0, Math.floor(Number(q.active) || 0)),
+    queued: Math.max(0, Math.floor(Number(q.queued) || 0)),
+    maxConcurrent: Math.max(1, Math.floor(Number(q.maxConcurrent) || 2)),
+    maxQueued: Math.max(1, Math.floor(Number(q.maxQueued) || 6)),
+    ...(q.driver === 'redis'
+      ? { configured: Boolean(q.configured), connected: Boolean(q.connected) }
+      : {}),
+  };
+
+  const nativeToolNames = d.nativeTools && typeof d.nativeTools === 'object'
+    ? Object.keys(d.nativeTools).filter((k) => Boolean(d.nativeTools[k]))
+    : [];
+  const safeDecomp = {
+    allowNativeBzip2: d.allowNativeBzip2 !== undefined ? Boolean(d.allowNativeBzip2) : Boolean(ALLOW_NATIVE_BZIP2),
+    preferredEngine: clean(d.preferredEngine || 'unbzip2-stream', 32),
+    nativeTools: nativeToolNames,
+  };
+
+  const safeDedupe = {
+    enabled: dd.enabled !== undefined ? Boolean(dd.enabled) : DEDUPE_CACHE_TTL_SEC > 0,
+    ttlSec: dd.ttlSec !== undefined ? Math.max(0, Math.floor(Number(dd.ttlSec) || 0)) : DEDUPE_CACHE_TTL_SEC,
+    entries: Math.max(0, Math.floor(Number(dd.entries) || 0)),
+    totalBytes: Math.max(0, Math.floor(Number(dd.totalBytes) || 0)),
+    hits: Math.max(0, Math.floor(Number(dd.hits) || 0)),
+    misses: Math.max(0, Math.floor(Number(dd.misses) || 0)),
+  };
+
+  const isDegraded = safeQueue.driver === 'redis' && safeQueue.connected === false;
+  return {
+    ok: true,
+    status: isDegraded ? 'degraded' : 'healthy',
+    service: 'matchmind-cs2',
+    role: String(appRole || 'all'),
+    uptimeSec: Math.max(0, Math.floor(Number(uptimeSec ?? process.uptime()) || 0)),
+    nodeVersion: String(nodeVersion || ''),
+    queue: safeQueue,
+    decompression: safeDecomp,
+    dedupe: safeDedupe,
+    timestamp: new Date().toISOString(),
+  };
+}
+
 export function registerPublicRoutes(app, { rootDir, requirePlayerAuth }) {
   let cachedSampleMatchRaw = null;
+
+  app.get('/api/health', async (req, res, next) => {
+    try {
+      checkPublicRouteRateLimit(req, { bucket: 'health', maxCount: 120, windowMs: 60_000 });
+      res.set('Cache-Control', 'no-store');
+      const [queueStats, decompression, dedupeStats] = await Promise.all([
+        Promise.resolve().then(() => getDemoQueueStats()).catch(() => null),
+        Promise.resolve().then(() => getDemoDecompressionCapabilities()).catch(() => null),
+        getMatchDedupeStats().catch(() => null),
+      ]);
+      const payload = buildPublicHealthPayload({ queueStats, decompression, dedupeStats });
+      res.status(200).json(payload);
+    } catch (err) {
+      if (err?.status === 429 || err?.statusCode === 429) return next(err);
+      res.status(503).json({
+        ok: false,
+        status: 'unhealthy',
+        service: 'matchmind-cs2',
+        timestamp: new Date().toISOString(),
+      });
+    }
+  });
 
   function loadSampleMatchPayload(locale = 'fa') {
     const samplePath = path.join(rootDir, 'public', 'sample', 'mirage-sample.json');

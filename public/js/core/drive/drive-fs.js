@@ -260,8 +260,120 @@ async function driveResumableUpload({ fileId = '', metadata = {}, blob, contentT
   throw new Error(t('drive.uploadIncomplete', {}, 'Resumable upload did not finish cleanly.'));
 }
 
+export const MAX_REPLAY_ASSET_BYTES = 16 * 1024 * 1024; // 16 MB safety ceiling for replay.bin.gz
+export const REPLAY_ASSET_MIME_TYPE = 'application/gzip';
+
+export function normalizeReplayAssetMeta(raw, { maxBytes = MAX_REPLAY_ASSET_BYTES } = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+  const formatRaw = String(raw.format || '').trim().toLowerCase();
+  const format = ['mmr1', 'legacy_json'].includes(formatRaw) ? formatRaw : null;
+  const fileRaw = String(raw.file || '').trim().slice(0, 180);
+  const sizeNum = raw.size_bytes != null && Number.isFinite(Number(raw.size_bytes)) && Number(raw.size_bytes) >= 0
+    ? Math.round(Number(raw.size_bytes))
+    : null;
+  if (sizeNum != null && sizeNum > maxBytes) return null;
+  const uncompNum = raw.uncompressed_bytes != null && Number.isFinite(Number(raw.uncompressed_bytes)) && Number(raw.uncompressed_bytes) >= 0
+    ? Math.round(Number(raw.uncompressed_bytes))
+    : null;
+  const shaRaw = String(raw.sha256 || '').trim().toLowerCase();
+  const sha256 = /^[a-f0-9]{64}$/.test(shaRaw) ? shaRaw : null;
+  const versionNum = raw.version != null && Number.isInteger(Number(raw.version)) && Number(raw.version) >= 1
+    ? Number(raw.version)
+    : null;
+  const tickrateNum = raw.tickrate != null && Number.isFinite(Number(raw.tickrate)) && Number(raw.tickrate) > 0
+    ? Number(raw.tickrate)
+    : null;
+  const frameCountNum = raw.frame_count != null && Number.isFinite(Number(raw.frame_count)) && Number(raw.frame_count) >= 0
+    ? Math.round(Number(raw.frame_count))
+    : null;
+  const burstCountNum = raw.combat_burst_frames != null && Number.isFinite(Number(raw.combat_burst_frames)) && Number(raw.combat_burst_frames) >= 0
+    ? Math.round(Number(raw.combat_burst_frames))
+    : null;
+  const roundCountNum = raw.round_count != null && Number.isFinite(Number(raw.round_count)) && Number(raw.round_count) >= 0
+    ? Math.round(Number(raw.round_count))
+    : null;
+  const adaptiveHz = typeof raw.adaptive_hz === 'boolean' ? raw.adaptive_hz : null;
+
+  if (!fileRaw && !format && frameCountNum == null) return null;
+  return {
+    file: fileRaw || null,
+    format,
+    version: versionNum,
+    adaptive_hz: adaptiveHz,
+    tickrate: tickrateNum,
+    size_bytes: sizeNum,
+    uncompressed_bytes: uncompNum,
+    sha256,
+    frame_count: frameCountNum,
+    combat_burst_frames: burstCountNum,
+    round_count: roundCountNum,
+  };
+}
+
+export async function uploadPersonalReplayBinary({
+  fileId = '',
+  fileName = 'replay.bin.gz',
+  parentId = '',
+  bytesOrBlob,
+  onProgress = null,
+  maxBytes = MAX_REPLAY_ASSET_BYTES,
+} = {}) {
+  const safeName = sanitizeDriveName(fileName, 'replay.bin.gz');
+  const blob = bytesOrBlob instanceof Blob
+    ? bytesOrBlob
+    : new Blob([bytesOrBlob], { type: REPLAY_ASSET_MIME_TYPE });
+  if (!blob.size || blob.size > maxBytes) {
+    const err = new Error(
+      blob.size > maxBytes
+        ? `Replay binary exceeds ${Math.round(maxBytes / 1048576)} MB limit.`
+        : 'Replay binary payload is empty.'
+    );
+    err.code = blob.size > maxBytes ? 'REPLAY_ASSET_TOO_LARGE' : 'REPLAY_ASSET_EMPTY';
+    throw err;
+  }
+  const metadata = {
+    name: safeName,
+    mimeType: REPLAY_ASSET_MIME_TYPE,
+    ...(!fileId && parentId ? { parents: [parentId] } : {}),
+  };
+  return driveSmartUpload({
+    fileId,
+    metadata,
+    blob,
+    contentType: REPLAY_ASSET_MIME_TYPE,
+    onProgress,
+  });
+}
+
+export async function readPersonalReplayBinary(fileId, { maxBytes = MAX_REPLAY_ASSET_BYTES } = {}) {
+  const cleanId = String(fileId || '').trim();
+  if (!cleanId) {
+    const err = new Error('Missing Drive replay file ID.');
+    err.code = 'REPLAY_ASSET_MISSING_ID';
+    throw err;
+  }
+  const res = await driveFetch(`/files/${encodeURIComponent(cleanId)}?alt=media`, { rawResponse: true });
+  const contentLen = Number(res.headers?.get?.('content-length') || 0);
+  if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+    const err = new Error(`Replay binary exceeds ${Math.round(maxBytes / 1048576)} MB limit.`);
+    err.code = 'REPLAY_ASSET_TOO_LARGE';
+    throw err;
+  }
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength > maxBytes) {
+    const err = new Error(`Replay binary exceeds ${Math.round(maxBytes / 1048576)} MB limit.`);
+    err.code = 'REPLAY_ASSET_TOO_LARGE';
+    throw err;
+  }
+  return new Uint8Array(buf);
+}
+
 export function hasReplayFramesInDeepDoc(doc) {
   if (!doc || typeof doc !== 'object') return false;
+  const asset = doc.replay_asset || doc.provenance?.replay_asset;
+  if (asset && typeof asset === 'object' && asset.format === 'mmr1' && Number(asset.frame_count) > 0) {
+    return true;
+  }
   if (Array.isArray(doc.rounds)) {
     for (const r of doc.rounds) {
       if (!r || !Array.isArray(r.snapshots_by_player)) continue;

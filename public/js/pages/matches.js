@@ -18,6 +18,7 @@ import {
   getDriveState,
   loadMatchesIndex,
   readPersonalDemoFileJson,
+  readPersonalReplayBinary,
   subscribeDriveState,
   updatePersonalMatch,
   upsertDriveLineup,
@@ -48,6 +49,7 @@ import {
   subscribeLobbyHealth,
 } from '../components/lobby-health-card.js';
 import { bindHitboxInteractions } from '../components/hitbox-svg.js';
+import { bindSwingChartInteractions } from '../components/swing-chart.js';
 import { attachDatePicker, parseIsoYmd, toIsoYmd } from '../components/date-picker.js';
 import { formatMapLabel, getMapThumbnailUrl } from '../core/maps-meta.js';
 import {
@@ -60,6 +62,7 @@ import {
   computeFrequentTeammatesMatrix,
   computeScoreboardRows,
   extractMatchDetailMetrics,
+  extractPlayerMatchRating,
   extractMatchScoreboardSteamIds,
   extractMatchMistakesState,
   extractPlayerSteamId64,
@@ -78,6 +81,7 @@ import {
   renderArchiveHtml,
   renderDetailHtml,
   renderFrequentTeammatesSectionHtml,
+  renderMatchRatingCardHtml,
   renderMistakesSectionHtml,
   renderPlayerBanBadgeHtml,
 } from './matches/matches-views.js';
@@ -98,9 +102,11 @@ export {
   extractMatchScoreboardSteamIds,
   sortScoreboardRows,
   extractMatchDetailMetrics,
+  extractPlayerMatchRating,
   buildLocalFallbackRecap,
   renderAimMechanicsSectionHtml,
   renderFrequentTeammatesSectionHtml,
+  renderMatchRatingCardHtml,
   renderMistakesSectionHtml,
   renderPlayerBanBadgeHtml,
   computeLobbyHealthSummary,
@@ -179,8 +185,10 @@ export async function mount(ctx) {
   let disposed = false;
   let lastRadarDataset = null;
   let activeHitboxBinding = null;
+  let activeSwingBinding = null;
   let autoSyncCtrl = null;
   let lobbyHealthCtrl = null;
+  let replayLaunchBusy = false;
   const radarViewState = {
     layers: { kills: true, deaths: true, bomb_plants: true, utility: false },
     levelFilter: 'all',
@@ -221,6 +229,8 @@ export async function mount(ctx) {
     },
     activeMatch: null,
     activeTab: initialTab,
+    swingMode: 'team',
+    swingActiveRound: null,
     overviewDoc: null,
     deepDoc: null,
     reportDoc: null,
@@ -262,6 +272,10 @@ export async function mount(ctx) {
       }
       if (disposed || !window.CS2RadarMap) return;
       const m = localState.activeMatch;
+      if (m?.demoArchive?.replayFileId && !window.CS2RadarMap.hasEmbeddedReplaySnapshots?.(localState.deepDoc)) {
+        const hydrated = await ensureMatchReplayHydrated(m, localState.deepDoc);
+        if (hydrated && !disposed) localState.deepDoc = hydrated;
+      }
       const player = getActivePlayer();
       const dataset = window.CS2RadarMap.extractMatchRadarPoints({
         overview: localState.overviewDoc,
@@ -322,6 +336,7 @@ export async function mount(ctx) {
         mode: 'single',
         locale,
         matchId: String(m.id || ''),
+        overviewDoc: localState.overviewDoc || null,
         deepDoc: localState.deepDoc || null,
         focusPlayerId,
         savedLineupKeys: getSavedLineupKeys(),
@@ -357,6 +372,10 @@ export async function mount(ctx) {
     if (activeHitboxBinding) {
       activeHitboxBinding.destroy();
       activeHitboxBinding = null;
+    }
+    if (activeSwingBinding) {
+      activeSwingBinding.destroy();
+      activeSwingBinding = null;
     }
     if (autoSyncCtrl) {
       autoSyncCtrl.destroy();
@@ -409,6 +428,36 @@ export async function mount(ctx) {
           onToggleBannedFilter: (nextVal) => {
             localState.filters.onlyBanned = Boolean(nextVal);
             render();
+          },
+        });
+      }
+    }
+
+    if (matchId && localState.activeTab === 'overview' && (localState.overviewDoc || localState.deepDoc)) {
+      const swingHost = container.querySelector('#match-swing-chart-host');
+      if (swingHost) {
+        activeSwingBinding = bindSwingChartInteractions(swingHost, {
+          onModeChange: (nextMode) => {
+            localState.swingMode = nextMode === 'player' ? 'player' : 'team';
+            render();
+          },
+          onRoundSelect: (rec, roundNum) => {
+            localState.swingActiveRound = roundNum;
+            const replayBtn = swingHost.querySelector('[data-swing-replay-btn]');
+            void openMatchRoundReplay(roundNum, {
+              swingRec: rec,
+              leadInSec: 3,
+              triggerEl: replayBtn,
+            });
+          },
+          onReplayJump: (rec, roundNum) => {
+            localState.swingActiveRound = roundNum;
+            const replayBtn = swingHost.querySelector('[data-swing-replay-btn]');
+            void openMatchRoundReplay(roundNum, {
+              swingRec: rec,
+              leadInSec: 3,
+              triggerEl: replayBtn,
+            });
           },
         });
       }
@@ -536,6 +585,24 @@ export async function mount(ctx) {
     }
   };
 
+  const ensureMatchReplayHydrated = async (match, baseDeepDoc) => {
+    const da = match?.demoArchive || {};
+    const replayFileId = String(da.replayFileId || '').trim();
+    if (!replayFileId || !getDriveAccessToken()) return baseDeepDoc || null;
+    if (!window.CS2RadarMap?.resolveReplaySource) {
+      await ensureRadarScript().catch(() => null);
+    }
+    const resolver = window.CS2RadarMap?.resolveReplaySource;
+    if (typeof resolver !== 'function') return baseDeepDoc || null;
+    const matchKey = String(match?.id || replayFileId);
+    const res = await resolver({
+      matchKey,
+      deepDoc: baseDeepDoc || null,
+      loadReplayBinary: () => readPersonalReplayBinary(replayFileId),
+    }).catch(() => null);
+    return res?.ok && res.deepDoc ? res.deepDoc : (baseDeepDoc || null);
+  };
+
   const loadMatchDemoDocs = async () => {
     syncActiveMatch();
     const m = localState.activeMatch;
@@ -551,8 +618,13 @@ export async function mount(ctx) {
         da.reportFileId ? loadDriveJsonCached(da.reportFileId).catch(() => null) : Promise.resolve(null),
       ]);
       if (disposed) return;
+      let resolvedDeep = dp;
+      if (da.replayFileId) {
+        resolvedDeep = await ensureMatchReplayHydrated(m, dp);
+        if (disposed) return;
+      }
       localState.overviewDoc = ov;
-      localState.deepDoc = dp;
+      localState.deepDoc = resolvedDeep;
       localState.reportDoc = rp;
       if (ov) {
         void maybeLoadPlayerBans(ov, String(m.id || ''));
@@ -1256,6 +1328,156 @@ export async function mount(ctx) {
     });
   };
 
+  const openMatchRoundReplay = async (
+    rawRoundNum,
+    { tpObj = null, roundObj = null, swingRec = null, leadInSec = 4, triggerEl = null, loadingLabel = '', beforeLaunch = null } = {}
+  ) => {
+    const match = localState.activeMatch;
+    const roundNum = Number(rawRoundNum);
+    if (!match || !Number.isFinite(roundNum) || roundNum <= 0 || replayLaunchBusy) return;
+    replayLaunchBusy = true;
+    const origLabel = triggerEl ? triggerEl.textContent : '';
+    if (triggerEl) {
+      triggerEl.disabled = true;
+      if (loadingLabel) triggerEl.textContent = loadingLabel;
+    }
+    const locale = getLocale();
+    const isFa = locale === 'fa';
+    const player = getActivePlayer();
+    try {
+      if (!localState.deepDoc && match?.demoArchive?.deepFileId && getDriveAccessToken()) {
+        const fetchedDeep = await loadDriveJsonCached(match.demoArchive.deepFileId).catch(() => null);
+        if (fetchedDeep && typeof fetchedDeep === 'object' && !disposed) {
+          localState.deepDoc = fetchedDeep;
+        }
+      }
+      if (!localState.overviewDoc && !localState.deepDoc) {
+        toast(
+          isFa
+            ? 'برای پخش این راند در رادار، ابتدا فایل دمو را از Google Drive متصل کنید.'
+            : 'Connect Google Drive with this demo archive to play this round in radar.',
+          'warning'
+        );
+        return;
+      }
+      if (!window.CS2RadarMap) {
+        await ensureRadarScript();
+      }
+      if (disposed || !window.CS2RadarMap?.openRadarFullscreen) {
+        toast(isFa ? 'موتور رادار در دسترس نیست.' : 'Radar engine is unavailable.', 'error');
+        return;
+      }
+      if (match?.demoArchive?.replayFileId && !window.CS2RadarMap.hasEmbeddedReplaySnapshots?.(localState.deepDoc)) {
+        const hydrated = await ensureMatchReplayHydrated(match, localState.deepDoc);
+        if (hydrated && !disposed) {
+          localState.deepDoc = hydrated;
+        }
+      }
+      const rawFocusSteam = String(player?.steamId || match.steamId || '').trim();
+      const focusPlayerId = rawFocusSteam
+        ? (rawFocusSteam.startsWith('steam:') ? rawFocusSteam : `steam:${rawFocusSteam}`)
+        : null;
+      const dataset = window.CS2RadarMap.extractMatchRadarPoints({
+        overview: localState.overviewDoc,
+        deep: localState.deepDoc,
+        mapName: match.mapName,
+        focusSteamId: rawFocusSteam,
+        focusPlayerName: match.steamPlayerName || player?.name || '',
+        focusStats: match.stats || null,
+        focusScope: radarViewState.focusScope,
+      });
+      lastRadarDataset = dataset;
+      if (!dataset || !dataset.supported) {
+        toast(isFa ? 'نقشهٔ این مسابقه توسط رادار ۲بعدی پشتیبانی نمی‌شود.' : 'This map is not supported by the 2D radar.', 'warning');
+        return;
+      }
+      const metrics = extractMatchDetailMetrics(match, localState.overviewDoc, player);
+      const effectiveRoundObj =
+        roundObj ||
+        metrics.rounds.find((r) => Number(r?.round_number) === roundNum) ||
+        null;
+      const effectiveTpObj =
+        tpObj ||
+        (swingRec?.topEvent?.tick != null
+          ? {
+              round_number: roundNum,
+              tick: swingRec.topEvent.tick,
+              winner_side: swingRec.winnerSide || null,
+              reason: swingRec.turningPointReason || '',
+            }
+          : null) ||
+        metrics.turningPoints.find((tp) => Number(tp?.round_number) === roundNum) ||
+        null;
+      const jump = resolveTurningPointReplayJump(localState.deepDoc, roundNum, effectiveTpObj, effectiveRoundObj, leadInSec);
+      if (typeof beforeLaunch === 'function') {
+        beforeLaunch();
+      }
+      const savedItems = getState().lineups?.items;
+      const savedKeys = Array.isArray(savedItems)
+        ? savedItems.map((it) => String(it?.demoRef?.eventKey || '').trim()).filter(Boolean)
+        : [];
+      window.CS2RadarMap.openRadarFullscreen(dataset, radarViewState, {
+        mode: 'single',
+        locale,
+        matchId: String(match.id || ''),
+        overviewDoc: localState.overviewDoc || null,
+        deepDoc: localState.deepDoc || null,
+        focusPlayerId,
+        initialMode: 'replay',
+        initialRoundNumber: jump.roundNumber ?? roundNum,
+        initialTick: jump.hasReplayFrames ? jump.targetTick : null,
+        tickRate: jump.tickRate,
+        savedLineupKeys: savedKeys,
+        onSaveLineup: async (draft) => {
+          if (!draft || typeof draft !== 'object') return null;
+          if (!isAuthenticated()) {
+            throw new Error(isFa ? 'ابتدا با حساب گوگل خود وارد شوید.' : 'Please sign in with Google first.');
+          }
+          const saved = await upsertDriveLineup(
+            {
+              ...draft,
+              demoRef: {
+                ...(draft.demoRef && typeof draft.demoRef === 'object' ? draft.demoRef : {}),
+                matchId: String(match.id || ''),
+              },
+            },
+            { interactiveAuth: true }
+          );
+          toast(
+            isFa
+              ? 'لاین‌آپ در کتابخانه شخصی شما (CS2 Data/lineups.json) ذخیره شد.'
+              : 'Saved to your personal lineup library (CS2 Data/lineups.json).',
+            'success'
+          );
+          return saved;
+        },
+        onChange: () => {
+          void renderRadarIntoHost();
+        },
+        onAskCoach: (queryObj) => {
+          if (!queryObj) return;
+          setChatRadarFocus(queryObj.radarFocus);
+          openChatWithPrompt({
+            prompt: queryObj.prompt,
+            radarFocus: queryObj.radarFocus,
+            context: {
+              dataSource: 'personal',
+              scope: { mode: 'match', matchId: String(match.id || '') },
+            },
+          });
+        },
+      });
+    } catch (err) {
+      toast(err?.message || (isFa ? 'خطا در باز کردن پخش راند.' : 'Failed to open round replay.'), 'error');
+    } finally {
+      replayLaunchBusy = false;
+      if (triggerEl && triggerEl.isConnected) {
+        triggerEl.disabled = false;
+        triggerEl.textContent = origLabel;
+      }
+    }
+  };
+
   let activeTpCleanup = null;
 
   const openTurningPointModal = (roundNum, match) => {
@@ -1353,116 +1575,17 @@ export async function mount(ctx) {
       const replayBtn = ev.target.closest?.('[data-tp-replay]');
       if (replayBtn) {
         if (replayBtn.disabled) return;
-        const origLabel = replayBtn.textContent;
-        replayBtn.disabled = true;
-        replayBtn.textContent = i18nT('radarReplay.tpOpeningRadar') !== 'radarReplay.tpOpeningRadar' ? i18nT('radarReplay.tpOpeningRadar') : (isFa ? 'در حال باز کردن رادار…' : 'Opening radar…');
-        void (async () => {
-          try {
-            if (!localState.deepDoc && match?.demoArchive?.deepFileId && getDriveAccessToken()) {
-              const fetchedDeep = await loadDriveJsonCached(match.demoArchive.deepFileId).catch(() => null);
-              if (fetchedDeep && typeof fetchedDeep === 'object' && !disposed) {
-                localState.deepDoc = fetchedDeep;
-              }
-            }
-            if (!localState.overviewDoc && !localState.deepDoc) {
-              toast(
-                isFa
-                  ? 'برای پخش این راند در رادار، ابتدا فایل دمو را از Google Drive متصل کنید.'
-                  : 'Connect Google Drive with this demo archive to play this round in radar.',
-                'warning'
-              );
-              return;
-            }
-            if (!window.CS2RadarMap) {
-              await ensureRadarScript();
-            }
-            if (disposed || !window.CS2RadarMap?.openRadarFullscreen) {
-              toast(isFa ? 'موتور رادار در دسترس نیست.' : 'Radar engine is unavailable.', 'error');
-              return;
-            }
-            const rawFocusSteam = String(player?.steamId || match.steamId || '').trim();
-            const focusPlayerId = rawFocusSteam
-              ? (rawFocusSteam.startsWith('steam:') ? rawFocusSteam : `steam:${rawFocusSteam}`)
-              : null;
-            const dataset = window.CS2RadarMap.extractMatchRadarPoints({
-              overview: localState.overviewDoc,
-              deep: localState.deepDoc,
-              mapName: match.mapName,
-              focusSteamId: rawFocusSteam,
-              focusPlayerName: match.steamPlayerName || player?.name || '',
-              focusStats: match.stats || null,
-              focusScope: radarViewState.focusScope,
-            });
-            lastRadarDataset = dataset;
-            if (!dataset || !dataset.supported) {
-              toast(isFa ? 'نقشهٔ این مسابقه توسط رادار ۲بعدی پشتیبانی نمی‌شود.' : 'This map is not supported by the 2D radar.', 'warning');
-              return;
-            }
-            const jump = resolveTurningPointReplayJump(localState.deepDoc, roundNum, tpObj, rObj, 4);
-            closeModal();
-            const savedItems = getState().lineups?.items;
-            const savedKeys = Array.isArray(savedItems)
-              ? savedItems.map((it) => String(it?.demoRef?.eventKey || '').trim()).filter(Boolean)
-              : [];
-            window.CS2RadarMap.openRadarFullscreen(dataset, radarViewState, {
-              mode: 'single',
-              locale,
-              matchId: String(match.id || ''),
-              deepDoc: localState.deepDoc || null,
-              focusPlayerId,
-              initialMode: 'replay',
-              initialRoundNumber: jump.roundNumber ?? roundNum,
-              initialTick: jump.hasReplayFrames ? jump.targetTick : null,
-              tickRate: jump.tickRate,
-              savedLineupKeys: savedKeys,
-              onSaveLineup: async (draft) => {
-                if (!draft || typeof draft !== 'object') return null;
-                if (!isAuthenticated()) {
-                  throw new Error(isFa ? 'ابتدا با حساب گوگل خود وارد شوید.' : 'Please sign in with Google first.');
-                }
-                const saved = await upsertDriveLineup(
-                  {
-                    ...draft,
-                    demoRef: {
-                      ...(draft.demoRef && typeof draft.demoRef === 'object' ? draft.demoRef : {}),
-                      matchId: String(match.id || ''),
-                    },
-                  },
-                  { interactiveAuth: true }
-                );
-                toast(
-                  isFa
-                    ? 'لاین‌آپ در کتابخانه شخصی شما (CS2 Data/lineups.json) ذخیره شد.'
-                    : 'Saved to your personal lineup library (CS2 Data/lineups.json).',
-                  'success'
-                );
-                return saved;
-              },
-              onChange: () => {
-                void renderRadarIntoHost();
-              },
-              onAskCoach: (queryObj) => {
-                if (!queryObj) return;
-                setChatRadarFocus(queryObj.radarFocus);
-                openChatWithPrompt({
-                  prompt: queryObj.prompt,
-                  radarFocus: queryObj.radarFocus,
-                  context: {
-                    dataSource: 'personal',
-                    scope: { mode: 'match', matchId: String(match.id || '') },
-                  },
-                });
-              },
-            });
-          } catch (err) {
-            toast(err?.message || (isFa ? 'خطا در باز کردن پخش راند.' : 'Failed to open round replay.'), 'error');
-          } finally {
-            if (replayBtn.isConnected) {
-              replayBtn.disabled = false;
-              replayBtn.textContent = origLabel;
-            }
-          }
-        })();
+        const openingLbl = i18nT('radarReplay.tpOpeningRadar') !== 'radarReplay.tpOpeningRadar'
+          ? i18nT('radarReplay.tpOpeningRadar')
+          : (isFa ? 'در حال باز کردن رادار…' : 'Opening radar…');
+        void openMatchRoundReplay(roundNum, {
+          tpObj,
+          roundObj: rObj,
+          leadInSec: 4,
+          triggerEl: replayBtn,
+          loadingLabel: openingLbl,
+          beforeLaunch: closeModal,
+        });
         return;
       }
       if (ev.target.closest?.('[data-tp-ask]')) {
@@ -1489,6 +1612,10 @@ export async function mount(ctx) {
       if (activeHitboxBinding) {
         activeHitboxBinding.destroy();
         activeHitboxBinding = null;
+      }
+      if (activeSwingBinding) {
+        activeSwingBinding.destroy();
+        activeSwingBinding = null;
       }
       if (autoSyncCtrl) {
         autoSyncCtrl.destroy();

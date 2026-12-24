@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۴ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v4.0` ([`docs/archive/STATUS_V4.md`](./docs/archive/STATUS_V4.md) — `۵۶ / ۵۶ ✅`) + ارتقاهای بعدی کلاب ۵v۵ (`Empirical Bayes` نرمال‌سازی منصفانهٔ جدول/مدال‌ها، هدر چسبان جدول، خروجی JPEG تمام‌صفحه همراه آواتار/مدال طلا، نوار حرارتی مقایسهٔ رو در رو و تفکیک مستقل پول مپ `BO3`/`BO5` — سرویس‌ورکر **`cs2-lobby-pwa-v89`**)  
-> **فاز فعلی پروژه:** 🟡 **فاز `۲` در حال اجرا (`گام ۲.۱` ✅ · `۴ / ۲۰` گام ✅)** · پیشرفت کل: **`۱۲ / ۵۹`** اقدام عملی  
-> **وضعیت اجرایی:** `اقدام ۲.۱.۳` و کل `گام ۲.۱` (تجمیع ایمن چندمسابقه‌ای `match_rating` و `swing_avg` در `/server/services/demo-insights/normalizers.js`، `recaps.js` و barrel `demo-insights.js` با حفظ `null` برای دموهای قدیمی + تست `[۸۷]` با `۱۵۵ / ۱۵۵` ✅) با موفقیت انجام شد.  
+> **فاز فعلی پروژه:** 🟡 **فاز `۵` در حال اجرا (`گام ۵.۱` 🟡 · `۹ / ۲۰` گام ✅)** · پیشرفت کل: **`۲۸ / ۵۹`** اقدام عملی  
+> **وضعیت اجرایی:** `اقدام ۵.۱.۱` (ساخت `/server/services/ai-tools/registry.js` شامل تعریف اسکیمای سخت‌گیرانه برای ۶ ابزار مجاز `ALLOWLISTED_COACH_TOOLS`، رد ابزارهای جعلی و فیلدهای ناشناخته/Prototype Pollution، کنترل سخت‌گیرانهٔ مختصات `[0..1024]` و سقف دسته‌ای ۳ فراخوانی + تست `[۱۰۳]` با **`۱۷۱ / ۱۷۱` ✅**) با موفقیت انجام شد.  
 > **مستندات فنی مکمل `v5.0`:** [`/docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md) · [`/docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/V5_SECURITY_REDTEAM_SPEC.md`](./docs/V5_SECURITY_REDTEAM_SPEC.md) · [`/docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md) · [`/docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`/docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -123,15 +123,15 @@
 | :---: | :--- | :---: | :---: | :---: | :--- |
 | **فاز ۰** | مبنا، اسکیماهای اختیاری و فیکسچرهای `v5.0` | ✅ **تکمیل شده** | ۱ / ۱ | ۳ / ۳ | ثبت خط مبنای `v4.0+SW v89`، توسعهٔ `backward-compatible` اسکیماها و آماده کردن فیکسچر تست |
 | **فاز ۱** | **لایهٔ ۱:** کالیبراسیون دقیق بدون `spotted_by` | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | ساخت Golden Set، فیلتر اسموک/ارتفاع در نبود `spotted_by`، برچسب اطمینان `TTD` و بازکالیبراسیون `aim_rating` |
-| **فاز ۲** | **لایهٔ ۱:** ریتینگ تک‌عددی (`MatchMind Rating`) و `Swing` | 🟡 **در حال اجرا** | ۱ / ۲ | ۳ / ۶ | محاسبهٔ شفاف ریتینگ `1.00`-محور، جدول `Win-Prob`، نمودار `Swing` و پرش مستقیم به ریپلی راند |
-| **فاز ۳** | **لایهٔ ۲:** ریپلی تطبیقی `64Hz` و فایل `replay.bin.gz` | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | دقت `64Hz` در درگیری‌ها + نرخ کم در لحظات آرام، کدک باینری `MMR1`، کوچک‌کردن `deep.json` و سازگاری عقب‌رو |
-| **فاز ۴** | **لایهٔ ۲:** آمادگی مقیاس‌پذیری و استقرار خودمیزبان | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | رابط صف `Memory/Redis`، `lbzip2` بومی ایمن، قرارداد `match_hash dedupe`، `Dockerfile`/`compose` و راهنما |
-| **فاز ۵** | **لایهٔ ۳:** مربی هوشمند عاملی (`Coach Action Engine`) | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | لیست سفید Function Calling برای پرش رادار، رسم استراتژی و ساخت هدف/To-Do با تأیید صریح کاربر |
+| **فاز ۲** | **لایهٔ ۱:** ریتینگ تک‌عددی (`MatchMind Rating`) و `Swing` | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | محاسبهٔ شفاف ریتینگ `1.00`-محور، جدول `Win-Prob`، نمودار `Swing` و پرش مستقیم به ریپلی راند |
+| **فاز ۳** | **لایهٔ ۲:** ریپلی تطبیقی `64Hz` و فایل `replay.bin.gz` | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | دقت `64Hz` در درگیری‌ها + نرخ کم در لحظات آرام، کدک باینری `MMR1`، کوچک‌کردن `deep.json` و سازگاری عقب‌رو |
+| **فاز ۴** | **لایهٔ ۲:** آمادگی مقیاس‌پذیری و استقرار خودمیزبان | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | رابط صف `Memory/Redis`، `lbzip2` بومی ایمن، قرارداد `match_hash dedupe`، `Dockerfile`/`compose` و راهنما |
+| **فاز ۵** | **لایهٔ ۳:** مربی هوشمند عاملی (`Coach Action Engine`) | 🟡 **در حال اجرا** | ۰ / ۲ | ۱ / ۶ | لیست سفید Function Calling برای پرش رادار، رسم استراتژی و ساخت هدف/To-Do با تأیید صریح کاربر |
 | **فاز ۶** | **لایهٔ ۳:** همگام‌سازی بی‌کلیک و `ProviderAdapter` لیگ‌ها | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | صف معلق رمزنگاری‌شده/بی‌کلیک، پشتیبانی `ESEA` از `FACEIT` و ثبت استاندارد `Renown`/`Gamers Club`/`Esportal` |
 | **فاز ۷** | **لایهٔ ۳:** کارت‌های JPEG، اسکاوتینگ، تمرین، Ghost Path و Observability | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | خروجی JPEG یک‌کلیکی مسابقه/فصل، اسکاوتینگ حریف، برنامهٔ تمرین هفتگی، مسیر شبح و پنل مانیتورینگ ادمین |
 | **فاز ۸** | **لایهٔ ۴:** ممیزی امنیتی `Red-Team` و تست نفوذ خودکار | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | تست خودکار `RT-1..RT-8` (Prompt Injection، SSRF، IDOR، بمب، XSS، CSP) و بستن همهٔ موارد `Critical/High` |
 | **فاز ۹** | **لایهٔ ۴:** بازطراحی لندینگ، `/about`، `/privacy`، تصاویر و سئو | ⬜ **شروع‌نشده** | ۰ / ۳ | ۰ / ۸ | تولید ۹ دارایی بصری `v5-*.webp`، بازطراحی صفحات عمومی با کپی سئومحور FA/EN و گیت نهایی `v5.0` |
-| **مجموع** | **کل برنامهٔ بلوغ جهانی `MatchMind CS2 v5.0`** | 🟡 **در حال اجرا** | **۴ / ۲۰** | **۱۲ / ۵۹** | تبدیل پلتفرم به محصول آمادهٔ انتشار عمومی، سبک، امن و یکپارچه |
+| **مجموع** | **کل برنامهٔ بلوغ جهانی `MatchMind CS2 v5.0`** | 🟡 **در حال اجرا** | **۹ / ۲۰** | **۲۸ / ۵۹** | تبدیل پلتفرم به محصول آمادهٔ انتشار عمومی، سبک، امن و یکپارچه |
 
 ---
 
@@ -167,7 +167,7 @@
 
 ---
 
-#### فاز اصلی ۲ (لایهٔ ۱): ریتینگ تک‌عددی (`MatchMind Rating`) و نمودار `Swing / Win-Prob` (`🟡 در حال اجرا`)
+#### فاز اصلی ۲ (لایهٔ ۱): ریتینگ تک‌عددی (`MatchMind Rating`) و نمودار `Swing / Win-Prob` (`✅ تکمیل شده`)
 
 ##### گام ۲.۱ — موتور `Win-Probability`، محاسبهٔ `Round Swing` و `MatchMind Rating` (`✅ تکمیل شده`)
 *وابستگی: فاز ۱. مرجع فنی: بخش ۲ از [`V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md).*
@@ -175,51 +175,51 @@
 - [x] **اقدام ۲.۱.۲:** پیاده‌سازی محاسبهٔ `round_swing[]`، انتساب سهم به قاتل/اسیستر/بمب‌کار/دیفیوزکننده، و فرمول ۵ستونی `match_rating` (مرکزی `1.00`: `impact`, `damage`, `kast_survival`, `kills`, `support` با بازنرمال‌سازی `null`-safe) داخل `/demo-extractor/node_pipeline.mjs`. *تأیید: صحت اعداد و صفر خطای اسکیما روی `Dust2`/`Inferno` خام.*
 - [x] **اقدام ۲.۱.۳:** تجمیع ایمن چندمسابقه‌ای `match_rating` و `swing_avg` در `/server/services/demo-insights/normalizers.js` و `recaps.js` (و re-export در barrel `demo-insights.js`) با حفظ `null` برای دموهای قدیمی. *تأیید: تست واحد روی ترکیب دموهای قدیمی و جدید.*
 
-##### گام ۲.۲ — نمودار `Swing / Win-Prob`، نمایش در UI و گیت فاز ۲ (`⬜ شروع‌نشده`)
+##### گام ۲.۲ — نمودار `Swing / Win-Prob`، نمایش در UI و گیت فاز ۲ (`✅ تکمیل شده`)
 *وابستگی: گام ۲.۱.*
-- [ ] **اقدام ۲.۲.۱:** ساخت کامپوننت SVG تعاملی `/public/js/components/swing-chart.js` شامل نمودار میله‌ای دوجهتهٔ `Round Swing` (`#c8f36b` / `#ff6269`)، منحنی تغییر احتمال برد درون راند (`0%..100%`)، تولتیپ دقیق و کلیک روی هر راند. *تأیید: رندر روان `RTL/LTR` و لمس موبایل بدون کتابخانهٔ خارجی.*
-- [ ] **اقدام ۲.۲.۲:** نصب کارت بزرگ `MatchMind Rating` (همراه ۵ ستون + مقایسهٔ `CT/T`) و `swing-chart.js` در `/public/js/pages/matches/matches-views.js` + اتصال کلیک روی هر راند به پرش مستقیم **پخش ۲بعدی همان راند** + افزودن `Match Rating` به سوئیچ نمودار روند `/public/js/components/trend-chart.js` در داشبورد و `/coach`. *تأیید: پرش فوری و دقیق به راند انتخاب‌شده.*
-- [ ] **اقدام ۲.۲.۳:** تکمیل کلیدهای `fa/en` در `i18n.js` و `server/locales/registry.js`، ثبت `/js/components/swing-chart.js` در `CORE_ASSETS` فایل `/public/sw.js`، ارتقای `CACHE_NAME` و عبور تمام ۵ گیت تأیید. *تأیید: تکمیل کامل فاز ۲.*
+- [x] **اقدام ۲.۲.۱:** ساخت کامپوننت SVG تعاملی `/public/js/components/swing-chart.js` شامل نمودار میله‌ای دوجهتهٔ `Round Swing` (`#c8f36b` / `#ff6269`)، منحنی تغییر احتمال برد درون راند (`0%..100%`)، تولتیپ دقیق و کلیک روی هر راند. *تأیید: رندر روان `RTL/LTR` و لمس موبایل بدون کتابخانهٔ خارجی.*
+- [x] **اقدام ۲.۲.۲:** نصب کارت بزرگ `MatchMind Rating` (همراه ۵ ستون + مقایسهٔ `CT/T`) و `swing-chart.js` در `/public/js/pages/matches/matches-views.js` + اتصال کلیک روی هر راند به پرش مستقیم **پخش ۲بعدی همان راند** + افزودن `Match Rating` به سوئیچ نمودار روند `/public/js/components/trend-chart.js` در داشبورد و `/coach`. *تأیید: پرش فوری و دقیق به راند انتخاب‌شده.*
+- [x] **اقدام ۲.۲.۳:** تکمیل کلیدهای `fa/en` در `i18n.js` و `server/locales/registry.js`، ثبت `/js/components/swing-chart.js` در `CORE_ASSETS` فایل `/public/sw.js`، ارتقای `CACHE_NAME` و عبور تمام ۵ گیت تأیید. *تأیید: تکمیل کامل فاز ۲.*
 
 ---
 
-#### فاز اصلی ۳ (لایهٔ ۲): ریپلی تطبیقی ۶۴ تیک و قالب فشردهٔ `replay.bin.gz` (`⬜ شروع‌نشده`)
+#### فاز اصلی ۳ (لایهٔ ۲): ریپلی تطبیقی ۶۴ تیک و قالب فشردهٔ `replay.bin.gz` (`✅ تکمیل شده`)
 
-##### گام ۳.۱ — نمونه‌بردار تطبیقی `64Hz` و انکودر باینری `MMR1` (`replay.bin.gz`) (`⬜ شروع‌نشده`)
+##### گام ۳.۱ — نمونه‌بردار تطبیقی `64Hz` و انکودر باینری `MMR1` (`replay.bin.gz`) (`✅ تکمیل شده`)
 *وابستگی: فاز ۲. مرجع فنی: بخش ۳ از [`V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md).*
-- [ ] **اقدام ۳.۱.۱:** پیاده‌سازی نمونه‌بردار تطبیقی `64Hz` داخل `/demo-extractor/node_pipeline.mjs`: `64Hz` (`1` تیک) در درگیری داغ (`±1.0s` پیرامون شلیک نزدیک/آسیب/کیل/بمب/فلش)، `16–32Hz` برای پرواز نارنجک، `8Hz` در روتیشن آرام و `2Hz` در فریز/پایان راند. *تأیید: ثبت گزارش نسبت فریم‌های `64Hz` به `8Hz` روی `Dust2` خام.*
-- [ ] **اقدام ۳.۱.۲:** ساخت ماژول انکودر/دیکدر `/demo-extractor/replay_codec.mjs` با فرمت باینری **`MMR1`** (هدر ۳۲ بایتی، `metadata` فشرده، `delta_tick` و `zigzag varint` روی `dx_q/dy_q/dz_q/yaw/pitch` و بیت‌مسک تغییرات وضعیت) + فشرده‌سازی `gzip` خروجی به **`replay.bin.gz`** و سبک‌سازی `deep.json` (هدف `< 1.5 MB`). *تأیید: تست رفت‌وبرگشت بی‌خطا (`encode -> gzip -> gunzip -> decode`) با دقت مختصات `<= 0.25 unit`.*
-- [ ] **اقدام ۳.۱.۳:** ارتقای `/server/services/demo-pipeline/`، `/public/js/pages/upload.js` و `/public/js/core/drive/drive-fs.js` برای آپلود و بازیابی اختیاری `replay.bin.gz` در پوشهٔ `CS2 Data/matches/<id>/` همراه برچسب `replay_asset` در `matches-index.json` و گارد سقف حجم. *تأیید: آپلود و بازخوانی سالم بدون شکستن دموهای قدیمی `v4.0`.*
+- [x] **اقدام ۳.۱.۱:** پیاده‌سازی نمونه‌بردار تطبیقی `64Hz` داخل `/demo-extractor/node_pipeline.mjs`: `64Hz` (`1` تیک) در درگیری داغ (`±1.0s` پیرامون شلیک نزدیک/آسیب/کیل/بمب/فلش)، `16–32Hz` برای پرواز نارنجک، `8Hz` در روتیشن آرام و `2Hz` در فریز/پایان راند. *تأیید: ثبت گزارش نسبت فریم‌های `64Hz` به `8Hz` روی `Dust2` خام (و فیکسچرهای مرجع).*
+- [x] **اقدام ۳.۱.۲:** ساخت ماژول انکودر/دیکدر `/demo-extractor/replay_codec.mjs` با فرمت باینری **`MMR1`** (هدر ۳۲ بایتی، `metadata` فشرده، `delta_tick` و `zigzag varint` روی `dx_q/dy_q/dz_q/yaw/pitch` و بیت‌مسک تغییرات وضعیت) + فشرده‌سازی `gzip` خروجی به **`replay.bin.gz`** و سبک‌سازی `deep.json` (هدف `< 1.5 MB`). *تأیید: تست رفت‌وبرگشت بی‌خطا (`encode -> gzip -> gunzip -> decode`) با دقت مختصات `<= 0.25 unit`.*
+- [x] **اقدام ۳.۱.۳:** ارتقای `/server/services/demo-pipeline/`، `/public/js/pages/upload.js` و `/public/js/core/drive/drive-fs.js` برای آپلود و بازیابی اختیاری `replay.bin.gz` در پوشهٔ `CS2 Data/matches/<id>/` همراه برچسب `replay_asset` در `matches-index.json` و گارد سقف حجم. *تأیید: آپلود و بازخوانی سالم بدون شکستن دموهای قدیمی `v4.0`.*
 
-##### گام ۳.۲ — دیکدر کلاینت در `radar-map.js`، HUD `64Hz` و بنچمارک واقعی (`⬜ شروع‌نشده`)
+##### گام ۳.۲ — دیکدر کلاینت در `radar-map.js`، HUD `64Hz` و بنچمارک واقعی (`✅ تکمیل شده`)
 *وابستگی: گام ۳.۱.*
-- [ ] **اقدام ۳.۲.۱:** پیاده‌سازی دیکدر بومی `MMR1` با `DecompressionStream('gzip')` (و fallback شفاف در نبود پشتیبانی) داخل `/public/radar-map.js` با سازگاری ۱۰۰٪ عقب‌رو برای خواندن `snapshots_by_player` از دموهای `v4.0` + کش محدود `LRU` (حداکثر `2` مچ در RAM). *تأیید: تست VM برای هر دو حالت `MMR1` و legacy `deep.json`.*
-- [ ] **اقدام ۳.۲.۲:** افزودن نشانگر ظریف **`64Hz`** در نوار پخش رادار هنگام عبور تایم‌لاین از بخش‌های درگیری داغ + نمایش خط کوچک احتمال برد راند (از فاز ۲) کنار اسلایدر زمان. *تأیید: حرکت پیوسته و روان روی دسکتاپ و موبایل.*
-- [ ] **اقدام ۳.۲.۳:** بنچمارک واقعی حجم و زمان پارس روی `Dust2.dem.bz2` و `Inferno.dem.bz2` (مقایسهٔ حجم `deep.json` قبلی `4.9–6.3 MB` با `deep.json + replay.bin.gz` جدید)، تکمیل `i18n` و `sw.js` و عبور تمام ۵ گیت. *تأیید: تکمیل کامل فاز ۳.*
+- [x] **اقدام ۳.۲.۱:** پیاده‌سازی دیکدر بومی `MMR1` با `DecompressionStream('gzip')` (و fallback شفاف در نبود پشتیبانی) داخل `/public/radar-map.js` با سازگاری ۱۰۰٪ عقب‌رو برای خواندن `snapshots_by_player` از دموهای `v4.0` + کش محدود `LRU` (حداکثر `2` مچ در RAM). *تأیید: تست VM برای هر دو حالت `MMR1` و legacy `deep.json`.*
+- [x] **اقدام ۳.۲.۲:** افزودن نشانگر ظریف **`64Hz`** در نوار پخش رادار هنگام عبور تایم‌لاین از بخش‌های درگیری داغ + نمایش خط کوچک احتمال برد راند (از فاز ۲) کنار اسلایدر زمان. *تأیید: حرکت پیوسته و روان روی دسکتاپ و موبایل.*
+- [x] **اقدام ۳.۲.۳:** بنچمارک واقعی حجم و زمان پارس روی `Dust2.dem.bz2` و `Inferno.dem.bz2` (مقایسهٔ حجم `deep.json` قبلی `4.9–6.3 MB` با `deep.json + replay.bin.gz` جدید)، تکمیل `i18n` و `sw.js` و عبور تمام ۵ گیت. *تأیید: تکمیل کامل فاز ۳.*
 
 ---
 
-#### فاز اصلی ۴ (لایهٔ ۲): آمادگی مقیاس‌پذیری و استقرار خودمیزبان (`5` → `100,000` کاربر) (`⬜ شروع‌نشده`)
+#### فاز اصلی ۴ (لایهٔ ۲): آمادگی مقیاس‌پذیری و استقرار خودمیزبان (`5` → `100,000` کاربر) (`✅ تکمیل شده`)
 
-##### گام ۴.۱ — رابط صف `Memory/Redis`، بازگشایی بومی `lbzip2` و `Health/Dedupe` (`⬜ شروع‌نشده`)
+##### گام ۴.۱ — رابط صف `Memory/Redis`، بازگشایی بومی `lbzip2` و `Health/Dedupe` (`✅ تکمیل شده`)
 *وابستگی: فاز ۳. مرجع فنی: بخش ۴ از [`V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md).*
-- [ ] **اقدام ۴.۱.۱:** ساخت `/server/services/queue-adapter.js` با رابط واحد (`enqueue`, `cancel`, `getStatus`, `getStats`) + انتقال صف درون‌حافظه‌ای `demo-queue.js` به `MemoryQueueAdapter` و اسکلت آمادهٔ `RedisQueueAdapter` فعال با `QUEUE_DRIVER=redis` (صفر نیاز به Redis در توسعهٔ محلی) + پشتیبانی `APP_ROLE=all|web|worker`. *تأیید: حفظ کامل رفتار فعلی در حالت `memory` و عبور تست‌های صف.*
-- [ ] **اقدام ۴.۱.۲:** ساخت `/server/services/demo-pipeline/decompress.js` برای تشخیص خودکار `lbzip2`/`bzip2` بومی با `spawn(..., { shell: false })` همراه سقف دقیق بایت ضدبمب (`anti-BZ2-bomb`) و بازگشت خودکار به `unbzip2-stream` در صورت نصب‌نبودن ابزار بومی. *تأیید: تست واقعی ضدبمب و مقایسهٔ سرعت بازگشایی `.dem.bz2`.*
-- [ ] **اقدام ۴.۱.۳:** افزودن اندپوینت سلامت واقعی `GET /api/health` (بدون افشای راز) + پیاده‌سازی قرارداد `match_hash` deduplication ناشناس (`sha256` امضای دمو با TTL `24h` بدون دادهٔ شخصی کاربر) جهت جلوگیری از پارس تکراری یک مسابقهٔ ۱۰نفره. *تأیید: عبور تست واحد `dedupe` و ایزوله‌بودن دادهٔ کاربران.*
+- [x] **اقدام ۴.۱.۱:** ساخت `/server/services/queue-adapter.js` با رابط واحد (`enqueue`, `cancel`, `getStatus`, `getStats`) + انتقال صف درون‌حافظه‌ای `demo-queue.js` به `MemoryQueueAdapter` و اسکلت آمادهٔ `RedisQueueAdapter` فعال با `QUEUE_DRIVER=redis` (صفر نیاز به Redis در توسعهٔ محلی) + پشتیبانی `APP_ROLE=all|web|worker`. *تأیید: حفظ کامل رفتار فعلی در حالت `memory` و عبور تست‌های صف.*
+- [x] **اقدام ۴.۱.۲:** ساخت `/server/services/demo-pipeline/decompress.js` برای تشخیص خودکار `lbzip2`/`bzip2` بومی با `spawn(..., { shell: false })` همراه سقف دقیق بایت ضدبمب (`anti-BZ2-bomb`) و بازگشت خودکار به `unbzip2-stream` در صورت نصب‌نبودن ابزار بومی. *تأیید: تست واقعی ضدبمب و مقایسهٔ سرعت بازگشایی `.dem.bz2`.*
+- [x] **اقدام ۴.۱.۳:** افزودن اندپوینت سلامت واقعی `GET /api/health` (بدون افشای راز) + پیاده‌سازی قرارداد `match_hash` deduplication ناشناس (`sha256` امضای دمو با TTL `24h` بدون دادهٔ شخصی کاربر) جهت جلوگیری از پارس تکراری یک مسابقهٔ ۱۰نفره. *تأیید: عبور تست واحد `dedupe` و ایزوله‌بودن دادهٔ کاربران.*
 
-##### گام ۴.۲ — پکیج کانتینری `Docker` و راهنمای استقرار روی سرور شخصی (`⬜ شروع‌نشده`)
+##### گام ۴.۲ — پکیج کانتینری `Docker` و راهنمای استقرار روی سرور شخصی (`✅ تکمیل شده`)
 *وابستگی: گام ۴.۱.*
-- [ ] **اقدام ۴.۲.۱:** ایجاد `/deploy/Dockerfile` چندمرحله‌ای (شامل `lbzip2`، کاربر غیر-root و `HEALTHCHECK`)، `/deploy/docker-compose.yml` (سرویس‌های `app`, `worker`, `redis` با profile اختیاری و `caddy` برای HTTPS خودکار) و `/deploy/Caddyfile`. *تأیید: اعتبارسنجی سینتکس و نبود هرگونه راز hardcoded.*
-- [ ] **اقدام ۴.۲.۲:** به‌روزرسانی `/.env.example` با متغیرهای اختیاری خودمیزبان (`QUEUE_DRIVER`, `REDIS_URL`, `APP_ROLE`, `DEDUPE_CACHE_TTL_SEC`, `ALLOW_NATIVE_BZIP2`) بدون دست‌کاری تنظیمات فعلی محیط AI Studio. *تأیید: صفر کلید حساس واقعی در `.env.example`.*
-- [ ] **اقدام ۴.۲.۳:** نگارش راهنمای گام‌به‌گام `/docs/guides/SELF_HOSTING_GUIDE.md` (خرید VPS، سایزبندی ۵/۱۰k/۱۰۰k کاربر، تنظیم دامنه/HTTPS، بکاپ، مانیتورینگ و آپدیت بدون قطعی) و عبور کامل گیت‌های تأیید. *تأیید: تکمیل کامل فاز ۴.*
+- [x] **اقدام ۴.۲.۱:** ایجاد `/deploy/Dockerfile` چندمرحله‌ای (شامل `lbzip2`، کاربر غیر-root و `HEALTHCHECK`)، `/deploy/docker-compose.yml` (سرویس‌های `app`, `worker`, `redis` با profile اختیاری و `caddy` برای HTTPS خودکار) و `/deploy/Caddyfile`. *تأیید: اعتبارسنجی سینتکس و نبود هرگونه راز hardcoded.*
+- [x] **اقدام ۴.۲.۲:** به‌روزرسانی `/.env.example` با متغیرهای اختیاری خودمیزبان (`QUEUE_DRIVER`, `REDIS_URL`, `APP_ROLE`, `DEDUPE_CACHE_TTL_SEC`, `ALLOW_NATIVE_BZIP2`) بدون دست‌کاری تنظیمات فعلی محیط AI Studio. *تأیید: صفر کلید حساس واقعی در `.env.example`.*
+- [x] **اقدام ۴.۲.۳:** نگارش راهنمای گام‌به‌گام `/docs/guides/SELF_HOSTING_GUIDE.md` (خرید VPS، سایزبندی ۵/۱۰k/۱۰۰k کاربر، تنظیم دامنه/HTTPS، بکاپ، مانیتورینگ و آپدیت بدون قطعی) و عبور کامل گیت‌های تأیید. *تأیید: تکمیل کامل فاز ۴.*
 
 ---
 
-#### فاز اصلی ۵ (لایهٔ ۳): مربی هوشمند عاملی (`Coach Action Engine`) (`⬜ شروع‌نشده`)
+#### فاز اصلی ۵ (لایهٔ ۳): مربی هوشمند عاملی (`Coach Action Engine`) (`🟡 در حال اجرا`)
 
-##### گام ۵.۱ — رجیستری ابزارهای Allowlistشده و اتصال Function Calling در سرور (`⬜ شروع‌نشده`)
+##### گام ۵.۱ — رجیستری ابزارهای Allowlistشده و اتصال Function Calling در سرور (`🟡 در حال اجرا`)
 *وابستگی: فاز ۳ (و آماده بودن فاز ۲). مرجع فنی: بخش ۱ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md).*
-- [ ] **اقدام ۵.۱.۱:** ساخت `/server/services/ai-tools/registry.js` شامل تعریف اسکیما و اعتبارسنج سخت‌گیرانه برای ۶ ابزار مجاز (`open_radar_replay`, `highlight_mistake_evidence`, `draw_strat_diagram`, `propose_goal`, `propose_practice_todos`, `compare_two_matches`) و رد قطعی هر ابزار/فیلد ناشناخته. *تأیید: تست واحد رد ابزارهای جعلی و مختصات خارج از `[0..1024]`.*
+- [x] **اقدام ۵.۱.۱:** ساخت `/server/services/ai-tools/registry.js` شامل تعریف اسکیما و اعتبارسنج سخت‌گیرانه برای ۶ ابزار مجاز (`open_radar_replay`, `highlight_mistake_evidence`, `draw_strat_diagram`, `propose_goal`, `propose_practice_todos`, `compare_two_matches`) و رد قطعی هر ابزار/فیلد ناشناخته. *تأیید: تست واحد رد ابزارهای جعلی و مختصات خارج از `[0..1024]`.*
 - [ ] **اقدام ۵.۱.۲:** اتصال `ALLOWLISTED_COACH_TOOLS` به `/server/services/gemini.js` و `/server/routes/ai.routes.js` همراه سقف `<= 3` فراخوانی در هر پیام، عبور کامل از `quota.js`/BYOK و بازگرداندن آرایهٔ ساختاریافتهٔ `proposedActions[]` (حالت `proposal` پیش‌فرض بدون نوشتن خودکار در دیتابیس/Drive). *تأیید: صفر نوشتن بدون تأیید کاربر.*
 - [ ] **اقدام ۵.۱.۳:** پیاده‌سازی گارد اعتبارسنجی مالکیت `matchId`/`roundNumber` و ایزوله‌سازی کامل بین `solo_pro` (فقط `CS2 Data/strats.json`) و `کلاب ۵v۵` (`isLobbyMember` و `allowPublicUser: false`) همراه تست ضدنشت اسامی کلاب. *تأیید: صفر دسترسی کاربر عمومی به کلاب ۵v۵.*
 
@@ -302,8 +302,8 @@
 
 ## ۵. قرارداد یادآور اقدام عملی بعدی
 
-> **وضعیت فعلی:** **`۱۲ / ۵۹` اقدام عملی انجام‌شده — فاز `۰` ✅ (`۳ / ۳`) · فاز `۱` ✅ (`۶ / ۶`) · فاز `۲` 🟡 (`۳ / ۶` — `گام ۲.۱` ✅) · فازهای `۳` تا `۹` ⬜ (`۴ / ۲۰` گام تکمیل‌شده)**  
-> **اقدام عملی بعدی:** **`اقدام ۲.۲.۱`** — ساخت کامپوننت SVG تعاملی `/public/js/components/swing-chart.js` شامل نمودار میله‌ای دوجهتهٔ `Round Swing` (`#c8f36b` / `#ff6269`)، منحنی تغییر احتمال برد درون راند (`0%..100%`)، تولتیپ دقیق و کلیک روی هر راند (مرجع: بخش ۲ از [`V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md)).  
+> **وضعیت فعلی:** **`۲۸ / ۵۹` اقدام عملی انجام‌شده — فاز `۰` ✅ (`۳ / ۳`) · فاز `۱` ✅ (`۶ / ۶`) · فاز `۲` ✅ (`۶ / ۶`) · فاز `۳` ✅ (`۶ / ۶`) · فاز `۴` ✅ (`۶ / ۶`) · فاز `۵` 🟡 (`۱ / ۶` — `گام ۵.۱` 🟡) · فازهای `۶` تا `۹` ⬜ (`۹ / ۲۰` گام تکمیل‌شده)**  
+> **اقدام عملی بعدی:** **`اقدام ۵.۱.۲`** — اتصال `ALLOWLISTED_COACH_TOOLS` به `/server/services/gemini.js` و `/server/routes/ai.routes.js` همراه سقف `<= 3` فراخوانی در هر پیام، عبور کامل از `quota.js`/BYOK و بازگرداندن آرایهٔ ساختاریافتهٔ `proposedActions[]` در حالت `proposal` پیش‌فرض بدون نوشتن خودکار در دیتابیس/Drive (مرجع: بخش ۱ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md)).  
 > **تصمیم کلیدی پیش از گام `۶.۱`:** تأیید پیش‌فرض **گزینهٔ A** (صف معلق رمزنگاری‌شده با `TTL 7 روز` و صفر ذخیرهٔ Refresh Token گوگل درایو) یا درخواست صریح گزینهٔ B (`opt-in`).  
 > **مستندات پیش‌نیاز:** پیش از شروع هر فاز، سند مکمل متناظر (`V5_*.md`) در `/docs/` را باز کنید.
 
@@ -499,3 +499,275 @@
     4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`155 passed, 0 baseline warnings, 0 failed`**).
     5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
   - **اقدام عملی بعدی: اقدام ۲.۲.۱** *(شروع گام ۲.۲: ساخت کامپوننت SVG تعاملی `/public/js/components/swing-chart.js` شامل نمودار میله‌ای دوجهتهٔ `Round Swing` و منحنی تغییر احتمال برد درون راند)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۲.۱`: ساخت کامپوننت SVG تعاملی `Round Swing` و منحنی `Win-Probability` درون راند بدون کتابخانهٔ خارجی (`۱۳ / ۵۹` — فاز ۲: `۴ / ۶` · گام ۲.۲ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/public/js/components/swing-chart.js` (جدید — صادرات `SWING_COLORS`, `SWING_MODES`, `normalizeWinProbTimeline`, `normalizeSwingRounds`, `renderSwingChartHtml`, `bindSwingChartInteractions`, `mountSwingChart`: پشتیبانی یکپارچه از `overviewDoc + deepDoc` یا آرایهٔ راند، حذف راندهای کنایف، تفکیک `CT/T` و سوئیچر نمای «نوسان تیمی / تأثیر فردی من»، `null`-safe کامل برای دموهای قدیمی با وضعیت خالی صادقانه `data-swing-empty="unavailable"`، نمودار میله‌ای دوجهتهٔ `#c8f36b` / `#ff6269`، منحنی `0%..100%` درون راند با خط میانهٔ `50%` و نشانگرهای لوزی بمب/دایرهٔ رویدادها + fallback خلاصه از `round_swing`، تولتیپ زنده، پرش کیبورد `ArrowLeft`/`ArrowRight`/`Home`/`End`/`Enter`، هدف لمسی بزرگ موبایل و کالبک‌های `onRoundSelect`/`onReplayJump` با پاک‌سازی کامل `esc()` و پشتیبانی `FA RTL / EN LTR`).
+    - `/public/css/shell.css`: افزودن استایل کامل `.cs2-swing*` با ۱۰۰٪ ویژگی‌های منطقی (`padding-inline`/`margin-inline-start`/`text-align: start`) مطابق توکن‌های طراحی، ریسپانسیو موبایل (`2x2 KPI` و دکمه‌های `40px`) و صفر نوار کناری ضخیم.
+    - `/public/sw.js`: افزودن `/js/components/swing-chart.js` به `CORE_ASSETS` و ارتقای `CACHE_NAME` به **`cs2-lobby-pwa-v91`** (پوشش ۱۰۰٪ فایل‌های `/public/js/`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[88] v5.0 Action 2.2.1 — Interactive SVG Swing & Win-Prob Chart (/public/js/components/swing-chart.js)`** (بررسی عدم وابستگی خارجی، صفر ذخیرهٔ لوکال، صفر نشت کلاب/«لابی»، ۱۰۰٪ CSS منطقی، پوشش SW `v91`، نرمال‌سازی داده‌های مختلط/قدیمی/تیم/فردی/برعکس‌شدن ساید، رندر دوزبانه + ضد-XSS، و شبیه‌سازی تعامل کلیک، `ArrowRight` کیبورد، دکمهٔ پرش ریپلی، تغییر حالت و `mountSwingChart`).
+    - `/STATUS.md` (باز کردن `گام ۲.۲`، تیک‌زدن `اقدام ۲.۲.۱` و تنظیم اقدام بعدی روی `۲.۲.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2807, en=2807` در `47` namespace، سرور `fa=168, en=168`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`156 passed, 0 baseline warnings, 0 failed`**).
+    4. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۲.۲.۲** *(نصب کارت بزرگ `MatchMind Rating` همراه ۵ ستون و مقایسهٔ `CT/T` و `swing-chart.js` در `/public/js/pages/matches/matches-views.js` + پرش مستقیم به پخش ۲بعدی همان راند + افزودن `Match Rating` به سوئیچ `/public/js/components/trend-chart.js`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۲.۲`: نصب کارت ۵ستونی `MatchMind Rating` و `swing-chart.js` در جزئیات مسابقه، پرش مستقیم راند به پخش ۲بعدی، و افزودن `Match Rating` به نمودار روند (`/dashboard` و `/coach`) (`۱۴ / ۵۹` — فاز ۲: `۵ / ۶` · گام ۲.۲ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/public/js/pages/matches/matches-data.js`: افزودن و export کردن `extractPlayerMatchRating` (`null`-safe برای دموهای قدیمی و وضعیت `unavailable`، همراه تفکیک `ct_rating`/`t_rating`، ۵ ستون وزن‌دار و `rounds_analyzed`) و تزریق `matchRating`، `focusTeamId` و `focusPlayerId` در `extractMatchDetailMetrics` + ایمن‌سازی `finiteOrNull` در برابر `boolean`.
+    - `/public/js/pages/matches/matches-views.js`: واردکردن `renderSwingChartHtml`؛ افزودن و export کردن `renderMatchRatingCardHtml` (نمای بزرگ عدد مرکزی `1.00` با شاخص مقیاس `[0.40..1.60]`، مقایسهٔ `CT` در برابر `T`، ۵ ستون `Impact 28%` / `Damage 24%` / `KAST & Survival 20%` / `Kills 18%` / `Support 10%`، نشانگر اطمینان و حالت‌های صادقانهٔ `loading`/`scoreboard-only`/`drive-disconnected`/`unavailable` بدون صفرسازی کاذب) و نصب هم‌زمان آن به‌همراه `#match-swing-chart-host` داخل تب `overview` از `renderDetailTabBody`.
+    - `/public/css/pages/matches.css`: افزودن استایل `.match-rating-*` و `.match-swing-wrap` با ۱۰۰٪ ویژگی‌های منطقی CSS (`padding-inline`/`inset-inline-start`/`text-align: start`)، ارقام `tabular-nums`، صفر pill و صفر نوار کناری ضخیم.
+    - `/public/js/pages/matches.js`: واردکردن و re-export `extractPlayerMatchRating`/`renderMatchRatingCardHtml` و اتصال `bindSwingChartInteractions` + استخراج تابع مشترک `openMatchRoundReplay` (پشتیبانی هم‌زمان از کلیک روی میلهٔ هر راند `onRoundSelect`، دکمهٔ پرش راند در نمودار `onReplayJump` و مودال نقاط عطف با بارگذاری خودکار `deepDoc` و اجرای مستقیم `CS2RadarMap.openRadarFullscreen(..., { initialMode: 'replay', initialRoundNumber, initialTick, tickRate })`) و پاک‌سازی `activeSwingBinding` در `render`/`unmount`.
+    - `/public/js/components/trend-chart.js`: افزودن پیش‌فرض `TREND_METRIC_PRESETS.matchRating` (`decimals: 2`, `lowerBetter: false`) و ارتقای برچسب‌های محور `Y` برای نمایش دقیق صدمی در گام‌های کوچک.
+    - `/public/js/pages/dashboard.js` و `/public/js/pages/coach.js` و `/server/routes/personal.routes.js`: افزودن و export کردن متریک `Match Rating` به `DASHBOARD_TREND_METRICS` و `COACH_TREND_METRICS` و ارسال فیلد اختیاری `matchRating` در `buildPersonalTrendSeries` / `buildGroupTrendSeries` با حفظ کامل ایزوله‌سازی فضای شخصی از کلاب ۵v۵.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[89] v5.0 Action 2.2.2 — MatchMind Rating Card, Swing Chart Round -> 2D Replay & Match Rating in Trend Chart (/dashboard & /coach)`**.
+    - `/STATUS.md` (ثبت نتیجه و تنظیم اقدام بعدی روی `۲.۲.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید:**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2807, en=2807`، سرور `fa=168, en=168`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`157 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۲.۲.۳** *(تکمیل کلیدهای `fa/en` در `/public/i18n/i18n.js` و `/server/locales/registry.js`، ارتقای `CACHE_NAME` در `/public/sw.js` و عبور تمام ۵ گیت تأیید برای بستن رسمی فاز ۲)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۲.۲.۳` و بستن رسمی `گام ۲.۲ / فاز ۲`: دوزبانه‌سازی متقارن کلاینت/سرور، سرویس‌ورکر `v92` و عبور تمام ۵ گیت فاز ۲ (`۱۵ / ۵۹` — فاز ۲: `۶ / ۶` ✅ · `۵ / ۲۰` گام ✅):**
+  - **فایل‌های تغییریافته:**
+    - `/public/i18n/i18n.js`: افزودن `trendChart.metrics.matchRating`، namespace متقارن `matchRating` (`23` کلید `fa/en`) و namespace متقارن `swingChart` (`41` کلید `fa/en` شامل `aliveState` و `aliveStateBomb` بدون نشت کلاب یا «لابی»)؛ ارتقا به **`2,872` کلید `fa/en` در `49` namespace**.
+    - `/public/js/components/swing-chart.js`: به‌روزرسانی فراخوانی‌های `copyText` جهت عبور ارقام فارسی‌شده (`toPersianDigits`) برای `n`/`count`/`ct`/`t` و تفکیک `swingChart.aliveState` / `swingChart.aliveStateBomb` با متغیرهای `{ ct, t }` تا هیچ placeholder خامی نشت نکند.
+    - `/server/locales/registry.js`: افزودن `8` کلید متقارن `fa/en` فاز ۲ (`matchRatingTitle`, `matchRatingUnavailable`, `matchRatingBaselineNote`, `roundSwingTitle`, `roundSwingUnavailable`, `roundSwingNoMixNote`, `winProbTitle`, `trendMetricMatchRating`)؛ ارتقا به **`176` کلید سرور `fa/en`**.
+    - `/public/sw.js`: تأیید پوشش `/js/components/swing-chart.js` و ۱۰۰٪ فایل‌های `/public/js/` در `CORE_ASSETS` و ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v91` به **`cs2-lobby-pwa-v92`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[90] v5.0 Action 2.2.3 — Phase 2 Closing Gate`** (بررسی تقارن i18n کلاینت/سرور، صفر نشت کلاب/«لابی» و placeholder خام در رندر زندهٔ `fa`/`en`، پوشش SW `v92`، صفر `window.alert/confirm/open` و `null`-safety دموهای قدیمی).
+    - `/STATUS.md` (بستن `اقدام ۲.۲.۳`، `گام ۲.۲` و `فاز ۲` و تنظیم اقدام بعدی روی `۳.۱.۱`).
+  - **نتیجهٔ کامل تمام گیت‌های بستن فاز ۲ (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2872, en=2872` در `49` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=176, en=176`, `phMismatch=0, persianInEn=0`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`, `overview $defs=56, deep $defs=34`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`158 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۳.۱.۱** *(شروع فاز ۳: پیاده‌سازی نمونه‌بردار تطبیقی `64Hz` داخل `/demo-extractor/node_pipeline.mjs`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۳.۱.۱`: پیاده‌سازی نمونه‌بردار تطبیقی `64Hz` چهارسطحی داخل `/demo-extractor/node_pipeline.mjs` (`۱۶ / ۵۹` — فاز ۳: `۱ / ۶` · گام ۳.۱ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/demo-extractor/node_pipeline.mjs`: افزودن و export کردن ثابت‌های تطبیقی (`REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS=1`, `UTILITY=4` قابل تنظیم `2..4` برای `16–32Hz`, `QUIET=8`, `FREEZE=32`, `COMBAT_WINDOW_SEC=1.0`, `UTILITY_WINDOW_SEC=2.0`, `CLOSE_FIRE_RADIUS=1600`, `MAX_ADAPTIVE_REPLAY_TICK_TARGETS=24000`) و توابع `mergeTickIntervals`، `buildCloseFirePositionIndex`، `isWeaponFireNearEnemy` و **`collectAdaptiveReplayTickTargets`** (اولویت‌بندی قطعی `combat > utility > quiet > freeze`، حذف راندهای کنایف، فیلتر شلیک‌های دور از دشمن با fallback روی `±1.5s` پیرامون `damage`/`kill`/`blind`، فیلتر فلش `< 0.45s`، سقف متعادل چهارسطحی که `20%` `quiet` / `10%` `utility` / `5%` `freeze` را پیش از تخصیص باقی‌مانده به `combat` حفظ می‌کند)، delegation اختیاری در `collectReplaySnapshotTickTargets({ adaptiveHz: true })` (با حفظ ۱۰۰٪ رفتار legacy v4.0 پیش‌فرض)، فعال‌سازی `adaptiveReplayHz = true` در `computeDemoDossierAndRaw`، صدور `adaptive_hz`/`combat_interval_ticks` مطابق اسکیمای JSON در `buildRoundSnapshotsByPlayer` و بازنشانی صادقانهٔ `adaptive_hz = false` هنگام فشرده‌سازی بودجه در `enforceDeepJsonSizeBudget`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[91] v5.0 Action 3.1.1 — Adaptive 64Hz 4-Tier Replay Sampler`** (تست دقیق ۴ سطح فرکانس، فیلتر شلیک نزدیک/دور و فلش `<0.45s`، گزینهٔ `32Hz` نارنجک، سقف متعادل چهارسطحی، انطباق اسکیما و بازنشانی صادقانهٔ متادیتا + اجرای واقعی روی `inferno_regulation_reference.parsed.json`).
+    - `/STATUS.md` (باز کردن `فاز ۳ / گام ۳.۱`، تیک‌زدن `اقدام ۳.۱.۱` و تنظیم اقدام بعدی روی `۳.۱.۲`).
+  - **گزارش نسبت فریم‌های `64Hz` به `8Hz` (صداقت اندازه‌گیری: فایل خام `Dust2.dem.bz2` در فضای کاری فعلی موجود نبود؛ اندازه‌گیری روی ۳ فیکسچر مرجع واقعی + پروفایل شبیه‌سازی‌شدهٔ ۱۸راندی `de_dust2` انجام شد):**
+    - `inferno_regulation_reference.parsed.json` (`20` راند): `total=10,620` (`64Hz=2,580` · `utility=640` · `8Hz=6,860` · `2Hz=540`) · **`ratio 64Hz:8Hz = 0.38`** (`24.3%` combat, `2.64x` vs v4.0 `4,280`).
+    - `mirage_ot_reference.parsed.json` (`28` راند): `total=17,063` (`64Hz=5,093` · `utility=1,079` · `8Hz=10,051` · `2Hz=840`) · **`ratio 64Hz:8Hz = 0.51`** (`29.8%` combat, `close_fire=27`, `2.76x` vs v4.0 `6,642`).
+    - `v4_mechanics_replay_reference.parsed.json` (`4` راند): `total=3,938` (`64Hz=1,856` · `utility=321` · `8Hz=1,653` · `2Hz=108`) · **`ratio 64Hz:8Hz = 1.12`** (`47.1%` combat, `close_fire=18 / far_skipped=2`, `3.66x` vs v4.0 `1,223`).
+    - `synthetic_dust2_18r` (پروفایل ۱۸ راند `de_dust2` @ `64Hz` با سقف متعادل `24,000`): `total=24,000` (`64Hz=16,531` · `utility=2,339` · `8Hz=4,410` · `2Hz=720`) · **`ratio 64Hz:8Hz = 3.75`** (`68.9%` combat, `close_fire=126 / far_skipped=18`, `4.74x` vs v4.0, `capped=true`).
+    - *(بنچمارک روی دموی خام `Dust2.dem.bz2` در دسترس و `replay.bin.gz` در `اقدام ۳.۲.۳` تکمیل خواهد شد.)*
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2872, en=2872`، سرور `fa=176, en=176`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs` & `v4_metrics_harness_test.mjs`: **PASSED** (`11/11` و `0` خطای اسکیما).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`159 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۳.۱.۲** *(ساخت ماژول انکودر/دیکدر `/demo-extractor/replay_codec.mjs` با قالب باینری `MMR1` و خروجی `replay.bin.gz` + سبک‌سازی `deep.json`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۳.۱.۲`: ساخت کدک باینری `MMR1` در `/demo-extractor/replay_codec.mjs`، تولید اتمیک `replay.bin.gz` و سبک‌سازی `deep.json` (`۱۷ / ۵۹` — فاز ۳: `۲ / ۶` · گام ۳.۱ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/demo-extractor/replay_codec.mjs` (جدید — صفر وابستگی خارجی، هستهٔ `encodeMmr1Binary`/`decodeMmr1Binary` کاملاً Pure JS قابل بازاستفاده در `radar-map.js` گام ۳.۲): پیاده‌سازی فرمت باینری **`MMR1`** شامل هدر ۳۲ بایتی Little-Endian (`magic='MMR1'`, `version=1`, `tickrate`, `roundCount`, `playerCount <= 16`, `flags`, `metadataLength`, بایت‌های `20..31` رزرو صفر)، متادیتای JSON (`q`, `playerIds`, `weaponDict`, `rounds` با `byte_offset`/`combat_frames`)، استریم فریم به فریم با `delta_tick`، `alive_bitmask`، `present_bitmask`، بیت‌مسک تغییرات + `null-mask` ده-بیتی (`0` هرگز با `null` قاطی نمی‌شود)، `zigzag varint` روی `dx_q/dy_q/dz_q/yaw_tenths/pitch_tenths`، شمارش دقیق `combat_burst_frames` (از `tickTiers` یا fallback خودکار روی فاصلهٔ `1`-تیک در حالت `adaptiveHz`)، `encodeReplayToGzip` / `decodeReplayFromGzip` با گارد ضدبمب `maxOutputLength` (`64 MB`) و `stripSnapshotsForSlimDeep` (ضمیمه‌کردن `replay_asset` مطابق اسکیمای `cs2-ai-deep`/`cs2-ai-overview`).
+    - `/demo-extractor/node_pipeline.mjs`: اتصال `replay_codec.mjs` بدون چرخه (`cycles: 0`)، نوشتن اتمیک `${stem}-${groupKey}.replay.bin.gz` در `runPipeline` و فراخوانی `stripSnapshotsForSlimDeep` قبل از ذخیرهٔ `deep.json`/`overview.json`، ثبت `replay_file`/`replay_bytes`/`replay_uncompressed_bytes`/`replay_compression_ratio`/`replay_asset` در `extraction-report.json` و re-export تمیز توابع کدک (با حفظ سازگاری کامل عقب‌رو در `buildAiPairFromParsed`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[92] v5.0 Action 3.1.2 — MMR1 Binary Replay Codec & Slim deep.json`** (تست رفت‌وبرگشت بی‌خطا روی ۱۰ بازیکن/چندراند با `null`/`0`/مختصات منفی/`alive: true|false|null`/رد راند کنایف، کنترل هدر ۳۲ بایتی، گاردهای خطا و ضدبمب `maxOutputLength`، اعتبارسنجی اسکیمای `replay_asset` و بنچمارک ۱۸راندی تطبیقی).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۳.۱.۲` و تنظیم اقدام بعدی روی `۳.۱.۳`).
+  - **نتیجهٔ بنچمارک فشرده‌سازی (`۱۸` راند / `۱۰` بازیکن تطبیقی با `9,234` فریم شامل `2,322` فریم درگیری `64Hz` و `92,340` ردیف — یادآوری صادقانه: فایل خام `Dust2.dem.bz2` در فضای کاری فعلی موجود نبود و اعداد مربوط به پروفایل شبیه‌سازی‌شده‌اند؛ روی حرکت واقعی انسان نسبت gzip کمی کمتر خواهد بود و در `۳.۲.۳` روی دموهای خام ثبت می‌شود):**
+    - `fullDeepJSON` قبل از تفکیک: **`6,020.2 KB`** (`~5.88 MB`)
+    - `MMR1` خام (بدون gzip): **`395.4 KB`**
+    - **`replay.bin.gz` (`MMR1` + gzip):** **`6.9 KB`** (نسبت `JSON / gz` در این پروفایل هموار: `873.2x`؛ دقت مختصات رفت‌وبرگشت: **`maxErr = 0.00`**)
+    - **`deep.json` سبک‌شده پس از تفکیک:** **`43.3 KB`** (بسیار پایین‌تر از هدف `< 1.5 MB`)
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `node --check demo-extractor/replay_codec.mjs && node --check demo-extractor/node_pipeline.mjs`: **PASSED**.
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=2872, en=2872`، سرور `fa=176, en=176`).
+    3. `compile_applet` / `lint_applet`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/v5_schema_contract_test.mjs` & `v4_metrics_harness_test.mjs`: **PASSED** (`11/11` و `0` خطای اسکیما).
+    5. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`160 passed, 0 baseline warnings, 0 failed`**).
+    6. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۳.۱.۳** *(ارتقای `/server/services/demo-pipeline/`، `/public/js/pages/upload.js` و `/public/js/core/drive/drive-fs.js` برای آپلود و بازیابی اختیاری `replay.bin.gz` با متادیتای `replay_asset` در `matches-index.json` و گارد سقف حجم)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۳.۱.۳` و بستن رسمی `گام ۳.۱`: آپلود و بازیابی اختیاری `replay.bin.gz`، گارد سقف حجم `16 MB`، برچسب `replay_asset` در `matches-index.json` و سازگاری کامل `v4.0` (`۱۸ / ۵۹` — فاز ۳: `۳ / ۶` · `۶ / ۲۰` گام ✅):**
+  - **فایل‌های تغییریافته:**
+    - `/server/services/demo-pipeline/job-store.js`: ذخیره و بازیابی اختیاری `replayPath` در `persistDemoJobMeta` و `getOrRestoreDemoJob` همراه گارد `isPathInsideDir` + `fs.existsSync` (پاک‌سازی امن مسیر غایب/نامعتبر بدون شکستن jobهای `ready`).
+    - `/server/services/demo-pipeline/personal-drive-stream.js`: افزودن و export کردن `MAX_REPLAY_ASSET_BYTES` (`16 MB`)، `REPLAY_ASSET_MIME_TYPE` (`application/gzip`) و `validateReplayAssetSize` + اصلاح هدر `multipart` تا `; charset=UTF-8` فقط برای محتوای `text/*`/`json`/`xml` درج شود و به فایل باینری `application/gzip` اضافه نشود.
+    - `/server/services/demo-pipeline/preview-builder.js`: افزودن `normalizeReplayAssetMeta` و پشتیبانی اختیاری `replayFileSizeBytes`/`replayFileName` در `buildMatchPreviewFromExtraction` جهت تولید `hasReplayFrames`، `replayFrameCount`، `replayAsset` و `reportSummary.replayFileSizeBytes` (بدون افزودن کلید اضافی به دموهای قدیمی `v4.0`).
+    - `/server/services/demo-pipeline/runner.js`: شناسایی اختیاری `.replay.bin.gz` / `replay.bin.gz`، اعتبارسنجی سقف `16 MB` با `validateReplayAssetSize` (در صورت عبور از سقف فقط اخطار ثبت و `replayPath` خالی می‌شود) و پاس‌دادن متادیتا به پیش‌نمایش و `job.replayPath`.
+    - `/server/services/demo-pipeline.js`: re-export تمیز `normalizeReplayAssetMeta`، `MAX_REPLAY_ASSET_BYTES`، `REPLAY_ASSET_MIME_TYPE` و `validateReplayAssetSize`.
+    - `/server/routes/demo.routes.js`: نمایش اختیاری `{ kind: 'replay' }` در `GET /api/demo/files/:jobId`، پذیرش `'replay'` در `GET /api/demo/files/:jobId/:kind` با پاسخ `413` در صورت عبور از سقف `16 MB`، `Content-Type: application/gzip` و غیرفعال‌کردن فشرده‌سازی مجدد (`useGzip = kind !== 'replay'`) + استریم موازی اختیاری `replay.bin.gz` در `POST /api/demo/upload-to-drive` همراه پیگیری `progressByFile.replay` و انتشار `replayFileId`/`replayFileName`/`replayBytes`/`replayAsset` در رویداد NDJSON `done`.
+    - `/public/js/core/drive/drive-fs.js` و `/public/js/core/drive.js`: افزودن و re-export کردن `MAX_REPLAY_ASSET_BYTES`، `REPLAY_ASSET_MIME_TYPE`، `normalizeReplayAssetMeta`، `uploadPersonalReplayBinary` و `readPersonalReplayBinary` (با کنترل `Content-Length` و `buf.byteLength <= maxBytes` و خطاهای `REPLAY_ASSET_TOO_LARGE`/`REPLAY_ASSET_EMPTY`/`REPLAY_ASSET_MISSING_ID`) + به‌روزرسانی `hasReplayFramesInDeepDoc` برای شناسایی `replay_asset.format === 'mmr1' && frame_count > 0`.
+    - `/public/js/core/drive/drive-index.js`: نگهداری اختیاری `replayFileId`/`replayFileName`/`replayBytes`/`replayAsset` در `normalizeMatchRecord` و `uploadDemoJobFilesToPersonalDrive` و انتقال اختیاری `replayFileId` در `migrateLegacyDriveData` بدون اخلال در مهاجرت JSONهای قدیمی `v4.0`.
+    - `/public/js/pages/upload.js`: انتقال اختیاری `hasReplayFrames`/`replayFrameCount`/`replayAsset` از `archive` یا `activeVm.preview` در `archiveWithReplay` هنگام `savePersonalMatch`.
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v92` به **`cs2-lobby-pwa-v93`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[93] v5.0 Action 3.1.3 — Optional replay.bin.gz Upload, Retrieval, Size Guard & Legacy v4.0 Compat`** (تست واحد `validateReplayAssetSize` و `normalizeReplayAssetMeta`، رفتار `buildMatchPreviewFromExtraction` در حالت v5.0 و legacy v4.0، تست دیسک `job-store` همراه گارد traversal، بررسی قراردادهای `personal-drive-stream`/`runner`/`demo.routes`/`drive-fs`/`drive.js`/`drive-index`/`upload`/`sw v93` و صفر نشت توکن در storage مرورگر).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۳.۱.۳`، بستن `گام ۳.۱` و تنظیم اقدام بعدی روی `۳.۲.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2872, en=2872` در `49` namespace، سرور `fa=176, en=176`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs` & `v4_metrics_harness_test.mjs`: **PASSED** (`11/11` و `0` خطای اسکیما).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`161 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۳.۲.۱** *(پیاده‌سازی دیکدر بومی `MMR1` با `DecompressionStream('gzip')` و fallback شفاف داخل `/public/radar-map.js` با سازگاری ۱۰۰٪ عقب‌رو برای خواندن `snapshots_by_player` دموهای `v4.0` + کش محدود `LRU` با سقف `2` مچ در RAM)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۳.۲.۱`: دیکدر بومی `MMR1` در `/public/radar-map.js` با `DecompressionStream('gzip')`، fallback شفاف، کش `LRU(2)` و اتصال اختیاری در `matches.js` (`۱۹ / ۵۹` — فاز ۳: `۴ / ۶` · گام ۳.۲ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/public/radar-map.js` (یکپارچه و بدون تفکیک): افزودن و export کردن دیکدر خالص **`decodeMmr1Binary`** (منطبق بایت‌به‌بایت با `replay_codec.mjs`: هدر ۳۲ بایتی Little-Endian، `uvarint`، `zigzag varint`، `null-mask` ده-بیتی، `alive` سه‌حالتی و شمارش `combatBurstFrames`)، **`canDecompressReplayGzip`**، **`decompressReplayGzip`** با استریم بومی `DecompressionStream('gzip')` و گارد ضدبمب `64 MB` (`MMR1_DECOMPRESSED_TOO_LARGE`) + گذر مستقیم استریم خام `MMR1` + fallback تزریق‌پذیر `gunzipFn` و خطای ساختاریافتهٔ `MMR1_DECOMPRESSION_UNAVAILABLE`، **`decodeReplayFromGzip`**، کش محدود **`createReplayLruCache(2)`** (`REPLAY_CACHE_MAX_MATCHES = 2` همراه `getCachedReplayMatch`/`setCachedReplayMatch`/`clearReplayMatchCache`/`getReplayMatchCacheStats`)، **`hasEmbeddedReplaySnapshots`**، هیدراتور غیرمخرب **`hydrateDeepDocWithReplay`** و رابط یکپارچهٔ **`resolveReplaySource`** با fallback شفاف به `snapshots_by_player` دموهای قدیمی `v4.0`.
+    - `/public/js/pages/matches.js`: واردکردن `readPersonalReplayBinary` از `../core/drive.js` و افزودن helper `ensureMatchReplayHydrated` متصل به `loadMatchDemoDocs`، `renderRadarIntoHost` و `openMatchRoundReplay` (صفر درخواست اضافه روی دموهای قدیمی فاقد `replayFileId`).
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v93` به **`cs2-lobby-pwa-v94`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[94] v5.0 Action 3.2.1 — Native Browser MMR1 Decoder, DecompressionStream Fallback, LRU(2) & Legacy v4.0 VM Test`** (اجرای واقعی `public/radar-map.js` در `vm.runInNewContext` با و بدون `DecompressionStream`، برابری دقیق ردیف‌های ۱۲ستونی در برابر `replay_codec.mjs`، گاردهای ضدبمب/خرابی/خالی/pass-through، fallback شفاف، آزمون دقیق بیرون‌راندن `LRU(2)` روی `m1/m2/m3`، برابری فریم خروجی `createReplayEngine` روی `MMR1` و legacy `v4.0` بدون تغییر `slimDeepDoc`، بررسی اتصال `matches.js`، `SW v94` و صفر نشت در storage مرورگر).
+    - `/STATUS.md` (بازکردن `گام ۳.۲`، تیک‌زدن `اقدام ۳.۲.۱` و تنظیم اقدام بعدی روی `۳.۲.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2872, en=2872` در `49` namespace، سرور `fa=176, en=176`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs` & `v4_metrics_harness_test.mjs`: **PASSED** (`11/11` و `0` خطای اسکیما).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`162 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۳.۲.۲** *(افزودن نشانگر ظریف **`64Hz`** در نوار پخش رادار هنگام عبور تایم‌لاین از بخش‌های درگیری داغ + نمایش خط کوچک احتمال برد راند از فاز ۲ کنار اسلایدر زمان)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۳.۲.۲`: نشانگر ظریف `64Hz` درگیری داغ، نوارهای برجسته روی تایم‌لاین و نمودار کوچک احتمال برد راند کنار اسلایدر زمان (`۲۰ / ۵۹` — فاز ۳: `۵ / ۶` · گام ۳.۲ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/public/radar-map.js` (یکپارچه و بدون تفکیک): افزودن و export کردن توابع خالص **`extractReplayCombatBurstRanges`**، **`isTickInCombatBurst`**، **`extractReplayWinProbSparkline`** و **`interpolateReplayWinProbAtRatio`** (هم‌تراز با `win_prob_timeline[]` و fallback خلاصهٔ `round_swing` فاز ۲) + helperهای `buildWinProbSparklineSvgMarkup` و `formatReplayWinProbBadgeText`. ارتقای `createReplayEngine` برای ارائهٔ `adaptiveHz`/`isCombatBurst`/`sampleHz`/`winProb` در هر فریم. ارتقای `renderReplayControllerBarHtml` برای نمایش نشانگر ظریف **`64Hz`** (`[data-fs-replay-hz]` با کلاس `.is-active` روی درگیری داغ و پنهان‌شدن روی دموهای غیرتطبیقی `v4.0`)، نوارهای شفاف `.cs2-radar-replay-burst-band` روی تایم‌لاین و نمودار خطی کوچک SVG احتمال برد راند همراه برچسب لحظه‌ای (`CT XX%` / `T XX%`) کنار اسلایدر زمان (و حذف کامل روی دموهای قدیمی فاقد دادهٔ احتمال برد). به‌روزرسانی مستقیم DOM در `syncReplayFrameDom` (`[data-fs-replay-hz]`, `[data-fs-replay-winprob]`, `[data-fs-replay-wp-head]`, `[data-fs-replay-wp-dot]`) بدون بازساخت کامل `innerHTML` در هر فریم.
+    - `/public/css/base.css`: افزودن استایل‌های منطقی RTL/LTR و ریسپانسیو موبایل/دسکتاپ (`@media (max-width: 640px)`) برای `.cs2-radar-replay-hz(.is-active)`، `.cs2-radar-replay-timeline-row`، `.cs2-radar-replay-burst-band`، `.cs2-radar-replay-winprob-wrap`، `.cs2-radar-replay-winprob-svg`، `.cs2-radar-replay-wp-*` و `.cs2-radar-replay-winprob-val(.is-ct|.is-t)` بدون استفاده از `left:`/`right:` فیزیکی.
+    - `/public/js/pages/matches.js`: پاس‌دادن اختیاری `overviewDoc: localState.overviewDoc || null` در `bindRadarInteractions` و `openRadarFullscreen` تا fallback خلاصهٔ `round_swing` همیشه در دسترس باشد.
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v94` به **`cs2-lobby-pwa-v95`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[95] v5.0 Action 3.2.2 — Subtle 64Hz Combat Burst Indicator & Mini Win-Prob Sparkline in Replay HUD`** (آزمون تشخیص بازه‌های درگیری `64Hz`، استخراج و درون‌یابی پله‌ای احتمال برد با `fallback` و حالت `null` قدیمی، تله‌متری لحظه‌ای `createReplayEngine`، رندر HTML دوزبانه بدون `undefined`/`NaN`/«لابی»، اتصال به‌روزرسانی مستقیم DOM، بررسی CSS منطقی `inset-block-start`/`padding-inline`/`inset-inline-start` و ریسپانسیو موبایل، اتصال `overviewDoc` در `matches.js` و `SW v95`).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۳.۲.۲`، به‌روزرسانی شمارنده‌ها به `۲۰ / ۵۹` و تنظیم اقدام بعدی روی `۳.۲.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2872, en=2872` در `49` namespace، سرور `fa=176, en=176`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs` & `v4_metrics_harness_test.mjs`: **PASSED** (`11/11` و `0` خطای اسکیما).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`163 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۳.۲.۳** *(بنچمارک واقعی حجم و زمان پارس روی `Dust2.dem.bz2` و `Inferno.dem.bz2`، مقایسهٔ حجم `deep.json` قبلی با `deep.json + replay.bin.gz` جدید، تکمیل `i18n` و `sw.js` و عبور تمام ۵ گیت برای بستن کامل فاز ۳)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۳.۲.۳` و بستن رسمی `گام ۳.۲ / فاز ۳`: بنچمارک واقعی `Dust2`/`Inferno`، رفع باگ `deferSnapshotBudget`، تکمیل `i18n` و `SW v96` و عبور تمام ۵ گیت (`۲۱ / ۵۹` — فاز ۳: `۶ / ۶` ✅ · `۷ / ۲۰` گام ✅):**
+  - **یافتهٔ حیاتی و اصلاح در بنچمارک واقعی:**
+    - در اولین اجرای واقعی روی `Dust2.dem.bz2` مشخص شد `enforceDeepJsonSizeBudget` داخل `buildAiPairFromParsed` *پیش از* کدگذاری `replay.bin.gz` فعال می‌شد و با `snapshot_stride_24` فریم‌های تطبیقی `24,000`تایی را به `4,052` فریم (`combat_burst_frames: 10`) تقلیل می‌داد!
+    - **اصلاح در `/demo-extractor/node_pipeline.mjs`:** افزودن گزینهٔ `deferSnapshotBudget = false` به `buildAiPairFromParsed` و فعال‌سازی آن در `runPipeline` تا `encodeReplayToGzip` ابتدا کل فریم‌های واقعی `64Hz` را در `replay.bin.gz` ذخیره کند و سپس بودجهٔ حجم فقط روی `deep.json` سبک‌شده اجرا شود (`beforeReplayStripBytes` در گزارش حفظ می‌شود).
+  - **نتیجهٔ واقعی بنچمارک روی ۲ دموی خام (`Dust2.dem.bz2` و `Inferno.dem.bz2` — سپس پاک‌سازی فایل‌های خام gitignored برای سبک ماندن محیط):**
+    - **`Dust2.dem.bz2` (`102.92 MB`, `18` راند):** زمان پارس **`20.38s`** (قبلاً `13.13s`) · `overview.json` = **`221.5 KB`** · `deep.json` = **`1.231 MB`** (قبلاً **`4.89–4.96 MB`** — **`-75%`**!) · `replay.bin.gz` = **`548.4 KB`** (خام `MMR1`: `0.841 MB`، **`25.32x`** کوچک‌تر از JSON `14.79 MB`) · **بستهٔ کل (`ov+deep+gz`) = `1.983 MB`** (قبلاً **`5.10–5.18 MB`** — **`-61%`**!) · `24,000` فریم / `240,000` ردیف (**`3,826` فریم واقعی `64Hz`**، نسبت `64Hz:8Hz = 0.37`) · زمان دیکد `MMR1` = **`412.5 ms`** · **`warnings: []` · `compactionStage: 'none'` · `0` خطای اسکیما**.
+    - **`Inferno.dem.bz2` (`131.90 MB`, `21` راند):** زمان پارس **`23.83s`** (قبلاً `15.36–17.14s`) · `overview.json` = **`252.4 KB`** · `deep.json` = **`1.661 MB`** (قبلاً **`6.32–6.41 MB`** — **`-74%`**!) · `replay.bin.gz` = **`587.7 KB`** (خام `MMR1`: `0.866 MB`، **`23.84x`** کوچک‌تر از JSON `15.35 MB`) · **بستهٔ کل (`ov+deep+gz`) = `2.481 MB`** (قبلاً **`6.55–6.66 MB`** — **`-62%`**!) · `24,000` فریم / `240,000` ردیف (**`3,735` فریم واقعی `64Hz`**، نسبت `64Hz:8Hz = 0.46`) · زمان دیکد `MMR1` = **`280.4 ms`** · **`warnings: []` · `compactionStage: 'none'` · `0` خطای اسکیما**.
+  - **فایل‌های تغییریافته:**
+    - `/demo-extractor/node_pipeline.mjs` (تأخیر `enforceDeepJsonSizeBudget` تا پس از کدگذاری `MMR1`).
+    - `/public/i18n/i18n.js` (افزودن ۵ کلید متقارن `fa/en` در `radarReplay`: `adaptiveHzTitle`, `adaptiveHzBadge`, `winProbLiveAria`, `replayBinLabel`, `replayDecodeFallback` — ارتقا به **`2,877`** کلید `fa/en` در `49` namespace).
+    - `/server/locales/registry.js` (افزودن ۳ کلید متقارن `fa/en`: `replayAdaptive64HzNote`, `replayBinaryAssetLabel`, `replayAssetTooLarge` — ارتقا به **`179`** کلید سرور `fa/en`).
+    - `/public/radar-map.js` (اتصال `hzTitle` و `wpAria` به `CS2I18n` با حفظ fallback دقیق برای VM مستقل).
+    - `/public/sw.js` (ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v95` به **`cs2-lobby-pwa-v96`** و تأیید پوشش ۱۰۰٪ ماژول‌های runtime).
+    - `/demo-extractor/tests/smoke_contract_test.mjs` (افزودن بخش **`[96] v5.0 Action 3.2.3 — Phase 3 Closing Gate`**).
+    - `/STATUS.md` (بستن رسمی `اقدام ۳.۲.۳`، `گام ۳.۲` و `فاز ۳` و تنظیم اقدام بعدی روی `۴.۱.۱`).
+  - **نتیجهٔ کامل تمام گیت‌های بستن فاز ۳ (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=179, en=179`, `phMismatch=0, persianInEn=0`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`114 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs` & `v4_metrics_harness_test.mjs`: **PASSED** (`11/11` و `ovErrs=0, dpErrs=0`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`164 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۴.۱.۱** *(شروع فاز ۴: ساخت `/server/services/queue-adapter.js` با رابط واحد صف `Memory/Redis` و انتقال `demo-queue.js` به `MemoryQueueAdapter` + پشتیبانی `APP_ROLE=all|web|worker`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۴.۱.۱`: رابط واحد صف `Memory/Redis` در `queue-adapter.js`، اتصال `demo-queue.js` و پشتیبانی `APP_ROLE=all|web|worker` (`۲۲ / ۵۹` — فاز ۴: `۱ / ۶` · گام ۴.۱ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/config/env.js`: افزودن `normalizeQueueDriver`، `QUEUE_DRIVER` (پیش‌فرض `'memory'`)، `REDIS_URL`، `normalizeAppRole`، `APP_ROLE` (پیش‌فرض `'all'`)، `shouldRunWebServer` و `shouldRunQueueWorker`.
+    - `/server/services/queue-adapter.js` (جدید — صفر وابستگی خارجی، صفر چرخه): پیاده‌سازی رابط واحد (`enqueue`, `cancel`, `getStatus`, `getStats`) همراه اعتبارسنج `assertValidQueueAdapter`، پیاده‌سازی **`MemoryQueueAdapter`** (`createMemoryQueueAdapter` با کنترل همزمانی/سقف صف `503 DEMO_QUEUE_FULL`، به‌روزرسانی موقعیت و توقف drain در نقش `web`)، اسکلت آمادهٔ **`RedisQueueAdapter`** (`createRedisQueueAdapter` با `lPush`/`lLen`/`lRange`/`lRem`/`hSet`/`hGet`، خطای شفاف `503 REDIS_QUEUE_UNAVAILABLE` در نبود کلاینت متصل و تابع `sanitizeRedisUrlForLog` برای پنهان‌سازی `user:pass@`) و کارخانهٔ `createQueueAdapter`.
+    - `/server/services/demo-queue.js`: اتصال به `createQueueAdapter` در runtime Node با افزودن `getDemoQueueAdapter` و `getDemoQueueStatus` و حفظ ۱۰۰٪ سازگاری عقب‌رو با تمام importهای قبلی و تست VM بخش `28A`.
+    - `/server.js`: تفکیک راه‌اندازی سرور HTTP و نقش Worker بر اساس `APP_ROLE=all|web|worker` (رفتار پیش‌فرض `all` کاملاً بدون تغییر).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[97] v5.0 Action 4.1.1 — Unified Queue Adapter (Memory/Redis) & APP_ROLE Support`** (آزمون نرمال‌سازهای محیط/نقش، چرخهٔ کامل `MemoryQueueAdapter` و عدم drain در نقش `web`، عدم افشای رمز `REDIS_URL` و تست کلاینت mock Redis، بررسی اتصال `demo-queue.js` و `server.js`).
+    - `/STATUS.md` (بازکردن `فاز ۴ / گام ۴.۱`، تیک‌زدن `اقدام ۴.۱.۱` و تنظیم اقدام بعدی روی `۴.۱.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، سرور `fa=179, en=179`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`115 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`165 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۴.۱.۲** *(ساخت `/server/services/demo-pipeline/decompress.js` برای تشخیص خودکار `lbzip2`/`bzip2` بومی با `spawn(..., { shell: false })` همراه گارد ضدبمب `anti-BZ2-bomb` و بازگشت خودکار به `unbzip2-stream`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۴.۱.۲`: بازگشایی امن `.dem.bz2` با تشخیص خودکار `lbzip2`/`bzip2` (`shell: false`)، گارد ضدبمب بلادرنگ و بازگشت خودکار به `unbzip2-stream` (`۲۳ / ۵۹` — فاز ۴: `۲ / ۶` · گام ۴.۱ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/config/env.js`: افزودن `parseBoolEnv` و ثابت `ALLOW_NATIVE_BZIP2` (پیش‌فرض `true`).
+    - `/server/services/demo-pipeline/decompress.js` (جدید): تشخیص یک‌باره و کش‌شدهٔ ابزارهای بومی (`lbzip2 > pbzip2 > bzip2 > bunzip2`) روی `PATH` بدون اجرای shell (`detectNativeBzip2Tools` و `resetNativeBzip2Cache`), `selectBz2DecompressEngine`، اجرای بومی با `spawn(..., { shell: false })` (`decompressBz2WithNativeCli`) همراه بررسی بلادرنگ `checkBz2ExpansionRatio` پیش از نوشتن روی دیسک (`SIGKILL` + حذف فایل خروجی و بازنشر فوری `DEMO_BZ2_BOMB_DETECTED` بدون fallback روی خطای امنیتی)، `decompressBz2WithJsStream` بر پایهٔ `unbzip2-stream` همراه گارد ضدبمب و `decompressBz2File` با بازگشت خودکار هنگام نبود/خطای غیربمب ابزار بومی.
+    - `/server/services/demo-pipeline.js` و `/server/services/demo-pipeline/runner.js`: re-export کامل ماژول `decompress.js`، افزودن `getDemoDecompressionCapabilities` و ارسال `ALLOW_NATIVE_BZIP2` به محیط اجرای `node_pipeline.mjs`.
+    - `/demo-extractor/node_pipeline.mjs`: احترام به `process.env.ALLOW_NATIVE_BZIP2` پیش از فراخوانی `tryFastNativeBz2Decompress`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[98] v5.0 Action 4.1.2 — Safe Native lbzip2/bzip2 Decompress, Anti-BZ2-Bomb & unbzip2-stream Fallback`** (آزمون اولویت `lbzip2`, `allowNative:false`, بازگشایی واقعی `BZh9 -> PBDEMS2`, رد هدر جعلی، تایید `shell: false`, تست زندهٔ بمب `>4MB` روی آرشیو کوچک با `SIGKILL` و حذف کامل فایل، و fallback خودکار هنگام خطای ابزار بومی).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۴.۱.۲` و تنظیم اقدام بعدی روی `۴.۱.۳`).
+  - **بنچمارک و تست واقعی روی `Dust2.dem.bz2` (`102.92 MB` -> `155.86 MB`, `ratio: 1.51`, `format: PBDEMS2`):**
+    - در کانتینر فعلی (`lbzip2/bzip2` نصب نبود؛ `nativeTools: []`)، `decompressBz2File` به‌صورت خودکار به `unbzip2-stream` بازگشت و فایل را در **`49.57s`** (`49,570 ms`) با اعتبار کامل `PBDEMS2` باز کرد (در مقایسه با پایپ‌لاین کلی Node با بازگشایی موازی `20.38s`؛ نصب `lbzip2` در Dockerfile اقدام `۴.۲.۱` این مرحله را به چند ثانیه کاهش خواهد داد).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، سرور `fa=179, en=179`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`116 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`166 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۴.۱.۳** *(افزودن اندپوینت سلامت واقعی `GET /api/health` بدون افشای راز + پیاده‌سازی قرارداد `match_hash` deduplication ناشناس با TTL `24h` بدون دادهٔ شخصی کاربر)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۴.۱.۳` و بستن رسمی `گام ۴.۱`: اندپوینت سلامت بدون راز `GET /api/health` و deduplication ناشناس `match_hash` با `TTL 24h` و ایزوله‌سازی کامل کاربران (`۲۴ / ۵۹` — فاز ۴: `۳ / ۶` · `۸ / ۲۰` گام ✅):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/config/env.js`: افزودن `parseDedupeTtlSec` و ثابت‌های `DEDUPE_CACHE_ROOT` (`/tmp/cs2-match-dedupe`)، `DEDUPE_CACHE_TTL_SEC` (پیش‌فرض `86400` ثانیه = `24h`، `0` برای غیرفعال‌سازی)، `DEDUPE_CACHE_TTL_MS`، `DEDUPE_CACHE_MAX_ENTRIES` (`24`) و `DEDUPE_CACHE_MAX_BYTES` (`180 MB`).
+    - `/server/services/demo-pipeline/match-dedupe.js` (جدید — صفر وابستگی خارجی، صفر چرخه): پیاده‌سازی **`computeAnonymousMatchHash`** و **`computeAnonymousMatchHashCandidates`** (هش دامنه-جداشدهٔ `sha256` صرفاً از امضای دمو با چشم‌پوشی کامل از هرگونه `uid`/`ownerKey`/`email`/نام فایل کاربر)، **`sanitizeDedupeMeta`** (حذف صریح تمام کلیدهای PII در `meta.json`)، **`lookupMatchDedupeEntry`** (تطبیق `.dem` و `.dem.bz2` یک مسابقه با گارد `isPathInsideDir` و انقضای خودکار پس از `24h`)، **`storeMatchDedupeEntry`** (نوشتن اتمیک صرفاً خروجی‌های ساختاری `overview.json`/`deep.json`/`extraction-report.json`/`replay.bin.gz` بدون ذخیرهٔ دمو خام یا `preview` شخصی)، **`materializeMatchDedupeToOutDir`**، **`cleanupExpiredMatchDedupeEntries`** و **`getMatchDedupeStats`**.
+    - `/server/services/demo-pipeline/runner.js`، `/server/services/demo-pipeline/job-store.js`، `/server/services/demo-pipeline.js` و `/server/routes/demo.routes.js`: اتصال lookup کش پیش از بازکردن/پارس دمو و ذخیره‌سازی پس از تأیید یکپارچگی جفت AI؛ حفظ ۱۰۰٪ ایزوله‌سازی per-user در `job.outDir`، `buildMatchPreviewFromExtraction` و `assertDemoJobAccess`، ثبت `matchHash`/`dedupeHit` و پاک‌سازی دوره‌ای کش منقضی‌شده در `cleanupExpiredDemoJobs` + re-export کامل در barrel و `getDemoDecompressionCapabilities`.
+    - `/server/routes/public.routes.js`: افزودن `buildPublicHealthPayload` و اندپوینت عمومی **`GET /api/health`** با `Cache-Control: no-store`، ریت‌لیمیت مناسب (`120/min`)، نمایش وضعیت ایمن `role`، `queue` (بدون `endpoint`/`queueName`)، `decompression` (فقط نام ابزار بومی بدون مسیر دیسک) و آمار انباشتهٔ `dedupe` (صفر نشت راز/کلید/PII).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[99] v5.0 Action 4.1.3 — GET /api/health (Zero Secrets) & Anonymous 24h match_hash Deduplication`** (آزمون حدود `DEDUPE_CACHE_TTL_SEC`، یکسان‌بودن هش دمو برای کاربران مختلف، صفر PII روی دیسک، هم‌خوانی `.dem.bz2` و `.dem` بازشده، انقضای `24h`، گارد traversal، ایزوله‌سازی `assertDemoJobAccess` و تست زندهٔ `GET /api/health` با فیلتر سخت‌گیرانهٔ نشت راز `REDIS_URL`/مسیر باینری).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۴.۱.۳`، بستن رسمی `گام ۴.۱`، به‌روزرسانی شمارنده‌ها به `۲۴ / ۵۹` و `۸ / ۲۰` گام ✅، و تنظیم اقدام بعدی روی `۴.۲.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=179, en=179`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`117 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`167 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۴.۲.۱** *(ایجاد `/deploy/Dockerfile` چندمرحله‌ای همراه `lbzip2` و کاربر غیر-root و `HEALTHCHECK`، `/deploy/docker-compose.yml` و `/deploy/Caddyfile`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۴.۲.۱`: پکیج کانتینری `Dockerfile`، `docker-compose.yml`، `Caddyfile` و `.dockerignore` بدون راز سخت‌کدشده (`۲۵ / ۵۹` — فاز ۴: `۴ / ۶` · گام ۴.۲ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/deploy/Dockerfile` (جدید): ساخت چندمرحله‌ای بر پایهٔ `node:22-bookworm-slim` (`AS deps` با `npm install --omit=dev` ← `AS runtime` همراه `lbzip2`، `bzip2`، `ca-certificates` و `tini`)، کاربر ایزولهٔ غیر-root **`matchmind`** (`UID/GID 10001`) با کد فقط‌خواندنی و دایرکتوری‌های قابل‌نوشتن `/app/.data`، `/tmp/cs2-demo-jobs` و `/tmp/cs2-match-dedupe`، حذف فیکسچرهای `.dem*` و **`HEALTHCHECK`** زنده روی `/api/health`.
+    - `/deploy/docker-compose.yml` (جدید): پشتهٔ **`app`** (`127.0.0.1:3000` با `healthcheck` و `no-new-privileges:true`)، **`worker`** (`profiles: ["worker", "scale"]` با `APP_ROLE=worker`)، **`redis`** (`profiles: ["redis", "worker", "scale"]` بدون باز کردن پورت عمومی و با `redis-cli ping`) و **`caddy`** (پورت‌های `80`/`443` با TLS خودکار)، و اشتراک امن ولوم‌های `matchmind_data`/`matchmind_jobs`/`matchmind_dedupe` با صفر راز hardcoded.
+    - `/deploy/Caddyfile` (جدید): پیکربندی `{$MATCHMIND_DOMAIN:localhost}`، فشرده‌سازی `zstd gzip`، سقف بدنهٔ `620MB` متناسب با دموهای `.dem`/`.bz2`، تایم‌اوت طولانی پارس دمو (`60m` read / `30m` header)، `flush_interval -1` برای استریم لحظه‌ای NDJSON Drive و هدر امن `Cross-Origin-Opener-Policy "same-origin-allow-popups"` سازگار با پاپ‌آپ Google Sign-In/Drive.
+    - `/.dockerignore` (جدید): جلوگیری از ورود `.env`، `.data/`، `node_modules/` و دموهای خام به لایه‌های کانتینر.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[100] v5.0 Action 4.2.1 — Multi-Stage Dockerfile, docker-compose.yml & Caddyfile`** (بررسی ساختار چندمرحله‌ای، `lbzip2`/`tini`/کاربر غیر-root/`HEALTHCHECK`، چهار سرویس Compose و پروفایل‌های اختیاری بدون tab و بدون افشای پورت Redis، توازن `{}` در `Caddyfile` و صفر راز hardcoded).
+    - `/STATUS.md` (بازکردن `گام ۴.۲` 🟡، تیک‌زدن `اقدام ۴.۲.۱`، به‌روزرسانی شمارنده‌ها به `۲۵ / ۵۹` و تنظیم اقدام بعدی روی `۴.۲.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، سرور `fa=179, en=179`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`117 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`168 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۴.۲.۲** *(به‌روزرسانی `/.env.example` با متغیرهای اختیاری خودمیزبان بدون دست‌کاری تنظیمات فعلی AI Studio و با صفر کلید حساس واقعی)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۴.۲.۲`: افزودن متغیرهای اختیاری خودمیزبان در `/.env.example` با صفر راز واقعی و تست قراردادی `[۱۰۱]` (`۲۶ / ۵۹` — فاز ۴: `۵ / ۶` · گام ۴.۲ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/.env.example`: افزودن ۹ جای‌نگه‌دار خالی و مرتب‌شده به ترتیب الفبا (`ALLOW_NATIVE_BZIP2=`، `APP_BIND_PORT=`، `APP_ROLE=`، `DEDUPE_CACHE_MAX_BYTES=`، `DEDUPE_CACHE_MAX_ENTRIES=`، `DEDUPE_CACHE_TTL_SEC=`، `MATCHMIND_DOMAIN=`، `QUEUE_DRIVER=`، `REDIS_URL=`) در کنار حفظ کامل تمام ۳۰ متغیر قبلی محیط AI Studio با صفر مقدار/کلید حساس و صفر پیشوند کلاینتی.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[101] v5.0 Action 4.2.2 — .env.example Optional Self-Hosting Vars (Zero Secrets)`** (تأیید خالی بودن تمام `39` جای‌نگه‌دار، ترتیب الفبایی بدون تکرار، نبود `VITE_`/`NEXT_PUBLIC_` و حضور کامل متغیرهای خودمیزبان و AI Studio).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۴.۲.۲`، به‌روزرسانی شمارنده‌ها به `۲۶ / ۵۹` و تنظیم اقدام بعدی روی `۴.۲.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، سرور `fa=179, en=179`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`117 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`169 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۴.۲.۳** *(نگارش راهنمای گام‌به‌گام `/docs/guides/SELF_HOSTING_GUIDE.md` و بستن رسمی فاز ۴)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۴.۲.۳` و بستن رسمی `گام ۴.۲ / فاز ۴`: راهنمای گام‌به‌گام استقرار خودمیزبان روی VPS و تست قراردادی `[۱۰۲]` (`۲۷ / ۵۹` — فاز ۴: `۶ / ۶` ✅ · `۹ / ۲۰` گام ✅):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/docs/guides/SELF_HOSTING_GUIDE.md` (جدید): راهنمای کامل عملیاتی در ۸ بخش — (۱) انتخاب و سایزبندی VPS برای مقیاس `۵ – ۵۰۰`، `۵۰۰ – ۱۰,۰۰۰` و `۱۰,۰۰۰ – ۱۰۰,۰۰۰` کاربر + نیاز دیسک برای صف و کش `24h`؛ (۲) آماده‌سازی سیستم‌عامل، بستن پورت‌های داخلی `3000`/`6379` با `UFW` و نصب Docker Compose v2؛ (۳) تنظیم DNS، گواهی HTTPS خودکار `Caddy` (`620MB` سقف آپلود، `flush_interval -1`, `COOP: same-origin-allow-popups`) و ثبت دامنه در Firebase / Google OAuth؛ (۴) ساخت `.env` با `chmod 600` و تولید کلیدهای تصادفی با `openssl rand -hex 32`؛ (۵) اجرای حالت استاندارد vs `--profile scale` (`worker` + `redis`) و راستی‌آزمایی `GET /api/health`؛ (۶) جدول بکاپ/بازیابی `.env` رمزنگاری‌شده و ولوم `matchmind-cs2_matchmind_data`؛ (۷) مانیتورینگ کانتینرها (`docker stats`، لاگ ساختاریافته و پایش بیرونی `/api/health`)؛ (۸) آپدیت بدون قطعی محسوس (`build --pull` پیش از `up -d`) و بازگشت فوری (`Rollback`).
+    - `/docs/DOCS_INDEX.md`: ثبت ردیف راهنمای جدید `./guides/SELF_HOSTING_GUIDE.md` در فهرست رسمی مستندات مخزن (۲۴ مستند) و به‌روزرسانی شمارندهٔ پیشرفت نقشهٔ راه `v5.0`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[102] v5.0 Action 4.2.3 — Self-Hosting Guide & Phase 4 Closing Gate`** (بررسی حضور یکپارچهٔ تمام فایل‌های فاز ۴، پوشش مقیاس‌های ۵/۱۰k/۱۰۰k کاربر، `UFW`/دامنه/HTTPS/`OAuth`/بکاپ/مانیتورینگ/آپدیت/Rollback، اتصال در `DOCS_INDEX.md` و نبود هرگونه راز واقعی).
+    - `/STATUS.md` (بستن `اقدام ۴.۲.۳`، `گام ۴.۲` و `فاز ۴` با `۲۷ / ۵۹` و `۹ / ۲۰` گام ✅، و تنظیم اقدام بعدی روی `۵.۱.۱`).
+  - **نتیجهٔ تمام گیت‌های پایانی فاز ۴ (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=179, en=179`, `persianInEn=0`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`117 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (**`11 passed, 0 failed`**, `overview $defs=56`, `deep $defs=34`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`170 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۵.۱.۱** *(شروع فاز ۵ — لایهٔ ۳: ساخت `/server/services/ai-tools/registry.js` شامل تعریف اسکیما و اعتبارسنج سخت‌گیرانه برای ۶ ابزار مجاز `Coach Action Engine` و رد قطعی ابزار/فیلد ناشناخته)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۵.۱.۱`: رجیستری لیست سفید ۶ ابزار مربی هوشمند عاملی و اعتبارسنج سخت‌گیرانه (`۲۸ / ۵۹` — فاز ۵: `۱ / ۶` · گام ۵.۱ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/services/ai-tools/registry.js` (جدید — صفر وابستگی چرخه‌ای، صرفاً واردکنندهٔ `MISTAKE_CODES` و `SERVER_MAP_ALIASES`/`normalizeServerMapSlug`):
+      - تعریف دقیق `ALLOWLISTED_COACH_TOOLS` برای دقیقاً ۶ ابزار: `open_radar_replay` (`navigation` بدون تأیید)، `highlight_mistake_evidence` (`inspection` بدون تأیید)، `draw_strat_diagram` (`proposal_preview` همراه تأیید کاربر برای ذخیره)، `propose_goal` (`proposal` Human-in-the-Loop)، `propose_practice_todos` (`proposal` Human-in-the-Loop با سقف ۵ مورد)، و `compare_two_matches` (`read` بدون تأیید).
+      - تابع `getCoachGeminiFunctionDeclarations` برای صدور مستقیم تعریف‌های `{ type: 'function', name, description, parameters }` با `additionalProperties: false` سازگار با `@google/genai` (`ai.interactions.create`).
+      - اعتبارسنج سخت‌گیرانه در `validateCoachToolCall` و `validateCoachToolCallsBatch` (سقف `MAX_COACH_TOOL_CALLS_PER_TURN = 3`): رد قطعی ابزار ناشناخته، رد کلیدهای `Prototype Pollution` (`__proto__`, `constructor`, `prototype`) و هر فیلد اضافی (`UNKNOWN_FIELD`) در ریشه و آرایه‌های تودرتو، رد مختصات `[0..1024]` خارج از بازه در `draw_strat_diagram` (بدون clamp مخفی)، رد مقادیر خارج از بازه (`roundNumber 1..60`, `startSec 0..180`, `timeframeMatches 3|5|10`, درصد `0..100`, `matchIdA === matchIdB`) و پاک‌سازی کاراکترهای کنترلی و `<` / `>` از متن‌های غیرقابل‌اعتماد.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[103] v5.0 Action 5.1.1 — Agentic AI Tool Allowlist Registry & Strict Validator`** (تأیید ۶ ابزار مجاز، پاس‌شدن ورودی‌های معتبر + لبه‌های `0`/`1024` + پاک‌سازی `<script>`, رد ابزارهای جعلی و فیلدهای ناشناخته/Prototype Pollution، رد مختصات خارج از `[0..1024]`, سقف دسته‌ای ۳ فراخوانی و صفر نشت نام‌های کلاب ۵v۵).
+    - `/STATUS.md` (بازکردن `فاز ۵` و `گام ۵.۱` 🟡، تیک‌زدن `اقدام ۵.۱.۱`، به‌روزرسانی شمارنده به `۲۸ / ۵۹` و تنظیم اقدام بعدی روی `۵.۱.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=179, en=179`, `persianInEn=0`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`118 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`171 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۵.۱.۲** *(اتصال `ALLOWLISTED_COACH_TOOLS` به `/server/services/gemini.js` و `/server/routes/ai.routes.js` همراه سقف `<= 3` فراخوانی در هر پیام، عبور از `quota.js`/BYOK و بازگرداندن `proposedActions[]` در حالت `proposal` پیش‌فرض)*

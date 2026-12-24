@@ -444,6 +444,13 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
   const aimMechanics = extractPlayerAimMechanics(fp, match);
   const hitgroupBreakdown = extractPlayerHitgroupBreakdown(fp, match, aimMechanics);
   const flashMetrics = extractPlayerFlashMetrics(fp, match);
+  const matchRating = extractPlayerMatchRating(fp, overviewDoc, match);
+  const resolvedPlayerId = String(
+    fp?.player_id ||
+    (extractPlayerSteamId64(fp) ? `steam:${extractPlayerSteamId64(fp)}` : '') ||
+    (match?.steamId ? `steam:${String(match.steamId).replace(/^steam:/i, '').trim()}` : '') ||
+    (player?.steamId ? `steam:${String(player.steamId).replace(/^steam:/i, '').trim()}` : '')
+  ).trim();
 
   return {
     kills,
@@ -459,6 +466,8 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     focusPlayer: fp,
     focusTeam,
     oppTeam,
+    focusTeamId: resolvedTeamId,
+    focusPlayerId: resolvedPlayerId,
     sideCt,
     sideT,
     teamCt,
@@ -474,13 +483,93 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     aimMechanics,
     hitgroupBreakdown,
     flashMetrics,
+    matchRating,
   };
 }
 
 function finiteOrNull(val) {
-  if (val === null || val === undefined || val === '') return null;
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
   const n = Number(val);
   return Number.isFinite(n) ? n : null;
+}
+
+export function extractPlayerMatchRating(focusPlayer = null, overviewDoc = null, match = null) {
+  const raw =
+    focusPlayer?.match_rating ||
+    match?.matchRating ||
+    match?.match_rating ||
+    null;
+  if (!raw || typeof raw !== 'object') return null;
+
+  const allowedConf = new Set(['high', 'medium', 'low', 'unavailable']);
+  const rawConf = String(raw.confidence || '').trim().toLowerCase();
+  const hasExplicitConf = allowedConf.has(rawConf);
+
+  const bounded = (v, min = 0, max = 5) => {
+    const n = finiteOrNull(v);
+    if (n === null || n < min || n > max) return null;
+    return Math.round(n * 100) / 100;
+  };
+  const swingBounded = (v, dec = 2) => {
+    const n = finiteOrNull(v);
+    if (n === null) return null;
+    const f = Math.pow(10, dec);
+    return Math.round(n * f) / f;
+  };
+
+  const overall = bounded(raw.overall, 0, 5);
+  const ctRating = bounded(raw.ct_rating ?? raw.ctRating, 0, 5);
+  const tRating = bounded(raw.t_rating ?? raw.tRating, 0, 5);
+  const swingAvg = swingBounded(raw.win_prob_swing_avg ?? raw.winProbSwingAvg, 2);
+  const swingTotal = swingBounded(raw.win_prob_swing_total ?? raw.winProbSwingTotal, 1);
+
+  const rawComp = raw.components && typeof raw.components === 'object' ? raw.components : null;
+  const components = rawComp
+    ? {
+        impact: bounded(rawComp.impact, 0, 5),
+        damage: bounded(rawComp.damage, 0, 5),
+        kast_survival: bounded(rawComp.kast_survival ?? rawComp.kastSurvival, 0, 5),
+        kills: bounded(rawComp.kills, 0, 5),
+        support: bounded(rawComp.support, 0, 5),
+      }
+    : null;
+  const hasCompVal = Boolean(components && Object.values(components).some((v) => v !== null));
+
+  const hasAnyNumeric =
+    overall !== null ||
+    ctRating !== null ||
+    tRating !== null ||
+    swingAvg !== null ||
+    swingTotal !== null ||
+    hasCompVal;
+
+  if (!hasAnyNumeric && !hasExplicitConf) return null;
+
+  const isUnavailable = overall === null || rawConf === 'unavailable';
+  const confidence = hasExplicitConf
+    ? rawConf
+    : (isUnavailable ? 'unavailable' : 'medium');
+
+  const roundsFromOverview = Array.isArray(overviewDoc?.rounds)
+    ? overviewDoc.rounds.filter((r) => r && !r.is_knife_round).length
+    : null;
+  const roundsAnalyzed =
+    finiteOrNull(raw.rounds_analyzed) ??
+    finiteOrNull(focusPlayer?.stats?.rounds_played) ??
+    (roundsFromOverview && roundsFromOverview > 0 ? roundsFromOverview : null);
+
+  return {
+    version: typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '1.0',
+    overall: isUnavailable && rawConf === 'unavailable' ? null : overall,
+    ct_rating: isUnavailable && rawConf === 'unavailable' ? null : ctRating,
+    t_rating: isUnavailable && rawConf === 'unavailable' ? null : tRating,
+    win_prob_swing_avg: swingAvg,
+    win_prob_swing_total: swingTotal,
+    components: isUnavailable && rawConf === 'unavailable' ? null : (hasCompVal ? components : null),
+    confidence,
+    limitation: typeof raw.limitation === 'string' && raw.limitation.trim() ? raw.limitation.trim() : null,
+    rounds_analyzed: roundsAnalyzed,
+  };
 }
 
 export function extractPlayerAimMechanics(focusPlayer = null, match = null) {

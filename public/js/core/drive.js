@@ -11,8 +11,10 @@ export {
 } from './drive/drive-auth.js';
 
 export {
+  MAX_REPLAY_ASSET_BYTES, REPLAY_ASSET_MIME_TYPE, normalizeReplayAssetMeta,
   pickCanonicalRootFolderCandidate, ensureCs2DataRootFolder, createNewDriveRootFolder,
-  deletePersonalDriveCs2DataFolder, linkExistingDriveFolderWithPicker, hasReplayFramesInDeepDoc,
+  deletePersonalDriveCs2DataFolder, linkExistingDriveFolderWithPicker,
+  uploadPersonalReplayBinary, readPersonalReplayBinary, hasReplayFramesInDeepDoc,
 } from './drive/drive-fs.js';
 
 export {

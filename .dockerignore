@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+!.env.example
+.data/
+node_modules/
+graphify-out/
+demo-extractor/tests/fixtures/raw/*.dem
+demo-extractor/tests/fixtures/raw/*.dem.bz2
+demo-extractor/tests/fixtures/raw/*.dem.gz
+*.log

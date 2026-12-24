@@ -98,6 +98,53 @@ export function verifyAiPairConsistency(overview, deep) {
   return { ok: true, match_id: ovMid, source_sha256: ovSha };
 }
 
+export function normalizeReplayAssetMeta(raw, { maxBytes = 16 * 1024 * 1024 } = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+  const formatRaw = String(raw.format || '').trim().toLowerCase();
+  const format = ['mmr1', 'legacy_json'].includes(formatRaw) ? formatRaw : null;
+  const fileRaw = String(raw.file || '').trim().slice(0, 180);
+  const sizeNum = raw.size_bytes != null && Number.isFinite(Number(raw.size_bytes)) && Number(raw.size_bytes) >= 0
+    ? Math.round(Number(raw.size_bytes))
+    : null;
+  if (sizeNum != null && sizeNum > maxBytes) return null;
+  const uncompNum = raw.uncompressed_bytes != null && Number.isFinite(Number(raw.uncompressed_bytes)) && Number(raw.uncompressed_bytes) >= 0
+    ? Math.round(Number(raw.uncompressed_bytes))
+    : null;
+  const shaRaw = String(raw.sha256 || '').trim().toLowerCase();
+  const sha256 = /^[a-f0-9]{64}$/.test(shaRaw) ? shaRaw : null;
+  const versionNum = raw.version != null && Number.isInteger(Number(raw.version)) && Number(raw.version) >= 1
+    ? Number(raw.version)
+    : null;
+  const tickrateNum = raw.tickrate != null && Number.isFinite(Number(raw.tickrate)) && Number(raw.tickrate) > 0
+    ? Number(raw.tickrate)
+    : null;
+  const frameCountNum = raw.frame_count != null && Number.isFinite(Number(raw.frame_count)) && Number(raw.frame_count) >= 0
+    ? Math.round(Number(raw.frame_count))
+    : null;
+  const burstCountNum = raw.combat_burst_frames != null && Number.isFinite(Number(raw.combat_burst_frames)) && Number(raw.combat_burst_frames) >= 0
+    ? Math.round(Number(raw.combat_burst_frames))
+    : null;
+  const roundCountNum = raw.round_count != null && Number.isFinite(Number(raw.round_count)) && Number(raw.round_count) >= 0
+    ? Math.round(Number(raw.round_count))
+    : null;
+  const adaptiveHz = typeof raw.adaptive_hz === 'boolean' ? raw.adaptive_hz : null;
+
+  if (!fileRaw && !format && frameCountNum == null) return null;
+  return {
+    file: fileRaw || null,
+    format,
+    version: versionNum,
+    adaptive_hz: adaptiveHz,
+    tickrate: tickrateNum,
+    size_bytes: sizeNum,
+    uncompressed_bytes: uncompNum,
+    sha256,
+    frame_count: frameCountNum,
+    combat_burst_frames: burstCountNum,
+    round_count: roundCountNum,
+  };
+}
+
 export function buildMatchPreviewFromExtraction({
   jobId,
   overview = null,
@@ -109,6 +156,8 @@ export function buildMatchPreviewFromExtraction({
   sitePlayers = [],
   matchFileSizeBytes = 0,
   rawFileSizeBytes = 0,
+  replayFileSizeBytes = 0,
+  replayFileName = '',
 }) {
   const normSideVal = (v) => {
     const s = String(v ?? '').trim().toUpperCase();
@@ -277,6 +326,32 @@ export function buildMatchPreviewFromExtraction({
       ...(Array.isArray(report?.warnings) ? report.warnings : []),
     ];
 
+    const rawReplayAssetCandidate =
+      overview?.replay_asset ||
+      overview?.provenance?.replay_asset ||
+      deep?.replay_asset ||
+      reportResult?.replay_asset ||
+      null;
+    const normalizedReplayAsset = normalizeReplayAssetMeta(
+      rawReplayAssetCandidate
+        ? {
+            ...rawReplayAssetCandidate,
+            ...(replayFileName && !rawReplayAssetCandidate.file ? { file: replayFileName } : {}),
+            ...(replayFileSizeBytes > 0 && rawReplayAssetCandidate.size_bytes == null ? { size_bytes: replayFileSizeBytes } : {}),
+          }
+        : null
+    );
+    const posCov = overview?.coverage?.player_positions;
+    const snapCov = deep?.coverage?.snapshots;
+    const hasReplayFrames = Boolean(
+      (normalizedReplayAsset && Number(normalizedReplayAsset.frame_count) > 0) ||
+      (snapCov && Number(snapCov.record_count) > 0 && (snapCov.status === 'complete' || snapCov.status === 'partial')) ||
+      (posCov && Number(posCov.record_count) > 0 && (posCov.status === 'available' || posCov.status === 'partial'))
+    );
+    const replayFrameCount = normalizedReplayAsset?.frame_count != null
+      ? normalizedReplayAsset.frame_count
+      : Number(snapCov?.record_count || posCov?.record_count || 0) || 0;
+
     return {
       jobId,
       sourceFileName,
@@ -292,11 +367,15 @@ export function buildMatchPreviewFromExtraction({
       knifeRoundsSkipped,
       players,
       qualityStatus: overview.quality?.status || 'valid',
+      hasReplayFrames,
+      replayFrameCount,
+      ...(normalizedReplayAsset ? { replayAsset: normalizedReplayAsset } : {}),
       reportSummary: {
         elapsedSeconds: reportResult?.elapsed_seconds ?? report?.elapsed_seconds ?? null,
         warningsCount: combinedWarnings.length,
         matchFileSizeBytes: matchFileSizeBytes || 0,
         rawFileSizeBytes: rawFileSizeBytes || 0,
+        ...(replayFileSizeBytes > 0 ? { replayFileSizeBytes } : {}),
       },
       warnings: Array.from(new Set(combinedWarnings)).slice(0, 10),
     };

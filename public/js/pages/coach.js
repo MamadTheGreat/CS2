@@ -41,7 +41,8 @@ import { renderQuotaBarHtml } from '../components/quota-bar.js';
 import { addPracticeTodos } from '../components/todo-card.js';
 import { mountTrendChart, TREND_METRIC_PRESETS } from '../components/trend-chart.js';
 
-const COACH_TREND_METRICS = Object.freeze([
+export const COACH_TREND_METRICS = Object.freeze([
+  TREND_METRIC_PRESETS.matchRating,
   TREND_METRIC_PRESETS.adr,
   TREND_METRIC_PRESETS.kd,
   TREND_METRIC_PRESETS.hs,
@@ -89,6 +90,7 @@ export function buildCoachTrendData(localState = {}) {
     const hsVal = kills > 0 ? optFiniteCoach(st.hs, 0, 100) : null;
     const aimVal = optFiniteCoach(m?.aimMechanics?.aim_rating, 0, 100);
     const ttdVal = optFiniteCoach(m?.aimMechanics?.time_to_damage_ms, 1, 5000);
+    const matchRatingVal = optFiniteCoach(m?.matchRating?.overall ?? m?.match_rating?.overall ?? m?.matchRating, 0, 5);
     const s1 = m?.team1Score;
     const s2 = m?.team2Score;
     return {
@@ -102,6 +104,7 @@ export function buildCoachTrendData(localState = {}) {
       hs: hsVal === null ? null : Math.round(hsVal * 10) / 10,
       aimRating: aimVal === null ? null : Math.round(aimVal * 10) / 10,
       ttdMs: ttdVal === null ? null : Math.round(ttdVal),
+      matchRating: matchRatingVal === null ? null : Math.round(matchRatingVal * 100) / 100,
     };
   });
   return { source: 'personal', items: fallbackPersonal, isolated: true };

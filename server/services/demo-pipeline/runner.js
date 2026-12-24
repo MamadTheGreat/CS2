@@ -4,7 +4,8 @@ import path from 'path';
 import crypto from 'crypto';
 import { Readable } from 'stream';
 import { spawn, spawnSync } from 'child_process';
-import { DEMO_EXTRACTOR_DIR, DEMO_MAX_BYTES } from '../../config/env.js';
+import { DEMO_EXTRACTOR_DIR, DEMO_MAX_BYTES, ALLOW_NATIVE_BZIP2 } from '../../config/env.js';
+import { detectNativeBzip2Tools } from './decompress.js';
 import { createError } from '../../middleware/security-headers.js';
 import {
   checkAndConsumeUserQuota,
@@ -33,6 +34,13 @@ import {
   persistDemoJobMeta,
 } from './job-store.js';
 import { verifyAiPairConsistency, buildMatchPreviewFromExtraction } from './preview-builder.js';
+import { validateReplayAssetSize } from './personal-drive-stream.js';
+import {
+  computeAnonymousMatchHashCandidates,
+  lookupMatchDedupeEntry,
+  materializeMatchDedupeToOutDir,
+  storeMatchDedupeEntry,
+} from './match-dedupe.js';
 
 let demoVenvSetupPromise = null;
 
@@ -251,9 +259,21 @@ export async function runDemoPipelineNode(job) {
     bin: process.execPath,
     args,
     cwd: DEMO_EXTRACTOR_DIR,
-    env: { ...process.env },
+    env: {
+      ...process.env,
+      ALLOW_NATIVE_BZIP2: ALLOW_NATIVE_BZIP2 ? '1' : '0',
+    },
     job,
   });
+}
+
+export function getDemoDecompressionCapabilities() {
+  const tools = detectNativeBzip2Tools();
+  return {
+    allowNativeBzip2: ALLOW_NATIVE_BZIP2,
+    preferredEngine: ALLOW_NATIVE_BZIP2 && tools.preferred ? tools.preferred : 'unbzip2-stream',
+    nativeTools: tools.available,
+  };
 }
 
 export async function runDemoPipeline(job) {
@@ -344,18 +364,30 @@ async function computeFileSha256(filePath) {
 
 export async function processDemoJobInBackground(job) {
   try {
+    const initialMode = job.compression || (job.isCompressed ? 'bz2' : 'none');
+    const isEnJob = String(job?.locale || '').toLowerCase().startsWith('en');
+    let dedupeHit = null;
     try {
-      const mode = job.compression || (job.isCompressed ? 'bz2' : 'none');
+      const mode = initialMode;
       await validateDemoFileHeaderOnDisk(job.uploadPath, mode, job.locale || 'fa');
       if (!job.sourceSha256) {
         job.sourceSha256 = await computeFileSha256(job.uploadPath);
       }
-      if (mode === 'gz') {
-        const isEn = String(job?.locale || '').toLowerCase().startsWith('en');
+
+      const filePrefix = path.basename(String(job.demPath || job.sourceFileName || 'match'), '.dem') || 'match';
+      const initialCandidates = computeAnonymousMatchHashCandidates({
+        sourceSha256: job.sourceSha256,
+        mode,
+      });
+      if (initialCandidates.length) {
+        dedupeHit = await lookupMatchDedupeEntry(initialCandidates).catch(() => null);
+      }
+
+      if (!dedupeHit && mode === 'gz') {
         updateJobProgress(job, {
           stage: 'decompressing',
           stagePct: 5,
-          detail: isEn
+          detail: isEnJob
             ? 'Verifying & decompressing .dem.gz archive (bomb guard)...'
             : 'در حال بررسی امنیتی و باز کردن آرشیو .dem.gz...',
         });
@@ -368,8 +400,31 @@ export async function processDemoJobInBackground(job) {
         job.uploadPath = job.demPath;
         job.isCompressed = false;
         job.compression = 'none';
+        const demSha256 = await computeFileSha256(job.demPath);
+        const demCandidates = computeAnonymousMatchHashCandidates({ demSha256, mode: 'none' });
+        if (demCandidates.length) {
+          dedupeHit = await lookupMatchDedupeEntry(demCandidates).catch(() => null);
+        }
       }
-      await runDemoPipeline(job);
+
+      if (dedupeHit && !job.aborted) {
+        await materializeMatchDedupeToOutDir(dedupeHit, job.outDir, { filePrefix });
+        job.dedupeHit = true;
+        job.matchHash = dedupeHit.matchHash;
+        updateJobProgress(job, {
+          stage: 'finalizing',
+          stagePct: 30,
+          detail: isEnJob
+            ? 'Reusing verified anonymous match cache...'
+            : 'بازیابی ساختار مسابقه از کش ناشناس بدون پردازش تکراری...',
+        });
+      } else {
+        job.dedupeHit = false;
+        if (initialCandidates.length && !job.matchHash) {
+          job.matchHash = initialCandidates[0];
+        }
+        await runDemoPipeline(job);
+      }
     } finally {
       // Never retain compressed .bz2/.gz or raw .dem binaries after extraction completes or fails.
       await fs.promises.rm(job.uploadPath, { force: true }).catch(() => {});
@@ -392,6 +447,7 @@ export async function processDemoJobInBackground(job) {
     const primaryName = overviewName || legacyMatchName;
     const secondaryName = deepName || legacyRawName;
     const reportName = files.find((f) => f === 'extraction-report.json');
+    const replayName = files.find((f) => f.endsWith('.replay.bin.gz') || f === 'replay.bin.gz') || '';
 
     if (!primaryName || !secondaryName || !reportName) {
       throw createError('خروجی‌های استاندارد برنامه demo-extractor (.overview.json / .deep.json) تولید نشدند.', 500);
@@ -400,15 +456,30 @@ export async function processDemoJobInBackground(job) {
     const matchPath = path.join(job.outDir, primaryName);
     const rawPath = path.join(job.outDir, secondaryName);
     const reportPath = path.join(job.outDir, reportName);
+    let replayPath = replayName ? path.join(job.outDir, replayName) : '';
+    let replaySizeBytes = 0;
 
-    const [matchStat, rawStat, primaryDoc, secondaryDoc, report, appData] = await Promise.all([
+    const [matchStat, rawStat, replayStat, primaryDoc, secondaryDoc, report, appData] = await Promise.all([
       fs.promises.stat(matchPath),
       fs.promises.stat(rawPath),
+      replayPath ? fs.promises.stat(replayPath).catch(() => null) : Promise.resolve(null),
       fs.promises.readFile(matchPath, 'utf8').then((t) => JSON.parse(t)),
       fs.promises.readFile(rawPath, 'utf8').then((t) => JSON.parse(t)),
       fs.promises.readFile(reportPath, 'utf8').then((t) => JSON.parse(t)),
       loadCurrentAppData().catch(() => ({ players: [] })),
     ]);
+
+    if (replayPath && replayStat?.isFile()) {
+      const sizeCheck = validateReplayAssetSize(replayStat.size);
+      if (sizeCheck.ok) {
+        replaySizeBytes = sizeCheck.sizeBytes;
+      } else {
+        console.warn(`[DemoPipeline] Skipping replay.bin.gz (${replayStat.size} bytes, reason=${sizeCheck.reason}) for job ${job.id}`);
+        replayPath = '';
+      }
+    } else {
+      replayPath = '';
+    }
 
     if (job.aborted) return;
 
@@ -426,6 +497,32 @@ export async function processDemoJobInBackground(job) {
       }
     }
 
+    if (!dedupeHit) {
+      const extractedDemSha256 = String(
+        primaryDoc?.provenance?.source_files?.[0]?.sha256 ||
+        (initialMode === 'none' ? job.sourceSha256 : '')
+      ).trim().toLowerCase();
+      const storeHashes = computeAnonymousMatchHashCandidates({
+        demSha256: extractedDemSha256,
+        sourceSha256: job.sourceSha256,
+        mode: initialMode,
+      });
+      if (storeHashes.length) {
+        job.matchHash = storeHashes[0];
+        await storeMatchDedupeEntry({
+          matchHashes: storeHashes,
+          overviewPath: matchPath,
+          deepPath: rawPath,
+          reportPath,
+          replayPath,
+          mapName: primaryDoc?.match?.map_name || '',
+          matchDate: primaryDoc?.match?.date || '',
+          totalRounds: primaryDoc?.match?.total_rounds || 0,
+          contractFormat: isAiPair ? 'cs2-ai-v1' : 'legacy-dossier',
+        }).catch(() => {});
+      }
+    }
+
     const preview = buildMatchPreviewFromExtraction({
       jobId: job.id,
       overview: isAiPair ? primaryDoc : null,
@@ -437,13 +534,18 @@ export async function processDemoJobInBackground(job) {
       sitePlayers: appData.players || [],
       matchFileSizeBytes: matchStat?.size || 0,
       rawFileSizeBytes: rawStat?.size || 0,
+      replayFileSizeBytes: replaySizeBytes,
+      replayFileName: replayPath ? path.basename(replayPath) : '',
     });
     if (job.externalMatchKey) preview.externalMatchKey = job.externalMatchKey;
     if (job.sourceSha256) preview.sourceSha256 = job.sourceSha256;
     if (job.syncSource) preview.syncSource = job.syncSource;
+    if (job.matchHash) preview.matchHash = job.matchHash;
+    if (job.dedupeHit) preview.dedupeHit = true;
 
     job.overviewPath = overviewName ? matchPath : '';
     job.deepPath = deepName ? rawPath : '';
+    job.replayPath = replayPath;
     job.matchPath = matchPath;
     job.rawPath = rawPath;
     job.reportPath = reportPath;

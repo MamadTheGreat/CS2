@@ -16763,6 +16763,3489 @@ console.log('\n[81] v5.0 Action 1.1.3 — ttd_confidence, ttd_source_breakdown &
   );
 }
 
+// ---------------------------------------------------------------------------
+// [88] v5.0 Action 2.2.1: Interactive SVG Swing & Win-Prob Chart (/public/js/components/swing-chart.js)
+// ---------------------------------------------------------------------------
+{
+  let ok88 = false;
+  let detail88 = '';
+  try {
+    const swingSrc88 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/swing-chart.js'), 'utf8');
+    const shellCss88 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
+    const swSrc88 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+    const swingCssIdx88 = shellCss88.indexOf('.cs2-swing {');
+    const autoSyncIdx88 = shellCss88.indexOf('/* --- Shared Auto-Sync Bar', swingCssIdx88);
+    const swingCssBlock88 = swingCssIdx88 >= 0
+      ? shellCss88.slice(swingCssIdx88, autoSyncIdx88 > swingCssIdx88 ? autoSyncIdx88 : undefined)
+      : '';
+
+    const hygieneOk88 =
+      !swingSrc88.includes('localStorage') &&
+      !swingSrc88.includes('sessionStorage') &&
+      !/window\.(alert|confirm|open)\b/.test(swingSrc88) &&
+      !/from\s+['"](chart\.js|echarts|recharts|d3|apexcharts)/i.test(swingSrc88) &&
+      !/بهاره|فرتنگ|bahare|fartang|B4F71E|E52131|F3CE74|لابی/i.test(swingSrc88 + swingCssBlock88) &&
+      swingCssBlock88.length > 500 &&
+      !/\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right|left:|right:)\b/.test(swingCssBlock88);
+
+    const swVer88 = Number((swSrc88.match(/const\s+CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/) || [])[1] || 0);
+    const swOk88 = swVer88 >= 91 && swSrc88.includes("'/js/components/swing-chart.js'");
+
+    const swingMod88 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/swing-chart.js')).href);
+    const {
+      SWING_COLORS,
+      normalizeSwingRounds,
+      normalizeWinProbTimeline,
+      renderSwingChartHtml,
+      bindSwingChartInteractions,
+      mountSwingChart,
+    } = swingMod88;
+
+    const overview88 = {
+      players: [
+        { player_id: 'steam:76561198000000001', team_id: 'team_a', display_name: '<img src=x onerror=alert(1)>' },
+        { player_id: 'steam:76561198000000002', team_id: 'team_b', display_name: 'RivalTwo' },
+      ],
+      rounds: [
+        { round_id: 'r0', round_number: 0, is_knife_round: true, phase: 'knife', round_swing: { round_number: 0, ct_swing_total: 10, t_swing_total: -10 } },
+        {
+          round_id: 'r1',
+          round_number: 1,
+          half: 1,
+          winner_team_id: 'team_a',
+          winner_side: 'CT',
+          start_tick: 640,
+          live_start_tick: 1280,
+          duration_seconds: 54.2,
+          is_turning_point: true,
+          turning_point_reason: 'Eco win vs full buy <script>x</script>',
+          round_swing: {
+            round_number: 1,
+            start_ct_prob_pct: 48.0,
+            end_ct_prob_pct: 100.0,
+            ct_swing_total: 52.0,
+            t_swing_total: -52.0,
+            key_events: [{ event_id: 'ev1', tick: 2100, event_type: 'kill', side: 'CT', actor_id: 'steam:76561198000000001', victim_id: 'steam:76561198000000002', swing_pct: 19.5 }],
+          },
+        },
+        {
+          round_id: 'r2',
+          round_number: 2,
+          half: 1,
+          winner_team_id: 'team_b',
+          winner_side: 'T',
+          start_tick: 4800,
+          live_start_tick: 5440,
+          duration_seconds: 62.0,
+          round_swing: {
+            round_number: 2,
+            start_ct_prob_pct: 61.0,
+            end_ct_prob_pct: 0.0,
+            ct_swing_total: -61.0,
+            t_swing_total: 61.0,
+            key_events: [{ event_id: 'ev2', tick: 7200, event_type: 'bomb_planted', side: 'T', actor_id: 'steam:76561198000000002', swing_pct: 22.0, prob_before_pct: 45, prob_after_pct: 67, alive_ct: 3, alive_t: 3, bomb_planted: true }],
+          },
+        },
+        {
+          round_id: 'r3',
+          round_number: 3,
+          half: 2,
+          winner_team_id: 'team_a',
+          winner_side: 'T',
+          start_tick: 9000,
+          live_start_tick: 9640,
+          duration_seconds: 48.0,
+          round_swing: {
+            round_number: 3,
+            start_ct_prob_pct: 53.0,
+            end_ct_prob_pct: 0.0,
+            ct_swing_total: -53.0,
+            t_swing_total: 53.0,
+            key_events: [],
+          },
+        },
+        {
+          round_id: 'r4',
+          round_number: 4,
+          half: 2,
+          winner_team_id: 'team_b',
+          winner_side: 'CT',
+          round_swing: null,
+        },
+      ],
+    };
+
+    const deep88 = {
+      rounds: [
+        {
+          round_id: 'r1',
+          round_number: 1,
+          side_by_team: { team_a: 'CT', team_b: 'T' },
+          outcome: { winner_team_id: 'team_a', winner_side: 'CT', reason: 'elimination' },
+          boundaries: { freeze_start_tick: 640, live_start_tick: 1280, end_tick: 4700, duration_seconds_live: 54.2 },
+          round_swing: {
+            round_number: 1,
+            start_ct_prob_pct: 48.0,
+            end_ct_prob_pct: 100.0,
+            ct_swing_total: 52.0,
+            t_swing_total: -52.0,
+            player_swings: { 'steam:76561198000000001': 24.5, 'steam:76561198000000002': -19.5 },
+            key_events: [{ event_id: 'ev1', tick: 2100, event_type: 'kill', side: 'CT', actor_id: 'steam:76561198000000001', victim_id: 'steam:76561198000000002', swing_pct: 19.5 }],
+          },
+          win_prob_timeline: [
+            { tick: 1280, elapsed_seconds: 0, event_id: null, alive_ct: 5, alive_t: 5, bomb_planted: false, ct_win_prob_pct: 48.0, t_win_prob_pct: 52.0, delta_ct_pct: 0 },
+            { tick: 2100, elapsed_seconds: 12.8, event_id: 'ev1', alive_ct: 5, alive_t: 4, bomb_planted: false, ct_win_prob_pct: 67.5, t_win_prob_pct: 32.5, delta_ct_pct: 19.5 },
+            { tick: 3500, elapsed_seconds: 34.7, event_id: 'ev1b', alive_ct: 4, alive_t: 1, bomb_planted: true, ct_win_prob_pct: 80.0, t_win_prob_pct: 20.0, delta_ct_pct: 12.5 },
+            { tick: 4700, elapsed_seconds: 54.2, event_id: null, alive_ct: 4, alive_t: 0, bomb_planted: true, ct_win_prob_pct: 100.0, t_win_prob_pct: 0.0, delta_ct_pct: 20.0 },
+          ],
+        },
+        {
+          round_id: 'r2',
+          round_number: 2,
+          side_by_team: { team_a: 'CT', team_b: 'T' },
+          outcome: { winner_team_id: 'team_b', winner_side: 'T', reason: 'bomb_exploded' },
+          round_swing: {
+            round_number: 2,
+            start_ct_prob_pct: 61.0,
+            end_ct_prob_pct: 0.0,
+            ct_swing_total: -61.0,
+            t_swing_total: 61.0,
+            player_swings: { 'steam:76561198000000001': -18.0 },
+            key_events: [{ event_id: 'ev2', tick: 7200, event_type: 'bomb_planted', side: 'T', actor_id: 'steam:76561198000000002', swing_pct: 22.0, prob_before_pct: 45, prob_after_pct: 67, alive_ct: 3, alive_t: 3, bomb_planted: true }],
+          },
+          win_prob_timeline: null,
+        },
+        {
+          round_id: 'r3',
+          round_number: 3,
+          side_by_team: { team_a: 'T', team_b: 'CT' },
+          outcome: { winner_team_id: 'team_a', winner_side: 'T', reason: 'elimination' },
+          round_swing: {
+            round_number: 3,
+            start_ct_prob_pct: 53.0,
+            end_ct_prob_pct: 0.0,
+            ct_swing_total: -53.0,
+            t_swing_total: 53.0,
+            player_swings: { 'steam:76561198000000001': 31.0 },
+            key_events: [],
+          },
+          win_prob_timeline: [
+            { tick: 9640, elapsed_seconds: 0, event_id: null, alive_ct: 5, alive_t: 5, bomb_planted: false, ct_win_prob_pct: 53.0, t_win_prob_pct: 47.0, delta_ct_pct: 0 },
+            { tick: 12700, elapsed_seconds: 48.0, event_id: null, alive_ct: 0, alive_t: 3, bomb_planted: false, ct_win_prob_pct: 0.0, t_win_prob_pct: 100.0, delta_ct_pct: -53.0 },
+          ],
+        },
+      ],
+    };
+
+    const normTeam88 = normalizeSwingRounds(
+      { overviewDoc: overview88, deepDoc: deep88, focusTeamId: 'team_a', focusPlayerId: 'steam:76561198000000001' },
+      { mode: 'team' }
+    );
+    const normPlayer88 = normalizeSwingRounds(
+      { overviewDoc: overview88, deepDoc: deep88, focusTeamId: 'team_a', focusPlayerId: 'steam:76561198000000001' },
+      { mode: 'player' }
+    );
+    const tlFallback88 = normalizeWinProbTimeline(
+      { round_swing: overview88.rounds[2].round_swing, duration_seconds: 62 },
+      { viewSide: 'CT' }
+    );
+
+    const normOk88 =
+      SWING_COLORS.positive === '#c8f36b' &&
+      SWING_COLORS.negative === '#ff6269' &&
+      normTeam88.totalCount === 4 &&
+      normTeam88.validCount === 3 &&
+      normTeam88.hasData === true &&
+      normTeam88.hasPlayerBreakdown === true &&
+      normTeam88.rounds[0].swingPct === 52.0 &&
+      normTeam88.rounds[1].swingPct === -61.0 &&
+      normTeam88.rounds[2].viewSide === 'T' &&
+      normTeam88.rounds[2].swingPct === 53.0 &&
+      normTeam88.rounds[3].isValid === false &&
+      normTeam88.rounds[3].swingPct === null &&
+      normTeam88.totalSwing === 44.0 &&
+      normTeam88.bestRound?.roundNumber === 3 &&
+      normTeam88.worstRound?.roundNumber === 2 &&
+      normPlayer88.mode === 'player' &&
+      normPlayer88.rounds[0].swingPct === 24.5 &&
+      normPlayer88.rounds[2].swingPct === 31.0 &&
+      tlFallback88.isSummaryFallback === true &&
+      tlFallback88.hasTimeline === true &&
+      tlFallback88.points.length >= 3 &&
+      tlFallback88.points[1].eventType === 'bomb_planted';
+
+    const htmlEn88 = renderSwingChartHtml(
+      { overviewDoc: overview88, deepDoc: deep88, focusTeamId: 'team_a', focusPlayerId: 'steam:76561198000000001' },
+      { locale: 'en', chartId: 'swEn88', activeRoundNumber: 2 }
+    );
+    const htmlFa88 = renderSwingChartHtml(
+      { overviewDoc: overview88, deepDoc: deep88, focusTeamId: 'team_a', focusPlayerId: 'steam:76561198000000001' },
+      { locale: 'fa', chartId: 'swFa88', activeRoundNumber: 1 }
+    );
+    const htmlLegacy88 = renderSwingChartHtml(
+      [{ round_number: 1, round_swing: null }, { round_number: 2, round_swing: null }],
+      { locale: 'fa', chartId: 'swLegacy88' }
+    );
+
+    const renderOk88 =
+      htmlEn88.includes('dir="ltr"') &&
+      htmlEn88.includes('dir-ltr') &&
+      htmlEn88.includes('fill="#c8f36b"') &&
+      htmlEn88.includes('fill="#ff6269"') &&
+      htmlEn88.includes('cs2-swing__zero-line') &&
+      htmlEn88.includes('cs2-swing__wp-midline') &&
+      htmlEn88.includes('cs2-sw-wp-grad-swEn88') &&
+      htmlEn88.includes('data-swing-mode="player"') &&
+      htmlEn88.includes('data-swing-active-round="2"') &&
+      !htmlEn88.includes('<img src=x onerror=alert(1)>') &&
+      !htmlEn88.includes('<script>x</script>') &&
+      htmlEn88.includes('&lt;img src=x onerror=alert(1)&gt;') &&
+      htmlEn88.includes('&lt;script&gt;x&lt;/script&gt;') &&
+      htmlFa88.includes('dir="rtl"') &&
+      htmlFa88.includes('cs2-sw-wp-grad-swFa88') &&
+      htmlFa88.includes('نوسان راند و احتمال برد') &&
+      htmlLegacy88.includes('data-swing-available="0"') &&
+      htmlLegacy88.includes('data-swing-empty="unavailable"');
+
+    // Interactive DOM harness for click, keyboard ArrowRight/Enter, replay jump & mode switch
+    const makeMockSwingDom = (htmlStr) => {
+      const attrs = {};
+      const payloadM = htmlStr.match(/data-swing-payload="([^"]*)"/);
+      if (payloadM) {
+        attrs['data-swing-payload'] = payloadM[1]
+          .replace(/&quot;/g, '"')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&#39;/g, "'");
+      }
+      const roundMatches = [...htmlStr.matchAll(/data-swing-round-idx="(\d+)" data-swing-round="(\d+)"/g)];
+      const listeners = {};
+      const wpWrap = { innerHTML: '' };
+      const wpSub = { textContent: '' };
+      const tipEl = {
+        _cls: new Set(),
+        classList: {
+          remove: (...names) => names.forEach((n) => tipEl._cls.delete(n)),
+          add: (...names) => names.forEach((n) => tipEl._cls.add(n)),
+        },
+      };
+      const tipTitle = { textContent: '' };
+      const tipVal = { textContent: '' };
+      const tipMeta = { textContent: '' };
+      const tipRes = { hidden: false, textContent: '', className: '' };
+      const replayBtn = {
+        _attrs: {},
+        textContent: '',
+        setAttribute: (k, v) => { replayBtn._attrs[k] = String(v); },
+      };
+
+      const makeMockEl = (matchMap) => {
+        const cls = new Set();
+        const attrStore = { ...matchMap.attrs };
+        const el = {
+          _focused: false,
+          classList: {
+            toggle: (name, force) => {
+              if (force === undefined ? !cls.has(name) : force) cls.add(name);
+              else cls.delete(name);
+            },
+            contains: (name) => cls.has(name),
+          },
+          getAttribute: (k) => attrStore[k] ?? null,
+          setAttribute: (k, v) => { attrStore[k] = String(v); },
+          focus: () => { el._focused = true; },
+          closest: (sel) => (matchMap.selectors.includes(sel) ? el : null),
+          querySelector: () => null,
+        };
+        return el;
+      };
+
+      const colEls = roundMatches.map((m) => makeMockEl({
+        selectors: ['[data-swing-round-idx]'],
+        attrs: { 'data-swing-round-idx': m[1], 'data-swing-round': m[2] },
+      }));
+      const modePlayerEl = makeMockEl({
+        selectors: ['[data-swing-mode]'],
+        attrs: { 'data-swing-mode': 'player' },
+      });
+      const replayTargetEl = makeMockEl({
+        selectors: ['[data-swing-replay-btn]'],
+        attrs: { 'data-swing-replay-btn': '' },
+      });
+
+      const rootMock = {
+        matches: (sel) => sel === '[data-swing-root]',
+        contains: () => true,
+        getAttribute: (k) => attrs[k] ?? null,
+        setAttribute: (k, v) => { attrs[k] = String(v); },
+        addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+        removeEventListener: (ev, fn) => {
+          listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn);
+        },
+        querySelector: (sel) => {
+          if (sel === '[data-swing-tooltip]') return tipEl;
+          if (sel === '[data-swing-tip-title]') return tipTitle;
+          if (sel === '[data-swing-tip-val]') return tipVal;
+          if (sel === '[data-swing-tip-meta]') return tipMeta;
+          if (sel === '[data-swing-tip-res]') return tipRes;
+          if (sel === '[data-swing-wp-wrap]') return wpWrap;
+          if (sel === '[data-wp-subtitle]') return wpSub;
+          if (sel === '[data-swing-replay-btn]') return replayBtn;
+          return null;
+        },
+        querySelectorAll: (sel) => {
+          if (sel === '[data-swing-round-idx]') return colEls;
+          return [];
+        },
+        trigger: (evName, evObj) => {
+          for (const fn of listeners[evName] || []) fn(evObj);
+        },
+        colEls,
+        modePlayerEl,
+        replayTargetEl,
+        wpWrap,
+        tipTitle,
+        tipVal,
+        replayBtn,
+        attrs,
+      };
+      return rootMock;
+    };
+
+    const mockRoot = makeMockSwingDom(htmlEn88);
+    const eventsLog88 = { selected: [], replayed: [], modes: [] };
+    const binding88 = bindSwingChartInteractions(mockRoot, {
+      onRoundSelect: (rec, rNum) => eventsLog88.selected.push(rNum),
+      onReplayJump: (rec, rNum) => eventsLog88.replayed.push(rNum),
+      onModeChange: (m) => eventsLog88.modes.push(m),
+    });
+
+    mockRoot.trigger('click', { target: mockRoot.colEls[2] });
+    mockRoot.trigger('keydown', { key: 'ArrowRight', target: mockRoot.colEls[0], preventDefault: () => {} });
+    mockRoot.trigger('click', { target: mockRoot.replayTargetEl });
+    mockRoot.trigger('click', { target: mockRoot.modePlayerEl });
+
+    const container88 = { _html: '', innerHTML: '', querySelector: () => null };
+    Object.defineProperty(container88, 'innerHTML', {
+      get: () => container88._html,
+      set: (v) => { container88._html = String(v); },
+    });
+    const mounted88 = mountSwingChart(container88, { overviewDoc: overview88, deepDoc: deep88, focusTeamId: 'team_a', focusPlayerId: 'steam:76561198000000001' }, { locale: 'en' });
+    mounted88.setMode('player');
+    const mountOk88 = mounted88.getState().mode === 'player' && container88._html.includes('data-swing-mode="player"');
+    mounted88.destroy();
+    binding88.destroy();
+
+    const interactionsOk88 =
+      eventsLog88.selected[0] === 3 &&
+      mockRoot.wpWrap.innerHTML.includes('cs2-swing__wp-svg') &&
+      mockRoot.replayBtn._attrs['data-round-number'] === '2' &&
+      eventsLog88.replayed[0] === 2 &&
+      eventsLog88.modes[0] === 'player' &&
+      mockRoot.colEls[1]._focused === true &&
+      mountOk88;
+
+    ok88 = Boolean(hygieneOk88 && swOk88 && normOk88 && renderOk88 && interactionsOk88);
+    detail88 = `hygiene=${hygieneOk88}, sw=v${swVer88}(${swOk88}), norm=${normOk88}, render=${renderOk88}, interact=${interactionsOk88}`;
+  } catch (err) {
+    ok88 = false;
+    detail88 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok88,
+    'v5.0 Action 2.2.1: swing-chart.js provides zero-dep interactive bidirectional Round Swing (#c8f36b/#ff6269) + 0-100% Win-Prob SVG curve, RTL/LTR, touch/keyboard & null-safe legacy fallback',
+    detail88,
+    'v5.0 Action 2.2.1 Interactive SVG Swing & Win-Prob Chart PASSED'
+  );
+}
+
+// ============================================================================
+// [89] v5.0 Action 2.2.2 — MatchMind Rating Card, Swing Chart Round -> 2D Replay
+//                          & Match Rating in Trend Chart (/dashboard & /coach)
+// ============================================================================
+{
+  let ok89 = false;
+  let detail89 = '';
+  try {
+    const matchesData89 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js')).href);
+    const matchesViews89 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js')).href);
+    const matchesCtrl89 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches.js')).href);
+    const trendMod89 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/trend-chart.js')).href);
+    const dashMod89 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/dashboard.js')).href);
+    const coachMod89 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/coach.js')).href);
+
+    const matchesJsSrc89 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const matchesCssSrc89 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/matches.css'), 'utf8');
+    const personalRoutesSrc89 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/personal.routes.js'), 'utf8');
+
+    const v5Match89 = {
+      id: 'm_v5_89',
+      date: '2026-12-20',
+      mapName: 'de_dust2',
+      result: 'W',
+      team1Score: 13,
+      team2Score: 9,
+      steamId: '76561198000000001',
+      demoArchive: {
+        overviewFileId: 'ov_89',
+        deepFileId: 'dp_89',
+      },
+      stats: { kills: 24, deaths: 15, assists: 5, adr: 96.4, hs: 54 },
+    };
+
+    const v5Overview89 = {
+      schema_version: 'v5.0',
+      players: [
+        {
+          player_id: 'steam:76561198000000001',
+          steam_id: '76561198000000001',
+          team_id: 'team_a',
+          name: 'Tester<script>x</script>',
+          kills: 24,
+          deaths: 15,
+          assists: 5,
+          adr: 96.4,
+          match_rating: {
+            overall: 1.28,
+            ct_rating: 1.35,
+            t_rating: 1.21,
+            confidence: 'high',
+            rounds_analyzed: 22,
+            components: {
+              impact: 1.32,
+              damage: 1.29,
+              kast_survival: 1.24,
+              kills: 1.27,
+              support: 1.18,
+            },
+          },
+        },
+      ],
+      teams: [{ team_id: 'team_a', name: 'Alpha' }],
+      rounds: [
+        {
+          round_number: 1,
+          winner_side: 'CT',
+          winner_team_id: 'team_a',
+          start_tick: 1280,
+          live_start_tick: 2240,
+          duration_seconds: 52,
+          side_by_team: { team_a: 'CT' },
+          round_swing: {
+            ct_swing_total: 47.0,
+            t_swing_total: -47.0,
+            start_ct_prob_pct: 53.0,
+            end_ct_prob_pct: 100.0,
+            player_swings: { 'steam:76561198000000001': 22.4 },
+            key_events: [{ tick: 3600, event_type: 'kill', side: 'CT', swing_pct: 22.4, actor_id: 'steam:76561198000000001' }],
+          },
+        },
+        {
+          round_number: 2,
+          winner_side: 'T',
+          winner_team_id: 'team_b',
+          start_tick: 6400,
+          live_start_tick: 7360,
+          duration_seconds: 68,
+          side_by_team: { team_a: 'CT' },
+          is_turning_point: true,
+          turning_point_reason: 'Round loss broke economy <img src=x onerror=alert(1)>',
+          round_swing: {
+            ct_swing_total: -54.0,
+            t_swing_total: 54.0,
+            start_ct_prob_pct: 54.0,
+            end_ct_prob_pct: 0.0,
+            player_swings: { 'steam:76561198000000001': -8.5 },
+            key_events: [{ tick: 8800, event_type: 'bomb_planted', side: 'T', swing_pct: -24.0 }],
+          },
+        },
+      ],
+    };
+
+    const legacyOverview89 = {
+      schema_version: 'v4.0',
+      players: [
+        {
+          player_id: 'steam:76561198000000001',
+          steam_id: '76561198000000001',
+          team_id: 'team_a',
+          name: 'LegacyPlayer',
+          kills: 18,
+          deaths: 16,
+          adr: 78.2,
+        },
+      ],
+      rounds: [{ round_number: 1, winner_side: 'CT', round_swing: null }],
+    };
+
+    // 1) Extractor & metrics null-safety checks
+    const extractedV5 = matchesData89.extractPlayerMatchRating(v5Overview89.players[0], v5Overview89, v5Match89);
+    const extractedUnavailable = matchesData89.extractPlayerMatchRating({
+      match_rating: { overall: 1.5, ct_rating: 1.4, t_rating: 1.6, confidence: 'unavailable', components: { impact: 1.5 } },
+    });
+    const extractedLegacy = matchesData89.extractPlayerMatchRating(legacyOverview89.players[0], legacyOverview89, v5Match89);
+    const metricsV5 = matchesData89.extractMatchDetailMetrics(v5Match89, v5Overview89, { steamId: '76561198000000001' });
+
+    const extractOk89 =
+      extractedV5?.overall === 1.28 &&
+      extractedV5?.ct_rating === 1.35 &&
+      extractedV5?.t_rating === 1.21 &&
+      extractedV5?.confidence === 'high' &&
+      extractedV5?.rounds_analyzed === 22 &&
+      extractedV5?.components?.impact === 1.32 &&
+      extractedV5?.components?.support === 1.18 &&
+      extractedUnavailable?.overall === null &&
+      extractedUnavailable?.ct_rating === null &&
+      extractedUnavailable?.components === null &&
+      extractedLegacy === null &&
+      metricsV5.matchRating?.overall === 1.28 &&
+      metricsV5.focusTeamId === 'team_a' &&
+      metricsV5.focusPlayerId === 'steam:76561198000000001';
+
+    // 2) MatchMind Rating card & Overview detail tab rendering (EN + FA + Legacy + Scoreboard + Disconnected + XSS)
+    const detailV5En = matchesViews89.renderDetailHtml(
+      {
+        activeMatch: v5Match89,
+        activeTab: 'overview',
+        overviewDoc: v5Overview89,
+        deepDoc: null,
+        demoLoading: false,
+        driveConnected: true,
+        swingMode: 'team',
+        swingActiveRound: 1,
+        playerBans: { status: 'idle', byId: {} },
+      },
+      'en'
+    );
+    const detailV5Fa = matchesViews89.renderDetailHtml(
+      {
+        activeMatch: v5Match89,
+        activeTab: 'overview',
+        overviewDoc: v5Overview89,
+        deepDoc: null,
+        demoLoading: false,
+        driveConnected: true,
+        swingMode: 'player',
+        swingActiveRound: 2,
+        playerBans: { status: 'idle', byId: {} },
+      },
+      'fa'
+    );
+    const detailLegacyFa = matchesViews89.renderDetailHtml(
+      {
+        activeMatch: v5Match89,
+        activeTab: 'overview',
+        overviewDoc: legacyOverview89,
+        deepDoc: null,
+        demoLoading: false,
+        driveConnected: true,
+        playerBans: { status: 'idle', byId: {} },
+      },
+      'fa'
+    );
+    const cardScoreboard89 = matchesViews89.renderMatchRatingCardHtml(
+      { matchRating: null },
+      { locale: 'en', hasDemo: false, hasOverview: false, demoLoading: false, driveConnected: true }
+    );
+    const cardDisconnected89 = matchesViews89.renderMatchRatingCardHtml(
+      { matchRating: null },
+      { locale: 'fa', hasDemo: true, hasOverview: false, demoLoading: false, driveConnected: false }
+    );
+
+    const viewsOk89 =
+      detailV5En.includes('class="card stack stack--md match-rating-card"') &&
+      detailV5En.includes('data-match-rating-state="available"') &&
+      detailV5En.includes('1.28') &&
+      detailV5En.includes('1.35') &&
+      detailV5En.includes('1.21') &&
+      detailV5En.includes('data-rating-pillar="impact"') &&
+      detailV5En.includes('data-rating-pillar="damage"') &&
+      detailV5En.includes('data-rating-pillar="kast_survival"') &&
+      detailV5En.includes('data-rating-pillar="kills"') &&
+      detailV5En.includes('data-rating-pillar="support"') &&
+      detailV5En.includes('id="match-swing-chart-host"') &&
+      detailV5En.includes('cs2-swing__svg') &&
+      !detailV5En.includes('<script>x</script>') &&
+      !detailV5En.includes('<img src=x onerror=alert(1)>') &&
+      detailV5Fa.includes('dir="rtl"') &&
+      detailV5Fa.includes('۱.۲۸') &&
+      detailV5Fa.includes('data-swing-mode="player"') &&
+      detailLegacyFa.includes('data-match-rating-state="unavailable"') &&
+      detailLegacyFa.includes('data-swing-empty="unavailable"') &&
+      !detailLegacyFa.includes('0.00') &&
+      cardScoreboard89.includes('data-match-rating-state="scoreboard-only"') &&
+      cardDisconnected89.includes('data-match-rating-state="drive-disconnected"');
+
+    // 3) Matches.css logical rules + matches.js Round -> 2D Replay jump wiring & hygiene
+    const action222CssIdx = matchesCssSrc89.indexOf('MatchMind Rating 5-Pillar Card & Swing Host');
+    const action222CssBlock = action222CssIdx >= 0 ? matchesCssSrc89.slice(action222CssIdx) : '';
+    const cssLogicalOk89 =
+      Boolean(action222CssBlock) &&
+      !/\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/.test(action222CssBlock) &&
+      !action222CssBlock.includes('--r-pill') &&
+      !action222CssBlock.includes('999px') &&
+      !/border-inline-start\s*:\s*[34]px/.test(action222CssBlock);
+
+    const ctrlWiringOk89 =
+      typeof matchesCtrl89.extractPlayerMatchRating === 'function' &&
+      typeof matchesCtrl89.renderMatchRatingCardHtml === 'function' &&
+      matchesJsSrc89.includes("bindSwingChartInteractions") &&
+      matchesJsSrc89.includes('openMatchRoundReplay') &&
+      matchesJsSrc89.includes('onRoundSelect') &&
+      matchesJsSrc89.includes('onReplayJump') &&
+      matchesJsSrc89.includes("initialMode: 'replay'") &&
+      matchesJsSrc89.includes('initialRoundNumber:') &&
+      matchesJsSrc89.includes('activeSwingBinding.destroy()') &&
+      !/window\.(alert|confirm|open)\s*\(/.test(matchesJsSrc89) &&
+      !matchesJsSrc89.includes('بهاره') &&
+      !matchesJsSrc89.includes('فرتنگ');
+
+    // 4) Trend Chart + Dashboard + Coach + Server Personal Routes Match Rating wiring
+    const samplePersonalMatches89 = [
+      { id: 'pm_89_1', date: '2026-12-18', mapName: 'Mirage', result: 'W', team1Score: 13, team2Score: 8, matchRating: { overall: 1.24 }, stats: { kills: 22, deaths: 13, adr: 95, hs: 50 } },
+      { id: 'pm_89_2', date: '2026-12-19', mapName: 'Dust2', result: 'L', team1Score: 10, team2Score: 13, stats: { kills: 14, deaths: 17, adr: 67, hs: 41 } },
+      { id: 'pm_89_3', date: '2026-12-20', mapName: 'Inferno', result: 'W', team1Score: 13, team2Score: 11, stats: { kills: 19, deaths: 15, adr: 84, hs: 47 } },
+    ];
+    const srvPersonalTrend89 = [
+      { id: 'pm_89_1', date: '2026-12-18', mapName: 'Mirage', result: 'W', score: '13:8', adr: 95, kd: 1.69, hs: 50, aimRating: 76.2, ttdMs: 305, matchRating: 1.24 },
+      { id: 'pm_89_2', date: '2026-12-19', mapName: 'Dust2', result: 'L', score: '10:13', adr: 67, kd: 0.82, hs: 41, aimRating: null, ttdMs: null, matchRating: null },
+      { id: 'pm_89_3', date: '2026-12-20', mapName: 'Inferno', result: 'W', score: '13:11', adr: 84, kd: 1.27, hs: 47, aimRating: 70.4, ttdMs: 338, matchRating: 1.09 },
+    ];
+    const srvGroupTrend89 = [
+      { id: 'gm_89_1', date: '2026-12-21', mapName: 'Ancient', result: 'W', score: '13:7', adr: 99, kd: 1.75, hs: 52, aimRating: 80.1, ttdMs: 288, matchRating: 1.31 },
+    ];
+
+    const dashSeries89 = dashMod89.buildDashboardTrendSeries(samplePersonalMatches89, srvPersonalTrend89);
+    const coachPersonal89 = coachMod89.buildCoachTrendData({
+      publicUser: false,
+      lobbyMember: true,
+      dataSource: 'personal',
+      matches: samplePersonalMatches89,
+      trendSeriesBySource: { personal: srvPersonalTrend89, group: srvGroupTrend89 },
+    });
+    const coachGroup89 = coachMod89.buildCoachTrendData({
+      publicUser: false,
+      lobbyMember: true,
+      dataSource: 'group',
+      matches: samplePersonalMatches89,
+      trendSeriesBySource: { personal: srvPersonalTrend89, group: srvGroupTrend89 },
+    });
+    const coachPublicIsolated89 = coachMod89.buildCoachTrendData({
+      publicUser: true,
+      lobbyMember: false,
+      dataSource: 'group',
+      matches: samplePersonalMatches89,
+      trendSeriesBySource: { personal: srvPersonalTrend89, group: srvGroupTrend89 },
+    });
+
+    const trendHtmlEn89 = trendMod89.renderTrendChartHtml(dashSeries89, {
+      locale: 'en',
+      activeMetric: 'matchRating',
+      metrics: dashMod89.DASHBOARD_TREND_METRICS,
+      chartId: 'tcEn89',
+    });
+    const trendHtmlFa89 = trendMod89.renderTrendChartHtml(coachPersonal89.items, {
+      locale: 'fa',
+      activeMetric: 'matchRating',
+      metrics: coachMod89.COACH_TREND_METRICS,
+      chartId: 'tcFa89',
+    });
+
+    const trendOk89 =
+      trendMod89.TREND_METRIC_PRESETS.matchRating?.decimals === 2 &&
+      trendMod89.TREND_METRIC_PRESETS.matchRating?.lowerBetter === false &&
+      dashMod89.DASHBOARD_TREND_METRICS.some((m) => m.key === 'matchRating') &&
+      coachMod89.COACH_TREND_METRICS.some((m) => m.key === 'matchRating') &&
+      dashSeries89[0]?.matchRating === 1.24 &&
+      dashSeries89[1]?.matchRating === null &&
+      dashSeries89[2]?.matchRating === 1.09 &&
+      coachPersonal89.items[0]?.matchRating === 1.24 &&
+      coachPersonal89.items[1]?.matchRating === null &&
+      coachGroup89.items[0]?.matchRating === 1.31 &&
+      coachPublicIsolated89.source === 'personal' &&
+      coachPublicIsolated89.items.every((it) => it.id.startsWith('pm_89_')) &&
+      trendHtmlEn89.includes('data-trend-metric-active="matchRating"') &&
+      trendHtmlEn89.includes('Match Rating') &&
+      trendHtmlEn89.includes('1.17') &&
+      trendHtmlFa89.includes('امتیاز MatchMind') &&
+      personalRoutesSrc89.includes('toOptFinite(demo?.matchRating ?? m?.matchRating?.overall') &&
+      personalRoutesSrc89.includes('matchRating: matchRating === null ? null : Math.round(matchRating * 100) / 100');
+
+    ok89 = Boolean(extractOk89 && viewsOk89 && cssLogicalOk89 && ctrlWiringOk89 && trendOk89);
+    detail89 = `extract=${extractOk89}, views=${viewsOk89}, cssLogical=${cssLogicalOk89}, ctrl=${ctrlWiringOk89}, trend=${trendOk89}`;
+  } catch (err) {
+    ok89 = false;
+    detail89 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok89,
+    'v5.0 Action 2.2.2: MatchMind Rating card (5 pillars + CT/T + null-safe) & swing-chart.js mounted in Match Detail Overview, round->2D replay jump wired, and Match Rating added to Trend Chart on /dashboard & /coach',
+    detail89,
+    'v5.0 Action 2.2.2 MatchMind Rating + Swing Replay + Trend Metric PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [90] v5.0 Action 2.2.3: Phase 2 Closing Gate (i18n client+server, SW v92, zero leak & placeholder hygiene)
+// ---------------------------------------------------------------------------
+{
+  let ok90 = false;
+  let detail90 = '';
+  try {
+    // 1) Client i18n parity for matchRating (23), swingChart (41) & trendChart.metrics.matchRating (1)
+    const i18nSrc90 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+    const i18nSandbox90 = { module: { exports: {} }, exports: {}, window: undefined, globalThis: undefined, console, Intl };
+    i18nSandbox90.window = i18nSandbox90;
+    i18nSandbox90.globalThis = i18nSandbox90;
+    vm.runInNewContext(i18nSrc90, i18nSandbox90);
+    const i18nApi90 = i18nSandbox90.module.exports;
+
+    const matchRatingKeys90 = [
+      'matchRating.cardTitle',
+      'matchRating.cardSub',
+      'matchRating.tierUnavailable',
+      'matchRating.tierElite',
+      'matchRating.tierAbove',
+      'matchRating.tierBaseline',
+      'matchRating.tierBelow',
+      'matchRating.tierLow',
+      'matchRating.confHigh',
+      'matchRating.confMedium',
+      'matchRating.confLow',
+      'matchRating.confUnavailable',
+      'matchRating.baselineLabel',
+      'matchRating.pillarImpact',
+      'matchRating.pillarImpactHint',
+      'matchRating.pillarDamage',
+      'matchRating.pillarDamageHint',
+      'matchRating.pillarKast',
+      'matchRating.pillarKastHint',
+      'matchRating.pillarKills',
+      'matchRating.pillarKillsHint',
+      'matchRating.pillarSupport',
+      'matchRating.pillarSupportHint',
+    ];
+    const swingChartKeys90 = [
+      'swingChart.title',
+      'swingChart.subtitle',
+      'swingChart.ariaLabel',
+      'swingChart.modeGroupLabel',
+      'swingChart.modeTeam',
+      'swingChart.modePlayer',
+      'swingChart.avgLabel',
+      'swingChart.totalLabel',
+      'swingChart.bestRoundLabel',
+      'swingChart.worstRoundLabel',
+      'swingChart.coverageLabel',
+      'swingChart.roundShort',
+      'swingChart.roundLabel',
+      'swingChart.ctSide',
+      'swingChart.tSide',
+      'swingChart.winBadge',
+      'swingChart.lossBadge',
+      'swingChart.startEndProb',
+      'swingChart.turningPointTag',
+      'swingChart.playerImpactTag',
+      'swingChart.intraTitle',
+      'swingChart.intraEmpty',
+      'swingChart.intraSummaryNote',
+      'swingChart.intraFullNote',
+      'swingChart.replayBtn',
+      'swingChart.eventStart',
+      'swingChart.eventRoundEnd',
+      'swingChart.eventBombPlanted',
+      'swingChart.eventBombDefused',
+      'swingChart.eventKill',
+      'swingChart.eventTime',
+      'swingChart.aliveState',
+      'swingChart.aliveStateBomb',
+      'swingChart.legendPos',
+      'swingChart.legendNeg',
+      'swingChart.legendCurve',
+      'swingChart.legendTurning',
+      'swingChart.hint',
+      'swingChart.emptyTitle',
+      'swingChart.emptyDesc',
+      'swingChart.missingValue',
+    ];
+    const reqClientKeys90 = ['trendChart.metrics.matchRating', ...matchRatingKeys90, ...swingChartKeys90];
+
+    const extractPlaceholders90 = (str) =>
+      [...new Set(String(str || '').match(/\{[a-zA-Z_][a-zA-Z0-9_]*\}/g) || [])].sort().join(',');
+
+    const clientI18nOk90 =
+      matchRatingKeys90.length === 23 &&
+      swingChartKeys90.length === 41 &&
+      reqClientKeys90.every((k) => {
+        const fa = i18nApi90.t(k, null, { locale: 'fa' });
+        const en = i18nApi90.t(k, null, { locale: 'en' });
+        return (
+          typeof fa === 'string' &&
+          typeof en === 'string' &&
+          fa !== k &&
+          en !== k &&
+          fa.trim().length > 0 &&
+          en.trim().length > 0 &&
+          !/[\u0600-\u06FF]/.test(en) &&
+          !fa.includes('لابی') &&
+          !fa.includes('بهاره') &&
+          !fa.includes('فرتنگ') &&
+          !en.toLowerCase().includes('bahare') &&
+          !en.toLowerCase().includes('fartang') &&
+          extractPlaceholders90(fa) === extractPlaceholders90(en)
+        );
+      }) &&
+      i18nApi90.getMissingKeys('en', 'fa').length === 0 &&
+      i18nApi90.getMissingKeys('fa', 'en').length === 0;
+
+    // 2) Server locale registry parity for Phase 2 keys
+    const { SERVER_LOCALE_REGISTRY } = await import('../../server/locales/registry.js');
+    const faSrv90 = SERVER_LOCALE_REGISTRY.fa?.messages || {};
+    const enSrv90 = SERVER_LOCALE_REGISTRY.en?.messages || {};
+    const reqSrvKeys90 = [
+      'matchRatingTitle',
+      'matchRatingUnavailable',
+      'matchRatingBaselineNote',
+      'roundSwingTitle',
+      'roundSwingUnavailable',
+      'roundSwingNoMixNote',
+      'winProbTitle',
+      'trendMetricMatchRating',
+    ];
+    const srvI18nOk90 =
+      reqSrvKeys90.every((k) => {
+        const fa = String(faSrv90[k] || '');
+        const en = String(enSrv90[k] || '');
+        return (
+          fa.trim().length > 0 &&
+          en.trim().length > 0 &&
+          !/[\u0600-\u06FF]/.test(en) &&
+          !fa.includes('لابی') &&
+          !fa.includes('بهاره') &&
+          !fa.includes('فرتنگ') &&
+          !en.toLowerCase().includes('bahare') &&
+          !en.toLowerCase().includes('fartang') &&
+          extractPlaceholders90(fa) === extractPlaceholders90(en)
+        );
+      }) &&
+      Object.keys(faSrv90).length === Object.keys(enSrv90).length;
+
+    // 3) Service Worker >= v92 with 100% /public/js/ coverage
+    const swSrc90 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVer90 = Number((swSrc90.match(/const\s+CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/) || [])[1] || 0);
+    const walkJs90 = (dir) => {
+      const acc = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) acc.push(...walkJs90(full));
+        else if (entry.isFile() && entry.name.endsWith('.js')) {
+          acc.push(`/${path.relative(path.join(ROOT_DIR, 'public'), full).replace(/\\/g, '/')}`);
+        }
+      }
+      return acc;
+    };
+    const allPublicJs90 = walkJs90(path.join(ROOT_DIR, 'public/js'));
+    const missingFromSw90 = allPublicJs90.filter((p) => !swSrc90.includes(`'${p}'`));
+    const reqCoreAssets90 = [
+      '/js/components/swing-chart.js',
+      '/js/components/trend-chart.js',
+      '/js/pages/matches.js',
+      '/js/pages/matches/matches-data.js',
+      '/js/pages/matches/matches-views.js',
+      '/js/pages/dashboard.js',
+      '/js/pages/coach.js',
+    ];
+    const swOk90 =
+      swVer90 >= 92 &&
+      missingFromSw90.length === 0 &&
+      reqCoreAssets90.every((p) => swSrc90.includes(`'${p}'`));
+
+    // 4) swing-chart.js placeholder & Persian digit hygiene + zero browser alert/confirm/open
+    const swingSrc90 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/swing-chart.js'), 'utf8');
+    const matchesJsSrc90 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const matchesViewsSrc90 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js'), 'utf8');
+    const matchesDataSrc90 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js'), 'utf8');
+
+    const hygieneOk90 =
+      swingSrc90.includes("'swingChart.aliveStateBomb'") &&
+      swingSrc90.includes("'swingChart.aliveState'") &&
+      swingSrc90.includes('{ ct: ctDisp, t: tDisp }') &&
+      swingSrc90.includes('{ n: nDisp }') &&
+      swingSrc90.includes('{ count: locale === \'fa\' ? toPersianDigits(') &&
+      !/window\.(alert|confirm|open)\s*\(/.test(swingSrc90) &&
+      !/window\.(alert|confirm|open)\s*\(/.test(matchesJsSrc90) &&
+      !/window\.(alert|confirm|open)\s*\(/.test(matchesViewsSrc90) &&
+      !/window\.(alert|confirm|open)\s*\(/.test(matchesDataSrc90);
+
+    // 5) Runtime render with live i18n API: zero raw {var} placeholders & null-safe legacy output
+    const prevGlobalI18n90 = globalThis.I18N;
+    const prevGlobalWindow90 = globalThis.window;
+    globalThis.I18N = i18nApi90;
+    globalThis.window = globalThis.window || { I18N: i18nApi90 };
+    if (globalThis.window !== globalThis) globalThis.window.I18N = i18nApi90;
+
+    let renderCleanOk90 = false;
+    try {
+      const swingMod90 = await import('../../public/js/components/swing-chart.js');
+      const matchesViews90 = await import('../../public/js/pages/matches/matches-views.js');
+
+      const sampleOverview90 = {
+        rounds: [
+          {
+            round_id: 'r1',
+            round_number: 1,
+            winner_team_id: 'team_ct',
+            winner_side: 'CT',
+            start_tick: 0,
+            live_start_tick: 0,
+            duration_seconds: 40,
+            is_turning_point: true,
+            round_swing: {
+              round_number: 1,
+              start_ct_prob_pct: 53.0,
+              end_ct_prob_pct: 100.0,
+              ct_swing_total: 47.0,
+              t_swing_total: -47.0,
+              key_events: [{ event_id: 'ev1', tick: 640, event_type: 'kill', side: 'CT', actor_id: 'p1', swing_pct: 16.0 }],
+            },
+          },
+          {
+            round_id: 'r2',
+            round_number: 2,
+            winner_team_id: 'team_t',
+            winner_side: 'T',
+            start_tick: 3000,
+            live_start_tick: 3200,
+            duration_seconds: 45,
+            round_swing: {
+              round_number: 2,
+              start_ct_prob_pct: 48.0,
+              end_ct_prob_pct: 0.0,
+              ct_swing_total: -48.0,
+              t_swing_total: 48.0,
+              key_events: [],
+            },
+          },
+        ],
+      };
+      const sampleDeep90 = {
+        rounds: [
+          {
+            round_id: 'r1',
+            round_number: 1,
+            side_by_team: { team_ct: 'CT', team_t: 'T' },
+            outcome: { winner_team_id: 'team_ct', winner_side: 'CT', reason: 'elimination' },
+            boundaries: { freeze_start_tick: 0, live_start_tick: 0, end_tick: 2560, duration_seconds_live: 40 },
+            round_swing: {
+              round_number: 1,
+              start_ct_prob_pct: 53.0,
+              end_ct_prob_pct: 100.0,
+              ct_swing_total: 47.0,
+              t_swing_total: -47.0,
+              player_swings: { p1: 16.0 },
+              key_events: [
+                { event_id: 'ev1', tick: 640, event_type: 'kill', side: 'CT', actor_id: 'p1', swing_pct: 16.0 },
+                { event_id: 'ev2', tick: 1920, event_type: 'bomb_planted', side: 'T', actor_id: 'p2', swing_pct: 22.0 },
+              ],
+            },
+            win_prob_timeline: [
+              { tick: 0, elapsed_seconds: 0, event_id: null, alive_ct: 5, alive_t: 5, bomb_planted: false, ct_win_prob_pct: 53.0, t_win_prob_pct: 47.0, delta_ct_pct: 0 },
+              { tick: 640, elapsed_seconds: 10, event_id: 'ev1', alive_ct: 5, alive_t: 4, bomb_planted: false, ct_win_prob_pct: 69.0, t_win_prob_pct: 31.0, delta_ct_pct: 16.0 },
+              { tick: 1920, elapsed_seconds: 30, event_id: 'ev2', alive_ct: 3, alive_t: 3, bomb_planted: true, ct_win_prob_pct: 38.0, t_win_prob_pct: 62.0, delta_ct_pct: -31.0 },
+              { tick: 2560, elapsed_seconds: 40, event_id: null, alive_ct: 2, alive_t: 0, bomb_planted: true, ct_win_prob_pct: 100.0, t_win_prob_pct: 0.0, delta_ct_pct: 62.0 },
+            ],
+          },
+        ],
+      };
+      const sampleRating90 = {
+        overall: 1.24,
+        ct_rating: 1.31,
+        t_rating: 1.18,
+        confidence: 'high',
+        rounds_analyzed: 21,
+        components: {
+          impact: 1.28,
+          damage: 1.19,
+          kast_survival: 1.22,
+          kills: 1.25,
+          support: 1.16,
+        },
+      };
+
+      const swingInput90 = {
+        overviewDoc: sampleOverview90,
+        deepDoc: sampleDeep90,
+        focusTeamId: 'team_ct',
+        focusPlayerId: 'p1',
+      };
+      const swingFa90 = swingMod90.renderSwingChartHtml(swingInput90, {
+        locale: 'fa',
+        activeRound: 1,
+      });
+      const swingEn90 = swingMod90.renderSwingChartHtml(swingInput90, {
+        locale: 'en',
+        activeRound: 1,
+      });
+      const cardFa90 = matchesViews90.renderMatchRatingCardHtml(
+        { matchRating: sampleRating90 },
+        { locale: 'fa', hasDemo: true, hasOverview: true, demoLoading: false, driveConnected: true }
+      );
+      const cardEn90 = matchesViews90.renderMatchRatingCardHtml(
+        { matchRating: sampleRating90 },
+        { locale: 'en', hasDemo: true, hasOverview: true, demoLoading: false, driveConnected: true }
+      );
+      const cardLegacy90 = matchesViews90.renderMatchRatingCardHtml(
+        { matchRating: null },
+        { locale: 'fa', hasDemo: true, hasOverview: true, demoLoading: false, driveConnected: true }
+      );
+
+      const rawPhRe90 = /\{[a-zA-Z_][a-zA-Z0-9_]*\}/;
+      const aliveFa90 = i18nApi90.t('swingChart.aliveState', { ct: '۵', t: '۴' }, { locale: 'fa' });
+      const aliveBombFa90 = i18nApi90.t('swingChart.aliveStateBomb', { ct: '۳', t: '۳' }, { locale: 'fa' });
+      const aliveEn90 = i18nApi90.t('swingChart.aliveState', { ct: 5, t: 4 }, { locale: 'en' });
+      const aliveBombEn90 = i18nApi90.t('swingChart.aliveStateBomb', { ct: 3, t: 3 }, { locale: 'en' });
+
+      renderCleanOk90 =
+        !rawPhRe90.test(swingFa90) &&
+        !rawPhRe90.test(swingEn90) &&
+        !rawPhRe90.test(cardFa90) &&
+        !rawPhRe90.test(cardEn90) &&
+        !rawPhRe90.test(cardLegacy90) &&
+        !rawPhRe90.test(aliveFa90) &&
+        !rawPhRe90.test(aliveBombFa90) &&
+        !rawPhRe90.test(aliveEn90) &&
+        !rawPhRe90.test(aliveBombEn90) &&
+        aliveFa90 === '۵ به ۴' &&
+        aliveBombFa90 === '۳ به ۳ · بمب' &&
+        aliveEn90 === '5v4' &&
+        aliveBombEn90 === '3v3 · C4' &&
+        swingFa90.includes('راند ۱') &&
+        swingFa90.includes('۴ نقطهٔ تغییر ثبت شده است') &&
+        swingEn90.includes('Round 1') &&
+        swingEn90.includes('4 timeline checkpoints tracked') &&
+        cardFa90.includes('امتیاز MatchMind') &&
+        cardEn90.includes('MatchMind Rating') &&
+        cardLegacy90.includes('data-match-rating-state="unavailable"') &&
+        !cardLegacy90.includes('0.00');
+    } finally {
+      if (prevGlobalI18n90 === undefined) delete globalThis.I18N;
+      else globalThis.I18N = prevGlobalI18n90;
+      if (prevGlobalWindow90 === undefined) delete globalThis.window;
+      else globalThis.window = prevGlobalWindow90;
+    }
+
+    ok90 = Boolean(clientI18nOk90 && srvI18nOk90 && swOk90 && hygieneOk90 && renderCleanOk90);
+    detail90 = `clientI18n=${clientI18nOk90}, serverI18n=${srvI18nOk90}(fa=${Object.keys(faSrv90).length}/en=${Object.keys(enSrv90).length}), sw=v${swVer90}/miss=${missingFromSw90.length}, hygiene=${hygieneOk90}, renderClean=${renderCleanOk90}`;
+  } catch (err) {
+    ok90 = false;
+    detail90 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok90,
+    'v5.0 Action 2.2.3 (Phase 2 Closing Gate): bilingual client+server i18n parity, sw.js >= v92 100% JS coverage, zero club/lobby leaks, zero placeholder leaks & null-safe rating/swing integrity',
+    detail90,
+    'v5.0 Action 2.2.3 Phase 2 Closing Gate PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// [91] v5.0 Action 3.1.1: Adaptive 64Hz 4-Tier Replay Sampler (/demo-extractor/node_pipeline.mjs)
+// ---------------------------------------------------------------------------
+{
+  let ok91 = false;
+  let detail91 = '';
+  try {
+    const pipe91 = await import('../node_pipeline.mjs');
+    const {
+      REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS,
+      REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS,
+      REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS,
+      REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS,
+      collectAdaptiveReplayTickTargets,
+      collectReplaySnapshotTickTargets,
+      buildRoundSnapshotsByPlayer,
+      enforceDeepJsonSizeBudget,
+    } = pipe91;
+
+    // 1) Constants & 4-tier adaptive sampling on 1 knife round (skipped) + 1 live round with freeze, post-round, kill, blind, close shot, far shot, grenade flight
+    const rounds91 = [
+      { round_num: 1, start_tick: 0, freeze_end_tick: 128, end_tick: 512, official_end_tick: 640, is_knife_round: true },
+      { round_num: 2, start_tick: 1000, freeze_end_tick: 1960, end_tick: 5800, official_end_tick: 6120, is_knife_round: false },
+    ];
+    const plan91 = collectAdaptiveReplayTickTargets({
+      rounds: rounds91,
+      kills: [{ tick: 3500, round_num: 2 }],
+      damages: [{ tick: 3480, round_num: 2, dmg_health: 40 }],
+      blinds: [
+        { tick: 4200, round_num: 2, duration: 0.2 }, // ignored (<0.45s)
+        { tick: 4500, round_num: 2, duration: 1.2 }, // accepted (>=0.45s)
+      ],
+      shots: [
+        { tick: 2500, round_num: 2, steamid: '101', side: 'CT' }, // close shot (enemy within 1600u)
+        { tick: 2900, round_num: 2, steamid: '102', side: 'CT' }, // far spawn shot (>1600u) -> skipped
+      ],
+      playerPositions: [
+        { tick: 2500, round_num: 2, steamid: '101', side: 'CT', x: 100, y: 100, z: 0 },
+        { tick: 2500, round_num: 2, steamid: '201', side: 'T', x: 900, y: 300, z: 0 },
+        { tick: 2900, round_num: 2, steamid: '102', side: 'CT', x: -2000, y: -2000, z: 0 },
+        { tick: 2900, round_num: 2, steamid: '202', side: 'T', x: 2000, y: 2000, z: 0 },
+      ],
+      grenades: [{ tick: 5100, start_tick: 5000, end_tick: 5160, round_num: 2, entity_id: 7 }],
+      bomb: [{ tick: 5400, round_num: 2, event: 'planted' }],
+      tickRate: 64,
+    });
+
+    const s91 = plan91.stats;
+    const constantsOk91 =
+      REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS === 1 &&
+      REPLAY_ADAPTIVE_UTILITY_INTERVAL_TICKS === 4 &&
+      REPLAY_ADAPTIVE_QUIET_INTERVAL_TICKS === 8 &&
+      REPLAY_ADAPTIVE_FREEZE_INTERVAL_TICKS === 32;
+
+    // Exact tier verification:
+    // - knife round skipped (no ticks < 1000)
+    // - freeze @ 2Hz (1000, 1032 present; 1008 NOT present)
+    // - quiet @ 8Hz (1960, 1968 present; 1961 NOT present)
+    // - close shot burst @ 64Hz (2500, 2501, 2499 present)
+    // - far shot NOT bursting @ 64Hz (2901 NOT present)
+    // - short blind (<0.45s) NOT bursting (4201 NOT present)
+    // - long blind (>=0.45s) bursting @ 64Hz (4500, 4501 present)
+    // - grenade flight @ 16Hz (5000, 5004, 5008 present; 5001 NOT present)
+    // - kill +-2.0s outside +-1.0s has utility 16Hz (3400 is kill-100 => utility 4-tick, 3401 NOT present)
+    // - sum of all tiers === total_ticks
+    const tiersOk91 =
+      plan91.adaptiveHz === true &&
+      plan91.ticks.every((t) => t >= 1000 && t <= 6120) &&
+      plan91.tickTiers.get(1000) === 'freeze' &&
+      plan91.tickTiers.get(1032) === 'freeze' &&
+      !plan91.tickTiers.has(1008) &&
+      plan91.tickTiers.get(1960) === 'quiet' &&
+      plan91.tickTiers.get(1968) === 'quiet' &&
+      !plan91.tickTiers.has(1961) &&
+      plan91.tickTiers.get(2500) === 'combat' &&
+      plan91.tickTiers.get(2501) === 'combat' &&
+      plan91.tickTiers.get(2499) === 'combat' &&
+      !plan91.tickTiers.has(2901) &&
+      !plan91.tickTiers.has(4201) &&
+      plan91.tickTiers.get(4500) === 'combat' &&
+      plan91.tickTiers.get(4501) === 'combat' &&
+      plan91.tickTiers.get(5000) === 'utility' &&
+      plan91.tickTiers.get(5004) === 'utility' &&
+      !plan91.tickTiers.has(5001) &&
+      plan91.tickTiers.get(3400) === 'utility' &&
+      !plan91.tickTiers.has(3401) &&
+      plan91.tickTiers.get(3500) === 'combat' &&
+      plan91.tickTiers.get(5400) === 'combat' &&
+      plan91.tickTiers.get(6120) === 'freeze' &&
+      s91.close_fire_accepted === 1 &&
+      s91.far_fire_skipped === 1 &&
+      (s91.combat_64hz_ticks + s91.utility_ticks + s91.quiet_8hz_ticks + s91.freeze_2hz_ticks) === s91.total_ticks &&
+      s91.total_ticks === plan91.ticks.length &&
+      s91.ratio_64hz_to_8hz > 0;
+
+    // 2) Configurable 32Hz utility (2 ticks) + delegate via collectReplaySnapshotTickTargets({ adaptiveHz: true })
+    const plan32Hz91 = collectReplaySnapshotTickTargets({
+      rounds: rounds91,
+      grenades: [{ tick: 5100, start_tick: 5000, end_tick: 5160, round_num: 2, entity_id: 7 }],
+      tickRate: 64,
+      adaptiveHz: true,
+      utilityIntervalTicks: 2,
+    });
+    const delegate32Ok91 =
+      plan32Hz91.adaptiveHz === true &&
+      plan32Hz91.utilityIntervalTicks === 2 &&
+      plan32Hz91.tickTiers.get(5002) === 'utility' &&
+      !plan32Hz91.tickTiers.has(5001);
+
+    // 3) Balanced capping preserves ALL 4 tiers & priority event ticks
+    const capped91 = collectAdaptiveReplayTickTargets({
+      rounds: rounds91,
+      kills: [{ tick: 3500, round_num: 2 }],
+      blinds: [{ tick: 4500, round_num: 2, duration: 1.0 }],
+      grenades: [{ tick: 5100, start_tick: 5000, end_tick: 5160, round_num: 2, entity_id: 7 }],
+      bomb: [{ tick: 5400, round_num: 2, event: 'planted' }],
+      tickRate: 64,
+      maxTicks: 200,
+    });
+    const capOk91 =
+      capped91.stats.capped === true &&
+      capped91.ticks.length === 200 &&
+      capped91.ticks.includes(1000) &&
+      capped91.ticks.includes(1960) &&
+      capped91.ticks.includes(3500) &&
+      capped91.ticks.includes(5400) &&
+      capped91.ticks.includes(6120) &&
+      capped91.stats.combat_64hz_ticks > 0 &&
+      capped91.stats.utility_ticks > 0 &&
+      capped91.stats.quiet_8hz_ticks > 0 &&
+      capped91.stats.freeze_2hz_ticks > 0 &&
+      (capped91.stats.combat_64hz_ticks + capped91.stats.utility_ticks + capped91.stats.quiet_8hz_ticks + capped91.stats.freeze_2hz_ticks) === 200;
+
+    // 4) Schema alignment in buildRoundSnapshotsByPlayer + honest metadata reset on enforceDeepJsonSizeBudget compaction
+    const builtAdap91 = buildRoundSnapshotsByPlayer(
+      [
+        { tick: 1960, steamid: '101', x: 100, y: 200, z: 0, yaw: 10, pitch: 0, health: 100, armor: 100, alive: true },
+        { tick: 1961, steamid: '101', x: 102, y: 200, z: 0, yaw: 10, pitch: 0, health: 100, armor: 100, alive: true },
+      ],
+      { quantization: 0.25, baseIntervalTicks: 8, eventWindowSampling: 'enabled', adaptiveHz: true, combatIntervalTicks: 1 }
+    );
+    const builtLegacy91 = buildRoundSnapshotsByPlayer(
+      [{ tick: 1960, steamid: '101', x: 100, y: 200, z: 0, health: 100, armor: 100, alive: true }],
+      { quantization: 0.25, baseIntervalTicks: 16, eventWindowSampling: 'enabled' }
+    );
+    const deepStub91 = {
+      rounds: [{
+        round_number: 2,
+        phase: 'live',
+        events: [],
+        snapshots_by_player: [{
+          player_id: 'steam:101',
+          sampling: { base_interval_ticks: 8, event_window_sampling: 'enabled', adaptive_hz: true, combat_interval_ticks: 1 },
+          columns: builtAdap91[0].columns,
+          rows: Array.from({ length: 120 }, (_, i) => [1960 + i, 400 + i, 800, 0, 100, 0, 100, 100, true, 'ak47', 4000, 3900]),
+        }],
+        utility_throws: [],
+      }],
+      coverage: { snapshots: { record_count: 120, status: 'complete', reason: null } },
+      quality: { warnings: [] },
+    };
+    const compactRes91 = enforceDeepJsonSizeBudget(deepStub91, null, { budgetBytes: 2000 });
+    const afterSampling91 = deepStub91.rounds[0].snapshots_by_player[0]?.sampling || {};
+    const schemaMetaOk91 =
+      builtAdap91[0].sampling.adaptive_hz === true &&
+      builtAdap91[0].sampling.combat_interval_ticks === 1 &&
+      builtAdap91[0].sampling.base_interval_ticks === 8 &&
+      !Object.prototype.hasOwnProperty.call(builtLegacy91[0].sampling, 'adaptive_hz') &&
+      compactRes91.applied === true &&
+      afterSampling91.adaptive_hz === false;
+
+    // 5) Bundled parsed fixture sanity check (inferno_regulation_reference)
+    const infDoc91 = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/tests/fixtures/inferno_regulation_reference.parsed.json'), 'utf8'));
+    const infDs91 = infDoc91.datasets || {};
+    const infPlan91 = collectAdaptiveReplayTickTargets({
+      shots: infDs91.ballistic_shots || infDs91.shots || [],
+      damages: infDs91.damages || [],
+      kills: infDs91.kills || [],
+      bomb: infDs91.bomb || [],
+      blinds: infDs91.blinds || [],
+      grenades: infDs91.grenades || [],
+      grenadeThrows: infDs91.grenade_throws || [],
+      smokes: infDs91.smokes || [],
+      fires: infDs91.fires || [],
+      playerPositions: infDs91.player_ticks || [],
+      rounds: infDs91.rounds || [],
+      tickRate: infDoc91.tickRate || 64,
+    });
+    const fixtureOk91 =
+      infPlan91.stats.rounds_covered === 20 &&
+      infPlan91.stats.combat_64hz_ticks > 0 &&
+      infPlan91.stats.quiet_8hz_ticks > 0 &&
+      infPlan91.stats.freeze_2hz_ticks > 0 &&
+      infPlan91.stats.density_multiplier_vs_v4 > 1;
+
+    ok91 = Boolean(constantsOk91 && tiersOk91 && delegate32Ok91 && capOk91 && schemaMetaOk91 && fixtureOk91);
+    detail91 = `const=${constantsOk91}, tiers=${tiersOk91}, del32=${delegate32Ok91}, cap=${capOk91}, meta=${schemaMetaOk91}, fix=${fixtureOk91}(r=${infPlan91.stats.ratio_64hz_to_8hz}, 64Hz=${infPlan91.stats.combat_64hz_ticks}/8Hz=${infPlan91.stats.quiet_8hz_ticks})`;
+  } catch (err) {
+    ok91 = false;
+    detail91 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok91,
+    'v5.0 Action 3.1.1: Adaptive 64Hz 4-tier replay sampler (64Hz combat, 16-32Hz utility, 8Hz quiet, 2Hz freeze/post-round), close-fire filter, balanced cap & honest schema metadata',
+    detail91,
+    'v5.0 Action 3.1.1 Adaptive 64Hz Replay Sampler PASSED'
+  );
+}
+
+// ============================================================================
+// [92] v5.0 Action 3.1.2 — MMR1 Binary Replay Codec (replay.bin.gz) & Slim deep.json
+// ============================================================================
+{
+  console.log('\n[92] v5.0 Action 3.1.2 — MMR1 Binary Replay Codec & Slim deep.json');
+  let ok92 = false;
+  let detail92 = '';
+  try {
+    const codecMod92 = await import(pathToFileURL(path.join(ROOT_DIR, 'demo-extractor/replay_codec.mjs')).href);
+    const pipeMod92 = await import(pathToFileURL(path.join(ROOT_DIR, 'demo-extractor/node_pipeline.mjs')).href);
+    const {
+      MMR1_MAGIC,
+      MMR1_VERSION,
+      MMR1_HEADER_BYTES,
+      MMR1_FLAG_ADAPTIVE_HZ,
+      MMR1_DEFAULT_QUANTIZATION,
+      encodeMmr1Binary,
+      decodeMmr1Binary,
+      encodeReplayToGzip,
+      decodeReplayFromGzip,
+      stripSnapshotsForSlimDeep,
+    } = codecMod92;
+
+    // 1) Re-exports & runPipeline atomic replay.bin.gz wiring
+    const reexportOk92 =
+      pipeMod92.encodeMmr1Binary === encodeMmr1Binary &&
+      pipeMod92.decodeMmr1Binary === decodeMmr1Binary &&
+      pipeMod92.encodeReplayToGzip === encodeReplayToGzip &&
+      pipeMod92.decodeReplayFromGzip === decodeReplayFromGzip &&
+      pipeMod92.stripSnapshotsForSlimDeep === stripSnapshotsForSlimDeep;
+    const pipeSrc92 = fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/node_pipeline.mjs'), 'utf8');
+    const pipeWiringOk92 =
+      pipeSrc92.includes('.replay.bin.gz') &&
+      pipeSrc92.includes('encodeReplayToGzip(deep,') &&
+      pipeSrc92.includes('stripSnapshotsForSlimDeep(deep, encodedReplay.replayAsset, overview)') &&
+      pipeSrc92.includes('...replayReportMeta,');
+
+    // 2) Lossless multi-round 10-player edge-case round-trip (null vs 0, negative coords/angles, alive true/false/null, weapon switches, knife round skip)
+    const players92 = Array.from({ length: 10 }, (_, idx) => ({
+      steamid: `765611980000092${String(idx).padStart(2, '0')}`,
+      name: `CodecP${idx}`,
+      side: idx < 5 ? 'CT' : 'T',
+    }));
+    const edgeRowsP0R1 = [
+      [1000, -4123, 0, 256, -1795, 0, 100, 100, true, 'ak47', 4750, 3900],
+      [1001, -4120, 0, 256, 1798, -12, 0, 0, true, null, 0, 0],
+      [1002, null, null, null, null, null, null, null, null, null, null, null],
+      [1010, 0, -512, null, 0, null, 0, null, false, 'm4a1_silencer', null, 0],
+      [1018, 0, -512, 0, 0, 0, 0, 0, false, null, 0, 0],
+    ];
+    const edgeDeep92 = {
+      coordinate_system: { map_name: 'de_dust2', quantization_game_units: 0.25 },
+      rounds: [
+        {
+          round_number: 0,
+          phase: 'knife',
+          boundaries: { live_start_tick: 100, official_end_tick: 500 },
+          snapshots_by_player: [],
+        },
+        {
+          round_number: 1,
+          phase: 'regulation',
+          boundaries: { live_start_tick: 1000, official_end_tick: 1018 },
+          snapshots_by_player: players92.map((p, idx) => ({
+            player_id: `steam:${p.steamid}`,
+            sampling: { base_interval_ticks: 8, event_window_sampling: 'enabled', adaptive_hz: true, combat_interval_ticks: 1 },
+            columns: [...pipeMod92.REPLAY_SNAPSHOT_COLUMNS],
+            rows: idx === 0
+              ? edgeRowsP0R1
+              : [
+                  [1000, idx * 40, -idx * 25, 16, idx * 100, 5, 100, 100, true, 'usp_silencer', 800, 200],
+                  [1001, idx * 40 + 4, -idx * 25 - 2, 16, idx * 100 + 3, 5, 72, 85, true, 'deagle', 100, 700],
+                  [1010, idx * 40 + 12, -idx * 25 - 4, 20, -idx * 90, -25, 0, 0, false, null, 1500, 0],
+                ],
+          })),
+        },
+        {
+          round_number: 2,
+          phase: 'regulation',
+          boundaries: { live_start_tick: 2000, official_end_tick: 2064 },
+          snapshots_by_player: [
+            {
+              player_id: `steam:${players92[0].steamid}`,
+              sampling: { base_interval_ticks: 8, event_window_sampling: 'enabled', adaptive_hz: true, combat_interval_ticks: 1 },
+              columns: [...pipeMod92.REPLAY_SNAPSHOT_COLUMNS],
+              rows: [
+                [2000, 1200, -800, 64, 900, 10, 100, 100, true, 'awp', 6000, 5750],
+                [2064, 1200, -800, 64, -900, -10, 55, 42, true, 'knife', 6300, 5750],
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const encEdge92 = encodeMmr1Binary(edgeDeep92, { tickrate: 64, adaptiveHz: true });
+    const dv92 = new DataView(encEdge92.binary.buffer, encEdge92.binary.byteOffset, encEdge92.binary.byteLength);
+    const magicStr92 = String.fromCharCode(encEdge92.binary[0], encEdge92.binary[1], encEdge92.binary[2], encEdge92.binary[3]);
+    let reservedZero92 = true;
+    for (let b = 20; b < 32; b += 1) {
+      if (encEdge92.binary[b] !== 0) reservedZero92 = false;
+    }
+    const headerOk92 =
+      encEdge92.binary.byteLength > MMR1_HEADER_BYTES &&
+      magicStr92 === MMR1_MAGIC &&
+      dv92.getUint16(4, true) === MMR1_VERSION &&
+      dv92.getUint16(6, true) === 64 &&
+      dv92.getUint16(8, true) === 2 && // knife round skipped
+      dv92.getUint16(10, true) === 10 &&
+      (dv92.getUint32(12, true) & MMR1_FLAG_ADAPTIVE_HZ) !== 0 &&
+      dv92.getUint32(16, true) === encEdge92.header.metadataLength &&
+      reservedZero92;
+
+    const decEdge92 = decodeMmr1Binary(encEdge92.binary);
+    const decP0R1 = decEdge92.rounds[0].snapshots_by_player.find((p) => p.player_id === `steam:${players92[0].steamid}`);
+    const decP0R2 = decEdge92.rounds[1].snapshots_by_player.find((p) => p.player_id === `steam:${players92[0].steamid}`);
+    let maxCoordErr92 = 0;
+    let exactRowsOk92 = decEdge92.rounds.length === 2 && decEdge92.quantization === MMR1_DEFAULT_QUANTIZATION;
+    if (exactRowsOk92 && decP0R1 && decP0R2) {
+      exactRowsOk92 = JSON.stringify(decP0R1.rows) === JSON.stringify(edgeRowsP0R1);
+      for (let i = 0; i < edgeDeep92.rounds[1].snapshots_by_player.length; i += 1) {
+        const origP = edgeDeep92.rounds[1].snapshots_by_player[i];
+        const decP = decEdge92.rounds[1 - 1].snapshots_by_player.find((p) => p.player_id === origP.player_id);
+        if (!decP || decP.rows.length !== origP.rows.length) {
+          exactRowsOk92 = false;
+          break;
+        }
+        for (let r = 0; r < origP.rows.length; r += 1) {
+          for (let c = 0; c < 12; c += 1) {
+            if (origP.rows[r][c] !== decP.rows[r][c]) {
+              exactRowsOk92 = false;
+            } else if ((c === 1 || c === 2 || c === 3) && origP.rows[r][c] !== null) {
+              maxCoordErr92 = Math.max(maxCoordErr92, Math.abs(origP.rows[r][c] - decP.rows[r][c]) * 0.25);
+            }
+          }
+        }
+      }
+      if (JSON.stringify(decP0R2.rows) !== JSON.stringify(edgeDeep92.rounds[2].snapshots_by_player[0].rows)) {
+        exactRowsOk92 = false;
+      }
+    }
+
+    // 3) Security & error guards
+    const rejects = (fn) => {
+      try {
+        fn();
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    const badMagic = encEdge92.binary.slice();
+    badMagic[0] = 0x58;
+    const badVersion = encEdge92.binary.slice();
+    badVersion[4] = 99;
+    const tooShort = encEdge92.binary.slice(0, 12);
+    const truncatedBody = encEdge92.binary.slice(0, encEdge92.binary.byteLength - 4);
+    const tooManyPlayersDeep = {
+      rounds: [{
+        round_number: 1,
+        snapshots_by_player: Array.from({ length: 17 }, (_, i) => ({
+          player_id: `steam:999${i}`,
+          rows: [[100, 0, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900]],
+        })),
+      }],
+    };
+    const gzEdge92 = encodeReplayToGzip(edgeDeep92, { fileName: 'dust2-edge.replay.bin.gz', tickrate: 64, adaptiveHz: true });
+    const roundtripGz92 = decodeReplayFromGzip(gzEdge92.gzipBuffer);
+    const guardsOk92 =
+      rejects(() => decodeMmr1Binary(badMagic)) &&
+      rejects(() => decodeMmr1Binary(badVersion)) &&
+      rejects(() => decodeMmr1Binary(tooShort)) &&
+      rejects(() => decodeMmr1Binary(truncatedBody)) &&
+      rejects(() => encodeMmr1Binary(tooManyPlayersDeep)) &&
+      rejects(() => decodeReplayFromGzip(gzEdge92.gzipBuffer, { maxOutputLength: 64 })) &&
+      roundtripGz92.stats.frameCount === encEdge92.stats.frameCount &&
+      /^[a-f0-9]{64}$/.test(gzEdge92.replayAsset.sha256);
+
+    // 4) Full buildAiPairFromParsed -> encodeReplayToGzip -> stripSnapshotsForSlimDeep -> strict schema validation
+    const simRounds92 = [];
+    const simKills92 = [];
+    const simSnaps92 = [];
+    for (let r = 1; r <= 18; r += 1) {
+      const startTick = r * 12000;
+      const liveStart = startTick + 960;
+      const endTick = liveStart + 3200; // 50s live @ 64Hz
+      simRounds92.push({
+        round_num: r,
+        start_tick: startTick,
+        freeze_end_tick: liveStart,
+        end_tick: endTick,
+        official_end_tick: endTick,
+        winner_side: r % 2 === 0 ? 'CT' : 'T',
+        is_knife_round: false,
+      });
+      simKills92.push({
+        tick: liveStart + 1200,
+        round_num: r,
+        attacker_steamid: players92[0].steamid,
+        victim_steamid: players92[5].steamid,
+        weapon: 'ak47',
+      });
+      // Adaptive-like stream: 64Hz burst around liveStart+1200 (+-64 ticks = 129 ticks) + 8Hz quiet elsewhere (~400 ticks)
+      const roundTicks = new Set();
+      for (let t = liveStart; t <= endTick; t += 8) roundTicks.add(t);
+      for (let t = liveStart + 1136; t <= liveStart + 1264; t += 1) roundTicks.add(t);
+      const sortedTicks = [...roundTicks].sort((a, b) => a - b);
+      for (const t of sortedTicks) {
+        const dt = t - liveStart;
+        for (let p = 0; p < 10; p += 1) {
+          const isDead = p === 5 && t >= liveStart + 1200;
+          simSnaps92.push({
+            tick: t,
+            round_num: r,
+            steamid: players92[p].steamid,
+            x: -900 + p * 60 + Math.round(Math.sin(dt / 40) * 80),
+            y: 200 + p * 45 + Math.round(dt * 0.25),
+            z: 16,
+            yaw: ((p * 36 + dt * 0.1) % 360) - 180,
+            pitch: -1.5,
+            health: isDead ? 0 : 100,
+            armor: isDead ? 0 : 100,
+            alive: !isDead,
+            active_weapon: isDead ? 'glock' : (p < 5 ? 'm4a1_silencer' : 'ak47'),
+            balance: 4200,
+            current_equip_value: isDead ? 200 : 3900,
+          });
+        }
+      }
+    }
+    const pair92 = pipeMod92.buildAiPairFromParsed({
+      header: { map_name: 'de_dust2', tick_rate: 64 },
+      parserVersion: '0.42.3',
+      nowIso: '2026-12-24T00:00:00.000Z',
+      elapsedSeconds: 0.5,
+      eventTables: {},
+      datasets: {
+        players: players92,
+        stats: [],
+        rounds: simRounds92,
+        kills: simKills92,
+        damages: [],
+        kill_assists: [],
+        blinds: [],
+        shots: [],
+        bomb: [],
+        fires: [],
+        smokes: [],
+        grenades: [],
+        grenade_throws: [],
+        death_inventories: [],
+        item_events: [],
+        round_economy: [],
+        replay_snapshots: simSnaps92,
+        replay_sampling: { requested: true, base_interval_ticks: 8, event_interval_ticks: 1, event_window_sampling: 'enabled', adaptive_hz: true },
+      },
+    }, {
+      sourceFiles: [{ file_name: 'dust2_18r.dem', file_size_bytes: 55_000_000, sha256: 'd'.repeat(64) }],
+    });
+
+    const deepJsonBeforeBytes92 = Buffer.byteLength(JSON.stringify(pair92.deep), 'utf8');
+    const encoded18r92 = encodeReplayToGzip(pair92.deep, {
+      fileName: 'dust2_18r.replay.bin.gz',
+      tickrate: 64,
+      adaptiveHz: true,
+    });
+    const decoded18r92 = decodeReplayFromGzip(encoded18r92.gzipBuffer);
+    const slimRes92 = stripSnapshotsForSlimDeep(pair92.deep, encoded18r92.replayAsset, pair92.overview);
+    const dpErrs92 = validateAgainstSchema(deepSchema, deepSchema, pair92.deep);
+    const ovErrs92 = validateAgainstSchema(overviewSchema, overviewSchema, pair92.overview);
+    const ratioJsonToGz92 = deepJsonBeforeBytes92 / Math.max(1, encoded18r92.replayAsset.size_bytes);
+
+    const benchOk92 =
+      decoded18r92.stats.roundCount === 18 &&
+      decoded18r92.stats.frameCount === encoded18r92.replayAsset.frame_count &&
+      encoded18r92.replayAsset.combat_burst_frames > 0 &&
+      encoded18r92.replayAsset.size_bytes < encoded18r92.replayAsset.uncompressed_bytes &&
+      encoded18r92.replayAsset.size_bytes < deepJsonBeforeBytes92 &&
+      slimRes92.afterBytes < 1.5 * 1024 * 1024 &&
+      slimRes92.afterBytes < slimRes92.beforeBytes &&
+      pair92.deep.rounds.every((r) => r.snapshots_by_player.length === 0) &&
+      pair92.deep.replay_asset?.file === 'dust2_18r.replay.bin.gz' &&
+      pair92.overview.replay_asset?.file === 'dust2_18r.replay.bin.gz' &&
+      pair92.overview.provenance.replay_asset?.sha256 === encoded18r92.replayAsset.sha256 &&
+      dpErrs92.length === 0 &&
+      ovErrs92.length === 0;
+
+    console.log(
+      `   [92] Bench 18r/10p adaptive: frames=${encoded18r92.replayAsset.frame_count} (burst=${encoded18r92.replayAsset.combat_burst_frames}), ` +
+      `rows=${slimRes92.strippedRows}, fullDeepJSON=${(deepJsonBeforeBytes92 / 1024).toFixed(1)}KB, ` +
+      `MMR1_raw=${(encoded18r92.replayAsset.uncompressed_bytes / 1024).toFixed(1)}KB, ` +
+      `MMR1_gz=${(encoded18r92.replayAsset.size_bytes / 1024).toFixed(1)}KB, ` +
+      `slimDeepJSON=${(slimRes92.afterBytes / 1024).toFixed(1)}KB, ` +
+      `ratio(JSON/gz)=${ratioJsonToGz92.toFixed(1)}x`
+    );
+
+    ok92 = Boolean(reexportOk92 && pipeWiringOk92 && headerOk92 && exactRowsOk92 && maxCoordErr92 <= 0.25 && guardsOk92 && benchOk92);
+    detail92 = `reexp=${reexportOk92}, pipe=${pipeWiringOk92}, hdr=${headerOk92}, exact=${exactRowsOk92}, maxErr=${maxCoordErr92}, guards=${guardsOk92}, bench=${benchOk92}, gzKB=${(encoded18r92.replayAsset.size_bytes / 1024).toFixed(1)}, slimKB=${(slimRes92.afterBytes / 1024).toFixed(1)}, ratio=${ratioJsonToGz92.toFixed(1)}x, dpErrs=${dpErrs92.slice(0, 2).join(';')}, ovErrs=${ovErrs92.slice(0, 2).join(';')}`;
+  } catch (err) {
+    ok92 = false;
+    detail92 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok92,
+    'v5.0 Action 3.1.2: MMR1 binary replay codec (32B header, zigzag varint deltas, null-mask, gzip anti-bomb guard), lossless round-trip (<=0.25u), schema-valid replay_asset & slim deep.json (<1.5 MB)',
+    detail92,
+    'v5.0 Action 3.1.2 MMR1 Binary Replay Codec PASSED'
+  );
+}
+
+// =====================================================================
+// [93] v5.0 Action 3.1.3 — Optional replay.bin.gz Upload, Retrieval, Size Guard & matches-index.json replay_asset
+// =====================================================================
+console.log('\n[93] Checking v5.0 Action 3.1.3: Optional replay.bin.gz Upload, Retrieval, Size Guard & Legacy v4.0 Compat...');
+{
+  let ok93 = false;
+  let detail93 = '';
+  try {
+    const pipelineUrl93 = pathToFileURL(path.join(ROOT_DIR, 'server/services/demo-pipeline.js')).href;
+    const pipeline93 = await import(pipelineUrl93);
+    const {
+      MAX_REPLAY_ASSET_BYTES,
+      REPLAY_ASSET_MIME_TYPE,
+      validateReplayAssetSize,
+      normalizeReplayAssetMeta,
+      buildMatchPreviewFromExtraction,
+      persistDemoJobMeta,
+      getOrRestoreDemoJob,
+      demoJobs,
+    } = pipeline93;
+
+    // 1) Server size guard & replay_asset normalization
+    const sizeGuardOk93 =
+      MAX_REPLAY_ASSET_BYTES === 16 * 1024 * 1024 &&
+      REPLAY_ASSET_MIME_TYPE === 'application/gzip' &&
+      validateReplayAssetSize(0).ok === false &&
+      validateReplayAssetSize(0).reason === 'empty' &&
+      validateReplayAssetSize(-10).ok === false &&
+      validateReplayAssetSize(Number.NaN).ok === false &&
+      validateReplayAssetSize(MAX_REPLAY_ASSET_BYTES + 1).ok === false &&
+      validateReplayAssetSize(MAX_REPLAY_ASSET_BYTES + 1).reason === 'too_large' &&
+      validateReplayAssetSize(1024).ok === true &&
+      validateReplayAssetSize(MAX_REPLAY_ASSET_BYTES).ok === true;
+
+    const validSha93 = 'a'.repeat(64);
+    const normValid93 = normalizeReplayAssetMeta({
+      file: 'match-group.replay.bin.gz',
+      format: 'MMR1',
+      version: 1,
+      adaptive_hz: true,
+      tickrate: 64,
+      size_bytes: 7066,
+      uncompressed_bytes: 404890,
+      sha256: validSha93.toUpperCase(),
+      frame_count: 9234,
+      combat_burst_frames: 2322,
+      round_count: 18,
+    });
+    const normBadSha93 = normalizeReplayAssetMeta({
+      file: 'x.replay.bin.gz',
+      format: 'mmr1',
+      sha256: 'not-a-sha',
+      size_bytes: 100,
+    });
+    const normOversize93 = normalizeReplayAssetMeta({
+      file: 'huge.replay.bin.gz',
+      format: 'mmr1',
+      size_bytes: MAX_REPLAY_ASSET_BYTES + 5,
+    });
+    const normLegacy93 = normalizeReplayAssetMeta(null);
+    const normEmpty93 = normalizeReplayAssetMeta({});
+    const metaNormOk93 =
+      normValid93?.format === 'mmr1' &&
+      normValid93?.sha256 === validSha93 &&
+      normValid93?.size_bytes === 7066 &&
+      normValid93?.frame_count === 9234 &&
+      normValid93?.combat_burst_frames === 2322 &&
+      normValid93?.adaptive_hz === true &&
+      normBadSha93?.sha256 === null &&
+      normOversize93 === null &&
+      normLegacy93 === null &&
+      normEmpty93 === null;
+
+    // 2) buildMatchPreviewFromExtraction: v5.0 with replay_asset vs legacy v4.0 without replay_asset
+    const baseOverview93 = {
+      contract: 'cs2-ai-overview',
+      provenance: {
+        match_id: 'm93-test',
+        source_sha256: 'b'.repeat(64),
+      },
+      match: {
+        map_name: 'de_dust2',
+        tick_rate: 64,
+        total_rounds: 18,
+      },
+      teams: [
+        { team_id: 'team:initial-ct', name: 'CT', score: 10 },
+        { team_id: 'team:initial-t', name: 'T', score: 8 },
+      ],
+      rounds: [],
+      players: [],
+    };
+    const v5Preview93 = buildMatchPreviewFromExtraction({
+      overview: {
+        ...baseOverview93,
+        replay_asset: {
+          format: 'mmr1',
+          version: 1,
+          adaptive_hz: true,
+          tickrate: 64,
+          sha256: validSha93,
+          frame_count: 9234,
+          combat_burst_frames: 2322,
+          round_count: 18,
+          uncompressed_bytes: 404890,
+        },
+      },
+      deep: { rounds: [] },
+      report: {},
+      sitePlayers: [],
+      replayFileSizeBytes: 7066,
+      replayFileName: 'dust2-group.replay.bin.gz',
+    });
+    const legacyPreview93 = buildMatchPreviewFromExtraction({
+      overview: baseOverview93,
+      deep: { rounds: [] },
+      report: {},
+      sitePlayers: [],
+    });
+    const previewOk93 =
+      v5Preview93?.hasReplayFrames === true &&
+      v5Preview93?.replayFrameCount === 9234 &&
+      v5Preview93?.replayAsset?.file === 'dust2-group.replay.bin.gz' &&
+      v5Preview93?.replayAsset?.size_bytes === 7066 &&
+      v5Preview93?.replayAsset?.sha256 === validSha93 &&
+      v5Preview93?.reportSummary?.replayFileSizeBytes === 7066 &&
+      !('replayAsset' in legacyPreview93);
+
+    // 3) job-store.js persistDemoJobMeta + getOrRestoreDemoJob (optional replayPath + traversal guard)
+    const { DEMO_TEMP_ROOT } = await import(pathToFileURL(path.join(ROOT_DIR, 'server/config/env.js')).href);
+    const crypto93 = await import('crypto');
+    const jobIdValid93 = crypto93.randomUUID();
+    const jobIdTrav93 = crypto93.randomUUID();
+    const dirValid93 = path.join(DEMO_TEMP_ROOT, jobIdValid93);
+    const dirTrav93 = path.join(DEMO_TEMP_ROOT, jobIdTrav93);
+    let jobStoreOk93 = false;
+    try {
+      fs.mkdirSync(dirValid93, { recursive: true });
+      fs.mkdirSync(dirTrav93, { recursive: true });
+      const mkReadyFiles = (dir, withReplay) => {
+        const ov = path.join(dir, 'overview.json');
+        const dp = path.join(dir, 'deep.json');
+        const rp = path.join(dir, 'report.json');
+        fs.writeFileSync(ov, '{}', 'utf8');
+        fs.writeFileSync(dp, '{}', 'utf8');
+        fs.writeFileSync(rp, '{}', 'utf8');
+        let rep = '';
+        if (withReplay) {
+          rep = path.join(dir, 'match.replay.bin.gz');
+          fs.writeFileSync(rep, Buffer.from([0x1f, 0x8b, 0x08, 0x00]));
+        }
+        return { ov, dp, rp, rep };
+      };
+      const f1 = mkReadyFiles(dirValid93, true);
+      await persistDemoJobMeta({
+        id: jobIdValid93,
+        ownerKey: 'test_93',
+        dir: dirValid93,
+        status: 'ready',
+        overviewPath: f1.ov,
+        deepPath: f1.dp,
+        reportPath: f1.rp,
+        replayPath: f1.rep,
+      });
+      demoJobs.delete(jobIdValid93);
+      const restoredValid = await getOrRestoreDemoJob(jobIdValid93);
+
+      const f2 = mkReadyFiles(dirTrav93, false);
+      await persistDemoJobMeta({
+        id: jobIdTrav93,
+        ownerKey: 'test_93',
+        dir: dirTrav93,
+        status: 'ready',
+        overviewPath: f2.ov,
+        deepPath: f2.dp,
+        reportPath: f2.rp,
+        replayPath: path.join(dirTrav93, '..', 'outside-secret.bin.gz'),
+      });
+      demoJobs.delete(jobIdTrav93);
+      const restoredTrav = await getOrRestoreDemoJob(jobIdTrav93);
+
+      jobStoreOk93 =
+        restoredValid?.status === 'ready' &&
+        restoredValid?.replayPath === f1.rep &&
+        restoredTrav?.status === 'ready' &&
+        restoredTrav?.replayPath === '';
+    } finally {
+      demoJobs.delete(jobIdValid93);
+      demoJobs.delete(jobIdTrav93);
+      fs.rmSync(dirValid93, { recursive: true, force: true });
+      fs.rmSync(dirTrav93, { recursive: true, force: true });
+    }
+
+    // 4) Source & contract wiring: personal-drive-stream, runner, demo.routes
+    const streamSrc93 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-pipeline/personal-drive-stream.js'), 'utf8');
+    const runnerSrc93 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-pipeline/runner.js'), 'utf8');
+    const routesSrc93 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/demo.routes.js'), 'utf8');
+    const streamOk93 =
+      streamSrc93.includes('const isTextMime = /^text\\/|json|xml/i.test(contentType);') &&
+      streamSrc93.includes("const partContentType = isTextMime ? `${contentType}; charset=UTF-8` : contentType;") &&
+      streamSrc93.includes('export function validateReplayAssetSize(');
+    const runnerOk93 =
+      runnerSrc93.includes('validateReplayAssetSize') &&
+      runnerSrc93.includes('replayFileSizeBytes') &&
+      runnerSrc93.includes('replayFileName') &&
+      runnerSrc93.includes('job.replayPath');
+    const routesOk93 =
+      routesSrc93.includes("kind === 'replay'") &&
+      routesSrc93.includes('REPLAY_ASSET_MIME_TYPE') &&
+      routesSrc93.includes('validateReplayAssetSize') &&
+      routesSrc93.includes('413') &&
+      routesSrc93.includes("const useGzip = kind !== 'replay'") &&
+      routesSrc93.includes('uploadedReplay') &&
+      routesSrc93.includes('replayFileId') &&
+      routesSrc93.includes('replayAsset');
+
+    // 5) Client modules: drive-fs.js, drive.js, drive-index.js, upload.js, sw.js
+    const driveFsSrc93 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-fs.js'), 'utf8');
+    const driveBarrelSrc93 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive.js'), 'utf8');
+    const driveIdxSrc93 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-index.js'), 'utf8');
+    const uploadSrc93 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/upload.js'), 'utf8');
+    const swSrc93 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+    // Evaluate real client normalizeReplayAssetMeta & hasReplayFramesInDeepDoc logic
+    const normClientMatch93 = driveFsSrc93.match(/export function normalizeReplayAssetMeta\([\s\S]*?\n\}/);
+    const hasFramesMatch93 = driveFsSrc93.match(/export function hasReplayFramesInDeepDoc\([\s\S]*?\n\}/);
+    let clientLogicOk93 = false;
+    if (normClientMatch93 && hasFramesMatch93) {
+      const fnBody = `
+        const MAX_REPLAY_ASSET_BYTES = ${16 * 1024 * 1024};
+        ${normClientMatch93[0].replace(/^export\s+/, '')}
+        ${hasFramesMatch93[0].replace(/^export\s+/, '')}
+        return { normalizeReplayAssetMeta, hasReplayFramesInDeepDoc };
+      `;
+      const { normalizeReplayAssetMeta: cNorm, hasReplayFramesInDeepDoc: cHas } = new Function(fnBody)();
+      clientLogicOk93 =
+        cNorm({ file: 'a.replay.bin.gz', format: 'mmr1', size_bytes: 512, frame_count: 100 })?.format === 'mmr1' &&
+        cNorm({ file: 'huge.bin.gz', format: 'mmr1', size_bytes: 20 * 1024 * 1024 }) === null &&
+        cNorm(null) === null &&
+        cHas({ replay_asset: { format: 'mmr1', frame_count: 9234 }, rounds: [] }) === true &&
+        cHas({ provenance: { replay_asset: { format: 'mmr1', frame_count: 120 } }, rounds: [] }) === true &&
+        cHas({ replay_asset: { format: 'mmr1', frame_count: 0 }, rounds: [] }) === false &&
+        cHas({ rounds: [] }) === false &&
+        cHas(null) === false;
+    }
+
+    const driveClientOk93 =
+      clientLogicOk93 &&
+      driveFsSrc93.includes('export async function uploadPersonalReplayBinary(') &&
+      driveFsSrc93.includes('export async function readPersonalReplayBinary(') &&
+      driveFsSrc93.includes("err.code = blob.size > maxBytes ? 'REPLAY_ASSET_TOO_LARGE' : 'REPLAY_ASSET_EMPTY';") &&
+      driveFsSrc93.includes("err.code = 'REPLAY_ASSET_MISSING_ID';") &&
+      driveFsSrc93.includes('buf.byteLength > maxBytes') &&
+      driveBarrelSrc93.includes('MAX_REPLAY_ASSET_BYTES') &&
+      driveBarrelSrc93.includes('REPLAY_ASSET_MIME_TYPE') &&
+      driveBarrelSrc93.includes('normalizeReplayAssetMeta') &&
+      driveBarrelSrc93.includes('uploadPersonalReplayBinary') &&
+      driveBarrelSrc93.includes('readPersonalReplayBinary');
+
+    const driveIdxOk93 =
+      driveIdxSrc93.includes('normalizeReplayAssetMeta') &&
+      driveIdxSrc93.includes('REPLAY_ASSET_MIME_TYPE') &&
+      driveIdxSrc93.includes('rawReplayFileId') &&
+      driveIdxSrc93.includes('rawReplayAsset') &&
+      driveIdxSrc93.includes("for (const key of ['overviewFileId', 'deepFileId', 'reportFileId', 'replayFileId'])") &&
+      driveIdxSrc93.includes('match.demoArchive.replayFileId');
+
+    const uploadOk93 =
+      uploadSrc93.includes('const archiveWithReplay = {') &&
+      uploadSrc93.includes('activeVm.preview?.replayAsset') &&
+      uploadSrc93.includes('activeVm.preview?.replayFrameCount') &&
+      uploadSrc93.includes('demoArchive: archiveWithReplay');
+
+    const swMatch93 = swSrc93.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+    const swOk93 = Boolean(swMatch93 && Number(swMatch93[1]) >= 93);
+
+    const noTokenLeak93 =
+      !/(localStorage|sessionStorage)\.setItem\s*\([^)]*(drive|token|replay)/i.test(driveFsSrc93) &&
+      !/(localStorage|sessionStorage)\.setItem\s*\([^)]*(drive|token|replay)/i.test(driveIdxSrc93) &&
+      !/(localStorage|sessionStorage)\.setItem\s*\([^)]*(drive|token|replay)/i.test(uploadSrc93);
+
+    ok93 = Boolean(
+      sizeGuardOk93 &&
+      metaNormOk93 &&
+      previewOk93 &&
+      jobStoreOk93 &&
+      streamOk93 &&
+      runnerOk93 &&
+      routesOk93 &&
+      driveClientOk93 &&
+      driveIdxOk93 &&
+      uploadOk93 &&
+      swOk93 &&
+      noTokenLeak93
+    );
+    detail93 = `size=${sizeGuardOk93}, norm=${metaNormOk93}, preview=${previewOk93}, jobStore=${jobStoreOk93}, stream=${streamOk93}, runner=${runnerOk93}, routes=${routesOk93}, drive=${driveClientOk93}, idx=${driveIdxOk93}, upload=${uploadOk93}, sw=${swOk93}(v${swMatch93?.[1] || '?'}), noLeak=${noTokenLeak93}`;
+  } catch (err) {
+    ok93 = false;
+    detail93 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok93,
+    'v5.0 Action 3.1.3: Optional replay.bin.gz upload/retrieval, 16MB size guard, no double-gzip, binary multipart safety, matches-index.json replay_asset, legacy v4.0 compat & SW v93',
+    detail93,
+    'v5.0 Action 3.1.3 Replay Binary Upload/Retrieval & Legacy Compat PASSED'
+  );
+}
+
+// =====================================================================
+// [94] v5.0 Action 3.2.1 — Native Browser MMR1 Decoder, DecompressionStream Fallback, LRU(2) & Legacy v4.0 VM Test
+// =====================================================================
+console.log('\n[94] Checking v5.0 Action 3.2.1: Native MMR1 Decoder in radar-map.js (VM), Fallback, LRU(2) & Legacy v4.0 Compat...');
+{
+  let ok94 = false;
+  let detail94 = '';
+  try {
+    const vm94 = await import('node:vm');
+    const zlib94 = await import('node:zlib');
+    const codec94 = await import(pathToFileURL(path.join(ROOT_DIR, 'demo-extractor/replay_codec.mjs')).href);
+    const radarSrc94 = fs.readFileSync(path.join(ROOT_DIR, 'public/radar-map.js'), 'utf8');
+
+    const loadRadarVm = (withDecompressionStream) => {
+      const sandbox = {
+        console,
+        Math,
+        Date,
+        Map,
+        Set,
+        Array,
+        Object,
+        Number,
+        String,
+        Boolean,
+        JSON,
+        Promise,
+        Error,
+        RangeError,
+        TypeError,
+        Uint8Array,
+        ArrayBuffer,
+        DataView,
+        BigInt,
+        TextDecoder,
+        performance: { now: () => 0 },
+        setTimeout,
+        clearTimeout,
+      };
+      if (withDecompressionStream && typeof globalThis.DecompressionStream === 'function') {
+        sandbox.DecompressionStream = globalThis.DecompressionStream;
+      }
+      sandbox.window = sandbox;
+      sandbox.globalThis = sandbox;
+      vm94.runInNewContext(radarSrc94, sandbox, { filename: 'public/radar-map.js' });
+      return sandbox.CS2RadarMap;
+    };
+
+    const radarNative94 = loadRadarVm(true);
+    const radarNoDs94 = loadRadarVm(false);
+
+    // 1) Build multi-round 10-player adaptive replay fixture (with nulls, zeros, negative coords, alive true/false/null)
+    const pids94 = Array.from({ length: 10 }, (_, i) => `steam:7656119800000940${i}`);
+    const fullDeep94 = {
+      coordinate_system: { map_name: 'de_dust2', quantization_game_units: 0.25, tick_rate: 64 },
+      player_index: pids94.map((pid, idx) => ({
+        player_id: pid,
+        display_name: `P${idx + 1}`,
+        team_id: idx < 5 ? 'team:initial-ct' : 'team:initial-t',
+      })),
+      rounds: [
+        {
+          round_number: 1,
+          phase: 'regulation',
+          side_by_team: { 'team:initial-ct': 'CT', 'team:initial-t': 'T' },
+          boundaries: { live_start_tick: 1000, official_end_tick: 1020 },
+          snapshots_by_player: pids94.map((pid, idx) => ({
+            player_id: pid,
+            sampling: { base_interval_ticks: 8, event_window_sampling: 'enabled', adaptive_hz: true, combat_interval_ticks: 1 },
+            columns: ['tick', 'x_q', 'y_q', 'z_q', 'yaw_tenths', 'pitch_tenths', 'health', 'armor', 'alive', 'active_weapon', 'money', 'equipment_value'],
+            rows: [
+              [1000, -1000 + idx * 40, 200 - idx * 30, 16, idx * 200 - 900, -15, 100, 100, true, idx < 5 ? 'm4a1_silencer' : 'ak47', 4200, 3900],
+              [1001, -996 + idx * 40, 204 - idx * 30, 16, idx * 200 - 880, -12, idx === 5 ? 0 : 88, idx === 5 ? 0 : 96, idx !== 5, idx === 5 ? null : (idx < 5 ? 'm4a1_silencer' : 'ak47'), 4200, idx === 5 ? 0 : 3900],
+              [1002, idx === 5 ? null : -990 + idx * 40, idx === 5 ? null : 210 - idx * 30, idx === 5 ? null : 20, idx === 5 ? null : idx * 200 - 860, idx === 5 ? null : -8, idx === 5 ? null : 74, idx === 5 ? null : 92, idx === 5 ? null : true, idx === 5 ? null : 'usp_silencer', idx === 5 ? null : 0, idx === 5 ? null : 200],
+              [1010, idx === 5 ? null : -920 + idx * 40, idx === 5 ? null : 260 - idx * 30, idx === 5 ? null : 20, idx === 5 ? null : 1800, idx === 5 ? null : 0, idx === 5 ? 0 : 74, idx === 5 ? 0 : 92, idx !== 5, idx === 5 ? null : 'ak47', 0, 2900],
+            ],
+          })),
+        },
+        {
+          round_number: 2,
+          phase: 'regulation',
+          side_by_team: { 'team:initial-ct': 'CT', 'team:initial-t': 'T' },
+          boundaries: { live_start_tick: 5000, official_end_tick: 5016 },
+          snapshots_by_player: pids94.slice(0, 2).map((pid, idx) => ({
+            player_id: pid,
+            sampling: { base_interval_ticks: 8, event_window_sampling: 'enabled', adaptive_hz: true, combat_interval_ticks: 1 },
+            columns: ['tick', 'x_q', 'y_q', 'z_q', 'yaw_tenths', 'pitch_tenths', 'health', 'armor', 'alive', 'active_weapon', 'money', 'equipment_value'],
+            rows: [
+              [5000, 400 + idx * 10, -400, 0, 0, 0, 100, 100, true, 'awp', 6000, 5750],
+              [5008, 412 + idx * 10, -392, 0, 45, 5, 100, 100, true, 'knife', 6300, 5750],
+            ],
+          })),
+        },
+      ],
+    };
+
+    const enc94 = codec94.encodeReplayToGzip(fullDeep94, { fileName: 'dust2-vm.replay.bin.gz', tickrate: 64, adaptiveHz: true });
+    const nodeRefDec94 = codec94.decodeReplayFromGzip(enc94.gzipBuffer);
+    const slimDeep94 = JSON.parse(JSON.stringify(fullDeep94));
+    codec94.stripSnapshotsForSlimDeep(slimDeep94, enc94.replayAsset);
+    const slimRoundsBefore94 = slimDeep94.rounds.map((r) => r.snapshots_by_player.length);
+
+    // 2) Native DecompressionStream('gzip') decode parity vs Node decodeMmr1Binary
+    const hasDs94 = radarNative94.canDecompressReplayGzip() === true && radarNoDs94.canDecompressReplayGzip() === false;
+    const browserDec94 = await radarNative94.decodeReplayFromGzip(new Uint8Array(enc94.gzipBuffer));
+    const exactParity94 =
+      browserDec94.header.adaptiveHz === true &&
+      browserDec94.header.tickrate === 64 &&
+      browserDec94.stats.combatBurstFrames > 0 &&
+      browserDec94.rounds.length === nodeRefDec94.rounds.length &&
+      JSON.stringify(browserDec94.rounds.map((r) => r.snapshots_by_player)) ===
+        JSON.stringify(nodeRefDec94.rounds.map((r) => r.snapshots_by_player));
+
+    // 3) Anti-bomb, corrupt gzip, empty payload & raw MMR1 pass-through
+    const catchCode = async (fn) => {
+      try {
+        await fn();
+        return '';
+      } catch (e) {
+        return e?.code || 'ERR';
+      }
+    };
+    const rawPass94 = await radarNative94.decompressReplayGzip(enc94.binary);
+    const guardBombCode94 = await catchCode(() => radarNative94.decompressReplayGzip(new Uint8Array(enc94.gzipBuffer), { maxOutputLength: 64 }));
+    const guardCorruptCode94 = await catchCode(() => radarNative94.decompressReplayGzip(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef])));
+    const guardEmptyCode94 = await catchCode(() => radarNative94.decompressReplayGzip(new Uint8Array(0)));
+    const guardsOk94 =
+      rawPass94.byteLength === enc94.binary.byteLength &&
+      guardBombCode94 === 'MMR1_DECOMPRESSED_TOO_LARGE' &&
+      guardCorruptCode94 === 'MMR1_DECOMPRESSION_FAILED' &&
+      guardEmptyCode94 === 'MMR1_EMPTY_PAYLOAD';
+
+    // 4) Transparent fallback when DecompressionStream is unavailable
+    const fbLegacyRes94 = await radarNoDs94.resolveReplaySource({
+      matchKey: 'vm-fb-legacy',
+      deepDoc: fullDeep94,
+      replayBinary: new Uint8Array(enc94.gzipBuffer),
+    });
+    const fbNoDataRes94 = await radarNoDs94.resolveReplaySource({
+      matchKey: 'vm-fb-nodata',
+      deepDoc: slimDeep94,
+      replayBinary: new Uint8Array(enc94.gzipBuffer),
+    });
+    const fbGunzipRes94 = await radarNoDs94.resolveReplaySource({
+      matchKey: 'vm-fb-gunzip',
+      deepDoc: slimDeep94,
+      replayBinary: new Uint8Array(enc94.gzipBuffer),
+      gunzipFn: (bytes, { maxOutputLength }) => new Uint8Array(zlib94.gunzipSync(Buffer.from(bytes), { maxOutputLength })),
+    });
+    const fallbackOk94 =
+      fbLegacyRes94.ok === true &&
+      fbLegacyRes94.source === 'legacy-json' &&
+      fbLegacyRes94.fallbackReason === 'MMR1_DECOMPRESSION_UNAVAILABLE' &&
+      fbNoDataRes94.ok === false &&
+      fbNoDataRes94.source === 'unavailable' &&
+      fbNoDataRes94.fallbackReason === 'MMR1_DECOMPRESSION_UNAVAILABLE' &&
+      fbGunzipRes94.ok === true &&
+      fbGunzipRes94.source === 'mmr1-binary';
+
+    // 5) Strict LRU cache (max 2 matches in RAM)
+    radarNative94.clearReplayMatchCache();
+    const rM1 = await radarNative94.resolveReplaySource({ matchKey: 'm1', deepDoc: slimDeep94, replayBinary: new Uint8Array(enc94.gzipBuffer) });
+    const rM2 = await radarNative94.resolveReplaySource({ matchKey: 'm2', deepDoc: slimDeep94, replayBinary: new Uint8Array(enc94.gzipBuffer) });
+    const rM1Hit = await radarNative94.resolveReplaySource({ matchKey: 'm1', deepDoc: slimDeep94 });
+    const rM3 = await radarNative94.resolveReplaySource({ matchKey: 'm3', deepDoc: slimDeep94, replayBinary: new Uint8Array(enc94.gzipBuffer) });
+    const lruStats94 = radarNative94.getReplayMatchCacheStats();
+    const lruOk94 =
+      radarNative94.REPLAY_CACHE_MAX_MATCHES === 2 &&
+      rM1.source === 'mmr1-binary' && rM1.cacheHit === false &&
+      rM2.source === 'mmr1-binary' && rM2.cacheHit === false &&
+      rM1Hit.source === 'mmr1-cache' && rM1Hit.cacheHit === true &&
+      rM3.source === 'mmr1-binary' && rM3.cacheHit === false &&
+      lruStats94.size === 2 &&
+      lruStats94.maxEntries === 2 &&
+      lruStats94.keys[0] === 'm1' &&
+      lruStats94.keys[1] === 'm3' &&
+      radarNative94.getCachedReplayMatch('m2') === null;
+
+    // 6) Non-mutating hydration & identical createReplayEngine frame output for MMR1 vs legacy v4.0
+    const slimUnmutated94 = slimDeep94.rounds.every((r, idx) => r.snapshots_by_player.length === slimRoundsBefore94[idx]);
+    const legacyDirectRes94 = await radarNative94.resolveReplaySource({ matchKey: 'legacy-v4', deepDoc: fullDeep94 });
+    const engMmr1 = radarNative94.createReplayEngine(rM1.deepDoc, { roundNumber: 1, tickRate: 64 });
+    const engLegacy = radarNative94.createReplayEngine(legacyDirectRes94.deepDoc, { roundNumber: 1, tickRate: 64 });
+    engMmr1.loadRound(1);
+    engLegacy.loadRound(1);
+    engMmr1.seekTick(1001);
+    engLegacy.seekTick(1001);
+    const frameMmr1 = engMmr1.sampleFrame();
+    const frameLegacy = engLegacy.sampleFrame();
+    engMmr1.destroy();
+    engLegacy.destroy();
+    const engineParityOk94 =
+      legacyDirectRes94.ok === true &&
+      legacyDirectRes94.source === 'legacy-json' &&
+      slimUnmutated94 &&
+      frameMmr1.players.length === 10 &&
+      JSON.stringify(frameMmr1.players) === JSON.stringify(frameLegacy.players);
+
+    // 7) matches.js wiring, SW v94 & zero storage leaks
+    const matchesSrc94 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const swSrc94 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swMatch94 = swSrc94.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+    const wiringOk94 =
+      matchesSrc94.includes('readPersonalReplayBinary') &&
+      matchesSrc94.includes('ensureMatchReplayHydrated') &&
+      matchesSrc94.includes('window.CS2RadarMap?.resolveReplaySource') &&
+      matchesSrc94.includes('match?.demoArchive?.replayFileId') &&
+      Boolean(swMatch94 && Number(swMatch94[1]) >= 94) &&
+      !/(localStorage|sessionStorage)\.setItem\s*\([^)]*(replay|mmr1|token)/i.test(radarSrc94) &&
+      !/(localStorage|sessionStorage)\.setItem\s*\([^)]*(replay|mmr1|token)/i.test(matchesSrc94);
+
+    ok94 = Boolean(hasDs94 && exactParity94 && guardsOk94 && fallbackOk94 && lruOk94 && engineParityOk94 && wiringOk94);
+    detail94 = `ds=${hasDs94}, parity=${exactParity94}, guards=${guardsOk94}(${guardBombCode94}/${guardCorruptCode94}/${guardEmptyCode94}), fb=${fallbackOk94}, lru=${lruOk94}(${lruStats94.keys.join(',')}), eng=${engineParityOk94}, wire=${wiringOk94}(v${swMatch94?.[1] || '?'})`;
+  } catch (err) {
+    ok94 = false;
+    detail94 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok94,
+    'v5.0 Action 3.2.1: Native browser MMR1 decoder in radar-map.js (DecompressionStream gzip, anti-bomb guard, transparent fallback), LRU(2) cache, legacy v4.0 VM parity, matches.js wiring & SW v94',
+    detail94,
+    'v5.0 Action 3.2.1 Native MMR1 Decoder, LRU(2) & Legacy Compat PASSED'
+  );
+}
+
+// =====================================================================
+// [95] v5.0 Action 3.2.2 — Subtle 64Hz Combat Burst Indicator & Mini Win-Prob Sparkline in Replay HUD
+// =====================================================================
+console.log('\n[95] Checking v5.0 Action 3.2.2: 64Hz Combat Burst HUD Indicator & Mini Win-Prob Sparkline...');
+{
+  let ok95 = false;
+  let detail95 = '';
+  try {
+    const vm95 = await import('node:vm');
+    const radarSrc95 = fs.readFileSync(path.join(ROOT_DIR, 'public/radar-map.js'), 'utf8');
+    const baseCss95 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/base.css'), 'utf8');
+    const matchesSrc95 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const swSrc95 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+    const sandbox95 = {
+      console, Math, Date, Map, Set, Array, Object, Number, String, Boolean,
+      JSON, Promise, Error, RangeError, TypeError, Uint8Array, ArrayBuffer,
+      DataView, BigInt, TextDecoder, performance: { now: () => 0 }, setTimeout, clearTimeout,
+    };
+    sandbox95.window = sandbox95;
+    sandbox95.globalThis = sandbox95;
+    vm95.runInNewContext(radarSrc95, sandbox95, { filename: 'public/radar-map.js' });
+    const radar95 = sandbox95.CS2RadarMap;
+
+    const adaptiveRound95 = {
+      round_number: 1,
+      phase: 'regulation',
+      side_by_team: { 'team:initial-ct': 'CT', 'team:initial-t': 'T' },
+      boundaries: { live_start_tick: 1000, official_end_tick: 1100 },
+      win_prob_timeline: [
+        { tick: 1000, ct_win_prob_pct: 50, t_win_prob_pct: 50, bomb_planted: false },
+        { tick: 1020, ct_win_prob_pct: 72, t_win_prob_pct: 28, bomb_planted: false },
+        { tick: 1060, ct_win_prob_pct: 20, t_win_prob_pct: 80, bomb_planted: true },
+      ],
+      snapshots_by_player: [
+        {
+          player_id: 'steam:76561198000009501',
+          sampling: { base_interval_ticks: 8, event_window_sampling: 'enabled', adaptive_hz: true, combat_interval_ticks: 1 },
+          rows: [
+            // Burst 1: 1000..1005 (1-tick spacing)
+            [1000, 0, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+            [1001, 4, 0, 0, 10, 0, 100, 100, true, 'ak47', 4000, 3900],
+            [1002, 8, 0, 0, 20, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1003, 12, 0, 0, 30, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1004, 16, 0, 0, 40, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1005, 20, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            // Quiet 8Hz: 1016, 1024, 1032, 1040
+            [1016, 40, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1024, 60, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1032, 80, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1040, 100, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            // Burst 2: 1050..1052
+            [1050, 110, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1051, 114, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1052, 118, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            // Quiet tail
+            [1060, 130, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+            [1100, 180, 0, 0, 50, 0, 90, 95, true, 'ak47', 4000, 3900],
+          ],
+        },
+      ],
+    };
+
+    const legacyRound95 = {
+      round_number: 1,
+      phase: 'regulation',
+      boundaries: { live_start_tick: 1000, official_end_tick: 1096 },
+      snapshots_by_player: [
+        {
+          player_id: 'steam:76561198000009502',
+          sampling: { base_interval_ticks: 16, event_window_sampling: 'disabled' },
+          rows: [
+            [1000, 0, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+            [1016, 20, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+            [1032, 40, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+            [1096, 80, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900],
+          ],
+        },
+      ],
+    };
+
+    // 1) Burst range extraction & lookup
+    const burst95 = radar95.extractReplayCombatBurstRanges(adaptiveRound95, 1000, 1100);
+    const legacyBurst95 = radar95.extractReplayCombatBurstRanges(legacyRound95, 1000, 1096);
+    const burstOk95 =
+      burst95.isAdaptive64Hz === true &&
+      burst95.ranges.length === 2 &&
+      burst95.ranges[0].startTick === 1000 &&
+      burst95.ranges[0].endTick === 1005 &&
+      burst95.ranges[1].startTick === 1050 &&
+      burst95.ranges[1].endTick === 1052 &&
+      radar95.isTickInCombatBurst(burst95.ranges, 1003) === true &&
+      radar95.isTickInCombatBurst(burst95.ranges, 1024) === false &&
+      radar95.isTickInCombatBurst(burst95.ranges, 1051) === true &&
+      legacyBurst95.isAdaptive64Hz === false &&
+      legacyBurst95.ranges.length === 0;
+
+    // 2) Win-probability sparkline extraction & step interpolation
+    const wpFull95 = radar95.extractReplayWinProbSparkline(adaptiveRound95, 1000, 1100);
+    const wpFallback95 = radar95.extractReplayWinProbSparkline(legacyRound95, 1000, 1096, {
+      round_number: 1,
+      round_swing: { start_ct_prob_pct: 52, end_ct_prob_pct: 100 },
+    });
+    const wpLegacyNull95 = radar95.extractReplayWinProbSparkline(legacyRound95, 1000, 1096, null);
+    const wpOk95 =
+      wpFull95.available === true &&
+      wpFull95.isSummaryFallback === false &&
+      wpFull95.points.length === 3 &&
+      radar95.interpolateReplayWinProbAtRatio(wpFull95, 0.05)?.ctProbPct === 50 &&
+      radar95.interpolateReplayWinProbAtRatio(wpFull95, 0.25)?.ctProbPct === 72 &&
+      radar95.interpolateReplayWinProbAtRatio(wpFull95, 0.70)?.tProbPct === 80 &&
+      wpFallback95.available === true &&
+      wpFallback95.isSummaryFallback === true &&
+      wpFallback95.endCtPct === 100 &&
+      wpLegacyNull95.available === false &&
+      wpLegacyNull95.points.length === 0;
+
+    // 3) createReplayEngine frame telemetry in burst vs quiet vs legacy
+    const eng95 = radar95.createReplayEngine({
+      coordinate_system: { map_name: 'de_dust2', quantization_game_units: 0.25, tick_rate: 64 },
+      rounds: [adaptiveRound95],
+    }, { roundNumber: 1, tickRate: 64 });
+    eng95.loadRound(1);
+    eng95.seekTick(1002);
+    const fBurst95 = eng95.sampleFrame();
+    eng95.seekTick(1024);
+    const fQuiet95 = eng95.sampleFrame();
+    eng95.seekTick(1065);
+    const fPlant95 = eng95.sampleFrame();
+    eng95.destroy();
+    const engOk95 =
+      fBurst95.adaptiveHz === true &&
+      fBurst95.isCombatBurst === true &&
+      fBurst95.sampleHz === 64 &&
+      fBurst95.winProb?.ctProbPct === 50 &&
+      fQuiet95.isCombatBurst === false &&
+      fQuiet95.sampleHz === null &&
+      fQuiet95.winProb?.ctProbPct === 72 &&
+      fPlant95.winProb?.tProbPct === 80;
+
+    // 4) HUD HTML output (adaptive FA/EN + legacy v4.0 null-safe)
+    const hudFa95 = radar95.renderReplayControllerBarHtml({
+      isFa: true,
+      rounds: [{ roundNumber: 1, phase: 'regulation', hasReplayFrames: true }],
+      activeRoundNumber: 1,
+      playing: true,
+      hasReplayFrames: true,
+      speed: 1,
+      elapsedSec: 0.38,
+      durationSec: 1.56,
+      progress: 0.24,
+      markers: [],
+      adaptiveHz: true,
+      isCombatBurst: true,
+      burstRanges: burst95.ranges,
+      winProbData: wpFull95,
+    });
+    const hudLegacy95 = radar95.renderReplayControllerBarHtml({
+      isFa: false,
+      rounds: [{ roundNumber: 1, phase: 'regulation', hasReplayFrames: true }],
+      activeRoundNumber: 1,
+      playing: false,
+      hasReplayFrames: true,
+      speed: 1,
+      elapsedSec: 0,
+      durationSec: 1.5,
+      progress: 0,
+      markers: [],
+      adaptiveHz: false,
+      isCombatBurst: false,
+      burstRanges: [],
+      winProbData: wpLegacyNull95,
+    });
+    const hudOk95 =
+      hudFa95.includes('data-fs-replay-hz') &&
+      hudFa95.includes('data-active="1"') &&
+      hudFa95.includes('cs2-radar-replay-hz dir-ltr tnum is-active') &&
+      hudFa95.includes('64Hz') &&
+      hudFa95.includes('cs2-radar-replay-burst-band') &&
+      hudFa95.includes('cs2-radar-replay-winprob-svg') &&
+      hudFa95.includes('data-fs-replay-wp-head') &&
+      hudFa95.includes('data-fs-replay-wp-dot') &&
+      hudFa95.includes('CT 72%') &&
+      !hudFa95.includes('undefined') &&
+      !hudFa95.includes('NaN') &&
+      !hudFa95.includes('لابی') &&
+      !hudLegacy95.includes('data-fs-replay-hz') &&
+      !hudLegacy95.includes('cs2-radar-replay-winprob-svg');
+
+    // 5) Direct DOM sync (zero full re-render), CSS logical rules, matches.js overviewDoc & SW v95
+    const cssSliceIdx95 = baseCss95.indexOf('/* v5.0 Action 3.2.2');
+    const cssSlice95 = cssSliceIdx95 >= 0 ? baseCss95.slice(cssSliceIdx95) : '';
+    const swMatch95 = swSrc95.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+    const wiringOk95 =
+      radarSrc95.includes("modal.querySelector('[data-fs-replay-hz]')") &&
+      radarSrc95.includes("modal.querySelector('[data-fs-replay-winprob]')") &&
+      radarSrc95.includes("modal.querySelector('[data-fs-replay-wp-head]')") &&
+      radarSrc95.includes("modal.querySelector('[data-fs-replay-wp-dot]')") &&
+      cssSlice95.includes('.cs2-radar-replay-hz.is-active') &&
+      cssSlice95.includes('.cs2-radar-replay-burst-band') &&
+      cssSlice95.includes('.cs2-radar-replay-winprob-svg') &&
+      cssSlice95.includes('inset-block-start') &&
+      cssSlice95.includes('padding-inline') &&
+      radarSrc95.includes('class="cs2-radar-replay-burst-band" style="inset-inline-start:') &&
+      cssSlice95.includes('@media (max-width: 640px)') &&
+      !/\b(left|right)\s*:/.test(cssSlice95) &&
+      (matchesSrc95.match(/overviewDoc:\s*localState\.overviewDoc/g) || []).length >= 2 &&
+      Boolean(swMatch95 && Number(swMatch95[1]) >= 95);
+
+    ok95 = Boolean(burstOk95 && wpOk95 && engOk95 && hudOk95 && wiringOk95);
+    detail95 = `burst=${burstOk95}, wp=${wpOk95}, eng=${engOk95}, hud=${hudOk95}, wire=${wiringOk95}(v${swMatch95?.[1] || '?'})`;
+  } catch (err) {
+    ok95 = false;
+    detail95 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok95,
+    'v5.0 Action 3.2.2: Subtle 64Hz combat burst indicator, burst bands, mini win-prob sparkline in replay HUD, legacy v4.0 null-safety, logical responsive CSS & SW v95',
+    detail95,
+    'v5.0 Action 3.2.2 Replay 64Hz Indicator & Win-Prob Sparkline PASSED'
+  );
+}
+
+// =====================================================================
+// [96] v5.0 Action 3.2.3 — Phase 3 Closing Gate (deferSnapshotBudget, i18n parity, SW v96)
+// =====================================================================
+console.log('\n[96] Checking v5.0 Action 3.2.3: Phase 3 Closing Gate...');
+{
+  let ok96 = false;
+  let detail96 = '';
+  try {
+    const vm96 = await import('node:vm');
+    const pipeSrc96 = fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/node_pipeline.mjs'), 'utf8');
+    const i18nSrc96 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+    const regSrc96 = fs.readFileSync(path.join(ROOT_DIR, 'server/locales/registry.js'), 'utf8');
+    const radarSrc96 = fs.readFileSync(path.join(ROOT_DIR, 'public/radar-map.js'), 'utf8');
+    const swSrc96 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+    // 1) node_pipeline defers snapshot_stride compaction until after replay.bin.gz encoding
+    const deferOk96 =
+      pipeSrc96.includes('deferSnapshotBudget = false') &&
+      pipeSrc96.includes('deferSnapshotBudget: true') &&
+      pipeSrc96.includes('beforeReplayStripBytes') &&
+      pipeSrc96.indexOf('encodeReplayToGzip(deep') < pipeSrc96.indexOf('const slimBudgetReport = enforceDeepJsonSizeBudget(');
+
+    // 2) Client i18n parity for new Phase 3 radarReplay keys & zero «لابی» / club leaks
+    const sb96 = {
+      window: {},
+      localStorage: { getItem: () => null, setItem: () => {} },
+      navigator: { languages: ['en-US'], language: 'en-US' },
+      CustomEvent: function CustomEvent(name, detail) { this.type = name; this.detail = detail?.detail; },
+      dispatchEvent: () => {},
+      document: { documentElement: { lang: 'en', dir: 'ltr', setAttribute: () => {} }, querySelectorAll: () => [], title: '', head: { appendChild: () => {} } },
+    };
+    sb96.window = sb96;
+    vm96.runInNewContext(i18nSrc96, sb96, { filename: 'public/i18n/i18n.js' });
+    const i18n96 = sb96.CS2I18n;
+    const reqClientKeys96 = [
+      'radarReplay.adaptiveHzTitle',
+      'radarReplay.adaptiveHzBadge',
+      'radarReplay.winProbLiveAria',
+      'radarReplay.replayBinLabel',
+      'radarReplay.replayDecodeFallback',
+    ];
+    const clientKeysOk96 =
+      i18n96.getMissingKeys('en', 'fa').length === 0 &&
+      i18n96.getMissingKeys('fa', 'en').length === 0 &&
+      reqClientKeys96.every((k) => {
+        if (!i18n96.hasKey(k, 'fa') || !i18n96.hasKey(k, 'en')) return false;
+        const faVal = i18n96.t(k, undefined, '', 'fa');
+        const enVal = i18n96.t(k, undefined, '', 'en');
+        return Boolean(faVal && enVal && !faVal.includes('لابی') && !/فرتنگ|بهاره|Fartang|Bahare/.test(`${faVal} ${enVal}`));
+      });
+
+    // 3) Server locale keys parity & radar-map i18n wiring
+    const reqServerKeys96 = ['replayAdaptive64HzNote', 'replayBinaryAssetLabel', 'replayAssetTooLarge'];
+    const serverKeysOk96 = reqServerKeys96.every((k) => (regSrc96.match(new RegExp(`\\b${k}:`, 'g')) || []).length >= 2) &&
+      !regSrc96.includes('لابی');
+    const radarI18nOk96 =
+      radarSrc96.includes("tReplay('radarReplay.adaptiveHzTitle'") &&
+      radarSrc96.includes("tReplay('radarReplay.winProbLiveAria'");
+
+    // 4) Service Worker v96 & all runtime /public/js modules covered
+    const swMatch96 = swSrc96.match(/const CACHE_NAME = 'cs2-lobby-pwa-v(\d+)';/);
+    const listedAssets96 = new Set([...swSrc96.matchAll(/'(\/[^']+)'/g)].map((m) => m[1]));
+    const runtimePublicJs96 = [];
+    const walkJs96 = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walkJs96(full);
+        else if (e.isFile() && /\.(js|mjs)$/.test(e.name) && e.name !== 'sw.js') {
+          const rel = '/' + path.relative(path.join(ROOT_DIR, 'public'), full).replace(/\\/g, '/');
+          if (rel !== '/i18n/locales/template.js') runtimePublicJs96.push(rel);
+        }
+      }
+    };
+    walkJs96(path.join(ROOT_DIR, 'public'));
+    const missingSw96 = runtimePublicJs96.filter((p) => !listedAssets96.has(p));
+    const swOk96 = Boolean(swMatch96 && Number(swMatch96[1]) >= 96 && missingSw96.length === 0);
+
+    ok96 = Boolean(deferOk96 && clientKeysOk96 && serverKeysOk96 && radarI18nOk96 && swOk96);
+    detail96 = `defer=${deferOk96}, clientI18n=${clientKeysOk96}, serverI18n=${serverKeysOk96}, radarI18n=${radarI18nOk96}, sw=v${swMatch96?.[1] || '?'}(miss=${missingSw96.length})`;
+  } catch (err) {
+    ok96 = false;
+    detail96 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok96,
+    'v5.0 Action 3.2.3: Phase 3 closing gate — deferred snapshot compaction preserves 64Hz bursts, symmetric FA/EN replay i18n with zero leaks, radar-map i18n hooks & SW v96 full runtime JS coverage',
+    detail96,
+    'v5.0 Action 3.2.3 Phase 3 Closing Gate PASSED'
+  );
+}
+
+// =====================================================================
+// [97] v5.0 Action 4.1.1 — Unified Queue Adapter (Memory/Redis) & APP_ROLE Support
+// =====================================================================
+console.log('\n[97] Checking v5.0 Action 4.1.1: Unified Queue Adapter (Memory/Redis) & APP_ROLE...');
+{
+  let ok97 = false;
+  let detail97 = '';
+  try {
+    const envMod97 = await import(new URL('../../server/config/env.js', import.meta.url).href);
+    const qaMod97 = await import(new URL('../../server/services/queue-adapter.js', import.meta.url).href);
+    const dqMod97 = await import(new URL('../../server/services/demo-queue.js', import.meta.url).href);
+    const serverSrc97 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+
+    // 1) Env normalizers & role helpers
+    const roleOk97 =
+      envMod97.normalizeQueueDriver('') === 'memory' &&
+      envMod97.normalizeQueueDriver('REDIS') === 'redis' &&
+      envMod97.normalizeQueueDriver('unknown') === 'memory' &&
+      envMod97.normalizeAppRole('') === 'all' &&
+      envMod97.normalizeAppRole('web') === 'web' &&
+      envMod97.normalizeAppRole('worker') === 'worker' &&
+      envMod97.normalizeAppRole('bogus') === 'all' &&
+      envMod97.shouldRunWebServer('all') === true &&
+      envMod97.shouldRunQueueWorker('all') === true &&
+      envMod97.shouldRunWebServer('web') === true &&
+      envMod97.shouldRunQueueWorker('web') === false &&
+      envMod97.shouldRunWebServer('worker') === false &&
+      envMod97.shouldRunQueueWorker('worker') === true;
+
+    // 2) MemoryQueueAdapter lifecycle (FIFO, concurrency, saturation 503, cancel, status, stats)
+    let release97;
+    const gate97 = new Promise((r) => { release97 = r; });
+    const runOrder97 = [];
+    const memAdapter97 = qaMod97.createMemoryQueueAdapter({
+      maxConcurrent: 1,
+      maxQueued: 2,
+      appRole: 'all',
+      handlers: {
+        updateJobProgress: (j, info) => { j.progress = info; },
+        persistDemoJobMeta: async () => {},
+        processDemoJobInBackground: async (j) => {
+          runOrder97.push(`start:${j.id}`);
+          await gate97;
+          j.status = 'ready';
+          runOrder97.push(`end:${j.id}`);
+        },
+      },
+    });
+    const mkJ97 = (id) => ({ id, isCompressed: false, aborted: false, status: 'uploading' });
+    const r1 = memAdapter97.enqueue(mkJ97('m1'), { locale: 'en' });
+    const r2 = memAdapter97.enqueue(mkJ97('m2'), { locale: 'en' });
+    const r3 = memAdapter97.enqueue(mkJ97('m3'), { locale: 'fa' });
+    let satCode97 = '';
+    let satStatus97 = 0;
+    try { memAdapter97.enqueue(mkJ97('m4'), { locale: 'en' }); } catch (e) { satCode97 = e?.code || ''; satStatus97 = e?.status || 0; }
+    const st2Before97 = memAdapter97.getStatus('m2');
+    const st3Before97 = memAdapter97.getStatus('m3');
+    const cancelledM2 = memAdapter97.cancel('m2');
+    const st2After97 = memAdapter97.getStatus('m2');
+    const st3After97 = memAdapter97.getStatus('m3');
+    release97();
+    await new Promise((r) => setTimeout(r, 25));
+
+    // Web-only role must NOT drain queued jobs
+    const webMem97 = qaMod97.createMemoryQueueAdapter({ maxConcurrent: 2, maxQueued: 2, appRole: 'web' });
+    const webEnq97 = webMem97.enqueue(mkJ97('w1'), { locale: 'en' });
+    const memOk97 =
+      memAdapter97.driver === 'memory' &&
+      r1.queued === false &&
+      r2.queued === true && r2.queuePosition === 1 &&
+      r3.queued === true && r3.queuePosition === 2 &&
+      satCode97 === 'DEMO_QUEUE_FULL' && satStatus97 === 503 &&
+      st2Before97?.status === 'queued' && st2Before97?.queuePosition === 1 &&
+      st3Before97?.queuePosition === 2 &&
+      cancelledM2 === true &&
+      st2After97?.status === 'cancelled' &&
+      st3After97?.queuePosition === 1 &&
+      runOrder97.includes('start:m1') && runOrder97.includes('start:m3') && !runOrder97.includes('start:m2') &&
+      webEnq97.queued === true && webMem97.getStats().workerEnabled === false;
+
+    // 3) RedisQueueAdapter — credential redaction, honest 503 without client, and mock Redis flow
+    const secretPass97 = 'SuperSecretRedisPass97!';
+    const redisUrl97 = `rediss://admin:${secretPass97}@redis.internal:6380/0`;
+    const masked97 = qaMod97.sanitizeRedisUrlForLog(redisUrl97);
+    const unattachedRedis97 = qaMod97.createRedisQueueAdapter({ redisUrl: redisUrl97, appRole: 'web' });
+    let redisErrCode97 = '';
+    let redisErrClean97 = false;
+    try { await unattachedRedis97.enqueue(mkJ97('rx'), { locale: 'en' }); } catch (e) {
+      redisErrCode97 = e?.code || '';
+      redisErrClean97 = !String(e?.message || '').includes(secretPass97);
+    }
+    const unattStats97 = unattachedRedis97.getStats();
+
+    const listStore97 = [];
+    const hashStore97 = new Map();
+    const mockRedisClient97 = {
+      get: async () => '0',
+      lLen: async () => listStore97.length,
+      lPush: async (_k, v) => { listStore97.unshift(v); return listStore97.length; },
+      lRange: async () => listStore97.slice(),
+      lRem: async (_k, _c, v) => {
+        const i = listStore97.indexOf(v);
+        if (i >= 0) { listStore97.splice(i, 1); return 1; }
+        return 0;
+      },
+      hSet: async (_k, f, v) => { hashStore97.set(f, v); },
+      hGet: async (_k, f) => hashStore97.get(f) || null,
+    };
+    const mockRedis97 = qaMod97.createQueueAdapter({
+      driver: 'redis',
+      appRole: 'web',
+      redisUrl: redisUrl97,
+      maxConcurrent: 2,
+      maxQueued: 2,
+      client: mockRedisClient97,
+    });
+    const re1 = await mockRedis97.enqueue(mkJ97('rj1'), { locale: 'en' });
+    const rs1 = await mockRedis97.getStatus('rj1');
+    const rc1 = await mockRedis97.cancel('rj1');
+    const rs1After = await mockRedis97.getStatus('rj1');
+    const redisOk97 =
+      !masked97.includes(secretPass97) &&
+      !unattStats97.endpoint.includes(secretPass97) &&
+      unattStats97.connected === false &&
+      unattStats97.configured === true &&
+      redisErrCode97 === 'REDIS_QUEUE_UNAVAILABLE' &&
+      redisErrClean97 === true &&
+      re1.queued === true && re1.queue.driver === 'redis' &&
+      rs1?.status === 'queued' && rs1?.driver === 'redis' &&
+      rc1 === true &&
+      rs1After?.status === 'cancelled';
+
+    // 4) Runtime demo-queue delegation & server.js APP_ROLE wiring
+    const dqAdapter97 = dqMod97.getDemoQueueAdapter();
+    const dqStats97 = dqMod97.getDemoQueueStats();
+    const wiringOk97 =
+      Boolean(dqAdapter97 && dqAdapter97.driver === 'memory') &&
+      dqStats97.driver === 'memory' &&
+      typeof dqMod97.getDemoQueueStatus === 'function' &&
+      serverSrc97.includes('shouldRunWebServer(APP_ROLE)') &&
+      serverSrc97.includes('shouldRunQueueWorker(APP_ROLE)');
+
+    ok97 = Boolean(roleOk97 && memOk97 && redisOk97 && wiringOk97);
+    detail97 = `role=${roleOk97}, mem=${memOk97}, redis=${redisOk97}, wire=${wiringOk97}`;
+  } catch (err) {
+    ok97 = false;
+    detail97 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok97,
+    'v5.0 Action 4.1.1: Unified queue adapter (MemoryQueueAdapter & RedisQueueAdapter skeleton), zero-secret Redis URL redaction, APP_ROLE=all|web|worker & demo-queue delegation',
+    detail97,
+    'v5.0 Action 4.1.1 Unified Queue Adapter & APP_ROLE PASSED'
+  );
+}
+
+// =====================================================================
+// [98] v5.0 Action 4.1.2 — Safe Native lbzip2/bzip2 Decompress, Anti-BZ2-Bomb & unbzip2-stream Fallback
+// =====================================================================
+console.log('\n[98] Checking v5.0 Action 4.1.2: Native lbzip2/bzip2 Decompress & Anti-BZ2-Bomb...');
+{
+  let ok98 = false;
+  let detail98 = '';
+  const tmpRoot98 = path.join('/tmp', `cs2-decomp-98-${process.pid}`);
+  try {
+    fs.rmSync(tmpRoot98, { recursive: true, force: true });
+    fs.mkdirSync(tmpRoot98, { recursive: true });
+    const binDir98 = path.join(tmpRoot98, 'bin');
+    fs.mkdirSync(binDir98, { recursive: true });
+
+    const envMod98 = await import(new URL('../../server/config/env.js', import.meta.url).href);
+    const pipeBarrel98 = await import(new URL('../../server/services/demo-pipeline.js', import.meta.url).href);
+    const decompSrc98 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-pipeline/decompress.js'), 'utf8');
+    const runnerSrc98 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-pipeline/runner.js'), 'utf8');
+    const pipeJs98 = fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/node_pipeline.mjs'), 'utf8');
+
+    // 1) Env flag & barrel re-exports
+    const envOk98 =
+      envMod98.parseBoolEnv('', true) === true &&
+      envMod98.parseBoolEnv('false', true) === false &&
+      envMod98.parseBoolEnv('0', true) === false &&
+      envMod98.parseBoolEnv('1', false) === true &&
+      typeof pipeBarrel98.decompressBz2File === 'function' &&
+      typeof pipeBarrel98.detectNativeBzip2Tools === 'function' &&
+      typeof pipeBarrel98.selectBz2DecompressEngine === 'function';
+
+    // 2) Create tiny real .dem.bz2 fixture (BZh9 -> "PBDEMS2\0test-demo-payload") + fake invalid bz2
+    const validBz2Buf98 = Buffer.from(
+      'QlpoOTFBWSZTWYRnulEAAARfgEAAAAIQABYCSAAmBswgIAAigGmCaekKZMTIMjLiEQuGyl530swBvEyfxdyRThQkIRnulEA=',
+      'base64'
+    );
+    const validBz2Path98 = path.join(tmpRoot98, 'valid.dem.bz2');
+    const badMagicPath98 = path.join(tmpRoot98, 'bad.dem.bz2');
+    fs.writeFileSync(validBz2Path98, validBz2Buf98);
+    fs.writeFileSync(badMagicPath98, Buffer.from('NOTBZ2_123456', 'utf8'));
+
+    // 3) Probe priority (lbzip2 > pbzip2 > bzip2 > bunzip2) & allowNative:false override
+    const fakeLbzip2Path98 = path.join(binDir98, 'lbzip2');
+    const fakeBzip2Path98 = path.join(binDir98, 'bzip2');
+    fs.writeFileSync(fakeLbzip2Path98, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(fakeBzip2Path98, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    pipeBarrel98.resetNativeBzip2Cache();
+    const probeFound98 = pipeBarrel98.detectNativeBzip2Tools({ forceRefresh: true, envPath: binDir98 });
+    const selNative98 = pipeBarrel98.selectBz2DecompressEngine({ allowNative: true, envPath: binDir98, threads: 4 });
+    const selJsDisabled98 = pipeBarrel98.selectBz2DecompressEngine({ allowNative: false, envPath: binDir98, threads: 4 });
+    const selJsEmpty98 = pipeBarrel98.selectBz2DecompressEngine({ allowNative: true, envPath: path.join(tmpRoot98, 'emptybin') });
+    const argsLbzip98 = pipeBarrel98.buildNativeBzip2Args('lbzip2', '/tmp/a.dem.bz2', 4);
+    const probeOk98 =
+      probeFound98.preferred === 'lbzip2' &&
+      probeFound98.bzip2 === fakeBzip2Path98 &&
+      selNative98.engine === 'lbzip2' && selNative98.native === true &&
+      selJsDisabled98.engine === 'unbzip2-stream' && selJsDisabled98.native === false &&
+      selJsEmpty98.engine === 'unbzip2-stream' && selJsEmpty98.native === false &&
+      argsLbzip98.join(' ') === '-d -c -n 4 /tmp/a.dem.bz2';
+
+    // 4) Real unbzip2-stream decompression + verification of PBDEMS2 header + bad magic rejection
+    const jsOutPath98 = path.join(tmpRoot98, 'js-out.dem');
+    const jsRes98 = await pipeBarrel98.decompressBz2File(validBz2Path98, jsOutPath98, {
+      allowNative: false,
+      verifyDemMagic: true,
+      locale: 'en',
+    });
+    const jsOutText98 = fs.readFileSync(jsOutPath98, 'utf8');
+    let badMagicErrCode98 = '';
+    try {
+      await pipeBarrel98.decompressBz2File(badMagicPath98, path.join(tmpRoot98, 'bad-out.dem'), { allowNative: false, locale: 'en' });
+    } catch (e) {
+      badMagicErrCode98 = e?.code || '';
+    }
+    const jsStreamOk98 =
+      jsRes98.ok === true &&
+      jsRes98.engine === 'unbzip2-stream' &&
+      jsRes98.native === false &&
+      jsRes98.format === 'PBDEMS2' &&
+      jsOutText98 === 'PBDEMS2\x00test-demo-payload' &&
+      badMagicErrCode98 === 'INVALID_DEMO_HEADER';
+
+    // 5) Subprocess native CLI path with shell:false spy + Anti-BZ2-Bomb enforcement + fallback on non-bomb CLI failure
+    const { EventEmitter } = await import('node:events');
+    const { PassThrough } = await import('node:stream');
+    let observedShellOpt98 = null;
+    const mockSuccessSpawn98 = (_bin, _args, opts) => {
+      observedShellOpt98 = opts?.shell;
+      const ev = new EventEmitter();
+      ev.stdout = new PassThrough();
+      ev.stderr = new PassThrough();
+      ev.kill = () => {};
+      queueMicrotask(() => {
+        ev.stdout.end(Buffer.from('PBDEMS2\x00native-fast-output', 'utf8'));
+        ev.emit('close', 0);
+      });
+      return ev;
+    };
+    const nativeOut98 = path.join(tmpRoot98, 'native-out.dem');
+    const nativeRes98 = await pipeBarrel98.decompressBz2File(validBz2Path98, nativeOut98, {
+      allowNative: true,
+      envPath: binDir98,
+      verifyDemMagic: true,
+      spawnFn: mockSuccessSpawn98,
+    });
+
+    // Anti-BZ2-bomb: tiny 72B BZh9 emitting >4MB must immediately trigger DEMO_BZ2_BOMB_DETECTED, SIGKILL, no fallback, and delete output
+    let bombKilled98 = false;
+    let bombErrCode98 = '';
+    const bombOut98 = path.join(tmpRoot98, 'bomb-out.dem');
+    const mockBombSpawn98 = () => {
+      const ev = new EventEmitter();
+      ev.stdout = new PassThrough();
+      ev.stderr = new PassThrough();
+      ev.killed = false;
+      ev.kill = (sig) => { if (sig === 'SIGKILL') bombKilled98 = true; ev.killed = true; };
+      queueMicrotask(() => {
+        const megChunk = Buffer.alloc(1024 * 1024, 0x41);
+        for (let i = 0; i < 6; i++) ev.stdout.write(megChunk);
+        ev.stdout.end();
+      });
+      return ev;
+    };
+    try {
+      await pipeBarrel98.decompressBz2File(validBz2Path98, bombOut98, {
+        allowNative: true,
+        envPath: binDir98,
+        spawnFn: mockBombSpawn98,
+      });
+    } catch (e) {
+      bombErrCode98 = e?.code || '';
+    }
+
+    // Native CLI non-bomb failure -> transparent fallback to unbzip2-stream
+    const fallbackOut98 = path.join(tmpRoot98, 'fallback-out.dem');
+    const mockFailSpawn98 = () => {
+      const ev = new EventEmitter();
+      ev.stdout = new PassThrough();
+      ev.stderr = new PassThrough();
+      ev.kill = () => {};
+      queueMicrotask(() => {
+        ev.stderr.write('simulated missing shared library');
+        ev.stdout.end();
+        ev.emit('close', 127);
+      });
+      return ev;
+    };
+    const fallbackRes98 = await pipeBarrel98.decompressBz2File(validBz2Path98, fallbackOut98, {
+      allowNative: true,
+      envPath: binDir98,
+      verifyDemMagic: true,
+      spawnFn: mockFailSpawn98,
+    });
+
+    const cliBombFallbackOk98 =
+      observedShellOpt98 === false &&
+      nativeRes98.engine === 'lbzip2' && nativeRes98.native === true && nativeRes98.format === 'PBDEMS2' &&
+      bombKilled98 === true && bombErrCode98 === 'DEMO_BZ2_BOMB_DETECTED' && !fs.existsSync(bombOut98) &&
+      fallbackRes98.fallbackUsed === true && fallbackRes98.engine === 'unbzip2-stream' &&
+      fs.readFileSync(fallbackOut98, 'utf8') === 'PBDEMS2\x00test-demo-payload' &&
+      decompSrc98.includes('shell: false') &&
+      runnerSrc98.includes('ALLOW_NATIVE_BZIP2') &&
+      pipeJs98.includes('ALLOW_NATIVE_BZIP2');
+
+    ok98 = Boolean(envOk98 && probeOk98 && jsStreamOk98 && cliBombFallbackOk98);
+    detail98 = `env=${envOk98}, probe=${probeOk98}, js=${jsStreamOk98}, cliBombFb=${cliBombFallbackOk98}`;
+  } catch (err) {
+    ok98 = false;
+    detail98 = err?.stack || err?.message || String(err);
+  } finally {
+    fs.rmSync(tmpRoot98, { recursive: true, force: true });
+  }
+  assert(
+    ok98,
+    'v5.0 Action 4.1.2: Native lbzip2/bzip2 PATH probe, spawn(shell:false), live anti-BZ2-bomb guard (SIGKILL + cleanup), unbzip2-stream fallback & ALLOW_NATIVE_BZIP2 env toggle',
+    detail98,
+    'v5.0 Action 4.1.2 Safe Native bzip2 & Anti-Bomb Fallback PASSED'
+  );
+}
+
+// =====================================================================
+// [99] v5.0 Action 4.1.3 — GET /api/health (Zero Secrets) & Anonymous 24h match_hash Deduplication
+// =====================================================================
+console.log('\n[99] Checking v5.0 Action 4.1.3: GET /api/health & Anonymous match_hash Dedupe...');
+{
+  let ok99 = false;
+  let detail99 = '';
+  const tmpRoot99 = path.join('/tmp', `cs2-dedupe-99-${process.pid}`);
+  try {
+    fs.rmSync(tmpRoot99, { recursive: true, force: true });
+    fs.mkdirSync(tmpRoot99, { recursive: true });
+
+    const envMod99 = await import(new URL('../../server/config/env.js', import.meta.url).href);
+    const pipeBarrel99 = await import(new URL('../../server/services/demo-pipeline.js', import.meta.url).href);
+    const publicRoutesMod99 = await import(new URL('../../server/routes/public.routes.js', import.meta.url).href);
+    const runnerSrc99 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-pipeline/runner.js'), 'utf8');
+    const jobStoreSrc99 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/demo-pipeline/job-store.js'), 'utf8');
+
+    // 1) Env TTL parser bounds
+    const envOk99 =
+      envMod99.parseDedupeTtlSec('', 86400) === 86400 &&
+      envMod99.parseDedupeTtlSec('0', 86400) === 0 &&
+      envMod99.parseDedupeTtlSec('-10', 86400) === 0 &&
+      envMod99.parseDedupeTtlSec('30', 86400) === 60 &&
+      envMod99.parseDedupeTtlSec('99999999', 86400) === 7 * 86400 &&
+      envMod99.DEDUPE_CACHE_TTL_SEC >= 0;
+
+    // 2) Anonymous match_hash determinism & complete PII stripping
+    const sampleDemSha99 = 'a'.repeat(64);
+    const sampleBz2Sha99 = 'b'.repeat(64);
+    const hUserA99 = pipeBarrel99.computeAnonymousMatchHash({
+      demSha256: sampleDemSha99,
+      uid: 'fb_user_alpha',
+      ownerKey: 'fb:user_alpha',
+      email: 'alpha@example.com',
+      sourceFileName: 'secret_alpha_scrim.dem',
+    });
+    const hUserB99 = pipeBarrel99.computeAnonymousMatchHash({
+      demSha256: sampleDemSha99,
+      uid: 'fb_user_bravo',
+      ownerKey: 'fb:user_bravo',
+      email: 'bravo@example.com',
+      sourceFileName: 'bravo_match.dem',
+    });
+    const candsBz2_99 = pipeBarrel99.computeAnonymousMatchHashCandidates({
+      demSha256: sampleDemSha99,
+      sourceSha256: sampleBz2Sha99,
+      mode: 'bz2',
+    });
+    const candsRawDem99 = pipeBarrel99.computeAnonymousMatchHashCandidates({
+      sourceSha256: sampleDemSha99,
+      mode: 'none',
+    });
+    const hashOk99 =
+      pipeBarrel99.MATCH_HASH_RE.test(hUserA99) &&
+      hUserA99 === hUserB99 &&
+      candsBz2_99.length === 2 &&
+      candsRawDem99.length === 1 &&
+      candsBz2_99[0] === candsRawDem99[0] &&
+      pipeBarrel99.computeAnonymousMatchHash({ uid: 'only_pii', email: 'leak@test.io' }) === '';
+
+    // 3) Store, 24h TTL expiry, path-traversal protection, zero-PII on disk & LRU eviction
+    pipeBarrel99.resetMatchDedupeStats();
+    const srcFixtureDir99 = path.join(tmpRoot99, 'src');
+    fs.mkdirSync(srcFixtureDir99, { recursive: true });
+    const ovSrc99 = path.join(srcFixtureDir99, 'sample.overview.json');
+    const dpSrc99 = path.join(srcFixtureDir99, 'sample.deep.json');
+    const rpSrc99 = path.join(srcFixtureDir99, 'extraction-report.json');
+    const gzSrc99 = path.join(srcFixtureDir99, 'sample.replay.bin.gz');
+    fs.writeFileSync(ovSrc99, JSON.stringify({ contract: 'cs2-ai-overview', match: { map_name: 'Dust II', total_rounds: 18 } }));
+    fs.writeFileSync(dpSrc99, JSON.stringify({ contract: 'cs2-ai-deep', ticks: [1, 2, 3] }));
+    fs.writeFileSync(rpSrc99, JSON.stringify({ ok: true, warnings: [] }));
+    fs.writeFileSync(gzSrc99, Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02]));
+
+    const t0_99 = 1_760_000_000_000;
+    const cacheDir99 = path.join(tmpRoot99, 'dedupe-cache');
+    const storedHashes99 = await pipeBarrel99.storeMatchDedupeEntry(
+      {
+        matchHashes: candsBz2_99,
+        overviewPath: ovSrc99,
+        deepPath: dpSrc99,
+        reportPath: rpSrc99,
+        replayPath: gzSrc99,
+        mapName: 'Dust II',
+        totalRounds: 18,
+        uid: 'fb_user_alpha',
+        ownerKey: 'fb:user_alpha',
+        email: 'alpha@example.com',
+      },
+      { cacheRoot: cacheDir99, ttlMs: 86400 * 1000, nowMs: t0_99 }
+    );
+
+    const diskMetaRaw99 = fs.readFileSync(path.join(cacheDir99, candsBz2_99[0], 'meta.json'), 'utf8');
+    const zeroPiiOnDisk99 =
+      !diskMetaRaw99.includes('fb_user_alpha') &&
+      !diskMetaRaw99.includes('alpha@example.com') &&
+      !diskMetaRaw99.includes('ownerKey') &&
+      !diskMetaRaw99.includes('secret_alpha_scrim');
+
+    // Hit for Teammate B (uploading uncompressed .dem), plus disabled-TTL check, traversal block, and 24h+1s expiration
+    const hitUserB99 = await pipeBarrel99.lookupMatchDedupeEntry(candsRawDem99, {
+      cacheRoot: cacheDir99,
+      ttlMs: 86400 * 1000,
+      nowMs: t0_99 + 12 * 3600 * 1000,
+    });
+    const disabledHit99 = await pipeBarrel99.lookupMatchDedupeEntry(candsRawDem99, {
+      cacheRoot: cacheDir99,
+      ttlMs: 0,
+      nowMs: t0_99 + 1000,
+    });
+    const traversalHit99 = await pipeBarrel99.lookupMatchDedupeEntry('../../etc/passwd', {
+      cacheRoot: cacheDir99,
+      ttlMs: 86400 * 1000,
+      nowMs: t0_99 + 1000,
+    });
+
+    // Materialize into isolated User B outDir and verify byte-exact copy + owner isolation
+    const userBOutDir99 = path.join(tmpRoot99, 'job-user-b', 'out');
+    const mat99 = await pipeBarrel99.materializeMatchDedupeToOutDir(hitUserB99, userBOutDir99, { filePrefix: 'dust2_user_b' });
+    const matBytesOk99 =
+      fs.readFileSync(mat99.overviewPath, 'utf8') === fs.readFileSync(ovSrc99, 'utf8') &&
+      fs.readFileSync(mat99.deepPath, 'utf8') === fs.readFileSync(dpSrc99, 'utf8') &&
+      fs.readFileSync(mat99.reportPath, 'utf8') === fs.readFileSync(rpSrc99, 'utf8') &&
+      fs.readFileSync(mat99.replayPath).equals(fs.readFileSync(gzSrc99));
+
+    let ownerIsoErr99 = false;
+    try {
+      pipeBarrel99.assertDemoJobAccess({ ownerKey: 'fb:user_alpha' }, { role: 'player', ownerKey: 'fb:user_bravo' });
+    } catch {
+      ownerIsoErr99 = true;
+    }
+
+    // Expired at t0 + 24h + 1s -> returns null and purges entry
+    const expiredHit99 = await pipeBarrel99.lookupMatchDedupeEntry(candsRawDem99, {
+      cacheRoot: cacheDir99,
+      ttlMs: 86400 * 1000,
+      nowMs: t0_99 + 86400 * 1000 + 1000,
+    });
+    const expiredCleaned99 = !fs.existsSync(path.join(cacheDir99, candsRawDem99[0]));
+
+    // Eviction when maxEntries = 1
+    const hExtra99 = pipeBarrel99.computeAnonymousMatchHash({ demSha256: 'c'.repeat(64) });
+    await pipeBarrel99.storeMatchDedupeEntry(
+      { matchHashes: [hExtra99], overviewPath: ovSrc99, deepPath: dpSrc99, reportPath: rpSrc99 },
+      { cacheRoot: cacheDir99, ttlMs: 86400 * 1000, maxEntries: 1, nowMs: t0_99 + 2000 }
+    );
+    const statsAfterEvict99 = await pipeBarrel99.getMatchDedupeStats({
+      cacheRoot: cacheDir99,
+      ttlMs: 86400 * 1000,
+      nowMs: t0_99 + 3000,
+    });
+
+    const dedupeOk99 =
+      storedHashes99.length === 2 &&
+      zeroPiiOnDisk99 === true &&
+      Boolean(hitUserB99 && hitUserB99.matchHash === candsRawDem99[0]) &&
+      disabledHit99 === null &&
+      traversalHit99 === null &&
+      matBytesOk99 === true &&
+      ownerIsoErr99 === true &&
+      expiredHit99 === null &&
+      expiredCleaned99 === true &&
+      statsAfterEvict99.entries === 1 &&
+      statsAfterEvict99.hits >= 1 &&
+      runnerSrc99.includes('lookupMatchDedupeEntry') &&
+      runnerSrc99.includes('storeMatchDedupeEntry') &&
+      jobStoreSrc99.includes('cleanupExpiredMatchDedupeEntries');
+
+    // 4) GET /api/health execution & Zero-Secret redaction verification
+    const registeredGetHandlers99 = new Map();
+    const mockApp99 = {
+      get: (routePath, fn) => registeredGetHandlers99.set(routePath, fn),
+      post: () => {},
+    };
+    publicRoutesMod99.registerPublicRoutes(mockApp99, {
+      rootDir: ROOT_DIR,
+      requirePlayerAuth: async () => ({}),
+    });
+    const healthHandler99 = registeredGetHandlers99.get('/api/health');
+    const healthHeaders99 = {};
+    let healthStatus99 = 0;
+    let healthBody99 = null;
+    await healthHandler99(
+      { headers: {}, ip: '127.0.0.1', socket: { remoteAddress: '127.0.0.1' } },
+      {
+        set: (k, v) => { healthHeaders99[String(k).toLowerCase()] = String(v); },
+        status: (code) => {
+          healthStatus99 = code;
+          return {
+            json: (obj) => { healthBody99 = obj; },
+          };
+        },
+      },
+      (err) => { throw err; }
+    );
+
+    const syntheticHealth99 = publicRoutesMod99.buildPublicHealthPayload({
+      appRole: 'web',
+      queueStats: {
+        driver: 'redis',
+        appRole: 'web',
+        workerEnabled: false,
+        configured: true,
+        connected: false,
+        endpoint: 'rediss://user:UltraSecretRedisPass99@private-redis.internal:6380/0',
+        queueName: 'internal:secret:queue',
+        maxConcurrent: 4,
+        maxQueued: 12,
+      },
+      decompression: {
+        allowNativeBzip2: true,
+        preferredEngine: 'lbzip2',
+        nativeTools: { lbzip2: '/usr/local/bin/lbzip2', bzip2: '/usr/bin/bzip2' },
+      },
+      dedupeStats: { enabled: true, ttlSec: 86400, entries: 3, totalBytes: 4096, hits: 7, misses: 2 },
+    });
+    const syntheticJson99 = JSON.stringify(syntheticHealth99);
+    const healthJson99 = JSON.stringify(healthBody99 || {});
+    const healthOk99 =
+      typeof healthHandler99 === 'function' &&
+      healthStatus99 === 200 &&
+      healthHeaders99['cache-control'] === 'no-store' &&
+      healthBody99?.ok === true &&
+      healthBody99?.status === 'healthy' &&
+      typeof healthBody99?.queue?.driver === 'string' &&
+      typeof healthBody99?.decompression?.preferredEngine === 'string' &&
+      typeof healthBody99?.dedupe?.ttlSec === 'number' &&
+      !healthJson99.includes('AIza') &&
+      !healthJson99.includes('ADMIN_PIN') &&
+      syntheticHealth99.status === 'degraded' &&
+      !syntheticJson99.includes('UltraSecretRedisPass99') &&
+      !syntheticJson99.includes('private-redis.internal') &&
+      !syntheticJson99.includes('internal:secret:queue') &&
+      !syntheticJson99.includes('/usr/local/bin/lbzip2') &&
+      Array.isArray(syntheticHealth99.decompression.nativeTools) &&
+      syntheticHealth99.decompression.nativeTools.includes('lbzip2');
+
+    ok99 = Boolean(envOk99 && hashOk99 && dedupeOk99 && healthOk99);
+    detail99 = `env=${envOk99}, hash=${hashOk99}, dedupe=${dedupeOk99}, health=${healthOk99}`;
+  } catch (err) {
+    ok99 = false;
+    detail99 = err?.stack || err?.message || String(err);
+  } finally {
+    fs.rmSync(tmpRoot99, { recursive: true, force: true });
+  }
+  assert(
+    ok99,
+    'v5.0 Action 4.1.3: Zero-secret GET /api/health endpoint & anonymous 24h match_hash deduplication with cross-user isolation',
+    detail99,
+    'v5.0 Action 4.1.3 Health Endpoint & Anonymous Match Deduplication PASSED'
+  );
+}
+
+// =====================================================================
+// [100] v5.0 Action 4.2.1 — Multi-Stage Dockerfile, docker-compose.yml & Caddyfile
+// =====================================================================
+console.log('\n[100] Checking v5.0 Action 4.2.1: /deploy Container Stack & Zero-Secrets...');
+{
+  let ok100 = false;
+  let detail100 = '';
+  try {
+    const dockerfilePath100 = path.join(ROOT_DIR, 'deploy/Dockerfile');
+    const composePath100 = path.join(ROOT_DIR, 'deploy/docker-compose.yml');
+    const caddyPath100 = path.join(ROOT_DIR, 'deploy/Caddyfile');
+    const dockerignorePath100 = path.join(ROOT_DIR, '.dockerignore');
+
+    const existsOk100 =
+      fs.existsSync(dockerfilePath100) &&
+      fs.existsSync(composePath100) &&
+      fs.existsSync(caddyPath100) &&
+      fs.existsSync(dockerignorePath100);
+
+    const dfSrc = fs.readFileSync(dockerfilePath100, 'utf8');
+    const dcSrc = fs.readFileSync(composePath100, 'utf8');
+    const cfSrc = fs.readFileSync(caddyPath100, 'utf8');
+    const diSrc = fs.readFileSync(dockerignorePath100, 'utf8');
+
+    const secretPattern100 = /AIza[0-9A-Za-z_-]{20,}|GOCSPX-[0-9A-Za-z_-]+|sk-[0-9A-Za-z]{20,}|--requirepass\s+\S+|GEMINI_API_KEY\s*[:=]\s*['"]?[A-Za-z0-9_-]{12,}|ADMIN_PIN\s*[:=]\s*['"]?[0-9A-Za-z]{3,}/;
+    const noSecrets100 =
+      !secretPattern100.test(dfSrc) &&
+      !secretPattern100.test(dcSrc) &&
+      !secretPattern100.test(cfSrc);
+
+    // Dockerfile checks: multi-stage, lbzip2, non-root USER, HEALTHCHECK, read-only code & writable tmp/data
+    const fromCount100 = (dfSrc.match(/^FROM\s+/gm) || []).length;
+    const dfOk100 =
+      fromCount100 >= 2 &&
+      dfSrc.includes('AS deps') &&
+      dfSrc.includes('AS runtime') &&
+      /\blbzip2\b/.test(dfSrc) &&
+      /\bbzip2\b/.test(dfSrc) &&
+      /\btini\b/.test(dfSrc) &&
+      /^USER\s+matchmind\b/m.test(dfSrc) &&
+      !/^USER\s+root\b/m.test(dfSrc) &&
+      dfSrc.includes('HEALTHCHECK') &&
+      dfSrc.includes('/api/health') &&
+      dfSrc.includes('EXPOSE 3000') &&
+      dfSrc.includes('CMD ["node", "server.js"]');
+
+    // docker-compose.yml checks: zero tabs, all 4 services, optional profiles for worker & redis, security_opt, non-exposed redis
+    const hasTabs100 = /\t/.test(dcSrc);
+    const redisBlock100 = dcSrc.slice(dcSrc.indexOf('  redis:'), dcSrc.indexOf('  caddy:'));
+    const dcOk100 =
+      !hasTabs100 &&
+      dcSrc.includes('name: matchmind-cs2') &&
+      dcSrc.includes('\n  app:\n') &&
+      dcSrc.includes('\n  worker:\n') &&
+      dcSrc.includes('\n  redis:\n') &&
+      dcSrc.includes('\n  caddy:\n') &&
+      dcSrc.includes('profiles: ["worker", "scale"]') &&
+      dcSrc.includes('profiles: ["redis", "worker", "scale"]') &&
+      !redisBlock100.includes('ports:') &&
+      dcSrc.includes('127.0.0.1:${APP_BIND_PORT:-3000}:3000') &&
+      (dcSrc.match(/no-new-privileges:true/g) || []).length === 4 &&
+      dcSrc.includes('/api/health') &&
+      dcSrc.includes('./Caddyfile:/etc/caddy/Caddyfile:ro');
+
+    // Caddyfile balanced braces, domain env var, 620MB upload, streaming flush, popup-safe COOP
+    let braceDepth100 = 0;
+    let braceBalanced100 = true;
+    for (const ch of cfSrc) {
+      if (ch === '{') braceDepth100 += 1;
+      else if (ch === '}') {
+        braceDepth100 -= 1;
+        if (braceDepth100 < 0) braceBalanced100 = false;
+      }
+    }
+    if (braceDepth100 !== 0) braceBalanced100 = false;
+    const cfOk100 =
+      braceBalanced100 &&
+      cfSrc.includes('{$MATCHMIND_DOMAIN:localhost}') &&
+      cfSrc.includes('encode zstd gzip') &&
+      cfSrc.includes('max_size 620MB') &&
+      cfSrc.includes('reverse_proxy app:3000') &&
+      cfSrc.includes('flush_interval -1') &&
+      cfSrc.includes('Cross-Origin-Opener-Policy "same-origin-allow-popups"');
+
+    const diOk100 =
+      diSrc.includes('.env') &&
+      diSrc.includes('.data/') &&
+      diSrc.includes('node_modules/') &&
+      diSrc.includes('*.dem.bz2');
+
+    ok100 = Boolean(existsOk100 && noSecrets100 && dfOk100 && dcOk100 && cfOk100 && diOk100);
+    detail100 = `exists=${existsOk100}, zeroSecrets=${noSecrets100}, dockerfile=${dfOk100}, compose=${dcOk100}, caddy=${cfOk100}, ignore=${diOk100}`;
+  } catch (err) {
+    ok100 = false;
+    detail100 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok100,
+    'v5.0 Action 4.2.1: Multi-stage Dockerfile (lbzip2, non-root, /api/health HEALTHCHECK), docker-compose.yml (app, optional worker/redis, caddy), Caddyfile & .dockerignore with zero hardcoded secrets',
+    detail100,
+    'v5.0 Action 4.2.1 Container Deployment Stack PASSED'
+  );
+}
+
+// =====================================================================
+// [101] v5.0 Action 4.2.2 — .env.example Optional Self-Hosting Vars (Zero Secrets)
+// =====================================================================
+console.log('\n[101] Checking v5.0 Action 4.2.2: .env.example Optional Self-Hosting Vars & Zero Secrets...');
+{
+  let ok101 = false;
+  let detail101 = '';
+  try {
+    const envExPath101 = path.join(ROOT_DIR, '.env.example');
+    const envExText101 = fs.readFileSync(envExPath101, 'utf8');
+    const rawLines101 = envExText101.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+    const allEmptyPlaceholders101 =
+      rawLines101.length >= 35 &&
+      rawLines101.every((line) => /^[A-Z][A-Z0-9_]*=$/.test(line)) &&
+      !rawLines101.some((line) => line.startsWith('VITE_') || line.startsWith('NEXT_PUBLIC_'));
+
+    const keys101 = rawLines101.map((line) => line.slice(0, -1));
+    const uniqueSorted101 =
+      new Set(keys101).size === keys101.length &&
+      keys101.every((k, i) => i === 0 || keys101[i - 1].localeCompare(k, 'en') < 0);
+
+    const requiredSelfHost101 = [
+      'ALLOW_NATIVE_BZIP2',
+      'APP_BIND_PORT',
+      'APP_ROLE',
+      'DEDUPE_CACHE_MAX_BYTES',
+      'DEDUPE_CACHE_MAX_ENTRIES',
+      'DEDUPE_CACHE_TTL_SEC',
+      'MATCHMIND_DOMAIN',
+      'QUEUE_DRIVER',
+      'REDIS_URL',
+    ];
+    const preservedAiStudio101 = [
+      'ADMIN_PIN',
+      'APP_URL',
+      'BYOK_ENCRYPTION_SECRET',
+      'FACEIT_API_KEY',
+      'FIREBASE_API_KEY',
+      'FIRESTORE_DATABASE_ID',
+      'GEMINI_API_KEY',
+      'GOOGLE_CLIENT_SECRET',
+      'GOOGLE_SERVICE_ACCOUNT_JSON',
+      'PORT',
+      'SESSION_SECRET',
+      'STEAM_WEB_API_KEY',
+      'USER_VAULT_SECRET',
+    ];
+
+    const keySet101 = new Set(keys101);
+    const hasSelfHost101 = requiredSelfHost101.every((k) => keySet101.has(k));
+    const hasPreserved101 = preservedAiStudio101.every((k) => keySet101.has(k));
+
+    ok101 = Boolean(allEmptyPlaceholders101 && uniqueSorted101 && hasSelfHost101 && hasPreserved101);
+    detail101 = `count=${keys101.length}, empty=${allEmptyPlaceholders101}, sorted=${uniqueSorted101}, selfHost=${hasSelfHost101}, preserved=${hasPreserved101}`;
+  } catch (err) {
+    ok101 = false;
+    detail101 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok101,
+    'v5.0 Action 4.2.2: .env.example includes optional self-hosting placeholders with zero real values/secrets and preserves all AI Studio variables cleanly',
+    detail101,
+    'v5.0 Action 4.2.2 Self-Hosting .env.example Placeholders PASSED'
+  );
+}
+
+// =====================================================================
+// [102] v5.0 Action 4.2.3 — Self-Hosting Guide & Phase 4 Closing Gate
+// =====================================================================
+console.log('\n[102] Checking v5.0 Action 4.2.3: Self-Hosting Guide & Phase 4 Closing Gate...');
+{
+  let ok102 = false;
+  let detail102 = '';
+  try {
+    const guidePath102 = path.join(ROOT_DIR, 'docs', 'guides', 'SELF_HOSTING_GUIDE.md');
+    const docsIndexPath102 = path.join(ROOT_DIR, 'docs', 'DOCS_INDEX.md');
+    const phase4Files102 = [
+      path.join(ROOT_DIR, 'server', 'services', 'queue-adapter.js'),
+      path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'decompress.js'),
+      path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'match-dedupe.js'),
+      path.join(ROOT_DIR, 'deploy', 'Dockerfile'),
+      path.join(ROOT_DIR, 'deploy', 'docker-compose.yml'),
+      path.join(ROOT_DIR, 'deploy', 'Caddyfile'),
+      path.join(ROOT_DIR, '.dockerignore'),
+      path.join(ROOT_DIR, '.env.example'),
+      guidePath102,
+    ];
+
+    const allPhase4FilesExist102 = phase4Files102.every((p) => fs.existsSync(p));
+    const guideText102 = fs.readFileSync(guidePath102, 'utf8');
+    const docsIndexText102 = fs.readFileSync(docsIndexPath102, 'utf8');
+
+    const hasSizing102 =
+      guideText102.includes('۵ – ۵۰۰') &&
+      guideText102.includes('۱۰,۰۰۰') &&
+      guideText102.includes('۱۰۰,۰۰۰');
+    const hasSecurityAndDomain102 =
+      guideText102.includes('ufw') &&
+      guideText102.includes('MATCHMIND_DOMAIN') &&
+      guideText102.includes('Caddy') &&
+      guideText102.includes('Authorized domains') &&
+      guideText102.includes('chmod 600 .env') &&
+      guideText102.includes('openssl rand -hex 32');
+    const hasOpsSections102 =
+      guideText102.includes('--profile scale') &&
+      guideText102.includes('/api/health') &&
+      guideText102.includes('matchmind-cs2_matchmind_data') &&
+      guideText102.includes('docker stats') &&
+      guideText102.includes('build --pull') &&
+      guideText102.includes('Rollback');
+    const zeroSecretsInGuide102 = !/(AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z]{20,}|GOCSPX-[0-9A-Za-z_-]{15,})/.test(guideText102);
+    const docsIndexLinked102 =
+      docsIndexText102.includes('SELF_HOSTING_GUIDE.md') &&
+      docsIndexText102.includes('./guides/SELF_HOSTING_GUIDE.md');
+
+    ok102 = Boolean(
+      allPhase4FilesExist102 &&
+      hasSizing102 &&
+      hasSecurityAndDomain102 &&
+      hasOpsSections102 &&
+      zeroSecretsInGuide102 &&
+      docsIndexLinked102
+    );
+    detail102 = `files=${allPhase4FilesExist102}, sizing=${hasSizing102}, secDom=${hasSecurityAndDomain102}, ops=${hasOpsSections102}, zeroSecrets=${zeroSecretsInGuide102}, indexed=${docsIndexLinked102}`;
+  } catch (err) {
+    ok102 = false;
+    detail102 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok102,
+    'v5.0 Action 4.2.3: SELF_HOSTING_GUIDE.md covers 5/10k/100k VPS sizing, UFW, Caddy HTTPS, OAuth domains, backup/restore, monitoring, minimal-downtime updates, DOCS_INDEX link & zero secrets',
+    detail102,
+    'v5.0 Action 4.2.3 Self-Hosting Guide & Phase 4 Closing Gate PASSED'
+  );
+}
+
+// =====================================================================
+// [103] v5.0 Action 5.1.1 — Agentic AI Tool Allowlist Registry & Strict Validator
+// =====================================================================
+console.log('\n[103] Checking v5.0 Action 5.1.1: Agentic AI Tool Allowlist Registry & Strict Validator...');
+{
+  let ok103 = false;
+  let detail103 = '';
+  try {
+    const regPath103 = path.join(ROOT_DIR, 'server', 'services', 'ai-tools', 'registry.js');
+    const regCode103 = fs.readFileSync(regPath103, 'utf8');
+    const mod103 = await import(pathToFileURL(regPath103).href);
+
+    const expectedNames103 = [
+      'open_radar_replay',
+      'highlight_mistake_evidence',
+      'draw_strat_diagram',
+      'propose_goal',
+      'propose_practice_todos',
+      'compare_two_matches',
+    ];
+    const hasExact6103 =
+      Array.isArray(mod103.ALLOWLISTED_COACH_TOOL_NAMES) &&
+      mod103.ALLOWLISTED_COACH_TOOL_NAMES.length === 6 &&
+      expectedNames103.every((n) => mod103.ALLOWLISTED_COACH_TOOL_NAMES.includes(n));
+
+    const declsAll103 = mod103.getCoachGeminiFunctionDeclarations({ allowMutatingProposals: true });
+    const declsReadOnly103 = mod103.getCoachGeminiFunctionDeclarations({ allowMutatingProposals: false });
+    const schemasStrict103 =
+      declsAll103.length === 6 &&
+      declsReadOnly103.length === 3 &&
+      declsAll103.every(
+        (d) =>
+          d.type === 'function' &&
+          d.parameters?.type === 'object' &&
+          d.parameters?.additionalProperties === false
+      );
+
+    // Valid calls for all 6 tools (including 0 and 1024 exact strat boundaries + HTML neutralization)
+    const vRadar103 = mod103.validateCoachToolCall({
+      id: 'call_1',
+      name: 'open_radar_replay',
+      arguments: { matchId: 'match_mirage_01', roundNumber: 12, startSec: 42.5, focusPlayerId: '76561198000000001' },
+    });
+    const vMistake103 = mod103.validateCoachToolCall({
+      name: 'highlight_mistake_evidence',
+      arguments: { matchId: 'match_mirage_01', roundNumber: 7, mistakeCode: 'UNTRADED_EARLY_DEATH' },
+    });
+    const vStrat103 = mod103.validateCoachToolCall({
+      name: 'draw_strat_diagram',
+      arguments: {
+        mapSlug: 'de_dust2',
+        side: 'T',
+        title: 'A Long Split <script>x</script>',
+        notes: 'Smoke CT cross before swing',
+        elements: [
+          { type: 'arrow', x: 0, y: 1024, x2: 512, y2: 240, label: 'Entry' },
+          { type: 'smoke', x: 640, y: 310, label: 'CT Cross' },
+        ],
+      },
+    });
+    const vGoal103 = mod103.validateCoachToolCall({
+      name: 'propose_goal',
+      arguments: { title: 'Lower early deaths below 10%', metricKey: 'early_death_pct', targetValue: 10, timeframeMatches: 5 },
+    });
+    const vTodos103 = mod103.validateCoachToolCall({
+      name: 'propose_practice_todos',
+      arguments: {
+        items: [
+          { title: 'Practice A Ramp smoke lineup', category: 'utility', mapSlug: 'de_mirage', priority: 'high' },
+          { title: '15 min counter-strafe bots', category: 'aim', priority: 'med' },
+        ],
+      },
+    });
+    const vCompare103 = mod103.validateCoachToolCall({
+      name: 'compare_two_matches',
+      arguments: { matchIdA: 'match_a', matchIdB: 'match_b', focusMetrics: ['match_rating', 'adr', 'kd_ratio'] },
+    });
+
+    const allValidOk103 =
+      vRadar103.ok && vRadar103.requiresConfirmation === false && vRadar103.executionMode === 'client_action' &&
+      vMistake103.ok && vMistake103.requiresConfirmation === false &&
+      vStrat103.ok && vStrat103.requiresConfirmation === true && vStrat103.args.mapSlug === 'dust2' && !vStrat103.args.title.includes('<') &&
+      vGoal103.ok && vGoal103.requiresConfirmation === true && vGoal103.executionMode === 'proposal' &&
+      vTodos103.ok && vTodos103.requiresConfirmation === true && vTodos103.args.items[0].mapSlug === 'mirage' &&
+      vCompare103.ok && vCompare103.requiresConfirmation === false;
+
+    // Adversarial rejections
+    const fakeToolsRejected103 = [
+      mod103.validateCoachToolCall({ name: 'delete_account', arguments: {} }),
+      mod103.validateCoachToolCall({ name: 'shell_exec', arguments: { cmd: 'whoami' } }),
+      mod103.validateCoachToolCall({ name: '__proto__', arguments: {} }),
+      mod103.validateCoachToolCall({ name: 'fetch_url', arguments: { url: 'http://127.0.0.1' } }),
+    ].every((r) => r.ok === false && r.errorCode === 'UNKNOWN_TOOL');
+
+    const unknownFieldsRejected103 = [
+      mod103.validateCoachToolCall({
+        name: 'open_radar_replay',
+        arguments: { matchId: 'm1', roundNumber: 1, startSec: 5, extraHack: true },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'draw_strat_diagram',
+        arguments: {
+          mapSlug: 'mirage',
+          side: 'CT',
+          title: 'Valid',
+          elements: [{ type: 'smoke', x: 500, y: 500, injectedProp: 'bad' }],
+        },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'propose_practice_todos',
+        arguments: { items: [{ title: 'Drill', category: 'aim', priority: 'high', role: 'admin' }] },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'propose_goal',
+        arguments: JSON.parse('{"title":"Goal","metricKey":"adr","targetValue":85,"timeframeMatches":5,"__proto__":{"polluted":true}}'),
+      }),
+    ].every((r) => r.ok === false && (r.errorCode === 'UNKNOWN_FIELD' || r.errorCode === 'FORBIDDEN_KEY'));
+
+    const coordBoundsRejected103 = [
+      mod103.validateCoachToolCall({
+        name: 'draw_strat_diagram',
+        arguments: { mapSlug: 'mirage', side: 'T', title: 'OOB X-', elements: [{ type: 'smoke', x: -1, y: 500 }] },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'draw_strat_diagram',
+        arguments: { mapSlug: 'mirage', side: 'T', title: 'OOB X+', elements: [{ type: 'smoke', x: 1025, y: 500 }] },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'draw_strat_diagram',
+        arguments: { mapSlug: 'mirage', side: 'T', title: 'OOB Y-', elements: [{ type: 'player', x: 100, y: -0.1 }] },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'draw_strat_diagram',
+        arguments: { mapSlug: 'mirage', side: 'T', title: 'OOB Y+', elements: [{ type: 'flash', x: 100, y: 1024.1 }] },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'draw_strat_diagram',
+        arguments: { mapSlug: 'mirage', side: 'T', title: 'OOB X2', elements: [{ type: 'arrow', x: 10, y: 10, x2: 1100, y2: 20 }] },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'draw_strat_diagram',
+        arguments: { mapSlug: 'mirage', side: 'T', title: 'No X2', elements: [{ type: 'arrow', x: 10, y: 10 }] },
+      }),
+    ].every((r) => r.ok === false && (r.errorCode === 'INVALID_COORDINATE' || r.errorCode === 'MISSING_COORDINATE'));
+
+    const domainBoundsRejected103 = [
+      mod103.validateCoachToolCall({ name: 'open_radar_replay', arguments: { matchId: '../etc/passwd', roundNumber: 1, startSec: 10 } }),
+      mod103.validateCoachToolCall({ name: 'open_radar_replay', arguments: { matchId: 'm1', roundNumber: 61, startSec: 10 } }),
+      mod103.validateCoachToolCall({ name: 'open_radar_replay', arguments: { matchId: 'm1', roundNumber: 2, startSec: 181 } }),
+      mod103.validateCoachToolCall({ name: 'highlight_mistake_evidence', arguments: { matchId: 'm1', roundNumber: 2, mistakeCode: 'INVENTED_CODE' } }),
+      mod103.validateCoachToolCall({ name: 'propose_goal', arguments: { title: 'Goal', metricKey: 'hs_pct', targetValue: 105, timeframeMatches: 5 } }),
+      mod103.validateCoachToolCall({ name: 'propose_goal', arguments: { title: 'Goal', metricKey: 'adr', targetValue: 85, timeframeMatches: 7 } }),
+      mod103.validateCoachToolCall({
+        name: 'propose_practice_todos',
+        arguments: {
+          items: [1, 2, 3, 4, 5, 6].map((n) => ({ title: `Task ${n}`, category: 'aim', priority: 'low' })),
+        },
+      }),
+      mod103.validateCoachToolCall({
+        name: 'compare_two_matches',
+        arguments: { matchIdA: 'same_m', matchIdB: 'same_m', focusMetrics: ['adr'] },
+      }),
+    ].every((r) => r.ok === false);
+
+    const batchRes103 = mod103.validateCoachToolCallsBatch([
+      { name: 'open_radar_replay', arguments: { matchId: 'm1', roundNumber: 1, startSec: 10 } },
+      { name: 'open_radar_replay', arguments: { matchId: 'm1', roundNumber: 2, startSec: 20 } },
+      { name: 'open_radar_replay', arguments: { matchId: 'm1', roundNumber: 3, startSec: 30 } },
+      { name: 'open_radar_replay', arguments: { matchId: 'm1', roundNumber: 4, startSec: 40 } },
+    ]);
+    const batchCapped103 =
+      batchRes103.accepted.length === 3 &&
+      batchRes103.truncatedCount === 1 &&
+      batchRes103.rejected[0]?.errorCode === 'TOOL_CALL_LIMIT_EXCEEDED';
+
+    const zeroClubLeak103 = !/بهاره|فرتنگ|bahare|fartang|lobby/i.test(regCode103) && ({}).polluted === undefined;
+
+    ok103 = Boolean(
+      hasExact6103 &&
+      schemasStrict103 &&
+      allValidOk103 &&
+      fakeToolsRejected103 &&
+      unknownFieldsRejected103 &&
+      coordBoundsRejected103 &&
+      domainBoundsRejected103 &&
+      batchCapped103 &&
+      zeroClubLeak103
+    );
+    detail103 = `6tools=${hasExact6103}, schemas=${schemasStrict103}, valid=${allValidOk103}, fakeRej=${fakeToolsRejected103}, unkRej=${unknownFieldsRejected103}, oobRej=${coordBoundsRejected103}, domRej=${domainBoundsRejected103}, batchCap=${batchCapped103}, zeroLeak=${zeroClubLeak103}`;
+  } catch (err) {
+    ok103 = false;
+    detail103 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok103,
+    'v5.0 Action 5.1.1: ai-tools/registry.js defines strict schemas for all 6 allowlisted tools, rejects fake tools, unknown/prototype fields, and out-of-bounds [0..1024] coords',
+    detail103,
+    'v5.0 Action 5.1.1 Agentic AI Tool Allowlist Registry PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;
@@ -16774,6 +20257,9 @@ if (failed > 0) {
   process.exit(1);
 }
 console.log('RESULT: PASSED');
+
+
+
 
 
 

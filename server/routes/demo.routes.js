@@ -46,6 +46,10 @@ import {
   cleanupExpiredDemoJobs,
   refundDemoJobQuotaOnce,
   chargeDemoJobQuotaOnce,
+  MAX_REPLAY_ASSET_BYTES,
+  REPLAY_ASSET_MIME_TYPE,
+  validateReplayAssetSize,
+  normalizeReplayAssetMeta,
   downloadAndProcessDemoFromUrl,
   streamLocalFileToPersonalDrive,
 } from '../services/demo-pipeline.js';
@@ -637,6 +641,8 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         syncSource: job.syncSource || '',
         externalMatchKey: job.externalMatchKey || '',
         sourceSha256: job.sourceSha256 || '',
+        matchHash: job.matchHash || '',
+        dedupeHit: Boolean(job.dedupeHit),
         quota: getUserQuotaSnapshot({
           uid: resolveUserQuotaKey(auth),
           isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
@@ -687,16 +693,30 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       const secondaryFileName = path.basename(secondaryPath);
       const reportFileName = path.basename(reportPath);
 
+      const filesList = [
+        { kind: 'primary', fileName: primaryFileName, sizeBytes: stPrimary.size },
+        { kind: 'secondary', fileName: secondaryFileName, sizeBytes: stSecondary.size },
+        { kind: 'report', fileName: reportFileName, sizeBytes: stReport.size },
+      ];
+      const replayPath = job.replayPath || '';
+      if (replayPath && isPathInsideDir(replayPath, job.dir)) {
+        const stReplay = await fs.promises.stat(replayPath).catch(() => null);
+        if (stReplay?.isFile() && validateReplayAssetSize(stReplay.size).ok) {
+          filesList.push({
+            kind: 'replay',
+            fileName: path.basename(replayPath),
+            sizeBytes: stReplay.size,
+            mimeType: REPLAY_ASSET_MIME_TYPE,
+          });
+        }
+      }
+
       res.json({
         ok: true,
         jobId: job.id,
         defaultFolderName: job.defaultFolderName || job.preview?.defaultFolderName || 'CS2 Match',
         contractFormat: primaryFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
-        files: [
-          { kind: 'primary', fileName: primaryFileName, sizeBytes: stPrimary.size },
-          { kind: 'secondary', fileName: secondaryFileName, sizeBytes: stSecondary.size },
-          { kind: 'report', fileName: reportFileName, sizeBytes: stReport.size },
-        ],
+        files: filesList,
       });
     } catch (err) {
       next(err);
@@ -708,7 +728,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       const auth = await requireAdminOrPlayer(req, req.headers['x-admin-pin'], { allowPublicUser: true });
       const jobId = validateDemoJobId(req.params.jobId);
       const kind = String(req.params.kind || '').trim();
-      if (!['primary', 'secondary', 'report'].includes(kind)) {
+      if (!['primary', 'secondary', 'report', 'replay'].includes(kind)) {
         throw createError('نوع فایل درخواستی معتبر نیست.', 400);
       }
       const job = await getOrRestoreDemoJob(jobId);
@@ -724,7 +744,9 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         ? (job.overviewPath || job.matchPath || '')
         : kind === 'secondary'
           ? (job.deepPath || job.rawPath || '')
-          : (job.reportPath || '');
+          : kind === 'replay'
+            ? (job.replayPath || '')
+            : (job.reportPath || '');
 
       const resolvedPath = path.resolve(targetPath);
       if (!targetPath || !isPathInsideDir(targetPath, job.dir)) {
@@ -734,6 +756,12 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       const stat = await fs.promises.stat(resolvedPath).catch(() => null);
       if (!stat || !stat.isFile()) {
         throw createError('فایل خروجی مورد نظر روی سرور یافت نشد.', 404);
+      }
+      if (kind === 'replay') {
+        const sizeCheck = validateReplayAssetSize(stat.size);
+        if (!sizeCheck.ok) {
+          throw createError(`حجم فایل ریپلی باینری از سقف مجاز (${Math.round(MAX_REPLAY_ASSET_BYTES / 1048576)} مگابایت) بیشتر است.`, 413);
+        }
       }
 
       job.updatedAt = Date.now();
@@ -788,11 +816,12 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         return sliceStream.pipe(res);
       }
 
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Type', kind === 'replay' ? REPLAY_ASSET_MIME_TYPE : 'application/json; charset=utf-8');
       res.setHeader('X-Accel-Buffering', 'no');
 
       const acceptEnc = String(req.headers['accept-encoding'] || '');
-      const useGzip = totalSize > 64 * 1024 && /\bgzip\b/i.test(acceptEnc);
+      // Never double-gzip an already gzipped replay.bin.gz binary asset.
+      const useGzip = kind !== 'replay' && totalSize > 64 * 1024 && /\bgzip\b/i.test(acceptEnc);
       const fileStream = fs.createReadStream(resolvedPath);
       fileStream.on('error', (streamErr) => {
         console.error('[DemoDownload] File stream error:', streamErr?.message || streamErr);
@@ -883,8 +912,23 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       const primaryFileName = path.basename(primaryPath);
       const secondaryFileName = path.basename(secondaryPath);
       const reportFileName = path.basename(reportPath);
-      const totalBytes = Math.max(1, stPrimary.size + stSecondary.size + stReport.size);
-      const progressByFile = { primary: 0, secondary: 0, report: 0 };
+
+      let validReplayPath = '';
+      let replayFileName = '';
+      let replaySizeBytes = 0;
+      const candidateReplayPath = job.replayPath || '';
+      if (candidateReplayPath && isPathInsideDir(candidateReplayPath, job.dir)) {
+        const stReplay = await fs.promises.stat(candidateReplayPath).catch(() => null);
+        if (stReplay?.isFile() && validateReplayAssetSize(stReplay.size).ok) {
+          validReplayPath = candidateReplayPath;
+          replayFileName = path.basename(candidateReplayPath);
+          replaySizeBytes = stReplay.size;
+        }
+      }
+
+      const fileCount = validReplayPath ? 4 : 3;
+      const totalBytes = Math.max(1, stPrimary.size + stSecondary.size + stReport.size + replaySizeBytes);
+      const progressByFile = { primary: 0, secondary: 0, report: 0, replay: 0 };
 
       // Stream NDJSON progress events so the client sees live server->Drive transfer
       // and proxy idle timeouts never interrupt large demo uploads.
@@ -900,7 +944,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
 
       const startedAt = Date.now();
       const emitTransferProgress = () => {
-        const done = progressByFile.primary + progressByFile.secondary + progressByFile.report;
+        const done = progressByFile.primary + progressByFile.secondary + progressByFile.report + progressByFile.replay;
         const pct = Math.min(96, Math.max(18, 18 + Math.round((done / totalBytes) * 78)));
         writeEvent({
           type: 'progress',
@@ -916,11 +960,11 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         pct: 18,
         uploadedBytes: 0,
         totalBytes,
-        detail: `شروع انتقال مستقیم ۳ فایل دمو (${(totalBytes / 1048576).toFixed(1)} MB) از سرور به گوگل درایو...`,
+        detail: `شروع انتقال مستقیم ${fileCount} فایل دمو (${(totalBytes / 1048576).toFixed(1)} MB) از سرور به گوگل درایو...`,
       });
 
       try {
-        const [uploadedPrimary, uploadedSecondary, uploadedReport] = await Promise.all([
+        const uploadTasks = [
           streamLocalFileToPersonalDrive(driveToken, {
             filePath: primaryPath,
             fileName: primaryFileName,
@@ -939,7 +983,19 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
             parentId: folderId,
             onBytes: (b) => { progressByFile.report = b; emitTransferProgress(); },
           }),
-        ]);
+        ];
+        if (validReplayPath) {
+          uploadTasks.push(
+            streamLocalFileToPersonalDrive(driveToken, {
+              filePath: validReplayPath,
+              fileName: replayFileName,
+              parentId: folderId,
+              mimeType: REPLAY_ASSET_MIME_TYPE,
+              onBytes: (b) => { progressByFile.replay = b; emitTransferProgress(); },
+            })
+          );
+        }
+        const [uploadedPrimary, uploadedSecondary, uploadedReport, uploadedReplay = null] = await Promise.all(uploadTasks);
 
         const finalQuota = chargeDemoJobQuotaOnce(job);
         await persistDemoJobMeta(job).catch(() => {});
@@ -947,10 +1003,14 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         let hasReplayFrames = false;
         let replayFrameCount = 0;
         let deepBytes = stSecondary.size;
+        let rawReplayAsset = null;
         try {
           const repRaw = await fs.promises.readFile(reportPath, 'utf8');
           const repJson = JSON.parse(repRaw);
           const firstRes = Array.isArray(repJson?.results) ? repJson.results[0] : repJson;
+          if (firstRes?.replay_asset && typeof firstRes.replay_asset === 'object') {
+            rawReplayAsset = firstRes.replay_asset;
+          }
           const snapRows = Number(firstRes?.dataset_record_counts?.replay_snapshots);
           const stage = String(firstRes?.budget_compaction_stage || '');
           if (Number.isFinite(snapRows) && snapRows > 0 && stage !== 'snapshots_omitted_budget') {
@@ -962,16 +1022,32 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
             deepBytes = Math.round(repDeepBytes);
           }
         } catch {}
-        if (!hasReplayFrames) {
-          try {
-            const ovRaw = await fs.promises.readFile(primaryPath, 'utf8');
-            const ovJson = JSON.parse(ovRaw);
+        try {
+          const ovRaw = await fs.promises.readFile(primaryPath, 'utf8');
+          const ovJson = JSON.parse(ovRaw);
+          if (!rawReplayAsset && (ovJson?.replay_asset || ovJson?.provenance?.replay_asset)) {
+            rawReplayAsset = ovJson.replay_asset || ovJson.provenance.replay_asset;
+          }
+          if (!hasReplayFrames) {
             const posCov = ovJson?.coverage?.player_positions;
             if (posCov && Number(posCov.record_count) > 0 && (posCov.status === 'available' || posCov.status === 'partial')) {
               hasReplayFrames = true;
               replayFrameCount = Math.round(Number(posCov.record_count));
             }
-          } catch {}
+          }
+        } catch {}
+        const replayAsset = normalizeReplayAssetMeta(
+          rawReplayAsset
+            ? {
+                ...rawReplayAsset,
+                ...(replayFileName ? { file: uploadedReplay?.name || replayFileName } : {}),
+                ...(replaySizeBytes > 0 ? { size_bytes: replaySizeBytes } : {}),
+              }
+            : null
+        );
+        if (replayAsset && Number(replayAsset.frame_count) > 0) {
+          hasReplayFrames = true;
+          replayFrameCount = replayAsset.frame_count;
         }
 
         writeEvent({
@@ -984,6 +1060,8 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           deepFileId: uploadedSecondary.id || '',
           deepFileName: uploadedSecondary.name || secondaryFileName,
           reportFileId: uploadedReport.id || '',
+          ...(uploadedReplay?.id ? { replayFileId: uploadedReplay.id, replayFileName: uploadedReplay.name || replayFileName, replayBytes: replaySizeBytes } : {}),
+          ...(replayAsset ? { replayAsset } : {}),
           contractFormat: primaryFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
           hasReplayFrames,
           replayFrameCount,

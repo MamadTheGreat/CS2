@@ -3152,6 +3152,538 @@ body.is-modal-open {
 }
 
 /* ==========================================================================
+   Interactive SVG Round Swing & Win-Probability Chart Component (v5.0)
+   Bilingual (FA RTL / EN LTR), strictly logical properties, zero-pill restraint.
+   ========================================================================== */
+.cs2-swing {
+  --sw-pos: var(--accent-primary, #c8f36b);
+  --sw-neg: var(--accent-danger, #ff6269);
+  --sw-ct: var(--accent-ct, #38bdf8);
+  --sw-t: var(--accent-t, #f59e0b);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding-block: var(--sp-4);
+  padding-inline: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  color: var(--ink-primary);
+  min-width: 0;
+}
+
+.cs2-swing--compact {
+  padding-block: var(--sp-3);
+  padding-inline: var(--sp-3);
+  gap: var(--sp-2);
+}
+
+.cs2-swing__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.cs2-swing__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: start;
+}
+
+.cs2-swing__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-h3);
+  color: var(--ink-primary);
+}
+
+.cs2-swing__sub {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.cs2-swing__modes {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+}
+
+.cs2-swing__mode-btn {
+  min-height: 32px;
+  padding-block: 4px;
+  padding-inline: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-body);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.cs2-swing__mode-btn:hover {
+  color: var(--ink-primary);
+  background-color: var(--bg-surface-3);
+}
+
+.cs2-swing__mode-btn.is-active {
+  color: var(--ink-on-accent);
+  background-color: var(--sw-pos);
+  border-color: var(--sw-pos);
+}
+
+.cs2-swing__mode-btn:focus-visible,
+.cs2-swing__replay-btn:focus-visible,
+.cs2-swing__round-col:focus-visible,
+.cs2-swing__wp-node:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.cs2-swing__kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: var(--sp-2);
+}
+
+.cs2-swing__kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+  text-align: start;
+  min-width: 0;
+}
+
+.cs2-swing__kpi-label {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.cs2-swing__kpi-val {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs2-swing__kpi-val.is-positive {
+  color: var(--sw-pos);
+}
+
+.cs2-swing__kpi-val.is-negative {
+  color: var(--sw-neg);
+}
+
+.cs2-swing__kpi-val.is-neutral {
+  color: var(--ink-secondary);
+}
+
+.cs2-swing__stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.cs2-swing__svg-wrap {
+  width: 100%;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  padding-block: var(--sp-2);
+  padding-inline: var(--sp-1);
+  overflow: hidden;
+}
+
+.cs2-swing__bars-svg,
+.cs2-swing__wp-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.cs2-swing__grid-line {
+  stroke: rgba(148, 163, 184, 0.14);
+  stroke-width: 1;
+}
+
+.cs2-swing__zero-line {
+  stroke: rgba(237, 242, 245, 0.34);
+  stroke-width: 1.2;
+}
+
+.cs2-swing__wp-midline {
+  stroke: rgba(237, 242, 245, 0.28);
+  stroke-width: 1.1;
+  stroke-dasharray: 4 4;
+}
+
+.cs2-swing__axis-text {
+  fill: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs2-swing__axis-x.is-active {
+  fill: var(--ink-primary);
+  font-weight: var(--fw-bold);
+}
+
+.cs2-swing__round-col {
+  cursor: pointer;
+  outline: none;
+}
+
+.cs2-swing__col-bg {
+  fill: transparent;
+  transition: fill var(--dur-fast) var(--ease-out);
+}
+
+.cs2-swing__round-col:hover .cs2-swing__col-bg {
+  fill: rgba(237, 242, 245, 0.04);
+}
+
+.cs2-swing__round-col.is-active .cs2-swing__col-bg {
+  fill: rgba(56, 189, 248, 0.09);
+  stroke: rgba(56, 189, 248, 0.36);
+  stroke-width: 1;
+}
+
+.cs2-swing__bar {
+  transition: opacity var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
+  opacity: 0.86;
+}
+
+.cs2-swing__round-col:hover .cs2-swing__bar,
+.cs2-swing__round-col.is-active .cs2-swing__bar {
+  opacity: 1;
+}
+
+.cs2-swing__round-col.is-active .cs2-swing__bar {
+  stroke: #edf2f5;
+  stroke-width: 1.25;
+}
+
+.cs2-swing__bar-null {
+  stroke: var(--ink-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.cs2-swing__tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-block: 8px;
+  padding-inline: 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-2);
+  text-align: start;
+}
+
+.cs2-swing__tip-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.cs2-swing__tip-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background-color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.cs2-swing__tooltip.is-positive .cs2-swing__tip-swatch {
+  background-color: var(--sw-pos);
+}
+
+.cs2-swing__tooltip.is-negative .cs2-swing__tip-swatch {
+  background-color: var(--sw-neg);
+}
+
+.cs2-swing__tip-title {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+  min-width: 0;
+}
+
+.cs2-swing__tip-res {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-secondary);
+}
+
+.cs2-swing__tip-res.is-w {
+  color: var(--sw-pos);
+}
+
+.cs2-swing__tip-res.is-l {
+  color: var(--sw-neg);
+}
+
+.cs2-swing__tip-val {
+  margin-inline-start: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.cs2-swing__tooltip.is-positive .cs2-swing__tip-val {
+  color: var(--sw-pos);
+}
+
+.cs2-swing__tooltip.is-negative .cs2-swing__tip-val {
+  color: var(--sw-neg);
+}
+
+.cs2-swing__tip-meta {
+  font-size: var(--fs-2xs);
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.cs2-swing__wp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding-block-start: var(--sp-1);
+}
+
+.cs2-swing__wp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.cs2-swing__wp-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: start;
+}
+
+.cs2-swing__wp-title {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.cs2-swing__wp-sub {
+  font-size: var(--fs-2xs);
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+.cs2-swing__replay-btn {
+  min-height: 32px;
+  padding-block: 4px;
+  padding-inline: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cs2-swing__crosshair {
+  stroke: rgba(237, 242, 245, 0.24);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+  pointer-events: none;
+}
+
+.cs2-swing__wp-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.cs2-swing__wp-dot-ring,
+.cs2-swing__wp-dot {
+  transition: r var(--dur-fast) var(--ease-out);
+}
+
+.cs2-swing__wp-empty {
+  padding-block: var(--sp-4);
+  padding-inline: var(--sp-3);
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+}
+
+.cs2-swing__wp-empty p {
+  margin: 0;
+}
+
+.cs2-swing__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.cs2-swing__legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  font-size: var(--fs-2xs);
+  color: var(--ink-secondary);
+}
+
+.cs2-swing__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cs2-swing__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.cs2-swing__swatch--pos {
+  background-color: var(--sw-pos);
+}
+
+.cs2-swing__swatch--neg {
+  background-color: var(--sw-neg);
+}
+
+.cs2-swing__swatch--ct {
+  height: 3px;
+  background-color: var(--sw-ct);
+}
+
+.cs2-swing__hint {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  text-align: start;
+}
+
+.cs2-swing__empty {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding-block: var(--sp-4);
+  padding-inline: var(--sp-3);
+  border-radius: var(--r-sm);
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface-2);
+}
+
+.cs2-swing__empty-art {
+  width: 140px;
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.cs2-swing__empty-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cs2-swing__empty-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: start;
+  min-width: 0;
+}
+
+.cs2-swing__empty-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.cs2-swing__empty-desc {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+@media (max-width: 640px) {
+  .cs2-swing {
+    padding-block: var(--sp-3);
+    padding-inline: var(--sp-3);
+  }
+
+  .cs2-swing__modes {
+    width: 100%;
+  }
+
+  .cs2-swing__mode-btn {
+    flex: 1 1 auto;
+    min-height: 40px;
+    text-align: center;
+  }
+
+  .cs2-swing__replay-btn {
+    min-height: 40px;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .cs2-swing__kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cs2-swing__empty {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .cs2-swing__empty-copy {
+    align-items: center;
+    text-align: center;
+  }
+}
+
+/* ==========================================================================
    Shared Auto-Sync Bar (/dashboard & /matches) — logical RTL/LTR layout
    ========================================================================== */
 .autosync-bar {

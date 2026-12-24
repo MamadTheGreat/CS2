@@ -37,6 +37,7 @@ import {
   sortScoreboardRows,
 } from './matches-data.js';
 import { renderHitboxSvgHtml } from '../../components/hitbox-svg.js';
+import { renderSwingChartHtml } from '../../components/swing-chart.js';
 
 function locDigits(val, locale) {
   const s = fmtDigits(val);
@@ -108,6 +109,319 @@ function trMistake(locale, key, vars, fallback) {
     if (resolved && resolved !== key) return resolved;
   }
   return fallback;
+}
+
+function trMatchRating(locale, key, vars, fallback) {
+  if (getLocale() === locale) {
+    const full = `matchRating.${key}`;
+    const resolved = t(full, vars || {}, '');
+    if (resolved && resolved !== full) return resolved;
+  }
+  return fallback;
+}
+
+function getMatchRatingTier(overall, isFa) {
+  if (overall === null || !Number.isFinite(Number(overall))) {
+    return {
+      cls: 'is-muted',
+      label: trMatchRating(isFa ? 'fa' : 'en', 'tierUnavailable', null, isFa ? 'دادهٔ کافی ثبت نشده' : 'Unavailable'),
+    };
+  }
+  const r = Number(overall);
+  if (r >= 1.3) {
+    return { cls: 'is-elite', label: trMatchRating(isFa ? 'fa' : 'en', 'tierElite', null, isFa ? 'عملکرد درخشان' : 'Elite Impact') };
+  }
+  if (r >= 1.1) {
+    return { cls: 'is-above', label: trMatchRating(isFa ? 'fa' : 'en', 'tierAbove', null, isFa ? 'بالاتر از میانگین' : 'Above Average') };
+  }
+  if (r >= 0.92) {
+    return { cls: 'is-solid', label: trMatchRating(isFa ? 'fa' : 'en', 'tierBaseline', null, isFa ? 'استاندارد رنک' : 'Solid Baseline') };
+  }
+  if (r >= 0.75) {
+    return { cls: 'is-below', label: trMatchRating(isFa ? 'fa' : 'en', 'tierBelow', null, isFa ? 'کمتر از میانگین' : 'Below Average') };
+  }
+  return { cls: 'is-low', label: trMatchRating(isFa ? 'fa' : 'en', 'tierLow', null, isFa ? 'بازی دشوار' : 'Tough Match') };
+}
+
+function ratingBarPct(val) {
+  if (val === null || !Number.isFinite(Number(val))) return 0;
+  // Center 1.00 exactly at 50% on [0.40 .. 1.60] visual range
+  const norm = ((Number(val) - 0.4) / 1.2) * 100;
+  return Math.max(4, Math.min(100, Math.round(norm * 10) / 10));
+}
+
+function formatSignedSwingNum(val, locale, decimals = 1) {
+  const n = Number(val);
+  if (val === null || val === undefined || !Number.isFinite(n)) return '—';
+  const abs = Math.abs(n);
+  if (abs < 0.05) return locPct(0, decimals, locale);
+  const sign = n > 0 ? '+' : '−';
+  return `${sign}${locPct(abs, decimals, locale)}`;
+}
+
+export function renderMatchRatingCardHtml(
+  metrics = null,
+  {
+    locale = getLocale(),
+    hasDemo = false,
+    hasOverview = false,
+    demoLoading = false,
+    driveConnected = false,
+    match = null,
+  } = {}
+) {
+  const isFa = locale === 'fa';
+  const title = trMatchRating(locale, 'cardTitle', null, isFa ? 'MatchMind Rating' : 'MatchMind Rating');
+  const subtitle = trMatchRating(
+    locale,
+    'cardSub',
+    null,
+    isFa ? 'ریتینگ تک‌عددی ۱.۰۰-محور با ۵ ستون کلیدی و مقایسهٔ دفاع/حمله' : '1.00-centered 5-pillar rating with CT/T side splits'
+  );
+
+  if (demoLoading && !hasOverview) {
+    return `
+      <section class="card stack stack--sm match-rating-card" data-match-rating-state="loading" aria-busy="true" aria-label="${esc(title)}">
+        <div class="match-rating-head">
+          <div class="match-rating-titles">
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(isFa ? 'در حال محاسبهٔ جزئیات دمو...' : 'Loading match rating breakdown...')}</p>
+          </div>
+        </div>
+        <div class="skeleton" style="height:128px;width:100%"></div>
+      </section>`;
+  }
+
+  const mr = metrics?.matchRating || null;
+  if (!hasDemo && !hasOverview && !mr) {
+    return `
+      <section class="card stack stack--sm match-rating-card" data-match-rating-state="scoreboard-only" aria-label="${esc(title)}">
+        <div class="match-rating-head">
+          <div class="match-rating-titles">
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(subtitle)}</p>
+          </div>
+        </div>
+        <div class="match-rating-note">
+          <p class="text-xs text-secondary">${esc(
+            isFa
+              ? 'این مسابقه فقط به‌صورت اسکوربورد ثبت شده است؛ محاسبهٔ MatchMind Rating و مقایسهٔ CT/T نیازمند فایل دمو (.dem) است.'
+              : 'Scoreboard-only match — MatchMind Rating, 5-pillar decomposition, and CT/T split comparison require a parsed .dem replay.'
+          )}</p>
+          <a class="btn btn--outline btn--sm" href="/upload" data-nav-link>${esc(isFa ? 'آپلود دمو' : 'Upload Demo')}</a>
+        </div>
+      </section>`;
+  }
+
+  if (hasDemo && !hasOverview && !driveConnected && !mr) {
+    return `
+      <section class="card stack stack--sm match-rating-card" data-match-rating-state="drive-disconnected" aria-label="${esc(title)}">
+        <div class="match-rating-head">
+          <div class="match-rating-titles">
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(subtitle)}</p>
+          </div>
+        </div>
+        <div class="match-rating-note">
+          <p class="text-xs text-secondary">${esc(
+            isFa
+              ? 'برای مشاهدهٔ MatchMind Rating ۵ ستونی، مقایسهٔ CT/T و نمودار Swing درایو را متصل کنید.'
+              : 'Connect Google Drive to load your 5-pillar MatchMind Rating, CT/T splits, and Round Swing telemetry.'
+          )}</p>
+          <button type="button" class="btn btn--primary btn--sm" data-matches-action="connect-drive">${esc(isFa ? 'اتصال Drive' : 'Connect Drive')}</button>
+        </div>
+      </section>`;
+  }
+
+  const isUnavailable = !mr || mr.confidence === 'unavailable' || mr.overall === null;
+  if (isUnavailable) {
+    const desc = mr?.limitation
+      ? mr.limitation
+      : isFa
+        ? 'این دمو پیش از افزوده‌شدن موتور MatchMind Rating v5.0 پردازش شده است یا راند کافی ندارد؛ عدد ریتینگ بدون جایگزینی با صفر، خالی نگه داشته شد.'
+        : 'Legacy demo or insufficient non-knife rounds — MatchMind Rating stays blank rather than estimating with placeholder zeros.';
+    return `
+      <section class="card stack stack--sm match-rating-card" data-match-rating-state="unavailable" aria-label="${esc(title)}">
+        <div class="match-rating-head">
+          <div class="match-rating-titles">
+            <h2 class="text-sm">${esc(title)}</h2>
+            <p class="text-xs text-muted">${esc(subtitle)}</p>
+          </div>
+          <span class="match-rating-conf is-unavailable">${esc(trMatchRating(locale, 'confUnavailable', null, isFa ? 'ناموجود' : 'Unavailable'))}</span>
+        </div>
+        <div class="match-rating-note">
+          <p class="text-xs text-secondary">${esc(desc)}</p>
+        </div>
+      </section>`;
+  }
+
+  const overall = mr.overall;
+  const tier = getMatchRatingTier(overall, isFa);
+  const conf = ['high', 'medium', 'low'].includes(mr.confidence) ? mr.confidence : 'medium';
+  const confLabel = conf === 'high'
+    ? trMatchRating(locale, 'confHigh', null, isFa ? 'اطمینان بالا' : 'High confidence')
+    : conf === 'low'
+      ? trMatchRating(locale, 'confLow', null, isFa ? 'اطمینان کم' : 'Low confidence')
+      : trMatchRating(locale, 'confMedium', null, isFa ? 'اطمینان متوسط' : 'Medium confidence');
+  const baselineLabel = trMatchRating(locale, 'baselineLabel', null, isFa ? 'مبنای ۱.۰۰' : '1.00 avg');
+
+  const comp = mr.components || {};
+  const pillars = [
+    {
+      key: 'impact',
+      weight: 28,
+      label: trMatchRating(locale, 'pillarImpact', null, isFa ? 'تأثیرگذاری (Impact)' : 'Impact'),
+      hint: trMatchRating(locale, 'pillarImpactHint', null, isFa ? 'اوپنینگ، مالتی‌کیل، کلاچ و نوسان برد' : 'Openings, multi-kills, clutches & win-prob swing'),
+      val: comp.impact ?? null,
+    },
+    {
+      key: 'damage',
+      weight: 24,
+      label: trMatchRating(locale, 'pillarDamage', null, isFa ? 'دمیج (ADR)' : 'Damage'),
+      hint: trMatchRating(locale, 'pillarDamageHint', null, isFa ? 'میانگین دمیج راند متناسب با اکونومی' : 'Economy-adjusted round damage output'),
+      val: comp.damage ?? null,
+    },
+    {
+      key: 'kast_survival',
+      weight: 20,
+      label: trMatchRating(locale, 'pillarKast', null, isFa ? 'KAST و بقا' : 'KAST & Survival'),
+      hint: trMatchRating(locale, 'pillarKastHint', null, isFa ? 'مشارکت مفید راندی و نرخ زنده ماندن' : 'Kill/Assist/Survive/Trade consistency'),
+      val: comp.kast_survival ?? null,
+    },
+    {
+      key: 'kills',
+      weight: 18,
+      label: trMatchRating(locale, 'pillarKills', null, isFa ? 'کیل راندی (KPR)' : 'Kills'),
+      hint: trMatchRating(locale, 'pillarKillsHint', null, isFa ? 'نرخ کیل به راند' : 'Frags per non-knife round'),
+      val: comp.kills ?? null,
+    },
+    {
+      key: 'support',
+      weight: 10,
+      label: trMatchRating(locale, 'pillarSupport', null, isFa ? 'پشتیبانی (Support)' : 'Support'),
+      hint: trMatchRating(locale, 'pillarSupportHint', null, isFa ? 'اسیست، فلش‌اسیست، ترید و دمیج یوتیلیتی' : 'Assists, flash assists, trade kills & utility damage'),
+      val: comp.support ?? null,
+    },
+  ];
+
+  const ctVal = mr.ct_rating ?? null;
+  const tVal = mr.t_rating ?? null;
+  const ctRounds = metrics?.sideCt?.rounds_played ?? null;
+  const tRounds = metrics?.sideT?.rounds_played ?? null;
+  const sideDelta = ctVal !== null && tVal !== null ? Math.round((ctVal - tVal) * 100) / 100 : null;
+  const sideEdgeLabel = sideDelta === null
+    ? ''
+    : Math.abs(sideDelta) < 0.04
+      ? (isFa ? 'تعادل CT و T' : 'Balanced CT & T sides')
+      : sideDelta > 0
+        ? (isFa ? `برتری +${locNum(sideDelta, 2, locale)} در CT` : `+${locNum(sideDelta, 2, locale)} stronger on CT`)
+        : (isFa ? `برتری +${locNum(Math.abs(sideDelta), 2, locale)} در T` : `+${locNum(Math.abs(sideDelta), 2, locale)} stronger on T`);
+
+  const swingAvg = mr.win_prob_swing_avg ?? null;
+  const swingTot = mr.win_prob_swing_total ?? null;
+  const roundsAnalyzed = mr.rounds_analyzed ?? null;
+
+  const metaParts = [];
+  if (roundsAnalyzed !== null) {
+    metaParts.push(isFa ? `${locDigits(roundsAnalyzed, locale)} راند` : `${roundsAnalyzed} rounds`);
+  }
+  if (swingAvg !== null) {
+    metaParts.push(`${isFa ? 'میانگین Swing' : 'Avg Swing'}: ${formatSignedSwingNum(swingAvg, locale, 1)}`);
+  }
+  if (swingTot !== null) {
+    metaParts.push(`${isFa ? 'خالص Swing' : 'Net Swing'}: ${formatSignedSwingNum(swingTot, locale, 1)}`);
+  }
+
+  return `
+    <section class="card stack stack--md match-rating-card" data-match-rating-state="available" data-match-id="${esc(String(match?.id || ''))}" aria-label="${esc(title)}">
+      <div class="match-rating-head">
+        <div class="match-rating-titles">
+          <div class="match-rating-title-line">
+            <h2 class="text-sm">${esc(title)}</h2>
+            <span class="match-rating-tier ${esc(tier.cls)}">${esc(tier.label)}</span>
+          </div>
+          <p class="text-xs text-muted">${esc(subtitle)}</p>
+        </div>
+        <div class="match-rating-meta-right">
+          <span class="match-rating-conf is-${esc(conf)}"${mr.limitation ? ` title="${esc(mr.limitation)}"` : ''}>${esc(confLabel)}</span>
+          ${metaParts.length ? `<span class="match-rating-meta-stats num">${esc(metaParts.join(' · '))}</span>` : ''}
+        </div>
+      </div>
+
+      <div class="match-rating-top">
+        <div class="match-rating-hero ${esc(tier.cls)}">
+          <div class="match-rating-hero__score-row">
+            <strong class="match-rating-hero__val dir-ltr num" data-match-rating-overall>${esc(locNum(overall, 2, locale))}</strong>
+            <span class="match-rating-hero__base num">${esc(baselineLabel)}</span>
+          </div>
+          <div class="match-rating-scale dir-ltr" aria-hidden="true">
+            <div class="match-rating-scale__track">
+              <span class="match-rating-scale__fill" style="width:${ratingBarPct(overall)}%"></span>
+              <span class="match-rating-scale__mid" title="1.00"></span>
+            </div>
+            <div class="match-rating-scale__labels num">
+              <span>0.40</span>
+              <span>1.00</span>
+              <span>1.60+</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="match-rating-sides" aria-label="${esc(isFa ? 'مقایسه ریتینگ CT و T' : 'CT vs T Rating comparison')}">
+          <div class="match-rating-sides__head">
+            <span class="match-rating-sides__title">${esc(isFa ? 'مقایسهٔ CT در برابر T' : 'CT vs T Side Split')}</span>
+            ${sideEdgeLabel ? `<span class="match-rating-sides__delta num">${esc(sideEdgeLabel)}</span>` : ''}
+          </div>
+          <div class="match-rating-sides__grid">
+            <div class="match-rating-side match-rating-side--ct">
+              <div class="match-rating-side__top">
+                <span class="match-rating-side__name dir-ltr">CT</span>
+                ${ctRounds !== null ? `<span class="match-rating-side__rounds num">${esc(isFa ? `${locDigits(ctRounds, locale)} راند` : `${ctRounds}R`)}</span>` : ''}
+              </div>
+              <strong class="match-rating-side__val dir-ltr num" data-match-rating-ct>${esc(ctVal === null ? '—' : locNum(ctVal, 2, locale))}</strong>
+              <div class="match-rating-side__bar dir-ltr" aria-hidden="true">
+                <span class="match-rating-side__fill is-ct" style="width:${ratingBarPct(ctVal)}%"></span>
+                <span class="match-rating-side__mid"></span>
+              </div>
+            </div>
+            <div class="match-rating-side match-rating-side--t">
+              <div class="match-rating-side__top">
+                <span class="match-rating-side__name dir-ltr">T</span>
+                ${tRounds !== null ? `<span class="match-rating-side__rounds num">${esc(isFa ? `${locDigits(tRounds, locale)} راند` : `${tRounds}R`)}</span>` : ''}
+              </div>
+              <strong class="match-rating-side__val dir-ltr num" data-match-rating-t>${esc(tVal === null ? '—' : locNum(tVal, 2, locale))}</strong>
+              <div class="match-rating-side__bar dir-ltr" aria-hidden="true">
+                <span class="match-rating-side__fill is-t" style="width:${ratingBarPct(tVal)}%"></span>
+                <span class="match-rating-side__mid"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="match-rating-pillars" role="list" aria-label="${esc(isFa ? '۵ ستون امتیاز MatchMind' : 'MatchMind 5 rating pillars')}">
+        ${pillars
+          .map((p) => {
+            const pTier = getMatchRatingTier(p.val, isFa);
+            const valText = p.val === null ? '—' : locNum(p.val, 2, locale);
+            const weightText = isFa ? `${locDigits(p.weight, locale)}٪` : `${p.weight}%`;
+            return `
+              <div class="match-rating-pillar ${esc(pTier.cls)}" role="listitem" data-rating-pillar="${esc(p.key)}" title="${esc(p.hint)}">
+                <div class="match-rating-pillar__top">
+                  <span class="match-rating-pillar__label">${esc(p.label)}</span>
+                  <span class="match-rating-pillar__weight num">${esc(weightText)}</span>
+                </div>
+                <strong class="match-rating-pillar__val dir-ltr num">${esc(valText)}</strong>
+                <div class="match-rating-pillar__track dir-ltr" aria-hidden="true">
+                  <span class="match-rating-pillar__fill" style="width:${ratingBarPct(p.val)}%"></span>
+                  <span class="match-rating-pillar__mid"></span>
+                </div>
+              </div>`;
+          })
+          .join('')}
+      </div>
+      ${mr.limitation ? `<p class="text-2xs text-muted match-rating-limit">${esc(mr.limitation)}</p>` : ''}
+    </section>`;
 }
 
 export function renderMistakesSectionHtml(
@@ -1730,6 +2044,43 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
         </section>`
       : '';
 
+    const matchRatingHtml = renderMatchRatingCardHtml(metrics, {
+      locale,
+      hasDemo,
+      hasOverview: Boolean(localState.overviewDoc),
+      demoLoading: Boolean(localState.demoLoading),
+      driveConnected: Boolean(localState.driveConnected),
+      match,
+    });
+
+    const swingSectionHtml = (() => {
+      if (localState.demoLoading && !localState.overviewDoc && !localState.deepDoc) {
+        return `
+          <section class="card stack stack--sm match-swing-wrap" data-swing-state="loading" aria-busy="true">
+            <div class="skeleton" style="height:240px;width:100%"></div>
+          </section>`;
+      }
+      if (!localState.overviewDoc && !localState.deepDoc) return '';
+      const cleanMatchId = String(match.id || 'm').replace(/[^a-zA-Z0-9_-]/g, '');
+      const swingInput = {
+        overviewDoc: localState.overviewDoc,
+        deepDoc: localState.deepDoc,
+        rounds: localState.overviewDoc?.rounds || localState.deepDoc?.rounds || [],
+        focusTeamId: metrics.focusTeamId || '',
+        focusPlayerId: metrics.focusPlayerId || '',
+        focusPlayer: metrics.focusPlayer || null,
+      };
+      return `
+        <section class="card match-swing-wrap" id="match-swing-chart-host">
+          ${renderSwingChartHtml(swingInput, {
+            locale,
+            chartId: `matchSwing_${cleanMatchId}`,
+            mode: localState.swingMode || 'team',
+            activeRoundNumber: localState.swingActiveRound ?? null,
+          })}
+        </section>`;
+    })();
+
     return `
       <section class="match-kpi-grid">
         <div class="match-kpi">
@@ -1753,6 +2104,8 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
           <span class="match-kpi__sub">${esc(fmtDigits(`MVP ${metrics.mvp} · EF ${metrics.ef} · UD ${metrics.ud}`))}</span>
         </div>
       </section>
+      ${matchRatingHtml}
+      ${swingSectionHtml}
       ${match.note ? `<section class="card"><p class="text-sm text-secondary">${esc(match.note)}</p></section>` : ''}
       ${roundsHtml}
       ${sbRows}

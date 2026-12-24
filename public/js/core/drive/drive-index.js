@@ -48,6 +48,8 @@ import {
   ensureCs2DataRootFolder,
   resolveUniqueSubfolderName,
   createMatchSubfolder,
+  normalizeReplayAssetMeta,
+  REPLAY_ASSET_MIME_TYPE,
 } from './drive-fs.js';
 
 export function scoreForMatch(stat = {}) {
@@ -146,6 +148,10 @@ export function normalizeMatchRecord(raw) {
   const rawReplayFlag = src.demoArchive?.hasReplayFrames;
   const rawReplayCount = src.demoArchive?.replayFrameCount;
   const rawDeepBytes = src.demoArchive?.deepBytes;
+  const rawReplayBytes = src.demoArchive?.replayBytes;
+  const rawReplayAsset = normalizeReplayAssetMeta(src.demoArchive?.replayAsset || src.demoArchive?.replay_asset || null);
+  const rawReplayFileId = String(src.demoArchive?.replayFileId || '').trim();
+  const rawReplayFileName = String(src.demoArchive?.replayFileName || '').trim();
   const da =
     src.demoArchive && typeof src.demoArchive === 'object' && src.demoArchive.folderId
       ? {
@@ -156,6 +162,8 @@ export function normalizeMatchRecord(raw) {
           deepFileId: String(src.demoArchive.deepFileId || ''),
           deepFileName: String(src.demoArchive.deepFileName || ''),
           reportFileId: String(src.demoArchive.reportFileId || ''),
+          ...(rawReplayFileId ? { replayFileId: rawReplayFileId } : {}),
+          ...(rawReplayFileName ? { replayFileName: rawReplayFileName } : {}),
           contractFormat: String(src.demoArchive.contractFormat || 'cs2-ai-v1'),
           matchTimeIso: String(src.demoArchive.matchTimeIso || ''),
           ...(typeof rawReplayFlag === 'boolean' ? { hasReplayFrames: rawReplayFlag } : {}),
@@ -165,6 +173,10 @@ export function normalizeMatchRecord(raw) {
           ...(rawDeepBytes != null && Number.isFinite(Number(rawDeepBytes)) && Number(rawDeepBytes) >= 0
             ? { deepBytes: Math.round(Number(rawDeepBytes)) }
             : {}),
+          ...(rawReplayBytes != null && Number.isFinite(Number(rawReplayBytes)) && Number(rawReplayBytes) >= 0
+            ? { replayBytes: Math.round(Number(rawReplayBytes)) }
+            : {}),
+          ...(rawReplayAsset ? { replayAsset: rawReplayAsset } : {}),
         }
       : null;
 
@@ -1237,6 +1249,7 @@ export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = ''
       if (donePayload.quota) setQuota(donePayload.quota);
       const secs = donePayload.elapsedMs ? t('drive.progDoneSecs', { secs: (donePayload.elapsedMs / 1000).toFixed(1) }, '') : '';
       if (onProgress) onProgress({ step: 'done', pct: 98, detail: t('drive.progDoneDetail', { secs }, 'Saved to Drive') });
+      const normReplayAsset = normalizeReplayAssetMeta(donePayload.replayAsset || null);
       return {
         folderId: donePayload.folderId || folder.id,
         folderName: donePayload.folderName || folder.name,
@@ -1245,6 +1258,8 @@ export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = ''
         deepFileId: donePayload.deepFileId,
         deepFileName: donePayload.deepFileName || '',
         reportFileId: donePayload.reportFileId || '',
+        ...(donePayload.replayFileId ? { replayFileId: String(donePayload.replayFileId) } : {}),
+        ...(donePayload.replayFileName ? { replayFileName: String(donePayload.replayFileName) } : {}),
         contractFormat: donePayload.contractFormat || manifest.contractFormat || 'cs2-ai-v1',
         ...(typeof donePayload.hasReplayFrames === 'boolean' ? { hasReplayFrames: donePayload.hasReplayFrames } : {}),
         ...(donePayload.replayFrameCount != null && Number.isFinite(Number(donePayload.replayFrameCount)) && Number(donePayload.replayFrameCount) >= 0
@@ -1253,6 +1268,10 @@ export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = ''
         ...(donePayload.deepBytes != null && Number.isFinite(Number(donePayload.deepBytes)) && Number(donePayload.deepBytes) >= 0
           ? { deepBytes: Math.round(Number(donePayload.deepBytes)) }
           : {}),
+        ...(donePayload.replayBytes != null && Number.isFinite(Number(donePayload.replayBytes)) && Number(donePayload.replayBytes) >= 0
+          ? { replayBytes: Math.round(Number(donePayload.replayBytes)) }
+          : {}),
+        ...(normReplayAsset ? { replayAsset: normReplayAsset } : {}),
       };
     }
 
@@ -1699,18 +1718,23 @@ export async function migrateLegacyDriveData({ token: legacyToken, email: legacy
       }
       foldersToCopy.set(folderId, folder);
     }
-    for (const key of ['overviewFileId', 'deepFileId', 'reportFileId']) {
+    for (const key of ['overviewFileId', 'deepFileId', 'reportFileId', 'replayFileId']) {
       const fid = String(archive?.[key] || '');
       if (!fid || filesToCopy.has(fid)) continue;
       const file = await getLegacyMeta(fid);
+      const isReplayKey = key === 'replayFileId';
+      const validMimeOrExt = isReplayKey
+        ? (file.mimeType === REPLAY_ASSET_MIME_TYPE || file.mimeType === 'application/x-gzip' || /\.bin\.gz$/i.test(file.name || ''))
+        : (file.mimeType === 'application/json' || /\.json$/i.test(file.name || ''));
       if (
         !(file.parents || []).map(String).includes(folderId) ||
         file.mimeType === folderMime ||
-        !(file.mimeType === 'application/json' || /\.json$/i.test(file.name || ''))
+        !validMimeOrExt
       ) {
+        if (isReplayKey) continue; // Optional replay binary must never block legacy JSON migration
         throw new Error(t('drive.migBadJson', { name: String(raw.mapName || raw.id) }, 'Invalid archive JSON file.'));
       }
-      filesToCopy.set(fid, file);
+      filesToCopy.set(fid, { ...file, __isReplayBinary: isReplayKey });
     }
   }
 
@@ -1781,15 +1805,16 @@ export async function migrateLegacyDriveData({ token: legacyToken, email: legacy
     const blob = await media.blob();
     const targetParentId = idMap.get(String(file.parents?.[0] || ''));
     if (!targetParentId) throw new Error(t('drive.migDestFolderFailed', { name: file.name || '' }, 'Destination folder missing.'));
+    const targetContentType = file.__isReplayBinary ? REPLAY_ASSET_MIME_TYPE : 'application/json';
     const uploaded = await driveSmartUpload({
       metadata: {
         name: file.name,
-        mimeType: 'application/json',
+        mimeType: targetContentType,
         parents: [targetParentId],
         appProperties: { cs2LegacySourceId: String(file.id) },
       },
       blobOrText: blob,
-      contentType: 'application/json',
+      contentType: targetContentType,
     });
     idMap.set(String(file.id), uploaded.id);
   }
@@ -1809,6 +1834,11 @@ export async function migrateLegacyDriveData({ token: legacyToken, email: legacy
           if (!mappedFileId) throw new Error(t('drive.migDestFileMissing', { key, name: String(match.mapName || match.id) }, 'Missing copied file.'));
           match.demoArchive[key] = mappedFileId;
         }
+      }
+      if (match.demoArchive.replayFileId) {
+        const mappedReplayId = idMap.get(String(match.demoArchive.replayFileId));
+        if (mappedReplayId) match.demoArchive.replayFileId = mappedReplayId;
+        else delete match.demoArchive.replayFileId;
       }
     }
     return match;

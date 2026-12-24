@@ -1,7 +1,13 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { PORT } from './server/config/env.js';
+import {
+  PORT,
+  APP_ROLE,
+  QUEUE_DRIVER,
+  shouldRunWebServer,
+  shouldRunQueueWorker,
+} from './server/config/env.js';
 import {
   applySecurityHeaders,
   createApiNotFoundHandler,
@@ -88,10 +94,17 @@ const redactAllServerSecrets = (val) =>
 app.use('/api', createApiNotFoundHandler());
 app.use(createCentralErrorHandler({ redactSecrets: redactAllServerSecrets }));
 
-const httpServer = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`MatchMind CS2 server running at http://0.0.0.0:${PORT}`);
-});
-httpServer.requestTimeout = 60 * 60 * 1000;
-httpServer.timeout = 60 * 60 * 1000;
-httpServer.headersTimeout = 5 * 60 * 1000;
-httpServer.keepAliveTimeout = 120 * 1000;
+if (shouldRunWebServer(APP_ROLE)) {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`MatchMind CS2 server running at http://0.0.0.0:${PORT} (role=${APP_ROLE}, queue=${QUEUE_DRIVER})`);
+  });
+  httpServer.requestTimeout = 60 * 60 * 1000;
+  httpServer.timeout = 60 * 60 * 1000;
+  httpServer.headersTimeout = 5 * 60 * 1000;
+  httpServer.keepAliveTimeout = 120 * 1000;
+} else if (shouldRunQueueWorker(APP_ROLE)) {
+  console.log(`MatchMind CS2 demo worker started (role=${APP_ROLE}, queue=${QUEUE_DRIVER})`);
+  const shutdown = () => process.exit(0);
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+}

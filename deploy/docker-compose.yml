@@ -1,0 +1,114 @@
+# MatchMind CS2 Self-Hosted Deployment Stack
+# Default single-node mode (5-500 users):
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# Multi-worker / Redis scale mode (500-100,000 users):
+#   APP_ROLE=web QUEUE_DRIVER=redis REDIS_URL=redis://redis:6379 \
+#   docker compose -f deploy/docker-compose.yml --profile scale up -d --build
+
+name: matchmind-cs2
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      APP_ROLE: ${APP_ROLE:-all}
+      QUEUE_DRIVER: ${QUEUE_DRIVER:-memory}
+      REDIS_URL: ${REDIS_URL:-}
+      ALLOW_NATIVE_BZIP2: ${ALLOW_NATIVE_BZIP2:-true}
+      DEDUPE_CACHE_TTL_SEC: ${DEDUPE_CACHE_TTL_SEC:-86400}
+      APP_URL: ${APP_URL:-}
+    ports:
+      - "127.0.0.1:${APP_BIND_PORT:-3000}:3000"
+    volumes:
+      - matchmind_data:/app/.data
+      - matchmind_jobs:/tmp/cs2-demo-jobs
+      - matchmind_dedupe:/tmp/cs2-match-dedupe
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
+  worker:
+    profiles: ["worker", "scale"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      NODE_ENV: production
+      APP_ROLE: worker
+      QUEUE_DRIVER: ${QUEUE_DRIVER:-redis}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      ALLOW_NATIVE_BZIP2: ${ALLOW_NATIVE_BZIP2:-true}
+      DEDUPE_CACHE_TTL_SEC: ${DEDUPE_CACHE_TTL_SEC:-86400}
+    volumes:
+      - matchmind_data:/app/.data
+      - matchmind_jobs:/tmp/cs2-demo-jobs
+      - matchmind_dedupe:/tmp/cs2-match-dedupe
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(0)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+
+  redis:
+    profiles: ["redis", "worker", "scale"]
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - matchmind_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      MATCHMIND_DOMAIN: ${MATCHMIND_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  matchmind_data:
+  matchmind_jobs:
+  matchmind_dedupe:
+  matchmind_redis:
+  caddy_data:
+  caddy_config:

@@ -6,9 +6,14 @@
 import {
   DEMO_MAX_CONCURRENT_JOBS,
   DEMO_MAX_QUEUED_JOBS,
+  QUEUE_DRIVER,
+  REDIS_URL,
+  APP_ROLE,
+  shouldRunQueueWorker,
 } from '../config/env.js';
 import { normalizeServerLocale } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
+import { createQueueAdapter } from './queue-adapter.js';
 
 const demoProcessingQueue = [];
 let activeDemoPipelines = 0;
@@ -21,6 +26,26 @@ let queueHandlers = {
   },
 };
 
+const activeRole = typeof APP_ROLE === 'string' ? APP_ROLE : 'all';
+const activeDriver = typeof QUEUE_DRIVER === 'string' ? QUEUE_DRIVER : 'memory';
+const isWorkerRoleEnabled = () =>
+  typeof shouldRunQueueWorker === 'function' ? shouldRunQueueWorker(activeRole) : true;
+
+const activeQueueAdapter = typeof createQueueAdapter === 'function'
+  ? createQueueAdapter({
+    driver: activeDriver,
+    appRole: activeRole,
+    redisUrl: typeof REDIS_URL === 'string' ? REDIS_URL : '',
+    maxConcurrent: DEMO_MAX_CONCURRENT_JOBS,
+    maxQueued: DEMO_MAX_QUEUED_JOBS,
+    handlers: queueHandlers,
+  })
+  : null;
+
+export function getDemoQueueAdapter() {
+  return activeQueueAdapter;
+}
+
 export function configureDemoQueueHandlers(handlers = {}) {
   if (typeof handlers.updateJobProgress === 'function') {
     queueHandlers.updateJobProgress = handlers.updateJobProgress;
@@ -31,10 +56,19 @@ export function configureDemoQueueHandlers(handlers = {}) {
   if (typeof handlers.processDemoJobInBackground === 'function') {
     queueHandlers.processDemoJobInBackground = handlers.processDemoJobInBackground;
   }
+  if (activeQueueAdapter && typeof activeQueueAdapter.configureHandlers === 'function') {
+    activeQueueAdapter.configureHandlers(handlers);
+  }
 }
 
 export function getDemoQueueStats() {
+  if (activeQueueAdapter) {
+    return activeQueueAdapter.getStats();
+  }
   return {
+    driver: activeDriver,
+    appRole: activeRole,
+    workerEnabled: isWorkerRoleEnabled(),
     active: activeDemoPipelines,
     queued: demoProcessingQueue.length,
     maxConcurrent: DEMO_MAX_CONCURRENT_JOBS,
@@ -42,7 +76,27 @@ export function getDemoQueueStats() {
   };
 }
 
+export function getDemoQueueStatus(jobId) {
+  if (activeQueueAdapter) {
+    return activeQueueAdapter.getStatus(jobId);
+  }
+  const idx = demoProcessingQueue.findIndex((e) => e.job?.id === jobId);
+  if (idx >= 0) {
+    return {
+      jobId: String(jobId || ''),
+      status: 'queued',
+      queuePosition: idx + 1,
+      driver: activeDriver,
+    };
+  }
+  return null;
+}
+
 export function updateQueuedJobPositions() {
+  if (activeQueueAdapter && typeof activeQueueAdapter.updatePositions === 'function') {
+    activeQueueAdapter.updatePositions();
+    return;
+  }
   demoProcessingQueue.forEach((entry, idx) => {
     const j = entry.job;
     if (!j || j.aborted || j.status !== 'queued') return;
@@ -59,6 +113,9 @@ export function updateQueuedJobPositions() {
 }
 
 export function removeJobFromDemoQueue(jobId) {
+  if (activeQueueAdapter) {
+    return activeQueueAdapter.cancel(jobId);
+  }
   const idx = demoProcessingQueue.findIndex((e) => e.job?.id === jobId);
   if (idx >= 0) {
     demoProcessingQueue.splice(idx, 1);
@@ -69,6 +126,14 @@ export function removeJobFromDemoQueue(jobId) {
 }
 
 export function drainDemoProcessingQueue() {
+  if (activeQueueAdapter && typeof activeQueueAdapter.drain === 'function') {
+    activeQueueAdapter.drain();
+    return;
+  }
+  if (!isWorkerRoleEnabled()) {
+    updateQueuedJobPositions();
+    return;
+  }
   while (activeDemoPipelines < DEMO_MAX_CONCURRENT_JOBS && demoProcessingQueue.length > 0) {
     const next = demoProcessingQueue.shift();
     if (!next || !next.job || next.job.aborted) continue;
@@ -96,6 +161,9 @@ export function drainDemoProcessingQueue() {
 }
 
 export function enqueueDemoProcessingJob(job, { locale = 'fa' } = {}) {
+  if (activeQueueAdapter) {
+    return activeQueueAdapter.enqueue(job, { locale });
+  }
   const isEn = normalizeServerLocale(locale) === 'en';
   if (activeDemoPipelines >= DEMO_MAX_CONCURRENT_JOBS && demoProcessingQueue.length >= DEMO_MAX_QUEUED_JOBS) {
     const err = createError(

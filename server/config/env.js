@@ -20,6 +20,51 @@ export const DEMO_MAX_ACTIVE_PER_OWNER = Math.max(1, Math.min(4, Math.floor(Numb
 export const DEMO_CHUNK_BYTES = 4 * 1024 * 1024;
 export const MAX_RATE_BUCKET_KEYS = 5000;
 
+export function normalizeQueueDriver(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'redis') return 'redis';
+  return 'memory';
+}
+
+export function normalizeAppRole(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'web' || val === 'worker') return val;
+  return 'all';
+}
+
+export function parseBoolEnv(raw, defaultValue = true) {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (!val) return Boolean(defaultValue);
+  if (val === '0' || val === 'false' || val === 'no' || val === 'off') return false;
+  if (val === '1' || val === 'true' || val === 'yes' || val === 'on') return true;
+  return Boolean(defaultValue);
+}
+
+export function parseDedupeTtlSec(raw, defaultSec = 86400) {
+  const s = String(raw ?? '').trim();
+  if (!s) return defaultSec;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return defaultSec;
+  if (n <= 0) return 0;
+  return Math.max(60, Math.min(7 * 86400, Math.floor(n)));
+}
+
+export const DEDUPE_CACHE_ROOT = '/tmp/cs2-match-dedupe';
+export const DEDUPE_CACHE_TTL_SEC = parseDedupeTtlSec(process.env.DEDUPE_CACHE_TTL_SEC, 86400);
+export const DEDUPE_CACHE_TTL_MS = DEDUPE_CACHE_TTL_SEC * 1000;
+export const DEDUPE_CACHE_MAX_ENTRIES = Math.max(1, Math.min(200, Math.floor(Number(process.env.DEDUPE_CACHE_MAX_ENTRIES) || 24)));
+export const DEDUPE_CACHE_MAX_BYTES = Math.max(
+  10 * 1024 * 1024,
+  Math.min(2048 * 1024 * 1024, Math.floor(Number(process.env.DEDUPE_CACHE_MAX_BYTES) || (180 * 1024 * 1024)))
+);
+
+export const ALLOW_NATIVE_BZIP2 = parseBoolEnv(process.env.ALLOW_NATIVE_BZIP2, true);
+export const QUEUE_DRIVER = normalizeQueueDriver(process.env.QUEUE_DRIVER);
+export const REDIS_URL = String(process.env.REDIS_URL || '').trim();
+export const APP_ROLE = normalizeAppRole(process.env.APP_ROLE);
+export const shouldRunWebServer = (role = APP_ROLE) => role === 'all' || role === 'web';
+export const shouldRunQueueWorker = (role = APP_ROLE) => role === 'all' || role === 'worker';
+
 export const PORT = Number(process.env.PORT) || 3000;
 export const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 export const APP_URL = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
