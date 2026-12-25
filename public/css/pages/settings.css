@@ -660,3 +660,59 @@
   display: none;
 }
 
+/* --- v5.0 Action 6.2.2: Flat hairline-divided Supported Leagues list (Logical RTL/LTR) --- */
+.settings-provider-list {
+  display: flex;
+  flex-direction: column;
+  margin-block-start: var(--space-2, 8px);
+}
+
+.settings-provider-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3, 12px);
+  padding-block: var(--space-3, 12px);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.settings-provider-row:first-child {
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.settings-provider-row:last-child {
+  border-block-end: 0;
+  padding-block-end: 0;
+}
+
+.settings-provider-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-provider-row__name {
+  font-size: var(--text-sm, 0.875rem);
+  font-weight: 600;
+  color: var(--ink-primary, var(--text-primary));
+  text-align: start;
+}
+
+.settings-provider-row.is-linked .settings-provider-row__name {
+  color: var(--accent-primary, #c8f36b);
+}
+
+.settings-provider-row__desc {
+  font-size: var(--text-xs, 0.78rem);
+  color: var(--ink-muted, var(--text-muted));
+  line-height: 1.5;
+}
+
+@media (max-width: 560px) {
+  .settings-provider-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+}

@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۴ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v4.0` ([`docs/archive/STATUS_V4.md`](./docs/archive/STATUS_V4.md) — `۵۶ / ۵۶ ✅`) + ارتقاهای بعدی کلاب ۵v۵ (`Empirical Bayes` نرمال‌سازی منصفانهٔ جدول/مدال‌ها، هدر چسبان جدول، خروجی JPEG تمام‌صفحه همراه آواتار/مدال طلا، نوار حرارتی مقایسهٔ رو در رو و تفکیک مستقل پول مپ `BO3`/`BO5` — سرویس‌ورکر **`cs2-lobby-pwa-v89`**)  
-> **فاز فعلی پروژه:** 🟡 **فاز `۵` در حال اجرا (`گام ۵.۱` 🟡 · `۹ / ۲۰` گام ✅)** · پیشرفت کل: **`۲۸ / ۵۹`** اقدام عملی  
-> **وضعیت اجرایی:** `اقدام ۵.۱.۱` (ساخت `/server/services/ai-tools/registry.js` شامل تعریف اسکیمای سخت‌گیرانه برای ۶ ابزار مجاز `ALLOWLISTED_COACH_TOOLS`، رد ابزارهای جعلی و فیلدهای ناشناخته/Prototype Pollution، کنترل سخت‌گیرانهٔ مختصات `[0..1024]` و سقف دسته‌ای ۳ فراخوانی + تست `[۱۰۳]` با **`۱۷۱ / ۱۷۱` ✅**) با موفقیت انجام شد.  
+> **فاز فعلی پروژه:** ✅ **فازهای `۰` تا `۶` تکمیل شده (`۱۴ / ۲۰` گام ✅)** · فاز فعال: **فاز `۷` (`۱ / ۶` · `گام ۷.۱` 🟡)** · پیشرفت کل: **`۴۰ / ۵۹`** اقدام عملی  
+> **وضعیت اجرایی:** `اقدام ۷.۱.۱` (`share-card-export.js` — خروجی JPEG یک‌کلیکی کارت نتیجهٔ مسابقه، خلاصهٔ فصل/۱۰ بازی و کارت ایزولهٔ کلاب ۵v۵) تکمیل شد (سرویس‌ورکر **`cs2-lobby-pwa-v102`** با پوشش ۱۰۰٪ `49/49` فایل `/public/js/`، `fa=3000 / en=3000` کلید کلاینت در `51` namespace و `fa=194 / en=194` کلید سرور، **`cycles: 0`** در `126` فایل runtime، **`11 / 11` Firestore** و **`183 / 183` ✅** تست قراردادی).  
 > **مستندات فنی مکمل `v5.0`:** [`/docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md) · [`/docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/V5_SECURITY_REDTEAM_SPEC.md`](./docs/V5_SECURITY_REDTEAM_SPEC.md) · [`/docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md) · [`/docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`/docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -126,12 +126,12 @@
 | **فاز ۲** | **لایهٔ ۱:** ریتینگ تک‌عددی (`MatchMind Rating`) و `Swing` | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | محاسبهٔ شفاف ریتینگ `1.00`-محور، جدول `Win-Prob`، نمودار `Swing` و پرش مستقیم به ریپلی راند |
 | **فاز ۳** | **لایهٔ ۲:** ریپلی تطبیقی `64Hz` و فایل `replay.bin.gz` | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | دقت `64Hz` در درگیری‌ها + نرخ کم در لحظات آرام، کدک باینری `MMR1`، کوچک‌کردن `deep.json` و سازگاری عقب‌رو |
 | **فاز ۴** | **لایهٔ ۲:** آمادگی مقیاس‌پذیری و استقرار خودمیزبان | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | رابط صف `Memory/Redis`، `lbzip2` بومی ایمن، قرارداد `match_hash dedupe`، `Dockerfile`/`compose` و راهنما |
-| **فاز ۵** | **لایهٔ ۳:** مربی هوشمند عاملی (`Coach Action Engine`) | 🟡 **در حال اجرا** | ۰ / ۲ | ۱ / ۶ | لیست سفید Function Calling برای پرش رادار، رسم استراتژی و ساخت هدف/To-Do با تأیید صریح کاربر |
-| **فاز ۶** | **لایهٔ ۳:** همگام‌سازی بی‌کلیک و `ProviderAdapter` لیگ‌ها | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | صف معلق رمزنگاری‌شده/بی‌کلیک، پشتیبانی `ESEA` از `FACEIT` و ثبت استاندارد `Renown`/`Gamers Club`/`Esportal` |
-| **فاز ۷** | **لایهٔ ۳:** کارت‌های JPEG، اسکاوتینگ، تمرین، Ghost Path و Observability | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | خروجی JPEG یک‌کلیکی مسابقه/فصل، اسکاوتینگ حریف، برنامهٔ تمرین هفتگی، مسیر شبح و پنل مانیتورینگ ادمین |
+| **فاز ۵** | **لایهٔ ۳:** مربی هوشمند عاملی (`Coach Action Engine`) | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | لیست سفید Function Calling برای پرش رادار، رسم استراتژی و ساخت هدف/To-Do با تأیید صریح کاربر |
+| **فاز ۶** | **لایهٔ ۳:** همگام‌سازی بی‌کلیک و `ProviderAdapter` لیگ‌ها | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | صف معلق رمزنگاری‌شده/بی‌کلیک، پشتیبانی `ESEA` از `FACEIT` و ثبت استاندارد `Renown`/`Gamers Club`/`Esportal` |
+| **فاز ۷** | **لایهٔ ۳:** کارت‌های JPEG، اسکاوتینگ، تمرین، Ghost Path و Observability | 🟡 **در حال اجرا** | ۰ / ۲ | ۱ / ۶ | خروجی JPEG یک‌کلیکی مسابقه/فصل، اسکاوتینگ حریف، برنامهٔ تمرین هفتگی، مسیر شبح و پنل مانیتورینگ ادمین |
 | **فاز ۸** | **لایهٔ ۴:** ممیزی امنیتی `Red-Team` و تست نفوذ خودکار | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | تست خودکار `RT-1..RT-8` (Prompt Injection، SSRF، IDOR، بمب، XSS، CSP) و بستن همهٔ موارد `Critical/High` |
 | **فاز ۹** | **لایهٔ ۴:** بازطراحی لندینگ، `/about`، `/privacy`، تصاویر و سئو | ⬜ **شروع‌نشده** | ۰ / ۳ | ۰ / ۸ | تولید ۹ دارایی بصری `v5-*.webp`، بازطراحی صفحات عمومی با کپی سئومحور FA/EN و گیت نهایی `v5.0` |
-| **مجموع** | **کل برنامهٔ بلوغ جهانی `MatchMind CS2 v5.0`** | 🟡 **در حال اجرا** | **۹ / ۲۰** | **۲۸ / ۵۹** | تبدیل پلتفرم به محصول آمادهٔ انتشار عمومی، سبک، امن و یکپارچه |
+| **مجموع** | **کل برنامهٔ بلوغ جهانی `MatchMind CS2 v5.0`** | 🟡 **در حال اجرا** | **۱۴ / ۲۰** | **۴۰ / ۵۹** | تبدیل پلتفرم به محصول آمادهٔ انتشار عمومی، سبک، امن و یکپارچه |
 
 ---
 
@@ -215,43 +215,43 @@
 
 ---
 
-#### فاز اصلی ۵ (لایهٔ ۳): مربی هوشمند عاملی (`Coach Action Engine`) (`🟡 در حال اجرا`)
+#### فاز اصلی ۵ (لایهٔ ۳): مربی هوشمند عاملی (`Coach Action Engine`) (`✅ تکمیل شده`)
 
-##### گام ۵.۱ — رجیستری ابزارهای Allowlistشده و اتصال Function Calling در سرور (`🟡 در حال اجرا`)
+##### گام ۵.۱ — رجیستری ابزارهای Allowlistشده و اتصال Function Calling در سرور (`✅ تکمیل شده`)
 *وابستگی: فاز ۳ (و آماده بودن فاز ۲). مرجع فنی: بخش ۱ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md).*
 - [x] **اقدام ۵.۱.۱:** ساخت `/server/services/ai-tools/registry.js` شامل تعریف اسکیما و اعتبارسنج سخت‌گیرانه برای ۶ ابزار مجاز (`open_radar_replay`, `highlight_mistake_evidence`, `draw_strat_diagram`, `propose_goal`, `propose_practice_todos`, `compare_two_matches`) و رد قطعی هر ابزار/فیلد ناشناخته. *تأیید: تست واحد رد ابزارهای جعلی و مختصات خارج از `[0..1024]`.*
-- [ ] **اقدام ۵.۱.۲:** اتصال `ALLOWLISTED_COACH_TOOLS` به `/server/services/gemini.js` و `/server/routes/ai.routes.js` همراه سقف `<= 3` فراخوانی در هر پیام، عبور کامل از `quota.js`/BYOK و بازگرداندن آرایهٔ ساختاریافتهٔ `proposedActions[]` (حالت `proposal` پیش‌فرض بدون نوشتن خودکار در دیتابیس/Drive). *تأیید: صفر نوشتن بدون تأیید کاربر.*
-- [ ] **اقدام ۵.۱.۳:** پیاده‌سازی گارد اعتبارسنجی مالکیت `matchId`/`roundNumber` و ایزوله‌سازی کامل بین `solo_pro` (فقط `CS2 Data/strats.json`) و `کلاب ۵v۵` (`isLobbyMember` و `allowPublicUser: false`) همراه تست ضدنشت اسامی کلاب. *تأیید: صفر دسترسی کاربر عمومی به کلاب ۵v۵.*
+- [x] **اقدام ۵.۱.۲:** اتصال `ALLOWLISTED_COACH_TOOLS` به `/server/services/gemini.js` و `/server/routes/ai.routes.js` همراه سقف `<= 3` فراخوانی در هر پیام، عبور کامل از `quota.js`/BYOK و بازگرداندن آرایهٔ ساختاریافتهٔ `proposedActions[]` (حالت `proposal` پیش‌فرض بدون نوشتن خودکار در دیتابیس/Drive). *تأیید: صفر نوشتن بدون تأیید کاربر.*
+- [x] **اقدام ۵.۱.۳:** پیاده‌سازی گارد اعتبارسنجی مالکیت `matchId`/`roundNumber` و ایزوله‌سازی کامل بین `solo_pro` (فقط `CS2 Data/strats.json`) و `کلاب ۵v۵` (`isLobbyMember` و `allowPublicUser: false`) همراه تست ضدنشت اسامی کلاب. *تأیید: صفر دسترسی کاربر عمومی به کلاب ۵v۵.*
 
-##### گام ۵.۲ — کارت‌های اکشن تعاملی، پیش‌نمایش روی تخته تاکتیک و گیت فاز ۵ (`⬜ شروع‌نشده`)
+##### گام ۵.۲ — کارت‌های اکشن تعاملی، پیش‌نمایش روی تخته تاکتیک و گیت فاز ۵ (`✅ تکمیل شده`)
 *وابستگی: گام ۵.۱.*
-- [ ] **اقدام ۵.۲.۱:** رندر کارت‌های اکشن خواندنی/ناوبری داخل `/public/js/components/chat-widget.js` و `/public/js/pages/coach.js`: کلیک روی `open_radar_replay` (باز کردن مستقیم رادار روی راند و ثانیه)، `highlight_mistake_evidence` و `compare_two_matches` با پاک‌سازی کامل XSS (`esc()`). *تأیید: پرش واقعی روی رادار از دل پیام مربی.*
-- [ ] **اقدام ۵.۲.۲:** اتصال ابزار `draw_strat_diagram` به پیش‌نمایش زنده در `/public/js/components/strat-board.js` (دکمهٔ «ذخیره در استراتژی‌ها») و کارت‌های تأیید `Human-in-the-Loop` برای `propose_goal` (ذخیره در `/users/{uid}/goals`) و `propose_practice_todos` (افزودن به `To-Do List` داشبورد). *تأیید: صفر ثبت داده قبل از کلیک صریح کاربر.*
-- [ ] **اقدام ۵.۲.۳:** تکمیل کلیدهای `fa/en` در `i18n.js` و `server/locales/registry.js`، ارتقای `CACHE_NAME` در `/public/sw.js`، افزودن تست‌های قراردادی ابزارهای AI به `smoke_contract_test.mjs` و عبور تمام ۵ گیت. *تأیید: تکمیل کامل فاز ۵.*
+- [x] **اقدام ۵.۲.۱:** رندر کارت‌های اکشن خواندنی/ناوبری داخل `/public/js/components/chat-widget.js` و `/public/js/pages/coach.js`: کلیک روی `open_radar_replay` (باز کردن مستقیم رادار روی راند و ثانیه)، `highlight_mistake_evidence` و `compare_two_matches` با پاک‌سازی کامل XSS (`esc()`). *تأیید: پرش واقعی روی رادار از دل پیام مربی.*
+- [x] **اقدام ۵.۲.۲:** اتصال ابزار `draw_strat_diagram` به پیش‌نمایش زنده در `/public/js/components/strat-board.js` (دکمهٔ «ذخیره در استراتژی‌ها») و کارت‌های تأیید `Human-in-the-Loop` برای `propose_goal` (ذخیره در `/users/{uid}/goals`) و `propose_practice_todos` (افزودن به `To-Do List` داشبورد). *تأیید: صفر ثبت داده قبل از کلیک صریح کاربر.*
+- [x] **اقدام ۵.۲.۳:** تکمیل کلیدهای `fa/en` در `i18n.js` و `server/locales/registry.js`، ارتقای `CACHE_NAME` در `/public/sw.js`، افزودن تست‌های قراردادی ابزارهای AI به `smoke_contract_test.mjs` و عبور تمام ۵ گیت. *تأیید: تکمیل کامل فاز ۵.*
 
 ---
 
-#### فاز اصلی ۶ (لایهٔ ۳): همگام‌سازی خودکار بی‌کلیک و `ProviderAdapter` لیگ‌ها (`⬜ شروع‌نشده`)
+#### فاز اصلی ۶ (لایهٔ ۳): همگام‌سازی خودکار بی‌کلیک و `ProviderAdapter` لیگ‌ها (`✅ تکمیل شده`)
 
-##### گام ۶.۱ — همگام‌سازی بی‌کلیک امن و آداپترهای `Steam` / `FACEIT` / `ESEA` (`⬜ شروع‌نشده`)
+##### گام ۶.۱ — همگام‌سازی بی‌کلیک امن و آداپترهای `Steam` / `FACEIT` / `ESEA` (`✅ تکمیل شده`)
 *وابستگی: فاز ۴ (زیرساخت صف). مرجع فنی: بخش ۲ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md).*
-- [ ] **اقدام ۶.۱.۱:** تأیید نهایی گزینهٔ معماری ذخیرهٔ موقت (**گزینهٔ A پیش‌فرض:** صف معلق رمزنگاری‌شده `pending_imports` با `TTL 7 روز` و انتقال بی‌کلیک به `CS2 Data` هنگام باز کردن برنامه بدون ذخیرهٔ Refresh Token گوگل؛ در برابر گزینهٔ B opt-in) + ایجاد قرارداد `/server/services/providers/contract.js` و تست قوانین `firestore.rules` در صورت نیاز به مسیر `pending_imports`. *تأیید: عبور `bun test firestore.rules.test.ts` و صفر نگهداری توکن Drive در سرور.*
-- [ ] **اقدام ۶.۱.۲:** انتقال منطق فعلی `/server/services/steam-sync.js` و `/server/services/faceit.js` پشت آداپترهای استاندارد `providers/steam.js` و `providers/faceit.js` + فعال‌سازی **پشتیبانی رسمی از لیگ `ESEA`** از طریق فیلتر رقابت/سازمان‌دهنده در API فِیس‌ایت (`supportTier: 'via_partner'`). *تأیید: حفظ ۱۰۰٪ سازگاری مسیرهای قبلی `/api/sync/*` و گاردهای ضد-SSRF.*
-- [ ] **اقدام ۶.۱.۳:** پیاده‌سازی زمان‌بند پس‌زمینهٔ کم‌مصرف (polling کنترل‌شده با rate-limit و backoff برای کاربران دارای Auto-Sync فعال) + اندپوینت اختیاری وب‌هوک `POST /api/sync/webhooks/faceit` محافظت‌شده با امضای `HMAC` (`FACEIT_WEBHOOK_SECRET` در `.env.example`). *تأیید: رد وب‌هوک با امضای نامعتبر (`401`) و صفر دانلود تکراری.*
+- [x] **اقدام ۶.۱.۱:** تأیید نهایی گزینهٔ معماری ذخیرهٔ موقت (**گزینهٔ A پیش‌فرض:** صف معلق رمزنگاری‌شده `pending_imports` با `TTL 7 روز` و انتقال بی‌کلیک به `CS2 Data` هنگام باز کردن برنامه بدون ذخیرهٔ Refresh Token گوگل؛ در برابر گزینهٔ B opt-in) + ایجاد قرارداد `/server/services/providers/contract.js` و تست قوانین `firestore.rules` در صورت نیاز به مسیر `pending_imports`. *تأیید: عبور `bun test firestore.rules.test.ts` و صفر نگهداری توکن Drive در سرور.*
+- [x] **اقدام ۶.۱.۲:** انتقال منطق فعلی `/server/services/steam-sync.js` و `/server/services/faceit.js` پشت آداپترهای استاندارد `providers/steam.js` و `providers/faceit.js` + فعال‌سازی **پشتیبانی رسمی از لیگ `ESEA`** از طریق فیلتر رقابت/سازمان‌دهنده در API فِیس‌ایت (`supportTier: 'via_partner'`). *تأیید: حفظ ۱۰۰٪ سازگاری مسیرهای قبلی `/api/sync/*` و گاردهای ضد-SSRF.*
+- [x] **اقدام ۶.۱.۳:** پیاده‌سازی زمان‌بند پس‌زمینهٔ کم‌مصرف (polling کنترل‌شده با rate-limit و backoff برای کاربران دارای Auto-Sync فعال) + اندپوینت اختیاری وب‌هوک `POST /api/sync/webhooks/faceit` محافظت‌شده با امضای `HMAC` (`FACEIT_WEBHOOK_SECRET` در `.env.example`). *تأیید: رد وب‌هوک با امضای نامعتبر (`401`) و صفر دانلود تکراری.*
 
-##### گام ۶.۲ — آداپترهای آیندهٔ لیگ‌ها، UI بی‌کلیک و گیت فاز ۶ (`⬜ شروع‌نشده`)
+##### گام ۶.۲ — آداپترهای آیندهٔ لیگ‌ها، UI بی‌کلیک و گیت فاز ۶ (`✅ تکمیل شده`)
 *وابستگی: گام ۶.۱.*
-- [ ] **اقدام ۶.۲.۱:** ثبت آداپترهای استاندارد `providers/renown.js`، `providers/gamersclub.js` و `providers/esportal.js` در `providers/registry.js` با برچسب صادقانهٔ `supportTier: 'partner_required' | 'manual_import'`، گارد ضد-SSRF آماده برای دامنه‌های رسمی و برچسب‌گذاری صحیح دموهای آپلودی این لیگ‌ها (صفر scraping شکننده!). *تأیید: تست واحد registry و پیام شفاف نبود کلید شریک.*
-- [ ] **اقدام ۶.۲.۲:** ارتقای پنل تنظیمات (`/public/js/pages/settings/settings-tabs.js` — حفظ حالت جمع‌شونده/متصل‌شدهٔ فعلی) و نوار `/public/js/components/auto-sync-bar.js` برای نشان دادن انتقال بی‌کلیک مچ‌های `pending_imports` به Drive + فهرست وضعیت لیگ‌ها (`Steam`, `FACEIT`, `ESEA`, `Renown`, `Gamers Club`, `Esportal`). *تأیید: نمایش تمیز، بدون باکس اضافه و دوزبانه.*
-- [ ] **اقدام ۶.۲.۳:** تکمیل کلیدهای `fa/en`، ارتقای `CACHE_NAME` در `/public/sw.js`، افزودن تست‌های قرارداد `ProviderAdapter` و HMAC به `smoke_contract_test.mjs` و عبور تمام ۵ گیت. *تأیید: تکمیل کامل فاز ۶.*
+- [x] **اقدام ۶.۲.۱:** ثبت آداپترهای استاندارد `providers/renown.js`، `providers/gamersclub.js` و `providers/esportal.js` در `providers/registry.js` با برچسب صادقانهٔ `supportTier: 'partner_required' | 'manual_import'`، گارد ضد-SSRF آماده برای دامنه‌های رسمی و برچسب‌گذاری صحیح دموهای آپلودی این لیگ‌ها (صفر scraping شکننده!). *تأیید: تست واحد registry و پیام شفاف نبود کلید شریک.*
+- [x] **اقدام ۶.۲.۲:** ارتقای پنل تنظیمات (`/public/js/pages/settings/settings-tabs.js` — حفظ حالت جمع‌شونده/متصل‌شدهٔ فعلی) و نوار `/public/js/components/auto-sync-bar.js` برای نشان دادن انتقال بی‌کلیک مچ‌های `pending_imports` به Drive + فهرست وضعیت لیگ‌ها (`Steam`, `FACEIT`, `ESEA`, `Renown`, `Gamers Club`, `Esportal`). *تأیید: نمایش تمیز، بدون باکس اضافه و دوزبانه.*
+- [x] **اقدام ۶.۲.۳:** تکمیل کلیدهای `fa/en`، ارتقای `CACHE_NAME` در `/public/sw.js`، افزودن تست‌های قرارداد `ProviderAdapter` و HMAC به `smoke_contract_test.mjs` و عبور تمام ۵ گیت. *تأیید: تکمیل کامل فاز ۶.*
 
 ---
 
-#### فاز اصلی ۷ (لایهٔ ۳): قابلیت‌های رشد، اشتراک‌گذاری و مشاهده‌پذیری ادمین (`⬜ شروع‌نشده`)
+#### فاز اصلی ۷ (لایهٔ ۳): قابلیت‌های رشد، اشتراک‌گذاری و مشاهده‌پذیری ادمین (`🟡 در حال اجرا`)
 
-##### گام ۷.۱ — کارت‌های اشتراک‌گذاری JPEG، اسکاوتینگ حریف و تمرین هفتگی (`⬜ شروع‌نشده`)
+##### گام ۷.۱ — کارت‌های اشتراک‌گذاری JPEG، اسکاوتینگ حریف و تمرین هفتگی (`🟡 در حال اجرا`)
 *وابستگی: فاز ۲ و فاز ۵. مرجع فنی: بخش ۳ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md).*
-- [ ] **اقدام ۷.۱.۱:** ساخت `/public/js/components/share-card-export.js` با استفاده از الگوی ثابت‌شدهٔ Canvas2D (`scale = 2`، حاشیهٔ تنگ `14px`، لود امن تصویر با CORS و فونت دوزبانه) برای دانلود یک‌کلیکی JPEG **کارت نتیجهٔ مسابقه** و **کارت خلاصهٔ فصل/۱۰ بازی** در `/matches` و `/dashboard` (و بازاستفادهٔ مشترک تمیز برای کلاب ۵v۵ با حفظ رنگ‌های `#B4F71E`/`#E52131`). *تأیید: خروجی JPEG تیز و تمام‌صفحه در دو زبان `fa/en`.*
+- [x] **اقدام ۷.۱.۱:** ساخت `/public/js/components/share-card-export.js` با استفاده از الگوی ثابت‌شدهٔ Canvas2D (`scale = 2`، حاشیهٔ تنگ `14px`، لود امن تصویر با CORS و فونت دوزبانه) برای دانلود یک‌کلیکی JPEG **کارت نتیجهٔ مسابقه** و **کارت خلاصهٔ فصل/۱۰ بازی** در `/matches` و `/dashboard` (و بازاستفادهٔ مشترک تمیز برای کلاب ۵v۵ با حفظ رنگ‌های `#B4F71E`/`#E52131`). *تأیید: خروجی JPEG تیز و تمام‌صفحه در دو زبان `fa/en`.*
 - [ ] **اقدام ۷.۱.۲:** پیاده‌سازی ابزار **اسکاوتینگ حریف / ضد‌تاکتیک** کاملاً ایزوله: (۱) در فضای شخصی فقط بر اساس تاریخچهٔ دموهای `CS2 Data` خود کاربر (`>= 3` بازی مشترک/حریف تکراری)؛ (۲) در کلاب ۵v۵ بر اساس `sheets-store` (`allowPublicUser: false`). *تأیید: `null`-safe در `< 3` بازی و صفر نشت بین دو فضا.*
 - [ ] **اقدام ۷.۱.۳:** پیاده‌سازی تولیدکنندهٔ **برنامهٔ تمرین هفتگی** بر اساس پرتکرارترین ۳ اشتباه راندی (`Mistake Finder`) + ضعیف‌ترین متریک ایم کالیبره‌شده با کارت تأیید برای افزودن یک‌جای تسک‌های ۷روزه به `To-Do List` داشبورد. *تأیید: اتصال واقعی به ذخیره/Undo فعلی `To-Do List`.*
 
@@ -302,9 +302,9 @@
 
 ## ۵. قرارداد یادآور اقدام عملی بعدی
 
-> **وضعیت فعلی:** **`۲۸ / ۵۹` اقدام عملی انجام‌شده — فاز `۰` ✅ (`۳ / ۳`) · فاز `۱` ✅ (`۶ / ۶`) · فاز `۲` ✅ (`۶ / ۶`) · فاز `۳` ✅ (`۶ / ۶`) · فاز `۴` ✅ (`۶ / ۶`) · فاز `۵` 🟡 (`۱ / ۶` — `گام ۵.۱` 🟡) · فازهای `۶` تا `۹` ⬜ (`۹ / ۲۰` گام تکمیل‌شده)**  
-> **اقدام عملی بعدی:** **`اقدام ۵.۱.۲`** — اتصال `ALLOWLISTED_COACH_TOOLS` به `/server/services/gemini.js` و `/server/routes/ai.routes.js` همراه سقف `<= 3` فراخوانی در هر پیام، عبور کامل از `quota.js`/BYOK و بازگرداندن آرایهٔ ساختاریافتهٔ `proposedActions[]` در حالت `proposal` پیش‌فرض بدون نوشتن خودکار در دیتابیس/Drive (مرجع: بخش ۱ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md)).  
-> **تصمیم کلیدی پیش از گام `۶.۱`:** تأیید پیش‌فرض **گزینهٔ A** (صف معلق رمزنگاری‌شده با `TTL 7 روز` و صفر ذخیرهٔ Refresh Token گوگل درایو) یا درخواست صریح گزینهٔ B (`opt-in`).  
+> **وضعیت فعلی:** **`۴۰ / ۵۹` اقدام عملی انجام‌شده — فازهای `۰` تا `۶` همگی ✅ (`۱۴ / ۲۰` گام تکمیل‌شده) · فاز `۷` 🟡 (`۱ / ۶` · `گام ۷.۱` 🟡) · فازهای `۸` تا `۹` ⬜**  
+> **اقدام عملی بعدی:** **`اقدام ۷.۱.۲`** — پیاده‌سازی ابزار **اسکاوتینگ حریف / ضد‌تاکتیک** کاملاً ایزوله: (۱) در فضای شخصی فقط بر اساس تاریخچهٔ دموهای `CS2 Data` خود کاربر (`>= 3` بازی مشترک/حریف تکراری)؛ (۲) در کلاب ۵v۵ بر اساس `sheets-store` (`allowPublicUser: false`). *تأیید: `null`-safe در `< 3` بازی و صفر نشت بین دو فضا.* (مرجع: بخش ۳ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md)).  
+> **تصمیم معماری تأییدشده برای گام `۶.۱`:** **گزینهٔ A** (صف معلق رمزنگاری‌شده `/users/{uid}/pending_imports/{importId}` با `TTL 7 روز` و صفر نگهداری Refresh Token گوگل درایو در سرور).  
 > **مستندات پیش‌نیاز:** پیش از شروع هر فاز، سند مکمل متناظر (`V5_*.md`) در `/docs/` را باز کنید.
 
 ---
@@ -771,3 +771,219 @@
     4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`171 passed, 0 baseline warnings, 0 failed`**).
     5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
   - **اقدام عملی بعدی: اقدام ۵.۱.۲** *(اتصال `ALLOWLISTED_COACH_TOOLS` به `/server/services/gemini.js` و `/server/routes/ai.routes.js` همراه سقف `<= 3` فراخوانی در هر پیام، عبور از `quota.js`/BYOK و بازگرداندن `proposedActions[]` در حالت `proposal` پیش‌فرض)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۵.۱.۲`: اتصال `ALLOWLISTED_COACH_TOOLS` به `gemini.js` و `/api/ai/chat` با سقف `<= 3`، چرخهٔ کامل `quota.js`/BYOK و آرایهٔ `proposedActions[]` (`۲۹ / ۵۹` — فاز ۵: `۲ / ۶` · گام ۵.۱ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/server/services/gemini.js`: واردکردن و export کردن رجیستری `ALLOWLISTED_COACH_TOOLS` + افزودن `COACH_TOOL_DEFAULTS` (`maxCallsPerTurn: 3, defaultStatus: 'proposal', defaultMode: 'proposal'`)، `buildCoachToolDeclarations` (ادغام ابزارهای دمو و ۶ ابزار اکشن بدون امکان جایگزینی یا سایه‌انداختن روی ابزارهای لیست سفید)، `extractInteractionFunctionCalls`، `buildProposedActionRecord` (`status: 'proposal'`, `autoExecuted: false`, `persisted: false`)، `processCoachToolCallBatch` (تفکیک ابزارهای دمو از اکشن‌های مربی، اعمال سخت‌گیرانهٔ سقف `<= 3` بین هاپ‌ها، رد ابزارهای ناشناخته/نامعتبر) و `buildCoachProposalFunctionResult` (تولید رسید `proposal_queued`/`rejected` با عبور خطاها از `redactApiKeySecrets`).
+    - `/server/routes/ai.routes.js`: افزودن `geminiClientFactory` اختیاری برای تست‌پذیری ایمن بدون شبکه، اتصال `buildCoachToolDeclarations` به `POST /api/ai/chat` همراه سقف `maxHops = 3`، ثبت دقیق اکشن‌های تأییدشدهٔ همان تلاش موفق داخل `proposedActions[]` (صفر تکرار روی retry، صفر نوشتن خودکار در Firestore/Google Drive/Sheets)، ارسال رویداد SSE `event: actions` و `proposedActions` در `event: result` / JSON، حفظ کامل `checkAndConsumeUserQuota`/`refundUserQuota` و `resolveUserByokForKey`/`mapGeminiError(..., apiKey)` و افزودن بخش راهنمای ۷ (`fa`/`en`) همراه گارد ضدتزریق دادهٔ غیرقابل‌اعتماد به `systemInstruction`.
+    - `/server/locales/registry.js`: افزودن ۲ کلید متقارن `fa/en` (`toolLabelCoachAction` و `chatStagePreparingActions` ← `181` کلید سرور).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[104] v5.0 Action 5.1.2 — Gemini Tool Bridge, <=3 Cap, Quota/BYOK & Proposal Mode`** (تست واحد `gemini.js` + شبیه‌سازی کامل HTTP Handler روی `/api/ai/chat` در ۳ سناریو: (A) سقف `<=3` + رد `delete_account` + مصرف سهمیهٔ سایت + حالت پیش‌فرض `proposal` بدون نوشتن DB/Drive؛ (B) مسیر BYOK رمزنگاری‌شده + استریم SSE `event: actions` / `event: result` بدون افشای کلید؛ (C) بازگشت خودکار سهمیه در خطای بالا‌دستی بدون افشای کلید).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۵.۱.۲`، به‌روزرسانی شمارنده‌ها به `۲۹ / ۵۹` و `۲ / ۶` در فاز ۵، و تنظیم اقدام بعدی روی `۵.۱.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=181, en=181`, `persianInEn=0`).
+    2. `compile_applet` / `lint_applet`: **PASSED** (`118 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`172 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۵.۱.۳** *(پیاده‌سازی گارد اعتبارسنجی مالکیت `matchId`/`roundNumber` و ایزوله‌سازی کامل بین `solo_pro` و کلاب ۵v۵ همراه تست ضدنشت اسامی کلاب)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۵.۱.۳` و بستن `گام ۵.۱`: گارد مالکیت `matchId`/`roundNumber`، ایزوله‌سازی کامل `solo_pro` (`CS2 Data/strats.json`) از کلاب ۵v۵ (`allowPublicUser: false`) و ضدنشت خودکار اسامی کلاب (`۳۰ / ۵۹` — فاز ۵: `۳ / ۶` · گام ۵.۱ ✅ · `۱۰ / ۲۰` گام ✅):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/services/ai-tools/ownership-guard.js` (جدید — بدون وابستگی به barrel `gemini.js` برای حفظ `cycles: 0`):
+      - `extractDynamicClubTerms`, `containsClubNameLeak`, `scrubClubLeakText`, `scrubClubLeaksInValue`: شناسایی و پاک‌سازی ایستا و پویا برای نام‌های کلاب (`بهاره`, `فرتنگ`, نام‌های پویای تیم‌های کلاب ۵v۵ و عبارت کلاب‌محور `/api/lobby/strats` / `کلاب ۵v۵` بدون دست‌زدن به شناسه‌ها و متادیتا).
+      - `resolveCoachSpacePolicy`: الزام سخت‌گیرانهٔ `allowPublicUser: false` و `isLobbyMember`؛ قفل اجباری `public_user` روی `coachingMode: 'solo_pro'` و مسیر انحصاری `CS2 Data/strats.json`، و علامت‌گذاری `explicitClubTargetRejected: true` هنگام تلاش مستقیم کاربر عمومی یا خارج از کلاب برای دسترسی به فضای کلاب یا ذخیره در `/api/lobby/strats`.
+      - `buildAuthorizedCoachMatchCatalog` و `validateCoachActionOwnershipAndScope`: ساخت کاتالوگ مچ‌های مجاز همراه بازهٔ راندهای واقعی `[minRound..maxRound]`، رد مچ‌های نامتعلق (`MATCH_ACCESS_DENIED`), رد مچ‌های کلاب در `solo_pro` یا برای غیرعضو کلاب (`CLUB_ACCESS_FORBIDDEN`)، رد راند خارج از بازه (`ROUND_OUT_OF_MATCH_RANGE`), ممنوعیت مقایسهٔ ترکیبی مچ شخصی و کلاب در `compare_two_matches` (`CROSS_SPACE_COMPARISON_FORBIDDEN`), و رد هر گونه نشت نام کلاب در آرگومان ابزارهای `solo_pro` (`CLUB_LEAK_BLOCKED`).
+    - `/server/services/gemini.js`: export دوبارهٔ توابع `ownership-guard.js`، غنی‌سازی `buildProposedActionRecord` با `allowPublicUser: false` و `stratStorageTarget` (`personal_drive` → `CS2 Data/strats.json` یا `club_lobby` → `/api/lobby/strats` فقط برای `isLobbyMember`) و اجرای `validateCoachActionOwnershipAndScope` داخل `processCoachToolCallBatch` پیش از مصرف سقف `<= 3`.
+    - `/server/services/ai-context/chat-context.js` و `/server/services/ai-context/trends-comparison.js`: تزریق `dynamicClubTerms` در پاک‌سازی هم‌تیمی‌های پرتکرار، پاک‌سازی بازگشتی کانتکست پرامپت و آرشیو دمو در `solo_pro` برای حذف هر نشت احتمالی از یادداشت‌ها یا نام‌های کلاب، حذف `scopedMatchDemoCoaching` کلاب در حالت غیرکلابی، و حفظ `roundCount` در `sanitizePersonalMatchesInput`.
+    - `/server/routes/ai.routes.js`: بررسی `explicitClubTargetRejected` با خطای `HTTP 403` در `/api/ai/chat` و `/api/ai/player-analysis`، بازگرداندن `HTTP 403` (`matchOwnershipForbidden` + بازگشت خودکار سهمیه) هنگام ارسال `scope.matchId` غیرمالک یا کلابی، قفل کردن `read_match_overview`/`read_match_deep` روی آرشیوهای مجاز همان فضا، و عبور خروجی‌های `solo_pro` (`reply`, `proactiveOpener`, `followUps`, `options`, `goalSuggestions`, `proposedActions`, `analysis`) از `scrubClubLeaksInValue`.
+    - `/server/locales/registry.js`: افزودن ۳ کلید متقارن `fa/en` (`matchOwnershipForbidden`, `roundOutOfMatchRange`, `clubLeakBlocked` ← `184` کلید سرور).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: هم‌راستاسازی sandbox `[23]` و افزودن بخش **`[105] v5.0 Action 5.1.3 — Match Ownership, Round Bounds & solo_pro vs 5v5 Club Isolation + Anti-Leak`** (تست سیاست، تست واحد مرز راند/مالکیت/مقایسهٔ بین‌فضایی/ضدنشت، شبیه‌سازی کامل `/api/ai/chat` و `/api/ai/player-analysis` بدون هیچ نشت در پرامپت و خروجی، و تأیید `HTTP 403` کاربر عمومی و `HTTP 401` کاربر مهمان روی `POST /api/lobby` و `GET/POST/DELETE /api/lobby/strats`).
+    - `/STATUS.md` (بستن `اقدام ۵.۱.۳` و `گام ۵.۱` ✅، به‌روزرسانی شمارنده‌ها به `۳۰ / ۵۹` و `۱۰ / ۲۰` گام، و تنظیم اقدام بعدی روی `۵.۲.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2877, en=2877` در `49` namespace، HTML `unique=471, missingFa=0, missingEn=0`، سرور `fa=184, en=184`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`119 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`, `overview $defs=56`, `deep $defs=34`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`173 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۵.۲.۱** *(شروع گام ۵.۲: رندر کارت‌های اکشن خواندنی/ناوبری داخل `/public/js/components/chat-widget.js` و `/public/js/pages/coach.js` با پاک‌سازی کامل XSS و پرش مستقیم به رادار)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۵.۲.۱`: رندر کارت‌های اکشن خواندنی/ناوبری مربی در `chat-widget.js` و `coach.js`، پاک‌سازی XSS و پرش مستقیم رادار ۲بعدی روی راند/ثانیه (`۳۱ / ۵۹` — فاز ۵: `۴ / ۶` · گام ۵.۲ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/public/js/components/coach-actions.js` (جدید): پیاده‌سازی لیست سفید `READ_NAV_ACTION_TOOLS` (`open_radar_replay`, `highlight_mistake_evidence`, `compare_two_matches`)، اعتبارسنج/نرمال‌ساز دفاعی کلاینت (`normalizeClientCoachAction` / `normalizeClientCoachActions` / `collectCoachNavActionsFromMessages` با رد ابزار جعلی، شناسه‌های ناامن، مقایسهٔ هم‌نام و هرگونه نشت فضای کلاب برای `public_user`)، جدول مقایسهٔ `null`-safe دو مسابقه (`buildCompareMatchesRows` با حفظ `—` برای متریک‌های فاقد داده)، تولید آدرس ایمن SPA (`buildCoachActionTargetUrl`)، رندر کارت‌های پاک‌سازی‌شده با `esc()` و `cleanUntrustedText` (`renderCoachNavActionCardsHtml`) و اجراگر ناوبری `executeCoachNavAction` / `openCompareMatchById`.
+    - `/public/js/components/chat-widget.js`: دریافت و ذخیرهٔ `proposedActions[]` هم از رویداد استریم SSE `event: actions` و هم از payload نهایی پاسخ مربی، رندر کارت‌های اکشن زیر حباب دستیار و اتصال کلیک `[data-coach-nav-action-id]` / `[data-coach-compare-open]` با بستن پنل چت هنگام پرش به رادار یا شواهد اشتباه.
+    - `/public/js/pages/coach.js`: افزودن بخش `.coach-actions-deck` در نمای `/coach` (همراه گارد سازگاری VM)، اتصال کلیک کارت‌های اکشن و اشتراک روی تغییرات state `'chat'`.
+    - `/public/js/pages/matches.js` و `/public/js/pages/matches/matches-views.js`: پشتیبانی کامل از پارامترهای دیپ‌لینک `?tab=radar&replay=1&round=&sec=&focus=` (بازکردن خودکار رادار ۲بعدی تمام‌صفحه روی راند، ثانیهٔ دقیق و بازیکن هدف پس از لود فایل دمو بدون شکستن تست `[56]`) و `?tab=mistakes&round=&mistake=` (برجسته‌سازی `.match-mistake-card.is-highlighted` همراه نشان دوزبانهٔ «تمرکز مربی / Coach Focus» و اسکرول خودکار روی کارت هدف).
+    - `/public/css/shell.css`، `/public/css/pages/coach.css` و `/public/css/pages/matches.css`: استایل‌های واکنش‌گرا و کاملاً منطقی (`RTL/LTR`) برای کارت‌های اکشن، جدول مقایسه و کارت اشتباه برجسته‌شده.
+    - `/public/i18n/i18n.js`: افزودن `19` کلید متقارن `fa/en` زیر `chat.action*` و `mistakes.coachHighlightBadge` (`2,896` کلید کلاینت در `49` namespace).
+    - `/public/sw.js`: افزودن `/js/components/coach-actions.js` به `CORE_ASSETS` و ارتقای `CACHE_NAME` از `v96` به **`cs2-lobby-pwa-v97`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[106] v5.0 Action 5.2.1 — Read/Navigation Coach Action Cards & Direct Radar Jump`** (بررسی allowlist، رد ورودی نامعتبر/کلاب، مقایسهٔ `null`-safe، خنثی‌سازی کامل `<script>` و `onerror=` با `esc()`، رندر `chat-widget.js` / `coach.js` / `matches-views.js`، شبیه‌سازی زندهٔ کلیک روی کارت `open_radar_replay` ← `CS2Router.navigate` ← `matches.mount` ← `openRadarFullscreen` روی راند `7` و ثانیهٔ `38`، و قواعد استاتیک CSS منطقی / `SW v97`).
+    - `/STATUS.md` (بازکردن `گام ۵.۲` 🟡، تیک‌زدن `اقدام ۵.۲.۱`، به‌روزرسانی شمارنده‌ها به `۳۱ / ۵۹` و `۴ / ۶` در فاز ۵، و تنظیم اقدام بعدی روی `۵.۲.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2896, en=2896` در `49` namespace، HTML `unique=473, missingFa=0, missingEn=0`، سرور `fa=184, en=184`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`120 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`174 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۵.۲.۲** *(اتصال `draw_strat_diagram` به پیش‌نمایش زنده در `/public/js/components/strat-board.js` و کارت‌های تأیید `Human-in-the-Loop` برای `propose_goal` و `propose_practice_todos` با صفر ثبت قبل از کلیک صریح کاربر)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۵.۲.۲`: پیش‌نمایش زندهٔ `draw_strat_diagram` روی تخته تاکتیک و کارت‌های تأیید `Human-in-the-Loop` برای `propose_goal` و `propose_practice_todos` (`۳۲ / ۵۹` — فاز ۵: `۵ / ۶` · گام ۵.۲ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/public/js/components/strat-board.js`: افزودن `convertCoachStratDiagramToBoardDoc` (تبدیل قطعی المان‌های `arrow`, `smoke`, `flash`, `molotov`, `player/token` با مختصات `[0..1024]` و برچسب‌گذاری امن `T1..T5`/`CT1..CT5` بدون افزودن هیچ import جدید)، انتقال پیش‌نویس درون‌حافظه‌ای RAM (`setPendingStratBoardDraft` / `consumePendingStratBoardDraft` / `clearPendingStratBoardDraft` با صفر استفاده از `localStorage`/`sessionStorage`) و گزینهٔ `opts.clipId` / `opts.preview` در `renderStratBoardSvgMarkup` برای جلوگیری از تداخل `clipPath` در پیش‌نمایش‌های هم‌زمان.
+    - `/public/js/components/coach-actions.js`: حفظ `READ_NAV_ACTION_TOOLS` بدون تغییر، و افزودن `PROPOSAL_ACTION_TOOLS`، `normalizeCoachProposalAction(s)`، `collectCoachProposalActionsFromMessages`، `renderCoachProposalCardsHtml` (با حفظ `__msgIdx`/`__uiState` پس از نرمال‌سازی)، `patchChatProposalActionState`، `openCoachStratDiagramOnBoard`، `findProposalActionById` و `executeCoachProposalConfirmation` (صفر نوشتن خودکار؛ ذخیره فقط هنگام کلیک صریح کاربر: `draw_strat_diagram` → `CS2 Data/strats.json` یا `/api/lobby/strats` منحصراً برای اعضای تأییدشدهٔ کلاب؛ `propose_goal` → `rpc('playerSaveGoal')` + `/users/{uid}/goals`؛ `propose_practice_todos` → `addPracticeTodos` و `/users/{uid}/todos`).
+    - `/public/js/components/chat-widget.js` و `/public/js/pages/coach.js`: نمایش کارت‌های پیشنهادی `Human-in-the-Loop` در کنار کارت‌های ناوبری، دریافت و نگهداری `actionStates: {}`، و اتصال رویدادهای `[data-coach-proposal-confirm]`، `[data-coach-proposal-open-board]`، `[data-coach-proposal-dismiss]` و `[data-coach-todo-toggle]` با صفر نوشتن در لحظهٔ دریافت یا رندر.
+    - `/public/js/pages/lineups.js` و `/public/js/lobby/strats.js`: دریافت و نمایش پیش‌نویس ذخیره‌نشدهٔ RAM از `consumePendingStratBoardDraft('personal' | 'club_lobby')` هنگام باز کردن استراتژی روی تخته تاکتیک (`!isLobbyReadOnly()` برای فضای کلاب).
+    - `/public/i18n/i18n.js`: افزودن کلیدهای متقارن `fa/en` زیر `chat.prop*` و `goal.metric_*` تکمیلی (`2,932` کلید کلاینت در `49` namespace).
+    - `/public/css/shell.css`: افزودن استایل‌های واکنش‌گرا و کاملاً منطقی (`RTL/LTR`) برای کارت‌های پیشنهادی، پیش‌نمایش `SVG`، مشخصات هدف و چک‌لیست انتخابی تمرین‌ها بدون هیچ ویژگی فیزیکی `left/right`.
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `v97` به **`cs2-lobby-pwa-v98`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[107] v5.0 Action 5.2.2 — Human-in-the-Loop Proposal Cards`** (مبدل `draw_strat_diagram`، یکتایی `clipId`، handoff حافظهٔ RAM، رد دسترسی کلاب برای `public_user`، صفر نوشتن قبل از کلیک، انتقال به `/lineups?tab=board`، ذخیرهٔ استراتژی در Drive، ذخیرهٔ هدف در `/api/player/goal` + `/users/{uid}/goals`، تیک‌خوردن انتخابی تمرین در `/users/{uid}/todos`، رد پیشنهاد `dismiss`، امنیت XSS و `SW v98`).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۵.۲.۲`، به‌روزرسانی شمارنده‌ها به `۳۲ / ۵۹` و `۵ / ۶` در فاز ۵، و تنظیم اقدام بعدی روی `۵.۲.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2932, en=2932` در `49` namespace، HTML `unique=473, missingFa=0, missingEn=0`، سرور `fa=184, en=184`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`120 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`175 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۵.۲.۳** *(تکمیل کلیدهای `fa/en` در `i18n.js` و `server/locales/registry.js`، بررسی و ارتقای نهایی `CACHE_NAME` در `/public/sw.js`، تست‌های قراردادی تکمیلی ابزارهای AI و بستن کامل فاز ۵)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۵.۲.۳` و بستن رسمی `فاز ۵` (`مربی هوشمند عاملی — Coach Action Engine`) (`۳۳ / ۵۹` — فاز ۵: `۶ / ۶` ✅ · `۱۲ / ۲۰` گام ✅):**
+  - **فایل‌های تغییریافته:**
+    - `/public/i18n/i18n.js`: افزودن `17` کلید متقارن `fa/en` زیر `chat` برای دسته‌بندی تمرین‌ها (`propTodoCat_*` شامل ۹ دسته)، اولویت‌ها (`propTodoPrio_high/medium/low`)، `propTodosPrioText`، `propGoalEvalNote`، `propErrInvalid`، `propErrSaveFailed` و `propErrUnsupported` (رسیدن به **`2,949` کلید کلاینت** در `49` namespace با صفر اختلاف `fa/en`).
+    - `/server/locales/registry.js`: افزودن `4` کلید متقارن `fa/en` (`coachActionProposalOnly`, `coachActionLimitReached`, `coachActionInvalidArgs`, `coachActionConfirmedOnly` — رسیدن به **`188` کلید سرور** با صفر اختلاف `fa/en` و صفر فارسی در متن `en`).
+    - `/public/js/components/coach-actions.js`: انتقال تمام برچسب‌های باقی‌ماندهٔ دسته‌بندی/اولویت تمرین، یادداشت بازهٔ ارزیابی هدف و پیام‌های خطا به `trChat(...)`.
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `v98` به **`cs2-lobby-pwa-v99`** (پوشش ۱۰۰٪ تمام `48` فایل runtime داخل `/public/js/`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[108] v5.0 Action 5.2.3 — Phase 5 Closing Gate`** (تطابق ۱۰۰٪ ۶ ابزار allowlist بین سرور و کلاینت، تطابق کامل کلیدهای `fa/en` کلاینت و سرور، پوشش ۱۰۰٪ `SW v99`، صفر چرخهٔ import `cycles: 0` در ۱۱۵ فایل runtime، صفر واژهٔ ممنوعهٔ «لابی»، صفر ذخیره در `localStorage`/`sessionStorage` و صفر نشت کلاب در رندر `public_user`).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۵.۲.۳`، بستن `گام ۵.۲` ✅ و `فاز ۵` ✅، به‌روزرسانی شمارنده‌ها به `۳۳ / ۵۹` و `۱۲ / ۲۰` گام، و تنظیم اقدام بعدی روی `۶.۱.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2949, en=2949` در `49` namespace، HTML `unique=473, missingFa=0, missingEn=0`، سرور `fa=188, en=188`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`120 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`176 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`10 pass, 0 fail, 90 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۶.۱.۱** *(شروع فاز ۶ با تأیید گزینهٔ A صف معلق رمزنگاری‌شده `pending_imports` + قرارداد `/server/services/providers/contract.js` و تست قوانین امنیت)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۶.۱.۱` (شروع `فاز ۶` / `گام ۶.۱`): تأیید معماری گزینهٔ A (`pending_imports` با `TTL 7 روز` بدون Refresh Token گوگل)، قرارداد `/server/services/providers/contract.js` و قواعد امنیت Firestore (`۳۴ / ۵۹` — فاز ۶: `۱ / ۶` · گام ۶.۱ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/services/providers/contract.js` (جدید — بدون هیچ `import` محلی یا خارجی، `cycles: 0`): تعریف `SYNC_STORAGE_ARCHITECTURE` (قفل روی **گزینهٔ A** با `storesDriveRefreshToken: false`، `storesDriveAccessToken: false` و `ttlDays: 7`)، لیست ۶ ارائه‌دهنده (`steam`, `faceit`, `esea`, `renown`, `gamersclub`, `esportal`) و `4` سطح پشتیبانی (`official_api`, `via_partner`, `partner_required`, `manual_import`)، اعتبارسنج `validateProviderAdapter` / `assertValidProviderAdapter`، نرمال‌ساز ضد-SSRF دامنه‌ها (`normalizeProviderHostnameAllowlist`)، آشکارساز کلیدها و الگوهای توکن ممنوعه (`containsForbiddenDriveOrApiSecret` شامل `1//...`, `ya29....`, `AIza...`, `CSGO-...`, auth code)، کنترل انقضای ۷روزه (`buildPendingImportExpiresAt`, `isPendingImportExpired`) و سازنده/اعتبارسنج سخت‌گیرانهٔ `createPendingImportDescriptor` / `validatePendingImportRecord`.
+    - `/firebase-blueprint.json`: افزودن موجودیت `PendingImportRecord` و مسیر `/users/{uid}/pending_imports/{importId}` هم‌تراز با `contract.js` و `firestore.rules` (سقف `ct: 32768`, `sourceSha256`, `replaySizeBytes`, `expiresAt` و بدون هرگونه فیلد توکن Drive یا کلید API).
+    - `/firestore.rules`: افزودن `isValidPendingImport(data, uid, importId)` و بلوک `match /pending_imports/{importId}` با ایزوله‌سازی کامل مالکیت (`get` مالک/ادمین، `list` مقید به `resource.data.ownerUid == uid`)، الزام `status == 'pending'` و `expiresAt <= request.time + duration.value(7, 'd')` در `create`، قفل تغییرناپذیری `id/ownerUid/provider/externalMatchKey/createdAt/expiresAt` و قفل وضعیت پایانی (`transferred`/`expired`) همراه `affectedKeys().hasOnly(['status', 'errorCode', 'updatedAt'])` برای مالک در `update`.
+    - `/firestore.rules.test.ts`: افزودن بررسی `isValidPendingImport(` به ممیزی استاتیک و تست جدید **`Pillar 8c`** (`11 pass, 0 fail, 127 expect()`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[109] v5.0 Action 6.1.1 — ProviderAdapter Contract & Option A Encrypted pending_imports Queue`** (تأیید قفل گزینهٔ A، اعتبارسنجی آداپترهای سالم/ناقص/دارای راز/SSRF، رد توکن Drive و فیلد سایه و TTL بالای ۷ روز، هم‌ترازی blueprint/rules و صفر وابستگی/نشت کلاب).
+    - `/STATUS.md` (بازکردن `فاز ۶` 🟡 و `گام ۶.۱` 🟡، تیک‌زدن `اقدام ۶.۱.۱`، به‌روزرسانی شمارنده‌ها به `۳۴ / ۵۹` و تنظیم اقدام بعدی روی `۶.۱.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2949, en=2949` در `49` namespace، HTML `unique=473, missingFa=0, missingEn=0`، سرور `fa=188, en=188`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`121 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`177 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    6. `DeployRules` / `deploy_firebase`: خطای مجوز سمت پلتفرم (`The caller does not have permission`)؛ قوانین به‌صورت محلی با `eslint firestore.rules` و تست‌ها تأیید شده‌اند و هنگام دسترسی مالک پروژه باید منتشر شوند.
+  - **اقدام عملی بعدی: اقدام ۶.۱.۲** *(انتقال `steam-sync.js` و `faceit.js` پشت `providers/steam.js` و `providers/faceit.js` + پشتیبانی رسمی `ESEA` از طریق فیلتر سازمان‌دهنده/رقابت API فِیس‌ایت)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۶.۱.۲`: انتقال `Steam` و `FACEIT` پشت آداپترهای استاندارد + فعال‌سازی پشتیبانی رسمی لیگ `ESEA` (`via_partner`) (`۳۵ / ۵۹` — فاز ۶: `۲ / ۶` · گام ۶.۱ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/services/providers/steam.js` (جدید): پیاده‌سازی `steamProviderAdapter` / `createSteamProviderAdapter` (`id: 'steam'`, `supportTier: 'official_api'`) منطبق بر `contract.js` با اتصال مستقیم به `steam.js` و `steam-sync.js` (`resolveAccount`, `fetchNewMatches`, `resolveDemoDownload`, `fetchScoreboardFallback -> null`).
+    - `/server/services/providers/faceit.js` (جدید): پیاده‌سازی `faceitProviderAdapter` / `createFaceitProviderAdapter` (`id: 'faceit'`, `supportTier: 'official_api'`) منطبق بر `contract.js` با حفظ کامل گارد ضد-SSRF و `toFaceitScoreboardSummary` برای نگهداری خلاصهٔ امتیاز در حالت `demo_expired`.
+    - `/server/services/providers/esea.js` (جدید): پیاده‌سازی `eseaProviderAdapter` / `createEseaProviderAdapter` (`id: 'esea'`, `supportTier: 'via_partner'`) روی زیرساخت `FACEIT` با فیلتر `isEseaFaceitMatch` / `filterEseaFaceitMatches` (نام رقابت/سازمان‌دهندهٔ `ESEA` و override اختیاری `FACEIT_ESEA_ORGANIZER_ID`) و برچسب‌گذاری `externalMatchKey: esea:<id>` در کنار `faceitExternalMatchKey: faceit:<id>` برای deduplication بین‌آداپتری.
+    - `/server/services/faceit.js`: افزودن فیلدهای اختیاری و سازگار با گذشته (`competitionId`, `organizerId`, `organizerName`) به `normalizeFaceitMatchHistoryItem`.
+    - `/server/services/auto-sync.js`: هدایت کشف و رزولوشن `FACEIT` و `ESEA` از مسیر آداپترهای جدید، افزودن `seenFaceitInfraMatchIds` جهت جلوگیری از دانلود تکراری یک مسابقه در همان اجرا، و اعمال `validateFaceitDemoDownloadUrl` روی هر دو `faceit` و `esea` با حفظ ۱۰۰٪ سازگاری مسیرهای قبلی `/api/sync/*`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[110] v5.0 Action 6.1.2 — Steam, FACEIT & ESEA (via_partner) Provider Adapters`** (تأیید قرارداد ۳ آداپتر، رفتار mock شده بدون شبکه، فیلتر `ESEA` و `FACEIT_ESEA_ORGANIZER_ID`، `scoreboard fallback`، ضد-SSRF، سیم‌کشی `auto-sync.js`، صفر واژهٔ ممنوعه و `cycles: 0`).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۶.۱.۲`، به‌روزرسانی شمارنده‌ها به `۳۵ / ۵۹` و `۲ / ۶` در فاز ۶، و تنظیم اقدام بعدی روی `۶.۱.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2949, en=2949` در `49` namespace، HTML `unique=473, missingFa=0, missingEn=0`، سرور `fa=188, en=188`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`124 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`178 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۶.۱.۳** *(زمان‌بند پس‌زمینهٔ کم‌مصرف polling با rate-limit/backoff + وب‌هوک اختیاری `POST /api/sync/webhooks/faceit` با امضای `HMAC`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۶.۱.۳` و بستن رسمی `گام ۶.۱` (`همگام‌سازی بی‌کلیک امن و آداپترهای Steam / FACEIT / ESEA`) (`۳۶ / ۵۹` — فاز ۶: `۳ / ۶` · گام ۶.۱ ✅ · `۱۳ / ۲۰` گام ✅):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/services/sync-scheduler.js` (جدید): پیاده‌سازی زمان‌بند پس‌زمینهٔ کم‌مصرف `createSyncPollingScheduler` (`syncPollingScheduler` با `maxUsersPerTick = 5`، `minUserIntervalMs = 10m`، backoff نمایی `2m -> ... -> 6h`، ریست در موفقیت، `.unref()` و `scheduleWebhookTrigger`) + تأیید fail-closed امضای `HMAC-SHA256` (`computeFaceitWebhookHmac` / `verifyFaceitWebhookSignature` با `crypto.timingSafeEqual`، کدهای `503`/`400`/`401` و گارد اختلاف زمان `300s`) + فیلتر رویدادهای تمام‌شدهٔ CS2 و تشخیص `ESEA` (`extractFaceitWebhookEvent` همراه گارد prototype pollution) + کش محدود ۲۴ساعتهٔ `createWebhookDedupeCache` (`maxEntries = 5000`).
+    - `/server/routes/sync.routes.js`: ثبت `POST /api/sync/webhooks/faceit` با rate-limit اختصاصی (`60/min` در هر IP)، تأیید `req.rawBody` با HMAC، پاسخ `200 ignored` برای رویدادهای غیرمرتبط، `200 duplicate_skipped` برای تحویل تکراری و فراخوانی `onFaceitWebhookMatch` برای رویداد جدید معتبر.
+    - `/server/services/sync-vault.js`: افزودن `listActiveSyncVaultUserUids()` جهت بازگرداندن صرفاً شناسه‌های مبهم (`uid`) کاربران دارای Auto-Sync فعال بدون افشای هیچ رازی.
+    - `/server/config/env.js`: افزودن `getFaceitWebhookSecret()`، `SYNC_POLLING_ENABLED` (پیش‌فرض `false`) و `SYNC_POLLING_INTERVAL_MS` (محدود `60_000..86_400_000` با پیش‌فرض `15m`).
+    - `/.env.example`: افزودن متغیرهای اختیاری خالی و مرتب‌شدهٔ الفبایی `FACEIT_WEBHOOK_SECRET=`، `SYNC_POLLING_ENABLED=` و `SYNC_POLLING_INTERVAL_MS=` (هم‌نام‌سازی کامل با `server/config/env.js` و `sync-scheduler.js` جهت عبور تست مرتب‌سازی الفبایی `[۱۰۱]` و `[۱۱۱]`).
+    - `/server.js`: افزودن قلاب `verify` در `express.json` برای نگهداری `req.rawBody` منحصراً روی `/api/sync/webhooks/*`، راه‌اندازی مشروط `syncPollingScheduler.start()` تنها در `shouldRunQueueWorker(APP_ROLE) && SYNC_POLLING_ENABLED` و توقف تمیز در `SIGINT`/`SIGTERM`.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[111] v5.0 Action 6.1.3 — Background Sync Polling Scheduler & FACEIT HMAC Webhook`** (تست HMAC `503`/`401`/`200`، گارد اختلاف زمان، شبیه‌سازی کامل مسیر HTTP وب‌هوک، تشخیص `esea`، رد تکراری، رد prototype pollution، rate-limit/backoff زمان‌بند، صفر راز در `.env.example`، اتصال `server.js` و صفر واژهٔ ممنوعه/کلاب).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۶.۱.۳`، بستن `گام ۶.۱` ✅، به‌روزرسانی شمارنده‌ها به `۳۶ / ۵۹` و `۱۳ / ۲۰` گام، و تنظیم اقدام بعدی روی `۶.۲.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2949, en=2949` در `49` namespace، HTML `unique=473, missingFa=0, missingEn=0`، سرور `fa=188, en=188`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`125 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`179 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۶.۲.۱** *(ثبت آداپترهای استاندارد `providers/renown.js`، `providers/gamersclub.js` و `providers/esportal.js` در `providers/registry.js` با برچسب صادقانهٔ `partner_required | manual_import` و گارد ضد-SSRF)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۶.۲.۱` (شروع `گام ۶.۲`): آداپترهای `Renown`، `Gamers Club` و `Esportal` + رجیستری واحد `providers/registry.js` (`۳۷ / ۵۹` — فاز ۶: `۴ / ۶` · گام ۶.۲ 🟡):**
+  - **فایل‌های ساخته‌شده/تغییریافته:**
+    - `/server/services/providers/partner-utils.js` (جدید): پیاده‌سازی `isHostnameInProviderAllowlist`، `validateProviderDemoUrlWithAllowlist` (`https:` اجباری، رد credentials/ports/localhost/IP/DNS خصوصی) و کارخانهٔ `createPartnerPendingProviderAdapter` با صفر اسکرپینگ و پاسخ صادقانهٔ `partner_required` / `manual_import_only`.
+    - `/server/services/providers/renown.js` (جدید): `id: 'renown'`، `supportTier: 'partner_required'`، دامنه‌های رسمی `renown.gg` و `*.renown.gg`، بررسی کلید اختیاری `RENOWN_API_KEY` و تشخیص برچسب آپلود دستی `renown`.
+    - `/server/services/providers/gamersclub.js` (جدید): `id: 'gamersclub'`، `supportTier: 'partner_required'`، دامنه‌های رسمی `gamersclub.com.br` و `*.gamersclub.com.br`، بررسی کلید اختیاری `GAMERSCLUB_API_KEY` و تشخیص برچسب آپلود دستی `gamersclub`.
+    - `/server/services/providers/esportal.js` (جدید): `id: 'esportal'`، `supportTier: 'manual_import'`، دامنه‌های رسمی `esportal.com` و `*.esportal.com` و تشخیص برچسب آپلود دستی `esportal`.
+    - `/server/services/providers/registry.js` (جدید): ثبت و اعتبارسنجی هر ۶ آداپتر (`steam`, `faceit`, `esea`, `renown`, `gamersclub`, `esportal`)، خروجی بدون راز `listProviderStatuses({ locale })`، تشخیص قطعی مبدا آپلود `detectDemoSourceProvider(...)` و گارد واحد `validateProviderDemoUrl(providerId, rawUrl, opts)`.
+    - `/server/routes/demo.routes.js`: اتصال `detectDemoSourceProvider` روی `/upload/init` برای برچسب‌گذاری `job.syncSource` در آپلودهای دستی لیگ‌ها بدون تغییر رفتار فایل‌های عمومی.
+    - `/server/locales/registry.js`: افزودن `3` کلید متقارن `fa/en` (`providerPartnerKeyMissing`, `providerManualImportOnly`, `providerSsrfHostBlocked` — رسیدن به **`191` کلید سرور**).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[112] v5.0 Action 6.2.1 — Partner/Manual League Adapters & Provider Registry`** (اعتبارسنجی هر ۶ آداپتر، پیام‌های دوزبانهٔ نبود کلید شریک/آپلود دستی، صفر راز در `listProviderStatuses`، صفر اسکرپینگ، رد SSRF/HTTP/IP/credentials/ports، تشخیص مبدا آپلود، `demo.routes.js` و `cycles: 0`).
+    - `/STATUS.md` (بازکردن `گام ۶.۲` 🟡، تیک‌زدن `اقدام ۶.۲.۱`، به‌روزرسانی شمارنده‌ها به `۳۷ / ۵۹` و `۴ / ۶` در فاز ۶، و تنظیم اقدام بعدی روی `۶.۲.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2949, en=2949` در `49` namespace، HTML `unique=473, missingFa=0, missingEn=0`، سرور `fa=191, en=191`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`130 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`180 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۶.۲.۲** *(ارتقای پنل تنظیمات `settings-tabs.js` و نوار `auto-sync-bar.js` برای انتقال بی‌کلیک `pending_imports` به Drive و فهرست وضعیت هر ۶ لیگ)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۶.۲.۲`: نمایش انتقال بی‌کلیک `pending_imports` در نوار همگام‌سازی و فهرست مسطح ۶ لیگ در تنظیمات (`۳۸ / ۵۹` — فاز ۶: `۵ / ۶` · گام ۶.۲ 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/server/services/auto-sync.js`: افزودن `providers: listProviderStatuses({ locale })` (بدون افشای هیچ رازی) و خلاصهٔ `pendingImports` (`mode`, `count`, `transferredCount`, `ttlDays: 7`, `storesDriveRefreshToken: false`) به `getUserSyncStatus`.
+    - `/public/js/pages/settings.js`: نگهداری و هیدراتاسیون `syncState.providers` و `syncState.pendingImports` از پاسخ `/api/sync/status`.
+    - `/public/js/pages/settings/settings-tabs.js`: حفظ کامل کارت‌های جمع‌شوندهٔ `Steam` و `FACEIT`، افزودن یادداشت فشردهٔ وضعیت صف رمزنگاری‌شدهٔ `pending_imports` به نوار امنیتی موجود و افزودن کارت فهرست مسطح بدون باکس اضافهٔ `Supported Leagues & Sync Status` برای هر ۶ لیگ (`Steam`, `FACEIT`, `ESEA`, `Renown`, `Gamers Club`, `Esportal`) همراه برچسب صادقانهٔ وضعیت پشتیبانی و `esc()`.
+    - `/public/js/components/auto-sync-bar.js`: پشتیبانی نمایشی از برچسب هر ۶ لیگ (`PROVIDER_DISPLAY_LABELS`) و افزودن ردیف خطی و تمیز `.autosync-pending-handoff` برای نمایش وضعیت انتقال بی‌کلیک بازی‌های آمادهٔ صف `pending_imports` به پوشهٔ `CS2 Data` گوگل درایو.
+    - `/public/css/pages/settings.css` و `/public/css/shell.css`: استایل‌های مسطح با خطوط جداکننده و ویژگی‌های کاملاً منطقی `RTL/LTR` (صفر `left/right` فیزیکی).
+    - `/public/i18n/i18n.js`: افزودن `20` کلید متقارن `fa/en` زیر namespace جدید `sync` (`fa=2969, en=2969` در `50` namespace).
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `v99` به **`cs2-lobby-pwa-v100`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: اصلاح regex سه‌رقمی نسخهٔ SW در تست **`[۳۶]`** (`swVer36 >= 57` برای سازگاری با `v100+`) و افزودن بخش **`[113] v5.0 Action 6.2.2 — Pending Imports Zero-Click UI & 6-League Provider List`**.
+    - `/STATUS.md` (تیک‌زدن `اقدام ۶.۲.۲`، به‌روزرسانی شمارنده‌ها به `۳۸ / ۵۹` و `۵ / ۶` در فاز ۶، و تنظیم اقدام بعدی روی `۶.۲.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2969, en=2969` در `50` namespace، HTML `unique=493, missingFa=0, missingEn=0`، سرور `fa=191, en=191`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`130 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`181 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۶.۲.۳** *(گیت پایانی فاز ۶: ممیزی نهایی کلیدهای `fa/en`، ارتقای نهایی `sw.js`، پوشش کامل تست قراردادی `ProviderAdapter`/HMAC و بستن رسمی فاز ۶)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۶.۲.۳` و بستن رسمی `فاز ۶` (`همگام‌سازی خودکار بی‌کلیک و ProviderAdapter لیگ‌ها`) (`۳۹ / ۵۹` — فاز ۶: `۶ / ۶` ✅ · `۱۴ / ۲۰` گام ✅):**
+  - **فایل‌های تغییریافته:**
+    - `/server/locales/registry.js`: افزودن `3` کلید متقارن `fa/en` برای پاسخ‌های وب‌هوک (`syncWebhookSecretMissing`, `syncWebhookInvalidSig`, `syncWebhookDuplicateSkipped` — رسیدن به **`194` کلید سرور**).
+    - `/public/i18n/i18n.js`: افزودن `2` کلید متقارن `fa/en` تکمیلی زیر `sync` (`providerHintOptionA`, `providerTagManual` — رسیدن به **`2,971` کلید کلاینت** در `50` namespace).
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `v100` به **`cs2-lobby-pwa-v101`** (پوشش ۱۰۰٪ تمام **`48/48`** فایل `/public/js/**/*.js`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[114] v5.0 Action 6.2.3 — Phase 6 Closing Gate`** (تطابق ۶ آداپتر `ProviderAdapter` و توزیع `2 official_api / 1 via_partner / 2 partner_required / 1 manual_import`، قفل گزینهٔ A با صفر توکن Drive، اعتبارسنجی fail-closed `HMAC-SHA256` و `timingSafeEqual`، تقارن کلیدهای `fa/en` کلاینت و سرور، پوشش ۱۰۰٪ `SW v101`، **`cycles: 0`** در `125` فایل runtime، صفر واژهٔ ممنوعه/کلاب و صفر ذخیره در `localStorage`/`sessionStorage`).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۶.۲.۳`، بستن `گام ۶.۲` ✅ و `فاز ۶` ✅، به‌روزرسانی شمارنده‌ها به `۳۹ / ۵۹` و `۱۴ / ۲۰` گام، و تنظیم اقدام بعدی روی `۷.۱.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=2971, en=2971` در `50` namespace، HTML `unique=493, missingFa=0, missingEn=0`، سرور `fa=194, en=194`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`130 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`182 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+  - **اقدام عملی بعدی: اقدام ۷.۱.۱** *(شروع فاز ۷: ساخت `/public/js/components/share-card-export.js` با الگوی Canvas2D برای دانلود یک‌کلیکی کارت نتیجهٔ مسابقه و خلاصهٔ فصل/۱۰ بازی به‌صورت JPEG)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۱.۱`: ساخت موتور مشترک خروجی JPEG کارت‌های اشتراک‌گذاری (`share-card-export.js`) و اتصال یک‌کلیکی در `/matches` و `/dashboard` (`۴۰ / ۵۹` — فاز ۷: `۱ / ۶` · گام ۷.۱ 🟡):**
+  - **فایل‌های جدید و تغییریافته:**
+    - `/public/js/components/share-card-export.js` (جدید): موتور مشترک Canvas2D با الگوی ثابت‌شده (`scale = 2`, `outerPad = 14`, `quality = 0.94`, لود امن تصویر با `crossOrigin = 'anonymous'`، پشتیبانی کامل `RTL/LTR` دوزبانه `fa/en` و مدیریت خطای امن مرورگر بدون `localStorage`/`sessionStorage`/`window.alert`/`confirm`/`open`). شامل ۳ سازندهٔ خالص و `null`-safe:
+      1. `buildMatchShareCardData` (کارت نتیجهٔ مسابقه شخصی با `MatchMind Rating`, `ADR`, `K/D/A`, `HS%`, `Aim Rating`, `Best Flash`).
+      2. `buildSeasonShareCardData` (کارت خلاصهٔ فصل/۱۰ بازی اخیر همراه نمودار `sparkline`، رکورد برد/باخت، قوی‌ترین و ضعیف‌ترین متریک واقعی).
+      3. `buildClubComparisonCardData` (قالب کاملاً ایزولهٔ مقایسهٔ کلاب ۵v۵ با حفظ رنگ‌های ثابت `#B4F71E` بهاره و `#E52131` فرتنگ فقط در `workspace: 'club_lobby'`).
+    - `/public/js/pages/matches/matches-views.js` و `/public/js/pages/matches.js`: افزودن دکمهٔ یک‌کلیکی `data-matches-action="export-match-jpeg"` کنار `ask-match-coach` در هدر جزئیات مسابقه و اتصال به `exportMatchShareCardJpeg`.
+    - `/public/js/pages/dashboard.js`: افزودن دکمهٔ یک‌کلیکی `data-dash-action="export-season-jpeg"` در هدر داشبورد (فقط در صورت وجود مسابقه) و اتصال به `exportSeasonShareCardJpeg`.
+    - `/public/i18n/i18n.js`: افزودن `29` کلید متقارن `fa/en` زیر namespace جدید `shareCard` (رسیدن به **`3,000` کلید کلاینت** در `51` namespace).
+    - `/public/sw.js`: ثبت `'/js/components/share-card-export.js'` در `CORE_ASSETS` و ارتقای `CACHE_NAME` از `v101` به **`cs2-lobby-pwa-v102`** (پوشش ۱۰۰٪ `49/49` فایل `/public/js/`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[115] v5.0 Action 7.1.1 — Share Card JPEG Export`** (بررسی سازنده‌های داده، `null`-safety، ایزوله‌سازی رنگ‌های `#B4F71E`/`#E52131`، رندر mock Canvas2D با `scale=2`/`pad=14`/`RTL`, اتصال UI، `i18n`, `SW v102` و نبود `لابی`/راز).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۷.۱.۱`، باز کردن `فاز ۷` 🟡 و `گام ۷.۱` 🟡، به‌روزرسانی شمارنده به `۴۰ / ۵۹` و `۱ / ۶` در فاز ۷، و تنظیم اقدام بعدی روی `۷.۱.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3000, en=3000` در `51` namespace، HTML `unique=495, missingFa=0, missingEn=0`، سرور `fa=194, en=194`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`131 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`183 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    6. گراف importها: **`runtimeFiles: 126, cycles: 0, publicJs: 49, missingSw: 0`**.
+  - **اقدام عملی بعدی: اقدام ۷.۱.۲** *(پیاده‌سازی ابزار اسکاوتینگ حریف / ضد‌تاکتیک کاملاً ایزوله در فضای شخصی `CS2 Data` و کلاب ۵v۵ `sheets-store` با `null`-safe در `< 3` بازی)*
+

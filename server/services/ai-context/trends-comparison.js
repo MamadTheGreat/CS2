@@ -17,8 +17,21 @@ export function sanitizePersonalMatchesInput(rawList) {
     if (!id || seenIds.has(id)) continue;
     seenIds.add(id);
 
-    const s1 = Math.max(0, Math.round(num(item.team1Score ?? item.score1)));
-    const s2 = Math.max(0, Math.round(num(item.team2Score ?? item.score2)));
+    let rawS1 = item.team1Score ?? item.score1;
+    let rawS2 = item.team2Score ?? item.score2;
+    if ((rawS1 === undefined || rawS1 === null) && (rawS2 === undefined || rawS2 === null) && typeof item.score === 'string') {
+      const mScore = item.score.trim().match(/^(\d{1,2})\s*[-:]\s*(\d{1,2})$/);
+      if (mScore) {
+        rawS1 = Number(mScore[1]);
+        rawS2 = Number(mScore[2]);
+      }
+    }
+    const s1 = Math.max(0, Math.round(num(rawS1)));
+    const s2 = Math.max(0, Math.round(num(rawS2)));
+    const rawRoundCount = Number(item.roundCount ?? item.totalRounds);
+    const roundCount = Number.isFinite(rawRoundCount) && rawRoundCount > 0
+      ? Math.min(60, Math.max(1, Math.round(rawRoundCount)))
+      : (s1 + s2 > 0 ? Math.min(60, s1 + s2) : 0);
     let result = clean(String(item.result || '').toUpperCase(), 4);
     if (!['W', 'L', 'T'].includes(result)) {
       result = s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'T';
@@ -64,6 +77,7 @@ export function sanitizePersonalMatchesInput(rawList) {
       mode: allowedModes.has(mode) ? mode : 'premier',
       team1Score: s1,
       team2Score: s2,
+      ...(roundCount > 0 ? { roundCount } : {}),
       result,
       source: allowedSources.has(source) ? source : (demoArchive ? 'demo' : 'manual'),
       myTeamSide: Number(item.myTeamSide) === 2 ? 2 : 1,

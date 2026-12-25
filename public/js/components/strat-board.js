@@ -199,6 +199,194 @@ export function normalizeStratDocument(raw = {}) {
   };
 }
 
+function cleanCoachDiagramText(raw, maxLen = 100) {
+  if (raw === null || raw === undefined) return '';
+  return String(raw)
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+let pendingBoardDraft = null;
+
+/**
+ * In-memory RAM handoff (zero browser storage) for opening an AI-proposed
+ * strat diagram inside the active Strat Board editor without auto-saving.
+ */
+export function setPendingStratBoardDraft(rawDoc, { target = 'personal' } = {}) {
+  if (!rawDoc || typeof rawDoc !== 'object') {
+    pendingBoardDraft = null;
+    return null;
+  }
+  const normalizedTarget = target === 'club_lobby' ? 'club_lobby' : 'personal';
+  const doc = cloneStratDocSnapshot(rawDoc);
+  pendingBoardDraft = {
+    doc,
+    target: normalizedTarget,
+    createdAt: Date.now(),
+  };
+  return cloneStratDocSnapshot(doc);
+}
+
+export function consumePendingStratBoardDraft(expectedTarget = 'personal') {
+  if (!pendingBoardDraft) return null;
+  const want = expectedTarget === 'club_lobby' ? 'club_lobby' : 'personal';
+  if (pendingBoardDraft.target !== want) return null;
+  const out = cloneStratDocSnapshot(pendingBoardDraft.doc);
+  pendingBoardDraft = null;
+  return out;
+}
+
+export function clearPendingStratBoardDraft() {
+  pendingBoardDraft = null;
+}
+
+/**
+ * Deterministically converts a validated `draw_strat_diagram` tool call payload
+ * into a calibrated 1024x1024 strat-board.js document compatible with both
+ * renderStratBoardSvgMarkup / mountStratBoard and CS2 Data/strats.json.
+ */
+export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
+  const src = args && typeof args === 'object' ? args : {};
+  const slug = normalizeMapSlug(src.mapSlug || src.slug || src.map || 'mirage', { fallback: 'mirage' });
+  const sideRaw = String(src.side || opts.sideFallback || 'T').trim().toUpperCase();
+  const side = sideRaw === 'CT' ? 'CT' : 'T';
+  const title = cleanCoachDiagramText(src.title || '', 100) || `${formatMapLabel(slug)} ${side} Execute`;
+  const notes = cleanCoachDiagramText(src.notes || '', 600);
+  const rawElements = Array.isArray(src.elements) ? src.elements : [];
+  const items = [];
+  const usedSideSlots = new Set();
+  const defaultArrowColor = side === 'CT' ? '#38bdf8' : '#c8f36b';
+
+  const pickNextToken = (preferSide) => {
+    const pfx = preferSide === 'CT' ? 'CT' : 'T';
+    for (let n = 1; n <= 5; n += 1) {
+      const candidate = `${pfx}${n}`;
+      if (!usedSideSlots.has(candidate)) {
+        usedSideSlots.add(candidate);
+        return candidate;
+      }
+    }
+    return `${pfx}1`;
+  };
+
+  for (let i = 0; i < rawElements.length && items.length < 60; i += 1) {
+    const el = rawElements[i];
+    if (!el || typeof el !== 'object') continue;
+    const type = String(el.type || el.kind || '').trim().toLowerCase();
+    const xRaw = Number(el.x);
+    const yRaw = Number(el.y);
+    if (!Number.isFinite(xRaw) || !Number.isFinite(yRaw)) continue;
+    const x = clampCoord(xRaw);
+    const y = clampCoord(yRaw);
+    const safeElId = cleanCoachDiagramText(opts.idPrefix || 'ai', 20).replace(/[^a-zA-Z0-9_-]/g, '') || 'ai';
+
+    if (type === 'arrow') {
+      const x2Raw = Number(el.x2);
+      const y2Raw = Number(el.y2);
+      if (!Number.isFinite(x2Raw) || !Number.isFinite(y2Raw)) continue;
+      const x2 = clampCoord(x2Raw);
+      const y2 = clampCoord(y2Raw);
+      if (Math.hypot(x2 - x, y2 - y) < 6) continue;
+      items.push({
+        id: `${safeElId}_arr_${i + 1}`,
+        kind: 'arrow',
+        points: [
+          { x, y },
+          { x: x2, y: y2 },
+        ],
+        color: defaultArrowColor,
+        level: 'upper',
+      });
+      const lbl = cleanCoachDiagramText(el.label || '', 24);
+      if (lbl) {
+        items.push({
+          id: `${safeElId}_lbl_${i + 1}`,
+          kind: 'text',
+          text: lbl,
+          color: '#edf2f5',
+          x: clampCoord((x + x2) / 2),
+          y: clampCoord((y + y2) / 2 - 20),
+          level: 'upper',
+        });
+      }
+      continue;
+    }
+
+    if (type === 'smoke' || type === 'flash' || type === 'molotov' || type === 'he') {
+      items.push({
+        id: `${safeElId}_${type}_${i + 1}`,
+        kind: type,
+        x,
+        y,
+        level: 'upper',
+      });
+      const lbl = cleanCoachDiagramText(el.label || '', 24);
+      if (lbl) {
+        items.push({
+          id: `${safeElId}_ulbl_${i + 1}`,
+          kind: 'text',
+          text: lbl,
+          color: '#f1f5f9',
+          x,
+          y: clampCoord(y + 38),
+          level: 'upper',
+        });
+      }
+      continue;
+    }
+
+    if (type === 'player' || type === 'token') {
+      const rawLbl = cleanCoachDiagramText(el.label || '', 28);
+      const upperLbl = rawLbl.toUpperCase();
+      let tokenLabel = '';
+      let extraText = '';
+      if (STRAT_TOKEN_ROSTER.includes(upperLbl)) {
+        tokenLabel = upperLbl;
+        usedSideSlots.add(tokenLabel);
+      } else {
+        const inferredSide = /^CT\b/i.test(rawLbl) ? 'CT' : /^T\b/i.test(rawLbl) ? 'T' : side;
+        tokenLabel = pickNextToken(inferredSide);
+        if (rawLbl) extraText = rawLbl.slice(0, 24);
+      }
+      items.push({
+        id: `${safeElId}_tok_${i + 1}`,
+        kind: 'token',
+        label: tokenLabel,
+        side: tokenLabel.startsWith('CT') ? 'CT' : 'T',
+        x,
+        y,
+        level: 'upper',
+      });
+      if (extraText) {
+        items.push({
+          id: `${safeElId}_plbl_${i + 1}`,
+          kind: 'text',
+          text: extraText,
+          color: '#edf2f5',
+          x,
+          y: clampCoord(y + 30),
+          level: 'upper',
+        });
+      }
+    }
+  }
+
+  return normalizeStratDocument({
+    id: opts.docId ? String(opts.docId).slice(0, 80) : makeItemId('strat_ai'),
+    title,
+    slug,
+    map: `de_${slug}`,
+    level: 'upper',
+    side,
+    items,
+    notes,
+  });
+}
+
 export function cloneStratDocSnapshot(doc) {
   const norm = normalizeStratDocument(doc);
   return {
@@ -398,18 +586,20 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     })
     .join('');
 
+  const rawClip = String(opts.clipId || 'cs2SbClip').replace(/[^a-zA-Z0-9_-]/g, '');
+  const clipId = rawClip || 'cs2SbClip';
   const draftMarkup = draftArrow ? renderArrowMarkup(draftArrow, false, true) : '';
 
-  return `<svg class="cs2-sb-svg" dir="ltr" viewBox="0 0 1024 1024" role="img" aria-label="${esc(
+  return `<svg class="cs2-sb-svg${opts.preview ? ' is-preview' : ''}" dir="ltr" viewBox="0 0 1024 1024" role="img" aria-label="${esc(
     `${formatMapLabel(norm.slug)} Strat Board`
   )}">
     <defs>
-      <clipPath id="cs2SbClip">
+      <clipPath id="${esc(clipId)}">
         <rect x="0" y="0" width="1024" height="1024" rx="20"></rect>
       </clipPath>
     </defs>
     <rect x="0" y="0" width="1024" height="1024" rx="20" fill="#0a0f15"></rect>
-    ${bgUrl ? `<g clip-path="url(#cs2SbClip)"><image href="${esc(bgUrl)}" x="0" y="0" width="1024" height="1024" preserveAspectRatio="none" style="pointer-events:none"></image></g>` : ''}
+    ${bgUrl ? `<g clip-path="url(#${esc(clipId)})"><image href="${esc(bgUrl)}" x="0" y="0" width="1024" height="1024" preserveAspectRatio="none" style="pointer-events:none"></image></g>` : ''}
     <rect x="4" y="4" width="1016" height="1016" rx="18" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2" style="pointer-events:none"></rect>
     <g class="cs2-sb-items">${itemsSvg}</g>
     ${draftMarkup ? `<g class="cs2-sb-draft" style="pointer-events:none">${draftMarkup}</g>` : ''}

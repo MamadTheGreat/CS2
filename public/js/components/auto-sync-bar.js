@@ -13,7 +13,7 @@ import {
   savePersonalMatch,
 } from '../core/drive.js';
 import { getState, setQuota } from '../core/state.js';
-import { esc, fmtDate, fmtDigits, getLocale, toast } from '../core/ui.js';
+import { esc, fmtDate, fmtDigits, getLocale, t, toast } from '../core/ui.js';
 import { formatMapLabel } from '../core/maps-meta.js';
 import { buildMatchPayloadFromPreview, matchPreviewPlayer } from '../pages/upload.js';
 
@@ -45,6 +45,14 @@ function emptySyncState() {
     capabilities: {
       steamApiConfigured: true,
       faceitApiConfigured: true,
+    },
+    providers: [],
+    pendingImports: {
+      mode: 'option_a_pending_queue',
+      count: 0,
+      transferredCount: 0,
+      ttlDays: 7,
+      storesDriveRefreshToken: false,
     },
     jobs: [],
     queue: null,
@@ -79,6 +87,8 @@ export function getAutoSyncBarSnapshot() {
     ...sharedState,
     syncMeta: { ...sharedState.syncMeta },
     capabilities: { ...sharedState.capabilities },
+    providers: Array.isArray(sharedState.providers) ? sharedState.providers.map((p) => ({ ...p })) : [],
+    pendingImports: { ...sharedState.pendingImports },
     jobs: sharedState.jobs.map((j) => ({ ...j })),
     expiredMatches: sharedState.expiredMatches.map((e) => ({ ...e })),
     errors: sharedState.errors.map((e) => ({ ...e })),
@@ -139,6 +149,12 @@ function applyStatusResponse(res) {
   }
   if (res.capabilities && typeof res.capabilities === 'object') {
     sharedState.capabilities = { ...sharedState.capabilities, ...res.capabilities };
+  }
+  if (Array.isArray(res.providers)) {
+    sharedState.providers = res.providers;
+  }
+  if (res.pendingImports && typeof res.pendingImports === 'object') {
+    sharedState.pendingImports = { ...sharedState.pendingImports, ...res.pendingImports };
   }
   if (Array.isArray(res.jobs)) {
     sharedState.jobs = res.jobs;
@@ -442,9 +458,23 @@ export async function triggerManualAutoSync() {
   return getAutoSyncBarSnapshot();
 }
 
+const PROVIDER_DISPLAY_LABELS = Object.freeze({
+  steam: 'Steam',
+  faceit: 'FACEIT',
+  esea: 'ESEA',
+  renown: 'Renown',
+  gamersclub: 'Gamers Club',
+  esportal: 'Esportal',
+});
+
+function formatProviderLabel(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  return PROVIDER_DISPLAY_LABELS[key] || 'Steam';
+}
+
 function summarizeExpiredItem(item, locale) {
   const isFa = locale === 'fa';
-  const provider = String(item?.provider || '').toLowerCase() === 'faceit' ? 'FACEIT' : 'Steam';
+  const provider = formatProviderLabel(item?.provider);
   const ms = item?.matchSummary && typeof item.matchSummary === 'object' ? item.matchSummary : null;
   const mapRaw = ms?.map || ms?.mapName || '';
   const mapLabel = mapRaw ? formatMapLabel(mapRaw) : '';
@@ -568,9 +598,26 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
          </div>`
       : '';
 
+  const pendingCount = pendingArchiveJobs.length;
+  const pendingNeedsDriveCount = pendingArchiveJobs.filter((j) => snap?.readyNeedsDrive?.has?.(j.jobId)).length;
+  const pendingArchivingCount = pendingArchiveJobs.filter((j) => snap?.archivingJobIds?.has?.(j.jobId)).length;
+  const pendingTtlDays = Math.max(1, Number(snap?.pendingImports?.ttlDays || 7));
+  const pendingHandoffHtml = pendingCount > 0
+    ? `<div class="autosync-pending-handoff" role="status">
+         <span class="autosync-pending-handoff__copy">${esc(
+           pendingArchivingCount > 0
+             ? t('sync.pendingTransferring', { count: fmtDigits(pendingArchivingCount) }, pick(`Transferring ${pendingArchivingCount} match(es) to Google Drive (CS2 Data)...`, `در حال انتقال بی‌کلیک ${fmtDigits(pendingArchivingCount)} بازی به گوگل درایو (CS2 Data)...`, locale))
+             : pendingNeedsDriveCount > 0
+               ? t('sync.pendingNeedsDrive', { count: fmtDigits(pendingCount), days: fmtDigits(pendingTtlDays) }, pick(`${pendingCount} synced match(es) ready in encrypted queue (${pendingTtlDays}d TTL). Connect Google Drive for zero-click transfer.`, `${fmtDigits(pendingCount)} بازی همگام‌شده در صف رمزنگاری‌شده (نگهداری ${fmtDigits(pendingTtlDays)} روزه) آمادهٔ انتقال بی‌کلیک به گوگل درایو است.`, locale))
+               : t('sync.pendingQueuedReady', { count: fmtDigits(pendingCount) }, pick(`${pendingCount} match(es) ready for zero-click save to CS2 Data.`, `${fmtDigits(pendingCount)} بازی آمادهٔ انتقال خودکار به پوشهٔ CS2 Data است.`, locale))
+         )}</span>
+         ${pendingNeedsDriveCount > 0 ? `<button type="button" class="btn btn--ct btn--xs" data-sync-bar-action="connect-drive">${esc(t('sync.connectDriveBtn', {}, pick('Connect Drive', 'اتصال Drive', locale)))}</button>` : ''}
+       </div>`
+    : '';
+
   const jobsHtml = [...activeJobs, ...pendingArchiveJobs].slice(0, 4).map((job) => {
     const jid = String(job.jobId || '');
-    const providerLabel = job.syncSource === 'faceit' ? 'FACEIT' : 'Steam';
+    const providerLabel = formatProviderLabel(job.syncSource);
     const pct = Math.max(0, Math.min(100, Math.round(Number(job.progress?.overallPct || (job.status === 'ready' ? 100 : 8)))));
     const isQueued = job.status === 'queued';
     const isReady = job.status === 'ready';
@@ -651,6 +698,7 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
     ${authErrBannerHtml}
     ${messageHtml}
     ${summaryHtml}
+    ${pendingHandoffHtml}
     ${jobsHtml ? `<div class="autosync-jobs">${jobsHtml}</div>` : ''}
     ${expiredHtml}
     ${errNoteHtml}

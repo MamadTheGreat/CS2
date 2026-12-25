@@ -27,7 +27,7 @@ import {
 } from '../core/maps-meta.js';
 import { getState, subscribe } from '../core/state.js';
 import { esc, fmtDigits, getLocale, renderEmptyState, t, toast } from '../core/ui.js';
-import { mountStratBoard } from '../components/strat-board.js';
+import { consumePendingStratBoardDraft, mountStratBoard } from '../components/strat-board.js';
 
 function trLineup(locale, key, fallback, vars = null) {
   try {
@@ -985,12 +985,18 @@ export async function mount(ctx) {
   let mapLineupsOnRadar = [];
   let copyTimer = null;
   let stratBoardCtrl = null;
-  let savedBoardDoc = null;
+  const pendingPersonalDraft =
+    typeof consumePendingStratBoardDraft === 'function'
+      ? consumePendingStratBoardDraft('personal')
+      : null;
+  let savedBoardDoc = pendingPersonalDraft || null;
 
-  const initialMap = normalizeLineupMapFilter(ctx?.query?.map || 'mirage');
+  const initialMap = normalizeLineupMapFilter(
+    pendingPersonalDraft?.slug || ctx?.query?.map || 'mirage'
+  );
 
   const localState = {
-    activeTab: ctx?.query?.tab === 'library' ? 'library' : 'board',
+    activeTab: pendingPersonalDraft ? 'board' : (ctx?.query?.tab === 'library' ? 'library' : 'board'),
     mapFilter: initialMap,
     sideFilter: normalizeLineupSideFilter(ctx?.query?.side || 'all'),
     utilityFilter: normalizeUtilityFilter(ctx?.query?.utility || 'all'),

@@ -401,6 +401,93 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPendingImport(data, uid, importId) {
+      return data is map &&
+        data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'provider',
+          'externalMatchKey',
+          'status',
+          'v',
+          'iv',
+          'tag',
+          'ct',
+          'createdAt',
+          'updatedAt',
+          'expiresAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'provider',
+          'externalMatchKey',
+          'status',
+          'v',
+          'iv',
+          'tag',
+          'ct',
+          'mapId',
+          'sourceSha256',
+          'replaySizeBytes',
+          'errorCode',
+          'createdAt',
+          'updatedAt',
+          'expiresAt'
+        ]) &&
+        data.id == importId &&
+        data.id is string &&
+        data.id.size() >= 4 &&
+        data.id.size() <= 64 &&
+        data.id.matches('^[a-zA-Z0-9_-]+$') &&
+        data.ownerUid == uid &&
+        isValidUserUid(data.ownerUid) &&
+        data.provider is string &&
+        data.provider in ['steam', 'faceit', 'esea', 'renown', 'gamersclub', 'esportal'] &&
+        data.externalMatchKey is string &&
+        data.externalMatchKey.size() >= 4 &&
+        data.externalMatchKey.size() <= 96 &&
+        data.externalMatchKey.matches('^[a-zA-Z0-9_.:-]+$') &&
+        data.status is string &&
+        data.status in ['pending', 'transferring', 'transferred', 'expired', 'failed'] &&
+        data.v is int &&
+        data.v == 1 &&
+        data.iv is string &&
+        data.iv.size() >= 12 &&
+        data.iv.size() <= 32 &&
+        data.iv.matches('^[A-Za-z0-9+/=]+$') &&
+        data.tag is string &&
+        data.tag.size() >= 16 &&
+        data.tag.size() <= 40 &&
+        data.tag.matches('^[A-Za-z0-9+/=]+$') &&
+        data.ct is string &&
+        data.ct.size() >= 16 &&
+        data.ct.size() <= 32768 &&
+        data.ct.matches('^[A-Za-z0-9+/=]+$') &&
+        (!('mapId' in data) || (
+          data.mapId is string &&
+          data.mapId in ['', 'mirage', 'inferno', 'dust2', 'nuke', 'ancient', 'anubis', 'overpass', 'train', 'vertigo']
+        )) &&
+        (!('sourceSha256' in data) || (
+          data.sourceSha256 is string &&
+          data.sourceSha256.size() <= 64 &&
+          data.sourceSha256.matches('^([a-fA-F0-9]{64})?$')
+        )) &&
+        (!('replaySizeBytes' in data) || (
+          data.replaySizeBytes is int &&
+          data.replaySizeBytes >= 0 &&
+          data.replaySizeBytes <= 10485760
+        )) &&
+        (!('errorCode' in data) || (
+          data.errorCode is string &&
+          data.errorCode.size() <= 48 &&
+          data.errorCode.matches('^[a-zA-Z0-9_-]*$')
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.expiresAt is timestamp;
+    }
+
     // Explicit Admin RBAC registry
     match /admins/{uid} {
       allow get: if isValidUserUid(uid) && (isOwner(uid) || isAdmin());
@@ -647,6 +734,49 @@ service cloud.firestore {
           ]);
 
         allow delete: if isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
+      }
+
+      // Option A temporary encrypted match import queue (7-day TTL, zero Google Drive Refresh Tokens)
+      match /pending_imports/{importId} {
+        allow get: if isValidId(importId) && isValidUserUid(uid) && (isOwner(uid) || isAdmin());
+        allow list: if isValidUserUid(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerUid == uid;
+
+        allow create: if isValidId(importId) &&
+          isValidUserUid(uid) &&
+          isVerifiedOwner(uid) &&
+          isValidPendingImport(incoming(), uid, importId) &&
+          incoming().status == 'pending' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          incoming().expiresAt > request.time &&
+          incoming().expiresAt <= request.time + duration.value(7, 'd') &&
+          exists(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isValidId(importId) &&
+          isValidUserUid(uid) &&
+          isValidPendingImport(incoming(), uid, importId) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().provider == existing().provider &&
+          incoming().externalMatchKey == existing().externalMatchKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().expiresAt == existing().expiresAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid)) &&
+          (
+            isAdmin() ||
+            (
+              isVerifiedOwner(uid) &&
+              existing().status in ['pending', 'transferring', 'failed'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'errorCode',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(importId) && isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());
       }
     }
   }

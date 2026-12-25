@@ -39,6 +39,7 @@ import {
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
 import { addPracticeTodos } from '../components/todo-card.js';
 import { mountAutoSyncBar } from '../components/auto-sync-bar.js';
+import { exportMatchShareCardJpeg } from '../components/share-card-export.js';
 import {
   computeLobbyHealthSummary,
   getCachedLobbyHealthSnapshot,
@@ -207,6 +208,50 @@ export async function mount(ctx) {
       ? 'teammates'
       : 'matches';
 
+  const rawReplayFlag = String(ctx?.query?.replay || '').toLowerCase();
+  const rawQueryRound = Number(ctx?.query?.round);
+  const rawQuerySec =
+    ctx?.query?.sec !== undefined && ctx?.query?.sec !== null && ctx?.query?.sec !== ''
+      ? Number(ctx.query.sec)
+      : null;
+  const rawQueryMistake = String(ctx?.query?.mistake || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_]/g, '')
+    .slice(0, 64);
+  const rawQueryFocus = String(ctx?.query?.focus || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_.:@-]/g, '')
+    .slice(0, 128);
+
+  let pendingDeepLinkReplay =
+    matchId &&
+    initialTab === 'radar' &&
+    (rawReplayFlag === '1' || rawReplayFlag === 'true') &&
+    Number.isInteger(rawQueryRound) &&
+    rawQueryRound >= 1 &&
+    rawQueryRound <= 60
+      ? {
+          round: rawQueryRound,
+          sec: Number.isFinite(rawQuerySec) && rawQuerySec >= 0 ? Math.min(180, Math.round(rawQuerySec * 10) / 10) : null,
+          focusPlayerId: rawQueryFocus,
+          consumed: false,
+        }
+      : null;
+
+  const highlightedMistake =
+    matchId &&
+    initialTab === 'mistakes' &&
+    (rawQueryMistake || (Number.isInteger(rawQueryRound) && rawQueryRound >= 1 && rawQueryRound <= 60))
+      ? {
+          code: rawQueryMistake,
+          roundNumber:
+            Number.isInteger(rawQueryRound) && rawQueryRound >= 1 && rawQueryRound <= 60
+              ? rawQueryRound
+              : null,
+        }
+      : null;
+
   const localState = {
     matches: Array.isArray(getState().matches) ? getState().matches : [],
     driveConnected: Boolean(getDriveAccessToken() || getDriveState().connected),
@@ -241,6 +286,7 @@ export async function mount(ctx) {
     mistakesResult: null,
     mistakesLoading: false,
     mistakeSeverity: 'all',
+    highlightedMistake,
     addedMistakeIds: new Set(),
     savingMistakeId: '',
     sbSort: { key: 'score', dir: 'desc' },
@@ -757,6 +803,14 @@ export async function mount(ctx) {
     } finally {
       localState.mistakesLoading = false;
       render();
+      if (localState.highlightedMistake && !disposed) {
+        const hlCard = container.querySelector('[data-mistake-card].is-highlighted');
+        if (hlCard && typeof hlCard.scrollIntoView === 'function') {
+          try {
+            hlCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          } catch {}
+        }
+      }
     }
   };
 
@@ -784,6 +838,24 @@ export async function mount(ctx) {
     if (matchId && localState.activeMatch) {
       if (hasDemoArchive(localState.activeMatch) && getDriveAccessToken()) {
         await loadMatchDemoDocs();
+      }
+      if (disposed) return;
+      if (pendingDeepLinkReplay && !pendingDeepLinkReplay.consumed) {
+        if (localState.overviewDoc || localState.deepDoc) {
+          pendingDeepLinkReplay.consumed = true;
+          void openMatchRoundReplay(pendingDeepLinkReplay.round, {
+            startSec: pendingDeepLinkReplay.sec,
+            focusPlayerId: pendingDeepLinkReplay.focusPlayerId || null,
+          });
+        } else if (!hasDemoArchive(localState.activeMatch)) {
+          pendingDeepLinkReplay.consumed = true;
+          toast(
+            getLocale() === 'fa'
+              ? 'این مسابقه فاقد فایل دمو برای پخش رادار ۲بعدی است.'
+              : 'This match has no demo archive for 2D radar replay.',
+            'warn'
+          );
+        }
       }
       if (localState.activeTab === 'recap' && !localState.recap) {
         void loadRecap();
@@ -1024,6 +1096,13 @@ export async function mount(ctx) {
           render();
           if (matchId) {
             await loadMatchDemoDocs();
+            if (pendingDeepLinkReplay && !pendingDeepLinkReplay.consumed && (localState.overviewDoc || localState.deepDoc)) {
+              pendingDeepLinkReplay.consumed = true;
+              void openMatchRoundReplay(pendingDeepLinkReplay.round, {
+                startSec: pendingDeepLinkReplay.sec,
+                focusPlayerId: pendingDeepLinkReplay.focusPlayerId || null,
+              });
+            }
             if (localState.activeTab === 'mistakes' && !localState.mistakesResult) {
               void loadMistakes();
             }
@@ -1099,6 +1178,20 @@ export async function mount(ctx) {
           prompt,
           context: { dataSource: 'personal', scope: { mode: 'match', matchId: String(m.id || '') } },
         });
+        return;
+      }
+      if (act === 'export-match-jpeg' && localState.activeMatch) {
+        const player = getActivePlayer();
+        const metrics = extractMatchDetailMetrics(localState.activeMatch, localState.overviewDoc, player);
+        actionBtn.disabled = true;
+        try {
+          await exportMatchShareCardJpeg(localState.activeMatch, metrics, {
+            locale: getLocale(),
+            playerName: String(player?.name || ''),
+          });
+        } finally {
+          actionBtn.disabled = false;
+        }
         return;
       }
       if (act === 'ask-match-coach' && localState.activeMatch) {
@@ -1330,7 +1423,17 @@ export async function mount(ctx) {
 
   const openMatchRoundReplay = async (
     rawRoundNum,
-    { tpObj = null, roundObj = null, swingRec = null, leadInSec = 4, triggerEl = null, loadingLabel = '', beforeLaunch = null } = {}
+    {
+      tpObj = null,
+      roundObj = null,
+      swingRec = null,
+      leadInSec = 4,
+      startSec = null,
+      focusPlayerId: explicitFocusId = null,
+      triggerEl = null,
+      loadingLabel = '',
+      beforeLaunch = null,
+    } = {}
   ) => {
     const match = localState.activeMatch;
     const roundNum = Number(rawRoundNum);
@@ -1374,9 +1477,13 @@ export async function mount(ctx) {
         }
       }
       const rawFocusSteam = String(player?.steamId || match.steamId || '').trim();
-      const focusPlayerId = rawFocusSteam
+      const defaultFocusId = rawFocusSteam
         ? (rawFocusSteam.startsWith('steam:') ? rawFocusSteam : `steam:${rawFocusSteam}`)
         : null;
+      const focusPlayerId =
+        explicitFocusId && /^[A-Za-z0-9_.:@-]{1,128}$/.test(String(explicitFocusId).trim())
+          ? String(explicitFocusId).trim()
+          : defaultFocusId;
       const dataset = window.CS2RadarMap.extractMatchRadarPoints({
         overview: localState.overviewDoc,
         deep: localState.deepDoc,
@@ -1409,6 +1516,15 @@ export async function mount(ctx) {
         metrics.turningPoints.find((tp) => Number(tp?.round_number) === roundNum) ||
         null;
       const jump = resolveTurningPointReplayJump(localState.deepDoc, roundNum, effectiveTpObj, effectiveRoundObj, leadInSec);
+      const hasExplicitStartSec =
+        startSec !== null &&
+        startSec !== undefined &&
+        startSec !== '' &&
+        Number.isFinite(Number(startSec)) &&
+        Number(startSec) >= 0;
+      const clampedStartSec = hasExplicitStartSec
+        ? Math.min(180, Math.round(Number(startSec) * 10) / 10)
+        : null;
       if (typeof beforeLaunch === 'function') {
         beforeLaunch();
       }
@@ -1425,7 +1541,9 @@ export async function mount(ctx) {
         focusPlayerId,
         initialMode: 'replay',
         initialRoundNumber: jump.roundNumber ?? roundNum,
-        initialTick: jump.hasReplayFrames ? jump.targetTick : null,
+        ...(hasExplicitStartSec
+          ? { initialTick: null, initialSeconds: clampedStartSec }
+          : { initialTick: jump.hasReplayFrames ? jump.targetTick : null }),
         tickRate: jump.tickRate,
         savedLineupKeys: savedKeys,
         onSaveLineup: async (draft) => {

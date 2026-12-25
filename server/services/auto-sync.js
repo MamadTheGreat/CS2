@@ -70,6 +70,10 @@ import {
   resolveFaceitMatchDemoUrl,
   validateFaceitDemoDownloadUrl,
 } from './faceit.js';
+import { eseaProviderAdapter } from './providers/esea.js';
+import { faceitProviderAdapter } from './providers/faceit.js';
+import { listProviderStatuses } from './providers/registry.js';
+import { PENDING_IMPORT_TTL_DAYS, SYNC_STORAGE_ARCHITECTURE } from './providers/contract.js';
 import { clean, uid } from './sheets-store.js';
 
 export function resolveSyncUserKey(auth, locale = 'fa') {
@@ -166,13 +170,24 @@ export function getUserSyncStatus({ auth, locale = 'fa' } = {}) {
     byokActive: byok.enabled,
     isAdminBypass: Boolean(auth?.isAdmin && auth?.role === 'admin'),
   });
+  const ownerJobs = listOwnerSyncJobs(ownerKey);
+  const pendingTransferCount = ownerJobs.filter((j) => j?.status === 'ready' && j.syncStatus !== 'archived').length;
+  const transferredCount = ownerJobs.filter((j) => j?.syncStatus === 'archived').length;
   return {
     ok: true,
     sync: getUserSyncVaultMeta(syncUid),
     syncVault: exportEncryptedSyncVaultRecord(syncUid),
-    jobs: listOwnerSyncJobs(ownerKey),
+    jobs: ownerJobs,
     queue: getDemoQueueStats(),
     quota,
+    providers: listProviderStatuses({ locale: resolvedLocale }),
+    pendingImports: {
+      mode: SYNC_STORAGE_ARCHITECTURE.mode,
+      count: pendingTransferCount,
+      transferredCount,
+      ttlDays: PENDING_IMPORT_TTL_DAYS,
+      storesDriveRefreshToken: false,
+    },
     capabilities: {
       steamApiConfigured: Boolean(getSteamWebApiKey()),
       faceitApiConfigured: Boolean(getFaceitApiKey()),
@@ -390,6 +405,7 @@ export async function discoverUserSyncMatches({
   const activeProviders = [];
   if (requestedProviders.has('steam') && hasSteamConfigured) activeProviders.push('steam');
   if (requestedProviders.has('faceit') && hasFaceitConfigured) activeProviders.push('faceit');
+  if (requestedProviders.has('esea') && hasFaceitConfigured) activeProviders.push('esea');
 
   if (!activeProviders.length) {
     const err = createError(
@@ -516,17 +532,26 @@ export async function discoverUserSyncMatches({
     }
   }
 
-  if (activeProviders.includes('faceit')) {
+  const seenFaceitInfraMatchIds = new Set();
+  for (const partnerId of ['faceit', 'esea']) {
+    if (!activeProviders.includes(partnerId)) continue;
+    const adapter = partnerId === 'esea' ? eseaProviderAdapter : faceitProviderAdapter;
+    const missingCode = partnerId === 'esea' ? 'ESEA_KEY_MISSING' : 'FACEIT_KEY_MISSING';
+    const syncErrCode = partnerId === 'esea' ? 'ESEA_SYNC_ERROR' : 'FACEIT_SYNC_ERROR';
+    const cdnErrCode = partnerId === 'esea' ? 'ESEA_CDN_UNAVAILABLE' : 'FACEIT_CDN_UNAVAILABLE';
     if (!String(faceitApiKey || '').trim()) {
       errors.push({
-        provider: 'faceit',
-        code: 'FACEIT_KEY_MISSING',
+        provider: partnerId,
+        code: missingCode,
         status: 'error',
         error: isEn
           ? 'FACEIT API key (FACEIT_API_KEY) is not configured on the server.'
           : 'کلید FACEIT Open API روی سرور پیکربندی نشده است.',
       });
-    } else {
+      continue;
+    }
+
+    if (!faceitProfile) {
       try {
         faceitProfile = await getFaceitPlayerProfile(creds.faceitPlayerId, {
           apiKey: faceitApiKey,
@@ -535,84 +560,96 @@ export async function discoverUserSyncMatches({
           locale: resolvedLocale,
         });
       } catch {}
+    }
 
-      try {
-        const safeCap = Math.max(
-          1,
-          Math.min(FACEIT_SYNC_MAX_MATCHES_PER_RUN, Math.floor(Number(maxFaceit) || FACEIT_SYNC_MAX_MATCHES_PER_RUN))
-        );
-        const history = await fetchFaceitPlayerCs2History(creds.faceitPlayerId, {
-          limit: safeCap,
+    try {
+      const safeCap = Math.max(
+        1,
+        Math.min(FACEIT_SYNC_MAX_MATCHES_PER_RUN, Math.floor(Number(maxFaceit) || FACEIT_SYNC_MAX_MATCHES_PER_RUN))
+      );
+      const matches = await adapter.fetchNewMatches({
+        account: { faceitPlayerId: creds.faceitPlayerId },
+        limit: safeCap,
+        apiKey: faceitApiKey,
+        fetchFn,
+        skipDnsLookup,
+        locale: resolvedLocale,
+      });
+      for (const m of matches) {
+        if (seenFaceitInfraMatchIds.has(m.matchId)) {
+          duplicateSkipped.push({
+            provider: partnerId,
+            externalMatchKey: m.externalMatchKey || `${partnerId}:${m.matchId}`,
+            matchId: m.matchId,
+            reason: 'already_queued_same_run',
+          });
+          continue;
+        }
+        const resolved = await adapter.resolveDemoDownload({
+          matchRef: m,
+          playerId: creds.faceitPlayerId,
+          dedupIndex,
           apiKey: faceitApiKey,
           fetchFn,
           skipDnsLookup,
           locale: resolvedLocale,
         });
-        for (const m of history.matches || []) {
-          const resolved = await resolveFaceitMatchDemoUrl(m.matchId, {
-            playerId: creds.faceitPlayerId,
-            dedupIndex,
-            apiKey: faceitApiKey,
-            fetchFn,
-            skipDnsLookup,
-            locale: resolvedLocale,
-          });
-          if (resolved.status === 'duplicate_skipped') {
-            duplicateSkipped.push({
-              provider: 'faceit',
-              externalMatchKey: resolved.externalMatchKey,
-              matchId: resolved.matchId,
-              reason: 'already_processed',
-            });
-            continue;
-          }
-          if (resolved.status === 'available') {
-            availableMatches.push({
-              provider: 'faceit',
-              externalMatchKey: resolved.externalMatchKey,
-              matchId: resolved.matchId,
-              downloadUrl: resolved.downloadUrl,
-              compression: resolved.compression || 'gz',
-              sourceFileName: deriveSafeSourceFileName(
-                resolved.downloadUrl,
-                `faceit_${resolved.matchId}`,
-                resolved.compression || 'gz'
-              ),
-              contentLength: Number(resolved.contentLength || 0),
-              matchSummary: resolved.matchSummary || m,
-            });
-            continue;
-          }
-          if (resolved.status === 'demo_expired') {
-            expiredMatches.push({
-              provider: 'faceit',
-              externalMatchKey: resolved.externalMatchKey,
-              matchId: resolved.matchId,
-              status: 'demo_expired',
-              code: 'DEMO_EXPIRED',
-              matchSummary: resolved.matchSummary || m,
-              error: resolved.error || '',
-            });
-            continue;
-          }
-          errors.push({
-            provider: 'faceit',
+        if (resolved.status === 'duplicate_skipped') {
+          duplicateSkipped.push({
+            provider: partnerId,
             externalMatchKey: resolved.externalMatchKey,
             matchId: resolved.matchId,
-            status: resolved.status || 'upstream_error',
-            code: resolved.code || 'FACEIT_CDN_UNAVAILABLE',
-            matchSummary: resolved.matchSummary || m,
-            error: redactFaceitSecrets(resolved.error || '', faceitApiKey),
+            reason: 'already_processed',
           });
+          continue;
         }
-      } catch (faceitErr) {
+        if (resolved.status === 'available' && resolved.url) {
+          seenFaceitInfraMatchIds.add(resolved.matchId || m.matchId);
+          availableMatches.push({
+            provider: partnerId,
+            externalMatchKey: resolved.externalMatchKey,
+            matchId: resolved.matchId,
+            downloadUrl: resolved.url,
+            compression: resolved.format || 'gz',
+            sourceFileName: deriveSafeSourceFileName(
+              resolved.url,
+              `${partnerId}_${resolved.matchId}`,
+              resolved.format || 'gz'
+            ),
+            contentLength: Number(resolved.contentLength || 0),
+            matchSummary: resolved.matchSummary || m,
+          });
+          continue;
+        }
+        if (resolved.status === 'demo_expired') {
+          expiredMatches.push({
+            provider: partnerId,
+            externalMatchKey: resolved.externalMatchKey,
+            matchId: resolved.matchId,
+            status: 'demo_expired',
+            code: 'DEMO_EXPIRED',
+            matchSummary: resolved.matchSummary || m,
+            error: resolved.error || '',
+          });
+          continue;
+        }
         errors.push({
-          provider: 'faceit',
-          code: faceitErr?.code || 'FACEIT_SYNC_ERROR',
-          status: 'error',
-          error: redactFaceitSecrets(faceitErr?.message || '', faceitApiKey),
+          provider: partnerId,
+          externalMatchKey: resolved.externalMatchKey,
+          matchId: resolved.matchId,
+          status: resolved.status || 'upstream_error',
+          code: resolved.code || cdnErrCode,
+          matchSummary: resolved.matchSummary || m,
+          error: redactFaceitSecrets(resolved.error || '', faceitApiKey),
         });
       }
+    } catch (partnerErr) {
+      errors.push({
+        provider: partnerId,
+        code: partnerErr?.code || syncErrCode,
+        status: 'error',
+        error: redactFaceitSecrets(partnerErr?.message || '', faceitApiKey),
+      });
     }
   }
 
@@ -739,7 +776,7 @@ export async function runUserAutoSync({
 
   for (const cand of selected) {
     try {
-      const isFaceit = cand.provider === 'faceit';
+      const isFaceit = cand.provider === 'faceit' || cand.provider === 'esea';
       const validateUrlFn = isFaceit ? validateFaceitDemoDownloadUrl : validateDemoDownloadUrl;
       const checkedUrl = await validateUrlFn(cand.downloadUrl, { skipDnsLookup, locale: resolvedLocale });
       const sanitized = sanitizeDemoUploadName(cand.sourceFileName || checkedUrl.fileName || 'match.dem.bz2', {

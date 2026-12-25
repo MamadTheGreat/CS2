@@ -594,6 +594,18 @@ export function restoreEncryptedSyncVaultRecord(uid, vault) {
   };
 }
 
+export function listActiveSyncVaultUserUids() {
+  ensureSyncVaultStoreLoaded();
+  const out = [];
+  for (const [uid, rec] of syncVaultMemoryMap.entries()) {
+    if (!uid || !rec || !rec.enc) continue;
+    if (rec.hasAuthCode || rec.hasShareCode || rec.faceitLinked) {
+      out.push(uid);
+    }
+  }
+  return out;
+}
+
 export function resetSyncVaultCacheForTest() {
   syncVaultMemoryMap.clear();
   syncVaultStoreLoaded = false;

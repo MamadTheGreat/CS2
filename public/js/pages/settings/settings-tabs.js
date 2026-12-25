@@ -800,7 +800,16 @@ export function renderSyncTabHtml(ctx) {
             'Your Steam Authentication Code is encrypted on the server bound to your account (AES-256-GCM), never returned in plain text, and never saved in browser storage (localStorage / sessionStorage).',
             'کد احراز هویت استیم شما فقط سمت سرور و مقید به حساب کاربری خودتان رمزنگاری (AES-256-GCM) می‌شود، هرگز به‌صورت خام به مرورگر برگردانده نمی‌شود و هیچ‌گاه در حافظهٔ مرورگر ذخیره نمی‌گردد.'
           )
-        )}</span>
+        )}${(() => {
+          const pi = syncState?.pendingImports && typeof syncState.pendingImports === 'object' ? syncState.pendingImports : {};
+          const piDays = Math.max(1, Number(pi.ttlDays || 7));
+          const piCount = Math.max(0, Number(pi.count || 0));
+          return ` ${esc(
+            piCount > 0
+              ? t('sync.settingsQueueActive', { count: fmtDigits(piCount), days: fmtDigits(piDays) }, pickLabel(`${piCount} match(es) waiting in encrypted ${piDays}d queue for zero-click Drive transfer (zero Drive refresh token stored).`, `${fmtDigits(piCount)} بازی در صف رمزنگاری‌شده (${fmtDigits(piDays)} روزه) آمادهٔ انتقال بی‌کلیک به گوگل درایو است (بدون نگهداری توکن درایو در سرور).`))
+              : t('sync.settingsQueueIdle', { days: fmtDigits(piDays) }, pickLabel(`Zero Drive refresh tokens stored server-side; synced matches wait up to ${piDays} days encrypted for zero-click transfer.`, `هیچ توکن گوگل درایو در سرور ذخیره نمی‌شود؛ بازی‌های جدید تا ${fmtDigits(piDays)} روز به‌صورت رمزنگاری‌شده آمادهٔ انتقال بی‌کلیک هستند.`))
+          )}`;
+        })()}</span>
       </div>
       ${feedbackHtml}
     </section>
@@ -1039,6 +1048,69 @@ export function renderSyncTabHtml(ctx) {
       </form>
       </div>
     </section>
+
+    ${(() => {
+      const DEFAULT_PROVIDERS = [
+        { id: 'steam', label: 'Steam (Premier / Competitive)', supportTier: 'official_api', autoSyncSupported: true, manualImportSupported: true },
+        { id: 'faceit', label: 'FACEIT (CS2)', supportTier: 'official_api', autoSyncSupported: true, manualImportSupported: true },
+        { id: 'esea', label: 'ESEA League (via FACEIT)', supportTier: 'via_partner', autoSyncSupported: true, manualImportSupported: true, upstreamProvider: 'faceit' },
+        { id: 'renown', label: 'Renown', supportTier: 'partner_required', autoSyncSupported: false, manualImportSupported: true },
+        { id: 'gamersclub', label: 'Gamers Club', supportTier: 'partner_required', autoSyncSupported: false, manualImportSupported: true },
+        { id: 'esportal', label: 'Esportal', supportTier: 'manual_import', autoSyncSupported: false, manualImportSupported: true },
+      ];
+      const list = Array.isArray(syncState?.providers) && syncState.providers.length ? syncState.providers : DEFAULT_PROVIDERS;
+      const tierMeta = (tier) => {
+        if (tier === 'official_api') return { cls: 'status-label--ok', text: t('sync.tierOfficialApi', {}, pickLabel('Official API', 'API رسمی')) };
+        if (tier === 'via_partner') return { cls: 'status-label--ok', text: t('sync.tierViaPartner', {}, pickLabel('Via FACEIT', 'از طریق FACEIT')) };
+        if (tier === 'partner_required') return { cls: 'status-label--warn', text: t('sync.tierPartnerRequired', {}, pickLabel('Partner Key', 'نیازمند کلید شریک')) };
+        return { cls: '', text: t('sync.tierManualImport', {}, pickLabel('Manual Upload', 'آپلود دستی')) };
+      };
+      const rowSub = (p) => {
+        if (p.id === 'steam') {
+          return steamConnected
+            ? t('sync.rowSteamConnected', {}, pickLabel('Connected via encrypted Share & Auth codes.', 'متصل با کدهای رمزنگاری‌شدهٔ Share و Auth استیم.'))
+            : t('sync.rowSteamIdle', {}, pickLabel('Link your codes above for automatic Premier/Competitive sync.', 'برای دریافت خودکار بازی‌های Premier/Competitive کدها را بالا ثبت کنید.'));
+        }
+        if (p.id === 'faceit') {
+          return faceitLinked
+            ? t('sync.rowFaceitConnected', {}, pickLabel('Connected to FACEIT Open API v4.', 'متصل به API رسمی FACEIT.'))
+            : t('sync.rowFaceitIdle', {}, pickLabel('Connect your FACEIT account above for automatic CS2 sync.', 'برای دریافت خودکار بازی‌های FACEIT حساب خود را بالا متصل کنید.'));
+        }
+        if (p.id === 'esea') {
+          return faceitLinked
+            ? t('sync.rowEseaActive', {}, pickLabel('Automatically detected through your linked FACEIT account.', 'به‌صورت خودکار از طریق حساب FACEIT متصل‌شده شناسایی می‌شود.'))
+            : t('sync.rowEseaNeedsFaceit', {}, pickLabel('Link FACEIT above to include ESEA League matches automatically.', 'با اتصال FACEIT، بازی‌های لیگ ESEA نیز خودکار دریافت می‌شوند.'));
+        }
+        if (p.message) return String(p.message);
+        if (p.supportTier === 'partner_required') {
+          return t('sync.rowPartnerFallback', {}, pickLabel('Awaiting official partner API key — manual demo upload is supported.', 'در انتظار کلید رسمی شریک — آپلود دستی دمو با برچسب این لیگ فعال است.'));
+        }
+        return t('sync.rowManualFallback', {}, pickLabel('Manual demo upload with automatic league tagging (no scraping).', 'آپلود دستی فایل دمو با برچسب‌گذاری خودکار لیگ (بدون اسکرپینگ).'));
+      };
+      return `
+        <section class="settings-card" id="settings-sync-providers-card">
+          <div class="settings-card__head">
+            <div>
+              <h2 class="settings-card__title">${esc(t('sync.providersTitle', {}, pickLabel('Supported Leagues & Sync Status', 'لیگ‌های پشتیبانی‌شده و وضعیت همگام‌سازی')))}</h2>
+              <p class="settings-card__desc">${esc(t('sync.providersDesc', {}, pickLabel('Transparent status for every CS2 platform. Leagues without a public API support clean manual demo upload without fragile scraping.', 'وضعیت شفاف اتصال هر پلتفرم CS2. لیگ‌های بدون API عمومی از آپلود دستی دمو با برچسب‌گذاری دقیق پشتیبانی می‌کنند.')))}</p>
+            </div>
+          </div>
+          <div class="settings-provider-list" role="list">
+            ${list.map((p) => {
+              const tm = tierMeta(p.supportTier);
+              const isLinked = (p.id === 'steam' && steamConnected) || ((p.id === 'faceit' || p.id === 'esea') && faceitLinked);
+              return `
+                <div class="settings-provider-row${isLinked ? ' is-linked' : ''}" role="listitem" data-provider-id="${esc(p.id)}">
+                  <div class="settings-provider-row__main">
+                    <span class="settings-provider-row__name dir-ltr">${esc(p.label || p.id)}</span>
+                    <span class="settings-provider-row__desc">${esc(rowSub(p))}</span>
+                  </div>
+                  <span class="status-label ${tm.cls}">${esc(tm.text)}</span>
+                </div>`;
+            }).join('')}
+          </div>
+        </section>`;
+    })()}
 
     ${
       anyConnected

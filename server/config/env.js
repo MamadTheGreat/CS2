@@ -97,3 +97,12 @@ export function getFaceitApiKey() {
   return String(process.env.FACEIT_API_KEY || '').trim();
 }
 
+export function getFaceitWebhookSecret() {
+  return String(process.env.FACEIT_WEBHOOK_SECRET || '').trim();
+}
+
+export const SYNC_POLLING_ENABLED = parseBoolEnv(process.env.SYNC_POLLING_ENABLED, false);
+export const SYNC_POLLING_INTERVAL_MS = Math.max(
+  60_000,
+  Math.min(24 * 60 * 60_000, Math.floor(Number(process.env.SYNC_POLLING_INTERVAL_MS) || (15 * 60_000)))
+);

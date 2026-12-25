@@ -1748,6 +1748,18 @@ button.match-rnd-cell.is-tp:focus-visible {
   border-inline-start-color: #38bdf8;
 }
 
+.match-mistake-card.is-highlighted {
+  border-color: rgba(200, 243, 107, 0.55);
+  background: rgba(200, 243, 107, 0.08);
+  box-shadow: 0 0 0 1px rgba(200, 243, 107, 0.25);
+}
+
+.match-mistake-focus-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--accent-primary, #c8f36b);
+}
+
 .match-mistake-card__top {
   display: flex;
   align-items: center;

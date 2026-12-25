@@ -37,6 +37,18 @@ import {
   toast,
 } from '../core/ui.js';
 import { openChatWithPrompt, renderByokRecoveryCardHtml } from '../components/chat-widget.js';
+import {
+  collectCoachNavActionsFromMessages,
+  collectCoachProposalActionsFromMessages,
+  executeCoachNavAction,
+  executeCoachProposalConfirmation,
+  findProposalActionById,
+  openCoachStratDiagramOnBoard,
+  openCompareMatchById,
+  patchChatProposalActionState,
+  renderCoachNavActionCardsHtml,
+  renderCoachProposalCardsHtml,
+} from '../components/coach-actions.js';
 import { renderQuotaBarHtml } from '../components/quota-bar.js';
 import { addPracticeTodos } from '../components/todo-card.js';
 import { mountTrendChart, TREND_METRIC_PRESETS } from '../components/trend-chart.js';
@@ -1209,6 +1221,62 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
         }
       </section>
 
+      ${(() => {
+        const coachNavActions =
+          typeof collectCoachNavActionsFromMessages === 'function'
+            ? collectCoachNavActionsFromMessages(localState.chatMessages, {
+                publicUser: localState.publicUser,
+                maxCards: 6,
+              })
+            : [];
+        const coachProposalActions =
+          typeof collectCoachProposalActionsFromMessages === 'function'
+            ? collectCoachProposalActionsFromMessages(localState.chatMessages, {
+                publicUser: localState.publicUser,
+                lobbyMember: Boolean(localState.lobbyMember && !localState.publicUser),
+                maxCards: 6,
+              })
+            : [];
+        const navCardsHtml =
+          coachNavActions.length && typeof renderCoachNavActionCardsHtml === 'function'
+            ? renderCoachNavActionCardsHtml(coachNavActions, {
+                locale,
+                matches: localState.matches,
+                publicUser: localState.publicUser,
+                variant: 'page',
+              })
+            : '';
+        const proposalCardsHtml =
+          coachProposalActions.length && typeof renderCoachProposalCardsHtml === 'function'
+            ? renderCoachProposalCardsHtml(coachProposalActions, {
+                locale,
+                publicUser: localState.publicUser,
+                lobbyMember: Boolean(localState.lobbyMember && !localState.publicUser),
+                variant: 'page',
+              })
+            : '';
+        if (!navCardsHtml && !proposalCardsHtml) return '';
+        const deckTitle = t('chat.coachDeckTitle', {}, isFa ? 'اکشن‌های سریع مربی' : 'Quick Coach Actions');
+        const deckDesc = t(
+          'chat.coachDeckDesc',
+          {},
+          isFa
+            ? 'پرش مستقیم به رادار ۲بعدی، شواهد اشتباهات و مقایسهٔ مسابقات بر اساس آخرین تحلیل مربی.'
+            : 'Jump straight into 2D replay, mistake evidence, and match comparisons from recent coach replies.'
+        );
+        return `
+          <section class="coach-actions-deck" data-coach-actions-deck>
+            <div class="coach-actions-deck__head">
+              <div>
+                <h2 class="text-sm">${esc(deckTitle)}</h2>
+                <p class="text-xs text-muted">${esc(deckDesc)}</p>
+              </div>
+            </div>
+            ${proposalCardsHtml}
+            ${navCardsHtml}
+          </section>`;
+      })()}
+
       <section class="coach-starters-card">
         <div class="cluster" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
           <div>
@@ -1245,6 +1313,7 @@ export async function mount(ctx) {
       lobbyMember: isLobbyMemberSession(),
     }),
     matches: Array.isArray(snap0.matches) ? snap0.matches : [],
+    chatMessages: Array.isArray(snap0.chat?.messages) ? snap0.chat.messages : [],
     quota: snap0.quota || null,
     byok: snap0.byok || null,
     rankBenchmark: null,
@@ -1512,6 +1581,105 @@ export async function mount(ctx) {
     const target = ev.target;
     if (!target || !target.closest) return;
 
+    const navActBtn = target.closest('[data-coach-nav-action-id]');
+    if (navActBtn) {
+      const actId = String(navActBtn.getAttribute('data-coach-nav-action-id') || '').trim();
+      if (actId) {
+        const recentActions = collectCoachNavActionsFromMessages(localState.chatMessages, {
+          publicUser: localState.publicUser,
+          maxCards: 12,
+        });
+        const foundAction = recentActions.find((a) => a.id === actId) || null;
+        if (foundAction) {
+          executeCoachNavAction(foundAction, {
+            router: ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null),
+            closeChatPanel: false,
+          });
+        }
+      }
+      return;
+    }
+
+    const cmpOpenBtn = target.closest('[data-coach-compare-open]');
+    if (cmpOpenBtn) {
+      const rawId = cmpOpenBtn.getAttribute('data-coach-compare-open') || '';
+      openCompareMatchById(rawId, {
+        router: ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null),
+        closeChatPanel: false,
+      });
+      return;
+    }
+
+    const propConfirmBtn = target.closest('[data-coach-proposal-confirm]');
+    if (propConfirmBtn) {
+      const actId = String(propConfirmBtn.getAttribute('data-coach-proposal-confirm') || '').trim();
+      const rawMsgIdx = propConfirmBtn.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      const lobbyMember = Boolean(localState.lobbyMember && !localState.publicUser);
+      const found = findProposalActionById(localState.chatMessages, actId, {
+        msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+        publicUser: localState.publicUser,
+        lobbyMember,
+      });
+      if (found) {
+        const ui = found.uiState || {};
+        if (ui.status === 'saving' || ui.status === 'saved' || ui.status === 'dismissed') return;
+        const selectedTodoIdx =
+          found.action.toolName === 'propose_practice_todos'
+            ? (Array.isArray(ui.selectedIdx)
+                ? ui.selectedIdx
+                : found.action.args.items.map((_, i) => i))
+            : null;
+        await executeCoachProposalConfirmation(found.action, {
+          msgIdx: found.msgIdx,
+          publicUser: localState.publicUser,
+          lobbyMember,
+          selectedTodoIdx,
+          locale: getLocale(),
+        });
+      }
+      return;
+    }
+
+    const propBoardBtn = target.closest('[data-coach-proposal-open-board]');
+    if (propBoardBtn) {
+      const actId = String(propBoardBtn.getAttribute('data-coach-proposal-open-board') || '').trim();
+      const rawMsgIdx = propBoardBtn.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      const lobbyMember = Boolean(localState.lobbyMember && !localState.publicUser);
+      const found = findProposalActionById(localState.chatMessages, actId, {
+        msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+        publicUser: localState.publicUser,
+        lobbyMember,
+      });
+      if (found) {
+        openCoachStratDiagramOnBoard(found.action, {
+          router: ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null),
+          publicUser: localState.publicUser,
+          lobbyMember,
+          closeChatPanel: false,
+        });
+      }
+      return;
+    }
+
+    const propDismissBtn = target.closest('[data-coach-proposal-dismiss]');
+    if (propDismissBtn) {
+      const actId = String(propDismissBtn.getAttribute('data-coach-proposal-dismiss') || '').trim();
+      const rawMsgIdx = propDismissBtn.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      const lobbyMember = Boolean(localState.lobbyMember && !localState.publicUser);
+      const found = findProposalActionById(localState.chatMessages, actId, {
+        msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+        publicUser: localState.publicUser,
+        lobbyMember,
+      });
+      if (found && found.uiState?.status !== 'saved' && found.uiState?.status !== 'saving') {
+        patchChatProposalActionState(found.msgIdx, found.action.id, { status: 'dismissed', error: '' });
+      }
+      return;
+    }
+
     const srcBtn = target.closest('[data-coach-source]');
     if (srcBtn) {
       const nextSrc = resolveEffectiveDataSource(srcBtn.getAttribute('data-coach-source'), {
@@ -1667,6 +1835,33 @@ export async function mount(ctx) {
       localState.responseStyle = target.value || 'balanced';
       return;
     }
+    if (target?.matches?.('[data-coach-todo-toggle]')) {
+      const actId = String(target.getAttribute('data-coach-todo-toggle') || '').trim();
+      const itemIdx = Number(target.getAttribute('data-coach-todo-idx'));
+      const rawMsgIdx = target.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      if (!actId || !Number.isInteger(itemIdx) || itemIdx < 0) return;
+      const lobbyMember = Boolean(localState.lobbyMember && !localState.publicUser);
+      const found = findProposalActionById(localState.chatMessages, actId, {
+        msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+        publicUser: localState.publicUser,
+        lobbyMember,
+      });
+      if (!found || found.action.toolName !== 'propose_practice_todos') return;
+      const ui = found.uiState || {};
+      if (ui.status === 'saved' || ui.status === 'saving' || ui.status === 'dismissed') return;
+      const total = found.action.args.items.length;
+      const base = Array.isArray(ui.selectedIdx)
+        ? ui.selectedIdx
+        : found.action.args.items.map((_, i) => i);
+      const next = new Set(base.filter((n) => Number.isInteger(n) && n >= 0 && n < total));
+      if (target.checked) next.add(itemIdx);
+      else next.delete(itemIdx);
+      patchChatProposalActionState(found.msgIdx, found.action.id, {
+        selectedIdx: [...next].sort((a, b) => a - b),
+      });
+      return;
+    }
     if (target?.matches?.('[data-coach-drill-toggle]')) {
       const idx = Number(target.getAttribute('data-coach-drill-toggle'));
       if (!Number.isInteger(idx) || idx < 0) return;
@@ -1685,12 +1880,13 @@ export async function mount(ctx) {
     if (disposed) return;
     const snap = getState();
     localState.matches = Array.isArray(snap.matches) ? snap.matches : [];
+    localState.chatMessages = Array.isArray(snap.chat?.messages) ? snap.chat.messages : [];
     localState.quota = snap.quota || null;
     localState.byok = snap.byok || null;
     localState.publicUser = isPublicUserSession();
     localState.lobbyMember = isLobbyMemberSession();
     render();
-  }, ['matches', 'quota', 'byok', 'session']);
+  }, ['matches', 'quota', 'byok', 'session', 'chat']);
 
   const unsubDrive = subscribeDriveState(() => {
     if (disposed) return;

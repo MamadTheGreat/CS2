@@ -8,7 +8,11 @@ import { getInMemoryAdminPin } from '../core/auth.js';
 import { ACTIVE_DUTY_MAPS, formatMapLabel, normalizeMapSlug } from '../core/maps-meta.js';
 import { subscribe } from '../core/state.js';
 import { esc, fmtDate, fmtDigits, getLocale, renderSkeleton, t, toast } from '../core/ui.js';
-import { mountStratBoard, normalizeStratDocument } from '../components/strat-board.js';
+import {
+  consumePendingStratBoardDraft,
+  mountStratBoard,
+  normalizeStratDocument,
+} from '../components/strat-board.js';
 import {
   isLobbyReadOnly,
   pickLobbyText,
@@ -215,11 +219,15 @@ export async function mount(container) {
   if (!container) return () => {};
   let destroyed = false;
   let stratBoardCtrl = null;
-  let currentDoc = null;
+  const pendingClubDraft =
+    !isLobbyReadOnly() && typeof consumePendingStratBoardDraft === 'function'
+      ? consumePendingStratBoardDraft('club_lobby')
+      : null;
+  let currentDoc = pendingClubDraft || null;
 
   const state = {
     strats: [],
-    mapFilter: 'all',
+    mapFilter: pendingClubDraft?.slug ? normalizeMapSlug(pendingClubDraft.slug) : 'all',
     sideFilter: 'all',
     query: '',
     activeStratId: '',

@@ -7,6 +7,7 @@ import {
   getPlayerCalibrationPayload,
   getSessionToken,
   isAuthenticated,
+  isLobbyMemberSession,
   isPublicUserSession,
   isVerifiedFirebaseSession,
 } from '../core/auth.js';
@@ -31,6 +32,18 @@ import {
   unlockBodyScroll,
 } from '../core/ui.js';
 import { renderQuotaBarHtml } from './quota-bar.js';
+import {
+  executeCoachNavAction,
+  executeCoachProposalConfirmation,
+  findProposalActionById,
+  normalizeClientCoachActions,
+  normalizeCoachProposalActions,
+  openCoachStratDiagramOnBoard,
+  openCompareMatchById,
+  patchChatProposalActionState,
+  renderCoachNavActionCardsHtml,
+  renderCoachProposalCardsHtml,
+} from './coach-actions.js';
 import { getCachedFrequentTeammatesForChat } from '../pages/matches/matches-data.js';
 
 let mountedCtrl = null;
@@ -107,6 +120,7 @@ export function renderChatWidgetHtml(
     quota,
     byok,
     byokRecovery,
+    matches = null,
   },
   {
     isExpanded = false,
@@ -272,9 +286,39 @@ export function renderChatWidgetHtml(
             </div>`;
         }
 
+        const actionCardsHtml =
+          !isUser && Array.isArray(msg.proposedActions) && msg.proposedActions.length
+            ? renderCoachNavActionCardsHtml(msg.proposedActions, {
+                locale,
+                matches: Array.isArray(matches) ? matches : getState().matches,
+                publicUser,
+                variant: 'chat',
+              })
+            : '';
+
+        const proposalCardsHtml =
+          !isUser && Array.isArray(msg.proposedActions) && msg.proposedActions.length
+            ? renderCoachProposalCardsHtml(
+                msg.proposedActions.map((act) => ({
+                  ...act,
+                  __msgIdx: msgIdx,
+                  __uiState: msg.actionStates?.[act?.id] || null,
+                })),
+                {
+                  locale,
+                  publicUser,
+                  lobbyMember: Boolean(session?.isLobbyMember && !publicUser),
+                  actionStates: msg.actionStates || {},
+                  variant: 'chat',
+                }
+              )
+            : '';
+
         return `
           <div class="chat-msg chat-msg--${isUser ? 'user' : 'ai'}">
             <div class="chat-msg__bubble">${formatSafeReplyText(msg.text)}</div>
+            ${actionCardsHtml}
+            ${proposalCardsHtml}
             ${suggestionsHtml}
             ${followUpsHtml}
           </div>`;
@@ -453,6 +497,7 @@ export async function sendChatMessage(
     const contentType = String(res.headers.get('content-type') || '');
     let finalResult = null;
     let streamError = null;
+    let streamedActions = [];
 
     if (contentType.includes('text/event-stream') && res.body?.getReader) {
       const reader = res.body.getReader();
@@ -477,6 +522,8 @@ export async function sendChatMessage(
           if (evName === 'stage') {
             streamStageLabel = String(parsed.label || streamStageLabel);
             if (mountedCtrl?.render) mountedCtrl.render();
+          } else if (evName === 'actions' && Array.isArray(parsed?.proposedActions)) {
+            streamedActions = parsed.proposedActions;
           } else if (evName === 'result') {
             finalResult = parsed;
           } else if (evName === 'error') {
@@ -531,6 +578,15 @@ export async function sendChatMessage(
     if (finalResult.quota) setQuota(finalResult.quota);
     const currentMsgs = getState().chat.messages;
     const goalSuggestions = Array.isArray(finalResult.goalSuggestions) ? finalResult.goalSuggestions : [];
+    const rawProposedActions = Array.isArray(finalResult.proposedActions)
+      ? finalResult.proposedActions
+      : streamedActions;
+    const navActions = normalizeClientCoachActions(rawProposedActions, { publicUser });
+    const proposalActions = normalizeCoachProposalActions(rawProposedActions, {
+      publicUser,
+      lobbyMember: isLobbyMemberSession(),
+    });
+    const proposedActions = [...navActions, ...proposalActions].slice(0, 3);
     setChatState({
       busy: false,
       error: '',
@@ -543,6 +599,8 @@ export async function sendChatMessage(
           text: String(finalResult.reply),
           followUps: Array.isArray(finalResult.followUps) ? finalResult.followUps : [],
           goalSuggestions,
+          proposedActions,
+          actionStates: {},
           selectedGoalIds: [],
           savedGoalIds: [],
           savingGoals: false,
@@ -615,6 +673,111 @@ export function mountChatWidget(initialCtx = {}) {
     if (promptBtn) {
       const prompt = promptBtn.getAttribute('data-chat-prompt') || '';
       void sendChatMessage(prompt);
+      return;
+    }
+
+    const navActBtn = target.closest('[data-coach-nav-action-id]');
+    if (navActBtn) {
+      const actId = String(navActBtn.getAttribute('data-coach-nav-action-id') || '').trim();
+      if (actId) {
+        const snap = getState();
+        const publicUser = isPublicUserSession();
+        const allMsgs = Array.isArray(snap?.chat?.messages) ? snap.chat.messages : [];
+        let foundAction = null;
+        for (let i = allMsgs.length - 1; i >= 0 && !foundAction; i--) {
+          const list = normalizeClientCoachActions(allMsgs[i]?.proposedActions, { publicUser });
+          foundAction = list.find((a) => a.id === actId) || null;
+        }
+        if (foundAction) {
+          executeCoachNavAction(foundAction, {
+            router: typeof window !== 'undefined' ? window.CS2Router : null,
+            closeChatPanel:
+              foundAction.toolName === 'open_radar_replay' ||
+              foundAction.toolName === 'highlight_mistake_evidence',
+          });
+        }
+      }
+      return;
+    }
+
+    const cmpOpenBtn = target.closest('[data-coach-compare-open]');
+    if (cmpOpenBtn) {
+      const rawId = cmpOpenBtn.getAttribute('data-coach-compare-open') || '';
+      openCompareMatchById(rawId, {
+        router: typeof window !== 'undefined' ? window.CS2Router : null,
+        closeChatPanel: true,
+      });
+      return;
+    }
+
+    const propConfirmBtn = target.closest('[data-coach-proposal-confirm]');
+    if (propConfirmBtn) {
+      const actId = String(propConfirmBtn.getAttribute('data-coach-proposal-confirm') || '').trim();
+      const rawMsgIdx = propConfirmBtn.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      const publicUser = isPublicUserSession();
+      const lobbyMember = isLobbyMemberSession();
+      const found = findProposalActionById(getState().chat?.messages || [], actId, {
+        msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+        publicUser,
+        lobbyMember,
+      });
+      if (found) {
+        const ui = found.uiState || {};
+        if (ui.status === 'saving' || ui.status === 'saved' || ui.status === 'dismissed') return;
+        const selectedTodoIdx =
+          found.action.toolName === 'propose_practice_todos'
+            ? (Array.isArray(ui.selectedIdx)
+                ? ui.selectedIdx
+                : found.action.args.items.map((_, i) => i))
+            : null;
+        void executeCoachProposalConfirmation(found.action, {
+          msgIdx: found.msgIdx,
+          publicUser,
+          lobbyMember,
+          selectedTodoIdx,
+          locale: getLocale(),
+        });
+      }
+      return;
+    }
+
+    const propBoardBtn = target.closest('[data-coach-proposal-open-board]');
+    if (propBoardBtn) {
+      const actId = String(propBoardBtn.getAttribute('data-coach-proposal-open-board') || '').trim();
+      const rawMsgIdx = propBoardBtn.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      const publicUser = isPublicUserSession();
+      const lobbyMember = isLobbyMemberSession();
+      const found = findProposalActionById(getState().chat?.messages || [], actId, {
+        msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+        publicUser,
+        lobbyMember,
+      });
+      if (found) {
+        openCoachStratDiagramOnBoard(found.action, {
+          router: typeof window !== 'undefined' ? window.CS2Router : null,
+          publicUser,
+          lobbyMember,
+          closeChatPanel: true,
+        });
+      }
+      return;
+    }
+
+    const propDismissBtn = target.closest('[data-coach-proposal-dismiss]');
+    if (propDismissBtn) {
+      const actId = String(propDismissBtn.getAttribute('data-coach-proposal-dismiss') || '').trim();
+      const rawMsgIdx = propDismissBtn.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      const found = findProposalActionById(getState().chat?.messages || [], actId, {
+        msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+        publicUser: isPublicUserSession(),
+        lobbyMember: isLobbyMemberSession(),
+      });
+      if (found && found.uiState?.status !== 'saved' && found.uiState?.status !== 'saving') {
+        patchChatProposalActionState(found.msgIdx, found.action.id, { status: 'dismissed', error: '' });
+      }
       return;
     }
 
@@ -703,6 +866,34 @@ export function mountChatWidget(initialCtx = {}) {
   };
 
   const onChange = (ev) => {
+    const todoChk = ev.target?.closest?.('[data-coach-todo-toggle]');
+    if (todoChk) {
+      const actId = String(todoChk.getAttribute('data-coach-todo-toggle') || '').trim();
+      const itemIdx = Number(todoChk.getAttribute('data-coach-todo-idx'));
+      const rawMsgIdx = todoChk.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      if (!actId || !Number.isInteger(itemIdx) || itemIdx < 0) return;
+      const found = findProposalActionById(getState().chat?.messages || [], actId, {
+        msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+        publicUser: isPublicUserSession(),
+        lobbyMember: isLobbyMemberSession(),
+      });
+      if (!found || found.action.toolName !== 'propose_practice_todos') return;
+      const ui = found.uiState || {};
+      if (ui.status === 'saved' || ui.status === 'saving' || ui.status === 'dismissed') return;
+      const total = found.action.args.items.length;
+      const base = Array.isArray(ui.selectedIdx)
+        ? ui.selectedIdx
+        : found.action.args.items.map((_, i) => i);
+      const next = new Set(base.filter((n) => Number.isInteger(n) && n >= 0 && n < total));
+      if (todoChk.checked) next.add(itemIdx);
+      else next.delete(itemIdx);
+      patchChatProposalActionState(found.msgIdx, found.action.id, {
+        selectedIdx: [...next].sort((a, b) => a - b),
+      });
+      return;
+    }
+
     const chk = ev.target?.closest?.('[data-chat-goal-toggle]');
     if (!chk) return;
     const goalId = chk.getAttribute('data-chat-goal-toggle') || '';

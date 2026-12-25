@@ -4167,8 +4167,15 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     chatContextChunk,
   ].join('\n\n');
 
+  const ownershipGuard332 = await import(
+    pathToFileURL(path.join(ROOT_DIR, 'server', 'services', 'ai-tools', 'ownership-guard.js')).href
+  );
   const srvSandbox332 = {
     Number, String, Boolean, Array, Object, Map, Set, Math, Date, RegExp, JSON,
+    STATIC_CLUB_NAME_LEAK_RE: ownershipGuard332.STATIC_CLUB_NAME_LEAK_RE,
+    containsClubNameLeak: ownershipGuard332.containsClubNameLeak,
+    extractDynamicClubTerms: ownershipGuard332.extractDynamicClubTerms,
+    scrubClubLeaksInValue: ownershipGuard332.scrubClubLeaksInValue,
     personalMapAdviceEngine: personalMapAdvice332,
     clean: (val, maxLen = 200) => String(val ?? '').replace(/\s+/g, ' ').trim().slice(0, maxLen),
     num: (val) => { const n = Number(val); return Number.isFinite(n) ? n : 0; },
@@ -7089,7 +7096,8 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     !/\b(margin-left|margin-right|padding-left|padding-right|text-align:\s*(left|right))\b/.test(hbCssBlock);
 
   const swJs36 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
-  const sw36Ok = swJs36.includes("'/js/components/hitbox-svg.js'") && /cs2-lobby-pwa-v5[7-9]|cs2-lobby-pwa-v[6-9]\d/.test(swJs36);
+  const swVer36 = Number(swJs36.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+  const sw36Ok = swJs36.includes("'/js/components/hitbox-svg.js'") && swVer36 >= 57;
 
   assert(
     norm36Ok && heat36Ok && html36Ok && ssrBindSafe && ssrMountSafe && css36Ok && sw36Ok,
@@ -20243,6 +20251,2904 @@ console.log('\n[103] Checking v5.0 Action 5.1.1: Agentic AI Tool Allowlist Regis
     'v5.0 Action 5.1.1: ai-tools/registry.js defines strict schemas for all 6 allowlisted tools, rejects fake tools, unknown/prototype fields, and out-of-bounds [0..1024] coords',
     detail103,
     'v5.0 Action 5.1.1 Agentic AI Tool Allowlist Registry PASSED'
+  );
+}
+
+// =====================================================================
+// [104] v5.0 Action 5.1.2 — Gemini Tool Bridge, <=3 Cap, Quota/BYOK & Proposal Mode
+// =====================================================================
+console.log('\n[104] Checking v5.0 Action 5.1.2: Coach Tool Bridge in gemini.js & ai.routes.js...');
+{
+  let ok104 = false;
+  let detail104 = '';
+  const testUidQuota104 = `test_512_q_${process.pid}`;
+  const testUidByok104 = `test_512_b_${process.pid}`;
+  const testUidRefund104 = `test_512_r_${process.pid}`;
+  const quotaKeyQuota104 = `fb:${testUidQuota104}`;
+  const quotaKeyByok104 = `fb:${testUidByok104}`;
+  const quotaKeyRefund104 = `fb:${testUidRefund104}`;
+
+  const geminiMod104 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'services', 'gemini.js')).href);
+  const aiRoutesMod104 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js')).href);
+  const quotaMod104 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'services', 'quota.js')).href);
+  const byokMod104 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'services', 'byok.js')).href);
+
+  try {
+    // 1) Unit verification of gemini.js helpers
+    const declBundle104 = geminiMod104.buildCoachToolDeclarations({
+      includeDemoTools: [
+        { type: 'function', name: 'read_match_overview', description: 'Read overview', parameters: { type: 'object', properties: {} } },
+        { type: 'function', name: 'propose_goal', description: 'Duplicate should be skipped', parameters: { type: 'object', properties: {} } },
+      ],
+      allowMutatingProposals: true,
+      includeCoachActions: true,
+    });
+    const declsOk104 =
+      declBundle104.tools.length === 7 &&
+      declBundle104.demoToolNames.length === 1 &&
+      declBundle104.coachToolNames.length === 6;
+
+    const batchUnit104 = geminiMod104.processCoachToolCallBatch(
+      [
+        { id: 'c1', name: 'read_match_overview', arguments: { folderName: 'd1', section: 'overview' } },
+        { id: 'c2', name: 'open_radar_replay', arguments: { matchId: 'pm_1', roundNumber: 4, startSec: 18 } },
+        { id: 'c3', name: 'delete_account', arguments: {} },
+        { id: 'c4', name: 'propose_goal', arguments: { title: 'Hit 85 ADR', metricKey: 'adr', targetValue: 85, timeframeMatches: 5 } },
+      ],
+      {
+        internalToolNames: ['read_match_overview'],
+        existingProposedCount: 1,
+        maxCoachCalls: 3,
+        dataSource: 'personal',
+        coachingMode: 'solo_pro',
+      }
+    );
+    const unitBatchOk104 =
+      batchUnit104.internalCalls.length === 1 &&
+      batchUnit104.proposedActions.length === 2 &&
+      batchUnit104.rejectedCalls.length === 1 &&
+      batchUnit104.remainingBudget === 0 &&
+      batchUnit104.proposedActions.every(
+        (a) => a.status === 'proposal' && a.mode === 'proposal' && a.autoExecuted === false && a.persisted === false
+      );
+
+    // 2) Live Express handler simulation (NO external Gemini calls, real quota.js & byok.js routing)
+    const postHandlers104 = new Map();
+    const mockApp104 = {
+      post: (routePath, fn) => postHandlers104.set(routePath, fn),
+    };
+    const fakeByokSecret104 = 'AIzaSyFake512SecretTestKey9876543210abcd';
+    let currentMockScenario104 = 'cap_and_reject';
+    let observedClientApiKey104 = '';
+    let observedToolsOnHop0 = [];
+    let observedHop1Results = [];
+
+    aiRoutesMod104.registerAiRoutes(mockApp104, {
+      requirePlayerAuth: async (req) => req.__mockAuth,
+      aiCache: new Map(),
+      aiInFlight: new Map(),
+      geminiClientFactory: ({ apiKeyOverride }) => {
+        observedClientApiKey104 = apiKeyOverride || '';
+        let callCounter = 0;
+        return {
+          interactions: {
+            create: async (reqPayload) => {
+              callCounter += 1;
+              if (currentMockScenario104 === 'upstream_error') {
+                const err = new Error(`PERMISSION_DENIED using ${fakeByokSecret104}`);
+                err.status = 403;
+                throw err;
+              }
+              if (currentMockScenario104 === 'cap_and_reject') {
+                if (callCounter === 1) {
+                  observedToolsOnHop0 = Array.isArray(reqPayload.tools) ? reqPayload.tools.map((t) => t.name) : [];
+                  return {
+                    id: 'int_104_h0',
+                    steps: [
+                      {
+                        type: 'function_call',
+                        id: 'fc_1',
+                        name: 'open_radar_replay',
+                        arguments: { matchId: 'pm_mirage_1', roundNumber: 9, startSec: 34.5 },
+                      },
+                      {
+                        type: 'function_call',
+                        id: 'fc_2',
+                        name: 'delete_account',
+                        arguments: { confirm: true },
+                      },
+                      {
+                        type: 'function_call',
+                        id: 'fc_3',
+                        name: 'propose_goal',
+                        arguments: { title: 'Cut early deaths below 12%', metricKey: 'early_death_pct', targetValue: 12, timeframeMatches: 5 },
+                      },
+                      {
+                        type: 'function_call',
+                        id: 'fc_4',
+                        name: 'draw_strat_diagram',
+                        arguments: {
+                          mapSlug: 'mirage',
+                          side: 'T',
+                          title: 'A Split',
+                          elements: [
+                            { type: 'smoke', x: 640, y: 280, label: 'CT' },
+                            { type: 'arrow', x: 700, y: 760, x2: 520, y2: 410, label: 'Ramp' },
+                          ],
+                        },
+                      },
+                      {
+                        type: 'function_call',
+                        id: 'fc_5_over_cap',
+                        name: 'propose_practice_todos',
+                        arguments: {
+                          items: [{ title: 'Should be truncated by <=3 cap', category: 'aim', priority: 'high' }],
+                        },
+                      },
+                    ],
+                  };
+                }
+                observedHop1Results = Array.isArray(reqPayload.input)
+                  ? reqPayload.input.filter((item) => item && item.type === 'function_result')
+                  : [];
+                return {
+                  id: 'int_104_h1',
+                  output_text: JSON.stringify({
+                    reply: 'Here are your radar checkpoint, tactical diagram preview, and goal proposal.',
+                    responseShape: 'plan',
+                    followUps: [],
+                    needsClarification: false,
+                    allowMultiple: false,
+                    options: [],
+                    goalSuggestions: [],
+                  }),
+                };
+              }
+              if (currentMockScenario104 === 'byok_stream') {
+                if (callCounter === 1) {
+                  return {
+                    id: 'int_104_s0',
+                    steps: [
+                      {
+                        type: 'function_call',
+                        id: 'fc_byok_1',
+                        name: 'propose_practice_todos',
+                        arguments: {
+                          items: [{ title: '15m counter-strafe drill on Mirage', category: 'movement', mapSlug: 'mirage', priority: 'high' }],
+                        },
+                      },
+                    ],
+                  };
+                }
+                return {
+                  id: 'int_104_s1',
+                  output_text: JSON.stringify({
+                    reply: 'Practice plan prepared as a proposal card for confirmation.',
+                    responseShape: 'plan',
+                    followUps: [],
+                    needsClarification: false,
+                    allowMultiple: false,
+                    options: [],
+                    goalSuggestions: [],
+                  }),
+                };
+              }
+              return { output_text: '{"reply":"ok","needsClarification":false,"options":[]}' };
+            },
+          },
+        };
+      },
+    });
+
+    const chatHandler104 = postHandlers104.get('/api/ai/chat');
+    const makeMockAuth104 = (uid) => ({
+      uid,
+      role: 'public_user',
+      isLobbyMember: false,
+      player: { id: `fb_${uid}`, name: 'SoloProTester', steamId: '76561198000000099' },
+      data: { players: [{ id: `fb_${uid}`, name: 'SoloProTester' }], matches: [], maps: [], categories: [] },
+    });
+    const runChatReq104 = async ({ uid, body, headers = {} }) => {
+      let jsonStatus = 200;
+      let jsonBody = null;
+      const sseChunks = [];
+      let ended = false;
+      const resHeaders = {};
+      const req = {
+        body,
+        headers: { 'x-cs2-locale': 'en', ...headers },
+        ip: `127.0.0.${Math.floor(Math.random() * 200) + 10}`,
+        socket: { remoteAddress: '127.0.0.1' },
+        __mockAuth: makeMockAuth104(uid),
+      };
+      const res = {
+        headersSent: false,
+        writableEnded: false,
+        setHeader: (k, v) => { resHeaders[String(k).toLowerCase()] = v; },
+        status: (code) => {
+          jsonStatus = code;
+          return res;
+        },
+        json: (obj) => {
+          jsonBody = obj;
+          ended = true;
+          res.writableEnded = true;
+        },
+        write: (chunk) => {
+          res.headersSent = true;
+          sseChunks.push(String(chunk));
+        },
+        end: () => {
+          ended = true;
+          res.writableEnded = true;
+        },
+      };
+      let nextErr = null;
+      await chatHandler104(req, res, (err) => { nextErr = err || null; });
+      return { jsonStatus, jsonBody, sseChunks, ended, resHeaders, nextErr };
+    };
+
+    // Scenario A: Site Quota + <=3 Cap + Unknown Tool Rejection + Proposal Default
+    currentMockScenario104 = 'cap_and_reject';
+    const resA = await runChatReq104({
+      uid: testUidQuota104,
+      body: {
+        message: 'Check Mirage round 9 and propose goals',
+        dataSource: 'personal',
+        personalMatches: [
+          {
+            id: 'pm_mirage_1',
+            mapName: 'Mirage',
+            result: 'L',
+            score: '10-13',
+            date: '2026-12-20',
+            mode: 'Premier',
+            stats: { kills: 18, deaths: 19, assists: 4, adr: 76, hs: 44 },
+          },
+        ],
+      },
+    });
+    const quotaAfterA = quotaMod104.getUserQuotaSnapshot({ uid: quotaKeyQuota104, byokActive: false });
+    const parsedHop1Receipts = observedHop1Results.map((r) => JSON.parse(r.result));
+    const scenarioAOk =
+      !resA.nextErr &&
+      resA.jsonBody &&
+      observedToolsOnHop0.length >= 6 &&
+      ['open_radar_replay', 'highlight_mistake_evidence', 'draw_strat_diagram', 'propose_goal', 'propose_practice_todos', 'compare_two_matches'].every((n) =>
+        observedToolsOnHop0.includes(n)
+      ) &&
+      Array.isArray(resA.jsonBody.proposedActions) &&
+      resA.jsonBody.proposedActions.length === 3 &&
+      resA.jsonBody.rejectedToolCallCount === 2 &&
+      resA.jsonBody.proposedActions.every(
+        (a) => a.status === 'proposal' && a.mode === 'proposal' && a.autoExecuted === false && a.persisted === false && a.scope === 'personal'
+      ) &&
+      resA.jsonBody.proposedActions[0].toolName === 'open_radar_replay' &&
+      resA.jsonBody.proposedActions[1].toolName === 'propose_goal' &&
+      resA.jsonBody.proposedActions[2].toolName === 'draw_strat_diagram' &&
+      parsedHop1Receipts.some((r) => r.status === 'rejected' && r.errorCode === 'UNKNOWN_TOOL') &&
+      parsedHop1Receipts.some((r) => r.status === 'rejected' && r.errorCode === 'TOOL_CALL_LIMIT_EXCEEDED') &&
+      quotaAfterA.used.aiChats === 1;
+
+    // Scenario B: BYOK Encrypted Key + SSE Stream (`event: actions` & `event: result`) + Zero Secret Leak
+    byokMod104.saveUserByokSecret(quotaKeyByok104, fakeByokSecret104, { lastTestOk: true });
+    currentMockScenario104 = 'byok_stream';
+    const resB = await runChatReq104({
+      uid: testUidByok104,
+      body: {
+        message: 'Give me a Mirage movement drill',
+        stream: true,
+        dataSource: 'personal',
+      },
+      headers: { accept: 'text/event-stream' },
+    });
+    const sseRawB = resB.sseChunks.join('');
+    const actionsMatchB = sseRawB.match(/event: actions\ndata: ([^\n]+)/);
+    const resultMatchB = sseRawB.match(/event: result\ndata: ([^\n]+)/);
+    const sseActionsPayloadB = actionsMatchB ? JSON.parse(actionsMatchB[1]) : null;
+    const sseResultPayloadB = resultMatchB ? JSON.parse(resultMatchB[1]) : null;
+    const quotaAfterB = quotaMod104.getUserQuotaSnapshot({ uid: quotaKeyByok104, byokActive: true });
+    const scenarioBOk =
+      !resB.nextErr &&
+      resB.jsonStatus === 200 &&
+      observedClientApiKey104 === fakeByokSecret104 &&
+      !sseRawB.includes(fakeByokSecret104) &&
+      Boolean(sseActionsPayloadB?.proposedActions?.length === 1) &&
+      Boolean(sseResultPayloadB?.proposedActions?.length === 1) &&
+      sseResultPayloadB.proposedActions[0].toolName === 'propose_practice_todos' &&
+      sseResultPayloadB.proposedActions[0].status === 'proposal' &&
+      sseResultPayloadB.proposedActions[0].autoExecuted === false &&
+      quotaAfterB.byokEnabled === true &&
+      quotaAfterB.used.aiChats === 0;
+
+    // Scenario C: Quota Refund on Upstream Error + Zero Secret Leak
+    currentMockScenario104 = 'upstream_error';
+    const resC = await runChatReq104({
+      uid: testUidRefund104,
+      body: { message: 'Trigger upstream failure', dataSource: 'personal' },
+    });
+    const quotaAfterC = quotaMod104.getUserQuotaSnapshot({ uid: quotaKeyRefund104, byokActive: false });
+    const scenarioCOk =
+      Boolean(resC.nextErr) &&
+      !String(resC.nextErr?.message || '').includes(fakeByokSecret104) &&
+      quotaAfterC.used.aiChats === 0;
+
+    ok104 = Boolean(declsOk104 && unitBatchOk104 && scenarioAOk && scenarioBOk && scenarioCOk);
+    detail104 = `decls=${declsOk104}, unit=${unitBatchOk104}, scA=${scenarioAOk}, scB=${scenarioBOk}, scC=${scenarioCOk}`;
+  } catch (err) {
+    ok104 = false;
+    detail104 = err?.stack || err?.message || String(err);
+  } finally {
+    try { quotaMod104.deleteUserQuotaRecord(quotaKeyQuota104); } catch {}
+    try { quotaMod104.deleteUserQuotaRecord(quotaKeyByok104); } catch {}
+    try { quotaMod104.deleteUserQuotaRecord(quotaKeyRefund104); } catch {}
+    try { byokMod104.removeUserByokSecret(quotaKeyByok104); } catch {}
+  }
+
+  assert(
+    ok104,
+    'v5.0 Action 5.1.2: ALLOWLISTED_COACH_TOOLS wired into gemini.js & /api/ai/chat with <=3 cap, quota/BYOK routing & refund, zero DB writes, and default proposal proposedActions[]',
+    detail104,
+    'v5.0 Action 5.1.2 Gemini Tool Bridge & Proposal Engine PASSED'
+  );
+}
+
+// =====================================================================
+// [105] v5.0 Action 5.1.3 — Match Ownership, Round Bounds & solo_pro vs 5v5 Club Isolation + Anti-Leak
+// =====================================================================
+console.log('\n[105] Checking v5.0 Action 5.1.3: Match Ownership, Round Bounds & solo_pro/5v5 Anti-Leak Isolation...');
+{
+  let ok105 = false;
+  let detail105 = '';
+  const uidPub105 = `test_513_pub_${process.pid}`;
+  const uidClub105 = `test_513_club_${process.pid}`;
+  const qKeyPub105 = `fb:${uidPub105}`;
+  const qKeyClub105 = `p:club_p1_${process.pid}`;
+
+  const guardMod105 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'services', 'ai-tools', 'ownership-guard.js')).href);
+  const geminiMod105 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'services', 'gemini.js')).href);
+  const aiRoutesMod105 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'routes', 'ai.routes.js')).href);
+  const lobbyRoutesMod105 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'routes', 'lobby.routes.js')).href);
+  const authMod105 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'middleware', 'auth.js')).href);
+  const quotaMod105 = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'services', 'quota.js')).href);
+
+  try {
+    const pubAuth105 = {
+      uid: uidPub105,
+      role: 'public_user',
+      isLobbyMember: false,
+      player: { id: `fb_${uidPub105}`, name: 'SoloPublic513', steamId: '76561198000000513' },
+    };
+    const clubAuth105 = {
+      uid: '',
+      role: 'player',
+      isLobbyMember: true,
+      player: { id: 'club_p1', name: 'ClubPlayer513', steamId: '76561198000000514' },
+    };
+
+    const clubData105 = {
+      teams: [
+        { id: 't_bahare', name: 'بهاره' },
+        { id: 't_fartang', name: 'فرتنگ' },
+        { id: 't_dyn', name: 'SquadZenith5v5' },
+      ],
+      players: [{ id: 'club_p1', name: 'ClubPlayer513', teamId: 't_bahare' }],
+      matches: [
+        { id: 'club_m_1', mapName: 'Mirage', score1: 13, score2: 9, team1Id: 't_bahare', team2Id: 't_fartang', stats: [] },
+      ],
+      rounds: [],
+      medals: [],
+      maps: [],
+      categories: [],
+      lobbyState: {},
+    };
+    const personalMatches105 = [
+      {
+        id: 'pm_mirage_1',
+        mapName: 'Mirage',
+        result: 'L',
+        score: '10-13',
+        team1Score: 10,
+        team2Score: 13,
+        date: '2026-12-20',
+        mode: 'Premier',
+        notes: 'Note polluted with بهاره and SquadZenith5v5 and /api/lobby/strats',
+        stats: { kills: 18, deaths: 19, assists: 4, adr: 76, hs: 44 },
+      },
+      {
+        id: 'pm_inferno_2',
+        mapName: 'Inferno',
+        result: 'W',
+        score: '13-8',
+        team1Score: 13,
+        team2Score: 8,
+        date: '2026-12-21',
+        mode: 'Premier',
+        stats: { kills: 22, deaths: 12, assists: 5, adr: 91, hs: 52 },
+      },
+    ];
+
+    // 1) Policy isolation & storage target resolution
+    const polPubGroupAttempt = guardMod105.resolveCoachSpacePolicy(pubAuth105, 'group', 'club');
+    const polClubSolo = guardMod105.resolveCoachSpacePolicy(clubAuth105, 'personal', 'club');
+    const polClubGroup = guardMod105.resolveCoachSpacePolicy(clubAuth105, 'group', '');
+    const polClubDual = guardMod105.resolveCoachSpacePolicy(clubAuth105, 'both', '');
+
+    const policyOk105 =
+      polPubGroupAttempt.isPublicUser === true &&
+      polPubGroupAttempt.isLobbyMember === false &&
+      polPubGroupAttempt.allowPublicUser === false &&
+      polPubGroupAttempt.dataSource === 'personal' &&
+      polPubGroupAttempt.coachingMode === 'solo_pro' &&
+      polPubGroupAttempt.allowClubMatchesInContext === false &&
+      polPubGroupAttempt.allowClubStrats === false &&
+      polPubGroupAttempt.explicitClubTargetRejected === true &&
+      polPubGroupAttempt.stratStorageTarget.drivePath === 'CS2 Data/strats.json' &&
+      polClubSolo.allowClubStrats === false &&
+      polClubSolo.stratStorageTarget.drivePath === 'CS2 Data/strats.json' &&
+      polClubGroup.allowClubStrats === true &&
+      polClubGroup.coachingMode === 'lobby_5v5' &&
+      polClubGroup.stratStorageTarget.mode === 'club_lobby' &&
+      polClubGroup.stratStorageTarget.endpoint === '/api/lobby/strats' &&
+      polClubGroup.stratStorageTarget.requiresLobbyMember === true &&
+      polClubGroup.stratStorageTarget.allowPublicUser === false;
+
+    // 2) Match ownership & round bounds & cross-space compare unit checks
+    const dynTerms105 = guardMod105.extractDynamicClubTerms(clubData105);
+    const soloCatalog105 = guardMod105.buildAuthorizedCoachMatchCatalog({
+      auth: pubAuth105,
+      spacePolicy: polPubGroupAttempt,
+      personalMatches: personalMatches105,
+      data: clubData105,
+    });
+    const dualCatalog105 = guardMod105.buildAuthorizedCoachMatchCatalog({
+      auth: clubAuth105,
+      spacePolicy: polClubDual,
+      personalMatches: personalMatches105,
+      data: clubData105,
+    });
+
+    const unitSoloBatch105 = geminiMod105.processCoachToolCallBatch(
+      [
+        { id: 'u1', name: 'open_radar_replay', arguments: { matchId: 'pm_mirage_1', roundNumber: 9, startSec: 25 } },
+        { id: 'u2', name: 'highlight_mistake_evidence', arguments: { matchId: 'pm_mirage_1', roundNumber: 28, mistakeCode: 'UNTRADED_EARLY_DEATH' } },
+        { id: 'u3', name: 'open_radar_replay', arguments: { matchId: 'other_user_match_99', roundNumber: 3, startSec: 10 } },
+        { id: 'u4', name: 'open_radar_replay', arguments: { matchId: 'club_m_1', roundNumber: 3, startSec: 10 } },
+        { id: 'u5', name: 'compare_two_matches', arguments: { matchIdA: 'pm_mirage_1', matchIdB: 'pm_inferno_2', focusMetrics: ['adr', 'match_rating'] } },
+        { id: 'u6', name: 'compare_two_matches', arguments: { matchIdA: 'pm_mirage_1', matchIdB: 'club_m_1', focusMetrics: ['adr'] } },
+        { id: 'u7', name: 'draw_strat_diagram', arguments: { mapSlug: 'mirage', side: 'T', title: 'اجرای بهاره روی A', elements: [{ type: 'smoke', x: 500, y: 500 }] } },
+        { id: 'u8', name: 'draw_strat_diagram', arguments: { mapSlug: 'mirage', side: 'T', title: 'SquadZenith5v5 Split', elements: [{ type: 'smoke', x: 500, y: 500 }] } },
+        { id: 'u9', name: 'draw_strat_diagram', arguments: { mapSlug: 'mirage', side: 'T', title: 'Clean Mirage A Split', elements: [{ type: 'smoke', x: 640, y: 280, label: 'CT' }] } },
+      ],
+      {
+        dataSource: 'personal',
+        coachingMode: 'solo_pro',
+        spacePolicy: polPubGroupAttempt,
+        matchCatalog: soloCatalog105.catalog,
+        forbiddenClubMatchIds: soloCatalog105.forbiddenClubMatchIds,
+        dynamicClubTerms: dynTerms105,
+        maxCoachCalls: 5,
+      }
+    );
+
+    const dualCrossMix105 = geminiMod105.processCoachToolCallBatch(
+      [
+        { id: 'd1', name: 'compare_two_matches', arguments: { matchIdA: 'pm_mirage_1', matchIdB: 'club_m_1', focusMetrics: ['adr'] } },
+      ],
+      {
+        dataSource: 'both',
+        coachingMode: 'dual_compare',
+        spacePolicy: polClubDual,
+        matchCatalog: dualCatalog105.catalog,
+        forbiddenClubMatchIds: dualCatalog105.forbiddenClubMatchIds,
+        dynamicClubTerms: dynTerms105,
+      }
+    );
+    const clubStratBatch105 = geminiMod105.processCoachToolCallBatch(
+      [
+        { id: 'cs1', name: 'draw_strat_diagram', arguments: { mapSlug: 'mirage', side: 'T', title: 'Club Execute', elements: [{ type: 'smoke', x: 640, y: 280 }] } },
+      ],
+      {
+        dataSource: 'group',
+        coachingMode: 'lobby_5v5',
+        spacePolicy: polClubGroup,
+        matchCatalog: dualCatalog105.catalog,
+        forbiddenClubMatchIds: dualCatalog105.forbiddenClubMatchIds,
+        dynamicClubTerms: dynTerms105,
+      }
+    );
+
+    const ownershipUnitOk105 =
+      dynTerms105.includes('SquadZenith5v5') &&
+      unitSoloBatch105.proposedActions.length === 3 &&
+      unitSoloBatch105.proposedActions[0].toolName === 'open_radar_replay' &&
+      unitSoloBatch105.proposedActions[1].toolName === 'compare_two_matches' &&
+      unitSoloBatch105.proposedActions[2].toolName === 'draw_strat_diagram' &&
+      unitSoloBatch105.proposedActions[2].storageTarget === 'personal_drive' &&
+      unitSoloBatch105.proposedActions[2].drivePath === 'CS2 Data/strats.json' &&
+      unitSoloBatch105.proposedActions[2].allowPublicUser === false &&
+      unitSoloBatch105.rejectedCalls.length === 6 &&
+      unitSoloBatch105.rejectedCalls.some((r) => r.errorCode === 'ROUND_OUT_OF_MATCH_RANGE') &&
+      unitSoloBatch105.rejectedCalls.some((r) => r.errorCode === 'MATCH_ACCESS_DENIED') &&
+      unitSoloBatch105.rejectedCalls.some((r) => r.errorCode === 'CLUB_ACCESS_FORBIDDEN') &&
+      unitSoloBatch105.rejectedCalls.filter((r) => r.errorCode === 'CLUB_LEAK_BLOCKED').length === 2 &&
+      dualCrossMix105.proposedActions.length === 0 &&
+      dualCrossMix105.rejectedCalls[0]?.errorCode === 'CROSS_SPACE_COMPARISON_FORBIDDEN' &&
+      clubStratBatch105.proposedActions[0]?.storageTarget === 'club_lobby' &&
+      clubStratBatch105.proposedActions[0]?.endpoint === '/api/lobby/strats' &&
+      clubStratBatch105.proposedActions[0]?.requiresLobbyMember === true &&
+      clubStratBatch105.proposedActions[0]?.allowPublicUser === false;
+
+    // 3) Live /api/ai/chat & /api/ai/player-analysis route enforcement + anti-leak scrubbing
+    const postHandlers105 = new Map();
+    const mockApp105 = { post: (p, fn) => postHandlers105.set(p, fn) };
+    let capturedPrompt105 = '';
+
+    aiRoutesMod105.registerAiRoutes(mockApp105, {
+      requirePlayerAuth: async (req) => req.__mockAuth,
+      aiCache: new Map(),
+      aiInFlight: new Map(),
+      geminiClientFactory: ({ endpoint }) => {
+        let turn = 0;
+        return {
+          interactions: {
+            create: async (reqPayload) => {
+              turn += 1;
+              if (endpoint === 'player-analysis') {
+                return {
+                  output_text: JSON.stringify({
+                    primaryRole: 'Entry Fragger (بهاره)',
+                    secondaryRole: 'Lurker',
+                    roleFitScore: 81,
+                    playstyleTitle: 'فرتنگ aggressive',
+                    roleSummary: 'Solid personal performance despite SquadZenith5v5 noise.',
+                    statisticalBenchmarks: ['ADR 76 vs 80 in بهاره'],
+                    strengths: ['Good entry pacing'],
+                    improvements: ['Reduce early deaths'],
+                    drillPlan: ['15m Mirage Bots'],
+                    teamSynergyNote: 'Play cleanly with solo-queue duo without فرتنگ habits.',
+                    bestMapNote: 'Mirage is your strongest map.',
+                    dataSourcesNote: '1 personal match analyzed.',
+                  }),
+                };
+              }
+              if (turn === 1) {
+                capturedPrompt105 = JSON.stringify(reqPayload.input || '');
+                return {
+                  id: 'int_105_1',
+                  steps: [
+                    { type: 'function_call', id: 'f1', name: 'open_radar_replay', arguments: { matchId: 'club_m_1', roundNumber: 5, startSec: 12 } },
+                    { type: 'function_call', id: 'f2', name: 'open_radar_replay', arguments: { matchId: 'pm_mirage_1', roundNumber: 35, startSec: 12 } },
+                    { type: 'function_call', id: 'f3', name: 'draw_strat_diagram', arguments: { mapSlug: 'mirage', side: 'T', title: 'استراتژی فرتنگ', elements: [{ type: 'smoke', x: 400, y: 400 }] } },
+                    { type: 'function_call', id: 'f4', name: 'draw_strat_diagram', arguments: { mapSlug: 'mirage', side: 'T', title: 'Clean Personal A Split', elements: [{ type: 'smoke', x: 640, y: 280, label: 'CT' }] } },
+                  ],
+                };
+              }
+              return {
+                id: 'int_105_2',
+                output_text: JSON.stringify({
+                  reply: 'Mirage solo focus (ignoring بهاره and فرتنگ and SquadZenith5v5) prepared cleanly.',
+                  responseShape: 'plan',
+                  followUps: [{ label: 'Review بهاره Mirage', prompt: 'Compare against فرتنگ', requiresData: 'personal_matches' }],
+                  needsClarification: false,
+                  allowMultiple: false,
+                  options: [],
+                  goalSuggestions: [{ id: 'g1', text: 'Beat بهاره ADR target', metricKey: 'adr', baselineValue: 76, targetValue: 82, rationale: 'Better than فرتنگ', priority: 1 }],
+                }),
+              };
+            },
+          },
+        };
+      },
+    });
+
+    const runRoute105 = async (routePath, authObj, body) => {
+      let jsonBody = null;
+      let status = 200;
+      const req = {
+        body,
+        headers: { 'x-cs2-locale': 'en' },
+        ip: `127.0.5.${Math.floor(Math.random() * 200) + 10}`,
+        socket: { remoteAddress: '127.0.0.1' },
+        __mockAuth: authObj,
+      };
+      const res = {
+        headersSent: false,
+        writableEnded: false,
+        setHeader: () => {},
+        status: (c) => { status = c; return res; },
+        json: (obj) => { jsonBody = obj; res.writableEnded = true; },
+        write: () => {},
+        end: () => { res.writableEnded = true; },
+      };
+      let nextErr = null;
+      await postHandlers105.get(routePath)(req, res, (e) => { nextErr = e || null; });
+      return { status, jsonBody, nextErr };
+    };
+
+    const fullPubAuth105 = { ...pubAuth105, data: clubData105 };
+    const resRejectStrat105 = await runRoute105('/api/ai/chat', fullPubAuth105, {
+      message: 'Draw strat in club',
+      dataSource: 'group',
+      stratTarget: 'club',
+      personalMatches: personalMatches105,
+    });
+    const resRejectClubScope105 = await runRoute105('/api/ai/chat', fullPubAuth105, {
+      message: 'Inspect club match',
+      dataSource: 'personal',
+      scope: { mode: 'match', matchId: 'club_m_1' },
+      personalMatches: personalMatches105,
+    });
+    const resRejectForeignScope105 = await runRoute105('/api/ai/chat', fullPubAuth105, {
+      message: 'Inspect another user match',
+      dataSource: 'personal',
+      scope: { mode: 'match', matchId: 'other_user_match_99' },
+      personalMatches: personalMatches105,
+    });
+    const resCleanChat105 = await runRoute105('/api/ai/chat', fullPubAuth105, {
+      message: 'Draw A split for my Mirage game',
+      dataSource: 'group', // must force personal / solo_pro for public_user
+      scope: { mode: 'match', matchId: 'pm_mirage_1' },
+      personalMatches: personalMatches105,
+    });
+    const resCleanAnalysis105 = await runRoute105('/api/ai/player-analysis', fullPubAuth105, {
+      playerId: fullPubAuth105.player.id,
+      dataSource: 'group',
+      personalMatches: personalMatches105,
+    });
+
+    const chatOutJson105 = JSON.stringify(resCleanChat105.jsonBody || {});
+    const analysisOutJson105 = JSON.stringify(resCleanAnalysis105.jsonBody || {});
+    const zeroLeakPrompt105 =
+      capturedPrompt105.length > 0 &&
+      !guardMod105.containsClubNameLeak(capturedPrompt105, { dynamicClubTerms: dynTerms105, includeClubCopy: true });
+    const zeroLeakOutputs105 =
+      !guardMod105.containsClubNameLeak(chatOutJson105, { dynamicClubTerms: dynTerms105, includeClubCopy: true }) &&
+      !guardMod105.containsClubNameLeak(analysisOutJson105, { dynamicClubTerms: dynTerms105, includeClubCopy: true });
+
+    // 4) Club routes zero access for public_user (real auth guard allowPublicUser:false on POST /api/lobby & /api/lobby/strats)
+    const pubJwt105 = authMod105.signFirebaseSessionToken({
+      uid: uidPub105,
+      email: 'solo513@example.com',
+      displayName: 'SoloPublic513',
+    });
+    const realGuards105 = authMod105.createAuthGuards({
+      loadCurrentAppData: async () => clubData105,
+      loadPlayerAccountsForAuth: async () => [],
+      buildFirebasePlayerContext: (claims) => ({
+        role: 'public_user',
+        isLobbyMember: false,
+        linkedLobbyPlayerId: '',
+        user: { uid: claims.uid, email: claims.email, displayName: claims.displayName },
+        player: { id: `fb_${claims.uid}`, name: claims.displayName || 'SoloPublic513' },
+      }),
+    });
+    const lobbyGets105 = new Map();
+    const lobbyPosts105 = new Map();
+    const lobbyDeletes105 = new Map();
+    lobbyRoutesMod105.registerLobbyRoutes(
+      {
+        get: (p, h) => lobbyGets105.set(p, h),
+        post: (p, h) => lobbyPosts105.set(p, h),
+        delete: (p, h) => lobbyDeletes105.set(p, h),
+      },
+      {
+        requireAdminOrPlayer: realGuards105.requireAdminOrPlayer,
+        requirePlayerAuth: realGuards105.requirePlayerAuth,
+        withDataWriteLock: async (fn) => fn(),
+        computeBalances: async () => [],
+      }
+    );
+    const callLobby105 = async (handler, headers = { authorization: `Bearer ${pubJwt105}` }) => {
+      let err = null;
+      await handler(
+        {
+          body: {},
+          params: { id: 's1' },
+          headers,
+          query: {},
+          ip: '127.0.5.99',
+        },
+        { json: () => {} },
+        (e) => { err = e; }
+      );
+      return err?.status;
+    };
+    const clubRoutesBlocked105 =
+      (await callLobby105(lobbyPosts105.get('/api/lobby'))) === 403 &&
+      (await callLobby105(lobbyGets105.get('/api/lobby/strats'))) === 403 &&
+      (await callLobby105(lobbyPosts105.get('/api/lobby/strats'))) === 403 &&
+      (await callLobby105(lobbyDeletes105.get('/api/lobby/strats/:id'))) === 403 &&
+      (await callLobby105(lobbyPosts105.get('/api/lobby'), {})) === 401;
+
+    const routesOk105 =
+      resRejectStrat105.nextErr?.status === 403 &&
+      resRejectClubScope105.nextErr?.status === 403 &&
+      resRejectForeignScope105.nextErr?.status === 403 &&
+      !resCleanChat105.nextErr &&
+      resCleanChat105.jsonBody?.coachingMode === 'solo_pro' &&
+      resCleanChat105.jsonBody?.dataSource === 'personal' &&
+      resCleanChat105.jsonBody?.rejectedToolCallCount === 3 &&
+      resCleanChat105.jsonBody?.proposedActions?.length === 1 &&
+      resCleanChat105.jsonBody?.proposedActions[0]?.toolName === 'draw_strat_diagram' &&
+      resCleanChat105.jsonBody?.proposedActions[0]?.storageTarget === 'personal_drive' &&
+      resCleanChat105.jsonBody?.proposedActions[0]?.drivePath === 'CS2 Data/strats.json' &&
+      resCleanChat105.jsonBody?.proposedActions[0]?.allowPublicUser === false &&
+      !resCleanAnalysis105.nextErr &&
+      resCleanAnalysis105.jsonBody?.coachingMode === 'solo_pro' &&
+      zeroLeakPrompt105 &&
+      zeroLeakOutputs105 &&
+      clubRoutesBlocked105;
+
+    ok105 = Boolean(policyOk105 && ownershipUnitOk105 && routesOk105);
+    detail105 = `policy=${policyOk105}, unit=${ownershipUnitOk105}, routes=${routesOk105}, zeroLeakPrompt=${zeroLeakPrompt105}, zeroLeakOut=${zeroLeakOutputs105}, club403=${clubRoutesBlocked105}`;
+  } catch (err) {
+    ok105 = false;
+    detail105 = err?.stack || err?.message || String(err);
+  } finally {
+    try { quotaMod105.deleteUserQuotaRecord(qKeyPub105); } catch {}
+    try { quotaMod105.deleteUserQuotaRecord(qKeyClub105); } catch {}
+  }
+
+  assert(
+    ok105,
+    'v5.0 Action 5.1.3: matchId/roundNumber ownership validation, solo_pro (CS2 Data/strats.json) vs 5v5 club (isLobbyMember + allowPublicUser:false) isolation, and anti-leak tests pass cleanly',
+    detail105,
+    'v5.0 Action 5.1.3 Match Ownership & solo_pro/5v5 Club Isolation PASSED'
+  );
+}
+
+// ============================================================================
+// [106] v5.0 Action 5.2.1 — Read/Navigation Coach Action Cards & Direct Radar Jump
+// ============================================================================
+{
+  console.log('\n[106] v5.0 Action 5.2.1 — Read/Nav Coach Action Cards, XSS Sanitization & Chat -> 2D Radar Jump');
+  let ok106 = false;
+  let detail106 = '';
+
+  const prevWin106 = globalThis.window;
+  const prevDoc106 = globalThis.document;
+  const prevFetch106 = globalThis.fetch;
+
+  let actionsMod106 = null;
+  let chatMod106 = null;
+  let coachMod106 = null;
+  let matchesMod106 = null;
+  let matchesViewsMod106 = null;
+  let stateMod106 = null;
+  let driveAuthMod106 = null;
+
+  try {
+    actionsMod106 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/coach-actions.js')).href);
+    chatMod106 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/chat-widget.js')).href);
+    coachMod106 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/coach.js')).href);
+    matchesMod106 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches.js')).href);
+    matchesViewsMod106 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js')).href);
+    stateMod106 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/core/state.js')).href);
+    driveAuthMod106 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/core/drive/drive-auth.js')).href);
+
+    // 1) Unit checks: tool allowlist, tamper rejection, XSS neutralization & null-safe comparison
+    const allowlistOk106 =
+      JSON.stringify(actionsMod106.READ_NAV_ACTION_TOOLS) ===
+      JSON.stringify(['open_radar_replay', 'highlight_mistake_evidence', 'compare_two_matches']);
+
+    const xssTitle106 = 'Mirage <script>alert(1)</script> "onerror="evil()';
+    const matchA106 = {
+      id: 'pm_521_a',
+      title: xssTitle106,
+      mapName: 'de_mirage',
+      date: '2026-12-22',
+      result: 'W',
+      team1Score: 13,
+      team2Score: 9,
+      steamId: '76561198000000001',
+      demoArchive: { overviewFileId: 'ov_521_a', deepFileId: 'dp_521_a' },
+      matchRating: { overall: 1.24 },
+      stats: { kills: 22, deaths: 14, assists: 5, adr: 91.5, hs: 52 },
+      aimMechanics: { time_to_damage_ms: 340, aim_rating: 68.4 },
+    };
+    const matchB106 = {
+      id: 'pm_521_b',
+      mapName: 'de_dust2',
+      date: '2026-12-20',
+      result: 'L',
+      team1Score: 9,
+      team2Score: 13,
+      steamId: '76561198000000001',
+      matchRating: null,
+      stats: { kills: 15, deaths: 18, assists: 4, adr: 72.0, hs: 41 },
+      aimMechanics: { time_to_damage_ms: 480, aim_rating: null },
+    };
+
+    const rawActions106 = [
+      {
+        id: 'act_521_replay<script>',
+        toolName: 'open_radar_replay',
+        args: { matchId: '../bad', roundNumber: 7, startSec: 38 }, // bad id -> rejected
+      },
+      {
+        id: 'act_521_replay',
+        toolName: 'open_radar_replay',
+        args: { matchId: 'pm_521_a', roundNumber: 7, startSec: 38, focusPlayerId: 'steam:76561198000000001' },
+      },
+      {
+        id: 'act_521_mistake',
+        toolName: 'highlight_mistake_evidence',
+        args: { matchId: 'pm_521_a', roundNumber: 4, mistakeCode: 'untraded_opening_death' },
+      },
+      {
+        id: 'act_521_compare',
+        toolName: 'compare_two_matches',
+        args: { matchIdA: 'pm_521_a', matchIdB: 'pm_521_b', focusMetrics: ['match_rating', 'adr', 'time_to_damage_ms'] },
+      },
+      {
+        id: 'act_521_leak',
+        toolName: 'open_radar_replay',
+        scope: 'group',
+        args: { matchId: 'club_m_1', roundNumber: 2, startSec: 10 }, // blocked for public_user
+      },
+      {
+        id: 'act_521_mut',
+        toolName: 'propose_goal', // non-read/nav tool skipped in read/nav normalizer
+        args: { text: 'Hit 85 ADR' },
+      },
+      {
+        id: 'act_521_bad_same',
+        toolName: 'compare_two_matches',
+        args: { matchIdA: 'pm_521_a', matchIdB: 'pm_521_a' }, // identical IDs -> rejected
+      },
+    ];
+
+    const normPub106 = actionsMod106.normalizeClientCoachActions(rawActions106, { publicUser: true });
+    const normOk106 =
+      normPub106.length === 3 &&
+      normPub106[0].id === 'act_521_replay' &&
+      normPub106[0].args.roundNumber === 7 &&
+      normPub106[0].args.startSec === 38 &&
+      normPub106[1].toolName === 'highlight_mistake_evidence' &&
+      normPub106[1].args.mistakeCode === 'UNTRADED_OPENING_DEATH' &&
+      normPub106[2].toolName === 'compare_two_matches';
+
+    const cmpRows106 = actionsMod106.buildCompareMatchesRows(matchA106, matchB106, ['match_rating', 'adr', 'time_to_damage_ms'], 'en');
+    const cmpRatingRow = cmpRows106.find((r) => r.key === 'match_rating');
+    const cmpTtdRow = cmpRows106.find((r) => r.key === 'time_to_damage_ms');
+    const cmpOk106 =
+      cmpRows106.length === 3 &&
+      cmpRatingRow?.valAText === '1.24' &&
+      cmpRatingRow?.valBText === '—' &&
+      cmpRatingRow?.deltaText === '—' &&
+      cmpTtdRow?.valAText === '340 ms' &&
+      cmpTtdRow?.valBText === '480 ms' &&
+      cmpTtdRow?.deltaText === '+140 ms' &&
+      cmpTtdRow?.deltaClass === 'coach-delta--neg';
+
+    const cardsHtmlEn106 = actionsMod106.renderCoachNavActionCardsHtml(normPub106, {
+      locale: 'en',
+      matches: [matchA106, matchB106],
+      publicUser: true,
+      variant: 'chat',
+    });
+    const xssNeutralized106 =
+      !cardsHtmlEn106.includes('<script>') &&
+      !cardsHtmlEn106.includes('onerror="') &&
+      cardsHtmlEn106.includes('data-coach-nav-action-id="act_521_replay"') &&
+      cardsHtmlEn106.includes('data-coach-nav-action-id="act_521_mistake"') &&
+      cardsHtmlEn106.includes('data-coach-compare-open="pm_521_a"') &&
+      cardsHtmlEn106.includes('data-coach-compare-open="pm_521_b"');
+
+    // 2) Render check in chat-widget.js, coach.js & matches-views.js (mistake evidence highlight)
+    const chatWidgetHtml106 = chatMod106.renderChatWidgetHtml(
+      {
+        chat: {
+          open: true,
+          busy: false,
+          messages: [
+            { role: 'user', text: 'Analyze R7 mid peek & R4 mistake' },
+            { role: 'assistant', text: 'Open R7 radar at 0:38.', proposedActions: normPub106, followUps: [] },
+          ],
+        },
+        session: { token: 'tok', role: 'public_user', isLobbyMember: false, player: { id: 'fb_521', name: 'Player' } },
+        matches: [matchA106, matchB106],
+        quota: null,
+        byok: null,
+        byokRecovery: null,
+      },
+      { locale: 'en' }
+    );
+    const coachPageHtml106 = coachMod106.renderCoachPageHtml(
+      {
+        publicUser: true,
+        lobbyMember: false,
+        dataSource: 'personal',
+        matches: [matchA106, matchB106],
+        chatMessages: [
+          { role: 'assistant', text: 'Replay ready.', proposedActions: normPub106 },
+        ],
+        rankBenchmark: {
+          currentTier: 'Premier 15k',
+          nextTier: 'Premier 20k',
+          summary: { metricsAboveCurrent: 4, metricsAboveNextTier: 2, metricsBelowCurrent: 5 },
+          metrics: [],
+        },
+      },
+      'en'
+    );
+    const mistakesHtml106 = matchesViewsMod106.renderMistakesSectionHtml(
+      {
+        status: 'ready',
+        scope: 'player',
+        mistakes: [
+          { mistake_id: 'm1', code: 'UNTRADED_OPENING_DEATH', severity: 'high', category: 'positioning', round_number: 4, area_callout: 'Middle', detail: 'Died first without trade support.' },
+          { mistake_id: 'm2', code: 'UNTRADED_OPENING_DEATH', severity: 'medium', category: 'positioning', round_number: 9, area_callout: 'A Ramp', detail: 'Late peak on A.' },
+        ],
+        summary: { total: 2, high: 1, medium: 1, low: 0, by_code: { UNTRADED_OPENING_DEATH: 2 } },
+      },
+      matchA106,
+      {
+        locale: 'en',
+        highlightedMistake: { code: 'UNTRADED_OPENING_DEATH', roundNumber: 4 },
+        hasDemo: true,
+        hasOverviewOrDeep: true,
+      }
+    );
+    const renderOk106 =
+      chatWidgetHtml106.includes('data-coach-action-cards') &&
+      chatWidgetHtml106.includes('data-coach-nav-action-id="act_521_replay"') &&
+      !chatWidgetHtml106.includes('<script>alert(1)</script>') &&
+      coachPageHtml106.includes('data-coach-actions-deck') &&
+      coachPageHtml106.includes('data-coach-nav-action-id="act_521_replay"') &&
+      (mistakesHtml106.match(/data-mistake-highlighted="1"/g) || []).length === 1 &&
+      mistakesHtml106.includes('data-mistake-round="4"');
+
+    // 3) Live interactive click simulation: Chat Coach card -> CS2Router.navigate -> matches.mount -> openRadarFullscreen(round=7, sec=38)
+    const navigatedUrls106 = [];
+    const radarFullscreenCalls106 = [];
+    const chatListeners106 = new Map();
+    const matchesListeners106 = new Map();
+
+    const makeMockEl106 = (attrs = {}) => ({
+      disabled: false,
+      textContent: '',
+      classList: { add: () => {}, remove: () => {}, toggle: () => {} },
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      closest: (sel) => {
+        if (sel === '[data-coach-nav-action-id]' && attrs['data-coach-nav-action-id']) {
+          return { getAttribute: (k) => attrs[k] || null };
+        }
+        return null;
+      },
+    });
+
+    const mockChatRoot106 = {
+      innerHTML: '',
+      addEventListener: (ev, fn) => chatListeners106.set(ev, fn),
+      removeEventListener: (ev) => chatListeners106.delete(ev),
+      querySelector: () => null,
+    };
+    const mockMatchesRoot106 = {
+      innerHTML: '',
+      addEventListener: (ev, fn) => matchesListeners106.set(ev, fn),
+      removeEventListener: (ev) => matchesListeners106.delete(ev),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    const noopClassList106 = { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false };
+
+    globalThis.document = {
+      getElementById: (id) => (id === 'ai-chat-root' ? mockChatRoot106 : null),
+      querySelector: () => null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      body: { classList: noopClassList106, style: {} },
+      documentElement: { classList: noopClassList106, setAttribute: () => {} },
+    };
+    globalThis.window = {
+      location: { pathname: '/coach', search: '', assign: (u) => navigatedUrls106.push(String(u)) },
+      history: { replaceState: () => {} },
+      scrollTo: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      CS2Router: { navigate: (u) => { navigatedUrls106.push(String(u)); return Promise.resolve(); } },
+      CS2RadarMap: {
+        hasEmbeddedReplaySnapshots: () => true,
+        extractMatchRadarPoints: () => ({ supported: true, mapKey: 'de_mirage', points: [] }),
+        renderRadarSvgMarkup: () => '<svg></svg>',
+        bindRadarInteractions: () => {},
+        openRadarFullscreen: (ds, vs, cbs) => { radarFullscreenCalls106.push({ ds, vs, cbs }); },
+      },
+    };
+    globalThis.fetch = async (url) => {
+      const s = String(url || '');
+      if (s.includes('/ov_521_a')) {
+        const ovPayload106 = {
+          schema_version: 'v5.0',
+          players: [{ player_id: 'steam:76561198000000001', steam_id: '76561198000000001', team_id: 't1', name: 'Player', kills: 22, deaths: 14 }],
+          rounds: [{ round_number: 7, winner_side: 'T', start_tick: 1000, live_start_tick: 1200, duration_seconds: 60 }],
+        };
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(ovPayload106),
+          json: async () => ovPayload106,
+        };
+      }
+      if (s.includes('/dp_521_a')) {
+        const dpPayload106 = {
+          schema_version: 'v5.0',
+          coordinate_system: { map_name: 'de_mirage', tick_rate: 64 },
+          rounds: [{ round_number: 7, boundaries: { start_tick: 1000, live_start_tick: 1200, official_end_tick: 5000 }, snapshots_by_player: [{ player_id: 'steam:76561198000000001', rows: [[1200, 0, 0, 0, 0, 0, 100, 100, true, 'ak47', 4000, 3900]] }] }],
+        };
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(dpPayload106),
+          json: async () => dpPayload106,
+        };
+      }
+      return { ok: false, status: 404, text: async () => '{}', json: async () => ({}) };
+    };
+
+    stateMod106.resetAll();
+    stateMod106.setSession({
+      token: 'sess_521',
+      role: 'public_user',
+      isLobbyMember: false,
+      player: { id: 'fb_521', name: 'SoloPlayer', steamId: '76561198000000001' },
+    });
+    stateMod106.setMatches([matchA106, matchB106]);
+    stateMod106.setChatState({
+      open: true,
+      messages: [{ role: 'assistant', text: 'Inspect Round 7 at 0:38.', proposedActions: normPub106 }],
+    });
+    driveAuthMod106.tokenMem.accessToken = 'ram_drive_tok_521';
+    driveAuthMod106.tokenMem.expiresAt = Date.now() + 600_000;
+    driveAuthMod106.tokenMem.playerId = 'fb_521';
+
+    const chatCtrl106 = chatMod106.mountChatWidget();
+    chatListeners106.get('click')?.({ target: makeMockEl106({ 'data-coach-nav-action-id': 'act_521_replay' }) });
+    const jumpedUrl106 = navigatedUrls106[0] || '';
+    const parsedJump106 = new URL(jumpedUrl106, 'https://matchmind.local');
+    const jumpQueryObj106 = Object.fromEntries(parsedJump106.searchParams.entries());
+
+    const matchCtrl106 = await matchesMod106.mount({
+      container: mockMatchesRoot106,
+      params: { matchId: 'pm_521_a' },
+      query: jumpQueryObj106,
+      router: globalThis.window.CS2Router,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const radarCall106 = radarFullscreenCalls106[0]?.cbs || null;
+    const directRadarJumpOk106 =
+      jumpedUrl106.startsWith('/matches/pm_521_a?') &&
+      jumpQueryObj106.tab === 'radar' &&
+      jumpQueryObj106.replay === '1' &&
+      jumpQueryObj106.round === '7' &&
+      jumpQueryObj106.sec === '38' &&
+      stateMod106.getState().chat.open === false &&
+      Boolean(radarCall106) &&
+      radarCall106.initialMode === 'replay' &&
+      radarCall106.initialRoundNumber === 7 &&
+      radarCall106.initialTick === null &&
+      radarCall106.initialSeconds === 38 &&
+      radarCall106.focusPlayerId === 'steam:76561198000000001';
+
+    matchCtrl106?.unmount?.();
+    chatCtrl106?.destroy?.();
+
+    // 4) Static CSS logical + SW + zero window.alert/confirm/open + zero club leaks
+    const actionsSrc106 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/coach-actions.js'), 'utf8');
+    const chatSrc106 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/chat-widget.js'), 'utf8');
+    const shellCss106 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
+    const coachCss106 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/coach.css'), 'utf8');
+    const matchesCss106 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/matches.css'), 'utf8');
+    const swSrc106 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVer106 = Number(swSrc106.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+
+    const shellCssBlock106 = shellCss106.slice(shellCss106.indexOf('.coach-action-cards'));
+    const coachCssBlock106 = coachCss106.slice(coachCss106.indexOf('.coach-actions-deck'));
+    const matchesCssBlock106 = matchesCss106.slice(matchesCss106.indexOf('.match-mistake-card.is-highlighted'), matchesCss106.indexOf('.match-mistake-card__top'));
+    const cssPhysicalRe106 = /\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/;
+
+    const staticOk106 =
+      swVer106 >= 97 &&
+      swSrc106.includes("'/js/components/coach-actions.js'") &&
+      !/window\.(alert|confirm|open)\s*\(/.test(actionsSrc106) &&
+      !/window\.(alert|confirm|open)\s*\(/.test(chatSrc106) &&
+      Boolean(shellCssBlock106) &&
+      !cssPhysicalRe106.test(shellCssBlock106.slice(0, shellCssBlock106.indexOf('.chat-panel__foot'))) &&
+      Boolean(coachCssBlock106) &&
+      !cssPhysicalRe106.test(coachCssBlock106) &&
+      Boolean(matchesCssBlock106) &&
+      !cssPhysicalRe106.test(matchesCssBlock106);
+
+    ok106 = Boolean(allowlistOk106 && normOk106 && cmpOk106 && xssNeutralized106 && renderOk106 && directRadarJumpOk106 && staticOk106);
+    detail106 = `allow=${allowlistOk106}, norm=${normOk106}, cmp=${cmpOk106}, xss=${xssNeutralized106}, render=${renderOk106}, radarJump=${directRadarJumpOk106}, static=${staticOk106} (sw=v${swVer106})`;
+  } catch (err) {
+    ok106 = false;
+    detail106 = err?.stack || err?.message || String(err);
+  } finally {
+    try { if (driveAuthMod106?.tokenMem) { driveAuthMod106.tokenMem.accessToken = ''; driveAuthMod106.tokenMem.expiresAt = 0; driveAuthMod106.tokenMem.playerId = ''; } } catch {}
+    try { stateMod106?.resetAll?.(); } catch {}
+    globalThis.window = prevWin106;
+    globalThis.document = prevDoc106;
+    globalThis.fetch = prevFetch106;
+  }
+
+  assert(
+    ok106,
+    'v5.0 Action 5.2.1: Read/navigation coach action cards in chat-widget.js & coach.js, mistake evidence highlight, null-safe match comparison, XSS esc(), SW v97 & direct 2D radar jump pass cleanly',
+    detail106,
+    'v5.0 Action 5.2.1 Read/Nav Coach Action Cards & Direct Radar Jump PASSED'
+  );
+}
+
+// [107] v5.0 Action 5.2.2: Human-in-the-Loop Proposal Cards (draw_strat_diagram, propose_goal, propose_practice_todos)
+{
+  let ok107 = false;
+  let detail107 = '';
+  const prevWin107 = globalThis.window;
+  const prevDoc107 = globalThis.document;
+  const prevFetch107 = globalThis.fetch;
+  let stateMod107 = null;
+  let driveAuthMod107 = null;
+
+  try {
+    const stratBoardMod107 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/strat-board.js')).href);
+    const actionsMod107 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/coach-actions.js')).href);
+    const chatMod107 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/chat-widget.js')).href);
+    const coachMod107 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/coach.js')).href);
+    const lineupsMod107 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/lineups.js')).href);
+    stateMod107 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/core/state.js')).href);
+    driveAuthMod107 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/core/drive/drive-auth.js')).href);
+
+    // 1) Pure converter + unique clipPath IDs + RAM draft handoff
+    const stratArgs107 = {
+      mapSlug: 'mirage',
+      side: 'T',
+      title: 'A Split <script>alert(1)</script> Default',
+      notes: 'Smoke CT first <img src=x onerror="alert(2)">',
+      elements: [
+        { type: 'smoke', x: 420, y: 610, label: 'CT' },
+        { type: 'arrow', x: 250, y: 740, x2: 460, y2: 650, label: 'Ramp' },
+        { type: 'flash', x: 400, y: 690, label: 'Pop' },
+        { type: 'molotov', x: 520, y: 580, label: 'Sandwich' },
+        { type: 'player', x: 220, y: 760, label: 'Entry' },
+      ],
+    };
+    const boardDoc107 = stratBoardMod107.convertCoachStratDiagramToBoardDoc(stratArgs107, { idPrefix: 't107' });
+    const svgA107 = stratBoardMod107.renderStratBoardSvgMarkup(boardDoc107, { clipId: 'clipA_107', preview: true });
+    const svgB107 = stratBoardMod107.renderStratBoardSvgMarkup(boardDoc107, { clipId: 'clipB_107', preview: true });
+    const converterOk107 =
+      boardDoc107.slug === 'mirage' &&
+      boardDoc107.side === 'T' &&
+      !boardDoc107.title.includes('<') &&
+      !boardDoc107.title.includes('>') &&
+      !boardDoc107.notes.includes('<img') &&
+      !boardDoc107.notes.includes('<') &&
+      boardDoc107.items.some((it) => it.kind === 'smoke') &&
+      boardDoc107.items.some((it) => it.kind === 'arrow') &&
+      boardDoc107.items.some((it) => it.kind === 'token' && it.label === 'T1') &&
+      svgA107.includes('id="clipA_107"') &&
+      svgB107.includes('id="clipB_107"') &&
+      svgA107.includes('is-preview');
+
+    stratBoardMod107.clearPendingStratBoardDraft();
+    stratBoardMod107.setPendingStratBoardDraft(boardDoc107, { target: 'personal' });
+    const wrongTargetDraft107 = stratBoardMod107.consumePendingStratBoardDraft('club_lobby');
+    const rightTargetDraft107 = stratBoardMod107.consumePendingStratBoardDraft('personal');
+    const clearedDraft107 = stratBoardMod107.consumePendingStratBoardDraft('personal');
+    const draftHandoffOk107 =
+      wrongTargetDraft107 === null &&
+      rightTargetDraft107?.slug === 'mirage' &&
+      clearedDraft107 === null;
+
+    // 2) Normalization & public_user isolation
+    const rawProposals107 = [
+      { id: 'prop_107_strat', toolName: 'draw_strat_diagram', scope: 'personal', storageTarget: 'personal_drive', args: stratArgs107 },
+      { id: 'prop_107_club_blocked', toolName: 'draw_strat_diagram', scope: 'group', storageTarget: 'club_lobby', clubAccessAllowed: true, args: stratArgs107 },
+      { id: 'prop_107_goal', toolName: 'propose_goal', scope: 'personal', args: { title: 'Push ADR above 85 <script>x</script>', metricKey: 'adr', targetValue: 85, timeframeMatches: 5 } },
+      { id: 'prop_107_todos', toolName: 'propose_practice_todos', scope: 'personal', args: { items: [{ title: '15m Mirage Prefire', category: 'aim', priority: 'high', mapSlug: 'mirage' }, { title: 'Practice CT smoke lineup', category: 'utility', priority: 'medium', mapSlug: 'mirage' }] } },
+    ];
+    const normPub107 = actionsMod107.normalizeCoachProposalActions(rawProposals107, { publicUser: true, lobbyMember: false });
+    const normOk107 =
+      normPub107.length === 3 &&
+      !normPub107.some((a) => a.id === 'prop_107_club_blocked') &&
+      normPub107.find((a) => a.toolName === 'draw_strat_diagram')?.storageTarget === 'personal_drive' &&
+      !normPub107.find((a) => a.toolName === 'propose_goal')?.args?.title?.includes('<script>') &&
+      normPub107.every((a) => a.autoExecuted === false && a.persisted === false && a.requiresConfirmation === true);
+
+    // 3) Zero writes before explicit user click + render verification
+    const writeLog107 = {
+      fetchCalls: [],
+      fbGoals: [],
+      fbTodos: [],
+      navigated: [],
+    };
+    const chatListeners107 = new Map();
+    const noopClass107 = { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false };
+    const makeMockEl107 = (attrs = {}, extra = {}) => ({
+      disabled: false,
+      checked: Boolean(extra.checked),
+      classList: noopClass107,
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      closest: (sel) => {
+        for (const attr of [
+          'data-coach-proposal-confirm',
+          'data-coach-proposal-open-board',
+          'data-coach-proposal-dismiss',
+          'data-coach-todo-toggle',
+        ]) {
+          if (sel === `[${attr}]` && attrs[attr]) {
+            return {
+              checked: Boolean(extra.checked),
+              getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+            };
+          }
+        }
+        return null;
+      },
+    });
+    const mockChatRoot107 = {
+      innerHTML: '',
+      addEventListener: (ev, fn) => chatListeners107.set(ev, fn),
+      removeEventListener: (ev) => chatListeners107.delete(ev),
+      querySelector: () => null,
+    };
+    const mockBoardHost107 = {
+      innerHTML: '',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 512, height: 512 }),
+    };
+    const mockLineupsRoot107 = {
+      innerHTML: '',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      querySelector: (sel) => (sel === '#lineups-strat-board-host' ? mockBoardHost107 : null),
+      querySelectorAll: () => [],
+    };
+
+    globalThis.document = {
+      getElementById: (id) => (id === 'ai-chat-root' ? mockChatRoot107 : null),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      body: { classList: noopClass107, style: {} },
+      documentElement: { classList: noopClass107, setAttribute: () => {} },
+    };
+    globalThis.window = {
+      location: { pathname: '/coach', search: '', assign: (u) => writeLog107.navigated.push(String(u)) },
+      history: { replaceState: () => {} },
+      scrollTo: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      CS2Router: { navigate: (u) => { writeLog107.navigated.push(String(u)); return Promise.resolve(); } },
+      CS2Firebase: {
+        getState: () => ({ signedIn: true, user: { uid: 'uid_107', emailVerified: true } }),
+        saveUserGoal: async (g) => { writeLog107.fbGoals.push(g); return { ok: true }; },
+        saveUserTodo: async (td) => { writeLog107.fbTodos.push(td); return { ok: true }; },
+        loadUserTodos: async () => [],
+      },
+    };
+    globalThis.fetch = async (url, init = {}) => {
+      const urlStr = String(url || '');
+      const method = String(init.method || 'GET').toUpperCase();
+      let bodyText = '';
+      try {
+        if (typeof init.body === 'string') {
+          bodyText = init.body;
+        } else if (init.body && typeof init.body.text === 'function') {
+          bodyText = await init.body.text();
+        } else if (init.body && typeof init.body.entries === 'function') {
+          const parts = [];
+          for (const [k, v] of init.body.entries()) {
+            parts.push(`${k}:${typeof v === 'string' ? v : (v && typeof v.text === 'function' ? await v.text() : String(v))}`);
+          }
+          bodyText = parts.join('\n');
+        }
+      } catch {}
+      writeLog107.fetchCalls.push({ url: urlStr, method, bodyText });
+
+      if (urlStr.includes('/api/player/goal')) {
+        const parsed = JSON.parse(bodyText || '{}');
+        const savedGoal = parsed?.goal || parsed?.goals?.[0] || { id: 'goal_107' };
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          json: async () => ({ ok: true, goal: savedGoal, goals: [savedGoal] }),
+          text: async () => JSON.stringify({ ok: true, goal: savedGoal, goals: [savedGoal] }),
+        };
+      }
+      if (urlStr.includes('googleapis.com/drive/v3/files') && method === 'GET') {
+        if (urlStr.includes('mimeType')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ files: [{ id: 'folder_cs2_107', name: 'CS2 Data' }] }),
+            text: async () => JSON.stringify({ files: [{ id: 'folder_cs2_107', name: 'CS2 Data' }] }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ files: [] }),
+          text: async () => JSON.stringify({ files: [] }),
+        };
+      }
+      if (urlStr.includes('googleapis.com/upload/drive/v3/files')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: 'strats_file_107', name: 'strats.json' }),
+          text: async () => JSON.stringify({ id: 'strats_file_107', name: 'strats.json' }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, files: [] }),
+        text: async () => JSON.stringify({ ok: true, files: [] }),
+      };
+    };
+
+    stateMod107.resetAll();
+    stateMod107.setSession({
+      token: 'sess_107',
+      authType: 'firebase',
+      role: 'public_user',
+      isLobbyMember: false,
+      player: { id: 'fb_107', name: 'SoloPlayer', firebaseUid: 'uid_107' },
+    });
+    stateMod107.setChatState({
+      open: true,
+      messages: [
+        { role: 'user', text: 'Build Mirage A split, goal, and drills' },
+        { role: 'assistant', text: 'Review proposals below before saving.', proposedActions: normPub107, actionStates: {} },
+      ],
+    });
+    driveAuthMod107.tokenMem.accessToken = 'ram_drive_tok_107';
+    driveAuthMod107.tokenMem.expiresAt = Date.now() + 600_000;
+    driveAuthMod107.tokenMem.playerId = 'fb_107';
+
+    const chatCtrl107 = chatMod107.mountChatWidget();
+    const coachPageHtml107 = coachMod107.renderCoachPageHtml(
+      {
+        publicUser: true,
+        lobbyMember: false,
+        dataSource: 'personal',
+        matches: [],
+        chatMessages: stateMod107.getState().chat.messages,
+        rankBenchmark: {
+          currentTier: 'Premier 15k',
+          nextTier: 'Premier 20k',
+          summary: { metricsAboveCurrent: 4, metricsAboveNextTier: 2, metricsBelowCurrent: 5 },
+          metrics: [],
+        },
+      },
+      'en'
+    );
+
+    const renderedProposalsOk107 =
+      mockChatRoot107.innerHTML.includes('data-coach-proposal-cards') &&
+      mockChatRoot107.innerHTML.includes('data-coach-proposal-confirm="prop_107_strat"') &&
+      mockChatRoot107.innerHTML.includes('data-coach-proposal-confirm="prop_107_goal"') &&
+      mockChatRoot107.innerHTML.includes('data-coach-proposal-confirm="prop_107_todos"') &&
+      mockChatRoot107.innerHTML.includes('data-coach-strat-preview="prop_107_strat"') &&
+      !mockChatRoot107.innerHTML.includes('<script>') &&
+      coachPageHtml107.includes('data-coach-proposal-cards') &&
+      coachPageHtml107.includes('data-coach-msg-idx="1"');
+
+    const zeroWritesBeforeClick107 =
+      writeLog107.fetchCalls.length === 0 &&
+      writeLog107.fbGoals.length === 0 &&
+      writeLog107.fbTodos.length === 0;
+
+    // 4) Click interactions: open-on-board draft handoff, save strat to Drive, save goal, toggle & save 1 todo
+    chatListeners107.get('click')?.({
+      target: makeMockEl107({ 'data-coach-proposal-open-board': 'prop_107_strat', 'data-coach-msg-idx': '1' }),
+    });
+    const jumpedToBoardUrl107 = writeLog107.navigated[0] || '';
+    const lineupsCtrl107 = await lineupsMod107.mount({
+      container: mockLineupsRoot107,
+      query: { tab: 'board', map: 'mirage' },
+    });
+    const openBoardOk107 =
+      jumpedToBoardUrl107.startsWith('/lineups?tab=board&map=mirage') &&
+      stratBoardMod107.consumePendingStratBoardDraft('personal') === null &&
+      mockBoardHost107.innerHTML.includes('A Split');
+    lineupsCtrl107?.unmount?.();
+
+    // Uncheck second todo drill (index 1) so only index 0 saves
+    chatListeners107.get('change')?.({
+      target: makeMockEl107(
+        { 'data-coach-todo-toggle': 'prop_107_todos', 'data-coach-todo-idx': '1', 'data-coach-msg-idx': '1' },
+        { checked: false }
+      ),
+    });
+
+    // Explicitly confirm all 3 cards
+    chatListeners107.get('click')?.({
+      target: makeMockEl107({ 'data-coach-proposal-confirm': 'prop_107_strat', 'data-coach-msg-idx': '1' }),
+    });
+    chatListeners107.get('click')?.({
+      target: makeMockEl107({ 'data-coach-proposal-confirm': 'prop_107_goal', 'data-coach-msg-idx': '1' }),
+    });
+    chatListeners107.get('click')?.({
+      target: makeMockEl107({ 'data-coach-proposal-confirm': 'prop_107_todos', 'data-coach-msg-idx': '1' }),
+    });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const neverHitClubLobby107 = !writeLog107.fetchCalls.some((c) => c.url.includes('/api/lobby/strats'));
+    const savedDriveStrat107 = writeLog107.fetchCalls.some((c) => c.url.includes('googleapis.com/upload/drive/v3/files') && c.bodyText.includes('strats.json'));
+    const savedGoalOk107 =
+      writeLog107.fetchCalls.some((c) => c.url.includes('/api/player/goal') && c.method === 'POST') &&
+      writeLog107.fbGoals.length === 1 &&
+      writeLog107.fbGoals[0].metricKey === 'adr' &&
+      writeLog107.fbGoals[0].targetValue === 85 &&
+      writeLog107.fbGoals[0].status === 'active';
+    const savedOnlyCheckedTodoOk107 =
+      writeLog107.fbTodos.length === 1 &&
+      writeLog107.fbTodos[0].text === '15m Mirage Prefire' &&
+      writeLog107.fbTodos[0].source === 'ai_report';
+
+    const actionStatesAfter107 = stateMod107.getState().chat.messages[1]?.actionStates || {};
+    const statesMarkedSaved107 =
+      actionStatesAfter107.prop_107_strat?.status === 'saved' &&
+      actionStatesAfter107.prop_107_strat?.savedTarget === 'personal_drive' &&
+      actionStatesAfter107.prop_107_goal?.status === 'saved' &&
+      actionStatesAfter107.prop_107_todos?.status === 'saved';
+
+    // Dismiss flow on a fresh proposal
+    stateMod107.setChatState({
+      messages: [
+        {
+          role: 'assistant',
+          text: 'Optional goal.',
+          proposedActions: [normPub107.find((a) => a.id === 'prop_107_goal')],
+          actionStates: {},
+        },
+      ],
+    });
+    const goalCountBeforeDismiss107 = writeLog107.fbGoals.length;
+    chatListeners107.get('click')?.({
+      target: makeMockEl107({ 'data-coach-proposal-dismiss': 'prop_107_goal', 'data-coach-msg-idx': '0' }),
+    });
+    const dismissOk107 =
+      stateMod107.getState().chat.messages[0]?.actionStates?.prop_107_goal?.status === 'dismissed' &&
+      writeLog107.fbGoals.length === goalCountBeforeDismiss107;
+
+    chatCtrl107?.destroy?.();
+
+    // 5) Static CSS logical + SW v98 + zero window.alert/confirm/open
+    const shellCss107 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
+    const swSrc107 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const actionsSrc107 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/coach-actions.js'), 'utf8');
+    const stratSrc107 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/strat-board.js'), 'utf8');
+    const swVer107 = Number(swSrc107.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+    const propCssBlock107 = shellCss107.slice(
+      shellCss107.indexOf('.coach-action-card--proposal'),
+      shellCss107.indexOf('.chat-panel__foot')
+    );
+    const physRe107 = /\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/;
+    const staticOk107 =
+      swVer107 >= 98 &&
+      Boolean(propCssBlock107) &&
+      !physRe107.test(propCssBlock107) &&
+      !/window\.(alert|confirm|open)\s*\(/.test(actionsSrc107) &&
+      !/window\.(alert|confirm|open)\s*\(/.test(stratSrc107);
+
+    ok107 = Boolean(
+      converterOk107 &&
+      draftHandoffOk107 &&
+      normOk107 &&
+      renderedProposalsOk107 &&
+      zeroWritesBeforeClick107 &&
+      openBoardOk107 &&
+      neverHitClubLobby107 &&
+      savedDriveStrat107 &&
+      savedGoalOk107 &&
+      savedOnlyCheckedTodoOk107 &&
+      statesMarkedSaved107 &&
+      dismissOk107 &&
+      staticOk107
+    );
+    detail107 = `conv=${converterOk107}, draft=${draftHandoffOk107}, norm=${normOk107}, render=${renderedProposalsOk107}, zeroBeforeClick=${zeroWritesBeforeClick107}, openBoard=${openBoardOk107}, noClub=${neverHitClubLobby107}, driveStrat=${savedDriveStrat107}, goal=${savedGoalOk107}, todo=${savedOnlyCheckedTodoOk107}, saved=${statesMarkedSaved107}, dismiss=${dismissOk107}, static=${staticOk107} (sw=v${swVer107})`;
+  } catch (err) {
+    ok107 = false;
+    detail107 = err?.stack || err?.message || String(err);
+  } finally {
+    try { if (driveAuthMod107?.tokenMem) { driveAuthMod107.tokenMem.accessToken = ''; driveAuthMod107.tokenMem.expiresAt = 0; driveAuthMod107.tokenMem.playerId = ''; } } catch {}
+    try { stateMod107?.resetAll?.(); } catch {}
+    globalThis.window = prevWin107;
+    globalThis.document = prevDoc107;
+    globalThis.fetch = prevFetch107;
+  }
+
+  assert(
+    ok107,
+    'v5.0 Action 5.2.2: Human-in-the-Loop proposal cards (draw_strat_diagram live preview & Drive save, propose_goal -> /users/{uid}/goals, propose_practice_todos -> To-Do List), zero writes before click, dismiss, XSS safety, logical CSS & SW v98 pass cleanly',
+    detail107,
+    'v5.0 Action 5.2.2 Human-in-the-Loop Proposal Cards PASSED'
+  );
+}
+
+// [108] v5.0 Action 5.2.3: Phase 5 Closing Gate (Full 6-Tool Parity, Symmetric i18n, SW v99 100% JS, Zero Cycles & Anti-Leak)
+{
+  let ok108 = false;
+  let detail108 = '';
+  try {
+    const registryMod108 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/ai-tools/registry.js')).href);
+    const actionsMod108 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/coach-actions.js')).href);
+    const serverLocMod108 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/locales/registry.js')).href);
+
+    // 1) Exact 6-tool parity between server allowlist and client handlers
+    const srvTools108 = [...(registryMod108.ALLOWLISTED_COACH_TOOL_NAMES || Object.keys(registryMod108.ALLOWLISTED_COACH_TOOLS || {}))].sort();
+    const cliTools108 = [...actionsMod108.READ_NAV_ACTION_TOOLS, ...actionsMod108.PROPOSAL_ACTION_TOOLS].sort();
+    const toolParityOk108 =
+      srvTools108.length === 6 &&
+      cliTools108.length === 6 &&
+      srvTools108.every((t, i) => t === cliTools108[i]);
+
+    // 2) Full client & server Phase 5 i18n parity
+    const i18nSrc108 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+    const actionsSrc108 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/coach-actions.js'), 'utf8');
+    const referencedClientKeys108 = new Set([
+      ...[...actionsSrc108.matchAll(/trChat\([^,]+,\s*'([^']+)'/g)].map((m) => m[1]),
+      ...[
+        'aim', 'utility', 'positioning', 'movement', 'communication',
+        'decision', 'economy', 'warmup', 'vod_review',
+      ].map((c) => `chat.propTodoCat_${c}`),
+      ...['high', 'medium', 'low'].map((p) => `chat.propTodoPrio_${p}`),
+      'chat.propTodosPrioText',
+      'chat.propGoalEvalNote',
+      'chat.propErrInvalid',
+      'chat.propErrSaveFailed',
+      'chat.propErrUnsupported',
+      'chat.actionMistakeHighlightBadge',
+    ]);
+    const missingClientKeys108 = [...referencedClientKeys108].filter((k) => {
+      const leaf = k.split('.').slice(1).join('.');
+      const cnt = (i18nSrc108.match(new RegExp(`\\b${leaf}\\s*:`, 'g')) || []).length;
+      return cnt < 2;
+    });
+    const requiredSrvKeys108 = [
+      'toolLabelCoachAction',
+      'chatStagePreparingActions',
+      'matchOwnershipForbidden',
+      'roundOutOfMatchRange',
+      'clubLeakBlocked',
+      'coachActionProposalOnly',
+      'coachActionLimitReached',
+      'coachActionInvalidArgs',
+      'coachActionConfirmedOnly',
+    ];
+    const faSrvMsgs108 = serverLocMod108.SERVER_LOCALE_REGISTRY?.fa?.messages || {};
+    const enSrvMsgs108 = serverLocMod108.SERVER_LOCALE_REGISTRY?.en?.messages || {};
+    const missingSrvKeys108 = requiredSrvKeys108.filter(
+      (k) => !faSrvMsgs108[k] || !enSrvMsgs108[k] || /[\u0600-\u06FF]/.test(String(enSrvMsgs108[k]))
+    );
+    const i18nOk108 = missingClientKeys108.length === 0 && missingSrvKeys108.length === 0;
+
+    // 3) SW v99 & 100% coverage of /public/js/**/*.js
+    const swSrc108 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVer108 = Number(swSrc108.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+    const walkJs108 = (dir) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) return walkJs108(full);
+        return ent.name.endsWith('.js') ? [full] : [];
+      });
+    const pubJsFiles108 = walkJs108(path.join(ROOT_DIR, 'public/js')).map(
+      (f) => '/' + path.relative(path.join(ROOT_DIR, 'public'), f).replace(/\\/g, '/')
+    );
+    const missingSwAssets108 = pubJsFiles108.filter((p) => !swSrc108.includes(`'${p}'`));
+    const swOk108 = swVer108 >= 99 && missingSwAssets108.length === 0;
+
+    // 4) Zero labi, zero browser storage writes, zero native dialogs, zero public_user club leaks
+    const phase5Files108 = [
+      'public/js/components/coach-actions.js',
+      'public/js/components/strat-board.js',
+      'public/js/components/chat-widget.js',
+      'public/js/pages/coach.js',
+      'server/services/ai-tools/registry.js',
+      'server/services/ai-tools/ownership-guard.js',
+    ];
+    const zeroLabi108 = phase5Files108.every((rel) => !fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8').includes('لابی'));
+    const safeClientApis108 = [
+      'public/js/components/coach-actions.js',
+      'public/js/components/strat-board.js',
+    ].every((rel) => {
+      const src = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      return (
+        !/(localStorage|sessionStorage)\.(setItem|getItem)\s*\(/.test(src) &&
+        !/\bwindow\.(alert|confirm|prompt|open)\s*\(/.test(src)
+      );
+    });
+
+    const pubProposalSample108 = actionsMod108.renderCoachProposalCardsHtml(
+      [
+        {
+          id: 'p108_s',
+          toolName: 'draw_strat_diagram',
+          scope: 'personal',
+          storageTarget: 'personal_drive',
+          args: { mapSlug: 'mirage', side: 'T', title: 'A Execute', elements: [{ type: 'smoke', x: 400, y: 600, label: 'CT' }] },
+        },
+        {
+          id: 'p108_g',
+          toolName: 'propose_goal',
+          scope: 'personal',
+          args: { title: 'Raise KAST above 74%', metricKey: 'kast_pct', targetValue: 74, timeframeMatches: 5 },
+        },
+        {
+          id: 'p108_t',
+          toolName: 'propose_practice_todos',
+          scope: 'personal',
+          args: { items: [{ title: '10m counter-strafe drill', category: 'movement', priority: 'high' }] },
+        },
+      ],
+      { locale: 'fa', publicUser: true, lobbyMember: false }
+    );
+    const noPubClubLeak108 =
+      pubProposalSample108.length > 0 &&
+      !/(بهاره|فرتنگ|Bahare|Fartang|\/api\/lobby\/strats|کلاب\s*۵\s*[v×x]\s*۵|5v5\s*club|لابی)/i.test(pubProposalSample108);
+
+    // 5) Zero circular imports involving Phase 5 modules
+    const checkDirs108 = [path.join(ROOT_DIR, 'public/js'), path.join(ROOT_DIR, 'server')];
+    const allModFiles108 = checkDirs108.flatMap((d) => {
+      const walkAll = (cur) =>
+        fs.readdirSync(cur, { withFileTypes: true }).flatMap((ent) => {
+          const full = path.join(cur, ent.name);
+          if (ent.isDirectory()) return walkAll(full);
+          return full.endsWith('.js') || full.endsWith('.mjs') ? [full] : [];
+        });
+      return walkAll(d);
+    });
+    const graph108 = new Map();
+    for (const f of allModFiles108) {
+      const src = fs.readFileSync(f, 'utf8');
+      const deps = [];
+      for (const m of src.matchAll(/(?:import|export)\s+[^'"\n;]*from\s+['"](\.[^'"]+)['"]/g)) {
+        let tgt = path.resolve(path.dirname(f), m[1]);
+        if (!fs.existsSync(tgt) && fs.existsSync(tgt + '.js')) tgt += '.js';
+        if (fs.existsSync(tgt) && fs.statSync(tgt).isFile()) deps.push(tgt);
+      }
+      graph108.set(f, deps);
+    }
+    let cycleCount108 = 0;
+    const visit108 = new Map();
+    const dfs108 = (u) => {
+      visit108.set(u, 1);
+      for (const v of graph108.get(u) || []) {
+        if (!graph108.has(v)) continue;
+        if (visit108.get(v) === 1) cycleCount108 += 1;
+        else if (!visit108.get(v)) dfs108(v);
+      }
+      visit108.set(u, 2);
+    };
+    for (const node of graph108.keys()) {
+      if (!visit108.get(node)) dfs108(node);
+    }
+    const cyclesOk108 = cycleCount108 === 0;
+
+    ok108 = Boolean(toolParityOk108 && i18nOk108 && swOk108 && zeroLabi108 && safeClientApis108 && noPubClubLeak108 && cyclesOk108);
+    detail108 = `tools=${toolParityOk108}, i18n=${i18nOk108} (missCli=${missingClientKeys108.join(',') || 0}, missSrv=${missingSrvKeys108.join(',') || 0}), sw=${swOk108} (v${swVer108}, miss=${missingSwAssets108.length}), zeroLabi=${zeroLabi108}, safeApis=${safeClientApis108}, noLeak=${noPubClubLeak108}, cycles=${cycleCount108}`;
+  } catch (err) {
+    ok108 = false;
+    detail108 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok108,
+    'v5.0 Action 5.2.3 (Phase 5 Closing Gate): 6-tool server/client parity, symmetric fa/en i18n, SW v99 100% JS coverage, zero circular imports, zero labi/club leaks & zero browser-storage secrets all PASS',
+    detail108,
+    'v5.0 Action 5.2.3 Phase 5 Closing Gate PASSED'
+  );
+}
+
+console.log('\n[109] v5.0 Action 6.1.1 — ProviderAdapter Contract & Option A Encrypted pending_imports Queue');
+{
+  let ok109 = false;
+  let detail109 = '';
+  try {
+    const contractMod109 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/providers/contract.js')).href);
+    const {
+      PROVIDER_IDS,
+      PROVIDER_SUPPORT_TIERS,
+      PENDING_IMPORT_TTL_DAYS,
+      PENDING_IMPORT_TTL_MS,
+      SYNC_STORAGE_ARCHITECTURE,
+      validateProviderAdapter,
+      assertValidProviderAdapter,
+      normalizeProviderHostnameAllowlist,
+      containsForbiddenDriveOrApiSecret,
+      buildPendingImportExpiresAt,
+      isPendingImportExpired,
+      validatePendingImportRecord,
+      createPendingImportDescriptor,
+    } = contractMod109;
+
+    // 1) Option A architecture lock (zero Drive refresh/access tokens stored on server)
+    const archOk109 =
+      SYNC_STORAGE_ARCHITECTURE.mode === 'option_a_pending_queue' &&
+      SYNC_STORAGE_ARCHITECTURE.defaultOption === 'A' &&
+      SYNC_STORAGE_ARCHITECTURE.storesDriveRefreshToken === false &&
+      SYNC_STORAGE_ARCHITECTURE.storesDriveAccessToken === false &&
+      SYNC_STORAGE_ARCHITECTURE.ttlDays === 7 &&
+      PENDING_IMPORT_TTL_DAYS === 7 &&
+      PENDING_IMPORT_TTL_MS === 7 * 24 * 60 * 60 * 1000;
+
+    // 2) Provider IDs & support tiers coverage
+    const providersOk109 =
+      PROVIDER_IDS.join(',') === 'steam,faceit,esea,renown,gamersclub,esportal' &&
+      PROVIDER_SUPPORT_TIERS.includes('official_api') &&
+      PROVIDER_SUPPORT_TIERS.includes('via_partner') &&
+      PROVIDER_SUPPORT_TIERS.includes('partner_required') &&
+      PROVIDER_SUPPORT_TIERS.includes('manual_import');
+
+    // 3) Adapter validator accepts valid adapter & rejects malformed / secret-bearing / SSRF-unsafe adapters
+    const validAdapter109 = {
+      id: 'esea',
+      supportTier: 'via_partner',
+      label: 'ESEA League',
+      allowedHosts: ['open.api.faceit.com', '*.faceit-cdn.net'],
+      isConfigured: () => true,
+      resolveAccount: async () => null,
+      fetchNewMatches: async () => [],
+      resolveDemoDownload: async () => ({ expired: true }),
+      fetchScoreboardFallback: async () => null,
+    };
+    const validCheck109 = validateProviderAdapter(validAdapter109);
+    const assertSummary109 = assertValidProviderAdapter(validAdapter109);
+
+    const badUnknownId109 = validateProviderAdapter({ ...validAdapter109, id: 'hltv_scraper' });
+    const badMissingMethod109 = validateProviderAdapter({ ...validAdapter109, fetchNewMatches: undefined });
+    const badHosts109 = validateProviderAdapter({
+      ...validAdapter109,
+      allowedHosts: ['https://127.0.0.1/evil', 'localhost', '*'],
+    });
+    const badSecretMeta109 = validateProviderAdapter({
+      ...validAdapter109,
+      label: 'AIzaSyFakeKeyValue00000000000000000000',
+    });
+    const cleanHosts109 = normalizeProviderHostnameAllowlist([
+      'Open.API.Faceit.com',
+      '*.faceit-cdn.net',
+      'http://evil.com',
+      '169.254.169.254',
+      'localhost',
+      '*.',
+      'evil.com:8080/path',
+    ]);
+    const adapterValidationOk109 =
+      validCheck109.ok &&
+      assertSummary109.id === 'esea' &&
+      !badUnknownId109.ok &&
+      !badMissingMethod109.ok &&
+      !badHosts109.ok &&
+      !badSecretMeta109.ok &&
+      cleanHosts109.length === 2 &&
+      cleanHosts109[0] === 'open.api.faceit.com' &&
+      cleanHosts109[1] === '*.faceit-cdn.net';
+
+    // 4) Option A pending_imports record creation, 7-day TTL & secret rejection
+    const now109 = new Date('2026-12-25T10:00:00.000Z');
+    const validRec109 = createPendingImportDescriptor({
+      id: 'imp_faceit_109',
+      ownerUid: 'user_abc123',
+      provider: 'faceit',
+      externalMatchKey: 'faceit:1-match-109',
+      mapId: 'mirage',
+      sourceSha256: 'a'.repeat(64),
+      replaySizeBytes: 245760,
+      envelope: {
+        v: 1,
+        iv: 'AAAAAAAAAAAAAAAA',
+        tag: 'BBBBBBBBBBBBBBBBBBBBBB==',
+        ct: 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
+      },
+      createdAt: now109,
+    });
+    const notExpiredAtDay6 = !isPendingImportExpired(validRec109, now109.getTime() + 6 * 24 * 60 * 60 * 1000);
+    const expiredAtDay7 = isPendingImportExpired(validRec109, now109.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const expDate109 = buildPendingImportExpiresAt(now109.getTime(), 99 * 24 * 60 * 60 * 1000);
+    const ttlClampedOk109 = expDate109.getTime() - now109.getTime() === PENDING_IMPORT_TTL_MS;
+
+    const rejectRefreshToken109 = validatePendingImportRecord({
+      ...validRec109,
+      refreshToken: '1//0gFakeGoogleRefreshToken1234567890',
+    });
+    const rejectDriveToken109 = containsForbiddenDriveOrApiSecret({
+      note: 'ya29.a0FakeGoogleAccessToken1234567890',
+    });
+    const rejectAuthCode109 = containsForbiddenDriveOrApiSecret({
+      meta: 'ABCD-12345-EFGH',
+    });
+    const rejectShadowField109 = validatePendingImportRecord({
+      ...validRec109,
+      adminOverride: true,
+    });
+    const rejectOverTtl109 = validatePendingImportRecord({
+      ...validRec109,
+      expiresAt: new Date(now109.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    const rejectBadSha109 = validatePendingImportRecord({
+      ...validRec109,
+      sourceSha256: 'not-a-sha',
+    });
+    const recordValidationOk109 =
+      notExpiredAtDay6 &&
+      expiredAtDay7 &&
+      ttlClampedOk109 &&
+      !rejectRefreshToken109.ok &&
+      Boolean(rejectDriveToken109) &&
+      Boolean(rejectAuthCode109) &&
+      !rejectShadowField109.ok &&
+      !rejectOverTtl109.ok &&
+      !rejectBadSha109.ok;
+
+    // 5) Blueprint & firestore.rules parity + zero local imports / zero labi copy in contract.js
+    const contractSrc109 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/providers/contract.js'), 'utf8');
+    const bp109 = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'firebase-blueprint.json'), 'utf8'));
+    const rules109 = fs.readFileSync(path.join(ROOT_DIR, 'firestore.rules'), 'utf8');
+    const zeroImportsAndLabi109 =
+      !/^\s*import\s+/m.test(contractSrc109) &&
+      !/\bimport\s*\(/.test(contractSrc109) &&
+      !contractSrc109.includes('لابی') &&
+      !/(بهاره|فرتنگ|Bahare|Fartang)/i.test(contractSrc109);
+    const rulesParityOk109 =
+      Boolean(bp109.firestore['/users/{uid}/pending_imports/{importId}']) &&
+      bp109.entities.PendingImportRecord?.properties?.ct?.maxLength === 32768 &&
+      rules109.includes('function isValidPendingImport(') &&
+      rules109.includes("duration.value(7, 'd')");
+
+    ok109 = Boolean(archOk109 && providersOk109 && adapterValidationOk109 && recordValidationOk109 && zeroImportsAndLabi109 && rulesParityOk109);
+    detail109 = `arch=${archOk109}, providers=${providersOk109}, adapter=${adapterValidationOk109}, record=${recordValidationOk109}, clean=${zeroImportsAndLabi109}, rulesParity=${rulesParityOk109}`;
+  } catch (err) {
+    ok109 = false;
+    detail109 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok109,
+    'v5.0 Action 6.1.1: ProviderAdapter contract, Option A 7-day TTL pending_imports schema, zero Drive refresh tokens, blueprint/rules parity & zero circular imports all PASS',
+    detail109,
+    'v5.0 Action 6.1.1 ProviderAdapter & Option A Queue Contract PASSED'
+  );
+}
+
+console.log('\n[110] v5.0 Action 6.1.2 — Steam, FACEIT & ESEA (via_partner) Provider Adapters');
+{
+  let ok110 = false;
+  let detail110 = '';
+  try {
+    const contractMod110 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/providers/contract.js')).href);
+    const steamMod110 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/providers/steam.js')).href);
+    const faceitMod110 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/providers/faceit.js')).href);
+    const eseaMod110 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/providers/esea.js')).href);
+    const faceitSvc110 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/faceit.js')).href);
+
+    const { validateProviderAdapter } = contractMod110;
+    const { steamProviderAdapter, createSteamProviderAdapter } = steamMod110;
+    const { faceitProviderAdapter, createFaceitProviderAdapter } = faceitMod110;
+    const { eseaProviderAdapter, createEseaProviderAdapter, isEseaFaceitMatch, filterEseaFaceitMatches } = eseaMod110;
+
+    // 1) All 3 adapters pass strict contract & exact supportTier
+    const vSteam = validateProviderAdapter(steamProviderAdapter);
+    const vFaceit = validateProviderAdapter(faceitProviderAdapter);
+    const vEsea = validateProviderAdapter(eseaProviderAdapter);
+    const tiersOk110 =
+      vSteam.ok && steamProviderAdapter.id === 'steam' && steamProviderAdapter.supportTier === 'official_api' &&
+      vFaceit.ok && faceitProviderAdapter.id === 'faceit' && faceitProviderAdapter.supportTier === 'official_api' &&
+      vEsea.ok && eseaProviderAdapter.id === 'esea' && eseaProviderAdapter.supportTier === 'via_partner';
+
+    // 2) Steam adapter wrapper behavior (mocked deps, zero network)
+    const mockSteam110 = createSteamProviderAdapter({
+      getApiKey: () => 'fake_steam_key_110',
+      fetchShareCodesFn: async () => ({
+        ok: true,
+        status: 'synced',
+        latestShareCode: 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',
+        matches: [{ matchId: '3700000000000000001', outcomeId: '3700000000000000002', tokenId: 42, shareCode: 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE', externalMatchKey: 'steam_share:3700000000000000001' }],
+      }),
+      resolveDemoFn: async (ref) => ({
+        status: ref.expired ? 'demo_expired' : 'available',
+        code: ref.expired ? 'DEMO_EXPIRED' : 'DEMO_AVAILABLE',
+        externalMatchKey: ref.externalMatchKey,
+        matchId: ref.matchId,
+        downloadUrl: ref.expired ? '' : 'https://replay123.valve.net/730/match.dem.bz2',
+      }),
+    });
+    const stAcc110 = await mockSteam110.resolveAccount({ steamId64: '76561198000000001' });
+    const stMatches110 = await mockSteam110.fetchNewMatches({
+      account: stAcc110,
+      cursor: 'CSGO-ZZZZZ-YYYYY-XXXXX-WWWWW-VVVVV',
+      authCtx: { steamAuthCode: 'ABCD-12345-EFGH' },
+    });
+    const stDemoOk110 = await mockSteam110.resolveDemoDownload({ matchRef: stMatches110[0] });
+    const stDemoExp110 = await mockSteam110.resolveDemoDownload({ matchRef: { ...stMatches110[0], expired: true } });
+    const stFallback110 = await mockSteam110.fetchScoreboardFallback({ matchRef: stMatches110[0] });
+    const steamOk110 =
+      mockSteam110.isConfigured() === true &&
+      stAcc110?.steamId64 === '76561198000000001' &&
+      stMatches110.length === 1 &&
+      stMatches110[0].provider === 'steam' &&
+      stDemoOk110.url === 'https://replay123.valve.net/730/match.dem.bz2' &&
+      stDemoOk110.format === 'bz2' &&
+      stDemoExp110.expired === true &&
+      stFallback110 === null;
+
+    // 3) FACEIT & ESEA League filtering + scoreboard fallback + env organizer override
+    const sampleItems110 = [
+      { matchId: '1-pug-1', externalMatchKey: 'faceit:1-pug-1', competitionName: 'Europe 5v5 Queue', organizerName: 'FACEIT', organizerId: 'faceit-org' },
+      { matchId: '1-esea-1', externalMatchKey: 'faceit:1-esea-1', competitionName: 'ESEA Season 52: Open Division - Europe', organizerName: 'ESEA', organizerId: 'esea-org-52' },
+      { matchId: '1-esea-2', externalMatchKey: 'faceit:1-esea-2', competitionName: 'Main Playoffs', organizerName: 'ESEA League', organizerId: 'esea-org-52' },
+    ];
+    const origOrgEnv110 = process.env.FACEIT_ESEA_ORGANIZER_ID;
+    process.env.FACEIT_ESEA_ORGANIZER_ID = 'custom-esea-uuid';
+    const envMatchOk110 = isEseaFaceitMatch({ competitionName: 'Season 53 Qualifier', organizerId: 'CUSTOM-ESEA-UUID' });
+    if (origOrgEnv110 === undefined) delete process.env.FACEIT_ESEA_ORGANIZER_ID;
+    else process.env.FACEIT_ESEA_ORGANIZER_ID = origOrgEnv110;
+
+    const filteredEsea110 = filterEseaFaceitMatches(sampleItems110);
+    const mockFaceit110 = createFaceitProviderAdapter({
+      getApiKey: () => 'fake_faceit_key_110',
+      fetchHistoryFn: async () => ({ matches: sampleItems110 }),
+      fetchDetailsFn: async (id) => ({
+        matchId: id,
+        externalMatchKey: `faceit:${id}`,
+        competitionName: 'ESEA Season 52: Open Division - Europe',
+        organizerId: 'esea-org-52',
+        mapName: 'de_mirage',
+        team1Score: 13,
+        team2Score: 9,
+        result: 'W',
+      }),
+      resolveDemoFn: async (id) => ({
+        status: id === '1-esea-1' ? 'available' : 'demo_expired',
+        code: id === '1-esea-1' ? 'DEMO_AVAILABLE' : 'DEMO_EXPIRED',
+        matchId: id,
+        externalMatchKey: `faceit:${id}`,
+        downloadUrl: id === '1-esea-1' ? 'https://demos-europe-west2.faceit-cdn.net/cs2/1-esea-1.dem.gz' : '',
+        compression: 'gz',
+        matchSummary: {
+          matchId: id,
+          competitionName: 'ESEA Season 52: Open Division - Europe',
+          mapName: 'de_mirage',
+          team1Score: 13,
+          team2Score: 9,
+          result: 'W',
+        },
+      }),
+    });
+    const mockEsea110 = createEseaProviderAdapter({
+      getApiKey: () => 'fake_faceit_key_110',
+      fetchHistoryFn: async () => ({ matches: sampleItems110 }),
+      fetchDetailsFn: async (id) => ({
+        matchId: id,
+        externalMatchKey: `faceit:${id}`,
+        competitionName: 'ESEA Season 52: Open Division - Europe',
+        organizerId: 'esea-org-52',
+        mapName: 'de_inferno',
+        team1Score: 16,
+        team2Score: 14,
+        result: 'W',
+      }),
+      resolveDemoFn: async (id) => ({
+        status: 'available',
+        code: 'DEMO_AVAILABLE',
+        matchId: id,
+        externalMatchKey: `faceit:${id}`,
+        downloadUrl: 'https://demos-europe-west2.faceit-cdn.net/cs2/1-esea-1.dem.gz',
+        compression: 'gz',
+      }),
+    });
+
+    const fMatches110 = await mockFaceit110.fetchNewMatches({ account: { faceitPlayerId: 'fp_110' }, limit: 10 });
+    const eMatches110 = await mockEsea110.fetchNewMatches({ account: { faceitPlayerId: 'fp_110' }, limit: 10 });
+    const eDemo110 = await mockEsea110.resolveDemoDownload({ matchRef: eMatches110[0] });
+    const eFallback110 = await mockEsea110.fetchScoreboardFallback({ matchRef: '1-esea-2' });
+    const fDemoExp110 = await mockFaceit110.resolveDemoDownload({ matchRef: '1-esea-2' });
+
+    const faceitEseaOk110 =
+      envMatchOk110 &&
+      filteredEsea110.length === 2 &&
+      fMatches110.length === 3 &&
+      eMatches110.length === 2 &&
+      eMatches110[0].provider === 'esea' &&
+      eMatches110[0].upstreamProvider === 'faceit' &&
+      eMatches110[0].externalMatchKey === 'esea:1-esea-1' &&
+      eMatches110[0].faceitExternalMatchKey === 'faceit:1-esea-1' &&
+      eDemo110.url === 'https://demos-europe-west2.faceit-cdn.net/cs2/1-esea-1.dem.gz' &&
+      eFallback110?.provider === 'esea' &&
+      eFallback110?.mapName === 'de_inferno' &&
+      fDemoExp110.expired === true &&
+      fDemoExp110.matchSummary?.team1Score === 13;
+
+    // 4) SSRF allowlist guard intact + auto-sync.js routes ESEA & preserves /api/sync/* compatibility
+    const ssrfBlocked110 = !faceitSvc110.isAllowedFaceitDemoCdnHost('evil.example.com') &&
+      !faceitSvc110.isAllowedFaceitDemoCdnHost('127.0.0.1') &&
+      faceitSvc110.isAllowedFaceitDemoCdnHost('demos-europe-west2.faceit-cdn.net');
+    const autoSyncSrc110 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/auto-sync.js'), 'utf8');
+    const syncRoutesSrc110 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/sync.routes.js'), 'utf8');
+    const wiringOk110 =
+      autoSyncSrc110.includes("from './providers/esea.js'") &&
+      autoSyncSrc110.includes("from './providers/faceit.js'") &&
+      autoSyncSrc110.includes("cand.provider === 'faceit' || cand.provider === 'esea'") &&
+      autoSyncSrc110.includes('seenFaceitInfraMatchIds') &&
+      syncRoutesSrc110.includes("providers: body.providers || ['steam', 'faceit']");
+
+    // 5) Zero labi copy, zero club leaks & zero circular imports across server/services/providers
+    const provFiles110 = ['contract.js', 'steam.js', 'faceit.js', 'esea.js'];
+    const cleanProv110 = provFiles110.every((f) => {
+      const s = fs.readFileSync(path.join(ROOT_DIR, 'server/services/providers', f), 'utf8');
+      return !s.includes('لابی') && !/(بهاره|فرتنگ|Bahare|Fartang)/i.test(s);
+    });
+    let cycleCount110 = 0;
+    const srvDir110 = path.join(ROOT_DIR, 'server');
+    const walkSrv110 = (cur) =>
+      fs.readdirSync(cur, { withFileTypes: true }).flatMap((ent) => {
+        const full = path.join(cur, ent.name);
+        if (ent.isDirectory()) return walkSrv110(full);
+        return full.endsWith('.js') || full.endsWith('.mjs') ? [full] : [];
+      });
+    const srvFiles110 = walkSrv110(srvDir110);
+    const graph110 = new Map();
+    for (const f of srvFiles110) {
+      const src = fs.readFileSync(f, 'utf8');
+      const deps = [];
+      for (const m of src.matchAll(/(?:import|export)\s+[^'"\n;]*from\s+['"](\.[^'"]+)['"]/g)) {
+        let tgt = path.resolve(path.dirname(f), m[1]);
+        if (!fs.existsSync(tgt) && fs.existsSync(tgt + '.js')) tgt += '.js';
+        if (fs.existsSync(tgt) && fs.statSync(tgt).isFile()) deps.push(tgt);
+      }
+      graph110.set(f, deps);
+    }
+    const vis110 = new Map();
+    const dfs110 = (u) => {
+      vis110.set(u, 1);
+      for (const v of graph110.get(u) || []) {
+        if (!graph110.has(v)) continue;
+        if (vis110.get(v) === 1) cycleCount110 += 1;
+        else if (!vis110.get(v)) dfs110(v);
+      }
+      vis110.set(u, 2);
+    };
+    for (const n of graph110.keys()) {
+      if (!vis110.get(n)) dfs110(n);
+    }
+
+    ok110 = Boolean(tiersOk110 && steamOk110 && faceitEseaOk110 && ssrfBlocked110 && wiringOk110 && cleanProv110 && cycleCount110 === 0);
+    detail110 = `tiers=${tiersOk110}, steam=${steamOk110}, faceitEsea=${faceitEseaOk110}, ssrf=${ssrfBlocked110}, wiring=${wiringOk110}, clean=${cleanProv110}, cycles=${cycleCount110}`;
+  } catch (err) {
+    ok110 = false;
+    detail110 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok110,
+    'v5.0 Action 6.1.2: Steam, FACEIT & ESEA (via_partner) provider adapters, organizer filtering, cross-provider dedupe, SSRF guards, /api/sync/* compat & cycles=0 all PASS',
+    detail110,
+    'v5.0 Action 6.1.2 Steam, FACEIT & ESEA Provider Adapters PASSED'
+  );
+}
+
+console.log('\n[111] v5.0 Action 6.1.3 — Background Sync Polling Scheduler & FACEIT HMAC Webhook');
+{
+  let ok111 = false;
+  let detail111 = '';
+  try {
+    const schedMod111 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/services/sync-scheduler.js')).href);
+    const syncRoutesMod111 = await import(pathToFileURL(path.join(ROOT_DIR, 'server/routes/sync.routes.js')).href);
+    const {
+      computeFaceitWebhookHmac,
+      verifyFaceitWebhookSignature,
+      extractFaceitWebhookEvent,
+      createWebhookDedupeCache,
+      createSyncPollingScheduler,
+    } = schedMod111;
+
+    // 1) HMAC-SHA256 signature verification (fail-closed 503/401, valid hex & timestamped, replay skew guard)
+    const testSecret111 = 'whsec_test_faceit_hmac_key_111';
+    const nowMs111 = Date.parse('2026-12-25T12:00:00.000Z');
+    const nowSec111 = Math.floor(nowMs111 / 1000);
+    const payloadObj111 = {
+      event: 'match_status_finished',
+      transaction_id: 'tx_111_abc',
+      payload: {
+        id: '1-faceit-esea-111',
+        game: 'cs2',
+        competition_name: 'ESEA Season 52: Open',
+        teams: {
+          faction1: { roster: [{ id: 'player_111_a' }] },
+          faction2: { roster: [{ id: 'player_111_b' }] },
+        },
+      },
+    };
+    const rawStr111 = JSON.stringify(payloadObj111);
+    const rawBuf111 = Buffer.from(rawStr111, 'utf8');
+    const hexSig111 = computeFaceitWebhookHmac(rawBuf111, testSecret111);
+    const tsSig111 = computeFaceitWebhookHmac(rawBuf111, testSecret111, nowSec111);
+    const expiredTsSec111 = nowSec111 - 600;
+    const expiredSig111 = computeFaceitWebhookHmac(rawBuf111, testSecret111, expiredTsSec111);
+
+    const noSecretCheck = verifyFaceitWebhookSignature({ rawBody: rawBuf111, signatureHeader: hexSig111, secret: '' });
+    const missingSigCheck = verifyFaceitWebhookSignature({ rawBody: rawBuf111, signatureHeader: '', secret: testSecret111 });
+    const badSigCheck = verifyFaceitWebhookSignature({ rawBody: rawBuf111, signatureHeader: `sha256=${'0'.repeat(64)}`, secret: testSecret111 });
+    const validHexCheck = verifyFaceitWebhookSignature({ rawBody: rawBuf111, signatureHeader: `sha256=${hexSig111}`, secret: testSecret111, nowMs: nowMs111 });
+    const validTsCheck = verifyFaceitWebhookSignature({
+      rawBody: rawBuf111,
+      signatureHeader: `t=${nowSec111},v1=${tsSig111}`,
+      secret: testSecret111,
+      nowMs: nowMs111,
+    });
+    const expiredCheck = verifyFaceitWebhookSignature({
+      rawBody: rawBuf111,
+      signatureHeader: `t=${expiredTsSec111},v1=${expiredSig111}`,
+      secret: testSecret111,
+      nowMs: nowMs111,
+    });
+    const hmacOk111 =
+      !noSecretCheck.ok && noSecretCheck.status === 503 &&
+      !missingSigCheck.ok && missingSigCheck.status === 401 &&
+      !badSigCheck.ok && badSigCheck.status === 401 &&
+      validHexCheck.ok &&
+      validTsCheck.ok &&
+      !expiredCheck.ok && expiredCheck.status === 401;
+
+    // 2) HTTP route simulation for POST /api/sync/webhooks/faceit (401 bad sig, 200 accepted, 200 duplicate_skipped, 200 ignored, 400 proto pollution)
+    const routes111 = new Map();
+    const mockApp111 = {
+      get: (p, h) => routes111.set(`GET ${p}`, h),
+      post: (p, h) => routes111.set(`POST ${p}`, h),
+      delete: (p, h) => routes111.set(`DELETE ${p}`, h),
+    };
+    const triggered111 = [];
+    const dedupe111 = createWebhookDedupeCache({ ttlMs: 60_000, maxEntries: 50 });
+    syncRoutesMod111.registerSyncRoutes(mockApp111, {
+      requirePlayerAuth: async () => ({ role: 'public_user', uid: 'u_111', locale: 'en' }),
+      getWebhookSecretFn: () => testSecret111,
+      webhookDedupeCache: dedupe111,
+      onFaceitWebhookMatch: (evt) => triggered111.push(evt),
+    });
+    const whHandler = routes111.get('POST /api/sync/webhooks/faceit');
+    const callWh = async (bodyObj, rawBody, headers = {}, ip = '198.51.100.11') => {
+      let statusCode = 200;
+      let jsonBody = null;
+      const res = {
+        status(c) { statusCode = c; return res; },
+        json(d) { jsonBody = d; return res; },
+      };
+      await whHandler(
+        { body: bodyObj, rawBody, headers, ip, socket: { remoteAddress: ip } },
+        res,
+        (err) => { statusCode = err?.status || 500; jsonBody = { ok: false, error: err?.message }; }
+      );
+      return { status: statusCode, data: jsonBody };
+    };
+
+    const rBad = await callWh(payloadObj111, rawBuf111, { 'x-faceit-signature': `sha256=${'a'.repeat(64)}` });
+    const rFirst = await callWh(payloadObj111, rawBuf111, { 'x-faceit-signature': `sha256=${hexSig111}`, 'x-faceit-delivery': 'tx_111_abc' });
+    const rDup = await callWh(payloadObj111, rawBuf111, { 'x-faceit-signature': `sha256=${hexSig111}`, 'x-faceit-delivery': 'tx_111_abc' });
+
+    const nonCs2Raw = Buffer.from(JSON.stringify({ event: 'match_status_finished', payload: { id: '1-dota-1', game: 'dota2' } }), 'utf8');
+    const nonCs2Sig = computeFaceitWebhookHmac(nonCs2Raw, testSecret111);
+    const rIgn = await callWh({ event: 'match_status_finished', payload: { id: '1-dota-1', game: 'dota2' } }, nonCs2Raw, { 'x-faceit-signature': nonCs2Sig });
+
+    const protoObj = Object.create(null);
+    protoObj.event = 'match_status_finished';
+    Object.defineProperty(protoObj, '__proto__', { value: { polluted: true }, enumerable: true });
+    const protoEvt = extractFaceitWebhookEvent(protoObj);
+
+    const routeOk111 =
+      typeof whHandler === 'function' &&
+      rBad.status === 401 &&
+      rFirst.status === 200 && rFirst.data?.status === 'accepted' && rFirst.data?.provider === 'esea' &&
+      rDup.status === 200 && rDup.data?.status === 'duplicate_skipped' &&
+      rIgn.status === 200 && rIgn.data?.status === 'ignored' &&
+      triggered111.length === 1 &&
+      !protoEvt.ok && protoEvt.code === 'UNSAFE_PAYLOAD_KEY';
+
+    // 3) Low-overhead polling scheduler: maxUsersPerTick, minUserInterval cooldown, exponential backoff & reset
+    let clock111 = 1_000_000;
+    const calls111 = [];
+    const failMap111 = new Map([['u_fail', true]]);
+    const sched111 = createSyncPollingScheduler({
+      intervalMs: 60_000,
+      minUserIntervalMs: 600_000,
+      baseBackoffMs: 120_000,
+      maxBackoffMs: 600_000,
+      maxUsersPerTick: 2,
+      listCandidateUids: () => ['u_ok', 'u_fail', 'u_third'],
+      runSyncForUid: async (uid) => {
+        calls111.push({ uid, at: clock111 });
+        if (failMap111.get(uid)) return { ok: false, status: 'error' };
+        return { ok: true, status: 'up_to_date' };
+      },
+      nowFn: () => clock111,
+    });
+    const tick1 = await sched111.runTick();
+    // Immediate tick2 respects cooldown/backoff -> only u_third eligible
+    clock111 += 10_000;
+    const tick2 = await sched111.runTick();
+    // After 110s more (120s since tick1), u_fail exits first backoff (2m) and fails again -> 4m backoff
+    clock111 += 110_000;
+    const tick3 = await sched111.runTick();
+    const failStateAfter2 = sched111.getUserState('u_fail');
+    // At +180s (3m < 4m), u_fail must still be backed off
+    clock111 += 180_000;
+    const tick4 = await sched111.runTick();
+    // At +60s more (4m), u_fail succeeds -> failures reset to 0
+    failMap111.set('u_fail', false);
+    clock111 += 60_000;
+    const tick5 = await sched111.runTick();
+    const failStateRecovered = sched111.getUserState('u_fail');
+
+    const schedOk111 =
+      tick1.checked === 2 &&
+      tick2.checked === 1 && tick2.results[0].uid === 'u_third' &&
+      tick3.checked === 1 && tick3.results[0].uid === 'u_fail' &&
+      failStateAfter2?.consecutiveFailures === 2 &&
+      tick4.checked === 0 &&
+      tick5.checked === 1 && tick5.results[0].uid === 'u_fail' &&
+      failStateRecovered?.consecutiveFailures === 0 &&
+      sched111.getStats().totalBackoffs === 2;
+
+    // 4) .env.example placeholders empty (zero secrets) & server.js rawBody capture wired & zero labi
+    const envEx111 = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
+    const serverSrc111 = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
+    const schedSrc111 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/sync-scheduler.js'), 'utf8');
+    const envAndWireOk111 =
+      /^FACEIT_WEBHOOK_SECRET=$/m.test(envEx111) &&
+      /^SYNC_POLLING_ENABLED=$/m.test(envEx111) &&
+      /^SYNC_POLLING_INTERVAL_MS=$/m.test(envEx111) &&
+      serverSrc111.includes("req.originalUrl.startsWith('/api/sync/webhooks/')") &&
+      serverSrc111.includes('syncPollingScheduler.start()') &&
+      !schedSrc111.includes('لابی') &&
+      !/(بهاره|فرتنگ|Bahare|Fartang)/i.test(schedSrc111);
+
+    ok111 = Boolean(hmacOk111 && routeOk111 && schedOk111 && envAndWireOk111);
+    detail111 = `hmac=${hmacOk111}, route=${routeOk111}, sched=${schedOk111}, envWire=${envAndWireOk111}`;
+  } catch (err) {
+    ok111 = false;
+    detail111 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok111,
+    'v5.0 Action 6.1.3: Low-overhead polling scheduler (rate-limit/backoff), fail-closed HMAC-SHA256 FACEIT webhook (401/503), replay skew guard, 24h dedupe & .env.example placeholders all PASS',
+    detail111,
+    'v5.0 Action 6.1.3 Sync Polling Scheduler & HMAC Webhook PASSED'
+  );
+}
+
+console.log('[112] v5.0 Action 6.2.1 — Partner/Manual League Adapters & Provider Registry');
+{
+  let ok112 = false;
+  let detail112 = '';
+  try {
+    const contractMod112 = await import('../../server/services/providers/contract.js');
+    const registryMod112 = await import('../../server/services/providers/registry.js');
+    const renownMod112 = await import('../../server/services/providers/renown.js');
+    const gcMod112 = await import('../../server/services/providers/gamersclub.js');
+    const esportalMod112 = await import('../../server/services/providers/esportal.js');
+    const {
+      PROVIDER_IDS,
+      validateProviderAdapter,
+      containsForbiddenDriveOrApiSecret,
+    } = contractMod112;
+    const {
+      PROVIDER_ADAPTER_REGISTRY,
+      listProviderAdapters,
+      getProviderAdapter,
+      listProviderStatuses,
+      detectDemoSourceProvider,
+      validateProviderDemoUrl,
+    } = registryMod112;
+
+    // 1) All 6 providers registered & contract-valid
+    const adapters112 = listProviderAdapters();
+    const ids112 = adapters112.map((a) => a.id);
+    const allValid112 =
+      adapters112.length === 6 &&
+      PROVIDER_IDS.every((id) => Boolean(PROVIDER_ADAPTER_REGISTRY[id]) && getProviderAdapter(id)?.id === id) &&
+      ids112.every((id) => PROVIDER_IDS.includes(id)) &&
+      adapters112.every((a) => validateProviderAdapter(a).ok) &&
+      getProviderAdapter('unknown_league') === null;
+
+    // 2) Honest tiers & bilingual missing-partner-key / manual-import messages (zero scraping, zero secrets)
+    const renownNoKey = renownMod112.createRenownProviderAdapter({ getApiKey: () => '' });
+    const renownWithKey = renownMod112.createRenownProviderAdapter({ getApiKey: () => 'fake_partner_key_for_test' });
+    const gcNoKey = gcMod112.createGamersClubProviderAdapter({ getApiKey: () => '' });
+    const esportalOnly = esportalMod112.createEsportalProviderAdapter();
+
+    const rResFa = await renownNoKey.resolveDemoDownload({ locale: 'fa' });
+    const rResEn = await renownNoKey.resolveDemoDownload({ locale: 'en' });
+    const rKeyRes = await renownWithKey.resolveDemoDownload({ locale: 'en' });
+    const gcResFa = await gcNoKey.resolveDemoDownload({ locale: 'fa' });
+    const esResEn = await esportalOnly.resolveDemoDownload({ locale: 'en' });
+
+    const rAcc = await renownNoKey.resolveAccount({ handle: 'demo_user' });
+    const rMatches = await renownNoKey.fetchNewMatches({ account: { accountId: '1' } });
+    const gcFb = await gcNoKey.fetchScoreboardFallback({ matchRef: 'gc-1' });
+    const esMatches = await esportalOnly.fetchNewMatches({ account: { accountId: '2' } });
+
+    const statusesFa = listProviderStatuses({ locale: 'fa' });
+    const statusesEn = listProviderStatuses({ locale: 'en' });
+    const statusMapEn = Object.fromEntries(statusesEn.map((s) => [s.id, s]));
+
+    const tiersAndMsgOk112 =
+      renownNoKey.supportTier === 'partner_required' &&
+      gcNoKey.supportTier === 'partner_required' &&
+      esportalOnly.supportTier === 'manual_import' &&
+      renownNoKey.isConfigured() === false &&
+      renownWithKey.isConfigured() === true &&
+      esportalOnly.isConfigured() === false &&
+      rResFa.status === 'partner_required' && rResFa.code === 'PARTNER_API_KEY_MISSING' &&
+      rResFa.manualImportSupported === true && rResFa.message.includes('RENOWN_API_KEY') &&
+      rResEn.message.includes('Renown') && rResEn.message.includes('RENOWN_API_KEY') &&
+      rKeyRes.code === 'PARTNER_INTEGRATION_PENDING' && rKeyRes.autoSyncReady === false &&
+      gcResFa.status === 'partner_required' && gcResFa.code === 'PARTNER_API_KEY_MISSING' &&
+      esResEn.status === 'manual_import_only' && esResEn.code === 'MANUAL_IMPORT_ONLY' &&
+      rAcc === null && Array.isArray(rMatches) && rMatches.length === 0 &&
+      gcFb === null && Array.isArray(esMatches) && esMatches.length === 0 &&
+      statusesFa.length === 6 && statusesEn.length === 6 &&
+      statusMapEn.renown.autoSyncSupported === false &&
+      statusMapEn.gamersclub.autoSyncSupported === false &&
+      statusMapEn.esportal.autoSyncSupported === false &&
+      statusMapEn.esea.upstreamProvider === 'faceit' &&
+      !containsForbiddenDriveOrApiSecret(statusesFa) &&
+      !containsForbiddenDriveOrApiSecret(statusesEn);
+
+    // 3) Strict SSRF hostname allowlist validation (skipDnsLookup for offline deterministic unit check)
+    const allowRenown = await validateProviderDemoUrl('renown', 'https://demos.renown.gg/match/123.dem.bz2', { skipDnsLookup: true, locale: 'en' });
+    const allowGc = await validateProviderDemoUrl('gamersclub', 'https://cdn.gamersclub.com.br/demos/1.dem.bz2', { skipDnsLookup: true, locale: 'en' });
+    const allowEsportal = await validateProviderDemoUrl('esportal', 'https://demos.esportal.com/m/99.dem.gz', { skipDnsLookup: true, locale: 'en' });
+
+    const expectReject112 = async (pid, url) => {
+      try {
+        await validateProviderDemoUrl(pid, url, { skipDnsLookup: true, locale: 'en' });
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    const ssrfRejects = await Promise.all([
+      expectReject112('renown', 'http://demos.renown.gg/match/1.dem'),
+      expectReject112('renown', 'https://evilrenown.gg/match/1.dem'),
+      expectReject112('renown', 'https://localhost/match/1.dem'),
+      expectReject112('renown', 'https://127.0.0.1/match/1.dem'),
+      expectReject112('renown', 'https://user:pass@demos.renown.gg/1.dem'),
+      expectReject112('renown', 'https://demos.renown.gg:8443/1.dem'),
+      expectReject112('gamersclub', 'https://demos.esportal.com/1.dem'),
+      expectReject112('esportal', 'https://evil.example.com/1.dem'),
+      expectReject112('unknown', 'https://demos.renown.gg/1.dem'),
+    ]);
+    const ssrfOk112 =
+      allowRenown.ok === true &&
+      allowGc.ok === true &&
+      allowEsportal.ok === true &&
+      ssrfRejects.every(Boolean);
+
+    // 4) Deterministic demo source tagging (never fabricates unknown uploads)
+    const tagOk112 =
+      detectDemoSourceProvider({ fileName: 'renown_mirage_2026.dem.bz2' }) === 'renown' &&
+      detectDemoSourceProvider({ fileName: 'gc_987654_inferno.dem' }) === 'gamersclub' &&
+      detectDemoSourceProvider({ fileName: 'esportal_nuke_match.dem.gz' }) === 'esportal' &&
+      detectDemoSourceProvider({ fileName: 'esea_open_dust2.dem.bz2' }) === 'esea' &&
+      detectDemoSourceProvider({ fileName: '1-faceit-ancient.dem.gz' }) === 'faceit' &&
+      detectDemoSourceProvider({ fileName: 'match730_003701234.dem.bz2' }) === 'steam' &&
+      detectDemoSourceProvider({ explicitProvider: 'gamersclub', fileName: 'custom.dem' }) === 'gamersclub' &&
+      detectDemoSourceProvider({ sourceUrl: 'https://demos.renown.gg/123.dem' }) === 'renown' &&
+      detectDemoSourceProvider({ sourceUrl: 'https://cdn.esportal.com/m/5.dem' }) === 'esportal' &&
+      detectDemoSourceProvider({ explicitProvider: 'invalid_provider', fileName: 'random_scrim.dem' }) === '';
+
+    // 5) Static hygiene: demo.routes.js wiring, zero scraping libs, zero labi/club names, zero cycles in providers/
+    const demoRoutesSrc112 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/demo.routes.js'), 'utf8');
+    const provDir112 = path.join(ROOT_DIR, 'server/services/providers');
+    const provFiles112 = fs.readdirSync(provDir112).filter((f) => f.endsWith('.js'));
+    let hygieneOk112 =
+      demoRoutesSrc112.includes('detectDemoSourceProvider') &&
+      provFiles112.length >= 8;
+    const provGraph112 = new Map();
+    for (const f of provFiles112) {
+      const src = fs.readFileSync(path.join(provDir112, f), 'utf8');
+      if (src.includes('لابی') || /(بهاره|فرتنگ|Bahare|Fartang)/i.test(src)) hygieneOk112 = false;
+      if (/\b(cheerio|puppeteer|playwright|jsdom)\b/i.test(src)) hygieneOk112 = false;
+      const deps = [];
+      for (const m of src.matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)) {
+        deps.push(path.basename(m[1]));
+      }
+      provGraph112.set(f, deps);
+    }
+    // Simple DFS cycle check inside providers/
+    const state112 = new Map();
+    const hasCycle112 = (node) => {
+      const st = state112.get(node) || 0;
+      if (st === 1) return true;
+      if (st === 2) return false;
+      state112.set(node, 1);
+      for (const next of provGraph112.get(node) || []) {
+        if (hasCycle112(next)) return true;
+      }
+      state112.set(node, 2);
+      return false;
+    };
+    for (const f of provFiles112) {
+      if (hasCycle112(f)) hygieneOk112 = false;
+    }
+
+    ok112 = Boolean(allValid112 && tiersAndMsgOk112 && ssrfOk112 && tagOk112 && hygieneOk112);
+    detail112 = `valid=${allValid112}, tiers=${tiersAndMsgOk112}, ssrf=${ssrfOk112}, tag=${tagOk112}, hygiene=${hygieneOk112}`;
+  } catch (err) {
+    ok112 = false;
+    detail112 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok112,
+    'v5.0 Action 6.2.1: Renown/Gamers Club (partner_required) & Esportal (manual_import) registered in providers/registry.js with honest messages, SSRF allowlists, demo tagging, zero scraping & cycles=0',
+    detail112,
+    'v5.0 Action 6.2.1 Partner/Manual League Adapters & Provider Registry PASSED'
+  );
+}
+
+console.log('[113] v5.0 Action 6.2.2 — Pending Imports Zero-Click UI & 6-League Provider List');
+{
+  let ok113 = false;
+  let detail113 = '';
+  try {
+    const autoSyncSrv113 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/auto-sync.js'), 'utf8');
+    const settingsJs113 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings.js'), 'utf8');
+    const settingsTabs113 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/settings/settings-tabs.js'), 'utf8');
+    const syncBar113 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/auto-sync-bar.js'), 'utf8');
+    const settingsCss113 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/settings.css'), 'utf8');
+    const shellCss113 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/shell.css'), 'utf8');
+    const swSrc113 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+
+    const apiWired113 =
+      autoSyncSrv113.includes('listProviderStatuses') &&
+      autoSyncSrv113.includes('providers: listProviderStatuses') &&
+      autoSyncSrv113.includes('pendingImports:') &&
+      autoSyncSrv113.includes('storesDriveRefreshToken: false');
+
+    const settingsWired113 =
+      settingsJs113.includes('syncRes.providers') &&
+      settingsJs113.includes('syncRes.pendingImports') &&
+      settingsTabs113.includes('settings-sync-steam-card') &&
+      settingsTabs113.includes('settings-sync-faceit-card') &&
+      settingsTabs113.includes('settings-card--collapsible') &&
+      settingsTabs113.includes('settings-sync-providers-card') &&
+      settingsTabs113.includes('settings-provider-list') &&
+      settingsTabs113.includes('sync.settingsQueueIdle') &&
+      ['steam', 'faceit', 'esea', 'renown', 'gamersclub', 'esportal'].every((id) => settingsTabs113.includes(`'${id}'`)) &&
+      settingsTabs113.includes('esc(p.label || p.id)') &&
+      settingsTabs113.includes('esc(rowSub(p))');
+
+    const barWired113 =
+      syncBar113.includes('autosync-pending-handoff') &&
+      syncBar113.includes('PROVIDER_DISPLAY_LABELS') &&
+      ['steam', 'faceit', 'esea', 'renown', 'gamersclub', 'esportal'].every((id) => syncBar113.includes(`${id}:`)) &&
+      syncBar113.includes('sync.pendingNeedsDrive') &&
+      syncBar113.includes('sync.pendingTransferring') &&
+      /import\s*\{[^}]*\bt\b[^}]*\}\s*from\s*'\.\.\/core\/ui\.js'/.test(syncBar113);
+
+    // Check logical RTL/LTR CSS for new blocks (no physical left/right)
+    const provCssBlock = settingsCss113.slice(settingsCss113.indexOf('.settings-provider-list'));
+    const handoffCssBlock = shellCss113.slice(
+      shellCss113.indexOf('.autosync-pending-handoff'),
+      shellCss113.indexOf('@media (max-width: 640px)', shellCss113.indexOf('.autosync-pending-handoff'))
+    );
+    const logicalCssOk113 =
+      provCssBlock.includes('border-block-end') &&
+      provCssBlock.includes('padding-block') &&
+      !/(?:^|[\s;{])(?:margin-left|margin-right|padding-left|padding-right|border-left|border-right)\s*:/m.test(provCssBlock) &&
+      handoffCssBlock.includes('padding-inline') &&
+      handoffCssBlock.includes('border-block-start') &&
+      !/(?:^|[\s;{])(?:margin-left|margin-right|padding-left|padding-right|border-left|border-right)\s*:/m.test(handoffCssBlock);
+
+    const swVer113 = Number(swSrc113.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+    const zeroLeakAndSw113 =
+      !settingsTabs113.slice(settingsTabs113.indexOf('settings-sync-providers-card')).includes('لابی') &&
+      !syncBar113.includes('لابی') &&
+      !/(?:localStorage|sessionStorage)\.setItem/.test(syncBar113) &&
+      swVer113 >= 100;
+
+    // Live server getUserSyncStatus shape check (no secrets)
+    const { listProviderStatuses } = await import('../../server/services/providers/registry.js');
+    const liveStatuses113 = listProviderStatuses({ locale: 'en' });
+    const liveOk113 =
+      liveStatuses113.length === 6 &&
+      liveStatuses113.some((p) => p.id === 'renown' && p.supportTier === 'partner_required') &&
+      liveStatuses113.some((p) => p.id === 'esportal' && p.supportTier === 'manual_import');
+
+    ok113 = Boolean(apiWired113 && settingsWired113 && barWired113 && logicalCssOk113 && zeroLeakAndSw113 && liveOk113);
+    detail113 = `api=${apiWired113}, settings=${settingsWired113}, bar=${barWired113}, css=${logicalCssOk113}, sw=${zeroLeakAndSw113}, live=${liveOk113}`;
+  } catch (err) {
+    ok113 = false;
+    detail113 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok113,
+    'v5.0 Action 6.2.2: Pending imports zero-click handoff in auto-sync-bar.js, flat 6-league status list in settings-tabs.js, collapsible cards preserved, logical RTL/LTR CSS, XSS esc() & SW v100 all PASS',
+    detail113,
+    'v5.0 Action 6.2.2 Pending Imports Zero-Click UI & 6-League Provider List PASSED'
+  );
+}
+
+console.log('[114] v5.0 Action 6.2.3 — Phase 6 Closing Gate (ProviderAdapter, Option A, HMAC, i18n, SW v101, cycles=0)');
+{
+  let ok114 = false;
+  let detail114 = '';
+  try {
+    const contractMod114 = await import('../../server/services/providers/contract.js');
+    const registryMod114 = await import('../../server/services/providers/registry.js');
+    const schedMod114 = await import('../../server/services/sync-scheduler.js');
+    const {
+      SYNC_STORAGE_ARCHITECTURE,
+      PROVIDER_IDS,
+      validateProviderAdapter,
+      containsForbiddenDriveOrApiSecret,
+    } = contractMod114;
+    const { listProviderAdapters, listProviderStatuses } = registryMod114;
+    const { computeFaceitWebhookHmac, verifyFaceitWebhookSignature } = schedMod114;
+
+    // 1) ProviderAdapter tier distribution & Option A invariants
+    const adapters114 = listProviderAdapters();
+    const tierCounts114 = adapters114.reduce((acc, a) => {
+      acc[a.supportTier] = (acc[a.supportTier] || 0) + 1;
+      return acc;
+    }, {});
+    const statusesFa114 = listProviderStatuses({ locale: 'fa' });
+    const statusesEn114 = listProviderStatuses({ locale: 'en' });
+    const adaptersOk114 =
+      adapters114.length === 6 &&
+      PROVIDER_IDS.length === 6 &&
+      adapters114.every((a) => validateProviderAdapter(a).ok) &&
+      tierCounts114.official_api === 2 &&
+      tierCounts114.via_partner === 1 &&
+      tierCounts114.partner_required === 2 &&
+      tierCounts114.manual_import === 1 &&
+      SYNC_STORAGE_ARCHITECTURE.mode === 'option_a_pending_queue' &&
+      SYNC_STORAGE_ARCHITECTURE.storesDriveRefreshToken === false &&
+      SYNC_STORAGE_ARCHITECTURE.storesDriveAccessToken === false &&
+      SYNC_STORAGE_ARCHITECTURE.ttlDays === 7 &&
+      !containsForbiddenDriveOrApiSecret(statusesFa114) &&
+      !containsForbiddenDriveOrApiSecret(statusesEn114);
+
+    // 2) HMAC fail-closed & constant-time verification check
+    const raw114 = Buffer.from(JSON.stringify({ event: 'match_status_finished', payload: { id: '1-p6-gate' } }));
+    const secret114 = 'phase6_gate_test_secret_value';
+    const ts114 = Math.floor(Date.now() / 1000);
+    const sig114 = computeFaceitWebhookHmac(raw114, secret114, ts114);
+    const hmacNoSecret = verifyFaceitWebhookSignature({ rawBody: raw114, signatureHeader: `sha256=${sig114}`, timestampHeader: String(ts114), secret: '' });
+    const hmacBadSig = verifyFaceitWebhookSignature({ rawBody: raw114, signatureHeader: 'sha256=deadbeef', timestampHeader: String(ts114), secret: secret114 });
+    const hmacValid = verifyFaceitWebhookSignature({ rawBody: raw114, signatureHeader: `sha256=${sig114}`, timestampHeader: String(ts114), secret: secret114 });
+    const schedSrc114 = fs.readFileSync(path.join(ROOT_DIR, 'server/services/sync-scheduler.js'), 'utf8');
+    const hmacOk114 =
+      hmacNoSecret.ok === false && hmacNoSecret.status === 503 &&
+      hmacBadSig.ok === false && hmacBadSig.status === 401 &&
+      hmacValid.ok === true &&
+      schedSrc114.includes('timingSafeEqual');
+
+    // 3) Symmetric fa/en keys (client sync namespace & server provider/webhook keys)
+    const i18nSrc114 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+    const srvLocSrc114 = fs.readFileSync(path.join(ROOT_DIR, 'server/locales/registry.js'), 'utf8');
+    const requiredClientSyncKeys114 = [
+      'pendingTransferring',
+      'pendingNeedsDrive',
+      'pendingQueuedReady',
+      'connectDriveBtn',
+      'settingsQueueActive',
+      'settingsQueueIdle',
+      'providersTitle',
+      'providersDesc',
+      'tierOfficialApi',
+      'tierViaPartner',
+      'tierPartnerRequired',
+      'tierManualImport',
+      'providerHintOptionA',
+      'providerTagManual',
+    ];
+    const requiredServerKeys114 = [
+      'providerPartnerKeyMissing',
+      'providerManualImportOnly',
+      'providerSsrfHostBlocked',
+      'syncWebhookSecretMissing',
+      'syncWebhookInvalidSig',
+      'syncWebhookDuplicateSkipped',
+    ];
+    const i18nOk114 =
+      requiredClientSyncKeys114.every((k) => (i18nSrc114.match(new RegExp(`\\b${k}:\\s*'`, 'g')) || []).length >= 2) &&
+      requiredServerKeys114.every((k) => (srvLocSrc114.match(new RegExp(`\\b${k}:\\s*'`, 'g')) || []).length >= 2);
+
+    // 4) SW v101+ with 100% /public/js/**/*.js coverage
+    const swSrc114 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVer114 = Number(swSrc114.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+    const walkJs114 = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+      const p = path.join(dir, d.name);
+      if (d.name === 'node_modules' || d.name === '.git' || d.name === 'dist') return [];
+      return d.isDirectory() ? walkJs114(p) : (p.endsWith('.js') ? [p] : []);
+    });
+    const publicJs114 = walkJs114(path.join(ROOT_DIR, 'public/js'))
+      .map((p) => '/' + path.relative(path.join(ROOT_DIR, 'public'), p).replace(/\\/g, '/'));
+    const missingSw114 = publicJs114.filter((f) => !swSrc114.includes(`'${f}'`) && !swSrc114.includes(`"${f}"`));
+    const swOk114 = swVer114 >= 101 && publicJs114.length >= 48 && missingSw114.length === 0;
+
+    // 5) Zero circular imports across server/ + public/js/ & zero labi/club leaks & zero browser-storage secrets
+    const runtimeFiles114 = [
+      ...walkJs114(path.join(ROOT_DIR, 'server')),
+      ...walkJs114(path.join(ROOT_DIR, 'public/js')),
+    ];
+    const fileSet114 = new Set(runtimeFiles114.map((f) => path.resolve(f)));
+    const graph114 = new Map();
+    for (const f of runtimeFiles114) {
+      const abs = path.resolve(f);
+      const src = fs.readFileSync(abs, 'utf8');
+      const deps = [];
+      for (const m of src.matchAll(/(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"](\.{1,2}\/[^'"]+)['"]/g)) {
+        const target = path.resolve(path.dirname(abs), m[1]);
+        if (fileSet114.has(target)) deps.push(target);
+      }
+      graph114.set(abs, deps);
+    }
+    const visitState114 = new Map();
+    let cycles114 = 0;
+    const dfs114 = (u) => {
+      visitState114.set(u, 1);
+      for (const v of graph114.get(u) || []) {
+        const st = visitState114.get(v) || 0;
+        if (st === 1) cycles114 += 1;
+        else if (st === 0) dfs114(v);
+      }
+      visitState114.set(u, 2);
+    };
+    for (const k of graph114.keys()) {
+      if ((visitState114.get(k) || 0) === 0) dfs114(k);
+    }
+
+    const phase6SensitiveFiles114 = [
+      ...walkJs114(path.join(ROOT_DIR, 'server/services/providers')),
+      path.join(ROOT_DIR, 'server/services/sync-scheduler.js'),
+      path.join(ROOT_DIR, 'public/js/components/auto-sync-bar.js'),
+    ];
+    const leaksOk114 = phase6SensitiveFiles114.every((f) => {
+      const src = fs.readFileSync(f, 'utf8');
+      return !src.includes('لابی') && !/(بهاره|فرتنگ|Bahare|Fartang)/i.test(src) && !/(?:localStorage|sessionStorage)\.setItem/.test(src);
+    });
+
+    ok114 = Boolean(adaptersOk114 && hmacOk114 && i18nOk114 && swOk114 && cycles114 === 0 && leaksOk114);
+    detail114 = `adapters=${adaptersOk114}, hmac=${hmacOk114}, i18n=${i18nOk114}, sw=${swOk114}(v${swVer114},miss=${missingSw114.length}), cycles=${cycles114}, leaks=${leaksOk114}`;
+  } catch (err) {
+    ok114 = false;
+    detail114 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok114,
+    'v5.0 Action 6.2.3 (Phase 6 Closing Gate): 6-provider contract parity, Option A lock, HMAC fail-closed, symmetric fa/en i18n, SW v101 100% coverage, cycles=0 & zero leaks all PASS',
+    detail114,
+    'v5.0 Action 6.2.3 Phase 6 Closing Gate PASSED'
+  );
+}
+
+// [115] v5.0 Action 7.1.1 — Share Card JPEG Export (Match + Season + Isolated Club 5v5)
+{
+  let ok115 = false;
+  let detail115 = '';
+  try {
+    const mod115 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/components/share-card-export.js')).href);
+    const {
+      SHARE_CARD_SCALE,
+      SHARE_CARD_OUTER_PAD,
+      SHARE_CARD_JPEG_QUALITY,
+      SHARE_CARD_BASE_WIDTH,
+      CLUB_COMPARISON_COLORS,
+      isSafeImageSrc,
+      buildMatchShareCardData,
+      buildSeasonShareCardData,
+      buildClubComparisonCardData,
+      renderShareCardToCanvas,
+    } = mod115;
+
+    const constsOk115 =
+      SHARE_CARD_SCALE === 2 &&
+      SHARE_CARD_OUTER_PAD === 14 &&
+      SHARE_CARD_JPEG_QUALITY === 0.94 &&
+      CLUB_COMPARISON_COLORS?.bahare === '#B4F71E' &&
+      CLUB_COMPARISON_COLORS?.fartang === '#E52131';
+
+    const safeImgOk115 =
+      isSafeImageSrc('/assets/maps/mirage.webp') === true &&
+      isSafeImageSrc('https://example.com/a.jpg') === true &&
+      isSafeImageSrc('javascript:alert(1)') === false &&
+      isSafeImageSrc('//evil.example/x.png') === false;
+
+    // 1) Personal match card — full metrics (fa/en) + null-safety (sparse scoreboard)
+    const fullMatch115 = {
+      id: 'm1',
+      mapName: 'de_mirage',
+      team1Score: 13,
+      team2Score: 9,
+      result: 'W',
+      date: '2026-12-20',
+      sourceProvider: 'faceit',
+      stats: { kills: 24, deaths: 14, assists: 5, adr: 96.4, hs: 54 },
+    };
+    const fullMetrics115 = {
+      kills: 24,
+      deaths: 14,
+      assists: 5,
+      adr: 96.4,
+      hs: 54,
+      kd: 1.71,
+      matchRating: { overall: 1.38 },
+      aimMechanics: { aim_rating: 78.2 },
+      flashMetrics: { best_flash_throw: { enemy_blind_duration_sec: 3.4, enemies_blinded: 2, round_number: 11 } },
+    };
+    const matchEn115 = buildMatchShareCardData(fullMatch115, fullMetrics115, { locale: 'en', playerName: 'Aria', now: new Date('2026-12-24T00:00:00Z') });
+    const matchFa115 = buildMatchShareCardData(fullMatch115, fullMetrics115, { locale: 'fa', playerName: 'آریا', now: new Date('2026-12-24T00:00:00Z') });
+    const matchSparse115 = buildMatchShareCardData({ id: 'm2', mapName: 'de_inferno', result: 'L', team1Score: 7, team2Score: 13 }, null, { locale: 'en' });
+    const matchJson115 = JSON.stringify([matchEn115, matchFa115, matchSparse115]);
+    const matchOk115 =
+      matchEn115.workspace === 'personal' &&
+      matchEn115.isRtl === false &&
+      matchFa115.isRtl === true &&
+      matchEn115.tiles.find((t) => t.key === 'matchRating')?.value === '1.38' &&
+      matchEn115.tiles.find((t) => t.key === 'aimRating')?.value === '78.2' &&
+      matchEn115.tiles.find((t) => t.key === 'bestFlash')?.value === '3.4s' &&
+      matchSparse115.tiles.find((t) => t.key === 'matchRating')?.value === '—' &&
+      matchSparse115.tiles.find((t) => t.key === 'adr')?.value === '—' &&
+      matchSparse115.tiles.find((t) => t.key === 'aimRating')?.value === '—' &&
+      matchSparse115.tiles.find((t) => t.key === 'bestFlash')?.value === '—' &&
+      matchSparse115.tiles.find((t) => t.key === 'kda')?.value === '—' &&
+      !/#B4F71E|#E52131|بهاره|فرتنگ|Bahare|Fartang|لابی/i.test(matchJson115);
+
+    // 2) Personal season card (last-10 summary + sparkline + empty null-safety)
+    const sampleSeason115 = Array.from({ length: 12 }, (_, i) => ({
+      id: `s${i}`,
+      mapName: i % 2 === 0 ? 'de_mirage' : 'de_dust2',
+      result: i % 3 === 0 ? 'L' : 'W',
+      date: `2026-12-${String(10 + i).padStart(2, '0')}`,
+      stats: { kills: 18 + (i % 5), deaths: 13, adr: 80 + i * 1.5, hs: 48 },
+      matchRating: { overall: 1.05 + i * 0.03 },
+    }));
+    const seasonEn115 = buildSeasonShareCardData(sampleSeason115, { windowSize: 10, locale: 'en', now: new Date('2026-12-24T00:00:00Z') });
+    const seasonEmpty115 = buildSeasonShareCardData([], { windowSize: 10, locale: 'fa' });
+    const seasonOk115 =
+      seasonEn115.workspace === 'personal' &&
+      seasonEn115.matchCount === 10 &&
+      seasonEn115.sparkline.values.length === 10 &&
+      Boolean(seasonEn115.strongest?.label) &&
+      Boolean(seasonEn115.weakest?.label) &&
+      seasonEmpty115.tiles.every((t) => t.value === '—') &&
+      !/#B4F71E|#E52131|بهاره|فرتنگ|Bahare|Fartang|لابی/i.test(JSON.stringify([seasonEn115, seasonEmpty115]));
+
+    // 3) Isolated 5v5 club comparison card preserves #B4F71E and #E52131
+    const clubCard115 = buildClubComparisonCardData({
+      mapName: 'de_nuke',
+      teamAScore: 13,
+      teamBScore: 10,
+      date: '2026-12-21',
+      comparisonRows: [{ label: 'ADR', valueA: 88, valueB: 79 }],
+    }, { locale: 'fa' });
+    const clubOk115 =
+      clubCard115.workspace === 'club_lobby' &&
+      clubCard115.teamA.color === '#B4F71E' &&
+      clubCard115.teamB.color === '#E52131' &&
+      clubCard115.comparisonRows.length === 1;
+
+    // 4) Mock Canvas2D render test — verifies scale=2, 14px pad, RTL/LTR direction & club colors drawn
+    const makeMockCanvas115 = () => {
+      const ops = { fillTexts: [], directions: [], colors: [] };
+      const grad = { addColorStop() {} };
+      const ctx = {
+        direction: 'ltr',
+        textAlign: 'left',
+        textBaseline: 'alphabetic',
+        font: '',
+        globalAlpha: 1,
+        lineWidth: 1,
+        set fillStyle(v) { ops.colors.push(String(v)); },
+        set strokeStyle(v) { ops.colors.push(String(v)); },
+        scale() {},
+        fillRect() {},
+        beginPath() {},
+        closePath() {},
+        moveTo() {},
+        lineTo() {},
+        quadraticCurveTo() {},
+        arc() {},
+        fill() {},
+        stroke() {},
+        save() {},
+        restore() {},
+        clip() {},
+        drawImage() {},
+        createLinearGradient: () => grad,
+        measureText: (s) => ({ width: String(s || '').length * 7 }),
+        fillText(txt) {
+          ops.fillTexts.push(String(txt));
+          ops.directions.push(ctx.direction);
+        },
+      };
+      return {
+        canvas: {
+          width: 0,
+          height: 0,
+          getContext: () => ctx,
+          toDataURL: (mime, q) => `data:${mime};q=${q};base64,MOCK`,
+        },
+        ops,
+      };
+    };
+    const mMock115 = makeMockCanvas115();
+    const sMock115 = makeMockCanvas115();
+    const cMock115 = makeMockCanvas115();
+    const rMatch115 = renderShareCardToCanvas(matchFa115, { canvas: mMock115.canvas });
+    const rSeason115 = renderShareCardToCanvas(seasonEn115, { canvas: sMock115.canvas });
+    const rClub115 = renderShareCardToCanvas(clubCard115, { canvas: cMock115.canvas });
+    const canvasOk115 =
+      rMatch115.width === (SHARE_CARD_BASE_WIDTH + 28) * 2 &&
+      rMatch115.outerPad === 14 &&
+      rMatch115.scale === 2 &&
+      mMock115.ops.directions.includes('rtl') &&
+      !mMock115.ops.colors.includes('#B4F71E') &&
+      !mMock115.ops.colors.includes('#E52131') &&
+      rSeason115.width === (SHARE_CARD_BASE_WIDTH + 28) * 2 &&
+      sMock115.ops.fillTexts.some((t) => t.includes('Last 10 Matches')) &&
+      !sMock115.ops.colors.includes('#B4F71E') &&
+      rClub115.scale === 2 &&
+      cMock115.ops.colors.includes('#B4F71E') &&
+      cMock115.ops.colors.includes('#E52131');
+
+    // 5) Wiring, SW v102+, i18n symmetry, security hygiene
+    const shareSrc115 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/share-card-export.js'), 'utf8');
+    const mvSrc115 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js'), 'utf8');
+    const mSrc115 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const dSrc115 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/dashboard.js'), 'utf8');
+    const swSrc115 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const i18nSrc115 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+
+    const swVer115 = Number(swSrc115.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+    const wiringOk115 =
+      mvSrc115.includes('data-matches-action="export-match-jpeg"') &&
+      mSrc115.includes('exportMatchShareCardJpeg') &&
+      mSrc115.includes("act === 'export-match-jpeg'") &&
+      dSrc115.includes('data-dash-action="export-season-jpeg"') &&
+      dSrc115.includes('exportSeasonShareCardJpeg') &&
+      dSrc115.includes("action === 'export-season-jpeg'") &&
+      swVer115 >= 102 &&
+      swSrc115.includes('/js/components/share-card-export.js');
+
+    const hygieneOk115 =
+      !/(?:localStorage|sessionStorage)\./.test(shareSrc115) &&
+      !/window\.(?:alert|confirm|open)\s*\(/.test(shareSrc115) &&
+      !shareSrc115.includes('لابی') &&
+      shareSrc115.includes("img.crossOrigin = 'anonymous'") &&
+      shareSrc115.includes("toDataURL('image/jpeg', SHARE_CARD_JPEG_QUALITY)");
+
+    const requiredI18n115 = ['exportMatchBtn', 'exportSeasonBtn', 'exportSuccess', 'exportError', 'matchKicker', 'seasonKicker', 'clubKicker', 'seasonTitle', 'metricMatchRating', 'metricAimRating', 'metricBestFlash'];
+    const i18nOk115 = requiredI18n115.every((k) => (i18nSrc115.match(new RegExp(`\\b${k}:\\s*'`, 'g')) || []).length >= 2);
+
+    ok115 = Boolean(constsOk115 && safeImgOk115 && matchOk115 && seasonOk115 && clubOk115 && canvasOk115 && wiringOk115 && hygieneOk115 && i18nOk115);
+    detail115 = `consts=${constsOk115}, safeImg=${safeImgOk115}, match=${matchOk115}, season=${seasonOk115}, club=${clubOk115}, canvas=${canvasOk115}, wiring=${wiringOk115}(sw=v${swVer115}), hygiene=${hygieneOk115}, i18n=${i18nOk115}`;
+  } catch (err) {
+    ok115 = false;
+    detail115 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok115,
+    'v5.0 Action 7.1.1: share-card-export.js Canvas2D JPEG engine (scale=2, pad=14, CORS-safe, fa/en RTL/LTR, null-safe, isolated #B4F71E/#E52131 club card), UI wiring, i18n & SW v102',
+    detail115,
+    'v5.0 Action 7.1.1 Share Card JPEG Export PASSED'
   );
 }
 

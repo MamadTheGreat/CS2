@@ -521,6 +521,107 @@
           "format": "date-time"
         }
       }
+    },
+    "PendingImportRecord": {
+      "title": "PendingImportRecord",
+      "description": "Option A temporary encrypted match import queue envelope (7-day TTL, AES-256-GCM + AAD bound to UID) drained automatically to user's personal Google Drive CS2 Data folder on app open. Zero Google Drive Refresh Tokens, access tokens, or API keys are ever stored.",
+      "type": "object",
+      "required": [
+        "id",
+        "ownerUid",
+        "provider",
+        "externalMatchKey",
+        "status",
+        "v",
+        "iv",
+        "tag",
+        "ct",
+        "createdAt",
+        "updatedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_:-]+$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["steam", "faceit", "esea", "renown", "gamersclub", "esportal"]
+        },
+        "externalMatchKey": {
+          "type": "string",
+          "description": "Deduplication key for the upstream match (e.g. steam_share:<matchId> or faceit:<matchId>).",
+          "minLength": 4,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_.:-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "transferring", "transferred", "expired", "failed"]
+        },
+        "v": {
+          "type": "integer",
+          "description": "Encrypted envelope format version (1)."
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "ct": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 32768,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "mapId": {
+          "type": "string",
+          "enum": ["", "mirage", "inferno", "dust2", "nuke", "ancient", "anubis", "overpass", "train", "vertigo"]
+        },
+        "sourceSha256": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^([a-fA-F0-9]{64})?$"
+        },
+        "replaySizeBytes": {
+          "type": "integer",
+          "description": "Optional byte size of associated replay.bin.gz asset (0..10485760)."
+        },
+        "errorCode": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_-]*$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Strict 7-day maximum TTL expiration timestamp."
+        }
+      }
     }
   },
   "firestore": {
@@ -555,6 +656,10 @@
     "/users/{uid}/vault/sync": {
       "schema": { "$ref": "#/entities/EncryptedSyncVault" },
       "description": "Server-encrypted AES-256-GCM Steam/FACEIT Auto-Sync envelope persisted across server restarts without plaintext secrets."
+    },
+    "/users/{uid}/pending_imports/{importId}": {
+      "schema": { "$ref": "#/entities/PendingImportRecord" },
+      "description": "Option A temporary encrypted match import queue (7-day TTL, zero Google Drive Refresh Tokens) drained to CS2 Data on app open."
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminRoleDoc" },

@@ -430,6 +430,7 @@ export function renderMistakesSectionHtml(
   {
     locale = getLocale(),
     severityFilter = 'all',
+    highlightedMistake = null,
     addedIds = null,
     savingId = '',
     hasDemo = false,
@@ -624,13 +625,27 @@ export function renderMistakesSectionHtml(
               ? trMistake(locale, 'mistakes.btnAddedTodo', null, isFa ? 'به To-Do اضافه شد' : 'Added to To-Do')
               : trMistake(locale, 'mistakes.btnAddTodo', null, isFa ? 'افزودن به To-Do تمرین' : 'Add to Practice To-Do');
           const askLabel = trMistake(locale, 'mistakes.btnAskCoach', null, isFa ? 'پرسش از مربی دربارهٔ این اشتباه' : 'Ask Coach about this mistake');
+          const hlCode = String(highlightedMistake?.code || '').trim().toUpperCase();
+          const hlRound = highlightedMistake?.roundNumber != null ? Number(highlightedMistake.roundNumber) : null;
+          const isHighlighted = Boolean(
+            (hlCode || hlRound !== null) &&
+              (!hlCode || String(m.code || '').trim().toUpperCase() === hlCode) &&
+              (hlRound === null || Number(m.round_number) === hlRound)
+          );
+          const highlightBadgeLabel = trMistake(
+            locale,
+            'chat.actionMistakeHighlightBadge',
+            null,
+            isFa ? 'پیشنهاد مربی' : 'Coach Focus'
+          );
 
           return `
-            <article class="match-mistake-card match-mistake-card--${sev}" data-mistake-card data-mistake-id="${esc(mid)}" data-mistake-code="${esc(m.code)}" data-mistake-severity="${sev}">
+            <article class="match-mistake-card match-mistake-card--${sev}${isHighlighted ? ' is-highlighted' : ''}" data-mistake-card data-mistake-id="${esc(mid)}" data-mistake-code="${esc(m.code)}" data-mistake-severity="${sev}" data-mistake-round="${esc(m.round_number ?? '')}"${isHighlighted ? ' data-mistake-highlighted="1"' : ''}>
               <div class="match-mistake-card__top">
                 <div class="match-mistake-card__badges">
                   <span class="match-mistake-sev match-mistake-sev--${sev}">${esc(sevBadgeLabels[sev])}</span>
                   ${catLabel ? `<span class="match-mistake-cat">${esc(catLabel)}</span>` : ''}
+                  ${isHighlighted ? `<span class="match-mistake-focus-badge" data-mistake-focus-badge>${esc(highlightBadgeLabel)}</span>` : ''}
                 </div>
                 <span class="match-mistake-meta">${esc(roundText)} · <span class="dir-ltr">${esc(calloutText)}</span></span>
               </div>
@@ -2382,6 +2397,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
     return renderMistakesSectionHtml(mistakesState, match, {
       locale,
       severityFilter: localState.mistakeSeverity || 'all',
+      highlightedMistake: localState.highlightedMistake || null,
       addedIds: localState.addedMistakeIds || null,
       savingId: localState.savingMistakeId || '',
       hasDemo,
@@ -2500,6 +2516,7 @@ export function renderDetailHtml(localState, locale = getLocale()) {
           </div>
         </div>
         <div class="match-hero__actions">
+          <button type="button" class="btn btn--outline btn--sm" data-matches-action="export-match-jpeg">${esc(t('shareCard.exportMatchBtn', {}, isFa ? 'خروجی JPEG' : 'Export JPEG'))}</button>
           <button type="button" class="btn btn--accent-outline btn--sm" data-matches-action="ask-match-coach">${esc(isFa ? 'تحلیل با مربی AI' : 'Ask AI Coach')}</button>
           <button type="button" class="btn btn--outline btn--sm" data-matches-action="edit-match">${esc(isFa ? 'ویرایش' : 'Edit')}</button>
           <button type="button" class="btn btn--outline btn--sm" data-matches-action="delete-match">${esc(isFa ? 'حذف' : 'Delete')}</button>

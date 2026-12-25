@@ -831,3 +831,29 @@
   text-align: start;
 }
 
+/* --- Quick Coach Actions Deck (v5.0 Action 5.2.1) --- */
+.coach-actions-deck {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding-block: var(--sp-4);
+  padding-inline: var(--sp-5);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+}
+
+.coach-actions-deck__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+@media (max-width: 720px) {
+  .coach-actions-deck {
+    padding-block: var(--sp-3);
+    padding-inline: var(--sp-3);
+  }
+}
+

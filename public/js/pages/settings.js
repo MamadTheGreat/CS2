@@ -123,6 +123,14 @@ export async function mount(container, { router } = {}) {
       steamApiConfigured: true,
       faceitApiConfigured: true,
     },
+    providers: [],
+    pendingImports: {
+      mode: 'option_a_pending_queue',
+      count: 0,
+      transferredCount: 0,
+      ttlDays: 7,
+      storesDriveRefreshToken: false,
+    },
   };
 
   const busy = {
@@ -281,6 +289,12 @@ export async function mount(container, { router } = {}) {
         if (syncRes.queue && typeof syncRes.queue === 'object') syncState.queue = syncRes.queue;
         if (syncRes.capabilities && typeof syncRes.capabilities === 'object') {
           syncState.capabilities = { ...syncState.capabilities, ...syncRes.capabilities };
+        }
+        if (Array.isArray(syncRes.providers)) {
+          syncState.providers = syncRes.providers;
+        }
+        if (syncRes.pendingImports && typeof syncRes.pendingImports === 'object') {
+          syncState.pendingImports = { ...syncState.pendingImports, ...syncRes.pendingImports };
         }
         if (syncRes.syncVault?.ct) {
           void persistSyncVaultRecord(syncRes.syncVault, syncState.meta, { force: false });

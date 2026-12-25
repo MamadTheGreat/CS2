@@ -3,6 +3,7 @@
  * background auto-sync triggering, and streaming completed demos to personal Drive ("CS2 Data").
  */
 import { resolveRequestLocale, tServer } from '../locales/registry.js';
+import { getFaceitWebhookSecret } from '../config/env.js';
 import { createError } from '../middleware/security-headers.js';
 import { checkPublicRouteRateLimit, checkToolsRateLimit } from '../middleware/rate-limit.js';
 import {
@@ -15,6 +16,12 @@ import {
   restoreUserSyncVault,
   runUserAutoSync,
 } from '../services/auto-sync.js';
+import {
+  extractFaceitWebhookEvent,
+  faceitWebhookDedupeCache,
+  syncPollingScheduler,
+  verifyFaceitWebhookSignature,
+} from '../services/sync-scheduler.js';
 
 function extractPersonalDriveToken(req) {
   const headerToken = String(
@@ -49,7 +56,15 @@ export function sanitizeExplicitReplayUrls(raw) {
   return out;
 }
 
-export function registerSyncRoutes(app, { requirePlayerAuth }) {
+export function registerSyncRoutes(
+  app,
+  {
+    requirePlayerAuth,
+    getWebhookSecretFn = getFaceitWebhookSecret,
+    webhookDedupeCache = faceitWebhookDedupeCache,
+    onFaceitWebhookMatch = (evt) => syncPollingScheduler.scheduleWebhookTrigger(evt),
+  } = {}
+) {
   app.get('/api/sync/status', async (req, res, next) => {
     try {
       const auth = await requirePlayerAuth(req);
@@ -249,6 +264,93 @@ export function registerSyncRoutes(app, { requirePlayerAuth }) {
         locale,
       });
       res.json(out);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Optional FACEIT webhook endpoint (fail-closed HMAC-SHA256 verification + 24h dedupe)
+  app.post('/api/sync/webhooks/faceit', async (req, res, next) => {
+    try {
+      checkPublicRouteRateLimit(req, {
+        bucket: 'sync_webhook_faceit',
+        maxCount: 60,
+        windowMs: 60_000,
+      });
+
+      const signatureHeader = String(
+        req?.headers?.['x-faceit-signature'] ||
+          req?.headers?.['faceit-signature'] ||
+          req?.headers?.['x-hub-signature-256'] ||
+          ''
+      ).trim();
+      const timestampHeader = String(
+        req?.headers?.['x-faceit-timestamp'] ||
+          req?.headers?.['x-webhook-timestamp'] ||
+          ''
+      ).trim();
+      const deliveryIdHeader = String(
+        req?.headers?.['x-faceit-delivery'] ||
+          req?.headers?.['x-webhook-id'] ||
+          ''
+      ).trim();
+
+      const rawBody = Buffer.isBuffer(req?.rawBody) || typeof req?.rawBody === 'string'
+        ? req.rawBody
+        : null;
+
+      const sigCheck = verifyFaceitWebhookSignature({
+        rawBody,
+        signatureHeader,
+        timestampHeader,
+        secret: getWebhookSecretFn(),
+      });
+      if (!sigCheck.ok) {
+        return res.status(sigCheck.status).json({
+          ok: false,
+          code: sigCheck.code,
+        });
+      }
+
+      const body = req.body && typeof req.body === 'object' ? req.body : null;
+      const evt = extractFaceitWebhookEvent(body, { deliveryIdHeader });
+      if (!evt.ok) {
+        return res.status(400).json({
+          ok: false,
+          code: evt.code,
+        });
+      }
+      if (evt.ignored) {
+        return res.status(200).json({
+          ok: true,
+          status: 'ignored',
+          code: evt.code,
+        });
+      }
+
+      const isNew = webhookDedupeCache.markIfNew(evt.dedupeKey);
+      if (!isNew) {
+        return res.status(200).json({
+          ok: true,
+          status: 'duplicate_skipped',
+          code: 'DUPLICATE_WEBHOOK_DELIVERY',
+          matchId: evt.matchId,
+          provider: evt.provider,
+        });
+      }
+
+      if (typeof onFaceitWebhookMatch === 'function') {
+        await Promise.resolve(onFaceitWebhookMatch(evt));
+      }
+
+      return res.status(200).json({
+        ok: true,
+        status: 'accepted',
+        code: 'WEBHOOK_ACCEPTED',
+        provider: evt.provider,
+        matchId: evt.matchId,
+        externalMatchKey: evt.externalMatchKey,
+      });
     } catch (err) {
       next(err);
     }

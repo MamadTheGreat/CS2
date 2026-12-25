@@ -52,6 +52,7 @@ export function runStaticRulesAudit(rulesText: string, blueprintJson: any): void
   assert.match(rulesText, /isValidAdminDoc\(/);
   assert.match(rulesText, /isValidEncryptedByokVault\(/);
   assert.match(rulesText, /isValidEncryptedSyncVault\(/);
+  assert.match(rulesText, /isValidPendingImport\(/);
   assert.match(rulesText, /request\.time/);
   assert.match(rulesText, /affectedKeys\(\)\.hasOnly\(/);
 
@@ -105,9 +106,12 @@ try {
       expect(blueprint.firestore['/users/{uid}/vault/gemini']).toBeDefined();
       expect(blueprint.firestore['/users/{uid}/vault/sync']).toBeDefined();
       expect(blueprint.entities.EncryptedSyncVault).toBeDefined();
+      expect(blueprint.firestore['/users/{uid}/pending_imports/{importId}']).toBeDefined();
+      expect(blueprint.entities.PendingImportRecord).toBeDefined();
       expect(blueprint.firestore['/admins/{uid}']).toBeDefined();
       expect(rulesText).toContain('isValidEncryptedByokVault(');
       expect(rulesText).toContain('isValidEncryptedSyncVault(');
+      expect(rulesText).toContain('isValidPendingImport(');
     });
 
     test('Pillar 3 & 5: Strict Tenant Isolation (User A cannot access User B data)', () => {
@@ -190,6 +194,49 @@ try {
       expect(syncBlock).toContain('incoming().updatedAt == request.time');
       expect(syncBlock).toContain('exists(/databases/$(database)/documents/users/$(uid))');
       expect(syncBlock).toContain('affectedKeys().hasOnly([');
+    });
+
+    test('Pillar 8c: Option A Pending Imports Queue (/users/{uid}/pending_imports/{importId}) Isolation, 7d TTL & Zero Drive Tokens', () => {
+      const piProps = blueprint.entities.PendingImportRecord?.properties || {};
+      expect(piProps.refreshToken).toBeUndefined();
+      expect(piProps.driveRefreshToken).toBeUndefined();
+      expect(piProps.driveAccessToken).toBeUndefined();
+      expect(piProps.driveToken).toBeUndefined();
+      expect(piProps.accessToken).toBeUndefined();
+      expect(piProps.steamAuthCode).toBeUndefined();
+      expect(piProps.steamApiKey).toBeUndefined();
+      expect(piProps.faceitApiKey).toBeUndefined();
+      expect(piProps.ct?.maxLength).toBe(32768);
+      expect(piProps.expiresAt).toBeDefined();
+
+      const validatorIdx = rulesText.indexOf('function isValidPendingImport(');
+      const validatorBlock = rulesText.slice(validatorIdx, rulesText.indexOf('match /admins/{uid}'));
+      expect(validatorBlock).toContain('data.v == 1');
+      expect(validatorBlock).toContain("data.provider in ['steam', 'faceit', 'esea', 'renown', 'gamersclub', 'esportal']");
+      expect(validatorBlock).toContain("data.status in ['pending', 'transferring', 'transferred', 'expired', 'failed']");
+      expect(validatorBlock).toContain("data.iv.matches('^[A-Za-z0-9+/=]+$')");
+      expect(validatorBlock).toContain("data.tag.matches('^[A-Za-z0-9+/=]+$')");
+      expect(validatorBlock).toContain("data.ct.matches('^[A-Za-z0-9+/=]+$')");
+      expect(validatorBlock).toContain('data.ct.size() <= 32768');
+      expect(validatorBlock).toContain("data.replaySizeBytes <= 10485760");
+      expect(validatorBlock).toContain("data.sourceSha256.matches('^([a-fA-F0-9]{64})?$')");
+      expect(validatorBlock).not.toContain('refreshToken');
+      expect(validatorBlock).not.toContain('driveToken');
+      expect(validatorBlock).not.toContain('steamAuthCode');
+
+      const piBlock = rulesText.slice(rulesText.indexOf('match /pending_imports/{importId}'));
+      expect(piBlock).toContain('allow get: if isValidId(importId) && isValidUserUid(uid) && (isOwner(uid) || isAdmin());');
+      expect(piBlock).toContain('allow list: if isValidUserUid(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerUid == uid;');
+      expect(piBlock).toContain("incoming().status == 'pending'");
+      expect(piBlock).toContain("incoming().expiresAt <= request.time + duration.value(7, 'd')");
+      expect(piBlock).toContain('incoming().id == existing().id');
+      expect(piBlock).toContain('incoming().ownerUid == existing().ownerUid');
+      expect(piBlock).toContain('incoming().provider == existing().provider');
+      expect(piBlock).toContain('incoming().externalMatchKey == existing().externalMatchKey');
+      expect(piBlock).toContain('incoming().createdAt == existing().createdAt');
+      expect(piBlock).toContain('incoming().expiresAt == existing().expiresAt');
+      expect(piBlock).toContain("existing().status in ['pending', 'transferring', 'failed']");
+      expect(piBlock).toContain('affectedKeys().hasOnly([');
     });
 
     test('Dirty Dozen Adversarial Payload Matrix (12 Invariants)', () => {

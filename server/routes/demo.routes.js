@@ -30,6 +30,7 @@ import {
   validateDemoFileHeaderOnDisk,
   validateDemoDownloadUrl,
 } from '../services/demo-security.js';
+import { detectDemoSourceProvider } from '../services/providers/registry.js';
 import {
   getDemoQueueStats,
   removeJobFromDemoQueue,
@@ -306,6 +307,10 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         outDir,
         isCompressed,
         sourceFileName: safeDemFileName,
+        syncSource: detectDemoSourceProvider({
+          explicitProvider: typeof payload.sourceProvider === 'string' ? payload.sourceProvider : '',
+          fileName: safeDemFileName,
+        }),
         fileSize,
         totalChunks,
         receivedChunks: 0,

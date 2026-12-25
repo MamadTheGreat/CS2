@@ -13,6 +13,12 @@ import { computeRankBenchmarkComparison } from '../rank-engine.js';
 import { personalMapAdviceEngine, computeLobbyTacticalAnalysis } from '../map-advice.js';
 import { sanitizeRadarFocusInput } from './calibration-policy.js';
 import { computeMultiMatchTrends, compareGroupVsPersonalProfiles } from './trends-comparison.js';
+import {
+  STATIC_CLUB_NAME_LEAK_RE,
+  containsClubNameLeak,
+  extractDynamicClubTerms,
+  scrubClubLeaksInValue,
+} from '../ai-tools/ownership-guard.js';
 
 export function buildPersonalDemoArchivesList(personalMatches = []) {
   return (Array.isArray(personalMatches) ? personalMatches : [])
@@ -525,12 +531,11 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
   };
 }
 
-const CLUB_NAME_LEAK_RE = /بهاره|فرتنگ|bahare|fartang/i;
-
-export function sanitizePersonalFrequentTeammatesInput(raw) {
+export function sanitizePersonalFrequentTeammatesInput(raw, opt = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const rawList = Array.isArray(raw.teammates) ? raw.teammates : null;
   if (!rawList || !rawList.length) return null;
+  const dynamicClubTerms = Array.isArray(opt?.dynamicClubTerms) ? opt.dynamicClubTerms : [];
 
   const nullableFinite = (val, decimals = 1, min = -Infinity, max = Infinity) => {
     if (val === null || val === undefined || val === '') return null;
@@ -545,7 +550,7 @@ export function sanitizePersonalFrequentTeammatesInput(raw) {
   for (const item of rawList) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const name = clean(item.name || '', 48);
-    if (!name || CLUB_NAME_LEAK_RE.test(name)) continue;
+    if (!name || STATIC_CLUB_NAME_LEAK_RE.test(name) || containsClubNameLeak(name, { dynamicClubTerms, includeClubCopy: true })) continue;
     const games = Math.floor(Number(item.games_together));
     if (!Number.isFinite(games) || games < 1) continue;
 
@@ -886,6 +891,7 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
   const coachingMode = dataSource === 'personal' ? 'solo_pro' : dataSource === 'both' ? 'dual_compare' : 'lobby_5v5';
   const includeGroup = dataSource !== 'personal';
   const includePersonal = dataSource !== 'group';
+  const dynamicClubTerms = coachingMode === 'solo_pro' ? extractDynamicClubTerms(data) : [];
 
   const teams = Array.isArray(data.teams) ? data.teams : [];
   const maps = Array.isArray(data.maps) ? data.maps : [];
@@ -1390,7 +1396,7 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
       )
     : null;
   const effectiveFrequentTeammates = includePersonal
-    ? sanitizePersonalFrequentTeammatesInput(personalOpt?.personalFrequentTeammates || null)
+    ? sanitizePersonalFrequentTeammatesInput(personalOpt?.personalFrequentTeammates || null, { dynamicClubTerms })
     : null;
   const demoSummarySnapshot = effectiveDemoSnapshotSrc ? {
     demosAnalyzedCount: effectiveDemoSnapshotSrc.demosAnalyzedCount || 1,
@@ -1421,7 +1427,7 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
     mistakesSummary: effectiveMistakesSummary,
   } : null;
 
-  return {
+  const ctxOut = {
     locale,
     dataSource,
     coachingMode,
@@ -1597,8 +1603,46 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
       if (!scopedMatchDemoCoaching) return {};
       const srcStr = String(scopedMatchDemoCoaching.source || '').toLowerCase();
       if (!includePersonal && srcStr.startsWith('personal')) return {};
+      if (!includeGroup && srcStr.startsWith('group')) return {};
       return { scopedMatchDemoCoaching };
     })(),
     ...(personalOpt?.playerCalibration ? { playerCalibration: personalOpt.playerCalibration } : {}),
   };
+
+  if (coachingMode === 'solo_pro') {
+    const scrubOpts = {
+      dynamicClubTerms,
+      includeClubCopy: true,
+      preserveKeys: [
+        'id',
+        'personalMatchId',
+        'siteMatchId',
+        'matchId',
+        'categoryId',
+        'folderId',
+        'matchFileId',
+        'rawFileId',
+        'reportFileId',
+        'source',
+        'coachingMode',
+        'dataSource',
+        'locale',
+        'mode',
+        'metricKey',
+        'code',
+        'isPersonalMatch',
+        'hasDemoArchive',
+      ],
+    };
+    ctxOut.activeScope = scrubClubLeaksInValue(ctxOut.activeScope, scrubOpts);
+    ctxOut.demoArchives = scrubClubLeaksInValue(ctxOut.demoArchives, scrubOpts);
+    if (ctxOut.personalSteamWorkspace) {
+      ctxOut.personalSteamWorkspace = scrubClubLeaksInValue(ctxOut.personalSteamWorkspace, scrubOpts);
+    }
+    if (ctxOut.scopedMatchDemoCoaching) {
+      ctxOut.scopedMatchDemoCoaching = scrubClubLeaksInValue(ctxOut.scopedMatchDemoCoaching, scrubOpts);
+    }
+  }
+
+  return ctxOut;
 }

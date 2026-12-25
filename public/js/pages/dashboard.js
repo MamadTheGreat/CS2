@@ -41,6 +41,7 @@ import { mountTrendChart, TREND_METRIC_PRESETS } from '../components/trend-chart
 import { maybeShowOnboarding } from '../components/onboarding-modal.js';
 import { maybeStartWorkspaceTour } from '../components/workspace-tour.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
+import { exportSeasonShareCardJpeg } from '../components/share-card-export.js';
 import {
   formatMapLabel,
   getMapThumbnailUrl,
@@ -631,6 +632,7 @@ export function renderDashboardHtml({
         </div>
       </div>
       <div class="dash-hero__actions">
+        ${kpis.total > 0 ? `<button type="button" class="btn btn--ghost btn--sm" data-dash-action="export-season-jpeg">${esc(t('shareCard.exportSeasonBtn', {}, isFa ? 'کارت خلاصه JPEG' : 'Summary JPEG'))}</button>` : ''}
         ${hasDriveToken ? `<button type="button" class="btn btn--ghost btn--sm" data-dash-action="sync"${isDriveLoading ? ' disabled' : ''}>${esc(t('personal.syncBtn', {}, isFa ? 'همگام‌سازی' : 'Sync'))}</button>` : ''}
         <a class="btn btn--primary" href="/upload" data-nav-link>${esc(isFa ? 'آپلود دمو' : 'Upload Demo')}</a>
       </div>
@@ -1036,6 +1038,24 @@ export async function mount(ctx) {
       }
       if (action === 'sync') {
         await handleSync();
+        return;
+      }
+      if (action === 'export-season-jpeg') {
+        const snapNow = getState();
+        const allMatches = Array.isArray(snapNow.matches) ? snapNow.matches : [];
+        const mapSummary = computeBestAndWorstMaps(allMatches);
+        actionBtn.disabled = true;
+        try {
+          await exportSeasonShareCardJpeg(allMatches, {
+            windowSize: trendWindow,
+            trendSeries: buildDashboardTrendSeries(allMatches, currentTrendSeries),
+            bestMap: mapSummary?.best || null,
+            playerName: String(getActivePlayer()?.name || snapNow.session?.player?.name || ''),
+            locale: getLocale(),
+          });
+        } finally {
+          if (!destroyed) actionBtn.disabled = false;
+        }
         return;
       }
       if (action === 'ask-gap') {

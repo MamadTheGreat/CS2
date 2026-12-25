@@ -5,6 +5,7 @@ import {
   PORT,
   APP_ROLE,
   QUEUE_DRIVER,
+  SYNC_POLLING_ENABLED,
   shouldRunWebServer,
   shouldRunQueueWorker,
 } from './server/config/env.js';
@@ -18,6 +19,7 @@ import { createAuthGuards } from './server/middleware/auth.js';
 import { redactApiKeySecrets } from './server/services/byok.js';
 import { redactSyncSecrets } from './server/services/sync-vault.js';
 import { redactFaceitSecrets } from './server/services/faceit.js';
+import { syncPollingScheduler } from './server/services/sync-scheduler.js';
 import {
   prepareAndUploadDemoArchive,
   commitDemoArchiveRecord,
@@ -50,7 +52,14 @@ const __dirname = path.dirname(__filename);
 const app = express();
 applySecurityHeaders(app);
 app.use('/api', createGlobalApiRateLimiter({ bucket: 'api_global', maxCount: 180, windowMs: 60_000 }));
-app.use(express.json({ limit: '18mb' }));
+app.use(express.json({
+  limit: '18mb',
+  verify: (req, _res, buf) => {
+    if (req?.originalUrl && req.originalUrl.startsWith('/api/sync/webhooks/')) {
+      req.rawBody = Buffer.from(buf);
+    }
+  },
+}));
 
 const aiCache = new Map();
 const aiInFlight = new Map();
@@ -94,6 +103,10 @@ const redactAllServerSecrets = (val) =>
 app.use('/api', createApiNotFoundHandler());
 app.use(createCentralErrorHandler({ redactSecrets: redactAllServerSecrets }));
 
+if (shouldRunQueueWorker(APP_ROLE) && SYNC_POLLING_ENABLED) {
+  syncPollingScheduler.start();
+}
+
 if (shouldRunWebServer(APP_ROLE)) {
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`MatchMind CS2 server running at http://0.0.0.0:${PORT} (role=${APP_ROLE}, queue=${QUEUE_DRIVER})`);
@@ -104,7 +117,10 @@ if (shouldRunWebServer(APP_ROLE)) {
   httpServer.keepAliveTimeout = 120 * 1000;
 } else if (shouldRunQueueWorker(APP_ROLE)) {
   console.log(`MatchMind CS2 demo worker started (role=${APP_ROLE}, queue=${QUEUE_DRIVER})`);
-  const shutdown = () => process.exit(0);
+  const shutdown = () => {
+    syncPollingScheduler.stop();
+    process.exit(0);
+  };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 }
