@@ -76,6 +76,7 @@ import {
 } from '../../server/services/sync-vault.js';
 import {
   applySecurityHeaders,
+  buildContentSecurityPolicy,
   createCentralErrorHandler,
 } from '../../server/middleware/security-headers.js';
 import { resolveClientIpKey } from '../../server/middleware/rate-limit.js';
@@ -942,13 +943,45 @@ function runRt7PollutionAndHeaders() {
     'Content-Security-Policy strict script-src (no unsafe-eval, no unsafe-inline)',
     scriptSrc ? `script-src=${scriptSrc}` : 'Missing Content-Security-Policy header in server/middleware/security-headers.js'
   );
+  const frameMatch = csp.match(/(?:^|;\s*)frame-ancestors\s+([^;]+)/i);
+  const frameVal = frameMatch ? frameMatch[1].trim() : '';
+  const hasStrictFrameAncestors =
+    Boolean(frameVal) &&
+    !/\*/.test(frameVal) &&
+    !/http:\/\//i.test(frameVal) &&
+    (frameVal === "'none'" ||
+      frameVal.split(/\s+/).every((tok) => tok === "'self'" || /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(tok)));
+
+  // Also verify standalone default (with runtime CSP_HEADER_VALUE/CSP_FRAME_ANCESTORS cleared) falls back to 'none' + X-Frame-Options: DENY
+  const prevCspEnv = process.env.CSP_HEADER_VALUE;
+  const prevFrameEnv = process.env.CSP_FRAME_ANCESTORS;
+  let standaloneDefaultStrict = false;
+  try {
+    delete process.env.CSP_HEADER_VALUE;
+    delete process.env.CSP_FRAME_ANCESTORS;
+    const standaloneMws = [];
+    applySecurityHeaders({ disable: () => {}, set: () => {}, use: (fn) => standaloneMws.push(fn) });
+    const sRes = makeMockRes();
+    standaloneMws.forEach((mw) => mw({}, sRes, () => {}));
+    const sCsp = sRes._headers['content-security-policy'] || '';
+    const sXfo = sRes._headers['x-frame-options'] || '';
+    const badWildcard = buildContentSecurityPolicy({ frameAncestors: 'https://aistudio.google.com *' });
+    standaloneDefaultStrict =
+      /frame-ancestors\s+'none'/i.test(sCsp) &&
+      /^deny$/i.test(sXfo) &&
+      badWildcard.frameAncestors === "'none'";
+  } finally {
+    if (prevCspEnv !== undefined) process.env.CSP_HEADER_VALUE = prevCspEnv;
+    if (prevFrameEnv !== undefined) process.env.CSP_FRAME_ANCESTORS = prevFrameEnv;
+  }
+
   recordCheck(
     rt,
     'RT-7.4',
     'Medium',
-    /frame-ancestors\s+'none'/i.test(csp) || /^deny$/i.test(xfo),
-    'Clickjacking protection via frame-ancestors none / X-Frame-Options DENY (Action 8.1.3)',
-    `frame-ancestors=${/frame-ancestors\s+'none'/i.test(csp)}, X-Frame-Options=${xfo || '(missing)'}`
+    hasStrictFrameAncestors && standaloneDefaultStrict && (frameVal !== "'none'" || /^deny$/i.test(xfo)),
+    'Clickjacking protection via default frame-ancestors none / X-Frame-Options DENY & strict HTTPS allowlist (Action 8.1.3)',
+    `runtime frame-ancestors=${frameVal || '(missing)'}, standaloneDefaultStrict=${standaloneDefaultStrict}, X-Frame-Options=${xfo || '(omitted for allowlist)'}`
   );
   recordCheck(
     rt,

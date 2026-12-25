@@ -6,14 +6,31 @@ export function createError(message, status = 400) {
   return err;
 }
 
+function extractFrameAncestorsFromCspHeader(headerVal) {
+  const directives = String(headerVal || '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  for (const dir of directives) {
+    const match = /^frame-ancestors\s+(.+)$/i.exec(dir);
+    if (match && match[1]) return match[1].trim();
+  }
+  return '';
+}
+
 function resolveSafeFrameAncestors(override) {
-  const raw = String(override ?? process.env.CSP_FRAME_ANCESTORS ?? '').trim();
+  const rawSource =
+    override !== undefined
+      ? override
+      : process.env.CSP_FRAME_ANCESTORS || extractFrameAncestorsFromCspHeader(process.env.CSP_HEADER_VALUE);
+  const raw = String(rawSource || '').trim();
   if (!raw) return "'none'";
   const tokens = raw.split(/\s+/).filter(Boolean);
   const safe = tokens.filter(
     (tok) => tok === "'none'" || tok === "'self'" || /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(tok)
   );
   if (!safe.length || safe.length !== tokens.length) return "'none'";
+  if (safe.length > 1 && safe.includes("'none'")) return "'none'";
   return safe.join(' ');
 }
 
