@@ -6,6 +6,7 @@ import {
   DRIVE_FOLDER_ID,
   DRIVE_DEMO_FOLDER_ID,
   DRIVE_DEMO_ROOT_NAME,
+  DRIVE_FILES_URL,
 } from '../../config/env.js';
 import { createError } from '../../middleware/security-headers.js';
 import { validateDemoJobId } from '../demo-security.js';
@@ -19,6 +20,7 @@ import {
   uploadJsonToDrive,
   invalidateDemoCaches,
   listDriveDemoArchives,
+  getServiceAccountCreds,
   getServiceAccessToken,
   sheetsFetch,
   memoryStore,
@@ -265,45 +267,62 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
   let reportUpload = null;
 
   const userDriveToken = cleanUserDriveToken(driveToken);
-  const attemptDriveUpload = async (effectiveDriveToken) => {
-    let parentDemoRootId = DRIVE_DEMO_FOLDER_ID;
-    let folderInfo = null;
-    try {
-      folderInfo = await createUniqueMatchDriveFolder(effectiveDriveToken, safeFolderName, parentDemoRootId);
-    } catch (parentErr) {
-      if (
-        Number(parentErr?.status || 0) === 404 &&
-        DRIVE_FOLDER_ID &&
-        DRIVE_FOLDER_ID !== DRIVE_DEMO_FOLDER_ID
-      ) {
-        parentDemoRootId = await findOrCreateDriveFolder(effectiveDriveToken, DRIVE_DEMO_ROOT_NAME, DRIVE_FOLDER_ID);
-        folderInfo = await createUniqueMatchDriveFolder(effectiveDriveToken, safeFolderName, parentDemoRootId);
-      } else {
-        throw parentErr;
-      }
-    }
-    const folderId = folderInfo.id;
-    if (folderInfo.name) {
-      safeFolderName = folderInfo.name;
-      reportOut = { ...reportOut, drive_folder_name: safeFolderName };
-    }
+  const cleanupEmptyDriveFolder = async (effectiveDriveToken, folderId) => {
+    if (!effectiveDriveToken || !folderId) return;
+    await fetch(`${DRIVE_FILES_URL}/${encodeURIComponent(folderId)}?supportsAllDrives=true`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${effectiveDriveToken}` },
+    }).catch(() => {});
+  };
 
-    const mUp = await uploadJsonToDrive(effectiveDriveToken, {
-      fileName: matchFileName,
-      jsonData: primaryDoc,
-      parentId: folderId,
-    });
-    const rUp = await uploadJsonToDrive(effectiveDriveToken, {
-      fileName: rawFileName,
-      jsonData: secondaryText,
-      parentId: folderId,
-    });
-    const repUp = await uploadJsonToDrive(effectiveDriveToken, {
-      fileName: 'extraction-report.json',
-      jsonData: reportOut,
-      parentId: folderId,
-    });
-    return { folderId, mUp, rUp, repUp };
+  const attemptDriveUpload = async (effectiveDriveToken) => {
+    const uploadIntoRoot = async (parentRootId) => {
+      const folderInfo = await createUniqueMatchDriveFolder(effectiveDriveToken, safeFolderName, parentRootId);
+      const folderId = folderInfo.id;
+      const resolvedName = folderInfo.name || safeFolderName;
+      try {
+        const nextReport = folderInfo.name ? { ...reportOut, drive_folder_name: resolvedName } : reportOut;
+        const mUp = await uploadJsonToDrive(effectiveDriveToken, {
+          fileName: matchFileName,
+          jsonData: primaryDoc,
+          parentId: folderId,
+        });
+        const rUp = await uploadJsonToDrive(effectiveDriveToken, {
+          fileName: rawFileName,
+          jsonData: secondaryText,
+          parentId: folderId,
+        });
+        const repUp = await uploadJsonToDrive(effectiveDriveToken, {
+          fileName: 'extraction-report.json',
+          jsonData: nextReport,
+          parentId: folderId,
+        });
+        if (folderInfo.name) {
+          safeFolderName = resolvedName;
+          reportOut = nextReport;
+        }
+        return { folderId, mUp, rUp, repUp };
+      } catch (uploadErr) {
+        await cleanupEmptyDriveFolder(effectiveDriveToken, folderId);
+        throw uploadErr;
+      }
+    };
+
+    try {
+      return await uploadIntoRoot(DRIVE_DEMO_FOLDER_ID);
+    } catch (primaryErr) {
+      const pStatus = Number(primaryErr?.status || 0);
+      const canFallbackRoot = Boolean(DRIVE_FOLDER_ID && DRIVE_FOLDER_ID !== DRIVE_DEMO_FOLDER_ID);
+      if (canFallbackRoot && (pStatus === 404 || pStatus === 403)) {
+        const fallbackDemoRootId = await findOrCreateDriveFolder(
+          effectiveDriveToken,
+          DRIVE_DEMO_ROOT_NAME,
+          DRIVE_FOLDER_ID
+        );
+        return await uploadIntoRoot(fallbackDemoRootId);
+      }
+      throw primaryErr;
+    }
   };
 
   if (token) {
@@ -318,6 +337,45 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
       const status = Number(driveErr?.status || 0);
       const reason = String(driveErr?.driveReason || '');
       const msg = String(driveErr?.message || '');
+      const combined = `${reason} ${msg}`;
+
+      if (!userDriveToken) {
+        const saEmail = getServiceAccountCreds()?.client_email || '';
+        const saHint = saEmail ? ` (${saEmail})` : '';
+        if (/storageQuotaExceeded|Service Accounts do not have storage quota/i.test(combined)) {
+          const err = createError(
+            `سرویس‌اکانت گوگل${saHint} در پوشهٔ شخصی Google Drive سهمیهٔ ساخت فایل جدید ندارد (خطای storageQuotaExceeded). برای ذخیرهٔ دائمی دموهای کلاب بدون نیاز به اتصال مجدد، پوشهٔ درایو کلاب را در یک Shared Drive (درایو اشتراکی) قرار دهید، دسترسی Content Manager به ایمیل سرویس‌اکانت بدهید و شناسهٔ آن را در سکرت GOOGLE_DRIVE_DEMO_FOLDER_ID ثبت کنید.`,
+            403
+          );
+          err.code = 'DRIVE_SERVICE_ACCOUNT_QUOTA';
+          throw err;
+        }
+        if (status === 404 || /notFound/i.test(reason)) {
+          const err = createError(
+            `پوشهٔ گوگل درایو کلاب (${DRIVE_DEMO_FOLDER_ID}) برای سرویس‌اکانت${saHint} یافت نشد. مقدار سکرت GOOGLE_DRIVE_DEMO_FOLDER_ID / GOOGLE_DRIVE_FOLDER_ID و اشتراک‌گذاری پوشه با سرویس‌اکانت را بررسی کنید.`,
+            404
+          );
+          err.code = 'DRIVE_SERVICE_ACCOUNT_FOLDER_NOT_FOUND';
+          throw err;
+        }
+        if (status === 403 || /insufficientPermissions|insufficientFilePermissions|forbidden/i.test(combined)) {
+          const err = createError(
+            `سرویس‌اکانت گوگل${saHint} مجوز نوشتن در پوشهٔ کلاب (${DRIVE_DEMO_FOLDER_ID}) را ندارد. دسترسی Editor / Content Manager این پوشه را به ایمیل سرویس‌اکانت بدهید.`,
+            403
+          );
+          err.code = 'DRIVE_SERVICE_ACCOUNT_PERMISSION';
+          throw err;
+        }
+        if (status === 401 || /invalid_token|UNAUTHENTICATED|Invalid Credentials|authError/i.test(combined)) {
+          const err = createError(
+            'اعتبار سرویس‌اکانت گوگل (GOOGLE_SERVICE_ACCOUNT_JSON) نامعتبر یا منقضی شده است؛ لطفاً سکرت سرویس‌اکانت را بررسی کنید.',
+            401
+          );
+          err.code = 'DRIVE_SERVICE_ACCOUNT_AUTH';
+          throw err;
+        }
+        throw createError(`خطا در ذخیره‌سازی دموهای کلاب روی گوگل درایو سرویس‌اکانت: ${msg || 'خطای نامشخص'}`, 500);
+      }
 
       let verifiedValidToken = false;
       let tokenEmail = '';

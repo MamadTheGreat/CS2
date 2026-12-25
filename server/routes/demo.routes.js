@@ -53,6 +53,8 @@ import {
   normalizeReplayAssetMeta,
   downloadAndProcessDemoFromUrl,
   streamLocalFileToPersonalDrive,
+  refreshPreviewClubPlayerMatches,
+  getClubSteamPlayerMap,
 } from '../services/demo-pipeline.js';
 import { buildInstantDemoCoachReport } from '../services/demo-insights.js';
 import {
@@ -61,6 +63,7 @@ import {
   clean,
   num,
   safeJson,
+  loadCurrentAppData,
 } from '../services/sheets-store.js';
 
 export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
@@ -599,13 +602,20 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         });
       }
 
+      let readyPreview = job.status === 'ready' ? job.preview : null;
+      if (readyPreview && auth?.isAdmin && auth?.role === 'admin' && Array.isArray(readyPreview.players) && readyPreview.players.length) {
+        const appData = await loadCurrentAppData().catch(() => ({ players: [] }));
+        readyPreview = refreshPreviewClubPlayerMatches(readyPreview, appData.players || [], {
+          knownSteamMap: getClubSteamPlayerMap(),
+        });
+      }
       res.json({
         ok: true,
         jobId: job.id,
         status: job.status,
         isCompressed: job.isCompressed,
         progress: job.progress,
-        preview: job.status === 'ready' ? job.preview : null,
+        preview: readyPreview,
         error: job.status === 'error' ? job.error : '',
         quota: getUserQuotaSnapshot({
           uid: resolveUserQuotaKey(auth),
@@ -629,6 +639,13 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       if (job.status === 'processing' || job.status === 'ready') {
         job.updatedAt = Date.now();
       }
+      let readyPreview = job.status === 'ready' ? job.preview : null;
+      if (readyPreview && auth?.isAdmin && auth?.role === 'admin' && Array.isArray(readyPreview.players) && readyPreview.players.length) {
+        const appData = await loadCurrentAppData().catch(() => ({ players: [] }));
+        readyPreview = refreshPreviewClubPlayerMatches(readyPreview, appData.players || [], {
+          knownSteamMap: getClubSteamPlayerMap(),
+        });
+      }
       res.json({
         ok: true,
         jobId: job.id,
@@ -639,7 +656,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         progress: job.progress,
         queuePosition: job.status === 'queued' ? (job.queuePosition || 0) : 0,
         queue: getDemoQueueStats(),
-        preview: job.status === 'ready' ? job.preview : null,
+        preview: readyPreview,
         error: job.status === 'error' ? job.error : '',
         errorCode: job.status === 'error' ? (job.errorCode || '') : '',
         syncStatus: job.syncStatus || '',

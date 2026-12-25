@@ -38,6 +38,7 @@ import {
   persistDemoJobMeta,
 } from './job-store.js';
 import { verifyAiPairConsistency, buildMatchPreviewFromExtraction } from './preview-builder.js';
+import { getClubSteamPlayerMap } from './club-steam-map.js';
 import { validateReplayAssetSize } from './personal-drive-stream.js';
 import {
   computeAnonymousMatchHashCandidates,
@@ -528,6 +529,7 @@ export async function processDemoJobInBackground(job) {
       }
     }
 
+    const isAdminClubJob = Boolean(job.quotaMeta?.adminBypass === true || job.ownerKey === 'admin');
     const preview = buildMatchPreviewFromExtraction({
       jobId: job.id,
       overview: isAiPair ? primaryDoc : null,
@@ -536,7 +538,8 @@ export async function processDemoJobInBackground(job) {
       raw: !isAiPair ? secondaryDoc : null,
       report,
       sourceFileName: job.sourceFileName,
-      sitePlayers: appData.players || [],
+      sitePlayers: isAdminClubJob ? (appData.players || []) : [],
+      knownSteamMap: isAdminClubJob ? getClubSteamPlayerMap() : null,
       matchFileSizeBytes: matchStat?.size || 0,
       rawFileSizeBytes: rawStat?.size || 0,
       replayFileSizeBytes: replaySizeBytes,

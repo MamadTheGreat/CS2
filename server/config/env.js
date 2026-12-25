@@ -69,12 +69,35 @@ export const PORT = Number(process.env.PORT) || 3000;
 export const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 export const APP_URL = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
 
-export const SPREADSHEET_ID =
-  process.env.GOOGLE_SPREADSHEET_ID || '10vcytT5HBxjuqau3Um5BGbWct0_Ax6ad4o5xIjgS5y0';
-export const DRIVE_FOLDER_ID =
-  process.env.GOOGLE_DRIVE_FOLDER_ID || '1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny';
-export const DRIVE_DEMO_FOLDER_ID =
-  process.env.GOOGLE_DRIVE_DEMO_FOLDER_ID || '1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E';
+export function normalizeGoogleResourceId(rawValue, fallback = '') {
+  const s = String(rawValue ?? '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+  if (!s) return fallback;
+  const folderMatch = s.match(/\/folders\/([A-Za-z0-9_-]{10,128})/);
+  if (folderMatch?.[1]) return folderMatch[1];
+  const sheetMatch = s.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{10,128})/);
+  if (sheetMatch?.[1]) return sheetMatch[1];
+  const fileMatch = s.match(/\/file\/d\/([A-Za-z0-9_-]{10,128})/);
+  if (fileMatch?.[1]) return fileMatch[1];
+  const queryMatch = s.match(/[?&]id=([A-Za-z0-9_-]{10,128})/);
+  if (queryMatch?.[1]) return queryMatch[1];
+  return s;
+}
+
+export const SPREADSHEET_ID = normalizeGoogleResourceId(
+  process.env.GOOGLE_SPREADSHEET_ID,
+  '10vcytT5HBxjuqau3Um5BGbWct0_Ax6ad4o5xIjgS5y0'
+);
+export const DRIVE_FOLDER_ID = normalizeGoogleResourceId(
+  process.env.GOOGLE_DRIVE_FOLDER_ID,
+  '1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny'
+);
+export const DRIVE_DEMO_FOLDER_ID = normalizeGoogleResourceId(
+  process.env.GOOGLE_DRIVE_DEMO_FOLDER_ID,
+  '1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E'
+);
 
 export const SHEETS_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;
 export const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';

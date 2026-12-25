@@ -126,17 +126,135 @@ function resetMatchFormState({ discardServerDemo = false } = {}) {
 }
 
 function normNameForMatch(s) {
-  return String(s || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
+  return String(s || '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
+    .replace(/\u064a/g, '\u06cc')
+    .replace(/\u0643/g, '\u06a9')
+    .replace(/[آأإٱ]/g, 'آ')
+    .replace(/[ةۀ]/g, 'ه')
+    .replace(/[ؤ]/g, 'و')
+    .replace(/[ئ]/g, 'ی')
+    .replace(/[Ξξ]/g, 'e')
+    .replace(/[Λλ]/g, 'a')
+    .replace(/[Øø]/g, 'o')
+    .replace(/[Đđ]/g, 'd')
+    .replace(/[Łł]/g, 'l')
+    .replace(/ß/g, 'ss')
+    .replace(/[ΑАαа]/g, 'a')
+    .replace(/[ΒВβ]/g, 'b')
+    .replace(/[ΕЕεе]/g, 'e')
+    .replace(/[ОоΟο]/g, 'o')
+    .replace(/[РрΡρ]/g, 'p')
+    .replace(/[СсϹϲ]/g, 'c')
+    .replace(/[ТтΤτ]/g, 't')
+    .replace(/[ХхΧχ]/g, 'x')
+    .replace(/[ΙІіι]/g, 'i')
+    .replace(/[ΚКкκ]/g, 'k')
+    .replace(/[ΜМмμ]/g, 'm')
+    .replace(/[ΗНη]/g, 'h')
+    .replace(/[Νν]/g, 'n')
+    .replace(/[Ѕѕ]/g, 's')
+    .replace(/[ΥУуυ]/g, 'y')
+    .replace(/[Ζζ]/g, 'z')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^[\[\(\{][^\]\)\}]+[\]\)\}]\s*/, '')
+    .replace(/^(?:dr|cpt|captain|general|gen|mr|mrs|ms|pro|col|sgt|lt|sir|lord|king|mvp|ttv|yt)[._\s-]+/i, '')
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, '')
+    .trim();
 }
 
-function findMatchingClubPlayerId(rawName, players = []) {
-  const needle = normNameForMatch(rawName);
-  if (!needle || needle.length < 2) return '';
-  for (const p of players) {
-    if (normNameForMatch(p?.name) === needle) return String(p.id);
-    if (p?.username && normNameForMatch(p.username) === needle) return String(p.id);
+function splitClientNameParts(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return [];
+  const out = [raw];
+  raw.split(/[\/|()\[\]{}\-—–:]+/).forEach((seg) => {
+    const t = seg.trim();
+    if (t && !out.includes(t)) out.push(t);
+  });
+  return out;
+}
+
+function transliteratePersianClient(str) {
+  const map = {
+    'آ': 'a', 'ا': 'a', 'ب': 'b', 'پ': 'p', 'ت': 't', 'ط': 't', 'ث': 's', 'س': 's', 'ص': 's',
+    'ج': 'j', 'چ': 'ch', 'ح': 'h', 'ه': 'h', 'خ': 'kh', 'د': 'd', 'ذ': 'z', 'ز': 'z', 'ض': 'z',
+    'ظ': 'z', 'ر': 'r', 'ژ': 'zh', 'ش': 'sh', 'ع': 'a', 'غ': 'gh', 'ق': 'gh', 'ف': 'f', 'ک': 'k',
+    'گ': 'g', 'ل': 'l', 'م': 'm', 'ن': 'n', 'و': 'o', 'ی': 'i',
+  };
+  let out = '';
+  for (const ch of String(str || '')) out += map[ch] !== undefined ? map[ch] : ch;
+  return out;
+}
+
+function phoneticSkeletonClient(raw) {
+  let s = transliteratePersianClient(String(raw || '')).toLowerCase().replace(/[^a-z]+/g, '');
+  if (!s) return '';
+  s = s.replace(/^io|^iu|^ia|^ie|^ye/, 'y').replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/gh|qu|q/g, 'g').replace(/w/g, 'v').replace(/z/g, 's').replace(/ei|ie|ee|ea|ey|ai|ay|y/g, 'i').replace(/oo|ou|u/g, 'o').replace(/(.)\1+/g, '$1');
+  if (s.length <= 2) return s;
+  const merged = (s[0] + s.slice(1).replace(/[aeiou]/g, '')).replace(/(.)\1+/g, '$1');
+  return merged.length >= 3 ? merged.replace(/^[aeiou]/, 'a') : merged;
+}
+
+function findMatchingClubPlayerId(rawNames, players = [], excludedIds = null) {
+  const namesList = (Array.isArray(rawNames) ? rawNames : [rawNames]).filter(Boolean);
+  const candTokens = Array.from(new Set(namesList.flatMap(splitClientNameParts).map(normNameForMatch).filter((x) => x.length >= 2)));
+  if (!candTokens.length || !Array.isArray(players) || !players.length) return '';
+  const candStems = candTokens.map((t) => t.replace(/(?:\d+(?:st|nd|rd|th)?)$/i, '')).filter((x) => x.length >= 3);
+  const candSkels = candTokens.map(phoneticSkeletonClient).filter((x) => x.length >= 3);
+  const available = players.filter((p) => p?.id && !(excludedIds && excludedIds.has(String(p.id))));
+
+  const profiles = available.map((p) => {
+    const rawParts = [
+      ...splitClientNameParts(p?.name),
+      ...splitClientNameParts(p?.username),
+      ...(Array.isArray(p?.aliases) ? p.aliases.flatMap(splitClientNameParts) : []),
+    ];
+    const tokens = Array.from(new Set(rawParts.map(normNameForMatch).filter((x) => x.length >= 2)));
+    const stems = tokens.map((t) => t.replace(/(?:\d+(?:st|nd|rd|th)?)$/i, '')).filter((x) => x.length >= 3);
+    const skels = tokens.map(phoneticSkeletonClient).filter((x) => x.length >= 3);
+    return { id: String(p.id), tokens, stems, skels };
+  });
+
+  // Pass 1: exact normalized token match (name / username / alias)
+  for (const t of candTokens) {
+    const hit = profiles.find((sp) => sp.tokens.includes(t));
+    if (hit) return hit.id;
+  }
+  // Pass 2: ordinal/digit-stripped stem match
+  for (const st of candStems) {
+    const hit = profiles.find((sp) => sp.stems.includes(st));
+    if (hit) return hit.id;
+  }
+  // Pass 3: partial containment (>=4 chars or >=70% overlap)
+  for (const c of [...candTokens, ...candStems]) {
+    if (c.length < 3) continue;
+    const hit = profiles.find((sp) => sp.tokens.some((p) => p.length >= 3 && (p.includes(c) || c.includes(p)) && (Math.min(c.length, p.length) >= 4 || Math.min(c.length, p.length) / Math.max(c.length, p.length) >= 0.7)));
+    if (hit) return hit.id;
+  }
+  // Pass 4: Persian <-> Latin phonetic skeleton match
+  for (const sk of candSkels) {
+    const hit = profiles.find((sp) => sp.skels.includes(sk));
+    if (hit) return hit.id;
   }
   return '';
+}
+
+function getDemoMatchBadge(source, isMapped) {
+  if (!isMapped) {
+    return { cls: 'admin-badge--warn', label: tr('Manual pick', 'انتخاب دستی') };
+  }
+  if (source === 'steamid') {
+    return { cls: 'admin-badge--ok', label: tr('SteamID', 'استیم') };
+  }
+  if (source === 'exact_name' || source === 'exact_alias' || source === 'exact_part') {
+    return { cls: 'admin-badge--ok', label: tr('Auto exact', 'تطبیق دقیق') };
+  }
+  if (source === 'partial' || source === 'fuzzy') {
+    return { cls: 'admin-badge--muted', label: tr('Auto similar', 'تطبیق مشابه') };
+  }
+  return { cls: 'admin-badge--ok', label: tr('Matched', 'تطبیق‌یافته') };
 }
 
 const MAP_CANONICAL_ALIASES = Object.freeze({
@@ -483,13 +601,22 @@ function renderMatchesTab(data) {
     </div>`).join('');
 
   const demoPreviewPlayers = Array.isArray(state.demoPreview?.players) ? state.demoPreview.players : [];
+  const demoMatchedCount = demoPreviewPlayers.filter((_, idx) => Boolean(state.demoRowMappings[idx]?.sitePlayerId)).length;
+  const demoUnmatchedCount = demoPreviewPlayers.length - demoMatchedCount;
   const demoMappingHtml = demoPreviewPlayers.length
     ? `
       <div class="admin-card-head">
         <div>
           <strong>${esc(tr('Extracted Match Ready', 'دمو استخراج شد و آمادهٔ ثبت است'))}:</strong>
           <span class="dir-ltr"> ${esc(state.demoPreview.mapName || 'CS2')} (${esc(state.demoPreview.group1Score ?? 0)} : ${esc(state.demoPreview.group2Score ?? 0)})</span>
-          <div class="admin-muted">${esc(tr('Map each Steam player to a club player & team, then click Apply to fill the scoreboard form below.', 'هر بازیکن استیم را به بازیکن و تیم کلاب متصل کنید و سپس دکمهٔ «انتقال به فرم» را بزنید.'))}</div>
+          <div class="admin-demo-match-meta">
+            <span class="admin-badge ${demoUnmatchedCount === 0 ? 'admin-badge--ok' : 'admin-badge--warn'}">
+              ${esc(demoUnmatchedCount === 0
+                ? tr(`All ${demoMatchedCount}/${demoPreviewPlayers.length} club players auto-matched`, `هر ${demoMatchedCount} از ${demoPreviewPlayers.length} بازیکن کلاب خودکار تطبیق یافت`)
+                : tr(`${demoMatchedCount}/${demoPreviewPlayers.length} auto-matched · ${demoUnmatchedCount} need manual selection`, `${demoMatchedCount} از ${demoPreviewPlayers.length} تطبیق خودکار · ${demoUnmatchedCount} نیازمند انتخاب دستی`))}
+            </span>
+          </div>
+          <div class="admin-muted">${esc(tr('Auto-matched by SteamID, username & club name. Review if needed, then click Apply to fill the scoreboard form.', 'تطبیق خودکار بر اساس نام کاربری کلاب، نام بازیکن و SteamID انجام شد؛ در صورت نیاز بازبینی و سپس روی «انتقال به فرم» بزنید.'))}</div>
         </div>
         <div class="admin-row-actions">
           <button type="button" class="btn btn--primary btn--sm" data-apply-demo-preview>${esc(tr('Apply to Form', 'انتقال به فرم مسابقه'))}</button>
@@ -502,10 +629,14 @@ function renderMatchesTab(data) {
           const pName = String(p.displayName || p.name || p.steamid || `Player ${idx + 1}`);
           const kda = `${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0} · ADR ${p.adr ?? 0} · DMG ${p.damage ?? 0}`;
           const grpLbl = Number(p.group) === 2 ? tr('T2', 'تیم ۲') : tr('T1', 'تیم ۱');
+          const badge = getDemoMatchBadge(mapEntry.matchSource || p.matchSource, Boolean(mapEntry.sitePlayerId));
           return `
-            <div class="admin-demo-map-row" data-demo-map-idx="${idx}">
+            <div class="admin-demo-map-row${mapEntry.sitePlayerId ? '' : ' is-unmatched'}" data-demo-map-idx="${idx}">
               <div>
-                <strong class="dir-ltr">${esc(pName)}</strong>
+                <div class="admin-demo-match-meta">
+                  <strong class="dir-ltr">${esc(pName)}</strong>
+                  <span class="admin-badge ${badge.cls}">${esc(badge.label)}</span>
+                </div>
                 <div class="admin-muted dir-ltr">${esc(`${grpLbl} · ${kda}`)}</div>
               </div>
               <select class="admin-select" data-demo-map-field="sitePlayerId" aria-label="${esc(tr('Club player', 'بازیکن کلاب'))}">${playerOptions(mapEntry.sitePlayerId || '', true)}</select>
@@ -1777,15 +1908,38 @@ function buildInitialDemoMappings(preview) {
   const players = Array.isArray(preview?.players) ? preview.players : [];
   const t1 = state.matchFormDraft?.team1Id || state.data.teams[0]?.id || '';
   const t2 = state.matchFormDraft?.team2Id || state.data.teams[1]?.id || t1;
+  const usedSiteIds = new Set();
+
+  // Pass 1: lock server-assigned 1-to-1 club matches (SteamID / exact / partial / fuzzy)
   const preliminary = players.map((p) => {
-    const suggested = p?.suggestedSitePlayerId || findMatchingClubPlayerId(p?.displayName || p?.name, state.data.players) || '';
-    const clubP = suggested ? state.data.players.find((cp) => String(cp.id) === String(suggested)) : null;
+    const serverPid = p?.suggestedSitePlayerId ? String(p.suggestedSitePlayerId) : '';
+    const validServerPid = serverPid && !usedSiteIds.has(serverPid) && state.data.players.some((cp) => String(cp.id) === serverPid)
+      ? serverPid
+      : '';
+    if (validServerPid) usedSiteIds.add(validServerPid);
     return {
-      sitePlayerId: suggested ? String(suggested) : '',
-      clubTeamId: clubP?.teamId ? String(clubP.teamId) : '',
+      sitePlayerId: validServerPid,
+      matchSource: validServerPid ? (p?.matchSource || 'exact_name') : 'unmatched',
+      clubTeamId: '',
       group: Number(p?.group) === 2 ? 2 : 1,
+      rawNames: [p?.displayName, p?.name, ...(Array.isArray(p?.namesSeen) ? p.namesSeen : [])].filter(Boolean),
     };
   });
+
+  // Pass 2: client-side fallback for any remaining unmatched row against unassigned club players
+  preliminary.forEach((item) => {
+    if (!item.sitePlayerId) {
+      const localPid = findMatchingClubPlayerId(item.rawNames, state.data.players, usedSiteIds);
+      if (localPid) {
+        item.sitePlayerId = String(localPid);
+        item.matchSource = 'exact_name';
+        usedSiteIds.add(String(localPid));
+      }
+    }
+    const clubP = item.sitePlayerId ? state.data.players.find((cp) => String(cp.id) === String(item.sitePlayerId)) : null;
+    item.clubTeamId = clubP?.teamId ? String(clubP.teamId) : '';
+  });
+
   let forwardVotes = 0;
   let swapVotes = 0;
   preliminary.forEach((item) => {
@@ -1802,6 +1956,7 @@ function buildInitialDemoMappings(preview) {
   const g2Team = swapVotes > forwardVotes ? t1 : t2;
   return preliminary.map((item) => ({
     sitePlayerId: item.sitePlayerId,
+    matchSource: item.matchSource,
     teamId: String((item.group === 2 ? g2Team : g1Team) || t1),
   }));
 }
@@ -1838,7 +1993,14 @@ async function pollAdminDemoStatus(jobId, token) {
         score1: orientedScores.score1,
         score2: orientedScores.score2,
       };
-      showToast(tr('Demo parsed! Map players and click Apply to Form.', 'دمو پردازش شد؛ بازیکنان را نگاشت کرده و روی «انتقال به فرم» بزنید.'), 'ok');
+      const autoMatchedCount = state.demoRowMappings.filter((m) => Boolean(m?.sitePlayerId)).length;
+      const totalPreviewPlayers = Array.isArray(state.demoPreview?.players) ? state.demoPreview.players.length : 0;
+      showToast(
+        totalPreviewPlayers > 0 && autoMatchedCount === totalPreviewPlayers
+          ? tr(`Demo parsed! All ${autoMatchedCount} club players matched automatically.`, `دمو پردازش شد؛ همهٔ ${autoMatchedCount} بازیکن کلاب به‌صورت خودکار تطبیق داده شدند.`)
+          : tr(`Demo parsed! ${autoMatchedCount}/${totalPreviewPlayers} players auto-matched. Review and click Apply.`, `دمو پردازش شد؛ ${autoMatchedCount} از ${totalPreviewPlayers} بازیکن خودکار تطبیق داده شدند. بررسی و روی «انتقال به فرم» بزنید.`),
+        'ok'
+      );
       render();
       return;
     }

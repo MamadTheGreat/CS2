@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
   CALLOUT_MAPPING_VERSION,
+  MAP_CALLOUT_ZONES,
   RADAR_CANVAS_SIZE,
   getMapRadarMeta,
   isMapSupportedForCallouts,
@@ -3702,7 +3703,13 @@ function resolveLiveMatchBoundaries({ eventTables = {}, tickRate = 64 } = {}) {
     ...(eventTables.round_prestart || []),
   ].sort((a, b) => num(a.tick) - num(b.tick));
 
-  const maxMatchPanelTickGlobal = (eventTables.cs_win_panel_match || [])
+  const allWinPanelMatch = (eventTables.cs_win_panel_match || [])
+    .filter((e) => num(e?.tick) > 0);
+  const nonWarmupWinPanelMatch = allWinPanelMatch.filter(
+    (e) => !isWarmupFlag(e) && (e?.total_rounds_played == null || num(e.total_rounds_played) > 0 || num(e?.game_phase) === 5)
+  );
+  const validWinPanelMatchRows = nonWarmupWinPanelMatch.length ? nonWarmupWinPanelMatch : allWinPanelMatch;
+  const maxMatchPanelTickGlobal = validWinPanelMatchRows
     .map((e) => num(e?.tick))
     .filter((t) => t > 0)
     .reduce((mx, t) => Math.max(mx, t), 0);
@@ -3864,6 +3871,56 @@ function resolveLiveMatchBoundaries({ eventTables = {}, tickRate = 64 } = {}) {
   };
 }
 
+function inferMapNameFromWorldCoords({ bombEvents = [], spawnEvents = [], deathEvents = [] } = {}) {
+  const toPos = (ev) => {
+    if (!ev || typeof ev !== 'object') return null;
+    const x = ev.user_X ?? ev.X ?? ev.x;
+    const y = ev.user_Y ?? ev.Y ?? ev.y;
+    const z = ev.user_Z ?? ev.Z ?? ev.z ?? 0;
+    if (x == null || y == null || x === '' || y === '') return null;
+    const nx = Number(x);
+    const ny = Number(y);
+    const nz = Number(z);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+    return { x: nx, y: ny, z: Number.isFinite(nz) ? nz : 0 };
+  };
+  const plants = bombEvents.map(toPos).filter(Boolean).slice(0, 24);
+  const spawns = spawnEvents.map(toPos).filter(Boolean).slice(0, 120);
+  const deaths = deathEvents.map(toPos).filter(Boolean).slice(0, 150);
+  if (!plants.length && spawns.length < 10 && deaths.length < 10) return null;
+
+  const scores = [];
+  for (const mapKey of Object.keys(MAP_CALLOUT_ZONES)) {
+    let sc = 0;
+    for (const p of plants) {
+      const c = resolveCalloutFromEvent(mapKey, p);
+      if (c === 'A Site' || c === 'B Site') sc += 20;
+      else if (c) sc += 3;
+    }
+    for (const s of spawns) {
+      const c = resolveCalloutFromEvent(mapKey, s);
+      if (c === 'CT Spawn' || c === 'T Spawn') sc += 5;
+      else if (c) sc += 1;
+    }
+    for (const d of deaths) {
+      if (resolveCalloutFromEvent(mapKey, d)) sc += 2;
+    }
+    scores.push([mapKey, sc]);
+  }
+  scores.sort((a, b) => b[1] - a[1]);
+  const [bestMap, bestScore] = scores[0] || [null, 0];
+  const secondScore = scores[1]?.[1] || 0;
+  if (bestMap && bestScore >= 100 && (secondScore <= 0 || bestScore >= secondScore * 1.5)) {
+    return bestMap;
+  }
+  return null;
+}
+
+function isEnvironmentalWeapon(weapon) {
+  const w = String(weapon || '').toLowerCase();
+  return !w ? false : /^(planted_c4|c4|world|worldspawn|trigger_hurt|env_|fall|suicide)$/i.test(w);
+}
+
 function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adaptiveReplayHz = true } = {}) {
   const started = Date.now();
   const warnings = [];
@@ -3922,9 +3979,34 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     'chat_message',
   ];
 
+  // Client-recorded POV demos (e.g. club 5v5 practice servers) often omit core lifecycle events from listGameEvents()
+  // even though parseEvents() decodes all of them accurately.
+  const ALWAYS_PARSE_EVENTS = new Set([
+    'begin_new_match',
+    'round_announce_match_start',
+    'warmup_end',
+    'round_prestart',
+    'round_poststart',
+    'round_start',
+    'round_freeze_end',
+    'round_end',
+    'round_end_upload_stats',
+    'round_officially_ended',
+    'cs_win_panel_round',
+    'cs_win_panel_match',
+    'round_mvp',
+    'player_death',
+    'player_hurt',
+    'player_blind',
+    'weapon_fire',
+    'bomb_planted',
+    'bomb_defused',
+    'bomb_exploded',
+    'item_purchase',
+  ]);
   const availableSet = new Set(availableEvents);
   const eventsToParse = availableEvents.length
-    ? coreEventsWanted.filter((name) => availableSet.has(name))
+    ? coreEventsWanted.filter((name) => availableSet.has(name) || ALWAYS_PARSE_EVENTS.has(name))
     : coreEventsWanted;
 
   emitProgress('decoding', 32, 'در حال دیکدینگ کامل کیل‌ها، دمیج‌ها، یوتیلیتی و راندها...');
@@ -3971,6 +4053,72 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   }
   for (const [k, rows] of Object.entries(eventTables)) {
     eventCounts[k] = rows.length;
+  }
+
+  // Client-recorded POV demos leave header.map_name empty; infer deterministically from world coordinates.
+  if (!String(header.map_name || '').trim()) {
+    const inferredMap = inferMapNameFromWorldCoords({
+      bombEvents: eventTables.bomb_planted || [],
+      spawnEvents: eventTables.player_spawn || [],
+      deathEvents: eventTables.player_death || [],
+    });
+    if (inferredMap) {
+      header.map_name = inferredMap;
+    }
+  }
+
+  // Client-recorded POV demos can omit one player's userinfo stringtable entry (steamid='0'/null, name=null)
+  // while parsePlayerInfo() still lists all 10 players. Detect that unique orphan player cleanly.
+  const seenEventSids = new Set();
+  for (const ev of parsedEventsRaw) {
+    for (const rawSid of [ev?.steamid, ev?.user_steamid, ev?.attacker_steamid, ev?.victim_steamid, ev?.assister_steamid]) {
+      const s = sidStr(rawSid);
+      if (s) seenEventSids.add(s);
+    }
+  }
+  const missingInfoPlayers = playerInfos.filter((pi) => {
+    const s = sidStr(pi?.steamid ?? pi?.steam_id);
+    return s && !seenEventSids.has(s);
+  });
+  const orphanPlayerInfo = missingInfoPlayers.length === 1
+    ? {
+        steamid: sidStr(missingInfoPlayers[0].steamid ?? missingInfoPlayers[0].steam_id),
+        name: String(missingInfoPlayers[0].name ?? missingInfoPlayers[0].player_name ?? '').trim() || null,
+        team_number: missingInfoPlayers[0].team_number ?? missingInfoPlayers[0].team_num ?? null,
+      }
+    : null;
+  if (orphanPlayerInfo) {
+    for (const ev of parsedEventsRaw) {
+      const en = ev?.event_name;
+      if (en === 'player_death') {
+        if (!sidStr(ev.user_steamid ?? ev.victim_steamid) && !ev.user_name && !ev.victim_name) {
+          ev.user_steamid = orphanPlayerInfo.steamid;
+          ev.user_name = orphanPlayerInfo.name;
+        }
+        if (!sidStr(ev.attacker_steamid) && !ev.attacker_name && !isEnvironmentalWeapon(ev.weapon)) {
+          ev.attacker_steamid = orphanPlayerInfo.steamid;
+          ev.attacker_name = orphanPlayerInfo.name;
+        }
+        if (ev.assistedflash != null && !sidStr(ev.assister_steamid) && !ev.assister_name && ev.assister_steamid === '0') {
+          ev.assister_steamid = orphanPlayerInfo.steamid;
+          ev.assister_name = orphanPlayerInfo.name;
+        }
+      } else if (en === 'player_hurt' || en === 'player_blind') {
+        if (!sidStr(ev.user_steamid ?? ev.victim_steamid) && !ev.user_name && !ev.victim_name) {
+          ev.user_steamid = orphanPlayerInfo.steamid;
+          ev.user_name = orphanPlayerInfo.name;
+        }
+        if (!sidStr(ev.attacker_steamid) && !ev.attacker_name && !isEnvironmentalWeapon(ev.weapon)) {
+          ev.attacker_steamid = orphanPlayerInfo.steamid;
+          ev.attacker_name = orphanPlayerInfo.name;
+        }
+      } else if (en === 'weapon_fire' || en === 'item_purchase' || en === 'grenade_thrown' || en === 'smokegrenade_detonate' || en === 'inferno_startburn' || en === 'bomb_planted' || en === 'bomb_defused' || en === 'round_mvp') {
+        if ((ev.user_steamid === '0' || ev.user_steamid === null) && !ev.user_name) {
+          ev.user_steamid = orphanPlayerInfo.steamid;
+          ev.user_name = orphanPlayerInfo.name;
+        }
+      }
+    }
   }
 
   const isRowWarmup = (row) => row?.is_warmup_period === true || row?.is_warmup_period === 1;
@@ -4780,9 +4928,14 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     }
   }
 
-  const winPanelMatchTicks = (eventTables.cs_win_panel_match || [])
+  const rawWinPanelMatchRows = (eventTables.cs_win_panel_match || [])
+    .filter((e) => num(e?.tick) > 0 && num(e.tick) >= liveStartTick);
+  const nonWarmupWinPanelMatchRows = rawWinPanelMatchRows.filter(
+    (e) => !isRowWarmup(e) && (e?.total_rounds_played == null || num(e.total_rounds_played) > 0 || num(e?.game_phase) === 5)
+  );
+  const winPanelMatchTicks = (nonWarmupWinPanelMatchRows.length ? nonWarmupWinPanelMatchRows : rawWinPanelMatchRows)
     .map((e) => num(e.tick))
-    .filter((t) => t > 0 && t >= liveStartTick);
+    .filter((t) => t > 0);
   const lastRound = rounds.length ? rounds[rounds.length - 1] : null;
   const maxAllowedScoreTick = matchEndTickCap > 0 ? matchEndTickCap : maxObservedDemoTick;
   const finalScoreTickSet = new Set();
@@ -4917,11 +5070,16 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
 
     for (const tr of tickRows) {
       const tk = num(tr?.tick);
-      const sid = sidStr(tr?.steamid);
+      let sid = sidStr(tr?.steamid);
+      let rowName = tr?.name;
+      if (!sid && orphanPlayerInfo && !tr?.name && (tr?.kills_total != null || tr?.deaths_total != null || tr?.damage_total != null)) {
+        sid = orphanPlayerInfo.steamid;
+        rowName = orphanPlayerInfo.name;
+      }
       const side = sideFromTeamNum(tr?.team_num);
       const tags = tickToRoundNums.get(tk) || [];
       if (sid && side) {
-        ensurePlayer(sid, tr?.name, tr?.team_num);
+        ensurePlayer(sid, rowName, tr?.team_num);
       }
       for (const tag of tags) {
         if (tag.kind === 'baseline' && sid && tr?.kills_total != null) {
@@ -4997,7 +5155,13 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
           arr = [];
           finalScoreSnapshotsMap.set(tk, arr);
         }
-        arr.push({ sid, side, score: num(tr.team_rounds_total) });
+        const scVal = num(tr.team_rounds_total);
+        const existingIdx = arr.findIndex((item) => item.sid === sid);
+        if (existingIdx === -1) {
+          arr.push({ sid, side, score: scVal });
+        } else if (scVal >= arr[existingIdx].score) {
+          arr[existingIdx] = { sid, side, score: scVal };
+        }
       }
     }
 
@@ -5401,11 +5565,28 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
         c4BombBlastDeaths += 1;
       }
     }
+    // Cap damage at 100 HP per victim per live round to match CS2 Tab scoreboard and avoid false reconnect-wipe detection from AWP/overkill hits
+    let cappedEventDmg = 0;
+    const roundVictimDmg = new Map();
+    for (const d of damages) {
+      if (liveRoundNums.size && d.round_num != null && !liveRoundNums.has(d.round_num)) continue;
+      if (d.attacker_steamid === sid && d.attacker_steamid !== d.victim_steamid && (!d.attacker_side || !d.victim_side || d.attacker_side !== d.victim_side)) {
+        const hitDmg = Math.max(0, num(d.dmg_health));
+        if (d.round_num != null && d.victim_steamid) {
+          const key = `${d.round_num}:${d.victim_steamid}`;
+          const prev = roundVictimDmg.get(key) || 0;
+          roundVictimDmg.set(key, Math.min(100, prev + hitDmg));
+        } else {
+          cappedEventDmg += Math.min(100, hitDmg);
+        }
+      }
+    }
+    for (const v of roundVictimDmg.values()) cappedEventDmg += v;
     const scoreboardAlignedEventDeaths = Math.max(0, totalDeaths - c4BombBlastDeaths);
     const missingBaselineWithKnife = hasKnifeRound && !sbBase;
     const lostStatsOnReconnect = Boolean(
       sb &&
-      (totalKills > sb.kills + 1 || scoreboardAlignedEventDeaths > sb.deaths + 1 || (totalDmg > 150 && sb.dmg < Math.floor(totalDmg * 0.85)))
+      (totalKills > sb.kills + 1 || scoreboardAlignedEventDeaths > sb.deaths + 1 || (cappedEventDmg > 250 && sb.dmg < Math.floor(cappedEventDmg * 0.55)))
     );
     const inflatedWithoutBaseline = Boolean(
       sb &&
@@ -5424,8 +5605,8 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     const finalAssists = sbValid ? sb.assists : totalAssists;
     const finalHs = sbValid && sb.headshots != null ? sb.headshots : totalHs;
     const finalDmg = sbValid && sb.dmg > 0 ? sb.dmg : Math.round(totalDmg);
-    const finalUd = sbValid && sb.utility_damage != null && sb.utility_damage > 0 ? sb.utility_damage : Math.round(totalUd);
-    const finalEf = sbValid && sb.enemies_flashed != null && sb.enemies_flashed > 0 ? sb.enemies_flashed : totalEf;
+    const finalUd = sbValid && sb.utility_damage != null ? sb.utility_damage : Math.round(totalUd);
+    const finalEf = sbValid && sb.enemies_flashed != null ? sb.enemies_flashed : totalEf;
     const finalMvps = sbValid && sb.mvps != null ? sb.mvps : (mvpCounts.get(sid) || 0);
 
     statsRows.push({
@@ -5853,8 +6034,9 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   };
 
   // Seed Half-1 starting team via majority vote over live non-knife Half-1 rounds from parseTicks before event fallbacks
-  if (parsed.roundTickSideLookup && rounds.length) {
-    const nonKnifeRoundsAll = rounds.filter((r) => !r.is_knife_round);
+  const seededHalfOneTeam = new Map();
+  const nonKnifeRoundsAll = rounds.filter((r) => !r.is_knife_round);
+  if (parsed.roundTickSideLookup && nonKnifeRoundsAll.length) {
     const halfOneRounds = nonKnifeRoundsAll.slice(0, Math.min(12, nonKnifeRoundsAll.length));
     const sidsToSeed = new Set([
       ...playersDataset.map((p) => sidStr(p.steamid)).filter(Boolean),
@@ -5869,8 +6051,10 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         else if (rs === 'T') tVotes += 1;
       }
       if (ctVotes > 0 || tVotes > 0) {
+        const side = ctVotes >= tVotes ? 'CT' : 'T';
+        seededHalfOneTeam.set(sid, `team:initial-${side.toLowerCase()}`);
         const nameHint = playersDataset.find((p) => sidStr(p.steamid) === sid)?.name || sid;
-        regPlayer(sid, nameHint, ctVotes >= tVotes ? 'CT' : 'T');
+        regPlayer(sid, nameHint, side);
       }
     }
   }
@@ -5891,8 +6075,87 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   for (const s of shots) regPlayer(s.steamid, s.name, s.side);
   for (const s of statsRows) regPlayer(s.steamid, s.name, null);
 
+  // Pick single best final-tick scoreboard snapshot to cluster players missing Half-1 team_num votes (e.g. POV demos)
+  const finalSideBySid = new Map();
+  const finalSideToInitTeam = new Map();
+  if (Array.isArray(parsed.finalScoreSnapshots) && parsed.finalScoreSnapshots.length) {
+    let bestSnap = null;
+    let bestSum = -1;
+    let bestCount = -1;
+    for (const snap of parsed.finalScoreSnapshots) {
+      let ctMax = null;
+      let tMax = null;
+      for (const row of snap.rows || []) {
+        if (row.side === 'CT') ctMax = ctMax == null ? row.score : Math.max(ctMax, row.score);
+        if (row.side === 'T') tMax = tMax == null ? row.score : Math.max(tMax, row.score);
+      }
+      if (ctMax == null || tMax == null) continue;
+      const sum = ctMax + tMax;
+      const cnt = (snap.rows || []).length;
+      if (sum > bestSum || (sum === bestSum && (cnt > bestCount || (cnt === bestCount && snap.tick >= (bestSnap?.tick || 0))))) {
+        bestSnap = snap;
+        bestSum = sum;
+        bestCount = cnt;
+      }
+    }
+    if (bestSnap) {
+      for (const row of bestSnap.rows || []) {
+        const sid = sidStr(row.sid);
+        if (sid && (row.side === 'CT' || row.side === 'T')) {
+          finalSideBySid.set(sid, row.side);
+        }
+      }
+      let ctInitCt = 0;
+      let ctInitT = 0;
+      let tInitCt = 0;
+      let tInitT = 0;
+      for (const [sid, initTeam] of seededHalfOneTeam.entries()) {
+        const fs = finalSideBySid.get(sid);
+        if (fs === 'CT') {
+          if (initTeam === 'team:initial-ct') ctInitCt += 1;
+          else ctInitT += 1;
+        } else if (fs === 'T') {
+          if (initTeam === 'team:initial-ct') tInitCt += 1;
+          else tInitT += 1;
+        }
+      }
+      const sameScore = ctInitCt + tInitT;
+      const swapScore = ctInitT + tInitCt;
+      if (sameScore > swapScore) {
+        finalSideToInitTeam.set('CT', 'team:initial-ct');
+        finalSideToInitTeam.set('T', 'team:initial-t');
+      } else if (swapScore > sameScore) {
+        finalSideToInitTeam.set('CT', 'team:initial-t');
+        finalSideToInitTeam.set('T', 'team:initial-ct');
+      }
+    }
+  }
+
   const playerTeam = new Map();
   for (const [sid, p] of playerInfo.entries()) {
+    if (seededHalfOneTeam.has(sid)) {
+      playerTeam.set(sid, seededHalfOneTeam.get(sid));
+      continue;
+    }
+    const finalSide = finalSideBySid.get(sid);
+    if (finalSide && finalSideToInitTeam.has(finalSide)) {
+      playerTeam.set(sid, finalSideToInitTeam.get(finalSide));
+      continue;
+    }
+    if (parsed.roundTickSideLookup && nonKnifeRoundsAll.length > 12) {
+      let h2Ct = 0;
+      let h2T = 0;
+      for (const lr of nonKnifeRoundsAll.slice(12, Math.min(24, nonKnifeRoundsAll.length))) {
+        const rs = parsed.roundTickSideLookup.get(`${lr.round_num}:${sid}`);
+        if (rs === 'CT') h2Ct += 1;
+        else if (rs === 'T') h2T += 1;
+      }
+      if (h2Ct > 0 || h2T > 0) {
+        // Half 2 is swapped relative to Half 1
+        playerTeam.set(sid, h2Ct >= h2T ? 'team:initial-t' : 'team:initial-ct');
+        continue;
+      }
+    }
     const first = p.sides[0] || null;
     if (first) playerTeam.set(sid, `team:initial-${first.toLowerCase()}`);
   }
@@ -10093,6 +10356,7 @@ async function mainCli() {
 
 export {
   resolveLiveMatchBoundaries,
+  inferMapNameFromWorldCoords,
   computeDemoDossierAndRaw,
   buildAiPairFromParsed,
   assertSafeBz2Expansion,

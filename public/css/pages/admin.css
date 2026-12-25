@@ -512,6 +512,19 @@
   font-size: 0.82rem;
 }
 
+.admin-demo-map-row.is-unmatched {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.admin-demo-match-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-block-start: 2px;
+}
+
 .admin-attached-banner {
   display: flex;
   align-items: center;

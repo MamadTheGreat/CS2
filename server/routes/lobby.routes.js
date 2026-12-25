@@ -15,6 +15,8 @@ import {
 } from '../config/env.js';
 import {
   finalizeDemoJobForMatch,
+  getOrRestoreDemoJob,
+  recordClubSteamPlayerMappings,
   getDemoDecompressionCapabilities,
   getMatchDedupeStats,
 } from '../services/demo-pipeline.js';
@@ -327,6 +329,10 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
           const isMatchEdit = Boolean(item.id);
           const hasDemoJob = Boolean(item.demoJobId);
           const savedInfo = await saveMatchToSheet(token, item, null);
+          if (item.demoPlayerMap && typeof item.demoPlayerMap === 'object') {
+            const jobObj = item.demoJobId ? await getOrRestoreDemoJob(String(item.demoJobId)).catch(() => null) : null;
+            recordClubSteamPlayerMappings(item.demoPlayerMap, jobObj?.preview?.players || []);
+          }
           await evaluateActiveGoalsForGroupMatch({
             matchId: savedInfo?.id || item.id,
             isEdit: isMatchEdit,
@@ -357,6 +363,10 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
           const isMatchEdit = Boolean(item.id);
           const hasDemoJob = Boolean(item.demoJobId);
           const savedMatchId = saveMatchInMemory(item);
+          if (item.demoPlayerMap && typeof item.demoPlayerMap === 'object') {
+            const jobObj = item.demoJobId ? await getOrRestoreDemoJob(String(item.demoJobId)).catch(() => null) : null;
+            recordClubSteamPlayerMappings(item.demoPlayerMap, jobObj?.preview?.players || []);
+          }
           let preparedDemo = null;
           if (item.demoJobId) {
             preparedDemo = await finalizeDemoJobForMatch({

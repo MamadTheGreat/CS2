@@ -8,12 +8,40 @@ export function normalizeDemoMapName(rawMap) {
 
 export function normMatchToken(str) {
   const s = String(str || '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
     .replace(/\u064a/g, '\u06cc')
     .replace(/\u0643/g, '\u06a9')
-    .replace(/[Ξξ]/g, 'e').replace(/[Λλ]/g, 'a').replace(/[Øø]/g, 'o')
+    .replace(/[آأإٱ]/g, 'آ')
+    .replace(/[ةۀ]/g, 'ه')
+    .replace(/[ؤ]/g, 'و')
+    .replace(/[ئ]/g, 'ی')
+    .replace(/[Ξξ]/g, 'e')
+    .replace(/[Λλ]/g, 'a')
+    .replace(/[Øø]/g, 'o')
+    .replace(/[Đđ]/g, 'd')
+    .replace(/[Łł]/g, 'l')
+    .replace(/ß/g, 'ss')
+    .replace(/[ΑАαа]/g, 'a')
+    .replace(/[ΒВβ]/g, 'b')
+    .replace(/[ΕЕεе]/g, 'e')
+    .replace(/[ОоΟο]/g, 'o')
+    .replace(/[РрΡρ]/g, 'p')
+    .replace(/[СсϹϲ]/g, 'c')
+    .replace(/[ТтΤτ]/g, 't')
+    .replace(/[ХхΧχ]/g, 'x')
+    .replace(/[ΙІіι]/g, 'i')
+    .replace(/[ΚКкκ]/g, 'k')
+    .replace(/[ΜМмμ]/g, 'm')
+    .replace(/[ΗНη]/g, 'h')
+    .replace(/[Νν]/g, 'n')
+    .replace(/[Ѕѕ]/g, 's')
+    .replace(/[ΥУуυ]/g, 'y')
+    .replace(/[Ζζ]/g, 'z')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/^\[[^\]]+\]\s*/, '')
-    .replace(/^(?:dr\.|cpt\.|general_|mr\.|pro_)/i, '');
+    .replace(/^[\[\(\{][^\]\)\}]+[\]\)\}]\s*/, '')
+    .replace(/^(?:dr|cpt|captain|general|gen|mr|mrs|ms|pro|col|sgt|lt|sir|lord|king|mvp|ttv|yt)[._\s-]+/i, '');
   return s.replace(/[^a-z0-9\u0600-\u06ff]+/g, '').trim();
 }
 
@@ -21,60 +49,346 @@ export function splitNamePartsForMatch(name) {
   const raw = String(name || '').trim();
   if (!raw) return [];
   const out = [raw];
-  raw.split(/[\/|()\[\]\-]+/).forEach((seg) => {
+  raw.split(/[\/|()\[\]{}\-—–:]+/).forEach((seg) => {
     const t = seg.trim();
     if (t && !out.includes(t)) out.push(t);
   });
   return out;
 }
 
-export function suggestSitePlayerId(names, sitePlayers) {
-  const candidates = (Array.isArray(names) ? names : [names]).flatMap((x) => splitNamePartsForMatch(x)).filter(Boolean);
-  if (!candidates.length || !Array.isArray(sitePlayers) || !sitePlayers.length) return '';
+function splitWordTokensForMatch(name) {
+  const cleaned = String(name || '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
+    .replace(/[\[\(\{][^\]\)\}]+[\]\)\}]/g, ' ')
+    .replace(/[\/|()\[\]{}\-—–_.:;,"'`~!@#$%^&*+=<>?]+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  const stopWords = new Set(['the', 'and', 'for', 'pro', 'dr', 'cpt', 'mr', 'sir', 'general', 'gen', 'col', 'sgt', 'lt', 'ttv', 'yt', 'cs', 'cs2', 'gg', 'tv', 'jr', 'sr', 'ii', 'iii', 'iv', '1st', '2nd', '3rd', '4th']);
+  const out = [];
+  for (const part of cleaned.split(/\s+/)) {
+    const t = normMatchToken(part);
+    if (t.length >= 3 && !stopWords.has(t) && !out.includes(t)) {
+      out.push(t);
+    }
+  }
+  return out;
+}
 
-  const siteTokensList = sitePlayers.map((p) => {
-    const parts = [
-      ...splitNamePartsForMatch(p?.name),
-      ...splitNamePartsForMatch(p?.username),
-    ];
-    const tokens = Array.from(new Set(parts.map(normMatchToken).filter(Boolean)));
-    return { id: String(p.id), tokens };
-  });
+function stripOrdinalAndDigits(norm) {
+  return String(norm || '').replace(/(?:\d+(?:st|nd|rd|th)?)$/i, '');
+}
 
-  // Pass 1: exact normalized name match (full name, segment, or username)
-  for (const name of candidates) {
-    const nNorm = normMatchToken(name);
-    if (!nNorm) continue;
-    const exact = siteTokensList.find((sp) => sp.tokens.includes(nNorm));
-    if (exact) return exact.id;
+function transliteratePersianForMatch(str) {
+  const map = {
+    'آ': 'a', 'ا': 'a', 'أ': 'a', 'إ': 'a', 'ٱ': 'a',
+    'ب': 'b', 'پ': 'p', 'ت': 't', 'ط': 't',
+    'ث': 's', 'س': 's', 'ص': 's',
+    'ج': 'j', 'چ': 'ch', 'ح': 'h', 'ه': 'h', 'ة': 'h', 'ۀ': 'h',
+    'خ': 'kh', 'د': 'd',
+    'ذ': 'z', 'ز': 'z', 'ض': 'z', 'ظ': 'z',
+    'ر': 'r', 'ژ': 'zh', 'ش': 'sh', 'ع': 'a',
+    'غ': 'gh', 'ق': 'gh', 'ف': 'f', 'ک': 'k', 'ك': 'k',
+    'گ': 'g', 'ل': 'l', 'م': 'm', 'ن': 'n',
+    'و': 'o', 'ؤ': 'o', 'ی': 'i', 'ي': 'i', 'ئ': 'i',
+  };
+  let out = '';
+  for (const ch of String(str || '')) {
+    out += map[ch] !== undefined ? map[ch] : ch;
+  }
+  return out;
+}
+
+function phoneticSkeletonForMatch(rawToken) {
+  let s = transliteratePersianForMatch(String(rawToken || '')).toLowerCase();
+  s = s.replace(/[^a-z]+/g, '');
+  if (!s) return '';
+  s = s
+    .replace(/^io|^iu|^ia|^ie|^ye/, 'y')
+    .replace(/ph/g, 'f')
+    .replace(/ck/g, 'k')
+    .replace(/gh|qu|q/g, 'g')
+    .replace(/w/g, 'v')
+    .replace(/z/g, 's')
+    .replace(/ei|ie|ee|ea|ey|ai|ay|y/g, 'i')
+    .replace(/oo|ou|u/g, 'o')
+    .replace(/(.)\1+/g, '$1');
+  if (s.length <= 2) return s;
+  const first = s[0];
+  const rest = s.slice(1).replace(/[aeiou]/g, '');
+  const merged = (first + rest).replace(/(.)\1+/g, '$1');
+  // Collapse leading vowel distinctions (e.g. "iman" vs "aiman") only on 3+ char skeletons
+  return merged.length >= 3 ? merged.replace(/^[aeiou]/, 'a') : merged;
+}
+
+function levenshteinDistanceBounded(a, b, maxDist = 2) {
+  if (a === b) return 0;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > maxDist) return maxDist + 1;
+  let prev = Array.from({ length: lb + 1 }, (_, i) => i);
+  for (let i = 1; i <= la; i++) {
+    const curr = [i];
+    let rowMin = i;
+    for (let j = 1; j <= lb; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      curr[j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    prev = curr;
+  }
+  return prev[lb];
+}
+
+function buildSitePlayerMatchProfile(p) {
+  const aliasRaw = [
+    ...(Array.isArray(p?.aliases) ? p.aliases : []),
+    ...(Array.isArray(p?.demoNames) ? p.demoNames : []),
+    ...(Array.isArray(p?.steamNames) ? p.steamNames : []),
+  ];
+  const nameParts = [
+    ...splitNamePartsForMatch(p?.name),
+    ...splitNamePartsForMatch(p?.username),
+    ...aliasRaw.flatMap((x) => splitNamePartsForMatch(x)),
+  ];
+  const wordParts = [
+    ...splitWordTokensForMatch(p?.name),
+    ...splitWordTokensForMatch(p?.username),
+    ...aliasRaw.flatMap((x) => splitWordTokensForMatch(x)),
+  ];
+  const tokens = Array.from(new Set(nameParts.map(normMatchToken).filter(Boolean)));
+  const words = Array.from(new Set(wordParts.filter((w) => w.length >= 3)));
+  const stems = Array.from(new Set([...tokens, ...words].map(stripOrdinalAndDigits).filter((t) => t.length >= 3)));
+  const skeletons = Array.from(new Set([...tokens, ...words, ...stems].map(phoneticSkeletonForMatch).filter((sk) => sk.length >= 2)));
+  const explicitSteamId = String(p?.steamId || p?.steamId64 || p?.steamid || '').replace(/^steam:/, '').trim();
+  return {
+    id: String(p?.id || ''),
+    name: String(p?.name || ''),
+    explicitSteamId,
+    tokens,
+    words,
+    stems,
+    skeletons,
+  };
+}
+
+function buildDemoCandidateMatchProfile(names, steamid = '') {
+  const rawList = (Array.isArray(names) ? names : [names]).map((x) => String(x || '').trim()).filter(Boolean);
+  const primaryParts = rawList.length ? splitNamePartsForMatch(rawList[0]) : [];
+  const allParts = rawList.flatMap((x) => splitNamePartsForMatch(x));
+  const wordParts = rawList.flatMap((x) => splitWordTokensForMatch(x));
+  const primaryTokens = Array.from(new Set(primaryParts.map(normMatchToken).filter(Boolean)));
+  const allTokens = Array.from(new Set(allParts.map(normMatchToken).filter(Boolean)));
+  const words = Array.from(new Set(wordParts.filter((w) => w.length >= 3)));
+  const stems = Array.from(new Set([...allTokens, ...words].map(stripOrdinalAndDigits).filter((t) => t.length >= 3)));
+  const skeletons = Array.from(new Set([...allTokens, ...words, ...stems].map(phoneticSkeletonForMatch).filter((sk) => sk.length >= 2)));
+  return {
+    steamid: String(steamid || '').replace(/^steam:/, '').trim(),
+    primaryTokens,
+    allTokens,
+    words,
+    stems,
+    skeletons,
+  };
+}
+
+function scoreDemoAgainstSiteProfile(cand, sp, knownSteamMap = null) {
+  if (!sp?.id) return { score: 0, source: 'unmatched' };
+  const sid = cand.steamid;
+  if (sid) {
+    const mappedSidPid = knownSteamMap && typeof knownSteamMap === 'object'
+      ? (knownSteamMap instanceof Map ? knownSteamMap.get(sid) : knownSteamMap[sid])
+      : '';
+    if (mappedSidPid && String(mappedSidPid) === sp.id) {
+      return { score: 1000, source: 'steamid' };
+    }
+    if (sp.explicitSteamId && sp.explicitSteamId === sid) {
+      return { score: 1000, source: 'steamid' };
+    }
   }
 
-  // Pass 2: best partial / stem overlap (at least 3 chars)
-  let bestId = '';
-  let bestLen = 0;
-  for (const name of candidates) {
-    const nNorm = normMatchToken(name);
-    if (nNorm.length < 3) continue;
-    const nNoDigits = nNorm.replace(/\d+$/, '');
-    for (const sp of siteTokensList) {
-      for (const pNorm of sp.tokens) {
-        if (pNorm.length < 3) continue;
-        const pNoDigits = pNorm.replace(/\d+$/, '');
-        const matched =
-          pNorm.includes(nNorm) ||
-          nNorm.includes(pNorm) ||
-          (nNoDigits.length >= 3 && pNoDigits.length >= 3 && (pNoDigits.includes(nNoDigits) || nNoDigits.includes(pNoDigits)));
-        if (matched) {
-          const scoreLen = Math.min(nNorm.length, pNorm.length);
-          if (scoreLen > bestLen) {
-            bestLen = scoreLen;
-            bestId = sp.id;
+  for (const t of cand.primaryTokens) {
+    if (sp.tokens.includes(t)) return { score: 920, source: 'exact_name' };
+  }
+  for (const t of cand.allTokens) {
+    if (sp.tokens.includes(t)) return { score: 880, source: 'exact_alias' };
+  }
+  for (const w of cand.words) {
+    if (sp.tokens.includes(w) || sp.words.includes(w)) return { score: 830, source: 'exact_part' };
+  }
+  for (const t of cand.allTokens) {
+    if (sp.words.includes(t)) return { score: 820, source: 'exact_part' };
+  }
+  for (const st of cand.stems) {
+    if (sp.stems.includes(st)) return { score: 790, source: 'exact_part' };
+  }
+
+  let bestScore = 0;
+  let bestSource = 'unmatched';
+
+  // Partial / substring overlap (minimum 3 chars)
+  const candParts = Array.from(new Set([...cand.allTokens, ...cand.words, ...cand.stems])).filter((x) => x.length >= 3);
+  const siteParts = Array.from(new Set([...sp.tokens, ...sp.words, ...sp.stems])).filter((x) => x.length >= 3);
+  for (const c of candParts) {
+    for (const p of siteParts) {
+      if (p.includes(c) || c.includes(p)) {
+        const minLen = Math.min(c.length, p.length);
+        const maxLen = Math.max(c.length, p.length);
+        const ratio = minLen / maxLen;
+        if (minLen >= 4 || ratio >= 0.7) {
+          const sc = Math.min(770, Math.round(620 + ratio * 140));
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestSource = 'partial';
           }
         }
       }
     }
   }
+
+  // Phonetic skeleton / Persian <-> Latin transliteration match
+  for (const cSk of cand.skeletons) {
+    if (cSk.length < 3 && !cand.skeletons.some((x) => x === cSk && sp.skeletons.includes(x) && candParts.some((cp) => cp.length >= 3))) continue;
+    for (const pSk of sp.skeletons) {
+      if (cSk === pSk && (cSk.length >= 3 || (cSk.length === 2 && cand.primaryTokens.length && sp.tokens.length))) {
+        const sc = cSk.length >= 4 ? 710 : (cSk.length === 3 ? 660 : 590);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestSource = 'fuzzy';
+        }
+      } else if (cSk.length >= 4 && pSk.length >= 4) {
+        const d = levenshteinDistanceBounded(cSk, pSk, 1);
+        if (d === 1) {
+          const sc = 610;
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestSource = 'fuzzy';
+          }
+        }
+      }
+    }
+  }
+
+  // Small typo / edit-distance match on normalized tokens (>=4 chars)
+  for (const c of candParts) {
+    if (c.length < 4) continue;
+    for (const p of siteParts) {
+      if (p.length < 4) continue;
+      const maxLen = Math.max(c.length, p.length);
+      const allowed = maxLen >= 7 ? 2 : 1;
+      const d = levenshteinDistanceBounded(c, p, allowed);
+      if (d > 0 && d <= allowed) {
+        const sc = Math.max(560, 680 - d * 60);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestSource = 'fuzzy';
+        }
+      }
+    }
+  }
+
+  return { score: bestScore, source: bestSource };
+}
+
+function confidenceFromMatchScore(score, source) {
+  if (!score || source === 'unmatched') return 'none';
+  if (source === 'steamid' || score >= 880) return 'high';
+  if (score >= 700) return 'medium';
+  return 'low';
+}
+
+export function suggestSitePlayerId(names, sitePlayers, { steamid = '', knownSteamMap = null } = {}) {
+  const cand = buildDemoCandidateMatchProfile(names, steamid);
+  if ((!cand.allTokens.length && !cand.steamid) || !Array.isArray(sitePlayers) || !sitePlayers.length) return '';
+  let bestId = '';
+  let bestScore = 0;
+  for (const p of sitePlayers) {
+    if (!p?.id) continue;
+    const sp = buildSitePlayerMatchProfile(p);
+    const { score } = scoreDemoAgainstSiteProfile(cand, sp, knownSteamMap);
+    if (score >= 560 && score > bestScore) {
+      bestScore = score;
+      bestId = sp.id;
+    }
+  }
   return bestId;
+}
+
+export function assignSitePlayersToDemoRows(rows, sitePlayers, { knownSteamMap = null } = {}) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const validPlayers = Array.isArray(sitePlayers) ? sitePlayers.filter((p) => p && p.id) : [];
+  if (!validPlayers.length) {
+    return rows.map((r) => ({
+      ...r,
+      suggestedSitePlayerId: '',
+      matchSource: 'unmatched',
+      matchConfidence: 'none',
+      matchScore: 0,
+      matchedClubPlayerName: '',
+    }));
+  }
+
+  const profiles = validPlayers.map(buildSitePlayerMatchProfile);
+  const edges = [];
+  rows.forEach((row, rIdx) => {
+    const names = [row?.displayName, row?.name, ...(Array.isArray(row?.namesSeen) ? row.namesSeen : [])].filter(Boolean);
+    const sid = String(row?.steamid || row?.playerId || '').replace(/^steam:/, '').trim();
+    const cand = buildDemoCandidateMatchProfile(names, sid);
+    profiles.forEach((sp) => {
+      const { score, source } = scoreDemoAgainstSiteProfile(cand, sp, knownSteamMap);
+      if (score >= 560) {
+        edges.push({ rIdx, sitePlayerId: sp.id, sitePlayerName: sp.name, score, source });
+      }
+    });
+  });
+
+  // Strict 1-to-1 greedy global assignment sorted by highest score first
+  edges.sort((a, b) => b.score - a.score || a.rIdx - b.rIdx);
+  const assignedRows = new Map();
+  const usedSiteIds = new Set();
+  for (const e of edges) {
+    if (assignedRows.has(e.rIdx) || usedSiteIds.has(e.sitePlayerId)) continue;
+    assignedRows.set(e.rIdx, e);
+    usedSiteIds.add(e.sitePlayerId);
+  }
+
+  return rows.map((row, rIdx) => {
+    const hit = assignedRows.get(rIdx);
+    if (!hit) {
+      return {
+        ...row,
+        suggestedSitePlayerId: '',
+        matchSource: 'unmatched',
+        matchConfidence: 'none',
+        matchScore: 0,
+        matchedClubPlayerName: '',
+      };
+    }
+    return {
+      ...row,
+      suggestedSitePlayerId: hit.sitePlayerId,
+      matchSource: hit.source,
+      matchConfidence: confidenceFromMatchScore(hit.score, hit.source),
+      matchScore: hit.score,
+      matchedClubPlayerName: hit.sitePlayerName,
+    };
+  });
+}
+
+export function refreshPreviewClubPlayerMatches(preview, sitePlayers = [], { knownSteamMap = null } = {}) {
+  if (!preview || !Array.isArray(preview.players) || !preview.players.length) return preview;
+  const matched = assignSitePlayersToDemoRows(preview.players, sitePlayers, { knownSteamMap });
+  return {
+    ...preview,
+    players: matched,
+    clubMatchSummary: {
+      total: matched.length,
+      matched: matched.filter((p) => Boolean(p.suggestedSitePlayerId)).length,
+      high: matched.filter((p) => p.matchConfidence === 'high').length,
+      unmatched: matched.filter((p) => !p.suggestedSitePlayerId).length,
+    },
+  };
 }
 
 export function verifyAiPairConsistency(overview, deep) {
@@ -154,6 +468,7 @@ export function buildMatchPreviewFromExtraction({
   report = null,
   sourceFileName = '',
   sitePlayers = [],
+  knownSteamMap = null,
   matchFileSizeBytes = 0,
   rawFileSizeBytes = 0,
   replayFileSizeBytes = 0,
@@ -315,6 +630,8 @@ export function buildMatchPreviewFromExtraction({
     }
 
     players.sort((a, b) => a.group - b.group || b.kills - a.kills || a.displayName.localeCompare(b.displayName));
+    const matchedPlayers = assignSitePlayersToDemoRows(players, sitePlayers, { knownSteamMap });
+    players.splice(0, players.length, ...matchedPlayers);
 
     const datePart = String(overview.provenance?.extracted_at_utc || new Date().toISOString()).slice(0, 10);
     const rawDefaultFolder = `${datePart} ${mapName || 'CS2'}`.replace(/[<>:"/\\|?*]+/g, ' ').trim();
@@ -375,6 +692,12 @@ export function buildMatchPreviewFromExtraction({
         : (sourceRoundsForScore.length || (group1Score + group2Score)),
       knifeRoundsSkipped,
       players,
+      clubMatchSummary: {
+        total: players.length,
+        matched: players.filter((p) => Boolean(p.suggestedSitePlayerId)).length,
+        high: players.filter((p) => p.matchConfidence === 'high').length,
+        unmatched: players.filter((p) => !p.suggestedSitePlayerId).length,
+      },
       qualityStatus: overview.quality?.status || 'valid',
       hasReplayFrames,
       replayFrameCount,
@@ -649,6 +972,8 @@ export function buildMatchPreviewFromExtraction({
   }
 
   players.sort((a, b) => a.group - b.group || b.kills - a.kills || a.displayName.localeCompare(b.displayName));
+  const matchedLegacyPlayers = assignSitePlayersToDemoRows(players, sitePlayers, { knownSteamMap });
+  players.splice(0, players.length, ...matchedLegacyPlayers);
 
   const datePart = String(dossier?.provenance?.extracted_at_utc || new Date().toISOString()).slice(0, 10);
   const rawDefaultFolder = `${datePart} ${mapName || 'CS2'}`.replace(/[<>:"/\\|?*]+/g, ' ').trim();
@@ -674,6 +999,12 @@ export function buildMatchPreviewFromExtraction({
     totalRoundsRecorded: nonKnifeRounds.length || liveRounds.length || (group1Score + group2Score),
     knifeRoundsSkipped,
     players,
+    clubMatchSummary: {
+      total: players.length,
+      matched: players.filter((p) => Boolean(p.suggestedSitePlayerId)).length,
+      high: players.filter((p) => p.matchConfidence === 'high').length,
+      unmatched: players.filter((p) => !p.suggestedSitePlayerId).length,
+    },
     reportSummary: {
       elapsedSeconds: report?.elapsed_seconds ?? null,
       warningsCount: Array.isArray(report?.warnings) ? report.warnings.length : 0,

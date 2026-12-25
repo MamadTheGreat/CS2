@@ -18,8 +18,13 @@ export {
 
 export {
   normalizeDemoMapName, normMatchToken, splitNamePartsForMatch, suggestSitePlayerId,
+  assignSitePlayersToDemoRows, refreshPreviewClubPlayerMatches,
   verifyAiPairConsistency, normalizeReplayAssetMeta, buildMatchPreviewFromExtraction,
 } from './demo-pipeline/preview-builder.js';
+
+export {
+  getClubSteamPlayerMap, recordClubSteamPlayerMappings, resetClubSteamPlayerMap,
+} from './demo-pipeline/club-steam-map.js';
 
 export {
   cleanUserDriveToken, isDriveAuthOrQuotaError, prepareAndUploadDemoArchive,

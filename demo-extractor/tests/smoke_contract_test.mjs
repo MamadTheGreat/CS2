@@ -24525,6 +24525,295 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
   );
 }
 
+{
+  let ok124 = false;
+  let detail124 = '';
+  try {
+    const { inferMapNameFromWorldCoords, resolveLiveMatchBoundaries } = await import('../node_pipeline.mjs');
+    const pipeSrc124 = fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor', 'node_pipeline.mjs'), 'utf8');
+
+    // A) Spatial map inference when header.map_name is blank on POV demos
+    const d2Map = inferMapNameFromWorldCoords({
+      bombEvents: Array.from({ length: 8 }, (_, i) => ({ x: 1100 + (i % 3) * 20, y: 2560 })),
+      spawnEvents: Array.from({ length: 10 }, () => ({ x: 1200, y: 2500 })),
+      deathEvents: Array.from({ length: 10 }, () => ({ x: 1400, y: 1300 })),
+    });
+    const infMap = inferMapNameFromWorldCoords({
+      bombEvents: Array.from({ length: 8 }, (_, i) => ({ x: 2050 + (i % 3) * 20, y: 500 })),
+      spawnEvents: Array.from({ length: 10 }, () => ({ x: 2100, y: 520 })),
+      deathEvents: Array.from({ length: 10 }, () => ({ x: 2400, y: 250 })),
+    });
+
+    // B) Post-match warmup cs_win_panel_match (is_warmup_period: true, total_rounds_played: 0) must be ignored
+    const b124 = resolveLiveMatchBoundaries({
+      eventTables: {
+        round_start: Array.from({ length: 29 }, (_, i) => ({ tick: 1000 + i * 2000, total_rounds_played: i })),
+        round_announce_match_start: [{ tick: 1000 }],
+        cs_win_panel_match: [
+          { tick: 60000, game_phase: 5, total_rounds_played: 29, is_warmup_period: false },
+          { tick: 62000, game_phase: 0, total_rounds_played: 0, is_warmup_period: true },
+        ],
+        round_end: Array.from({ length: 29 }, (_, i) => ({ tick: 2500 + i * 2000, winner: i < 13 ? 3 : 2 })),
+      },
+      tickRate: 64,
+    });
+
+    // C) Players missing Half-1 team_num votes must be clustered by finalScoreSnapshots side (5v5, never 2v8)
+    const ctIds = ['76561198000002001', '76561198000002002', '76561198000002003', '76561198000002004', '76561198000002005'];
+    const tIds = ['76561198000002006', '76561198000002007', '76561198000002008', '76561198000002009', '76561198000002010'];
+    const allIds = [...ctIds, ...tIds];
+    const h1Lookup = new Map();
+    for (let rn = 1; rn <= 12; rn++) {
+      // Simulate 3 CT players having null team_num in Half 1 (observed on Dust II POV demo)
+      h1Lookup.set(`${rn}:${ctIds[3]}`, 'CT');
+      h1Lookup.set(`${rn}:${ctIds[4]}`, 'CT');
+      for (const sid of tIds) h1Lookup.set(`${rn}:${sid}`, 'T');
+    }
+    const pair124 = buildAiPairFromParsed({
+      demoFile: 'pov_club.dem',
+      header: { map_name: 'de_dust2', tickrate: 64 },
+      tickrate: 64,
+      duration_seconds: 2600,
+      roundTickSideLookup: h1Lookup,
+      finalScoreSnapshots: [
+        {
+          tick: 171189,
+          rows: [
+            ...ctIds.map((sid) => ({ sid, side: 'CT', score: 13 })),
+            ...tIds.map((sid) => ({ sid, side: 'T', score: 16 })),
+          ],
+        },
+      ],
+      datasets: {
+        rounds: Array.from({ length: 29 }, (_, i) => ({
+          round_num: i + 1,
+          start_tick: 1000 + i * 2000,
+          end_tick: 2500 + i * 2000,
+          winner_side: i < 13 ? 'CT' : 'T',
+          is_knife_round: false,
+        })),
+        players: allIds.map((sid, idx) => ({
+          steamid: sid,
+          name: `P${idx + 1}`,
+          // Simulate missing Half-1 side causing Half-2 'T' to appear first for ctIds[0..2]
+          side: idx < 3 ? 'T' : idx < 5 ? 'CT' : 'T',
+        })),
+        kills: [],
+        damages: [],
+        blinds: [],
+        shots: [],
+        stats: allIds.map((sid, idx) => ({
+          steamid: sid,
+          name: `P${idx + 1}`,
+          rounds_played: 29,
+          kills: 20,
+          deaths: 20,
+          assists: 5,
+          headshots: 8,
+          hs_percent: 40,
+          dmg: 2000,
+          adr: 69,
+          utility_damage: 100,
+          enemies_flashed: 5,
+          mvps: 2,
+        })),
+      },
+    }, {
+      sourceFiles: [{ file_name: 'pov_club.dem', file_size_bytes: 2048, sha256: 'd'.repeat(64) }],
+      overviewFile: 'pov_club.overview.json',
+      deepFile: 'pov_club.deep.json',
+    });
+    const ovCtTeam = pair124.overview.teams.find((t) => t.team_id === 'team:initial-ct');
+    const ovTTeam = pair124.overview.teams.find((t) => t.team_id === 'team:initial-t');
+    const ctCount124 = ovCtTeam?.player_ids?.length || 0;
+    const tCount124 = ovTTeam?.player_ids?.length || 0;
+    const ctMissingFixed = ctIds.slice(0, 3).every((sid) => ovCtTeam?.player_ids?.includes(`steam:${sid}`));
+
+    ok124 =
+      d2Map === 'de_dust2' &&
+      infMap === 'de_inferno' &&
+      b124.matchEndTickCap <= 61000 &&
+      ctCount124 === 5 &&
+      tCount124 === 5 &&
+      ctMissingFixed &&
+      pipeSrc124.includes('ALWAYS_PARSE_EVENTS') &&
+      pipeSrc124.includes('cappedEventDmg') &&
+      pipeSrc124.includes('finalSideToInitTeam');
+
+    detail124 = `d2=${d2Map}, inf=${infMap}, endCap=${b124.matchEndTickCap}, rosters=${ctCount124}v${tCount124}, ctMissingFixed=${ctMissingFixed}`;
+  } catch (err) {
+    ok124 = false;
+    detail124 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok124,
+    'Club 5v5 POV demo parity: spatial map inference, warmup cs_win_panel_match guard, ALWAYS_PARSE_EVENTS, cappedEventDmg overkill guard, & finalScoreSnapshots 5v5 clustering',
+    detail124,
+    'All Club 5v5 POV demo regression checks PASSED'
+  );
+}
+
+{
+  let ok125 = false;
+  let detail125 = '';
+  try {
+    const {
+      assignSitePlayersToDemoRows,
+      refreshPreviewClubPlayerMatches,
+      recordClubSteamPlayerMappings,
+      getClubSteamPlayerMap,
+      resetClubSteamPlayerMap,
+    } = await import('../../server/services/demo-pipeline.js');
+    resetClubSteamPlayerMap();
+
+    const demoRows = [
+      { steamid: '76561198000003001', displayName: 'A"hmed', namesSeen: ['A"hmed'], group: 1 },
+      { steamid: '76561198000003002', displayName: 'Gaeichof', namesSeen: ['Gaeichof'], group: 1 },
+      { steamid: '76561198000003003', displayName: 'General_Yuri', namesSeen: ['General_Yuri'], group: 1 },
+      { steamid: '76561198000003004', displayName: 'Timur', namesSeen: ['Timur'], group: 1 },
+      { steamid: '76561198000003005', displayName: 'Sorin', namesSeen: ['Sorin'], group: 1 },
+      { steamid: '76561198000003006', displayName: 'Arsames 3rd', namesSeen: ['Arsames 3rd'], group: 2 },
+      { steamid: '76561198000003007', displayName: 'BΞΛSTØ', namesSeen: ['BΞΛSTØ'], group: 2 },
+      { steamid: '76561198000003008', displayName: 'Cpt.Benny14', namesSeen: ['Cpt.Benny14'], group: 2 },
+      { steamid: '76561198000003009', displayName: 'Dr. Goebbels', namesSeen: ['Dr. Goebbels'], group: 2 },
+      { steamid: '76561198000003010', displayName: 'Iman', namesSeen: ['Iman'], group: 2 },
+    ];
+
+    // A) Match all 10 real demo names against a Persian-only Club 5v5 roster (no usernames)
+    const persianRoster = [
+      { id: 'c1', name: 'احمد', username: '' },
+      { id: 'c2', name: 'گایچوف', username: '' },
+      { id: 'c3', name: 'یوری', username: '' },
+      { id: 'c4', name: 'تیمور', username: '' },
+      { id: 'c5', name: 'سورین', username: '' },
+      { id: 'c6', name: 'آرسامس', username: '' },
+      { id: 'c7', name: 'بیستو', username: '' },
+      { id: 'c8', name: 'بنی', username: '' },
+      { id: 'c9', name: 'گوبلز', username: '' },
+      { id: 'c10', name: 'ایمان', username: '' },
+    ];
+    const faAssigned = assignSitePlayersToDemoRows(demoRows, persianRoster);
+    const faMatched = faAssigned.filter((r, i) => r.suggestedSitePlayerId === `c${i + 1}`).length;
+
+    // B) Match all 10 real demo names against usernames when display names are unrelated
+    const userRoster = [
+      { id: 'u1', name: 'عضو ۱', username: 'ahmed' },
+      { id: 'u2', name: 'عضو ۲', username: 'gaeichoff' },
+      { id: 'u3', name: 'عضو ۳', username: 'yuri' },
+      { id: 'u4', name: 'عضو ۴', username: 'timur' },
+      { id: 'u5', name: 'عضو ۵', username: 'sorin' },
+      { id: 'u6', name: 'عضو ۶', username: 'arsames' },
+      { id: 'u7', name: 'عضو ۷', username: 'beasto' },
+      { id: 'u8', name: 'عضو ۸', username: 'benny' },
+      { id: 'u9', name: 'عضو ۹', username: 'goebbels' },
+      { id: 'u10', name: 'عضو ۱۰', username: 'iman' },
+    ];
+    const userAssigned = assignSitePlayersToDemoRows(demoRows, userRoster);
+    const userMatched = userAssigned.filter((r, i) => r.suggestedSitePlayerId === `u${i + 1}`).length;
+
+    // C) Strict 1-to-1 collision prevention
+    const dupAssigned = assignSitePlayersToDemoRows([
+      { steamid: '76561198000004001', displayName: 'Arsames', namesSeen: ['Arsames'] },
+      { steamid: '76561198000004002', displayName: 'Arsames 3rd', namesSeen: ['Arsames 3rd'] },
+    ], [{ id: 'only1', name: 'Arsames' }]);
+    const dupAssignedCount = dupAssigned.filter((r) => r.suggestedSitePlayerId === 'only1').length;
+
+    // D) Learned SteamID overrides completely renamed Steam nickname on future demos
+    recordClubSteamPlayerMappings({ '76561198000003007': 'u7' }, [demoRows[6]]);
+    const learnedMap = getClubSteamPlayerMap();
+    const renamedPreview = refreshPreviewClubPlayerMatches({
+      players: [{ steamid: '76561198000003007', displayName: 'CompletelyNewNick999', namesSeen: ['CompletelyNewNick999'] }],
+    }, userRoster, { knownSteamMap: learnedMap });
+    const learnedHit = renamedPreview.players[0];
+
+    // E) Isolation & Admin UI / SW checks
+    const runnerSrc125 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'runner.js'), 'utf8');
+    const demoRouteSrc125 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'demo.routes.js'), 'utf8');
+    const adminSrc125 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'admin', 'admin-app.js'), 'utf8');
+    const swSrc125 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer125 = Number((swSrc125.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+
+    resetClubSteamPlayerMap();
+
+    ok125 =
+      faMatched === 10 &&
+      userMatched === 10 &&
+      dupAssignedCount === 1 &&
+      learnedHit?.suggestedSitePlayerId === 'u7' &&
+      learnedHit?.matchSource === 'steamid' &&
+      learnedHit?.matchConfidence === 'high' &&
+      renamedPreview.clubMatchSummary?.matched === 1 &&
+      runnerSrc125.includes('isAdminClubJob') &&
+      demoRouteSrc125.includes('refreshPreviewClubPlayerMatches') &&
+      adminSrc125.includes('getDemoMatchBadge') &&
+      adminSrc125.includes('admin-demo-match-meta') &&
+      swVer125 >= 114;
+
+    detail125 = `faMatched=${faMatched}/10, userMatched=${userMatched}/10, dupAssigned=${dupAssignedCount}, learned=${learnedHit?.suggestedSitePlayerId}/${learnedHit?.matchSource}, sw=v${swVer125}`;
+  } catch (err) {
+    ok125 = false;
+    detail125 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok125,
+    'Club 5v5 demo auto-matching: 10/10 Persian & username matching, strict 1-to-1 collision guard, learned SteamID persistence, Admin live refresh & isolation',
+    detail125,
+    'All Club 5v5 player auto-matching checks PASSED'
+  );
+}
+
+{
+  let ok126 = false;
+  let detail126 = '';
+  try {
+    const { normalizeGoogleResourceId } = await import('../../server/config/env.js');
+    const archiverSrc126 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'drive-archiver.js'), 'utf8');
+    const gapiSrc126 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store', 'google-api.js'), 'utf8');
+
+    const idFromUrl = normalizeGoogleResourceId('https://drive.google.com/drive/folders/1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E?usp=sharing');
+    const idFromUserUrl = normalizeGoogleResourceId('https://drive.google.com/drive/u/0/folders/1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny');
+    const idFromSheetUrl = normalizeGoogleResourceId('https://docs.google.com/spreadsheets/d/10vcytT5HBxjuqau3Um5BGbWct0_Ax6ad4o5xIjgS5y0/edit#gid=0');
+    const idFromQuoted = normalizeGoogleResourceId('  "1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E"  ');
+    const idFromEmpty = normalizeGoogleResourceId('', 'fallback123');
+
+    const hasSaBranch = archiverSrc126.includes('if (!userDriveToken)');
+    const hasSaCodes =
+      archiverSrc126.includes('DRIVE_SERVICE_ACCOUNT_QUOTA') &&
+      archiverSrc126.includes('DRIVE_SERVICE_ACCOUNT_PERMISSION') &&
+      archiverSrc126.includes('DRIVE_SERVICE_ACCOUNT_FOLDER_NOT_FOUND') &&
+      archiverSrc126.includes('DRIVE_SERVICE_ACCOUNT_AUTH');
+    const hasFallback403 = archiverSrc126.includes('pStatus === 404 || pStatus === 403');
+    const hasCleanup = archiverSrc126.includes('cleanupEmptyDriveFolder');
+    const imgSupportsAllDrives = gapiSrc126.includes('${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,webViewLink&supportsAllDrives=true');
+
+    ok126 =
+      idFromUrl === '1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E' &&
+      idFromUserUrl === '1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny' &&
+      idFromSheetUrl === '10vcytT5HBxjuqau3Um5BGbWct0_Ax6ad4o5xIjgS5y0' &&
+      idFromQuoted === '1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E' &&
+      idFromEmpty === 'fallback123' &&
+      hasSaBranch &&
+      hasSaCodes &&
+      hasFallback403 &&
+      hasCleanup &&
+      imgSupportsAllDrives;
+
+    detail126 = `url=${idFromUrl}, uUrl=${idFromUserUrl}, sheet=${idFromSheetUrl}, saBranch=${hasSaBranch}, saCodes=${hasSaCodes}, fb403=${hasFallback403}, cleanup=${hasCleanup}, imgAllDrives=${imgSupportsAllDrives}`;
+  } catch (err) {
+    ok126 = false;
+    detail126 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok126,
+    'Admin Club 5v5 Service Account Drive archiving: URL-to-ID normalization, Shared Drive supportsAllDrives, 403/404 fallback, orphan cleanup, & accurate SA error messages',
+    detail126,
+    'All Admin Club 5v5 Drive archiving checks PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

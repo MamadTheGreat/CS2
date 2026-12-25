@@ -188,7 +188,7 @@ export async function uploadImageToDrive(token, dataUrl) {
   const body = Buffer.concat([prefix, bytes, suffix]);
 
   const uploaded = await googleApiFetch(
-    `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,webViewLink`,
+    `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,webViewLink&supportsAllDrives=true`,
     token,
     {
       method: 'POST',
