@@ -23152,6 +23152,846 @@ console.log('[114] v5.0 Action 6.2.3 — Phase 6 Closing Gate (ProviderAdapter, 
   );
 }
 
+// =====================================================================
+// [116] v5.0 Action 7.1.2 — Isolated Opponent Scouting & Counter-Tactics
+// =====================================================================
+{
+  let ok116 = false;
+  let detail116 = '';
+  try {
+    const scoutMod = await import(pathToFileURL(path.join(ROOT_DIR, 'public', 'js', 'components', 'opponent-scouting.js')).href);
+    const clubScoutMod = await import(pathToFileURL(path.join(ROOT_DIR, 'server', 'services', 'club-scouting.js')).href);
+    const lobbyTeamsMod = await import(pathToFileURL(path.join(ROOT_DIR, 'public', 'js', 'lobby', 'teams.js')).href);
+    const {
+      MIN_SCOUT_GAMES,
+      computePersonalOpponentScouting,
+      sortPersonalScoutingOpponents,
+      renderPersonalOpponentScoutingHtml,
+    } = scoutMod;
+    const { CLUB_MIN_SCOUT_GAMES, buildClubOpponentScouting } = clubScoutMod;
+
+    const selfSid = '76561198000000001';
+    const mateSid = '76561198000000002';
+    const oppRecurringSid = '76561198000000101';
+    const oppFewSid = '76561198000000102';
+
+    const makeOv = (mapName, includeFewOpp = false) => ({
+      map_name: mapName,
+      rounds: [],
+      players: [
+        {
+          steam_id: selfSid,
+          display_name: 'SelfUser',
+          team_id: 'team_1',
+          stats: { kills: 18, deaths: 12, assists: 4, adr: 88 },
+          side_splits: {
+            CT: { rounds_played: 10, rounds_won: 6, kills: 10, deaths: 6 },
+            T: { rounds_played: 10, rounds_won: 5, kills: 8, deaths: 6 },
+          },
+        },
+        {
+          steam_id: mateSid,
+          display_name: 'TeammateOne',
+          team_id: 'team_1',
+          stats: { kills: 15, deaths: 14, assists: 6, adr: 72 },
+        },
+        {
+          steam_id: oppRecurringSid,
+          display_name: 'RivalAce',
+          team_id: 'team_2',
+          stats: { kills: 22, deaths: 15, assists: 3, adr: 95 },
+          side_splits: {
+            CT: { rounds_played: 12, rounds_won: 9, kills: 14, deaths: 6 },
+            T: { rounds_played: 12, rounds_won: 4, kills: 8, deaths: 9 },
+          },
+        },
+        ...(includeFewOpp
+          ? [
+              {
+                steam_id: oppFewSid,
+                display_name: 'OneOffOpp',
+                team_id: 'team_2',
+                stats: { kills: 11, deaths: 16, assists: 2, adr: 58 },
+              },
+            ]
+          : []),
+      ],
+    });
+
+    const makeDeep = () => ({
+      coordinate_system: { tick_rate: 64 },
+      rounds: [
+        {
+          round_number: 1,
+          side_by_team: { team_2: 'T' },
+          events: [
+            { type: 'kill', tick: 100, attacker_id: oppRecurringSid, victim_id: selfSid, area_callout: 'Mid', data: { attacker_side: 'T' } },
+            { type: 'kill', tick: 200, attacker_id: selfSid, victim_id: oppRecurringSid, area_callout: 'B Apartments', data: { victim_side: 'CT' } },
+          ],
+        },
+      ],
+    });
+
+    const sampleMatches = [
+      { id: 'm1', mapName: 'de_mirage', result: 'L', date: '2026-12-01' },
+      { id: 'm2', mapName: 'de_mirage', result: 'W', date: '2026-12-02' },
+      { id: 'm3', mapName: 'de_inferno', result: 'L', date: '2026-12-03' },
+    ];
+    const overviews = {
+      m1: makeOv('de_mirage', true),
+      m2: makeOv('de_mirage', true),
+      m3: makeOv('de_inferno', false),
+    };
+    const deeps = {
+      m1: makeDeep(),
+      m2: makeDeep(),
+      m3: makeDeep(),
+    };
+
+    const pReport = computePersonalOpponentScouting(sampleMatches, {
+      overviewsByMatchId: overviews,
+      deepsByMatchId: deeps,
+      focusPlayer: { steamId: selfSid, name: 'SelfUser' },
+      targetQuery: 'OneOffOpp',
+    });
+
+    const pFull = computePersonalOpponentScouting(sampleMatches, {
+      overviewsByMatchId: overviews,
+      deepsByMatchId: deeps,
+      focusPlayer: { steamId: selfSid, name: 'SelfUser' },
+    });
+
+    const recOpp = pFull.opponents.find((o) => o.steamId64 === oppRecurringSid);
+    const fewOpp = pReport.insufficientMatches.find((o) => o.steamId64 === oppFewSid);
+    const selfOrMateLeaked = pFull.opponents.some((o) => o.steamId64 === selfSid || o.steamId64 === mateSid);
+
+    const personalCalcOk =
+      MIN_SCOUT_GAMES === 3 &&
+      pFull.workspace === 'personal' &&
+      !selfOrMateLeaked &&
+      pFull.qualifiedCount === 1 &&
+      Boolean(recOpp && recOpp.status === 'ready' && recOpp.games_against === 3) &&
+      recOpp.favorite_maps?.[0]?.map === 'mirage' &&
+      recOpp.favorite_maps?.[0]?.games === 2 &&
+      recOpp.side_tendencies?.CT?.win_pct === 75 &&
+      recOpp.side_tendencies?.T?.win_pct === 33.3 &&
+      recOpp.hotspots?.top_death_zones?.[0]?.callout === 'B Apartments' &&
+      recOpp.hotspots?.top_death_zones?.[0]?.map === 'mirage' &&
+      recOpp.hotspots?.top_death_zones?.[0]?.count === 2 &&
+      recOpp.hotspots?.top_death_zones?.[1]?.map === 'inferno' &&
+      recOpp.hotspots?.top_death_zones?.[1]?.count === 1 &&
+      recOpp.counter_tactics.length >= 1 &&
+      recOpp.counter_tactics.length <= 2 &&
+      // Strict null-safety below 3 games
+      Boolean(fewOpp && fewOpp.status === 'insufficient_sample' && fewOpp.games_against === 2) &&
+      fewOpp.favorite_maps === null &&
+      fewOpp.side_tendencies === null &&
+      fewOpp.hotspots === null &&
+      fewOpp.avg_adr === null &&
+      fewOpp.avg_kd === null &&
+      fewOpp.win_rate_against_pct === null &&
+      fewOpp.counter_tactics.length === 0;
+
+    const pHtmlFa = renderPersonalOpponentScoutingHtml({ status: 'ready', query: 'OneOffOpp', report: pReport }, 'fa');
+    const pHtmlReadyEn = renderPersonalOpponentScoutingHtml({ status: 'ready', query: '', report: pFull }, 'en');
+    const sortedOk = sortPersonalScoutingOpponents(pFull.opponents, 'adr').length === 1;
+    const personalUiOk =
+      sortedOk &&
+      pHtmlFa.includes('data-scout-status="insufficient_sample"') &&
+      pHtmlReadyEn.includes('data-scout-status="ready"') &&
+      !/(?:Bahare|Fartang|بهاره|فرتنگ|لابی)/i.test(pHtmlFa) &&
+      !/(?:Bahare|Fartang|بهاره|فرتنگ|لابی)/i.test(pHtmlReadyEn);
+
+    // 2) Isolated 5v5 Club Scouting
+    const clubSmallData = {
+      teams: [{ id: 'team-fartang', name: 'Fartang' }, { id: 'team-bahare', name: 'Bahare' }],
+      players: [{ id: 'p1', name: 'Alpha', teamId: 'team-fartang' }, { id: 'p2', name: 'Beta', teamId: 'team-bahare' }],
+      maps: [{ id: 'm-mirage', name: 'Mirage' }],
+      matches: [
+        { id: 'cm1', team1Id: 'team-fartang', team2Id: 'team-bahare', winnerId: 'team-fartang', mapId: 'm-mirage', mapName: 'Mirage', score1: 13, score2: 9, stats: [{ playerId: 'p1', teamId: 'team-fartang', kills: 20, deaths: 10, adr: 95 }] },
+        { id: 'cm2', team1Id: 'team-fartang', team2Id: 'team-bahare', winnerId: 'team-fartang', mapId: 'm-mirage', mapName: 'Mirage', score1: 13, score2: 11, stats: [{ playerId: 'p1', teamId: 'team-fartang', kills: 18, deaths: 12, adr: 88 }] },
+      ],
+    };
+    const clubSmallRes = buildClubOpponentScouting(clubSmallData, { targetTeamId: 'team-fartang', targetPlayerId: 'p1', locale: 'en' });
+
+    const clubBigData = {
+      ...clubSmallData,
+      matches: [
+        ...clubSmallData.matches,
+        { id: 'cm3', team1Id: 'team-fartang', team2Id: 'team-bahare', winnerId: 'team-fartang', mapId: 'm-mirage', mapName: 'Mirage', score1: 13, score2: 6, stats: [{ playerId: 'p1', teamId: 'team-fartang', kills: 24, deaths: 9, adr: 110 }] },
+      ],
+    };
+    const clubBigRes = buildClubOpponentScouting(clubBigData, { targetTeamId: 'team-fartang', targetPlayerId: 'p1', locale: 'fa' });
+
+    const clubCalcOk =
+      CLUB_MIN_SCOUT_GAMES === 3 &&
+      clubSmallRes.workspace === 'club_lobby' &&
+      clubSmallRes.teamReport.status === 'insufficient_sample' &&
+      clubSmallRes.teamReport.favorite_maps === null &&
+      clubSmallRes.teamReport.key_threats === null &&
+      clubSmallRes.teamReport.counter_tactics.length === 0 &&
+      clubSmallRes.playerReport.status === 'insufficient_sample' &&
+      clubSmallRes.playerReport.avg_adr === null &&
+      clubBigRes.teamReport.status === 'ready' &&
+      clubBigRes.teamReport.favorite_maps?.[0]?.map === 'Mirage' &&
+      clubBigRes.teamReport.counter_tactics.length >= 1 &&
+      clubBigRes.playerReport.status === 'ready' &&
+      clubBigRes.playerReport.counter_tactics.length >= 1;
+
+    // 3) Isolation, route guard allowPublicUser:false, UI lock, SW v103 & i18n
+    const personalSrc116 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'opponent-scouting.js'), 'utf8');
+    const clubSrc116 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'club-scouting.js'), 'utf8');
+    const lobbyRoutesSrc116 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'lobby.routes.js'), 'utf8');
+    const lobbyTeamsSrc116 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'lobby', 'teams.js'), 'utf8');
+    const swSrc116 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer116 = Number((swSrc116.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+    const i18nSrc116 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
+    const lockedHtml116 = lobbyTeamsMod.renderClubScoutingSectionHtml({ readOnly: true });
+
+    const isolationOk =
+      !/(?:Bahare|Fartang|بهاره|فرتنگ|لابی|sheets-store)/i.test(personalSrc116) &&
+      !/(?:localStorage|sessionStorage)\./.test(personalSrc116) &&
+      !/(?:CS2 Data|drive\.js|personal-drive|solo_pro)/i.test(clubSrc116) &&
+      /app\.get\('\/api\/lobby\/scouting'[\s\S]{0,240}allowPublicUser:\s*false/.test(lobbyRoutesSrc116) &&
+      /app\.post\('\/api\/lobby\/scouting'[\s\S]{0,280}allowPublicUser:\s*false/.test(lobbyRoutesSrc116) &&
+      lockedHtml116.includes('data-club-scout-state="locked"') &&
+      !/<td[^>]*\bdir-ltr\b/i.test(lobbyTeamsSrc116) &&
+      lobbyTeamsSrc116.includes('if (destroyed || isLobbyReadOnly())');
+
+    const swAndI18nOk =
+      swVer116 >= 103 &&
+      swSrc116.includes("'/js/components/opponent-scouting.js'") &&
+      ['tabScouting', 'insufficientNote', 'favMapsTitle', 'zonesTitle', 'tacticsTitle'].every(
+        (k) => (i18nSrc116.match(new RegExp(`\\b${k}:\\s*'`, 'g')) || []).length >= 2
+      );
+
+    ok116 = Boolean(personalCalcOk && personalUiOk && clubCalcOk && isolationOk && swAndI18nOk);
+    detail116 = `personalCalc=${personalCalcOk}, personalUi=${personalUiOk}, clubCalc=${clubCalcOk}, isolation=${isolationOk}, swAndI18n=${swAndI18nOk}(sw=v${swVer116})`;
+  } catch (err) {
+    ok116 = false;
+    detail116 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok116,
+    'v5.0 Action 7.1.2: Isolated Opponent Scouting & Counter-Tactics (personal CS2 Data + club sheets-store allowPublicUser:false), strict null-safe <3 games, zero leakage, SW v103 & i18n',
+    detail116,
+    'v5.0 Action 7.1.2 Isolated Opponent Scouting PASSED'
+  );
+}
+
+// =====================================================================
+// [117] v5.0 Action 7.1.3 — Weekly Practice Plan & To-Do List Save/Undo
+// =====================================================================
+{
+  let ok117 = false;
+  let detail117 = '';
+  try {
+    const planMod = await import(pathToFileURL(path.join(ROOT_DIR, 'public', 'js', 'components', 'weekly-practice-plan.js')).href);
+    const todoMod = await import(pathToFileURL(path.join(ROOT_DIR, 'public', 'js', 'components', 'todo-card.js')).href);
+    const stateMod = await import(pathToFileURL(path.join(ROOT_DIR, 'public', 'js', 'core', 'state.js')).href);
+    const {
+      WEEKLY_PLAN_DAYS,
+      MISTAKE_DRILL_CATALOG,
+      AIM_METRIC_DRILL_CATALOG,
+      aggregatePersonalMistakes,
+      resolveWeakestCalibratedAimMetric,
+      buildWeeklyPracticePlan,
+      renderWeeklyPracticePlanHtml,
+    } = planMod;
+
+    // 1) Pure aggregation & strict null-safety when empty
+    const emptyPlan = buildWeeklyPracticePlan({ matches: [], bench: null, locale: 'en' });
+    const emptyOk =
+      emptyPlan.status === 'insufficient_data' &&
+      emptyPlan.days.length === 0 &&
+      emptyPlan.topMistakes.length === 0 &&
+      emptyPlan.weakestAim === null;
+
+    // 2) Top 3 mistakes + weakest calibrated aim metric (ignoring low-confidence TTD!)
+    const sampleMatches = [
+      {
+        id: 'wp1',
+        mistakes: [
+          { code: 'UNTRADED_EARLY_DEATH', severity: 'high' },
+          { code: 'UNTRADED_EARLY_DEATH', severity: 'high' },
+          { code: 'FATAL_TEAM_FLASH', severity: 'high' },
+          { code: 'REPEATED_ZONE_DEATH', severity: 'medium' },
+          { code: 'LATE_RETAKE_NO_TIME', severity: 'low' },
+        ],
+      },
+      {
+        id: 'wp2',
+        mistakes: [
+          { code: 'UNTRADED_EARLY_DEATH', severity: 'high' },
+          { code: 'FATAL_TEAM_FLASH', severity: 'high' },
+          { code: 'CAUGHT_WITH_UTILITY', severity: 'high' },
+        ],
+      },
+    ];
+    const mistAgg = aggregatePersonalMistakes(sampleMatches);
+    const lowConfBench = {
+      aimMechanics: {
+        ttdConfidence: 'low',
+        weakestAimMetric: 'time_to_damage_ms',
+        metrics: [
+          { key: 'time_to_damage_ms', playerValue: 610, nextTierTarget: 350, unit: ' ms', polarity: 'lower_better', status: 'below_tier', ttdConfidence: 'low' },
+          { key: 'counter_strafe_pct', playerValue: 64.5, nextTierTarget: 80, unit: '%', polarity: 'higher_better', status: 'below_tier' },
+        ],
+      },
+    };
+    const aimPick = resolveWeakestCalibratedAimMetric({ bench: lowConfBench });
+    const ttdOnlyLow = resolveWeakestCalibratedAimMetric({
+      bench: {
+        aimMechanics: {
+          ttdConfidence: 'low',
+          metrics: [
+            { key: 'time_to_damage_ms', playerValue: 620, nextTierTarget: 350, unit: ' ms', polarity: 'lower_better', status: 'below_tier', ttdConfidence: 'low' },
+          ],
+        },
+      },
+    });
+    const fullPlanEn = buildWeeklyPracticePlan({ matches: sampleMatches, bench: lowConfBench, locale: 'en' });
+    const fullPlanFa = buildWeeklyPracticePlan({ matches: sampleMatches, bench: lowConfBench, locale: 'fa' });
+    const calcOk =
+      WEEKLY_PLAN_DAYS === 7 &&
+      Object.keys(MISTAKE_DRILL_CATALOG).length === 8 &&
+      Object.keys(AIM_METRIC_DRILL_CATALOG).length === 4 &&
+      mistAgg.status === 'available' &&
+      mistAgg.topMistakes.length === 3 &&
+      mistAgg.topMistakes[0].code === 'UNTRADED_EARLY_DEATH' &&
+      mistAgg.topMistakes[0].count === 3 &&
+      aimPick.status === 'available' &&
+      aimPick.key === 'counter_strafe_pct' && // skipped low-confidence TTD!
+      ttdOnlyLow.status === 'unavailable' &&
+      ttdOnlyLow.reason === 'ttd_low_confidence' &&
+      fullPlanEn.status === 'ready' &&
+      fullPlanEn.days.length === 7 &&
+      fullPlanFa.status === 'ready' &&
+      fullPlanFa.days.length === 7 &&
+      fullPlanEn.days.every((d) => d.text.length >= 2 && d.text.length <= 300 && d.description.length <= 500 && d.durationMin >= 15 && d.durationMin <= 20) &&
+      fullPlanFa.days.every((d) => d.text.length >= 2 && d.text.length <= 300 && d.description.length <= 500);
+
+    // 3) Real To-Do List batch save & Undo integration
+    stateMod.setTodos([]);
+    const addRes = await todoMod.addPracticeTodos(
+      fullPlanEn.days.map((d) => ({ text: d.text, description: d.description })),
+      { source: 'ai_report' }
+    );
+    const afterAddCount = (stateMod.getState().todos?.items || []).length;
+    const undoRes = await todoMod.removePracticeTodosBatch(addRes.added.map((it) => it.id));
+    const afterUndoCount = (stateMod.getState().todos?.items || []).length;
+    const todoRoundTripOk =
+      typeof todoMod.notifyTodoBulkAdded === 'function' &&
+      typeof todoMod.removePracticeTodosBatch === 'function' &&
+      addRes.added.length === 7 &&
+      afterAddCount === 7 &&
+      undoRes.removedCount === 7 &&
+      afterUndoCount === 0;
+
+    // 4) UI confirmation card, zero leakage, CSS logical, SW v104 & i18n symmetry
+    const htmlExpandedFa = renderWeeklyPracticePlanHtml({ plan: fullPlanFa, expanded: true }, 'fa');
+    const htmlEmptyEn = renderWeeklyPracticePlanHtml({ plan: emptyPlan, expanded: true }, 'en');
+    const planSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'weekly-practice-plan.js'), 'utf8');
+    const dashSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'dashboard.js'), 'utf8');
+    const dashCssSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'pages', 'dashboard.css'), 'utf8');
+    const swSrc117 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer117 = Number((swSrc117.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+    const i18nSrc117 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
+    const planCssIdx = dashCssSrc.indexOf('Weekly Practice Plan Card');
+    const planCssBlock = planCssIdx >= 0 ? dashCssSrc.slice(planCssIdx) : '';
+
+    const hygieneOk =
+      htmlExpandedFa.includes('data-plan-action="confirm-add"') &&
+      htmlExpandedFa.includes('data-plan-check="1"') &&
+      htmlEmptyEn.includes('data-weekly-plan-status="insufficient_data"') &&
+      !/(?:Bahare|Fartang|بهاره|فرتنگ|لابی|sheets-store)/i.test(planSrc) &&
+      !/(?:Bahare|Fartang|بهاره|فرتنگ|لابی)/i.test(htmlExpandedFa) &&
+      !/(?:localStorage|sessionStorage)\./.test(planSrc) &&
+      !/window\.(alert|confirm|open)\s*\(/.test(planSrc) &&
+      dashSrc.includes('mountWeeklyPracticePlanCard') &&
+      dashSrc.includes('dash-weekly-plan-mount') &&
+      Boolean(planCssBlock) &&
+      !/\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/.test(planCssBlock) &&
+      !planCssBlock.includes('--r-pill') &&
+      !planCssBlock.includes('999px') &&
+      swVer117 >= 104 &&
+      swSrc117.includes("'/js/components/weekly-practice-plan.js'") &&
+      ['weeklyPlan', 'confirmAddBtn', 'zeroAutoNote', 'undoHint'].every(
+        (k) => (i18nSrc117.match(new RegExp(`\\b${k}:\\s*['{]`, 'g')) || []).length >= 2
+      );
+
+    ok117 = Boolean(emptyOk && calcOk && todoRoundTripOk && hygieneOk);
+    detail117 = `empty=${emptyOk}, calc=${calcOk}, todoRoundTrip=${todoRoundTripOk}, hygiene=${hygieneOk}(sw=v${swVer117})`;
+  } catch (err) {
+    ok117 = false;
+    detail117 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok117,
+    'v5.0 Action 7.1.3: Weekly Practice Plan generator (top 3 Mistake Finder + weakest calibrated aim metric respecting ttd_confidence), confirmation card, real To-Do List batch save/Undo, zero leakage, logical CSS, SW v104 & i18n',
+    detail117,
+    'v5.0 Action 7.1.3 Weekly Practice Plan & To-Do Undo PASSED'
+  );
+}
+
+// =====================================================================
+// [118] v5.0 Action 7.2.1 — Ghost Path Overlay in radar-map.js
+// =====================================================================
+{
+  let ok118 = false;
+  let detail118 = '';
+  try {
+    const radarSrc118 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'radar-map.js'), 'utf8');
+    const baseCss118 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'base.css'), 'utf8');
+    const swSrc118 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer118 = Number((swSrc118.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+    const i18nSrc118 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
+
+    const ctx118 = { console, Math, Number, String, Array, Object, Map, Set, RegExp, JSON, Date, isFinite, isNaN };
+    ctx118.window = ctx118;
+    ctx118.globalThis = ctx118;
+    vm.createContext(ctx118);
+    vm.runInContext(radarSrc118, ctx118, { filename: 'radar-map.js' });
+    const RM = ctx118.window.CS2RadarMap;
+
+    const makeRows = (startTick, count, xStart, yStart, stepX, stepY) =>
+      Array.from({ length: count }, (_, i) => [
+        startTick + i * 64,
+        xStart + i * stepX,
+        yStart + i * stepY,
+        0,
+        0,
+        0,
+        100,
+        100,
+        true,
+        'ak47',
+        3700,
+        3700,
+      ]);
+
+    const mockDeep = {
+      coordinate_system: { map_name: 'de_mirage', tick_rate: 64, quantization_game_units: 1 },
+      player_index: [{ player_id: 'p_focus', display_name: 'FocusPlayer', team_id: 'team_a' }],
+      rounds: [
+        {
+          round_number: 1,
+          side_by_team: { team_a: 'CT' },
+          outcome: { winner_side: 'CT' },
+          snapshots_by_player: [{ player_id: 'p_focus', rows: makeRows(100, 140, -1200, -800, 12, 8) }],
+        },
+        {
+          round_number: 2,
+          side_by_team: { team_a: 'CT' },
+          outcome: { winner_side: 'T' },
+          snapshots_by_player: [{ player_id: 'p_focus', rows: makeRows(1000, 10, -1000, -600, 20, 10) }],
+        },
+        {
+          round_number: 3,
+          side_by_team: { team_a: 'T' },
+          outcome: { winner_side: 'CT' },
+          snapshots_by_player: [{ player_id: 'p_focus', rows: makeRows(2000, 10, -1000, -600, 20, 10) }],
+        },
+      ],
+    };
+
+    const gLost = RM.extractGhostPathData(mockDeep, mockDeep.rounds[1], { focusPlayerId: 'p_focus' });
+    const gWon = RM.extractGhostPathData(mockDeep, mockDeep.rounds[0], { focusPlayerId: 'p_focus' });
+    const gNoMatchSide = RM.extractGhostPathData(mockDeep, mockDeep.rounds[2], { focusPlayerId: 'p_focus' });
+    const ghostSvg = RM.renderGhostPathOverlaySvg(gLost, { isFa: false });
+    const barEnabledHtml = RM.renderReplayControllerBarHtml({
+      isFa: false,
+      rounds: [{ roundNumber: 1, hasReplayFrames: true }, { roundNumber: 2, hasReplayFrames: true }],
+      activeRoundNumber: 2,
+      hasReplayFrames: true,
+      ghostPathData: gLost,
+      ghostEnabled: true,
+    });
+    const barDisabledHtml = RM.renderReplayControllerBarHtml({
+      isFa: false,
+      rounds: [{ roundNumber: 1, hasReplayFrames: true }],
+      activeRoundNumber: 1,
+      hasReplayFrames: true,
+      ghostPathData: gWon,
+      ghostEnabled: false,
+    });
+
+    const ghostCssIdx = baseCss118.indexOf('Ghost Path Overlay HUD Toggle');
+    const ghostCssBlock = ghostCssIdx >= 0 ? baseCss118.slice(ghostCssIdx) : '';
+
+    ok118 =
+      typeof RM.extractGhostPathData === 'function' &&
+      typeof RM.renderGhostPathOverlaySvg === 'function' &&
+      gLost.available === true &&
+      gLost.sourceRoundNumber === 1 &&
+      gLost.side === 'CT' &&
+      gLost.points.length <= 96 && // downsampled for 60fps
+      gLost.pathD.startsWith('M') &&
+      gWon.available === false &&
+      gWon.reason === 'round_won' &&
+      gNoMatchSide.available === false &&
+      gNoMatchSide.reason === 'no_matching_won_round' &&
+      ghostSvg.includes('cs2-radar-layer-ghost-path') &&
+      ghostSvg.includes('stroke-dasharray') &&
+      barEnabledHtml.includes('data-fs-replay-action="toggle-ghost"') &&
+      barEnabledHtml.includes('aria-pressed="true"') &&
+      barDisabledHtml.includes('disabled') &&
+      radarSrc118.includes('cachedGhostRound') &&
+      Boolean(ghostCssBlock) &&
+      !/\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/.test(ghostCssBlock) &&
+      !ghostCssBlock.includes('--r-pill') &&
+      swVer118 >= 105 &&
+      ['ghostLabel', 'ghostToggle', 'ghostToggleTitle', 'ghostUnavailableTitle', 'ghostBadge'].every(
+        (k) => (i18nSrc118.match(new RegExp(`\\b${k}:\\s*'`, 'g')) || []).length >= 2
+      );
+
+    detail118 = `avail=${gLost.available}(srcR=${gLost.sourceRoundNumber}, pts=${gLost.points.length}), wonReason=${gWon.reason}, noSideReason=${gNoMatchSide.reason}, sw=v${swVer118}`;
+  } catch (err) {
+    ok118 = false;
+    detail118 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok118,
+    'v5.0 Action 7.2.1: Ghost Path Overlay in radar-map.js (won-round dashed route vs lost round on same map/side, <=96 pts cached for zero FPS drop, HUD toggle, null-safe, logical CSS, i18n & SW v105)',
+    detail118,
+    'v5.0 Action 7.2.1 Ghost Path Overlay PASSED'
+  );
+}
+
+// [119] v5.0 Action 7.2.2 — Admin-Only Pipeline & Queue Health Tab & Protected Route
+{
+  let ok119 = false;
+  let detail119 = '';
+  try {
+    const telemetryMod = await import(new URL('../../server/services/pipeline-telemetry.js', import.meta.url).href);
+    const steamMod = await import(new URL('../../server/services/steam.js', import.meta.url).href);
+    const lobbyRoutesMod = await import(new URL('../../server/routes/lobby.routes.js', import.meta.url).href);
+    const adminJsMod = await import(new URL('../../public/js/admin/admin-app.js', import.meta.url).href);
+
+    const envMod = await import(new URL('../../server/config/env.js', import.meta.url).href);
+    const adminAppSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'admin', 'admin-app.js'), 'utf8');
+    const adminCssSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'pages', 'admin.css'), 'utf8');
+    const swSrc119 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer119 = Number((swSrc119.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+
+    // 1. Telemetry null-safe initial state + bounded recording
+    telemetryMod.resetPipelineTelemetryForTest();
+    const emptySnap = telemetryMod.getPipelineTelemetrySnapshot();
+    const emptyNullSafe =
+      emptySnap.avgParseDurationMs === null &&
+      emptySnap.avgReplaySizeBytes === null &&
+      emptySnap.demoExpiredRatePct === null &&
+      emptySnap.dedupeHitRatePct === null;
+
+    telemetryMod.recordPipelineJobCompleted({ durationMs: 2400, replaySizeBytes: 512000, dedupeHit: false });
+    telemetryMod.recordPipelineJobCompleted({ durationMs: 3600, replaySizeBytes: 1024000, dedupeHit: true });
+    telemetryMod.recordPipelineJobError({ errorCode: 'DEMO_EXPIRED', syncStatus: 'demo_expired', providerId: 'steam' });
+    telemetryMod.recordProviderAdapterError({ providerId: 'faceit', code: 'UPSTREAM_502' });
+    const filledSnap = telemetryMod.getPipelineTelemetrySnapshot();
+    const filledOk =
+      filledSnap.totalCompletedJobs === 2 &&
+      filledSnap.totalFailedJobs === 1 &&
+      filledSnap.totalDedupeHits === 1 &&
+      filledSnap.demoExpiredCount === 1 &&
+      filledSnap.demoExpiredRatePct === 33.3 &&
+      filledSnap.avgParseDurationMs === 2400 &&
+      filledSnap.avgReplaySizeBytes === 768000 &&
+      filledSnap.providerErrors?.steam?.errorCount === 1 &&
+      filledSnap.providerErrors?.faceit?.errorCount === 1;
+
+    // 2. Steam ban cache stats null-safe & reset
+    steamMod.resetSteamBansCacheForTest();
+    const emptyBan = steamMod.getSteamBansCacheStats();
+    const banStatsOk = emptyBan.hitRatePct === null && emptyBan.hits === 0 && emptyBan.misses === 0;
+
+    // 3. Route auth enforcement (401 unauth, 401 wrong PIN, 403 non-admin session, 200 valid admin PIN)
+    const registered = new Map();
+    const fakeApp = {
+      get: (p, h) => registered.set(`GET ${p}`, h),
+      post: (p, h) => registered.set(`POST ${p}`, h),
+      delete: (p, h) => registered.set(`DELETE ${p}`, h),
+    };
+    const origPin = envMod.ADMIN_PIN;
+    let fakeSession = null;
+    lobbyRoutesMod.registerLobbyRoutes(fakeApp, {
+      requirePlayerAuth: async () => {
+        if (!fakeSession) throw Object.assign(new Error('auth required'), { status: 401 });
+        return fakeSession;
+      },
+      requireAdminOrPlayer: async () => { throw Object.assign(new Error('forbidden'), { status: 403 }); },
+      invalidateAiCache: () => {},
+    });
+
+    const invokeHealth = async (methodKey, { body = {}, headers = {}, ip = '10.9.9.1' } = {}) => {
+      const handler = registered.get(methodKey);
+      let status = 200;
+      let jsonBody = null;
+      let nextErr = null;
+      const respHeaders = {};
+      const res = {
+        set: (k, v) => { respHeaders[k.toLowerCase()] = v; },
+        status: (code) => { status = code; return res; },
+        json: (data) => { jsonBody = data; return res; },
+      };
+      await handler({ body, headers, ip, query: {}, socket: { remoteAddress: ip } }, res, (err) => { nextErr = err; });
+      if (nextErr) {
+        status = nextErr.status || nextErr.statusCode || 500;
+        jsonBody = { error: nextErr.message };
+      }
+      return { status, jsonBody, respHeaders };
+    };
+
+    const unauthGet = await invokeHealth('GET /api/admin/pipeline-health', { ip: '10.72.2.1' });
+    const unauthPost = await invokeHealth('POST /api/admin/pipeline-health', { ip: '10.72.2.2' });
+    const wrongPin = await invokeHealth('POST /api/admin/pipeline-health', { body: { pin: 'wrong-pin-xyz' }, ip: '10.72.2.3' });
+    fakeSession = { role: 'public_user', isLobbyMember: false, uid: 'fb_test_user' };
+    const nonAdmin403 = await invokeHealth('GET /api/admin/pipeline-health', { ip: '10.72.2.4' });
+    fakeSession = null;
+
+    let admin200Ok = true;
+    let adminPayloadOk = true;
+    if (origPin) {
+      const adminRes = await invokeHealth('POST /api/admin/pipeline-health', { body: { pin: origPin }, ip: '10.72.2.5' });
+      const rawJson = JSON.stringify(adminRes.jsonBody || {});
+      admin200Ok = adminRes.status === 200 && adminRes.respHeaders['cache-control'] === 'no-store';
+      adminPayloadOk =
+        adminRes.jsonBody?.ok === true &&
+        Boolean(adminRes.jsonBody?.queue) &&
+        Boolean(adminRes.jsonBody?.pipeline) &&
+        Boolean(adminRes.jsonBody?.banCache) &&
+        Array.isArray(adminRes.jsonBody?.adapters) &&
+        adminRes.jsonBody.adapters.length === 6 &&
+        !rawJson.includes(origPin) &&
+        !rawJson.toLowerCase().includes('redis_url');
+    } else {
+      const built = lobbyRoutesMod.buildAdminPipelineHealthPayload({
+        locale: 'fa',
+        queueStats: { driver: 'memory', active: 1, queued: 2, maxConcurrent: 2, maxQueued: 6 },
+        telemetry: filledSnap,
+        banCache: { size: 4, maxSize: 5000, ttlMs: 43200000, hits: 3, misses: 1, hitRatePct: 75 },
+      });
+      adminPayloadOk =
+        built.ok === true &&
+        built.queue.active === 1 &&
+        built.queue.queued === 2 &&
+        built.pipeline.demoExpiredRatePct === 33.3 &&
+        built.banCache.hitRatePct === 75 &&
+        built.adapters.length === 6;
+    }
+
+    // 4. Admin UI renders health tab & zero leakage to public workspace files
+    const healthHtml = adminJsMod.renderAdminWorkspaceHtml({
+      tab: 'health',
+      data: { players: [], teams: [], maps: [], categories: [], matches: [] },
+      pipelineHealth: lobbyRoutesMod.buildAdminPipelineHealthPayload({
+        locale: 'en',
+        queueStats: { driver: 'memory', active: 0, queued: 1, maxConcurrent: 2, maxQueued: 6 },
+        telemetry: filledSnap,
+        banCache: { size: 2, maxSize: 5000, ttlMs: 43200000, hits: 4, misses: 1, hitRatePct: 80 },
+      }),
+    });
+
+    const publicDirFiles = [
+      'public/js/pages/dashboard.js',
+      'public/js/pages/matches.js',
+      'public/js/pages/settings.js',
+      'public/js/pages/coach.js',
+      'public/js/pages/upload.js',
+      'public/js/components/auto-sync-bar.js',
+    ];
+    const zeroPublicLeak = publicDirFiles.every((rel) => {
+      const full = path.join(ROOT_DIR, rel);
+      if (!fs.existsSync(full)) return true;
+      const content = fs.readFileSync(full, 'utf8');
+      return !content.includes('/api/admin/pipeline-health') && !content.includes('renderPipelineHealthTab');
+    });
+
+    const healthCssIdx = adminCssSrc.indexOf('Pipeline & Queue Health Tab');
+    const healthCssBlock = healthCssIdx >= 0 ? adminCssSrc.slice(healthCssIdx) : '';
+    const adminCssLogicalOk =
+      Boolean(healthCssBlock) &&
+      !/\b(margin-left|margin-right|padding-left|padding-right|border-left|border-right)\b/.test(healthCssBlock) &&
+      !healthCssBlock.includes('--r-pill') &&
+      !healthCssBlock.includes('999px');
+
+    telemetryMod.resetPipelineTelemetryForTest();
+
+    ok119 =
+      emptyNullSafe &&
+      filledOk &&
+      banStatsOk &&
+      unauthGet.status === 401 &&
+      unauthPost.status === 401 &&
+      wrongPin.status === 401 &&
+      nonAdmin403.status === 403 &&
+      admin200Ok &&
+      adminPayloadOk &&
+      healthHtml.includes('Pipeline &amp; Queue Health') &&
+      healthHtml.includes('Ban Cache Hit Rate') &&
+      healthHtml.includes('demo_expired') &&
+      healthHtml.includes('replay.bin.gz') &&
+      adminAppSrc.includes("'/api/admin/pipeline-health'") &&
+      !adminAppSrc.includes('localStorage.setItem') &&
+      !adminAppSrc.includes('sessionStorage.setItem') &&
+      zeroPublicLeak &&
+      adminCssLogicalOk &&
+      swVer119 >= 106;
+
+    detail119 = `nullSafe=${emptyNullSafe}, filled=${filledOk}, ban=${banStatsOk}, auth=[${unauthGet.status},${unauthPost.status},${wrongPin.status},${nonAdmin403.status}], admin=${admin200Ok && adminPayloadOk}, zeroLeak=${zeroPublicLeak}, cssOk=${adminCssLogicalOk}, sw=v${swVer119}`;
+  } catch (err) {
+    ok119 = false;
+    detail119 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok119,
+    'v5.0 Action 7.2.2: Admin-only Pipeline & Queue Health tab (/public/js/admin/admin-app.js) & protected /api/admin/pipeline-health route (401/403 non-admin reject, null-safe stats, ban cache hit rate, adapter status, zero public leak & SW v106)',
+    detail119,
+    'v5.0 Action 7.2.2 Admin Pipeline & Queue Health PASSED'
+  );
+}
+
+// [120] v5.0 Action 7.2.3 — Phase 7 Closing Gate
+{
+  let ok120 = false;
+  let detail120 = '';
+  try {
+    const swSrc120 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer120 = Number((swSrc120.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+    const i18nSrc120 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'i18n', 'i18n.js'), 'utf8');
+    const srvLocaleSrc120 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'locales', 'registry.js'), 'utf8');
+
+    const walkJs120 = (dir, out = []) => {
+      if (!fs.existsSync(dir)) return out;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.name === 'node_modules' || e.name === 'dist' || e.name === '.git' || e.name === 'tests') continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walkJs120(full, out);
+        else if (/\.(m?js)$/.test(e.name)) out.push(full);
+      }
+      return out;
+    };
+
+    // 1. 100% /public/js/ coverage in SW CORE_ASSETS
+    const publicJsAll120 = walkJs120(path.join(ROOT_DIR, 'public', 'js'));
+    const missingSw120 = publicJsAll120
+      .map((f) => '/' + path.relative(path.join(ROOT_DIR, 'public'), f).replace(/\\/g, '/'))
+      .filter((url) => !swSrc120.includes(`'${url}'`));
+
+    // 2. Zero missing relative imports & zero cycles across runtime JS
+    const runtimeFiles120 = [
+      path.join(ROOT_DIR, 'server.js'),
+      ...walkJs120(path.join(ROOT_DIR, 'server')),
+      ...publicJsAll120,
+      ...walkJs120(path.join(ROOT_DIR, 'demo-extractor')),
+    ].filter((f) => fs.existsSync(f));
+
+    const adj120 = new Map();
+    const missingImports120 = [];
+    const impRe120 = /(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"](\.[^'"]+)['"]/g;
+    for (const file of runtimeFiles120) {
+      const src = fs.readFileSync(file, 'utf8');
+      const deps = [];
+      let m;
+      impRe120.lastIndex = 0;
+      while ((m = impRe120.exec(src))) {
+        const target = path.resolve(path.dirname(file), m[1]);
+        if (!fs.existsSync(target)) missingImports120.push(`${path.relative(ROOT_DIR, file)} -> ${m[1]}`);
+        else deps.push(target);
+      }
+      adj120.set(file, deps);
+    }
+    const color120 = new Map();
+    let cycles120 = 0;
+    const dfs120 = (u) => {
+      color120.set(u, 1);
+      for (const v of adj120.get(u) || []) {
+        if (!adj120.has(v)) continue;
+        const c = color120.get(v) || 0;
+        if (c === 1) cycles120 += 1;
+        else if (c === 0) dfs120(v);
+      }
+      color120.set(u, 2);
+    };
+    for (const f of runtimeFiles120) if (!color120.get(f)) dfs120(f);
+
+    // 3. All Phase 7 core files exist + zero alert/confirm/open + zero club health leak in public UI
+    const p7Required = [
+      'public/js/components/share-card-export.js',
+      'public/js/components/opponent-scouting.js',
+      'public/js/components/weekly-practice-plan.js',
+      'server/services/club-scouting.js',
+      'server/services/pipeline-telemetry.js',
+    ];
+    const p7Exist = p7Required.every((rel) => fs.existsSync(path.join(ROOT_DIR, rel)));
+
+    const noDialogs = [
+      'public/js/components/share-card-export.js',
+      'public/js/components/opponent-scouting.js',
+      'public/js/components/weekly-practice-plan.js',
+      'public/radar-map.js',
+      'public/js/admin/admin-app.js',
+    ].every((rel) => !/\bwindow\.(alert|confirm|open)\s*\(/.test(fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8')));
+
+    // 4. Phase 7 client/server i18n presence (shareCard, opponentScouting, weeklyPlan, radarReplay.ghost*, server keys)
+    const p7ClientNsOk = ['shareCard:', 'opponentScouting:', 'weeklyPlan:', 'ghostLabel:'].every(
+      (tok) => (i18nSrc120.match(new RegExp(tok, 'g')) || []).length >= 2
+    );
+    const p7ServerKeysOk = [
+      'clubScoutingTitle:',
+      'clubScoutingInsufficient:',
+      'personalScoutingNoClubLeak:',
+      'adminOnlyForbidden:',
+    ].every((tok) => (srvLocaleSrc120.match(new RegExp(tok, 'g')) || []).length >= 2);
+
+    // 5. Phase 7 zero labi copy in weekly-practice-plan.js & zero pipeline-health leak in workspace JS
+    const weeklySrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'components', 'weekly-practice-plan.js'), 'utf8');
+    const zeroLabiWeekly = !weeklySrc.includes('لابی');
+    const zeroHealthLeak = publicJsAll120
+      .filter((f) => !f.includes(`${path.sep}admin${path.sep}`))
+      .every((f) => !fs.readFileSync(f, 'utf8').includes('/api/admin/pipeline-health'));
+
+    // 6. Zero browser-storage secrets across all Phase 7 files
+    const zeroSecretsP7 = [
+      'public/js/components/share-card-export.js',
+      'public/js/components/opponent-scouting.js',
+      'public/js/components/weekly-practice-plan.js',
+      'public/js/admin/admin-app.js',
+    ].every((rel) => {
+      const s = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      return !/(localStorage|sessionStorage)\.setItem\s*\(/.test(s);
+    });
+
+    ok120 =
+      swVer120 >= 107 &&
+      missingSw120.length === 0 &&
+      missingImports120.length === 0 &&
+      cycles120 === 0 &&
+      p7Exist &&
+      noDialogs &&
+      p7ClientNsOk &&
+      p7ServerKeysOk &&
+      zeroLabiWeekly &&
+      zeroHealthLeak &&
+      zeroSecretsP7;
+
+    detail120 = `sw=v${swVer120}, publicJs=${publicJsAll120.length}, missingSw=${missingSw120.length}, runtimeFiles=${runtimeFiles120.length}, missingImports=${missingImports120.length}, cycles=${cycles120}, i18n=${p7ClientNsOk && p7ServerKeysOk}, zeroLeak=${zeroLabiWeekly && zeroHealthLeak}, zeroSecrets=${zeroSecretsP7}`;
+  } catch (err) {
+    ok120 = false;
+    detail120 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok120,
+    'v5.0 Action 7.2.3 (Phase 7 Closing Gate): SW v107 100% /public/js/ coverage, cycles=0, missingImports=0, symmetric fa/en Phase 7 i18n, zero dialogs, zero labi/admin-health leaks & zero browser-storage secrets',
+    detail120,
+    'v5.0 Action 7.2.3 Phase 7 Closing Gate PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

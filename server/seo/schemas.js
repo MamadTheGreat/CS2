@@ -28,8 +28,8 @@ export function buildWebApplicationSchema({ baseUrl, locale = 'en', description 
     description:
       description ||
       (isFa
-        ? 'پلتفرم رایگان تحلیل دمو کانتر استرایک ۲ با مکانیک ایم و Hitbox، یابنده اشتباهات، پخش متحرک ۲بعدی راند، بانک لاین‌آپ و تخته تاکتیک، Auto-Sync استیم/FACEIT، ردیاب بن و ذخیره‌سازی خصوصی در Google Drive.'
-        : 'Free Counter-Strike 2 demo analyzer with Aim Rating & Hitbox, Mistake Finder, animated 2D round replay, grenade lineups & Strat Board, Steam/FACEIT Auto-Sync, VAC/Game Ban tracking, and private Google Drive storage.'),
+        ? 'پلتفرم رایگان تحلیل دمو کانتر استرایک ۲ با ریتینگ شفاف مسابقه، نمودار Swing، ریپلی تطبیقی ۶۴ تیک، مکانیک ایم کالیبره‌شده، مربی هوشمند تعاملی و همگام‌سازی خودکار روی Google Drive شخصی.'
+        : 'Free Counter-Strike 2 demo analyzer with MatchMind Rating, Win-Probability Swing, adaptive 64Hz 2D replay, calibrated Aim & Hitbox diagnostics, an interactive AI coach, Steam/FACEIT/ESEA Auto-Sync, and private Google Drive storage.'),
     offers: {
       '@type': 'Offer',
       price: '0',
@@ -37,25 +37,71 @@ export function buildWebApplicationSchema({ baseUrl, locale = 'en', description 
     },
     featureList: isFa
       ? [
-          'پارس فایل‌های دمو CS2 با فرمت .dem و .dem.bz2 و همگام‌سازی خودکار Steam و FACEIT',
-          'متریک‌های مکانیکی تیراندازی (Aim Rating، Counter-Strafing، TTD، Crosshair Placement) و نقشه Hitbox بدن',
-          'یابنده خودکار ۸دسته اشتباهات راندی، مدت دقیق فلش و نمودار روند ۵/۱۰/۲۰ بازی',
-          'پخش متحرک ۲بعدی راند (60fps Replay) و رادار حرارتی برای ۹ مپ و ۱۱۱ منطقه callout',
-          'بانک لاین‌آپ نارنجک با دستور setpos/setang و تخته تاکتیک ایزوله (شخصی در برابر کلاب ۵v۵)',
-          'معیارهای هم‌رنک Premier و FACEIT سطح ۱ تا ۱۰ تعدیل‌شده بر اساس نقش و پیشنهاد پیک/بن مپ',
-          'ردیاب کش‌شده VAC / Game Ban و ماتریس هم‌تیمی‌های مکرر کاملاً جدا از ویترین ۵v۵',
-          'ذخیره‌سازی خصوصی CS2 Data در Google Drive (drive.file) و کلید BYOK رمزنگاری‌شده',
+          'پارس دموهای .dem و .dem.bz2 و همگام‌سازی خودکار از Steam، FACEIT و ESEA',
+          'ریتینگ تک‌عددی شفاف MatchMind Rating و نمودار قطعی نوسان احتمال برد (Swing)',
+          'مکانیک ایم کالیبره‌شده (TTD با برچسب اطمینان، Counter-Strafing، پیش‌نشانه) و Hitbox تعاملی',
+          'ریپلی ۲بعدی تطبیقی ۶۴ تیک با قالب فشرده replay.bin.gz و مقایسه مسیر شبح (Ghost Path)',
+          'مربی هوشمند تعاملی با ابزارهای مجاز: پرش رادار، رسم روی تخته تاکتیک و برنامه تمرین هفتگی',
+          'یابنده ۸دسته اشتباهات، مدت دقیق فلش، کارت اشتراک‌گذاری JPEG و اسکاوتینگ ایزوله حریف',
+          'ذخیره‌سازی خصوصی CS2 Data در Google Drive (drive.file) و صندوق‌های AES-256-GCM',
         ]
       : [
-          'CS2 .dem and .dem.bz2 replay parsing with Steam & FACEIT Auto-Sync',
-          'Aim Mechanics (Aim Rating, Counter-Strafing %, Time to Damage, Crosshair Placement) & interactive Hitbox SVG',
-          '8-category Mistake Finder, exact enemy/team/self flash durations, and 5/10/20-match trend charts',
-          'Animated 2D round replay (60fps) and radar heatmaps across 9 maps and 111 callouts',
-          'Bilingual grenade lineup bank with setpos/setang commands & isolated Strat Board',
-          'Role-adjusted Premier & FACEIT Level 1-10 benchmarks and personal map pick/ban advice',
-          'Cached VAC / Game Ban tracker & personal Frequent Teammates matrix isolated from 5v5 showcase',
-          'Private Google Drive CS2 Data storage (drive.file scope) & encrypted BYOK Gemini integration',
+          'CS2 .dem and .dem.bz2 replay parsing with Steam, FACEIT & ESEA Auto-Sync',
+          'Transparent MatchMind Rating & deterministic round-by-round Win-Probability Swing chart',
+          'Calibrated Aim Mechanics (occlusion-aware TTD confidence, Counter-Strafing %, Crosshair Placement) & body Hitbox SVG',
+          'Adaptive 64Hz 2D round replay (replay.bin.gz) with Ghost Path overlay across 9 maps',
+          'Interactive Agentic AI coach with allowlisted radar jumps, Strat Board diagrams & weekly training drills',
+          '8-category Mistake Finder, enemy/team/self flash durations, JPEG share cards & isolated scouting',
+          'Private Google Drive CS2 Data storage (drive.file) & AES-256-GCM encrypted server vaults',
         ],
+  };
+}
+
+export function buildSoftwareApplicationSchema({
+  baseUrl,
+  locale = 'en',
+  name = '',
+  description = '',
+  url = '',
+  featureList = [],
+} = {}) {
+  const origin = resolveBaseUrl(baseUrl);
+  const loc = locale === 'fa' ? 'fa' : 'en';
+  const validFeatures = (Array.isArray(featureList) ? featureList : [])
+    .map((f) => String(f || '').trim())
+    .filter(Boolean);
+  return {
+    '@type': 'SoftwareApplication',
+    name: String(name || 'MatchMind CS2').trim(),
+    url: url || (loc === 'fa' ? `${origin}/fa` : `${origin}/`),
+    applicationCategory: 'GameApplication',
+    operatingSystem: 'Web, Windows, Linux, macOS',
+    inLanguage: loc,
+    ...(description ? { description: String(description).trim() } : {}),
+    offers: {
+      '@type': 'Offer',
+      price: '0',
+      priceCurrency: 'USD',
+    },
+    ...(validFeatures.length ? { featureList: validFeatures } : {}),
+  };
+}
+
+export function buildHowToSchema({ name = '', description = '', steps = [] } = {}) {
+  const validSteps = (Array.isArray(steps) ? steps : []).filter(
+    (s) => s && typeof s.name === 'string' && s.name.trim() && typeof s.text === 'string' && s.text.trim()
+  );
+  if (!validSteps.length || !String(name || '').trim()) return null;
+  return {
+    '@type': 'HowTo',
+    name: String(name).trim(),
+    ...(description ? { description: String(description).trim() } : {}),
+    step: validSteps.map((s, idx) => ({
+      '@type': 'HowToStep',
+      position: idx + 1,
+      name: s.name.trim(),
+      text: s.text.trim(),
+    })),
   };
 }
 
@@ -113,6 +159,9 @@ export function buildFeaturePageJsonLdGraph({
   pageUrl = '',
   breadcrumbs = [],
   faqItems = [],
+  includeWebApplication = false,
+  softwareApp = null,
+  howTo = null,
 } = {}) {
   const origin = resolveBaseUrl(baseUrl);
   const loc = locale === 'fa' ? 'fa' : 'en';
@@ -131,6 +180,25 @@ export function buildFeaturePageJsonLdGraph({
       },
     },
   ];
+  if (includeWebApplication) {
+    graph.push(buildWebApplicationSchema({ baseUrl: origin, locale: loc, description: pageDescription }));
+  }
+  if (softwareApp && typeof softwareApp === 'object') {
+    graph.push(
+      buildSoftwareApplicationSchema({
+        baseUrl: origin,
+        locale: loc,
+        name: softwareApp.name || pageName,
+        description: softwareApp.description || pageDescription,
+        url: pageUrl,
+        featureList: softwareApp.featureList || [],
+      })
+    );
+  }
+  if (howTo && typeof howTo === 'object') {
+    const builtHowTo = buildHowToSchema(howTo);
+    if (builtHowTo) graph.push(builtHowTo);
+  }
   if (Array.isArray(breadcrumbs) && breadcrumbs.length) {
     graph.push(buildBreadcrumbListSchema(breadcrumbs));
   }

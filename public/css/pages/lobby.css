@@ -2039,3 +2039,154 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* v5.0 Action 7.1.2 — 5v5 Club Opponent Scouting (Obsidian & Champagne Gold) */
+.club-scout-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  padding: var(--space-4, 16px);
+  border-radius: var(--radius-lg, 14px);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  background: linear-gradient(145deg, rgba(212, 175, 55, 0.05) 0%, #11161B 60%);
+}
+
+.club-scout-card--locked {
+  border-style: dashed;
+  border-color: rgba(212, 175, 55, 0.24);
+}
+
+.club-scout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3, 12px);
+}
+
+.club-scout-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.lobby-chip.is-active.is-bahare {
+  border-color: #B4F71E;
+  background: rgba(180, 247, 30, 0.14);
+  color: #B4F71E;
+}
+
+.lobby-chip.is-active.is-fartang {
+  border-color: #E52131;
+  background: rgba(229, 33, 49, 0.14);
+  color: #ff6b77;
+}
+
+.club-scout-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3, 12px);
+}
+
+.club-scout-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid rgba(212, 175, 55, 0.18);
+  background-color: #0B0E11;
+}
+
+.club-scout-subhead {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #F3CE74;
+}
+
+.club-scout-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.club-scout-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.club-scout-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2, 8px);
+}
+
+.club-scout-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2, 8px);
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid rgba(212, 175, 55, 0.18);
+  background-color: #0B0E11;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.club-scout-kpis strong {
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.club-scout-tactics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block-start: var(--space-2, 8px);
+  border-block-start: 1px solid rgba(212, 175, 55, 0.16);
+}
+
+.club-scout-tactics ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.club-scout-tactics li {
+  padding-block: 6px;
+  padding-inline: 10px;
+  border-inline-start: 2px solid #F3CE74;
+  border-radius: 6px;
+  background-color: #0B0E11;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.club-scout-insufficient {
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-md, 10px);
+  border: 1px dashed rgba(212, 175, 55, 0.30);
+  background-color: #0B0E11;
+}
+
+@media (max-width: 720px) {
+  .club-scout-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .club-scout-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+

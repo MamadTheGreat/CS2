@@ -35,6 +35,7 @@ import {
 } from '../core/ui.js';
 import { mountGoalCard } from '../components/goal-card.js';
 import { mountTodoCard } from '../components/todo-card.js';
+import { mountWeeklyPracticePlanCard } from '../components/weekly-practice-plan.js';
 import { mountAutoSyncBar } from '../components/auto-sync-bar.js';
 import { mountLobbyHealthCard } from '../components/lobby-health-card.js';
 import { mountTrendChart, TREND_METRIC_PRESETS } from '../components/trend-chart.js';
@@ -732,7 +733,8 @@ export function renderDashboardHtml({
     <div class="dash-goal-todo-grid">
       <div class="dash-split__goal" id="dash-goal-mount"></div>
       <div class="dash-split__todo" id="dash-todo-mount"></div>
-    </div>`;
+    </div>
+    <div class="dash-weekly-plan-row" id="dash-weekly-plan-mount"></div>`;
 
   const benchRowHtml = `
     <div class="dash-bench-row">${renderBenchSummaryCardHtml(bench, { loading: benchLoading, error: benchError })}</div>`;
@@ -765,6 +767,7 @@ export async function mount(ctx) {
   let destroyed = false;
   let goalCtrl = null;
   let todoCtrl = null;
+  let weeklyPlanCtrl = null;
   let trendCtrl = null;
   let autoSyncCtrl = null;
   let lobbyHealthCtrl = null;
@@ -878,6 +881,25 @@ export async function mount(ctx) {
     todoCtrl = mountTodoCard(host);
   };
 
+  const mountWeeklyPlan = () => {
+    const host = container.querySelector('#dash-weekly-plan-mount');
+    if (!host) {
+      if (weeklyPlanCtrl) {
+        weeklyPlanCtrl.destroy();
+        weeklyPlanCtrl = null;
+      }
+      return;
+    }
+    if (weeklyPlanCtrl) {
+      weeklyPlanCtrl.refresh();
+      return;
+    }
+    weeklyPlanCtrl = mountWeeklyPracticePlanCard(host, {
+      getMatches: () => getState().matches || [],
+      getBench: () => currentBench,
+    });
+  };
+
   const mountAutoSync = () => {
     const host = container.querySelector('#dash-auto-sync-mount');
     if (!host) {
@@ -962,6 +984,7 @@ export async function mount(ctx) {
       mountAutoSync();
       mountGoal(snap);
       mountTodo();
+      mountWeeklyPlan();
       mountTrend(matches);
       mountLobbyHealth(matches);
     } else {
@@ -976,6 +999,10 @@ export async function mount(ctx) {
       if (todoCtrl) {
         todoCtrl.destroy();
         todoCtrl = null;
+      }
+      if (weeklyPlanCtrl) {
+        weeklyPlanCtrl.destroy();
+        weeklyPlanCtrl = null;
       }
       if (trendCtrl) {
         trendCtrl.destroy();
@@ -1151,6 +1178,10 @@ export async function mount(ctx) {
       if (todoCtrl) {
         todoCtrl.destroy();
         todoCtrl = null;
+      }
+      if (weeklyPlanCtrl) {
+        weeklyPlanCtrl.destroy();
+        weeklyPlanCtrl = null;
       }
       if (autoSyncCtrl) {
         autoSyncCtrl.destroy();

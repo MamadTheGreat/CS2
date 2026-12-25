@@ -38,6 +38,7 @@ import {
 } from './matches-data.js';
 import { renderHitboxSvgHtml } from '../../components/hitbox-svg.js';
 import { renderSwingChartHtml } from '../../components/swing-chart.js';
+import { renderPersonalOpponentScoutingHtml } from '../../components/opponent-scouting.js';
 
 function locDigits(val, locale) {
   const s = fmtDigits(val);
@@ -1744,12 +1745,15 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       <nav class="matches-view-tabs" role="tablist" aria-label="${esc(trTeammates(locale, 'viewTabsAria', null, isFa ? 'نمای صفحهٔ مسابقات' : 'Matches view'))}">
         <button type="button" role="tab" class="matches-view-tab${archiveView === 'matches' ? ' is-active' : ''}" data-archive-view="matches" aria-selected="${archiveView === 'matches' ? 'true' : 'false'}">${esc(trTeammates(locale, 'tabMatches', null, isFa ? 'آرشیو بازی‌ها' : 'Match Archive'))}</button>
         <button type="button" role="tab" class="matches-view-tab${archiveView === 'teammates' ? ' is-active' : ''}" data-archive-view="teammates" aria-selected="${archiveView === 'teammates' ? 'true' : 'false'}">${esc(trTeammates(locale, 'tabTeammates', null, isFa ? 'هم‌تیمی‌های مکرر' : 'Frequent Teammates'))}</button>
+        <button type="button" role="tab" class="matches-view-tab${archiveView === 'scouting' ? ' is-active' : ''}" data-archive-view="scouting" aria-selected="${archiveView === 'scouting' ? 'true' : 'false'}">${esc(locale === 'fa' ? (getLocale() === 'fa' ? (t('opponentScouting.tabScouting', {}, '') || 'اسکاوتینگ حریف') : 'اسکاوتینگ حریف') : (getLocale() === 'en' ? (t('opponentScouting.tabScouting', {}, '') || 'Opponent Scouting') : 'Opponent Scouting'))}</button>
       </nav>
 
       ${
         archiveView === 'teammates'
           ? renderFrequentTeammatesSectionHtml(localState.teammates, locale)
-          : `
+          : archiveView === 'scouting'
+            ? renderPersonalOpponentScoutingHtml(localState.scouting, locale)
+            : `
       <section class="matches-filters" aria-label="${esc(isFa ? 'فیلتر مسابقات' : 'Match filters')}">
         <div class="matches-mode-seg" role="group" aria-label="${esc(isFa ? 'فیلتر مود' : 'Mode filter')}">
           ${modes

@@ -24,6 +24,10 @@ import {
   configureDemoQueueHandlers,
   enqueueDemoProcessingJob,
 } from '../demo-queue.js';
+import {
+  recordPipelineJobCompleted,
+  recordPipelineJobError,
+} from '../pipeline-telemetry.js';
 import { uid, clean, loadCurrentAppData } from '../sheets-store.js';
 import {
   DEMO_PIPELINE_MAX_MS,
@@ -363,6 +367,7 @@ async function computeFileSha256(filePath) {
 }
 
 export async function processDemoJobInBackground(job) {
+  const parseStartedAtMs = Date.now();
   try {
     const initialMode = job.compression || (job.isCompressed ? 'bz2' : 'none');
     const isEnJob = String(job?.locale || '').toLowerCase().startsWith('en');
@@ -552,6 +557,11 @@ export async function processDemoJobInBackground(job) {
     job.defaultFolderName = preview.defaultFolderName;
     job.preview = preview;
     job.status = 'ready';
+    recordPipelineJobCompleted({
+      durationMs: Math.max(0, Date.now() - parseStartedAtMs),
+      replaySizeBytes: replaySizeBytes > 0 ? replaySizeBytes : null,
+      dedupeHit: Boolean(job.dedupeHit),
+    });
     updateJobProgress(job, {
       stage: 'ready',
       stagePct: 100,
@@ -575,6 +585,11 @@ export async function processDemoJobInBackground(job) {
       32
     );
     job.error = clean(err?.message || 'خطا در پردازش فایل دمو', 300);
+    recordPipelineJobError({
+      errorCode: job.errorCode,
+      syncStatus: job.syncStatus,
+      providerId: job.syncSource || '',
+    });
     updateJobProgress(job, {
       stage: 'error',
       stagePct: 0,
@@ -917,6 +932,11 @@ export async function downloadAndProcessDemoFromUrl(
       32
     );
     job.error = clean(formatSteamDownloadErrorMessage(err, job.locale || 'fa'), 300);
+    recordPipelineJobError({
+      errorCode: job.errorCode,
+      syncStatus: job.syncStatus,
+      providerId: job.syncSource || '',
+    });
     updateJobProgress(job, {
       stage: 'error',
       stagePct: 0,

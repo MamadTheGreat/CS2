@@ -116,6 +116,120 @@ export const FEATURE_PAGE_FAQS = {
       },
     ],
   },
+  'cs2-2d-replay': {
+    en: [
+      {
+        q: 'How does adaptive 64Hz replay deliver full tick precision without bloated files?',
+        a: 'MatchMind CS2 samples gunfights and utility windows (±1.0s around close fire, damage, kills, bomb, and flash events) at crisp 64Hz while dropping quiet rotations to 8Hz and freeze/end phases to 2Hz inside a compact gzipped binary MMR1 asset (replay.bin.gz).',
+      },
+      {
+        q: 'How does the browser decode replay.bin.gz quickly and keep memory bounded?',
+        a: 'The 2D canvas player decompresses replay.bin.gz directly in your browser via native DecompressionStream("gzip"), delta-decodes quantized coordinates in under a second, and maintains a bounded 2-match LRU memory cache while staying 100% compatible with legacy v4.0 demos.',
+      },
+      {
+        q: 'What tactical overlays are shown during 2D round playback?',
+        a: 'Each tick displays all 10 players with live yaw FOV vision cones, HP and C4 carrier state, expanding smoke radii, molotov fire zones, flash pulses, live killfeed, a 40-second C4 plant timer, a 64Hz HUD burst indicator, and an inline Win-Probability round timeline.',
+      },
+      {
+        q: 'How does Ghost Path Comparison help fix positioning mistakes?',
+        a: 'Toggle Ghost Path inside the replay HUD to overlay the dashed movement trail from a won round onto a lost round on the same map and side, exposing timing gaps and passive vs. aggressive spacing differences instantly.',
+      },
+    ],
+    fa: [
+      {
+        q: 'ریپلی تطبیقی ۶۴ تیک چطور بدون حجیم کردن فایل دقت کامل درگیری را حفظ می‌کند؟',
+        a: 'موتور MatchMind لحظات شلیک نزدیک، آسیب، کیل، بمب و فلش (±۱ ثانیه) را با دقت کامل ۶۴ تیک ثبت می‌کند و حرکت‌های آرام را به ۸ تیک و فریز را به ۲ تیک کاهش می‌دهد تا تمام داده‌ها در فایل باینری فشردهٔ MMR1 (replay.bin.gz) ذخیره شوند.',
+      },
+      {
+        q: 'مرورگر چطور فایل replay.bin.gz را سریع باز می‌کند و حافظه را کنترل می‌کند؟',
+        a: 'پخش‌کنندهٔ رادار فایل replay.bin.gz را مستقیماً در مرورگر با DecompressionStream بازگشایی و دلتا-دیکد می‌کند، هم‌زمان کش حافظه را به حداکثر ۲ مسابقه محدود نگه می‌دارد و با دموهای قدیمی v4.0 نیز کاملاً سازگار است.',
+      },
+      {
+        q: 'در طول پخش ۲بعدی راند چه لایه‌های تاکتیکی نمایش داده می‌شوند؟',
+        a: 'موقعیت ۱۰ بازیکن با مخروط دید زنده (FOV)، جان و وضعیت بمب‌بر، محدودهٔ اسموک و مولوتف، انفجار فلش، کیل‌فید زنده، تایمر ۴۰ ثانیه‌ای بمب C4، نشانگر ۶۴Hz در درگیری‌ها و خط احتمال برد راند کنار اسلایدر زمان دیده می‌شوند.',
+      },
+      {
+        q: 'مقایسهٔ مسیر شبح (Ghost Path) چطور به اصلاح جای‌گیری کمک می‌کند؟',
+        a: 'با فعال کردن گزینهٔ مسیر شبح در نوار پخش، مسیر حرکت شما در یک راند برده به‌صورت خط نقطه‌چین روی راند باخته در همان مپ و ساید می‌افتد تا اختلاف زمان‌بندی و پوزیشن فوراً مشخص شود.',
+      },
+    ],
+  },
+  'cs2-ai-coach': {
+    en: [
+      {
+        q: 'How is the Agentic AI Coach different from a generic chatbot?',
+        a: 'Rather than only giving text advice, the Agentic Coach inspects your calibrated demo telemetry and invokes up to 3 strict allowlisted actions per reply — including direct 2D radar timestamp jumps, Strat Board diagrams, goal proposals, weekly drills, and two-match comparisons.',
+      },
+      {
+        q: 'Can the AI Coach overwrite my goals, To-Do list, or strat boards automatically?',
+        a: 'Never. Every write action (draw_strat_diagram, propose_goal, and propose_practice_todos) renders strictly as an interactive preview card first and only writes to Firestore or Google Drive after your explicit click.',
+      },
+      {
+        q: 'How does the coach prevent fabricated claims on low-sample or noisy metrics?',
+        a: 'Zero-Hallucination guards verify match count and inject explicit ttd_confidence (high, medium, low, or unavailable) into chat context, forbidding deterministic reaction-speed claims whenever sightlines or sample counts are uncertain.',
+      },
+      {
+        q: 'How do daily free quotas, BYOK Gemini keys, and data isolation work?',
+        a: 'Every account receives free daily AI coaching quota; connecting your own Gemini API key (BYOK) removes daily limits and is encrypted server-side via AES-256-GCM bound to your uid, while personal coaching stays 100% isolated from the 5v5 league showcase.',
+      },
+    ],
+    fa: [
+      {
+        q: 'تفاوت مربی هوشمند تعاملی با چت‌بات‌های معمولی چیست؟',
+        a: 'مربی هوشمند علاوه بر تحلیل عددی دموهای واقعی شما، در هر پاسخ تا ۳ اقدام مجاز و کنترل‌شده پیشنهاد می‌دهد: پرش مستقیم روی لحظهٔ دقیق رادار، رسم پیش‌نمایش روی تختهٔ تاکتیک، پیشنهاد هدف بازی بعدی، ساخت برنامهٔ تمرین هفتگی و مقایسهٔ دو مسابقه.',
+      },
+      {
+        q: 'آیا مربی هوشمند می‌تواند خودسرانه هدف یا استراتژی را روی حساب من ذخیره کند؟',
+        a: 'خیر. هیچ ابزار تغییردهنده‌ای بدون کلیک صریح شما اجرا نمی‌شود؛ ابزارهای رسم تاکتیک، هدف‌گذاری و تمرین هفتگی ابتدا به‌صورت کارت پیش‌نمایش «تأیید کاربر» نمایش داده می‌شوند و تنها با تأیید شما ذخیره می‌گردند.',
+      },
+      {
+        q: 'مربی چطور از تحلیل ساختگی و ادعای غلط دربارهٔ زمان واکنش جلوگیری می‌کند؟',
+        a: 'قانون Zero-Hallucination تعداد بازی‌ها و برچسب اطمینان TTD (high/medium/low/unavailable) را به کانتکست مربی می‌دهد تا در دموهای کم‌نمونه یا دارای انسداد اسموک و ارتفاع، هرگز ادعای قطعی دربارهٔ سرعت واکنش نکند.',
+      },
+      {
+        q: 'سهمیهٔ روزانه، کلید شخصی BYOK و ایزوله‌سازی فضاها چطور کار می‌کند؟',
+        a: 'هر حساب سهمیهٔ رایگان روزانه دارد و با ثبت کلید شخصی Gemini (BYOK) سقف روزانه برداشته می‌شود. کلید با AES-256-GCM مقید به شناسهٔ شما رمزنگاری می‌شود و فضای مربی فردی کاملاً از ویترین ۵v۵ جداست.',
+      },
+    ],
+  },
+  'cs2-aim-mechanics': {
+    en: [
+      {
+        q: 'How does MatchMind calibrate Time to Damage (TTD) without spotted_by in CS2 demos?',
+        a: 'Version 5.0 filters out engagements blocked by active smoke radii (~144u), full flashes (>=1.2s), multi-deck height gaps (|Δz| > 130u on Nuke, Train, and Vertigo), and loose crosshair cones, keeping verified ±18°/±12° 3-tick sightlines and surfacing explicit ttd_confidence labels.',
+      },
+      {
+        q: 'What is the difference between Time to First Shot and Time to Damage?',
+        a: 'Time to First Shot (TTFS) measures how quickly you fire after a clean line-of-sight begins, while Time to Damage (TTD) tracks milliseconds until your bullet lands damage — separating trigger speed from first-bullet accuracy.',
+      },
+      {
+        q: 'How are Counter-Strafing %, Crosshair Placement, Spray Control, and Hitboxes measured?',
+        a: 'At each shot tick the parser inspects horizontal player velocity (< 34% max weapon speed for clean counter-strafes), pitch/yaw angular error toward enemy heads, spray recoil follow-through, and exact 7-zone body Hitbox SVG hit ratios.',
+      },
+      {
+        q: 'What happens to aim_rating if a match has unreliable TTD or is a legacy demo?',
+        a: 'When TTD confidence is unavailable or missing in older demos, computePlayerAimRating transparently renormalizes remaining aim weights instead of substituting 0, preserving null honesty across charts and weekly practice drills.',
+      },
+    ],
+    fa: [
+      {
+        q: 'زمان واکنش TTD بدون فیلد spotted_by در دموهای CS2 چطور کالیبره می‌شود؟',
+        a: 'نسخهٔ ۵.۰ درگیری‌های پشت اسموک فعال (شعاع ۱۴۴ واحد)، کورشدگی کامل (بیش از ۱.۲ ثانیه)، اختلاف ارتفاع طبقات در Nuke/Train/Vertigo و زاویهٔ دید خارج از مخروط را حذف می‌کند، زاویهٔ دقیق ±۱۸°/±۱۲° در ۳ تیک پیوسته را می‌سنجد و سطح اطمینان ttd_confidence را شفاف نشان می‌دهد.',
+      },
+      {
+        q: 'تفاوت Time to First Shot و Time to Damage چیست؟',
+        a: 'شاخص Time to First Shot زمان از آغاز دید تمیز تا شلیک اولین گلوله را می‌سنجد، در حالی که TTD زمان تا ثبت اولین دمیج را اندازه می‌گیرد تا سرعت تصمیم‌گیری از دقت تیر اول تفکیک شود.',
+      },
+      {
+        q: 'Counter-Strafing، پیش‌نشانه، کنترل رگبار و Hitbox بدن چطور محاسبه می‌شوند؟',
+        a: 'در لحظهٔ شلیک سرعت افقی بازیکن (توقف زیر ۳۴٪ سرعت مجاز سلاح)، خطای زاویهٔ نشانگر تا سر حریف بر حسب درجه، تسلط روی الگوهای رگبار و توزیع اصابت روی ۷ ناحیهٔ بدن در نقشهٔ گرافیکی Hitbox SVG استخراج می‌شود.',
+      },
+      {
+        q: 'اگر یک مسابقه TTD قابل‌اتکا نداشته باشد یا دموی قدیمی باشد چه می‌شود؟',
+        a: 'در صورت ناموجود بودن TTD یا در دموهای قدیمی، وزن‌های محاسبهٔ aim_rating به‌صورت خودکار بازنرمال می‌شوند و مقدار TTD صریحاً null می‌ماند تا هرگز با عدد صفر گزارش غلط تولید نشود.',
+      },
+    ],
+  },
 };
 
 const SHARED_SHELL_COPY = {
@@ -126,8 +240,13 @@ const SHARED_SHELL_COPY = {
     featuresHref: '/#features',
     privacyAnchorHref: '/#data-privacy',
     demoAnalyzerHref: '/cs2-demo-analyzer',
+    replayHref: '/cs2-2d-replay',
     radarHref: '/cs2-radar-heatmap',
+    aimHref: '/cs2-aim-mechanics',
+    coachHref: '/cs2-ai-coach',
     benchHref: '/cs2-rank-benchmarks',
+    aboutHref: '/about',
+    privacyHref: '/privacy',
     fontsHtml:
       '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap">',
     skipLink: 'Skip to main content',
@@ -150,11 +269,14 @@ const SHARED_SHELL_COPY = {
     faqH2: 'Frequently Asked Questions',
     finalCtaH2: 'Analyze Your Own CS2 Match Today.',
     finalCtaSub: 'Start with a live de_mirage replay or connect Google Drive to parse your .dem files.',
-    footerTagline: 'Deterministic CS2 demo analytics, 2D radar heatmaps & rank-calibrated AI coaching.',
+    footerTagline: 'Deterministic CS2 demo analytics, 64Hz 2D replays & agentic AI coaching.',
     footerColProduct: 'Product',
     footerLiveSample: 'Live Sample',
     footerDemoAnalyzer: 'Demo Analyzer',
+    footerReplay: '64Hz 2D Replay',
     footerRadar: '2D Radar Heatmap',
+    footerAim: 'Aim Mechanics & Hitbox',
+    footerCoach: 'Interactive AI Coach',
     footerBench: 'Rank Benchmarks',
     footerColCommunity: 'Community & Help',
     footerShowcase: '5v5 Showcase',
@@ -164,7 +286,7 @@ const SHARED_SHELL_COPY = {
     footerSignIn: 'Sign in with Google',
     footerUpload: 'Upload Demo',
     footerAdmin: 'Admin',
-    footerBottomNote: 'User-owned Google Drive storage · Built for Premier & FACEIT',
+    footerBottomNote: 'User-owned Google Drive storage · Built for Premier, FACEIT & ESEA',
   },
   fa: {
     locale: 'fa',
@@ -173,8 +295,13 @@ const SHARED_SHELL_COPY = {
     featuresHref: '/fa#features',
     privacyAnchorHref: '/fa#data-privacy',
     demoAnalyzerHref: '/fa/cs2-demo-analyzer',
+    replayHref: '/fa/cs2-2d-replay',
     radarHref: '/fa/cs2-radar-heatmap',
+    aimHref: '/fa/cs2-aim-mechanics',
+    coachHref: '/fa/cs2-ai-coach',
     benchHref: '/fa/cs2-rank-benchmarks',
+    aboutHref: '/fa/about',
+    privacyHref: '/fa/privacy',
     fontsHtml:
       '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap">',
     skipLink: 'پرش به محتوای اصلی',
@@ -197,11 +324,14 @@ const SHARED_SHELL_COPY = {
     faqH2: 'سوالات متداول',
     finalCtaH2: 'دموی بعدی خودتان را همین امروز تحلیل کنید.',
     finalCtaSub: 'ابتدا نمونهٔ زندهٔ de_mirage را بررسی کنید یا برای آپلود دمو با گوگل وارد شوید.',
-    footerTagline: 'تحلیل دقیق دموی CS2، رادار ۲بعدی نقاط داغ و مربی هوشمند منطبق بر رنک شما.',
+    footerTagline: 'تحلیل دقیق دموی CS2، ریپلی ۶۴ تیک و مربی هوشمند تعاملی روی درایو شما.',
     footerColProduct: 'محصول',
     footerLiveSample: 'نمونهٔ زنده',
     footerDemoAnalyzer: 'تحلیلگر دمو',
+    footerReplay: 'ریپلی ۲بعدی ۶۴ تیک',
     footerRadar: 'رادار ۲بعدی نقاط داغ',
+    footerAim: 'مکانیک ایم و Hitbox',
+    footerCoach: 'مربی هوشمند تعاملی',
     footerBench: 'معیارهای رنک',
     footerColCommunity: 'جامعه و راهنما',
     footerShowcase: 'ویترین ۵v۵',
@@ -211,7 +341,7 @@ const SHARED_SHELL_COPY = {
     footerSignIn: 'ورود با گوگل',
     footerUpload: 'آپلود دمو',
     footerAdmin: 'پنل مدیریت',
-    footerBottomNote: 'ذخیره‌سازی خصوصی روی Google Drive · مناسب Premier و FACEIT',
+    footerBottomNote: 'ذخیره‌سازی خصوصی روی Google Drive · مناسب Premier، FACEIT و ESEA',
   },
 };
 
@@ -330,7 +460,7 @@ const FEATURE_PAGE_CONTENT = {
   'cs2-demo-analyzer': {
     paths: { en: '/cs2-demo-analyzer', fa: '/fa/cs2-demo-analyzer' },
     heroImage: {
-      src: '/assets/seo/feature-demo-bento.webp',
+      src: '/assets/seo/v5-rating-swing-preview.webp',
       w: 1200,
       h: 675,
       frameClass: 'hero-frame--16x9',
@@ -388,14 +518,14 @@ const FEATURE_PAGE_CONTENT = {
           desc: 'Explore a complete de_mirage overtime replay breakdown with zero sign-in.',
         },
         {
-          href: '/cs2-radar-heatmap',
-          title: 'Explore 2D Radar Heatmaps →',
-          desc: 'See how parsed coordinates render across 9 maps, 111 callouts, and Upper/Lower decks.',
+          href: '/cs2-2d-replay',
+          title: 'Watch 64Hz 2D Round Replay →',
+          desc: 'Inspect gunfights at 64Hz with FOV cones, ghost paths, and Turning Points.',
         },
         {
-          href: '/cs2-rank-benchmarks',
-          title: 'View Rank Benchmarks →',
-          desc: 'Compare your ADR, K/D, and KAST against 7 Premier & FACEIT tiers.',
+          href: '/cs2-aim-mechanics',
+          title: 'Calibrated Aim & Hitbox Specs →',
+          desc: 'See how occlusion-aware TTD, counter-strafing, and crosshair angles work.',
         },
       ],
     },
@@ -451,14 +581,14 @@ const FEATURE_PAGE_CONTENT = {
           desc: 'یک بازی واقعی de_mirage را بدون نیاز به ورود بررسی کنید.',
         },
         {
-          href: '/fa/cs2-radar-heatmap',
-          title: 'رادار ۲بعدی و ۱۱۱ منطقه ←',
-          desc: 'فهرست کامل ۹ مپ و تفکیک طبقات بالا و پایین را ببینید.',
+          href: '/fa/cs2-2d-replay',
+          title: 'پخش ریپلی ۲بعدی ۶۴ تیک ←',
+          desc: 'مشاهدهٔ درگیری‌ها با دقت ۶۴ تیک، مخروط دید و مقایسهٔ مسیر شبح.',
         },
         {
-          href: '/fa/cs2-rank-benchmarks',
-          title: 'جدول ۷ سطحی معیار رنک ←',
-          desc: 'مقایسهٔ دقیق شاخص‌ها با Premier و FACEIT سطح ۱ تا ۱۰.',
+          href: '/fa/cs2-aim-mechanics',
+          title: 'جزئیات مکانیک ایم و Hitbox ←',
+          desc: 'نحوهٔ کالیبراسیون TTD، توقف حرکت و خطای زاویهٔ نشانگر در دموها.',
         },
       ],
     },
@@ -517,14 +647,14 @@ const FEATURE_PAGE_CONTENT = {
           desc: 'Toggle kill, death, and bomb plant filters on a real de_mirage replay.',
         },
         {
-          href: '/cs2-demo-analyzer',
-          title: 'CS2 Demo Parser (.dem / .bz2) →',
-          desc: 'Learn how raw replay ticks become 2D radar and economy telemetry.',
+          href: '/cs2-2d-replay',
+          title: 'Adaptive 64Hz 2D Replay →',
+          desc: 'Stream compressed MMR1 replays with FOV cones, 40s C4 clock & Ghost Paths.',
         },
         {
-          href: '/cs2-rank-benchmarks',
-          title: 'Rank Benchmark Comparison →',
-          desc: 'Pair heatmap fixes with 7-tier Premier & FACEIT numeric targets.',
+          href: '/cs2-ai-coach',
+          title: 'Ask AI Coach About Map Zones →',
+          desc: 'Turn hotspot callouts into radar jumps, Strat Board sketches & drills.',
         },
       ],
     },
@@ -573,14 +703,14 @@ const FEATURE_PAGE_CONTENT = {
           desc: 'فیلترهای رادار را روی بازی واقعی de_mirage بدون لاگین تست کنید.',
         },
         {
-          href: '/fa/cs2-demo-analyzer',
-          title: 'تحلیلگر فایل دمو (.dem / .bz2) ←',
-          desc: 'آشنایی با فرآیند استخراج مختصات و اکونومی از فایل دمو.',
+          href: '/fa/cs2-2d-replay',
+          title: 'پخش ۲بعدی تطبیقی ۶۴ تیک ←',
+          desc: 'مشاهدهٔ مخروط دید، تایمر ۴۰ ثانیه‌ای بمب و مقایسهٔ مسیر شبح در مرورگر.',
         },
         {
-          href: '/fa/cs2-rank-benchmarks',
-          title: 'جدول معیار رنک Premier و FACEIT ←',
-          desc: 'مقایسهٔ دقیق شاخص‌های عددی در ۷ سطح رقابتی.',
+          href: '/fa/cs2-ai-coach',
+          title: 'پرسش مستقیم از مربی روی منطقه ←',
+          desc: 'تبدیل نقاط داغ مپ به پرش مستقیم رادار، تخته تاکتیک و تمرین هفتگی.',
         },
       ],
     },
@@ -639,14 +769,14 @@ const FEATURE_PAGE_CONTENT = {
           desc: 'See match-level metrics and AI coach takeaways on a live de_mirage demo.',
         },
         {
-          href: '/cs2-demo-analyzer',
-          title: 'CS2 Demo Parser (.dem / .bz2) →',
-          desc: 'Upload your replays to unlock KAST, opening duels, and clutch tracking.',
+          href: '/cs2-aim-mechanics',
+          title: 'Calibrated Aim & TTD Mechanics →',
+          desc: 'Check occlusion-aware TTD confidence, Counter-Strafing % & Hitbox SVG.',
         },
         {
-          href: '/cs2-radar-heatmap',
-          title: '2D Radar Heatmap (9 Maps) →',
-          desc: 'Visualize positional leaks causing your early or untraded deaths.',
+          href: '/cs2-ai-coach',
+          title: 'Agentic AI Coach & Goal Engine →',
+          desc: 'Convert rank gaps into Next-Match Goals and weekly training checklists.',
         },
       ],
     },
@@ -700,12 +830,573 @@ const FEATURE_PAGE_CONTENT = {
           desc: 'آپلود فایل .dem برای استخراج خودکار KAST، دوئل ابتدایی و کلاچ.',
         },
         {
-          href: '/fa/cs2-radar-heatmap',
-          title: 'رادار ۲بعدی و ۱۱۱ منطقه ←',
-          desc: 'شناسایی نقاط داغ مرگ زودرس روی ۹ مپ رقابتی.',
+          href: '/fa/cs2-ai-coach',
+          title: 'مربی هوشمند تعاملی و تخته تاکتیک ←',
+          desc: 'تبدیل شکاف‌های رنکی و اشتباهات به برنامهٔ تمرین هفتگی و دیاگرام تاکتیک.',
         },
       ],
     },
+  },
+  'cs2-2d-replay': {
+    paths: { en: '/cs2-2d-replay', fa: '/fa/cs2-2d-replay' },
+    heroImage: {
+      src: '/assets/seo/v5-replay-64hz-preview.webp',
+      w: 1120,
+      h: 840,
+      frameClass: 'hero-frame--4x3',
+    },
+    en: {
+      crumb: '2D Round Replay (64Hz)',
+      heroEyebrow: 'ADAPTIVE 64HZ 2D REPLAY · REPLAY.BIN.GZ · GHOST PATH',
+      heroH1: 'Watch Every CS2 Fight at 64Hz Inside Your Browser.',
+      heroLead:
+        'Stream compressed MMR1 binary replays (replay.bin.gz) right in the browser with full 64Hz precision during engagements, live FOV vision cones, utility arcs, 40s C4 timers, and Ghost Path overlays contrasting won and lost rounds.',
+      heroImgAlt:
+        'Adaptive 64Hz 2D CS2 round replay showing FOV cones, active smokes, molotov zones, ghost path comparison, and combat burst timeline',
+      techEyebrow: 'ADAPTIVE TICKRATE ENGINE',
+      techH2: 'Crisp Combat Fidelity Inside Tiny Drive Files',
+      cards: [
+        {
+          num: '01',
+          title: 'Adaptive 64Hz Combat Bursts',
+          desc: 'Records crisp 64Hz (1-tick) snapshots ±1.0s around close shots, hits, kills, bomb plants, and flashes while compressing calm rotations to 8Hz and freeze phases to 2Hz.',
+          meta: 'replay.bin.gz · MMR1 Codec',
+        },
+        {
+          num: '02',
+          title: 'Ghost Path & Win-Prob Sparkline',
+          desc: 'Overlay a dashed Ghost Path from any won round onto a lost round on the same side and track the Win-Probability Swing curve directly above the scrub bar.',
+          meta: 'DecompressionStream · LRU(2)',
+        },
+        {
+          num: '03',
+          title: '9 Maps, Decks & Turning Points',
+          desc: 'Inspect Upper and Lower floors on Nuke, Train, and Vertigo cleanly with live killfeed, 40s C4 clock, and one-click Turning Point jumps from Match Summary or AI Coach.',
+          meta: 'Zero AI Quota · Mobile Touch',
+        },
+      ],
+      specEyebrow: 'BINARY REPLAY TELEMETRY SPEC',
+      specH2: 'Adaptive Sampling Cadence & Browser Playback Architecture',
+      specHeaders: ['Replay Layer', 'Sampling / Binary Specification', 'Client & Storage Benefit'],
+      specRows: [
+        ['Combat Burst Window', '64Hz (every tick) ±1.0s around close shots, damage, kills, C4 & blinds', 'Zero skipped strafes or duel micro-steps'],
+        ['Utility & Rotation Phases', '16–32Hz active grenade arcs · 8Hz rotations · 2Hz freeze & end', 'Cuts deep.json below 1.5 MB target'],
+        ['MMR1 Binary Asset', '32-byte header + delta-varint quantized dx/dy/dz/yaw/pitch (replay.bin.gz)', '0.25u precision · Fast gzip stream'],
+        ['In-Browser Decoder', 'Native DecompressionStream("gzip") with legacy v4.0 fallback & LRU(2)', 'Sub-second load · Bounded RAM'],
+        ['Tactical HUD Overlays', '10 FOV cones, smokes, molotovs, flashes, 40s C4 timer, Ghost Path', 'Interactive 0.5x–4x scrubber'],
+        ['Cross-Workspace Navigation', 'Click Swing bars, Turning Points, or AI Coach action links to seek', 'Personal Drive CS2 Data only'],
+      ],
+      related: [
+        {
+          href: '/',
+          title: '← Back to MatchMind CS2 Overview',
+          desc: 'Review the full telemetry stack, daily quota breakdown, and BYOK security.',
+        },
+        {
+          href: '/sample',
+          title: 'Play Live 2D Replay Sample →',
+          desc: 'Scrub rounds, toggle FOV/utility overlays, and inspect heatmaps with zero sign-in.',
+        },
+        {
+          href: '/cs2-radar-heatmap',
+          title: '9-Map Radar & 111 Callouts →',
+          desc: 'See exact vertical deck z-thresholds across Mirage, Inferno, Nuke, Train, and more.',
+        },
+        {
+          href: '/cs2-ai-coach',
+          title: 'Agentic AI Coach & Radar Jumps →',
+          desc: 'Let the AI Coach highlight a mistake and jump straight to its 2D replay timestamp.',
+        },
+      ],
+    },
+    fa: {
+      crumb: 'ریپلی ۲بعدی ۶۴ تیک',
+      heroEyebrow: 'ریپلی تطبیقی ۶۴ تیک · فایل REPLAY.BIN.GZ · مسیر شبح',
+      heroH1: 'تمام درگیری‌های CS2 را با دقت ۶۴ تیک در مرورگر تماشا کنید.',
+      heroLead:
+        'فایل باینری فشردهٔ MMR1 را مستقیماً در مرورگر باز کنید تا لحظات درگیری را با نرخ کامل ۶۴ تیک، مخروط دید بازیکنان، مسیر اسموک و مولوتف، تایمر ۴۰ ثانیه‌ای بمب و مقایسهٔ مسیر شبح (Ghost Path) بررسی نمایید.',
+      heroImgAlt:
+        'پخش متحرک ۲بعدی ۶۴ تیک راند CS2 همراه مخروط دید، اسموک و مولوتف فعال، مقایسه مسیر شبح و تایم‌لاین درگیری',
+      techEyebrow: 'موتور نمونه‌برداری تطبیقی',
+      techH2: 'دقت کامل درگیری‌ها در کنار حجم فوق‌العاده سبک',
+      cards: [
+        {
+          num: '۰۱',
+          title: 'نرخ ۶۴Hz در درگیری‌های داغ',
+          desc: 'ثبت تمام تیک‌های ۶۴Hz در بازهٔ ±۱ ثانیه پیرامون شلیک نزدیک، دمیج، کیل، بمب و فلش با کاهش نرخ به ۸Hz در جابه‌جایی آرام و ۲Hz در فریز.',
+          meta: 'replay.bin.gz · فرمت MMR1',
+        },
+        {
+          num: '۰۲',
+          title: 'مسیر شبح و منحنی احتمال برد',
+          desc: 'نمایش خط نقطه‌چین مسیر راند برده روی راند باخته در همان مپ و ساید به‌همراه خط کوچک نوسان احتمال برد درست بالای نوار زمان.',
+          meta: 'DecompressionStream · کش ۲ مسابقه‌ای',
+        },
+        {
+          num: '۰۳',
+          title: '۹ مپ، تفکیک طبقات و نقاط عطف',
+          desc: 'جداسازی طبقات بالا و پایین در Nuke، Train و Vertigo همراه کیل‌فید زنده، تایمر ۴۰ ثانیه‌ای بمب و پرش فوری از نمودار Swing یا مربی هوشمند.',
+          meta: '۰ مصرف سهمیه AI · لمس موبایل',
+        },
+      ],
+      specEyebrow: 'مشخصات فنی کدک باینری و پخش',
+      specH2: 'نرخ نمونه‌برداری تطبیقی و معماری پخش در مرورگر',
+      specHeaders: ['لایهٔ ریپلی', 'جزئیات نمونه‌برداری / فرمت باینری', 'مزیت سرعت و حافظه'],
+      specRows: [
+        ['پنجرهٔ درگیری داغ', '۶۴Hz (تمام تیک‌ها) در ±۱.۰ ثانیه پیرامون شلیک، آسیب، کیل، C4 و فلش', 'ثبت کامل Counter-Strafe و دوئل'],
+        ['پرواز نارنجک و چرخش', '۱۶–۳۲Hz در مسیر نارنجک · ۸Hz در روتیشن آرام · ۲Hz در فریز', 'کاهش حجم deep.json به زیر ۱.۵ مگابایت'],
+        ['فایل باینری MMR1', 'هدر ۳۲ بایتی + کدگذاری دلتای varint روی dx/dy/dz/yaw/pitch', 'دقت ۰.۲۵ واحد · فشرده‌سازی gzip'],
+        ['دیکدر بومی مرورگر', 'بازگشایی بومی DecompressionStream + سازگاری دموهای v4.0 + کش LRU(2)', 'بارگذاری زیر ۱ ثانیه · کنترل RAM'],
+        ['لایه‌های تاکتیکی HUD', 'مخروط دید ۱۰ بازیکن، اسموک/مولوتف/فلش، تایمر ۴۰ ثانیه بمب، مسیر شبح', 'کنترل پخش ۰.۵x تا ۴x'],
+        ['پرش مستقیم بین‌بخش‌ها', 'پرش مستقیم از نمودار Swing، نقاط عطف و کارت اکشن مربی به زمان دقیق', 'ذخیرهٔ انحصاری در CS2 Data شخصی'],
+      ],
+      related: [
+        {
+          href: '/fa',
+          title: 'بازگشت به صفحهٔ اصلی MatchMind CS2 ←',
+          desc: 'مرور کلی قابلیت‌های نسل ۵، سهمیهٔ روزانه و امنیت Google Drive.',
+        },
+        {
+          href: '/sample',
+          title: 'تجربهٔ ریپلی ۲بعدی روی نمونهٔ زنده ←',
+          desc: 'جابه‌جایی راندها و مشاهدهٔ رادار تعاملی بدون نیاز به ورود.',
+        },
+        {
+          href: '/fa/cs2-radar-heatmap',
+          title: 'فهرست ۹ مپ و ۱۱۱ منطقهٔ رادار ←',
+          desc: 'مشاهدهٔ آستانهٔ طبقات بالا و پایین و بانک لاین‌آپ نارنجک.',
+        },
+        {
+          href: '/fa/cs2-ai-coach',
+          title: 'مربی هوشمند تعاملی و پرش روی رادار ←',
+          desc: 'ببینید چطور مربی خطای راند را مستقیم روی ثانیهٔ دقیق ریپلی نشان می‌دهد.',
+        },
+      ],
+    },
+  },
+  'cs2-ai-coach': {
+    paths: { en: '/cs2-ai-coach', fa: '/fa/cs2-ai-coach' },
+    heroImage: {
+      src: '/assets/seo/v5-agentic-coach-preview.webp',
+      w: 1120,
+      h: 700,
+      frameClass: '',
+    },
+    en: {
+      crumb: 'Interactive AI Coach',
+      heroEyebrow: 'AGENTIC AI COACH · ALLOWLISTED TOOLS · ZERO-HALLUCINATION',
+      heroH1: 'An Interactive CS2 Coach That Acts Inside Your Workspace.',
+      heroLead:
+        'Connect calibrated match telemetry, Mistake Finder triggers, and rank-adjusted goals to an Agentic AI Coach. Inspect proposed radar replay jumps, live Strat Board sketches, and weekly training plans — with zero changes saved until you click confirm.',
+      heroImgAlt:
+        'Agentic CS2 AI coach interface connecting conversation to radar replay jumps, strat board diagrams, and goal confirmation cards',
+      techEyebrow: 'HUMAN-IN-THE-LOOP AGENCY',
+      techH2: '6 Allowlisted Coach Tools Grounded in Verified Match Data',
+      cards: [
+        {
+          num: '01',
+          title: 'Radar & Mistake Deep Links',
+          desc: 'Uses open_radar_replay, highlight_mistake_evidence, and compare_two_matches to link tactical answers directly to exact rounds, timestamps, and turning-point frames.',
+          meta: 'Max 3 Tool Calls / Reply',
+        },
+        {
+          num: '02',
+          title: 'Strat Diagrams & Goal Cards',
+          desc: 'Generates draw_strat_diagram previews directly onto the Strat Board and builds propose_goal + propose_practice_todos cards requiring explicit confirmation.',
+          meta: '0 Auto-Writes Before Click',
+        },
+        {
+          num: '03',
+          title: 'Zero-Hallucination & AES-256-GCM BYOK',
+          desc: 'Passes explicit ttd_confidence flags to avoid false reaction-speed claims, runs strictly on personal CS2 Data, and supports unlimited BYOK coaching encrypted via AES-256-GCM.',
+          meta: 'Personal & 5v5 Isolated',
+        },
+      ],
+      specEyebrow: 'ALLOWLISTED ACTION ENGINE SPEC',
+      specH2: 'Coach Function-Calling Registry, Guardrails & Quota Model',
+      specHeaders: ['Allowed Coach Tool', 'Workspace Behavior & Validation', 'Write / Confirmation Rule'],
+      specRows: [
+        ['open_radar_replay', 'Jumps directly to validated matchId, roundNumber, and replay timestamp', 'Read-only navigation'],
+        ['highlight_mistake_evidence', 'Points directly to Mistake Finder rule evidence & affected rounds', 'Read-only citation'],
+        ['compare_two_matches', 'Compares calibrated Rating, Swing, TTD confidence & side splits across 2 demos', 'Read-only comparison'],
+        ['draw_strat_diagram', 'Validates [0..1024] arrows, smokes, flashes & tokens before Strat Board preview', 'Saves to strats.json on click'],
+        ['propose_goal', 'Proposes measurable rank-aligned target metric for your Next-Match Goal card', 'Saves to Firestore on click'],
+        ['propose_practice_todos', 'Builds selectable weekly drills from top mistakes & weakest aim telemetry', 'Adds checked tasks on click'],
+      ],
+      related: [
+        {
+          href: '/',
+          title: '← Back to MatchMind CS2 Overview',
+          desc: 'See how the Agentic Coach connects to 64Hz replay, Swing charts, and Vault security.',
+        },
+        {
+          href: '/sample',
+          title: 'Inspect Sample AI Coach Takeaways →',
+          desc: 'Read structured post-match coaching breakdowns on a live de_mirage replay.',
+        },
+        {
+          href: '/cs2-aim-mechanics',
+          title: 'Aim Mechanics & TTD Confidence →',
+          desc: 'Understand how calibrated aim metrics keep AI coaching honest and accurate.',
+        },
+        {
+          href: '/cs2-rank-benchmarks',
+          title: '7-Tier Premier & FACEIT Benchmarks →',
+          desc: 'See the exact role-adjusted targets used when proposing your Next-Match Goals.',
+        },
+      ],
+    },
+    fa: {
+      crumb: 'مربی هوشمند تعاملی',
+      heroEyebrow: 'مربی هوشمند عاملی · ۶ ابزار لیست سفید · ضدتوهم آماری',
+      heroH1: 'مربی هوشمندی که مستقیماً داخل فضای کار شما اقدام می‌سازد.',
+      heroLead:
+        'آمار دقیق دموها، خطاهای ۸گانهٔ راندها و اهداف رنکی شما به یک مربی عاملی متصل می‌شوند؛ مربی لحظهٔ دقیق رادار را باز می‌کند، پیش‌نمایش تاکتیک را روی تخته رسم می‌کند و برنامهٔ تمرین هفتگی می‌سازد — و تا تأیید شما هیچ تغییری ذخیره نمی‌شود.',
+      heroImgAlt:
+        'مربی هوشمند تعاملی CS2 متصل به پرش مستقیم روی رادار، رسم استراتژی روی تخته تاکتیک و کارت تأیید هدف',
+      techEyebrow: 'اقدام‌های کنترل‌شده با تأیید کاربر',
+      techH2: '۶ ابزار لیست‌سفیدشده متکی بر آمار واقعی مسابقه‌ها',
+      cards: [
+        {
+          num: '۰۱',
+          title: 'پرش مستقیم رادار و مقایسهٔ دموها',
+          desc: 'ابزارهای open_radar_replay، highlight_mistake_evidence و compare_two_matches پاسخ متنی مربی را به راند، ثانیه و خطای واقعی متصل می‌کنند.',
+          meta: 'حداکثر ۳ ابزار در هر پاسخ',
+        },
+        {
+          num: '۰۲',
+          title: 'رسم استراتژی و کارت تأیید هدف',
+          desc: 'ابزارهای draw_strat_diagram، propose_goal و propose_practice_todos تنها پس از کلیک صریح شما استراتژی، هدف یا تسک تمرین را ذخیره می‌کنند.',
+          meta: 'صفر نوشتن خودکار بدون تأیید',
+        },
+        {
+          num: '۰۳',
+          title: 'ضدتوهم آماری و کلید شخصی BYOK',
+          desc: 'سطح اطمینان ttd_confidence به مربی تزریق می‌شود، داده‌های کلاب ۵v۵ کاملاً ایزوله‌اند و کلید شخصی Gemini با AES-256-GCM محافظت می‌شود.',
+          meta: 'فضای شخصی کاملاً ایزوله',
+        },
+      ],
+      specEyebrow: 'رجیستری لیست سفید موتور مربی',
+      specH2: '۶ ابزار مجاز مربی، اعتبارسنجی مختصات و قانون تأیید دستی',
+      specHeaders: ['نام ابزار مجاز', 'عملکرد و اعتبارسنجی در محیط کار', 'قانون ذخیره و تأیید'],
+      specRows: [
+        ['open_radar_replay', 'پرش مستقیم به شناسهٔ مچ، شمارهٔ راند و ثانیهٔ دقیق روی پخش ۲بعدی', 'ناوبری فقط‌خواندنی'],
+        ['highlight_mistake_evidence', 'نمایش سند دقیق راندهای دچار خطا از موتور ۸دستهٔ Mistake Finder', 'استناد فقط‌خواندنی'],
+        ['compare_two_matches', 'مقایسهٔ عددی ریتینگ، Swing، اطمینان TTD و تفکیک CT/T بین دو دمو', 'مقایسهٔ فقط‌خواندنی'],
+        ['draw_strat_diagram', 'اعتبارسنجی مختصات [0..1024] فلش، اسموک، فلش‌بنگ و بازیکن در پیش‌نمایش تخته', 'ذخیره در strats.json با کلیک شما'],
+        ['propose_goal', 'پیشنهاد هدف عددی قابل‌اندازه‌گیری هم‌تراز با رنک برای بازی بعدی', 'ثبت در Firestore با کلیک شما'],
+        ['propose_practice_todos', 'تولید چک‌لیست تمرین هفتگی از ۳ خطای پرتکرار و ضعیف‌ترین شاخص ایم', 'افزودن به To-Do با کلیک شما'],
+      ],
+      related: [
+        {
+          href: '/fa',
+          title: 'بازگشت به صفحهٔ اصلی MatchMind CS2 ←',
+          desc: 'آشنایی با ریتینگ شفاف، ریپلی ۶۴ تیک، همگام‌سازی خودکار و امنیت.',
+        },
+        {
+          href: '/sample',
+          title: 'مشاهدهٔ نمونهٔ تحلیل مربی روی Mirage ←',
+          desc: 'بررسی نمونهٔ خروجی تحلیل مربی روی یک مسابقه کامل بدون نیاز به ورود.',
+        },
+        {
+          href: '/fa/cs2-aim-mechanics',
+          title: 'مکانیک ایم کالیبره‌شده و اطمینان TTD ←',
+          desc: 'چطور برچسب اطمینان TTD مانع نتیجه‌گیری نادرست مربی هوشمند می‌شود.',
+        },
+        {
+          href: '/fa/cs2-rank-benchmarks',
+          title: 'جدول معیارهای رنک Premier و FACEIT ←',
+          desc: 'مشاهدهٔ اعداد هدف ۷ سطحی که مربی هنگام پیشنهاد هدف بازی بعدی استفاده می‌کند.',
+        },
+      ],
+    },
+  },
+  'cs2-aim-mechanics': {
+    paths: { en: '/cs2-aim-mechanics', fa: '/fa/cs2-aim-mechanics' },
+    heroImage: {
+      src: '/assets/seo/v5-aim-hitbox-preview.webp',
+      w: 1040,
+      h: 780,
+      frameClass: 'hero-frame--4x3',
+    },
+    en: {
+      crumb: 'Aim Mechanics & Hitbox',
+      heroEyebrow: 'CALIBRATED AIM DIAGNOSTICS · OCCLUSION TTD · HITBOX SVG',
+      heroH1: 'Measure Real Counter-Strafing, TTD & Body Hitboxes.',
+      heroLead:
+        'Go far deeper than raw HS%. MatchMind v5.0 removes smoke, blind, and multi-floor sightline noise to calibrate Time to Damage (TTD) without spotted_by, pairs it with Time to First Shot, Counter-Strafing %, Crosshair Placement°, Spray Control, and an interactive 7-zone Hitbox SVG.',
+      heroImgAlt:
+        'Holographic CS2 aim mechanics visual with body hitbox heat zones, crosshair placement arc, and counter-strafe curve',
+      techEyebrow: 'BALLISTIC TICK CALIBRATION',
+      techH2: 'Built to Stay Honest Under Smoke, Flash & Vertical Maps',
+      cards: [
+        {
+          num: '01',
+          title: 'Occlusion-Aware TTD & Confidence',
+          desc: 'Filters active smokes (~144u radius), full flashes (>=1.2s), multi-deck |Δz| > 130u gaps, and off-angle wallbangs before labeling ttd_confidence (high / medium / low / unavailable).',
+          meta: 'calibrated_v5 · Null-Safe',
+        },
+        {
+          num: '02',
+          title: 'TTFS, Counter-Strafe & Crosshair°',
+          desc: 'Separates Time to First Shot (trigger reaction) from Time to Damage, checks <34% weapon-speed movement at shot ticks, and scores pitch/yaw angular error.',
+          meta: '±18° / ±12° 3-Tick Cone',
+        },
+        {
+          num: '03',
+          title: '7-Zone Hitbox SVG & Aim Rating',
+          desc: 'Maps bullets across Head, Chest, Stomach, Arms, and Legs interactively while dynamically renormalizing aim_rating weights whenever TTD is null.',
+          meta: '0 AI Quota · Weekly Drills',
+        },
+      ],
+      specEyebrow: 'AIM & CALIBRATION SPECIFICATION',
+      specH2: 'Calibrated Aim Mechanics, Filters & Weighting Safeguards',
+      specHeaders: ['Metric / Guard', 'Deterministic Calculation & Occlusion Filter', 'Honesty / Polarity Rule'],
+      specRows: [
+        ['Time to Damage (TTD)', 'Verified 3-tick sightline latency minus smoke (~144u), >=1.2s flash & |Δz|>130u', 'Lower is better · Confidence badge'],
+        ['Time to First Shot (TTFS)', 'Milliseconds from verified line-of-sight onset to initial weapon discharge', 'Separates reaction from bullet hit'],
+        ['Counter-Strafing %', 'Share of rifle/pistol duel shots fired below 34% max weapon movement speed', 'Higher is better · Movement check'],
+        ['Crosshair Placement (°)', 'Mean angular offset between aim vector and opponent head position at contact', 'Lower is better · Role tracked'],
+        ['7-Zone Hitbox & Spray', 'Hit distribution across Head/Chest/Stomach/L-R Arms/Legs + multi-shot burst control', 'Interactive SVG breakdown'],
+        ['Aim Rating (0–100)', 'Weighted composite that dynamically renormalizes remaining metrics when TTD is null', 'Never substitutes 0 for null'],
+      ],
+      related: [
+        {
+          href: '/',
+          title: '← Back to MatchMind CS2 Overview',
+          desc: 'Return to the overview for MatchMind Rating, Swing, and private Drive storage.',
+        },
+        {
+          href: '/cs2-demo-analyzer',
+          title: 'CS2 .dem Parser Pipeline →',
+          desc: 'Upload Premier, FACEIT, or ESEA demos for unlimited deterministic aim diagnostics.',
+        },
+        {
+          href: '/cs2-rank-benchmarks',
+          title: 'Rank Benchmark Aim Targets →',
+          desc: 'Compare your TTD, Counter-Strafing %, and Crosshair Placement against 7 tiers.',
+        },
+        {
+          href: '/cs2-ai-coach',
+          title: 'Turn Weak Aim Metrics into Drills →',
+          desc: 'Generate a weekly training routine directly from your worst calibrated aim stats.',
+        },
+      ],
+    },
+    fa: {
+      crumb: 'مکانیک ایم و Hitbox',
+      heroEyebrow: 'عیب‌یابی کالیبره‌شدهٔ ایم · TTD بدون توهم · HITBOX بدن',
+      heroH1: 'سرعت واکنش TTD، توقف حرکت و Hitbox واقعی بدن را بسنجید.',
+      heroLead:
+        'فراتر از درصد هدشات ساده بروید. موتور v5.0 درگیری‌های پشت اسموک، کورشدگی فلش و اختلاف طبقه را حذف می‌کند تا Time to Damage واقعی با برچسب اطمینان شفاف، Time to First Shot، درصد Counter-Strafing، خطای زاویهٔ نشانگر، کنترل رگبار و Hitbox تعاملی استخراج شود.',
+      heroImgAlt:
+        'تصویر گرافیکی مکانیک ایم CS2 شامل نقشه حرارتی Hitbox بدن، کمان پیش‌نشانه و نمودار توقف حرکت',
+      techEyebrow: 'کالیبراسیون تیک‌های بالستیک',
+      techH2: 'دقت صادقانه در حضور اسموک، فلش و مپ‌های چندطبقه',
+      cards: [
+        {
+          num: '۰۱',
+          title: 'فیلتر انسداد اسموک، فلش و ارتفاع',
+          desc: 'رد کردن درگیری‌های درون اسموک (شعاع ۱۴۴ واحد)، فلش کامل (>=۱.۲ ثانیه) و اختلاف طبقهٔ |Δz|>۱۳۰ پیش از ثبت برچسب اطمینان ttd_confidence.',
+          meta: 'کالیبره‌شده v5 · null-Safe',
+        },
+        {
+          num: '۰۲',
+          title: 'TTFS، توقف حرکت و زاویهٔ نشانگر',
+          desc: 'تفکیک زمان تا شلیک اول (TTFS) از زمان تا دمیج، سنجش سرعت افقی زیر ۳۴٪ در لحظهٔ شلیک و محاسبهٔ خطای زاویهٔ پیش‌نشانه بر حسب درجه.',
+          meta: 'مخروط ۳تیکه ±۱۸° / ±۱۲°',
+        },
+        {
+          num: '۰۳',
+          title: 'Hitbox هفت‌ناحیه‌ای و Aim Rating',
+          desc: 'نمایش تعاملی اصابت گلوله روی سر، سینه، شکم، دست‌ها و پاها همراه بازنرمال‌سازی خودکار وزن‌های aim_rating هنگام null بودن TTD.',
+          meta: '۰ مصرف AI · تمرین هفتگی',
+        },
+      ],
+      specEyebrow: 'مشخصات فنی مکانیک ایم و فیلترهای انسداد',
+      specH2: 'شاخص‌های کالیبره‌شدهٔ ایم، فیلترهای دید و قانون صداقت آماری',
+      specHeaders: ['شاخص / مکانیزم محافظ', 'نحوهٔ محاسبه و فیلتر دقیق انسداد', 'قطبیت و قانون صداقت'],
+      specRows: [
+        ['زمان تا دمیج (TTD)', 'تأخیر خط دید ۳تیکه پس از حذف اسموک (~۱۴۴)، فلش >=۱.۲s و اختلاف |Δz|>۱۳۰', 'کمتر بهتر است · برچسب اطمینان'],
+        ['زمان تا شلیک اول (TTFS)', 'میلی‌ثانیه از شروع دید تمیز تا لحظهٔ شلیک اولین گلولهٔ دوئل', 'تفکیک واکنش از دقت تیر اول'],
+        ['درصد Counter-Strafing', 'نسبت شلیک‌های دقیق هنگام سرعت افقی کمتر از ۳۴٪ سرعت مجاز سلاح', 'بیشتر بهتر است · بررسی سرعت'],
+        ['خطای پیش‌نشانه (°)', 'میانگین فاصلهٔ زاویه‌ای نشانگر تا مختصات سر حریف پیش از درگیری', 'کمتر بهتر است · حساس به نقش'],
+        ['Hitbox هفت‌ناحیه‌ای و رگبار', 'توزیع اصابت روی سر/سینه/شکم/دست‌ها/پاها + ثبات کنترل رگبار چندتیره', 'نقشهٔ تعاملی SVG بدن'],
+        ['نمرهٔ کلی Aim (۰ تا ۱۰۰)', 'ترکیب وزنی که در نبود TTD معتبر، وزن باقی ستون‌ها را بازنرمال می‌کند', 'هرگز صفر جایگزین null نمی‌شود'],
+      ],
+      related: [
+        {
+          href: '/fa',
+          title: 'بازگشت به صفحهٔ اصلی MatchMind CS2 ←',
+          desc: 'مرور ریتینگ شفاف، نمودار Swing و ذخیره‌سازی خصوصی روی Google Drive.',
+        },
+        {
+          href: '/fa/cs2-demo-analyzer',
+          title: 'آشنایی با پایپ‌لاین تحلیل دمو ←',
+          desc: 'نحوهٔ پارس فایل‌های .dem/.bz2 از Premier، FACEIT و ESEA با سهمیهٔ روزانه.',
+        },
+        {
+          href: '/fa/cs2-rank-benchmarks',
+          title: 'مقایسهٔ مکانیک ایم با ۷ سطح رنک ←',
+          desc: 'مقایسهٔ TTD، توقف حرکت و پیش‌نشانه با استاندارد Premier و FACEIT.',
+        },
+        {
+          href: '/fa/cs2-ai-coach',
+          title: 'تبدیل ضعف ایم به برنامهٔ تمرین هفتگی ←',
+          desc: 'ببینید مربی هوشمند چطور بر اساس آمار ایم شما تمرین هدفمند می‌سازد.',
+        },
+      ],
+    },
+  },
+};
+
+export const FEATURE_PAGE_HOWTO = {
+  'cs2-demo-analyzer': {
+    en: {
+      name: 'How to Parse and Analyze a CS2 .dem Replay',
+      description: 'Upload a .dem or .dem.bz2 match file to extract deterministic stats, MatchMind Rating, Win-Probability Swing, and private Drive archives.',
+      steps: [
+        { name: 'Sign in with Google Drive access', text: 'Authenticate once with limited drive.file permission so extracted match summaries and replay files stay inside your private CS2 Data folder.' },
+        { name: 'Upload .dem or connect Auto-Sync', text: 'Drop an uncompressed .dem or compressed .dem.bz2 file from Premier, FACEIT, or ESEA, or enable encrypted Steam and FACEIT Auto-Sync.' },
+        { name: 'Review calibrated telemetry and 64Hz replay', text: 'Inspect MatchMind Rating, Win-Probability Swing, Aim Mechanics, 8-category Mistake Finder triggers, and 64Hz 2D round replay.' },
+      ],
+    },
+    fa: {
+      name: 'نحوهٔ پارس و تحلیل فایل دموی CS2 در مرورگر',
+      description: 'آپلود فایل .dem یا .dem.bz2 برای استخراج ریتینگ شفاف، نمودار Swing، مکانیک ایم و نگهداری خصوصی در Google Drive.',
+      steps: [
+        { name: 'ورود با Google و پوشهٔ خصوصی', text: 'با دسترسی محدود drive.file وارد شوید تا تمام گزارش‌ها، لاین‌آپ‌ها و ریپلی‌ها در پوشهٔ شخصی CS2 Data خودتان بمانند.' },
+        { name: 'آپلود فایل یا اتصال همگام‌سازی خودکار', text: 'فایل .dem یا .dem.bz2 را آپلود کنید یا همگام‌سازی رمزنگاری‌شدهٔ Steam و FACEIT/ESEA را فعال نمایید.' },
+        { name: 'بررسی ریتینگ، Swing و ریپلی ۶۴ تیک', text: 'ریتینگ MatchMind، نمودار احتمال برد، مکانیک ایم، یابندهٔ ۸دسته اشتباه و پخش ۲بعدی ۶۴ تیک راندها را بررسی کنید.' },
+      ],
+    },
+  },
+  'cs2-radar-heatmap': {
+    en: {
+      name: 'How to Inspect CS2 2D Radar Heatmaps & Callout Zones',
+      description: 'Filter kills, deaths, bomb plants, and multi-deck layers across 9 CS2 maps and 111 callout zones.',
+      steps: [
+        { name: 'Select map and tactical layer filters', text: 'Choose any parsed match or live Mirage sample and filter kills, deaths, bomb plants, and active utility trajectories.' },
+        { name: 'Switch Upper or Lower floor decks', text: 'Use dedicated vertical z-threshold toggles on Nuke, Train, and Vertigo so overlapping bombsites stay readable.' },
+        { name: 'Ask the AI Coach about hot zones', text: 'Click any hotspot callout or Turning Point to send exact coordinates to the AI Coach or open the Strat Board.' },
+      ],
+    },
+    fa: {
+      name: 'نحوهٔ بررسی نقشهٔ حرارتی و مناطق رادار ۲بعدی CS2',
+      description: 'فیلتر کیل‌ها، مرگ‌ها، پلنت بمب و تفکیک طبقات بالا و پایین روی ۹ مپ رقابتی و ۱۱۱ منطقه.',
+      steps: [
+        { name: 'انتخاب مپ و فیلتر رویدادها', text: 'مسابقهٔ تحلیل‌شده یا نمونهٔ زنده را باز کنید و لایهٔ کیل، مرگ، پلنت بمب یا مسیر یوتیلیتی را فعال نمایید.' },
+        { name: 'تفکیک طبقهٔ بالا و پایین', text: 'در مپ‌های Nuke، Train و Vertigo کلید طبقه را تغییر دهید تا سایت‌های روی هم کاملاً خوانا شوند.' },
+        { name: 'ارسال منطقه به مربی هوشمند یا تخته تاکتیک', text: 'با کلیک روی هر نقطهٔ داغ آمار همان منطقه را به مربی بفرستید یا روی تخته تاکتیک برنامهٔ راند بچینید.' },
+      ],
+    },
+  },
+  'cs2-rank-benchmarks': {
+    en: {
+      name: 'How to Benchmark Your CS2 Stats Against Premier & FACEIT Ranks',
+      description: 'Compare 9 core stats and calibrated aim mechanics against 7 role-adjusted rank tiers.',
+      steps: [
+        { name: 'Choose your queue bracket and primary role', text: 'Set your Premier rating or FACEIT level alongside your role (Entry, AWPer, Support, Lurker, IGL, or Flex).' },
+        { name: 'Inspect positive and lower-is-better metric gaps', text: 'Review role-adjusted deltas across ADR, K/D, KAST, early deaths, untraded deaths, clutch conversion, and TTD.' },
+        { name: 'Lock one measurable Next-Match Goal', text: 'Track 5/10/20-match progression trends and confirm your highest-priority training drill or veto adjustment.' },
+      ],
+    },
+    fa: {
+      name: 'نحوهٔ مقایسهٔ آمار CS2 با معیار رنک Premier و FACEIT',
+      description: 'سنجش ۹ شاخص اصلی و مکانیک ایم با ۷ سطح رقابتی بر اساس نقش واقعی بازیکن.',
+      steps: [
+        { name: 'تنظیم رنک و نقش اصلی در تنظیمات', text: 'امتیاز Premier یا سطح FACEIT و نقش خود (Entry، AWPer، Support، Lurker، IGL یا Flex) را مشخص کنید.' },
+        { name: 'بررسی شکاف شاخص‌ها با رعایت قطبیت', text: 'اختلاف خود با میانگین هم‌رنک‌ها را در ADR، KAST، مرگ زودرس، مرگ بدون ترید و TTD مشاهده کنید.' },
+        { name: 'تثبیت هدف بازی بعدی و روند پیشرفت', text: 'روند ۵/۱۰/۲۰ بازی را دنبال کنید و یک هدف قابل‌اندازه‌گیری برای مسابقه بعدی انتخاب نمایید.' },
+      ],
+    },
+  },
+  'cs2-2d-replay': {
+    en: {
+      name: 'How to Watch Adaptive 64Hz 2D CS2 Replays in Your Browser',
+      description: 'Inspect combat bursts at 64Hz using compressed replay.bin.gz files, FOV cones, 40s bomb timers, and Ghost Path overlays.',
+      steps: [
+        { name: 'Open any parsed v5.0 match or Turning Point', text: 'Launch the radar replay from a match card, Win-Probability Swing bar, or AI Coach radar jump link.' },
+        { name: 'Scrub 64Hz fights and watch tactical HUD overlays', text: 'Track player FOV vision cones, active smokes, molotov zones, killfeed, 40s C4 timer, and 64Hz combat burst indicators at 0.5x–4x speed.' },
+        { name: 'Toggle Ghost Path comparison', text: 'Overlay the dashed route of a won round onto a lost round on the same side to spot timing leaks immediately.' },
+      ],
+    },
+    fa: {
+      name: 'نحوهٔ تماشای ریپلی ۲بعدی ۶۴ تیک CS2 در مرورگر',
+      description: 'مشاهدهٔ درگیری‌های ۶۴ تیک با فایل replay.bin.gz، مخروط دید، تایمر بمب و مقایسهٔ مسیر شبح.',
+      steps: [
+        { name: 'باز کردن راند از کارت مسابقه یا نمودار Swing', text: 'از صفحهٔ مسابقه، میلهٔ نمودار احتمال برد یا لینک پرش مربی هوشمند وارد پخش ۲بعدی شوید.' },
+        { name: 'بررسی درگیری‌های ۶۴Hz و لایه‌های تاکتیکی', text: 'مخروط دید، اسموک، مولوتف، کیل‌فید، تایمر ۴۰ ثانیه‌ای بمب و نشانگر ۶۴Hz را با سرعت ۰.۵x تا ۴x ببینید.' },
+        { name: 'فعال‌سازی مقایسهٔ مسیر شبح (Ghost Path)', text: 'مسیر نقطه‌چین یک راند برده را روی راند باخته در همان ساید بیندازید تا خطای زمان‌بندی آشکار شود.' },
+      ],
+    },
+  },
+  'cs2-ai-coach': {
+    en: {
+      name: 'How to Use the Agentic CS2 AI Coach Safely',
+      description: 'Ask data-backed tactical questions and confirm allowlisted radar jumps, Strat Board sketches, goals, and weekly drills.',
+      steps: [
+        { name: 'Ask about a round, map leak, or aim metric', text: 'Start from a match report, hotspot zone, or the Coach page using your calibrated match history and confidence flags.' },
+        { name: 'Inspect allowlisted action proposals', text: 'Open direct 2D radar jump links or preview Strat Board diagrams, Next-Match Goal updates, and weekly drill checklists inline.' },
+        { name: 'Confirm only the actions you want saved', text: 'Write actions never auto-apply; click confirm to persist approved strats in CS2 Data or goals and drills in Firestore.' },
+      ],
+    },
+    fa: {
+      name: 'نحوهٔ کار ایمن با مربی هوشمند تعاملی CS2',
+      description: 'پرسش مبتنی بر داده‌های واقعی دمو و تأیید دستی پرش رادار، دیاگرام تاکتیک، هدف و تمرین هفتگی.',
+      steps: [
+        { name: 'پرسش دربارهٔ راند، منطقهٔ مپ یا مکانیک ایم', text: 'از صفحهٔ مربی یا روی هر منطقهٔ رادار سؤال خود را بپرسید تا بر اساس تاریخچهٔ واقعی و سطح اطمینان TTD پاسخ بگیرد.' },
+        { name: 'بازبینی کارت‌های اقدام لیست‌سفیدشده', text: 'لینک پرش روی رادار، پیش‌نمایش دیاگرام روی تخته تاکتیک، پیشنهاد هدف یا چک‌لیست تمرین را بررسی کنید.' },
+        { name: 'ذخیره تنها با کلیک صریح تأیید', text: 'هیچ داده یا استراتژی بدون تأیید شما ذخیره نمی‌شود؛ فقط گزینه‌های دلخواه خود را به Drive یا To-Do بفرستید.' },
+      ],
+    },
+  },
+  'cs2-aim-mechanics': {
+    en: {
+      name: 'How to Diagnose CS2 Aim Mechanics with Calibrated TTD & Hitboxes',
+      description: 'Inspect occlusion-filtered Time to Damage, Time to First Shot, Counter-Strafing %, Crosshair Placement, and 7-zone Hitbox SVG maps.',
+      steps: [
+        { name: 'Parse your .dem or .dem.bz2 match replay', text: 'Extract ballistic shot ticks, horizontal movement speeds, angular offsets, and anatomical hit zones deterministically.' },
+        { name: 'Check TTD confidence and separate TTFS from TTD', text: 'Read the explicit high/medium/low/unavailable confidence flag and compare first-shot reaction latency against damage delay.' },
+        { name: 'Inspect the 7-zone Hitbox SVG and train weak pillars', text: 'Spot head/chest/stomach accuracy ratios and convert your lowest calibrated aim stat into a confirmed weekly drill.' },
+      ],
+    },
+    fa: {
+      name: 'نحوهٔ عیب‌یابی مکانیک ایم با TTD کالیبره‌شده و Hitbox',
+      description: 'تحلیل زمان واکنش بدون خطای اسموک/ارتفاع، سرعت توقف حرکت، زاویهٔ نشانگر و نقشهٔ Hitbox هفت‌ناحیه‌ای.',
+      steps: [
+        { name: 'پارس فایل دمو و استخراج تیک‌های بالستیک', text: 'فایل .dem را آپلود کنید تا سرعت حرکت هنگام شلیک، خطای زاویه و نواحی برخورد گلوله محاسبه شود.' },
+        { name: 'بررسی سطح اطمینان TTD و مقایسه با TTFS', text: 'برچسب اطمینان (بالا/متوسط/کم/ناموجود) را بررسی کنید و زمان تا شلیک اول را از زمان تا دمیج تفکیک نمایید.' },
+        { name: 'تحلیل Hitbox بدن و ساخت برنامهٔ تمرین', text: 'نسبت اصابت سر و بالاتنه را روی تصویر Hitbox ببینید و ضعیف‌ترین شاخص را به تمرین هفتگی تبدیل کنید.' },
+      ],
+    },
+  },
+};
+
+const FEATURE_SOFTWARE_APP_LISTS = {
+  'cs2-demo-analyzer': {
+    en: ['Source 2 PBDEMS2 .dem/.dem.bz2 validation', 'MatchMind Rating & Win-Probability Swing', 'Steam/FACEIT/ESEA Auto-Sync', 'Private Google Drive CS2 Data storage'],
+    fa: ['اعتبارسنجی دموهای .dem و .dem.bz2', 'ریتینگ MatchMind و نمودار Swing', 'همگام‌سازی خودکار Steam/FACEIT/ESEA', 'ذخیره‌سازی خصوصی در Google Drive'],
+  },
+  'cs2-radar-heatmap': {
+    en: ['9 Active Duty maps & 111 callout zones', 'Upper/Lower floor toggles for Nuke, Train & Vertigo', 'Bilingual grenade lineup bank with setpos/setang', 'Interactive Strat Board PNG/JSON export'],
+    fa: ['پشتیبانی ۹ مپ و ۱۱۱ منطقه Callout', 'تفکیک طبقات بالا و پایین Nuke/Train/Vertigo', 'بانک لاین‌آپ نارنجک با دستور تمرینی', 'تخته تاکتیک با خروجی PNG و JSON'],
+  },
+  'cs2-rank-benchmarks': {
+    en: ['7 Premier (<5k–30k+) & FACEIT (1–10) tiers', '6 role calibration modifiers', '9 core stats & 4 aim targets', '5/10/20-match progression trend charts'],
+    fa: ['۷ سطح Premier و FACEIT', 'ضرایب تعدیل برای ۶ نقش بازی', '۹ شاخص کلیدی و ۴ متریک ایم', 'نمودار روند ۵/۱۰/۲۰ بازی'],
+  },
+  'cs2-2d-replay': {
+    en: ['Adaptive 64Hz combat bursts in replay.bin.gz', 'In-browser native DecompressionStream decoding', 'FOV vision cones, smokes, molotovs & 40s C4 timer', 'Ghost Path overlay comparing won vs lost rounds'],
+    fa: ['ریپلی تطبیقی ۶۴ تیک درون replay.bin.gz', 'بازگشایی بومی داخل مرورگر', 'مخروط دید، اسموک/مولوتف و تایمر ۴۰ ثانیه بمب', 'مقایسه مسیر شبح راند برده و باخته'],
+  },
+  'cs2-ai-coach': {
+    en: ['6 allowlisted agentic coach function tools', 'Human-in-the-Loop confirmation before every save', 'Zero-Hallucination ttd_confidence context guards', 'Daily quota + AES-256-GCM encrypted BYOK'],
+    fa: ['۶ ابزار لیست‌سفیدشده مربی تعاملی', 'تأیید صریح کاربر پیش از هر ذخیره', 'گارد ضدتوهم با ttd_confidence', 'سهمیه روزانه و کلید BYOK رمزنگاری‌شده'],
+  },
+  'cs2-aim-mechanics': {
+    en: ['Occlusion-calibrated Time to Damage & TTFS', 'Explicit ttd_confidence transparency badge', 'Counter-Strafing %, Crosshair Placement & Spray Control', 'Interactive 7-zone Hitbox SVG body breakdown'],
+    fa: ['TTD کالیبره‌شده و Time to First Shot', 'برچسب شفاف اطمینان ttd_confidence', 'درصد Counter-Strafing، پیش‌نشانه و رگبار', 'نقشه تعاملی Hitbox هفت‌ناحیه‌ای بدن'],
   },
 };
 
@@ -713,6 +1404,25 @@ export function getFeatureFaqItems(pageKey, locale = 'en') {
   const loc = locale === 'fa' ? 'fa' : 'en';
   const entry = FEATURE_PAGE_FAQS[pageKey];
   return entry?.[loc] || [];
+}
+
+export function getFeatureHowTo(pageKey, locale = 'en') {
+  const loc = locale === 'fa' ? 'fa' : 'en';
+  const entry = FEATURE_PAGE_HOWTO[pageKey];
+  return entry?.[loc] || null;
+}
+
+export function getFeatureSoftwareAppSpec(pageKey, locale = 'en') {
+  const loc = locale === 'fa' ? 'fa' : 'en';
+  const def = FEATURE_PAGE_CONTENT[pageKey];
+  const copy = def?.[loc];
+  const featureList = FEATURE_SOFTWARE_APP_LISTS[pageKey]?.[loc] || [];
+  if (!copy) return null;
+  return {
+    name: `MatchMind CS2 – ${copy.crumb}`,
+    description: copy.heroLead,
+    featureList,
+  };
 }
 
 function renderTechCards(cards = []) {
@@ -801,8 +1511,13 @@ export function buildFeatureSlots(pageKey, locale = 'en') {
     '{{FEATURES_HREF}}': s.featuresHref,
     '{{PRIVACY_ANCHOR_HREF}}': s.privacyAnchorHref,
     '{{DEMO_ANALYZER_HREF}}': s.demoAnalyzerHref,
+    '{{REPLAY_HREF}}': s.replayHref,
     '{{RADAR_HREF}}': s.radarHref,
+    '{{AIM_HREF}}': s.aimHref,
+    '{{COACH_HREF}}': s.coachHref,
     '{{BENCH_HREF}}': s.benchHref,
+    '{{ABOUT_HREF}}': s.aboutHref,
+    '{{PRIVACY_HREF}}': s.privacyHref,
     '{{EN_URL}}': def.paths.en,
     '{{FA_URL}}': def.paths.fa,
     '{{NAV_ARIA}}': s.navAria,
@@ -849,7 +1564,10 @@ export function buildFeatureSlots(pageKey, locale = 'en') {
     '{{FOOTER_COL_PRODUCT}}': s.footerColProduct,
     '{{FOOTER_LIVE_SAMPLE}}': s.footerLiveSample,
     '{{FOOTER_DEMO_ANALYZER}}': s.footerDemoAnalyzer,
+    '{{FOOTER_REPLAY}}': s.footerReplay,
     '{{FOOTER_RADAR}}': s.footerRadar,
+    '{{FOOTER_AIM}}': s.footerAim,
+    '{{FOOTER_COACH}}': s.footerCoach,
     '{{FOOTER_BENCH}}': s.footerBench,
     '{{FOOTER_COL_COMMUNITY}}': s.footerColCommunity,
     '{{FOOTER_SHOWCASE}}': s.footerShowcase,

@@ -9,9 +9,11 @@ export const toolsRateBuckets = new Map();
 export const aiRateBuckets = new Map();
 
 export function resolveClientIpKey(req) {
-  const fwd = String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
-  const raw = fwd || String(req?.ip || req?.socket?.remoteAddress || 'anon').trim() || 'anon';
-  return raw.slice(0, 64);
+  const trustedIp = String(req?.ip || '').trim();
+  if (trustedIp) return trustedIp.slice(0, 64);
+  const socketIp = String(req?.socket?.remoteAddress || '').trim();
+  if (socketIp) return socketIp.slice(0, 64);
+  return 'anon';
 }
 
 export function pruneRateBucketMap(map, windowMs, now = Date.now()) {

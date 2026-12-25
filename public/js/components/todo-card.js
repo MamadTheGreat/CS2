@@ -171,6 +171,51 @@ export async function restoreTodoItem(item) {
   return true;
 }
 
+const BULK_UNDO_LISTENERS = new Set();
+
+export function notifyTodoBulkAdded(addedItems = []) {
+  const list = (Array.isArray(addedItems) ? addedItems : [])
+    .filter((it) => it && it.id)
+    .map((it) => ({ ...it }));
+  if (!list.length) return;
+  for (const fn of BULK_UNDO_LISTENERS) {
+    try {
+      fn(list);
+    } catch {}
+  }
+}
+
+export async function removePracticeTodosBatch(todoIds = []) {
+  const ids = Array.from(new Set((Array.isArray(todoIds) ? todoIds : []).map((x) => String(x || '').trim()).filter(Boolean)));
+  if (!ids.length) return { removedCount: 0 };
+  const idSet = new Set(ids);
+  const pid = String(getActivePlayer()?.id || '');
+  const prevItems = Array.isArray(getState().todos?.items) ? getState().todos.items.slice() : [];
+  const nextItems = prevItems.filter((it) => !idSet.has(String(it?.id || '')));
+  const removedCount = prevItems.length - nextItems.length;
+  setTodos(nextItems);
+
+  const fbApi = typeof window !== 'undefined' ? window.CS2Firebase : null;
+  const useFirestore = isVerifiedFirebaseSession(fbApi) && typeof fbApi?.deleteUserTodo === 'function';
+  if (useFirestore) {
+    for (const id of ids) {
+      try {
+        await fbApi.deleteUserTodo(id);
+      } catch {
+        // Keep local removal resilient when offline
+      }
+    }
+  }
+
+  if (pid) {
+    writeLocalTodosFallback(nextItems, pid);
+  }
+  if (getDriveAccessToken()) {
+    void saveDriveTodos(nextItems).catch(() => {});
+  }
+  return { removedCount };
+}
+
 function renderCollapseToggleBtn(collapsed, controlsId) {
   const isFa = getLocale() === 'fa';
   const label = collapsed
@@ -193,17 +238,33 @@ function renderCollapseToggleBtn(collapsed, controlsId) {
 }
 
 function renderUndoBarHtml(undoState, isFa) {
-  if (!undoState || !undoState.item) return '';
+  if (!undoState) return '';
+  const isBulk = undoState.kind === 'bulk_add' && Array.isArray(undoState.items) && undoState.items.length > 0;
+  if (!isBulk && !undoState.item) return '';
   const secsLeft = Math.max(0, Math.ceil((undoState.expiresAt - Date.now()) / 1000));
   if (secsLeft <= 0) return '';
-  const titleText = String(undoState.item.text || '').trim();
-  const shortTitle = titleText.length > 52 ? `${titleText.slice(0, 52)}…` : titleText;
-  const msg = isFa
-    ? `اقدام «${shortTitle}» انجام شد.`
-    : `Completed "${shortTitle}".`;
-  const btnLbl = isFa
-    ? `بازگرداندن اقدام (${fmtDigits(secsLeft)})`
-    : `Undo (${secsLeft}s)`;
+  let msg = '';
+  let btnLbl = '';
+  let actionName = 'undo-complete';
+  if (isBulk) {
+    const cnt = undoState.items.length;
+    msg = isFa
+      ? `${fmtDigits(cnt)} تمرین به لیست اضافه شد.`
+      : `Added ${cnt} task(s) to your list.`;
+    btnLbl = isFa
+      ? `بازگرداندن همه (${fmtDigits(secsLeft)})`
+      : `Undo all (${secsLeft}s)`;
+    actionName = 'undo-bulk-add';
+  } else {
+    const titleText = String(undoState.item.text || '').trim();
+    const shortTitle = titleText.length > 52 ? `${titleText.slice(0, 52)}…` : titleText;
+    msg = isFa
+      ? `اقدام «${shortTitle}» انجام شد.`
+      : `Completed "${shortTitle}".`;
+    btnLbl = isFa
+      ? `بازگرداندن اقدام (${fmtDigits(secsLeft)})`
+      : `Undo (${secsLeft}s)`;
+  }
   return `
     <div class="todo-undo-bar" role="status" aria-live="polite">
       <div class="todo-undo-bar__text">
@@ -211,7 +272,7 @@ function renderUndoBarHtml(undoState, isFa) {
         <span class="text-2xs text-muted">${esc(isFa ? 'امکان بازگرداندن تا ۱۵ ثانیه' : 'Undo available for 15 seconds')}</span>
       </div>
       <div class="todo-undo-bar__actions">
-        <button type="button" class="btn btn--accent-outline btn--sm" data-todo-action="undo-complete">${esc(btnLbl)}</button>
+        <button type="button" class="btn btn--accent-outline btn--sm" data-todo-action="${esc(actionName)}">${esc(btnLbl)}</button>
         <button type="button" class="btn btn--ghost btn--sm todo-undo-bar__dismiss" data-todo-action="dismiss-undo" aria-label="${esc(isFa ? 'بستن پیام' : 'Dismiss')}">✕</button>
       </div>
     </div>`;
@@ -357,12 +418,7 @@ export function mountTodoCard(container) {
     if (rerender) render();
   };
 
-  const scheduleUndo = (item) => {
-    clearUndoTimers();
-    undoState = {
-      item: { ...item },
-      expiresAt: Date.now() + 15000,
-    };
+  const startUndoTimer = () => {
     undoTickId = setInterval(() => {
       if (!undoState || Date.now() >= undoState.expiresAt) {
         clearUndo({ rerender: true });
@@ -373,6 +429,28 @@ export function mountTodoCard(container) {
     undoTimeoutId = setTimeout(() => {
       clearUndo({ rerender: true });
     }, 15050);
+  };
+
+  const scheduleUndo = (item) => {
+    clearUndoTimers();
+    undoState = {
+      kind: 'complete',
+      item: { ...item },
+      expiresAt: Date.now() + 15000,
+    };
+    startUndoTimer();
+  };
+
+  const scheduleBulkUndo = (addedItems) => {
+    if (!Array.isArray(addedItems) || !addedItems.length) return;
+    clearUndoTimers();
+    undoState = {
+      kind: 'bulk_add',
+      items: addedItems.map((it) => ({ ...it })),
+      expiresAt: Date.now() + 15000,
+    };
+    startUndoTimer();
+    render();
   };
 
   const render = () => {
@@ -389,6 +467,22 @@ export function mountTodoCard(container) {
     if (dismissBtn) {
       ev.stopPropagation();
       clearUndo({ rerender: true });
+      return;
+    }
+    const undoBulkBtn = ev.target?.closest?.('[data-todo-action="undo-bulk-add"]');
+    if (undoBulkBtn) {
+      ev.stopPropagation();
+      const targetIds = Array.isArray(undoState?.items) ? undoState.items.map((it) => it.id).filter(Boolean) : [];
+      if (!targetIds.length) return;
+      undoBulkBtn.disabled = true;
+      clearUndo({ rerender: false });
+      try {
+        await removePracticeTodosBatch(targetIds);
+        toast(getLocale() === 'fa' ? 'تمرین‌های افزوده‌شده بازگردانی (حذف) شدند.' : 'Added tasks removed from your list.', 'ok');
+      } catch (err) {
+        toast(err?.message || (getLocale() === 'fa' ? 'خطا در بازگرداندن تمرین‌ها.' : 'Could not undo added tasks.'), 'danger');
+      }
+      render();
       return;
     }
     const undoBtn = ev.target?.closest?.('[data-todo-action="undo-complete"]');
@@ -507,8 +601,11 @@ export function mountTodoCard(container) {
     void syncPracticeTodos();
   }
 
+  BULK_UNDO_LISTENERS.add(scheduleBulkUndo);
+
   return {
     destroy: () => {
+      BULK_UNDO_LISTENERS.delete(scheduleBulkUndo);
       clearUndoTimers();
       container.removeEventListener('click', onClick);
       container.removeEventListener('change', onChange);

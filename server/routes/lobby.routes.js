@@ -1,16 +1,31 @@
 /* CS2 Coach 5v5 Lobby Management & Invitation Link Routes (/server/routes/lobby.routes.js) */
 import { resolveRequestLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
-import { checkAuthRateLimit } from '../middleware/rate-limit.js';
+import { checkAuthRateLimit, checkPublicRouteRateLimit } from '../middleware/rate-limit.js';
 import {
   requireAdmin,
   setPlayerSessionCookie,
   signFirebaseSessionToken,
   isSyntheticPublicUserId,
 } from '../middleware/auth.js';
-import { finalizeDemoJobForMatch } from '../services/demo-pipeline.js';
+import {
+  APP_ROLE,
+  ALLOW_NATIVE_BZIP2,
+  DEDUPE_CACHE_TTL_SEC,
+} from '../config/env.js';
+import {
+  finalizeDemoJobForMatch,
+  getDemoDecompressionCapabilities,
+  getMatchDedupeStats,
+} from '../services/demo-pipeline.js';
+import { getDemoQueueStats } from '../services/demo-queue.js';
+import { getPipelineTelemetrySnapshot } from '../services/pipeline-telemetry.js';
+import { getSteamBansCacheStats } from '../services/steam.js';
+import { listProviderStatuses } from '../services/providers/registry.js';
+import { syncPollingScheduler } from '../services/sync-scheduler.js';
 import { matchDossierPlayer, computeDossierCoachingInsights } from '../services/demo-insights.js';
 import { buildLobbyDraftMapAdvice } from '../services/map-advice.js';
+import { buildClubOpponentScouting } from '../services/club-scouting.js';
 import {
   uid,
   clean,
@@ -58,6 +73,129 @@ import {
   saveClubStrat,
   deleteClubStrat,
 } from '../services/sheets-store.js';
+
+export function buildAdminPipelineHealthPayload({
+  locale = 'fa',
+  queueStats = null,
+  telemetry = null,
+  decompression = null,
+  dedupeStats = null,
+  banCache = null,
+  schedulerStats = null,
+  adapters = null,
+} = {}) {
+  const q = queueStats && typeof queueStats === 'object' ? queueStats : {};
+  const t = telemetry && typeof telemetry === 'object' ? telemetry : {};
+  const d = decompression && typeof decompression === 'object' ? decompression : {};
+  const dd = dedupeStats && typeof dedupeStats === 'object' ? dedupeStats : {};
+  const bc = banCache && typeof banCache === 'object' ? banCache : {};
+  const sc = schedulerStats && typeof schedulerStats === 'object' ? schedulerStats : {};
+  const providerErrors = t.providerErrors && typeof t.providerErrors === 'object' ? t.providerErrors : {};
+
+  const nativeToolNames = d.nativeTools && typeof d.nativeTools === 'object'
+    ? Object.keys(d.nativeTools).filter((k) => Boolean(d.nativeTools[k]))
+    : [];
+
+  const safeQueue = {
+    driver: q.driver === 'redis' ? 'redis' : 'memory',
+    appRole: typeof q.appRole === 'string' && q.appRole ? q.appRole : String(APP_ROLE || 'all'),
+    workerEnabled: q.workerEnabled !== undefined ? Boolean(q.workerEnabled) : (APP_ROLE === 'all' || APP_ROLE === 'worker'),
+    active: Math.max(0, Math.floor(Number(q.active) || 0)),
+    queued: Math.max(0, Math.floor(Number(q.queued) || 0)),
+    maxConcurrent: Math.max(1, Math.floor(Number(q.maxConcurrent) || 2)),
+    maxQueued: Math.max(1, Math.floor(Number(q.maxQueued) || 6)),
+    ...(q.driver === 'redis'
+      ? { configured: Boolean(q.configured), connected: Boolean(q.connected) }
+      : {}),
+  };
+
+  const rawAdapters = Array.isArray(adapters) ? adapters : listProviderStatuses({ locale });
+  const safeAdapters = rawAdapters.map((a) => {
+    const id = clean(String(a?.id || ''), 32).toLowerCase();
+    const errRec = providerErrors[id] || null;
+    return {
+      id,
+      label: clean(String(a?.label || id), 48),
+      supportTier: clean(String(a?.supportTier || 'manual_import'), 32),
+      configured: Boolean(a?.configured),
+      autoSyncSupported: Boolean(a?.autoSyncSupported),
+      manualImportSupported: a?.manualImportSupported !== false,
+      upstreamProvider: a?.upstreamProvider ? clean(String(a.upstreamProvider), 32) : null,
+      statusCode: clean(String(a?.statusCode || ''), 48),
+      errorCount: Math.max(0, Math.floor(Number(errRec?.errorCount) || 0)),
+      lastErrorCode: errRec?.lastCode ? clean(String(errRec.lastCode), 48) : null,
+      lastErrorAt: errRec?.lastAt ? String(errRec.lastAt) : null,
+    };
+  });
+
+  const ddHits = Math.max(0, Math.floor(Number(dd.hits) || 0));
+  const ddMisses = Math.max(0, Math.floor(Number(dd.misses) || 0));
+  const ddTotal = ddHits + ddMisses;
+
+  const isDegraded = safeQueue.driver === 'redis' && safeQueue.connected === false;
+  return {
+    ok: true,
+    status: isDegraded ? 'degraded' : 'healthy',
+    role: String(APP_ROLE || 'all'),
+    uptimeSec: Math.max(0, Math.floor(Number(process.uptime()) || 0)),
+    generatedAt: new Date().toISOString(),
+    queue: safeQueue,
+    pipeline: {
+      totalCompletedJobs: Math.max(0, Math.floor(Number(t.totalCompletedJobs) || 0)),
+      totalFailedJobs: Math.max(0, Math.floor(Number(t.totalFailedJobs) || 0)),
+      totalDedupeHits: Math.max(0, Math.floor(Number(t.totalDedupeHits) || 0)),
+      dedupeHitRatePct: t.dedupeHitRatePct ?? null,
+      demoExpiredCount: Math.max(0, Math.floor(Number(t.demoExpiredCount) || 0)),
+      demoExpiredRatePct: t.demoExpiredRatePct ?? null,
+      avgParseDurationMs: t.avgParseDurationMs ?? null,
+      maxParseDurationMs: t.maxParseDurationMs ?? null,
+      parseSampleCount: Math.max(0, Math.floor(Number(t.parseSampleCount) || 0)),
+      avgReplaySizeBytes: t.avgReplaySizeBytes ?? null,
+      replaySampleCount: Math.max(0, Math.floor(Number(t.replaySampleCount) || 0)),
+      lastCompletedAt: t.lastCompletedAt || null,
+      lastFailedAt: t.lastFailedAt || null,
+      recentErrorsByCode: Array.isArray(t.recentErrorsByCode)
+        ? t.recentErrorsByCode.slice(0, 8).map((e) => ({
+          code: clean(String(e?.code || 'UNKNOWN'), 48),
+          count: Math.max(0, Math.floor(Number(e?.count) || 0)),
+        }))
+        : [],
+    },
+    decompression: {
+      allowNativeBzip2: d.allowNativeBzip2 !== undefined ? Boolean(d.allowNativeBzip2) : Boolean(ALLOW_NATIVE_BZIP2),
+      preferredEngine: clean(String(d.preferredEngine || 'unbzip2-stream'), 32),
+      nativeTools: nativeToolNames,
+    },
+    dedupe: {
+      enabled: dd.enabled !== undefined ? Boolean(dd.enabled) : DEDUPE_CACHE_TTL_SEC > 0,
+      ttlSec: dd.ttlSec !== undefined ? Math.max(0, Math.floor(Number(dd.ttlSec) || 0)) : DEDUPE_CACHE_TTL_SEC,
+      entries: Math.max(0, Math.floor(Number(dd.entries) || 0)),
+      totalBytes: Math.max(0, Math.floor(Number(dd.totalBytes) || 0)),
+      hits: ddHits,
+      misses: ddMisses,
+      hitRatePct: ddTotal > 0 ? Number(((ddHits / ddTotal) * 100).toFixed(1)) : null,
+    },
+    banCache: {
+      size: Math.max(0, Math.floor(Number(bc.size) || 0)),
+      maxSize: Math.max(1, Math.floor(Number(bc.maxSize) || 5000)),
+      ttlMs: Math.max(0, Math.floor(Number(bc.ttlMs) || 0)),
+      hits: Math.max(0, Math.floor(Number(bc.hits) || 0)),
+      misses: Math.max(0, Math.floor(Number(bc.misses) || 0)),
+      hitRatePct: bc.hitRatePct ?? null,
+    },
+    scheduler: {
+      enabled: Boolean(sc.enabled),
+      running: Boolean(sc.running),
+      totalTicks: Math.max(0, Math.floor(Number(sc.totalTicks) || 0)),
+      totalUsersChecked: Math.max(0, Math.floor(Number(sc.totalUsersChecked) || 0)),
+      totalBackoffs: Math.max(0, Math.floor(Number(sc.totalBackoffs) || 0)),
+      trackedUsers: Math.max(0, Math.floor(Number(sc.trackedUsers) || 0)),
+      pendingWebhookDeliveries: Math.max(0, Math.floor(Number(sc.pendingWebhookDeliveries) || 0)),
+      lastTickAt: sc.lastTickAt || null,
+    },
+    adapters: safeAdapters,
+  };
+}
 
 export async function evaluateActiveGoalsForGroupMatch({
   matchId,
@@ -139,11 +277,13 @@ export async function evaluateActiveGoalsForGroupMatch({
 export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlayer, invalidateAiCache }) {
   app.post('/api/draft/map-advice', async (req, res, next) => {
     try {
+      checkPublicRouteRateLimit(req, { bucket: 'draft_map_advice', maxCount: 45, windowMs: 60_000 });
       const locale = resolveRequestLocale(req);
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
       const token = await getServiceAccessToken();
       const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
       if (token) setAppDataSnapshot(data);
-      res.json(buildLobbyDraftMapAdvice(data, { body: req.body, locale }));
+      res.json(buildLobbyDraftMapAdvice(data, { body, locale }));
     } catch (err) {
       next(err);
     }
@@ -379,6 +519,39 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
     }
   });
 
+  app.get('/api/lobby/scouting', async (req, res, next) => {
+    try {
+      const explicitPin = req.headers?.['x-admin-pin'];
+      const auth = await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
+      const locale = auth.locale || resolveRequestLocale(req);
+      const token = await getServiceAccessToken();
+      const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+      if (token) setAppDataSnapshot(data);
+      const targetTeamId = clean(req.query?.targetTeamId, 80);
+      const targetPlayerId = clean(req.query?.targetPlayerId, 80);
+      res.json(buildClubOpponentScouting(data, { targetTeamId, targetPlayerId, locale }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/lobby/scouting', async (req, res, next) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const explicitPin = body.pin ?? req.headers?.['x-admin-pin'];
+      const auth = await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
+      const locale = auth.locale || resolveRequestLocale(req);
+      const token = await getServiceAccessToken();
+      const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+      if (token) setAppDataSnapshot(data);
+      const targetTeamId = clean(body.targetTeamId, 80);
+      const targetPlayerId = clean(body.targetPlayerId, 80);
+      res.json(buildClubOpponentScouting(data, { targetTeamId, targetPlayerId, locale }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.post('/api/admin/lobby-links/status', async (req, res, next) => {
     try {
       checkAuthRateLimit(req);
@@ -396,6 +569,52 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
       next(err);
     }
   });
+
+  async function handleAdminPipelineHealth(req, res, next) {
+    try {
+      checkAuthRateLimit(req);
+      const locale = resolveRequestLocale(req);
+      const bodyPin = req.body && typeof req.body === 'object' ? req.body.pin : undefined;
+      const headerPin = req.headers?.['x-admin-pin'];
+      const candidatePin = String(bodyPin ?? headerPin ?? '').trim();
+
+      if (candidatePin) {
+        requireAdmin(candidatePin, locale);
+      } else {
+        let playerSession = null;
+        if (typeof requirePlayerAuth === 'function') {
+          playerSession = await requirePlayerAuth(req).catch(() => null);
+        }
+        if (playerSession) {
+          throw createError(tServer(locale, 'adminOnlyForbidden'), 403);
+        }
+        throw createError(tServer(locale, 'invalidAdminPin'), 401);
+      }
+
+      res.set('Cache-Control', 'no-store');
+      const [queueStats, decompression, dedupeStats] = await Promise.all([
+        Promise.resolve().then(() => getDemoQueueStats()).catch(() => null),
+        Promise.resolve().then(() => getDemoDecompressionCapabilities()).catch(() => null),
+        getMatchDedupeStats().catch(() => null),
+      ]);
+      const payload = buildAdminPipelineHealthPayload({
+        locale,
+        queueStats,
+        telemetry: getPipelineTelemetrySnapshot(),
+        decompression,
+        dedupeStats,
+        banCache: getSteamBansCacheStats(),
+        schedulerStats: syncPollingScheduler.getStats(),
+        adapters: listProviderStatuses({ locale }),
+      });
+      res.status(200).json(payload);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  app.get('/api/admin/pipeline-health', handleAdminPipelineHealth);
+  app.post('/api/admin/pipeline-health', handleAdminPipelineHealth);
 
   app.post('/api/admin/lobby-links/link', async (req, res, next) => {
     try {

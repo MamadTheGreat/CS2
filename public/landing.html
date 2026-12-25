@@ -8,7 +8,7 @@
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="preload" as="image" href="/assets/seo/hero-analytics-preview.webp" fetchpriority="high">
+  <link rel="preload" as="image" href="/assets/seo/v5-hero-stage.webp" fetchpriority="high">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   {{SSR_FONTS}}
@@ -24,12 +24,14 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="brand-link" href="{{HOME_HREF}}">
-        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34" referrerpolicy="no-referrer">
         <span class="brand-wordmark">MatchMind CS2</span>
       </a>
 
       <nav class="shell-nav" aria-label="{{NAV_ARIA}}">
         <a class="shell-nav-link" href="#features">{{NAV_FEATURES}}</a>
+        <a class="shell-nav-link" href="#radar-replay">{{NAV_REPLAY}}</a>
+        <a class="shell-nav-link" href="#ai-coach">{{NAV_COACH}}</a>
         <a class="shell-nav-link" href="#data-privacy">{{NAV_PRIVACY}}</a>
         <span class="shell-nav-divider" aria-hidden="true"></span>
         <a class="showcase-link" href="/lobby"><span class="showcase-dot" aria-hidden="true"></span><span>{{NAV_SHOWCASE}}</span></a>
@@ -56,7 +58,7 @@
   <aside id="landing-drawer" class="drawer" aria-label="{{DRAWER_ARIA}}" aria-hidden="true" hidden>
     <div class="drawer__head">
       <a class="brand-link" href="{{HOME_HREF}}">
-        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" referrerpolicy="no-referrer">
         <span class="brand-wordmark">MatchMind CS2</span>
       </a>
       <button class="modal__close" type="button" aria-label="{{MENU_CLOSE}}" data-drawer-close>
@@ -69,28 +71,29 @@
 
     <nav class="drawer__nav" aria-label="{{DRAWER_ARIA}}">
       <a class="drawer__link" href="#features">{{NAV_FEATURES}}</a>
+      <a class="drawer__link" href="#radar-replay">{{NAV_REPLAY}}</a>
+      <a class="drawer__link" href="#ai-coach">{{NAV_COACH}}</a>
       <a class="drawer__link" href="#data-privacy">{{NAV_PRIVACY}}</a>
       <a class="drawer__link drawer__link--showcase" href="/lobby">{{NAV_SHOWCASE}}</a>
     </nav>
 
     <div class="drawer__foot">
       <a class="btn btn--primary" href="/dashboard" data-landing-auth>{{HERO_CTA_PRIMARY}}</a>
+      <a class="btn btn--outline" href="/sample">{{HERO_CTA_SECONDARY}}</a>
     </div>
   </aside>
 
   <main id="main-content" class="landing-main">
-    <!-- Section 1: Hero -->
+    <!-- Section 1: Hero (Above the Fold) -->
     <section class="hero" aria-labelledby="hero-title">
       <div class="container hero-grid">
         <div class="hero-content">
-          <p class="hero-eyebrow">
-            <span class="hero-eyebrow__dot" aria-hidden="true"></span>
-            <span>{{HERO_EYEBROW}}</span>
-          </p>
+          <p class="hero-eyebrow">{{HERO_EYEBROW}}</p>
           <h1 id="hero-title" class="hero-title">{{HERO_H1}}</h1>
           <p class="hero-lead">{{HERO_LEAD}}</p>
           <div class="hero-ctas">
             <a class="btn btn--primary btn--lg" href="/dashboard" data-landing-auth>{{HERO_CTA_PRIMARY}}</a>
+            <a class="btn btn--outline btn--lg" href="/sample">{{HERO_CTA_SECONDARY}}</a>
           </div>
           <p class="hero-trust-note">{{HERO_TRUST_LINE}}</p>
         </div>
@@ -98,31 +101,28 @@
         <div class="hero-visual">
           <div class="hero-frame">
             <img
-              src="/assets/seo/hero-analytics-preview.webp"
+              src="/assets/seo/v5-hero-stage.webp"
               alt="{{HERO_IMG_ALT}}"
               width="1280"
               height="800"
               loading="eager"
               fetchpriority="high"
-              decoding="async">
+              decoding="async"
+              referrerpolicy="no-referrer">
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Section 2: 4-Item Trust Strip -->
+    <!-- Section 2: 4-Item Trust & Proof Strip -->
     <section class="trust-strip" aria-label="{{TRUST_ARIA}}">
       <div class="container">
         <div class="trust-grid">
           <div class="trust-item">
-            <span class="trust-item__icon" aria-hidden="true">
+            <span class="trust-item__icon trust-item__icon--ct" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="9"></circle>
-                <circle cx="12" cy="12" r="3"></circle>
-                <line x1="12" y1="2" x2="12" y2="5"></line>
-                <line x1="12" y1="19" x2="12" y2="22"></line>
-                <line x1="2" y1="12" x2="5" y2="12"></line>
-                <line x1="19" y1="12" x2="22" y2="12"></line>
+                <polygon points="10 8 16 12 10 16 10 8"></polygon>
               </svg>
             </span>
             <div class="trust-item__text">
@@ -132,16 +132,26 @@
           </div>
 
           <div class="trust-item">
-            <span class="trust-item__icon trust-item__icon--ct" aria-hidden="true">
+            <span class="trust-item__icon" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-                <polyline points="2 12 12 17 22 12"></polyline>
-                <polyline points="2 17 12 22 22 17"></polyline>
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
               </svg>
             </span>
             <div class="trust-item__text">
               <h2 class="trust-item__title">{{STRIP_2_TITLE}}</h2>
               <p class="trust-item__desc">{{STRIP_2_SUB}}</p>
+            </div>
+          </div>
+
+          <div class="trust-item">
+            <span class="trust-item__icon trust-item__icon--ct" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+            </span>
+            <div class="trust-item__text">
+              <h2 class="trust-item__title">{{STRIP_3_TITLE}}</h2>
+              <p class="trust-item__desc">{{STRIP_3_SUB}}</p>
             </div>
           </div>
 
@@ -153,18 +163,6 @@
               </svg>
             </span>
             <div class="trust-item__text">
-              <h2 class="trust-item__title">{{STRIP_3_TITLE}}</h2>
-              <p class="trust-item__desc">{{STRIP_3_SUB}}</p>
-            </div>
-          </div>
-
-          <div class="trust-item">
-            <span class="trust-item__icon trust-item__icon--ct" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
-              </svg>
-            </span>
-            <div class="trust-item__text">
               <h2 class="trust-item__title">{{STRIP_4_TITLE}}</h2>
               <p class="trust-item__desc">{{STRIP_4_SUB}}</p>
             </div>
@@ -173,7 +171,7 @@
       </div>
     </section>
 
-    <!-- Section 3: Feature Bento Grid (Demo Parsing) -->
+    <!-- Section 3: Match Rating, Win-Prob Swing & Calibrated Aim Bento -->
     <section id="features" class="landing-section" aria-labelledby="bento-title">
       <div class="container">
         <div class="section-head">
@@ -190,21 +188,37 @@
               <h3 class="bento-card__title">{{BENTO_MAIN_TITLE}}</h3>
               <p class="bento-card__desc prose-measure">{{BENTO_MAIN_DESC}}</p>
             </div>
+            <div class="meta-row">
+              <span>{{BENTO_MAIN_META_A}}</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span>{{BENTO_MAIN_META_B}}</span>
+            </div>
             <div class="bento-media">
               <img
-                src="/assets/seo/feature-demo-bento.webp"
+                src="/assets/seo/v5-rating-swing-preview.webp"
                 alt="{{BENTO_IMG_ALT}}"
                 width="1200"
                 height="675"
                 loading="lazy"
-                decoding="async">
+                decoding="async"
+                referrerpolicy="no-referrer">
             </div>
           </article>
 
-          <article class="bento-card">
+          <article class="bento-card bento-card--side-media">
             <div>
               <h3 class="bento-card__title">{{BENTO_SIDE1_TITLE}}</h3>
               <p class="bento-card__desc">{{BENTO_SIDE1_DESC}}</p>
+            </div>
+            <div class="bento-media bento-media--compact">
+              <img
+                src="/assets/seo/v5-aim-hitbox-preview.webp"
+                alt="{{AIM_IMG_ALT}}"
+                width="1040"
+                height="780"
+                loading="lazy"
+                decoding="async"
+                referrerpolicy="no-referrer">
             </div>
             <div class="meta-row">
               <span>{{BENTO_SIDE1_META_A}}</span>
@@ -228,17 +242,18 @@
       </div>
     </section>
 
-    <!-- Section 4: 2D Tactical Radar -->
-    <section id="radar-heatmap" class="landing-section landing-section--band" aria-labelledby="radar-title">
+    <!-- Section 4: Adaptive 64Hz 2D Replay & Ghost Path -->
+    <section id="radar-replay" class="landing-section landing-section--band" aria-labelledby="radar-title">
       <div class="container split-grid split-grid--media-start">
         <div class="split-media">
           <img
-            src="/assets/seo/feature-radar-preview.webp"
+            src="/assets/seo/v5-replay-64hz-preview.webp"
             alt="{{RADAR_IMG_ALT}}"
             width="1120"
             height="840"
             loading="lazy"
-            decoding="async">
+            decoding="async"
+            referrerpolicy="no-referrer">
         </div>
 
         <div class="split-content">
@@ -264,71 +279,69 @@
       </div>
     </section>
 
-    <!-- Section 5: Rank Benchmarks & AI Coach -->
-    <section id="rank-benchmarks" class="landing-section" aria-labelledby="bench-title">
+    <!-- Section 5: Agentic AI Coach & Rank Benchmarks -->
+    <section id="ai-coach" class="landing-section" aria-labelledby="coach-title">
       <div class="container split-grid">
         <div class="split-content">
-          <p class="section-eyebrow">{{BENCH_EYEBROW}}</p>
-          <h2 id="bench-title">{{BENCH_H2}}</h2>
-          <p class="split-lead">{{BENCH_BODY}}</p>
+          <p class="section-eyebrow">{{COACH_EYEBROW}}</p>
+          <h2 id="coach-title">{{COACH_H2}}</h2>
+          <p class="split-lead">{{COACH_BODY}}</p>
           <ul class="feature-list">
             <li>
               <svg class="feature-list__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-              <span>{{BENCH_BULLET_1}}</span>
+              <span>{{COACH_BULLET_1}}</span>
             </li>
             <li>
               <svg class="feature-list__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-              <span>{{BENCH_BULLET_2}}</span>
+              <span>{{COACH_BULLET_2}}</span>
             </li>
             <li>
               <svg class="feature-list__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-              <span>{{BENCH_BULLET_3}}</span>
+              <span>{{COACH_BULLET_3}}</span>
             </li>
           </ul>
-          <a class="section-link" href="{{BENCH_HREF}}">{{BENCH_CTA}}</a>
+          <a class="section-link" href="{{BENCH_HREF}}">{{COACH_CTA}}</a>
         </div>
 
-        <div class="split-media">
+        <div class="split-media split-media--16x10">
           <img
-            src="/assets/seo/feature-benchmark-coach.webp"
-            alt="{{BENCH_IMG_ALT}}"
-            width="1040"
-            height="780"
+            src="/assets/seo/v5-agentic-coach-preview.webp"
+            alt="{{COACH_IMG_ALT}}"
+            width="1120"
+            height="700"
             loading="lazy"
-            decoding="async">
+            decoding="async"
+            referrerpolicy="no-referrer">
         </div>
       </div>
     </section>
 
-    <!-- Section 6: Balanced 5v5 Showcase Band -->
-    <section id="showcase-5v5" class="landing-section" aria-labelledby="showcase-title">
-      <div class="container">
-        <div class="showcase-band">
-          <div class="showcase-band__content">
-            <p class="section-eyebrow section-eyebrow--ct">{{SHOWCASE_EYEBROW}}</p>
-            <h2 id="showcase-title">{{SHOWCASE_H2}}</h2>
-            <p class="showcase-band__desc">{{SHOWCASE_BODY}}</p>
-            <a class="btn btn--ct" href="/lobby">{{SHOWCASE_CTA}}</a>
-          </div>
-          <div class="showcase-band__media">
-            <img
-              src="/assets/seo/feature-showcase-5v5.webp"
-              alt="{{SHOWCASE_IMG_ALT}}"
-              width="1120"
-              height="630"
-              loading="lazy"
-              decoding="async">
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Section 7: Privacy, Ownership & Free Quota / BYOK -->
+    <!-- Section 6: Auto-Sync, Privacy & Self-Hosting Architecture -->
     <section id="data-privacy" class="landing-section landing-section--band" aria-labelledby="privacy-title">
       <div class="container">
-        <div class="section-head section-head--center">
-          <p class="section-eyebrow">{{PRIVACY_EYEBROW}}</p>
-          <h2 id="privacy-title">{{PRIVACY_H2}}</h2>
+        <div class="security-split">
+          <div class="split-content">
+            <p class="section-eyebrow section-eyebrow--ct">{{PRIVACY_EYEBROW}}</p>
+            <h2 id="privacy-title">{{PRIVACY_H2}}</h2>
+            <p class="split-lead">{{PRIVACY_BODY}}</p>
+            <div class="meta-row">
+              <span>{{PRIVACY_META_A}}</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span>{{PRIVACY_META_B}}</span>
+            </div>
+            <a class="section-link" href="{{PRIVACY_PAGE_HREF}}">{{PRIVACY_LINK_TEXT}}</a>
+          </div>
+
+          <div class="security-media">
+            <img
+              src="/assets/seo/v5-autosync-security-art.webp"
+              alt="{{PRIVACY_IMG_ALT}}"
+              width="720"
+              height="720"
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer">
+          </div>
         </div>
 
         <div class="privacy-grid">
@@ -367,8 +380,32 @@
       </div>
     </section>
 
+    <!-- Section 7: Isolated 5v5 Community Showcase Band -->
+    <section id="showcase-5v5" class="landing-section" aria-labelledby="showcase-title">
+      <div class="container">
+        <div class="showcase-band">
+          <div class="showcase-band__content">
+            <p class="section-eyebrow section-eyebrow--ct">{{SHOWCASE_EYEBROW}}</p>
+            <h2 id="showcase-title">{{SHOWCASE_H2}}</h2>
+            <p class="showcase-band__desc">{{SHOWCASE_BODY}}</p>
+            <a class="btn btn--ct" href="/lobby">{{SHOWCASE_CTA}}</a>
+          </div>
+          <div class="showcase-band__media">
+            <img
+              src="/assets/seo/feature-showcase-5v5.webp"
+              alt="{{SHOWCASE_IMG_ALT}}"
+              width="1120"
+              height="630"
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer">
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Section 8: FAQ Accordion (Synced verbatim with FAQPage JSON-LD) -->
-    <section id="faq" class="landing-section" aria-labelledby="faq-title">
+    <section id="faq" class="landing-section landing-section--band" aria-labelledby="faq-title">
       <div class="container faq-wrap">
         <div class="section-head">
           <div>
@@ -393,6 +430,7 @@
           </div>
           <div class="final-cta__actions">
             <a class="btn btn--primary btn--lg" href="/dashboard" data-landing-auth>{{FINAL_CTA_PRIMARY}}</a>
+            <a class="btn btn--outline btn--lg" href="/sample">{{HERO_CTA_SECONDARY}}</a>
           </div>
         </div>
       </div>
@@ -405,7 +443,7 @@
       <div class="footer-grid">
         <div class="footer-brand">
           <a class="brand-link" href="{{HOME_HREF}}">
-            <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" loading="lazy">
+            <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer">
             <span class="brand-wordmark">MatchMind CS2</span>
           </a>
           <p class="footer-tagline">{{FOOTER_TAGLINE}}</p>
@@ -421,6 +459,7 @@
             <li><a href="{{DEMO_ANALYZER_HREF}}">{{FOOTER_DEMO_ANALYZER}}</a></li>
             <li><a href="{{RADAR_HREF}}">{{FOOTER_RADAR}}</a></li>
             <li><a href="{{BENCH_HREF}}">{{FOOTER_BENCH}}</a></li>
+            <li><a href="/sample">{{FOOTER_SAMPLE}}</a></li>
           </ul>
         </div>
 
@@ -428,8 +467,8 @@
           <h3 class="footer-col__title">{{FOOTER_COL_COMMUNITY}}</h3>
           <ul class="footer-links">
             <li><a href="/lobby">{{FOOTER_SHOWCASE}}</a></li>
-            <li><a href="/about">{{FOOTER_ABOUT}}</a></li>
-            <li><a href="/privacy">{{FOOTER_PRIVACY}}</a></li>
+            <li><a href="{{ABOUT_PAGE_HREF}}">{{FOOTER_ABOUT}}</a></li>
+            <li><a href="{{PRIVACY_PAGE_HREF}}">{{FOOTER_PRIVACY}}</a></li>
           </ul>
         </div>
 

@@ -23,7 +23,7 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="brand-link" href="{{HOME_HREF}}">
-        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34" referrerpolicy="no-referrer">
         <span class="brand-wordmark">MatchMind CS2</span>
       </a>
 
@@ -55,7 +55,7 @@
   <aside id="legal-drawer" class="drawer" aria-label="{{DRAWER_ARIA}}" aria-hidden="true" hidden>
     <div class="drawer__head">
       <a class="brand-link" href="{{HOME_HREF}}">
-        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" referrerpolicy="no-referrer">
         <span class="brand-wordmark">MatchMind CS2</span>
       </a>
       <button class="modal__close" type="button" aria-label="{{MENU_CLOSE}}" data-drawer-close>
@@ -95,207 +95,61 @@
       <header class="legal-hero">
         <div class="legal-hero__top">
           <span class="legal-kicker">{{LEGAL_KICKER}}</span>
-          <div class="legal-filter" role="group" aria-label="Language filter">
-            <button type="button" class="legal-filter__btn" data-lang-filter="all" aria-pressed="true">{{FILTER_ALL}}</button>
-            <button type="button" class="legal-filter__btn" data-lang-filter="fa" aria-pressed="false">{{FILTER_FA}}</button>
-            <button type="button" class="legal-filter__btn" data-lang-filter="en" aria-pressed="false">{{FILTER_EN}}</button>
-          </div>
         </div>
 
         <h1 class="legal-hero__title">{{LEGAL_H1}}</h1>
-        <p class="legal-hero__lead" lang="fa" dir="rtl">
-          این سند به‌صورت شفاف و دوزبانه توضیح می‌دهد پلتفرم <strong>MatchMind CS2</strong> هنگام ورود با گوگل، اتصال به Google Drive شخصی (<code>drive.file</code> / پوشهٔ <code>CS2 Data</code>)، ذخیرهٔ پروفایل در Cloud Firestore، پردازش فایل‌های دمو و استفاده از هوش مصنوعی چه داده‌هایی را پردازش و چگونه از آن‌ها محافظت می‌کند.
-        </p>
-        <p class="legal-hero__lead" lang="en" dir="ltr">
-          This bilingual policy transparently explains what data <strong>MatchMind CS2</strong> accesses when you sign in with Google, connect your personal Google Drive (<code>drive.file</code> / <code>CS2 Data</code> folder), store your lightweight profile in Cloud Firestore, analyze CS2 demos, or use AI coaching features.
-        </p>
+        <p class="legal-hero__lead">{{PRIVACY_LEAD}}</p>
 
         <div class="legal-hero__meta tnum">
-          <span>Effective Date / تاریخ اجرا: December 19, 2026 (۱۹ دسامبر ۲۰۲۶)</span>
+          <span>{{PRIVACY_EFFECTIVE_DATE}}</span>
           <span aria-hidden="true">·</span>
-          <span>Official App Name: MatchMind CS2 (formerly CS2 Coach / CS2 Lobby / CS2 Studio)</span>
+          <span>{{PRIVACY_APP_IDENTITY}}</span>
         </div>
 
         <div class="legal-hero__actions">
           <a class="btn btn--primary btn--sm" href="{{HOME_HREF}}">{{PRIVACY_CTA_HOME}}</a>
           <a class="btn btn--outline btn--sm" href="{{ABOUT_HREF}}">{{PRIVACY_CTA_ABOUT}}</a>
-          <a class="btn btn--ghost btn--sm" href="#policy-en">{{PRIVACY_JUMP_EN}}</a>
-          <a class="btn btn--ghost btn--sm" href="#policy-fa">{{PRIVACY_JUMP_FA}}</a>
+          <a class="btn btn--ghost btn--sm" href="{{PRIVACY_ALT_LOCALE_HREF}}">{{PRIVACY_ALT_LOCALE_LABEL}}</a>
         </div>
       </header>
 
       <section class="legal-summary" aria-labelledby="access-summary-heading">
-        <h2 class="legal-summary__title" id="access-summary-heading">خلاصهٔ دسترسی‌ها در یک نگاه / Access Summary</h2>
-        <div class="legal-summary__grid">
-          <div class="legal-summary__item">
-            <strong>Google Sign-In &amp; Firebase Auth</strong>
-            <p>Reads verified Google email, display name, and UID solely to authenticate your account and isolate your workspace.</p>
+        <h2 class="legal-summary__title" id="access-summary-heading">{{PRIVACY_SUMMARY_TITLE}}</h2>
+        <div class="legal-summary-split">
+          <div class="legal-summary__grid">
+            <div class="legal-summary__item">
+              <strong>{{PRIVACY_SUM_1_TITLE}}</strong>
+              <p>{{PRIVACY_SUM_1_DESC}}</p>
+            </div>
+            <div class="legal-summary__item">
+              <strong>{{PRIVACY_SUM_2_TITLE}}</strong>
+              <p>{{PRIVACY_SUM_2_DESC}}</p>
+            </div>
+            <div class="legal-summary__item">
+              <strong>{{PRIVACY_SUM_3_TITLE}}</strong>
+              <p>{{PRIVACY_SUM_3_DESC}}</p>
+            </div>
+            <div class="legal-summary__item">
+              <strong>{{PRIVACY_SUM_4_TITLE}}</strong>
+              <p>{{PRIVACY_SUM_4_DESC}}</p>
+            </div>
           </div>
-          <div class="legal-summary__item">
-            <strong>Google Drive (<code>drive.file</code> only)</strong>
-            <p>Limited exclusively to your personal <code>CS2 Data</code> folder and files created/opened by MatchMind CS2. Cannot browse or touch other Drive files.</p>
-          </div>
-          <div class="legal-summary__item">
-            <strong>Cloud Firestore (<code>users/{uid}</code>)</strong>
-            <p>Stores your private lightweight profile, rank/role settings, Next-Match Goals, and server-managed quota flags under strict owner-only rules.</p>
-          </div>
-          <div class="legal-summary__item">
-            <strong>Limited Use &amp; Zero Sale</strong>
-            <p>No data is sold, rented, or used for advertising. Drive tokens remain in volatile browser memory only and clear on sign-out.</p>
+
+          <div class="legal-security-art">
+            <img
+              src="/assets/seo/v5-autosync-security-art.webp"
+              alt="{{PRIVACY_ART_ALT}}"
+              width="720"
+              height="720"
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer">
           </div>
         </div>
       </section>
 
-      <article class="legal-doc" id="policy-fa" data-lang-section="fa" lang="fa" dir="rtl">
-        <h2 class="legal-doc__heading">نسخهٔ فارسی (Persian Version)</h2>
-
-        <h3>۱. دامنهٔ شمول و هویت برنامه</h3>
-        <p><strong>MatchMind CS2</strong> یک پلتفرم تحلیل فردی Counter-Strike 2 (آپلود و استخراج دموهای <code>.dem</code>/<code>.bz2</code>، آمار شخصی و مربی هوشمند) به همراه یک ویترین جداگانه برای کلاب دوستانهٔ ۵v۵ سازنده است. دسترسی عمومی کاربران جدید از طریق حساب Google انجام می‌شود و فضای شخصی هر کاربر به‌طور کامل از فهرست بازیکنان کلاب ۵v۵ جدا نگهداری می‌شود.</p>
-
-        <h3>۲. احراز هویت با Google و Firebase Authentication</h3>
-        <p>هنگام استفاده از دکمهٔ «ورود با گوگل»، برنامه از طریق Firebase Authentication (دامنهٔ <code>cs2-coach-4d3e0.firebaseapp.com</code>) درخواست مجوزهای پایهٔ هویتی (<code>openid</code>، <code>email</code>، <code>profile</code>) می‌کند و موارد زیر را دریافت می‌نماید:</p>
-        <ul>
-          <li>شناسهٔ یکتای کاربر (<code>uid</code>) و ایمیل تأییدشدهٔ گوگل (<code>email_verified</code>)؛</li>
-          <li>نام نمایشی و تصویر پروفایل حساب گوگل (در صورت وجود) برای نمایش در حساب کاربری شما.</li>
-        </ul>
-        <p>توکن احراز هویت Firebase (ID Token) در سرور برنامه با کلیدهای رسمی گوگل اعتبارسنجی شده و برای برقراری نشست امن (کوکی <code>HttpOnly</code>) استفاده می‌شود. برای کاربران قدیمی کلاب دوستانه، ورود پشتیبان با نام کاربری و رمز عبور (به‌صورت هش نمک‌دار، نه متن ساده) نیز حفظ شده است.</p>
-
-        <h3>۳. دسترسی محدود به Google Drive شخصی (اسکوپ <code>drive.file</code>)</h3>
-        <p>در جریان یکپارچهٔ ورود با گوگل یا از بخش تنظیمات Drive، برنامه صرفاً محدودترین مجوز فایل‌محور گوگل درایو یعنی <code>https://www.googleapis.com/auth/drive.file</code> را درخواست می‌کند:</p>
-        <ul>
-          <li><strong>محدودهٔ دسترسی:</strong> برنامه فقط می‌تواند پوشهٔ شخصی <code>CS2 Data</code> و فایل‌های ساخته‌شده یا بازشده توسط خود <code>MatchMind CS2</code> (مانند <code>matches-index.json</code> و فایل‌های JSON خروجی آنالیز دموهای شخصی شما) را ایجاد کند، بخواند، به‌روزرسانی کند یا به درخواست صریح شما حذف نماید.</li>
-          <li><strong>عدم دسترسی به سایر فایل‌های درایو:</strong> با اسکوپ <code>drive.file</code>، برنامه هیچ دسترسی‌ای به سایر پوشه‌ها، اسناد، عکس‌ها یا فایل‌های شخصی دیگر شما در Google Drive ندارد.</li>
-          <li><strong>نگهداری درون‌حافظه‌ای توکن (In-Memory Only):</strong> توکن دسترسی Google Drive صرفاً در حافظهٔ موقت (RAM) مرورگر نگهداری می‌شود، هرگز در <code>localStorage</code> یا <code>sessionStorage</code> ذخیره نمی‌گردد، و با خروج از حساب یا تغییر حساب بلافاصله پاک می‌شود. هنگام ارسال درخواست ذخیره یا همگام‌سازی درایو، توکن فقط برای انجام همان عملیات از طریق HTTPS منتقل می‌شود.</li>
-        </ul>
-
-        <h3>۴. داده‌های ذخیره‌شده در Cloud Firestore</h3>
-        <p>برای حفظ تنظیمات سبک، سابقهٔ پروفایل و کنترل دسترسی، برنامه از Cloud Firestore (پروژهٔ <code>cs2-coach-4d3e0</code>) با ساختار کاملاً تفکیک‌شده بر اساس <code>uid</code> استفاده می‌کند:</p>
-        <div class="legal-table-wrap">
-          <table class="legal-table">
-            <thead>
-              <tr>
-                <th>مسیر Firestore</th>
-                <th>داده‌های ذخیره‌شده</th>
-                <th>سطح دسترسی و ایزوله‌سازی</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><code>/users/{uid}</code></td>
-                <td><code>uid</code>، ایمیل، نام نمایشی، وضعیت اتصال <code>driveFolderLinked</code>، زبان ترجیحی (<code>preferredLocale</code>)، و فیلدهای اختیاری بازیکن (<code>steamId64</code>، سیستم و سطح رنک، نقش و مپ‌های ترجیحی).</td>
-                <td>فقط مالک حساب با <code>request.auth.uid == uid</code> و ایمیل تأییدشده می‌تواند بخواند یا ویرایش کند؛ هیچ کاربری حق خواندن یا لیست‌کردن پروفایل کاربر دیگر را ندارد.</td>
-              </tr>
-              <tr>
-                <td><code>/users/{uid}/system/membership</code> و <code>quota</code></td>
-                <td>وضعیت عضویت اختیاری در کلاب ۵v۵ سازنده، نقش کاربر و شمارندهٔ سهمیهٔ روزانهٔ AI.</td>
-                <td>خواندنی صرفاً برای مالک یا ادمین؛ نوشتن و تغییر فقط توسط سرور/ادمین مجاز است (جلوگیری از دست‌کاری سهمیه یا سطح دسترسی توسط کلاینت).</td>
-              </tr>
-              <tr>
-                <td><code>/users/{uid}/goals/{goalId}</code> و <code>matches/{matchId}</code></td>
-                <td>«هدف بازی بعدی» (Next-Match Goals) و خلاصه‌های سبک مسابقه‌های شخصی برای نمایش سریع و معیار رنک.</td>
-                <td>محدود به مالک حساب (<code>ownerUid == uid</code>)؛ پس از بسته‌شدن وضعیت هدف، نوشتن غیرمجاز مسدود می‌شود.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>۵. جداسازی کامل از کلاب دوستانهٔ ۵v۵</h3>
-        <p>داده‌های عمومی ویترین کلاب ۵v۵ سازنده (شامل تیم‌ها، مپ‌ها، سریز و نتایج دوستان) به‌صورت جداگانه در Google Sheets و Drive مدیریتی نگهداری می‌شوند. ورود کاربران عمومی از طریق گوگل به هیچ وجه آن‌ها را به فهرست بازیکنان کلاب دوستانه اضافه نمی‌کند و فایل‌های شخصی درایو یا اسناد Firestore هیچ کاربری به‌طور پیش‌فرض برای عموم منتشر نمی‌شود.</p>
-
-        <h3>۶. پردازش دموهای CS2، تصاویر اسکوربورد و هوش مصنوعی (Gemini)</h3>
-        <ul>
-          <li><strong>فایل‌های دمو (<code>.dem</code> / <code>.dem.bz2</code>):</strong> فایل ارسالی شما برای استخراج آمار روی سرور پردازش می‌شود. فایل خام دمو بلافاصله پس از اتمام یا شکست پردازش حذف می‌گردد؛ وضعیت موقت کارهای نیمه‌تمام حداکثر حدود ۲۴ ساعت و خروجی‌های کش‌شدهٔ آماده حداکثر حدود ۳۰ روز نگهداری و سپس خودکار پاک می‌شوند.</li>
-          <li><strong>قابلیت‌های هوش مصنوعی:</strong> هنگام استفاده از OCR اسکوربورد یا گفت‌وگو با مربی هوشمند، فقط تصویر ارسالی یا پرسش و داده‌های آماری مرتبط به سرویس Google Gemini فرستاده می‌شود. برنامه محتوای فایل‌های شخصی Google Drive شما را برای آموزش مدل‌های عمومی یا تبلیغات ارسال نمی‌کند.</li>
-        </ul>
-
-        <h3>۷. پایبندی به سیاست Google API (Limited Use)، نگهداری و حذف داده</h3>
-        <p>استفاده و انتقال اطلاعات دریافتی از APIهای گوگل توسط <strong>MatchMind CS2</strong> کاملاً تابع <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">سیاست داده‌های کاربر سرویس‌های Google API</a> (از جمله الزامات <strong>Limited Use</strong>) است:</p>
-        <ul>
-          <li>ما اطلاعات کاربران گوگل را نمی‌فروشیم، اجاره نمی‌دهیم و برای تبلیغات هدفمند استفاده نمی‌کنیم؛</li>
-          <li>فایل‌های شخصی ذخیره شده در <code>CS2 Data</code> تحت مالکیت کامل شما هستند و هر زمان می‌توانید آن‌ها را در Google Drive خود پاک کنید؛</li>
-          <li>هر لحظه می‌توانید دسترسی <code>MatchMind CS2</code> به حساب گوگل و <code>drive.file</code> را از صفحهٔ <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">تنظیمات مجوزهای حساب Google</a> لغو نمایید؛</li>
-          <li>برای درخواست حذف کامل پروفایل Firestore یا طرح پرسش حریم خصوصی، با ایمیل پشتیبانی درج‌شده در صفحهٔ رضایت ورود گوگل برنامه (یا <code>hesammomeni14@gmail.com</code> / <code>smhb.m74@gmail.com</code>) مکاتبه کنید.</li>
-        </ul>
-
-        <p class="legal-notice">
-          با ادامهٔ ورود با گوگل، شما صرفاً دسترسی هویتی پایه و مجوز فایل‌محور <code>drive.file</code> برای پوشهٔ <code>CS2 Data</code> را به <strong>MatchMind CS2</strong> می‌دهید. هیچ فایل دیگری در درایو شما قابل مشاهده نیست و هر زمان می‌توانید این مجوز را لغو کنید.
-        </p>
-      </article>
-
-      <article class="legal-doc" id="policy-en" data-lang-section="en" lang="en" dir="ltr">
-        <h2 class="legal-doc__heading">English Version</h2>
-
-        <h3>1. Scope &amp; Application Identity</h3>
-        <p><strong>MatchMind CS2</strong> is a Counter-Strike 2 personal demo analysis and AI coaching web application (including a separate, isolated showcase for the creator's 5v5 friendly lobby). New users sign in with Google to access their private workspace; public users are never added to the creator's 5v5 community roster.</p>
-
-        <h3>2. Google Sign-In &amp; Firebase Authentication</h3>
-        <p>When you click <strong>Sign in with Google</strong>, the app authenticates via Firebase Authentication (<code>cs2-coach-4d3e0.firebaseapp.com</code>) using standard identity scopes (<code>openid</code>, <code>email</code>, <code>profile</code>) and processes:</p>
-        <ul>
-          <li>Your unique user identifier (<code>uid</code>) and verified Google email address (<code>email_verified</code>);</li>
-          <li>Your Google display name and optional profile avatar URL to show your signed-in identity.</li>
-        </ul>
-        <p>The Firebase ID Token is verified server-side against Google's official RS256 certificates to issue a strict <code>HttpOnly</code> session cookie. Legacy 5v5 lobby accounts remain supported as a secondary fallback using salted password hashes (never plaintext).</p>
-
-        <h3>3. Limited Google Drive Access (<code>drive.file</code> Scope Only)</h3>
-        <p>During unified Google sign-in or from the Drive settings drawer, MatchMind CS2 requests only the narrow, per-file Google Drive scope <code>https://www.googleapis.com/auth/drive.file</code>:</p>
-        <ul>
-          <li><strong>Strict Scope Boundary:</strong> The app can only create, read, update, or (at your explicit confirmation) delete the dedicated <code>CS2 Data</code> folder and files created or explicitly opened by MatchMind CS2 (such as <code>matches-index.json</code> and your extracted personal demo JSON reports).</li>
-          <li><strong>No Broad Drive Access:</strong> MatchMind CS2 cannot list, read, modify, or delete any unrelated files or folders in your Google Drive.</li>
-          <li><strong>In-Memory Access Token Storage:</strong> Your Google Drive OAuth access token is held exclusively in volatile browser memory (RAM). It is never persisted to <code>localStorage</code> or <code>sessionStorage</code>, is cleared immediately on sign-out or account switch, and is only sent over HTTPS when executing a Drive sync/save operation you initiate.</li>
-        </ul>
-
-        <h3>4. Data Stored in Cloud Firestore</h3>
-        <p>To persist lightweight profile preferences, Next-Match Goals, and user-isolated workspace state, MatchMind CS2 uses Cloud Firestore (project <code>cs2-coach-4d3e0</code>) partitioned strictly by <code>uid</code>:</p>
-        <div class="legal-table-wrap">
-          <table class="legal-table">
-            <thead>
-              <tr>
-                <th>Firestore Path</th>
-                <th>Stored Fields</th>
-                <th>Security Rules &amp; Isolation</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><code>/users/{uid}</code></td>
-                <td><code>uid</code>, verified <code>email</code>, <code>displayName</code>, <code>driveFolderLinked</code> flag, <code>preferredLocale</code>, and optional player settings (<code>steamId64</code>, <code>rankSystem</code>, <code>rankLabel</code>, <code>mainRole</code>, <code>preferredMaps</code>).</td>
-                <td>Strict owner-only read/write (<code>request.auth.uid == uid</code> with <code>email_verified == true</code>). Cross-user reads and collection listing are completely denied.</td>
-              </tr>
-              <tr>
-                <td><code>/users/{uid}/system/membership</code> &amp; <code>quota</code></td>
-                <td>Optional 5v5 lobby membership link status, role label, and daily usage counters.</td>
-                <td>Owner or admin read-only; writes restricted strictly to server/admin logic so quotas and roles cannot be escalated client-side.</td>
-              </tr>
-              <tr>
-                <td><code>/users/{uid}/goals/{goalId}</code> &amp; <code>matches/{matchId}</code></td>
-                <td>Personal Next-Match Goals and lightweight personal match summaries for fast dashboard rendering.</td>
-                <td>Strictly scoped to <code>ownerUid == uid</code> with schema allowlists and server-enforced timestamps.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>5. Strict Isolation from the 5v5 Community Lobby</h3>
-        <p>Shared community 5v5 lobby records (teams, maps, series, and friendly lobby results) are stored separately in administrator-managed Google Sheets and shared Drive folders. Signing in as a public user never adds you to the 5v5 community roster, and private Google Drive files or Firestore records are never published to other users by default.</p>
-
-        <h3>6. Demo Processing, Scoreboard OCR &amp; AI Coaching (Gemini)</h3>
-        <ul>
-          <li><strong>CS2 Demo Files (<code>.dem</code> / <code>.dem.bz2</code>):</strong> Demo uploads or URLs you submit are parsed server-side. Raw demo files are deleted immediately after processing finishes or fails; incomplete temporary job state expires after ~24 hours, and cached parsed outputs expire automatically after ~30 days.</li>
-          <li><strong>AI Features:</strong> When you use scoreboard OCR or the AI Coach chat, only the submitted screenshot or your question and relevant match context are sent to Google Gemini via our server proxy. Google Drive contents are never mined for advertising or used to train third-party ad profiles.</li>
-        </ul>
-
-        <h3>7. Google API Services User Data Policy (Limited Use), Retention &amp; Deletion</h3>
-        <p><strong>MatchMind CS2</strong>'s use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the <strong>Limited Use</strong> requirements:</p>
-        <ul>
-          <li>We do not sell, rent, or transfer Google user data to data brokers or advertising platforms, and we do not serve behavioral ads;</li>
-          <li>Personal match archives in <code>CS2 Data</code> remain 100% under your ownership in your own Google Drive and remain there only until you delete them;</li>
-          <li>You can revoke MatchMind CS2's access to your Google account and <code>drive.file</code> at any time via <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Third-Party Permissions</a>;</li>
-          <li>To request deletion of your Cloud Firestore profile/records or ask any privacy question, contact the support email listed on the app's Google OAuth consent screen (or email <code>hesammomeni14@gmail.com</code> / <code>smhb.m74@gmail.com</code>).</li>
-        </ul>
-
-        <p class="legal-notice">
-          By signing in with Google, you grant MatchMind CS2 basic identity verification plus narrow <code>drive.file</code> access for your personal <code>CS2 Data</code> folder only. Unrelated files in your Drive remain inaccessible, and you may revoke permission at any time.
-        </p>
+      <article class="legal-doc" lang="{{LOCALE}}" dir="{{DIR}}">
+        {{PRIVACY_BODY_HTML}}
       </article>
     </div>
   </main>
@@ -305,7 +159,7 @@
       <div class="footer-grid">
         <div class="footer-brand">
           <a class="brand-link" href="{{HOME_HREF}}">
-            <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" loading="lazy">
+            <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer">
             <span class="brand-wordmark">MatchMind CS2</span>
           </a>
           <p class="footer-tagline">{{FOOTER_TAGLINE}}</p>
@@ -321,6 +175,7 @@
             <li><a href="{{DEMO_ANALYZER_HREF}}">{{FOOTER_DEMO_ANALYZER}}</a></li>
             <li><a href="{{RADAR_HREF}}">{{FOOTER_RADAR}}</a></li>
             <li><a href="{{BENCH_HREF}}">{{FOOTER_BENCH}}</a></li>
+            <li><a href="/sample">{{FOOTER_SAMPLE}}</a></li>
           </ul>
         </div>
 

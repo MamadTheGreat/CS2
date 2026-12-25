@@ -251,19 +251,76 @@ export function isPrivateOrReservedIpv4(ip) {
   return false;
 }
 
+function expandIpv6ToGroups(addr) {
+  const clean = String(addr || '').trim().toLowerCase();
+  if (!clean || clean.includes('%')) return null;
+  // Convert trailing dotted-quad IPv4 (e.g. ::ffff:169.254.169.254) into two hex groups
+  let normalized = clean;
+  const lastColon = normalized.lastIndexOf(':');
+  if (lastColon >= 0 && normalized.slice(lastColon + 1).includes('.')) {
+    const v4Part = normalized.slice(lastColon + 1);
+    if (net.isIP(v4Part) !== 4) return null;
+    const octets = v4Part.split('.').map(Number);
+    const g6 = ((octets[0] << 8) | octets[1]).toString(16);
+    const g7 = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${normalized.slice(0, lastColon + 1)}${g6}:${g7}`;
+  }
+
+  const halves = normalized.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':').filter(Boolean) : [];
+  const missing = 8 - (left.length + right.length);
+  if (halves.length === 1 ? missing !== 0 : missing < 0) return null;
+
+  const full = halves.length === 2
+    ? [...left, ...Array(missing).fill('0'), ...right]
+    : left;
+  if (full.length !== 8) return null;
+  const groups = full.map((g) => {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return NaN;
+    return parseInt(g, 16);
+  });
+  return groups.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff) ? null : groups;
+}
+
+function ipv6GroupsToIpv4(high, low) {
+  return `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`;
+}
+
 export function isPrivateOrReservedIp(ip) {
   const raw = String(ip || '').trim().toLowerCase();
+  if (!raw || raw.includes('%')) return true;
   const v = net.isIP(raw);
   if (!v) return true;
   if (v === 4) return isPrivateOrReservedIpv4(raw);
-  if (raw === '::' || raw === '::1') return true;
-  if (raw.startsWith('::ffff:')) {
-    const mapped = raw.slice(7);
-    if (net.isIP(mapped) === 4) return isPrivateOrReservedIpv4(mapped);
+
+  const g = expandIpv6ToGroups(raw);
+  if (!g) return true;
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = g;
+
+  // Unspecified (::) & loopback (::1) & deprecated IPv4-compatible (::/96)
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    if (g6 === 0 && (g7 === 0 || g7 === 1)) return true;
+    return isPrivateOrReservedIpv4(ipv6GroupsToIpv4(g6, g7));
   }
-  if (raw.startsWith('fc') || raw.startsWith('fd')) return true; // Unique local
-  if (/^fe[89ab][0-9a-f]:/.test(raw) || raw.startsWith('fe80:')) return true; // Link-local
-  if (raw.startsWith('ff')) return true; // Multicast
+  // IPv4-mapped IPv6 (::ffff:0:0/96) — handles both dotted and hex forms
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    return isPrivateOrReservedIpv4(ipv6GroupsToIpv4(g6, g7));
+  }
+  // NAT64 well-known prefix (64:ff9b::/96)
+  if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    return isPrivateOrReservedIpv4(ipv6GroupsToIpv4(g6, g7));
+  }
+  // 6to4 (2002::/16) wrapping IPv4 in groups 1..2
+  if (g0 === 0x2002) {
+    return isPrivateOrReservedIpv4(ipv6GroupsToIpv4(g1, g2));
+  }
+  if ((g0 & 0xfe00) === 0xfc00) return true; // Unique local fc00::/7
+  if ((g0 & 0xffc0) === 0xfe80) return true; // Link-local fe80::/10
+  if ((g0 & 0xff00) === 0xff00) return true; // Multicast ff00::/8
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // Discard-only 100::/64
+  if (g0 === 0x2001 && g1 === 0x0db8) return true; // Documentation 2001:db8::/32
   return false;
 }
 

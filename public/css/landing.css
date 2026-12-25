@@ -1,8 +1,8 @@
 /* ==========================================================================
-   CS2 Coach Public Landing Stylesheet (v2.0)
+   MatchMind CS2 Public Landing Stylesheet (v5.0)
    Requires: /css/tokens.css, /css/base.css, /css/shell.css
    Ultra-lightweight public styles: zero workspace CSS, strictly logical
-   LTR/RTL properties, and locked aspect-ratio media frames for CLS = 0.
+   LTR/RTL properties, hairline card contrast, and locked aspect ratios for CLS = 0.
    ========================================================================== */
 
 .landing-main {
@@ -72,7 +72,7 @@ html[dir='rtl'] .section-eyebrow {
   color: var(--ink-primary);
 }
 
-/* --- Hero Section (52% / 48% Split, Above the Fold) --- */
+/* --- Hero Section (50% / 50% Split, Above the Fold) --- */
 .hero {
   position: relative;
   padding-block: clamp(32px, 5vw, 68px);
@@ -91,8 +91,8 @@ html[dir='rtl'] .section-eyebrow {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: stretch;
   gap: clamp(28px, 4.5vw, 56px);
 }
 
@@ -100,14 +100,12 @@ html[dir='rtl'] .section-eyebrow {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: var(--sp-4);
   min-width: 0;
 }
 
 .hero-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
@@ -123,26 +121,19 @@ html[dir='rtl'] .hero-eyebrow {
   text-transform: none;
 }
 
-.hero-eyebrow__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  background-color: var(--accent-primary);
-  flex-shrink: 0;
-}
-
 .hero-title {
-  max-width: 17ch;
+  max-width: 18ch;
   font-size: var(--fs-hero);
   font-weight: var(--fw-bold);
   line-height: var(--lh-hero);
   letter-spacing: var(--ls-display);
   color: var(--ink-primary);
+  text-wrap: balance;
 }
 
 .hero-lead {
-  max-width: 56ch;
-  font-size: clamp(0.96875rem, 1.18vw, 1.09375rem);
+  max-width: 58ch;
+  font-size: clamp(0.96875rem, 1.15vw, 1.0625rem);
   line-height: var(--lh-body);
   color: var(--ink-secondary);
 }
@@ -163,6 +154,8 @@ html[dir='rtl'] .hero-eyebrow {
 
 /* Hero Visual Column — Locked 16:10 Frame prevents Cumulative Layout Shift */
 .hero-visual {
+  display: flex;
+  align-items: center;
   min-width: 0;
   width: 100%;
 }
@@ -183,8 +176,8 @@ html[dir='rtl'] .hero-eyebrow {
   position: absolute;
   inset-inline: 0;
   inset-block-end: 0;
-  height: 22%;
-  background: linear-gradient(to top, rgba(9, 13, 17, 0.72), transparent);
+  height: 20%;
+  background: linear-gradient(to top, rgba(9, 13, 17, 0.7), transparent);
   pointer-events: none;
 }
 
@@ -195,7 +188,7 @@ html[dir='rtl'] .hero-eyebrow {
   display: block;
 }
 
-/* --- 4-Item Trust & Capability Strip --- */
+/* --- 4-Item Trust & Proof Strip --- */
 .trust-strip {
   background-color: var(--bg-surface-1);
   border-block-end: 1px solid var(--border-subtle);
@@ -255,10 +248,10 @@ html[dir='rtl'] .hero-eyebrow {
   line-height: 1.45;
 }
 
-/* --- Section 3: Bento Feature Grid (Demo Parsing) --- */
+/* --- Section 3: Asymmetric Bento Feature Grid (Rating, Swing & Aim) --- */
 .bento-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
   gap: var(--sp-5);
 }
 
@@ -277,6 +270,10 @@ html[dir='rtl'] .hero-eyebrow {
 .bento-card--main {
   grid-row: span 2;
   padding-block-end: 0;
+  overflow: hidden;
+}
+
+.bento-card--side-media {
   overflow: hidden;
 }
 
@@ -302,6 +299,14 @@ html[dir='rtl'] .hero-eyebrow {
   background-color: var(--bg-canvas);
   aspect-ratio: 16 / 9;
   overflow: hidden;
+}
+
+.bento-media--compact {
+  margin-block: var(--sp-1);
+  margin-inline: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  aspect-ratio: 4 / 3;
 }
 
 .bento-media img {
@@ -331,6 +336,10 @@ html[dir='rtl'] .hero-eyebrow {
   overflow: hidden;
   box-shadow: var(--shadow-sm);
   aspect-ratio: 4 / 3;
+}
+
+.split-media--16x10 {
+  aspect-ratio: 16 / 10;
 }
 
 .split-media img {
@@ -383,51 +392,33 @@ html[dir='rtl'] .hero-eyebrow {
   color: var(--accent-ct);
 }
 
-/* --- Section 6: Balanced 5v5 Community Showcase Band --- */
-.showcase-band {
+/* --- Section 6: Auto-Sync, Privacy & Self-Hosting --- */
+.security-split {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.95fr);
+  grid-template-columns: minmax(0, 1.28fr) minmax(0, 0.72fr);
   align-items: center;
-  gap: clamp(24px, 4vw, 48px);
-  padding: clamp(24px, 4vw, 40px);
+  gap: clamp(24px, 4.5vw, 52px);
+  margin-block-end: var(--sp-8);
+}
+
+.security-media {
+  width: 100%;
+  max-width: 340px;
+  margin-inline: auto;
+  aspect-ratio: 1 / 1;
   border-radius: var(--r-lg);
   border: 1px solid var(--border-strong);
-  border-inline-start: 3px solid var(--accent-ct);
-  background-color: var(--bg-surface-1);
-}
-
-.showcase-band__content {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-
-.showcase-band__desc {
-  font-size: var(--fs-sm);
-  line-height: var(--lh-body);
-  color: var(--ink-secondary);
-  max-width: 56ch;
-}
-
-.showcase-band__media {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
   overflow: hidden;
 }
 
-.showcase-band__media img {
+.security-media img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-/* --- Section 7: 3-Column Privacy, Quota & BYOK --- */
 .privacy-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -442,7 +433,7 @@ html[dir='rtl'] .hero-eyebrow {
   padding: var(--sp-6);
   border-radius: var(--r-lg);
   border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface-1);
+  background-color: var(--bg-canvas);
 }
 
 .privacy-card__icon {
@@ -476,6 +467,49 @@ html[dir='rtl'] .hero-eyebrow {
   font-size: var(--fs-sm);
   line-height: var(--lh-body);
   color: var(--ink-secondary);
+}
+
+/* --- Section 7: Isolated 5v5 Community Showcase Band --- */
+.showcase-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 48px);
+  padding: clamp(24px, 4vw, 40px);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-1);
+}
+
+.showcase-band__content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.showcase-band__desc {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+  color: var(--ink-secondary);
+  max-width: 56ch;
+}
+
+.showcase-band__media {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.showcase-band__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 /* --- Section 8: Semantic <details> FAQ Accordion --- */
@@ -702,6 +736,7 @@ html[dir='rtl'] .hero-eyebrow {
   .related-grid {
     grid-template-columns: 1fr;
   }
+
   .hero {
     padding-block: var(--sp-8) var(--sp-10);
   }
@@ -710,6 +745,7 @@ html[dir='rtl'] .hero-eyebrow {
   .bento-grid,
   .split-grid,
   .split-grid--media-start,
+  .security-split,
   .showcase-band {
     grid-template-columns: 1fr;
     gap: var(--sp-6);
@@ -767,6 +803,10 @@ html[dir='rtl'] .hero-eyebrow {
 
   .bento-media {
     margin-inline: calc(var(--sp-5) * -1);
+  }
+
+  .bento-media--compact {
+    margin-inline: 0;
   }
 
   .bento-card--main {

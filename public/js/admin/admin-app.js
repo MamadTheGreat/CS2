@@ -3,7 +3,7 @@
  * Admin PIN lives strictly in JS memory; never written to localStorage/sessionStorage.
  */
 
-const VALID_TABS = ['matches', 'players', 'teams', 'maps', 'categories', 'links'];
+const VALID_TABS = ['matches', 'players', 'teams', 'maps', 'categories', 'links', 'health'];
 
 const state = {
   locale: detectInitialLocale(),
@@ -28,6 +28,9 @@ const state = {
   selectedLinkPlayerId: '',
   latestInvite: null,
   inviteTtlHours: 72,
+  pipelineHealth: null,
+  healthLoading: false,
+  healthError: '',
   editingMatchId: '',
   editingPlayerId: '',
   editingCategoryId: '',
@@ -1108,11 +1111,193 @@ function renderLinksTab(data, lobbyLinks = state.lobbyLinks) {
     </div>`;
 }
 
-export function renderAdminWorkspaceHtml({ tab = 'matches', data = state.data, lobbyLinks = state.lobbyLinks } = {}) {
+function fmtDurationMs(ms) {
+  const n = Number(ms);
+  if (ms === null || ms === undefined || !Number.isFinite(n) || n < 0) return '—';
+  if (n < 1000) return `${Math.round(n)} ms`;
+  return `${(n / 1000).toFixed(1)} s`;
+}
+
+function fmtBytesCompact(bytes) {
+  const n = Number(bytes);
+  if (bytes === null || bytes === undefined || !Number.isFinite(n) || n < 0) return '—';
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function fmtPctOrDash(val) {
+  const n = Number(val);
+  if (val === null || val === undefined || !Number.isFinite(n)) return '—';
+  return `${n.toFixed(1)}%`;
+}
+
+function fmtUptime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s % 60}s`;
+  return `${s}s`;
+}
+
+function renderPipelineHealthTab(health) {
+  const h = health && typeof health === 'object' ? health : null;
+  if (!h) {
+    return `
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(tr('Pipeline & Queue Health', 'سلامت پایپ‌لاین و صف'))}</h2>
+          <button type="button" class="btn btn--outline btn--sm" data-health-refresh ${state.healthLoading ? 'disabled' : ''}>
+            ${esc(state.healthLoading ? tr('Loading…', 'در حال بارگذاری…') : tr('Load Health Snapshot', 'دریافت وضعیت سلامت'))}
+          </button>
+        </div>
+        ${state.healthError ? `<div class="admin-error-box" role="alert">${esc(state.healthError)}</div>` : ''}
+        <div class="admin-empty">${esc(state.healthLoading ? tr('Loading pipeline health metrics…', 'در حال دریافت آمار سلامت پایپ‌لاین…') : tr('No health snapshot loaded yet. Click the button above to inspect queue, parse times, caches, and league adapters.', 'هنوز گزارشی دریافت نشده است. برای مشاهدهٔ صف، زمان پارس، کش‌ها و آداپترها دکمهٔ بالا را بزنید.'))}</div>
+      </section>`;
+  }
+
+  const q = h.queue || {};
+  const p = h.pipeline || {};
+  const d = h.decompression || {};
+  const dd = h.dedupe || {};
+  const bc = h.banCache || {};
+  const sc = h.scheduler || {};
+  const adapters = Array.isArray(h.adapters) ? h.adapters : [];
+  const errCodes = Array.isArray(p.recentErrorsByCode) ? p.recentErrorsByCode : [];
+  const isHealthy = h.status === 'healthy';
+
+  const statusBadge = isHealthy
+    ? `<span class="admin-health-badge admin-health-badge--ok">${esc(tr('Healthy', 'سالم'))}</span>`
+    : `<span class="admin-health-badge admin-health-badge--warn">${esc(tr('Degraded', 'نیازمند بررسی'))}</span>`;
+
+  const nativeToolsLabel = Array.isArray(d.nativeTools) && d.nativeTools.length
+    ? d.nativeTools.join(', ')
+    : tr('None (JS fallback)', 'ندارد (fallback جاوااسکریپت)');
+
+  const tierLabel = (tier) => {
+    if (tier === 'official_api') return tr('Official API', 'API رسمی');
+    if (tier === 'via_partner') return tr('Via Partner', 'از طریق شریک');
+    if (tier === 'partner_required') return tr('Partner Key Required', 'نیازمند کلید شریک');
+    return tr('Manual Import', 'آپلود دستی');
+  };
+
+  const adapterRowsHtml = adapters.length
+    ? adapters.map((a) => {
+      const cfgBadge = a.configured
+        ? `<span class="admin-health-badge admin-health-badge--ok">${esc(tr('Ready', 'آماده'))}</span>`
+        : `<span class="admin-health-badge admin-health-badge--muted">${esc(a.statusCode || tr('Unconfigured', 'تنظیم‌نشده'))}</span>`;
+      const errText = a.errorCount > 0
+        ? `${a.errorCount}${a.lastErrorCode ? ` (${a.lastErrorCode})` : ''}`
+        : '0';
+      return `
+        <tr>
+          <td><strong class="dir-ltr">${esc(a.label || a.id)}</strong>${a.upstreamProvider ? ` <span class="admin-muted dir-ltr">→ ${esc(a.upstreamProvider)}</span>` : ''}</td>
+          <td>${esc(tierLabel(a.supportTier))}</td>
+          <td>${cfgBadge}</td>
+          <td class="num"><span class="dir-ltr">${esc(errText)}</span></td>
+        </tr>`;
+    }).join('')
+    : `<tr><td colspan="4" class="admin-muted">${esc(tr('No adapters registered.', 'آداپتری ثبت نشده است.'))}</td></tr>`;
+
+  const errorsHtml = errCodes.length
+    ? `<div class="admin-health-err-list">${errCodes.map((e) => `<span class="admin-health-badge admin-health-badge--warn"><span class="dir-ltr">${esc(e.code)}</span> × ${esc(e.count)}</span>`).join('')}</div>`
+    : `<div class="admin-muted">${esc(tr('Zero recorded pipeline errors in this uptime window.', 'هیچ خطای پایپ‌لاینی در این بازه ثبت نشده است.'))}</div>`;
+
+  return `
+    <div class="admin-grid admin-grid--stacked">
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <div class="admin-health-head-group">
+            <h2 class="admin-card-title">${esc(tr('Pipeline & Queue Health', 'سلامت پایپ‌لاین و صف'))}</h2>
+            ${statusBadge}
+            <span class="admin-muted dir-ltr">${esc(tr('Role', 'نقش'))}: ${esc(h.role || 'all')} · ${esc(tr('Uptime', 'آپتایم'))}: ${esc(fmtUptime(h.uptimeSec))}</span>
+          </div>
+          <button type="button" class="btn btn--outline btn--sm" data-health-refresh ${state.healthLoading ? 'disabled' : ''}>
+            ${esc(state.healthLoading ? tr('Refreshing…', 'در حال بروزرسانی…') : tr('Refresh Metrics', 'بروزرسانی آمار'))}
+          </button>
+        </div>
+        ${state.healthError ? `<div class="admin-error-box" role="alert">${esc(state.healthError)}</div>` : ''}
+
+        <div class="admin-health-kpi-grid">
+          <div class="admin-health-tile">
+            <div class="admin-health-tile__label">${esc(tr('Active / Queued Jobs', 'جاب‌های فعال / در صف'))}</div>
+            <div class="admin-health-tile__val dir-ltr">${esc(q.active ?? 0)} / ${esc(q.maxConcurrent ?? 2)} · Q:${esc(q.queued ?? 0)}/${esc(q.maxQueued ?? 6)}</div>
+            <div class="admin-health-tile__sub dir-ltr">${esc(tr('Driver', 'درایور'))}: ${esc(q.driver || 'memory')} · ${esc(q.workerEnabled ? tr('Worker On', 'Worker فعال') : tr('Worker Off', 'Worker خاموش'))}</div>
+          </div>
+
+          <div class="admin-health-tile">
+            <div class="admin-health-tile__label">${esc(tr('Avg Parse Time', 'میانگین زمان پارس'))}</div>
+            <div class="admin-health-tile__val dir-ltr">${esc(fmtDurationMs(p.avgParseDurationMs))}</div>
+            <div class="admin-health-tile__sub">${esc(tr(`${p.parseSampleCount ?? 0} samples · max ${fmtDurationMs(p.maxParseDurationMs)}`, `${p.parseSampleCount ?? 0} نمونه · بیشینه ${fmtDurationMs(p.maxParseDurationMs)}`))}</div>
+          </div>
+
+          <div class="admin-health-tile">
+            <div class="admin-health-tile__label">${esc(tr('demo_expired Rate', 'نرخ demo_expired'))}</div>
+            <div class="admin-health-tile__val dir-ltr">${esc(fmtPctOrDash(p.demoExpiredRatePct))}</div>
+            <div class="admin-health-tile__sub">${esc(tr(`${p.demoExpiredCount ?? 0} expired · ${p.totalCompletedJobs ?? 0} ok / ${p.totalFailedJobs ?? 0} fail`, `${p.demoExpiredCount ?? 0} منقضی · ${p.totalCompletedJobs ?? 0} موفق / ${p.totalFailedJobs ?? 0} خطا`))}</div>
+          </div>
+
+          <div class="admin-health-tile">
+            <div class="admin-health-tile__label">${esc(tr('Avg replay.bin.gz Size', 'میانگین حجم replay.bin.gz'))}</div>
+            <div class="admin-health-tile__val dir-ltr">${esc(fmtBytesCompact(p.avgReplaySizeBytes))}</div>
+            <div class="admin-health-tile__sub">${esc(tr(`${p.replaySampleCount ?? 0} replay artifacts`, `${p.replaySampleCount ?? 0} فایل ریپلی`))}</div>
+          </div>
+
+          <div class="admin-health-tile">
+            <div class="admin-health-tile__label">${esc(tr('Ban Cache Hit Rate', 'نرخ hit کش بن‌ها'))}</div>
+            <div class="admin-health-tile__val dir-ltr">${esc(fmtPctOrDash(bc.hitRatePct))}</div>
+            <div class="admin-health-tile__sub dir-ltr">Hit ${esc(bc.hits ?? 0)} / Miss ${esc(bc.misses ?? 0)} · ${esc(bc.size ?? 0)}/${esc(bc.maxSize ?? 5000)}</div>
+          </div>
+
+          <div class="admin-health-tile">
+            <div class="admin-health-tile__label">${esc(tr('Dedupe Cache Hit Rate', 'نرخ hit کش match_hash'))}</div>
+            <div class="admin-health-tile__val dir-ltr">${esc(fmtPctOrDash(dd.hitRatePct))}</div>
+            <div class="admin-health-tile__sub dir-ltr">Hit ${esc(dd.hits ?? 0)} / Miss ${esc(dd.misses ?? 0)} · ${esc(dd.entries ?? 0)} ${esc(tr('entries', 'آیتم'))}</div>
+          </div>
+        </div>
+
+        <div class="admin-health-meta-row">
+          <div><span class="admin-muted">${esc(tr('Decompression Engine', 'موتور بازگشایی bz2'))}:</span> <strong class="dir-ltr">${esc(d.preferredEngine || 'unbzip2-stream')}</strong> <span class="admin-muted">(${esc(nativeToolsLabel)})</span></div>
+          <div><span class="admin-muted">${esc(tr('Sync Scheduler', 'زمان‌بند همگام‌سازی'))}:</span> <strong>${esc(sc.enabled ? tr('Active', 'فعال') : tr('Paused', 'غیرفعال'))}</strong> <span class="admin-muted dir-ltr">· ticks=${esc(sc.totalTicks ?? 0)} · backoffs=${esc(sc.totalBackoffs ?? 0)} · webhooks=${esc(sc.pendingWebhookDeliveries ?? 0)}</span></div>
+        </div>
+
+        <div>
+          <div class="admin-health-subhead">${esc(tr('Recent Error Codes', 'کدهای خطای اخیر'))}</div>
+          ${errorsHtml}
+        </div>
+      </section>
+
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h2 class="admin-card-title">${esc(tr('League & Demo Provider Adapters', 'وضعیت آداپترهای لیگ و دمو'))} (${adapters.length})</h2>
+          <span class="admin-muted">${esc(tr('Admin-only telemetry · zero secrets exposed', 'فقط مخصوص ادمین · صفر نمایش کلید یا راز'))}</span>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>${esc(tr('Provider', 'سرویس'))}</th>
+                <th>${esc(tr('Support Tier', 'سطح پشتیبانی'))}</th>
+                <th>${esc(tr('Status', 'وضعیت'))}</th>
+                <th class="num">${esc(tr('Errors', 'خطاها'))}</th>
+              </tr>
+            </thead>
+            <tbody>${adapterRowsHtml}</tbody>
+          </table>
+        </div>
+      </section>
+    </div>`;
+}
+
+export function renderAdminWorkspaceHtml({ tab = 'matches', data = state.data, lobbyLinks = state.lobbyLinks, pipelineHealth = state.pipelineHealth } = {}) {
   const safeData = normalizeData(data);
   const safeLinks = Array.isArray(lobbyLinks) ? lobbyLinks : [];
   const activeTab = VALID_TABS.includes(tab) ? tab : 'matches';
   const linkedCount = safeLinks.filter((l) => Boolean(l?.linkedEmail)).length;
+  const activeQueuedCount = pipelineHealth?.queue
+    ? (Number(pipelineHealth.queue.active) || 0) + (Number(pipelineHealth.queue.queued) || 0)
+    : 0;
   const tabs = [
     { key: 'matches', en: 'Matches', fa: 'مسابقات', count: safeData.matches.length },
     { key: 'players', en: 'Players', fa: 'بازیکنان', count: safeData.players.length },
@@ -1120,6 +1305,7 @@ export function renderAdminWorkspaceHtml({ tab = 'matches', data = state.data, l
     { key: 'maps', en: 'Maps', fa: 'مپ‌ها', count: safeData.maps.length },
     { key: 'categories', en: 'Series', fa: 'سریزها', count: safeData.categories.length },
     { key: 'links', en: 'Lobby Links', fa: 'اتصال جیمیل و دعوت', count: linkedCount },
+    { key: 'health', en: 'Pipeline Health', fa: 'سلامت پایپ‌لاین و صف', count: activeQueuedCount },
   ];
 
   let panelHtml = '';
@@ -1128,6 +1314,7 @@ export function renderAdminWorkspaceHtml({ tab = 'matches', data = state.data, l
   else if (activeTab === 'teams') panelHtml = renderTeamsTab(safeData);
   else if (activeTab === 'maps') panelHtml = renderMapsTab(safeData);
   else if (activeTab === 'categories') panelHtml = renderCategoriesTab(safeData);
+  else if (activeTab === 'health') panelHtml = renderPipelineHealthTab(pipelineHealth);
   else panelHtml = renderLinksTab(safeData, safeLinks);
 
   return `
@@ -1164,14 +1351,41 @@ export function renderAdminWorkspaceHtml({ tab = 'matches', data = state.data, l
 }
 
 async function refreshData() {
-  const [data, linksRes] = await Promise.all([
+  const [data, linksRes, healthRes] = await Promise.all([
     apiJson('/api/data'),
     state.pin ? apiJson('/api/admin/lobby-links/status', { method: 'POST', body: JSON.stringify({ pin: state.pin }) }).catch(() => null) : Promise.resolve(null),
+    state.pin ? apiJson('/api/admin/pipeline-health', { method: 'POST', body: JSON.stringify({ pin: state.pin }) }).catch(() => null) : Promise.resolve(null),
   ]);
   state.data = normalizeData(data);
   if (Array.isArray(linksRes?.links)) {
     state.lobbyLinks = linksRes.links;
     state.linksError = '';
+  }
+  if (healthRes && healthRes.ok === true) {
+    state.pipelineHealth = healthRes;
+    state.healthError = '';
+  }
+}
+
+async function fetchPipelineHealth({ showErrors = true } = {}) {
+  if (!state.pin) return;
+  state.healthLoading = true;
+  state.healthError = '';
+  render();
+  try {
+    const res = await apiJson('/api/admin/pipeline-health', {
+      method: 'POST',
+      body: JSON.stringify({ pin: state.pin }),
+    });
+    if (res && res.ok === true) {
+      state.pipelineHealth = res;
+    }
+  } catch (err) {
+    state.healthError = err?.message || tr('Failed to load pipeline health.', 'خطا در دریافت وضعیت سلامت پایپ‌لاین.');
+    if (showErrors) showToast(state.healthError, 'err');
+  } finally {
+    state.healthLoading = false;
+    render();
   }
 }
 
@@ -1826,6 +2040,9 @@ function bindEvents(root) {
     state.linksError = '';
     state.latestInvite = null;
     state.selectedLinkPlayerId = '';
+    state.pipelineHealth = null;
+    state.healthLoading = false;
+    state.healthError = '';
     state.editingPlayerId = '';
     state.editingCategoryId = '';
     render();
@@ -1858,8 +2075,15 @@ function bindEvents(root) {
         if (next === 'links' && !state.lobbyLinks.length && !state.linksLoading) {
           fetchLobbyLinksStatus({ showErrors: false });
         }
+        if (next === 'health' && !state.pipelineHealth && !state.healthLoading) {
+          void fetchPipelineHealth({ showErrors: false });
+        }
       }
     });
+  });
+
+  root.querySelector('[data-health-refresh]')?.addEventListener('click', () => {
+    void fetchPipelineHealth({ showErrors: true });
   });
 
   root.querySelectorAll('[data-cancel-edit]').forEach((btn) => {
@@ -2265,7 +2489,7 @@ function render() {
   if (!root) return;
   syncDocDir();
   root.innerHTML = state.verified
-    ? renderAdminWorkspaceHtml({ tab: state.tab, data: state.data })
+    ? renderAdminWorkspaceHtml({ tab: state.tab, data: state.data, pipelineHealth: state.pipelineHealth })
     : renderAdminLoginHtml({ error: state.error, busy: state.busy });
   bindEvents(root);
 }

@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۴ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v4.0` ([`docs/archive/STATUS_V4.md`](./docs/archive/STATUS_V4.md) — `۵۶ / ۵۶ ✅`) + ارتقاهای بعدی کلاب ۵v۵ (`Empirical Bayes` نرمال‌سازی منصفانهٔ جدول/مدال‌ها، هدر چسبان جدول، خروجی JPEG تمام‌صفحه همراه آواتار/مدال طلا، نوار حرارتی مقایسهٔ رو در رو و تفکیک مستقل پول مپ `BO3`/`BO5` — سرویس‌ورکر **`cs2-lobby-pwa-v89`**)  
-> **فاز فعلی پروژه:** ✅ **فازهای `۰` تا `۶` تکمیل شده (`۱۴ / ۲۰` گام ✅)** · فاز فعال: **فاز `۷` (`۱ / ۶` · `گام ۷.۱` 🟡)** · پیشرفت کل: **`۴۰ / ۵۹`** اقدام عملی  
-> **وضعیت اجرایی:** `اقدام ۷.۱.۱` (`share-card-export.js` — خروجی JPEG یک‌کلیکی کارت نتیجهٔ مسابقه، خلاصهٔ فصل/۱۰ بازی و کارت ایزولهٔ کلاب ۵v۵) تکمیل شد (سرویس‌ورکر **`cs2-lobby-pwa-v102`** با پوشش ۱۰۰٪ `49/49` فایل `/public/js/`، `fa=3000 / en=3000` کلید کلاینت در `51` namespace و `fa=194 / en=194` کلید سرور، **`cycles: 0`** در `126` فایل runtime، **`11 / 11` Firestore** و **`183 / 183` ✅** تست قراردادی).  
+> **فاز فعلی پروژه:** ✅ **تمام `۱۰` فاز و `۲۰` گام اصلی `v5.0` تکمیل شدند (`۲۰ / ۲۰` گام ✅)** · پیشرفت کل: **`۵۹ / ۵۹ ✅` (`۱۰۰٪`)**  
+> **وضعیت اجرایی:** 🎉 **`اقدام ۹.۳.۲`، `گام ۹.۳`، `فاز ۹` و کل نقشهٔ راه `MatchMind CS2 v5.0` رسماً بسته شدند (`۵۹ / ۵۹ ✅`)** — تمام گیت‌های نهایی رگرسیون، ممیزی نفوذ `Red-Team` (`35/35`, `0 Findings`), کالیبراسیون `TTD` (`MAE 0.3 ms`, `0% FP`), اسکیمای دوزمانه (`11/11`), `i18n` (`3,070` کلاینت / `198` سرور), `Firestore Rules` (`11/11`), `bun audit --prod` (`0` آسیب‌پذیری), سئوی `20` صفحهٔ SSR و `compile`/`lint` با `0` شکست عبور کردند · سرویس‌ورکر نهایی: **`cs2-lobby-pwa-v111`**.  
 > **مستندات فنی مکمل `v5.0`:** [`/docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md) · [`/docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/V5_SECURITY_REDTEAM_SPEC.md`](./docs/V5_SECURITY_REDTEAM_SPEC.md) · [`/docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md) · [`/docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`/docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -128,10 +128,10 @@
 | **فاز ۴** | **لایهٔ ۲:** آمادگی مقیاس‌پذیری و استقرار خودمیزبان | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | رابط صف `Memory/Redis`، `lbzip2` بومی ایمن، قرارداد `match_hash dedupe`، `Dockerfile`/`compose` و راهنما |
 | **فاز ۵** | **لایهٔ ۳:** مربی هوشمند عاملی (`Coach Action Engine`) | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | لیست سفید Function Calling برای پرش رادار، رسم استراتژی و ساخت هدف/To-Do با تأیید صریح کاربر |
 | **فاز ۶** | **لایهٔ ۳:** همگام‌سازی بی‌کلیک و `ProviderAdapter` لیگ‌ها | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | صف معلق رمزنگاری‌شده/بی‌کلیک، پشتیبانی `ESEA` از `FACEIT` و ثبت استاندارد `Renown`/`Gamers Club`/`Esportal` |
-| **فاز ۷** | **لایهٔ ۳:** کارت‌های JPEG، اسکاوتینگ، تمرین، Ghost Path و Observability | 🟡 **در حال اجرا** | ۰ / ۲ | ۱ / ۶ | خروجی JPEG یک‌کلیکی مسابقه/فصل، اسکاوتینگ حریف، برنامهٔ تمرین هفتگی، مسیر شبح و پنل مانیتورینگ ادمین |
-| **فاز ۸** | **لایهٔ ۴:** ممیزی امنیتی `Red-Team` و تست نفوذ خودکار | ⬜ **شروع‌نشده** | ۰ / ۲ | ۰ / ۶ | تست خودکار `RT-1..RT-8` (Prompt Injection، SSRF، IDOR، بمب، XSS، CSP) و بستن همهٔ موارد `Critical/High` |
-| **فاز ۹** | **لایهٔ ۴:** بازطراحی لندینگ، `/about`، `/privacy`، تصاویر و سئو | ⬜ **شروع‌نشده** | ۰ / ۳ | ۰ / ۸ | تولید ۹ دارایی بصری `v5-*.webp`، بازطراحی صفحات عمومی با کپی سئومحور FA/EN و گیت نهایی `v5.0` |
-| **مجموع** | **کل برنامهٔ بلوغ جهانی `MatchMind CS2 v5.0`** | 🟡 **در حال اجرا** | **۱۴ / ۲۰** | **۴۰ / ۵۹** | تبدیل پلتفرم به محصول آمادهٔ انتشار عمومی، سبک، امن و یکپارچه |
+| **فاز ۷** | **لایهٔ ۳:** کارت‌های JPEG، اسکاوتینگ، تمرین، Ghost Path و Observability | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | خروجی JPEG یک‌کلیکی مسابقه/فصل، اسکاوتینگ حریف، برنامهٔ تمرین هفتگی، مسیر شبح و پنل مانیتورینگ ادمین |
+| **فاز ۸** | **لایهٔ ۴:** ممیزی امنیتی `Red-Team` و تست نفوذ خودکار | ✅ **تکمیل شده** | ۲ / ۲ | ۶ / ۶ | تست خودکار `RT-1..RT-8` (Prompt Injection، SSRF، IDOR، بمب، XSS، CSP) و بستن همهٔ موارد `Critical/High` |
+| **فاز ۹** | **لایهٔ ۴:** بازطراحی لندینگ، `/about`، `/privacy`، تصاویر و سئو | ✅ **تکمیل شده** | ۳ / ۳ | ۸ / ۸ | تولید ۹ دارایی بصری `v5-*.webp`، بازطراحی صفحات عمومی با کپی سئومحور FA/EN و گیت نهایی `v5.0` |
+| **مجموع** | **کل برنامهٔ بلوغ جهانی `MatchMind CS2 v5.0`** | ✅ **تکمیل شده** | **۲۰ / ۲۰** | **۵۹ / ۵۹** | تبدیل پلتفرم به محصول آمادهٔ انتشار عمومی، سبک، امن و یکپارچه |
 
 ---
 
@@ -247,63 +247,63 @@
 
 ---
 
-#### فاز اصلی ۷ (لایهٔ ۳): قابلیت‌های رشد، اشتراک‌گذاری و مشاهده‌پذیری ادمین (`🟡 در حال اجرا`)
+#### فاز اصلی ۷ (لایهٔ ۳): قابلیت‌های رشد، اشتراک‌گذاری و مشاهده‌پذیری ادمین (`✅ تکمیل شده`)
 
-##### گام ۷.۱ — کارت‌های اشتراک‌گذاری JPEG، اسکاوتینگ حریف و تمرین هفتگی (`🟡 در حال اجرا`)
+##### گام ۷.۱ — کارت‌های اشتراک‌گذاری JPEG، اسکاوتینگ حریف و تمرین هفتگی (`✅ تکمیل شده`)
 *وابستگی: فاز ۲ و فاز ۵. مرجع فنی: بخش ۳ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md).*
 - [x] **اقدام ۷.۱.۱:** ساخت `/public/js/components/share-card-export.js` با استفاده از الگوی ثابت‌شدهٔ Canvas2D (`scale = 2`، حاشیهٔ تنگ `14px`، لود امن تصویر با CORS و فونت دوزبانه) برای دانلود یک‌کلیکی JPEG **کارت نتیجهٔ مسابقه** و **کارت خلاصهٔ فصل/۱۰ بازی** در `/matches` و `/dashboard` (و بازاستفادهٔ مشترک تمیز برای کلاب ۵v۵ با حفظ رنگ‌های `#B4F71E`/`#E52131`). *تأیید: خروجی JPEG تیز و تمام‌صفحه در دو زبان `fa/en`.*
-- [ ] **اقدام ۷.۱.۲:** پیاده‌سازی ابزار **اسکاوتینگ حریف / ضد‌تاکتیک** کاملاً ایزوله: (۱) در فضای شخصی فقط بر اساس تاریخچهٔ دموهای `CS2 Data` خود کاربر (`>= 3` بازی مشترک/حریف تکراری)؛ (۲) در کلاب ۵v۵ بر اساس `sheets-store` (`allowPublicUser: false`). *تأیید: `null`-safe در `< 3` بازی و صفر نشت بین دو فضا.*
-- [ ] **اقدام ۷.۱.۳:** پیاده‌سازی تولیدکنندهٔ **برنامهٔ تمرین هفتگی** بر اساس پرتکرارترین ۳ اشتباه راندی (`Mistake Finder`) + ضعیف‌ترین متریک ایم کالیبره‌شده با کارت تأیید برای افزودن یک‌جای تسک‌های ۷روزه به `To-Do List` داشبورد. *تأیید: اتصال واقعی به ذخیره/Undo فعلی `To-Do List`.*
+- [x] **اقدام ۷.۱.۲:** پیاده‌سازی ابزار **اسکاوتینگ حریف / ضد‌تاکتیک** کاملاً ایزوله: (۱) در فضای شخصی فقط بر اساس تاریخچهٔ دموهای `CS2 Data` خود کاربر (`>= 3` بازی مشترک/حریف تکراری)؛ (۲) در کلاب ۵v۵ بر اساس `sheets-store` (`allowPublicUser: false`). *تأیید: `null`-safe در `< 3` بازی و صفر نشت بین دو فضا.*
+- [x] **اقدام ۷.۱.۳:** پیاده‌سازی تولیدکنندهٔ **برنامهٔ تمرین هفتگی** بر اساس پرتکرارترین ۳ اشتباه راندی (`Mistake Finder`) + ضعیف‌ترین متریک ایم کالیبره‌شده با کارت تأیید برای افزودن یک‌جای تسک‌های ۷روزه به `To-Do List` داشبورد. *تأیید: اتصال واقعی به ذخیره/Undo فعلی `To-Do List`.*
 
-##### گام ۷.۲ — مسیر شبح روی رادار، مشاهده‌پذیری ادمین و گیت فاز ۷ (`⬜ شروع‌نشده`)
+##### گام ۷.۲ — مسیر شبح روی رادار، مشاهده‌پذیری ادمین و گیت فاز ۷ (`✅ تکمیل شده`)
 *وابستگی: فاز ۳ و گام ۷.۱.*
-- [ ] **اقدام ۷.۲.۱:** افزودن قابلیت **مقایسهٔ مسیر شبح (`Ghost Path Overlay`)** در `/public/radar-map.js` (بر پایهٔ `replay.bin.gz`): رسم مسیر بازیکن در یک راند برده به‌صورت خط نقطه‌چین کم‌رنگ هم‌زمان با راند باخته در همان مپ و ساید. *تأیید: عدم افت FPS و عملکرد روان کلید خاموش/روشن در HUD.*
-- [ ] **اقدام ۷.۲.۲:** افزودن تب/کارت **«سلامت پایپ‌لاین و صف»** فقط داخل `/public/js/admin/admin-app.js` و روت محافظت‌شدهٔ ادمین (تعداد جاب‌های صف، میانگین زمان پارس، نرخ `demo_expired`، حجم میانگین `replay.bin.gz`، نرخ hit کش بن‌ها و وضعیت آداپترها — صفر نمایش در UI کاربران عادی!). *تأیید: رد HTTP `401/403` برای کاربران غیرادمین.*
-- [ ] **اقدام ۷.۲.۳:** تکمیل کلیدهای `fa/en` در `i18n.js` و `server/locales/registry.js`، ثبت فایل‌های جدید در `CORE_ASSETS` فایل `/public/sw.js`، ارتقای `CACHE_NAME` و عبور تمام ۵ گیت. *تأیید: تکمیل کامل فاز ۷.*
+- [x] **اقدام ۷.۲.۱:** افزودن قابلیت **مقایسهٔ مسیر شبح (`Ghost Path Overlay`)** در `/public/radar-map.js` (بر پایهٔ `replay.bin.gz`): رسم مسیر بازیکن در یک راند برده به‌صورت خط نقطه‌چین کم‌رنگ هم‌زمان با راند باخته در همان مپ و ساید. *تأیید: عدم افت FPS و عملکرد روان کلید خاموش/روشن در HUD.*
+- [x] **اقدام ۷.۲.۲:** افزودن تب/کارت **«سلامت پایپ‌لاین و صف»** فقط داخل `/public/js/admin/admin-app.js` و روت محافظت‌شدهٔ ادمین (تعداد جاب‌های صف، میانگین زمان پارس، نرخ `demo_expired`، حجم میانگین `replay.bin.gz`، نرخ hit کش بن‌ها و وضعیت آداپترها — صفر نمایش در UI کاربران عادی!). *تأیید: رد HTTP `401/403` برای کاربران غیرادمین.*
+- [x] **اقدام ۷.۲.۳:** تکمیل کلیدهای `fa/en` در `i18n.js` و `server/locales/registry.js`، ثبت فایل‌های جدید در `CORE_ASSETS` فایل `/public/sw.js`، ارتقای `CACHE_NAME` و عبور تمام ۵ گیت. *تأیید: تکمیل کامل فاز ۷.*
 
 ---
 
-#### فاز اصلی ۸ (لایهٔ ۴): ممیزی امنیتی `Red-Team` و تست نفوذ خودکار (`⬜ شروع‌نشده`)
+#### فاز اصلی ۸ (لایهٔ ۴): ممیزی امنیتی `Red-Team` و تست نفوذ خودکار (`✅ تکمیل شده`)
 
-##### گام ۸.۱ — اسکریپت تست نفوذ `security_redteam_test.mjs` و سخت‌سازی دفاعی (`⬜ شروع‌نشده`)
+##### گام ۸.۱ — اسکریپت تست نفوذ `security_redteam_test.mjs` و سخت‌سازی دفاعی (`✅ تکمیل شده`)
 *وابستگی: فازهای ۵، ۶ و ۷. مرجع فنی: [`V5_SECURITY_REDTEAM_SPEC.md`](./docs/V5_SECURITY_REDTEAM_SPEC.md).*
-- [ ] **اقدام ۸.۱.۱:** ساخت `/demo-extractor/tests/security_redteam_test.mjs` (آفلاین و ایمن) شامل تمام بخش‌های `RT-1..RT-8`: ماتریس `15+` payload دورزدن SSRF، تزریق پرامپت و ابزار جعلی AI، IDOR در کل روت‌ها، دست‌کاری AAD، بمب BZ2/GZ، اسکنر XSS/Zero-Secrets، Prototype Pollution و ممیزی redaction خطاها. *تأیید: اجرای مستقل اسکریپت و ثبت شفاف همهٔ یافته‌ها با شدت `Critical/High/Medium/Low`.*
-- [ ] **اقدام ۸.۱.۲:** رفع تمام آسیب‌پذیری‌های کشف‌شده در SSRF، Prompt Injection، `public_user` → Club ACL، Prototype Pollution (`__proto__`/`constructor`) و `trust proxy` / `rate-limit.js`. *تأیید: صفر شکست در `RT-1`, `RT-2`, `RT-3`, `RT-5` و `RT-7`.*
-- [ ] **اقدام ۸.۱.۳:** سخت‌سازی `/server/middleware/security-headers.js` (`Content-Security-Policy` بدون `unsafe-eval`، `frame-ancestors 'none'`، `Referrer-Policy`، `X-Content-Type-Options`) + بررسی `Origin`/`SameSite`/`HttpOnly`/`Secure` در درخواست‌های تغییردهندهٔ وضعیت. *تأیید: صفر خطای CSP در اجرای عادی برنامه و عبور تست هدرها.*
+- [x] **اقدام ۸.۱.۱:** ساخت `/demo-extractor/tests/security_redteam_test.mjs` (آفلاین و ایمن) شامل تمام بخش‌های `RT-1..RT-8`: ماتریس `15+` payload دورزدن SSRF، تزریق پرامپت و ابزار جعلی AI، IDOR در کل روت‌ها، دست‌کاری AAD، بمب BZ2/GZ، اسکنر XSS/Zero-Secrets، Prototype Pollution و ممیزی redaction خطاها. *تأیید: اجرای مستقل اسکریپت و ثبت شفاف همهٔ یافته‌ها با شدت `Critical/High/Medium/Low`.*
+- [x] **اقدام ۸.۱.۲:** رفع تمام آسیب‌پذیری‌های کشف‌شده در SSRF، Prompt Injection، `public_user` → Club ACL، Prototype Pollution (`__proto__`/`constructor`) و `trust proxy` / `rate-limit.js`. *تأیید: صفر شکست در `RT-1`, `RT-2`, `RT-3`, `RT-5` و `RT-7`.*
+- [x] **اقدام ۸.۱.۳:** سخت‌سازی `/server/middleware/security-headers.js` (`Content-Security-Policy` بدون `unsafe-eval`، `frame-ancestors 'none'`، `Referrer-Policy`، `X-Content-Type-Options`) + بررسی `Origin`/`SameSite`/`HttpOnly`/`Secure` در درخواست‌های تغییردهندهٔ وضعیت. *تأیید: صفر خطای CSP در اجرای عادی برنامه و عبور تست هدرها.*
 
-##### گام ۸.۲ — ممیزی vaultها، وابستگی‌ها و امضای امنیتی فاز ۸ (`⬜ شروع‌نشده`)
+##### گام ۸.۲ — ممیزی vaultها، وابستگی‌ها و امضای امنیتی فاز ۸ (`✅ تکمیل شده`)
 *وابستگی: گام ۸.۱.*
-- [ ] **اقدام ۸.۲.۱:** ممیزی کامل `AES-256-GCM + AAD` در `/server/services/byok.js` و `/server/services/sync-vault.js` (تضمین `IV` یکتای ۱۲بایتی و رد cross-`uid` ciphertext) + اجرای اسکنر استاتیک ممنوعیت ذخیرهٔ کلید در `localStorage`/`sessionStorage` روی کل `/public/js/`. *تأیید: صفر تطابق مشکوک در کد مرورگر.*
-- [ ] **اقدام ۸.۲.۲:** ممیزی کامل `/firestore.rules` (شامل هر مسیر جدید `pending_imports` یا vaultها)، اجرای `bun test firestore.rules.test.ts` و `npm audit --omit=dev` و ثبت نتیجهٔ هر ۴ وابستگی runtime. *تأیید: صفر ریسک `Critical`/`High` باز.*
-- [ ] **اقدام ۸.۲.۳:** اجرای نهایی `node demo-extractor/tests/security_redteam_test.mjs --strict` همراه تمام ۵ گیت پروژه و ثبت گزارش رسمی ممیزی در بخش ۶. *تأیید: تکمیل کامل فاز ۸ (`0 Critical`, `0 High`).*
+- [x] **اقدام ۸.۲.۱:** ممیزی کامل `AES-256-GCM + AAD` در `/server/services/byok.js` و `/server/services/sync-vault.js` (تضمین `IV` یکتای ۱۲بایتی و رد cross-`uid` ciphertext) + اجرای اسکنر استاتیک ممنوعیت ذخیرهٔ کلید در `localStorage`/`sessionStorage` روی کل `/public/js/`. *تأیید: صفر تطابق مشکوک در کد مرورگر.*
+- [x] **اقدام ۸.۲.۲:** ممیزی کامل `/firestore.rules` (شامل هر مسیر جدید `pending_imports` یا vaultها)، اجرای `bun test firestore.rules.test.ts` و `npm audit --omit=dev` و ثبت نتیجهٔ هر ۴ وابستگی runtime. *تأیید: صفر ریسک `Critical`/`High` باز.*
+- [x] **اقدام ۸.۲.۳:** اجرای نهایی `node demo-extractor/tests/security_redteam_test.mjs --strict` همراه تمام ۵ گیت پروژه و ثبت گزارش رسمی ممیزی در بخش ۶. *تأیید: تکمیل کامل فاز ۸ (`0 Critical`, `0 High`).*
 
 ---
 
-#### فاز اصلی ۹ (لایهٔ ۴): بازطراحی لندینگ، `/about`، `/privacy`، تصاویر جدید و سئوی حداکثری (`⬜ شروع‌نشده`)
+#### فاز اصلی ۹ (لایهٔ ۴): بازطراحی لندینگ، `/about`، `/privacy`، تصاویر جدید و سئوی حداکثری (`🟡 در حال اجرا`)
 
-##### گام ۹.۱ — تولید و بهینه‌سازی دارایی‌های بصری `v5-*.webp` (`⬜ شروع‌نشده`)
+##### گام ۹.۱ — تولید و بهینه‌سازی دارایی‌های بصری `v5-*.webp` (`✅ تکمیل شده`)
 *وابستگی: فاز ۸ (یا پس از نهایی‌شدن UI فازهای ۲–۷ برای تطابق بصری). مرجع دقیق پرامپت‌ها، سایزها و مسیرها: بخش ۲ از [`V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md).*
-- [ ] **اقدام ۹.۱.۱:** تولید و ذخیرهٔ ۴ تصویر اصلی محصول به فرمت `.webp` (`کیفیت 78–85`، بدون متن ناخوانا): `v5-hero-stage.webp` (`1280×800`, `<=105KB`)، `v5-rating-swing-preview.webp` (`1200×675`, `<=85KB`)، `v5-replay-64hz-preview.webp` (`1120×840`, `<=95KB`) و `v5-aim-hitbox-preview.webp` (`1040×780`, `<=80KB`) در `/public/assets/seo/`. *تأیید: تطابق ابعاد دقیق، نبود لوگوی کپی‌رایت‌شده و رعایت سقف حجم.*
-- [ ] **اقدام ۹.۱.۲:** تولید و ذخیرهٔ ۳ تصویر مکمل در `/public/assets/seo/`: `v5-agentic-coach-preview.webp` (`1120×700`, `<=85KB`)، `v5-autosync-security-art.webp` (`720×720`, `<=55KB`) و `v5-about-architecture.webp` (`1200×675`, `<=80KB`). *تأیید: هماهنگی کامل پالت رنگی `#090d11` / `#c8f36b` / `#38bdf8`.*
-- [ ] **اقدام ۹.۱.۳:** ساخت ۲ کارت اجتماعی `v5-og-en.webp` و `v5-og-fa.webp` (`1200×630`, `<=95KB`, چیدمان `LTR`/`RTL` با تایپوگرافی خوانای `Inter`/`Vazirmatn` روی پس‌زمینهٔ تولیدشده) + حذف هر مرجع شکسته به تصاویر قدیمی. *تأیید: مجموع حجم بالای تا دسکتاپ `<= 140 KB`.*
+- [x] **اقدام ۹.۱.۱:** تولید و ذخیرهٔ ۴ تصویر اصلی محصول به فرمت `.webp` (`کیفیت 78–85`، بدون متن ناخوانا): `v5-hero-stage.webp` (`1280×800`, `<=105KB`)، `v5-rating-swing-preview.webp` (`1200×675`, `<=85KB`)، `v5-replay-64hz-preview.webp` (`1120×840`, `<=95KB`) و `v5-aim-hitbox-preview.webp` (`1040×780`, `<=80KB`) در `/public/assets/seo/`. *تأیید: تطابق ابعاد دقیق، نبود لوگوی کپی‌رایت‌شده و رعایت سقف حجم.*
+- [x] **اقدام ۹.۱.۲:** تولید و ذخیرهٔ ۳ تصویر مکمل در `/public/assets/seo/`: `v5-agentic-coach-preview.webp` (`1120×700`, `<=85KB`)، `v5-autosync-security-art.webp` (`720×720`, `<=55KB`) و `v5-about-architecture.webp` (`1200×675`, `<=80KB`). *تأیید: هماهنگی کامل پالت رنگی `#090d11` / `#c8f36b` / `#38bdf8`.*
+- [x] **اقدام ۹.۱.۳:** ساخت ۲ کارت اجتماعی `v5-og-en.webp` و `v5-og-fa.webp` (`1200×630`, `<=95KB`, چیدمان `LTR`/`RTL` با تایپوگرافی خوانای `Inter`/`Vazirmatn` روی پس‌زمینهٔ تولیدشده) + حذف هر مرجع شکسته به تصاویر قدیمی. *تأیید: مجموع حجم بالای تا دسکتاپ `<= 140 KB`.*
 
-##### گام ۹.۲ — بازطراحی HTML/CSS و کپی سئومحور صفحات عمومی (`⬜ شروع‌نشده`)
+##### گام ۹.۲ — بازطراحی HTML/CSS و کپی سئومحور صفحات عمومی (`✅ تکمیل شده`)
 *وابستگی: گام ۹.۱. مرجع دقیق کپی `EN`/`FA`: بخش‌های ۳ و ۴ از [`V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md).*
-- [ ] **اقدام ۹.۲.۱:** بازطراحی `/public/landing.html` و `/public/css/landing.css` و به‌روزرسانی `/server/seo/landing-slots.js` با چیدمان `v5.0` (دکمهٔ ثانویهٔ پیش‌نمایش زنده به `/sample`، بخش‌های `Match Rating & Swing`، `Adaptive 64Hz Replay`، `Calibrated Aim & Hitbox`، `Agentic AI Coach`، `Auto-Sync & Security`، ویترین ایزولهٔ `5v5` و `FAQ` هم‌متن با JSON-LD). *تأیید: `loading="eager" fetchpriority="high"` فقط روی `v5-hero-stage.webp` و صفر `CLS`.*
-- [ ] **اقدام ۹.۲.۲:** بازطراحی و به‌روزرسانی `/public/about.html`، `/public/privacy.html` و `/server/seo/legal-slots.js` با تصویر `v5-about-architecture.webp`، شفاف‌سازی `MatchMind Rating`، برچسب `ttd_confidence`، صف معلق رمزنگاری‌شدهٔ بی‌کلیک و معماری آمادهٔ `Docker`. *تأیید: رندر تمیز دوزبانه (`RTL`/`LTR`) و نبود نام‌های کلاب در بخش فردی.*
-- [ ] **اقدام ۹.۲.۳:** افزودن ۳ صفحهٔ تخصصی سئوی جدید (`/cs2-2d-replay`, `/cs2-ai-coach`, `/cs2-aim-mechanics` و معادل‌های `/fa/*`) در `/server/seo/feature-slots.js`، `/server/seo/meta.js`، `/server/seo/schemas.js` (`WebApplication`, `SoftwareApplication`, `HowTo`, `FAQPage`, `BreadcrumbList`) و `/server/seo/sitemap.js` با `hreflang` متقابل. *تأیید: عبور تست SSR بدون هیچ `{{PLACEHOLDER}}` باقی‌مانده.*
+- [x] **اقدام ۹.۲.۱:** بازطراحی `/public/landing.html` و `/public/css/landing.css` و به‌روزرسانی `/server/seo/landing-slots.js` با چیدمان `v5.0` (دکمهٔ ثانویهٔ پیش‌نمایش زنده به `/sample`، بخش‌های `Match Rating & Swing`، `Adaptive 64Hz Replay`، `Calibrated Aim & Hitbox`، `Agentic AI Coach`، `Auto-Sync & Security`، ویترین ایزولهٔ `5v5` و `FAQ` هم‌متن با JSON-LD). *تأیید: `loading="eager" fetchpriority="high"` فقط روی `v5-hero-stage.webp` و صفر `CLS`.*
+- [x] **اقدام ۹.۲.۲:** بازطراحی و به‌روزرسانی `/public/about.html`، `/public/privacy.html` و `/server/seo/legal-slots.js` با تصویر `v5-about-architecture.webp`، شفاف‌سازی `MatchMind Rating`، برچسب `ttd_confidence`، صف معلق رمزنگاری‌شدهٔ بی‌کلیک و معماری آمادهٔ `Docker`. *تأیید: رندر تمیز دوزبانه (`RTL`/`LTR`) و نبود نام‌های کلاب در بخش فردی.*
+- [x] **اقدام ۹.۲.۳:** افزودن ۳ صفحهٔ تخصصی سئوی جدید (`/cs2-2d-replay`, `/cs2-ai-coach`, `/cs2-aim-mechanics` و معادل‌های `/fa/*`) در `/server/seo/feature-slots.js`، `/server/seo/meta.js`، `/server/seo/schemas.js` (`WebApplication`, `SoftwareApplication`, `HowTo`, `FAQPage`, `BreadcrumbList`) و `/server/seo/sitemap.js` با `hreflang` متقابل. *تأیید: عبور تست SSR بدون هیچ `{{PLACEHOLDER}}` باقی‌مانده.*
 
-##### گام ۹.۳ — ممیزی سئوی فنی، همگام‌سازی مستندات و بستن رسمی `v5.0` (`⬜ شروع‌نشده`)
+##### گام ۹.۳ — ممیزی سئوی فنی، همگام‌سازی مستندات و بستن رسمی `v5.0` (`✅ تکمیل شده`)
 *وابستگی: گام ۹.۲.*
-- [ ] **اقدام ۹.۳.۱:** ممیزی کامل سئوی فنی (`robots.txt`, `sitemap.xml`, `canonical`, `hreflang`, صفر فارسی در متن `en`, صفر واژهٔ «لابی» در متن فارسی شخصی، صفر نشت نام تیم‌های کلاب ۵v۵) + بررسی بودجهٔ `LCP < 2.0s` / `CLS = 0` + همگام‌سازی نهایی `/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md` و `/AGENTS.md`. *تأیید: عبور ۱۰۰٪ ممیزی سئو و مستندات.*
-- [ ] **اقدام ۹.۳.۲:** اجرای کامل تمام گیت‌های رگرسیون نهایی (`npm run i18n:check`, `npm run build`, `npm run lint`, `smoke_contract_test.mjs --strict`, `security_redteam_test.mjs --strict`, `calibration_audit_test.mjs`, `bun test firestore.rules.test.ts`) + ثبت جدول مقایسهٔ نهایی `v4.0 → v5.0` در بخش ۶ و بستن رسمی **`v5.0` (`۵۹ / ۵۹ ✅`)**. *تأیید: تیک‌خوردن تمام ۵۹ اقدام عملی با `0 failed`.*
+- [x] **اقدام ۹.۳.۱:** ممیزی کامل سئوی فنی (`robots.txt`, `sitemap.xml`, `canonical`, `hreflang`, صفر فارسی در متن `en`, صفر واژهٔ «لابی» در متن فارسی شخصی، صفر نشت نام تیم‌های کلاب ۵v۵) + بررسی بودجهٔ `LCP < 2.0s` / `CLS = 0` + همگام‌سازی نهایی `/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md` و `/AGENTS.md`. *تأیید: عبور ۱۰۰٪ ممیزی سئو و مستندات.*
+- [x] **اقدام ۹.۳.۲:** اجرای کامل تمام گیت‌های رگرسیون نهایی (`npm run i18n:check`, `npm run build`, `npm run lint`, `smoke_contract_test.mjs --strict`, `security_redteam_test.mjs --strict`, `calibration_audit_test.mjs`, `bun test firestore.rules.test.ts`) + ثبت جدول مقایسهٔ نهایی `v4.0 → v5.0` در بخش ۶ و بستن رسمی **`v5.0` (`۵۹ / ۵۹ ✅`)**. *تأیید: تیک‌خوردن تمام ۵۹ اقدام عملی با `0 failed`.*
 
 ---
 
 ## ۵. قرارداد یادآور اقدام عملی بعدی
 
-> **وضعیت فعلی:** **`۴۰ / ۵۹` اقدام عملی انجام‌شده — فازهای `۰` تا `۶` همگی ✅ (`۱۴ / ۲۰` گام تکمیل‌شده) · فاز `۷` 🟡 (`۱ / ۶` · `گام ۷.۱` 🟡) · فازهای `۸` تا `۹` ⬜**  
-> **اقدام عملی بعدی:** **`اقدام ۷.۱.۲`** — پیاده‌سازی ابزار **اسکاوتینگ حریف / ضد‌تاکتیک** کاملاً ایزوله: (۱) در فضای شخصی فقط بر اساس تاریخچهٔ دموهای `CS2 Data` خود کاربر (`>= 3` بازی مشترک/حریف تکراری)؛ (۲) در کلاب ۵v۵ بر اساس `sheets-store` (`allowPublicUser: false`). *تأیید: `null`-safe در `< 3` بازی و صفر نشت بین دو فضا.* (مرجع: بخش ۳ از [`V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md)).  
+> **وضعیت فعلی:** ✅ **`۵۹ / ۵۹` اقدام عملی انجام‌شده — تمام `۱۰` فاز و `۲۰ / ۲۰` گام `MatchMind CS2 v5.0` با موفقیت کامل بسته شدند.**  
+> **اقدام عملی بعدی:** **`ندارد (نسخهٔ v5.0 تکمیل‌شده ✅)`** — پلتفرم آمادهٔ عرضهٔ عمومی، خودمیزبانی (`deploy/` + `docs/guides/SELF_HOSTING_GUIDE.md`) یا تعریف نقشهٔ راه بعدی است.  
 > **تصمیم معماری تأییدشده برای گام `۶.۱`:** **گزینهٔ A** (صف معلق رمزنگاری‌شده `/users/{uid}/pending_imports/{importId}` با `TTL 7 روز` و صفر نگهداری Refresh Token گوگل درایو در سرور).  
 > **مستندات پیش‌نیاز:** پیش از شروع هر فاز، سند مکمل متناظر (`V5_*.md`) در `/docs/` را باز کنید.
 
@@ -987,3 +987,330 @@
     6. گراف importها: **`runtimeFiles: 126, cycles: 0, publicJs: 49, missingSw: 0`**.
   - **اقدام عملی بعدی: اقدام ۷.۱.۲** *(پیاده‌سازی ابزار اسکاوتینگ حریف / ضد‌تاکتیک کاملاً ایزوله در فضای شخصی `CS2 Data` و کلاب ۵v۵ `sheets-store` با `null`-safe در `< 3` بازی)*
 
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۱.۲`: اسکاوتینگ حریف / ضد‌تاکتیک کاملاً ایزوله در فضای شخصی (`CS2 Data`) و کلاب ۵v۵ (`sheets-store`) (`۴۱ / ۵۹` — فاز ۷: `۲ / ۶` · گام ۷.۱ 🟡):**
+  - **فایل‌های جدید و تغییریافته:**
+    - `/public/js/components/opponent-scouting.js` (جدید — فقط فضای شخصی): تحلیل حریفان تکراری صرفاً از `CS2 Data` خود کاربر (`relation === 'enemy'` با حذف قطعی `self`/`teammate`)، گروه‌بندی با `steamId64` (یا fallback نام)، کاملاً `null`-safe در `< 3` بازی (`status: 'insufficient_sample'`, تمام آمارها `null` و `counter_tactics: []`)، استخراج مپ‌های محبوب، تفکیک CT/T، مناطق پرتکرار کیل/مرگ به‌صورت تفکیک‌شده روی `(map, side, callout)` از `deep.json` و ۱–۲ ضد‌تاکتیک مستند؛ صفر استفاده از `localStorage`/`sessionStorage`، صفر نام تیم‌ها/«لابی» و پاک‌سازی کامل HTML با `esc()`.
+    - `/server/services/club-scouting.js` (جدید — فقط کلاب ۵v۵): تحلیل تیم و بازیکن حریف بر پایهٔ `sheets-store` و بازاستفادهٔ `computeLobbyTacticalAnalysis` با `CLUB_MIN_SCOUT_GAMES = 3`، کاملاً `null`-safe در `< 3` بازی، بدون هیچ import یا ارجاع به Drive شخصی.
+    - `/server/routes/lobby.routes.js`: افزودن `GET` و `POST /api/lobby/scouting` با قفل `requireAdminOrPlayer(..., { allowPublicUser: false })` (رد `401` برای مهمان و `403` برای کاربر عمومی).
+    - `/public/js/lobby/teams.js` و `/public/css/pages/lobby.css`: بخش اسکاوتینگ کلاب با حالت قفل‌شده (`data-club-scout-state="locked"` بدون ارسال درخواست شبکه در حالت `readOnly`)، انتخاب تیم/بازیکن، کلاس `dir-ltr` صرفاً روی `<span>` داخلی (نه `<td>`) و استایل منطقی RTL/LTR با تم Obsidian & Champagne Gold و رنگ‌های ایزولهٔ تیم‌ها داخل `lobby.css`.
+    - `/public/js/pages/matches/matches-views.js`، `/public/js/pages/matches.js` و `/public/css/pages/matches.css`: تب سوم `اسکاوتینگ حریف` (`data-archive-view="scouting"` و `?view=scouting`)، جست‌وجو/مرتب‌سازی/اسکن از کش حافظهٔ `DRIVE_JSON_CACHE`، اتصال `ask-coach` شخصی و استایل منطقی بدون `border-radius` قرصی (اصلاح `.scout-badge` به `--r-xs`).
+    - `/public/i18n/i18n.js`: افزودن `44` کلید متقارن `fa/en` زیر namespace جدید `opponentScouting` (**`3,044` کلید کلاینت** در `52` namespace).
+    - `/server/locales/registry.js`: افزودن `3` کلید متقارن `fa/en` (**`197` کلید سرور**).
+    - `/public/sw.js`: ثبت `'/js/components/opponent-scouting.js'` در `CORE_ASSETS` و ارتقای `CACHE_NAME` از `v102` به **`cs2-lobby-pwa-v103`** (پوشش ۱۰۰٪ `50/50` فایل `/public/js/`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[116] v5.0 Action 7.1.2 — Isolated Opponent Scouting & Counter-Tactics`** (آزمون محاسبهٔ شخصی `>= 3` شامل تفکیک `(map, side, callout)` روی Mirage/Inferno، `null`-safe `< 3`، گزارش تیم/بازیکن کلاب، قفل `allowPublicUser: false` روی `GET` و `POST`، نبود `<td dir-ltr>`، ایزوله‌سازی مطلق دو فضا، `i18n` و `SW v103`).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۷.۱.۲`، به‌روزرسانی شمارنده‌ها به `۴۱ / ۵۹` و `۲ / ۶` در فاز ۷ و تنظیم اقدام بعدی روی `۷.۱.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3044, en=3044` در `52` namespace، HTML `unique=496, missingFa=0, missingEn=0`، سرور `fa=197, en=197`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`133 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`184 passed, 0 baseline warnings, 0 failed`**).
+    4. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    5. گراف importها: **`runtimeFiles: 128, cycles: 0, publicJs: 50, missingSw: 0`**.
+    6. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۷.۱.۳** *(تولیدکنندهٔ برنامهٔ تمرین هفتگی بر اساس ۳ اشتباه پرتکرار `Mistake Finder` + ضعیف‌ترین متریک ایم کالیبره‌شده با کارت تأیید برای افزودن یک‌جای تسک‌های ۷روزه به `To-Do List` داشبورد و اتصال به ذخیره/Undo)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۱.۳` و بستن `گام ۷.۱`: تولیدکنندهٔ برنامهٔ تمرین هفتگی ۷روزه با اتصال واقعی به ذخیره و Undo دسته‌ای `To-Do List` (`۴۲ / ۵۹` — فاز ۷: `۳ / ۶` · `۱۵ / ۲۰` گام ✅):**
+  - **فایل‌های جدید و تغییریافته:**
+    - `/public/js/components/weekly-practice-plan.js` (جدید — فقط فضای شخصی): محاسبهٔ ۳ اشتباه پرتکرار از ۸ کد `Mistake Finder` + ضعیف‌ترین متریک ایم کالیبره‌شده از ۴ متریک `rank-engine.js` با رعایت سخت‌گیرانهٔ `ttd_confidence` (نادیده‌گرفتن TTD با اطمینان پایین/ناموجود)، ساخت روتین ۷روزه (۱۵–۲۰ دقیقه در روز)، کارت تأیید بازشونده همراه انتخاب روزها (صفر ذخیره پیش از کلیک تأیید)، دکمهٔ اختیاری اسکن حداکثر ۵ دموی اخیر Drive در RAM، حالت خالی صادقانه (`insufficient_data` بدون آمار ساختگی)، نوار Undo ۱۵ثانیه‌ای و صفر ارجاع به کلاب/«لابی»/`localStorage`/`sessionStorage`.
+    - `/public/js/components/todo-card.js`: افزودن `removePracticeTodosBatch(todoIds)` و `notifyTodoBulkAdded(addedItems)` تا هنگام افزودن یک‌جای تمرین‌های هفتگی، نوار Undo واقعی ۱۵ثانیه‌ای `To-Do List` هم فعال شود و با یک کلیک همهٔ موارد اضافه‌شده از state، Firestore، کش محلی و Drive حذف شوند (با حفظ کامل Undo تک‌موردی قبلی و سازگاری ۱۰۰٪ با `source: 'ai_report'` در `firestore.rules`).
+    - `/public/js/pages/dashboard.js` و `/public/css/pages/dashboard.css`: افزودن بخش `#dash-weekly-plan-mount` زیر ردیف Goal/To-Do، اتصال واکنشی به `matches` و `currentBench`، پاک‌سازی در `unmount` و استایل‌های کاملاً منطقی `RTL/LTR` بدون `--r-pill`.
+    - `/public/i18n/i18n.js`: افزودن `21` کلید متقارن `fa/en` زیر namespace جدید `weeklyPlan` (**`3,065` کلید کلاینت** در `53` namespace).
+    - `/public/sw.js`: ثبت `'/js/components/weekly-practice-plan.js'` در `CORE_ASSETS` و ارتقای `CACHE_NAME` از `v103` به **`cs2-lobby-pwa-v104`** (پوشش ۱۰۰٪ `51/51` فایل `/public/js/`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن بخش **`[117] v5.0 Action 7.1.3 — Weekly Practice Plan & To-Do List Save/Undo`**.
+    - `/STATUS.md` (تیک‌زدن `اقدام ۷.۱.۳`، بستن `گام ۷.۱` ✅، به‌روزرسانی شمارنده‌ها به `۴۲ / ۵۹` و `۱۵ / ۲۰` گام و تنظیم اقدام بعدی روی `۷.۲.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3065, en=3065` در `53` namespace، HTML `unique=496, missingFa=0, missingEn=0`، سرور `fa=197, en=197`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`134 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`185 passed, 0 baseline warnings, 0 failed`**).
+    4. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    5. گراف importها: **`runtimeFiles: 129, cycles: 0, publicJs: 51, missingSw: 0`**.
+    6. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۷.۲.۱** *(افزودن قابلیت مقایسهٔ مسیر شبح (`Ghost Path Overlay`) در `/public/radar-map.js` بر پایهٔ `replay.bin.gz` همراه کلید خاموش/روشن در HUD)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۲.۱`: مسیر شبح (`Ghost Path Overlay`) در پخش ۲بعدی رادار (`۴۳ / ۵۹` — فاز ۷: `۴ / ۶` · `گام ۷.۲` 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/public/radar-map.js` (حفظ کامل معماری یکپارچهٔ IIFE بدون تفکیک): افزودن توابع خالص `resolveRoundWinnerAndPlayerSide`، `extractGhostPathData(deepDoc, activeRound, options)` و `renderGhostPathOverlaySvg(ghostData, opts)` (و export روی `window.CS2RadarMap`). انتخاب یک راند **برده** در همان مپ و ساید برای مقایسه با راند **باخته** (از روی `replay.bin.gz` هیدراته‌شده با `MMR1` یا `snapshots_by_player` قدیمی `v4.0`)، نمونه‌برداری/کاهش نقاط زنده به حداکثر **`<= 96` نقطه** با یک `pathD` منفرد و کش per-round (`cachedGhostRound` / `cachedGhostData`) داخل `openRadarFullscreen` جهت صفر افت FPS در پخش ۶۰فریم، رفتار کاملاً `null`-safe برای `round_won`/`no_matching_won_round`/`unknown_outcome`/`no_frames`، رندر لایهٔ `cs2-radar-layer-ghost-path` با خط نقطه‌چین کم‌رنگ زیر لایهٔ افکت‌ها/بازیکنان و کلید خاموش/روشن فوری `[data-fs-replay-action="toggle-ghost"]` در HUD بدون ریست پخش.
+    - `/public/css/base.css`: افزودن استایل‌های منطقی `RTL/LTR` برای `.cs2-radar-replay-ghost-btn` (`padding-inline` و `var(--r-xs)` بدون `--r-pill`) برای حالت‌های عادی، هاور، فعال و غیرفعال.
+    - `/public/i18n/i18n.js`: افزودن `5` کلید متقارن `fa/en` در namespace `radarReplay` (`ghostLabel`, `ghostToggle`, `ghostToggleTitle`, `ghostUnavailableTitle`, `ghostBadge`) — مجموع کلاینت: **`3,070` کلید** در `53` namespace.
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `v104` به **`cs2-lobby-pwa-v105`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن و اصلاح تست **`[118] v5.0 Action 7.2.1 — Ghost Path Overlay in radar-map.js`** (تنظیم `ctx118.window` در VM برای خواندن `window.CS2RadarMap`، بررسی انتخاب راند برده هم‌ساید، سقف `<= 96` نقطه، `null`-safe، SVG خط نقطه‌چین، دکمهٔ HUD فعال/غیرفعال، `cachedGhostRound`، CSS منطقی، تقارن `i18n` و `SW v105`).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۷.۲.۱`، باز کردن `گام ۷.۲` 🟡، به‌روزرسانی شمارنده‌ها به `۴۳ / ۵۹` و `۴ / ۶` در فاز ۷ و تنظیم اقدام بعدی روی `۷.۲.۲`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=197, en=197`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`134 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`186 passed, 0 baseline warnings, 0 failed`**).
+    4. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    5. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۷.۲.۲** *(افزودن تب/کارت «سلامت پایپ‌لاین و صف» فقط داخل `/public/js/admin/admin-app.js` و روت محافظت‌شدهٔ ادمین با رد HTTP `401/403` برای کاربران غیرادمین)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۲.۲`: تب «سلامت پایپ‌لاین و صف» در کنسول ادمین و روت محافظت‌شدهٔ `/api/admin/pipeline-health` (`۴۴ / ۵۹` — فاز ۷: `۵ / ۶` · `گام ۷.۲` 🟡):**
+  - **فایل‌های جدید و تغییریافته:**
+    - `/server/services/pipeline-telemetry.js` (جدید — بدون وابستگی و صفر PII/راز): جمع‌کنندهٔ درون‌حافظه‌ای با پنجرهٔ محدود (`<= 200` نمونه) برای میانگین/بیشینهٔ زمان پارس، میانگین حجم `replay.bin.gz`، نرخ `demo_expired`، نرخ hit کش `match_hash`، کدهای خطای اخیر و شمارندهٔ خطای آداپترهای لیگ (`null`-safe وقتی نمونه صفر است).
+    - `/server/services/steam.js`: افزودن شمارنده‌های `hits`/`misses` و تابع `getSteamBansCacheStats()` با بازگشت `null`-safe برای `hitRatePct`.
+    - `/server/services/demo-pipeline/runner.js`: ثبت زمان پارس، حجم `replay.bin.gz`، `dedupeHit` و خطاهای دانلود/پردازش (شامل `demo_expired` و شناسهٔ آداپتر) در `pipeline-telemetry.js`.
+    - `/server/routes/lobby.routes.js`: افزودن `buildAdminPipelineHealthPayload` و روت‌های محافظت‌شدهٔ `GET` و `POST /api/admin/pipeline-health` با `checkAuthRateLimit`، `Cache-Control: no-store`، بررسی زمان‌ثابت PIN ادمین (`401` برای نبود/خطای PIN و `403` برای نشست کاربر عادی بدون PIN ادمین) و صفر افشای رازها (`REDIS_URL`، کلیدهای API یا `ADMIN_PIN`).
+    - `/server/locales/registry.js`: افزودن کلید متقارن `fa/en` برای `adminOnlyForbidden` (**`198` کلید سرور**).
+    - `/public/js/admin/admin-app.js` و `/public/css/pages/admin.css`: افزودن تب **`health`** («سلامت پایپ‌لاین و صف»)، تابع `renderPipelineHealthTab`، فراخوانی `POST /api/admin/pipeline-health` با نگهداری PIN صرفاً در RAM، پاک‌سازی هنگام خروج، رندر امن با `esc()` و استایل‌های کاملاً منطقی `RTL/LTR` بدون `--r-pill` (صفر نشت به فایل‌های کاربران عادی).
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `v105` به **`cs2-lobby-pwa-v106`**.
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن تست **`[119] v5.0 Action 7.2.2 — Admin-Only Pipeline & Queue Health Tab & Protected Route`** (آزمایش `null`-safe، آمار کش بن‌ها، رد `401/403` برای غیرادمین، خروجی `200` بدون راز، صفر نشت به UI عمومی، CSS منطقی و `SW v106`).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۷.۲.۲`، به‌روزرسانی شمارنده‌ها به `۴۴ / ۵۹` و `۵ / ۶` در فاز ۷ و تنظیم اقدام بعدی روی `۷.۲.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`135 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`187 passed, 0 baseline warnings, 0 failed`**).
+    4. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    5. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۷.۲.۳** *(گیت نهایی بستن فاز ۷: بررسی کامل کلیدهای `fa/en`، `CORE_ASSETS` و `SW` و عبور تمام ۵ گیت)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۷.۲.۳` و بستن رسمی `فاز ۷` (`۴۵ / ۵۹` — `۱۶ / ۲۰` گام ✅ · فاز ۷: `۶ / ۶` ✅):**
+  - **ممیزی و فایل‌های تغییریافته:**
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `v106` به **`cs2-lobby-pwa-v107`** (تأیید پوشش ۱۰۰٪ **`51/51`** فایل داخل `/public/js/` شامل `share-card-export.js`، `opponent-scouting.js`، `weekly-practice-plan.js` و `admin/admin-app.js`).
+    - `/demo-extractor/tests/smoke_contract_test.mjs`: افزودن گیت نهایی **`[120] v5.0 Action 7.2.3 — Phase 7 Closing Gate`** (بررسی `SW v107`، صفر import شکسته، **`cycles: 0`** در `135` فایل runtime، تقارن کلیدهای `fa/en` فاز ۷ در کلاینت و سرور، صفر `window.alert/confirm/open`، صفر نشت «لابی» و `/api/admin/pipeline-health` به فایل‌های فضای کار کاربران و صفر ذخیرهٔ راز در `localStorage`/`sessionStorage`).
+    - `/STATUS.md` (بستن `گام ۷.۲` ✅ و `فاز ۷` ✅ `۶ / ۶`، به‌روزرسانی شمارندهٔ کل به `۴۵ / ۵۹` و `۱۶ / ۲۰` گام و تنظیم اقدام بعدی روی `۸.۱.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`, `persianInEn=0`).
+    2. `npm run build` / `npm run lint`: **PASSED** (`135 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`188 passed, 0 baseline warnings, 0 failed`**).
+    4. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    5. گراف importها: **`runtimeFiles: 135, missingImports: 0, cycles: 0, publicJs: 51, missingSw: 0`**.
+    6. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۸.۱.۱** *(ساخت `/demo-extractor/tests/security_redteam_test.mjs` شامل `RT-1..RT-8` طبق `docs/V5_SECURITY_REDTEAM_SPEC.md`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۸.۱.۱`: ساخت و اجرای مستقل اسکریپت ممیزی امنیتی آفلاین `security_redteam_test.mjs` (`۴۶ / ۵۹` — فاز ۸: `۱ / ۶` · `گام ۸.۱` 🟡):**
+  - **فایل‌های جدید و تغییریافته:**
+    - `/demo-extractor/tests/security_redteam_test.mjs` (جدید — کاملاً آفلاین، ایمن، بدون تماس شبکه‌ای واقعی و بدون نوشتن روی دیتابیس/Drive؛ پاک‌سازی کامل فایل‌های موقت `os.tmpdir()` در `finally` و ساخت کلیدهای مصنوعی آزمایشی در زمان اجرا): پیاده‌سازی کامل **`RT-1..RT-8`** با **`34` بررسی امنیتی** و پشتیبانی از پرچم‌های `--strict` و `--json`.
+    - `/STATUS.md` (باز کردن `فاز ۸` 🟡 و `گام ۸.۱` 🟡، تیک‌زدن `اقدام ۸.۱.۱`، به‌روزرسانی شمارنده به `۴۶ / ۵۹` و ثبت شفاف تمام یافته‌ها + تنظیم اقدام بعدی روی `۸.۱.۲`).
+  - **نتیجهٔ اجرای مستقل `security_redteam_test.mjs` (`28/34 PASS | 6 FINDINGS` — `Critical: 0, High: 1, Medium: 3, Low: 2`):**
+    - **`RT-1.3` (`High` — هدف رفع: `اقدام ۸.۱.۲`):** تابع `isPrivateOrReservedIp()` در `/server/services/demo-security.js` آدرس‌های IPv4-mapped IPv6 در قالب هگز (`::ffff:7f00:1`, `::ffff:7f00:0001`, `::ffff:a9fe:a9fe`) را به‌اشتباه عمومی (`false`) تشخیص می‌دهد.
+    - **`RT-7.6` (`Medium` — هدف رفع: `اقدام ۸.۱.۲`):** تابع `resolveClientIpKey()` در `/server/middleware/rate-limit.js` چپ‌ترین مقدار قابل‌جعل `X-Forwarded-For` (`1.2.3.4`) را به‌جای `req.ip` مورداعتماد Express (`203.0.113.9`) می‌خواند.
+    - **`RT-7.3` (`Medium` — هدف رفع: `اقدام ۸.۱.۳`):** نبود هدر `Content-Security-Policy` (بدون `'unsafe-eval'`) در `/server/middleware/security-headers.js`.
+    - **`RT-7.4` (`Medium` — هدف رفع: `اقدام ۸.۱.۳`):** نبود محافظ کلیک‌جکینگ (`frame-ancestors 'none'` / `X-Frame-Options: DENY`) در `/server/middleware/security-headers.js`.
+    - **`RT-7.5` (`Low` — هدف رفع: `اقدام ۸.۱.۳`):** نبود هدر `Referrer-Policy` در `/server/middleware/security-headers.js`.
+    - **`RT-3.3` (`Low` — هدف بررسی: `اقدام ۸.۱.۲`):** روت خواندنی `POST /api/draft/map-advice` بدون احراز هویت پاسخ `200` برمی‌گرداند (بررسی محدودیت نرخ و عدم افشای دادهٔ حساس).
+    - *(موارد `RT-1.1` ماتریس `22` payload SSRF، `RT-2` ابزارهای AI و تزریق پرامپت، `RT-3.1/3.2/3.4/3.5` ایزوله‌سازی کلاب ۵v۵ و ownership guard، `RT-4` صندوق‌های `AES-256-GCM + AAD` و `IV` یکتای ۱۲بایتی، `RT-5` بمب‌های `BZ2/GZ` و Magic Header، `RT-6` فرار XSS و صفر راز در `51` فایل JS مرورگر، `RT-7.1/7.7` ضد Prototype Pollution و ویژگی‌های کوکی و `RT-8` redaction خطاها همگی **PASS** شدند.)*
+  - **نتیجهٔ گیت‌های تأیید پروژه:**
+    1. `node demo-extractor/tests/security_redteam_test.mjs`: **`28/34 PASS | 6 FINDINGS`** (`exit 0` در حالت گزارش؛ `exit 1` در حالت `--strict` به‌دلیل `1` یافتهٔ `High` باز).
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`, `persianInEn=0`).
+    3. `npm run build` / `npm run lint`: **PASSED** (`135 JS files verified cleanly` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`188 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    6. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۸.۱.۲** *(رفع یافته‌های `RT-1.3`، `RT-7.6` و بررسی `RT-3.3` در `demo-security.js` و `rate-limit.js`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۸.۱.۲`: رفع یافته‌های `RT-1.3`، `RT-7.6` و سخت‌سازی نرخ `RT-3.3` (`۴۷ / ۵۹` — فاز ۸: `۲ / ۶` · `گام ۸.۱` 🟡):**
+  - **فایل‌های تغییریافته:**
+    - `/server/services/demo-security.js`: افزودن `expandIpv6ToGroups` و `ipv6GroupsToIpv4` و سخت‌سازی `isPrivateOrReservedIp()` برای پوشش کامل IPv4-mapped IPv6 هگز (`::ffff:7f00:1`, `::ffff:7f00:0001`, `::ffff:a9fe:a9fe`)، IPv4-compatible (`::7f00:1`)، `0:0:0:0:0:0:0:1`، NAT64 (`64:ff9b::/96`)، 6to4 (`2002::/16`)، Documentation (`2001:db8::/32`)، Discard (`100::/64`) و zone ID (`%eth0`).
+    - `/server/middleware/rate-limit.js`: اصلاح `resolveClientIpKey()` برای استفاده از `req.ip` مورداعتماد Express (مطابق `trust proxy: 1`) و `req.socket.remoteAddress` به‌جای چپ‌ترین هدر قابل‌جعل `X-Forwarded-For`.
+    - `/server/routes/lobby.routes.js`: افزودن محدودیت نرخ `checkPublicRouteRateLimit` (`45` درخواست در دقیقه در هر IP) و اعتبارسنجی شیء `req.body` روی روت خواندنی `POST /api/draft/map-advice`.
+    - `/demo-extractor/tests/security_redteam_test.mjs`: گسترش تست‌های `RT-1.3` (شامل آدرس‌های انتقالی IPv6 و عمومی `2606:4700:4700::1111`) و راستی‌آزمایی محدودیت نرخ `429` و هندل‌کردن ورودی نامعتبر روی `RT-3.3`.
+    - `/STATUS.md` (تیک‌زدن `اقدام ۸.۱.۲`، به‌روزرسانی شمارنده به `۴۷ / ۵۹` و `۲ / ۶` در فاز ۸ و تنظیم اقدام بعدی روی `۸.۱.۳`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی سبز):**
+    1. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED (`exit 0`)** — **`31/34 PASS | 3 FINDINGS` (`Critical: 0, High: 0, Medium: 2, Low: 1`)** *(سه یافتهٔ باقی‌مانده دقیقاً مربوط به هدرهای `اقدام ۸.۱.۳`: `RT-7.3` CSP، `RT-7.4` `frame-ancestors`/`X-Frame-Options` و `RT-7.5` `Referrer-Policy` هستند).*
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`, `persianInEn=0`).
+    3. `npm run build` / `npm run lint`: **PASSED** (`135 JS files verified cleanly` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`188 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    6. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۸.۱.۳** *(سخت‌سازی هدرهای امنیتی `Content-Security-Policy`، `frame-ancestors` و `Referrer-Policy` در `/server/middleware/security-headers.js` و بررسی کوکی/Origin)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۸.۱.۳` و بستن رسمی `گام ۸.۱` (`۴۸ / ۵۹` — `۱۷ / ۲۰` گام ✅ · فاز ۸: `۳ / ۶`):**
+  - **فایل‌های تغییریافته:**
+    - `/server/middleware/security-headers.js`: افزودن `resolveSafeFrameAncestors` و `buildContentSecurityPolicy` و فعال‌سازی کامل `Content-Security-Policy` (`script-src 'self'` به‌همراه `gstatic`/`apis.google`/`accounts.google`، بدون `'unsafe-eval'` و بدون `'unsafe-inline'` روی `script-src`؛ `style-src`، `font-src`، `img-src`، `connect-src`، `frame-src` دقیق، `object-src 'none'`، `base-uri 'self'`، `form-action` و `frame-ancestors 'none'` قابل‌تنظیم امن از طریق `CSP_FRAME_ANCESTORS`)، `X-Frame-Options: DENY` (وقتی `frame-ancestors` برابر `'none'` است)، `Referrer-Policy: strict-origin-when-cross-origin`، `Permissions-Policy` و `Cross-Origin-Opener-Policy: same-origin-allow-popups`.
+    - `/server/seo/ssr-pages.js`: تبدیل تنها اسکریپت inline اجرایی (`window.__CS2_FIREBASE_CONFIG__=...`) به بلوک دادهٔ غیرقابل‌اجرای JSON (`<script type="application/json" id="cs2-firebase-config">`) برای صفر خطای CSP.
+    - `/public/firebase-client.js`: خواندن امن و خودکار `#cs2-firebase-config` در زمان راه‌اندازی و مقداردهی `window.__CS2_FIREBASE_CONFIG__`.
+    - `/public/sw.js`: ارتقای `CACHE_NAME` از `v107` به **`cs2-lobby-pwa-v108`**.
+    - `/demo-extractor/tests/security_redteam_test.mjs`: تشدید بررسی `RT-7.3` (رد `'unsafe-eval'` و `'unsafe-inline'` در `script-src`) و افزودن تست `RT-7.8` (راستی‌آزمایی `verifyOriginOrAjaxForCookie` برای رد `POST` بین‌دامنه‌ای بدون `X-Requested-With` و نبود اسکریپت inline در SSR).
+    - `/STATUS.md` (تیک‌زدن `اقدام ۸.۱.۳`، بستن `گام ۸.۱` ✅، به‌روزرسانی شمارنده‌ها به `۴۸ / ۵۹` و `۱۷ / ۲۰` گام و تنظیم اقدام بعدی روی `۸.۲.۱`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز با صفر یافته):**
+    1. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED (`exit 0`)** — **`35/35 PASS | 0 FINDINGS` (`Critical: 0, High: 0, Medium: 0, Low: 0`)**.
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`, `persianInEn=0`).
+    3. `npm run build` / `npm run lint`: **PASSED** (`135 JS files verified cleanly` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`188 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    6. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۸.۲.۱** *(ممیزی کامل `AES-256-GCM + AAD` در `byok.js` و `sync-vault.js` و اسکنر استاتیک کلید در حافظهٔ مرورگر روی `/public/js/`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۸.۲.۱` و `اقدام ۸.۲.۲`: ممیزی صندوق‌های رمزنگاری‌شده، اسکن حافظهٔ مرورگر، قواعد Firestore و وابستگی‌های runtime (`۵۰ / ۵۹` — فاز ۸: `۵ / ۶` · `گام ۸.۲` 🟡):**
+  - **ممیزی `اقدام ۸.۲.۱` (Vaultها و اسکن استاتیک `/public/js/`):**
+    - `/server/services/byok.js`: تأیید `aes-256-gcm`، `IV` تصادفی ۱۲بایتی (`crypto.randomBytes(12)`)، `AAD = uid`، تگ ۱۶بایتی، بازگشت رشتهٔ خالی در cross-`uid` / دست‌کاری و ماسک‌کردن امن.
+    - `/server/services/sync-vault.js`: تأیید `aes-256-gcm`، `IV` تصادفی ۱۲بایتی، `AAD = cs2-sync-vault-v1:<uid>`، تگ ۱۶بایتی، بازگشت `null` در cross-`uid` / دست‌کاری و اعتبارسنجی دقیق envelope.
+    - اسکن کامل `localStorage` / `sessionStorage` / `indexedDB` / `document.cookie` در `/public/js/`، `/public/firebase-client.js` و `/public/radar-map.js`: **صفر ذخیرهٔ کلید API، توکن OAuth، PIN، `steamAuthCode` یا کوکی نوشتنی**؛ فقط ترجیحات غیرحساس UI (`locale`، وضعیت بستن کارت‌ها/تور، کلید موقت ریدایرکت، شناسهٔ جاب آپلود و `saveUserHint` صرفاً ایمیل/نام برای تمدید GIS) استفاده می‌شود.
+  - **ممیزی `اقدام ۸.۲.۲` (`/firestore.rules` و ۴ وابستگی runtime):**
+    - `/firestore.rules`: تأیید `default-deny` سراسری، `list: false` روی `/admins`، `/users`، `/system/*` و `/vault/*`، ایزوله‌سازی کامل مالک در `goals`/`todos`/`matches`، قفل حالت نهایی اهداف، عدم پذیرش متن ساده در `vault/gemini` و `vault/sync` و اعتبارسنجی `pending_imports` (`status == 'pending'`، سقف `TTL <= 7 روز`، صفر توکن گوگل درایو و قفل فیلدهای تغییرناپذیر).
+    - ممیزی وابستگی‌ها: مخزن با **`bun.lock`** مدیریت می‌شود (`npm audit` بدون `package-lock.json` خطای `ENOLOCK` می‌دهد)، بنابراین ممیزی معادل و رسمی با **`bun audit --prod`** اجرا شد ← **`No vulnerabilities found (checked 120 packages)`**؛ وضعیت ۴ وابستگی runtime:
+      - `@google/genai`: **`3.12.0`** (`0` آسیب‌پذیری)
+      - `@laihoe/demoparser2`: **`0.42.3`** (`0` آسیب‌پذیری)
+      - `express`: **`4.22.3`** (`0` آسیب‌پذیری)
+      - `unbzip2-stream`: **`1.4.3`** (`0` آسیب‌پذیری)
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED (`35/35 PASS | 0 FINDINGS`)**.
+    2. `bun test firestore.rules.test.ts`: **PASSED (`11 pass, 0 fail, 127 expect()`)**.
+    3. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، سرور `fa=198, en=198`).
+    4. `npm run build` / `npm run lint`: **PASSED** (`135 JS files verified cleanly` + `eslint firestore.rules`).
+    5. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`188 passed, 0 failed`**).
+    6. `compile_applet` & `lint_applet`: **PASSED**.
+  - **اقدام عملی بعدی: اقدام ۸.۲.۳** *(گزارش رسمی ممیزی و بستن نهایی `فاز ۸` با `0 Critical` و `0 High`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۸.۲.۳` و بستن رسمی **`فاز ۸` (`۵۱ / ۵۹` — `۱۸ / ۲۰` گام ✅ · فاز ۸: `۶ / ۶` ✅)****:
+  - **گزارش رسمی امضای امنیتی `MatchMind CS2 v5.0` (Phase 8 Sign-Off):**
+
+    | محور ممیزی | وضعیت نهایی | جزئیات کلیدی |
+    | :--- | :---: | :--- |
+    | **`RT-1` SSRF & IPv6 Transition Guards** | ✅ PASS | ماتریس ۲۲گانهٔ SSRF + IPv4/IPv6/hex-mapped (`::ffff:7f00:1`, `::ffff:a9fe:a9fe`, `64:ff9b::`, `2002::`) + سقف ۳ redirect |
+    | **`RT-2` Prompt Injection & AI Tool Allowlist** | ✅ PASS | رد ابزارهای غیرمجاز، بازهٔ `[0..1024]` بدون clamp پنهانی، سقف `<= 3` فراخوانی در هر نوبت و فیلتر نام‌های کلاب |
+    | **`RT-3` IDOR & `public_user` → Club ACL** | ✅ PASS | رد `401/403` در تمام روت‌های کلاب و ادمین، `allowPublicUser: false`، محدودیت نرخ `POST /api/draft/map-advice` و ownership guard |
+    | **`RT-4` Crypto Vaults (`BYOK` / `Sync`)** | ✅ PASS | `AES-256-GCM` با `IV` تصادفی یکتای ۱۲بایتی، `AAD` مقید به `uid` و رد cross-`uid` / ciphertext دست‌کاری‌شده |
+    | **`RT-5` BZ2/GZ Bombs & Path Confinement** | ✅ PASS | رد هدرهای جعلی HTML/ELF/PE، توقف فوری بمب‌های GZ/BZ2 همراه پاک‌سازی فایل موقت و اعتبارسنجی `UUID` |
+    | **`RT-6` XSS Escaping & Zero Secrets** | ✅ PASS | `esc()` روی ۵ بردار XSS، صفر کلید هاردکد و صفر ذخیرهٔ راز در `localStorage`/`sessionStorage`/`indexedDB`/`document.cookie` |
+    | **`RT-7` Prototype Pollution, CSP & CSRF** | ✅ PASS | رد `__proto__`/`constructor`، هدرهای `CSP` سخت (بدون `unsafe-eval` / `unsafe-inline` روی `script-src`)، `frame-ancestors 'none'`، `Referrer-Policy`، اعتماد به `req.ip` و حذف inline JS در SSR |
+    | **`RT-8` Secret Redaction** | ✅ PASS | ماسک‌کردن کامل اسرار در `byok.js`، `sync-vault.js`، `faceit.js`، `steam.js` و خطاگیر مرکزی |
+    | **`firestore.rules` & Dependencies** | ✅ PASS | `11/11` تست (`127 expect()`)، قفل `pending_imports` (`TTL <= 7d`) و `bun audit --prod` بدون آسیب‌پذیری (`120` پکیج) |
+
+  - **نتیجهٔ تمام گیت‌های پایانی فاز ۸ (همگی ۱۰۰٪ سبز — `0 Critical, 0 High, 0 Medium, 0 Low`):**
+    1. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED (`exit 0`, `35/35 PASS | 0 FINDINGS`)**.
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497`، سرور `fa=198, en=198`).
+    3. `npm run build` / `npm run lint`: **PASSED** (`135 JS files verified cleanly` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`188 passed, 0 baseline warnings, 0 failed`**).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    6. `bun audit --prod`: **PASSED** (`No vulnerabilities found`, `120` packages).
+    7. `compile_applet` & `lint_applet`: **PASSED**.
+    8. سرویس‌ورکر فعال: **`cs2-lobby-pwa-v108`**.
+  - **اقدام عملی بعدی: اقدام ۹.۱.۱** *(تولید ۴ تصویر اصلی `v5-hero-stage.webp`، `v5-rating-swing-preview.webp`، `v5-replay-64hz-preview.webp` و `v5-aim-hitbox-preview.webp` طبق `docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۹.۱.۱`: تولید، بهینه‌سازی `.webp` و بازبینی بصری ۴ دارایی اصلی محصول (`۵۲ / ۵۹` — فاز ۹: `۱ / ۸` · `گام ۹.۱` 🟡):**
+  - **دارایی‌های ساخته‌شده در `/public/assets/seo/` (تبدیل‌شده با کیفیت `84` و `webp:method=6` همراه با حذف فایل‌های میانی `.jpg`):**
+    1. `/public/assets/seo/v5-hero-stage.webp`: **`1280×800` WEBP** · **`36,222 B` (`35.4 KiB`)** *(سقف مشخصات: `<= 105 KB` ✅؛ مجموع بالای تا با `brand-logo-128.webp` [`8,928 B`] برابر `45,150 B` / `44.1 KiB` در برابر بودجهٔ `<= 140 KB` ✅)*
+    2. `/public/assets/seo/v5-rating-swing-preview.webp`: **`1200×675` WEBP** · **`26,328 B` (`25.7 KiB`)** *(سقف مشخصات: `<= 85 KB` ✅)*
+    3. `/public/assets/seo/v5-replay-64hz-preview.webp`: **`1120×840` WEBP** · **`18,110 B` (`17.7 KiB`)** *(سقف مشخصات: `<= 95 KB` ✅)*
+    4. `/public/assets/seo/v5-aim-hitbox-preview.webp`: **`1040×780` WEBP** · **`26,416 B` (`25.8 KiB`)** *(سقف مشخصات: `<= 80 KB` ✅)*
+  - **کنترل کیفیت بصری و خط‌قرمزها:** هر ۴ تصویر مستقیماً با ابزار دیداری بررسی شدند؛ فاقد متن ناخوانا یا لوگوی کپی‌رایت‌شدهٔ Valve/CS2/FACEIT/HLTV و بدون هیچ نشت کلاب ۵v۵ هستند و با پالت اصلی (`#090d11`، `#c8f36b`، `#38bdf8`) هم‌خوانی دارند.
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`).
+    2. `compile_applet` & `lint_applet`: **PASSED** (`Syntax check PASSED: 135 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`188 passed, 0 baseline warnings, 0 failed`).
+    4. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`35/35 PASS | 0 FINDINGS` — `Critical: 0, High: 0, Medium: 0, Low: 0`).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`).
+  - **اقدام عملی بعدی: اقدام ۹.۱.۲** *(تولید ۳ تصویر مکمل `v5-agentic-coach-preview.webp`، `v5-autosync-security-art.webp` و `v5-about-architecture.webp` در `/public/assets/seo/`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۹.۱.۲`: تولید، بهینه‌سازی `.webp` و بازبینی بصری ۳ دارایی مکمل محصول (`۵۳ / ۵۹` — فاز ۹: `۲ / ۸` · `گام ۹.۱` 🟡):**
+  - **دارایی‌های ساخته‌شده در `/public/assets/seo/` (کیفیت `84` با `webp:method=6` و حذف فایل‌های میانی `.jpg`):**
+    1. `/public/assets/seo/v5-agentic-coach-preview.webp`: **`1120×700` WEBP** · **`14,792 B` (`14.4 KiB`)** *(سقف مشخصات: `<= 85 KB` ✅)*
+    2. `/public/assets/seo/v5-autosync-security-art.webp`: **`720×720` WEBP** · **`21,960 B` (`21.4 KiB`)** *(سقف مشخصات: `<= 55 KB` ✅)*
+    3. `/public/assets/seo/v5-about-architecture.webp`: **`1200×675` WEBP** · **`18,610 B` (`18.2 KiB`)** *(سقف مشخصات: `<= 80 KB` ✅)*
+  - **کنترل کیفیت بصری و خط‌قرمزها:** هر ۳ تصویر مستقیماً بازبینی شدند؛ بدون هیچ متن ناخوانا، لوگوی کپی‌رایت‌شده یا نشت کلاب ۵v۵ هستند و کاملاً با پالت `#090d11` / `#c8f36b` / `#38bdf8` هم‌خوانی دارند (مجموع ۷ تصویر تولیدشده تا این لحظه همگی در `/public/assets/seo/` ذخیره شده‌اند).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`).
+    2. `compile_applet` & `lint_applet`: **PASSED** (`Syntax check PASSED: 135 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`188 passed, 0 baseline warnings, 0 failed`).
+    4. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`35/35 PASS | 0 FINDINGS` — `Critical: 0, High: 0, Medium: 0, Low: 0`).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`).
+  - **اقدام عملی بعدی: اقدام ۹.۱.۳** *(ساخت ۲ کارت اجتماعی `v5-og-en.webp` و `v5-og-fa.webp` با چیدمان `LTR`/`RTL`، حذف هر مرجع تصویر شکسته و بستن `گام ۹.۱`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۹.۱.۳` و بستن رسمی **`گام ۹.۱`** (`۵۴ / ۵۹` — `۱۹ / ۲۰` گام ✅ · فاز ۹: `۳ / ۸`):**
+  - **دارایی‌های ساخته‌شده و ممیزی‌شده در `/public/assets/seo/` (با کیفیت `84`, `webp:method=6`، و ترکیب پس‌زمینهٔ رادار + تایپوگرافی تمیز PangoCairo و نشان برداری اختصاصی بدون هیچ نام/نشان کلاب ۵v۵):**
+    1. `/public/assets/seo/v5-og-en.webp`: **`1200×630` WEBP** · **`49,202 B` (`48.0 KiB`)** *(سقف مشخصات: `<= 95 KB` ✅؛ چیدمان `LTR` چپ‌چین)*
+    2. `/public/assets/seo/v5-og-fa.webp`: **`1200×630` WEBP** · **`43,942 B` (`42.9 KiB`)** *(سقف مشخصات: `<= 95 KB` ✅؛ چیدمان آینه‌ای `RTL` راست‌چین با شکل‌دهی کامل فارسی)*
+  - **ممیزی کامل بودجه و سلامت مراجع تصاویر (تمام `۹ / ۹` دارایی `v5-*.webp` آماده ✅):**
+    - مجموع حجم بالای تا دسکتاپ (`brand-logo-128.webp` [`8,928 B`] + `v5-hero-stage.webp` [`36,222 B`]): **`45,150 B` (`44.1 KiB`) <= `140 KB` ✅**.
+    - تمام ۹ تصویر جدید `v5-*.webp` زیر سقف مشخص‌شده قرار دارند (`14.4 KiB` تا `48.0 KiB`) و تا زمان جایگزینی کامل در `گام ۹.۲`، هیچ مرجع شکسته به تصاویر `/assets/seo/` در کد `public/` یا `server/` وجود ندارد (`0` خطای مرجع SEO).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`).
+    2. `compile_applet` & `lint_applet`: **PASSED** (`Syntax check PASSED: 135 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`188 passed, 0 baseline warnings, 0 failed`).
+    4. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`35/35 PASS | 0 FINDINGS` — `Critical: 0, High: 0, Medium: 0, Low: 0`).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`).
+  - **اقدام عملی بعدی: اقدام ۹.۲.۱** *(بازطراحی `/public/landing.html`، `/public/css/landing.css` و `/server/seo/landing-slots.js` با چیدمان و کپی `v5.0`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۹.۲.۱`: بازطراحی لندینگ اصلی `v5.0`، همگام‌سازی JSON-LD/FAQ و اتصال کامل تصاویر `.webp` (`۵۵ / ۵۹` — فاز ۹: `۴ / ۸` · `گام ۹.۲` 🟡):**
+  - **فایل‌های دست‌خورده:**
+    1. `/public/landing.html`: افزودن preload تصویر Hero (`/assets/seo/v5-hero-stage.webp`)، حفظ دقیق `loading="eager" fetchpriority="high"` **فقط** روی تصویر Hero و `loading="lazy" decoding="async"` روی ۹ تصویر دیگر با ابعاد صریح (`width`/`height`) برای `CLS = 0`؛ افزودن دکمهٔ ثانویهٔ پیش‌نمایش زنده به `/sample` در Hero/منو/CTA پایانی؛ چیدمان بخش‌های `4-item Trust Strip`، Bento (`MatchMind Rating & Swing`، `Calibrated Aim & Hitbox`، `8-Rule Mistake Finder`)، `Adaptive 64Hz Replay`، `Agentic AI Coach`، `Auto-Sync & Zero-Secrets`، ویترین ایزولهٔ `5v5` (با حفظ دقیق لینک قرارداد `<a class="showcase-link" href="/lobby"><span class="showcase-dot"`) و آکاردئون `7`-موردی `FAQ`.
+    2. `/public/css/landing.css`: استایل منطقی `RTL/LTR` برای کارت‌ها و splitهای `v5.0`، قفل نسبت تصویر (`16/10`، `16/9`، `4/3`، `1/1`)، حذف نوار تزئینی جانبی `.showcase-band` و `text-wrap: balance` برای تیتر Hero.
+    3. `/server/seo/landing-slots.js`: کپی کامل دوزبانهٔ `EN`/`FA` مطابق بخش ۴.B از `V5_LANDING_SEO_AND_ASSETS_SPEC.md` با `۰` توکن جایگزین‌نشده و ایزوله‌سازی مطلق فضای شخصی از کلاب ۵v۵.
+    4. `/server/seo/meta.js` و `/server/seo/schemas.js`: به‌روزرسانی `LANDING_FAQ_ITEMS` (هم‌متن ۷/۷ بین HTML و `FAQPage` JSON-LD در `en` و `fa`)، کارت‌های `v5-og-en.webp` / `v5-og-fa.webp` در `SEO_PAGE_DEFS.home` و فهرست قابلیت‌های `v5.0` در `WebApplication` JSON-LD.
+    5. `/public/sw.js`: ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v108` به **`cs2-lobby-pwa-v109`**.
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. تست مستقیم رندر SSR روی `renderLandingPageHtml` (`en` و `fa`): `SSR_LANDING_OK` (`10` تصویر با ابعاد صریح، تنها `1` تصویر eager/high-priority روی `v5-hero-stage.webp`، مطابقت `7/7` FAQ با JSON-LD، `0` کاراکتر فارسی در `en` و `0` نشت کلاب/«لابی» در بخش شخصی).
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`).
+    3. `compile_applet` & `lint_applet`: **PASSED** (`Syntax check PASSED: 135 JS files verified cleanly` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`188 passed, 0 baseline warnings, 0 failed`).
+    5. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`35/35 PASS | 0 FINDINGS` — `Critical: 0, High: 0, Medium: 0, Low: 0`).
+    6. `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`).
+  - **اقدام عملی بعدی: اقدام ۹.۲.۲** *(بازطراحی `/public/about.html`، `/public/privacy.html` و `/server/seo/legal-slots.js` با تصویر `v5-about-architecture.webp` و شفاف‌سازی معماری `v5.0`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۹.۲.۲`: بازطراحی صفحات `/about` و `/privacy` با معماری `v5.0`، تصویر `v5-about-architecture.webp` و رندر ایزولهٔ دوزبانه (`۵۶ / ۵۹` — فاز ۹: `۵ / ۸` · `گام ۹.۲` 🟡):**
+  - **فایل‌های دست‌خورده:**
+    1. `/public/about.html`: چیدمان تک‌زبانه‌شدهٔ منطبق با `LOCALE` (`dir="ltr"`/`dir="rtl"` بدون متن مخلوط)، نمایش تصویر معماری `/assets/seo/v5-about-architecture.webp` (`1200×675`، `loading="lazy"`، `decoding="async"`، `referrerpolicy="no-referrer"`)، شبکهٔ ۴ ستون کلیدی (`MatchMind Rating + Swing`، `Zero-Hallucination & ttd_confidence`، `replay.bin.gz + Agentic Coach`، `Docker + Redis`)، دکمهٔ `/sample` در Hero/فوتر و حفظ دقیق لینک ویترین `<a class="showcase-link" href="/lobby">`.
+    2. `/public/privacy.html`: چیدمان پاک‌سازی‌شده با تفکیک کامل `EN` (`/privacy`) و `FA` (`/fa/privacy`) و صفر کاراکتر فارسی در مسیر `en`، بخش `Access Summary` همراه تصویر `/assets/seo/v5-autosync-security-art.webp` (`720×720`، `loading="lazy"`), توضیح جامع اسکوپ `drive.file`، توکن RAM-only (صفر Refresh Token)، صندوق‌های `AES-256-GCM + AAD` (`/vault/gemini`، `/vault/sync`)، صف معلق موقت `Option A` (`/users/{uid}/pending_imports/{importId}` با `TTL 7 روز`)، جدول کامل مسیرهای Firestore و حذف یک‌کلیکی.
+    3. `/public/css/pages/legal.css`: اضافه شدن استایل منطقی `RTL/LTR` برای `.legal-visual-card`، `.legal-arch-media` (نسبت `16/9`)، `.legal-pillars` و `.legal-summary-split` + `.legal-security-art` (`1/1`) با `CLS = 0`.
+    4. `/server/seo/legal-slots.js` و `/server/seo/meta.js`: کپی نهایی `EN`/`FA` برای `about` و `privacy` بدون توکن جایگزین‌نشده، عنوان‌های سئوی `50–53` کاراکتری، توضیحات `137–152` کاراکتری، کارت‌های `v5-og-en.webp` / `v5-og-fa.webp` و صفر استفاده از «لابی» یا نام‌های تیم کلاب ۵v۵.
+    5. `/public/sw.js`: ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v109` به **`cs2-lobby-pwa-v110`**.
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. تست مستقیم رندر SSR روی `renderLegalPageHtml` (`about`/`privacy` × `en`/`fa`): `SSR_LEGAL_OK` (`0` توکن باقی‌مانده، `0` کاراکتر فارسی در `en`، `0` واژهٔ «لابی» یا نام کلاب در بخش شخصی، ابعاد و مسیر `v5-*.webp` و OG کارت `v5-og-*` همگی تأییدشده).
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`).
+    3. `compile_applet` & `lint_applet`: **PASSED** (`Syntax check PASSED: 135 JS files verified cleanly` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`188 passed, 0 baseline warnings, 0 failed`).
+    5. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`35/35 PASS | 0 FINDINGS` — `Critical: 0, High: 0, Medium: 0, Low: 0`).
+    6. `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`).
+  - **اقدام عملی بعدی: اقدام ۹.۲.۳** *(افزودن ۳ صفحهٔ تخصصی `/cs2-2d-replay`، `/cs2-ai-coach` و `/cs2-aim-mechanics` و معادل‌های `/fa/*` با اسکیمای JSON-LD و `sitemap.xml`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۹.۲.۳` و بستن رسمی `گام ۹.۲` (`۵۷ / ۵۹` — `۱۹ / ۲۰` گام ✅ · فاز ۹: `۶ / ۸`):**
+  - **فایل‌های دست‌خورده:**
+    1. `/server/seo/meta.js`: افزودن تعریف سئوی `cs2-2d-replay`، `cs2-ai-coach` و `cs2-aim-mechanics` (`EN`/`FA`) با طول استاندارد `<title>` و `<meta name="description">` و کارت‌های اجتماعی `v5-og-en.webp` / `v5-og-fa.webp`.
+    2. `/server/seo/schemas.js`: افزودن `buildSoftwareApplicationSchema` و `buildHowToSchema` و ارتقای `buildFeaturePageJsonLdGraph` برای تولید کامل `@graph` شامل `WebSite`, `WebPage`, `WebApplication`, `SoftwareApplication`, `HowTo`, `BreadcrumbList` و `FAQPage`.
+    3. `/server/seo/feature-slots.js`: افزودن کپی کامل `EN`/`FA`، کارت‌های فنی، جدول مشخصات، `4` FAQ هم‌متن با JSON-LD و راهنمای ۳مرحله‌ای `HowTo` برای هر ۳ صفحهٔ جدید (`/cs2-2d-replay` با `v5-replay-64hz-preview.webp`، `/cs2-ai-coach` با `v5-agentic-coach-preview.webp`، `/cs2-aim-mechanics` با `v5-aim-hitbox-preview.webp`) + جایگزینی تصویر Hero صفحهٔ `/cs2-demo-analyzer` با `v5-rating-swing-preview.webp` و پیوندسازی متقابل بین هر ۶ صفحهٔ سئو و اسلات‌های محلی‌شدهٔ `/about` و `/privacy`.
+    4. `/public/feature-page.html` و `/server/seo/ssr-pages.js`: حذف نقطهٔ تزئینی Hero (با حفظ لینک ویترین ۵v۵)، افزودن `referrerpolicy="no-referrer"` و دکمهٔ ثانویهٔ `/sample`، محلی‌سازی لینک‌های فوتر/کشو و تزریق کامل اسکیمای ۷تایی در `renderFeaturePageHtml`.
+    5. `/server/routes/pages.routes.js`، `/server/seo/sitemap.js`، `/public/robots.txt`، `/public/i18n/i18n.js` و `/public/sw.js`: ثبت روت‌های `/cs2-2d-replay`, `/cs2-ai-coach`, `/cs2-aim-mechanics` (+ `/fa/*`) با `hreflang` متقابل در `sitemap.xml`، مجوز خزش در `robots.txt` و `PUBLIC_NAV_ROUTES`، تشخیص خودکار زبان `en` و ارتقای `CACHE_NAME` از `cs2-lobby-pwa-v110` به **`cs2-lobby-pwa-v111`**.
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. تست مستقیم رندر SSR روی هر ۶ صفحهٔ تخصصی × `en`/`fa` (`12` صفحه) + لندینگ + `about`/`privacy` + `sample` + `sitemap.xml` + `robots.txt`: **PASSED** (`0` توکن جایگزین‌نشده، اسکیمای ۷تایی `WebSite,WebPage,WebApplication,SoftwareApplication,HowTo,BreadcrumbList,FAQPage` در هر `12` صفحه، هم‌متنی ۱۰۰٪ FAQ، وجود تصاویر preload روی دیسک، `0` فارسی در `en` و `0` نشت کلاب/«لابی»).
+    2. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`).
+    3. `compile_applet` & `lint_applet`: **PASSED** (`Syntax check PASSED: 135 JS files verified cleanly` + `eslint firestore.rules`).
+    4. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`188 passed, 0 baseline warnings, 0 failed`).
+    5. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`35/35 PASS | 0 FINDINGS` — `Critical: 0, High: 0, Medium: 0, Low: 0`).
+    6. `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`).
+  - **اقدام عملی بعدی: اقدام ۹.۳.۱** *(ممیزی سئوی فنی، بودجهٔ CWV و همگام‌سازی نهایی مستندات `PROJECT_MAP.md`، `CODING_CONVENTIONS.md`، `DOCS_INDEX.md` و `AGENTS.md`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۹.۳.۱`: ممیزی سئوی فنی، بودجهٔ CWV و همگام‌سازی نهایی مستندات هسته‌ای با `v5.0` (`۵۸ / ۵۹` — فاز ۹: `۷ / ۸` · `گام ۹.۳` 🟡):**
+  - **فایل‌های دست‌خورده:**
+    1. `/server/seo/meta.js`: یکسان‌سازی `ogImages` صفحات قدیمی‌تر (`cs2-demo-analyzer`، `cs2-radar-heatmap`، `cs2-rank-benchmarks`، `sample`) و fallback پیش‌فرض `ogImagePath` روی دارایی‌های نهایی **`/assets/seo/v5-og-en.webp`** و **`/assets/seo/v5-og-fa.webp`**.
+    2. `/AGENTS.md`: به‌روزرسانی نمای کلی دو فضای ایزوله (`todos`، `pending_imports`، `replay.bin.gz`)، وضعیت مخزن (`135` فایل JS، کلاینت `3,070` کلید / `53` namespace، سرور `198` کلید، سرویس‌ورکر `cs2-lobby-pwa-v111`)، خط‌قرمزهای `v5.0` (`ai-tools/registry.js`، `queue-adapter.js`، `providers/*`، `ttd_confidence` و جداسازی سئو/شخصی) و دستورات کامل گیت تأیید (`security_redteam_test.mjs`، `v5_schema_contract_test.mjs`، `calibration_audit_test.mjs`، `firestore.rules.test.ts`).
+    3. `/docs/DOCS_INDEX.md`: به‌روزرسانی ارجاع‌های `STATUS.md` به `v5.0` (`۱۰` فاز، `۲۰` گام، `۵۹` اقدام عملی)، اصلاح شمارندهٔ اسناد (`25` سند واقعی روی دیسک) و ارتقای وضعیت اسناد `V5_*.md` و راهنمای خودمیزبانی به حالت پیاده‌سازی‌شده و فعال.
+    4. `/docs/CODING_CONVENTIONS.md`: به‌روزرسانی سرآیند نسخه (`v5.0` و `SW v111`)، خط‌شمار دقیق فایل‌های هسته‌ای (`server.js` `127` خط، `radar-map.js` `6,558` خط، `i18n.js` `6,784` خط / `3,070` کلید / `53` namespace، `node_pipeline.mjs` `9,792` خط)، استانداردهای ماژول‌های جدید (`ai-tools/registry.js`، `providers/registry.js`، `queue-adapter.js`، CSP/CSRF در `security-headers.js`، TTL `7d` برای `pending_imports` و برچسب `ttd_confidence`) و گیت‌های به‌روز در دستورالعمل افزودن قابلیت.
+    5. `/docs/PROJECT_MAP.md`: همگام‌سازی کامل با ساختار نهایی `v5.0` (سرویس‌ورکر `v111` با `84` asset و پوشش `51/51` فایل `/public/js/`، `79` فایل بک‌اند `/server/`، دپلویمنت `deploy/`، درخت واقعی پوشه‌ها و جدول جستجوی سریع و مرجع تست‌ها).
+  - **نتیجهٔ ممیزی سئوی فنی، بودجهٔ `CWV` و لینک مستندات:**
+    1. **ممیزی `20` صفحهٔ SSR عمومی (`/`، `/fa`، `/about`، `/fa/about`، `/privacy`، `/fa/privacy`، `/sample` (`en`/`fa`) و `6` صفحهٔ تخصصی سئو در `en` و `fa`) + `sitemap.xml` (`20` URL با `hreflang`) + `robots.txt`:** `۰` خطا (`seoIssues: []`)، `۰` توکن جایگزین‌نشده، طول `<title>` بین `48–58` کاراکتر، `<meta description>` بین `130–155` کاراکتر، کارت `v5-og-en.webp`/`v5-og-fa.webp` در تمام `20` رندر، `۰` کاراکتر فارسی در صفحات `en` و `۰` واژهٔ «لابی» یا نام کلاب ۵v۵.
+    2. **بودجهٔ `CWV` (`LCP < 2.0s` / `CLS = 0`):** هر تصویر دارای `width` و `height` صریح و فایل معتبر روی دیسک؛ حداکثر `1` تصویر `loading="eager" fetchpriority="high"` در هر صفحه؛ حجم بالای تا (`above-the-fold`) بین **`8.7 KiB` تا `62.2 KiB <= 140 KB`** (`home`: `44.1 KiB`).
+    3. **صحت لینک‌های داخلی مستندات (`AGENTS.md`، `DOCS_INDEX.md`، `CODING_CONVENTIONS.md`، `PROJECT_MAP.md`):** تمامی لینک‌های نسبی به فایل‌های واقعی روی دیسک اشاره دارند (`brokenLinks: []`).
+  - **نتیجهٔ تمام گیت‌های تأیید (همگی ۱۰۰٪ سبز):**
+    1. `npm run i18n:check`: **PASSED** (کلاینت `fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`).
+    2. `compile_applet` & `lint_applet`: **PASSED** (`Syntax check PASSED: 135 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`188 passed, 0 baseline warnings, 0 failed`).
+    4. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`35/35 PASS | 0 FINDINGS` — `Critical: 0, High: 0, Medium: 0, Low: 0`).
+    5. `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`).
+  - **اقدام عملی بعدی: اقدام ۹.۳.۲** *(اجرای گیت رگرسیون پایانی کامل، ثبت جدول مقایسهٔ `v4.0 → v5.0` در بخش ۶ و بستن رسمی `v5.0` — `۵۹ / ۵۹ ✅`)*
+
+- **۲۴ دسامبر ۲۰۲۶ — تکمیل `اقدام ۹.۳.۲` و بستن رسمی **`MatchMind CS2 v5.0` (`۵۹ / ۵۹ ✅` — `۲۰ / ۲۰` گام ✅ · فازهای `۰` تا `۹` ✅)** :**
+  - **فایل‌های نهایی به‌روزرسانی‌شده برای بستن رسمی نسخه:** `/STATUS.md`، `/docs/PROJECT_MAP.md` (`۵۹ / ۵۹ ✅`) و `/AGENTS.md`.
+  - **جدول مقایسهٔ نهایی تکامل پروژه (`v4.0` → `v5.0`):**
+
+    | محور و شاخص کلیدی | خط مبنا در `v4.0` (آغاز `v5.0`) | وضعیت نهایی در **`v5.0`** (`۵۹ / ۵۹ ✅`) |
+    | :--- | :--- | :--- |
+    | **دقت کالیبراسیون `TTD` بدون `spotted_by`** | `MAE = 869.1 ms` · میانه `1500 ms` · خطای انسداد `15/15 (100%)` · بدون برچسب اطمینان | **`MAE = 0.3 ms` (`-99.97%`)** · میانه `375 ms` · **`0/15 (0% FP)`** + فیلتر اسموک/فلش/وال‌بنگ/عمودی + `ttd_confidence` و `time_to_first_shot_ms` + گارد ضدتوهم AI |
+    | **سیستم ریتینگ و تحلیل نوسان راند** | بدون ریتینگ تک‌عددی استاندارد و بدون احتمال برد راندی | **`MatchMind Rating`** (`1.00`-محور، ۵ ستون + تفکیک `CT/T`، `null`-safe) + جدول قطعی `win_prob_table.mjs`، **`Round Swing`** و نمودار تعاملی `swing-chart.js` + اتصال پرش به راند |
+    | **نرخ و قالب پخش ۲بعدی (`2D Replay`)** | نرخ ثابت `4Hz` (`16` تیک) و `snapshots_by_player` حجیم داخل `deep.json` | **نرخ تطبیقی `64Hz` در درگیری‌ها** + کدک باینری **`MMR1` (`replay.bin.gz`)**: کاهش **`deep.json` از `4.89–6.41 MB` به `1.23–1.66 MB` (`-75%`)** و بستهٔ کل **`-61%`** + **`Ghost Path Overlay`** |
+    | **مقیاس‌پذیری و خودمیزبانی (`Self-Hosting`)** | صف درون‌حافظه‌ای تک‌پردازشی + پارس بدون کانتینر و deduplication | رابط واحد `queue-adapter.js` (`Memory` / `Redis`) + `APP_ROLE=all\|web\|worker` + `lbzip2` ایمن (`shell:false`) + **`match_hash dedupe` (`24h`)** + `/deploy/` (`Docker`, `Compose`, `Caddy`) + `GET /api/health` |
+    | **مربی هوشمند عاملی (`Agentic Coach`)** | چت متنی کنار برنامه بدون اجرای اکشن داخل فضای کار | **`6` ابزار Allowlisted** در `ai-tools/registry.js` (حداکثر `3` فراخوانی/نوبت، پیش‌نمایش و تأیید `HITL` کاربر برای پرش رادار، تخته تاکتیک، اهداف و To-Do) + گارد مالکیت و صفر نشت کلاب |
+    | **اتوماسیون همگام‌سازی و لیگ‌ها** | همگام‌سازی دستی/تکی برای Steam و FACEIT | همگام‌سازی بی‌کلیک **`Option A`** (`/pending_imports/*` با `TTL 7d` و صفر Refresh Token درایو) + **`ProviderAdapter`** برای **`6` لیگ** (پشتیبانی کامل **`ESEA` از `FACEIT`** و اسکلت ثبت‌شدهٔ `Renown`/`Gamers Club`/`Esportal`) + اسکاوتینگ حریفان و برنامهٔ تمرین هفتگی + کارت اشتراک JPEG |
+    | **سخت‌سازی امنیتی و تست نفوذ `Red-Team`** | قوانین پایه بدون مجموعهٔ تست حملهٔ متمرکز | تست خودکار **`security_redteam_test.mjs` (`RT-1..RT-8` — `35/35 PASS, 0 Findings`)**، CSP سخت بدون `unsafe-eval`/`unsafe-inline`، گارد `Origin/CSRF`، ضد-SSRF IPv4/IPv6 و ۱۰۰٪ رد کلید در مرورگر |
+    | **ویترین عمومی، تصویرسازی و سئو** | ۷ تصویر قدیمی و ۳ صفحهٔ تخصصی | **`9` دارایی جدید `v5-*.webp`** (بالای تا `<= 62.2 KiB <= 140 KB` · `CLS = 0`) + بازطراحی `/`, `/fa`, `/about`, `/privacy` و **`6×2` صفحهٔ تخصصی سئو (`20` URL در `sitemap.xml`)** + اسکیمای کامل JSON-LD و صفر نشت کلاب |
+    | **پوشش کد، دوزبانه‌سازی و کش آفلاین** | `113` فایل JS · `2,790` / `157` کلید `i18n` · `146` تست قراردادی · `10` تست Firestore · `SW v89` | **`135` فایل JS** · **`3,070` / `198` کلید `i18n`** (`53` namespace) · **`188` تست قراردادی** · **`11` تست Firestore (`127 expect()`)** · **`0` آسیب‌پذیری در `120` پکیج** · **`SW cs2-lobby-pwa-v111` (`84` asset)** |
+
+  - **نتیجهٔ کامل تمام گیت‌های رگرسیون نهایی `v5.0` (همگی ۱۰۰٪ سبز — `0 failed`):**
+    1. `npm run i18n:check`: **PASSED** (`fa=3070, en=3070` در `53` namespace، HTML `unique=497, missingFa=0, missingEn=0`، سرور `fa=198, en=198`, `persianInEn=0`).
+    2. `compile_applet` & `lint_applet`: **PASSED** (`135 JS files verified cleanly` + `eslint firestore.rules`).
+    3. `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (**`188 passed, 0 baseline warnings, 0 failed`**).
+    4. `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (**`35/35 PASS | 0 FINDINGS`** — `Critical: 0, High: 0, Medium: 0, Low: 0`).
+    5. `node demo-extractor/tests/calibration_audit_test.mjs --max-mae=434.5 --max-fp-rate=0`: **PASSED** (**`MAE = 0.3 ms`**, **`Occlusion FP = 0/15 (0%)`**).
+    6. `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (**`11 passed, 0 failed`**, `overview $defs=56`, `deep $defs=34`).
+    7. `node demo-extractor/tests/v4_metrics_harness_test.mjs` & `mistakes_unit_test.mjs`: **PASSED** (`ovErrs=0, dpErrs=0` و **`9/9 passed`**).
+    8. `bun test firestore.rules.test.ts`: **PASSED** (**`11 pass, 0 fail, 127 expect()`**).
+    9. `bun audit --prod`: **PASSED** (`No vulnerabilities found`, `120 packages checked`).
+  - **اقدام عملی بعدی: ندارد — نقشهٔ راه `MatchMind CS2 v5.0` با `۵۹ / ۵۹ ✅` به‌صورت کامل بسته شد.**

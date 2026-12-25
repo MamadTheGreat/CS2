@@ -125,6 +125,42 @@ export function registerPageRoutes(app, { rootDir, express }) {
       locale: 'fa',
       crumbName: 'معیارهای رنک CS2',
     },
+    {
+      path: '/cs2-2d-replay',
+      pageKey: 'cs2-2d-replay',
+      locale: 'en',
+      crumbName: '2D Round Replay (64Hz)',
+    },
+    {
+      path: '/fa/cs2-2d-replay',
+      pageKey: 'cs2-2d-replay',
+      locale: 'fa',
+      crumbName: 'ریپلی ۲بعدی ۶۴ تیک',
+    },
+    {
+      path: '/cs2-ai-coach',
+      pageKey: 'cs2-ai-coach',
+      locale: 'en',
+      crumbName: 'Interactive AI Coach',
+    },
+    {
+      path: '/fa/cs2-ai-coach',
+      pageKey: 'cs2-ai-coach',
+      locale: 'fa',
+      crumbName: 'مربی هوشمند تعاملی',
+    },
+    {
+      path: '/cs2-aim-mechanics',
+      pageKey: 'cs2-aim-mechanics',
+      locale: 'en',
+      crumbName: 'Aim Mechanics & Hitbox',
+    },
+    {
+      path: '/fa/cs2-aim-mechanics',
+      pageKey: 'cs2-aim-mechanics',
+      locale: 'fa',
+      crumbName: 'مکانیک ایم و Hitbox',
+    },
   ];
 
   for (const route of featureRoutes) {

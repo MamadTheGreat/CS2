@@ -40,6 +40,7 @@ import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget
 import { addPracticeTodos } from '../components/todo-card.js';
 import { mountAutoSyncBar } from '../components/auto-sync-bar.js';
 import { exportMatchShareCardJpeg } from '../components/share-card-export.js';
+import { computePersonalOpponentScouting } from '../components/opponent-scouting.js';
 import {
   computeLobbyHealthSummary,
   getCachedLobbyHealthSnapshot,
@@ -203,10 +204,10 @@ export async function mount(ctx) {
     ctx?.query?.bannedOnly === '1' ||
     ctx?.query?.bannedOnly === 'true' ||
     ctx?.query?.flagged === '1';
-  const initialArchiveView =
-    !matchId && String(ctx?.query?.view || '').toLowerCase() === 'teammates'
-      ? 'teammates'
-      : 'matches';
+  const rawArchiveView = String(ctx?.query?.view || '').toLowerCase();
+  const initialArchiveView = !matchId && (rawArchiveView === 'teammates' || rawArchiveView === 'scouting')
+    ? rawArchiveView
+    : 'matches';
 
   const rawReplayFlag = String(ctx?.query?.replay || '').toLowerCase();
   const rawQueryRound = Number(ctx?.query?.round);
@@ -270,6 +271,14 @@ export async function mount(ctx) {
       sort: 'games',
       progress: { done: 0, total: 0 },
       matrix: null,
+      message: '',
+    },
+    scouting: {
+      status: 'idle',
+      sort: 'games',
+      query: '',
+      progress: { done: 0, total: 0 },
+      report: null,
       message: '',
     },
     activeMatch: null,
@@ -631,6 +640,103 @@ export async function mount(ctx) {
     }
   };
 
+  let scoutingScanRunning = false;
+  const scanPersonalOpponents = async ({ force = false } = {}) => {
+    if (disposed || matchId || scoutingScanRunning) return;
+    if (!force && localState.scouting.status === 'ready') return;
+
+    const list = Array.isArray(localState.matches) ? localState.matches : [];
+    const demoMatches = list.filter((m) => Boolean(m?.demoArchive?.overviewFileId));
+    if (!demoMatches.length) {
+      localState.scouting = {
+        ...localState.scouting,
+        status: 'no_demos',
+        progress: { done: 0, total: 0 },
+        report: null,
+        message: '',
+      };
+      render();
+      return;
+    }
+
+    if (!getDriveAccessToken()) {
+      localState.scouting = {
+        ...localState.scouting,
+        status: 'drive_disconnected',
+        progress: { done: 0, total: demoMatches.length },
+        report: null,
+        message: '',
+      };
+      render();
+      return;
+    }
+
+    scoutingScanRunning = true;
+    localState.scouting = {
+      ...localState.scouting,
+      status: 'loading',
+      progress: { done: 0, total: demoMatches.length },
+      message: '',
+    };
+    render();
+
+    const overviewsByMatchId = {};
+    const deepsByMatchId = {};
+    let cursor = 0;
+    let done = 0;
+    const workerCount = Math.min(3, demoMatches.length);
+
+    try {
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < demoMatches.length && !disposed) {
+            const idx = cursor;
+            cursor += 1;
+            const m = demoMatches[idx];
+            const mid = String(m?.id || '').trim();
+            const da = m?.demoArchive || {};
+            const [ov, dp] = await Promise.all([
+              da.overviewFileId ? loadDriveJsonCached(da.overviewFileId).catch(() => null) : Promise.resolve(null),
+              da.deepFileId ? loadDriveJsonCached(da.deepFileId).catch(() => null) : Promise.resolve(null),
+            ]);
+            if (mid && ov && typeof ov === 'object') overviewsByMatchId[mid] = ov;
+            if (mid && dp && typeof dp === 'object') deepsByMatchId[mid] = dp;
+            done += 1;
+            if (!disposed) {
+              localState.scouting.progress = { done, total: demoMatches.length };
+              if (localState.archiveView === 'scouting') render();
+            }
+          }
+        })
+      );
+      if (disposed) return;
+      const report = computePersonalOpponentScouting(list, {
+        overviewsByMatchId,
+        deepsByMatchId,
+        focusPlayer: getActivePlayer(),
+        minGames: 3,
+      });
+      localState.scouting = {
+        ...localState.scouting,
+        status: 'ready',
+        progress: { done: demoMatches.length, total: demoMatches.length },
+        report,
+        message: '',
+      };
+    } catch (err) {
+      if (!disposed) {
+        localState.scouting = {
+          ...localState.scouting,
+          status: 'error',
+          message: err?.message || '',
+        };
+      }
+    } finally {
+      scoutingScanRunning = false;
+      if (!disposed) render();
+    }
+  };
+
   const ensureMatchReplayHydrated = async (match, baseDeepDoc) => {
     const da = match?.demoArchive || {};
     const replayFileId = String(da.replayFileId || '').trim();
@@ -865,6 +971,8 @@ export async function mount(ctx) {
       }
     } else if (!matchId && localState.archiveView === 'teammates' && localState.teammates.status === 'idle') {
       void scanFrequentTeammates();
+    } else if (!matchId && localState.archiveView === 'scouting' && localState.scouting.status === 'idle') {
+      void scanPersonalOpponents();
     }
   };
 
@@ -874,11 +982,12 @@ export async function mount(ctx) {
 
     const archiveViewBtn = target.closest('[data-archive-view]');
     if (archiveViewBtn && !matchId) {
-      const nextView = archiveViewBtn.getAttribute('data-archive-view') === 'teammates' ? 'teammates' : 'matches';
+      const rawNext = String(archiveViewBtn.getAttribute('data-archive-view') || '');
+      const nextView = rawNext === 'teammates' || rawNext === 'scouting' ? rawNext : 'matches';
       if (nextView !== localState.archiveView) {
         localState.archiveView = nextView;
         if (typeof window !== 'undefined' && window.history?.replaceState) {
-          const nextUrl = nextView === 'teammates' ? '/matches?view=teammates' : '/matches';
+          const nextUrl = nextView === 'matches' ? '/matches' : `/matches?view=${nextView}`;
           try {
             window.history.replaceState({ path: nextUrl }, '', nextUrl);
           } catch {}
@@ -886,6 +995,8 @@ export async function mount(ctx) {
         render();
         if (nextView === 'teammates' && (localState.teammates.status === 'idle' || localState.teammates.status === 'drive_disconnected')) {
           void scanFrequentTeammates();
+        } else if (nextView === 'scouting' && (localState.scouting.status === 'idle' || localState.scouting.status === 'drive_disconnected')) {
+          void scanPersonalOpponents();
         }
       }
       return;
@@ -911,6 +1022,30 @@ export async function mount(ctx) {
         const prompt = isFa
           ? 'بر اساس ماتریس هم‌تیمی‌های مکرر شخصی من در CS2 Data، بگو با کدام هم‌تیمی‌ها بیشترین هم‌افزایی و نرخ برد را دارم و در ترید یا هم‌تیمی‌فلش روی چه نکته‌ای تمرکز کنم؟'
           : 'Based on my personal Frequent Teammates matrix in CS2 Data, which teammates give me the best win-rate synergy and what should I adjust in mutual trades or team flashes?';
+        openChatWithPrompt({
+          prompt,
+          context: { dataSource: 'personal', scope: { mode: 'all' } },
+        });
+        return;
+      }
+    }
+
+    const scoutActionBtn = target.closest('[data-scout-action]');
+    if (scoutActionBtn) {
+      const scAct = scoutActionBtn.getAttribute('data-scout-action');
+      if (scAct === 'scan') {
+        void scanPersonalOpponents({ force: true });
+        return;
+      }
+      if (scAct === 'ask-coach') {
+        const isFa = getLocale() === 'fa';
+        const ops = Array.isArray(localState.scouting.report?.opponents)
+          ? localState.scouting.report.opponents.slice(0, 3)
+          : [];
+        const summary = ops.map((o) => `${o.name} (${o.games_against}g, WR ${o.win_rate_against_pct ?? '—'}%, ADR ${o.avg_adr ?? '—'})`).join(', ');
+        const prompt = isFa
+          ? `بر اساس تاریخچهٔ شخصی CS2 Data من، این حریف‌های تکراری (حداقل ۳ بازی) را تحلیل کن و یک ضد‌تاکتیک عملی بده: ${summary}`
+          : `Based strictly on my personal CS2 Data demos, suggest concrete counter-tactics against my recurring opponents (3+ games): ${summary}`;
         openChatWithPrompt({
           prompt,
           context: { dataSource: 'personal', scope: { mode: 'all' } },
@@ -1108,6 +1243,8 @@ export async function mount(ctx) {
             }
           } else if (localState.archiveView === 'teammates') {
             void scanFrequentTeammates({ force: true });
+          } else if (localState.archiveView === 'scouting') {
+            void scanPersonalOpponents({ force: true });
           }
         } catch (err) {
           toast(err?.message || 'Could not connect Google Drive', 'danger');
@@ -1116,6 +1253,15 @@ export async function mount(ctx) {
       }
       if (act === 'teammates-scan') {
         void scanFrequentTeammates({ force: true });
+        return;
+      }
+      if (act === 'scout-scan') {
+        void scanPersonalOpponents({ force: true });
+        return;
+      }
+      if (act === 'scout-clear-query') {
+        localState.scouting.query = '';
+        render();
         return;
       }
       if (act === 'teammates-min-2') {
@@ -1253,6 +1399,9 @@ export async function mount(ctx) {
     } else if (target.matches?.('[data-teammates-sort]')) {
       localState.teammates.sort = target.value || 'games';
       render();
+    } else if (target.matches?.('[data-scout-sort]')) {
+      localState.scouting.sort = target.value || 'games';
+      render();
     }
   };
 
@@ -1263,6 +1412,17 @@ export async function mount(ctx) {
       const selStart = target.selectionStart;
       render();
       const nextInput = container.querySelector('[data-filter-query]');
+      if (nextInput) {
+        nextInput.focus();
+        try {
+          if (typeof selStart === 'number') nextInput.setSelectionRange(selStart, selStart);
+        } catch {}
+      }
+    } else if (target?.matches?.('[data-scout-query]')) {
+      localState.scouting.query = target.value || '';
+      const selStart = target.selectionStart;
+      render();
+      const nextInput = container.querySelector('[data-scout-query]');
       if (nextInput) {
         nextInput.focus();
         try {

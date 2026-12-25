@@ -49,54 +49,62 @@ export function resolveBaseUrl(reqOrBaseUrl = '') {
 export const LANDING_FAQ_ITEMS = {
   en: [
     {
-      q: 'Is MatchMind CS2 free to use?',
-      a: 'Yes. Every account receives a daily free quota for coaching chats, deep reviews, and server demo parsing, along with unlimited 2D replays, heatmaps, lineups, Mistake Finder reports, and trend charts. Connecting your own Gemini API key (BYOK) removes daily AI limits.',
+      q: 'Is MatchMind CS2 free?',
+      a: 'Yes. Every account receives a daily free quota for Agentic AI coaching chats, deep analyses, and server demo parses, along with unlimited adaptive 64Hz 2D replays, MatchMind Rating & Swing charts, Mistake Finder, lineups, and JPEG share cards. Connecting your own Gemini API key (BYOK) removes daily AI limits.',
     },
     {
-      q: 'Who can access my Google Drive files?',
-      a: 'Only you. MatchMind CS2 requests the restricted drive.file scope solely for your "CS2 Data" folder (matches, personal lineups.json, and strats.json). Unrelated Drive files remain inaccessible, and your Drive token stays strictly in browser memory.',
+      q: 'How does adaptive 64Hz replay stay fast and small?',
+      a: 'Our compressed binary replay format (replay.bin.gz) records crisp 64Hz ticks during gunfights and utility engagements while sampling quiet rotations cleanly, keeping file sizes small for Google Drive and decoding directly in your browser via native DecompressionStream.',
     },
     {
-      q: 'Which demo formats, Auto-Sync sources, and modes are supported?',
-      a: 'Upload .dem or .dem.bz2 files from Premier, FACEIT, and Competitive, or connect encrypted Steam Match Sharing Codes and FACEIT Open API v4 for Auto-Sync. Authentic Source 2 (PBDEMS2) headers and BZ2 limits are validated before parsing.',
+      q: 'How is MatchMind Rating calculated?',
+      a: 'MatchMind Rating uses a transparent 1.00-centered weighted model combining Impact, Damage, Survival/KAST, Opening Duels, and Support — paired round-by-round with a deterministic Win-Probability Swing bar so key multi-kills, clutches, and plants receive verified credit.',
     },
     {
-      q: 'How are Aim Mechanics, Hitbox, and Rank Benchmarks calculated?',
-      a: 'From live ballistic ticks, the parser calculates Aim Rating, Counter-Strafing %, Time to Damage, Crosshair Placement, Spray Control, and an interactive body Hitbox map alongside 9 role-adjusted Premier & FACEIT Level 1–10 benchmark metrics.',
+      q: 'What can the Agentic AI Coach do inside the app?',
+      a: 'Beyond chat advice backed by real demo data, the Agentic Coach triggers strict allowlisted actions only after your explicit confirmation — jumping directly to the exact round and second on the 2D radar, previewing and saving Strat Board diagrams, and turning recurring mistakes into weekly training drills.',
     },
     {
-      q: 'What are Mistake Finder, 2D Replay, and Match Health?',
-      a: 'Every replay includes an 8-category Mistake Finder, enemy/team/self flash durations, an animated 2D round replay with Turning Point jumps, cached VAC/Game Ban tracking, and a personal Frequent Teammates matrix isolated from the 5v5 showcase.',
+      q: 'Which leagues and Auto-Sync providers are supported?',
+      a: 'Connect encrypted Steam Match Sharing Codes, FACEIT Open API v4, and ESEA matches imported via FACEIT for automated match discovery. The unified ProviderAdapter registry is also ready for Renown, Gamers Club, and Esportal integrations.',
     },
     {
-      q: 'How are my BYOK Gemini key and Steam Auth Code protected?',
-      a: 'Both secrets are encrypted server-side with AES-256-GCM bound to your unique account ID inside owner-only Firestore vaults (/vault/gemini and /vault/sync), never returned in plain text, excluded from browser storage, and deletable in one click.',
+      q: 'How are my API keys and Drive files protected?',
+      a: 'MatchMind CS2 requests only the restricted drive.file scope for your "CS2 Data" folder and keeps OAuth tokens in RAM only. BYOK Gemini keys and Steam sync codes are encrypted server-side with AES-256-GCM bound to your unique user ID, never stored in browser storage, and Red-Team tested.',
+    },
+    {
+      q: 'Can I host MatchMind CS2 on my own server?',
+      a: 'Yes. The runtime architecture relies on a minimal footprint of 4 core packages with an optional Redis queue adapter, native lbzip2/bzip2 decompression, and ready-to-deploy Dockerfile and docker-compose.yml configurations for self-hosting.',
     },
   ],
   fa: [
     {
-      q: 'آیا استفاده از MatchMind CS2 رایگان است؟',
-      a: 'بله. هر کاربر سهمیه رایگان روزانه برای گفت‌وگو با مربی، تحلیل عمیق و پردازش دمو دارد و دسترسی به ریپلی ۲بعدی، هیت‌مپ، بانک لاین‌آپ، یابنده اشتباهات و نمودار روند همواره نامحدود است. با ثبت کلید شخصی Gemini (BYOK) محدودیت روزانه هوش مصنوعی برداشته می‌شود.',
+      q: 'آیا MatchMind CS2 رایگان است؟',
+      a: 'بله. هر حساب کاربری سهمیهٔ رایگان روزانه برای مربی هوشمند تعاملی، تحلیل عمیق و پردازش دمو در سرور دارد و دسترسی به ریپلی تطبیقی ۶۴ تیک، ریتینگ مسابقه، نمودار Swing، بانک لاین‌آپ و کارت اشتراک‌گذاری JPEG کاملاً نامحدود است. با ثبت کلید شخصی Gemini (BYOK) سقف روزانهٔ هوش مصنوعی برداشته می‌شود.',
     },
     {
-      q: 'دسترسی برنامه به Google Drive چگونه مدیریت می‌شود؟',
-      a: 'برنامه تنها با اسکوپ محدود drive.file به پوشه «CS2 Data» (گزارش مسابقات، lineups.json و strats.json شخصی) دسترسی دارد و به سایر فایل‌های درایو شما دسترسی ندارد. توکن اتصال نیز صرفاً در RAM مرورگر نگهداری می‌شود.',
+      q: 'ریپلی ۶۴ تیک چطور هم دقیق و هم کم‌حجم می‌ماند؟',
+      a: 'قالب باینری فشردهٔ replay.bin.gz لحظات درگیری و پرتاب نارنجک را با دقت کامل ۶۴ تیک و لحظات جابه‌جایی آرام را با نرخ بهینه ثبت می‌کند تا حجم فایل در Google Drive کم بماند و مستقیم در مرورگر با DecompressionStream باز شود.',
     },
     {
-      q: 'چه فرمت‌هایی از دمو و منابع Auto-Sync پشتیبانی می‌شوند؟',
-      a: 'می‌توانید فایل‌های .dem و .dem.bz2 را از Premier، FACEIT و Competitive آپلود کنید یا با کد اشتراک‌گذاری رمزنگاری‌شده استیم و FACEIT Open API v4 همگام‌سازی خودکار را فعال نمایید. هدر معتبر Source 2 (PBDEMS2) و محدودیت ضدبمب .bz2 پیش از پردازش بررسی می‌شود.',
+      q: 'ریتینگ شفاف مسابقه چطور محاسبه می‌شود؟',
+      a: 'ریتینگ MatchMind یک مدل شفاف با محور میانگین 1.00 و ترکیب ۵ ستون تأثیر، دمیج، بقا/KAST، دوئل‌های آغازین و ساپورت است که راندبه‌راند کنار نمودار قطعی نوسان احتمال برد (Swing) نمایش داده می‌شود.',
     },
     {
-      q: 'مکانیک ایم، Hitbox و معیارهای رنک چطور محاسبه می‌شوند؟',
-      a: 'روی تیک‌های بالستیک زنده، شاخص‌های Aim Rating، Counter-Strafing %، Time to Damage، Crosshair Placement، کنترل رگبار و نقشه گرافیکی Hitbox بدن همراه با ۹ شاخص اصلی هم‌رنک Premier و FACEIT سطح ۱ تا ۱۰ (تعدیل‌شده بر اساس نقش) محاسبه می‌شوند.',
+      q: 'مربی هوشمند تعاملی چه کارهایی در برنامه انجام می‌دهد؟',
+      a: 'مربی هوشمند علاوه‌بر پاسخ مستند به داده‌های دمو، صرفاً با تأیید صریح شما اقدامات واقعی در برنامه انجام می‌دهد: پرش مستقیم روی رادار به راند و ثانیهٔ دقیق، رسم پیش‌نمایش و ذخیرهٔ استراتژی روی تختهٔ تاکتیک و تبدیل اشتباهات تکراری به هدف و تمرین هفتگی.',
     },
     {
-      q: 'یابنده اشتباهات، ریپلی ۲بعدی و سلامت مسابقات چه کاربردی دارند؟',
-      a: 'هر دمو شامل یابنده ۸دسته اشتباهات، مدت دقیق فلش (دشمن/هم‌تیمی/خود)، پخش متحرک ۲بعدی راند با پرش به نقاط عطف، ردیاب کش‌شده VAC / Game Ban و ماتریس هم‌تیمی‌های مکرر کاملاً جدا از ویترین ۵v۵ است.',
+      q: 'کدام لیگ‌ها و سرویس‌های همگام‌سازی پشتیبانی می‌شوند؟',
+      a: 'کدهای اشتراک‌گذاری استیم، FACEIT و مسابقات ESEA (از مسیر FACEIT) به‌صورت مستقیم پشتیبانی می‌شوند و معماری استاندارد آداپترها برای اتصال به Renown، Gamers Club و Esportal نیز آماده شده است.',
     },
     {
-      q: 'امنیت کلید شخصی Gemini (BYOK) و Steam Auth Code چگونه تضمین می‌شود؟',
-      a: 'هر دو راز در سمت سرور با AES-256-GCM و شناسه یکتای حسابتان درون مسیرهای امن Firestore (/vault/gemini و /vault/sync) رمزنگاری می‌شوند، در مرورگر ذخیره نمی‌گردند، به‌صورت متن ساده برگردانده نمی‌شوند و با یک کلیک قابل حذف هستند.',
+      q: 'امنیت کلیدهای API و فایل‌های Drive چطور تضمین می‌شود؟',
+      a: 'برنامه فقط اسکوپ محدود drive.file را برای پوشهٔ «CS2 Data» می‌گیرد و توکن Drive صرفاً در RAM می‌ماند. کلیدهای BYOK و کد استیم سمت سرور با AES-256-GCM مقید به شناسهٔ شما رمزنگاری می‌شوند، در مرورگر ذخیره نمی‌گردند و از تست نفوذ Red-Team عبور کرده‌اند.',
+    },
+    {
+      q: 'آیا می‌توان برنامه را روی سرور شخصی اجرا کرد؟',
+      a: 'بله. معماری سبک پلتفرم فقط بر ۴ وابستگی اصلی استوار است و همراه رابط صف Redis، پشتیبانی lbzip2 و فایل‌های آمادهٔ Dockerfile و docker-compose.yml برای اجرای خودمیزبان روی سرور شخصی طراحی شده است.',
     },
   ],
 };
@@ -104,21 +112,21 @@ export const LANDING_FAQ_ITEMS = {
 export const SEO_PAGE_DEFS = {
   home: {
     paths: { en: '/', fa: '/fa' },
-    ogImages: { en: '/assets/seo/og-cs2-coach-en.webp', fa: '/assets/seo/og-cs2-coach-fa.webp' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
     en: {
-      title: 'MatchMind CS2 | Demo Review, 2D Replay & AI Coach',
-      description: 'Analyze CS2 .dem replays with Aim Rating, 2D round replay, Mistake Finder, lineups, Auto-Sync, ban checks, and private Google Drive coaching.',
-      ogImageAlt: 'MatchMind CS2 dashboard with 2D round replay, Aim Rating, and Premier/FACEIT benchmarks',
+      title: 'MatchMind CS2 | Demo Analyzer, 64Hz Replay & AI Coach',
+      description: 'Analyze CS2 .dem replays with Match Rating, Win-Prob Swing, adaptive 64Hz 2D replay, calibrated Aim stats, Auto-Sync, and an interactive AI coach on Drive.',
+      ogImageAlt: 'MatchMind CS2 v5 tactical banner highlighting 64Hz replay, Match Rating, Swing, and AI coaching',
     },
     fa: {
-      title: 'MatchMind CS2 | آنالیز دمو، ریپلی ۲بعدی و مربی CS2',
-      description: 'تحلیل فایل‌های .dem کانتر ۲ با Aim Rating، Hitbox، یابنده اشتباهات، پخش متحرک ۲بعدی راند، بانک لاین‌آپ، Auto-Sync و ردیاب بن در Google Drive شخصی شما.',
-      ogImageAlt: 'داشبورد MatchMind CS2 با ریپلی ۲بعدی، مکانیک ایم و مقایسه با رنک Premier و FACEIT',
+      title: 'MatchMind CS2 | آنالیز دمو، ریپلی ۶۴ تیک و مربی هوشمند',
+      description: 'تحلیل دموهای .dem کانتر ۲ با ریتینگ مسابقه، نمودار Swing، ریپلی تطبیقی ۶۴ تیک، کالیبراسیون دقیق ایم، همگام‌سازی خودکار و مربی تعاملی روی Google Drive شما.',
+      ogImageAlt: 'کارت معرفی MatchMind CS2 شامل آنالیز دمو، ریپلی ۶۴ تیک، نمودار Swing و مربی هوشمند',
     },
   },
   'cs2-demo-analyzer': {
     paths: { en: '/cs2-demo-analyzer', fa: '/fa/cs2-demo-analyzer' },
-    ogImages: { en: '/assets/seo/og-cs2-coach-en.webp', fa: '/assets/seo/og-cs2-coach-fa.webp' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
     en: {
       title: 'Free CS2 Demo Parser & Aim Mechanics – MatchMind CS2',
       description: 'Parse CS2 .dem and .dem.bz2 replays for Aim Rating, Hitbox breakdown, Mistake Finder, flash durations, economy splits, and Auto-Sync.',
@@ -132,7 +140,7 @@ export const SEO_PAGE_DEFS = {
   },
   'cs2-radar-heatmap': {
     paths: { en: '/cs2-radar-heatmap', fa: '/fa/cs2-radar-heatmap' },
-    ogImages: { en: '/assets/seo/og-cs2-coach-en.webp', fa: '/assets/seo/og-cs2-coach-fa.webp' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
     en: {
       title: 'CS2 2D Replay, Radar Heatmap & Lineups – MatchMind CS2',
       description: 'Watch animated 2D round replays, heatmaps, grenade lineups, and strat boards across 9 CS2 maps with 111 callouts and deck toggles.',
@@ -146,7 +154,7 @@ export const SEO_PAGE_DEFS = {
   },
   'cs2-rank-benchmarks': {
     paths: { en: '/cs2-rank-benchmarks', fa: '/fa/cs2-rank-benchmarks' },
-    ogImages: { en: '/assets/seo/og-cs2-coach-en.webp', fa: '/assets/seo/og-cs2-coach-fa.webp' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
     en: {
       title: 'CS2 Premier & FACEIT Rank Benchmarks – MatchMind CS2',
       description: 'Compare 9 core stats and Aim Mechanics against 7 Premier and FACEIT Level 1–10 tiers, track 5/10/20-match trends, and get veto advice.',
@@ -158,9 +166,51 @@ export const SEO_PAGE_DEFS = {
       ogImageAlt: 'کارت‌های مقایسه آمار، مکانیک ایم و نمودار روند در رنک‌های Premier و FACEIT',
     },
   },
+  'cs2-2d-replay': {
+    paths: { en: '/cs2-2d-replay', fa: '/fa/cs2-2d-replay' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
+    en: {
+      title: 'CS2 2D Round Replay (Adaptive 64Hz) | MatchMind CS2',
+      description: 'Watch CS2 rounds in your browser with adaptive 64Hz combat replay, FOV cones, smokes, C4 timer, ghost path comparisons, and Turning Point jumps.',
+      ogImageAlt: 'Adaptive 64Hz CS2 2D round replay viewer with FOV cones, ghost paths, and utility arcs',
+    },
+    fa: {
+      title: 'ریپلی ۲بعدی ۶۴ تیک CS2 در مرورگر | MatchMind CS2',
+      description: 'پخش روان راندهای کانتر ۲ در مرورگر با دقت تطبیقی ۶۴ تیک در درگیری‌ها، مخروط دید، مسیر نارنجک، مقایسه مسیر شبح و پرش سریع به نقاط عطف.',
+      ogImageAlt: 'پخش متحرک ۲بعدی ۶۴ تیک راندهای CS2 در مرورگر همراه مقایسه مسیر شبح',
+    },
+  },
+  'cs2-ai-coach': {
+    paths: { en: '/cs2-ai-coach', fa: '/fa/cs2-ai-coach' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
+    en: {
+      title: 'Interactive CS2 AI Coach & Strat Agent | MatchMind CS2',
+      description: 'Chat with a zero-hallucination CS2 coach that jumps to exact radar moments, draws strat diagrams, builds weekly drills, and tracks your goals with BYOK.',
+      ogImageAlt: 'Agentic CS2 AI coach jumping directly to radar ticks, strat diagrams, and training goals',
+    },
+    fa: {
+      title: 'مربی هوشمند تعاملی CS2 و تخته تاکتیک | MatchMind CS2',
+      description: 'گفت‌وگو با مربی هوشمند ضدتوهم CS2 که روی لحظه دقیق رادار می‌پرد، استراتژی رسم می‌کند، تمرین هفتگی می‌سازد و با کلید شخصی BYOK بدون سقف کار می‌کند.',
+      ogImageAlt: 'مربی هوشمند تعاملی CS2 متصل به رادار، تخته تاکتیک و برنامه تمرین هفتگی',
+    },
+  },
+  'cs2-aim-mechanics': {
+    paths: { en: '/cs2-aim-mechanics', fa: '/fa/cs2-aim-mechanics' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
+    en: {
+      title: 'CS2 Aim Mechanics, TTD & Hitbox Map | MatchMind CS2',
+      description: 'Measure calibrated Time to Damage, Counter-Strafing %, Crosshair Placement, Spray Control, First-Shot Accuracy, and body Hitbox heatmaps from real demos.',
+      ogImageAlt: 'CS2 calibrated aim mechanics showing TTD confidence, counter-strafing, crosshair alignment, and hitbox zones',
+    },
+    fa: {
+      title: 'مکانیک ایم، TTD کالیبره‌شده و Hitbox | MatchMind CS2',
+      description: 'اندازه‌گیری دقیق زمان واکنش TTD، توقف حرکت Counter-Strafe، پیش‌نشانه، کنترل رگبار، دقت تیر اول و نقشه حرارتی برخورد گلوله روی بدن از دموهای واقعی.',
+      ogImageAlt: 'عیب‌یابی کالیبره‌شده مکانیک ایم CS2 شامل TTD، Counter-Strafe و Hitbox بدن',
+    },
+  },
   sample: {
     paths: { en: '/sample' },
-    ogImages: { en: '/assets/seo/og-cs2-coach-en.webp', fa: '/assets/seo/og-cs2-coach-fa.webp' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
     en: {
       title: 'Live CS2 Match Analysis Sample (Mirage) – MatchMind CS2',
       description: 'Explore a real interactive Counter-Strike 2 de_mirage demo analysis with 2D radar, CT/T stats, economy breakdown, and AI coach insights. No sign-in.',
@@ -174,30 +224,30 @@ export const SEO_PAGE_DEFS = {
   },
   about: {
     paths: { en: '/about', fa: '/fa/about' },
-    ogImages: { en: '/assets/seo/og-cs2-coach-en.webp', fa: '/assets/seo/og-cs2-coach-fa.webp' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
     en: {
-      title: 'About MatchMind CS2 – Private CS2 Analytics Platform',
-      description: 'Learn how MatchMind CS2 pairs .dem replay parsing, 2D replay, lineups, Auto-Sync, and private Google Drive storage with AI coaching.',
-      ogImageAlt: 'About MatchMind CS2 v4.0 analytics, replay, and coaching architecture',
+      title: 'About MatchMind CS2 | Architecture & Data Ownership',
+      description: 'Discover how MatchMind CS2 delivers transparent match ratings, deterministic demo parsing, encrypted vaults, and private Google Drive storage.',
+      ogImageAlt: 'MatchMind CS2 architecture showing deterministic parsing, 64Hz replay, and private Drive vaults',
     },
     fa: {
-      title: 'درباره MatchMind CS2 – پلتفرم خصوصی تحلیل CS2',
-      description: 'آشنایی با معماری MatchMind CS2: تحلیل مکانیک ایم، ریپلی ۲بعدی، لاین‌آپ و تخته تاکتیک، Auto-Sync، ردیاب بن و ذخیره‌سازی خصوصی در Google Drive.',
-      ogImageAlt: 'درباره پلتفرم تحلیل و مربی‌گری MatchMind CS2',
+      title: 'دربارهٔ MatchMind CS2 | معماری تحلیل و مالکیت داده',
+      description: 'آشنایی با معماری MatchMind CS2: ریتینگ شفاف مسابقه، ریپلی ۶۴ تیک، برچسب اطمینان TTD، آمادگی خودمیزبان Docker و ذخیرهٔ خصوصی در Google Drive.',
+      ogImageAlt: 'معماری MatchMind CS2 شامل استخراج قطعی دمو، ریپلی ۶۴ تیک و مالکیت فایل‌ها در Google Drive',
     },
   },
   privacy: {
     paths: { en: '/privacy', fa: '/fa/privacy' },
-    ogImages: { en: '/assets/seo/og-cs2-coach-en.webp', fa: '/assets/seo/og-cs2-coach-fa.webp' },
+    ogImages: { en: '/assets/seo/v5-og-en.webp', fa: '/assets/seo/v5-og-fa.webp' },
     en: {
-      title: 'Privacy Policy – MatchMind CS2 (Google Drive & Auth)',
-      description: 'Read how MatchMind CS2 handles Google Sign-In, limited drive.file access for CS2 Data, encrypted BYOK & Steam sync vaults, and isolation.',
-      ogImageAlt: 'MatchMind CS2 privacy policy and Google Drive drive.file security overview',
+      title: 'Privacy Policy | MatchMind CS2 (Drive, Sync & BYOK)',
+      description: 'Learn how MatchMind CS2 protects your Google Drive (drive.file), AES-256-GCM encrypted BYOK and Steam sync keys, and strict zero-secret browser storage.',
+      ogImageAlt: 'MatchMind CS2 privacy policy covering drive.file scope, AES-256-GCM vaults, and zero-secret storage',
     },
     fa: {
-      title: 'حریم خصوصی – MatchMind CS2 (گوگل درایو و احراز هویت)',
-      description: 'جزئیات نحوه کار MatchMind CS2 با ورود گوگل، دسترسی محدود drive.file برای پوشه CS2 Data، صندوق‌های رمزنگاری‌شده BYOK و Steam Sync و ایزوله‌سازی داده.',
-      ogImageAlt: 'سیاست حریم خصوصی و امنیت داده‌های Google Drive در MatchMind CS2',
+      title: 'حریم خصوصی | MatchMind CS2 (Drive، همگام‌سازی و BYOK)',
+      description: 'جزئیات حفاظت از Google Drive (اسکوپ drive.file)، رمزنگاری AES-256-GCM برای کلیدهای BYOK و استیم، صف معلق ۷روزه و سیاست صفر-راز در مرورگر.',
+      ogImageAlt: 'سیاست حریم خصوصی MatchMind CS2 دربارهٔ Google Drive، رمزنگاری AES-256-GCM و صف معلق بی‌کلیک',
     },
   },
   lobby: {
@@ -231,7 +281,7 @@ export function buildSeoMeta(pageKey, locale = 'en', reqOrBaseUrl = '', override
     hreflangs.push({ lang: 'x-default', href: `${baseUrl}${def.paths.en}` });
   }
 
-  const ogImagePath = overrides.ogImagePath || def.ogImages?.[loc] || '/assets/seo/og-cs2-coach-en.webp';
+  const ogImagePath = overrides.ogImagePath || def.ogImages?.[loc] || '/assets/seo/v5-og-en.webp';
   const ogImage = ogImagePath.startsWith('http') ? ogImagePath : `${baseUrl}${ogImagePath}`;
 
   return {

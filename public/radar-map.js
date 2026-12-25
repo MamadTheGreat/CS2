@@ -1854,6 +1854,9 @@
     const deathsSvg = !replayMode && layers.deaths ? renderRadarMarkersSvg(dataset.points.deaths, 'deaths', levelFilter, activeZone, selectedEvent, viewState) : '';
     const killsSvg = !replayMode && layers.kills ? renderRadarMarkersSvg(dataset.points.kills, 'kills', levelFilter, activeZone, selectedEvent, viewState) : '';
     const vectorSvg = !replayMode ? renderRadarVectorOverlaySvg(selectedEvent, getLocale() === 'fa') : '';
+    const ghostPathSvg = replayMode && renderOpts.showGhostPath && renderOpts.ghostPathData && renderOpts.ghostPathData.available
+      ? renderGhostPathOverlaySvg(renderOpts.ghostPathData, { isFa: getLocale() === 'fa' })
+      : '';
     const replayEffectsSvg = replayMode && replayFrame
       ? renderReplayEffectsSvg(replayFrame, {
           mapKey: dataset.mapKey,
@@ -1902,6 +1905,7 @@
       <g class="cs2-radar-layer-deaths">${deathsSvg}</g>
       <g class="cs2-radar-layer-kills">${killsSvg}</g>
       <g class="cs2-radar-layer-vector" aria-hidden="true" style="pointer-events:none">${vectorSvg}</g>
+      ${ghostPathSvg ? `${ghostPathSvg}` : ''}
       ${replayEffectsSvg ? `<g class="cs2-radar-layer-replay-effects" style="pointer-events:none">${replayEffectsSvg}</g>` : ''}
       ${replayPlayersSvg ? `<g class="cs2-radar-layer-replay-players">${replayPlayersSvg}</g>` : ''}
       ${replayHudSvg ? `<g class="cs2-radar-layer-replay-hud" style="pointer-events:none">${replayHudSvg}</g>` : ''}
@@ -3116,6 +3120,185 @@
     return ct >= t ? `CT ${ct}%` : `T ${t}%`;
   }
 
+  function resolveRoundWinnerAndPlayerSide(roundObj, overviewRound, playerId, teamId) {
+    const rawSide =
+      (teamId && roundObj?.side_by_team?.[teamId]) ||
+      (teamId && overviewRound?.side_by_team?.[teamId]) ||
+      null;
+    const normSide = rawSide ? String(rawSide).trim().toUpperCase() : null;
+    const side = normSide === 'CT' || normSide === 'T' ? normSide : null;
+    const rawWinner =
+      roundObj?.outcome?.winner_side ||
+      overviewRound?.outcome?.winner_side ||
+      null;
+    const normWinner = rawWinner ? String(rawWinner).trim().toUpperCase() : null;
+    const winnerSide = normWinner === 'CT' || normWinner === 'T' ? normWinner : null;
+    return { side, winnerSide };
+  }
+
+  /**
+   * Computes a lightweight, pre-projected Ghost Path SVG polyline comparing the focus player's
+   * route in a WON round on the same map and side against the currently viewed LOST round.
+   * Downsampled to <= maxPoints so 60fps replay ticks incur zero per-frame projection overhead.
+   */
+  function extractGhostPathData(deepDoc, activeRound, options = {}) {
+    const empty = (reason, extra = {}) => ({
+      available: false,
+      reason,
+      pathD: '',
+      points: [],
+      sourceRoundNumber: null,
+      targetRoundNumber: activeRound ? Number(activeRound.round_number || 0) || null : null,
+      playerId: null,
+      side: extra.side || null,
+      mapKey: extra.mapKey || '',
+    });
+
+    const opts = options && typeof options === 'object' ? options : {};
+    const rounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
+    if (!activeRound || !rounds.length) return empty('no_rounds');
+
+    const mapName = String(opts.mapName || deepDoc?.coordinate_system?.map_name || '').trim();
+    const mapKey = normalizeMapKey(mapName);
+    if (!mapKey) return empty('unsupported_map');
+
+    const q = Number.isFinite(Number(opts.quantization)) && Number(opts.quantization) > 0
+      ? Number(opts.quantization)
+      : (Number.isFinite(Number(deepDoc?.coordinate_system?.quantization_game_units)) &&
+          Number(deepDoc.coordinate_system.quantization_game_units) > 0
+        ? Number(deepDoc.coordinate_system.quantization_game_units)
+        : DEFAULT_REPLAY_QUANTIZATION);
+    const maxPoints = Math.max(8, Math.min(240, Math.round(Number(opts.maxPoints) || 96)));
+    const ovRounds = Array.isArray(opts.overviewDoc?.rounds) ? opts.overviewDoc.rounds : [];
+    const findOvRound = (rn) => ovRounds.find((r) => Number(r?.round_number) === Number(rn)) || null;
+
+    const pIndex = Array.isArray(deepDoc?.player_index) ? deepDoc.player_index : [];
+    const activeSnaps = Array.isArray(activeRound.snapshots_by_player) ? activeRound.snapshots_by_player : [];
+    let focusPid = opts.focusPlayerId ? String(opts.focusPlayerId).trim() : '';
+    if (!focusPid && activeSnaps.length) {
+      focusPid = String(activeSnaps[0]?.player_id || '').trim();
+    }
+    if (!focusPid) return empty('no_focus_player', { mapKey });
+
+    const pMeta = pIndex.find((p) => p && String(p.player_id) === focusPid) || null;
+    const teamId = pMeta?.team_id ? String(pMeta.team_id) : null;
+    const activeRn = Number(activeRound.round_number || 0) || null;
+    const activeInfo = resolveRoundWinnerAndPlayerSide(activeRound, findOvRound(activeRn), focusPid, teamId);
+
+    if (!activeInfo.side || !activeInfo.winnerSide) {
+      return empty('unknown_outcome', { side: activeInfo.side, mapKey });
+    }
+    if (activeInfo.winnerSide === activeInfo.side && opts.ghostRoundNumber == null) {
+      return empty('round_won', { side: activeInfo.side, mapKey });
+    }
+
+    const explicitRn = opts.ghostRoundNumber != null ? Number(opts.ghostRoundNumber) : null;
+    let bestCand = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < rounds.length; i++) {
+      const cand = rounds[i];
+      if (!cand || typeof cand !== 'object') continue;
+      const candRn = Number(cand.round_number || i + 1);
+      if (activeRn != null && candRn === activeRn) continue;
+      if (explicitRn != null && candRn !== explicitRn) continue;
+      const candInfo = resolveRoundWinnerAndPlayerSide(cand, findOvRound(candRn), focusPid, teamId);
+      if (candInfo.side !== activeInfo.side || candInfo.winnerSide !== candInfo.side) continue;
+      const snaps = Array.isArray(cand.snapshots_by_player) ? cand.snapshots_by_player : [];
+      const pSnap = snaps.find((ps) => ps && String(ps.player_id) === focusPid && Array.isArray(ps.rows) && ps.rows.length >= 2);
+      if (!pSnap) continue;
+      const dist = activeRn != null ? Math.abs(candRn - activeRn) : i;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestCand = { roundNumber: candRn, side: candInfo.side, rows: pSnap.rows };
+      }
+    }
+
+    if (!bestCand) {
+      return empty('no_matching_won_round', { side: activeInfo.side, mapKey });
+    }
+
+    const aliveRows = bestCand.rows
+      .filter((row) => Array.isArray(row) && row.length >= 9 && Number.isFinite(Number(row[0])) && row[8] !== false)
+      .slice()
+      .sort((a, b) => Number(a[0]) - Number(b[0]));
+
+    if (aliveRows.length < 2) {
+      return empty('no_frames', { side: activeInfo.side, mapKey });
+    }
+
+    const step = aliveRows.length > maxPoints ? (aliveRows.length - 1) / (maxPoints - 1) : 1;
+    const pts = [];
+    let lastIdx = -1;
+    for (let k = 0; k < maxPoints; k++) {
+      const idx = aliveRows.length > maxPoints ? Math.round(k * step) : k;
+      if (idx >= aliveRows.length) break;
+      if (idx === lastIdx) continue;
+      lastIdx = idx;
+      const row = aliveRows[idx];
+      const wx = Number(row[1]) * q;
+      const wy = Number(row[2]) * q;
+      const wz = row[3] != null && Number.isFinite(Number(row[3])) ? Number(row[3]) * q : 0;
+      const rp = worldToRadarPoint(mapName, wx, wy, wz);
+      if (!rp || !Number.isFinite(Number(rp.radar_x)) || !Number.isFinite(Number(rp.radar_y))) continue;
+      const rx = Math.round(Number(rp.radar_x) * 10) / 10;
+      const ry = Math.round(Number(rp.radar_y) * 10) / 10;
+      if (pts.length) {
+        const prev = pts[pts.length - 1];
+        if (Math.hypot(rx - prev.x, ry - prev.y) < 3 && idx < aliveRows.length - 1) continue;
+      }
+      pts.push({ tick: Number(row[0]), x: rx, y: ry });
+    }
+
+    if (pts.length < 2) {
+      return empty('no_frames', { side: activeInfo.side, mapKey });
+    }
+
+    const pathD = pts
+      .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`)
+      .join(' ');
+
+    return {
+      available: true,
+      reason: 'ok',
+      pathD,
+      points: pts,
+      sourceRoundNumber: bestCand.roundNumber,
+      targetRoundNumber: activeRn,
+      playerId: focusPid,
+      side: bestCand.side,
+      mapKey,
+      pointCount: pts.length,
+    };
+  }
+
+  function renderGhostPathOverlaySvg(ghostData, opts = {}) {
+    if (!ghostData || !ghostData.available || !ghostData.pathD || !Array.isArray(ghostData.points) || ghostData.points.length < 2) {
+      return '';
+    }
+    const isFa = Boolean(opts.isFa);
+    const side = ghostData.side === 'CT' ? 'CT' : 'T';
+    const strokeColor = side === 'CT' ? '#38bdf8' : '#f59e0b';
+    const startPt = ghostData.points[0];
+    const endPt = ghostData.points[ghostData.points.length - 1];
+    const i18nRef = globalRef?.CS2I18n;
+    const badgeTpl = i18nRef && typeof i18nRef.t === 'function'
+      ? i18nRef.t('radarReplay.ghostBadge', undefined, isFa ? 'مسیر شبح R{round} ({side} برد)' : 'Ghost R{round} ({side} WIN)')
+      : (isFa ? 'مسیر شبح R{round} ({side} برد)' : 'Ghost R{round} ({side} WIN)');
+    const badgeText = formatLabelTpl(badgeTpl, { round: ghostData.sourceRoundNumber, side });
+
+    return `<g class="cs2-radar-layer-ghost-path" data-ghost-round="${escHtml(ghostData.sourceRoundNumber)}" data-ghost-side="${escHtml(side)}" style="pointer-events:none" aria-hidden="true">
+      <path class="cs2-radar-ghost-path" d="${escHtml(ghostData.pathD)}" fill="none" stroke="${strokeColor}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 6" stroke-opacity="0.48" />
+      <circle cx="${startPt.x}" cy="${startPt.y}" r="5.5" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-opacity="0.6" />
+      <circle cx="${endPt.x}" cy="${endPt.y}" r="7" fill="none" stroke="${strokeColor}" stroke-width="2.2" stroke-opacity="0.72" />
+      <circle cx="${endPt.x}" cy="${endPt.y}" r="2.6" fill="${strokeColor}" fill-opacity="0.75" />
+      ${opts.showLabel === false ? '' : `<g transform="translate(28 74)">
+        <rect x="0" y="0" width="186" height="24" rx="4" fill="rgba(10,15,21,0.78)" stroke="${strokeColor}" stroke-opacity="0.55" stroke-width="1" />
+        <line x1="8" y1="12" x2="26" y2="12" stroke="${strokeColor}" stroke-width="2.4" stroke-dasharray="4 3" stroke-opacity="0.85" />
+        <text x="34" y="16" font-size="11.5" font-weight="700" fill="${strokeColor}" direction="ltr" unicode-bidi="isolate">${escHtml(badgeText)}</text>
+      </g>`}
+    </g>`;
+  }
+
   function renderReplayControllerBarHtml(opts = {}) {
     const isFa = Boolean(opts.isFa);
     const rounds = Array.isArray(opts.rounds) ? opts.rounds : [];
@@ -3171,6 +3354,33 @@
       ? `<span class="cs2-radar-replay-hz dir-ltr tnum${isCombatBurst ? ' is-active' : ''}" data-fs-replay-hz data-active="${isCombatBurst ? '1' : '0'}" title="${escHtml(hzTitle)}" aria-live="off">64Hz</span>`
       : '';
 
+    const ghostData = opts.ghostPathData && typeof opts.ghostPathData === 'object' ? opts.ghostPathData : null;
+    const ghostAvailable = Boolean(ghostData && ghostData.available);
+    const ghostEnabled = Boolean(opts.ghostEnabled && ghostAvailable);
+    const ghostBtnText = ghostAvailable && ghostData.sourceRoundNumber != null
+      ? formatLabelTpl(
+          tReplay('radarReplay.ghostToggle', isFa ? 'شبح R{round}' : 'Ghost R{round}'),
+          { round: ghostData.sourceRoundNumber }
+        )
+      : tReplay('radarReplay.ghostLabel', isFa ? 'شبح' : 'Ghost');
+    const ghostBtnTitle = ghostAvailable
+      ? formatLabelTpl(
+          tReplay(
+            'radarReplay.ghostToggleTitle',
+            isFa
+              ? 'نمایش/مخفی کردن مسیر راند بردهٔ {round} در همان مپ و ساید ({side})'
+              : 'Toggle winning Round {round} ghost path on the same map & side ({side})'
+          ),
+          { round: ghostData.sourceRoundNumber, side: ghostData.side || '' }
+        )
+      : tReplay(
+          'radarReplay.ghostUnavailableTitle',
+          isFa
+            ? 'برای مقایسهٔ مسیر شبح، یک راند باخته با راند بردهٔ مشابه در همان ساید انتخاب کنید.'
+            : 'Select a lost round that has a matching won round on the same side to compare ghost path.'
+        );
+    const ghostBtnHtml = `<button type="button" class="cs2-radar-replay-ghost-btn dir-ltr${ghostEnabled ? ' is-active' : ''}" data-fs-replay-action="toggle-ghost" aria-pressed="${ghostEnabled ? 'true' : 'false'}" title="${escHtml(ghostBtnTitle)}"${ghostAvailable ? '' : ' disabled'}>${escHtml(ghostBtnText)}</button>`;
+
     const wpText = curWinProb ? formatReplayWinProbBadgeText(curWinProb) : '';
     const wpSideCls = curWinProb ? (curWinProb.ctProbPct >= curWinProb.tProbPct ? 'is-ct' : 'is-t') : '';
     const winProbWrapHtml = winProbData
@@ -3204,6 +3414,7 @@
           </div>
           <span class="cs2-radar-replay-time dir-ltr tnum" data-fs-replay-time>${escHtml(`${formatReplayClock(elapsedSec)} / ${formatReplayClock(durationSec)}`)}</span>
           ${hzBadgeHtml}
+          ${ghostBtnHtml}
         </div>
         <div class="cs2-radar-replay-speed-seg dir-ltr" role="group" aria-label="${escHtml(isFa ? 'سرعت پخش' : 'Playback speed')}">
           ${speedButtonsHtml}
@@ -3316,16 +3527,39 @@
       return list.find((r) => Number(r?.round_number) === Number(roundNumber)) || null;
     };
 
+    let ghostEnabled = Boolean(callbacks.initialGhostEnabled);
+    let cachedGhostRound = null;
+    let cachedGhostData = null;
+
+    const getGhostDataForRound = (roundNumber) => {
+      const rn = roundNumber != null ? Number(roundNumber) : null;
+      if (rn === cachedGhostRound && cachedGhostData) return cachedGhostData;
+      const rawRound = rn != null ? getRawRoundObj(rn) : null;
+      cachedGhostRound = rn;
+      cachedGhostData = rawRound
+        ? extractGhostPathData(deepDoc, rawRound, {
+            mapName: dataset.mapKey || deepDoc?.coordinate_system?.map_name || '',
+            quantization: deepDoc?.coordinate_system?.quantization_game_units || DEFAULT_REPLAY_QUANTIZATION,
+            focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+            overviewDoc,
+          })
+        : { available: false, reason: 'no_frames', pathD: '', points: [], sourceRoundNumber: null, side: null };
+      return cachedGhostData;
+    };
+
     const syncReplayFrameDom = (frame) => {
       currentReplayFrame = frame;
       if (fsMode !== 'replay') return;
       const vp = modal.querySelector('#cs2-fs-viewport');
+      const gData = getGhostDataForRound(frame?.roundNumber);
       if (vp) {
         vp.innerHTML = renderRadarSvgMarkup(dataset, viewState, {
           quality: 'hd',
           replayMode: true,
           replayFrame: frame,
           focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+          ghostPathData: gData,
+          showGhostPath: Boolean(ghostEnabled && gData.available),
         });
       }
       const progressVal = Math.max(0, Math.min(1, Number(frame?.progress) || 0));
@@ -3495,6 +3729,7 @@
         const winProbData = st
           ? extractReplayWinProbSparkline(rawRound, st.startTick, st.endTick, ovRound)
           : { available: false, points: [] };
+        const gData = st ? getGhostDataForRound(st.roundNumber) : { available: false };
         replayBarHtml = renderReplayControllerBarHtml({
           isFa,
           rounds: roundsList,
@@ -3510,6 +3745,8 @@
           isCombatBurst: Boolean(currentReplayFrame?.isCombatBurst),
           burstRanges: burstInfo.ranges,
           winProbData,
+          ghostPathData: gData,
+          ghostEnabled: Boolean(ghostEnabled && gData.available),
         });
       }
       const sideHtml = isReplay ? '' : renderFsEventSidePanel(dataset, selectedEvent, viewState, {
@@ -3566,12 +3803,17 @@
           <div class="cs2-radar-fs__stage" id="cs2-fs-stage">
             <div class="cs2-radar-fs__viewport" id="cs2-fs-viewport">
               ${isReplay
-                ? renderRadarSvgMarkup(dataset, viewState, {
-                    quality: 'hd',
-                    replayMode: true,
-                    replayFrame: currentReplayFrame,
-                    focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
-                  })
+                ? (() => {
+                    const gData = getGhostDataForRound(currentReplayFrame?.roundNumber);
+                    return renderRadarSvgMarkup(dataset, viewState, {
+                      quality: 'hd',
+                      replayMode: true,
+                      replayFrame: currentReplayFrame,
+                      focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+                      ghostPathData: gData,
+                      showGhostPath: Boolean(ghostEnabled && gData.available),
+                    });
+                  })()
                 : renderRadarSvgMarkup(dataset, viewState, { quality: 'hd', selectedEvent })}
             </div>
           </div>
@@ -3921,6 +4163,14 @@
             eng.stepSeconds(-5);
           } else if (rAct === 'step-forward') {
             eng.stepSeconds(5);
+          } else if (rAct === 'toggle-ghost') {
+            const gData = getGhostDataForRound(eng.getState().roundNumber);
+            if (gData && gData.available) {
+              ghostEnabled = !ghostEnabled;
+              fsReplayAct.classList.toggle('is-active', ghostEnabled);
+              fsReplayAct.setAttribute('aria-pressed', ghostEnabled ? 'true' : 'false');
+              syncReplayFrameDom(eng.sampleFrame());
+            }
           }
         }
         return;
@@ -6282,6 +6532,8 @@
     extractReplayWinProbSparkline,
     interpolateReplayWinProbAtRatio,
     renderReplayControllerBarHtml,
+    extractGhostPathData,
+    renderGhostPathOverlaySvg,
     MMR1_MAGIC,
     MMR1_VERSION,
     MMR1_HEADER_BYTES,

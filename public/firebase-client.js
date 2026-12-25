@@ -1799,6 +1799,18 @@ const api = {
 };
 
 if (typeof window !== 'undefined') {
+  if (!window.__CS2_FIREBASE_CONFIG__ && typeof document !== 'undefined') {
+    try {
+      const cfgEl = document.getElementById('cs2-firebase-config');
+      const rawCfg = cfgEl?.textContent?.trim();
+      if (rawCfg) {
+        const parsedCfg = JSON.parse(rawCfg);
+        if (parsedCfg && typeof parsedCfg === 'object' && !Array.isArray(parsedCfg)) {
+          window.__CS2_FIREBASE_CONFIG__ = parsedCfg;
+        }
+      }
+    } catch {}
+  }
   if (window.__CS2_FIREBASE_CONFIG__) {
     setupFirebaseWithConfig(window.__CS2_FIREBASE_CONFIG__);
   }

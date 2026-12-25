@@ -198,6 +198,10 @@ export const SERVER_LOCALE_REGISTRY = {
       syncWebhookSecretMissing: 'کلید امضای وب‌هوک FACEIT روی سرور تنظیم نشده است.',
       syncWebhookInvalidSig: 'امضای HMAC وب‌هوک نامعتبر یا منقضی شده است.',
       syncWebhookDuplicateSkipped: 'این رویداد وب‌هوک قبلاً پردازش شده و دانلود تکراری انجام نشد.',
+      clubScoutingTitle: 'اسکاوتینگ حریف کلاب ۵v۵',
+      clubScoutingInsufficient: 'برای اسکاوتینگ این تیم یا بازیکن حداقل {min} مسابقهٔ ثبت‌شده در کلاب ۵v۵ لازم است.',
+      personalScoutingNoClubLeak: 'اسکاوتینگ شخصی صرفاً از دموهای CS2 Data خود کاربر محاسبه می‌شود و کاملاً از کلاب ۵v۵ جداست.',
+      adminOnlyForbidden: 'دسترسی به این بخش صرفاً برای مدیریت سیستم مجاز است.',
     },
   },
   en: {
@@ -397,6 +401,10 @@ export const SERVER_LOCALE_REGISTRY = {
       syncWebhookSecretMissing: 'FACEIT webhook signing secret is not configured on the server.',
       syncWebhookInvalidSig: 'Webhook HMAC signature is invalid or expired.',
       syncWebhookDuplicateSkipped: 'Duplicate webhook delivery ignored; zero duplicate download triggered.',
+      clubScoutingTitle: '5v5 Club Opponent Scouting',
+      clubScoutingInsufficient: 'At least {min} recorded 5v5 club matches are required to scout this target.',
+      personalScoutingNoClubLeak: 'Personal opponent scouting uses only your CS2 Data demos and stays strictly isolated from the 5v5 club.',
+      adminOnlyForbidden: 'Administrator privileges are required to access this endpoint.',
     },
   },
 };

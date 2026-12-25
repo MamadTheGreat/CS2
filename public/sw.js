@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v102';
+const CACHE_NAME = 'cs2-lobby-pwa-v111';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -76,6 +76,8 @@ const CORE_ASSETS = [
   '/js/components/auto-sync-bar.js',
   '/js/components/lobby-health-card.js',
   '/js/components/share-card-export.js',
+  '/js/components/opponent-scouting.js',
+  '/js/components/weekly-practice-plan.js',
   '/assets/seo/brand-logo-128.webp',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
@@ -93,6 +95,12 @@ const PUBLIC_NAV_ROUTES = new Set([
   '/fa/cs2-radar-heatmap',
   '/cs2-rank-benchmarks',
   '/fa/cs2-rank-benchmarks',
+  '/cs2-2d-replay',
+  '/fa/cs2-2d-replay',
+  '/cs2-ai-coach',
+  '/fa/cs2-ai-coach',
+  '/cs2-aim-mechanics',
+  '/fa/cs2-aim-mechanics',
   '/about',
   '/fa/about',
   '/privacy',

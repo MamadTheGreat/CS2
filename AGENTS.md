@@ -8,10 +8,10 @@
 
 **MatchMind CS2** یک پلتفرم دوزبانه (`fa` راست‌به‌چپ / `en` چپ‌به‌راست) تحلیل دموهای Counter-Strike 2 (`.dem` / `.dem.bz2`) و مربی‌گری هوشمند است که از **دو فضای کاملاً ایزوله** تشکیل می‌شود:
 
-1. **تحلیل فردی (`solo_pro` / `public_user` / `fb_*`):** ورود با Google Sign-In ← نشست `HttpOnly` ← تنظیمات، اهداف و صندوق‌های رمزنگاری‌شده در **Cloud Firestore** (`/users/{uid}`، `goals`، `matches`، `vault/gemini`، `vault/sync`) + آرشیو JSON دموها، `lineups.json` و `strats.json` در پوشهٔ شخصی **`CS2 Data`** روی **Google Drive** خود کاربر (`drive.file`، **توکن صرفاً در RAM**).
-2. **کلاب دوستانهٔ ۵v۵ (`community_member` / ادمین):** تیم‌ساز بهاره/فرتنگ، درفت وزنی، وتوی BO3/BO5، تختهٔ تاکتیک کلاب، تاریخچه مسابقات و مدال‌ها با ذخیره در **Google Sheets / Drive** ادمین (`sheets-store` و لینک دعوت `CS2L-`).
+1. **تحلیل فردی (`solo_pro` / `public_user` / `fb_*`):** ورود با Google Sign-In ← نشست `HttpOnly` ← تنظیمات، اهداف، تمرین‌ها، صف معلق `pending_imports` و صندوق‌های رمزنگاری‌شده در **Cloud Firestore** (`/users/{uid}`، `goals`، `matches`، `todos`، `pending_imports`، `vault/gemini`، `vault/sync`) + آرشیو JSON دموها، `replay.bin.gz`، `lineups.json` و `strats.json` در پوشهٔ شخصی **`CS2 Data`** روی **Google Drive** خود کاربر (`drive.file`، **توکن صرفاً در RAM**).
+2. **کلاب دوستانهٔ ۵v۵ (`community_member` / ادمین):** تیم‌ساز بهاره/فرتنگ، درفت وزنی، وتوی BO3/BO5، تختهٔ تاکتیک کلاب، تاریخچه مسابقات و مدال‌ها (با نرمال‌سازی `Empirical Bayes` و کارت اشتراک‌گذاری JPEG) با ذخیره در **Google Sheets / Drive** ادمین (`sheets-store` و لینک دعوت `CS2L-`).
 
-- **وضعیت فعلی پروژه:** نقشهٔ راه **`v4.0`** به‌صورت کامل بسته شد (**`۵۶ / ۵۶ ✅`** — بایگانی در `docs/archive/STATUS_V4.md`) و پس از آن ارتقاهای کلاب ۵v۵ (`Empirical Bayes`، هدر چسبان، خروجی JPEG همراه آواتار/مدال طلا، نوار حرارتی و پول مپ مستقل `BO3`/`BO5`) با سرویس‌ورکر **`cs2-lobby-pwa-v89`** تأیید شدند. نقشهٔ راه فعال بعدی **`v5.0`** (`۱۰` فاز، `۲۰` گام، **`۰ / ۵۹`** اقدام عملی) در **`/STATUS.md`** تدوین شده و آمادهٔ اجرا است (`113` فایل JS، `cycles: 0`، `missing_imports: 0`، کلاینت `i18n`: `2,790` کلید در `47` namespace، سرور `i18n`: `157` کلید، `146` تست قراردادی و `10/10` تست Firestore).
+- **وضعیت فعلی پروژه:** نقشهٔ راه **`v4.0`** بایگانی شده (`docs/archive/STATUS_V4.md` — `۵۶ / ۵۶ ✅`) و نقشهٔ راه **`v5.0`** (`۱۰` فاز، `۲۰` گام، `۵۹` اقدام عملی) در **`/STATUS.md`** به‌صورت کامل بسته شد (**`۵۹ / ۵۹ ✅`**) با سرویس‌ورکر فعال **`cs2-lobby-pwa-v111`** (`135` فایل JS، `cycles: 0`، `missing_imports: 0`، کلاینت `i18n`: `3,070` کلید در `53` namespace، سرور `i18n`: `198` کلید، `188` تست قراردادی، `35/35` ممیزی نفوذ `Red-Team` و `11/11` تست Firestore).
 
 ---
 
@@ -40,18 +40,18 @@
 3. **الگوی Barrel Re-export، `null`-Safe و صفر چرخه (`cycles: 0`):**
    - سرویس‌های `demo-insights.js`، `sheets-store.js`، `ai-context.js`، `demo-pipeline.js` و `public/js/core/drive.js` پوسته‌های نازک `re-export` هستند؛ importهای بیرونی و نام exportها را نشکنید.
    - زیرماژول‌های داخلی هرگز نباید فایل Barrel والد را import کنند.
-   - متریک‌های فاقد نمونهٔ کافی یا دموهای قدیمی صریحاً `null` می‌مانند (هرگز با `0` پر نشوند).
-   - فایل‌های `/public/radar-map.js` (IIFE کلاسیک با 2D Replay)، `/public/i18n/i18n.js` و `/demo-extractor/node_pipeline.mjs` را **بدون درخواست صریح تفکیک نکنید**.
-4. **امنیت دمو، ضد-SSRF و Firestore:**
-   - فایل‌های دمو (دستی یا Auto-Sync استیم/FACEIT) باید از whitelist دامنه، Magic Header و ضدبمب BZ2 (`server/services/demo-security.js`) و صف محدود FIFO (`server/services/demo-queue.js`) عبور کنند.
-   - الگوی Master Deny در `/firestore.rules` و ادمین‌محور بودن `/system/membership` و `/system/quota` و قفل `/vault/sync` باید حفظ شود.
+   - متریک‌های فاقد نمونهٔ کافی یا دموهای قدیمی صریحاً `null` می‌مانند (هرگز با `0` پر نشوند) و `TTD` بدون `spotted_by` همراه برچسب اطمینان `ttd_confidence` ارائه می‌شود.
+   - فایل‌های `/public/radar-map.js` (IIFE کلاسیک با پخش تطبیقی `64Hz`، کدک `MMR1` و `Ghost Path`)، `/public/i18n/i18n.js` و `/demo-extractor/node_pipeline.mjs` را **بدون درخواست صریح تفکیک نکنید**.
+4. **امنیت دمو، مربی عاملی، ضد-SSRF و Firestore:**
+   - فایل‌های دمو (دستی یا Auto-Sync استیم/FACEIT/ESEA) باید از whitelist دامنه، Magic Header، ضدبمب BZ2/GZ (`server/services/demo-security.js`) و صف `Memory/Redis` (`server/services/queue-adapter.js`) عبور کنند؛ ابزارهای مربی هوشمند عاملی از `server/services/ai-tools/registry.js` (حداکثر ۳ فراخوانی و تأیید کاربر پیش از نوشتن) کنترل می‌شوند.
+   - الگوی Master Deny در `/firestore.rules`، ادمین‌محور بودن `/system/membership` و `/system/quota`، قفل `/vault/sync` و سقف TTL `۷` روزهٔ `/pending_imports` بدون ذخیرهٔ Refresh Token گوگل درایو باید حفظ شوند.
    - در HTML رشته‌ای همیشه مقادیر کاربر/API را با `esc()` امن کنید و از `window.alert` / `window.confirm` / `window.open` استفاده نکنید.
-5. **دوزبانه‌سازی و تم بصری:**
-   - هیچ متن کاربرپسندی را hardcode نکنید؛ کلیدها را هم‌زمان در `fa` و `en` داخل `/public/i18n/i18n.js` (کلاینت) و `/server/locales/registry.js` (سرور) اضافه کنید.
+5. **دوزبانه‌سازی، سئو و تم بصری:**
+   - هیچ متن کاربرپسندی را hardcode نکنید؛ کلیدها را هم‌زمان در `fa` و `en` داخل `/public/i18n/i18n.js` (کلاینت) و `/server/locales/registry.js` (سرور) اضافه کنید؛ در صفحات عمومی هرگز فارسی داخل `en` یا واژهٔ «لابی»/اسامی کلاب در فضای شخصی نیاورید.
    - در CSS از ویژگی‌های منطقی `RTL/LTR` استفاده کنید؛ رنگ‌بندی ثابت تیم‌ها (بهاره `#B4F71E`، فرتنگ `#E52131`) و تم Obsidian & Champagne Gold (`#F3CE74`) فقط متعلق به `/public/css/pages/lobby.css` است.
 6. **PWA و تست‌های سورس‌خوان:**
    - پس از افزودن هر فایل جدید به `/public/js/`، مسیر آن را به `CORE_ASSETS` در `/public/sw.js` اضافه کنید و **`CACHE_NAME`** را یک نسخه ارتقا دهید.
-   - تست `demo-extractor/tests/smoke_contract_test.mjs` متن خام چند ماژول تفکیک‌شده را می‌خواند؛ هنگام تغییر ساختار آن‌ها، مسیر خواندن تست را همگام کنید.
+   - تست‌های `smoke_contract_test.mjs` و `security_redteam_test.mjs` متن خام ماژول‌ها را بررسی می‌کنند؛ هنگام تغییر ساختار آن‌ها، مسیر خواندن تست را همگام کنید.
 
 ---
 
@@ -77,11 +77,14 @@
 پیش از اعلام اتمام هر تسک کدی، تمام این دستورات باید بدون خطا عبور کنند:
 
 ```bash
-npm run i18n:check                                          # تطابق دوزبانه fa/en، HTML و سرور (2790 / 157)
-npm run build                                               # بررسی سینتکس تمام فایل‌های JS (113 فایل)
+npm run i18n:check                                          # تطابق دوزبانه fa/en، HTML و سرور (3070 / 198)
+npm run build                                               # بررسی سینتکس تمام فایل‌های JS (135 فایل)
 npm run lint                                                # سینتکس + eslint firestore.rules
-node demo-extractor/tests/smoke_contract_test.mjs --strict  # تست قراردادی کامل (146 بررسی)
-bun test firestore.rules.test.ts                            # تست قوانین امنیت Firestore (10 تست)
+node demo-extractor/tests/smoke_contract_test.mjs --strict  # تست قراردادی کامل (188 بررسی)
+node demo-extractor/tests/security_redteam_test.mjs --strict # ممیزی نفوذ خودکار Red-Team (35/35)
+node demo-extractor/tests/v5_schema_contract_test.mjs       # قرارداد اسکیمای v4/v5 (11 تست)
+node demo-extractor/tests/calibration_audit_test.mjs        # ممیزی کالیبراسیون TTD و Golden Set
+bun test firestore.rules.test.ts                            # تست قوانین امنیت Firestore (11 تست)
 ```
 
 ---

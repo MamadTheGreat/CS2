@@ -96,6 +96,66 @@ export const SITEMAP_ENTRIES = [
     ],
   },
   {
+    loc: '/cs2-2d-replay',
+    priority: '0.9',
+    changefreq: 'monthly',
+    alternates: [
+      { lang: 'en', href: '/cs2-2d-replay' },
+      { lang: 'fa', href: '/fa/cs2-2d-replay' },
+      { lang: 'x-default', href: '/cs2-2d-replay' },
+    ],
+  },
+  {
+    loc: '/fa/cs2-2d-replay',
+    priority: '0.9',
+    changefreq: 'monthly',
+    alternates: [
+      { lang: 'fa', href: '/fa/cs2-2d-replay' },
+      { lang: 'en', href: '/cs2-2d-replay' },
+      { lang: 'x-default', href: '/cs2-2d-replay' },
+    ],
+  },
+  {
+    loc: '/cs2-ai-coach',
+    priority: '0.9',
+    changefreq: 'monthly',
+    alternates: [
+      { lang: 'en', href: '/cs2-ai-coach' },
+      { lang: 'fa', href: '/fa/cs2-ai-coach' },
+      { lang: 'x-default', href: '/cs2-ai-coach' },
+    ],
+  },
+  {
+    loc: '/fa/cs2-ai-coach',
+    priority: '0.9',
+    changefreq: 'monthly',
+    alternates: [
+      { lang: 'fa', href: '/fa/cs2-ai-coach' },
+      { lang: 'en', href: '/cs2-ai-coach' },
+      { lang: 'x-default', href: '/cs2-ai-coach' },
+    ],
+  },
+  {
+    loc: '/cs2-aim-mechanics',
+    priority: '0.9',
+    changefreq: 'monthly',
+    alternates: [
+      { lang: 'en', href: '/cs2-aim-mechanics' },
+      { lang: 'fa', href: '/fa/cs2-aim-mechanics' },
+      { lang: 'x-default', href: '/cs2-aim-mechanics' },
+    ],
+  },
+  {
+    loc: '/fa/cs2-aim-mechanics',
+    priority: '0.9',
+    changefreq: 'monthly',
+    alternates: [
+      { lang: 'fa', href: '/fa/cs2-aim-mechanics' },
+      { lang: 'en', href: '/cs2-aim-mechanics' },
+      { lang: 'x-default', href: '/cs2-aim-mechanics' },
+    ],
+  },
+  {
     loc: '/lobby',
     priority: '0.6',
     changefreq: 'weekly',
@@ -150,6 +210,9 @@ export const ROBOTS_RULES = [
   'Allow: /cs2-demo-analyzer',
   'Allow: /cs2-radar-heatmap',
   'Allow: /cs2-rank-benchmarks',
+  'Allow: /cs2-2d-replay',
+  'Allow: /cs2-ai-coach',
+  'Allow: /cs2-aim-mechanics',
   'Allow: /lobby',
   'Allow: /about',
   'Allow: /fa/about',

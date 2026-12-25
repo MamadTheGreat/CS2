@@ -24,7 +24,7 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="brand-link" href="{{HOME_HREF}}">
-        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="34" height="34" referrerpolicy="no-referrer">
         <span class="brand-wordmark">MatchMind CS2</span>
       </a>
 
@@ -56,7 +56,7 @@
   <aside id="landing-drawer" class="drawer" aria-label="{{DRAWER_ARIA}}" aria-hidden="true" hidden>
     <div class="drawer__head">
       <a class="brand-link" href="{{HOME_HREF}}">
-        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30">
+        <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" referrerpolicy="no-referrer">
         <span class="brand-wordmark">MatchMind CS2</span>
       </a>
       <button class="modal__close" type="button" aria-label="{{MENU_CLOSE}}" data-drawer-close>
@@ -70,13 +70,17 @@
     <nav class="drawer__nav" aria-label="{{DRAWER_ARIA}}">
       <a class="drawer__link" href="{{HOME_HREF}}">{{HOME_LABEL}}</a>
       <a class="drawer__link" href="{{DEMO_ANALYZER_HREF}}">{{FOOTER_DEMO_ANALYZER}}</a>
+      <a class="drawer__link" href="{{REPLAY_HREF}}">{{FOOTER_REPLAY}}</a>
       <a class="drawer__link" href="{{RADAR_HREF}}">{{FOOTER_RADAR}}</a>
+      <a class="drawer__link" href="{{AIM_HREF}}">{{FOOTER_AIM}}</a>
+      <a class="drawer__link" href="{{COACH_HREF}}">{{FOOTER_COACH}}</a>
       <a class="drawer__link" href="{{BENCH_HREF}}">{{FOOTER_BENCH}}</a>
       <a class="drawer__link drawer__link--showcase" href="/lobby">{{NAV_SHOWCASE}}</a>
     </nav>
 
     <div class="drawer__foot">
       <a class="btn btn--primary" href="/dashboard" data-landing-auth>{{HERO_CTA_PRIMARY}}</a>
+      <a class="btn btn--outline" href="/sample">{{HERO_CTA_SECONDARY}}</a>
     </div>
   </aside>
 
@@ -92,14 +96,12 @@
     <section class="feature-hero" aria-labelledby="feature-hero-title">
       <div class="container hero-grid">
         <div class="hero-content">
-          <p class="hero-eyebrow">
-            <span class="hero-eyebrow__dot" aria-hidden="true"></span>
-            <span>{{HERO_EYEBROW}}</span>
-          </p>
+          <p class="hero-eyebrow">{{HERO_EYEBROW}}</p>
           <h1 id="feature-hero-title" class="hero-title">{{HERO_H1}}</h1>
           <p class="hero-lead">{{HERO_LEAD}}</p>
           <div class="hero-ctas">
             <a class="btn btn--primary btn--lg" href="/dashboard" data-landing-auth>{{HERO_CTA_PRIMARY}}</a>
+            <a class="btn btn--outline btn--lg" href="/sample">{{HERO_CTA_SECONDARY}}</a>
           </div>
           <p class="hero-trust-note">{{HERO_TRUST_LINE}}</p>
         </div>
@@ -113,7 +115,8 @@
               height="{{HERO_IMG_H}}"
               loading="eager"
               fetchpriority="high"
-              decoding="async">
+              decoding="async"
+              referrerpolicy="no-referrer">
           </div>
         </div>
       </div>
@@ -197,7 +200,7 @@
       <div class="footer-grid">
         <div class="footer-brand">
           <a class="brand-link" href="{{HOME_HREF}}">
-            <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" loading="lazy">
+            <img class="brand-logo" src="/assets/seo/brand-logo-128.webp" alt="" width="30" height="30" loading="lazy" referrerpolicy="no-referrer">
             <span class="brand-wordmark">MatchMind CS2</span>
           </a>
           <p class="footer-tagline">{{FOOTER_TAGLINE}}</p>
@@ -211,8 +214,12 @@
           <h3 class="footer-col__title">{{FOOTER_COL_PRODUCT}}</h3>
           <ul class="footer-links">
             <li><a href="{{DEMO_ANALYZER_HREF}}">{{FOOTER_DEMO_ANALYZER}}</a></li>
+            <li><a href="{{REPLAY_HREF}}">{{FOOTER_REPLAY}}</a></li>
             <li><a href="{{RADAR_HREF}}">{{FOOTER_RADAR}}</a></li>
+            <li><a href="{{AIM_HREF}}">{{FOOTER_AIM}}</a></li>
+            <li><a href="{{COACH_HREF}}">{{FOOTER_COACH}}</a></li>
             <li><a href="{{BENCH_HREF}}">{{FOOTER_BENCH}}</a></li>
+            <li><a href="/sample">{{FOOTER_LIVE_SAMPLE}}</a></li>
           </ul>
         </div>
 
@@ -220,8 +227,8 @@
           <h3 class="footer-col__title">{{FOOTER_COL_COMMUNITY}}</h3>
           <ul class="footer-links">
             <li><a href="/lobby">{{FOOTER_SHOWCASE}}</a></li>
-            <li><a href="/about">{{FOOTER_ABOUT}}</a></li>
-            <li><a href="/privacy">{{FOOTER_PRIVACY}}</a></li>
+            <li><a href="{{ABOUT_HREF}}">{{FOOTER_ABOUT}}</a></li>
+            <li><a href="{{PRIVACY_HREF}}">{{FOOTER_PRIVACY}}</a></li>
           </ul>
         </div>
 

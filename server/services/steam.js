@@ -15,6 +15,8 @@ export const STEAM_BANS_CACHE_TTL_MS = 12 * 60 * 60_000; // 12 hours
 export const STEAM_BANS_CACHE_MAX = 5000;
 export const STEAM_BANS_BATCH_MAX = 100;
 const STEAM_BANS_CACHE = new Map();
+let steamBansCacheHits = 0;
+let steamBansCacheMisses = 0;
 
 export function isAllowedSteamHostname(hostname) {
   const host = String(hostname || '').trim().toLowerCase();
@@ -695,8 +697,25 @@ export function getSteamBansCacheSize() {
   return STEAM_BANS_CACHE.size;
 }
 
+export function getSteamBansCacheStats() {
+  const totalLookups = steamBansCacheHits + steamBansCacheMisses;
+  return {
+    size: STEAM_BANS_CACHE.size,
+    maxSize: STEAM_BANS_CACHE_MAX,
+    ttlMs: STEAM_BANS_CACHE_TTL_MS,
+    hits: steamBansCacheHits,
+    misses: steamBansCacheMisses,
+    totalLookups,
+    hitRatePct: totalLookups > 0
+      ? Number(((steamBansCacheHits / totalLookups) * 100).toFixed(1))
+      : null,
+  };
+}
+
 export function resetSteamBansCacheForTest() {
   STEAM_BANS_CACHE.clear();
+  steamBansCacheHits = 0;
+  steamBansCacheMisses = 0;
 }
 
 /**
@@ -757,8 +776,10 @@ export async function getPlayerBansBatch(
       if (hit) {
         bans[id] = { ...hit, cached: true };
         cachedCount += 1;
+        steamBansCacheHits += 1;
         continue;
       }
+      steamBansCacheMisses += 1;
     }
     uncachedIds.push(id);
   }

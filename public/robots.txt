@@ -5,9 +5,14 @@ Allow: /sample
 Allow: /cs2-demo-analyzer
 Allow: /cs2-radar-heatmap
 Allow: /cs2-rank-benchmarks
+Allow: /cs2-2d-replay
+Allow: /cs2-ai-coach
+Allow: /cs2-aim-mechanics
 Allow: /lobby
 Allow: /about
+Allow: /fa/about
 Allow: /privacy
+Allow: /fa/privacy
 Disallow: /api/
 Disallow: /admin
 Disallow: /dashboard

@@ -12,7 +12,12 @@ import {
   renderJsonLdScript,
 } from './schemas.js';
 import { buildLandingSlots } from './landing-slots.js';
-import { buildFeatureSlots, getFeatureFaqItems } from './feature-slots.js';
+import {
+  buildFeatureSlots,
+  getFeatureFaqItems,
+  getFeatureHowTo,
+  getFeatureSoftwareAppSpec,
+} from './feature-slots.js';
 import { buildSampleSlots } from './sample-slots.js';
 import { buildLegalSlots } from './legal-slots.js';
 import { loadPublicFirebaseConfig } from '../config/firebase-config.js';
@@ -143,6 +148,9 @@ export function renderFeaturePageHtml({
     pageUrl: meta.canonical,
     breadcrumbs,
     faqItems: resolvedFaqs,
+    includeWebApplication: true,
+    softwareApp: getFeatureSoftwareAppSpec(pageKey, loc),
+    howTo: getFeatureHowTo(pageKey, loc),
   });
   const slots =
     typeof renderBodyFn === 'function' ? renderBodyFn(loc, baseUrl, pageKey) : buildFeatureSlots(pageKey, loc);
@@ -247,7 +255,7 @@ function buildPublicFirebaseBootstrapScript() {
     .replace(/&/g, '\\u0026')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
-  return `<script>window.__CS2_FIREBASE_CONFIG__=${safeJson};</script>`;
+  return `<script type="application/json" id="cs2-firebase-config">${safeJson}</script>`;
 }
 
 export function renderWorkspaceShellHtml({ rootDir, title = 'MatchMind CS2', locale = 'en' } = {}) {

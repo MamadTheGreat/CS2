@@ -1,7 +1,7 @@
 # استانداردهای نگارش کد و توسعهٔ آینده (`CODING_CONVENTIONS.md`)
 
-> **وضعیت سند:** 🟢 فعال — مرجع عملی توسعهٔ `MatchMind CS2` در نسخهٔ `v4.0` (پس از تکمیل فازهای ۰ تا ۶)  
-> **مستندات مکمل:** [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/V4_ANALYTICS_AND_REPLAY_SPEC.md`](./V4_ANALYTICS_AND_REPLAY_SPEC.md) · [`/docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md`](./V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md) · [`/STATUS.md`](../STATUS.md)
+> **وضعیت سند:** 🟢 فعال — مرجع عملی توسعهٔ `MatchMind CS2` همگام با معماری **`v5.0`** (سرویس‌ورکر **`cs2-lobby-pwa-v111`**)  
+> **مستندات مکمل:** [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md) · [`/docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./V5_AI_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/V5_SECURITY_REDTEAM_SPEC.md`](./V5_SECURITY_REDTEAM_SPEC.md) · [`/docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./V5_LANDING_SEO_AND_ASSETS_SPEC.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md) · [`/STATUS.md`](../STATUS.md)
 
 این سند قواعد عملی و غیرمذاکرهٔ افزودن یا تغییر کد در پروژه را تعریف می‌کند تا هیچ قابلیت جدیدی یکپارچگی معماری، امنیت، `i18n`، کش آفلاین یا تست‌های قراردادی را نشکند.
 
@@ -10,14 +10,14 @@
 ## ۱. ساختار ماژول‌ها، سقف اندازه و الگوی Barrel Re-export
 
 ### قواعد اندازهٔ هدف فایل‌ها
-- **نقطهٔ ورود سرور (`/server.js`):** همیشه نازک بماند (فعلاً `98` خط) و فقط middlewareها، wire کردن سرویس‌ها و ثبت ماژول‌های `server/routes/*` (`10` ماژول) را انجام دهد.
+- **نقطهٔ ورود سرور (`/server.js`):** همیشه نازک بماند (فعلاً `127` خط) و فقط middlewareها، wire کردن سرویس‌ها (`queue-adapter`, `sync-scheduler`) و ثبت ماژول‌های `server/routes/*` (`10` ماژول) را انجام دهد.
 - **مسیرهای API (`/server/routes/*.routes.js`):** منطق تجاری سنگین را مستقیماً در route ننویسید؛ به `server/services/*` بسپارید.
 - **اندازهٔ هدف ماژول جدید:** ترجیحاً زیر **۶۰۰ تا ۹۰۰ خط** و **تک‌مسئولیتی** (data/normalizer، view/renderer، controller/API، یا store).
 - **زمان تفکیک:** اگر یک فایل ESM از ~۱٬۵۰۰ خط عبور کرد و چند مسئولیت مستقل داشت، آن را به پوشهٔ هم‌نام تفکیک کنید.
 - **استثناهای آگاهانه (یکپارچه بمانند):**
-  - `/public/radar-map.js` (`5,187` خط — اسکریپت کلاسیک IIFE/UMD با state متمرکز، 2D Replay و ارجاعات `vm.runInNewContext` در تست)
-  - `/public/i18n/i18n.js` (`6,197` خط — موتور ترجمه و دیکشنری مرکزی با `2,790` کلید در `47` namespace)
-  - `/demo-extractor/node_pipeline.mjs` (`8,043` خط — پایپ‌لاین استخراج دمو `v4.0`)
+  - `/public/radar-map.js` (`6,558` خط — اسکریپت کلاسیک IIFE/UMD با state متمرکز، پخش تطبیقی `64Hz` با دیکدر `MMR1`، `Ghost Path` و ارجاعات `vm.runInNewContext` در تست)
+  - `/public/i18n/i18n.js` (`6,784` خط — موتور ترجمه و دیکشنری مرکزی با `3,070` کلید در `53` namespace)
+  - `/demo-extractor/node_pipeline.mjs` (`9,792` خط — پایپ‌لاین استخراج دمو `v5.0` با `MatchMind Rating`، `Win-Prob Swing`، کالیبراسیون `TTD` و `replay.bin.gz`)
 
 ### الگوی اجباری Barrel Re-export
 هر زمان فایل بزرگی تفکیک می‌شود، فایل اصلی باید به‌عنوان پوستهٔ نازک `re-export` حفظ شود تا **هیچ import بیرونی نشکند**:
@@ -85,15 +85,17 @@ export { buildBazReport } from './example/reports.js';
    - کلید شخصی Gemini (`/users/{uid}/vault/gemini` از طریق `byok.js`) و کدهای همگام‌سازی استیم (`/users/{uid}/vault/sync` از طریق `sync-vault.js`) صرفاً سمت سرور با `AES-256-GCM + AAD` مقید به `uid` رمزنگاری می‌شوند و هرگز به صورت متن ساده به مرورگر برنمی‌گردند.
    - در خطاها و لاگ‌ها همیشه خروجی را از `redactApiKeySecrets` عبور دهید تا هیچ بخشی از کلید نشت نکند.
    - پیش از مصرف سهمیهٔ کاربر در عملیات سنگین دمو/AI/Auto-Sync بررسی پیش‌نیاز انجام دهید و در خطای بالادستی سهمیه را `refund` کنید (`server/services/quota.js`).
-4. **امنیت دمو، دانلود و ضد-SSRF:**
-   - هر فایل `.dem`/`.dem.bz2` ورودی (دستی یا Auto-Sync از Valve/FACEIT CDN) باید از بررسی whitelist دامنه، Magic Header و ضدبمب BZ2 (`server/services/demo-security.js`) و صف محدود FIFO (`server/services/demo-queue.js`) عبور کند.
+4. **امنیت دمو، دانلود، مربی عاملی و ضد-SSRF:**
+   - هر فایل `.dem`/`.dem.bz2` ورودی (دستی یا Auto-Sync از Steam / FACEIT / ESEA و رجیستری `server/services/providers/registry.js`) باید از بررسی whitelist دامنه، Magic Header، ضدبمب BZ2/GZ (`server/services/demo-security.js`)، ریدایرکت‌گارد و صف `Memory/Redis` (`server/services/queue-adapter.js`) عبور کند.
+   - فراخوانی‌های `Function Calling` مربی هوشمند منحصراً به ۶ ابزار داخل `server/services/ai-tools/registry.js` (`max 3/turn`) محدودند و هر نوشتن داده در `/users/{uid}` یا Google Drive منوط به کلیک تأیید کاربر (`Human-in-the-Loop`) است.
+   - هدرهای امنیتی `CSP` (بدون `unsafe-eval`/`unsafe-inline` اسکریپت)، `frame-ancestors 'none'` و گارد `Origin`/CSRF در `server/middleware/security-headers.js` و `auth.js` باید حفظ شوند.
 5. **قوانین Firestore (`/firestore.rules`) و تست:**
    - الگوی پیش‌فرض Master Deny (`allow read, write: if false;`) باید حفظ شود.
-   - کلکسیون‌های `/system/membership` و `/system/quota` صرفاً توسط ادمین/سرور قابل نوشتن هستند.
+   - کلکسیون‌های `/system/membership` و `/system/quota` صرفاً توسط ادمین/سرور قابل نوشتن هستند و `/pending_imports` به سقف عمر `۷` روز و صفر نگهداری توکن Drive مقید است.
    - هر تغییر در `firestore.rules` باید با `npm run lint` و `bun test firestore.rules.test.ts` بررسی شود.
 6. **ممنوعیت Injection، XSS و سیاست `null`-Safe:**
    - هنگام تولید HTML رشته‌ای در فرانت‌اند، تمام مقادیر کاربر/API را از `esc()` عبور دهید.
-   - متریک‌های فاقد نمونهٔ کافی در دموهای قدیمی صریحاً `null` می‌مانند (هرگز با `0` پر نشوند).
+   - متریک‌های فاقد نمونهٔ کافی در دموهای قدیمی صریحاً `null` می‌مانند (هرگز با `0` پر نشوند) و `TTD` برچسب `ttd_confidence` را شفاف گزارش می‌دهد.
    - از `window.alert` / `window.confirm` / `window.open` استفاده نکنید؛ دیالوگ داخلی بسازید.
 
 ---
@@ -106,8 +108,8 @@ export { buildBazReport } from './example/reports.js';
 3. مسیر جدید را در `/public/js/core/router.js` (و در صورت نیاز منوی `/public/js/components/header.js`) ثبت کنید و در `/public/app.html` لینک CSS صفحه را بیفزایید.
 4. تمام کلیدهای متنی جدید را در `fa` و `en` داخل `/public/i18n/i18n.js` اضافه کنید.
 5. فایل‌های JS/CSS جدید را به `CORE_ASSETS` در `/public/sw.js` بیفزایید و `CACHE_NAME` را ارتقا دهید.
-6. اگر صفحه عمومی/سئومحور است، روت SSR و اسلات‌های متا را در `/server/routes/pages.routes.js` و `/server/seo/` ثبت کنید.
-7. گیت تأیید را اجرا کنید: `npm run i18n:check && npm run build && npm run lint && node demo-extractor/tests/smoke_contract_test.mjs --strict`.
+6. اگر صفحه عمومی/سئومحور است، روت SSR و اسلات‌های متا را در `/server/routes/pages.routes.js` و `/server/seo/` ثبت کنید (به‌همراه `sitemap.js`، `robots.txt` و `PUBLIC_NAV_ROUTES`).
+7. گیت تأیید را اجرا کنید: `npm run i18n:check && npm run build && npm run lint && node demo-extractor/tests/smoke_contract_test.mjs --strict && node demo-extractor/tests/security_redteam_test.mjs --strict`.
 
 ### دستورالعمل ۲: چطور یک مسیر API جدید اضافه کنیم؟
 1. منطق تجاری را در یک سرویس مشخص داخل `/server/services/` بنویسید (و اگر سرویس Barrel دارد، تابع را از آن `re-export` کنید).
