@@ -202,6 +202,9 @@ export const SERVER_LOCALE_REGISTRY = {
       clubScoutingInsufficient: 'برای اسکاوتینگ این تیم یا بازیکن حداقل {min} مسابقهٔ ثبت‌شده در کلاب ۵v۵ لازم است.',
       personalScoutingNoClubLeak: 'اسکاوتینگ شخصی صرفاً از دموهای CS2 Data خود کاربر محاسبه می‌شود و کاملاً از کلاب ۵v۵ جداست.',
       adminOnlyForbidden: 'دسترسی به این بخش صرفاً برای مدیریت سیستم مجاز است.',
+      clubMatchNotFound: 'مسابقهٔ کلاب ۵v۵ یافت نشد یا شما در آن حضور نداشته‌اید.',
+      clubDemoNotFound: 'فایل دمو برای این مسابقهٔ کلاب ۵v۵ موجود نیست.',
+      clubBadge: 'کلاب 5v5',
     },
   },
   en: {
@@ -405,6 +408,9 @@ export const SERVER_LOCALE_REGISTRY = {
       clubScoutingInsufficient: 'At least {min} recorded 5v5 club matches are required to scout this target.',
       personalScoutingNoClubLeak: 'Personal opponent scouting uses only your CS2 Data demos and stays strictly isolated from the 5v5 club.',
       adminOnlyForbidden: 'Administrator privileges are required to access this endpoint.',
+      clubMatchNotFound: '5v5 Club match was not found or you did not participate in it.',
+      clubDemoNotFound: 'Demo archive file is not available for this 5v5 Club match.',
+      clubBadge: '5v5 Club',
     },
   },
 };

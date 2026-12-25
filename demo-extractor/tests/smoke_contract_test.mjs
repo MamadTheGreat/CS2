@@ -23992,6 +23992,539 @@ console.log('[114] v5.0 Action 6.2.3 — Phase 6 Closing Gate (ProviderAdapter, 
   );
 }
 
+// [121] Regression Gate — 16:13 OT Score, Stale rounds_played ADR Reconciliation (3074/29 = 106.0) & Admin Swap Orientation
+{
+  let ok121 = false;
+  let detail121 = '';
+  try {
+    const { buildMatchPreviewFromExtraction } = await import('../../server/services/demo-pipeline.js');
+
+    const ctInit = ['101', '102', '103', '104', '105'];
+    const tInit = ['201', '202', '203', '204', '205'];
+    const players121 = [
+      ...ctInit.map((s) => ({ steamid: s, name: `CT${s}`, side: 'CT' })),
+      ...tInit.map((s) => ({ steamid: s, name: `T${s}`, side: 'T' })),
+    ];
+    const lookup121 = new Map();
+    const rounds121 = [];
+
+    const getInitCtSide = (liveIdx) => {
+      if (liveIdx <= 12) return 'CT';
+      if (liveIdx <= 24) return 'T';
+      const otSub = (liveIdx - 25) % 6;
+      return otSub < 3 ? 'T' : 'CT';
+    };
+
+    const initCtWinSet = new Set([1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 25, 26, 27, 29]);
+
+    rounds121.push({
+      round_num: 1,
+      start_tick: 1000,
+      freeze_end_tick: 1320,
+      end_tick: 2400,
+      official_end_tick: 2600,
+      winner_side: 'T',
+      reason_name: 'elimination',
+      is_knife_round: true,
+    });
+    for (const s of ctInit) lookup121.set(`1:${s}`, 'CT');
+    for (const s of tInit) lookup121.set(`1:${s}`, 'T');
+
+    let tk = 3000;
+    const kills121 = [];
+    for (let i = 1; i <= 29; i += 1) {
+      const rn = i + 1;
+      const initCtSide = getInitCtSide(i);
+      const initTSide = initCtSide === 'CT' ? 'T' : 'CT';
+      const initCtWon = initCtWinSet.has(i);
+      const winSide = initCtWon ? initCtSide : initTSide;
+      rounds121.push({
+        round_num: rn,
+        start_tick: tk,
+        freeze_end_tick: tk + 320,
+        end_tick: tk + 1800,
+        official_end_tick: tk + 1960,
+        winner_side: winSide,
+        reason_name: 'elimination',
+        is_knife_round: false,
+      });
+      for (const s of ctInit) lookup121.set(`${rn}:${s}`, initCtSide);
+      for (const s of tInit) lookup121.set(`${rn}:${s}`, initTSide);
+      if (initCtWon) {
+        kills121.push({
+          round_num: rn,
+          tick: tk + 600,
+          attacker_steamid: '101',
+          attacker_side: initCtSide,
+          victim_steamid: '201',
+          victim_side: initTSide,
+          weapon: 'ak47',
+          headshot: true,
+        });
+      }
+      tk += 2200;
+    }
+
+    const pair121 = buildAiPairFromParsed(
+      {
+        header: { map_name: 'de_mirage', playback_ticks: tk + 5000, date: '2026-12-20T18:00:00Z' },
+        tickRate: 64,
+        parserVersion: '0.42.3',
+        nowIso: '2026-12-20T18:00:00.000Z',
+        warnings: [],
+        roundTickSideLookup: lookup121,
+        datasets: {
+          players: players121,
+          rounds: rounds121,
+          kills: kills121,
+          damages: [],
+          shots: [],
+          blinds: [],
+          bomb: [],
+          fires: [],
+          smokes: [],
+          grenades: [],
+          item_events: [],
+          round_economy: [],
+          stats: [
+            { steamid: '101', rounds_played: 35, kills: 26, deaths: 18, assists: 4, headshots: 14, dmg: 3074 },
+          ],
+        },
+      },
+      {
+        sourceFiles: [{ file_name: 'mirage_16_13_121.json', file_size_bytes: 2048, sha256: 'a'.repeat(64) }],
+        overviewFile: 'mirage_16_13_121.overview.json',
+        deepFile: 'mirage_16_13_121.deep.json',
+      }
+    );
+
+    const t0Score = pair121.overview?.teams?.[0]?.score;
+    const t1Score = pair121.overview?.teams?.[1]?.score;
+    const p101Stats = pair121.overview?.players?.find((p) => p.player_id === 'steam:101')?.stats;
+
+    const preview121 = buildMatchPreviewFromExtraction({
+      jobId: 'job-121',
+      overview: pair121.overview,
+      deep: pair121.deep,
+      report: { results: [{ web_preview: {} }] },
+      sitePlayers: [],
+    });
+    const pvP101 = (preview121?.players || []).find((p) => p.steamid === '101');
+
+    const adminSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'admin', 'admin-app.js'), 'utf8');
+    const adminSwapCheck =
+      adminSrc.includes('swapVotes > forwardVotes') &&
+      adminSrc.includes('shouldSwapScores = swapScoreVotes > forwardScoreVotes');
+
+    ok121 =
+      t0Score === 16 &&
+      t1Score === 13 &&
+      p101Stats?.rounds_played === 29 &&
+      p101Stats?.damage_dealt === 3074 &&
+      p101Stats?.adr === 106 &&
+      preview121?.group1Score === 16 &&
+      preview121?.group2Score === 13 &&
+      preview121?.totalRoundsRecorded === 29 &&
+      pvP101?.adr === 106 &&
+      adminSwapCheck;
+
+    detail121 = `scores=${t0Score}:${t1Score}, p101=[rounds=${p101Stats?.rounds_played}, dmg=${p101Stats?.damage_dealt}, adr=${p101Stats?.adr}], preview=[${preview121?.group1Score}:${preview121?.group2Score}, total=${preview121?.totalRoundsRecorded}, pvAdr=${pvP101?.adr}], adminSwap=${adminSwapCheck}`;
+  } catch (err) {
+    ok121 = false;
+    detail121 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok121,
+    'Score (16:13) & ADR (3074/29 = 106.0) regression gate: excludes knife/inflated rounds_played, matches CS2 scoreboard, and swaps admin scores when teams flip',
+    detail121,
+    '16:13 OT score, 29 scoring rounds, ADR=106, preview & admin swap verified'
+  );
+}
+
+// [122] Verified 5v5 Club Match Sync, Demo Proxy & Strict Personal/Public Isolation
+{
+  let ok122 = false;
+  let detail122 = '';
+  const sheetsBarrel = await import('../../server/services/sheets-store.js');
+  const { registerPersonalRoutes } = await import('../../server/routes/personal.routes.js');
+  const tempFileIds = ['club122_ov_fid', 'club122_rp_fid'];
+  try {
+    const sampleClubOverview = {
+      contract: 'cs2-ai-overview',
+      schema_version: '1.2.0',
+      provenance: { match_id: 'match_122', source_sha256: 'b'.repeat(64) },
+      match: { map_name: 'de_inferno', tickrate: 64 },
+      teams: [
+        { team_id: 'team:initial-ct', score: 11 },
+        { team_id: 'team:initial-t', score: 16 },
+      ],
+      players: [
+        { player_id: 'steam:76561198000000122', display_name: 'ClubHero', team_id: 'team:initial-t', stats: { kills: 24, deaths: 15, adr: 106 } },
+      ],
+      rounds: [],
+    };
+    const sampleReplayGz = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02, 0x03, 0x04]);
+    sheetsBarrel.localDemoFiles.set('club122_ov_fid', sampleClubOverview);
+    sheetsBarrel.localDemoFiles.set('club122_rp_fid', sampleReplayGz);
+
+    const clubTestData = {
+      players: [
+        { id: 'p_club_2', name: 'ClubHero', teamId: 't2', steamId: '76561198000000122' },
+        { id: 'p_club_other', name: 'NonParticipant', teamId: 't1', steamId: '76561198000000999' },
+      ],
+      teams: [
+        { id: 't1', name: 'Alpha' },
+        { id: 't2', name: 'Beta' },
+      ],
+      maps: [{ id: 'map_inf', name: 'Inferno' }],
+      categories: [{ id: 'cat_bo1', name: 'Weekly 5v5' }],
+      matches: [
+        {
+          id: 'm_club_122',
+          date: '2026-12-22',
+          createdAt: '2026-12-22T19:00:00Z',
+          mapId: 'map_inf',
+          team1Id: 't1',
+          team2Id: 't2',
+          team1Name: 'Alpha',
+          team2Name: 'Beta',
+          score1: 11,
+          score2: 16,
+          winnerId: 't2',
+          categoryId: 'cat_bo1',
+          stats: [
+            { playerId: 'p_club_2', teamId: 't2', kills: 24, deaths: 15, assists: 5, hs: 12, damage: 2862, adr: 106, ef: 3, ud: 180, mvp: 4 },
+          ],
+        },
+      ],
+      demoArchives: [
+        {
+          siteMatchId: 'm_club_122',
+          folderName: '2026-12-22 Inferno',
+          matchFileId: 'club122_ov_fid',
+          matchFileName: 'inferno.overview.json',
+          replayFileId: 'club122_rp_fid',
+          contractFormat: 'ai_dual',
+          hasOverview: true,
+        },
+      ],
+    };
+
+    const routes122 = new Map();
+    const fakeApp122 = {
+      get: (p, h) => routes122.set(`GET ${p}`, h),
+      post: (p, h) => routes122.set(`POST ${p}`, h),
+      delete: (p, h) => routes122.set(`DELETE ${p}`, h),
+    };
+    let activeAuth122 = null;
+    registerPersonalRoutes(fakeApp122, {
+      requirePlayerAuth: async () => {
+        if (!activeAuth122) throw Object.assign(new Error('auth required'), { status: 401 });
+        return activeAuth122;
+      },
+    });
+
+    const invokePersonal = async (routeKey, { params = {}, query = {} } = {}) => {
+      const handler = routes122.get(routeKey);
+      let status = 200;
+      let body = null;
+      let nextErr = null;
+      const headersOut = {};
+      const res = {
+        setHeader: (k, v) => { headersOut[String(k).toLowerCase()] = String(v); },
+        set: (k, v) => { headersOut[String(k).toLowerCase()] = String(v); },
+        status: (code) => { status = code; return res; },
+        json: (data) => { body = data; return res; },
+        send: (data) => { body = data; return res; },
+      };
+      await handler({ params, query, body: {}, headers: {} }, res, (e) => { nextErr = e; });
+      if (nextErr) {
+        status = nextErr.status || nextErr.statusCode || 500;
+        body = { error: nextErr.message };
+      }
+      return { status, body, headersOut };
+    };
+
+    activeAuth122 = { role: 'public_user', isLobbyMember: false, locale: 'en', player: { id: 'fb_public_122' }, data: clubTestData };
+    const pubListRes = await invokePersonal('GET /api/personal/club-matches');
+    const pubDemoRes = await invokePersonal('GET /api/personal/club-matches/:matchId/demo/:kind', {
+      params: { matchId: 'm_club_122', kind: 'overview' },
+    });
+
+    activeAuth122 = { role: 'community_member', isLobbyMember: true, locale: 'en', player: { id: 'p_club_other', name: 'NonParticipant' }, data: clubTestData };
+    const otherListRes = await invokePersonal('GET /api/personal/club-matches');
+    const otherDemoRes = await invokePersonal('GET /api/personal/club-matches/:matchId/demo/:kind', {
+      params: { matchId: 'm_club_122', kind: 'overview' },
+    });
+
+    activeAuth122 = { role: 'community_member', isLobbyMember: true, locale: 'fa', player: { id: 'p_club_2', name: 'ClubHero' }, data: clubTestData };
+    const memListRes = await invokePersonal('GET /api/personal/club-matches');
+    const memOvRes = await invokePersonal('GET /api/personal/club-matches/:matchId/demo/:kind', {
+      params: { matchId: 'm_club_122', kind: 'overview' },
+    });
+    const memRepRes = await invokePersonal('GET /api/personal/club-matches/:matchId/demo/:kind', {
+      params: { matchId: 'm_club_122', kind: 'replay' },
+    });
+    const cm = memListRes.body?.matches?.[0];
+
+    const stateSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'state.js'), 'utf8');
+    const dashSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'dashboard.js'), 'utf8');
+    const mapsSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'maps.js'), 'utf8');
+    const matchesSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8');
+    const matchViewsSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches', 'matches-views.js'), 'utf8');
+    const matchCss = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'pages', 'matches.css'), 'utf8');
+    const dashCss = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'pages', 'dashboard.css'), 'utf8');
+    const swSrc122 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer122 = Number((swSrc122.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+
+    const uiChecksOk =
+      stateSrc.includes('m && !m.isClubMatch') &&
+      stateSrc.includes('getMergedMatches') &&
+      dashSrc.includes('dash-club-badge') &&
+      dashSrc.includes('getMergedMatches') &&
+      mapsSrc.includes('/api/personal/club-matches/') &&
+      mapsSrc.includes('club_5v5') &&
+      matchesSrc.includes('/api/personal/club-matches/') &&
+      matchViewsSrc.includes('matches-club-badge') &&
+      matchCss.includes('.matches-club-badge') &&
+      matchCss.includes('#F3CE74') &&
+      dashCss.includes('.dash-club-badge') &&
+      dashCss.includes('#F3CE74') &&
+      swVer122 >= 112;
+
+    ok122 =
+      pubListRes.status === 403 &&
+      pubDemoRes.status === 403 &&
+      otherListRes.status === 200 &&
+      Array.isArray(otherListRes.body?.matches) &&
+      otherListRes.body.matches.length === 0 &&
+      otherDemoRes.status === 404 &&
+      memListRes.status === 200 &&
+      cm?.isClubMatch === true &&
+      cm?.mode === 'club_5v5' &&
+      cm?.clubMatchId === 'm_club_122' &&
+      cm?.team1Score === 16 &&
+      cm?.team2Score === 11 &&
+      cm?.result === 'W' &&
+      cm?.stats?.adr === 106 &&
+      cm?.demoArchive?.isClubArchive === true &&
+      memOvRes.status === 200 &&
+      memOvRes.body?.contract === 'cs2-ai-overview' &&
+      memRepRes.status === 200 &&
+      memRepRes.headersOut['content-type'] === 'application/gzip' &&
+      Buffer.isBuffer(memRepRes.body) &&
+      uiChecksOk;
+
+    detail122 = `pub=[${pubListRes.status},${pubDemoRes.status}], other=[${otherListRes.body?.matches?.length},${otherDemoRes.status}], member=[${cm?.team1Score}:${cm?.team2Score} ${cm?.result}, adr=${cm?.stats?.adr}, clubArchive=${cm?.demoArchive?.isClubArchive}], ov=${memOvRes.status}, replay=${memRepRes.status}, ui=${uiChecksOk}, sw=v${swVer122}`;
+  } catch (err) {
+    ok122 = false;
+    detail122 = err?.stack || err?.message || String(err);
+  } finally {
+    for (const k of tempFileIds) sheetsBarrel.localDemoFiles.delete(k);
+  }
+
+  assert(
+    ok122,
+    '5v5 Club Member Personal Sync & Demo Proxy: public_user 403, non-participant isolated, member team-oriented W 16:11 & club Drive demo proxy + Champagne Gold badges & SW v112',
+    detail122,
+    'Club sync, orientation, proxy & strict public_user isolation PASSED'
+  );
+}
+
+console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & Admin Map Sync');
+{
+  let ok123 = false;
+  let detail123 = '';
+  try {
+    const { resolveLiveMatchBoundaries } = await import('../node_pipeline.mjs');
+    const { normalizeServerMapName } = await import('../../server/config/maps.js');
+    const { DEFAULT_MAPS } = await import('../../server/services/sheets-store/constants.js');
+    const { findMatchingMapId } = await import('../../public/js/admin/admin-app.js');
+
+    // A) Long warmup (16 practice rounds > 30% of demo) + R1 reset (trp=0) + Game_Commencing (reason=16) + late round_announce_match_start + post-match restart after cs_win_panel_match
+    const mkWarmupEnd = (t, trp) => ({ tick: t, total_rounds_played: trp, is_warmup_period: 0, reason: 8, winner: 3 });
+    const roundStarts123 = [];
+    const roundEnds123 = [];
+    // 16 warmup/practice rounds (0..15) before Reset #1, then aborted R1 before Reset #2, then 29 live rounds (0..28) + 2 post-match rounds
+    for (let i = 0; i < 16; i++) {
+      roundStarts123.push({ tick: 1000 + i * 2000, total_rounds_played: i, is_warmup_period: 0 });
+      roundEnds123.push(mkWarmupEnd(2500 + i * 2000, i));
+    }
+    // Aborted R1 (trp=0) with a death and restart reason=16 at tick 35500
+    roundStarts123.push({ tick: 34000, total_rounds_played: 0, is_warmup_period: 0 });
+    roundEnds123.push({ tick: 35500, total_rounds_played: 0, is_warmup_period: 0, reason: 16, message: '#Game_Commencing' });
+    // LAST reset live R1 starts at tick 36000 (round_announce_match_start fires later at freeze_end 36640)
+    const liveRoundsCount = 29;
+    for (let i = 0; i < liveRoundsCount; i++) {
+      const st = 36000 + i * 4000;
+      roundStarts123.push({ tick: st, total_rounds_played: i, is_warmup_period: 0 });
+      roundEnds123.push(mkWarmupEnd(st + 3200, i));
+    }
+    const matchWinTick = 36000 + (liveRoundsCount - 1) * 4000 + 3400;
+    // Post-match warmup reset after cs_win_panel_match
+    roundStarts123.push({ tick: matchWinTick + 1000, total_rounds_played: 0, is_warmup_period: 0 });
+    roundEnds123.push({ tick: matchWinTick + 2500, total_rounds_played: 0, is_warmup_period: 0, reason: 8 });
+
+    const b123 = resolveLiveMatchBoundaries({
+      tickRate: 64,
+      eventTables: {
+        begin_new_match: [{ tick: 1000, total_rounds_played: 0 }],
+        round_announce_match_start: [
+          { tick: 1200, total_rounds_played: 0 },
+          { tick: 36640, total_rounds_played: 0 }, // freeze_end announcement for live R1
+          { tick: 36000 + 12 * 4000, total_rounds_played: 12 }, // halftime
+        ],
+        round_start: roundStarts123,
+        round_end: roundEnds123,
+        player_death: [{ tick: 35100, is_warmup_period: 0 }],
+        cs_win_panel_match: [{ tick: matchWinTick }],
+      },
+    });
+
+    // B) R1-only mp_restartgame (maxTrpSeen === 0 before reset, no reason=16 event)
+    const b123R1 = resolveLiveMatchBoundaries({
+      tickRate: 64,
+      eventTables: {
+        begin_new_match: [{ tick: 500, total_rounds_played: 0 }],
+        round_start: [
+          { tick: 500, total_rounds_played: 0, is_warmup_period: 0 },
+          { tick: 3200, total_rounds_played: 0, is_warmup_period: 0 },
+          { tick: 7000, total_rounds_played: 1, is_warmup_period: 0 },
+          { tick: 11000, total_rounds_played: 2, is_warmup_period: 0 },
+        ],
+        player_death: [{ tick: 1800, is_warmup_period: 0 }],
+        round_end: [
+          { tick: 6500, total_rounds_played: 0, reason: 8, is_warmup_period: 0 },
+          { tick: 10500, total_rounds_played: 1, reason: 9, is_warmup_period: 0 },
+          { tick: 14500, total_rounds_played: 2, reason: 8, is_warmup_period: 0 },
+        ],
+      },
+    });
+
+    // C) Half-1 majority team assignment + mode final score (immune to 1 player switching sides transiently)
+    const cSids = ['76561198000001001', '76561198000001002', '76561198000001003', '76561198000002001', '76561198000002002', '76561198000002003'];
+    const cLookup = new Map();
+    const cRounds = [];
+    for (let rn = 1; rn <= 29; rn++) {
+      const h1 = rn <= 12 || (rn >= 25 && rn <= 27);
+      cRounds.push({
+        round_num: rn,
+        start_tick: rn * 4000,
+        freeze_end_tick: rn * 4000 + 640,
+        end_tick: rn * 4000 + 3500,
+        official_end_tick: rn * 4000 + 3700,
+        winner_side: rn <= 16 ? (h1 ? 'CT' : 'T') : (h1 ? 'T' : 'CT'),
+        is_knife_round: false,
+      });
+      for (const sid of cSids) {
+        const initCt = sid.endsWith('1001') || sid.endsWith('1002') || sid.endsWith('1003');
+        // Simulate 1 player accidentally spawning on opposite side in R1 only
+        const flippedR1 = rn === 1 && sid.endsWith('1003');
+        const side = flippedR1 ? 'T' : (initCt ? (h1 ? 'CT' : 'T') : (h1 ? 'T' : 'CT'));
+        cLookup.set(`${rn}:${sid}`, side);
+      }
+    }
+    const cPair = buildAiPairFromParsed({
+      header: { map_name: 'workshop/3070244462/de_mirage', playback_ticks: 130000, date: '2026-12-25T10:00:00Z' },
+      tickRate: 64,
+      parserVersion: '0.42.3',
+      nowIso: '2026-12-25T10:00:00.000Z',
+      warnings: [],
+      roundTickSideLookup: cLookup,
+      finalScoreSnapshots: [
+        {
+          tick: 120000,
+          rows: [
+            { sid: '76561198000001001', side: 'T', score: 16 },
+            { sid: '76561198000001002', side: 'T', score: 16 },
+            { sid: '76561198000001003', side: 'CT', score: 13 }, // transient outlier if ever confused
+            { sid: '76561198000002001', side: 'CT', score: 13 },
+            { sid: '76561198000002002', side: 'CT', score: 13 },
+            { sid: '76561198000002003', side: 'CT', score: 13 },
+          ],
+        },
+      ],
+      datasets: {
+        players: cSids.map((sid) => ({ steamid: sid, name: `P_${sid.slice(-4)}`, side: null })),
+        rounds: cRounds,
+        kills: [],
+        damages: [],
+        shots: [],
+        blinds: [],
+        bomb: [],
+        fires: [],
+        smokes: [],
+        grenades: [],
+        item_events: [],
+        round_economy: [],
+        stats: cSids.map((sid, idx) => ({
+          steamid: sid,
+          name: `P_${sid.slice(-4)}`,
+          rounds_played: 29,
+          kills: 20 + idx,
+          deaths: 15,
+          assists: 4,
+          headshots: 10,
+          dmg: 3074, // 3074 / 29 = 106.0 ADR
+          adr: 106,
+        })),
+      },
+    }, {
+      sourceFiles: [{ file_name: 'mirage_16_13.dem', file_size_bytes: 1024, sha256: 'c'.repeat(64) }],
+      overviewFile: 'mirage_16_13.overview.json',
+      deepFile: 'mirage_16_13.deep.json',
+    });
+
+    // D) Server workshop map normalization & Admin English/Persian map matching
+    const normWorkshop = normalizeServerMapName('workshop/3070244462/de_mirage.bsp', DEFAULT_MAPS);
+    const persianMaps = [
+      { id: 'm1', name: 'داست ۲' },
+      { id: 'm2', name: 'میراژ' },
+      { id: 'm3', name: 'اینفرنو' },
+    ];
+    const matchEn = findMatchingMapId('de_mirage', DEFAULT_MAPS);
+    const matchWorkshop = findMatchingMapId('workshop/123456/de_inferno', DEFAULT_MAPS);
+    const matchPersianMirage = findMatchingMapId('Mirage', persianMaps);
+    const matchPersianDust = findMatchingMapId('Dust II', persianMaps);
+    const matchBilingual = findMatchingMapId('de_dust2', [{ id: 'd2', name: 'Dust II' }, { id: 'inf', name: 'Inferno' }]);
+    const adminSrc123 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'admin', 'admin-app.js'), 'utf8');
+    const swSrc123 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer123 = Number((swSrc123.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+
+    const p1003 = cPair.overview.players.find((p) => p.player_id === 'steam:76561198000001003');
+    ok123 =
+      b123.liveStartTick === 36000 &&
+      b123.matchEndTickCap > matchWinTick &&
+      b123R1.liveStartTick === 3200 &&
+      cPair.overview.match?.team_score?.['team:initial-ct'] === 16 &&
+      cPair.overview.match?.team_score?.['team:initial-t'] === 13 &&
+      p1003?.team_id === 'team:initial-ct' &&
+      p1003?.stats?.adr === 106 &&
+      normWorkshop === 'Mirage' &&
+      matchEn === 'map-mirage' &&
+      matchWorkshop === 'map-inferno' &&
+      matchPersianMirage === 'm2' &&
+      matchPersianDust === 'm1' &&
+      matchBilingual === 'd2' &&
+      adminSrc123.includes('pollAdminDemoStatus') &&
+      adminSrc123.includes('getOrientedDemoScores') &&
+      swVer123 >= 113;
+
+    detail123 = `b123Start=${b123.liveStartTick}, r1ResetStart=${b123R1.liveStartTick}, score=${cPair.overview.match?.team_score?.['team:initial-ct']}:${cPair.overview.match?.team_score?.['team:initial-t']}, p1003=${p1003?.team_id}/${p1003?.stats?.adr}, maps=[${normWorkshop},${matchEn},${matchWorkshop},${matchPersianMirage},${matchPersianDust},${matchBilingual}], sw=v${swVer123}`;
+  } catch (err) {
+    ok123 = false;
+    detail123 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok123,
+    'CS2 last-reset live start (16 warmup rounds + R1 restart + post-match cap), Half-1 majority team / mode score (16:13, ADR 106), & Admin English/Persian/workshop map matching',
+    detail123,
+    'All reset boundaries, score/ADR parity, and map matching checks PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

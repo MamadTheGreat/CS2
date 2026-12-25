@@ -22,7 +22,8 @@ export function normalizeServerMapName(rawMap, defaultMaps = [], maxLen = 60) {
   const cleaned = String(rawMap ?? '')
     .trim()
     .slice(0, maxLen);
-  const key = cleaned
+  const baseSegment = cleaned.replace(/^.*[/\\]/, '').replace(/\.bsp$/i, '').trim();
+  const key = baseSegment
     .toLowerCase()
     .replace(/^(?:de_|cs_|ar_|map-)/, '')
     .trim();

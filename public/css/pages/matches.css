@@ -2942,5 +2942,31 @@ button.match-rnd-cell.is-tp:focus-visible {
   }
 }
 
+.matches-club-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding-block: 2px;
+  padding-inline: 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(243, 206, 116, 0.45);
+  background-color: rgba(243, 206, 116, 0.14);
+  color: #F3CE74;
+  font-size: 0.7rem;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+
+.matches-row--club {
+  background-color: rgba(243, 206, 116, 0.03);
+}
+
+.matches-mob-card--club {
+  border-inline-start: 2px solid rgba(243, 206, 116, 0.65);
+}
+
 
 

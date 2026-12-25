@@ -21,7 +21,7 @@ export {
   localDemoFiles, getServiceAccountCreds, getServiceAccessToken, googleApiFetch, sheetsFetch,
   validateImageDataUrl, uploadImageToDrive, sanitizeDriveFolderName, escapeDriveQueryValue,
   findOrCreateDriveFolder, formatMatchFolderWithId, createUniqueMatchDriveFolder, uploadJsonToDrive,
-  invalidateDemoCaches, downloadDriveJsonFile, isValidDriveFileId, downloadPersonalDriveJsonFile,
+  invalidateDemoCaches, downloadDriveJsonFile, lookupDriveFileIdInFolder, downloadDriveBinaryFile, isValidDriveFileId, downloadPersonalDriveJsonFile,
   listDriveDemoArchives, parseSheetRows, createInitialLobby, publicLobby, weightedDraw,
   resolveLobby, resolveBo3Lobby, lobbyAction, getSpreadsheetMeta, ensureTabsAndSetup,
   ensureSheetsBootstrapped, configureSheetsStoreHandlers, getAppDataFromSheets, resolveAccountMutation,

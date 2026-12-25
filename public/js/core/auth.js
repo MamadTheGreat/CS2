@@ -11,6 +11,7 @@ import {
   setAdminActive,
   setAuthReady,
   setByokState,
+  setClubMatches,
   setQuota,
   setSession,
   setSteamProfile,
@@ -40,6 +41,8 @@ let steamSyncPromise = null;
 let steamSyncKey = '';
 let byokRestorePromise = null;
 let failedRestoreCt = '';
+let clubMatchesSyncPromise = null;
+let clubMatchesSyncKey = '';
 
 const driveBridge = {
   onTokenGranted: null,
@@ -291,6 +294,8 @@ function handleUserSwitchCleanup(prevPid, nextPid) {
     steamSyncKey = '';
     byokRestorePromise = null;
     failedRestoreCt = '';
+    clubMatchesSyncPromise = null;
+    clubMatchesSyncKey = '';
     if (typeof driveBridge.onClearSession === 'function') {
       driveBridge.onClearSession({ targetPlayerId: prevPid, clearUser: true });
     }
@@ -681,6 +686,7 @@ export async function restoreSession({ force = false } = {}) {
           if (!data.byok?.enabled) {
             void ensureByokRestoredFromVault();
           }
+          void syncClubMatches();
         }
         return true;
       }
@@ -702,6 +708,44 @@ export async function restoreSession({ force = false } = {}) {
   return bootPromise;
 }
 
+export async function syncClubMatches({ force = false } = {}) {
+  if (!isAuthenticated() || mustChangePassword() || !isLobbyMemberSession() || isPublicUserSession()) {
+    setClubMatches([]);
+    return [];
+  }
+  const pid = String(getActivePlayer()?.id || '');
+  if (!pid) return [];
+  if (!force && clubMatchesSyncPromise && clubMatchesSyncKey === pid) {
+    return clubMatchesSyncPromise;
+  }
+  if (!force && clubMatchesSyncKey === pid && Array.isArray(getState().clubMatches) && getState().clubMatches.length) {
+    return getState().clubMatches;
+  }
+
+  const run = (async () => {
+    try {
+      const res = await get('/api/personal/club-matches');
+      if (!isAuthenticated() || String(getActivePlayer()?.id || '') !== pid || !isLobbyMemberSession() || isPublicUserSession()) {
+        setClubMatches([]);
+        return [];
+      }
+      const list = Array.isArray(res?.matches) ? res.matches : [];
+      setClubMatches(list);
+      return list;
+    } catch {
+      return [];
+    } finally {
+      if (clubMatchesSyncPromise === run) {
+        clubMatchesSyncPromise = null;
+      }
+    }
+  })();
+
+  clubMatchesSyncKey = pid;
+  clubMatchesSyncPromise = run;
+  return run;
+}
+
 export async function bootstrapWorkspaceSession(pid = '') {
   const player = getActivePlayer();
   const resolvedPid = String(pid || player?.id || '');
@@ -716,6 +760,7 @@ export async function bootstrapWorkspaceSession(pid = '') {
     }
   }
   void syncPracticeTodos();
+  void syncClubMatches();
 }
 
 export async function signInWithGoogle({
@@ -891,6 +936,7 @@ export async function linkLobbyInvite(inviteCode) {
       role: res.role || 'community_member',
       isLobbyMember: Boolean(res.isLobbyMember ?? true),
     });
+    void syncClubMatches({ force: true });
   }
   return res;
 }
@@ -905,6 +951,9 @@ export async function unlinkLobbyGoogle() {
       role: res.role || 'public_user',
       isLobbyMember: Boolean(res.isLobbyMember ?? false),
     });
+    setClubMatches([]);
+    clubMatchesSyncPromise = null;
+    clubMatchesSyncKey = '';
   }
   return res;
 }
@@ -975,6 +1024,8 @@ export async function logout({ silent = false } = {}) {
   steamSyncKey = '';
   byokRestorePromise = null;
   failedRestoreCt = '';
+  clubMatchesSyncPromise = null;
+  clubMatchesSyncKey = '';
   try {
     if (typeof sessionStorage !== 'undefined') {
       const drop = [];
@@ -1027,6 +1078,8 @@ setSessionExpiredHandler((hadToken) => {
   steamSyncKey = '';
   byokRestorePromise = null;
   failedRestoreCt = '';
+  clubMatchesSyncPromise = null;
+  clubMatchesSyncKey = '';
   if (hadToken) {
     resetAll();
   } else {

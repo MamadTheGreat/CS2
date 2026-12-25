@@ -5,13 +5,16 @@
  * and multi-match CS2RadarMap wired to AI Coach chat.
  * Strictly isolated from friendly 5v5 lobby names/data. Drive tokens stay strictly in RAM.
  */
-import { post } from '../core/api.js';
+import { get, post } from '../core/api.js';
 import {
   getActivePlayer,
   getPlayerCalibrationPayload,
   isAuthenticated,
+  isLobbyMemberSession,
+  isPublicUserSession,
   restoreSession,
   signInWithGoogle,
+  syncClubMatches,
 } from '../core/auth.js';
 import {
   connectPersonalDrive,
@@ -21,7 +24,7 @@ import {
   readPersonalDemoFileJson,
   subscribeDriveState,
 } from '../core/drive.js';
-import { getState, subscribe } from '../core/state.js';
+import { getMergedMatches, getState, subscribe } from '../core/state.js';
 import {
   esc,
   fmtDigits,
@@ -52,8 +55,28 @@ export function getMapThumbnailUrl(mapName) {
 
 function normalizeModeKey(rawMode) {
   const m = String(rawMode || '').trim().toLowerCase();
-  if (['premier', 'faceit', 'competitive'].includes(m)) return m;
+  if (['premier', 'faceit', 'competitive', 'club_5v5'].includes(m)) return m;
+  if (m === 'club' || m === 'lobby' || m === '5v5') return 'club_5v5';
   return 'all';
+}
+
+function getMatchDemoCacheKey(match, kind = 'overview') {
+  const da = match?.demoArchive || {};
+  if (match?.isClubMatch && da.clubMatchId) {
+    return `club:${String(da.clubMatchId)}:${kind}`;
+  }
+  if (kind === 'overview') return String(da.overviewFileId || '');
+  if (kind === 'deep') return String(da.deepFileId || '');
+  return '';
+}
+
+function canReadMatchDemo(match, driveTokenPresent = Boolean(getDriveAccessToken())) {
+  const da = match?.demoArchive || {};
+  if (!da.overviewFileId && !da.deepFileId) return false;
+  if (match?.isClubMatch && da.isClubArchive && da.clubMatchId) {
+    return isLobbyMemberSession() && !isPublicUserSession();
+  }
+  return Boolean(driveTokenPresent);
 }
 
 function roleLabel(role, isFa) {
@@ -120,7 +143,7 @@ export function aggregateLocalSideSplitsByMap(matches = [], overviewByFileId = O
   if (!engine || typeof engine.extractMapSideSplitFromOverview !== 'function') return out;
 
   for (const m of matches || []) {
-    const fileId = m?.demoArchive?.overviewFileId;
+    const fileId = getMatchDemoCacheKey(m, 'overview');
     if (!fileId) continue;
     const ov = overviewByFileId.get(fileId);
     if (!ov) continue;
@@ -167,7 +190,7 @@ export function computeLocalMapAdviceFallback(matches = [], mode = 'all', locale
   const scoped = (Array.isArray(matches) ? matches : []).filter((m) => {
     if (!m) return false;
     if (activeMode === 'all') return true;
-    return String(m.mode || '').toLowerCase() === activeMode;
+    return normalizeModeKey(m.mode) === activeMode;
   });
 
   const buckets = new Map();
@@ -319,24 +342,37 @@ export function renderMapsPageHtml(localState, locale = getLocale()) {
   const firstPick = advice?.firstPick || null;
   const priorityBan = advice?.priorityBan || null;
 
+  const hasClubMatches = (localState.matches || []).some((m) => Boolean(m?.isClubMatch));
   const modes = [
     ['all', isFa ? 'همه' : 'All'],
     ['premier', 'Premier'],
     ['faceit', 'FACEIT'],
     ['competitive', isFa ? 'رقابتی' : 'Competitive'],
+    ...(localState.showClubFilter || hasClubMatches
+      ? [['club_5v5', t('personal.modeClub', {}, isFa ? 'کلاب 5v5' : '5v5 Club')]]
+      : []),
   ];
 
   const scopedMatches = (localState.matches || []).filter(
-    (m) => mode === 'all' || String(m?.mode || '').trim().toLowerCase() === mode
+    (m) => mode === 'all' || normalizeModeKey(m?.mode) === mode
   );
-  const demoMatchesInScope = scopedMatches.filter((m) => m?.demoArchive?.overviewFileId);
-  const loadedDemosCount = demoMatchesInScope.filter(
-    (m) =>
-      OVERVIEW_CACHE.has(m.demoArchive.overviewFileId) &&
-      (!m.demoArchive.deepFileId || DEEP_CACHE.has(m.demoArchive.deepFileId))
-  ).length;
+  const demoMatchesInScope = scopedMatches.filter(
+    (m) => m?.demoArchive?.overviewFileId || m?.demoArchive?.deepFileId
+  );
+  const readableDemoMatches = demoMatchesInScope.filter((m) =>
+    canReadMatchDemo(m, localState.driveConnected)
+  );
+  const loadedDemosCount = readableDemoMatches.filter((m) => {
+    const ovKey = getMatchDemoCacheKey(m, 'overview');
+    const dpKey = getMatchDemoCacheKey(m, 'deep');
+    return (!ovKey || OVERVIEW_CACHE.has(ovKey)) && (!dpKey || DEEP_CACHE.has(dpKey));
+  }).length;
+  const needsPersonalDriveBanner =
+    !localState.driveConnected &&
+    mode !== 'club_5v5' &&
+    readableDemoMatches.length === 0;
 
-  const driveBarHtml = !localState.driveConnected
+  const driveBarHtml = needsPersonalDriveBanner
     ? `
       <div class="maps-drive-bar">
         <div class="maps-drive-bar__body">
@@ -345,15 +381,15 @@ export function renderMapsPageHtml(localState, locale = getLocale()) {
         </div>
         <button type="button" class="btn btn--primary btn--sm" data-maps-action="connect-drive">${esc(isFa ? 'اتصال Drive' : 'Connect Drive')}</button>
       </div>`
-    : demoMatchesInScope.length > 0
+    : readableDemoMatches.length > 0
       ? `
         <div class="maps-drive-bar">
           <div class="maps-drive-bar__body">
-            <strong class="text-sm">${esc(isFa ? 'بارگذاری دسته‌ای CT/T و رادار از درایو' : 'Batch load CT/T & multi-match radar from Drive')}</strong>
+            <strong class="text-sm">${esc(isFa ? 'بارگذاری دسته‌ای CT/T و رادار چندمسابقه‌ای' : 'Batch load CT/T & multi-match radar')}</strong>
             <span class="text-xs text-secondary">${esc(
               isFa
-                ? `${fmtDigits(loadedDemosCount)} از ${fmtDigits(demoMatchesInScope.length)} دموی این مود در حافظه بارگذاری شده است.`
-                : `${loadedDemosCount} of ${demoMatchesInScope.length} demos in this mode are loaded in memory.`
+                ? `${fmtDigits(loadedDemosCount)} از ${fmtDigits(readableDemoMatches.length)} دموی این مود در حافظه بارگذاری شده است.`
+                : `${loadedDemosCount} of ${readableDemoMatches.length} demos in this mode are loaded in memory.`
             )}</span>
           </div>
           <div class="maps-drive-bar__actions">
@@ -363,13 +399,13 @@ export function renderMapsPageHtml(localState, locale = getLocale()) {
                   ? isFa
                     ? `در حال خواندن ${fmtDigits(localState.driveBatchDone)}/${fmtDigits(localState.driveBatchTotal)}...`
                     : `Loading ${localState.driveBatchDone}/${localState.driveBatchTotal}...`
-                  : loadedDemosCount >= demoMatchesInScope.length
+                  : loadedDemosCount >= readableDemoMatches.length
                     ? isFa
                       ? 'به‌روزرسانی داده‌های دمو'
                       : 'Refresh Demo Data'
                     : isFa
-                      ? 'بارگذاری دموها از Drive'
-                      : 'Load Demos from Drive'
+                      ? 'بارگذاری دموها'
+                      : 'Load Demos'
               )}
             </button>
           </div>
@@ -581,7 +617,8 @@ export async function mount(ctx) {
   const localState = {
     mode: normalizeModeKey(ctx?.query?.mode || 'all'),
     selectedMapSlug: normalizeMapSlug(ctx?.query?.map || 'mirage'),
-    matches: Array.isArray(getState().matches) ? getState().matches : [],
+    matches: getMergedMatches(),
+    showClubFilter: isLobbyMemberSession() && !isPublicUserSession(),
     driveConnected: Boolean(getDriveAccessToken() || getDriveState().connected),
     mapAdvice: null,
     adviceLoading: false,
@@ -600,14 +637,17 @@ export async function mount(ctx) {
     const mode = normalizeModeKey(localState.mode);
     const mapMatches = (localState.matches || []).filter((m) => {
       if (!m) return false;
-      if (mode !== 'all' && String(m.mode || '').trim().toLowerCase() !== mode) return false;
+      if (mode !== 'all' && normalizeModeKey(m.mode) !== mode) return false;
       return normalizeMapSlug(m.mapName) === localState.selectedMapSlug;
     });
     const demoMatches = mapMatches.filter((m) => m?.demoArchive?.overviewFileId || m?.demoArchive?.deepFileId);
+    const hasReadableDemo = demoMatches.some((m) => canReadMatchDemo(m, localState.driveConnected));
     const entries = demoMatches
       .map((m) => {
-        const ov = m?.demoArchive?.overviewFileId ? OVERVIEW_CACHE.get(m.demoArchive.overviewFileId) : null;
-        const dp = m?.demoArchive?.deepFileId ? DEEP_CACHE.get(m.demoArchive.deepFileId) : null;
+        const ovKey = getMatchDemoCacheKey(m, 'overview');
+        const dpKey = getMatchDemoCacheKey(m, 'deep');
+        const ov = ovKey ? OVERVIEW_CACHE.get(ovKey) : null;
+        const dp = dpKey ? DEEP_CACHE.get(dpKey) : null;
         if (!ov && !dp) return null;
         const fbSteamId = typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.profile?.steamId64 || '' : '';
         return {
@@ -628,8 +668,8 @@ export async function mount(ctx) {
           <div class="skeleton" style="height:260px;width:100%"></div>
           <p class="text-sm text-secondary">${esc(
             isFa
-              ? `در حال خواندن فایل‌های دمو از گوگل درایو (${fmtDigits(localState.driveBatchDone)}/${fmtDigits(localState.driveBatchTotal)})...`
-              : `Loading demo radar files from Google Drive (${localState.driveBatchDone}/${localState.driveBatchTotal})...`
+              ? `در حال خواندن فایل‌های دمو (${fmtDigits(localState.driveBatchDone)}/${fmtDigits(localState.driveBatchTotal)})...`
+              : `Loading demo radar files (${localState.driveBatchDone}/${localState.driveBatchTotal})...`
           )}</p>
         </div>`;
         return;
@@ -638,23 +678,23 @@ export async function mount(ctx) {
         title: isFa ? 'دمویی برای رادار این مپ بارگذاری نشده' : 'No demo radar data loaded for this map',
         description: demoMatches.length
           ? isFa
-            ? localState.driveConnected
-              ? 'دکمهٔ «بارگذاری دموها از Drive» را بزنید تا مختصات رادار این مپ نمایش داده شود.'
-              : 'برای خواندن فایل‌های دمو و نمایش هیت‌مپ ۲بعدی، گوگل درایو را متصل کنید.'
-            : localState.driveConnected
-              ? 'Click "Load Demos from Drive" above to render your multi-match radar heatmap.'
-              : 'Connect Google Drive to load your demo files and render your 2D radar heatmap.'
+            ? hasReadableDemo
+              ? 'دکمهٔ «بارگذاری دموها» را بزنید تا مختصات رادار این مپ نمایش داده شود.'
+              : 'برای خواندن فایل‌های دمو شخصی و نمایش هیت‌مپ ۲بعدی، گوگل درایو را متصل کنید.'
+            : hasReadableDemo
+              ? 'Click "Load Demos" above to render your multi-match radar heatmap.'
+              : 'Connect Google Drive to load your personal demo files and render your 2D radar heatmap.'
           : isFa
             ? 'یک فایل دمو روی این مپ آپلود کنید تا هیت‌مپ ۲بعدی فعال شود.'
             : 'Upload a demo replay on this map to unlock your multi-match 2D heatmap.',
         ctaLabel: demoMatches.length
-          ? localState.driveConnected
+          ? hasReadableDemo
             ? (isFa ? 'بارگذاری دموها' : 'Load Demos')
             : (isFa ? 'اتصال گوگل درایو' : 'Connect Google Drive')
           : isFa
             ? 'آپلود دمو'
             : 'Upload Demo',
-        ctaAction: demoMatches.length ? (localState.driveConnected ? 'load-drive-demos' : 'connect-drive') : undefined,
+        ctaAction: demoMatches.length ? (hasReadableDemo ? 'load-drive-demos' : 'connect-drive') : undefined,
         ctaHref: demoMatches.length ? undefined : '/upload',
       });
       return;
@@ -686,7 +726,7 @@ export async function mount(ctx) {
             prompt: queryObj.prompt,
             radarFocus: queryObj.radarFocus,
             context: {
-              dataSource: 'personal',
+              dataSource: localState.mode === 'club_5v5' ? 'group' : 'personal',
               scope: { mode: 'map', mapName: `de_${localState.selectedMapSlug}` },
             },
           });
@@ -754,15 +794,45 @@ export async function mount(ctx) {
     }
   };
 
+  const readDemoDocForMatch = (match, kind) => {
+    const cacheKey = getMatchDemoCacheKey(match, kind);
+    if (!cacheKey) return Promise.resolve(null);
+    const cache = kind === 'deep' ? DEEP_CACHE : OVERVIEW_CACHE;
+    if (cache.has(cacheKey)) return Promise.resolve(cache.get(cacheKey));
+    if (match?.isClubMatch && match?.demoArchive?.isClubArchive && match?.demoArchive?.clubMatchId) {
+      return get(
+        `/api/personal/club-matches/${encodeURIComponent(String(match.demoArchive.clubMatchId))}/demo/${encodeURIComponent(kind)}`
+      )
+        .then((res) => {
+          const doc =
+            res && typeof res === 'object' && !Array.isArray(res) && res.doc && !res.contract && !res.match
+              ? res.doc
+              : res;
+          if (doc && typeof doc === 'object') cache.set(cacheKey, doc);
+          return doc || null;
+        })
+        .catch(() => null);
+    }
+    const fileId = kind === 'deep' ? match?.demoArchive?.deepFileId : match?.demoArchive?.overviewFileId;
+    if (!fileId || !getDriveAccessToken()) return Promise.resolve(null);
+    return readPersonalDemoFileJson(fileId)
+      .then((doc) => {
+        if (doc && typeof doc === 'object') cache.set(cacheKey, doc);
+        return doc || null;
+      })
+      .catch(() => null);
+  };
+
   const loadDemosBatchFromDrive = async ({ silent = false } = {}) => {
-    if (disposed || localState.driveBatchLoading || !getDriveAccessToken()) return;
+    if (disposed || localState.driveBatchLoading) return;
+    const driveReady = Boolean(getDriveAccessToken());
     const mode = normalizeModeKey(localState.mode);
     const targets = (localState.matches || []).filter((m) => {
-      const ovId = m?.demoArchive?.overviewFileId;
-      const dpId = m?.demoArchive?.deepFileId;
-      if (!ovId && !dpId) return false;
-      if (mode !== 'all' && String(m.mode || '').trim().toLowerCase() !== mode) return false;
-      return Boolean((ovId && !OVERVIEW_CACHE.has(ovId)) || (dpId && !DEEP_CACHE.has(dpId)));
+      if (!canReadMatchDemo(m, driveReady)) return false;
+      if (mode !== 'all' && normalizeModeKey(m.mode) !== mode) return false;
+      const ovKey = getMatchDemoCacheKey(m, 'overview');
+      const dpKey = getMatchDemoCacheKey(m, 'deep');
+      return Boolean((ovKey && !OVERVIEW_CACHE.has(ovKey)) || (dpKey && !DEEP_CACHE.has(dpKey)));
     });
     if (!targets.length) {
       if (!silent) await fetchMapAdvice();
@@ -780,23 +850,11 @@ export async function mount(ctx) {
     const worker = async () => {
       while (idx < targets.length && !disposed) {
         const current = targets[idx++];
-        const ovId = current?.demoArchive?.overviewFileId;
-        const dpId = current?.demoArchive?.deepFileId;
+        const ovKey = getMatchDemoCacheKey(current, 'overview');
+        const dpKey = getMatchDemoCacheKey(current, 'deep');
         await Promise.all([
-          ovId && !OVERVIEW_CACHE.has(ovId)
-            ? readPersonalDemoFileJson(ovId)
-                .then((doc) => {
-                  if (doc && typeof doc === 'object') OVERVIEW_CACHE.set(ovId, doc);
-                })
-                .catch(() => {})
-            : Promise.resolve(),
-          dpId && !DEEP_CACHE.has(dpId)
-            ? readPersonalDemoFileJson(dpId)
-                .then((doc) => {
-                  if (doc && typeof doc === 'object') DEEP_CACHE.set(dpId, doc);
-                })
-                .catch(() => {})
-            : Promise.resolve(),
+          ovKey && !OVERVIEW_CACHE.has(ovKey) ? readDemoDocForMatch(current, 'overview') : Promise.resolve(),
+          dpKey && !DEEP_CACHE.has(dpKey) ? readDemoDocForMatch(current, 'deep') : Promise.resolve(),
         ]);
         localState.driveBatchDone += 1;
         if (!disposed) render();
@@ -808,8 +866,8 @@ export async function mount(ctx) {
       if (!silent) {
         toast(
           getLocale() === 'fa'
-            ? 'داده‌های CT/T و رادار از گوگل درایو به‌روز شدند.'
-            : 'CT/T splits and radar heatmaps updated from Drive.',
+            ? 'داده‌های CT/T و رادار به‌روز شدند.'
+            : 'CT/T splits and radar heatmaps updated.',
           'success'
         );
       }
@@ -820,13 +878,14 @@ export async function mount(ctx) {
   };
 
   const hasUncachedDemosForCurrentMode = () => {
+    const driveReady = Boolean(getDriveAccessToken());
     const mode = normalizeModeKey(localState.mode);
     return (localState.matches || []).some((m) => {
-      const ovId = m?.demoArchive?.overviewFileId;
-      const dpId = m?.demoArchive?.deepFileId;
-      if (!ovId && !dpId) return false;
-      if (mode !== 'all' && String(m.mode || '').trim().toLowerCase() !== mode) return false;
-      return Boolean((ovId && !OVERVIEW_CACHE.has(ovId)) || (dpId && !DEEP_CACHE.has(dpId)));
+      if (!canReadMatchDemo(m, driveReady)) return false;
+      if (mode !== 'all' && normalizeModeKey(m.mode) !== mode) return false;
+      const ovKey = getMatchDemoCacheKey(m, 'overview');
+      const dpKey = getMatchDemoCacheKey(m, 'deep');
+      return Boolean((ovKey && !OVERVIEW_CACHE.has(ovKey)) || (dpKey && !DEEP_CACHE.has(dpKey)));
     });
   };
 
@@ -835,23 +894,28 @@ export async function mount(ctx) {
       await restoreSession().catch(() => {});
     }
     if (disposed) return;
-    localState.matches = Array.isArray(getState().matches) ? getState().matches : [];
+    if (isAuthenticated() && isLobbyMemberSession() && !isPublicUserSession() && !(getState().clubMatches || []).length) {
+      await syncClubMatches().catch(() => {});
+    }
+    if (disposed) return;
+    localState.matches = getMergedMatches();
+    localState.showClubFilter = isLobbyMemberSession() && !isPublicUserSession();
     localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
     render();
 
-    // Always pull latest matches_index.json from Google Drive so newly uploaded demos appear immediately
+    // Always pull latest matches_index.json from Google Drive when Drive is connected
     if (isAuthenticated() && getDriveAccessToken()) {
       try {
         const res = await loadMatchesIndex({ createIfMissing: true, forceReload: true });
         if (!disposed && Array.isArray(res?.index?.matches)) {
-          localState.matches = res.index.matches;
+          localState.matches = getMergedMatches();
           localState.driveConnected = true;
         }
       } catch {}
-      if (!disposed && hasUncachedDemosForCurrentMode()) {
-        await loadDemosBatchFromDrive({ silent: true });
-        return;
-      }
+    }
+    if (!disposed && isAuthenticated() && hasUncachedDemosForCurrentMode()) {
+      await loadDemosBatchFromDrive({ silent: true });
+      return;
     }
     await fetchMapAdvice();
   };
@@ -897,7 +961,7 @@ export async function mount(ctx) {
         await connectPersonalDrive(false);
         localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
         const res = await loadMatchesIndex({ createIfMissing: true, forceReload: true });
-        if (Array.isArray(res?.index?.matches)) localState.matches = res.index.matches;
+      if (Array.isArray(res?.index?.matches)) localState.matches = getMergedMatches();
         render();
         if (hasUncachedDemosForCurrentMode()) {
           await loadDemosBatchFromDrive({ silent: true });
@@ -913,6 +977,7 @@ export async function mount(ctx) {
       const zone = radarViewState.selectedZone || radarViewState.hoveredZone || '';
       const mapMeta = ACTIVE_DUTY_MAPS.find((x) => x.slug === localState.selectedMapSlug);
       const mapLabel = mapMeta?.label || localState.selectedMapSlug;
+      const coachSource = localState.mode === 'club_5v5' ? 'group' : 'personal';
       if (window.CS2RadarMap && lastRadarDataset && zone) {
         const q = window.CS2RadarMap.buildRadarCoachQuery(lastRadarDataset, radarViewState, {
           zoneName: zone,
@@ -925,7 +990,7 @@ export async function mount(ctx) {
           openChatWithPrompt({
             prompt: q.prompt,
             radarFocus: q.radarFocus,
-            context: { dataSource: 'personal', scope: { mode: 'map', mapName: `de_${localState.selectedMapSlug}` } },
+            context: { dataSource: coachSource, scope: { mode: 'map', mapName: `de_${localState.selectedMapSlug}` } },
           });
           return;
         }
@@ -936,7 +1001,7 @@ export async function mount(ctx) {
           : `Analyze my performance on ${mapLabel} (${localState.mode} mode) and suggest one concrete tactical adjustment.`;
       openChatWithPrompt({
         prompt,
-        context: { dataSource: 'personal', scope: { mode: 'map', mapName: `de_${localState.selectedMapSlug}` } },
+        context: { dataSource: coachSource, scope: { mode: 'map', mapName: `de_${localState.selectedMapSlug}` } },
       });
     }
   };
@@ -956,15 +1021,20 @@ export async function mount(ctx) {
   container.addEventListener('click', onClick);
   container.addEventListener('keydown', onKeyDown);
 
-  const unsubStore = subscribe(() => {
+  const unsubStore = subscribe((_snap, keys = []) => {
     if (disposed) return;
-    localState.matches = Array.isArray(getState().matches) ? getState().matches : [];
-    if (getDriveAccessToken() && hasUncachedDemosForCurrentMode() && !localState.driveBatchLoading) {
+    localState.matches = getMergedMatches();
+    localState.showClubFilter = isLobbyMemberSession() && !isPublicUserSession();
+    if (hasUncachedDemosForCurrentMode() && !localState.driveBatchLoading) {
       void loadDemosBatchFromDrive({ silent: true });
       return;
     }
+    if (keys.includes('clubMatches') || keys.includes('matches')) {
+      void fetchMapAdvice();
+      return;
+    }
     render();
-  }, ['matches', 'session']);
+  }, ['matches', 'clubMatches', 'session']);
 
   const unsubDrive = subscribeDriveState(() => {
     if (disposed) return;

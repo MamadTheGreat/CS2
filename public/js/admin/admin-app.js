@@ -139,17 +139,102 @@ function findMatchingClubPlayerId(rawName, players = []) {
   return '';
 }
 
-function findMatchingMapId(rawMapName, maps = []) {
-  const normMap = (s) => String(s || '').toLowerCase().replace(/^de_/, '').replace(/[^a-z0-9]+/g, '');
-  const needle = normMap(rawMapName);
+const MAP_CANONICAL_ALIASES = Object.freeze({
+  dust2: 'dust2',
+  dustii: 'dust2',
+  dusttwo: 'dust2',
+  'داست2': 'dust2',
+  'داستدو': 'dust2',
+  'داست': 'dust2',
+  mirage: 'mirage',
+  'میراژ': 'mirage',
+  inferno: 'inferno',
+  'اینفرنو': 'inferno',
+  nuke: 'nuke',
+  'نیوک': 'nuke',
+  overpass: 'overpass',
+  'اورپس': 'overpass',
+  'اورپاس': 'overpass',
+  ancient: 'ancient',
+  'انشنت': 'ancient',
+  anubis: 'anubis',
+  'آنوبیس': 'anubis',
+  'انوبیس': 'anubis',
+  train: 'train',
+  'ترین': 'train',
+  vertigo: 'vertigo',
+  'ورتیگو': 'vertigo',
+  cache: 'cache',
+  'کش': 'cache',
+});
+
+function canonicalMapSlug(rawMapName) {
+  const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+  const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+  const base = String(rawMapName || '')
+    .replace(/^.*[/\\]/, '')
+    .replace(/\.bsp$/i, '')
+    .replace(/\u064a/g, '\u06cc')
+    .replace(/\u0643/g, '\u06a9')
+    .replace(/[۰-۹]/g, (ch) => String(persianDigits.indexOf(ch)))
+    .replace(/[٠-٩]/g, (ch) => String(arabicDigits.indexOf(ch)))
+    .toLowerCase()
+    .trim()
+    .replace(/^(?:de_|cs_|ar_|map[-_])/, '');
+  const compact = base.replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
+  if (!compact) return '';
+  if (MAP_CANONICAL_ALIASES[compact]) return MAP_CANONICAL_ALIASES[compact];
+  for (const [aliasKey, canon] of Object.entries(MAP_CANONICAL_ALIASES)) {
+    if (aliasKey.length >= 3 && compact.includes(aliasKey)) {
+      return canon;
+    }
+  }
+  return compact;
+}
+
+export function findMatchingMapId(rawMapName, maps = []) {
+  const needle = canonicalMapSlug(rawMapName);
   if (!needle) return '';
-  const alias = needle === 'dustii' ? 'dust2' : needle;
   for (const m of maps) {
-    const cand = normMap(m?.name || m?.id);
-    const candAlias = cand === 'dustii' ? 'dust2' : cand;
-    if (candAlias === alias || normMap(m?.id) === alias) return String(m.id);
+    if (!m || m.id == null) continue;
+    const candName = canonicalMapSlug(m.name);
+    const candId = canonicalMapSlug(m.id);
+    if ((candName && candName === needle) || (candId && candId === needle)) {
+      return String(m.id);
+    }
+  }
+  for (const m of maps) {
+    if (!m || m.id == null) continue;
+    const candName = canonicalMapSlug(m.name);
+    if (candName && (candName.includes(needle) || needle.includes(candName))) {
+      return String(m.id);
+    }
   }
   return '';
+}
+
+function getOrientedDemoScores(preview, mappings = [], t1 = '', t2 = '') {
+  const rawScore1 = Number(preview?.group1Score ?? preview?.team1Score ?? 0);
+  const rawScore2 = Number(preview?.group2Score ?? preview?.team2Score ?? 0);
+  let forwardScoreVotes = 0;
+  let swapScoreVotes = 0;
+  const players = Array.isArray(preview?.players) ? preview.players : [];
+  players.forEach((p, idx) => {
+    const mp = mappings[idx] || {};
+    const teamId = String(mp.teamId || (Number(p?.group) === 2 ? t2 : t1));
+    if (Number(p?.group) === 2) {
+      if (teamId === t2) forwardScoreVotes += 1;
+      else if (teamId === t1) swapScoreVotes += 1;
+    } else {
+      if (teamId === t1) forwardScoreVotes += 1;
+      else if (teamId === t2) swapScoreVotes += 1;
+    }
+  });
+  const shouldSwapScores = swapScoreVotes > forwardScoreVotes;
+  return {
+    score1: shouldSwapScores ? rawScore2 : rawScore1,
+    score2: shouldSwapScores ? rawScore1 : rawScore2,
+  };
 }
 
 function fileToDataUrl(file) {
@@ -359,7 +444,9 @@ function renderMatchesTab(data) {
   const dateVal = draft?.date
     ? String(draft.date).slice(0, 10)
     : (editing?.date ? String(editing.date).slice(0, 10) : new Date().toISOString().slice(0, 10));
-  const selectedMapId = draft?.mapId ?? editing?.mapId ?? data.maps[0]?.id ?? '';
+  const selectedMapId = (draft?.mapId && mapMap.has(String(draft.mapId)))
+    ? draft.mapId
+    : (editing?.mapId ?? data.maps[0]?.id ?? '');
   const selectedTeam1Id = draft?.team1Id ?? editing?.team1Id ?? data.teams[0]?.id ?? '';
   const selectedTeam2Id = draft?.team2Id ?? editing?.team2Id ?? data.teams[1]?.id ?? data.teams[0]?.id ?? '';
   const score1Val = draft?.score1 ?? editing?.score1 ?? 13;
@@ -1690,15 +1777,33 @@ function buildInitialDemoMappings(preview) {
   const players = Array.isArray(preview?.players) ? preview.players : [];
   const t1 = state.matchFormDraft?.team1Id || state.data.teams[0]?.id || '';
   const t2 = state.matchFormDraft?.team2Id || state.data.teams[1]?.id || t1;
-  return players.map((p) => {
+  const preliminary = players.map((p) => {
     const suggested = p?.suggestedSitePlayerId || findMatchingClubPlayerId(p?.displayName || p?.name, state.data.players) || '';
     const clubP = suggested ? state.data.players.find((cp) => String(cp.id) === String(suggested)) : null;
-    const teamId = Number(p?.group) === 2 ? t2 : (clubP?.teamId || t1);
     return {
       sitePlayerId: suggested ? String(suggested) : '',
-      teamId: String(teamId || t1),
+      clubTeamId: clubP?.teamId ? String(clubP.teamId) : '',
+      group: Number(p?.group) === 2 ? 2 : 1,
     };
   });
+  let forwardVotes = 0;
+  let swapVotes = 0;
+  preliminary.forEach((item) => {
+    if (!item.clubTeamId) return;
+    if (item.group === 1) {
+      if (item.clubTeamId === t1) forwardVotes += 1;
+      else if (item.clubTeamId === t2) swapVotes += 1;
+    } else {
+      if (item.clubTeamId === t2) forwardVotes += 1;
+      else if (item.clubTeamId === t1) swapVotes += 1;
+    }
+  });
+  const g1Team = swapVotes > forwardVotes ? t2 : t1;
+  const g2Team = swapVotes > forwardVotes ? t1 : t2;
+  return preliminary.map((item) => ({
+    sitePlayerId: item.sitePlayerId,
+    teamId: String((item.group === 2 ? g2Team : g1Team) || t1),
+  }));
 }
 
 async function pollAdminDemoStatus(jobId, token) {
@@ -1720,6 +1825,19 @@ async function pollAdminDemoStatus(jobId, token) {
       state.demoPreview = st.preview || {};
       state.demoFolderName = String(st.preview?.defaultFolderName || '');
       state.demoRowMappings = buildInitialDemoMappings(state.demoPreview);
+      const matchedMapId = findMatchingMapId(state.demoPreview.mapName, state.data.maps);
+      const t1 = state.matchFormDraft?.team1Id || state.data.teams[0]?.id || '';
+      const t2 = state.matchFormDraft?.team2Id || state.data.teams[1]?.id || t1;
+      const orientedScores = getOrientedDemoScores(state.demoPreview, state.demoRowMappings, t1, t2);
+      state.matchFormDraft = {
+        ...(state.matchFormDraft || {}),
+        ...(state.demoPreview.matchTimeIso ? { date: String(state.demoPreview.matchTimeIso).slice(0, 10) } : {}),
+        ...(matchedMapId ? { mapId: matchedMapId } : {}),
+        team1Id: t1,
+        team2Id: t2,
+        score1: orientedScores.score1,
+        score2: orientedScores.score2,
+      };
       showToast(tr('Demo parsed! Map players and click Apply to Form.', 'دمو پردازش شد؛ بازیکنان را نگاشت کرده و روی «انتقال به فرم» بزنید.'), 'ok');
       render();
       return;
@@ -1895,6 +2013,7 @@ function applyDemoPreviewToForm(root) {
       mvp: Number(p.mvp) || 0,
     });
   });
+  const orientedScores = getOrientedDemoScores(pv, state.demoRowMappings, t1, t2);
   state.demoPlayerMap = playerMap;
   state.matchFormDraft = {
     ...(state.matchFormDraft || {}),
@@ -1902,8 +2021,8 @@ function applyDemoPreviewToForm(root) {
     mapId: matchedMapId || state.matchFormDraft?.mapId || state.data.maps[0]?.id || '',
     team1Id: t1,
     team2Id: t2,
-    score1: Number(pv.group1Score ?? pv.team1Score ?? 0),
-    score2: Number(pv.group2Score ?? pv.team2Score ?? 0),
+    score1: orientedScores.score1,
+    score2: orientedScores.score2,
   };
   if (nextRows.length) {
     state.matchDraftRows = nextRows;

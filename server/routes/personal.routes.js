@@ -34,6 +34,10 @@ import {
   sheetsFetch,
   uploadImageToDrive,
   isValidDriveFileId,
+  downloadDriveJsonFile,
+  lookupDriveFileIdInFolder,
+  downloadDriveBinaryFile,
+  listDriveDemoArchives,
   downloadPersonalDriveJsonFile,
   ensureSheetsBootstrapped,
   memoryStore,
@@ -71,6 +75,31 @@ function extractPersonalDriveAccessToken(req) {
   return candidate;
 }
 
+function assertVerifiedClubMember(auth, locale) {
+  if (!auth || auth.role === 'public_user' || !auth.isLobbyMember || isSyntheticPublicUserId(auth.player?.id)) {
+    throw createError(tServer(locale, 'publicLobbyForbidden'), 403);
+  }
+}
+
+async function resolveVerifiedClubMatchAndArchive({ auth, clubMatchId, locale }) {
+  assertVerifiedClubMember(auth, locale);
+  const safeMatchId = clean(clubMatchId, 120);
+  if (!safeMatchId) {
+    throw createError(tServer(locale, 'invalidMatchId'), 400);
+  }
+  const data = auth.data || (await loadCurrentAppData());
+  const playerId = String(auth.player.id);
+  const match = (data.matches || []).find((m) => String(m.id) === safeMatchId);
+  const participated = match && Array.isArray(match.stats) && match.stats.some((st) => String(st?.playerId || '') === playerId);
+  if (!match || !participated) {
+    throw createError(tServer(locale, 'clubMatchNotFound'), 404);
+  }
+  const token = await getServiceAccessToken().catch(() => '');
+  const archives = await listDriveDemoArchives(token, data.demoArchives || []).catch(() => (data.demoArchives || []));
+  const arch = (archives || []).find((a) => String(a?.siteMatchId || a?.matchId || '') === safeMatchId) || null;
+  return { data, match, arch, token };
+}
+
 export function registerPersonalRoutes(app, { requirePlayerAuth }) {
   app.post('/api/personal/match-recap', async (req, res, next) => {
     try {
@@ -102,7 +131,27 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       const reportFileId = clean(body.reportFileId || da.reportFileId || '', 128);
       const deepFileId = clean(body.deepFileId || da.deepFileId || '', 128);
 
-      if (!primaryDoc && personalDriveToken && isValidDriveFileId(overviewFileId)) {
+      if (!primaryDoc && da.isClubArchive && da.clubMatchId) {
+        try {
+          const { arch, token } = await resolveVerifiedClubMatchAndArchive({ auth, clubMatchId: da.clubMatchId, locale });
+          if (arch?.matchFileId) {
+            const [dlPrimary, dlReport, dlDeep] = await Promise.all([
+              downloadDriveJsonFile(token, arch.matchFileId).catch(() => null),
+              (!reportDoc && arch.reportFileId)
+                ? downloadDriveJsonFile(token, arch.reportFileId).catch(() => null)
+                : Promise.resolve(null),
+              (!secondaryDoc && arch.rawFileId)
+                ? downloadDriveJsonFile(token, arch.rawFileId).catch(() => null)
+                : Promise.resolve(null),
+            ]);
+            if (dlPrimary) primaryDoc = dlPrimary;
+            if (dlReport) reportDoc = dlReport;
+            if (dlDeep) secondaryDoc = dlDeep;
+          }
+        } catch (clubErr) {
+          if (clubErr?.status === 403) throw clubErr;
+        }
+      } else if (!primaryDoc && personalDriveToken && isValidDriveFileId(overviewFileId)) {
         const reqCache = new Map();
         const [dlPrimary, dlReport, dlDeep] = await Promise.all([
           downloadPersonalDriveJsonFile(personalDriveToken, overviewFileId, reqCache).catch(() => null),
@@ -160,7 +209,25 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       const overviewFileId = clean(body.overviewFileId || da.overviewFileId || '', 128);
       const deepFileId = clean(body.deepFileId || da.deepFileId || '', 128);
 
-      if ((!primaryDoc || !deepDoc) && personalDriveToken) {
+      if ((!primaryDoc || !deepDoc) && da.isClubArchive && da.clubMatchId) {
+        try {
+          const { arch, token } = await resolveVerifiedClubMatchAndArchive({ auth, clubMatchId: da.clubMatchId, locale });
+          if (arch) {
+            const [dlPrimary, dlDeep] = await Promise.all([
+              (!primaryDoc && arch.matchFileId)
+                ? downloadDriveJsonFile(token, arch.matchFileId).catch(() => null)
+                : Promise.resolve(null),
+              (!deepDoc && arch.rawFileId)
+                ? downloadDriveJsonFile(token, arch.rawFileId).catch(() => null)
+                : Promise.resolve(null),
+            ]);
+            if (dlPrimary) primaryDoc = dlPrimary;
+            if (dlDeep) deepDoc = dlDeep;
+          }
+        } catch (clubErr) {
+          if (clubErr?.status === 403) throw clubErr;
+        }
+      } else if ((!primaryDoc || !deepDoc) && personalDriveToken) {
         const reqCache = new Map();
         const [dlPrimary, dlDeep] = await Promise.all([
           (!primaryDoc && isValidDriveFileId(overviewFileId))
@@ -766,6 +833,32 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
             reportDoc = safeJson(await fs.promises.readFile(job.reportPath, 'utf8').catch(() => ''), null);
           }
         }
+      } else if (matchBody.demoArchive?.isClubArchive && matchBody.demoArchive?.clubMatchId) {
+        try {
+          const { arch, token } = await resolveVerifiedClubMatchAndArchive({
+            auth,
+            clubMatchId: matchBody.demoArchive.clubMatchId,
+            locale,
+          });
+          if (arch?.matchFileId) {
+            primaryDoc = await downloadDriveJsonFile(token, arch.matchFileId).catch(() => null);
+            if (primaryDoc) {
+              const isOv = primaryDoc.contract === 'cs2-ai-overview';
+              const [sec, rep] = await Promise.all([
+                isOv && arch.rawFileId ? downloadDriveJsonFile(token, arch.rawFileId).catch(() => null) : Promise.resolve(null),
+                arch.reportFileId ? downloadDriveJsonFile(token, arch.reportFileId).catch(() => null) : Promise.resolve(null),
+              ]);
+              if (isOv && sec && !verifyAiPairConsistency(primaryDoc, sec).ok) {
+                primaryDoc = null;
+              } else {
+                secondaryDoc = sec;
+                reportDoc = rep;
+              }
+            }
+          }
+        } catch (clubErr) {
+          if (clubErr?.status === 403) throw clubErr;
+        }
       } else if (matchBody.demoArchive?.overviewFileId && isValidDriveFileId(matchBody.demoArchive.overviewFileId)) {
         const driveToken = extractPersonalDriveAccessToken(req);
         if (driveToken) {
@@ -827,6 +920,183 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         evaluation: evalOut.evaluation,
       }, locale);
       res.json({ ok: true, evaluated: true, goal: saved.goal, evaluation: evalOut.evaluation });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/personal/club-matches', async (req, res, next) => {
+    try {
+      const auth = await requirePlayerAuth(req);
+      const locale = resolveRequestLocale(req, auth.locale);
+      assertVerifiedClubMember(auth, locale);
+
+      const data = auth.data || (await loadCurrentAppData());
+      const playerId = String(auth.player.id);
+      const token = await getServiceAccessToken().catch(() => '');
+      const archives = await listDriveDemoArchives(token, data.demoArchives || []).catch(() => (data.demoArchives || []));
+
+      const archiveByMatchId = new Map();
+      (archives || []).forEach((arch) => {
+        const key = String(arch?.siteMatchId || arch?.matchId || '').trim();
+        if (key && (arch.matchFileId || arch.rawFileId)) {
+          archiveByMatchId.set(key, arch);
+        }
+      });
+
+      const mapsById = new Map((data.maps || []).map((mp) => [String(mp.id), mp]));
+      const teamsById = new Map((data.teams || []).map((tm) => [String(tm.id), tm]));
+      const categoriesById = new Map((data.categories || []).map((c) => [String(c.id), c]));
+
+      const clubMatches = (data.matches || [])
+        .map((m) => {
+          const statsRows = Array.isArray(m.stats) ? m.stats : [];
+          const playerRow = statsRows.find((st) => String(st?.playerId || '') === playerId);
+          if (!playerRow) return null;
+
+          const team1Id = String(m.team1Id || '');
+          const team2Id = String(m.team2Id || '');
+          const playerTeamId = String(playerRow.teamId || '');
+          const inTeam2 = Boolean(playerTeamId && team2Id && playerTeamId === team2Id && playerTeamId !== team1Id);
+
+          const rawScore1 = num(m.score1 ?? m.team1Score);
+          const rawScore2 = num(m.score2 ?? m.team2Score);
+          const myScore = inTeam2 ? rawScore2 : rawScore1;
+          const oppScore = inTeam2 ? rawScore1 : rawScore2;
+
+          const team1Label = String(m.team1Name || teamsById.get(team1Id)?.name || '');
+          const team2Label = String(m.team2Name || teamsById.get(team2Id)?.name || '');
+          const myTeamName = inTeam2 ? team2Label : team1Label;
+          const oppTeamName = inTeam2 ? team1Label : team2Label;
+
+          let result = 'D';
+          if (myScore > oppScore) result = 'W';
+          else if (myScore < oppScore) result = 'L';
+          else if (m.winnerId) {
+            const myTeamId = inTeam2 ? team2Id : team1Id;
+            if (myTeamId && String(m.winnerId) === myTeamId) result = 'W';
+            else if (String(m.winnerId)) result = 'L';
+          }
+
+          const totalRounds = Math.max(1, myScore + oppScore);
+          const damage = num(playerRow.damage ?? playerRow.dmg);
+          const hasExplicitAdr = playerRow.adr !== undefined && playerRow.adr !== null && String(playerRow.adr).trim() !== '';
+          const adr = hasExplicitAdr
+            ? Math.round(num(playerRow.adr) * 10) / 10
+            : Math.round((damage / totalRounds) * 10) / 10;
+
+          const mapObj = mapsById.get(String(m.mapId || ''));
+          const mapName = clean(m.mapName || mapObj?.name || '', 60);
+          const catObj = categoriesById.get(String(m.categoryId || ''));
+          const arch = archiveByMatchId.get(String(m.id)) || null;
+
+          return {
+            id: `club_${String(m.id)}`,
+            clubMatchId: String(m.id),
+            isClubMatch: true,
+            source: 'club_5v5',
+            mode: 'club_5v5',
+            date: String(m.date || m.createdAt || '').slice(0, 10),
+            createdAt: String(m.createdAt || m.date || ''),
+            mapName,
+            clubCategoryId: String(m.categoryId || ''),
+            clubCategoryName: clean(catObj?.name || '', 80),
+            clubTeam1Name: clean(myTeamName, 60),
+            clubTeam2Name: clean(oppTeamName, 60),
+            team1Score: myScore,
+            team2Score: oppScore,
+            result,
+            notes: clean(m.notes || '', 400),
+            steamId: String(auth.player?.steamId || playerRow.steamId || ''),
+            steamPlayerName: clean(auth.player?.name || '', 60),
+            stats: {
+              kills: num(playerRow.kills ?? playerRow.k),
+              deaths: num(playerRow.deaths ?? playerRow.d),
+              assists: num(playerRow.assists ?? playerRow.a),
+              hs: num(playerRow.hs ?? playerRow.hsCount ?? playerRow.headshots),
+              damage,
+              adr,
+              ef: num(playerRow.ef ?? playerRow.enemiesFlashed),
+              ud: num(playerRow.ud ?? playerRow.utilityDamage),
+              mvp: typeof (playerRow.mvp ?? playerRow.mvps) === 'boolean'
+                ? ((playerRow.mvp ?? playerRow.mvps) ? 1 : 0)
+                : num(playerRow.mvp ?? playerRow.mvps),
+            },
+            ...(arch
+              ? {
+                  demoArchive: {
+                    isClubArchive: true,
+                    clubMatchId: String(m.id),
+                    folderName: String(arch.folderName || ''),
+                    overviewFileId: String(arch.matchFileId || ''),
+                    deepFileId: String(arch.rawFileId || ''),
+                    reportFileId: String(arch.reportFileId || ''),
+                    replayFileId: String(arch.replayFileId || ''),
+                    contractFormat: String(arch.contractFormat || ''),
+                    hasOverview: Boolean(arch.hasOverview || String(arch.matchFileName || '').endsWith('.overview.json')),
+                    hasDeep: Boolean(arch.hasDeep || String(arch.rawFileName || '').endsWith('.deep.json')),
+                  },
+                }
+              : {}),
+          };
+        })
+        .filter(Boolean)
+        .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+
+      res.json({
+        ok: true,
+        clubLabel: tServer(locale, 'clubBadge'),
+        matches: clubMatches,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/personal/club-matches/:matchId/demo/:kind', async (req, res, next) => {
+    try {
+      const auth = await requirePlayerAuth(req);
+      const locale = resolveRequestLocale(req, auth.locale);
+      const matchId = clean(req.params.matchId, 120);
+      const kind = clean(req.params.kind, 24).toLowerCase();
+      if (!['overview', 'deep', 'report', 'replay'].includes(kind)) {
+        throw createError(tServer(locale, 'invalidRequest'), 400);
+      }
+
+      const { arch, token } = await resolveVerifiedClubMatchAndArchive({ auth, clubMatchId: matchId, locale });
+      if (!arch) {
+        throw createError(tServer(locale, 'clubDemoNotFound'), 404);
+      }
+
+      if (kind === 'replay') {
+        let replayId = String(arch.replayFileId || '').trim();
+        if (!replayId && token && arch.folderId) {
+          replayId = await lookupDriveFileIdInFolder(token, arch.folderId, 'replay.bin.gz');
+        }
+        if (!replayId) {
+          throw createError(tServer(locale, 'clubDemoNotFound'), 404);
+        }
+        const buf = await downloadDriveBinaryFile(token, replayId);
+        if (!buf) {
+          throw createError(tServer(locale, 'clubDemoNotFound'), 404);
+        }
+        res.setHeader('Content-Type', 'application/gzip');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        return res.send(buf);
+      }
+
+      const fileId = kind === 'overview'
+        ? arch.matchFileId
+        : (kind === 'deep' ? arch.rawFileId : arch.reportFileId);
+      if (!fileId) {
+        throw createError(tServer(locale, 'clubDemoNotFound'), 404);
+      }
+      const doc = await downloadDriveJsonFile(token, fileId);
+      if (!doc) {
+        throw createError(tServer(locale, 'clubDemoNotFound'), 404);
+      }
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      return res.json(doc);
     } catch (err) {
       next(err);
     }

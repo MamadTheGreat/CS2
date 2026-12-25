@@ -3665,6 +3665,205 @@ function computeMatchMindRating({
   };
 }
 
+function resolveLiveMatchBoundaries({ eventTables = {}, tickRate = 64 } = {}) {
+  const isWarmupFlag = (row) => row?.is_warmup_period === true || row?.is_warmup_period === 1;
+  const isRestartEnd = (row) => {
+    const msg = String(row?.message || '').toLowerCase();
+    const rRaw = row?.reason ?? row?.round_win_reason;
+    const rStr = String(rRaw || '').toLowerCase();
+    const rNum = Number(rRaw);
+    return (
+      msg.includes('warmup') ||
+      msg.includes('game_commencing') ||
+      msg.includes('match_start') ||
+      msg.includes('restart') ||
+      rStr.includes('game_commencing') ||
+      rStr.includes('match_start') ||
+      rStr.includes('warmup') ||
+      rStr.includes('restart') ||
+      rNum === 16
+    );
+  };
+
+  const beginMatches = [
+    ...(eventTables.begin_new_match || []),
+    ...(eventTables.round_announce_match_start || []),
+    ...(eventTables.warmup_end || []),
+  ].sort((a, b) => num(a.tick) - num(b.tick));
+  const rawRoundEndsAll = (eventTables.round_end || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
+  const rawOfficialEndsAll = [
+    ...(eventTables.round_officially_ended || []),
+    ...(eventTables.round_end_upload_stats || []),
+  ].sort((a, b) => num(a.tick) - num(b.tick));
+  const rawWinPanelsAll = (eventTables.cs_win_panel_round || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
+  const rawFreezeEndsAll = (eventTables.round_freeze_end || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
+  const rawRoundStartsAll = [
+    ...(eventTables.round_start || []),
+    ...(eventTables.round_prestart || []),
+  ].sort((a, b) => num(a.tick) - num(b.tick));
+
+  const maxMatchPanelTickGlobal = (eventTables.cs_win_panel_match || [])
+    .map((e) => num(e?.tick))
+    .filter((t) => t > 0)
+    .reduce((mx, t) => Math.max(mx, t), 0);
+
+  // Deduplicate round_start + round_prestart pairs firing within <=32 ticks so R1 isn't mistaken for two starts
+  const dedupNonWarmupStarts = [];
+  for (const rs of rawRoundStartsAll) {
+    if (isWarmupFlag(rs)) continue;
+    const tk = num(rs.tick);
+    const prev = dedupNonWarmupStarts[dedupNonWarmupStarts.length - 1];
+    if (!prev || Math.abs(tk - num(prev.tick)) > 32) {
+      dedupNonWarmupStarts.push(rs);
+    } else if (prev.total_rounds_played == null && rs.total_rounds_played != null) {
+      dedupNonWarmupStarts[dedupNonWarmupStarts.length - 1] = rs;
+    }
+  }
+
+  const endReferenceTicks = (
+    rawRoundEndsAll.length
+      ? rawRoundEndsAll.filter((r) => !isRestartEnd(r))
+      : rawOfficialEndsAll.length
+        ? rawOfficialEndsAll
+        : rawWinPanelsAll
+  ).map((r) => num(r.tick));
+
+  const nonWarmupDeathsTicks = (eventTables.player_death || [])
+    .filter((r) => !isWarmupFlag(r))
+    .map((r) => num(r.tick));
+  const nonWarmupFreezeTicks = rawFreezeEndsAll
+    .filter((r) => !isWarmupFlag(r))
+    .map((r) => num(r.tick));
+
+  // Detect any server reset back to round 1 (total_rounds_played === 0) after prior rounds OR R1 restarts
+  const trpResetStarts = [];
+  let maxTrpSeenInStarts = 0;
+  let prevZeroStartTick = null;
+  for (const rs of dedupNonWarmupStarts) {
+    const tk = num(rs.tick);
+    const trp = rs?.total_rounds_played != null ? num(rs.total_rounds_played) : null;
+    if (trp == null) continue;
+    if (trp >= 1) {
+      maxTrpSeenInStarts = Math.max(maxTrpSeenInStarts, trp);
+      prevZeroStartTick = null;
+    } else if (trp === 0) {
+      const hadActivityAfterPrevZero = prevZeroStartTick != null && (
+        tk - prevZeroStartTick > Math.max(64, Math.round(tickRate * 2)) ||
+        nonWarmupDeathsTicks.some((dt) => dt > prevZeroStartTick && dt < tk) ||
+        nonWarmupFreezeTicks.some((ft) => ft > prevZeroStartTick && ft < tk) ||
+        rawRoundEndsAll.some((re) => num(re.tick) > prevZeroStartTick && num(re.tick) < tk)
+      );
+      if (maxTrpSeenInStarts >= 1 || hadActivityAfterPrevZero) {
+        trpResetStarts.push({ tick: tk, total_rounds_played: 0, event_name: 'trp_reset' });
+      }
+      prevZeroStartTick = tk;
+    }
+  }
+
+  // Convert server restart round_end logs (reason 16 / Game_Commencing / Match_Start / Restart) into reset triggers
+  const restartEndTriggers = rawRoundEndsAll
+    .filter((r) => isRestartEnd(r))
+    .map((r) => {
+      const reTick = num(r.tick);
+      const nextRs = rawRoundStartsAll.find((rs) => !isWarmupFlag(rs) && num(rs.tick) >= reTick);
+      const nextTrp = nextRs?.total_rounds_played != null ? num(nextRs.total_rounds_played) : 0;
+      const anchorTick = nextRs && nextTrp === 0 ? num(nextRs.tick) : reTick + 1;
+      return {
+        tick: anchorTick,
+        raw_reset_tick: reTick,
+        total_rounds_played: nextTrp,
+        event_name: 'restart_round_end',
+      };
+    });
+
+  // Sort ALL reset & match-start candidates chronologically by tick (prevents array-order bugs)
+  const startTriggerRows = [...beginMatches, ...trpResetStarts, ...restartEndTriggers]
+    .sort((a, b) => num(a.tick) - num(b.tick));
+
+  const anchorToRoundOneStart = (candTick, rawResetTick = null) => {
+    const searchWindow = Math.round(tickRate * 25);
+    const minLower = rawResetTick != null ? rawResetTick + 1 : Math.max(0, candTick - searchWindow);
+    const scoringEndBeforeCand = rawRoundEndsAll
+      .filter((r) => num(r.tick) < candTick && (isRestartEnd(r) || num(r.tick) >= minLower))
+      .reduce((mx, r) => Math.max(mx, num(r.tick) + 1), minLower);
+    const matchingZeroStart = rawRoundStartsAll.find((rs) => {
+      if (isWarmupFlag(rs)) return false;
+      const st = num(rs.tick);
+      const trp = rs?.total_rounds_played != null ? num(rs.total_rounds_played) : 0;
+      return st >= scoringEndBeforeCand && st <= candTick && trp === 0;
+    });
+    if (matchingZeroStart) {
+      return num(matchingZeroStart.tick);
+    }
+    const immediateAfter = rawRoundStartsAll.find((rs) => {
+      if (isWarmupFlag(rs)) return false;
+      const st = num(rs.tick);
+      const trp = rs?.total_rounds_played != null ? num(rs.total_rounds_played) : 0;
+      return st > candTick && st <= candTick + Math.round(tickRate * 5) && trp === 0;
+    });
+    if (immediateAfter && (candTick - (rawResetTick ?? candTick) <= 0)) {
+      return num(immediateAfter.tick);
+    }
+    return candTick;
+  };
+
+  let liveStartTick = 0;
+  if (startTriggerRows.length) {
+    const matchEndCap = maxMatchPanelTickGlobal > 0 ? maxMatchPanelTickGlobal : Infinity;
+    const candidates = startTriggerRows
+      .map((bm) => {
+        const t = num(bm.tick);
+        const roundsAfter = endReferenceTicks.filter((et) => et > t && et <= matchEndCap + Math.round(tickRate * 4)).length;
+        const trp = bm.total_rounds_played != null ? num(bm.total_rounds_played) : 0;
+        const nextRs = dedupNonWarmupStarts.find((rs) => num(rs.tick) > t);
+        const nextRsTrp = nextRs?.total_rounds_played != null ? num(nextRs.total_rounds_played) : null;
+        return {
+          t,
+          rawResetTick: bm.raw_reset_tick != null ? num(bm.raw_reset_tick) : null,
+          roundsAfter,
+          trp,
+          nextRsTrp,
+          name: bm.event_name,
+        };
+      })
+      .filter((c) => {
+        if (c.t >= matchEndCap) return false;
+        if (c.roundsAfter <= 0 || c.trp !== 0) return false;
+        // Reject halftime triggers masquerading with missing trp when subsequent round_start already has trp >= 2
+        if (c.nextRsTrp != null && c.nextRsTrp >= 2) {
+          const prevNonRestartStarts = dedupNonWarmupStarts.filter((rs) => num(rs.tick) < c.t);
+          if (prevNonRestartStarts.length >= 2) return false;
+        }
+        return true;
+      });
+
+    // Always prefer the CHRONOLOGICALLY LAST valid reset trigger (so any pre-match warmup/practice segment before the final reset is excluded).
+    // Only skip a trailing 1-round anomaly when an earlier valid reset has >= 2 rounds.
+    const multiRoundCandidates = candidates.filter((c) => c.roundsAfter >= 2);
+    const chosen = (multiRoundCandidates.length ? multiRoundCandidates : candidates).pop();
+    if (chosen) {
+      liveStartTick = anchorToRoundOneStart(chosen.t, chosen.rawResetTick);
+    }
+  }
+
+  const matchEndTickCap = maxMatchPanelTickGlobal > liveStartTick
+    ? maxMatchPanelTickGlobal + Math.round(tickRate * 2)
+    : 0;
+
+  return {
+    liveStartTick,
+    maxMatchPanelTickGlobal,
+    matchEndTickCap,
+    isRestartEnd,
+    beginMatches,
+    rawRoundEndsAll,
+    rawOfficialEndsAll,
+    rawWinPanelsAll,
+    rawFreezeEndsAll,
+    rawRoundStartsAll,
+  };
+}
+
 function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adaptiveReplayHz = true } = {}) {
   const started = Date.now();
   const warnings = [];
@@ -3776,59 +3975,42 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
 
   const isRowWarmup = (row) => row?.is_warmup_period === true || row?.is_warmup_period === 1;
 
-  // Identify live match start tick robustly without letting a halftime restart erase the first half
-  const beginMatches = [
-    ...(eventTables.begin_new_match || []),
-    ...(eventTables.round_announce_match_start || []),
-    ...(eventTables.warmup_end || []),
-  ].sort((a, b) => num(a.tick) - num(b.tick));
-  const rawRoundEndsAll = (eventTables.round_end || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
-  const rawOfficialEndsAll = [
-    ...(eventTables.round_officially_ended || []),
-    ...(eventTables.round_end_upload_stats || []),
-  ].sort((a, b) => num(a.tick) - num(b.tick));
-  const rawWinPanelsAll = (eventTables.cs_win_panel_round || []).slice().sort((a, b) => num(a.tick) - num(b.tick));
-  const rawRoundStartsAll = [
-    ...(eventTables.round_start || []),
-    ...(eventTables.round_prestart || []),
-  ].sort((a, b) => num(a.tick) - num(b.tick));
-
-  const endReferenceTicks = (
-    rawRoundEndsAll.length
-      ? rawRoundEndsAll
-      : rawOfficialEndsAll.length
-        ? rawOfficialEndsAll
-        : rawWinPanelsAll
-  ).map((r) => num(r.tick));
-
-  let liveStartTick = 0;
-  if (beginMatches.length) {
-    // Only treat events at total_rounds_played === 0 (or missing trp) as match starts so halftime/OT announcements never truncate half 1
-    const candidates = beginMatches
-      .map((bm) => {
-        const t = num(bm.tick);
-        const roundsAfter = endReferenceTicks.filter((et) => et > t).length;
-        const trp = bm.total_rounds_played != null ? num(bm.total_rounds_played) : 0;
-        return { t, roundsAfter, trp, name: bm.event_name };
-      })
-      .filter((c) => c.roundsAfter > 0 && c.trp === 0);
-    const maxRoundsAfter = candidates.reduce((mx, c) => Math.max(mx, c.roundsAfter), 0);
-    const mainCandidates = candidates.filter((c) => c.roundsAfter >= Math.max(2, Math.floor(maxRoundsAfter * 0.7)));
-    const chosen = (mainCandidates.length ? mainCandidates : candidates).pop();
-    if (chosen) {
-      liveStartTick = chosen.t;
-    }
+  // Estimate tickRate early so reset clustering & match boundaries adapt to 64/128 tickrate
+  let estTickRateInit = 64;
+  if (num(header.playback_ticks) > 0 && num(header.playback_time) > 10) {
+    const est = Math.round(num(header.playback_ticks) / num(header.playback_time));
+    if (est >= 60 && est <= 68) estTickRateInit = 64;
+    else if (est >= 120 && est <= 132) estTickRateInit = 128;
   }
 
-  const isLiveTick = (row) => {
-    if (isRowWarmup(row)) return false;
-    if (liveStartTick > 0 && num(row?.tick) < liveStartTick) return false;
+  const boundaryState = resolveLiveMatchBoundaries({ eventTables, tickRate: estTickRateInit });
+  const {
+    liveStartTick,
+    maxMatchPanelTickGlobal,
+    matchEndTickCap,
+    isRestartEnd: isNonScoringRestartEnd,
+    rawRoundEndsAll,
+    rawOfficialEndsAll,
+    rawWinPanelsAll,
+    rawFreezeEndsAll,
+    rawRoundStartsAll,
+  } = boundaryState;
+
+  const isWithinMatchBounds = (row) => {
+    const tk = num(row?.tick);
+    if (liveStartTick > 0 && tk < liveStartTick) return false;
+    if (matchEndTickCap > 0 && tk > matchEndTickCap) return false;
     return true;
   };
 
-  let roundStarts = rawRoundStartsAll.filter(isLiveTick);
+  const isLiveTick = (row) => {
+    if (isRowWarmup(row)) return false;
+    return isWithinMatchBounds(row);
+  };
+
+  let roundStarts = rawRoundStartsAll.filter((r) => isLiveTick(r));
   if (!roundStarts.length && rawRoundStartsAll.length) {
-    roundStarts = rawRoundStartsAll.filter((r) => num(r.tick) >= liveStartTick && (!isRowWarmup(r) || num(r.total_rounds_played) > 0));
+    roundStarts = rawRoundStartsAll.filter((r) => isWithinMatchBounds(r) && (!isRowWarmup(r) || num(r.total_rounds_played) > 0));
   }
   // Deduplicate round_start + round_prestart firing within 32 ticks of each other
   const dedupRoundStarts = [];
@@ -3840,13 +4022,14 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   }
   roundStarts = dedupRoundStarts;
 
-  const freezeEnds = (eventTables.round_freeze_end || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
-  let roundEnds = rawRoundEndsAll.filter(isLiveTick);
+  const freezeEnds = rawFreezeEndsAll
+    .filter((r) => isLiveTick(r))
+    .sort((a, b) => num(a.tick) - num(b.tick));
+  let roundEnds = rawRoundEndsAll.filter((r) => isLiveTick(r) && !isNonScoringRestartEnd(r));
   if (!roundEnds.length && rawRoundEndsAll.length) {
     const nonWarmupByMsg = rawRoundEndsAll.filter((r) => {
-      if (liveStartTick > 0 && num(r.tick) < liveStartTick) return false;
-      const msg = String(r.message || '').toLowerCase();
-      if (msg.includes('warmup')) return false;
+      if (!isWithinMatchBounds(r)) return false;
+      if (isNonScoringRestartEnd(r)) return false;
       return num(r.total_rounds_played) > 0 || !isRowWarmup(r) || rawRoundEndsAll.length >= 2;
     });
     if (nonWarmupByMsg.length) {
@@ -3855,9 +4038,9 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   }
   let officialEnds = rawOfficialEndsAll.filter(isLiveTick);
   if (!officialEnds.length && rawOfficialEndsAll.length) {
-    officialEnds = rawOfficialEndsAll.filter((r) => num(r.tick) >= liveStartTick && (!isRowWarmup(r) || num(r.total_rounds_played) > 0));
+    officialEnds = rawOfficialEndsAll.filter((r) => isWithinMatchBounds(r) && (!isRowWarmup(r) || num(r.total_rounds_played) > 0));
   }
-  const winPanels = rawWinPanelsAll.filter((r) => num(r.tick) >= liveStartTick && (!isRowWarmup(r) || num(r.total_rounds_played) > 0));
+  const winPanels = rawWinPanelsAll.filter((r) => isWithinMatchBounds(r) && (!isRowWarmup(r) || num(r.total_rounds_played) > 0));
 
   const inferWinnerSide = (ev, startTick = 0, endTick = 0) => {
     if (ev) {
@@ -4084,13 +4267,13 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   let rawFires = (eventTables.weapon_fire || []).filter(isLiveTick).sort((a, b) => num(a.tick) - num(b.tick));
   let rawMvps = (eventTables.round_mvp || []).filter(isLiveTick);
 
-  // If is_warmup_period was stuck true across the whole demo (no live deaths/hurts survived), relax warmup filter after liveStartTick
+  // If is_warmup_period was stuck true across the whole demo (no live deaths/hurts survived), relax warmup filter strictly within live match bounds
   if (!rawDeaths.length && (eventTables.player_death || []).length) {
-    rawDeaths = (eventTables.player_death || []).filter((r) => num(r.tick) >= liveStartTick).sort((a, b) => num(a.tick) - num(b.tick));
-    rawHurts = (eventTables.player_hurt || []).filter((r) => num(r.tick) >= liveStartTick).sort((a, b) => num(a.tick) - num(b.tick));
-    rawBlinds = (eventTables.player_blind || []).filter((r) => num(r.tick) >= liveStartTick).sort((a, b) => num(a.tick) - num(b.tick));
-    rawFires = (eventTables.weapon_fire || []).filter((r) => num(r.tick) >= liveStartTick).sort((a, b) => num(a.tick) - num(b.tick));
-    rawMvps = (eventTables.round_mvp || []).filter((r) => num(r.tick) >= liveStartTick);
+    rawDeaths = (eventTables.player_death || []).filter(isWithinMatchBounds).sort((a, b) => num(a.tick) - num(b.tick));
+    rawHurts = (eventTables.player_hurt || []).filter(isWithinMatchBounds).sort((a, b) => num(a.tick) - num(b.tick));
+    rawBlinds = (eventTables.player_blind || []).filter(isWithinMatchBounds).sort((a, b) => num(a.tick) - num(b.tick));
+    rawFires = (eventTables.weapon_fire || []).filter(isWithinMatchBounds).sort((a, b) => num(a.tick) - num(b.tick));
+    rawMvps = (eventTables.round_mvp || []).filter(isWithinMatchBounds);
   }
 
   // Reconstruct trailing live round(s) when CS2 ends a match (e.g. 15:15 tie or sudden match end)
@@ -4109,17 +4292,20 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       const prevRound = rounds[rounds.length - 1];
       const prevEnd = num(prevRound.end_tick);
       const prevOff = Math.max(prevEnd, num(prevRound.official_end_tick));
+      if (maxMatchPanelTick > 0 && prevOff >= maxMatchPanelTick - Math.round(estTickRate * 2)) {
+        break;
+      }
 
       // Look for a new round_start/round_prestart or round_freeze_end after the last decoded round ended
-      const nextFreeze = freezeEnds.find((fe) => num(fe.tick) > prevEnd && num(fe.tick) >= prevOff - 4);
-      const nextStart = roundStarts.find((rs) => num(rs.tick) > prevEnd && num(rs.tick) >= prevOff - 4);
-      const trailingCombat = allLiveCombatEvents.filter((ev) => num(ev.tick) > prevOff);
-      const trailingWinPanel = winPanels.find((wp) => num(wp.tick) > prevOff + Math.round(estTickRate * 2));
-      const trailingOffEnd = officialEnds.find((oe) => num(oe.tick) > prevOff + Math.round(estTickRate * 2));
+      const withinMatchCap = (t) => !(maxMatchPanelTick > 0 && t > maxMatchPanelTick + Math.round(estTickRate * 2));
+      const nextFreeze = freezeEnds.find((fe) => num(fe.tick) > prevEnd && num(fe.tick) >= prevOff - 4 && withinMatchCap(num(fe.tick)));
+      const nextStart = roundStarts.find((rs) => num(rs.tick) > prevEnd && num(rs.tick) >= prevOff - 4 && withinMatchCap(num(rs.tick)));
+      const trailingCombat = allLiveCombatEvents.filter((ev) => num(ev.tick) > prevOff && withinMatchCap(num(ev.tick)));
+      const trailingWinPanel = winPanels.find((wp) => num(wp.tick) > prevOff + Math.round(estTickRate * 2) && withinMatchCap(num(wp.tick)));
+      const trailingOffEnd = officialEnds.find((oe) => num(oe.tick) > prevOff + Math.round(estTickRate * 2) && withinMatchCap(num(oe.tick)));
       const trailingRawEnd = rawRoundEndsAll.find((re) => {
-        if (num(re.tick) <= prevOff + Math.round(estTickRate * 2)) return false;
-        const msg = String(re.message || '').toLowerCase();
-        return !msg.includes('warmup');
+        if (num(re.tick) <= prevOff + Math.round(estTickRate * 2) || !withinMatchCap(num(re.tick))) return false;
+        return !isNonScoringRestartEnd(re);
       });
 
       const hasRealTrailingRound = Boolean(
@@ -4478,7 +4664,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     }));
 
   const grenades = (Array.isArray(grenadePoints) ? grenadePoints : [])
-    .filter((g) => !liveStartTick || num(g.tick) >= liveStartTick)
+    .filter((g) => isWithinMatchBounds(g))
     .map((g) => ({
       tick: num(g.tick),
       start_tick: g.start_tick != null ? num(g.start_tick) : null,
@@ -4534,7 +4720,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   };
 
   for (const pi of playerInfos) {
-    ensurePlayer(pi.steamid ?? pi.steam_id, pi.name ?? pi.player_name, pi.team_number ?? pi.team_num);
+    ensurePlayer(pi.steamid ?? pi.steam_id, pi.name ?? pi.player_name, null);
   }
   // Query exact per-player team_num, team_rounds_total, and final Tab scoreboard stats via parseTicks
   const roundTickSideLookup = new Map(); // `${rn}:${sid}` -> 'CT' | 'T'
@@ -4580,7 +4766,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     const earlyEndTick = Math.min(maxSafeEnd, num(r.end_tick) + 4);
     const postEndTick = Math.min(
       maxSafeEnd,
-      i + 1 < rounds.length ? Math.max(baseEnd, Math.min(baseEnd + 32, nextStart - 2)) : baseEnd + 16
+      i + 1 < rounds.length ? Math.max(baseEnd, Math.min(baseEnd + 64, nextStart - 1)) : baseEnd + 32
     );
     for (const eTick of (earlyEndTick > 0 && earlyEndTick !== postEndTick ? [earlyEndTick, postEndTick] : [postEndTick])) {
       if (eTick > 0) {
@@ -4594,25 +4780,32 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     }
   }
 
-  const winPanelMatchTicks = (eventTables.cs_win_panel_match || []).map((e) => num(e.tick)).filter((t) => t > 0);
+  const winPanelMatchTicks = (eventTables.cs_win_panel_match || [])
+    .map((e) => num(e.tick))
+    .filter((t) => t > 0 && t >= liveStartTick);
   const lastRound = rounds.length ? rounds[rounds.length - 1] : null;
+  const maxAllowedScoreTick = matchEndTickCap > 0 ? matchEndTickCap : maxObservedDemoTick;
   const finalScoreTickSet = new Set();
   if (winPanelMatchTicks.length) {
     finalScoreTickSet.add(Math.min(maxObservedDemoTick, Math.max(...winPanelMatchTicks)));
   }
   if (lastRound) {
     if (num(lastRound.end_tick) > 0) {
-      finalScoreTickSet.add(Math.min(maxObservedDemoTick, num(lastRound.end_tick) + 8));
-      finalScoreTickSet.add(Math.min(maxObservedDemoTick, num(lastRound.end_tick) + 64));
+      finalScoreTickSet.add(Math.min(maxAllowedScoreTick, num(lastRound.end_tick) + 8));
+      finalScoreTickSet.add(Math.min(maxAllowedScoreTick, num(lastRound.end_tick) + 64));
     }
     if (num(lastRound.official_end_tick) > 0) {
-      finalScoreTickSet.add(Math.min(maxObservedDemoTick, num(lastRound.official_end_tick)));
-      finalScoreTickSet.add(Math.min(maxObservedDemoTick, num(lastRound.official_end_tick) + 16));
+      finalScoreTickSet.add(Math.min(maxAllowedScoreTick, num(lastRound.official_end_tick)));
+      finalScoreTickSet.add(Math.min(maxAllowedScoreTick, num(lastRound.official_end_tick) + 16));
     }
   }
-  finalScoreTickSet.add(Math.max(1, maxObservedDemoTick - 1));
-  finalScoreTickSet.add(maxObservedDemoTick);
-  const finalScoreTickCandidates = Array.from(finalScoreTickSet).filter((t) => t > 0).sort((a, b) => a - b);
+  if (!winPanelMatchTicks.length) {
+    finalScoreTickSet.add(Math.max(1, maxObservedDemoTick - 1));
+    finalScoreTickSet.add(maxObservedDemoTick);
+  }
+  const finalScoreTickCandidates = Array.from(finalScoreTickSet)
+    .filter((t) => t > 0 && (matchEndTickCap <= 0 || t <= matchEndTickCap))
+    .sort((a, b) => a - b);
   for (const ft of finalScoreTickCandidates) {
     if (!tickToRoundNums.has(ft)) {
       roundSideTickTargets.push(ft);
@@ -4620,7 +4813,21 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   }
   const finalScoreTickSetFast = new Set(finalScoreTickCandidates);
 
+  // Sample scoreboard baseline right at the start of the first real non-knife live round so unreset warmup/knife stats can be subtracted cleanly
+  const firstRealLiveRound = rounds.find((r) => !r.is_knife_round) || rounds[0] || null;
+  const baselineTick = firstRealLiveRound
+    ? Math.max(1, num(firstRealLiveRound.freeze_end_tick) || num(firstRealLiveRound.start_tick))
+    : 0;
+  if (baselineTick > 0) {
+    if (!tickToRoundNums.has(baselineTick)) {
+      roundSideTickTargets.push(baselineTick);
+      tickToRoundNums.set(baselineTick, []);
+    }
+    tickToRoundNums.get(baselineTick).push({ rn: firstRealLiveRound.round_num, kind: 'baseline' });
+  }
+
   const scoreboardBySid = new Map();
+  const scoreboardBaselineBySid = new Map();
   const roundEndScoreByRn = new Map(); // rn -> { ctScore, tScore, roundWinStatus, roundWinReason, bySid: Map }
   const roundStartScoreByRn = new Map(); // rn -> { ctScore, tScore, bySid: Map }
   const finalScoreSnapshotsMap = new Map(); // tick -> Array<{ sid, side, score }>
@@ -4717,7 +4924,19 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
         ensurePlayer(sid, tr?.name, tr?.team_num);
       }
       for (const tag of tags) {
-        if (tag.kind === 'econ' && sid && side && tr?.current_equip_value != null) {
+        if (tag.kind === 'baseline' && sid && tr?.kills_total != null) {
+          scoreboardBaselineBySid.set(sid, {
+            _tick: tk,
+            kills: num(tr.kills_total),
+            deaths: num(tr.deaths_total),
+            assists: num(tr.assists_total),
+            headshots: tr.headshot_kills_total != null ? num(tr.headshot_kills_total) : 0,
+            dmg: num(tr.damage_total),
+            utility_damage: tr.utility_damage_total != null ? num(tr.utility_damage_total) : 0,
+            enemies_flashed: tr.enemies_flashed_total != null ? num(tr.enemies_flashed_total) : 0,
+            mvps: tr.mvps != null ? num(tr.mvps) : 0,
+          });
+        } else if (tag.kind === 'econ' && sid && side && tr?.current_equip_value != null) {
           recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr.current_equip_value);
         } else if (tag.kind === 'mid' && sid && side) {
           roundTickSideLookup.set(`${tag.rn}:${sid}`, side);
@@ -4745,18 +4964,26 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
           roundEndScoreByRn.set(tag.rn, cur);
         }
       }
-      // Track latest seen scoreboard snapshot per SteamID (covers disconnected players too)
-      if (sid && tr?.kills_total != null) {
+      // Track latest non-reset scoreboard snapshot within match bounds (covers disconnected players and prevents post-match reset overwrites)
+      if (sid && tr?.kills_total != null && (matchEndTickCap <= 0 || tk <= matchEndTickCap)) {
         const prev = scoreboardBySid.get(sid);
-        if (!prev || tk >= prev._tick) {
+        const kTot = num(tr.kills_total);
+        const dTot = num(tr.deaths_total);
+        const dmgTot = num(tr.damage_total);
+        const isServerStatsWipe = Boolean(
+          prev &&
+          (prev.kills > 0 || prev.deaths > 0 || prev.dmg > 0) &&
+          ((kTot === 0 && dTot === 0 && dmgTot === 0) || (dmgTot < prev.dmg && kTot <= prev.kills) || dTot < prev.deaths)
+        );
+        if (!isServerStatsWipe && (!prev || tk >= prev._tick)) {
           scoreboardBySid.set(sid, {
             _tick: tk,
             side,
-            kills: num(tr.kills_total),
-            deaths: num(tr.deaths_total),
+            kills: kTot,
+            deaths: dTot,
             assists: num(tr.assists_total),
             headshots: tr.headshot_kills_total != null ? num(tr.headshot_kills_total) : null,
-            dmg: num(tr.damage_total),
+            dmg: dmgTot,
             utility_damage: tr.utility_damage_total != null ? num(tr.utility_damage_total) : null,
             enemies_flashed: tr.enemies_flashed_total != null ? num(tr.enemies_flashed_total) : null,
             mvps: tr.mvps != null ? num(tr.mvps) : null,
@@ -4818,6 +5045,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     if (r.winner_side) continue;
     const endSnap = roundEndScoreByRn.get(r.round_num);
     const startSnap = roundStartScoreByRn.get(r.round_num);
+    const nextStartSnap = roundStartScoreByRn.get(r.round_num + 1);
     if (endSnap) {
       const fromStatus = sideFromTeamNum(endSnap.roundWinStatus);
       if (fromStatus) {
@@ -4838,6 +5066,22 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
           continue;
         }
       }
+    }
+    if (startSnap && nextStartSnap && nextStartSnap.bySid && startSnap.bySid) {
+      // Same-half check using persistent SteamIDs across consecutive round starts
+      let ctDelta = null;
+      let tDelta = null;
+      for (const [sid, sVal] of Object.entries(startSnap.bySid)) {
+        const nVal = nextStartSnap.bySid[sid];
+        const sSide = roundTickSideLookup.get(`${r.round_num}:${sid}`);
+        const nSide = roundTickSideLookup.get(`${r.round_num + 1}:${sid}`);
+        if (nVal == null || !sSide || sSide !== nSide) continue;
+        const d = num(nVal) - num(sVal);
+        if (sSide === 'CT') ctDelta = ctDelta == null ? d : Math.max(ctDelta, d);
+        else if (sSide === 'T') tDelta = tDelta == null ? d : Math.max(tDelta, d);
+      }
+      if (ctDelta === 1 && tDelta === 0) r.winner_side = 'CT';
+      else if (tDelta === 1 && ctDelta === 0) r.winner_side = 'T';
     }
   }
 
@@ -4883,6 +5127,9 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   for (const ps of (eventTables.player_spawn || [])) {
     if (!isLiveTick(ps)) continue;
     ensurePlayer(ps.user_steamid ?? ps.steamid, ps.user_name ?? ps.name, ps.teamnum ?? ps.user_team_num ?? ps.team_num);
+  }
+  for (const pi of playerInfos) {
+    ensurePlayer(pi.steamid ?? pi.steam_id, pi.name ?? pi.player_name, pi.team_number ?? pi.team_num);
   }
 
   // Per-player & per-round stats
@@ -5124,16 +5371,56 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     }
 
     const effectiveRounds = Math.max(1, roundsPlayed || effectiveMatchRounds);
-    const sb = scoreboardBySid.get(sid);
+    const sbRaw = scoreboardBySid.get(sid);
+    const sbBase = scoreboardBaselineBySid.get(sid);
     const hasKnifeRound = rounds.some((r) => r.is_knife_round);
-    // Prefer CS2's exact in-game Tab scoreboard when present (unless unreset knife round inflated scoreboard)
+    const subBase = (val, baseVal) => {
+      if (val == null) return null;
+      const v = num(val);
+      const b = baseVal != null ? num(baseVal) : 0;
+      return b > 0 && v >= b ? Math.max(0, v - b) : v;
+    };
+    const sb = sbRaw
+      ? {
+          ...sbRaw,
+          kills: subBase(sbRaw.kills, sbBase?.kills),
+          deaths: subBase(sbRaw.deaths, sbBase?.deaths),
+          assists: subBase(sbRaw.assists, sbBase?.assists),
+          headshots: sbRaw.headshots != null ? subBase(sbRaw.headshots, sbBase?.headshots) : null,
+          dmg: subBase(sbRaw.dmg, sbBase?.dmg),
+          utility_damage: sbRaw.utility_damage != null ? subBase(sbRaw.utility_damage, sbBase?.utility_damage) : null,
+          enemies_flashed: sbRaw.enemies_flashed != null ? subBase(sbRaw.enemies_flashed, sbBase?.enemies_flashed) : null,
+          mvps: sbRaw.mvps != null ? subBase(sbRaw.mvps, sbBase?.mvps) : null,
+        }
+      : null;
+    // Count C4 bomb blast deaths separately when checking scoreboard parity (CS2 Tab scoreboard does not increment Deaths on C4 explosion)
+    let c4BombBlastDeaths = 0;
+    for (const k of kills) {
+      if (liveRoundNums.size && k.round_num != null && !liveRoundNums.has(k.round_num)) continue;
+      if (k.victim_steamid === sid && !k.attacker_steamid && /c4/i.test(String(k.weapon || ''))) {
+        c4BombBlastDeaths += 1;
+      }
+    }
+    const scoreboardAlignedEventDeaths = Math.max(0, totalDeaths - c4BombBlastDeaths);
+    const missingBaselineWithKnife = hasKnifeRound && !sbBase;
+    const lostStatsOnReconnect = Boolean(
+      sb &&
+      (totalKills > sb.kills + 1 || scoreboardAlignedEventDeaths > sb.deaths + 1 || (totalDmg > 150 && sb.dmg < Math.floor(totalDmg * 0.85)))
+    );
+    const inflatedWithoutBaseline = Boolean(
+      sb &&
+      (missingBaselineWithKnife || (!sbBase && liveStartTick > 0)) &&
+      (sb.kills > totalKills + 1 || sb.deaths > scoreboardAlignedEventDeaths + 1)
+    );
+    // Prefer CS2's exact net Tab scoreboard when aligned with live events (immune to unreset knife/warmup and reconnect wipes)
     const sbValid = Boolean(
       sb &&
-      (sb.kills > 0 || sb.deaths > 0 || sb.dmg > 0 || totalKills === 0) &&
-      (!hasKnifeRound || totalKills === 0 || sb.kills <= totalKills + 1)
+      !lostStatsOnReconnect &&
+      !inflatedWithoutBaseline &&
+      (sb.kills > 0 || sb.deaths > 0 || sb.dmg > 0 || totalKills === 0)
     );
     const finalKills = sbValid ? sb.kills : totalKills;
-    const finalDeaths = sbValid ? sb.deaths : totalDeaths;
+    const finalDeaths = sbValid ? sb.deaths : scoreboardAlignedEventDeaths;
     const finalAssists = sbValid ? sb.assists : totalAssists;
     const finalHs = sbValid && sb.headshots != null ? sb.headshots : totalHs;
     const finalDmg = sbValid && sb.dmg > 0 ? sb.dmg : Math.round(totalDmg);
@@ -5565,6 +5852,28 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     if (s && !info.sides.includes(s)) info.sides.push(s);
   };
 
+  // Seed Half-1 starting team via majority vote over live non-knife Half-1 rounds from parseTicks before event fallbacks
+  if (parsed.roundTickSideLookup && rounds.length) {
+    const nonKnifeRoundsAll = rounds.filter((r) => !r.is_knife_round);
+    const halfOneRounds = nonKnifeRoundsAll.slice(0, Math.min(12, nonKnifeRoundsAll.length));
+    const sidsToSeed = new Set([
+      ...playersDataset.map((p) => sidStr(p.steamid)).filter(Boolean),
+      ...Array.from(statsRows).map((s) => sidStr(s.steamid)).filter(Boolean),
+    ]);
+    for (const sid of sidsToSeed) {
+      let ctVotes = 0;
+      let tVotes = 0;
+      for (const lr of halfOneRounds) {
+        const rs = parsed.roundTickSideLookup.get(`${lr.round_num}:${sid}`);
+        if (rs === 'CT') ctVotes += 1;
+        else if (rs === 'T') tVotes += 1;
+      }
+      if (ctVotes > 0 || tVotes > 0) {
+        const nameHint = playersDataset.find((p) => sidStr(p.steamid) === sid)?.name || sid;
+        regPlayer(sid, nameHint, ctVotes >= tVotes ? 'CT' : 'T');
+      }
+    }
+  }
   for (const p of playersDataset) regPlayer(p.steamid, p.name, p.side);
   for (const k of kills) {
     regPlayer(k.attacker_steamid, k.attacker_name, k.attacker_side);
@@ -6232,33 +6541,38 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     let winnerTeam = winnerSide ? (teamIds.find((t) => sideByTeam[t] === winnerSide) || null) : null;
 
     // Cross-check & reconcile against persistent team_rounds_total delta from parseTicks (immune to enum & halftime swap bugs)
-    if (!isKnife && parsed.roundStartScoreByRn && parsed.roundEndScoreByRn) {
+    if (!isKnife && parsed.roundStartScoreByRn && (parsed.roundEndScoreByRn || parsed.roundStartScoreByRn.get(rn + 1))) {
       const sSnap = parsed.roundStartScoreByRn.get(rn);
-      const eSnap = parsed.roundEndScoreByRn.get(rn);
-      if (sSnap?.bySid && eSnap?.bySid) {
-        const teamScoreMin = (bySid) => {
-          const acc = { 'team:initial-ct': null, 'team:initial-t': null };
-          for (const [sid, val] of Object.entries(bySid)) {
-            const tm = playerTeam.get(sid);
-            if (!tm) continue;
-            acc[tm] = acc[tm] == null ? num(val) : Math.max(acc[tm], num(val));
-          }
-          return acc;
-        };
-        const stScores = teamScoreMin(sSnap.bySid);
-        const enScores = teamScoreMin(eSnap.bySid);
+      const eSnap = parsed.roundEndScoreByRn?.get(rn) || null;
+      const nextStartSnap = parsed.roundStartScoreByRn.get(rn + 1) || null;
+      const teamScoreMin = (bySid) => {
+        const acc = { 'team:initial-ct': null, 'team:initial-t': null };
+        for (const [sid, val] of Object.entries(bySid)) {
+          const tm = playerTeam.get(sid);
+          if (!tm) continue;
+          acc[tm] = acc[tm] == null ? num(val) : Math.max(acc[tm], num(val));
+        }
+        return acc;
+      };
+      const checkDeltaScores = (stScores, enScores) => {
         const ct0 = stScores['team:initial-ct'];
         const ct1 = enScores['team:initial-ct'];
         const t0 = stScores['team:initial-t'];
         const t1 = enScores['team:initial-t'];
-        if (ct0 != null && ct1 != null && t0 != null && t1 != null) {
-          const d0 = ct1 - ct0;
-          const d1 = t1 - t0;
-          const deltaWinner = (d0 === 1 && d1 === 0) ? 'team:initial-ct' : ((d1 === 1 && d0 === 0) ? 'team:initial-t' : null);
-          if (deltaWinner && deltaWinner !== winnerTeam) {
-            winnerTeam = deltaWinner;
-            if (sideByTeam[deltaWinner]) winnerSide = sideByTeam[deltaWinner];
-          }
+        if (ct0 == null || ct1 == null || t0 == null || t1 == null) return null;
+        const d0 = ct1 - ct0;
+        const d1 = t1 - t0;
+        return (d0 === 1 && d1 === 0) ? 'team:initial-ct' : ((d1 === 1 && d0 === 0) ? 'team:initial-t' : null);
+      };
+      if (sSnap?.bySid) {
+        const stScores = teamScoreMin(sSnap.bySid);
+        let deltaWinner = eSnap?.bySid ? checkDeltaScores(stScores, teamScoreMin(eSnap.bySid)) : null;
+        if (!deltaWinner && nextStartSnap?.bySid) {
+          deltaWinner = checkDeltaScores(stScores, teamScoreMin(nextStartSnap.bySid));
+        }
+        if (deltaWinner && deltaWinner !== winnerTeam) {
+          winnerTeam = deltaWinner;
+          if (sideByTeam[deltaWinner]) winnerSide = sideByTeam[deltaWinner];
         }
       }
     }
@@ -6446,19 +6760,33 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     });
   });
 
-  // Resolve authoritative final match score from CS2 team_rounds_total mapped to persistent teams
+  // Resolve authoritative final match score from CS2 team_rounds_total mapped to persistent teams (mode per team so 1 stray player swap never corrupts score)
   const hasKnifeRound = rounds.some((r) => r.is_knife_round);
   const nonKnifeRoundsCount = rounds.filter((r) => !r.is_knife_round).length;
   let finalScoreByTeam = null;
+  const pickModeScore = (countsMap) => {
+    let bestScore = null;
+    let bestVotes = -1;
+    for (const [sc, cnt] of countsMap.entries()) {
+      if (cnt > bestVotes || (cnt === bestVotes && sc > bestScore)) {
+        bestVotes = cnt;
+        bestScore = sc;
+      }
+    }
+    return bestScore;
+  };
   if (Array.isArray(parsed.finalScoreSnapshots) && parsed.finalScoreSnapshots.length) {
     for (const snap of parsed.finalScoreSnapshots) {
-      let s0 = null;
-      let s1 = null;
+      const votes0 = new Map();
+      const votes1 = new Map();
       for (const row of snap.rows || []) {
         const tm = playerTeam.get(row.sid);
-        if (tm === 'team:initial-ct') s0 = s0 == null ? num(row.score) : Math.max(s0, num(row.score));
-        else if (tm === 'team:initial-t') s1 = s1 == null ? num(row.score) : Math.max(s1, num(row.score));
+        const sc = Math.max(0, Math.round(num(row.score)));
+        if (tm === 'team:initial-ct') votes0.set(sc, (votes0.get(sc) || 0) + 1);
+        else if (tm === 'team:initial-t') votes1.set(sc, (votes1.get(sc) || 0) + 1);
       }
+      const s0 = pickModeScore(votes0);
+      const s1 = pickModeScore(votes1);
       if (s0 != null && s1 != null) {
         const prevSum = finalScoreByTeam ? (finalScoreByTeam['team:initial-ct'] + finalScoreByTeam['team:initial-t']) : -1;
         if (s0 + s1 >= prevSum) {
@@ -6487,7 +6815,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const plausibleTotal = finalTotal > 0 && (
       tallyTotal === 0 ||
       finalTotal === nonKnifeRoundsCount ||
-      (!hasKnifeRound && finalTotal <= nonKnifeRoundsCount + 1 && Math.abs(finalTotal - tallyTotal) <= 4) ||
+      (f0 >= tally0 && f1 >= tally1 && finalTotal <= nonKnifeRoundsCount + 2) ||
+      (!hasKnifeRound && finalTotal <= nonKnifeRoundsCount + 2 && Math.abs(finalTotal - tallyTotal) <= 4) ||
       (hasKnifeRound && finalTotal <= nonKnifeRoundsCount && Math.abs(finalTotal - tallyTotal) <= 4)
     );
     if (plausibleTotal) {
@@ -6503,6 +6832,14 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     team.score = finalScores[team.team_id];
   }
   const hasFinalScores = teamsOut[0].score != null && teamsOut[1].score != null;
+  const authoritativeScoreRounds = hasFinalScores
+    ? Math.max(0, Number(teamsOut[0].score) + Number(teamsOut[1].score))
+    : 0;
+  const reconciledScoreRounds = (
+    authoritativeScoreRounds > 0 &&
+    nonKnifeRoundsCount > authoritativeScoreRounds &&
+    (authoritativeScoreRounds >= tallyTotal || scoreSource === 'team_rounds_total')
+  ) ? authoritativeScoreRounds : null;
   const winnerTeamId = hasFinalScores && teamsOut[0].score !== teamsOut[1].score
     ? (teamsOut[0].score > teamsOut[1].score ? teamsOut[0].team_id : teamsOut[1].team_id)
     : null;
@@ -8291,6 +8628,31 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     .map(([sid, p]) => {
       const pid = p.player_id;
       const s = statBySid.get(sid) || {};
+      const rawRoundsVal = s.rounds_played != null ? Math.max(0, Math.round(num(s.rounds_played))) : null;
+      const effectiveScoreRounds = reconciledScoreRounds != null
+        ? reconciledScoreRounds
+        : (authoritativeScoreRounds > 0 && rawRoundsVal != null && rawRoundsVal > authoritativeScoreRounds
+          ? authoritativeScoreRounds
+          : null);
+      const roundsPlayedVal = (
+        effectiveScoreRounds != null &&
+        rawRoundsVal != null &&
+        (rawRoundsVal >= nonKnifeRoundsCount || rawRoundsVal > effectiveScoreRounds)
+      ) ? effectiveScoreRounds : rawRoundsVal;
+      const dmgVal = s.dmg != null ? Math.max(0, Math.round(num(s.dmg))) : null;
+      const adrVal = (
+        dmgVal != null &&
+        roundsPlayedVal > 0 &&
+        ((effectiveScoreRounds != null && roundsPlayedVal === effectiveScoreRounds) || s.adr == null)
+      )
+        ? Math.round((dmgVal / roundsPlayedVal) * 10) / 10
+        : (s.adr != null ? Math.max(0, Math.round(num(s.adr) * 10) / 10) : null);
+      if (roundsPlayedVal != null && s.rounds_played !== roundsPlayedVal) {
+        s.rounds_played = roundsPlayedVal;
+      }
+      if (adrVal != null && s.adr !== adrVal) {
+        s.adr = adrVal;
+      }
       const killsCount = s.kills != null ? Math.max(0, Math.round(num(s.kills))) : null;
       const hsCount = s.headshots != null ? Math.max(0, Math.round(num(s.headshots))) : null;
       const udVal = s.utility_damage != null ? Math.max(0, Math.round(num(s.utility_damage) * 10) / 10) : (damages.length ? Math.round((utilDamageByP.get(pid) || 0) * 10) / 10 : null);
@@ -8307,8 +8669,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         assists: s.assists != null ? Math.max(0, Math.round(num(s.assists))) : null,
         headshot_kills: hsCount,
         hs_percent: s.hs_percent != null ? num(s.hs_percent) : (killsCount > 0 && hsCount != null ? Math.round((hsCount / killsCount) * 100) : null),
-        damage_dealt: s.dmg != null ? Math.max(0, Math.round(num(s.dmg))) : null,
-        adr: s.adr != null ? Math.max(0, Math.round(num(s.adr) * 10) / 10) : null,
+        damage_dealt: dmgVal,
+        adr: adrVal,
         utility_damage: udVal,
         enemy_blinds: efVal,
         mvps: mvpsVal,
@@ -8383,13 +8745,13 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         display_name: p.name,
         team_id: playerTeam.get(sid) || null,
         stats: {
-          rounds_played: s.rounds_played != null ? Math.max(0, Math.round(num(s.rounds_played))) : null,
+          rounds_played: roundsPlayedVal,
           kills: killsCount,
           deaths: s.deaths != null ? Math.max(0, Math.round(num(s.deaths))) : null,
           assists: s.assists != null ? Math.max(0, Math.round(num(s.assists))) : null,
           headshot_kills: hsCount,
-          damage_dealt: s.dmg != null ? Math.max(0, num(s.dmg)) : null,
-          adr: s.adr != null ? Math.max(0, num(s.adr)) : null,
+          damage_dealt: dmgVal != null ? dmgVal : null,
+          adr: adrVal != null ? adrVal : null,
           kast_pct: s.kast != null ? Math.max(0, Math.min(100, num(s.kast))) : null,
           opening_kills: s.opening_kills != null ? Math.max(0, Math.round(num(s.opening_kills))) : null,
           opening_deaths: kills.length ? (openingDeathsByP.get(pid) || 0) : null,
@@ -9730,6 +10092,7 @@ async function mainCli() {
 }
 
 export {
+  resolveLiveMatchBoundaries,
   computeDemoDossierAndRaw,
   buildAiPairFromParsed,
   assertSafeBz2Expansion,

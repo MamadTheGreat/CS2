@@ -2192,6 +2192,8 @@
     },
     personal: {
       modeOther: 'سایر',
+      modeClub: 'کلاب 5v5',
+      clubBadge: 'کلاب 5v5',
       srcDemo: 'فایل دمو',
       srcOcr: 'اسکوربورد AI',
       srcManual: 'ورود دستی',
@@ -4984,6 +4986,8 @@
     },
     personal: {
       modeOther: 'Other',
+      modeClub: '5v5 Club',
+      clubBadge: '5v5 Club',
       srcDemo: 'Demo File',
       srcOcr: 'AI Scoreboard',
       srcManual: 'Manual Entry',

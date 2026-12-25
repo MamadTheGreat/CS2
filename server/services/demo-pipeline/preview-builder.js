@@ -234,6 +234,7 @@ export function buildMatchPreviewFromExtraction({
       }
     });
 
+    let scoreReconciledTotal = null;
     if (t0.score != null && t1.score != null) {
       const ov1 = Number(t0.score);
       const ov2 = Number(t1.score);
@@ -244,10 +245,16 @@ export function buildMatchPreviewFromExtraction({
           group1Score = ov1;
           group2Score = ov2;
         }
+        if (headerHasScore) {
+          scoreReconciledTotal = ov1 + ov2;
+        }
       }
     }
 
-    const liveRoundsCount = Math.max(sourceRoundsForScore.length, group1Score + group2Score, 1);
+    const liveRoundsCount = Math.max(
+      scoreReconciledTotal || sourceRoundsForScore.length || (group1Score + group2Score),
+      1
+    );
     const rawPlayers = Array.isArray(overview.players) ? overview.players : [];
 
     const players = rawPlayers.map((p) => {
@@ -363,7 +370,9 @@ export function buildMatchPreviewFromExtraction({
       team1Score: group1Score,
       team2Score: group2Score,
       roundWinners,
-      totalRoundsRecorded: sourceRoundsForScore.length || (group1Score + group2Score),
+      totalRoundsRecorded: (scoreReconciledTotal && sourceRoundsForScore.length > scoreReconciledTotal)
+        ? scoreReconciledTotal
+        : (sourceRoundsForScore.length || (group1Score + group2Score)),
       knifeRoundsSkipped,
       players,
       qualityStatus: overview.quality?.status || 'valid',

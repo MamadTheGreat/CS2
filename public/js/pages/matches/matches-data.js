@@ -13,6 +13,7 @@ export function normalizeModeKey(rawMode) {
   if (m === 'premier') return 'premier';
   if (m === 'faceit') return 'faceit';
   if (m === 'competitive' || m === 'comp') return 'competitive';
+  if (m === 'club_5v5' || m === 'club') return 'club_5v5';
   return m || 'premier';
 }
 
@@ -21,6 +22,7 @@ export function modeDisplayLabel(rawMode, locale) {
   if (key === 'premier') return 'Premier';
   if (key === 'faceit') return 'FACEIT';
   if (key === 'competitive') return locale === 'fa' ? 'رقابتی' : 'Competitive';
+  if (key === 'club_5v5') return locale === 'fa' ? 'کلاب 5v5' : '5v5 Club';
   return rawMode || '—';
 }
 

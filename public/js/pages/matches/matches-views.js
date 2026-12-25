@@ -1584,12 +1584,20 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
     ? filtered.reduce((acc, m) => acc + Number(m.stats?.adr || 0), 0) / totalCount
     : 0;
 
+  const hasClubMatches = matches.some((m) => Boolean(m?.isClubMatch));
   const modes = [
     ['all', isFa ? 'همه' : 'All'],
     ['premier', 'Premier'],
     ['faceit', 'FACEIT'],
     ['competitive', isFa ? 'رقابتی' : 'Competitive'],
+    ...(localState.showClubFilter || hasClubMatches ? [['club_5v5', t('personal.modeClub', {}, isFa ? 'کلاب 5v5' : '5v5 Club')]] : []),
   ];
+
+  const renderClubBadge = (m) => (
+    m?.isClubMatch
+      ? `<span class="matches-club-badge" data-club-badge>${esc(t('personal.clubBadge', {}, isFa ? 'کلاب 5v5' : '5v5 Club'))}</span>`
+      : ''
+  );
 
   const driveNotice =
     !localState.driveConnected && !matches.length
@@ -1617,17 +1625,18 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       const demo = hasDemoArchive(m);
       const customTitle = String(m.title || '').trim();
       const banChip = renderMatchBanChip(m.id);
+      const clubBadge = renderClubBadge(m);
       return `
-        <tr class="matches-row${banChip ? ' matches-row--flagged' : ''}" data-match-href="/matches/${id}" tabindex="0" role="link">
+        <tr class="matches-row${banChip ? ' matches-row--flagged' : ''}${m?.isClubMatch ? ' matches-row--club' : ''}" data-match-href="/matches/${id}" tabindex="0" role="link">
           <td>
             <div class="matches-map-cell">
               <img class="matches-map-thumb" src="${esc(getMapThumbnailUrl(m.mapName))}" alt="" width="52" height="29" loading="lazy">
               <div class="matches-map-meta">
                 ${
                   customTitle
-                    ? `<a class="matches-map-name" href="/matches/${id}" data-nav-link>${esc(customTitle)}</a>
+                    ? `<a class="matches-map-name" href="/matches/${id}" data-nav-link>${esc(customTitle)}${clubBadge ? ` ${clubBadge}` : ''}</a>
                        <span class="matches-map-date"><span class="dir-ltr">${esc(mapLabel)}</span> · ${esc(m.date ? fmtDate(m.date) : '—')}${banChip ? ` ${banChip}` : ''}</span>`
-                    : `<a class="matches-map-name" href="/matches/${id}" data-nav-link><span class="dir-ltr">${esc(mapLabel)}</span>${banChip ? ` ${banChip}` : ''}</a>
+                    : `<a class="matches-map-name" href="/matches/${id}" data-nav-link><span class="dir-ltr">${esc(mapLabel)}</span>${clubBadge ? ` ${clubBadge}` : ''}${banChip ? ` ${banChip}` : ''}</a>
                        <span class="matches-map-date">${esc(m.date ? fmtDate(m.date) : '—')}</span>`
                 }
               </div>
@@ -1658,13 +1667,14 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       const kd = k / Math.max(1, d);
       const customTitle = String(m.title || '').trim();
       const banChip = renderMatchBanChip(m.id);
+      const clubBadge = renderClubBadge(m);
       return `
-        <a class="matches-mob-card${banChip ? ' matches-mob-card--flagged' : ''}" href="/matches/${id}" data-nav-link>
+        <a class="matches-mob-card${banChip ? ' matches-mob-card--flagged' : ''}${m?.isClubMatch ? ' matches-mob-card--club' : ''}" href="/matches/${id}" data-nav-link>
           <div class="matches-mob-card__top">
             <div class="matches-map-cell">
               <img class="matches-map-thumb" src="${esc(getMapThumbnailUrl(m.mapName))}" alt="" width="52" height="29" loading="lazy">
               <div class="matches-map-meta">
-                <strong class="matches-map-name">${esc(customTitle || mapLabel)}${banChip ? ` ${banChip}` : ''}</strong>
+                <strong class="matches-map-name">${esc(customTitle || mapLabel)}${clubBadge ? ` ${clubBadge}` : ''}${banChip ? ` ${banChip}` : ''}</strong>
                 <span class="matches-map-date">${customTitle ? `<span class="dir-ltr">${esc(mapLabel)}</span> · ` : ''}${esc(modeDisplayLabel(m.mode, locale))} · ${esc(m.date ? fmtDate(m.date) : '—')}</span>
               </div>
             </div>
@@ -2068,7 +2078,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       hasDemo,
       hasOverview: Boolean(localState.overviewDoc),
       demoLoading: Boolean(localState.demoLoading),
-      driveConnected: Boolean(localState.driveConnected),
+      driveConnected: Boolean(localState.driveConnected || match?.isClubMatch),
       match,
     });
 
@@ -2160,18 +2170,26 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
 
   if (tab === 'radar') {
     if (!localState.overviewDoc && !localState.deepDoc) {
+      if (localState.demoLoading) {
+        return `<section class="card stack stack--sm"><div class="skeleton" style="height:360px;width:100%"></div></section>`;
+      }
+      const needsPersonalDrive = hasDemo && !match?.isClubMatch;
       return renderEmptyState({
         title: isFa ? 'رادار ۲بعدی در دسترس نیست' : '2D Radar data unavailable',
-        description: hasDemo
+        description: needsPersonalDrive
           ? isFa
             ? 'برای بارگذاری نقاط رادار از CS2 Data، ابتدا Google Drive را وصل کنید.'
             : 'Connect Google Drive to load your demo coordinates from CS2 Data.'
-          : isFa
-            ? 'این مسابقه فقط با اسکوربورد ثبت شده و مختصات رادار ندارد.'
-            : 'This match is scoreboard-only and has no demo radar coordinates.',
-        ctaLabel: hasDemo ? (isFa ? 'اتصال Drive' : 'Connect Drive') : isFa ? 'آپلود دمو' : 'Upload Demo',
-        ctaAction: hasDemo ? 'connect-drive' : undefined,
-        ctaHref: hasDemo ? undefined : '/upload',
+          : hasDemo && match?.isClubMatch
+            ? isFa
+              ? 'فایل رادار این مسابقهٔ کلاب ۵v۵ در دسترس نیست.'
+              : 'Demo radar coordinates are unavailable for this 5v5 Club match.'
+            : isFa
+              ? 'این مسابقه فقط با اسکوربورد ثبت شده و مختصات رادار ندارد.'
+              : 'This match is scoreboard-only and has no demo radar coordinates.',
+        ctaLabel: needsPersonalDrive ? (isFa ? 'اتصال Drive' : 'Connect Drive') : hasDemo ? undefined : (isFa ? 'آپلود دمو' : 'Upload Demo'),
+        ctaAction: needsPersonalDrive ? 'connect-drive' : undefined,
+        ctaHref: needsPersonalDrive || hasDemo ? undefined : '/upload',
       });
     }
     return `
@@ -2347,7 +2365,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       hasDemo,
       hasOverview: Boolean(localState.overviewDoc),
       demoLoading: Boolean(localState.demoLoading),
-      driveConnected: Boolean(localState.driveConnected),
+      driveConnected: Boolean(localState.driveConnected || match?.isClubMatch),
     });
 
     return `
@@ -2408,7 +2426,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       hasOverviewOrDeep: Boolean(localState.overviewDoc || localState.deepDoc),
       demoLoading: Boolean(localState.demoLoading),
       mistakesLoading: Boolean(localState.mistakesLoading),
-      driveConnected: Boolean(localState.driveConnected),
+      driveConnected: Boolean(localState.driveConnected || match?.isClubMatch),
     });
   }
 
@@ -2479,7 +2497,7 @@ export function renderDetailHtml(localState, locale = getLocale()) {
   };
 
   const driveBanner =
-    hasDemo && !localState.driveConnected
+    hasDemo && !localState.driveConnected && !match.isClubMatch
       ? `
         <div class="match-banner">
           <div class="match-banner__body">
@@ -2489,6 +2507,13 @@ export function renderDetailHtml(localState, locale = getLocale()) {
           <button type="button" class="btn btn--primary btn--sm" data-matches-action="connect-drive">${esc(isFa ? 'اتصال Drive' : 'Connect Drive')}</button>
         </div>`
       : '';
+
+  const clubBadgeHtml = match.isClubMatch
+    ? `<span class="matches-club-badge" data-club-badge>${esc(t('personal.clubBadge', {}, isFa ? 'کلاب 5v5' : '5v5 Club'))}</span>`
+    : '';
+  const clubTeamsMeta = match.isClubMatch && match.clubTeam1Name && match.clubTeam2Name
+    ? `<span>·</span><span>${esc(match.clubTeam1Name)} vs ${esc(match.clubTeam2Name)}</span>`
+    : '';
 
   return `
     <div class="matches-page">
@@ -2508,10 +2533,12 @@ export function renderDetailHtml(localState, locale = getLocale()) {
             }
             <span class="match-hero__score dir-ltr">${esc(fmtDigits(`${match.team1Score ?? 0}:${match.team2Score ?? 0}`))}</span>
             <span class="matches-result-dot matches-result-dot--${rc}">${esc(resultText(match.result, locale))}</span>
+            ${clubBadgeHtml}
           </div>
           <div class="match-hero__meta">
             ${match.title ? `<span class="dir-ltr">${esc(mapLabel)}</span><span>·</span>` : ''}
             <span>${esc(modeDisplayLabel(match.mode, locale))}</span>
+            ${clubTeamsMeta}
             <span>·</span>
             <span>${esc(match.date ? fmtDate(match.date) : '—')}</span>
             <span>·</span>
@@ -2522,8 +2549,12 @@ export function renderDetailHtml(localState, locale = getLocale()) {
         <div class="match-hero__actions">
           <button type="button" class="btn btn--outline btn--sm" data-matches-action="export-match-jpeg">${esc(t('shareCard.exportMatchBtn', {}, isFa ? 'خروجی JPEG' : 'Export JPEG'))}</button>
           <button type="button" class="btn btn--accent-outline btn--sm" data-matches-action="ask-match-coach">${esc(isFa ? 'تحلیل با مربی AI' : 'Ask AI Coach')}</button>
-          <button type="button" class="btn btn--outline btn--sm" data-matches-action="edit-match">${esc(isFa ? 'ویرایش' : 'Edit')}</button>
-          <button type="button" class="btn btn--outline btn--sm" data-matches-action="delete-match">${esc(isFa ? 'حذف' : 'Delete')}</button>
+          ${
+            match.isClubMatch
+              ? ''
+              : `<button type="button" class="btn btn--outline btn--sm" data-matches-action="edit-match">${esc(isFa ? 'ویرایش' : 'Edit')}</button>
+                 <button type="button" class="btn btn--outline btn--sm" data-matches-action="delete-match">${esc(isFa ? 'حذف' : 'Delete')}</button>`
+          }
         </div>
       </section>
 

@@ -868,3 +868,24 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.dash-club-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-block: 2px;
+  padding-inline: 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(243, 206, 116, 0.45);
+  background-color: rgba(243, 206, 116, 0.14);
+  color: #F3CE74;
+  font-size: 0.68rem;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+
+.dash-match-row--club {
+  background-color: rgba(243, 206, 116, 0.03);
+}
+

@@ -4,12 +4,16 @@
  * Sub-tabs: Overview | CT/T | 2D Radar | Economy & Clutches | Weapons | Match Recap
  * Strictly isolated from friendly 5v5 lobby names/data. Drive tokens stay strictly in RAM.
  */
-import { post, rpc } from '../core/api.js';
+import { get, post, rpc } from '../core/api.js';
 import {
   getActivePlayer,
+  getSessionToken,
   isAuthenticated,
+  isLobbyMemberSession,
+  isPublicUserSession,
   restoreSession,
   signInWithGoogle,
+  syncClubMatches,
 } from '../core/auth.js';
 import {
   connectPersonalDrive,
@@ -23,7 +27,7 @@ import {
   updatePersonalMatch,
   upsertDriveLineup,
 } from '../core/drive.js';
-import { getState, removeMatch, subscribe, upsertMatch } from '../core/state.js';
+import { getMergedMatches, getState, removeMatch, subscribe, upsertMatch } from '../core/state.js';
 import {
   esc,
   fmtDigits,
@@ -254,7 +258,8 @@ export async function mount(ctx) {
       : null;
 
   const localState = {
-    matches: Array.isArray(getState().matches) ? getState().matches : [],
+    matches: getMergedMatches(),
+    showClubFilter: isLobbyMemberSession() && !isPublicUserSession(),
     driveConnected: Boolean(getDriveAccessToken() || getDriveState().connected),
     archiveView: initialArchiveView,
     filters: {
@@ -327,7 +332,7 @@ export async function mount(ctx) {
       }
       if (disposed || !window.CS2RadarMap) return;
       const m = localState.activeMatch;
-      if (m?.demoArchive?.replayFileId && !window.CS2RadarMap.hasEmbeddedReplaySnapshots?.(localState.deepDoc)) {
+      if ((m?.demoArchive?.replayFileId || m?.demoArchive?.isClubArchive) && !window.CS2RadarMap.hasEmbeddedReplaySnapshots?.(localState.deepDoc)) {
         const hydrated = await ensureMatchReplayHydrated(m, localState.deepDoc);
         if (hydrated && !disposed) localState.deepDoc = hydrated;
       }
@@ -410,8 +415,8 @@ export async function mount(ctx) {
             prompt: queryObj.prompt,
             radarFocus: queryObj.radarFocus,
             context: {
-              dataSource: 'personal',
-              scope: { mode: 'match', matchId: String(m.id || '') },
+              dataSource: m.isClubMatch ? 'group' : 'personal',
+              scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
             },
           });
         },
@@ -469,7 +474,7 @@ export async function mount(ctx) {
         autoSyncCtrl = mountAutoSyncBar(syncHost, {
           variant: 'matches',
           onMatchesUpdated: () => {
-            localState.matches = Array.isArray(getState().matches) ? getState().matches : [];
+            localState.matches = getMergedMatches();
             render();
           },
         });
@@ -537,6 +542,48 @@ export async function mount(ctx) {
     return data;
   };
 
+  const canLoadMatchDemo = (match) => {
+    const da = match?.demoArchive || {};
+    if (da.isClubArchive && da.clubMatchId) {
+      return isLobbyMemberSession() && !isPublicUserSession();
+    }
+    return Boolean(getDriveAccessToken());
+  };
+
+  const loadDemoJsonForMatch = async (match, kind) => {
+    const da = match?.demoArchive || {};
+    if (da.isClubArchive && da.clubMatchId) {
+      const clubId = String(da.clubMatchId);
+      const cacheKey = `club:${clubId}:${kind}`;
+      if (DRIVE_JSON_CACHE.has(cacheKey)) return DRIVE_JSON_CACHE.get(cacheKey);
+      const doc = await get(`/api/personal/club-matches/${encodeURIComponent(clubId)}/demo/${encodeURIComponent(kind)}`);
+      if (doc && typeof doc === 'object') {
+        DRIVE_JSON_CACHE.set(cacheKey, doc);
+      }
+      return doc;
+    }
+    const fileId = kind === 'overview'
+      ? da.overviewFileId
+      : kind === 'deep'
+        ? da.deepFileId
+        : da.reportFileId;
+    if (!fileId || !getDriveAccessToken()) return null;
+    return loadDriveJsonCached(fileId);
+  };
+
+  const readClubReplayBinary = async (clubMatchId) => {
+    const token = getSessionToken();
+    const res = await fetch(`/api/personal/club-matches/${encodeURIComponent(String(clubMatchId))}/demo/replay`, {
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error(`Club replay fetch failed (${res.status})`);
+    }
+    const buf = await res.arrayBuffer();
+    return new Uint8Array(buf);
+  };
+
   let teammatesScanRunning = false;
   const scanFrequentTeammates = async ({ force = false } = {}) => {
     if (disposed || matchId || teammatesScanRunning) return;
@@ -557,7 +604,8 @@ export async function mount(ctx) {
       return;
     }
 
-    if (!getDriveAccessToken()) {
+    const hasReadableDemo = demoMatches.some((m) => canLoadMatchDemo(m));
+    if (!hasReadableDemo) {
       localState.teammates = {
         ...localState.teammates,
         status: 'drive_disconnected',
@@ -593,10 +641,12 @@ export async function mount(ctx) {
             const m = demoMatches[idx];
             const mid = String(m?.id || '').trim();
             const da = m?.demoArchive || {};
-            const [ov, dp] = await Promise.all([
-              da.overviewFileId ? loadDriveJsonCached(da.overviewFileId).catch(() => null) : Promise.resolve(null),
-              da.deepFileId ? loadDriveJsonCached(da.deepFileId).catch(() => null) : Promise.resolve(null),
-            ]);
+            const [ov, dp] = canLoadMatchDemo(m)
+              ? await Promise.all([
+                  da.overviewFileId ? loadDemoJsonForMatch(m, 'overview').catch(() => null) : Promise.resolve(null),
+                  da.deepFileId ? loadDemoJsonForMatch(m, 'deep').catch(() => null) : Promise.resolve(null),
+                ])
+              : [null, null];
             if (mid && ov && typeof ov === 'object') overviewsByMatchId[mid] = ov;
             if (mid && dp && typeof dp === 'object') deepsByMatchId[mid] = dp;
             done += 1;
@@ -659,7 +709,7 @@ export async function mount(ctx) {
       return;
     }
 
-    if (!getDriveAccessToken()) {
+    if (!demoMatches.some((m) => canLoadMatchDemo(m))) {
       localState.scouting = {
         ...localState.scouting,
         status: 'drive_disconnected',
@@ -695,10 +745,12 @@ export async function mount(ctx) {
             const m = demoMatches[idx];
             const mid = String(m?.id || '').trim();
             const da = m?.demoArchive || {};
-            const [ov, dp] = await Promise.all([
-              da.overviewFileId ? loadDriveJsonCached(da.overviewFileId).catch(() => null) : Promise.resolve(null),
-              da.deepFileId ? loadDriveJsonCached(da.deepFileId).catch(() => null) : Promise.resolve(null),
-            ]);
+            const [ov, dp] = canLoadMatchDemo(m)
+              ? await Promise.all([
+                  da.overviewFileId ? loadDemoJsonForMatch(m, 'overview').catch(() => null) : Promise.resolve(null),
+                  da.deepFileId ? loadDemoJsonForMatch(m, 'deep').catch(() => null) : Promise.resolve(null),
+                ])
+              : [null, null];
             if (mid && ov && typeof ov === 'object') overviewsByMatchId[mid] = ov;
             if (mid && dp && typeof dp === 'object') deepsByMatchId[mid] = dp;
             done += 1;
@@ -739,18 +791,21 @@ export async function mount(ctx) {
 
   const ensureMatchReplayHydrated = async (match, baseDeepDoc) => {
     const da = match?.demoArchive || {};
+    const isClub = Boolean(da.isClubArchive && da.clubMatchId);
     const replayFileId = String(da.replayFileId || '').trim();
-    if (!replayFileId || !getDriveAccessToken()) return baseDeepDoc || null;
+    if (!isClub && (!replayFileId || !getDriveAccessToken())) return baseDeepDoc || null;
+    if (isClub && (!isLobbyMemberSession() || isPublicUserSession())) return baseDeepDoc || null;
+    if (isClub && !replayFileId && baseDeepDoc?.replay_asset?.format !== 'mmr1') return baseDeepDoc || null;
     if (!window.CS2RadarMap?.resolveReplaySource) {
       await ensureRadarScript().catch(() => null);
     }
     const resolver = window.CS2RadarMap?.resolveReplaySource;
     if (typeof resolver !== 'function') return baseDeepDoc || null;
-    const matchKey = String(match?.id || replayFileId);
+    const matchKey = String(match?.id || replayFileId || da.clubMatchId);
     const res = await resolver({
       matchKey,
       deepDoc: baseDeepDoc || null,
-      loadReplayBinary: () => readPersonalReplayBinary(replayFileId),
+      loadReplayBinary: () => (isClub ? readClubReplayBinary(da.clubMatchId) : readPersonalReplayBinary(replayFileId)),
     }).catch(() => null);
     return res?.ok && res.deepDoc ? res.deepDoc : (baseDeepDoc || null);
   };
@@ -758,20 +813,20 @@ export async function mount(ctx) {
   const loadMatchDemoDocs = async () => {
     syncActiveMatch();
     const m = localState.activeMatch;
-    if (!m || !hasDemoArchive(m) || !getDriveAccessToken()) return;
+    if (!m || !hasDemoArchive(m) || !canLoadMatchDemo(m)) return;
     if (localState.demoLoading) return;
     const da = m.demoArchive || {};
     localState.demoLoading = true;
     render();
     try {
       const [ov, dp, rp] = await Promise.all([
-        da.overviewFileId ? loadDriveJsonCached(da.overviewFileId).catch(() => null) : Promise.resolve(null),
-        da.deepFileId ? loadDriveJsonCached(da.deepFileId).catch(() => null) : Promise.resolve(null),
-        da.reportFileId ? loadDriveJsonCached(da.reportFileId).catch(() => null) : Promise.resolve(null),
+        da.overviewFileId ? loadDemoJsonForMatch(m, 'overview').catch(() => null) : Promise.resolve(null),
+        da.deepFileId ? loadDemoJsonForMatch(m, 'deep').catch(() => null) : Promise.resolve(null),
+        da.reportFileId ? loadDemoJsonForMatch(m, 'report').catch(() => null) : Promise.resolve(null),
       ]);
       if (disposed) return;
       let resolvedDeep = dp;
-      if (da.replayFileId) {
+      if (da.replayFileId || (da.isClubArchive && dp?.replay_asset?.format === 'mmr1')) {
         resolvedDeep = await ensureMatchReplayHydrated(m, dp);
         if (disposed) return;
       }
@@ -881,7 +936,7 @@ export async function mount(ctx) {
     const m = localState.activeMatch;
     if (!m || localState.mistakesLoading) return;
     if (!hasDemoArchive(m) && !localState.overviewDoc && !localState.deepDoc) return;
-    if (!localState.overviewDoc && !localState.deepDoc && !getDriveAccessToken()) return;
+    if (!localState.overviewDoc && !localState.deepDoc && !canLoadMatchDemo(m)) return;
     localState.mistakesLoading = true;
     render();
     try {
@@ -925,15 +980,20 @@ export async function mount(ctx) {
       await restoreSession().catch(() => {});
     }
     if (disposed) return;
-    localState.matches = Array.isArray(getState().matches) ? getState().matches : [];
+    if (isAuthenticated() && isLobbyMemberSession() && !isPublicUserSession() && !(getState().clubMatches || []).length) {
+      await syncClubMatches().catch(() => {});
+    }
+    if (disposed) return;
+    localState.matches = getMergedMatches();
+    localState.showClubFilter = isLobbyMemberSession() && !isPublicUserSession();
     localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
     render();
 
-    if (isAuthenticated() && !localState.matches.length && getDriveAccessToken()) {
+    if (isAuthenticated() && !(getState().matches || []).length && getDriveAccessToken()) {
       try {
-        const res = await loadMatchesIndex({ createIfMissing: false });
-        if (!disposed && Array.isArray(res?.index?.matches)) {
-          localState.matches = res.index.matches;
+        await loadMatchesIndex({ createIfMissing: false });
+        if (!disposed) {
+          localState.matches = getMergedMatches();
           localState.driveConnected = true;
         }
       } catch {}
@@ -942,7 +1002,7 @@ export async function mount(ctx) {
     syncActiveMatch();
     render();
     if (matchId && localState.activeMatch) {
-      if (hasDemoArchive(localState.activeMatch) && getDriveAccessToken()) {
+      if (hasDemoArchive(localState.activeMatch) && canLoadMatchDemo(localState.activeMatch)) {
         await loadMatchDemoDocs();
       }
       if (disposed) return;
@@ -1310,7 +1370,10 @@ export async function mount(ctx) {
             openChatWithPrompt({
               prompt: queryObj.prompt,
               radarFocus: queryObj.radarFocus,
-              context: { dataSource: 'personal', scope: { mode: 'match', matchId: String(m.id || '') } },
+              context: {
+                dataSource: m.isClubMatch ? 'group' : 'personal',
+                scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
+              },
             });
             return;
           }
@@ -1322,7 +1385,10 @@ export async function mount(ctx) {
             : `Analyze my key kill and death zones on ${mapLabel} (${m.team1Score}:${m.team2Score}) and give one tactical adjustment.`;
         openChatWithPrompt({
           prompt,
-          context: { dataSource: 'personal', scope: { mode: 'match', matchId: String(m.id || '') } },
+          context: {
+            dataSource: m.isClubMatch ? 'group' : 'personal',
+            scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
+          },
         });
         return;
       }
@@ -1350,15 +1416,18 @@ export async function mount(ctx) {
             : `Analyze this ${mapLabel} match (${m.team1Score}:${m.team2Score}, ${kda}, ADR ${m.stats?.adr ?? 0}) and give 2 concrete adjustments.`;
         openChatWithPrompt({
           prompt,
-          context: { dataSource: 'personal', scope: { mode: 'match', matchId: String(m.id || '') } },
+          context: {
+            dataSource: m.isClubMatch ? 'group' : 'personal',
+            scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
+          },
         });
         return;
       }
-      if (act === 'edit-match' && localState.activeMatch) {
+      if (act === 'edit-match' && localState.activeMatch && !localState.activeMatch.isClubMatch) {
         openEditMatchModal(localState.activeMatch);
         return;
       }
-      if (act === 'delete-match' && localState.activeMatch) {
+      if (act === 'delete-match' && localState.activeMatch && !localState.activeMatch.isClubMatch) {
         try {
           const res = await deletePersonalMatch(localState.activeMatch.id, { requireConfirm: true });
           if (res?.deleted) {
@@ -1451,9 +1520,14 @@ export async function mount(ctx) {
 
   const unsubStore = subscribe(() => {
     if (disposed) return;
-    localState.matches = Array.isArray(getState().matches) ? getState().matches : [];
+    localState.matches = getMergedMatches();
+    localState.showClubFilter = isLobbyMemberSession() && !isPublicUserSession();
+    syncActiveMatch();
     render();
-  }, ['matches', 'session']);
+    if (matchId && localState.activeMatch && hasDemoArchive(localState.activeMatch) && canLoadMatchDemo(localState.activeMatch) && !localState.overviewDoc && !localState.demoLoading) {
+      void loadMatchDemoDocs();
+    }
+  }, ['matches', 'clubMatches', 'session']);
 
   const unsubDrive = subscribeDriveState(() => {
     if (disposed) return;
@@ -1608,17 +1682,19 @@ export async function mount(ctx) {
     const isFa = locale === 'fa';
     const player = getActivePlayer();
     try {
-      if (!localState.deepDoc && match?.demoArchive?.deepFileId && getDriveAccessToken()) {
-        const fetchedDeep = await loadDriveJsonCached(match.demoArchive.deepFileId).catch(() => null);
+      if (!localState.deepDoc && match?.demoArchive?.deepFileId && canLoadMatchDemo(match)) {
+        const fetchedDeep = await loadDemoJsonForMatch(match, 'deep').catch(() => null);
         if (fetchedDeep && typeof fetchedDeep === 'object' && !disposed) {
           localState.deepDoc = fetchedDeep;
         }
       }
       if (!localState.overviewDoc && !localState.deepDoc) {
         toast(
-          isFa
-            ? 'برای پخش این راند در رادار، ابتدا فایل دمو را از Google Drive متصل کنید.'
-            : 'Connect Google Drive with this demo archive to play this round in radar.',
+          match?.isClubMatch
+            ? (isFa ? 'فایل دمو برای این مسابقهٔ کلاب ۵v۵ در دسترس نیست.' : 'Demo file is unavailable for this 5v5 Club match.')
+            : (isFa
+              ? 'برای پخش این راند در رادار، ابتدا فایل دمو را از Google Drive متصل کنید.'
+              : 'Connect Google Drive with this demo archive to play this round in radar.'),
           'warning'
         );
         return;
@@ -1630,7 +1706,7 @@ export async function mount(ctx) {
         toast(isFa ? 'موتور رادار در دسترس نیست.' : 'Radar engine is unavailable.', 'error');
         return;
       }
-      if (match?.demoArchive?.replayFileId && !window.CS2RadarMap.hasEmbeddedReplaySnapshots?.(localState.deepDoc)) {
+      if ((match?.demoArchive?.replayFileId || match?.demoArchive?.isClubArchive) && !window.CS2RadarMap.hasEmbeddedReplaySnapshots?.(localState.deepDoc)) {
         const hydrated = await ensureMatchReplayHydrated(match, localState.deepDoc);
         if (hydrated && !disposed) {
           localState.deepDoc = hydrated;
@@ -1739,8 +1815,8 @@ export async function mount(ctx) {
             prompt: queryObj.prompt,
             radarFocus: queryObj.radarFocus,
             context: {
-              dataSource: 'personal',
-              scope: { mode: 'match', matchId: String(match.id || '') },
+              dataSource: match.isClubMatch ? 'group' : 'personal',
+              scope: { mode: 'match', matchId: String(match.isClubMatch ? (match.clubMatchId || match.id || '') : (match.id || '')) },
             },
           });
         },
@@ -1875,7 +1951,10 @@ export async function mount(ctx) {
         closeModal();
         openChatWithPrompt({
           prompt,
-          context: { dataSource: 'personal', scope: { mode: 'match', matchId: String(match.id || '') } },
+          context: {
+            dataSource: match.isClubMatch ? 'group' : 'personal',
+            scope: { mode: 'match', matchId: String(match.isClubMatch ? (match.clubMatchId || match.id || '') : (match.id || '')) },
+          },
         });
       }
     });

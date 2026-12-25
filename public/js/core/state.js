@@ -146,6 +146,7 @@ const store = {
   steamProfile: createInitialSteamProfile(),
   userVault: createInitialUserVault(),
   matches: [],
+  clubMatches: [],
   personalSummary: createInitialPersonalSummary(),
   filters: createInitialFilters(),
   goals: createInitialGoals(),
@@ -185,6 +186,7 @@ export function getState() {
     steamProfile: store.steamProfile,
     userVault: store.userVault,
     matches: store.matches,
+    clubMatches: store.clubMatches,
     personalSummary: store.personalSummary,
     filters: store.filters,
     goals: store.goals,
@@ -278,6 +280,7 @@ export function resetPersonalData({ silent = false } = {}) {
   store.steamProfile = createInitialSteamProfile();
   store.userVault = createInitialUserVault();
   store.matches = [];
+  store.clubMatches = [];
   store.personalSummary = createInitialPersonalSummary();
   store.filters = createInitialFilters();
   store.goals = createInitialGoals();
@@ -286,7 +289,7 @@ export function resetPersonalData({ silent = false } = {}) {
   store.strats = createInitialStrats();
   store.chat = createInitialChat();
   if (!silent) {
-    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'personalSummary', 'filters', 'goals', 'todos', 'lineups', 'strats', 'chat']);
+    emitChange(['quota', 'byok', 'byokRecovery', 'steamProfile', 'userVault', 'matches', 'clubMatches', 'personalSummary', 'filters', 'goals', 'todos', 'lineups', 'strats', 'chat']);
   }
 }
 
@@ -302,6 +305,7 @@ export function resetAll() {
     'byokRecovery',
     'steamProfile',
     'matches',
+    'clubMatches',
     'personalSummary',
     'filters',
     'goals',
@@ -402,13 +406,59 @@ export function setUserVault(vault, { silent = false } = {}) {
 }
 
 export function setMatches(list) {
-  store.matches = Array.isArray(list) ? list.slice() : [];
+  store.matches = Array.isArray(list) ? list.filter((m) => m && !m.isClubMatch) : [];
   emitChange(['matches']);
   return store.matches;
 }
 
+export function setClubMatches(list) {
+  const s = store.session;
+  const allowClub = Boolean(
+    s?.token &&
+      s?.player &&
+      s.isLobbyMember &&
+      s.role !== 'public_user' &&
+      !String(s.player?.id || '').startsWith('fb_')
+  );
+  store.clubMatches = allowClub && Array.isArray(list)
+    ? list.filter((m) => m && m.id).map((m) => ({ ...m, isClubMatch: true }))
+    : [];
+  emitChange(['clubMatches']);
+  return store.clubMatches;
+}
+
+export function getMergedMatches(snapshot = null) {
+  const src = snapshot && typeof snapshot === 'object' ? snapshot : store;
+  const personal = Array.isArray(src.matches) ? src.matches.filter((m) => m && !m.isClubMatch) : [];
+  const s = src.session || store.session;
+  const allowClub = Boolean(
+    s?.token &&
+      s?.player &&
+      s.isLobbyMember &&
+      s.role !== 'public_user' &&
+      !String(s.player?.id || '').startsWith('fb_')
+  );
+  const club = allowClub && Array.isArray(src.clubMatches) ? src.clubMatches : [];
+  if (!club.length) return personal;
+
+  const seen = new Set(personal.map((m) => String(m.id || '')));
+  const merged = personal.slice();
+  for (const cm of club) {
+    const id = String(cm?.id || '');
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    merged.push(cm);
+  }
+  merged.sort((a, b) => {
+    const ta = new Date(a?.date || a?.createdAt || 0).getTime() || 0;
+    const tb = new Date(b?.date || b?.createdAt || 0).getTime() || 0;
+    return tb - ta;
+  });
+  return merged;
+}
+
 export function upsertMatch(record) {
-  if (!record || !record.id) return store.matches;
+  if (!record || !record.id || record.isClubMatch) return store.matches;
   const idStr = String(record.id);
   store.matches = [record, ...store.matches.filter((m) => String(m.id) !== idStr)];
   emitChange(['matches']);

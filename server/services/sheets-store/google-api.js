@@ -468,6 +468,61 @@ export async function downloadDriveJsonFile(token, fileId) {
   return parsed;
 }
 
+export async function lookupDriveFileIdInFolder(token, folderId, fileName = 'replay.bin.gz') {
+  if (!token || !isValidDriveFileId(folderId) || !fileName) return '';
+  try {
+    const q = `'${escapeDriveQueryValue(folderId)}' in parents and name = '${escapeDriveQueryValue(fileName)}' and trashed = false`;
+    const res = await googleApiFetch(
+      `${DRIVE_FILES_URL}?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+      token,
+      { method: 'GET' },
+      'Google Drive'
+    );
+    const hit = Array.isArray(res?.files) ? res.files[0] : null;
+    return isValidDriveFileId(hit?.id) ? hit.id.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function downloadDriveBinaryFile(token, fileId, { maxBytes = 16 * 1024 * 1024 } = {}) {
+  if (!fileId) return null;
+  const localFile = localDemoFiles.get(String(fileId));
+  if (localFile instanceof Uint8Array || Buffer.isBuffer(localFile)) {
+    return Buffer.from(localFile);
+  }
+  if (!token) return null;
+  const safeId = isValidDriveFileId(fileId) ? fileId.trim() : '';
+  if (!safeId) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(
+      `${DRIVE_FILES_URL}/${encodeURIComponent(safeId)}?alt=media&supportsAllDrives=true`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw createError(`خطا در خواندن فایل باینری دمو از گوگل درایو: ${errText || res.status}`, res.status);
+    }
+    const contentLen = Number(res.headers?.get?.('content-length') || 0);
+    if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+      throw createError(`Replay binary exceeds ${Math.round(maxBytes / 1048576)} MB limit.`, 413);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw createError(`Replay binary exceeds ${Math.round(maxBytes / 1048576)} MB limit.`, 413);
+    }
+    return buf;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function isValidDriveFileId(fileId) {
   return typeof fileId === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(fileId.trim());
 }
@@ -519,6 +574,7 @@ export async function listDriveDemoArchives(token, sheetDemoArchives = []) {
       rawFileId: String(row.rawFileId || ''),
       rawFileName: rName,
       reportFileId: String(row.reportFileId || ''),
+      replayFileId: String(row.replayFileId || ''),
       siteMatchId: String(row.siteMatchId || ''),
       mapName: String(row.mapName || ''),
       scoreSummary: String(row.scoreSummary || ''),

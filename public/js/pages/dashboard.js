@@ -7,9 +7,12 @@ import {
   getActivePlayer,
   getPlayerCalibrationPayload,
   isAuthenticated,
+  isLobbyMemberSession,
+  isPublicUserSession,
   mustChangePassword,
   restoreSession,
   signInWithGoogle,
+  syncClubMatches,
 } from '../core/auth.js';
 import {
   connectPersonalDrive,
@@ -21,7 +24,7 @@ import {
   subscribeDriveState,
   syncPersonalDriveHint,
 } from '../core/drive.js';
-import { getState, subscribe } from '../core/state.js';
+import { getMergedMatches, getState, subscribe } from '../core/state.js';
 import {
   esc,
   fmtDate,
@@ -444,16 +447,20 @@ function renderRecentMatchesHtml(matches = []) {
       const adr = st.adr ? fmtNum(st.adr, 1) : '—';
       const hs = Number.isFinite(Number(st.hs)) ? fmtPct(st.hs, 0) : '—';
       const hasDemo = Boolean(m?.demoArchive?.overviewFileId || m?.demoArchive?.folderId || m?.source === 'demo');
+      const clubBadge = m?.isClubMatch
+        ? `<span class="dash-club-badge" data-club-badge>${esc(t('personal.clubBadge', {}, isFa ? 'کلاب 5v5' : '5v5 Club'))}</span>`
+        : '';
       const dateTxt = fmtDate(m?.date || m?.createdAt, { month: 'short', day: 'numeric' });
       const href = `/matches/${encodeURIComponent(String(m?.id || ''))}`;
       const rowAria = t('personal.recentAria', { map: mapLabel, s1, s2 }, `Open ${mapLabel} ${s1}:${s2}`);
 
       return `
-        <tr class="dash-match-row" data-match-href="${esc(href)}" tabindex="0" role="link" aria-label="${esc(rowAria)}">
+        <tr class="dash-match-row${m?.isClubMatch ? ' dash-match-row--club' : ''}" data-match-href="${esc(href)}" tabindex="0" role="link" aria-label="${esc(rowAria)}">
           <td>
             <div class="dash-map-cell">
               <img class="dash-map-thumb" src="${esc(mapThumb)}" alt="" width="48" height="27" loading="lazy" decoding="async">
               <a class="dash-match-link dir-ltr" href="${esc(href)}" data-nav-link>${esc(mapLabel)}</a>
+              ${clubBadge}
               ${hasDemo ? `<span class="status-label status-label--ct" title="Demo verified">DEM ✓</span>` : ''}
             </div>
           </td>
@@ -895,7 +902,7 @@ export async function mount(ctx) {
       return;
     }
     weeklyPlanCtrl = mountWeeklyPracticePlanCard(host, {
-      getMatches: () => getState().matches || [],
+      getMatches: () => getMergedMatches(),
       getBench: () => currentBench,
     });
   };
@@ -962,7 +969,7 @@ export async function mount(ctx) {
     if (destroyed) return;
     const snap = getState();
     const auth = Boolean(snap.session?.token && snap.session?.player);
-    const matches = Array.isArray(snap.matches) ? snap.matches : [];
+    const matches = getMergedMatches(snap);
     const calibration = auth ? getPlayerCalibrationPayload() : null;
     const drive = getDriveState();
 
@@ -1069,7 +1076,7 @@ export async function mount(ctx) {
       }
       if (action === 'export-season-jpeg') {
         const snapNow = getState();
-        const allMatches = Array.isArray(snapNow.matches) ? snapNow.matches : [];
+        const allMatches = getMergedMatches(snapNow);
         const mapSummary = computeBestAndWorstMaps(allMatches);
         actionBtn.disabled = true;
         try {
@@ -1123,8 +1130,8 @@ export async function mount(ctx) {
   const unsubState = subscribe(
     (snap, keys) => {
       paint();
-      if (keys.includes('matches') || keys.includes('session')) {
-        const list = Array.isArray(snap.matches) ? snap.matches : [];
+      if (keys.includes('matches') || keys.includes('clubMatches') || keys.includes('session')) {
+        const list = getMergedMatches(snap);
         if (list.length) {
           void loadRankBenchmark(list, getPlayerCalibrationPayload());
         } else {
@@ -1134,7 +1141,7 @@ export async function mount(ctx) {
         }
       }
     },
-    ['session', 'matches', 'steamProfile']
+    ['session', 'matches', 'clubMatches', 'steamProfile']
   );
 
   const unsubDrive = subscribeDriveState(() => {
@@ -1150,12 +1157,17 @@ export async function mount(ctx) {
   if (destroyed) return { unmount: () => {} };
 
   if (isAuthenticated() && !mustChangePassword()) {
+    if (isLobbyMemberSession() && !isPublicUserSession() && !(getState().clubMatches || []).length) {
+      await syncClubMatches().catch(() => {});
+    }
     await syncPersonalDriveHint({ autoRefresh: false }).catch(() => false);
-    const matches = getState().matches || [];
-    if (!matches.length && getDriveAccessToken()) {
+    const personalMatches = getState().matches || [];
+    if (!personalMatches.length && getDriveAccessToken()) {
       await loadMatchesIndex({ forceReload: false, createIfMissing: true }).catch(() => {});
-    } else if (matches.length) {
-      void loadRankBenchmark(matches, getPlayerCalibrationPayload());
+    }
+    const mergedMatches = getMergedMatches();
+    if (mergedMatches.length) {
+      void loadRankBenchmark(mergedMatches, getPlayerCalibrationPayload());
     }
     paint();
     const tourStarted = maybeStartWorkspaceTour({ router: ctx?.router });
