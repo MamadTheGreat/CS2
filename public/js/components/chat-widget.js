@@ -290,7 +290,9 @@ export function renderChatWidgetHtml(
           !isUser && Array.isArray(msg.proposedActions) && msg.proposedActions.length
             ? renderCoachNavActionCardsHtml(msg.proposedActions, {
                 locale,
-                matches: Array.isArray(matches) ? matches : getState().matches,
+                matches: Array.isArray(matches)
+                  ? matches
+                  : [...(getState().matches || []), ...(publicUser ? [] : getState().clubMatches || [])],
                 publicUser,
                 variant: 'chat',
               })

@@ -666,10 +666,115 @@ export async function discoverUserSyncMatches({
   };
 }
 
+function serializeDiscoveredMatchItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  return {
+    provider: String(item.provider || 'steam'),
+    externalMatchKey: String(item.externalMatchKey || ''),
+    matchId: String(item.matchId || ''),
+    ...(item.shareCode ? { shareCode: String(item.shareCode) } : {}),
+    ...(item.compression ? { compression: String(item.compression) } : {}),
+    ...(item.sourceFileName ? { sourceFileName: String(item.sourceFileName) } : {}),
+    contentLength: Math.max(0, Number(item.contentLength || 0)),
+    ...(item.matchSummary ? { matchSummary: item.matchSummary } : {}),
+  };
+}
+
+export async function inspectUserSyncMatches({
+  auth,
+  existingMatches = [],
+  providers = ['steam', 'faceit'],
+  maxSteam = STEAM_SYNC_MAX_MATCHES_PER_RUN,
+  maxFaceit = FACEIT_SYNC_MAX_MATCHES_PER_RUN,
+  clusterHints = [],
+  explicitReplayUrls = {},
+  skipDnsLookup = false,
+  fetchFn = globalThis.fetch,
+  steamApiKey = getSteamWebApiKey(),
+  faceitApiKey = getFaceitApiKey(),
+  locale = 'fa',
+} = {}) {
+  const resolvedLocale = normalizeServerLocale(locale || auth?.locale) || 'fa';
+  const baseStatus = getUserSyncStatus({ auth, locale: resolvedLocale });
+
+  let discovery = null;
+  try {
+    discovery = await discoverUserSyncMatches({
+      auth,
+      existingMatches,
+      providers,
+      maxSteam,
+      maxFaceit,
+      clusterHints,
+      explicitReplayUrls,
+      skipDnsLookup,
+      fetchFn,
+      steamApiKey,
+      faceitApiKey,
+      locale: resolvedLocale,
+    });
+  } catch (err) {
+    if (err?.code === 'SYNC_NOT_CONFIGURED') {
+      return {
+        ...baseStatus,
+        ok: true,
+        status: 'not_configured',
+        activeProviders: [],
+        discoveredMatches: [],
+        availableMatches: [],
+        duplicateSkipped: [],
+        expiredMatches: [],
+        errors: [],
+        steamSyncTerminalStatus: '',
+        faceitProfile: null,
+        previousShareCode: '',
+        checkedAt: new Date().toISOString(),
+      };
+    }
+    throw err;
+  }
+
+  const serializedAvailable = (Array.isArray(discovery.availableMatches) ? discovery.availableMatches : [])
+    .map(serializeDiscoveredMatchItem)
+    .filter(Boolean);
+  const hasAuthErr = discovery.errors.some((e) => e.code === 'STEAM_AUTH_ERROR');
+  const hasKeyMissing = discovery.errors.some(
+    (e) => e.code === 'STEAM_KEY_MISSING' || e.code === 'FACEIT_KEY_MISSING'
+  );
+  const status = hasAuthErr
+    ? 'auth_error'
+    : serializedAvailable.length > 0
+      ? 'available'
+      : hasKeyMissing
+        ? 'key_missing'
+        : discovery.expiredMatches.length > 0 && discovery.duplicateSkipped.length === 0
+          ? 'demo_expired'
+          : discovery.errors.length > 0 && discovery.duplicateSkipped.length === 0
+            ? 'error'
+            : 'up_to_date';
+
+  return {
+    ...baseStatus,
+    ok: true,
+    status,
+    activeProviders: discovery.activeProviders,
+    discoveredMatches: serializedAvailable,
+    availableMatches: serializedAvailable,
+    duplicateSkipped: discovery.duplicateSkipped,
+    expiredMatches: discovery.expiredMatches,
+    errors: discovery.errors,
+    steamSyncTerminalStatus: discovery.steamSyncTerminalStatus,
+    faceitProfile: discovery.faceitProfile,
+    previousShareCode: discovery.previousShareCode,
+    checkedAt: new Date().toISOString(),
+  };
+}
+
 export async function runUserAutoSync({
   auth,
   existingMatches = [],
   providers = ['steam', 'faceit'],
+  selectedKeys = null,
   maxEnqueue = DEMO_MAX_ACTIVE_PER_OWNER,
   maxSteam = STEAM_SYNC_MAX_MATCHES_PER_RUN,
   maxFaceit = FACEIT_SYNC_MAX_MATCHES_PER_RUN,
@@ -769,8 +874,27 @@ export async function runUserAutoSync({
     )
   );
 
-  const selected = discovery.availableMatches.slice(0, maxToEnqueue);
-  const deferredMatches = discovery.availableMatches.slice(maxToEnqueue);
+  const normalizedSelectedKeys = Array.isArray(selectedKeys)
+    ? selectedKeys.map((k) => String(k || '').trim()).filter(Boolean)
+    : null;
+  const selectedKeySet = normalizedSelectedKeys && normalizedSelectedKeys.length > 0
+    ? new Set(normalizedSelectedKeys)
+    : null;
+
+  const candidateMatches = selectedKeySet
+    ? discovery.availableMatches.filter((m) =>
+        selectedKeySet.has(String(m.externalMatchKey || '')) ||
+        (m.shareCode && selectedKeySet.has(String(m.shareCode))) ||
+        (m.matchId && selectedKeySet.has(String(m.matchId)))
+      )
+    : discovery.availableMatches;
+  const candidateSet = new Set(candidateMatches);
+  const unselectedMatches = selectedKeySet
+    ? discovery.availableMatches.filter((m) => !candidateSet.has(m))
+    : [];
+
+  const selected = candidateMatches.slice(0, maxToEnqueue);
+  const deferredMatches = [...candidateMatches.slice(maxToEnqueue), ...unselectedMatches];
   const enqueuedJobs = [];
   const enqueueErrors = [];
 

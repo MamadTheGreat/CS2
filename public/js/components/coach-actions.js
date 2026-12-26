@@ -274,7 +274,26 @@ export function collectCoachNavActionsFromMessages(messages, { publicUser = fals
 export function findMatchRecordById(matchId, matches = []) {
   const id = safeId(matchId);
   if (!id || !Array.isArray(matches)) return null;
-  return matches.find((m) => String(m?.id || '').trim() === id) || null;
+  const stripped = id.replace(/^club_/i, '');
+  const exactCandidates = new Set([id, stripped, stripped ? `club_${stripped}` : ''].filter(Boolean));
+  const lowerCandidates = new Set(
+    [id.toLowerCase(), stripped.toLowerCase(), stripped ? `club_${stripped.toLowerCase()}` : ''].filter(Boolean)
+  );
+  return (
+    matches.find((m) => {
+      if (!m || typeof m !== 'object') return false;
+      const mId = String(m.id || '').trim();
+      const clubId = String(m.clubMatchId || '').trim();
+      return (mId && exactCandidates.has(mId)) || (clubId && exactCandidates.has(clubId));
+    }) ||
+    matches.find((m) => {
+      if (!m || typeof m !== 'object') return false;
+      const mLow = String(m.id || '').trim().toLowerCase();
+      const clubLow = String(m.clubMatchId || '').trim().toLowerCase();
+      return (mLow && lowerCandidates.has(mLow)) || (clubLow && lowerCandidates.has(clubLow));
+    }) ||
+    null
+  );
 }
 
 function formatMatchShortSummary(match, fallbackId, locale = getLocale()) {
@@ -457,7 +476,10 @@ export function renderCoachNavActionCardsHtml(
   if (!normalized.length) return '';
 
   const isFa = locale === 'fa';
-  const matchList = Array.isArray(matches) ? matches : getState().matches || [];
+  const stNow = getState();
+  const matchList = Array.isArray(matches)
+    ? matches
+    : [...(stNow.matches || []), ...(publicUser ? [] : stNow.clubMatches || [])];
 
   const cardsHtml = normalized
     .map((act) => {

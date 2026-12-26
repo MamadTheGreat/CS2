@@ -18,6 +18,7 @@ import {
   resolveBenchmarkTierId,
 } from '../../components/onboarding-modal.js';
 import { renderQuotaCardHtml } from '../../components/quota-bar.js';
+import { renderDiscoveredMatchesPanelHtml } from '../../components/auto-sync-bar.js';
 
 export const SETTINGS_TABS = ['profile', 'drive', 'sync', 'byok', 'lobby'];
 export const STEAM_ID64_RE = /^7656119[0-9]{10}$/;
@@ -954,6 +955,49 @@ export function renderSyncTabHtml(ctx) {
           </button>
         </div>
       </form>
+
+      ${(() => {
+        const autoSnap = ctx.autoSyncSnap || null;
+        const canScanSteam = Boolean(hasAuthCode && hasShareCode && STEAM_ID64_RE.test(steamIdVal));
+        const scanningSteam = Boolean(autoSnap?.discovering);
+        const confirmingSteam = Boolean(autoSnap?.confirming || autoSnap?.running);
+        const panelHtml = autoSnap
+          ? renderDiscoveredMatchesPanelHtml(autoSnap, {
+              locale: ctx.locale || getLocale(),
+              variant: 'settings',
+              providerFilter: 'steam',
+            })
+          : '';
+        const missingHint =
+          steamConnected && !canScanSteam
+            ? `<p class="text-xs text-warn" style="margin:6px 0 0;">${esc(
+                !STEAM_ID64_RE.test(steamIdVal)
+                  ? pickLabel('Enter your 17-digit SteamID64 above to scan recent matches.', 'برای یافتن بازی‌های جدید استیم، SteamID64 ۱۷رقمی خود را بالا وارد و ذخیره کنید.')
+                  : !hasShareCode
+                    ? pickLabel('Paste your latest CS2 Match Sharing Code above and save to scan newer matches.', 'برای یافتن بازی‌های جدیدتر، آخرین Share Code مچ CS2 را در کادر بالا وارد و ذخیره کنید.')
+                    : pickLabel('Save your Steam Authentication Code above to scan newer matches.', 'برای یافتن بازی‌های جدید، کد احراز هویت استیم (Authentication Code) را بالا ذخیره کنید.')
+              )}</p>`
+            : '';
+
+        if (!steamConnected && !panelHtml) return '';
+
+        return `<section class="settings-sync-discover-box" id="settings-sync-discover-box">
+          <div class="settings-sync-discover-box__head">
+            <div>
+              <h3 class="settings-guide__title">${esc(pickLabel('New Steam Matches Ready for Import', 'لیست بازی‌های جدید استیم (در انتظار تأیید شما)'))}</h3>
+              <p class="text-xs text-muted">${esc(pickLabel('Inspect newly played matches discovered via your Share Code before downloading and processing demos from Valve servers.', 'بازی‌های انجام‌شده پس از آخرین Share Code در اینجا فهرست می‌شوند تا با تأیید شما مستقیماً از سرور استیم دریافت و تحلیل شوند.'))}</p>
+            </div>
+            <button
+              type="button"
+              class="btn btn--outline btn--sm"
+              data-sync-bar-action="discover-steam"
+              ${!canScanSteam || scanningSteam || confirmingSteam || busy.syncSteam ? 'disabled' : ''}
+            >${esc(scanningSteam ? pickLabel('Scanning Steam...', 'در حال بررسی استیم...') : pickLabel('Check New Steam Matches', 'بررسی بازی‌های جدید استیم'))}</button>
+          </div>
+          ${missingHint}
+          ${panelHtml}
+        </section>`;
+      })()}
 
       <div class="settings-guide">
         <h3 class="settings-guide__title">${esc(pickLabel('3-step guide to copy your CS2 Steam codes', 'راهنمای گام‌به‌گام دریافت کدهای استیم CS2'))}</h3>

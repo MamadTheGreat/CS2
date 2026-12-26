@@ -55,6 +55,15 @@ import {
   PREMIER_TIERS,
   resolveBenchmarkTierId,
 } from '../components/onboarding-modal.js';
+import {
+  confirmSelectedAutoSyncMatches,
+  discoverAutoSyncMatches,
+  getAutoSyncBarSnapshot,
+  refreshAutoSyncStatus,
+  selectAllDiscoveredMatches,
+  subscribeAutoSyncBar,
+  toggleDiscoveredMatchSelection,
+} from '../components/auto-sync-bar.js';
 import { confirmLogoutWithPendingDemo } from './upload.js';
 import {
   SETTINGS_TABS,
@@ -185,6 +194,7 @@ export async function mount(container, { router } = {}) {
       quota: state.quota,
       byok: state.byok,
       syncState,
+      autoSyncSnap: getAutoSyncBarSnapshot(),
       showKey,
       showAuthCode,
       syncPanels,
@@ -355,6 +365,9 @@ export async function mount(container, { router } = {}) {
       } catch {}
     }
     if (!destroyed) render();
+    if (activeTab === 'sync' && syncState.meta?.enabled && !getAutoSyncBarSnapshot().discoverChecked) {
+      void discoverAutoSyncMatches({ silent: true });
+    }
     if (profileDraft.steamId64 && STEAM_ID64_RE.test(profileDraft.steamId64)) {
       void syncSteamProfileForCurrentUser({ steamId64: profileDraft.steamId64, force: false });
     }
@@ -738,6 +751,10 @@ export async function mount(container, { router } = {}) {
       if (savedOk) {
         const clearedShare = container.querySelector('#st-sync-share-code');
         if (clearedShare) clearedShare.value = '';
+        void refreshAutoSyncStatus({ silent: true });
+        if (syncState.meta?.hasAuthCode && syncState.meta?.hasShareCode && syncState.meta?.steamId64) {
+          void discoverAutoSyncMatches({ providers: ['steam'], silent: false });
+        }
       }
     }
   };
@@ -863,11 +880,27 @@ export async function mount(container, { router } = {}) {
     const target = ev.target;
     if (!target || !target.closest) return;
 
+    const syncBarActBtn = target.closest('[data-sync-bar-action]');
+    if (syncBarActBtn) {
+      const sAct = syncBarActBtn.getAttribute('data-sync-bar-action');
+      if (sAct === 'discover') {
+        await discoverAutoSyncMatches({ silent: false });
+      } else if (sAct === 'discover-steam') {
+        await discoverAutoSyncMatches({ providers: ['steam'], silent: false });
+      } else if (sAct === 'confirm-selected') {
+        await confirmSelectedAutoSyncMatches({ providers: ['steam', 'faceit'] });
+      }
+      return;
+    }
+
     const tabBtn = target.closest('[data-settings-tab]');
     if (tabBtn) {
       activeTab = normalizeSettingsTab(tabBtn.getAttribute('data-settings-tab'));
       syncTabUrl(activeTab);
       render();
+      if (activeTab === 'sync' && syncState.meta?.enabled && !getAutoSyncBarSnapshot().discoverChecked) {
+        void discoverAutoSyncMatches({ silent: true });
+      }
       if (!(typeof window !== 'undefined' && window.__CS2TourActive)) {
         scrollToPageTopInstant();
       }
@@ -1181,7 +1214,17 @@ export async function mount(container, { router } = {}) {
 
   const onChange = async (ev) => {
     const target = ev.target;
-    if (!target || target.id !== 'st-summary-toggle' || !isLobbyMemberSession()) return;
+    if (!target) return;
+    if (target.matches?.('[data-autosync-select-all]')) {
+      selectAllDiscoveredMatches(Boolean(target.checked));
+      return;
+    }
+    if (target.matches?.('[data-autosync-select-key]')) {
+      const key = target.getAttribute('data-autosync-select-key') || '';
+      toggleDiscoveredMatchSelection(key, Boolean(target.checked));
+      return;
+    }
+    if (target.id !== 'st-summary-toggle' || !isLobbyMemberSession()) return;
     const enabled = Boolean(target.checked);
     busy.summary = true;
     render();
@@ -1301,6 +1344,9 @@ export async function mount(container, { router } = {}) {
     if (activeTab === 'profile') return;
     render();
   });
+  const unsubAutoSync = subscribeAutoSyncBar(() => {
+    if (!destroyed && activeTab === 'sync') render();
+  });
 
   render();
   void hydrateAsyncData();
@@ -1317,6 +1363,7 @@ export async function mount(container, { router } = {}) {
     container.removeEventListener('submit', onSubmit);
     unsubState();
     unsubDrive();
+    unsubAutoSync();
     syncState.faceitProfile = null;
     const inp = container.querySelector('#st-byok-input');
     if (inp) inp.value = '';

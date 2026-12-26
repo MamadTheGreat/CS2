@@ -42,7 +42,7 @@ export function resultText(result, locale) {
 
 export function hasDemoArchive(match) {
   const da = match?.demoArchive;
-  return Boolean(da && (da.overviewFileId || da.deepFileId || da.reportFileId));
+  return Boolean(da && (da.overviewFileId || da.deepFileId || da.reportFileId || (da.isClubArchive && da.clubMatchId)));
 }
 
 export function formatTurningPointReason(reason, locale = 'en') {
@@ -927,6 +927,11 @@ export function extractMatchMistakesState(mistakesResult = null, focusPlayer = n
     },
     limitation,
   };
+}
+
+export function getMistakeStableId(mistake, idx = 0) {
+  if (!mistake || typeof mistake !== 'object') return `m_${idx}`;
+  return String(mistake.mistake_id || `${mistake.code}_${mistake.round_number ?? 'm'}_${idx}`);
 }
 
 export function filterMistakesBySeverity(mistakes = [], severity = 'all') {

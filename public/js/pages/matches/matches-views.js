@@ -29,6 +29,7 @@ import {
   filterMistakesBySeverity,
   formatTurningPointReason,
   getMistakeCopyFallback,
+  getMistakeStableId,
   hasDemoArchive,
   modeDisplayLabel,
   resultClass,
@@ -618,10 +619,17 @@ export function renderMistakesSectionHtml(
       </section>`;
   }
 
-  const cardsHtml = filtered.length
-    ? filtered
-        .map((m, idx) => {
-          const mid = String(m.mistake_id || `${m.code}_${m.round_number ?? 'm'}_${idx}`);
+  const indexedAll = allList.map((m, origIdx) => ({ m, mid: getMistakeStableId(m, origIdx) }));
+  const filteredEntries =
+    activeSev === 'all'
+      ? indexedAll
+      : indexedAll.filter(
+          ({ m }) => (m?.severity === 'high' || m?.severity === 'low' ? m.severity : 'medium') === activeSev
+        );
+
+  const cardsHtml = filteredEntries.length
+    ? filteredEntries
+        .map(({ m, mid }) => {
           const sev = m.severity === 'high' || m.severity === 'low' ? m.severity : 'medium';
           const fallbackCopy = getMistakeCopyFallback(m.code, locale);
           const itemTitle = trMistake(locale, `mistakes.codes.${m.code}.title`, null, fallbackCopy.title);
@@ -2546,6 +2554,13 @@ export function renderDetailHtml(localState, locale = getLocale()) {
   const isFa = locale === 'fa';
   const match = localState.activeMatch;
   if (!match) {
+    if (localState.hydrating) {
+      return `
+        <div class="matches-page stack stack--md">
+          <div class="skeleton" style="height:88px;width:100%;border-radius:12px"></div>
+          <div class="skeleton" style="height:320px;width:100%;border-radius:12px"></div>
+        </div>`;
+    }
     return renderEmptyState({
       title: isFa ? 'مسابقه پیدا نشد' : 'Match not found',
       description: isFa

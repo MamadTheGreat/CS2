@@ -236,6 +236,7 @@ export function rpc(name, arg) {
     syncFaceitConnect: ['POST', '/api/sync/faceit-connect', arg],
     syncDisconnect: ['DELETE', `/api/sync/config?provider=${encodeURIComponent(String(arg?.provider || 'all'))}`, null],
     syncUnlink: ['POST', '/api/sync/unlink', arg || { provider: 'all' }],
+    syncDiscover: ['POST', '/api/sync/discover', arg || {}],
     syncRun: ['POST', '/api/sync/run', arg || {}],
     syncSaveToDrive: ['POST', '/api/sync/save-to-drive', arg || {}],
     steamPlayerBans: ['POST', '/api/steam/player-bans', arg || {}],

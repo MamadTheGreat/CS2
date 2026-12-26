@@ -76,6 +76,7 @@ import {
   findDemoFocusPlayer,
   formatTurningPointReason,
   getCachedFrequentTeammatesForChat,
+  getMistakeStableId,
   hasDemoArchive,
   resolveTurningPointReplayJump,
   setCachedFrequentTeammates,
@@ -135,17 +136,54 @@ function ensureRadarScript() {
 
   radarScriptPromise = new Promise((resolve, reject) => {
     const existing = document.querySelector('script[data-cs2-radar-script]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(window.CS2RadarMap || null), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Failed to load radar engine')), { once: true });
+    if (existing && existing.dataset.radarError !== '1') {
+      if (window.CS2RadarMap || existing.dataset.radarLoaded === '1') {
+        resolve(window.CS2RadarMap || null);
+        return;
+      }
+      let settled = false;
+      const doneOk = () => {
+        if (settled) return;
+        settled = true;
+        existing.dataset.radarLoaded = '1';
+        resolve(window.CS2RadarMap || null);
+      };
+      const doneErr = () => {
+        if (settled) return;
+        settled = true;
+        existing.dataset.radarError = '1';
+        radarScriptPromise = null;
+        reject(new Error('Failed to load radar engine'));
+      };
+      existing.addEventListener('load', doneOk, { once: true });
+      existing.addEventListener('error', doneErr, { once: true });
+      setTimeout(() => {
+        if (!settled && window.CS2RadarMap) doneOk();
+      }, 400);
+      setTimeout(() => {
+        if (!settled && !window.CS2RadarMap) {
+          existing.dataset.radarError = '1';
+          radarScriptPromise = null;
+          reject(new Error('Timed out loading radar engine'));
+        }
+      }, 15000);
       return;
+    }
+    if (existing && existing.dataset.radarError === '1') {
+      try {
+        existing.remove();
+      } catch {}
     }
     const script = document.createElement('script');
     script.src = '/radar-map.js';
     script.defer = true;
     script.setAttribute('data-cs2-radar-script', '1');
-    script.onload = () => resolve(window.CS2RadarMap || null);
+    script.onload = () => {
+      script.dataset.radarLoaded = '1';
+      resolve(window.CS2RadarMap || null);
+    };
     script.onerror = () => {
+      script.dataset.radarError = '1';
       radarScriptPromise = null;
       reject(new Error('Failed to load radar engine'));
     };
@@ -307,6 +345,42 @@ export async function mount(ctx) {
     sbSort: { key: 'score', dir: 'desc' },
     playerBans: { status: 'idle', byId: {}, message: '' },
     bansFetchedForMatchId: '',
+    hydrating: true,
+  };
+
+  const resolveMatchRecordById = (targetId) => {
+    const raw = String(targetId || '').trim();
+    if (!raw || !Array.isArray(localState.matches)) return null;
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {}
+    const exactCandidates = new Set([raw, decoded]);
+    const lowerCandidates = new Set([raw.toLowerCase(), decoded.toLowerCase()]);
+    for (const val of [raw, decoded]) {
+      const stripped = val.replace(/^club_/i, '');
+      if (stripped) {
+        exactCandidates.add(stripped);
+        exactCandidates.add(`club_${stripped}`);
+        lowerCandidates.add(stripped.toLowerCase());
+        lowerCandidates.add(`club_${stripped.toLowerCase()}`);
+      }
+    }
+    return (
+      localState.matches.find((m) => {
+        if (!m || typeof m !== 'object') return false;
+        const idStr = String(m.id || '').trim();
+        const clubStr = String(m.clubMatchId || '').trim();
+        return (idStr && exactCandidates.has(idStr)) || (clubStr && exactCandidates.has(clubStr));
+      }) ||
+      localState.matches.find((m) => {
+        if (!m || typeof m !== 'object') return false;
+        const idLow = String(m.id || '').trim().toLowerCase();
+        const clubLow = String(m.clubMatchId || '').trim().toLowerCase();
+        return (idLow && lowerCandidates.has(idLow)) || (clubLow && lowerCandidates.has(clubLow));
+      }) ||
+      null
+    );
   };
 
   const syncActiveMatch = () => {
@@ -314,8 +388,7 @@ export async function mount(ctx) {
       localState.activeMatch = null;
       return;
     }
-    localState.activeMatch =
-      localState.matches.find((m) => String(m?.id || '') === matchId) || null;
+    localState.activeMatch = resolveMatchRecordById(matchId);
   };
 
   const renderRadarIntoHost = async () => {
@@ -816,9 +889,10 @@ export async function mount(ctx) {
     localState.demoLoading = true;
     render();
     try {
+      const isClubArchive = Boolean(da.isClubArchive && da.clubMatchId);
       const [ov, dp, rp] = await Promise.all([
-        da.overviewFileId ? loadDemoJsonForMatch(m, 'overview').catch(() => null) : Promise.resolve(null),
-        da.deepFileId ? loadDemoJsonForMatch(m, 'deep').catch(() => null) : Promise.resolve(null),
+        (da.overviewFileId || isClubArchive) ? loadDemoJsonForMatch(m, 'overview').catch(() => null) : Promise.resolve(null),
+        (da.deepFileId || isClubArchive) ? loadDemoJsonForMatch(m, 'deep').catch(() => null) : Promise.resolve(null),
         da.reportFileId ? loadDemoJsonForMatch(m, 'report').catch(() => null) : Promise.resolve(null),
       ]);
       if (disposed) return;
@@ -977,35 +1051,44 @@ export async function mount(ctx) {
   };
 
   const hydrateData = async () => {
-    if (!isAuthenticated()) {
-      await restoreSession().catch(() => {});
-    }
-    if (disposed) return;
-    if (isAuthenticated() && isLobbyMemberSession() && !isPublicUserSession()) {
-      if (!(getState().clubMatches || []).length) {
-        await syncClubMatches({ force: true }).catch(() => {});
-      } else {
-        void syncClubMatches({ force: true }).catch(() => {});
+    localState.hydrating = true;
+    try {
+      if (!isAuthenticated()) {
+        await restoreSession().catch(() => {});
+      }
+      if (disposed) return;
+      if (isAuthenticated() && isLobbyMemberSession() && !isPublicUserSession()) {
+        if (!(getState().clubMatches || []).length) {
+          await syncClubMatches({ force: true }).catch(() => {});
+        } else {
+          void syncClubMatches({ force: true }).catch(() => {});
+        }
+      }
+      if (disposed) return;
+      localState.matches = getMergedMatches();
+      localState.showClubFilter = isLobbyMemberSession() && !isPublicUserSession();
+      localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
+      syncActiveMatch();
+      render();
+
+      if (isAuthenticated() && !(getState().matches || []).length && getDriveAccessToken()) {
+        try {
+          await loadMatchesIndex({ createIfMissing: false });
+          if (!disposed) {
+            localState.matches = getMergedMatches();
+            localState.driveConnected = true;
+          }
+        } catch {}
+      }
+      if (disposed) return;
+      syncActiveMatch();
+    } finally {
+      if (!disposed) {
+        localState.hydrating = false;
+        render();
       }
     }
     if (disposed) return;
-    localState.matches = getMergedMatches();
-    localState.showClubFilter = isLobbyMemberSession() && !isPublicUserSession();
-    localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
-    render();
-
-    if (isAuthenticated() && !(getState().matches || []).length && getDriveAccessToken()) {
-      try {
-        await loadMatchesIndex({ createIfMissing: false });
-        if (!disposed) {
-          localState.matches = getMergedMatches();
-          localState.driveConnected = true;
-        }
-      } catch {}
-    }
-    if (disposed) return;
-    syncActiveMatch();
-    render();
     if (matchId && localState.activeMatch) {
       if (hasDemoArchive(localState.activeMatch) && canLoadMatchDemo(localState.activeMatch)) {
         await loadMatchDemoDocs();
@@ -1197,7 +1280,18 @@ export async function mount(ctx) {
         localState.overviewDoc,
         localState.deepDoc
       );
-      const found = mState.mistakes.find((x, idx) => String(x.mistake_id || `${x.code}_${x.round_number ?? 'm'}_${idx}`) === mid);
+      const found =
+        mState.mistakes.find((x, idx) => getMistakeStableId(x, idx) === mid) ||
+        (() => {
+          const cardEl = mistakeTodoBtn.closest('[data-mistake-card]');
+          const cCode = cardEl?.getAttribute('data-mistake-code') || '';
+          const cRound = cardEl?.getAttribute('data-mistake-round') || '';
+          return cCode
+            ? mState.mistakes.find(
+                (x) => String(x.code || '') === cCode && String(x.round_number ?? '') === cRound
+              ) || null
+            : null;
+        })();
       if (!found) return;
       const tTitle = i18nT(`mistakes.codes.${found.code}.title`, {}, '');
       const tSuggestion = i18nT(`mistakes.codes.${found.code}.suggestion`, {}, '');
@@ -1236,6 +1330,7 @@ export async function mount(ctx) {
 
     const mistakeAskBtn = target.closest('[data-mistake-ask]');
     if (mistakeAskBtn && localState.activeMatch) {
+      ev.preventDefault();
       const mid = String(mistakeAskBtn.getAttribute('data-mistake-ask') || '');
       if (!mid) return;
       const locale = getLocale();
@@ -1247,18 +1342,30 @@ export async function mount(ctx) {
         localState.overviewDoc,
         localState.deepDoc
       );
-      const found = mState.mistakes.find((x, idx) => String(x.mistake_id || `${x.code}_${x.round_number ?? 'm'}_${idx}`) === mid);
+      const found =
+        mState.mistakes.find((x, idx) => getMistakeStableId(x, idx) === mid) ||
+        (() => {
+          const cardEl = mistakeAskBtn.closest('[data-mistake-card]');
+          const cCode = cardEl?.getAttribute('data-mistake-code') || '';
+          const cRound = cardEl?.getAttribute('data-mistake-round') || '';
+          return cCode
+            ? mState.mistakes.find(
+                (x) => String(x.code || '') === cCode && String(x.round_number ?? '') === cRound
+              ) || null
+            : null;
+        })();
       if (!found) return;
       const tTitle = i18nT(`mistakes.codes.${found.code}.title`, {}, '');
       const prompt = buildMistakeCoachPrompt(found, localState.activeMatch, locale, {
         title: tTitle && !tTitle.startsWith('mistakes.') ? tTitle : '',
       });
       if (prompt) {
+        const m = localState.activeMatch;
         openChatWithPrompt({
           prompt,
           context: {
-            dataSource: 'personal',
-            scope: { mode: 'match', matchId: String(localState.activeMatch.id || '') },
+            dataSource: m.isClubMatch ? 'group' : 'personal',
+            scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
           },
         });
       }
@@ -1292,6 +1399,27 @@ export async function mount(ctx) {
       ev.preventDefault();
       ev.stopPropagation();
       openEconRuleInfoModal();
+      return;
+    }
+
+    const swingReplayFallbackBtn = target.closest('[data-swing-replay-btn]');
+    if (swingReplayFallbackBtn && localState.activeMatch && !ev.defaultPrevented) {
+      ev.preventDefault();
+      const swingRoot = swingReplayFallbackBtn.closest('[data-swing-root]');
+      const attrRound = Number(
+        swingReplayFallbackBtn.getAttribute('data-round-number') ||
+        swingRoot?.getAttribute('data-swing-active-round') ||
+        localState.swingActiveRound
+      );
+      if (Number.isFinite(attrRound) && attrRound > 0) {
+        localState.swingActiveRound = attrRound;
+        const isFa = getLocale() === 'fa';
+        void openMatchRoundReplay(attrRound, {
+          leadInSec: 3,
+          triggerEl: swingReplayFallbackBtn,
+          loadingLabel: isFa ? 'در حال باز کردن رادار…' : 'Opening radar…',
+        });
+      }
       return;
     }
 
@@ -1724,7 +1852,8 @@ export async function mount(ctx) {
     const isFa = locale === 'fa';
     const player = getActivePlayer();
     try {
-      if (!localState.deepDoc && match?.demoArchive?.deepFileId && canLoadMatchDemo(match)) {
+      const hasDeepArchive = Boolean(match?.demoArchive?.deepFileId || (match?.demoArchive?.isClubArchive && match?.demoArchive?.clubMatchId));
+      if (!localState.deepDoc && hasDeepArchive && canLoadMatchDemo(match)) {
         const fetchedDeep = await loadDemoJsonForMatch(match, 'deep').catch(() => null);
         if (fetchedDeep && typeof fetchedDeep === 'object' && !disposed) {
           localState.deepDoc = fetchedDeep;
@@ -1762,10 +1891,15 @@ export async function mount(ctx) {
         explicitFocusId && /^[A-Za-z0-9_.:@-]{1,128}$/.test(String(explicitFocusId).trim())
           ? String(explicitFocusId).trim()
           : defaultFocusId;
+      const effectiveMapName =
+        match.mapName ||
+        localState.overviewDoc?.match?.map_name ||
+        localState.deepDoc?.coordinate_system?.map_name ||
+        '';
       const dataset = window.CS2RadarMap.extractMatchRadarPoints({
         overview: localState.overviewDoc,
         deep: localState.deepDoc,
-        mapName: match.mapName,
+        mapName: effectiveMapName,
         focusSteamId: rawFocusSteam,
         focusPlayerName: match.steamPlayerName || player?.name || '',
         focusStats: match.stats || null,

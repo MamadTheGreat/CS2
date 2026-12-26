@@ -12,6 +12,7 @@ import {
   connectUserFaceitSync,
   disconnectUserSync,
   getUserSyncStatus,
+  inspectUserSyncMatches,
   resolveSyncUserKey,
   restoreUserSyncVault,
   runUserAutoSync,
@@ -205,6 +206,38 @@ export function registerSyncRoutes(
     }
   });
 
+  app.post('/api/sync/discover', async (req, res, next) => {
+    try {
+      const auth = await requirePlayerAuth(req);
+      const locale = resolveRequestLocale(req, auth.locale);
+      if (auth.mustChangePassword) {
+        throw createError(tServer(locale, 'mustChangePassword'), 403);
+      }
+      const syncUid = resolveSyncUserKey(auth, locale);
+      checkPublicRouteRateLimit(req, {
+        bucket: 'sync_discover',
+        maxCount: 25,
+        windowMs: 5 * 60_000,
+        userKey: syncUid,
+      });
+
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const out = await inspectUserSyncMatches({
+        auth,
+        existingMatches: Array.isArray(body.existingMatches) ? body.existingMatches : [],
+        providers: body.providers || ['steam', 'faceit'],
+        maxSteam: body.maxSteam,
+        maxFaceit: body.maxFaceit,
+        clusterHints: Array.isArray(body.clusterHints) ? body.clusterHints : [],
+        explicitReplayUrls: sanitizeExplicitReplayUrls(body.explicitReplayUrls),
+        locale,
+      });
+      res.json(out);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.post('/api/sync/run', async (req, res, next) => {
     try {
       const auth = await requirePlayerAuth(req);
@@ -226,6 +259,7 @@ export function registerSyncRoutes(
         auth,
         existingMatches: Array.isArray(body.existingMatches) ? body.existingMatches : [],
         providers: body.providers || ['steam', 'faceit'],
+        selectedKeys: Array.isArray(body.selectedKeys) ? body.selectedKeys.slice(0, 50) : null,
         maxEnqueue: body.maxEnqueue,
         maxSteam: body.maxSteam,
         maxFaceit: body.maxFaceit,
