@@ -1549,7 +1549,9 @@ export function renderFrequentTeammatesSectionHtml(tmState = null, locale = getL
 export function renderArchiveHtml(localState, locale = getLocale()) {
   const isFa = locale === 'fa';
   const matches = Array.isArray(localState.matches) ? localState.matches : [];
-  const archiveView = localState.archiveView === 'teammates' ? 'teammates' : 'matches';
+  const archiveView = localState.archiveView === 'teammates' || localState.archiveView === 'scouting'
+    ? localState.archiveView
+    : 'matches';
   const filters = localState.filters || { map: 'all', mode: 'all', query: '', sort: 'newest', onlyBanned: false };
   const lobbyHealth = localState.lobbyHealth && typeof localState.lobbyHealth === 'object' ? localState.lobbyHealth : null;
   const healthReady = lobbyHealth?.status === 'ready';
@@ -1755,7 +1757,13 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       <nav class="matches-view-tabs" role="tablist" aria-label="${esc(trTeammates(locale, 'viewTabsAria', null, isFa ? 'نمای صفحهٔ مسابقات' : 'Matches view'))}">
         <button type="button" role="tab" class="matches-view-tab${archiveView === 'matches' ? ' is-active' : ''}" data-archive-view="matches" aria-selected="${archiveView === 'matches' ? 'true' : 'false'}">${esc(trTeammates(locale, 'tabMatches', null, isFa ? 'آرشیو بازی‌ها' : 'Match Archive'))}</button>
         <button type="button" role="tab" class="matches-view-tab${archiveView === 'teammates' ? ' is-active' : ''}" data-archive-view="teammates" aria-selected="${archiveView === 'teammates' ? 'true' : 'false'}">${esc(trTeammates(locale, 'tabTeammates', null, isFa ? 'هم‌تیمی‌های مکرر' : 'Frequent Teammates'))}</button>
-        <button type="button" role="tab" class="matches-view-tab${archiveView === 'scouting' ? ' is-active' : ''}" data-archive-view="scouting" aria-selected="${archiveView === 'scouting' ? 'true' : 'false'}">${esc(locale === 'fa' ? (getLocale() === 'fa' ? (t('opponentScouting.tabScouting', {}, '') || 'اسکاوتینگ حریف') : 'اسکاوتینگ حریف') : (getLocale() === 'en' ? (t('opponentScouting.tabScouting', {}, '') || 'Opponent Scouting') : 'Opponent Scouting'))}</button>
+        <button type="button" role="tab" class="matches-view-tab${archiveView === 'scouting' ? ' is-active' : ''}" data-archive-view="scouting" aria-selected="${archiveView === 'scouting' ? 'true' : 'false'}">${esc((() => {
+          if (getLocale() === locale) {
+            const resolved = t('opponentScouting.tabScouting', {}, '');
+            if (resolved && resolved !== 'opponentScouting.tabScouting') return resolved;
+          }
+          return isFa ? 'تحلیل حریفان' : 'Opponents';
+        })())}</button>
       </nav>
 
       ${

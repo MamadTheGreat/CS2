@@ -1768,7 +1768,7 @@
       clubFooterTag: 'کلاب ۵v۵',
     },
     opponentScouting: {
-      tabScouting: 'اسکاوتینگ حریف',
+      tabScouting: 'تحلیل حریفان',
       title: 'اسکاوتینگ حریف و ضد‌تاکتیک',
       subtitle: 'بررسی کاملاً شخصی روی دموهای CS2 Data خود شما برای حریفانی با حداقل ۳ بازی مشترک (بدون اسکرپینگ).',
       metaScanned: '{count} دمو بررسی‌شده',
@@ -4562,7 +4562,7 @@
       clubFooterTag: '5v5 Club',
     },
     opponentScouting: {
-      tabScouting: 'Opponent Scouting',
+      tabScouting: 'Opponents',
       title: 'Opponent Scouting & Counter-Tactics',
       subtitle: 'Computed strictly from your personal CS2 Data demos for recurring opponents (3+ shared matches, zero scraping).',
       metaScanned: '{count} demos scanned',

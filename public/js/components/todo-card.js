@@ -93,12 +93,14 @@ export async function addPracticeTodos(entries = [], { source = 'manual' } = {})
         upsertTodoItem(hydrated);
       } catch {
         // Fallback to local state if Firestore write is temporarily offline
-        savedItems.push(item);
-        upsertTodoItem(item);
+        const localItem = { ...item, storage: 'local' };
+        savedItems.push(localItem);
+        upsertTodoItem(localItem);
       }
     } else {
-      savedItems.push(item);
-      upsertTodoItem(item);
+      const localItem = { ...item, storage: 'local' };
+      savedItems.push(localItem);
+      upsertTodoItem(localItem);
     }
   }
 
@@ -121,15 +123,26 @@ export async function completeAndRemoveTodo(todoId) {
   if (!id) return false;
   const pid = String(getActivePlayer()?.id || '');
   const prevItems = Array.isArray(getState().todos?.items) ? getState().todos.items.slice() : [];
+  const targetItem = prevItems.find((it) => String(it?.id || '') === id) || null;
   removeTodoItem(id);
 
   const fbApi = typeof window !== 'undefined' ? window.CS2Firebase : null;
-  const useFirestore = isVerifiedFirebaseSession(fbApi) && typeof fbApi?.deleteUserTodo === 'function';
+  const isLocalOnly = targetItem?.storage === 'local';
+  const useFirestore = !isLocalOnly && isVerifiedFirebaseSession(fbApi) && typeof fbApi?.deleteUserTodo === 'function';
   if (useFirestore) {
     try {
       await fbApi.deleteUserTodo(id);
     } catch (err) {
       setTodos(prevItems);
+      const msg = String(err?.message || '');
+      if (/permission|insufficient/i.test(msg)) {
+        const isFa = getLocale() === 'fa';
+        throw new Error(
+          isFa
+            ? 'دسترسی حذف در Firestore رد شد. لطفاً قوانین firestore.rules جدید را روی دیتابیس Firebase مستقر (Deploy) کنید.'
+            : 'Firestore denied deletion. Please deploy the updated firestore.rules to your Firebase database.'
+        );
+      }
       throw err;
     }
   }

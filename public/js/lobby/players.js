@@ -450,8 +450,8 @@ export function renderLobbyPlayersPageHtml({
                         const scoreTitle = isFair
                           ? pickLobbyText(`Fair: ${p.fairScore.toFixed(1)} | Raw: ${p.overallScore.toFixed(1)} | Data weight: ${p.sampleWeightPct}%`, `عادلانه: ${fmtDigits(p.fairScore.toFixed(1))} | خام: ${fmtDigits(p.overallScore.toFixed(1))} | وزن داده: ${fmtDigits(p.sampleWeightPct)}%`)
                           : pickLobbyText(`Raw: ${p.overallScore.toFixed(1)} | Fair: ${p.fairScore.toFixed(1)}`, `خام: ${fmtDigits(p.overallScore.toFixed(1))} | عادلانه: ${fmtDigits(p.fairScore.toFixed(1))}`);
-                        const gamesTitle = pickLobbyText(`Sample weight: ${p.sampleWeightPct}% player / ${Math.max(0, 100 - p.sampleWeightPct)}% club baseline`, `وزن داده واقعی: ${fmtDigits(p.sampleWeightPct)}% بازیکن / ${fmtDigits(Math.max(0, 100 - p.sampleWeightPct))}% میانگین کلاب`);
-                        const wrTitle = pickLobbyText(`Fair: ${p.fairWinRate.toFixed(0)}% | Raw: ${p.winRate.toFixed(0)}%`, `عادلانه: ${fmtDigits(p.fairWinRate.toFixed(0))}% | خام: ${fmtDigits(p.winRate.toFixed(0))}%`);
+                        const gamesTitle = pickLobbyText(`Bayesian data weight (not attendance): n/(n+${BAYES_PRIOR_OVERALL_GAMES}) = ${p.sampleWeightPct}% player / ${Math.max(0, 100 - p.sampleWeightPct)}% club baseline`, `وزن دادهٔ واقعی در مدل بیزی (درصد حضور نیست): n/(n+${fmtDigits(BAYES_PRIOR_OVERALL_GAMES)}) = ${fmtDigits(p.sampleWeightPct)}% بازیکن / ${fmtDigits(Math.max(0, 100 - p.sampleWeightPct))}% میانگین کلاب`);
+                        const wrTitle = pickLobbyText(`Fair (Bayes): ${p.fairWinRate.toFixed(0)}% | Raw (${p.wins}/${p.games} played): ${p.winRate.toFixed(0)}%`, `عادلانه (بیزی): ${fmtDigits(p.fairWinRate.toFixed(0))}% | خام (${fmtDigits(p.wins)} از ${fmtDigits(p.games)} بازی انجام‌شده): ${fmtDigits(p.winRate.toFixed(0))}%`);
                         const kdTitle = pickLobbyText(`Fair: ${p.fairKd.toFixed(2)} | Raw: ${p.kd.toFixed(2)}`, `عادلانه: ${fmtDigits(p.fairKd.toFixed(2))} | خام: ${fmtDigits(p.kd.toFixed(2))}`);
                         const adrTitle = p.avgAdr !== null
                           ? pickLobbyText(`Fair: ${(p.fairAdr ?? p.avgAdr).toFixed(1)} | Raw: ${p.avgAdr.toFixed(1)}`, `عادلانه: ${fmtDigits((p.fairAdr ?? p.avgAdr).toFixed(1))} | خام: ${fmtDigits(p.avgAdr.toFixed(1))}`)
@@ -482,10 +482,15 @@ export function renderLobbyPlayersPageHtml({
                             <td class="num">
                               <span class="lobby-cell-stack" title="${esc(gamesTitle)}">
                                 <span class="dir-ltr">${esc(formatLobbyCount(p.games))}</span>
-                                ${isFair && p.games > 0 ? `<span class="lobby-cell-sub">${esc(fmtDigits(`${p.sampleWeightPct}%`))}</span>` : ''}
+                                ${isFair && p.games > 0 ? `<span class="lobby-cell-sub">${esc(pickLobbyText(`wt ${p.sampleWeightPct}%`, `وزن ${fmtDigits(p.sampleWeightPct)}%`))}</span>` : ''}
                               </span>
                             </td>
-                            <td class="num"><span class="dir-ltr" title="${esc(wrTitle)}">${esc(fmtDigits(`${dispWr.toFixed(0)}%`))}</span></td>
+                            <td class="num">
+                              <span class="lobby-cell-stack" title="${esc(wrTitle)}">
+                                <span class="dir-ltr">${esc(fmtDigits(`${dispWr.toFixed(0)}%`))}</span>
+                                ${isFair && p.games > 0 ? `<span class="lobby-cell-sub">${esc(pickLobbyText(`raw ${p.winRate.toFixed(0)}%`, `خام ${fmtDigits(`${p.winRate.toFixed(0)}%`)}`))}</span>` : ''}
+                              </span>
+                            </td>
                             <td class="num"><span class="dir-ltr" title="${esc(kdTitle)}">${esc(fmtDigits(dispKd.toFixed(2)))}</span></td>
                             <td class="num"><span class="dir-ltr" title="${esc(adrTitle)}">${esc(dispAdr !== null ? fmtDigits(dispAdr.toFixed(1)) : '—')}</span></td>
                             <td class="num"><span class="dir-ltr" title="${esc(hsTitle)}">${esc(dispHs !== null ? fmtDigits(`${dispHs.toFixed(0)}%`) : '—')}</span></td>
@@ -946,16 +951,23 @@ async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
         ctx.font = `600 13px ${monoFamily}`;
         ctx.fillText(formatLobbyCount(p.games), centerX, isFair && p.games > 0 ? cy - 7 : cy);
         if (isFair && p.games > 0) {
+          ctx.direction = isRtl ? 'rtl' : 'ltr';
           ctx.fillStyle = '#8b9bb0';
-          ctx.font = `500 10.5px ${monoFamily}`;
-          ctx.fillText(fmtDigits(`${p.sampleWeightPct}%`), centerX, cy + 10);
+          ctx.font = `500 10.5px ${fontFamily}`;
+          ctx.fillText(pickLobbyText(`wt ${p.sampleWeightPct}%`, `وزن ${fmtDigits(p.sampleWeightPct)}%`), centerX, cy + 10);
         }
       } else if (col.key === 'wr') {
         ctx.direction = 'ltr';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#e2e8f0';
         ctx.font = `600 13px ${monoFamily}`;
-        ctx.fillText(fmtDigits(`${dispWr.toFixed(0)}%`), centerX, cy);
+        ctx.fillText(fmtDigits(`${dispWr.toFixed(0)}%`), centerX, isFair && p.games > 0 ? cy - 7 : cy);
+        if (isFair && p.games > 0) {
+          ctx.direction = isRtl ? 'rtl' : 'ltr';
+          ctx.fillStyle = '#8b9bb0';
+          ctx.font = `500 10.5px ${fontFamily}`;
+          ctx.fillText(pickLobbyText(`raw ${p.winRate.toFixed(0)}%`, `خام ${fmtDigits(`${p.winRate.toFixed(0)}%`)}`), centerX, cy + 10);
+        }
       } else if (col.key === 'kd') {
         ctx.direction = 'ltr';
         ctx.textAlign = 'center';

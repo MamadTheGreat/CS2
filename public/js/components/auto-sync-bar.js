@@ -500,6 +500,15 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
   const caps = snap?.capabilities || {};
   const steamReady = Boolean(meta.hasAuthCode || meta.hasShareCode);
   const faceitReady = Boolean(meta.faceitLinked);
+  const rawSteamId64 = String(
+    meta.steamId64 ||
+    (typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.profile?.steamId64 : '') ||
+    getUserVault?.()?.steamId64 ||
+    getState()?.steamProfile?.steamId64 ||
+    ''
+  ).trim();
+  const hasSteamId64 = /^7656119[0-9]{10}$/.test(rawSteamId64);
+  const hasAnyLinkedAccount = Boolean(steamReady || faceitReady || hasSteamId64);
   const configured = Boolean(meta.enabled && (steamReady || faceitReady));
   const serverMissingBoth = snap?.loaded && caps.steamApiConfigured === false && caps.faceitApiConfigured === false;
   const jobs = Array.isArray(snap?.jobs) ? snap.jobs : [];
@@ -514,7 +523,7 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
   const errorList = Array.isArray(snap?.errors) ? snap.errors : [];
   const summary = snap?.summary || null;
 
-  if (!snap?.loaded && !configured && !activeJobs.length) {
+  if (!snap?.loaded && !configured && !hasAnyLinkedAccount && !activeJobs.length) {
     return `<div class="autosync-bar autosync-bar--${esc(variant)} autosync-bar--loading" aria-busy="true">
       <div class="autosync-bar__main">
         <span class="autosync-bar__icon" aria-hidden="true">🔄</span>
@@ -527,9 +536,8 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
   const hasAuthError = meta.lastSyncStatus === 'auth_error';
   const hasFeedback = Boolean(snap?.message || summary || errorList.length > 0);
   if (
-    variant === 'dashboard' &&
-    snap?.loaded &&
-    (steamReady || faceitReady) &&
+    (variant === 'dashboard' || variant === 'matches') &&
+    hasAnyLinkedAccount &&
     !hasActiveOrPendingJobs &&
     !hasAuthError &&
     !hasFeedback &&
@@ -538,13 +546,13 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
     return '';
   }
 
-  if (!configured && !steamReady && !faceitReady && !hasActiveOrPendingJobs) {
+  if (!configured && !hasAnyLinkedAccount && !hasActiveOrPendingJobs) {
     return `<section class="autosync-bar autosync-bar--${esc(variant)} autosync-bar--idle" aria-label="${esc(pick('Auto-Sync', 'همگام‌سازی خودکار', locale))}">
       <div class="autosync-bar__main">
         <span class="autosync-bar__icon" aria-hidden="true">🔄</span>
         <div class="autosync-bar__copy">
-          <strong class="autosync-bar__title">${esc(pick('Auto-Sync Steam & FACEIT', 'همگام‌سازی خودکار Steam و FACEIT', locale))}</strong>
-          <span class="autosync-bar__sub">${esc(pick('Link your Match Sharing Code or FACEIT account to pull new demos automatically.', 'کد اشتراک‌گذاری مچ استیم یا حساب FACEIT خود را متصل کنید تا بازی‌های جدید خودکار دریافت شوند.', locale))}</span>
+          <strong class="autosync-bar__title">${esc(pick('Auto-Sync Steam or FACEIT', 'همگام‌سازی خودکار Steam یا FACEIT', locale))}</strong>
+          <span class="autosync-bar__sub">${esc(pick('Link either your Steam account or FACEIT account (one is enough) to pull new demos automatically.', 'کافی است یکی از حساب‌های استیم یا FACEIT خود را متصل کنید تا بازی‌های جدید خودکار دریافت شوند.', locale))}</span>
         </div>
       </div>
       <div class="autosync-bar__actions">
