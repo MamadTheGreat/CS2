@@ -13,6 +13,7 @@ import {
   canonicalUsername,
   verifyPassword,
   verifyFirebaseIdToken,
+  verifyGoogleOAuthAccessToken,
   signPlayerToken,
   signFirebaseSessionToken,
 } from '../middleware/auth.js';
@@ -41,9 +42,12 @@ export function registerAuthRoutes(app, { requirePlayerAuth }) {
       const authHeader = String(req.headers?.authorization || '');
       const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
       const idToken = String(req.body?.idToken || bearerToken || '').trim();
+      const googleAccessToken = String(req.body?.googleAccessToken || req.body?.accessToken || '').trim();
       const remember = req.body?.remember !== undefined ? Boolean(req.body.remember) : true;
 
-      const claims = await verifyFirebaseIdToken(idToken, locale);
+      const claims = idToken
+        ? await verifyFirebaseIdToken(idToken, locale)
+        : await verifyGoogleOAuthAccessToken(googleAccessToken, locale);
       const [data, accounts] = await Promise.all([
         loadCurrentAppData(),
         loadPlayerAccountsForAuth(),

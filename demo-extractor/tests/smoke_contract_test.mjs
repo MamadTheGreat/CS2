@@ -25485,6 +25485,167 @@ console.log('[131] Regression: Multi-key Gemini API pool (GEMINI_API_KEY / _2 / 
   );
 }
 
+console.log('[132] Regression: Dual-project OAuth separation (published cs2-coach-4d3e0 GIS sign-in & Drive + server token verification)');
+{
+  let ok132 = false;
+  let detail132 = '';
+  const prevDriveEnv132 = process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID;
+  try {
+    const fbCfgMod132 = await import('../../server/config/firebase-config.js');
+    const authMwMod132 = await import('../../server/middleware/auth.js');
+    const authRoutesSrc132 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/auth.routes.js'), 'utf8');
+    const pubRoutesSrc132 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/public.routes.js'), 'utf8');
+    const ssrSrc132 = fs.readFileSync(path.join(ROOT_DIR, 'server/seo/ssr-pages.js'), 'utf8');
+    const fbClientSrc132 = fs.readFileSync(path.join(ROOT_DIR, 'public/firebase-client.js'), 'utf8');
+    const driveAuthSrc132 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/core/drive/drive-auth.js'), 'utf8');
+
+    // 1) Bootstrap resolution defaults xenodochial-notch-n05pc to published cs2-coach-4d3e0 client & honors explicit env override
+    delete process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID;
+    const defaultPayload132 = fbCfgMod132.buildClientFirebaseBootstrapPayload({
+      projectId: 'xenodochial-notch-n05pc',
+      oAuthClientId: '274924736377-g04pajv35bnf54iek5ebv634lcj6d71d.apps.googleusercontent.com',
+    });
+    const defaultBootstrapOk132 =
+      defaultPayload132.personalDriveOAuthClientId === fbCfgMod132.DEFAULT_PUBLISHED_OAUTH_CLIENT_ID &&
+      defaultPayload132.hasSeparatePublishedOAuthClient === true &&
+      defaultPayload132.personalDriveEnabled === true;
+
+    process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID = '999999999999-custom.apps.googleusercontent.com';
+    const overridePayload132 = fbCfgMod132.buildClientFirebaseBootstrapPayload({
+      projectId: 'xenodochial-notch-n05pc',
+      oAuthClientId: '274924736377-g04pajv35bnf54iek5ebv634lcj6d71d.apps.googleusercontent.com',
+    });
+    const envOverrideOk132 =
+      overridePayload132.personalDriveOAuthClientId === '999999999999-custom.apps.googleusercontent.com';
+    delete process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID;
+
+    // 2) verifyGoogleOAuthAccessToken security checks (missing, untrusted aud, unverified email, valid token)
+    let missingErr132 = 0;
+    try {
+      await authMwMod132.verifyGoogleOAuthAccessToken('', 'en');
+    } catch (e) {
+      missingErr132 = e?.status || e?.statusCode || 0;
+    }
+
+    let wrongAudErr132 = 0;
+    try {
+      await authMwMod132.verifyGoogleOAuthAccessToken('ya29.fake_valid_shape_token_1', 'en', {
+        allowedClientIdsOverride: [fbCfgMod132.DEFAULT_PUBLISHED_OAUTH_CLIENT_ID],
+        fetchOverride: async () => ({
+          ok: true,
+          json: async () => ({
+            aud: '111111111111-evil-client.apps.googleusercontent.com',
+            sub: '108123456789012345678',
+            email: 'player@example.com',
+            email_verified: 'true',
+            expires_in: 3500,
+          }),
+        }),
+      });
+    } catch (e) {
+      wrongAudErr132 = e?.status || e?.statusCode || 0;
+    }
+
+    let unverifiedEmailErr132 = 0;
+    try {
+      await authMwMod132.verifyGoogleOAuthAccessToken('ya29.fake_valid_shape_token_2', 'en', {
+        allowedClientIdsOverride: [fbCfgMod132.DEFAULT_PUBLISHED_OAUTH_CLIENT_ID],
+        fetchOverride: async () => ({
+          ok: true,
+          json: async () => ({
+            aud: fbCfgMod132.DEFAULT_PUBLISHED_OAUTH_CLIENT_ID,
+            sub: '108123456789012345678',
+            email: 'player@example.com',
+            email_verified: 'false',
+            expires_in: 3500,
+          }),
+        }),
+      });
+    } catch (e) {
+      unverifiedEmailErr132 = e?.status || e?.statusCode || 0;
+    }
+
+    const verifiedClaims132 = await authMwMod132.verifyGoogleOAuthAccessToken('ya29.fake_valid_shape_token_3', 'en', {
+      allowedClientIdsOverride: [fbCfgMod132.DEFAULT_PUBLISHED_OAUTH_CLIENT_ID],
+      nowSecOverride: 1_750_000_000,
+      fetchOverride: async (url) => {
+        if (String(url).includes('tokeninfo')) {
+          return {
+            ok: true,
+            json: async () => ({
+              aud: fbCfgMod132.DEFAULT_PUBLISHED_OAUTH_CLIENT_ID,
+              sub: '108123456789012345678',
+              email: 'PublicUser@Gmail.com',
+              email_verified: 'true',
+              expires_in: '3500',
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            sub: '108123456789012345678',
+            email: 'PublicUser@Gmail.com',
+            email_verified: true,
+            name: 'Public CS2 <Player>',
+            picture: 'https://lh3.googleusercontent.com/a/avatar123',
+          }),
+        };
+      },
+    });
+    const tokenVerifyOk132 =
+      missingErr132 === 400 &&
+      wrongAudErr132 === 401 &&
+      unverifiedEmailErr132 === 403 &&
+      verifiedClaims132.uid === 'g_108123456789012345678' &&
+      verifiedClaims132.email === 'publicuser@gmail.com' &&
+      verifiedClaims132.emailVerified === true &&
+      !verifiedClaims132.displayName.includes('<') &&
+      verifiedClaims132.oauthClientId === fbCfgMod132.DEFAULT_PUBLISHED_OAUTH_CLIENT_ID;
+
+    // 3) Route, SSR, firebase-client.js, and drive-auth.js dual-project wiring checks
+    const routesWired132 =
+      pubRoutesSrc132.includes('buildClientFirebaseBootstrapPayload()') &&
+      ssrSrc132.includes('buildClientFirebaseBootstrapPayload()') &&
+      authRoutesSrc132.includes('verifyGoogleOAuthAccessToken(googleAccessToken');
+
+    const fbClientDecoupled132 =
+      fbClientSrc132.includes('hasSeparatePublishedOAuthClient') &&
+      fbClientSrc132.includes('signInWithCredential') &&
+      fbClientSrc132.includes('requestPublishedGisAccessToken') &&
+      fbClientSrc132.includes('googleAccessToken: gisRes.token') &&
+      fbClientSrc132.includes('if (!hasSeparatePublishedOAuthClient(cfg))') &&
+      fbClientSrc132.includes('if (hadVerifiedFirebaseUser)');
+
+    const driveAuthPrioritizesGis132 =
+      driveAuthSrc132.includes('hasDedicatedPublishedDriveClient') &&
+      driveAuthSrc132.includes('if (hasDedicatedPublishedDriveClient && canUseGis)');
+
+    ok132 = Boolean(
+      defaultBootstrapOk132 &&
+      envOverrideOk132 &&
+      tokenVerifyOk132 &&
+      routesWired132 &&
+      fbClientDecoupled132 &&
+      driveAuthPrioritizesGis132
+    );
+    detail132 = `default=${defaultBootstrapOk132}, override=${envOverrideOk132}, verify=${tokenVerifyOk132}, routes=${routesWired132}, fbClient=${fbClientDecoupled132}, driveGis=${driveAuthPrioritizesGis132}`;
+  } catch (err) {
+    ok132 = false;
+    detail132 = err?.stack || err?.message || String(err);
+  } finally {
+    if (prevDriveEnv132 === undefined) delete process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID;
+    else process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID = prevDriveEnv132;
+  }
+
+  assert(
+    ok132,
+    'Regression [132]: Dual-project OAuth routes sign-in & Drive through published cs2-coach-4d3e0 GIS client and verifies tokens server-side',
+    detail132,
+    'Dual-project published OAuth & token verification checks PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

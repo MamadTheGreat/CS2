@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   reauthenticateWithPopup,
@@ -13,6 +14,9 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
 
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const GIS_CLIENT_SRC = 'https://accounts.google.com/gsi/client';
+let gisPreloadPromise = null;
+let hadVerifiedFirebaseUser = false;
 import {
   getFirestore,
   collection,
@@ -247,9 +251,9 @@ function shouldFallbackToRedirect(err, startedAt = 0) {
 }
 
 function buildFriendlyPopupError(err, locale = 'en') {
-  const code = String(err?.code || '');
+  const code = String(err?.code || err?.type || '');
   const isFa = locale === 'fa';
-  if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+  if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment' || code === 'popup_failed_to_open') {
     if (!isTopLevelWindow()) {
       return new Error(
         isFa
@@ -263,7 +267,7 @@ function buildFriendlyPopupError(err, locale = 'en') {
         : 'Browser blocked the Google sign-in window. Please allow pop-ups and try again.'
     );
   }
-  if (code === 'auth/popup-closed-by-user') {
+  if (code === 'auth/popup-closed-by-user' || code === 'popup_closed') {
     if (isLikelyMobileBrowser()) {
       return new Error(
         isFa
@@ -276,11 +280,104 @@ function buildFriendlyPopupError(err, locale = 'en') {
   return err instanceof Error ? err : new Error(String(err || 'Google authentication failed'));
 }
 
+function normalizeClientId(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+}
+
+function hasSeparatePublishedOAuthClient(cfg) {
+  const personalClient = normalizeClientId(cfg?.personalDriveOAuthClientId || '');
+  const fbClient = normalizeClientId(cfg?.oAuthClientId || '');
+  return Boolean(personalClient && fbClient && personalClient !== fbClient);
+}
+
+function preloadGisScript() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return Promise.resolve(false);
+  if (window.google?.accounts?.oauth2?.initTokenClient) return Promise.resolve(true);
+  if (!gisPreloadPromise) {
+    gisPreloadPromise = new Promise((resolve) => {
+      const existing = document.querySelector(`script[src="${GIS_CLIENT_SRC}"]`);
+      if (existing) {
+        const done = () => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient));
+        existing.addEventListener('load', done, { once: true });
+        existing.addEventListener('error', () => resolve(false), { once: true });
+        setTimeout(done, 4500);
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = GIS_CLIENT_SRC;
+      s.async = true;
+      s.defer = true;
+      s.onload = () => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient));
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+      setTimeout(() => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient)), 4500);
+    }).then((ok) => {
+      if (!ok) gisPreloadPromise = null;
+      return ok;
+    });
+  }
+  return gisPreloadPromise;
+}
+
+function requestPublishedGisAccessToken(clientId, { prompt = 'select_account', hint = '', timeoutMs = 120_000 } = {}) {
+  const oauth2 = typeof window !== 'undefined' ? window.google?.accounts?.oauth2 : null;
+  if (!oauth2?.initTokenClient || !clientId) {
+    return Promise.reject(new Error('Google Identity Services is unavailable'));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timerId = null;
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      if (timerId) clearTimeout(timerId);
+      fn(val);
+    };
+    if (timeoutMs > 0) {
+      timerId = setTimeout(() => {
+        const err = new Error('Google sign-in timed out');
+        err.type = 'timeout';
+        finish(reject, err);
+      }, timeoutMs);
+    }
+    try {
+      const client = oauth2.initTokenClient({
+        client_id: clientId,
+        scope: `openid email profile ${DRIVE_FILE_SCOPE}`,
+        include_granted_scopes: true,
+        hint,
+        callback: (resp) => {
+          if (resp?.access_token) {
+            const expiresInSec = Math.max(60, Number(resp.expires_in) || 3300);
+            finish(resolve, { token: resp.access_token, expiresInSec });
+          } else {
+            const err = new Error(resp?.error_description || resp?.error || 'Google sign-in did not return an access token');
+            err.type = resp?.error || 'token_missing';
+            finish(reject, err);
+          }
+        },
+        error_callback: (error) => {
+          const err = new Error(error?.message || 'Google sign-in window failed');
+          err.type = error?.type || 'oauth_error';
+          finish(reject, err);
+        },
+      });
+      client.requestAccessToken(prompt ? { prompt } : {});
+    } catch (err) {
+      finish(reject, err);
+    }
+  });
+}
+
 function setupFirebaseWithConfig(cfg) {
   if (!cfg || !cfg.projectId || !cfg.apiKey || !cfg.firestoreDatabaseId) {
     return false;
   }
   if (state.initialized && state.app && state.db && state.auth && state.googleProvider) {
+    if (hasSeparatePublishedOAuthClient(cfg)) void preloadGisScript();
     return true;
   }
   const app = getApps().length
@@ -298,7 +395,12 @@ function setupFirebaseWithConfig(cfg) {
   const db = getFirestore(app, cfg.firestoreDatabaseId);
   const auth = getAuth(app);
   const googleProvider = new GoogleAuthProvider();
-  googleProvider.addScope(DRIVE_FILE_SCOPE);
+  // When Drive uses a separate published OAuth client (e.g. cs2-coach-4d3e0), never bundle drive.file onto Firebase's Auth client.
+  if (!hasSeparatePublishedOAuthClient(cfg)) {
+    googleProvider.addScope(DRIVE_FILE_SCOPE);
+  } else {
+    void preloadGisScript();
+  }
   googleProvider.setCustomParameters({
     prompt: 'select_account',
     include_granted_scopes: 'true',
@@ -1400,8 +1502,21 @@ export async function updateUserProfile(patch = {}) {
   }
 }
 
-async function exchangeServerGoogleSession(idToken, { remember = true, locale = '' } = {}) {
-  const activeLocale = BLUEPRINT_LIMITS.allowedLocales.includes(locale) ? locale : getActiveLocale();
+async function exchangeServerGoogleSession(tokenOrPayload, { remember = true, locale = '' } = {}) {
+  const payload =
+    tokenOrPayload && typeof tokenOrPayload === 'object'
+      ? {
+          ...(tokenOrPayload.idToken ? { idToken: tokenOrPayload.idToken } : {}),
+          ...(tokenOrPayload.googleAccessToken ? { googleAccessToken: tokenOrPayload.googleAccessToken } : {}),
+          remember: Boolean(tokenOrPayload.remember ?? remember),
+          locale: tokenOrPayload.locale || locale,
+        }
+      : {
+          idToken: String(tokenOrPayload || ''),
+          remember: Boolean(remember),
+          locale,
+        };
+  const activeLocale = BLUEPRINT_LIMITS.allowedLocales.includes(payload.locale) ? payload.locale : getActiveLocale();
   const resp = await fetch('/api/auth/google', {
     method: 'POST',
     cache: 'no-store',
@@ -1411,7 +1526,12 @@ async function exchangeServerGoogleSession(idToken, { remember = true, locale = 
       'X-Requested-With': 'XMLHttpRequest',
       'X-CS2-Locale': activeLocale,
     },
-    body: JSON.stringify({ idToken, remember: Boolean(remember), locale: activeLocale }),
+    body: JSON.stringify({
+      ...(payload.idToken ? { idToken: payload.idToken } : {}),
+      ...(payload.googleAccessToken ? { googleAccessToken: payload.googleAccessToken } : {}),
+      remember: Boolean(payload.remember),
+      locale: activeLocale,
+    }),
   });
   const data = await resp.json().catch(() => null);
   if (!resp.ok || !data?.ok) {
@@ -1530,6 +1650,7 @@ export async function init() {
           state.user = firebaseUser || null;
           state.lastError = null;
           if (firebaseUser && firebaseUser.emailVerified) {
+            hadVerifiedFirebaseUser = true;
             state.profileReady = false;
             const nextEmail = String(firebaseUser.email || '').trim().toLowerCase();
             if (cachedDriveUserEmail && nextEmail && cachedDriveUserEmail !== nextEmail) {
@@ -1544,7 +1665,10 @@ export async function init() {
             state.profileReady = true;
             resolveProfileWaiters();
           } else {
-            clearDriveAccessToken();
+            if (hadVerifiedFirebaseUser) {
+              clearDriveAccessToken();
+              hadVerifiedFirebaseUser = false;
+            }
             state.profile = null;
             state.profileReady = true;
             state.membership = null;
@@ -1599,6 +1723,72 @@ export async function signInWithGoogle({ syncServer = true, remember = true, loc
     }
     const activeLocale = BLUEPRINT_LIMITS.allowedLocales.includes(locale) ? locale : getActiveLocale();
     state.auth.languageCode = activeLocale;
+
+    // When a dedicated published OAuth client (e.g. cs2-coach-4d3e0) is configured separately from Firebase's Testing client,
+    // authenticate through the published GIS OAuth client first so public Gmail users are never blocked by Testing mode.
+    if (hasSeparatePublishedOAuthClient(state.config)) {
+      const publishedClientId = normalizeClientId(state.config.personalDriveOAuthClientId);
+      if (!window.google?.accounts?.oauth2?.initTokenClient) {
+        await preloadGisScript();
+      }
+      if (publishedClientId && window.google?.accounts?.oauth2?.initTokenClient) {
+        let gisRes;
+        try {
+          gisRes = await requestPublishedGisAccessToken(publishedClientId, {
+            prompt: 'select_account',
+          });
+        } catch (gisErr) {
+          throw buildFriendlyPopupError(gisErr, activeLocale);
+        }
+
+        const driveAccessToken = setCachedDriveToken(gisRes.token, '', gisRes.expiresInSec);
+        let user = null;
+        let idToken = '';
+        try {
+          const credResult = await signInWithCredential(
+            state.auth,
+            GoogleAuthProvider.credential(null, gisRes.token)
+          );
+          if (credResult?.user?.emailVerified) {
+            user = credResult.user;
+            idToken = await user.getIdToken();
+            try {
+              await ensureUserProfile(user, locale ? { preferredLocale: locale } : {});
+              await loadUserSystemState(user.uid);
+              state.profileReady = true;
+              resolveProfileWaiters();
+            } catch (err) {
+              state.lastError = err instanceof Error ? err.message : String(err);
+            }
+          }
+        } catch {
+          // Firebase external OAuth client safelist may not include published Drive project; server tokeninfo flow handles login safely.
+        }
+
+        let serverSession = null;
+        if (syncServer) {
+          serverSession = await exchangeServerGoogleSession({
+            ...(idToken ? { idToken } : { googleAccessToken: gisRes.token }),
+            remember: Boolean(remember),
+            locale: activeLocale,
+          });
+        }
+        const resolvedEmail = user?.email || serverSession?.user?.email || '';
+        setCachedDriveToken(gisRes.token, resolvedEmail, gisRes.expiresInSec);
+
+        notifyListeners();
+        return {
+          user: user || serverSession?.user || null,
+          idToken,
+          driveAccessToken,
+          driveExpiresInSec: driveAccessToken ? gisRes.expiresInSec : 0,
+          profile: state.profile,
+          membership: state.membership,
+          serverSession,
+        };
+      }
+    }
+
     const startedAt = Date.now();
     let result;
     try {

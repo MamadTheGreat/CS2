@@ -20,7 +20,7 @@ import {
 } from './feature-slots.js';
 import { buildSampleSlots } from './sample-slots.js';
 import { buildLegalSlots } from './legal-slots.js';
-import { loadPublicFirebaseConfig } from '../config/firebase-config.js';
+import { buildClientFirebaseBootstrapPayload } from '../config/firebase-config.js';
 
 function stripStaticSeoHeadTags(headInner) {
   return String(headInner || '')
@@ -235,20 +235,8 @@ export function renderLegalPageHtml({ rootDir, pageKey = 'about', locale = 'en',
 }
 
 function buildPublicFirebaseBootstrapScript() {
-  const cfg = loadPublicFirebaseConfig();
-  if (!cfg?.projectId || !cfg?.apiKey || !cfg?.firestoreDatabaseId) return '';
-  const personalDriveOAuthClientId = String(
-    process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || cfg?.oAuthClientId || ''
-  )
-    .trim()
-    .replace(/^https?:\/\//i, '')
-    .replace(/\/+$/, '');
-  const payload = {
-    ...cfg,
-    personalDriveOAuthClientId,
-    driveAuthRequired: false,
-    personalDriveEnabled: Boolean(personalDriveOAuthClientId),
-  };
+  const payload = buildClientFirebaseBootstrapPayload();
+  if (!payload?.projectId || !payload?.apiKey || !payload?.firestoreDatabaseId) return '';
   const safeJson = JSON.stringify(payload)
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e')

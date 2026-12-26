@@ -336,17 +336,28 @@ export function getDriveState() {
 
 export function loadGisScript() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return Promise.resolve(false);
-  if (window.google?.accounts?.oauth2) return Promise.resolve(true);
+  if (window.google?.accounts?.oauth2?.initTokenClient) return Promise.resolve(true);
   if (!gisPromise) {
     gisPromise = new Promise((resolve) => {
+      const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      if (existing) {
+        const done = () => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient));
+        existing.addEventListener('load', done, { once: true });
+        existing.addEventListener('error', () => resolve(false), { once: true });
+        setTimeout(done, 4500);
+        return;
+      }
       const s = document.createElement('script');
       s.src = 'https://accounts.google.com/gsi/client';
       s.async = true;
       s.defer = true;
-      s.onload = () => resolve(Boolean(window.google?.accounts?.oauth2));
+      s.onload = () => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient));
       s.onerror = () => resolve(false);
       document.head.appendChild(s);
-      setTimeout(() => resolve(Boolean(window.google?.accounts?.oauth2)), 4500);
+      setTimeout(() => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient)), 4500);
+    }).then((ok) => {
+      if (!ok) gisPromise = null;
+      return ok;
     });
   }
   return gisPromise;
@@ -360,6 +371,9 @@ export function ensureDriveConfigSync() {
     const hasFb = Boolean(window.CS2Firebase?.requestDriveAccessWithFirebase);
     authState.personalDriveEnabled = Boolean(cfg?.personalDriveOAuthClientId || cfg?.oAuthClientId || hasFb);
     authState.initialized = true;
+    if (cfg?.personalDriveOAuthClientId || cfg?.oAuthClientId) {
+      void loadGisScript();
+    }
     return cfg;
   }
   return null;
@@ -378,6 +392,9 @@ export function initDriveConfig() {
       const hasFb = typeof window !== 'undefined' && Boolean(window.CS2Firebase?.requestDriveAccessWithFirebase);
       authState.personalDriveEnabled = Boolean(cfg?.personalDriveOAuthClientId || cfg?.oAuthClientId || hasFb);
       authState.initialized = true;
+      if (cfg?.personalDriveOAuthClientId || cfg?.oAuthClientId) {
+        void loadGisScript();
+      }
       notifyDriveListeners();
       return cfg;
     })
@@ -414,7 +431,7 @@ function requestDriveTokenResponse(clientId, { prompt = '', hint = '', timeoutMs
     try {
       const client = oauth2.initTokenClient({
         client_id: clientId,
-        scope: `openid email ${DRIVE_SCOPE}`,
+        scope: `openid email profile ${DRIVE_SCOPE}`,
         include_granted_scopes: true,
         hint,
         callback: (resp) => {
@@ -599,18 +616,25 @@ export async function connectPersonalDrive(switchAccount = false) {
 
   ensureDriveConfigSync();
   const session = getSession();
-  const canUseFb = Boolean(
-    session.authType === 'firebase' && typeof window.CS2Firebase?.requestDriveAccessWithFirebase === 'function'
-  );
-  // Only await config/GIS when Firebase Drive auth isn't ready yet so mobile popup/redirect gesture stays synchronous!
-  if (!canUseFb) {
-    if (!authState.initialized) await initDriveConfig();
-    if (!window.google?.accounts?.oauth2?.initTokenClient) await loadGisScript();
-  }
+  if (!authState.initialized) await initDriveConfig();
 
   const cfg = authState.cfg || {};
+  const fbOAuthClientId = String(cfg.oAuthClientId || '').trim();
   const gisClientId = String(cfg.personalDriveOAuthClientId || cfg.oAuthClientId || '').trim();
+  const hasDedicatedPublishedDriveClient = Boolean(
+    gisClientId && fbOAuthClientId && gisClientId !== fbOAuthClientId
+  );
+
+  if (!window.google?.accounts?.oauth2?.initTokenClient && (hasDedicatedPublishedDriveClient || session.authType !== 'firebase')) {
+    await loadGisScript();
+  }
+
   const canUseGis = Boolean(gisClientId && window.google?.accounts?.oauth2?.initTokenClient);
+  const canUseFb = Boolean(
+    !hasDedicatedPublishedDriveClient &&
+      session.authType === 'firebase' &&
+      typeof window.CS2Firebase?.requestDriveAccessWithFirebase === 'function'
+  );
 
   if (!canUseFb && !canUseGis) {
     toast(t('drive.authNotReadyWait', {}, 'Google Drive authorization is still loading.'), 'danger');
@@ -624,7 +648,15 @@ export async function connectPersonalDrive(switchAccount = false) {
   try {
     let token = '';
     let expiresInSec = 3300;
-    if (canUseFb) {
+    if (hasDedicatedPublishedDriveClient && canUseGis) {
+      const res = await requestDriveTokenResponse(gisClientId, {
+        prompt: switchAccount ? 'select_account' : '',
+        hint: switchAccount ? '' : authState.user?.email || session.user?.email || '',
+        timeoutMs: 120_000,
+      });
+      token = res.token;
+      expiresInSec = res.expiresInSec;
+    } else if (canUseFb) {
       const fbDrive = await window.CS2Firebase.requestDriveAccessWithFirebase({
         switchAccount,
         locale: getLocale(),

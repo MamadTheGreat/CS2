@@ -9,6 +9,8 @@ import {
   GOOGLE_SECURETOKEN_CERTS_URL,
   readRawFirebaseAppletConfig,
   loadPublicFirebaseConfig,
+  getAllowedGoogleOAuthClientIds,
+  normalizeOAuthClientId,
 } from '../config/firebase-config.js';
 import { DEFAULT_SERVER_LOCALE, resolveRequestLocale, tServer } from '../locales/registry.js';
 import { createError } from './security-headers.js';
@@ -328,6 +330,133 @@ export async function verifyFirebaseIdToken(idToken, locale = DEFAULT_SERVER_LOC
     exp,
     projectId,
   };
+}
+
+export async function verifyGoogleOAuthAccessToken(accessToken, locale = DEFAULT_SERVER_LOCALE, options = {}) {
+  const rawToken = String(accessToken || '').trim();
+  if (!rawToken) {
+    throw createError(tServer(locale, 'missingGoogleToken'), 400);
+  }
+  if (rawToken.length > 4096 || /[\s\u0000-\u001F\u007F]/.test(rawToken)) {
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  }
+
+  const cfg = loadPublicFirebaseConfig();
+  const allowedClientIds = Array.isArray(options.allowedClientIdsOverride)
+    ? options.allowedClientIdsOverride.map((id) => normalizeOAuthClientId(id)).filter(Boolean)
+    : getAllowedGoogleOAuthClientIds(cfg);
+  if (!allowedClientIds.length) {
+    throw createError(tServer(locale, 'firebaseConfigMissing'), 503);
+  }
+
+  const fetchImpl = typeof options.fetchOverride === 'function' ? options.fetchOverride : fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const tokenInfoResp = await fetchImpl(
+      `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(rawToken)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+      }
+    );
+    if (!tokenInfoResp?.ok) {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+    const tokenInfo = await tokenInfoResp.json().catch(() => null);
+    if (!tokenInfo || typeof tokenInfo !== 'object') {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+
+    const audClient = normalizeOAuthClientId(tokenInfo.aud || '');
+    const azpClient = normalizeOAuthClientId(tokenInfo.azp || '');
+    const matchedClient = [audClient, azpClient].find((c) => c && allowedClientIds.includes(c)) || '';
+    if (!matchedClient) {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+
+    const nowSec = Number.isFinite(Number(options.nowSecOverride))
+      ? Number(options.nowSecOverride)
+      : Math.floor(Date.now() / 1000);
+    const expiresInNum = Number(tokenInfo.expires_in);
+    const expClaim = Number(tokenInfo.exp);
+    const expSec = Number.isFinite(expClaim) && expClaim > 0
+      ? expClaim
+      : Number.isFinite(expiresInNum) && expiresInNum > 0
+        ? nowSec + Math.floor(expiresInNum)
+        : 0;
+    if (!expSec || expSec <= nowSec) {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+
+    const tokenEmail = String(tokenInfo.email || '').trim().toLowerCase();
+    const tokenEmailVerified =
+      tokenInfo.email_verified === true || String(tokenInfo.email_verified || '').toLowerCase() === 'true';
+    if (tokenEmail && !tokenEmailVerified) {
+      throw createError(tServer(locale, 'unverifiedGoogleEmail'), 403);
+    }
+
+    const userInfoResp = await fetchImpl('https://www.googleapis.com/oauth2/v3/userinfo', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${rawToken}` },
+      signal: controller.signal,
+    });
+    if (!userInfoResp?.ok) {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+    const userInfo = await userInfoResp.json().catch(() => null);
+    if (!userInfo || typeof userInfo !== 'object') {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+
+    const rawSub = String(userInfo.sub || tokenInfo.sub || '').trim().replace(/[^a-zA-Z0-9_:-]/g, '');
+    const uid = rawSub ? `g_${rawSub}`.slice(0, 128) : '';
+    if (!uid || uid.length < 6 || !/^[a-zA-Z0-9_:-]+$/.test(uid)) {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+
+    const email = String(userInfo.email || tokenEmail || '').trim().toLowerCase();
+    if (!email || email.length < 5 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+    if (tokenEmail && tokenEmail !== email) {
+      throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+    }
+    const infoEmailVerified =
+      userInfo.email_verified === true || String(userInfo.email_verified || '').toLowerCase() === 'true';
+    if (!infoEmailVerified) {
+      throw createError(tServer(locale, 'unverifiedGoogleEmail'), 403);
+    }
+
+    const rawName = String(userInfo.name || email.split('@')[0] || 'CS2 Player')
+      .replace(/[\u0000-\u001F\u007F<>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const displayName = rawName.length >= 2 ? rawName.slice(0, 40) : 'CS2 Player';
+    const rawAvatar = String(userInfo.picture || '').trim();
+    const avatarUrl = /^https:\/\/.+/.test(rawAvatar) && rawAvatar.length <= 512 ? rawAvatar : '';
+
+    return {
+      uid,
+      email,
+      emailVerified: true,
+      displayName,
+      avatarUrl,
+      signInProvider: 'google.com',
+      oauthClientId: matchedClient,
+      authTime: nowSec,
+      iat: nowSec,
+      exp: expSec,
+      projectId: String(cfg?.projectId || ''),
+    };
+  } catch (err) {
+    if (err?.status || err?.statusCode) throw err;
+    throw createError(tServer(locale, 'invalidGoogleToken'), 401);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function signPlayerToken(playerId, { remember = false } = {}) {

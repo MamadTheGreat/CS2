@@ -1,7 +1,7 @@
 /* CS2 Coach Public Read-Only & Discovery API Routes (/server/routes/public.routes.js) */
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadPublicFirebaseConfig } from '../config/firebase-config.js';
+import { buildClientFirebaseBootstrapPayload } from '../config/firebase-config.js';
 import {
   APP_ROLE,
   ALLOW_NATIVE_BZIP2,
@@ -149,19 +149,7 @@ export function registerPublicRoutes(app, { rootDir, requirePlayerAuth }) {
       return next(err);
     }
     res.set('Cache-Control', 'no-store');
-    const cfg = loadPublicFirebaseConfig();
-    const personalDriveOAuthClientId = String(
-      process.env.GOOGLE_PERSONAL_DRIVE_OAUTH_CLIENT_ID || cfg?.oAuthClientId || ''
-    )
-      .trim()
-      .replace(/^https?:\/\//i, '')
-      .replace(/\/+$/, '');
-    res.json({
-      ...cfg,
-      personalDriveOAuthClientId,
-      driveAuthRequired: false,
-      personalDriveEnabled: Boolean(personalDriveOAuthClientId),
-    });
+    res.json(buildClientFirebaseBootstrapPayload());
   });
 
   app.get('/api/steam/resolve', async (req, res, next) => {
