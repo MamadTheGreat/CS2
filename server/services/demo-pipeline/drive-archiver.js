@@ -308,18 +308,17 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
       }
     };
 
+    const primaryRootId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID;
+    const secondaryRootId =
+      DRIVE_DEMO_FOLDER_ID && DRIVE_DEMO_FOLDER_ID !== primaryRootId
+        ? DRIVE_DEMO_FOLDER_ID
+        : '';
     try {
-      return await uploadIntoRoot(DRIVE_DEMO_FOLDER_ID);
+      return await uploadIntoRoot(primaryRootId);
     } catch (primaryErr) {
       const pStatus = Number(primaryErr?.status || 0);
-      const canFallbackRoot = Boolean(DRIVE_FOLDER_ID && DRIVE_FOLDER_ID !== DRIVE_DEMO_FOLDER_ID);
-      if (canFallbackRoot && (pStatus === 404 || pStatus === 403)) {
-        const fallbackDemoRootId = await findOrCreateDriveFolder(
-          effectiveDriveToken,
-          DRIVE_DEMO_ROOT_NAME,
-          DRIVE_FOLDER_ID
-        );
-        return await uploadIntoRoot(fallbackDemoRootId);
+      if (secondaryRootId && (pStatus === 404 || pStatus === 403)) {
+        return await uploadIntoRoot(secondaryRootId);
       }
       throw primaryErr;
     }
@@ -351,16 +350,18 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
           throw err;
         }
         if (status === 404 || /notFound/i.test(reason)) {
+          const primaryId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID;
           const err = createError(
-            `پوشهٔ گوگل درایو کلاب (${DRIVE_DEMO_FOLDER_ID}) برای سرویس‌اکانت${saHint} یافت نشد. مقدار سکرت GOOGLE_DRIVE_DEMO_FOLDER_ID / GOOGLE_DRIVE_FOLDER_ID و اشتراک‌گذاری پوشه با سرویس‌اکانت را بررسی کنید.`,
+            `پوشهٔ گوگل درایو کلاب (${primaryId}) برای سرویس‌اکانت${saHint} یافت نشد. مقدار سکرت GOOGLE_DRIVE_FOLDER_ID / GOOGLE_DRIVE_DEMO_FOLDER_ID و اشتراک‌گذاری پوشه با سرویس‌اکانت را بررسی کنید.`,
             404
           );
           err.code = 'DRIVE_SERVICE_ACCOUNT_FOLDER_NOT_FOUND';
           throw err;
         }
         if (status === 403 || /insufficientPermissions|insufficientFilePermissions|forbidden/i.test(combined)) {
+          const primaryId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID;
           const err = createError(
-            `سرویس‌اکانت گوگل${saHint} مجوز نوشتن در پوشهٔ کلاب (${DRIVE_DEMO_FOLDER_ID}) را ندارد. دسترسی Editor / Content Manager این پوشه را به ایمیل سرویس‌اکانت بدهید.`,
+            `سرویس‌اکانت گوگل${saHint} مجوز نوشتن در پوشهٔ کلاب (${primaryId}) را ندارد. دسترسی Editor / Content Manager این پوشه را به ایمیل سرویس‌اکانت بدهید.`,
             403
           );
           err.code = 'DRIVE_SERVICE_ACCOUNT_PERMISSION';
@@ -413,17 +414,28 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
         }
       }
 
-      if (
-        userDriveToken &&
-        verifiedValidToken &&
-        (status === 403 || /storageQuotaExceeded|insufficientFilePermissions|forbidden/i.test(reason) || /storageQuotaExceeded/i.test(msg))
-      ) {
-        const err = createError(
-          `فضای ذخیره‌سازی حساب Google Drive متصل‌شده (${tokenEmail || 'کاربر'}) پر است؛ لطفاً فضای درایو را خالی کنید یا حساب دیگری متصل نمایید.`,
-          403
-        );
-        err.code = 'DRIVE_STORAGE_FULL';
-        throw err;
+      if (userDriveToken && verifiedValidToken) {
+        if (/storageQuotaExceeded/i.test(combined)) {
+          const err = createError(
+            `فضای ذخیره‌سازی حساب Google Drive متصل‌شده (${tokenEmail || 'کاربر'}) پر است؛ لطفاً فضای درایو را خالی کنید یا حساب دیگری متصل نمایید.`,
+            403
+          );
+          err.code = 'DRIVE_STORAGE_FULL';
+          throw err;
+        }
+        if (
+          status === 404 ||
+          status === 403 ||
+          /notFound|insufficientFilePermissions|insufficientPermissions|forbidden/i.test(combined)
+        ) {
+          const targetId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID || '';
+          const err = createError(
+            `حساب Google Drive (${tokenEmail || 'متصل'}) هنوز مجوز نوشتن در پوشهٔ مقصد کلاب (${targetId}) را ندارد. روی دکمهٔ «تأیید پوشهٔ مقصد» بزنید و همان پوشه را یک‌بار انتخاب کنید (یا مطمئن شوید این حساب دسترسی ویرایشگر روی آن پوشه دارد).`,
+            403
+          );
+          err.code = 'DRIVE_FOLDER_ACCESS_REQUIRED';
+          throw err;
+        }
       }
 
       if (isDriveAuthOrQuotaError(driveErr)) {

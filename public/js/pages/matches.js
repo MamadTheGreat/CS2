@@ -980,8 +980,12 @@ export async function mount(ctx) {
       await restoreSession().catch(() => {});
     }
     if (disposed) return;
-    if (isAuthenticated() && isLobbyMemberSession() && !isPublicUserSession() && !(getState().clubMatches || []).length) {
-      await syncClubMatches().catch(() => {});
+    if (isAuthenticated() && isLobbyMemberSession() && !isPublicUserSession()) {
+      if (!(getState().clubMatches || []).length) {
+        await syncClubMatches({ force: true }).catch(() => {});
+      } else {
+        void syncClubMatches({ force: true }).catch(() => {});
+      }
     }
     if (disposed) return;
     localState.matches = getMergedMatches();

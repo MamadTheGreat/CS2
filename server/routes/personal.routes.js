@@ -14,6 +14,7 @@ import {
   verifyAiPairConsistency,
   getOrRestoreDemoJob,
   assertDemoJobAccess,
+  getSteamIdForClubPlayer,
 } from '../services/demo-pipeline.js';
 import {
   computeDossierCoachingInsights,
@@ -243,7 +244,11 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
 
       const normSteam = (raw) => String(raw || '').replace(/^steam:/i, '').trim();
       let resolvedPlayerId = '';
-      const explicitPid = normSteam(body.playerId || match.steamId || auth.player?.steamId || '');
+      const clubFallbackSid =
+        auth.isLobbyMember && auth.role !== 'public_user' && auth.player?.id
+          ? getSteamIdForClubPlayer(auth.player.id)
+          : '';
+      const explicitPid = normSteam(body.playerId || match.steamId || auth.player?.steamId || clubFallbackSid || '');
       const playersList = Array.isArray(primaryDoc?.players) ? primaryDoc.players : [];
       if (explicitPid) {
         resolvedPlayerId = `steam:${explicitPid}`;
@@ -1007,7 +1012,7 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
             team2Score: oppScore,
             result,
             notes: clean(m.notes || '', 400),
-            steamId: String(auth.player?.steamId || playerRow.steamId || ''),
+            steamId: String(auth.player?.steamId || playerRow.steamId || getSteamIdForClubPlayer(playerId) || ''),
             steamPlayerName: clean(auth.player?.name || '', 60),
             stats: {
               kills: num(playerRow.kills ?? playerRow.k),

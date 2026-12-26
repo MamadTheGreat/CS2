@@ -12,6 +12,9 @@ import {
   APP_ROLE,
   ALLOW_NATIVE_BZIP2,
   DEDUPE_CACHE_TTL_SEC,
+  DRIVE_FOLDER_ID,
+  DRIVE_DEMO_FOLDER_ID,
+  DRIVE_DEMO_ROOT_NAME,
 } from '../config/env.js';
 import {
   finalizeDemoJobForMatch,
@@ -19,6 +22,7 @@ import {
   recordClubSteamPlayerMappings,
   getDemoDecompressionCapabilities,
   getMatchDedupeStats,
+  cleanUserDriveToken,
 } from '../services/demo-pipeline.js';
 import { getDemoQueueStats } from '../services/demo-queue.js';
 import { getPipelineTelemetrySnapshot } from '../services/pipeline-telemetry.js';
@@ -41,6 +45,7 @@ import {
   safeEqualHexDigest,
   isInviteActive,
   buildAdminLobbyLinksView,
+  getServiceAccountCreds,
   getServiceAccessToken,
   sheetsFetch,
   validateImageDataUrl,
@@ -328,7 +333,8 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
         } else if (type === 'matches') {
           const isMatchEdit = Boolean(item.id);
           const hasDemoJob = Boolean(item.demoJobId);
-          const savedInfo = await saveMatchToSheet(token, item, null);
+          const adminDriveToken = cleanUserDriveToken(req.headers['x-drive-access-token'] || '');
+          const savedInfo = await saveMatchToSheet(token, item, adminDriveToken);
           if (item.demoPlayerMap && typeof item.demoPlayerMap === 'object') {
             const jobObj = item.demoJobId ? await getOrRestoreDemoJob(String(item.demoJobId)).catch(() => null) : null;
             recordClubSteamPlayerMappings(item.demoPlayerMap, jobObj?.preview?.players || []);
@@ -574,6 +580,29 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
       res.json({
         ok: true,
         links: buildAdminLobbyLinksView(data.players || [], accounts || []),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/admin/drive-config', async (req, res, next) => {
+    try {
+      checkAuthRateLimit(req);
+      const locale = resolveRequestLocale(req);
+      requireAdmin(req.body?.pin, locale);
+      const saCreds = getServiceAccountCreds();
+      const targetFolderId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID || '';
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        demoFolderId: DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID || '',
+        rootFolderId: DRIVE_FOLDER_ID || '',
+        targetFolderId,
+        demoRootName: DRIVE_DEMO_ROOT_NAME || 'demo-extractor',
+        folderUrl: targetFolderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(targetFolderId)}` : '',
+        hasServiceAccount: Boolean(saCreds?.client_email),
+        serviceAccountEmail: String(saCreds?.client_email || ''),
       });
     } catch (err) {
       next(err);

@@ -83,6 +83,8 @@ export function normalizeGoogleResourceId(rawValue, fallback = '') {
   if (fileMatch?.[1]) return fileMatch[1];
   const queryMatch = s.match(/[?&]id=([A-Za-z0-9_-]{10,128})/);
   if (queryMatch?.[1]) return queryMatch[1];
+  const bareMatch = s.match(/^([A-Za-z0-9_-]{10,128})(?:[?#].*)?$/);
+  if (bareMatch?.[1]) return bareMatch[1];
   return s;
 }
 
@@ -96,7 +98,7 @@ export const DRIVE_FOLDER_ID = normalizeGoogleResourceId(
 );
 export const DRIVE_DEMO_FOLDER_ID = normalizeGoogleResourceId(
   process.env.GOOGLE_DRIVE_DEMO_FOLDER_ID,
-  '1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E'
+  DRIVE_FOLDER_ID
 );
 
 export const SHEETS_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;

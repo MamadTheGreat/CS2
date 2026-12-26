@@ -24814,6 +24814,148 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
   );
 }
 
+{
+  let ok127 = false;
+  let detail127 = '';
+  try {
+    const lobbySrc127 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'lobby.routes.js'), 'utf8');
+    const archiverSrc127 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'drive-archiver.js'), 'utf8');
+    const adminSrc127 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'admin', 'admin-app.js'), 'utf8');
+    const adminHtml127 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'admin.html'), 'utf8');
+    const swSrc127 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer127 = Number((swSrc127.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+
+    const routeForwardsHeader =
+      lobbySrc127.includes("cleanUserDriveToken(req.headers['x-drive-access-token']") &&
+      lobbySrc127.includes('saveMatchToSheet(token, item, adminDriveToken)');
+    const routeExposesDriveCfg =
+      lobbySrc127.includes("app.post('/api/admin/drive-config'") &&
+      lobbySrc127.includes('requireAdmin(req.body?.pin, locale)');
+    const archiverDistinguishesFolderGrant =
+      archiverSrc127.includes("DRIVE_FOLDER_ACCESS_REQUIRED") &&
+      archiverSrc127.includes("DRIVE_STORAGE_FULL");
+    const adminUsesRamOnlyToken =
+      adminSrc127.includes('const adminDriveMem =') &&
+      adminSrc127.includes('data-admin-drive-connect') &&
+      adminSrc127.includes('data-admin-drive-reconnect') &&
+      adminSrc127.includes('data-admin-drive-pick') &&
+      adminSrc127.includes("'X-Drive-Access-Token'") &&
+      adminSrc127.includes('clearAdminDriveSession({ clearConfig: true })') &&
+      !/localStorage\.setItem|sessionStorage\.setItem/i.test(adminSrc127);
+    const adminNoInlineScripts = !/<script(?![^>]*\bsrc=)[^>]*>/i.test(adminHtml127);
+    const adminNoPopupsAlerts = !/\bwindow\.(alert|confirm|open)\s*\(/.test(adminSrc127);
+    const secHeadersSrc127 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'middleware', 'security-headers.js'), 'utf8');
+    const driveFsSrc127 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'drive', 'drive-fs.js'), 'utf8');
+    const { normalizeGoogleResourceId } = await import('../../server/config/env.js');
+    const normStripOk =
+      normalizeGoogleResourceId('1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E?usp=drive_link') === '1d5j1HuV8QKATVAqbjrntqLPtywmDqY9E' &&
+      normalizeGoogleResourceId('1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny#frag') === '1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny';
+    const pickerCspOk =
+      secHeadersSrc127.includes('https://docs.google.com') &&
+      secHeadersSrc127.includes('https://drive.google.com') &&
+      adminSrc127.includes('builder.setOrigin(pickerOrigin)') &&
+      driveFsSrc127.includes('builder.setOrigin(pickerOrigin)') &&
+      adminSrc127.includes('myDriveFolderView.setEnableDrives(false)') &&
+      adminSrc127.indexOf('.addView(myDriveFolderView)') > -1 &&
+      adminSrc127.indexOf('.addView(myDriveFolderView)') < adminSrc127.indexOf('.addView(sharedDrivesFolderView)') &&
+      adminSrc127.includes('const clientProjMatch = cid.match(/^(\\d{6,})-/)') &&
+      adminSrc127.includes('const pickedMatchesConfigured = configuredIds.includes(pickedId);') &&
+      driveFsSrc127.includes('const clientProjMatch = activeClientId.match(/^(\\d{6,})-/)');
+
+    ok127 =
+      routeForwardsHeader &&
+      routeExposesDriveCfg &&
+      archiverDistinguishesFolderGrant &&
+      adminUsesRamOnlyToken &&
+      adminNoInlineScripts &&
+      adminNoPopupsAlerts &&
+      normStripOk &&
+      pickerCspOk &&
+      swVer127 >= 119;
+    detail127 = `fwd=${routeForwardsHeader}, cfg=${routeExposesDriveCfg}, folderErr=${archiverDistinguishesFolderGrant}, ramOnly=${adminUsesRamOnlyToken}, noInline=${adminNoInlineScripts}, noAlerts=${adminNoPopupsAlerts}, normStrip=${normStripOk}, pickerCsp=${pickerCspOk}, sw=v${swVer127}`;
+  } catch (err) {
+    ok127 = false;
+    detail127 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok127,
+    'Admin Panel Google Drive Reconnect: RAM-only token, X-Drive-Access-Token save forwarding, Picker My Drive default + AppId match + query-strip + CSP/setOrigin, PIN-protected drive-config, CSP safe & sw v119+',
+    detail127,
+    'All Admin Drive Reconnect checks PASSED'
+  );
+}
+
+{
+  let ok128 = false;
+  let detail128 = '';
+  try {
+    const {
+      recordClubSteamPlayerMappings,
+      getSteamIdForClubPlayer,
+      resetClubSteamPlayerMap,
+    } = await import('../../server/services/demo-pipeline.js');
+    const envSrc128 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'config', 'env.js'), 'utf8');
+    const archiverSrc128 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-pipeline', 'drive-archiver.js'), 'utf8');
+    const gapiSrc128 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'services', 'sheets-store', 'google-api.js'), 'utf8');
+    const lobbySrc128 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'lobby.routes.js'), 'utf8');
+    const personalSrc128 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'personal.routes.js'), 'utf8');
+    const dashSrc128 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'dashboard.js'), 'utf8');
+    const matchesSrc128 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'matches.js'), 'utf8');
+    const adminSrc128 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'admin', 'admin-app.js'), 'utf8');
+    const swSrc128 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer128 = Number((swSrc128.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+
+    const prevSaved = await import('../../server/services/demo-pipeline/club-steam-map.js').then((m) => m.getClubSteamPlayerMap());
+    resetClubSteamPlayerMap();
+    recordClubSteamPlayerMappings({ '76561198000000111': 'club_p_iman' });
+    const resolvedSid = getSteamIdForClubPlayer('club_p_iman');
+    const missingSid = getSteamIdForClubPlayer('club_p_unknown');
+    resetClubSteamPlayerMap();
+    if (prevSaved && Object.keys(prevSaved).length) {
+      recordClubSteamPlayerMappings(prevSaved);
+    }
+
+    const envDefaultOk =
+      envSrc128.includes("'1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny'") &&
+      envSrc128.includes('DRIVE_DEMO_FOLDER_ID = normalizeGoogleResourceId(') &&
+      envSrc128.includes('DRIVE_FOLDER_ID\n);');
+    const archiverPrimaryOk = archiverSrc128.includes('const primaryRootId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID;');
+    const listScansClubRootOk = gapiSrc128.includes("const clubRootQ = `'${escapeDriveQueryValue(DRIVE_FOLDER_ID)}' in parents");
+    const lobbyCfgPrimaryOk = lobbySrc128.includes('const targetFolderId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID || \'\';');
+    const adminPrimaryOk = adminSrc128.includes('srv.targetFolderId || srv.rootFolderId || srv.demoFolderId');
+    const personalUsesReverseSid =
+      personalSrc128.includes('getSteamIdForClubPlayer(playerId)') &&
+      personalSrc128.includes('getSteamIdForClubPlayer(auth.player.id)');
+    const freshSyncOk =
+      dashSrc128.includes('syncClubMatches({ force: true })') &&
+      matchesSrc128.includes('syncClubMatches({ force: true })');
+
+    ok128 =
+      resolvedSid === '76561198000000111' &&
+      missingSid === '' &&
+      envDefaultOk &&
+      archiverPrimaryOk &&
+      listScansClubRootOk &&
+      lobbyCfgPrimaryOk &&
+      adminPrimaryOk &&
+      personalUsesReverseSid &&
+      freshSyncOk &&
+      swVer128 >= 116;
+    detail128 = `sid=${resolvedSid}, env=${envDefaultOk}, archiver=${archiverPrimaryOk}, scanRoot=${listScansClubRootOk}, lobby=${lobbyCfgPrimaryOk}, admin=${adminPrimaryOk}, personalSid=${personalUsesReverseSid}, sync=${freshSyncOk}, sw=v${swVer128}`;
+  } catch (err) {
+    ok128 = false;
+    detail128 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok128,
+    'Club 5v5 primary Drive folder (1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny), direct discovery, reverse SteamID telemetry mapping & fresh personal workspace sync',
+    detail128,
+    'All Club 5v5 primary folder & member workspace sync checks PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

@@ -60,10 +60,658 @@ const state = {
 };
 
 const ADMIN_DEMO_CHUNK_BYTES = 4 * 1024 * 1024;
+const ADMIN_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const ADMIN_DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
+const ADMIN_DRIVE_TOKEN_MARGIN_MS = 45_000;
+const ADMIN_DRIVE_ERROR_CODES = new Set([
+  'DRIVE_AUTH_REQUIRED',
+  'DRIVE_TOKEN_EXPIRED',
+  'DRIVE_SCOPE_MISSING',
+  'DRIVE_FOLDER_ACCESS_REQUIRED',
+  'DRIVE_STORAGE_FULL',
+  'DRIVE_SERVICE_ACCOUNT_QUOTA',
+  'DRIVE_SERVICE_ACCOUNT_PERMISSION',
+  'DRIVE_SERVICE_ACCOUNT_FOLDER_NOT_FOUND',
+  'DRIVE_SERVICE_ACCOUNT_AUTH',
+]);
+
+// Strictly RAM-only Google Drive OAuth token cache for the Admin console.
+// Never written to localStorage or sessionStorage.
+const adminDriveMem = {
+  accessToken: '',
+  expiresAt: 0,
+  email: '',
+  displayName: '',
+  folderGranted: false,
+  folderChecked: false,
+  folderId: '',
+  folderName: '',
+  notice: '',
+  noticeKind: '',
+  connecting: false,
+  picking: false,
+  oauthCfg: null,
+  serverCfg: null,
+};
+
+let adminGisLoadPromise = null;
+let adminPickerLoadPromise = null;
 let adminDemoPollTimer = null;
 let adminDemoRunToken = 0;
 let adminOcrFile1 = null;
 let adminOcrFile2 = null;
+
+function getAdminDriveToken() {
+  if (!adminDriveMem.accessToken) return '';
+  if (adminDriveMem.expiresAt && Date.now() >= adminDriveMem.expiresAt - ADMIN_DRIVE_TOKEN_MARGIN_MS) {
+    adminDriveMem.accessToken = '';
+    adminDriveMem.expiresAt = 0;
+    adminDriveMem.folderGranted = false;
+    adminDriveMem.folderChecked = false;
+    return '';
+  }
+  return adminDriveMem.accessToken;
+}
+
+function clearAdminDriveSession({ clearConfig = false } = {}) {
+  adminDriveMem.accessToken = '';
+  adminDriveMem.expiresAt = 0;
+  adminDriveMem.email = '';
+  adminDriveMem.displayName = '';
+  adminDriveMem.folderGranted = false;
+  adminDriveMem.folderChecked = false;
+  adminDriveMem.folderId = '';
+  adminDriveMem.folderName = '';
+  adminDriveMem.notice = '';
+  adminDriveMem.noticeKind = '';
+  adminDriveMem.connecting = false;
+  adminDriveMem.picking = false;
+  if (clearConfig) {
+    adminDriveMem.serverCfg = null;
+  }
+}
+
+function normalizeAdminDriveId(raw) {
+  const s = String(raw || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+  if (!s) return '';
+  const folderMatch = s.match(/\/folders\/([A-Za-z0-9_-]{10,128})/);
+  if (folderMatch?.[1]) return folderMatch[1];
+  const queryMatch = s.match(/[?&]id=([A-Za-z0-9_-]{10,128})/);
+  if (queryMatch?.[1]) return queryMatch[1];
+  const bareMatch = s.match(/^([A-Za-z0-9_-]{10,128})(?:[?#].*)?$/);
+  if (bareMatch?.[1]) return bareMatch[1];
+  return s;
+}
+
+function getAdminDriveTargetFolderId() {
+  const srv = adminDriveMem.serverCfg || {};
+  return normalizeAdminDriveId(srv.targetFolderId || srv.rootFolderId || srv.demoFolderId || '');
+}
+
+function getAdminDriveClientId() {
+  const cfg = adminDriveMem.oauthCfg || {};
+  return String(cfg.personalDriveOAuthClientId || cfg.oAuthClientId || '').trim();
+}
+
+function getAdminDriveAppId() {
+  const cfg = adminDriveMem.oauthCfg || {};
+  const cid = getAdminDriveClientId();
+  const clientProjMatch = cid.match(/^(\d{6,})-/);
+  return String(clientProjMatch?.[1] || cfg.messagingSenderId || '').trim();
+}
+
+function loadAdminGisScript() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return Promise.resolve(false);
+  if (window.google?.accounts?.oauth2?.initTokenClient) return Promise.resolve(true);
+  if (!adminGisLoadPromise) {
+    adminGisLoadPromise = new Promise((resolve) => {
+      const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      if (existing) {
+        const finish = () => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient));
+        existing.addEventListener('load', finish, { once: true });
+        existing.addEventListener('error', () => resolve(false), { once: true });
+        setTimeout(finish, 4500);
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.defer = true;
+      s.onload = () => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient));
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+      setTimeout(() => resolve(Boolean(window.google?.accounts?.oauth2?.initTokenClient)), 4500);
+    }).then((ok) => {
+      if (!ok) adminGisLoadPromise = null;
+      return ok;
+    });
+  }
+  return adminGisLoadPromise;
+}
+
+function loadAdminPickerApi() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.reject(new Error(tr('Google Picker is only available in browser.', 'ابزار انتخاب پوشهٔ گوگل فقط در مرورگر در دسترس است.')));
+  }
+  if (window.google?.picker?.PickerBuilder) return Promise.resolve(true);
+  if (adminPickerLoadPromise) return adminPickerLoadPromise;
+  adminPickerLoadPromise = new Promise((resolve, reject) => {
+    const loadModule = () => {
+      if (!window.gapi?.load) {
+        reject(new Error(tr('Google API loader unavailable.', 'بارگذار Google API در دسترس نیست.')));
+        return;
+      }
+      window.gapi.load('picker', {
+        callback: () => {
+          if (window.google?.picker?.PickerBuilder) resolve(true);
+          else reject(new Error(tr('Google Picker failed to initialize.', 'راه‌اندازی Google Picker ناموفق بود.')));
+        },
+        onerror: () => reject(new Error(tr('Google Picker module failed to load.', 'بارگذاری ماژول Google Picker ناموفق بود.'))),
+        timeout: 8000,
+        ontimeout: () => reject(new Error(tr('Google Picker timed out.', 'بارگذاری Google Picker بیش از حد طول کشید.'))),
+      });
+    };
+    if (window.gapi?.load) {
+      loadModule();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/api.js';
+    script.async = true;
+    script.defer = true;
+    script.onload = loadModule;
+    script.onerror = () => reject(new Error(tr('Failed to load Google Picker script.', 'بارگذاری اسکریپت Google Picker ناموفق بود.')));
+    document.head.appendChild(script);
+  }).catch((err) => {
+    adminPickerLoadPromise = null;
+    throw err;
+  });
+  return adminPickerLoadPromise;
+}
+
+async function loadAdminDriveConfigs() {
+  const tasks = [];
+  if (!adminDriveMem.oauthCfg) {
+    tasks.push(
+      apiJson('/api/firebase-config')
+        .then((cfg) => {
+          if (cfg && typeof cfg === 'object') adminDriveMem.oauthCfg = cfg;
+        })
+        .catch(() => {})
+    );
+  }
+  if (state.pin && !adminDriveMem.serverCfg) {
+    tasks.push(
+      apiJson('/api/admin/drive-config', {
+        method: 'POST',
+        body: JSON.stringify({ pin: state.pin }),
+      })
+        .then((cfg) => {
+          if (cfg && cfg.ok) adminDriveMem.serverCfg = cfg;
+        })
+        .catch(() => {})
+    );
+  }
+  tasks.push(loadAdminGisScript().catch(() => false));
+  await Promise.all(tasks);
+}
+
+async function probeAdminDriveFolder(token, folderId) {
+  const cleanId = normalizeAdminDriveId(folderId);
+  if (!token || !cleanId) return { ok: false, status: 0, name: '', readOnly: false, driveReason: '', error: '' };
+  const res = await fetch(
+    `${ADMIN_DRIVE_API_BASE}/files/${encodeURIComponent(cleanId)}?fields=id,name,mimeType,capabilities(canAddChildren)&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) {
+    const raw = await res.text().catch(() => '');
+    let parsed = null;
+    try {
+      parsed = raw ? JSON.parse(raw) : null;
+    } catch {}
+    const driveReason = String(parsed?.error?.errors?.[0]?.reason || '').trim();
+    const error = String(parsed?.error?.message || raw || `HTTP ${res.status}`).trim().slice(0, 220);
+    return { ok: false, status: res.status, name: '', readOnly: false, driveReason, error };
+  }
+  const json = await res.json().catch(() => null);
+  const canWrite = json?.capabilities?.canAddChildren !== false;
+  return {
+    ok: canWrite && json?.mimeType === 'application/vnd.google-apps.folder',
+    status: res.status,
+    name: String(json?.name || '').trim(),
+    readOnly: json?.capabilities?.canAddChildren === false,
+    driveReason: '',
+    error: json?.mimeType !== 'application/vnd.google-apps.folder' ? 'Target ID is not a folder' : '',
+  };
+}
+
+async function verifyAdminDriveTokenAndFolder(token) {
+  const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  const profile = profileRes?.ok ? await profileRes.json().catch(() => null) : null;
+  if (profile?.email) adminDriveMem.email = String(profile.email).trim();
+  if (profile?.name) adminDriveMem.displayName = String(profile.name).trim();
+
+  const srv = adminDriveMem.serverCfg || {};
+  const primaryFolderId = normalizeAdminDriveId(srv.targetFolderId || srv.rootFolderId || srv.demoFolderId || '');
+  const secondaryFolderId = normalizeAdminDriveId(srv.demoFolderId || '');
+
+  adminDriveMem.folderChecked = true;
+  adminDriveMem.folderGranted = false;
+  adminDriveMem.folderId = '';
+  adminDriveMem.folderName = '';
+
+  const candidates = [
+    primaryFolderId,
+    secondaryFolderId && secondaryFolderId !== primaryFolderId ? secondaryFolderId : '',
+  ].filter(Boolean);
+  let lastProbe = null;
+  for (const fid of candidates) {
+    const probe = await probeAdminDriveFolder(token, fid).catch((err) => ({
+      ok: false,
+      status: 0,
+      name: '',
+      readOnly: false,
+      driveReason: '',
+      error: String(err?.message || 'Network error'),
+    }));
+    lastProbe = { ...probe, folderId: fid };
+    if (probe.ok) {
+      adminDriveMem.folderGranted = true;
+      adminDriveMem.folderId = fid;
+      adminDriveMem.folderName = probe.name;
+      return { ok: true, folderId: fid, folderName: probe.name, readOnly: false, status: probe.status, driveReason: '', error: '' };
+    }
+    if (probe.readOnly) {
+      return { ok: false, folderId: fid, folderName: probe.name, readOnly: true, status: probe.status, driveReason: '', error: '' };
+    }
+  }
+  return {
+    ok: false,
+    folderId: lastProbe?.folderId || primaryFolderId || secondaryFolderId,
+    folderName: lastProbe?.name || '',
+    readOnly: false,
+    status: Number(lastProbe?.status || 0),
+    driveReason: String(lastProbe?.driveReason || ''),
+    error: String(lastProbe?.error || ''),
+  };
+}
+
+function requestAdminDriveTokenPopup(clientId, { prompt = 'select_account', hint = '' } = {}) {
+  const oauth2 = typeof window !== 'undefined' ? window.google?.accounts?.oauth2 : null;
+  if (!oauth2?.initTokenClient || !clientId) {
+    return Promise.reject(new Error(tr('Google Drive authorization is not ready yet. Please try again.', 'ابزار اتصال به گوگل درایو هنوز آماده نیست؛ دوباره تلاش کنید.')));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timerId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const err = new Error(tr('Google Drive authorization timed out.', 'زمان اتصال به گوگل درایو به پایان رسید.'));
+      err.type = 'timeout';
+      reject(err);
+    }, 120_000);
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timerId);
+      fn(val);
+    };
+    try {
+      const client = oauth2.initTokenClient({
+        client_id: clientId,
+        scope: `openid email ${ADMIN_DRIVE_SCOPE}`,
+        include_granted_scopes: true,
+        hint,
+        callback: (resp) => {
+          if (resp?.access_token) {
+            finish(resolve, {
+              token: String(resp.access_token),
+              expiresInSec: Math.max(60, Number(resp.expires_in) || 3600),
+            });
+          } else {
+            const err = new Error(resp?.error_description || resp?.error || tr('No Google Drive token received.', 'توکن دسترسی از گوگل دریافت نشد.'));
+            err.type = resp?.error || 'token_missing';
+            finish(reject, err);
+          }
+        },
+        error_callback: (error) => {
+          const err = new Error(error?.message || tr('Google popup could not open.', 'پنجرهٔ ورود گوگل باز نشد.'));
+          err.type = error?.type || 'oauth_error';
+          finish(reject, err);
+        },
+      });
+      client.requestAccessToken({ prompt });
+    } catch (err) {
+      finish(reject, err);
+    }
+  });
+}
+
+async function connectAdminGoogleDrive({ switchAccount = false } = {}) {
+  if (adminDriveMem.connecting) return false;
+  // Trigger popup synchronously if GIS + config are already prefetched (prevents popup blockers).
+  let clientId = getAdminDriveClientId();
+  if (!clientId || !window.google?.accounts?.oauth2?.initTokenClient) {
+    adminDriveMem.connecting = true;
+    adminDriveMem.notice = '';
+    render();
+    await loadAdminDriveConfigs();
+    clientId = getAdminDriveClientId();
+  }
+  if (!clientId || !window.google?.accounts?.oauth2?.initTokenClient) {
+    adminDriveMem.connecting = false;
+    adminDriveMem.notice = tr('Google Drive sign-in is still loading. Please retry in a second.', 'بارگذاری پنجرهٔ گوگل هنوز کامل نشده؛ یک لحظه دیگر دوباره بزنید.');
+    adminDriveMem.noticeKind = 'warn';
+    showToast(adminDriveMem.notice, 'err');
+    render();
+    return false;
+  }
+
+  adminDriveMem.connecting = true;
+  adminDriveMem.notice = '';
+  adminDriveMem.noticeKind = '';
+  state.lastSaveErrorCode = '';
+  render();
+
+  try {
+    const prevEmail = adminDriveMem.email;
+    const { token, expiresInSec } = await requestAdminDriveTokenPopup(clientId, {
+      prompt: switchAccount ? 'select_account' : (prevEmail ? '' : 'select_account'),
+      hint: switchAccount ? '' : prevEmail,
+    });
+    adminDriveMem.accessToken = token;
+    adminDriveMem.expiresAt = Date.now() + expiresInSec * 1000;
+
+    if (!adminDriveMem.serverCfg && state.pin) {
+      const srv = await apiJson('/api/admin/drive-config', {
+        method: 'POST',
+        body: JSON.stringify({ pin: state.pin }),
+      }).catch(() => null);
+      if (srv?.ok) adminDriveMem.serverCfg = srv;
+    }
+
+    const probe = await verifyAdminDriveTokenAndFolder(token);
+    if (probe.ok) {
+      adminDriveMem.notice = tr(
+        `Connected (${adminDriveMem.email || 'Google Drive'}) — target folder verified.`,
+        `متصل شد (${adminDriveMem.email || 'Google Drive'}) — دسترسی به پوشهٔ مقصد تأیید شد.`
+      );
+      adminDriveMem.noticeKind = 'ok';
+      state.error = '';
+      showToast(adminDriveMem.notice, 'ok');
+    } else if (probe.readOnly) {
+      adminDriveMem.notice = tr(
+        'This Google account has read-only access to the target folder. Grant Editor access or switch accounts.',
+        'این حساب گوگل فقط دسترسی مشاهده روی پوشهٔ مقصد دارد؛ دسترسی ویرایشگر بدهید یا حساب را عوض کنید.'
+      );
+      adminDriveMem.noticeKind = 'warn';
+      showToast(adminDriveMem.notice, 'err');
+    } else {
+      adminDriveMem.notice = tr(
+        'Google Drive connected. Click "Select Target Folder" once to grant write access to the configured Club folder.',
+        'اتصال برقرار شد. برای مجوز نوشتن در پوشهٔ از‌پیش‌ساخته‌شدهٔ کلاب، یک‌بار روی «تأیید پوشهٔ مقصد» بزنید و همان پوشه را انتخاب کنید.'
+      );
+      adminDriveMem.noticeKind = 'warn';
+      showToast(adminDriveMem.notice, 'ok');
+    }
+    return true;
+  } catch (err) {
+    const msg =
+      err?.type === 'popup_closed'
+        ? tr('Google popup was closed before completing sign-in.', 'پنجرهٔ گوگل پیش از تکمیل اتصال بسته شد.')
+        : err?.type === 'popup_failed_to_open'
+          ? tr('Browser blocked the Google popup. Allow pop-ups and try again.', 'مرورگر پنجرهٔ گوگل را مسدود کرد؛ مجوز pop-up را فعال کنید و دوباره بزنید.')
+          : err?.message || tr('Failed to connect Google Drive.', 'اتصال به گوگل درایو ناموفق بود.');
+    adminDriveMem.notice = msg;
+    adminDriveMem.noticeKind = 'warn';
+    showToast(msg, 'err');
+    return false;
+  } finally {
+    adminDriveMem.connecting = false;
+    render();
+  }
+}
+
+async function grantAdminSecretFolderWithPicker() {
+  if (adminDriveMem.picking) return false;
+  const token = getAdminDriveToken();
+  if (!token) {
+    return connectAdminGoogleDrive({ switchAccount: false });
+  }
+  const appId = getAdminDriveAppId();
+  if (!appId) {
+    adminDriveMem.notice = tr('Google Picker App ID is missing.', 'شناسهٔ Google Picker یافت نشد.');
+    adminDriveMem.noticeKind = 'warn';
+    render();
+    return false;
+  }
+
+  adminDriveMem.picking = true;
+  adminDriveMem.notice = '';
+  render();
+  try {
+    await loadAdminPickerApi();
+    const pickerNs = window.google?.picker;
+    if (!pickerNs?.PickerBuilder) {
+      throw new Error(tr('Google Picker is unavailable.', 'ابزار Google Picker در دسترس نیست.'));
+    }
+    const isFa = state.locale === 'fa';
+    const targetId = getAdminDriveTargetFolderId();
+    const pickedDoc = await new Promise((resolve, reject) => {
+      try {
+        const myDriveFolderView = new pickerNs.DocsView(pickerNs.ViewId.FOLDERS)
+          .setIncludeFolders(true)
+          .setSelectFolderEnabled(true)
+          .setMode(pickerNs.DocsViewMode.LIST);
+        if (typeof myDriveFolderView.setEnableDrives === 'function') {
+          myDriveFolderView.setEnableDrives(false);
+        }
+        if (typeof myDriveFolderView.setLabel === 'function') {
+          myDriveFolderView.setLabel(isFa ? 'درایو من' : 'My Drive');
+        }
+        const sharedDrivesFolderView = new pickerNs.DocsView(pickerNs.ViewId.FOLDERS)
+          .setIncludeFolders(true)
+          .setSelectFolderEnabled(true)
+          .setMode(pickerNs.DocsViewMode.LIST);
+        if (typeof sharedDrivesFolderView.setEnableDrives === 'function') {
+          sharedDrivesFolderView.setEnableDrives(true);
+        }
+        if (typeof sharedDrivesFolderView.setLabel === 'function') {
+          sharedDrivesFolderView.setLabel(isFa ? 'درایوهای اشتراکی' : 'Shared drives');
+        }
+        const pickerOrigin =
+          window.location?.ancestorOrigins && window.location.ancestorOrigins.length > 0
+            ? window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1]
+            : window.location?.origin || '';
+        const builder = new pickerNs.PickerBuilder()
+          .setAppId(appId)
+          .setOAuthToken(token)
+          .setLocale(isFa ? 'fa' : 'en')
+          .setTitle(
+            isFa
+              ? 'پوشهٔ مقصد دموهای کلاب (مشخص‌شده در سکرت پروژه) را انتخاب کنید'
+              : 'Select the configured Club demo archive folder'
+          )
+          .addView(myDriveFolderView)
+          .addView(sharedDrivesFolderView)
+          .setCallback((data) => {
+            if (!data) return;
+            if (data[pickerNs.Response.ACTION] === pickerNs.Action.PICKED) {
+              const doc = Array.isArray(data[pickerNs.Response.DOCUMENTS]) ? data[pickerNs.Response.DOCUMENTS][0] : null;
+              resolve(doc || null);
+            } else if (data[pickerNs.Response.ACTION] === pickerNs.Action.CANCEL) {
+              resolve(null);
+            }
+          });
+        if (pickerOrigin && typeof builder.setOrigin === 'function') {
+          builder.setOrigin(pickerOrigin);
+        }
+        if (pickerNs.Feature?.SUPPORT_DRIVES && typeof builder.enableFeature === 'function') {
+          builder.enableFeature(pickerNs.Feature.SUPPORT_DRIVES);
+        }
+        const picker = builder.build();
+        picker.setVisible(true);
+      } catch (err) {
+        reject(err);
+      }
+    });
+
+    if (!pickedDoc?.id) {
+      return false;
+    }
+
+    const pickedId = normalizeAdminDriveId(pickedDoc.id);
+    const pickedName = String(pickedDoc.name || '').trim();
+    const srv = adminDriveMem.serverCfg || {};
+    const configuredIds = Array.from(
+      new Set(
+        [srv.targetFolderId, srv.rootFolderId, srv.demoFolderId, targetId]
+          .map(normalizeAdminDriveId)
+          .filter(Boolean)
+      )
+    );
+    const pickedMatchesConfigured = configuredIds.includes(pickedId);
+
+    const retryDelays = pickedMatchesConfigured ? [0, 500, 1200] : [0];
+    let probe = null;
+    for (const delayMs of retryDelays) {
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+      probe = await verifyAdminDriveTokenAndFolder(token);
+      if (probe.ok || probe.readOnly) break;
+    }
+
+    if (probe?.ok) {
+      state.lastSaveErrorCode = '';
+      state.error = '';
+      adminDriveMem.notice = tr(
+        `Target folder "${probe.folderName || probe.folderId}" verified. Ready to archive Club demos.`,
+        `دسترسی به پوشهٔ مقصد «${probe.folderName || probe.folderId}» تأیید شد. آمادهٔ ذخیرهٔ دموهای کلاب.`
+      );
+      adminDriveMem.noticeKind = 'ok';
+      showToast(adminDriveMem.notice, 'ok');
+      return true;
+    }
+
+    if (probe?.readOnly) {
+      adminDriveMem.notice = tr(
+        `Folder "${probe.folderName || pickedName || pickedId}" is read-only for the connected Google account. Connect with the folder owner account or grant Editor access.`,
+        `پوشهٔ «${probe.folderName || pickedName || pickedId}» برای حساب گوگل متصل‌شده فقط‌خواندنی است. با حساب مالک پوشه وصل شوید یا دسترسی ویرایش (Editor) بدهید.`
+      );
+      adminDriveMem.noticeKind = 'warn';
+      showToast(adminDriveMem.notice, 'err');
+      return false;
+    }
+
+    if (pickedMatchesConfigured) {
+      const diag = [
+        probe?.status ? `HTTP ${probe.status}` : '',
+        probe?.driveReason || '',
+        probe?.error || '',
+      ]
+        .filter(Boolean)
+        .join(' — ');
+      adminDriveMem.notice = tr(
+        `You selected the exact configured folder "${pickedName || pickedId}" (${pickedId}), but Google Drive API could not verify write access${diag ? ` (${diag})` : ''}. Wait a few seconds and try again, or verify the OAuth Client ID / Google Drive API in your Google Cloud project.`,
+        `دقیقاً همان پوشهٔ سکرت «${pickedName || pickedId}» (${pickedId}) را انتخاب کردید، اما Google Drive API نتوانست دسترسی نوشتن را تأیید کند${diag ? ` (${diag})` : ''}. چند ثانیه صبر کنید و دوباره بزنید؛ اگر تکرار شد، فعال بودن Google Drive API و تطابق OAuth Client ID در پروژهٔ Google Cloud را بررسی کنید.`
+      );
+      adminDriveMem.noticeKind = 'warn';
+      showToast(adminDriveMem.notice, 'err');
+      return false;
+    }
+
+    const expectedIds = configuredIds.join(' / ') || targetId;
+    adminDriveMem.notice = tr(
+      `Picked "${pickedName || pickedId}" (${pickedId}), but the configured secret folder is ${expectedIds}. Please select the exact configured folder.`,
+      `پوشهٔ انتخاب‌شده «${pickedName || pickedId}» (${pickedId}) با پوشهٔ ثبت‌شده در سکرت پروژه (${expectedIds}) فرق دارد. لطفاً دقیقاً همان پوشهٔ سکرت را انتخاب کنید.`
+    );
+    adminDriveMem.noticeKind = 'warn';
+    showToast(adminDriveMem.notice, 'err');
+    return false;
+  } catch (err) {
+    adminDriveMem.notice = err?.message || tr('Folder selection failed.', 'تأیید پوشه ناموفق بود.');
+    adminDriveMem.noticeKind = 'warn';
+    showToast(adminDriveMem.notice, 'err');
+    return false;
+  } finally {
+    adminDriveMem.picking = false;
+    render();
+  }
+}
+
+function renderGoogleMarkSvg() {
+  return `<svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path></svg>`;
+}
+
+function renderAdminDriveBarHtml() {
+  const token = getAdminDriveToken();
+  const connected = Boolean(token);
+  const folderOk = connected && adminDriveMem.folderGranted;
+  const needsPicker = connected && adminDriveMem.folderChecked && !adminDriveMem.folderGranted;
+  const srv = adminDriveMem.serverCfg || {};
+  const targetFolderId = getAdminDriveTargetFolderId();
+  const folderUrl = srv.folderUrl || (targetFolderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(targetFolderId)}` : '');
+
+  const barCls = folderOk ? 'is-connected' : (needsPicker || adminDriveMem.noticeKind === 'warn' ? 'is-warn' : '');
+  const badgeCls = folderOk ? 'admin-badge--ok' : (needsPicker ? 'admin-badge--warn' : 'admin-badge--muted');
+  const badgeText = folderOk
+    ? tr('Drive Connected', 'متصل به گوگل درایو')
+    : needsPicker
+      ? tr('Folder Approval Needed', 'نیاز به تأیید پوشهٔ مقصد')
+      : connected
+        ? tr('Drive Connected', 'متصل به گوگل درایو')
+        : tr('Not Connected', 'متصل نیست');
+
+  const subtitle = folderOk
+    ? tr(
+        `Uploads processed Club demo folders to "${adminDriveMem.folderName || adminDriveMem.folderId}".`,
+        `پوشهٔ دموهای پردازش‌شده مستقیماً در «${adminDriveMem.folderName || adminDriveMem.folderId}» ذخیره می‌شود.`
+      )
+    : needsPicker
+      ? tr(
+          'Click "Select Target Folder" once and pick the configured Drive folder to grant write permission.',
+          'یک‌بار روی «تأیید پوشهٔ مقصد» بزنید و همین پوشه را انتخاب کنید تا مجوز نوشتن فعال شود.'
+        )
+      : tr(
+          'Reconnect Google Drive to archive processed Club 5v5 demo folders directly into the project secret folder.',
+          'برای ذخیرهٔ پوشهٔ دموهای پردازش‌شده در پوشهٔ گوگل درایو مشخص‌شده در سکرت پروژه، به گوگل درایو متصل شوید.'
+        );
+
+  return `
+    <div class="admin-drive-bar ${barCls}" data-admin-drive-bar>
+      <div class="admin-drive-bar__info">
+        <div class="admin-drive-bar__head">
+          <strong>${esc(tr('Club Demo Google Drive', 'گوگل درایو دموهای کلاب'))}</strong>
+          <span class="admin-badge ${badgeCls}">${esc(badgeText)}</span>
+          ${connected && adminDriveMem.email ? `<span class="admin-muted dir-ltr">${esc(adminDriveMem.email)}</span>` : ''}
+        </div>
+        <div class="admin-muted">${esc(subtitle)}</div>
+        ${targetFolderId ? `<div class="admin-muted">${esc(tr('Secret Folder ID:', 'شناسهٔ پوشهٔ مقصد:'))} <a class="admin-drive-folder-link dir-ltr" href="${esc(folderUrl)}" target="_blank" rel="noopener noreferrer">${esc(targetFolderId)}</a></div>` : ''}
+        ${adminDriveMem.notice ? `<div class="admin-muted" style="color:${adminDriveMem.noticeKind === 'ok' ? 'var(--accent-lime, #c8f36b)' : '#fde68a'}">${esc(adminDriveMem.notice)}</div>` : ''}
+      </div>
+      <div class="admin-drive-bar__actions">
+        ${connected ? `
+          <button type="button" class="btn btn--${needsPicker ? 'primary' : 'outline'} btn--sm" data-admin-drive-pick ${adminDriveMem.picking || adminDriveMem.connecting ? 'disabled' : ''}>
+            ${esc(adminDriveMem.picking ? tr('Opening Picker…', 'در حال باز کردن…') : tr('Select Target Folder', 'تأیید پوشهٔ مقصد'))}
+          </button>
+          <button type="button" class="btn btn--outline btn--sm" data-admin-drive-reconnect ${adminDriveMem.connecting || adminDriveMem.picking ? 'disabled' : ''}>
+            ${esc(adminDriveMem.connecting ? tr('Reconnecting…', 'در حال اتصال…') : tr('Reconnect Drive', 'اتصال مجدد'))}
+          </button>
+          <button type="button" class="btn btn--ghost btn--sm" data-admin-drive-disconnect ${adminDriveMem.connecting || adminDriveMem.picking ? 'disabled' : ''}>
+            ${esc(tr('Disconnect', 'قطع اتصال'))}
+          </button>
+        ` : `
+          <button type="button" class="admin-google-btn" data-admin-drive-connect ${adminDriveMem.connecting ? 'disabled' : ''}>
+            ${renderGoogleMarkSvg()}
+            <span>${esc(adminDriveMem.connecting ? tr('Connecting…', 'در حال اتصال…') : tr('Reconnect Google Drive', 'اتصال / ریکانت به گوگل درایو'))}</span>
+          </button>
+        `}
+      </div>
+    </div>`;
+}
 
 function createEmptyStatRow(playerId = '', teamId = '') {
   return {
@@ -471,6 +1119,7 @@ async function apiJson(url, options = {}) {
     const msg = json?.error || json?.message || `HTTP ${res.status}`;
     const err = new Error(String(msg));
     err.status = res.status;
+    if (json?.code) err.code = String(json.code);
     throw err;
   }
   return json;
@@ -657,6 +1306,7 @@ function renderMatchesTab(data) {
           </div>
           ${state.demoBusy ? `<button type="button" class="btn btn--sm admin-btn-danger" data-cancel-demo>${esc(tr('Cancel', 'لغو پردازش'))}</button>` : ''}
         </div>
+        ${renderAdminDriveBarHtml()}
         ${state.demoError ? `<div class="admin-error-box" role="alert">${esc(state.demoError)}</div>` : ''}
         ${!state.demoPreview ? `
           <div class="admin-form-row">
@@ -728,7 +1378,8 @@ function renderMatchesTab(data) {
           <span class="admin-muted"> — ${esc(tr('Will be archived when you save the match.', 'با زدن دکمه ثبت مسابقه، دمو هم همراه آن آرشیو می‌شود.'))}</span>
         </div>
         <button type="button" class="btn btn--ghost btn--sm" data-discard-demo>${esc(tr('Remove Demo', 'حذف پیوست دمو'))}</button>
-      </div>`
+      </div>
+      ${state.matchEntryMode !== 'demo' ? renderAdminDriveBarHtml() : ''}`
     : '';
 
   const inlineSeriesHtml = state.inlineSeriesOpen
@@ -1563,16 +2214,33 @@ export function renderAdminWorkspaceHtml({ tab = 'matches', data = state.data, l
       <nav class="admin-tabs" role="tablist" aria-label="${esc(tr('Admin sections', 'بخش‌های مدیریت'))}">
         ${tabs.map((t) => `<button type="button" role="tab" aria-selected="${t.key === activeTab ? 'true' : 'false'}" class="admin-tab ${t.key === activeTab ? 'is-active' : ''}" data-admin-tab="${t.key}">${esc(tr(t.en, t.fa))} <span>(${t.count})</span></button>`).join('')}
       </nav>
-      ${state.error ? `<div class="admin-error-box" role="alert">${esc(state.error)}</div>` : ''}
+      ${state.error ? (
+        ADMIN_DRIVE_ERROR_CODES.has(state.lastSaveErrorCode || '')
+          ? `<div class="admin-error-box admin-error-box--with-action" role="alert">
+               <span>${esc(state.error)}</span>
+               <div class="admin-drive-bar__actions">
+                 ${state.lastSaveErrorCode === 'DRIVE_FOLDER_ACCESS_REQUIRED' && getAdminDriveToken()
+                   ? `<button type="button" class="btn btn--primary btn--sm" data-admin-drive-pick ${adminDriveMem.picking ? 'disabled' : ''}>${esc(tr('Select Target Folder', 'تأیید پوشهٔ مقصد'))}</button>`
+                   : ''}
+                 <button type="button" class="admin-google-btn" data-admin-drive-reconnect ${adminDriveMem.connecting ? 'disabled' : ''}>
+                   ${renderGoogleMarkSvg()}
+                   <span>${esc(tr('Reconnect Google Drive', 'اتصال / ریکانت به گوگل درایو'))}</span>
+                 </button>
+               </div>
+             </div>`
+          : `<div class="admin-error-box" role="alert">${esc(state.error)}</div>`
+      ) : ''}
       ${panelHtml}
     </main>`;
 }
 
 async function refreshData() {
-  const [data, linksRes, healthRes] = await Promise.all([
+  const [data, linksRes, healthRes, driveCfgRes, oauthCfgRes] = await Promise.all([
     apiJson('/api/data'),
     state.pin ? apiJson('/api/admin/lobby-links/status', { method: 'POST', body: JSON.stringify({ pin: state.pin }) }).catch(() => null) : Promise.resolve(null),
     state.pin ? apiJson('/api/admin/pipeline-health', { method: 'POST', body: JSON.stringify({ pin: state.pin }) }).catch(() => null) : Promise.resolve(null),
+    state.pin ? apiJson('/api/admin/drive-config', { method: 'POST', body: JSON.stringify({ pin: state.pin }) }).catch(() => null) : Promise.resolve(null),
+    apiJson('/api/firebase-config').catch(() => null),
   ]);
   state.data = normalizeData(data);
   if (Array.isArray(linksRes?.links)) {
@@ -1583,6 +2251,13 @@ async function refreshData() {
     state.pipelineHealth = healthRes;
     state.healthError = '';
   }
+  if (driveCfgRes && driveCfgRes.ok === true) {
+    adminDriveMem.serverCfg = driveCfgRes;
+  }
+  if (oauthCfgRes && typeof oauthCfgRes === 'object') {
+    adminDriveMem.oauthCfg = oauthCfgRes;
+  }
+  void loadAdminGisScript().catch(() => false);
 }
 
 async function fetchPipelineHealth({ showErrors = true } = {}) {
@@ -1703,10 +2378,19 @@ async function copyInviteCode(code) {
 async function saveItem(type, item, { preserveMatchDraft = false } = {}) {
   state.busy = true;
   state.error = '';
+  state.lastSaveErrorCode = '';
   render();
   try {
+    const reqHeaders = {};
+    if (type === 'matches' && item?.demoJobId) {
+      const adminDriveToken = getAdminDriveToken();
+      if (adminDriveToken) {
+        reqHeaders['X-Drive-Access-Token'] = adminDriveToken;
+      }
+    }
     const next = await apiJson('/api/save', {
       method: 'POST',
+      headers: reqHeaders,
       body: JSON.stringify({ pin: state.pin, type, item }),
     });
     state.data = normalizeData(next);
@@ -1727,6 +2411,18 @@ async function saveItem(type, item, { preserveMatchDraft = false } = {}) {
     showToast(tr('Saved successfully.', 'با موفقیت ذخیره شد.'), 'ok');
     return true;
   } catch (err) {
+    const errCode = String(err?.code || '');
+    state.lastSaveErrorCode = errCode;
+    if (errCode === 'DRIVE_TOKEN_EXPIRED' || errCode === 'DRIVE_SCOPE_MISSING') {
+      clearAdminDriveSession();
+      adminDriveMem.notice = err?.message || tr('Google Drive session expired. Please reconnect.', 'نشست گوگل درایو منقضی شده است؛ دوباره متصل شوید.');
+      adminDriveMem.noticeKind = 'warn';
+    } else if (errCode === 'DRIVE_FOLDER_ACCESS_REQUIRED') {
+      adminDriveMem.folderChecked = true;
+      adminDriveMem.folderGranted = false;
+      adminDriveMem.notice = err?.message || tr('Please grant access to the target Drive folder.', 'لطفاً مجوز دسترسی به پوشهٔ مقصد گوگل درایو را تأیید کنید.');
+      adminDriveMem.noticeKind = 'warn';
+    }
     state.error = err?.message || tr('Save failed.', 'ذخیره ناموفق بود.');
     showToast(state.error, 'err');
     return false;
@@ -2314,9 +3010,11 @@ function bindEvents(root) {
 
   root.querySelector('[data-admin-signout]')?.addEventListener('click', () => {
     resetMatchFormState({ discardServerDemo: true });
+    clearAdminDriveSession({ clearConfig: true });
     state.pin = '';
     state.verified = false;
     state.error = '';
+    state.lastSaveErrorCode = '';
     state.lobbyLinks = [];
     state.linksError = '';
     state.latestInvite = null;
@@ -2327,6 +3025,38 @@ function bindEvents(root) {
     state.editingPlayerId = '';
     state.editingCategoryId = '';
     render();
+  });
+
+  root.querySelectorAll('[data-admin-drive-connect]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncMatchFormDraftFromDom(root);
+      syncDraftRowsFromDom(root);
+      void connectAdminGoogleDrive({ switchAccount: false });
+    });
+  });
+
+  root.querySelectorAll('[data-admin-drive-reconnect]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncMatchFormDraftFromDom(root);
+      syncDraftRowsFromDom(root);
+      void connectAdminGoogleDrive({ switchAccount: true });
+    });
+  });
+
+  root.querySelectorAll('[data-admin-drive-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncMatchFormDraftFromDom(root);
+      syncDraftRowsFromDom(root);
+      void grantAdminSecretFolderWithPicker();
+    });
+  });
+
+  root.querySelectorAll('[data-admin-drive-disconnect]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      clearAdminDriveSession();
+      showToast(tr('Google Drive disconnected.', 'اتصال گوگل درایو قطع شد.'), 'ok');
+      render();
+    });
   });
 
   root.querySelector('[data-admin-refresh]')?.addEventListener('click', async () => {
@@ -2345,6 +3075,7 @@ function bindEvents(root) {
       if (VALID_TABS.includes(next)) {
         state.tab = next;
         state.error = '';
+        state.lastSaveErrorCode = '';
         render();
         try {
           window.scrollTo({ top: 0, left: 0, behavior: 'instant' });

@@ -23,7 +23,7 @@ export {
 } from './demo-pipeline/preview-builder.js';
 
 export {
-  getClubSteamPlayerMap, recordClubSteamPlayerMappings, resetClubSteamPlayerMap,
+  getClubSteamPlayerMap, getSteamIdForClubPlayer, recordClubSteamPlayerMappings, resetClubSteamPlayerMap,
 } from './demo-pipeline/club-steam-map.js';
 
 export {

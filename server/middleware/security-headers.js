@@ -43,7 +43,7 @@ export function buildContentSecurityPolicy({ frameAncestors } = {}) {
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https:",
     "connect-src 'self' https://www.googleapis.com https://apis.google.com https://accounts.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.gstatic.com https://*.firebaseio.com wss://*.firebaseio.com https://firebaseinstallations.googleapis.com",
-    "frame-src 'self' https://accounts.google.com https://apis.google.com https://*.firebaseapp.com",
+    "frame-src 'self' https://accounts.google.com https://apis.google.com https://docs.google.com https://drive.google.com https://*.firebaseapp.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self' https://accounts.google.com",

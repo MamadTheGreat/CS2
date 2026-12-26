@@ -606,15 +606,31 @@ export async function listDriveDemoArchives(token, sheetDemoArchives = []) {
     };
 
     try {
-      const directQ = `'${escapeDriveQueryValue(DRIVE_DEMO_FOLDER_ID)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-      const directRes = await googleApiFetch(
-        `${DRIVE_FILES_URL}?q=${encodeURIComponent(directQ)}&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+      const clubRootQ = `'${escapeDriveQueryValue(DRIVE_FOLDER_ID)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+      const clubRootRes = await googleApiFetch(
+        `${DRIVE_FILES_URL}?q=${encodeURIComponent(clubRootQ)}&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`,
         token,
         { method: 'GET' },
         'Google Drive'
       );
-      pushFolders(directRes?.files);
+      const clubDirectFolders = (Array.isArray(clubRootRes?.files) ? clubRootRes.files : []).filter(
+        (f) => String(f?.name || '').trim().toLowerCase() !== String(DRIVE_DEMO_ROOT_NAME || '').trim().toLowerCase()
+      );
+      pushFolders(clubDirectFolders);
     } catch {}
+
+    if (DRIVE_DEMO_FOLDER_ID && DRIVE_DEMO_FOLDER_ID !== DRIVE_FOLDER_ID) {
+      try {
+        const directQ = `'${escapeDriveQueryValue(DRIVE_DEMO_FOLDER_ID)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+        const directRes = await googleApiFetch(
+          `${DRIVE_FILES_URL}?q=${encodeURIComponent(directQ)}&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+          token,
+          { method: 'GET' },
+          'Google Drive'
+        );
+        pushFolders(directRes?.files);
+      } catch {}
+    }
 
     try {
       const rootQ = `name = '${escapeDriveQueryValue(DRIVE_DEMO_ROOT_NAME)}' and '${escapeDriveQueryValue(DRIVE_FOLDER_ID)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;

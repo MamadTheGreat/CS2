@@ -1157,8 +1157,12 @@ export async function mount(ctx) {
   if (destroyed) return { unmount: () => {} };
 
   if (isAuthenticated() && !mustChangePassword()) {
-    if (isLobbyMemberSession() && !isPublicUserSession() && !(getState().clubMatches || []).length) {
-      await syncClubMatches().catch(() => {});
+    if (isLobbyMemberSession() && !isPublicUserSession()) {
+      if (!(getState().clubMatches || []).length) {
+        await syncClubMatches({ force: true }).catch(() => {});
+      } else {
+        void syncClubMatches({ force: true }).catch(() => {});
+      }
     }
     await syncPersonalDriveHint({ autoRefresh: false }).catch(() => false);
     const personalMatches = getState().matches || [];

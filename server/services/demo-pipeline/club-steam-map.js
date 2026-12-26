@@ -67,6 +67,23 @@ export function getClubSteamPlayerMap() {
   return out;
 }
 
+export function getSteamIdForClubPlayer(sitePlayerId) {
+  const targetPid = clean(sitePlayerId, 80);
+  if (!targetPid) return '';
+  const store = loadStoreFromDisk();
+  let bestSid = '';
+  let bestTime = -1;
+  for (const [sid, entry] of store.entries()) {
+    if (String(entry?.sitePlayerId || '') !== targetPid) continue;
+    const t = entry?.updatedAt ? (Date.parse(entry.updatedAt) || 0) : 0;
+    if (!bestSid || t >= bestTime) {
+      bestSid = sid;
+      bestTime = t;
+    }
+  }
+  return bestSid;
+}
+
 export function recordClubSteamPlayerMappings(playerMapObj, previewPlayers = []) {
   if (!playerMapObj || typeof playerMapObj !== 'object' || Array.isArray(playerMapObj)) return 0;
   const store = loadStoreFromDisk();

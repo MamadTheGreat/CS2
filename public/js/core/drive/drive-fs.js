@@ -759,9 +759,9 @@ export async function linkExistingDriveFolderWithPicker() {
   }
 
   const cfg = authState.cfg || {};
-  const appId = String(
-    cfg.messagingSenderId || (cfg.oAuthClientId ? String(cfg.oAuthClientId).split('-')[0] : '') || ''
-  ).trim();
+  const activeClientId = String(cfg.personalDriveOAuthClientId || cfg.oAuthClientId || '').trim();
+  const clientProjMatch = activeClientId.match(/^(\d{6,})-/);
+  const appId = String(clientProjMatch?.[1] || cfg.messagingSenderId || '').trim();
   const pickerNs = window.google?.picker;
   if (!pickerNs?.PickerBuilder || !appId) {
     throw new Error(
@@ -783,6 +783,10 @@ export async function linkExistingDriveFolderWithPicker() {
         .setQuery(INDEX_FILE_NAME)
         .setMode(pickerNs.DocsViewMode.LIST);
 
+      const pickerOrigin =
+        window.location?.ancestorOrigins && window.location.ancestorOrigins.length > 0
+          ? window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1]
+          : window.location?.origin || '';
       const builder = new pickerNs.PickerBuilder()
         .setAppId(appId)
         .setOAuthToken(token)
@@ -803,6 +807,9 @@ export async function linkExistingDriveFolderWithPicker() {
             resolve(null);
           }
         });
+      if (pickerOrigin && typeof builder.setOrigin === 'function') {
+        builder.setOrigin(pickerOrigin);
+      }
 
       const picker = builder.build();
       picker.setVisible(true);
