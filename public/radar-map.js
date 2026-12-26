@@ -927,7 +927,7 @@
               }
             }
           } else if (evType === 'smoke' || evType === 'fire' || evType === 'utility' || evType === 'flash' || evType === 'he') {
-            if (throws.length > 0 && (evType === 'smoke' || evType === 'fire')) continue;
+            if (throws.length > 0 && (evType === 'smoke' || evType === 'fire' || evType === 'flash' || evType === 'he')) continue;
             const uPid = ev.actor_id || ev.player_id || ev.actor_player_id || null;
             if (!hasPlayerFilter || !uPid || String(uPid) === focusPid) {
               const pos = readEventRadarPos(mapKey, ev.radar_position, ev.position, qUnits);

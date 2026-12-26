@@ -2425,14 +2425,15 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
 
     const util = metrics.utility?.throws || {};
     const failedUtil = metrics.utility?.failed_throws || {};
-    const smokeThrows = util.smokegrenade ?? util.smoke ?? util.smokes ?? 0;
-    const flashThrows = util.flashbang ?? util.flash ?? util.flashes ?? 0;
-    const molotovThrows = util.molotov_inc ?? util.molotov ?? util.incendiary ?? util.fire ?? 0;
-    const heThrows = util.hegrenade ?? util.he ?? 0;
+    const smokeThrows = util.smokegrenade ?? util.smoke ?? util.smokes ?? null;
+    const flashThrows = util.flashbang ?? util.flash ?? util.flashes ?? null;
+    const molotovThrows = util.molotov_inc ?? util.molotov ?? util.incendiary ?? util.fire ?? null;
+    const heThrows = util.hegrenade ?? util.he ?? null;
     const flashFailed = failedUtil.flashbang ?? 0;
     const molotovFailed = (failedUtil.molotov || 0) + (failedUtil.incgrenade || 0) + (failedUtil.molotov_inc || 0);
     const heFailed = failedUtil.hegrenade ?? 0;
-    const fmtUtilCount = (total, failedCount) => {
+    const fmtUtilCount = (total, failedCount = 0) => {
+      if (total === null || total === undefined) return '—';
       const base = fmtDigits(total);
       if (failedCount > 0) {
         return isFa
@@ -2481,7 +2482,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       <section class="card stack stack--sm">
         <h2 class="text-sm">${esc(isFa ? 'یوتیلیتی' : 'Utility Summary')}</h2>
         <div class="match-kv-grid">
-          <div class="match-kv"><span>${esc(isFa ? 'اسموک' : 'Smokes')}</span><b>${esc(fmtDigits(smokeThrows))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'اسموک' : 'Smokes')}</span><b>${esc(fmtUtilCount(smokeThrows))}</b></div>
           <div class="match-kv"><span>${esc(isFa ? 'فلش' : 'Flashes')}</span><b>${esc(fmtUtilCount(flashThrows, flashFailed))}</b></div>
           <div class="match-kv"><span>${esc(isFa ? 'مولوتف/آتش' : 'Molotov / Incendiary')}</span><b>${esc(fmtUtilCount(molotovThrows, molotovFailed))}</b></div>
           <div class="match-kv"><span>${esc(isFa ? 'نارنجک HE' : 'HE Grenades')}</span><b>${esc(fmtUtilCount(heThrows, heFailed))}</b></div>

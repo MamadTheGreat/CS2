@@ -4116,8 +4116,20 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
           ev.attacker_steamid = orphanPlayerInfo.steamid;
           ev.attacker_name = orphanPlayerInfo.name;
         }
-      } else if (en === 'weapon_fire' || en === 'item_purchase' || en === 'grenade_thrown' || en === 'smokegrenade_detonate' || en === 'inferno_startburn' || en === 'bomb_planted' || en === 'bomb_defused' || en === 'round_mvp') {
-        if ((ev.user_steamid === '0' || ev.user_steamid === null) && !ev.user_name) {
+      } else if (
+        en === 'weapon_fire' ||
+        en === 'item_purchase' ||
+        en === 'grenade_thrown' ||
+        en === 'smokegrenade_detonate' ||
+        en === 'flashbang_detonate' ||
+        en === 'hegrenade_detonate' ||
+        en === 'decoy_detonate' ||
+        en === 'inferno_startburn' ||
+        en === 'bomb_planted' ||
+        en === 'bomb_defused' ||
+        en === 'round_mvp'
+      ) {
+        if (!sidStr(ev.user_steamid) && !ev.user_name) {
           ev.user_steamid = orphanPlayerInfo.steamid;
           ev.user_name = orphanPlayerInfo.name;
         }
@@ -4794,12 +4806,30 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       start_tick: num(s.tick),
       end_tick: num(s.tick) + 20 * tickRate,
       round_num: findRoundNumForTick(s.tick, s.total_rounds_played),
+      entity_id: s.entityid ?? s.entity_id ?? null,
       thrower_steamid: sidStr(s.user_steamid),
       type: 'smoke',
       x: s.x ?? null,
       y: s.y ?? null,
       z: s.z ?? null,
     }));
+
+  const mapDetonateRows = (rows, normType) => (rows || [])
+    .filter(isLiveTick)
+    .map((d) => ({
+      tick: num(d.tick),
+      round_num: findRoundNumForTick(d.tick, d.total_rounds_played),
+      entity_id: d.entityid ?? d.entity_id ?? null,
+      thrower_steamid: sidStr(d.user_steamid),
+      type: normType,
+      x: d.x ?? null,
+      y: d.y ?? null,
+      z: d.z ?? null,
+    }));
+
+  const flashDetonations = mapDetonateRows(eventTables.flashbang_detonate, 'flashbang');
+  const heDetonations = mapDetonateRows(eventTables.hegrenade_detonate, 'hegrenade');
+  const decoyDetonations = mapDetonateRows(eventTables.decoy_detonate, 'decoy');
 
   const fires = (eventTables.inferno_startburn || [])
     .filter(isLiveTick)
@@ -5939,6 +5969,15 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     eventTables,
     eventCounts,
     availableEvents,
+    eventAvailability: {
+      player_blind: availableEvents.length ? availableSet.has('player_blind') : null,
+      flashbang_detonate: availableEvents.length ? availableSet.has('flashbang_detonate') : null,
+    },
+    eventDetonations: {
+      flashes: flashDetonations,
+      hes: heDetonations,
+      decoys: decoyDetonations,
+    },
     roundTickSideLookup,
     roundStartScoreByRn,
     roundEndScoreByRn,
@@ -6760,11 +6799,52 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     });
   }
 
+  const detonateRowsForRecovery = [
+    ...(Array.isArray(parsed.eventDetonations?.flashes) ? parsed.eventDetonations.flashes : []),
+    ...(Array.isArray(parsed.eventDetonations?.hes) ? parsed.eventDetonations.hes : []),
+    ...(Array.isArray(parsed.eventDetonations?.decoys) ? parsed.eventDetonations.decoys : []),
+    ...smokes.map((s) => ({
+      tick: num(s.start_tick ?? s.tick),
+      round_num: roundForRow(s),
+      entity_id: s.entity_id ?? null,
+      thrower_steamid: sidStr(s.thrower_steamid),
+      type: 'smokegrenade',
+      x: s.x ?? null,
+      y: s.y ?? null,
+      z: s.z ?? null,
+    })),
+  ];
+
+  // Build entity -> detonate z fallback so null-z projectile trajectories preserve real 3D height
+  const detonateZByEntKey = new Map();
+  for (const det of detonateRowsForRecovery) {
+    const rn = det.round_num != null ? det.round_num : roundForRow(det);
+    const entRaw = det.entity_id;
+    const entTrimmed = entRaw != null ? String(entRaw).trim() : '';
+    const entStr = entTrimmed !== '' && entTrimmed !== '0' ? entTrimmed : null;
+    const dz = finiteOrNull(det.z);
+    if (rn != null && entStr && dz != null) {
+      const dType = normalizeUtilityType(det.type);
+      detonateZByEntKey.set(`${rn}|ent:${entStr}|${dType}`, dz);
+    }
+  }
+
   const utilityByRound = new Map();
   let skippedTraj = 0;
   for (const grp of grenadeGroups) {
     grp.points.sort((a, b) => num(a.tick) - num(b.tick));
-    const validPts = grp.points.filter((pt) => pt && pt.x != null && pt.y != null && pt.z != null);
+    const fallbackZ = grp.entityId != null
+      ? (detonateZByEntKey.get(`${grp.rn}|ent:${String(grp.entityId).trim()}|${grp.type}`) ?? 0)
+      : 0;
+    const validPts = [];
+    for (const pt of grp.points) {
+      if (!pt) continue;
+      const px = finiteOrNull(pt.x ?? pt.X);
+      const py = finiteOrNull(pt.y ?? pt.Y);
+      if (px == null || py == null) continue;
+      const pz = finiteOrNull(pt.z ?? pt.Z);
+      validPts.push(pz != null ? pt : { ...pt, z: fallbackZ });
+    }
     if (!validPts.length) {
       skippedTraj += 1;
       continue;
@@ -6827,6 +6907,113 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       trajectory,
     });
     utilityByRound.set(grp.rn, list);
+  }
+
+  // Recover throws whose projectiles were omitted by parseGrenades (e.g. orphan players or null-coord smoke rows in POV demos)
+  let recoveredDetonateThrowsCount = 0;
+  let recoveredNonSmokeThrowsCount = 0;
+  const matchDetEntityWindow = Math.round(tickRate * 25);
+  const matchDetPlayerWindow = Math.round(tickRate * 3.5);
+  const matchDetSpatialWindow = Math.round(tickRate * 1.5);
+  const findThrownOriginWithTick = (rn, sid, rawType, detTick) => {
+    if (rn == null || !sid) return null;
+    const normType = normalizeUtilityType(rawType);
+    const candidateKeys = normType === 'molotov' || normType === 'incgrenade'
+      ? [`${rn}|${sid}|molotov`, `${rn}|${sid}|incgrenade`]
+      : [`${rn}|${sid}|${normType}`];
+    const maxWindow = Math.round(tickRate * 14);
+    let best = null;
+    let bestDt = Infinity;
+    for (const k of candidateKeys) {
+      const list = thrownOriginByKey.get(k);
+      if (!list) continue;
+      for (const item of list) {
+        if (item.used) continue;
+        const dt = detTick - item.tick;
+        if (dt >= -Math.round(tickRate * 0.5) && dt <= maxWindow && Math.abs(dt) < bestDt) {
+          best = item;
+          bestDt = Math.abs(dt);
+        }
+      }
+    }
+    if (best) best.used = true;
+    return best ? { tick: best.tick, pos: best.pos } : null;
+  };
+  for (const det of detonateRowsForRecovery) {
+    const rn = det.round_num != null ? det.round_num : roundForRow(det);
+    if (rn == null) continue;
+    const normType = normalizeUtilityType(det.type);
+    if (!normType || (normType === 'smokegrenade' && grenades.length === 0)) continue;
+    const dx = finiteOrNull(det.x);
+    const dy = finiteOrNull(det.y);
+    if (dx == null || dy == null) continue;
+    const dz = finiteOrNull(det.z) ?? 0;
+    const detTick = Math.max(0, Math.round(num(det.tick)));
+    const rawEnt = det.entity_id;
+    const entTrimmed = rawEnt != null ? String(rawEnt).trim() : '';
+    const entStr = entTrimmed !== '' && entTrimmed !== '0' ? entTrimmed : null;
+    const entVal = entStr == null
+      ? null
+      : (typeof rawEnt === 'number' && Number.isFinite(rawEnt) ? Math.trunc(rawEnt) : entStr);
+    const sid = sidStr(det.thrower_steamid);
+    const detPid = sid ? `steam:${sid}` : null;
+    const list = utilityByRound.get(rn) || [];
+    const alreadyExists = list.some((ut) => {
+      if (normalizeUtilityType(ut.utility_type) !== normType) return false;
+      const utTick = ut.detonate_tick != null ? num(ut.detonate_tick) : num(ut.throw_tick);
+      if (entStr && ut.entity_id != null && String(ut.entity_id).trim() === entStr && Math.abs(utTick - detTick) <= matchDetEntityWindow) {
+        return true;
+      }
+      if (detPid && ut.player_id === detPid && Math.abs(utTick - detTick) <= matchDetPlayerWindow) {
+        return true;
+      }
+      if ((!ut.player_id || !detPid) && Math.abs(utTick - detTick) <= matchDetSpatialWindow && ut.end_position) {
+        const dist = Math.hypot(num(ut.end_position.x) - dx, num(ut.end_position.y) - dy);
+        if (dist < 96) return true;
+      }
+      return false;
+    });
+    if (alreadyExists) continue;
+
+    const endPos = { x: dx, y: dy, z: dz };
+    const originMatch = findThrownOriginWithTick(rn, sid, normType, detTick);
+    const startPos = originMatch?.pos || endPos;
+    const throwTick = originMatch ? Math.max(0, Math.min(detTick, Math.round(num(originMatch.tick)))) : detTick;
+    const trajectory = encodeDeltaTrajectory([{ tick: detTick, x: dx, y: dy, z: dz }], {
+      scale,
+      maxPoints: DEEP_TRAJECTORY_MAX_POINTS,
+      throwOrigin: originMatch?.pos || null,
+      throwTick,
+    });
+    if (!trajectory) continue;
+
+    const startCallout = resolveCalloutQuiet(startPos);
+    const endCallout = resolveAndCountCallout(endPos);
+    const startRadarPos = resolveRadarQuiet(startPos);
+    const endRadarPos = resolveAndCountRadar(endPos);
+    list.push({
+      throw_id: `r${rn}:u${list.length + 1}`,
+      dedupe_key: `det:${rn}:${entStr || sid || 'unknown'}:${normType}:${detTick}`,
+      entity_id: entVal,
+      player_id: detPid,
+      utility_type: normType,
+      throw_tick: throwTick,
+      detonate_tick: detTick,
+      start_position: startPos,
+      end_position: endPos,
+      ...(startCallout !== null ? { start_area_callout: startCallout } : {}),
+      ...(endCallout !== null ? { end_area_callout: endCallout } : {}),
+      ...(startRadarPos ? { start_radar_position: startRadarPos } : {}),
+      ...(endRadarPos ? { end_radar_position: endRadarPos } : {}),
+      trajectory,
+    });
+    utilityByRound.set(rn, list);
+    recoveredDetonateThrowsCount += 1;
+    if (normType !== 'smokegrenade') recoveredNonSmokeThrowsCount += 1;
+  }
+
+  if (recoveredDetonateThrowsCount > 0) {
+    warnings.push(`Recovered ${recoveredDetonateThrowsCount} utility throw(s) from detonate events omitted by grenade trajectory decoding.`);
   }
   if (skippedTraj) {
     warnings.push(`${skippedTraj} grenade trajectory group(s) lacked coordinates and were omitted.`);
@@ -7915,10 +8102,15 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   }
   const hasDeathInventoryDataset = deathInventoriesRaw.some((di) => Array.isArray(di?.items)) || killVictimInvLookup.size > 0;
 
-  const hasGrenadeDataset = grenades.length > 0;
+  const hasGrenadeDataset = grenades.length > 0 || recoveredNonSmokeThrowsCount > 0;
   const hasSmokeDetonationsOnly = !hasGrenadeDataset && smokes.length > 0;
-  const hasFlashThrows = grenadeGroups.some((g) => g.type === 'flashbang');
-  const blindsDatasetAvailable = blinds.length > 0 || (Array.isArray(parsed.datasets?.blinds) && hasFlashThrows);
+  const hasScoreboardBlindsMismatch = blinds.length === 0 && statsRows.some((s) => num(s?.enemies_flashed) > 0);
+  const playerBlindEventAvailable = parsed.eventAvailability?.player_blind;
+  const blindsDatasetAvailable = blinds.length > 0 || (
+    playerBlindEventAvailable === true &&
+    Array.isArray(parsed.datasets?.blinds) &&
+    !hasScoreboardBlindsMismatch
+  );
   const damagesDatasetAvailable = damages.length > 0;
   const firesDatasetAvailable = fires.length > 0;
   const throwsDatasetAvailable = hasGrenadeDataset || hasSmokeDetonationsOnly;
@@ -9348,7 +9540,12 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         utility_summary: {
           status: utilSummaryStatus,
           throws: playerThrowsSummary,
-          ...(hasFailedEval ? { failed_throws: { ...pFailedThrows } } : {}),
+          ...(hasFailedEval ? {
+            failed_throws: {
+              ...pFailedThrows,
+              ...(!blindsDatasetAvailable ? { flashbang: null } : {}),
+            },
+          } : {}),
           flash_assists: kills.length ? (flashAssistsByP.get(pid) || 0) : null,
           effective_blinds: blindsDatasetAvailable ? (effectiveBlindsByP.get(pid) || 0) : null,
           enemy_blinds: blindsDatasetAvailable ? (enemyBlindsByP.get(pid) || 0) : null,
