@@ -17,6 +17,7 @@ import {
 import { createGlobalApiRateLimiter } from './server/middleware/rate-limit.js';
 import { createAuthGuards } from './server/middleware/auth.js';
 import { redactApiKeySecrets } from './server/services/byok.js';
+import { redactAllGeminiEnvSecrets } from './server/services/gemini.js';
 import { redactSyncSecrets } from './server/services/sync-vault.js';
 import { redactFaceitSecrets } from './server/services/faceit.js';
 import { syncPollingScheduler } from './server/services/sync-scheduler.js';
@@ -98,7 +99,7 @@ registerSyncRoutes(app, { requirePlayerAuth });
 registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight });
 
 const redactAllServerSecrets = (val) =>
-  redactFaceitSecrets(redactSyncSecrets(redactApiKeySecrets(val)));
+  redactFaceitSecrets(redactSyncSecrets(redactAllGeminiEnvSecrets(redactApiKeySecrets(val))));
 
 app.use('/api', createApiNotFoundHandler());
 app.use(createCentralErrorHandler({ redactSecrets: redactAllServerSecrets }));

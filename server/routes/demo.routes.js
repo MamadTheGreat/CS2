@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import { extractScoreboardWithFallback } from '../services/gemini.js';
+import { extractScoreboardWithFallback, hasConfiguredGeminiApiKey } from '../services/gemini.js';
 import {
   DEMO_TEMP_ROOT,
   DEMO_MAX_UPLOAD_MB,
@@ -108,7 +108,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       }
 
       const locale = auth.locale || resolveRequestLocale(req);
-      if (!String(process.env.GEMINI_API_KEY || '').trim()) {
+      if (!hasConfiguredGeminiApiKey()) {
         throw createError(tServer(locale, 'geminiKeyMissing'), 503);
       }
 

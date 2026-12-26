@@ -25289,6 +25289,202 @@ console.log('[130] Regression: Scoreboard OCR multi-model fallback on 429 quota 
   );
 }
 
+console.log('[131] Regression: Multi-key Gemini API pool (GEMINI_API_KEY / _2 / _3 / _KEYS) rotation & cooldown');
+{
+  let ok131 = false;
+  let detail131 = '';
+  const savedEnv131 = {
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_API_KEYS: process.env.GEMINI_API_KEYS,
+    GEMINI_API_KEY_1: process.env.GEMINI_API_KEY_1,
+    GEMINI_API_KEY_2: process.env.GEMINI_API_KEY_2,
+    GEMINI_API_KEY_3: process.env.GEMINI_API_KEY_3,
+  };
+  let geminiMod131 = null;
+  try {
+    geminiMod131 = await import('../../server/services/gemini.js');
+    geminiMod131.resetGeminiKeyPoolForTest();
+
+    // 1) Parsing comma-separated, numbered _2/_3, GEMINI_API_KEYS, deduplicating, and key-2-only mode
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEYS;
+    delete process.env.GEMINI_API_KEY_1;
+    process.env.GEMINI_API_KEY_2 = 'TEST_KEY_TWO_1234567890';
+    delete process.env.GEMINI_API_KEY_3;
+    const key2OnlyActive131 = geminiMod131.hasConfiguredGeminiApiKey() && geminiMod131.getConfiguredGeminiApiKeys().length === 1;
+
+    process.env.GEMINI_API_KEY = 'TEST_KEY_ONE_1234567890';
+    process.env.GEMINI_API_KEYS = 'TEST_KEY_TWO_1234567890, TEST_KEY_THREE_123456';
+    process.env.GEMINI_API_KEY_3 = 'TEST_KEY_THREE_123456';
+    const parsedKeys131 = geminiMod131.getConfiguredGeminiApiKeys();
+    const parsedOrderOk131 =
+      parsedKeys131.length === 3 &&
+      parsedKeys131[0] === 'TEST_KEY_ONE_1234567890' &&
+      parsedKeys131[1] === 'TEST_KEY_TWO_1234567890' &&
+      parsedKeys131[2] === 'TEST_KEY_THREE_123456';
+
+    // 2) Rotation on 429 + per-model cooldown skipping exhausted keys on next call
+    geminiMod131.resetGeminiKeyPoolForTest();
+    const callTrace131 = [];
+    const poolClient131 = geminiMod131.getGeminiClient('fa', '', {
+      createClient: (apiKey) => ({
+        interactions: {
+          create: async (req) => {
+            callTrace131.push(`${apiKey}:${req.model}`);
+            if (req.model === 'gemini-4-hydrogen' && (apiKey === 'TEST_KEY_ONE_1234567890' || apiKey === 'TEST_KEY_TWO_1234567890')) {
+              const e = new Error('RESOURCE_EXHAUSTED: FreeTier limit 20');
+              e.status = 429;
+              throw e;
+            }
+            return { output_text: JSON.stringify({ team1Players: [], team2Players: [] }) };
+          },
+        },
+        models: { generateContent: async () => ({}), embedContent: async () => ({}) },
+      }),
+    });
+
+    await poolClient131.interactions.create({ model: 'gemini-4-hydrogen', input: 'hi', store: false });
+    await poolClient131.interactions.create({ model: 'gemini-4-hydrogen', input: 'hi2', store: false });
+    await poolClient131.interactions.create({ model: 'gemini-helium', input: 'hi3', store: false });
+
+    const expectedTrace131 = [
+      'TEST_KEY_ONE_1234567890:gemini-4-hydrogen',
+      'TEST_KEY_TWO_1234567890:gemini-4-hydrogen',
+      'TEST_KEY_THREE_123456:gemini-4-hydrogen',
+      'TEST_KEY_THREE_123456:gemini-4-hydrogen',
+      'TEST_KEY_ONE_1234567890:gemini-helium',
+    ];
+    const rotationAndCooldownOk131 = JSON.stringify(callTrace131) === JSON.stringify(expectedTrace131);
+
+    // 3) Exhausting all 3 keys on gemini-4-hydrogen causes extractScoreboardWithFallback to step to gemini-helium with Key 1
+    geminiMod131.resetGeminiKeyPoolForTest();
+    const ocrTrace131 = [];
+    const ocrClient131 = geminiMod131.getGeminiClient('fa', '', {
+      createClient: (apiKey) => ({
+        interactions: {
+          create: async (req) => {
+            ocrTrace131.push(`${apiKey}:${req.model}`);
+            if (req.model === 'gemini-4-hydrogen') {
+              const e = new Error('RESOURCE_EXHAUSTED: FreeTier limit 20');
+              e.status = 429;
+              throw e;
+            }
+            return {
+              output_text: JSON.stringify({
+                mapName: 'Inferno',
+                team1Score: 13,
+                team2Score: 11,
+                team1Players: [],
+                team2Players: [],
+                detectedStandardPage: true,
+                detectedCycleStatsPage: false,
+                warnings: [],
+              }),
+            };
+          },
+        },
+      }),
+    });
+    const ocrRes131 = await geminiMod131.extractScoreboardWithFallback({
+      images: [{ mimeType: 'image/png', base64Data: 'AAAA' }],
+      promptText: 'parse',
+      locale: 'fa',
+      aiClient: ocrClient131,
+      attempts: [
+        { model: 'gemini-4-hydrogen', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'low' },
+        { model: 'gemini-helium', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'minimal' },
+      ],
+    });
+    const ocrCrossModelOk131 =
+      ocrRes131.modelUsed === 'gemini-helium' &&
+      ocrTrace131.filter((x) => x.endsWith(':gemini-4-hydrogen')).length === 3 &&
+      ocrTrace131[ocrTrace131.length - 1] === 'TEST_KEY_ONE_1234567890:gemini-helium';
+
+    // 4) 403 invalid key rotates to next healthy key, while personal BYOK override stays strictly isolated
+    geminiMod131.resetGeminiKeyPoolForTest();
+    const authRotateCalls131 = [];
+    const authClient131 = geminiMod131.getGeminiClient('fa', '', {
+      createClient: (apiKey) => ({
+        interactions: {
+          create: async () => {
+            authRotateCalls131.push(apiKey);
+            if (apiKey === 'TEST_KEY_ONE_1234567890') {
+              const e = new Error('PERMISSION_DENIED: API_KEY_INVALID');
+              e.status = 403;
+              throw e;
+            }
+            return { output_text: 'OK' };
+          },
+        },
+      }),
+    });
+    const authRes131 = await authClient131.interactions.create({ model: 'gemini-helium', input: 'hi', store: false });
+
+    const byokCalls131 = [];
+    const byokClient131 = geminiMod131.getGeminiClient('fa', 'BYOK_PERSONAL_ONLY_KEY_999', {
+      createClient: (apiKey) => ({
+        interactions: {
+          create: async () => {
+            byokCalls131.push(apiKey);
+            const e = new Error('RESOURCE_EXHAUSTED');
+            e.status = 429;
+            throw e;
+          },
+        },
+      }),
+    });
+    let byokThrew131 = false;
+    try {
+      await byokClient131.interactions.create({ model: 'gemini-helium', input: 'hi', store: false });
+    } catch {
+      byokThrew131 = true;
+    }
+    const authAndByokIsolationOk131 =
+      authRes131.output_text === 'OK' &&
+      authRotateCalls131.length === 2 &&
+      byokThrew131 &&
+      byokCalls131.length === 1 &&
+      byokCalls131[0] === 'BYOK_PERSONAL_ONLY_KEY_999';
+
+    // 5) Secret redaction covers all env keys & demo.routes.js checks hasConfiguredGeminiApiKey
+    const redactedSample131 = geminiMod131.redactAllGeminiEnvSecrets(
+      'err k1=TEST_KEY_ONE_1234567890 k2=TEST_KEY_TWO_1234567890 k3=TEST_KEY_THREE_123456'
+    );
+    const demoRoutesSrc131 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/demo.routes.js'), 'utf8');
+    const redactionAndRouteOk131 =
+      !redactedSample131.includes('TEST_KEY_ONE_1234567890') &&
+      !redactedSample131.includes('TEST_KEY_TWO_1234567890') &&
+      !redactedSample131.includes('TEST_KEY_THREE_123456') &&
+      demoRoutesSrc131.includes('hasConfiguredGeminiApiKey()');
+
+    ok131 = Boolean(
+      key2OnlyActive131 &&
+      parsedOrderOk131 &&
+      rotationAndCooldownOk131 &&
+      ocrCrossModelOk131 &&
+      authAndByokIsolationOk131 &&
+      redactionAndRouteOk131
+    );
+    detail131 = `key2Only=${key2OnlyActive131}, order=${parsedOrderOk131}, rotate=${rotationAndCooldownOk131}, ocrCross=${ocrCrossModelOk131}, authByok=${authAndByokIsolationOk131}, redactRoute=${redactionAndRouteOk131}`;
+  } catch (err) {
+    ok131 = false;
+    detail131 = err?.stack || err?.message || String(err);
+  } finally {
+    geminiMod131?.resetGeminiKeyPoolForTest?.();
+    for (const [k, v] of Object.entries(savedEnv131)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+
+  assert(
+    ok131,
+    'Regression [131]: Multi-key Gemini pool (GEMINI_API_KEY, _2, _3, _KEYS) rotates keys on 429/403, isolates BYOK, and redacts all keys',
+    detail131,
+    'Multi-key Gemini API pool & rotation checks PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

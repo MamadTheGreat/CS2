@@ -2,10 +2,11 @@
  * Centralizes GoogleGenAI client creation, timeout wrappers, retry classification,
  * BYOK key verification, output_text extraction, and allowlisted coach tool wiring.
  */
+import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { normalizeServerLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
-import { redactApiKeySecrets, extractGeminiErrorInfo, mapByokUpstreamError } from './byok.js';
+import { redactApiKeySecrets, maskGeminiApiKey, extractGeminiErrorInfo, mapByokUpstreamError } from './byok.js';
 import {
   ALLOWLISTED_COACH_TOOLS,
   ALLOWLISTED_COACH_TOOL_NAMES,
@@ -52,15 +53,204 @@ export const COACH_TOOL_DEFAULTS = Object.freeze({
   defaultMode: 'proposal',
 });
 
-export function getGeminiClient(locale = 'fa', apiKeyOverride = '') {
-  const apiKey = String(apiKeyOverride || '').trim() || process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+const GEMINI_KEY_COOLDOWN_MAX_ENTRIES = 100;
+const geminiKeyCooldownMap = new Map();
+
+function parseGeminiKeyList(raw) {
+  const out = [];
+  for (const part of String(raw || '').split(/[,;\r\n]+/)) {
+    const cleaned = part.trim().replace(/^['"]+|['"]+$/g, '').trim();
+    if (cleaned) out.push(cleaned);
+  }
+  return out;
+}
+
+export function getConfiguredGeminiApiKeys() {
+  const seen = new Set();
+  const orderedSources = [
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEYS,
+  ];
+  for (let i = 1; i <= 10; i++) {
+    orderedSources.push(process.env[`GEMINI_API_KEY_${i}`]);
+  }
+  for (const src of orderedSources) {
+    for (const key of parseGeminiKeyList(src)) {
+      if (!seen.has(key)) seen.add(key);
+    }
+  }
+  return Array.from(seen);
+}
+
+export function hasConfiguredGeminiApiKey() {
+  return getConfiguredGeminiApiKeys().length > 0;
+}
+
+export function redactAllGeminiEnvSecrets(text) {
+  let out = redactApiKeySecrets(text);
+  for (const key of getConfiguredGeminiApiKeys()) {
+    out = redactApiKeySecrets(out, key);
+  }
+  return out;
+}
+
+function hashGeminiKey(key) {
+  return crypto.createHash('sha256').update(String(key || '')).digest('hex').slice(0, 16);
+}
+
+function getGeminiKeyCooldown(key, model = '') {
+  const now = Date.now();
+  const keyHash = hashGeminiKey(key);
+  const scopes = model ? [`${keyHash}:*`, `${keyHash}:${model}`] : [`${keyHash}:*`];
+  for (const mapKey of scopes) {
+    const entry = geminiKeyCooldownMap.get(mapKey);
+    if (!entry) continue;
+    if (now >= entry.untilMs) {
+      geminiKeyCooldownMap.delete(mapKey);
+      continue;
+    }
+    return entry;
+  }
+  return null;
+}
+
+function markGeminiKeyCooldown(key, modelScope, durationMs, status = 429, message = '') {
+  if (geminiKeyCooldownMap.size >= GEMINI_KEY_COOLDOWN_MAX_ENTRIES) {
+    const firstKey = geminiKeyCooldownMap.keys().next().value;
+    if (firstKey) geminiKeyCooldownMap.delete(firstKey);
+  }
+  const keyHash = hashGeminiKey(key);
+  const scope = String(modelScope || '*').trim() || '*';
+  geminiKeyCooldownMap.set(`${keyHash}:${scope}`, {
+    untilMs: Date.now() + Math.max(5_000, Number(durationMs) || 60_000),
+    status,
+    message: redactAllGeminiEnvSecrets(String(message || '')).slice(0, 180),
+  });
+}
+
+export function resetGeminiKeyPoolForTest() {
+  geminiKeyCooldownMap.clear();
+}
+
+function classifyKeyRotationError(err, key = '') {
+  const info = extractGeminiErrorInfo(err, key);
+  const isAuthOrKeyInvalid =
+    /API_KEY_INVALID|API key not valid|invalid api key|PERMISSION_DENIED|FAILED_PRECONDITION|location is not supported/i.test(info.combined) ||
+    info.status === 403;
+  const isQuotaOrRateLimit =
+    info.status === 429 ||
+    /RESOURCE_EXHAUSTED|quota|rate limit/i.test(info.combined);
+  return {
+    rotate: isAuthOrKeyInvalid || isQuotaOrRateLimit,
+    isAuthOrKeyInvalid,
+    isQuotaOrRateLimit,
+    info,
+  };
+}
+
+export function getGeminiClient(locale = 'fa', apiKeyOverride = '', options = {}) {
+  const createClient = typeof options?.createClient === 'function' ? options.createClient : null;
+  const buildRawClient = (apiKey) =>
+    createClient
+      ? createClient(apiKey)
+      : new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+
+  const override = String(apiKeyOverride || '').trim();
+  if (override) {
+    return buildRawClient(override);
+  }
+
+  const keys = getConfiguredGeminiApiKeys();
+  if (!keys.length) {
     throw createError(tServer(locale, 'geminiKeyMissing'), 503);
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+  if (keys.length === 1 && !createClient) {
+    return buildRawClient(keys[0]);
+  }
+
+  const runWithKeyPool = async (model, execFn) => {
+    const currentKeys = getConfiguredGeminiApiKeys();
+    const candidateList = currentKeys.length ? currentKeys : keys;
+    const activeKeys = [];
+    let newestCooldownEntry = null;
+    for (const k of candidateList) {
+      const cd = getGeminiKeyCooldown(k, model);
+      if (cd) {
+        if (!newestCooldownEntry || cd.untilMs > newestCooldownEntry.untilMs) {
+          newestCooldownEntry = cd;
+        }
+      } else {
+        activeKeys.push(k);
+      }
+    }
+
+    if (!activeKeys.length) {
+      const cdStatus = newestCooldownEntry?.status || 429;
+      const cdErr = createError(
+        newestCooldownEntry?.message ||
+          (cdStatus === 403
+            ? 'PERMISSION_DENIED: All configured Gemini API keys failed authorization'
+            : 'RESOURCE_EXHAUSTED: All configured Gemini API keys reached quota cooldown'),
+        cdStatus
+      );
+      cdErr.fromKeyPoolCooldown = true;
+      throw cdErr;
+    }
+
+    let lastErr = null;
+    for (let idx = 0; idx < activeKeys.length; idx++) {
+      const key = activeKeys[idx];
+      const rawClient = buildRawClient(key);
+      try {
+        return await execFn(rawClient, key);
+      } catch (err) {
+        const classified = classifyKeyRotationError(err, key);
+        if (!classified.rotate) {
+          throw err;
+        }
+        lastErr = err;
+        const isDailyQuota = /PerDay|FreeTier|retryDelay|GenerateRequestsPerDay/i.test(classified.info.combined);
+        if (classified.isAuthOrKeyInvalid) {
+          markGeminiKeyCooldown(key, '*', 30 * 60_000, classified.info.status || 403, classified.info.googleMessage);
+        } else {
+          markGeminiKeyCooldown(
+            key,
+            model || '*',
+            isDailyQuota ? 15 * 60_000 : 65_000,
+            classified.info.status || 429,
+            classified.info.googleMessage
+          );
+        }
+        const keyLabel = `${candidateList.indexOf(key) + 1}/${candidateList.length} (${maskGeminiApiKey(key)})`;
+        console.warn(
+          `[gemini/key-pool] key ${keyLabel} failed for model=${model || '*'} status=${classified.info.status || 0} gStatus=${classified.info.googleStatus || '-'}; ${idx + 1 < activeKeys.length ? 'rotating to next key' : 'no remaining active keys'}`
+        );
+      }
+    }
+    throw lastErr;
+  };
+
+  return {
+    interactions: {
+      create: (reqPayload, ...rest) =>
+        runWithKeyPool(reqPayload?.model || '', (client) =>
+          client.interactions.create(reqPayload, ...rest)
+        ),
+    },
+    models: {
+      generateContent: (reqPayload, ...rest) =>
+        runWithKeyPool(reqPayload?.model || '', (client) =>
+          client.models.generateContent(reqPayload, ...rest)
+        ),
+      embedContent: (reqPayload, ...rest) =>
+        runWithKeyPool(reqPayload?.model || '', (client) =>
+          client.models.embedContent(reqPayload, ...rest)
+        ),
+    },
+  };
 }
 
 export function withTimeout(promise, ms, label) {
@@ -157,6 +347,7 @@ export function isRetryableGeminiError(err, secretToRedact = '') {
 export function mapGeminiError(err, locale = 'fa', secretToRedact = '') {
   const norm = normalizeServerLocale(locale) || 'fa';
   const info = extractGeminiErrorInfo(err, secretToRedact);
+  const safeGoogleMsg = redactAllGeminiEnvSecrets(info.googleMessage);
   const msg = info.combined;
   const status = info.status;
   let outErr;
@@ -164,7 +355,7 @@ export function mapGeminiError(err, locale = 'fa', secretToRedact = '') {
     return mapByokUpstreamError(err, norm, secretToRedact);
   }
   console.warn(
-    `[gemini] error status=${status || 0} gStatus=${info.googleStatus || '-'} reason=${info.googleReason || '-'} msg=${info.googleMessage.slice(0, 180)}`
+    `[gemini] error status=${status || 0} gStatus=${info.googleStatus || '-'} reason=${info.googleReason || '-'} msg=${safeGoogleMsg.slice(0, 180)}`
   );
   if (/location is not supported|FAILED_PRECONDITION/i.test(msg)) {
     outErr = createError(tServer(norm, 'geminiRegion'), 403);
