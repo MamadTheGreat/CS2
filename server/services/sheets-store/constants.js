@@ -58,6 +58,9 @@ export const SHEET_HEADERS = {
     'mapName',
     'scoreSummary',
     'createdAt',
+    'replayFileId',
+    'replayFileName',
+    'replayBytes',
   ],
   LobbyStrats: [
     'id',

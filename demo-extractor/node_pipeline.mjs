@@ -256,12 +256,16 @@ async function tryFastNativeBz2Decompress(srcPath, dstDemPath, totalSize) {
 
   const ensureExecutable = (binPath) => {
     try {
+      if (!fs.existsSync(binPath)) return false;
       const st = fs.statSync(binPath);
       if ((st.mode & 0o111) === 0) {
-        fs.chmodSync(binPath, 0o755);
+        try { fs.chmodSync(binPath, 0o755); } catch {}
       }
-    } catch {}
-    return fs.existsSync(binPath);
+      fs.accessSync(binPath, fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   // 1) Fastest engine: vendored mxmlnkn/librapidarchive (ibzip2) — runtime SIMD + LUT Huffman + multi-core (~2.6x-3.5x faster than lbzip2)
@@ -5668,17 +5672,6 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     tickRate,
   });
   let playerTicks = [];
-  if (combatTickTargets.length) {
-    emitProgress('decoding', 92, 'در حال استخراج بردار حرکت و زاویه دید تیک‌های درگیری...');
-    const tickExtract = extractCombatPlayerTicks(resolvedDem, combatTickTargets, {
-      findRoundNumForTick,
-      isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
-      wantedPlayers: playerIdsForTicks,
-      warnings,
-    });
-    playerTicks = tickExtract.playerTicks;
-  }
-
   let replaySnapshots = [];
   let replaySamplingMeta = {
     requested: Boolean(includeReplaySnapshots),
@@ -5692,8 +5685,12 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     event_window_sampling: 'none',
     adaptive_stats: null,
   };
+
+  let replayPlan = null;
   if (includeReplaySnapshots) {
-    const replayPlan = adaptiveReplayHz
+    // Fast path: merge combat + replay tick extraction into ONE parseTicks pass
+    // when adaptive replay doesn't depend on pre-extracted playerTicks (close-fire radius fallback uses shots/kills/damages directly).
+    const preliminaryPlan = adaptiveReplayHz
       ? collectAdaptiveReplayTickTargets({
           shots: liveBallisticShots,
           damages,
@@ -5704,7 +5701,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
           grenadeThrows,
           smokes,
           fires,
-          playerPositions: playerTicks,
+          playerPositions: [],
           rounds,
           tickRate,
           combatIntervalTicks: REPLAY_ADAPTIVE_COMBAT_INTERVAL_TICKS,
@@ -5726,6 +5723,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
           eventWindowSec: REPLAY_EVENT_WINDOW_SEC,
           maxTicks: MAX_REPLAY_TICK_TARGETS,
         });
+    replayPlan = preliminaryPlan;
     replaySamplingMeta = {
       requested: true,
       adaptive_hz: Boolean(replayPlan.adaptiveHz),
@@ -5738,16 +5736,105 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       event_window_sampling: replayPlan.eventWindowSampling,
       adaptive_stats: replayPlan.stats || null,
     };
-    if (replayPlan.ticks.length) {
-      emitProgress('decoding', 96, 'در حال استخراج فریم‌های بازپخش ۲بعدی بازیکنان...');
-      const replayExtract = extractReplaySnapshots(resolvedDem, replayPlan.ticks, {
-        findRoundNumForTick,
-        isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
-        wantedPlayers: playerIdsForTicks,
-        warnings,
-      });
-      replaySnapshots = replayExtract.replaySnapshots;
+
+    const combatSet = new Set(combatTickTargets.map((t) => Math.round(Number(t))).filter((t) => Number.isFinite(t) && t > 0));
+    const replaySet = new Set((replayPlan.ticks || []).map((t) => Math.round(Number(t))).filter((t) => Number.isFinite(t) && t >= 0));
+    const mergedTickSet = new Set([...combatSet, ...replaySet]);
+    const mergedTargets = Array.from(mergedTickSet).sort((a, b) => a - b);
+
+    if (mergedTargets.length) {
+      emitProgress('decoding', 92, 'در حال استخراج یکپارچهٔ بردار حرکت و فریم‌های بازپخش ۲بعدی...');
+      const combinedPropAttempts = [
+        ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name', 'is_alive', 'health', 'armor_value', 'balance', 'current_equip_value'],
+        ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name', 'is_alive', 'health', 'armor', 'balance', 'current_equip_value'],
+        ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name', 'is_alive', 'health', 'balance', 'current_equip_value'],
+        ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_alive', 'health', 'active_weapon_name'],
+        ['X', 'Y', 'Z', 'pitch', 'yaw', 'is_alive'],
+      ];
+      const playerFilter = Array.isArray(playerIdsForTicks) && playerIdsForTicks.length ? playerIdsForTicks : undefined;
+      let mergedRows = null;
+      let mergedErr = null;
+      for (const props of combinedPropAttempts) {
+        try {
+          mergedRows = demoparser2.parseTicks(resolvedDem, props, mergedTargets, playerFilter) || [];
+          mergedErr = null;
+          break;
+        } catch (err) {
+          mergedErr = err;
+        }
+      }
+      if (!mergedErr && Array.isArray(mergedRows)) {
+        const seenCombat = new Set();
+        const seenReplay = new Set();
+        const isLiveRn = (rn) => !liveRoundNums.size || liveRoundNums.has(rn);
+        for (let i = 0; i < mergedRows.length; i++) {
+          const raw = mergedRows[i];
+          if (!raw || raw.is_warmup_period === true || raw.is_warmup_period === 1) continue;
+          const tk = Math.round(num(raw.tick));
+          const inCombat = combatSet.has(tk);
+          const inReplay = replaySet.has(tk);
+          if (!inCombat && !inReplay) continue;
+          const rn = findRoundNumForTick(raw.tick, raw.total_rounds_played);
+          if (rn != null && !isLiveRn(rn)) continue;
+          const norm = normalizePlayerTickRow(raw, rn);
+          if (!norm) continue;
+          const dedupKey = `${norm.steamid}:${norm.tick}`;
+          if (inCombat && norm.alive !== false && !seenCombat.has(dedupKey)) {
+            seenCombat.add(dedupKey);
+            playerTicks.push(norm);
+          }
+          if (inReplay && !seenReplay.has(dedupKey)) {
+            seenReplay.add(dedupKey);
+            replaySnapshots.push({
+              tick: norm.tick,
+              round_num: norm.round_num,
+              steamid: norm.steamid,
+              x: norm.x,
+              y: norm.y,
+              z: norm.z,
+              yaw: norm.yaw,
+              pitch: norm.pitch,
+              health: norm.health ?? null,
+              armor: norm.armor ?? null,
+              alive: typeof norm.alive === 'boolean' ? norm.alive : null,
+              active_weapon: norm.active_weapon ?? null,
+              balance: norm.balance ?? null,
+              current_equip_value: norm.current_equip_value ?? null,
+            });
+          }
+        }
+        mergedRows = null;
+      } else {
+        // Fallback to separate passes if combined attempt failed unexpectedly
+        if (combatTickTargets.length) {
+          const tickExtract = extractCombatPlayerTicks(resolvedDem, combatTickTargets, {
+            findRoundNumForTick,
+            isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
+            wantedPlayers: playerIdsForTicks,
+            warnings,
+          });
+          playerTicks = tickExtract.playerTicks;
+        }
+        if (replayPlan.ticks.length) {
+          const replayExtract = extractReplaySnapshots(resolvedDem, replayPlan.ticks, {
+            findRoundNumForTick,
+            isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
+            wantedPlayers: playerIdsForTicks,
+            warnings,
+          });
+          replaySnapshots = replayExtract.replaySnapshots;
+        }
+      }
     }
+  } else if (combatTickTargets.length) {
+    emitProgress('decoding', 92, 'در حال استخراج بردار حرکت و زاویه دید تیک‌های درگیری...');
+    const tickExtract = extractCombatPlayerTicks(resolvedDem, combatTickTargets, {
+      findRoundNumForTick,
+      isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
+      wantedPlayers: playerIdsForTicks,
+      warnings,
+    });
+    playerTicks = tickExtract.playerTicks;
   }
 
   emitProgress('generating', 25, 'در حال ساخت فایل شواهد عمیق deep.json و فایل خلاصه overview.json...');
@@ -10188,7 +10275,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   return { overview, deep, webPreview };
 }
 
-async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
+async function runPipeline({ inputPath, demOutPath, outDir, isCompressed, sourceSha256 = '' }) {
   const inputResolved = path.resolve(inputPath);
   const demResolved = path.resolve(demOutPath);
   const outResolved = path.resolve(outDir);
@@ -10205,7 +10292,10 @@ async function runPipeline({ inputPath, demOutPath, outDir, isCompressed }) {
   await verifyDemMagicHeader(demToParse);
   const parsed = computeDemoDossierAndRaw(demToParse);
   const demStat = await fs.promises.stat(demToParse);
-  const demSha = await sha256File(demToParse);
+  const precomputedSha = !isCompressed && /^[a-f0-9]{64}$/i.test(String(sourceSha256 || '').trim())
+    ? String(sourceSha256).trim().toLowerCase()
+    : '';
+  const demSha = precomputedSha || await sha256File(demToParse);
   const demBaseName = path.basename(demToParse);
   const stem = path.basename(demToParse, path.extname(demToParse));
   const groupKey = crypto.createHash('sha256').update(demToParse).digest('hex').slice(0, 10);
@@ -10332,12 +10422,14 @@ async function mainCli() {
   let demOutPath = '';
   let outDir = '';
   let isCompressed = false;
+  let sourceSha256 = '';
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--dem-out') demOutPath = argv[++i] || '';
     else if (arg === '--out') outDir = argv[++i] || '';
     else if (arg === '--bz2') isCompressed = true;
+    else if (arg === '--source-sha256') sourceSha256 = argv[++i] || '';
     else if (!arg.startsWith('--') && !inputPath) inputPath = arg;
   }
 
@@ -10347,7 +10439,7 @@ async function mainCli() {
   }
 
   try {
-    await runPipeline({ inputPath, demOutPath, outDir, isCompressed });
+    await runPipeline({ inputPath, demOutPath, outDir, isCompressed, sourceSha256 });
   } catch (err) {
     process.stderr.write(`PIPELINE_ERROR:${err?.message || String(err)}\n`);
     process.exit(1);

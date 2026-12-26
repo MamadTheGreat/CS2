@@ -1139,40 +1139,87 @@ async function startActiveDemoFileUpload(file) {
     activeVm.jobId = jobId;
     writeStoredActiveJobId(jobId);
 
-    for (let i = 0; i < serverChunks; i++) {
-      if (token !== activeVm.runToken) return;
-      const start = i * chunkBytes;
+    const uploadOneChunk = async (chunkIdx) => {
+      const start = chunkIdx * chunkBytes;
       const end = Math.min(file.size, start + chunkBytes);
       const chunk = file.slice(start, end);
-      const res = await fetch('/api/demo/upload-chunk', {
-        method: 'POST',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-CS2-Locale': getLocale(),
-          Authorization: `Bearer ${getSessionToken()}`,
-          'X-Demo-Job-Id': jobId,
-          'X-Chunk-Index': String(i),
-        },
-        body: chunk,
-      });
-      const data = await res.json().catch(() => null);
-      if (token !== activeVm.runToken) return;
-      if (!res.ok) {
-        const err = new Error(data?.error || `Chunk upload failed (${res.status})`);
-        err.httpStatus = res.status;
-        err.code = data?.code || '';
-        err.quota = data?.quota || null;
-        throw err;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (token !== activeVm.runToken) return;
+        try {
+          const res = await fetch('/api/demo/upload-chunk', {
+            method: 'POST',
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Requested-With': 'XMLHttpRequest',
+              'X-CS2-Locale': getLocale(),
+              Authorization: `Bearer ${getSessionToken()}`,
+              'X-Demo-Job-Id': jobId,
+              'X-Chunk-Index': String(chunkIdx),
+            },
+            body: chunk,
+          });
+          const data = await res.json().catch(() => null);
+          if (token !== activeVm.runToken) return;
+          if (!res.ok) {
+            const err = new Error(data?.error || `Chunk upload failed (${res.status})`);
+            err.httpStatus = res.status;
+            err.code = data?.code || '';
+            err.quota = data?.quota || null;
+            const retryable = res.status === 408 || res.status === 429 || res.status >= 500;
+            if (!retryable || attempt === 2) throw err;
+            lastErr = err;
+          } else {
+            return;
+          }
+        } catch (err) {
+          if (token !== activeVm.runToken) return;
+          const retryable = !err?.httpStatus || err.httpStatus === 408 || err.httpStatus === 429 || err.httpStatus >= 500;
+          if (!retryable || attempt === 2) throw err;
+          lastErr = err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
       }
-      activeVm.progressPct = Math.max(activeVm.progressPct, Math.round(((i + 1) / serverChunks) * 29));
+      if (lastErr) throw lastErr;
+    };
+
+    let completedChunks = 0;
+    let lastPaintMs = 0;
+    const onChunkDone = () => {
+      completedChunks += 1;
+      activeVm.progressPct = Math.max(activeVm.progressPct, Math.round((completedChunks / serverChunks) * 29));
       activeVm.progressDetail =
         getLocale() === 'fa'
-          ? `در حال آپلود بخش ${fmtDigits(i + 1)} از ${fmtDigits(serverChunks)}...`
-          : `Uploading chunk ${i + 1} of ${serverChunks}...`;
-      notifyPaint();
+          ? `در حال آپلود بخش ${fmtDigits(completedChunks)} از ${fmtDigits(serverChunks)}...`
+          : `Uploading chunk ${completedChunks} of ${serverChunks}...`;
+      const nowMs = Date.now();
+      if (completedChunks === serverChunks || completedChunks === 1 || nowMs - lastPaintMs >= 250) {
+        lastPaintMs = nowMs;
+        notifyPaint();
+      }
+    };
+
+    // Upload chunk 0 first so invalid headers fail fast without wasting bandwidth
+    await uploadOneChunk(0);
+    if (token !== activeVm.runToken) return;
+    onChunkDone();
+
+    if (serverChunks > 1) {
+      let nextIdx = 1;
+      const workerCount = Math.min(3, serverChunks - 1);
+      const runWorker = async () => {
+        while (token === activeVm.runToken) {
+          const idx = nextIdx;
+          if (idx >= serverChunks) return;
+          nextIdx += 1;
+          await uploadOneChunk(idx);
+          if (token !== activeVm.runToken) return;
+          onChunkDone();
+        }
+      };
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
     }
 
     if (token !== activeVm.runToken) return;

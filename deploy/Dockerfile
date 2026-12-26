@@ -38,6 +38,7 @@ COPY demo-extractor ./demo-extractor
 
 RUN rm -rf ./demo-extractor/tests/fixtures/raw/*.dem* \
   && mkdir -p /app/.data /tmp/cs2-demo-jobs /tmp/cs2-match-dedupe \
+  && chmod 0755 ./demo-extractor/ibzip2_fast ./demo-extractor/fast_bz2_native 2>/dev/null || true \
   && chmod -R a+rX /app \
   && chown -R matchmind:matchmind /app/.data /tmp/cs2-demo-jobs /tmp/cs2-match-dedupe
 

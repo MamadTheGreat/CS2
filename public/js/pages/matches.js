@@ -504,19 +504,23 @@ export async function mount(ctx) {
           onRoundSelect: (rec, roundNum) => {
             localState.swingActiveRound = roundNum;
             const replayBtn = swingHost.querySelector('[data-swing-replay-btn]');
+            const isFa = getLocale() === 'fa';
             void openMatchRoundReplay(roundNum, {
               swingRec: rec,
               leadInSec: 3,
               triggerEl: replayBtn,
+              loadingLabel: isFa ? 'در حال باز کردن رادار…' : 'Opening radar…',
             });
           },
           onReplayJump: (rec, roundNum) => {
             localState.swingActiveRound = roundNum;
             const replayBtn = swingHost.querySelector('[data-swing-replay-btn]');
+            const isFa = getLocale() === 'fa';
             void openMatchRoundReplay(roundNum, {
               swingRec: rec,
               leadInSec: 3,
               triggerEl: replayBtn,
+              loadingLabel: isFa ? 'در حال باز کردن رادار…' : 'Opening radar…',
             });
           },
         });
@@ -795,7 +799,7 @@ export async function mount(ctx) {
     const replayFileId = String(da.replayFileId || '').trim();
     if (!isClub && (!replayFileId || !getDriveAccessToken())) return baseDeepDoc || null;
     if (isClub && (!isLobbyMemberSession() || isPublicUserSession())) return baseDeepDoc || null;
-    if (isClub && !replayFileId && baseDeepDoc?.replay_asset?.format !== 'mmr1') return baseDeepDoc || null;
+    if (isClub && !replayFileId && !da.hasReplayFrames && baseDeepDoc?.replay_asset?.format !== 'mmr1') return baseDeepDoc || null;
     if (!window.CS2RadarMap?.resolveReplaySource) {
       await ensureRadarScript().catch(() => null);
     }
@@ -826,7 +830,11 @@ export async function mount(ctx) {
       ]);
       if (disposed) return;
       let resolvedDeep = dp;
-      if (da.replayFileId || (da.isClubArchive && dp?.replay_asset?.format === 'mmr1')) {
+      if (
+        da.replayFileId ||
+        da.hasReplayFrames ||
+        (da.isClubArchive && (dp?.replay_asset?.format === 'mmr1' || Boolean(da.clubMatchId)))
+      ) {
         resolvedDeep = await ensureMatchReplayHydrated(m, dp);
         if (disposed) return;
       }
@@ -1756,6 +1764,14 @@ export async function mount(ctx) {
         metrics.turningPoints.find((tp) => Number(tp?.round_number) === roundNum) ||
         null;
       const jump = resolveTurningPointReplayJump(localState.deepDoc, roundNum, effectiveTpObj, effectiveRoundObj, leadInSec);
+      if (!jump.hasReplayFrames && !window.CS2RadarMap.hasEmbeddedReplaySnapshots?.(localState.deepDoc)) {
+        toast(
+          isFa
+            ? 'فایل فریم‌های پخش زنده (replay.bin.gz) برای این بازی ثبت نشده است. برای پخش متحرک، این دمو را یک‌بار دیگر آپلود و ثبت کنید.'
+            : 'Live replay frame data (replay.bin.gz) is missing for this match. Re-upload and finalize this demo to enable animated replay.',
+          'warning'
+        );
+      }
       const hasExplicitStartSec =
         startSec !== null &&
         startSec !== undefined &&

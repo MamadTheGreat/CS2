@@ -18,6 +18,7 @@ import {
   findOrCreateDriveFolder,
   createUniqueMatchDriveFolder,
   uploadJsonToDrive,
+  uploadBinaryToDrive,
   invalidateDemoCaches,
   listDriveDemoArchives,
   getServiceAccountCreds,
@@ -28,6 +29,7 @@ import {
 } from '../sheets-store.js';
 import { demoJobs, getOrRestoreDemoJob } from './job-store.js';
 import { normalizeDemoMapName } from './preview-builder.js';
+import { validateReplayAssetSize, REPLAY_ASSET_MIME_TYPE } from './personal-drive-stream.js';
 
 export function cleanUserDriveToken(raw) {
   let s = String(raw || '').trim();
@@ -65,6 +67,26 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
   const playerMap = matchInput?.demoPlayerMap && typeof matchInput.demoPlayerMap === 'object' ? matchInput.demoPlayerMap : {};
   const matchFileName = path.basename(primaryPath);
   const rawFileName = path.basename(secondaryPath);
+  let replayPath = job.replayPath && fs.existsSync(job.replayPath) ? job.replayPath : '';
+  if (!replayPath && job.outDir && fs.existsSync(job.outDir)) {
+    const outFiles = await fs.promises.readdir(job.outDir).catch(() => []);
+    const foundReplay = outFiles.find((f) => f === 'replay.bin.gz' || f.endsWith('.replay.bin.gz'));
+    if (foundReplay) replayPath = path.join(job.outDir, foundReplay);
+  }
+  let replayBuffer = null;
+  let replayFileName = '';
+  let replayBytes = 0;
+  if (replayPath) {
+    const rStat = await fs.promises.stat(replayPath).catch(() => null);
+    if (rStat?.isFile()) {
+      const sizeCheck = validateReplayAssetSize(rStat.size);
+      if (sizeCheck.ok) {
+        replayBuffer = await fs.promises.readFile(replayPath);
+        replayFileName = path.basename(replayPath);
+        replayBytes = replayBuffer.byteLength;
+      }
+    }
+  }
   const team1Name = clean(matchInput.team1Name, 60) || String(t1);
   const team2Name = clean(matchInput.team2Name, 60) || String(t2);
 
@@ -217,6 +239,20 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
 
     deepObj.provenance = deepObj.provenance || {};
     deepObj.provenance.overview_file_name = matchFileName;
+    if (replayFileName && replayBytes > 0) {
+      deepObj.replay_asset = {
+        ...(deepObj.replay_asset && typeof deepObj.replay_asset === 'object' ? deepObj.replay_asset : {}),
+        file: replayFileName,
+        format: 'mmr1',
+        size_bytes: replayBytes,
+      };
+      primaryDoc.replay_asset = {
+        ...(primaryDoc.replay_asset && typeof primaryDoc.replay_asset === 'object' ? primaryDoc.replay_asset : {}),
+        file: replayFileName,
+        format: 'mmr1',
+        size_bytes: replayBytes,
+      };
+    }
     secondaryText = JSON.stringify(deepObj);
     const updatedDeepSha = crypto.createHash('sha256').update(secondaryText, 'utf8').digest('hex');
 
@@ -224,6 +260,10 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
     primaryDoc.provenance.deep_file_name = rawFileName;
     primaryDoc.provenance.deep_file_sha256 = updatedDeepSha;
     reportOut.unmapped_players = unmappedCount;
+    if (replayFileName && replayBytes > 0) {
+      reportOut.replay_file = replayFileName;
+      reportOut.replay_bytes = replayBytes;
+    }
   } else {
     if (Array.isArray(primaryDoc.players)) {
       primaryDoc.players.forEach((p) => {
@@ -265,6 +305,7 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
   let matchUpload = null;
   let rawUpload = null;
   let reportUpload = null;
+  let replayUpload = null;
 
   const userDriveToken = cleanUserDriveToken(driveToken);
   const cleanupEmptyDriveFolder = async (effectiveDriveToken, folderId) => {
@@ -282,26 +323,36 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
       const resolvedName = folderInfo.name || safeFolderName;
       try {
         const nextReport = folderInfo.name ? { ...reportOut, drive_folder_name: resolvedName } : reportOut;
-        const mUp = await uploadJsonToDrive(effectiveDriveToken, {
-          fileName: matchFileName,
-          jsonData: primaryDoc,
-          parentId: folderId,
-        });
-        const rUp = await uploadJsonToDrive(effectiveDriveToken, {
-          fileName: rawFileName,
-          jsonData: secondaryText,
-          parentId: folderId,
-        });
-        const repUp = await uploadJsonToDrive(effectiveDriveToken, {
-          fileName: 'extraction-report.json',
-          jsonData: nextReport,
-          parentId: folderId,
-        });
+        const [mUp, rUp, repUp, replayUp] = await Promise.all([
+          uploadJsonToDrive(effectiveDriveToken, {
+            fileName: matchFileName,
+            jsonData: primaryDoc,
+            parentId: folderId,
+          }),
+          uploadJsonToDrive(effectiveDriveToken, {
+            fileName: rawFileName,
+            jsonData: secondaryText,
+            parentId: folderId,
+          }),
+          uploadJsonToDrive(effectiveDriveToken, {
+            fileName: 'extraction-report.json',
+            jsonData: nextReport,
+            parentId: folderId,
+          }),
+          replayBuffer && replayFileName
+            ? uploadBinaryToDrive(effectiveDriveToken, {
+                fileName: replayFileName,
+                buffer: replayBuffer,
+                mimeType: REPLAY_ASSET_MIME_TYPE,
+                parentId: folderId,
+              })
+            : Promise.resolve(null),
+        ]);
         if (folderInfo.name) {
           safeFolderName = resolvedName;
           reportOut = nextReport;
         }
-        return { folderId, mUp, rUp, repUp };
+        return { folderId, mUp, rUp, repUp, replayUp };
       } catch (uploadErr) {
         await cleanupEmptyDriveFolder(effectiveDriveToken, folderId);
         throw uploadErr;
@@ -332,6 +383,7 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
       matchUpload = uploaded.mUp;
       rawUpload = uploaded.rUp;
       reportUpload = uploaded.repUp;
+      replayUpload = uploaded.replayUp || null;
     } catch (driveErr) {
       const status = Number(driveErr?.status || 0);
       const reason = String(driveErr?.driveReason || '');
@@ -459,8 +511,12 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
     matchUpload: matchUpload || { id: `local-match-${archiveId}`, name: matchFileName },
     rawUpload: rawUpload || { id: `local-raw-${archiveId}`, name: rawFileName },
     reportUpload: reportUpload || { id: `local-report-${archiveId}`, name: 'extraction-report.json' },
+    replayUpload: replayUpload || (replayBuffer && replayFileName ? { id: `local-replay-${archiveId}`, name: replayFileName } : null),
     matchFileName,
     rawFileName,
+    replayFileName,
+    replayBytes,
+    replayBuffer,
     mapLabel,
     scoreSummary,
     createdAt,
@@ -483,8 +539,12 @@ export async function commitDemoArchiveRecord({ token, prepared }) {
     matchUpload,
     rawUpload,
     reportUpload,
+    replayUpload,
     matchFileName,
     rawFileName,
+    replayFileName,
+    replayBytes,
+    replayBuffer,
     mapLabel,
     scoreSummary,
     createdAt,
@@ -496,12 +556,12 @@ export async function commitDemoArchiveRecord({ token, prepared }) {
 
   if (token) {
     try {
-      const existingRows = await sheetsFetch(token, `/values/${encodeURIComponent('DemoArchives!A:L')}`);
+      const existingRows = await sheetsFetch(token, `/values/${encodeURIComponent('DemoArchives!A:O')}`);
       const rows = existingRows?.values || [];
       const matchSiteMatchIdx = 8;
       const filteredValues = rows.filter((r, idx) => idx === 0 || String(r[matchSiteMatchIdx] || '') !== String(matchId));
       if (filteredValues.length < rows.length) {
-        await sheetsFetch(token, `/values/${encodeURIComponent('DemoArchives!A:L')}?valueInputOption=RAW`, {
+        await sheetsFetch(token, `/values/${encodeURIComponent('DemoArchives!A:O')}?valueInputOption=RAW`, {
           method: 'PUT',
           body: JSON.stringify({ values: filteredValues }),
         });
@@ -510,7 +570,7 @@ export async function commitDemoArchiveRecord({ token, prepared }) {
 
     await sheetsFetch(
       token,
-      `/values/${encodeURIComponent('DemoArchives!A:L')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      `/values/${encodeURIComponent('DemoArchives!A:O')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -528,6 +588,9 @@ export async function commitDemoArchiveRecord({ token, prepared }) {
               mapLabel,
               scoreSummary,
               createdAt,
+              replayUpload?.id || '',
+              replayFileName || '',
+              replayBytes > 0 ? String(replayBytes) : '',
             ],
           ],
         }),
@@ -537,9 +600,13 @@ export async function commitDemoArchiveRecord({ token, prepared }) {
     const matchFileId = `local-match-${archiveId}`;
     const rawFileId = `local-raw-${archiveId}`;
     const reportFileId = `local-report-${archiveId}`;
+    const replayFileId = replayBuffer && replayFileName ? `local-replay-${archiveId}` : '';
     memoryStore.localDemoFiles.set(matchFileId, dossier);
     memoryStore.localDemoFiles.set(rawFileId, typeof rawText === 'string' ? JSON.parse(rawText) : rawText);
     memoryStore.localDemoFiles.set(reportFileId, report);
+    if (replayFileId && replayBuffer) {
+      memoryStore.localDemoFiles.set(replayFileId, replayBuffer);
+    }
     memoryStore.demoArchives = memoryStore.demoArchives.filter((da) => String(da.siteMatchId) !== String(matchId));
     memoryStore.demoArchives.push({
       id: archiveId,
@@ -550,12 +617,16 @@ export async function commitDemoArchiveRecord({ token, prepared }) {
       rawFileId,
       rawFileName,
       reportFileId,
+      replayFileId,
+      replayFileName: replayFileName || '',
+      replayBytes: replayBytes > 0 ? replayBytes : 0,
       siteMatchId: String(matchId),
       mapName: mapLabel,
       scoreSummary,
       createdAt,
       hasOverview: matchFileName.endsWith('.overview.json'),
       hasDeep: rawFileName.endsWith('.deep.json'),
+      hasReplay: Boolean(replayFileId),
       contractFormat: matchFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
     });
   }

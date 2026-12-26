@@ -318,6 +318,8 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         totalChunks,
         receivedChunks: 0,
         receivedBytes: 0,
+        receivedChunkSet: new Set(),
+        receivedChunkSizes: {},
         status: 'uploading',
         aborted: false,
         childProcess: null,
@@ -480,15 +482,28 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= job.totalChunks) {
             throw createError('شماره تکه آپلود دمو نامعتبر است.', 400);
           }
-          // Idempotent retry handling for mobile/Chrome network drops
-          if (chunkIndex < job.receivedChunks) {
+          if (!(job.receivedChunkSet instanceof Set)) {
+            job.receivedChunkSet = new Set();
+            for (let i = 0; i < Number(job.receivedChunks || 0); i += 1) {
+              job.receivedChunkSet.add(i);
+            }
+          }
+          if (!job.receivedChunkSizes || typeof job.receivedChunkSizes !== 'object') {
+            job.receivedChunkSizes = {};
+          }
+          // Idempotent retry handling for parallel uploads and mobile/Chrome network drops
+          if (job.receivedChunkSet.has(chunkIndex)) {
             job.updatedAt = Date.now();
             return;
           }
-          if (chunkIndex !== job.receivedChunks) {
-            throw createError('ترتیب تکه‌های آپلود دمو نامعتبر است.', 400);
+          if (chunkIndex < job.totalChunks - 1 && req.body.length !== DEMO_CHUNK_BYTES) {
+            throw createError('اندازه تکه میانی آپلود دمو نامعتبر است.', 400);
           }
-          if (job.receivedBytes + req.body.length > DEMO_MAX_BYTES) {
+          if (req.body.length > DEMO_CHUNK_BYTES) {
+            throw createError('اندازه تکه آپلود دمو بیش از حد مجاز است.', 400);
+          }
+          const writeOffset = chunkIndex * DEMO_CHUNK_BYTES;
+          if (writeOffset + req.body.length > DEMO_MAX_BYTES || job.receivedBytes + req.body.length > DEMO_MAX_BYTES) {
             throw createError('مجموع حجم فایل از حد مجاز بیشتر است.', 413);
           }
           if (chunkIndex === 0) {
@@ -505,9 +520,16 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
             }
           }
 
-          await fs.promises.appendFile(job.uploadPath, req.body);
-          job.receivedChunks += 1;
-          job.receivedBytes += req.body.length;
+          const fh = await fs.promises.open(job.uploadPath, 'r+');
+          try {
+            await fh.write(req.body, 0, req.body.length, writeOffset);
+          } finally {
+            await fh.close().catch(() => {});
+          }
+          job.receivedChunkSet.add(chunkIndex);
+          job.receivedChunkSizes[chunkIndex] = req.body.length;
+          job.receivedChunks = job.receivedChunkSet.size;
+          job.receivedBytes = Object.values(job.receivedChunkSizes).reduce((sum, n) => sum + Number(n || 0), 0);
           const uploadPct = Math.round((job.receivedChunks / job.totalChunks) * 100);
           updateJobProgress(job, {
             stage: 'uploading',
@@ -548,7 +570,9 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       assertDemoJobAccess(job, auth);
       if (job.status === 'uploading') {
         checkToolsRateLimit(req, auth.ownerKey, 'demo_extract', 12, 10 * 60_000);
-        if (job.receivedChunks !== job.totalChunks) {
+        const hasAllChunks = job.receivedChunks === job.totalChunks
+          && (!(job.receivedChunkSet instanceof Set) || job.receivedChunkSet.size === job.totalChunks);
+        if (!hasAllChunks) {
           throw createError('آپلود فایل دمو هنوز کامل نشده است.', 400);
         }
         const locale411 = resolveRequestLocale(req);

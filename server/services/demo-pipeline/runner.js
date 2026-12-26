@@ -260,6 +260,9 @@ export async function runDemoPipelineNode(job) {
   }
   const args = [nodeScriptPath, job.uploadPath, '--dem-out', job.demPath, '--out', job.outDir];
   if (job.isCompressed) args.push('--bz2');
+  else if (job.sourceSha256 && /^[a-f0-9]{64}$/i.test(job.sourceSha256)) {
+    args.push('--source-sha256', job.sourceSha256);
+  }
   return spawnPipelineProcess({
     bin: process.execPath,
     args,
@@ -282,7 +285,8 @@ export function getDemoDecompressionCapabilities() {
 }
 
 export async function runDemoPipeline(job) {
-  const pythonBin = await resolveDemoPython();
+  const preferPython = /^(1|true|yes|on)$/i.test(String(process.env.DEMO_PREFER_PYTHON || '').trim());
+  const pythonBin = preferPython ? await resolveDemoPython() : null;
   const pyScriptPath = path.join(DEMO_EXTRACTOR_DIR, 'web_pipeline.py');
   if (pythonBin && fs.existsSync(pyScriptPath)) {
     const args = [pyScriptPath, job.uploadPath, '--dem-out', job.demPath, '--out', job.outDir];

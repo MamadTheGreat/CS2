@@ -732,6 +732,13 @@ function buildRoundTooltipRecord(round, locale, dict) {
     swingText,
     title: `${rLabel} · ${sideText}`,
     meta: metaParts.join(' · '),
+    topEvent: round.topEvent
+      ? {
+          eventType: round.topEvent.eventType || null,
+          tick: round.topEvent.tick ?? null,
+          elapsedSec: round.topEvent.elapsedSec ?? null,
+        }
+      : null,
     timeline: round.timeline,
     replayLabel: copyText(locale, 'swingChart.replayBtn', dict.replayBtn(round.roundNumber), { n: nDisp }),
   };
@@ -1338,12 +1345,19 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
 
     const replayBtn = ev.target?.closest?.('[data-swing-replay-btn]');
     if (replayBtn && root.contains(replayBtn)) {
-      const rec = payload?.rounds?.[activeRoundIndex];
-      if (rec) {
+      const attrRound = Number(replayBtn.getAttribute('data-round-number'));
+      const rec =
+        payload?.rounds?.[activeRoundIndex] ||
+        (Number.isFinite(attrRound) && attrRound > 0
+          ? payload?.rounds?.find((r) => Number(r?.roundNumber) === attrRound)
+          : null);
+      const targetRoundNum = Number(rec?.roundNumber ?? attrRound);
+      if (Number.isFinite(targetRoundNum) && targetRoundNum > 0) {
+        const effectiveRec = rec || { roundNumber: targetRoundNum };
         if (typeof callbacks.onReplayJump === 'function') {
-          callbacks.onReplayJump(rec, rec.roundNumber);
+          callbacks.onReplayJump(effectiveRec, targetRoundNum);
         } else if (typeof callbacks.onRoundSelect === 'function') {
-          callbacks.onRoundSelect(rec, rec.roundNumber);
+          callbacks.onRoundSelect(effectiveRec, targetRoundNum);
         }
       }
       return;

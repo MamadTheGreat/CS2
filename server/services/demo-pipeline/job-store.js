@@ -101,6 +101,8 @@ export async function persistDemoJobMeta(job) {
     totalChunks: Number(job.totalChunks || 0),
     receivedChunks: Number(job.receivedChunks || 0),
     receivedBytes: Number(job.receivedBytes || 0),
+    receivedChunkIndices: job.receivedChunkSet instanceof Set ? Array.from(job.receivedChunkSet).sort((a, b) => a - b) : undefined,
+    receivedChunkSizes: job.receivedChunkSizes && typeof job.receivedChunkSizes === 'object' ? { ...job.receivedChunkSizes } : undefined,
     status: job.status,
     error: job.error || '',
     errorCode: job.errorCode || '',
@@ -169,7 +171,8 @@ export async function getOrRestoreDemoJob(jobId) {
         return null;
       }
       const st = await fs.promises.stat(rawMeta.uploadPath).catch(() => null);
-      if (!st || st.size !== Number(rawMeta.receivedBytes || 0)) {
+      const expectedBytes = Number(rawMeta.receivedBytes || 0);
+      if (!st || (Number(rawMeta.receivedChunks || 0) >= Number(rawMeta.totalChunks || 0) ? st.size !== expectedBytes : st.size < expectedBytes)) {
         return null;
       }
     } else if (rawMeta.status === 'processing') {
@@ -178,10 +181,28 @@ export async function getOrRestoreDemoJob(jobId) {
       rawMeta.error = 'سرور در حین پردازش ری‌استارت شد؛ لطفاً دوباره فایل دمو را انتخاب کنید.';
     }
 
+    const restoredChunkSet = new Set();
+    if (Array.isArray(rawMeta.receivedChunkIndices)) {
+      for (const idx of rawMeta.receivedChunkIndices) {
+        if (Number.isInteger(idx) && idx >= 0 && idx < Number(rawMeta.totalChunks || 0)) {
+          restoredChunkSet.add(idx);
+        }
+      }
+    } else if (rawMeta.status === 'uploading' && Number(rawMeta.receivedChunks || 0) > 0) {
+      for (let i = 0; i < Number(rawMeta.receivedChunks || 0); i += 1) {
+        restoredChunkSet.add(i);
+      }
+    }
+    const restoredChunkSizes = rawMeta.receivedChunkSizes && typeof rawMeta.receivedChunkSizes === 'object'
+      ? { ...rawMeta.receivedChunkSizes }
+      : {};
+
     const restored = {
       ...rawMeta,
       ownerKey: rawMeta.ownerKey || 'admin',
       dir: jobDir,
+      receivedChunkSet: restoredChunkSet,
+      receivedChunkSizes: restoredChunkSizes,
       aborted: false,
       childProcess: null,
       chunkLock: Promise.resolve(),

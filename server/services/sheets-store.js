@@ -20,7 +20,7 @@ export {
 export {
   localDemoFiles, getServiceAccountCreds, getServiceAccessToken, googleApiFetch, sheetsFetch,
   validateImageDataUrl, uploadImageToDrive, sanitizeDriveFolderName, escapeDriveQueryValue,
-  findOrCreateDriveFolder, formatMatchFolderWithId, createUniqueMatchDriveFolder, uploadJsonToDrive,
+  findOrCreateDriveFolder, formatMatchFolderWithId, createUniqueMatchDriveFolder, uploadJsonToDrive, uploadBinaryToDrive,
   invalidateDemoCaches, downloadDriveJsonFile, lookupDriveFileIdInFolder, downloadDriveBinaryFile, isValidDriveFileId, downloadPersonalDriveJsonFile,
   listDriveDemoArchives, parseSheetRows, createInitialLobby, publicLobby, weightedDraw,
   resolveLobby, resolveBo3Lobby, lobbyAction, getSpreadsheetMeta, ensureTabsAndSetup,

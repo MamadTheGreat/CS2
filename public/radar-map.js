@@ -3397,8 +3397,8 @@
 
     const emptyNoticeHtml = !hasReplayFrames
       ? `<div class="cs2-radar-replay-empty">${escHtml(isFa
-          ? 'فریم‌های پخش زندهٔ بازیکنان برای این مسابقه/راند ثبت نشده است. برای مشاهدهٔ پخش متحرک، دموی جدید با استخراجگر v4 بارگذاری کنید.'
-          : 'Live player replay frames are not available for this match/round. Upload a demo processed with the v4 extractor to enable animated replay.')}</div>`
+          ? 'فریم‌های پخش زندهٔ بازیکنان برای این مسابقه/راند ثبت نشده است. برای مشاهدهٔ پخش متحرک، دمو را با استخراجگر جدید بارگذاری و ثبت نهایی کنید.'
+          : 'Live player replay frames are not available for this match/round. Re-upload and finalize this demo with the latest extractor to enable animated replay.')}</div>`
       : '';
 
     return `<div class="cs2-radar-fs__replay-bar" data-fs-replay-bar="1">

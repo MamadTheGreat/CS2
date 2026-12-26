@@ -430,6 +430,97 @@ export async function uploadJsonToDrive(token, { fileName, jsonData, parentId })
   return putRes.json();
 }
 
+export async function uploadBinaryToDrive(token, { fileName, buffer, mimeType = 'application/gzip', parentId }) {
+  const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || []);
+  const safeMime = String(mimeType || 'application/octet-stream').trim();
+  const metadata = JSON.stringify({
+    name: fileName,
+    parents: [parentId],
+    mimeType: safeMime,
+  });
+
+  if (bytes.length < 5 * 1024 * 1024) {
+    const boundary = `-------cs2bin-${uid()}`;
+    const prefix = Buffer.from(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${safeMime}\r\n\r\n`,
+      'utf8'
+    );
+    const suffix = Buffer.from(`\r\n--${boundary}--`, 'utf8');
+    const body = Buffer.concat([prefix, bytes, suffix]);
+
+    const res = await fetch(
+      `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,size,webViewLink&supportsAllDrives=true`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      let parsedErr = null;
+      try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
+      const msg = parsedErr?.error?.message || errText || String(res.status);
+      const e = createError(`خطا در آپلود فایل ${fileName} به گوگل درایو: ${msg}`, res.status);
+      e.driveReason = parsedErr?.error?.errors?.[0]?.reason || parsedErr?.error?.status || '';
+      e.rawDetail = errText;
+      throw e;
+    }
+    return res.json();
+  }
+
+  const initRes = await fetch(
+    `${DRIVE_UPLOAD_URL}?uploadType=resumable&fields=id,name,size,webViewLink&supportsAllDrives=true`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': safeMime,
+        'X-Upload-Content-Length': String(bytes.length),
+      },
+      body: metadata,
+    }
+  );
+  if (!initRes.ok) {
+    const errText = await initRes.text().catch(() => '');
+    let parsedErr = null;
+    try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
+    const msg = parsedErr?.error?.message || errText || String(initRes.status);
+    const e = createError(`خطا در شروع آپلود فایل ${fileName} به گوگل درایو: ${msg}`, initRes.status);
+    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || parsedErr?.error?.status || '';
+    e.rawDetail = errText;
+    throw e;
+  }
+  const uploadUrl = initRes.headers.get('location');
+  if (!uploadUrl) {
+    throw createError(`آدرس آپلود گوگل درایو برای ${fileName} دریافت نشد.`, 500);
+  }
+
+  const putRes = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': safeMime,
+      'Content-Length': String(bytes.length),
+    },
+    body: bytes,
+  });
+  if (!putRes.ok) {
+    const errText = await putRes.text().catch(() => '');
+    let parsedErr = null;
+    try { parsedErr = errText ? JSON.parse(errText) : null; } catch {}
+    const msg = parsedErr?.error?.message || errText || String(putRes.status);
+    const e = createError(`خطا در ذخیره فایل ${fileName} در گوگل درایو: ${msg}`, putRes.status);
+    e.driveReason = parsedErr?.error?.errors?.[0]?.reason || parsedErr?.error?.status || '';
+    e.rawDetail = errText;
+    throw e;
+  }
+  return putRes.json();
+}
+
 const demoDriveJsonCache = new Map();
 let driveDemoIndexCache = { items: null, at: 0 };
 
@@ -479,7 +570,24 @@ export async function lookupDriveFileIdInFolder(token, folderId, fileName = 'rep
       'Google Drive'
     );
     const hit = Array.isArray(res?.files) ? res.files[0] : null;
-    return isValidDriveFileId(hit?.id) ? hit.id.trim() : '';
+    if (isValidDriveFileId(hit?.id)) return hit.id.trim();
+
+    if (fileName === 'replay.bin.gz') {
+      const qSuffix = `'${escapeDriveQueryValue(folderId)}' in parents and name contains 'replay.bin.gz' and trashed = false`;
+      const resSuffix = await googleApiFetch(
+        `${DRIVE_FILES_URL}?q=${encodeURIComponent(qSuffix)}&fields=files(id,name)&pageSize=10&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+        token,
+        { method: 'GET' },
+        'Google Drive'
+      );
+      const list = Array.isArray(resSuffix?.files) ? resSuffix.files : [];
+      const match = list.find((f) => {
+        const nm = String(f?.name || '');
+        return nm === 'replay.bin.gz' || nm.endsWith('.replay.bin.gz');
+      });
+      return isValidDriveFileId(match?.id) ? match.id.trim() : '';
+    }
+    return '';
   } catch {
     return '';
   }
@@ -575,12 +683,15 @@ export async function listDriveDemoArchives(token, sheetDemoArchives = []) {
       rawFileName: rName,
       reportFileId: String(row.reportFileId || ''),
       replayFileId: String(row.replayFileId || ''),
+      replayFileName: String(row.replayFileName || ''),
+      replayBytes: Number(row.replayBytes) > 0 ? Number(row.replayBytes) : 0,
       siteMatchId: String(row.siteMatchId || ''),
       mapName: String(row.mapName || ''),
       scoreSummary: String(row.scoreSummary || ''),
       createdAt: String(row.createdAt || ''),
       hasOverview: mName.endsWith('.overview.json'),
       hasDeep: rName.endsWith('.deep.json'),
+      hasReplay: Boolean(row.replayFileId || row.replayFileName),
       contractFormat: mName.endsWith('.overview.json') ? 'cs2-ai-v1' : (mName.endsWith('.match.json') ? 'legacy-dossier' : ''),
     };
   });
@@ -677,6 +788,10 @@ export async function listDriveDemoArchives(token, sheetDemoArchives = []) {
       const matchFile = overviewFile || legacyMatchFile;
       const rawFile = deepFile || legacyRawFile;
       const reportFile = files.find((x) => String(x.name || '') === 'extraction-report.json');
+      const replayFile = files.find((x) => {
+        const nm = String(x.name || '');
+        return nm === 'replay.bin.gz' || nm.endsWith('.replay.bin.gz');
+      });
       if (matchFile || rawFile) {
         merged.push({
           id: `drive-${folder.id}`,
@@ -687,12 +802,16 @@ export async function listDriveDemoArchives(token, sheetDemoArchives = []) {
           rawFileId: rawFile?.id || '',
           rawFileName: rawFile?.name || '',
           reportFileId: reportFile?.id || '',
+          replayFileId: replayFile?.id || '',
+          replayFileName: replayFile?.name || '',
+          replayBytes: Number(replayFile?.size) > 0 ? Number(replayFile.size) : 0,
           siteMatchId: '',
           mapName: '',
           scoreSummary: '',
           createdAt: folder.createdTime || '',
           hasOverview: Boolean(overviewFile),
           hasDeep: Boolean(deepFile),
+          hasReplay: Boolean(replayFile?.id),
           contractFormat: overviewFile ? 'cs2-ai-v1' : (legacyMatchFile ? 'legacy-dossier' : ''),
         });
       }
