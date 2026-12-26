@@ -490,3 +490,195 @@ export function buildCoachProposalFunctionResult(outcome, rawCall = null, secret
     }),
   };
 }
+
+const SCOREBOARD_PLAYER_ROW_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string' },
+    kills: { type: 'integer' },
+    deaths: { type: 'integer' },
+    assists: { type: 'integer' },
+    hs: { type: 'integer' },
+    damage: { type: 'integer' },
+    adr: { type: 'number' },
+    ef: { type: 'integer' },
+    ud: { type: 'integer' },
+    mvp: { type: 'integer' },
+  },
+  required: ['name', 'kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'],
+};
+
+export const SCOREBOARD_OCR_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    mapName: { type: 'string' },
+    team1Score: { type: 'integer' },
+    team2Score: { type: 'integer' },
+    team1Label: { type: 'string' },
+    team2Label: { type: 'string' },
+    detectedStandardPage: { type: 'boolean' },
+    detectedCycleStatsPage: { type: 'boolean' },
+    team1Players: { type: 'array', items: SCOREBOARD_PLAYER_ROW_SCHEMA },
+    team2Players: { type: 'array', items: SCOREBOARD_PLAYER_ROW_SCHEMA },
+    warnings: { type: 'array', items: { type: 'string' } },
+  },
+  required: [
+    'mapName',
+    'team1Score',
+    'team2Score',
+    'detectedStandardPage',
+    'detectedCycleStatsPage',
+    'team1Players',
+    'team2Players',
+    'warnings',
+  ],
+};
+
+export const SCOREBOARD_OCR_MODEL_ATTEMPTS = Object.freeze([
+  Object.freeze({ model: 'gemini-4-hydrogen', timeoutMs: 45000, delayMs: 0, thinkingLevel: 'low' }),
+  Object.freeze({ model: 'gemini-helium', timeoutMs: 35000, delayMs: 120, thinkingLevel: 'minimal' }),
+  Object.freeze({ model: 'gemini-3.5-flash-lite', timeoutMs: 30000, delayMs: 200, thinkingLevel: null }),
+]);
+
+export function parseScoreboardJsonPayload(raw) {
+  const txt = String(raw || '').trim();
+  if (!txt) return null;
+  const tryParse = (s) => {
+    try {
+      const obj = JSON.parse(s);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj) && ('team1Players' in obj || 'team2Players' in obj)) {
+        return obj;
+      }
+    } catch {}
+    return null;
+  };
+  let parsed = tryParse(txt);
+  if (parsed) return parsed;
+  const fenced = txt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  parsed = tryParse(fenced);
+  if (parsed) return parsed;
+  const start = fenced.indexOf('{');
+  const end = fenced.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    parsed = tryParse(fenced.slice(start, end + 1));
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+export async function extractScoreboardWithFallback({
+  images = [],
+  promptText = '',
+  locale = 'fa',
+  aiClient = null,
+  attempts = SCOREBOARD_OCR_MODEL_ATTEMPTS,
+} = {}) {
+  const normLocale = normalizeServerLocale(locale) || 'fa';
+  const ai = aiClient || getGeminiClient(normLocale);
+  const inputBlocks = [
+    ...(Array.isArray(images) ? images : []).map((img) => ({
+      type: 'image',
+      mime_type: String(img?.mimeType || 'image/png'),
+      data: String(img?.base64Data || ''),
+    })),
+    {
+      type: 'text',
+      text: String(promptText || ''),
+    },
+  ];
+
+  const attemptList = Array.isArray(attempts) && attempts.length
+    ? attempts
+    : SCOREBOARD_OCR_MODEL_ATTEMPTS;
+
+  const buildReq = (att, includeResponseFormat = true) => {
+    const reqPayload = {
+      model: att.model,
+      input: inputBlocks,
+      store: false,
+    };
+    if (includeResponseFormat) {
+      reqPayload.response_format = {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: SCOREBOARD_OCR_RESPONSE_SCHEMA,
+      };
+    }
+    if (att.thinkingLevel) {
+      reqPayload.generation_config = { thinking_level: att.thinkingLevel };
+    }
+    return reqPayload;
+  };
+
+  let lastErr = null;
+  const timeoutMsg = normLocale === 'en'
+    ? 'Scoreboard OCR request timed out'
+    : 'زمان پردازش تصویر اسکوربورد به پایان رسید.';
+
+  for (let i = 0; i < attemptList.length; i++) {
+    const att = attemptList[i];
+    if (att.delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, att.delayMs));
+    }
+    try {
+      let interaction;
+      try {
+        interaction = await withTimeout(
+          ai.interactions.create(buildReq(att, true)),
+          att.timeoutMs || 35000,
+          timeoutMsg
+        );
+      } catch (reqErr) {
+        const reqInfo = extractGeminiErrorInfo(reqErr);
+        const isInvalidKey = /API_KEY_INVALID|API key not valid|invalid api key/i.test(reqInfo.combined);
+        const isBadArg = !isInvalidKey && (reqInfo.status === 400 || /INVALID_ARGUMENT/i.test(reqInfo.combined));
+        if (isBadArg) {
+          console.warn(
+            `[ocr/scoreboard] ${att.model} rejected response_format (status=${reqInfo.status || 0} gStatus=${reqInfo.googleStatus || '-'}); retrying without response_format`
+          );
+          interaction = await withTimeout(
+            ai.interactions.create({ model: att.model, input: inputBlocks, store: false }),
+            att.timeoutMs || 35000,
+            timeoutMsg
+          );
+        } else {
+          throw reqErr;
+        }
+      }
+
+      const rawText = extractInteractionText(interaction);
+      const parsed = parseScoreboardJsonPayload(rawText);
+      if (!parsed) {
+        const parseErr = createError(
+          normLocale === 'en'
+            ? 'Failed to extract scoreboard structure from these images.'
+            : 'تشخیص ساختار اسکوربورد از این تصاویر ناموفق بود.',
+          422
+        );
+        parseErr.retryableParse = true;
+        throw parseErr;
+      }
+      return { parsed, modelUsed: att.model };
+    } catch (err) {
+      lastErr = err;
+      const info = extractGeminiErrorInfo(err);
+      const canFallback = Boolean(err?.retryableParse) || isModelFallbackEligibleError(err);
+      console.warn(
+        `[ocr/scoreboard] attempt ${i + 1}/${attemptList.length} (${att.model}) failed status=${info.status || 0} gStatus=${info.googleStatus || '-'} reason=${info.googleReason || '-'} msg=${info.googleMessage.slice(0, 140)}`
+      );
+      if (!canFallback) {
+        throw mapGeminiError(err, normLocale);
+      }
+    }
+  }
+
+  if (lastErr?.retryableParse) {
+    throw createError(
+      normLocale === 'en'
+        ? 'Failed to extract scoreboard structure from these images.'
+        : 'تشخیص ساختار اسکوربورد از این تصاویر ناموفق بود.',
+      422
+    );
+  }
+  throw mapGeminiError(lastErr, normLocale);
+}

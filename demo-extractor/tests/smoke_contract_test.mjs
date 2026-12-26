@@ -25112,6 +25112,183 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
   );
 }
 
+console.log('[130] Regression: Scoreboard OCR multi-model fallback on 429 quota & Interactions API wiring');
+{
+  let ok130 = false;
+  let detail130 = '';
+  try {
+    const geminiSvc130 = await import('../../server/services/gemini.js');
+    const demoRoutesSrc130 = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/demo.routes.js'), 'utf8');
+
+    const samplePayload130 = {
+      mapName: 'Mirage',
+      team1Score: 13,
+      team2Score: 10,
+      team1Label: '',
+      team2Label: '',
+      detectedStandardPage: true,
+      detectedCycleStatsPage: true,
+      team1Players: [
+        { name: 'PlayerOne', kills: 22, deaths: 15, assists: 4, hs: 54, damage: 2250, adr: 97.8, ef: 3, ud: 210, mvp: 4 },
+      ],
+      team2Players: [],
+      warnings: [],
+    };
+
+    // 1) 429 FreeTier quota on gemini-4-hydrogen -> falls back to gemini-helium via ai.interactions.create
+    const seenModels130 = [];
+    const seenPayloads130 = [];
+    const resFallback130 = await geminiSvc130.extractScoreboardWithFallback({
+      images: [{ mimeType: 'image/png', base64Data: 'AAAA' }],
+      promptText: 'parse scoreboard',
+      locale: 'fa',
+      attempts: [
+        { model: 'gemini-4-hydrogen', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'low' },
+        { model: 'gemini-helium', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'minimal' },
+        { model: 'gemini-3.5-flash-lite', timeoutMs: 5000, delayMs: 0, thinkingLevel: null },
+      ],
+      aiClient: {
+        interactions: {
+          create: async (req) => {
+            seenModels130.push(req.model);
+            seenPayloads130.push(req);
+            if (req.model === 'gemini-4-hydrogen') {
+              const quotaErr = new Error('RESOURCE_EXHAUSTED: GenerateRequestsPerDayPerProjectPerModel-FreeTier limit 20');
+              quotaErr.status = 429;
+              throw quotaErr;
+            }
+            return { output_text: JSON.stringify(samplePayload130) };
+          },
+        },
+      },
+    });
+    const fallbackUsedHelium =
+      resFallback130.modelUsed === 'gemini-helium' &&
+      seenModels130.join(',') === 'gemini-4-hydrogen,gemini-helium' &&
+      resFallback130.parsed?.team1Score === 13 &&
+      seenPayloads130[1]?.store === false &&
+      seenPayloads130[1]?.input?.[0]?.type === 'image' &&
+      seenPayloads130[1]?.response_format?.mime_type === 'application/json';
+
+    // 2) 400 INVALID_ARGUMENT retries without response_format + fenced JSON parses on 3rd model
+    const calls400130 = [];
+    const resLite130 = await geminiSvc130.extractScoreboardWithFallback({
+      images: [{ mimeType: 'image/jpeg', base64Data: 'BBBB' }],
+      promptText: 'parse scoreboard',
+      locale: 'en',
+      attempts: [
+        { model: 'gemini-4-hydrogen', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'low' },
+        { model: 'gemini-helium', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'minimal' },
+        { model: 'gemini-3.5-flash-lite', timeoutMs: 5000, delayMs: 0, thinkingLevel: null },
+      ],
+      aiClient: {
+        interactions: {
+          create: async (req) => {
+            calls400130.push(`${req.model}:${Boolean(req.response_format)}`);
+            if (req.model === 'gemini-4-hydrogen') {
+              const e1 = new Error('RESOURCE_EXHAUSTED');
+              e1.status = 429;
+              throw e1;
+            }
+            if (req.model === 'gemini-helium') {
+              const e2 = new Error('UNAVAILABLE');
+              e2.status = 503;
+              throw e2;
+            }
+            if (req.model === 'gemini-3.5-flash-lite' && req.response_format) {
+              const e3 = new Error('INVALID_ARGUMENT');
+              e3.status = 400;
+              throw e3;
+            }
+            return { output_text: '```json\n' + JSON.stringify(samplePayload130) + '\n```' };
+          },
+        },
+      },
+    });
+    const liteRecovered =
+      resLite130.modelUsed === 'gemini-3.5-flash-lite' &&
+      calls400130.includes('gemini-3.5-flash-lite:true') &&
+      calls400130.includes('gemini-3.5-flash-lite:false') &&
+      resLite130.parsed?.mapName === 'Mirage';
+
+    // 3) Hard 403 PERMISSION_DENIED stops immediately without wasting fallback models
+    let authCalls130 = 0;
+    let authErr130 = null;
+    try {
+      await geminiSvc130.extractScoreboardWithFallback({
+        images: [{ mimeType: 'image/png', base64Data: 'CCCC' }],
+        promptText: 'parse',
+        locale: 'fa',
+        attempts: [
+          { model: 'gemini-4-hydrogen', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'low' },
+          { model: 'gemini-helium', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'minimal' },
+        ],
+        aiClient: {
+          interactions: {
+            create: async () => {
+              authCalls130 += 1;
+              const e = new Error('PERMISSION_DENIED: API_KEY_INVALID');
+              e.status = 403;
+              throw e;
+            },
+          },
+        },
+      });
+    } catch (e) {
+      authErr130 = e;
+    }
+    const authStoppedImmediately = authCalls130 === 1 && authErr130?.status === 403 && Boolean(authErr130?.isMappedGeminiError);
+
+    // 4) Exhausting all models with 429 maps cleanly to localized 429 without raw Google JSON dump
+    let allQuotaErr130 = null;
+    try {
+      await geminiSvc130.extractScoreboardWithFallback({
+        images: [{ mimeType: 'image/png', base64Data: 'DDDD' }],
+        promptText: 'parse',
+        locale: 'fa',
+        attempts: [
+          { model: 'gemini-4-hydrogen', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'low' },
+          { model: 'gemini-helium', timeoutMs: 5000, delayMs: 0, thinkingLevel: 'minimal' },
+        ],
+        aiClient: {
+          interactions: {
+            create: async () => {
+              const e = new Error('RESOURCE_EXHAUSTED: Generativelanguage quota exceeded');
+              e.status = 429;
+              throw e;
+            },
+          },
+        },
+      });
+    } catch (e) {
+      allQuotaErr130 = e;
+    }
+    const quotaMappedCleanly =
+      allQuotaErr130?.status === 429 &&
+      Boolean(allQuotaErr130?.isMappedGeminiError) &&
+      !/RESOURCE_EXHAUSTED/.test(String(allQuotaErr130?.message || ''));
+
+    // 5) Route wiring check
+    const routeWired130 =
+      demoRoutesSrc130.includes('extractScoreboardWithFallback') &&
+      !demoRoutesSrc130.includes('ai.models.generateContent') &&
+      !demoRoutesSrc130.includes('Type.OBJECT');
+
+    ok130 = Boolean(fallbackUsedHelium && liteRecovered && authStoppedImmediately && quotaMappedCleanly && routeWired130);
+    detail130 = `helium=${fallbackUsedHelium}, lite=${liteRecovered}, authStop=${authStoppedImmediately}, quotaMap=${quotaMappedCleanly}, route=${routeWired130}`;
+  } catch (err) {
+    ok130 = false;
+    detail130 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok130,
+    'Regression [130]: Scoreboard OCR uses Interactions API with gemini-4-hydrogen -> gemini-helium -> gemini-3.5-flash-lite fallback & safe error mapping',
+    detail130,
+    'Scoreboard OCR fallback & Interactions API checks PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

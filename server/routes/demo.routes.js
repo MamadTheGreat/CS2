@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import { GoogleGenAI, Type } from '@google/genai';
+import { extractScoreboardWithFallback } from '../services/gemini.js';
 import {
   DEMO_TEMP_ROOT,
   DEMO_MAX_UPLOAD_MB,
@@ -107,36 +107,14 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         throw createError('مجموع حجم تصاویر بیش از حد مجاز است (حداکثر ۱۶ مگابایت).', 400);
       }
 
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        throw createError(tServer(auth.locale || resolveRequestLocale(req), 'geminiKeyMissing'), 503);
+      const locale = auth.locale || resolveRequestLocale(req);
+      if (!String(process.env.GEMINI_API_KEY || '').trim()) {
+        throw createError(tServer(locale, 'geminiKeyMissing'), 503);
       }
 
       const knownPlayers = Array.isArray(payload.knownPlayers)
         ? payload.knownPlayers.map((p) => clean(p, 60)).filter(Boolean).slice(0, 60)
         : [];
-
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-
-      const playerRowSchema = {
-        type: Type.OBJECT,
-        properties: {
-          name: { type: Type.STRING },
-          kills: { type: Type.INTEGER },
-          deaths: { type: Type.INTEGER },
-          assists: { type: Type.INTEGER },
-          hs: { type: Type.INTEGER },
-          damage: { type: Type.INTEGER },
-          adr: { type: Type.NUMBER },
-          ef: { type: Type.INTEGER },
-          ud: { type: Type.INTEGER },
-          mvp: { type: Type.INTEGER },
-        },
-        required: ['name', 'kills', 'deaths', 'assists', 'hs', 'damage', 'adr', 'ef', 'ud', 'mvp'],
-      };
 
       const promptText = [
         `You are reading ${validatedImages.length === 2 ? 'two screenshots' : 'a screenshot'} of the SAME Counter-Strike 2 (CS2) end-of-match scoreboard.`,
@@ -156,53 +134,16 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         knownPlayers.length
           ? `8. Known community player names for reference to disambiguate blurry characters (only use to resolve noisy OCR letters, preserve actual scoreboard names): ${knownPlayers.join(', ')}.`
           : '',
+        'Return ONLY valid JSON with keys: mapName, team1Score, team2Score, team1Label, team2Label, detectedStandardPage, detectedCycleStatsPage, team1Players, team2Players, warnings.',
       ]
         .filter(Boolean)
         .join('\n');
 
-      const contents = [
-        ...validatedImages.map((img) => ({ inlineData: { mimeType: img.mimeType, data: img.base64Data } })),
-        { text: promptText },
-      ];
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              mapName: { type: Type.STRING },
-              team1Score: { type: Type.INTEGER },
-              team2Score: { type: Type.INTEGER },
-              team1Label: { type: Type.STRING },
-              team2Label: { type: Type.STRING },
-              detectedStandardPage: { type: Type.BOOLEAN },
-              detectedCycleStatsPage: { type: Type.BOOLEAN },
-              team1Players: { type: Type.ARRAY, items: playerRowSchema },
-              team2Players: { type: Type.ARRAY, items: playerRowSchema },
-              warnings: { type: Type.ARRAY, items: { type: Type.STRING } },
-            },
-            required: [
-              'mapName',
-              'team1Score',
-              'team2Score',
-              'detectedStandardPage',
-              'detectedCycleStatsPage',
-              'team1Players',
-              'team2Players',
-              'warnings',
-            ],
-          },
-        },
+      const { parsed } = await extractScoreboardWithFallback({
+        images: validatedImages,
+        promptText,
+        locale,
       });
-
-      const rawText = typeof response.text === 'string' ? response.text : '';
-      const parsed = safeJson(rawText, null);
-      if (!parsed || typeof parsed !== 'object') {
-        throw createError('تشخیص ساختار اسکوربورد از این تصاویر ناموفق بود.', 422);
-      }
 
       const resolvedMapName = normalizeServerMapName(parsed.mapName, DEFAULT_MAPS, 40);
 
