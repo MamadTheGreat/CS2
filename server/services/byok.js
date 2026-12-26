@@ -482,7 +482,7 @@ export function mapByokUpstreamError(err, locale = 'fa', rawKey = '') {
       403
     );
     out.code = 'BYOK_REGION_BLOCKED';
-  } else if (/API_KEY_INVALID|API key not valid|invalid api key|INVALID_ARGUMENT/i.test(safeMsg) || status === 400) {
+  } else if (/API_KEY_INVALID|API key not valid|invalid api key/i.test(safeMsg)) {
     out = createError(
       isEn
         ? 'This Gemini API key was rejected by Google as invalid. Double-check the key copied from Google AI Studio.'
@@ -490,6 +490,14 @@ export function mapByokUpstreamError(err, locale = 'fa', rawKey = '') {
       400
     );
     out.code = 'BYOK_INVALID_KEY';
+  } else if (/INVALID_ARGUMENT/i.test(safeMsg) || status === 400) {
+    out = createError(
+      isEn
+        ? 'Gemini API rejected the request format (not an API key error). Please try again or switch to the site daily quota.'
+        : 'درخواست ارسالی توسط Gemini API رد شد (این خطا مربوط به نامعتبر بودن کلید نیست). لطفاً دوباره تلاش کنید یا از سهمیهٔ روزانهٔ سایت استفاده کنید.',
+      400
+    );
+    out.code = 'BYOK_INVALID_REQUEST';
   } else if (/PERMISSION_DENIED/i.test(safeMsg) || status === 403) {
     out = createError(
       isEn

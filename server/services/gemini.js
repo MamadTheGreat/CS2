@@ -202,6 +202,41 @@ export function extractInteractionText(interaction) {
   return parts.join('\n').trim();
 }
 
+const GEMINI_UNSUPPORTED_SCHEMA_KEYS = new Set([
+  'additionalProperties',
+  'minLength',
+  'maxLength',
+  'minProperties',
+  'maxProperties',
+  'uniqueItems',
+  'contains',
+  'minContains',
+  'maxContains',
+]);
+
+export function sanitizeSchemaForGemini(node) {
+  if (Array.isArray(node)) {
+    return node.map((item) => sanitizeSchemaForGemini(item));
+  }
+  if (!node || typeof node !== 'object') {
+    return node;
+  }
+  const clean = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (GEMINI_UNSUPPORTED_SCHEMA_KEYS.has(k)) continue;
+    if (k === 'properties' && v && typeof v === 'object' && !Array.isArray(v)) {
+      const nextProps = {};
+      for (const [pk, pv] of Object.entries(v)) {
+        nextProps[pk] = sanitizeSchemaForGemini(pv);
+      }
+      clean.properties = nextProps;
+    } else {
+      clean[k] = sanitizeSchemaForGemini(v);
+    }
+  }
+  return clean;
+}
+
 export function buildCoachToolDeclarations({
   includeDemoTools = [],
   allowMutatingProposals = true,
@@ -222,7 +257,9 @@ export function buildCoachToolDeclarations({
       type: 'function',
       name,
       description: String(decl.description || ''),
-      parameters: decl.parameters && typeof decl.parameters === 'object' ? decl.parameters : { type: 'object', properties: {} },
+      parameters: decl.parameters && typeof decl.parameters === 'object'
+        ? sanitizeSchemaForGemini(decl.parameters)
+        : { type: 'object', properties: {} },
     });
   }
 
@@ -233,7 +270,12 @@ export function buildCoachToolDeclarations({
       if (seen.has(decl.name)) continue;
       seen.add(decl.name);
       coachToolNames.push(decl.name);
-      tools.push(decl);
+      tools.push({
+        ...decl,
+        ...(decl.parameters && typeof decl.parameters === 'object'
+          ? { parameters: sanitizeSchemaForGemini(decl.parameters) }
+          : {}),
+      });
     }
   }
 

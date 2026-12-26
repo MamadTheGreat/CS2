@@ -2311,7 +2311,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
         <div class="match-section-head" style="gap:8px;flex-wrap:wrap">
           <div class="cluster" style="gap:6px;align-items:center">
             <h2 class="text-sm">${esc(isFa ? 'اکونومی بر اساس نوع خرید' : 'Economy by Buy Type')}</h2>
-            <button type="button" class="aim-info-btn" data-econ-info-btn aria-label="${esc(isFa ? 'توضیح قانون ترکیبی تشخیص نوع خرید' : 'Explain hybrid buy-type rule')}" title="${esc(isFa ? 'توضیح فرمول و آستانه‌های ترکیبی' : 'How buy types are classified')}">i</button>
+            <button type="button" class="cs2-info-btn cs2-info-btn--sm" data-econ-info-btn aria-label="${esc(isFa ? 'توضیح قانون ترکیبی تشخیص نوع خرید' : 'Explain hybrid buy-type rule')}" title="${esc(isFa ? 'توضیح فرمول و آستانه‌های ترکیبی' : 'How buy types are classified')}">i</button>
           </div>
           <div class="cluster" style="gap:6px;align-items:center;flex-wrap:wrap">
             <div class="seg-group" role="tablist" aria-label="${esc(isFa ? 'نمای اکونومی' : 'Economy view')}">

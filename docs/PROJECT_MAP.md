@@ -2,8 +2,8 @@
 
 > **وضعیت سند:** 🟢 فعال — همگام با معماری نهایی نسخهٔ `v5.0` (**`۵۹ / ۵۹ ✅` — تکمیل‌شده و آمادهٔ انتشار عمومی و خودمیزبانی**)  
 > **زبان محصول:** دوزبانه (`fa` راست‌به‌چپ / `en` چپ‌به‌راست)  
-> **سرویس‌ورکر فعال:** `cs2-lobby-pwa-v111` (`/public/sw.js` — `84` مسیر در `CORE_ASSETS`، پوشش ۱۰۰٪ `/public/js/` یعنی `51/51` فایل)  
-> **مستندات مکمل:** [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/STATUS.md`](../STATUS.md) · [`/docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md) · [`/docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./V5_AI_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/V5_SECURITY_REDTEAM_SPEC.md`](./V5_SECURITY_REDTEAM_SPEC.md) · [`/docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./V5_LANDING_SEO_AND_ASSETS_SPEC.md) · [`/docs/guides/SELF_HOSTING_GUIDE.md`](./guides/SELF_HOSTING_GUIDE.md) · [`/docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./guides/OAUTH_PRODUCTION_GUIDE.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md)
+> **سرویس‌ورکر فعال:** `cs2-lobby-pwa-v124` (`/public/sw.js`)  
+> **مستندات مکمل:** [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/STATUS.md`](../STATUS.md) · [`/docs/archive/STATUS_V5.md`](./archive/STATUS_V5.md) · [`/docs/guides/SELF_HOSTING_GUIDE.md`](./guides/SELF_HOSTING_GUIDE.md) · [`/docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./guides/OAUTH_PRODUCTION_GUIDE.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md)
 
 ---
 
@@ -32,7 +32,7 @@
 │  landing.html · sample.html · app.html (SPA) · admin.html · feature/legal  │
 │  - Firebase Web SDK (Google Sign-In / email_verified)                      │
 │  - Google Identity Services (GIS) -> drive.file token [RAM ONLY]           │
-│  - i18n (fa RTL / en LTR · 3,070 keys / 53 ns) + SW (cs2-lobby-pwa-v111)   │
+│  - i18n (fa RTL / en LTR) + SW (cs2-lobby-pwa-v124)                        │
 │  - Radar & 64Hz MMR1 Replay + Ghost Path (/public/radar-map.js — IIFE)     │
 │  - Swing Chart, Rating, Agentic Coach UI, Scouting, Practice Plan, JPEG    │
 └───────────────┬───────────────────────────────────┬────────────────────────┘
@@ -106,21 +106,18 @@
 │   └── validate-i18n.mjs                  # ممیزی تطابق دوزبانه fa/en (کلاینت، HTML، سرور، صفر فارسی در EN)
 │
 ├── docs/
-│   ├── DOCS_INDEX.md                      # فهرست جامع مستندات (۲۵ سند) و قوانین نگهداری
+│   ├── DOCS_INDEX.md                      # فهرست جامع مستندات و قوانین نگهداری
 │   ├── PROJECT_MAP.md                     # همین سند
 │   ├── CODING_CONVENTIONS.md              # استانداردهای کدنویسی، قوانین v5.0 و ۳ دستورالعمل گام‌به‌گام
-│   ├── V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md  # مشخصات فنی فازهای ۱ تا ۴ (TTD، Rating، 64Hz MMR1، خودمیزبانی)
-│   ├── V5_AI_SYNC_AND_SOCIAL_SPEC.md      # مشخصات فنی فازهای ۵ تا ۷ (Agentic AI، Sync، ProviderAdapter، Share)
-│   ├── V5_SECURITY_REDTEAM_SPEC.md        # مشخصات فنی فاز ۸ (ماتریس تست نفوذ RT-1..RT-8)
-│   ├── V5_LANDING_SEO_AND_ASSETS_SPEC.md  # مشخصات فنی فاز ۹ (لندینگ، تصاویر WebP، صفحات سئو، بودجه CWV)
 │   ├── guides/                            # راهنماهای عملیاتی فعال
 │   │   ├── I18N_CONTRIBUTING.md
 │   │   ├── OAUTH_PRODUCTION_GUIDE.md
-│   │   └── SELF_HOSTING_GUIDE.md          # 🆕 راهنمای کامل نصب و مقیاس‌دهی روی سرور شخصی
-│   └── archive/                           # مستندات تاریخی نسخه‌های v2.0 و v4.0 (بایگانی)
+│   │   └── SELF_HOSTING_GUIDE.md          # راهنمای کامل نصب و مقیاس‌دهی روی سرور شخصی
+│   └── archive/                           # مستندات تاریخی نسخه‌های v2.0، v4.0 و v5.0 (بایگانی)
 │       ├── BACKEND_MODULE_MAP.md · DESIGN_SYSTEM_AND_LAYOUT.md · DRIVE_MIGRATION_PLAN.md
 │       ├── LANDING_COPY_AND_SEO.md · VISUAL_ASSET_SPEC.md
-│       └── STATUS_V4.md · V4_ANALYTICS_AND_REPLAY_SPEC.md · V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md
+│       ├── STATUS_V4.md · V4_ANALYTICS_AND_REPLAY_SPEC.md · V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md
+│       └── STATUS_V5.md · V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md · V5_AI_SYNC_AND_SOCIAL_SPEC.md · V5_SECURITY_REDTEAM_SPEC.md · V5_LANDING_SEO_AND_ASSETS_SPEC.md
 │
 ├── server/                                # ۷۹ فایل JS بک‌اند
 │   ├── config/

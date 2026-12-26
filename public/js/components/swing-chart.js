@@ -1306,6 +1306,8 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
 
     activeRoundIndex = idx;
     const rec = payload.rounds[idx];
+    payload.activeRoundIndex = idx;
+    payload.activeRoundNumber = rec.roundNumber;
     root.setAttribute('data-swing-active-round', String(rec.roundNumber));
     applyRoundVisuals(activeRoundIndex, true);
 
@@ -1474,7 +1476,7 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
     const roundCol = ev.target?.closest?.('[data-swing-round-idx]');
     if (roundCol && root.contains(roundCol)) {
       const rIdx = Number(roundCol.getAttribute('data-swing-round-idx'));
-      if (Number.isInteger(rIdx)) selectRound(rIdx, { byIndex: true, notify: false });
+      if (Number.isInteger(rIdx)) selectRound(rIdx, { byIndex: true, notify: true });
     }
   };
 
@@ -1518,7 +1520,7 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
 
     if (nextIdx !== null && nextIdx !== cur) {
       ev.preventDefault();
-      selectRound(nextIdx, { byIndex: true, notify: false });
+      selectRound(nextIdx, { byIndex: true, notify: true });
       const nextEl = roundCols.find((el) => Number(el.getAttribute('data-swing-round-idx')) === nextIdx);
       nextEl?.focus?.();
     }

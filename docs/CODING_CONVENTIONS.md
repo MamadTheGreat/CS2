@@ -1,7 +1,7 @@
 # استانداردهای نگارش کد و توسعهٔ آینده (`CODING_CONVENTIONS.md`)
 
-> **وضعیت سند:** 🟢 فعال — مرجع عملی توسعهٔ `MatchMind CS2` همگام با معماری **`v5.0`** (سرویس‌ورکر **`cs2-lobby-pwa-v111`**)  
-> **مستندات مکمل:** [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md`](./V5_ANALYTICS_REPLAY_AND_INFRA_SPEC.md) · [`/docs/V5_AI_SYNC_AND_SOCIAL_SPEC.md`](./V5_AI_SYNC_AND_SOCIAL_SPEC.md) · [`/docs/V5_SECURITY_REDTEAM_SPEC.md`](./V5_SECURITY_REDTEAM_SPEC.md) · [`/docs/V5_LANDING_SEO_AND_ASSETS_SPEC.md`](./V5_LANDING_SEO_AND_ASSETS_SPEC.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md) · [`/STATUS.md`](../STATUS.md)
+> **وضعیت سند:** 🟢 فعال — مرجع عملی توسعهٔ `MatchMind CS2` همگام با معماری **`v5.0`** (سرویس‌ورکر **`cs2-lobby-pwa-v124`**)  
+> **مستندات مکمل:** [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/archive/STATUS_V5.md`](./archive/STATUS_V5.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md) · [`/STATUS.md`](../STATUS.md)
 
 این سند قواعد عملی و غیرمذاکرهٔ افزودن یا تغییر کد در پروژه را تعریف می‌کند تا هیچ قابلیت جدیدی یکپارچگی معماری، امنیت، `i18n`، کش آفلاین یا تست‌های قراردادی را نشکند.
 

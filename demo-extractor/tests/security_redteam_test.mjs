@@ -8,7 +8,7 @@
  *   - Any temp files are created strictly inside os.tmpdir() and removed in finally
  *   - Synthetic test credentials are assembled at runtime (never literal secrets)
  *
- * Sections (per docs/V5_SECURITY_REDTEAM_SPEC.md):
+ * Sections (per docs/archive/V5_SECURITY_REDTEAM_SPEC.md):
  *   [RT-1] SSRF bypass matrix (22+ payloads, IPv6-mapped IPv4, redirects, Steam/FACEIT)
  *   [RT-2] Prompt injection & agentic coach tool allowlist / bounds / batch cap
  *   [RT-3] IDOR & public_user -> 5v5 club ACL isolation across routes & ownership guard

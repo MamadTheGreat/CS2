@@ -14,6 +14,7 @@ import {
 } from '../services/quota.js';
 import {
   redactApiKeySecrets,
+  extractGeminiErrorInfo,
   getUserByokMeta,
   recordUserByokError,
   resolveUserByokForKey,
@@ -1748,9 +1749,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           await new Promise((r) => setTimeout(r, att.delayMs));
         }
         try {
-          let turnInput = activeTools.length
-            ? [{ type: 'user_input', content: [{ type: 'text', text: inputPrompt }] }]
-            : inputPrompt;
+          let turnInput = inputPrompt;
+          let disableResponseFormat = false;
 
           const attemptProposedActions = [];
           const attemptRejectedCalls = [];
@@ -1761,29 +1761,55 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
               throw createError(tServer(locale, 'chatTimeout'), 504);
             }
             const allowToolsThisHop = activeTools.length > 0 && hop < maxHops - 1;
-            const reqPayload = {
-              model: att.model,
-              input: turnInput,
-              system_instruction: systemInstruction,
-              response_format: {
-                type: 'text',
-                mime_type: 'application/json',
-                schema: chatResponseSchema,
-              },
-              store: false,
+            const buildChatReq = (includeResponseFormat) => {
+              const payload = {
+                model: att.model,
+                input: turnInput,
+                system_instruction: systemInstruction,
+                store: false,
+              };
+              if (includeResponseFormat) {
+                payload.response_format = {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: chatResponseSchema,
+                };
+              }
+              if (allowToolsThisHop) {
+                payload.tools = activeTools;
+              }
+              if (att.thinkingLevel) {
+                payload.generation_config = { thinking_level: att.thinkingLevel };
+              }
+              return payload;
             };
-            if (allowToolsThisHop) {
-              reqPayload.tools = activeTools;
-            }
-            if (att.thinkingLevel) {
-              reqPayload.generation_config = { thinking_level: att.thinkingLevel };
-            }
 
-            const interaction = await withTimeout(
-              ai.interactions.create(reqPayload),
-              Math.min(att.timeoutMs, remainingMs),
-              'Gemini chat timed out'
-            );
+            let interaction;
+            try {
+              interaction = await withTimeout(
+                ai.interactions.create(buildChatReq(!disableResponseFormat)),
+                Math.min(att.timeoutMs, remainingMs),
+                'Gemini chat timed out'
+              );
+            } catch (reqErr) {
+              const secretToRedact = userByokChat.active ? userByokChat.apiKey : '';
+              const reqInfo = extractGeminiErrorInfo(reqErr, secretToRedact);
+              const isInvalidKey = /API_KEY_INVALID|API key not valid|invalid api key/i.test(reqInfo.combined);
+              const isBadArg = !isInvalidKey && (reqInfo.status === 400 || /INVALID_ARGUMENT/i.test(reqInfo.combined));
+              if (isBadArg && !disableResponseFormat) {
+                console.warn(
+                  `[ai/chat] ${att.model} rejected response_format+tools (status=${reqInfo.status || 0} gStatus=${reqInfo.googleStatus || '-'} msg=${reqInfo.googleMessage.slice(0, 140)}); retrying without response_format`
+                );
+                disableResponseFormat = true;
+                interaction = await withTimeout(
+                  ai.interactions.create(buildChatReq(false)),
+                  Math.min(att.timeoutMs, Math.max(3000, TOTAL_CHAT_BUDGET_MS - (Date.now() - chatStartTs))),
+                  'Gemini chat timed out'
+                );
+              } else {
+                throw reqErr;
+              }
+            }
 
             const fnCalls = allowToolsThisHop
               ? extractInteractionFunctionCalls(interaction)
@@ -1887,9 +1913,10 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         } catch (err) {
           lastErr = err;
           const secretToRedact = userByokChat.active ? userByokChat.apiKey : '';
+          const info = extractGeminiErrorInfo(err, secretToRedact);
           const canFallback = isModelFallbackEligibleError(err, secretToRedact);
           console.warn(
-            `[ai/chat] attempt failed (${att.model}, thinking=${att.thinkingLevel || 'default'}, fallback=${canFallback}): ${redactApiKeySecrets(String(err?.message || err), secretToRedact).slice(0, 140)}`
+            `[ai/chat] attempt failed (${att.model}, thinking=${att.thinkingLevel || 'default'}, fallback=${canFallback}, status=${info.status || 0}, gStatus=${info.googleStatus || '-'}, reason=${info.googleReason || '-'}): ${info.googleMessage.slice(0, 180)}`
           );
           if (!canFallback) {
             throw mapGeminiError(err, locale, secretToRedact);

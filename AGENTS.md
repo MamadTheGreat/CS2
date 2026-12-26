@@ -11,7 +11,7 @@
 1. **تحلیل فردی (`solo_pro` / `public_user` / `fb_*`):** ورود با Google Sign-In ← نشست `HttpOnly` ← تنظیمات، اهداف، تمرین‌ها، صف معلق `pending_imports` و صندوق‌های رمزنگاری‌شده در **Cloud Firestore** (`/users/{uid}`، `goals`، `matches`، `todos`، `pending_imports`، `vault/gemini`، `vault/sync`) + آرشیو JSON دموها، `replay.bin.gz`، `lineups.json` و `strats.json` در پوشهٔ شخصی **`CS2 Data`** روی **Google Drive** خود کاربر (`drive.file`، **توکن صرفاً در RAM**).
 2. **کلاب دوستانهٔ ۵v۵ (`community_member` / ادمین):** تیم‌ساز بهاره/فرتنگ، درفت وزنی، وتوی BO3/BO5، تختهٔ تاکتیک کلاب، تاریخچه مسابقات و مدال‌ها (با نرمال‌سازی `Empirical Bayes` و کارت اشتراک‌گذاری JPEG) با ذخیره در **Google Sheets / Drive** ادمین (`sheets-store` و لینک دعوت `CS2L-`).
 
-- **وضعیت فعلی پروژه:** نقشهٔ راه **`v4.0`** بایگانی شده (`docs/archive/STATUS_V4.md` — `۵۶ / ۵۶ ✅`) و نقشهٔ راه **`v5.0`** (`۱۰` فاز، `۲۰` گام، `۵۹` اقدام عملی) در **`/STATUS.md`** به‌صورت کامل بسته شد (**`۵۹ / ۵۹ ✅`**) با سرویس‌ورکر فعال **`cs2-lobby-pwa-v111`** (`135` فایل JS، `cycles: 0`، `missing_imports: 0`، کلاینت `i18n`: `3,070` کلید در `53` namespace، سرور `i18n`: `198` کلید، `188` تست قراردادی، `35/35` ممیزی نفوذ `Red-Team` و `11/11` تست Firestore).
+- **وضعیت فعلی پروژه:** نقشه‌های راه **`v4.0`** (`docs/archive/STATUS_V4.md` — `۵۶ / ۵۶ ✅`) و **`v5.0`** (`docs/archive/STATUS_V5.md` — `۵۹ / ۵۹ ✅`) بایگانی شده‌اند؛ فایل `/STATUS.md` برای مرحلهٔ بعدی فعال نگه داشته شده و سرویس‌ورکر فعال **`cs2-lobby-pwa-v124`** است (`cycles: 0`، `missing_imports: 0`، `35/35` ممیزی نفوذ `Red-Team` و `11/11` تست Firestore).
 
 ---
 

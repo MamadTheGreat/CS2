@@ -8,9 +8,8 @@
 ## Documentation
 
 - **Full Documentation Index & Usage Rules:** [`docs/DOCS_INDEX.md`](./docs/DOCS_INDEX.md)
-- **Active Roadmap & Progress Log (`v4.0`):** [`STATUS.md`](./STATUS.md)
-- **V4.0 Technical Specifications:** [`docs/V4_ANALYTICS_AND_REPLAY_SPEC.md`](./docs/V4_ANALYTICS_AND_REPLAY_SPEC.md) · [`docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md`](./docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md)
-- **Operational Guides:** [`docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./docs/guides/OAUTH_PRODUCTION_GUIDE.md) · [`docs/guides/I18N_CONTRIBUTING.md`](./docs/guides/I18N_CONTRIBUTING.md)
+- **Active Roadmap & Progress Log:** [`STATUS.md`](./STATUS.md) (archived `v5.0`: [`docs/archive/STATUS_V5.md`](./docs/archive/STATUS_V5.md))
+- **Operational Guides:** [`docs/guides/SELF_HOSTING_GUIDE.md`](./docs/guides/SELF_HOSTING_GUIDE.md) · [`docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./docs/guides/OAUTH_PRODUCTION_GUIDE.md) · [`docs/guides/I18N_CONTRIBUTING.md`](./docs/guides/I18N_CONTRIBUTING.md)
 - **Architecture & Coding Standards:** [`docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
 - **Public Legal Pages:** `/privacy` · `/about` · [`firestore.rules`](./firestore.rules)
 
@@ -42,7 +41,6 @@ node demo-extractor/tests/smoke_contract_test.mjs --strict
 2. **کلاب دوستانهٔ ۵v۵:** تیم‌ساز، درفت وزنی مپ، وتوی BO3/BO5، تاریخچه مسابقات، مدال‌ها و رنکینگ (کاملاً ایزوله از کاربران عمومی).
 
 - **فهرست کامل مستندات و نحوهٔ استفاده:** [`docs/DOCS_INDEX.md`](./docs/DOCS_INDEX.md)
-- **نقشهٔ راه و پیشرفت زنده (`v4.0`):** [`STATUS.md`](./STATUS.md)
-- **مشخصات فنی `v4.0`:** [`docs/V4_ANALYTICS_AND_REPLAY_SPEC.md`](./docs/V4_ANALYTICS_AND_REPLAY_SPEC.md) · [`docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md`](./docs/V4_LINEUPS_SYNC_AND_SOCIAL_SPEC.md)
+- **نقشهٔ راه و پیشرفت زنده:** [`STATUS.md`](./STATUS.md) (بایگانی `v5.0`: [`docs/archive/STATUS_V5.md`](./docs/archive/STATUS_V5.md))
 - **نقشهٔ معماری و استاندارد کدنویسی:** [`docs/PROJECT_MAP.md`](./docs/PROJECT_MAP.md) · [`docs/CODING_CONVENTIONS.md`](./docs/CODING_CONVENTIONS.md)
-- **راهنماهای فعال:** [`docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./docs/guides/OAUTH_PRODUCTION_GUIDE.md) · [`docs/guides/I18N_CONTRIBUTING.md`](./docs/guides/I18N_CONTRIBUTING.md)
+- **راهنماهای فعال:** [`docs/guides/SELF_HOSTING_GUIDE.md`](./docs/guides/SELF_HOSTING_GUIDE.md) · [`docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./docs/guides/OAUTH_PRODUCTION_GUIDE.md) · [`docs/guides/I18N_CONTRIBUTING.md`](./docs/guides/I18N_CONTRIBUTING.md)
