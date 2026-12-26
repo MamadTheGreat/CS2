@@ -668,6 +668,57 @@ function normalizeMatchNumericParts({ shareCode, matchId, outcomeId, tokenId, lo
   };
 }
 
+export const DEFAULT_VALVE_REPLAY_CLUSTERS = Object.freeze([
+  // Europe / Middle East / CIS (Vienna, Frankfurt, Stockholm, Warsaw, Helsinki, Madrid, Dubai, London)
+  152, 153, 154, 151, 181, 182, 183, 184, 185, 186, 187, 188, 189,
+  191, 192, 193, 194, 195, 196, 197, 198, 199,
+  131, 132, 133, 134, 135, 136, 137, 138, 141, 142, 145, 146,
+  251, 252, 231, 232, 233, 234, 235,
+  // Asia / India / Oceania (Singapore, Hong Kong, Tokyo, Mumbai, Chennai, Sydney)
+  211, 212, 213, 214, 215, 221, 222, 223, 224, 241, 242, 171, 172, 173, 261, 262, 271, 272,
+  // Americas / South Africa (US East/West/Central, Brazil, Chile, Peru, Johannesburg)
+  111, 112, 113, 114, 115, 116, 117, 118, 121, 122, 123, 124, 125, 126, 127, 128, 129, 161, 162, 163, 164,
+]);
+
+const RECENT_WORKING_VALVE_CLUSTERS = [];
+const MAX_RECENT_WORKING_CLUSTERS = 8;
+
+function recordWorkingValveCluster(urlStr) {
+  try {
+    const host = new URL(String(urlStr || '')).hostname.toLowerCase();
+    const m = host.match(/^replay(\d{1,3})\.valve\.net$/);
+    if (!m?.[1]) return;
+    const cluster = Number(m[1]);
+    if (!Number.isInteger(cluster) || cluster < 1 || cluster > 999) return;
+    const existingIdx = RECENT_WORKING_VALVE_CLUSTERS.indexOf(cluster);
+    if (existingIdx >= 0) RECENT_WORKING_VALVE_CLUSTERS.splice(existingIdx, 1);
+    RECENT_WORKING_VALVE_CLUSTERS.unshift(cluster);
+    if (RECENT_WORKING_VALVE_CLUSTERS.length > MAX_RECENT_WORKING_CLUSTERS) {
+      RECENT_WORKING_VALVE_CLUSTERS.length = MAX_RECENT_WORKING_CLUSTERS;
+    }
+  } catch {}
+}
+
+export function resetRecentValveClustersForTest() {
+  RECENT_WORKING_VALVE_CLUSTERS.length = 0;
+}
+
+function getOrderedAutoReplayClusters() {
+  return Array.from(new Set([...RECENT_WORKING_VALVE_CLUSTERS, ...DEFAULT_VALVE_REPLAY_CLUSTERS]));
+}
+
+function buildClusterReplayCandidateUrls(decoded, clusters = [], { allowInsecureHttpFallback = true } = {}) {
+  const paddedMatchId = decoded.matchId.padStart(21, '0');
+  const paddedOutcomeId = decoded.outcomeId.padStart(21, '0');
+  // Valve CS2 replay CDN natively serves HTTP (replayNNN.valve.net TLS certs can mismatch wildcard hostnames)
+  const primaryScheme = allowInsecureHttpFallback ? 'http' : 'https';
+  const urls = [];
+  for (const cluster of clusters) {
+    urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${paddedOutcomeId}.dem.bz2`);
+  }
+  return urls;
+}
+
 export async function buildValveReplayCandidateUrls({
   shareCode,
   matchId,
@@ -934,6 +985,7 @@ export async function probeValveReplayUrl(
  * Resolves a downloadable Valve replay URL for a decoded Steam match share code.
  * 1) Checks existingMatches / dedupIndex FIRST (zero network calls for processed matches).
  * 2) Validates & probes candidate *.valve.net URLs with SSRF redirect protection.
+ *    When clusterHints is omitted/empty, automatically probes active CS2 Valve clusters in bounded parallel waves.
  * 3) Surfaces explicit `status: 'demo_expired', code: 'DEMO_EXPIRED'` when Valve replay retention has lapsed.
  */
 export async function resolveValveDemoDownloadUrl({
@@ -945,6 +997,7 @@ export async function resolveValveDemoDownloadUrl({
   clusterHints = [],
   explicitReplayUrl = '',
   allowInsecureHttpFallback = true,
+  autoProbeClusters = true,
   existingMatches = [],
   dedupIndex = null,
   skipDnsLookup = false,
@@ -983,7 +1036,7 @@ export async function resolveValveDemoDownloadUrl({
     };
   }
 
-  const candidates = await buildValveReplayCandidateUrls({
+  const explicitCandidates = await buildValveReplayCandidateUrls({
     ...decoded,
     clusterHints,
     explicitReplayUrl,
@@ -991,7 +1044,103 @@ export async function resolveValveDemoDownloadUrl({
     locale,
   });
 
-  if (!candidates.length) {
+  if (explicitCandidates.length > 0) {
+    const attempts = [];
+    let sawExpired = false;
+    let lastUpstreamErr = null;
+
+    for (const candidateUrl of explicitCandidates) {
+      const probe = await probeValveReplayUrl(candidateUrl, {
+        fetchFn,
+        skipDnsLookup,
+        timeoutMs,
+        locale,
+      });
+      attempts.push({
+        url: candidateUrl,
+        status: probe.status,
+        code: probe.code,
+        httpStatus: probe.httpStatus,
+      });
+
+      if (probe.ok && probe.status === 'available') {
+        recordWorkingValveCluster(probe.url);
+        return {
+          ok: true,
+          status: 'available',
+          code: 'DEMO_AVAILABLE',
+          shareCode: decoded.shareCode,
+          matchId: decoded.matchId,
+          outcomeId: decoded.outcomeId,
+          tokenId: decoded.tokenId,
+          externalMatchKey: decoded.externalMatchKey,
+          downloadUrl: probe.url,
+          contentLength: probe.contentLength || 0,
+          attempts,
+        };
+      }
+
+      if (probe.status === 'demo_expired') {
+        sawExpired = true;
+      } else {
+        lastUpstreamErr = probe;
+      }
+    }
+
+    if (sawExpired && !lastUpstreamErr) {
+      return {
+        ok: false,
+        status: 'demo_expired',
+        code: 'DEMO_EXPIRED',
+        shareCode: decoded.shareCode,
+        matchId: decoded.matchId,
+        outcomeId: decoded.outcomeId,
+        tokenId: decoded.tokenId,
+        externalMatchKey: decoded.externalMatchKey,
+        downloadUrl: '',
+        attempts,
+        error: isEn
+          ? 'This CS2 match replay has expired on Valve servers (~14-day retention) and cannot be downloaded.'
+          : 'فایل دموی این بازی روی سرورهای Valve منقضی شده است (حداکثر نگهداری حدود ۱۴ روز) و دیگر قابل دانلود نیست.',
+      };
+    }
+
+    if (sawExpired && lastUpstreamErr) {
+      return {
+        ok: false,
+        status: 'demo_expired',
+        code: 'DEMO_EXPIRED',
+        shareCode: decoded.shareCode,
+        matchId: decoded.matchId,
+        outcomeId: decoded.outcomeId,
+        tokenId: decoded.tokenId,
+        externalMatchKey: decoded.externalMatchKey,
+        downloadUrl: '',
+        attempts,
+        error: isEn
+          ? 'Valve replay archive appears expired or unreachable on the tested cluster.'
+          : 'دموی این مچ روی سرور رپلی Valve منقضی شده یا دیگر در دسترس نیست.',
+      };
+    }
+
+    return {
+      ok: false,
+      status: 'upstream_error',
+      code: lastUpstreamErr?.code || 'STEAM_REPLAY_UNAVAILABLE',
+      shareCode: decoded.shareCode,
+      matchId: decoded.matchId,
+      outcomeId: decoded.outcomeId,
+      tokenId: decoded.tokenId,
+      externalMatchKey: decoded.externalMatchKey,
+      downloadUrl: '',
+      attempts,
+      error:
+        lastUpstreamErr?.error ||
+        (isEn ? 'Failed to reach Valve replay servers.' : 'ارتباط با سرورهای رپلی استیم برقرار نشد.'),
+    };
+  }
+
+  if (!autoProbeClusters) {
     return {
       ok: false,
       status: 'replay_url_unresolved',
@@ -1009,48 +1158,81 @@ export async function resolveValveDemoDownloadUrl({
     };
   }
 
+  // Auto-probe active Valve CS2 replay clusters in bounded parallel waves
+  const orderedClusters = getOrderedAutoReplayClusters();
+  const autoUrls = buildClusterReplayCandidateUrls(decoded, orderedClusters, {
+    allowInsecureHttpFallback,
+  });
+  const WAVE_SIZE = 12;
+  const waveTimeoutMs = Math.max(1500, Math.min(Number(timeoutMs) || 8000, 2800));
   const attempts = [];
   let sawExpired = false;
   let lastUpstreamErr = null;
 
-  for (const candidateUrl of candidates) {
-    const probe = await probeValveReplayUrl(candidateUrl, {
-      fetchFn,
-      skipDnsLookup,
-      timeoutMs,
-      locale,
-    });
-    attempts.push({
-      url: candidateUrl,
-      status: probe.status,
-      code: probe.code,
-      httpStatus: probe.httpStatus,
-    });
+  for (let i = 0; i < autoUrls.length; i += WAVE_SIZE) {
+    const wave = autoUrls.slice(i, i + WAVE_SIZE);
+    const waveResults = await Promise.all(
+      wave.map(async (candidateUrl) => {
+        try {
+          const probe = await probeValveReplayUrl(candidateUrl, {
+            fetchFn,
+            skipDnsLookup,
+            timeoutMs: waveTimeoutMs,
+            locale,
+          });
+          return { candidateUrl, probe };
+        } catch (err) {
+          if (err?.code === 'DEMO_DNS_NOT_FOUND') {
+            return {
+              candidateUrl,
+              probe: {
+                ok: false,
+                status: 'upstream_error',
+                code: 'DEMO_DNS_NOT_FOUND',
+                httpStatus: 0,
+                url: candidateUrl,
+                retryable: false,
+                error: err.message,
+              },
+            };
+          }
+          throw err;
+        }
+      })
+    );
 
-    if (probe.ok && probe.status === 'available') {
-      return {
-        ok: true,
-        status: 'available',
-        code: 'DEMO_AVAILABLE',
-        shareCode: decoded.shareCode,
-        matchId: decoded.matchId,
-        outcomeId: decoded.outcomeId,
-        tokenId: decoded.tokenId,
-        externalMatchKey: decoded.externalMatchKey,
-        downloadUrl: probe.url,
-        contentLength: probe.contentLength || 0,
-        attempts,
-      };
-    }
-
-    if (probe.status === 'demo_expired') {
-      sawExpired = true;
-    } else {
-      lastUpstreamErr = probe;
+    for (const { candidateUrl, probe } of waveResults) {
+      attempts.push({
+        url: candidateUrl,
+        status: probe.status,
+        code: probe.code,
+        httpStatus: probe.httpStatus,
+      });
+      if (probe.ok && probe.status === 'available') {
+        recordWorkingValveCluster(probe.url);
+        return {
+          ok: true,
+          status: 'available',
+          code: 'DEMO_AVAILABLE',
+          shareCode: decoded.shareCode,
+          matchId: decoded.matchId,
+          outcomeId: decoded.outcomeId,
+          tokenId: decoded.tokenId,
+          externalMatchKey: decoded.externalMatchKey,
+          downloadUrl: probe.url,
+          contentLength: probe.contentLength || 0,
+          attempts,
+        };
+      }
+      if (probe.status === 'demo_expired') {
+        sawExpired = true;
+      } else if (probe.code !== 'DEMO_DNS_NOT_FOUND') {
+        lastUpstreamErr = probe;
+      }
     }
   }
 
-  if (sawExpired && !lastUpstreamErr) {
+  if (sawExpired) {
     return {
       ok: false,
       status: 'demo_expired',
@@ -1063,26 +1245,8 @@ export async function resolveValveDemoDownloadUrl({
       downloadUrl: '',
       attempts,
       error: isEn
-        ? 'This CS2 match replay has expired on Valve servers (~14-day retention) and cannot be downloaded.'
-        : 'فایل دموی این بازی روی سرورهای Valve منقضی شده است (حداکثر نگهداری حدود ۱۴ روز) و دیگر قابل دانلود نیست.',
-    };
-  }
-
-  if (sawExpired && lastUpstreamErr) {
-    return {
-      ok: false,
-      status: 'demo_expired',
-      code: 'DEMO_EXPIRED',
-      shareCode: decoded.shareCode,
-      matchId: decoded.matchId,
-      outcomeId: decoded.outcomeId,
-      tokenId: decoded.tokenId,
-      externalMatchKey: decoded.externalMatchKey,
-      downloadUrl: '',
-      attempts,
-      error: isEn
-        ? 'Valve replay archive appears expired or unreachable on the tested cluster.'
-        : 'دموی این مچ روی سرور رپلی Valve منقضی شده یا دیگر در دسترس نیست.',
+        ? 'This CS2 match replay has expired or is no longer available on Valve replay clusters (~14-day retention).'
+        : 'فایل دموی این بازی روی سرورهای Valve منقضی شده یا دیگر قابل دانلود نیست (نگهداری معمول حدود ۱۴ روز).',
     };
   }
 
@@ -1109,6 +1273,7 @@ export async function resolveValveDemosBatch(
     existingMatches = [],
     clusterHints = [],
     allowInsecureHttpFallback = true,
+    autoProbeClusters = true,
     skipDnsLookup = false,
     timeoutMs = 8000,
     locale = 'fa',
@@ -1130,6 +1295,7 @@ export async function resolveValveDemosBatch(
       clusterHints: cand?.clusterHints || clusterHints,
       explicitReplayUrl: cand?.explicitReplayUrl || '',
       allowInsecureHttpFallback,
+      autoProbeClusters,
       dedupIndex,
       skipDnsLookup,
       timeoutMs,

@@ -1256,18 +1256,9 @@ export async function mount(ctx) {
       return;
     }
 
-    const sevBtn = target.closest('[data-mistake-severity]');
-    if (sevBtn) {
-      const nextSev = String(sevBtn.getAttribute('data-mistake-severity') || 'all');
-      if (MISTAKE_SEVERITIES.includes(nextSev) && nextSev !== localState.mistakeSeverity) {
-        localState.mistakeSeverity = nextSev;
-        render();
-      }
-      return;
-    }
-
     const mistakeTodoBtn = target.closest('[data-mistake-todo]');
     if (mistakeTodoBtn && localState.activeMatch) {
+      ev.preventDefault();
       const mid = String(mistakeTodoBtn.getAttribute('data-mistake-todo') || '');
       if (!mid || localState.savingMistakeId || localState.addedMistakeIds.has(mid)) return;
       const locale = getLocale();
@@ -1368,6 +1359,16 @@ export async function mount(ctx) {
             scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
           },
         });
+      }
+      return;
+    }
+
+    const sevBtn = target.closest('button[data-mistake-severity], .match-mistake-filter[data-mistake-severity]');
+    if (sevBtn && !sevBtn.hasAttribute('data-mistake-card')) {
+      const nextSev = String(sevBtn.getAttribute('data-mistake-severity') || 'all');
+      if (MISTAKE_SEVERITIES.includes(nextSev) && nextSev !== localState.mistakeSeverity) {
+        localState.mistakeSeverity = nextSev;
+        render();
       }
       return;
     }

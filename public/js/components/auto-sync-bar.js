@@ -201,8 +201,8 @@ function applyStatusResponse(res) {
   }
 }
 
-async function maybeRestoreVaultIfEmpty(statusRes) {
-  if (statusRes?.sync?.enabled) return false;
+async function maybeRestoreVaultIfEmpty(statusRes = null) {
+  if (statusRes?.sync?.enabled || sharedState.syncMeta?.enabled) return false;
   const fbVault = typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.syncVault || null : null;
   if (!fbVault?.ct) return false;
   const restored = await rpc('syncRestoreVault', { syncVault: fbVault }).catch(() => null);
@@ -211,6 +211,23 @@ async function maybeRestoreVaultIfEmpty(statusRes) {
     return true;
   }
   return false;
+}
+
+let fbAuthListenerBound = false;
+function ensureFirebaseSyncVaultListener() {
+  if (fbAuthListenerBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+    return;
+  }
+  fbAuthListenerBound = true;
+  window.addEventListener('cs2:firebase-auth-changed', (ev) => {
+    const fbVault = ev?.detail?.syncVault || window.CS2Firebase?.getState?.()?.syncVault || null;
+    if (!fbVault?.ct || sharedState.syncMeta?.enabled || !isAuthenticated() || listeners.size === 0) return;
+    void maybeRestoreVaultIfEmpty({ sync: sharedState.syncMeta }).then((restored) => {
+      if (restored) {
+        void refreshAutoSyncStatus({ silent: true });
+      }
+    });
+  });
 }
 
 async function archiveReadyJobIfPossible(job) {
@@ -360,20 +377,40 @@ function getDiscoveredMatchKey(item) {
 }
 
 async function collectExistingMatchesForSync() {
-  let existingMatches = Array.isArray(getState().matches) ? getState().matches : [];
-  if (!existingMatches.length && getDriveAccessToken()) {
+  const storeMatches = Array.isArray(getState().matches) ? getState().matches : [];
+  let driveMatches = [];
+  if (!storeMatches.length && getDriveAccessToken()) {
     try {
       const idxRes = await loadMatchesIndex({ createIfMissing: false });
-      if (Array.isArray(idxRes?.index?.matches)) existingMatches = idxRes.index.matches;
+      if (Array.isArray(idxRes?.index?.matches)) driveMatches = idxRes.index.matches;
     } catch {}
   }
-  return existingMatches.slice(0, 120).map((m) => ({
-    id: m?.id || '',
-    externalMatchKey: m?.externalMatchKey || '',
-    sourceSha256: m?.sourceSha256 || '',
-    date: m?.date || '',
-    mapName: m?.mapName || '',
-  }));
+  const fbSummaries =
+    typeof window !== 'undefined' && Array.isArray(window.CS2Firebase?.getState?.()?.matchSummaries)
+      ? window.CS2Firebase.getState().matchSummaries
+      : [];
+
+  const combined = [...storeMatches, ...driveMatches, ...fbSummaries];
+  const seenIds = new Set();
+  const deduped = [];
+  for (const m of combined) {
+    if (!m || typeof m !== 'object') continue;
+    const mid = String(m.id || '').trim();
+    const ext = String(m.externalMatchKey || m.external_match_key || '').trim();
+    const key = ext || mid;
+    if (key && seenIds.has(key)) continue;
+    if (key) seenIds.add(key);
+    deduped.push({
+      id: mid,
+      externalMatchKey: ext,
+      sourceSha256: m.sourceSha256 || '',
+      shareCode: m.shareCode || '',
+      date: m.date || '',
+      mapName: m.mapName || '',
+    });
+    if (deduped.length >= 160) break;
+  }
+  return deduped;
 }
 
 export function toggleDiscoveredMatchSelection(rawKey, checked = null) {
@@ -417,6 +454,7 @@ export async function discoverAutoSyncMatches({
   notifyListeners();
 
   try {
+    await maybeRestoreVaultIfEmpty();
     const existingMatches = await collectExistingMatchesForSync();
     const res = await rpc('syncDiscover', {
       providers,
@@ -497,7 +535,11 @@ export async function discoverAutoSyncMatches({
         );
         sharedState.tone = 'danger';
         if (!silent) toast(sharedState.message, 'danger');
-      } else if (expiredList.length > 0 && dupList.length === 0) {
+      } else if (errList.length > 0) {
+        sharedState.message = errList[0]?.error || pick('Auto-sync check encountered an error.', 'بررسی همگام‌سازی با خطا مواجه شد.', locale);
+        sharedState.tone = 'danger';
+        if (!silent) toast(sharedState.message, 'danger');
+      } else if (expiredList.length > 0) {
         sharedState.message = pick(
           `${expiredList.length} recent match demo(s) already expired on provider servers.`,
           `دموی ${fmtDigits(expiredList.length)} بازی اخیر روی سرورهای مبدأ منقضی شده است.`,
@@ -505,10 +547,6 @@ export async function discoverAutoSyncMatches({
         );
         sharedState.tone = 'warn';
         if (!silent) toast(sharedState.message, 'warning');
-      } else if (errList.length > 0 && dupList.length === 0) {
-        sharedState.message = errList[0]?.error || pick('Auto-sync check encountered an error.', 'بررسی همگام‌سازی با خطا مواجه شد.', locale);
-        sharedState.tone = 'danger';
-        if (!silent) toast(sharedState.message, 'danger');
       } else if (!silent) {
         sharedState.message = pick(
           dupList.length > 0
@@ -570,6 +608,7 @@ export async function triggerManualAutoSync({ selectedKeys = null, providers = [
   notifyListeners();
 
   try {
+    await maybeRestoreVaultIfEmpty();
     const existingMatches = await collectExistingMatchesForSync();
     const payload = {
       providers,
@@ -583,6 +622,7 @@ export async function triggerManualAutoSync({ selectedKeys = null, providers = [
 
     if (res?.ok) {
       applyStatusResponse(res);
+      sharedState.discoverChecked = true;
       sharedState.status = String(res.status || 'idle');
       sharedState.lastCheckedAt = new Date().toISOString();
 
@@ -613,6 +653,21 @@ export async function triggerManualAutoSync({ selectedKeys = null, providers = [
         );
       }
 
+      if (deferredList.length > 0) {
+        const existingKeys = new Set(sharedState.discoveredMatches.map(getDiscoveredMatchKey).filter(Boolean));
+        const nextDiscovered = [...sharedState.discoveredMatches];
+        const nextSelected = new Set(sharedState.selectedMatchKeys);
+        for (const dm of deferredList) {
+          const k = getDiscoveredMatchKey(dm);
+          if (!k || existingKeys.has(k)) continue;
+          existingKeys.add(k);
+          nextDiscovered.push(dm);
+          nextSelected.add(k);
+        }
+        sharedState.discoveredMatches = nextDiscovered;
+        sharedState.selectedMatchKeys = nextSelected;
+      }
+
       sharedState.expiredMatches = expiredList;
       sharedState.errors = errList;
       sharedState.summary = {
@@ -622,6 +677,8 @@ export async function triggerManualAutoSync({ selectedKeys = null, providers = [
         deferred: deferredList.length,
         expiredCount: expiredList.length,
       };
+
+      const hasKeyMissing = errList.some((e) => e?.code === 'STEAM_KEY_MISSING' || e?.code === 'FACEIT_KEY_MISSING');
 
       if (enqueuedList.length > 0) {
         const mergedJobs = [...sharedState.jobs];
@@ -638,21 +695,19 @@ export async function triggerManualAutoSync({ selectedKeys = null, providers = [
           });
         }
         sharedState.jobs = mergedJobs.slice(0, 20);
-        sharedState.message = pick(
-          `Found ${enqueuedList.length} new match(es) — processing in queue.`,
-          `${fmtDigits(enqueuedList.length)} بازی جدید کشف شد و در صف پردازش قرار گرفت.`,
-          locale
-        );
+        sharedState.message = deferredList.length > 0
+          ? pick(
+              `Found ${enqueuedList.length + deferredList.length} new match(es) — ${enqueuedList.length} processing now, ${deferredList.length} queued below for next batch.`,
+              `${fmtDigits(enqueuedList.length + deferredList.length)} بازی جدید پیدا شد — ${fmtDigits(enqueuedList.length)} بازی در حال پردازش و ${fmtDigits(deferredList.length)} بازی در نوبت بعدی پایین فهرست شد.`,
+              locale
+            )
+          : pick(
+              `Found ${enqueuedList.length} new match(es) — processing in queue.`,
+              `${fmtDigits(enqueuedList.length)} بازی جدید کشف شد و در صف پردازش قرار گرفت.`,
+              locale
+            );
         sharedState.tone = 'ok';
         toast(sharedState.message, 'ok');
-      } else if (expiredList.length > 0 && dupList.length === 0) {
-        sharedState.message = pick(
-          `${expiredList.length} recent match demo(s) already expired on provider servers.`,
-          `دموی ${fmtDigits(expiredList.length)} بازی اخیر روی سرورهای مبدأ منقضی شده است.`,
-          locale
-        );
-        sharedState.tone = 'warn';
-        toast(sharedState.message, 'warning');
       } else if (res.status === 'auth_error') {
         sharedState.message = pick(
           'Steam rejected your Authentication Code. Update it in Settings → Auto-Sync.',
@@ -661,10 +716,26 @@ export async function triggerManualAutoSync({ selectedKeys = null, providers = [
         );
         sharedState.tone = 'danger';
         toast(sharedState.message, 'danger');
-      } else if (errList.length > 0 && dupList.length === 0) {
+      } else if (res.status === 'key_missing' || hasKeyMissing) {
+        sharedState.message = errList[0]?.error || pick(
+          'Automatic provider polling is not enabled on this server yet.',
+          'دریافت خودکار از سرورهای استیم و FACEIT هنوز روی این سرور فعال نشده است.',
+          locale
+        );
+        sharedState.tone = 'warn';
+        toast(sharedState.message, 'warning');
+      } else if (errList.length > 0) {
         sharedState.message = errList[0]?.error || pick('Auto-sync check encountered an error.', 'بررسی همگام‌سازی با خطا مواجه شد.', locale);
         sharedState.tone = 'danger';
         toast(sharedState.message, 'danger');
+      } else if (expiredList.length > 0) {
+        sharedState.message = pick(
+          `${expiredList.length} recent match demo(s) already expired on provider servers.`,
+          `دموی ${fmtDigits(expiredList.length)} بازی اخیر روی سرورهای مبدأ منقضی شده است.`,
+          locale
+        );
+        sharedState.tone = 'warn';
+        toast(sharedState.message, 'warning');
       } else {
         sharedState.message = pick(
           dupList.length > 0
@@ -912,16 +983,25 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
   const hasActiveOrPendingJobs = activeJobs.length > 0 || pendingArchiveJobs.length > 0;
   const hasAuthError = meta.lastSyncStatus === 'auth_error';
   const hasDiscoveredMatches = discoveredList.length > 0;
-  const hasFeedback = Boolean(snap?.message || summary || errorList.length > 0 || hasDiscoveredMatches);
+  const hasFeedback = Boolean(
+    snap?.message ||
+    summary ||
+    errorList.length > 0 ||
+    expiredList.length > 0 ||
+    hasDiscoveredMatches ||
+    snap?.discoverChecked ||
+    meta.lastSyncStatus === 'error' ||
+    serverMissingBoth
+  );
   if (
-    (variant === 'dashboard' || variant === 'matches') &&
+    variant === 'dashboard' &&
+    !configured &&
     hasAnyLinkedAccount &&
     !hasActiveOrPendingJobs &&
     !hasAuthError &&
     !hasFeedback &&
     !snap?.running &&
-    !snap?.discovering &&
-    variant !== 'matches'
+    !snap?.discovering
   ) {
     return '';
   }
@@ -1149,6 +1229,7 @@ export function mountAutoSyncBar(host, { variant = 'dashboard', onMatchesUpdated
   listeners.add(paint);
   host.addEventListener('click', onClick);
   host.addEventListener('change', onChange);
+  ensureFirebaseSyncVaultListener();
   paint();
 
   if (isAuthenticated()) {

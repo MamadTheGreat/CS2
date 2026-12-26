@@ -24956,6 +24956,162 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
   );
 }
 
+// [129] Bugfix Regression — Steam Auto-Cluster Discovery + Seed Match + Round Mistakes Button Delegation
+{
+  console.log('\n[129] Regression: Steam auto-cluster probing, unimported seed Share Code, syncVault restore & Round Mistakes button order');
+  let ok129 = false;
+  let detail129 = '';
+
+  const prevVaultSecret129 = process.env.SYNC_VAULT_SECRET;
+  const prevSyncPath129 = process.env.SYNC_VAULT_STORE_PATH;
+  const tmpSyncStore129 = path.join(ROOT_DIR, `.tmp_sync_vault_129_${process.pid}.json`);
+
+  try {
+    process.env.SYNC_VAULT_SECRET = 'regression-129-sync-vault-secret-32b';
+    process.env.SYNC_VAULT_STORE_PATH = tmpSyncStore129;
+
+    const steamSync129 = await import('../../server/services/steam-sync.js');
+    const syncVault129 = await import('../../server/services/sync-vault.js');
+    const autoSync129 = await import('../../server/services/auto-sync.js');
+    syncVault129.resetSyncVaultCacheForTest();
+    steamSync129.resetRecentValveClustersForTest();
+
+    // 1) Resolve a Valve demo URL even with clusterHints: [] (auto-probes DEFAULT_VALVE_REPLAY_CLUSTERS)
+    const scSeed129 = steamSync129.encodeMatchShareCode({
+      matchId: 3710000000000000001n,
+      outcomeId: 3710000000000000101n,
+      tokenId: 2101,
+    });
+    const scNext1_129 = steamSync129.encodeMatchShareCode({
+      matchId: 3710000000000000002n,
+      outcomeId: 3710000000000000102n,
+      tokenId: 2102,
+    });
+    const scNext2_129 = steamSync129.encodeMatchShareCode({
+      matchId: 3710000000000000003n,
+      outcomeId: 3710000000000000103n,
+      tokenId: 2103,
+    });
+
+    const auth129 = {
+      uid: `reg129_${process.pid}`,
+      role: 'public_user',
+      ownerKey: `user:reg129_${process.pid}`,
+      locale: 'en',
+      player: { id: `fb_reg129_${process.pid}`, steamId64: '76561198000000129' },
+    };
+
+    autoSync129.configureUserSteamSync({
+      auth: auth129,
+      steamAuthCode: 'REG1-29XY-ZZZZ',
+      lastShareCode: scSeed129,
+      steamId64: '76561198000000129',
+      locale: 'en',
+    });
+
+    // Discover 3 unimported Steam matches (1 unimported seed + 2 newer matches) WITHOUT clusterHints
+    const inspect3Res = await autoSync129.inspectUserSyncMatches({
+      auth: auth129,
+      existingMatches: [],
+      providers: ['steam'],
+      clusterHints: [],
+      skipDnsLookup: true,
+      steamApiKey: 'STEAM_KEY_REG129',
+      locale: 'en',
+      fetchFn: async (u) => {
+        const s = String(u);
+        if (s.includes('GetNextMatchSharingCode')) {
+          const cur = new URL(s).searchParams.get('knowncode');
+          if (cur === scSeed129) return new Response(JSON.stringify({ result: { nextcode: scNext1_129 } }), { status: 200 });
+          if (cur === scNext1_129) return new Response(JSON.stringify({ result: { nextcode: scNext2_129 } }), { status: 200 });
+          return new Response(JSON.stringify({ result: { nextcode: 'n/a' } }), { status: 202 });
+        }
+        if (
+          s.startsWith('http://replay185.valve.net/730/00371000000000000000') &&
+          s.endsWith('.dem.bz2')
+        ) {
+          return new Response(null, {
+            status: 200,
+            headers: { 'content-type': 'application/x-bzip2', 'content-length': '8388608' },
+          });
+        }
+        return new Response(null, { status: 404 });
+      },
+    });
+
+    const foundKeys3 = new Set((inspect3Res.discoveredMatches || []).map((m) => m.matchId));
+    const discoveredAllThree =
+      inspect3Res.status === 'available' &&
+      inspect3Res.discoveredMatches?.length === 3 &&
+      foundKeys3.has('3710000000000000001') &&
+      foundKeys3.has('3710000000000000002') &&
+      foundKeys3.has('3710000000000000003');
+
+    // Errors must NOT be masked as up_to_date even when a duplicate was skipped
+    const maskedErrCheck = await autoSync129.inspectUserSyncMatches({
+      auth: auth129,
+      existingMatches: [{ id: 'done_1', externalMatchKey: `steam_share:${3710000000000000001n}` }],
+      providers: ['steam'],
+      clusterHints: [],
+      skipDnsLookup: true,
+      steamApiKey: 'STEAM_KEY_REG129',
+      locale: 'en',
+      fetchFn: async (u) => {
+        const s = String(u);
+        if (s.includes('GetNextMatchSharingCode')) {
+          return new Response(JSON.stringify({ result: { nextcode: scNext1_129 } }), { status: 200 });
+        }
+        throw new Error('ECONNREFUSED');
+      },
+    });
+    const errorsNotMasked = maskedErrCheck.status === 'error' && maskedErrCheck.errors?.length > 0;
+
+    // 2) Matches page Round Mistakes action handlers must run BEFORE severity filter & exclude card container
+    const matchesSrc129 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
+    const idxTodo129 = matchesSrc129.indexOf("const mistakeTodoBtn = target.closest('[data-mistake-todo]');");
+    const idxAsk129 = matchesSrc129.indexOf("const mistakeAskBtn = target.closest('[data-mistake-ask]');");
+    const idxSev129 = matchesSrc129.indexOf("const sevBtn = target.closest('button[data-mistake-severity]");
+    const mistakeHandlersOrdered =
+      idxTodo129 > 0 &&
+      idxAsk129 > idxTodo129 &&
+      idxSev129 > idxAsk129 &&
+      matchesSrc129.includes("!sevBtn.hasAttribute('data-mistake-card')");
+
+    // 3) Auto-Sync Bar handles Firebase vault restore event, matchSummaries & deferredMatches
+    const barSrc129 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/auto-sync-bar.js'), 'utf8');
+    const dashSrc129 = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/dashboard.js'), 'utf8');
+    const swSrc129 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swVer129 = Number((swSrc129.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+    const barWired129 =
+      barSrc129.includes("window.addEventListener('cs2:firebase-auth-changed'") &&
+      barSrc129.includes('matchSummaries') &&
+      barSrc129.includes('for (const dm of deferredList)') &&
+      dashSrc129.includes('onMatchesUpdated:') &&
+      swVer129 >= 126;
+
+    ok129 = Boolean(discoveredAllThree && errorsNotMasked && mistakeHandlersOrdered && barWired129);
+    detail129 = `discovered3=${discoveredAllThree} (${inspect3Res.discoveredMatches?.length}), errVisible=${errorsNotMasked} (${maskedErrCheck.status}), mistakeOrder=${mistakeHandlersOrdered}, bar=${barWired129}, sw=v${swVer129}`;
+  } catch (err) {
+    ok129 = false;
+    detail129 = err?.stack || err?.message || String(err);
+  } finally {
+    for (const f of [tmpSyncStore129, `${tmpSyncStore129}.${process.pid}.tmp`]) {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    }
+    if (prevVaultSecret129 === undefined) delete process.env.SYNC_VAULT_SECRET;
+    else process.env.SYNC_VAULT_SECRET = prevVaultSecret129;
+    if (prevSyncPath129 === undefined) delete process.env.SYNC_VAULT_STORE_PATH;
+    else process.env.SYNC_VAULT_STORE_PATH = prevSyncPath129;
+  }
+
+  assert(
+    ok129,
+    'Regression [129]: Steam auto-cluster discovery + unimported seed Share Code + error surfacing + Round Mistakes button delegation + Firebase syncVault listener',
+    detail129,
+    'Regression checks for Auto-Sync discovery & Round Mistakes buttons PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

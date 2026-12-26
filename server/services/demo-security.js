@@ -368,14 +368,20 @@ export async function validateDemoDownloadUrl(rawUrl, { skipDnsLookup = false } 
     try {
       records = await dns.promises.lookup(parsed.hostname, { all: true });
     } catch {
-      throw createError('آدرس سرور دانلود دمو قابل شناسایی نیست؛ لطفاً لینک را بررسی کنید.', 400);
+      const dnsErr = createError('آدرس سرور دانلود دمو قابل شناسایی نیست؛ لطفاً لینک را بررسی کنید.', 400);
+      dnsErr.code = 'DEMO_DNS_NOT_FOUND';
+      throw dnsErr;
     }
     if (!Array.isArray(records) || !records.length) {
-      throw createError('آدرس شبکه سرور دانلود دمو یافت نشد.', 400);
+      const emptyErr = createError('آدرس شبکه سرور دانلود دمو یافت نشد.', 400);
+      emptyErr.code = 'DEMO_DNS_NOT_FOUND';
+      throw emptyErr;
     }
     for (const rec of records) {
       if (isPrivateOrReservedIp(rec?.address)) {
-        throw createError('دسترسی به آدرس شبکه غیرمجاز مسدود شد.', 400);
+        const ssrfErr = createError('دسترسی به آدرس شبکه غیرمجاز مسدود شد.', 400);
+        ssrfErr.code = 'SSRF_PRIVATE_IP_BLOCKED';
+        throw ssrfErr;
       }
     }
   }

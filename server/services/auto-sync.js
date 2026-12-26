@@ -58,8 +58,10 @@ import {
   buildMatchDeduplicationIndex,
   decodeMatchShareCode,
   fetchRecentSteamShareCodes,
+  findDuplicateMatchInIndex,
   normalizeExternalMatchKey,
   normalizeSourceSha256,
+  resolveValveDemoDownloadUrl,
   resolveValveDemosBatch,
 } from './steam-sync.js';
 import {
@@ -459,6 +461,70 @@ export async function discoverUserSyncMatches({
         });
       }
       steamDiscoveredCodes = Array.isArray(steamHistory.matches) ? steamHistory.matches : [];
+
+      let seedDecoded = null;
+      try {
+        seedDecoded = decodeMatchShareCode(creds.lastShareCode, { locale: resolvedLocale });
+      } catch {}
+      const seedNeedsCheck = Boolean(
+        seedDecoded &&
+        !steamDiscoveredCodes.some((m) => m?.externalMatchKey === seedDecoded.externalMatchKey) &&
+        !findDuplicateMatchInIndex(seedDecoded, dedupIndex).isDuplicate
+      );
+
+      if (seedNeedsCheck) {
+        const seedRes = await resolveValveDemoDownloadUrl({
+          ...seedDecoded,
+          clusterHints,
+          explicitReplayUrl:
+            explicitReplayUrls?.[seedDecoded.shareCode] ||
+            explicitReplayUrls?.[seedDecoded.externalMatchKey] ||
+            '',
+          dedupIndex,
+          skipDnsLookup,
+          locale: resolvedLocale,
+          fetchFn,
+        });
+        if (seedRes.status === 'available') {
+          availableMatches.push({
+            provider: 'steam',
+            externalMatchKey: seedRes.externalMatchKey,
+            matchId: seedRes.matchId,
+            outcomeId: seedRes.outcomeId,
+            tokenId: seedRes.tokenId,
+            shareCode: seedRes.shareCode,
+            downloadUrl: seedRes.downloadUrl,
+            compression: 'bz2',
+            sourceFileName: deriveSafeSourceFileName(seedRes.downloadUrl, `steam_${seedRes.matchId}`, 'bz2'),
+            contentLength: Number(seedRes.contentLength || 0),
+            matchSummary: null,
+          });
+        } else if (steamDiscoveredCodes.length === 0) {
+          if (seedRes.status === 'demo_expired') {
+            expiredMatches.push({
+              provider: 'steam',
+              externalMatchKey: seedRes.externalMatchKey,
+              matchId: seedRes.matchId,
+              shareCode: seedRes.shareCode,
+              status: 'demo_expired',
+              code: 'DEMO_EXPIRED',
+              matchSummary: null,
+              error: seedRes.error || '',
+            });
+          } else if (seedRes.status !== 'duplicate_skipped' && steamHistory.ok) {
+            errors.push({
+              provider: 'steam',
+              externalMatchKey: seedRes.externalMatchKey,
+              matchId: seedRes.matchId,
+              shareCode: seedRes.shareCode,
+              status: seedRes.status,
+              code: seedRes.code || 'STEAM_REPLAY_UNAVAILABLE',
+              error: redactSyncSecrets(seedRes.error || '', creds.steamAuthCode),
+            });
+          }
+        }
+      }
+
       if (steamDiscoveredCodes.length > 0) {
         const candidates = steamDiscoveredCodes.map((m) => ({
           ...m,
@@ -747,10 +813,10 @@ export async function inspectUserSyncMatches({
       ? 'available'
       : hasKeyMissing
         ? 'key_missing'
-        : discovery.expiredMatches.length > 0 && discovery.duplicateSkipped.length === 0
-          ? 'demo_expired'
-          : discovery.errors.length > 0 && discovery.duplicateSkipped.length === 0
-            ? 'error'
+        : discovery.errors.length > 0
+          ? 'error'
+          : discovery.expiredMatches.length > 0
+            ? 'demo_expired'
             : 'up_to_date';
 
   return {
@@ -1028,10 +1094,10 @@ export async function runUserAutoSync({
     ? 'auth_error'
     : enqueuedJobs.length > 0
       ? 'synced'
-      : discovery.expiredMatches.length > 0 && discovery.duplicateSkipped.length === 0
-        ? 'demo_expired'
-        : allErrors.length > 0 && discovery.duplicateSkipped.length === 0
-          ? 'error'
+      : allErrors.length > 0
+        ? 'error'
+        : discovery.expiredMatches.length > 0
+          ? 'demo_expired'
           : 'up_to_date';
 
   let updatedSyncMeta = null;

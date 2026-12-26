@@ -919,6 +919,11 @@ export async function mount(ctx) {
     if (autoSyncCtrl) autoSyncCtrl.destroy();
     autoSyncCtrl = mountAutoSyncBar(host, {
       variant: 'dashboard',
+      onMatchesUpdated: () => {
+        if (getDriveAccessToken()) {
+          void loadMatchesIndex({ createIfMissing: false }).catch(() => {});
+        }
+      },
     });
   };
 
