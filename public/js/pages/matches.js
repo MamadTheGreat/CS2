@@ -290,6 +290,7 @@ export async function mount(ctx) {
     activeTab: initialTab,
     swingMode: 'team',
     swingActiveRound: null,
+    econView: 'team',
     overviewDoc: null,
     deepDoc: null,
     reportDoc: null,
@@ -501,16 +502,8 @@ export async function mount(ctx) {
             localState.swingMode = nextMode === 'player' ? 'player' : 'team';
             render();
           },
-          onRoundSelect: (rec, roundNum) => {
+          onRoundSelect: (_rec, roundNum) => {
             localState.swingActiveRound = roundNum;
-            const replayBtn = swingHost.querySelector('[data-swing-replay-btn]');
-            const isFa = getLocale() === 'fa';
-            void openMatchRoundReplay(roundNum, {
-              swingRec: rec,
-              leadInSec: 3,
-              triggerEl: replayBtn,
-              loadingLabel: isFa ? 'در حال باز کردن رادار…' : 'Opening radar…',
-            });
           },
           onReplayJump: (rec, roundNum) => {
             localState.swingActiveRound = roundNum;
@@ -1272,6 +1265,36 @@ export async function mount(ctx) {
       return;
     }
 
+    const aimInfoBtn = target.closest('[data-aim-info-btn]');
+    if (aimInfoBtn && localState.activeMatch) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const metricKey = String(aimInfoBtn.getAttribute('data-aim-info-btn') || '').trim();
+      if (metricKey) {
+        openAimMetricInfoModal(metricKey, localState.activeMatch);
+      }
+      return;
+    }
+
+    const econViewBtn = target.closest('[data-econ-view]');
+    if (econViewBtn && localState.activeMatch) {
+      ev.preventDefault();
+      const nextView = econViewBtn.getAttribute('data-econ-view') === 'player' ? 'player' : 'team';
+      if (localState.econView !== nextView) {
+        localState.econView = nextView;
+        render();
+      }
+      return;
+    }
+
+    const econInfoBtn = target.closest('[data-econ-info-btn]');
+    if (econInfoBtn && localState.activeMatch) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openEconRuleInfoModal();
+      return;
+    }
+
     const tpBtn = target.closest('[data-tp-round]');
     if (tpBtn && localState.activeMatch) {
       const roundNum = Number(tpBtn.getAttribute('data-tp-round'));
@@ -1683,7 +1706,14 @@ export async function mount(ctx) {
   ) => {
     const match = localState.activeMatch;
     const roundNum = Number(rawRoundNum);
-    if (!match || !Number.isFinite(roundNum) || roundNum <= 0 || replayLaunchBusy) return;
+    if (!match || !Number.isFinite(roundNum) || roundNum <= 0) return;
+    if (replayLaunchBusy) {
+      toast(
+        getLocale() === 'fa' ? 'رادار در حال بارگذاری است، لطفاً چند لحظه صبر کنید.' : 'Radar replay is already opening…',
+        'info'
+      );
+      return;
+    }
     replayLaunchBusy = true;
     const origLabel = triggerEl ? triggerEl.textContent : '';
     if (triggerEl) {
@@ -1852,6 +1882,237 @@ export async function mount(ctx) {
     }
   };
 
+  let activeAimInfoCleanup = null;
+
+  const openAimMetricInfoModal = (metricKey, match) => {
+    if (!match || typeof document === 'undefined') return;
+    if (activeAimInfoCleanup) {
+      activeAimInfoCleanup();
+      activeAimInfoCleanup = null;
+    }
+    const locale = getLocale();
+    const isFa = locale === 'fa';
+    const player = getActivePlayer();
+    const metrics = extractMatchDetailMetrics(match, localState.overviewDoc, player);
+    const am = metrics?.aimMechanics || null;
+
+    const specs = {
+      aim_rating: {
+        title: isFa ? 'امتیاز ایم (Aim Rating)' : 'Aim Rating',
+        summary: isFa
+          ? 'یک نمرهٔ ترکیبی از ۰ تا ۱۰۰ است که کیفیت کلی نشانه‌گیری و تیراندازی شما را در این مسابقه خلاصه می‌کند.'
+          : 'A composite 0–100 score summarizing your overall gunplay and mechanical accuracy in this match.',
+        formula: isFa
+          ? 'میانگین وزنی شاخص‌های معتبر موجود: زمان تا آسیب (TTD)، Counter-Strafe%، Crosshair Placement، کنترل اسپری و دقت تیر اول. اگر یکی از شاخص‌ها دادهٔ کافی نداشته باشد، وزن آن بین بقیه تقسیم می‌شود (با صفر پر نمی‌شود).'
+          : 'Weighted average of available valid pillars: TTD, Counter-Strafe%, Crosshair Placement, Spray Control, and First-Shot Accuracy. Missing pillars are excluded and weights renormalized (never zero-filled).',
+        direction: isFa ? 'بیشتر = بهتر' : 'Higher is better',
+        minSample: isFa ? 'حداقل ۳ شاخص معتبر' : '3+ valid pillars',
+        range: isFa ? '۵۰ متوسط · ۶۵+ خوب · ۸۰+ عالی' : '50 avg · 65+ solid · 80+ elite',
+      },
+      time_to_damage_ms: {
+        title: isFa ? 'زمان تا آسیب (TTD)' : 'Time to Damage (TTD)',
+        summary: isFa
+          ? 'میانهٔ زمانی (به میلی‌ثانیه) از لحظهٔ دیده‌شدن حریف تا ثبت اولین آسیب توسط شما در دوئل‌های تمیز.'
+          : 'Median time (in ms) from when an enemy becomes visible until your first bullet deals damage in clean duels.',
+        formula: isFa
+          ? 'میانه (Median) فاصلهٔ زمانی بین اولین تیک دیده‌شدن حریف (spotted_by یا فیلتر هندسی بدون اسموک/وال‌بنگ/فلش/اختلاف طبقه) تا اولین اصابت. استفاده از میانه مانع از خراب‌شدن عدد توسط یک دوئل غیرعادی می‌شود.'
+          : 'Median elapsed ms from enemy exposure (spotted_by or occlusion-filtered geometry excluding smoke, wallbang, blind, and vertical floor splits) to first damage hit.',
+        direction: isFa ? 'کمتر = سریع‌تر و بهتر' : 'Lower is faster',
+        minSample: isFa ? '۵ تا ۷ دوئل: اطمینان کم · ۸+ دوئل: متوسط · پوشش ≥۶۰٪ spotted_by: بالا' : '5–7 clean duels: low · 8+: medium · ≥60% spotted_by: high',
+        range: isFa ? '۲۵۰–۳۸۰ms حرفه‌ای · ۳۸۰–۵۵۰ms خوب' : '250–380ms elite · 380–550ms solid',
+        extra: (() => {
+          const bd = am?.ttd_source_breakdown;
+          const conf = am?.ttd_confidence || '';
+          if (!bd && !conf) return '';
+          const confFa = { high: 'بالا', medium: 'متوسط', low: 'کم', unavailable: 'ناموجود' }[conf] || conf;
+          const spotted = Number(bd?.spotted_by || 0);
+          const geom = Number(bd?.geometry_fallback || 0);
+          const filtered =
+            Number(bd?.filtered_smoke || 0) +
+            Number(bd?.filtered_wallbang || 0) +
+            Number(bd?.filtered_blind || 0) +
+            Number(bd?.filtered_z_band || 0);
+          return isFa
+            ? `در این مسابقه — سطح اطمینان: ${confFa} | دوئل با spotted_by رسمی: ${fmtDigits(spotted)} | هندسی تمیز: ${fmtDigits(geom)} | حذف‌شده (اسموک/وال‌بنگ/فلش/طبقه): ${fmtDigits(filtered)}.`
+            : `In this match — Confidence: ${conf} | Official spotted_by duels: ${spotted} | Clean geometry duels: ${geom} | Filtered out (smoke/wallbang/blind/z-band): ${filtered}.`;
+        })(),
+      },
+      counter_strafe_pct: {
+        title: isFa ? 'توقف دقیق هنگام شلیک (Counter-Strafe%)' : 'Counter-Strafe%',
+        summary: isFa
+          ? 'درصد شلیک‌هایی که در لحظهٔ تیراندازی سرعت حرکت شما تقریباً صفر (در بازهٔ دقیق اسلحه) بوده است.'
+          : 'Percentage of ballistic shots fired while your movement speed was near zero (within the weapon accurate-speed window).',
+        formula: isFa
+          ? '(تعداد شلیک‌های بالستیک در سرعت مجاز توقف ÷ کل شلیک‌های بالستیک راندهای زنده) × ۱۰۰. شلیک‌های در حال دویدن یا پریدن این عدد را پایین می‌آورند.'
+          : '(Ballistic shots fired within weapon accurate speed ÷ total live-round ballistic shots) × 100.',
+        direction: isFa ? 'بیشتر = بهتر' : 'Higher is better',
+        minSample: isFa ? 'حداقل ۱۵ شلیک بالستیک' : '15+ ballistic shots',
+        range: isFa ? '۶۵٪ متوسط · ۷۸٪+ عالی' : '65% avg · 78%+ elite',
+      },
+      crosshair_placement_deg: {
+        title: isFa ? 'جای‌گیری نشانه (Crosshair Placement)' : 'Crosshair Placement',
+        summary: isFa
+          ? 'میانگین خطای زاویهٔ نشانه (به درجه) نسبت به سر حریف در لحظهٔ شروع درگیری.'
+          : 'Average angular distance (in degrees) between your crosshair and the enemy head at duel onset.',
+        formula: isFa
+          ? 'میانگین اختلاف زاویهٔ سه‌بعدی بین جهت نگاه (yaw/pitch) شما و موقعیت چشم/سر حریف در اولین تیک دیده‌شدن. زاویهٔ کمتر یعنی نیاز کمتر به فلیک بزرگ.'
+          : 'Mean 3D angular error between your view vector (yaw/pitch) and the enemy head position at first exposure.',
+        direction: isFa ? 'کمتر = دقیق‌تر و بهتر' : 'Lower (tighter angle) is better',
+        minSample: isFa ? 'نمونهٔ دوئل معتبر با زاویه دید' : 'Valid exposed duels',
+        range: isFa ? 'زیر ۸° عالی · ۸°–۱۴° خوب' : '< 8° elite · 8°–14° solid',
+      },
+      spray_control_score: {
+        title: isFa ? 'کنترل اسپری (Spray Control)' : 'Spray Control',
+        summary: isFa
+          ? 'نمرهٔ ۰ تا ۱۰۰ برای میزان پیوستگی و ثبات اصابت تیرها در رگبارهای ۴ تیر یا بیشتر.'
+          : 'A 0–100 score measuring how consistently bullets land during sustained bursts of 4+ shots.',
+        formula: isFa
+          ? 'ترکیب نرخ اصابت تیرهای ۴ به بعد در هر رگبار پیوسته، روی رگبارهای ۴ تیری و بیشتر (منهای راندهای گرم‌کردن و نایف).'
+          : 'Measures sustained hit consistency across consecutive bullets in bursts of 4+ shots during live rounds.',
+        direction: isFa ? 'بیشتر = بهتر' : 'Higher is better',
+        minSample: isFa ? 'حداقل ۳ رگبار پیوسته (۴+ تیر)' : '3+ spray bursts (4+ shots)',
+        range: isFa ? '۴۵–۶۰ متوسط · ۶۵+ عالی' : '45–60 avg · 65+ elite',
+      },
+      first_shot_accuracy_pct: {
+        title: isFa ? 'دقت تیر اول (First-Shot Acc)' : 'First-Shot Accuracy',
+        summary: isFa
+          ? 'درصد اصابت اولین گلوله پس از شروع هر درگیری یا هر مکث تازه در تیراندازی.'
+          : 'Percentage of opening bullets (first shot of each burst after a pause) that connect with an enemy.',
+        formula: isFa
+          ? '(تعداد تیرهای اولی که به هدف اصابت کرده‌اند ÷ کل شروع درگیری‌ها/رگبارها) × ۱۰۰.'
+          : '(Opening shots that hit an enemy ÷ total opening burst attempts) × 100.',
+        direction: isFa ? 'بیشتر = بهتر' : 'Higher is better',
+        minSample: isFa ? 'حداقل ۸ شروع درگیری' : '8+ opening bursts',
+        range: isFa ? '۲۵٪–۳۵٪ خوب · ۴۰٪+ عالی' : '25%–35% solid · 40%+ elite',
+      },
+    };
+
+    const info = specs[metricKey];
+    if (!info) return;
+    const closeLabel = isFa ? 'بستن' : 'Close';
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'match-edit-backdrop';
+    backdrop.setAttribute('role', 'presentation');
+    backdrop.innerHTML = `
+      <div class="match-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="match-aim-info-title" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-edit-head">
+          <h2 id="match-aim-info-title">${esc(info.title)}</h2>
+          <button type="button" class="match-edit-close" data-aim-info-close aria-label="${esc(closeLabel)}">✕</button>
+        </div>
+        <div class="cs2-info-modal-body">
+          <p>${esc(info.summary)}</p>
+          <div class="cs2-info-modal-formula">
+            <strong>${esc(isFa ? 'نحوهٔ محاسبه:' : 'How it is calculated:')}</strong>
+            ${esc(` ${info.formula}`)}
+          </div>
+          ${info.extra ? `<p class="text-xs">${esc(info.extra)}</p>` : ''}
+          <div class="cs2-info-modal-meta">
+            <div>
+              <span>${esc(isFa ? 'جهت بهینه' : 'Direction')}</span>
+              <strong>${esc(info.direction)}</strong>
+            </div>
+            <div>
+              <span>${esc(isFa ? 'بازهٔ مرجع' : 'Benchmark')}</span>
+              <strong>${esc(info.range)}</strong>
+            </div>
+            <div>
+              <span>${esc(isFa ? 'حداقل نمونه' : 'Min Sample')}</span>
+              <strong>${esc(info.minSample)}</strong>
+            </div>
+          </div>
+          <div class="match-edit-actions">
+            <button type="button" class="btn btn--primary btn--sm" data-aim-info-close>${esc(closeLabel)}</button>
+          </div>
+        </div>
+      </div>`;
+
+    document.body.appendChild(backdrop);
+    lockBodyScroll();
+
+    const closeModal = () => {
+      backdrop.remove();
+      document.removeEventListener('keydown', onKey);
+      unlockBodyScroll();
+      if (activeAimInfoCleanup === closeModal) activeAimInfoCleanup = null;
+    };
+    activeAimInfoCleanup = closeModal;
+
+    const onKey = (kEv) => {
+      if (kEv.key === 'Escape') {
+        kEv.preventDefault();
+        closeModal();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    backdrop.addEventListener('click', (bEv) => {
+      if (bEv.target === backdrop || bEv.target?.closest?.('[data-aim-info-close]')) {
+        closeModal();
+      }
+    });
+  };
+
+  let activeEconInfoCleanup = null;
+
+  const openEconRuleInfoModal = () => {
+    if (typeof document === 'undefined') return;
+    if (activeEconInfoCleanup) {
+      activeEconInfoCleanup();
+      activeEconInfoCleanup = null;
+    }
+    const isFa = getLocale() === 'fa';
+    const closeLabel = isFa ? 'بستن' : 'Close';
+    const backdrop = document.createElement('div');
+    backdrop.className = 'match-edit-backdrop';
+    backdrop.setAttribute('role', 'presentation');
+    backdrop.innerHTML = `
+      <div class="match-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="econ-info-title" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-edit-head">
+          <h2 id="econ-info-title">${esc(isFa ? 'روش ترکیبی تشخیص نوع خرید (Hybrid v2)' : 'Hybrid v2 Buy-Type Classification')}</h2>
+          <button type="button" class="match-edit-close" data-econ-info-close aria-label="${esc(closeLabel)}">✕</button>
+        </div>
+        <div class="match-tp-modal-body">
+          <p class="text-xs text-secondary">${esc(
+            isFa
+              ? 'این سیستم همزمان ارزش تجهیزات لحظهٔ شروع راند (freeze_end)، خرج جدید (cash_spent_this_round / رویداد خرید) و پول باقی‌مانده (balance) را بررسی می‌کند تا راندهای اکو عمدی و سلاح‌های سیوشده اشتباه طبقه‌بندی نشوند.'
+              : 'This classifier combines freeze-end equipment value, actual new round spend (cash_spent_this_round / purchase events), and remaining balance so deliberate saves and carried rifles are classified accurately.'
+          )}</p>
+          <div class="match-kv-grid">
+            <div class="match-kv"><span>${esc(isFa ? 'اکو فردی' : 'Individual Eco')}</span><strong>${esc(isFa ? 'تجهیزات < $1,600 یا خرج ≤ $350 و تجهیزات < $2,200' : 'Equip < $1,600 or spend ≤ $350 & equip < $2,200')}</strong></div>
+            <div class="match-kv"><span>${esc(isFa ? 'فورس / نیمه‌بای / فول‌بای فردی' : 'Force / Half / Full (Player)')}</span><strong>${esc('$1,600–$2,699 · $2,700–$3,899 · ≥ $3,900')}</strong></div>
+            <div class="match-kv"><span>${esc(isFa ? 'اکو بدون خرید تیمی' : 'Zero-Spend Team Eco')}</span><strong>${esc(isFa ? 'حداقل ۴ از ۵ نفر خرج ≤ $350 و میانگین < $2,700' : '≥4/5 spend ≤ $350 & team avg < $2,700')}</strong></div>
+            <div class="match-kv"><span>${esc(isFa ? 'اکثریت اکو (۱ سیو تکی)' : 'Eco Majority Override')}</span><strong>${esc(isFa ? 'اگر ۴ از ۵ نفر اکو باشند، کل تیم اکو است حتی با ۱ AWP' : 'If 4/5 players eco, team is Eco even with 1 hero AWP')}</strong></div>
+            <div class="match-kv"><span>${esc(isFa ? 'سلاح سیوشده' : 'Saved Weapon')}</span><strong>${esc(isFa ? 'خرج ≤ $350 با تجهیزات ≥ $2,700 (سیو رافل از راند قبل)' : 'Spend ≤ $350 with equip ≥ $2,700 (carried rifle)')}</strong></div>
+            <div class="match-kv"><span>${esc(isFa ? 'اکو عمدی با پول کافی' : 'Deliberate Eco')}</span><strong>${esc(isFa ? 'وضعیت اکو با موجودی باقی‌مانده ≥ $2,000' : 'Eco while holding balance ≥ $2,000')}</strong></div>
+          </div>
+          <div class="match-edit-actions">
+            <button type="button" class="btn btn--primary btn--sm" data-econ-info-close>${esc(closeLabel)}</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(backdrop);
+    lockBodyScroll();
+    const closeModal = () => {
+      backdrop.remove();
+      document.removeEventListener('keydown', onKey);
+      unlockBodyScroll();
+      if (activeEconInfoCleanup === closeModal) activeEconInfoCleanup = null;
+    };
+    activeEconInfoCleanup = closeModal;
+    const onKey = (kEv) => {
+      if (kEv.key === 'Escape') {
+        kEv.preventDefault();
+        closeModal();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    backdrop.addEventListener('click', (bEv) => {
+      if (bEv.target === backdrop || bEv.target?.closest?.('[data-econ-info-close]')) {
+        closeModal();
+      }
+    });
+  };
+
   let activeTpCleanup = null;
 
   const openTurningPointModal = (roundNum, match) => {
@@ -2004,6 +2265,7 @@ export async function mount(ctx) {
       }
       if (activeEditCleanup) activeEditCleanup();
       if (activeTpCleanup) activeTpCleanup();
+      if (activeAimInfoCleanup) activeAimInfoCleanup();
       container.removeEventListener('click', onClick);
       container.removeEventListener('change', onChange);
       container.removeEventListener('input', onInput);

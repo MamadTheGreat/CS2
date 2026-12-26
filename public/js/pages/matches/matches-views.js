@@ -567,12 +567,31 @@ export function renderMistakesSectionHtml(
     low: sum.low ?? 0,
   };
 
-  const limitedBanner =
-    mistakesState.status === 'limited'
-      ? `<div class="match-mistakes-note" data-mistakes-limited>${esc(
-          trMistake(locale, 'mistakes.limitedNote', null, isFa ? 'پوشش جزئی قوانین در این دمو — برخی جریان‌های داده برای بررسی کامل موجود نبودند.' : 'Partial rule coverage — some demo streams were unavailable in this file.')
-        )}</div>`
+  const limitedBanner = (() => {
+    if (mistakesState.status !== 'limited') return '';
+    const baseMsg = trMistake(
+      locale,
+      'mistakes.limitedNote',
+      null,
+      isFa
+        ? 'پوشش جزئی قوانین در این دمو — برخی جریان‌های داده برای بررسی کامل موجود نبودند.'
+        : 'Partial rule coverage — some demo streams were unavailable in this file.'
+    );
+    const limMatch = String(mistakesState.limitation || '').match(/unavailable inputs for:\s*(.+?)\.?$/i);
+    const missingCodes = limMatch
+      ? limMatch[1].split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const missingLabels = missingCodes.map((code) => {
+      const fb = getMistakeCopyFallback(code, locale);
+      return trMistake(locale, `mistakes.codes.${code}.title`, null, fb.title || code);
+    });
+    const detailText = missingLabels.length
+      ? (isFa
+          ? ` (قوانین بدون داده: ${missingLabels.join('، ')})`
+          : ` (Skipped rules: ${missingLabels.join(', ')})`)
       : '';
+    return `<div class="match-mistakes-note" data-mistakes-limited>${esc(`${baseMsg}${detailText}`)}</div>`;
+  })();
 
   if (allList.length === 0) {
     return `
@@ -1163,11 +1182,14 @@ export function renderAimMechanicsSectionHtml(
           <article class="match-aim-tile${card.isRating ? ' match-aim-tile--rating' : ''}${card.cls ? ` ${esc(card.cls)}` : ''}${card.val === '—' ? ' is-null' : ''}" data-aim-metric="${esc(card.key)}">
             <div class="match-aim-tile__head-row">
               <span class="match-aim-tile__label">${esc(card.label)}</span>
-              ${
-                card.badge
-                  ? `<span class="match-aim-confidence match-aim-confidence--${esc(card.badge.level)}" data-ttd-confidence="${esc(card.badge.level)}" title="${esc(card.badge.tooltip)}" aria-label="${esc(card.badge.tooltip)}">${esc(card.badge.label)}</span>`
-                  : ''
-              }
+              <span class="cs2-swing__title-row">
+                ${
+                  card.badge
+                    ? `<span class="match-aim-confidence match-aim-confidence--${esc(card.badge.level)}" data-ttd-confidence="${esc(card.badge.level)}" title="${esc(card.badge.tooltip)}" aria-label="${esc(card.badge.tooltip)}">${esc(card.badge.label)}</span>`
+                    : ''
+                }
+                <button type="button" class="cs2-info-btn cs2-info-btn--sm" data-aim-info-btn="${esc(card.key)}" aria-label="${esc(isFa ? `توضیح ${card.label}` : `About ${card.label}`)}" title="${esc(isFa ? `توضیح ${card.label}` : `About ${card.label}`)}">i</button>
+              </span>
             </div>
             <div class="match-aim-tile__val-row">
               <strong class="match-aim-tile__val num dir-ltr">${esc(card.val)}</strong>
@@ -2215,25 +2237,32 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
   }
 
   if (tab === 'economy') {
+    const econView = localState.econView === 'player' ? 'player' : 'team';
+    const buildBuyRowsHtml = (catsObj, showSpend = false) =>
+      [
+        ['pistol', isFa ? 'راند پیستول' : 'Pistol'],
+        ['eco', isFa ? 'اکو' : 'Eco'],
+        ['force', isFa ? 'فورس' : 'Force Buy'],
+        ['half_buy', isFa ? 'نیمه‌بای' : 'Half Buy'],
+        ['full_buy', isFa ? 'فول‌بای' : 'Full Buy'],
+      ]
+        .map(([k, lbl]) => {
+          const c = catsObj?.[k] || {};
+          return `<tr>
+            <td><strong>${esc(lbl)}</strong></td>
+            <td class="col-num">${esc(fmtDigits(c.rounds ?? 0))}</td>
+            <td class="col-num">${esc(fmtDigits(c.wins ?? 0))}</td>
+            <td class="col-num">${esc(c.win_pct == null ? '—' : fmtPct(c.win_pct, 1))}</td>
+            <td class="col-num"><span class="dir-ltr">${esc(c.avg_equipment_value == null ? '—' : `$${Number(c.avg_equipment_value).toLocaleString()}`)}</span></td>
+            ${showSpend ? `<td class="col-num"><span class="dir-ltr">${esc(c.avg_spend == null ? '—' : `$${Number(c.avg_spend).toLocaleString()}`)}</span></td>` : ''}
+          </tr>`;
+        })
+        .join('');
     const econCats = metrics.teamEcon?.categories || {};
-    const buyRows = [
-      ['pistol', isFa ? 'راند پیستول' : 'Pistol'],
-      ['eco', isFa ? 'اکو' : 'Eco'],
-      ['force', isFa ? 'فورس' : 'Force Buy'],
-      ['half_buy', isFa ? 'نیمه‌بای' : 'Half Buy'],
-      ['full_buy', isFa ? 'فول‌بای' : 'Full Buy'],
-    ]
-      .map(([k, lbl]) => {
-        const c = econCats[k] || {};
-        return `<tr>
-          <td><strong>${esc(lbl)}</strong></td>
-          <td class="col-num">${esc(fmtDigits(c.rounds ?? 0))}</td>
-          <td class="col-num">${esc(fmtDigits(c.wins ?? 0))}</td>
-          <td class="col-num">${esc(c.win_pct == null ? '—' : fmtPct(c.win_pct, 1))}</td>
-          <td class="col-num"><span class="dir-ltr">${esc(c.avg_equipment_value == null ? '—' : `$${Number(c.avg_equipment_value).toLocaleString()}`)}</span></td>
-        </tr>`;
-      })
-      .join('');
+    const buyRows = buildBuyRowsHtml(econCats, false);
+    const playerEconCats = metrics.playerEcon?.categories || null;
+    const playerBuyRows = playerEconCats ? buildBuyRowsHtml(playerEconCats, true) : '';
+    const isHybridEcon = metrics.econRuleVersion === 'hybrid-v2';
 
     const c1 = metrics.clutches?.['1v1'] || {};
     const c2 = metrics.clutches?.['1v2'] || {};
@@ -2279,48 +2308,87 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       </section>
 
       <section class="card stack stack--sm">
-        <div class="match-section-head">
-          <h2 class="text-sm">${esc(isFa ? 'اکونومی بر اساس نوع خرید' : 'Economy by Buy Type')}</h2>
-          <span class="text-xs text-muted">${esc(isFa ? 'تیم شما (آستانهٔ اکو: کمتر از $2,000 به ازای هر بازیکن)' : 'Your team (Eco threshold: < $2,000 avg/player)')}</span>
+        <div class="match-section-head" style="gap:8px;flex-wrap:wrap">
+          <div class="cluster" style="gap:6px;align-items:center">
+            <h2 class="text-sm">${esc(isFa ? 'اکونومی بر اساس نوع خرید' : 'Economy by Buy Type')}</h2>
+            <button type="button" class="aim-info-btn" data-econ-info-btn aria-label="${esc(isFa ? 'توضیح قانون ترکیبی تشخیص نوع خرید' : 'Explain hybrid buy-type rule')}" title="${esc(isFa ? 'توضیح فرمول و آستانه‌های ترکیبی' : 'How buy types are classified')}">i</button>
+          </div>
+          <div class="cluster" style="gap:6px;align-items:center;flex-wrap:wrap">
+            <div class="seg-group" role="tablist" aria-label="${esc(isFa ? 'نمای اکونومی' : 'Economy view')}">
+              <button type="button" class="btn btn--xs ${econView === 'team' ? 'btn--primary' : 'btn--ghost'}" data-econ-view="team" role="tab" aria-selected="${econView === 'team'}">${esc(isFa ? 'تیمی' : 'Team')}</button>
+              <button type="button" class="btn btn--xs ${econView === 'player' ? 'btn--primary' : 'btn--ghost'}" data-econ-view="player" role="tab" aria-selected="${econView === 'player'}">${esc(isFa ? 'فردی' : 'Individual')}</button>
+            </div>
+          </div>
         </div>
         ${
-          metrics.teamEcon
-            ? `<div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>${esc(isFa ? 'نوع خرید' : 'Buy Type')}</th>
-                      <th class="col-num">${esc(isFa ? 'راند' : 'Rounds')}</th>
-                      <th class="col-num">${esc(isFa ? 'برد' : 'Wins')}</th>
-                      <th class="col-num">${esc(isFa ? 'نرخ برد' : 'Win %')}</th>
-                      <th class="col-num">${esc(isFa ? 'ارزش میانگین' : 'Avg Equip')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>${buyRows}</tbody>
-                </table>
-              </div>
-              ${
-                metrics.oppEcon?.categories
-                  ? (() => {
-                      const oc = metrics.oppEcon.categories;
-                      const fmtPair = (key, lbl) => {
-                        const row = oc[key];
-                        const r = Number(row?.rounds ?? 0);
-                        const w = Number(row?.wins ?? 0);
-                        const avg = row?.avg_equipment_value != null ? ` ($${Number(row.avg_equipment_value).toLocaleString()})` : '';
-                        return `${lbl}: ${fmtDigits(r)}${r > 0 ? ` (${fmtDigits(w)} ${isFa ? 'برد' : 'W'})${avg}` : ''}`;
-                      };
-                      const summaryText = [
-                        fmtPair('eco', isFa ? 'اکو' : 'Eco'),
-                        fmtPair('force', isFa ? 'فورس' : 'Force'),
-                        fmtPair('half_buy', isFa ? 'نیمه‌بای' : 'Half'),
-                        fmtPair('full_buy', isFa ? 'فول‌بای' : 'Full'),
-                      ].join(' · ');
-                      return `<p class="text-xs text-secondary">${esc(isFa ? 'تیم حریف — ' : 'Opponent — ')}<span class="dir-ltr">${esc(summaryText)}</span></p>`;
-                    })()
-                  : ''
-              }`
-            : `<p class="text-xs text-muted">${esc(isFa ? 'دادهٔ اکونومی راندبه‌راند برای این مسابقه استخراج نشده است.' : 'Round-by-round economy data is not available for this match.')}</p>`
+          econView === 'player'
+            ? (metrics.playerEcon
+                ? `<div class="match-clutch-grid">
+                    <div class="match-kv"><span>${esc(isFa ? 'اکو فردی (تیم خرید کرده)' : 'Solo Eco')}</span><b>${esc(fmtDigits(metrics.playerEcon.solo_eco_rounds ?? 0))}</b></div>
+                    <div class="match-kv"><span>${esc(isFa ? 'اکو عمدی (با پول کافی)' : 'Deliberate Eco')}</span><b>${esc(fmtDigits(metrics.playerEcon.deliberate_eco_rounds ?? 0))}</b></div>
+                    <div class="match-kv"><span>${esc(isFa ? 'سیو سلاح راند قبل' : 'Saved Weapon')}</span><b>${esc(fmtDigits(metrics.playerEcon.saved_weapon_rounds ?? 0))}</b></div>
+                    <div class="match-kv"><span>${esc(isFa ? 'خرید تکی در اکو تیم' : 'Hero Buy')}</span><b>${esc(fmtDigits(metrics.playerEcon.hero_buy_rounds ?? 0))}</b></div>
+                  </div>
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>${esc(isFa ? 'نوع خرید فردی' : 'Individual Buy Type')}</th>
+                          <th class="col-num">${esc(isFa ? 'راند' : 'Rounds')}</th>
+                          <th class="col-num">${esc(isFa ? 'برد' : 'Wins')}</th>
+                          <th class="col-num">${esc(isFa ? 'نرخ برد' : 'Win %')}</th>
+                          <th class="col-num">${esc(isFa ? 'ارزش تجهیزات' : 'Avg Equip')}</th>
+                          <th class="col-num">${esc(isFa ? 'میانگین خرید' : 'Avg Spend')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>${playerBuyRows}</tbody>
+                    </table>
+                  </div>
+                  ${metrics.playerEcon.avg_spend != null ? `<p class="text-xs text-muted">${esc(isFa ? 'میانگین خرج جدید شما در هر راند:' : 'Your average new spend per round:')} <strong class="dir-ltr font-mono">$${esc(Number(metrics.playerEcon.avg_spend).toLocaleString())}</strong></p>` : ''}`
+                : `<p class="text-xs text-muted">${esc(isFa ? 'تفکیک خرید فردی (خرج دقیق و موجودی هر بازیکن) برای دموهای قدیمی ثبت نشده است. برای مشاهدهٔ نمای فردی و تشخیص دقیق اکو عمدی/سیو، دمو را دوباره پردازش کنید.' : 'Per-player buy breakdown (spend & balance) is unavailable for legacy extracted demos. Re-process the demo with the updated extractor to unlock individual eco/save tracking.')}</p>`)
+            : (metrics.teamEcon
+                ? `<span class="text-xs text-muted">${esc(isHybridEcon ? (isFa ? 'قاعدهٔ ترکیبی v2 (ارزش تجهیزات + خرج خرید + اکثریت تیم)' : 'Hybrid v2 rule (equipment value + actual buy spend + team majority)') : (isFa ? 'دادهٔ قدیمی: بر اساس میانگین تجهیزات تیم (آستانهٔ اکو < $2,000)' : 'Legacy mode: team avg equipment (Eco < $2,000/player)'))}</span>
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>${esc(isFa ? 'نوع خرید تیمی' : 'Team Buy Type')}</th>
+                          <th class="col-num">${esc(isFa ? 'راند' : 'Rounds')}</th>
+                          <th class="col-num">${esc(isFa ? 'برد' : 'Wins')}</th>
+                          <th class="col-num">${esc(isFa ? 'نرخ برد' : 'Win %')}</th>
+                          <th class="col-num">${esc(isFa ? 'ارزش میانگین' : 'Avg Equip')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>${buyRows}</tbody>
+                    </table>
+                  </div>
+                  ${
+                    isHybridEcon && (metrics.teamEcon.zero_spend_eco_rounds != null || metrics.teamEcon.saved_buy_rounds != null)
+                      ? `<p class="text-xs text-secondary">${esc(isFa ? `اکو بدون خرید تیمی: ${fmtDigits(metrics.teamEcon.zero_spend_eco_rounds ?? 0)} راند · راند با سلاح‌های سیوشده: ${fmtDigits(metrics.teamEcon.saved_buy_rounds ?? 0)} راند` : `Zero-spend team ecos: ${metrics.teamEcon.zero_spend_eco_rounds ?? 0} · Saved-weapon buy rounds: ${metrics.teamEcon.saved_buy_rounds ?? 0}`)}</p>`
+                      : ''
+                  }
+                  ${
+                    metrics.oppEcon?.categories
+                      ? (() => {
+                          const oc = metrics.oppEcon.categories;
+                          const fmtPair = (key, lbl) => {
+                            const row = oc[key];
+                            const r = Number(row?.rounds ?? 0);
+                            const w = Number(row?.wins ?? 0);
+                            const avg = row?.avg_equipment_value != null ? ` ($${Number(row.avg_equipment_value).toLocaleString()})` : '';
+                            return `${lbl}: ${fmtDigits(r)}${r > 0 ? ` (${fmtDigits(w)} ${isFa ? 'برد' : 'W'})${avg}` : ''}`;
+                          };
+                          const summaryText = [
+                            fmtPair('eco', isFa ? 'اکو' : 'Eco'),
+                            fmtPair('force', isFa ? 'فورس' : 'Force'),
+                            fmtPair('half_buy', isFa ? 'نیمه‌بای' : 'Half'),
+                            fmtPair('full_buy', isFa ? 'فول‌بای' : 'Full'),
+                          ].join(' · ');
+                          return `<p class="text-xs text-secondary">${esc(isFa ? 'تیم حریف — ' : 'Opponent — ')}<span class="dir-ltr">${esc(summaryText)}</span></p>`;
+                        })()
+                      : ''
+                  }`
+                : `<p class="text-xs text-muted">${esc(isFa ? 'دادهٔ اکونومی راندبه‌راند برای این مسابقه استخراج نشده است.' : 'Round-by-round economy data is not available for this match.')}</p>`)
         }
       </section>
 
@@ -2519,8 +2587,24 @@ export function renderDetailHtml(localState, locale = getLocale()) {
   const clubBadgeHtml = match.isClubMatch
     ? `<span class="matches-club-badge" data-club-badge>${esc(t('personal.clubBadge', {}, isFa ? 'کلاب 5v5' : '5v5 Club'))}</span>`
     : '';
+  const formatClubTeamLocal = (raw) => {
+    const s = String(raw || '').trim();
+    const low = s.toLowerCase();
+    if (low.includes('bahare') || s.includes('بهاره')) return isFa ? 'بهاره' : 'Bahare';
+    if (low.includes('fartang') || s.includes('فرتنگ')) return isFa ? 'فرتنگ' : 'Fartang';
+    if (s.includes('/')) {
+      const parts = s.split('/').map((p) => p.trim()).filter(Boolean);
+      if (parts.length === 2) {
+        const faPart = parts.find((p) => /[\u0600-\u06FF]/.test(p));
+        const enPart = parts.find((p) => !/[\u0600-\u06FF]/.test(p));
+        if (isFa && faPart) return faPart;
+        if (!isFa && enPart) return enPart;
+      }
+    }
+    return s;
+  };
   const clubTeamsMeta = match.isClubMatch && match.clubTeam1Name && match.clubTeam2Name
-    ? `<span>·</span><span>${esc(match.clubTeam1Name)} vs ${esc(match.clubTeam2Name)}</span>`
+    ? `<span>·</span><span>${esc(formatClubTeamLocal(match.clubTeam1Name))} vs ${esc(formatClubTeamLocal(match.clubTeam2Name))}</span>`
     : '';
 
   return `

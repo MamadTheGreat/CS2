@@ -149,6 +149,12 @@ export function scoreForMatchServer(stat) {
 export const BAYES_PRIOR_OVERALL_GAMES = 3;
 export const BAYES_PRIOR_WEEKLY_GAMES = 1.5;
 
+export function computeDynamicBayesPrior(totalClubMatches) {
+  const count = Math.max(0, Math.floor(Number(totalClubMatches) || 0));
+  if (count <= 0) return 0;
+  return Math.round(Math.max(1, Math.min(5, count * 0.25)) * 2) / 2;
+}
+
 export function bayesianShrink(valueSum, games, baselineAvg, priorGames = BAYES_PRIOR_OVERALL_GAMES) {
   const n = Math.max(0, Number(games) || 0);
   const m = Math.max(0, Number(priorGames) || 0);

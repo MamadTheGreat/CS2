@@ -6,6 +6,7 @@ import {
   BAYES_PRIOR_OVERALL_GAMES,
   bayesianRatio,
   bayesianShrink,
+  computeDynamicBayesPrior,
   computeDynamicGoldMedals,
   computeLobbyMatchScore,
   ensureLobbyData,
@@ -158,7 +159,8 @@ export function aggregateLobbyPlayers(data) {
     totalHsCount += r.hsCount;
   }
 
-  const m = BAYES_PRIOR_OVERALL_GAMES;
+  const totalClubMatches = Array.isArray(safe.matches) ? safe.matches.length : 0;
+  const m = totalClubMatches > 0 ? computeDynamicBayesPrior(totalClubMatches) : BAYES_PRIOR_OVERALL_GAMES;
   const muScore = totalGames > 0 ? totalScore / totalGames : 0;
   const muWinRate = totalGames > 0 ? (totalWins / totalGames) * 100 : 0;
   const muK = totalGames > 0 ? totalK / totalGames : 0;
@@ -199,6 +201,8 @@ export function aggregateLobbyPlayers(data) {
       fairAdr,
       fairHs,
       sampleWeightPct,
+      bayesPrior: m,
+      totalClubMatches,
       lowSample: r.games > 0 && r.games < m,
       medalsPerGame: r.games > 0 ? r.medalsCount / r.games : 0,
       baselineScore: muScore,
@@ -362,7 +366,13 @@ export function renderLobbyPlayersPageHtml({
   }
 
   const q = String(query || '').trim().toLowerCase();
-  const baselineScore = allPlayers.find((p) => p.games > 0)?.baselineScore || 0;
+  const sampleRow = allPlayers.find((p) => p.games > 0) || allPlayers[0] || null;
+  const baselineScore = sampleRow?.baselineScore || 0;
+  const activeBayesM = sampleRow?.bayesPrior ?? BAYES_PRIOR_OVERALL_GAMES;
+  const activeTotalMatches = sampleRow?.totalClubMatches ?? (Array.isArray(safe.matches) ? safe.matches.length : 0);
+  const w1 = Math.round((1 / (1 + activeBayesM)) * 100);
+  const w3 = Math.round((3 / (3 + activeBayesM)) * 100);
+  const w5 = Math.round((5 / (5 + activeBayesM)) * 100);
   const pickScore = (p) => (isFair ? p.fairScore : p.overallScore);
   const pickAdr = (p) => (isFair ? p.fairAdr : p.avgAdr);
   const pickKd = (p) => (isFair ? p.fairKd : p.kd);
@@ -405,8 +415,8 @@ export function renderLobbyPlayersPageHtml({
           <span class="lobby-norm-bar__desc">${esc(
             isFair
               ? pickLobbyText(
-                  `Players with fewer games are shrunk toward the club average (${baselineScore.toFixed(1)}) using m=${BAYES_PRIOR_OVERALL_GAMES} prior games (1G=25%, 3G=50%, 7G=70% weight). Gold & Weekly medals use the same rule.`,
-                  `برای جلوگیری از برتری غیرمنصفانهٔ تعداد بازی کم، آمار با وزن m=${fmtDigits(BAYES_PRIOR_OVERALL_GAMES)} به میانگین کلاب (${fmtDigits(baselineScore.toFixed(1))}) نزدیک می‌شود (۱ بازی=۲۵٪، ۳ بازی=۵۰٪، ۷ بازی=۷۰٪ وزن داده واقعی). مدال‌های طلا و هفتگی هم از همین قانون پیروی می‌کنند.`
+                  `Players with fewer games are shrunk toward the club average (${baselineScore.toFixed(1)}) using dynamic m=${activeBayesM} (${activeTotalMatches} club matches: 1G=${w1}%, 3G=${w3}%, 5G=${w5}% real weight). m scales automatically as matches grow (cap 5).`,
+                  `برای جلوگیری از برتری غیرمنصفانهٔ بازی کم، آمار با وزن پویا m=${fmtDigits(activeBayesM)} (بر اساس ${fmtDigits(activeTotalMatches)} بازی کلاب) به میانگین کلاب (${fmtDigits(baselineScore.toFixed(1))}) نزدیک می‌شود (۱ بازی=${fmtDigits(w1)}٪، ۳ بازی=${fmtDigits(w3)}٪، ۵ بازی=${fmtDigits(w5)}٪ وزن واقعی). با بیشتر شدن بازی‌های کلاب، m به‌صورت خودکار افزایش می‌یابد (سقف ۵).`
                 )
               : pickLobbyText(
                   'Showing raw unweighted averages per player regardless of match count. Switch back to Fair mode to compare players equitably.',
@@ -450,7 +460,7 @@ export function renderLobbyPlayersPageHtml({
                         const scoreTitle = isFair
                           ? pickLobbyText(`Fair: ${p.fairScore.toFixed(1)} | Raw: ${p.overallScore.toFixed(1)} | Data weight: ${p.sampleWeightPct}%`, `عادلانه: ${fmtDigits(p.fairScore.toFixed(1))} | خام: ${fmtDigits(p.overallScore.toFixed(1))} | وزن داده: ${fmtDigits(p.sampleWeightPct)}%`)
                           : pickLobbyText(`Raw: ${p.overallScore.toFixed(1)} | Fair: ${p.fairScore.toFixed(1)}`, `خام: ${fmtDigits(p.overallScore.toFixed(1))} | عادلانه: ${fmtDigits(p.fairScore.toFixed(1))}`);
-                        const gamesTitle = pickLobbyText(`Bayesian data weight (not attendance): n/(n+${BAYES_PRIOR_OVERALL_GAMES}) = ${p.sampleWeightPct}% player / ${Math.max(0, 100 - p.sampleWeightPct)}% club baseline`, `وزن دادهٔ واقعی در مدل بیزی (درصد حضور نیست): n/(n+${fmtDigits(BAYES_PRIOR_OVERALL_GAMES)}) = ${fmtDigits(p.sampleWeightPct)}% بازیکن / ${fmtDigits(Math.max(0, 100 - p.sampleWeightPct))}% میانگین کلاب`);
+                        const gamesTitle = pickLobbyText(`Bayesian data weight (not attendance): n/(n+${activeBayesM}) = ${p.sampleWeightPct}% player / ${Math.max(0, 100 - p.sampleWeightPct)}% club baseline`, `وزن دادهٔ واقعی در مدل بیزی (درصد حضور نیست): n/(n+${fmtDigits(activeBayesM)}) = ${fmtDigits(p.sampleWeightPct)}% بازیکن / ${fmtDigits(Math.max(0, 100 - p.sampleWeightPct))}% میانگین کلاب`);
                         const wrTitle = pickLobbyText(`Fair (Bayes): ${p.fairWinRate.toFixed(0)}% | Raw (${p.wins}/${p.games} played): ${p.winRate.toFixed(0)}%`, `عادلانه (بیزی): ${fmtDigits(p.fairWinRate.toFixed(0))}% | خام (${fmtDigits(p.wins)} از ${fmtDigits(p.games)} بازی انجام‌شده): ${fmtDigits(p.winRate.toFixed(0))}%`);
                         const kdTitle = pickLobbyText(`Fair: ${p.fairKd.toFixed(2)} | Raw: ${p.kd.toFixed(2)}`, `عادلانه: ${fmtDigits(p.fairKd.toFixed(2))} | خام: ${fmtDigits(p.kd.toFixed(2))}`);
                         const adrTitle = p.avgAdr !== null
@@ -714,10 +724,11 @@ async function exportLeaderboardJpeg(rows, { ratingMode = 'fair' } = {}) {
     `Club 5v5 Leaderboard (${rows.length} Players)`,
     `جدول بازیکنان کلاب ۵v۵ (${fmtDigits(rows.length)} بازیکن)`
   );
+  const exportM = rows.find((r) => r?.bayesPrior != null)?.bayesPrior ?? BAYES_PRIOR_OVERALL_GAMES;
   const modeText = isFair
     ? pickLobbyText(
-        `Fair Bayes (m=${BAYES_PRIOR_OVERALL_GAMES} · club avg ${baselineScore.toFixed(1)})`,
-        `عادلانه / بیزی (m=${fmtDigits(BAYES_PRIOR_OVERALL_GAMES)} · میانگین کلاب ${fmtDigits(baselineScore.toFixed(1))})`
+        `Fair Bayes (m=${exportM} · club avg ${baselineScore.toFixed(1)})`,
+        `عادلانه / بیزی (m=${fmtDigits(exportM)} · میانگین کلاب ${fmtDigits(baselineScore.toFixed(1))})`
       )
     : pickLobbyText('Raw unadjusted averages', 'میانگین خام بدون نرمال‌سازی');
 

@@ -5058,7 +5058,9 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
 
     const roundEconFreezeSum = new Map(); // rn -> preferred freeze-end buy values
     const roundEconStartSum = new Map(); // rn -> fallback mid-round values
-    const recordEconSample = (map, rn, sid, side, rawVal) => {
+    const playerEconFreezeMap = new Map(); // `${rn}:${sid}` -> { round_num, steamid, side, equip_value, balance, cash_spent }
+    const playerEconMidMap = new Map(); // fallback if freeze_end missing
+    const recordEconSample = (map, rn, sid, side, rawVal, playerMap = null, rawBalance = null) => {
       if (!sid || !side || rawVal == null) return;
       const eq = Math.max(0, Math.round(num(rawVal)));
       const eCur = map.get(rn) || { CT: 0, T: 0, countCT: 0, countT: 0, seenSids: new Set(), seen: false };
@@ -5069,6 +5071,22 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
         else eCur.countT += 1;
         eCur.seen = true;
         map.set(rn, eCur);
+      }
+      if (playerMap) {
+        const key = `${rn}:${sid}`;
+        if (!playerMap.has(key)) {
+          const bal = rawBalance != null && Number.isFinite(Number(rawBalance))
+            ? Math.max(0, Math.round(num(rawBalance)))
+            : null;
+          playerMap.set(key, {
+            round_num: rn,
+            steamid: sid,
+            side,
+            equip_value: eq,
+            balance: bal,
+            cash_spent: null,
+          });
+        }
       }
     };
 
@@ -5099,7 +5117,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
             mvps: tr.mvps != null ? num(tr.mvps) : 0,
           });
         } else if (tag.kind === 'econ' && sid && side && tr?.current_equip_value != null) {
-          recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr.current_equip_value);
+          recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr.current_equip_value, playerEconFreezeMap, tr?.balance);
         } else if (tag.kind === 'mid' && sid && side) {
           roundTickSideLookup.set(`${tag.rn}:${sid}`, side);
           if (tr?.team_rounds_total != null) {
@@ -5111,7 +5129,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
             roundStartScoreByRn.set(tag.rn, cur);
           }
           if (tr?.current_equip_value != null) {
-            recordEconSample(roundEconStartSum, tag.rn, sid, side, tr.current_equip_value);
+            recordEconSample(roundEconStartSum, tag.rn, sid, side, tr.current_equip_value, playerEconMidMap, tr?.balance);
           }
         } else if (tag.kind === 'end') {
           const cur = roundEndScoreByRn.get(tag.rn) || { bySid: {} };
@@ -5175,9 +5193,32 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       const side = sideFromTeamNum(tr?.team_num);
       const tags = tickToRoundNums.get(tk) || [];
       for (const tag of tags) {
-        if (tag.kind === 'econ') recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr?.current_equip_value);
-        else if (tag.kind === 'mid') recordEconSample(roundEconStartSum, tag.rn, sid, side, tr?.current_equip_value);
+        if (tag.kind === 'econ') recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr?.current_equip_value, playerEconFreezeMap, tr?.balance);
+        else if (tag.kind === 'mid') recordEconSample(roundEconStartSum, tag.rn, sid, side, tr?.current_equip_value, playerEconMidMap, tr?.balance);
       }
+    }
+
+    // Optional lightweight fetch of exact per-round buy spend on freeze_end ticks only (~24-30 ticks)
+    const econOnlyTicks = [];
+    for (const [tk, tags] of tickToRoundNums.entries()) {
+      if (tags.some((tg) => tg.kind === 'econ')) econOnlyTicks.push(tk);
+    }
+    if (econOnlyTicks.length) {
+      try {
+        const spendRows = demoparser2.parseTicks(resolvedDem, ['cash_spent_this_round'], econOnlyTicks) || [];
+        for (const sr of spendRows) {
+          const tk = num(sr?.tick);
+          const sid = sidStr(sr?.steamid);
+          if (!sid || sr?.cash_spent_this_round == null || !Number.isFinite(Number(sr.cash_spent_this_round))) continue;
+          const spentVal = Math.max(0, Math.round(num(sr.cash_spent_this_round)));
+          const tags = tickToRoundNums.get(tk) || [];
+          for (const tg of tags) {
+            if (tg.kind !== 'econ') continue;
+            const rec = playerEconFreezeMap.get(`${tg.rn}:${sid}`);
+            if (rec) rec.cash_spent = spentVal;
+          }
+        }
+      } catch {}
     }
 
     // Attach aggregated round_economy rows preferring freeze_end buy-phase equipment value
@@ -5186,6 +5227,12 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       if (eCur && eCur.seen) {
         r._econ_by_side = { CT: eCur.CT, T: eCur.T, countCT: eCur.countCT, countT: eCur.countT };
       }
+      const pSrc = roundEconFreezeSum.has(r.round_num) ? playerEconFreezeMap : playerEconMidMap;
+      const pList = [];
+      for (const rec of pSrc.values()) {
+        if (rec.round_num === r.round_num) pList.push(rec);
+      }
+      if (pList.length) r._player_econ = pList;
     }
   }
 
@@ -5646,6 +5693,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     .filter((p) => p.steamid && p.item_name);
 
   const roundEconomyRows = [];
+  const playerEconomyRows = [];
   for (const r of rounds) {
     if (r._econ_by_side) {
       for (const s of ['CT', 'T']) {
@@ -5658,6 +5706,11 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
             ...(pCount > 0 ? { player_count: pCount } : {}),
           });
         }
+      }
+    }
+    if (Array.isArray(r._player_econ) && r._player_econ.length) {
+      for (const pe of r._player_econ) {
+        playerEconomyRows.push(pe);
       }
     }
   }
@@ -5866,6 +5919,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     death_inventories: deathInventories,
     item_events: itemEvents,
     round_economy: roundEconomyRows,
+    player_economy: playerEconomyRows,
   };
 
   let ctWins = rounds.filter((r) => !r.is_knife_round && r.winner_side === 'CT').length;
@@ -6037,6 +6091,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const grenadeThrows = Array.isArray(parsed.datasets?.grenade_throws) ? parsed.datasets.grenade_throws : [];
   const itemEvents = parsed.datasets?.item_events || [];
   const roundEconomy = parsed.datasets?.round_economy || [];
+  const playerEconomy = Array.isArray(parsed.datasets?.player_economy) ? parsed.datasets.player_economy : [];
   const statsRows = parsed.datasets?.stats || parsed.statsRows || [];
   const playersDataset = parsed.datasets?.players || [];
   const tickRate = num(parsed.tickRate) > 0 ? num(parsed.tickRate) : 64;
@@ -6786,29 +6841,130 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const teamPistolWon = { 'team:initial-ct': 0, 'team:initial-t': 0 };
   const teamPostPlantWon = { 'team:initial-ct': 0, 'team:initial-t': 0 };
   const ECON_CATEGORIES = ['pistol', 'eco', 'force', 'half_buy', 'full_buy'];
-  const emptyEconCategoryAcc = () => ({ rounds: 0, wins: 0, eqSum: 0, eqCount: 0 });
+  const CS2_ITEM_PRICES = Object.freeze({
+    ak47: 2700, m4a1_silencer: 2900, m4a1: 3000, aug: 3300, sg553: 3000, sg556: 3000,
+    famas: 1950, galilar: 1800, awp: 4750, ssg08: 1700, scar20: 5000, g3sg1: 5000,
+    mac10: 1050, mp9: 1250, mp7: 1500, mp5sd: 1500, ump45: 1200, p90: 2350, bizon: 1400,
+    nova: 1050, xm1014: 2000, mag7: 1300, sawedoff: 1100, m249: 5200, negev: 1700,
+    p250: 300, fiveseven: 500, tec9: 500, cz75a: 500, deagle: 700, revolver: 600, elite: 300,
+    vest: 650, vesthelm: 1000, kevlar: 650, assaultsuit: 1000, defuser: 400, taser: 200, zeus: 200,
+    smokegrenade: 300, flashbang: 200, hegrenade: 300, molotov: 400, incgrenade: 500, decoy: 50,
+  });
+  const estimateItemPrice = (itemName, rawPrice) => {
+    if (rawPrice != null && Number.isFinite(Number(rawPrice)) && Number(rawPrice) >= 0) {
+      return Math.round(Number(rawPrice));
+    }
+    const key = String(itemName || '').toLowerCase().replace(/^weapon_/, '').replace(/^item_/, '').trim();
+    return Object.prototype.hasOwnProperty.call(CS2_ITEM_PRICES, key) ? CS2_ITEM_PRICES[key] : 0;
+  };
+  const emptyEconCategoryAcc = () => ({ rounds: 0, wins: 0, eqSum: 0, eqCount: 0, spendSum: 0, spendCount: 0 });
   const econCategoryAccByTeam = new Map(
     teamIds.map((tid) => [
       tid,
       Object.fromEntries(ECON_CATEGORIES.map((cat) => [cat, emptyEconCategoryAcc()])),
     ])
   );
-  const classifyTeamBuyCategory = (teamEquipVal, playerCount, { liveOrd, isKnife }) => {
-    if (isKnife) return { category: null, avgEquip: null };
+  const teamHybridEconMeta = new Map(
+    teamIds.map((tid) => [tid, { zero_spend_eco_rounds: 0, saved_buy_rounds: 0 }])
+  );
+  const econCategoryAccByPlayer = new Map();
+  const getPlayerEconAcc = (pid, tid) => {
+    let rec = econCategoryAccByPlayer.get(pid);
+    if (!rec) {
+      rec = {
+        player_id: pid,
+        team_id: tid || null,
+        categories: Object.fromEntries(ECON_CATEGORIES.map((cat) => [cat, emptyEconCategoryAcc()])),
+        solo_eco_rounds: 0,
+        deliberate_eco_rounds: 0,
+        saved_weapon_rounds: 0,
+        hero_buy_rounds: 0,
+        spendSum: 0,
+        spendCount: 0,
+      };
+      econCategoryAccByPlayer.set(pid, rec);
+    }
+    return rec;
+  };
+  const playerEconByRnMap = new Map();
+  for (const pe of playerEconomy) {
+    const rNum = Math.round(num(pe?.round_num));
+    const sid = sidStr(pe?.steamid);
+    if (!rNum || !sid) continue;
+    const list = playerEconByRnMap.get(rNum) || [];
+    list.push({
+      steamid: sid,
+      side: sideFromTeamNum(pe?.side),
+      equip_value: pe?.equip_value != null && Number.isFinite(Number(pe.equip_value)) ? Math.max(0, Math.round(num(pe.equip_value))) : null,
+      balance: pe?.balance != null && Number.isFinite(Number(pe.balance)) ? Math.max(0, Math.round(num(pe.balance))) : null,
+      cash_spent: pe?.cash_spent != null && Number.isFinite(Number(pe.cash_spent)) ? Math.max(0, Math.round(num(pe.cash_spent))) : null,
+    });
+    playerEconByRnMap.set(rNum, list);
+  }
+  const classifyPlayerBuyCategory = ({ equipValue, spend, balance, liveOrd, isKnife }) => {
+    if (isKnife) return { category: null, isSavedWeapon: false, isDeliberateEco: false, isLowSpend: false };
+    const isRegPistol = liveOrd === 1 || liveOrd === 13;
+    const isOtStart = liveOrd > 24 && (liveOrd - 25) % 6 === 0;
+    const eq = equipValue != null && Number.isFinite(Number(equipValue)) ? Math.max(0, Math.round(num(equipValue))) : null;
+    const sp = spend != null && Number.isFinite(Number(spend)) ? Math.max(0, Math.round(num(spend))) : null;
+    const bal = balance != null && Number.isFinite(Number(balance)) ? Math.max(0, Math.round(num(balance))) : null;
+    const isLowSpend = sp != null && sp <= 350;
+    if (isRegPistol) return { category: 'pistol', isSavedWeapon: false, isDeliberateEco: false, isLowSpend };
+    if (eq == null) return { category: null, isSavedWeapon: false, isDeliberateEco: false, isLowSpend };
+    if (isOtStart && eq <= 1000) return { category: 'pistol', isSavedWeapon: false, isDeliberateEco: false, isLowSpend };
+    const isSavedWeapon = isLowSpend && eq >= 2700;
+    let category;
+    // Hybrid eco: very low gear (< $1,600) OR player spent <= $350 without carrying a rifle (< $2,200)
+    if (eq < 1600 || (isLowSpend && eq < 2200)) {
+      category = 'eco';
+    } else if (eq < 2700) {
+      category = 'force';
+    } else if (eq < 3900) {
+      category = 'half_buy';
+    } else {
+      category = 'full_buy';
+    }
+    const isDeliberateEco = category === 'eco' && bal != null && bal >= 2000;
+    return { category, isSavedWeapon, isDeliberateEco, isLowSpend };
+  };
+  const classifyTeamBuyCategory = (teamEquipVal, playerCount, { liveOrd, isKnife, playerEntries = null }) => {
+    if (isKnife) return { category: null, avgEquip: null, isZeroSpendEco: false, isSavedBuy: false };
     const isRegPistol = liveOrd === 1 || liveOrd === 13;
     const isOtStart = liveOrd > 24 && (liveOrd - 25) % 6 === 0;
     const rawCount = Math.round(num(playerCount));
     const denom = rawCount > 0 ? Math.min(5, rawCount) : 5;
     const avgEquip = teamEquipVal != null ? Math.round((teamEquipVal / denom) * 10) / 10 : null;
-    if (isRegPistol) return { category: 'pistol', avgEquip };
-    if (avgEquip == null) return { category: null, avgEquip: null };
+    if (isRegPistol) return { category: 'pistol', avgEquip, isZeroSpendEco: false, isSavedBuy: false };
+    if (avgEquip == null) return { category: null, avgEquip: null, isZeroSpendEco: false, isSavedBuy: false };
     // Allow pistol classification on OT start only when equipment matches pistol money (<= $1,000/player)
-    if (isOtStart && avgEquip <= 1000) return { category: 'pistol', avgEquip };
-    // Standard CS2 eco threshold: < $2,000/player (< $10,000 team buy)
-    if (avgEquip < 2000) return { category: 'eco', avgEquip };
-    if (avgEquip < 2900) return { category: 'force', avgEquip };
-    if (avgEquip < 3900) return { category: 'half_buy', avgEquip };
-    return { category: 'full_buy', avgEquip };
+    if (isOtStart && avgEquip <= 1000) return { category: 'pistol', avgEquip, isZeroSpendEco: false, isSavedBuy: false };
+
+    // Hybrid v2: when per-player economy & spend data exist, resolve deliberate zero-spend ecos,
+    // saved-rifle rounds, and 1-hero-save outliers accurately.
+    if (Array.isArray(playerEntries) && playerEntries.length >= 3) {
+      const n = playerEntries.length;
+      const spendKnown = playerEntries.filter((p) => p.spend != null);
+      const hasSpend = spendKnown.length >= Math.ceil(n * 0.6);
+      const lowSpendCount = spendKnown.filter((p) => p.spend <= 350).length;
+      const ecoCount = playerEntries.filter((p) => p.category === 'eco').length;
+      const zeroSpendMajority = hasSpend && lowSpendCount >= Math.ceil(n * 0.8);
+      if (zeroSpendMajority && avgEquip < 2700) {
+        return { category: 'eco', avgEquip, isZeroSpendEco: true, isSavedBuy: false };
+      }
+      if (n >= 4 && ecoCount >= n - 1) {
+        return { category: 'eco', avgEquip, isZeroSpendEco: zeroSpendMajority, isSavedBuy: false };
+      }
+      if (zeroSpendMajority && avgEquip >= 2700) {
+        const savedCat = avgEquip < 3900 ? 'half_buy' : 'full_buy';
+        return { category: savedCat, avgEquip, isZeroSpendEco: false, isSavedBuy: true };
+      }
+    }
+
+    // Standard CS2 fallback thresholds: < $2,000/player eco, < $2,900 force, < $3,900 half_buy
+    if (avgEquip < 2000) return { category: 'eco', avgEquip, isZeroSpendEco: false, isSavedBuy: false };
+    if (avgEquip < 2900) return { category: 'force', avgEquip, isZeroSpendEco: false, isSavedBuy: false };
+    if (avgEquip < 3900) return { category: 'half_buy', avgEquip, isZeroSpendEco: false, isSavedBuy: false };
+    return { category: 'full_buy', avgEquip, isZeroSpendEco: false, isSavedBuy: false };
   };
   const roundLiveEndByRn = new Map();
   let roundsWithWinnerSide = 0;
@@ -6989,6 +7145,39 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         }
       }
     }
+    const purchaseSpendBySid = new Map();
+    for (const p of purchases) {
+      const sid = String(p.player_id || '').replace(/^steam:/, '');
+      if (!sid) continue;
+      purchaseSpendBySid.set(sid, (purchaseSpendBySid.get(sid) || 0) + estimateItemPrice(p.item_id, p.price));
+    }
+    const rPlayerEconRaw = playerEconByRnMap.get(rn) || [];
+    const playerEntriesByTeam = { 'team:initial-ct': [], 'team:initial-t': [] };
+    if (!isKnife && rPlayerEconRaw.length) {
+      for (const pe of rPlayerEconRaw) {
+        const tm = playerTeam.get(pe.steamid) || teamIds.find((t) => sideByTeam[t] === pe.side) || null;
+        if (!tm || !playerEntriesByTeam[tm]) continue;
+        const spendVal = pe.cash_spent != null
+          ? pe.cash_spent
+          : (purchases.length ? (purchaseSpendBySid.get(pe.steamid) ?? 0) : null);
+        const cls = classifyPlayerBuyCategory({
+          equipValue: pe.equip_value,
+          spend: spendVal,
+          balance: pe.balance,
+          liveOrd: liveRoundOrdinal,
+          isKnife,
+        });
+        playerEntriesByTeam[tm].push({
+          player_id: `steam:${pe.steamid}`,
+          team_id: tm,
+          equip_value: pe.equip_value,
+          spend: spendVal,
+          balance: pe.balance,
+          ...cls,
+        });
+      }
+    }
+
     const econStatus = rEconRows.length >= 2 ? 'complete' : (rEconRows.length > 0 || purchases.length > 0 ? 'partial' : 'unavailable');
     const isRegulationPistol = !isKnife && (liveRoundOrdinal === 1 || liveRoundOrdinal === 13);
     const economyTagByTeam = {};
@@ -6997,9 +7186,19 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     if (!isKnife) {
       for (const tid of teamIds) {
         const startVal = Object.prototype.hasOwnProperty.call(teamStartValues, tid) ? teamStartValues[tid] : null;
-        const { category, avgEquip } = classifyTeamBuyCategory(startVal, teamPlayerCounts[tid], { liveOrd: liveRoundOrdinal, isKnife });
+        const tEntries = playerEntriesByTeam[tid] || [];
+        const { category, avgEquip, isZeroSpendEco, isSavedBuy } = classifyTeamBuyCategory(startVal, teamPlayerCounts[tid], {
+          liveOrd: liveRoundOrdinal,
+          isKnife,
+          playerEntries: tEntries.length ? tEntries : null,
+        });
         if (avgEquip != null) teamAvgEquipValues[tid] = avgEquip;
         if (category) economyTagByTeam[tid] = category;
+        const hMeta = teamHybridEconMeta.get(tid);
+        if (hMeta) {
+          if (isZeroSpendEco) hMeta.zero_spend_eco_rounds += 1;
+          if (isSavedBuy) hMeta.saved_buy_rounds += 1;
+        }
       }
       if (isRegulationPistol || Object.values(economyTagByTeam).some((c) => c === 'pistol')) {
         roundSpecialTags.push('pistol_round');
@@ -7014,6 +7213,40 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         if (teamStartValues[tid] != null) {
           acc.eqSum += teamStartValues[tid];
           acc.eqCount += 1;
+        }
+        const tEntries = playerEntriesByTeam[tid] || [];
+        for (const pe of tEntries) {
+          if (!pe.category) continue;
+          const pAcc = getPlayerEconAcc(pe.player_id, tid);
+          const pc = pAcc.categories[pe.category];
+          if (pc) {
+            pc.rounds += 1;
+            if (winnerTeam === tid) pc.wins += 1;
+            if (pe.equip_value != null) {
+              pc.eqSum += pe.equip_value;
+              pc.eqCount += 1;
+            }
+            if (pe.spend != null) {
+              pc.spendSum += pe.spend;
+              pc.spendCount += 1;
+            }
+          }
+          if (pe.spend != null) {
+            pAcc.spendSum += pe.spend;
+            pAcc.spendCount += 1;
+          }
+          if (pe.category === 'eco' && cat && cat !== 'eco' && cat !== 'pistol') {
+            pAcc.solo_eco_rounds += 1;
+          }
+          if (pe.isDeliberateEco) {
+            pAcc.deliberate_eco_rounds += 1;
+          }
+          if (pe.isSavedWeapon) {
+            pAcc.saved_weapon_rounds += 1;
+          }
+          if (cat === 'eco' && (pe.category === 'force' || pe.category === 'half_buy' || pe.category === 'full_buy')) {
+            pAcc.hero_buy_rounds += 1;
+          }
         }
       }
     }
@@ -9933,11 +10166,14 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     limitation: tacticalLimitation,
   };
 
+  const hasPlayerEconBreakdown = econCategoryAccByPlayer.size > 0;
   const economyBreakdown = {
     status: econCoverage,
+    rule_version: hasPlayerEconBreakdown ? 'hybrid-v2' : 'team-equip-v1',
     by_team: teamIds.map((tid) => {
       const catAccs = econCategoryAccByTeam.get(tid);
       const sp = teamEconSpecial.get(tid);
+      const hMeta = teamHybridEconMeta.get(tid) || { zero_spend_eco_rounds: 0, saved_buy_rounds: 0 };
       const categories = {};
       for (const cat of ECON_CATEGORIES) {
         if (econCoverage === 'unavailable') {
@@ -9959,8 +10195,37 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         anti_eco_losses: hasEconClassification ? sp.anti_eco_losses : null,
         bonus_round_attempts: hasEconClassification ? sp.bonus_round_attempts : null,
         bonus_round_wins: hasEconClassification ? sp.bonus_round_wins : null,
+        ...(hasPlayerEconBreakdown ? {
+          zero_spend_eco_rounds: hMeta.zero_spend_eco_rounds,
+          saved_buy_rounds: hMeta.saved_buy_rounds,
+        } : {}),
       };
     }),
+    ...(hasPlayerEconBreakdown ? {
+      by_player: Array.from(econCategoryAccByPlayer.values()).map((pAcc) => {
+        const categories = {};
+        for (const cat of ECON_CATEGORIES) {
+          const acc = pAcc.categories[cat];
+          categories[cat] = {
+            rounds: acc.rounds,
+            wins: teamMappingComplete ? acc.wins : null,
+            win_pct: teamMappingComplete ? pctOrNull(acc.wins, acc.rounds) : null,
+            avg_equipment_value: acc.eqCount > 0 ? Math.round(acc.eqSum / acc.eqCount) : null,
+            avg_spend: acc.spendCount > 0 ? Math.round(acc.spendSum / acc.spendCount) : null,
+          };
+        }
+        return {
+          player_id: pAcc.player_id,
+          team_id: pAcc.team_id,
+          categories,
+          solo_eco_rounds: pAcc.solo_eco_rounds,
+          deliberate_eco_rounds: pAcc.deliberate_eco_rounds,
+          saved_weapon_rounds: pAcc.saved_weapon_rounds,
+          hero_buy_rounds: pAcc.hero_buy_rounds,
+          avg_spend: pAcc.spendCount > 0 ? Math.round(pAcc.spendSum / pAcc.spendCount) : null,
+        };
+      }),
+    } : {}),
     key_economy_rounds: keyEconomyRounds.sort((a, b) => a.round_number - b.round_number),
     limitation: econCoverage === 'complete'
       ? null

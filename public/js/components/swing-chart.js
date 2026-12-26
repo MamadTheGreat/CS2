@@ -914,11 +914,15 @@ function renderInnerMarkup(input, options = {}) {
       </div>`
     : '';
 
+  const infoAria = locale === 'fa' ? 'راهنمای نوسان راند و احتمال برد' : 'How Round Swing & Win Probability work';
   const headerHtml = showHeader
     ? `
       <header class="cs2-swing__head">
         <div class="cs2-swing__titles">
-          <h3 class="cs2-swing__title">${esc(title)}</h3>
+          <div class="cs2-swing__title-row">
+            <h3 class="cs2-swing__title">${esc(title)}</h3>
+            <button type="button" class="cs2-info-btn" data-swing-info-btn aria-label="${esc(infoAria)}" title="${esc(infoAria)}">i</button>
+          </div>
           ${subtitle ? `<p class="cs2-swing__sub">${esc(subtitle)}</p>` : ''}
         </div>
         ${modeSwitcherHtml}
@@ -1333,7 +1337,87 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
     }
   };
 
+  let activeInfoCleanup = null;
+
+  const openSwingInfoModal = () => {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (activeInfoCleanup) {
+      activeInfoCleanup();
+      activeInfoCleanup = null;
+    }
+    const isFa = locale === 'fa';
+    const titleText = isFa ? 'راهنمای نوسان راند و احتمال برد' : 'About Round Swing & Win Probability';
+    const closeLabel = isFa ? 'بستن' : 'Close';
+    const backdrop = document.createElement('div');
+    backdrop.className = 'match-edit-backdrop';
+    backdrop.setAttribute('role', 'presentation');
+    backdrop.innerHTML = `
+      <div class="match-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="cs2-swing-info-title" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-edit-head">
+          <h2 id="cs2-swing-info-title">${esc(titleText)}</h2>
+          <button type="button" class="match-edit-close" data-swing-info-close aria-label="${esc(closeLabel)}">✕</button>
+        </div>
+        <div class="cs2-info-modal-body">
+          <p>${esc(isFa
+            ? 'این باکس نشان می‌دهد هر راند چطور شانس برد کل مسابقه را برای تیم شما (یا سهم فردی شما) تغییر داده است.'
+            : 'This box shows how each round shifted match win probability for your team (or your personal impact).')}</p>
+          <div class="cs2-info-modal-formula">
+            <strong>${esc(isFa ? 'فرمول محاسبه:' : 'Formula:')}</strong>
+            ${esc(isFa
+              ? ' نوسان راند = (احتمال برد تیم در پایان راند) − (احتمال برد تیم در شروع راند). هرچه اختلاف بیشتر باشد، آن راند تأثیرگذارتر بوده است.'
+              : ' Round Swing = (End-of-round win probability) − (Start-of-round win probability). Larger swings indicate higher-leverage rounds.')}
+          </div>
+          <ul class="cs2-info-modal-list">
+            <li><strong>${esc(isFa ? 'ستون سبز (+Swing):' : 'Green Bar (+Swing):')}</strong> ${esc(isFa ? 'افزایش شانس برد مسابقه در پایان آن راند (برد یا تغییر کفهٔ اکونومی/مومنتوم).' : 'Win probability increased by the end of the round.')}</li>
+            <li><strong>${esc(isFa ? 'ستون قرمز (−Swing):' : 'Red Bar (−Swing):')}</strong> ${esc(isFa ? 'کاهش شانس برد مسابقه (باخت راند یا از دست رفتن راند حساس).' : 'Win probability dropped during that round.')}</li>
+            <li><strong>${esc(isFa ? 'نقطهٔ نارنجی (راند سرنوشت‌ساز):' : 'Amber Dot (Turning Point):')}</strong> ${esc(isFa ? 'راندی که مسیر مسابقه را به‌طور جدی عوض کرده است.' : 'A pivotal round that shifted match momentum.')}</li>
+            <li><strong>${esc(isFa ? 'نمای تیمی / تأثیر فردی من:' : 'Team / My Impact Mode:')}</strong> ${esc(isFa ? 'در حالت «تأثیر فردی من»، تغییر شانس برد ناشی از کیل‌ها، مرگ‌ها و اکشن‌های مستقیم خودتان در هر راند جدا می‌شود.' : 'My Impact isolates the win-probability delta directly linked to your own kills, deaths, and key actions.')}</li>
+            <li><strong>${esc(isFa ? 'منحنی احتمال برد درون راند:' : 'Intra-Round Curve:')}</strong> ${esc(isFa ? 'روی ستون هر راند کلیک کنید تا نمودار انتخاب بماند و منحنی همان راند زیرش نمایش داده شود؛ سپس با دکمهٔ «پخش ۲بعدی» رادار آن راند باز می‌شود.' : 'Click any round bar to keep it selected and inspect its timeline curve below; then click 2D Replay to open the radar.')}</li>
+          </ul>
+          <div class="match-edit-actions">
+            <button type="button" class="btn btn--primary btn--sm" data-swing-info-close>${esc(closeLabel)}</button>
+          </div>
+        </div>
+      </div>`;
+
+    document.body.appendChild(backdrop);
+    document.documentElement?.classList?.add('is-modal-open');
+    document.body?.classList?.add('is-modal-open');
+
+    const closeModal = () => {
+      backdrop.remove();
+      document.removeEventListener('keydown', onKey);
+      if (!document.querySelector('.match-edit-backdrop, #cs2-radar-fs-modal')) {
+        document.documentElement?.classList?.remove('is-modal-open');
+        document.body?.classList?.remove('is-modal-open');
+      }
+      if (activeInfoCleanup === closeModal) activeInfoCleanup = null;
+    };
+    activeInfoCleanup = closeModal;
+
+    const onKey = (kEv) => {
+      if (kEv.key === 'Escape') {
+        kEv.preventDefault();
+        closeModal();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    backdrop.addEventListener('click', (bEv) => {
+      if (bEv.target === backdrop || bEv.target?.closest?.('[data-swing-info-close]')) {
+        closeModal();
+      }
+    });
+  };
+
   const onClick = (ev) => {
+    const infoBtn = ev.target?.closest?.('[data-swing-info-btn]');
+    if (infoBtn && root.contains(infoBtn)) {
+      ev.preventDefault?.();
+      ev.stopPropagation?.();
+      openSwingInfoModal();
+      return;
+    }
+
     const modeBtn = ev.target?.closest?.('[data-swing-mode]');
     if (modeBtn && root.contains(modeBtn)) {
       const nextMode = String(modeBtn.getAttribute('data-swing-mode') || '').trim();
@@ -1345,12 +1429,14 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
 
     const replayBtn = ev.target?.closest?.('[data-swing-replay-btn]');
     if (replayBtn && root.contains(replayBtn)) {
+      ev.preventDefault?.();
+      ev.stopPropagation?.();
       const attrRound = Number(replayBtn.getAttribute('data-round-number'));
-      const rec =
-        payload?.rounds?.[activeRoundIndex] ||
-        (Number.isFinite(attrRound) && attrRound > 0
+      const recByAttr =
+        Number.isFinite(attrRound) && attrRound > 0
           ? payload?.rounds?.find((r) => Number(r?.roundNumber) === attrRound)
-          : null);
+          : null;
+      const rec = recByAttr || payload?.rounds?.[activeRoundIndex] || null;
       const targetRoundNum = Number(rec?.roundNumber ?? attrRound);
       if (Number.isFinite(targetRoundNum) && targetRoundNum > 0) {
         const effectiveRec = rec || { roundNumber: targetRoundNum };
@@ -1372,6 +1458,7 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
 
     const roundCol = ev.target?.closest?.('[data-swing-round-idx]');
     if (roundCol && root.contains(roundCol)) {
+      ev.preventDefault?.();
       const rIdx = Number(roundCol.getAttribute('data-swing-round-idx'));
       if (Number.isInteger(rIdx)) selectRound(rIdx, { byIndex: true, notify: true });
     }
@@ -1445,6 +1532,10 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
 
   return {
     destroy: () => {
+      if (activeInfoCleanup) {
+        activeInfoCleanup();
+        activeInfoCleanup = null;
+      }
       root.removeEventListener('pointerover', onPointerOver);
       root.removeEventListener('pointerleave', onPointerLeave);
       root.removeEventListener('click', onClick);

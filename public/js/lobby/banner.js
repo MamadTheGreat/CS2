@@ -391,6 +391,13 @@ function accumulateGoldStatsMatch(byId, match) {
 
 export const BAYES_PRIOR_OVERALL_GAMES = 3;
 
+export function computeDynamicBayesPrior(totalClubMatches) {
+  const count = Math.max(0, Math.floor(Number(totalClubMatches) || 0));
+  if (count <= 0) return 0;
+  // Smooth monotonic ramp: 1–4 games -> 1, 5–6 -> 1.5, 7–8 -> 2, 12 -> 3, 16 -> 4, 20+ -> 5
+  return Math.round(Math.max(1, Math.min(5, count * 0.25)) * 2) / 2;
+}
+
 export function bayesianShrink(valueSum, games, baselineAvg, priorGames = BAYES_PRIOR_OVERALL_GAMES) {
   const n = Math.max(0, Number(games) || 0);
   const m = Math.max(0, Number(priorGames) || 0);
@@ -409,7 +416,7 @@ export function bayesianRatio(numSum, denSum, games, baselineNumPerGame, baselin
   return adjDen > 0 ? adjNum / adjDen : adjNum;
 }
 
-function evaluateGoldWinnersFromStatsMap(byId, latestDate = '') {
+function evaluateGoldWinnersFromStatsMap(byId, latestDate = '', totalClubMatches = null) {
   const rawActive = Array.from(byId.values()).filter((r) => r.games > 0);
   if (!rawActive.length) return [];
 
@@ -435,7 +442,9 @@ function evaluateGoldWinnersFromStatsMap(byId, latestDate = '') {
     totalSupport += r.a + r.ef * 0.5 + r.ud * 0.05;
   }
 
-  const m = BAYES_PRIOR_OVERALL_GAMES;
+  const m = totalClubMatches != null && Number(totalClubMatches) > 0
+    ? computeDynamicBayesPrior(totalClubMatches)
+    : BAYES_PRIOR_OVERALL_GAMES;
   const muScore = totalGames > 0 ? totalScore / totalGames : 0;
   const muK = totalGames > 0 ? totalK / totalGames : 0;
   const muD = totalGames > 0 ? totalD / totalGames : 0;
@@ -584,7 +593,7 @@ export function computeDynamicGoldMedals(data) {
     if (dStr && dStr > latestDate) latestDate = dStr;
     accumulateGoldStatsMatch(byId, m);
   }
-  return evaluateGoldWinnersFromStatsMap(byId, latestDate);
+  return evaluateGoldWinnersFromStatsMap(byId, latestDate, safe.matches.length);
 }
 
 export function computeDynamicGoldMedalsHistory(data) {
@@ -607,7 +616,7 @@ export function computeDynamicGoldMedalsHistory(data) {
     const mDate = String(m?.date || m?.createdAt || '');
     const mapName = String(mapMap.get(String(m?.mapId))?.name || m?.mapName || m?.mapId || '');
     accumulateGoldStatsMatch(byId, m);
-    const holders = evaluateGoldWinnersFromStatsMap(byId, mDate);
+    const holders = evaluateGoldWinnersFromStatsMap(byId, mDate, i + 1);
     for (const h of holders) {
       const list = history[h.medalKey];
       if (!list) continue;

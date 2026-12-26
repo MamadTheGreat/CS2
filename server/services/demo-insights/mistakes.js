@@ -213,7 +213,18 @@ function isKnifeOrWarmupRound(dr) {
 function resolveSnapshotActiveWeaponNearTick(dr, playerId, targetTick, maxTicks) {
   const snaps = dr?.snapshots_by_player;
   if (!snaps || typeof snaps !== 'object' || targetTick == null) return null;
-  const playerData = snaps[playerId] || snaps[String(playerId || '').replace(/^steam:/, '')];
+  const rawPid = String(playerId || '').trim();
+  const barePid = rawPid.replace(/^steam:/i, '');
+  let playerData = null;
+  if (Array.isArray(snaps)) {
+    playerData = snaps.find((ps) => {
+      if (!ps || typeof ps !== 'object') return false;
+      const pid = String(ps.player_id || ps.steam_id || '').trim();
+      return pid === rawPid || pid === barePid || pid.replace(/^steam:/i, '') === barePid;
+    }) || null;
+  } else {
+    playerData = snaps[rawPid] || snaps[barePid] || null;
+  }
   if (!playerData) return null;
   const cols = Array.isArray(playerData.columns)
     ? playerData.columns

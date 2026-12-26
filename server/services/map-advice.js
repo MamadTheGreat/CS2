@@ -223,19 +223,26 @@ export function computeLobbyTacticalAnalysis(data = {}, options = {}) {
   const playerById = new Map(players.map((p) => [String(p.id), p]));
   const resolvePlayerName = (pid) => clean(playerById.get(String(pid))?.name || pid, 60);
 
+  const localizeClubTeam = (tObj, fallbackId) => {
+    const hay = `${tObj?.id || fallbackId || ''} ${tObj?.name || ''} ${tObj?.tag || ''}`.toLowerCase();
+    if (hay.includes('bahare') || hay.includes('بهاره')) return isEn ? 'Bahare' : 'بهاره';
+    if (hay.includes('fartang') || hay.includes('فرتنگ')) return isEn ? 'Fartang' : 'فرتنگ';
+    return clean(tObj?.name, 60) || clean(tObj?.tag, 40) || '';
+  };
+
   const teamAObj = teams.find((t) => String(t.id) === 'team-fartang')
     || teams.find((t) => /fartang|فرتنگ/i.test(`${t.name || ''} ${t.tag || ''}`))
     || teams[0]
-    || { id: 'team-fartang', name: 'فرتنگ / Fartang', tag: 'Fartang' };
+    || { id: 'team-fartang', name: isEn ? 'Fartang' : 'فرتنگ', tag: 'Fartang' };
   const teamBObj = teams.find((t) => String(t.id) === 'team-bahare' && String(t.id) !== String(teamAObj.id))
     || teams.find((t) => String(t.id) !== String(teamAObj.id) && /bahare|بهاره/i.test(`${t.name || ''} ${t.tag || ''}`))
     || teams.find((t) => String(t.id) !== String(teamAObj.id))
-    || { id: 'team-bahare', name: 'بهاره / Bahare', tag: 'Bahare' };
+    || { id: 'team-bahare', name: isEn ? 'Bahare' : 'بهاره', tag: 'Bahare' };
 
   const teamAId = String(teamAObj.id);
   const teamBId = String(teamBObj.id);
-  const teamAName = clean(teamAObj.name, 60) || 'فرتنگ / Fartang';
-  const teamBName = clean(teamBObj.name, 60) || 'بهاره / Bahare';
+  const teamAName = localizeClubTeam(teamAObj, teamAId) || (isEn ? 'Fartang' : 'فرتنگ');
+  const teamBName = localizeClubTeam(teamBObj, teamBId) || (isEn ? 'Bahare' : 'بهاره');
 
   const assignedA = Array.isArray(lobbyState?.teamAssignment?.teamA)
     ? lobbyState.teamAssignment.teamA.map(String).filter((id) => playerById.has(id))

@@ -412,10 +412,67 @@ export function restoreEncryptedByokVaultRecord(uid, vault) {
   return { restored: true, alreadyActive: false, meta: getUserByokMeta(safeUid) };
 }
 
+export function extractGeminiErrorInfo(err, explicitSecret = '') {
+  const status = Number(
+    err?.status ||
+    err?.statusCode ||
+    err?.cause?.statusCode ||
+    err?.cause?.status ||
+    err?.code ||
+    0
+  );
+  const rawBodyCandidates = [err?.body, err?.cause?.body, err?.error, err?.cause?.error];
+  let googleStatus = '';
+  let googleReason = '';
+  let googleMessage = '';
+  for (const cand of rawBodyCandidates) {
+    if (!cand) continue;
+    let parsed = null;
+    if (typeof cand === 'string') {
+      try {
+        parsed = JSON.parse(cand);
+      } catch {
+        if (!googleMessage) googleMessage = cand;
+      }
+    } else if (typeof cand === 'object') {
+      parsed = cand;
+    }
+    if (parsed) {
+      const root = Array.isArray(parsed) ? parsed[0] : parsed;
+      const errObj = root?.error && typeof root.error === 'object' ? root.error : root;
+      if (!googleStatus && typeof errObj?.status === 'string') googleStatus = errObj.status;
+      if (!googleMessage && typeof errObj?.message === 'string') googleMessage = errObj.message;
+      const details = Array.isArray(errObj?.details) ? errObj.details : [];
+      for (const d of details) {
+        if (!googleReason && typeof d?.reason === 'string') googleReason = d.reason;
+        if (!googleMessage && typeof d?.message === 'string') googleMessage = d.message;
+      }
+    }
+  }
+  const combinedRaw = [
+    err?.message || '',
+    err?.cause?.message || '',
+    googleStatus,
+    googleReason,
+    googleMessage,
+  ].filter(Boolean).join(' | ');
+  return {
+    status: Number.isFinite(status) ? status : 0,
+    googleStatus: redactApiKeySecrets(googleStatus, explicitSecret),
+    googleReason: redactApiKeySecrets(googleReason, explicitSecret),
+    googleMessage: redactApiKeySecrets(googleMessage || err?.message || '', explicitSecret),
+    combined: redactApiKeySecrets(combinedRaw, explicitSecret),
+  };
+}
+
 export function mapByokUpstreamError(err, locale = 'fa', rawKey = '') {
   const isEn = normalizeServerLocale(locale) === 'en';
-  const safeMsg = redactApiKeySecrets(err?.message || '', rawKey);
-  const status = Number(err?.status || err?.statusCode || err?.code || 0);
+  const info = extractGeminiErrorInfo(err, rawKey);
+  const safeMsg = info.combined;
+  const status = info.status;
+  console.warn(
+    `[byok] upstream error status=${status || 0} gStatus=${info.googleStatus || '-'} reason=${info.googleReason || '-'} msg=${info.googleMessage.slice(0, 180)}`
+  );
   let out;
   if (/location is not supported|FAILED_PRECONDITION|region|country/i.test(safeMsg)) {
     out = createError(

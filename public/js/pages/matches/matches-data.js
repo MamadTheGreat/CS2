@@ -447,12 +447,19 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
   const hitgroupBreakdown = extractPlayerHitgroupBreakdown(fp, match, aimMechanics);
   const flashMetrics = extractPlayerFlashMetrics(fp, match);
   const matchRating = extractPlayerMatchRating(fp, overviewDoc, match);
+  const econRuleVersion = String(overviewDoc?.economy_breakdown?.rule_version || '').trim() || null;
+  const econByPlayer = Array.isArray(overviewDoc?.economy_breakdown?.by_player)
+    ? overviewDoc.economy_breakdown.by_player
+    : [];
   const resolvedPlayerId = String(
     fp?.player_id ||
     (extractPlayerSteamId64(fp) ? `steam:${extractPlayerSteamId64(fp)}` : '') ||
     (match?.steamId ? `steam:${String(match.steamId).replace(/^steam:/i, '').trim()}` : '') ||
     (player?.steamId ? `steam:${String(player.steamId).replace(/^steam:/i, '').trim()}` : '')
   ).trim();
+  const playerEcon = econByPlayer.length && resolvedPlayerId
+    ? econByPlayer.find((x) => String(x?.player_id || '').trim() === resolvedPlayerId) || null
+    : null;
 
   return {
     kills,
@@ -479,6 +486,9 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     clutches,
     teamEcon,
     oppEcon,
+    playerEcon,
+    econByPlayer,
+    econRuleVersion,
     turningPoints,
     rounds,
     scoreboard,

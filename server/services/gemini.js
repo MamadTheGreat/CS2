@@ -5,7 +5,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { normalizeServerLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
-import { redactApiKeySecrets, mapByokUpstreamError } from './byok.js';
+import { redactApiKeySecrets, extractGeminiErrorInfo, mapByokUpstreamError } from './byok.js';
 import {
   ALLOWLISTED_COACH_TOOLS,
   ALLOWLISTED_COACH_TOOL_NAMES,
@@ -75,56 +75,109 @@ export function withTimeout(promise, ms, label) {
 
 export async function verifyGeminiApiKeyLive(rawKey, locale = 'fa') {
   const ai = getGeminiClient(locale, rawKey);
-  try {
-    const interaction = await withTimeout(
-      ai.interactions.create({
-        model: 'gemini-helium',
+  const timeoutLabel = normalizeServerLocale(locale) === 'en'
+    ? 'Gemini key verification timed out.'
+    : 'زمان تست کلید Gemini به پایان رسید.';
+  const attempts = [
+    { model: 'gemini-helium', timeoutMs: 20000, thinkingLevel: 'minimal' },
+    { model: 'gemini-3.5-flash-lite', timeoutMs: 15000, thinkingLevel: null },
+  ];
+  let lastErr = null;
+  for (let i = 0; i < attempts.length; i++) {
+    const att = attempts[i];
+    try {
+      const req = {
+        model: att.model,
         input: 'Reply with OK',
-        generation_config: { thinking_level: 'minimal' },
         store: false,
-      }),
-      15000,
-      normalizeServerLocale(locale) === 'en' ? 'Gemini key verification timed out.' : 'زمان تست کلید Gemini به پایان رسید.'
-    );
-    const ok = typeof interaction?.output_text === 'string' && interaction.output_text.trim().length > 0;
-    return {
-      ok: true,
-      model: 'gemini-helium',
-      verifiedAt: new Date().toISOString(),
-      hasOutput: ok,
-    };
-  } catch (err) {
-    throw mapByokUpstreamError(err, locale, rawKey);
+      };
+      if (att.thinkingLevel) {
+        req.generation_config = { thinking_level: att.thinkingLevel };
+      }
+      const interaction = await withTimeout(
+        ai.interactions.create(req),
+        att.timeoutMs,
+        timeoutLabel
+      );
+      const ok = typeof interaction?.output_text === 'string' && interaction.output_text.trim().length > 0;
+      return {
+        ok: true,
+        model: att.model,
+        verifiedAt: new Date().toISOString(),
+        hasOutput: ok,
+      };
+    } catch (err) {
+      lastErr = err;
+      const info = extractGeminiErrorInfo(err, rawKey);
+      const isHardAuthOrRegion =
+        /API_KEY_INVALID|API key not valid|invalid api key|PERMISSION_DENIED|FAILED_PRECONDITION|location is not supported|RESOURCE_EXHAUSTED|quota/i.test(info.combined) ||
+        info.status === 403 ||
+        info.status === 429;
+      console.warn(
+        `[byok/verify] attempt ${i + 1}/${attempts.length} (${att.model}) failed status=${info.status || 0} gStatus=${info.googleStatus || '-'} reason=${info.googleReason || '-'} msg=${info.googleMessage.slice(0, 140)}`
+      );
+      if (isHardAuthOrRegion || i === attempts.length - 1) {
+        throw mapByokUpstreamError(err, locale, rawKey);
+      }
+    }
   }
+  throw mapByokUpstreamError(lastErr, locale, rawKey);
 }
 
-export function isRetryableGeminiError(err) {
-  const msg = redactApiKeySecrets(err?.message || '');
-  const status = Number(err?.status || err?.code || 0);
+export function isModelFallbackEligibleError(err, secretToRedact = '') {
+  const info = extractGeminiErrorInfo(err, secretToRedact);
+  if (
+    /API_KEY_INVALID|API key not valid|invalid api key|PERMISSION_DENIED|FAILED_PRECONDITION|location is not supported/i.test(info.combined) ||
+    info.status === 403
+  ) {
+    return false;
+  }
+  if (isRetryableGeminiError(err, secretToRedact)) return true;
+  return (
+    info.status === 400 ||
+    info.status === 404 ||
+    /NOT_FOUND|INVALID_ARGUMENT|model.*not found/i.test(info.combined)
+  );
+}
+
+export function isRetryableGeminiError(err, secretToRedact = '') {
+  const info = extractGeminiErrorInfo(err, secretToRedact);
+  const msg = info.combined;
+  const status = info.status;
   return (
     status === 429 ||
     status === 500 ||
     status === 502 ||
     status === 503 ||
     status === 504 ||
-    /UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|quota|rate limit|timeout|timed out|ECONNRESET|ETIMEDOUT/i.test(msg)
+    /UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|quota|rate limit|timeout|timed out|ECONNRESET|ETIMEDOUT|ENOTFOUND|fetch failed/i.test(msg)
   );
 }
 
 export function mapGeminiError(err, locale = 'fa', secretToRedact = '') {
   const norm = normalizeServerLocale(locale) || 'fa';
-  const msg = redactApiKeySecrets(err?.message || '', secretToRedact);
-  const status = Number(err?.status || err?.code || 0);
+  const info = extractGeminiErrorInfo(err, secretToRedact);
+  const msg = info.combined;
+  const status = info.status;
   let outErr;
   if (secretToRedact) {
     return mapByokUpstreamError(err, norm, secretToRedact);
   }
-  if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
+  console.warn(
+    `[gemini] error status=${status || 0} gStatus=${info.googleStatus || '-'} reason=${info.googleReason || '-'} msg=${info.googleMessage.slice(0, 180)}`
+  );
+  if (/location is not supported|FAILED_PRECONDITION/i.test(msg)) {
+    outErr = createError(tServer(norm, 'geminiRegion'), 403);
+  } else if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
     outErr = createError(tServer(norm, 'geminiQuota'), 429);
-  } else if (status === 503 || /UNAVAILABLE|high demand|overloaded|timed out|timeout/i.test(msg)) {
+  } else if (status === 503 || status === 504 || /UNAVAILABLE|high demand|overloaded|timed out|timeout|ETIMEDOUT|ECONNRESET|ENOTFOUND|fetch failed/i.test(msg)) {
     outErr = createError(tServer(norm, 'geminiBusy'), 503);
-  } else if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
+  } else if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID|API key not valid|invalid api key/i.test(msg)) {
     outErr = createError(tServer(norm, 'geminiAuth'), 403);
+  } else if (status === 404 || /NOT_FOUND|model.*not found/i.test(msg)) {
+    outErr = createError(tServer(norm, 'geminiModelUnavailable'), 404);
+  } else if (status === 400 || /INVALID_ARGUMENT/i.test(msg)) {
+    outErr = createError(tServer(norm, 'geminiInvalidRequest'), 400);
   } else {
     outErr = createError(tServer(norm, 'geminiGeneric'), status >= 400 && status < 600 ? status : 502);
   }

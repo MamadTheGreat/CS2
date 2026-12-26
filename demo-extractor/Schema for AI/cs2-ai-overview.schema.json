@@ -955,7 +955,8 @@
         "rounds": { "$ref": "#/$defs/nullableInt" },
         "wins": { "$ref": "#/$defs/nullableInt" },
         "win_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
-        "avg_equipment_value": { "type": ["number", "null"], "minimum": 0 }
+        "avg_equipment_value": { "type": ["number", "null"], "minimum": 0 },
+        "avg_spend": { "type": ["number", "null"], "minimum": 0 }
       }
     },
     "economyBreakdown": {
@@ -964,6 +965,7 @@
       "required": ["status"],
       "properties": {
         "status": { "type": "string", "enum": ["complete", "partial", "unavailable"] },
+        "rule_version": { "$ref": "#/$defs/nullableString" },
         "by_team": {
           "type": "array",
           "items": {
@@ -986,7 +988,37 @@
               "eco_wins": { "$ref": "#/$defs/nullableInt" },
               "anti_eco_losses": { "$ref": "#/$defs/nullableInt" },
               "bonus_round_attempts": { "$ref": "#/$defs/nullableInt" },
-              "bonus_round_wins": { "$ref": "#/$defs/nullableInt" }
+              "bonus_round_wins": { "$ref": "#/$defs/nullableInt" },
+              "zero_spend_eco_rounds": { "$ref": "#/$defs/nullableInt" },
+              "saved_buy_rounds": { "$ref": "#/$defs/nullableInt" }
+            }
+          }
+        },
+        "by_player": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["player_id"],
+            "properties": {
+              "player_id": { "type": "string", "minLength": 1 },
+              "team_id": { "$ref": "#/$defs/nullableString" },
+              "categories": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "pistol": { "$ref": "#/$defs/economyCategoryRecord" },
+                  "eco": { "$ref": "#/$defs/economyCategoryRecord" },
+                  "force": { "$ref": "#/$defs/economyCategoryRecord" },
+                  "half_buy": { "$ref": "#/$defs/economyCategoryRecord" },
+                  "full_buy": { "$ref": "#/$defs/economyCategoryRecord" }
+                }
+              },
+              "solo_eco_rounds": { "$ref": "#/$defs/nullableInt" },
+              "deliberate_eco_rounds": { "$ref": "#/$defs/nullableInt" },
+              "saved_weapon_rounds": { "$ref": "#/$defs/nullableInt" },
+              "hero_buy_rounds": { "$ref": "#/$defs/nullableInt" },
+              "avg_spend": { "type": ["number", "null"], "minimum": 0 }
             }
           }
         },

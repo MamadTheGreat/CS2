@@ -969,8 +969,25 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
           const myScore = inTeam2 ? rawScore2 : rawScore1;
           const oppScore = inTeam2 ? rawScore1 : rawScore2;
 
-          const team1Label = String(m.team1Name || teamsById.get(team1Id)?.name || '');
-          const team2Label = String(m.team2Name || teamsById.get(team2Id)?.name || '');
+          const localizeClubName = (rawName, teamIdStr) => {
+            const hay = `${teamIdStr || ''} ${rawName || ''}`.toLowerCase();
+            const isEn = locale === 'en';
+            if (hay.includes('bahare') || hay.includes('بهاره')) return isEn ? 'Bahare' : 'بهاره';
+            if (hay.includes('fartang') || hay.includes('فرتنگ')) return isEn ? 'Fartang' : 'فرتنگ';
+            const raw = String(rawName || '').trim();
+            if (raw.includes('/')) {
+              const parts = raw.split('/').map((s) => s.trim()).filter(Boolean);
+              if (parts.length === 2) {
+                const faPart = parts.find((p) => /[\u0600-\u06FF]/.test(p));
+                const enPart = parts.find((p) => !/[\u0600-\u06FF]/.test(p));
+                if (isEn && enPart) return enPart;
+                if (!isEn && faPart) return faPart;
+              }
+            }
+            return raw;
+          };
+          const team1Label = localizeClubName(m.team1Name || teamsById.get(team1Id)?.name || '', team1Id);
+          const team2Label = localizeClubName(m.team2Name || teamsById.get(team2Id)?.name || '', team2Id);
           const myTeamName = inTeam2 ? team2Label : team1Label;
           const oppTeamName = inTeam2 ? team1Label : team2Label;
 

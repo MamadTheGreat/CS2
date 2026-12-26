@@ -52,6 +52,7 @@ import {
   getGeminiClient,
   withTimeout,
   isRetryableGeminiError,
+  isModelFallbackEligibleError,
   mapGeminiError,
   extractInteractionText,
   buildCoachToolDeclarations,
@@ -618,7 +619,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
               ]
             : [
                 { model: 'gemini-4-hydrogen', timeoutMs: 40000, delayMs: 0, thinkingLevel: 'low' },
-                { model: 'gemini-4-hydrogen', timeoutMs: 30000, delayMs: 350, thinkingLevel: 'minimal' },
+                { model: 'gemini-helium', timeoutMs: 30000, delayMs: 350, thinkingLevel: 'minimal' },
                 { model: 'gemini-3.5-flash-lite', timeoutMs: 26000, delayMs: 600, thinkingLevel: null },
               ];
 
@@ -1699,8 +1700,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                     'custom',
                   ],
                 },
-                baselineValue: { type: ['number', 'null'], description: 'Verified current player baseline from context, or null if unavailable' },
-                targetValue: { type: ['number', 'null'], description: 'Realistic next-match target number, or null for custom qualitative goals' },
+                baselineValue: { type: 'number', description: 'Verified current player baseline from context; omit if unavailable' },
+                targetValue: { type: 'number', description: 'Realistic next-match target number; omit for custom qualitative goals' },
                 rationale: { type: 'string', description: `Concise 1-sentence reason grounded in verified stats (${outputLanguageName})` },
                 priority: { type: 'integer', description: '1 (highest impact) to 5' },
               },
@@ -1728,11 +1729,11 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
       });
       const maxHops = activeTools.length ? 3 : 1;
       const chatStartTs = Date.now();
-      const TOTAL_CHAT_BUDGET_MS = 32000;
+      const TOTAL_CHAT_BUDGET_MS = 40000;
 
       const attempts = [
-        { model: 'gemini-helium', timeoutMs: 18000, delayMs: 0, thinkingLevel: 'minimal' },
-        { model: 'gemini-3.5-flash-lite', timeoutMs: 14000, delayMs: 100, thinkingLevel: 'minimal' },
+        { model: 'gemini-helium', timeoutMs: 20000, delayMs: 0, thinkingLevel: 'minimal' },
+        { model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 150, thinkingLevel: null },
       ];
 
       emitStage('analyzing', tServer(locale, 'chatStageAnalyzing'));
@@ -1885,8 +1886,13 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           throw createError(tServer(locale, 'chatNoFinalReply'), 502);
         } catch (err) {
           lastErr = err;
-          if (!isRetryableGeminiError(err)) {
-            throw mapGeminiError(err, locale, userByokChat.active ? userByokChat.apiKey : '');
+          const secretToRedact = userByokChat.active ? userByokChat.apiKey : '';
+          const canFallback = isModelFallbackEligibleError(err, secretToRedact);
+          console.warn(
+            `[ai/chat] attempt failed (${att.model}, thinking=${att.thinkingLevel || 'default'}, fallback=${canFallback}): ${redactApiKeySecrets(String(err?.message || err), secretToRedact).slice(0, 140)}`
+          );
+          if (!canFallback) {
+            throw mapGeminiError(err, locale, secretToRedact);
           }
         }
       }
