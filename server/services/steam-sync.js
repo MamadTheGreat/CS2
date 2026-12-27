@@ -681,8 +681,8 @@ export const DEFAULT_VALVE_REPLAY_CLUSTERS = Object.freeze([
   131, 132, 133, 134, 135, 136, 137, 138, 139, 141, 142, 144, 145,
   184, 186, 187, 189, 190, 191, 192, 193, 195, 196,
   251, 231, 232, 233, 234, 236,
-  // Asia / India / Oceania
-  211, 212, 213, 214, 221, 222, 223, 224,
+  // Asia / India / Oceania (221/222 removed: unconditionally return HTTP 503 even for live demos)
+  211, 212, 213, 214, 223, 224,
   241, 242, 171, 172, 261, 271, 272,
   // Americas / South Africa & remaining live clusters
   111, 112, 113, 114, 115, 117, 118,
@@ -1245,6 +1245,7 @@ export async function resolveValveDemoDownloadUrl({
   let sawExpired = false;
   let expiredCount = 0;
   let timeoutErrCount = 0;
+  let retryableHttpCount = 0;
   let lastUpstreamErr = null;
   let lastHttpRetryableErr = null;
   let lastTimeoutErr = null;
@@ -1311,6 +1312,7 @@ export async function resolveValveDemoDownloadUrl({
         } else if (probe.code !== 'DEMO_DNS_NOT_FOUND') {
           lastUpstreamErr = probe;
           if (probe.retryable && Number(probe.httpStatus || 0) > 0) {
+            retryableHttpCount += 1;
             lastHttpRetryableErr = probe;
           } else if (probe.isTimeout || probe.retryable) {
             timeoutErrCount += 1;
@@ -1345,9 +1347,16 @@ export async function resolveValveDemoDownloadUrl({
     if (fallbackHit) return fallbackHit;
   }
 
-  // Always surface real HTTP 429/5xx failures from reachable Valve servers.
-  // For silent cluster timeouts/drops, only fail with upstream_error if reachable clusters did not confirm 404.
-  if (sawExpired && !lastHttpRetryableErr && expiredCount >= timeoutErrCount) {
+  // Surface real HTTP 429/5xx failures when reachable Valve servers genuinely fail.
+  // If an overwhelming majority of healthy reachable clusters confirmed 404 (e.g. 1-2 degraded nodes returned 503),
+  // report demo_expired honestly rather than masking retention expiry as a global HTTP 503 outage.
+  const healthyMajorityExpired =
+    sawExpired &&
+    (
+      (retryableHttpCount === 0 && expiredCount >= timeoutErrCount) ||
+      (expiredCount >= 8 && expiredCount >= retryableHttpCount * 4)
+    );
+  if (healthyMajorityExpired) {
     return {
       ok: false,
       status: 'demo_expired',

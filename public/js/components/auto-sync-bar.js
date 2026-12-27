@@ -205,6 +205,27 @@ function applyStatusResponse(res) {
   }
 }
 
+export function syncExternalAutoSyncMeta(meta, syncVault = null) {
+  if (meta && typeof meta === 'object') {
+    sharedState.syncMeta = { ...sharedState.syncMeta, ...meta };
+    sharedState.loaded = true;
+    if (meta.lastSyncStatus === 'idle' || meta.lastSyncStatus === 'up_to_date' || meta.lastSyncStatus === 'synced') {
+      sharedState.errors = [];
+    }
+    if (!meta.hasAuthCode || !meta.hasShareCode) {
+      sharedState.discoveredMatches = sharedState.discoveredMatches.filter((m) => m?.provider !== 'steam');
+      const validKeys = new Set(sharedState.discoveredMatches.map(getDiscoveredMatchKey).filter(Boolean));
+      sharedState.selectedMatchKeys = new Set(Array.from(sharedState.selectedMatchKeys).filter((k) => validKeys.has(k)));
+      sharedState.expiredMatches = sharedState.expiredMatches.filter((m) => m?.provider !== 'steam');
+    }
+  }
+  if (syncVault?.ct) {
+    applyStatusResponse({ syncVault });
+  }
+  notifyListeners();
+  return getAutoSyncBarSnapshot();
+}
+
 async function maybeRestoreVaultIfEmpty(statusRes = null) {
   if (statusRes?.sync?.enabled || sharedState.syncMeta?.enabled) return false;
   let candidateVault = typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.syncVault || null : null;
@@ -348,6 +369,11 @@ async function processReadyJobs() {
   for (const job of readyJobs) {
     await archiveReadyJobIfPossible(job);
   }
+}
+
+export async function processPendingAutoSyncDriveJobs() {
+  await processReadyJobs();
+  return getAutoSyncBarSnapshot();
 }
 
 export async function refreshAutoSyncStatus({ silent = false } = {}) {
@@ -954,6 +980,82 @@ export function renderDiscoveredMatchesPanelHtml(
   </section>`;
 }
 
+export function renderAutoSyncJobsHtml(
+  snap = getAutoSyncBarSnapshot(),
+  { locale = getLocale(), providerFilter = '' } = {}
+) {
+  const filterKey = String(providerFilter || '').trim().toLowerCase();
+  const jobs = (Array.isArray(snap?.jobs) ? snap.jobs : []).filter(
+    (j) => !filterKey || String(j?.syncSource || '').trim().toLowerCase() === filterKey
+  );
+  const activeJobs = jobs.filter((j) => ACTIVE_JOB_STATUSES.has(String(j?.status || '')));
+  const pendingArchiveJobs = jobs.filter(
+    (j) =>
+      j?.status === 'ready' &&
+      j.syncStatus !== 'archived' &&
+      !snap?.archivedJobIds?.has?.(j.jobId)
+  );
+  if (!activeJobs.length && !pendingArchiveJobs.length) return '';
+
+  const pendingCount = pendingArchiveJobs.length;
+  const pendingNeedsDriveCount = pendingArchiveJobs.filter((j) => snap?.readyNeedsDrive?.has?.(j.jobId)).length;
+  const pendingArchivingCount = pendingArchiveJobs.filter((j) => snap?.archivingJobIds?.has?.(j.jobId)).length;
+  const pendingTtlDays = Math.max(1, Number(snap?.pendingImports?.ttlDays || 7));
+  const pendingHandoffHtml = pendingCount > 0
+    ? `<div class="autosync-pending-handoff" role="status">
+         <span class="autosync-pending-handoff__copy">${esc(
+           pendingArchivingCount > 0
+             ? t('sync.pendingTransferring', { count: fmtDigits(pendingArchivingCount) }, pick(`Transferring ${pendingArchivingCount} match(es) to Google Drive (CS2 Data)...`, `در حال انتقال بی‌کلیک ${fmtDigits(pendingArchivingCount)} بازی به گوگل درایو (CS2 Data)...`, locale))
+             : pendingNeedsDriveCount > 0
+               ? t('sync.pendingNeedsDrive', { count: fmtDigits(pendingCount), days: fmtDigits(pendingTtlDays) }, pick(`${pendingCount} synced match(es) ready in encrypted queue (${pendingTtlDays}d TTL). Connect Google Drive for zero-click transfer.`, `${fmtDigits(pendingCount)} بازی همگام‌شده در صف رمزنگاری‌شده (نگهداری ${fmtDigits(pendingTtlDays)} روزه) آمادهٔ انتقال بی‌کلیک به گوگل درایو است.`, locale))
+               : t('sync.pendingQueuedReady', { count: fmtDigits(pendingCount) }, pick(`${pendingCount} match(es) ready for zero-click save to CS2 Data.`, `${fmtDigits(pendingCount)} بازی آمادهٔ انتقال خودکار به پوشهٔ CS2 Data است.`, locale))
+         )}</span>
+         ${pendingNeedsDriveCount > 0 ? `<button type="button" class="btn btn--ct btn--xs" data-sync-bar-action="connect-drive">${esc(t('sync.connectDriveBtn', {}, pick('Connect Drive', 'اتصال Drive', locale)))}</button>` : ''}
+       </div>`
+    : '';
+
+  const jobsHtml = [...activeJobs, ...pendingArchiveJobs].slice(0, 4).map((job) => {
+    const jid = String(job.jobId || '');
+    const providerLabel = formatProviderLabel(job.syncSource);
+    const pct = Math.max(0, Math.min(100, Math.round(Number(job.progress?.overallPct || (job.status === 'ready' ? 100 : 8)))));
+    const isQueued = job.status === 'queued';
+    const isReady = job.status === 'ready';
+    const isArchiving = Boolean(snap.archivingJobIds?.has?.(jid));
+    const needsDrive = Boolean(snap.readyNeedsDrive?.has?.(jid));
+    const needsPick = Boolean(snap.readyNeedsPlayerPick?.has?.(jid));
+
+    let detailText = String(job.progress?.detail || '').trim();
+    if (!detailText) {
+      if (isQueued) detailText = pick(`Waiting in queue${job.queuePosition ? ` (#${job.queuePosition})` : ''}...`, `در صف پردازش${job.queuePosition ? ` (نفر ${fmtDigits(job.queuePosition)})` : ''}...`, locale);
+      else if (isArchiving) detailText = pick('Archiving to Google Drive (CS2 Data)...', 'در حال ذخیره در گوگل درایو (CS2 Data)...', locale);
+      else if (needsDrive) detailText = pick('Ready — connect Google Drive to save.', 'آماده — برای ذخیره، گوگل درایو را متصل کنید.', locale);
+      else if (needsPick) detailText = pick('Ready — select your player in Upload to save.', 'آماده — برای انتخاب نام بازیکن و ذخیره به صفحهٔ آپلود بروید.', locale);
+      else detailText = pick('Processing demo...', 'در حال پردازش دمو...', locale);
+    }
+
+    const actionHtml = needsDrive
+      ? `<button type="button" class="btn btn--ct btn--xs" data-sync-bar-action="connect-drive">${esc(pick('Connect Drive', 'اتصال Drive', locale))}</button>`
+      : needsPick
+        ? `<a class="btn btn--outline btn--xs" href="/upload?jobId=${encodeURIComponent(jid)}" data-nav-link>${esc(pick('Select Player', 'انتخاب بازیکن', locale))}</a>`
+        : `<span class="autosync-job__pct dir-ltr num">${esc(fmtDigits(`${pct}%`))}</span>`;
+
+    return `<div class="autosync-job${isReady ? ' is-ready' : ''}" data-sync-job-id="${esc(jid)}">
+      <div class="autosync-job__head">
+        <div class="autosync-job__title">
+          <span class="autosync-job__prov dir-ltr">${esc(providerLabel)}</span>
+          <span class="autosync-job__detail">${esc(detailText)}</span>
+        </div>
+        ${actionHtml}
+      </div>
+      <div class="autosync-job__track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+        <div class="autosync-job__fill" style="width:${pct}%"></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  return `${pendingHandoffHtml}${jobsHtml ? `<div class="autosync-jobs">${jobsHtml}</div>` : ''}`;
+}
+
 export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale = getLocale(), variant = 'dashboard' } = {}) {
   const isFa = locale === 'fa';
   const meta = snap?.syncMeta || {};
@@ -1079,61 +1181,7 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
          </div>`
       : '';
 
-  const pendingCount = pendingArchiveJobs.length;
-  const pendingNeedsDriveCount = pendingArchiveJobs.filter((j) => snap?.readyNeedsDrive?.has?.(j.jobId)).length;
-  const pendingArchivingCount = pendingArchiveJobs.filter((j) => snap?.archivingJobIds?.has?.(j.jobId)).length;
-  const pendingTtlDays = Math.max(1, Number(snap?.pendingImports?.ttlDays || 7));
-  const pendingHandoffHtml = pendingCount > 0
-    ? `<div class="autosync-pending-handoff" role="status">
-         <span class="autosync-pending-handoff__copy">${esc(
-           pendingArchivingCount > 0
-             ? t('sync.pendingTransferring', { count: fmtDigits(pendingArchivingCount) }, pick(`Transferring ${pendingArchivingCount} match(es) to Google Drive (CS2 Data)...`, `در حال انتقال بی‌کلیک ${fmtDigits(pendingArchivingCount)} بازی به گوگل درایو (CS2 Data)...`, locale))
-             : pendingNeedsDriveCount > 0
-               ? t('sync.pendingNeedsDrive', { count: fmtDigits(pendingCount), days: fmtDigits(pendingTtlDays) }, pick(`${pendingCount} synced match(es) ready in encrypted queue (${pendingTtlDays}d TTL). Connect Google Drive for zero-click transfer.`, `${fmtDigits(pendingCount)} بازی همگام‌شده در صف رمزنگاری‌شده (نگهداری ${fmtDigits(pendingTtlDays)} روزه) آمادهٔ انتقال بی‌کلیک به گوگل درایو است.`, locale))
-               : t('sync.pendingQueuedReady', { count: fmtDigits(pendingCount) }, pick(`${pendingCount} match(es) ready for zero-click save to CS2 Data.`, `${fmtDigits(pendingCount)} بازی آمادهٔ انتقال خودکار به پوشهٔ CS2 Data است.`, locale))
-         )}</span>
-         ${pendingNeedsDriveCount > 0 ? `<button type="button" class="btn btn--ct btn--xs" data-sync-bar-action="connect-drive">${esc(t('sync.connectDriveBtn', {}, pick('Connect Drive', 'اتصال Drive', locale)))}</button>` : ''}
-       </div>`
-    : '';
-
-  const jobsHtml = [...activeJobs, ...pendingArchiveJobs].slice(0, 4).map((job) => {
-    const jid = String(job.jobId || '');
-    const providerLabel = formatProviderLabel(job.syncSource);
-    const pct = Math.max(0, Math.min(100, Math.round(Number(job.progress?.overallPct || (job.status === 'ready' ? 100 : 8)))));
-    const isQueued = job.status === 'queued';
-    const isReady = job.status === 'ready';
-    const isArchiving = Boolean(snap.archivingJobIds?.has?.(jid));
-    const needsDrive = Boolean(snap.readyNeedsDrive?.has?.(jid));
-    const needsPick = Boolean(snap.readyNeedsPlayerPick?.has?.(jid));
-
-    let detailText = String(job.progress?.detail || '').trim();
-    if (!detailText) {
-      if (isQueued) detailText = pick(`Waiting in queue${job.queuePosition ? ` (#${job.queuePosition})` : ''}...`, `در صف پردازش${job.queuePosition ? ` (نفر ${fmtDigits(job.queuePosition)})` : ''}...`, locale);
-      else if (isArchiving) detailText = pick('Archiving to Google Drive (CS2 Data)...', 'در حال ذخیره در گوگل درایو (CS2 Data)...', locale);
-      else if (needsDrive) detailText = pick('Ready — connect Google Drive to save.', 'آماده — برای ذخیره، گوگل درایو را متصل کنید.', locale);
-      else if (needsPick) detailText = pick('Ready — select your player in Upload to save.', 'آماده — برای انتخاب نام بازیکن و ذخیره به صفحهٔ آپلود بروید.', locale);
-      else detailText = pick('Processing demo...', 'در حال پردازش دمو...', locale);
-    }
-
-    const actionHtml = needsDrive
-      ? `<button type="button" class="btn btn--ct btn--xs" data-sync-bar-action="connect-drive">${esc(pick('Connect Drive', 'اتصال Drive', locale))}</button>`
-      : needsPick
-        ? `<a class="btn btn--outline btn--xs" href="/upload?jobId=${encodeURIComponent(jid)}" data-nav-link>${esc(pick('Select Player', 'انتخاب بازیکن', locale))}</a>`
-        : `<span class="autosync-job__pct dir-ltr num">${esc(fmtDigits(`${pct}%`))}</span>`;
-
-    return `<div class="autosync-job${isReady ? ' is-ready' : ''}" data-sync-job-id="${esc(jid)}">
-      <div class="autosync-job__head">
-        <div class="autosync-job__title">
-          <span class="autosync-job__prov dir-ltr">${esc(providerLabel)}</span>
-          <span class="autosync-job__detail">${esc(detailText)}</span>
-        </div>
-        ${actionHtml}
-      </div>
-      <div class="autosync-job__track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
-        <div class="autosync-job__fill" style="width:${pct}%"></div>
-      </div>
-    </div>`;
-  }).join('');
+  const jobsBlockHtml = renderAutoSyncJobsHtml(snap, { locale });
 
   const expiredHtml = expiredList.length
     ? `<div class="autosync-expired-list" role="status">
@@ -1148,16 +1196,15 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
        </div>`
     : '';
 
+  const firstErrText = String(errorList[0]?.error || '').trim();
+  const isDuplicateErrBanner = Boolean(firstErrText && String(snap.message || '').trim() === firstErrText);
   const errNoteHtml =
-    errorList.length > 0 && meta.lastSyncStatus !== 'auth_error'
-      ? `<div class="autosync-feedback is-danger" role="alert">${esc(errorList[0]?.error || pick('Some matches could not be checked.', 'بررسی برخی بازی‌ها ناموفق بود.', locale))}</div>`
+    errorList.length > 0 && meta.lastSyncStatus !== 'auth_error' && !isDuplicateErrBanner
+      ? `<div class="autosync-feedback is-danger" role="alert">${esc(firstErrText || pick('Some matches could not be checked.', 'بررسی برخی بازی‌ها ناموفق بود.', locale))}</div>`
       : '';
 
   const busyNow = Boolean(snap.running || snap.discovering || snap.confirming);
-  const scanBtnText = snap.discovering
-    ? pick('Scanning...', 'در حال بررسی...', locale)
-    : pick('Find New Matches', 'یافتن بازی‌های جدید', locale);
-  const btnText = snap.running
+  const btnText = snap.discovering || snap.running
     ? pick('Checking...', 'در حال بررسی...', locale)
     : pick('Check & Sync New Matches', 'بررسی و همگام‌سازی بازی‌های جدید', locale);
   const discoverPanelHtml = renderDiscoveredMatchesPanelHtml(snap, { locale, variant });
@@ -1175,8 +1222,7 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
         </div>
       </div>
       <div class="autosync-bar__actions">
-        <button type="button" class="btn btn--ghost btn--sm" data-sync-bar-action="discover"${busyNow ? ' disabled' : ''}>${esc(scanBtnText)}</button>
-        <button type="button" class="btn btn--outline btn--sm" data-sync-bar-action="run"${busyNow ? ' disabled' : ''}>${esc(btnText)}</button>
+        <button type="button" class="btn btn--outline btn--sm" data-sync-bar-action="discover"${busyNow ? ' disabled' : ''}>${esc(btnText)}</button>
         <a class="btn btn--ghost btn--sm" href="/settings?tab=sync" data-nav-link title="${esc(pick('Manage Auto-Sync settings', 'تنظیمات همگام‌سازی خودکار', locale))}">${esc(pick('Manage', 'تنظیمات', locale))}</a>
       </div>
     </div>
@@ -1185,8 +1231,7 @@ export function renderAutoSyncBarHtml(snap = getAutoSyncBarSnapshot(), { locale 
     ${messageHtml}
     ${summaryHtml}
     ${discoverPanelHtml}
-    ${pendingHandoffHtml}
-    ${jobsHtml ? `<div class="autosync-jobs">${jobsHtml}</div>` : ''}
+    ${jobsBlockHtml}
     ${expiredHtml}
     ${errNoteHtml}
   </section>`;

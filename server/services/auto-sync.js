@@ -78,6 +78,61 @@ import { listProviderStatuses } from './providers/registry.js';
 import { PENDING_IMPORT_TTL_DAYS, SYNC_STORAGE_ARCHITECTURE } from './providers/contract.js';
 import { clean, uid } from './sheets-store.js';
 
+const DISCOVERED_REPLAY_CACHE_TTL_MS = 15 * 60_000;
+const DISCOVERED_REPLAY_CACHE_MAX = 500;
+const DISCOVERED_REPLAY_CACHE = new Map();
+
+function buildReplayCacheKey(syncUid, externalMatchKey) {
+  const u = String(syncUid || '').trim();
+  const k = String(externalMatchKey || '').trim();
+  if (!u || !k) return '';
+  return `${u}::${k}`;
+}
+
+function setCachedDiscoveredReplay(syncUid, item) {
+  const key = buildReplayCacheKey(syncUid, item?.externalMatchKey);
+  const downloadUrl = String(item?.downloadUrl || '').trim();
+  if (!key || !downloadUrl) return;
+  if (DISCOVERED_REPLAY_CACHE.size >= DISCOVERED_REPLAY_CACHE_MAX && !DISCOVERED_REPLAY_CACHE.has(key)) {
+    const oldestKey = DISCOVERED_REPLAY_CACHE.keys().next().value;
+    if (oldestKey) DISCOVERED_REPLAY_CACHE.delete(oldestKey);
+  }
+  DISCOVERED_REPLAY_CACHE.set(key, {
+    url: downloadUrl,
+    contentLength: Math.max(0, Number(item?.contentLength || 0)),
+    shareCode: String(item?.shareCode || ''),
+    matchId: String(item?.matchId || ''),
+    outcomeId: String(item?.outcomeId || ''),
+    tokenId: Number(item?.tokenId || 0),
+    expiresAt: Date.now() + DISCOVERED_REPLAY_CACHE_TTL_MS,
+  });
+}
+
+function getCachedDiscoveredReplay(syncUid, externalMatchKey) {
+  const key = buildReplayCacheKey(syncUid, externalMatchKey);
+  if (!key) return null;
+  const entry = DISCOVERED_REPLAY_CACHE.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    DISCOVERED_REPLAY_CACHE.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function deleteCachedDiscoveredReplay(syncUid, externalMatchKey) {
+  const key = buildReplayCacheKey(syncUid, externalMatchKey);
+  if (key) DISCOVERED_REPLAY_CACHE.delete(key);
+}
+
+function clearUserDiscoveredReplayCache(syncUid) {
+  const prefix = `${String(syncUid || '').trim()}::`;
+  if (prefix === '::') return;
+  for (const k of Array.from(DISCOVERED_REPLAY_CACHE.keys())) {
+    if (k.startsWith(prefix)) DISCOVERED_REPLAY_CACHE.delete(k);
+  }
+}
+
 export function resolveSyncUserKey(auth, locale = 'fa') {
   const isEn = normalizeServerLocale(locale) === 'en';
   const key = resolveUserQuotaKey(auth);
@@ -329,6 +384,7 @@ export function disconnectUserSync({ auth, provider = 'all', locale = 'fa' } = {
   const target = String(provider || 'all').trim().toLowerCase();
 
   if (target === 'steam') {
+    clearUserDiscoveredReplayCache(syncUid);
     const existing = resolveUserSyncCredentials(syncUid);
     if (!existing.faceitPlayerId) {
       const meta = removeUserSyncCredentials(syncUid);
@@ -345,6 +401,7 @@ export function disconnectUserSync({ auth, provider = 'all', locale = 'fa' } = {
   if (target === 'faceit') {
     const existing = resolveUserSyncCredentials(syncUid);
     if (!existing.steamAuthCode && !existing.lastShareCode) {
+      clearUserDiscoveredReplayCache(syncUid);
       const meta = removeUserSyncCredentials(syncUid);
       return { ok: true, sync: meta, syncVault: null };
     }
@@ -356,6 +413,7 @@ export function disconnectUserSync({ auth, provider = 'all', locale = 'fa' } = {
     return { ok: true, sync: saved.meta, syncVault: saved.syncVault };
   }
 
+  clearUserDiscoveredReplayCache(syncUid);
   const meta = removeUserSyncCredentials(syncUid);
   return { ok: true, sync: meta, syncVault: null };
 }
@@ -376,6 +434,8 @@ export async function discoverUserSyncMatches({
   auth,
   existingMatches = [],
   providers = ['steam', 'faceit'],
+  selectedKeySet = null,
+  useCachedReplayUrls = false,
   maxSteam = STEAM_SYNC_MAX_MATCHES_PER_RUN,
   maxFaceit = FACEIT_SYNC_MAX_MATCHES_PER_RUN,
   clusterHints = [],
@@ -464,31 +524,73 @@ export async function discoverUserSyncMatches({
       }
       steamDiscoveredCodes = Array.isArray(steamHistory.matches) ? steamHistory.matches : [];
 
+      const matchesSelectedKey = (cand) => {
+        if (!(selectedKeySet instanceof Set) || selectedKeySet.size === 0) return true;
+        return Boolean(
+          (cand?.externalMatchKey && selectedKeySet.has(String(cand.externalMatchKey))) ||
+          (cand?.shareCode && selectedKeySet.has(String(cand.shareCode))) ||
+          (cand?.matchId && selectedKeySet.has(String(cand.matchId)))
+        );
+      };
+
+      const resolveSteamReplayUrlOrCache = async (cand) => {
+        const explicitUrl =
+          explicitReplayUrls?.[cand.shareCode] ||
+          explicitReplayUrls?.[cand.externalMatchKey] ||
+          '';
+        if (!explicitUrl && useCachedReplayUrls) {
+          const cached = getCachedDiscoveredReplay(syncUid, cand.externalMatchKey);
+          if (cached?.url) {
+            try {
+              const checked = await validateDemoDownloadUrl(cached.url, {
+                skipDnsLookup,
+                locale: resolvedLocale,
+              });
+              return {
+                ok: true,
+                status: 'available',
+                code: 'DEMO_AVAILABLE',
+                shareCode: cand.shareCode,
+                matchId: cand.matchId,
+                outcomeId: cand.outcomeId,
+                tokenId: cand.tokenId,
+                externalMatchKey: cand.externalMatchKey,
+                downloadUrl: checked.url,
+                contentLength: cached.contentLength || 0,
+                attempts: [],
+                fromCache: true,
+              };
+            } catch {
+              deleteCachedDiscoveredReplay(syncUid, cand.externalMatchKey);
+            }
+          }
+        }
+        return resolveValveDemoDownloadUrl({
+          ...cand,
+          clusterHints,
+          explicitReplayUrl: explicitUrl,
+          dedupIndex,
+          skipDnsLookup,
+          locale: resolvedLocale,
+          fetchFn,
+        });
+      };
+
       let seedDecoded = null;
       try {
         seedDecoded = decodeMatchShareCode(creds.lastShareCode, { locale: resolvedLocale });
       } catch {}
       const seedNeedsCheck = Boolean(
         seedDecoded &&
+        matchesSelectedKey(seedDecoded) &&
         !steamDiscoveredCodes.some((m) => m?.externalMatchKey === seedDecoded.externalMatchKey) &&
         !findDuplicateMatchInIndex(seedDecoded, dedupIndex).isDuplicate
       );
 
       if (seedNeedsCheck) {
-        const seedRes = await resolveValveDemoDownloadUrl({
-          ...seedDecoded,
-          clusterHints,
-          explicitReplayUrl:
-            explicitReplayUrls?.[seedDecoded.shareCode] ||
-            explicitReplayUrls?.[seedDecoded.externalMatchKey] ||
-            '',
-          dedupIndex,
-          skipDnsLookup,
-          locale: resolvedLocale,
-          fetchFn,
-        });
+        const seedRes = await resolveSteamReplayUrlOrCache(seedDecoded);
         if (seedRes.status === 'available') {
-          availableMatches.push({
+          const item = {
             provider: 'steam',
             externalMatchKey: seedRes.externalMatchKey,
             matchId: seedRes.matchId,
@@ -500,9 +602,12 @@ export async function discoverUserSyncMatches({
             sourceFileName: deriveSafeSourceFileName(seedRes.downloadUrl, `steam_${seedRes.matchId}`, 'bz2'),
             contentLength: Number(seedRes.contentLength || 0),
             matchSummary: null,
-          });
+          };
+          setCachedDiscoveredReplay(syncUid, item);
+          availableMatches.push(item);
         } else if (steamDiscoveredCodes.length === 0) {
           if (seedRes.status === 'demo_expired') {
+            deleteCachedDiscoveredReplay(syncUid, seedRes.externalMatchKey);
             expiredMatches.push({
               provider: 'steam',
               externalMatchKey: seedRes.externalMatchKey,
@@ -528,18 +633,80 @@ export async function discoverUserSyncMatches({
       }
 
       if (steamDiscoveredCodes.length > 0) {
-        const candidates = steamDiscoveredCodes.map((m) => ({
-          ...m,
-          explicitReplayUrl: explicitReplayUrls?.[m.shareCode] || explicitReplayUrls?.[m.externalMatchKey] || '',
-        }));
-        const valveBatch = await resolveValveDemosBatch(candidates, {
-          dedupIndex,
-          existingMatches: dedupMatches,
-          clusterHints,
-          skipDnsLookup,
-          locale: resolvedLocale,
-          fetchFn,
-        });
+        const selectedCodes = [];
+        const unselectedCodes = [];
+        for (const m of steamDiscoveredCodes) {
+          if (matchesSelectedKey(m)) selectedCodes.push(m);
+          else unselectedCodes.push(m);
+        }
+
+        // Preserve unselected Steam codes as deferred without needlessly re-probing Valve clusters on confirmation.
+        for (const m of unselectedCodes) {
+          if (!findDuplicateMatchInIndex(m, dedupIndex).isDuplicate) {
+            availableMatches.push({
+              provider: 'steam',
+              externalMatchKey: m.externalMatchKey,
+              matchId: m.matchId,
+              outcomeId: m.outcomeId,
+              tokenId: m.tokenId,
+              shareCode: m.shareCode,
+              downloadUrl: '',
+              compression: 'bz2',
+              sourceFileName: sanitizeDemoUploadName(`steam_${m.matchId}.dem.bz2`, { allowGzip: true }).uploadFileName,
+              contentLength: 0,
+              matchSummary: null,
+              unselectedDeferred: true,
+            });
+          }
+        }
+
+        const cachedResults = [];
+        const uncachedCandidates = [];
+        for (const m of selectedCodes) {
+          const explicitUrl = explicitReplayUrls?.[m.shareCode] || explicitReplayUrls?.[m.externalMatchKey] || '';
+          if (!explicitUrl && useCachedReplayUrls) {
+            const cached = getCachedDiscoveredReplay(syncUid, m.externalMatchKey);
+            if (cached?.url) {
+              try {
+                const checked = await validateDemoDownloadUrl(cached.url, {
+                  skipDnsLookup,
+                  locale: resolvedLocale,
+                });
+                cachedResults.push({
+                  ok: true,
+                  status: 'available',
+                  code: 'DEMO_AVAILABLE',
+                  shareCode: m.shareCode,
+                  matchId: m.matchId,
+                  outcomeId: m.outcomeId,
+                  tokenId: m.tokenId,
+                  externalMatchKey: m.externalMatchKey,
+                  downloadUrl: checked.url,
+                  contentLength: cached.contentLength || 0,
+                  attempts: [],
+                });
+                continue;
+              } catch {
+                deleteCachedDiscoveredReplay(syncUid, m.externalMatchKey);
+              }
+            }
+          }
+          uncachedCandidates.push({
+            ...m,
+            explicitReplayUrl: explicitUrl,
+          });
+        }
+
+        const valveBatch = uncachedCandidates.length > 0
+          ? await resolveValveDemosBatch(uncachedCandidates, {
+              dedupIndex,
+              existingMatches: dedupMatches,
+              clusterHints,
+              skipDnsLookup,
+              locale: resolvedLocale,
+              fetchFn,
+            })
+          : { skippedDuplicates: [], results: [] };
 
         for (const dup of valveBatch.skippedDuplicates || []) {
           duplicateSkipped.push({
@@ -550,9 +717,9 @@ export async function discoverUserSyncMatches({
             reason: dup.reason || 'already_processed',
           });
         }
-        for (const r of valveBatch.results || []) {
+        for (const r of [...cachedResults, ...(valveBatch.results || [])]) {
           if (r.status === 'available') {
-            availableMatches.push({
+            const item = {
               provider: 'steam',
               externalMatchKey: r.externalMatchKey,
               matchId: r.matchId,
@@ -564,7 +731,9 @@ export async function discoverUserSyncMatches({
               sourceFileName: deriveSafeSourceFileName(r.downloadUrl, `steam_${r.matchId}`, 'bz2'),
               contentLength: Number(r.contentLength || 0),
               matchSummary: null,
-            });
+            };
+            setCachedDiscoveredReplay(syncUid, item);
+            availableMatches.push(item);
           } else if (r.status === 'duplicate_skipped') {
             duplicateSkipped.push({
               provider: 'steam',
@@ -574,6 +743,7 @@ export async function discoverUserSyncMatches({
               reason: r.duplicateReason || 'already_processed',
             });
           } else if (r.status === 'demo_expired') {
+            deleteCachedDiscoveredReplay(syncUid, r.externalMatchKey);
             expiredMatches.push({
               provider: 'steam',
               externalMatchKey: r.externalMatchKey,
@@ -822,8 +992,37 @@ export async function inspectUserSyncMatches({
             ? 'demo_expired'
             : 'up_to_date';
 
+  const syncUid = resolveSyncUserKey(auth, resolvedLocale);
+  const checkedAt = new Date().toISOString();
+  const nextVaultStatus = hasAuthErr
+    ? 'auth_error'
+    : serializedAvailable.length > 0
+      ? 'idle'
+      : hasKeyMissing
+        ? 'idle'
+        : discovery.errors.length > 0
+          ? 'error'
+          : discovery.expiredMatches.length > 0
+            ? 'demo_expired'
+            : 'up_to_date';
+  let updatedSyncMeta = baseStatus.sync;
+  try {
+    const saved = updateSyncVaultShareState(
+      syncUid,
+      {
+        lastSyncStatus: nextVaultStatus,
+        lastSyncAt: checkedAt,
+        lastErrorCode: serializedAvailable.length > 0 ? '' : (discovery.errors[0]?.code || ''),
+      },
+      { locale: resolvedLocale }
+    );
+    updatedSyncMeta = saved.meta;
+  } catch {}
+
   return {
     ...baseStatus,
+    sync: updatedSyncMeta,
+    syncVault: exportEncryptedSyncVaultRecord(syncUid),
     ok: true,
     status,
     activeProviders: discovery.activeProviders,
@@ -835,7 +1034,7 @@ export async function inspectUserSyncMatches({
     steamSyncTerminalStatus: discovery.steamSyncTerminalStatus,
     faceitProfile: discovery.faceitProfile,
     previousShareCode: discovery.previousShareCode,
-    checkedAt: new Date().toISOString(),
+    checkedAt,
   };
 }
 
@@ -917,10 +1116,19 @@ export async function runUserAutoSync({
     ? Math.max(0, quotaRemaining - unchargedActiveOwnerJobs)
     : Infinity;
 
+  const normalizedSelectedKeys = Array.isArray(selectedKeys)
+    ? selectedKeys.map((k) => String(k || '').trim()).filter(Boolean)
+    : null;
+  const selectedKeySet = normalizedSelectedKeys && normalizedSelectedKeys.length > 0
+    ? new Set(normalizedSelectedKeys)
+    : null;
+
   const discovery = await discoverUserSyncMatches({
     auth,
     existingMatches,
     providers,
+    selectedKeySet,
+    useCachedReplayUrls: true,
     maxSteam,
     maxFaceit,
     clusterHints,
@@ -943,20 +1151,17 @@ export async function runUserAutoSync({
     )
   );
 
-  const normalizedSelectedKeys = Array.isArray(selectedKeys)
-    ? selectedKeys.map((k) => String(k || '').trim()).filter(Boolean)
-    : null;
-  const selectedKeySet = normalizedSelectedKeys && normalizedSelectedKeys.length > 0
-    ? new Set(normalizedSelectedKeys)
-    : null;
-
   const candidateMatches = selectedKeySet
     ? discovery.availableMatches.filter((m) =>
-        selectedKeySet.has(String(m.externalMatchKey || '')) ||
-        (m.shareCode && selectedKeySet.has(String(m.shareCode))) ||
-        (m.matchId && selectedKeySet.has(String(m.matchId)))
+        !m.unselectedDeferred &&
+        m.downloadUrl &&
+        (
+          selectedKeySet.has(String(m.externalMatchKey || '')) ||
+          (m.shareCode && selectedKeySet.has(String(m.shareCode))) ||
+          (m.matchId && selectedKeySet.has(String(m.matchId)))
+        )
       )
-    : discovery.availableMatches;
+    : discovery.availableMatches.filter((m) => !m.unselectedDeferred && m.downloadUrl);
   const candidateSet = new Set(candidateMatches);
   const unselectedMatches = selectedKeySet
     ? discovery.availableMatches.filter((m) => !candidateSet.has(m))
@@ -1061,6 +1266,7 @@ export async function runUserAutoSync({
         progress: job.progress,
       });
     } catch (jobErr) {
+      deleteCachedDiscoveredReplay(syncUid, cand.externalMatchKey);
       enqueueErrors.push({
         provider: cand.provider,
         externalMatchKey: cand.externalMatchKey,

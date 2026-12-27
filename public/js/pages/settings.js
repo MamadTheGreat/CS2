@@ -61,9 +61,10 @@ import {
   confirmSelectedAutoSyncMatches,
   discoverAutoSyncMatches,
   getAutoSyncBarSnapshot,
-  refreshAutoSyncStatus,
+  processPendingAutoSyncDriveJobs,
   selectAllDiscoveredMatches,
   subscribeAutoSyncBar,
+  syncExternalAutoSyncMeta,
   toggleDiscoveredMatchSelection,
 } from '../components/auto-sync-bar.js';
 import { confirmLogoutWithPendingDemo } from './upload.js';
@@ -412,7 +413,13 @@ export async function mount(container, { router } = {}) {
       } catch {}
     }
     if (!destroyed) render();
-    if (activeTab === 'sync' && syncState.meta?.enabled && !getAutoSyncBarSnapshot().discoverChecked) {
+    const canAutoDiscoverMeta = (meta) => {
+      const hasSteam = Boolean(meta?.hasAuthCode && meta?.hasShareCode && STEAM_ID64_RE.test(String(meta?.steamId64 || '')));
+      const hasFaceit = Boolean(meta?.faceitLinked);
+      return hasSteam || hasFaceit;
+    };
+
+    if (activeTab === 'sync' && canAutoDiscoverMeta(syncState.meta) && !getAutoSyncBarSnapshot().discoverChecked) {
       void discoverAutoSyncMatches({ silent: true });
     }
     if (profileDraft.steamId64 && STEAM_ID64_RE.test(profileDraft.steamId64)) {
@@ -774,6 +781,7 @@ export async function mount(container, { router } = {}) {
       if (lastShareCode) payload.lastShareCode = lastShareCode;
       const res = await rpc('syncSteamConfig', payload);
       if (res?.sync) syncState.meta = { ...syncState.meta, ...res.sync };
+      syncExternalAutoSyncMeta(syncState.meta, res?.syncVault);
       await persistSyncVaultRecord(res?.syncVault, syncState.meta, { force: true });
       savedOk = true;
       syncMsg = pickLabel(
@@ -794,8 +802,7 @@ export async function mount(container, { router } = {}) {
       if (savedOk) {
         const clearedShare = container.querySelector('#st-sync-share-code');
         if (clearedShare) clearedShare.value = '';
-        void refreshAutoSyncStatus({ silent: true });
-        if (syncState.meta?.hasAuthCode && syncState.meta?.hasShareCode && syncState.meta?.steamId64) {
+        if (syncState.meta?.hasAuthCode && syncState.meta?.hasShareCode && STEAM_ID64_RE.test(String(syncState.meta?.steamId64 || ''))) {
           void discoverAutoSyncMatches({ providers: ['steam'], silent: false });
         }
       }
@@ -829,6 +836,7 @@ export async function mount(container, { router } = {}) {
       const res = await rpc('syncFaceitConnect', payload);
       if (res?.sync) syncState.meta = { ...syncState.meta, ...res.sync };
       if (res?.faceitProfile) syncState.faceitProfile = res.faceitProfile;
+      syncExternalAutoSyncMeta(syncState.meta, res?.syncVault);
       await persistSyncVaultRecord(res?.syncVault, syncState.meta, { force: true });
       connectedOk = true;
       syncMsg = pickLabel(
@@ -891,6 +899,7 @@ export async function mount(container, { router } = {}) {
     try {
       const res = await rpc('syncDisconnect', { provider: safeProvider });
       if (res?.sync) syncState.meta = { ...syncState.meta, ...res.sync };
+      syncExternalAutoSyncMeta(syncState.meta, res?.syncVault);
       if (safeProvider === 'faceit' || safeProvider === 'all') {
         syncState.faceitProfile = null;
       }
@@ -932,6 +941,13 @@ export async function mount(container, { router } = {}) {
         await discoverAutoSyncMatches({ providers: ['steam'], silent: false });
       } else if (sAct === 'confirm-selected') {
         await confirmSelectedAutoSyncMatches({ providers: ['steam', 'faceit'] });
+      } else if (sAct === 'connect-drive') {
+        try {
+          await connectPersonalDrive(false);
+          await processPendingAutoSyncDriveJobs();
+        } catch (err) {
+          toast(err?.message || pickLabel('Could not connect Google Drive.', 'اتصال گوگل درایو ناموفق بود.'), 'danger');
+        }
       }
       return;
     }
@@ -941,7 +957,14 @@ export async function mount(container, { router } = {}) {
       activeTab = normalizeSettingsTab(tabBtn.getAttribute('data-settings-tab'));
       syncTabUrl(activeTab);
       render();
-      if (activeTab === 'sync' && syncState.meta?.enabled && !getAutoSyncBarSnapshot().discoverChecked) {
+      if (
+        activeTab === 'sync' &&
+        (
+          (syncState.meta?.hasAuthCode && syncState.meta?.hasShareCode && STEAM_ID64_RE.test(String(syncState.meta?.steamId64 || ''))) ||
+          syncState.meta?.faceitLinked
+        ) &&
+        !getAutoSyncBarSnapshot().discoverChecked
+      ) {
         void discoverAutoSyncMatches({ silent: true });
       }
       if (!(typeof window !== 'undefined' && window.__CS2TourActive)) {
@@ -1387,8 +1410,15 @@ export async function mount(container, { router } = {}) {
     if (activeTab === 'profile') return;
     render();
   });
-  const unsubAutoSync = subscribeAutoSyncBar(() => {
-    if (!destroyed && activeTab === 'sync') render();
+  const unsubAutoSync = subscribeAutoSyncBar((snap) => {
+    if (destroyed) return;
+    if (snap?.syncMeta && typeof snap.syncMeta === 'object' && snap.loaded) {
+      syncState.meta = { ...syncState.meta, ...snap.syncMeta };
+    }
+    if (Array.isArray(snap?.jobs)) {
+      syncState.jobs = snap.jobs;
+    }
+    if (activeTab === 'sync') render();
   });
 
   render();

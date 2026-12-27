@@ -18,7 +18,7 @@ import {
   resolveBenchmarkTierId,
 } from '../../components/onboarding-modal.js';
 import { renderQuotaCardHtml } from '../../components/quota-bar.js';
-import { renderDiscoveredMatchesPanelHtml } from '../../components/auto-sync-bar.js';
+import { renderAutoSyncJobsHtml, renderDiscoveredMatchesPanelHtml } from '../../components/auto-sync-bar.js';
 
 export const SETTINGS_TABS = ['profile', 'drive', 'sync', 'byok', 'lobby'];
 export const STEAM_ID64_RE = /^7656119[0-9]{10}$/;
@@ -979,7 +979,13 @@ export function renderSyncTabHtml(ctx) {
               )}</p>`
             : '';
 
-        if (!steamConnected && !panelHtml) return '';
+        const jobsHtml = autoSnap
+          ? renderAutoSyncJobsHtml(autoSnap, {
+              locale: ctx.locale || getLocale(),
+              providerFilter: 'steam',
+            })
+          : '';
+        if (!steamConnected && !panelHtml && !jobsHtml) return '';
 
         return `<section class="settings-sync-discover-box" id="settings-sync-discover-box">
           <div class="settings-sync-discover-box__head">
@@ -996,6 +1002,7 @@ export function renderSyncTabHtml(ctx) {
           </div>
           ${missingHint}
           ${panelHtml}
+          ${jobsHtml}
         </section>`;
       })()}
 
