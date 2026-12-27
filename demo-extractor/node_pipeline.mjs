@@ -4570,11 +4570,15 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       .sort((a, b) => num(a.tick) - num(b.tick));
     if (liveFlashDets.length > 0 && liveFlashDets.length <= 300) {
       try {
+        const FLASH_PROBE_RADIUS = 6;
+        const MIN_RECONSTRUCTED_BLIND_SEC = 0.5;
         const probeTicksSet = new Set();
         for (const d of liveFlashDets) {
           const dt = Math.round(num(d.tick));
-          if (dt > 1) probeTicksSet.add(dt - 1);
-          probeTicksSet.add(dt + 1);
+          for (let off = -FLASH_PROBE_RADIUS; off <= FLASH_PROBE_RADIUS; off += 1) {
+            const candidate = dt + off;
+            if (candidate > 0) probeTicksSet.add(candidate);
+          }
         }
         const probeTicks = Array.from(probeTicksSet).sort((a, b) => a - b);
         const tickRows = demoparser2.parseTicks(
@@ -4591,19 +4595,59 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
           byTick.get(tKey).set(vSid, r);
         }
         const reconstructedRows = [];
-        for (const d of liveFlashDets) {
+        const lastAttributedByVictim = new Map();
+        for (let i = 0; i < liveFlashDets.length; i += 1) {
+          const d = liveFlashDets[i];
           const dt = Math.round(num(d.tick));
-          const beforeMap = byTick.get(dt - 1) || new Map();
-          const afterMap = byTick.get(dt + 1) || new Map();
+          const prevDt = i > 0 ? Math.round(num(liveFlashDets[i - 1].tick)) : -Infinity;
+          const nextDt = i < liveFlashDets.length - 1 ? Math.round(num(liveFlashDets[i + 1].tick)) : Infinity;
+
+          let beforeMap = null;
+          const minBef = Math.max(1, dt - FLASH_PROBE_RADIUS);
+          for (let t = dt - 1; t >= minBef; t -= 1) {
+            if (t >= prevDt && byTick.has(t)) { beforeMap = byTick.get(t); break; }
+          }
+          if (!beforeMap) {
+            for (let t = dt - 1; t >= minBef; t -= 1) {
+              if (byTick.has(t)) { beforeMap = byTick.get(t); break; }
+            }
+          }
+
+          let afterMap = null;
+          const maxAft = dt + FLASH_PROBE_RADIUS;
+          for (let t = dt + 1; t <= maxAft; t += 1) {
+            if (t < nextDt && byTick.has(t)) { afterMap = byTick.get(t); break; }
+          }
+          if (!afterMap && byTick.has(dt)) {
+            afterMap = byTick.get(dt);
+          }
+          if (!afterMap) {
+            for (let t = dt + 1; t <= maxAft; t += 1) {
+              if (byTick.has(t)) { afterMap = byTick.get(t); break; }
+            }
+          }
+          if (!beforeMap || !afterMap) continue;
+
           const attSid = sidStr(d.user_steamid) || '';
-          const attAfter = attSid ? afterMap.get(attSid) : null;
+          const attAfter = attSid ? (afterMap.get(attSid) || beforeMap.get(attSid)) : null;
           const attTeam = d.user_team_num ?? attAfter?.team_num ?? null;
           const attName = d.user_name || attAfter?.name || null;
           for (const [vSid, aRow] of afterMap.entries()) {
             if (aRow?.is_alive === false) continue;
+            const bRow = beforeMap.get(vSid);
+            if (!bRow) continue;
             const durAfter = num(aRow?.flash_duration);
-            const durBefore = num(beforeMap.get(vSid)?.flash_duration);
-            if (durAfter > 0.05 && Math.abs(durAfter - durBefore) > 0.01 && (durAfter > durBefore || durBefore === 0)) {
+            const durBefore = num(bRow?.flash_duration);
+            if (
+              durAfter >= MIN_RECONSTRUCTED_BLIND_SEC &&
+              Math.abs(durAfter - durBefore) > 0.01 &&
+              (durAfter > durBefore || durBefore === 0)
+            ) {
+              const prevAttr = lastAttributedByVictim.get(vSid);
+              if (prevAttr && Math.abs(dt - prevAttr.tick) <= 8 && Math.abs(durAfter - prevAttr.dur) < 0.02) {
+                continue;
+              }
+              lastAttributedByVictim.set(vSid, { tick: dt, dur: durAfter });
               reconstructedRows.push({
                 event_name: 'player_blind',
                 tick: dt,
