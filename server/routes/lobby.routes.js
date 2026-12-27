@@ -333,6 +333,15 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
         } else if (type === 'matches') {
           const isMatchEdit = Boolean(item.id);
           const hasDemoJob = Boolean(item.demoJobId);
+          const hasMappedPlayers = Array.isArray(item.players) && item.players.some((p) => p && String(p.playerId || '').trim());
+          if (hasDemoJob && !hasMappedPlayers) {
+            throw createError(
+              locale === 'en'
+                ? 'Map the extracted demo players to club members before saving this match.'
+                : 'پیش از ثبت مسابقهٔ دمو، حداقل یک بازیکن دمو را به اعضای کلاب تطبیق دهید.',
+              400
+            );
+          }
           const adminDriveToken = cleanUserDriveToken(req.headers['x-drive-access-token'] || '');
           const savedInfo = await saveMatchToSheet(token, item, adminDriveToken);
           if (item.demoPlayerMap && typeof item.demoPlayerMap === 'object') {
@@ -368,6 +377,15 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
         } else if (type === 'matches') {
           const isMatchEdit = Boolean(item.id);
           const hasDemoJob = Boolean(item.demoJobId);
+          const hasMappedPlayers = Array.isArray(item.players) && item.players.some((p) => p && String(p.playerId || '').trim());
+          if (hasDemoJob && !hasMappedPlayers) {
+            throw createError(
+              locale === 'en'
+                ? 'Map the extracted demo players to club members before saving this match.'
+                : 'پیش از ثبت مسابقهٔ دمو، حداقل یک بازیکن دمو را به اعضای کلاب تطبیق دهید.',
+              400
+            );
+          }
           const savedMatchId = saveMatchInMemory(item);
           if (item.demoPlayerMap && typeof item.demoPlayerMap === 'object') {
             const jobObj = item.demoJobId ? await getOrRestoreDemoJob(String(item.demoJobId)).catch(() => null) : null;

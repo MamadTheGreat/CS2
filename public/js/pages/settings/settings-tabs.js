@@ -1011,7 +1011,11 @@ export function renderSyncTabHtml(ctx) {
             ${esc(pickLabel('Click ', 'گزینهٔ '))}<code>Create Authentication Code</code>${esc(pickLabel(' (or copy the existing code) — format looks like ', ' را بزنید (یا کد موجود را کپی کنید) — قالب آن شبیه '))}<code>XXXX-XXXXX-XXXX</code>${esc(pickLabel('.', ' است.'))}
           </li>
           <li>
-            ${esc(pickLabel('In CS2, go to ', 'در بازی CS2 به مسیر '))}<code>Watch → Your Matches</code>${esc(pickLabel(', select a Premier or Competitive match from BEFORE the unimported matches (or the oldest unimported match — NOT your newest match, since Valve only walks forward), click ', ' بروید، یک بازی Premier یا Competitive قدیمی‌تر از بازی‌هایی که هنوز وارد نکرده‌اید (یا قدیمی‌ترین بازی واردنشده — نه جدیدترین بازی!) را انتخاب کرده، دکمهٔ '))}<code>Copy Share Code</code>${esc(pickLabel(' and paste both codes above.', ' را بزنید و هر دو کد را در کادرهای بالا وارد نمایید.'))}
+            ${esc(pickLabel('Open your Steam ', 'وارد صفحهٔ '))}
+            <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorypremier" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Your Matches (Premier)', 'Your Matches (پرایم)'))}</a>
+            ${esc(pickLabel(' or ', ' یا '))}
+            <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorycompetitive" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Competitive', 'کامپتتیو'))}</a>
+            ${esc(pickLabel(' (or in CS2 go to ', ' شوید (یا در CS2 به مسیر '))}<code>Watch → Your Matches</code>${esc(pickLabel('), select a match from BEFORE the unimported matches (or the oldest unimported match — NOT your newest match, since Valve only walks forward), click ', ' بروید)، یک بازی قدیمی‌تر از بازی‌هایی که هنوز وارد نکرده‌اید (یا قدیمی‌ترین بازی واردنشده — نه جدیدترین بازی!) را انتخاب کرده، دکمهٔ '))}<code>Copy Share Code</code>${esc(pickLabel(' and paste both codes above.', ' را بزنید و هر دو کد را در کادرهای بالا وارد نمایید.'))}
           </li>
         </ol>
         <p class="text-xs text-muted" style="margin:10px 0 0;">

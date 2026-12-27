@@ -2894,11 +2894,11 @@ async function startAdminDemoFromUrl(rawUrl) {
   }
 }
 
-function applyDemoPreviewToForm(root) {
+function applyDemoPreviewToForm(root, { silent = false } = {}) {
   syncMatchFormDraftFromDom(root);
   syncDemoMappingsFromDom(root);
   const pv = state.demoPreview;
-  if (!pv) return;
+  if (!pv) return false;
   const matchedMapId = findMatchingMapId(pv.mapName, state.data.maps);
   const t1 = state.matchFormDraft?.team1Id || state.data.teams[0]?.id || '';
   const t2 = state.matchFormDraft?.team2Id || state.data.teams[1]?.id || t1;
@@ -2925,6 +2925,13 @@ function applyDemoPreviewToForm(root) {
       mvp: Number(p.mvp) || 0,
     });
   });
+  if (!nextRows.length) {
+    showToast(
+      tr('Map at least one extracted player to a club member before applying or saving.', 'لطفاً قبل از انتقال یا ثبت مسابقه، حداقل یک بازیکن دمو را به عضو کلاب تطبیق دهید.'),
+      'err'
+    );
+    return false;
+  }
   const orientedScores = getOrientedDemoScores(pv, state.demoRowMappings, t1, t2);
   state.demoPlayerMap = playerMap;
   state.matchFormDraft = {
@@ -2936,17 +2943,18 @@ function applyDemoPreviewToForm(root) {
     score1: orientedScores.score1,
     score2: orientedScores.score2,
   };
-  if (nextRows.length) {
-    state.matchDraftRows = nextRows;
-  }
+  state.matchDraftRows = nextRows;
   state.demoPreview = null;
   state.demoRowMappings = [];
   state.matchEntryMode = 'manual';
-  showToast(
-    tr(`Applied ${nextRows.length} mapped players to the form. Review and click Save Match.`, `${nextRows.length} بازیکن با تمام آمار ۲ صفحه‌ای به فرم منتقل شد. بررسی و ثبت کنید.`),
-    'ok'
-  );
-  render();
+  if (!silent) {
+    showToast(
+      tr(`Applied ${nextRows.length} mapped players to the form. Review and click Save Match.`, `${nextRows.length} بازیکن با تمام آمار ۲ صفحه‌ای به فرم منتقل شد. بررسی و ثبت کنید.`),
+      'ok'
+    );
+    render();
+  }
+  return true;
 }
 
 async function runAdminScoreboardOcr(root) {
@@ -3369,31 +3377,47 @@ function bindEvents(root) {
     e.preventDefault();
     syncMatchFormDraftFromDom(root);
     syncDraftRowsFromDom(root);
+    const autoAppliedDemo = Boolean(state.demoPreview);
+    if (autoAppliedDemo) {
+      const applied = applyDemoPreviewToForm(root, { silent: true });
+      if (!applied) return;
+    }
     const fd = new FormData(e.currentTarget);
-    const team1Id = String(fd.get('team1Id') || '');
-    const team2Id = String(fd.get('team2Id') || '');
+    const draft = state.matchFormDraft || {};
+    const team1Id = String((autoAppliedDemo ? draft.team1Id : fd.get('team1Id')) || '');
+    const team2Id = String((autoAppliedDemo ? draft.team2Id : fd.get('team2Id')) || '');
     if (team1Id && team1Id === team2Id) {
       showToast(tr('Please select two different teams.', 'لطفاً دو تیم متفاوت انتخاب کنید.'), 'err');
       return;
     }
-    const mapId = String(fd.get('mapId') || '');
+    const mapId = String((autoAppliedDemo ? draft.mapId : fd.get('mapId')) || '');
     const mapObj = state.data.maps.find((m) => String(m.id) === mapId);
     const t1Obj = state.data.teams.find((t) => String(t.id) === team1Id);
     const t2Obj = state.data.teams.find((t) => String(t.id) === team2Id);
+    const playerRows = Array.isArray(state.matchDraftRows)
+      ? state.matchDraftRows.filter((r) => r && String(r.playerId || '').trim())
+      : [];
+    if (state.demoJobId && !playerRows.length) {
+      showToast(
+        tr('Map the extracted demo players to club members before saving this match.', 'لطفاً قبل از ثبت این بازی، بازیکنان دمو را به اعضای کلاب متصل کنید تا جدول امتیاز و پنل اعضا پر شود.'),
+        'err'
+      );
+      return;
+    }
     const payload = {
       id: String(fd.get('id') || '').trim() || undefined,
-      date: String(fd.get('date') || ''),
+      date: String((autoAppliedDemo ? draft.date : fd.get('date')) || ''),
       mapId,
       mapName: mapObj?.name || '',
       team1Id,
       team1Name: t1Obj?.name || '',
       team2Id,
       team2Name: t2Obj?.name || '',
-      score1: Number(fd.get('score1') || 0),
-      score2: Number(fd.get('score2') || 0),
+      score1: Number((autoAppliedDemo ? draft.score1 : fd.get('score1')) || 0),
+      score2: Number((autoAppliedDemo ? draft.score2 : fd.get('score2')) || 0),
       categoryId: String(fd.get('categoryId') || ''),
       notes: String(fd.get('notes') || '').trim(),
-      players: state.matchDraftRows,
+      players: playerRows,
     };
     if (state.demoJobId) {
       payload.demoJobId = state.demoJobId;

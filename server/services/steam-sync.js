@@ -301,7 +301,12 @@ export async function fetchNextMatchSharingCodeStep({
       signal: AbortSignal.timeout(Math.max(1000, Math.min(15000, Number(timeoutMs) || DEFAULT_STEAM_SYNC_TIMEOUT_MS))),
     });
   } catch (err) {
-    const safeErrMsg = scrubSteamSyncErrorMessage(err?.message || 'Steam request failed', [safeApiKey, validAuthCode]);
+    const isTimeout = isTimeoutAbortError(err);
+    const safeErrMsg = isTimeout
+      ? (isEn
+          ? 'Steam Web API timed out while checking match history. Please try again.'
+          : 'ارتباط با وب‌سرویس استیم برای بررسی تاریخچهٔ بازی‌ها با تایم‌اوت روبه‌رو شد؛ لطفاً دوباره تلاش کنید.')
+      : scrubSteamSyncErrorMessage(err?.message || 'Steam request failed', [safeApiKey, validAuthCode]);
     return {
       ok: false,
       status: 'network_error',
@@ -670,21 +675,39 @@ function normalizeMatchNumericParts({ shareCode, matchId, outcomeId, tokenId, lo
 
 export const DEFAULT_VALVE_REPLAY_CLUSTERS = Object.freeze([
   // Europe / Middle East / CIS (Vienna, Frankfurt, Stockholm, Warsaw, Helsinki, Madrid, Dubai, London)
-  152, 153, 154, 151, 155, 156, 157, 158,
+  152, 153, 154, 151, 155, 156,
   181, 182, 183, 184, 185, 186, 187, 188, 189,
   190, 191, 192, 193, 194, 195, 196, 197, 198, 199,
-  131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149,
-  251, 252, 253, 254, 255, 231, 232, 233, 234, 235, 236, 237, 238,
+  131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145,
+  251, 252, 253, 231, 232, 233, 234, 235, 236,
   // Asia / India / Oceania (Singapore, Hong Kong, Tokyo, Mumbai, Chennai, Sydney)
-  211, 212, 213, 214, 215, 216, 217, 218, 221, 222, 223, 224, 225, 226,
-  241, 242, 243, 244, 171, 172, 173, 261, 262, 263, 264, 271, 272, 273, 274,
+  211, 212, 213, 214, 215, 216, 221, 222, 223, 224,
+  241, 242, 243, 171, 172, 173, 261, 262, 271, 272,
   // Americas / South Africa & newer CS2 clusters
-  111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
-  121, 122, 123, 124, 125, 126, 127, 128, 129,
-  161, 162, 163, 164, 165, 166, 167, 168,
-  311, 312, 313, 314, 315, 321, 322, 331, 332,
-  401, 402, 403, 404, 405,
+  111, 112, 113, 114, 115, 116, 117, 118,
+  121, 122, 123, 124, 125, 126, 127, 128,
+  161, 162, 163, 164,
+  311, 312, 401, 402,
 ]);
+
+function isTimeoutAbortError(err) {
+  const name = String(err?.name || '');
+  const msg = String(err?.message || '');
+  return (
+    name === 'TimeoutError' ||
+    name === 'AbortError' ||
+    /aborted due to timeout|timed out|operation was aborted/i.test(msg)
+  );
+}
+
+function formatReplayProbeError(err, isEn) {
+  if (isTimeoutAbortError(err)) {
+    return isEn
+      ? 'Valve replay servers timed out. Please try again in a moment.'
+      : 'ارتباط با سرورهای رپلی استیم با تایم‌اوت روبه‌رو شد؛ لطفاً لحظاتی دیگر دوباره تلاش کنید.';
+  }
+  return scrubSteamSyncErrorMessage(err?.message || 'Valve replay connection failed');
+}
 
 const RECENT_WORKING_VALVE_CLUSTERS = [];
 const MAX_RECENT_WORKING_CLUSTERS = 8;
@@ -896,7 +919,8 @@ export async function probeValveReplayUrl(
         httpStatus: 0,
         url: currentUrl,
         retryable: true,
-        error: scrubSteamSyncErrorMessage(err?.message || 'Valve replay connection failed'),
+        isTimeout: isTimeoutAbortError(err),
+        error: formatReplayProbeError(err, isEn),
       };
     }
 
@@ -1190,15 +1214,20 @@ export async function resolveValveDemoDownloadUrl({
   const primaryAutoUrls = buildClusterReplayCandidateUrls(decoded, orderedClusters, {
     allowInsecureHttpFallback,
   });
-  const WAVE_SIZE = 16;
-  const waveTimeoutMs = Math.max(1500, Math.min(Number(timeoutMs) || 8000, 2800));
+  const WAVE_SIZE = 20;
+  const waveTimeoutMs = Math.max(1200, Math.min(Number(timeoutMs) || 8000, 2000));
+  const AUTO_PROBE_DEADLINE_MS = Date.now() + 10_000;
   const attempts = [];
   let sawExpired = false;
+  let expiredCount = 0;
+  let timeoutErrCount = 0;
   let lastUpstreamErr = null;
-  let lastRetryableErr = null;
+  let lastHttpRetryableErr = null;
+  let lastTimeoutErr = null;
 
   const runProbeWaves = async (urlList) => {
     for (let i = 0; i < urlList.length; i += WAVE_SIZE) {
+      if (Date.now() >= AUTO_PROBE_DEADLINE_MS) break;
       const wave = urlList.slice(i, i + WAVE_SIZE);
       const waveResults = await Promise.all(
         wave.map(async (candidateUrl) => {
@@ -1255,9 +1284,15 @@ export async function resolveValveDemoDownloadUrl({
         }
         if (probe.status === 'demo_expired') {
           sawExpired = true;
+          expiredCount += 1;
         } else if (probe.code !== 'DEMO_DNS_NOT_FOUND') {
           lastUpstreamErr = probe;
-          if (probe.retryable) lastRetryableErr = probe;
+          if (probe.retryable && Number(probe.httpStatus || 0) > 0) {
+            lastHttpRetryableErr = probe;
+          } else if (probe.isTimeout || probe.retryable) {
+            timeoutErrCount += 1;
+            lastTimeoutErr = probe;
+          }
         }
       }
     }
@@ -1267,9 +1302,9 @@ export async function resolveValveDemoDownloadUrl({
   const primaryHit = await runProbeWaves(primaryAutoUrls);
   if (primaryHit) return primaryHit;
 
-  // Secondary fallback: only if padded filenames returned 0 hits, probe unpadded / tokenId filenames
+  // Secondary fallback: only if padded filenames returned 0 hits and deadline remains, probe unpadded / tokenId filenames
   // on recently working + active primary clusters (keeps common path fast).
-  if (RECENT_WORKING_VALVE_CLUSTERS.length > 0 || sawExpired) {
+  if (Date.now() < AUTO_PROBE_DEADLINE_MS && (RECENT_WORKING_VALVE_CLUSTERS.length > 0 || sawExpired)) {
     const fallbackClusters = Array.from(
       new Set([
         ...RECENT_WORKING_VALVE_CLUSTERS,
@@ -1285,8 +1320,9 @@ export async function resolveValveDemoDownloadUrl({
     if (fallbackHit) return fallbackHit;
   }
 
-  // Do not falsely report demo_expired when clusters timed out or returned retryable 5xx/network errors.
-  if (sawExpired && !lastRetryableErr) {
+  // Always surface real HTTP 429/5xx failures from reachable Valve servers.
+  // For silent cluster timeouts/drops, only fail with upstream_error if reachable clusters did not confirm 404.
+  if (sawExpired && !lastHttpRetryableErr && expiredCount >= timeoutErrCount) {
     return {
       ok: false,
       status: 'demo_expired',
@@ -1304,8 +1340,10 @@ export async function resolveValveDemoDownloadUrl({
     };
   }
 
-  if (lastRetryableErr) {
-    lastUpstreamErr = lastRetryableErr;
+  if (lastHttpRetryableErr) {
+    lastUpstreamErr = lastHttpRetryableErr;
+  } else if (lastTimeoutErr) {
+    lastUpstreamErr = lastTimeoutErr;
   }
 
   return {
