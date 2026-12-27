@@ -41,6 +41,8 @@ let steamSyncPromise = null;
 let steamSyncKey = '';
 let byokRestorePromise = null;
 let failedRestoreCt = '';
+let syncVaultRestorePromise = null;
+let failedSyncRestoreCt = '';
 let clubMatchesSyncPromise = null;
 let clubMatchesSyncKey = '';
 
@@ -49,6 +51,8 @@ const driveBridge = {
   onSyncHint: null,
   onClearSession: null,
   onResetCache: null,
+  onLoadSecretsVault: null,
+  onSaveSecretsVault: null,
 };
 
 export function registerDriveAuthBridge(hooks = {}) {
@@ -56,6 +60,8 @@ export function registerDriveAuthBridge(hooks = {}) {
   if (typeof hooks.onSyncHint === 'function') driveBridge.onSyncHint = hooks.onSyncHint;
   if (typeof hooks.onClearSession === 'function') driveBridge.onClearSession = hooks.onClearSession;
   if (typeof hooks.onResetCache === 'function') driveBridge.onResetCache = hooks.onResetCache;
+  if (typeof hooks.onLoadSecretsVault === 'function') driveBridge.onLoadSecretsVault = hooks.onLoadSecretsVault;
+  if (typeof hooks.onSaveSecretsVault === 'function') driveBridge.onSaveSecretsVault = hooks.onSaveSecretsVault;
 }
 
 export function getSession() {
@@ -548,30 +554,61 @@ export async function ensureByokRestoredFromVault(
   { force = false } = {},
   firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null
 ) {
-  if (!isAuthenticated() || mustChangePassword() || !isVerifiedFirebaseSession(firebaseApi)) {
+  if (!isAuthenticated() || mustChangePassword()) {
     return false;
   }
-  const vault = firebaseApi?.getState?.()?.byokVault || null;
-  const ct = String(vault?.ct || '').trim();
-  if (!ct) return false;
   if (!force && getState().byok?.enabled) return true;
-  if (!force && failedRestoreCt === ct) return false;
   if (byokRestorePromise && !force) return byokRestorePromise;
 
   const pidAtStart = String(getActivePlayer()?.id || '');
   const run = (async () => {
     try {
-      const res = await rpc('playerRestoreByok', { vault });
-      if (!isAuthenticated() || String(getActivePlayer()?.id || '') !== pidAtStart) {
+      const verifiedFb = isVerifiedFirebaseSession(firebaseApi);
+      const fbVault = verifiedFb ? (firebaseApi?.getState?.()?.byokVault || null) : null;
+      let candidate = fbVault?.ct ? { vault: fbVault, source: 'firestore' } : null;
+
+      if (!candidate && typeof driveBridge.onLoadSecretsVault === 'function') {
+        const driveDoc = await driveBridge.onLoadSecretsVault({ allowCreateFolder: false }).catch(() => null);
+        if (driveDoc?.byokVault?.ct) {
+          candidate = { vault: driveDoc.byokVault, source: 'drive' };
+        }
+      }
+
+      const tryRestore = async (item) => {
+        const ct = String(item?.vault?.ct || '').trim();
+        if (!ct) return false;
+        if (!force && failedRestoreCt === ct) return false;
+        const res = await rpc('playerRestoreByok', { vault: item.vault });
+        if (!isAuthenticated() || String(getActivePlayer()?.id || '') !== pidAtStart) {
+          return false;
+        }
+        if (res?.restored && res?.byok?.enabled) {
+          failedRestoreCt = '';
+          setByokState(res.byok);
+          if (res.quota) setQuota(res.quota);
+          if (item.source === 'drive' && verifiedFb && typeof firebaseApi?.saveByokVault === 'function' && !fbVault?.ct) {
+            void firebaseApi.saveByokVault(item.vault).catch(() => {});
+          }
+          if (item.source === 'firestore' && typeof driveBridge.onSaveSecretsVault === 'function') {
+            void driveBridge.onSaveSecretsVault({ byokVault: item.vault }).catch(() => {});
+          }
+          return true;
+        }
+        failedRestoreCt = ct;
         return false;
+      };
+
+      if (candidate) {
+        const ok = await tryRestore(candidate);
+        if (ok) return true;
+        // If Firestore envelope failed decryption/restore, also try Drive backup copy.
+        if (candidate.source === 'firestore' && typeof driveBridge.onLoadSecretsVault === 'function') {
+          const driveDoc = await driveBridge.onLoadSecretsVault({ allowCreateFolder: false }).catch(() => null);
+          if (driveDoc?.byokVault?.ct && driveDoc.byokVault.ct !== candidate.vault.ct) {
+            return await tryRestore({ vault: driveDoc.byokVault, source: 'drive' });
+          }
+        }
       }
-      if (res?.restored && res?.byok?.enabled) {
-        failedRestoreCt = '';
-        setByokState(res.byok);
-        if (res.quota) setQuota(res.quota);
-        return true;
-      }
-      failedRestoreCt = ct;
       return false;
     } catch {
       return false;
@@ -583,6 +620,76 @@ export async function ensureByokRestoredFromVault(
   })();
 
   byokRestorePromise = run;
+  return run;
+}
+
+export async function ensureSyncRestoredFromVault(
+  { force = false } = {},
+  firebaseApi = typeof window !== 'undefined' ? window.CS2Firebase : null
+) {
+  if (!isAuthenticated() || mustChangePassword()) {
+    return false;
+  }
+  if (syncVaultRestorePromise && !force) return syncVaultRestorePromise;
+
+  const pidAtStart = String(getActivePlayer()?.id || '');
+  const run = (async () => {
+    try {
+      const verifiedFb = isVerifiedFirebaseSession(firebaseApi);
+      const fbVault = verifiedFb ? (firebaseApi?.getState?.()?.syncVault || null) : null;
+      let candidate = fbVault?.ct ? { vault: fbVault, source: 'firestore' } : null;
+
+      if (!candidate && typeof driveBridge.onLoadSecretsVault === 'function') {
+        const driveDoc = await driveBridge.onLoadSecretsVault({ allowCreateFolder: false }).catch(() => null);
+        if (driveDoc?.syncVault?.ct) {
+          candidate = { vault: driveDoc.syncVault, source: 'drive' };
+        }
+      }
+
+      const tryRestore = async (item) => {
+        const ct = String(item?.vault?.ct || '').trim();
+        if (!ct) return false;
+        if (!force && failedSyncRestoreCt === ct) return false;
+        const res = await rpc('syncRestoreVault', { syncVault: item.vault }).catch(() => null);
+        if (!isAuthenticated() || String(getActivePlayer()?.id || '') !== pidAtStart) {
+          return false;
+        }
+        if (res?.ok && res?.restored && res?.sync?.enabled) {
+          failedSyncRestoreCt = '';
+          const nextEnv = res.syncVault?.ct ? res.syncVault : item.vault;
+          if (item.source === 'drive' && verifiedFb && typeof firebaseApi?.saveSyncVault === 'function' && !fbVault?.ct) {
+            void firebaseApi.saveSyncVault(nextEnv).catch(() => {});
+          }
+          if (item.source === 'firestore' && typeof driveBridge.onSaveSecretsVault === 'function') {
+            void driveBridge.onSaveSecretsVault({ syncVault: nextEnv }).catch(() => {});
+          }
+          return true;
+        }
+        failedSyncRestoreCt = ct;
+        return false;
+      };
+
+      if (candidate) {
+        const ok = await tryRestore(candidate);
+        if (ok) return true;
+        if (candidate.source === 'firestore' && typeof driveBridge.onLoadSecretsVault === 'function') {
+          const driveDoc = await driveBridge.onLoadSecretsVault({ allowCreateFolder: false }).catch(() => null);
+          if (driveDoc?.syncVault?.ct && driveDoc.syncVault.ct !== candidate.vault.ct) {
+            return await tryRestore({ vault: driveDoc.syncVault, source: 'drive' });
+          }
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      if (syncVaultRestorePromise === run) {
+        syncVaultRestorePromise = null;
+      }
+    }
+  })();
+
+  syncVaultRestorePromise = run;
   return run;
 }
 
@@ -678,14 +785,25 @@ export async function restoreSession({ force = false } = {}) {
                 displayName: data.user?.displayName || data.player?.name || '',
                 playerId: nextPid,
               })
+              .then(() => {
+                if (!data.byok?.enabled) void ensureByokRestoredFromVault();
+                void ensureSyncRestoredFromVault();
+              })
               .catch(() => false);
           } else if (typeof driveBridge.onSyncHint === 'function') {
-            void driveBridge.onSyncHint({ autoRefresh: true }).catch(() => {});
+            void driveBridge
+              .onSyncHint({ autoRefresh: true })
+              .then(() => {
+                if (!data.byok?.enabled) void ensureByokRestoredFromVault();
+                void ensureSyncRestoredFromVault();
+              })
+              .catch(() => {});
           }
           void syncSteamProfileForCurrentUser({ steamId64: data.vault?.steamId64 || '', force: false });
           if (!data.byok?.enabled) {
             void ensureByokRestoredFromVault();
           }
+          void ensureSyncRestoredFromVault();
           void syncClubMatches();
         }
         return true;
@@ -813,14 +931,12 @@ export async function signInWithGoogle({
     syncSignedInHint(true);
   }
   failedRestoreCt = '';
+  failedSyncRestoreCt = '';
 
   const fbSteamId = String(fbRes?.profile?.steamId64 || '').trim();
   const effectiveSteamId = STEAM_ID64_RE.test(fbSteamId) ? fbSteamId : String(serverRes.vault?.steamId64 || '').trim();
   if (STEAM_ID64_RE.test(effectiveSteamId)) {
     void syncSteamProfileForCurrentUser({ steamId64: effectiveSteamId, force: true }, firebaseApi);
-  }
-  if (!serverRes.byok?.enabled) {
-    void ensureByokRestoredFromVault({ force: true }, firebaseApi);
   }
 
   const rawDriveToken = String(fbRes?.driveAccessToken || '').trim();
@@ -838,6 +954,11 @@ export async function signInWithGoogle({
   } else if (typeof driveBridge.onSyncHint === 'function') {
     void driveBridge.onSyncHint({ autoRefresh: true }).catch(() => {});
   }
+
+  if (!serverRes.byok?.enabled) {
+    void ensureByokRestoredFromVault({ force: true }, firebaseApi);
+  }
+  void ensureSyncRestoredFromVault({ force: true }, firebaseApi);
 
   await bootstrapWorkspaceSession(nextPid);
 
@@ -1024,6 +1145,8 @@ export async function logout({ silent = false } = {}) {
   steamSyncKey = '';
   byokRestorePromise = null;
   failedRestoreCt = '';
+  syncVaultRestorePromise = null;
+  failedSyncRestoreCt = '';
   clubMatchesSyncPromise = null;
   clubMatchesSyncKey = '';
   try {
@@ -1078,6 +1201,8 @@ setSessionExpiredHandler((hadToken) => {
   steamSyncKey = '';
   byokRestorePromise = null;
   failedRestoreCt = '';
+  syncVaultRestorePromise = null;
+  failedSyncRestoreCt = '';
   clubMatchesSyncPromise = null;
   clubMatchesSyncKey = '';
   if (hadToken) {

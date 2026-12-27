@@ -116,6 +116,27 @@ export function getMatchUploadTimestamp(match) {
   return 0;
 }
 
+export function getMatchDateDayKey(match) {
+  if (!match || typeof match !== 'object') return '';
+  const raw = String(match.date || '').trim();
+  const iso = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (iso) return iso[1];
+  const ms = parseTimestampMs(match.date || match.createdAt || match.uploadedAt || match.updatedAt);
+  if (ms > 0) return new Date(ms).toISOString().slice(0, 10);
+  return '';
+}
+
+export function compareMatchesByDateThenUpload(a, b, { ascending = false } = {}) {
+  const dir = ascending ? 1 : -1;
+  const da = getMatchDateDayKey(a);
+  const db = getMatchDateDayKey(b);
+  if (da !== db) return da.localeCompare(db) * dir;
+  const ua = getMatchUploadTimestamp(a);
+  const ub = getMatchUploadTimestamp(b);
+  if (ua !== ub) return (ua - ub) * dir;
+  return String(a?.id || '').localeCompare(String(b?.id || '')) * dir;
+}
+
 export function filterAndSortMatches(
   matches = [],
   { map = 'all', mode = 'all', query = '', sort = 'newest', onlyBanned = false, bannedMatchIds = null } = {}
@@ -162,9 +183,7 @@ export function filterAndSortMatches(
 
   filtered.sort((a, b) => {
     if (sort === 'oldest') {
-      const diff = getMatchUploadTimestamp(a) - getMatchUploadTimestamp(b);
-      if (diff !== 0) return diff;
-      return parseTimestampMs(a.date) - parseTimestampMs(b.date);
+      return compareMatchesByDateThenUpload(a, b, { ascending: true });
     }
     if (sort === 'score') {
       return scoreForMatch(b.stats) - scoreForMatch(a.stats);
@@ -177,9 +196,7 @@ export function filterAndSortMatches(
       const kdB = Number(b.stats?.kills || 0) / Math.max(1, Number(b.stats?.deaths || 0));
       return kdB - kdA;
     }
-    const diff = getMatchUploadTimestamp(b) - getMatchUploadTimestamp(a);
-    if (diff !== 0) return diff;
-    return parseTimestampMs(b.date) - parseTimestampMs(a.date);
+    return compareMatchesByDateThenUpload(a, b, { ascending: false });
   });
 
   return filtered;
@@ -801,7 +818,31 @@ export function extractPlayerFlashMetrics(focusPlayer = null, match = null) {
       : null;
 
   const hasAnyDuration = enemyTotal !== null || teamTotal !== null || selfTotal !== null || avgPerFlash !== null;
-  if (!hasAnyDuration && !bestFlashThrow) return null;
+  if (!hasAnyDuration && !bestFlashThrow) {
+    const rawThrows =
+      util?.throws?.flashbang ??
+      util?.throws?.flash ??
+      util?.throws?.flashes ??
+      util?.by_type?.flashbang ??
+      util?.flash_throws ??
+      null;
+    const flashThrowsCount = finiteOrNull(rawThrows);
+    if (flashThrowsCount === 0) {
+      return {
+        status: 'zero_thrown',
+        enemy_blind_duration_total_sec: 0,
+        enemy_blind_avg_sec_per_flash: null,
+        enemy_blind_count: 0,
+        effective_flash_count: 0,
+        team_blind_duration_total_sec: 0,
+        team_blind_count: 0,
+        self_blind_duration_total_sec: 0,
+        self_blind_count: 0,
+        best_flash_throw: null,
+      };
+    }
+    return null;
+  }
 
   return {
     status: String(fm?.status || (avgPerFlash !== null || selfTotal !== null ? 'available' : 'limited')),

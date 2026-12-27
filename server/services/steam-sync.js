@@ -688,6 +688,7 @@ export const DEFAULT_VALVE_REPLAY_CLUSTERS = Object.freeze([
   121, 122, 123, 124, 125, 126, 127, 128,
   161, 162, 163, 164,
   311, 312, 401, 402,
+  431, 432, 433, 434, 435, 436, 437, 438, 439, 440,
 ]);
 
 function isTimeoutAbortError(err) {
@@ -1311,6 +1312,7 @@ export async function resolveValveDemoDownloadUrl({
         152, 153, 154, 155, 181, 182, 183, 184, 185, 186, 187, 188, 189,
         191, 192, 193, 194, 195, 231, 232, 233, 251, 252, 131, 132, 133, 134,
         211, 212, 213, 111, 112, 121, 122, 311, 401, 402,
+        431, 432, 433, 434, 435, 436, 437, 438, 439, 440,
       ])
     );
     const fallbackUrls = buildFallbackClusterReplayCandidateUrls(decoded, fallbackClusters, {

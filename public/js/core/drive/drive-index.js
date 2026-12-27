@@ -50,6 +50,8 @@ import {
   createMatchSubfolder,
   normalizeReplayAssetMeta,
   REPLAY_ASSET_MIME_TYPE,
+  loadPersonalSecretsVaultFromDrive,
+  savePersonalSecretsVaultToDrive,
 } from './drive-fs.js';
 
 export function scoreForMatch(stat = {}) {
@@ -246,11 +248,21 @@ export function normalizeMatchesIndex(raw) {
     if (m.sourceSha256) seenSha256.add(m.sourceSha256);
     deduped.push(m);
   }
+  const dayKey = (m) => {
+    const raw = String(m?.date || '').trim();
+    const iso = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (iso) return iso[1];
+    const fallback = new Date(m?.date || m?.createdAt || m?.uploadedAt || m?.updatedAt || 0);
+    return Number.isNaN(fallback.getTime()) ? '' : fallback.toISOString().slice(0, 10);
+  };
+  const uploadMs = (m) => new Date(m?.createdAt || m?.uploadedAt || m?.updatedAt || m?.date || 0).getTime() || 0;
   deduped.sort((a, b) => {
-    const ta = new Date(a.createdAt || a.uploadedAt || a.updatedAt || a.date || 0).getTime() || 0;
-    const tb = new Date(b.createdAt || b.uploadedAt || b.updatedAt || b.date || 0).getTime() || 0;
-    if (tb !== ta) return tb - ta;
-    return (new Date(b.date || 0).getTime() || 0) - (new Date(a.date || 0).getTime() || 0);
+    const da = dayKey(a);
+    const db = dayKey(b);
+    if (db !== da) return db.localeCompare(da);
+    const diff = uploadMs(b) - uploadMs(a);
+    if (diff !== 0) return diff;
+    return String(b?.id || '').localeCompare(String(a?.id || ''));
   });
   const player = getActivePlayer();
   return {
@@ -1928,6 +1940,8 @@ registerDriveAuthBridge({
   onClearSession: ({ targetPlayerId = '', clearUser = true } = {}) =>
     clearDriveSession({ clearPlayer: true, clearUser, targetPlayerId }),
   onResetCache: resetDriveCache,
+  onLoadSecretsVault: loadPersonalSecretsVaultFromDrive,
+  onSaveSecretsVault: savePersonalSecretsVaultToDrive,
 });
 
 if (typeof document !== 'undefined' && document.getElementById('app-main')) {

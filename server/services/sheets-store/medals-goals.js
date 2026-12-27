@@ -217,26 +217,36 @@ export function computeWeeklyMedalRecords(category, weekMatches, existingMedals 
     )[0];
 
   const records = [];
-  const fartangWinner = sortByFairScore(aggregateWeeklyStats(weekMatches, 'team-fartang'));
-  if (fartangWinner && fartangWinner.avgScoreRaw > 0) {
-    records.push(
-      mkRecord(
-        'fartang_weekly_mvp',
-        fartangWinner,
-        `${fartangWinner.fairScore.toFixed(1)}/10 (خام ${fartangWinner.avgScoreRaw.toFixed(1)} · ${fartangWinner.games} بازی)`
-      )
-    );
+  const fartangMatches = weekMatches.filter(
+    (m) => String(m?.team1Id || '') === 'team-fartang' || String(m?.team2Id || '') === 'team-fartang'
+  );
+  if (fartangMatches.length > 0) {
+    const fartangWinner = sortByFairScore(aggregateWeeklyStats(fartangMatches, 'team-fartang'));
+    if (fartangWinner && fartangWinner.avgScoreRaw > 0) {
+      records.push(
+        mkRecord(
+          'fartang_weekly_mvp',
+          fartangWinner,
+          `${fartangWinner.fairScore.toFixed(1)}/10 (خام ${fartangWinner.avgScoreRaw.toFixed(1)} · ${fartangWinner.games} بازی)`
+        )
+      );
+    }
   }
 
-  const baharehWinner = sortByFairScore(aggregateWeeklyStats(weekMatches, 'team-bahare'));
-  if (baharehWinner && baharehWinner.avgScoreRaw > 0) {
-    records.push(
-      mkRecord(
-        'bahare_weekly_mvp',
-        baharehWinner,
-        `${baharehWinner.fairScore.toFixed(1)}/10 (خام ${baharehWinner.avgScoreRaw.toFixed(1)} · ${baharehWinner.games} بازی)`
-      )
-    );
+  const baharehMatches = weekMatches.filter(
+    (m) => String(m?.team1Id || '') === 'team-bahare' || String(m?.team2Id || '') === 'team-bahare'
+  );
+  if (baharehMatches.length > 0) {
+    const baharehWinner = sortByFairScore(aggregateWeeklyStats(baharehMatches, 'team-bahare'));
+    if (baharehWinner && baharehWinner.avgScoreRaw > 0) {
+      records.push(
+        mkRecord(
+          'bahare_weekly_mvp',
+          baharehWinner,
+          `${baharehWinner.fairScore.toFixed(1)}/10 (خام ${baharehWinner.avgScoreRaw.toFixed(1)} · ${baharehWinner.games} بازی)`
+        )
+      );
+    }
   }
 
   const allAgg = aggregateWeeklyStats(weekMatches, '');

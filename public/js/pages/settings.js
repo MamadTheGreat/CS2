@@ -33,9 +33,11 @@ import {
   disconnectPersonalDrive,
   getDriveState,
   loadMatchesIndex,
+  loadPersonalSecretsVaultFromDrive,
   loadServerSummaryStatus,
   migrateLegacyDriveData,
   requestLegacyDriveAccessToken,
+  savePersonalSecretsVaultToDrive,
   setPersonalSummarySharing,
   subscribeDriveState,
   syncPersonalDriveHint,
@@ -272,17 +274,62 @@ export async function mount(container, { router } = {}) {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
   };
 
-  const persistSyncVaultRecord = async (syncVault, syncMeta, { force = false, deleteIfEmpty = false } = {}) => {
-    if (!isVerifiedFirebaseSession()) return;
-    if (syncVault?.ct && typeof window.CS2Firebase?.saveSyncVault === 'function') {
-      const existingCt = window.CS2Firebase?.getState?.()?.syncVault?.ct || '';
-      if (force || existingCt !== syncVault.ct) {
-        await window.CS2Firebase.saveSyncVault(syncVault).catch(() => {});
+  const persistByokVaultRecord = async (byokVault, { force = false, remove = false } = {}) => {
+    let savedFirestore = false;
+    let savedDrive = false;
+    if (remove) {
+      if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.deleteByokVault === 'function') {
+        try {
+          await window.CS2Firebase.deleteByokVault();
+          savedFirestore = true;
+        } catch (err) {
+          console.warn('Could not delete BYOK vault from Firestore:', err?.message || err);
+        }
       }
+      const dRes = await savePersonalSecretsVaultToDrive({ removeByok: true }).catch(() => ({ ok: false }));
+      savedDrive = Boolean(dRes?.ok);
+      return { savedFirestore, savedDrive };
+    }
+    if (byokVault?.ct) {
+      if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.saveByokVault === 'function') {
+        const existingCt = window.CS2Firebase?.getState?.()?.byokVault?.ct || '';
+        if (force || existingCt !== byokVault.ct) {
+          try {
+            await window.CS2Firebase.saveByokVault(byokVault);
+            savedFirestore = true;
+          } catch (err) {
+            console.warn('Could not save BYOK vault to Firestore:', err?.message || err);
+          }
+        } else {
+          savedFirestore = true;
+        }
+      }
+      const dRes = await savePersonalSecretsVaultToDrive({ byokVault }).catch(() => ({ ok: false }));
+      savedDrive = Boolean(dRes?.ok);
+    }
+    return { savedFirestore, savedDrive };
+  };
+
+  const persistSyncVaultRecord = async (syncVault, syncMeta, { force = false, deleteIfEmpty = false } = {}) => {
+    if (syncVault?.ct) {
+      if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.saveSyncVault === 'function') {
+        const existingCt = window.CS2Firebase?.getState?.()?.syncVault?.ct || '';
+        if (force || existingCt !== syncVault.ct) {
+          await window.CS2Firebase.saveSyncVault(syncVault).catch((err) => {
+            console.warn('Could not save sync vault to Firestore:', err?.message || err);
+          });
+        }
+      }
+      await savePersonalSecretsVaultToDrive({ syncVault }).catch(() => {});
       return;
     }
-    if (deleteIfEmpty && !syncMeta?.enabled && typeof window.CS2Firebase?.deleteSyncVault === 'function') {
-      await window.CS2Firebase.deleteSyncVault().catch(() => {});
+    if (deleteIfEmpty && !syncMeta?.enabled) {
+      if (isVerifiedFirebaseSession() && typeof window.CS2Firebase?.deleteSyncVault === 'function') {
+        await window.CS2Firebase.deleteSyncVault().catch((err) => {
+          console.warn('Could not delete sync vault from Firestore:', err?.message || err);
+        });
+      }
+      await savePersonalSecretsVaultToDrive({ removeSync: true }).catch(() => {});
     }
   };
 
@@ -309,14 +356,19 @@ export async function mount(container, { router } = {}) {
         if (syncRes.syncVault?.ct) {
           void persistSyncVaultRecord(syncRes.syncVault, syncState.meta, { force: false });
         } else if (!syncRes.sync?.enabled) {
-          const fbSyncVault = window.CS2Firebase?.getState?.()?.syncVault || null;
-          if (fbSyncVault?.ct) {
-            const restored = await rpc('syncRestoreVault', { syncVault: fbSyncVault }).catch(() => null);
+          let candidateVault = isVerifiedFirebaseSession()
+            ? (window.CS2Firebase?.getState?.()?.syncVault || null)
+            : null;
+          if (!candidateVault?.ct) {
+            const driveVault = await loadPersonalSecretsVaultFromDrive({ allowCreateFolder: false }).catch(() => null);
+            candidateVault = driveVault?.syncVault || null;
+          }
+          if (candidateVault?.ct) {
+            const restored = await rpc('syncRestoreVault', { syncVault: candidateVault }).catch(() => null);
             if (restored?.ok && restored.sync) {
               syncState.meta = { ...syncState.meta, ...restored.sync };
-              if (restored.syncVault?.ct) {
-                void persistSyncVaultRecord(restored.syncVault, syncState.meta, { force: false });
-              }
+              const nextEnv = restored.syncVault?.ct ? restored.syncVault : candidateVault;
+              void persistSyncVaultRecord(nextEnv, syncState.meta, { force: false });
             }
           }
         }
@@ -345,17 +397,12 @@ export async function mount(container, { router } = {}) {
             profileDraft.steamStatus = 'verified';
           }
         }
-        if (
-          byokRes.byokVault?.ct &&
-          isVerifiedFirebaseSession() &&
-          typeof window.CS2Firebase?.saveByokVault === 'function' &&
-          window.CS2Firebase?.getState?.()?.byokVault?.ct !== byokRes.byokVault.ct
-        ) {
-          void window.CS2Firebase.saveByokVault(byokRes.byokVault).catch(() => {});
+        if (byokRes.byokVault?.ct) {
+          void persistByokVaultRecord(byokRes.byokVault, { force: false });
         }
       }
       if (!byokRes?.byok?.enabled) {
-        await ensureByokRestoredFromVault();
+        await ensureByokRestoredFromVault({ force: true });
       }
     } catch {}
     await hydrateSyncStatus();
@@ -586,12 +633,17 @@ export async function mount(container, { router } = {}) {
       if (res?.byok) setByokState(res.byok);
       if (res?.quota) setQuota(res.quota);
       if (res?.vault) setUserVault(res.vault);
-      if (
-        res?.byokVault?.ct &&
-        isVerifiedFirebaseSession() &&
-        typeof window.CS2Firebase?.saveByokVault === 'function'
-      ) {
-        await window.CS2Firebase.saveByokVault(res.byokVault).catch(() => {});
+      if (res?.byokVault?.ct) {
+        const persisted = await persistByokVaultRecord(res.byokVault, { force: true });
+        if (!persisted.savedFirestore && !persisted.savedDrive) {
+          toast(
+            pickLabel(
+              'Key is active for this session, but connect Google Drive so it is backed up encrypted across logins.',
+              'کلید در این نشست فعال شد، اما برای ذخیرهٔ رمزنگاری‌شده و ماندگار پس از خروج، Google Drive خود را متصل کنید.'
+            ),
+            'warn'
+          );
+        }
       }
       byokMsg = t('byok.savedOk', { masked: res?.byok?.maskedKey || 'AIza••••' }, 'Personal key verified and activated.');
       byokTone = 'ok';
@@ -628,12 +680,8 @@ export async function mount(container, { router } = {}) {
       const res = await rpc('playerTestByok', apiKey ? { apiKey } : {});
       if (res?.byok) setByokState(res.byok);
       if (res?.quota) setQuota(res.quota);
-      if (
-        res?.byokVault?.ct &&
-        isVerifiedFirebaseSession() &&
-        typeof window.CS2Firebase?.saveByokVault === 'function'
-      ) {
-        void window.CS2Firebase.saveByokVault(res.byokVault).catch(() => {});
+      if (res?.byokVault?.ct) {
+        void persistByokVaultRecord(res.byokVault, { force: false });
       }
       byokMsg = t('byok.testOk', { masked: res?.testedMaskedKey || res?.byok?.maskedKey || 'AIza••••' }, 'API key is valid and connected.');
       byokTone = 'ok';
@@ -675,12 +723,7 @@ export async function mount(container, { router } = {}) {
       if (res?.byok) setByokState(res.byok);
       if (res?.quota) setQuota(res.quota);
       if (res?.vault) setUserVault(res.vault);
-      if (
-        isVerifiedFirebaseSession() &&
-        typeof window.CS2Firebase?.deleteByokVault === 'function'
-      ) {
-        await window.CS2Firebase.deleteByokVault().catch(() => {});
-      }
+      await persistByokVaultRecord(null, { remove: true });
       byokMsg = t('byok.removedOk', {}, 'Personal key removed.');
       byokTone = 'ok';
       toast(byokMsg, 'ok');

@@ -5,6 +5,7 @@ import { getLocale, t } from '../ui.js';
 import {
   ROOT_FOLDER_NAME,
   INDEX_FILE_NAME,
+  SECRETS_VAULT_FILE_NAME,
   DRIVE_API_BASE,
   DRIVE_UPLOAD_BASE,
   CHUNK_SIZE,
@@ -1005,5 +1006,139 @@ export async function createMatchSubfolder(desiredName) {
   return { id: created.id, name: created.name || finalName };
 }
 
+
+const ENVELOPE_B64_RE = /^[A-Za-z0-9+/=]+$/;
+const VAULT_STEAM_ID64_RE = /^7656119[0-9]{10}$/;
+const VAULT_ISO_RE = /^[0-9T:+.Z-]+$/;
+const VAULT_SYNC_STATUS_SET = new Set(['idle', 'synced', 'up_to_date', 'demo_expired', 'auth_error', 'error']);
+
+function sanitizeBaseEncryptedEnvelope(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (Number(raw.v) !== 1) return null;
+  const iv = String(raw.iv || '').trim();
+  const tag = String(raw.tag || '').trim();
+  const ct = String(raw.ct || '').trim();
+  if (
+    iv.length < 12 || iv.length > 32 || !ENVELOPE_B64_RE.test(iv) ||
+    tag.length < 16 || tag.length > 40 || !ENVELOPE_B64_RE.test(tag) ||
+    ct.length < 16 || ct.length > 2048 || !ENVELOPE_B64_RE.test(ct)
+  ) {
+    return null;
+  }
+  return { v: 1, iv, tag, ct };
+}
+
+export function sanitizeEncryptedByokEnvelope(raw) {
+  const base = sanitizeBaseEncryptedEnvelope(raw);
+  if (!base) return null;
+  const lastTestedRaw = String(raw.lastTestedAt || '').trim().slice(0, 40);
+  return {
+    ...base,
+    maskedKey: String(raw.maskedKey || '').trim().slice(0, 24),
+    lastTestOk: Boolean(raw.lastTestOk),
+    lastTestedAt: lastTestedRaw && VAULT_ISO_RE.test(lastTestedRaw) ? lastTestedRaw : '',
+  };
+}
+
+export function sanitizeEncryptedSyncEnvelope(raw) {
+  const base = sanitizeBaseEncryptedEnvelope(raw);
+  if (!base) return null;
+  const steamRaw = String(raw.steamId64 || '').trim();
+  const statusRaw = String(raw.lastSyncStatus || 'idle').trim();
+  const lastSyncRaw = String(raw.lastSyncAt || '').trim().slice(0, 40);
+  return {
+    ...base,
+    maskedAuthCode: String(raw.maskedAuthCode || '').trim().slice(0, 24),
+    hasAuthCode: Boolean(raw.hasAuthCode),
+    hasShareCode: Boolean(raw.hasShareCode),
+    steamId64: VAULT_STEAM_ID64_RE.test(steamRaw) ? steamRaw : '',
+    faceitLinked: Boolean(raw.faceitLinked),
+    lastSyncStatus: VAULT_SYNC_STATUS_SET.has(statusRaw) ? statusRaw : 'idle',
+    lastSyncAt: lastSyncRaw && VAULT_ISO_RE.test(lastSyncRaw) ? lastSyncRaw : '',
+  };
+}
+
+async function findSecretsVaultFileInDrive(rootId) {
+  const q = `name = '${driveQueryEscape(SECRETS_VAULT_FILE_NAME)}' and '${driveQueryEscape(rootId)}' in parents and trashed = false`;
+  const list = await driveFetch(`/files?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime)&pageSize=5`);
+  return Array.isArray(list?.files) && list.files.length ? list.files[0] : null;
+}
+
+export async function loadPersonalSecretsVaultFromDrive({ allowCreateFolder = false } = {}) {
+  if (!getDriveAccessToken()) return null;
+  try {
+    const rootId = await ensureCs2DataRootFolder({ createIfMissing: allowCreateFolder });
+    if (!rootId) return null;
+    const file = await findSecretsVaultFileInDrive(rootId);
+    if (!file?.id) return null;
+    const rawText = await driveFetch(`/files/${encodeURIComponent(file.id)}?alt=media`, { responseType: 'text' });
+    const parsed = rawText ? JSON.parse(rawText) : null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      v: 1,
+      fileId: file.id,
+      byokVault: sanitizeEncryptedByokEnvelope(parsed.byokVault),
+      syncVault: sanitizeEncryptedSyncEnvelope(parsed.syncVault),
+      updatedAt: String(parsed.updatedAt || file.modifiedTime || ''),
+    };
+  } catch (err) {
+    console.warn('Could not read secrets-vault.enc.json from Google Drive:', err?.message || err);
+    return null;
+  }
+}
+
+export async function savePersonalSecretsVaultToDrive({
+  byokVault = undefined,
+  syncVault = undefined,
+  removeByok = false,
+  removeSync = false,
+} = {}) {
+  if (!getDriveAccessToken()) return { ok: false, skipped: true, reason: 'drive_disconnected' };
+  try {
+    const rootId = await ensureCs2DataRootFolder({ createIfMissing: true });
+    if (!rootId) return { ok: false, skipped: true, reason: 'no_root_folder' };
+    const existingFile = await findSecretsVaultFileInDrive(rootId);
+    let existing = { byokVault: null, syncVault: null };
+    if (existingFile?.id) {
+      try {
+        const rawText = await driveFetch(`/files/${encodeURIComponent(existingFile.id)}?alt=media`, { responseType: 'text' });
+        const parsed = rawText ? JSON.parse(rawText) : null;
+        if (parsed && typeof parsed === 'object') {
+          existing = {
+            byokVault: sanitizeEncryptedByokEnvelope(parsed.byokVault),
+            syncVault: sanitizeEncryptedSyncEnvelope(parsed.syncVault),
+          };
+        }
+      } catch {}
+    }
+
+    const nextByok = removeByok
+      ? null
+      : (byokVault !== undefined ? sanitizeEncryptedByokEnvelope(byokVault) : existing.byokVault);
+    const nextSync = removeSync
+      ? null
+      : (syncVault !== undefined ? sanitizeEncryptedSyncEnvelope(syncVault) : existing.syncVault);
+
+    const payload = {
+      v: 1,
+      byokVault: nextByok || null,
+      syncVault: nextSync || null,
+      updatedAt: new Date().toISOString(),
+    };
+    const meta = existingFile?.id
+      ? { name: SECRETS_VAULT_FILE_NAME }
+      : { name: SECRETS_VAULT_FILE_NAME, mimeType: 'application/json', parents: [rootId] };
+    const uploaded = await driveMultipartUpload({
+      fileId: existingFile?.id || '',
+      metadata: meta,
+      blobOrText: JSON.stringify(payload),
+      contentType: 'application/json',
+    });
+    return { ok: true, fileId: uploaded?.id || existingFile?.id || '', payload };
+  } catch (err) {
+    console.warn('Could not save secrets-vault.enc.json to Google Drive:', err?.message || err);
+    return { ok: false, error: err?.message || 'drive_vault_save_failed' };
+  }
+}
 
 registerDriveRuntimeHooks({ ensureCs2DataRootFolder });

@@ -23,6 +23,7 @@ export const GOALS_FILE_NAME = 'goals.json';
 export const TODOS_FILE_NAME = 'todos.json';
 export const LINEUPS_FILE_NAME = 'lineups.json';
 export const STRATS_FILE_NAME = 'strats.json';
+export const SECRETS_VAULT_FILE_NAME = 'secrets-vault.enc.json';
 
 export const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 export const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';

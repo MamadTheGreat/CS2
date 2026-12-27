@@ -10,7 +10,9 @@ import {
   getDriveAccessToken,
   getDriveState,
   loadMatchesIndex,
+  loadPersonalSecretsVaultFromDrive,
   savePersonalMatch,
+  savePersonalSecretsVaultToDrive,
 } from '../core/drive.js';
 import { getState, setQuota } from '../core/state.js';
 import { esc, fmtDate, fmtDigits, getLocale, t, toast } from '../core/ui.js';
@@ -191,21 +193,27 @@ function applyStatusResponse(res) {
   if (res.quota && typeof res.quota === 'object') {
     setQuota(res.quota);
   }
-  if (
-    res.syncVault?.ct &&
-    typeof window !== 'undefined' &&
-    typeof window.CS2Firebase?.saveSyncVault === 'function' &&
-    window.CS2Firebase?.getState?.()?.syncVault?.ct !== res.syncVault.ct
-  ) {
-    void window.CS2Firebase.saveSyncVault(res.syncVault).catch(() => {});
+  if (res.syncVault?.ct) {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.CS2Firebase?.saveSyncVault === 'function' &&
+      window.CS2Firebase?.getState?.()?.syncVault?.ct !== res.syncVault.ct
+    ) {
+      void window.CS2Firebase.saveSyncVault(res.syncVault).catch(() => {});
+    }
+    void savePersonalSecretsVaultToDrive({ syncVault: res.syncVault }).catch(() => {});
   }
 }
 
 async function maybeRestoreVaultIfEmpty(statusRes = null) {
   if (statusRes?.sync?.enabled || sharedState.syncMeta?.enabled) return false;
-  const fbVault = typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.syncVault || null : null;
-  if (!fbVault?.ct) return false;
-  const restored = await rpc('syncRestoreVault', { syncVault: fbVault }).catch(() => null);
+  let candidateVault = typeof window !== 'undefined' ? window.CS2Firebase?.getState?.()?.syncVault || null : null;
+  if (!candidateVault?.ct) {
+    const driveDoc = await loadPersonalSecretsVaultFromDrive({ allowCreateFolder: false }).catch(() => null);
+    candidateVault = driveDoc?.syncVault || null;
+  }
+  if (!candidateVault?.ct) return false;
+  const restored = await rpc('syncRestoreVault', { syncVault: candidateVault }).catch(() => null);
   if (restored?.ok && restored.sync) {
     sharedState.syncMeta = { ...sharedState.syncMeta, ...restored.sync };
     return true;

@@ -1066,7 +1066,15 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
           };
         })
         .filter(Boolean)
-        .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+        .sort((a, b) => {
+          const da = String(a?.date || '').slice(0, 10);
+          const db = String(b?.date || '').slice(0, 10);
+          if (db !== da) return db.localeCompare(da);
+          const ta = new Date(a?.createdAt || a?.uploadedAt || a?.updatedAt || a?.date || 0).getTime() || 0;
+          const tb = new Date(b?.createdAt || b?.uploadedAt || b?.updatedAt || b?.date || 0).getTime() || 0;
+          if (tb !== ta) return tb - ta;
+          return String(b?.id || '').localeCompare(String(a?.id || ''));
+        });
 
       res.json({
         ok: true,

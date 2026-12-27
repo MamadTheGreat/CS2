@@ -847,11 +847,23 @@ export function renderFlashDurationCardsHtml(utility = null, flashMetrics = null
     `;
   }
 
+  const isZeroThrown = fm.status === 'zero_thrown';
+  const headerSub = isZeroThrown
+    ? trFlash(
+        locale,
+        'flashMetrics.zeroFlashesNote',
+        null,
+        isFa
+          ? 'در این بازی فلشی پرتاب نکرده‌اید (آمار صفر واقعی است).'
+          : 'No flashes were thrown in this match (actual zero stat).'
+      )
+    : subtitle;
+
   return `
-    <div class="match-flash-panel" data-match-flash-duration dir="${isFa ? 'rtl' : 'ltr'}">
+    <div class="match-flash-panel${isZeroThrown ? ' match-flash-panel--zero' : ''}" data-match-flash-duration${isZeroThrown ? ' data-flash-duration-zero="1"' : ''} dir="${isFa ? 'rtl' : 'ltr'}">
       <div class="match-flash-panel__head">
         <strong class="text-xs">${esc(title)}</strong>
-        <span class="text-xs text-muted">${esc(subtitle)}</span>
+        <span class="text-xs text-muted">${esc(headerSub)}</span>
       </div>
       <div class="match-flash-grid">
         <div class="match-flash-tile match-flash-tile--enemy" data-flash-card="enemy">
@@ -1823,8 +1835,8 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
               .join('')}
           </select>
           <select class="select" data-filter-sort aria-label="${esc(isFa ? 'مرتب‌سازی' : 'Sort matches')}">
-            <option value="newest"${filters.sort === 'newest' ? ' selected' : ''}>${esc(isFa ? 'جدیدترین آپلود' : 'Newest Upload')}</option>
-            <option value="oldest"${filters.sort === 'oldest' ? ' selected' : ''}>${esc(isFa ? 'قدیمی‌ترین آپلود' : 'Oldest Upload')}</option>
+            <option value="newest"${filters.sort === 'newest' ? ' selected' : ''}>${esc(isFa ? 'جدیدترین' : 'Newest')}</option>
+            <option value="oldest"${filters.sort === 'oldest' ? ' selected' : ''}>${esc(isFa ? 'قدیمی‌ترین' : 'Oldest')}</option>
             <option value="score"${filters.sort === 'score' ? ' selected' : ''}>${esc(isFa ? 'بالاترین نمره' : 'Best Score')}</option>
             <option value="adr"${filters.sort === 'adr' ? ' selected' : ''}>${esc(isFa ? 'بالاترین ADR' : 'Highest ADR')}</option>
             <option value="kd"${filters.sort === 'kd' ? ' selected' : ''}>${esc(isFa ? 'بالاترین K/D' : 'Highest K/D')}</option>
@@ -2442,8 +2454,14 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       }
       return base;
     };
-    const enemyFlashed = metrics.ef || metrics.utility?.enemy_blinds || metrics.utility?.effective_blinds || 0;
-    const utilDamage = metrics.ud || metrics.utility?.total_utility_damage || 0;
+    const enemyFlashed =
+      Number(metrics.ef) > 0
+        ? Number(metrics.ef)
+        : (metrics.utility?.enemy_blinds ?? metrics.utility?.effective_blinds ?? metrics.ef ?? null);
+    const utilDamage =
+      Number(metrics.ud) > 0
+        ? Number(metrics.ud)
+        : (metrics.utility?.total_utility_damage ?? metrics.ud ?? null);
 
     const aimMechanicsHtml = renderAimMechanicsSectionHtml(metrics, {
       locale,

@@ -2865,6 +2865,7 @@
       bestFlashTeamNote: '{count} هم‌تیمی',
       calloutUnknown: 'نامشخص',
       zeroFlashesHint: 'بدون پرتاب فلش',
+      zeroFlashesNote: 'در این بازی فلشی پرتاب نکرده‌اید (آمار صفر واقعی است).',
     },
     mistakes: {
       tabLabel: 'اشتباهات راندی',
@@ -5667,6 +5668,7 @@
       bestFlashTeamNote: '{count} team',
       calloutUnknown: 'Unknown',
       zeroFlashesHint: 'No flashes thrown',
+      zeroFlashesNote: 'No flashes were thrown in this match (actual zero stat).',
     },
     mistakes: {
       tabLabel: 'Mistakes',

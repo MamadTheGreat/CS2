@@ -1005,23 +1005,21 @@ export function renderSyncTabHtml(ctx) {
           <li>
             ${esc(pickLabel('Open ', 'وارد صفحهٔ '))}
             <a href="https://help.steampowered.com/en/wizard/HelpWithGameIssue/?appid=730&amp;issueid=128" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Steam CS2 Game Data & Auth Code', 'دریافت Authentication Code استیم'))}</a>
-            ${esc(pickLabel(' and sign in with your Steam account.', ' شوید و با حساب استیم خود لاگین کنید.'))}
+            ${esc(pickLabel(' and sign in with your Steam account. This page gives your ', ' شوید و با حساب استیم خود لاگین کنید. این صفحه هم '))}<code>Authentication Code</code>${esc(pickLabel(' AND your ', ' و هم '))}<code>Most recently completed match token</code>${esc(pickLabel(' (latest Share Code).', ' (آخرین Share Code تکمیل‌شده) را نمایش می‌دهد.'))}
           </li>
           <li>
             ${esc(pickLabel('Click ', 'گزینهٔ '))}<code>Create Authentication Code</code>${esc(pickLabel(' (or copy the existing code) — format looks like ', ' را بزنید (یا کد موجود را کپی کنید) — قالب آن شبیه '))}<code>XXXX-XXXXX-XXXX</code>${esc(pickLabel('.', ' است.'))}
           </li>
           <li>
-            ${esc(pickLabel('Open your Steam ', 'وارد صفحهٔ '))}
-            <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorypremier" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Your Matches (Premier)', 'Your Matches (پرایم)'))}</a>
-            ${esc(pickLabel(' or ', ' یا '))}
-            <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorycompetitive" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Competitive', 'کامپتتیو'))}</a>
-            ${esc(pickLabel(' (or in CS2 go to ', ' شوید (یا در CS2 به مسیر '))}<code>Watch → Your Matches</code>${esc(pickLabel('), select a match from BEFORE the unimported matches (or the oldest unimported match — NOT your newest match, since Valve only walks forward), click ', ' بروید)، یک بازی قدیمی‌تر از بازی‌هایی که هنوز وارد نکرده‌اید (یا قدیمی‌ترین بازی واردنشده — نه جدیدترین بازی!) را انتخاب کرده، دکمهٔ '))}<code>Copy Share Code</code>${esc(pickLabel(' and paste both codes above.', ' را بزنید و هر دو کد را در کادرهای بالا وارد نمایید.'))}
+            ${esc(pickLabel('To copy a ', 'برای دریافت '))}<code>CSGO-XXXXX-...</code>${esc(pickLabel(' Share Code for a specific match, open CS2 and go to ', ' برای یک مسابقهٔ خاص، داخل خود بازی CS2 به مسیر '))}<code>Watch → Your Matches</code>${esc(pickLabel(', select a match from BEFORE your unimported matches (or the oldest unimported match — NOT your newest match, since Valve only walks forward), and click ', ' بروید، یک بازی قدیمی‌تر از بازی‌هایی که هنوز وارد نکرده‌اید (یا قدیمی‌ترین بازی واردنشده — نه جدیدترین بازی!) را انتخاب کرده و دکمهٔ '))}<code>Copy Share Code</code>${esc(pickLabel(' (if starting fresh, you can use the latest match token from Step 1). Paste both codes above.', ' را بزنید (برای شروع فقط با آخرین بازی، می‌توانید از توکن آخرین بازی در مرحلهٔ ۱ استفاده کنید). سپس هر دو کد را در کادرهای بالا وارد نمایید.'))}
           </li>
         </ol>
         <p class="text-xs text-muted" style="margin:10px 0 0;">
-          ${esc(pickLabel('Tip: you can also view your recent Premier/Competitive history on Steam via ', 'نکته: برای مشاهدهٔ سابقهٔ بازی‌های Premier و Competitive روی وب می‌توانید از '))}
-          <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorypremier" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Steam Personal Game Data', 'صفحهٔ Personal Game Data استیم'))}</a>
-          ${esc(pickLabel('.', ' استفاده کنید.'))}
+          ${esc(pickLabel('Note: Steam web history pages (', 'نکته: صفحات تاریخچهٔ وب استیم ('))}
+          <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorypremier" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Premier', 'پرایم'))}</a>
+          ${esc(pickLabel(' / ', ' / '))}
+          <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorycompetitive" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Competitive', 'کامپتتیو'))}</a>
+          ${esc(pickLabel(') do NOT show CSGO-... Share Codes — they only provide direct ', ') کد Share Code با فرمت CSGO-... نمایش نمی‌دهند و فقط لینک مستقیم دانلود فایل دمو ('))}<code>Download Replay (.dem.bz2)</code>${esc(pickLabel(' links for manual download & upload.', ') را برای دانلود و آپلود دستی دارند.'))}
         </p>
       </div>
       </div>
