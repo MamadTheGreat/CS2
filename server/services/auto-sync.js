@@ -429,6 +429,7 @@ export async function discoverUserSyncMatches({
   const errors = [];
   let steamDiscoveredCodes = [];
   let steamSyncTerminalStatus = '';
+  let steamTruncatedByCap = false;
   let faceitProfile = null;
 
   if (activeProviders.includes('steam')) {
@@ -452,6 +453,7 @@ export async function discoverUserSyncMatches({
         fetchFn,
       });
       steamSyncTerminalStatus = steamHistory.status;
+      steamTruncatedByCap = Boolean(steamHistory.truncatedByCap);
       if (!steamHistory.ok) {
         errors.push({
           provider: 'steam',
@@ -727,6 +729,7 @@ export async function discoverUserSyncMatches({
     errors,
     steamDiscoveredCodes,
     steamSyncTerminalStatus,
+    steamTruncatedByCap,
     faceitProfile,
     previousShareCode: creds.lastShareCode || '',
   };

@@ -556,6 +556,102 @@ function computeEyePosition(pos, duckAmount = 0) {
   };
 }
 
+function buildUniquePlayerNameMap(entries = []) {
+  const counts = new Map();
+  const map = new Map();
+  for (const entry of (Array.isArray(entries) ? entries : [])) {
+    if (!entry || typeof entry !== 'object') continue;
+    const sid = sidStr(entry.steamid ?? entry.steam_id);
+    if (!sid) continue;
+    const candidateNames = [];
+    if (entry.name) candidateNames.push(entry.name);
+    if (entry.player_name) candidateNames.push(entry.player_name);
+    if (entry.displayName) candidateNames.push(entry.displayName);
+    if (Array.isArray(entry.namesSeen)) candidateNames.push(...entry.namesSeen);
+    const seenForSid = new Set();
+    for (const rawName of candidateNames) {
+      const key = String(rawName || '').trim().toLowerCase();
+      if (!key || seenForSid.has(key)) continue;
+      seenForSid.add(key);
+      counts.set(key, (counts.get(key) || 0) + 1);
+      map.set(key, sid);
+    }
+  }
+  const unique = new Map();
+  for (const [key, sid] of map.entries()) {
+    if (counts.get(key) === 1) unique.set(key, sid);
+  }
+  return unique;
+}
+
+function resolveMissingTickSteamId(row, {
+  orphanPlayerInfo = null,
+  uniqueNameToSid = null,
+  allowUnnamedBackfill = true,
+} = {}) {
+  const existing = sidStr(row?.steamid ?? row?.user_steamid);
+  if (existing) return existing;
+  const rowName = String(row?.name ?? row?.user_name ?? '').trim();
+  if (rowName) {
+    if (uniqueNameToSid instanceof Map) {
+      const mapped = uniqueNameToSid.get(rowName.toLowerCase());
+      if (mapped) return mapped;
+    }
+    return null;
+  }
+  if (orphanPlayerInfo?.steamid && allowUnnamedBackfill) {
+    if (row?.team_num != null && row.team_num !== '' && sideFromTeamNum(row.team_num) == null) {
+      return null;
+    }
+    return orphanPlayerInfo.steamid;
+  }
+  return null;
+}
+
+function backfillOrphanPlayerInTickRows(rawRows = [], {
+  orphanPlayerInfo = null,
+  uniqueNameToSid = null,
+} = {}) {
+  if (!Array.isArray(rawRows) || !rawRows.length) return rawRows;
+  if (!orphanPlayerInfo?.steamid && !(uniqueNameToSid instanceof Map && uniqueNameToSid.size)) {
+    return rawRows;
+  }
+
+  // Only backfill unnamed rows when there is EXACTLY ONE unnamed non-spectator row on that tick,
+  // avoiding accidental attribution across multiple bots/HLTV/unknown entities.
+  const unnamedCountByTick = new Map();
+  if (orphanPlayerInfo?.steamid) {
+    for (let i = 0; i < rawRows.length; i++) {
+      const r = rawRows[i];
+      if (!r || typeof r !== 'object') continue;
+      if (sidStr(r.steamid ?? r.user_steamid)) continue;
+      if (String(r.name ?? r.user_name ?? '').trim()) continue;
+      if (r.team_num != null && r.team_num !== '' && sideFromTeamNum(r.team_num) == null) continue;
+      const tk = Math.round(num(r.tick));
+      unnamedCountByTick.set(tk, (unnamedCountByTick.get(tk) || 0) + 1);
+    }
+  }
+
+  for (let i = 0; i < rawRows.length; i++) {
+    const r = rawRows[i];
+    if (!r || typeof r !== 'object') continue;
+    if (sidStr(r.steamid ?? r.user_steamid)) continue;
+    const tk = Math.round(num(r.tick));
+    const allowUnnamedBackfill = unnamedCountByTick.get(tk) === 1;
+    const resolvedSid = resolveMissingTickSteamId(r, {
+      orphanPlayerInfo,
+      uniqueNameToSid,
+      allowUnnamedBackfill,
+    });
+    if (!resolvedSid) continue;
+    r.steamid = resolvedSid;
+    if (!String(r.name ?? '').trim() && orphanPlayerInfo?.steamid === resolvedSid && orphanPlayerInfo.name) {
+      r.name = orphanPlayerInfo.name;
+    }
+  }
+  return rawRows;
+}
+
 function normalizePlayerTickRow(row, roundNum = null) {
   if (!row || typeof row !== 'object') return null;
   const tick = finiteOrNull(row.tick);
@@ -757,6 +853,8 @@ function extractCombatPlayerTicks(demPath, combatTickTargets = [], {
   findRoundNumForTick = null,
   isLiveRoundNum = null,
   wantedPlayers = null,
+  orphanPlayerInfo = null,
+  uniqueNameToSid = null,
   parseTicksFn = null,
   warnings = null,
 } = {}) {
@@ -766,18 +864,23 @@ function extractCombatPlayerTicks(demPath, combatTickTargets = [], {
   }
 
   const parseFn = typeof parseTicksFn === 'function' ? parseTicksFn : demoparser2.parseTicks;
-  const combatTickPropAttempts = [
+  const baseAttempts = [
     ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name', 'is_alive'],
     ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name'],
     ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount'],
     ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw'],
     ['X', 'Y', 'Z', 'pitch', 'yaw'],
   ];
+  const needsOrphanBypass = Boolean(orphanPlayerInfo?.steamid);
+  const combatTickPropAttempts = needsOrphanBypass
+    ? [...baseAttempts.map((p) => ['name', 'team_num', ...p]), ...baseAttempts]
+    : baseAttempts;
 
   let rawRows = null;
   let usedProps = [];
   let lastErr = null;
-  const playerFilter = Array.isArray(wantedPlayers) && wantedPlayers.length ? wantedPlayers : undefined;
+  // Do NOT apply steamid playerFilter when an orphan POV player has steamid='0'/null in parseTicks.
+  const playerFilter = (!needsOrphanBypass && Array.isArray(wantedPlayers) && wantedPlayers.length) ? wantedPlayers : undefined;
 
   for (const props of combatTickPropAttempts) {
     try {
@@ -795,6 +898,10 @@ function extractCombatPlayerTicks(demPath, combatTickTargets = [], {
       warnings.push(`Combat player_ticks extraction unavailable: ${lastErr?.message || lastErr}`);
     }
     return { playerTicks: [], usedProps: [] };
+  }
+
+  if (needsOrphanBypass || (uniqueNameToSid instanceof Map && uniqueNameToSid.size)) {
+    backfillOrphanPlayerInTickRows(rawRows, { orphanPlayerInfo, uniqueNameToSid });
   }
 
   const playerTicks = [];
@@ -1554,6 +1661,8 @@ function extractReplaySnapshots(demPath, replayTickTargets = [], {
   findRoundNumForTick = null,
   isLiveRoundNum = null,
   wantedPlayers = null,
+  orphanPlayerInfo = null,
+  uniqueNameToSid = null,
   parseTicksFn = null,
   warnings = null,
 } = {}) {
@@ -1565,18 +1674,23 @@ function extractReplaySnapshots(demPath, replayTickTargets = [], {
   }
 
   const parseFn = typeof parseTicksFn === 'function' ? parseTicksFn : demoparser2.parseTicks;
-  const replayPropAttempts = [
+  const baseReplayAttempts = [
     ['X', 'Y', 'Z', 'yaw', 'pitch', 'health', 'armor_value', 'is_alive', 'active_weapon_name', 'balance', 'current_equip_value'],
     ['X', 'Y', 'Z', 'yaw', 'pitch', 'health', 'armor', 'is_alive', 'active_weapon_name', 'balance', 'current_equip_value'],
     ['X', 'Y', 'Z', 'yaw', 'pitch', 'health', 'is_alive', 'active_weapon_name', 'balance', 'current_equip_value'],
     ['X', 'Y', 'Z', 'yaw', 'pitch', 'health', 'is_alive', 'active_weapon_name'],
     ['X', 'Y', 'Z', 'yaw', 'pitch', 'is_alive'],
   ];
+  const needsOrphanBypass = Boolean(orphanPlayerInfo?.steamid);
+  const replayPropAttempts = needsOrphanBypass
+    ? [...baseReplayAttempts.map((p) => ['name', 'team_num', ...p]), ...baseReplayAttempts]
+    : baseReplayAttempts;
 
   let rawRows = null;
   let usedProps = [];
   let lastErr = null;
-  const playerFilter = Array.isArray(wantedPlayers) && wantedPlayers.length ? wantedPlayers : undefined;
+  // Do NOT apply steamid playerFilter when an orphan POV player has steamid='0'/null in parseTicks.
+  const playerFilter = (!needsOrphanBypass && Array.isArray(wantedPlayers) && wantedPlayers.length) ? wantedPlayers : undefined;
 
   for (const props of replayPropAttempts) {
     try {
@@ -1594,6 +1708,10 @@ function extractReplaySnapshots(demPath, replayTickTargets = [], {
       warnings.push(`Replay snapshots extraction unavailable: ${lastErr?.message || lastErr}`);
     }
     return { replaySnapshots: [], usedProps: [] };
+  }
+
+  if (needsOrphanBypass || (uniqueNameToSid instanceof Map && uniqueNameToSid.size)) {
+    backfillOrphanPlayerInTickRows(rawRows, { orphanPlayerInfo, uniqueNameToSid });
   }
 
   const replaySnapshots = [];
@@ -4127,9 +4245,11 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
         en === 'inferno_startburn' ||
         en === 'bomb_planted' ||
         en === 'bomb_defused' ||
-        en === 'round_mvp'
+        en === 'round_mvp' ||
+        en === 'player_spawn' ||
+        en === 'player_team'
       ) {
-        if (!sidStr(ev.user_steamid) && !ev.user_name) {
+        if (!sidStr(ev.user_steamid ?? ev.steamid) && !ev.user_name && !ev.name) {
           ev.user_steamid = orphanPlayerInfo.steamid;
           ev.user_name = orphanPlayerInfo.name;
         }
@@ -5120,6 +5240,10 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       }
     };
 
+    const uniqueTickNameToSid = buildUniquePlayerNameMap([...playerInfos, ...Array.from(playerMap.values())]);
+    if (orphanPlayerInfo || uniqueTickNameToSid.size) {
+      backfillOrphanPlayerInTickRows(tickRows, { orphanPlayerInfo, uniqueNameToSid: uniqueTickNameToSid });
+    }
     for (const tr of tickRows) {
       const tk = num(tr?.tick);
       let sid = sidStr(tr?.steamid);
@@ -5217,6 +5341,9 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       }
     }
 
+    if (orphanPlayerInfo || uniqueTickNameToSid.size) {
+      backfillOrphanPlayerInTickRows(econFallbackRows, { orphanPlayerInfo, uniqueNameToSid: uniqueTickNameToSid });
+    }
     for (const tr of econFallbackRows) {
       const tk = num(tr?.tick);
       const sid = sidStr(tr?.steamid);
@@ -5236,6 +5363,9 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     if (econOnlyTicks.length) {
       try {
         const spendRows = demoparser2.parseTicks(resolvedDem, ['cash_spent_this_round'], econOnlyTicks) || [];
+        if (orphanPlayerInfo || uniqueTickNameToSid.size) {
+          backfillOrphanPlayerInTickRows(spendRows, { orphanPlayerInfo, uniqueNameToSid: uniqueTickNameToSid });
+        }
         for (const sr of spendRows) {
           const tk = num(sr?.tick);
           const sid = sidStr(sr?.steamid);
@@ -5827,14 +5957,23 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
 
     if (mergedTargets.length) {
       emitProgress('decoding', 92, 'در حال استخراج یکپارچهٔ بردار حرکت و فریم‌های بازپخش ۲بعدی...');
-      const combinedPropAttempts = [
+      const uniqueNameToSid = buildUniquePlayerNameMap([...playerInfos, ...Array.from(playerMap.values())]);
+      const baseCombinedAttempts = [
         ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name', 'is_alive', 'health', 'armor_value', 'balance', 'current_equip_value'],
         ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name', 'is_alive', 'health', 'armor', 'balance', 'current_equip_value'],
         ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_scoped', 'duck_amount', 'active_weapon_name', 'is_alive', 'health', 'balance', 'current_equip_value'],
         ['X', 'Y', 'Z', 'velocity_X', 'velocity_Y', 'velocity_Z', 'pitch', 'yaw', 'is_alive', 'health', 'active_weapon_name'],
         ['X', 'Y', 'Z', 'pitch', 'yaw', 'is_alive'],
       ];
-      const playerFilter = Array.isArray(playerIdsForTicks) && playerIdsForTicks.length ? playerIdsForTicks : undefined;
+      const needsOrphanBypass = Boolean(orphanPlayerInfo?.steamid);
+      const combinedPropAttempts = needsOrphanBypass
+        ? [...baseCombinedAttempts.map((p) => ['name', 'team_num', ...p]), ...baseCombinedAttempts]
+        : baseCombinedAttempts;
+      // Do NOT filter parseTicks by steamid when a POV orphan player has steamid='0'/null,
+      // otherwise demoparser2 silently omits that player from every 2D radar frame and combat tick.
+      const playerFilter = (!needsOrphanBypass && Array.isArray(playerIdsForTicks) && playerIdsForTicks.length)
+        ? playerIdsForTicks
+        : undefined;
       let mergedRows = null;
       let mergedErr = null;
       for (const props of combinedPropAttempts) {
@@ -5847,6 +5986,9 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
         }
       }
       if (!mergedErr && Array.isArray(mergedRows)) {
+        if (needsOrphanBypass || uniqueNameToSid.size) {
+          backfillOrphanPlayerInTickRows(mergedRows, { orphanPlayerInfo, uniqueNameToSid });
+        }
         const seenCombat = new Set();
         const seenReplay = new Set();
         const isLiveRn = (rn) => !liveRoundNums.size || liveRoundNums.has(rn);
@@ -5894,6 +6036,8 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
             findRoundNumForTick,
             isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
             wantedPlayers: playerIdsForTicks,
+            orphanPlayerInfo,
+            uniqueNameToSid,
             warnings,
           });
           playerTicks = tickExtract.playerTicks;
@@ -5903,6 +6047,8 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
             findRoundNumForTick,
             isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
             wantedPlayers: playerIdsForTicks,
+            orphanPlayerInfo,
+            uniqueNameToSid,
             warnings,
           });
           replaySnapshots = replayExtract.replaySnapshots;
@@ -5911,10 +6057,13 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     }
   } else if (combatTickTargets.length) {
     emitProgress('decoding', 92, 'در حال استخراج بردار حرکت و زاویه دید تیک‌های درگیری...');
+    const uniqueNameToSid = buildUniquePlayerNameMap([...playerInfos, ...Array.from(playerMap.values())]);
     const tickExtract = extractCombatPlayerTicks(resolvedDem, combatTickTargets, {
       findRoundNumForTick,
       isLiveRoundNum: (rn) => !liveRoundNums.size || liveRoundNums.has(rn),
       wantedPlayers: playerIdsForTicks,
+      orphanPlayerInfo,
+      uniqueNameToSid,
       warnings,
     });
     playerTicks = tickExtract.playerTicks;
@@ -10921,6 +11070,9 @@ export {
   isShotgunWeapon,
   getWeaponCounterStrafeThreshold,
   computeEyePosition,
+  buildUniquePlayerNameMap,
+  resolveMissingTickSteamId,
+  backfillOrphanPlayerInTickRows,
   normalizePlayerTickRow,
   buildPlayerTickLookup,
   filterLiveBallisticShots,

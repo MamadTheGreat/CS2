@@ -89,6 +89,33 @@ export function formatTurningPointReason(reason, locale = 'en') {
     .join(' · ');
 }
 
+function parseTimestampMs(raw) {
+  if (raw == null || raw === '') return 0;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'object') {
+    if (typeof raw.toDate === 'function') {
+      const d = raw.toDate();
+      const ms = d instanceof Date ? d.getTime() : 0;
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    if (typeof raw.seconds === 'number' && Number.isFinite(raw.seconds)) {
+      return raw.seconds * 1000 + Math.floor((Number(raw.nanoseconds) || 0) / 1e6);
+    }
+  }
+  const ms = new Date(raw).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function getMatchUploadTimestamp(match) {
+  if (!match || typeof match !== 'object') return 0;
+  const candidates = [match.createdAt, match.uploadedAt, match.updatedAt, match.date];
+  for (const val of candidates) {
+    const ms = parseTimestampMs(val);
+    if (ms > 0) return ms;
+  }
+  return 0;
+}
+
 export function filterAndSortMatches(
   matches = [],
   { map = 'all', mode = 'all', query = '', sort = 'newest', onlyBanned = false, bannedMatchIds = null } = {}
@@ -135,7 +162,9 @@ export function filterAndSortMatches(
 
   filtered.sort((a, b) => {
     if (sort === 'oldest') {
-      return new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime();
+      const diff = getMatchUploadTimestamp(a) - getMatchUploadTimestamp(b);
+      if (diff !== 0) return diff;
+      return parseTimestampMs(a.date) - parseTimestampMs(b.date);
     }
     if (sort === 'score') {
       return scoreForMatch(b.stats) - scoreForMatch(a.stats);
@@ -148,7 +177,9 @@ export function filterAndSortMatches(
       const kdB = Number(b.stats?.kills || 0) / Math.max(1, Number(b.stats?.deaths || 0));
       return kdB - kdA;
     }
-    return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime();
+    const diff = getMatchUploadTimestamp(b) - getMatchUploadTimestamp(a);
+    if (diff !== 0) return diff;
+    return parseTimestampMs(b.date) - parseTimestampMs(a.date);
   });
 
   return filtered;

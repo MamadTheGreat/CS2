@@ -905,7 +905,7 @@ export function renderSyncTabHtml(ctx) {
 
         <div class="settings-grid-2">
           <div class="field">
-            <label class="field__label" for="st-sync-share-code">${esc(pickLabel('Latest CS2 Match Sharing Code', 'آخرین کد اشتراک‌گذاری مچ (Share Code)'))}</label>
+            <label class="field__label" for="st-sync-share-code">${esc(pickLabel('Anchor CS2 Match Sharing Code (Share Code)', 'کد مچ مبدا استیم (Share Code)'))}</label>
             <input
               class="input dir-ltr"
               id="st-sync-share-code"
@@ -917,8 +917,8 @@ export function renderSyncTabHtml(ctx) {
             >
             <p class="field__hint">${esc(
               pickLabel(
-                'Used as the starting anchor so only newer matches are fetched.',
-                'به‌عنوان نقطهٔ شروع استفاده می‌شود تا فقط بازی‌های جدیدتر بررسی شوند.'
+                'Valve only returns matches played AFTER this Share Code (both Premier & Competitive). Paste a match from BEFORE your unimported games, or your oldest unimported match.',
+                'سرویس رسمی Valve فقط بازی‌های انجام‌شده بعد از این Share Code (هم Premier و هم Competitive) را برمی‌گرداند. کد یک بازی قدیمی‌تر از بازی‌های واردنشده یا قدیمی‌ترین بازی واردنشده را وارد کنید.'
               )
             )}</p>
           </div>
@@ -974,7 +974,7 @@ export function renderSyncTabHtml(ctx) {
                 !STEAM_ID64_RE.test(steamIdVal)
                   ? pickLabel('Enter your 17-digit SteamID64 above to scan recent matches.', 'برای یافتن بازی‌های جدید استیم، SteamID64 ۱۷رقمی خود را بالا وارد و ذخیره کنید.')
                   : !hasShareCode
-                    ? pickLabel('Paste your latest CS2 Match Sharing Code above and save to scan newer matches.', 'برای یافتن بازی‌های جدیدتر، آخرین Share Code مچ CS2 را در کادر بالا وارد و ذخیره کنید.')
+                    ? pickLabel('Paste an anchor CS2 Match Sharing Code from before your unimported matches above and save.', 'برای یافتن بازی‌های واردنشده، Share Code یک مچ قدیمی‌تر از آن بازی‌ها را بالا وارد و ذخیره کنید.')
                     : pickLabel('Save your Steam Authentication Code above to scan newer matches.', 'برای یافتن بازی‌های جدید، کد احراز هویت استیم (Authentication Code) را بالا ذخیره کنید.')
               )}</p>`
             : '';
@@ -985,7 +985,7 @@ export function renderSyncTabHtml(ctx) {
           <div class="settings-sync-discover-box__head">
             <div>
               <h3 class="settings-guide__title">${esc(pickLabel('New Steam Matches Ready for Import', 'لیست بازی‌های جدید استیم (در انتظار تأیید شما)'))}</h3>
-              <p class="text-xs text-muted">${esc(pickLabel('Inspect newly played matches discovered via your Share Code before downloading and processing demos from Valve servers.', 'بازی‌های انجام‌شده پس از آخرین Share Code در اینجا فهرست می‌شوند تا با تأیید شما مستقیماً از سرور استیم دریافت و تحلیل شوند.'))}</p>
+              <p class="text-xs text-muted">${esc(pickLabel('Lists every available Premier & Competitive match found from your anchor Share Code forward so you can confirm and process demos directly from Valve servers.', 'تمامی بازی‌های Premier و Competitive دارای دموی فعال از Share Code مبدا به بعد اینجا فهرست می‌شوند تا با تأیید شما مستقیماً از سرور استیم دریافت و تحلیل شوند.'))}</p>
             </div>
             <button
               type="button"
@@ -1011,11 +1011,11 @@ export function renderSyncTabHtml(ctx) {
             ${esc(pickLabel('Click ', 'گزینهٔ '))}<code>Create Authentication Code</code>${esc(pickLabel(' (or copy the existing code) — format looks like ', ' را بزنید (یا کد موجود را کپی کنید) — قالب آن شبیه '))}<code>XXXX-XXXXX-XXXX</code>${esc(pickLabel('.', ' است.'))}
           </li>
           <li>
-            ${esc(pickLabel('In CS2, go to ', 'در بازی CS2 به مسیر '))}<code>Watch → Your Matches</code>${esc(pickLabel(', select your most recent Premier/Competitive match, click ', ' بروید، آخرین بازی خود را انتخاب کرده، دکمهٔ '))}<code>Copy Share Code</code>${esc(pickLabel(' and paste both codes above.', ' را بزنید و هر دو کد را در کادرهای بالا وارد نمایید.'))}
+            ${esc(pickLabel('In CS2, go to ', 'در بازی CS2 به مسیر '))}<code>Watch → Your Matches</code>${esc(pickLabel(', select a Premier or Competitive match from BEFORE the unimported matches (or the oldest unimported match — NOT your newest match, since Valve only walks forward), click ', ' بروید، یک بازی Premier یا Competitive قدیمی‌تر از بازی‌هایی که هنوز وارد نکرده‌اید (یا قدیمی‌ترین بازی واردنشده — نه جدیدترین بازی!) را انتخاب کرده، دکمهٔ '))}<code>Copy Share Code</code>${esc(pickLabel(' and paste both codes above.', ' را بزنید و هر دو کد را در کادرهای بالا وارد نمایید.'))}
           </li>
         </ol>
         <p class="text-xs text-muted" style="margin:10px 0 0;">
-          ${esc(pickLabel('Tip: you can also view your recent Premier history on Steam via ', 'نکته: برای مشاهدهٔ سابقهٔ بازی‌های Premier روی وب می‌توانید از '))}
+          ${esc(pickLabel('Tip: you can also view your recent Premier/Competitive history on Steam via ', 'نکته: برای مشاهدهٔ سابقهٔ بازی‌های Premier و Competitive روی وب می‌توانید از '))}
           <a href="https://steamcommunity.com/my/gcpd/730/?tab=matchhistorypremier" target="_blank" rel="noopener noreferrer">${esc(pickLabel('Steam Personal Game Data', 'صفحهٔ Personal Game Data استیم'))}</a>
           ${esc(pickLabel('.', ' استفاده کنید.'))}
         </p>

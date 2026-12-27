@@ -670,14 +670,20 @@ function normalizeMatchNumericParts({ shareCode, matchId, outcomeId, tokenId, lo
 
 export const DEFAULT_VALVE_REPLAY_CLUSTERS = Object.freeze([
   // Europe / Middle East / CIS (Vienna, Frankfurt, Stockholm, Warsaw, Helsinki, Madrid, Dubai, London)
-  152, 153, 154, 151, 181, 182, 183, 184, 185, 186, 187, 188, 189,
-  191, 192, 193, 194, 195, 196, 197, 198, 199,
-  131, 132, 133, 134, 135, 136, 137, 138, 141, 142, 145, 146,
-  251, 252, 231, 232, 233, 234, 235,
+  152, 153, 154, 151, 155, 156, 157, 158,
+  181, 182, 183, 184, 185, 186, 187, 188, 189,
+  190, 191, 192, 193, 194, 195, 196, 197, 198, 199,
+  131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149,
+  251, 252, 253, 254, 255, 231, 232, 233, 234, 235, 236, 237, 238,
   // Asia / India / Oceania (Singapore, Hong Kong, Tokyo, Mumbai, Chennai, Sydney)
-  211, 212, 213, 214, 215, 221, 222, 223, 224, 241, 242, 171, 172, 173, 261, 262, 271, 272,
-  // Americas / South Africa (US East/West/Central, Brazil, Chile, Peru, Johannesburg)
-  111, 112, 113, 114, 115, 116, 117, 118, 121, 122, 123, 124, 125, 126, 127, 128, 129, 161, 162, 163, 164,
+  211, 212, 213, 214, 215, 216, 217, 218, 221, 222, 223, 224, 225, 226,
+  241, 242, 243, 244, 171, 172, 173, 261, 262, 263, 264, 271, 272, 273, 274,
+  // Americas / South Africa & newer CS2 clusters
+  111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
+  121, 122, 123, 124, 125, 126, 127, 128, 129,
+  161, 162, 163, 164, 165, 166, 167, 168,
+  311, 312, 313, 314, 315, 321, 322, 331, 332,
+  401, 402, 403, 404, 405,
 ]);
 
 const RECENT_WORKING_VALVE_CLUSTERS = [];
@@ -719,6 +725,21 @@ function buildClusterReplayCandidateUrls(decoded, clusters = [], { allowInsecure
   return urls;
 }
 
+function buildFallbackClusterReplayCandidateUrls(decoded, clusters = [], { allowInsecureHttpFallback = true } = {}) {
+  const paddedMatchId = decoded.matchId.padStart(21, '0');
+  const paddedOutcomeId = decoded.outcomeId.padStart(21, '0');
+  const needsUnpadded = paddedMatchId !== decoded.matchId || paddedOutcomeId !== decoded.outcomeId;
+  const primaryScheme = allowInsecureHttpFallback ? 'http' : 'https';
+  const urls = [];
+  for (const cluster of clusters) {
+    urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${decoded.matchId}_${decoded.outcomeId}_${decoded.tokenId}.dem.bz2`);
+    if (needsUnpadded) {
+      urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${decoded.matchId}_${decoded.outcomeId}.dem.bz2`);
+    }
+  }
+  return urls;
+}
+
 export async function buildValveReplayCandidateUrls({
   shareCode,
   matchId,
@@ -749,6 +770,7 @@ export async function buildValveReplayCandidateUrls({
   const paddedMatchId = parts.matchId.padStart(21, '0');
   const paddedOutcomeId = parts.outcomeId.padStart(21, '0');
 
+  const needsUnpadded = paddedMatchId !== parts.matchId || paddedOutcomeId !== parts.outcomeId;
   for (const cluster of normalizedClusters) {
     const schemes = allowInsecureHttpFallback ? ['https', 'http'] : ['https'];
     for (const scheme of schemes) {
@@ -756,6 +778,11 @@ export async function buildValveReplayCandidateUrls({
         `${scheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${paddedOutcomeId}.dem.bz2`,
         `${scheme}://replay${cluster}.valve.net/730/${parts.matchId}_${parts.outcomeId}_${parts.tokenId}.dem.bz2`
       );
+      if (needsUnpadded) {
+        rawCandidates.push(
+          `${scheme}://replay${cluster}.valve.net/730/${parts.matchId}_${parts.outcomeId}.dem.bz2`
+        );
+      }
     }
   }
 
@@ -1105,7 +1132,7 @@ export async function resolveValveDemoDownloadUrl({
       };
     }
 
-    if (sawExpired && lastUpstreamErr) {
+    if (sawExpired && lastUpstreamErr && !lastUpstreamErr.retryable) {
       return {
         ok: false,
         status: 'demo_expired',
@@ -1160,79 +1187,106 @@ export async function resolveValveDemoDownloadUrl({
 
   // Auto-probe active Valve CS2 replay clusters in bounded parallel waves
   const orderedClusters = getOrderedAutoReplayClusters();
-  const autoUrls = buildClusterReplayCandidateUrls(decoded, orderedClusters, {
+  const primaryAutoUrls = buildClusterReplayCandidateUrls(decoded, orderedClusters, {
     allowInsecureHttpFallback,
   });
-  const WAVE_SIZE = 12;
+  const WAVE_SIZE = 16;
   const waveTimeoutMs = Math.max(1500, Math.min(Number(timeoutMs) || 8000, 2800));
   const attempts = [];
   let sawExpired = false;
   let lastUpstreamErr = null;
+  let lastRetryableErr = null;
 
-  for (let i = 0; i < autoUrls.length; i += WAVE_SIZE) {
-    const wave = autoUrls.slice(i, i + WAVE_SIZE);
-    const waveResults = await Promise.all(
-      wave.map(async (candidateUrl) => {
-        try {
-          const probe = await probeValveReplayUrl(candidateUrl, {
-            fetchFn,
-            skipDnsLookup,
-            timeoutMs: waveTimeoutMs,
-            locale,
-          });
-          return { candidateUrl, probe };
-        } catch (err) {
-          if (err?.code === 'DEMO_DNS_NOT_FOUND') {
-            return {
-              candidateUrl,
-              probe: {
-                ok: false,
-                status: 'upstream_error',
-                code: 'DEMO_DNS_NOT_FOUND',
-                httpStatus: 0,
-                url: candidateUrl,
-                retryable: false,
-                error: err.message,
-              },
-            };
+  const runProbeWaves = async (urlList) => {
+    for (let i = 0; i < urlList.length; i += WAVE_SIZE) {
+      const wave = urlList.slice(i, i + WAVE_SIZE);
+      const waveResults = await Promise.all(
+        wave.map(async (candidateUrl) => {
+          try {
+            const probe = await probeValveReplayUrl(candidateUrl, {
+              fetchFn,
+              skipDnsLookup,
+              timeoutMs: waveTimeoutMs,
+              locale,
+            });
+            return { candidateUrl, probe };
+          } catch (err) {
+            if (err?.code === 'DEMO_DNS_NOT_FOUND') {
+              return {
+                candidateUrl,
+                probe: {
+                  ok: false,
+                  status: 'upstream_error',
+                  code: 'DEMO_DNS_NOT_FOUND',
+                  httpStatus: 0,
+                  url: candidateUrl,
+                  retryable: false,
+                  error: err.message,
+                },
+              };
+            }
+            throw err;
           }
-          throw err;
-        }
-      })
-    );
+        })
+      );
 
-    for (const { candidateUrl, probe } of waveResults) {
-      attempts.push({
-        url: candidateUrl,
-        status: probe.status,
-        code: probe.code,
-        httpStatus: probe.httpStatus,
-      });
-      if (probe.ok && probe.status === 'available') {
-        recordWorkingValveCluster(probe.url);
-        return {
-          ok: true,
-          status: 'available',
-          code: 'DEMO_AVAILABLE',
-          shareCode: decoded.shareCode,
-          matchId: decoded.matchId,
-          outcomeId: decoded.outcomeId,
-          tokenId: decoded.tokenId,
-          externalMatchKey: decoded.externalMatchKey,
-          downloadUrl: probe.url,
-          contentLength: probe.contentLength || 0,
-          attempts,
-        };
-      }
-      if (probe.status === 'demo_expired') {
-        sawExpired = true;
-      } else if (probe.code !== 'DEMO_DNS_NOT_FOUND') {
-        lastUpstreamErr = probe;
+      for (const { candidateUrl, probe } of waveResults) {
+        attempts.push({
+          url: candidateUrl,
+          status: probe.status,
+          code: probe.code,
+          httpStatus: probe.httpStatus,
+        });
+        if (probe.ok && probe.status === 'available') {
+          recordWorkingValveCluster(probe.url);
+          return {
+            ok: true,
+            status: 'available',
+            code: 'DEMO_AVAILABLE',
+            shareCode: decoded.shareCode,
+            matchId: decoded.matchId,
+            outcomeId: decoded.outcomeId,
+            tokenId: decoded.tokenId,
+            externalMatchKey: decoded.externalMatchKey,
+            downloadUrl: probe.url,
+            contentLength: probe.contentLength || 0,
+            attempts,
+          };
+        }
+        if (probe.status === 'demo_expired') {
+          sawExpired = true;
+        } else if (probe.code !== 'DEMO_DNS_NOT_FOUND') {
+          lastUpstreamErr = probe;
+          if (probe.retryable) lastRetryableErr = probe;
+        }
       }
     }
+    return null;
+  };
+
+  const primaryHit = await runProbeWaves(primaryAutoUrls);
+  if (primaryHit) return primaryHit;
+
+  // Secondary fallback: only if padded filenames returned 0 hits, probe unpadded / tokenId filenames
+  // on recently working + active primary clusters (keeps common path fast).
+  if (RECENT_WORKING_VALVE_CLUSTERS.length > 0 || sawExpired) {
+    const fallbackClusters = Array.from(
+      new Set([
+        ...RECENT_WORKING_VALVE_CLUSTERS,
+        152, 153, 154, 155, 181, 182, 183, 184, 185, 186, 187, 188, 189,
+        191, 192, 193, 194, 195, 231, 232, 233, 251, 252, 131, 132, 133, 134,
+        211, 212, 213, 111, 112, 121, 122, 311, 401, 402,
+      ])
+    );
+    const fallbackUrls = buildFallbackClusterReplayCandidateUrls(decoded, fallbackClusters, {
+      allowInsecureHttpFallback,
+    });
+    const fallbackHit = await runProbeWaves(fallbackUrls);
+    if (fallbackHit) return fallbackHit;
   }
 
-  if (sawExpired) {
+  // Do not falsely report demo_expired when clusters timed out or returned retryable 5xx/network errors.
+  if (sawExpired && !lastRetryableErr) {
     return {
       ok: false,
       status: 'demo_expired',
@@ -1248,6 +1302,10 @@ export async function resolveValveDemoDownloadUrl({
         ? 'This CS2 match replay has expired or is no longer available on Valve replay clusters (~14-day retention).'
         : 'فایل دموی این بازی روی سرورهای Valve منقضی شده یا دیگر قابل دانلود نیست (نگهداری معمول حدود ۱۴ روز).',
     };
+  }
+
+  if (lastRetryableErr) {
+    lastUpstreamErr = lastRetryableErr;
   }
 
   return {

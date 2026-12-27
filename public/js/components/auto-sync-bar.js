@@ -845,6 +845,11 @@ export function renderDiscoveredMatchesPanelHtml(
             <span class="autosync-expired-note">${esc(info.note)}</span>
           </div>`;
         }).join('')}
+        <p class="text-xs text-muted" style="margin:6px 0 0;">${esc(pick(
+          'Valve only scans matches played AFTER your pasted Share Code. If you have newer unimported Premier/Competitive games, paste a Share Code from before them (or the oldest unimported match).',
+          'سرویس Valve فقط بازی‌های انجام‌شده بعد از Share Code واردشده را بررسی می‌کند. اگر بازی Premier یا Competitive جدیدتری دارید که وارد نشده، Share Code یک بازی قدیمی‌تر از آن‌ها (یا قدیمی‌ترین بازی واردنشده) را وارد و دوباره بررسی کنید.',
+          locale
+        ))}</p>
       </div>`;
     }
     if (errList.length > 0) {

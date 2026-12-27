@@ -450,9 +450,10 @@ export function getMergedMatches(snapshot = null) {
     merged.push(cm);
   }
   merged.sort((a, b) => {
-    const ta = new Date(a?.date || a?.createdAt || 0).getTime() || 0;
-    const tb = new Date(b?.date || b?.createdAt || 0).getTime() || 0;
-    return tb - ta;
+    const ta = new Date(a?.createdAt || a?.uploadedAt || a?.updatedAt || a?.date || 0).getTime() || 0;
+    const tb = new Date(b?.createdAt || b?.uploadedAt || b?.updatedAt || b?.date || 0).getTime() || 0;
+    if (tb !== ta) return tb - ta;
+    return (new Date(b?.date || 0).getTime() || 0) - (new Date(a?.date || 0).getTime() || 0);
   });
   return merged;
 }

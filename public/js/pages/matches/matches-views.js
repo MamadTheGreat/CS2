@@ -1823,8 +1823,8 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
               .join('')}
           </select>
           <select class="select" data-filter-sort aria-label="${esc(isFa ? 'مرتب‌سازی' : 'Sort matches')}">
-            <option value="newest"${filters.sort === 'newest' ? ' selected' : ''}>${esc(isFa ? 'جدیدترین' : 'Newest')}</option>
-            <option value="oldest"${filters.sort === 'oldest' ? ' selected' : ''}>${esc(isFa ? 'قدیمی‌ترین' : 'Oldest')}</option>
+            <option value="newest"${filters.sort === 'newest' ? ' selected' : ''}>${esc(isFa ? 'جدیدترین آپلود' : 'Newest Upload')}</option>
+            <option value="oldest"${filters.sort === 'oldest' ? ' selected' : ''}>${esc(isFa ? 'قدیمی‌ترین آپلود' : 'Oldest Upload')}</option>
             <option value="score"${filters.sort === 'score' ? ' selected' : ''}>${esc(isFa ? 'بالاترین نمره' : 'Best Score')}</option>
             <option value="adr"${filters.sort === 'adr' ? ' selected' : ''}>${esc(isFa ? 'بالاترین ADR' : 'Highest ADR')}</option>
             <option value="kd"${filters.sort === 'kd' ? ' selected' : ''}>${esc(isFa ? 'بالاترین K/D' : 'Highest K/D')}</option>

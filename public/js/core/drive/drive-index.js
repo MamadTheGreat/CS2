@@ -246,7 +246,12 @@ export function normalizeMatchesIndex(raw) {
     if (m.sourceSha256) seenSha256.add(m.sourceSha256);
     deduped.push(m);
   }
-  deduped.sort((a, b) => new Date(b.date || b.createdAt).getTime() - new Date(a.date || a.createdAt).getTime());
+  deduped.sort((a, b) => {
+    const ta = new Date(a.createdAt || a.uploadedAt || a.updatedAt || a.date || 0).getTime() || 0;
+    const tb = new Date(b.createdAt || b.uploadedAt || b.updatedAt || b.date || 0).getTime() || 0;
+    if (tb !== ta) return tb - ta;
+    return (new Date(b.date || 0).getTime() || 0) - (new Date(a.date || 0).getTime() || 0);
+  });
   const player = getActivePlayer();
   return {
     version: 1,
