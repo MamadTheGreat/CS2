@@ -2866,6 +2866,7 @@
       calloutUnknown: 'نامشخص',
       zeroFlashesHint: 'بدون پرتاب فلش',
       zeroFlashesNote: 'در این بازی فلشی پرتاب نکرده‌اید (آمار صفر واقعی است).',
+      zeroEnemyBlindsNote: 'هیچ دشمنی در این بازی کور نشده است (آمار صفر واقعی؛ تفکیک هم‌تیمی/خودی در دموهای جدید ثبت می‌شود).',
     },
     mistakes: {
       tabLabel: 'اشتباهات راندی',
@@ -5669,6 +5670,7 @@
       calloutUnknown: 'Unknown',
       zeroFlashesHint: 'No flashes thrown',
       zeroFlashesNote: 'No flashes were thrown in this match (actual zero stat).',
+      zeroEnemyBlindsNote: 'No enemies were blinded in this match (actual zero; team/self breakdown is captured in newly parsed demos).',
     },
     mistakes: {
       tabLabel: 'Mistakes',

@@ -4560,6 +4560,76 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     rawMvps = (eventTables.round_mvp || []).filter(isWithinMatchBounds);
   }
 
+  // Client-recorded POV demos (e.g. local/club 5v5 servers) omit `player_blind` game events
+  // even though `flashbang_detonate` and per-tick `flash_duration` remain fully recorded.
+  // Reconstruct exact blind durations deterministically from flash_duration jumps across each detonation.
+  let playerBlindReconstructed = false;
+  if (rawBlinds.length === 0 && (eventTables.flashbang_detonate || []).length > 0) {
+    const liveFlashDets = (eventTables.flashbang_detonate || [])
+      .filter((d) => d && (isLiveTick(d) || isWithinMatchBounds(d)) && num(d.tick) > 1)
+      .sort((a, b) => num(a.tick) - num(b.tick));
+    if (liveFlashDets.length > 0 && liveFlashDets.length <= 300) {
+      try {
+        const probeTicksSet = new Set();
+        for (const d of liveFlashDets) {
+          const dt = Math.round(num(d.tick));
+          if (dt > 1) probeTicksSet.add(dt - 1);
+          probeTicksSet.add(dt + 1);
+        }
+        const probeTicks = Array.from(probeTicksSet).sort((a, b) => a - b);
+        const tickRows = demoparser2.parseTicks(
+          resolvedDem,
+          ['name', 'steamid', 'team_num', 'is_alive', 'flash_duration'],
+          probeTicks
+        ) || [];
+        const byTick = new Map();
+        for (const r of tickRows) {
+          const tKey = Math.round(num(r?.tick));
+          const vSid = sidStr(r?.steamid);
+          if (!vSid) continue;
+          if (!byTick.has(tKey)) byTick.set(tKey, new Map());
+          byTick.get(tKey).set(vSid, r);
+        }
+        const reconstructedRows = [];
+        for (const d of liveFlashDets) {
+          const dt = Math.round(num(d.tick));
+          const beforeMap = byTick.get(dt - 1) || new Map();
+          const afterMap = byTick.get(dt + 1) || new Map();
+          const attSid = sidStr(d.user_steamid) || '';
+          const attAfter = attSid ? afterMap.get(attSid) : null;
+          const attTeam = d.user_team_num ?? attAfter?.team_num ?? null;
+          const attName = d.user_name || attAfter?.name || null;
+          for (const [vSid, aRow] of afterMap.entries()) {
+            if (aRow?.is_alive === false) continue;
+            const durAfter = num(aRow?.flash_duration);
+            const durBefore = num(beforeMap.get(vSid)?.flash_duration);
+            if (durAfter > 0.05 && Math.abs(durAfter - durBefore) > 0.01 && (durAfter > durBefore || durBefore === 0)) {
+              reconstructedRows.push({
+                event_name: 'player_blind',
+                tick: dt,
+                total_rounds_played: d.total_rounds_played,
+                attacker_steamid: attSid || null,
+                attacker_name: attName,
+                attacker_team_num: attTeam,
+                user_steamid: vSid,
+                user_name: aRow?.name || null,
+                user_team_num: aRow?.team_num ?? null,
+                blind_duration: Math.round(durAfter * 1000) / 1000,
+                reconstructed_from_flash_duration: true,
+              });
+            }
+          }
+        }
+        if (reconstructedRows.length > 0) {
+          rawBlinds = reconstructedRows;
+          playerBlindReconstructed = true;
+        }
+      } catch (err) {
+        warnings.push(`flash_duration reconstruction skipped: ${err?.message || err}`);
+      }
+    }
+  }
+
   // Reconstruct trailing live round(s) when CS2 ends a match (e.g. 15:15 tie or sudden match end)
   // without emitting a final round_end event (or when warmup flag flickers on the last tick).
   if (rounds.length) {
@@ -6119,7 +6189,8 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     eventCounts,
     availableEvents,
     eventAvailability: {
-      player_blind: availableEvents.length ? availableSet.has('player_blind') : null,
+      player_blind: playerBlindReconstructed ? true : (availableEvents.length ? availableSet.has('player_blind') : null),
+      player_blind_inferred: playerBlindReconstructed,
       flashbang_detonate: availableEvents.length ? availableSet.has('flashbang_detonate') : null,
     },
     eventDetonations: {

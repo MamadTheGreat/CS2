@@ -674,21 +674,20 @@ function normalizeMatchNumericParts({ shareCode, matchId, outcomeId, tokenId, lo
 }
 
 export const DEFAULT_VALVE_REPLAY_CLUSTERS = Object.freeze([
-  // Europe / Middle East / CIS (Vienna, Frankfurt, Stockholm, Warsaw, Helsinki, Madrid, Dubai, London)
-  152, 153, 154, 151, 155, 156,
-  181, 182, 183, 184, 185, 186, 187, 188, 189,
-  190, 191, 192, 193, 194, 195, 196, 197, 198, 199,
-  131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145,
-  251, 252, 253, 231, 232, 233, 234, 235, 236,
-  // Asia / India / Oceania (Singapore, Hong Kong, Tokyo, Mumbai, Chennai, Sydney)
-  211, 212, 213, 214, 215, 216, 221, 222, 223, 224,
-  241, 242, 243, 171, 172, 173, 261, 262, 271, 272,
-  // Americas / South Africa & newer CS2 clusters
-  111, 112, 113, 114, 115, 116, 117, 118,
+  // Fastest confirmed active CS2 clusters (recent modern Valve pools & EU/ME)
+  437, 431, 433, 435, 436, 439,
+  181, 182, 183, 185, 188,
+  152, 154, 153, 155, 156, 151,
+  131, 132, 133, 134, 135, 136, 137, 138, 139, 141, 142, 144, 145,
+  184, 186, 187, 189, 190, 191, 192, 193, 195, 196,
+  251, 231, 232, 233, 234, 236,
+  // Asia / India / Oceania
+  211, 212, 213, 214, 221, 222, 223, 224,
+  241, 242, 171, 172, 261, 271, 272,
+  // Americas / South Africa & remaining live clusters
+  111, 112, 113, 114, 115, 117, 118,
   121, 122, 123, 124, 125, 126, 127, 128,
-  161, 162, 163, 164,
-  311, 312, 401, 402,
-  431, 432, 433, 434, 435, 436, 437, 438, 439, 440,
+  161, 164, 401,
 ]);
 
 function isTimeoutAbortError(err) {
@@ -737,27 +736,44 @@ function getOrderedAutoReplayClusters() {
   return Array.from(new Set([...RECENT_WORKING_VALVE_CLUSTERS, ...DEFAULT_VALVE_REPLAY_CLUSTERS]));
 }
 
+function formatValveOutcomeId(outcomeId) {
+  const raw = String(outcomeId || '').trim();
+  // CS2 matchmaking replays store a 32-bit outcomeId (<=10 digits) without 21-digit leading zero padding
+  // (e.g. 003861501118970331164_1428857353.dem.bz2), while legacy 64-bit outcomeIds (>10 digits) pad to 21 digits.
+  if (raw.length <= 10) return raw.padStart(10, '0');
+  return raw.padStart(21, '0');
+}
+
 function buildClusterReplayCandidateUrls(decoded, clusters = [], { allowInsecureHttpFallback = true } = {}) {
   const paddedMatchId = decoded.matchId.padStart(21, '0');
-  const paddedOutcomeId = decoded.outcomeId.padStart(21, '0');
+  const formattedOutcomeId = formatValveOutcomeId(decoded.outcomeId);
   // Valve CS2 replay CDN natively serves HTTP (replayNNN.valve.net TLS certs can mismatch wildcard hostnames)
   const primaryScheme = allowInsecureHttpFallback ? 'http' : 'https';
   const urls = [];
   for (const cluster of clusters) {
-    urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${paddedOutcomeId}.dem.bz2`);
+    urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${formattedOutcomeId}.dem.bz2`);
   }
   return urls;
 }
 
 function buildFallbackClusterReplayCandidateUrls(decoded, clusters = [], { allowInsecureHttpFallback = true } = {}) {
   const paddedMatchId = decoded.matchId.padStart(21, '0');
-  const paddedOutcomeId = decoded.outcomeId.padStart(21, '0');
-  const needsUnpadded = paddedMatchId !== decoded.matchId || paddedOutcomeId !== decoded.outcomeId;
+  const formattedOutcomeId = formatValveOutcomeId(decoded.outcomeId);
+  const paddedOutcome21 = decoded.outcomeId.padStart(21, '0');
+  const needsUnpaddedMatch = paddedMatchId !== decoded.matchId;
+  const needsAltOutcome21 = paddedOutcome21 !== formattedOutcomeId;
+  const needsUnpaddedOutcome = decoded.outcomeId !== formattedOutcomeId;
   const primaryScheme = allowInsecureHttpFallback ? 'http' : 'https';
   const urls = [];
   for (const cluster of clusters) {
+    if (needsUnpaddedOutcome) {
+      urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${decoded.outcomeId}.dem.bz2`);
+    }
+    if (needsAltOutcome21) {
+      urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${paddedOutcome21}.dem.bz2`);
+    }
     urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${decoded.matchId}_${decoded.outcomeId}_${decoded.tokenId}.dem.bz2`);
-    if (needsUnpadded) {
+    if (needsUnpaddedMatch || needsUnpaddedOutcome) {
       urls.push(`${primaryScheme}://replay${cluster}.valve.net/730/${decoded.matchId}_${decoded.outcomeId}.dem.bz2`);
     }
   }
@@ -792,16 +808,22 @@ export async function buildValveReplayCandidateUrls({
   ).slice(0, 6);
 
   const paddedMatchId = parts.matchId.padStart(21, '0');
-  const paddedOutcomeId = parts.outcomeId.padStart(21, '0');
+  const formattedOutcomeId = formatValveOutcomeId(parts.outcomeId);
+  const paddedOutcome21 = parts.outcomeId.padStart(21, '0');
 
-  const needsUnpadded = paddedMatchId !== parts.matchId || paddedOutcomeId !== parts.outcomeId;
+  const needsUnpadded = paddedMatchId !== parts.matchId || formattedOutcomeId !== parts.outcomeId;
   for (const cluster of normalizedClusters) {
     const schemes = allowInsecureHttpFallback ? ['https', 'http'] : ['https'];
     for (const scheme of schemes) {
       rawCandidates.push(
-        `${scheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${paddedOutcomeId}.dem.bz2`,
+        `${scheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${formattedOutcomeId}.dem.bz2`,
         `${scheme}://replay${cluster}.valve.net/730/${parts.matchId}_${parts.outcomeId}_${parts.tokenId}.dem.bz2`
       );
+      if (paddedOutcome21 !== formattedOutcomeId) {
+        rawCandidates.push(
+          `${scheme}://replay${cluster}.valve.net/730/${paddedMatchId}_${paddedOutcome21}.dem.bz2`
+        );
+      }
       if (needsUnpadded) {
         rawCandidates.push(
           `${scheme}://replay${cluster}.valve.net/730/${parts.matchId}_${parts.outcomeId}.dem.bz2`
@@ -1210,14 +1232,15 @@ export async function resolveValveDemoDownloadUrl({
     };
   }
 
-  // Auto-probe active Valve CS2 replay clusters in bounded parallel waves
+  // Auto-probe active Valve CS2 replay clusters with a bounded rolling worker pool
+  // (avoids libuv DNS threadpool saturation and never stalls behind a single slow cluster).
   const orderedClusters = getOrderedAutoReplayClusters();
   const primaryAutoUrls = buildClusterReplayCandidateUrls(decoded, orderedClusters, {
     allowInsecureHttpFallback,
   });
-  const WAVE_SIZE = 20;
-  const waveTimeoutMs = Math.max(1200, Math.min(Number(timeoutMs) || 8000, 2000));
-  const AUTO_PROBE_DEADLINE_MS = Date.now() + 10_000;
+  const CONCURRENCY = 8;
+  const probeTimeoutMs = Math.max(1500, Math.min(Number(timeoutMs) || 8000, 2200));
+  const AUTO_PROBE_DEADLINE_MS = Date.now() + 12_000;
   const attempts = [];
   let sawExpired = false;
   let expiredCount = 0;
@@ -1227,49 +1250,47 @@ export async function resolveValveDemoDownloadUrl({
   let lastTimeoutErr = null;
 
   const runProbeWaves = async (urlList) => {
-    for (let i = 0; i < urlList.length; i += WAVE_SIZE) {
-      if (Date.now() >= AUTO_PROBE_DEADLINE_MS) break;
-      const wave = urlList.slice(i, i + WAVE_SIZE);
-      const waveResults = await Promise.all(
-        wave.map(async (candidateUrl) => {
-          try {
-            const probe = await probeValveReplayUrl(candidateUrl, {
-              fetchFn,
-              skipDnsLookup,
-              timeoutMs: waveTimeoutMs,
-              locale,
-            });
-            return { candidateUrl, probe };
-          } catch (err) {
-            if (err?.code === 'DEMO_DNS_NOT_FOUND') {
-              return {
-                candidateUrl,
-                probe: {
-                  ok: false,
-                  status: 'upstream_error',
-                  code: 'DEMO_DNS_NOT_FOUND',
-                  httpStatus: 0,
-                  url: candidateUrl,
-                  retryable: false,
-                  error: err.message,
-                },
-              };
-            }
+    let nextIdx = 0;
+    let foundHit = null;
+    const workerCount = Math.min(CONCURRENCY, urlList.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (!foundHit && nextIdx < urlList.length && Date.now() < AUTO_PROBE_DEADLINE_MS) {
+        const idxNow = nextIdx;
+        nextIdx += 1;
+        const candidateUrl = urlList[idxNow];
+        let probe;
+        try {
+          probe = await probeValveReplayUrl(candidateUrl, {
+            fetchFn,
+            skipDnsLookup,
+            timeoutMs: probeTimeoutMs,
+            locale,
+          });
+        } catch (err) {
+          if (err?.code === 'DEMO_DNS_NOT_FOUND') {
+            probe = {
+              ok: false,
+              status: 'upstream_error',
+              code: 'DEMO_DNS_NOT_FOUND',
+              httpStatus: 0,
+              url: candidateUrl,
+              retryable: false,
+              error: err.message,
+            };
+          } else {
             throw err;
           }
-        })
-      );
+        }
 
-      for (const { candidateUrl, probe } of waveResults) {
         attempts.push({
           url: candidateUrl,
           status: probe.status,
           code: probe.code,
           httpStatus: probe.httpStatus,
         });
-        if (probe.ok && probe.status === 'available') {
+        if (probe.ok && probe.status === 'available' && !foundHit) {
           recordWorkingValveCluster(probe.url);
-          return {
+          foundHit = {
             ok: true,
             status: 'available',
             code: 'DEMO_AVAILABLE',
@@ -1282,6 +1303,7 @@ export async function resolveValveDemoDownloadUrl({
             contentLength: probe.contentLength || 0,
             attempts,
           };
+          return;
         }
         if (probe.status === 'demo_expired') {
           sawExpired = true;
@@ -1296,23 +1318,24 @@ export async function resolveValveDemoDownloadUrl({
           }
         }
       }
-    }
-    return null;
+    });
+    await Promise.all(workers);
+    return foundHit;
   };
 
   const primaryHit = await runProbeWaves(primaryAutoUrls);
   if (primaryHit) return primaryHit;
 
-  // Secondary fallback: only if padded filenames returned 0 hits and deadline remains, probe unpadded / tokenId filenames
-  // on recently working + active primary clusters (keeps common path fast).
+  // Secondary fallback: only if primary filenames returned 0 hits and deadline remains, probe alternate outcome/tokenId filenames
+  // on recently working + fastest active clusters (keeps common path fast).
   if (Date.now() < AUTO_PROBE_DEADLINE_MS && (RECENT_WORKING_VALVE_CLUSTERS.length > 0 || sawExpired)) {
     const fallbackClusters = Array.from(
       new Set([
         ...RECENT_WORKING_VALVE_CLUSTERS,
-        152, 153, 154, 155, 181, 182, 183, 184, 185, 186, 187, 188, 189,
-        191, 192, 193, 194, 195, 231, 232, 233, 251, 252, 131, 132, 133, 134,
-        211, 212, 213, 111, 112, 121, 122, 311, 401, 402,
-        431, 432, 433, 434, 435, 436, 437, 438, 439, 440,
+        437, 431, 433, 435, 436, 439,
+        181, 182, 183, 185, 188, 152, 154, 153, 155,
+        131, 132, 133, 134, 231, 232, 233, 251, 211, 212, 213,
+        111, 112, 121, 122, 401,
       ])
     );
     const fallbackUrls = buildFallbackClusterReplayCandidateUrls(decoded, fallbackClusters, {

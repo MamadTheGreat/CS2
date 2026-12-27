@@ -848,6 +848,7 @@ export function renderFlashDurationCardsHtml(utility = null, flashMetrics = null
   }
 
   const isZeroThrown = fm.status === 'zero_thrown';
+  const isZeroEnemyBlinds = fm.status === 'zero_enemy_blinds';
   const headerSub = isZeroThrown
     ? trFlash(
         locale,
@@ -857,10 +858,19 @@ export function renderFlashDurationCardsHtml(utility = null, flashMetrics = null
           ? 'در این بازی فلشی پرتاب نکرده‌اید (آمار صفر واقعی است).'
           : 'No flashes were thrown in this match (actual zero stat).'
       )
-    : subtitle;
+    : isZeroEnemyBlinds
+      ? trFlash(
+          locale,
+          'flashMetrics.zeroEnemyBlindsNote',
+          null,
+          isFa
+            ? 'هیچ دشمنی در این بازی کور نشده است (آمار صفر واقعی؛ تفکیک هم‌تیمی/خودی در دموهای جدید ثبت می‌شود).'
+            : 'No enemies were blinded in this match (actual zero; team/self breakdown is captured in newly parsed demos).'
+        )
+      : subtitle;
 
   return `
-    <div class="match-flash-panel${isZeroThrown ? ' match-flash-panel--zero' : ''}" data-match-flash-duration${isZeroThrown ? ' data-flash-duration-zero="1"' : ''} dir="${isFa ? 'rtl' : 'ltr'}">
+    <div class="match-flash-panel${isZeroThrown || isZeroEnemyBlinds ? ' match-flash-panel--zero' : ''}" data-match-flash-duration${isZeroThrown ? ' data-flash-duration-zero="1"' : ''}${isZeroEnemyBlinds ? ' data-flash-duration-zero-enemy="1"' : ''} dir="${isFa ? 'rtl' : 'ltr'}">
       <div class="match-flash-panel__head">
         <strong class="text-xs">${esc(title)}</strong>
         <span class="text-xs text-muted">${esc(headerSub)}</span>

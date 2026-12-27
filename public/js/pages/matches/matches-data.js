@@ -841,6 +841,26 @@ export function extractPlayerFlashMetrics(focusPlayer = null, match = null) {
         best_flash_throw: null,
       };
     }
+    const knownEnemyBlinds = finiteOrNull(
+      util?.enemy_blinds ??
+        focusPlayer?.stats?.enemy_blinds ??
+        focusPlayer?.stats?.enemies_flashed ??
+        match?.stats?.ef
+    );
+    if (flashThrowsCount !== null && flashThrowsCount > 0 && knownEnemyBlinds === 0) {
+      return {
+        status: 'zero_enemy_blinds',
+        enemy_blind_duration_total_sec: 0,
+        enemy_blind_avg_sec_per_flash: 0,
+        enemy_blind_count: 0,
+        effective_flash_count: 0,
+        team_blind_duration_total_sec: teamTotal,
+        team_blind_count: teamCount,
+        self_blind_duration_total_sec: selfTotal,
+        self_blind_count: selfCount,
+        best_flash_throw: null,
+      };
+    }
     return null;
   }
 
