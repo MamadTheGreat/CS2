@@ -294,8 +294,8 @@ async function verifyAdminDriveTokenAndFolder(token) {
   if (profile?.name) adminDriveMem.displayName = String(profile.name).trim();
 
   const srv = adminDriveMem.serverCfg || {};
-  const primaryFolderId = normalizeAdminDriveId(srv.targetFolderId || srv.rootFolderId || srv.demoFolderId || '');
-  const secondaryFolderId = normalizeAdminDriveId(srv.demoFolderId || '');
+  const primaryFolderId = normalizeAdminDriveId(srv.targetFolderId || srv.demoFolderId || srv.rootFolderId || '');
+  const secondaryFolderId = normalizeAdminDriveId(srv.rootFolderId || '');
 
   adminDriveMem.folderChecked = true;
   adminDriveMem.folderGranted = false;

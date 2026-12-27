@@ -610,7 +610,7 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
       const locale = resolveRequestLocale(req);
       requireAdmin(req.body?.pin, locale);
       const saCreds = getServiceAccountCreds();
-      const targetFolderId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID || '';
+      const targetFolderId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID || '';
       res.set('Cache-Control', 'no-store');
       res.json({
         ok: true,

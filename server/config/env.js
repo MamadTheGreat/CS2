@@ -98,7 +98,7 @@ export const DRIVE_FOLDER_ID = normalizeGoogleResourceId(
 );
 export const DRIVE_DEMO_FOLDER_ID = normalizeGoogleResourceId(
   process.env.GOOGLE_DRIVE_DEMO_FOLDER_ID,
-  DRIVE_FOLDER_ID
+  '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV'
 );
 
 export const SHEETS_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;

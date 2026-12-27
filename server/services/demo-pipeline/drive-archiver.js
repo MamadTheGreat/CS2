@@ -359,10 +359,10 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
       }
     };
 
-    const primaryRootId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID;
+    const primaryRootId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID;
     const secondaryRootId =
-      DRIVE_DEMO_FOLDER_ID && DRIVE_DEMO_FOLDER_ID !== primaryRootId
-        ? DRIVE_DEMO_FOLDER_ID
+      DRIVE_FOLDER_ID && DRIVE_FOLDER_ID !== primaryRootId
+        ? DRIVE_FOLDER_ID
         : '';
     try {
       return await uploadIntoRoot(primaryRootId);
@@ -402,16 +402,16 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
           throw err;
         }
         if (status === 404 || /notFound/i.test(reason)) {
-          const primaryId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID;
+          const primaryId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID;
           const err = createError(
-            `پوشهٔ گوگل درایو کلاب (${primaryId}) برای سرویس‌اکانت${saHint} یافت نشد. مقدار سکرت GOOGLE_DRIVE_FOLDER_ID / GOOGLE_DRIVE_DEMO_FOLDER_ID و اشتراک‌گذاری پوشه با سرویس‌اکانت را بررسی کنید.`,
+            `پوشهٔ گوگل درایو کلاب (${primaryId}) برای سرویس‌اکانت${saHint} یافت نشد. مقدار سکرت GOOGLE_DRIVE_DEMO_FOLDER_ID / GOOGLE_DRIVE_FOLDER_ID و اشتراک‌گذاری پوشه با سرویس‌اکانت را بررسی کنید.`,
             404
           );
           err.code = 'DRIVE_SERVICE_ACCOUNT_FOLDER_NOT_FOUND';
           throw err;
         }
         if (status === 403 || /insufficientPermissions|insufficientFilePermissions|forbidden/i.test(combined)) {
-          const primaryId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID;
+          const primaryId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID;
           const err = createError(
             `سرویس‌اکانت گوگل${saHint} مجوز نوشتن در پوشهٔ کلاب (${primaryId}) را ندارد. دسترسی Editor / Content Manager این پوشه را به ایمیل سرویس‌اکانت بدهید.`,
             403
@@ -480,7 +480,7 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
           status === 403 ||
           /notFound|insufficientFilePermissions|insufficientPermissions|forbidden/i.test(combined)
         ) {
-          const targetId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID || '';
+          const targetId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID || '';
           const err = createError(
             `حساب Google Drive (${tokenEmail || 'متصل'}) هنوز مجوز نوشتن در پوشهٔ مقصد کلاب (${targetId}) را ندارد. روی دکمهٔ «تأیید پوشهٔ مقصد» بزنید و همان پوشه را یک‌بار انتخاب کنید (یا مطمئن شوید این حساب دسترسی ویرایشگر روی آن پوشه دارد).`,
             403

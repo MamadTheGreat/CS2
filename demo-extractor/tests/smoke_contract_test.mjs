@@ -24919,11 +24919,13 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
     const envDefaultOk =
       envSrc128.includes("'1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny'") &&
       envSrc128.includes('DRIVE_DEMO_FOLDER_ID = normalizeGoogleResourceId(') &&
-      envSrc128.includes('DRIVE_FOLDER_ID\n);');
-    const archiverPrimaryOk = archiverSrc128.includes('const primaryRootId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID;');
-    const listScansClubRootOk = gapiSrc128.includes("const clubRootQ = `'${escapeDriveQueryValue(DRIVE_FOLDER_ID)}' in parents");
-    const lobbyCfgPrimaryOk = lobbySrc128.includes('const targetFolderId = DRIVE_FOLDER_ID || DRIVE_DEMO_FOLDER_ID || \'\';');
-    const adminPrimaryOk = adminSrc128.includes('srv.targetFolderId || srv.rootFolderId || srv.demoFolderId');
+      envSrc128.includes("'1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV'");
+    const archiverPrimaryOk = archiverSrc128.includes('const primaryRootId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID;');
+    const listScansClubRootOk =
+      gapiSrc128.includes("const clubRootQ = `'${escapeDriveQueryValue(DRIVE_FOLDER_ID)}' in parents") &&
+      gapiSrc128.includes("const directQ = `'${escapeDriveQueryValue(DRIVE_DEMO_FOLDER_ID)}' in parents");
+    const lobbyCfgPrimaryOk = lobbySrc128.includes('const targetFolderId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID || \'\';');
+    const adminPrimaryOk = adminSrc128.includes('srv.targetFolderId || srv.demoFolderId || srv.rootFolderId');
     const personalUsesReverseSid =
       personalSrc128.includes('getSteamIdForClubPlayer(playerId)') &&
       personalSrc128.includes('getSteamIdForClubPlayer(auth.player.id)');
@@ -24950,9 +24952,9 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
 
   assert(
     ok128,
-    'Club 5v5 primary Drive folder (1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny), direct discovery, reverse SteamID telemetry mapping & fresh personal workspace sync',
+    'Club 5v5 demo Drive folder (1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV), legacy root discovery, reverse SteamID telemetry mapping & fresh personal workspace sync',
     detail128,
-    'All Club 5v5 primary folder & member workspace sync checks PASSED'
+    'All Club 5v5 demo folder & member workspace sync checks PASSED'
   );
 }
 
