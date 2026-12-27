@@ -307,6 +307,7 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
   let reportUpload = null;
   let replayUpload = null;
 
+  const STRICT_CLUB_DEMO_FOLDER_ID = DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV';
   const userDriveToken = cleanUserDriveToken(driveToken);
   const cleanupEmptyDriveFolder = async (effectiveDriveToken, folderId) => {
     if (!effectiveDriveToken || !folderId) return;
@@ -359,147 +360,141 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
       }
     };
 
-    const primaryRootId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID;
-    const secondaryRootId =
-      DRIVE_FOLDER_ID && DRIVE_FOLDER_ID !== primaryRootId
-        ? DRIVE_FOLDER_ID
-        : '';
-    try {
-      return await uploadIntoRoot(primaryRootId);
-    } catch (primaryErr) {
-      const pStatus = Number(primaryErr?.status || 0);
-      if (secondaryRootId && (pStatus === 404 || pStatus === 403)) {
-        return await uploadIntoRoot(secondaryRootId);
-      }
-      throw primaryErr;
+    if (!STRICT_CLUB_DEMO_FOLDER_ID) {
+      throw createError('شناسهٔ پوشهٔ مقصد گوگل درایو کلاب (GOOGLE_DRIVE_DEMO_FOLDER_ID) تنظیم نشده است و فایل دمو در هیچ جای دیگری ذخیره نشد.', 500);
     }
+    return await uploadIntoRoot(STRICT_CLUB_DEMO_FOLDER_ID);
   };
 
-  if (token) {
-    const primaryToken = userDriveToken || token;
-    try {
-      const uploaded = await attemptDriveUpload(primaryToken);
-      targetFolderId = uploaded.folderId;
-      matchUpload = uploaded.mUp;
-      rawUpload = uploaded.rUp;
-      reportUpload = uploaded.repUp;
-      replayUpload = uploaded.replayUp || null;
-    } catch (driveErr) {
-      const status = Number(driveErr?.status || 0);
-      const reason = String(driveErr?.driveReason || '');
-      const msg = String(driveErr?.message || '');
-      const combined = `${reason} ${msg}`;
+  const primaryToken = userDriveToken || token;
+  if (!primaryToken) {
+    const err = createError(
+      `دسترسی به پوشهٔ گوگل درایو کلاب (${STRICT_CLUB_DEMO_FOLDER_ID}) برقرار نیست؛ فایل دمو در هیچ جای دیگری ذخیره نشد. لطفاً در کادر بالای فرم روی «اتصال / ریکانت به گوگل درایو» بزنید و سپس با «تأیید پوشهٔ مقصد» همین پوشه را انتخاب کنید.`,
+      401
+    );
+    err.code = 'DRIVE_AUTH_REQUIRED';
+    throw err;
+  }
 
-      if (!userDriveToken) {
-        const saEmail = getServiceAccountCreds()?.client_email || '';
-        const saHint = saEmail ? ` (${saEmail})` : '';
-        if (/storageQuotaExceeded|Service Accounts do not have storage quota/i.test(combined)) {
-          const err = createError(
-            `سرویس‌اکانت گوگل${saHint} در پوشهٔ شخصی Google Drive سهمیهٔ ساخت فایل جدید ندارد (خطای storageQuotaExceeded). برای ذخیرهٔ دائمی دموهای کلاب بدون نیاز به اتصال مجدد، پوشهٔ درایو کلاب را در یک Shared Drive (درایو اشتراکی) قرار دهید، دسترسی Content Manager به ایمیل سرویس‌اکانت بدهید و شناسهٔ آن را در سکرت GOOGLE_DRIVE_DEMO_FOLDER_ID ثبت کنید.`,
-            403
-          );
-          err.code = 'DRIVE_SERVICE_ACCOUNT_QUOTA';
-          throw err;
-        }
-        if (status === 404 || /notFound/i.test(reason)) {
-          const primaryId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID;
-          const err = createError(
-            `پوشهٔ گوگل درایو کلاب (${primaryId}) برای سرویس‌اکانت${saHint} یافت نشد. مقدار سکرت GOOGLE_DRIVE_DEMO_FOLDER_ID / GOOGLE_DRIVE_FOLDER_ID و اشتراک‌گذاری پوشه با سرویس‌اکانت را بررسی کنید.`,
-            404
-          );
-          err.code = 'DRIVE_SERVICE_ACCOUNT_FOLDER_NOT_FOUND';
-          throw err;
-        }
-        if (status === 403 || /insufficientPermissions|insufficientFilePermissions|forbidden/i.test(combined)) {
-          const primaryId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID;
-          const err = createError(
-            `سرویس‌اکانت گوگل${saHint} مجوز نوشتن در پوشهٔ کلاب (${primaryId}) را ندارد. دسترسی Editor / Content Manager این پوشه را به ایمیل سرویس‌اکانت بدهید.`,
-            403
-          );
-          err.code = 'DRIVE_SERVICE_ACCOUNT_PERMISSION';
-          throw err;
-        }
-        if (status === 401 || /invalid_token|UNAUTHENTICATED|Invalid Credentials|authError/i.test(combined)) {
-          const err = createError(
-            'اعتبار سرویس‌اکانت گوگل (GOOGLE_SERVICE_ACCOUNT_JSON) نامعتبر یا منقضی شده است؛ لطفاً سکرت سرویس‌اکانت را بررسی کنید.',
-            401
-          );
-          err.code = 'DRIVE_SERVICE_ACCOUNT_AUTH';
-          throw err;
-        }
-        throw createError(`خطا در ذخیره‌سازی دموهای کلاب روی گوگل درایو سرویس‌اکانت: ${msg || 'خطای نامشخص'}`, 500);
-      }
+  try {
+    const uploaded = await attemptDriveUpload(primaryToken);
+    targetFolderId = uploaded.folderId;
+    matchUpload = uploaded.mUp;
+    rawUpload = uploaded.rUp;
+    reportUpload = uploaded.repUp;
+    replayUpload = uploaded.replayUp || null;
+  } catch (driveErr) {
+    const status = Number(driveErr?.status || 0);
+    const reason = String(driveErr?.driveReason || '');
+    const msg = String(driveErr?.message || '');
+    const combined = `${reason} ${msg}`;
 
-      let verifiedValidToken = false;
-      let tokenEmail = '';
-      if (userDriveToken) {
-        try {
-          const tInfoRes = await fetch(
-            `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(userDriveToken)}`
-          );
-          if (tInfoRes.ok) {
-            const tInfo = await tInfoRes.json();
-            tokenEmail = tInfo?.email || '';
-            const scopes = String(tInfo?.scope || '');
-            if (scopes.includes('https://www.googleapis.com/auth/drive') || scopes.includes('https://www.googleapis.com/auth/drive.file')) {
-              verifiedValidToken = true;
-            } else {
-              const err = createError(
-                'تیک اجازهٔ دسترسی به Google Drive در پنجرهٔ گوگل تأیید نشده است؛ لطفاً دوباره متصل شوید و تیک دسترسی درایو را بزنید.',
-                401
-              );
-              err.code = 'DRIVE_SCOPE_MISSING';
-              throw err;
-            }
-          } else {
-            const err = createError(
-              'نشست گوگل درایو منقضی شده است؛ لطفاً دوباره روی دکمهٔ اتصال به گوگل درایو بزنید.',
-              401
-            );
-            err.code = 'DRIVE_TOKEN_EXPIRED';
-            throw err;
-          }
-        } catch (tErr) {
-          if (tErr?.code === 'DRIVE_SCOPE_MISSING' || tErr?.code === 'DRIVE_TOKEN_EXPIRED') {
-            throw tErr;
-          }
-        }
-      }
-
-      if (userDriveToken && verifiedValidToken) {
-        if (/storageQuotaExceeded/i.test(combined)) {
-          const err = createError(
-            `فضای ذخیره‌سازی حساب Google Drive متصل‌شده (${tokenEmail || 'کاربر'}) پر است؛ لطفاً فضای درایو را خالی کنید یا حساب دیگری متصل نمایید.`,
-            403
-          );
-          err.code = 'DRIVE_STORAGE_FULL';
-          throw err;
-        }
-        if (
-          status === 404 ||
-          status === 403 ||
-          /notFound|insufficientFilePermissions|insufficientPermissions|forbidden/i.test(combined)
-        ) {
-          const targetId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID || '';
-          const err = createError(
-            `حساب Google Drive (${tokenEmail || 'متصل'}) هنوز مجوز نوشتن در پوشهٔ مقصد کلاب (${targetId}) را ندارد. روی دکمهٔ «تأیید پوشهٔ مقصد» بزنید و همان پوشه را یک‌بار انتخاب کنید (یا مطمئن شوید این حساب دسترسی ویرایشگر روی آن پوشه دارد).`,
-            403
-          );
-          err.code = 'DRIVE_FOLDER_ACCESS_REQUIRED';
-          throw err;
-        }
-      }
-
-      if (isDriveAuthOrQuotaError(driveErr)) {
+    if (!userDriveToken) {
+      const saEmail = getServiceAccountCreds()?.client_email || '';
+      const saHint = saEmail ? ` (${saEmail})` : '';
+      if (/storageQuotaExceeded|Service Accounts do not have storage quota/i.test(combined)) {
         const err = createError(
-          'دسترسی ذخیره‌سازی Google Drive ناموفق بود؛ لطفاً در کادر دمو دکمهٔ «اتصال به گوگل درایو» را بزنید و تیک دسترسی را فعال کنید.',
-          401
+          `دسترسی نوشتن در پوشهٔ گوگل درایو کلاب (${STRICT_CLUB_DEMO_FOLDER_ID}) با سرویس‌اکانت${saHint} ممکن نشد (محدودیت سهمیهٔ My Drive در گوگل) و فایل دمو در هیچ جای دیگری ذخیره نشد. در کادر بالای فرم دکمهٔ «اتصال / ریکانت به گوگل درایو» را بزنید و با «تأیید پوشهٔ مقصد» همین پوشه را انتخاب کنید، یا پوشه را در Shared Drive قرار دهید.`,
+          403
         );
-        err.code = 'DRIVE_AUTH_REQUIRED';
+        err.code = 'DRIVE_SERVICE_ACCOUNT_QUOTA';
         throw err;
       }
-      throw createError(`خطا در ذخیره‌سازی فایل‌های دمو در گوگل درایو: ${driveErr.message || 'خطای نامشخص'}`, 500);
+      if (status === 404 || /notFound/i.test(reason)) {
+        const err = createError(
+          `پوشهٔ گوگل درایو کلاب (${STRICT_CLUB_DEMO_FOLDER_ID}) برای سرویس‌اکانت${saHint} یافت نشد یا دسترسی ندارد؛ فایل دمو در هیچ جای دیگری ذخیره نشد. روی «اتصال / ریکانت به گوگل درایو» بزنید و با «تأیید پوشهٔ مقصد» همین پوشه را انتخاب کنید یا پوشه را با ایمیل سرویس‌اکانت به اشتراک بگذارید.`,
+          404
+        );
+        err.code = 'DRIVE_SERVICE_ACCOUNT_FOLDER_NOT_FOUND';
+        throw err;
+      }
+      if (status === 403 || /insufficientPermissions|insufficientFilePermissions|forbidden/i.test(combined)) {
+        const err = createError(
+          `سرویس‌اکانت گوگل${saHint} مجوز نوشتن در پوشهٔ کلاب (${STRICT_CLUB_DEMO_FOLDER_ID}) را ندارد و فایل دمو در هیچ جای دیگری ذخیره نشد. روی «اتصال / ریکانت به گوگل درایو» بزنید و همین پوشه را تأیید کنید یا دسترسی Editor / Content Manager به ایمیل سرویس‌اکانت بدهید.`,
+          403
+        );
+        err.code = 'DRIVE_SERVICE_ACCOUNT_PERMISSION';
+        throw err;
+      }
+      if (status === 401 || /invalid_token|UNAUTHENTICATED|Invalid Credentials|authError/i.test(combined)) {
+        const err = createError(
+          `اعتبار سرویس‌اکانت گوگل (GOOGLE_SERVICE_ACCOUNT_JSON) نامعتبر یا منقضی شده است و فایل دمو در پوشهٔ (${STRICT_CLUB_DEMO_FOLDER_ID}) ذخیره نشد؛ به گوگل درایو متصل شوید یا سکرت سرویس‌اکانت را بررسی کنید.`,
+          401
+        );
+        err.code = 'DRIVE_SERVICE_ACCOUNT_AUTH';
+        throw err;
+      }
+      throw createError(`خطا در ذخیره‌سازی دموهای کلاب در پوشهٔ (${STRICT_CLUB_DEMO_FOLDER_ID}): ${msg || 'خطای نامشخص'}؛ فایل دمو در هیچ جای دیگری ذخیره نشد.`, 500);
     }
+
+    let verifiedValidToken = false;
+    let tokenEmail = '';
+    if (userDriveToken) {
+      try {
+        const tInfoRes = await fetch(
+          `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(userDriveToken)}`
+        );
+        if (tInfoRes.ok) {
+          const tInfo = await tInfoRes.json();
+          tokenEmail = tInfo?.email || '';
+          const scopes = String(tInfo?.scope || '');
+          if (scopes.includes('https://www.googleapis.com/auth/drive') || scopes.includes('https://www.googleapis.com/auth/drive.file')) {
+            verifiedValidToken = true;
+          } else {
+            const err = createError(
+              'تیک اجازهٔ دسترسی به Google Drive در پنجرهٔ گوگل تأیید نشده است؛ فایل دمو در هیچ جای دیگری ذخیره نشد. لطفاً دوباره متصل شوید و تیک دسترسی درایو را بزنید.',
+              401
+            );
+            err.code = 'DRIVE_SCOPE_MISSING';
+            throw err;
+          }
+        } else {
+          const err = createError(
+            'نشست گوگل درایو منقضی شده است؛ فایل دمو در هیچ جای دیگری ذخیره نشد. لطفاً دوباره روی دکمهٔ اتصال به گوگل درایو بزنید.',
+            401
+          );
+          err.code = 'DRIVE_TOKEN_EXPIRED';
+          throw err;
+        }
+      } catch (tErr) {
+        if (tErr?.code === 'DRIVE_SCOPE_MISSING' || tErr?.code === 'DRIVE_TOKEN_EXPIRED') {
+          throw tErr;
+        }
+      }
+    }
+
+    if (userDriveToken && verifiedValidToken) {
+      if (/storageQuotaExceeded/i.test(combined)) {
+        const err = createError(
+          `فضای ذخیره‌سازی حساب Google Drive متصل‌شده (${tokenEmail || 'کاربر'}) پر است و فایل دمو در پوشهٔ (${STRICT_CLUB_DEMO_FOLDER_ID}) یا هیچ جای دیگری ذخیره نشد.`,
+          403
+        );
+        err.code = 'DRIVE_STORAGE_FULL';
+        throw err;
+      }
+      if (
+        status === 404 ||
+        status === 403 ||
+        /notFound|insufficientFilePermissions|insufficientPermissions|forbidden/i.test(combined)
+      ) {
+        const err = createError(
+          `حساب Google Drive (${tokenEmail || 'متصل'}) هنوز مجوز نوشتن در پوشهٔ مقصد کلاب (${STRICT_CLUB_DEMO_FOLDER_ID}) را ندارد و فایل دمو در هیچ جای دیگری ذخیره نشد. روی دکمهٔ «تأیید پوشهٔ مقصد» بزنید و همین پوشه را یک‌بار انتخاب کنید (یا مطمئن شوید این حساب دسترسی ویرایشگر روی آن پوشه دارد).`,
+          403
+        );
+        err.code = 'DRIVE_FOLDER_ACCESS_REQUIRED';
+        throw err;
+      }
+    }
+
+    if (isDriveAuthOrQuotaError(driveErr)) {
+      const err = createError(
+        `دسترسی ذخیره‌سازی در پوشهٔ Google Drive کلاب (${STRICT_CLUB_DEMO_FOLDER_ID}) ناموفق بود و فایل دمو در هیچ جای دیگری ذخیره نشد؛ لطفاً در کادر دمو دکمهٔ «اتصال به گوگل درایو» را بزنید و تیک دسترسی را فعال کنید.`,
+        401
+      );
+      err.code = 'DRIVE_AUTH_REQUIRED';
+      throw err;
+    }
+    throw createError(`خطا در ذخیره‌سازی فایل‌های دمو در پوشهٔ (${STRICT_CLUB_DEMO_FOLDER_ID}): ${driveErr.message || 'خطای نامشخص'}؛ فایل دمو در هیچ جای دیگری ذخیره نشد.`, 500);
   }
 
   return {
@@ -508,10 +503,10 @@ export async function prepareAndUploadDemoArchive({ token, driveToken = '', matc
     archiveId,
     safeFolderName,
     targetFolderId,
-    matchUpload: matchUpload || { id: `local-match-${archiveId}`, name: matchFileName },
-    rawUpload: rawUpload || { id: `local-raw-${archiveId}`, name: rawFileName },
-    reportUpload: reportUpload || { id: `local-report-${archiveId}`, name: 'extraction-report.json' },
-    replayUpload: replayUpload || (replayBuffer && replayFileName ? { id: `local-replay-${archiveId}`, name: replayFileName } : null),
+    matchUpload,
+    rawUpload,
+    reportUpload,
+    replayUpload: replayUpload || null,
     matchFileName,
     rawFileName,
     replayFileName,
@@ -597,27 +592,20 @@ export async function commitDemoArchiveRecord({ token, prepared }) {
       }
     );
   } else {
-    const matchFileId = `local-match-${archiveId}`;
-    const rawFileId = `local-raw-${archiveId}`;
-    const reportFileId = `local-report-${archiveId}`;
-    const replayFileId = replayBuffer && replayFileName ? `local-replay-${archiveId}` : '';
-    memoryStore.localDemoFiles.set(matchFileId, dossier);
-    memoryStore.localDemoFiles.set(rawFileId, typeof rawText === 'string' ? JSON.parse(rawText) : rawText);
-    memoryStore.localDemoFiles.set(reportFileId, report);
-    if (replayFileId && replayBuffer) {
-      memoryStore.localDemoFiles.set(replayFileId, replayBuffer);
+    if (!targetFolderId || !matchUpload?.id || !rawUpload?.id || !reportUpload?.id) {
+      throw createError('پروندهٔ گوگل درایو دمو ناقص است و ثبت نشد.', 500);
     }
     memoryStore.demoArchives = memoryStore.demoArchives.filter((da) => String(da.siteMatchId) !== String(matchId));
     memoryStore.demoArchives.push({
       id: archiveId,
       folderName: safeFolderName,
-      folderId: `local-folder-${archiveId}`,
-      matchFileId,
+      folderId: targetFolderId,
+      matchFileId: matchUpload.id,
       matchFileName,
-      rawFileId,
+      rawFileId: rawUpload.id,
       rawFileName,
-      reportFileId,
-      replayFileId,
+      reportFileId: reportUpload.id,
+      replayFileId: replayUpload?.id || '',
       replayFileName: replayFileName || '',
       replayBytes: replayBytes > 0 ? replayBytes : 0,
       siteMatchId: String(matchId),
@@ -626,7 +614,7 @@ export async function commitDemoArchiveRecord({ token, prepared }) {
       createdAt,
       hasOverview: matchFileName.endsWith('.overview.json'),
       hasDeep: rawFileName.endsWith('.deep.json'),
-      hasReplay: Boolean(replayFileId),
+      hasReplay: Boolean(replayUpload?.id),
       contractFormat: matchFileName.endsWith('.overview.json') ? 'cs2-ai-v1' : 'legacy-dossier',
     });
   }

@@ -24784,7 +24784,10 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
       archiverSrc126.includes('DRIVE_SERVICE_ACCOUNT_PERMISSION') &&
       archiverSrc126.includes('DRIVE_SERVICE_ACCOUNT_FOLDER_NOT_FOUND') &&
       archiverSrc126.includes('DRIVE_SERVICE_ACCOUNT_AUTH');
-    const hasFallback403 = archiverSrc126.includes('pStatus === 404 || pStatus === 403');
+    const hasStrictTargetOnly =
+      archiverSrc126.includes("const STRICT_CLUB_DEMO_FOLDER_ID = DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV';") &&
+      archiverSrc126.includes('return await uploadIntoRoot(STRICT_CLUB_DEMO_FOLDER_ID);') &&
+      !archiverSrc126.includes('secondaryRootId');
     const hasCleanup = archiverSrc126.includes('cleanupEmptyDriveFolder');
     const imgSupportsAllDrives = gapiSrc126.includes('${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,webViewLink&supportsAllDrives=true');
 
@@ -24796,11 +24799,11 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
       idFromEmpty === 'fallback123' &&
       hasSaBranch &&
       hasSaCodes &&
-      hasFallback403 &&
+      hasStrictTargetOnly &&
       hasCleanup &&
       imgSupportsAllDrives;
 
-    detail126 = `url=${idFromUrl}, uUrl=${idFromUserUrl}, sheet=${idFromSheetUrl}, saBranch=${hasSaBranch}, saCodes=${hasSaCodes}, fb403=${hasFallback403}, cleanup=${hasCleanup}, imgAllDrives=${imgSupportsAllDrives}`;
+    detail126 = `url=${idFromUrl}, uUrl=${idFromUserUrl}, sheet=${idFromSheetUrl}, saBranch=${hasSaBranch}, saCodes=${hasSaCodes}, strict=${hasStrictTargetOnly}, cleanup=${hasCleanup}, imgAllDrives=${imgSupportsAllDrives}`;
   } catch (err) {
     ok126 = false;
     detail126 = err?.stack || err?.message || String(err);
@@ -24808,7 +24811,7 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
 
   assert(
     ok126,
-    'Admin Club 5v5 Service Account Drive archiving: URL-to-ID normalization, Shared Drive supportsAllDrives, 403/404 fallback, orphan cleanup, & accurate SA error messages',
+    'Admin Club 5v5 Service Account Drive archiving: URL-to-ID normalization, Shared Drive supportsAllDrives, strict target folder only, orphan cleanup, & accurate SA error messages',
     detail126,
     'All Admin Club 5v5 Drive archiving checks PASSED'
   );
@@ -24920,12 +24923,17 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
       envSrc128.includes("'1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny'") &&
       envSrc128.includes('DRIVE_DEMO_FOLDER_ID = normalizeGoogleResourceId(') &&
       envSrc128.includes("'1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV'");
-    const archiverPrimaryOk = archiverSrc128.includes('const primaryRootId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID;');
+    const archiverPrimaryOk =
+      archiverSrc128.includes("const STRICT_CLUB_DEMO_FOLDER_ID = DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV';") &&
+      archiverSrc128.includes('return await uploadIntoRoot(STRICT_CLUB_DEMO_FOLDER_ID);') &&
+      !archiverSrc128.includes('local-match-');
     const listScansClubRootOk =
       gapiSrc128.includes("const clubRootQ = `'${escapeDriveQueryValue(DRIVE_FOLDER_ID)}' in parents") &&
       gapiSrc128.includes("const directQ = `'${escapeDriveQueryValue(DRIVE_DEMO_FOLDER_ID)}' in parents");
-    const lobbyCfgPrimaryOk = lobbySrc128.includes('const targetFolderId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID || \'\';');
-    const adminPrimaryOk = adminSrc128.includes('srv.targetFolderId || srv.demoFolderId || srv.rootFolderId');
+    const lobbyCfgPrimaryOk = lobbySrc128.includes("const targetFolderId = DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV';");
+    const adminPrimaryOk =
+      adminSrc128.includes("srv.targetFolderId || srv.demoFolderId || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV'") &&
+      !adminSrc128.includes('secondaryFolderId');
     const personalUsesReverseSid =
       personalSrc128.includes('getSteamIdForClubPlayer(playerId)') &&
       personalSrc128.includes('getSteamIdForClubPlayer(auth.player.id)');

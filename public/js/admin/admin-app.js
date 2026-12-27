@@ -145,7 +145,7 @@ function normalizeAdminDriveId(raw) {
 
 function getAdminDriveTargetFolderId() {
   const srv = adminDriveMem.serverCfg || {};
-  return normalizeAdminDriveId(srv.targetFolderId || srv.rootFolderId || srv.demoFolderId || '');
+  return normalizeAdminDriveId(srv.targetFolderId || srv.demoFolderId || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV');
 }
 
 function getAdminDriveClientId() {
@@ -294,47 +294,38 @@ async function verifyAdminDriveTokenAndFolder(token) {
   if (profile?.name) adminDriveMem.displayName = String(profile.name).trim();
 
   const srv = adminDriveMem.serverCfg || {};
-  const primaryFolderId = normalizeAdminDriveId(srv.targetFolderId || srv.demoFolderId || srv.rootFolderId || '');
-  const secondaryFolderId = normalizeAdminDriveId(srv.rootFolderId || '');
+  const targetFolderId = normalizeAdminDriveId(srv.targetFolderId || srv.demoFolderId || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV');
 
   adminDriveMem.folderChecked = true;
   adminDriveMem.folderGranted = false;
   adminDriveMem.folderId = '';
   adminDriveMem.folderName = '';
 
-  const candidates = [
-    primaryFolderId,
-    secondaryFolderId && secondaryFolderId !== primaryFolderId ? secondaryFolderId : '',
-  ].filter(Boolean);
-  let lastProbe = null;
-  for (const fid of candidates) {
-    const probe = await probeAdminDriveFolder(token, fid).catch((err) => ({
-      ok: false,
-      status: 0,
-      name: '',
-      readOnly: false,
-      driveReason: '',
-      error: String(err?.message || 'Network error'),
-    }));
-    lastProbe = { ...probe, folderId: fid };
-    if (probe.ok) {
-      adminDriveMem.folderGranted = true;
-      adminDriveMem.folderId = fid;
-      adminDriveMem.folderName = probe.name;
-      return { ok: true, folderId: fid, folderName: probe.name, readOnly: false, status: probe.status, driveReason: '', error: '' };
-    }
-    if (probe.readOnly) {
-      return { ok: false, folderId: fid, folderName: probe.name, readOnly: true, status: probe.status, driveReason: '', error: '' };
-    }
+  const probe = await probeAdminDriveFolder(token, targetFolderId).catch((err) => ({
+    ok: false,
+    status: 0,
+    name: '',
+    readOnly: false,
+    driveReason: '',
+    error: String(err?.message || 'Network error'),
+  }));
+  if (probe.ok) {
+    adminDriveMem.folderGranted = true;
+    adminDriveMem.folderId = targetFolderId;
+    adminDriveMem.folderName = probe.name;
+    return { ok: true, folderId: targetFolderId, folderName: probe.name, readOnly: false, status: probe.status, driveReason: '', error: '' };
+  }
+  if (probe.readOnly) {
+    return { ok: false, folderId: targetFolderId, folderName: probe.name, readOnly: true, status: probe.status, driveReason: '', error: '' };
   }
   return {
     ok: false,
-    folderId: lastProbe?.folderId || primaryFolderId || secondaryFolderId,
-    folderName: lastProbe?.name || '',
+    folderId: targetFolderId,
+    folderName: probe.name || '',
     readOnly: false,
-    status: Number(lastProbe?.status || 0),
-    driveReason: String(lastProbe?.driveReason || ''),
-    error: String(lastProbe?.error || ''),
+    status: Number(probe.status || 0),
+    driveReason: String(probe.driveReason || ''),
+    error: String(probe.error || ''),
   };
 }
 
@@ -567,7 +558,7 @@ async function grantAdminSecretFolderWithPicker() {
     const srv = adminDriveMem.serverCfg || {};
     const configuredIds = Array.from(
       new Set(
-        [srv.targetFolderId, srv.rootFolderId, srv.demoFolderId, targetId]
+        [srv.targetFolderId, srv.demoFolderId, targetId]
           .map(normalizeAdminDriveId)
           .filter(Boolean)
       )

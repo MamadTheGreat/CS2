@@ -291,7 +291,7 @@ export function savePlayerAccountInMemory(item) {
 
 export function saveMatchInMemory(m) {
   const isEdit = Boolean(m.id);
-  const id = isEdit ? clean(m.id, 80) : uid();
+  const id = isEdit ? clean(m.id, 80) : (clean(m.presetId, 80) || uid());
   const t1 = clean(m.team1Id, 80);
   const t2 = clean(m.team2Id, 80);
   const categoryId = clean(m.categoryId, 80);

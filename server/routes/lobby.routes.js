@@ -17,6 +17,8 @@ import {
   DRIVE_DEMO_ROOT_NAME,
 } from '../config/env.js';
 import {
+  prepareAndUploadDemoArchive,
+  commitDemoArchiveRecord,
   finalizeDemoJobForMatch,
   getOrRestoreDemoJob,
   recordClubSteamPlayerMappings,
@@ -386,16 +388,13 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
               400
             );
           }
-          const savedMatchId = saveMatchInMemory(item);
-          if (item.demoPlayerMap && typeof item.demoPlayerMap === 'object') {
-            const jobObj = item.demoJobId ? await getOrRestoreDemoJob(String(item.demoJobId)).catch(() => null) : null;
-            recordClubSteamPlayerMappings(item.demoPlayerMap, jobObj?.preview?.players || []);
-          }
+          const adminDriveToken = cleanUserDriveToken(req.headers['x-drive-access-token'] || '');
+          const savedMatchId = isMatchEdit ? clean(item.id, 80) : uid();
           let preparedDemo = null;
           if (item.demoJobId) {
-            preparedDemo = await finalizeDemoJobForMatch({
+            preparedDemo = await prepareAndUploadDemoArchive({
               token: null,
-              driveToken: null,
+              driveToken: adminDriveToken,
               matchId: savedMatchId,
               matchInput: item,
               score1: num(item.score1),
@@ -404,6 +403,14 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
               t2: clean(item.team2Id, 80),
               matchDate: new Date(item.date || Date.now()).toISOString(),
             });
+          }
+          saveMatchInMemory(isMatchEdit ? item : { ...item, presetId: savedMatchId });
+          if (preparedDemo) {
+            await commitDemoArchiveRecord({ token: null, prepared: preparedDemo });
+          }
+          if (item.demoPlayerMap && typeof item.demoPlayerMap === 'object') {
+            const jobObj = item.demoJobId ? await getOrRestoreDemoJob(String(item.demoJobId)).catch(() => null) : null;
+            recordClubSteamPlayerMappings(item.demoPlayerMap, jobObj?.preview?.players || []);
           }
           await evaluateActiveGoalsForGroupMatch({
             matchId: savedMatchId,
@@ -610,11 +617,11 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
       const locale = resolveRequestLocale(req);
       requireAdmin(req.body?.pin, locale);
       const saCreds = getServiceAccountCreds();
-      const targetFolderId = DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID || '';
+      const targetFolderId = DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV';
       res.set('Cache-Control', 'no-store');
       res.json({
         ok: true,
-        demoFolderId: DRIVE_DEMO_FOLDER_ID || DRIVE_FOLDER_ID || '',
+        demoFolderId: targetFolderId,
         rootFolderId: DRIVE_FOLDER_ID || '',
         targetFolderId,
         demoRootName: DRIVE_DEMO_ROOT_NAME || 'demo-extractor',
