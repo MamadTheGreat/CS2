@@ -25656,6 +25656,99 @@ console.log('[132] Regression: Dual-project OAuth separation (published cs2-coac
   );
 }
 
+// ============================================================================
+// [133] Regression — Personal CS2 Data vs Club Admin Drive Folder Isolation
+// ============================================================================
+{
+  let ok133 = false;
+  let detail133 = '';
+  try {
+    const userVaultMod133 = await import('../../server/services/user-vault.js');
+    const pDriveStreamMod133 = await import('../../server/services/demo-pipeline/personal-drive-stream.js');
+    const envMod133 = await import('../../server/config/env.js');
+    const demoRoutesSrc133 = fs.readFileSync(path.join(ROOT_DIR, 'server', 'routes', 'demo.routes.js'), 'utf8');
+    const driveFsSrc133 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'drive', 'drive-fs.js'), 'utf8');
+    const driveAuthSrc133 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'core', 'drive', 'drive-auth.js'), 'utf8');
+    const settingsSrc133 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings.js'), 'utf8');
+    const settingsTabsSrc133 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'pages', 'settings', 'settings-tabs.js'), 'utf8');
+    const swSrc133 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    const swVer133 = Number((swSrc133.match(/cs2-lobby-pwa-v(\d+)/) || [])[1] || 0);
+
+    const clubDemoId133 = envMod133.DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV';
+    const clubRootId133 = envMod133.DRIVE_FOLDER_ID || '1hEQqp3EO7ml3u0P2-S4WM1YG3aKbP8Ny';
+
+    let reservedRejected133 = false;
+    try {
+      userVaultMod133.sanitizeVaultDriveFolderId(clubDemoId133);
+    } catch (e) {
+      reservedRejected133 = Number(e?.status || 0) === 400;
+    }
+    let reservedRootRejected133 = false;
+    try {
+      userVaultMod133.sanitizeVaultDriveFolderId(clubRootId133);
+    } catch (e) {
+      reservedRootRejected133 = Number(e?.status || 0) === 400;
+    }
+    const validPersonalAccepted133 =
+      userVaultMod133.sanitizeVaultDriveFolderId('1AbCdEfGhIjKlMnOpQrStUvWxYz123456') === '1AbCdEfGhIjKlMnOpQrStUvWxYz123456';
+
+    const maskedVaultView133 = userVaultMod133.toPublicUserVaultView({
+      personalDriveFolderId: clubDemoId133,
+      personalDriveFolderName: 'CS2 data Admin',
+    });
+    const vaultMasksConflict133 =
+      maskedVaultView133.personalDriveFolderId === '' &&
+      maskedVaultView133.personalDriveFolderName === '' &&
+      maskedVaultView133.clubFolderConflict === true;
+
+    let streamRejectsExplicit133 = false;
+    try {
+      await pDriveStreamMod133.ensurePersonalCs2DataMatchFolder('ya29.valid_personal_drive_token_1234567890', {
+        folderId: clubDemoId133,
+      });
+    } catch (e) {
+      streamRejectsExplicit133 = Number(e?.status || 0) === 400;
+    }
+
+    const demoRouteGuards133 =
+      demoRoutesSrc133.includes('DRIVE_DEMO_FOLDER_ID') &&
+      demoRoutesSrc133.includes('folderId === reservedClubDemoId');
+    const clientIsolationOk133 =
+      driveAuthSrc133.includes('folderConflictCleared: false') &&
+      driveAuthSrc133.includes("rootFolderName: ''") &&
+      driveFsSrc133.includes('isLikelyAdminOrRenamedFolder') &&
+      driveFsSrc133.includes('forceCreateNew') &&
+      !driveFsSrc133.includes(clubDemoId133) &&
+      !settingsTabsSrc133.includes(clubDemoId133) &&
+      settingsTabsSrc133.includes('data-st-action="drive-new-folder"') &&
+      settingsTabsSrc133.includes('data-st-action="drive-pick-folder"') &&
+      settingsSrc133.includes("action === 'drive-new-folder'") &&
+      settingsSrc133.includes("action === 'drive-pick-folder'");
+
+    ok133 = Boolean(
+      reservedRejected133 &&
+      reservedRootRejected133 &&
+      validPersonalAccepted133 &&
+      vaultMasksConflict133 &&
+      streamRejectsExplicit133 &&
+      demoRouteGuards133 &&
+      clientIsolationOk133 &&
+      swVer133 >= 136
+    );
+    detail133 = `rejDemo=${reservedRejected133}, rejRoot=${reservedRootRejected133}, validOk=${validPersonalAccepted133}, maskConflict=${vaultMasksConflict133}, streamRej=${streamRejectsExplicit133}, route=${demoRouteGuards133}, client=${clientIsolationOk133}, sw=v${swVer133}`;
+  } catch (err) {
+    ok133 = false;
+    detail133 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok133,
+    'Regression [133]: Personal CS2 Data storage blocks Club Admin folders, auto-clears conflicts, and provides separate folder UI controls',
+    detail133,
+    'Personal vs Club Admin Drive isolation & separate folder controls PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

@@ -52,9 +52,11 @@ export const authState = {
 
 export const driveState = {
   rootFolderId: '',
+  rootFolderName: '',
   savedRootFolderId: '',
   needsFolderLink: false,
   rootFolderMissing: false,
+  folderConflictCleared: false,
   indexFileId: '',
   indexExists: false,
   indexData: null,
@@ -271,9 +273,11 @@ export function resetDriveCache() {
   drivePromises.loadStratsPromise = null;
   drivePromises.summaryStatusPromise = null;
   driveState.rootFolderId = '';
+  driveState.rootFolderName = '';
   driveState.savedRootFolderId = '';
   driveState.needsFolderLink = false;
   driveState.rootFolderMissing = false;
+  driveState.folderConflictCleared = false;
   driveState.indexFileId = '';
   driveState.indexExists = false;
   driveState.indexData = null;

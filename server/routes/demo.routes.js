@@ -3,6 +3,8 @@ import path from 'path';
 import zlib from 'zlib';
 import { extractScoreboardWithFallback, hasConfiguredGeminiApiKey } from '../services/gemini.js';
 import {
+  DRIVE_DEMO_FOLDER_ID,
+  DRIVE_FOLDER_ID,
   DEMO_TEMP_ROOT,
   DEMO_MAX_UPLOAD_MB,
   DEMO_MAX_BYTES,
@@ -861,6 +863,11 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       const folderName = String(req.body?.folderName || '').trim();
       if (!folderId || !/^[A-Za-z0-9_-]{10,160}$/.test(folderId)) {
         throw createError('شناسهٔ پوشهٔ مقصد در گوگل درایو معتبر نیست.', 400);
+      }
+      const reservedClubDemoId = String(DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV').trim();
+      const reservedClubDataId = String(DRIVE_FOLDER_ID || '').trim();
+      if (folderId === reservedClubDemoId || (reservedClubDataId && folderId === reservedClubDataId)) {
+        throw createError('شناسهٔ پوشهٔ مقصد برای فضای شخصی مجاز نیست؛ لطفاً در تنظیمات گوگل درایو پوشهٔ «CS2 Data» مجزایی انتخاب یا ایجاد کنید.', 400);
       }
 
       const job = await getOrRestoreDemoJob(jobId);

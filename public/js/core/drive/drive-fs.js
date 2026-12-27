@@ -408,23 +408,66 @@ export async function driveSmartUpload({ fileId = '', metadata = {}, blobOrText,
   return out;
 }
 
-async function getSavedDriveRootFolderId() {
+function isLikelyAdminOrRenamedFolder(verified) {
+  const folderName = String(verified?.name || '').trim();
+  if (!folderName) return false;
+  return /^cs2[\s_-]*data[\s_-]*admin$/i.test(folderName);
+}
+
+function resetDriveFolderFileCaches() {
+  driveState.indexFileId = '';
+  driveState.indexExists = false;
+  driveState.indexData = null;
+  driveState.goalsFileId = '';
+  driveState.goalsData = null;
+  driveState.todosFileId = '';
+  driveState.todosData = null;
+  driveState.lineupsFileId = '';
+  driveState.lineupsData = null;
+  driveState.stratsFileId = '';
+  driveState.stratsData = null;
+  drivePromises.loadIndexPromise = null;
+  drivePromises.loadGoalsPromise = null;
+  drivePromises.loadTodosPromise = null;
+  drivePromises.loadLineupsPromise = null;
+  drivePromises.loadStratsPromise = null;
+}
+
+async function getSavedDriveRootFolderMeta() {
+  let vaultId = '';
+  let vaultName = '';
+  let clubFolderConflict = false;
   try {
     const authMod = await import('../auth.js');
-    const vaultId = String(authMod.getUserVault?.()?.personalDriveFolderId || '').trim();
-    if (/^[a-zA-Z0-9_-]{4,128}$/.test(vaultId)) return vaultId;
+    const existingVault = authMod.getUserVault?.() || {};
+    vaultId = String(existingVault.personalDriveFolderId || '').trim();
+    vaultName = String(existingVault.personalDriveFolderName || '').trim();
+    clubFolderConflict = Boolean(existingVault.clubFolderConflict);
+    if (/^[a-zA-Z0-9_-]{4,128}$/.test(vaultId)) {
+      return { folderId: vaultId, savedName: vaultName, source: 'vault', clubFolderConflict };
+    }
     if (authMod.isAuthenticated?.()) {
       const apiMod = await import('../api.js');
       const stateMod = await import('../state.js');
       const vaultRes = await apiMod.rpc('playerVaultGet').catch(() => null);
       if (vaultRes?.ok && vaultRes.vault) {
         stateMod.setUserVault?.(vaultRes.vault);
-        const fetchedId = String(vaultRes.vault.personalDriveFolderId || '').trim();
-        if (/^[a-zA-Z0-9_-]{4,128}$/.test(fetchedId)) return fetchedId;
+        vaultId = String(vaultRes.vault.personalDriveFolderId || '').trim();
+        vaultName = String(vaultRes.vault.personalDriveFolderName || '').trim();
+        clubFolderConflict = Boolean(vaultRes.vault.clubFolderConflict);
+        if (/^[a-zA-Z0-9_-]{4,128}$/.test(vaultId)) {
+          return { folderId: vaultId, savedName: vaultName, source: 'vault', clubFolderConflict };
+        }
       }
     }
   } catch {}
-  if (typeof window === 'undefined' || !window.CS2Firebase) return '';
+  if (clubFolderConflict) {
+    // Vault explicitly cleared a conflicting folder ID; do not re-hydrate it from Firestore profile.
+    return { folderId: '', savedName: '', source: 'conflict_cleared', clubFolderConflict: true };
+  }
+  if (typeof window === 'undefined' || !window.CS2Firebase) {
+    return { folderId: '', savedName: '', source: 'none', clubFolderConflict: false };
+  }
   try {
     const fb = window.CS2Firebase;
     if (!fb.getState?.()?.authReady && typeof fb.init === 'function') {
@@ -434,25 +477,45 @@ async function getSavedDriveRootFolderId() {
       await fb.waitForProfileReady(1800).catch(() => null);
     }
     const id = String(fb.getState?.()?.profile?.driveRootFolderId || '').trim();
-    return /^[a-zA-Z0-9_-]{4,128}$/.test(id) ? id : '';
+    return {
+      folderId: /^[a-zA-Z0-9_-]{4,128}$/.test(id) ? id : '',
+      savedName: '',
+      source: 'firebase',
+      clubFolderConflict: false,
+    };
   } catch {
-    return '';
+    return { folderId: '', savedName: '', source: 'none', clubFolderConflict: false };
   }
 }
 
-async function persistSavedDriveRootFolderId(folderId) {
+async function getSavedDriveRootFolderId() {
+  const meta = await getSavedDriveRootFolderMeta();
+  return meta.folderId || '';
+}
+
+async function persistSavedDriveRootFolderId(folderId, folderName = ROOT_FOLDER_NAME) {
   const cleanId = String(folderId || '').trim();
+  const cleanName = sanitizeDriveName(folderName, ROOT_FOLDER_NAME);
   if (!/^[a-zA-Z0-9_-]{4,128}$/.test(cleanId)) return;
   try {
     const authMod = await import('../auth.js');
-    const curVaultId = String(authMod.getUserVault?.()?.personalDriveFolderId || '').trim();
-    if (authMod.isAuthenticated?.() && curVaultId !== cleanId) {
-      void authMod.saveUserVaultPatch?.({
+    const curVault = authMod.getUserVault?.() || {};
+    const curVaultId = String(curVault.personalDriveFolderId || '').trim();
+    const curVaultName = String(curVault.personalDriveFolderName || '').trim();
+    if (authMod.isAuthenticated?.() && (curVaultId !== cleanId || curVaultName !== cleanName)) {
+      const apiMod = await import('../api.js');
+      const stateMod = await import('../state.js');
+      const res = await apiMod.rpc('playerVaultSave', {
         personalDriveFolderId: cleanId,
-        personalDriveFolderName: ROOT_FOLDER_NAME,
+        personalDriveFolderName: cleanName,
       });
+      if (res?.ok && res.vault) {
+        stateMod.setUserVault?.(res.vault);
+      }
     }
-  } catch {}
+  } catch (err) {
+    throw err;
+  }
   if (typeof window === 'undefined' || !window.CS2Firebase?.updateUserProfile) return;
   try {
     const state = window.CS2Firebase.getState?.();
@@ -515,99 +578,146 @@ export async function ensureCs2DataRootFolder(optsOrForce = false) {
   const forceVerify = Boolean(opts.forceVerify);
   const createIfMissing = opts.createIfMissing !== undefined ? Boolean(opts.createIfMissing) : true;
   const allowReplaceSaved = Boolean(opts.allowReplaceSaved);
+  const forceCreateNew = Boolean(opts.forceCreateNew);
 
-  if (driveState.rootFolderId && !forceVerify) return driveState.rootFolderId;
-  if (drivePromises.rootFolderPromise) {
+  if (driveState.rootFolderId && !forceVerify && !forceCreateNew && !allowReplaceSaved) {
+    return driveState.rootFolderId;
+  }
+  if (drivePromises.rootFolderPromise && !forceCreateNew && !allowReplaceSaved) {
     const id = await drivePromises.rootFolderPromise;
     if (id && (!forceVerify || driveState.rootFolderId === id)) return id;
   }
 
   const run = (async () => {
-    const savedId = await getSavedDriveRootFolderId();
-    let savedIdDenied = false;
+    const savedMeta = allowReplaceSaved || forceCreateNew
+      ? { folderId: '', savedName: '', source: 'replaced', clubFolderConflict: false }
+      : await getSavedDriveRootFolderMeta();
+    const savedId = savedMeta.folderId || '';
+    const rejectedIds = new Set();
+    let conflictCleared = Boolean(savedMeta.clubFolderConflict);
 
-    if (savedId) {
+    if (!forceCreateNew && savedId) {
       try {
         const verified = await driveFetch(
           `/files/${encodeURIComponent(savedId)}?fields=id,name,trashed,parents`
         );
         if (verified?.id && !verified?.trashed) {
-          const idxFile = await folderHasIndexFile(verified.id);
-          if (idxFile) {
-            driveState.rootFolderId = verified.id;
-            driveState.savedRootFolderId = '';
-            driveState.needsFolderLink = false;
-            driveState.rootFolderMissing = false;
-            return verified.id;
+          if (isLikelyAdminOrRenamedFolder(verified)) {
+            rejectedIds.add(verified.id);
+            conflictCleared = true;
+          } else {
+            let vaultRejected = false;
+            if (savedMeta.source !== 'vault' || String(verified.name || '').trim() !== savedMeta.savedName) {
+              try {
+                await persistSavedDriveRootFolderId(verified.id, verified.name || ROOT_FOLDER_NAME);
+              } catch (saveErr) {
+                if (Number(saveErr?.status || saveErr?.httpStatus) === 400) {
+                  vaultRejected = true;
+                  rejectedIds.add(verified.id);
+                  conflictCleared = true;
+                }
+              }
+            }
+            if (!vaultRejected) {
+              const idxFile = await folderHasIndexFile(verified.id);
+              if (idxFile) {
+                driveState.rootFolderId = verified.id;
+                driveState.rootFolderName = String(verified.name || ROOT_FOLDER_NAME).trim() || ROOT_FOLDER_NAME;
+                driveState.savedRootFolderId = '';
+                driveState.needsFolderLink = false;
+                driveState.rootFolderMissing = false;
+                driveState.folderConflictCleared = conflictCleared;
+                notifyDriveListeners();
+                return verified.id;
+              }
+              // Saved folder exists cleanly, check if another populated CS2 Data folder exists before committing
+              const probeQ = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+              const probeList = await driveFetch(
+                `/files?q=${encodeURIComponent(probeQ)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=25&fields=files(id,name,parents,createdTime,modifiedTime)`
+              ).catch(() => null);
+              const others = (probeList?.files || []).filter(
+                (f) => f?.id && f.id !== verified.id && !rejectedIds.has(f.id) && !isLikelyAdminOrRenamedFolder(f)
+              );
+              if (!others.length) {
+                driveState.rootFolderId = verified.id;
+                driveState.rootFolderName = String(verified.name || ROOT_FOLDER_NAME).trim() || ROOT_FOLDER_NAME;
+                driveState.savedRootFolderId = '';
+                driveState.needsFolderLink = false;
+                driveState.rootFolderMissing = false;
+                driveState.folderConflictCleared = conflictCleared;
+                notifyDriveListeners();
+                return verified.id;
+              }
+            }
           }
-          // Saved folder exists cleanly, check if another populated CS2 Data folder exists before committing
-          const probeQ = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-          const probeList = await driveFetch(
-            `/files?q=${encodeURIComponent(probeQ)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=25&fields=files(id,name,parents,createdTime,modifiedTime)`
-          ).catch(() => null);
-          const others = (probeList?.files || []).filter((f) => f?.id && f.id !== verified.id);
-          if (!others.length) {
-            driveState.rootFolderId = verified.id;
-            driveState.savedRootFolderId = '';
-            driveState.needsFolderLink = false;
-            driveState.rootFolderMissing = false;
-            return verified.id;
-          }
-        } else if (verified?.trashed) {
-          savedIdDenied = true;
         }
       } catch (err) {
-        if (Number(err?.httpStatus) === 404 || Number(err?.httpStatus) === 403) {
-          savedIdDenied = true;
-        } else {
+        if (Number(err?.httpStatus) !== 404 && Number(err?.httpStatus) !== 403) {
           throw err;
         }
       }
     }
 
-    const q = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-    const list = await driveFetch(
-      `/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=25&fields=files(id,name,parents,createdTime,modifiedTime)`
-    );
-    const candidates = Array.isArray(list?.files) ? list.files.filter((f) => f?.id) : [];
+    if (!forceCreateNew) {
+      const q = `name = '${driveQueryEscape(ROOT_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+      const list = await driveFetch(
+        `/files?q=${encodeURIComponent(q)}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=25&fields=files(id,name,parents,createdTime,modifiedTime)`
+      );
+      let candidates = (Array.isArray(list?.files) ? list.files : []).filter(
+        (f) => f?.id && !rejectedIds.has(f.id) && !isLikelyAdminOrRenamedFolder(f)
+      );
 
-    if (candidates.length > 0) {
-      const chosen = await pickCanonicalRootFolderCandidate(candidates, async (folder) => {
-        const idxFile = await folderHasIndexFile(folder.id);
-        let matchesCount = 0;
-        if (idxFile?.id) {
-          try {
-            const raw = await driveFetch(`/files/${encodeURIComponent(idxFile.id)}?alt=media`, { responseType: 'text' });
-            const parsed = raw ? JSON.parse(raw) : null;
-            matchesCount = Array.isArray(parsed?.matches) ? parsed.matches.length : 0;
-          } catch {}
+      while (candidates.length > 0) {
+        const chosen = await pickCanonicalRootFolderCandidate(candidates, async (folder) => {
+          const idxFile = await folderHasIndexFile(folder.id);
+          let matchesCount = 0;
+          if (idxFile?.id) {
+            try {
+              const raw = await driveFetch(`/files/${encodeURIComponent(idxFile.id)}?alt=media`, { responseType: 'text' });
+              const parsed = raw ? JSON.parse(raw) : null;
+              matchesCount = Array.isArray(parsed?.matches) ? parsed.matches.length : 0;
+            } catch {}
+          }
+          const subQ = `'${driveQueryEscape(folder.id)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+          const subRes = await driveFetch(`/files?q=${encodeURIComponent(subQ)}&spaces=drive&pageSize=1&fields=files(id)`).catch(() => null);
+          return {
+            matchesCount,
+            hasIndex: Boolean(idxFile?.id),
+            hasSubfolders: Boolean(Array.isArray(subRes?.files) && subRes.files.length > 0),
+            isRoot: Array.isArray(folder.parents) ? folder.parents.includes('root') : true,
+          };
+        });
+        if (!chosen?.id) break;
+        try {
+          await persistSavedDriveRootFolderId(chosen.id, chosen.name || ROOT_FOLDER_NAME);
+        } catch (saveErr) {
+          if (Number(saveErr?.status || saveErr?.httpStatus) === 400) {
+            rejectedIds.add(chosen.id);
+            conflictCleared = true;
+            candidates = candidates.filter((f) => f.id !== chosen.id);
+            continue;
+          }
         }
-        const subQ = `'${driveQueryEscape(folder.id)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-        const subRes = await driveFetch(`/files?q=${encodeURIComponent(subQ)}&spaces=drive&pageSize=1&fields=files(id)`).catch(() => null);
-        return {
-          matchesCount,
-          hasIndex: Boolean(idxFile?.id),
-          hasSubfolders: Boolean(Array.isArray(subRes?.files) && subRes.files.length > 0),
-          isRoot: Array.isArray(folder.parents) ? folder.parents.includes('root') : true,
-        };
-      });
-      if (chosen?.id) {
         driveState.rootFolderId = chosen.id;
+        driveState.rootFolderName = String(chosen.name || ROOT_FOLDER_NAME).trim() || ROOT_FOLDER_NAME;
         driveState.savedRootFolderId = '';
         driveState.needsFolderLink = false;
         driveState.rootFolderMissing = false;
-        void persistSavedDriveRootFolderId(chosen.id);
+        driveState.folderConflictCleared = conflictCleared;
+        notifyDriveListeners();
         return chosen.id;
       }
     }
 
-    // If no accessible CS2 Data folder exists (first-time user or previous ID removed/inaccessible),
+    // If no accessible CS2 Data folder exists (or forceCreateNew requested),
     // automatically create a fresh CS2 Data folder when createIfMissing is enabled.
     if (!createIfMissing) {
       driveState.rootFolderId = '';
+      driveState.rootFolderName = '';
       driveState.savedRootFolderId = '';
       driveState.needsFolderLink = false;
       driveState.rootFolderMissing = false;
+      driveState.folderConflictCleared = conflictCleared;
       notifyDriveListeners();
       return '';
     }
@@ -624,12 +734,15 @@ export async function ensureCs2DataRootFolder(optsOrForce = false) {
     });
     if (!created?.id) throw new Error(t('drive.createRootFailed', {}, 'Failed to create CS2 Data folder.'));
     driveState.rootFolderId = created.id;
+    driveState.rootFolderName = String(created.name || ROOT_FOLDER_NAME).trim() || ROOT_FOLDER_NAME;
     driveState.savedRootFolderId = '';
     driveState.needsFolderLink = false;
     driveState.rootFolderMissing = false;
+    driveState.folderConflictCleared = false;
     driveState.error = '';
     driveState.errorCode = '';
-    void persistSavedDriveRootFolderId(created.id);
+    await persistSavedDriveRootFolderId(created.id, driveState.rootFolderName).catch(() => {});
+    notifyDriveListeners();
     return created.id;
   })();
 
@@ -641,18 +754,21 @@ export async function ensureCs2DataRootFolder(optsOrForce = false) {
   }
 }
 
-export async function createNewDriveRootFolder({ allowReplaceSaved = true } = {}) {
+export async function createNewDriveRootFolder({ allowReplaceSaved = true, forceCreateNew = true } = {}) {
   requireActivePlayerSession();
   await resolveDriveToken({ interactive: true });
+  resetDriveFolderFileCaches();
   const folderId = await ensureCs2DataRootFolder({
     forceVerify: true,
     createIfMissing: true,
     allowReplaceSaved,
+    forceCreateNew,
   });
   if (!folderId) {
     throw new Error(t('drive.createRootFailed', {}, 'Failed to create CS2 Data folder.'));
   }
   await driveRuntimeHooks.loadMatchesIndex({ forceReload: true, createIfMissing: true });
+  notifyDriveListeners();
   return folderId;
 }
 
@@ -870,19 +986,30 @@ export async function linkExistingDriveFolderWithPicker() {
       isFa ? 'مورد انتخاب‌شده یک پوشهٔ معتبر در گوگل درایو نیست.' : 'Selected item is not a valid Drive folder.'
     );
   }
+  if (isLikelyAdminOrRenamedFolder(verifiedFolder)) {
+    throw new Error(
+      isFa
+        ? 'این پوشه برای استفادهٔ شخصی «CS2 Data» مجاز نیست؛ لطفاً پوشهٔ شخصی دیگری انتخاب کنید یا از دکمهٔ ساخت پوشهٔ مجزا استفاده کنید.'
+        : 'This folder cannot be used as your personal CS2 Data folder. Please choose another personal folder or create a new CS2 Data folder.'
+    );
+  }
 
+  await persistSavedDriveRootFolderId(verifiedFolder.id, verifiedFolder.name || ROOT_FOLDER_NAME);
+  resetDriveFolderFileCaches();
   driveState.rootFolderId = verifiedFolder.id;
+  driveState.rootFolderName = String(verifiedFolder.name || ROOT_FOLDER_NAME).trim() || ROOT_FOLDER_NAME;
   driveState.savedRootFolderId = '';
   driveState.needsFolderLink = false;
   driveState.rootFolderMissing = false;
+  driveState.folderConflictCleared = false;
   driveState.error = '';
   driveState.errorCode = '';
-  await persistSavedDriveRootFolderId(verifiedFolder.id);
   const loaded = await driveRuntimeHooks.loadMatchesIndex({ forceReload: true, createIfMissing: false });
+  notifyDriveListeners();
   return {
     ok: true,
     folderId: verifiedFolder.id,
-    folderName: verifiedFolder.name || ROOT_FOLDER_NAME,
+    folderName: driveState.rootFolderName,
     indexExists: Boolean(loaded?.indexExists),
     matchesCount: Array.isArray(loaded?.matches) ? loaded.matches.length : 0,
   };

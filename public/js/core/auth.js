@@ -437,6 +437,7 @@ export function getUserVault() {
     steamId64: '',
     personalDriveFolderId: '',
     personalDriveFolderName: '',
+    clubFolderConflict: false,
     hasPersonalAiKey: false,
     updatedAt: '',
     storage: '',

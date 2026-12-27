@@ -1,13 +1,23 @@
 /* Demo Pipeline — Personal Google Drive Streaming Upload & CS2 Data Folder Helpers */
 import fs from 'fs';
 import {
+  DRIVE_DEMO_FOLDER_ID,
   DRIVE_FILES_URL,
+  DRIVE_FOLDER_ID,
   DRIVE_UPLOAD_URL,
 } from '../../config/env.js';
 import { createError } from '../../middleware/security-headers.js';
 import { uid } from '../sheets-store.js';
 
 const DRIVE_ID_RE = /^[A-Za-z0-9_-]{10,160}$/;
+
+function isReservedClubDriveFolderId(rawId) {
+  const val = String(rawId || '').trim();
+  if (!val) return false;
+  const clubDemoId = String(DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV').trim();
+  const clubDataId = String(DRIVE_FOLDER_ID || '').trim();
+  return Boolean((clubDemoId && val === clubDemoId) || (clubDataId && val === clubDataId));
+}
 export const MAX_REPLAY_ASSET_BYTES = 16 * 1024 * 1024; // 16 MB safety ceiling for replay.bin.gz
 export const REPLAY_ASSET_MIME_TYPE = 'application/gzip';
 
@@ -81,8 +91,12 @@ export async function ensurePersonalCs2DataMatchFolder(
     if (!DRIVE_ID_RE.test(explicitMatchId)) {
       throw createError('شناسهٔ پوشهٔ مقصد در گوگل درایو معتبر نیست.', 400);
     }
+    if (isReservedClubDriveFolderId(explicitMatchId)) {
+      throw createError('این پوشه برای ذخیرهٔ شخصی مجاز نیست؛ لطفاً یک پوشهٔ «CS2 Data» مجزا انتخاب یا ایجاد کنید.', 400);
+    }
+    const cleanRoot = String(rootFolderId || '').trim();
     return {
-      rootFolderId: DRIVE_ID_RE.test(String(rootFolderId || '').trim()) ? String(rootFolderId).trim() : '',
+      rootFolderId: DRIVE_ID_RE.test(cleanRoot) && !isReservedClubDriveFolderId(cleanRoot) ? cleanRoot : '',
       folderId: explicitMatchId,
       folderName: safeMatchName,
     };
@@ -92,12 +106,15 @@ export async function ensurePersonalCs2DataMatchFolder(
   if (effectiveRootId && !DRIVE_ID_RE.test(effectiveRootId)) {
     throw createError('شناسهٔ پوشهٔ CS2 Data معتبر نیست.', 400);
   }
+  if (effectiveRootId && isReservedClubDriveFolderId(effectiveRootId)) {
+    effectiveRootId = '';
+  }
 
   const findOrCreateSubfolder = async (name, parentRef) => {
     const safeName = sanitizePersonalDriveFolderName(name, 'CS2 Data');
     const q = `name = '${escapePersonalDriveQueryValue(safeName)}' and '${escapePersonalDriveQueryValue(parentRef)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
     const listRes = await fetchFn(
-      `${DRIVE_FILES_URL}?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`,
+      `${DRIVE_FILES_URL}?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=10&supportsAllDrives=true&includeItemsFromAllDrives=true`,
       {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}` },
@@ -107,8 +124,11 @@ export async function ensurePersonalCs2DataMatchFolder(
       throw await parsePersonalDriveError(listRes, 'خطا در جست‌وجوی پوشهٔ گوگل درایو', safeName);
     }
     const listJson = await listRes.json().catch(() => ({}));
-    if (Array.isArray(listJson?.files) && listJson.files[0]?.id) {
-      return { id: String(listJson.files[0].id), name: String(listJson.files[0].name || safeName) };
+    const validMatch = (Array.isArray(listJson?.files) ? listJson.files : []).find(
+      (f) => f?.id && !isReservedClubDriveFolderId(f.id)
+    );
+    if (validMatch?.id) {
+      return { id: String(validMatch.id), name: String(validMatch.name || safeName) };
     }
 
     const createRes = await fetchFn(

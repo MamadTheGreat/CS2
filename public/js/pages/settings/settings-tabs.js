@@ -528,12 +528,17 @@ export function renderProfileTabHtml(ctx) {
 }
 
 export function renderDriveTabHtml(ctx) {
-  const { drive, isMember, busy } = ctx;
+  const { drive, userVault, isMember, busy } = ctx;
   const auth = drive?.auth || {};
   const connected = Boolean(auth.hasToken);
   const email = String(auth.email || '').trim();
   const matchCount = Array.isArray(drive?.matches) ? drive.matches.length : 0;
   const syncedAt = drive?.lastSyncedAt ? fmtDateTime(drive.lastSyncedAt) : pickLabel('Not synced yet', 'هنوز همگام نشده');
+  const activeFolderId = String(drive?.rootFolderId || userVault?.personalDriveFolderId || '').trim();
+  const activeFolderName = String(
+    drive?.rootFolderName || userVault?.personalDriveFolderName || (activeFolderId ? 'CS2 Data' : '')
+  ).trim();
+  const folderConflictCleared = Boolean(drive?.folderConflictCleared || userVault?.clubFolderConflict);
 
   const statusBadge = connected
     ? `<span class="status-label status-label--ok">${esc(pickLabel('Connected (RAM)', 'متصل (حافظهٔ موقت)'))}</span>`
@@ -541,6 +546,15 @@ export function renderDriveTabHtml(ctx) {
 
   const errorBanner = drive?.error
     ? `<div class="settings-alert settings-alert--danger" role="alert"><span>${esc(drive.error)}</span></div>`
+    : '';
+
+  const conflictBanner = folderConflictCleared
+    ? `<div class="settings-alert" role="status"><span>${esc(
+        pickLabel(
+          'A shared folder was previously linked here and has been automatically unlinked so your personal matches stay separate. Click "Create Separate CS2 Data Folder" or upload a match to use your dedicated personal folder.',
+          'یک پوشهٔ مشترک قبلاً به این حساب متصل بود و به‌طور خودکار جدا شد تا بازی‌های شخصی شما کاملاً جداگانه ذخیره شوند. برای اطمینان می‌توانید دکمهٔ «ساخت پوشهٔ مجزای CS2 Data» را بزنید.'
+        )
+      )}</span></div>`
     : '';
 
   // Strictly member-only summary sharing toggle — NEVER rendered for public_user!
@@ -598,11 +612,22 @@ export function renderDriveTabHtml(ctx) {
       </div>
 
       ${errorBanner}
+      ${conflictBanner}
 
       <div class="settings-stat-grid">
         <div class="settings-stat">
           <div class="settings-stat__label">${esc(pickLabel('Google Account', 'حساب گوگل'))}</div>
           <div class="settings-stat__value dir-ltr">${esc(email || pickLabel('Not linked', 'متصل نیست'))}</div>
+        </div>
+        <div class="settings-stat">
+          <div class="settings-stat__label">${esc(pickLabel('Active Drive Folder', 'پوشهٔ فعال درایو'))}</div>
+          <div class="settings-stat__value">
+            ${
+              activeFolderId
+                ? `<a href="https://drive.google.com/drive/folders/${encodeURIComponent(activeFolderId)}" target="_blank" rel="noopener noreferrer">${esc(activeFolderName || 'CS2 Data')} ↗</a>`
+                : esc(pickLabel('Auto (CS2 Data)', 'خودکار (CS2 Data)'))
+            }
+          </div>
         </div>
         <div class="settings-stat">
           <div class="settings-stat__label">${esc(pickLabel('Indexed Matches', 'مسابقات ذخیره‌شده'))}</div>
@@ -623,6 +648,12 @@ export function renderDriveTabHtml(ctx) {
                 ? pickLabel('Refresh Connection', 'تمدید اتصال')
                 : pickLabel('Connect Google Drive', 'اتصال گوگل درایو')
           )}
+        </button>
+        <button type="button" class="btn btn--outline btn--sm" data-st-action="drive-new-folder" ${busy.drive ? 'disabled' : ''}>
+          ${esc(pickLabel('Create Separate CS2 Data Folder', 'ساخت پوشهٔ مجزای CS2 Data'))}
+        </button>
+        <button type="button" class="btn btn--outline btn--sm" data-st-action="drive-pick-folder" ${busy.drive ? 'disabled' : ''}>
+          ${esc(pickLabel('Choose Folder from Drive', 'انتخاب پوشه از درایو'))}
         </button>
         <button type="button" class="btn btn--outline btn--sm" data-st-action="drive-switch" ${busy.drive ? 'disabled' : ''}>
           ${esc(pickLabel('Switch Account', 'تغییر حساب'))}

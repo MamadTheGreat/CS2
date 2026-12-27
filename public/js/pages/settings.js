@@ -29,9 +29,11 @@ import {
 } from '../core/auth.js';
 import {
   connectPersonalDrive,
+  createNewDriveRootFolder,
   deletePersonalDriveCs2DataFolder,
   disconnectPersonalDrive,
   getDriveState,
+  linkExistingDriveFolderWithPicker,
   loadMatchesIndex,
   loadPersonalSecretsVaultFromDrive,
   loadServerSummaryStatus,
@@ -194,6 +196,7 @@ export async function mount(container, { router } = {}) {
       needPwChange: mustChangePassword(),
       locale: getLocale(),
       drive: getDriveState(),
+      userVault: state.userVault,
       quota: state.quota,
       byok: state.byok,
       syncState,
@@ -1116,6 +1119,54 @@ export async function mount(container, { router } = {}) {
         busy.drive = false;
         render();
       }
+    } else if (action === 'drive-new-folder') {
+      const ok = await showConfirmModal({
+        title: pickLabel('Create a separate CS2 Data folder?', 'ساخت پوشهٔ مجزای CS2 Data؟'),
+        message: pickLabel(
+          'A brand-new independent "CS2 Data" folder will be created in your Google Drive root and set as your personal workspace folder. Existing files in other folders will stay untouched.',
+          'یک پوشهٔ جدید و مستقل با نام «CS2 Data» در ریشهٔ گوگل درایو شما ساخته و به‌عنوان مسیر ذخیرهٔ بازی‌های شخصی تنظیم می‌شود. فایل‌های قبلی در سایر پوشه‌ها دست‌نخورده باقی می‌مانند.'
+        ),
+        confirmText: pickLabel('Create Folder', 'ساخت پوشهٔ مجزا'),
+        cancelText: pickLabel('Cancel', 'انصراف'),
+      });
+      if (!ok) return;
+      busy.drive = true;
+      render();
+      try {
+        await createNewDriveRootFolder({ allowReplaceSaved: true, forceCreateNew: true });
+        toast(
+          pickLabel(
+            'A separate "CS2 Data" folder was created and linked to your personal workspace.',
+            'پوشهٔ مجزای «CS2 Data» ساخته و به فضای شخصی شما متصل شد.'
+          ),
+          'ok'
+        );
+      } catch (err) {
+        toast(err?.message || pickLabel('Failed to create CS2 Data folder.', 'ساخت پوشهٔ مجزای CS2 Data ناموفق بود.'), 'danger');
+      } finally {
+        busy.drive = false;
+        render();
+      }
+    } else if (action === 'drive-pick-folder') {
+      busy.drive = true;
+      render();
+      try {
+        const picked = await linkExistingDriveFolderWithPicker();
+        if (picked && !picked.cancelled) {
+          toast(
+            pickLabel(
+              `Folder "${picked.folderName || 'CS2 Data'}" linked (${picked.matchesCount || 0} matches).`,
+              `پوشهٔ «${picked.folderName || 'CS2 Data'}» با موفقیت متصل شد (${fmtDigits(picked.matchesCount || 0)} مسابقه).`
+            ),
+            'ok'
+          );
+        }
+      } catch (err) {
+        toast(err?.message || pickLabel('Could not select Google Drive folder.', 'انتخاب پوشه از گوگل درایو ناموفق بود.'), 'danger');
+      } finally {
+        busy.drive = false;
+        render();
+      }
     } else if (action === 'delete-account') {
       const ok = await showConfirmModal({
         title: pickLabel('Permanently delete your account?', 'حذف دائمی حساب کاربری؟'),
@@ -1405,7 +1456,7 @@ export async function mount(container, { router } = {}) {
     const quotaOnly = keys.length > 0 && keys.every((k) => k === 'quota');
     if (quotaOnly && activeTab === 'profile') return;
     render();
-  }, ['session', 'quota', 'byok', 'steamProfile']);
+  }, ['session', 'quota', 'byok', 'steamProfile', 'userVault']);
   const unsubDrive = subscribeDriveState(() => {
     if (activeTab === 'profile') return;
     render();

@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  DRIVE_DEMO_FOLDER_ID,
   DRIVE_FOLDER_ID,
   DRIVE_FILES_URL,
   DRIVE_UPLOAD_URL,
@@ -436,25 +437,38 @@ export function sanitizeVaultSteamId(raw) {
   return val;
 }
 
+export function isReservedClubDriveFolderId(rawId) {
+  const val = String(rawId || '').trim();
+  if (!val) return false;
+  const clubDemoId = String(DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV').trim();
+  const clubDataId = String(DRIVE_FOLDER_ID || '').trim();
+  return Boolean((clubDemoId && val === clubDemoId) || (clubDataId && val === clubDataId));
+}
+
 export function sanitizeVaultDriveFolderId(raw) {
   const val = String(raw ?? '').trim();
   if (!val) return '';
   if (!DRIVE_FOLDER_ID_RE.test(val)) {
     throw createError('شناسهٔ پوشه گوگل درایو نامعتبر است.', 400);
   }
+  if (isReservedClubDriveFolderId(val)) {
+    throw createError('این پوشه برای ذخیرهٔ شخصی مجاز نیست؛ لطفاً در گوگل درایو یک پوشهٔ «CS2 Data» مجزا انتخاب یا ایجاد کنید.', 400);
+  }
   return val;
 }
 
-export function toPublicUserVaultView(entry, { storage = cachedStorage } = {}) {
+export function toPublicUserVaultView(entry, { storage = cachedStorage, clubFolderConflict = false } = {}) {
   const src = entry && typeof entry === 'object' ? entry : {};
   const normalizedStorage =
     storage === 'admin_drive' || storage === 'admin_sheets' ? storage : 'local_fallback';
+  const rawFolderId = String(src.personalDriveFolderId || '').trim();
+  const conflict = Boolean(clubFolderConflict || isReservedClubDriveFolderId(rawFolderId));
+  const safeFolderId = !conflict && DRIVE_FOLDER_ID_RE.test(rawFolderId) ? rawFolderId : '';
   return {
     steamId64: STEAM_ID64_RE.test(String(src.steamId64 || '')) ? String(src.steamId64) : '',
-    personalDriveFolderId: DRIVE_FOLDER_ID_RE.test(String(src.personalDriveFolderId || ''))
-      ? String(src.personalDriveFolderId)
-      : '',
-    personalDriveFolderName: clean(src.personalDriveFolderName || '', 80),
+    personalDriveFolderId: safeFolderId,
+    personalDriveFolderName: safeFolderId ? clean(src.personalDriveFolderName || '', 80) : '',
+    clubFolderConflict: conflict,
     hasPersonalAiKey: Boolean(src.personalAiKey && String(src.personalAiKey).trim()),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
     storage: normalizedStorage,
@@ -485,10 +499,11 @@ export async function updateUserVaultRecord(qUid, patch = {}) {
     const existing = doc.entries?.[slotKey] ? decryptUserVaultPayload(doc.entries[slotKey], safeUid) || {} : {};
     const nowIso = new Date().toISOString();
 
+    const existingFolderReserved = isReservedClubDriveFolderId(existing.personalDriveFolderId);
     const next = {
       steamId64: existing.steamId64 || '',
-      personalDriveFolderId: existing.personalDriveFolderId || '',
-      personalDriveFolderName: existing.personalDriveFolderName || '',
+      personalDriveFolderId: existingFolderReserved ? '' : (existing.personalDriveFolderId || ''),
+      personalDriveFolderName: existingFolderReserved ? '' : (existing.personalDriveFolderName || ''),
       personalAiKey: existing.personalAiKey || '',
       personalAiKeyLastTestOk: existing.personalAiKeyLastTestOk !== false,
       personalAiKeyLastTestedAt: existing.personalAiKeyLastTestedAt || '',
@@ -609,6 +624,17 @@ export async function hydrateUserVaultIntoSession(qUid, { forceRefresh = false }
         });
       } catch {
         // Ignore invalid persisted key format; user can re-save
+      }
+    }
+    if (entry?.personalDriveFolderId && isReservedClubDriveFolderId(entry.personalDriveFolderId)) {
+      try {
+        const cleaned = await updateUserVaultRecord(safeUid, {
+          personalDriveFolderId: '',
+          personalDriveFolderName: '',
+        });
+        return toPublicUserVaultView(cleaned.entry, { storage: cleaned.storage, clubFolderConflict: true });
+      } catch {
+        return toPublicUserVaultView(entry, { storage, clubFolderConflict: true });
       }
     }
     return toPublicUserVaultView(entry, { storage });
