@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۸ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v5.0` ([`docs/archive/STATUS_V5.md`](./docs/archive/STATUS_V5.md) — `۵۹ / ۵۹ ✅`) + ارتقاهای پس از آن (نوار/دکمهٔ واضح قطع اتصال Google Drive، بلور لودینگ صفحه، Tooltip فازهای اسموک در رادار، فعال‌سازی Ghost در تمام راندها، هماهنگ‌سازی شمارندهٔ یوتیلیتی رادار، منوی پشتهٔ اسکرول‌دار رویدادهای هم‌پوشان و پاک‌سازی ریشهٔ پروژه — سرویس‌ورکر **`cs2-lobby-pwa-v138`**)  
-> **فاز فعلی پروژه:** 🟡 **فاز ۱ تکمیل شد (`۹ / ۹ ✅`) · فاز ۲ در حال اجرا (`۱۲ / ۱۵ ✅` · گام‌های `۲.۱`، `۲.۲`، `۲.۳` و `۲.۴` تکمیل و گام `۲.۵` فعال)** · پیشرفت کل: **`۲۱ / ۷۲ ✅` (`۲۹٪`)**  
-> **وضعیت اجرایی:** ✅ **اقدام `۲.۴.۳` (تکمیل گام `۲.۴` `۳ / ۳ ✅` — به‌روزرسانی `public/js/components/swing-chart.js`، tooltipهای `fa`/`en`، اسکیمای `winProbFactors` و `node_pipeline.mjs` برای نمایش شفاف عوامل مؤثر هر نقطهٔ احتمال برد همراه توضیح مشارکت تیمی پلنت/دیفیوز) با موفقیت تکمیل شد** (سرویس‌ورکر **`cs2-lobby-pwa-v150`**)؛ **اقدام عملی بعدی: `۲.۵.۱`** — ساخت `/demo-extractor/tests/metrics_reconciliation_test.mjs` برای چک خودکار قوانین جمع‌شوندگی و تطبیق متقابل آمارها.  
+> **فاز فعلی پروژه:** 🟡 **فاز ۱ تکمیل شد (`۹ / ۹ ✅`) · فاز ۲ تکمیل شد (`۱۵ / ۱۵ ✅`) · فاز ۳ در حال اجرا (`۱۱ / ۱۴ 🟡` — گام `۳.۱`: `۳/۳ ✅` · گام `۳.۲`: `۳/۳ ✅` · گام `۳.۳`: `۳/۳ ✅` · گام `۳.۴`: `۲/۳ 🟡`)** · پیشرفت کل: **`۳۵ / ۷۲ ✅` (`۴۹٪`)**  
+> **وضعیت اجرایی:** ✅ **اقدام `۳.۴.۲` با موفقیت تکمیل شد** — افزودن برچسب قطعی `null`-safe `round_outcome_reason` (`۹` علت تاکتیکی) در `node_pipeline.mjs` و هر دو اسکیمای `overview`/`deep` + نمایش آن در تب نمای کلی مسابقه (tooltip تایم‌لاین راندها، نوار خلاصه دلایل و مودال نقطهٔ عطف) با کلیدهای متقارن `fa`/`en` (`roundOutcome`) (سرویس‌ورکر **`cs2-lobby-pwa-v153`**)؛ **اقدام عملی بعدی: `۳.۴.۳`** — همگام‌سازی فیلترها، رنگ‌بندی و tooltip دلایل `Model C` در `public/radar-map.js` و صفحهٔ جزئیات بازی (`fa`/`en`).  
 > **مستندات فنی مکمل `v6.0`:** [`V6_PHASE1_SECURITY_SPEC.md`](./docs/V6_PHASE1_SECURITY_SPEC.md) · [`V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md) · [`V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md) · [`V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md) · [`V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/V6_PHASE5_STRAT_BOARD_SPEC.md) · [`V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -77,12 +77,12 @@
 | فاز | عنوان فاز | گام‌ها | اقدامات | انجام‌شده | وضعیت |
 | :---: | :--- | :---: | :---: | :---: | :---: |
 | **۱** | معماری امنیتی یکپارچه (`Security-by-Default`) | ۳ | ۹ | ۹ / ۹ | ✅ تکمیل شده |
-| **۲** | حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند | ۵ | ۱۵ | ۱۲ / ۱۵ | 🟡 در حال اجرا |
-| **۳** | موتور درک عمیق تاکتیکی CS2 | ۵ | ۱۴ | ۰ / ۱۴ | ⚪ در انتظار |
+| **۲** | حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند | ۵ | ۱۵ | ۱۵ / ۱۵ | ✅ تکمیل شده |
+| **۳** | موتور درک عمیق تاکتیکی CS2 | ۵ | ۱۴ | ۱۱ / ۱۴ | 🟡 در حال اجرا |
 | **۴** | مستر پرامپت واحد مربی، بافت مشترک و بازپخش ۲بعدی | ۴ | ۱۲ | ۰ / ۱۲ | ⚪ در انتظار |
 | **۵** | بلوغ کامل تخته تاکتیک (`فردی → گروهی`) | ۶ | ۱۶ | ۰ / ۱۶ | ⚪ در انتظار |
 | **۶** | ممیزی نهایی، آزمون یکپارچه و همگام‌سازی مستندات | ۲ | ۶ | ۰ / ۶ | ⚪ در انتظار |
-| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v6.0`** | **۲۵** | **۷۲** | **۲۱ / ۷۲** | **۲۹٪** |
+| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v6.0`** | **۲۵** | **۷۲** | **۳۵ / ۷۲** | **۴۹٪** |
 
 ---
 
@@ -108,7 +108,7 @@
 
 ---
 
-### فاز ۲ — حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند · `۱۲ / ۱۵` 🟡
+### فاز ۲ — حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند · `۱۵ / ۱۵` ✅
 *سند مرجع:* [`/docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md)
 
 #### گام ۲.۱ — ممیزی آمارهای پایهٔ نبرد و بقا · `۳ / ۳` ✅
@@ -131,34 +131,34 @@
 - [x] **`2.4.2`** ایجاد تست کالیبراسیون اختصاصی `demo-extractor/tests/win_prob_calibration_test.mjs` (مقایسهٔ سناریوهای `4s` vs `30s`، `Full Buy` vs `Eco`، `Kit/HP` و قیود `0..100` و `CT+T=100`).
 - [x] **`2.4.3`** به‌روزرسانی `public/js/components/swing-chart.js` و tooltipهای `fa`/`en` برای نمایش شفاف عوامل مؤثر هر نقطهٔ احتمال برد.
 
-#### گام ۲.۵ — تطبیق متقابل و ممیزی مرجع (`Golden Match Audit`) · `۰ / ۳` ⚪
-- [ ] **`2.5.1`** ساخت `demo-extractor/tests/metrics_reconciliation_test.mjs` برای چک خودکار جمع‌شوندگی (کیل تیم، یوتیلیتی، Hitbox و تطبیق داشبورد ↔ جزئیات ↔ رادار).
-- [ ] **`2.5.2`** اجرای ممیزی کامل روی فیکسچرهای مرجع و ۶ دموی واقعی `Test-Demo-Fixture` (به‌ویژه **`Nuke.prime.dem.bz2`** دوطبقه، **`Anubis.prime.dem.bz2`**، `Dust2-prime`، `Inferno-prime` و دو دموی کلاب) و ثبت/رفع هر تناقض کشف‌شده.
-- [ ] **`2.5.3`** تکمیل تست‌های `null`-safe روی دموهای قدیمی/ناقص (`scoreboard-only` و `overview-only`).
+#### گام ۲.۵ — تطبیق متقابل و ممیزی مرجع (`Golden Match Audit`) · `۳ / ۳` ✅
+- [x] **`2.5.1`** ساخت `demo-extractor/tests/metrics_reconciliation_test.mjs` برای چک خودکار جمع‌شوندگی (کیل تیم، یوتیلیتی، Hitbox و تطبیق داشبورد ↔ جزئیات ↔ رادار).
+- [x] **`2.5.2`** اجرای ممیزی کامل روی فیکسچرهای مرجع و ۶ دموی واقعی `Test-Demo-Fixture` (به‌ویژه **`Nuke.prime.dem.bz2`** دوطبقه، **`Anubis.prime.dem.bz2`**، `Dust2-prime`، `Inferno-prime` و دو دموی کلاب) و ثبت/رفع هر تناقض کشف‌شده.
+- [x] **`2.5.3`** تکمیل تست‌های `null`-safe روی دموهای قدیمی/ناقص (`scoreboard-only` و `overview-only`).
 
 ---
 
-### فاز ۳ — موتور درک عمیق تاکتیکی CS2 · `۰ / ۱۴` ⚪
+### فاز ۳ — موتور درک عمیق تاکتیکی CS2 · `۱۱ / ۱۴` 🟡
 *سند مرجع:* [`/docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md)
 
-#### گام ۳.۱ — لایهٔ دانش فضایی ۹ مپ اصلی (`Spatial Map Knowledge`) · `۰ / ۳` ⚪
-- [ ] **`3.1.1`** تعریف اسکیمای `/demo-extractor/data/map_tactics/<map>.json` (`choke_points`, `bombsite_entrances`, `common_holds`, `key_sightlines`, `retake_lanes`, برچسب طبقه).
-- [ ] **`3.1.2`** تولید فایل‌های کالیبره‌شدهٔ اولیهٔ دانش فضایی برای هر ۹ مپ اصلی هم‌تراز با مختصات `[0..1024]` رادار.
-- [ ] **`3.1.3`** ساخت هلپر خالص `demo-extractor/tactical_geometry.mjs` (تشخیص گلوگاه، خط دید مسدود با اسموک و فاصلهٔ هم‌تیمی در یک طبقه).
+#### گام ۳.۱ — لایهٔ دانش فضایی ۹ مپ اصلی (`Spatial Map Knowledge`) · `۳ / ۳` ✅
+- [x] **`3.1.1`** تعریف اسکیمای `/demo-extractor/data/map_tactics/<map>.json` (`choke_points`, `bombsite_entrances`, `common_holds`, `key_sightlines`, `retake_lanes`, برچسب طبقه).
+- [x] **`3.1.2`** تولید فایل‌های کالیبره‌شدهٔ اولیهٔ دانش فضایی برای هر ۹ مپ اصلی هم‌تراز با مختصات `[0..1024]` رادار.
+- [x] **`3.1.3`** ساخت هلپر خالص `demo-extractor/tactical_geometry.mjs` (تشخیص گلوگاه، خط دید مسدود با اسموک و فاصلهٔ هم‌تیمی در یک طبقه).
 
-#### گام ۳.۲ — تشخیص‌گر رفتار زمانی حریف و هم‌تیمی (`5–8s Window`) · `۰ / ۳` ⚪
-- [ ] **`3.2.1`** ساخت تحلیل‌گر پنجرهٔ زمانی `5–8s` پس از فرود `Smoke` و `Molotov/Inc` (`enemy_halted`, `enemy_retreated`, `enemy_rerouted`, `push_delayed_sec`, `pushed_through_smoke`).
-- [ ] **`3.2.2`** محاسبهٔ زمینهٔ پشتیبانی هم‌تیمی هنگام هر مرگ (`teammate_nearest_m`, `tradeable_window`, `crossfire_support`).
-- [ ] **`3.2.3`** محاسبهٔ سرعت چرخش (`rotation_lag_sec`) و تایمینگ ریتیک در برابر تایمر C4.
+#### گام ۳.۲ — تشخیص‌گر رفتار زمانی حریف و هم‌تیمی (`5–8s Window`) · `۳ / ۳` ✅
+- [x] **`3.2.1`** ساخت تحلیل‌گر پنجرهٔ زمانی `5–8s` پس از فرود `Smoke` و `Molotov/Inc` (`enemy_halted`, `enemy_retreated`, `enemy_rerouted`, `push_delayed_sec`, `pushed_through_smoke`).
+- [x] **`3.2.2`** محاسبهٔ زمینهٔ پشتیبانی هم‌تیمی هنگام هر مرگ (`teammate_nearest_m`, `tradeable_window`, `crossfire_support`).
+- [x] **`3.2.3`** محاسبهٔ سرعت چرخش (`rotation_lag_sec`) و تایمینگ ریتیک در برابر تایمر C4.
 
-#### گام ۳.۳ — موتور ترکیبی ارزیابی یوتیلیتی (`Model C — Hybrid`) · `۰ / ۳` ⚪
-- [ ] **`3.3.1`** ساخت `demo-extractor/utility_effectiveness.mjs` برای هر ۵ نوع نارنجک (ردهٔ ۴سطحی + تگ دلیل + امتیاز شرطی `0..100` `null`-safe + `confidence`).
-- [ ] **`3.3.2`** اتصال `utility_effectiveness.mjs` به `node_pipeline.mjs` و افزودن فیلدهای اختیاری جدید به اسکیمای `overview` و `deep`.
-- [ ] **`3.3.3`** ساخت تست واحد `demo-extractor/tests/utility_model_c_test.mjs` با تمام سناریوهای کلاسیک CS2 (از جمله مولی ضدراش با `0` دمیج و دمو بدون اسنپ‌شات → `score: null`).
+#### گام ۳.۳ — موتور ترکیبی ارزیابی یوتیلیتی (`Model C — Hybrid`) · `۳ / ۳` ✅
+- [x] **`3.3.1`** ساخت `demo-extractor/utility_effectiveness.mjs` برای هر ۵ نوع نارنجک (ردهٔ ۴سطحی + تگ دلیل + امتیاز شرطی `0..100` `null`-safe + `confidence`).
+- [x] **`3.3.2`** اتصال `utility_effectiveness.mjs` به `node_pipeline.mjs` و افزودن فیلدهای اختیاری جدید به اسکیمای `overview` و `deep`.
+- [x] **`3.3.3`** ساخت تست واحد `demo-extractor/tests/utility_model_c_test.mjs` با تمام سناریوهای کلاسیک CS2 (از جمله مولی ضدراش با `0` دمیج و دمو بدون اسنپ‌شات → `score: null`).
 
-#### گام ۳.۴ — تحلیل زمینهٔ راند و علت برد/باخت · `۰ / ۳` ⚪
-- [ ] **`3.4.1`** ارتقای `server/services/demo-insights/mistakes.js` با بافت کامل راند (`buy_tier`, `man_diff`, `phase`, `time_left_sec`, `tradeable_window`).
-- [ ] **`3.4.2`** افزودن برچسب قطعی `round_outcome_reason` برای علت تاکتیکی برد/باخت هر راند و نمایش آن در نمای کلی مسابقه.
+#### گام ۳.۴ — تحلیل زمینهٔ راند و علت برد/باخت · `۲ / ۳` 🟡
+- [x] **`3.4.1`** ارتقای `server/services/demo-insights/mistakes.js` با بافت کامل راند (`buy_tier`, `man_diff`, `phase`, `time_left_sec`, `tradeable_window`).
+- [x] **`3.4.2`** افزودن برچسب قطعی `round_outcome_reason` برای علت تاکتیکی برد/باخت هر راند و نمایش آن در نمای کلی مسابقه.
 - [ ] **`3.4.3`** همگام‌سازی فیلترها، رنگ‌بندی و tooltip دلایل `Model C` در `public/radar-map.js` و صفحهٔ جزئیات بازی (`fa`/`en`).
 
 #### گام ۳.۵ — استخراج یک‌بارهٔ `critical_moments` و برگهٔ حقایق تاکتیکی · `۰ / ۲` ⚪
@@ -241,6 +241,126 @@
 ---
 
 ## ۶. لاگ اجرا و تغییرات (`Execution Log`)
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.4.2` (گام `3.4`: `۲ / ۳ 🟡` — برچسب قطعی `round_outcome_reason` و نمایش در نمای کلی مسابقه):**
+  - **اسکیما و پایپ‌لاین:** افزودن `$defs.roundOutcomeReason` (`9` علت تاکتیکی + `null`: `time_expired`, `eco_upset`, `clutch_win`, `retake_success`, `retake_denied`, `site_execute_success`, `utility_gap`, `opening_advantage`, `untraded_isolation`) و فیلد اختیاری `round_outcome_reason` در `roundOverview` (`cs2-ai-overview.schema.json`) و `outcome` (`cs2-ai-deep.schema.json`) + تابع قطعی `classifyRoundOutcomeReason` در `/demo-extractor/node_pipeline.mjs` (با حفظ `null` در راند چاقو یا نبود شواهد کافی).
+  - **رابط کاربری و دوزبانه‌سازی:** افزودن `ROUND_OUTCOME_REASONS` و `formatRoundOutcomeReason` در `/public/js/pages/matches/matches-data.js`، نمایش نوار خلاصهٔ دلایل تاکتیکی و tooltip تایم‌لاین راندها در `/public/js/pages/matches/matches-views.js`، نمایش علت در مودال نقطهٔ عطف (`/public/js/pages/matches.js`)، استایل منطقی RTL/LTR در `/public/css/pages/matches.css` و کلیدهای متقارن `fa`/`en` در `/public/i18n/i18n.js` (`roundOutcome`).
+  - **PWA و گیت‌ها:** ارتقای `/public/sw.js` به **`cs2-lobby-pwa-v153`**. تست‌ها: `i18n:check` (`3112 / 205`)، `build`/`lint` (`138 JS`)، `smoke_contract --strict` (`218 passed`)، `security_redteam --strict` (`42/42`)، `v5_schema_contract` (`11/11`, `overview $defs=60, deep $defs=40`)، `calibration_audit` (`21/21`, `MAE=0.3ms`)، `firestore.rules.test.ts` (`14 pass, 257 expect()`).
+  - **فایل‌های دست‌خورده:** `demo-extractor/Schema for AI/cs2-ai-overview.schema.json`، `demo-extractor/Schema for AI/cs2-ai-deep.schema.json`، `demo-extractor/node_pipeline.mjs`، `public/i18n/i18n.js`، `public/js/pages/matches/matches-data.js`، `public/js/pages/matches/matches-views.js`، `public/js/pages/matches.js`، `public/css/pages/matches.css`، `public/sw.js`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`3.4.3`** — همگام‌سازی فیلترها، رنگ‌بندی و tooltip دلایل `Model C` در `public/radar-map.js` و صفحهٔ جزئیات بازی (`fa`/`en`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.4.1` (آغاز گام `3.4` — ارتقای `mistakes.js` با بافت کامل راند):**
+  - **توسعهٔ `/server/services/demo-insights/mistakes.js` (حفظ صفر import و `cycles: 0`):** افزودن `normalizeBuyTier`، `buildMistakeRoundContext`، ردیابی زمانی `alive` (`man_diff`)، اتصال اختیاری `deathContextsByEventId` / `tradeable_window` و الصاق `round_context` (`buy_tier`, `man_diff`, `phase`, `time_left_sec`, `tradeable_window`, `context_tags`) روی خطاهای راندی.
+    - قواعد تعدیل و حذف واقعی CS2: حذف `LATE_RETAKE_NO_TIME` در موقعیت `Save` / `man_diff <= -2`، حذف `CAUGHT_WITH_UTILITY` در `1v4/1v5` (`man_diff <= -3`) و کاهش شدت روی `force`/`half`، تعدیل `UNTRADED_EARLY_DEATH` در `eco`/`pistol`/`man_disadvantage`/`tradeable_window=true` (و برچسب `isolated_death` روی مرگ ایزولهٔ متوازن)، و کاهش شدت `EXPOSED_BOMB_PLANT` در پلنت لحظه‌آخری (`<=8s`)، اکونومی یا کمبود نفر.
+  - **همگام‌سازی اسکیما و Barrel:** افزودن اختیاری `mistakeRoundContext` و `round_context` به `mistakeRecord` در هر دو اسکیمای `cs2-ai-overview.schema.json` و `cs2-ai-deep.schema.json` + re-export `normalizeBuyTier` و `buildMistakeRoundContext` در `/server/services/demo-insights.js`.
+  - **فایل‌های دست‌خورده:** `server/services/demo-insights/mistakes.js`، `server/services/demo-insights.js`، `demo-extractor/Schema for AI/cs2-ai-overview.schema.json`، `demo-extractor/Schema for AI/cs2-ai-deep.schema.json`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.4.2`** — افزودن برچسب قطعی `round_outcome_reason` برای علت تاکتیکی برد/باخت هر راند و نمایش آن در نمای کلی مسابقه.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.3.3` و پایان گام `3.3` (`۳ / ۳ ✅` — تست جامع واحد و پایپ‌لاین `Model C`):**
+  - **ساخت `/demo-extractor/tests/utility_model_c_test.mjs` (`۱۶ / ۱۶ ✅`):** پوشش کامل هر ۵ خانوادهٔ نارنجک در سناریوهای کلاسیک CS2 (مولی ضدراش `0` دمیج با `playerTicks` واقعی روی `de_inferno`، مولی/اسموک `midair_pop`، اسموک دهانهٔ شلوغ vs پیشگیرانه vs عبور از دود vs خالی vs بی‌اثر، فلش `2.6s+kill`/اسیست vs `0.3s` (`score: null`) vs تیم‌فلش/خودفلش/جریمهٔ مختلط، `HE smoke_break`/دمیج بالا/چیپ/صفر/`null`، `decoy` پیش‌فرض `null`/بیت/دمیج)، ایزوله‌سازی عمودی `de_nuke` (`upper` vs `lower`)، خلاصهٔ دسته‌ای با حذف `null` از میانگین، تست E2E `node_pipeline.mjs` روی ۳ فیکسچر مرجع و ۶ تست رد منفی اسکیما.
+  - **اتصال به گیت رگرسیون:** ثبت به‌عنوان **`Regression [150]`** در `/demo-extractor/tests/smoke_contract_test.mjs`.
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `demo-extractor/tests/utility_model_c_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.4.1`** — ارتقای `server/services/demo-insights/mistakes.js` با بافت کامل راند (`buy_tier`, `man_diff`, `phase`, `time_left_sec`, `tradeable_window`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.3.2` (اتصال `Model C` به `node_pipeline.mjs` و اسکیماهای `overview`/`deep`):**
+  - **به‌روزرسانی اسکیماها (کاملاً اختیاری و سازگار عقب‌رو):**
+    - `/demo-extractor/Schema for AI/cs2-ai-deep.schema.json`: افزودن `$defs`های `utilityTierCounts`، `utilityModelCSummary` و `utilityEvidence`؛ افزودن فیلدهای اختیاری `utility_model_version`، `utility_impact_tier`، `utility_score` (`0..100` یا `null`)، `utility_confidence`، `reason_tags` و `evidence` به `utilityThrow` و افزودن `model_c_summary` به `roundUtilitySummary`.
+    - `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json`: افزودن `$defs`های `utilityTierCounts` و `utilityModelCSummary` و فیلد اختیاری `model_c_summary` به `playerUtilitySummary`، `summary.utility_summary` و `summary.utility_summary.by_team[]`.
+  - **اتصال به `/demo-extractor/node_pipeline.mjs`:** فراخوانی `evaluateRoundUtilityEffectiveness` روی تمام راندهای غیرچاقو با `playerTicks` استخراج‌شده از `replayRowsByRound`، غنی‌سازی موقت `flash_assists` (پنجرهٔ `3.5s`) و `smoke_break` (برخورد HE در شعاع `220u` هم‌طبقه از اسموک فعال)، حفظ کامل فیلدهای قبلی (`failed`, `effective`) و تجمیع `model_c_summary` در سطوح راند/بازیکن/تیم/مسابقه (بدون تولید آن روی دموهای فاقد پرتاب نارنجک).
+  - **اعتبارسنجی فیکسچرهای مرجع:** `mirage_ot_reference` (`throws=6, mc=6, avg=43.2`)، `inferno_regulation_reference` (`throws=0, matchMc=undefined`) و `v4_mechanics_replay_reference` (`throws=6, mc=6, avg=26.6`) — صفر خطای اسکیما، جمع دقیق رده‌ها و `utility_score === null` برای `neutral_insufficient`.
+  - **فایل‌های دست‌خورده:** `demo-extractor/Schema for AI/cs2-ai-deep.schema.json`، `demo-extractor/Schema for AI/cs2-ai-overview.schema.json`، `demo-extractor/node_pipeline.mjs`، `demo-extractor/tests/smoke_contract_test.mjs` (همگام‌سازی سقف `13A` به `<44KB` برای `model_c_summary`)، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.3.3`** — ساخت تست واحد `demo-extractor/tests/utility_model_c_test.mjs` با تمام سناریوهای کلاسیک CS2 (از جمله مولی ضدراش با `0` دمیج و دمو بدون اسنپ‌شات → `score: null`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.3.1` (آغاز گام `3.3` — ساخت موتور ترکیبی ارزیابی یوتیلیتی `Model C`):**
+  - **ساخت `/demo-extractor/utility_effectiveness.mjs` (`UTILITY_MODEL_VERSION = 'model_c_1.0.0'`):** ارزیابی قطعی و بدون مصرف توکن AI برای تمام ۵ خانوادهٔ نارنجک (`smokegrenade`، `molotov_inc`، `flashbang`، `hegrenade`، `decoy`) همراه توابع `evaluateUtilityThrow` و پردازش دسته‌ای `evaluateRoundUtilityEffectiveness`.
+    - رده‌بندی ۴سطحی (`direct_impact`، `tactical_denial`، `neutral_insufficient`، `wasted_failed`)، اجبار ساختاری `utility_score === null` هنگام `neutral_insufficient`، نگهداری `legacy_failed`، `utility_confidence` (`high`/`medium`/`low`/`none`)، `reason_tags` و ساختار `evidence` کامل (متصل به `tactical_behavior.mjs` و `tactical_geometry.mjs`).
+    - رفع مورد مرزی `evaluateSmoke` برای تمایز `pushed_through_smoke` خارج از گلوگاه ثبت‌شده (`tactical_denial` به‌جای `empty_zone`) و تفکیک `enemy_unaffected` از `empty_zone`.
+  - **اعتبارسنجی رفتاری و E2E:** عبور موفق ۲۷/۲۷ سناریوی واحد (شامل مولی ضدراش `0` دمیج، مولی/اسموک `midair_pop`، اسموک دهانهٔ شلوغ vs پیشگیرانه vs عبور از دود، فلش `2.6s+kill` vs `0.3s` vs تیم‌فلش، `HE smoke_break`/چیپ/پوچ، `decoy`، `null`-safe و خلاصهٔ دسته‌ای) + تست E2E با اسنپ‌شات واقعی `world` روی `de_inferno`.
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `demo-extractor/utility_effectiveness.mjs`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.3.2`** — اتصال `utility_effectiveness.mjs` به `node_pipeline.mjs` و افزودن فیلدهای اختیاری جدید به اسکیمای `overview` و `deep`.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.2.3` و پایان گام `3.2` (`۳ / ۳ ✅` — سرعت چرخش و تایمینگ ریتیک در برابر تایمر C4):**
+  - **توسعهٔ `/demo-extractor/tactical_behavior.mjs`:** افزودن `analyzeRotationAndRetakeTiming` (پشتیبانی از هر دو محرک `plant` و `bomb_spotted`، تطبیق خودکار با `retake_lanes` در فایل‌های `map_tactics/<map>.json`، و محاسبهٔ `rotation_lag_sec`, `min_rotation_lag_sec`, `avg_rotation_lag_sec`, `retake_arrival_sec`, `c4_remaining_at_arrival_sec`, `defuse_feasible_at_arrival` با تفکیک `kit 5s` / `no-kit 10s` و برچسب‌های `fast_retake`/`on_time_retake`/`late_retake`/`impossible_c4_window`/`no_rotation_save`/`already_on_site`/`unknown`).
+  - **گسترش `/demo-extractor/tests/tactical_behavior_test.mjs` (`۱۹ / ۱۹ ✅` و همگام‌سازی `Regression [149]` در `smoke_contract_test.mjs`):** ۶ دسته آزمون جدید شامل ریتیک سریع با تطبیق مسیر `inferno_retake_b_ct`، ریتیک دیرهنگام `7s`، پنجرهٔ مرزی `7s` باقی‌ماندهٔ C4 (با کیت ممکن vs بدون کیت غیرممکن)، سیو/عدم چرخش و حضور قبلی روی سایت، چرخش دوطبقهٔ `lower → upper` در `de_nuke` و `null`-safe.
+  - **فایل‌های دست‌خورده:** `demo-extractor/tactical_behavior.mjs`، `demo-extractor/tests/tactical_behavior_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.3.1`** — ساخت `demo-extractor/utility_effectiveness.mjs` برای هر ۵ نوع نارنجک (ردهٔ ۴سطحی + تگ دلیل + امتیاز شرطی `0..100` `null`-safe + `confidence`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.2.2` (محاسبهٔ زمینهٔ پشتیبانی هم‌تیمی هنگام هر مرگ):**
+  - **توسعهٔ `/demo-extractor/tactical_behavior.mjs`:** افزودن `analyzeDeathSupportContext` و `analyzeRoundDeathContexts` (همراه فیلتر زمانی اسموک‌های فعال `[bloom_tick, expire_tick]`).
+    - محاسبهٔ دقیق `teammate_nearest_m`، `tradeable_window` (آستانهٔ `12m` هم‌طبقه)، `crossfire_support` (زاویهٔ `≥ 25°` یا استک نزدیک `≤ 7m` تا `20m` بدون انسداد اسموک)، `smoke_blocked_support` و برچسب قطعی `support_classification` (`traded` / `clutch_solo` / `crossfire_supported` / `tradeable` / `isolated_untradeable` / `unknown`).
+    - انضباط کامل `null`-safe روی نبود `attacker_position` یا اسنپ‌شات و جداسازی کامل طبقات `upper`/`lower` روی `de_nuke`.
+  - **گسترش `/demo-extractor/tests/tactical_behavior_test.mjs` (`۱۳ / ۱۳ ✅` و همگام‌سازی `Regression [149]` در `smoke_contract_test.mjs`):** ۵ دسته آزمون جدید برای کراس‌فایر شفاف، انسداد با اسموک، تفکیک `isolated_untradeable`/`clutch_solo`/`traded`، جداسازی عمودی `de_nuke` و `null`-safe/فیلتر زمانی اسموک.
+  - **فایل‌های دست‌خورده:** `demo-extractor/tactical_behavior.mjs`، `demo-extractor/tests/tactical_behavior_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.2.3`** — محاسبهٔ سرعت چرخش (`rotation_lag_sec`) و تایمینگ ریتیک در برابر تایمر C4.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.2.1` (آغاز گام `3.2` — تحلیل‌گر پنجرهٔ زمانی `5–8s` پس از فرود `Smoke` و `Molotov/Inc`):**
+  - **ساخت `/demo-extractor/tactical_behavior.mjs` (ماژول خالص روی `tactical_geometry.mjs`):**
+    - پیاده‌سازی `buildPlayerTrackIndex` (سازگار با `snapshots`، `playerTicks` و قالب `snapshots_by_player` در `deep.json`)، `normalizeUtilityFamily`، `analyzeUtilityBehaviorWindow` و پردازش دسته‌ای `analyzeRoundUtilityWindows`.
+    - تشخیص دقیق رفتارهای هم‌طبقه در پنجرهٔ `[5..8s]`: `enemy_halted`، `enemy_retreated`، `enemy_rerouted`، `push_delayed_sec` (حداکثر بین مدت توقف و بازهٔ عقب‌نشینی/تغییر مسیر)، `pushed_through_smoke` (فقط برای `smokegrenade`) و `entered_fire` (فقط برای `molotov_inc`) همراه اتصال خودکار به `choke_id` و `blocked_sightline_ids` و انضباط کامل `null`-safe روی نبود اسنپ‌شات/`popped_midair`/نبود `z` در مپ‌های چندطبقه.
+  - **ساخت `/demo-extractor/tests/tactical_behavior_test.mjs` (`۸ / ۸ ✅` متصل به `Regression [149]` در `smoke_contract_test.mjs`):** پوشش مولی ضدراش با `0` دمیج (`delay=6.5s`)، عقب‌نشینی از اسموک (`delay=6s`)، تغییر مسیر و انسداد خط دید مید، عبور مستقیم از اسموک، ورود به آتش، ایزوله‌سازی عمودی `de_nuke`، `null`-safe و سقف `[5..8s]`.
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `demo-extractor/tactical_behavior.mjs`، `demo-extractor/tests/tactical_behavior_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.2.2`** — محاسبهٔ زمینهٔ پشتیبانی هم‌تیمی هنگام هر مرگ (`teammate_nearest_m`, `tradeable_window`, `crossfire_support`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.1.3` و پایان گام `3.1` (`۳ / ۳ ✅` — هلپر هندسهٔ تاکتیکی `/demo-extractor/tactical_geometry.mjs`):**
+  - **ساخت `/demo-extractor/tactical_geometry.mjs` (ماژول خالص هم‌تراز با `map_callouts.mjs` و `node_pipeline.mjs`):**
+    - بارگذاری کش‌شده و ضدتراورس (`loadMapTactics`، `clearMapTacticsCache`، `isMultiLevelMap`)، نرمال‌سازی مختصات دوگانه (`world` ↔ `radar_1024`) و تشخیص طبقه (`resolveDeckLevel`، `areLevelsCompatible` با آستانهٔ `SAME_DECK_MAX_DZ_U = 130` و قابلیت اختیاری `allowRampDz`).
+    - توابع تطبیق فضایی (`findNearestChokePoint`, `findMatchingChokePoints`, `findNearestBombsiteEntrance`, `findNearestCommonHold`, `findMatchingSightlines`, `classifyPointTacticalContext`)، انسداد خط دید با اسموک (`isSegmentObscuredBySmoke`, `findBlockingSmokes`, `isSightlineObscuredBySmoke`, `isSmokeBlockingSightline` با شعاع `DEFAULT_SMOKE_RADIUS_U = 144`) و محاسبهٔ فاصلهٔ هم‌تیمی هم‌طبقه (`computeSameDeckDistance`, `findNearestSameDeckTeammate`, `findSameDeckPlayersWithinRadius` با `UNITS_PER_METER = 39.3701`).
+  - **ساخت `/demo-extractor/tests/tactical_geometry_test.mjs` (`۶ / ۶ ✅` متصل به `Regression [148]` در `smoke_contract_test.mjs`):** پوشش کش/ضدتراورس، مرز دقیق `144u` اسموک، جداسازی کامل `upper`/`lower` روی `de_nuke` (هم برای اسموک و هم برای فاصلهٔ هم‌تیمی `A Site` vs `B Site`)، `null`-safe برای `z` ناموجود و `NaN`، و خودسازگاری کل `۴۷` گلوگاه، `۳۶` ورودی و `۳۷` هولد در هر ۹ مپ.
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `demo-extractor/tactical_geometry.mjs`، `demo-extractor/tests/tactical_geometry_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.2.1`** — ساخت تحلیل‌گر پنجرهٔ زمانی `5–8s` پس از فرود `Smoke` و `Molotov/Inc` (`enemy_halted`, `enemy_retreated`, `enemy_rerouted`, `push_delayed_sec`, `pushed_through_smoke`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.1.2` (تولید فایل‌های دانش فضایی کالیبره‌شده برای ۹ مپ اصلی):**
+  - **ایجاد ۹ فایل JSON زیر `/demo-extractor/data/map_tactics/`:** `de_mirage.json`, `de_inferno.json`, `de_dust2.json`, `de_nuke.json`, `de_ancient.json`, `de_anubis.json`, `de_overpass.json`, `de_train.json`, `de_vertigo.json` — مشتق‌شده مستقیماً از مراکز و مرزهای کالیبره‌شدهٔ `MAP_CALLOUT_ZONES` و `MAP_RADAR_META` در `demo-extractor/map_callouts.mjs` (جمعاً **`۴۷` گلوگاه، `۳۶` ورودی سایت، `۳۷` هولد رایج، `۳۶` خط دید کلیدی و `۲۸` مسیر ریتیک = `۱۸۴` عنصر**).
+  - **تفکیک دقیق طبقات:** در هر ۳ مپ چندطبقه (`de_nuke` با `z_threshold: -495`، `de_train` با `z_threshold: -50` و `de_vertigo` با `z_threshold: 11700`) تمام عناصر روی طبقات واقعی `upper` و `lower` برچسب‌گذاری شدند و در ۶ مپ تک‌طبقه تمام عناصر از `shared` استفاده می‌کنند.
+  - **گسترش تست قراردادی:** افزودن بخش ۴ به `/demo-extractor/tests/map_tactics_schema_test.mjs` (`۴ / ۴ ✅` و ارتقای آستانهٔ `Regression [147]` در `smoke_contract_test.mjs`) برای اعتبارسنجی اسکیما، تطابق دقیق `radar_meta`، وجود واقعی نام تمام calloutها در `MAP_CALLOUT_ZONES`، پوشش هر دو سایت `A` و `B` در ورودی‌ها و ریتیک‌ها، و کنترل برچسب طبقه روی هر ۹ مپ.
+  - **فایل‌های ساخته‌شده/دست‌خورده:** ۹ فایل `demo-extractor/data/map_tactics/de_*.json`، `demo-extractor/tests/map_tactics_schema_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.1.3`** — ساخت هلپر خالص `demo-extractor/tactical_geometry.mjs` (تشخیص گلوگاه، خط دید مسدود با اسموک و فاصلهٔ هم‌تیمی در یک طبقه).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `3.1.1` (آغاز فاز ۳ و گام `3.1` — تعریف اسکیمای دانش فضایی مپ‌ها):**
+  - **ساخت `/demo-extractor/data/map_tactics/map_tactics.schema.json` (JSON Schema Draft 2020-12):**
+    - قرارداد `schema_version: "1.0.0"` و `coordinate_space: "radar_1024"` با مختصات سخت‌گیرانهٔ `[0..1024]` (`radarPoint`)، فهرست دقیق ۹ مپ اصلی هم‌تراز با `SUPPORTED_CALLOUT_MAPS` در `demo-extractor/map_callouts.mjs`، متادیتای رادار (`radar_meta` شامل `pos_x`, `pos_y`, `scale > 0`, `z_threshold`)، `is_multi_level` و `calibration_status` (`initial`/`calibrated`/`verified`).
+    - تعریف کامل ۵ بخش تاکتیکی با `additionalProperties: false` و ۱۳ `$defs`: `choke_points`، `bombsite_entrances`، `common_holds`، `key_sightlines` و `retake_lanes` همراه برچسب طبقه (`upper`/`lower`/`shared`) برای تفکیک عمودی مپ‌های چندطبقه (`de_nuke`, `de_train`, `de_vertigo`).
+  - **ساخت `/demo-extractor/tests/map_tactics_schema_test.mjs` (`۳ / ۳ ✅` متصل به `Regression [147]` در `smoke_contract_test.mjs`):**
+    - بررسی سلامت تمام `$ref`ها و برابری کامل `enum` ۹ مپ با `map_callouts.mjs`، اعتبارسنجی مثبت نمونه‌های تک‌طبقه (`de_inferno`) و دوطبقه (`de_nuke`)، و ۱۱ آزمون رد منفی (خروج از بازهٔ `[0..1024]`، `level`/`utility`/`map_name` نامعتبر، استفاده از `upper` روی مپ تک‌طبقه، کلید اضافه، `waypoints < 2`، `choke_id` معلق، `id` تکراری و ناهماهنگی `is_multi_level` با `z_threshold`).
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `demo-extractor/data/map_tactics/map_tactics.schema.json`، `demo-extractor/tests/map_tactics_schema_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`. (بدون تغییر در `/public/`؛ سرویس‌ورکر **`cs2-lobby-pwa-v152`**.)
+  - **اقدام عملی بعدی:** **`3.1.2`** — تولید فایل‌های کالیبره‌شدهٔ اولیهٔ دانش فضایی برای هر ۹ مپ اصلی هم‌تراز با مختصات `[0..1024]` رادار.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.5.3`، گام `2.5` (`۳ / ۳ ✅`) و پایان کامل فاز ۲ (`۱۵ / ۱۵ ✅`):**
+  - **رفع باگ‌های واقعی `null`-safe در دموهای `scoreboard-only` و `overview-only`:**
+    - در `/public/js/pages/dashboard.js`: استفاده از `optFinite` برای `st.adr` و `st.hs` در `computeDashboardKpis` تا مقادیر `null` یا رشتهٔ خالی `''` هرگز به‌صورت `0%` وارد میانگین هدشات نشوند.
+    - در `/public/js/pages/matches/matches-data.js`: حفظ `null` در `computeScoreboardRows` برای `adr` ناموجود (و مرتب‌سازی صحیح `null` در انتهای لیست `sortScoreboardRows` در هر دو حالت صعودی/نزولی)، حفظ `null` برای `ef`/`ud`/`mvp` در `extractMatchDetailMetrics` (با fallback ایمن از `focusPlayer.stats` و حفظ مقادیر واقعی `0`)، و چاپ `—` به‌جای `0` در `buildLocalFallbackRecap` برای `adr`/`hs`/`ef`/`ud`/`mvp` ناموجود.
+    - در `/public/js/pages/matches/matches-views.js`: نمایش صادقانهٔ `MVP — · EF — · UD —` در کارت KPI نمای کلی و استفاده از `fmtNum(..., 0)` در تب سلاح‌ها/یوتیلیتی تا مقادیر `null` به‌جای `0` یا رشتهٔ خالی به‌صورت `—` نمایش یابند.
+    - در `/public/sw.js`: ارتقای `CACHE_NAME` به **`cs2-lobby-pwa-v152`**.
+  - **تست رگرسیون دائمی:** افزودن **بخش ۷** به `/demo-extractor/tests/metrics_reconciliation_test.mjs` (`۷ / ۷ ✅` متصل به `Regression [146]` در `smoke_contract_test.mjs`) شامل پایپ‌لاین `scoreboard-only` (اعتبارسنجی اسکیما + `null`-safe کامل)، داشبورد/جزئیات/اسکوربرد/ری‌کپ در هر دو زبان `en`/`fa`، تفکیک `null` از `0` واقعی، و `overview-only` قدیمی `v1.1` (همراه `coaching.js`، `mistakes.js`، `swing-chart.js`، `hitbox-svg.js` و `radar-map.js`).
+  - **فایل‌های دست‌خورده:** `public/js/pages/dashboard.js`، `public/js/pages/matches/matches-data.js`، `public/js/pages/matches/matches-views.js`، `public/sw.js`، `demo-extractor/tests/metrics_reconciliation_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`3.1.1`** — تعریف اسکیمای `/demo-extractor/data/map_tactics/<map>.json`.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.5.2` (ممیزی مرجع `Golden Match Audit` روی ۶ دموی واقعی `Test-Demo-Fixture` و ۳ فیکسچر مرجع):**
+  - **ممیزی کامل و استخراج متوالی ۶ دموی واقعی (`TOTAL_AUDIT_ISSUES: 0` پس از اصلاحات):**
+    - `Nuke.prime.dem.bz2` (`de_nuke` دوطبقه `13:2`، `15` راند، `179` یوتیلیتی، `94` کیل، `4` پلنت، `swingValid: 15/15`، `219,536 upper / 20,464 lower` نمونهٔ بازپخش و تفکیک دقیق مارکرهای رادار `de_nuke_lower`)
+    - `Anubis.prime.dem.bz2` (`de_anubis` `6:13`، `19` راند، `205` یوتیلیتی، `139` کیل، `12` پلنت، `swingValid: 19/19`)
+    - `Dust2-prime.dem.bz2` (`de_dust2` `5:13`، `18` راند، `143` یوتیلیتی، `127` کیل، `7` پلنت، `swingValid: 18/18`)
+    - `Inferno-prime.dem.bz2` (`de_inferno` `13:8`، `21` راند، `268` یوتیلیتی، `157` کیل، `9` پلنت، `swingValid: 21/21`)
+    - `dust2-club.5v5.dem` (`de_dust2` `13:16`، `29` راند، `5` OT، `403` یوتیلیتی، `210` کیل، `6` پلنت، `swingValid: 29/29`)
+    - `inferno-club.5v5.dem` (`de_inferno` `13:16`، `29` راند، `5` OT، `402` یوتیلیتی، `223` کیل، `21` پلنت، `swingValid: 29/29`)
+  - **اصلاح ۲ باگ واقعی کشف‌شده در دموهای واقعی + بازسازی هلپرهای خالص:**
+    - در `/demo-extractor/node_pipeline.mjs`: افزودن و اکسپورت `resolveCombatEndTickCap` (متوقف‌سازی رویدادهای رزمی روی `cs_win_panel_match` پیش از مرگ‌های جشن پایان بازی مثل R19 `Anubis`) و `reconcileScoreboardKills` (حذف افزایش بی‌شرط `+ tkAndSuicideCount`، حذف خودکشی محیطی `world` از شمارش TK، و جبران دقیق `tkCompensation` فقط زمانی که `kills_total` اسکوربرد واقعی CS2 کمتر از کیل‌های زندهٔ دشمن باشد — رفع تورم کیل روی ۹ بازیکن در ۴ دمو).
+    - در `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json`: افزودن فیلد اختیاری `event_ids` در `$defs.quality.properties.checks.items.properties` برای اعتبارسنجی بدون خطای هشدارهای `event_ticks_within_round`.
+    - تأیید رفتار صحیح سلاح غیربالیستیک `Zeus x27` (`taser`) در دموهای کلاب: `hitboxDmg + utilityDmg + nonBallisticDmg === stats.damage_dealt` با خطای `0`.
+  - **رگرسیون دائمی:** افزودن **بخش ۶** به `/demo-extractor/tests/metrics_reconciliation_test.mjs` (`۶ / ۶ ✅` شامل تست مستقیم `resolveCombatEndTickCap`، `reconcileScoreboardKills`، تطبیق `Zeus x27`، اعتبارسنجی `event_ids` در اسکیما و تفکیک دوطبقهٔ `de_nuke` در `renderRadarSvgMarkup`: `nuke=11up+6lo=17`). پاک‌سازی کامل `/tmp/v6_audit_252` و فایل تصادفی خالی `demo-extractor/Schema%20for%20AI`.
+  - **فایل‌های دست‌خورده:** `demo-extractor/node_pipeline.mjs`، `demo-extractor/Schema for AI/cs2-ai-overview.schema.json`، `demo-extractor/tests/metrics_reconciliation_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.5.3`** — تکمیل تست‌های `null`-safe روی دموهای قدیمی/ناقص (`scoreboard-only` و `overview-only`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.5.1` (تطبیق متقابل آمارها و قوانین جمع‌شوندگی در `/demo-extractor/tests/metrics_reconciliation_test.mjs`):**
+  - **تکمیل و تثبیت `/demo-extractor/tests/metrics_reconciliation_test.mjs` (`۵ / ۵ ✅`):**
+    - **فیکسچرهای مرجع (`inferno_regulation`, `mirage_ot`, `v4_mechanics_replay`):** بررسی قطعی جمع‌شوندگی `team.side_splits` (`CT + T`) در برابر رویدادهای کیل دشمن `deep` روی تمام فیکسچرها، تفکیک `hasCompleteScoreboardKills` برای بررسی آمار اسکوربرد هنگام کامل‌بودن جدول، و تطبیق `overview.summary.utility_summary` / `by_team` / `total_unused_on_death` / رادار و قید صفرجمع `sum(ΔP)` احتمال برد.
+    - **سناریوی مصنوعی لبه‌ها و حذف خطاها:** اصلاح قرارداد ورودی `buildAiPairFromParsed` (`is_knife_round`, `winner_side`, `attacker_position`/`victim_position`, `position`, `victim_inventory`) و تأیید حذف کامل راند چاقو، تیم‌کیل (`TK`)، خودکشی/سقوط، محاسبهٔ دقیق جابه‌جایی ساید در نیمهٔ دوم (`۳:۱`) و `CT+T side_splits`.
+    - **یوتیلیتی، رادار و Hitbox/سلاح‌ها:** بررسی هم‌ترازی دقیق ۵ زیرنوع یوتیلیتی (`flashbang + smokegrenade + hegrenade + molotov_inc + decoy === total`) در `overview.summary.utility_summary`، `players`، `by_team`، `deep` و `public/radar-map.js` (هر دو حالت `match` و `player` به‌همراه `unused_utility_on_death.total_unused_count` و مدت کورشدن فلش)؛ و بررسی `damage_by_hitgroup.total_damage` + مدل UI `normalizeHitboxInput` (`public/js/components/hitbox-svg.js`) + `reconcileSilencedWeaponStats` به‌طوری‌که `hitbox + utility === damage_dealt` بدون overkill، TK یا چاقو برای کل بازیکنان برقرار باشد.
+    - **تطبیق بین‌صفحه‌ای (`Cross-Surface Parity`):** هم‌ترازی ۱۰۰٪ میان `dashboard.js` (`computeDashboardKpis`, `buildDashboardTrendSeries`)، `matches-data.js` (`extractMatchDetailMetrics`, `computeScoreboardRows`)، `coaching.js` (`focused_player_coaching`, `utility_overview.total_throws`, `teams_tactical_report[].utilitySummary`, `tSide.bombPlants`, `ctSide.defuses`)، `radar-map.js` و `swing-chart.js` (`normalizeSwingRounds`).
+  - **اتصال دائمی در `/demo-extractor/tests/smoke_contract_test.mjs`:** ثبت **`Regression [146]`** (`runMetricsReconciliationTests({ quiet: true })`) و هم‌سان‌سازی بررسی `[136]` با هلپر جدید `isKnifeRoundEntry(round)` در `public/js/pages/matches/matches-data.js`.
+  - **تضمین کیفیت کامل:** عبور `i18n:check` (`3101/3101` و `205/205`)، `build`/`lint` (`138` JS + `eslint firestore.rules`)، `metrics_reconciliation_test` (`5/5`)، `win_prob_calibration_test` (`8/8`)، `smoke_contract_test --strict` (`214/214`)، `security_redteam_test --strict` (`42/42 PASS, 0 FINDINGS`)، `v5_schema_contract_test` (`11/11`)، `calibration_audit_test` (`21/21`, `MAE=0.3 ms`, `0/15 FP`) و `firestore.rules.test.ts` (`14 pass, 257 expect()`).
+  - **فایل‌های دست‌خورده:** `demo-extractor/tests/metrics_reconciliation_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.5.2`** — اجرای ممیزی کامل روی فیکسچرهای مرجع و ۶ دموی واقعی `Test-Demo-Fixture` (به‌ویژه `Nuke.prime.dem.bz2` و `Anubis.prime.dem.bz2`).
 
 - **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.4.3` و پایان گام `2.4` (`۳ / ۳ ✅`) — شفافیت عوامل مؤثر احتمال برد در رابط کاربری و خروجی `deep.json`:**
   - **`/demo-extractor/win_prob_table.mjs`، `/demo-extractor/node_pipeline.mjs` و `/demo-extractor/Schema for AI/cs2-ai-deep.schema.json`:** تعریف `$defs/winProbFactors` (قابل `null` برای سازگاری کامل با دموهای قدیمی `v5`) در `winProbPoint.factors` همراه ارسال `after_factors` از `attributeEventSwing` و درج `factors` در تمام نقاط `win_prob_timeline` (شروع، کیل‌ها، پلنت، دیفیوز و پایان).

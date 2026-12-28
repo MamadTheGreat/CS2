@@ -1,0 +1,233 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_vertigo",
+  "display_name": "Vertigo",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": true,
+  "radar_meta": { "pos_x": -3168, "pos_y": 1762, "scale": 4, "z_threshold": 11700 },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Multi-level map (z_threshold = 11700). Upper deck (sites, Mid, CT) and lower deck (Lower Mid, Lower B Stairs, T Spawn) are explicitly labeled.",
+  "choke_points": [
+    {
+      "id": "vertigo_a_ramp",
+      "name": "A Ramp Stairs",
+      "callout": "A Ramp",
+      "site": "A",
+      "level": "upper",
+      "center": { "x": 522, "y": 686 },
+      "radius": 42,
+      "typical_utility": ["smokegrenade", "molotov_inc", "hegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "early_fight"]
+    },
+    {
+      "id": "vertigo_mid_upper",
+      "name": "Upper Mid Control",
+      "callout": "Mid",
+      "site": "MID",
+      "level": "upper",
+      "center": { "x": 467, "y": 446 },
+      "radius": 40,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["mid_control", "rotation_hub"]
+    },
+    {
+      "id": "vertigo_lower_mid",
+      "name": "Lower Mid Corridor",
+      "callout": "Lower Mid",
+      "site": "MID",
+      "level": "lower",
+      "center": { "x": 480, "y": 508 },
+      "radius": 42,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["mid_control", "split_lane"]
+    },
+    {
+      "id": "vertigo_b_stairs_lower",
+      "name": "Lower B Stairs",
+      "callout": "Lower B Stairs",
+      "site": "B",
+      "level": "lower",
+      "center": { "x": 292, "y": 498 },
+      "radius": 42,
+      "typical_utility": ["molotov_inc", "smokegrenade", "hegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "exec_lane"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "vertigo_ent_a_ramp",
+      "name": "A Ramp into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "A Ramp",
+      "entry_point": { "x": 636, "y": 632 },
+      "width_px": 36,
+      "default_smoke_anchor": { "x": 674, "y": 608 },
+      "attack_side": "T"
+    },
+    {
+      "id": "vertigo_ent_b_stairs",
+      "name": "B Stairs into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "upper",
+      "from_callout": "Lower B Stairs",
+      "entry_point": { "x": 258, "y": 324 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 318, "y": 248 },
+      "attack_side": "T"
+    },
+    {
+      "id": "vertigo_ent_b_ct_split",
+      "name": "Mid to B Site Split",
+      "callout": "B Site",
+      "site": "B",
+      "level": "upper",
+      "from_callout": "Mid",
+      "entry_point": { "x": 334, "y": 258 },
+      "width_px": 32,
+      "default_smoke_anchor": { "x": 356, "y": 254 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "vertigo_hold_a_site",
+      "name": "A Site Headshot/Sandbags Anchor",
+      "callout": "A Site",
+      "site": "A",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 720, "y": 598 },
+      "watch_target": { "x": 522, "y": 686 },
+      "angle_radius_deg": 32,
+      "tags": ["site_anchor", "anti_rush"]
+    },
+    {
+      "id": "vertigo_hold_b_site",
+      "name": "B Site Default/Pillar Anchor",
+      "callout": "B Site",
+      "site": "B",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 227, "y": 243 },
+      "watch_target": { "x": 258, "y": 324 },
+      "angle_radius_deg": 34,
+      "tags": ["site_anchor", "crossfire"]
+    },
+    {
+      "id": "vertigo_hold_mid_ct",
+      "name": "Mid Upper Defensive Hold",
+      "callout": "Mid",
+      "site": "MID",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 467, "y": 446 },
+      "watch_target": { "x": 480, "y": 508 },
+      "angle_radius_deg": 30,
+      "tags": ["mid_control", "rotator"]
+    },
+    {
+      "id": "vertigo_hold_ct_spawn",
+      "name": "CT Spawn Fast Pivot",
+      "callout": "CT Spawn",
+      "site": "MID",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 442, "y": 253 },
+      "watch_target": { "x": 227, "y": 243 },
+      "angle_radius_deg": 32,
+      "tags": ["rotator", "retake_hold"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "vertigo_sl_a_ramp",
+      "name": "A Site to A Ramp",
+      "callout_from": "A Site",
+      "callout_to": "A Ramp",
+      "site": "A",
+      "level": "upper",
+      "from": { "x": 720, "y": 598 },
+      "to": { "x": 522, "y": 686 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    },
+    {
+      "id": "vertigo_sl_ct_mid",
+      "name": "CT Spawn to Upper Mid",
+      "callout_from": "CT Spawn",
+      "callout_to": "Mid",
+      "site": "MID",
+      "level": "upper",
+      "from": { "x": 442, "y": 253 },
+      "to": { "x": 467, "y": 446 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "vertigo_sl_b_stairs",
+      "name": "B Site to B Stairs Top",
+      "callout_from": "B Site",
+      "callout_to": "Lower B Stairs",
+      "site": "B",
+      "level": "upper",
+      "from": { "x": 227, "y": 243 },
+      "to": { "x": 268, "y": 392 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "vertigo_retake_a_ct",
+      "name": "CT Spawn via Elevator/Mid to A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 442, "y": 253 },
+        { "x": 566, "y": 418 },
+        { "x": 720, "y": 598 }
+      ],
+      "choke_ids": ["vertigo_a_ramp"],
+      "avg_travel_sec": 7.6
+    },
+    {
+      "id": "vertigo_retake_b_ct",
+      "name": "CT Spawn to B Site",
+      "site": "B",
+      "level": "upper",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 442, "y": 253 },
+        { "x": 334, "y": 250 },
+        { "x": 227, "y": 243 }
+      ],
+      "choke_ids": ["vertigo_mid_upper"],
+      "avg_travel_sec": 5.5
+    },
+    {
+      "id": "vertigo_retake_b_lower_wrap",
+      "name": "Lower Mid to Lower B Stairs",
+      "site": "B",
+      "level": "lower",
+      "from_callout": "Lower Mid",
+      "waypoints": [
+        { "x": 480, "y": 508 },
+        { "x": 292, "y": 498 }
+      ],
+      "choke_ids": ["vertigo_lower_mid", "vertigo_b_stairs_lower"],
+      "avg_travel_sec": 6.4
+    }
+  ]
+}

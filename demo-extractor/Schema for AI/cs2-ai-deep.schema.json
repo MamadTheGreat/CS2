@@ -3,7 +3,7 @@
   "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-deep-1.1.0.json",
   "title": "CS2 AI Deep Match Data",
   "description": "Round-indexed evidence for detailed AI questions (v1.1.0, backward-compatible with v1.0.0). Store each event once, sample player states, and return only requested round/player/tick windows to the model.",
-  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero. All v1.1.0 fields (area_callout, tactical_summary, economy classification tags, utility_summary, weapon_stats), v4.0 optional extensions (flash_metrics, mistakes), and v5.0 optional extensions (replay_asset, round_swing, win_prob_timeline, adaptive_hz) are optional and null-safe at schema level to preserve backward compatibility with v1.0.0 documents.",
+  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero. All v1.1.0 fields (area_callout, tactical_summary, economy classification tags, utility_summary, weapon_stats), v4.0 optional extensions (flash_metrics, mistakes), v5.0 optional extensions (replay_asset, round_swing, win_prob_timeline, adaptive_hz), and v6.0 optional extensions (Model C utility_impact_tier, utility_score, utility_confidence, reason_tags, evidence, model_c_summary) are optional and null-safe at schema level to preserve backward compatibility with v1.0.0 documents.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "contract_version", "provenance", "coordinate_system", "player_index", "rounds", "coverage", "quality"],
@@ -247,7 +247,13 @@
           ]
         },
         "he_damage": { "type": ["number", "null"], "minimum": 0 },
-        "molotov_damage": { "type": ["number", "null"], "minimum": 0 }
+        "molotov_damage": { "type": ["number", "null"], "minimum": 0 },
+        "model_c_summary": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/utilityModelCSummary" }
+          ]
+        }
       }
     },
     "bestFlashThrow": {
@@ -337,7 +343,34 @@
         "weapon_id": { "$ref": "#/$defs/nullableString" },
         "metric_value": { "$ref": "#/$defs/nullableNumber" },
         "suggestion_key": { "$ref": "#/$defs/nullableString" },
-        "detail": { "$ref": "#/$defs/nullableString" }
+        "detail": { "$ref": "#/$defs/nullableString" },
+        "round_context": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/mistakeRoundContext" }
+          ]
+        }
+      }
+    },
+    "mistakeRoundContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "buy_tier": {
+          "type": ["string", "null"],
+          "enum": ["pistol", "eco", "force", "half", "full_buy", null]
+        },
+        "man_diff": { "type": ["integer", "null"], "minimum": -5, "maximum": 5 },
+        "phase": {
+          "type": ["string", "null"],
+          "enum": ["pre_plant", "post_plant", "retake", null]
+        },
+        "time_left_sec": { "type": ["number", "null"], "minimum": 0 },
+        "tradeable_window": { "type": ["boolean", "null"] },
+        "context_tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
       }
     },
     "boundaries": {
@@ -354,6 +387,22 @@
         "source_event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
       }
     },
+    "roundOutcomeReason": {
+      "type": ["string", "null"],
+      "enum": [
+        "time_expired",
+        "eco_upset",
+        "clutch_win",
+        "retake_success",
+        "retake_denied",
+        "site_execute_success",
+        "utility_gap",
+        "opening_advantage",
+        "untraded_isolation",
+        null
+      ],
+      "description": "v6.0 deterministic tactical reason explaining why the round was won or lost; null on knife rounds or insufficient evidence."
+    },
     "outcome": {
       "type": "object",
       "additionalProperties": false,
@@ -361,7 +410,8 @@
       "properties": {
         "winner_team_id": { "type": ["string", "null"] },
         "winner_side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
-        "reason": { "type": ["string", "null"] }
+        "reason": { "type": ["string", "null"] },
+        "round_outcome_reason": { "$ref": "#/$defs/roundOutcomeReason" }
       }
     },
     "economy": {
@@ -519,6 +569,28 @@
         "popped_midair": { "type": ["boolean", "null"] },
         "failed": { "type": ["boolean", "null"] },
         "effective": { "type": ["boolean", "null"] },
+        "utility_model_version": { "$ref": "#/$defs/nullableString" },
+        "utility_impact_tier": {
+          "type": ["string", "null"],
+          "enum": ["direct_impact", "tactical_denial", "neutral_insufficient", "wasted_failed", null]
+        },
+        "utility_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "utility_confidence": {
+          "type": ["string", "null"],
+          "enum": ["high", "medium", "low", "none", null]
+        },
+        "reason_tags": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "type": "string" } }
+          ]
+        },
+        "evidence": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/utilityEvidence" }
+          ]
+        },
         "trajectory": { "$ref": "#/$defs/trajectory" }
       }
     },
@@ -712,6 +784,56 @@
         "frame_count": { "$ref": "#/$defs/nullableInt" },
         "combat_burst_frames": { "$ref": "#/$defs/nullableInt" },
         "round_count": { "$ref": "#/$defs/nullableInt" }
+      }
+    },
+    "utilityTierCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "direct_impact": { "type": "integer", "minimum": 0 },
+        "tactical_denial": { "type": "integer", "minimum": 0 },
+        "neutral_insufficient": { "type": "integer", "minimum": 0 },
+        "wasted_failed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "utilityModelCSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model_version": { "$ref": "#/$defs/nullableString" },
+        "total_evaluated": { "$ref": "#/$defs/nullableInt" },
+        "scored_count": { "$ref": "#/$defs/nullableInt" },
+        "avg_utility_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "tier_counts": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/utilityTierCounts" }
+          ]
+        }
+      }
+    },
+    "utilityEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "choke_id": { "$ref": "#/$defs/nullableString" },
+        "sightline_ids": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "window_sec": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_nearby_count": { "$ref": "#/$defs/nullableInt" },
+        "delay_sec": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_halted": { "type": ["boolean", "null"] },
+        "enemy_retreated": { "type": ["boolean", "null"] },
+        "enemy_rerouted": { "type": ["boolean", "null"] },
+        "pushed_through_smoke": { "type": ["boolean", "null"] },
+        "damage_dealt": { "type": ["number", "null"], "minimum": 0 },
+        "enemy_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
+        "team_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
+        "self_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
+        "smoke_break": { "type": ["boolean", "null"] },
+        "popped_midair": { "type": ["boolean", "null"] }
       }
     }
   }

@@ -1,0 +1,282 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_nuke",
+  "display_name": "Nuke",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": true,
+  "radar_meta": { "pos_x": -3453, "pos_y": 2887, "scale": 7, "z_threshold": -495 },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Multi-level map (z_threshold = -495). Stacked upper (A Site) and lower (B Site) geometry is explicitly labeled 'upper' or 'lower' using MAP_CALLOUT_ZONES.",
+  "choke_points": [
+    {
+      "id": "nuke_upper_hut",
+      "name": "Hut Doorway",
+      "callout": "Hut",
+      "site": "A",
+      "level": "upper",
+      "center": { "x": 539, "y": 530 },
+      "radius": 28,
+      "typical_utility": ["molotov_inc", "flashbang", "smokegrenade"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "close_quarters"]
+    },
+    {
+      "id": "nuke_upper_squeaky",
+      "name": "Squeaky Door",
+      "callout": "Squeaky",
+      "site": "A",
+      "level": "upper",
+      "center": { "x": 538, "y": 588 },
+      "radius": 26,
+      "typical_utility": ["hegrenade", "flashbang", "molotov_inc"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "door_break"]
+    },
+    {
+      "id": "nuke_upper_ramp",
+      "name": "Ramp Room Entry",
+      "callout": "Ramp",
+      "site": "MID",
+      "level": "upper",
+      "center": { "x": 608, "y": 432 },
+      "radius": 34,
+      "typical_utility": ["molotov_inc", "smokegrenade", "hegrenade", "flashbang"],
+      "control_side": "CT",
+      "tags": ["rotation_hub", "early_fight"]
+    },
+    {
+      "id": "nuke_upper_yard",
+      "name": "Outside Yard Cross",
+      "callout": "Yard",
+      "site": "MID",
+      "level": "upper",
+      "center": { "x": 618, "y": 681 },
+      "radius": 44,
+      "typical_utility": ["smokegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["outside_wall", "awp_lane"]
+    },
+    {
+      "id": "nuke_lower_secret",
+      "name": "Secret Hallway to B",
+      "callout": "Secret",
+      "site": "B",
+      "level": "lower",
+      "center": { "x": 682, "y": 614 },
+      "radius": 34,
+      "typical_utility": ["smokegrenade", "flashbang", "molotov_inc"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "rotation_hub"]
+    },
+    {
+      "id": "nuke_lower_control",
+      "name": "Lower Control Room / Window",
+      "callout": "Control Room",
+      "site": "B",
+      "level": "lower",
+      "center": { "x": 493, "y": 550 },
+      "radius": 30,
+      "typical_utility": ["smokegrenade", "molotov_inc"],
+      "control_side": "CT",
+      "tags": ["site_anchor", "close_quarters"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "nuke_ent_a_hut",
+      "name": "Hut into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "Hut",
+      "entry_point": { "x": 556, "y": 528 },
+      "width_px": 24,
+      "default_smoke_anchor": { "x": 566, "y": 524 },
+      "attack_side": "T"
+    },
+    {
+      "id": "nuke_ent_a_squeaky",
+      "name": "Squeaky into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "Squeaky",
+      "entry_point": { "x": 556, "y": 562 },
+      "width_px": 22,
+      "default_smoke_anchor": null,
+      "attack_side": "T"
+    },
+    {
+      "id": "nuke_ent_b_secret",
+      "name": "Secret into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "lower",
+      "from_callout": "Secret",
+      "entry_point": { "x": 624, "y": 576 },
+      "width_px": 28,
+      "default_smoke_anchor": { "x": 608, "y": 566 },
+      "attack_side": "T"
+    },
+    {
+      "id": "nuke_ent_b_ramp",
+      "name": "Lower Ramp into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "lower",
+      "from_callout": "Ramp",
+      "entry_point": { "x": 600, "y": 484 },
+      "width_px": 28,
+      "default_smoke_anchor": { "x": 592, "y": 506 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "nuke_hold_heaven",
+      "name": "Heaven A Overlook",
+      "callout": "Heaven",
+      "site": "A",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 643, "y": 537 },
+      "watch_target": { "x": 556, "y": 528 },
+      "angle_radius_deg": 34,
+      "tags": ["elevation", "awp_hold"]
+    },
+    {
+      "id": "nuke_hold_ramp_ct",
+      "name": "Ramp Defensive Angle",
+      "callout": "Ramp",
+      "site": "MID",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 608, "y": 432 },
+      "watch_target": { "x": 506, "y": 496 },
+      "angle_radius_deg": 30,
+      "tags": ["rotator", "anti_rush"]
+    },
+    {
+      "id": "nuke_hold_control",
+      "name": "B Control Room Anchor",
+      "callout": "Control Room",
+      "site": "B",
+      "level": "lower",
+      "side": "CT",
+      "position": { "x": 493, "y": 550 },
+      "watch_target": { "x": 583, "y": 537 },
+      "angle_radius_deg": 32,
+      "tags": ["site_anchor", "crossfire"]
+    },
+    {
+      "id": "nuke_hold_b_ramp_lower",
+      "name": "Lower Ramp B Anchor",
+      "callout": "B Site",
+      "site": "B",
+      "level": "lower",
+      "side": "CT",
+      "position": { "x": 583, "y": 537 },
+      "watch_target": { "x": 682, "y": 614 },
+      "angle_radius_deg": 36,
+      "tags": ["site_anchor", "retake_hold"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "nuke_sl_outside_yard",
+      "name": "Outside Yard Long Sightline",
+      "callout_from": "Outside",
+      "callout_to": "Yard",
+      "site": "MID",
+      "level": "upper",
+      "from": { "x": 470, "y": 694 },
+      "to": { "x": 686, "y": 681 },
+      "blocked_by_smoke_radius": 34,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "nuke_sl_heaven_a",
+      "name": "Heaven to A Site Hut",
+      "callout_from": "Heaven",
+      "callout_to": "Hut",
+      "site": "A",
+      "level": "upper",
+      "from": { "x": 643, "y": 537 },
+      "to": { "x": 539, "y": 530 },
+      "blocked_by_smoke_radius": 26,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    },
+    {
+      "id": "nuke_sl_b_secret",
+      "name": "B Site to Secret Entry",
+      "callout_from": "B Site",
+      "callout_to": "Secret",
+      "site": "B",
+      "level": "lower",
+      "from": { "x": 583, "y": 537 },
+      "to": { "x": 682, "y": 614 },
+      "blocked_by_smoke_radius": 26,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    },
+    {
+      "id": "nuke_sl_control_b",
+      "name": "Control Room to B Site",
+      "callout_from": "Control Room",
+      "callout_to": "B Site",
+      "site": "B",
+      "level": "lower",
+      "from": { "x": 493, "y": 550 },
+      "to": { "x": 583, "y": 537 },
+      "blocked_by_smoke_radius": 24,
+      "typical_weapon": "rifle",
+      "priority": "medium"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "nuke_retake_a_heaven",
+      "name": "CT Spawn via Heaven to A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 832, "y": 462 },
+        { "x": 643, "y": 537 },
+        { "x": 590, "y": 520 }
+      ],
+      "choke_ids": ["nuke_upper_hut"],
+      "avg_travel_sec": 7.4
+    },
+    {
+      "id": "nuke_retake_a_ramp",
+      "name": "Ramp to A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "Ramp",
+      "waypoints": [
+        { "x": 608, "y": 432 },
+        { "x": 590, "y": 520 }
+      ],
+      "choke_ids": ["nuke_upper_ramp"],
+      "avg_travel_sec": 5.2
+    },
+    {
+      "id": "nuke_retake_b_secret",
+      "name": "Secret Hallway to B Lower",
+      "site": "B",
+      "level": "lower",
+      "from_callout": "Secret",
+      "waypoints": [
+        { "x": 682, "y": 614 },
+        { "x": 624, "y": 576 },
+        { "x": 583, "y": 537 }
+      ],
+      "choke_ids": ["nuke_lower_secret"],
+      "avg_travel_sec": 6.6
+    }
+  ]
+}

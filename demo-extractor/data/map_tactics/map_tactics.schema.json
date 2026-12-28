@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://matchmind-cs2.local/schemas/map-tactics-1.0.0.json",
+  "title": "MatchMind CS2 Tactical Map Knowledge",
+  "description": "Lightweight, radar-aligned ([0..1024]) tactical geometry definition for one CS2 competitive map. Used by demo-extractor/tactical_geometry.mjs, Model C utility evaluation, 5–8s behavioral analysis, and Strat Board v2 Auto-Seeding.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "map_name",
+    "display_name",
+    "coordinate_space",
+    "is_multi_level",
+    "radar_meta",
+    "calibration_status",
+    "choke_points",
+    "bombsite_entrances",
+    "common_holds",
+    "key_sightlines",
+    "retake_lanes"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "map_name": {
+      "type": "string",
+      "enum": [
+        "de_mirage",
+        "de_inferno",
+        "de_dust2",
+        "de_nuke",
+        "de_ancient",
+        "de_anubis",
+        "de_overpass",
+        "de_train",
+        "de_vertigo"
+      ]
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 40
+    },
+    "coordinate_space": {
+      "type": "string",
+      "const": "radar_1024"
+    },
+    "is_multi_level": {
+      "type": "boolean"
+    },
+    "radar_meta": {
+      "$ref": "#/$defs/radarMeta"
+    },
+    "calibration_status": {
+      "type": "string",
+      "enum": ["initial", "calibrated", "verified"]
+    },
+    "updated_at": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 40
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "choke_points": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/chokePoint" }
+    },
+    "bombsite_entrances": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/bombsiteEntrance" }
+    },
+    "common_holds": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/commonHold" }
+    },
+    "key_sightlines": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/keySightline" }
+    },
+    "retake_lanes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/retakeLane" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{2,63}$"
+    },
+    "level": {
+      "type": "string",
+      "enum": ["upper", "lower", "shared"],
+      "description": "Vertical deck label aligned with radar overview PNGs. Single-level maps use 'shared'; multi-level maps (de_nuke, de_train, de_vertigo) mark stacked geometry as 'upper' or 'lower'."
+    },
+    "site": {
+      "type": "string",
+      "enum": ["A", "B", "MID", "NONE"]
+    },
+    "bombSite": {
+      "type": "string",
+      "enum": ["A", "B"]
+    },
+    "side": {
+      "type": "string",
+      "enum": ["CT", "T", "BOTH"]
+    },
+    "utilityType": {
+      "type": "string",
+      "enum": ["smokegrenade", "molotov_inc", "flashbang", "hegrenade", "decoy"]
+    },
+    "radarPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1024 }
+      }
+    },
+    "radarMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pos_x", "pos_y", "scale", "z_threshold"],
+      "properties": {
+        "pos_x": { "type": "number" },
+        "pos_y": { "type": "number" },
+        "scale": { "type": "number", "exclusiveMinimum": 0 },
+        "z_threshold": { "type": ["number", "null"] }
+      }
+    },
+    "chokePoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "callout",
+        "site",
+        "level",
+        "center",
+        "radius",
+        "typical_utility",
+        "control_side"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "callout": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "site": { "$ref": "#/$defs/site" },
+        "level": { "$ref": "#/$defs/level" },
+        "center": { "$ref": "#/$defs/radarPoint" },
+        "radius": { "type": "number", "minimum": 8, "maximum": 160 },
+        "typical_utility": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/utilityType" }
+        },
+        "control_side": { "$ref": "#/$defs/side" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 32 }
+        },
+        "notes": { "type": "string", "maxLength": 240 }
+      }
+    },
+    "bombsiteEntrance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "callout",
+        "site",
+        "level",
+        "from_callout",
+        "entry_point",
+        "width_px",
+        "attack_side"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "callout": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "site": { "$ref": "#/$defs/bombSite" },
+        "level": { "$ref": "#/$defs/level" },
+        "from_callout": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "entry_point": { "$ref": "#/$defs/radarPoint" },
+        "width_px": { "type": "number", "minimum": 6, "maximum": 160 },
+        "default_smoke_anchor": {
+          "oneOf": [
+            { "$ref": "#/$defs/radarPoint" },
+            { "type": "null" }
+          ]
+        },
+        "attack_side": { "type": "string", "enum": ["T", "CT"] },
+        "notes": { "type": "string", "maxLength": 240 }
+      }
+    },
+    "commonHold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "callout",
+        "site",
+        "level",
+        "side",
+        "position",
+        "watch_target"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "callout": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "site": { "$ref": "#/$defs/site" },
+        "level": { "$ref": "#/$defs/level" },
+        "side": { "type": "string", "enum": ["CT", "T"] },
+        "position": { "$ref": "#/$defs/radarPoint" },
+        "watch_target": { "$ref": "#/$defs/radarPoint" },
+        "angle_radius_deg": { "type": "number", "minimum": 5, "maximum": 120 },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 32 }
+        },
+        "notes": { "type": "string", "maxLength": 240 }
+      }
+    },
+    "keySightline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "callout_from",
+        "callout_to",
+        "site",
+        "level",
+        "from",
+        "to",
+        "blocked_by_smoke_radius",
+        "priority"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "callout_from": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "callout_to": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "site": { "$ref": "#/$defs/site" },
+        "level": { "$ref": "#/$defs/level" },
+        "from": { "$ref": "#/$defs/radarPoint" },
+        "to": { "$ref": "#/$defs/radarPoint" },
+        "blocked_by_smoke_radius": { "type": "number", "minimum": 10, "maximum": 100 },
+        "typical_weapon": { "type": "string", "enum": ["awp", "rifle", "any"] },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "notes": { "type": "string", "maxLength": 240 }
+      }
+    },
+    "retakeLane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "site",
+        "level",
+        "from_callout",
+        "waypoints"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "site": { "$ref": "#/$defs/bombSite" },
+        "level": { "$ref": "#/$defs/level" },
+        "from_callout": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "waypoints": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/radarPoint" }
+        },
+        "choke_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "avg_travel_sec": { "type": "number", "minimum": 0.5, "maximum": 40 },
+        "notes": { "type": "string", "maxLength": 240 }
+      }
+    }
+  }
+}

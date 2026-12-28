@@ -27,6 +27,7 @@ import {
   extractMatchMistakesState,
   filterAndSortMatches,
   filterMistakesBySeverity,
+  formatRoundOutcomeReason,
   formatTurningPointReason,
   getMistakeCopyFallback,
   getMistakeStableId,
@@ -2030,6 +2031,22 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
 
   if (tab === 'overview') {
     const tpByRound = new Map(metrics.turningPoints.map((tp) => [Number(tp.round_number), tp]));
+    const outcomeCounts = new Map();
+    for (const r of metrics.rounds) {
+      const rsn = String(r?.round_outcome_reason || '').trim().toLowerCase();
+      if (!rsn || !formatRoundOutcomeReason(rsn, locale, t)) continue;
+      outcomeCounts.set(rsn, (outcomeCounts.get(rsn) || 0) + 1);
+    }
+    const outcomeSummaryHtml = outcomeCounts.size
+      ? `
+        <div class="match-outcome-reasons" role="list" aria-label="${esc(t('roundOutcome.summaryLabel') !== 'roundOutcome.summaryLabel' ? t('roundOutcome.summaryLabel') : (isFa ? 'دلایل تاکتیکی نتیجه راندها' : 'Tactical Round Outcome Drivers'))}">
+          <span class="match-outcome-reasons__label text-2xs text-muted">${esc(t('roundOutcome.summaryLabel') !== 'roundOutcome.summaryLabel' ? t('roundOutcome.summaryLabel') : (isFa ? 'دلایل تاکتیکی نتیجه راندها' : 'Tactical Round Outcome Drivers'))}:</span>
+          ${[...outcomeCounts.entries()]
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+            .map(([rsn, count]) => `<span class="match-outcome-chip is-${esc(rsn)}" role="listitem"><span>${esc(formatRoundOutcomeReason(rsn, locale, t))}</span><strong class="font-mono">${esc(fmtDigits(count))}</strong></span>`)
+            .join('')}
+        </div>`
+      : '';
     const roundsHtml = metrics.rounds.length
       ? `
         <section class="card stack stack--sm">
@@ -2043,6 +2060,8 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
                 const rNum = Number(r.round_number);
                 const side = String(r.winner_side || '').toLowerCase();
                 const sideCls = side === 'ct' ? 'is-ct' : side === 't' ? 'is-t' : '';
+                const outcomeLabel = formatRoundOutcomeReason(r?.round_outcome_reason, locale, t);
+                const outcomeSuffix = outcomeLabel ? ` · ${outcomeLabel}` : '';
                 const tpObj = tpByRound.get(rNum) || (r.is_turning_point ? {
                   round_number: rNum,
                   winner_side: r.winner_side,
@@ -2052,12 +2071,13 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
                 } : null);
                 if (tpObj) {
                   const reasonTip = formatTurningPointReason(tpObj.reason, locale);
-                  return `<button type="button" class="match-rnd-cell ${sideCls} is-tp" data-tp-round="${rNum}" title="${esc(isFa ? `راند ${fmtDigits(rNum)} · ${reasonTip}` : `R${rNum} · ${reasonTip}`)}" aria-label="${esc(isFa ? `توضیح نقطه عطف راند ${fmtDigits(rNum)}` : `Turning point details for Round ${rNum}`)}">${esc(fmtDigits(rNum))}</button>`;
+                  return `<button type="button" class="match-rnd-cell ${sideCls} is-tp" data-tp-round="${rNum}" title="${esc(isFa ? `راند ${fmtDigits(rNum)} · ${reasonTip}${outcomeSuffix}` : `R${rNum} · ${reasonTip}${outcomeSuffix}`)}" aria-label="${esc(isFa ? `توضیح نقطه عطف راند ${fmtDigits(rNum)}` : `Turning point details for Round ${rNum}`)}">${esc(fmtDigits(rNum))}</button>`;
                 }
-                return `<div class="match-rnd-cell ${sideCls}" title="R${esc(r.round_number)} · ${esc(r.winner_side || '')}">${esc(fmtDigits(rNum))}</div>`;
+                return `<div class="match-rnd-cell ${sideCls}" title="${esc(`R${r.round_number} · ${r.winner_side || ''}${outcomeSuffix}`)}">${esc(fmtDigits(rNum))}</div>`;
               })
               .join('')}
           </div>
+          ${outcomeSummaryHtml}
         </section>`
       : '';
 
@@ -2190,7 +2210,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
         <div class="match-kpi">
           <span class="match-kpi__label">${esc(isFa ? 'نمرهٔ کل' : 'Impact Score')}</span>
           <strong class="match-kpi__val">${esc(fmtNum(metrics.score10, 2))}</strong>
-          <span class="match-kpi__sub">${esc(fmtDigits(`MVP ${metrics.mvp} · EF ${metrics.ef} · UD ${metrics.ud}`))}</span>
+          <span class="match-kpi__sub">${esc(fmtDigits(`MVP ${metrics.mvp == null ? '—' : metrics.mvp} · EF ${metrics.ef == null ? '—' : metrics.ef} · UD ${metrics.ud == null ? '—' : metrics.ud}`))}</span>
         </div>
       </section>
       ${matchRatingHtml}
@@ -2472,11 +2492,11 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       return base;
     };
     const enemyFlashed =
-      Number(metrics.ef) > 0
+      metrics.ef != null && Number(metrics.ef) > 0
         ? Number(metrics.ef)
         : (metrics.utility?.enemy_blinds ?? metrics.utility?.effective_blinds ?? metrics.ef ?? null);
     const utilDamage =
-      Number(metrics.ud) > 0
+      metrics.ud != null && Number(metrics.ud) > 0
         ? Number(metrics.ud)
         : (metrics.utility?.total_utility_damage ?? metrics.ud ?? null);
 
@@ -2521,8 +2541,8 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
           <div class="match-kv"><span>${esc(isFa ? 'فلش' : 'Flashes')}</span><b>${esc(fmtUtilCount(flashThrows, flashFailed))}</b></div>
           <div class="match-kv"><span>${esc(isFa ? 'مولوتف/آتش' : 'Molotov / Incendiary')}</span><b>${esc(fmtUtilCount(molotovThrows, molotovFailed))}</b></div>
           <div class="match-kv"><span>${esc(isFa ? 'نارنجک HE' : 'HE Grenades')}</span><b>${esc(fmtUtilCount(heThrows, heFailed))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'دشمن فلش‌شده' : 'Enemies Flashed')}</span><b>${esc(fmtDigits(enemyFlashed))}</b></div>
-          <div class="match-kv"><span>${esc(isFa ? 'دمیج یوتیلیتی' : 'Utility Damage')}</span><b>${esc(fmtDigits(utilDamage))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'دشمن فلش‌شده' : 'Enemies Flashed')}</span><b>${esc(fmtNum(enemyFlashed, 0))}</b></div>
+          <div class="match-kv"><span>${esc(isFa ? 'دمیج یوتیلیتی' : 'Utility Damage')}</span><b>${esc(fmtNum(utilDamage, 0))}</b></div>
         </div>
         ${renderFlashDurationCardsHtml(metrics.utility, metrics.flashMetrics, { locale })}
       </section>

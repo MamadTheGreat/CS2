@@ -89,6 +89,55 @@ export function formatTurningPointReason(reason, locale = 'en') {
     .join(' · ');
 }
 
+export const ROUND_OUTCOME_REASONS = [
+  'time_expired',
+  'eco_upset',
+  'clutch_win',
+  'retake_success',
+  'retake_denied',
+  'site_execute_success',
+  'utility_gap',
+  'opening_advantage',
+  'untraded_isolation',
+];
+
+const ROUND_OUTCOME_REASON_FALLBACKS = {
+  fa: {
+    time_expired: 'اتمام زمان',
+    eco_upset: 'شگفتی اکو',
+    clutch_win: 'برد کلاچ',
+    retake_success: 'ریتیک موفق (دیفیوز)',
+    retake_denied: 'دفاع پس‌ازپلنت / انفجار',
+    site_execute_success: 'اجرای موفق سایت',
+    utility_gap: 'برتری یوتیلیتی',
+    opening_advantage: 'برتری کیل اول',
+    untraded_isolation: 'مرگ‌های بی‌تِرید و ایزوله',
+  },
+  en: {
+    time_expired: 'Time Expired',
+    eco_upset: 'Eco Upset',
+    clutch_win: 'Clutch Win',
+    retake_success: 'Retake Success',
+    retake_denied: 'Retake Denied',
+    site_execute_success: 'Site Execute',
+    utility_gap: 'Utility Gap',
+    opening_advantage: 'Opening Advantage',
+    untraded_isolation: 'Untraded Isolation',
+  },
+};
+
+export function formatRoundOutcomeReason(reason, locale = 'en', translate = null) {
+  const key = String(reason || '').trim().toLowerCase();
+  if (!key || !ROUND_OUTCOME_REASONS.includes(key)) return '';
+  if (typeof translate === 'function') {
+    const i18nKey = `roundOutcome.${key}`;
+    const val = translate(i18nKey);
+    if (val && val !== i18nKey) return val;
+  }
+  const lang = String(locale || '').toLowerCase() === 'fa' ? 'fa' : 'en';
+  return ROUND_OUTCOME_REASON_FALLBACKS[lang][key] || '';
+}
+
 function parseTimestampMs(raw) {
   if (raw == null || raw === '') return 0;
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
@@ -309,18 +358,22 @@ export function computeScoreboardRows(scoreboard = [], focusPlayer = null, round
     const kills = Math.max(0, Number(ps.kills ?? 0) || 0);
     const deaths = Math.max(0, Number(ps.deaths ?? 0) || 0);
     const assists = Math.max(0, Number(ps.assists ?? 0) || 0);
-    const adr = Math.max(0, Number(ps.adr ?? 0) || 0);
+    const adrRaw = ps.adr;
+    const adr =
+      adrRaw != null && adrRaw !== '' && Number.isFinite(Number(adrRaw))
+        ? Math.max(0, Number(adrRaw))
+        : null;
     const hs = computePlayerHsPct(ps);
     const rawDamage = Number(ps.damage_dealt ?? ps.damage ?? NaN);
     const damage =
       Number.isFinite(rawDamage) && rawDamage >= 0
         ? rawDamage
-        : adr > 0 && roundCount > 0
+        : adr !== null && adr > 0 && roundCount > 0
           ? adr * roundCount
           : 0;
     const ud = Math.max(0, Number(ps.utility_damage ?? ps.ud ?? 0) || 0);
     const mvp = Math.max(0, Number(ps.mvps ?? ps.mvp ?? 0) || 0);
-    const score = scoreForMatch({ kills, deaths, assists, damage, hs, adr, ud, mvp });
+    const score = scoreForMatch({ kills, deaths, assists, damage, hs, adr: adr ?? 0, ud, mvp });
     const isFocus = Boolean(focusPlayer && p === focusPlayer);
     const teamKey = resolvePlayerTeamKey(p);
     let relation = 'unknown';
@@ -353,9 +406,16 @@ export function sortScoreboardRows(rows = [], sortState = { key: 'score', dir: '
       const cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
       if (cmp !== 0) return cmp * dir;
     } else {
-      const av = Number(a?.[key] ?? 0);
-      const bv = Number(b?.[key] ?? 0);
-      if (av !== bv) return (av - bv) * dir;
+      const avRaw = a?.[key];
+      const bvRaw = b?.[key];
+      const aMissing = avRaw === null || avRaw === undefined || !Number.isFinite(Number(avRaw));
+      const bMissing = bvRaw === null || bvRaw === undefined || !Number.isFinite(Number(bvRaw));
+      if (aMissing !== bMissing) return aMissing ? 1 : -1;
+      if (!aMissing && !bMissing) {
+        const av = Number(avRaw);
+        const bv = Number(bvRaw);
+        if (av !== bv) return (av - bv) * dir;
+      }
     }
     if (b.score !== a.score) return b.score - a.score;
     return b.kills - a.kills;
@@ -448,15 +508,16 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
   const kills = Number(st.kills || 0);
   const deaths = Number(st.deaths || 0);
   const assists = Number(st.assists || 0);
-  const adr = st.adr != null && st.adr !== '' && Number.isFinite(Number(st.adr)) ? Number(st.adr) : null;
-  const hs = kills > 0 && st.hs != null && st.hs !== '' && Number.isFinite(Number(st.hs)) ? Math.max(0, Math.min(100, Number(st.hs))) : null;
-  const ef = Number(st.ef || 0);
-  const ud = Number(st.ud || 0);
-  const mvp = Number(st.mvp || 0);
+  const optNum = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const fp = findDemoFocusPlayer(overviewDoc, match, player);
+  const adr = optNum(st.adr ?? fp?.stats?.adr);
+  const hs = kills > 0 ? optNum(st.hs ?? computePlayerHsPct(fp?.stats)) : null;
+  const hsClamped = hs !== null ? Math.max(0, Math.min(100, hs)) : null;
+  const ef = optNum(st.ef ?? st.enemies_flashed ?? fp?.stats?.enemy_blinds ?? fp?.stats?.enemies_flashed);
+  const ud = optNum(st.ud ?? st.utility_damage ?? fp?.stats?.utility_damage);
+  const mvp = optNum(st.mvp ?? st.mvps ?? fp?.stats?.mvps);
   const kd = deaths > 0 ? kills / deaths : kills;
   const score10 = scoreForMatch(st);
-
-  const fp = findDemoFocusPlayer(overviewDoc, match, player);
   const teams = Array.isArray(overviewDoc?.teams) ? overviewDoc.teams : [];
   const focusTeamId = fp?.team_id ? String(fp.team_id) : '';
   const focusTeam = teams.find((tm) => focusTeamId && String(tm?.team_id || '') === focusTeamId) || teams[0] || null;
@@ -527,7 +588,7 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     deaths,
     assists,
     adr,
-    hs,
+    hs: hsClamped,
     ef,
     ud,
     mvp,
@@ -768,12 +829,17 @@ export function buildLocalFallbackRecap(match, locale = 'en') {
   const d = Number(st.deaths || 0);
   const a = Number(st.assists || 0);
   const kd = d > 0 ? (k / d).toFixed(2) : k.toFixed(2);
-  const adr = st.adr != null && st.adr !== '' && Number.isFinite(Number(st.adr)) ? Number(st.adr) : 0;
-  const hs = k > 0 && st.hs != null && st.hs !== '' && Number.isFinite(Number(st.hs)) ? Math.max(0, Math.min(100, Number(st.hs))) : null;
-  const hsLabel = hs != null ? `${hs}%` : '—';
-  const ef = Number(st.ef || 0);
-  const ud = Number(st.ud || 0);
-  const mvp = Number(st.mvp || 0);
+  const optNum = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const adr = optNum(st.adr);
+  const adrLabel = adr != null ? String(adr) : '—';
+  const hs = k > 0 ? optNum(st.hs) : null;
+  const hsLabel = hs != null ? `${Math.max(0, Math.min(100, hs))}%` : '—';
+  const ef = optNum(st.ef ?? st.enemies_flashed);
+  const ud = optNum(st.ud ?? st.utility_damage);
+  const mvp = optNum(st.mvp ?? st.mvps);
+  const efLabel = ef != null ? String(ef) : '—';
+  const udLabel = ud != null ? String(ud) : '—';
+  const mvpLabel = mvp != null ? String(mvp) : '—';
   const score10 = scoreForMatch(st).toFixed(2);
   const mapLabel = formatMapLabel(match?.mapName);
   const resLabel = resultText(match?.result, locale);
@@ -787,15 +853,15 @@ export function buildLocalFallbackRecap(match, locale = 'en') {
         `**MatchMind CS2 — گزارش بازی | ${mapLabel}**`,
         `${resLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode}`,
         '',
-        `اسکوربورد: **${k}/${d}/${a}** (K/D ${kd}) | ADR **${adr}** | HS **${hsLabel}** | نمره **${score10}/10**`,
-        `یوتیلیتی: **${ef} EF** · **${ud} UD** · MVP **${mvp}**`,
+        `اسکوربورد: **${k}/${d}/${a}** (K/D ${kd}) | ADR **${adrLabel}** | HS **${hsLabel}** | نمره **${score10}/10**`,
+        `یوتیلیتی: **${efLabel} EF** · **${udLabel} UD** · MVP **${mvpLabel}**`,
       ]
     : [
         `**MatchMind CS2 — Match Recap | ${mapLabel}**`,
         `${resLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode}`,
         '',
-        `Scoreboard: **${k}/${d}/${a}** (K/D ${kd}) | ADR **${adr}** | HS **${hsLabel}** | Score **${score10}/10**`,
-        `Utility: **${ef} EF** · **${ud} UD** · MVP **${mvp}**`,
+        `Scoreboard: **${k}/${d}/${a}** (K/D ${kd}) | ADR **${adrLabel}** | HS **${hsLabel}** | Score **${score10}/10**`,
+        `Utility: **${efLabel} EF** · **${udLabel} UD** · MVP **${mvpLabel}**`,
       ];
 
   return {

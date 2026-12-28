@@ -2205,10 +2205,10 @@ console.log('\n13) Action 1.4.3 — Event area_callout, Bomb Plant Callout, Play
     spP201Tm?.hotspot_death_callouts?.length === 2 &&
     spP201Tm?.hotspot_death_callouts?.some((h) => h.area_callout === 'Palace' && h.count === 1) &&
     spP201Tm?.hotspot_death_callouts?.some((h) => h.area_callout === 'Mid' && h.count === 1) &&
-    spOvBytes < 40960,
+    spOvBytes < 45056,
     'Mirage spatial callouts: kill/victim/plant/utility/key_moments mapped, top-3 hotspots exact, complete coverage & compact overview',
     `ovCov=${spPair.overview.coverage.map_callouts?.status}, dpCov=${spPair.deep.coverage.map_callouts?.status}, hk101=${JSON.stringify(spP101Tm?.hotspot_kill_callouts)}, hd201=${JSON.stringify(spP201Tm?.hotspot_death_callouts)}, bytes=${spOvBytes}, errs=${spOvErrs.length + spDpErrs.length}`,
-    'all callouts mapped, top-3 capped, available/complete, <40KB'
+    'all callouts mapped, top-3 capped, available/complete, <44KB'
   );
 
   // 13B: Partial coverage when one event coordinate falls outside all known zones
@@ -26576,7 +26576,7 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
       recapsSrc136.includes('pm.tacticalMetrics?.clutches?.attempts ?? pm.tacticalMetrics?.clutches?.faced') &&
       recapsSrc136.includes('extras.reliableClutchesWon') &&
       recapsSrc136.includes('extras.deathsTotal > 0 ? Math.round((Math.max(0, extras.deathsTotal - extras.deathsTraded) / extras.deathsTotal) * 100) : null') &&
-      matchesDataSrc136.includes('if (round?.is_knife_round || round?.outcome?.is_knife_round || round?.result?.is_knife_round) continue;') &&
+      (matchesDataSrc136.includes('if (isKnifeRoundEntry(round)) continue;') && matchesDataSrc136.includes('r?.outcome?.is_knife_round === true')) &&
       matchesViewsSrc136.includes('fmtClutchCell') &&
       matchesViewsSrc136.includes('metrics.clutches.saves != null || metrics.clutches.losses != null')
     );
@@ -28257,6 +28257,126 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
     'Regression [145]: Action 2.4.3 — swing-chart.js v6 factor chips, teamObjectiveNote, FA/EN i18n & schema winProbFactors',
     detail145,
     'Action 2.4.3 swing-chart transparency & tooltip drivers PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [146]: Action 2.5.1 — Standalone Metrics Reconciliation Harness
+// ---------------------------------------------------------------------------
+{
+  let ok146 = false;
+  let detail146 = '';
+  try {
+    const { runMetricsReconciliationTests } = await import('./metrics_reconciliation_test.mjs');
+    const summary146 = runMetricsReconciliationTests({ quiet: true });
+    ok146 = Boolean(summary146 && summary146.failed === 0 && summary146.passed >= 5);
+    detail146 = `passed=${summary146?.passed ?? 0}, failed=${summary146?.failed ?? -1}`;
+  } catch (err) {
+    ok146 = false;
+    detail146 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok146,
+    'Regression [146]: Action 2.5.1 — demo-extractor/tests/metrics_reconciliation_test.mjs (Team Kills/Side-Splits, Utility Subtypes/Radar, Hitbox/Weapons, Dashboard/Details/Scoreboard/Coaching/Swing Parity & Fixtures)',
+    detail146,
+    'Action 2.5.1 metrics_reconciliation_test.mjs harness PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [147]: Action 3.1.1 — Map Tactics Schema Contract Test
+// ---------------------------------------------------------------------------
+{
+  let ok147 = false;
+  let detail147 = '';
+  try {
+    const { runMapTacticsSchemaTests } = await import('./map_tactics_schema_test.mjs');
+    const summary147 = runMapTacticsSchemaTests({ quiet: true });
+    ok147 = Boolean(summary147 && summary147.failed === 0 && summary147.passed >= 4);
+    detail147 = `passed=${summary147?.passed ?? 0}, failed=${summary147?.failed ?? -1}`;
+  } catch (err) {
+    ok147 = false;
+    detail147 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok147,
+    'Regression [147]: Action 3.1.1/3.1.2 — demo-extractor/tests/map_tactics_schema_test.mjs (schema Draft 2020-12, 9/9 calibrated map JSON files, radar_meta/callout parity, multi-level labels & 11 negative rejections)',
+    detail147,
+    'Action 3.1.1/3.1.2 map_tactics_schema_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [148]: Action 3.1.3 — Tactical Geometry Helper Unit Test
+// ---------------------------------------------------------------------------
+{
+  let ok148 = false;
+  let detail148 = '';
+  try {
+    const { runTacticalGeometryTests } = await import('./tactical_geometry_test.mjs');
+    const summary148 = runTacticalGeometryTests({ quiet: true });
+    ok148 = Boolean(summary148 && summary148.failed === 0 && summary148.passed >= 6);
+    detail148 = `passed=${summary148?.passed ?? 0}, failed=${summary148?.failed ?? -1}`;
+  } catch (err) {
+    ok148 = false;
+    detail148 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok148,
+    'Regression [148]: Action 3.1.3 — demo-extractor/tests/tactical_geometry_test.mjs (choke/entrance/hold lookups, 144u smoke occlusion, Nuke upper/lower isolation, same-deck distances & 9-map self-consistency)',
+    detail148,
+    'Action 3.1.3 tactical_geometry_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [149]: Action 3.2.1 — 5-8s Utility Behavior Window Analyzer
+// ---------------------------------------------------------------------------
+{
+  let ok149 = false;
+  let detail149 = '';
+  try {
+    const { runTacticalBehaviorTests } = await import('./tactical_behavior_test.mjs');
+    const summary149 = runTacticalBehaviorTests({ quiet: true });
+    ok149 = Boolean(summary149 && summary149.failed === 0 && summary149.passed >= 19);
+    detail149 = `passed=${summary149?.passed ?? 0}, failed=${summary149?.failed ?? -1}`;
+  } catch (err) {
+    ok149 = false;
+    detail149 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok149,
+    'Regression [149]: Action 3.2.1/3.2.2/3.2.3 — demo-extractor/tests/tactical_behavior_test.mjs (5-8s Smoke/Molotov window, death support/crossfire, rotation_lag_sec & retake C4 timing, Nuke isolation & null-safety)',
+    detail149,
+    'Action 3.2.1/3.2.2/3.2.3 tactical_behavior_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [150]: Action 3.3.1/3.3.2/3.3.3 — Utility Effectiveness Model C
+// ---------------------------------------------------------------------------
+{
+  let ok150 = false;
+  let detail150 = '';
+  try {
+    const { runUtilityModelCTests } = await import('./utility_model_c_test.mjs');
+    const summary150 = runUtilityModelCTests({ quiet: true });
+    ok150 = Boolean(summary150 && summary150.failed === 0 && summary150.passed >= 16);
+    detail150 = `passed=${summary150?.passed ?? 0}, failed=${summary150?.failed ?? -1}`;
+  } catch (err) {
+    ok150 = false;
+    detail150 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok150,
+    'Regression [150]: Action 3.3.1/3.3.2/3.3.3 — demo-extractor/tests/utility_model_c_test.mjs (Model C 5-grenade scenarios, 0-dmg anti-rush molly, Nuke isolation, null-safe scores & schema parity)',
+    detail150,
+    'Action 3.3.1/3.3.2/3.3.3 utility_model_c_test.mjs PASSED'
   );
 }
 

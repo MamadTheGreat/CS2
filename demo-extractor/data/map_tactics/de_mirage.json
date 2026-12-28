@@ -1,0 +1,335 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_mirage",
+  "display_name": "Mirage",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": false,
+  "radar_meta": { "pos_x": -3230, "pos_y": 1713, "scale": 5, "z_threshold": null },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "choke_points": [
+    {
+      "id": "mirage_a_ramp",
+      "name": "A Ramp Exit",
+      "callout": "A Ramp",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 642, "y": 672 },
+      "radius": 38,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "early_fight"]
+    },
+    {
+      "id": "mirage_palace",
+      "name": "Palace Balcony Exit",
+      "callout": "Palace",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 616, "y": 768 },
+      "radius": 30,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "T",
+      "tags": ["exec_lane", "elevation"]
+    },
+    {
+      "id": "mirage_top_mid",
+      "name": "Top Mid Cross",
+      "callout": "Top Mid",
+      "site": "MID",
+      "level": "shared",
+      "center": { "x": 690, "y": 450 },
+      "radius": 42,
+      "typical_utility": ["smokegrenade", "flashbang", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["mid_control", "awp_lane"]
+    },
+    {
+      "id": "mirage_connector",
+      "name": "Mid to Connector",
+      "callout": "Connector",
+      "site": "MID",
+      "level": "shared",
+      "center": { "x": 506, "y": 546 },
+      "radius": 34,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rotation_hub", "split_lane"]
+    },
+    {
+      "id": "mirage_b_apts",
+      "name": "B Apartments Exit",
+      "callout": "B Apartments",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 388, "y": 244 },
+      "radius": 36,
+      "typical_utility": ["molotov_inc", "smokegrenade", "hegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "exec_lane"]
+    },
+    {
+      "id": "mirage_catwalk",
+      "name": "Catwalk to B Short",
+      "callout": "Catwalk",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 412, "y": 336 },
+      "radius": 34,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "CT",
+      "tags": ["split_lane", "rotation_hub"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "mirage_ent_a_ramp",
+      "name": "A Ramp into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "A Ramp",
+      "entry_point": { "x": 620, "y": 686 },
+      "width_px": 38,
+      "default_smoke_anchor": { "x": 456, "y": 636 },
+      "attack_side": "T"
+    },
+    {
+      "id": "mirage_ent_a_palace",
+      "name": "Palace into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Palace",
+      "entry_point": { "x": 598, "y": 766 },
+      "width_px": 28,
+      "default_smoke_anchor": { "x": 388, "y": 762 },
+      "attack_side": "T"
+    },
+    {
+      "id": "mirage_ent_a_conn",
+      "name": "Connector into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Connector",
+      "entry_point": { "x": 496, "y": 608 },
+      "width_px": 32,
+      "default_smoke_anchor": { "x": 506, "y": 548 },
+      "attack_side": "T"
+    },
+    {
+      "id": "mirage_ent_b_apts",
+      "name": "Apartments into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "B Apartments",
+      "entry_point": { "x": 324, "y": 250 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 318, "y": 420 },
+      "attack_side": "T"
+    },
+    {
+      "id": "mirage_ent_b_short",
+      "name": "B Short into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "B Short",
+      "entry_point": { "x": 326, "y": 318 },
+      "width_px": 32,
+      "default_smoke_anchor": { "x": 360, "y": 320 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "mirage_hold_ticket",
+      "name": "Ticket Booth A Anchor",
+      "callout": "Ticket Booth",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 383, "y": 768 },
+      "watch_target": { "x": 620, "y": 686 },
+      "angle_radius_deg": 28,
+      "tags": ["awp_hold", "site_anchor"]
+    },
+    {
+      "id": "mirage_hold_jungle",
+      "name": "Jungle Crossfire",
+      "callout": "Jungle",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 444, "y": 631 },
+      "watch_target": { "x": 634, "y": 676 },
+      "angle_radius_deg": 32,
+      "tags": ["rotator", "crossfire"]
+    },
+    {
+      "id": "mirage_hold_window",
+      "name": "Mid Window Hold",
+      "callout": "Window",
+      "site": "MID",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 435, "y": 469 },
+      "watch_target": { "x": 698, "y": 450 },
+      "angle_radius_deg": 24,
+      "tags": ["awp_hold", "mid_control"]
+    },
+    {
+      "id": "mirage_hold_market",
+      "name": "Market Window Retake",
+      "callout": "Market",
+      "site": "B",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 292, "y": 446 },
+      "watch_target": { "x": 324, "y": 256 },
+      "angle_radius_deg": 30,
+      "tags": ["rotator", "retake_hold"]
+    },
+    {
+      "id": "mirage_hold_b_site",
+      "name": "B Site Van/Anchor",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 252, "y": 285 },
+      "watch_target": { "x": 388, "y": 244 },
+      "angle_radius_deg": 35,
+      "tags": ["site_anchor", "anti_rush"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "mirage_sl_window_topmid",
+      "name": "Window to Top Mid",
+      "callout_from": "Window",
+      "callout_to": "Top Mid",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 435, "y": 469 },
+      "to": { "x": 740, "y": 447 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "mirage_sl_ticket_aramp",
+      "name": "Ticket Booth to A Ramp",
+      "callout_from": "Ticket Booth",
+      "callout_to": "A Ramp",
+      "site": "A",
+      "level": "shared",
+      "from": { "x": 383, "y": 768 },
+      "to": { "x": 642, "y": 672 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "mirage_sl_jungle_palace",
+      "name": "Jungle to Palace",
+      "callout_from": "Jungle",
+      "callout_to": "Palace",
+      "site": "A",
+      "level": "shared",
+      "from": { "x": 444, "y": 631 },
+      "to": { "x": 616, "y": 768 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    },
+    {
+      "id": "mirage_sl_short_mid",
+      "name": "Catwalk to Mid",
+      "callout_from": "Catwalk",
+      "callout_to": "Mid",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 438, "y": 359 },
+      "to": { "x": 608, "y": 453 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "medium"
+    },
+    {
+      "id": "mirage_sl_market_apts",
+      "name": "Market to B Apartments",
+      "callout_from": "Market",
+      "callout_to": "B Apartments",
+      "site": "B",
+      "level": "shared",
+      "from": { "x": 286, "y": 471 },
+      "to": { "x": 388, "y": 244 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "awp",
+      "priority": "high"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "mirage_retake_a_ct",
+      "name": "CT Spawn to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 299, "y": 733 },
+        { "x": 383, "y": 768 },
+        { "x": 548, "y": 734 }
+      ],
+      "choke_ids": ["mirage_a_ramp"],
+      "avg_travel_sec": 6.5
+    },
+    {
+      "id": "mirage_retake_a_jungle",
+      "name": "Market/Window via Jungle to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Window",
+      "waypoints": [
+        { "x": 435, "y": 469 },
+        { "x": 444, "y": 631 },
+        { "x": 548, "y": 734 }
+      ],
+      "choke_ids": ["mirage_connector"],
+      "avg_travel_sec": 7.8
+    },
+    {
+      "id": "mirage_retake_b_market",
+      "name": "CT Spawn via Market to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 299, "y": 733 },
+        { "x": 286, "y": 471 },
+        { "x": 252, "y": 285 }
+      ],
+      "choke_ids": ["mirage_b_apts"],
+      "avg_travel_sec": 9.4
+    },
+    {
+      "id": "mirage_retake_b_cat",
+      "name": "Connector via Catwalk to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Connector",
+      "waypoints": [
+        { "x": 506, "y": 547 },
+        { "x": 438, "y": 359 },
+        { "x": 360, "y": 321 },
+        { "x": 252, "y": 285 }
+      ],
+      "choke_ids": ["mirage_connector", "mirage_catwalk"],
+      "avg_travel_sec": 8.6
+    }
+  ]
+}

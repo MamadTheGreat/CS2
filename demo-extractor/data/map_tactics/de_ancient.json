@@ -1,0 +1,271 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_ancient",
+  "display_name": "Ancient",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": false,
+  "radar_meta": { "pos_x": -2953, "pos_y": 2164, "scale": 5, "z_threshold": null },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "choke_points": [
+    {
+      "id": "ancient_a_main",
+      "name": "A Main Choke",
+      "callout": "A Main",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 403, "y": 373 },
+      "radius": 38,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "early_fight"]
+    },
+    {
+      "id": "ancient_mid",
+      "name": "Mid Control Arena",
+      "callout": "Mid",
+      "site": "MID",
+      "level": "shared",
+      "center": { "x": 633, "y": 415 },
+      "radius": 42,
+      "typical_utility": ["smokegrenade", "molotov_inc", "hegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["mid_control", "early_fight"]
+    },
+    {
+      "id": "ancient_donut",
+      "name": "Donut Room Connector",
+      "callout": "Donut",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 611, "y": 269 },
+      "radius": 34,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "CT",
+      "tags": ["rotation_hub", "split_lane"]
+    },
+    {
+      "id": "ancient_b_ramp",
+      "name": "B Ramp Corridor",
+      "callout": "B Ramp",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 805, "y": 519 },
+      "radius": 38,
+      "typical_utility": ["molotov_inc", "hegrenade", "smokegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "early_fight"]
+    },
+    {
+      "id": "ancient_cave",
+      "name": "Cave / Jaguar Choke",
+      "callout": "Cave",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 731, "y": 495 },
+      "radius": 32,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["split_lane", "rotation_hub"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "ancient_ent_a_main",
+      "name": "A Main into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "A Main",
+      "entry_point": { "x": 346, "y": 304 },
+      "width_px": 36,
+      "default_smoke_anchor": { "x": 456, "y": 146 },
+      "attack_side": "T"
+    },
+    {
+      "id": "ancient_ent_a_donut",
+      "name": "Donut into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Donut",
+      "entry_point": { "x": 424, "y": 268 },
+      "width_px": 30,
+      "default_smoke_anchor": { "x": 556, "y": 268 },
+      "attack_side": "T"
+    },
+    {
+      "id": "ancient_ent_b_ramp",
+      "name": "B Ramp into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "B Ramp",
+      "entry_point": { "x": 786, "y": 462 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 716, "y": 330 },
+      "attack_side": "T"
+    },
+    {
+      "id": "ancient_ent_b_cave",
+      "name": "Cave into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Cave",
+      "entry_point": { "x": 738, "y": 460 },
+      "width_px": 30,
+      "default_smoke_anchor": { "x": 730, "y": 468 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "ancient_hold_temple",
+      "name": "Temple A Support",
+      "callout": "Temple",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 561, "y": 69 },
+      "watch_target": { "x": 346, "y": 304 },
+      "angle_radius_deg": 28,
+      "tags": ["awp_hold", "retake_hold"]
+    },
+    {
+      "id": "ancient_hold_a_site",
+      "name": "A Site Anchor",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 311, "y": 267 },
+      "watch_target": { "x": 403, "y": 373 },
+      "angle_radius_deg": 32,
+      "tags": ["site_anchor", "crossfire"]
+    },
+    {
+      "id": "ancient_hold_house",
+      "name": "Mid House / Red Room Hold",
+      "callout": "House",
+      "site": "MID",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 677, "y": 221 },
+      "watch_target": { "x": 633, "y": 415 },
+      "angle_radius_deg": 26,
+      "tags": ["mid_control", "awp_hold"]
+    },
+    {
+      "id": "ancient_hold_b_site",
+      "name": "B Site Pillar/Lane Anchor",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 765, "y": 419 },
+      "watch_target": { "x": 805, "y": 519 },
+      "angle_radius_deg": 34,
+      "tags": ["site_anchor", "anti_rush"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "ancient_sl_house_mid",
+      "name": "House to Mid/Elbow",
+      "callout_from": "House",
+      "callout_to": "Mid",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 677, "y": 221 },
+      "to": { "x": 543, "y": 457 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "ancient_sl_temple_a",
+      "name": "Temple to A Site",
+      "callout_from": "Temple",
+      "callout_to": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from": { "x": 561, "y": 69 },
+      "to": { "x": 311, "y": 267 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "ancient_sl_donut_mid",
+      "name": "Donut to Mid",
+      "callout_from": "Donut",
+      "callout_to": "Mid",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 611, "y": 269 },
+      "to": { "x": 633, "y": 415 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    },
+    {
+      "id": "ancient_sl_b_ramp",
+      "name": "B Site to B Ramp",
+      "callout_from": "B Site",
+      "callout_to": "B Ramp",
+      "site": "B",
+      "level": "shared",
+      "from": { "x": 765, "y": 419 },
+      "to": { "x": 805, "y": 519 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "medium"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "ancient_retake_a_temple",
+      "name": "CT Spawn via Temple to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 583, "y": 73 },
+        { "x": 462, "y": 154 },
+        { "x": 311, "y": 267 }
+      ],
+      "choke_ids": ["ancient_a_main"],
+      "avg_travel_sec": 7.6
+    },
+    {
+      "id": "ancient_retake_a_donut",
+      "name": "Mid via Donut to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Mid",
+      "waypoints": [
+        { "x": 633, "y": 415 },
+        { "x": 611, "y": 269 },
+        { "x": 311, "y": 267 }
+      ],
+      "choke_ids": ["ancient_mid", "ancient_donut"],
+      "avg_travel_sec": 8.4
+    },
+    {
+      "id": "ancient_retake_b_ct",
+      "name": "CT Spawn via House to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 583, "y": 73 },
+        { "x": 677, "y": 221 },
+        { "x": 765, "y": 419 }
+      ],
+      "choke_ids": ["ancient_cave"],
+      "avg_travel_sec": 8.1
+    }
+  ]
+}

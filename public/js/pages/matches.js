@@ -74,6 +74,7 @@ import {
   extractPlayerSteamId64,
   filterAndSortMatches,
   findDemoFocusPlayer,
+  formatRoundOutcomeReason,
   formatTurningPointReason,
   getCachedFrequentTeammatesForChat,
   getMistakeStableId,
@@ -2287,6 +2288,11 @@ export async function mount(ctx) {
     const scoreBefore = tpObj.score_before || rObj?.score_before || '';
     const scoreAfter = tpObj.score_after || rObj?.score_after || '';
 
+    const outcomeLabel = formatRoundOutcomeReason(rObj?.round_outcome_reason, locale, i18nT);
+    const outcomeFieldLabel = i18nT('roundOutcome.fieldLabel') !== 'roundOutcome.fieldLabel'
+      ? i18nT('roundOutcome.fieldLabel')
+      : (isFa ? 'علت تاکتیکی راند' : 'Tactical Reason');
+
     const backdrop = document.createElement('div');
     backdrop.className = 'match-edit-backdrop';
     backdrop.setAttribute('role', 'presentation');
@@ -2299,6 +2305,7 @@ export async function mount(ctx) {
         <div class="match-tp-modal-body">
           <div class="match-kv-grid">
             ${side ? `<div class="match-kv"><span>${esc(isFa ? 'برنده راند' : 'Round Winner')}</span><b class="${sideBadgeCls}">${esc(side)}</b></div>` : ''}
+            ${outcomeLabel ? `<div class="match-kv"><span>${esc(outcomeFieldLabel)}</span><b>${esc(outcomeLabel)}</b></div>` : ''}
             ${swingVal != null ? `<div class="match-kv"><span>${esc(isFa ? 'امتیاز تأثیر (Swing)' : 'Swing Impact')}</span><b>${esc(fmtNum(swingVal, 1))}</b></div>` : ''}
             ${callout ? `<div class="match-kv"><span>${esc(isFa ? 'محل کاشت بمب' : 'Bomb Plant')}</span><b class="dir-ltr">${esc(callout)}</b></div>` : ''}
             ${scoreBefore && scoreAfter ? `<div class="match-kv"><span>${esc(isFa ? 'تغییر امتیاز' : 'Score Shift')}</span><b class="dir-ltr">${esc(fmtDigits(`${scoreBefore} → ${scoreAfter}`))}</b></div>` : ''}

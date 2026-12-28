@@ -1,0 +1,271 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_anubis",
+  "display_name": "Anubis",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": false,
+  "radar_meta": { "pos_x": -2796, "pos_y": 3328, "scale": 5.22, "z_threshold": null },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "choke_points": [
+    {
+      "id": "anubis_a_main",
+      "name": "A Main Approach",
+      "callout": "A Main",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 727, "y": 693 },
+      "radius": 38,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "early_fight"]
+    },
+    {
+      "id": "anubis_b_main",
+      "name": "B Main Entry Corridor",
+      "callout": "B Main",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 306, "y": 668 },
+      "radius": 38,
+      "typical_utility": ["molotov_inc", "smokegrenade", "flashbang", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "exec_lane"]
+    },
+    {
+      "id": "anubis_mid_bridge",
+      "name": "Mid Bridge Cross",
+      "callout": "Bridge",
+      "site": "MID",
+      "level": "shared",
+      "center": { "x": 528, "y": 728 },
+      "radius": 36,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["mid_control", "awp_lane"]
+    },
+    {
+      "id": "anubis_connector",
+      "name": "Canal to B Connector",
+      "callout": "Connector",
+      "site": "MID",
+      "level": "shared",
+      "center": { "x": 616, "y": 615 },
+      "radius": 34,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rotation_hub", "split_lane"]
+    },
+    {
+      "id": "anubis_canal",
+      "name": "Water / Canal Choke",
+      "callout": "Canal",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 476, "y": 617 },
+      "radius": 36,
+      "typical_utility": ["smokegrenade", "molotov_inc", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["split_lane", "mid_control"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "anubis_ent_a_main",
+      "name": "A Main into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "A Main",
+      "entry_point": { "x": 756, "y": 334 },
+      "width_px": 36,
+      "default_smoke_anchor": { "x": 620, "y": 292 },
+      "attack_side": "T"
+    },
+    {
+      "id": "anubis_ent_a_heaven",
+      "name": "Mid/Connector into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Mid",
+      "entry_point": { "x": 698, "y": 298 },
+      "width_px": 30,
+      "default_smoke_anchor": { "x": 642, "y": 266 },
+      "attack_side": "T"
+    },
+    {
+      "id": "anubis_ent_b_main",
+      "name": "B Main into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "B Main",
+      "entry_point": { "x": 324, "y": 556 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 404, "y": 478 },
+      "attack_side": "T"
+    },
+    {
+      "id": "anubis_ent_b_connector",
+      "name": "Canal/Connector into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Canal",
+      "entry_point": { "x": 388, "y": 532 },
+      "width_px": 30,
+      "default_smoke_anchor": { "x": 420, "y": 506 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "anubis_hold_a_site",
+      "name": "A Site Plateau Anchor",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 771, "y": 254 },
+      "watch_target": { "x": 727, "y": 693 },
+      "angle_radius_deg": 32,
+      "tags": ["site_anchor", "awp_hold"]
+    },
+    {
+      "id": "anubis_hold_palace",
+      "name": "Mid/Palace Rotator",
+      "callout": "Palace",
+      "site": "MID",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 543, "y": 356 },
+      "watch_target": { "x": 522, "y": 565 },
+      "angle_radius_deg": 28,
+      "tags": ["mid_control", "rotator"]
+    },
+    {
+      "id": "anubis_hold_b_site",
+      "name": "B Site Back Pillar Anchor",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 336, "y": 503 },
+      "watch_target": { "x": 306, "y": 668 },
+      "angle_radius_deg": 34,
+      "tags": ["site_anchor", "anti_rush"]
+    },
+    {
+      "id": "anubis_hold_ct_spawn",
+      "name": "CT Spawn Rotate Hub",
+      "callout": "CT Spawn",
+      "site": "MID",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 497, "y": 272 },
+      "watch_target": { "x": 543, "y": 356 },
+      "angle_radius_deg": 30,
+      "tags": ["rotator", "retake_hold"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "anubis_sl_a_main",
+      "name": "A Site to A Main",
+      "callout_from": "A Site",
+      "callout_to": "A Main",
+      "site": "A",
+      "level": "shared",
+      "from": { "x": 771, "y": 254 },
+      "to": { "x": 727, "y": 693 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "anubis_sl_mid_bridge",
+      "name": "Mid to Bridge",
+      "callout_from": "Mid",
+      "callout_to": "Bridge",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 522, "y": 565 },
+      "to": { "x": 528, "y": 728 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "anubis_sl_b_main",
+      "name": "B Site to B Main",
+      "callout_from": "B Site",
+      "callout_to": "B Main",
+      "site": "B",
+      "level": "shared",
+      "from": { "x": 336, "y": 503 },
+      "to": { "x": 306, "y": 668 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    },
+    {
+      "id": "anubis_sl_palace_mid",
+      "name": "Palace to Mid",
+      "callout_from": "Palace",
+      "callout_to": "Mid",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 543, "y": 356 },
+      "to": { "x": 522, "y": 565 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "medium"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "anubis_retake_a_ct",
+      "name": "CT Spawn to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 497, "y": 272 },
+        { "x": 638, "y": 266 },
+        { "x": 771, "y": 254 }
+      ],
+      "choke_ids": ["anubis_a_main"],
+      "avg_travel_sec": 7.2
+    },
+    {
+      "id": "anubis_retake_b_ct",
+      "name": "CT Spawn to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 497, "y": 272 },
+        { "x": 412, "y": 392 },
+        { "x": 336, "y": 503 }
+      ],
+      "choke_ids": ["anubis_b_main"],
+      "avg_travel_sec": 7.5
+    },
+    {
+      "id": "anubis_retake_b_canal",
+      "name": "Connector via Canal to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Connector",
+      "waypoints": [
+        { "x": 616, "y": 615 },
+        { "x": 476, "y": 617 },
+        { "x": 336, "y": 503 }
+      ],
+      "choke_ids": ["anubis_connector", "anubis_canal"],
+      "avg_travel_sec": 8.2
+    }
+  ]
+}

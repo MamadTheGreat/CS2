@@ -1,0 +1,273 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_dust2",
+  "display_name": "Dust II",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": false,
+  "radar_meta": { "pos_x": -2476, "pos_y": 3239, "scale": 4.4, "z_threshold": null },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "choke_points": [
+    {
+      "id": "dust2_long_doors",
+      "name": "Long A Doors",
+      "callout": "Outside Long",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 798, "y": 566 },
+      "radius": 38,
+      "typical_utility": ["flashbang", "molotov_inc", "smokegrenade", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["early_fight", "exec_lane"]
+    },
+    {
+      "id": "dust2_short_a",
+      "name": "Short A / Catwalk Stairs",
+      "callout": "Short A",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 661, "y": 313 },
+      "radius": 36,
+      "typical_utility": ["smokegrenade", "flashbang", "molotov_inc"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "split_lane"]
+    },
+    {
+      "id": "dust2_mid_doors",
+      "name": "Mid Doors Cross",
+      "callout": "Mid Doors",
+      "site": "MID",
+      "level": "shared",
+      "center": { "x": 458, "y": 327 },
+      "radius": 38,
+      "typical_utility": ["smokegrenade", "flashbang", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["mid_control", "awp_lane"]
+    },
+    {
+      "id": "dust2_b_tunnels",
+      "name": "Upper B Tunnels Exit",
+      "callout": "Upper Tunnels",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 208, "y": 268 },
+      "radius": 36,
+      "typical_utility": ["molotov_inc", "smokegrenade", "flashbang", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "exec_lane"]
+    },
+    {
+      "id": "dust2_b_doors",
+      "name": "B Doors",
+      "callout": "B Doors",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 333, "y": 229 },
+      "radius": 34,
+      "typical_utility": ["smokegrenade", "flashbang", "molotov_inc"],
+      "control_side": "CT",
+      "tags": ["rotation_hub", "retake_choke"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "dust2_ent_a_long",
+      "name": "Long A into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Long A",
+      "entry_point": { "x": 856, "y": 236 },
+      "width_px": 42,
+      "default_smoke_anchor": { "x": 742, "y": 212 },
+      "attack_side": "T"
+    },
+    {
+      "id": "dust2_ent_a_short",
+      "name": "Short A into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Short A",
+      "entry_point": { "x": 738, "y": 258 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 738, "y": 258 },
+      "attack_side": "T"
+    },
+    {
+      "id": "dust2_ent_b_tunnels",
+      "name": "Upper Tunnels into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Upper Tunnels",
+      "entry_point": { "x": 196, "y": 240 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 318, "y": 218 },
+      "attack_side": "T"
+    },
+    {
+      "id": "dust2_ent_b_doors",
+      "name": "Mid to B Doors Entry",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "B Doors",
+      "entry_point": { "x": 292, "y": 208 },
+      "width_px": 30,
+      "default_smoke_anchor": { "x": 333, "y": 229 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "dust2_hold_a_site",
+      "name": "A Site Goose/Default",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 817, "y": 154 },
+      "watch_target": { "x": 878, "y": 360 },
+      "angle_radius_deg": 32,
+      "tags": ["site_anchor", "awp_hold"]
+    },
+    {
+      "id": "dust2_hold_ct_mid",
+      "name": "CT Spawn Mid/Short Support",
+      "callout": "CT Spawn",
+      "site": "MID",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 638, "y": 195 },
+      "watch_target": { "x": 458, "y": 327 },
+      "angle_radius_deg": 28,
+      "tags": ["rotator", "awp_hold"]
+    },
+    {
+      "id": "dust2_hold_b_site",
+      "name": "B Site Back Plat Anchor",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 199, "y": 143 },
+      "watch_target": { "x": 208, "y": 268 },
+      "angle_radius_deg": 34,
+      "tags": ["site_anchor", "anti_rush"]
+    },
+    {
+      "id": "dust2_hold_long_corner",
+      "name": "Long A Corner Fight",
+      "callout": "Long A",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 879, "y": 409 },
+      "watch_target": { "x": 798, "y": 566 },
+      "angle_radius_deg": 30,
+      "tags": ["early_fight", "awp_hold"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "dust2_sl_t_mid_doors",
+      "name": "T Spawn / Mid to Mid Doors",
+      "callout_from": "Mid",
+      "callout_to": "Mid Doors",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 483, "y": 554 },
+      "to": { "x": 458, "y": 327 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "dust2_sl_a_long",
+      "name": "A Site to Long A Doors",
+      "callout_from": "A Site",
+      "callout_to": "Long A",
+      "site": "A",
+      "level": "shared",
+      "from": { "x": 817, "y": 154 },
+      "to": { "x": 879, "y": 480 },
+      "blocked_by_smoke_radius": 34,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "dust2_sl_cat_short",
+      "name": "Catwalk to Short A",
+      "callout_from": "Catwalk",
+      "callout_to": "Short A",
+      "site": "A",
+      "level": "shared",
+      "from": { "x": 606, "y": 429 },
+      "to": { "x": 661, "y": 313 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "medium"
+    },
+    {
+      "id": "dust2_sl_b_tunnels",
+      "name": "B Site to Upper Tunnels",
+      "callout_from": "B Site",
+      "callout_to": "Upper Tunnels",
+      "site": "B",
+      "level": "shared",
+      "from": { "x": 199, "y": 143 },
+      "to": { "x": 208, "y": 268 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "dust2_retake_a_ct",
+      "name": "CT Spawn to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 638, "y": 195 },
+        { "x": 740, "y": 192 },
+        { "x": 817, "y": 154 }
+      ],
+      "choke_ids": ["dust2_short_a"],
+      "avg_travel_sec": 5.8
+    },
+    {
+      "id": "dust2_retake_a_short",
+      "name": "Mid via Short A to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Mid Doors",
+      "waypoints": [
+        { "x": 458, "y": 327 },
+        { "x": 606, "y": 429 },
+        { "x": 661, "y": 313 },
+        { "x": 817, "y": 154 }
+      ],
+      "choke_ids": ["dust2_mid_doors", "dust2_short_a"],
+      "avg_travel_sec": 9.4
+    },
+    {
+      "id": "dust2_retake_b_ct",
+      "name": "CT Spawn via B Doors to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 638, "y": 195 },
+        { "x": 458, "y": 327 },
+        { "x": 333, "y": 229 },
+        { "x": 199, "y": 143 }
+      ],
+      "choke_ids": ["dust2_mid_doors", "dust2_b_doors"],
+      "avg_travel_sec": 9.1
+    }
+  ]
+}

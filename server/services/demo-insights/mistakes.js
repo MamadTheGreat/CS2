@@ -80,6 +80,8 @@ export const MISTAKE_THRESHOLDS = Object.freeze({
   lateRetakeQuietWindowSec: 5.0,
   repeatedZoneMinDeaths: 3,
   repeatedZoneMaxWinPct: 25,
+  defaultRoundTimeSec: 115.0,
+  desperationPlantTimeSec: 8.0,
 });
 
 const SEVERITY_ORDER = Object.freeze({ high: 0, medium: 1, low: 2 });
@@ -257,12 +259,121 @@ function resolveSnapshotActiveWeaponNearTick(dr, playerId, targetTick, maxTicks)
   return (typeof w === 'string' && w.trim()) ? w.trim() : null;
 }
 
-function isVictimTeamEcoOrSave(dr, victimTeamId) {
-  if (!dr?.economy || !victimTeamId) return false;
+export function normalizeBuyTier(raw) {
+  if (raw == null) return null;
+  const s = String(raw).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!s || s === 'unknown' || s === 'none') return null;
+  if (s === 'pistol' || s === 'pistol_round') return 'pistol';
+  if (s === 'eco' || s === 'save' || s === 'full_eco') return 'eco';
+  if (s === 'force' || s === 'force_buy' || s === 'semi_buy') return 'force';
+  if (s === 'half' || s === 'half_buy' || s === 'light_buy') return 'half';
+  if (s === 'full' || s === 'full_buy' || s === 'rifle' || s === 'gun_round') return 'full_buy';
+  return null;
+}
+
+function resolveTeamBuyTier(dr, teamId) {
+  if (!dr?.economy) return null;
   const buyCats = dr.economy.team_buy_categories;
-  if (!buyCats || typeof buyCats !== 'object') return false;
-  const cat = String(buyCats[victimTeamId] || '').toLowerCase();
-  return cat === 'eco' || cat === 'pistol';
+  if (teamId && buyCats && typeof buyCats === 'object' && buyCats[teamId] != null) {
+    return normalizeBuyTier(buyCats[teamId]);
+  }
+  if (dr.economy.buy_tier != null) {
+    return normalizeBuyTier(dr.economy.buy_tier);
+  }
+  return null;
+}
+
+function isVictimTeamEcoOrSave(dr, victimTeamId) {
+  const tier = resolveTeamBuyTier(dr, victimTeamId);
+  return tier === 'eco' || tier === 'pistol';
+}
+
+function sanitizeRoundContext(ctx) {
+  if (!ctx || typeof ctx !== 'object') return null;
+  const buyTier = normalizeBuyTier(ctx.buy_tier);
+  const rawDiff = finiteNum(ctx.man_diff);
+  const manDiff = rawDiff != null ? Math.max(-5, Math.min(5, Math.round(rawDiff))) : null;
+  const phase = (ctx.phase === 'pre_plant' || ctx.phase === 'post_plant' || ctx.phase === 'retake')
+    ? ctx.phase
+    : null;
+  const rawTimeLeft = finiteNum(ctx.time_left_sec);
+  const timeLeftSec = rawTimeLeft != null && rawTimeLeft >= 0 ? round1(rawTimeLeft) : null;
+  const tradeableWindow = typeof ctx.tradeable_window === 'boolean' ? ctx.tradeable_window : null;
+  const contextTags = Array.isArray(ctx.context_tags)
+    ? Array.from(new Set(ctx.context_tags.map((t) => String(t || '').trim()).filter(Boolean)))
+    : [];
+  const out = {
+    buy_tier: buyTier,
+    man_diff: manDiff,
+    phase,
+    time_left_sec: timeLeftSec,
+    tradeable_window: tradeableWindow,
+  };
+  if (contextTags.length) out.context_tags = contextTags;
+  return out;
+}
+
+function computeAliveCountsBeforeTick(tick, side, killEvents, rosterCounts, inclusive = false) {
+  if (!side || !rosterCounts || rosterCounts.CT < 2 || rosterCounts.T < 2) return null;
+  if (tick == null) return null;
+  const deadCT = new Set();
+  const deadT = new Set();
+  for (const kEv of killEvents) {
+    const kt = finiteNum(kEv.tick);
+    if (kt == null) continue;
+    if (inclusive ? kt > tick : kt >= tick) continue;
+    const vSide = kEv._vicSide;
+    const vId = kEv._vicId;
+    if (!vId) continue;
+    if (vSide === 'CT') deadCT.add(vId);
+    else if (vSide === 'T') deadT.add(vId);
+  }
+  const aliveCT = Math.max(0, rosterCounts.CT - deadCT.size);
+  const aliveT = Math.max(0, rosterCounts.T - deadT.size);
+  const ownAlive = side === 'CT' ? aliveCT : aliveT;
+  const enemyAlive = side === 'CT' ? aliveT : aliveCT;
+  return { ownAlive, enemyAlive, manDiff: Math.max(-5, Math.min(5, ownAlive - enemyAlive)) };
+}
+
+export function buildMistakeRoundContext({
+  dr = null,
+  teamId = null,
+  side = null,
+  tick = null,
+  liveStartTick = null,
+  plantTick = null,
+  tickRate = 64,
+  manDiff = null,
+  tradeableWindow = null,
+  contextTags = [],
+} = {}) {
+  const buyTier = resolveTeamBuyTier(dr, teamId);
+  let phase = null;
+  let timeLeftSec = null;
+  const roundTimeSec = finiteNum(dr?.boundaries?.round_time_sec) > 0
+    ? Number(dr.boundaries.round_time_sec)
+    : MISTAKE_THRESHOLDS.defaultRoundTimeSec;
+
+  if (tick != null) {
+    if (plantTick != null && tick >= plantTick) {
+      phase = side === 'CT' ? 'retake' : (side === 'T' ? 'post_plant' : 'post_plant');
+      timeLeftSec = Math.max(0, round1(MISTAKE_THRESHOLDS.bombTimerSec - (tick - plantTick) / tickRate));
+    } else {
+      phase = 'pre_plant';
+      if (liveStartTick != null && tick >= liveStartTick) {
+        timeLeftSec = Math.max(0, round1(roundTimeSec - (tick - liveStartTick) / tickRate));
+      }
+    }
+  }
+
+  return sanitizeRoundContext({
+    buy_tier: buyTier,
+    man_diff: manDiff,
+    phase,
+    time_left_sec: timeLeftSec,
+    tradeable_window: tradeableWindow,
+    context_tags: contextTags,
+  });
 }
 
 function createMistakeId(code, roundNumber, playerId, index) {
@@ -312,6 +423,9 @@ export function createMistakeRecord(input = {}, fallbackIndex = 1) {
     suggestion_key: input.suggestion_key ? String(input.suggestion_key) : def.suggestion_key,
     detail: input.detail ? String(input.detail) : null,
   };
+  if (input.round_context !== undefined) {
+    record.round_context = sanitizeRoundContext(input.round_context);
+  }
   return record;
 }
 
@@ -568,6 +682,66 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
     const deadInRound = new Set();
     const roundTeamDamageByPlayer = new Map();
 
+    // Precompute round roster counts & first bomb plant tick for round_context gating
+    const rosterCounts = { CT: 0, T: 0 };
+    for (const [pid, tid] of playerTeamMap.entries()) {
+      const pSide = normalizeSide(dr.side_by_team?.[tid]);
+      if (pSide === 'CT' || pSide === 'T') rosterCounts[pSide] += 1;
+    }
+    const firstPlantTick = bombPlantedEvents.length
+      ? bombPlantedEvents.reduce((minT, e) => {
+        const t = finiteNum(e.tick);
+        if (t == null) return minT;
+        return minT == null || t < minT ? t : minT;
+      }, null)
+      : null;
+
+    // Annotate kill events with resolved victim id/side for fast alive-count lookups
+    const annotatedKills = killEvents.map((kEv) => {
+      const vId = getEventVictimId(kEv);
+      const vSide = resolveSideForPlayerInRound(dr, vId, kEv.data?.victim_side, playerTeamMap);
+      return Object.assign({}, kEv, { _vicId: vId, _vicSide: vSide });
+    });
+
+    const resolveDeathTradeableWindow = (kEv) => {
+      if (typeof kEv?.data?.tradeable_window === 'boolean') return kEv.data.tradeable_window;
+      if (typeof kEv?.tradeable_window === 'boolean') return kEv.tradeable_window;
+      const eid = kEv?.event_id ? String(kEv.event_id) : null;
+      if (!eid) return null;
+      const optCtx = options.deathContextsByEventId instanceof Map
+        ? options.deathContextsByEventId.get(eid)
+        : options.deathContextsByEventId?.[eid];
+      if (typeof optCtx?.tradeable_window === 'boolean') return optCtx.tradeable_window;
+      const roundCtx = dr.death_support_by_event_id?.[eid];
+      if (typeof roundCtx?.tradeable_window === 'boolean') return roundCtx.tradeable_window;
+      return null;
+    };
+
+    const resolveManDiffForEvent = (ev, side, tick, inclusive = false) => {
+      const explicitDiff = finiteNum(ev?.data?.man_diff ?? ev?.man_diff);
+      if (explicitDiff != null) return Math.max(-5, Math.min(5, Math.round(explicitDiff)));
+      const eCt = finiteNum(ev?.data?.alive_ct ?? ev?.alive_ct);
+      const eT = finiteNum(ev?.data?.alive_t ?? ev?.alive_t);
+      if (eCt != null && eT != null && (side === 'CT' || side === 'T')) {
+        return Math.max(-5, Math.min(5, Math.round(side === 'CT' ? (eCt - eT) : (eT - eCt))));
+      }
+      const computed = computeAliveCountsBeforeTick(tick, side, annotatedKills, rosterCounts, inclusive);
+      return computed ? computed.manDiff : null;
+    };
+
+    const buildCtx = ({ teamId, side, tick, manDiff = null, tradeableWindow = null, tags = [] }) => buildMistakeRoundContext({
+      dr,
+      teamId,
+      side,
+      tick,
+      liveStartTick,
+      plantTick: firstPlantTick,
+      tickRate,
+      manDiff,
+      tradeableWindow,
+      contextTags: tags,
+    });
+
     // Index kills by tick for quick trade lookup
     for (const kEv of killEvents) {
       const kTick = finiteNum(kEv.tick);
@@ -647,12 +821,28 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
         : resolveSnapshotActiveWeaponNearTick(dr, victimId, kTick, MISTAKE_THRESHOLDS.caughtUtilityMaxTicks);
       const victimActiveWeapon = explicitVictimWeapon || snapWeapon;
       const victimAmmoEmpty = kEv.data?.victim_ammo_empty === true || kEv.data?.ammo === 0;
+      const vicBuyTier = resolveTeamBuyTier(dr, vicTeamId);
       const isEcoSave = isVictimTeamEcoOrSave(dr, vicTeamId);
+      const vicManDiff = resolveManDiffForEvent(kEv, vicSide, kTick, false);
+      const isSaveState = dr.is_save_round === true || kEv.data?.is_save === true || (vicManDiff != null && vicManDiff <= -3);
+      const deathTradeable = resolveDeathTradeableWindow(kEv);
+
       if (victimActiveWeapon) {
         hasAnyWeaponDeathData = true;
-        if (isUtilityOrKnifeWeapon(victimActiveWeapon) && !victimAmmoEmpty && !isEcoSave) {
+        if (isUtilityOrKnifeWeapon(victimActiveWeapon) && !victimAmmoEmpty && !isEcoSave && !isSaveState) {
+          const tags = [];
+          let sev = MISTAKE_DEFINITIONS.CAUGHT_WITH_UTILITY.severity;
+          if (vicBuyTier === 'force' || vicBuyTier === 'half') {
+            sev = 'medium';
+            tags.push(`${vicBuyTier}_buy`);
+          }
+          if (vicManDiff != null && vicManDiff <= -2) {
+            sev = 'low';
+            tags.push('man_disadvantage');
+          }
           pushMistake({
             code: 'CAUGHT_WITH_UTILITY',
+            severity: sev,
             player_id: victimId,
             team_id: vicTeamId,
             side: vicSide,
@@ -665,6 +855,7 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
             weapon_id: normalizeToken(victimActiveWeapon),
             metric_value: 1,
             detail: `Died holding ${normalizeToken(victimActiveWeapon)} in active play.`,
+            round_context: buildCtx({ teamId: vicTeamId, side: vicSide, tick: kTick, manDiff: vicManDiff, tradeableWindow: deathTradeable, tags }),
           });
         }
       }
@@ -689,8 +880,23 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
             }
           }
           if (!wasTraded) {
+            const tags = [];
+            let sev = MISTAKE_DEFINITIONS.UNTRADED_EARLY_DEATH.severity;
+            if (vicBuyTier === 'eco' || vicBuyTier === 'pistol') {
+              sev = 'low';
+              tags.push(`${vicBuyTier}_round`);
+            } else if (vicManDiff != null && vicManDiff <= -2) {
+              sev = 'low';
+              tags.push('man_disadvantage');
+            } else if (deathTradeable === true) {
+              sev = 'medium';
+              tags.push('tradeable_window_missed');
+            } else if (deathTradeable === false && (vicManDiff == null || vicManDiff >= 0)) {
+              tags.push('isolated_death');
+            }
             pushMistake({
               code: 'UNTRADED_EARLY_DEATH',
+              severity: sev,
               player_id: victimId,
               team_id: vicTeamId,
               side: vicSide,
@@ -703,6 +909,7 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
               weapon_id: kEv.weapon_id || null,
               metric_value: round2(elapsedTicks / tickRate),
               detail: `Died ${round1(elapsedTicks / tickRate)}s into the round without a trade within 5s.`,
+              round_context: buildCtx({ teamId: vicTeamId, side: vicSide, tick: kTick, manDiff: vicManDiff, tradeableWindow: deathTradeable, tags }),
             });
           }
         }
@@ -731,10 +938,12 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
         const dedupKey = `${actorId}|${victimId}|${kEv.event_id || kTick}`;
         if (fatalFlashSeen.has(dedupKey)) break;
         fatalFlashSeen.add(dedupKey);
+        const actorTeamId = playerTeamMap.get(actorId) || null;
+        const flashManDiff = resolveManDiffForEvent(kEv, actorSide, bTick, false);
         pushMistake({
           code: 'FATAL_TEAM_FLASH',
           player_id: actorId,
-          team_id: playerTeamMap.get(actorId) || null,
+          team_id: actorTeamId,
           side: actorSide,
           round_id: rid,
           round_number: rn,
@@ -745,6 +954,7 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
           weapon_id: 'flashbang',
           metric_value: round2(duration),
           detail: `Team flash (${round2(duration)}s) preceded teammate's death within ${round1((kTick - bTick) / tickRate)}s.`,
+          round_context: buildCtx({ teamId: actorTeamId, side: actorSide, tick: bTick, manDiff: flashManDiff }),
         });
         break;
       }
@@ -797,6 +1007,7 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
       if (rBucket.dmg >= MISTAKE_THRESHOLDS.teamDamageRoundThreshold) {
         const mBucket = teamDamageTotalByPlayer.get(actorId);
         if (mBucket) mBucket.alreadyFlaggedRound = true;
+        const tdManDiff = resolveManDiffForEvent(null, rBucket.side, rBucket.lastTick, false);
         pushMistake({
           code: 'TEAM_DAMAGE_EXCESS',
           player_id: actorId,
@@ -811,6 +1022,7 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
           weapon_id: rBucket.lastWeapon,
           metric_value: round1(rBucket.dmg),
           detail: `Dealt ${round1(rBucket.dmg)} team damage in round ${rn ?? '?'}.`,
+          round_context: buildCtx({ teamId: rBucket.teamId, side: rBucket.side, tick: rBucket.lastTick, manDiff: tdManDiff }),
         });
       }
     }
@@ -871,11 +1083,41 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
         return kTick >= bpTick - Math.round(0.5 * tickRate) && kTick <= bpTick + exposedPlantWindowTicks;
       });
       if (plantDeath) {
+        const planterTeamId = playerTeamMap.get(planterId) || null;
         const planterSide = resolveSideForPlayerInRound(dr, planterId, bpEv.data?.attacker_side || bpEv.side || 'T', playerTeamMap);
+        const plantManDiff = resolveManDiffForEvent(bpEv, planterSide, bpTick, false);
+        const prePlantCtx = buildCtx({ teamId: planterTeamId, side: planterSide, tick: bpTick, manDiff: plantManDiff });
+        const plantBuyTier = resolveTeamBuyTier(dr, planterTeamId);
+        const tags = [];
+        let sev = MISTAKE_DEFINITIONS.EXPOSED_BOMB_PLANT.severity;
+        const roundTimeSec = finiteNum(dr?.boundaries?.round_time_sec) > 0
+          ? Number(dr.boundaries.round_time_sec)
+          : MISTAKE_THRESHOLDS.defaultRoundTimeSec;
+        const timeLeftAtPlant = liveStartTick != null && bpTick >= liveStartTick
+          ? Math.max(0, round1(roundTimeSec - (bpTick - liveStartTick) / tickRate))
+          : null;
+        if (plantManDiff != null && plantManDiff <= -2) {
+          sev = 'low';
+          tags.push('desperation_plant');
+        } else if (timeLeftAtPlant != null && timeLeftAtPlant <= MISTAKE_THRESHOLDS.desperationPlantTimeSec) {
+          sev = 'low';
+          tags.push('low_time_plant');
+        } else if (plantBuyTier === 'eco' || plantBuyTier === 'pistol') {
+          sev = 'low';
+          tags.push('eco_plant_attempt');
+        }
+        const finalCtx = sanitizeRoundContext({
+          ...prePlantCtx,
+          phase: 'pre_plant',
+          time_left_sec: timeLeftAtPlant,
+          tradeable_window: resolveDeathTradeableWindow(plantDeath),
+          context_tags: tags,
+        });
         pushMistake({
           code: 'EXPOSED_BOMB_PLANT',
+          severity: sev,
           player_id: planterId,
-          team_id: playerTeamMap.get(planterId) || null,
+          team_id: planterTeamId,
           side: planterSide,
           round_id: rid,
           round_number: rn,
@@ -886,6 +1128,7 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
           weapon_id: 'c4',
           metric_value: round2(Math.max(0, ((finiteNum(plantDeath.tick) ?? bpTick) - bpTick) / tickRate)),
           detail: 'Planter was killed during or within 2s after planting with no smoke cover.',
+          round_context: finalCtx,
         });
       }
     }
@@ -933,10 +1176,16 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
             return getEventVictimId(dEv) === ctPid && numPositive(dEv.data?.dmg_health ?? dEv.dmg_health);
           });
           if (tookFinalDamage) continue;
+          const ctTeamId = playerTeamMap.get(ctPid) || null;
+          const retakeManDiff = resolveManDiffForEvent(explodeEv, 'CT', explodeTick, true);
+          const isExplicitSave = dr.is_save_round === true || dr.save_players?.includes?.(ctPid);
+          // Saving weapons in a severe disadvantage (e.g. 1v3 / 1v4 / 2v4) with no defuse time is correct CS2 play
+          if (isExplicitSave || (retakeManDiff != null && retakeManDiff <= -2)) continue;
+          const retakeTags = ['retake_low_time'];
           pushMistake({
             code: 'LATE_RETAKE_NO_TIME',
             player_id: ctPid,
-            team_id: playerTeamMap.get(ctPid) || null,
+            team_id: ctTeamId,
             side: 'CT',
             round_id: rid,
             round_number: rn,
@@ -947,6 +1196,14 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
             weapon_id: 'c4',
             metric_value: round2(effectiveRemainingSec),
             detail: `Survived explosion without attempting defuse with < ${minNeededSec}s remaining.`,
+            round_context: sanitizeRoundContext({
+              buy_tier: resolveTeamBuyTier(dr, ctTeamId),
+              man_diff: retakeManDiff,
+              phase: 'retake',
+              time_left_sec: effectiveRemainingSec,
+              tradeable_window: null,
+              context_tags: retakeTags,
+            }),
           });
         }
       }

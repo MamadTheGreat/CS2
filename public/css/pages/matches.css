@@ -535,6 +535,52 @@ button.match-rnd-cell.is-tp:focus-visible {
   outline: none;
 }
 
+.match-outcome-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-block-start: var(--sp-2);
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.match-outcome-reasons__label {
+  margin-inline-end: 2px;
+}
+
+.match-outcome-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-block: 3px;
+  padding-inline: 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+  color: var(--ink-secondary);
+  font-size: var(--fs-2xs);
+  line-height: 1.3;
+}
+
+.match-outcome-chip strong {
+  color: var(--ink-primary);
+}
+
+.match-outcome-chip.is-eco_upset,
+.match-outcome-chip.is-clutch_win {
+  border-color: rgba(200, 243, 107, 0.38);
+}
+
+.match-outcome-chip.is-retake_success,
+.match-outcome-chip.is-time_expired {
+  border-color: var(--accent-ct-border);
+}
+
+.match-outcome-chip.is-retake_denied,
+.match-outcome-chip.is-site_execute_success {
+  border-color: var(--accent-t-border);
+}
+
 .match-tp-modal-body {
   display: flex;
   flex-direction: column;

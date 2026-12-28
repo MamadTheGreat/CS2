@@ -1,0 +1,283 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_train",
+  "display_name": "Train",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": true,
+  "radar_meta": { "pos_x": -2308, "pos_y": 2078, "scale": 4.082, "z_threshold": -50 },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Multi-level map (z_threshold = -50). Stacked B Upper and B Lower geometry is explicitly labeled 'upper' or 'lower' using MAP_CALLOUT_ZONES.",
+  "choke_points": [
+    {
+      "id": "train_a_main",
+      "name": "A Main Tunnel Exit",
+      "callout": "A Main",
+      "site": "A",
+      "level": "upper",
+      "center": { "x": 412, "y": 494 },
+      "radius": 38,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "early_fight"]
+    },
+    {
+      "id": "train_ivy",
+      "name": "Ivy Alley Choke",
+      "callout": "Ivy",
+      "site": "A",
+      "level": "upper",
+      "center": { "x": 830, "y": 350 },
+      "radius": 40,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["split_lane", "awp_lane"]
+    },
+    {
+      "id": "train_popdog",
+      "name": "Popdog Ladder Drop",
+      "callout": "Popdog",
+      "site": "MID",
+      "level": "upper",
+      "center": { "x": 460, "y": 734 },
+      "radius": 34,
+      "typical_utility": ["molotov_inc", "hegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["close_quarters", "split_lane"]
+    },
+    {
+      "id": "train_connector",
+      "name": "Connector between A and B",
+      "callout": "Connector",
+      "site": "MID",
+      "level": "upper",
+      "center": { "x": 610, "y": 667 },
+      "radius": 36,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "CT",
+      "tags": ["rotation_hub", "awp_lane"]
+    },
+    {
+      "id": "train_b_upper",
+      "name": "B Upper Ramp Entry",
+      "callout": "B Upper",
+      "site": "B",
+      "level": "upper",
+      "center": { "x": 405, "y": 852 },
+      "radius": 36,
+      "typical_utility": ["molotov_inc", "smokegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "elevation"]
+    },
+    {
+      "id": "train_b_lower",
+      "name": "B Lower Tunnel Entry",
+      "callout": "B Lower",
+      "site": "B",
+      "level": "lower",
+      "center": { "x": 405, "y": 852 },
+      "radius": 36,
+      "typical_utility": ["molotov_inc", "smokegrenade", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "close_quarters"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "train_ent_a_main",
+      "name": "A Main into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "A Main",
+      "entry_point": { "x": 470, "y": 484 },
+      "width_px": 36,
+      "default_smoke_anchor": { "x": 610, "y": 632 },
+      "attack_side": "T"
+    },
+    {
+      "id": "train_ent_a_ivy",
+      "name": "Ivy into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "Ivy",
+      "entry_point": { "x": 726, "y": 416 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 740, "y": 404 },
+      "attack_side": "T"
+    },
+    {
+      "id": "train_ent_b_upper",
+      "name": "B Upper into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "upper",
+      "from_callout": "B Upper",
+      "entry_point": { "x": 470, "y": 824 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 610, "y": 738 },
+      "attack_side": "T"
+    },
+    {
+      "id": "train_ent_b_lower",
+      "name": "B Lower into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "lower",
+      "from_callout": "B Lower",
+      "entry_point": { "x": 470, "y": 858 },
+      "width_px": 30,
+      "default_smoke_anchor": { "x": 506, "y": 844 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "train_hold_a_site",
+      "name": "A Site Hell/Default Anchor",
+      "callout": "A Site",
+      "site": "A",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 595, "y": 470 },
+      "watch_target": { "x": 412, "y": 494 },
+      "angle_radius_deg": 32,
+      "tags": ["site_anchor", "awp_hold"]
+    },
+    {
+      "id": "train_hold_ivy",
+      "name": "Ivy Long Angle",
+      "callout": "Ivy",
+      "site": "A",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 830, "y": 350 },
+      "watch_target": { "x": 726, "y": 416 },
+      "angle_radius_deg": 28,
+      "tags": ["awp_hold", "early_fight"]
+    },
+    {
+      "id": "train_hold_connector",
+      "name": "Connector Swing Rotate",
+      "callout": "Connector",
+      "site": "MID",
+      "level": "upper",
+      "side": "CT",
+      "position": { "x": 610, "y": 667 },
+      "watch_target": { "x": 460, "y": 734 },
+      "angle_radius_deg": 30,
+      "tags": ["rotator", "crossfire"]
+    },
+    {
+      "id": "train_hold_b_site",
+      "name": "B Site Back Train Anchor",
+      "callout": "B Site",
+      "site": "B",
+      "level": "lower",
+      "side": "CT",
+      "position": { "x": 610, "y": 815 },
+      "watch_target": { "x": 405, "y": 852 },
+      "angle_radius_deg": 34,
+      "tags": ["site_anchor", "anti_rush"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "train_sl_a_main",
+      "name": "A Site to A Main",
+      "callout_from": "A Site",
+      "callout_to": "A Main",
+      "site": "A",
+      "level": "upper",
+      "from": { "x": 595, "y": 470 },
+      "to": { "x": 412, "y": 494 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "train_sl_ivy_a",
+      "name": "Ivy to A Site",
+      "callout_from": "Ivy",
+      "callout_to": "A Site",
+      "site": "A",
+      "level": "upper",
+      "from": { "x": 830, "y": 350 },
+      "to": { "x": 595, "y": 470 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "train_sl_b_upper",
+      "name": "B Site to B Upper",
+      "callout_from": "B Site",
+      "callout_to": "B Upper",
+      "site": "B",
+      "level": "upper",
+      "from": { "x": 610, "y": 815 },
+      "to": { "x": 405, "y": 852 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    },
+    {
+      "id": "train_sl_b_lower",
+      "name": "B Site to B Lower",
+      "callout_from": "B Site",
+      "callout_to": "B Lower",
+      "site": "B",
+      "level": "lower",
+      "from": { "x": 610, "y": 815 },
+      "to": { "x": 405, "y": 852 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "medium"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "train_retake_a_ct",
+      "name": "CT Spawn via Connector to A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 918, "y": 705 },
+        { "x": 740, "y": 608 },
+        { "x": 595, "y": 470 }
+      ],
+      "choke_ids": ["train_connector"],
+      "avg_travel_sec": 7.4
+    },
+    {
+      "id": "train_retake_a_ivy",
+      "name": "CT Spawn via Ivy to A Site",
+      "site": "A",
+      "level": "upper",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 918, "y": 705 },
+        { "x": 830, "y": 350 },
+        { "x": 595, "y": 470 }
+      ],
+      "choke_ids": ["train_ivy"],
+      "avg_travel_sec": 8.9
+    },
+    {
+      "id": "train_retake_b_ct",
+      "name": "CT Spawn to B Site",
+      "site": "B",
+      "level": "lower",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 918, "y": 705 },
+        { "x": 768, "y": 776 },
+        { "x": 610, "y": 815 }
+      ],
+      "choke_ids": ["train_b_lower"],
+      "avg_travel_sec": 6.8
+    }
+  ]
+}

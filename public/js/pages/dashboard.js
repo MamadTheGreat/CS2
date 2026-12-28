@@ -181,15 +181,15 @@ export function computeDashboardKpis(matches = []) {
     deaths += d;
     mvps += Math.max(0, Number(st.mvp) || 0);
 
-    const adr = Number(st.adr);
-    if (Number.isFinite(adr) && adr > 0) {
+    const adr = optFinite(st.adr, 0.01, 500);
+    if (adr !== null) {
       adrSum += adr;
       adrCount += 1;
     }
 
-    const hs = Number(st.hs);
-    if (Number.isFinite(hs) && hs >= 0 && k > 0) {
-      hsSum += Math.min(100, hs);
+    const hs = optFinite(st.hs, 0, 100);
+    if (hs !== null && k > 0) {
+      hsSum += hs;
       hsCount += 1;
     }
   }

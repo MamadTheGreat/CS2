@@ -1,0 +1,271 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_inferno",
+  "display_name": "Inferno",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": false,
+  "radar_meta": { "pos_x": -2087, "pos_y": 3870, "scale": 4.9, "z_threshold": null },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "choke_points": [
+    {
+      "id": "inferno_banana",
+      "name": "Banana Car Corridor",
+      "callout": "Banana",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 563, "y": 463 },
+      "radius": 40,
+      "typical_utility": ["molotov_inc", "smokegrenade", "hegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "early_fight"]
+    },
+    {
+      "id": "inferno_mid",
+      "name": "Mid to Arch/Short",
+      "callout": "Mid",
+      "site": "MID",
+      "level": "shared",
+      "center": { "x": 584, "y": 652 },
+      "radius": 42,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["mid_control", "awp_lane"]
+    },
+    {
+      "id": "inferno_arch",
+      "name": "Arch Choke",
+      "callout": "Arch",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 705, "y": 514 },
+      "radius": 34,
+      "typical_utility": ["smokegrenade", "flashbang", "molotov_inc"],
+      "control_side": "CT",
+      "tags": ["rotation_hub", "split_lane"]
+    },
+    {
+      "id": "inferno_apts",
+      "name": "A Apartments Balcony",
+      "callout": "Apartments",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 815, "y": 812 },
+      "radius": 34,
+      "typical_utility": ["molotov_inc", "smokegrenade", "flashbang"],
+      "control_side": "T",
+      "tags": ["exec_lane", "elevation"]
+    },
+    {
+      "id": "inferno_ct_b",
+      "name": "CT Spawn to B Cross",
+      "callout": "CT Spawn",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 654, "y": 292 },
+      "radius": 34,
+      "typical_utility": ["smokegrenade", "molotov_inc"],
+      "control_side": "CT",
+      "tags": ["rotation_hub", "exec_lane"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "inferno_ent_b_banana",
+      "name": "Banana into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Banana",
+      "entry_point": { "x": 548, "y": 330 },
+      "width_px": 36,
+      "default_smoke_anchor": { "x": 638, "y": 276 },
+      "attack_side": "T"
+    },
+    {
+      "id": "inferno_ent_a_short",
+      "name": "Mid/Short into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Mid",
+      "entry_point": { "x": 768, "y": 674 },
+      "width_px": 38,
+      "default_smoke_anchor": { "x": 776, "y": 566 },
+      "attack_side": "T"
+    },
+    {
+      "id": "inferno_ent_a_arch",
+      "name": "Arch/Library into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Arch",
+      "entry_point": { "x": 810, "y": 592 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 822, "y": 545 },
+      "attack_side": "T"
+    },
+    {
+      "id": "inferno_ent_a_apts",
+      "name": "Apartments Balcony into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Apartments",
+      "entry_point": { "x": 844, "y": 756 },
+      "width_px": 28,
+      "default_smoke_anchor": { "x": 918, "y": 740 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "inferno_hold_coffins",
+      "name": "Coffins B Anchor",
+      "callout": "Coffins",
+      "site": "B",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 563, "y": 147 },
+      "watch_target": { "x": 548, "y": 330 },
+      "angle_radius_deg": 28,
+      "tags": ["site_anchor", "awp_hold"]
+    },
+    {
+      "id": "inferno_hold_pit",
+      "name": "Pit A Anchor",
+      "callout": "Pit",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 930, "y": 753 },
+      "watch_target": { "x": 812, "y": 712 },
+      "angle_radius_deg": 34,
+      "tags": ["site_anchor", "crossfire"]
+    },
+    {
+      "id": "inferno_hold_library",
+      "name": "Library/Arch Rotator",
+      "callout": "Library",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 823, "y": 545 },
+      "watch_target": { "x": 768, "y": 674 },
+      "angle_radius_deg": 30,
+      "tags": ["rotator", "retake_hold"]
+    },
+    {
+      "id": "inferno_hold_arch_mid",
+      "name": "Arch Mid Peek",
+      "callout": "Arch",
+      "site": "MID",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 705, "y": 514 },
+      "watch_target": { "x": 569, "y": 667 },
+      "angle_radius_deg": 26,
+      "tags": ["awp_hold", "mid_control"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "inferno_sl_mid_arch",
+      "name": "Mid to Arch",
+      "callout_from": "Mid",
+      "callout_to": "Arch",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 569, "y": 667 },
+      "to": { "x": 705, "y": 514 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "inferno_sl_coffins_banana",
+      "name": "Coffins to Banana Entry",
+      "callout_from": "Coffins",
+      "callout_to": "Banana",
+      "site": "B",
+      "level": "shared",
+      "from": { "x": 563, "y": 147 },
+      "to": { "x": 556, "y": 388 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "inferno_sl_pit_apts",
+      "name": "Pit to Apartments Balcony",
+      "callout_from": "Pit",
+      "callout_to": "Apartments",
+      "site": "A",
+      "level": "shared",
+      "from": { "x": 930, "y": 753 },
+      "to": { "x": 815, "y": 812 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    },
+    {
+      "id": "inferno_sl_tramp_mid",
+      "name": "T Ramp to Mid",
+      "callout_from": "T Ramp",
+      "callout_to": "Mid",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 379, "y": 661 },
+      "to": { "x": 569, "y": 667 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "awp",
+      "priority": "medium"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "inferno_retake_b_ct",
+      "name": "CT Spawn to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 830, "y": 386 },
+        { "x": 654, "y": 292 },
+        { "x": 536, "y": 241 }
+      ],
+      "choke_ids": ["inferno_ct_b"],
+      "avg_travel_sec": 6.4
+    },
+    {
+      "id": "inferno_retake_b_banana",
+      "name": "Arch via Banana Wrap to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Arch",
+      "waypoints": [
+        { "x": 705, "y": 514 },
+        { "x": 563, "y": 463 },
+        { "x": 536, "y": 241 }
+      ],
+      "choke_ids": ["inferno_arch", "inferno_banana"],
+      "avg_travel_sec": 9.2
+    },
+    {
+      "id": "inferno_retake_a_library",
+      "name": "CT Spawn via Library to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 830, "y": 386 },
+        { "x": 823, "y": 545 },
+        { "x": 852, "y": 682 }
+      ],
+      "choke_ids": ["inferno_arch"],
+      "avg_travel_sec": 6.8
+    }
+  ]
+}

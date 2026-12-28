@@ -65,6 +65,8 @@ export {
   MISTAKE_CODES,
   MISTAKE_DEFINITIONS,
   MISTAKE_THRESHOLDS,
+  normalizeBuyTier,
+  buildMistakeRoundContext,
   createMistakeRecord,
   summarizeMistakes,
   detectMatchMistakes,

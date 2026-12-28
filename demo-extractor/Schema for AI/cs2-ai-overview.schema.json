@@ -3,7 +3,7 @@
   "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-overview-1.2.0.json",
   "title": "CS2 AI Match Overview",
   "description": "Compact factual source for match-level questions (v1.2.0, backward-compatible with v1.1.0). Generated for one demo and paired with exactly one cs2-ai-deep document using the same match_id and source SHA-256.",
-  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document. All v1.2.0 sections (utility_summary, tactical_metrics, side_splits, economy_breakdown, weapon_stats, area_callout), v4.0 optional analytics extensions (aim_mechanics, hitgroup_breakdown, flash_metrics, mistakes), and v5.0 optional extensions (time_to_first_shot_ms, ttd_confidence, ttd_source_breakdown, match_rating, round_swing, replay_asset) are optional and null-safe at schema level to preserve backward compatibility with previous documents.",
+  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document. All v1.2.0 sections (utility_summary, tactical_metrics, side_splits, economy_breakdown, weapon_stats, area_callout), v4.0 optional analytics extensions (aim_mechanics, hitgroup_breakdown, flash_metrics, mistakes), v5.0 optional extensions (time_to_first_shot_ms, ttd_confidence, ttd_source_breakdown, match_rating, round_swing, replay_asset), and v6.0 optional extensions (Model C model_c_summary) are optional and null-safe at schema level to preserve backward compatibility with previous documents.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -324,6 +324,12 @@
             "limitation": { "$ref": "#/$defs/nullableString" }
           }
         },
+        "model_c_summary": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/utilityModelCSummary" }
+          ]
+        },
         "deduplication_method": { "$ref": "#/$defs/nullableString" },
         "limitation": { "$ref": "#/$defs/nullableString" }
       }
@@ -639,7 +645,34 @@
         "weapon_id": { "$ref": "#/$defs/nullableString" },
         "metric_value": { "$ref": "#/$defs/nullableNumber" },
         "suggestion_key": { "$ref": "#/$defs/nullableString" },
-        "detail": { "$ref": "#/$defs/nullableString" }
+        "detail": { "$ref": "#/$defs/nullableString" },
+        "round_context": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/mistakeRoundContext" }
+          ]
+        }
+      }
+    },
+    "mistakeRoundContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "buy_tier": {
+          "type": ["string", "null"],
+          "enum": ["pistol", "eco", "force", "half", "full_buy", null]
+        },
+        "man_diff": { "type": ["integer", "null"], "minimum": -5, "maximum": 5 },
+        "phase": {
+          "type": ["string", "null"],
+          "enum": ["pre_plant", "post_plant", "retake", null]
+        },
+        "time_left_sec": { "type": ["number", "null"], "minimum": 0 },
+        "tradeable_window": { "type": ["boolean", "null"] },
+        "context_tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
       }
     },
     "mistakesSummary": {
@@ -1132,7 +1165,13 @@
                   "he_damage": { "type": ["number", "null"], "minimum": 0 },
                   "molotov_damage": { "type": ["number", "null"], "minimum": 0 },
                   "total_utility_damage": { "type": ["number", "null"], "minimum": 0 },
-                  "total_unused_on_death": { "$ref": "#/$defs/nullableInt" }
+                  "total_unused_on_death": { "$ref": "#/$defs/nullableInt" },
+                  "model_c_summary": {
+                    "oneOf": [
+                      { "type": "null" },
+                      { "$ref": "#/$defs/utilityModelCSummary" }
+                    ]
+                  }
                 }
               }
             },
@@ -1140,6 +1179,12 @@
               "oneOf": [
                 { "type": "null" },
                 { "$ref": "#/$defs/flashMetrics" }
+              ]
+            },
+            "model_c_summary": {
+              "oneOf": [
+                { "type": "null" },
+                { "$ref": "#/$defs/utilityModelCSummary" }
               ]
             },
             "deduplication_method": { "$ref": "#/$defs/nullableString" },
@@ -1162,6 +1207,22 @@
           }
         }
       }
+    },
+    "roundOutcomeReason": {
+      "type": ["string", "null"],
+      "enum": [
+        "time_expired",
+        "eco_upset",
+        "clutch_win",
+        "retake_success",
+        "retake_denied",
+        "site_execute_success",
+        "utility_gap",
+        "opening_advantage",
+        "untraded_isolation",
+        null
+      ],
+      "description": "v6.0 deterministic tactical reason explaining why the round was won or lost; null on knife rounds or insufficient evidence."
     },
     "roundOverview": {
       "type": "object",
@@ -1209,6 +1270,7 @@
         "is_turning_point": { "type": "boolean" },
         "turning_point_reason": { "$ref": "#/$defs/nullableString" },
         "turning_point_score": { "$ref": "#/$defs/nullableNumber" },
+        "round_outcome_reason": { "$ref": "#/$defs/roundOutcomeReason" },
         "round_swing": {
           "oneOf": [
             { "type": "null" },
@@ -1273,11 +1335,38 @@
               "check_id": { "type": "string" },
               "status": { "type": "string", "enum": ["passed", "warning", "failed", "not_applicable"] },
               "message": { "type": "string" },
-              "round_id": { "$ref": "#/$defs/nullableString" }
+              "round_id": { "$ref": "#/$defs/nullableString" },
+              "event_ids": { "type": "array", "items": { "type": "string" } }
             }
           }
         },
         "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "utilityTierCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "direct_impact": { "type": "integer", "minimum": 0 },
+        "tactical_denial": { "type": "integer", "minimum": 0 },
+        "neutral_insufficient": { "type": "integer", "minimum": 0 },
+        "wasted_failed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "utilityModelCSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model_version": { "$ref": "#/$defs/nullableString" },
+        "total_evaluated": { "$ref": "#/$defs/nullableInt" },
+        "scored_count": { "$ref": "#/$defs/nullableInt" },
+        "avg_utility_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "tier_counts": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/utilityTierCounts" }
+          ]
+        }
       }
     }
   }

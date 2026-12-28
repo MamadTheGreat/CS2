@@ -1,0 +1,272 @@
+{
+  "schema_version": "1.0.0",
+  "map_name": "de_overpass",
+  "display_name": "Overpass",
+  "coordinate_space": "radar_1024",
+  "is_multi_level": false,
+  "radar_meta": { "pos_x": -4831, "pos_y": 1781, "scale": 5.2, "z_threshold": null },
+  "calibration_status": "initial",
+  "updated_at": "2026-12-28",
+  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "choke_points": [
+    {
+      "id": "overpass_bathrooms",
+      "name": "Bathrooms / Toilets Choke",
+      "callout": "Bathrooms",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 400, "y": 356 },
+      "radius": 38,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "early_fight"]
+    },
+    {
+      "id": "overpass_long_a",
+      "name": "Long A Corner",
+      "callout": "Long A",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 221, "y": 318 },
+      "radius": 40,
+      "typical_utility": ["smokegrenade", "flashbang", "molotov_inc"],
+      "control_side": "BOTH",
+      "tags": ["awp_lane", "exec_lane"]
+    },
+    {
+      "id": "overpass_monster",
+      "name": "Monster Tunnel Exit",
+      "callout": "Monster",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 804, "y": 558 },
+      "radius": 36,
+      "typical_utility": ["molotov_inc", "hegrenade", "smokegrenade", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "early_fight"]
+    },
+    {
+      "id": "overpass_water",
+      "name": "Water / Short B Choke",
+      "callout": "Water",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 666, "y": 508 },
+      "radius": 38,
+      "typical_utility": ["smokegrenade", "molotov_inc", "hegrenade"],
+      "control_side": "BOTH",
+      "tags": ["split_lane", "exec_lane"]
+    },
+    {
+      "id": "overpass_connector",
+      "name": "Connector Stairwell",
+      "callout": "Connector",
+      "site": "MID",
+      "level": "shared",
+      "center": { "x": 510, "y": 462 },
+      "radius": 36,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rotation_hub", "split_lane"]
+    }
+  ],
+  "bombsite_entrances": [
+    {
+      "id": "overpass_ent_a_bathrooms",
+      "name": "Bathrooms into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Bathrooms",
+      "entry_point": { "x": 454, "y": 272 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 458, "y": 112 },
+      "attack_side": "T"
+    },
+    {
+      "id": "overpass_ent_a_long",
+      "name": "Long A into A Site",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "Long A",
+      "entry_point": { "x": 388, "y": 224 },
+      "width_px": 36,
+      "default_smoke_anchor": { "x": 524, "y": 156 },
+      "attack_side": "T"
+    },
+    {
+      "id": "overpass_ent_b_monster",
+      "name": "Monster into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Monster",
+      "entry_point": { "x": 768, "y": 408 },
+      "width_px": 34,
+      "default_smoke_anchor": { "x": 768, "y": 408 },
+      "attack_side": "T"
+    },
+    {
+      "id": "overpass_ent_b_short",
+      "name": "Water/Short into B Site",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Water",
+      "entry_point": { "x": 690, "y": 388 },
+      "width_px": 32,
+      "default_smoke_anchor": { "x": 686, "y": 278 },
+      "attack_side": "T"
+    }
+  ],
+  "common_holds": [
+    {
+      "id": "overpass_hold_bank",
+      "name": "Bank / Truck A Anchor",
+      "callout": "Bank",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 458, "y": 83 },
+      "watch_target": { "x": 454, "y": 272 },
+      "angle_radius_deg": 30,
+      "tags": ["site_anchor", "awp_hold"]
+    },
+    {
+      "id": "overpass_hold_a_site",
+      "name": "A Site Dice/Default",
+      "callout": "A Site",
+      "site": "A",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 506, "y": 206 },
+      "watch_target": { "x": 388, "y": 224 },
+      "angle_radius_deg": 32,
+      "tags": ["site_anchor", "crossfire"]
+    },
+    {
+      "id": "overpass_hold_b_site",
+      "name": "B Site Pillar / Barrels Anchor",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 718, "y": 333 },
+      "watch_target": { "x": 768, "y": 408 },
+      "angle_radius_deg": 34,
+      "tags": ["site_anchor", "anti_rush"]
+    },
+    {
+      "id": "overpass_hold_ct_rotate",
+      "name": "CT Spawn Fast Rotate",
+      "callout": "CT Spawn",
+      "site": "MID",
+      "level": "shared",
+      "side": "CT",
+      "position": { "x": 554, "y": 112 },
+      "watch_target": { "x": 718, "y": 333 },
+      "angle_radius_deg": 30,
+      "tags": ["rotator", "retake_hold"]
+    }
+  ],
+  "key_sightlines": [
+    {
+      "id": "overpass_sl_a_long",
+      "name": "A Site to Long A",
+      "callout_from": "A Site",
+      "callout_to": "Long A",
+      "site": "A",
+      "level": "shared",
+      "from": { "x": 506, "y": 206 },
+      "to": { "x": 221, "y": 318 },
+      "blocked_by_smoke_radius": 32,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "overpass_sl_b_monster",
+      "name": "B Site to Monster Tunnel",
+      "callout_from": "B Site",
+      "callout_to": "Monster",
+      "site": "B",
+      "level": "shared",
+      "from": { "x": 718, "y": 333 },
+      "to": { "x": 804, "y": 558 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "awp",
+      "priority": "high"
+    },
+    {
+      "id": "overpass_sl_bathrooms_fountain",
+      "name": "Bathrooms to Fountain",
+      "callout_from": "Bathrooms",
+      "callout_to": "Fountain",
+      "site": "MID",
+      "level": "shared",
+      "from": { "x": 400, "y": 356 },
+      "to": { "x": 487, "y": 587 },
+      "blocked_by_smoke_radius": 30,
+      "typical_weapon": "rifle",
+      "priority": "medium"
+    },
+    {
+      "id": "overpass_sl_b_water",
+      "name": "B Site to Water",
+      "callout_from": "B Site",
+      "callout_to": "Water",
+      "site": "B",
+      "level": "shared",
+      "from": { "x": 718, "y": 333 },
+      "to": { "x": 666, "y": 508 },
+      "blocked_by_smoke_radius": 28,
+      "typical_weapon": "rifle",
+      "priority": "high"
+    }
+  ],
+  "retake_lanes": [
+    {
+      "id": "overpass_retake_a_bank",
+      "name": "CT Spawn via Bank to A Site",
+      "site": "A",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 554, "y": 112 },
+        { "x": 458, "y": 83 },
+        { "x": 506, "y": 206 }
+      ],
+      "choke_ids": ["overpass_bathrooms"],
+      "avg_travel_sec": 5.8
+    },
+    {
+      "id": "overpass_retake_b_ct",
+      "name": "CT Spawn to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "CT Spawn",
+      "waypoints": [
+        { "x": 554, "y": 112 },
+        { "x": 656, "y": 224 },
+        { "x": 718, "y": 333 }
+      ],
+      "choke_ids": ["overpass_monster"],
+      "avg_travel_sec": 6.9
+    },
+    {
+      "id": "overpass_retake_b_connector",
+      "name": "Bathrooms via Connector to B Site",
+      "site": "B",
+      "level": "shared",
+      "from_callout": "Bathrooms",
+      "waypoints": [
+        { "x": 400, "y": 356 },
+        { "x": 510, "y": 462 },
+        { "x": 666, "y": 508 },
+        { "x": 718, "y": 333 }
+      ],
+      "choke_ids": ["overpass_connector", "overpass_water"],
+      "avg_travel_sec": 9.8
+    }
+  ]
+}
