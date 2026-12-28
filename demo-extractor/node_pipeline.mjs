@@ -106,6 +106,46 @@ function sideFromTeamNum(teamNumOrSide) {
   return null;
 }
 
+function computeCappedHurtDamageList(rows, findRnFn = null) {
+  const list = Array.isArray(rows) ? rows : [];
+  const indexed = list.map((row, idx) => ({
+    row,
+    idx,
+    tick: finiteOrNull(row?.tick) ?? 0,
+  }));
+  indexed.sort((a, b) => (a.tick - b.tick) || (a.idx - b.idx));
+  const remainingHpByKey = new Map();
+  const out = new Array(list.length);
+  for (const item of indexed) {
+    const h = item.row;
+    const rawDmg = Math.max(0, finiteOrNull(h?.dmg_health_raw ?? h?.dmg_health ?? h?.damage_health) ?? 0);
+    if (h?.dmg_health_real != null && Number.isFinite(Number(h.dmg_health_real))) {
+      out[item.idx] = { rawDmg, realDmg: Math.max(0, Number(h.dmg_health_real)) };
+      continue;
+    }
+    const vicSid = sidStr(h?.user_steamid ?? h?.victim_steamid);
+    const rn = h?.round_num != null
+      ? Math.round(Number(h.round_num))
+      : (typeof findRnFn === 'function' ? findRnFn(h?.tick, h?.total_rounds_played) : null);
+    const hpAfter = finiteOrNull(h?.health ?? h?.user_health ?? h?.victim_health);
+    let realDmg = rawDmg;
+    if (vicSid && rn != null) {
+      const key = `${rn}:${vicSid}`;
+      const rem = remainingHpByKey.has(key) ? remainingHpByKey.get(key) : 100;
+      if (hpAfter != null && hpAfter >= 0 && hpAfter <= rem && (hpAfter > 0 || rawDmg >= rem - 1 || rawDmg === 0)) {
+        realDmg = Math.min(rem, Math.max(0, rem - hpAfter));
+      } else {
+        realDmg = Math.min(rawDmg, rem);
+      }
+      remainingHpByKey.set(key, Math.max(0, rem - realDmg));
+    } else {
+      realDmg = Math.min(rawDmg, 100);
+    }
+    out[item.idx] = { rawDmg, realDmg };
+  }
+  return out;
+}
+
 async function sha256File(filePath) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
@@ -2407,7 +2447,7 @@ function computePlayerHitgroupBreakdown({
     const hgKey = normalizeHitgroupKey(d.hitgroup);
     if (!hgKey) continue;
 
-    const dmgVal = Math.max(0, finiteOrNull(d.dmg_health ?? d.damage_health) ?? 0);
+    const dmgVal = Math.max(0, finiteOrNull(d.dmg_health_real ?? d.dmg_health ?? d.damage_health) ?? 0);
     counts.total_hits += 1;
     counts[hgKey] += 1;
     dmgByHg.total_damage += dmgVal;
@@ -2724,7 +2764,7 @@ function collectPlayerEnemyBallisticDamages({
       attacker_side: attSide,
       victim_side: vicSide,
       weapon: normalizeWeaponId(d.weapon),
-      dmg_health: Math.max(0, finiteOrNull(d.dmg_health ?? d.damage_health) ?? 0),
+      dmg_health: Math.max(0, finiteOrNull(d.dmg_health_real ?? d.dmg_health ?? d.damage_health) ?? 0),
       attacker_position: d.attacker_position || null,
       victim_position: d.victim_position || null,
     });
@@ -4841,12 +4881,19 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     else if (est >= 120 && est <= 132) tickRate = 128;
   }
 
-  // Identify knife round (round 1 only having knife kills & no firearm kills when match has >1 rounds)
+  // Identify knife round (round 1 only having knife/environmental combat & no ballistic shots/damage when match has >1 rounds)
   if (rounds.length > 1) {
     const r1 = rounds[0];
     const r1Deaths = rawDeaths.filter((d) => findRoundNumForTick(d.tick, d.total_rounds_played) === r1.round_num);
-    const r1Shots = rawFires.filter((f) => findRoundNumForTick(f.tick, f.total_rounds_played) === r1.round_num && !isKnifeWeapon(f.weapon));
-    if (r1Deaths.length > 0 && r1Deaths.every((d) => isKnifeWeapon(d.weapon)) && r1Shots.length === 0) {
+    const r1Hurts = rawHurts.filter((h) => findRoundNumForTick(h.tick, h.total_rounds_played) === r1.round_num);
+    const r1Shots = rawFires.filter((f) => findRoundNumForTick(f.tick, f.total_rounds_played) === r1.round_num && isBallisticWeapon(f.weapon));
+    const isKnifeOrEnvWeapon = (w) => isKnifeWeapon(w) || isEnvironmentalWeapon(w);
+    if (
+      r1Deaths.length > 0 &&
+      r1Deaths.every((d) => isKnifeOrEnvWeapon(d.weapon)) &&
+      r1Hurts.every((h) => isKnifeOrEnvWeapon(h.weapon)) &&
+      r1Shots.length === 0
+    ) {
       r1.is_knife_round = true;
     }
   }
@@ -4863,9 +4910,10 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     const attackerSide = sideFromTeamNum(d.attacker_team_num);
     const victimSide = sideFromTeamNum(d.user_team_num ?? d.victim_team_num);
     const assisterSide = sideFromTeamNum(d.assister_team_num);
+    const isSameTeamKill = Boolean(attackerSid && victimSid && attackerSid !== victimSid && attackerSide && victimSide && attackerSide === victimSide);
 
     let isTrade = false;
-    if (attackerSid && victimSid && attackerSid !== victimSid && attackerSide) {
+    if (attackerSid && victimSid && attackerSid !== victimSid && attackerSide && !isSameTeamKill) {
       isTrade = recentDeathsByVictimSide.some(
         (prev) =>
           prev.roundNum === rn &&
@@ -4957,7 +5005,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     }
   }
 
-  const killAssists = rawDeaths
+  let killAssists = rawDeaths
     .filter((d) => sidStr(d.assister_steamid))
     .map((d) => ({
       tick: num(d.tick),
@@ -4968,20 +5016,27 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       flash: Boolean(d.assistedflash),
     }));
 
-  const damages = rawHurts.map((h) => ({
-    tick: num(h.tick),
-    round_num: findRoundNumForTick(h.tick, h.total_rounds_played),
-    attacker_steamid: sidStr(h.attacker_steamid),
-    attacker_name: h.attacker_name || null,
-    attacker_side: sideFromTeamNum(h.attacker_team_num),
-    victim_steamid: sidStr(h.user_steamid ?? h.victim_steamid),
-    victim_name: h.user_name || h.victim_name || null,
-    victim_side: sideFromTeamNum(h.user_team_num ?? h.victim_team_num),
-    weapon: h.weapon || null,
-    dmg_health: num(h.dmg_health),
-    dmg_armor: num(h.dmg_armor),
-    hitgroup: h.hitgroup ?? null,
-  }));
+  const hurtCaps = computeCappedHurtDamageList(rawHurts, findRoundNumForTick);
+  const damages = rawHurts.map((h, idx) => {
+    const cap = hurtCaps[idx] || { rawDmg: num(h.dmg_health), realDmg: Math.min(100, num(h.dmg_health)) };
+    return {
+      tick: num(h.tick),
+      round_num: findRoundNumForTick(h.tick, h.total_rounds_played),
+      attacker_steamid: sidStr(h.attacker_steamid),
+      attacker_name: h.attacker_name || null,
+      attacker_side: sideFromTeamNum(h.attacker_team_num),
+      victim_steamid: sidStr(h.user_steamid ?? h.victim_steamid),
+      victim_name: h.user_name || h.victim_name || null,
+      victim_side: sideFromTeamNum(h.user_team_num ?? h.victim_team_num),
+      weapon: h.weapon || null,
+      dmg_health: cap.realDmg,
+      dmg_health_real: cap.realDmg,
+      dmg_health_raw: cap.rawDmg,
+      dmg_armor: num(h.dmg_armor),
+      hitgroup: h.hitgroup ?? null,
+      ...(h.health != null && Number.isFinite(Number(h.health)) ? { health: num(h.health) } : {}),
+    };
+  });
 
   const blinds = rawBlinds.map((b) => ({
     tick: num(b.tick),
@@ -5140,6 +5195,17 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   }
   // Query exact per-player team_num, team_rounds_total, and final Tab scoreboard stats via parseTicks
   const roundTickSideLookup = new Map(); // `${rn}:${sid}` -> 'CT' | 'T'
+  const roundHasSideSnapshot = new Set(); // round_num with active parseTicks side snapshot
+  const roundParticipants = new Map(); // rn -> Set<sid>
+  const markRoundParticipant = (rn, sid) => {
+    if (rn == null || !sid) return;
+    let sSet = roundParticipants.get(rn);
+    if (!sSet) {
+      sSet = new Set();
+      roundParticipants.set(rn, sSet);
+    }
+    sSet.add(sid);
+  };
   const roundSideTickTargets = [];
   const tickToRoundNums = new Map();
   const roundEndTickMap = new Map(); // rn -> postEndTick
@@ -5384,10 +5450,18 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
             enemies_flashed: tr.enemies_flashed_total != null ? num(tr.enemies_flashed_total) : 0,
             mvps: tr.mvps != null ? num(tr.mvps) : 0,
           });
-        } else if (tag.kind === 'econ' && sid && side && tr?.current_equip_value != null) {
-          recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr.current_equip_value, playerEconFreezeMap, tr?.balance);
+        } else if (tag.kind === 'econ' && sid && side) {
+          markRoundParticipant(tag.rn, sid);
+          if (!roundTickSideLookup.has(`${tag.rn}:${sid}`)) {
+            roundTickSideLookup.set(`${tag.rn}:${sid}`, side);
+          }
+          if (tr?.current_equip_value != null) {
+            recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr.current_equip_value, playerEconFreezeMap, tr?.balance);
+          }
         } else if (tag.kind === 'mid' && sid && side) {
           roundTickSideLookup.set(`${tag.rn}:${sid}`, side);
+          roundHasSideSnapshot.add(tag.rn);
+          markRoundParticipant(tag.rn, sid);
           if (tr?.team_rounds_total != null) {
             const sc = num(tr.team_rounds_total);
             const cur = roundStartScoreByRn.get(tag.rn) || { bySid: {} };
@@ -5400,6 +5474,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
             recordEconSample(roundEconStartSum, tag.rn, sid, side, tr.current_equip_value, playerEconMidMap, tr?.balance);
           }
         } else if (tag.kind === 'end') {
+          if (sid && side) markRoundParticipant(tag.rn, sid);
           const cur = roundEndScoreByRn.get(tag.rn) || { bySid: {} };
           if (tr?.round_win_status != null && cur.roundWinStatus == null) cur.roundWinStatus = tr.round_win_status;
           if (tr?.round_win_reason != null && cur.roundWinReason == null) cur.roundWinReason = tr.round_win_reason;
@@ -5464,6 +5539,12 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       const side = sideFromTeamNum(tr?.team_num);
       const tags = tickToRoundNums.get(tk) || [];
       for (const tag of tags) {
+        if (sid && side) {
+          markRoundParticipant(tag.rn, sid);
+          if (tag.kind === 'econ' && !roundTickSideLookup.has(`${tag.rn}:${sid}`)) {
+            roundTickSideLookup.set(`${tag.rn}:${sid}`, side);
+          }
+        }
         if (tag.kind === 'econ') recordEconSample(roundEconFreezeSum, tag.rn, sid, side, tr?.current_equip_value, playerEconFreezeMap, tr?.balance);
         else if (tag.kind === 'mid') recordEconSample(roundEconStartSum, tag.rn, sid, side, tr?.current_equip_value, playerEconMidMap, tr?.balance);
       }
@@ -5578,6 +5659,10 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     if (k.round_num != null) {
       if (!k.attacker_side && k.attacker_steamid) k.attacker_side = roundTickSideLookup.get(`${k.round_num}:${k.attacker_steamid}`) || null;
       if (!k.victim_side && k.victim_steamid) k.victim_side = roundTickSideLookup.get(`${k.round_num}:${k.victim_steamid}`) || null;
+      if (!k.assister_side && k.assister_steamid) k.assister_side = roundTickSideLookup.get(`${k.round_num}:${k.assister_steamid}`) || null;
+      if (k.attacker_steamid) markRoundParticipant(k.round_num, k.attacker_steamid);
+      if (k.victim_steamid) markRoundParticipant(k.round_num, k.victim_steamid);
+      if (k.assister_steamid) markRoundParticipant(k.round_num, k.assister_steamid);
     }
     ensurePlayer(k.attacker_steamid, k.attacker_name, k.attacker_side);
     ensurePlayer(k.victim_steamid, k.victim_name, k.victim_side);
@@ -5587,6 +5672,8 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     if (d.round_num != null) {
       if (!d.attacker_side && d.attacker_steamid) d.attacker_side = roundTickSideLookup.get(`${d.round_num}:${d.attacker_steamid}`) || null;
       if (!d.victim_side && d.victim_steamid) d.victim_side = roundTickSideLookup.get(`${d.round_num}:${d.victim_steamid}`) || null;
+      if (d.attacker_steamid) markRoundParticipant(d.round_num, d.attacker_steamid);
+      if (d.victim_steamid) markRoundParticipant(d.round_num, d.victim_steamid);
     }
     ensurePlayer(d.attacker_steamid, d.attacker_name, d.attacker_side);
     ensurePlayer(d.victim_steamid, d.victim_name, d.victim_side);
@@ -5595,15 +5682,74 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     if (b.round_num != null) {
       if (!b.attacker_side && b.attacker_steamid) b.attacker_side = roundTickSideLookup.get(`${b.round_num}:${b.attacker_steamid}`) || null;
       if (!b.victim_side && b.victim_steamid) b.victim_side = roundTickSideLookup.get(`${b.round_num}:${b.victim_steamid}`) || null;
+      if (b.attacker_steamid) markRoundParticipant(b.round_num, b.attacker_steamid);
+      if (b.victim_steamid) markRoundParticipant(b.round_num, b.victim_steamid);
     }
     ensurePlayer(b.attacker_steamid, b.attacker_name, b.attacker_side);
     ensurePlayer(b.victim_steamid, b.victim_name, b.victim_side);
   }
   for (const s of shots) {
-    if (s.round_num != null && !s.side && s.steamid) {
-      s.side = roundTickSideLookup.get(`${s.round_num}:${s.steamid}`) || null;
+    if (s.round_num != null) {
+      if (!s.side && s.steamid) s.side = roundTickSideLookup.get(`${s.round_num}:${s.steamid}`) || null;
+      if (s.steamid) markRoundParticipant(s.round_num, s.steamid);
     }
     ensurePlayer(s.steamid, s.name, s.side);
+  }
+
+  // Deterministic POV orphan assister recovery: when a client POV demo blanks one player's userinfo
+  // on player_death assist slots (assister_steamid/name null), recover >=41 real HP damage or >=0.8s flash assist
+  if (orphanPlayerInfo?.steamid) {
+    const orphanSid = orphanPlayerInfo.steamid;
+    const flashAssWindowTicks = Math.round(5 * tickRate);
+    for (const k of kills) {
+      if (k.assister_steamid || k.assister_name) continue;
+      if (k.round_num == null || !k.attacker_steamid || !k.victim_steamid) continue;
+      if (k.attacker_steamid === k.victim_steamid) continue;
+      if (k.attacker_steamid === orphanSid || k.victim_steamid === orphanSid) continue;
+      if (k.attacker_side && k.victim_side && k.attacker_side === k.victim_side) continue;
+      const orphanSide = roundTickSideLookup.get(`${k.round_num}:${orphanSid}`) || sideFromTeamNum(orphanPlayerInfo.team_number) || null;
+      if (k.attacker_side && orphanSide && orphanSide !== k.attacker_side) continue;
+      if (k.victim_side && orphanSide && orphanSide === k.victim_side) continue;
+
+      let orphanDmgToVictim = 0;
+      for (const d of damages) {
+        if (d.round_num !== k.round_num) continue;
+        if (d.attacker_steamid !== orphanSid || d.victim_steamid !== k.victim_steamid) continue;
+        if (d.tick > k.tick) continue;
+        orphanDmgToVictim += Math.max(0, num(d.dmg_health_real ?? d.dmg_health));
+      }
+      const hasFlashAssistMatch = Boolean(
+        k.assistedflash &&
+        blinds.some((b) =>
+          b.round_num === k.round_num &&
+          b.attacker_steamid === orphanSid &&
+          b.victim_steamid === k.victim_steamid &&
+          b.tick <= k.tick &&
+          (k.tick - b.tick) <= flashAssWindowTicks &&
+          num(b.duration) >= 0.8
+        )
+      );
+      if (orphanDmgToVictim >= 41 || hasFlashAssistMatch) {
+        k.assister_steamid = orphanSid;
+        k.assister_name = orphanPlayerInfo.name || null;
+        k.assister_side = orphanSide || k.attacker_side || null;
+        markRoundParticipant(k.round_num, orphanSid);
+      }
+    }
+    killAssists = kills
+      .filter((k) => {
+        if (!k.assister_steamid || k.assister_steamid === k.victim_steamid || k.assister_steamid === k.attacker_steamid) return false;
+        if (k.assister_side && k.victim_side && k.assister_side === k.victim_side) return false;
+        return true;
+      })
+      .map((k) => ({
+        tick: k.tick,
+        round_num: k.round_num,
+        steamid: k.assister_steamid,
+        assister_steamid: k.assister_steamid,
+        name: k.assister_name || null,
+        flash: Boolean(k.assistedflash),
+      }));
   }
 
   for (const m of rawMvps) {
@@ -5619,6 +5765,39 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
   }
   for (const pi of playerInfos) {
     ensurePlayer(pi.steamid ?? pi.steam_id, pi.name ?? pi.player_name, pi.team_number ?? pi.team_num);
+  }
+
+  // Filter out pure GOTV/spectator entries that never held CT/T side and recorded zero match activity
+  const activeSids = new Set();
+  for (const key of roundTickSideLookup.keys()) {
+    const sidPart = sidStr(String(key).split(':')[1]);
+    if (sidPart) activeSids.add(sidPart);
+  }
+  for (const k of kills) {
+    if (k.attacker_steamid) activeSids.add(k.attacker_steamid);
+    if (k.victim_steamid) activeSids.add(k.victim_steamid);
+    if (k.assister_steamid) activeSids.add(k.assister_steamid);
+  }
+  for (const d of damages) {
+    if (d.attacker_steamid) activeSids.add(d.attacker_steamid);
+    if (d.victim_steamid) activeSids.add(d.victim_steamid);
+  }
+  for (const b of blinds) {
+    if (b.attacker_steamid) activeSids.add(b.attacker_steamid);
+    if (b.victim_steamid) activeSids.add(b.victim_steamid);
+  }
+  for (const s of shots) {
+    if (s.steamid) activeSids.add(s.steamid);
+  }
+  for (const b of bomb) {
+    if (b.steamid) activeSids.add(b.steamid);
+  }
+  for (const [sid, p] of Array.from(playerMap.entries())) {
+    const sbRow = scoreboardBySid.get(sid);
+    const hasSbActivity = Boolean(sbRow && (sbRow.kills > 0 || sbRow.deaths > 0 || sbRow.assists > 0 || sbRow.dmg > 0 || sbRow.mvps > 0));
+    if (!p.sidesSeen.length && !activeSids.has(sid) && !hasSbActivity) {
+      playerMap.delete(sid);
+    }
   }
 
   // Per-player & per-round stats
@@ -5659,18 +5838,32 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
 
   for (const k of kills) {
     if (k.round_num == null) continue;
-    const creditedKill = Boolean(k.attacker_steamid && k.attacker_steamid !== k.victim_steamid);
+    const isSelfKill = Boolean(k.attacker_steamid && k.attacker_steamid === k.victim_steamid);
+    const isSameTeamKill = Boolean(
+      !isSelfKill &&
+      k.attacker_steamid &&
+      k.victim_steamid &&
+      k.attacker_side &&
+      k.victim_side &&
+      k.attacker_side === k.victim_side
+    );
+    const creditedKill = Boolean(k.attacker_steamid && !isSelfKill && !isSameTeamKill);
     if (creditedKill) {
       const st = getRoundPlayerStats(k.round_num, k.attacker_steamid);
       st.kills += 1;
       if (k.headshot) st.headshot_kills += 1;
       if (k.is_trade) st.trade_kills += 1;
     }
-    if (k.victim_steamid && k.attacker_steamid !== k.victim_steamid) {
+    if (k.victim_steamid) {
       const vst = getRoundPlayerStats(k.round_num, k.victim_steamid);
       vst.deaths += 1;
     }
-    if (k.assister_steamid && k.assister_steamid !== k.victim_steamid) {
+    if (
+      k.assister_steamid &&
+      k.assister_steamid !== k.victim_steamid &&
+      k.assister_steamid !== k.attacker_steamid &&
+      (!k.assister_side || !k.victim_side || k.assister_side !== k.victim_side)
+    ) {
       const ast = getRoundPlayerStats(k.round_num, k.assister_steamid);
       ast.assists += 1;
       if (k.assistedflash) ast.flash_assists += 1;
@@ -5688,11 +5881,14 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       victim_side: k.victim_side,
       hitgroup: k.hitgroup,
       credits_player_kill_stat: creditedKill,
+      teamkill: isSameTeamKill,
       elimination_kind: creditedKill
         ? 'player_kill'
-        : k.attacker_steamid && k.attacker_steamid === k.victim_steamid
+        : isSelfKill
           ? 'self_elimination'
-          : 'environmental_or_unattributed',
+          : isSameTeamKill
+            ? 'teamkill'
+            : 'environmental_or_unattributed',
     });
   }
 
@@ -5796,6 +5992,13 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
 
     for (const r of rounds) {
       if (r.is_knife_round) continue;
+      if (
+        roundHasSideSnapshot.has(r.round_num) &&
+        !roundTickSideLookup.has(`${r.round_num}:${sid}`) &&
+        !roundParticipants.get(r.round_num)?.has(sid)
+      ) {
+        continue;
+      }
       roundsPlayed += 1;
       const st = perRoundStats.get(`${r.round_num}:${sid}`);
       if (st) {
@@ -5824,16 +6027,30 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     if (!rounds.length || perRoundStats.size === 0) {
       for (const k of kills) {
         if (liveRoundNums.size && k.round_num != null && !liveRoundNums.has(k.round_num)) continue;
-        const creditedKill = Boolean(k.attacker_steamid && k.attacker_steamid !== k.victim_steamid);
+        const isSelfKill = Boolean(k.attacker_steamid && k.attacker_steamid === k.victim_steamid);
+        const isSameTeamKill = Boolean(
+          !isSelfKill &&
+          k.attacker_steamid &&
+          k.victim_steamid &&
+          k.attacker_side &&
+          k.victim_side &&
+          k.attacker_side === k.victim_side
+        );
+        const creditedKill = Boolean(k.attacker_steamid && !isSelfKill && !isSameTeamKill);
         if (creditedKill && k.attacker_steamid === sid) {
           totalKills += 1;
           if (k.headshot) totalHs += 1;
           if (k.is_trade) totalTrade += 1;
         }
-        if (k.victim_steamid === sid && k.attacker_steamid !== k.victim_steamid) {
+        if (k.victim_steamid === sid) {
           totalDeaths += 1;
         }
-        if (k.assister_steamid === sid && k.assister_steamid !== k.victim_steamid) {
+        if (
+          k.assister_steamid === sid &&
+          k.assister_steamid !== k.victim_steamid &&
+          k.assister_steamid !== k.attacker_steamid &&
+          (!k.assister_side || !k.victim_side || k.assister_side !== k.victim_side)
+        ) {
           totalAssists += 1;
           if (k.assistedflash) totalFlashAssists += 1;
         }
@@ -5882,21 +6099,13 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
           mvps: sbRaw.mvps != null ? subBase(sbRaw.mvps, sbBase?.mvps) : null,
         }
       : null;
-    // Count C4 bomb blast deaths separately when checking scoreboard parity (CS2 Tab scoreboard does not increment Deaths on C4 explosion)
-    let c4BombBlastDeaths = 0;
-    for (const k of kills) {
-      if (liveRoundNums.size && k.round_num != null && !liveRoundNums.has(k.round_num)) continue;
-      if (k.victim_steamid === sid && !k.attacker_steamid && /c4/i.test(String(k.weapon || ''))) {
-        c4BombBlastDeaths += 1;
-      }
-    }
     // Cap damage at 100 HP per victim per live round to match CS2 Tab scoreboard and avoid false reconnect-wipe detection from AWP/overkill hits
     let cappedEventDmg = 0;
     const roundVictimDmg = new Map();
     for (const d of damages) {
       if (liveRoundNums.size && d.round_num != null && !liveRoundNums.has(d.round_num)) continue;
       if (d.attacker_steamid === sid && d.attacker_steamid !== d.victim_steamid && (!d.attacker_side || !d.victim_side || d.attacker_side !== d.victim_side)) {
-        const hitDmg = Math.max(0, num(d.dmg_health));
+        const hitDmg = Math.max(0, num(d.dmg_health_real ?? d.dmg_health));
         if (d.round_num != null && d.victim_steamid) {
           const key = `${d.round_num}:${d.victim_steamid}`;
           const prev = roundVictimDmg.get(key) || 0;
@@ -5907,16 +6116,15 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       }
     }
     for (const v of roundVictimDmg.values()) cappedEventDmg += v;
-    const scoreboardAlignedEventDeaths = Math.max(0, totalDeaths - c4BombBlastDeaths);
     const missingBaselineWithKnife = hasKnifeRound && !sbBase;
     const lostStatsOnReconnect = Boolean(
       sb &&
-      (totalKills > sb.kills + 1 || scoreboardAlignedEventDeaths > sb.deaths + 1 || (cappedEventDmg > 250 && sb.dmg < Math.floor(cappedEventDmg * 0.55)))
+      (totalKills > sb.kills + 1 || totalDeaths > sb.deaths + 1 || (cappedEventDmg > 250 && sb.dmg < Math.floor(cappedEventDmg * 0.55)))
     );
     const inflatedWithoutBaseline = Boolean(
       sb &&
       (missingBaselineWithKnife || (!sbBase && liveStartTick > 0)) &&
-      (sb.kills > totalKills + 1 || sb.deaths > scoreboardAlignedEventDeaths + 1)
+      (sb.kills > totalKills + 1 || sb.deaths > totalDeaths + 1)
     );
     // Prefer CS2's exact net Tab scoreboard when aligned with live events (immune to unreset knife/warmup and reconnect wipes)
     const sbValid = Boolean(
@@ -5926,7 +6134,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       (sb.kills > 0 || sb.deaths > 0 || sb.dmg > 0 || totalKills === 0)
     );
     const finalKills = sbValid ? sb.kills : totalKills;
-    const finalDeaths = sbValid ? sb.deaths : scoreboardAlignedEventDeaths;
+    const finalDeaths = sbValid ? sb.deaths : totalDeaths;
     const finalAssists = sbValid ? sb.assists : totalAssists;
     const finalHs = sbValid && sb.headshots != null ? sb.headshots : totalHs;
     const finalDmg = sbValid && sb.dmg > 0 ? sb.dmg : Math.round(totalDmg);
@@ -5942,7 +6150,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       deaths: finalDeaths,
       assists: finalAssists,
       headshots: finalHs,
-      hs_percent: finalKills > 0 ? Math.min(100, Math.round((finalHs / finalKills) * 100)) : 0,
+      hs_percent: finalKills > 0 ? Math.min(100, Math.round((finalHs / finalKills) * 100)) : null,
       dmg: Math.round(finalDmg),
       adr: Math.round((finalDmg / effectiveRounds) * 10) / 10,
       utility_damage: Math.round(finalUd),
@@ -6243,6 +6451,8 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
       decoys: decoyDetonations,
     },
     roundTickSideLookup,
+    roundsWithTickSideData: roundHasSideSnapshot,
+    roundParticipants,
     roundStartScoreByRn,
     roundEndScoreByRn,
     finalScoreSnapshots,
@@ -6384,7 +6594,7 @@ function buildPlayerCoachingMetrics(player, roundDataReliable) {
 function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match.overview.json', deepFile = 'match.deep.json', deferSnapshotBudget = false } = {}) {
   const rounds = Array.isArray(parsed.datasets?.rounds) ? parsed.datasets.rounds.slice().sort((a, b) => num(a.round_num) - num(b.round_num)) : [];
   const kills = parsed.datasets?.kills || [];
-  const damages = parsed.datasets?.damages || [];
+  const damagesRaw = parsed.datasets?.damages || [];
   const shots = parsed.datasets?.shots || [];
   const blinds = parsed.datasets?.blinds || [];
   const bomb = parsed.datasets?.bomb || [];
@@ -6397,6 +6607,51 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   const playerEconomy = Array.isArray(parsed.datasets?.player_economy) ? parsed.datasets.player_economy : [];
   const statsRows = parsed.datasets?.stats || parsed.statsRows || [];
   const playersDataset = parsed.datasets?.players || [];
+
+  // Reconcile capped HP damage so overkill > remaining HP never inflates ADR/weapon_stats/side_splits
+  // while preserving synthetic raw fixtures where no HP fields exist and statsRows explicitly holds raw sum.
+  const hasExplicitRealDmg = damagesRaw.some((d) => d?.dmg_health_real != null);
+  const hasHpFieldInDamages = damagesRaw.some((d) => d && (d.health != null || d.user_health != null || d.victim_health != null));
+  const damageCaps = computeCappedHurtDamageList(damagesRaw, null);
+  const rawAttackerSums = new Map();
+  const cappedAttackerSums = new Map();
+  damagesRaw.forEach((d, idx) => {
+    if (!d) return;
+    const att = sidStr(d.attacker_steamid);
+    const vic = sidStr(d.victim_steamid);
+    if (!att || att === vic) return;
+    if (d.attacker_side && d.victim_side && d.attacker_side === d.victim_side) return;
+    const cap = damageCaps[idx] || { rawDmg: num(d.dmg_health), realDmg: num(d.dmg_health) };
+    rawAttackerSums.set(att, (rawAttackerSums.get(att) || 0) + cap.rawDmg);
+    cappedAttackerSums.set(att, (cappedAttackerSums.get(att) || 0) + cap.realDmg);
+  });
+  const statsDmgBySid = new Map(
+    statsRows
+      .filter((s) => s && s.steamid != null && s.dmg != null)
+      .map((s) => [sidStr(s.steamid), num(s.dmg)])
+  );
+  const preserveRawByAttacker = new Set();
+  if (!hasExplicitRealDmg && !hasHpFieldInDamages) {
+    for (const [att, rawSum] of rawAttackerSums.entries()) {
+      const capSum = cappedAttackerSums.get(att) || 0;
+      const statDmg = statsDmgBySid.get(att);
+      if (statDmg != null && rawSum > capSum + 1 && Math.abs(statDmg - rawSum) <= 1) {
+        preserveRawByAttacker.add(att);
+      }
+    }
+  }
+  const damages = damagesRaw.map((d, idx) => {
+    if (!d) return d;
+    const cap = damageCaps[idx] || { rawDmg: num(d.dmg_health), realDmg: num(d.dmg_health) };
+    const att = sidStr(d.attacker_steamid);
+    const finalReal = hasExplicitRealDmg ? cap.realDmg : (preserveRawByAttacker.has(att) ? cap.rawDmg : cap.realDmg);
+    return {
+      ...d,
+      dmg_health: finalReal,
+      dmg_health_real: finalReal,
+      ...(cap.rawDmg !== finalReal ? { dmg_health_raw: cap.rawDmg } : {}),
+    };
+  });
   const tickRate = num(parsed.tickRate) > 0 ? num(parsed.tickRate) : 64;
   const warnings = Array.isArray(parsed.warnings) ? parsed.warnings.slice() : [];
   const qualityChecks = [];
@@ -6604,6 +6859,82 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const first = p.sides[0] || null;
     if (first) playerTeam.set(sid, `team:initial-${first.toLowerCase()}`);
   }
+
+  // Filter out pure spectators/HLTV entries that have no CT/T side, no team assignment, and zero match stats/events
+  const statBySidPre = new Map(statsRows.map((s) => [sidStr(s.steamid), s]));
+  const activeSidsPair = new Set();
+  if (parsed.roundTickSideLookup instanceof Map) {
+    for (const k of parsed.roundTickSideLookup.keys()) {
+      const s = sidStr(String(k).split(':')[1]);
+      if (s) activeSidsPair.add(s);
+    }
+  }
+  for (const k of kills) {
+    if (sidStr(k.attacker_steamid)) activeSidsPair.add(sidStr(k.attacker_steamid));
+    if (sidStr(k.victim_steamid)) activeSidsPair.add(sidStr(k.victim_steamid));
+    if (sidStr(k.assister_steamid)) activeSidsPair.add(sidStr(k.assister_steamid));
+  }
+  for (const d of damages) {
+    if (sidStr(d.attacker_steamid)) activeSidsPair.add(sidStr(d.attacker_steamid));
+    if (sidStr(d.victim_steamid)) activeSidsPair.add(sidStr(d.victim_steamid));
+  }
+  for (const b of blinds) {
+    if (sidStr(b.attacker_steamid)) activeSidsPair.add(sidStr(b.attacker_steamid));
+    if (sidStr(b.victim_steamid)) activeSidsPair.add(sidStr(b.victim_steamid));
+  }
+  for (const s of shots) {
+    if (sidStr(s.steamid)) activeSidsPair.add(sidStr(s.steamid));
+  }
+  for (const b of bomb) {
+    if (sidStr(b.steamid)) activeSidsPair.add(sidStr(b.steamid));
+  }
+  for (const [sid, p] of Array.from(playerInfo.entries())) {
+    const stPre = statBySidPre.get(sid);
+    const hasStatActivity = Boolean(stPre && (num(stPre.kills) > 0 || num(stPre.deaths) > 0 || num(stPre.assists) > 0 || num(stPre.dmg) > 0 || num(stPre.rounds_played) > 0));
+    if (!p.sides.length && !playerTeam.has(sid) && !activeSidsPair.has(sid) && !hasStatActivity) {
+      playerInfo.delete(sid);
+    }
+  }
+
+  // Track per-round participation so disconnected players' unplayed rounds are never counted in side_splits/KAST/swing
+  const roundHasTickSnapshotPair = new Set();
+  if (parsed.roundsWithTickSideData instanceof Set) {
+    for (const rn of parsed.roundsWithTickSideData) roundHasTickSnapshotPair.add(Math.round(num(rn)));
+  } else if (Array.isArray(parsed.roundsWithTickSideData)) {
+    for (const rn of parsed.roundsWithTickSideData) roundHasTickSnapshotPair.add(Math.round(num(rn)));
+  }
+  const tickLookupCountByRnPair = new Map();
+  if (parsed.roundTickSideLookup instanceof Map) {
+    for (const key of parsed.roundTickSideLookup.keys()) {
+      const rnPart = Math.round(num(String(key).split(':')[0]));
+      if (rnPart > 0) tickLookupCountByRnPair.set(rnPart, (tickLookupCountByRnPair.get(rnPart) || 0) + 1);
+    }
+  }
+  const roundParticipantsPair = new Map();
+  if (parsed.roundParticipants instanceof Map) {
+    for (const [rn, sSet] of parsed.roundParticipants.entries()) {
+      roundParticipantsPair.set(Math.round(num(rn)), new Set(sSet));
+    }
+  }
+  const markPairParticipant = (rn, sidRaw) => {
+    const s = sidStr(sidRaw);
+    if (rn == null || !s) return;
+    const rNum = Math.round(num(rn));
+    let set = roundParticipantsPair.get(rNum);
+    if (!set) {
+      set = new Set();
+      roundParticipantsPair.set(rNum, set);
+    }
+    set.add(s);
+  };
+  const didPlayerParticipateInRound = (rn, sid) => {
+    const rNum = Math.round(num(rn));
+    const hasSnap = roundHasTickSnapshotPair.has(rNum) || (!parsed.roundsWithTickSideData && (tickLookupCountByRnPair.get(rNum) || 0) >= 6);
+    if (!hasSnap) return true;
+    if (parsed.roundTickSideLookup?.has(`${rNum}:${sid}`)) return true;
+    if (roundParticipantsPair.get(rNum)?.has(sid)) return true;
+    return false;
+  };
   const teamIds = ['team:initial-ct', 'team:initial-t'];
   const teamsOut = teamIds.map((tid) => ({
     team_id: tid,
@@ -6709,8 +7040,31 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const kTargetRadarPos = kVicPos === kAttPos
       ? kRadarPos
       : (kVicPos ? resolveRadarQuiet(kVicPos) : null);
+    const kAttSid = sidStr(k.attacker_steamid);
+    const kVicSid = sidStr(k.victim_steamid);
+    const kAttTeam = kAttSid ? (playerTeam.get(kAttSid) || null) : null;
+    const kVicTeam = kVicSid ? (playerTeam.get(kVicSid) || null) : null;
+    const kIsSelf = Boolean(kAttSid && kVicSid && kAttSid === kVicSid);
+    const kIsSameTeam = Boolean(
+      !kIsSelf &&
+      kAttSid &&
+      kVicSid &&
+      ((kAttTeam && kVicTeam && kAttTeam === kVicTeam) || (!kAttTeam && !kVicTeam && k.attacker_side && k.victim_side && k.attacker_side === k.victim_side))
+    );
+    const kCredits = Boolean(kAttSid && !kIsSelf && !kIsSameTeam);
+    const kElimKind = kCredits
+      ? 'player_kill'
+      : kIsSelf
+        ? 'self_elimination'
+        : kIsSameTeam
+          ? 'teamkill'
+          : 'environmental_or_unattributed';
+    const kRn = roundForRow(k);
+    markPairParticipant(kRn, kAttSid);
+    markPairParticipant(kRn, kVicSid);
+    markPairParticipant(kRn, k.assister_steamid);
     addEvent(
-      roundForRow(k),
+      kRn,
       k.tick,
       'kill',
       k.attacker_steamid ? `steam:${k.attacker_steamid}` : null,
@@ -6727,6 +7081,9 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         victim_side: k.victim_side ?? null,
         assister_steamid: k.assister_steamid ?? null,
         assistedflash: Boolean(k.assistedflash),
+        credits_player_kill_stat: kCredits,
+        teamkill: kIsSameTeam,
+        elimination_kind: kElimKind,
       },
       (kAreaCallout !== null || kTargetCallout !== null || kRadarPos || kTargetRadarPos || kVicPos)
         ? {
@@ -6739,8 +7096,11 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     );
   }
   for (const d of damages) {
+    const dRn = roundForRow(d);
+    markPairParticipant(dRn, d.attacker_steamid);
+    markPairParticipant(dRn, d.victim_steamid);
     addEvent(
-      roundForRow(d),
+      dRn,
       d.tick,
       'damage',
       d.attacker_steamid ? `steam:${d.attacker_steamid}` : null,
@@ -6751,6 +7111,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       'damages',
       {
         dmg_health: num(d.dmg_health),
+        dmg_health_real: num(d.dmg_health_real ?? d.dmg_health),
+        ...(d.dmg_health_raw != null ? { dmg_health_raw: num(d.dmg_health_raw) } : {}),
         dmg_armor: num(d.dmg_armor),
         hitgroup: d.hitgroup ?? null,
         attacker_side: d.attacker_side ?? null,
@@ -7702,7 +8064,18 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       }
     }
 
-    const firstKill = rEvents.find((e) => e.type === 'kill' && e.actor_id && (!e.target_ids.length || e.actor_id !== e.target_ids[0])) || null;
+    const firstKill = rEvents.find((e) => {
+      if (e.type !== 'kill' || !e.actor_id) return false;
+      if (e.data?.credits_player_kill_stat === false || e.data?.teamkill === true) return false;
+      const vicId = e.target_ids?.[0] || null;
+      if (vicId && e.actor_id === vicId) return false;
+      const aSid = String(e.actor_id).replace(/^steam:/, '');
+      const vSid = vicId ? String(vicId).replace(/^steam:/, '') : '';
+      const aTm = playerTeam.get(aSid) || null;
+      const vTm = vSid ? (playerTeam.get(vSid) || null) : null;
+      if (aTm && vTm && aTm === vTm) return false;
+      return true;
+    }) || null;
     if (firstKill) {
       keyMoments.push({
         round_id: rid,
@@ -8467,6 +8840,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const rTStartEq = rTTidEcon != null ? dr.economy?.team_start_values?.[rTTidEcon] : null;
     const hasBothRoundEcon = rCtStartEq != null && rTStartEq != null && Number.isFinite(Number(rCtStartEq)) && Number.isFinite(Number(rTStartEq));
     for (const [sid, pInfo] of playerInfo.entries()) {
+      if (!didPlayerParticipateInRound(dr.round_number, sid)) continue;
       const pid = pInfo.player_id;
       const pTid = playerTeam.get(sid);
       const pSide = pTid ? (dr.side_by_team?.[pTid] || null) : null;
@@ -8486,7 +8860,18 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       }
     }
 
-    const rKills = dr.events.filter((e) => e.type === 'kill' && e.actor_id && (!e.target_ids.length || e.actor_id !== e.target_ids[0]));
+    const rKills = dr.events.filter((e) => {
+      if (e.type !== 'kill' || !e.actor_id) return false;
+      if (e.data?.credits_player_kill_stat === false || e.data?.teamkill === true) return false;
+      const vicId = e.target_ids?.[0] || null;
+      if (vicId && e.actor_id === vicId) return false;
+      const aSid = String(e.actor_id).replace(/^steam:/, '');
+      const vSid = vicId ? String(vicId).replace(/^steam:/, '') : '';
+      const aTm = playerTeam.get(aSid) || null;
+      const vTm = vSid ? (playerTeam.get(vSid) || null) : null;
+      if (aTm && vTm && aTm === vTm) return false;
+      return true;
+    });
     if (rKills.length) {
       const fk = rKills[0];
       if (fk.actor_id) {
@@ -8512,11 +8897,9 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       const vic = kEv.target_ids[0];
       if (!vic) continue;
       nonKnifeDeathsByP.set(vic, (nonKnifeDeathsByP.get(vic) || 0) + 1);
-      if (kEv.actor_id !== vic) {
-        rDiedSet.add(vic);
-        const dPsa = getPSideAcc(vic, resolveRoundPlayerSide(vic, sideFromTeamNum(kEv.data?.victim_side)));
-        if (dPsa) dPsa.deaths += 1;
-      }
+      rDiedSet.add(vic);
+      const dPsa = getPSideAcc(vic, resolveRoundPlayerSide(vic, sideFromTeamNum(kEv.data?.victim_side)));
+      if (dPsa) dPsa.deaths += 1;
       if (!hasDeathInventoryDataset) continue;
       const vicSid = vic.replace(/^steam:/, '');
       let invItems = killVictimInvLookup.get(`${dr.round_number}:${vic}:${kEv.tick}`) || null;
@@ -8609,18 +8992,22 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           bumpRadarCell(matchRadarDeaths, dRadar, dZone, vSide);
         }
       }
-      if (kEv.data?.assister_steamid) {
-        const assSid = String(kEv.data.assister_steamid);
-        const assPid = `steam:${assSid}`;
-        if (assPid !== vic) {
-          const assTeam = playerTeam.get(assSid) || null;
-          if (!assTeam || !vTeam || assTeam !== vTeam) {
-            rHasAssistSet.add(assPid);
-            const assPsa = getPSideAcc(assPid, resolveRoundPlayerSide(assPid, aSide));
-            if (assPsa) assPsa.assists += 1;
-          }
-        }
-      }
+    }
+    for (const kEv of rAllKills) {
+      if (!kEv.data?.assister_steamid) continue;
+      const att = kEv.actor_id;
+      const vic = kEv.target_ids[0] || null;
+      const assSid = String(kEv.data.assister_steamid);
+      const assPid = `steam:${assSid}`;
+      if (assPid === vic || assPid === att) continue;
+      const assTeam = playerTeam.get(assSid) || null;
+      const vTeam = vic ? (playerTeam.get(vic.replace(/^steam:/, '')) || null) : null;
+      if (assTeam && vTeam && assTeam === vTeam) continue;
+      rHasAssistSet.add(assPid);
+      const aSide = resolveRoundPlayerSide(att, sideFromTeamNum(kEv.data?.attacker_side) || kEv.side);
+      const assSideFallback = sideFromTeamNum(kEv.data?.assister_side) || (vTeam && dr.side_by_team?.[vTeam] ? (dr.side_by_team[vTeam] === 'CT' ? 'T' : 'CT') : aSide);
+      const assPsa = getPSideAcc(assPid, resolveRoundPlayerSide(assPid, assSideFallback));
+      if (assPsa) assPsa.assists += 1;
     }
     for (const d of deadList) {
       if (!tradedSet.has(d.vic)) {
@@ -8630,7 +9017,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       }
     }
     if (kills.length) {
-      for (const [, pInfo] of playerInfo.entries()) {
+      for (const [sid, pInfo] of playerInfo.entries()) {
+        if (!didPlayerParticipateInRound(dr.round_number, sid)) continue;
         const pid = pInfo.player_id;
         const psa = getPSideAcc(pid, resolveRoundPlayerSide(pid));
         if (!psa) continue;
@@ -9216,6 +9604,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       if (ovRound) ovRound.round_swing = ovRoundSwingSummary;
 
       for (const [sid, pInfo] of playerInfo.entries()) {
+        if (!didPlayerParticipateInRound(dr.round_number, sid)) continue;
         const pid = pInfo.player_id;
         const pTid = playerTeam.get(sid);
         const pSide = pTid ? (dr.side_by_team?.[pTid] || null) : null;
@@ -9318,7 +9707,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         const vicSid = vic ? vic.replace(/^steam:/, '') : '';
         const assisterTeam = playerTeam.get(assisterSid) || null;
         const vicTeam = vicSid ? (playerTeam.get(vicSid) || null) : null;
-        if (assisterPid !== vic && (!assisterTeam || !vicTeam || assisterTeam !== vicTeam)) {
+        if (assisterPid !== vic && assisterPid !== ev.actor_id && (!assisterTeam || !vicTeam || assisterTeam !== vicTeam)) {
           flashAssistsByP.set(assisterPid, (flashAssistsByP.get(assisterPid) || 0) + 1);
           roundFlashAssists += 1;
           const faPsa = getPSideAcc(assisterPid, resolveRoundPlayerSide(assisterPid, ev.side));
@@ -9707,7 +10096,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         deaths: s.deaths != null ? Math.max(0, Math.round(num(s.deaths))) : null,
         assists: s.assists != null ? Math.max(0, Math.round(num(s.assists))) : null,
         headshot_kills: hsCount,
-        hs_percent: s.hs_percent != null ? num(s.hs_percent) : (killsCount > 0 && hsCount != null ? Math.round((hsCount / killsCount) * 100) : null),
+        hs_percent: killsCount > 0 ? (s.hs_percent != null ? num(s.hs_percent) : (hsCount != null ? Math.round((hsCount / killsCount) * 100) : null)) : null,
         damage_dealt: dmgVal,
         adr: adrVal,
         utility_damage: udVal,

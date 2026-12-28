@@ -1185,9 +1185,9 @@ export async function mount(container, { router } = {}) {
         // 1) Silently refresh Drive token if possible, then permanently delete CS2 Data folder from user's personal Google Drive
         await syncPersonalDriveHint({ autoRefresh: true }).catch(() => false);
         const driveDel = await deletePersonalDriveCs2DataFolder().catch(() => ({ ok: false, skipped: true }));
-        // 2) Permanently delete encrypted user vault, BYOK key, and quota on Admin Drive / server
-        await post('/api/player/delete-account', {});
-        // 3) Permanently delete Firestore user docs & Firebase Auth account
+        // 2) Permanently delete encrypted user vault, BYOK key, sync credentials, caches, demo jobs, and quota on server
+        const serverDel = await post('/api/player/delete-account', {});
+        // 3) Permanently delete Firestore user docs (incl. pending_imports) & Firebase Auth account
         if (typeof window !== 'undefined' && typeof window.CS2Firebase?.deleteCurrentUserAccountData === 'function') {
           await window.CS2Firebase.deleteCurrentUserAccountData().catch(() => {});
         }
@@ -1204,10 +1204,18 @@ export async function mount(container, { router } = {}) {
           }
         } catch {}
         await logout();
+        const serverDriveNote = String(serverDel?.personalDrive?.notice || '').trim();
         const msg = driveDel?.skipped
-          ? pickLabel(
-              'Account and server/Admin Drive data deleted. (Personal Drive was not connected; remove CS2 Data manually if needed.)',
-              'حساب کاربری و اطلاعات سرور و درایو ادمین پاک شدند. (گوگل درایو شخصی متصل نبود؛ در صورت وجود پوشه CS2 Data می‌توانید دستی حذفش کنید.)'
+          ? (
+              serverDriveNote
+                ? pickLabel(
+                    `Account and server data deleted. ${serverDriveNote}`,
+                    `حساب کاربری و اطلاعات سرور پاک شدند. ${serverDriveNote}`
+                  )
+                : pickLabel(
+                    'Account and server/Admin Drive data deleted. (Personal Drive was not connected; remove CS2 Data manually if needed.)',
+                    'حساب کاربری و اطلاعات سرور و درایو ادمین پاک شدند. (گوگل درایو شخصی متصل نبود؛ در صورت وجود پوشه CS2 Data می‌توانید دستی حذفش کنید.)'
+                  )
             )
           : pickLabel(
               'Account and all data in Admin Drive and personal Google Drive were permanently deleted.',

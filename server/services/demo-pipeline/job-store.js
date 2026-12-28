@@ -326,3 +326,54 @@ export async function cleanupExpiredDemoJobs() {
   }
 }
 
+export async function purgeDemoJobsForOwner(ownerKey) {
+  const targetOwner = String(ownerKey || '').trim();
+  // Never purge without an explicit tenant key (and never implicitly target 'admin' or 'anon').
+  if (!targetOwner || targetOwner === 'anon' || targetOwner === 'admin') {
+    return { purgedMemory: 0, purgedDisk: 0, total: 0 };
+  }
+  let purgedMemory = 0;
+  let purgedDisk = 0;
+  const handledIds = new Set();
+
+  for (const [id, job] of Array.from(demoJobs.entries())) {
+    if (!job?.ownerKey || String(job.ownerKey) !== targetOwner) continue;
+    handledIds.add(id);
+    job.aborted = true;
+    if (job.childProcess && !job.childProcess.killed) {
+      try { job.childProcess.kill('SIGKILL'); } catch {}
+    }
+    demoJobs.delete(id);
+    if (job.dir && isPathInsideDir(job.dir, DEMO_TEMP_ROOT)) {
+      await fs.promises.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+    }
+    purgedMemory += 1;
+  }
+
+  if (fs.existsSync(DEMO_TEMP_ROOT)) {
+    const entries = await fs.promises.readdir(DEMO_TEMP_ROOT, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (handledIds.has(entry.name)) continue;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.name)) continue;
+      const jobDir = path.join(DEMO_TEMP_ROOT, entry.name);
+      if (!isPathInsideDir(jobDir, DEMO_TEMP_ROOT)) continue;
+      const metaPath = path.join(jobDir, 'job.json');
+      if (!fs.existsSync(metaPath)) continue;
+      let meta = null;
+      try {
+        meta = JSON.parse(await fs.promises.readFile(metaPath, 'utf8'));
+      } catch {
+        continue;
+      }
+      if (meta && typeof meta.ownerKey === 'string' && meta.ownerKey === targetOwner) {
+        await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+        purgedDisk += 1;
+      }
+    }
+  }
+
+  return { purgedMemory, purgedDisk, total: purgedMemory + purgedDisk };
+}
+
+

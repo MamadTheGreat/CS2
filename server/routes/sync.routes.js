@@ -5,7 +5,8 @@
 import { resolveRequestLocale, tServer } from '../locales/registry.js';
 import { getFaceitWebhookSecret } from '../config/env.js';
 import { createError } from '../middleware/security-headers.js';
-import { checkPublicRouteRateLimit, checkToolsRateLimit } from '../middleware/rate-limit.js';
+import { checkToolsRateLimit } from '../middleware/rate-limit.js';
+import { createPolicyRouter } from '../middleware/route-policy.js';
 import {
   archiveSyncedDemoJobToPersonalDrive,
   configureUserSteamSync,
@@ -66,253 +67,304 @@ export function registerSyncRoutes(
     onFaceitWebhookMatch = (evt) => syncPollingScheduler.scheduleWebhookTrigger(evt),
   } = {}
 ) {
-  app.get('/api/sync/status', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_status',
-        maxCount: 60,
-        windowMs: 60_000,
-        userKey: syncUid,
-      });
-      res.json(getUserSyncStatus({ auth, locale }));
-    } catch (err) {
-      next(err);
-    }
-  });
+  const policy = createPolicyRouter(app, { requirePlayerAuth });
 
-  app.post('/api/sync/restore-vault', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
+  policy.get(
+    '/api/sync/status',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_status',
+      rateLimitMax: 60,
+      rateLimitWindowMs: 60_000,
+      description: 'Read authenticated user auto-sync status',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        res.json(getUserSyncStatus({ auth, locale }));
+      } catch (err) {
+        next(err);
       }
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_vault_restore',
-        maxCount: 30,
-        windowMs: 60_000,
-        userKey: syncUid,
-      });
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const out = restoreUserSyncVault({
-        auth,
-        syncVault: body.syncVault || body.vault || null,
-        locale,
-      });
-      res.json(out);
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.post('/api/sync/steam-config', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
+  policy.post(
+    '/api/sync/restore-vault',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_vault_restore',
+      rateLimitMax: 30,
+      rateLimitWindowMs: 60_000,
+      maxBodyBytes: 256 * 1024,
+      description: 'Restore encrypted sync vault for authenticated user',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const out = restoreUserSyncVault({
+          auth,
+          syncVault: body.syncVault || body.vault || null,
+          locale,
+        });
+        res.json(out);
+      } catch (err) {
+        next(err);
       }
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_steam_cfg',
-        maxCount: 20,
-        windowMs: 60_000,
-        userKey: syncUid,
-      });
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const out = configureUserSteamSync({
-        auth,
-        steamAuthCode: body.steamAuthCode,
-        lastShareCode: body.lastShareCode,
-        steamId64: body.steamId64,
-        locale,
-      });
-      res.json(out);
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.post('/api/sync/faceit-connect', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
+  policy.post(
+    '/api/sync/steam-config',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_steam_cfg',
+      rateLimitMax: 20,
+      rateLimitWindowMs: 60_000,
+      maxBodyBytes: 32 * 1024,
+      description: 'Configure encrypted Steam auto-sync credentials',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const out = configureUserSteamSync({
+          auth,
+          steamAuthCode: body.steamAuthCode,
+          lastShareCode: body.lastShareCode,
+          steamId64: body.steamId64,
+          locale,
+        });
+        res.json(out);
+      } catch (err) {
+        next(err);
       }
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_faceit_cfg',
-        maxCount: 20,
-        windowMs: 60_000,
-        userKey: syncUid,
-      });
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const out = await connectUserFaceitSync({
-        auth,
-        steamId64: body.steamId64 || '',
-        nickname: body.nickname || '',
-        locale,
-      });
-      res.json(out);
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.delete('/api/sync/config', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
+  policy.post(
+    '/api/sync/faceit-connect',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_faceit_cfg',
+      rateLimitMax: 20,
+      rateLimitWindowMs: 60_000,
+      maxBodyBytes: 32 * 1024,
+      description: 'Connect FACEIT account for auto-sync',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const out = await connectUserFaceitSync({
+          auth,
+          steamId64: body.steamId64 || '',
+          nickname: body.nickname || '',
+          locale,
+        });
+        res.json(out);
+      } catch (err) {
+        next(err);
       }
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_cfg_del',
-        maxCount: 20,
-        windowMs: 60_000,
-        userKey: syncUid,
-      });
-      const provider = String(req.query?.provider || req.body?.provider || 'all').trim();
-      res.json(disconnectUserSync({ auth, provider, locale }));
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.post('/api/sync/unlink', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
+  policy.delete(
+    '/api/sync/config',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_cfg_del',
+      rateLimitMax: 20,
+      rateLimitWindowMs: 60_000,
+      description: 'Disconnect auto-sync provider configuration',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+        const provider = String(req.query?.provider || req.body?.provider || 'all').trim();
+        res.json(disconnectUserSync({ auth, provider, locale }));
+      } catch (err) {
+        next(err);
       }
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_cfg_del',
-        maxCount: 20,
-        windowMs: 60_000,
-        userKey: syncUid,
-      });
-      const provider = String(req.body?.provider || 'all').trim();
-      res.json(disconnectUserSync({ auth, provider, locale }));
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.post('/api/sync/discover', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
+  policy.post(
+    '/api/sync/unlink',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_cfg_del',
+      rateLimitMax: 20,
+      rateLimitWindowMs: 60_000,
+      maxBodyBytes: 32 * 1024,
+      description: 'Unlink auto-sync provider configuration',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+        const provider = String(req.body?.provider || 'all').trim();
+        res.json(disconnectUserSync({ auth, provider, locale }));
+      } catch (err) {
+        next(err);
       }
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_discover',
-        maxCount: 25,
-        windowMs: 5 * 60_000,
-        userKey: syncUid,
-      });
-
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const out = await inspectUserSyncMatches({
-        auth,
-        existingMatches: Array.isArray(body.existingMatches) ? body.existingMatches : [],
-        providers: body.providers || ['steam', 'faceit'],
-        maxSteam: body.maxSteam,
-        maxFaceit: body.maxFaceit,
-        clusterHints: Array.isArray(body.clusterHints) ? body.clusterHints : [],
-        explicitReplayUrls: sanitizeExplicitReplayUrls(body.explicitReplayUrls),
-        locale,
-      });
-      res.json(out);
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.post('/api/sync/run', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
+  policy.post(
+    '/api/sync/discover',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_discover',
+      rateLimitMax: 25,
+      rateLimitWindowMs: 5 * 60_000,
+      maxBodyBytes: 2 * 1024 * 1024,
+      description: 'Discover new Steam/FACEIT matches for authenticated user',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const out = await inspectUserSyncMatches({
+          auth,
+          existingMatches: Array.isArray(body.existingMatches) ? body.existingMatches : [],
+          providers: body.providers || ['steam', 'faceit'],
+          maxSteam: body.maxSteam,
+          maxFaceit: body.maxFaceit,
+          clusterHints: Array.isArray(body.clusterHints) ? body.clusterHints : [],
+          explicitReplayUrls: sanitizeExplicitReplayUrls(body.explicitReplayUrls),
+          locale,
+        });
+        res.json(out);
+      } catch (err) {
+        next(err);
       }
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_run',
-        maxCount: 15,
-        windowMs: 5 * 60_000,
-        userKey: syncUid,
-      });
-      checkToolsRateLimit(req, syncUid, 'sync_run', 12, 5 * 60_000);
-
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const out = await runUserAutoSync({
-        auth,
-        existingMatches: Array.isArray(body.existingMatches) ? body.existingMatches : [],
-        providers: body.providers || ['steam', 'faceit'],
-        selectedKeys: Array.isArray(body.selectedKeys) ? body.selectedKeys.slice(0, 50) : null,
-        maxEnqueue: body.maxEnqueue,
-        maxSteam: body.maxSteam,
-        maxFaceit: body.maxFaceit,
-        clusterHints: Array.isArray(body.clusterHints) ? body.clusterHints : [],
-        explicitReplayUrls: sanitizeExplicitReplayUrls(body.explicitReplayUrls),
-        locale,
-      });
-      res.json(out);
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.post('/api/sync/save-to-drive', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
+  policy.post(
+    '/api/sync/run',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_run',
+      rateLimitMax: 15,
+      rateLimitWindowMs: 5 * 60_000,
+      maxBodyBytes: 2 * 1024 * 1024,
+      description: 'Trigger auto-sync demo ingestion jobs for authenticated user',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+        const syncUid = resolveSyncUserKey(auth, locale);
+        checkToolsRateLimit(req, syncUid, 'sync_run', 12, 5 * 60_000);
+
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const out = await runUserAutoSync({
+          auth,
+          existingMatches: Array.isArray(body.existingMatches) ? body.existingMatches : [],
+          providers: body.providers || ['steam', 'faceit'],
+          selectedKeys: Array.isArray(body.selectedKeys) ? body.selectedKeys.slice(0, 50) : null,
+          maxEnqueue: body.maxEnqueue,
+          maxSteam: body.maxSteam,
+          maxFaceit: body.maxFaceit,
+          clusterHints: Array.isArray(body.clusterHints) ? body.clusterHints : [],
+          explicitReplayUrls: sanitizeExplicitReplayUrls(body.explicitReplayUrls),
+          locale,
+        });
+        res.json(out);
+      } catch (err) {
+        next(err);
       }
-      const syncUid = resolveSyncUserKey(auth, locale);
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_save_drive',
-        maxCount: 25,
-        windowMs: 5 * 60_000,
-        userKey: syncUid,
-      });
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const out = await archiveSyncedDemoJobToPersonalDrive({
-        auth,
-        jobId: body.jobId,
-        driveToken: extractPersonalDriveToken(req),
-        folderId: body.folderId || '',
-        rootFolderId: body.rootFolderId || '',
-        folderName: body.folderName || '',
-        locale,
-      });
-      res.json(out);
-    } catch (err) {
-      next(err);
     }
-  });
+  );
+
+  policy.post(
+    '/api/sync/save-to-drive',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      rateLimitBucket: 'sync_save_drive',
+      rateLimitMax: 25,
+      rateLimitWindowMs: 5 * 60_000,
+      maxBodyBytes: 256 * 1024,
+      description: 'Stream completed synced demo artifacts to user personal Drive',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const out = await archiveSyncedDemoJobToPersonalDrive({
+          auth,
+          jobId: body.jobId,
+          driveToken: extractPersonalDriveToken(req),
+          folderId: body.folderId || '',
+          rootFolderId: body.rootFolderId || '',
+          folderName: body.folderName || '',
+          locale,
+        });
+        res.json(out);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   // Optional FACEIT webhook endpoint (fail-closed HMAC-SHA256 verification + 24h dedupe)
-  app.post('/api/sync/webhooks/faceit', async (req, res, next) => {
-    try {
-      checkPublicRouteRateLimit(req, {
-        bucket: 'sync_webhook_faceit',
-        maxCount: 60,
-        windowMs: 60_000,
-      });
-
-      const signatureHeader = String(
+  policy.post(
+    '/api/sync/webhooks/faceit',
+    {
+      access: 'public_read',
+      rateLimitProfile: 'public',
+      rateLimitBucket: 'sync_webhook_faceit',
+      rateLimitMax: 60,
+      rateLimitWindowMs: 60_000,
+      requireOriginCheck: false,
+      maxBodyBytes: 256 * 1024,
+      description: 'HMAC-SHA256 signed FACEIT match webhook receiver',
+    },
+    async (req, res, next) => {
+      try {
+        const signatureHeader = String(
         req?.headers?.['x-faceit-signature'] ||
           req?.headers?.['faceit-signature'] ||
           req?.headers?.['x-hub-signature-256'] ||
@@ -388,5 +440,6 @@ export function registerSyncRoutes(
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 }

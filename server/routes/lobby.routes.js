@@ -1,7 +1,7 @@
 /* CS2 Coach 5v5 Lobby Management & Invitation Link Routes (/server/routes/lobby.routes.js) */
 import { resolveRequestLocale, tServer } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
-import { checkAuthRateLimit, checkPublicRouteRateLimit } from '../middleware/rate-limit.js';
+import { createPolicyRouter } from '../middleware/route-policy.js';
 import {
   requireAdmin,
   setPlayerSessionCookie,
@@ -284,30 +284,73 @@ export async function evaluateActiveGoalsForGroupMatch({
 }
 
 export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlayer, invalidateAiCache }) {
-  app.post('/api/draft/map-advice', async (req, res, next) => {
-    try {
-      checkPublicRouteRateLimit(req, { bucket: 'draft_map_advice', maxCount: 45, windowMs: 60_000 });
-      const locale = resolveRequestLocale(req);
-      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
-      const token = await getServiceAccessToken();
-      const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
-      if (token) setAppDataSnapshot(data);
-      res.json(buildLobbyDraftMapAdvice(data, { body, locale }));
-    } catch (err) {
-      next(err);
-    }
-  });
+  const policy = createPolicyRouter(app, { requirePlayerAuth, requireAdminOrPlayer });
 
-  app.post('/api/save', async (req, res, next) => {
-    try {
-      const locale = resolveRequestLocale(req);
-      const payload = req.body || {};
-      requireAdmin(payload.pin, locale);
-      const type = payload.type;
-      const item = payload.item || {};
-      if (!['players', 'playerAccount', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
-        throw createError('نوع اطلاعات نامعتبر است.', 400);
+  async function verifyPipelineHealthAdmin(req) {
+    const locale = resolveRequestLocale(req);
+    const bodyPin = req.body && typeof req.body === 'object' ? req.body.pin : undefined;
+    const headerPin = req.headers?.['x-admin-pin'];
+    const candidatePin = String(bodyPin ?? headerPin ?? '').trim();
+
+    if (candidatePin) {
+      requireAdmin(candidatePin, locale);
+      return { locale, role: 'admin', isAdmin: true, isLobbyMember: true, ownerKey: 'admin' };
+    }
+
+    let playerSession = null;
+    if (typeof requirePlayerAuth === 'function') {
+      playerSession = await requirePlayerAuth(req).catch(() => null);
+    }
+    if (playerSession) {
+      throw createError(tServer(locale, 'adminOnlyForbidden'), 403);
+    }
+    throw createError(tServer(locale, 'invalidAdminPin'), 401);
+  }
+
+  policy.post(
+    '/api/draft/map-advice',
+    {
+      access: 'public_read',
+      rateLimitProfile: 'public',
+      rateLimitBucket: 'draft_map_advice',
+      rateLimitMax: 45,
+      rateLimitWindowMs: 60_000,
+      requireOriginCheck: false,
+      maxBodyBytes: 256 * 1024,
+      description: 'Public read-only 5v5 draft map advice calculation',
+    },
+    async (req, res, next) => {
+      try {
+        const locale = resolveRequestLocale(req);
+        const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+        const token = await getServiceAccessToken();
+        const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+        if (token) setAppDataSnapshot(data);
+        res.json(buildLobbyDraftMapAdvice(data, { body, locale }));
+      } catch (err) {
+        next(err);
       }
+    }
+  );
+
+  policy.post(
+    '/api/save',
+    {
+      access: 'club_admin',
+      allowPublicUser: false,
+      rateLimitProfile: 'admin',
+      maxBodyBytes: 12 * 1024 * 1024,
+      description: 'Admin save players, accounts, teams, maps, categories, or matches',
+    },
+    async (req, res, next) => {
+      try {
+        const locale = resolveRequestLocale(req);
+        const payload = req.body || {};
+        const type = payload.type;
+        const item = payload.item || {};
+        if (!['players', 'playerAccount', 'teams', 'maps', 'matches', 'categories'].includes(type)) {
+          throw createError('نوع اطلاعات نامعتبر است.', 400);
+        }
 
       const token = await getServiceAccessToken();
       if (token) {
@@ -427,16 +470,25 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.post('/api/delete', async (req, res, next) => {
-    try {
-      const payload = req.body || {};
-      requireAdmin(payload.pin, resolveRequestLocale(req));
-      const key = payload.type;
-      if (!['players', 'teams', 'maps', 'matches', 'categories'].includes(key)) {
-        throw createError('درخواست نامعتبر است.', 400);
-      }
+  policy.post(
+    '/api/delete',
+    {
+      access: 'club_admin',
+      allowPublicUser: false,
+      rateLimitProfile: 'admin',
+      maxBodyBytes: 32 * 1024,
+      description: 'Admin delete players, teams, maps, categories, or matches',
+    },
+    async (req, res, next) => {
+      try {
+        const payload = req.body || {};
+        const key = payload.type;
+        if (!['players', 'teams', 'maps', 'matches', 'categories'].includes(key)) {
+          throw createError('درخواست نامعتبر است.', 400);
+        }
 
       const token = await getServiceAccessToken();
       if (token) {
@@ -482,179 +534,225 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.post('/api/lobby', async (req, res, next) => {
-    try {
-      const locale = resolveRequestLocale(req);
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      await requireAdminOrPlayer(req, body.pin, { allowPublicUser: false });
-      const rawState = body.state;
-      if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) {
-        throw createError(tServer(locale, 'invalidRequest'), 400);
+  policy.post(
+    '/api/lobby',
+    {
+      access: 'club_member',
+      allowPublicUser: false,
+      rateLimitProfile: 'user',
+      maxBodyBytes: 512 * 1024,
+      description: 'Club 5v5 lobby state mutation (strictly blocks public_user)',
+    },
+    async (req, res, next) => {
+      try {
+        const locale = resolveRequestLocale(req);
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const rawState = body.state;
+        if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) {
+          throw createError(tServer(locale, 'invalidRequest'), 400);
+        }
+        const token = await getServiceAccessToken();
+        if (token) {
+          res.json(await saveLobbyToSheet(token, rawState));
+        } else {
+          const activeMaps = memoryStore.maps.length ? memoryStore.maps : [];
+          memoryStore.lobby = lobbyAction(memoryStore.lobby, rawState, activeMaps);
+          res.json(getMemoryAppData());
+        }
+      } catch (err) {
+        next(err);
       }
-      const token = await getServiceAccessToken();
-      if (token) {
-        res.json(await saveLobbyToSheet(token, rawState));
-      } else {
-        const activeMaps = memoryStore.maps.length ? memoryStore.maps : [];
-        memoryStore.lobby = lobbyAction(memoryStore.lobby, rawState, activeMaps);
-        res.json(getMemoryAppData());
+    }
+  );
+
+  policy.get(
+    '/api/lobby/strats',
+    {
+      access: 'club_member',
+      allowPublicUser: false,
+      rateLimitProfile: 'user',
+      description: 'List 5v5 club strategies',
+    },
+    async (req, res, next) => {
+      try {
+        const mapFilter = clean(req.query?.map, 32);
+        const strats = await loadClubStrats({ mapFilter });
+        res.json({ ok: true, strats });
+      } catch (err) {
+        next(err);
       }
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.get('/api/lobby/strats', async (req, res, next) => {
-    try {
-      const explicitPin = req.headers?.['x-admin-pin'];
-      await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
-      const mapFilter = clean(req.query?.map, 32);
-      const strats = await loadClubStrats({ mapFilter });
-      res.json({ ok: true, strats });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.post('/api/lobby/strats', async (req, res, next) => {
-    try {
-      const locale = resolveRequestLocale(req);
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const explicitPin = body.pin ?? req.headers?.['x-admin-pin'];
-      const auth = await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
-      const rawStrat = body.strat && typeof body.strat === 'object' && !Array.isArray(body.strat)
-        ? body.strat
-        : body;
-      if (!rawStrat || typeof rawStrat !== 'object' || Array.isArray(rawStrat)) {
-        throw createError(tServer(auth.locale || locale, 'invalidRequest'), 400);
+  policy.post(
+    '/api/lobby/strats',
+    {
+      access: 'club_member',
+      allowPublicUser: false,
+      rateLimitProfile: 'user',
+      maxBodyBytes: 2 * 1024 * 1024,
+      description: 'Create or update 5v5 club strategy',
+    },
+    async (req, res, next) => {
+      try {
+        const locale = resolveRequestLocale(req);
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const auth = req.authContext;
+        const rawStrat = body.strat && typeof body.strat === 'object' && !Array.isArray(body.strat)
+          ? body.strat
+          : body;
+        if (!rawStrat || typeof rawStrat !== 'object' || Array.isArray(rawStrat)) {
+          throw createError(tServer(auth.locale || locale, 'invalidRequest'), 400);
+        }
+        const cleanInput = { ...rawStrat };
+        delete cleanInput.pin;
+        const authorMeta = {
+          authorPlayerId: auth.role === 'admin' ? 'admin' : clean(auth.player?.id || auth.ownerKey, 80),
+          authorName: auth.role === 'admin' ? 'Admin' : clean(auth.player?.name || 'Club Member', 60),
+        };
+        const result = await saveClubStrat(cleanInput, authorMeta, auth.locale || locale);
+        res.json({ ok: true, strat: result.strat, strats: result.strats });
+      } catch (err) {
+        next(err);
       }
-      const cleanInput = { ...rawStrat };
-      delete cleanInput.pin;
-      const authorMeta = {
-        authorPlayerId: auth.role === 'admin' ? 'admin' : clean(auth.player?.id || auth.ownerKey, 80),
-        authorName: auth.role === 'admin' ? 'Admin' : clean(auth.player?.name || 'Club Member', 60),
-      };
-      const result = await saveClubStrat(cleanInput, authorMeta, auth.locale || locale);
-      res.json({ ok: true, strat: result.strat, strats: result.strats });
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.delete('/api/lobby/strats/:id', async (req, res, next) => {
-    try {
-      const locale = resolveRequestLocale(req);
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const explicitPin = body.pin ?? req.headers?.['x-admin-pin'];
-      const auth = await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
-      const stratId = clean(req.params?.id, 80);
-      if (!stratId) {
-        throw createError(tServer(auth.locale || locale, 'stratNotFound'), 400);
+  policy.delete(
+    '/api/lobby/strats/:id',
+    {
+      access: 'club_member',
+      allowPublicUser: false,
+      rateLimitProfile: 'user',
+      description: 'Delete 5v5 club strategy',
+    },
+    async (req, res, next) => {
+      try {
+        const locale = resolveRequestLocale(req);
+        const auth = req.authContext;
+        const stratId = clean(req.params?.id, 80);
+        if (!stratId) {
+          throw createError(tServer(auth.locale || locale, 'stratNotFound'), 400);
+        }
+        const result = await deleteClubStrat(stratId);
+        res.json({ ok: true, deleted: result.deleted, id: result.id, strats: result.strats });
+      } catch (err) {
+        next(err);
       }
-      const result = await deleteClubStrat(stratId);
-      res.json({ ok: true, deleted: result.deleted, id: result.id, strats: result.strats });
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.get('/api/lobby/scouting', async (req, res, next) => {
-    try {
-      const explicitPin = req.headers?.['x-admin-pin'];
-      const auth = await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
-      const locale = auth.locale || resolveRequestLocale(req);
-      const token = await getServiceAccessToken();
-      const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
-      if (token) setAppDataSnapshot(data);
-      const targetTeamId = clean(req.query?.targetTeamId, 80);
-      const targetPlayerId = clean(req.query?.targetPlayerId, 80);
-      res.json(buildClubOpponentScouting(data, { targetTeamId, targetPlayerId, locale }));
-    } catch (err) {
-      next(err);
+  policy.get(
+    '/api/lobby/scouting',
+    {
+      access: 'club_member',
+      allowPublicUser: false,
+      rateLimitProfile: 'user',
+      description: 'Get 5v5 club opponent scouting report',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = auth.locale || resolveRequestLocale(req);
+        const token = await getServiceAccessToken();
+        const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+        if (token) setAppDataSnapshot(data);
+        const targetTeamId = clean(req.query?.targetTeamId, 80);
+        const targetPlayerId = clean(req.query?.targetPlayerId, 80);
+        res.json(buildClubOpponentScouting(data, { targetTeamId, targetPlayerId, locale }));
+      } catch (err) {
+        next(err);
+      }
     }
-  });
+  );
 
-  app.post('/api/lobby/scouting', async (req, res, next) => {
-    try {
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const explicitPin = body.pin ?? req.headers?.['x-admin-pin'];
-      const auth = await requireAdminOrPlayer(req, explicitPin, { allowPublicUser: false });
-      const locale = auth.locale || resolveRequestLocale(req);
-      const token = await getServiceAccessToken();
-      const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
-      if (token) setAppDataSnapshot(data);
-      const targetTeamId = clean(body.targetTeamId, 80);
-      const targetPlayerId = clean(body.targetPlayerId, 80);
-      res.json(buildClubOpponentScouting(data, { targetTeamId, targetPlayerId, locale }));
-    } catch (err) {
-      next(err);
+  policy.post(
+    '/api/lobby/scouting',
+    {
+      access: 'club_member',
+      allowPublicUser: false,
+      rateLimitProfile: 'user',
+      maxBodyBytes: 128 * 1024,
+      description: 'Compute 5v5 club opponent scouting report',
+    },
+    async (req, res, next) => {
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const auth = req.authContext;
+        const locale = auth.locale || resolveRequestLocale(req);
+        const token = await getServiceAccessToken();
+        const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+        if (token) setAppDataSnapshot(data);
+        const targetTeamId = clean(body.targetTeamId, 80);
+        const targetPlayerId = clean(body.targetPlayerId, 80);
+        res.json(buildClubOpponentScouting(data, { targetTeamId, targetPlayerId, locale }));
+      } catch (err) {
+        next(err);
+      }
     }
-  });
+  );
 
-  app.post('/api/admin/lobby-links/status', async (req, res, next) => {
-    try {
-      checkAuthRateLimit(req);
-      const locale = resolveRequestLocale(req);
-      requireAdmin(req.body?.pin, locale);
-      const [data, accounts] = await Promise.all([
-        loadCurrentAppData(),
-        loadPlayerAccountsForAuth(),
-      ]);
-      res.json({
-        ok: true,
-        links: buildAdminLobbyLinksView(data.players || [], accounts || []),
-      });
-    } catch (err) {
-      next(err);
+  policy.post(
+    '/api/admin/lobby-links/status',
+    {
+      access: 'club_admin',
+      allowPublicUser: false,
+      rateLimitProfile: 'auth',
+      maxBodyBytes: 32 * 1024,
+      description: 'Admin inspect lobby Google link statuses',
+    },
+    async (req, res, next) => {
+      try {
+        const [data, accounts] = await Promise.all([
+          loadCurrentAppData(),
+          loadPlayerAccountsForAuth(),
+        ]);
+        res.json({
+          ok: true,
+          links: buildAdminLobbyLinksView(data.players || [], accounts || []),
+        });
+      } catch (err) {
+        next(err);
+      }
     }
-  });
+  );
 
-  app.post('/api/admin/drive-config', async (req, res, next) => {
-    try {
-      checkAuthRateLimit(req);
-      const locale = resolveRequestLocale(req);
-      requireAdmin(req.body?.pin, locale);
-      const saCreds = getServiceAccountCreds();
-      const targetFolderId = DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV';
-      res.set('Cache-Control', 'no-store');
-      res.json({
-        ok: true,
-        demoFolderId: targetFolderId,
-        rootFolderId: DRIVE_FOLDER_ID || '',
-        targetFolderId,
-        demoRootName: DRIVE_DEMO_ROOT_NAME || 'demo-extractor',
-        folderUrl: targetFolderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(targetFolderId)}` : '',
-        hasServiceAccount: Boolean(saCreds?.client_email),
-        serviceAccountEmail: String(saCreds?.client_email || ''),
-      });
-    } catch (err) {
-      next(err);
+  policy.post(
+    '/api/admin/drive-config',
+    {
+      access: 'club_admin',
+      allowPublicUser: false,
+      rateLimitProfile: 'auth',
+      maxBodyBytes: 32 * 1024,
+      description: 'Admin inspect configured Google Drive demo folder metadata',
+    },
+    async (req, res, next) => {
+      try {
+        const saCreds = getServiceAccountCreds();
+        const targetFolderId = DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV';
+        res.set('Cache-Control', 'no-store');
+        res.json({
+          ok: true,
+          demoFolderId: targetFolderId,
+          rootFolderId: DRIVE_FOLDER_ID || '',
+          targetFolderId,
+          demoRootName: DRIVE_DEMO_ROOT_NAME || 'demo-extractor',
+          folderUrl: targetFolderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(targetFolderId)}` : '',
+          hasServiceAccount: Boolean(saCreds?.client_email),
+          serviceAccountEmail: String(saCreds?.client_email || ''),
+        });
+      } catch (err) {
+        next(err);
+      }
     }
-  });
+  );
 
   async function handleAdminPipelineHealth(req, res, next) {
     try {
-      checkAuthRateLimit(req);
       const locale = resolveRequestLocale(req);
-      const bodyPin = req.body && typeof req.body === 'object' ? req.body.pin : undefined;
-      const headerPin = req.headers?.['x-admin-pin'];
-      const candidatePin = String(bodyPin ?? headerPin ?? '').trim();
-
-      if (candidatePin) {
-        requireAdmin(candidatePin, locale);
-      } else {
-        let playerSession = null;
-        if (typeof requirePlayerAuth === 'function') {
-          playerSession = await requirePlayerAuth(req).catch(() => null);
-        }
-        if (playerSession) {
-          throw createError(tServer(locale, 'adminOnlyForbidden'), 403);
-        }
-        throw createError(tServer(locale, 'invalidAdminPin'), 401);
-      }
-
       res.set('Cache-Control', 'no-store');
       const [queueStats, decompression, dedupeStats] = await Promise.all([
         Promise.resolve().then(() => getDemoQueueStats()).catch(() => null),
@@ -677,15 +775,43 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
     }
   }
 
-  app.get('/api/admin/pipeline-health', handleAdminPipelineHealth);
-  app.post('/api/admin/pipeline-health', handleAdminPipelineHealth);
+  policy.get(
+    '/api/admin/pipeline-health',
+    {
+      access: 'club_admin',
+      allowPublicUser: false,
+      rateLimitProfile: 'auth',
+      description: 'Admin read demo pipeline health metrics',
+    },
+    handleAdminPipelineHealth,
+    { requireAdminAuth: verifyPipelineHealthAdmin }
+  );
+  policy.post(
+    '/api/admin/pipeline-health',
+    {
+      access: 'club_admin',
+      allowPublicUser: false,
+      rateLimitProfile: 'auth',
+      maxBodyBytes: 32 * 1024,
+      description: 'Admin read demo pipeline health metrics (POST)',
+    },
+    handleAdminPipelineHealth,
+    { requireAdminAuth: verifyPipelineHealthAdmin }
+  );
 
-  app.post('/api/admin/lobby-links/link', async (req, res, next) => {
-    try {
-      checkAuthRateLimit(req);
-      const locale = resolveRequestLocale(req);
-      requireAdmin(req.body?.pin, locale);
-      const targetPlayerId = clean(req.body?.playerId, 80);
+  policy.post(
+    '/api/admin/lobby-links/link',
+    {
+      access: 'club_admin',
+      allowPublicUser: false,
+      rateLimitProfile: 'auth',
+      maxBodyBytes: 32 * 1024,
+      description: 'Admin link or unlink Google email for a club member',
+    },
+    async (req, res, next) => {
+      try {
+        const locale = resolveRequestLocale(req);
+        const targetPlayerId = clean(req.body?.playerId, 80);
       const rawEmail = String(req.body?.email ?? '').trim();
       const unlink = rawEmail === '';
       if (!targetPlayerId || isSyntheticPublicUserId(targetPlayerId)) {
@@ -748,14 +874,22 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.post('/api/admin/lobby-links/invite', async (req, res, next) => {
-    try {
-      checkAuthRateLimit(req);
-      const locale = resolveRequestLocale(req);
-      requireAdmin(req.body?.pin, locale);
-      const targetPlayerId = clean(req.body?.playerId, 80);
+  policy.post(
+    '/api/admin/lobby-links/invite',
+    {
+      access: 'club_admin',
+      allowPublicUser: false,
+      rateLimitProfile: 'auth',
+      maxBodyBytes: 32 * 1024,
+      description: 'Admin issue or revoke club member invite code',
+    },
+    async (req, res, next) => {
+      try {
+        const locale = resolveRequestLocale(req);
+        const targetPlayerId = clean(req.body?.playerId, 80);
       const revoke = Boolean(req.body?.revoke);
       const ttlHours = Math.max(1, Math.min(168, Number(req.body?.ttlHours) || 72));
       if (!targetPlayerId || isSyntheticPublicUserId(targetPlayerId)) {
@@ -811,13 +945,21 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.post('/api/player/link-lobby-invite', async (req, res, next) => {
-    try {
-      checkAuthRateLimit(req);
-      const auth = await requirePlayerAuth(req);
-      const locale = auth.locale || resolveRequestLocale(req);
+  policy.post(
+    '/api/player/link-lobby-invite',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'auth',
+      maxBodyBytes: 32 * 1024,
+      description: 'Redeem club invite code for authenticated Google user',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = auth.locale || resolveRequestLocale(req);
       if (auth.authType !== 'firebase' || !auth.email) {
         throw createError(tServer(locale, 'lobbyLinkGoogleOnly'), 403);
       }
@@ -896,13 +1038,21 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.post('/api/player/unlink-lobby-google', async (req, res, next) => {
-    try {
-      checkAuthRateLimit(req);
-      const auth = await requirePlayerAuth(req);
-      const locale = auth.locale || resolveRequestLocale(req);
+  policy.post(
+    '/api/player/unlink-lobby-google',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'auth',
+      maxBodyBytes: 32 * 1024,
+      description: 'Unlink Google email from club member account',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = auth.locale || resolveRequestLocale(req);
       if (auth.authType !== 'firebase' || !auth.email) {
         throw createError(tServer(locale, 'lobbyLinkGoogleOnly'), 403);
       }
@@ -953,5 +1103,6 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 }

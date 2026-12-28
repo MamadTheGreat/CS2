@@ -125,12 +125,17 @@ function deleteCachedDiscoveredReplay(syncUid, externalMatchKey) {
   if (key) DISCOVERED_REPLAY_CACHE.delete(key);
 }
 
-function clearUserDiscoveredReplayCache(syncUid) {
+export function clearUserDiscoveredReplayCache(syncUid) {
   const prefix = `${String(syncUid || '').trim()}::`;
-  if (prefix === '::') return;
+  if (prefix === '::') return 0;
+  let cleared = 0;
   for (const k of Array.from(DISCOVERED_REPLAY_CACHE.keys())) {
-    if (k.startsWith(prefix)) DISCOVERED_REPLAY_CACHE.delete(k);
+    if (k.startsWith(prefix)) {
+      DISCOVERED_REPLAY_CACHE.delete(k);
+      cleared += 1;
+    }
   }
+  return cleared;
 }
 
 export function resolveSyncUserKey(auth, locale = 'fa') {

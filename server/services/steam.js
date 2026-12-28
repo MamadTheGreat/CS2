@@ -628,7 +628,7 @@ export async function fetchSteamPublicProfile(
   return { status: 200, body: { ok: true, profile } };
 }
 
-function redactSteamApiKey(rawMsg, apiKey = '') {
+export function redactSteamApiKey(rawMsg, apiKey = '') {
   let text = String(rawMsg || '').slice(0, 320);
   if (apiKey && text.includes(apiKey)) {
     text = text.split(apiKey).join('[REDACTED]');

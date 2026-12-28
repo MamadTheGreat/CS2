@@ -6,7 +6,7 @@ export {
   DEMO_MAX_READY_CACHE_JOBS, DEMO_MAX_TOTAL_CACHE_BYTES, DEMO_BOOTSTRAP_VENV_DIR, demoJobs,
   computeDemoOverallPct, updateJobProgress, demoJobMatchesOwner, assertDemoJobAccess,
   persistDemoJobMeta, getOrRestoreDemoJob, findLatestReadyDemoJob, getDirSizeBytes,
-  cleanupExpiredDemoJobs,
+  cleanupExpiredDemoJobs, purgeDemoJobsForOwner,
 } from './demo-pipeline/job-store.js';
 
 export {

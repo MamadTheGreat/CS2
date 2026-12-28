@@ -150,11 +150,11 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
       }
 
       ctAgg.rounds += pm.ct.rounds; ctAgg.kills += pm.ct.kills; ctAgg.deaths += pm.ct.deaths;
-      ctAgg.assists += pm.ct.assists; ctAgg.dmg += Math.round(pm.ct.adr * pm.ct.rounds);
+      ctAgg.assists += pm.ct.assists; ctAgg.dmg += pm.ct.dmg != null ? Math.round(num(pm.ct.dmg)) : Math.round(num(pm.ct.adr) * num(pm.ct.rounds));
       ctAgg.openKills += pm.ct.openingKills; ctAgg.openDeaths += pm.ct.openingDeaths;
 
       tAgg.rounds += pm.t.rounds; tAgg.kills += pm.t.kills; tAgg.deaths += pm.t.deaths;
-      tAgg.assists += pm.t.assists; tAgg.dmg += Math.round(pm.t.adr * pm.t.rounds);
+      tAgg.assists += pm.t.assists; tAgg.dmg += pm.t.dmg != null ? Math.round(num(pm.t.dmg)) : Math.round(num(pm.t.adr) * num(pm.t.rounds));
       tAgg.openKills += pm.t.openingKills; tAgg.openDeaths += pm.t.openingDeaths;
 
       extras.openingKills += pm.openingDuels.kills;
@@ -632,11 +632,11 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
     }
 
     ctAgg.rounds += pm.ct.rounds; ctAgg.kills += pm.ct.kills; ctAgg.deaths += pm.ct.deaths;
-    ctAgg.assists += pm.ct.assists; ctAgg.dmg += Math.round(pm.ct.adr * pm.ct.rounds);
+    ctAgg.assists += pm.ct.assists; ctAgg.dmg += pm.ct.dmg != null ? Math.round(num(pm.ct.dmg)) : Math.round(num(pm.ct.adr) * num(pm.ct.rounds));
     ctAgg.openKills += pm.ct.openingKills; ctAgg.openDeaths += pm.ct.openingDeaths;
 
     tAgg.rounds += pm.t.rounds; tAgg.kills += pm.t.kills; tAgg.deaths += pm.t.deaths;
-    tAgg.assists += pm.t.assists; tAgg.dmg += Math.round(pm.t.adr * pm.t.rounds);
+    tAgg.assists += pm.t.assists; tAgg.dmg += pm.t.dmg != null ? Math.round(num(pm.t.dmg)) : Math.round(num(pm.t.adr) * num(pm.t.rounds));
     tAgg.openKills += pm.t.openingKills; tAgg.openDeaths += pm.t.openingDeaths;
 
     extras.openingKills += pm.openingDuels.kills;
@@ -1048,7 +1048,7 @@ export function buildPersonalMatchRecap({
     ? Number(ovStats.hs_percent)
     : (num(ovStats?.kills) > 0 && ovStats?.headshot_kills != null
         ? Math.round((num(ovStats.headshot_kills) / num(ovStats.kills)) * 100)
-        : 0);
+        : null);
 
   const kills = rawStats.kills != null ? Math.max(0, Math.round(num(rawStats.kills))) : Math.max(0, Math.round(num(pm?.agg?.kills ?? ovStats?.kills)));
   const deaths = rawStats.deaths != null ? Math.max(0, Math.round(num(rawStats.deaths))) : Math.max(0, Math.round(num(pm?.agg?.deaths ?? ovStats?.deaths)));
@@ -1349,7 +1349,7 @@ export function buildInstantDemoCoachReport({
     ? Number(ovStats.hs_percent)
     : (num(ovStats?.kills) > 0 && ovStats?.headshot_kills != null
         ? Math.round((num(ovStats.headshot_kills) / num(ovStats.kills)) * 100)
-        : 0);
+        : null);
 
   const kills = stats.kills != null ? num(stats.kills) : num(pm?.agg?.kills ?? ovStats?.kills);
   const deaths = stats.deaths != null ? num(stats.deaths) : num(pm?.agg?.deaths ?? ovStats?.deaths);

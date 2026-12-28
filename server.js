@@ -13,6 +13,7 @@ import {
   applySecurityHeaders,
   createApiNotFoundHandler,
   createCentralErrorHandler,
+  redactGenericSecrets,
 } from './server/middleware/security-headers.js';
 import { createGlobalApiRateLimiter } from './server/middleware/rate-limit.js';
 import { createAuthGuards } from './server/middleware/auth.js';
@@ -20,6 +21,7 @@ import { redactApiKeySecrets } from './server/services/byok.js';
 import { redactAllGeminiEnvSecrets } from './server/services/gemini.js';
 import { redactSyncSecrets } from './server/services/sync-vault.js';
 import { redactFaceitSecrets } from './server/services/faceit.js';
+import { redactSteamApiKey } from './server/services/steam.js';
 import { syncPollingScheduler } from './server/services/sync-scheduler.js';
 import {
   prepareAndUploadDemoArchive,
@@ -99,7 +101,17 @@ registerSyncRoutes(app, { requirePlayerAuth });
 registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight });
 
 const redactAllServerSecrets = (val) =>
-  redactFaceitSecrets(redactSyncSecrets(redactAllGeminiEnvSecrets(redactApiKeySecrets(val))));
+  redactGenericSecrets(
+    redactSteamApiKey(
+      redactFaceitSecrets(
+        redactSyncSecrets(
+          redactAllGeminiEnvSecrets(
+            redactApiKeySecrets(val)
+          )
+        )
+      )
+    )
+  );
 
 app.use('/api', createApiNotFoundHandler());
 app.use(createCentralErrorHandler({ redactSecrets: redactAllServerSecrets }));

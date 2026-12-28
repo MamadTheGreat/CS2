@@ -208,6 +208,7 @@ export const SERVER_LOCALE_REGISTRY = {
       clubMatchNotFound: 'مسابقهٔ کلاب ۵v۵ یافت نشد یا شما در آن حضور نداشته‌اید.',
       clubDemoNotFound: 'فایل دمو برای این مسابقهٔ کلاب ۵v۵ موجود نیست.',
       clubBadge: 'کلاب 5v5',
+      driveFilesRetainedNotice: 'فایل‌های شخصی گوگل درایو (CS2 Data) سمت مرورگر مدیریت می‌شوند؛ در صورت عدم اتصال درایو، لطفاً پوشه CS2 Data را دستی حذف کنید.',
     },
   },
   en: {
@@ -417,6 +418,7 @@ export const SERVER_LOCALE_REGISTRY = {
       clubMatchNotFound: '5v5 Club match was not found or you did not participate in it.',
       clubDemoNotFound: 'Demo archive file is not available for this 5v5 Club match.',
       clubBadge: '5v5 Club',
+      driveFilesRetainedNotice: 'Personal Google Drive files (CS2 Data) are managed client-side; if Drive was not connected, please delete the CS2 Data folder manually.',
     },
   },
 };

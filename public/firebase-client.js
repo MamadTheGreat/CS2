@@ -1380,21 +1380,29 @@ export async function deleteCurrentUserAccountData() {
   }
   const uid = user.uid;
 
-  // Delete owner-scoped subcollections cleanly (bounded batches)
+  // Delete owner-scoped subcollections cleanly (bounded multi-batch cap prevents runaway loops)
   const deleteSubcol = async (subName) => {
+    let deletedCount = 0;
     try {
       const colRef = collection(state.db, 'users', uid, subName);
-      const q = query(colRef, where('ownerUid', '==', uid), limit(500));
-      const snap = await getDocs(q);
-      for (const d of snap.docs) {
-        await deleteDoc(doc(state.db, 'users', uid, subName, d.id)).catch(() => {});
+      for (let batchIdx = 0; batchIdx < 5; batchIdx += 1) {
+        const q = query(colRef, where('ownerUid', '==', uid), limit(500));
+        const snap = await getDocs(q);
+        if (!snap || snap.empty) break;
+        for (const d of snap.docs) {
+          await deleteDoc(doc(state.db, 'users', uid, subName, d.id)).catch(() => {});
+          deletedCount += 1;
+        }
+        if (snap.size < 500) break;
       }
     } catch {}
+    return deletedCount;
   };
 
-  await deleteSubcol('goals');
-  await deleteSubcol('todos');
-  await deleteSubcol('matches');
+  const goalsPurged = await deleteSubcol('goals');
+  const todosPurged = await deleteSubcol('todos');
+  const matchesPurged = await deleteSubcol('matches');
+  const pendingImportsPurged = await deleteSubcol('pending_imports');
   await deleteDoc(doc(state.db, 'users', uid, 'vault', 'gemini')).catch(() => {});
   await deleteDoc(doc(state.db, 'users', uid, 'vault', 'sync')).catch(() => {});
   await deleteDoc(doc(state.db, 'users', uid)).catch(() => {});
@@ -1415,7 +1423,18 @@ export async function deleteCurrentUserAccountData() {
     await firebaseSignOut(state.auth).catch(() => {});
   }
   notifyListeners();
-  return { ok: true, authDeleted, code };
+  return {
+    ok: true,
+    authDeleted,
+    code,
+    purgedCollections: {
+      goals: goalsPurged,
+      todos: todosPurged,
+      matches: matchesPurged,
+      pending_imports: pendingImportsPurged,
+      vaults: 2,
+    },
+  };
 }
 
 export async function ensureUserProfile(user = state.auth?.currentUser, overrides = {}) {

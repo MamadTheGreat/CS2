@@ -3491,8 +3491,9 @@ console.log('\n19) Action 3.2.1 — computeRankBenchmarkComparison() Determinist
 
   // 19E: Server routes & AI context integration checks
   assert(
-    serverJs321.includes("app.post('/api/player/rank-benchmark', handleRankBenchmarkRequest)") &&
-    serverJs321.includes("app.post('/api/personal/rank-benchmark', handleRankBenchmarkRequest)") &&
+    serverJs321.includes("'/api/player/rank-benchmark'") &&
+    serverJs321.includes("'/api/personal/rank-benchmark'") &&
+    serverJs321.includes('handleRankBenchmarkRequest') &&
     aiContext321.includes('benchmarkDemoStats:') &&
     serverJs321.includes('personalRankBenchmark') &&
     aiContext321.includes('rankBenchmark: computeRankBenchmarkComparison('),
@@ -3699,8 +3700,9 @@ console.log('\n20) Action 3.2.2 — Personal Map Analyzer & Premier/FACEIT Pick-
     mapsJs322.includes('export function aggregateLocalSideSplitsByMap(') &&
     mapsJs322.includes('export function computeLocalMapAdviceFallback(') &&
     mapsJs322.includes('export function renderMapsPageHtml(') &&
-    serverJs322.includes("app.post('/api/personal/map-advice', handlePersonalMapAdviceRequest)") &&
-    serverJs322.includes("app.post('/api/player/map-advice', handlePersonalMapAdviceRequest)") &&
+    serverJs322.includes("'/api/personal/map-advice'") &&
+    serverJs322.includes("'/api/player/map-advice'") &&
+    serverJs322.includes('handlePersonalMapAdviceRequest') &&
     aiContext322.includes('mapPickBanAdvice') &&
     swJs322.includes("'/personal-map-advice.js'"),
     'public/js/pages/maps.js, personal.routes.js, and public/sw.js wire Personal Map Analyzer UI, authenticated endpoints, AI context, and offline precache',
@@ -4479,10 +4481,10 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
   const i18n332 = i18nSandbox332.CS2I18n;
   const soloKeys332 = ['chat.stMapVetoSoloLabel', 'chat.stMapVetoSoloPrompt', 'chat.stRadarHotspotSoloLabel', 'chat.stRadarHotspotSoloPrompt'];
   const playerAnalysisSlice332 = serverJs332.slice(
-    serverJs332.indexOf("app.post('/api/ai/player-analysis'"),
-    serverJs332.indexOf("app.post('/api/ai/chat'")
+    serverJs332.indexOf("'/api/ai/player-analysis'"),
+    serverJs332.indexOf("'/api/ai/chat'")
   );
-  const chatStartIdx332 = serverJs332.indexOf("app.post('/api/ai/chat'");
+  const chatStartIdx332 = serverJs332.indexOf("'/api/ai/chat'");
   const chatRouteSlice332 = serverJs332.slice(chatStartIdx332);
 
   assert(
@@ -4665,8 +4667,8 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     'chat.stDeathZonePrompt', 'chat.stRecapDiscordLabel', 'chat.stRecapDiscordPrompt',
     'chat.stAdrSwingLabel', 'chat.stAdrSwingPrompt', 'chat.stCtTSwingLabel', 'chat.stCtTSwingPrompt',
   ];
-  const recapRouteStart333 = serverJs333.indexOf("app.post('/api/personal/match-recap'");
-  const recapRouteEnd333 = serverJs333.indexOf('\n  app.', recapRouteStart333 + 20);
+  const recapRouteStart333 = serverJs333.indexOf("'/api/personal/match-recap'");
+  const recapRouteEnd333 = serverJs333.indexOf('\n  policy.', recapRouteStart333 + 20);
   const recapRouteSlice333 = serverJs333.slice(
     recapRouteStart333,
     recapRouteEnd333 > recapRouteStart333 ? recapRouteEnd333 : recapRouteStart333 + 2500
@@ -4675,7 +4677,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     i18n333.getMissingKeys('en', 'fa').length === 0 &&
     i18n333.getMissingKeys('fa', 'en').length === 0 &&
     reqKeys333.every((k) => i18n333.hasKey(k, 'fa') && i18n333.hasKey(k, 'en')) &&
-    recapRouteSlice333.includes('requirePlayerAuth(req)') &&
+    recapRouteSlice333.includes("access: 'solo_owner'") &&
     recapRouteSlice333.includes('geminiCallsUsed: 0') &&
     recapRouteSlice333.includes('downloadPersonalDriveJsonFile(') &&
     apiJs333.includes("personalMatchRecap: ['POST', '/api/personal/match-recap', arg]") &&
@@ -5425,7 +5427,8 @@ console.log('\n28) Action 4.2.1 — Demo Magic Header Validation, BZ2 Bomb Guard
     demoRoutes421.includes('if (chunkIndex === 0)') &&
     demoRoutes421.includes('enqueueDemoProcessingJob(job') &&
     demoRoutes421.includes('removeJobFromDemoQueue(jobId)') &&
-    secHeadersMod421.includes("res.set('Retry-After', String(err.retryAfterSec))") &&
+    secHeadersMod421.includes("res.set('Retry-After', String(body.retryAfterSec))") &&
+    secHeadersMod421.includes('buildStandardErrorResponse(') &&
     pipelineJs421.includes('await verifyDemMagicHeader(demToParse)') &&
     pipelineJs421.includes('MAX_BZ2_EXPANSION_RATIO') &&
     envExample421.includes('DEMO_MAX_CONCURRENT_JOBS=') &&
@@ -8534,7 +8537,7 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
       matchesJsSrc44.includes("addPracticeTodos") &&
       matchesJsSrc44.includes("openChatWithPrompt") &&
       matchesJsSrc44.includes("'/api/personal/match-mistakes'") &&
-      personalRoutesSrc44.includes("app.post('/api/personal/match-mistakes'") &&
+      personalRoutesSrc44.includes("policy.post(\n    '/api/personal/match-mistakes'") &&
       apiJsSrc44.includes("personalMatchMistakes: ['POST', '/api/personal/match-mistakes', arg]") &&
       logicalCss44 &&
       enMistakeTab44 === 'Mistakes' &&
@@ -13065,19 +13068,19 @@ console.log('\n66) Action 5.1.2 — Steam Match Sharing Code Base57 Decoder & SS
 
     // 1) Static contract checks for routes, middleware guards & server secret redaction
     const requiredSyncEndpoints69 = [
-      "app.get('/api/sync/status'",
-      "app.post('/api/sync/restore-vault'",
-      "app.post('/api/sync/steam-config'",
-      "app.post('/api/sync/faceit-connect'",
-      "app.delete('/api/sync/config'",
-      "app.post('/api/sync/unlink'",
-      "app.post('/api/sync/run'",
-      "app.post('/api/sync/save-to-drive'",
+      "policy.get(\n    '/api/sync/status'",
+      "policy.post(\n    '/api/sync/restore-vault'",
+      "policy.post(\n    '/api/sync/steam-config'",
+      "policy.post(\n    '/api/sync/faceit-connect'",
+      "policy.delete(\n    '/api/sync/config'",
+      "policy.post(\n    '/api/sync/unlink'",
+      "policy.post(\n    '/api/sync/run'",
+      "policy.post(\n    '/api/sync/save-to-drive'",
     ];
     const allEndpointsPresent69 = requiredSyncEndpoints69.every((ep) => syncRoutesSrc69.includes(ep));
-    const authGuardCount69 = (syncRoutesSrc69.match(/await\s+requirePlayerAuth\(req\)/g) || []).length;
+    const authGuardCount69 = (syncRoutesSrc69.match(/access:\s*'solo_owner'/g) || []).length;
     const mustChangeCount69 = (syncRoutesSrc69.match(/auth\.mustChangePassword/g) || []).length;
-    const rateLimitCount69 = (syncRoutesSrc69.match(/checkPublicRouteRateLimit\(/g) || []).length;
+    const rateLimitCount69 = (syncRoutesSrc69.match(/rateLimitBucket:\s*'sync_/g) || []).length;
     const serverWired69 =
       serverRootSrc69.includes("import { registerSyncRoutes } from './server/routes/sync.routes.js'") &&
       serverRootSrc69.includes('registerSyncRoutes(app, { requirePlayerAuth });') &&
@@ -23352,8 +23355,8 @@ console.log('[114] v5.0 Action 6.2.3 — Phase 6 Closing Gate (ProviderAdapter, 
       !/(?:Bahare|Fartang|بهاره|فرتنگ|لابی|sheets-store)/i.test(personalSrc116) &&
       !/(?:localStorage|sessionStorage)\./.test(personalSrc116) &&
       !/(?:CS2 Data|drive\.js|personal-drive|solo_pro)/i.test(clubSrc116) &&
-      /app\.get\('\/api\/lobby\/scouting'[\s\S]{0,240}allowPublicUser:\s*false/.test(lobbyRoutesSrc116) &&
-      /app\.post\('\/api\/lobby\/scouting'[\s\S]{0,280}allowPublicUser:\s*false/.test(lobbyRoutesSrc116) &&
+      /policy\.get\(\s*'\/api\/lobby\/scouting'[\s\S]{0,240}allowPublicUser:\s*false/.test(lobbyRoutesSrc116) &&
+      /policy\.post\(\s*'\/api\/lobby\/scouting'[\s\S]{0,280}allowPublicUser:\s*false/.test(lobbyRoutesSrc116) &&
       lockedHtml116.includes('data-club-scout-state="locked"') &&
       !/<td[^>]*\bdir-ltr\b/i.test(lobbyTeamsSrc116) &&
       lobbyTeamsSrc116.includes('if (destroyed || isLobbyReadOnly())');
@@ -24836,8 +24839,8 @@ console.log('\n123) CS2 Last-Reset Live Boundaries, Mode Score / Team Parity & A
       lobbySrc127.includes("cleanUserDriveToken(req.headers['x-drive-access-token']") &&
       lobbySrc127.includes('saveMatchToSheet(token, item, adminDriveToken)');
     const routeExposesDriveCfg =
-      lobbySrc127.includes("app.post('/api/admin/drive-config'") &&
-      lobbySrc127.includes('requireAdmin(req.body?.pin, locale)');
+      /policy\.post\(\s*'\/api\/admin\/drive-config'[\s\S]{0,220}access:\s*'club_admin'/.test(lobbySrc127) &&
+      /policy\.post\(\s*'\/api\/admin\/drive-config'[\s\S]{0,220}allowPublicUser:\s*false/.test(lobbySrc127);
     const archiverDistinguishesFolderGrant =
       archiverSrc127.includes("DRIVE_FOLDER_ACCESS_REQUIRED") &&
       archiverSrc127.includes("DRIVE_STORAGE_FULL");
@@ -25750,6 +25753,282 @@ console.log('[132] Regression: Dual-project OAuth separation (published cs2-coac
     'Regression [133]: Personal CS2 Data storage blocks Club Admin folders, auto-clears conflicts, and provides separate folder UI controls',
     detail133,
     'Personal vs Club Admin Drive isolation & separate folder controls PASSED'
+  );
+}
+
+// ============================================================================
+// [134] Regression — v6.0 Action 2.1.1 K/D/A, ADR, HS%, Multi-kills & Edge Cases
+// ============================================================================
+{
+  let ok134 = false;
+  let detail134 = '';
+  try {
+    const p1 = '76561198000211001'; // Alpha main fragger (knife 2K excluded + live 3K + TK ignored + overkill capped + Molotov fractional)
+    const p2 = '76561198000211002'; // Alpha zero-kill support (0K -> hs_percent null + enemy assist on victim TK)
+    const p3 = '76561198000211003'; // Alpha disconnected after R5 (4 live rounds) in OT match
+    const p4 = '76561198000211004'; // Bravo enemy victim + world/C4 deaths
+    const p5 = '76561198000211005'; // Bravo teamkiller (HE TKs p4)
+    const p6 = '76561198000211006'; // Bravo third player for clean 3v3 & 3K without duplicate deaths in one round
+    const specSid = '76561198000211099'; // GOTV spectator with zero activity -> filtered out
+
+    const matchSids134 = [p1, p2, p3, p4, p5, p6];
+    const teamSideOf134 = (sid, rn) => {
+      const liveIdx = rn - 1; // R2..R27 -> liveIdx 1..26
+      const firstHalf = liveIdx <= 12 || (liveIdx >= 25 && liveIdx <= 27);
+      const isAlpha = sid === p1 || sid === p2 || sid === p3;
+      return (isAlpha ? firstHalf : !firstHalf) ? 'CT' : 'T';
+    };
+
+    const roundTickSideLookup134 = new Map();
+    const rounds134 = [
+      // R1: Knife round (must be completely excluded from all stats & denominators)
+      { round_num: 1, winner_side: 'CT', reason: 'ct_killed', is_knife_round: true, start_tick: 1000, freeze_end_tick: 1300, end_tick: 3000 },
+    ];
+    for (let rn = 2; rn <= 27; rn++) {
+      const liveIdx = rn - 1;
+      const phase = liveIdx === 1 || liveIdx === 13 ? 'pistol' : (liveIdx > 24 ? 'overtime' : 'full_buy');
+      rounds134.push({
+        round_num: rn,
+        winner_side: liveIdx % 2 === 1 ? 'CT' : 'T',
+        reason: liveIdx % 2 === 1 ? 'ct_killed' : 't_killed',
+        is_knife_round: false,
+        phase,
+        start_tick: 4000 + (rn - 2) * 4000,
+        freeze_end_tick: 4400 + (rn - 2) * 4000,
+        end_tick: 7000 + (rn - 2) * 4000,
+      });
+      for (const sid of matchSids134) {
+        if (sid === p3 && rn > 5) continue; // p3 active in R2..R5 only (4 live rounds)
+        roundTickSideLookup134.set(`${rn}:${sid}`, teamSideOf134(sid, rn));
+      }
+    }
+
+    const mkKill = (tick, rn, atk, vic, weapon, extra = {}) => ({
+      tick,
+      round_num: rn,
+      attacker_steamid: atk,
+      attacker_name: atk ? `P_${atk.slice(-3)}` : null,
+      attacker_side: atk ? teamSideOf134(atk, rn) : null,
+      victim_steamid: vic,
+      victim_name: `P_${vic.slice(-3)}`,
+      victim_side: teamSideOf134(vic, rn),
+      assister_steamid: extra.ass || null,
+      assister_name: extra.ass ? `P_${extra.ass.slice(-3)}` : null,
+      assister_side: extra.ass ? teamSideOf134(extra.ass, rn) : null,
+      weapon,
+      headshot: Boolean(extra.hs),
+      hitgroup: extra.hs ? 'head' : 'chest',
+      is_trade: false,
+      assistedflash: Boolean(extra.flash),
+      teamkill: Boolean(extra.tk),
+    });
+
+    const mkDmg = (tick, rn, atk, vic, weapon, raw, health, hitgroup = 'chest') => ({
+      tick,
+      round_num: rn,
+      attacker_steamid: atk,
+      attacker_name: `P_${atk.slice(-3)}`,
+      attacker_side: teamSideOf134(atk, rn),
+      victim_steamid: vic,
+      victim_name: `P_${vic.slice(-3)}`,
+      victim_side: teamSideOf134(vic, rn),
+      weapon,
+      dmg_health: raw,
+      dmg_armor: 0,
+      hitgroup,
+      health,
+    });
+
+    const tOf = (rn, offset) => 4000 + (rn - 2) * 4000 + offset;
+    const kills134 = [
+      // R1 Knife round 2K (excluded)
+      mkKill(1500, 1, p1, p4, 'knife_karambit'),
+      mkKill(1600, 1, p1, p5, 'knife_karambit'),
+      // R2 (live 1): p1 2K + p2 assists on p1 killing p4
+      mkKill(tOf(2, 800), 2, p1, p4, 'usp_silencer', { hs: true, ass: p2 }),
+      mkKill(tOf(2, 1200), 2, p1, p5, 'usp_silencer', { hs: false }),
+      // R3 (live 2): p2 hits p4 for 50 HP, then p5 (Bravo teammate of p4) accidentally HE-TKs p4 -> p5 gets 0 kills, p4 +1 death, p2 +1 assist
+      mkKill(tOf(3, 900), 3, p5, p4, 'hegrenade', { ass: p2, tk: true }),
+      // R4 (live 3, p3 connected): p3 gets 1 non-HS kill and 1 death
+      mkKill(tOf(4, 900), 4, p3, p6, 'm4a1', { hs: false }),
+      mkKill(tOf(4, 1400), 4, p5, p3, 'ak47', { hs: false }),
+      // R6 (live 5): p4 dies to world/fall (0 killer deaths -> must count)
+      mkKill(tOf(6, 1000), 6, null, p4, 'world'),
+      // R14 (live 13, second half swapped: p1 is T, p4/p5 are CT): p1 2K (AK HS + AWP overkill on 40 HP p5)
+      mkKill(tOf(14, 800), 14, p1, p4, 'ak47', { hs: true }),
+      mkKill(tOf(14, 1200), 14, p1, p5, 'awp', { hs: false }),
+      // R26 (live 25 OT): p1 3K (p4, p5, p6 -> 1x 3k)
+      mkKill(tOf(26, 800), 26, p1, p4, 'ak47', { hs: true }),
+      mkKill(tOf(26, 1100), 26, p1, p5, 'ak47', { hs: true }),
+      mkKill(tOf(26, 1400), 26, p1, p6, 'ak47', { hs: false }),
+      // R27 (live 26 OT): p1 accidentally TKs p2 (same team T in R27!) -> must NOT credit kill/HS/damage/2K to p1, p2 gets +1 death
+      mkKill(tOf(27, 800), 27, p1, p2, 'ak47', { hs: true, tk: true }),
+      mkKill(tOf(27, 1200), 27, p4, p1, 'm4a1_silencer', { hs: false }),
+    ];
+
+    const damages134 = [
+      // R1 Knife round damage (excluded)
+      mkDmg(1490, 1, p1, p4, 'knife_karambit', 55, 45),
+      mkDmg(1500, 1, p1, p4, 'knife_karambit', 55, 0),
+      // R2 (live 1): p2 45 HP chest, then p1 finishes with 105 HS overkill -> capped at 55!
+      mkDmg(tOf(2, 750), 2, p2, p4, 'usp_silencer', 45, 55, 'chest'),
+      mkDmg(tOf(2, 800), 2, p1, p4, 'usp_silencer', 105, 0, 'head'),
+      mkDmg(tOf(2, 1200), 2, p1, p5, 'usp_silencer', 110, 0, 'chest'),
+      // R3 (live 2): p2 hits p4 for 50, p5 HE-TKs teammate p4 for 75 (team dmg excluded)
+      mkDmg(tOf(3, 800), 3, p2, p4, 'm4a1', 50, 50, 'chest'),
+      mkDmg(tOf(3, 900), 3, p5, p4, 'hegrenade', 75, 0, 'generic'),
+      // R4 (live 3): p3 does 100 to p6, p5 does 100 to p3
+      mkDmg(tOf(4, 900), 4, p3, p6, 'm4a1', 105, 0, 'chest'),
+      mkDmg(tOf(4, 1400), 4, p5, p3, 'ak47', 105, 0, 'chest'),
+      // R14 (live 13): p1 100 to p4, plus Molotov fractional (1+2->96 = 4 HP) + 56 + AWP 108 overkill capped to 40
+      mkDmg(tOf(14, 800), 14, p1, p4, 'ak47', 110, 0, 'head'),
+      mkDmg(tOf(14, 900), 14, p1, p5, 'inferno', 1, 99, 'generic'),
+      mkDmg(tOf(14, 920), 14, p1, p5, 'inferno', 2, 96, 'generic'),
+      mkDmg(tOf(14, 1000), 14, p1, p5, 'ak47', 56, 40, 'chest'),
+      mkDmg(tOf(14, 1200), 14, p1, p5, 'awp', 108, 0, 'chest'),
+      // R26 (live 25 OT): p1 3 kills = 300 real dmg (raw 340)
+      mkDmg(tOf(26, 800), 26, p1, p4, 'ak47', 112, 0, 'head'),
+      mkDmg(tOf(26, 1100), 26, p1, p5, 'ak47', 114, 0, 'head'),
+      mkDmg(tOf(26, 1400), 26, p1, p6, 'ak47', 114, 0, 'chest'),
+      // R27 (live 26 OT): p1 TKs p2 (team damage excluded), p4 kills p1 for 100
+      mkDmg(tOf(27, 800), 27, p1, p2, 'ak47', 110, 0, 'head'),
+      mkDmg(tOf(27, 1200), 27, p4, p1, 'm4a1_silencer', 104, 0, 'chest'),
+    ];
+
+    const pair134 = buildAiPairFromParsed({
+      header: { map_name: 'de_mirage' },
+      tickRate: 64,
+      roundsWithTickSideData: new Set(rounds134.filter((r) => !r.is_knife_round).map((r) => r.round_num)),
+      roundTickSideLookup: roundTickSideLookup134,
+      datasets: {
+        players: [
+          ...matchSids134.map((sid) => ({ steamid: sid, name: `P_${sid.slice(-3)}`, side: 'CT', sides_seen: ['CT', 'T'] })),
+          { steamid: specSid, name: 'GOTV_Observer', side: null, sides_seen: [] },
+        ],
+        rounds: rounds134,
+        kills: kills134,
+        damages: damages134,
+        shots: [],
+        blinds: [],
+        bomb: [],
+        fires: [],
+        smokes: [],
+        grenades: [],
+        item_events: [],
+        round_economy: [],
+        stats: [
+          { steamid: p1, name: 'P_001', rounds_played: 26, kills: 7, deaths: 1, assists: 0, headshots: 4, dmg: 655 },
+          { steamid: p2, name: 'P_002', rounds_played: 26, kills: 0, deaths: 1, assists: 2, headshots: 0, dmg: 95 },
+          { steamid: p3, name: 'P_003', rounds_played: 4, kills: 1, deaths: 1, assists: 0, headshots: 0, dmg: 100 },
+          { steamid: p4, name: 'P_004', rounds_played: 26, kills: 1, deaths: 5, assists: 0, headshots: 0, dmg: 100 },
+          { steamid: p5, name: 'P_005', rounds_played: 26, kills: 1, deaths: 3, assists: 0, headshots: 0, dmg: 100 },
+          { steamid: p6, name: 'P_006', rounds_played: 26, kills: 0, deaths: 2, assists: 0, headshots: 0, dmg: 0 },
+        ],
+      },
+    }, {
+      sourceFiles: [{ file_name: 'edge_audit_211.dem', file_size_bytes: 1024, sha256: 'd'.repeat(64) }],
+      overviewFile: 'edge_audit_211.overview.json',
+      deepFile: 'edge_audit_211.deep.json',
+    });
+
+    const ov134 = pair134.overview;
+    const dp134 = pair134.deep;
+    const ovSchemaErr134 = validateAgainstSchema(overviewSchema, overviewSchema, ov134);
+    const dpSchemaErr134 = validateAgainstSchema(deepSchema, deepSchema, dp134);
+    const ins134 = computeDossierCoachingInsights(ov134, [], [], '', dp134, null, 'fa');
+    const pm134 = new Map((ins134.players_coaching_profiles || []).map((x) => [x.player_id, x]));
+
+    const op1 = ov134.players.find((p) => p.player_id === `steam:${p1}`);
+    const op2 = ov134.players.find((p) => p.player_id === `steam:${p2}`);
+    const op3 = ov134.players.find((p) => p.player_id === `steam:${p3}`);
+    const op4 = ov134.players.find((p) => p.player_id === `steam:${p4}`);
+    const op5 = ov134.players.find((p) => p.player_id === `steam:${p5}`);
+    const hasSpec134 = ov134.players.some((p) => p.player_id === `steam:${specSid}`);
+
+    const c1 = pm134.get(`steam:${p1}`);
+    const c2 = pm134.get(`steam:${p2}`);
+    const c3 = pm134.get(`steam:${p3}`);
+    const c4 = pm134.get(`steam:${p4}`);
+    const c5 = pm134.get(`steam:${p5}`);
+
+    const recap134 = buildPersonalMatchRecap({
+      primaryDoc: ov134,
+      secondaryDoc: dp134,
+      player: { steamId64: p1 },
+      locale: 'en',
+    });
+    const recap2 = buildPersonalMatchRecap({
+      primaryDoc: ov134,
+      secondaryDoc: dp134,
+      player: { steamId64: p2 },
+      locale: 'en',
+    });
+
+    const p1WeaponSumDmg = (op1?.weapon_stats?.weapons || []).reduce((s, w) => s + (w.damage_dealt || 0), 0);
+    const p1WeaponSumKills = (op1?.weapon_stats?.weapons || []).reduce((s, w) => s + (w.kills || 0), 0);
+    const p1SideSumDmg = (op1?.side_splits?.CT?.damage_dealt || 0) + (op1?.side_splits?.T?.damage_dealt || 0);
+    const p1SideSumKills = (op1?.side_splits?.CT?.kills || 0) + (op1?.side_splits?.T?.kills || 0);
+
+    ok134 = Boolean(
+      ovSchemaErr134.length === 0 &&
+      dpSchemaErr134.length === 0 &&
+      ov134.rounds?.length === 26 &&
+      !hasSpec134 &&
+      op1?.stats?.kills === 7 &&
+      op1?.stats?.headshot_kills === 4 &&
+      op1?.stats?.damage_dealt === 655 &&
+      op1?.stats?.adr === 25.2 &&
+      p1WeaponSumDmg === 655 &&
+      p1WeaponSumKills === 7 &&
+      p1SideSumDmg === 655 &&
+      p1SideSumKills === 7 &&
+      c1?.agg?.kills === 7 &&
+      c1?.agg?.damage === 655 &&
+      c1?.agg?.adr === 25.2 &&
+      c1?.agg?.hs_percent === 57 &&
+      c1?.phases?.multikills?.k2 === 2 &&
+      c1?.phases?.multikills?.k3 === 1 &&
+      c1?.tacticalMetrics?.multi_kill_rounds?.['2k'] === 2 &&
+      c1?.tacticalMetrics?.multi_kill_rounds?.['3k'] === 1 &&
+      c1?.ct?.dmg === op1?.side_splits?.CT?.damage_dealt &&
+      c1?.t?.dmg === op1?.side_splits?.T?.damage_dealt &&
+      op2?.stats?.kills === 0 &&
+      op2?.stats?.deaths === 1 &&
+      op2?.stats?.assists === 2 &&
+      op2?.side_splits?.CT?.assists === 2 &&
+      c2?.agg?.assists === 2 &&
+      c2?.agg?.hs_percent === null &&
+      c2?.ct?.hsPct === null &&
+      c2?.t?.hsPct === null &&
+      op3?.stats?.rounds_played === 4 &&
+      op3?.stats?.adr === 25 &&
+      c3?.agg?.rounds_played === 4 &&
+      c3?.ct?.rounds === 4 &&
+      c3?.t?.rounds === 0 &&
+      op4?.stats?.deaths === 5 &&
+      c4?.agg?.deaths === 5 &&
+      (c4?.ct?.deaths || 0) + (c4?.t?.deaths || 0) === 5 &&
+      op5?.stats?.kills === 1 &&
+      c5?.agg?.kills === 1 &&
+      recap134?.stats?.damage === 655 &&
+      recap134?.stats?.kills === 7 &&
+      recap134?.stats?.hs === 57 &&
+      recap134?.sideSplits?.ct?.adr === c1?.ct?.adr &&
+      recap134?.sideSplits?.t?.adr === c1?.t?.adr &&
+      recap2?.stats?.assists === 2
+    );
+
+    detail134 = `schema=(${ovSchemaErr134.length}/${dpSchemaErr134.length}) ${ovSchemaErr134[0] || ''}, spec=${hasSpec134}, p1=[k=${op1?.stats?.kills}/${c1?.agg?.kills}, dmg=${op1?.stats?.damage_dealt}/${p1SideSumDmg}/${p1WeaponSumDmg}/${c1?.agg?.damage}, mk=${JSON.stringify(c1?.phases?.multikills)}], p2=[a=${op2?.stats?.assists}/${op2?.side_splits?.CT?.assists}/${c2?.agg?.assists}, hs=${c2?.agg?.hs_percent}/${c2?.ct?.hsPct}], p3=[r=${op3?.stats?.rounds_played}/${c3?.agg?.rounds_played}, adr=${op3?.stats?.adr}], p4d=${op4?.stats?.deaths}/${c4?.agg?.deaths}, p5k=${op5?.stats?.kills}/${c5?.agg?.kills}`;
+  } catch (err) {
+    ok134 = false;
+    detail134 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok134,
+    'Regression [134]: Action 2.1.1 audit — warmup/knife exclusion, overkill HP cap, TK & enemy assist on TK, world deaths, OT disconnect, spectator filter, 0K hs_percent=null & coaching/recap parity',
+    detail134,
+    'Action 2.1.1 K/D/A, ADR, HS%, Multi-kills & single-source parity PASSED'
   );
 }
 

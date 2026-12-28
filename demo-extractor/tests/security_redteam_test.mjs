@@ -8,15 +8,17 @@
  *   - Any temp files are created strictly inside os.tmpdir() and removed in finally
  *   - Synthetic test credentials are assembled at runtime (never literal secrets)
  *
- * Sections (per docs/archive/V5_SECURITY_REDTEAM_SPEC.md):
- *   [RT-1] SSRF bypass matrix (22+ payloads, IPv6-mapped IPv4, redirects, Steam/FACEIT)
- *   [RT-2] Prompt injection & agentic coach tool allowlist / bounds / batch cap
- *   [RT-3] IDOR & public_user -> 5v5 club ACL isolation across routes & ownership guard
- *   [RT-4] Crypto vault AES-256-GCM + AAD cross-UID tampering & unique 12-byte IV
- *   [RT-5] BZ2 / GZ bomb guard, magic header spoof & path confinement
- *   [RT-6] XSS escaping (esc()) & static Zero-Secrets browser storage scanner
- *   [RT-7] Prototype pollution, security headers / CSP & rate-limit XFF audit
- *   [RT-8] Error & log secret redaction across BYOK, Sync, Steam, FACEIT & central handler
+ * Sections (per docs/archive/V5_SECURITY_REDTEAM_SPEC.md & docs/V6_PHASE1_SECURITY_SPEC.md):
+ *   [RT-1]  SSRF bypass matrix (22+ payloads, IPv6-mapped IPv4, redirects, Steam/FACEIT)
+ *   [RT-2]  Prompt injection & agentic coach tool allowlist / bounds / batch cap
+ *   [RT-3]  IDOR & public_user -> 5v5 club ACL isolation across routes & ownership guard
+ *   [RT-4]  Crypto vault AES-256-GCM + AAD cross-UID tampering & unique 12-byte IV
+ *   [RT-5]  BZ2 / GZ bomb guard, magic header spoof & path confinement
+ *   [RT-6]  XSS escaping (esc()) & static Zero-Secrets browser storage scanner
+ *   [RT-7]  Prototype pollution, security headers / CSP & rate-limit XFF audit
+ *   [RT-8]  Error & log secret redaction across BYOK, Sync, Steam, FACEIT & central handler
+ *   [RT-9]  Route-policy 100% enforcement on sensitive modules, club guard, route ratchet & input-guard
+ *   [RT-10] Frontend HTML injection / raw sink & esc() attribute escaping audit
  *
  * Usage:
  *   node demo-extractor/tests/security_redteam_test.mjs            # audit report (exit 0)
@@ -81,7 +83,22 @@ import {
 } from '../../server/middleware/security-headers.js';
 import { resolveClientIpKey } from '../../server/middleware/rate-limit.js';
 import { verifyOriginOrAjaxForCookie } from '../../server/middleware/auth.js';
+import express from 'express';
 import { registerLobbyRoutes } from '../../server/routes/lobby.routes.js';
+import { registerVaultRoutes } from '../../server/routes/vault.routes.js';
+import { registerSyncRoutes } from '../../server/routes/sync.routes.js';
+import { registerPersonalRoutes } from '../../server/routes/personal.routes.js';
+import { registerAiRoutes } from '../../server/routes/ai.routes.js';
+import {
+  createPolicyRouter,
+  auditRoutePolicyCoverage,
+} from '../../server/middleware/route-policy.js';
+import {
+  validateObject,
+  normalizeMatchId,
+  normalizeRoundNumber,
+  normalizeSteamId64,
+} from '../../server/middleware/input-guard.js';
 import { esc as uiEsc } from '../../public/js/core/ui.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1118,6 +1135,233 @@ function runRt8Redaction() {
 }
 
 /* ============================================================================
+ * [RT-9] Route-Policy Enforcement, Coverage Ratchet & Input-Guard Audit
+ * ============================================================================ */
+function runRt9RoutePolicyAndInputGuard() {
+  const rt = 'RT-9';
+
+  // RT-9.1: Dynamically mount all 5 sensitive route modules and verify 100% route-policy coverage
+  const auditApp = express();
+  const noopAuth = () => ({ role: 'public_user', uid: 'fb_rt9_user', ownerKey: 'user:fb_rt9_user' });
+  const noopAdminOrPlayer = () => ({ role: 'admin', uid: 'admin', ownerKey: 'admin' });
+  registerVaultRoutes(auditApp, { requirePlayerAuth: noopAuth });
+  registerSyncRoutes(auditApp, { requirePlayerAuth: noopAuth, onFaceitWebhookMatch: () => {} });
+  registerLobbyRoutes(auditApp, {
+    requirePlayerAuth: noopAuth,
+    requireAdminOrPlayer: noopAdminOrPlayer,
+    invalidateAiCache: () => {},
+  });
+  registerPersonalRoutes(auditApp, { requirePlayerAuth: noopAuth });
+  registerAiRoutes(auditApp, {
+    requirePlayerAuth: noopAuth,
+    aiCache: new Map(),
+    aiInFlight: new Map(),
+  });
+
+  const coverage = auditRoutePolicyCoverage(auditApp, { apiOnly: true });
+  const coverageOk =
+    coverage.ok === true &&
+    coverage.unprotectedCount === 0 &&
+    coverage.coveragePct === 100 &&
+    coverage.clubViolations.length === 0 &&
+    coverage.protectedCount >= 47;
+  recordCheck(
+    rt,
+    'RT-9.1',
+    'Critical',
+    coverageOk,
+    'All 5 sensitive route modules achieve 100% route-policy coverage with 0 club violations',
+    `protected=${coverage.protectedCount}/${coverage.total}, unprotected=${coverage.unprotectedCount}, pct=${coverage.coveragePct}%, clubViolations=${coverage.clubViolations.length}`
+  );
+
+  // RT-9.2: Zero allowPublicUser: true on any club route + runtime fail-closed enforcement
+  const routesDir = path.join(ROOT_DIR, 'server/routes');
+  const routeFiles = fs.readdirSync(routesDir).filter((f) => f.endsWith('.routes.js')).sort();
+  const clubAllowPublicHits = [];
+  for (const file of routeFiles) {
+    const src = fs.readFileSync(path.join(routesDir, file), 'utf8');
+    if (file === 'lobby.routes.js' && /allowPublicUser\s*:\s*true/.test(src)) {
+      clubAllowPublicHits.push(`${file}:allowPublicUser=true`);
+    }
+    const blockRe = /access\s*:\s*['"](?:club_member|club_admin)['"][\s\S]{0,260}?allowPublicUser\s*:\s*true/g;
+    if (blockRe.test(src)) {
+      clubAllowPublicHits.push(`${file}:club_policy_allowPublicUser=true`);
+    }
+  }
+  const throwApp = express();
+  const throwRouter = createPolicyRouter(throwApp, { requirePlayerAuth: noopAuth });
+  let clubMemberRejected = false;
+  let clubAdminRejected = false;
+  let missingPolicyRejected = false;
+  try {
+    throwRouter.post('/api/rt9-bad-member', { access: 'club_member', allowPublicUser: true }, (_req, res) => res.json({ ok: true }));
+  } catch {
+    clubMemberRejected = true;
+  }
+  try {
+    throwRouter.post('/api/rt9-bad-admin', { access: 'club_admin', allowPublicUser: true }, (_req, res) => res.json({ ok: true }));
+  } catch {
+    clubAdminRejected = true;
+  }
+  try {
+    throwRouter.get('/api/rt9-no-policy', null, (_req, res) => res.json({ ok: true }));
+  } catch {
+    missingPolicyRejected = true;
+  }
+  recordCheck(
+    rt,
+    'RT-9.2',
+    'Critical',
+    clubAllowPublicHits.length === 0 && clubMemberRejected && clubAdminRejected && missingPolicyRejected,
+    'Route-policy fails closed on missing policy and blocks allowPublicUser: true on club routes',
+    `staticHits=${clubAllowPublicHits.length}, memberBlocked=${clubMemberRejected}, adminBlocked=${clubAdminRejected}, missingBlocked=${missingPolicyRejected}`
+  );
+
+  // RT-9.3: Route-file ratchet prevents adding unguarded raw app.<method>() /api/* routes
+  const rawRouteRe = /\bapp\.(?:get|post|put|patch|delete)\s*\(/g;
+  const strictPolicyFiles = new Set([
+    'vault.routes.js',
+    'sync.routes.js',
+    'lobby.routes.js',
+    'personal.routes.js',
+    'ai.routes.js',
+  ]);
+  const legacyRawBudget = {
+    'auth.routes.js': 6,
+    'public.routes.js': 8,
+    'quota-byok.routes.js': 6,
+    'demo.routes.js': 12,
+    'pages.routes.js': 13,
+  };
+  const ratchetFailures = [];
+  let legacyApiRawTotal = 0;
+  for (const file of routeFiles) {
+    const src = fs.readFileSync(path.join(routesDir, file), 'utf8');
+    const count = (src.match(rawRouteRe) || []).length;
+    if (strictPolicyFiles.has(file)) {
+      if (count > 0) ratchetFailures.push(`${file}:${count}>0`);
+    } else if (Object.prototype.hasOwnProperty.call(legacyRawBudget, file)) {
+      if (count > legacyRawBudget[file]) ratchetFailures.push(`${file}:${count}>${legacyRawBudget[file]}`);
+      if (file !== 'pages.routes.js') legacyApiRawTotal += count;
+    } else if (count > 0) {
+      ratchetFailures.push(`new:${file}:${count}`);
+    }
+  }
+  recordCheck(
+    rt,
+    'RT-9.3',
+    'High',
+    ratchetFailures.length === 0,
+    'Zero raw routes in policy modules & strict ratchet on legacy API route files',
+    ratchetFailures.length ? `Violations: ${ratchetFailures.join(', ')}` : `strict=0 raw, legacyApiRaw=${legacyApiRawTotal}<=32`
+  );
+
+  // RT-9.4: input-guard.js behavioral lock (Prototype Pollution, unknown fields, non-echoing errors, normalizers)
+  let protoBlocked = false;
+  let unknownBlocked = false;
+  let secretEchoed = false;
+  try {
+    validateObject(JSON.parse('{"matchId":"m1","__proto__":{"polluted":true}}'), { matchId: { type: 'string' } });
+  } catch (e) {
+    protoBlocked = e?.status === 400;
+  }
+  const secretToken = createFakeSecret(['Secret', 'Input', '_987654321']);
+  try {
+    validateObject({ matchId: 'ok-id', [secretToken]: 'bad' }, { matchId: { type: 'string' } });
+  } catch (e) {
+    unknownBlocked = e?.code === 'UNKNOWN_INPUT_FIELD';
+    secretEchoed = String(e?.message || '').includes(secretToken);
+  }
+  const normalizersOk =
+    normalizeMatchId('match_2026-01') === 'match_2026-01' &&
+    normalizeRoundNumber('12') === 12 &&
+    normalizeSteamId64('76561198000000001') === '76561198000000001';
+  const badRoundRejected = normalizeRoundNumber(999) === null && normalizeRoundNumber('abc') === null;
+  const polluted = ({}).polluted === true;
+  if (polluted) delete Object.prototype.polluted;
+  recordCheck(
+    rt,
+    'RT-9.4',
+    'High',
+    protoBlocked && unknownBlocked && !secretEchoed && normalizersOk && badRoundRejected && !polluted,
+    'input-guard rejects prototype pollution, unknown fields, bad bounds without echoing raw input',
+    `protoBlocked=${protoBlocked}, unknownBlocked=${unknownBlocked}, secretEchoed=${secretEchoed}, normalizers=${normalizersOk}, badRoundRejected=${badRoundRejected}`
+  );
+}
+
+/* ============================================================================
+ * [RT-10] Frontend HTML Injection / Raw Sink & esc() Attribute Audit
+ * ============================================================================ */
+function runRt10FrontendXssAudit() {
+  const rt = 'RT-10';
+  const jsFiles = [
+    ...listJsFilesRecursive(path.join(ROOT_DIR, 'public/js')),
+    path.join(ROOT_DIR, 'public/radar-map.js'),
+  ];
+
+  // RT-10.1: Zero banned raw DOM/JS injection sinks across all client JS
+  // (Only the 2 pre-audited internal escHtml()-backed builders in radar-map.js are permitted.)
+  const bannedSinkRe = /\b(?:insertAdjacentHTML\s*\(|outerHTML\s*=|document\.write\s*\(|eval\s*\(|new\s+Function\s*\(|dangerouslySetInnerHTML\b)/;
+  const auditedRadarInsertRe = /^(?:stage|bodyEl)\.insertAdjacentHTML\('beforeend',\s*(?:html|nextHtml)\);$/;
+  const sinkHits = [];
+  // RT-10.2: Zero unescaped .innerHTML template interpolations referencing user/API text fields
+  const userFieldRe = /\.(?:name|title|text|message|error|detail|nickname|username|email|note|notes|url|href|steamId|comment|desc)\b/i;
+  const unescapedInnerHits = [];
+  // RT-10.3: Zero unescaped href/src template interpolations in HTML strings
+  const urlAttrRe = /(?:href|src)\s*=\s*["']?\$\{\s*(?!esc\(|escHtml\(|escapeHtml\(|encodeURI)/;
+  const urlAttrHits = [];
+
+  for (const file of jsFiles) {
+    const rel = path.relative(ROOT_DIR, file).replace(/\\/g, '/');
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    lines.forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*')) return;
+      if (bannedSinkRe.test(line)) {
+        const isAuditedRadarInsert = rel === 'public/radar-map.js' && auditedRadarInsertRe.test(trimmed);
+        if (!isAuditedRadarInsert) {
+          sinkHits.push(`${rel}:${idx + 1}`);
+        }
+      }
+      if (/\.innerHTML\s*[+]?=/.test(line)) {
+        const rhs = line.slice(line.indexOf('=') + 1).trim();
+        if (/\$\{/.test(rhs) && userFieldRe.test(rhs) && !/\b(?:esc|escHtml|escapeHtml|t)\s*\(/.test(rhs)) {
+          unescapedInnerHits.push(`${rel}:${idx + 1}`);
+        }
+      }
+      if (urlAttrRe.test(line) && !/querySelector(?:All)?\s*\(/.test(line)) {
+        urlAttrHits.push(`${rel}:${idx + 1}`);
+      }
+    });
+  }
+
+  recordCheck(
+    rt,
+    'RT-10.1',
+    'High',
+    sinkHits.length === 0,
+    `Zero banned HTML/JS injection sinks across ${jsFiles.length} frontend JS files`,
+    sinkHits.length ? `Hits: ${sinkHits.join(', ')}` : '0 insertAdjacentHTML/outerHTML/document.write/eval/Function hits'
+  );
+  recordCheck(
+    rt,
+    'RT-10.2',
+    'High',
+    unescapedInnerHits.length === 0,
+    'Zero unescaped user/API field interpolations inside innerHTML assignments',
+    unescapedInnerHits.length ? `Hits: ${unescapedInnerHits.join(', ')}` : 'All innerHTML interpolations properly escaped'
+  );
+  recordCheck(
+    rt,
+    'RT-10.3',
+    'High',
+    urlAttrHits.length === 0,
+    'Zero unescaped dynamic href/src interpolations in frontend HTML templates',
+    urlAttrHits.length ? `Hits: ${urlAttrHits.join(', ')}` : 'All dynamic href/src attributes properly escaped'
+  );
+}
+
+/* ============================================================================
  * Runner & Report
  * ============================================================================ */
 async function main() {
@@ -1129,6 +1373,8 @@ async function main() {
   runRt6XssAndSecrets();
   runRt7PollutionAndHeaders();
   runRt8Redaction();
+  runRt9RoutePolicyAndInputGuard();
+  runRt10FrontendXssAudit();
 
   const findings = results.filter((r) => r.status === 'FINDING');
   const passed = results.filter((r) => r.status === 'PASS');
@@ -1146,7 +1392,7 @@ async function main() {
       results,
     }, null, 2));
   } else {
-    console.log('=== MatchMind CS2 v5.0 — Security Red-Team Audit (RT-1..RT-8) ===');
+    console.log('=== MatchMind CS2 v6.0 — Security Red-Team Audit (RT-1..RT-10) ===');
     for (const r of results) {
       const tag = r.status === 'PASS' ? 'PASS   ' : 'FINDING';
       console.log(`[${tag}] [${r.severity.padEnd(8)}] ${r.id} — ${r.title}`);

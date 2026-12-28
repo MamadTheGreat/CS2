@@ -113,12 +113,17 @@ export { buildBazReport } from './example/reports.js';
 
 ### دستورالعمل ۲: چطور یک مسیر API جدید اضافه کنیم؟
 1. منطق تجاری را در یک سرویس مشخص داخل `/server/services/` بنویسید (و اگر سرویس Barrel دارد، تابع را از آن `re-export` کنید).
-2. مسیر Express را در ماژول مرتبط در `/server/routes/*.routes.js` ثبت کنید (مثلاً `personal.routes.js` برای تحلیل فردی یا `quota-byok.routes.js` برای سهمیه).
-3. گارد احراز هویت مناسب را صریح اضافه کنید:
-   - کاربران عادی و اعضا: `requirePlayerAuth`
-   - عملیات محدود به کلاب/ادمین: `requireAdminOrPlayer` (با `allowPublicUser: false` در صورت نیاز)
-4. ورودی‌ها را اعتبارسنجی کنید، خطاها را با پیام‌های دوزبانهٔ `/server/locales/registry.js` به `next(err)` بفرستید و برای مسیرهای مصرف‌کنندهٔ AI/دمو از `quota.js` (با `refund` در خطا) و `rate-limit.js` استفاده کنید.
-5. یک تست قراردادی مرتبط به `demo-extractor/tests/smoke_contract_test.mjs` اضافه کنید و گیت کامل را اجرا کنید.
+2. مسیر Express را در ماژول مرتبط داخل `/server/routes/*.routes.js` **صرفاً از طریق `createPolicyRouter(app, ...)` / `definePolicyRoute(...)`** ثبت کنید (`server/middleware/route-policy.js`) و سطح دسترسی دقیق آن (`public_read`، `solo_owner`، `club_member` یا `club_admin`) را صریح بدهید.
+3. برای مسیرهای کلاب ۵v۵ (`club_member` / `club_admin`) حتماً `allowPublicUser: false` و جداسازی کامل از `solo_pro` را حفظ کنید (`route-policy` در زمان boot خطا می‌اندازد اگر نقض شود).
+4. ورودی‌ها (`body`/`query`/`params`) را با `/server/middleware/input-guard.js` اعتبارسنجی قطعی کنید، خطاها را با کلید دوزبانهٔ `/server/locales/registry.js` به `next(err)` بفرستید و برای مسیرهای مصرف‌کنندهٔ AI/دمو از `quota.js` (با `refund` در خطا) و `rateLimitProfile` استفاده کنید.
+5. یک تست قراردادی مرتبط به `demo-extractor/tests/smoke_contract_test.mjs` اضافه کنید و گیت کامل را همراه با `security_redteam_test.mjs --strict` اجرا کنید (`RT-9` هر route خام خارج از سیاست را رد می‌کند).
+
+#### `Secure Route Checklist` (چک‌لیست اجباری ۵بندی پیش از commit مسیر جدید)
+1. **سیاست و نقش (`Policy-First`):** آیا مسیر با `policy.<method>()` و یکی از ۴ سطح `public_read | solo_owner | club_member | club_admin` ثبت شده و روی مسیرهای کلاب `allowPublicUser: false` برقرار است؟
+2. **مالکیت و ایزوله‌سازی (`Tenant Guard`):** آیا مالکیت منبع بر اساس `uid`/`ownerKey` بررسی شده و دادهٔ کاربر عمومی (`fb_*`) یا `solo_pro` هیچ تماسی با داده‌های کلاب ۵v۵ ندارد؟
+3. **ورودی و ضدتزریق (`Input Guard`):** آیا `body`/`query`/`params` بدون فیلد ناشناس، بدون کلیدهای Prototype Pollution (`__proto__`)، با سقف `maxBodyBytes` و نرمال‌سازی `input-guard.js` بررسی شده‌اند؟
+4. **پاک‌سازی خطا و راز (`Error Hygiene`):** آیا خطا از طریق `createError(..., { code, messageKey })` و `next(err)` عبور می‌کند تا `redactAllServerSecrets` بدون افشای `stack` یا توکن خروجی دهد؟
+5. **سهمیه، ریت‌لیمیت و آزمون (`Rate & Gate`):** آیا `rateLimitProfile`/`rateLimitBucket` متناسب تنظیم شده، در عملیات حذف تمامی کش‌ها/صف‌ها پاک می‌شوند، و دستور `node demo-extractor/tests/security_redteam_test.mjs --strict` با `0 FINDINGS` عبور می‌کند؟
 
 ### دستورالعمل ۳: چطور یک قابلیت کلاب ۵v۵ اضافه کنیم؟
 1. **سمت سرور:** منطق محاسباتی یا ذخیره در Sheets را در زیرماژول مناسب `/server/services/sheets-store/` (مثل `medals-goals.js` یا `google-api.js`) اضافه کنید و در `sheets-store.js` re-export کنید.

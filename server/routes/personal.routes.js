@@ -5,6 +5,7 @@ import {
 } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
 import { isSyntheticPublicUserId } from '../middleware/auth.js';
+import { createPolicyRouter } from '../middleware/route-policy.js';
 import {
   validateDemoJobId,
   isPathInsideDir,
@@ -102,10 +103,24 @@ async function resolveVerifiedClubMatchAndArchive({ auth, clubMatchId, locale })
 }
 
 export function registerPersonalRoutes(app, { requirePlayerAuth }) {
-  app.post('/api/personal/match-recap', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const policy = createPolicyRouter(app, { requirePlayerAuth });
+  const verifyClubMemberOwnership = (req, auth) => {
+    assertVerifiedClubMember(auth, resolveRequestLocale(req, auth?.locale));
+    return true;
+  };
+
+  policy.post(
+    '/api/personal/match-recap',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      maxBodyBytes: 12 * 1024 * 1024,
+      description: 'Build deterministic personal match recap from demo docs',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
       const locale = resolveRequestLocale(req, body.locale);
       const match = body.match && typeof body.match === 'object' ? body.match : null;
       if (!match || (!match.id && !match.mapName && !match.stats)) {
@@ -186,12 +201,21 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.post('/api/personal/match-mistakes', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
+  policy.post(
+    '/api/personal/match-mistakes',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      maxBodyBytes: 22 * 1024 * 1024,
+      description: 'Detect deterministic match mistakes for authenticated player',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
       const locale = resolveRequestLocale(req, body.locale);
       const match = body.match && typeof body.match === 'object' ? body.match : {};
 
@@ -319,12 +343,20 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.get('/api/player/personal-summary', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      if (auth.role === 'public_user' || !auth.isLobbyMember) {
+  policy.get(
+    '/api/player/personal-summary',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      description: 'Read personal summary (returns isolated stub for public_user)',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        if (auth.role === 'public_user' || !auth.isLobbyMember) {
         return res.json({
           ok: true,
           playerId: auth.player.id,
@@ -339,7 +371,8 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
   function toOptFinite(val, min = 0, max = Infinity) {
     if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
@@ -467,7 +500,7 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
   async function handleRankBenchmarkRequest(req, res, next) {
     try {
       const locale = resolveRequestLocale(req);
-      const auth = await requirePlayerAuth(req);
+      const auth = req.authContext;
       if (auth.mustChangePassword) {
         throw createError(tServer(locale, 'mustChangePassword'), 403);
       }
@@ -663,13 +696,31 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     }
   }
 
-  app.post('/api/player/rank-benchmark', handleRankBenchmarkRequest);
-  app.post('/api/personal/rank-benchmark', handleRankBenchmarkRequest);
+  policy.post(
+    '/api/player/rank-benchmark',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      maxBodyBytes: 4 * 1024 * 1024,
+      description: 'Compute personal rank benchmark comparison',
+    },
+    handleRankBenchmarkRequest
+  );
+  policy.post(
+    '/api/personal/rank-benchmark',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      maxBodyBytes: 4 * 1024 * 1024,
+      description: 'Compute personal rank benchmark comparison (alias)',
+    },
+    handleRankBenchmarkRequest
+  );
 
   async function handlePersonalMapAdviceRequest(req, res, next) {
     try {
       const locale = resolveRequestLocale(req);
-      const auth = await requirePlayerAuth(req);
+      const auth = req.authContext;
       if (auth.mustChangePassword) {
         throw createError(tServer(locale, 'mustChangePassword'), 403);
       }
@@ -701,95 +752,153 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     }
   }
 
-  app.post('/api/personal/map-advice', handlePersonalMapAdviceRequest);
-  app.post('/api/player/map-advice', handlePersonalMapAdviceRequest);
+  policy.post(
+    '/api/personal/map-advice',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      maxBodyBytes: 4 * 1024 * 1024,
+      description: 'Compute personal map pick/ban advice',
+    },
+    handlePersonalMapAdviceRequest
+  );
+  policy.post(
+    '/api/player/map-advice',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      maxBodyBytes: 4 * 1024 * 1024,
+      description: 'Compute personal map pick/ban advice (alias)',
+    },
+    handlePersonalMapAdviceRequest
+  );
 
-  app.post('/api/player/personal-summary', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      if (auth.role === 'public_user' || !auth.isLobbyMember) {
-        throw createError(tServer(auth.locale, 'publicLobbyForbidden'), 403);
+  policy.post(
+    '/api/player/personal-summary',
+    {
+      access: 'solo_owner',
+      ownershipCheck: verifyClubMemberOwnership,
+      rateLimitProfile: 'user',
+      maxBodyBytes: 256 * 1024,
+      description: 'Update club member public personal summary',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        if (auth.mustChangePassword) {
+          throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+        }
+        const payload = req.body || {};
+        if (typeof payload.enabled !== 'boolean') {
+          throw createError('وضعیت نمایش عمومی (enabled) باید مشخص شود.', 400);
+        }
+        const result = await savePersonalSummaryForPlayer(auth.player.id, {
+          enabled: payload.enabled,
+          summary: payload.summary,
+          clear: Boolean(payload.clear),
+        });
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        next(err);
       }
-      if (auth.mustChangePassword) {
-        throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
-      }
-      const payload = req.body || {};
-      if (typeof payload.enabled !== 'boolean') {
-        throw createError('وضعیت نمایش عمومی (enabled) باید مشخص شود.', 400);
-      }
-      const result = await savePersonalSummaryForPlayer(auth.player.id, {
-        enabled: payload.enabled,
-        summary: payload.summary,
-        clear: Boolean(payload.clear),
-      });
-      res.json({ ok: true, ...result });
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.get('/api/player/goal', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const result = await loadPlayerGoalForPlayer(auth.player.id, auth.locale);
-      res.json({ ok: true, ...result });
-    } catch (err) {
-      next(err);
+  policy.get(
+    '/api/player/goal',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      description: 'Read authenticated player active goals',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const result = await loadPlayerGoalForPlayer(auth.player.id, auth.locale);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        next(err);
+      }
     }
-  });
+  );
 
-  app.post('/api/player/goal', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(auth.locale, 'mustChangePassword'), 403);
+  policy.post(
+    '/api/player/goal',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      maxBodyBytes: 128 * 1024,
+      description: 'Save authenticated player active goals',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        if (auth.mustChangePassword) {
+          throw createError(tServer(auth.locale, 'mustChangePassword'), 403);
+        }
+        let payload;
+        if (Array.isArray(req.body?.goals)) {
+          payload = {
+            goals: req.body.goals,
+            append: req.body.mode === 'append' || Boolean(req.body.append),
+            mode: req.body.mode || (req.body.append ? 'append' : 'replace'),
+          };
+        } else if (req.body?.goal !== undefined) {
+          payload = req.body.goal && typeof req.body.goal === 'object'
+            ? { ...req.body.goal, ...(req.body.append !== undefined ? { append: Boolean(req.body.append) } : {}) }
+            : req.body.goal;
+        } else {
+          payload = req.body || {};
+        }
+        const result = await savePlayerGoalForPlayer(auth.player.id, payload, auth.locale);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        next(err);
       }
-      let payload;
-      if (Array.isArray(req.body?.goals)) {
-        payload = {
-          goals: req.body.goals,
-          append: req.body.mode === 'append' || Boolean(req.body.append),
-          mode: req.body.mode || (req.body.append ? 'append' : 'replace'),
-        };
-      } else if (req.body?.goal !== undefined) {
-        payload = req.body.goal && typeof req.body.goal === 'object'
-          ? { ...req.body.goal, ...(req.body.append !== undefined ? { append: Boolean(req.body.append) } : {}) }
-          : req.body.goal;
-      } else {
-        payload = req.body || {};
-      }
-      const result = await savePlayerGoalForPlayer(auth.player.id, payload, auth.locale);
-      res.json({ ok: true, ...result });
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.delete('/api/player/goal', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(auth.locale, 'mustChangePassword'), 403);
+  policy.delete(
+    '/api/player/goal',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      description: 'Delete or clear authenticated player goals',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        if (auth.mustChangePassword) {
+          throw createError(tServer(auth.locale, 'mustChangePassword'), 403);
+        }
+        const removeId = clean(req.query?.goalId || req.body?.goalId || req.body?.id || '', 80);
+        const result = await savePlayerGoalForPlayer(
+          auth.player.id,
+          removeId ? { removeId } : { clear: true },
+          auth.locale
+        );
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        next(err);
       }
-      const removeId = clean(req.query?.goalId || req.body?.goalId || req.body?.id || '', 80);
-      const result = await savePlayerGoalForPlayer(
-        auth.player.id,
-        removeId ? { removeId } : { clear: true },
-        auth.locale
-      );
-      res.json({ ok: true, ...result });
-    } catch (err) {
-      next(err);
     }
-  });
+  );
 
-  app.post('/api/player/goal/evaluate', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = auth.locale || resolveRequestLocale(req);
-      if (auth.mustChangePassword) {
-        throw createError(tServer(locale, 'mustChangePassword'), 403);
-      }
+  policy.post(
+    '/api/player/goal/evaluate',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'user',
+      maxBodyBytes: 128 * 1024,
+      description: 'Evaluate active player goal against a match',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = auth.locale || resolveRequestLocale(req);
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
       const loaded = await loadPlayerGoalForPlayer(auth.player.id, locale);
       const goal = loaded?.goal;
       if (!goal || !goal.text) {
@@ -928,13 +1037,21 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.get('/api/personal/club-matches', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
-      assertVerifiedClubMember(auth, locale);
+  policy.get(
+    '/api/personal/club-matches',
+    {
+      access: 'solo_owner',
+      ownershipCheck: verifyClubMemberOwnership,
+      rateLimitProfile: 'user',
+      description: 'List club matches participated in by verified club member',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
 
       const data = auth.data || (await loadCurrentAppData());
       const playerId = String(auth.player.id);
@@ -1084,12 +1201,21 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.get('/api/personal/club-matches/:matchId/demo/:kind', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      const locale = resolveRequestLocale(req, auth.locale);
+  policy.get(
+    '/api/personal/club-matches/:matchId/demo/:kind',
+    {
+      access: 'solo_owner',
+      ownershipCheck: verifyClubMemberOwnership,
+      rateLimitProfile: 'user',
+      description: 'Stream club match demo artifact for verified participant',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = resolveRequestLocale(req, auth.locale);
       const matchId = clean(req.params.matchId, 120);
       const kind = clean(req.params.kind, 24).toLowerCase();
       if (!['overview', 'deep', 'report', 'replay'].includes(kind)) {
@@ -1133,17 +1259,24 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 
-  app.post('/api/player/update-profile', async (req, res, next) => {
-    try {
-      const auth = await requirePlayerAuth(req);
-      if (auth.role === 'public_user' || !auth.isLobbyMember || isSyntheticPublicUserId(auth.player?.id)) {
-        throw createError(tServer(auth.locale, 'publicLobbyForbidden'), 403);
-      }
-      if (auth.mustChangePassword) {
-        throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
-      }
+  policy.post(
+    '/api/player/update-profile',
+    {
+      access: 'solo_owner',
+      ownershipCheck: verifyClubMemberOwnership,
+      rateLimitProfile: 'user',
+      maxBodyBytes: 6 * 1024 * 1024,
+      description: 'Update club member display name and avatar',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        if (auth.mustChangePassword) {
+          throw createError('لطفاً ابتدا رمز عبور موقت خود را تغییر دهید.', 403);
+        }
       const targetPlayerId = String(auth.player.id);
       const name = clean(req.body?.name, 60);
       if (!name || name.length < 2) {
@@ -1238,5 +1371,6 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
     } catch (err) {
       next(err);
     }
-  });
+    }
+  );
 }

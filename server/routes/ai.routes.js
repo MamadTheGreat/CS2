@@ -5,7 +5,7 @@ import {
   localizeServerMessage,
 } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
-import { checkAiRateLimit } from '../middleware/rate-limit.js';
+import { createPolicyRouter } from '../middleware/route-policy.js';
 import {
   resolveUserQuotaKey,
   getUserQuotaSnapshot,
@@ -89,15 +89,24 @@ import {
 } from '../services/ai-context.js';
 
 export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, geminiClientFactory = null }) {
-  app.post('/api/ai/player-analysis', async (req, res, next) => {
+  const policy = createPolicyRouter(app, { requirePlayerAuth });
+
+  policy.post(
+    '/api/ai/player-analysis',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'ai',
+      maxBodyBytes: 8 * 1024 * 1024,
+      description: 'Generate AI tactical player analysis',
+    },
+    async (req, res, next) => {
     try {
       const locale = resolveRequestLocale(req);
       const localeMeta = getServerLocaleMeta(locale);
-      const auth = await requirePlayerAuth(req);
+      const auth = req.authContext;
       if (auth.mustChangePassword) {
         throw createError(tServer(locale, 'mustChangePassword'), 403);
       }
-      checkAiRateLimit(req, locale);
       const payload = req.body || {};
       const playerId = clean(payload.playerId, 80);
       const categoryId = clean(payload.categoryId, 80);
@@ -834,7 +843,15 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
     }
   });
 
-  app.post('/api/ai/chat', async (req, res, next) => {
+  policy.post(
+    '/api/ai/chat',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'ai',
+      maxBodyBytes: 8 * 1024 * 1024,
+      description: 'Interactive AI coach chat endpoint (JSON or SSE)',
+    },
+    async (req, res, next) => {
     const wantsStream = Boolean(
       req.body?.stream ||
       (typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream'))
@@ -854,11 +871,10 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
     let userByokChat = { active: false, apiKey: '', maskedKey: '' };
 
     try {
-      const auth = await requirePlayerAuth(req);
+      const auth = req.authContext;
       if (auth.mustChangePassword) {
         throw createError(tServer(locale, 'mustChangePassword'), 403);
       }
-      checkAiRateLimit(req, locale);
 
       const rawMessage = clean(req.body?.message, 900);
       const isFollowUp = Boolean(req.body?.isFollowUp);

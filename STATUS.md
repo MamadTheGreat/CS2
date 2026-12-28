@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۸ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v5.0` ([`docs/archive/STATUS_V5.md`](./docs/archive/STATUS_V5.md) — `۵۹ / ۵۹ ✅`) + ارتقاهای پس از آن (نوار/دکمهٔ واضح قطع اتصال Google Drive، بلور لودینگ صفحه، Tooltip فازهای اسموک در رادار، فعال‌سازی Ghost در تمام راندها، هماهنگ‌سازی شمارندهٔ یوتیلیتی رادار، منوی پشتهٔ اسکرول‌دار رویدادهای هم‌پوشان و پاک‌سازی ریشهٔ پروژه — سرویس‌ورکر **`cs2-lobby-pwa-v138`**)  
-> **فاز فعلی پروژه:** 🟡 **آمادهٔ آغاز فاز ۱ (`۰ / ۲۵` گام ✅)** · پیشرفت کل: **`۰ / ۷۲ ✅` (`۰٪`)**  
-> **وضعیت اجرایی:** نقشهٔ راه **`v6.0`** تدوین و آمادهٔ شروع است؛ **اقدام عملی بعدی: `۱.۱.۱`** — طراحی و پیاده‌سازی گارد مرکزی سیاست‌محور `server/middleware/route-policy.js`.  
+> **فاز فعلی پروژه:** 🟡 **فاز ۱ تکمیل شد (`۹ / ۹ ✅`) · در آستانهٔ فاز ۲ (`۳ / ۲۵` گام ✅)** · پیشرفت کل: **`۹ / ۷۲ ✅` (`۱۳٪`)**  
+> **وضعیت اجرایی:** ✅ **فاز ۱ (`Security-by-Default`) با تکمیل اقدام `۱.۳.۳` و گام `۱.۳` (`۳ / ۳` ✅) بسته شد** (`Secure Route Checklist` و قوانین ثبت سیاست در `/docs/CODING_CONVENTIONS.md` درج شد)؛ **اقدام عملی بعدی: `۲.۱.۱`** — ممیزی و اصلاح موارد مرزی `K/D/A`, `ADR`, `HS%` و `Multi-kills`.  
 > **مستندات فنی مکمل `v6.0`:** [`V6_PHASE1_SECURITY_SPEC.md`](./docs/V6_PHASE1_SECURITY_SPEC.md) · [`V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md) · [`V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md) · [`V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md) · [`V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/V6_PHASE5_STRAT_BOARD_SPEC.md) · [`V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -30,11 +30,11 @@
 - `npm run i18n:check`: **PASSED** (کلاینت `fa=3086, en=3086` در `53` namespace؛ `HTML t() refs=507`؛ سرور `fa=204, en=204`)
 - `npm run build` / `npm run lint`: **PASSED** (`136` فایل JS + `eslint firestore.rules`)
 - `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`201 passed, 0 failed`)
-- `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`35/35 PASS, 0 FINDINGS`)
+- `node demo-extractor/tests/security_redteam_test.mjs --strict`: **PASSED** (`42/42 PASS, 0 FINDINGS` — شامل `RT-1..RT-10`)
 - `node demo-extractor/tests/v5_schema_contract_test.mjs`: **PASSED** (`11 passed, 0 failed`)
 - `node demo-extractor/tests/calibration_audit_test.mjs`: **BASELINE_RECORDED** (`21/21`, `MAE 0.3 ms`, `0/15 FP`)
-- `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`)
-- سرویس‌ورکر فعال: **`cs2-lobby-pwa-v138`**
+- `bun test firestore.rules.test.ts`: **PASSED** (`14 pass, 0 fail, 257 expect()` — شامل `Pillar 9..11`)
+- سرویس‌ورکر فعال: **`cs2-lobby-pwa-v139`**
 
 ### فیکسچرهای دمو خام مرجع (`Test-Demo-Fixture` — قابل دریافت با `npm run demos:fetch`)
 - **ریلیز عمومی:** `https://github.com/MamadTheGreat/CS2/releases/tag/Test-Demo-Fixture` · **کامیت‌های تگ:** `https://github.com/MamadTheGreat/CS2/commits/Test-Demo-Fixture`
@@ -76,35 +76,35 @@
 
 | فاز | عنوان فاز | گام‌ها | اقدامات | انجام‌شده | وضعیت |
 | :---: | :--- | :---: | :---: | :---: | :---: |
-| **۱** | معماری امنیتی یکپارچه (`Security-by-Default`) | ۳ | ۹ | ۰ / ۹ | ⚪ در انتظار |
+| **۱** | معماری امنیتی یکپارچه (`Security-by-Default`) | ۳ | ۹ | ۹ / ۹ | ✅ تکمیل شده |
 | **۲** | حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند | ۵ | ۱۵ | ۰ / ۱۵ | ⚪ در انتظار |
 | **۳** | موتور درک عمیق تاکتیکی CS2 | ۵ | ۱۴ | ۰ / ۱۴ | ⚪ در انتظار |
 | **۴** | مستر پرامپت واحد مربی، بافت مشترک و بازپخش ۲بعدی | ۴ | ۱۲ | ۰ / ۱۲ | ⚪ در انتظار |
 | **۵** | بلوغ کامل تخته تاکتیک (`فردی → گروهی`) | ۶ | ۱۶ | ۰ / ۱۶ | ⚪ در انتظار |
 | **۶** | ممیزی نهایی، آزمون یکپارچه و همگام‌سازی مستندات | ۲ | ۶ | ۰ / ۶ | ⚪ در انتظار |
-| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v6.0`** | **۲۵** | **۷۲** | **۰ / ۷۲** | **۰٪** |
+| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v6.0`** | **۲۵** | **۷۲** | **۹ / ۷۲** | **۱۳٪** |
 
 ---
 
 ## ۵. جزئیات کامل فازها، گام‌ها و اقدامات عملی
 
-### فاز ۱ — معماری امنیتی یکپارچه (`Security-by-Default`) · `۰ / ۹` ⚪
+### فاز ۱ — معماری امنیتی یکپارچه (`Security-by-Default`) · `۹ / ۹` ✅
 *سند مرجع:* [`/docs/V6_PHASE1_SECURITY_SPEC.md`](./docs/V6_PHASE1_SECURITY_SPEC.md)
 
-#### گام ۱.۱ — گارد مرکزی سیاست‌محور روی تمام مسیرهای سرور · `۰ / ۳` ⚪
-- [ ] **`1.1.1`** ساخت `server/middleware/route-policy.js` (`definePolicyRoute` با ۴ سطح `public_read` / `solo_owner` / `club_member` / `club_admin` و خطا در صورت نبود سیاست صریح هنگام boot).
-- [ ] **`1.1.2`** مهاجرت مسیرهای حساس در `lobby`, `personal`, `vault`, `sync` و `ai.routes.js` به `definePolicyRoute` بدون تغییر قرارداد پاسخ‌ها.
-- [ ] **`1.1.3`** افزودن `listRegisteredRoutes()` برای کشف و ممیزی خودکار تمام routeهای Express ثبت‌شده.
+#### گام ۱.۱ — گارد مرکزی سیاست‌محور روی تمام مسیرهای سرور · `۳ / ۳` ✅
+- [x] **`1.1.1`** ساخت `server/middleware/route-policy.js` (`definePolicyRoute` با ۴ سطح `public_read` / `solo_owner` / `club_member` / `club_admin` و خطا در صورت نبود سیاست صریح هنگام boot).
+- [x] **`1.1.2`** مهاجرت مسیرهای حساس در `lobby`, `personal`, `vault`, `sync` و `ai.routes.js` به `definePolicyRoute` بدون تغییر قرارداد پاسخ‌ها.
+- [x] **`1.1.3`** افزودن `listRegisteredRoutes()` برای کشف و ممیزی خودکار تمام routeهای Express ثبت‌شده.
 
-#### گام ۱.۲ — اعتبارسنجی یکپارچه، پاک‌سازی خطا و چرخهٔ کامل حذف داده · `۰ / ۳` ⚪
-- [ ] **`1.2.1`** ساخت `server/middleware/input-guard.js` برای اعتبارسنجی قطعی `body`/`query`/`params` (رد فیلد ناشناس، ضد Prototype Pollution و نرمال‌سازی شناسه‌ها).
-- [ ] **`1.2.2`** یکپارچه‌سازی `redactSecrets` و قالب خطای استاندارد (`code` + `message_key` بدون stack/secret) در هندلر مرکزی و پاسخ‌های خطای سرور.
-- [ ] **`1.2.3`** طراحی، پیاده‌سازی و تست قرارداد پاک‌سازی کامل چرخهٔ حیات داده هنگام حذف مسابقه یا حساب کاربری (Firestore + کش/صف سرور، با پیام شفاف دربارهٔ Google Drive کاربر).
+#### گام ۱.۲ — اعتبارسنجی یکپارچه، پاک‌سازی خطا و چرخهٔ کامل حذف داده · `۳ / ۳` ✅
+- [x] **`1.2.1`** ساخت `server/middleware/input-guard.js` برای اعتبارسنجی قطعی `body`/`query`/`params` (رد فیلد ناشناس، ضد Prototype Pollution و نرمال‌سازی شناسه‌ها).
+- [x] **`1.2.2`** یکپارچه‌سازی `redactSecrets` و قالب خطای استاندارد (`code` + `message_key` بدون stack/secret) در هندلر مرکزی و پاسخ‌های خطای سرور.
+- [x] **`1.2.3`** طراحی، پیاده‌سازی و تست قرارداد پاک‌سازی کامل چرخهٔ حیات داده هنگام حذف مسابقه یا حساب کاربری (Firestore + کش/صف سرور، با پیام شفاف دربارهٔ Google Drive کاربر).
 
-#### گام ۱.۳ — تبدیل قواعد امنیتی به گیت خودکار دائمی · `۰ / ۳` ⚪
-- [ ] **`1.3.1`** افزودن تست‌های `RT-9` (پوشش ۱۰۰٪ routeها در `route-policy` و عدم وجود `allowPublicUser: true` روی کلاب) و `RT-10` (ممیزی `esc()` / عدم تزریق HTML خام) به `security_redteam_test.mjs`.
-- [ ] **`1.3.2`** تکمیل تست‌های `firestore.rules.test.ts` برای حذف داده، سقف payload و کلیدهای جدید پیش‌بینی‌شده در `v6.0`.
-- [ ] **`1.3.3`** افزودن چک‌لیست `Secure Route Checklist` به `/docs/CODING_CONVENTIONS.md`.
+#### گام ۱.۳ — تبدیل قواعد امنیتی به گیت خودکار دائمی · `۳ / ۳` ✅
+- [x] **`1.3.1`** افزودن تست‌های `RT-9` (پوشش ۱۰۰٪ routeها در `route-policy` و عدم وجود `allowPublicUser: true` روی کلاب) و `RT-10` (ممیزی `esc()` / عدم تزریق HTML خام) به `security_redteam_test.mjs`.
+- [x] **`1.3.2`** تکمیل تست‌های `firestore.rules.test.ts` برای حذف داده، سقف payload و کلیدهای جدید پیش‌بینی‌شده در `v6.0`.
+- [x] **`1.3.3`** افزودن چک‌لیست `Secure Route Checklist` به `/docs/CODING_CONVENTIONS.md`.
 
 ---
 
@@ -241,6 +241,67 @@
 ---
 
 ## ۶. لاگ اجرا و تغییرات (`Execution Log`)
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.3.3` و پایان فاز ۱ (`۹ / ۹` ✅):**
+  - دستورالعمل «مسیر API جدید» در `/docs/CODING_CONVENTIONS.md` با الزام `createPolicyRouter` / `definePolicyRoute`، `input-guard.js` و ریت‌لیمیت همگام شد و بخش اختصاصی ۵بندی **`Secure Route Checklist`** (`Policy-First`، `Tenant Guard`، `Input Guard`، `Error Hygiene`، `Rate & Gate`) به آن افزوده شد.
+  - معیارهای پذیرش فاز ۱ به‌طور کامل محقق شد: پوشش ۱۰۰٪ ماژول‌های حساس سرور، عبور `security_redteam_test.mjs --strict` با `42/42 PASS | 0 FINDINGS` و عبور `firestore.rules.test.ts` با `14 pass | 257 expect()`.
+  - **فایل‌های دست‌خورده:** `docs/CODING_CONVENTIONS.md`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.1.1`** — ممیزی و اصلاح موارد مرزی `K/D/A`, `ADR`, `HS%` و `Multi-kills`.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.3.2` (تکمیل تست‌های `firestore.rules.test.ts` برای حذف داده، سقف payload و سازگاری `v6.0`):**
+  - به `firestore.rules.test.ts` سه بخش جدید (`Pillar 9`، `Pillar 10` و `Pillar 11`) همراه با گسترش `runStaticRulesAudit` افزوده شد:
+    - **`Pillar 9` (چرخهٔ حذف داده):** تضمین `allow delete` مالکانه در `/users/{uid}`، `goals`، `todos`، `matches`، `pending_imports`، `vault/gemini` و `vault/sync`، محدودیت صرفاً ادمین برای `/system/quota` و `/system/membership`، منع خودحذفی در `/admins/{uid}` و هم‌خوانی با `deleteCurrentUserAccountData()` در `public/firebase-client.js`.
+    - **`Pillar 10` (سقف اندازه و هم‌ترازی اسکیما):** تطبیق کامل `hasAll`/`hasOnly` و سقف طول/مقدار بین `firebase-blueprint.json`، `firestore.rules` و `BLUEPRINT_LIMITS` در کلاینت (از جمله `ct <= 32768` و `replaySizeBytes <= 10485760` و سقف‌های `goals`/`todos`/`matches`).
+    - **`Pillar 11` (کلیدها و مرزبندی `v6.0`):** اعتبارسنجی تمام کلیدهای متریک مربی (`COACH_ALLOWED_GOAL_METRICS` در `registry.js`) با الگوی `^[a-zA-Z0-9_]{2,40}$` و تضمین نگهداری داده‌های حجیم فازهای ۳ تا ۵ (`critical_moments` و `strats`) خارج از Firestore (در Google Drive شخصی).
+  - **تأییدیه تست‌ها:** `bun test firestore.rules.test.ts` با **`14 pass, 0 fail (257 expect())`** عبور کرد.
+  - **فایل‌های دست‌خورده:** `firestore.rules.test.ts`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`1.3.3`** — افزودن چک‌لیست `Secure Route Checklist` به `/docs/CODING_CONVENTIONS.md`.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.3.1` (تست‌های دائمی `RT-9` و `RT-10` در `security_redteam_test.mjs`):**
+  - بخش **`RT-9`** (۴ بررسی) افزوده شد: نصب واقعی ۵ ماژول مسیر حساس (`vault`, `sync`, `lobby`, `personal`, `ai`) و تأیید پوشش ۱۰۰٪ توسط `auditRoutePolicyCoverage` با `0` نقض کلاب (`RT-9.1`)، عدم وجود `allowPublicUser: true` و خطای اجباری هنگام ثبت سیاست نامعتبر (`RT-9.2`)، سقف کنترلی (`ratchet`) برای جلوگیری از افزودن مسیر خام جدید خارج از `route-policy` (`RT-9.3`) و قفل رفتاری `input-guard.js` (`RT-9.4`).
+  - بخش **`RT-10`** (۳ بررسی) روی ۵۲ فایل JS فرانت‌اند (`public/js/**/*.js` + `public/radar-map.js`) افزوده شد: نبود sinkهای خطرناک تزریق HTML/JS به‌جز ۲ فراخوانی ممیزی‌شدهٔ داخلیِ `escHtml()` در `radar-map.js` (`RT-10.1`)، نبود الحاق خام فیلدهای کاربر/API در `innerHTML` (`RT-10.2`) و نبود `href`/`src` پویای escape‌نشده (`RT-10.3`).
+  - یافته‌ای که حین آزمون کشف و برطرف شد: در `server/middleware/input-guard.js` خطای `UNKNOWN_INPUT_FIELD` دیگر نام کلید ناشناس ارسال‌شده توسط کاربر را در پیام خطا یا `field` بازتاب نمی‌دهد.
+  - **تأییدیه تست‌ها:** `security_redteam_test.mjs --strict` با **`42/42 PASS | 0 FINDINGS`** عبور کرد.
+  - **فایل‌های دست‌خورده:** `demo-extractor/tests/security_redteam_test.mjs`، `server/middleware/input-guard.js`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`1.3.2`** — تکمیل تست‌های `firestore.rules.test.ts` برای حذف داده، سقف payload و کلیدهای جدید پیش‌بینی‌شده در `v6.0`.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.2.3` و پایان گام `1.2` (`۳ / ۳` ✅):**
+  - در `server/services/demo-pipeline/job-store.js` (و re-export در `server/services/demo-pipeline.js`) تابع `purgeDemoJobsForOwner(ownerKey)` با تطبیق صریح مستأجر (امتناع از حذف بدون کلید، `anon` یا `admin`)، محدودسازی مسیر به `DEMO_TEMP_ROOT` و توقف پردازش‌های فعال اضافه شد.
+  - تابع `clearUserDiscoveredReplayCache(syncUid)` در `server/services/auto-sync.js` با بازگرداندن تعداد رکوردهای پاک‌شده export شد؛ مسیر `POST /api/player/delete-account` در `server/routes/vault.routes.js` علاوه بر `adminVault`، `byok` و `quota` اکنون `syncVault`، `discoveryCache` و `demoJobs` متعلق به همان کاربر را نیز پاک می‌کند و پیام شفاف دوزبانهٔ `personalDrive` (`driveFilesRetainedNotice` در `server/locales/registry.js`) برمی‌گرداند.
+  - در `public/firebase-client.js` پاک‌سازی چنددسته‌ای محدود (`goals`, `todos`, `matches`, **`pending_imports`**, `vault/gemini`, `vault/sync`, `users/{uid}`) به `deleteCurrentUserAccountData()` اضافه شد؛ `public/js/pages/settings.js` پیام سرور را هنگام عدم اتصال درایو نمایش می‌دهد و `CACHE_NAME` در `public/sw.js` به `cs2-lobby-pwa-v139` ارتقا یافت.
+  - **تأییدیه تست‌ها:** تست ایزوله‌سازی و پاک‌سازی `DELETION_HYGIENE_TEST_OK` ✅ (بدون لمس داده‌های کاربر دوم و `admin` و با جلوگیری از خروج مسیر `DEMO_TEMP_ROOT`).
+  - **فایل‌های دست‌خورده:** `server/services/demo-pipeline/job-store.js`، `server/services/demo-pipeline.js`، `server/services/auto-sync.js`، `server/locales/registry.js`، `server/routes/vault.routes.js`، `public/firebase-client.js`، `public/js/pages/settings.js`، `public/sw.js`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`1.3.1`** — افزودن تست‌های `RT-9` و `RT-10` به `security_redteam_test.mjs`.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.2.2` (یکپارچه‌سازی `redactSecrets` و قالب خطای استاندارد):**
+  - در `server/middleware/security-headers.js` توابع `redactGenericSecrets`، `sanitizeErrorMessage`، `resolveStandardErrorMeta` و `buildStandardErrorResponse` اضافه شدند تا تمام پاسخ‌های خطا (از جمله `404` و خطاهای مرکزی با محافظ `res.headersSent`) قالب یکدست `{ error, code, message_key, locale }` داشته باشند و هرگونه کلید API، توکن OAuth/JWT، هدر `Bearer`، کلید خصوصی PEM، مسیرهای داخلی سرور و خطوط stack trace حذف شوند.
+  - `redactSteamApiKey` از `server/services/steam.js` export و همراه `redactGenericSecrets` در زنجیرهٔ `redactAllServerSecrets` داخل `server.js` متصل شد؛ یک بررسی متنی `Retry-After` در `smoke_contract_test.mjs` همگام شد.
+  - **فایل‌های دست‌خورده:** `server/middleware/security-headers.js`، `server/services/steam.js`، `server.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`1.2.3`** — طراحی، پیاده‌سازی و تست قرارداد پاک‌سازی کامل چرخهٔ حیات داده هنگام حذف مسابقه یا حساب کاربری.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.2.1` (`server/middleware/input-guard.js`):**
+  - کتابخانهٔ صفر-وابستگی اعتبارسنجی قطعی برای `body` / `query` / `params` ایجاد شد: رد فیلدهای ناشناس (`UNKNOWN_INPUT_FIELD`)، اسکن بازگشتی ضد Prototype Pollution (`__proto__`/`constructor`/`prototype`) با سقف عمق و گره و تشخیص ارجاع حلقوی، خروجی `Object.create(null)`، نرمال‌سازی `matchId` / `roundNumber` / `steamId64` / `mapKey` / `identifier`، و عدم بازتاب مقدار خام ورودی در پیام‌های خطا.
+  - **تأییدیه تست‌ها:** ۲۶+ تست واحد امنیتی `input-guard` ✅ · `i18n:check` · `build` · `lint` · `smoke_contract` · `security_redteam` · `firestore.rules`.
+  - **فایل جدید:** `server/middleware/input-guard.js` (`STATUS.md` به‌روز شد).
+  - **اقدام عملی بعدی:** **`1.2.2`** — یکپارچه‌سازی `redactSecrets` و قالب خطای استاندارد (`code` + `message_key` بدون stack/secret) در هندلر مرکزی سرور.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.1.3` و پایان گام `1.1` (`۳ / ۳` ✅):**
+  - توابع خالص `listRegisteredRoutes(app)` و `auditRoutePolicyCoverage(app, options)` همراه با نشانگر خصوصی `ROUTE_POLICY_MARKER` (`Symbol`) به `/server/middleware/route-policy.js` افزوده شدند (پشتیبانی از Express 4 و 5، روترهای تو‌در‌تو، مسیرهای آرایه‌ای، مرتب‌سازی قطعی و گزارش درصد پوشش و نقض‌های کلاب بدون دستکاری شیء `app`).
+  - **ممیزی واقعی کل سرور:** `116` مسیر کل کشف شد؛ از `79` مسیر `/api/*` دقیقاً `47` مسیر (`59.5%`) تحت پوشش `route-policy` و `32` مسیر (`auth`/`demo`/`public`/`quota-byok`) شناسایی‌شده برای گام `1.3.1` (`RT-9`) هستند و `0` نقض کلاب ثبت شد.
+  - **فایل‌های دست‌خورده:** `server/middleware/route-policy.js`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`1.2.1`** — ساخت `server/middleware/input-guard.js` برای اعتبارسنجی قطعی `body`/`query`/`params`.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.1.2` (مهاجرت `۴۷` مسیر حساس به `createPolicyRouter`):**
+  - تمام مسیرهای حساس در ۵ ماژول به گارد مرکزی سیاست‌محور منتقل شدند بدون تغییر در قرارداد پاسخ‌ها یا کدهای وضعیت HTTP: `vault.routes.js` (`3` مسیر `solo_owner`)، `sync.routes.js` (`9` مسیر `solo_owner` + `1` وبهوک HMAC `public_read` با `requireOriginCheck: false`)، `lobby.routes.js` (`1` مسیر `public_read`، `2` مسیر `solo_owner`، `6` مسیر `club_member` با `allowPublicUser: false`، `8` مسیر `club_admin` با حفظ تفکیک `403`/`401` در `pipeline-health`)، `personal.routes.js` (`15` مسیر `solo_owner` همراه `ownershipCheck` عضویت کلاب روی ۴ مسیر کلابی)، و `ai.routes.js` (`2` مسیر `solo_owner` با پروفایل `ai`).
+  - ۸ بررسی متنی قدیمی در `demo-extractor/tests/smoke_contract_test.mjs` با سینتکس جدید `policy.*` همگام شدند.
+  - **تأییدیه تست‌ها:** `i18n:check` ✅ · `build` & `lint` ✅ · `smoke_contract` (`201/201`) ✅ · `security_redteam` (`35/35`, صفر یافته) ✅ · `firestore.rules` (`11/11`) ✅.
+  - **فایل‌های دست‌خورده:** `server/routes/vault.routes.js`، `server/routes/sync.routes.js`، `server/routes/lobby.routes.js`، `server/routes/personal.routes.js`، `server/routes/ai.routes.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`1.1.3`** — افزودن `listRegisteredRoutes()` برای کشف و ممیزی خودکار تمام routeهای Express ثبت‌شده.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.1.1` (`server/middleware/route-policy.js`):**
+  - گارد مرکزی سیاست‌محور با ۴ سطح `public_read` / `solo_owner` / `club_member` / `club_admin` ایجاد شد (خطا هنگام boot در نبود سیاست یا کلید ناشناس، قفل اجباری `allowPublicUser: false` در مسیرهای کلاب، بررسی `Origin`/`X-Requested-With` روی mutationهای کوکی، پیش‌کنترل `maxBodyBytes`، اعمال `rate-limit` پیش از احراز هویت برای جلوگیری از فشار روی DB و رجیستری snapshot امن با `WeakMap`).
+  - **فایل جدید:** `/server/middleware/route-policy.js`.
+  - **اقدام عملی بعدی:** **`1.1.2`** — مهاجرت مسیرهای حساس در `lobby`, `personal`, `vault`, `sync` و `ai.routes.js` به `definePolicyRoute`.
 
 - **۲۸ دسامبر ۲۰۲۶ — افتتاح نقشهٔ راه `v6.0`:**
   - `STATUS.md` برای **`MatchMind CS2 v6.0`** (`۶` فاز، `۲۵` گام، `۷۲` اقدام عملی) راه‌اندازی شد (نسخهٔ بستهٔ `v5.0` در `/docs/archive/STATUS_V5.md` محفوظ است).

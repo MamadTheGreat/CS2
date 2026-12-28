@@ -74,6 +74,17 @@ export function runStaticRulesAudit(rulesText: string, blueprintJson: any): void
   assert.ok(blueprintJson.entities.UserMatchGoal.properties.text.maxLength === 200);
   assert.ok(VALID_MAPS.size === 9 && VALID_ROLES.size === 6);
   assert.ok(VALID_RANK_SYSTEMS.has('premier') && VALID_RANK_TIERS.has('tier_4') && VALID_LOCALES.has('fa'));
+
+  // Pillar 9: Deletion Hygiene invariants in rules
+  assert.match(rulesText, /match \/users\/\{uid\}[\s\S]*allow delete:\s*if isValidUserUid\(uid\) && \(isVerifiedOwner\(uid\) \|\| isAdmin\(\)\);/);
+  assert.match(rulesText, /match \/pending_imports\/\{importId\}[\s\S]*allow delete:\s*if isValidId\(importId\) && isValidUserUid\(uid\) && \(isVerifiedOwner\(uid\) \|\| isAdmin\(\)\);/);
+  assert.match(rulesText, /match \/system\/quota[\s\S]*allow delete:\s*if isValidUserUid\(uid\) && isAdmin\(\);/);
+  assert.match(rulesText, /match \/admins\/\{uid\}[\s\S]*allow delete:\s*if isValidUserUid\(uid\) && isAdmin\(\) && uid != request\.auth\.uid;/);
+
+  // Pillar 10: Payload caps synchronized with blueprint
+  assert.match(rulesText, /data\.ct\.size\(\) <= 32768/);
+  assert.match(rulesText, /data\.replaySizeBytes <= 10485760/);
+  assert.match(rulesText, /data\.description\.size\(\) <= 500/);
 }
 
 // Bun test runner integration
@@ -269,6 +280,149 @@ try {
       expect(combinedClientJs).not.toContain("localStorage.setItem('steamAuthCode'");
       expect(combinedClientJs).not.toContain("sessionStorage.setItem('steamAuthCode'");
       expect(combinedClientJs).toContain('Strictly RAM-only Google OAuth token cache');
+    });
+
+    test('Pillar 9: Deletion Hygiene & Subcollection Cascade Rules (v6.0 Action 1.2.3)', () => {
+      const extractMatchBlock = (anchor: string, nextAnchor?: string): string => {
+        const start = rulesText.indexOf(anchor);
+        expect(start).toBeGreaterThan(-1);
+        const end = nextAnchor ? rulesText.indexOf(nextAnchor, start + anchor.length) : rulesText.length;
+        expect(end).toBeGreaterThan(start);
+        return rulesText.slice(start, end);
+      };
+
+      const ownerDeleteRule = 'isValidUserUid(uid) && (isVerifiedOwner(uid) || isAdmin());';
+      const userBlock = extractMatchBlock('match /users/{uid}', 'match /system/membership');
+      expect(userBlock).toContain(`allow delete: if ${ownerDeleteRule}`);
+
+      for (const [startAnchor, endAnchor, idVar] of [
+        ['match /goals/{goalId}', 'match /todos/{todoId}', 'goalId'],
+        ['match /todos/{todoId}', 'match /matches/{matchId}', 'todoId'],
+        ['match /matches/{matchId}', 'match /vault/gemini', 'matchId'],
+        ['match /pending_imports/{importId}', undefined, 'importId'],
+      ] as const) {
+        const subBlock = extractMatchBlock(startAnchor, endAnchor);
+        expect(subBlock).toContain(`allow delete: if isValidId(${idVar}) && ${ownerDeleteRule}`);
+      }
+
+      const geminiVaultBlock = extractMatchBlock('match /vault/gemini', 'match /vault/sync');
+      expect(geminiVaultBlock).toContain(`allow delete: if ${ownerDeleteRule}`);
+      const syncVaultBlock = extractMatchBlock('match /vault/sync', 'match /pending_imports/{importId}');
+      expect(syncVaultBlock).toContain(`allow delete: if ${ownerDeleteRule}`);
+
+      // Clients cannot delete admin-managed quota, membership, or their own admin doc
+      const membershipBlock = extractMatchBlock('match /system/membership', 'match /system/quota');
+      expect(membershipBlock).toContain('allow delete: if isValidUserUid(uid) && isAdmin();');
+      const quotaBlock = extractMatchBlock('match /system/quota', 'match /goals/{goalId}');
+      expect(quotaBlock).toContain('allow delete: if isValidUserUid(uid) && isAdmin();');
+      const adminsBlock = extractMatchBlock('match /admins/{uid}', 'match /users/{uid}');
+      expect(adminsBlock).toContain('allow delete: if isValidUserUid(uid) && isAdmin() && uid != request.auth.uid;');
+
+      // Client account deletion helper purges all user subcollections including pending_imports, never /system/*
+      const fbClientSrc = fs.readFileSync(path.join(root, 'public', 'firebase-client.js'), 'utf8');
+      const delFnStart = fbClientSrc.indexOf('export async function deleteCurrentUserAccountData(');
+      const delFnEnd = fbClientSrc.indexOf('export async function ensureUserProfile(');
+      expect(delFnStart).toBeGreaterThan(-1);
+      expect(delFnEnd).toBeGreaterThan(delFnStart);
+      const delFnSrc = fbClientSrc.slice(delFnStart, delFnEnd);
+      expect(delFnSrc).toContain("deleteSubcol('goals')");
+      expect(delFnSrc).toContain("deleteSubcol('todos')");
+      expect(delFnSrc).toContain("deleteSubcol('matches')");
+      expect(delFnSrc).toContain("deleteSubcol('pending_imports')");
+      expect(delFnSrc).toContain("doc(state.db, 'users', uid, 'vault', 'gemini')");
+      expect(delFnSrc).toContain("doc(state.db, 'users', uid, 'vault', 'sync')");
+      expect(delFnSrc).not.toContain("'system'");
+    });
+
+    test('Pillar 10: Payload Ceilings, Schema Bloat Rejection & Blueprint Parity', () => {
+      // Every user-writable validator must enforce exact key allowlisting (hasAll + hasOnly)
+      const validatorFns = [
+        'isValidPublicUserProfile',
+        'isValidMembershipState',
+        'isValidDailyUsage',
+        'isValidUserGoal',
+        'isValidUserTodo',
+        'isValidPersonalMatch',
+        'isValidAdminDoc',
+        'isValidEncryptedByokVault',
+        'isValidEncryptedSyncVault',
+        'isValidPendingImport',
+      ];
+      for (const fn of validatorFns) {
+        const idx = rulesText.indexOf(`function ${fn}(`);
+        expect(idx).toBeGreaterThan(-1);
+        const body = rulesText.slice(idx, idx + 2800);
+        expect(body).toContain('data.keys().hasAll([');
+        expect(body).toContain('data.keys().hasOnly([');
+      }
+
+      // Exact blueprint <-> rules payload ceiling synchronization
+      expect(blueprint.entities.PublicUserProfile.properties.displayName.maxLength).toBe(40);
+      expect(rulesText).toContain('data.displayName.size() <= 40');
+      expect(blueprint.entities.PublicUserProfile.properties.avatarUrl.maxLength).toBe(512);
+      expect(rulesText).toContain('data.avatarUrl.size() <= 512');
+      expect(blueprint.entities.PublicUserProfile.properties.preferredMaps.maxItems).toBe(9);
+      expect(rulesText).toContain('data.preferredMaps.size() <= 9');
+
+      expect(blueprint.entities.UserMatchGoal.properties.text.maxLength).toBe(200);
+      expect(rulesText).toContain('data.text.size() <= 200');
+      expect(blueprint.entities.UserMatchGoal.properties.evaluationNote.maxLength).toBe(280);
+      expect(rulesText).toContain('data.evaluationNote.size() <= 280');
+
+      expect(blueprint.entities.UserPracticeTodo.properties.text.maxLength).toBe(300);
+      expect(rulesText).toContain('data.text.size() <= 300');
+      expect(blueprint.entities.UserPracticeTodo.properties.description.maxLength).toBe(500);
+      expect(rulesText).toContain('data.description.size() <= 500');
+
+      expect(blueprint.entities.EncryptedByokVault.properties.ct.maxLength).toBe(512);
+      expect(rulesText).toContain('data.ct.size() <= 512');
+      expect(blueprint.entities.EncryptedSyncVault.properties.ct.maxLength).toBe(1024);
+      expect(rulesText).toContain('data.ct.size() <= 1024');
+      expect(blueprint.entities.PendingImportRecord.properties.ct.maxLength).toBe(32768);
+      expect(rulesText).toContain('data.ct.size() <= 32768');
+      expect(rulesText).toContain('data.replaySizeBytes <= 10485760');
+
+      // Personal match KPI ceiling checks prevent oversized/impossible stats
+      expect(rulesText).toContain('data.scoreTeam is int && data.scoreTeam >= 0 && data.scoreTeam <= 100');
+      expect(rulesText).toContain('data.kills is int && data.kills >= 0 && data.kills <= 200');
+      expect(rulesText).toContain('isNumeric(data.adr) && data.adr >= 0 && data.adr <= 1000');
+
+      // Verify client BLUEPRINT_LIMITS stays in lockstep with blueprint/rules
+      const fbClientSrc = fs.readFileSync(path.join(root, 'public', 'firebase-client.js'), 'utf8');
+      expect(fbClientSrc).toContain('goalTextMax: 200');
+      expect(fbClientSrc).toContain('goalEvaluationNoteMax: 280');
+      expect(fbClientSrc).toContain('todoTextMax: 300');
+      expect(fbClientSrc).toContain('todoDescMax: 500');
+      expect(fbClientSrc).toContain('matchIdMax: 80');
+      expect(fbClientSrc).toContain('externalMatchKeyMax: 96');
+      expect(fbClientSrc).toContain('sourceSha256Max: 64');
+    });
+
+    test('Pillar 11: v6.0 Tactical Metrics, Strat To-Dos & Heavy Payload Drive Isolation', () => {
+      // All v6.0 goal metric keys (Phase 3/4/5) must conform to Firestore goal rule pattern & max length
+      const registrySrc = fs.readFileSync(path.join(root, 'server', 'services', 'ai-tools', 'registry.js'), 'utf8');
+      const goalMetricsMatch = registrySrc.match(/COACH_ALLOWED_GOAL_METRICS\s*=\s*Object\.freeze\(\[([\s\S]*?)\]\)/);
+      expect(goalMetricsMatch).toBeTruthy();
+      const metricKeys = Array.from(goalMetricsMatch![1].matchAll(/'([^']+)'/g), (m) => m[1]);
+      expect(metricKeys.length).toBeGreaterThanOrEqual(15);
+      for (const metricKey of metricKeys) {
+        expect(metricKey).toMatch(/^[a-zA-Z0-9_]{2,40}$/);
+      }
+      expect(rulesText).toContain("data.metricKey.matches('^[a-zA-Z0-9_]+$')");
+      expect(rulesText).toContain('data.metricKey.size() <= 40');
+
+      // Heavy Phase 3-5 payloads (critical_moments, strats, raw replay frames, club rosters) must stay out of Firestore
+      const matchValidatorStart = rulesText.indexOf('function isValidPersonalMatch(');
+      const matchValidatorEnd = rulesText.indexOf('function isValidAdminDoc(');
+      const matchValidator = rulesText.slice(matchValidatorStart, matchValidatorEnd);
+      expect(matchValidator).not.toContain('critical_moments');
+      expect(matchValidator).not.toContain('strats');
+      expect(matchValidator).not.toContain('replay');
+      expect(matchValidator).not.toContain('club');
+
+      // Any unlisted v6.0 subcollection (e.g. /users/{uid}/strats or /club/*) remains denied by Pillar 1 Master Gate
+      expect(rulesText).not.toMatch(/match\s+\/strats\b/);
+      expect(rulesText).not.toMatch(/match\s+\/club\b/);
     });
   });
 } catch {}
