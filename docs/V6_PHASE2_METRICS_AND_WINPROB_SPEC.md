@@ -63,5 +63,10 @@
   - جمع زیرنوع‌های یوتیلیتی === کل یوتیلیتی (در `overview`، `deep` و `radar-map.js`).
   - جمع دمیج Hitbox === دمیج واقعی سلاح‌ها (در محدودهٔ دقت مجاز).
   - تطبیق آمار داشبورد با آمار جزئیات بازی و اسکوربرد مرجع.
-- **`2.5.2`:** اجرای ممیزی روی فیکسچرهای مرجع موجود + دموهای واقعی (در صورت دانلود با `npm run demos:fetch`) شامل مپ تک‌طبقه (Inferno/Mirage)، مپ دوطبقه (Nuke/Vertigo) و یک بازی OT، و ثبت گزارش شفاف موارد اصلاح‌شده.
+- **`2.5.2`:** اجرای ممیزی روی فیکسچرهای مرجع موجود + تمام **۶ دموی واقعی ریلیز `Test-Demo-Fixture`** (دریافت با `npm run demos:fetch` از `https://github.com/MamadTheGreat/CS2/releases/tag/Test-Demo-Fixture` · تاریخچه: `https://github.com/MamadTheGreat/CS2/commits/Test-Demo-Fixture`):
+  - **`Nuke.prime.dem.bz2`** (`88.64 MB` — جدید، مپ دوطبقه `upper`/`lower` و آزمون ضریب CT-ساید `win_prob_table`)
+  - **`Anubis.prime.dem.bz2`** (`130.27 MB` — جدید، مپ تک‌طبقه و آزمون ضریب T-ساید `win_prob_table`)
+  - `Dust2-prime.dem.bz2` (`102.92 MB`)، `Inferno-prime.dem.bz2` (`131.90 MB`)
+  - `dust2-club.5v5.dem` (`112.32 MB`)، `inferno-club.5v5.dem` (`149.52 MB`)
+  و ثبت گزارش شفاف هر تناقض اصلاح‌شده (به‌همراه تست دموهای OT در فیکسچر مرجع).
 - **`2.5.3`:** افزودن تست‌های `null`-safe برای دموهای قدیمی/ناقص (`scoreboard-only` و `overview-only`) تا هیچ متریک غایبی با `0` جایگزین نشود و با برچسب صادقانه نمایش یابد.

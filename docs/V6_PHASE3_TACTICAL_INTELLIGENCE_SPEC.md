@@ -20,6 +20,7 @@
 - **`3.1.1`:** تعریف اسکیمای سبک و کالیبره‌شدهٔ `/demo-extractor/data/map_tactics/<map>.json` برای هر ۹ مپ اصلی (با مختصات `[0..1024]` هم‌تراز با رادار و برچسب طبقه در `Nuke/Vertigo/Train`): `choke_points`، `bombsite_entrances`، `common_holds`، `key_sightlines` و `retake_lanes`.
 - **`3.1.2`:** تولید فایل‌های اولیهٔ دانش فضایی برای هر ۹ مپ اصلی بر پایهٔ calloutهای کالیبره‌شدهٔ فعلی پروژه (شروع با مهم‌ترین گلوگاه‌ها و سایت‌ها + قابلیت توسعهٔ تدریجی).
 - **`3.1.3`:** ساخت هلپر خالص `demo-extractor/tactical_geometry.mjs` برای تشخیص اینکه یک نقطه/پرتاب روی کدام گلوگاه/خط دید افتاده، آیا بین دو بازیکن خط دید یا اسموک فعال وجود دارد (`smoke_obscured`) و محاسبهٔ فاصلهٔ هم‌تیمی‌ها (در یک طبقه).
+  - *دادهٔ تست واقعی (`Test-Demo-Fixture` — `npm run demos:fetch`):* استفاده از **`Nuke.prime.dem.bz2`** برای اعتبارسنجی تفکیک عمودی طبقات (`upper`/`lower`) در فاصله و خط دید، و **`Anubis.prime.dem.bz2`** به‌همراه `Inferno-prime.dem.bz2` و `Dust2-prime.dem.bz2` برای اعتبارسنجی رفتار زمانی `5–8s` و `Model C`.
 
 ---
 

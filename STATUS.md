@@ -36,6 +36,16 @@
 - `bun test firestore.rules.test.ts`: **PASSED** (`11 pass, 0 fail, 127 expect()`)
 - سرویس‌ورکر فعال: **`cs2-lobby-pwa-v138`**
 
+### فیکسچرهای دمو خام مرجع (`Test-Demo-Fixture` — قابل دریافت با `npm run demos:fetch`)
+- **ریلیز عمومی:** `https://github.com/MamadTheGreat/CS2/releases/tag/Test-Demo-Fixture` · **کامیت‌های تگ:** `https://github.com/MamadTheGreat/CS2/commits/Test-Demo-Fixture`
+- **۶ فایل تأییدشده (`demo-extractor/tests/fixtures/raw/`):**
+  - `Anubis.prime.dem.bz2` (`130.27 MB` — **جدید**، پرایم استیم، مپ تک‌طبقه T-ساید)
+  - `Nuke.prime.dem.bz2` (`88.64 MB` — **جدید**، پرایم استیم، مپ **دوطبقه `upper`/`lower`** CT-ساید)
+  - `Dust2-prime.dem.bz2` (`102.92 MB` — پرایم استیم)
+  - `Inferno-prime.dem.bz2` (`131.90 MB` — پرایم استیم)
+  - `dust2-club.5v5.dem` (`112.32 MB` — کلاب ۵v۵)
+  - `inferno-club.5v5.dem` (`149.52 MB` — کلاب ۵v۵)
+
 ---
 
 ## ۲. اصول بنیادین و خط‌قرمزهای غیرقابل‌مذاکره (`v6.0`)
@@ -123,7 +133,7 @@
 
 #### گام ۲.۵ — تطبیق متقابل و ممیزی مرجع (`Golden Match Audit`) · `۰ / ۳` ⚪
 - [ ] **`2.5.1`** ساخت `demo-extractor/tests/metrics_reconciliation_test.mjs` برای چک خودکار جمع‌شوندگی (کیل تیم، یوتیلیتی، Hitbox و تطبیق داشبورد ↔ جزئیات ↔ رادار).
-- [ ] **`2.5.2`** اجرای ممیزی کامل روی فیکسچرهای مرجع و دموهای واقعی (تک‌طبقه، دوطبقه و OT) و ثبت/رفع هر تناقض کشف‌شده.
+- [ ] **`2.5.2`** اجرای ممیزی کامل روی فیکسچرهای مرجع و ۶ دموی واقعی `Test-Demo-Fixture` (به‌ویژه **`Nuke.prime.dem.bz2`** دوطبقه، **`Anubis.prime.dem.bz2`**، `Dust2-prime`، `Inferno-prime` و دو دموی کلاب) و ثبت/رفع هر تناقض کشف‌شده.
 - [ ] **`2.5.3`** تکمیل تست‌های `null`-safe روی دموهای قدیمی/ناقص (`scoreboard-only` و `overview-only`).
 
 ---
