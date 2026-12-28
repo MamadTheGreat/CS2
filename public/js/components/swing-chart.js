@@ -59,6 +59,21 @@ const SWING_COPY = Object.freeze({
     emptyTitle: 'Round Swing data unavailable',
     emptyDesc: 'This match was analyzed before Win-Probability tracking was added. Legacy stats stay unchanged without fabricated zeros.',
     missingValue: 'No swing data',
+    factorsGroupLabel: 'Win probability drivers',
+    factorManpower: (state) => `Manpower: ${state}`,
+    factorManpowerBase: (state, pct) => `Manpower: ${state} (base ${pct}%)`,
+    factorClockC4: (s) => `C4: ${s}s`,
+    factorClockRound: (s) => `Clock: ${s}s`,
+    factorClockBomb: 'C4 Planted',
+    factorClockNormal: 'Clock: Normal',
+    factorEcon: (val) => `Econ: ${val}`,
+    factorEconBalanced: 'Econ: Even',
+    factorHp: (my, enemy) => `HP: ${my} vs ${enemy}`,
+    factorKitYes: 'Defuse Kit',
+    factorKitNo: 'No Kit',
+    factorMap: (val) => `Map Bias: ${val}`,
+    factorBuyTier: (tier) => `Buy: ${tier}`,
+    teamObjectiveNote: 'Team objective: plant/defuse ΔP reflects shared team execution while conserving total round swing.',
   },
   fa: {
     title: 'نوسان راند و احتمال برد',
@@ -101,6 +116,21 @@ const SWING_COPY = Object.freeze({
     emptyTitle: 'دادهٔ Round Swing برای این مسابقه موجود نیست',
     emptyDesc: 'این مسابقه پیش از افزوده‌شدن مدل احتمال برد تحلیل شده است. نبود داده با صفر جعلی پر نمی‌شود.',
     missingValue: 'بدون داده',
+    factorsGroupLabel: 'عوامل مؤثر در احتمال برد',
+    factorManpower: (state) => `نفرات: ${state}`,
+    factorManpowerBase: (state, pct) => `نفرات: ${state} (پایه ${pct}٪)`,
+    factorClockC4: (s) => `بمب C4: ${s} ثانیه`,
+    factorClockRound: (s) => `زمان راند: ${s} ثانیه`,
+    factorClockBomb: 'وضعیت بمب: پلنت‌شده',
+    factorClockNormal: 'زمان راند: عادی',
+    factorEcon: (val) => `اقتصاد: ${val}`,
+    factorEconBalanced: 'اقتصاد: متعادل',
+    factorHp: (my, enemy) => `HP: ${my} در برابر ${enemy}`,
+    factorKitYes: 'کیت دیفیوز: دارد',
+    factorKitNo: 'بدون کیت دیفیوز',
+    factorMap: (val) => `تعادل مپ: ${val}`,
+    factorBuyTier: (tier) => `خرید: ${tier}`,
+    teamObjectiveNote: 'آبجکتیو تیمی: تغییر شانس برد (ΔP) پلنت/دیفیوز نشانگر اجرای گروهی است (با حفظ ثبات جمع راند).',
   },
 });
 
@@ -337,6 +367,8 @@ export function normalizeWinProbTimeline(roundOrTimeline, options = {}) {
       const actorName = resolveNameFromMap(playerNames, matchedEv?.actor_id);
       const victimName = resolveNameFromMap(playerNames, matchedEv?.victim_id);
 
+      const rawFactors = pt.factors && typeof pt.factors === 'object' ? pt.factors : null;
+
       points.push({
         index: points.length,
         tick: tick !== null ? Math.max(0, Math.round(tick)) : null,
@@ -353,6 +385,7 @@ export function normalizeWinProbTimeline(roundOrTimeline, options = {}) {
         tProbPct: round1(winProbT),
         viewProbPct: round1(viewProb),
         deltaViewPct: deltaView !== null ? round1(deltaView) : 0,
+        factors: rawFactors,
       });
     }
   } else if (roundSwing) {
@@ -514,7 +547,10 @@ export function normalizeSwingRounds(input, options = {}) {
   const mergedRounds = baseRounds
     .filter((r) => {
       if (!r || typeof r !== 'object') return false;
-      if (!includeKnife && (r.is_knife_round === true || r.phase === 'knife')) return false;
+      const isOverviewKnife = r.is_knife_round === true || r.phase === 'knife' || (r.half === null && /^phase:\s*knife\b/i.test(String(r.round_summary || '')));
+      const drMatch = deepByRoundNum.get(normalizeRoundNumber(r, 0));
+      const isDeepKnife = drMatch?.phase === 'knife' || drMatch?.is_knife_round === true;
+      if (!includeKnife && (isOverviewKnife || isDeepKnife)) return false;
       return true;
     })
     .map((r, idx) => {
@@ -582,6 +618,11 @@ export function normalizeSwingRounds(input, options = {}) {
       const startTick = toFiniteNumber(r.start_tick ?? dr?.boundaries?.freeze_start_tick);
       const liveStartTick = toFiniteNumber(r.live_start_tick ?? dr?.boundaries?.live_start_tick ?? startTick);
 
+      const econTags = r.economy_tag_by_team && typeof r.economy_tag_by_team === 'object'
+        ? r.economy_tag_by_team
+        : (dr?.economy_tag_by_team && typeof dr.economy_tag_by_team === 'object' ? dr.economy_tag_by_team : null);
+      const focusBuyTier = focusTeamId && econTags?.[focusTeamId] ? String(econTags[focusTeamId]) : null;
+
       return {
         index: idx,
         roundId: String(r.round_id || dr?.round_id || `r_${roundNumber}`),
@@ -600,10 +641,12 @@ export function normalizeSwingRounds(input, options = {}) {
         tSwingPct: tSwing !== null ? round1(tSwing) : null,
         startProbPct,
         endProbPct,
+        focusBuyTier,
         isTurningPoint: Boolean(r.is_turning_point),
         turningPointReason: String(r.turning_point_reason || '').trim(),
         topEvent: topEvent
           ? {
+            eventId: topEvent.event_id ? String(topEvent.event_id) : null,
             eventType: String(topEvent.event_type || 'kill'),
             side: normalizeSide(topEvent.side),
             swingPct: toFiniteNumber(topEvent.swing_pct),
@@ -684,6 +727,160 @@ function formatEventTypeLabel(eventType, locale, dict) {
   }
 }
 
+function formatBuyTierDisplay(tierRaw, locale) {
+  const key = String(tierRaw || '').trim().toLowerCase();
+  const labels = locale === 'fa'
+    ? { full_buy: 'فول‌بای', half_buy: 'نیم‌بای', force: 'فورس', eco: 'اکو', pistol: 'پیستول' }
+    : { full_buy: 'Full Buy', half_buy: 'Half Buy', force: 'Force', eco: 'Eco', pistol: 'Pistol' };
+  return labels[key] || tierRaw;
+}
+
+/**
+ * Extracts transparent, perspective-aligned driver badges (manpower, bomb/clock, economy, HP/kit, map bias)
+ * plus optional team-objective note for bomb plant/defuse events.
+ */
+export function buildWinProbFactorChips(ctx = {}, locale = 'en', dict = SWING_COPY[locale === 'fa' ? 'fa' : 'en']) {
+  const safeLocale = locale === 'fa' ? 'fa' : 'en';
+  const safeDict = dict || SWING_COPY[safeLocale];
+  const viewSide = normalizeSide(ctx.viewSide) || 'CT';
+  const viewSign = viewSide === 'T' ? -1 : 1;
+  const f = ctx.factors && typeof ctx.factors === 'object' ? ctx.factors : null;
+  const chips = [];
+
+  const aliveCt = toFiniteNumber(ctx.aliveCt);
+  const aliveT = toFiniteNumber(ctx.aliveT);
+  if (aliveCt !== null && aliveT !== null) {
+    const myAlive = viewSide === 'T' ? aliveT : aliveCt;
+    const enemyAlive = viewSide === 'T' ? aliveCt : aliveT;
+    const myDisp = formatNumber(myAlive, safeLocale, 0);
+    const enemyDisp = formatNumber(enemyAlive, safeLocale, 0);
+    const stateStr = `${myDisp}v${enemyDisp}`;
+    const baseCt = toFiniteNumber(f?.base_ct_pct);
+    const baseView = baseCt !== null ? round1(viewSide === 'T' ? 100 - baseCt : baseCt) : null;
+    const manText = baseView !== null
+      ? copyText(
+          safeLocale,
+          'swingChart.factorManpowerBase',
+          safeDict.factorManpowerBase(stateStr, formatNumber(baseView, safeLocale, 0)),
+          { state: stateStr, pct: formatNumber(baseView, safeLocale, 0) }
+        )
+      : copyText(safeLocale, 'swingChart.factorManpower', safeDict.factorManpower(stateStr), { state: stateStr });
+    const tone = myAlive > enemyAlive ? 'pos' : myAlive < enemyAlive ? 'neg' : 'neutral';
+    chips.push({ key: 'manpower', text: manText, tone });
+  }
+
+  const timePctView = f && toFiniteNumber(f.time_pct) !== null ? round1(Number(f.time_pct) * viewSign) : null;
+  const c4Left = toFiniteNumber(f?.c4_time_remaining_sec);
+  const roundLeft = toFiniteNumber(f?.round_time_remaining_sec);
+  if (ctx.bombPlanted) {
+    if (c4Left !== null) {
+      const sDisp = formatNumber(c4Left, safeLocale, 1);
+      const baseLbl = copyText(safeLocale, 'swingChart.factorClockC4', safeDict.factorClockC4(sDisp), { s: sDisp });
+      const adjTxt = timePctView !== null && Math.abs(timePctView) >= 0.5 ? ` (${formatSignedSwing(timePctView, safeLocale, 1)})` : '';
+      const tone = timePctView !== null && Math.abs(timePctView) >= 0.5
+        ? (timePctView > 0 ? 'pos' : 'neg')
+        : 'warn';
+      chips.push({ key: 'clock', text: `${baseLbl}${adjTxt}`, tone });
+    } else {
+      chips.push({
+        key: 'clock',
+        text: copyText(safeLocale, 'swingChart.factorClockBomb', safeDict.factorClockBomb),
+        tone: 'warn',
+      });
+    }
+  } else if (roundLeft !== null) {
+    if (roundLeft < 35 || (timePctView !== null && Math.abs(timePctView) >= 0.5)) {
+      const sDisp = formatNumber(roundLeft, safeLocale, 1);
+      const baseLbl = copyText(safeLocale, 'swingChart.factorClockRound', safeDict.factorClockRound(sDisp), { s: sDisp });
+      const adjTxt = timePctView !== null && Math.abs(timePctView) >= 0.5 ? ` (${formatSignedSwing(timePctView, safeLocale, 1)})` : '';
+      const tone = timePctView !== null && Math.abs(timePctView) >= 0.5 ? (timePctView > 0 ? 'pos' : 'neg') : 'neutral';
+      chips.push({ key: 'clock', text: `${baseLbl}${adjTxt}`, tone });
+    } else if (ctx.eventType === 'start') {
+      chips.push({
+        key: 'clock',
+        text: copyText(safeLocale, 'swingChart.factorClockNormal', safeDict.factorClockNormal),
+        tone: 'neutral',
+      });
+    }
+  }
+
+  const econView = f && toFiniteNumber(f.econ_pct) !== null ? round1(Number(f.econ_pct) * viewSign) : null;
+  if (econView !== null && Math.abs(econView) >= 0.5) {
+    const valStr = formatSignedSwing(econView, safeLocale, 1);
+    chips.push({
+      key: 'econ',
+      text: copyText(safeLocale, 'swingChart.factorEcon', safeDict.factorEcon(valStr), { val: valStr }),
+      tone: econView > 0 ? 'pos' : 'neg',
+    });
+  } else if (ctx.buyTier) {
+    const tierTxt = formatBuyTierDisplay(ctx.buyTier, safeLocale);
+    chips.push({
+      key: 'econ',
+      text: copyText(safeLocale, 'swingChart.factorBuyTier', safeDict.factorBuyTier(tierTxt), { tier: tierTxt }),
+      tone: 'neutral',
+    });
+  } else if (econView === 0 && ctx.eventType === 'start') {
+    chips.push({
+      key: 'econ',
+      text: copyText(safeLocale, 'swingChart.factorEconBalanced', safeDict.factorEconBalanced),
+      tone: 'neutral',
+    });
+  }
+
+  const ctHp = toFiniteNumber(f?.ct_hp_total);
+  const tHp = toFiniteNumber(f?.t_hp_total);
+  const hpView = f && toFiniteNumber(f.hp_pct) !== null ? round1(Number(f.hp_pct) * viewSign) : null;
+  if (ctHp !== null && tHp !== null && (ctHp > 0 || tHp > 0)) {
+    const myHp = viewSide === 'T' ? tHp : ctHp;
+    const enemyHp = viewSide === 'T' ? ctHp : tHp;
+    const myHpStr = formatNumber(myHp, safeLocale, 0);
+    const enHpStr = formatNumber(enemyHp, safeLocale, 0);
+    const hpBase = copyText(safeLocale, 'swingChart.factorHp', safeDict.factorHp(myHpStr, enHpStr), { my: myHpStr, enemy: enHpStr });
+    const adjTxt = hpView !== null && Math.abs(hpView) >= 0.5 ? ` (${formatSignedSwing(hpView, safeLocale, 1)})` : '';
+    const tone = hpView !== null && Math.abs(hpView) >= 0.5 ? (hpView > 0 ? 'pos' : 'neg') : 'neutral';
+    if (ctx.eventType !== 'start' || Math.abs(hpView || 0) >= 0.5) {
+      chips.push({ key: 'hp', text: `${hpBase}${adjTxt}`, tone });
+    }
+  }
+
+  const kitView = f && toFiniteNumber(f.kit_pct) !== null ? round1(Number(f.kit_pct) * viewSign) : null;
+  if (ctx.bombPlanted && f && (f.ct_has_kit === true || f.ct_has_kit === false)) {
+    const kitBase = f.ct_has_kit
+      ? copyText(safeLocale, 'swingChart.factorKitYes', safeDict.factorKitYes)
+      : copyText(safeLocale, 'swingChart.factorKitNo', safeDict.factorKitNo);
+    const adjTxt = kitView !== null && Math.abs(kitView) >= 0.5 ? ` (${formatSignedSwing(kitView, safeLocale, 1)})` : '';
+    const tone = kitView !== null && Math.abs(kitView) >= 0.5 ? (kitView > 0 ? 'pos' : 'neg') : 'neutral';
+    chips.push({ key: 'kit', text: `${kitBase}${adjTxt}`, tone });
+  }
+
+  const mapView = f && toFiniteNumber(f.map_bias_pct) !== null ? round1(Number(f.map_bias_pct) * viewSign) : null;
+  if (mapView !== null && Math.abs(mapView) >= 0.5) {
+    const valStr = formatSignedSwing(mapView, safeLocale, 1);
+    chips.push({
+      key: 'map',
+      text: copyText(safeLocale, 'swingChart.factorMap', safeDict.factorMap(valStr), { val: valStr }),
+      tone: mapView > 0 ? 'pos' : 'neg',
+    });
+  }
+
+  const isObjectiveEvent = ctx.eventType === 'bomb_planted' || ctx.eventType === 'bomb_defused';
+  const note = isObjectiveEvent
+    ? copyText(safeLocale, 'swingChart.teamObjectiveNote', safeDict.teamObjectiveNote)
+    : '';
+
+  return { chips, note };
+}
+
+function renderFactorChipsHtml(chips = []) {
+  if (!Array.isArray(chips) || !chips.length) return '';
+  return chips
+    .map((c) => {
+      const toneCls = c.tone === 'pos' ? ' is-pos' : c.tone === 'neg' ? ' is-neg' : c.tone === 'warn' ? ' is-warn' : '';
+      return `<span class="cs2-swing__factor${toneCls}" data-factor-key="${esc(c.key || '')}">${esc(c.text || '')}</span>`;
+    })
+    .join('');
+}
+
 function buildRoundTooltipRecord(round, locale, dict) {
   const nDisp = locale === 'fa' ? toPersianDigits(String(round.roundNumber)) : round.roundNumber;
   const rLabel = copyText(locale, 'swingChart.roundLabel', dict.roundLabel(round.roundNumber), { n: nDisp });
@@ -715,6 +912,26 @@ function buildRoundTooltipRecord(round, locale, dict) {
     metaParts.push(copyText(locale, 'swingChart.turningPointTag', dict.turningPointTag));
   }
 
+  const pts = Array.isArray(round.timeline?.points) ? round.timeline.points : [];
+  const driverPt =
+    (round.topEvent?.eventId && pts.find((p) => p.eventId === round.topEvent.eventId)) ||
+    (round.topEvent?.tick != null && pts.find((p) => p.tick === Math.round(round.topEvent.tick))) ||
+    pts[0] ||
+    null;
+  const { chips: factors, note } = buildWinProbFactorChips(
+    {
+      viewSide: round.viewSide,
+      aliveCt: driverPt?.aliveCt ?? null,
+      aliveT: driverPt?.aliveT ?? null,
+      bombPlanted: Boolean(driverPt?.bombPlanted),
+      factors: driverPt?.factors || null,
+      eventType: round.topEvent?.eventType || driverPt?.eventType || 'start',
+      buyTier: round.focusBuyTier || null,
+    },
+    locale,
+    dict
+  );
+
   return {
     roundIndex: round.index,
     roundNumber: round.roundNumber,
@@ -722,6 +939,7 @@ function buildRoundTooltipRecord(round, locale, dict) {
     startTick: round.startTick,
     liveStartTick: round.liveStartTick,
     viewSide: round.viewSide,
+    focusBuyTier: round.focusBuyTier || null,
     won: round.won,
     winLabel: round.won === true
       ? copyText(locale, 'swingChart.winBadge', dict.winBadge)
@@ -732,6 +950,8 @@ function buildRoundTooltipRecord(round, locale, dict) {
     swingText,
     title: `${rLabel} · ${sideText}`,
     meta: metaParts.join(' · '),
+    factors,
+    note,
     topEvent: round.topEvent
       ? {
           eventType: round.topEvent.eventType || null,
@@ -768,11 +988,27 @@ function buildEventTooltipRecord(round, pt, locale, dict) {
     parts.push(`ΔP ${formatSignedSwing(pt.deltaViewPct, locale, 1)}`);
   }
 
+  const { chips: factors, note } = buildWinProbFactorChips(
+    {
+      viewSide: round.viewSide,
+      aliveCt: pt.aliveCt,
+      aliveT: pt.aliveT,
+      bombPlanted: Boolean(pt.bombPlanted),
+      factors: pt.factors || null,
+      eventType: pt.eventType,
+      buyTier: round.focusBuyTier || null,
+    },
+    locale,
+    dict
+  );
+
   return {
     title: `${rLabel} · ${evLabel}`,
     value: formatPctValue(pt.viewProbPct, locale, 1),
     tone: pt.deltaViewPct > 0 ? 'positive' : pt.deltaViewPct < 0 ? 'negative' : 'neutral',
     meta: parts.join(' · '),
+    factors,
+    note,
   };
 }
 
@@ -1126,6 +1362,8 @@ function renderInnerMarkup(input, options = {}) {
             <span class="cs2-swing__tip-val num" data-swing-tip-val>${esc(initialTip.swingText)}</span>
           </div>
           <div class="cs2-swing__tip-meta num" data-swing-tip-meta>${esc(initialTip.meta)}</div>
+          <div class="cs2-swing__tip-factors num" data-swing-tip-factors aria-label="${esc(copyText(locale, 'swingChart.factorsGroupLabel', dict.factorsGroupLabel))}"${initialTip.factors?.length ? '' : ' hidden'}>${renderFactorChipsHtml(initialTip.factors)}</div>
+          <div class="cs2-swing__tip-note" data-swing-tip-note${initialTip.note ? '' : ' hidden'}>${esc(initialTip.note || '')}</div>
         </div>
         ${winProbSectionHtml}
       </div>
@@ -1198,6 +1436,8 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
   const tipResEl = root.querySelector('[data-swing-tip-res]');
   const tipValEl = root.querySelector('[data-swing-tip-val]');
   const tipMetaEl = root.querySelector('[data-swing-tip-meta]');
+  const tipFactorsEl = root.querySelector('[data-swing-tip-factors]');
+  const tipNoteEl = root.querySelector('[data-swing-tip-note]');
   const wpWrapEl = root.querySelector('[data-swing-wp-wrap]');
   const wpSubEl = root.querySelector('[data-wp-subtitle]');
   const replayBtnEl = root.querySelector('[data-swing-replay-btn]');
@@ -1205,11 +1445,26 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
 
   let activeRoundIndex = Number.isInteger(payload?.activeRoundIndex) ? payload.activeRoundIndex : 0;
 
+  const updateTooltipBreakdown = (factors = [], note = '') => {
+    if (tipFactorsEl) {
+      const list = Array.isArray(factors) ? factors : [];
+      tipFactorsEl.hidden = list.length === 0;
+      const renderedHtml = renderFactorChipsHtml(list);
+      tipFactorsEl.innerHTML = renderedHtml;
+    }
+    if (tipNoteEl) {
+      const noteTxt = String(note || '').trim();
+      tipNoteEl.hidden = !noteTxt;
+      tipNoteEl.textContent = noteTxt;
+    }
+  };
+
   const applyRoundTooltip = (roundRec) => {
     if (!roundRec) return;
     if (tipTitleEl) tipTitleEl.textContent = roundRec.title || '';
     if (tipValEl) tipValEl.textContent = roundRec.swingText || '—';
     if (tipMetaEl) tipMetaEl.textContent = roundRec.meta || '';
+    updateTooltipBreakdown(roundRec.factors, roundRec.note);
     if (tipEl) {
       tipEl.classList.remove('is-positive', 'is-negative', 'is-neutral');
       if (roundRec.swingPct > 0) tipEl.classList.add('is-positive');
@@ -1291,6 +1546,7 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
     if (tipTitleEl) tipTitleEl.textContent = evTip.title;
     if (tipValEl) tipValEl.textContent = evTip.value;
     if (tipMetaEl) tipMetaEl.textContent = evTip.meta;
+    updateTooltipBreakdown(evTip.factors, evTip.note);
     if (tipEl) {
       tipEl.classList.remove('is-positive', 'is-negative', 'is-neutral');
       tipEl.classList.add(`is-${evTip.tone}`);
@@ -1372,8 +1628,9 @@ export function bindSwingChartInteractions(rootEl, callbacks = {}) {
           <ul class="cs2-info-modal-list">
             <li><strong>${esc(isFa ? 'ستون سبز (+Swing):' : 'Green Bar (+Swing):')}</strong> ${esc(isFa ? 'افزایش شانس برد مسابقه در پایان آن راند (برد یا تغییر کفهٔ اکونومی/مومنتوم).' : 'Win probability increased by the end of the round.')}</li>
             <li><strong>${esc(isFa ? 'ستون قرمز (−Swing):' : 'Red Bar (−Swing):')}</strong> ${esc(isFa ? 'کاهش شانس برد مسابقه (باخت راند یا از دست رفتن راند حساس).' : 'Win probability dropped during that round.')}</li>
+            <li><strong>${esc(isFa ? 'عوامل مؤثر هر نقطه (مدل v6):' : 'Point Drivers (v6 Model):')}</strong> ${esc(isFa ? 'در زیر هر نقطهٔ تایم‌لاین و راند، سهم نفرات زنده، ساعت راند / تایمر C4، اختلاف اقتصاد (تا ±۲۲٪)، اختلاف HP، کیت دیفیوز و تعادل مپ به‌صورت شفاف نمایش داده می‌شود.' : 'Below each timeline node or round tooltip, live manpower, round/C4 clock, economy edge (up to ±22%), alive HP gap, defuse kit, and map bias are broken down.')}</li>
             <li><strong>${esc(isFa ? 'نقطهٔ نارنجی (راند سرنوشت‌ساز):' : 'Amber Dot (Turning Point):')}</strong> ${esc(isFa ? 'راندی که مسیر مسابقه را به‌طور جدی عوض کرده است.' : 'A pivotal round that shifted match momentum.')}</li>
-            <li><strong>${esc(isFa ? 'نمای تیمی / تأثیر فردی من:' : 'Team / My Impact Mode:')}</strong> ${esc(isFa ? 'در حالت «تأثیر فردی من»، تغییر شانس برد ناشی از کیل‌ها، مرگ‌ها و اکشن‌های مستقیم خودتان در هر راند جدا می‌شود.' : 'My Impact isolates the win-probability delta directly linked to your own kills, deaths, and key actions.')}</li>
+            <li><strong>${esc(isFa ? 'نمای تیمی / تأثیر فردی من:' : 'Team / My Impact Mode:')}</strong> ${esc(isFa ? 'در حالت «تأثیر فردی من»، تغییر شانس برد ناشی از کیل‌ها، مرگ‌ها و اکشن‌های مستقیم خودتان در هر راند جدا می‌شود (با برچسب توضیح مشارکت تیمی برای پلنت و دیفیوز).' : 'My Impact isolates the win-probability delta directly linked to your own kills, deaths, and key actions, with a team-execution note on bomb plants/defuses.')}</li>
             <li><strong>${esc(isFa ? 'منحنی احتمال برد درون راند:' : 'Intra-Round Curve:')}</strong> ${esc(isFa ? 'روی ستون هر راند کلیک کنید تا نمودار انتخاب بماند و منحنی همان راند زیرش نمایش داده شود؛ سپس با دکمهٔ «پخش ۲بعدی» رادار آن راند باز می‌شود.' : 'Click any round bar to keep it selected and inspect its timeline curve below; then click 2D Replay to open the radar.')}</li>
           </ul>
           <div class="match-edit-actions">

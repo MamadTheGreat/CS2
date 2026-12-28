@@ -664,6 +664,8 @@
       "properties": {
         "attempts": { "$ref": "#/$defs/nullableInt" },
         "wins": { "$ref": "#/$defs/nullableInt" },
+        "saves": { "$ref": "#/$defs/nullableInt" },
+        "losses": { "$ref": "#/$defs/nullableInt" },
         "win_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 }
       }
     },
@@ -673,6 +675,8 @@
       "properties": {
         "attempts": { "$ref": "#/$defs/nullableInt" },
         "wins": { "$ref": "#/$defs/nullableInt" },
+        "saves": { "$ref": "#/$defs/nullableInt" },
+        "losses": { "$ref": "#/$defs/nullableInt" },
         "win_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
         "1v1": { "$ref": "#/$defs/clutchBracket" },
         "1v2": { "$ref": "#/$defs/clutchBracket" },
@@ -1198,7 +1202,8 @@
             "team_id": { "$ref": "#/$defs/nullableString" },
             "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
             "situation": { "type": "string", "enum": ["1v1", "1v2", "1v3+"] },
-            "won": { "type": "boolean" }
+            "won": { "type": "boolean" },
+            "outcome": { "type": ["string", "null"], "enum": ["won", "saved", "lost", null] }
           }
         },
         "is_turning_point": { "type": "boolean" },

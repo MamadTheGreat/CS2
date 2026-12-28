@@ -3966,6 +3966,50 @@ body.is-modal-open {
   line-height: 1.45;
 }
 
+.cs2-swing__tip-factors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 4px;
+}
+
+.cs2-swing__factor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 2px;
+  padding-inline: 7px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+.cs2-swing__factor.is-pos {
+  border-color: rgba(200, 243, 107, 0.35);
+  color: var(--sw-pos);
+}
+
+.cs2-swing__factor.is-neg {
+  border-color: rgba(255, 98, 105, 0.35);
+  color: var(--sw-neg);
+}
+
+.cs2-swing__factor.is-warn {
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #f59e0b;
+}
+
+.cs2-swing__tip-note {
+  margin-block-start: 4px;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
 .cs2-swing__wp-panel {
   display: flex;
   flex-direction: column;

@@ -10,6 +10,7 @@ import {
   normalizeReasonLabel,
   cleanWeaponSlug,
   classifyUtilityWeapon,
+  isBallisticWeaponSlug,
   classifyHitgroupBucket,
   resolveDossierTeamRoster,
   normalizeCalloutHotspots,
@@ -21,6 +22,13 @@ import {
   normalizeTeamEconomySummaryV2,
   normalizeHitgroupBreakdownV4,
   normalizeAimMechanicsV4,
+  calcHsPercentNullSafe,
+  calcAdrNullSafe,
+  calcKdNullSafe,
+  calcKastPercentNullSafe,
+  calcOpeningDuelSummaryNullSafe,
+  isValidOpeningKillEvent,
+  calcTradeSummaryNullSafe,
 } from './normalizers.js';
 
 export function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDataReliable = true) {
@@ -456,26 +464,35 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
       const rEvs = Array.isArray(dr.events) ? [...dr.events].sort((a, b) => num(a.tick) - num(b.tick)) : [];
       eventsByRound.set(rn, rEvs);
 
-      const killsInRound = rEvs.filter((e) => {
-        if (e.type !== 'kill' || e.data?.credits_player_kill_stat === false || e.data?.teamkill === true) return false;
-        const aId = e.actor_id ? String(e.actor_id) : '';
-        const vId = Array.isArray(e.target_ids) && e.target_ids[0] ? String(e.target_ids[0]) : '';
-        if (aId && vId && aId === vId) return false;
-        const aTm = aId ? roster.playerTeamById.get(aId) : null;
-        const vTm = vId ? roster.playerTeamById.get(vId) : null;
-        if (aTm && vTm && aTm === vTm) return false;
-        if (!aTm && !vTm && e.side && e.data?.victim_side && e.side === e.data.victim_side) return false;
-        return true;
-      });
-      const bombPlanted = rEvs.some((e) => e.type === 'bomb' && (e.data?.event === 'planted' || e.data?.action === 'planted')) || Boolean(ovr?.bomb_plant_callout);
-      const bombDefused = rEvs.some((e) => e.type === 'bomb' && (e.data?.event === 'defused' || e.data?.action === 'defused'));
+      const killsInRound = rEvs.filter((e) => isValidOpeningKillEvent(e, {
+        resolveTeam: (id) => roster.playerTeamById.get(String(id)) || null,
+      }));
+      const isCompletedBombAction = (e, kind) => {
+        if (!e) return false;
+        const evType = String(e.type || '').toLowerCase();
+        if (evType === `bomb_${kind}` || evType === `bomb_${kind}ed`) return true;
+        if (evType !== 'bomb') return false;
+        const evName = String(e.data?.event || e.data?.action || e.event || '').toLowerCase();
+        return evName.includes(kind) && !evName.includes('begin') && !evName.includes('abort');
+      };
+      const reasonStrLow = String(reasonRaw || '').toLowerCase();
+      const bombDefused = rEvs.some((e) => isCompletedBombAction(e, 'defus'))
+        || reasonStrLow.includes('defus')
+        || Number(reasonRaw) === 7;
+      const bombPlanted = rEvs.some((e) => isCompletedBombAction(e, 'plant'))
+        || Boolean(ovr?.bomb_plant_callout)
+        || bombDefused
+        || reasonStrLow.includes('exploded')
+        || reasonStrLow.includes('target_bombed')
+        || Number(reasonRaw) === 1;
       const firstKill = killsInRound[0] || null;
       const specialTags = Array.isArray(ovr?.economy_special_tags)
         ? ovr.economy_special_tags
         : (Array.isArray(dr?.economy?.special_tags) ? dr.economy.special_tags : []);
+      const hasTeamBuyCats = Boolean(ovr?.economy_tag_by_team && Object.keys(ovr.economy_tag_by_team).length > 0);
       const isPistol = specialTags.includes('pistol_round')
         ? true
-        : (specialTags.length > 0 && ovr?.economy_tag_by_team
+        : (hasTeamBuyCats
             ? Object.values(ovr.economy_tag_by_team).includes('pistol')
             : (hasKnifePrefix ? (liveRoundOrdinal === 1 || liveRoundOrdinal === 13) : (rn === 1 || rn === 13)));
       if (isPistol) pistolRoundNumbers.push(rn);
@@ -584,14 +601,22 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
 
       for (let i = 0; i < killsInRound.length; i++) {
         const k1 = killsInRound[i];
-        const v1 = Array.isArray(k1.target_ids) ? k1.target_ids[0] : null;
+        const v1 = Array.isArray(k1.target_ids) ? String(k1.target_ids[0] || '') : '';
+        const v1Team = v1 ? (roster.playerTeamById.get(v1) || null) : null;
         for (let j = i + 1; j < killsInRound.length; j++) {
           const k2 = killsInRound[j];
-          if (num(k2.tick) - num(k1.tick) > tradeWindowTicks) break;
-          const v2 = Array.isArray(k2.target_ids) ? k2.target_ids[0] : null;
-          if (v2 && v2 === k1.actor_id && k2.side && k2.side === k1.data?.victim_side) {
+          const dt = num(k2.tick) - num(k1.tick);
+          if (dt < 0) continue;
+          if (dt > tradeWindowTicks) break;
+          const v2 = Array.isArray(k2.target_ids) ? String(k2.target_ids[0] || '') : '';
+          const a2 = k2.actor_id ? String(k2.actor_id) : '';
+          const a2Team = a2 ? (roster.playerTeamById.get(a2) || null) : null;
+          const sameTeamTrade = (a2Team && v1Team)
+            ? a2Team === v1Team
+            : Boolean(k2.side && k1.data?.victim_side && k2.side === k1.data.victim_side);
+          if (v2 && v2 === String(k1.actor_id || '') && a2 !== v1 && sameTeamTrade) {
             tradedVictimEvents.add(k1);
-            const tEntry = ensurePR(String(k2.actor_id));
+            const tEntry = ensurePR(a2);
             if (tEntry) tEntry.tk += 1;
             break;
           }
@@ -806,7 +831,9 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
       let effectiveEnemyBlinds = 0;
       let enemyBlindDurSum = 0;
       let teamBlinds = 0;
+      let teamBlindDurSum = 0;
       let selfBlinds = 0;
+      let selfBlindDurSum = 0;
       const teamBlindRounds = {};
 
       for (const [rn, rEvs] of eventsByRound.entries()) {
@@ -832,8 +859,10 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
               if (ev.data?.headshot) killHsWeapons[w] = (killHsWeapons[w] || 0) + 1;
             }
             if (vPid === pid) {
-              deathsTotal += 1;
-              if (tradedVictimEvents.has(ev)) deathsTraded += 1;
+              if (isCredited) {
+                deathsTotal += 1;
+                if (tradedVictimEvents.has(ev)) deathsTraded += 1;
+              }
               const kw = cleanWeaponSlug(ev.weapon_id);
               killedByWeapons[kw] = (killedByWeapons[kw] || 0) + 1;
               const killerName = resolveDossierActorLabel(aPid, lookup) || aPid;
@@ -850,26 +879,42 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
               const w = cleanWeaponSlug(ev.weapon_id);
               if (w.includes('hegrenade')) heDamage += dmgH;
               else if (w.includes('inferno') || w.includes('molotov') || w.includes('incgrenade')) molotovDamage += dmgH;
-              const hg = classifyHitgroupBucket(ev.data?.hitgroup);
+              const hg = isBallisticWeaponSlug(w) ? classifyHitgroupBucket(ev.data?.hitgroup) : null;
               if (hg && dmgH > 0) {
                 hitgroups[hg] += dmgH;
                 hitgroupDmgTotal += dmgH;
               }
             }
           } else if (ev.type === 'blind' && aPid === pid) {
-            const dur = num(ev.data?.duration_seconds ?? ev.data?.duration);
+            const dur = Math.max(0, num(ev.data?.duration_seconds ?? ev.data?.duration));
+            const countsAsBlind = dur >= 0.1;
+            const aTeam = roster.playerTeamById.get(pid) || null;
+            const vTeam = vPid ? (roster.playerTeamById.get(vPid) || null) : null;
+            const aSide = ev.side || ev.data?.attacker_side;
+            const vSide = ev.data?.victim_side;
+            const isSameTeamBlind = Boolean(
+              vPid && vPid !== pid && ((aTeam && vTeam) ? aTeam === vTeam : (aSide && vSide && aSide === vSide))
+            );
             if (vPid === pid) {
-              selfBlinds += 1;
-              if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).selfBlinds += 1;
-            } else if (ev.side && ev.side === ev.data?.victim_side) {
-              teamBlinds += 1;
-              teamBlindRounds[rn] = (teamBlindRounds[rn] || 0) + 1;
-              if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).teamBlinds += 1;
-            } else {
-              enemyBlinds += 1;
+              selfBlindDurSum += dur;
+              if (countsAsBlind) {
+                selfBlinds += 1;
+                if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).selfBlinds += 1;
+              }
+            } else if (isSameTeamBlind) {
+              teamBlindDurSum += dur;
+              if (countsAsBlind) {
+                teamBlinds += 1;
+                teamBlindRounds[rn] = (teamBlindRounds[rn] || 0) + 1;
+                if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).teamBlinds += 1;
+              }
+            } else if (vPid) {
               enemyBlindDurSum += dur;
-              if (dur >= 1.2) effectiveEnemyBlinds += 1;
-              if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).enemyBlinds += 1;
+              if (countsAsBlind) {
+                enemyBlinds += 1;
+                if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).enemyBlinds += 1;
+              }
+              if (dur >= 1.0) effectiveEnemyBlinds += 1;
             }
           }
         });
@@ -912,7 +957,8 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
         teamBuckets.get(teamId).utilityDamage += effTotalUtilDamage;
       }
 
-      const roundsPlayed = Math.max(1, num(st.rounds_played) || nonKnifeRounds.length);
+      const rawRoundsPlayed = st.rounds_played != null ? num(st.rounds_played) : nonKnifeRounds.length;
+      const roundsPlayed = Math.max(0, Math.round(rawRoundsPlayed));
       const totalKills = st.kills != null ? num(st.kills) : (ct.kills + t.kills);
       const totalDeaths = st.deaths != null ? num(st.deaths) : (ct.deaths + t.deaths);
       const totalHsKills = st.headshot_kills != null ? num(st.headshot_kills) : (ct.hs + t.hs);
@@ -927,19 +973,34 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
         ? num(pUtilV2.self_blinds)
         : (st.self_blinds != null && !deepRounds.length ? num(st.self_blinds) : selfBlinds);
       const effEffectiveBlindsOut = pUtilV2?.effective_blinds != null ? num(pUtilV2.effective_blinds) : effectiveEnemyBlinds;
-      const effEnemyBlindDurTotal = pUtilV2?.enemy_blind_duration_seconds != null ? num(pUtilV2.enemy_blind_duration_seconds) : enemyBlindDurSum;
-      const effTeamBlindDurTotal = pUtilV2?.team_blind_duration_seconds != null ? num(pUtilV2.team_blind_duration_seconds) : null;
+      const effEnemyBlindDurTotal = pUtilV2?.enemy_blind_duration_seconds != null
+        ? num(pUtilV2.enemy_blind_duration_seconds)
+        : (pUtilV2?.flash_metrics?.enemy_blind_duration_total_sec != null
+          ? num(pUtilV2.flash_metrics.enemy_blind_duration_total_sec)
+          : enemyBlindDurSum);
+      const effTeamBlindDurTotal = pUtilV2?.team_blind_duration_seconds != null
+        ? num(pUtilV2.team_blind_duration_seconds)
+        : (pUtilV2?.flash_metrics?.team_blind_duration_total_sec != null
+          ? num(pUtilV2.flash_metrics.team_blind_duration_total_sec)
+          : (teamBlinds > 0 || teamBlindDurSum > 0 ? teamBlindDurSum : null));
+      const effSelfBlindDurTotal = pUtilV2?.flash_metrics?.self_blind_duration_total_sec != null
+        ? num(pUtilV2.flash_metrics.self_blind_duration_total_sec)
+        : (selfBlinds > 0 || selfBlindDurSum > 0 ? selfBlindDurSum : null);
+      const effBestFlashThrow = pUtilV2?.flash_metrics?.best_flash_throw || null;
       const effFlashAssists = pUtilV2?.flash_assists != null
         ? num(pUtilV2.flash_assists)
         : (sb.flash_assists != null ? num(sb.flash_assists) : null);
 
       const totalBlinds = effEnemyBlindsOut + effTeamBlindsOut + effSelfBlindsOut;
-      const totalUtilCount = effUtilThrown.flashbang + effUtilThrown.smokegrenade + effUtilThrown.hegrenade + effUtilThrown.molotov_inc;
-      const okTotal = st.opening_kills != null ? num(st.opening_kills) : (ct.ok + t.ok);
-      const odTotal = st.opening_deaths != null ? num(st.opening_deaths) : (ct.od + t.od);
+      const totalUtilCount = effUtilThrown.flashbang + effUtilThrown.smokegrenade + effUtilThrown.hegrenade + effUtilThrown.molotov_inc + (effUtilThrown.decoy || 0);
+      const hasOpeningStream = Boolean(deepRounds.length || st.opening_kills != null || st.opening_deaths != null);
+      const okTotal = hasOpeningStream ? (st.opening_kills != null ? num(st.opening_kills) : (ct.ok + t.ok)) : null;
+      const odTotal = hasOpeningStream ? (st.opening_deaths != null ? num(st.opening_deaths) : (ct.od + t.od)) : null;
+      const openingSummary = calcOpeningDuelSummaryNullSafe(okTotal, odTotal);
       const tkTotal = st.trade_kills != null ? num(st.trade_kills) : (ct.tk + t.tk);
-      const utdTotal = st.untraded_deaths != null ? num(st.untraded_deaths) : Math.max(0, deathsTotal - deathsTraded);
-      const deathsDenom = deathsTotal || totalDeaths;
+      const deathsDenom = deepRounds.length ? deathsTotal : totalDeaths;
+      const utdTotal = st.untraded_deaths != null ? num(st.untraded_deaths) : Math.max(0, deathsDenom - deathsTraded);
+      const tradeSummary = calcTradeSummaryNullSafe(tkTotal, deathsDenom, utdTotal);
 
       const formatSide = (b, v2) => {
         // Hydrate CT/T from authoritative side_splits when deep stream is absent, disconnected (0 rounds), or v2 carries capped damage / disconnected rounds
@@ -968,10 +1029,10 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
             deaths: deathsV,
             assists: num(v2.assists),
             dmg: dmgV,
-            kd: v2.kd_ratio != null ? Math.round(num(v2.kd_ratio) * 100) / 100 : (deathsV ? Math.round((killsV / deathsV) * 100) / 100 : null),
-            adr: v2.adr != null ? Math.round(num(v2.adr) * 10) / 10 : (rPlayed > 0 ? Math.round((dmgV / rPlayed) * 10) / 10 : null),
-            hsPct: killsV > 0 && v2.headshot_kills != null ? Math.round((hsV / killsV) * 100) : null,
-            kastPct: numOrNull(v2.kast_pct),
+            kd: v2.kd_ratio != null ? Math.round(num(v2.kd_ratio) * 100) / 100 : calcKdNullSafe(killsV, deathsV),
+            adr: rPlayed === 0 ? null : (v2.adr != null ? Math.round(num(v2.adr) * 10) / 10 : calcAdrNullSafe(dmgV, rPlayed)),
+            hsPct: v2.headshot_kills != null ? calcHsPercentNullSafe(hsV, killsV) : null,
+            kastPct: rPlayed === 0 ? null : numOrNull(v2.kast_pct),
             openingKills: v2.opening_kills != null ? okV : null,
             openingDeaths: v2.opening_deaths != null ? odV : null,
             openingWinPct: v2.opening_kills != null && v2.opening_deaths != null && okV + odV > 0 ? Math.round((okV / (okV + odV)) * 100) : null,
@@ -979,7 +1040,7 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
             untradedDeaths: numOrNull(v2.untraded_deaths),
             utilityDamage: numOrNull(v2.utility_damage),
             clutchesWon: numOrNull(v2.clutches_won),
-            damageReceivedPerRound: rPlayed > 0 ? Math.round((b.dmgRecv / rPlayed) * 10) / 10 : null,
+            damageReceivedPerRound: calcAdrNullSafe(b.dmgRecv, rPlayed),
             source: 'side_splits_v2',
           };
         }
@@ -990,10 +1051,10 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           deaths: b.deaths,
           assists: b.assists,
           dmg: Math.round(b.dmg * 10) / 10,
-          kd: Math.round((b.deaths ? b.kills / b.deaths : b.kills) * 100) / 100,
-          adr: b.rounds ? Math.round((b.dmg / b.rounds) * 10) / 10 : 0,
-          hsPct: b.kills > 0 ? Math.round((b.hs / b.kills) * 100) : null,
-          kastPct: v2 ? numOrNull(v2.kast_pct) : null,
+          kd: b.rounds > 0 ? calcKdNullSafe(b.kills, b.deaths) : null,
+          adr: calcAdrNullSafe(b.dmg, b.rounds),
+          hsPct: calcHsPercentNullSafe(b.hs, b.kills),
+          kastPct: v2 && b.rounds > 0 ? numOrNull(v2.kast_pct) : null,
           openingKills: b.ok,
           openingDeaths: b.od,
           openingWinPct: b.ok + b.od > 0 ? Math.round((b.ok / (b.ok + b.od)) * 100) : null,
@@ -1001,7 +1062,7 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           untradedDeaths: v2 ? numOrNull(v2.untraded_deaths) : null,
           utilityDamage: v2 ? numOrNull(v2.utility_damage) : null,
           clutchesWon: v2 ? numOrNull(v2.clutches_won) : null,
-          damageReceivedPerRound: b.rounds ? Math.round((b.dmgRecv / b.rounds) * 10) / 10 : 0,
+          damageReceivedPerRound: calcAdrNullSafe(b.dmgRecv, b.rounds),
         };
       };
 
@@ -1081,11 +1142,11 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           kills: totalKills,
           deaths: totalDeaths,
           assists: st.assists != null ? num(st.assists) : (ct.assists + t.assists),
-          kd: Math.round((totalDeaths ? totalKills / totalDeaths : totalKills) * 100) / 100,
+          kd: roundsPlayed === 0 && totalKills === 0 && totalDeaths === 0 ? null : Math.round((totalDeaths ? totalKills / totalDeaths : totalKills) * 100) / 100,
           damage: st.damage_dealt != null ? Math.round(num(st.damage_dealt)) : Math.round(ct.dmg + t.dmg),
-          adr: st.adr != null ? Math.round(num(st.adr) * 10) / 10 : Math.round(((ct.dmg + t.dmg) / roundsPlayed) * 10) / 10,
-          hs_percent: totalKills > 0 ? Math.min(100, Math.round((totalHsKills / totalKills) * 100)) : null,
-          kast_pct: st.kast_pct != null ? Math.round(num(st.kast_pct)) : null,
+          adr: roundsPlayed === 0 ? null : (st.adr != null ? Math.round(num(st.adr) * 10) / 10 : calcAdrNullSafe(ct.dmg + t.dmg, roundsPlayed)),
+          hs_percent: calcHsPercentNullSafe(totalHsKills, totalKills),
+          kast_pct: roundsPlayed === 0 || st.kast_pct == null ? null : Math.round(num(st.kast_pct)),
           mvps: mvpsBySid[sid] != null ? num(mvpsBySid[sid]) : num(sb.mvps),
           clutches_won: clutchesNormV2?.wins != null ? clutchesNormV2.wins : (sb.clutches_won != null ? num(sb.clutches_won) : null),
           utility_damage: effTotalUtilDamage,
@@ -1094,38 +1155,40 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
         ct: formatSide(ct, pSideSplitsV2?.CT),
         t: formatSide(t, pSideSplitsV2?.T),
         openingDuels: {
-          kills: okTotal,
-          deaths: odTotal,
-          diff: okTotal - odTotal,
-          winPct: okTotal + odTotal > 0 ? Math.round((okTotal / (okTotal + odTotal)) * 100) : null,
+          kills: openingSummary.kills,
+          deaths: openingSummary.deaths,
+          diff: openingSummary.diff,
+          winPct: openingSummary.winPct,
           teamWinPctOnOpeningKill: openKillTotal ? Math.round((openKillTeamWins / openKillTotal) * 100) : null,
           teamWinPctOnOpeningDeath: openDeathTotal ? Math.round((openDeathTeamWins / openDeathTotal) * 100) : null,
         },
         trades: {
-          tradeKills: tkTotal,
-          deathsTotal: deathsDenom,
-          deathsTraded: Math.max(0, deathsDenom - utdTotal),
-          untradedDeaths: utdTotal,
-          untradedDeathPct: deathsDenom ? Math.round((utdTotal / deathsDenom) * 100) : 0,
+          tradeKills: tradeSummary.tradeKills,
+          deathsTotal: tradeSummary.deathsTotal,
+          deathsTraded: tradeSummary.deathsTraded,
+          untradedDeaths: tradeSummary.untradedDeaths,
+          untradedDeathPct: tradeSummary.untradedDeathPct,
         },
         flashAudit: {
           flashesThrown: effUtilThrown.flashbang,
           enemyBlinds: effEnemyBlindsOut,
           effectiveEnemyBlinds: effEffectiveBlindsOut,
-          enemyBlindDurationSec: effEnemyBlindsOut > 0 || pUtilV2?.enemy_blind_duration_seconds != null ? Math.round(effEnemyBlindDurTotal * 100) / 100 : null,
+          enemyBlindDurationSec: effEnemyBlindsOut > 0 || pUtilV2?.enemy_blind_duration_seconds != null || pUtilV2?.flash_metrics?.enemy_blind_duration_total_sec != null ? Math.round(effEnemyBlindDurTotal * 100) / 100 : null,
           avgEnemyBlindSec: effEnemyBlindsOut > 0 ? Math.round((effEnemyBlindDurTotal / effEnemyBlindsOut) * 100) / 100 : null,
           teamBlinds: effTeamBlindsOut,
           teamBlindDurationSec: effTeamBlindDurTotal != null ? Math.round(effTeamBlindDurTotal * 100) / 100 : null,
           selfBlinds: effSelfBlindsOut,
+          selfBlindDurationSec: effSelfBlindDurTotal != null ? Math.round(effSelfBlindDurTotal * 100) / 100 : null,
           friendlyBlindPct: totalBlinds ? Math.round(((effTeamBlindsOut + effSelfBlindsOut) / totalBlinds) * 100) : 0,
           flashAssists: effFlashAssists,
+          bestFlashThrow: effBestFlashThrow,
         },
         utilityAudit: {
           ...effUtilThrown,
           totalUtilThrown: totalUtilCount,
-          utilPer10Rounds: Math.round((totalUtilCount / roundsPlayed) * 100) / 10,
+          utilPer10Rounds: roundsPlayed > 0 ? Math.round((totalUtilCount / roundsPlayed) * 100) / 10 : null,
           zeroUtilRounds,
-          zeroUtilRoundsPct: Math.round((zeroUtilRounds / roundsPlayed) * 100),
+          zeroUtilRoundsPct: roundsPlayed > 0 ? Math.round((zeroUtilRounds / roundsPlayed) * 100) : null,
           heDamage: effHeDamage,
           molotovDamage: effMolotovDamage,
           teamUtilityDamage: numOrNull(pUtilV2?.team_utility_damage),
@@ -1136,15 +1199,7 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
         },
         aimAndWeapons: {
           hitgroupDamagePct: (() => {
-            if (hitgroupDmgTotal > 0) {
-              return {
-                head: Math.round((hitgroups.head / hitgroupDmgTotal) * 100),
-                chest: Math.round((hitgroups.chest / hitgroupDmgTotal) * 100),
-                stomach: Math.round((hitgroups.stomach / hitgroupDmgTotal) * 100),
-                limb: Math.round((hitgroups.limb / hitgroupDmgTotal) * 100),
-              };
-            }
-            const dmgV4 = pHitgroupV4?.damage_by_hitgroup;
+            const dmgV4 = pHitgroupV4?.status === 'available' ? pHitgroupV4?.damage_by_hitgroup : null;
             if (dmgV4) {
               const v4Head = num(dmgV4.head);
               const v4Chest = num(dmgV4.chest);
@@ -1159,6 +1214,14 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
                   limb: Math.round((v4Limb / v4Sum) * 100),
                 };
               }
+            }
+            if (hitgroupDmgTotal > 0) {
+              return {
+                head: Math.round((hitgroups.head / hitgroupDmgTotal) * 100),
+                chest: Math.round((hitgroups.chest / hitgroupDmgTotal) * 100),
+                stomach: Math.round((hitgroups.stomach / hitgroupDmgTotal) * 100),
+                limb: Math.round((hitgroups.limb / hitgroupDmgTotal) * 100),
+              };
             }
             return null;
           })(),
@@ -1181,7 +1244,7 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
             rounds: pistol.rounds,
             kills: pistol.kills,
             deaths: pistol.deaths,
-            adr: pistol.rounds ? Math.round((pistol.dmg / pistol.rounds) * 10) / 10 : 0,
+            adr: calcAdrNullSafe(pistol.dmg, pistol.rounds),
           },
           overtime: ot.rounds
             ? {
@@ -1533,7 +1596,10 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
 
   // Legacy cs2-match-dossier path
   const dossier = primaryDoc;
-  const rounds = (Array.isArray(dossier.rounds) ? dossier.rounds : []).filter((r) => !r?.result?.is_knife_round);
+  const allLegacyRounds = Array.isArray(dossier.rounds) ? dossier.rounds : [];
+  const isLegacyKnifeRound = (r) => Boolean(r && (r.is_knife_round === true || r.phase === 'knife' || r?.result?.is_knife_round === true));
+  const hasLegacyKnife = allLegacyRounds.some(isLegacyKnifeRound);
+  const rounds = allLegacyRounds.filter((r) => !isLegacyKnifeRound(r));
   const timeline = Array.isArray(dossier.event_timeline) ? dossier.event_timeline : [];
   const roundInfoMap = new Map();
   const eventsByRound = new Map();
@@ -1545,7 +1611,9 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
   });
 
   const [teamAId, teamBId] = roster.teams.map((t) => t.teamId);
+  let legacyLiveOrdinal = 0;
   rounds.forEach((r) => {
+    legacyLiveOrdinal += 1;
     const rn = Number(r.round_number);
     const votes = { [teamAId]: { CT: 0, T: 0 }, [teamBId]: { CT: 0, T: 0 } };
     (r.players || []).forEach((rp) => {
@@ -1560,21 +1628,22 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
     const winnerTeamId = wSide === 'CT' ? ctTeamId : wSide === 'T' ? tTeamId : null;
     const reasonCode = Number(r?.result?.reason || 0);
     const rEvs = eventsByRound.get(rn) || [];
-    const bombPlanted = rEvs.some((e) => e.type === 'bomb' && e.event === 'planted');
-    const bombDefused = rEvs.some((e) => e.type === 'bomb' && e.event === 'defused');
-    const firstKill = rEvs.find((e) => {
-      if (e.type !== 'kill' || e.credits_player_kill_stat === false || e.teamkill === true) return false;
-      const aId = e.attacker_id ? String(e.attacker_id) : '';
-      const vId = e.victim_id ? String(e.victim_id) : '';
-      if (aId && vId && aId === vId) return false;
-      const aTm = aId ? roster.playerTeamById.get(aId) : null;
-      const vTm = vId ? roster.playerTeamById.get(vId) : null;
-      if (aTm && vTm && aTm === vTm) return false;
-      if (!aTm && !vTm && e.attacker_side && e.victim_side && e.attacker_side === e.victim_side) return false;
-      return true;
-    });
-    const isPistol = rn === 1 || rn === 13;
-    const isOT = rn >= 25;
+    const isLegacyBombAction = (e, kind) => {
+      if (!e) return false;
+      const evType = String(e.type || '').toLowerCase();
+      if (evType === `bomb_${kind}` || evType === `bomb_${kind}ed`) return true;
+      if (evType !== 'bomb') return false;
+      const evName = String(e.event || e.data?.event || e.data?.action || '').toLowerCase();
+      return evName.includes(kind) && !evName.includes('begin') && !evName.includes('abort');
+    };
+    const bombDefused = rEvs.some((e) => isLegacyBombAction(e, 'defus')) || reasonCode === 7;
+    const bombPlanted = rEvs.some((e) => isLegacyBombAction(e, 'plant')) || bombDefused || reasonCode === 1;
+    const rEvsSorted = [...rEvs].sort((a, b) => num(a?.tick) - num(b?.tick));
+    const firstKill = rEvsSorted.find((e) => isValidOpeningKillEvent(e, {
+      resolveTeam: (id) => roster.playerTeamById.get(String(id)) || null,
+    })) || null;
+    const isPistol = hasLegacyKnife ? (legacyLiveOrdinal === 1 || legacyLiveOrdinal === 13) : (rn === 1 || rn === 13);
+    const isOT = r?.phase === 'overtime' || (hasLegacyKnife ? legacyLiveOrdinal >= 25 : rn >= 25);
 
     roundInfoMap.set(rn, {
       roundNumber: rn,
@@ -1636,13 +1705,24 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
   const tradedVictimEvents = new Set();
   for (const [rn, rEvs] of eventsByRound.entries()) {
     if (!roundInfoMap.has(rn)) continue;
-    const kills = rEvs.filter((e) => e.type === 'kill' && e.credits_player_kill_stat !== false).sort((a, b) => num(a.tick) - num(b.tick));
+    const kills = rEvs.filter((e) => isValidOpeningKillEvent(e, {
+      resolveTeam: (id) => roster.playerTeamById.get(String(id)) || null,
+    })).sort((a, b) => num(a.tick) - num(b.tick));
     for (let i = 0; i < kills.length; i++) {
       const k1 = kills[i];
+      const v1 = String(k1.victim_id || '');
+      const v1Team = v1 ? (roster.playerTeamById.get(v1) || null) : null;
       for (let j = i + 1; j < kills.length; j++) {
         const k2 = kills[j];
-        if (num(k2.tick) - num(k1.tick) > tradeWindowTicks) break;
-        if (k2.victim_id === k1.attacker_id && k2.attacker_side && k2.attacker_side === k1.victim_side) {
+        const dt = num(k2.tick) - num(k1.tick);
+        if (dt < 0) continue;
+        if (dt > tradeWindowTicks) break;
+        const a2 = String(k2.attacker_id || '');
+        const a2Team = a2 ? (roster.playerTeamById.get(a2) || null) : null;
+        const sameTeamTrade = (a2Team && v1Team)
+          ? a2Team === v1Team
+          : Boolean(k2.attacker_side && k1.victim_side && k2.attacker_side === k1.victim_side);
+        if (k2.victim_id === k1.attacker_id && a2 !== v1 && sameTeamTrade) {
           tradedVictimEvents.add(k1);
           break;
         }
@@ -1724,7 +1804,7 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
     const killWeapons = {}, killHsWeapons = {}, killedByWeapons = {}, killedByPlayers = {};
     const hitgroups = { head: 0, chest: 0, stomach: 0, limb: 0 };
     let hitgroupDmgTotal = 0, heDamage = 0, molotovDamage = 0, deathsTotal = 0, deathsTraded = 0;
-    let enemyBlinds = 0, effectiveEnemyBlinds = 0, enemyBlindDurSum = 0, teamBlinds = 0, selfBlinds = 0;
+    let enemyBlinds = 0, effectiveEnemyBlinds = 0, enemyBlindDurSum = 0, teamBlinds = 0, teamBlindDurSum = 0, selfBlinds = 0, selfBlindDurSum = 0;
     const teamBlindRounds = {};
 
     timeline.forEach((ev) => {
@@ -1747,8 +1827,10 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           if (ev.headshot) killHsWeapons[w] = (killHsWeapons[w] || 0) + 1;
         }
         if (ev.victim_id === pid) {
-          deathsTotal += 1;
-          if (tradedVictimEvents.has(ev)) deathsTraded += 1;
+          if (isCredited) {
+            deathsTotal += 1;
+            if (tradedVictimEvents.has(ev)) deathsTraded += 1;
+          }
           const kw = cleanWeaponSlug(ev.weapon);
           killedByWeapons[kw] = (killedByWeapons[kw] || 0) + 1;
           const killerName = resolveDossierActorLabel(ev.attacker_id, lookup) || ev.attacker_id;
@@ -1763,23 +1845,38 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           const w = cleanWeaponSlug(ev.weapon);
           if (w.includes('hegrenade')) heDamage += dmgH;
           else if (w.includes('inferno') || w.includes('molotov') || w.includes('incgrenade')) molotovDamage += dmgH;
-          const hg = classifyHitgroupBucket(ev.hitgroup);
+          const hg = isBallisticWeaponSlug(w) ? classifyHitgroupBucket(ev.hitgroup) : null;
           if (hg && dmgH > 0) { hitgroups[hg] += dmgH; hitgroupDmgTotal += dmgH; }
         }
       } else if (ev.type === 'blind' && ev.attacker_id === pid) {
-        const dur = num(ev.duration_seconds);
+        const dur = Math.max(0, num(ev.duration_seconds));
+        const countsAsBlind = dur >= 0.1;
+        const aTeam = roster.playerTeamById.get(pid) || null;
+        const vTeam = ev.victim_id ? (roster.playerTeamById.get(String(ev.victim_id)) || null) : null;
+        const isSameTeamBlind = Boolean(
+          ev.victim_id && ev.victim_id !== pid && ((aTeam && vTeam) ? aTeam === vTeam : (ev.attacker_side && ev.victim_side && ev.attacker_side === ev.victim_side))
+        );
         if (ev.victim_id === pid) {
-          selfBlinds += 1;
-          if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).selfBlinds += 1;
-        } else if (ev.attacker_side && ev.attacker_side === ev.victim_side) {
-          teamBlinds += 1;
-          const rn = Number(ev.round_number);
-          teamBlindRounds[rn] = (teamBlindRounds[rn] || 0) + 1;
-          if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).teamBlinds += 1;
-        } else {
-          enemyBlinds += 1; enemyBlindDurSum += dur;
-          if (dur >= 1.2) effectiveEnemyBlinds += 1;
-          if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).enemyBlinds += 1;
+          selfBlindDurSum += dur;
+          if (countsAsBlind) {
+            selfBlinds += 1;
+            if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).selfBlinds += 1;
+          }
+        } else if (isSameTeamBlind) {
+          teamBlindDurSum += dur;
+          if (countsAsBlind) {
+            teamBlinds += 1;
+            const rn = Number(ev.round_number);
+            teamBlindRounds[rn] = (teamBlindRounds[rn] || 0) + 1;
+            if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).teamBlinds += 1;
+          }
+        } else if (ev.victim_id) {
+          enemyBlindDurSum += dur;
+          if (countsAsBlind) {
+            enemyBlinds += 1;
+            if (teamId && teamBuckets.has(teamId)) teamBuckets.get(teamId).enemyBlinds += 1;
+          }
+          if (dur >= 1.0) effectiveEnemyBlinds += 1;
         }
       }
     });
@@ -1788,19 +1885,19 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
       teamBuckets.get(teamId).utilityDamage += num(agg.utility_damage) || (heDamage + molotovDamage);
     }
 
-    const roundsPlayed = Math.max(1, rounds.length || num(agg.rounds_played));
+    const roundsPlayed = agg.rounds_played != null ? Math.max(0, Math.round(num(agg.rounds_played))) : rounds.length;
     const totalKills = num(agg.kills), totalDeaths = num(agg.deaths);
     const totalBlinds = enemyBlinds + teamBlinds + selfBlinds;
-    const totalUtilCount = utilThrown.flashbang + utilThrown.smokegrenade + utilThrown.hegrenade + utilThrown.molotov_inc;
+    const totalUtilCount = utilThrown.flashbang + utilThrown.smokegrenade + utilThrown.hegrenade + utilThrown.molotov_inc + (utilThrown.decoy || 0);
     const formatSide = (b) => ({
       rounds: b.rounds, kills: b.kills, deaths: b.deaths, assists: b.assists, dmg: Math.round(b.dmg * 10) / 10,
-      kd: Math.round((b.deaths ? b.kills / b.deaths : b.kills) * 100) / 100,
-      adr: b.rounds ? Math.round((b.dmg / b.rounds) * 10) / 10 : 0,
-      hsPct: b.kills > 0 ? Math.round((b.hs / b.kills) * 100) : null,
+      kd: b.rounds > 0 ? calcKdNullSafe(b.kills, b.deaths) : null,
+      adr: calcAdrNullSafe(b.dmg, b.rounds),
+      hsPct: calcHsPercentNullSafe(b.hs, b.kills),
       openingKills: b.ok, openingDeaths: b.od,
       openingWinPct: b.ok + b.od > 0 ? Math.round((b.ok / (b.ok + b.od)) * 100) : null,
       tradeKills: b.tk,
-      damageReceivedPerRound: b.rounds ? Math.round((b.dmgRecv / b.rounds) * 10) / 10 : 0,
+      damageReceivedPerRound: calcAdrNullSafe(b.dmgRecv, b.rounds),
     });
 
     const sortedRounds = [...roundDigests].sort((a, b) => b.impactScore - a.impactScore);
@@ -1824,10 +1921,11 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
       name: displayName, teamId, teamName,
       agg: {
         rounds_played: roundsPlayed, kills: totalKills, deaths: totalDeaths, assists: num(agg.assists),
-        kd: Math.round((totalDeaths ? totalKills / totalDeaths : totalKills) * 100) / 100,
+        kd: roundsPlayed === 0 && totalKills === 0 && totalDeaths === 0 ? null : Math.round((totalDeaths ? totalKills / totalDeaths : totalKills) * 100) / 100,
         damage: agg.dmg != null ? Math.round(num(agg.dmg)) : Math.round(ct.dmg + t.dmg),
-        adr: Math.round(num(agg.adr) * 10) / 10, hs_percent: totalKills > 0 && agg.hs_percent != null ? Math.round(num(agg.hs_percent)) : null,
-        kast_pct: agg.kast != null ? Math.round(num(agg.kast) <= 1 ? num(agg.kast) * 100 : num(agg.kast)) : null,
+        adr: roundsPlayed === 0 ? null : (agg.adr != null ? Math.round(num(agg.adr) * 10) / 10 : calcAdrNullSafe(ct.dmg + t.dmg, roundsPlayed)),
+        hs_percent: totalKills > 0 && agg.hs_percent != null ? Math.min(100, Math.max(0, Math.round(num(agg.hs_percent)))) : null,
+        kast_pct: roundsPlayed === 0 || agg.kast == null ? null : Math.round(num(agg.kast) <= 1 ? num(agg.kast) * 100 : num(agg.kast)),
         mvps: num(agg.mvps), clutches_won: num(agg.clutches_won), utility_damage: num(agg.utility_damage), flash_assists: num(agg.flash_assists),
       },
       ct: formatSide(ct), t: formatSide(t),
@@ -1837,22 +1935,22 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
         teamWinPctOnOpeningKill: openKillTotal ? Math.round((openKillTeamWins / openKillTotal) * 100) : null,
         teamWinPctOnOpeningDeath: openDeathTotal ? Math.round((openDeathTeamWins / openDeathTotal) * 100) : null,
       },
-      trades: {
-        tradeKills: ct.tk + t.tk, deathsTotal, deathsTraded,
-        untradedDeaths: Math.max(0, deathsTotal - deathsTraded),
-        untradedDeathPct: deathsTotal ? Math.round(((deathsTotal - deathsTraded) / deathsTotal) * 100) : 0,
-      },
+      trades: calcTradeSummaryNullSafe(ct.tk + t.tk, deathsTotal, Math.max(0, deathsTotal - deathsTraded)),
       flashAudit: {
         flashesThrown: utilThrown.flashbang, enemyBlinds, effectiveEnemyBlinds,
-        avgEnemyBlindSec: enemyBlinds ? Math.round((enemyBlindDurSum / enemyBlinds) * 100) / 100 : 0,
-        teamBlinds, selfBlinds,
+        enemyBlindDurationSec: enemyBlinds > 0 || enemyBlindDurSum > 0 ? Math.round(enemyBlindDurSum * 100) / 100 : null,
+        avgEnemyBlindSec: enemyBlinds > 0 ? Math.round((enemyBlindDurSum / enemyBlinds) * 100) / 100 : null,
+        teamBlinds,
+        teamBlindDurationSec: teamBlinds > 0 || teamBlindDurSum > 0 ? Math.round(teamBlindDurSum * 100) / 100 : null,
+        selfBlinds,
+        selfBlindDurationSec: selfBlinds > 0 || selfBlindDurSum > 0 ? Math.round(selfBlindDurSum * 100) / 100 : null,
         friendlyBlindPct: totalBlinds ? Math.round(((teamBlinds + selfBlinds) / totalBlinds) * 100) : 0,
         flashAssists: num(agg.flash_assists),
       },
       utilityAudit: {
         ...utilThrown, totalUtilThrown: totalUtilCount,
-        utilPer10Rounds: Math.round((totalUtilCount / roundsPlayed) * 100) / 10,
-        zeroUtilRounds, zeroUtilRoundsPct: Math.round((zeroUtilRounds / roundsPlayed) * 100),
+        utilPer10Rounds: roundsPlayed > 0 ? Math.round((totalUtilCount / roundsPlayed) * 100) / 10 : null,
+        zeroUtilRounds, zeroUtilRoundsPct: roundsPlayed > 0 ? Math.round((zeroUtilRounds / roundsPlayed) * 100) : null,
         heDamage, molotovDamage, knifeShots,
       },
       aimAndWeapons: {
@@ -1861,13 +1959,13 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
           : null,
         hitgroupBreakdown: null,
         aimMechanics: null,
-        topKillWeapons: Object.entries(killWeapons).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([weapon, kills]) => ({ weapon, kills, hsPct: kills > 0 ? Math.round(((killHsWeapons[weapon] || 0) / kills) * 100) : null })),
+        topKillWeapons: Object.entries(killWeapons).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([weapon, kills]) => ({ weapon, kills, hsPct: calcHsPercentNullSafe(killHsWeapons[weapon] || 0, kills) })),
         killedByWeapons: Object.entries(killedByWeapons).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([weapon, count]) => ({ weapon, count })),
         mostKilledByOpponent: Object.entries(killedByPlayers).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([opponent, count]) => ({ opponent, count })),
       },
       phases: {
-        pistol: { rounds: pistol.rounds, kills: pistol.kills, deaths: pistol.deaths, adr: pistol.rounds ? Math.round((pistol.dmg / pistol.rounds) * 10) / 10 : 0 },
-        overtime: ot.rounds ? { rounds: ot.rounds, kills: ot.kills, deaths: ot.deaths, adr: Math.round((ot.dmg / ot.rounds) * 10) / 10 } : null,
+        pistol: { rounds: pistol.rounds, kills: pistol.kills, deaths: pistol.deaths, adr: calcAdrNullSafe(pistol.dmg, pistol.rounds) },
+        overtime: ot.rounds ? { rounds: ot.rounds, kills: ot.kills, deaths: ot.deaths, adr: calcAdrNullSafe(ot.dmg, ot.rounds) } : null,
         multikills,
       },
       notableRounds: { bestRounds, costlyRounds },

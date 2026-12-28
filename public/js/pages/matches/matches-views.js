@@ -1146,7 +1146,7 @@ export function renderAimMechanicsSectionHtml(
       sub:
         am?.crosshair_placement_deg == null
           ? (isFa ? 'نمونه زاویه ناکافی' : 'Insufficient angle sample')
-          : `${fmtSampleDuels(am.sample_duels)} · ${isFa ? 'زاویه کمتر بهتر' : 'Tighter angle is better'}`,
+          : `${fmtSampleDuels(am.crosshair_offset_samples > 0 ? am.crosshair_offset_samples : am.sample_duels)} · ${isFa ? 'زاویه کمتر بهتر' : 'Tighter angle is better'}`,
       cls: '',
     },
     {
@@ -1673,8 +1673,8 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       const k = Number(m.stats?.kills || 0);
       const d = Number(m.stats?.deaths || 0);
       const a = Number(m.stats?.assists || 0);
-      const adr = Number(m.stats?.adr || 0);
-      const hs = Number(m.stats?.hs || 0);
+      const adr = m.stats?.adr != null && m.stats?.adr !== '' && Number.isFinite(Number(m.stats.adr)) ? Number(m.stats.adr) : null;
+      const hs = k > 0 && m.stats?.hs != null && m.stats?.hs !== '' && Number.isFinite(Number(m.stats.hs)) ? Number(m.stats.hs) : null;
       const kd = k / Math.max(1, d);
       const demo = hasDemoArchive(m);
       const customTitle = String(m.title || '').trim();
@@ -1716,8 +1716,8 @@ export function renderArchiveHtml(localState, locale = getLocale()) {
       const k = Number(m.stats?.kills || 0);
       const d = Number(m.stats?.deaths || 0);
       const a = Number(m.stats?.assists || 0);
-      const adr = Number(m.stats?.adr || 0);
-      const hs = Number(m.stats?.hs || 0);
+      const adr = m.stats?.adr != null && m.stats?.adr !== '' && Number.isFinite(Number(m.stats.adr)) ? Number(m.stats.adr) : null;
+      const hs = k > 0 && m.stats?.hs != null && m.stats?.hs !== '' && Number.isFinite(Number(m.stats.hs)) ? Number(m.stats.hs) : null;
       const kd = k / Math.max(1, d);
       const customTitle = String(m.title || '').trim();
       const banChip = renderMatchBanChip(m.id);
@@ -1931,7 +1931,7 @@ export function renderSideMetricCard(title, sideData, accentCls, isFa, variant =
                <div class="match-kv"><span>K/D Ratio</span><b>${esc(sideData.kd_ratio == null ? '—' : fmtNum(sideData.kd_ratio, 2))}</b></div>
                <div class="match-kv"><span>ADR</span><b>${esc(sideData.adr == null ? '—' : fmtNum(sideData.adr, 1))}</b></div>
                <div class="match-kv"><span>KAST</span><b>${esc(sideData.kast_pct == null ? '—' : fmtPct(sideData.kast_pct, 1))}</b></div>
-               <div class="match-kv"><span>Opening</span><b>${esc(fmtDigits(`${sideData.opening_kills ?? 0} / ${sideData.opening_deaths ?? 0}`))}</b></div>`
+               <div class="match-kv"><span>Opening</span><b>${esc(sideData.opening_kills == null && sideData.opening_deaths == null ? '—' : fmtDigits(`${sideData.opening_kills ?? 0} / ${sideData.opening_deaths ?? 0}`))}</b></div>`
         }
       </div>
     </article>`;
@@ -2280,8 +2280,8 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
           const c = catsObj?.[k] || {};
           return `<tr>
             <td><strong>${esc(lbl)}</strong></td>
-            <td class="col-num">${esc(fmtDigits(c.rounds ?? 0))}</td>
-            <td class="col-num">${esc(fmtDigits(c.wins ?? 0))}</td>
+            <td class="col-num">${esc(c.rounds == null ? '—' : fmtDigits(c.rounds))}</td>
+            <td class="col-num">${esc(c.wins == null ? '—' : fmtDigits(c.wins))}</td>
             <td class="col-num">${esc(c.win_pct == null ? '—' : fmtPct(c.win_pct, 1))}</td>
             <td class="col-num"><span class="dir-ltr">${esc(c.avg_equipment_value == null ? '—' : `$${Number(c.avg_equipment_value).toLocaleString()}`)}</span></td>
             ${showSpend ? `<td class="col-num"><span class="dir-ltr">${esc(c.avg_spend == null ? '—' : `$${Number(c.avg_spend).toLocaleString()}`)}</span></td>` : ''}
@@ -2322,17 +2322,22 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
           .join('')
       : `<p class="text-xs text-muted">${esc(isFa ? 'نقطهٔ عطفی برای این مسابقه ثبت نشده است.' : 'No turning points recorded for this match.')}</p>`;
 
+    const fmtClutchCell = (b) => (b && b.attempts != null ? fmtDigits(`${b.wins ?? 0}/${b.attempts}`) : '—');
+    const clutchOutcomeMeta = metrics.clutches && (metrics.clutches.saves != null || metrics.clutches.losses != null)
+      ? ` · ${esc(isFa ? 'برد' : 'Won')}: ${esc(fmtDigits(metrics.clutches.wins ?? 0))} · ${esc(isFa ? 'سیو' : 'Saved')}: ${esc(fmtDigits(metrics.clutches.saves ?? 0))} · ${esc(isFa ? 'باخت' : 'Lost')}: ${esc(fmtDigits(metrics.clutches.losses ?? 0))}`
+      : '';
+
     return `
       <section class="card stack stack--sm">
         <h2 class="text-sm">${esc(isFa ? 'کلاچ‌ها' : 'Clutch Breakdown')}</h2>
         <div class="match-clutch-grid">
-          <div class="match-kv"><span>1v1</span><b>${esc(fmtDigits(`${c1.wins ?? 0}/${c1.attempts ?? 0}`))}</b></div>
-          <div class="match-kv"><span>1v2</span><b>${esc(fmtDigits(`${c2.wins ?? 0}/${c2.attempts ?? 0}`))}</b></div>
-          <div class="match-kv"><span>1v3+</span><b>${esc(fmtDigits(`${c3.wins ?? 0}/${c3.attempts ?? 0}`))}</b></div>
+          <div class="match-kv"><span>1v1</span><b>${esc(fmtClutchCell(c1))}</b></div>
+          <div class="match-kv"><span>1v2</span><b>${esc(fmtClutchCell(c2))}</b></div>
+          <div class="match-kv"><span>1v3+</span><b>${esc(fmtClutchCell(c3))}</b></div>
         </div>
         ${
-          metrics.clutches
-            ? `<p class="text-xs text-secondary">${esc(isFa ? 'مجموع کلاچ‌ها:' : 'Total clutches:')} <strong class="font-mono">${esc(fmtDigits(`${metrics.clutches.wins ?? 0}/${metrics.clutches.attempts ?? 0}`))}</strong> (${esc(metrics.clutches.win_pct == null ? '—' : fmtPct(metrics.clutches.win_pct, 1))})</p>`
+          metrics.clutches && metrics.clutches.attempts != null
+            ? `<p class="text-xs text-secondary">${esc(isFa ? 'مجموع کلاچ‌ها:' : 'Total clutches:')} <strong class="font-mono">${esc(fmtClutchCell(metrics.clutches))}</strong> (${esc(metrics.clutches.win_pct == null ? '—' : fmtPct(metrics.clutches.win_pct, 1))})${clutchOutcomeMeta}</p>`
             : `<p class="text-xs text-muted">${esc(isFa ? 'آمار دقیق کلاچ برای این بازی موجود نیست.' : 'Detailed clutch stats are unavailable for this match.')}</p>`
         }
       </section>
@@ -2403,12 +2408,14 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
                           const oc = metrics.oppEcon.categories;
                           const fmtPair = (key, lbl) => {
                             const row = oc[key];
-                            const r = Number(row?.rounds ?? 0);
-                            const w = Number(row?.wins ?? 0);
-                            const avg = row?.avg_equipment_value != null ? ` ($${Number(row.avg_equipment_value).toLocaleString()})` : '';
-                            return `${lbl}: ${fmtDigits(r)}${r > 0 ? ` (${fmtDigits(w)} ${isFa ? 'برد' : 'W'})${avg}` : ''}`;
+                            if (!row || row.rounds == null) return `${lbl}: —`;
+                            const r = Number(row.rounds);
+                            const wTxt = row.wins == null ? '—' : fmtDigits(row.wins);
+                            const avg = row.avg_equipment_value != null ? ` ($${Number(row.avg_equipment_value).toLocaleString()})` : '';
+                            return `${lbl}: ${fmtDigits(r)}${r > 0 ? ` (${wTxt} ${isFa ? 'برد' : 'W'})${avg}` : ''}`;
                           };
                           const summaryText = [
+                            fmtPair('pistol', isFa ? 'پیستول' : 'Pistol'),
                             fmtPair('eco', isFa ? 'اکو' : 'Eco'),
                             fmtPair('force', isFa ? 'فورس' : 'Force'),
                             fmtPair('half_buy', isFa ? 'نیمه‌بای' : 'Half'),

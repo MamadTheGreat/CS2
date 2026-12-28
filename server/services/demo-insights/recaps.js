@@ -157,8 +157,8 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
       tAgg.assists += pm.t.assists; tAgg.dmg += pm.t.dmg != null ? Math.round(num(pm.t.dmg)) : Math.round(num(pm.t.adr) * num(pm.t.rounds));
       tAgg.openKills += pm.t.openingKills; tAgg.openDeaths += pm.t.openingDeaths;
 
-      extras.openingKills += pm.openingDuels.kills;
-      extras.openingDeaths += pm.openingDuels.deaths;
+      if (pm.openingDuels?.kills != null) extras.openingKills += num(pm.openingDuels.kills);
+      if (pm.openingDuels?.deaths != null) extras.openingDeaths += num(pm.openingDuels.deaths);
       extras.tradeKills += pm.trades.tradeKills;
       extras.deathsTotal += pm.trades.deathsTotal;
       extras.deathsTraded += pm.trades.deathsTraded;
@@ -263,21 +263,21 @@ export async function extractDemoTacticalSummaryForPlayer(data, playerId, scoped
       ...(qualityAlerts.length ? { qualityAlerts } : {}),
       ctSide: {
         ...ctAgg,
-        adr: ctAgg.rounds ? Math.round((ctAgg.dmg / ctAgg.rounds) * 10) / 10 : 0,
-        kd: ctAgg.deaths ? Math.round((ctAgg.kills / ctAgg.deaths) * 100) / 100 : ctAgg.kills,
+        adr: ctAgg.rounds ? Math.round((ctAgg.dmg / ctAgg.rounds) * 10) / 10 : null,
+        kd: ctAgg.rounds ? (ctAgg.deaths ? Math.round((ctAgg.kills / ctAgg.deaths) * 100) / 100 : null) : null,
         openingWinPct: ctAgg.openKills + ctAgg.openDeaths > 0 ? Math.round((ctAgg.openKills / (ctAgg.openKills + ctAgg.openDeaths)) * 100) : null,
       },
       tSide: {
         ...tAgg,
-        adr: tAgg.rounds ? Math.round((tAgg.dmg / tAgg.rounds) * 10) / 10 : 0,
-        kd: tAgg.deaths ? Math.round((tAgg.kills / tAgg.deaths) * 100) / 100 : tAgg.kills,
+        adr: tAgg.rounds ? Math.round((tAgg.dmg / tAgg.rounds) * 10) / 10 : null,
+        kd: tAgg.rounds ? (tAgg.deaths ? Math.round((tAgg.kills / tAgg.deaths) * 100) / 100 : null) : null,
         openingWinPct: tAgg.openKills + tAgg.openDeaths > 0 ? Math.round((tAgg.openKills / (tAgg.openKills + tAgg.openDeaths)) * 100) : null,
       },
       openingKills: extras.openingKills,
       openingDeaths: extras.openingDeaths,
       openingWinPct: extras.openingKills + extras.openingDeaths > 0 ? Math.round((extras.openingKills / (extras.openingKills + extras.openingDeaths)) * 100) : null,
       tradeKills: extras.tradeKills,
-      untradedDeathPct: extras.deathsTotal ? Math.round(((extras.deathsTotal - extras.deathsTraded) / extras.deathsTotal) * 100) : 0,
+      untradedDeathPct: extras.deathsTotal > 0 ? Math.round((Math.max(0, extras.deathsTotal - extras.deathsTraded) / extras.deathsTotal) * 100) : null,
       flashAssists: extras.flashAssists,
       flashDiscipline: {
         flashesThrown: extras.flashesThrown,
@@ -511,7 +511,7 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
   const tAgg = { rounds: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, openKills: 0, openDeaths: 0, hs: 0 };
   const extras = {
     openingKills: 0, openingDeaths: 0, tradeKills: 0, deathsTotal: 0, deathsTraded: 0,
-    flashAssists: 0, clutchesWon: 0, clutchesFaced: 0, kastSum: 0, kastCount: 0,
+    flashAssists: 0, clutchesWon: 0, reliableClutchesWon: 0, clutchesFaced: 0, kastSum: 0, kastCount: 0,
     kastWeightedSum: 0, kastWeightedRounds: 0, validRoundDemosCount: 0,
     reliableOpeningKills: 0, reliableOpeningDeaths: 0,
     reliableDeathsTotal: 0, reliableDeathsTraded: 0,
@@ -611,14 +611,18 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
         extras.kastWeightedSum += num(pm.agg.kast_pct) * pmRoundsPlayed;
         extras.kastWeightedRounds += pmRoundsPlayed;
       }
-      extras.reliableOpeningKills += num(pm.openingDuels?.kills);
-      extras.reliableOpeningDeaths += num(pm.openingDuels?.deaths);
+      if (pm.openingDuels?.kills != null) extras.reliableOpeningKills += num(pm.openingDuels.kills);
+      if (pm.openingDuels?.deaths != null) extras.reliableOpeningDeaths += num(pm.openingDuels.deaths);
       extras.reliableDeathsTotal += num(pm.trades?.deathsTotal);
       extras.reliableDeathsTraded += num(pm.trades?.deathsTraded);
 
-      const pmClutchFaced = pm.tacticalMetrics?.clutches?.faced ?? pm.agg?.clutches_faced;
+      const pmClutchFaced = pm.tacticalMetrics?.clutches?.attempts ?? pm.tacticalMetrics?.clutches?.faced ?? pm.agg?.clutches_faced;
       if (pmClutchFaced != null) {
         extras.clutchesFaced += Math.max(0, num(pmClutchFaced));
+        const pmClutchWon = pm.tacticalMetrics?.clutches?.wins ?? pm.agg?.clutches_won;
+        if (pmClutchWon != null) {
+          extras.reliableClutchesWon += Math.max(0, num(pmClutchWon));
+        }
       }
 
       const pmDeathsForEarly = pm.agg?.deaths != null ? num(pm.agg.deaths) : num(pm.trades?.deathsTotal);
@@ -639,8 +643,8 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
     tAgg.assists += pm.t.assists; tAgg.dmg += pm.t.dmg != null ? Math.round(num(pm.t.dmg)) : Math.round(num(pm.t.adr) * num(pm.t.rounds));
     tAgg.openKills += pm.t.openingKills; tAgg.openDeaths += pm.t.openingDeaths;
 
-    extras.openingKills += pm.openingDuels.kills;
-    extras.openingDeaths += pm.openingDuels.deaths;
+    if (pm.openingDuels?.kills != null) extras.openingKills += num(pm.openingDuels.kills);
+    if (pm.openingDuels?.deaths != null) extras.openingDeaths += num(pm.openingDuels.deaths);
     extras.tradeKills += pm.trades.tradeKills;
     extras.deathsTotal += pm.trades.deathsTotal;
     extras.deathsTraded += pm.trades.deathsTraded;
@@ -898,21 +902,21 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
     ...(qualityAlerts.length ? { qualityAlerts } : {}),
     ctSide: {
       ...ctAgg,
-      adr: ctAgg.rounds ? Math.round((ctAgg.dmg / ctAgg.rounds) * 10) / 10 : 0,
-      kd: ctAgg.deaths ? Math.round((ctAgg.kills / ctAgg.deaths) * 100) / 100 : ctAgg.kills,
+      adr: ctAgg.rounds ? Math.round((ctAgg.dmg / ctAgg.rounds) * 10) / 10 : null,
+      kd: ctAgg.rounds ? (ctAgg.deaths ? Math.round((ctAgg.kills / ctAgg.deaths) * 100) / 100 : null) : null,
       openingWinPct: ctAgg.openKills + ctAgg.openDeaths > 0 ? Math.round((ctAgg.openKills / (ctAgg.openKills + ctAgg.openDeaths)) * 100) : null,
     },
     tSide: {
       ...tAgg,
-      adr: tAgg.rounds ? Math.round((tAgg.dmg / tAgg.rounds) * 10) / 10 : 0,
-      kd: tAgg.deaths ? Math.round((tAgg.kills / tAgg.deaths) * 100) / 100 : tAgg.kills,
+      adr: tAgg.rounds ? Math.round((tAgg.dmg / tAgg.rounds) * 10) / 10 : null,
+      kd: tAgg.rounds ? (tAgg.deaths ? Math.round((tAgg.kills / tAgg.deaths) * 100) / 100 : null) : null,
       openingWinPct: tAgg.openKills + tAgg.openDeaths > 0 ? Math.round((tAgg.openKills / (tAgg.openKills + tAgg.openDeaths)) * 100) : null,
     },
     openingKills: extras.openingKills,
     openingDeaths: extras.openingDeaths,
     openingWinPct: extras.openingKills + extras.openingDeaths > 0 ? Math.round((extras.openingKills / (extras.openingKills + extras.openingDeaths)) * 100) : null,
     tradeKills: extras.tradeKills,
-    untradedDeathPct: extras.deathsTotal ? Math.round(((extras.deathsTotal - extras.deathsTraded) / extras.deathsTotal) * 100) : 0,
+    untradedDeathPct: extras.deathsTotal > 0 ? Math.round((Math.max(0, extras.deathsTotal - extras.deathsTraded) / extras.deathsTotal) * 100) : null,
     flashAssists: extras.flashAssists,
     flashDiscipline: {
       flashesThrown: extras.flashesThrown,
@@ -969,10 +973,10 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
       untradedDeathPct: extras.reliableDeathsTotal > 0
         ? Math.round((Math.max(0, extras.reliableDeathsTotal - extras.reliableDeathsTraded) / extras.reliableDeathsTotal) * 1000) / 10
         : null,
-      clutchesWon: extras.clutchesWon,
+      clutchesWon: extras.reliableClutchesWon,
       clutchesFaced: extras.clutchesFaced,
       clutchWinPct: extras.clutchesFaced > 0
-        ? Math.round((extras.clutchesWon / extras.clutchesFaced) * 1000) / 10
+        ? Math.min(100, Math.round((extras.reliableClutchesWon / extras.clutchesFaced) * 1000) / 10)
         : null,
       demosWithAimMetrics: aggAimV4?.demos_with_aim_count ?? 0,
       aimRating: aggAimV4?.aim_rating ?? null,
@@ -1055,7 +1059,10 @@ export function buildPersonalMatchRecap({
   const assists = rawStats.assists != null ? Math.max(0, Math.round(num(rawStats.assists))) : Math.max(0, Math.round(num(pm?.agg?.assists ?? ovStats?.assists)));
   const damage = rawStats.damage != null ? Math.max(0, Math.round(num(rawStats.damage))) : Math.max(0, Math.round(num(pm?.agg?.damage ?? ovStats?.total_damage ?? ovStats?.damage)));
   const adr = Math.round((rawStats.adr != null ? num(rawStats.adr) : num(pm?.agg?.adr ?? ovStats?.adr)) * 10) / 10;
-  const hs = Math.min(100, Math.max(0, Math.round(rawStats.hs != null ? num(rawStats.hs) : num(pm?.agg?.hs_percent ?? ovHsPct))));
+  const rawHsCandidate = rawStats.hs != null ? numOrNull(rawStats.hs) : (pm?.agg ? numOrNull(pm.agg.hs_percent) : numOrNull(ovHsPct));
+  const hs = kills > 0 && rawHsCandidate != null
+    ? Math.min(100, Math.max(0, Math.round(rawHsCandidate)))
+    : null;
   const ef = rawStats.ef != null ? Math.max(0, Math.round(num(rawStats.ef))) : Math.max(0, Math.round(num(pm?.flashAudit?.enemyBlinds ?? ovStats?.enemy_blinds ?? ovStats?.enemies_flashed)));
   const ud = rawStats.ud != null ? Math.max(0, Math.round(num(rawStats.ud))) : Math.max(0, Math.round(num(pm?.agg?.utility_damage ?? ovStats?.utility_damage)));
   const mvp = rawStats.mvp != null ? Math.max(0, Math.round(num(rawStats.mvp))) : Math.max(0, Math.round(num(pm?.agg?.mvps ?? ovStats?.mvps)));
@@ -1160,7 +1167,7 @@ export function buildPersonalMatchRecap({
     const sideDeaths = rawSide.deaths != null ? Math.round(num(rawSide.deaths)) : null;
     const sideKd = rawSide.kd != null && Number.isFinite(Number(rawSide.kd))
       ? Math.round(Number(rawSide.kd) * 100) / 100
-      : (sideKills != null && sideDeaths != null ? Math.round((sideDeaths > 0 ? sideKills / sideDeaths : sideKills) * 100) / 100 : null);
+      : (sideKills != null && sideDeaths != null && sideDeaths > 0 ? Math.round((sideKills / sideDeaths) * 100) / 100 : null);
     const winPct = roundsWon != null ? Math.round((roundsWon / rounds) * 100) : null;
     return { rounds, roundsWon, adr: sideAdr, kills: sideKills, deaths: sideDeaths, kd: sideKd, winPct };
   };
@@ -1207,19 +1214,20 @@ export function buildPersonalMatchRecap({
     ? (result === 'W' ? 'Win' : result === 'L' ? 'Loss' : 'Draw')
     : (result === 'W' ? 'برد' : result === 'L' ? 'باخت' : 'تساوی');
 
+  const hsDisplay = hs != null ? `${hs}%` : '—';
   const discordLines = isEn
     ? [
         `**MatchMind CS2 — Match Recap | ${mapLabel}**`,
         `${resultLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode.toUpperCase()}`,
         '',
-        `Scoreboard: **${kills}/${deaths}/${assists}** (K/D ${kd.toFixed(2)}) | ADR **${adr}** | HS **${hs}%** | Score **${score10.toFixed(2)}/10**`,
+        `Scoreboard: **${kills}/${deaths}/${assists}** (K/D ${kd.toFixed(2)}) | ADR **${adr}** | HS **${hsDisplay}** | Score **${score10.toFixed(2)}/10**`,
         `Utility: **${ef} EF** · **${ud} UD** · MVP **${mvp}**`,
       ]
     : [
         `**MatchMind CS2 — گزارش بازی | ${mapLabel}**`,
         `${resultLabel} (${s1}:${s2})${dateLabel ? ` · ${dateLabel}` : ''} · ${mode.toUpperCase()}`,
         '',
-        `اسکوربورد: **${kills}/${deaths}/${assists}** (K/D ${kd.toFixed(2)}) | ADR **${adr}** | HS **${hs}%** | نمره **${score10.toFixed(2)}/10**`,
+        `اسکوربورد: **${kills}/${deaths}/${assists}** (K/D ${kd.toFixed(2)}) | ADR **${adr}** | HS **${hsDisplay}** | نمره **${score10.toFixed(2)}/10**`,
         `یوتیلیتی: **${ef} EF** · **${ud} UD** · MVP **${mvp}**`,
       ];
 
@@ -1355,7 +1363,10 @@ export function buildInstantDemoCoachReport({
   const deaths = stats.deaths != null ? num(stats.deaths) : num(pm?.agg?.deaths ?? ovStats?.deaths);
   const assists = stats.assists != null ? num(stats.assists) : num(pm?.agg?.assists ?? ovStats?.assists);
   const adr = Math.round((stats.adr != null ? num(stats.adr) : num(pm?.agg?.adr ?? ovStats?.adr)) * 10) / 10;
-  const hsPct = Math.round(stats.hs != null ? num(stats.hs) : num(pm?.agg?.hs_percent ?? ovHsPct));
+  const rawHsCandidate = stats.hs != null ? numOrNull(stats.hs) : (pm?.agg ? numOrNull(pm.agg.hs_percent) : numOrNull(ovHsPct));
+  const hsPct = kills > 0 && rawHsCandidate != null
+    ? Math.min(100, Math.max(0, Math.round(rawHsCandidate)))
+    : null;
   const utilityDamage = Math.round(stats.ud != null ? num(stats.ud) : num(pm?.agg?.utility_damage ?? ovStats?.utility_damage));
   const enemiesFlashed = Math.round(stats.ef != null ? num(stats.ef) : num(pm?.flashAudit?.enemyBlinds ?? ovStats?.enemy_blinds ?? ovStats?.enemies_flashed));
   const mvps = Math.round(stats.mvp != null ? num(stats.mvp) : num(pm?.agg?.mvps ?? ovStats?.mvps));

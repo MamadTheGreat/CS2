@@ -170,6 +170,7 @@
               "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
               "situation": { "type": "string", "enum": ["1v1", "1v2", "1v3+"] },
               "won": { "type": "boolean" },
+              "outcome": { "type": ["string", "null"], "enum": ["won", "saved", "lost", null] },
               "start_tick": { "$ref": "#/$defs/nullableInt" },
               "event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
             }
@@ -619,6 +620,23 @@
         "warnings": { "type": "array", "items": { "type": "string" } }
       }
     },
+    "winProbFactors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base_ct_pct": { "$ref": "#/$defs/nullableNumber" },
+        "econ_pct": { "$ref": "#/$defs/nullableNumber" },
+        "time_pct": { "$ref": "#/$defs/nullableNumber" },
+        "hp_pct": { "$ref": "#/$defs/nullableNumber" },
+        "kit_pct": { "$ref": "#/$defs/nullableNumber" },
+        "map_bias_pct": { "$ref": "#/$defs/nullableNumber" },
+        "round_time_remaining_sec": { "$ref": "#/$defs/nullableNumber" },
+        "c4_time_remaining_sec": { "$ref": "#/$defs/nullableNumber" },
+        "ct_hp_total": { "$ref": "#/$defs/nullableInt" },
+        "t_hp_total": { "$ref": "#/$defs/nullableInt" },
+        "ct_has_kit": { "type": ["boolean", "null"] }
+      }
+    },
     "winProbPoint": {
       "type": "object",
       "additionalProperties": false,
@@ -631,7 +649,13 @@
         "bomb_planted": { "type": ["boolean", "null"] },
         "ct_win_prob_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
         "t_win_prob_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
-        "delta_ct_pct": { "$ref": "#/$defs/nullableNumber" }
+        "delta_ct_pct": { "$ref": "#/$defs/nullableNumber" },
+        "factors": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/winProbFactors" }
+          ]
+        }
       }
     },
     "roundSwingEvent": {

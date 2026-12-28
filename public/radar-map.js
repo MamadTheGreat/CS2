@@ -823,7 +823,7 @@
     if (deep && Array.isArray(deep.rounds)) {
       const qUnits = toFinite(deep.coordinate_system?.quantization_game_units) ?? 1;
       for (const r of deep.rounds) {
-        if (!r || r.is_knife_round) continue;
+        if (!r || r.is_knife_round || r.phase === 'knife') continue;
         const rNum = toFinite(r.round_number);
         const events = Array.isArray(r.events) ? r.events : [];
         const throws = Array.isArray(r.utility_throws) ? r.utility_throws : [];
@@ -1043,7 +1043,7 @@
       // Legacy fallback: overview.rounds bomb_plant_radar_position + callout hotspots
       if (!points.bomb_plants.length && Array.isArray(overview.rounds)) {
         for (const r of overview.rounds) {
-          if (!r || r.is_knife_round) continue;
+          if (!r || r.is_knife_round || r.phase === 'knife' || (r.half === null && /^phase:\s*knife\b/i.test(String(r.round_summary || '')))) continue;
           if (r.bomb_plant_radar_position) {
             pushPoint(points.bomb_plants, mapKey, {
               ...r.bomb_plant_radar_position,

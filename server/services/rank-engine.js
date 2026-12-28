@@ -512,7 +512,9 @@ export function computeRankBenchmarkComparison(options = {}) {
   for (const def of CS2_AIM_BENCHMARK_METRIC_DEFS) {
     const currentTierTarget = roundRankValue(curAimTargets[def.key], def.decimals);
     const nextTierTarget = roundRankValue(nextAimTargets[def.key], def.decimals);
-    const playerValue = aimEligible ? aimRawValues[def.key] : null;
+    const ttdUnavailable = def.key === 'time_to_damage_ms' && ttdConfidence === 'unavailable';
+    const playerValue = aimEligible && !ttdUnavailable ? aimRawValues[def.key] : null;
+    const safeTtfs = ttdUnavailable ? null : timeToFirstShotMs;
 
     if (playerValue === null || !Number.isFinite(playerValue)) {
       aimMetricsRaw.push({
@@ -526,9 +528,11 @@ export function computeRankBenchmarkComparison(options = {}) {
         deltaCurrent: null,
         deltaNext: null,
         status: 'insufficient_data',
-        insufficientReason: aimEligible ? 'metric_unavailable' : 'no_aim_demo_metrics',
+        insufficientReason: !aimEligible
+          ? 'no_aim_demo_metrics'
+          : (ttdUnavailable ? 'ttd_confidence_unavailable' : 'metric_unavailable'),
         ...(def.key === 'time_to_damage_ms' && ttdConfidence ? { ttdConfidence } : {}),
-        ...(def.key === 'time_to_damage_ms' && aimEligible && timeToFirstShotMs !== null ? { timeToFirstShotMs } : {}),
+        ...(def.key === 'time_to_damage_ms' && aimEligible && safeTtfs !== null ? { timeToFirstShotMs: safeTtfs } : {}),
         ...(def.key === 'time_to_damage_ms' && aimEligible && ttdSourceBreakdown ? { ttdSourceBreakdown } : {}),
       });
       continue;
@@ -579,7 +583,10 @@ export function computeRankBenchmarkComparison(options = {}) {
     });
   }
 
-  const evaluatedAim = aimMetricsRaw.filter((m) => m.status !== 'insufficient_data');
+  const evaluatedAim = aimMetricsRaw.filter((m) => (
+    m.status !== 'insufficient_data'
+    && !(m.key === 'time_to_damage_ms' && (ttdConfidence === 'low' || ttdConfidence === 'unavailable'))
+  ));
   let strongestAimMetric = null;
   let strongestAimScore = -Infinity;
   let weakestAimMetric = null;
@@ -646,7 +653,7 @@ export function computeRankBenchmarkComparison(options = {}) {
       totalCount: cleanAimMetrics.length,
       strongestAimMetric,
       weakestAimMetric,
-      timeToFirstShotMs: aimEligible ? timeToFirstShotMs : null,
+      timeToFirstShotMs: aimEligible && ttdConfidence !== 'unavailable' ? timeToFirstShotMs : null,
       ttdConfidence,
       ttdSourceBreakdown: aimEligible ? ttdSourceBreakdown : null,
       metrics: cleanAimMetrics,

@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۲۸ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v5.0` ([`docs/archive/STATUS_V5.md`](./docs/archive/STATUS_V5.md) — `۵۹ / ۵۹ ✅`) + ارتقاهای پس از آن (نوار/دکمهٔ واضح قطع اتصال Google Drive، بلور لودینگ صفحه، Tooltip فازهای اسموک در رادار، فعال‌سازی Ghost در تمام راندها، هماهنگ‌سازی شمارندهٔ یوتیلیتی رادار، منوی پشتهٔ اسکرول‌دار رویدادهای هم‌پوشان و پاک‌سازی ریشهٔ پروژه — سرویس‌ورکر **`cs2-lobby-pwa-v138`**)  
-> **فاز فعلی پروژه:** 🟡 **فاز ۱ تکمیل شد (`۹ / ۹ ✅`) · در آستانهٔ فاز ۲ (`۳ / ۲۵` گام ✅)** · پیشرفت کل: **`۹ / ۷۲ ✅` (`۱۳٪`)**  
-> **وضعیت اجرایی:** ✅ **فاز ۱ (`Security-by-Default`) با تکمیل اقدام `۱.۳.۳` و گام `۱.۳` (`۳ / ۳` ✅) بسته شد** (`Secure Route Checklist` و قوانین ثبت سیاست در `/docs/CODING_CONVENTIONS.md` درج شد)؛ **اقدام عملی بعدی: `۲.۱.۱`** — ممیزی و اصلاح موارد مرزی `K/D/A`, `ADR`, `HS%` و `Multi-kills`.  
+> **فاز فعلی پروژه:** 🟡 **فاز ۱ تکمیل شد (`۹ / ۹ ✅`) · فاز ۲ در حال اجرا (`۱۲ / ۱۵ ✅` · گام‌های `۲.۱`، `۲.۲`، `۲.۳` و `۲.۴` تکمیل و گام `۲.۵` فعال)** · پیشرفت کل: **`۲۱ / ۷۲ ✅` (`۲۹٪`)**  
+> **وضعیت اجرایی:** ✅ **اقدام `۲.۴.۳` (تکمیل گام `۲.۴` `۳ / ۳ ✅` — به‌روزرسانی `public/js/components/swing-chart.js`، tooltipهای `fa`/`en`، اسکیمای `winProbFactors` و `node_pipeline.mjs` برای نمایش شفاف عوامل مؤثر هر نقطهٔ احتمال برد همراه توضیح مشارکت تیمی پلنت/دیفیوز) با موفقیت تکمیل شد** (سرویس‌ورکر **`cs2-lobby-pwa-v150`**)؛ **اقدام عملی بعدی: `۲.۵.۱`** — ساخت `/demo-extractor/tests/metrics_reconciliation_test.mjs` برای چک خودکار قوانین جمع‌شوندگی و تطبیق متقابل آمارها.  
 > **مستندات فنی مکمل `v6.0`:** [`V6_PHASE1_SECURITY_SPEC.md`](./docs/V6_PHASE1_SECURITY_SPEC.md) · [`V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md) · [`V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md) · [`V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md) · [`V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/V6_PHASE5_STRAT_BOARD_SPEC.md) · [`V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
@@ -77,12 +77,12 @@
 | فاز | عنوان فاز | گام‌ها | اقدامات | انجام‌شده | وضعیت |
 | :---: | :--- | :---: | :---: | :---: | :---: |
 | **۱** | معماری امنیتی یکپارچه (`Security-by-Default`) | ۳ | ۹ | ۹ / ۹ | ✅ تکمیل شده |
-| **۲** | حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند | ۵ | ۱۵ | ۰ / ۱۵ | ⚪ در انتظار |
+| **۲** | حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند | ۵ | ۱۵ | ۱۲ / ۱۵ | 🟡 در حال اجرا |
 | **۳** | موتور درک عمیق تاکتیکی CS2 | ۵ | ۱۴ | ۰ / ۱۴ | ⚪ در انتظار |
 | **۴** | مستر پرامپت واحد مربی، بافت مشترک و بازپخش ۲بعدی | ۴ | ۱۲ | ۰ / ۱۲ | ⚪ در انتظار |
 | **۵** | بلوغ کامل تخته تاکتیک (`فردی → گروهی`) | ۶ | ۱۶ | ۰ / ۱۶ | ⚪ در انتظار |
 | **۶** | ممیزی نهایی، آزمون یکپارچه و همگام‌سازی مستندات | ۲ | ۶ | ۰ / ۶ | ⚪ در انتظار |
-| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v6.0`** | **۲۵** | **۷۲** | **۹ / ۷۲** | **۱۳٪** |
+| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v6.0`** | **۲۵** | **۷۲** | **۲۱ / ۷۲** | **۲۹٪** |
 
 ---
 
@@ -108,28 +108,28 @@
 
 ---
 
-### فاز ۲ — حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند · `۰ / ۱۵` ⚪
+### فاز ۲ — حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند · `۱۲ / ۱۵` 🟡
 *سند مرجع:* [`/docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md)
 
-#### گام ۲.۱ — ممیزی آمارهای پایهٔ نبرد و بقا · `۰ / ۳` ⚪
-- [ ] **`2.1.1`** ممیزی و اصلاح موارد مرزی `K/D/A`, `ADR`, `HS%` و `Multi-kills` (warmup، knife، TK، suicide، OT، بات/disconnect و دمیج واقعی بالای HP).
-- [ ] **`2.1.2`** ممیزی دقیق `KAST%` و `Opening Duels` در `node_pipeline.mjs` و `normalizers.js`.
-- [ ] **`2.1.3`** ممیزی `Trade / Untraded` و `Clutch 1vX` (تفکیک دقیق `won` / `saved` / `lost` بدون دوبارشماری).
+#### گام ۲.۱ — ممیزی آمارهای پایهٔ نبرد و بقا · `۳ / ۳` ✅
+- [x] **`2.1.1`** ممیزی و اصلاح موارد مرزی `K/D/A`, `ADR`, `HS%` و `Multi-kills` (warmup، knife، TK، suicide، OT، بات/disconnect و دمیج واقعی بالای HP).
+- [x] **`2.1.2`** ممیزی دقیق `KAST%` و `Opening Duels` در `node_pipeline.mjs` و `normalizers.js`.
+- [x] **`2.1.3`** ممیزی `Trade / Untraded` و `Clutch 1vX` (تفکیک دقیق `won` / `saved` / `lost` بدون دوبارشماری).
 
-#### گام ۲.۲ — ممیزی آمارهای مکانیک، ایم و هیت‌باکس · `۰ / ۳` ⚪
-- [ ] **`2.2.1`** بازبینی دقیق `TTD` و `ttd_confidence` روی تمام حالت‌های انسداد (دود، دیوار، فلش، چندطبقه).
-- [ ] **`2.2.2`** ممیزی `Counter-Strafe%`، `Crosshair Placement (deg)` و نرخ‌های شلیک با رعایت کامل `null`-safe در دموهای قدیمی.
-- [ ] **`2.2.3`** ممیزی نواحی `Hitbox` و تطبیق تعداد ضربات/دمیج نواحی با مجموع واقعی برخورد به دشمن.
+#### گام ۲.۲ — ممیزی آمارهای مکانیک، ایم و هیت‌باکس · `۳ / ۳` ✅
+- [x] **`2.2.1`** بازبینی دقیق `TTD` و `ttd_confidence` روی تمام حالت‌های انسداد (دود، دیوار، فلش، چندطبقه).
+- [x] **`2.2.2`** ممیزی `Counter-Strafe%`، `Crosshair Placement (deg)` و نرخ‌های شلیک با رعایت کامل `null`-safe در دموهای قدیمی.
+- [x] **`2.2.3`** ممیزی نواحی `Hitbox` و تطبیق تعداد ضربات/دمیج نواحی با مجموع واقعی برخورد به دشمن.
 
-#### گام ۲.۳ — ممیزی آمارهای یوتیلیتی، اقتصاد و آبجکتیو · `۰ / ۳` ⚪
-- [ ] **`2.3.1`** ممیزی `Flashbang` (مدت کور شدن دشمن/هم‌تیمی/خود، اسیست فلش و تطبیق `best_flash_throw` با رویدادهای `blind`).
-- [ ] **`2.3.2`** ممیزی `HE`, `Molotov/Inc`, `Smoke`, `Decoy` و `Unused Utility on Death` (ممانعت از شمردن آیتم مصرف‌شده/انداخته‌شده).
-- [ ] **`2.3.3`** ممیزی `Bomb Plant / Defuse` و طبقه‌بندی ردهٔ خرید راندها (`Pistol`/`Eco`/`Force`/`Half`/`Full Buy`) بر اساس `freezetime_end`.
+#### گام ۲.۳ — ممیزی آمارهای یوتیلیتی، اقتصاد و آبجکتیو · `۳ / ۳` ✅
+- [x] **`2.3.1`** ممیزی `Flashbang` (مدت کور شدن دشمن/هم‌تیمی/خود، اسیست فلش و تطبیق `best_flash_throw` با رویدادهای `blind`).
+- [x] **`2.3.2`** ممیزی `HE`, `Molotov/Inc`, `Smoke`, `Decoy` و `Unused Utility on Death` (ممانعت از شمردن آیتم مصرف‌شده/انداخته‌شده).
+- [x] **`2.3.3`** ممیزی `Bomb Plant / Defuse` و طبقه‌بندی ردهٔ خرید راندها (`Pistol`/`Eco`/`Force`/`Half`/`Full Buy`) بر اساس `freezetime_end`.
 
-#### گام ۲.۴ — بازطراحی کامل موتور احتمال برد و نوسان راند · `۰ / ۳` ⚪
-- [ ] **`2.4.1`** ارتقای `demo-extractor/win_prob_table.mjs` به نسخهٔ `v6.0` (افزودن زمان باقی‌ماندهٔ راند/تایمر C4، مجموع HP، کیت دیفیوز، ضریب واقعی‌تر اقتصاد تا `±22%` و ضریب سبک تعادل مپ با سازگاری عقب‌رو).
-- [ ] **`2.4.2`** ایجاد تست کالیبراسیون اختصاصی `demo-extractor/tests/win_prob_calibration_test.mjs` (مقایسهٔ سناریوهای `4s` vs `30s`، `Full Buy` vs `Eco`، `Kit/HP` و قیود `0..100` و `CT+T=100`).
-- [ ] **`2.4.3`** به‌روزرسانی `public/js/components/swing-chart.js` و tooltipهای `fa`/`en` برای نمایش شفاف عوامل مؤثر هر نقطهٔ احتمال برد.
+#### گام ۲.۴ — بازطراحی کامل موتور احتمال برد و نوسان راند · `۳ / ۳` ✅
+- [x] **`2.4.1`** ارتقای `demo-extractor/win_prob_table.mjs` به نسخهٔ `v6.0` (افزودن زمان باقی‌ماندهٔ راند/تایمر C4، مجموع HP، کیت دیفیوز، ضریب واقعی‌تر اقتصاد تا `±22%` و ضریب سبک تعادل مپ با سازگاری عقب‌رو).
+- [x] **`2.4.2`** ایجاد تست کالیبراسیون اختصاصی `demo-extractor/tests/win_prob_calibration_test.mjs` (مقایسهٔ سناریوهای `4s` vs `30s`، `Full Buy` vs `Eco`، `Kit/HP` و قیود `0..100` و `CT+T=100`).
+- [x] **`2.4.3`** به‌روزرسانی `public/js/components/swing-chart.js` و tooltipهای `fa`/`en` برای نمایش شفاف عوامل مؤثر هر نقطهٔ احتمال برد.
 
 #### گام ۲.۵ — تطبیق متقابل و ممیزی مرجع (`Golden Match Audit`) · `۰ / ۳` ⚪
 - [ ] **`2.5.1`** ساخت `demo-extractor/tests/metrics_reconciliation_test.mjs` برای چک خودکار جمع‌شوندگی (کیل تیم، یوتیلیتی، Hitbox و تطبیق داشبورد ↔ جزئیات ↔ رادار).
@@ -241,6 +241,133 @@
 ---
 
 ## ۶. لاگ اجرا و تغییرات (`Execution Log`)
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.4.3` و پایان گام `2.4` (`۳ / ۳ ✅`) — شفافیت عوامل مؤثر احتمال برد در رابط کاربری و خروجی `deep.json`:**
+  - **`/demo-extractor/win_prob_table.mjs`، `/demo-extractor/node_pipeline.mjs` و `/demo-extractor/Schema for AI/cs2-ai-deep.schema.json`:** تعریف `$defs/winProbFactors` (قابل `null` برای سازگاری کامل با دموهای قدیمی `v5`) در `winProbPoint.factors` همراه ارسال `after_factors` از `attributeEventSwing` و درج `factors` در تمام نقاط `win_prob_timeline` (شروع، کیل‌ها، پلنت، دیفیوز و پایان).
+  - **`/public/js/components/swing-chart.js` و `/public/css/shell.css` (`.cs2-swing` با ویژگی‌های منطقی `RTL/LTR`):** پیاده‌سازی `buildWinProbFactorChips` با چرخش دقیق علامت‌ها بر اساس زاویهٔ دید (`CT`/`T`) برای برچسب‌های نفرات زنده، تایمر راند / بمب `C4`، مزیت اقتصاد (`econ_pct`) یا ردهٔ خرید (`focusBuyTier` روی دموهای قدیمی)، مجموع HP، کیت دیفیوز، بایاس مپ و توضیح مشارکت تیمی روی `bomb_planted`/`bomb_defused` (`teamObjectiveNote`) همراه به‌روزرسانی پویا در `[data-swing-tip-factors]` و `[data-swing-tip-note]` و افزودن توضیح مدل `v6` در مودال راهنما.
+  - **`/public/i18n/i18n.js` و `/public/sw.js`:** افزودن `۱۵` کلید متقارن `swingChart.*` در `fa` و `en` (`3101/3101` با `0` مغایرت) و ارتقای `CACHE_NAME` به **`cs2-lobby-pwa-v150`**.
+  - **تضمین کیفیت (`Regression [145]` در `smoke_contract_test.mjs`):** عبور کامل `i18n:check`، `build`، `lint`، `win_prob_calibration_test` (`8/8`)، `smoke_contract_test --strict` (`213/213`)، `security_redteam_test --strict` (`42/42 PASS, 0 FINDINGS`)، `v5_schema_contract_test` (`11/11`)، `calibration_audit_test` (`21/21`, `MAE 0.3ms`) و `firestore.rules.test.ts` (`14/14`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.4.2` (تست کالیبراسیون اختصاصی `/demo-extractor/tests/win_prob_calibration_test.mjs`):**
+  - ایجاد `/demo-extractor/tests/win_prob_calibration_test.mjs` (`۸` دسته آزمون جامع و خروجی `runWinProbCalibrationTests` با جاروب بیش از `۱۱٬۰۰۰` حالت ترکیبی):
+    - **قرارداد `zero-dep` و قیود ماتریس:** تضمین نبود `import`/`require`، یکنواختی ماتریس پایه، `0 <= P <= 100` و `ct_win_prob_pct + t_win_prob_pct === 100.0` روی کل فضای حالت.
+    - **سازگاری کامل `v5`:** تطابق دقیق وقتی فیلدهای جدید `null`/`undefined` باشند و نادیده‌گرفتن `winnerSide` هنگام جریان راند.
+    - **مقایسهٔ مرزی `1v1` در `4s` vs `30s` (پیش و پس از پلنت):** فروپاشی احتمال CT زیر ددلاین C4 (`< 5s` با هر وضعیت کیت و `< 10s` بدون کیت)، تفکیک `7.5s` با/بدون کیت و فشار ساعت پیش از پلنت (`2s > 4s > 30s`).
+    - **اقتصاد `Full Buy` vs `Eco` (`±22%` در `5v5/4v4` و تضعیف در `5v1/1v5`)، `100 HP + Kit` vs `15 HP no Kit` (همراه ایمنی `null` برای HP تک‌تیمی)، بایاس ۹ مپ اصلی (`nuke` > `vertigo` > `anubis` + fallback `0`)، و پایداری تلسکوپی `sum(ΔP)` روی زنجیرهٔ چندرویداده + تطبیق مستقیم با `buildAiPairFromParsed` روی `de_nuke` و `de_anubis`.
+  - اتصال اجرای خودکار هارنس به **`Regression [144]`** در `/demo-extractor/tests/smoke_contract_test.mjs`؛ عبور کامل کل گیت‌های تأیید.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.4.1` (ارتقای موتور احتمال برد `/demo-extractor/win_prob_table.mjs` به نسخهٔ `v6.0.0` و اتصال امن به پایپ‌لاین):**
+  - در `/demo-extractor/win_prob_table.mjs` (بدون هیچ وابستگی بیرونی / `zero-dep` حفظ شد):
+    - **حفظ کامل سازگاری عقب‌رو (`null`-safe):** وقتی ورودی‌های اختیاری جدید (`roundTimeRemainingSec`, `c4TimeRemainingSec`, `ctHpTotal`, `tHpTotal`, `ctHasKit`, `mapSlug`) مقدار `null`/`undefined` دارند، ضرایب جدید دقیقاً `0` می‌شوند و خروجی ماتریس پایهٔ `v5` بدون تغییر می‌ماند.
+    - **تایمر راند و ددلاین C4 + کیت دیفیوز (`computeTimeAndKitAdjustmentPct`):** پیش از پلنت فشار ساعت راند (`< 35s` و سقوط فرصت پلنت زیر `3.2s`) به سود CT اعمال می‌شود؛ پس از پلنت در `< 5s` (با هر وضعیت کیت) و `< 10s` (بدون کیت) احتمال برد CT به‌صورت فیزیکی به سمت `0%` (`0.5%` کف زنده) میل می‌کند و در بازهٔ `5..10s` وضعیت کیت (`true`/`false`/`null`) اثر واقعی دارد.
+    - **اختلاف HP مؤثر زنده (`computeHpAdjustmentPct` تا `±14%`):** تعدیل احتمال برد بر پایهٔ میانگین HP بازیکنان زندهٔ CT در برابر T با کاهش وزن در حالت‌های بسیار نامتقارن.
+    - **ارتقای کالیبرهٔ ضریب اقتصاد (`MAX_ECON_ADJUSTMENT_PCT = 22.0`):** اثر تفاوت اقتصاد/تجهیزات در حالت‌های متعادل `5v5/4v4` تا `±22%` افزایش یافت و در حالت‌های نامتقارن (`5v1/1v5`) و پس از پلنت به‌طور کالیبره‌شده تضعیف شد.
+    - **ضریب تعادل مپ (`MAP_CT_BIAS_PCT` و `normalizeMapSlug`):** تعریف بایاس سبک CT/T برای هر ۹ مپ اصلی (`nuke`, `train`, `overpass`, `inferno`, `mirage`, `ancient`, `vertigo`, `dust2`, `anubis`) با fallback قطعی `0` برای مپ‌های ناشناس؛ و افزودن خروجی شفاف `factors` به نتیجهٔ `computeWinProbability` معطوف به قید قطعی `0 <= P <= 100` و `ct_win_prob_pct + t_win_prob_pct === 100`.
+  - در `/demo-extractor/node_pipeline.mjs`: عبور امن `mapSlug`، زمان باقی‌ماندهٔ پیش از پلنت (`swPrePlantRemaining`)، تایمر پس از پلنت C4 (`swPostPlantC4Remaining`) و مجموع HP ردیابی‌شده از رویدادهای `damage` (`getTeamHpTotal`) به موتور `v6.0` بدون تغییر کلیدهای اسکیمای خروجی (`additionalProperties: false`).
+  - در `/demo-extractor/tests/smoke_contract_test.mjs`: به‌روزرسانی بررسی اقتصاد در `[85]` (`±22%` و کاهش در `5v1`) و افزودن **`Regression [143]`** شامل ماتریس مرزی، ددلاین C4/ساعت راند، `HP+Kit`، ۹ مپ، سازگاری `null` و پایپ‌لاین.
+  - ارتقای سرویس‌ورکر `/public/sw.js` به **`cs2-lobby-pwa-v149`**؛ عبور کامل تمام آزمون‌ها (`i18n:check`, `build`, `lint`, `smoke_contract --strict` با **`۲۱۱` پاس**, `security_redteam --strict` با **`۴۲/۴۲`**, `v5_schema_contract` با **`۱۱/۱۱`**, `calibration_audit` با **`۲۱/۲۱`**, `firestore.rules.test.ts` با **`۱۴/۱۴`** و `compile_applet`/`lint_applet`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.3.3` و گام `2.3` (`۳ / ۳` ✅) (ممیزی `Bomb Plant / Defuse` و طبقه‌بندی ردهٔ خرید راندها بر اساس `freezetime_end`):**
+  - در `/demo-extractor/node_pipeline.mjs`:
+    - **گارد `freezetime_end`:** جلوگیری از نمونه‌برداری تجهیزات با `freeze_end_tick > end_tick` (تعریف `validFreezeEnd` و مهار `econTick` / `liveStart` تا همیشه ارزش شروع راند و نه پایان راند خوانده شود).
+    - **اصلاح شمارش `Bomb Plant / Defuse`:** رد صریح `begin`/`abort` در `defuseEv` داخل `overviewRounds`، حذف رویدادهای بمب از راند چاقو (`!isKnife`) و جایگزینی شمارش خام `plantCount`/`defuseCount` در `summary.event_counts` با `countCompletedBombRounds` (رد `begin`/`abort`، رد راند چاقو و حذف تکرار در هر راند) برای تطبیق ۱۰۰٪ با `t_plants` و رویدادهای `swing`.
+  - در `/server/services/demo-insights/coaching.js`: استانداردسازی تشخیص پلنت/دیفیوز تکمیل‌شده در هر دو مسیر اصلی و legacy (پذیرش `planted`/`bomb_planted` و `defused`/`bomb_defused`، رد `begin`/`abort`، تطبیق با علت پایان راند `7`/`bomb_defused` و `1`/`bomb_exploded`/`target_bombed`) و اولویت‌دهی به `economy_tag_by_team` برای تشخیص راندهای پیستول در OT حتی وقتی `specialTags` خالی است.
+  - در `/server/services/demo-insights/mistakes.js`: **رفع باگ مهم نادیده‌گرفتن رویدادهای واقعی بمب** با افزودن شاخهٔ `ev.type === 'bomb'` (`data.event`/`data.action`/`event` با رد `begin`/`abort` برای `planted` و پشتیبانی `begindefuse`/`defuse_start` و `exploded`) تا قوانین `EXPOSED_BOMB_PLANT` و `LATE_RETAKE_NO_TIME` روی خروجی واقعی `node_pipeline.mjs` فعال شوند.
+  - در `/public/js/pages/matches/matches-views.js`: `null`-safe کردن `c.rounds`/`c.wins` (`'—'` به‌جای `0`) در جدول خرید و خلاصهٔ اقتصاد حریف و افزودن ردهٔ `Pistol` (`پیستول`) به خلاصهٔ اقتصاد تیم حریف.
+  - ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v148`** و افزودن تست رگرسیون **`[142]`** در `/demo-extractor/tests/smoke_contract_test.mjs`.
+  - **تأییدیه تست‌ها:** `i18n:check` ✅ · `build`/`lint` ✅ (`138` فایل JS + `eslint firestore.rules`) · `smoke_contract --strict` ✅ (`210/210`) · `security_redteam --strict` ✅ (`42/42`) · `v5_schema_contract` ✅ (`11/11`) · `calibration_audit --max-mae=5 --max-fp-rate=0` ✅ (`21/21`, `MAE=0.3 ms`, `0/15 FP`) · `bun test firestore.rules.test.ts` ✅ (`14 pass, 257 expect()`) · `compile_applet` & `lint_applet` ✅.
+  - **فایل‌های دست‌خورده:** `demo-extractor/node_pipeline.mjs`، `server/services/demo-insights/coaching.js`، `server/services/demo-insights/mistakes.js`، `public/js/pages/matches/matches-views.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.4.1`** — ارتقای `demo-extractor/win_prob_table.mjs` به نسخهٔ `v6.0` (افزودن زمان باقی‌ماندهٔ راند/تایمر C4، مجموع HP، کیت دیفیوز، ضریب واقعی‌تر اقتصاد تا `±22%` و ضریب سبک تعادل مپ با سازگاری عقب‌رو).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.3.2` (ممیزی `HE`, `Molotov/Inc`, `Smoke`, `Decoy` و `Unused Utility on Death`):**
+  - در `/demo-extractor/node_pipeline.mjs`:
+    - باز کردن ایمن آیتم‌های آبجکتی `row.inventory` (`{ name, weapon, item_name }`) در ساخت اسنپ‌شات و `parseUnusedUtilityItem`.
+    - تضمین هم‌ترازی **`sum(5 subtypes) === total`** در `addThrowTypeCount` (افزودن به `bucket.total` فقط برای ۵ نوع معتبر `flashbang`/`smokegrenade`/`hegrenade`/`molotov`/`incgrenade`/`decoy`).
+    - نرمال‌سازی `ut.utility_type` با `normalizeUtilityType` در حلقهٔ `rThrows`.
+    - **رفع باگ شمارش آیتم مصرف‌شده هنگام مرگ (`unused_utility_on_death`):** اولویت دادن به اسنپ‌شات‌های پیش از مرگ/حین مرگ (`c.tick <= kEv.tick` در بازهٔ `<= 4` تیک)، ثبت `invSnapTick` و **تفریق دقیق چندمجموعه‌ای (Multiset)** نارنجک‌هایی که قربانی در بازهٔ `invSnapTick <= throw_tick <= kEv.tick` پرتاب کرده است (با تطبیق مشترک `molotov`/`incgrenade`) تا آیتم‌های مصرف‌شده — حتی ۱ عدد از ۲ فلش حمل‌شده — هرگز در `unused_utility_on_death` شمرده نشوند.
+    - **اصلاح وضعیت مولی دمیج‌داده:** در منطق `isFailed` مولی، اگر `ut.damage_dealt > 0` باشد، `ut.popped_midair = false` و `isFailed = false` اعمال می‌شود.
+  - در `/server/services/demo-insights/coaching.js`: افزودن `decoy` به جمع `totalUtilCount` در هر دو مسیر محاسبه تا `totalUtilThrown` دقیقاً با مجموع ۵ نوع یوتیلیتی برابر باشد.
+  - در `/public/js/pages/sample.js`: جایگزینی `?? 0` با `?? '—'` در شاخص‌های یوتیلیتی (`null`-safe).
+  - ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v147`** و افزودن تست رگرسیون **`[141]`** در `/demo-extractor/tests/smoke_contract_test.mjs`.
+  - **تأییدیه تست‌ها:** `i18n:check` ✅ · `build`/`lint` ✅ (`138` فایل JS + `eslint firestore.rules`) · `smoke_contract --strict` ✅ (`209/209`) · `security_redteam --strict` ✅ (`42/42`) · `v5_schema_contract` ✅ (`11/11`) · `calibration_audit --max-mae=5 --max-fp-rate=0` ✅ (`21/21`, `MAE=0.3 ms`, `0/15 FP`) · `bun test firestore.rules.test.ts` ✅ (`14 pass, 257 expect()`) · `compile_applet` & `lint_applet` ✅.
+  - **فایل‌های دست‌خورده:** `demo-extractor/node_pipeline.mjs`، `server/services/demo-insights/coaching.js`، `public/js/pages/sample.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.3.3`** — ممیزی `Bomb Plant / Defuse` و طبقه‌بندی ردهٔ خرید راندها (`Pistol`/`Eco`/`Force`/`Half`/`Full Buy`) بر اساس `freezetime_end`.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.3.1` (ممیزی `Flashbang`، مدت کورشدن، اسیست فلش و تطبیق `best_flash_throw`):**
+  - در `/demo-extractor/node_pipeline.mjs`:
+    - **رفع باگ واقعی نگاشت فیلد مدت:** پذیرش `b.duration ?? b.blind_duration ?? b.duration_seconds ?? b.duration_s` هنگام تبدیل رویدادهای `blinds` به `deep.json` (که توسط تست `[30]` آشکار شد و پیش‌تر `blind_duration` را به `0` تبدیل می‌کرد).
+    - افزودن آستانهٔ **`MIN_BLIND_EVENT_SEC = 0.1`** روی شمارش `enemy_blinds`/`team_blinds`/`self_blinds` و `enemies_blinded`/`teammates_blinded` با حفظ دقیق مجموع ثانیه‌ها برای تطبیق ۱۰۰٪ با رویدادهای `deep.json`.
+    - تنگ‌کردن پنجرهٔ تطبیق پرتاب فلش (`findMatchingThrow`) از `3s` به `1.5s`، افزودن شرط `enemies_blinded > 0` به `isBetterFlashCandidate`/`considerBestFlash` و `best_flash_throw` (تا فلش‌های جزئی `<0.1s` به‌عنوان بهترین فلش انتخاب نشوند)، و افزودن fallback تیمی `assister_side`/`victim_side` در محاسبهٔ `flash_assists`.
+  - در `/server/services/demo-insights/coaching.js`: هم‌سان‌سازی آستانهٔ `effectiveEnemyBlinds` با پایپ‌لاین (`dur >= 1.0` به‌جای `1.2`)، اعمال فیلتر شمارش `dur >= 0.1`، اولویت‌دهی به `roster.playerTeamById` در تشخیص کورکردن هم‌تیمی (جلوگیری از خطای تغییر ساید)، ثبت `teamBlindDurSum`/`selfBlindDurSum`، افزودن `selfBlindDurationSec` و `bestFlashThrow` به `flashAudit`، و `null`-safe کردن `avgEnemyBlindSec` در مسیر legacy.
+  - در `/public/js/pages/matches/matches-data.js`: رد کردن `flash_metrics` با وضعیت `unavailable` (وقتی مدت جایگزین وجود ندارد) و الزام `enemy_blind_duration_sec > 0` و `enemies_blinded > 0` برای `best_flash_throw`؛ ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v146`**.
+  - افزودن تست رگرسیون **`[140]`** در `/demo-extractor/tests/smoke_contract_test.mjs`.
+  - **تأییدیه تست‌ها:** `i18n:check` ✅ · `build`/`lint` ✅ (`138` فایل JS + `eslint firestore.rules`) · `smoke_contract --strict` ✅ (`208/208`) · `security_redteam --strict` ✅ (`42/42`) · `v5_schema_contract` ✅ (`11/11`) · `calibration_audit --max-mae=5 --max-fp-rate=0` ✅ (`21/21`, `MAE=0.3 ms`, `0/15 FP`) · `bun test firestore.rules.test.ts` ✅ (`14 pass, 257 expect()`) · `compile_applet` & `lint_applet` ✅.
+  - **فایل‌های دست‌خورده:** `demo-extractor/node_pipeline.mjs`، `server/services/demo-insights/coaching.js`، `public/js/pages/matches/matches-data.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.3.2`** — ممیزی `HE`, `Molotov/Inc`, `Smoke`, `Decoy` و `Unused Utility on Death` (ممانعت از شمردن آیتم مصرف‌شده/انداخته‌شده).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.2.3` و گام `2.2` (ممیزی نواحی `Hitbox` و تطبیق تعداد ضربات/دمیج با مجموع واقعی برخورد به دشمن):**
+  - در `/demo-extractor/node_pipeline.mjs`: نگاشت صحیح کد CS2 `HITGROUP_NECK` (`8` / `'neck'`) به `'head'` و `HITGROUP_GEAR` (`'gear'` / `10`) به `'other'` در `normalizeHitgroupKey` (جلوگیری از ثبت اشتباه دمیج جلیقه/تجهیزات در `stomach`)؛ سخت‌گیری `hasHitgroupDataset` برای نادیده گرفتن رشته‌های خالی `""`.
+  - در `/server/services/demo-insights/normalizers.js`:
+    - افزودن تابع مشترک `isBallisticWeaponSlug` هم‌راستا با استخراجگر.
+    - **رفع باگ مهم طبقه‌بندی کدهای عددی:** اصلاح `classifyHitgroupBucket` تا کدهای عددی واقعی CS2 (`1`/`8` → `head`، `2` → `chest`، `3` → `stomach`، `4..7` → `limb`، `0`/`10`/ناشناخته → `null`) و نام‌های دقیق (`neck`، `upper_chest` و ...) به‌درستی نگاشت شوند و دیگر کدهای `1`/`2`/`3`/`0` به‌اشتباه در `limb` ریخته نشوند.
+    - در `normalizeHitgroupBreakdownV4`: جلوگیری از `total_hits < sumCounts` و درصدهای بالای `100%` (بازمحاسبهٔ `pct_by_hitgroup` در صورت ناسازگاری)، حفظ/محاسبهٔ `damage_by_hitgroup.total_damage` و تنزل وضعیت‌های `available`/`partial`/`limited` بدون هیچ ضربه‌ای به `unavailable`.
+    - در `aggregateHitgroupBreakdownV4`: استفاده از `Math.max(item.total_hits, sumItemCounts)`، اصلاح جمع `total_hits` در حالت `pct_by_hitgroup`-only و افزودن `damage_by_hitgroup.total_damage`.
+  - در `/server/services/demo-insights/coaching.js`: فیلتر سلاح‌های غیربالستیک (`HE`/`Molotov`/`Knife`/`Zeus`/`C4`) با `isBallisticWeaponSlug` در هر دو حلقهٔ دمیج `hitgroupDamagePct` و اولویت‌دهی به `pHitgroupV4.damage_by_hitgroup` معتبر (`status === 'available'`).
+  - در `/public/js/components/hitbox-svg.js`: سخت‌گیری `hasDamageData` تا آبجکت `damage_by_hitgroup` تمام-`null` به‌اشتباه `0` دمیج نمایش ندهد؛ ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v145`**.
+  - افزودن تست رگرسیون **`[139]`** در `/demo-extractor/tests/smoke_contract_test.mjs`.
+  - **تأییدیه تست‌ها:** `i18n:check` ✅ · `build`/`lint` ✅ (`138` فایل JS + `eslint firestore.rules`) · `smoke_contract --strict` ✅ (`207/207`) · `security_redteam --strict` ✅ (`42/42`) · `v5_schema_contract` ✅ (`11/11`) · `calibration_audit --max-mae=5 --max-fp-rate=0` ✅ (`21/21`, `MAE=0.3 ms`, `0/15 FP`) · `bun test firestore.rules.test.ts` ✅ (`14 pass, 257 expect()`) · `compile_applet` & `lint_applet` ✅.
+  - **فایل‌های دست‌خورده:** `demo-extractor/node_pipeline.mjs`، `server/services/demo-insights/normalizers.js`، `server/services/demo-insights/coaching.js`، `public/js/components/hitbox-svg.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.3.1`** — ممیزی `Flashbang` (مدت کور شدن دشمن/هم‌تیمی/خود، اسیست فلش و تطبیق `best_flash_throw` با رویدادهای `blind`).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.2.2` (ممیزی `Counter-Strafe%`، `Crosshair Placement (deg)` و نرخ‌های شلیک):**
+  - در `/demo-extractor/node_pipeline.mjs`:
+    - **رفع باگ مهم حذف فلگ‌ها:** حفظ صریح `penetrated`، `thrusmoke` و `attackerblind` هنگام ساخت/ادغام رویدادها از `damages` و `kills` درون `collectPlayerEnemyBallisticDamages` تا فیلترهای انسداد `TTD` و `Crosshair Placement` روی دموهای واقعی نیز عمل کنند.
+    - در `computePlayerFirstShotAndSprayMetrics`: اضافه شدن بررسی `sameWeapon` (`normalizeWeaponId`) تا تعویض سلاح درون بازهٔ کوتاه (`<= 0.2s` / `0.4s`) تیر اول جدید را ریست کند و در یک رگبار اسپری ادغام نشود.
+    - در `computePlayerDuelAndSpottedMetrics`: جابه‌جایی تشخیص `isWallbangDuel`/`isThroughSmokeDuel`/`isAttackerBlindDuel` به پیش از محاسبهٔ `crosshair_placement_deg` تا دوئل‌های کور/اسموک/وال‌بنگ زاویهٔ پیش‌نشانه را منحرف نکنند و افزودن شرط `r.alive !== false` به `enemyNear`.
+  - در `/server/services/demo-insights/normalizers.js` (`normalizeAimMechanicsV4`) و `/public/js/pages/matches/matches-data.js` (`extractPlayerAimMechanics`): اعتبارسنجی بازه‌های مجاز (`0..100` برای درصدها/امتیاز و `0..180` برای زاویهٔ کراس‌هیر)، تبدیل قطعی متریک‌هایی که مخرج صریح `0` دارند (`counter_strafe_shots`, `spotted_shots`, `first_shot_attempts`, `spray_bursts`, `sample_duels`) به `null`، و تنزل وضعیت `available` بدون هیچ متریک معتبر به `unavailable`.
+  - در `/public/js/pages/matches/matches-views.js`: نمایش تعداد واقعی `crosshair_offset_samples` (با fallback به `sample_duels`) در زیرعنوان کارت `Crosshair Placement`؛ ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v144`**.
+  - افزودن تست رگرسیون **`[138]`** در `/demo-extractor/tests/smoke_contract_test.mjs`.
+  - **تأییدیه تست‌ها:** `i18n:check` ✅ (`fa=205, en=205` سرور، `HTML t()=507`) · `build`/`lint` ✅ (`138` فایل JS + `eslint firestore.rules`) · `smoke_contract --strict` ✅ (`206/206`) · `security_redteam --strict` ✅ (`42/42`) · `v5_schema_contract` ✅ (`11/11`) · `calibration_audit --max-mae=5 --max-fp-rate=0` ✅ (`21/21`, `MAE=0.3 ms`, `0/15 FP`) · `bun test firestore.rules.test.ts` ✅ (`14 pass, 257 expect()`).
+  - **فایل‌های دست‌خورده:** `demo-extractor/node_pipeline.mjs`، `server/services/demo-insights/normalizers.js`، `public/js/pages/matches/matches-data.js`، `public/js/pages/matches/matches-views.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.2.3`** — ممیزی نواحی `Hitbox` و تطبیق تعداد ضربات/دمیج نواحی با مجموع واقعی برخورد به دشمن.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.2.1` (بازبینی دقیق `TTD` و `ttd_confidence` روی تمام حالت‌های انسداد):**
+  - در `/demo-extractor/node_pipeline.mjs`: اضافه شدن fallback کلید `'all'` در `roundSmokes` و `isPlayerBlindedAtTick` تا دودها/فلش‌های بدون `round_num` روی دوئل‌های رانددار گم نشوند؛ پارس کردن رویداد `smokegrenade_expired` و تطبیق آن بر اساس `entity_id` یا مختصات نزدیک تا دودهای زودخاموش‌شده (مثلاً با HE) باعث فیلتر کاذب نشوند و محافظت از `rawEnd < detTk` در `indexSmokesByRound`؛ اعمال گیت دود (`isTickBlockedBySmoke`) و کورشدگی مهاجم (`isPlayerBlindedAtTick`) درون شاخهٔ رسمی `spotted_by` و ثبت دقیق `filtered_smoke` / `filtered_blind` از طریق نشانگر `sawSpottedByBlocked`.
+  - در `/server/services/demo-insights/normalizers.js`: صفر/حذف نشدن اشتباه مقادیر با تبدیل قطعی `time_to_damage_ms` و `time_to_first_shot_ms` به `null` هنگام `ttd_confidence === 'unavailable'` در `normalizeAimMechanicsV4` و `aggregateAimMechanicsMultiMatch`، و اولویت دادن به نسبت تجمیعی `spotted_by` در صورت موجود بودن `ttd_source_breakdown`.
+  - در `/server/services/rank-engine.js`: `null` شدن `playerValue` و `timeToFirstShotMs` (هم ردیف و هم سطح بالای `aimMechanics`) هنگام `ttd_confidence === 'unavailable'` با علت `ttd_confidence_unavailable` و حذف `time_to_damage_ms` از انتخاب `strongestAimMetric` / `weakestAimMetric` هنگام `low`/`unavailable`.
+  - در `/public/js/pages/matches/matches-data.js`: هم‌ترازی کلاینت با `null` کردن `time_to_damage_ms` و `time_to_first_shot_ms` هنگام `ttd_confidence === 'unavailable'` و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v143`**.
+  - افزودن تست رگرسیون **`[137]`** در `/demo-extractor/tests/smoke_contract_test.mjs` (پوشش دود/فلش بدون `round_num`، دود ۳بعدی طبقهٔ بالا بدون نشت به طبقهٔ پایین، اختلاف ارتفاع `|dz| > 130`، انقضای زودهنگام دود، گیت فلش روی `spotted_by`، گذر سطوح اطمینان `unavailable`/`low`/`medium`/`high` و هم‌ترازی `normalizers`/`rank-engine`/`matches-data`).
+  - **تأییدیه تست‌ها:** `i18n:check` ✅ (`fa=205, en=205` سرور، `HTML t()=507`) · `build`/`lint` ✅ (`138` فایل JS + `eslint firestore.rules`) · `smoke_contract --strict` ✅ (`205/205`) · `security_redteam --strict` ✅ (`42/42`) · `v5_schema_contract` ✅ (`11/11`) · `calibration_audit --max-mae=5 --max-fp-rate=0` ✅ (`21/21`, `MAE=0.3 ms`, `0/15 FP`) · `bun test firestore.rules.test.ts` ✅ (`14 pass, 257 expect()`).
+  - **فایل‌های دست‌خورده:** `demo-extractor/node_pipeline.mjs`، `server/services/demo-insights/normalizers.js`، `server/services/rank-engine.js`، `public/js/pages/matches/matches-data.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.2.2`** — ممیزی `Counter-Strafe%`، `Crosshair Placement (deg)` و نرخ‌های شلیک با رعایت کامل `null`-safe در دموهای قدیمی.
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.1.3` و پایان گام `2.1` (`۳ / ۳` ✅) (ممیزی `Trade / Untraded` و `Clutch 1vX`):**
+  - در اسکیماهای `/demo-extractor/Schema for AI/cs2-ai-overview.schema.json` و `cs2-ai-deep.schema.json`: افزودن فیلدهای اختیاری و سازگار با عقب‌رو `saves` و `losses` روی `clutchBracket`/`clutchSummary` و `outcome: 'won' | 'saved' | 'lost'` روی `clutch_summary`/`clutch_events`.
+  - در `/server/services/demo-insights/normalizers.js` (و re-export در `demo-insights.js`): گسترش `normalizeClutchSummaryV2` برای عبور امن `saves`/`losses` و افزودن هلپرهای `null`-safe مشترک `calcTradeSummaryNullSafe` و `classifyClutchOutcome`.
+  - در `/demo-extractor/node_pipeline.mjs`: حذف بازیکنان دیسکانکت‌شده از مجموعهٔ `alive0`/`alive1` هنگام تشخیص کلاچ (`activeRosterForTeam`)، مرتب‌سازی زمانی `liveDeathEvents` پیش از دسته‌بندی `tickBatches`، تفکیک قطعی `won` / `saved` / `lost` پس از پایان مرگ‌های راند بدون دوبارشماری (`attempts = wins + saves + losses`)، سخت‌سازی شرط هم‌تیمی و جلوگیری از دوبارشماری در `deadList`/`tradedSet` (شرط `att &&`، `!tradedSet.has(prev.vic)` و رد نبودِ هم‌زمانی ساید).
+  - در `/server/services/demo-insights/coaching.js` و `recaps.js`: حذف مرگ‌های غیرقابل‌ترید (خودکشی/تیم‌کیل/سقوط) از مخرج ترید، بازگرداندن `null` به‌جای `0` برای `untradedDeathPct` هنگام `deathsTotal === 0`، **رفع باگ خواندن `clutches.faced` به‌جای `clutches.attempts`** در `recaps.js` و هم‌ترازی `reliableClutchesWon` با `clutchesFaced` روی دموهای معتبر.
+  - در `/public/js/pages/matches/matches-data.js`: رد راندهای چاقو، تیم‌کیل، خودکشی و رویدادهای نامعتبر در `extractRoundTradeAndFlashStats`؛ در `/public/js/pages/matches/matches-views.js`: نمایش `—` برای براکت‌های `null` و نمایش شفاف تفکیک `برد / سیو / باخت`؛ ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v142`**.
+  - افزودن تست رگرسیون **`[136]`** در `/demo-extractor/tests/smoke_contract_test.mjs` (پوشش بازیکن دیسکانکت، `saved`/`lost`/`won` بدون دوبارشماری، ترید دقیق با رویدادهای نامرتب، اعتبارسنجی منفی enum `outcome`، هلپرها و گاردهای سورس).
+  - **فایل‌های دست‌خورده:** `demo-extractor/Schema for AI/cs2-ai-overview.schema.json`، `demo-extractor/Schema for AI/cs2-ai-deep.schema.json`، `server/services/demo-insights/normalizers.js`، `server/services/demo-insights.js`، `server/services/demo-insights/coaching.js`، `server/services/demo-insights/recaps.js`، `demo-extractor/node_pipeline.mjs`، `public/js/pages/matches/matches-data.js`، `public/js/pages/matches/matches-views.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.2.1`** — بازبینی دقیق `TTD` و `ttd_confidence` روی تمام حالت‌های انسداد (دود، دیوار، فلش، چندطبقه).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.1.2` (ممیزی دقیق `KAST%` و `Opening Duels`):**
+  - در `/server/services/demo-insights/normalizers.js` (و re-export در `demo-insights.js`): افزودن هلپرهای `null`-safe مشترک `DEFAULT_TRADE_WINDOW_SECONDS`، `calcKastPercentNullSafe`، `calcOpeningDuelSummaryNullSafe` و `isValidOpeningKillEvent` (رد مرگ سقوط/C4/world بدون قاتل، خودکشی، TK و هم‌تیمی/هم‌ساید).
+  - در `/demo-extractor/node_pipeline.mjs`: اصلاح پنجرهٔ زمانی ترید `0 <= dt <= 5s` و بررسی صریح هم‌تیمی‌بودنِ تریدکننده در `extractFromParsed` و `buildAiPairFromParsed` (`tradedSet` دیگر با TK یا کیل خارج از پنجرهٔ ۵ ثانیه پر نمی‌شود)، حذف راند چاقو و مرتب‌سازی زمانی پیش از انتخاب اولین کیل معتبر (`firstKill` / `rKills` / `evs`)، افزودن `opening_deaths` به `statsRows`، افزودن fallback هم‌ساید در `assists` برای `KAST` و تبدیل `kast` به `null` هنگام نبود رویداد کیل (`kills.length === 0`).
+  - در `/server/services/demo-insights/coaching.js` و `recaps.js`: یکپارچه‌سازی انتخاب اولین کیل و پنجرهٔ ترید در مسیرهای جدید و قدیمی (`cs2-match-dossier`) با `isValidOpeningKillEvent` و `calcOpeningDuelSummaryNullSafe`، و محافظت در برابر تبدیل `null → 0` هنگام جمع‌آوری `openingDuels`.
+  - در `/public/js/pages/matches/matches-views.js`: نمایش `—` به‌جای `0 / 0` وقتی هر دو `opening_kills` و `opening_deaths` برابر `null` باشند و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v141`**.
+  - افزودن تست رگرسیون **`[135]`** در `/demo-extractor/tests/smoke_contract_test.mjs`.
+  - **فایل‌های دست‌خورده:** `server/services/demo-insights/normalizers.js`، `server/services/demo-insights.js`، `server/services/demo-insights/coaching.js`، `server/services/demo-insights/recaps.js`، `demo-extractor/node_pipeline.mjs`، `public/js/pages/matches/matches-views.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.1.3`** — ممیزی `Trade / Untraded` و `Clutch 1vX` (تفکیک دقیق `won` / `saved` / `lost` بدون دوبارشماری).
+
+- **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `2.1.1` (ممیزی و اصلاح موارد مرزی `K/D/A`, `ADR`, `HS%` و `Multi-kills`):**
+  - در `/demo-extractor/node_pipeline.mjs`: پالایش قطعی بات‌ها/GOTV (`isBotOrHltvInfo`, `excludedBotOrHltvSids`, `pairExcludedBotSids`)، پوشش راند چاقوی بدون مرگ (`r1Deaths.length === 0 && r1Hurts.length > 0`)، یکسان‌سازی منطق `teamkill`/`self-kill` در آمار/دمیج/Multi-kills، خنثی‌سازی جریمهٔ `-1` اسکوربورد CS2 هنگام TK برای بازگرداندن کیل خالص دشمن و `HS%` دقیق، و حفظ صریح `rounds_played: 0`, `adr: null`, `kast_pct: null` برای بازیکنان دیسکانکت‌شده قبل از شروع راند.
+  - در `/server/services/demo-insights/normalizers.js` (و re-export در `demo-insights.js`): افزودن توابع `null`-safe مشترک `calcHsPercentNullSafe`, `calcAdrNullSafe`, `calcKdNullSafe` و `normalizeMultiKillCounts`.
+  - در `/server/services/demo-insights/coaching.js` و `/server/services/demo-insights/recaps.js`: حفظ `ADR=null` و `K/D=null` روی ساید/راند صفر، رفع تبدیل اشتباه `null → 0` در `hs` و `hsPct` برای بازیکنان با `0` کیل، و اصلاح جابه‌جایی راند پیستول/OT در فرمت قدیمی `cs2-match-dossier` هنگام وجود راند چاقو.
+  - در `/public/js/core/ui.js`، `/public/js/pages/matches/matches-data.js` و `/public/js/pages/matches/matches-views.js`: نمایش امن `—` به‌جای `0%`/`0.0` برای مقادیر `null` یا `0` کیل در جدول و کارت‌ها و همگام‌سازی `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v140`**.
+  - افزودن تست رگرسیون **`[134]`** در `/demo-extractor/tests/smoke_contract_test.mjs` و عبور کامل گیت‌های تأیید.
+  - **فایل‌های دست‌خورده:** `demo-extractor/node_pipeline.mjs`، `server/services/demo-insights/normalizers.js`، `server/services/demo-insights.js`، `server/services/demo-insights/coaching.js`، `server/services/demo-insights/recaps.js`، `public/js/core/ui.js`، `public/js/pages/matches/matches-data.js`، `public/js/pages/matches/matches-views.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`2.1.2`** — ممیزی دقیق `KAST%` و `Opening Duels` در `node_pipeline.mjs` و `normalizers.js`.
 
 - **۲۸ دسامبر ۲۰۲۶ — تکمیل اقدام `1.3.3` و پایان فاز ۱ (`۹ / ۹` ✅):**
   - دستورالعمل «مسیر API جدید» در `/docs/CODING_CONVENTIONS.md` با الزام `createPolicyRouter` / `definePolicyRoute`، `input-guard.js` و ریت‌لیمیت همگام شد و بخش اختصاصی ۵بندی **`Secure Route Checklist`** (`Policy-First`، `Tenant Guard`، `Input Guard`، `Error Hygiene`، `Rate & Gate`) به آن افزوده شد.

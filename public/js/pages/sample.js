@@ -579,13 +579,13 @@
       <section class="sample-panel">
         <h2 class="sample-panel__title">${esc(t('sample.utilityTitle', { name: fp?.display_name || '' }))}</h2>
         <div class="sample-kpis sample-kpis--4">
-          <div class="sample-kpi"><span class="sample-kpi__label">${esc(t('sample.utilThrows'))}</span><b class="sample-kpi__val is-accent">${th.total ?? 0}</b></div>
-          <div class="sample-kpi"><span class="sample-kpi__label">${esc(t('sample.utilEnemyBlind'))}</span><b class="sample-kpi__val">${u.enemy_blinds ?? 0} (${fmtNum(u.enemy_blind_duration_seconds, 1)}s)</b></div>
-          <div class="sample-kpi"><span class="sample-kpi__label">${esc(t('sample.utilTeamBlind'))}</span><b class="sample-kpi__val">${u.team_blinds ?? 0} (${fmtNum(u.team_blind_duration_seconds, 1)}s)</b></div>
-          <div class="sample-kpi"><span class="sample-kpi__label">${esc(t('sample.utilHeDmg'))}</span><b class="sample-kpi__val">${u.he_damage ?? 0}</b></div>
+          <div class="sample-kpi"><span class="sample-kpi__label">${esc(t('sample.utilThrows'))}</span><b class="sample-kpi__val is-accent">${th.total ?? '—'}</b></div>
+          <div class="sample-kpi"><span class="sample-kpi__label">${esc(t('sample.utilEnemyBlind'))}</span><b class="sample-kpi__val">${u.enemy_blinds ?? '—'} (${fmtNum(u.enemy_blind_duration_seconds, 1)}s)</b></div>
+          <div class="sample-kpi"><span class="sample-kpi__label">${esc(t('sample.utilTeamBlind'))}</span><b class="sample-kpi__val">${u.team_blinds ?? '—'} (${fmtNum(u.team_blind_duration_seconds, 1)}s)</b></div>
+          <div class="sample-kpi"><span class="sample-kpi__label">${esc(t('sample.utilHeDmg'))}</span><b class="sample-kpi__val">${u.he_damage ?? '—'}</b></div>
         </div>
         <div class="sample-kv-grid">
-          <div class="sample-kv"><span>${esc(t('sample.utilFlash'))}</span><b>${th.flashbang ?? 0} / ${th.smokegrenade ?? 0} / ${th.hegrenade ?? 0} / ${th.molotov_inc ?? 0}</b></div>
+          <div class="sample-kv"><span>${esc(t('sample.utilFlash'))}</span><b>${th.flashbang ?? '—'} / ${th.smokegrenade ?? '—'} / ${th.hegrenade ?? '—'} / ${th.molotov_inc ?? '—'}</b></div>
           <div class="sample-kv"><span>${esc(t('sample.utilUnusedTitle'))}</span><b>${esc(unusedStatus)}</b></div>
         </div>
       </section>

@@ -101,6 +101,7 @@ export function fmtDigits(rootOrStr) {
 }
 
 export function fmtNum(value, decimals = 0) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return '—';
   const num = Number(value);
   if (!Number.isFinite(num)) return '—';
   const fixed = decimals > 0 ? num.toFixed(decimals) : String(Math.round(num));
@@ -114,6 +115,7 @@ export function fmtNum(value, decimals = 0) {
 }
 
 export function fmtPct(value, decimals = 1) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return '—';
   const num = Number(value);
   if (!Number.isFinite(num)) return '—';
   const label = fmtNum(num, decimals);

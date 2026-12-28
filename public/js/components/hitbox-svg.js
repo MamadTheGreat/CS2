@@ -327,7 +327,12 @@ export function normalizeHitboxInput(input) {
     legs: dmgSrc ? Math.round(toFiniteNonNeg(dmgSrc.legs)) : null,
   };
   const otherDamage = dmgSrc ? Math.round(toFiniteNonNeg(dmgSrc.other)) : 0;
-  const hasDamageData = Boolean(dmgSrc);
+  const hasDamageData = Boolean(
+    dmgSrc && ['head', 'chest', 'stomach', 'arms', 'legs', 'other'].some((k) => {
+      const v = dmgSrc[k];
+      return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+    })
+  );
   const totalDamage = hasDamageData
     ? damages.head + damages.chest + damages.stomach + damages.arms + damages.legs + otherDamage
     : null;

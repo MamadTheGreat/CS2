@@ -117,13 +117,48 @@ export function classifyUtilityWeapon(weapon) {
   return null;
 }
 
+const NON_BALLISTIC_WEAPON_SLUGS = new Set([
+  'unknown', 'world', 'worldspawn', 'trigger_hurt',
+  'knife', 'knife_t', 'knife_ct', 'knife_css', 'knife_karambit', 'knife_m9_bayonet',
+  'knife_butterfly', 'knife_flip', 'knife_gut', 'knife_falchion', 'knife_tactical',
+  'knife_push', 'knife_bowie', 'knife_ursus', 'knife_gypsy_jackknife', 'knife_stiletto',
+  'knife_widowmaker', 'knife_canis', 'knife_cord', 'knife_outdoor', 'knife_skeleton',
+  'knife_kukri', 'bayonet', 'karambit', 'daggers', 'knifegg',
+  'c4', 'planted_c4', 'hegrenade', 'flashbang', 'smokegrenade', 'molotov', 'incgrenade', 'decoy',
+  'taser', 'zeus', 'fists', 'axe', 'hammer', 'spanner', 'breachcharge', 'bumpmine',
+  'shield', 'tagrenade', 'snowball', 'healthshot', 'inferno',
+]);
+
+export function isBallisticWeaponSlug(weapon) {
+  const w = cleanWeaponSlug(weapon).replace(/^item_/, '');
+  if (!w || NON_BALLISTIC_WEAPON_SLUGS.has(w)) return false;
+  if (w.includes('knife') || w.includes('bayonet') || w.includes('karambit') || w.includes('daggers')) return false;
+  return true;
+}
+
 export function classifyHitgroupBucket(hitgroup) {
-  const h = String(hitgroup || '').trim().toLowerCase();
-  if (!h || h === 'generic' || h === 'gear') return null;
-  if (h === 'head') return 'head';
-  if (h === 'chest') return 'chest';
+  if (hitgroup === null || hitgroup === undefined || hitgroup === '') return null;
+  if (typeof hitgroup === 'number' || /^\d+$/.test(String(hitgroup).trim())) {
+    const code = Math.round(Number(hitgroup));
+    if (code === 1 || code === 8) return 'head';
+    if (code === 2) return 'chest';
+    if (code === 3) return 'stomach';
+    if (code === 4 || code === 5 || code === 6 || code === 7) return 'limb';
+    return null;
+  }
+  const h = String(hitgroup).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!h || h === 'generic' || h === 'gear' || h === 'other' || h === 'unknown') return null;
+  if (h === 'head' || h === 'neck') return 'head';
+  if (h === 'chest' || h === 'upperchest' || h === 'upper_chest') return 'chest';
   if (h === 'stomach') return 'stomach';
-  return 'limb';
+  if (
+    h === 'limb' || h === 'limbs' ||
+    h === 'arms' || h === 'arm' || h === 'leftarm' || h === 'rightarm' || h === 'left_arm' || h === 'right_arm' ||
+    h === 'legs' || h === 'leg' || h === 'leftleg' || h === 'rightleg' || h === 'left_leg' || h === 'right_leg'
+  ) {
+    return 'limb';
+  }
+  return null;
 }
 
 export function resolveDossierTeamRoster(doc, dataPlayers = [], dataMatches = [], report = null, locale = 'fa') {
@@ -334,12 +369,16 @@ export function normalizeClutchSummaryV2(clutches) {
     return {
       attempts: numOrNull(b.attempts),
       wins: numOrNull(b.wins),
+      saves: numOrNull(b.saves),
+      losses: numOrNull(b.losses),
       win_pct: numOrNull(b.win_pct),
     };
   };
   return {
     attempts: numOrNull(clutches.attempts),
     wins: numOrNull(clutches.wins),
+    saves: numOrNull(clutches.saves),
+    losses: numOrNull(clutches.losses),
     win_pct: numOrNull(clutches.win_pct),
     '1v1': normBracket(clutches['1v1']),
     '1v2': normBracket(clutches['1v2']),
@@ -461,19 +500,25 @@ export function normalizeHitgroupBreakdownV4(rawHg) {
   const hasAnyCount = HITGROUP_KEYS_V4.some((k) => counts[k] != null);
   const sumCounts = HITGROUP_KEYS_V4.reduce((acc, k) => acc + (counts[k] || 0), 0);
   const totalHitsRaw = toCountOrNull(rawHg.total_hits ?? rawHg.hits_total);
-  const totalHits = totalHitsRaw != null ? totalHitsRaw : (hasAnyCount ? sumCounts : null);
+  const totalHitsWasStale = Boolean(hasAnyCount && sumCounts > 0 && totalHitsRaw != null && totalHitsRaw < sumCounts);
+  const totalHits = hasAnyCount && sumCounts > 0
+    ? Math.max(totalHitsRaw || 0, sumCounts)
+    : (totalHitsRaw != null ? totalHitsRaw : (hasAnyCount ? sumCounts : null));
 
   let damageByHitgroup = null;
   if (dmgRaw) {
     const dmgObj = {};
     HITGROUP_KEYS_V4.forEach((k) => { dmgObj[k] = toDmgOrNull(dmgRaw[k]); });
     if (HITGROUP_KEYS_V4.some((k) => dmgObj[k] != null)) {
+      const dmgSum = Math.round(HITGROUP_KEYS_V4.reduce((acc, k) => acc + (dmgObj[k] || 0), 0) * 10) / 10;
+      const totalDmgRaw = toDmgOrNull(dmgRaw.total_damage);
+      dmgObj.total_damage = totalDmgRaw != null && totalDmgRaw >= dmgSum - 0.6 ? totalDmgRaw : dmgSum;
       damageByHitgroup = dmgObj;
     }
   }
 
   let pctByHitgroup = null;
-  if (pctRaw) {
+  if (pctRaw && !totalHitsWasStale) {
     const pctObj = {};
     HITGROUP_KEYS_V4.forEach((k) => { pctObj[k] = toPctOrNull(pctRaw[k]); });
     if (HITGROUP_KEYS_V4.some((k) => pctObj[k] != null)) {
@@ -488,9 +533,12 @@ export function normalizeHitgroupBreakdownV4(rawHg) {
   }
 
   const allowedStatus = new Set(['available', 'limited', 'partial', 'unavailable']);
-  const status = allowedStatus.has(rawHg.status)
-    ? rawHg.status
-    : (totalHits != null && totalHits > 0 ? 'available' : 'unavailable');
+  const rawStatus = allowedStatus.has(rawHg.status) ? rawHg.status : null;
+  const status = rawStatus === 'unavailable'
+    ? 'unavailable'
+    : (totalHits != null && totalHits > 0
+      ? (rawStatus || 'available')
+      : 'unavailable');
 
   return {
     status,
@@ -516,14 +564,21 @@ export function normalizeAimMechanicsV4(rawAm, fallbackHitgroup = null) {
     return n != null && n >= 0 ? Math.round(n) : null;
   };
 
+  const roundDecInRange = (v, d = 1, min = -Infinity, max = Infinity) => {
+    const out = roundDec(v, d);
+    if (out == null || out < min || out > max) return null;
+    return out;
+  };
+
   const hitgroup = normalizeHitgroupBreakdownV4(rawAm.hitgroup_breakdown || rawAm.hitgroups) || fallbackHitgroup || null;
-  const aimRating = roundDec(rawAm.aim_rating, 1);
-  const timeToDamageMs = roundDec(rawAm.time_to_damage_ms, 0);
-  const rawTtfs = roundDec(rawAm.time_to_first_shot_ms, 0);
-  const timeToFirstShotMs = rawTtfs != null && rawTtfs >= 0 ? rawTtfs : null;
+  const aimRating = roundDecInRange(rawAm.aim_rating, 1, 0, 100);
   const allowedTtdConfidence = new Set(['high', 'medium', 'low', 'unavailable']);
   const rawTtdConf = String(rawAm.ttd_confidence || '').trim().toLowerCase();
   const ttdConfidence = allowedTtdConfidence.has(rawTtdConf) ? rawTtdConf : null;
+  const rawTtdMs = roundDec(rawAm.time_to_damage_ms, 0);
+  const timeToDamageMs = ttdConfidence === 'unavailable' ? null : rawTtdMs;
+  const rawTtfs = roundDec(rawAm.time_to_first_shot_ms, 0);
+  const timeToFirstShotMs = ttdConfidence === 'unavailable' ? null : (rawTtfs != null && rawTtfs >= 0 ? rawTtfs : null);
   const rawBreakdown = rawAm.ttd_source_breakdown && typeof rawAm.ttd_source_breakdown === 'object'
     ? rawAm.ttd_source_breakdown
     : null;
@@ -540,11 +595,21 @@ export function normalizeAimMechanicsV4(rawAm, fallbackHitgroup = null) {
   const ttdSourceBreakdown = normBreakdown && Object.values(normBreakdown).some((v) => v != null)
     ? normBreakdown
     : null;
-  const crosshairDeg = roundDec(rawAm.crosshair_placement_deg, 1);
-  const counterStrafePct = roundDec(rawAm.counter_strafe_pct, 1);
-  const spottedAccPct = roundDec(rawAm.spotted_accuracy_pct, 1);
-  const firstShotAccPct = roundDec(rawAm.first_shot_accuracy_pct, 1);
-  const sprayControlScore = roundDec(rawAm.spray_control_score, 1);
+  const sampleDuels = intOrNull(rawAm.sample_duels);
+  const sampleTtdDuels = intOrNull(rawAm.sample_ttd_duels);
+  const csShots = intOrNull(rawAm.counter_strafe_shots);
+  const csGoodShots = intOrNull(rawAm.counter_strafe_good_shots);
+  const spottedShots = intOrNull(rawAm.spotted_shots);
+  const spottedHits = intOrNull(rawAm.spotted_hits);
+  const firstShotAttempts = intOrNull(rawAm.first_shot_attempts);
+  const firstShotHits = intOrNull(rawAm.first_shot_hits);
+  const sprayBursts = intOrNull(rawAm.spray_bursts);
+
+  const crosshairDeg = sampleDuels === 0 ? null : roundDecInRange(rawAm.crosshair_placement_deg, 1, 0, 180);
+  const counterStrafePct = csShots === 0 ? null : roundDecInRange(rawAm.counter_strafe_pct, 1, 0, 100);
+  const spottedAccPct = spottedShots === 0 ? null : roundDecInRange(rawAm.spotted_accuracy_pct, 1, 0, 100);
+  const firstShotAccPct = firstShotAttempts === 0 ? null : roundDecInRange(rawAm.first_shot_accuracy_pct, 1, 0, 100);
+  const sprayControlScore = sprayBursts === 0 ? null : roundDecInRange(rawAm.spray_control_score, 1, 0, 100);
 
   const hasAnyMetric = [
     aimRating,
@@ -559,6 +624,9 @@ export function normalizeAimMechanicsV4(rawAm, fallbackHitgroup = null) {
 
   const allowedStatus = new Set(['available', 'limited', 'partial', 'unavailable']);
   let status = allowedStatus.has(rawAm.status) ? rawAm.status : '';
+  if (!hasAnyMetric && status === 'available') {
+    status = 'unavailable';
+  }
   if (!status) {
     if (!hasAnyMetric) status = 'unavailable';
     else if (aimRating != null && counterStrafePct != null && crosshairDeg != null && timeToDamageMs != null) status = 'available';
@@ -580,18 +648,18 @@ export function normalizeAimMechanicsV4(rawAm, fallbackHitgroup = null) {
     crosshair_avg_distance_u: roundDec(rawAm.crosshair_avg_distance_u, 1),
     crosshair_offset_samples: intOrNull(rawAm.crosshair_offset_samples),
     counter_strafe_pct: counterStrafePct,
-    counter_strafe_shots: intOrNull(rawAm.counter_strafe_shots),
-    counter_strafe_good_shots: intOrNull(rawAm.counter_strafe_good_shots),
+    counter_strafe_shots: csShots,
+    counter_strafe_good_shots: csGoodShots,
     spotted_accuracy_pct: spottedAccPct,
-    spotted_shots: intOrNull(rawAm.spotted_shots),
-    spotted_hits: intOrNull(rawAm.spotted_hits),
+    spotted_shots: spottedShots,
+    spotted_hits: spottedHits,
     first_shot_accuracy_pct: firstShotAccPct,
-    first_shot_attempts: intOrNull(rawAm.first_shot_attempts),
-    first_shot_hits: intOrNull(rawAm.first_shot_hits),
+    first_shot_attempts: firstShotAttempts,
+    first_shot_hits: firstShotHits,
     spray_control_score: sprayControlScore,
-    spray_bursts: intOrNull(rawAm.spray_bursts),
-    sample_duels: intOrNull(rawAm.sample_duels),
-    sample_ttd_duels: intOrNull(rawAm.sample_ttd_duels),
+    spray_bursts: sprayBursts,
+    sample_duels: sampleDuels,
+    sample_ttd_duels: sampleTtdDuels,
     hitgroup_breakdown: hitgroup,
     limitation: rawAm.limitation || null,
   };
@@ -612,9 +680,8 @@ export function aggregateHitgroupBreakdownV4(entries = []) {
   for (const item of list) {
     if (item.counts && HITGROUP_KEYS_V4.some((k) => item.counts[k] != null)) {
       demosWithCounts += 1;
-      const itemTotal = item.total_hits > 0
-        ? item.total_hits
-        : HITGROUP_KEYS_V4.reduce((acc, k) => acc + (item.counts[k] || 0), 0);
+      const sumItemCounts = HITGROUP_KEYS_V4.reduce((acc, k) => acc + (item.counts[k] || 0), 0);
+      const itemTotal = Math.max(item.total_hits || 0, sumItemCounts);
       totalHits += itemTotal;
       HITGROUP_KEYS_V4.forEach((k) => { summedCounts[k] += item.counts[k] || 0; });
     }
@@ -634,14 +701,16 @@ export function aggregateHitgroupBreakdownV4(entries = []) {
     // Fallback if only percentages existed without counts
     const pctWeighted = { head: 0, chest: 0, stomach: 0, arms: 0, legs: 0, other: 0 };
     let weightSum = 0;
+    let pctHitsSum = 0;
     for (const item of list) {
       if (!item.pct_by_hitgroup) continue;
       const w = item.total_hits > 0 ? item.total_hits : 1;
       weightSum += w;
+      pctHitsSum += item.total_hits > 0 ? item.total_hits : 0;
       HITGROUP_KEYS_V4.forEach((k) => { pctWeighted[k] += (item.pct_by_hitgroup[k] || 0) * w; });
     }
     if (weightSum > 0) {
-      totalHits = list.reduce((acc, it) => acc + (it.total_hits || 0), 0);
+      totalHits = pctHitsSum;
       pctByHitgroup = {};
       HITGROUP_KEYS_V4.forEach((k) => {
         pctByHitgroup[k] = Math.round((pctWeighted[k] / weightSum) * 10) / 10;
@@ -655,6 +724,7 @@ export function aggregateHitgroupBreakdownV4(entries = []) {
   if (demosWithDamage > 0) {
     damageOut = {};
     HITGROUP_KEYS_V4.forEach((k) => { damageOut[k] = Math.round(summedDamage[k] * 10) / 10; });
+    damageOut.total_damage = Math.round(HITGROUP_KEYS_V4.reduce((acc, k) => acc + damageOut[k], 0) * 10) / 10;
   }
 
   return {
@@ -825,7 +895,7 @@ export function aggregateAimMechanicsMultiMatch(entries = []) {
           totalTtdDuels += item.sample_ttd_duels;
         }
       }
-      if ((validSourceTotal > 0 && (spottedTotal / validSourceTotal) >= 0.6) || (totalWeight > 0 && (highWeight / totalWeight) >= 0.6)) {
+      if (validSourceTotal > 0 ? ((spottedTotal / validSourceTotal) >= 0.6) : (totalWeight > 0 && (highWeight / totalWeight) >= 0.6)) {
         aggTtdConfidence = 'high';
       } else if (totalTtdDuels >= 8 || (totalTtdDuels === 0 && validTtdConfEntries.some((e) => e.ttd_confidence === 'medium' || e.ttd_confidence === 'high'))) {
         aggTtdConfidence = 'medium';
@@ -837,8 +907,11 @@ export function aggregateAimMechanicsMultiMatch(entries = []) {
     }
   }
 
+  const finalTtdMs = aggTtdConfidence === 'unavailable' ? null : ttdRes.value;
+  const finalTtfsMs = aggTtdConfidence === 'unavailable' ? null : ttfsRes.value;
+
   let status = 'unavailable';
-  if (ratingRes.value != null && csRes.value != null && chRes.value != null && ttdRes.value != null) {
+  if (ratingRes.value != null && csRes.value != null && chRes.value != null && finalTtdMs != null) {
     status = 'available';
   } else if (validMetricEntries.length > 0) {
     status = 'limited';
@@ -849,8 +922,8 @@ export function aggregateAimMechanicsMultiMatch(entries = []) {
     demos_with_aim_count: validMetricEntries.length,
     demos_with_rating_count: ratingRes.count,
     aim_rating: ratingRes.value,
-    time_to_damage_ms: ttdRes.value,
-    time_to_first_shot_ms: ttfsRes.value,
+    time_to_damage_ms: finalTtdMs,
+    time_to_first_shot_ms: finalTtfsMs,
     ttd_confidence: aggTtdConfidence,
     ttd_source_breakdown: aggTtdBreakdown,
     crosshair_placement_deg: chRes.value,
@@ -1108,5 +1181,141 @@ export function aggregateMatchRatingMultiMatch(entries = []) {
     confidence: confidenceOut,
     limitation: limitations.length ? limitations.join(' ') : null,
   };
+}
+
+export function calcHsPercentNullSafe(hsKills, kills) {
+  if (kills == null || kills === '' || !Number.isFinite(Number(kills)) || Number(kills) <= 0) {
+    return null;
+  }
+  if (hsKills == null || hsKills === '' || !Number.isFinite(Number(hsKills)) || Number(hsKills) < 0) {
+    return null;
+  }
+  return Math.min(100, Math.max(0, Math.round((Number(hsKills) / Number(kills)) * 100)));
+}
+
+export function calcAdrNullSafe(damage, rounds) {
+  if (rounds == null || rounds === '' || !Number.isFinite(Number(rounds)) || Number(rounds) <= 0) {
+    return null;
+  }
+  if (damage == null || damage === '' || !Number.isFinite(Number(damage))) {
+    return null;
+  }
+  return Math.max(0, Math.round((Number(damage) / Number(rounds)) * 10) / 10);
+}
+
+export function calcKdNullSafe(kills, deaths, { allowZeroDeathsAsKills = false } = {}) {
+  if (kills == null || kills === '' || !Number.isFinite(Number(kills))) {
+    return null;
+  }
+  if (deaths == null || deaths === '' || !Number.isFinite(Number(deaths)) || Number(deaths) < 0) {
+    return null;
+  }
+  const k = Math.max(0, Number(kills));
+  const d = Number(deaths);
+  if (d === 0) {
+    return allowZeroDeathsAsKills ? Math.round(k * 100) / 100 : null;
+  }
+  return Math.round((k / d) * 100) / 100;
+}
+
+export function normalizeMultiKillCounts(rawMk = null) {
+  if (!rawMk || typeof rawMk !== 'object') {
+    return { k2: 0, k3: 0, k4: 0, k5: 0, total: 0 };
+  }
+  const readCount = (val) => (val != null && val !== '' && Number.isFinite(Number(val)) ? Math.max(0, Math.round(Number(val))) : 0);
+  const k2 = readCount(rawMk.k2 ?? rawMk['2k']);
+  const k3 = readCount(rawMk.k3 ?? rawMk['3k']);
+  const k4 = readCount(rawMk.k4 ?? rawMk['4k']);
+  const k5 = readCount(rawMk.k5 ?? rawMk['5k']);
+  return { k2, k3, k4, k5, total: k2 + k3 + k4 + k5 };
+}
+
+export const DEFAULT_TRADE_WINDOW_SECONDS = 5;
+
+export function calcKastPercentNullSafe(kastRounds, roundsPlayed, { decimals = 1 } = {}) {
+  if (roundsPlayed == null || roundsPlayed === '' || !Number.isFinite(Number(roundsPlayed)) || Number(roundsPlayed) <= 0) {
+    return null;
+  }
+  if (kastRounds == null || kastRounds === '' || !Number.isFinite(Number(kastRounds)) || Number(kastRounds) < 0) {
+    return null;
+  }
+  const rawPct = (Number(kastRounds) / Number(roundsPlayed)) * 100;
+  const clamped = Math.min(100, Math.max(0, rawPct));
+  const factor = Math.pow(10, Math.max(0, Math.round(decimals)));
+  return Math.round(clamped * factor) / factor;
+}
+
+export function calcOpeningDuelSummaryNullSafe(openingKills, openingDeaths) {
+  const hasOk = openingKills != null && openingKills !== '' && Number.isFinite(Number(openingKills));
+  const hasOd = openingDeaths != null && openingDeaths !== '' && Number.isFinite(Number(openingDeaths));
+  if (!hasOk && !hasOd) {
+    return { kills: null, deaths: null, total: null, diff: null, winPct: null };
+  }
+  const ok = hasOk ? Math.max(0, Math.round(Number(openingKills))) : 0;
+  const od = hasOd ? Math.max(0, Math.round(Number(openingDeaths))) : 0;
+  const total = ok + od;
+  return {
+    kills: hasOk ? ok : null,
+    deaths: hasOd ? od : null,
+    total: hasOk && hasOd ? total : null,
+    diff: hasOk && hasOd ? ok - od : null,
+    winPct: hasOk && hasOd && total > 0 ? Math.round((ok / total) * 100) : null,
+  };
+}
+
+export function isValidOpeningKillEvent(ev, { resolveTeam = null } = {}) {
+  if (!ev || typeof ev !== 'object') return false;
+  if (ev.type != null && ev.type !== 'kill') return false;
+  const data = ev.data && typeof ev.data === 'object' ? ev.data : ev;
+  if (data.credits_player_kill_stat === false || ev.credits_player_kill_stat === false) return false;
+  if (data.teamkill === true || ev.teamkill === true) return false;
+  const aId = String(ev.actor_id ?? ev.attacker_id ?? ev.attacker_steamid ?? '').trim();
+  const vId = String(
+    (Array.isArray(ev.target_ids) && ev.target_ids[0]) ||
+    ev.victim_id ||
+    ev.victim_steamid ||
+    ''
+  ).trim();
+  if (!aId) return false; // World/fall/C4/unattributed death cannot be an opening duel
+  if (vId && aId === vId) return false; // Self-kill / suicide
+  const aTeam = typeof resolveTeam === 'function' ? resolveTeam(aId) : null;
+  const vTeam = vId && typeof resolveTeam === 'function' ? resolveTeam(vId) : null;
+  if (aTeam && vTeam && aTeam === vTeam) return false;
+  const aSide = String(ev.side ?? data.attacker_side ?? ev.attacker_side ?? '').trim().toUpperCase();
+  const vSide = String(data.victim_side ?? ev.victim_side ?? '').trim().toUpperCase();
+  if ((!aTeam || !vTeam) && (aSide === 'CT' || aSide === 'T') && aSide === vSide) return false;
+  return true;
+}
+
+export function calcTradeSummaryNullSafe(tradeKills, deathsTotal, untradedDeaths) {
+  const hasTk = tradeKills != null && tradeKills !== '' && Number.isFinite(Number(tradeKills));
+  const hasDeaths = deathsTotal != null && deathsTotal !== '' && Number.isFinite(Number(deathsTotal)) && Number(deathsTotal) >= 0;
+  const hasUtd = untradedDeaths != null && untradedDeaths !== '' && Number.isFinite(Number(untradedDeaths)) && Number(untradedDeaths) >= 0;
+  const deaths = hasDeaths ? Math.round(Number(deathsTotal)) : null;
+  const tk = hasTk ? Math.max(0, Math.round(Number(tradeKills))) : null;
+  if (deaths == null || deaths === 0) {
+    return {
+      tradeKills: tk,
+      deathsTotal: deaths,
+      deathsTraded: deaths === 0 ? 0 : null,
+      untradedDeaths: deaths === 0 ? 0 : (hasUtd ? Math.max(0, Math.round(Number(untradedDeaths))) : null),
+      untradedDeathPct: null,
+    };
+  }
+  const untraded = hasUtd ? Math.min(deaths, Math.max(0, Math.round(Number(untradedDeaths)))) : null;
+  const traded = untraded != null ? Math.max(0, deaths - untraded) : null;
+  return {
+    tradeKills: tk,
+    deathsTotal: deaths,
+    deathsTraded: traded,
+    untradedDeaths: untraded,
+    untradedDeathPct: untraded != null ? Math.min(100, Math.round((untraded / deaths) * 100)) : null,
+  };
+}
+
+export function classifyClutchOutcome(won, survivedRoundEnd) {
+  if (won === true) return 'won';
+  if (survivedRoundEnd === true) return 'saved';
+  return 'lost';
 }
 

@@ -530,6 +530,12 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
       else if (ev.type === 'bomb_planted') bombPlantedEvents.push(ev);
       else if (ev.type === 'bomb_defuse_start' || ev.type === 'bomb_begindefuse') bombDefuseStartEvents.push(ev);
       else if (ev.type === 'bomb_exploded') bombExplodedEvents.push(ev);
+      else if (ev.type === 'bomb') {
+        const bAct = String(ev.data?.event || ev.data?.action || ev.event || '').toLowerCase();
+        if (bAct.includes('plant') && !bAct.includes('begin') && !bAct.includes('abort')) bombPlantedEvents.push(ev);
+        else if (bAct.includes('begindefuse') || bAct.includes('defuse_start')) bombDefuseStartEvents.push(ev);
+        else if (bAct.includes('explod')) bombExplodedEvents.push(ev);
+      }
       else if (ev.type === 'smoke') {
         const dt = finiteNum(ev.tick);
         const pos = getEventWorldPos(ev) || ev.radar_position;

@@ -1,15 +1,51 @@
 /**
- * MatchMind CS2 — v5.0 Deterministic Win-Probability Matrix & Round Swing Engine
+ * MatchMind CS2 — v6.0 Deterministic Win-Probability Matrix & Round Swing Engine
  *
  * Zero-dependency module calibrated for MR12 Counter-Strike 2.
- * Indexes game states by (aliveCT: 0..5, aliveT: 0..5, bombPlanted: 0|1)
- * with bounded economic adjustment (max +/-8.0 percentage points) and
- * strict [0.0, 100.0] clamping, independent of final round winner during live play.
+ * Indexes base game states by (aliveCT: 0..5, aliveT: 0..5, bombPlanted: 0|1) and
+ * overlays bounded, physically calibrated v6.0 adjustments:
+ *   1. Round clock & post-plant C4 deadline + defuse kit (5s with kit / 10s without kit)
+ *   2. Effective alive team HP differential (ctHpTotal vs tHpTotal)
+ *   3. Calibrated economy / weapon tier differential (up to +/-22% in 5v5/4v4, attenuated in lopsided states)
+ *   4. Map CT/T side bias across all 9 active/reserve CS2 maps (fallback 0 for unknown maps)
+ *
+ * Full v5 backward compatibility: when optional v6 inputs
+ * (roundTimeRemainingSec, c4TimeRemainingSec, ctHpTotal, tHpTotal, ctHasKit, mapSlug)
+ * are null/undefined, all new adjustments evaluate to 0.
+ * Strict [0.0, 100.0] clamping ([0.5, 99.5] when live) and ct_win_prob_pct + t_win_prob_pct === 100.0 always.
  */
 
+export const WIN_PROB_ENGINE_VERSION = '6.0.0';
 export const MAX_PLAYERS_PER_SIDE = 5;
-export const MAX_ECON_ADJUSTMENT_PCT = 8.0;
+export const MAX_ECON_ADJUSTMENT_PCT = 22.0;
+export const MAX_TIME_ADJUSTMENT_PCT = 48.0;
+export const MAX_HP_ADJUSTMENT_PCT = 14.0;
+export const MAX_KIT_ADJUSTMENT_PCT = 12.0;
+export const MAX_MAP_BIAS_PCT = 4.0;
 export const ASSISTER_SWING_SHARE = 0.25;
+
+export const CS2_C4_FUSE_SEC = 40.0;
+export const CS2_DEFUSE_SEC_WITH_KIT = 5.0;
+export const CS2_DEFUSE_SEC_NO_KIT = 10.0;
+export const CS2_PLANT_SEC = 3.2;
+export const CS2_DEFAULT_ROUND_TIME_SEC = 115.0;
+
+/**
+ * Subtle CT-perspective side bias (percentage points in 5v5 pre-plant)
+ * across the 9 canonical CS2 maps listed in /public/data/lineups/index.json.
+ * Positive = CT-favored map, negative = T-favored map, unknown = 0.
+ */
+export const MAP_CT_BIAS_PCT = Object.freeze({
+  nuke: 3.5,
+  train: 2.5,
+  overpass: 2.0,
+  inferno: 1.0,
+  mirage: 1.0,
+  ancient: 0.5,
+  vertigo: 0.0,
+  dust2: -1.5,
+  anubis: -3.0,
+});
 
 /**
  * Calibrated CT Win Probability (%) BEFORE bomb plant (bombPlanted = 0).
@@ -50,6 +86,12 @@ function round2(val) {
   return Object.is(n, -0) ? 0 : n;
 }
 
+function finiteOrNull(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function normalizeSideCode(side) {
   const s = String(side ?? '').trim().toUpperCase();
   if (s === 'CT' || s === 'COUNTERTERRORIST' || s === 'COUNTER-TERRORIST' || s === '3') return 'CT';
@@ -64,8 +106,52 @@ export function clampAliveCount(count) {
 }
 
 /**
- * Computes bounded economic adjustment in [-8.0, +8.0] percentage points (CT perspective).
- * Accepts either explicit `eqTierDiff` in [-1, 1] or raw team equipment values `ctEquipValue`/`tEquipValue`.
+ * Normalizes a CS2 map name / workshop path into one of the 9 canonical map slugs,
+ * or returns null if unrecognized / empty.
+ */
+export function normalizeMapSlug(mapSlug) {
+  if (mapSlug === null || mapSlug === undefined) return null;
+  let s = String(mapSlug).trim().toLowerCase();
+  if (!s) return null;
+  // Strip workshop prefix or directory components (e.g. workshop/12345/de_nuke)
+  if (s.includes('/')) s = s.split('/').filter(Boolean).pop() || '';
+  if (s.includes('\\')) s = s.split('\\').filter(Boolean).pop() || '';
+  s = s.replace(/^de_/, '').replace(/[\s_-]+/g, '');
+  if (s === 'dustii' || s === 'dust2') return 'dust2';
+  if (Object.prototype.hasOwnProperty.call(MAP_CT_BIAS_PCT, s)) return s;
+  return null;
+}
+
+/**
+ * Computes subtle CT/T side bias in [-4.0, +4.0] percentage points.
+ * Peaks in 5v5 pre-plant and attenuates smoothly once bomb is planted or man-counts thin out.
+ */
+export function computeMapBiasAdjustmentPct({
+  mapSlug = null,
+  aliveCT = 5,
+  aliveT = 5,
+  bombPlanted = false,
+} = {}) {
+  const slug = normalizeMapSlug(mapSlug);
+  if (!slug) return 0;
+  const rawBias = MAP_CT_BIAS_PCT[slug];
+  if (!Number.isFinite(rawBias) || rawBias === 0) return 0;
+
+  const ctA = clampAliveCount(aliveCT);
+  const tA = clampAliveCount(aliveT);
+  const planted = Boolean(bombPlanted === true || bombPlanted === 1 || bombPlanted === '1');
+  if (ctA === 0 || (!planted && tA === 0) || (planted && tA === 0)) return 0;
+
+  const minAlive = Math.min(ctA, tA);
+  const manpowerScale = minAlive / MAX_PLAYERS_PER_SIDE; // 1.0 in 5v5, 0.2 in 1v1
+  const phaseScale = planted ? 0.45 : 1.0;
+  return round2(clampNum(rawBias * manpowerScale * phaseScale, -MAX_MAP_BIAS_PCT, MAX_MAP_BIAS_PCT));
+}
+
+/**
+ * Computes bounded economic adjustment in [-22.0, +22.0] percentage points (CT perspective).
+ * Full +/-22% impact in symmetric 5v5/4v4 pre-plant states (e.g. Full Buy vs Eco/Pistol),
+ * calibrated downward in lopsided alive counts (e.g. 5v1/1v5) and post-plant states.
  */
 export function computeEconomyAdjustmentPct({
   eqTierDiff = null,
@@ -77,8 +163,9 @@ export function computeEconomyAdjustmentPct({
 } = {}) {
   const ctA = clampAliveCount(aliveCT);
   const tA = clampAliveCount(aliveT);
+  const planted = Boolean(bombPlanted === true || bombPlanted === 1 || bombPlanted === '1');
   // Zero economic effect once a side is eliminated or bomb state already decides pre-plant
-  if (ctA === 0 || (!bombPlanted && tA === 0)) return 0;
+  if (ctA === 0 || (!planted && tA === 0)) return 0;
 
   let diffNorm = null;
   if (eqTierDiff !== null && eqTierDiff !== undefined && eqTierDiff !== '' && Number.isFinite(Number(eqTierDiff))) {
@@ -87,16 +174,213 @@ export function computeEconomyAdjustmentPct({
     const ctEq = ctEquipValue !== null && ctEquipValue !== undefined && ctEquipValue !== '' ? Number(ctEquipValue) : NaN;
     const tEq = tEquipValue !== null && tEquipValue !== undefined && tEquipValue !== '' ? Number(tEquipValue) : NaN;
     if (Number.isFinite(ctEq) && Number.isFinite(tEq) && ctEq >= 0 && tEq >= 0 && (ctEq > 0 || tEq > 0)) {
-      // Scale across realistic 5v5 full-buy vs eco team spread (~$20,000) or per-player spread (~$4,000)
+      // Scale across realistic 5v5 full-buy vs eco team spread (~$20,000) or single-player spread (~$4,000)
       const scaleDenom = Math.max(ctEq, tEq) <= 6500 ? 4000 : 20000;
       diffNorm = clampNum((ctEq - tEq) / scaleDenom, -1, 1);
     }
   }
 
   if (diffNorm === null || diffNorm === 0) return 0;
-  // Slightly soften economic sway in extreme lopsided alive counts, peak at 5v5/even states
-  const aliveRatioFactor = (ctA > 0 && tA > 0) ? 1.0 : 0.4;
-  return round2(clampNum(diffNorm * MAX_ECON_ADJUSTMENT_PCT * aliveRatioFactor, -MAX_ECON_ADJUSTMENT_PCT, MAX_ECON_ADJUSTMENT_PCT));
+
+  let aliveScale = 1.0;
+  if (tA === 0) {
+    // Post-plant with no T defenders left: guns barely matter, timer + kit decide
+    aliveScale = 0.15;
+  } else if ((ctA === 5 && tA === 5) || (ctA === 4 && tA === 4)) {
+    aliveScale = 1.0;
+  } else {
+    const minA = Math.min(ctA, tA);
+    const gap = Math.abs(ctA - tA);
+    const gapFactor = gap === 0 ? 1.0
+      : gap === 1 ? 0.85
+        : gap === 2 ? 0.55
+          : gap === 3 ? 0.30
+            : 0.15; // 5v1 / 1v5
+    const sizeFactor = minA >= 3 ? 1.0 : minA === 2 ? 0.85 : 0.70;
+    aliveScale = gapFactor * sizeFactor;
+  }
+
+  const phaseScale = planted ? 0.72 : 1.0;
+  return round2(
+    clampNum(
+      diffNorm * MAX_ECON_ADJUSTMENT_PCT * aliveScale * phaseScale,
+      -MAX_ECON_ADJUSTMENT_PCT,
+      MAX_ECON_ADJUSTMENT_PCT
+    )
+  );
+}
+
+/**
+ * Computes effective alive HP differential adjustment in [-14.0, +14.0] percentage points (CT perspective).
+ * Requires both ctHpTotal and tHpTotal to be non-null finite numbers; returns 0 otherwise.
+ */
+export function computeHpAdjustmentPct({
+  ctHpTotal = null,
+  tHpTotal = null,
+  aliveCT = 5,
+  aliveT = 5,
+  bombPlanted = false,
+} = {}) {
+  const ctHp = finiteOrNull(ctHpTotal);
+  const tHp = finiteOrNull(tHpTotal);
+  if (ctHp === null || tHp === null) return 0;
+
+  const ctA = clampAliveCount(aliveCT);
+  const tA = clampAliveCount(aliveT);
+  const planted = Boolean(bombPlanted === true || bombPlanted === 1 || bombPlanted === '1');
+  if (ctA === 0 || tA === 0) return 0;
+  if (!planted && tA === 0) return 0;
+
+  const avgCtHp = clampNum(ctHp / ctA, 0, 100);
+  const avgTHp = clampNum(tHp / tA, 0, 100);
+  const hpDiffNorm = clampNum((avgCtHp - avgTHp) / 100, -1, 1);
+  if (hpDiffNorm === 0) return 0;
+
+  const gap = Math.abs(ctA - tA);
+  const gapScale = gap <= 1 ? 1.0 : gap === 2 ? 0.65 : gap === 3 ? 0.35 : 0.2;
+  return round2(clampNum(hpDiffNorm * MAX_HP_ADJUSTMENT_PCT * gapScale, -MAX_HP_ADJUSTMENT_PCT, MAX_HP_ADJUSTMENT_PCT));
+}
+
+/**
+ * Computes pre-plant round clock pressure, post-plant C4 deadline pressure,
+ * and post-plant CT defuse kit adjustments (CT perspective).
+ * Returns { time_adjustment_pct, kit_adjustment_pct, impossible_defuse, unknown_kit_blend_weight }.
+ */
+export function computeTimeAndKitAdjustmentPct({
+  baseCtWinProbPct = 50.0,
+  roundTimeRemainingSec = null,
+  c4TimeRemainingSec = null,
+  ctHasKit = null,
+  aliveCT = 5,
+  aliveT = 5,
+  bombPlanted = false,
+  c4FuseSec = CS2_C4_FUSE_SEC,
+} = {}) {
+  const ctA = clampAliveCount(aliveCT);
+  const tA = clampAliveCount(aliveT);
+  const planted = Boolean(bombPlanted === true || bombPlanted === 1 || bombPlanted === '1');
+  const basePct = clampNum(Number(baseCtWinProbPct) || 0, 0, 100);
+  const kit = ctHasKit === true ? true : ctHasKit === false ? false : null;
+
+  if (ctA === 0 || (!planted && tA === 0)) {
+    return {
+      time_adjustment_pct: 0,
+      kit_adjustment_pct: 0,
+      impossible_defuse: false,
+      unknown_kit_blend_weight: null,
+    };
+  }
+
+  // Pre-plant round clock pressure
+  if (!planted) {
+    const rSecRaw = finiteOrNull(roundTimeRemainingSec);
+    if (rSecRaw === null) {
+      return {
+        time_adjustment_pct: 0,
+        kit_adjustment_pct: 0,
+        impossible_defuse: false,
+        unknown_kit_blend_weight: null,
+      };
+    }
+    const rSec = clampNum(rSecRaw, 0, 300);
+    let timeAdj = 0;
+    if (rSec >= 35.0) {
+      timeAdj = 0;
+    } else if (rSec >= 15.0) {
+      timeAdj = ((35.0 - rSec) / 20.0) * 4.5;
+    } else if (rSec >= CS2_PLANT_SEC) {
+      timeAdj = 4.5 + ((15.0 - rSec) / (15.0 - CS2_PLANT_SEC)) * 17.5;
+    } else {
+      // < 3.2s left pre-plant: T cannot finish planting C4 in CS2; must wipe all CTs before clock expires.
+      const impossRatio = (CS2_PLANT_SEC - rSec) / CS2_PLANT_SEC;
+      const roomToCeiling = Math.max(0, 99.5 - (basePct + 22.0));
+      timeAdj = 22.0 + roomToCeiling * (0.40 + 0.60 * impossRatio);
+    }
+    return {
+      time_adjustment_pct: round2(timeAdj),
+      kit_adjustment_pct: 0,
+      impossible_defuse: false,
+      unknown_kit_blend_weight: null,
+    };
+  }
+
+  // Post-plant C4 deadline + Defuse Kit
+  const c4Raw = finiteOrNull(c4TimeRemainingSec);
+  const fuseMax = Math.max(CS2_C4_FUSE_SEC, Number(c4FuseSec) || CS2_C4_FUSE_SEC);
+
+  // Kit adjustment in post-plant when timing isn't strictly impossible
+  let kitAdj = 0;
+  if (kit !== null) {
+    const liveScale = (tA === 0) ? 1.0 : (basePct >= 8 && basePct <= 92 ? 1.0 : 0.45);
+    if (kit === true) {
+      const crunchBoost = (c4Raw !== null && c4Raw >= CS2_DEFUSE_SEC_WITH_KIT && c4Raw < 16.0) ? 3.0 : 0.0;
+      kitAdj = (5.5 + crunchBoost) * liveScale;
+    } else {
+      kitAdj = (tA === 0 ? -6.0 : -4.5) * liveScale;
+    }
+    kitAdj = clampNum(kitAdj, -MAX_KIT_ADJUSTMENT_PCT, MAX_KIT_ADJUSTMENT_PCT);
+  }
+
+  if (c4Raw === null) {
+    return {
+      time_adjustment_pct: 0,
+      kit_adjustment_pct: round2(kitAdj),
+      impossible_defuse: false,
+      unknown_kit_blend_weight: null,
+    };
+  }
+
+  const tC4 = clampNum(c4Raw, 0, fuseMax);
+  const hardThreshold = kit === false ? CS2_DEFUSE_SEC_NO_KIT : CS2_DEFUSE_SEC_WITH_KIT;
+
+  // Defuse physically impossible in CS2 (< 5s with kit, < 10s without kit, < 5s if kit unknown)
+  if (tC4 < hardThreshold) {
+    return {
+      time_adjustment_pct: round2(-basePct),
+      kit_adjustment_pct: kit === false && tC4 >= CS2_DEFUSE_SEC_WITH_KIT ? round2(kitAdj) : 0,
+      impossible_defuse: true,
+      unknown_kit_blend_weight: null,
+    };
+  }
+
+  // Between 5.0s and 10.0s with unknown kit: possible only if a CT has a kit
+  let unknownKitBlendWeight = null;
+  if (kit === null && tC4 < CS2_DEFUSE_SEC_NO_KIT) {
+    const frac = (tC4 - CS2_DEFUSE_SEC_WITH_KIT) / (CS2_DEFUSE_SEC_NO_KIT - CS2_DEFUSE_SEC_WITH_KIT);
+    unknownKitBlendWeight = clampNum(0.12 + 0.45 * frac, 0.08, 0.60);
+  }
+
+  const effectiveDefuseSec = kit === true
+    ? CS2_DEFUSE_SEC_WITH_KIT
+    : kit === false
+      ? CS2_DEFUSE_SEC_NO_KIT
+      : 7.5;
+  const margin = Math.max(0, tC4 - effectiveDefuseSec);
+
+  let timeAdj = 0;
+  if (tA === 0) {
+    // No living Ts: CT simply needs to reach C4 + stick defuse
+    if (margin >= 2.0) {
+      timeAdj = Math.min(8.0, 99.0 - basePct);
+    } else if (margin >= 0.8) {
+      timeAdj = ((margin - 0.8) / 1.2) * Math.min(6.0, 97.0 - basePct);
+    } else {
+      // Razor-thin (< 0.8s margin to travel to bomb and start defuse)
+      timeAdj = -((0.8 - margin) / 0.8) * 35.0;
+    }
+  } else if (tC4 < 26.0) {
+    // Live retake with tightening C4 clock
+    const urgency = clampNum(1.0 - margin / 18.0, 0, 1);
+    const scaleWithBase = Math.min(1.0, basePct / 28.0 + 0.2);
+    timeAdj = -24.0 * Math.pow(urgency, 1.35) * scaleWithBase;
+  }
+
+  return {
+    time_adjustment_pct: round2(clampNum(timeAdj, -MAX_TIME_ADJUSTMENT_PCT, MAX_TIME_ADJUSTMENT_PCT)),
+    kit_adjustment_pct: round2(kitAdj),
+    impossible_defuse: false,
+    unknown_kit_blend_weight: unknownKitBlendWeight,
+  };
 }
 
 /**
@@ -124,34 +408,76 @@ export function computeWinProbability({
   eqTierDiff = null,
   ctEquipValue = null,
   tEquipValue = null,
+  // v6.0 optional fields (null => backward-compatible v5 behavior for that factor)
+  roundTimeRemainingSec = null,
+  c4TimeRemainingSec = null,
+  ctHpTotal = null,
+  tHpTotal = null,
+  ctHasKit = null,
+  mapSlug = null,
+  c4FuseSec = CS2_C4_FUSE_SEC,
 } = {}) {
   const ct = clampAliveCount(aliveCT);
   const t = clampAliveCount(aliveT);
   const planted = Boolean(bombPlanted === true || bombPlanted === 1 || bombPlanted === '1');
   const normWinner = normalizeSideCode(winnerSide);
+  const normMap = normalizeMapSlug(mapSlug);
+  const roundClockClean = finiteOrNull(roundTimeRemainingSec);
+  const c4ClockClean = finiteOrNull(c4TimeRemainingSec);
+  const ctHpClean = finiteOrNull(ctHpTotal);
+  const tHpClean = finiteOrNull(tHpTotal);
+  const kitClean = ctHasKit === true ? true : ctHasKit === false ? false : null;
+
+  const makeFactors = (basePct, econPct, timePct, hpPct, kitPct, mapPct) => ({
+    base_ct_pct: round2(basePct),
+    econ_pct: round2(econPct),
+    time_pct: round2(timePct),
+    hp_pct: round2(hpPct),
+    kit_pct: round2(kitPct),
+    map_bias_pct: round2(mapPct),
+    round_time_remaining_sec: roundClockClean !== null ? round2(Math.max(0, roundClockClean)) : null,
+    c4_time_remaining_sec: c4ClockClean !== null ? round2(Math.max(0, c4ClockClean)) : null,
+    ct_hp_total: ctHpClean !== null ? Math.max(0, Math.round(ctHpClean)) : null,
+    t_hp_total: tHpClean !== null ? Math.max(0, Math.round(tHpClean)) : null,
+    ct_has_kit: kitClean,
+  });
 
   if (bombDefused === true) {
     return {
+      model_version: WIN_PROB_ENGINE_VERSION,
       alive_ct: ct,
       alive_t: t,
       bomb_planted: planted,
+      map_slug: normMap,
       base_ct_win_prob_pct: 100.0,
       econ_adjustment_pct: 0,
+      time_adjustment_pct: 0,
+      hp_adjustment_pct: 0,
+      kit_adjustment_pct: 0,
+      map_bias_pct: 0,
       ct_win_prob_pct: 100.0,
       t_win_prob_pct: 0.0,
+      factors: makeFactors(100.0, 0, 0, 0, 0, 0),
     };
   }
 
   if (roundEnded === true && normWinner) {
     const ctPct = normWinner === 'CT' ? 100.0 : 0.0;
     return {
+      model_version: WIN_PROB_ENGINE_VERSION,
       alive_ct: ct,
       alive_t: t,
       bomb_planted: planted,
+      map_slug: normMap,
       base_ct_win_prob_pct: ctPct,
       econ_adjustment_pct: 0,
+      time_adjustment_pct: 0,
+      hp_adjustment_pct: 0,
+      kit_adjustment_pct: 0,
+      map_bias_pct: 0,
       ct_win_prob_pct: ctPct,
       t_win_prob_pct: round2(100.0 - ctPct),
+      factors: makeFactors(ctPct, 0, 0, 0, 0, 0),
     };
   }
 
@@ -160,13 +486,20 @@ export function computeWinProbability({
   if (isTerminal) {
     const ctPct = clampNum(baseCt, 0, 100);
     return {
+      model_version: WIN_PROB_ENGINE_VERSION,
       alive_ct: ct,
       alive_t: t,
       bomb_planted: planted,
-      base_ct_win_prob_pct: ctPct,
+      map_slug: normMap,
+      base_ct_win_prob_pct: round2(ctPct),
       econ_adjustment_pct: 0,
+      time_adjustment_pct: 0,
+      hp_adjustment_pct: 0,
+      kit_adjustment_pct: 0,
+      map_bias_pct: 0,
       ct_win_prob_pct: round2(ctPct),
       t_win_prob_pct: round2(100.0 - ctPct),
+      factors: makeFactors(ctPct, 0, 0, 0, 0, 0),
     };
   }
 
@@ -179,20 +512,84 @@ export function computeWinProbability({
     bombPlanted: planted,
   });
 
-  // Keep live non-terminal states strictly inside [0.5, 99.5] while respecting +/-8% cap
-  const ctFinal = round2(clampNum(baseCt + rawEconAdj, 0.5, 99.5));
-  const actualAdj = round2(ctFinal - baseCt);
+  const rawMapBias = computeMapBiasAdjustmentPct({
+    mapSlug: normMap,
+    aliveCT: ct,
+    aliveT: t,
+    bombPlanted: planted,
+  });
+
+  const rawHpAdj = computeHpAdjustmentPct({
+    ctHpTotal: ctHpClean,
+    tHpTotal: tHpClean,
+    aliveCT: ct,
+    aliveT: t,
+    bombPlanted: planted,
+  });
+
+  const timeAndKit = computeTimeAndKitAdjustmentPct({
+    baseCtWinProbPct: baseCt,
+    roundTimeRemainingSec: roundClockClean,
+    c4TimeRemainingSec: c4ClockClean,
+    ctHasKit: kitClean,
+    aliveCT: ct,
+    aliveT: t,
+    bombPlanted: planted,
+    c4FuseSec,
+  });
+
+  let ctFinal;
+  let actualEconAdj = rawEconAdj;
+  let actualTimeAdj = timeAndKit.time_adjustment_pct;
+  let actualHpAdj = rawHpAdj;
+  let actualKitAdj = timeAndKit.kit_adjustment_pct;
+  let actualMapBias = rawMapBias;
+
+  if (timeAndKit.impossible_defuse) {
+    // Physically impossible to defuse before detonation: CT win probability collapses toward 0% (0.5% live floor)
+    ctFinal = 0.5;
+    actualTimeAdj = round2(ctFinal - baseCt);
+    actualEconAdj = 0;
+    actualHpAdj = 0;
+    actualMapBias = 0;
+  } else {
+    const preDeadlineSum = baseCt + rawEconAdj + rawMapBias + rawHpAdj + timeAndKit.time_adjustment_pct + timeAndKit.kit_adjustment_pct;
+    let clampedPre = clampNum(preDeadlineSum, 0.5, 99.5);
+    if (timeAndKit.unknown_kit_blend_weight !== null) {
+      // Between 5s and 10s without confirmed kit status: blend impossible (0.5%) and kit-available branch
+      clampedPre = clampNum(0.5 + (clampedPre - 0.5) * timeAndKit.unknown_kit_blend_weight, 0.5, 99.5);
+      actualTimeAdj = round2(clampedPre - (baseCt + rawEconAdj + rawMapBias + rawHpAdj + rawKitOrZero(actualKitAdj)));
+    }
+    ctFinal = round2(clampedPre);
+
+    // Preserve exact v5 residual adjustment when only economy factor is active
+    if (rawMapBias === 0 && rawHpAdj === 0 && timeAndKit.time_adjustment_pct === 0 && timeAndKit.kit_adjustment_pct === 0 && timeAndKit.unknown_kit_blend_weight === null) {
+      actualEconAdj = round2(ctFinal - baseCt);
+    }
+  }
+
   const tFinal = round2(100.0 - ctFinal);
 
   return {
+    model_version: WIN_PROB_ENGINE_VERSION,
     alive_ct: ct,
     alive_t: t,
     bomb_planted: planted,
+    map_slug: normMap,
     base_ct_win_prob_pct: round2(baseCt),
-    econ_adjustment_pct: actualAdj,
+    econ_adjustment_pct: actualEconAdj,
+    time_adjustment_pct: actualTimeAdj,
+    hp_adjustment_pct: actualHpAdj,
+    kit_adjustment_pct: actualKitAdj,
+    map_bias_pct: actualMapBias,
     ct_win_prob_pct: ctFinal,
     t_win_prob_pct: tFinal,
+    factors: makeFactors(baseCt, actualEconAdj, actualTimeAdj, actualHpAdj, actualKitAdj, actualMapBias),
   };
+}
+
+function rawKitOrZero(v) {
+  return Number.isFinite(v) ? v : 0;
 }
 
 /**
@@ -322,5 +719,6 @@ export function attributeEventSwing({
     delta_ct_pct: delta.delta_ct_pct,
     delta_t_pct: delta.delta_t_pct,
     player_deltas: playerDeltas,
+    after_factors: delta.after.factors || null,
   };
 }

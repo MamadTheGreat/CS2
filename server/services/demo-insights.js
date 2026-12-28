@@ -23,6 +23,16 @@ export {
   aggregateAimMechanicsMultiMatch,
   normalizeMatchRatingV5,
   aggregateMatchRatingMultiMatch,
+  calcHsPercentNullSafe,
+  calcAdrNullSafe,
+  calcKdNullSafe,
+  normalizeMultiKillCounts,
+  DEFAULT_TRADE_WINDOW_SECONDS,
+  calcKastPercentNullSafe,
+  calcOpeningDuelSummaryNullSafe,
+  isValidOpeningKillEvent,
+  calcTradeSummaryNullSafe,
+  classifyClutchOutcome,
 } from './demo-insights/normalizers.js';
 
 export {
