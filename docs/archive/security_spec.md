@@ -1,3 +1,5 @@
+> 📦 **سند تاریخی / بایگانی‌شده (Archived):** این سند مشخصات اولیهٔ پروژه بوده و اکنون به بایگانی منتقل شده است. معیار فعال، کد واقعی مخزن، `firestore.rules` و `docs/PROJECT_MAP.md` است.
+
 # CS2 Coach — Firestore Security Specification (`security_spec.md`)
 
 > Phase 0 Security Architecture Contract for `/firebase-blueprint.json` & `/firestore.rules`.

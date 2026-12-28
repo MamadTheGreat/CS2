@@ -46,6 +46,9 @@
 | [`/docs/archive/LANDING_COPY_AND_SEO.md`](./archive/LANDING_COPY_AND_SEO.md) | 📦 **بایگانی (`v2.0`)** | متن اولیهٔ لندینگ پیج، کلیدواژه‌ها و استراتژی سئوی دوزبانه | فقط برای سابقه | برای سابقهٔ لندینگ قبلی (نسخهٔ جدید در `docs/archive/V5_LANDING_SEO_AND_ASSETS_SPEC.md`) |
 | [`/docs/archive/VISUAL_ASSET_SPEC.md`](./archive/VISUAL_ASSET_SPEC.md) | 📦 **بایگانی (`v2.0`)** | ممیزی و مشخصات تصاویر تولیدشده در نسخهٔ `v2.0` | فقط برای سابقه | فقط برای تاریخچهٔ دارایی‌های بصری قبلی |
 | [`/docs/archive/DRIVE_MIGRATION_PLAN.md`](./archive/DRIVE_MIGRATION_PLAN.md) | 📦 **بایگانی (`v2.0`)** | طرح مهاجرت و نگهداری آرشیو دمو در Google Drive (`CS2 Data`) | فقط برای سابقه | برای مرور فلسفهٔ اولیهٔ طراحی پوشهٔ `CS2 Data` و ذخیرهٔ توکن در RAM |
+| [`/docs/archive/ARCHITECTURE_PUBLIC.md`](./archive/ARCHITECTURE_PUBLIC.md) | 📦 **بایگانی (`v1.0`)** | مشخصات اولیهٔ معماری نسخهٔ عمومی و ماتریس نقش‌ها (ارجاع‌دهنده به `Index.html` قدیمی) | فقط برای سابقه | مرور تاریخچهٔ جداسازی فضای شخصی و کلاب ۵v۵ (معیار فعال: `docs/PROJECT_MAP.md`) |
+| [`/docs/archive/USER_PROFILE_AND_RANK_CONTRACT.md`](./archive/USER_PROFILE_AND_RANK_CONTRACT.md) | 📦 **بایگانی (`v1.0`)** | قرارداد اولیهٔ پروفایل عمومی `PublicUserProfile` و جداول معیار رنک (`Premier` / `FACEIT`) | فقط برای سابقه | مرور طراحی اولیهٔ اسناد کاربر و بازه‌های رنک (معیار فعال: `firebase-blueprint.json` و کد) |
+| [`/docs/archive/security_spec.md`](./archive/security_spec.md) | 📦 **بایگانی (`Phase 0`)** | مشخصات اولیهٔ قوانین امنیت Firestore و ماتریس `Dirty Dozen` | فقط برای سابقه | مرور تاریخچهٔ قوانین امنیت (معیار فعال: `/firestore.rules` و `firestore.rules.test.ts`) |
 
 ---
 

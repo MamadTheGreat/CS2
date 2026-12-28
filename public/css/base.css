@@ -1039,6 +1039,163 @@ pre {
   border: 1px solid rgba(255, 98, 105, 0.45);
 }
 
+.cs2-radar-stack-popover {
+  position: absolute;
+  z-index: 8;
+  width: 268px;
+  max-width: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(11, 17, 24, 0.96);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: default;
+}
+
+.cs2-radar-stack-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(17, 25, 34, 0.92);
+}
+
+.cs2-radar-stack-popover__title {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.cs2-radar-stack-popover__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cs2-radar-stack-popover__close:hover,
+.cs2-radar-stack-popover__close:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-primary);
+}
+
+.cs2-radar-stack-popover__list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(268px, 46vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 4px;
+  gap: 3px;
+}
+
+.cs2-radar-stack-popover__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-primary);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cs2-radar-stack-popover__item:hover,
+.cs2-radar-stack-popover__item:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.cs2-radar-stack-popover__item.is-active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+.cs2-radar-stack-popover__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #94a3b8;
+}
+
+.cs2-radar-stack-popover__dot.is-kill { background: #c8f36b; }
+.cs2-radar-stack-popover__dot.is-death { background: #ff6269; }
+.cs2-radar-stack-popover__dot.is-plant { background: #fbbf24; border-radius: 2px; transform: rotate(45deg); }
+.cs2-radar-stack-popover__dot.is-util { background: #38bdf8; }
+.cs2-radar-stack-popover__dot.is-util-failed { background: #f87171; }
+
+.cs2-radar-stack-popover__info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cs2-radar-stack-popover__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cs2-radar-stack-popover__label {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs2-radar-stack-popover__round {
+  font-size: 10px;
+  font-weight: var(--fw-bold);
+  color: var(--ink-secondary);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.cs2-radar-stack-popover__meta {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs2-radar-stack-popover__foot {
+  padding: 5px 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 10px;
+  color: var(--ink-muted);
+  text-align: center;
+  background: rgba(15, 23, 32, 0.85);
+}
+
 .cs2-radar-util-subbar {
   display: flex;
   flex-wrap: wrap;

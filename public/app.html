@@ -45,10 +45,11 @@
     </div>
   </header>
 
+  <div id="app-loading-bar" class="app-loading-bar" aria-hidden="true"></div>
   <div id="app-drawer-backdrop" class="drawer-backdrop" hidden></div>
   <aside id="app-drawer" class="drawer" aria-hidden="true" hidden></aside>
 
-  <main id="app-main" class="app-main" tabindex="-1" aria-live="polite">
+  <main id="app-main" class="app-main is-route-loading" tabindex="-1" aria-live="polite" aria-busy="true">
     <div class="stack">
       <div class="skeleton" style="height:88px;width:100%"></div>
       <div class="skeleton" style="height:240px;width:100%"></div>

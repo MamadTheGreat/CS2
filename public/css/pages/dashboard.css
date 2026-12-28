@@ -120,6 +120,43 @@
   background-color: var(--accent-t);
 }
 
+.dash-drive-btn.is-disconnected {
+  color: #fff7ed;
+  border-color: #f59e0b;
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(234, 88, 12, 0.22));
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.3), 0 4px 14px rgba(245, 158, 11, 0.2);
+}
+
+.dash-drive-btn.is-disconnected:hover {
+  color: #ffffff;
+  border-color: #fbbf24;
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.4), rgba(234, 88, 12, 0.32));
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45), 0 6px 18px rgba(245, 158, 11, 0.28);
+}
+
+.dash-drive-btn.is-disconnected .dash-drive-dot {
+  width: 8px;
+  height: 8px;
+  background-color: #fbbf24;
+  box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.65);
+  animation: dash-drive-pulse 1.9s ease-in-out infinite;
+}
+
+@keyframes dash-drive-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.65);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(251, 191, 36, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-drive-btn.is-disconnected .dash-drive-dot {
+    animation: none;
+  }
+}
+
 .dash-steam-chip {
   display: inline-flex;
   align-items: center;

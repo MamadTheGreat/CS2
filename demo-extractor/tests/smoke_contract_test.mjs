@@ -23614,7 +23614,7 @@ console.log('[114] v5.0 Action 6.2.3 — Phase 6 Closing Gate (ProviderAdapter, 
       rounds: [{ roundNumber: 1, hasReplayFrames: true }],
       activeRoundNumber: 1,
       hasReplayFrames: true,
-      ghostPathData: gWon,
+      ghostPathData: { available: false, reason: 'no_other_round' },
       ghostEnabled: false,
     });
 
@@ -23626,13 +23626,17 @@ console.log('[114] v5.0 Action 6.2.3 — Phase 6 Closing Gate (ProviderAdapter, 
       typeof RM.renderGhostPathOverlaySvg === 'function' &&
       gLost.available === true &&
       gLost.sourceRoundNumber === 1 &&
+      gLost.comparisonKind === 'won_same_side' &&
+      gLost.sourceOutcome === 'WIN' &&
       gLost.side === 'CT' &&
       gLost.points.length <= 96 && // downsampled for 60fps
       gLost.pathD.startsWith('M') &&
-      gWon.available === false &&
-      gWon.reason === 'round_won' &&
-      gNoMatchSide.available === false &&
-      gNoMatchSide.reason === 'no_matching_won_round' &&
+      gWon.available === true &&
+      gWon.sourceRoundNumber === 2 &&
+      gWon.comparisonKind === 'same_side' &&
+      gWon.sourceOutcome === 'LOSS' &&
+      gNoMatchSide.available === true &&
+      gNoMatchSide.comparisonKind === 'other_round' &&
       ghostSvg.includes('cs2-radar-layer-ghost-path') &&
       ghostSvg.includes('stroke-dasharray') &&
       barEnabledHtml.includes('data-fs-replay-action="toggle-ghost"') &&
@@ -23647,7 +23651,7 @@ console.log('[114] v5.0 Action 6.2.3 — Phase 6 Closing Gate (ProviderAdapter, 
         (k) => (i18nSrc118.match(new RegExp(`\\b${k}:\\s*'`, 'g')) || []).length >= 2
       );
 
-    detail118 = `avail=${gLost.available}(srcR=${gLost.sourceRoundNumber}, pts=${gLost.points.length}), wonReason=${gWon.reason}, noSideReason=${gNoMatchSide.reason}, sw=v${swVer118}`;
+    detail118 = `avail=${gLost.available}(srcR=${gLost.sourceRoundNumber}, pts=${gLost.points.length}), wonSrc=R${gWon.sourceRoundNumber}/${gWon.comparisonKind}, noSideSrc=R${gNoMatchSide.sourceRoundNumber}/${gNoMatchSide.comparisonKind}, sw=v${swVer118}`;
   } catch (err) {
     ok118 = false;
     detail118 = err?.stack || err?.message || String(err);

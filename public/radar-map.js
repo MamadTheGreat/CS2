@@ -927,7 +927,7 @@
               }
             }
           } else if (evType === 'smoke' || evType === 'fire' || evType === 'utility' || evType === 'flash' || evType === 'he') {
-            if (throws.length > 0 && (evType === 'smoke' || evType === 'fire' || evType === 'flash' || evType === 'he')) continue;
+            if (throws.length > 0 && (evType === 'smoke' || evType === 'fire' || evType === 'utility' || evType === 'flash' || evType === 'he')) continue;
             const uPid = ev.actor_id || ev.player_id || ev.actor_player_id || null;
             if (!hasPlayerFilter || !uPid || String(uPid) === focusPid) {
               const pos = readEventRadarPos(mapKey, ev.radar_position, ev.position, qUnits);
@@ -1440,6 +1440,10 @@
       utilMolotov: tFn('radar.utilMolotov', null, 'Molotov / Inc'),
       utilHe: tFn('radar.utilHe', null, 'HE'),
       utilDecoy: tFn('radar.utilDecoy', null, 'Decoy'),
+      utilOther: tFn('radar.utilOther', null, 'Other'),
+      stackTitle: tFn('radar.stackTitle', null, '{n} events at this spot'),
+      stackClose: tFn('radar.stackClose', null, 'Close list'),
+      stackHint: tFn('radar.stackHint', null, 'Scroll to pick an event'),
       utilFailed: tFn('radar.utilFailed', null, 'Failed (×)'),
       utilEffective: tFn('radar.utilEffective', null, 'Effective'),
       utilReasonMidair: tFn('radar.utilReasonMidair', null, 'Popped in mid-air (no fire)'),
@@ -2163,11 +2167,41 @@
     </aside>`;
   }
 
+  function computeVisibleUtilitySummary(dataset, levelFilter = 'all', viewState = {}) {
+    const uList = Array.isArray(dataset?.points?.utility) ? dataset.points.utility : [];
+    const byType = createEmptyUtilityTypeMap();
+    const filter = resolveUtilityViewFilter(viewState);
+    let total = 0;
+    let visible = 0;
+    let failed = 0;
+    for (let i = 0; i < uList.length; i += 1) {
+      const pt = uList[i];
+      if (!pt) continue;
+      if (levelFilter === 'upper' && pt.level === 'lower') continue;
+      if (levelFilter === 'lower' && pt.level === 'upper') continue;
+      const w = Math.max(1, Math.round(Number(pt.count) || 1));
+      const sub = normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type);
+      const fc = pt.failed ? w : Math.min(w, Math.max(0, Math.round(Number(pt.failed_count) || 0)));
+      const isFailed = Boolean(pt.failed || (fc > 0 && fc >= w));
+      total += w;
+      byType[sub] = (byType[sub] || 0) + w;
+      if (fc > 0) failed += fc;
+      if (filter.subtypes[sub] === false) continue;
+      if (filter.failedOnly && !isFailed) continue;
+      visible += w;
+    }
+    const isFiltered = Object.values(filter.subtypes).some((v) => v === false) || filter.failedOnly;
+    return { total, visible, failed, byType, isFiltered };
+  }
+
   function renderUtilitySubbarHtml(dataset, viewState = {}, radarId = '', isFs = false) {
     const L = defaultLabels();
-    const counts = dataset?.counts || {};
-    const ubt = counts.utilityByType || createEmptyUtilityTypeMap();
-    const uFailed = Math.max(0, Number(counts.utilityFailed) || 0);
+    const levelFilter = dataset?.isMultiLevel && ['all', 'upper', 'lower'].includes(viewState.levelFilter)
+      ? viewState.levelFilter
+      : 'all';
+    const utilSum = computeVisibleUtilitySummary(dataset, levelFilter, viewState);
+    const ubt = utilSum.byType;
+    const uFailed = utilSum.failed;
     const filter = resolveUtilityViewFilter(viewState);
     const items = [
       ['smokegrenade', L.utilSmoke, 'is-smoke', ubt.smokegrenade || 0],
@@ -2177,6 +2211,9 @@
     ];
     if ((ubt.decoy || 0) > 0) {
       items.push(['decoy', L.utilDecoy, 'is-decoy', ubt.decoy || 0]);
+    }
+    if ((ubt.other || 0) > 0) {
+      items.push(['other', L.utilOther || L.layerUtility, 'is-util', ubt.other || 0]);
     }
     const chipAttr = (sub) => isFs
       ? `data-fs-util-subtype="${sub}"`
@@ -2235,11 +2272,16 @@
         </div>`
       : '';
 
+    const utilSummary = computeVisibleUtilitySummary(dataset, levelFilter, viewState);
+    const utilBadgeText = utilSummary.isFiltered
+      ? `${utilSummary.visible}/${utilSummary.total}`
+      : String(utilSummary.total);
+
     const activeLayersCount =
       (layers.kills ? counts.kills : 0) +
       (layers.deaths ? counts.deaths : 0) +
       (layers.bomb_plants ? counts.bomb_plants : 0) +
-      (layers.utility ? counts.utility : 0);
+      (layers.utility ? utilSummary.visible : 0);
 
     const showReplayBtn = Boolean(opts.hasReplay);
     const replayLabel = getLocale() === 'fa' ? 'پخش راند' : 'Round Replay';
@@ -2287,7 +2329,7 @@
         <button type="button" class="cs2-radar-layer-btn ${layers.utility ? 'active is-util' : ''}" aria-pressed="${layers.utility}" data-radar-action="toggle-layer" data-layer="utility" data-radar-id="${escHtml(radarId)}">
           <i class="cs2-glyph is-util" aria-hidden="true"></i>
           <span>${escHtml(L.layerUtility)}</span>
-          <b class="tnum">${counts.utility}</b>
+          <b class="tnum">${escHtml(utilBadgeText)}</b>
         </button>
       </div>
       ${layers.utility ? renderUtilitySubbarHtml(dataset, viewState, radarId, false) : ''}
@@ -2582,6 +2624,119 @@
       crouch: isFa ? 'نشسته (Crouch)' : 'Crouch',
     };
     return map[tt] || map.standing;
+  }
+
+  const STACK_TYPE_ORDER = Object.freeze({ deaths: 0, kills: 1, bomb_plants: 2, utility: 3 });
+
+  function collectOverlappingRadarEvents(stageEl, clientX, clientY, clickedPtEl, dataset) {
+    if (!stageEl || typeof stageEl.querySelectorAll !== 'function' || !dataset || !dataset.points) return [];
+    const ptNodes = stageEl.querySelectorAll('.cs2-rm-pt');
+    if (!ptNodes || ptNodes.length < 2) return [];
+    const getCenter = (el) => {
+      if (!el) return null;
+      const hit = typeof el.querySelector === 'function' ? (el.querySelector('.cs2-rm-hit') || el) : el;
+      if (typeof hit.getBoundingClientRect !== 'function') return null;
+      const r = hit.getBoundingClientRect();
+      return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    };
+    const clickHasCoords = Number.isFinite(clientX) && Number.isFinite(clientY);
+    const anchor = clickedPtEl ? getCenter(clickedPtEl) : null;
+    if (!anchor && !clickHasCoords) return [];
+    const hitRadius = 22;
+    const seen = new Set();
+    const hits = [];
+    ptNodes.forEach((el) => {
+      const pType = el.dataset?.ptType || '';
+      const pIdx = Number(el.dataset?.ptIdx);
+      if (!pType || !Number.isInteger(pIdx)) return;
+      const key = `${pType}:${pIdx}`;
+      if (seen.has(key)) return;
+      const list = dataset.points?.[pType];
+      const pt = Array.isArray(list) ? list[pIdx] : null;
+      if (!pt) return;
+      const center = getCenter(el);
+      if (!center) return;
+      const dClick = clickHasCoords ? Math.hypot(center.cx - clientX, center.cy - clientY) : Infinity;
+      const dAnchor = anchor ? Math.hypot(center.cx - anchor.cx, center.cy - anchor.cy) : Infinity;
+      if (el === clickedPtEl || dClick <= hitRadius || dAnchor <= hitRadius) {
+        seen.add(key);
+        hits.push({ type: pType, idx: pIdx, point: pt, dist: Math.min(dClick, dAnchor) });
+      }
+    });
+    hits.sort((a, b) => {
+      const ra = Number.isFinite(Number(a.point.round_number)) && Number(a.point.round_number) > 0 ? Number(a.point.round_number) : 9999;
+      const rb = Number.isFinite(Number(b.point.round_number)) && Number(b.point.round_number) > 0 ? Number(b.point.round_number) : 9999;
+      if (ra !== rb) return ra - rb;
+      const ta = Number.isFinite(Number(a.point.tick)) ? Number(a.point.tick) : 999999999;
+      const tb = Number.isFinite(Number(b.point.tick)) ? Number(b.point.tick) : 999999999;
+      if (ta !== tb) return ta - tb;
+      const oa = STACK_TYPE_ORDER[a.type] ?? 9;
+      const ob = STACK_TYPE_ORDER[b.type] ?? 9;
+      if (oa !== ob) return oa - ob;
+      return a.idx - b.idx;
+    });
+    return hits;
+  }
+
+  function renderEventStackPopoverHtml(stackState, { isFa, L, selectedEvent, isMultiLevel }) {
+    if (!stackState || !Array.isArray(stackState.items) || stackState.items.length < 2) return '';
+    const typeLabels = {
+      kills: isFa ? 'کیل' : 'Kill',
+      deaths: isFa ? 'مرگ' : 'Death',
+      bomb_plants: isFa ? 'کاشت بمب' : 'Bomb Plant',
+      utility: isFa ? 'یوتیلیتی' : 'Utility',
+    };
+    const itemsHtml = stackState.items.map((item, listIdx) => {
+      const pt = item.point || {};
+      const isActive = Boolean(selectedEvent && selectedEvent.type === item.type && selectedEvent.idx === item.idx);
+      const w = Math.max(1, Number(pt.count) || 1);
+      const utilSub = item.type === 'utility' ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : null;
+      const isUtilFailed = item.type === 'utility' && Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= w));
+      const dotCls = item.type === 'kills'
+        ? 'is-kill'
+        : item.type === 'deaths'
+          ? 'is-death'
+          : item.type === 'bomb_plants'
+            ? 'is-plant'
+            : isUtilFailed
+              ? 'is-util-failed'
+              : 'is-util';
+      const baseLabel = item.type === 'utility'
+        ? `${formatUtilitySubtypeLabel(utilSub, isFa)}${isUtilFailed ? ' (×)' : ''}`
+        : (typeLabels[item.type] || item.type);
+      const titleText = w > 1 ? `${baseLabel} ×${w}` : baseLabel;
+      const metaParts = [];
+      if (pt.area_callout) metaParts.push(pt.area_callout);
+      if (isMultiLevel && pt.level) metaParts.push(pt.level === 'lower' ? L.deckLower : L.deckUpper);
+      const who = item.type === 'kills'
+        ? (pt.victim_name || pt.actor_name || '')
+        : (pt.actor_name || pt.victim_name || '');
+      if (who) metaParts.push(who);
+      else if (pt.weapon) metaParts.push(pt.weapon);
+      const roundBadge = pt.round_number ? `<span class="cs2-radar-stack-popover__round tnum">R${escHtml(String(pt.round_number))}</span>` : '';
+      const dotColorStyle = utilSub && !isUtilFailed && UTILITY_SUBTYPE_STYLE[utilSub]?.stroke
+        ? ` style="background:${escHtml(UTILITY_SUBTYPE_STYLE[utilSub].stroke)}"`
+        : '';
+      return `<button type="button" class="cs2-radar-stack-popover__item${isActive ? ' is-active' : ''}" data-fs-stack-idx="${listIdx}">
+        <span class="cs2-radar-stack-popover__dot ${dotCls}"${dotColorStyle} aria-hidden="true"></span>
+        <span class="cs2-radar-stack-popover__info">
+          <span class="cs2-radar-stack-popover__row">
+            <span class="cs2-radar-stack-popover__label">${escHtml(titleText)}</span>
+            ${roundBadge}
+          </span>
+          ${metaParts.length ? `<span class="cs2-radar-stack-popover__meta">${escHtml(metaParts.join(' · '))}</span>` : ''}
+        </span>
+      </button>`;
+    }).join('');
+    const titleTpl = formatLabelTpl(L.stackTitle || (isFa ? '{n} رویداد در این نقطه' : '{n} events at this spot'), { n: stackState.items.length });
+    return `<div class="cs2-radar-stack-popover" role="listbox" aria-label="${escHtml(titleTpl)}" style="left:${Math.round(stackState.left)}px;top:${Math.round(stackState.top)}px">
+      <div class="cs2-radar-stack-popover__head">
+        <span class="cs2-radar-stack-popover__title tnum">${escHtml(titleTpl)}</span>
+        <button type="button" class="cs2-radar-stack-popover__close" data-fs-stack-close="1" aria-label="${escHtml(L.stackClose || (isFa ? 'بستن فهرست' : 'Close list'))}">✕</button>
+      </div>
+      <div class="cs2-radar-stack-popover__list">${itemsHtml}</div>
+      ${stackState.items.length > 4 ? `<div class="cs2-radar-stack-popover__foot">${escHtml(L.stackHint || (isFa ? 'برای انتخاب رویداد اسکرول کنید' : 'Scroll to pick an event'))}</div>` : ''}
+    </div>`;
   }
 
   function renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach, lineupCtx = null }) {
@@ -3138,7 +3293,9 @@
 
   /**
    * Computes a lightweight, pre-projected Ghost Path SVG polyline comparing the focus player's
-   * route in a WON round on the same map and side against the currently viewed LOST round.
+   * route against another round on the same map (preferring a WON round on the same side,
+   * then falling back to any other round on the same side, then any other round with frames
+   * so every round can display a Ghost path when replay data exists).
    * Downsampled to <= maxPoints so 60fps replay ticks incur zero per-frame projection overhead.
    */
   function extractGhostPathData(deepDoc, activeRound, options = {}) {
@@ -3148,6 +3305,8 @@
       pathD: '',
       points: [],
       sourceRoundNumber: null,
+      sourceOutcome: '',
+      comparisonKind: '',
       targetRoundNumber: activeRound ? Number(activeRound.round_number || 0) || null : null,
       playerId: null,
       side: extra.side || null,
@@ -3185,36 +3344,57 @@
     const activeRn = Number(activeRound.round_number || 0) || null;
     const activeInfo = resolveRoundWinnerAndPlayerSide(activeRound, findOvRound(activeRn), focusPid, teamId);
 
-    if (!activeInfo.side || !activeInfo.winnerSide) {
-      return empty('unknown_outcome', { side: activeInfo.side, mapKey });
-    }
-    if (activeInfo.winnerSide === activeInfo.side && opts.ghostRoundNumber == null) {
-      return empty('round_won', { side: activeInfo.side, mapKey });
-    }
-
     const explicitRn = opts.ghostRoundNumber != null ? Number(opts.ghostRoundNumber) : null;
-    let bestCand = null;
-    let bestDist = Infinity;
+    let bestWonSameSide = null;
+    let bestWonSameSideDist = Infinity;
+    let bestSameSide = null;
+    let bestSameSideDist = Infinity;
+    let bestOtherRound = null;
+    let bestOtherRoundDist = Infinity;
+
     for (let i = 0; i < rounds.length; i++) {
       const cand = rounds[i];
-      if (!cand || typeof cand !== 'object') continue;
+      if (!cand || typeof cand !== 'object' || cand.is_knife_round) continue;
       const candRn = Number(cand.round_number || i + 1);
       if (activeRn != null && candRn === activeRn) continue;
       if (explicitRn != null && candRn !== explicitRn) continue;
-      const candInfo = resolveRoundWinnerAndPlayerSide(cand, findOvRound(candRn), focusPid, teamId);
-      if (candInfo.side !== activeInfo.side || candInfo.winnerSide !== candInfo.side) continue;
       const snaps = Array.isArray(cand.snapshots_by_player) ? cand.snapshots_by_player : [];
       const pSnap = snaps.find((ps) => ps && String(ps.player_id) === focusPid && Array.isArray(ps.rows) && ps.rows.length >= 2);
       if (!pSnap) continue;
+      const candAliveCount = pSnap.rows.filter((row) => Array.isArray(row) && row.length >= 9 && Number.isFinite(Number(row[0])) && row[8] !== false).length;
+      if (candAliveCount < 2) continue;
+
+      const candInfo = resolveRoundWinnerAndPlayerSide(cand, findOvRound(candRn), focusPid, teamId);
+      const outcome = candInfo.side && candInfo.winnerSide
+        ? (candInfo.winnerSide === candInfo.side ? 'WIN' : 'LOSS')
+        : '';
       const dist = activeRn != null ? Math.abs(candRn - activeRn) : i;
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestCand = { roundNumber: candRn, side: candInfo.side, rows: pSnap.rows };
+      const entry = {
+        roundNumber: candRn,
+        side: candInfo.side || activeInfo.side || null,
+        sourceOutcome: outcome,
+        rows: pSnap.rows,
+      };
+
+      if (activeInfo.side && candInfo.side === activeInfo.side) {
+        if (outcome === 'WIN' && dist < bestWonSameSideDist) {
+          bestWonSameSideDist = dist;
+          bestWonSameSide = { ...entry, comparisonKind: 'won_same_side' };
+        }
+        if (dist < bestSameSideDist) {
+          bestSameSideDist = dist;
+          bestSameSide = { ...entry, comparisonKind: 'same_side' };
+        }
+      }
+      if (dist < bestOtherRoundDist) {
+        bestOtherRoundDist = dist;
+        bestOtherRound = { ...entry, comparisonKind: 'other_round' };
       }
     }
 
+    const bestCand = bestWonSameSide || bestSameSide || bestOtherRound;
     if (!bestCand) {
-      return empty('no_matching_won_round', { side: activeInfo.side, mapKey });
+      return empty('no_other_round', { side: activeInfo.side, mapKey });
     }
 
     const aliveRows = bestCand.rows
@@ -3263,6 +3443,8 @@
       pathD,
       points: pts,
       sourceRoundNumber: bestCand.roundNumber,
+      sourceOutcome: bestCand.sourceOutcome || '',
+      comparisonKind: bestCand.comparisonKind || 'same_side',
       targetRoundNumber: activeRn,
       playerId: focusPid,
       side: bestCand.side,
@@ -3281,10 +3463,22 @@
     const startPt = ghostData.points[0];
     const endPt = ghostData.points[ghostData.points.length - 1];
     const i18nRef = globalRef?.CS2I18n;
-    const badgeTpl = i18nRef && typeof i18nRef.t === 'function'
-      ? i18nRef.t('radarReplay.ghostBadge', undefined, isFa ? 'مسیر شبح R{round} ({side} برد)' : 'Ghost R{round} ({side} WIN)')
-      : (isFa ? 'مسیر شبح R{round} ({side} برد)' : 'Ghost R{round} ({side} WIN)');
-    const badgeText = formatLabelTpl(badgeTpl, { round: ghostData.sourceRoundNumber, side });
+    const outcome = ghostData.sourceOutcome || 'WIN';
+    let badgeText = '';
+    if (outcome === 'WIN') {
+      const badgeTpl = i18nRef && typeof i18nRef.t === 'function'
+        ? i18nRef.t('radarReplay.ghostBadge', undefined, isFa ? 'مسیر شبح R{round} ({side} برد)' : 'Ghost R{round} ({side} WIN)')
+        : (isFa ? 'مسیر شبح R{round} ({side} برد)' : 'Ghost R{round} ({side} WIN)');
+      badgeText = formatLabelTpl(badgeTpl, { round: ghostData.sourceRoundNumber, side });
+    } else if (outcome === 'LOSS') {
+      badgeText = isFa
+        ? `مسیر شبح R${ghostData.sourceRoundNumber} (${side} باخت)`
+        : `Ghost R${ghostData.sourceRoundNumber} (${side} LOSS)`;
+    } else {
+      badgeText = isFa
+        ? `مسیر شبح R${ghostData.sourceRoundNumber}`
+        : `Ghost R${ghostData.sourceRoundNumber}`;
+    }
 
     return `<g class="cs2-radar-layer-ghost-path" data-ghost-round="${escHtml(ghostData.sourceRoundNumber)}" data-ghost-side="${escHtml(side)}" style="pointer-events:none" aria-hidden="true">
       <path class="cs2-radar-ghost-path" d="${escHtml(ghostData.pathD)}" fill="none" stroke="${strokeColor}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 6" stroke-opacity="0.48" />
@@ -3364,20 +3558,24 @@
         )
       : tReplay('radarReplay.ghostLabel', isFa ? 'شبح' : 'Ghost');
     const ghostBtnTitle = ghostAvailable
-      ? formatLabelTpl(
-          tReplay(
-            'radarReplay.ghostToggleTitle',
-            isFa
-              ? 'نمایش/مخفی کردن مسیر راند بردهٔ {round} در همان مپ و ساید ({side})'
-              : 'Toggle winning Round {round} ghost path on the same map & side ({side})'
-          ),
-          { round: ghostData.sourceRoundNumber, side: ghostData.side || '' }
-        )
+      ? (ghostData.sourceOutcome === 'LOSS'
+        ? (isFa
+          ? `نمایش/مخفی کردن مسیر راند ${ghostData.sourceRoundNumber} (${ghostData.side || ''} باخت)`
+          : `Toggle Round ${ghostData.sourceRoundNumber} ghost path (${ghostData.side || ''} LOSS)`)
+        : formatLabelTpl(
+            tReplay(
+              'radarReplay.ghostToggleTitle',
+              isFa
+                ? 'نمایش/مخفی کردن مسیر راند بردهٔ {round} در همان مپ و ساید ({side})'
+                : 'Toggle winning Round {round} ghost path on the same map & side ({side})'
+            ),
+            { round: ghostData.sourceRoundNumber, side: ghostData.side || '' }
+          ))
       : tReplay(
           'radarReplay.ghostUnavailableTitle',
           isFa
-            ? 'برای مقایسهٔ مسیر شبح، یک راند باخته با راند بردهٔ مشابه در همان ساید انتخاب کنید.'
-            : 'Select a lost round that has a matching won round on the same side to compare ghost path.'
+            ? 'برای نمایش مسیر شبح، حداقل دو راند دارای فریم پخش لازم است.'
+            : 'At least two rounds with replay frames are required to show a ghost path.'
         );
     const ghostBtnHtml = `<button type="button" class="cs2-radar-replay-ghost-btn dir-ltr${ghostEnabled ? ' is-active' : ''}" data-fs-replay-action="toggle-ghost" aria-pressed="${ghostEnabled ? 'true' : 'false'}" title="${escHtml(ghostBtnTitle)}"${ghostAvailable ? '' : ' disabled'}>${escHtml(ghostBtnText)}</button>`;
 
@@ -3456,6 +3654,7 @@
     let ty = 0;
     let baseSize = 720;
     let selectedEvent = null;
+    let eventStackPopover = null;
     const lineupSaveUi = {
       open: false,
       candidateIdx: 0,
@@ -3654,7 +3853,41 @@
 
     const clampScale = (s) => Math.max(0.75, Math.min(5, s));
 
+    const closeStackPopover = () => {
+      eventStackPopover = null;
+      const existing = modal.querySelector('.cs2-radar-stack-popover');
+      if (existing) existing.remove();
+    };
+
+    const renderStackPopoverDom = () => {
+      const stage = modal.querySelector('#cs2-fs-stage');
+      if (!stage) return;
+      const prev = stage.querySelector('.cs2-radar-stack-popover');
+      if (prev) prev.remove();
+      if (!eventStackPopover || !Array.isArray(eventStackPopover.items) || eventStackPopover.items.length < 2) return;
+      const html = renderEventStackPopoverHtml(eventStackPopover, {
+        isFa,
+        L,
+        selectedEvent,
+        isMultiLevel: Boolean(dataset.isMultiLevel),
+      });
+      if (!html) return;
+      stage.insertAdjacentHTML('beforeend', html);
+      const pop = stage.querySelector('.cs2-radar-stack-popover');
+      if (pop) {
+        const sRect = stage.getBoundingClientRect();
+        const pRect = pop.getBoundingClientRect();
+        const maxL = Math.max(8, sRect.width - pRect.width - 8);
+        const maxT = Math.max(8, sRect.height - pRect.height - 8);
+        const clampedL = Math.max(8, Math.min(maxL, eventStackPopover.left));
+        const clampedT = Math.max(8, Math.min(maxT, eventStackPopover.top));
+        pop.style.left = `${Math.round(clampedL)}px`;
+        pop.style.top = `${Math.round(clampedT)}px`;
+      }
+    };
+
     const zoomAt = (factor, clientX, clientY) => {
+      closeStackPopover();
       const stage = modal.querySelector('#cs2-fs-stage');
       const nextScale = clampScale(scale * factor);
       if (nextScale === scale) return;
@@ -3776,7 +4009,12 @@
                   .map(([k, lbl]) => `<button type="button" class="cs2-radar-seg-btn ${levelFilter === k ? 'active' : ''}" data-fs-level="${k}">${escHtml(lbl)}</button>`)
                   .join('')}
               </div>` : ''}
-            ${!isReplay ? `
+            ${!isReplay ? (() => {
+              const fsUtilSummary = computeVisibleUtilitySummary(dataset, levelFilter, viewState);
+              const fsUtilBadge = fsUtilSummary.isFiltered
+                ? `${fsUtilSummary.visible}/${fsUtilSummary.total}`
+                : String(fsUtilSummary.total);
+              return `
               <button type="button" class="cs2-radar-layer-btn ${layers.kills ? 'active is-kill' : ''}" data-fs-layer="kills">
                 <i class="cs2-glyph is-kill" aria-hidden="true"></i><span>${escHtml(L.layerKills)}</span><b class="tnum">${counts.kills}</b>
               </button>
@@ -3787,8 +4025,9 @@
                 <i class="cs2-glyph is-plant" aria-hidden="true"></i><span>${escHtml(L.layerPlants)}</span><b class="tnum">${counts.bomb_plants}</b>
               </button>
               <button type="button" class="cs2-radar-layer-btn ${layers.utility ? 'active is-util' : ''}" data-fs-layer="utility">
-                <i class="cs2-glyph is-util" aria-hidden="true"></i><span>${escHtml(L.layerUtility)}</span><b class="tnum">${counts.utility}</b>
-              </button>` : ''}
+                <i class="cs2-glyph is-util" aria-hidden="true"></i><span>${escHtml(L.layerUtility)}</span><b class="tnum">${escHtml(fsUtilBadge)}</b>
+              </button>`;
+            })() : ''}
           </div>
           <div class="cs2-radar-fs__zoom">
             <button type="button" class="cs2-radar-fs__icon-btn" data-fs-action="zoom-out" aria-label="${escHtml(isFa ? 'کوچک‌نمایی' : 'Zoom out')}">−</button>
@@ -3855,6 +4094,10 @@
       const inFormControl = targetTag === 'INPUT' || targetTag === 'SELECT' || targetTag === 'TEXTAREA' || Boolean(ev.target?.isContentEditable);
       if (ev.key === 'Escape') {
         ev.preventDefault();
+        if (eventStackPopover) {
+          closeStackPopover();
+          return;
+        }
         if (lineupSaveUi.open) {
           lineupSaveUi.open = false;
           lineupSaveUi.error = '';
@@ -3909,12 +4152,14 @@
       if (!stage) return;
 
       stage.onwheel = (ev) => {
+        if (ev.target?.closest?.('.cs2-radar-stack-popover')) return;
         ev.preventDefault();
         const factor = ev.deltaY < 0 ? 1.18 : 1 / 1.18;
         zoomAt(factor, ev.clientX, ev.clientY);
       };
 
       stage.onpointerdown = (ev) => {
+        if (ev.target?.closest?.('.cs2-radar-stack-popover')) return;
         if (ev.button !== 0 && ev.pointerType === 'mouse') return;
         activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, captured: false });
         if (activePointers.size === 1) {
@@ -3937,12 +4182,14 @@
           const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
           scale = clampScale(pinchStartScale * (dist / pinchStartDist));
           didDrag = true;
+          closeStackPopover();
           applyTransform();
         } else if (activePointers.size === 1 && dragStart) {
           const dx = ev.clientX - dragStart.x;
           const dy = ev.clientY - dragStart.y;
           if (!didDrag && Math.hypot(dx, dy) > 4) {
             didDrag = true;
+            closeStackPopover();
             stage.classList.add('is-dragging');
             if (!ptr.captured) {
               ptr.captured = true;
@@ -3974,6 +4221,7 @@
       stage.onpointercancel = endPointer;
 
       stage.ondblclick = (ev) => {
+        if (ev.target?.closest?.('.cs2-radar-stack-popover')) return;
         if (ev.target?.closest?.('.cs2-rm-pt')) return;
         if (scale > 1.2) {
           scale = 1;
@@ -3986,6 +4234,7 @@
       };
 
       stage.onclick = (ev) => {
+        if (ev.target?.closest?.('.cs2-radar-stack-popover')) return;
         if (didDrag) {
           didDrag = false;
           return;
@@ -3999,10 +4248,24 @@
           hitAtPoint?.closest?.('.cs2-rm-pt') ||
           null;
         if (ptEl) {
+          const overlaps = collectOverlappingRadarEvents(stage, ev.clientX, ev.clientY, ptEl, dataset);
+          if (overlaps.length > 1) {
+            const sRect = stage.getBoundingClientRect();
+            const relX = Number.isFinite(ev.clientX) ? (ev.clientX - sRect.left + 12) : 16;
+            const relY = Number.isFinite(ev.clientY) ? (ev.clientY - sRect.top + 12) : 16;
+            eventStackPopover = {
+              items: overlaps,
+              left: Math.max(8, relX),
+              top: Math.max(8, relY),
+            };
+            renderStackPopoverDom();
+            return;
+          }
           const pType = ptEl.dataset.ptType || '';
           const pIdx = Number(ptEl.dataset.ptIdx);
           const list = dataset.points?.[pType];
           if (Array.isArray(list) && Number.isInteger(pIdx) && list[pIdx]) {
+            eventStackPopover = null;
             if (selectedEvent && selectedEvent.type === pType && selectedEvent.idx === pIdx) {
               selectedEvent = null;
             } else {
@@ -4016,6 +4279,10 @@
             renderFsChrome();
             return;
           }
+        }
+        if (eventStackPopover) {
+          closeStackPopover();
+          return;
         }
         const zoneEl =
           ev.target?.closest?.('.cs2-radar-zone') ||
@@ -4125,12 +4392,35 @@
       const target = ev.target;
       if (!target || !target.closest) return;
 
+      const fsStackClose = target.closest('[data-fs-stack-close]');
+      if (fsStackClose) {
+        closeStackPopover();
+        return;
+      }
+      const fsStackPick = target.closest('[data-fs-stack-idx]');
+      if (fsStackPick && eventStackPopover && Array.isArray(eventStackPopover.items)) {
+        const sIdx = Number(fsStackPick.getAttribute('data-fs-stack-idx'));
+        const picked = Number.isInteger(sIdx) ? eventStackPopover.items[sIdx] : null;
+        if (picked && picked.point) {
+          eventStackPopover = null;
+          selectedEvent = { type: picked.type, idx: picked.idx, point: picked.point };
+          if (picked.point.area_callout) {
+            viewState.selectedZone = picked.point.area_callout;
+          }
+          viewState.selectedEventType = picked.type;
+          syncLineupUiForEvent();
+          renderFsChrome();
+        }
+        return;
+      }
+
       const fsModeBtn = target.closest('[data-fs-mode]');
       if (fsModeBtn) {
         const nextMode = fsModeBtn.getAttribute('data-fs-mode') === 'replay' ? 'replay' : 'overview';
         if (nextMode !== fsMode) {
           if (fsMode === 'replay' && replayEngine) replayEngine.pause();
           fsMode = nextMode;
+          eventStackPopover = null;
           selectedEvent = null;
           syncLineupUiForEvent();
           renderFsChrome();
@@ -4180,6 +4470,7 @@
         const lKey = fsLayer.getAttribute('data-fs-layer');
         if (lKey && Object.prototype.hasOwnProperty.call(viewState.layers, lKey)) {
           viewState.layers[lKey] = !viewState.layers[lKey];
+          eventStackPopover = null;
           if (selectedEvent && selectedEvent.type === lKey && !viewState.layers[lKey]) {
             selectedEvent = null;
           }
@@ -4195,6 +4486,7 @@
             viewState.utilitySubtypes = { smokegrenade: true, flashbang: true, molotov_inc: true, hegrenade: true, decoy: true, other: true };
           }
           viewState.utilitySubtypes[sub] = viewState.utilitySubtypes[sub] === false;
+          eventStackPopover = null;
           if (selectedEvent && selectedEvent.type === 'utility') selectedEvent = null;
           renderFsChrome();
         }
@@ -4203,6 +4495,7 @@
       const fsUtilFail = target.closest('[data-fs-util-failed]');
       if (fsUtilFail) {
         viewState.utilityFailedOnly = !viewState.utilityFailedOnly;
+        eventStackPopover = null;
         if (selectedEvent && selectedEvent.type === 'utility') selectedEvent = null;
         renderFsChrome();
         return;
@@ -4212,6 +4505,7 @@
         const lvl = fsLevel.getAttribute('data-fs-level');
         if (['all', 'upper', 'lower'].includes(lvl)) {
           viewState.levelFilter = lvl;
+          eventStackPopover = null;
           selectedEvent = null;
           renderFsChrome();
         }
@@ -6356,7 +6650,9 @@
       const effOp = Math.max(0, Math.min(1, (Number(u.opacity) || 1) * deckOp));
 
       if (u.state === 'active_smoke') {
+        const smokeTitle = `${Math.ceil(u.remainingSec)}s remaining — active smoke cloud`;
         parts.push(`<g class="cs2-replay-smoke" data-replay-effect="smoke" data-remaining="${u.remainingSec}" opacity="${effOp.toFixed(2)}">
+          <title>${escHtml(smokeTitle)}</title>
           <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="46" fill="rgba(148, 163, 184, 0.72)" stroke="rgba(226, 232, 240, 0.85)" stroke-width="2.2"></circle>
           <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="34" fill="rgba(203, 213, 225, 0.45)"></circle>
           <text x="${rx.toFixed(1)}" y="${(ry + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="11" font-weight="800" fill="#0f172a">${Math.ceil(u.remainingSec)}s</text>
@@ -6383,7 +6679,9 @@
         const ptsAttr = Array.isArray(u.trail) && u.trail.length >= 2
           ? u.trail.map((pt) => `${Number(pt.radar_x).toFixed(1)},${Number(pt.radar_y).toFixed(1)}`).join(' ')
           : '';
+        const flightTitle = `${st.en || 'Utility'} — in flight (before detonation)`;
         parts.push(`<g class="cs2-replay-grenade-flight" data-replay-effect="in_flight" data-subtype="${escHtml(u.subtype)}" opacity="${deckOp.toFixed(2)}">
+          <title>${escHtml(flightTitle)}</title>
           ${ptsAttr ? `<polyline points="${ptsAttr}" fill="none" stroke="${st.stroke}" stroke-width="2.5" stroke-dasharray="5 3" stroke-linecap="round"></polyline>` : ''}
           <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="7.5" fill="rgba(7, 12, 17, 0.9)" stroke="${st.stroke}" stroke-width="2.2"></circle>
           <text x="${rx.toFixed(1)}" y="${(ry + 3).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="8" font-weight="900" fill="${st.text}">${escHtml(st.short || 'U')}</text>

@@ -595,12 +595,23 @@ export function renderDashboardHtml({
   const hasDriveToken = Boolean(drive?.auth?.hasToken);
   const hasDriveHint = Boolean(drive?.auth?.hasSignedInUser);
   const isDriveLoading = Boolean(drive?.loading || drive?.auth?.silentRefreshing || syncing);
-  const driveStatusCls = hasDriveToken ? 'is-connected' : isDriveLoading ? 'is-warn' : '';
+  const driveStatusCls = hasDriveToken
+    ? 'is-connected'
+    : isDriveLoading
+      ? 'is-warn'
+      : 'is-disconnected';
   const driveStatusText = hasDriveToken
     ? t('personal.connectedWord', {}, 'Drive Connected')
     : isDriveLoading
       ? isFa ? 'در حال همگام‌سازی...' : 'Syncing Drive...'
-      : isFa ? 'اتصال Drive' : 'Connect Drive';
+      : hasDriveHint
+        ? isFa ? 'اتصال مجدد به Google Drive' : 'Reconnect Google Drive'
+        : isFa ? 'اتصال به Google Drive' : 'Connect Google Drive';
+  const driveBtnTitle = hasDriveToken
+    ? t('personal.driveChipTitle', {}, 'Google Drive CS2 Data')
+    : isFa
+      ? 'اتصال به Google Drive قطع است — برای دسترسی به دموها و فایل‌های شخصی کلیک کنید'
+      : 'Google Drive is disconnected — click to reconnect your CS2 Data folder';
 
   const calibText = getCalibrationLabel(calibration);
   const fbSteamId = String(
@@ -632,7 +643,7 @@ export function renderDashboardHtml({
         <div class="dash-hero__meta">
           ${calibText ? `<span class="dash-hero__rank">${esc(calibText)}</span><span class="meta-sep" aria-hidden="true">·</span>` : ''}
           ${steamChipHtml}
-          <button type="button" class="dash-drive-btn ${driveStatusCls}" data-dash-action="${hasDriveToken ? 'sync' : 'connect-drive'}" title="${esc(t('personal.driveChipTitle', {}, 'Google Drive CS2 Data'))}">
+          <button type="button" class="dash-drive-btn ${driveStatusCls}" data-dash-action="${hasDriveToken ? 'sync' : 'connect-drive'}" title="${esc(driveBtnTitle)}" aria-label="${esc(driveStatusText)}">
             <span class="dash-drive-dot" aria-hidden="true"></span>
             <span class="dir-ltr">CS2 Data</span>
             <span>· ${esc(driveStatusText)}</span>

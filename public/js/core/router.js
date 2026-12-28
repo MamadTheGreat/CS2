@@ -256,6 +256,17 @@ export function createRouter({
     return typeof document !== 'undefined' ? document.getElementById('app-main') : null;
   }
 
+  function setMainLoadingState(target, loading) {
+    if (target) {
+      target.classList.toggle('is-route-loading', Boolean(loading));
+      if (loading) target.setAttribute('aria-busy', 'true');
+      else target.removeAttribute('aria-busy');
+    }
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('is-app-loading', Boolean(loading));
+    }
+  }
+
   const cssLoadPromises = new Map();
 
   function ensurePageCss(cssPath) {
@@ -436,9 +447,7 @@ export function createRouter({
       scrollToPageTopInstant();
     }
 
-    if (target) {
-      target.classList.add('is-route-loading');
-    }
+    setMainLoadingState(target, true);
 
     const cssReady = ensurePageCss(resolved.route.cssPath);
     const modPromise = loadedModules.has(resolved.route.modulePath)
@@ -488,7 +497,7 @@ export function createRouter({
           ctaLabel: isFa ? 'تلاش مجدد' : 'Retry',
           ctaAction: 'router-retry',
         });
-        target.classList.remove('is-route-loading');
+        setMainLoadingState(target, false);
       }
       currentMatch = resolved;
       emitRoute(resolved);
@@ -543,8 +552,8 @@ export function createRouter({
       }
     }
 
-    if (target && seq === navSeq) {
-      target.classList.remove('is-route-loading');
+    if (seq === navSeq) {
+      setMainLoadingState(target, false);
     }
 
     if (shouldResetScroll && seq === navSeq) {
@@ -678,8 +687,17 @@ function bootstrapBrowserWorkspace() {
   });
 
   const initialPath = `${window.location?.pathname || '/dashboard'}${window.location?.search || ''}`;
-  void restoreSession().catch(() => {});
-  void router.navigate(initialPath, { replace: true, push: false });
+  document.body?.classList?.add('is-app-loading');
+  const mainStart = document.getElementById('app-main');
+  if (mainStart) {
+    mainStart.classList.add('is-route-loading');
+    mainStart.setAttribute('aria-busy', 'true');
+  }
+  const sessionReady = Promise.race([
+    restoreSession().catch(() => false),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]);
+  void sessionReady.then(() => router.navigate(initialPath, { replace: true, push: false }));
 }
 
 if (typeof document !== 'undefined' && document.getElementById('app-main')) {
