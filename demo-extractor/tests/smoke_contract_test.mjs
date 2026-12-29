@@ -4253,6 +4253,9 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     },
     computeLobbyTacticalAnalysis: () => ({ status: 'available', leakMarker: 'Fartang' }),
     compareGroupVsPersonalProfiles: () => ({ status: 'available', highlights: ['Fartang leak'], highlights_fa: ['فرتنگ'] }),
+    sanitizeCoachSceneContext: (await import('../../public/js/core/coach-scene-context.js')).sanitizeCoachSceneContext,
+    buildTacticalFactSheet: (await import('../../server/services/demo-insights.js')).buildTacticalFactSheet,
+    formatTacticalFactSheetForPrompt: (await import('../../server/services/demo-insights.js')).formatTacticalFactSheetForPrompt,
   };
 
   vm.runInNewContext(vmCode332, srvSandbox332);
@@ -28377,6 +28380,540 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
     'Regression [150]: Action 3.3.1/3.3.2/3.3.3 — demo-extractor/tests/utility_model_c_test.mjs (Model C 5-grenade scenarios, 0-dmg anti-rush molly, Nuke isolation, null-safe scores & schema parity)',
     detail150,
     'Action 3.3.1/3.3.2/3.3.3 utility_model_c_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [151]: Action 3.4.3 — Model C Radar Filters, Colors, Tooltips & Match Detail UI (FA/EN)
+// ---------------------------------------------------------------------------
+{
+  let ok151 = false;
+  let detail151 = '';
+  try {
+    const failures = [];
+
+    // 1. i18n.js utilityModelC symmetry & coverage of static reason_tags in utility_effectiveness.mjs
+    const i18nSrc151 = fs.readFileSync(path.join(ROOT_DIR, 'public/i18n/i18n.js'), 'utf8');
+    const utilEffSrc151 = fs.readFileSync(path.join(ROOT_DIR, 'demo-extractor/utility_effectiveness.mjs'), 'utf8');
+    const extractModelCBlocks = (src) => {
+      const blocks = [];
+      let pos = 0;
+      while (pos < src.length) {
+        const nsIdx = src.indexOf('utilityModelC: {', pos);
+        if (nsIdx === -1) break;
+        const blockStart = nsIdx + 'utilityModelC: {'.length;
+        let depth = 1;
+        let i = blockStart;
+        while (i < src.length && depth > 0) {
+          if (src[i] === '{') depth++;
+          else if (src[i] === '}') depth--;
+          i++;
+        }
+        const body = src.slice(blockStart, i - 1);
+        const keys = [...body.matchAll(/^\s*([a-zA-Z0-9_]+)\s*:\s*(['"`])((?:\\.|(?!\2).)*)\2/gm)].map((m) => [m[1], m[3]]);
+        blocks.push(Object.fromEntries(keys));
+        pos = i;
+      }
+      return blocks;
+    };
+    const [faBlock, enBlock] = extractModelCBlocks(i18nSrc151);
+    if (!faBlock || !enBlock) {
+      failures.push('missing utilityModelC dict block in fa or en');
+    } else {
+      const faKeys = Object.keys(faBlock).sort();
+      const enKeys = Object.keys(enBlock).sort();
+      if (JSON.stringify(faKeys) !== JSON.stringify(enKeys)) {
+        failures.push(`i18n key mismatch: fa=${faKeys.length}, en=${enKeys.length}`);
+      }
+      for (const k of enKeys) {
+        if (/[\u0600-\u06FF]/.test(String(enBlock[k]))) {
+          failures.push(`persian char leaked into en utilityModelC.${k}`);
+        }
+      }
+      const staticTagSet = new Set();
+      for (const m of utilEffSrc151.matchAll(/reasonTags\.push\(\s*'([a-z0-9_]+)'\s*\)/g)) {
+        staticTagSet.add(m[1]);
+      }
+      for (const m of utilEffSrc151.matchAll(/addTag\([^,]+,\s*'([a-z0-9_]+)'\)/g)) {
+        staticTagSet.add(m[1]);
+      }
+      for (const tag of staticTagSet) {
+        if (!faBlock[`reason_${tag}`] || !enBlock[`reason_${tag}`]) {
+          failures.push(`missing i18n reason_${tag}`);
+        }
+      }
+    }
+
+    // 2. radar-map.js VM verification for Model C extraction, filtering, tooltips & legacy fallback
+    const radarSrc151 = fs.readFileSync(path.join(ROOT_DIR, 'public/radar-map.js'), 'utf8');
+    const radarSandbox151 = { window: {}, module: { exports: {} }, console, Math, Object, Array, String, Number, Boolean, Set, Map, RegExp, JSON };
+    radarSandbox151.window = radarSandbox151;
+    vm.runInNewContext(radarSrc151, radarSandbox151, { filename: 'public/radar-map.js' });
+    const R151 = radarSandbox151.window.CS2RadarMap || radarSandbox151.module.exports;
+
+    const modelCMatch = {
+      mapName: 'de_mirage',
+      deep: {
+        rounds: [
+          {
+            round_number: 3,
+            utility_throws: [
+              {
+                round: 3,
+                type: 'molotov',
+                side: 'CT',
+                player_id: '76561198000000001',
+                player_name: 'Alpha',
+                end_position: { x: -600, y: -1500, z: -168 },
+                end_area_callout: 'A Ramp',
+                damage_dealt: 0,
+                failed: false,
+                utility_impact_tier: 'tactical_denial',
+                utility_score: 72.5,
+                utility_confidence: 'high',
+                reason_tags: ['choke_denied', 'rush_delayed_6s'],
+                evidence: { delay_sec: 6.0, nearby_enemy_count: 3 },
+              },
+              {
+                round: 3,
+                type: 'smoke',
+                side: 'T',
+                player_id: '76561198000000002',
+                player_name: 'Bravo',
+                end_position: { x: -900, y: -1700, z: -168 },
+                end_area_callout: 'Palace',
+                failed: false,
+                utility_impact_tier: 'neutral_insufficient',
+                utility_score: 99,
+                utility_confidence: 'low',
+                reason_tags: ['preventive_cover', 'insufficient_evidence'],
+              },
+              {
+                round: 3,
+                type: 'flash',
+                side: 'CT',
+                player_id: '76561198000000001',
+                player_name: 'Alpha',
+                end_position: { x: -400, y: -1200, z: -168 },
+                end_area_callout: 'CT Spawn',
+                failed: true,
+                utility_impact_tier: 'wasted_failed',
+                utility_score: 12,
+                utility_confidence: 'high',
+                reason_tags: ['team_flash_penalty'],
+              },
+              {
+                round: 3,
+                type: 'he',
+                side: 'CT',
+                player_id: '76561198000000001',
+                player_name: 'Alpha',
+                end_position: { x: -550, y: -1400, z: -168 },
+                end_area_callout: 'A Ramp',
+                damage_dealt: 64,
+                failed: false,
+                utility_impact_tier: 'direct_impact',
+                utility_score: 88,
+                utility_confidence: 'high',
+                reason_tags: ['he_high_dmg', 'he_smoke_break'],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const modelCDs = R151.extractMatchRadarPoints(modelCMatch);
+    if (!modelCDs.counts?.hasModelC) failures.push('radar dataset.counts.hasModelC should be true');
+    if (modelCDs.counts?.utilityByTier?.tactical_denial !== 1) failures.push('expected 1 tactical_denial throw');
+    const neutralPt = (modelCDs.points?.utility || []).find((p) => p.utility_impact_tier === 'neutral_insufficient');
+    if (!neutralPt || neutralPt.utility_score !== null) {
+      failures.push('neutral_insufficient point must force utility_score === null');
+    }
+
+    radarSandbox151.window.CS2I18n = { getLocale: () => 'en', t: (k) => k };
+    const htmlAllEn = R151.renderRadarComponentHtml(
+      modelCDs,
+      { layers: { kills: false, deaths: false, bomb_plants: false, utility: true }, utilityTierFilter: 'all' },
+      { locale: 'en' }
+    );
+    if (!htmlAllEn.includes('cs2-radar-util-tierbar')) failures.push('Model C tier bar missing when hasModelC=true');
+    if (!/<g[^>]*class="cs2-rm-pt[^>]*data-util-tier="tactical_denial"/.test(htmlAllEn)) failures.push('missing data-util-tier="tactical_denial" marker');
+    if (!htmlAllEn.includes('is-tier-direct_impact')) failures.push('missing direct_impact halo/legend class');
+    if (!htmlAllEn.includes('6s') || !htmlAllEn.includes('—')) failures.push('tooltip missing dynamic delay or null dash for neutral_insufficient');
+
+    radarSandbox151.window.CS2I18n = { getLocale: () => 'fa', t: (k) => k };
+    const htmlDenialOnly = R151.renderRadarComponentHtml(
+      modelCDs,
+      { layers: { kills: false, deaths: false, bomb_plants: false, utility: true }, utilityTierFilter: 'tactical_denial' },
+      { locale: 'fa' }
+    );
+    if (!/<g[^>]*class="cs2-rm-pt[^>]*data-util-tier="tactical_denial"/.test(htmlDenialOnly)) failures.push('tier filter dropped matching tactical_denial marker');
+    if (/<g[^>]*class="cs2-rm-pt[^>]*data-util-tier="direct_impact"/.test(htmlDenialOnly)) failures.push('tier filter leaked direct_impact marker');
+
+    radarSandbox151.window.CS2I18n = { getLocale: () => 'en', t: (k) => k };
+    const htmlLegacy = R151.renderRadarComponentHtml(
+      R151.extractMatchRadarPoints({
+        mapName: 'de_mirage',
+        deep: {
+          rounds: [{ round_number: 1, utility_throws: [{ round: 1, type: 'smoke', side: 'T', end_position: { x: -600, y: -1500, z: -168 }, failed: true }] }],
+        },
+      }),
+      { layers: { kills: false, deaths: false, bomb_plants: false, utility: true } },
+      { locale: 'en' }
+    );
+    if (htmlLegacy.includes('cs2-radar-util-tierbar')) failures.push('legacy demo without Model C must hide tier bar');
+    if (!htmlLegacy.includes('data-util-failed="1"')) failures.push('legacy failed marker compatibility broken');
+
+    // 3. matches-data.js & matches-views.js helpers
+    const matchesData151 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js')).href);
+    const matchesViews151 = await import(pathToFileURL(path.join(ROOT_DIR, 'public/js/pages/matches/matches-views.js')).href);
+
+    if (matchesData151.extractUtilityModelCSummary(null) !== null) {
+      failures.push('extractUtilityModelCSummary(null) must return null');
+    }
+    const zeroScored = matchesData151.extractUtilityModelCSummary({
+      model_c_summary: {
+        model_version: '6.0',
+        total_evaluated: 2,
+        scored_count: 0,
+        avg_utility_score: 55,
+        tier_counts: { neutral_insufficient: 2 },
+      },
+    });
+    if (!zeroScored || zeroScored.avgUtilityScore !== null) {
+      failures.push('scored_count=0 must force avgUtilityScore=null');
+    }
+    const rushEn = matchesData151.formatUtilityModelCReasonTag('rush_delayed_6s', 'en');
+    const rushFa = matchesData151.formatUtilityModelCReasonTag('rush_delayed_6s', 'fa');
+    if (!rushEn.includes('6s') || !/۶|6/.test(rushFa)) {
+      failures.push(`dynamic rush_delayed_6s formatting broken (en=${rushEn}, fa=${rushFa})`);
+    }
+
+    const legacyCard = matchesViews151.renderUtilityModelCSummaryHtml(null, null, { locale: 'fa' });
+    if (!legacyCard.includes('data-model-c-unavailable="1"') || legacyCard.includes('match-model-c__bar')) {
+      failures.push('legacy match detail card must show unavailable note without fake bar/zeros');
+    }
+    const populatedSummary = matchesData151.extractUtilityModelCSummary({
+      model_c_summary: {
+        model_version: '6.0',
+        total_evaluated: 10,
+        scored_count: 8,
+        avg_utility_score: 68.4,
+        tier_counts: { direct_impact: 3, tactical_denial: 3, neutral_insufficient: 2, wasted_failed: 2 },
+      },
+    });
+    const faCard = matchesViews151.renderUtilityModelCSummaryHtml({}, populatedSummary, { locale: 'fa' });
+    const enCard = matchesViews151.renderUtilityModelCSummaryHtml({}, populatedSummary, { locale: 'en' });
+    if (!faCard.includes('dir="rtl"') || !enCard.includes('dir="ltr"')) {
+      failures.push('match detail Model C card dir mismatch');
+    }
+    if (!enCard.includes('68.4 / 100') || !enCard.includes('data-model-c-tier="tactical_denial"')) {
+      failures.push('match detail Model C card missing avg score or tier tiles');
+    }
+
+    // 4. SW cache bump & logical CSS checks
+    const swSrc151 = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    const swMatch151 = /CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/.exec(swSrc151);
+    if (!swMatch151 || Number(swMatch151[1]) < 154) {
+      failures.push(`sw.js CACHE_NAME must be >= v154 (got ${swMatch151?.[0] || 'none'})`);
+    }
+    const baseCss151 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/base.css'), 'utf8');
+    const matchesCss151 = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/matches.css'), 'utf8');
+    if (!baseCss151.includes('.cs2-radar-util-tierbar') || !baseCss151.includes('.cs2-radar-fs__reason-chip')) {
+      failures.push('base.css missing Model C radar styles');
+    }
+    if (!matchesCss151.includes('.match-model-c__grid') || !matchesCss151.includes('border-inline-start')) {
+      failures.push('matches.css missing Model C logical RTL/LTR styles');
+    }
+
+    ok151 = failures.length === 0;
+    detail151 = ok151 ? 'Model C i18n+radar+matches+CSS+SW OK' : failures.join(' | ');
+  } catch (err) {
+    ok151 = false;
+    detail151 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok151,
+    'Regression [151]: Action 3.4.3 — Model C radar tier filter bar, colors, tooltips, match detail summary, FA/EN i18n parity & SW v154',
+    detail151,
+    'Action 3.4.3 Model C UI sync PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [152]: Action 3.5.1 — Deterministic critical_moments[] in deep.json
+// ---------------------------------------------------------------------------
+{
+  let ok152 = false;
+  let detail152 = '';
+  try {
+    const { runCriticalMomentsTests } = await import('./critical_moments_test.mjs');
+    const summary152 = runCriticalMomentsTests({ quiet: true });
+    ok152 = Boolean(summary152 && summary152.failed === 0 && summary152.passed >= 8);
+    detail152 = `passed=${summary152?.passed ?? 0}, failed=${summary152?.failed ?? -1}`;
+  } catch (err) {
+    ok152 = false;
+    detail152 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok152,
+    'Regression [152]: Action 3.5.1 — demo-extractor/tests/critical_moments_test.mjs (6 kinds, 15/3 caps, dedup, null-safe, E2E 3 fixtures & schema)',
+    detail152,
+    'Action 3.5.1 critical_moments_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [153]: Action 3.5.2 — Tactical Fact Sheet Builder & Prompt Formatter
+// ---------------------------------------------------------------------------
+{
+  let ok153 = false;
+  let detail153 = '';
+  try {
+    const { runTacticalFactSheetTests } = await import('./tactical_fact_sheet_test.mjs');
+    const summary153 = runTacticalFactSheetTests({ quiet: true });
+    ok153 = Boolean(summary153 && summary153.failed === 0 && summary153.passed >= 7);
+    detail153 = `passed=${summary153?.passed ?? 0}, failed=${summary153?.failed ?? -1}`;
+  } catch (err) {
+    ok153 = false;
+    detail153 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok153,
+    'Regression [153]: Action 3.5.2 — demo-extractor/tests/tactical_fact_sheet_test.mjs (confidence bounds, null-safe legacy/Model C, round/player scoping, E2E 3 fixtures & zero club leakage)',
+    detail153,
+    'Action 3.5.2 tactical_fact_sheet_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [154]: Action 4.1.1 — Shared Isomorphic CoachSceneContext Contract
+// ---------------------------------------------------------------------------
+{
+  let ok154 = false;
+  let detail154 = '';
+  try {
+    const { runCoachSceneContextTests } = await import('./coach_scene_context_test.mjs');
+    const summary154 = runCoachSceneContextTests({ quiet: true });
+    ok154 = Boolean(summary154 && summary154.failed === 0 && summary154.passed >= 7);
+    detail154 = `passed=${summary154?.passed ?? 0}, failed=${summary154?.failed ?? -1}`;
+  } catch (err) {
+    ok154 = false;
+    detail154 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok154,
+    'Regression [154]: Action 4.1.1 — demo-extractor/tests/coach_scene_context_test.mjs (shared CoachSceneContext contract, 9 source pages, security sanitization, barrel re-export & SW v155)',
+    detail154,
+    'Action 4.1.1 coach_scene_context_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [155]: Action 4.1.2 — Tactical Fact Sheet, Model C & round_outcome_reason in chat-context.js
+// ---------------------------------------------------------------------------
+{
+  let ok155 = false;
+  let detail155 = '';
+  try {
+    const { runChatTacticalContextTests } = await import('./chat_tactical_context_test.mjs');
+    const summary155 = runChatTacticalContextTests({ quiet: true });
+    ok155 = Boolean(summary155 && summary155.failed === 0 && summary155.passed >= 8);
+    detail155 = `passed=${summary155?.passed ?? 0}, failed=${summary155?.failed ?? -1}`;
+  } catch (err) {
+    ok155 = false;
+    detail155 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok155,
+    'Regression [155]: Action 4.1.2 — demo-extractor/tests/chat_tactical_context_test.mjs (Tactical Fact Sheet, Model C, round_outcome_reason, solo_pro isolation & ai.routes.js wiring)',
+    detail155,
+    'Action 4.1.2 chat_tactical_context_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [156]: Action 4.1.3 — Unified CoachSceneContext Wiring Across All Ask Coach Buttons
+// ---------------------------------------------------------------------------
+{
+  let ok156 = false;
+  let detail156 = '';
+  try {
+    const { runCoachSceneWiringTests } = await import('./coach_scene_wiring_test.mjs');
+    const summary156 = runCoachSceneWiringTests({ quiet: true });
+    ok156 = Boolean(summary156 && summary156.failed === 0 && summary156.passed >= 7);
+    detail156 = `passed=${summary156?.passed ?? 0}, failed=${summary156?.failed ?? -1}`;
+  } catch (err) {
+    ok156 = false;
+    detail156 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok156,
+    'Regression [156]: Action 4.1.3 — demo-extractor/tests/coach_scene_wiring_test.mjs (100% openChatWithPrompt callers, radar-map.js query builders, chat-widget payload & SW v156)',
+    detail156,
+    'Action 4.1.3 coach_scene_wiring_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [157]: Action 4.2.1 — Unified Runtime Coach Master Prompt
+// ---------------------------------------------------------------------------
+{
+  let ok157 = false;
+  let detail157 = '';
+  try {
+    const { runCoachMasterPromptTests } = await import('./coach_master_prompt_test.mjs');
+    const summary157 = runCoachMasterPromptTests({ quiet: true });
+    ok157 = Boolean(summary157 && summary157.failed === 0 && summary157.passed >= 8);
+    detail157 = `passed=${summary157?.passed ?? 0}, failed=${summary157?.failed ?? -1}`;
+  } catch (err) {
+    ok157 = false;
+    detail157 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok157,
+    'Regression [157]: Action 4.2.1 — demo-extractor/tests/coach_master_prompt_test.mjs (bilingual 5-part format, null/neutral_insufficient bounds, tool discipline, solo_pro isolation & ai.routes.js wiring)',
+    detail157,
+    'Action 4.2.1 coach_master_prompt_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [158]: Action 4.2.2 — <<UNTRUSTED_DATA>> Prompt-Injection Guard & solo_pro Zero-Leak Audit
+// ---------------------------------------------------------------------------
+{
+  let ok158 = false;
+  let detail158 = '';
+  try {
+    const { runCoachInjectionGuardTests } = await import('./coach_injection_guard_test.mjs');
+    const summary158 = runCoachInjectionGuardTests({ quiet: true });
+    ok158 = Boolean(summary158 && summary158.failed === 0 && summary158.passed >= 8);
+    detail158 = `passed=${summary158?.passed ?? 0}, failed=${summary158?.failed ?? -1}`;
+  } catch (err) {
+    ok158 = false;
+    detail158 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok158,
+    'Regression [158]: Action 4.2.2 — demo-extractor/tests/coach_injection_guard_test.mjs (<<UNTRUSTED_DATA>> fences, delimiter escape neutralization, solo_pro zero-leak & ai.routes.js wiring)',
+    detail158,
+    'Action 4.2.2 coach_injection_guard_test.mjs PASSED'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Regression [159]: Action 4.2.3 — Golden Q&A Coach Prompt Regression Suite
+// ---------------------------------------------------------------------------
+{
+  let ok159 = false;
+  let detail159 = '';
+  try {
+    const { runCoachPromptGoldenTests } = await import('./coach_prompt_golden_test.mjs');
+    const summary159 = runCoachPromptGoldenTests({ quiet: true });
+    ok159 = Boolean(summary159 && summary159.failed === 0 && summary159.passed >= 8);
+    detail159 = `passed=${summary159?.passed ?? 0}, failed=${summary159?.failed ?? -1}`;
+  } catch (err) {
+    ok159 = false;
+    detail159 = err?.stack || err?.message || String(err);
+  }
+
+  assert(
+    ok159,
+    'Regression [159]: Action 4.2.3 — demo-extractor/tests/coach_prompt_golden_test.mjs (Golden Q&A: anti-hallucination, tactical_denial, Strat Board proposal, Mirage OT roundtrip & rubric)',
+    detail159,
+    'Action 4.2.3 coach_prompt_golden_test.mjs PASSED'
+  );
+}
+
+// Regression [160]: Action 4.3.1 — Color-coded critical_moments timeline markers & legacy demo fallback in public/radar-map.js
+{
+  let ok160 = false;
+  let detail160 = '';
+  try {
+    const { runReplayCriticalMomentsUiTests } = await import('./replay_critical_moments_ui_test.mjs');
+    const summary160 = runReplayCriticalMomentsUiTests({ quiet: true });
+    ok160 = Boolean(summary160 && summary160.failed === 0 && summary160.passed >= 7);
+    detail160 = `passed=${summary160?.passed ?? 0}, failed=${summary160?.failed ?? -1}`;
+  } catch (err) {
+    ok160 = false;
+    detail160 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok160,
+    'Regression [160]: Action 4.3.1 — demo-extractor/tests/replay_critical_moments_ui_test.mjs (critical_moments timeline pins, colors, fa/en labels, click seek, XSS escape & legacy demo fallback)',
+    detail160,
+    'Action 4.3.1 replay_critical_moments_ui_test.mjs PASSED'
+  );
+}
+
+// Regression [161]: Action 4.3.2 — Critical-moment Auto-Pause (ON/OFF), Prev/Next navigation & localStorage pref
+{
+  let ok161 = false;
+  let detail161 = '';
+  try {
+    const { runReplayCriticalAutoPauseTests } = await import('./replay_critical_autopause_test.mjs');
+    const summary161 = runReplayCriticalAutoPauseTests({ quiet: true });
+    ok161 = Boolean(summary161 && summary161.failed === 0 && summary161.passed >= 7);
+    detail161 = `passed=${summary161?.passed ?? 0}, failed=${summary161?.failed ?? -1}`;
+  } catch (err) {
+    ok161 = false;
+    detail161 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok161,
+    'Regression [161]: Action 4.3.2 — demo-extractor/tests/replay_critical_autopause_test.mjs (Auto-Pause ON/OFF, Prev/Next moment jumps, rewind re-arm, [ / ] shortcuts, 0 AI tokens & localStorage pref)',
+    detail161,
+    'Action 4.3.2 replay_critical_autopause_test.mjs PASSED'
+  );
+}
+
+// Regression [162]: Action 4.3.3 — Deterministic critical-moment pause card with Resume, Coach & Strat Board handoffs
+{
+  let ok162 = false;
+  let detail162 = '';
+  try {
+    const { runReplayCriticalPauseCardTests } = await import('./replay_critical_pause_card_test.mjs');
+    const summary162 = runReplayCriticalPauseCardTests({ quiet: true });
+    ok162 = Boolean(summary162 && summary162.failed === 0 && summary162.passed >= 7);
+    detail162 = `passed=${summary162?.passed ?? 0}, failed=${summary162?.failed ?? -1}`;
+  } catch (err) {
+    ok162 = false;
+    detail162 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok162,
+    'Regression [162]: Action 4.3.3 — demo-extractor/tests/replay_critical_pause_card_test.mjs (pause card model/HTML, XSS escape, Model C null, CoachSceneContext & Strat Board handoff)',
+    detail162,
+    'Action 4.3.3 replay_critical_pause_card_test.mjs PASSED'
+  );
+}
+
+// Regression [163]: Action 4.4.1 — Standardized CoachActionCard contract & client pre-execution validation
+{
+  let ok163 = false;
+  let detail163 = '';
+  try {
+    const { runCoachActionCardContractTests } = await import('./coach_action_card_contract_test.mjs');
+    const summary163 = await runCoachActionCardContractTests({ quiet: true });
+    ok163 = Boolean(summary163 && summary163.failed === 0 && summary163.passed >= 7);
+    detail163 = `passed=${summary163?.passed ?? 0}, failed=${summary163?.failed ?? -1}`;
+  } catch (err) {
+    ok163 = false;
+    detail163 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok163,
+    'Regression [163]: Action 4.4.1 — demo-extractor/tests/coach_action_card_contract_test.mjs (canonical aliases, 13-cat/med parity, goal bounds, missing/no-demo route blocking, solo_pro isolation & SW v160)',
+    detail163,
+    'Action 4.4.1 coach_action_card_contract_test.mjs PASSED'
   );
 }
 

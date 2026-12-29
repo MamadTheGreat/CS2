@@ -3,7 +3,7 @@
   "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-deep-1.1.0.json",
   "title": "CS2 AI Deep Match Data",
   "description": "Round-indexed evidence for detailed AI questions (v1.1.0, backward-compatible with v1.0.0). Store each event once, sample player states, and return only requested round/player/tick windows to the model.",
-  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero. All v1.1.0 fields (area_callout, tactical_summary, economy classification tags, utility_summary, weapon_stats), v4.0 optional extensions (flash_metrics, mistakes), v5.0 optional extensions (replay_asset, round_swing, win_prob_timeline, adaptive_hz), and v6.0 optional extensions (Model C utility_impact_tier, utility_score, utility_confidence, reason_tags, evidence, model_c_summary) are optional and null-safe at schema level to preserve backward compatibility with v1.0.0 documents.",
+  "$comment": "This is a validation contract, not a match report. Pair it with exactly one overview document using identical match_id and source_sha256. JSON Schema cannot validate cross-record tick ranges, unique IDs, or aggregate reconciliation; the generator must perform those checks. Null means unknown or unavailable, never zero. All v1.1.0 fields (area_callout, tactical_summary, economy classification tags, utility_summary, weapon_stats), v4.0 optional extensions (flash_metrics, mistakes), v5.0 optional extensions (replay_asset, round_swing, win_prob_timeline, adaptive_hz), and v6.0 optional extensions (Model C utility_impact_tier, utility_score, utility_confidence, reason_tags, evidence, model_c_summary, critical_moments) are optional and null-safe at schema level to preserve backward compatibility with v1.0.0 documents.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "contract_version", "provenance", "coordinate_system", "player_index", "rounds", "coverage", "quality"],
@@ -25,6 +25,12 @@
         { "$ref": "#/$defs/replayAsset" }
       ],
       "description": "v5.0 optional pointer to compressed binary replay asset (replay.bin.gz, MMR1 format)."
+    },
+    "critical_moments": {
+      "type": "array",
+      "maxItems": 15,
+      "items": { "$ref": "#/$defs/criticalMoment" },
+      "description": "v6.0 optional compact array of up to 15 deterministic high-signal critical moments (0 AI tokens during playback)."
     },
     "quality": { "$ref": "#/$defs/quality" }
   },
@@ -834,6 +840,63 @@
         "self_blind_duration_sec": { "type": ["number", "null"], "minimum": 0 },
         "smoke_break": { "type": ["boolean", "null"] },
         "popped_midair": { "type": ["boolean", "null"] }
+      }
+    },
+    "criticalMomentKind": {
+      "type": "string",
+      "enum": ["mistake", "swing", "utility_fail", "tactical_denial", "untraded_death", "clutch"]
+    },
+    "criticalMomentEvidenceRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_id": { "type": "string" },
+        "throw_id": { "type": "string" },
+        "mistake_code": { "type": "string" },
+        "win_prob_delta_pct": { "type": "number" },
+        "utility_impact_tier": { "type": "string", "enum": ["direct_impact", "tactical_denial", "neutral_insufficient", "wasted_failed"] },
+        "utility_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "reason_tags": { "type": "array", "items": { "type": "string" } },
+        "round_outcome_reason": { "$ref": "#/$defs/roundOutcomeReason" },
+        "tradeable_window": { "type": ["boolean", "null"] },
+        "situation": { "type": "string" },
+        "outcome": { "type": "string", "enum": ["won", "saved", "lost"] }
+      }
+    },
+    "criticalMoment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "round_number",
+        "tick",
+        "sec",
+        "kind",
+        "severity",
+        "callout",
+        "player_id",
+        "summary_key",
+        "evidence_refs"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "round_number": { "type": "integer", "minimum": 1 },
+        "tick": { "$ref": "#/$defs/nullableInt" },
+        "sec": { "type": ["number", "null"], "minimum": 0 },
+        "kind": { "$ref": "#/$defs/criticalMomentKind" },
+        "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+        "callout": { "$ref": "#/$defs/nullableString" },
+        "player_id": { "$ref": "#/$defs/nullableString" },
+        "team_id": { "$ref": "#/$defs/nullableString" },
+        "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "summary_key": { "type": "string", "minLength": 1 },
+        "summary_params": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "number", "boolean"] }
+        },
+        "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+        "score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "evidence_refs": { "$ref": "#/$defs/criticalMomentEvidenceRefs" }
       }
     }
   }

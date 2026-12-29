@@ -37,6 +37,7 @@ import {
   toast,
 } from '../core/ui.js';
 import { openChatWithPrompt, renderByokRecoveryCardHtml } from '../components/chat-widget.js';
+import { buildCoachSceneContext } from '../core/coach-scene-context.js';
 import {
   collectCoachNavActionsFromMessages,
   collectCoachProposalActionsFromMessages,
@@ -1242,7 +1243,9 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
             ? renderCoachNavActionCardsHtml(coachNavActions, {
                 locale,
                 matches: localState.matches,
+                clubMatches: !localState.publicUser && localState.lobbyMember ? (getState().clubMatches || []) : [],
                 publicUser: localState.publicUser,
+                lobbyMember: Boolean(localState.lobbyMember && !localState.publicUser),
                 variant: 'page',
               })
             : '';
@@ -1591,9 +1594,15 @@ export async function mount(ctx) {
         });
         const foundAction = recentActions.find((a) => a.id === actId) || null;
         if (foundAction) {
+          const lobbyMember = Boolean(localState.lobbyMember && !localState.publicUser);
           executeCoachNavAction(foundAction, {
             router: ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null),
             closeChatPanel: false,
+            matches: localState.matches,
+            clubMatches: lobbyMember ? (getState().clubMatches || []) : [],
+            publicUser: localState.publicUser,
+            lobbyMember,
+            locale: getLocale(),
           });
         }
       }
@@ -1602,10 +1611,16 @@ export async function mount(ctx) {
 
     const cmpOpenBtn = target.closest('[data-coach-compare-open]');
     if (cmpOpenBtn) {
+      const lobbyMember = Boolean(localState.lobbyMember && !localState.publicUser);
       const rawId = cmpOpenBtn.getAttribute('data-coach-compare-open') || '';
       openCompareMatchById(rawId, {
         router: ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null),
         closeChatPanel: false,
+        matches: localState.matches,
+        clubMatches: lobbyMember ? (getState().clubMatches || []) : [],
+        publicUser: localState.publicUser,
+        lobbyMember,
+        locale: getLocale(),
       });
       return;
     }
@@ -1734,9 +1749,15 @@ export async function mount(ctx) {
         getLocale() === 'fa'
           ? `شاخص «${lbl}» من را نسبت به هم‌رنک تحلیل کن و یک تمرین عملی برای بهتر شدنش بده.`
           : `Analyze my "${lbl}" benchmark against my current and next rank tier, and give one focused drill.`;
+      const _coachActor = getActivePlayer();
       openChatWithPrompt({
         prompt,
         context: { dataSource: resolveEffectiveDataSource(localState.dataSource, localState), scope: { mode: 'all' } },
+        coachSceneContext: buildCoachSceneContext({
+          source_page: 'coach',
+          focusPlayerId: _coachActor?.steamId64 ? `steam:${_coachActor.steamId64}` : (_coachActor?.steamId ? `steam:${_coachActor.steamId}` : null),
+          locale: getLocale(),
+        }),
       });
       return;
     }
@@ -1744,9 +1765,15 @@ export async function mount(ctx) {
     const starterBtn = target.closest('[data-coach-starter]');
     if (starterBtn) {
       const prompt = starterBtn.getAttribute('data-coach-starter') || '';
+      const _coachActor = getActivePlayer();
       openChatWithPrompt({
         prompt,
         context: { dataSource: resolveEffectiveDataSource(localState.dataSource, localState), scope: { mode: 'all' } },
+        coachSceneContext: buildCoachSceneContext({
+          source_page: 'coach',
+          focusPlayerId: _coachActor?.steamId64 ? `steam:${_coachActor.steamId64}` : (_coachActor?.steamId ? `steam:${_coachActor.steamId}` : null),
+          locale: getLocale(),
+        }),
       });
       return;
     }
@@ -1770,9 +1797,15 @@ export async function mount(ctx) {
     } else if (act === 'run-analysis') {
       await runDeepAnalysis({ useSiteQuotaOnce: false });
     } else if (act === 'open-chat') {
+      const _coachActor = getActivePlayer();
       openChatWithPrompt({
         prompt: '',
         context: { dataSource: resolveEffectiveDataSource(localState.dataSource, localState), scope: { mode: 'all' } },
+        coachSceneContext: buildCoachSceneContext({
+          source_page: 'coach',
+          focusPlayerId: _coachActor?.steamId64 ? `steam:${_coachActor.steamId64}` : (_coachActor?.steamId ? `steam:${_coachActor.steamId}` : null),
+          locale: getLocale(),
+        }),
       });
     } else if (act === 'toggle-all-drills') {
       const drills = Array.isArray(localState.aiAnalysis?.analysis?.drillPlan)

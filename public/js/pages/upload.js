@@ -27,6 +27,7 @@ import { getState, setActiveGoal, setActiveGoals, setQuota, subscribe } from '..
 import { esc, fmtDigits, fmtNum, fmtPct, getLocale, showConfirmModal, t, toast } from '../core/ui.js';
 import { mountQuotaBar, normalizeQuotaSnapshot } from '../components/quota-bar.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
+import { buildCoachSceneContext } from '../core/coach-scene-context.js';
 
 const ACTIVE_DUTY_MAPS = [
   'Mirage',
@@ -1439,7 +1440,15 @@ export async function mount(ctx) {
         getLocale() === 'fa'
           ? `دربارهٔ بازی ${activeVm.report.mapName} (${activeVm.report.score1}:${activeVm.report.score2}) با ADR ${activeVm.report.kpis?.adr} و K/D ${activeVm.report.kpis?.kd} یک تحلیل تاکتیکی کوتاه بده.`
           : `Give me a focused tactical review of my ${activeVm.report.mapName} match (${activeVm.report.score1}:${activeVm.report.score2}) with ${activeVm.report.kpis?.adr} ADR and ${activeVm.report.kpis?.kd} K/D.`;
-      openChatWithPrompt(prompt);
+      openChatWithPrompt({
+        prompt,
+        context: { dataSource: 'personal', scope: { mode: 'all' } },
+        coachSceneContext: buildCoachSceneContext({
+          source_page: 'match_detail',
+          mapName: activeVm.report.mapName || null,
+          locale: getLocale(),
+        }),
+      });
     } else if (action === 'run-ocr') {
       if (!activeOcrFile1 && !activeOcrFile2) {
         toast(t('ocr.needAtLeastOneToast', {}, 'Please select at least one screenshot.'), 'danger');

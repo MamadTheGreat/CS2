@@ -1366,6 +1366,169 @@ pre {
   color: #7dd3fc;
 }
 
+/* v6.0 Action 3.4.3 — Utility Effectiveness Model C (tier filter, badges & reasons) */
+.cs2-radar-util-tierbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-block-start: 4px;
+  padding-block-start: 5px;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.cs2-radar-util-tier-chip {
+  min-height: 26px;
+  padding-block: 2px;
+  padding-inline: 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 0.72;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.cs2-radar-util-tier-chip:hover {
+  opacity: 0.96;
+  border-color: var(--border-strong);
+}
+
+.cs2-radar-util-tier-chip.active {
+  opacity: 1;
+  color: var(--ink-primary);
+}
+
+.cs2-radar-util-tier-chip.active.is-tier-all {
+  border-color: rgba(226, 232, 240, 0.55);
+  background: rgba(226, 232, 240, 0.12);
+  color: #f8fafc;
+}
+
+.cs2-radar-util-tier-chip.active.is-tier-direct_impact {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
+}
+
+.cs2-radar-util-tier-chip.active.is-tier-tactical_denial {
+  border-color: rgba(96, 165, 250, 0.65);
+  background: rgba(96, 165, 250, 0.16);
+  color: #bfdbfe;
+}
+
+.cs2-radar-util-tier-chip.active.is-tier-neutral_insufficient {
+  border-color: rgba(148, 163, 184, 0.65);
+  background: rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+}
+
+.cs2-radar-util-tier-chip.active.is-tier-wasted_failed {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(248, 113, 113, 0.16);
+  color: #fecaca;
+}
+
+.cs2-glyph.is-tier-direct_impact {
+  border-radius: 50%;
+  border: 2px solid #34d399;
+  background: rgba(52, 211, 153, 0.25);
+}
+
+.cs2-glyph.is-tier-tactical_denial {
+  border-radius: 50%;
+  border: 2px solid #60a5fa;
+  background: rgba(96, 165, 250, 0.25);
+}
+
+.cs2-glyph.is-tier-neutral_insufficient {
+  border-radius: 50%;
+  border: 2px dashed #94a3b8;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.cs2-glyph.is-tier-wasted_failed {
+  border-radius: 50%;
+  border: 2px solid #f87171;
+  background: rgba(248, 113, 113, 0.25);
+}
+
+.cs2-radar-stack-popover__dot.is-tier-direct_impact {
+  background: #34d399;
+}
+
+.cs2-radar-stack-popover__dot.is-tier-tactical_denial {
+  background: #60a5fa;
+}
+
+.cs2-radar-stack-popover__dot.is-tier-neutral_insufficient {
+  background: #94a3b8;
+}
+
+.cs2-radar-stack-popover__dot.is-tier-wasted_failed {
+  background: #f87171;
+}
+
+.cs2-radar-fs__badge.is-tier-direct_impact {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
+}
+
+.cs2-radar-fs__badge.is-tier-tactical_denial {
+  border-color: rgba(96, 165, 250, 0.55);
+  background: rgba(96, 165, 250, 0.16);
+  color: #bfdbfe;
+}
+
+.cs2-radar-fs__badge.is-tier-neutral_insufficient {
+  border-color: rgba(148, 163, 184, 0.55);
+  background: rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+}
+
+.cs2-radar-fs__badge.is-tier-wasted_failed {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.16);
+  color: #fecaca;
+}
+
+.cs2-radar-fs__reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-block-start: var(--sp-2);
+}
+
+.cs2-radar-fs__reason-chip {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 2px;
+  padding-inline: 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.35;
+}
+
+.cs2-radar-fs__reasons-note {
+  margin: 0;
+  margin-block-start: var(--sp-2);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
 .cs2-radar-fs__dl {
   display: flex;
   flex-direction: column;
@@ -2395,5 +2558,362 @@ pre {
 .cs2-radar-replay-ghost-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* v6.0 Action 4.3.1 — Color-Coded critical_moments Timeline Pins & Unboxed Legend */
+.cs2-radar-replay-timeline.has-critical-moments {
+  height: 34px;
+}
+
+.cs2-radar-replay-timeline.has-critical-moments .cs2-radar-replay-scrubber {
+  margin-block-start: 10px;
+}
+
+.cs2-radar-replay-cm-markers {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: 14px;
+  pointer-events: none;
+}
+
+.cs2-radar-replay-cm-pin {
+  position: absolute;
+  inset-block-end: 1px;
+  width: 9px;
+  height: 11px;
+  padding: 0;
+  border: 1px solid #0b1117;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  transform-origin: center bottom;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+}
+
+.cs2-radar-replay-cm-pin::before {
+  content: '';
+  position: absolute;
+  inset: -6px -7px;
+}
+
+.cs2-radar-replay-cm-pin:hover:not(:disabled),
+.cs2-radar-replay-cm-pin:focus-visible:not(:disabled),
+.cs2-radar-replay-cm-pin.is-near,
+.cs2-radar-replay-cm-pin.is-active {
+  transform: translateX(-50%) scale(1.28);
+  z-index: 3;
+  box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.72);
+  outline: none;
+}
+
+.cs2-radar-replay-cm-pin.is-active {
+  box-shadow: 0 0 0 2px #c8f36b;
+}
+
+/* v6.0 Action 4.3.2 — Auto-Pause Toggle & Prev/Next Critical Moment Navigation */
+.cs2-radar-replay-cm-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cs2-radar-replay-cm-auto-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding-inline: 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 34, 0.72);
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.cs2-radar-replay-cm-auto-btn:hover {
+  color: var(--ink-primary);
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.cs2-radar-replay-cm-auto-btn.is-active {
+  color: #fef08a;
+  border-color: rgba(250, 204, 21, 0.7);
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.cs2-radar-replay-cm-nav-btn {
+  font-size: var(--fs-xs);
+  padding-inline: 9px;
+  min-height: 30px;
+  white-space: nowrap;
+}
+
+.cs2-radar-replay-cm-pin:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.cs2-radar-replay-cm-pin.is-sev-high {
+  height: 13px;
+}
+
+.cs2-radar-replay-cm-pin.is-cm-mistake,
+.cs2-radar-replay-cm-swatch.is-cm-mistake {
+  background: #fb7185;
+}
+
+.cs2-radar-replay-cm-pin.is-cm-utility-fail,
+.cs2-radar-replay-cm-swatch.is-cm-utility-fail {
+  background: #f43f5e;
+}
+
+.cs2-radar-replay-cm-pin.is-cm-untraded-death,
+.cs2-radar-replay-cm-swatch.is-cm-untraded-death {
+  background: #fb923c;
+}
+
+.cs2-radar-replay-cm-pin.is-cm-swing,
+.cs2-radar-replay-cm-swatch.is-cm-swing {
+  background: #facc15;
+}
+
+.cs2-radar-replay-cm-pin.is-cm-clutch,
+.cs2-radar-replay-cm-swatch.is-cm-clutch {
+  background: #c084fc;
+}
+
+.cs2-radar-replay-cm-pin.is-cm-tactical-denial,
+.cs2-radar-replay-cm-swatch.is-cm-tactical-denial {
+  background: #2dd4bf;
+}
+
+.cs2-radar-replay-cm-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px 0;
+  color: var(--ink-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.cs2-radar-replay-cm-heading {
+  color: var(--ink-secondary);
+  font-weight: var(--fw-bold);
+}
+
+.cs2-radar-replay-cm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.cs2-radar-replay-cm-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.cs2-radar-replay-cm-sep {
+  opacity: 0.45;
+}
+
+.cs2-radar-replay-cm-muted {
+  color: var(--ink-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs2-radar-replay-cm-pin,
+  .cs2-radar-replay-cm-auto-btn {
+    transition: none;
+  }
+}
+
+/* Action 4.3.3: Deterministic Critical-Moment Pause Card Overlay */
+.cs2-radar-cm-card-host {
+  position: absolute;
+  inset-block-end: 14px;
+  inset-inline-end: 14px;
+  max-width: min(410px, calc(100% - 28px));
+  z-index: 6;
+  pointer-events: none;
+}
+
+.cs2-radar-cm-card {
+  pointer-events: auto;
+  cursor: default;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(11, 17, 23, 0.94);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+  color: var(--ink-primary);
+}
+
+.cs2-radar-cm-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cs2-radar-cm-card__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.cs2-radar-cm-card__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.cs2-radar-cm-card__close:hover,
+.cs2-radar-cm-card__close:focus-visible {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.32);
+  color: var(--ink-primary);
+}
+
+.cs2-radar-cm-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.cs2-radar-cm-card__sep {
+  opacity: 0.45;
+}
+
+.cs2-radar-cm-card__title {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  font-weight: var(--fw-bold);
+  color: var(--ink-primary);
+}
+
+.cs2-radar-cm-card__cause {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.cs2-radar-cm-card__cause strong {
+  color: var(--ink-primary);
+  font-weight: var(--fw-semi);
+}
+
+.cs2-radar-cm-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block-start: 4px;
+}
+
+.cs2-radar-cm-card__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(20, 29, 39, 0.92);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: var(--fw-semi);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.cs2-radar-cm-card__btn.is-primary {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.46);
+  color: #e0f2fe;
+}
+
+.cs2-radar-cm-card__btn.is-primary:hover:not(:disabled),
+.cs2-radar-cm-card__btn.is-primary:focus-visible:not(:disabled) {
+  background: rgba(56, 189, 248, 0.26);
+  border-color: rgba(125, 211, 252, 0.72);
+}
+
+.cs2-radar-cm-card__btn.is-secondary:hover:not(:disabled),
+.cs2-radar-cm-card__btn.is-secondary:focus-visible:not(:disabled) {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.48);
+}
+
+.cs2-radar-cm-card__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  .cs2-radar-cm-card-host {
+    inset-block-end: 10px;
+    inset-inline-start: 10px;
+    inset-inline-end: 10px;
+    max-width: none;
+  }
+
+  .cs2-radar-cm-card {
+    padding: 10px 12px;
+  }
+
+  .cs2-radar-cm-card__actions {
+    gap: 6px;
+  }
+
+  .cs2-radar-cm-card__btn {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs2-radar-cm-card__close,
+  .cs2-radar-cm-card__btn {
+    transition: none;
+  }
 }
 

@@ -86,6 +86,11 @@ import {
   computePlayerTacticalProfile,
   buildChatbotSiteContext,
   buildTtdConfidenceGuard,
+  sanitizeCoachSceneContext,
+  buildTacticalContextBlock,
+  buildCoachMasterPromptBlock,
+  sanitizeUntrustedPromptText,
+  wrapUntrustedData,
 } from '../services/ai-context.js';
 
 export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, geminiClientFactory = null }) {
@@ -443,7 +448,16 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                 : 'REPORT DEPTH = BALANCED: Clear, evidence-backed technical analysis with moderate length — 3–4 focused items per section with actionable cues.');
 
         const calibrationHint = buildCalibrationPromptLine(playerCalibration, locale);
+        const masterPromptHeader = buildCoachMasterPromptBlock({
+          locale,
+          coachingMode,
+          routeKind: 'player_analysis',
+          responseStyle: depthKey,
+          outputLanguageName,
+        });
         const systemInstruction = [
+          masterPromptHeader,
+          '',
           personaInstruction,
           `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing JSON text fields strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except standard CS2 technical terms and proper player/map names).`,
           buildResponseStyleInstruction(depthKey, locale),
@@ -475,7 +489,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             : (isDeepMode
                 ? `Conduct an exhaustive, Tier-1 pro-staff tactical audit as a personal & team coach using ONLY the verified data below. Diagnose root causes, cross-metric interactions, CT/T & map phase leaks, and give a concrete 3-match roadmap and measurable drills. Write all analysis fields strictly in ${outputLanguageName}.`
                 : `Analyze this CS2 player as a pro personal & team coach using ONLY the verified data below. Write all analysis fields strictly in ${outputLanguageName}.`),
-          `Verified Context JSON:\n${JSON.stringify(compactProfile)}`,
+          `Verified Context JSON:\n${wrapUntrustedData(compactProfile, { label: 'player_profile' })}`,
         ].join('\n\n');
 
         const roleExampleHint = locale === 'fa'
@@ -923,6 +937,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         : '';
       const playerCalibration = sanitizePlayerCalibrationContext(req.body?.playerCalibration);
       const radarFocus = sanitizeRadarFocusInput(req.body?.radarFocus);
+      const coachSceneContext = sanitizeCoachSceneContext(req.body?.coachSceneContext, { defaultLocale: locale });
       const personalArchivesList = dataSource !== 'group' ? buildPersonalDemoArchivesList(personalMatches) : [];
       const reqPersonalJsonCache = new Map(); // Request-scoped only; never persisted or shared
 
@@ -1098,6 +1113,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         hasPersonalDriveToken: Boolean(personalDriveToken),
         playerCalibration,
         radarFocus,
+        coachSceneContext,
         personalDemoSummary,
         personalFrequentTeammates: dataSource !== 'group' ? req.body?.personalFrequentTeammates : null,
       });
@@ -1168,6 +1184,12 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           scopeMode: scope.mode,
         });
       }
+      const tacticalContextBlockRaw = buildTacticalContextBlock(contextObj, { locale });
+      if (tacticalContextBlockRaw) {
+        scopeInstruction += coachingMode === 'solo_pro'
+          ? scrubClubLeaksInValue(tacticalContextBlockRaw, { dynamicClubTerms, includeClubCopy: true })
+          : tacticalContextBlockRaw;
+      }
 
       const activeDataKeysText = Object.entries(availableDataFlags).filter(([, v]) => v).map(([k]) => k).join(', ') || 'any';
 
@@ -1180,14 +1202,23 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         ? `MANDATORY TTD RELIABILITY GUARD: ${activeTtdGuard.ai_directive}`
         : '';
 
+      const masterPromptHeaderChat = buildCoachMasterPromptBlock({
+        locale,
+        coachingMode,
+        routeKind: 'chat',
+        responseStyle,
+        outputLanguageName,
+      });
       const systemInstruction = locale === 'fa'
         ? [
+            masterPromptHeaderChat,
+            '',
             responseStyle === 'concise'
               ? `شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ MatchMind CS2 هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.`
               : `شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ MatchMind CS2 هستید.`,
             `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را منحصراً به زبان فارسی روان بنویسید و کلمات/جملات زبان دیگر را (جز نام رسمی مپ/سلاح/پلیر) قاطی نکنید.`,
             buildResponseStyleInstruction(responseStyle, locale),
-            `بازیکن واردشده که با شما گفتگو می‌کند: «${clean(auth.player.name, 60)}» (شناسه: ${auth.player.id}).`,
+            `بازیکن واردشده که با شما گفتگو می‌کند: «${sanitizeUntrustedPromptText(clean(auth.player.name, 60), { maxLen: 60, stripNewlines: true })}» (شناسه: ${auth.player.id}).`,
             ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
             isPersonalSourceOnly
               ? [
@@ -1261,12 +1292,14 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             '- ابزارهای تغییر‌دهنده هیچ ذخیره‌ای در دیتابیس یا Google Drive انجام نمی‌دهند و به شکل کارت `proposal` در اختیار کاربر قرار می‌گیرند؛ هرگز ادعا نکنید موردی خودکار ذخیره شد.',
           ].join('\n')
         : [
+            masterPromptHeaderChat,
+            '',
             responseStyle === 'concise'
               ? `You are a friendly, supportive CS2 Coach for MatchMind CS2 who explains insights in plain, approachable ${outputLanguageName} for both newer and experienced players.`
               : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst for MatchMind CS2 writing in crisp, technical ${outputLanguageName}.`,
             `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except official player/map names when referencing records).`,
             buildResponseStyleInstruction(responseStyle, locale),
-            `Active signed-in player you are coaching: "${clean(auth.player.name, 60)}" (ID: ${auth.player.id}).`,
+            `Active signed-in player you are coaching: "${sanitizeUntrustedPromptText(clean(auth.player.name, 60), { maxLen: 60, stripNewlines: true })}" (ID: ${auth.player.id}).`,
             ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
             isPersonalSourceOnly
               ? [
@@ -1335,9 +1368,11 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             '- Action tools never auto-write to Firestore, Drive, or Sheets — they return structured `proposal` cards requiring user interaction. Never claim an item was already saved.',
           ].join('\n');
 
+      const safeActorName = sanitizeUntrustedPromptText(clean(auth.player.name, 60), { maxLen: 60, stripNewlines: true });
+      const safeRawMessage = sanitizeUntrustedPromptText(rawMessage, { maxLen: 1600, stripNewlines: false });
       const conversationText = history.length
-        ? history.map((h) => `${h.role}: ${h.text}`).join('\n') + `\n${playerRoleLabel} (${clean(auth.player.name, 60)}): ${rawMessage}`
-        : `${playerRoleLabel} (${clean(auth.player.name, 60)}): ${rawMessage}`;
+        ? history.map((h) => `${h.role}: ${sanitizeUntrustedPromptText(h.text, { maxLen: 1200, stripNewlines: false })}`).join('\n') + `\n${playerRoleLabel} (${safeActorName}): ${safeRawMessage}`
+        : `${playerRoleLabel} (${safeActorName}): ${safeRawMessage}`;
 
       const followUpDirective = isFollowUp
         ? (locale === 'fa'
@@ -1345,14 +1380,17 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             : '\n[Note: This message came from clicking a follow-up suggestion; do not repeat the summary, intro, or stats from your previous reply—dive straight into this new angle.]')
         : '';
 
+      const wrappedContextJson = wrapUntrustedData(contextObj, { label: 'site_context' });
+      const wrappedConversation = wrapUntrustedData(conversationText, { label: 'conversation', maxLen: 24000 });
+
       const inputPrompt = locale === 'fa'
         ? [
-            `داده‌های رسمی (آمار منتخب منبع ${dataSource} و فهرست دموهای demoArchives):\n${contextJson}`,
-            `گفتگو:\n${conversationText}${followUpDirective}`,
+            `داده‌های رسمی (آمار منتخب منبع ${dataSource} و فهرست دموهای demoArchives):\n${wrappedContextJson}`,
+            `گفتگو:\n${wrappedConversation}${followUpDirective}`,
           ].join('\n\n')
         : [
-            `Verified site context (source=${dataSource} & demoArchives):\n${contextJson}`,
-            `Conversation:\n${conversationText}${followUpDirective}`,
+            `Verified site context (source=${dataSource} & demoArchives):\n${wrappedContextJson}`,
+            `Conversation:\n${wrappedConversation}${followUpDirective}`,
           ].join('\n\n');
 
       const chatTools = allAvailableArchives.length

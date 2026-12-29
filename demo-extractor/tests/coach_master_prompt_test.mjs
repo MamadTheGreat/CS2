@@ -1,0 +1,129 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  COACH_MASTER_PROMPT_VERSION,
+  MAX_COACH_TOOL_CALLS_PER_TURN,
+  COACH_RESPONSE_SECTIONS,
+  ALLOWLISTED_COACH_TOOL_NAMES,
+  buildCoachMasterPromptSections,
+  buildCoachMasterPromptBlock,
+} from '../../server/services/ai-context.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '../..');
+
+export function runCoachMasterPromptTests({ quiet = false } = {}) {
+  const results = [];
+  const check = (cond, name, detail = '') => {
+    results.push({ name, ok: Boolean(cond), detail });
+    if (!quiet) {
+      console.log(`${cond ? 'PASS' : 'FAIL'} — ${name}${cond || !detail ? '' : ` (${detail})`}`);
+    }
+  };
+
+  // 1. Barrel exports & constants
+  check(
+    COACH_MASTER_PROMPT_VERSION === '6.0.0'
+      && MAX_COACH_TOOL_CALLS_PER_TURN === 3
+      && COACH_RESPONSE_SECTIONS.length === 5
+      && ALLOWLISTED_COACH_TOOL_NAMES.length === 6
+      && typeof buildCoachMasterPromptSections === 'function'
+      && typeof buildCoachMasterPromptBlock === 'function',
+    'ai-context barrel re-exports Coach Master Prompt v6.0.0 constants & builders'
+  );
+
+  // 2. Bilingual null / neutral_insufficient / tactical_denial rules
+  const faChat = buildCoachMasterPromptBlock({ locale: 'fa', coachingMode: 'solo_pro', routeKind: 'chat', responseStyle: 'balanced' });
+  const enChat = buildCoachMasterPromptBlock({ locale: 'en', coachingMode: 'solo_pro', routeKind: 'chat', responseStyle: 'deep' });
+  check(
+    faChat.includes('neutral_insufficient')
+      && faChat.includes('tactical_denial')
+      && faChat.includes('round_number')
+      && faChat.includes('null')
+      && enChat.includes('neutral_insufficient')
+      && enChat.includes('tactical_denial')
+      && enChat.includes('round_number')
+      && enChat.includes('NEVER treat them as `0`'),
+    'FA and EN blocks enforce citation grounding, null!=0, neutral_insufficient!=failed & tactical_denial'
+  );
+
+  // 3. 5-part response structure in both chat & player_analysis
+  const faPa = buildCoachMasterPromptBlock({ locale: 'fa', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'concise' });
+  const enPa = buildCoachMasterPromptBlock({ locale: 'en', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'balanced' });
+  check(
+    faChat.includes('۱)') && faChat.includes('۵)')
+      && enChat.includes('1)') && enChat.includes('5)')
+      && faPa.includes('roleSummary') && faPa.includes('drillPlan')
+      && enPa.includes('roleSummary') && enPa.includes('drillPlan'),
+    '5-part structure encoded cleanly across chat and player_analysis routes in FA & EN'
+  );
+
+  // 4. Tool discipline & allowlist
+  const allToolsMentionedFa = ALLOWLISTED_COACH_TOOL_NAMES.every((t) => faChat.includes(t));
+  const allToolsMentionedEn = ALLOWLISTED_COACH_TOOL_NAMES.every((t) => enChat.includes(t));
+  check(
+    allToolsMentionedFa && allToolsMentionedEn
+      && faChat.includes('Human-in-the-Loop')
+      && enChat.includes('Human-in-the-Loop')
+      && enChat.includes('at most 3 tools')
+      && faPa.includes('player_analysis'),
+    'tool discipline enforces <= 3 calls, 6-tool allowlist, and Human-in-the-Loop proposal boundary'
+  );
+
+  // 5. Prompt injection defense boundary
+  check(
+    faChat.includes('<<UNTRUSTED_DATA>>')
+      && enChat.includes('<<UNTRUSTED_DATA>>')
+      && faPa.includes('<<UNTRUSTED_DATA>>')
+      && enPa.includes('<<UNTRUSTED_DATA>>'),
+    'all master prompt variants include explicit <<UNTRUSTED_DATA>> injection defense boundary'
+  );
+
+  // 6. Zero club leakage in solo_pro prompts (FA/EN, chat/player_analysis)
+  const soloCombined = `${faChat}\n${enChat}\n${faPa}\n${enPa}`.toLowerCase();
+  const forbiddenClubTerms = ['بهاره', 'فرتنگ', 'bahare', 'fartang'];
+  const leaked = forbiddenClubTerms.filter((term) => soloCombined.includes(term));
+  check(
+    leaked.length === 0,
+    'solo_pro master prompt variants contain zero club term leakage',
+    leaked.join(', ')
+  );
+
+  // 7. ai.routes.js connects both /api/ai/player-analysis and /api/ai/chat (FA + EN)
+  const aiRoutesSrc = fs.readFileSync(path.join(ROOT_DIR, 'server/routes/ai.routes.js'), 'utf8');
+  const chatHeaderUses = (aiRoutesSrc.match(/masterPromptHeaderChat,/g) || []).length;
+  check(
+    aiRoutesSrc.includes('buildCoachMasterPromptBlock')
+      && aiRoutesSrc.includes("routeKind: 'player_analysis'")
+      && aiRoutesSrc.includes("routeKind: 'chat'")
+      && aiRoutesSrc.includes('masterPromptHeader,')
+      && chatHeaderUses >= 2,
+    'ai.routes.js connects both /api/ai/player-analysis and /api/ai/chat (FA & EN) to buildCoachMasterPromptBlock',
+    `chatHeaderUses=${chatHeaderUses}`
+  );
+
+  // 8. Defensive normalization on unknown options
+  const fallbackBlock = buildCoachMasterPromptBlock({ locale: 'de', coachingMode: 'weird', routeKind: 'other', responseStyle: 'turbo' });
+  check(
+    typeof fallbackBlock === 'string'
+      && fallbackBlock.includes('solo_pro')
+      && fallbackBlock.includes('chat')
+      && fallbackBlock.includes('balanced'),
+    'unknown options normalize safely to solo_pro / chat / balanced without throwing'
+  );
+
+  const passed = results.filter((r) => r.ok).length;
+  const failed = results.length - passed;
+  if (!quiet) {
+    console.log(`\ncoach_master_prompt_test: ${passed} passed, ${failed} failed.`);
+  }
+  return { passed, failed, total: results.length, results };
+}
+
+const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+if (isMain) {
+  const summary = runCoachMasterPromptTests({ quiet: false });
+  if (summary.failed > 0) process.exit(1);
+}

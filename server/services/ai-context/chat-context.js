@@ -8,11 +8,14 @@ import {
   collectPlayerRadarHotspotsIntoAcc,
   finalizeRadarHotspotsSummary,
   MISTAKE_DEFINITIONS,
+  buildTacticalFactSheet,
+  formatTacticalFactSheetForPrompt,
 } from '../demo-insights.js';
 import { computeRankBenchmarkComparison } from '../rank-engine.js';
 import { personalMapAdviceEngine, computeLobbyTacticalAnalysis } from '../map-advice.js';
 import { sanitizeRadarFocusInput } from './calibration-policy.js';
 import { computeMultiMatchTrends, compareGroupVsPersonalProfiles } from './trends-comparison.js';
+import { sanitizeCoachSceneContext } from '../../../public/js/core/coach-scene-context.js';
 import {
   STATIC_CLUB_NAME_LEAK_RE,
   containsClubNameLeak,
@@ -1349,6 +1352,13 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
       radarFocus: cleanRadarFocus,
     };
   }
+  const cleanCoachScene = sanitizeCoachSceneContext(personalOpt?.coachSceneContext, { defaultLocale: locale });
+  if (cleanCoachScene) {
+    activeScope = {
+      ...activeScope,
+      coachSceneContext: cleanCoachScene,
+    };
+  }
 
   const scopedMatchExtras = includePersonal && scopedMatchDemoCoaching
     ? extractScopedMatchDemoExtras(scopedMatchDemoCoaching)
@@ -1426,6 +1436,106 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
     ...(snapshotTtdGuard ? { ttdConfidenceGuard: snapshotTtdGuard } : {}),
     mistakesSummary: effectiveMistakesSummary,
   } : null;
+
+  // v6.0 Action 4.1.2 — Inject Tactical Fact Sheet, Model C & round_outcome_reason (strictly null-safe & solo-isolated)
+  const scopedMatchDemoAllowed =
+    !scopedMatchDemoCoaching
+    || (() => {
+      const srcStr = String(scopedMatchDemoCoaching.source || '').toLowerCase();
+      if (!includePersonal && srcStr.startsWith('personal')) return false;
+      if (!includeGroup && srcStr.startsWith('group')) return false;
+      return true;
+    })();
+  const allowedScopedDemoCoaching = scopedMatchDemoAllowed ? scopedMatchDemoCoaching : null;
+
+  const resolvedUtilityModelC = (() => {
+    const raw =
+      personalOpt?.utilityModelC
+      || allowedScopedDemoCoaching?.utilityModelC
+      || allowedScopedDemoCoaching?.overview?.summary?.utility_summary?.model_c_summary
+      || personalDemoSummaryInput?.utilityModelC
+      || null;
+    if (!raw || typeof raw !== 'object') return null;
+    const tcRaw = raw.tier_counts && typeof raw.tier_counts === 'object' ? raw.tier_counts : {};
+    const tierCounts = {
+      direct_impact: Math.max(0, Math.round(Number(tcRaw.direct_impact) || 0)),
+      tactical_denial: Math.max(0, Math.round(Number(tcRaw.tactical_denial) || 0)),
+      neutral_insufficient: Math.max(0, Math.round(Number(tcRaw.neutral_insufficient) || 0)),
+      wasted_failed: Math.max(0, Math.round(Number(tcRaw.wasted_failed) || 0)),
+    };
+    const sum = tierCounts.direct_impact + tierCounts.tactical_denial + tierCounts.neutral_insufficient + tierCounts.wasted_failed;
+    const totalEvaluated = Math.max(Math.round(Number(raw.total_evaluated) || 0), sum);
+    if (totalEvaluated <= 0) return null;
+    const scoredCount = Math.max(0, Math.round(Number(raw.scored_count) || 0));
+    const avgRaw = raw.avg_utility_score;
+    const avgUtilityScore =
+      scoredCount > 0 && avgRaw !== null && avgRaw !== undefined && avgRaw !== '' && Number.isFinite(Number(avgRaw))
+        ? Math.max(0, Math.min(100, Math.round(Number(avgRaw) * 10) / 10))
+        : null;
+    return {
+      total_evaluated: totalEvaluated,
+      scored_count: scoredCount,
+      avg_utility_score: avgUtilityScore,
+      tier_counts: tierCounts,
+    };
+  })();
+
+  const resolvedRoundOutcomeSummary = (() => {
+    const raw =
+      personalOpt?.roundOutcomeSummary
+      || allowedScopedDemoCoaching?.roundOutcomeSummary
+      || null;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const cleaned = {};
+      for (const [k, v] of Object.entries(raw)) {
+        const key = String(k || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 48);
+        const count = Number(v);
+        if (key && Number.isFinite(count) && count > 0) cleaned[key] = Math.round(count);
+      }
+      if (Object.keys(cleaned).length > 0) return cleaned;
+    }
+    const ovRounds = Array.isArray(allowedScopedDemoCoaching?.overview?.rounds)
+      ? allowedScopedDemoCoaching.overview.rounds
+      : [];
+    const counts = {};
+    for (const r of ovRounds) {
+      const rr = typeof r?.round_outcome_reason === 'string' ? r.round_outcome_reason.trim().toLowerCase() : '';
+      if (rr) counts[rr] = (counts[rr] || 0) + 1;
+    }
+    return Object.keys(counts).length > 0 ? counts : null;
+  })();
+
+  const resolvedTacticalFactSheet = (() => {
+    if (personalOpt?.tacticalFactSheet && typeof personalOpt.tacticalFactSheet === 'object') {
+      return personalOpt.tacticalFactSheet;
+    }
+    if (!allowedScopedDemoCoaching) return null;
+    if (allowedScopedDemoCoaching.tacticalFactSheet && typeof allowedScopedDemoCoaching.tacticalFactSheet === 'object') {
+      return allowedScopedDemoCoaching.tacticalFactSheet;
+    }
+    const ov = allowedScopedDemoCoaching.overview || null;
+    const dp = allowedScopedDemoCoaching.deep || null;
+    const hasSeed = Boolean(ov || dp || resolvedUtilityModelC || resolvedRoundOutcomeSummary);
+    if (!hasSeed) return null;
+    const syntheticOverview = ov || (resolvedUtilityModelC || resolvedRoundOutcomeSummary ? {
+      summary: resolvedUtilityModelC ? { utility_summary: { model_c_summary: resolvedUtilityModelC } } : {},
+      rounds: [],
+    } : null);
+    return buildTacticalFactSheet({
+      overview: syntheticOverview,
+      deep: dp,
+      roundNumber: cleanCoachScene?.roundNumber ?? null,
+      focusPlayerId: cleanCoachScene?.focusPlayerId ?? (authPlayer?.steamId ? `steam:${authPlayer.steamId}` : null),
+      mistakes: Array.isArray(scopedMatchDemoCoaching?.mistakes) ? scopedMatchDemoCoaching.mistakes : null,
+    });
+  })();
+
+  if (demoSummarySnapshot && resolvedUtilityModelC) {
+    demoSummarySnapshot.utilityModelC = resolvedUtilityModelC;
+  }
+  if (demoSummarySnapshot && resolvedRoundOutcomeSummary) {
+    demoSummarySnapshot.roundOutcomeSummary = resolvedRoundOutcomeSummary;
+  }
 
   const ctxOut = {
     locale,
@@ -1607,6 +1717,10 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
       return { scopedMatchDemoCoaching };
     })(),
     ...(personalOpt?.playerCalibration ? { playerCalibration: personalOpt.playerCalibration } : {}),
+    ...(cleanCoachScene ? { coachSceneContext: cleanCoachScene } : {}),
+    ...(resolvedUtilityModelC ? { utilityModelC: resolvedUtilityModelC } : {}),
+    ...(resolvedRoundOutcomeSummary ? { roundOutcomeSummary: resolvedRoundOutcomeSummary } : {}),
+    ...(resolvedTacticalFactSheet ? { tacticalFactSheet: resolvedTacticalFactSheet } : {}),
   };
 
   if (coachingMode === 'solo_pro') {
@@ -1624,6 +1738,7 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         'rawFileId',
         'reportFileId',
         'source',
+        'source_page',
         'coachingMode',
         'dataSource',
         'locale',
@@ -1632,6 +1747,12 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         'code',
         'isPersonalMatch',
         'hasDemoArchive',
+        'schema_version',
+        'summary_key',
+        'roundOutcomeReason',
+        'round_outcome_reason',
+        'utilityImpactTier',
+        'utility_impact_tier',
       ],
     };
     ctxOut.activeScope = scrubClubLeaksInValue(ctxOut.activeScope, scrubOpts);
@@ -1642,7 +1763,68 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
     if (ctxOut.scopedMatchDemoCoaching) {
       ctxOut.scopedMatchDemoCoaching = scrubClubLeaksInValue(ctxOut.scopedMatchDemoCoaching, scrubOpts);
     }
+    if (ctxOut.coachSceneContext) {
+      ctxOut.coachSceneContext = scrubClubLeaksInValue(ctxOut.coachSceneContext, scrubOpts);
+    }
+    if (ctxOut.utilityModelC) {
+      ctxOut.utilityModelC = scrubClubLeaksInValue(ctxOut.utilityModelC, scrubOpts);
+    }
+    if (ctxOut.roundOutcomeSummary) {
+      ctxOut.roundOutcomeSummary = scrubClubLeaksInValue(ctxOut.roundOutcomeSummary, scrubOpts);
+    }
+    if (ctxOut.tacticalFactSheet) {
+      ctxOut.tacticalFactSheet = scrubClubLeaksInValue(ctxOut.tacticalFactSheet, scrubOpts);
+    }
   }
 
   return ctxOut;
+}
+
+/**
+ * Formats CoachSceneContext + Tactical Fact Sheet + Model C + round_outcome_reason
+ * into a concise prompt directive block for chat turns (Action 4.1.2).
+ */
+export function buildTacticalContextBlock(contextObj, { locale = 'fa', maxChars = 1800 } = {}) {
+  if (!contextObj || typeof contextObj !== 'object') return '';
+  const parts = [];
+  const scene = contextObj.coachSceneContext || contextObj.activeScope?.coachSceneContext || null;
+  if (scene && typeof scene === 'object') {
+    const segs = [`page=${scene.source_page || 'coach'}`];
+    if (scene.matchId) segs.push(`match=${scene.matchId}`);
+    if (scene.mapName) segs.push(`map=${scene.mapName}`);
+    if (scene.roundNumber !== null && scene.roundNumber !== undefined) segs.push(`round=${scene.roundNumber}`);
+    if (scene.tick !== null && scene.tick !== undefined) segs.push(`tick=${scene.tick}`);
+    if (scene.callout) segs.push(`callout=${scene.callout}`);
+    if (scene.mistakeCode) segs.push(`mistake=${scene.mistakeCode}`);
+    if (scene.utilityImpactTier) segs.push(`utilTier=${scene.utilityImpactTier}`);
+    if (scene.roundOutcomeReason) segs.push(`outcome=${scene.roundOutcomeReason}`);
+    if (scene.criticalMomentId) segs.push(`moment=${scene.criticalMomentId}`);
+    parts.push(locale === 'fa'
+      ? `\n[بافت صحنهٔ فعال کاربر: ${segs.join(' | ')}]`
+      : `\n[Active Coach Scene Context: ${segs.join(' | ')}]`);
+  }
+
+  if (contextObj.tacticalFactSheet) {
+    const block = formatTacticalFactSheetForPrompt(contextObj.tacticalFactSheet, { maxChars });
+    if (block) parts.push(`\n${block}`);
+  } else {
+    if (contextObj.utilityModelC) {
+      const mc = contextObj.utilityModelC;
+      const tc = mc.tier_counts || {};
+      parts.push(
+        `\n[Model C Utility Summary: evaluated=${mc.total_evaluated} scored=${mc.scored_count} avg=${mc.avg_utility_score === null ? 'null' : mc.avg_utility_score} direct=${tc.direct_impact || 0} denial=${tc.tactical_denial || 0} neutral=${tc.neutral_insufficient || 0} wasted=${tc.wasted_failed || 0}]`
+      );
+      if (tc.neutral_insufficient > 0) {
+        parts.push(locale === 'fa'
+          ? '\n[قانون Model C: پرتاب‌های neutral_insufficient را هرگز به‌عنوان شکست یا امتیاز صفر تفسیر نکن.]'
+          : '\n[Model C Bound: Never interpret neutral_insufficient throws as wasted, failed, or 0-score.]');
+      }
+    }
+    if (contextObj.roundOutcomeSummary) {
+      const summary = Object.entries(contextObj.roundOutcomeSummary).map(([k, v]) => `${k}=${v}`).join(', ');
+      if (summary) parts.push(`\n[Round Outcome Reasons: ${summary}]`);
+    }
+  }
+
+  return parts.join('');
 }

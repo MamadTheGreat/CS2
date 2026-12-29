@@ -2482,6 +2482,7 @@ body.is-modal-open {
   font-weight: var(--fw-semibold);
 }
 
+.coach-prio--med,
 .coach-prio--medium {
   color: #fbbf24;
   font-weight: var(--fw-semibold);
@@ -2490,6 +2491,22 @@ body.is-modal-open {
 .coach-prio--low {
   color: var(--accent-success, #4ade80);
   font-weight: var(--fw-semibold);
+}
+
+.coach-action-card__notice {
+  margin: 0;
+  padding-block: 6px;
+  padding-inline: 8px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  background-color: rgba(251, 191, 36, 0.08);
+  color: #fde68a;
+  font-size: var(--fs-2xs, 11px);
+  line-height: 1.45;
+}
+
+.coach-action-card.is-unavailable .coach-action-card__title {
+  color: var(--ink-secondary);
 }
 
 .chat-panel__foot {

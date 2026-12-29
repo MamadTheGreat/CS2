@@ -30,6 +30,49 @@ import {
 } from './strat-board.js';
 import { addPracticeTodos } from './todo-card.js';
 
+export const COACH_ACTION_CARD_CONTRACT_VERSION = '6.0.0';
+
+export const COACH_CANONICAL_ACTION_TYPES = Object.freeze([
+  'jump_to_replay',
+  'open_strat_board_draft',
+  'create_practice_todo',
+  'set_next_goal',
+  'highlight_mistake_evidence',
+  'compare_two_matches',
+]);
+
+export const COACH_TOOL_TO_CANONICAL = Object.freeze({
+  open_radar_replay: 'jump_to_replay',
+  draw_strat_diagram: 'open_strat_board_draft',
+  propose_practice_todos: 'create_practice_todo',
+  propose_goal: 'set_next_goal',
+  highlight_mistake_evidence: 'highlight_mistake_evidence',
+  compare_two_matches: 'compare_two_matches',
+});
+
+export const COACH_CANONICAL_TO_TOOL = Object.freeze({
+  jump_to_replay: 'open_radar_replay',
+  open_strat_board_draft: 'draw_strat_diagram',
+  create_practice_todo: 'propose_practice_todos',
+  set_next_goal: 'propose_goal',
+  highlight_mistake_evidence: 'highlight_mistake_evidence',
+  compare_two_matches: 'compare_two_matches',
+});
+
+export function resolveCoachActionToolName(rawName) {
+  const key = String(rawName || '').trim();
+  if (!key) return '';
+  if (COACH_CANONICAL_TO_TOOL[key]) return COACH_CANONICAL_TO_TOOL[key];
+  return key;
+}
+
+export function resolveCanonicalCoachActionType(rawName) {
+  const key = String(rawName || '').trim();
+  if (!key) return '';
+  if (COACH_CANONICAL_TO_TOOL[key]) return key;
+  return COACH_TOOL_TO_CANONICAL[key] || '';
+}
+
 export const READ_NAV_ACTION_TOOLS = Object.freeze([
   'open_radar_replay',
   'highlight_mistake_evidence',
@@ -85,6 +128,28 @@ const GOAL_METRIC_ALIASES = Object.freeze({
   kd_ratio: 'kd',
   opening_duel_win_pct: 'opening_win_pct',
 });
+const GOAL_METRIC_BOUNDS = Object.freeze({
+  hs_pct: [0, 100],
+  kast_pct: [0, 100],
+  opening_win_pct: [0, 100],
+  opening_duel_win_pct: [0, 100],
+  untraded_death_pct: [0, 100],
+  early_death_pct: [0, 100],
+  friendly_blind_pct: [0, 100],
+  clutch_win_pct: [0, 100],
+  counter_strafe_pct: [0, 100],
+  aim_rating: [0, 100],
+  match_rating: [0, 5],
+  time_to_damage_ms: [1, 5000],
+  crosshair_placement_deg: [0, 180],
+  adr: [0, 500],
+  kd: [0, 50],
+  kd_ratio: [0, 50],
+  utility_damage_per_round: [0, 500],
+  unused_utility_per_death: [0, 2000],
+  ef_per_game: [0, 100],
+  custom: [-100, 10000],
+});
 const ALLOWED_STRAT_EL_TYPES = new Set(['arrow', 'smoke', 'flash', 'molotov', 'player']);
 const ALLOWED_TODO_CATEGORIES = new Set([
   'aim',
@@ -94,11 +159,18 @@ const ALLOWED_TODO_CATEGORIES = new Set([
   'communication',
   'decision',
   'economy',
+  'retake',
+  'clutch',
+  'review',
+  'discipline',
+  'objective',
+  'timing',
   'warmup',
   'vod_review',
 ]);
-const ALLOWED_TODO_PRIORITIES = new Set(['high', 'medium', 'low']);
+const ALLOWED_TODO_PRIORITIES = new Set(['high', 'med', 'medium', 'low']);
 const ALLOWED_TIMEFRAMES = new Set([3, 5, 10]);
+const VALID_MATCH_DETAIL_TABS = new Set(['overview', 'sides', 'radar', 'economy', 'weapons', 'mistakes', 'recap']);
 
 const SAFE_ID_RE = /^[A-Za-z0-9_.:@-]{1,128}$/;
 const SAFE_CODE_RE = /^[A-Za-z0-9_]{2,64}$/;
@@ -174,8 +246,8 @@ export function formatActionTimeSec(rawSec, locale = getLocale()) {
  */
 export function normalizeClientCoachAction(raw, index = 0, { publicUser = false } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const toolName = String(raw.toolName || raw.name || '').trim();
-  if (!toolName) return null;
+  const toolName = resolveCoachActionToolName(raw.toolName || raw.name || raw.actionType || raw.type || '');
+  if (!toolName || !READ_NAV_SET.has(toolName)) return null;
 
   const scope = String(raw.scope || 'personal').trim().toLowerCase();
   if (publicUser && (scope === 'group' || raw.storageTarget === 'club_lobby' || raw.clubAccessAllowed === true)) {
@@ -184,21 +256,40 @@ export function normalizeClientCoachAction(raw, index = 0, { publicUser = false 
 
   const rawArgs = raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args) ? raw.args : {};
   const id = safeId(raw.id) || `coach_act_${index + 1}`;
+  const actionType = resolveCanonicalCoachActionType(toolName);
 
   if (toolName === 'open_radar_replay') {
     const matchId = safeId(rawArgs.matchId);
     const roundNumber = optNum(rawArgs.roundNumber, 1, 60);
-    const startSec = optNum(rawArgs.startSec ?? 0, 0, 180);
+    const tick = optNum(rawArgs.tick, 0, 2000000);
+    const hasExplicitSec = rawArgs.startSec !== undefined && rawArgs.startSec !== null && rawArgs.startSec !== '';
+    const rawSecVal = hasExplicitSec ? rawArgs.startSec : (tick !== null ? 0 : 0);
+    const startSec = optNum(rawSecVal, 0, 180);
     if (!matchId || roundNumber === null || !Number.isInteger(roundNumber) || startSec === null) return null;
+    if (rawArgs.tick !== undefined && rawArgs.tick !== null && rawArgs.tick !== '' && (tick === null || !Number.isInteger(tick))) {
+      return null;
+    }
     const focusPlayerId = rawArgs.focusPlayerId ? safeId(rawArgs.focusPlayerId) : '';
+    const criticalMomentId = rawArgs.criticalMomentId ? safeId(rawArgs.criticalMomentId) : '';
     const args = {
       matchId,
       roundNumber,
       startSec: Math.round(startSec),
+      ...(tick !== null ? { tick: Math.round(tick) } : {}),
       ...(focusPlayerId ? { focusPlayerId } : {}),
+      ...(criticalMomentId ? { criticalMomentId } : {}),
     };
     if (publicUser && STATIC_CLUB_LEAK_RE.test(JSON.stringify(args))) return null;
-    return { id, toolName, kind: 'navigation', scope, status: 'proposal', args };
+    return {
+      id,
+      toolName,
+      actionType,
+      contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
+      kind: 'navigation',
+      scope,
+      status: 'proposal',
+      args,
+    };
   }
 
   if (toolName === 'highlight_mistake_evidence') {
@@ -210,7 +301,16 @@ export function normalizeClientCoachAction(raw, index = 0, { publicUser = false 
     }
     const args = { matchId, roundNumber, mistakeCode };
     if (publicUser && STATIC_CLUB_LEAK_RE.test(JSON.stringify(args))) return null;
-    return { id, toolName, kind: 'inspection', scope, status: 'proposal', args };
+    return {
+      id,
+      toolName,
+      actionType,
+      contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
+      kind: 'inspection',
+      scope,
+      status: 'proposal',
+      args,
+    };
   }
 
   if (toolName === 'compare_two_matches') {
@@ -230,7 +330,16 @@ export function normalizeClientCoachAction(raw, index = 0, { publicUser = false 
     }
     const args = { matchIdA, matchIdB, focusMetrics };
     if (publicUser && STATIC_CLUB_LEAK_RE.test(JSON.stringify(args))) return null;
-    return { id, toolName, kind: 'read', scope, status: 'proposal', args };
+    return {
+      id,
+      toolName,
+      actionType,
+      contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
+      kind: 'read',
+      scope,
+      status: 'proposal',
+      args,
+    };
   }
 
   return null;
@@ -419,13 +528,167 @@ export function buildCompareMatchesRows(matchA, matchB, focusMetrics = [], local
     });
 }
 
+export function hasMatchReplayArchive(match) {
+  const da = match?.demoArchive;
+  return Boolean(da && (da.overviewFileId || da.deepFileId || da.reportFileId || (da.isClubArchive && da.clubMatchId)));
+}
+
+export function isValidCoachSpaRoute(url, { publicUser = false, lobbyMember = false } = {}) {
+  const raw = String(url || '').trim();
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('..')) return false;
+  let parsed;
+  try {
+    parsed = new URL(raw, 'https://matchmind.local');
+  } catch {
+    return false;
+  }
+  if (parsed.origin !== 'https://matchmind.local') return false;
+  const pathname = parsed.pathname;
+
+  const matchRoute = pathname.match(/^\/matches\/([^/]+)\/?$/);
+  if (matchRoute) {
+    let decodedId = '';
+    try {
+      decodedId = decodeURIComponent(matchRoute[1]);
+    } catch {
+      return false;
+    }
+    if (!safeId(decodedId)) return false;
+    if ((publicUser || !lobbyMember) && /^club_/i.test(decodedId)) return false;
+    const tab = String(parsed.searchParams.get('tab') || 'overview').trim();
+    if (!VALID_MATCH_DETAIL_TABS.has(tab)) return false;
+    return true;
+  }
+
+  if (pathname === '/lineups') {
+    const tab = String(parsed.searchParams.get('tab') || '').trim();
+    const mapSlug = normalizeMapSlug(parsed.searchParams.get('map') || '', { fallback: '' });
+    return tab === 'board' && Boolean(mapSlug);
+  }
+
+  if (pathname === '/lobby/strats') {
+    return !publicUser && Boolean(lobbyMember);
+  }
+
+  return false;
+}
+
+export function resolveCanonicalMatchTarget(
+  rawMatchId,
+  {
+    matches = null,
+    clubMatches = null,
+    publicUser = undefined,
+    lobbyMember = undefined,
+    locale = getLocale(),
+  } = {}
+) {
+  const isFa = locale === 'fa';
+  const isPub = publicUser !== undefined ? Boolean(publicUser) : isPublicUserSession();
+  const isClubMem = !isPub && (lobbyMember !== undefined ? Boolean(lobbyMember) : isLobbyMemberSession());
+
+  const id = safeId(rawMatchId);
+  if (!id) {
+    return {
+      ok: false,
+      status: 'invalid_id',
+      code: 'INVALID_MATCH_ID',
+      reason: trChat(locale, 'chat.actionInvalidTarget', null, isFa ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.' : 'This coach action payload or target route is invalid and was blocked.'),
+      match: null,
+      canonicalMatchId: '',
+      hasReplay: false,
+      isClub: false,
+    };
+  }
+
+  if ((isPub || !isClubMem) && /^club_/i.test(id)) {
+    return {
+      ok: false,
+      status: 'forbidden_club',
+      code: 'CLUB_MATCH_FORBIDDEN',
+      reason: trChat(locale, 'chat.actionForbiddenClub', null, isFa ? 'این اکشن مربوط به کلاب ۵v۵ است و در حساب شخصی قابل اجرا نیست.' : 'This 5v5 Club action cannot be executed from a personal session.'),
+      match: null,
+      canonicalMatchId: '',
+      hasReplay: false,
+      isClub: true,
+    };
+  }
+
+  const st = getState();
+  const basePersonal = Array.isArray(matches) ? matches : (Array.isArray(st?.matches) ? st.matches : []);
+  const baseClub = isClubMem
+    ? (Array.isArray(clubMatches) ? clubMatches : (Array.isArray(st?.clubMatches) ? st.clubMatches : []))
+    : [];
+  const authorizedPool = [
+    ...basePersonal.filter((m) => m && typeof m === 'object' && (!isPub && isClubMem ? true : !(m.isClubMatch || m.demoArchive?.isClubArchive))),
+    ...baseClub.filter((m) => m && typeof m === 'object'),
+  ];
+
+  const hit = findMatchRecordById(id, authorizedPool);
+  if (!hit) {
+    // Check if it was explicitly blocked as a club match inside the passed list
+    const rawPool = Array.isArray(matches) ? matches : [];
+    const forbiddenHit = (isPub || !isClubMem) ? findMatchRecordById(id, rawPool) : null;
+    if (forbiddenHit && (forbiddenHit.isClubMatch || forbiddenHit.demoArchive?.isClubArchive)) {
+      return {
+        ok: false,
+        status: 'forbidden_club',
+        code: 'CLUB_MATCH_FORBIDDEN',
+        reason: trChat(locale, 'chat.actionForbiddenClub', null, isFa ? 'این اکشن مربوط به کلاب ۵v۵ است و در حساب شخصی قابل اجرا نیست.' : 'This 5v5 Club action cannot be executed from a personal session.'),
+        match: null,
+        canonicalMatchId: '',
+        hasReplay: false,
+        isClub: true,
+      };
+    }
+
+    return {
+      ok: false,
+      status: 'missing',
+      code: 'MATCH_NOT_FOUND',
+      reason: trChat(locale, 'chat.actionMatchMissing', null, isFa ? 'این مسابقه در لیست بارگذاری‌شده پیدا نشد.' : 'Match record could not be found in the loaded workspace.'),
+      match: null,
+      canonicalMatchId: '',
+      hasReplay: false,
+      isClub: false,
+    };
+  }
+
+  const isClubRecord = Boolean(hit.isClubMatch || hit.demoArchive?.isClubArchive);
+  if ((isPub || !isClubMem) && isClubRecord) {
+    return {
+      ok: false,
+      status: 'forbidden_club',
+      code: 'CLUB_MATCH_FORBIDDEN',
+      reason: trChat(locale, 'chat.actionForbiddenClub', null, isFa ? 'این اکشن مربوط به کلاب ۵v۵ است و در حساب شخصی قابل اجرا نیست.' : 'This 5v5 Club action cannot be executed from a personal session.'),
+      match: null,
+      canonicalMatchId: '',
+      hasReplay: false,
+      isClub: true,
+    };
+  }
+
+  const canonicalMatchId = String(hit.id || hit.clubMatchId || id).trim();
+  return {
+    ok: true,
+    status: 'ready',
+    code: 'OK',
+    reason: '',
+    match: hit,
+    canonicalMatchId,
+    hasReplay: hasMatchReplayArchive(hit),
+    isClub: isClubRecord,
+  };
+}
+
 /**
  * Computes validated client SPA path for an Agentic Coach read/navigation action.
  */
 export function buildCoachActionTargetUrl(action) {
   if (!action || typeof action !== 'object') return '';
+  const toolName = resolveCoachActionToolName(action.toolName || action.actionType || action.name || '');
   const args = action.args || {};
-  if (action.toolName === 'open_radar_replay') {
+  if (toolName === 'open_radar_replay') {
     const matchId = safeId(args.matchId);
     const roundNum = optNum(args.roundNumber, 1, 60);
     const startSec = optNum(args.startSec ?? 0, 0, 180);
@@ -436,13 +699,23 @@ export function buildCoachActionTargetUrl(action) {
       round: String(Math.round(roundNum)),
       sec: String(Math.round(startSec)),
     });
+    if (args.tick !== undefined && args.tick !== null && args.tick !== '') {
+      const tickVal = optNum(args.tick, 0, 2000000);
+      if (tickVal !== null && Number.isInteger(tickVal)) {
+        params.set('tick', String(Math.round(tickVal)));
+      }
+    }
+    if (args.criticalMomentId) {
+      const cmId = safeId(args.criticalMomentId);
+      if (cmId) params.set('cm', cmId);
+    }
     if (args.focusPlayerId) {
       const fId = safeId(args.focusPlayerId);
       if (fId) params.set('focus', fId);
     }
     return `/matches/${encodeURIComponent(matchId)}?${params.toString()}`;
   }
-  if (action.toolName === 'highlight_mistake_evidence') {
+  if (toolName === 'highlight_mistake_evidence') {
     const matchId = safeId(args.matchId);
     const roundNum = optNum(args.roundNumber, 1, 60);
     const code = String(args.mistakeCode || '').trim().toUpperCase();
@@ -454,11 +727,257 @@ export function buildCoachActionTargetUrl(action) {
     });
     return `/matches/${encodeURIComponent(matchId)}?${params.toString()}`;
   }
-  if (action.toolName === 'compare_two_matches') {
+  if (toolName === 'compare_two_matches') {
     const targetId = safeId(args.matchIdA);
     return targetId ? `/matches/${encodeURIComponent(targetId)}?tab=overview` : '';
   }
+  if (toolName === 'draw_strat_diagram') {
+    const mapSlug = normalizeMapSlug(args.mapSlug || '', { fallback: '' });
+    if (!mapSlug) return '';
+    return action.storageTarget === 'club_lobby'
+      ? '/lobby/strats'
+      : `/lineups?tab=board&map=${encodeURIComponent(mapSlug)}`;
+  }
   return '';
+}
+
+/**
+ * Standardized v6.0 client-side pre-execution validator for CoachActionCard
+ * Covers canonical actions:
+ *   - jump_to_replay (open_radar_replay)
+ *   - open_strat_board_draft (draw_strat_diagram)
+ *   - create_practice_todo (propose_practice_todos)
+ *   - set_next_goal (propose_goal)
+ * plus highlight_mistake_evidence & compare_two_matches.
+ */
+export function validateCoachActionCard(
+  rawAction,
+  {
+    matches = null,
+    clubMatches = null,
+    publicUser = undefined,
+    lobbyMember = undefined,
+    locale = getLocale(),
+  } = {}
+) {
+  const isFa = locale === 'fa';
+  const isPub = publicUser !== undefined ? Boolean(publicUser) : isPublicUserSession();
+  const isClubMem = !isPub && (lobbyMember !== undefined ? Boolean(lobbyMember) : isLobbyMemberSession());
+  const rawName = String(rawAction?.toolName || rawAction?.actionType || rawAction?.name || rawAction?.type || '').trim();
+  const toolName = resolveCoachActionToolName(rawName);
+  const actionType = resolveCanonicalCoachActionType(toolName);
+
+  const fail = (status, code, reason, extra = {}) => ({
+    ok: false,
+    valid: false,
+    status,
+    code,
+    reason,
+    actionType,
+    toolName,
+    contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
+    canonicalMatchId: '',
+    targetUrl: '',
+    match: null,
+    normalized: null,
+    ...extra,
+  });
+
+  if (!toolName || !actionType) {
+    return fail(
+      'invalid_action',
+      'UNSUPPORTED_ACTION',
+      trChat(locale, 'chat.actionInvalidTarget', null, isFa ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.' : 'This coach action payload or target route is invalid and was blocked.')
+    );
+  }
+
+  if (READ_NAV_SET.has(toolName)) {
+    const norm = normalizeClientCoachAction(rawAction, 0, { publicUser: isPub });
+    if (!norm) {
+      return fail(
+        'invalid_payload',
+        'INVALID_ACTION_PAYLOAD',
+        trChat(locale, 'chat.actionInvalidTarget', null, isFa ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.' : 'This coach action payload or target route is invalid and was blocked.')
+      );
+    }
+
+    if (toolName === 'open_radar_replay' || toolName === 'highlight_mistake_evidence') {
+      const target = resolveCanonicalMatchTarget(norm.args.matchId, {
+        matches,
+        clubMatches,
+        publicUser: isPub,
+        lobbyMember: isClubMem,
+        locale,
+      });
+      if (!target.ok) {
+        return fail(target.status, target.code, target.reason, { normalized: norm });
+      }
+      if (toolName === 'open_radar_replay' && !target.hasReplay) {
+        return fail(
+          'no_demo_replay',
+          'NO_DEMO_REPLAY',
+          trChat(locale, 'chat.actionNoDemoReplay', null, isFa ? 'برای این مسابقه فایل دمو/بازپخش ثبت نشده است و رادار ۲بعدی قابل باز شدن نیست.' : 'No demo archive is attached to this match, so 2D replay cannot be opened.'),
+          { normalized: norm, match: target.match, canonicalMatchId: target.canonicalMatchId }
+        );
+      }
+      const patchedNorm = {
+        ...norm,
+        args: { ...norm.args, matchId: target.canonicalMatchId },
+      };
+      const targetUrl = buildCoachActionTargetUrl(patchedNorm);
+      if (!isValidCoachSpaRoute(targetUrl, { publicUser: isPub, lobbyMember: isClubMem })) {
+        return fail(
+          'invalid_route',
+          'INVALID_TARGET_ROUTE',
+          trChat(locale, 'chat.actionInvalidTarget', null, isFa ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.' : 'This coach action payload or target route is invalid and was blocked.'),
+          { normalized: patchedNorm, match: target.match, canonicalMatchId: target.canonicalMatchId }
+        );
+      }
+      return {
+        ok: true,
+        valid: true,
+        status: 'ready',
+        code: 'OK',
+        reason: '',
+        actionType,
+        toolName,
+        contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
+        canonicalMatchId: target.canonicalMatchId,
+        targetUrl,
+        match: target.match,
+        normalized: patchedNorm,
+      };
+    }
+
+    if (toolName === 'compare_two_matches') {
+      const targetA = resolveCanonicalMatchTarget(norm.args.matchIdA, {
+        matches,
+        clubMatches,
+        publicUser: isPub,
+        lobbyMember: isClubMem,
+        locale,
+      });
+      const targetB = resolveCanonicalMatchTarget(norm.args.matchIdB, {
+        matches,
+        clubMatches,
+        publicUser: isPub,
+        lobbyMember: isClubMem,
+        locale,
+      });
+      if (!targetA.ok || !targetB.ok) {
+        const failed = !targetA.ok ? targetA : targetB;
+        return fail(
+          failed.status === 'forbidden_club' ? 'forbidden_club' : 'missing',
+          failed.status === 'forbidden_club' ? 'CLUB_MATCH_FORBIDDEN' : 'COMPARE_MATCH_MISSING',
+          failed.status === 'forbidden_club'
+            ? failed.reason
+            : trChat(locale, 'chat.actionCompareMissingMatch', null, isFa ? 'یکی از مسابقات انتخاب‌شده در لیست بارگذاری‌شده پیدا نشد.' : 'One of the compared matches was not found in your loaded workspace.'),
+          {
+            normalized: norm,
+            matchStatusA: targetA,
+            matchStatusB: targetB,
+          }
+        );
+      }
+      const patchedNorm = {
+        ...norm,
+        args: {
+          ...norm.args,
+          matchIdA: targetA.canonicalMatchId,
+          matchIdB: targetB.canonicalMatchId,
+        },
+      };
+      const targetUrl = buildCoachActionTargetUrl(patchedNorm);
+      if (!isValidCoachSpaRoute(targetUrl, { publicUser: isPub, lobbyMember: isClubMem })) {
+        return fail(
+          'invalid_route',
+          'INVALID_TARGET_ROUTE',
+          trChat(locale, 'chat.actionInvalidTarget', null, isFa ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.' : 'This coach action payload or target route is invalid and was blocked.'),
+          { normalized: patchedNorm, matchStatusA: targetA, matchStatusB: targetB }
+        );
+      }
+      return {
+        ok: true,
+        valid: true,
+        status: 'ready',
+        code: 'OK',
+        reason: '',
+        actionType,
+        toolName,
+        contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
+        canonicalMatchId: targetA.canonicalMatchId,
+        targetUrl,
+        match: targetA.match,
+        normalized: patchedNorm,
+        matchStatusA: targetA,
+        matchStatusB: targetB,
+      };
+    }
+  }
+
+  if (PROPOSAL_ACTION_SET.has(toolName)) {
+    const norm = normalizeCoachProposalAction(rawAction, 0, { publicUser: isPub, lobbyMember: isClubMem });
+    if (!norm) {
+      const maybeGoal = toolName === 'propose_goal';
+      return fail(
+        'invalid_payload',
+        maybeGoal ? 'INVALID_GOAL_PROPOSAL' : 'INVALID_PROPOSAL_PAYLOAD',
+        maybeGoal
+          ? trChat(locale, 'chat.propInvalidGoalBounds', null, isFa ? 'مقدار هدف پیشنهادی خارج از بازهٔ مجاز شاخص است.' : 'Proposed goal target is outside the valid range for this metric.')
+          : trChat(locale, 'chat.propErrInvalid', null, isFa ? 'پیشنهاد دریافت‌شده نامعتبر است.' : 'Invalid proposal action payload.')
+      );
+    }
+
+    if (toolName === 'draw_strat_diagram') {
+      const isClubTarget = !isPub && isClubMem && norm.storageTarget === 'club_lobby';
+      const targetUrl = isClubTarget
+        ? '/lobby/strats'
+        : `/lineups?tab=board&map=${encodeURIComponent(norm.args.mapSlug)}`;
+      if (!isValidCoachSpaRoute(targetUrl, { publicUser: isPub, lobbyMember: isClubMem })) {
+        return fail(
+          'forbidden_route',
+          'INVALID_STRAT_ROUTE',
+          trChat(locale, 'chat.actionInvalidTarget', null, isFa ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.' : 'This coach action payload or target route is invalid and was blocked.'),
+          { normalized: norm }
+        );
+      }
+      return {
+        ok: true,
+        valid: true,
+        status: 'ready',
+        code: 'OK',
+        reason: '',
+        actionType,
+        toolName,
+        contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
+        canonicalMatchId: '',
+        targetUrl,
+        match: null,
+        normalized: norm,
+      };
+    }
+
+    return {
+      ok: true,
+      valid: true,
+      status: 'ready',
+      code: 'OK',
+      reason: '',
+      actionType,
+      toolName,
+      contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
+      canonicalMatchId: '',
+      targetUrl: '',
+      match: null,
+      normalized: norm,
+    };
+  }
+
+  return fail(
+    'invalid_action',
+    'UNSUPPORTED_ACTION',
+    trChat(locale, 'chat.propErrUnsupported', null, isFa ? 'نوع ابزار پیشنهادی پشتیبانی نمی‌شود.' : 'Unsupported proposal tool.')
+  );
 }
 
 export function renderCoachNavActionCardsHtml(
@@ -466,7 +985,9 @@ export function renderCoachNavActionCardsHtml(
   {
     locale = getLocale(),
     matches = null,
+    clubMatches = null,
     publicUser = false,
+    lobbyMember = undefined,
     variant = 'chat',
   } = {}
 ) {
@@ -476,17 +997,26 @@ export function renderCoachNavActionCardsHtml(
   if (!normalized.length) return '';
 
   const isFa = locale === 'fa';
+  const isClubMem = !publicUser && (lobbyMember !== undefined ? Boolean(lobbyMember) : isLobbyMemberSession());
   const stNow = getState();
   const matchList = Array.isArray(matches)
     ? matches
-    : [...(stNow.matches || []), ...(publicUser ? [] : stNow.clubMatches || [])];
+    : [...(stNow.matches || []), ...(isClubMem ? (Array.isArray(clubMatches) ? clubMatches : stNow.clubMatches || []) : [])];
 
   const cardsHtml = normalized
     .map((act) => {
       const safeActId = esc(act.id);
+      const actionType = act.actionType || resolveCanonicalCoachActionType(act.toolName);
+      const validation = validateCoachActionCard(act, {
+        matches: matchList,
+        clubMatches: isClubMem ? clubMatches : [],
+        publicUser,
+        lobbyMember: isClubMem,
+        locale,
+      });
 
       if (act.toolName === 'open_radar_replay') {
-        const m = findMatchRecordById(act.args.matchId, matchList);
+        const m = validation.match || findMatchRecordById(act.args.matchId, matchList);
         const matchLabel = formatMatchShortSummary(m, act.args.matchId, locale);
         const title = trChat(locale, 'chat.actionReplayTitle', null, isFa ? 'پخش رادار ۲بعدی راند' : '2D Radar Round Replay');
         const roundLbl = trChat(
@@ -507,26 +1037,33 @@ export function renderCoachNavActionCardsHtml(
           : '';
         const btnLbl = trChat(locale, 'chat.actionReplayBtn', null, isFa ? 'باز کردن رادار ۲بعدی' : 'Open 2D Radar');
         const metaParts = [matchLabel, roundLbl, secLbl, focusLbl].filter(Boolean);
+        const isDisabled = !validation.ok;
+        const noticeHtml = isDisabled && validation.reason
+          ? `<p class="coach-action-card__notice" role="status">${esc(validation.reason)}</p>`
+          : '';
 
         return `
-          <article class="coach-action-card coach-action-card--replay" data-coach-action-card="${safeActId}" data-tool-name="open_radar_replay">
+          <article class="coach-action-card coach-action-card--replay${isDisabled ? ' is-unavailable' : ''}" data-coach-action-card="${safeActId}" data-tool-name="open_radar_replay" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="${isDisabled ? '0' : '1'}">
             <div class="coach-action-card__head">
               <strong class="coach-action-card__title">${esc(title)}</strong>
               <p class="coach-action-card__meta num">${metaParts.map((p) => `<span>${esc(p)}</span>`).join('<span aria-hidden="true"> · </span>')}</p>
             </div>
+            ${noticeHtml}
             <div class="coach-action-card__foot">
               <button
                 type="button"
                 class="btn btn--primary btn--sm"
                 data-coach-nav-action-id="${safeActId}"
                 data-tool-name="open_radar_replay"
+                data-coach-action-type="${esc(actionType)}"
+                ${isDisabled ? 'disabled aria-disabled="true"' : ''}
               >${esc(btnLbl)}</button>
             </div>
           </article>`;
       }
 
       if (act.toolName === 'highlight_mistake_evidence') {
-        const m = findMatchRecordById(act.args.matchId, matchList);
+        const m = validation.match || findMatchRecordById(act.args.matchId, matchList);
         const matchLabel = formatMatchShortSummary(m, act.args.matchId, locale);
         const title = trChat(locale, 'chat.actionMistakeTitle', null, isFa ? 'شواهد اشتباه راند' : 'Mistake Evidence');
         const mistakeName = formatMistakeLabel(act.args.mistakeCode, locale);
@@ -538,27 +1075,48 @@ export function renderCoachNavActionCardsHtml(
         );
         const btnLbl = trChat(locale, 'chat.actionMistakeBtn', null, isFa ? 'مشاهدهٔ شواهد اشتباه' : 'Inspect Mistake Evidence');
         const metaParts = [matchLabel, roundLbl].filter(Boolean);
+        const isDisabled = !validation.ok;
+        const noticeHtml = isDisabled && validation.reason
+          ? `<p class="coach-action-card__notice" role="status">${esc(validation.reason)}</p>`
+          : '';
 
         return `
-          <article class="coach-action-card coach-action-card--mistake" data-coach-action-card="${safeActId}" data-tool-name="highlight_mistake_evidence">
+          <article class="coach-action-card coach-action-card--mistake${isDisabled ? ' is-unavailable' : ''}" data-coach-action-card="${safeActId}" data-tool-name="highlight_mistake_evidence" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="${isDisabled ? '0' : '1'}">
             <div class="coach-action-card__head">
               <strong class="coach-action-card__title">${esc(title)} · ${esc(mistakeName)}</strong>
               <p class="coach-action-card__meta num">${metaParts.map((p) => `<span>${esc(p)}</span>`).join('<span aria-hidden="true"> · </span>')}</p>
             </div>
+            ${noticeHtml}
             <div class="coach-action-card__foot">
               <button
                 type="button"
                 class="btn btn--accent-outline btn--sm"
                 data-coach-nav-action-id="${safeActId}"
                 data-tool-name="highlight_mistake_evidence"
+                data-coach-action-type="${esc(actionType)}"
+                ${isDisabled ? 'disabled aria-disabled="true"' : ''}
               >${esc(btnLbl)}</button>
             </div>
           </article>`;
       }
 
       if (act.toolName === 'compare_two_matches') {
-        const matchA = findMatchRecordById(act.args.matchIdA, matchList);
-        const matchB = findMatchRecordById(act.args.matchIdB, matchList);
+        const resA = validation.matchStatusA || resolveCanonicalMatchTarget(act.args.matchIdA, {
+          matches: matchList,
+          clubMatches: isClubMem ? clubMatches : [],
+          publicUser,
+          lobbyMember: isClubMem,
+          locale,
+        });
+        const resB = validation.matchStatusB || resolveCanonicalMatchTarget(act.args.matchIdB, {
+          matches: matchList,
+          clubMatches: isClubMem ? clubMatches : [],
+          publicUser,
+          lobbyMember: isClubMem,
+          locale,
+        });
+        const matchA = resA.match;
+        const matchB = resB.match;
         const labelA = formatMatchShortSummary(matchA, act.args.matchIdA, locale);
         const labelB = formatMatchShortSummary(matchB, act.args.matchIdB, locale);
         const title = trChat(locale, 'chat.actionCompareTitle', null, isFa ? 'مقایسهٔ دو مسابقه' : 'Side-by-Side Match Comparison');
@@ -570,11 +1128,11 @@ export function renderCoachNavActionCardsHtml(
         const openALbl = trChat(locale, 'chat.actionCompareOpenA', null, isFa ? 'مشاهدهٔ بازی اول' : 'Open Match A');
         const openBLbl = trChat(locale, 'chat.actionCompareOpenB', null, isFa ? 'مشاهدهٔ بازی دوم' : 'Open Match B');
         const missingNote = !matchA || !matchB
-          ? `<p class="text-2xs text-muted">${esc(trChat(locale, 'chat.actionCompareNoData', null, isFa ? 'جزئیات آماری این مسابقه هنوز در حافظه لود نشده است.' : 'Detailed stats for this match are not loaded yet.'))}</p>`
+          ? `<p class="coach-action-card__notice" role="status">${esc(!validation.ok && validation.reason ? validation.reason : trChat(locale, 'chat.actionCompareNoData', null, isFa ? 'جزئیات آماری این مسابقه هنوز در حافظه لود نشده است.' : 'Detailed stats for this match are not loaded yet.'))}</p>`
           : '';
 
         return `
-          <article class="coach-action-card coach-action-card--compare" data-coach-action-card="${safeActId}" data-tool-name="compare_two_matches">
+          <article class="coach-action-card coach-action-card--compare${!validation.ok ? ' is-unavailable' : ''}" data-coach-action-card="${safeActId}" data-tool-name="compare_two_matches" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="${validation.ok ? '1' : '0'}">
             <div class="coach-action-card__head">
               <strong class="coach-action-card__title">${esc(title)}</strong>
               <p class="coach-action-card__meta num"><span>${esc(labelA)}</span><span aria-hidden="true"> · </span><span>${esc(labelB)}</span></p>
@@ -609,12 +1167,14 @@ export function renderCoachNavActionCardsHtml(
               <button
                 type="button"
                 class="btn btn--outline btn--sm"
-                data-coach-compare-open="${esc(act.args.matchIdA)}"
+                data-coach-compare-open="${esc(resA.canonicalMatchId || act.args.matchIdA)}"
+                ${!resA.ok ? 'disabled aria-disabled="true"' : ''}
               >${esc(openALbl)}</button>
               <button
                 type="button"
                 class="btn btn--outline btn--sm"
-                data-coach-compare-open="${esc(act.args.matchIdB)}"
+                data-coach-compare-open="${esc(resB.canonicalMatchId || act.args.matchIdB)}"
+                ${!resB.ok ? 'disabled aria-disabled="true"' : ''}
               >${esc(openBLbl)}</button>
             </div>
           </article>`;
@@ -630,9 +1190,34 @@ export function renderCoachNavActionCardsHtml(
   return `<div class="${deckCls}" data-coach-action-cards>${cardsHtml}</div>`;
 }
 
-export function executeCoachNavAction(action, { router = null, closeChatPanel = false } = {}) {
-  const url = buildCoachActionTargetUrl(action);
-  if (!url) return false;
+export function executeCoachNavAction(
+  action,
+  {
+    router = null,
+    closeChatPanel = false,
+    matches = null,
+    clubMatches = null,
+    publicUser = undefined,
+    lobbyMember = undefined,
+    locale = getLocale(),
+  } = {}
+) {
+  const validation = validateCoachActionCard(action, {
+    matches,
+    clubMatches,
+    publicUser,
+    lobbyMember,
+    locale,
+  });
+  if (!validation.ok || !validation.targetUrl) {
+    toast(
+      validation.reason ||
+        trChat(locale, 'chat.actionMatchMissing', null, locale === 'fa' ? 'این مسابقه در لیست بارگذاری‌شده پیدا نشد.' : 'Match record could not be found in the loaded workspace.'),
+      'warn'
+    );
+    return false;
+  }
+  const url = validation.targetUrl;
   if (closeChatPanel) {
     setChatState({ open: false });
   }
@@ -645,17 +1230,50 @@ export function executeCoachNavAction(action, { router = null, closeChatPanel = 
     window.location.assign(url);
     return true;
   }
-  toast(trChat(getLocale(), 'chat.actionMatchMissing', null, 'Match record could not be opened.'), 'warn');
+  toast(trChat(locale, 'chat.actionMatchMissing', null, 'Match record could not be opened.'), 'warn');
   return false;
 }
 
-export function openCompareMatchById(rawMatchId, { router = null, closeChatPanel = false } = {}) {
-  const matchId = safeId(rawMatchId);
-  if (!matchId) return false;
+export function openCompareMatchById(
+  rawMatchId,
+  {
+    router = null,
+    closeChatPanel = false,
+    matches = null,
+    clubMatches = null,
+    publicUser = undefined,
+    lobbyMember = undefined,
+    locale = getLocale(),
+  } = {}
+) {
+  const isPub = publicUser !== undefined ? Boolean(publicUser) : isPublicUserSession();
+  const isClubMem = !isPub && (lobbyMember !== undefined ? Boolean(lobbyMember) : isLobbyMemberSession());
+  const target = resolveCanonicalMatchTarget(rawMatchId, {
+    matches,
+    clubMatches,
+    publicUser: isPub,
+    lobbyMember: isClubMem,
+    locale,
+  });
+  if (!target.ok || !target.canonicalMatchId) {
+    toast(
+      target.reason ||
+        trChat(locale, 'chat.actionMatchMissing', null, locale === 'fa' ? 'این مسابقه در لیست بارگذاری‌شده پیدا نشد.' : 'Match record could not be found in the loaded workspace.'),
+      'warn'
+    );
+    return false;
+  }
+  const url = `/matches/${encodeURIComponent(target.canonicalMatchId)}?tab=overview`;
+  if (!isValidCoachSpaRoute(url, { publicUser: isPub, lobbyMember: isClubMem })) {
+    toast(
+      trChat(locale, 'chat.actionInvalidTarget', null, locale === 'fa' ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.' : 'This coach action payload or target route is invalid and was blocked.'),
+      'warn'
+    );
+    return false;
+  }
   if (closeChatPanel) {
     setChatState({ open: false });
   }
-  const url = `/matches/${encodeURIComponent(matchId)}?tab=overview`;
   const activeRouter = router || (typeof window !== 'undefined' ? window.CS2Router : null);
   if (activeRouter && typeof activeRouter.navigate === 'function') {
     void activeRouter.navigate(url);
@@ -704,19 +1322,27 @@ const TODO_CATEGORY_LABELS = Object.freeze({
   communication: { en: 'Comms', fa: 'ارتباط' },
   decision: { en: 'Decision', fa: 'تصمیم‌گیری' },
   economy: { en: 'Economy', fa: 'اکونومی' },
+  retake: { en: 'Retake', fa: 'ریتیک' },
+  clutch: { en: 'Clutch', fa: 'کلاچ' },
+  review: { en: 'VOD Review', fa: 'بازبینی دمو' },
+  discipline: { en: 'Discipline', fa: 'انضباط تاکتیکی' },
+  objective: { en: 'Objective', fa: 'هدف راند (C4)' },
+  timing: { en: 'Timing', fa: 'تایمینگ' },
   warmup: { en: 'Warmup', fa: 'گرم‌کردن' },
   vod_review: { en: 'VOD Review', fa: 'بازبینی دمو' },
 });
 
 const TODO_PRIORITY_LABELS = Object.freeze({
   high: { en: 'High', fa: 'بالا' },
+  med: { en: 'Medium', fa: 'متوسط' },
   medium: { en: 'Medium', fa: 'متوسط' },
   low: { en: 'Low', fa: 'کم' },
 });
 
 function formatProposalGoalTarget(metricKey, targetValue, locale = getLocale()) {
   if (metricKey === 'custom') return '—';
-  const numVal = optNum(targetValue, -100, 10000);
+  const [minVal, maxVal] = GOAL_METRIC_BOUNDS[metricKey] || [-100, 10000];
+  const numVal = optNum(targetValue, minVal, maxVal);
   if (numVal === null) return '—';
   const spec = GOAL_PROPOSAL_META[metricKey] || { unit: '', decimals: 1 };
   const formatted = fmtNum(numVal, spec.decimals);
@@ -730,11 +1356,37 @@ export function getProposalGoalMetricLabel(metricKey, locale = getLocale()) {
   return trChat(locale, `goal.metric_${key}`, null, fallback);
 }
 
+function normalizeStratElementsList(rawElements, maxItems = 40) {
+  if (!Array.isArray(rawElements)) return [];
+  const elements = [];
+  for (let i = 0; i < rawElements.length && elements.length < maxItems; i += 1) {
+    const el = rawElements[i];
+    if (!el || typeof el !== 'object' || Array.isArray(el)) continue;
+    const type = String(el.type || el.kind || '').trim().toLowerCase();
+    if (!ALLOWED_STRAT_EL_TYPES.has(type)) continue;
+    const x = optNum(el.x, 0, 1024);
+    const y = optNum(el.y, 0, 1024);
+    if (x === null || y === null) continue;
+    const cleanEl = { type, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+    if (type === 'arrow') {
+      const x2 = optNum(el.x2, 0, 1024);
+      const y2 = optNum(el.y2, 0, 1024);
+      if (x2 === null || y2 === null || Math.hypot(x2 - x, y2 - y) < 6) continue;
+      cleanEl.x2 = Math.round(x2 * 10) / 10;
+      cleanEl.y2 = Math.round(y2 * 10) / 10;
+    }
+    const lbl = cleanUntrustedText(el.label || '', 40);
+    if (lbl) cleanEl.label = lbl;
+    elements.push(cleanEl);
+  }
+  return elements;
+}
+
 /**
  * Defensive client-side validation & normalization for Human-in-the-Loop proposal tools:
- *   - draw_strat_diagram
- *   - propose_goal
- *   - propose_practice_todos
+ *   - draw_strat_diagram (open_strat_board_draft)
+ *   - propose_goal (set_next_goal)
+ *   - propose_practice_todos (create_practice_todo)
  * Never executes any write. Strictly forces personal_drive for public_user / non-members.
  */
 export function normalizeCoachProposalAction(
@@ -743,7 +1395,7 @@ export function normalizeCoachProposalAction(
   { publicUser = false, lobbyMember = false } = {}
 ) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const toolName = String(raw.toolName || raw.name || '').trim();
+  const toolName = resolveCoachActionToolName(raw.toolName || raw.name || raw.actionType || raw.type || '');
   if (!PROPOSAL_ACTION_SET.has(toolName)) return null;
 
   const isPublic = Boolean(publicUser);
@@ -756,6 +1408,7 @@ export function normalizeCoachProposalAction(
 
   const rawArgs = raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args) ? raw.args : {};
   const id = safeId(raw.id) || `coach_prop_${index + 1}`;
+  const actionType = resolveCanonicalCoachActionType(toolName);
 
   if (toolName === 'draw_strat_diagram') {
     const mapSlug = normalizeMapSlug(rawArgs.mapSlug || rawArgs.slug || rawArgs.map || '', { fallback: '' });
@@ -764,29 +1417,25 @@ export function normalizeCoachProposalAction(
     const title = cleanUntrustedText(rawArgs.title || '', 80);
     if (!title) return null;
     const notes = cleanUntrustedText(rawArgs.notes || '', 320);
-    const rawElements = Array.isArray(rawArgs.elements) ? rawArgs.elements : [];
-    const elements = [];
-    for (let i = 0; i < rawElements.length && elements.length < 40; i += 1) {
-      const el = rawElements[i];
-      if (!el || typeof el !== 'object' || Array.isArray(el)) continue;
-      const type = String(el.type || el.kind || '').trim().toLowerCase();
-      if (!ALLOWED_STRAT_EL_TYPES.has(type)) continue;
-      const x = optNum(el.x, 0, 1024);
-      const y = optNum(el.y, 0, 1024);
-      if (x === null || y === null) continue;
-      const cleanEl = { type, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
-      if (type === 'arrow') {
-        const x2 = optNum(el.x2, 0, 1024);
-        const y2 = optNum(el.y2, 0, 1024);
-        if (x2 === null || y2 === null || Math.hypot(x2 - x, y2 - y) < 6) continue;
-        cleanEl.x2 = Math.round(x2 * 10) / 10;
-        cleanEl.y2 = Math.round(y2 * 10) / 10;
-      }
-      const lbl = cleanUntrustedText(el.label || '', 40);
-      if (lbl) cleanEl.label = lbl;
-      elements.push(cleanEl);
-    }
+    const elements = normalizeStratElementsList(rawArgs.elements, 40);
     if (!elements.length) return null;
+
+    const beforeElements = normalizeStratElementsList(rawArgs.beforeElements || rawArgs.actualElements, 30);
+    let sourceContext = null;
+    if (rawArgs.sourceContext && typeof rawArgs.sourceContext === 'object' && !Array.isArray(rawArgs.sourceContext)) {
+      const srcMatchId = rawArgs.sourceContext.matchId ? safeId(rawArgs.sourceContext.matchId) : '';
+      const srcRound = optNum(rawArgs.sourceContext.roundNumber, 1, 60);
+      const srcTick = optNum(rawArgs.sourceContext.tick, 0, 2000000);
+      const srcCallout = cleanUntrustedText(rawArgs.sourceContext.callout || '', 60);
+      if (srcMatchId || srcRound !== null || srcTick !== null || srcCallout) {
+        sourceContext = {
+          ...(srcMatchId ? { matchId: srcMatchId } : {}),
+          ...(srcRound !== null ? { roundNumber: Math.round(srcRound) } : {}),
+          ...(srcTick !== null ? { tick: Math.round(srcTick) } : {}),
+          ...(srcCallout ? { callout: srcCallout } : {}),
+        };
+      }
+    }
 
     const wantClub =
       canUseClub &&
@@ -794,12 +1443,22 @@ export function normalizeCoachProposalAction(
       raw.storageTarget === 'club_lobby' &&
       raw.allowPublicUser !== true;
     const storageTarget = wantClub ? 'club_lobby' : 'personal_drive';
-    const args = { mapSlug, side, title, ...(notes ? { notes } : {}), elements };
+    const args = {
+      mapSlug,
+      side,
+      title,
+      ...(notes ? { notes } : {}),
+      elements,
+      ...(beforeElements.length ? { beforeElements } : {}),
+      ...(sourceContext ? { sourceContext } : {}),
+    };
     if (isPublic && STATIC_CLUB_LEAK_RE.test(JSON.stringify(args))) return null;
 
     return {
       id,
       toolName,
+      actionType,
+      contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
       kind: 'proposal_preview',
       status: 'proposal',
       requiresConfirmation: true,
@@ -818,7 +1477,8 @@ export function normalizeCoachProposalAction(
   if (toolName === 'propose_goal') {
     const title = cleanUntrustedText(rawArgs.title || rawArgs.text || '', 160);
     const metricKey = String(rawArgs.metricKey || '').trim().toLowerCase();
-    const targetValue = optNum(rawArgs.targetValue, -100, 10000);
+    const [minVal, maxVal] = GOAL_METRIC_BOUNDS[metricKey] || [-100, 10000];
+    const targetValue = optNum(rawArgs.targetValue, minVal, maxVal);
     const timeframeMatches = optNum(rawArgs.timeframeMatches, 1, 20);
     if (
       title.length < 2 ||
@@ -839,6 +1499,8 @@ export function normalizeCoachProposalAction(
     return {
       id,
       toolName,
+      actionType,
+      contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
       kind: 'proposal',
       status: 'proposal',
       requiresConfirmation: true,
@@ -877,6 +1539,8 @@ export function normalizeCoachProposalAction(
     return {
       id,
       toolName,
+      actionType,
+      contractVersion: COACH_ACTION_CARD_CONTRACT_VERSION,
       kind: 'proposal',
       status: 'proposal',
       requiresConfirmation: true,
@@ -977,6 +1641,7 @@ export function renderCoachProposalCardsHtml(
       const isDismissed = status === 'dismissed';
       const errMsg = cleanUntrustedText(rawUi.error || '', 180);
       const msgIdxAttr = Number.isInteger(rawMeta.__msgIdx) ? ` data-coach-msg-idx="${rawMeta.__msgIdx}"` : '';
+      const actionType = act.actionType || resolveCanonicalCoachActionType(act.toolName);
 
       if (act.toolName === 'draw_strat_diagram') {
         const boardDoc = convertCoachStratDiagramToBoardDoc(act.args, {
@@ -1014,7 +1679,7 @@ export function renderCoachProposalCardsHtml(
         );
 
         return `
-          <article class="coach-action-card coach-action-card--proposal coach-action-card--strat${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="draw_strat_diagram"${msgIdxAttr}>
+          <article class="coach-action-card coach-action-card--proposal coach-action-card--strat${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="draw_strat_diagram" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="1"${msgIdxAttr}>
             <div class="coach-action-card__head">
               <div class="coach-proposal-top">
                 <strong class="coach-action-card__title">${esc(cardTitle)}</strong>
@@ -1081,7 +1746,7 @@ export function renderCoachProposalCardsHtml(
         const hint = trChat(locale, 'chat.propHitlHint', null, isFa ? 'بدون کلیک شما هیچ داده‌ای ثبت نمی‌شود.' : 'Nothing is saved until you click confirm.');
 
         return `
-          <article class="coach-action-card coach-action-card--proposal coach-action-card--goal${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="propose_goal"${msgIdxAttr}>
+          <article class="coach-action-card coach-action-card--proposal coach-action-card--goal${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="propose_goal" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="1"${msgIdxAttr}>
             <div class="coach-action-card__head">
               <div class="coach-proposal-top">
                 <strong class="coach-action-card__title">${esc(cardTitle)}</strong>
@@ -1171,7 +1836,7 @@ export function renderCoachProposalCardsHtml(
           .join('');
 
         return `
-          <article class="coach-action-card coach-action-card--proposal coach-action-card--todos${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="propose_practice_todos"${msgIdxAttr}>
+          <article class="coach-action-card coach-action-card--proposal coach-action-card--todos${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="propose_practice_todos" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="1"${msgIdxAttr}>
             <div class="coach-action-card__head">
               <div class="coach-proposal-top">
                 <strong class="coach-action-card__title">${esc(cardTitle)}</strong>
@@ -1231,18 +1896,32 @@ export function patchChatProposalActionState(msgIdx, actionId, patch = {}) {
 
 export function openCoachStratDiagramOnBoard(
   action,
-  { router = null, publicUser = isPublicUserSession(), lobbyMember = isLobbyMemberSession(), closeChatPanel = false } = {}
+  { router = null, publicUser = isPublicUserSession(), lobbyMember = isLobbyMemberSession(), closeChatPanel = false, locale = getLocale() } = {}
 ) {
-  const norm = normalizeCoachProposalAction(action, 0, { publicUser, lobbyMember });
-  if (!norm || norm.toolName !== 'draw_strat_diagram') return false;
+  const isPub = Boolean(publicUser);
+  const isClubMem = !isPub && Boolean(lobbyMember);
+  const validation = validateCoachActionCard(action, {
+    publicUser: isPub,
+    lobbyMember: isClubMem,
+    locale,
+  });
+  if (!validation.ok || validation.toolName !== 'draw_strat_diagram' || !validation.targetUrl || !validation.normalized) {
+    toast(
+      validation.reason ||
+        trChat(locale, 'chat.actionInvalidTarget', null, locale === 'fa' ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.' : 'This coach action payload or target route is invalid and was blocked.'),
+      'warn'
+    );
+    return false;
+  }
+  const norm = validation.normalized;
   const boardDoc = convertCoachStratDiagramToBoardDoc(norm.args, {
     idPrefix: norm.id.slice(0, 12),
     docId: `strat_${norm.id}`,
   });
-  const isClub = !publicUser && lobbyMember && norm.storageTarget === 'club_lobby';
+  const isClub = !isPub && isClubMem && norm.storageTarget === 'club_lobby';
   setPendingStratBoardDraft(boardDoc, { target: isClub ? 'club_lobby' : 'personal' });
   if (closeChatPanel) setChatState({ open: false });
-  const targetUrl = isClub ? '/lobby/strats' : `/lineups?tab=board&map=${encodeURIComponent(norm.args.mapSlug)}`;
+  const targetUrl = validation.targetUrl;
   const activeRouter = router || (typeof window !== 'undefined' ? window.CS2Router : null);
   if (activeRouter && typeof activeRouter.navigate === 'function') {
     void activeRouter.navigate(targetUrl);
@@ -1270,9 +1949,16 @@ export async function executeCoachProposalConfirmation(
   } = {}
 ) {
   const isFa = locale === 'fa';
-  const norm = normalizeCoachProposalAction(action, 0, { publicUser, lobbyMember });
-  if (!norm) {
-    return { ok: false, error: trChat(locale, 'chat.propErrInvalid', null, isFa ? 'پیشنهاد دریافت‌شده نامعتبر است.' : 'Invalid proposal action payload.') };
+  const validation = validateCoachActionCard(action, {
+    publicUser: Boolean(publicUser),
+    lobbyMember: !publicUser && Boolean(lobbyMember),
+    locale,
+  });
+  const norm = validation.normalized;
+  if (!validation.ok || !norm || !PROPOSAL_ACTION_SET.has(norm.toolName)) {
+    const errText = validation.reason || trChat(locale, 'chat.propErrInvalid', null, isFa ? 'پیشنهاد دریافت‌شده نامعتبر است.' : 'Invalid proposal action payload.');
+    toast(errText, 'warn');
+    return { ok: false, error: errText };
   }
 
   if (msgIdx >= 0) {

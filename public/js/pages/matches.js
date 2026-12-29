@@ -41,6 +41,8 @@ import {
   unlockBodyScroll,
 } from '../core/ui.js';
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
+import { buildCoachSceneContext, mergeCoachSceneContexts } from '../core/coach-scene-context.js';
+import { convertCoachStratDiagramToBoardDoc, setPendingStratBoardDraft } from '../components/strat-board.js';
 import { addPracticeTodos } from '../components/todo-card.js';
 import { mountAutoSyncBar } from '../components/auto-sync-bar.js';
 import { exportMatchShareCardJpeg } from '../components/share-card-export.js';
@@ -486,14 +488,43 @@ export async function mount(ctx) {
         onAskCoach: (queryObj) => {
           if (!queryObj) return;
           setChatRadarFocus(queryObj.radarFocus);
+          const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
           openChatWithPrompt({
             prompt: queryObj.prompt,
             radarFocus: queryObj.radarFocus,
+            coachSceneContext: mergeCoachSceneContexts(
+              buildCoachSceneContext({
+                source_page: 'radar_overview',
+                matchId: _mid || null,
+                mapName: m.mapName || null,
+                locale: getLocale(),
+              }),
+              queryObj.coachSceneContext || null
+            ),
             context: {
               dataSource: m.isClubMatch ? 'group' : 'personal',
-              scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
+              scope: { mode: 'match', matchId: _mid },
             },
           });
+        },
+        onOpenStratBoard: (stratDraft) => {
+          if (!stratDraft || typeof stratDraft !== 'object') return;
+          const boardDoc = convertCoachStratDiagramToBoardDoc(stratDraft, {
+            idPrefix: 'replay_cm',
+            sideFallback: stratDraft.side || 'T',
+          });
+          if (stratDraft.sourceContext && typeof stratDraft.sourceContext === 'object') {
+            boardDoc.sourceContext = { ...stratDraft.sourceContext };
+          }
+          const isClubTarget = Boolean(m.isClubMatch && !isPublicUserSession() && isLobbyMemberSession());
+          setPendingStratBoardDraft(boardDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
+          const nextUrl = isClubTarget ? '/lobby/strats' : `/lineups?tab=board&map=${encodeURIComponent(boardDoc.slug || 'mirage')}`;
+          const activeRouter = ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null);
+          if (activeRouter && typeof activeRouter.navigate === 'function') {
+            void activeRouter.navigate(nextUrl);
+          } else if (typeof window !== 'undefined' && window.location) {
+            window.location.assign(nextUrl);
+          }
         },
       });
     } catch (err) {
@@ -1174,6 +1205,10 @@ export async function mount(ctx) {
         openChatWithPrompt({
           prompt,
           context: { dataSource: 'personal', scope: { mode: 'all' } },
+          coachSceneContext: buildCoachSceneContext({
+            source_page: 'match_detail',
+            locale: getLocale(),
+          }),
         });
         return;
       }
@@ -1198,6 +1233,10 @@ export async function mount(ctx) {
         openChatWithPrompt({
           prompt,
           context: { dataSource: 'personal', scope: { mode: 'all' } },
+          coachSceneContext: buildCoachSceneContext({
+            source_page: 'match_detail',
+            locale: getLocale(),
+          }),
         });
         return;
       }
@@ -1353,11 +1392,25 @@ export async function mount(ctx) {
       });
       if (prompt) {
         const m = localState.activeMatch;
+        const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
         openChatWithPrompt({
           prompt,
+          coachSceneContext: buildCoachSceneContext({
+            source_page: 'match_mistakes',
+            matchId: _mid || null,
+            mapName: m.mapName || null,
+            roundNumber: found.round_number ?? null,
+            tick: found.tick ?? null,
+            sec: found.sec ?? null,
+            eventId: found.event_id || found.id || null,
+            mistakeCode: found.code || null,
+            callout: found.area_callout || found.zone || null,
+            utilityImpactTier: found.utility_impact_tier || null,
+            locale,
+          }),
           context: {
             dataSource: m.isClubMatch ? 'group' : 'personal',
-            scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
+            scope: { mode: 'match', matchId: _mid },
           },
         });
       }
@@ -1532,12 +1585,22 @@ export async function mount(ctx) {
           });
           if (queryObj) {
             setChatRadarFocus(queryObj.radarFocus);
+            const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
             openChatWithPrompt({
               prompt: queryObj.prompt,
               radarFocus: queryObj.radarFocus,
+              coachSceneContext: mergeCoachSceneContexts(
+                buildCoachSceneContext({
+                  source_page: 'radar_overview',
+                  matchId: _mid || null,
+                  mapName: m.mapName || null,
+                  locale: getLocale(),
+                }),
+                queryObj.coachSceneContext || null
+              ),
               context: {
                 dataSource: m.isClubMatch ? 'group' : 'personal',
-                scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
+                scope: { mode: 'match', matchId: _mid },
               },
             });
             return;
@@ -1548,11 +1611,18 @@ export async function mount(ctx) {
           getLocale() === 'fa'
             ? `مهم‌ترین زون‌های مرگ و درگیری من روی ${mapLabel} در بازی ${m.team1Score}:${m.team2Score} را تحلیل کن و یک تغییر تاکتیکی بده.`
             : `Analyze my key kill and death zones on ${mapLabel} (${m.team1Score}:${m.team2Score}) and give one tactical adjustment.`;
+        const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
         openChatWithPrompt({
           prompt,
+          coachSceneContext: buildCoachSceneContext({
+            source_page: 'radar_overview',
+            matchId: _mid || null,
+            mapName: m.mapName || null,
+            locale: getLocale(),
+          }),
           context: {
             dataSource: m.isClubMatch ? 'group' : 'personal',
-            scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
+            scope: { mode: 'match', matchId: _mid },
           },
         });
         return;
@@ -1579,11 +1649,18 @@ export async function mount(ctx) {
           getLocale() === 'fa'
             ? `این بازی روی ${mapLabel} با نتیجه ${m.team1Score}:${m.team2Score} و آمار ${kda} (ADR ${m.stats?.adr ?? 0}) را تحلیل کن و ۲ نکتهٔ عملی بده.`
             : `Analyze this ${mapLabel} match (${m.team1Score}:${m.team2Score}, ${kda}, ADR ${m.stats?.adr ?? 0}) and give 2 concrete adjustments.`;
+        const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
         openChatWithPrompt({
           prompt,
+          coachSceneContext: buildCoachSceneContext({
+            source_page: 'match_detail',
+            matchId: _mid || null,
+            mapName: m.mapName || null,
+            locale: getLocale(),
+          }),
           context: {
             dataSource: m.isClubMatch ? 'group' : 'personal',
-            scope: { mode: 'match', matchId: String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || '')) },
+            scope: { mode: 'match', matchId: _mid },
           },
         });
         return;
@@ -1997,14 +2074,43 @@ export async function mount(ctx) {
         onAskCoach: (queryObj) => {
           if (!queryObj) return;
           setChatRadarFocus(queryObj.radarFocus);
+          const _mid = String(match.isClubMatch ? (match.clubMatchId || match.id || '') : (match.id || ''));
           openChatWithPrompt({
             prompt: queryObj.prompt,
             radarFocus: queryObj.radarFocus,
+            coachSceneContext: mergeCoachSceneContexts(
+              buildCoachSceneContext({
+                source_page: 'replay_2d',
+                matchId: _mid || null,
+                mapName: match.mapName || null,
+                locale: getLocale(),
+              }),
+              queryObj.coachSceneContext ? { ...queryObj.coachSceneContext, source_page: 'replay_2d' } : null
+            ),
             context: {
               dataSource: match.isClubMatch ? 'group' : 'personal',
-              scope: { mode: 'match', matchId: String(match.isClubMatch ? (match.clubMatchId || match.id || '') : (match.id || '')) },
+              scope: { mode: 'match', matchId: _mid },
             },
           });
+        },
+        onOpenStratBoard: (stratDraft) => {
+          if (!stratDraft || typeof stratDraft !== 'object') return;
+          const boardDoc = convertCoachStratDiagramToBoardDoc(stratDraft, {
+            idPrefix: 'replay_cm',
+            sideFallback: stratDraft.side || 'T',
+          });
+          if (stratDraft.sourceContext && typeof stratDraft.sourceContext === 'object') {
+            boardDoc.sourceContext = { ...stratDraft.sourceContext };
+          }
+          const isClubTarget = Boolean(match.isClubMatch && !isPublicUserSession() && isLobbyMemberSession());
+          setPendingStratBoardDraft(boardDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
+          const nextUrl = isClubTarget ? '/lobby/strats' : `/lineups?tab=board&map=${encodeURIComponent(boardDoc.slug || 'mirage')}`;
+          const activeRouter = ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null);
+          if (activeRouter && typeof activeRouter.navigate === 'function') {
+            void activeRouter.navigate(nextUrl);
+          } else if (typeof window !== 'undefined' && window.location) {
+            window.location.assign(nextUrl);
+          }
         },
       });
     } catch (err) {
@@ -2372,11 +2478,21 @@ export async function mount(ctx) {
           ? `نقطهٔ عطف راند ${roundNum} در مپ ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `، برنده ${side}` : ''}${callout ? `، پلنت در ${callout}` : ''}) با دلیل «${reasonSummary}» را تحلیل کن و بگو در چنین راندی چه تصمیم تاکتیکی بهتر است؟`
           : `Analyze Round ${roundNum} turning point on ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `, ${side} win` : ''}${callout ? `, plant at ${callout}` : ''}) — reason: "${rawReason || reasonSummary}". What tactical decision matters most here?`;
         closeModal();
+        const _mid = String(match.isClubMatch ? (match.clubMatchId || match.id || '') : (match.id || ''));
         openChatWithPrompt({
           prompt,
+          coachSceneContext: buildCoachSceneContext({
+            source_page: 'match_detail',
+            matchId: _mid || null,
+            mapName: match.mapName || null,
+            roundNumber: roundNum || null,
+            callout: callout || null,
+            roundOutcomeReason: rObj?.round_outcome_reason || null,
+            locale: isFa ? 'fa' : 'en',
+          }),
           context: {
             dataSource: match.isClubMatch ? 'group' : 'personal',
-            scope: { mode: 'match', matchId: String(match.isClubMatch ? (match.clubMatchId || match.id || '') : (match.id || '')) },
+            scope: { mode: 'match', matchId: _mid },
           },
         });
       }

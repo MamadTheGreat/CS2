@@ -45,6 +45,7 @@ import { mountTrendChart, TREND_METRIC_PRESETS } from '../components/trend-chart
 import { maybeShowOnboarding } from '../components/onboarding-modal.js';
 import { maybeStartWorkspaceTour } from '../components/workspace-tour.js';
 import { openChatWithPrompt } from '../components/chat-widget.js';
+import { buildCoachSceneContext } from '../core/coach-scene-context.js';
 import { exportSeasonShareCardJpeg } from '../components/share-card-export.js';
 import {
   formatMapLabel,
@@ -882,6 +883,10 @@ export async function mount(ctx) {
       onAskAi: (prompt) => openChatWithPrompt({
         prompt,
         context: { dataSource: 'personal', scope: { mode: 'all' } },
+        coachSceneContext: buildCoachSceneContext({
+          source_page: 'dashboard',
+          locale: getLocale(),
+        }),
       }),
     });
   };
@@ -1114,6 +1119,10 @@ export async function mount(ctx) {
           openChatWithPrompt({
             prompt,
             context: { dataSource: 'personal', scope: { mode: 'all' } },
+            coachSceneContext: buildCoachSceneContext({
+              source_page: 'dashboard',
+              locale: getLocale(),
+            }),
           });
         }
         return;

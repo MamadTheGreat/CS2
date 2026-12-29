@@ -94,6 +94,7 @@ function createInitialChat() {
     messages: [],
     context: null,
     radarFocus: null,
+    coachSceneContext: null,
     busy: false,
     error: '',
     errorCode: '',

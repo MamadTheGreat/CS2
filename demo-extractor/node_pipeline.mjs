@@ -30,6 +30,9 @@ import {
   UTILITY_MODEL_VERSION,
   evaluateRoundUtilityEffectiveness,
 } from './utility_effectiveness.mjs';
+import {
+  extractCriticalMoments,
+} from './critical_moments.mjs';
 
 const require = createRequire(import.meta.url);
 const demoparser2 = require('@laihoe/demoparser2');
@@ -12141,6 +12144,10 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       })(),
       unassigned_event_count: unassigned,
     },
+    critical_moments: extractCriticalMoments({
+      rounds: deepRounds,
+      tickRate,
+    }),
     quality: {
       status: docQualityStatus,
       checks: qualityChecks,

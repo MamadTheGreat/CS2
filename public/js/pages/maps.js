@@ -36,6 +36,7 @@ import {
   toast,
 } from '../core/ui.js';
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
+import { buildCoachSceneContext, mergeCoachSceneContexts } from '../core/coach-scene-context.js';
 import {
   ACTIVE_DUTY_MAPS,
   getMapThumbnailUrl as getSharedMapThumbnailUrl,
@@ -725,6 +726,14 @@ export async function mount(ctx) {
           openChatWithPrompt({
             prompt: queryObj.prompt,
             radarFocus: queryObj.radarFocus,
+            coachSceneContext: mergeCoachSceneContexts(
+              buildCoachSceneContext({
+                source_page: 'radar_overview',
+                mapName: `de_${localState.selectedMapSlug}`,
+                locale: getLocale(),
+              }),
+              queryObj.coachSceneContext || null
+            ),
             context: {
               dataSource: localState.mode === 'club_5v5' ? 'group' : 'personal',
               scope: { mode: 'map', mapName: `de_${localState.selectedMapSlug}` },
@@ -990,6 +999,14 @@ export async function mount(ctx) {
           openChatWithPrompt({
             prompt: q.prompt,
             radarFocus: q.radarFocus,
+            coachSceneContext: mergeCoachSceneContexts(
+              buildCoachSceneContext({
+                source_page: 'radar_overview',
+                mapName: `de_${localState.selectedMapSlug}`,
+                locale: getLocale(),
+              }),
+              q.coachSceneContext || null
+            ),
             context: { dataSource: coachSource, scope: { mode: 'map', mapName: `de_${localState.selectedMapSlug}` } },
           });
           return;
@@ -1001,6 +1018,11 @@ export async function mount(ctx) {
           : `Analyze my performance on ${mapLabel} (${localState.mode} mode) and suggest one concrete tactical adjustment.`;
       openChatWithPrompt({
         prompt,
+        coachSceneContext: buildCoachSceneContext({
+          source_page: 'maps',
+          mapName: `de_${localState.selectedMapSlug}`,
+          locale: getLocale(),
+        }),
         context: { dataSource: coachSource, scope: { mode: 'map', mapName: `de_${localState.selectedMapSlug}` } },
       });
     }

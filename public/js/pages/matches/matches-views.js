@@ -21,14 +21,18 @@ import {
 import {
   DETAIL_TABS,
   MISTAKE_SEVERITIES,
+  UTILITY_MODEL_C_TIERS,
   buildLocalFallbackRecap,
   computeScoreboardRows,
   extractMatchDetailMetrics,
   extractMatchMistakesState,
+  extractUtilityModelCSummary,
   filterAndSortMatches,
   filterMistakesBySeverity,
   formatRoundOutcomeReason,
   formatTurningPointReason,
+  formatUtilityModelCReasonTag,
+  formatUtilityModelCTier,
   getMistakeCopyFallback,
   getMistakeStableId,
   hasDemoArchive,
@@ -902,6 +906,129 @@ export function renderFlashDurationCardsHtml(utility = null, flashMetrics = null
     </div>
   `;
 }
+
+export function renderUtilityModelCSummaryHtml(utility = null, modelCSummary = null, { locale = getLocale() } = {}) {
+  const isFa = locale === 'fa';
+  const summary = modelCSummary || extractUtilityModelCSummary(utility);
+  const title = trFlash(
+    locale,
+    'utilityModelC.sectionTitle',
+    null,
+    isFa ? 'ارزیابی تاکتیکی یوتیلیتی (Model C)' : 'Tactical Utility Effectiveness (Model C)'
+  );
+
+  if (!summary || !summary.totalEvaluated) {
+    const emptyText = trFlash(
+      locale,
+      'utilityModelC.legacyUnavailable',
+      null,
+      isFa
+        ? 'تحلیل رده‌بندی Model C در این دمو ثبت نشده است (نیازمند استخراج با نسخهٔ جدید).'
+        : 'Model C utility classification is unavailable for this demo (re-extract with the latest pipeline).'
+    );
+    return `
+      <div class="match-model-c match-model-c--empty" data-match-model-c data-model-c-unavailable="1" dir="${isFa ? 'rtl' : 'ltr'}">
+        <div class="match-model-c__head">
+          <strong class="text-xs">${esc(title)}</strong>
+          <span class="text-xs text-muted">${esc(emptyText)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  const total = summary.totalEvaluated;
+  const scored = summary.scoredCount;
+  const avgLabel = trFlash(locale, 'utilityModelC.avgScoreLabel', null, isFa ? 'میانگین امتیاز یوتیلیتی' : 'Avg Utility Score');
+  const scoredText = trFlash(
+    locale,
+    'utilityModelC.scoredRatio',
+    {
+      scored: isFa ? toPersianDigits(String(scored)) : String(scored),
+      total: isFa ? toPersianDigits(String(total)) : String(total),
+    },
+    isFa ? `${toPersianDigits(String(scored))} از ${toPersianDigits(String(total))} پرتاب امتیازدار` : `${scored} / ${total} scored throws`
+  );
+  const avgValueText =
+    summary.avgUtilityScore !== null && Number.isFinite(summary.avgUtilityScore)
+      ? `${locNum(summary.avgUtilityScore, 1, locale)} / ${isFa ? toPersianDigits('100') : '100'}`
+      : '—';
+  const noScoreHint =
+    summary.avgUtilityScore === null
+      ? trFlash(locale, 'utilityModelC.noScoreNote', null, isFa ? 'بدون امتیاز عددی (شواهد کافی ثبت نشده است)' : 'No numeric score (insufficient evidence)')
+      : '';
+
+  const tierHints = {
+    direct_impact: trFlash(
+      locale,
+      'utilityModelC.tierHint_direct_impact',
+      null,
+      isFa ? 'آسیب معنادار، کورشدن مؤثر دشمن، کیل/اسیست فلش یا شکستن اسموک' : 'Significant damage, full enemy blind, flash kill/assist, or HE smoke break'
+    ),
+    tactical_denial: trFlash(
+      locale,
+      'utilityModelC.tierHint_tactical_denial',
+      null,
+      isFa ? 'بستن گلوگاه یا خط دید، تأخیر راش، توقف یا عقب‌نشینی حریف' : 'Blocked choke or sightline, delayed push, halted or forced enemy retreat'
+    ),
+    neutral_insufficient: trFlash(
+      locale,
+      'utilityModelC.tierHint_neutral_insufficient',
+      null,
+      isFa ? 'شواهد پوزیشنی ناکافی یا پرتاب پیشگیرانه بدون امتیاز عددی' : 'Insufficient positional evidence or preventive throw with null score'
+    ),
+    wasted_failed: trFlash(
+      locale,
+      'utilityModelC.tierHint_wasted_failed',
+      null,
+      isFa ? 'انفجار در هوا، فلش هم‌تیمی/خودی یا پرتاب در ناحیهٔ خالی' : 'Popped mid-air, team/self flash only, or thrown into an empty area'
+    ),
+  };
+
+  const segmentsHtml = UTILITY_MODEL_C_TIERS.map((tier) => {
+    const count = summary.tierCounts[tier] || 0;
+    if (count <= 0) return '';
+    const pct = (count / total) * 100;
+    const lbl = formatUtilityModelCTier(tier, locale, t);
+    return `<span class="match-model-c__seg is-tier-${esc(tier)}" style="width:${pct.toFixed(1)}%" title="${esc(`${lbl}: ${count} (${pct.toFixed(0)}%)`)}"></span>`;
+  }).join('');
+
+  const cardsHtml = UTILITY_MODEL_C_TIERS.map((tier) => {
+    const count = summary.tierCounts[tier] || 0;
+    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    const lbl = formatUtilityModelCTier(tier, locale, t);
+    const hint = tierHints[tier] || '';
+    const pctText = isFa ? `${toPersianDigits(String(pct))}٪` : `${pct}%`;
+    return `
+      <div class="match-model-c__tile is-tier-${esc(tier)}" data-model-c-tier="${esc(tier)}" title="${esc(hint)}">
+        <span class="match-model-c__tile-label">
+          <i class="match-model-c__dot is-tier-${esc(tier)}" aria-hidden="true"></i>
+          ${esc(lbl)}
+        </span>
+        <b class="match-model-c__tile-value num">${esc(isFa ? toPersianDigits(String(count)) : String(count))}</b>
+        <span class="match-model-c__tile-sub">${esc(pctText)}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="match-model-c" data-match-model-c dir="${isFa ? 'rtl' : 'ltr'}">
+      <div class="match-model-c__head">
+        <div>
+          <strong class="text-xs">${esc(title)}</strong>
+          <div class="text-xs text-muted">${esc(scoredText)}${noScoreHint ? ` · ${esc(noScoreHint)}` : ''}</div>
+        </div>
+        <div class="match-model-c__avg" title="${esc(avgLabel)}">
+          <span class="text-xs text-muted">${esc(avgLabel)}</span>
+          <b class="num dir-ltr">${esc(avgValueText)}</b>
+        </div>
+      </div>
+      <div class="match-model-c__bar" role="presentation">${segmentsHtml}</div>
+      <div class="match-model-c__grid">${cardsHtml}</div>
+    </div>
+  `;
+}
+
+export { formatUtilityModelCReasonTag };
 
 /**
  * Renders the "Aim Mechanics & Hitbox" section for Match Detail views.
@@ -2545,6 +2672,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
           <div class="match-kv"><span>${esc(isFa ? 'دمیج یوتیلیتی' : 'Utility Damage')}</span><b>${esc(fmtNum(utilDamage, 0))}</b></div>
         </div>
         ${renderFlashDurationCardsHtml(metrics.utility, metrics.flashMetrics, { locale })}
+        ${renderUtilityModelCSummaryHtml(metrics.utility, metrics.utilityModelC, { locale })}
       </section>
     `;
   }

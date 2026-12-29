@@ -21,6 +21,7 @@ import {
   setQuota,
   subscribe,
 } from '../core/state.js';
+import { sanitizeCoachSceneContext } from '../core/coach-scene-context.js';
 import {
   byokErrorTitle,
   esc,
@@ -292,8 +293,10 @@ export function renderChatWidgetHtml(
                 locale,
                 matches: Array.isArray(matches)
                   ? matches
-                  : [...(getState().matches || []), ...(publicUser ? [] : getState().clubMatches || [])],
+                  : [...(getState().matches || []), ...(!publicUser && Boolean(session?.isLobbyMember) ? getState().clubMatches || [] : [])],
+                clubMatches: !publicUser && Boolean(session?.isLobbyMember) ? (getState().clubMatches || []) : [],
                 publicUser,
+                lobbyMember: Boolean(session?.isLobbyMember && !publicUser),
                 variant: 'chat',
               })
             : '';
@@ -388,6 +391,11 @@ export function setChatRadarFocus(radarFocus) {
   setChatState({ radarFocus: radarFocus || null });
 }
 
+export function setChatCoachSceneContext(sceneCtx) {
+  const clean = sceneCtx ? sanitizeCoachSceneContext(sceneCtx, { defaultLocale: getLocale() }) : null;
+  setChatState({ coachSceneContext: clean });
+}
+
 export function clearChatHistory() {
   if (activeAbortCtrl) {
     activeAbortCtrl.abort();
@@ -398,6 +406,7 @@ export function clearChatHistory() {
   setByokRecovery(null);
   setChatState({
     messages: [],
+    coachSceneContext: null,
     busy: false,
     error: '',
     errorCode: '',
@@ -477,6 +486,7 @@ export async function sendChatMessage(
     ...(cachedTeammates ? { personalFrequentTeammates: cachedTeammates } : {}),
     playerCalibration: getPlayerCalibrationPayload(),
     radarFocus: snap.chat.radarFocus || null,
+    coachSceneContext: snap.chat.coachSceneContext || null,
     scope: snap.chat.context?.scope || { mode: 'all' },
   };
 
@@ -624,10 +634,17 @@ export async function sendChatMessage(
   }
 }
 
-export function openChatWithPrompt({ prompt = '', radarFocus = undefined, context = undefined } = {}) {
+export function openChatWithPrompt(input = {}) {
+  const opts = typeof input === 'string' ? { prompt: input } : (input && typeof input === 'object' ? input : {});
+  const { prompt = '', radarFocus = undefined, context = undefined, coachSceneContext = undefined } = opts;
   const patch = { open: true };
   if (radarFocus !== undefined) patch.radarFocus = radarFocus;
   if (context !== undefined) patch.context = context;
+  if (coachSceneContext !== undefined) {
+    patch.coachSceneContext = coachSceneContext
+      ? sanitizeCoachSceneContext(coachSceneContext, { defaultLocale: getLocale() })
+      : null;
+  }
   setChatState(patch);
   if (prompt) {
     void sendChatMessage(prompt);
@@ -691,11 +708,17 @@ export function mountChatWidget(initialCtx = {}) {
           foundAction = list.find((a) => a.id === actId) || null;
         }
         if (foundAction) {
+          const lobbyMember = Boolean(!publicUser && isLobbyMemberSession());
           executeCoachNavAction(foundAction, {
             router: typeof window !== 'undefined' ? window.CS2Router : null,
             closeChatPanel:
               foundAction.toolName === 'open_radar_replay' ||
               foundAction.toolName === 'highlight_mistake_evidence',
+            matches: Array.isArray(snap?.matches) ? snap.matches : [],
+            clubMatches: lobbyMember && Array.isArray(snap?.clubMatches) ? snap.clubMatches : [],
+            publicUser,
+            lobbyMember,
+            locale: getLocale(),
           });
         }
       }
@@ -704,10 +727,18 @@ export function mountChatWidget(initialCtx = {}) {
 
     const cmpOpenBtn = target.closest('[data-coach-compare-open]');
     if (cmpOpenBtn) {
+      const snap = getState();
+      const publicUser = isPublicUserSession();
+      const lobbyMember = Boolean(!publicUser && isLobbyMemberSession());
       const rawId = cmpOpenBtn.getAttribute('data-coach-compare-open') || '';
       openCompareMatchById(rawId, {
         router: typeof window !== 'undefined' ? window.CS2Router : null,
         closeChatPanel: true,
+        matches: Array.isArray(snap?.matches) ? snap.matches : [],
+        clubMatches: lobbyMember && Array.isArray(snap?.clubMatches) ? snap.clubMatches : [],
+        publicUser,
+        lobbyMember,
+        locale: getLocale(),
       });
       return;
     }
@@ -797,7 +828,11 @@ export function mountChatWidget(initialCtx = {}) {
     } else if (action === 'clear') {
       clearChatHistory();
     } else if (action === 'clear-radar') {
+      const curScene = getState().chat?.coachSceneContext;
       setChatRadarFocus(null);
+      if (curScene?.source_page === 'radar_overview') {
+        setChatCoachSceneContext(null);
+      }
     } else if (action === 'retry-site-quota' && lastPromptForRetry) {
       void sendChatMessage(lastPromptForRetry, { useSiteQuotaOnce: true });
     } else if (action === 'save-goals') {

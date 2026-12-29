@@ -138,6 +138,190 @@ export function formatRoundOutcomeReason(reason, locale = 'en', translate = null
   return ROUND_OUTCOME_REASON_FALLBACKS[lang][key] || '';
 }
 
+export const UTILITY_MODEL_C_TIERS = Object.freeze([
+  'direct_impact',
+  'tactical_denial',
+  'neutral_insufficient',
+  'wasted_failed',
+]);
+
+const UTILITY_MODEL_C_TIER_FALLBACKS = {
+  fa: {
+    direct_impact: 'اثر مستقیم',
+    tactical_denial: 'مهار تاکتیکی',
+    neutral_insufficient: 'خنثی / داده ناکافی',
+    wasted_failed: 'هدررفته / ناموفق',
+  },
+  en: {
+    direct_impact: 'Direct Impact',
+    tactical_denial: 'Tactical Denial',
+    neutral_insufficient: 'Neutral / Insufficient',
+    wasted_failed: 'Wasted / Failed',
+  },
+};
+
+const UTILITY_MODEL_C_REASON_FALLBACKS = {
+  fa: {
+    midair_pop: 'انفجار در هوا',
+    burn_kill: 'کیل با آتش',
+    direct_burn_dmg: 'دمیج مستقیم آتش',
+    burn_chip_dmg: 'دمیج جزئی آتش',
+    choke_denied: 'مسدودسازی گلوگاه',
+    choke_pressure: 'فشار روی گلوگاه',
+    choke_preventive: 'پوشش پیشگیرانه گلوگاه',
+    choke_smoke: 'اسموک روی گلوگاه',
+    choke_smoke_unverified: 'اسموک گلوگاه (تأییدنشده)',
+    sightline_blocked: 'مسدودسازی خط دید',
+    preventive_cover: 'کاور پیشگیرانه',
+    no_sightline_blocked: 'بدون بستن خط دید',
+    enemy_halted: 'توقف حریف',
+    enemy_retreated: 'عقب‌نشینی حریف',
+    enemy_rerouted: 'تغییر مسیر حریف',
+    pushed_through_smoke: 'عبور حریف از اسموک',
+    enemy_pushed_fire: 'ورود حریف به آتش',
+    area_contested: 'ناحیه درگیر',
+    area_pressure: 'فشار ناحیه‌ای',
+    empty_zone: 'ناحیهٔ خالی',
+    enemy_unaffected: 'حریف بدون اثر',
+    no_enemy_pressure: 'بدون فشار حریف',
+    zero_direct_dmg: '۰ دمیج مستقیم',
+    low_direct_dmg: 'دمیج مستقیم کم',
+    missed_target: 'خارج از هدف',
+    insufficient_evidence: 'شواهد ناکافی',
+    flash_assist: 'اسیست فلش',
+    flash_kill_followup: 'کیل پس از فلش',
+    enemy_blinded_full: 'کورشدن کامل دشمن',
+    enemy_blinded_brief: 'کورشدن کوتاه دشمن',
+    multi_enemy_flash: 'فلش چنددشمنی',
+    team_flash_penalty: 'جریمهٔ فلش هم‌تیمی',
+    team_flash: 'فلش هم‌تیمی',
+    self_flash: 'فلش خودی',
+    minimal_enemy_blind: 'اثر فلش حداقلی',
+    zero_enemy_blind: '۰ دشمن فلش‌شده',
+    he_smoke_break: 'شکستن اسموک با HE',
+    he_high_dmg: 'دمیج بالای HE',
+    he_kill: 'کیل با HE',
+    he_chip_dmg: 'دمیج جزئی HE',
+    decoy_dmg: 'دمیج دکوی',
+    decoy_bait: 'فریب با دکوی',
+    decoy_unverifiable: 'اثر دکوی غیرقابل تأیید',
+    unsupported_utility_type: 'نوع نارنجک پشتیبانی‌نشده',
+  },
+  en: {
+    midair_pop: 'Popped mid-air',
+    burn_kill: 'Burn kill',
+    direct_burn_dmg: 'Direct burn damage',
+    burn_chip_dmg: 'Burn chip damage',
+    choke_denied: 'Choke denied',
+    choke_pressure: 'Choke pressure',
+    choke_preventive: 'Preventive choke cover',
+    choke_smoke: 'Choke smoke',
+    choke_smoke_unverified: 'Unverified choke smoke',
+    sightline_blocked: 'Sightline blocked',
+    preventive_cover: 'Preventive cover',
+    no_sightline_blocked: 'No sightline blocked',
+    enemy_halted: 'Enemy halted',
+    enemy_retreated: 'Enemy retreated',
+    enemy_rerouted: 'Enemy rerouted',
+    pushed_through_smoke: 'Pushed through smoke',
+    enemy_pushed_fire: 'Entered fire',
+    area_contested: 'Area contested',
+    area_pressure: 'Area pressure',
+    empty_zone: 'Empty zone',
+    enemy_unaffected: 'Enemy unaffected',
+    no_enemy_pressure: 'No enemy pressure',
+    zero_direct_dmg: '0 direct damage',
+    low_direct_dmg: 'Low direct damage',
+    missed_target: 'Missed target',
+    insufficient_evidence: 'Insufficient evidence',
+    flash_assist: 'Flash assist',
+    flash_kill_followup: 'Flash kill follow-up',
+    enemy_blinded_full: 'Full enemy blind',
+    enemy_blinded_brief: 'Brief enemy blind',
+    multi_enemy_flash: 'Multi-enemy flash',
+    team_flash_penalty: 'Team flash penalty',
+    team_flash: 'Team flash',
+    self_flash: 'Self flash',
+    minimal_enemy_blind: 'Minimal enemy blind',
+    zero_enemy_blind: '0 enemies blinded',
+    he_smoke_break: 'HE smoke break',
+    he_high_dmg: 'High HE damage',
+    he_kill: 'HE kill',
+    he_chip_dmg: 'HE chip damage',
+    decoy_dmg: 'Decoy damage',
+    decoy_bait: 'Decoy bait',
+    decoy_unverifiable: 'Unverifiable decoy',
+    unsupported_utility_type: 'Unsupported grenade type',
+  },
+};
+
+export function formatUtilityModelCTier(tier, locale = 'en', translate = null) {
+  const key = String(tier || '').trim().toLowerCase();
+  if (!key || !UTILITY_MODEL_C_TIERS.includes(key)) return '';
+  if (typeof translate === 'function') {
+    const i18nKey = `utilityModelC.${key}`;
+    const val = translate(i18nKey);
+    if (val && val !== i18nKey) return val;
+  }
+  const lang = String(locale || '').toLowerCase() === 'fa' ? 'fa' : 'en';
+  return UTILITY_MODEL_C_TIER_FALLBACKS[lang][key] || '';
+}
+
+export function formatUtilityModelCReasonTag(tag, locale = 'en', translate = null) {
+  const key = String(tag || '').trim().toLowerCase();
+  if (!key) return '';
+  const lang = String(locale || '').toLowerCase() === 'fa' ? 'fa' : 'en';
+  const delayMatch = /^rush_delayed_(\d+)s$/.exec(key);
+  if (delayMatch) {
+    const sec = delayMatch[1];
+    if (typeof translate === 'function') {
+      const tpl = translate('utilityModelC.rushDelayedTpl', { sec });
+      if (tpl && tpl !== 'utilityModelC.rushDelayedTpl') return tpl;
+    }
+    return lang === 'fa' ? `تأخیر راش (${sec} ثانیه)` : `Rush delayed (${sec}s)`;
+  }
+  if (typeof translate === 'function') {
+    const i18nKey = `utilityModelC.reason_${key}`;
+    const val = translate(i18nKey);
+    if (val && val !== i18nKey) return val;
+  }
+  return UTILITY_MODEL_C_REASON_FALLBACKS[lang][key] || key.replace(/_/g, ' ');
+}
+
+export function extractUtilityModelCSummary(utilitySummary = null) {
+  const raw = utilitySummary?.model_c_summary;
+  if (!raw || typeof raw !== 'object') return null;
+  const tcRaw = raw.tier_counts && typeof raw.tier_counts === 'object' ? raw.tier_counts : {};
+  const tierCounts = {
+    direct_impact: Math.max(0, Math.round(Number(tcRaw.direct_impact) || 0)),
+    tactical_denial: Math.max(0, Math.round(Number(tcRaw.tactical_denial) || 0)),
+    neutral_insufficient: Math.max(0, Math.round(Number(tcRaw.neutral_insufficient) || 0)),
+    wasted_failed: Math.max(0, Math.round(Number(tcRaw.wasted_failed) || 0)),
+  };
+  const tierSum =
+    tierCounts.direct_impact +
+    tierCounts.tactical_denial +
+    tierCounts.neutral_insufficient +
+    tierCounts.wasted_failed;
+  const totalRaw = Number(raw.total_evaluated);
+  const totalEvaluated = Number.isFinite(totalRaw) && totalRaw >= 0 ? Math.round(totalRaw) : tierSum;
+  if (totalEvaluated <= 0 && tierSum <= 0) return null;
+  const scoredRaw = Number(raw.scored_count);
+  const scoredCount = Number.isFinite(scoredRaw) && scoredRaw >= 0 ? Math.round(scoredRaw) : 0;
+  const avgRaw = raw.avg_utility_score;
+  const avgScore =
+    scoredCount > 0 && avgRaw !== null && avgRaw !== undefined && avgRaw !== '' && Number.isFinite(Number(avgRaw))
+      ? Math.max(0, Math.min(100, Number(avgRaw)))
+      : null;
+  return {
+    modelVersion: raw.model_version ? String(raw.model_version) : 'model_c_1.0.0',
+    totalEvaluated: Math.max(totalEvaluated, tierSum),
+    scoredCount,
+    avgUtilityScore: avgScore,
+    tierCounts,
+  };
+}
+
 function parseTimestampMs(raw) {
   if (raw == null || raw === '') return 0;
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
@@ -617,6 +801,7 @@ export function extractMatchDetailMetrics(match, overviewDoc = null, player = nu
     aimMechanics,
     hitgroupBreakdown,
     flashMetrics,
+    utilityModelC: extractUtilityModelCSummary(utility),
     matchRating,
   };
 }

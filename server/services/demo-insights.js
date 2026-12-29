@@ -74,3 +74,8 @@ export {
   aggregateMistakeSummaries,
 } from './demo-insights/mistakes.js';
 
+export {
+  TACTICAL_FACT_SHEET_VERSION,
+  buildTacticalFactSheet,
+  formatTacticalFactSheetForPrompt,
+} from '../../demo-extractor/tactical_fact_sheet.mjs';

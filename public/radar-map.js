@@ -654,6 +654,31 @@
     other: { stroke: '#38bdf8', fill: 'rgba(56,189,248,0.20)', text: '#bae6fd', short: 'U', en: 'Utility', fa: 'یوتیلیتی' },
   };
 
+  const UTILITY_TIER_ORDER = ['direct_impact', 'tactical_denial', 'neutral_insufficient', 'wasted_failed'];
+  const UTILITY_TIER_STYLE = {
+    direct_impact: { stroke: '#34d399', fill: 'rgba(52,211,153,0.20)', text: '#a7f3d0', en: 'Direct Impact', fa: 'اثر مستقیم' },
+    tactical_denial: { stroke: '#60a5fa', fill: 'rgba(96,165,250,0.20)', text: '#bfdbfe', en: 'Tactical Denial', fa: 'مهار تاکتیکی' },
+    neutral_insufficient: { stroke: '#94a3b8', fill: 'rgba(148,163,184,0.18)', text: '#cbd5e1', en: 'Neutral / Insufficient', fa: 'خنثی / داده ناکافی' },
+    wasted_failed: { stroke: '#f87171', fill: 'rgba(239,68,68,0.22)', text: '#fecaca', en: 'Wasted / Failed', fa: 'هدررفته / ناموفق' },
+  };
+
+  function normalizeUtilityImpactTier(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    return UTILITY_TIER_ORDER.includes(s) ? s : null;
+  }
+
+  function createEmptyUtilityTierMap() {
+    return { direct_impact: 0, tactical_denial: 0, neutral_insufficient: 0, wasted_failed: 0 };
+  }
+
+  function sanitizeReasonTags(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((t) => String(t || '').trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 8);
+  }
+
   function normalizeUtilitySubtype(raw) {
     const s = String(raw || '').toLowerCase().trim();
     if (!s || s === 'utility' || s === 'other') return 'other';
@@ -785,8 +810,27 @@
         ? inferUtilityFailed(utilSubtype, pt, dmgVal, enemiesBlinded)
         : Boolean(pt.failed);
 
+    const modelCTier = utilSubtype ? normalizeUtilityImpactTier(pt.utility_impact_tier) : null;
+    const modelCScoreRaw = modelCTier && modelCTier !== 'neutral_insufficient' ? toFinite(pt.utility_score) : null;
+    const modelCScore = modelCScoreRaw !== null ? Math.max(0, Math.min(100, Math.round(modelCScoreRaw))) : null;
+    const modelCConf = modelCTier && ['high', 'medium', 'low', 'none'].includes(String(pt.utility_confidence || '').toLowerCase())
+      ? String(pt.utility_confidence).toLowerCase()
+      : null;
+    const modelCTags = modelCTier ? sanitizeReasonTags(pt.reason_tags) : [];
+    const modelCEvidence = modelCTier && pt.evidence && typeof pt.evidence === 'object' ? pt.evidence : null;
+    const modelCFields = modelCTier
+      ? {
+          utility_impact_tier: modelCTier,
+          utility_score: modelCScore,
+          ...(modelCConf ? { utility_confidence: modelCConf } : {}),
+          ...(modelCTags.length ? { reason_tags: modelCTags } : {}),
+          ...(modelCEvidence ? { evidence: modelCEvidence } : {}),
+        }
+      : {};
+
     bucket.push({
       ...baseEntry,
+      ...modelCFields,
       failed: isFailed,
       failed_count: fcRaw !== null ? Math.min(count, Math.max(0, Math.round(fcRaw))) : (isFailed ? count : 0),
     });
@@ -947,6 +991,13 @@
                   enemies_blinded: toFinite(ev.enemies_blinded ?? ev.data?.enemies_blinded),
                   teammates_blinded: toFinite(ev.teammates_blinded ?? ev.data?.teammates_blinded),
                   failed: ev.failed ?? ev.data?.failed,
+                  ...(ev.utility_impact_tier || ev.data?.utility_impact_tier ? {
+                    utility_impact_tier: ev.utility_impact_tier ?? ev.data?.utility_impact_tier,
+                    utility_score: ev.utility_score ?? ev.data?.utility_score ?? null,
+                    utility_confidence: ev.utility_confidence ?? ev.data?.utility_confidence ?? null,
+                    reason_tags: ev.reason_tags ?? ev.data?.reason_tags ?? [],
+                    evidence: ev.evidence ?? ev.data?.evidence ?? null,
+                  } : {}),
                   side: ev.actor_side || ev.side || null,
                   world_pos: ev.position && typeof ev.position === 'object' ? ev.position : null,
                   ...(hasOrigin ? {
@@ -987,6 +1038,13 @@
               popped_midair: Boolean(th.popped_midair),
               failed: th.failed,
               effective: th.effective,
+              ...(th.utility_impact_tier ? {
+                utility_impact_tier: th.utility_impact_tier,
+                utility_score: th.utility_score ?? null,
+                utility_confidence: th.utility_confidence ?? null,
+                reason_tags: th.reason_tags ?? [],
+                evidence: th.evidence ?? null,
+              } : {}),
               side: th.side || null,
               world_pos: th.end_position && typeof th.end_position === 'object' ? th.end_position : null,
               ...(hasOrigin ? {
@@ -1160,6 +1218,17 @@
       m.utility_subtype = utilSub;
       m.failed = isFail;
       if (pt?.failure_reason) m.failure_reason = pt.failure_reason;
+      const mTier = normalizeUtilityImpactTier(pt?.utility_impact_tier);
+      if (mTier) {
+        m.utility_impact_tier = mTier;
+        m.utility_score = mTier !== 'neutral_insufficient' && toFinite(pt?.utility_score) !== null
+          ? Math.max(0, Math.min(100, Math.round(toFinite(pt.utility_score))))
+          : null;
+        if (pt?.utility_confidence) m.utility_confidence = String(pt.utility_confidence).toLowerCase();
+        const mTags = sanitizeReasonTags(pt?.reason_tags);
+        if (mTags.length) m.reason_tags = mTags;
+        if (pt?.evidence && typeof pt.evidence === 'object') m.evidence = pt.evidence;
+      }
     }
     return m;
   }
@@ -1175,11 +1244,12 @@
       const gy = Math.min(Math.floor(RADAR_CANVAS_SIZE / RADAR_GRID_SIZE) - 1, Math.max(0, Math.floor(ry / RADAR_GRID_SIZE)));
       const lvl = pt.level === 'upper' || pt.level === 'lower' ? pt.level : '';
       const utilSub = opts.isUtility ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : '';
+      const utilTier = opts.isUtility ? normalizeUtilityImpactTier(pt.utility_impact_tier) : null;
       const isFail = opts.isUtility
         ? Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= w))
         : false;
       const key = opts.isUtility
-        ? `${gx}:${gy}:${lvl}:${utilSub}:${isFail ? 'fail' : 'ok'}`
+        ? `${gx}:${gy}:${lvl}:${utilSub}:${utilTier || (isFail ? 'fail' : 'ok')}`
         : `${gx}:${gy}:${lvl}`;
       let cell = bins.get(key);
       if (!cell) {
@@ -1191,6 +1261,10 @@
           callouts: new Map(),
           utility_type: opts.isUtility ? (pt.utility_type || utilSub) : null,
           utility_subtype: opts.isUtility ? utilSub : null,
+          utility_impact_tier: opts.isUtility ? utilTier : null,
+          utility_score_sum: 0,
+          utility_scored_count: 0,
+          utility_tier_counts: opts.isUtility ? createEmptyUtilityTierMap() : null,
           failed: isFail,
           failed_count: 0,
           singleSample: w === 1 ? pt : null,
@@ -1205,6 +1279,14 @@
       cell.ySum += ry * w;
       cell.count += w;
       if (isFail) cell.failed_count += w;
+      if (opts.isUtility && utilTier) {
+        cell.utility_tier_counts[utilTier] = (cell.utility_tier_counts[utilTier] || 0) + w;
+        const sc = utilTier !== 'neutral_insufficient' ? toFinite(pt.utility_score) : null;
+        if (sc !== null) {
+          cell.utility_score_sum += sc * w;
+          cell.utility_scored_count += w;
+        }
+      }
       const cName = opts.isBombPlant
         ? resolveBombPlantCallout(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null, area_callout: pt.area_callout, bombsite: pt.bombsite })
         : (pt.area_callout || resolvePointCalloutName(mapKey, { radar_x: rx, radar_y: ry, level: lvl || null }));
@@ -1245,6 +1327,9 @@
             singleOut.utility_subtype = cell.utility_subtype;
             singleOut.failed = cell.failed;
             singleOut.failed_count = cell.failed ? 1 : 0;
+            if (cell.utility_impact_tier) {
+              singleOut.utility_impact_tier = cell.utility_impact_tier;
+            }
           }
           return singleOut;
         }
@@ -1264,6 +1349,13 @@
           out.utility_subtype = cell.utility_subtype;
           out.failed = cell.failed;
           out.failed_count = cell.failed ? cell.count : 0;
+          if (cell.utility_impact_tier) {
+            out.utility_impact_tier = cell.utility_impact_tier;
+            out.utility_score = cell.utility_impact_tier !== 'neutral_insufficient' && cell.utility_scored_count > 0
+              ? Math.round(cell.utility_score_sum / cell.utility_scored_count)
+              : null;
+            out.tier_counts = cell.utility_tier_counts;
+          }
         }
         return out;
       })
@@ -1308,6 +1400,8 @@
 
     const utilityByType = createEmptyUtilityTypeMap();
     const utilityFailedByType = createEmptyUtilityTypeMap();
+    const utilityByTier = createEmptyUtilityTierMap();
+    let hasModelC = false;
     let utilityFailed = 0;
 
     const tally = (arr, field, isBombPlant = false, isUtility = false) => {
@@ -1332,6 +1426,11 @@
             utilityFailedByType[sub] = (utilityFailedByType[sub] || 0) + fc;
             z.utility_failed += fc;
           }
+          const tier = normalizeUtilityImpactTier(pt.utility_impact_tier);
+          if (tier) {
+            hasModelC = true;
+            utilityByTier[tier] = (utilityByTier[tier] || 0) + c;
+          }
         }
       }
       return sum;
@@ -1345,6 +1444,8 @@
       utilityByType,
       utilityFailedByType,
       utilityFailed,
+      utilityByTier,
+      hasModelC,
     };
     counts.total = counts.kills + counts.deaths + counts.bomb_plants + counts.utility;
 
@@ -1449,6 +1550,20 @@
       utilReasonMidair: tFn('radar.utilReasonMidair', null, 'Popped in mid-air (no fire)'),
       utilReasonZeroDmg: tFn('radar.utilReasonZeroDmg', null, '0 enemy damage'),
       utilReasonZeroBlind: tFn('radar.utilReasonZeroBlind', null, '0 enemies blinded'),
+      utilTierFilterAria: tFn('utilityModelC.tierFilterAria', null, 'Filter utility effectiveness tier'),
+      utilAllTiers: tFn('utilityModelC.allTiers', null, 'All Tiers'),
+      utilScoreLabel: tFn('utilityModelC.scoreLabel', null, 'Model C Score'),
+      utilConfidenceLabel: tFn('utilityModelC.confidenceLabel', null, 'Confidence'),
+      utilReasonsLabel: tFn('utilityModelC.reasonsLabel', null, 'Reason Tags'),
+      utilNoScoreNote: tFn('utilityModelC.noScoreNote', null, 'No numeric score (insufficient evidence)'),
+      utilTierDirect: tFn('utilityModelC.direct_impact', null, 'Direct Impact'),
+      utilTierDenial: tFn('utilityModelC.tactical_denial', null, 'Tactical Denial'),
+      utilTierNeutral: tFn('utilityModelC.neutral_insufficient', null, 'Neutral / Insufficient'),
+      utilTierWasted: tFn('utilityModelC.wasted_failed', null, 'Wasted / Failed'),
+      utilConfHigh: tFn('utilityModelC.confidence_high', null, 'High'),
+      utilConfMedium: tFn('utilityModelC.confidence_medium', null, 'Medium'),
+      utilConfLow: tFn('utilityModelC.confidence_low', null, 'Low'),
+      utilConfNone: tFn('utilityModelC.confidence_none', null, 'Unknown'),
       deckAll: tFn('radar.deckAll', null, 'All Levels'),
       deckUpper: tFn('radar.deckUpper', null, 'Upper Deck'),
       deckLower: tFn('radar.deckLower', null, 'Lower Deck'),
@@ -1539,6 +1654,26 @@
       matchCount,
       zoneStats,
     };
+    const coachSceneContext = {
+      schema_version: '6.0.0',
+      source_page: opts.sourcePage || 'radar_overview',
+      matchId: dataset?.matchId || opts.matchId || null,
+      roundNumber: Number.isInteger(Number(viewState?.roundFilter)) && Number(viewState?.roundFilter) > 0
+        ? Math.round(Number(viewState.roundFilter))
+        : null,
+      tick: null,
+      sec: null,
+      eventId: null,
+      mistakeCode: null,
+      focusPlayerId: focusScope === 'player' ? (dataset?.focusPlayerId || opts.focusPlayerId || null) : null,
+      mapName: String(dataset?.mapKey || mapLabel || '') || null,
+      callout: zoneName || null,
+      utilityImpactTier: null,
+      roundOutcomeReason: null,
+      criticalMomentId: null,
+      nearbyEvents: [],
+      locale: locale === 'en' ? 'en' : 'fa',
+    };
 
     if (locale === 'en') {
       const layerNames = { kills: 'Kills', deaths: 'Deaths', bomb_plants: 'Bomb Plants', utility: 'Utility' };
@@ -1567,7 +1702,7 @@
       } else {
         prompt = `Analyze my tactical impact in "${zoneName}" on ${mapLabel} (${modeDesc}${deckSuffix} | scope=${scopeLabel} | layers: ${layersDesc} | zone stats: ${statsDesc}). What stands out in this callout and what specific adjustment should I make?`;
       }
-      return { prompt: prompt.slice(0, 880), displayText, radarFocus };
+      return { prompt: prompt.slice(0, 880), displayText, radarFocus, coachSceneContext };
     }
 
     const layerNamesFa = { kills: 'کیل', deaths: 'مرگ', bomb_plants: 'پلنت بمب', utility: 'یوتیلیتی' };
@@ -1596,7 +1731,7 @@
     } else {
       prompt = `عملکرد و تاکتیک من را در زون «${zoneName}» روی مپ ${mapLabel} تحلیل کن (${modeDescFa}${deckSuffixFa} | دامنه: ${scopeLabelFa} | لایه‌ها: ${layersDescFa} | آمار زون: ${statsDescFa}). مهم‌ترین نکته مثبت یا ضعف در همین زون چیست و چه تغییری بدهم؟`;
     }
-    return { prompt: prompt.slice(0, 880), displayText, radarFocus };
+    return { prompt: prompt.slice(0, 880), displayText, radarFocus, coachSceneContext };
   }
 
   function formatRadarLabelShort(name) {
@@ -1625,7 +1760,156 @@
         other: raw.other !== false,
       },
       failedOnly: Boolean(viewState?.utilityFailedOnly),
+      tierFilter: normalizeUtilityImpactTier(viewState?.utilityTierFilter) || 'all',
     };
+  }
+
+  function formatUtilityTierLabel(tier, isFa = getLocale() === 'fa') {
+    const tKey = normalizeUtilityImpactTier(tier);
+    if (!tKey) return '';
+    const L = defaultLabels();
+    if (tKey === 'direct_impact') return L.utilTierDirect || (isFa ? UTILITY_TIER_STYLE.direct_impact.fa : UTILITY_TIER_STYLE.direct_impact.en);
+    if (tKey === 'tactical_denial') return L.utilTierDenial || (isFa ? UTILITY_TIER_STYLE.tactical_denial.fa : UTILITY_TIER_STYLE.tactical_denial.en);
+    if (tKey === 'neutral_insufficient') return L.utilTierNeutral || (isFa ? UTILITY_TIER_STYLE.neutral_insufficient.fa : UTILITY_TIER_STYLE.neutral_insufficient.en);
+    return L.utilTierWasted || (isFa ? UTILITY_TIER_STYLE.wasted_failed.fa : UTILITY_TIER_STYLE.wasted_failed.en);
+  }
+
+  function formatUtilityConfidenceLabel(conf, isFa = getLocale() === 'fa') {
+    const c = String(conf || '').trim().toLowerCase();
+    const L = defaultLabels();
+    if (c === 'high') return L.utilConfHigh || (isFa ? 'بالا' : 'High');
+    if (c === 'medium') return L.utilConfMedium || (isFa ? 'متوسط' : 'Medium');
+    if (c === 'low') return L.utilConfLow || (isFa ? 'کم' : 'Low');
+    return L.utilConfNone || (isFa ? 'نامشخص' : 'Unknown');
+  }
+
+  const MODEL_C_REASON_FALLBACK = {
+    en: {
+      midair_pop: 'Popped mid-air',
+      burn_kill: 'Burn kill',
+      direct_burn_dmg: 'Direct burn damage',
+      burn_chip_dmg: 'Burn chip damage',
+      choke_denied: 'Choke denied',
+      choke_pressure: 'Choke pressure',
+      choke_preventive: 'Preventive choke cover',
+      choke_smoke: 'Choke smoke',
+      choke_smoke_unverified: 'Unverified choke smoke',
+      sightline_blocked: 'Sightline blocked',
+      preventive_cover: 'Preventive cover',
+      no_sightline_blocked: 'No sightline blocked',
+      enemy_halted: 'Enemy halted',
+      enemy_retreated: 'Enemy retreated',
+      enemy_rerouted: 'Enemy rerouted',
+      pushed_through_smoke: 'Pushed through smoke',
+      enemy_pushed_fire: 'Entered fire',
+      area_contested: 'Area contested',
+      area_pressure: 'Area pressure',
+      empty_zone: 'Empty zone',
+      enemy_unaffected: 'Enemy unaffected',
+      no_enemy_pressure: 'No enemy pressure',
+      zero_direct_dmg: '0 direct damage',
+      low_direct_dmg: 'Low direct damage',
+      missed_target: 'Missed target',
+      insufficient_evidence: 'Insufficient evidence',
+      flash_assist: 'Flash assist',
+      flash_kill_followup: 'Flash kill follow-up',
+      enemy_blinded_full: 'Full enemy blind',
+      enemy_blinded_brief: 'Brief enemy blind',
+      multi_enemy_flash: 'Multi-enemy flash',
+      team_flash_penalty: 'Team flash penalty',
+      team_flash: 'Team flash',
+      self_flash: 'Self flash',
+      minimal_enemy_blind: 'Minimal enemy blind',
+      zero_enemy_blind: '0 enemies blinded',
+      he_smoke_break: 'HE smoke break',
+      he_high_dmg: 'High HE damage',
+      he_kill: 'HE kill',
+      he_chip_dmg: 'HE chip damage',
+      decoy_dmg: 'Decoy damage',
+      decoy_bait: 'Decoy bait',
+      decoy_unverifiable: 'Unverifiable decoy',
+      unsupported_utility_type: 'Unsupported grenade type',
+    },
+    fa: {
+      midair_pop: 'انفجار در هوا',
+      burn_kill: 'کیل با آتش',
+      direct_burn_dmg: 'دمیج مستقیم آتش',
+      burn_chip_dmg: 'دمیج جزئی آتش',
+      choke_denied: 'مسدودسازی گلوگاه',
+      choke_pressure: 'فشار روی گلوگاه',
+      choke_preventive: 'پوشش پیشگیرانه گلوگاه',
+      choke_smoke: 'اسموک روی گلوگاه',
+      choke_smoke_unverified: 'اسموک گلوگاه (تأییدنشده)',
+      sightline_blocked: 'مسدودسازی خط دید',
+      preventive_cover: 'کاور پیشگیرانه',
+      no_sightline_blocked: 'بدون بستن خط دید',
+      enemy_halted: 'توقف حریف',
+      enemy_retreated: 'عقب‌نشینی حریف',
+      enemy_rerouted: 'تغییر مسیر حریف',
+      pushed_through_smoke: 'عبور حریف از اسموک',
+      enemy_pushed_fire: 'ورود حریف به آتش',
+      area_contested: 'ناحیه درگیر',
+      area_pressure: 'فشار ناحیه‌ای',
+      empty_zone: 'ناحیهٔ خالی',
+      enemy_unaffected: 'حریف بدون اثر',
+      no_enemy_pressure: 'بدون فشار حریف',
+      zero_direct_dmg: '۰ دمیج مستقیم',
+      low_direct_dmg: 'دمیج مستقیم کم',
+      missed_target: 'خارج از هدف',
+      insufficient_evidence: 'شواهد ناکافی',
+      flash_assist: 'اسیست فلش',
+      flash_kill_followup: 'کیل پس از فلش',
+      enemy_blinded_full: 'کورشدن کامل دشمن',
+      enemy_blinded_brief: 'کورشدن کوتاه دشمن',
+      multi_enemy_flash: 'فلش چنددشمنی',
+      team_flash_penalty: 'جریمهٔ فلش هم‌تیمی',
+      team_flash: 'فلش هم‌تیمی',
+      self_flash: 'فلش خودی',
+      minimal_enemy_blind: 'اثر فلش حداقلی',
+      zero_enemy_blind: '۰ دشمن فلش‌شده',
+      he_smoke_break: 'شکستن اسموک با HE',
+      he_high_dmg: 'دمیج بالای HE',
+      he_kill: 'کیل با HE',
+      he_chip_dmg: 'دمیج جزئی HE',
+      decoy_dmg: 'دمیج دکوی',
+      decoy_bait: 'فریب با دکوی',
+      decoy_unverifiable: 'اثر دکوی غیرقابل تأیید',
+      unsupported_utility_type: 'نوع نارنجک پشتیبانی‌نشده',
+    },
+  };
+
+  function formatUtilityReasonTag(tag, isFa = getLocale() === 'fa') {
+    const key = String(tag || '').trim().toLowerCase();
+    if (!key) return '';
+    const tFn = (k, params, fb) => {
+      if (globalRef?.CS2I18n && typeof globalRef.CS2I18n.t === 'function') {
+        const res = globalRef.CS2I18n.t(k, params);
+        if (res && res !== k) return res;
+      }
+      return fb;
+    };
+    const delayMatch = /^rush_delayed_(\d+)s$/.exec(key);
+    if (delayMatch) {
+      const sec = delayMatch[1];
+      return tFn('utilityModelC.rushDelayedTpl', { sec }, isFa ? `تأخیر راش (${sec} ثانیه)` : `Rush delayed (${sec}s)`);
+    }
+    const i18nKey = `utilityModelC.reason_${key}`;
+    const fb = (isFa ? MODEL_C_REASON_FALLBACK.fa[key] : MODEL_C_REASON_FALLBACK.en[key]) || key.replace(/_/g, ' ');
+    return tFn(i18nKey, null, fb);
+  }
+
+  function formatUtilityModelCTooltipText(pt, isFa, L) {
+    const tier = normalizeUtilityImpactTier(pt?.utility_impact_tier);
+    if (!tier) return '';
+    const tierLabel = formatUtilityTierLabel(tier, isFa);
+    const scoreText = tier !== 'neutral_insufficient' && toFinite(pt?.utility_score) !== null
+      ? `${Math.round(toFinite(pt.utility_score))}/100`
+      : '—';
+    const tags = sanitizeReasonTags(pt?.reason_tags)
+      .slice(0, 3)
+      .map((tag) => formatUtilityReasonTag(tag, isFa))
+      .filter(Boolean);
+    return `${tierLabel} (${scoreText})${tags.length ? ` — ${tags.join('، ')}` : ''}`;
   }
 
   function formatUtilitySubtypeLabel(sub, isFa = getLocale() === 'fa') {
@@ -1662,7 +1946,9 @@
           const sub = normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type);
           if (utilFilter.subtypes[sub] === false) return false;
           const isFailed = Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= Math.max(1, Number(pt.count) || 1)));
-          if (utilFilter.failedOnly && !isFailed) return false;
+          const tier = normalizeUtilityImpactTier(pt.utility_impact_tier);
+          if (utilFilter.tierFilter !== 'all' && tier !== utilFilter.tierFilter) return false;
+          if (utilFilter.failedOnly && !(isFailed || tier === 'wasted_failed')) return false;
         }
         return true;
       });
@@ -1683,9 +1969,12 @@
 
       const utilSub = type === 'utility' ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : null;
       const utilStyle = utilSub ? (UTILITY_SUBTYPE_STYLE[utilSub] || UTILITY_SUBTYPE_STYLE.other) : null;
+      const utilTier = type === 'utility' ? normalizeUtilityImpactTier(pt.utility_impact_tier) : null;
+      const utilTierStyle = utilTier ? UTILITY_TIER_STYLE[utilTier] : null;
       const isUtilFailed = type === 'utility'
-        ? Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= w))
+        ? Boolean(pt.failed || utilTier === 'wasted_failed' || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= w))
         : false;
+      const modelCTooltip = utilTier ? formatUtilityModelCTooltipText(pt, isFa, L) : '';
 
       const titleParts = [
         type === 'kills'
@@ -1694,7 +1983,9 @@
             ? 'Death'
             : type === 'bomb_plants'
               ? 'Bomb Plant'
-              : `${formatUtilitySubtypeLabel(utilSub, isFa)}${isUtilFailed ? ` (${L.utilFailed} — ${describeUtilityFailureReason(pt, L)})` : ''}`,
+              : modelCTooltip
+                ? `${formatUtilitySubtypeLabel(utilSub, isFa)} · ${modelCTooltip}`
+                : `${formatUtilitySubtypeLabel(utilSub, isFa)}${isUtilFailed ? ` (${L.utilFailed} — ${describeUtilityFailureReason(pt, L)})` : ''}`,
         callout ? `@ ${callout}` : '',
         pt.level ? `(${pt.level})` : '',
         w > 1 ? `×${w}` : '',
@@ -1736,20 +2027,26 @@
           ${w > 1 ? `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="10.5" font-weight="900" fill="#1b1203">${w}</text>` : ''}
         </g>`;
       }
-      // utility (typed + optional failed × marker)
+      // utility (typed + Model C outcome halo + optional failed × marker)
       const strokeCol = utilStyle?.stroke || '#38bdf8';
-      const fillCol = isUtilFailed ? 'rgba(239, 68, 68, 0.22)' : (utilStyle?.fill || 'rgba(56,189,248,0.22)');
+      const fillCol = isUtilFailed
+        ? 'rgba(239, 68, 68, 0.22)'
+        : (utilTierStyle?.fill || utilStyle?.fill || 'rgba(56,189,248,0.22)');
       const textCol = utilStyle?.text || '#bae6fd';
+      const tierHalo = utilTierStyle
+        ? `<circle cx="${x}" cy="${y}" r="${(radius + 4.2).toFixed(1)}" fill="none" stroke="${utilTierStyle.stroke}" stroke-width="2.2"${utilTier === 'neutral_insufficient' ? ' stroke-dasharray="3 2.5"' : ''} opacity="0.92"></circle>`
+        : '';
       const arm = Math.max(5.2, radius * 0.52);
       const centerMark = isUtilFailed
         ? `<line x1="${(x - arm).toFixed(1)}" y1="${(y - arm).toFixed(1)}" x2="${(x + arm).toFixed(1)}" y2="${(y + arm).toFixed(1)}" stroke="#ff6b72" stroke-width="2.5" stroke-linecap="round"></line>
            <line x1="${(x + arm).toFixed(1)}" y1="${(y - arm).toFixed(1)}" x2="${(x - arm).toFixed(1)}" y2="${(y + arm).toFixed(1)}" stroke="#ff6b72" stroke-width="2.5" stroke-linecap="round"></line>
            ${w > 1 ? `<text x="${(x + radius + 3).toFixed(1)}" y="${(y - radius + 4).toFixed(1)}" font-size="10.5" font-weight="900" fill="${textCol}" stroke="#090d11" stroke-width="3" paint-order="stroke">${w}</text>` : ''}`
         : `<text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="${w > 1 ? '10' : '8.5'}" font-weight="900" fill="${textCol}">${w > 1 ? w : (utilStyle?.short || 'U')}</text>`;
-      return `<g class="cs2-rm-pt is-utility is-util-${escHtml(utilSub)}${isUtilFailed ? ' is-util-failed' : ''}${isSelected ? ' is-selected' : ''}" data-callout="${escHtml(callout)}" data-pt-type="utility" data-pt-idx="${rawIdx}" data-util-subtype="${escHtml(utilSub)}" data-util-failed="${isUtilFailed ? '1' : '0'}" opacity="${opacity}">
+      return `<g class="cs2-rm-pt is-utility is-util-${escHtml(utilSub)}${utilTier ? ` is-tier-${escHtml(utilTier)}` : ''}${isUtilFailed ? ' is-util-failed' : ''}${isSelected ? ' is-selected' : ''}" data-callout="${escHtml(callout)}" data-pt-type="utility" data-pt-idx="${rawIdx}" data-util-subtype="${escHtml(utilSub)}"${utilTier ? ` data-util-tier="${escHtml(utilTier)}"` : ''} data-util-failed="${isUtilFailed ? '1' : '0'}" opacity="${opacity}">
         <title>${escHtml(titleParts)}</title>
         <circle cx="${x}" cy="${y}" r="${hitR}" fill="rgba(0,0,0,0.001)" class="cs2-rm-hit"></circle>
         ${selRing}
+        ${tierHalo}
         <circle cx="${x}" cy="${y}" r="${radius.toFixed(1)}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2.6" stroke-dasharray="4 2"></circle>
         ${centerMark}
       </g>`;
@@ -2163,6 +2460,7 @@
         <span class="cs2-leg-item"><i class="cs2-glyph is-molly" aria-hidden="true"></i>${escHtml(L.utilMolotov)}</span>
         <span class="cs2-leg-item"><i class="cs2-glyph is-he" aria-hidden="true"></i>${escHtml(L.utilHe)}</span>
         <span class="cs2-leg-item"><i class="cs2-glyph is-util-failed" aria-hidden="true">×</i>${escHtml(L.utilFailed)}</span>
+        ${dataset?.counts?.hasModelC ? UTILITY_TIER_ORDER.map((tier) => `<span class="cs2-leg-item"><i class="cs2-glyph is-tier-${tier}" aria-hidden="true"></i>${escHtml(formatUtilityTierLabel(tier, isFa))}</span>`).join('') : ''}
       </div>
     </aside>`;
   }
@@ -2170,7 +2468,9 @@
   function computeVisibleUtilitySummary(dataset, levelFilter = 'all', viewState = {}) {
     const uList = Array.isArray(dataset?.points?.utility) ? dataset.points.utility : [];
     const byType = createEmptyUtilityTypeMap();
+    const byTier = createEmptyUtilityTierMap();
     const filter = resolveUtilityViewFilter(viewState);
+    let hasModelC = false;
     let total = 0;
     let visible = 0;
     let failed = 0;
@@ -2181,21 +2481,31 @@
       if (levelFilter === 'lower' && pt.level === 'upper') continue;
       const w = Math.max(1, Math.round(Number(pt.count) || 1));
       const sub = normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type);
+      const tier = normalizeUtilityImpactTier(pt.utility_impact_tier);
       const fc = pt.failed ? w : Math.min(w, Math.max(0, Math.round(Number(pt.failed_count) || 0)));
-      const isFailed = Boolean(pt.failed || (fc > 0 && fc >= w));
+      const isFailed = Boolean(pt.failed || tier === 'wasted_failed' || (fc > 0 && fc >= w));
       total += w;
       byType[sub] = (byType[sub] || 0) + w;
+      if (tier) {
+        hasModelC = true;
+        byTier[tier] = (byTier[tier] || 0) + w;
+      }
       if (fc > 0) failed += fc;
       if (filter.subtypes[sub] === false) continue;
+      if (filter.tierFilter !== 'all' && tier !== filter.tierFilter) continue;
       if (filter.failedOnly && !isFailed) continue;
       visible += w;
     }
-    const isFiltered = Object.values(filter.subtypes).some((v) => v === false) || filter.failedOnly;
-    return { total, visible, failed, byType, isFiltered };
+    const isFiltered =
+      Object.values(filter.subtypes).some((v) => v === false) ||
+      filter.failedOnly ||
+      filter.tierFilter !== 'all';
+    return { total, visible, failed, byType, byTier, hasModelC, isFiltered };
   }
 
   function renderUtilitySubbarHtml(dataset, viewState = {}, radarId = '', isFs = false) {
     const L = defaultLabels();
+    const isFa = getLocale() === 'fa';
     const levelFilter = dataset?.isMultiLevel && ['all', 'upper', 'lower'].includes(viewState.levelFilter)
       ? viewState.levelFilter
       : 'all';
@@ -2221,6 +2531,27 @@
     const failAttr = isFs
       ? `data-fs-util-failed="1"`
       : `data-radar-action="toggle-util-failed" data-radar-id="${escHtml(radarId)}"`;
+    const tierAttr = (tier) => isFs
+      ? `data-fs-util-tier="${tier}"`
+      : `data-radar-action="set-util-tier" data-util-tier="${tier}" data-radar-id="${escHtml(radarId)}"`;
+
+    const tierBarHtml = utilSum.hasModelC
+      ? `<div class="cs2-radar-util-tierbar" role="group" aria-label="${escHtml(L.utilTierFilterAria)}">
+          <button type="button" class="cs2-radar-util-tier-chip is-tier-all${filter.tierFilter === 'all' ? ' active' : ''}" aria-pressed="${filter.tierFilter === 'all'}" ${tierAttr('all')}>
+            <span>${escHtml(L.utilAllTiers)}</span>
+            <b class="tnum">${utilSum.total}</b>
+          </button>
+          ${UTILITY_TIER_ORDER.map((tier) => {
+            const cnt = utilSum.byTier[tier] || 0;
+            const active = filter.tierFilter === tier;
+            return `<button type="button" class="cs2-radar-util-tier-chip is-tier-${tier}${active ? ' active' : ''}" aria-pressed="${active}" ${tierAttr(tier)}>
+              <i class="cs2-glyph is-tier-${tier}" aria-hidden="true"></i>
+              <span>${escHtml(formatUtilityTierLabel(tier, isFa))}</span>
+              <b class="tnum">${cnt}</b>
+            </button>`;
+          }).join('')}
+        </div>`
+      : '';
 
     return `<div class="cs2-radar-util-subbar" role="group" aria-label="${escHtml(L.layerUtility)}">
       ${items.map(([sub, lbl, cls, cnt]) => {
@@ -2236,6 +2567,7 @@
         <span>${escHtml(L.utilFailed)}</span>
         <b class="tnum">${uFailed}</b>
       </button>
+      ${tierBarHtml}
     </div>`;
   }
 
@@ -2387,7 +2719,27 @@
       roundNumber: pt.round_number || null,
       weapon: pt.weapon || null,
     };
-    return { prompt: prompt.slice(0, 880), displayText: `${typeEn} @ ${zone}`, radarFocus };
+    const coachSceneContext = {
+      schema_version: '6.0.0',
+      source_page: opts.sourcePage || 'radar_overview',
+      matchId: dataset?.matchId || opts.matchId || null,
+      roundNumber: pt.round_number != null && Number.isFinite(Number(pt.round_number)) && Number(pt.round_number) > 0
+        ? Math.round(Number(pt.round_number))
+        : null,
+      tick: pt.tick != null && Number.isFinite(Number(pt.tick)) ? Math.round(Number(pt.tick)) : null,
+      sec: pt.sec != null && Number.isFinite(Number(pt.sec)) ? Math.round(Number(pt.sec) * 10) / 10 : null,
+      eventId: pt.event_id || pt.throw_id || pt.id || null,
+      mistakeCode: pt.mistake_code || null,
+      focusPlayerId: viewState?.focusScope === 'player' ? (dataset?.focusPlayerId || opts.focusPlayerId || null) : null,
+      mapName: String(dataset?.mapKey || mapLabel || '') || null,
+      callout: pt.area_callout || null,
+      utilityImpactTier: pt.utility_impact_tier || pt.impact_tier || null,
+      roundOutcomeReason: pt.round_outcome_reason || null,
+      criticalMomentId: pt.critical_moment_id || null,
+      nearbyEvents: [],
+      locale: isFa ? 'fa' : 'en',
+    };
+    return { prompt: prompt.slice(0, 880), displayText: `${typeEn} @ ${zone}`, radarFocus, coachSceneContext };
   }
 
   function buildPositioningCoachQuery(dataset, viewState, evInfo, opts = {}) {
@@ -2431,7 +2783,27 @@
       weapon: pt.weapon || null,
       focus: 'positioning',
     };
-    return { prompt: prompt.slice(0, 920), displayText: `${isFa ? 'جای‌گیری' : 'Positioning'}: ${typeEn} @ ${zone}`, radarFocus };
+    const coachSceneContext = {
+      schema_version: '6.0.0',
+      source_page: opts.sourcePage || 'radar_overview',
+      matchId: dataset?.matchId || opts.matchId || null,
+      roundNumber: pt.round_number != null && Number.isFinite(Number(pt.round_number)) && Number(pt.round_number) > 0
+        ? Math.round(Number(pt.round_number))
+        : null,
+      tick: pt.tick != null && Number.isFinite(Number(pt.tick)) ? Math.round(Number(pt.tick)) : null,
+      sec: pt.sec != null && Number.isFinite(Number(pt.sec)) ? Math.round(Number(pt.sec) * 10) / 10 : null,
+      eventId: pt.event_id || pt.throw_id || pt.id || null,
+      mistakeCode: pt.mistake_code || null,
+      focusPlayerId: viewState?.focusScope === 'player' ? (dataset?.focusPlayerId || opts.focusPlayerId || null) : null,
+      mapName: String(dataset?.mapKey || mapLabel || '') || null,
+      callout: pt.area_callout || null,
+      utilityImpactTier: pt.utility_impact_tier || pt.impact_tier || null,
+      roundOutcomeReason: pt.round_outcome_reason || null,
+      criticalMomentId: pt.critical_moment_id || null,
+      nearbyEvents: [],
+      locale: isFa ? 'fa' : 'en',
+    };
+    return { prompt: prompt.slice(0, 920), displayText: `${isFa ? 'جای‌گیری' : 'Positioning'}: ${typeEn} @ ${zone}`, radarFocus, coachSceneContext };
   }
 
   const LINEUP_THROW_TYPES = ['standing', 'jumpthrow', 'w_jumpthrow', 'running', 'crouch'];
@@ -2691,18 +3063,23 @@
       const isActive = Boolean(selectedEvent && selectedEvent.type === item.type && selectedEvent.idx === item.idx);
       const w = Math.max(1, Number(pt.count) || 1);
       const utilSub = item.type === 'utility' ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : null;
-      const isUtilFailed = item.type === 'utility' && Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= w));
+      const utilTier = item.type === 'utility' ? normalizeUtilityImpactTier(pt.utility_impact_tier) : null;
+      const isUtilFailed = item.type === 'utility' && Boolean(pt.failed || utilTier === 'wasted_failed' || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= w));
       const dotCls = item.type === 'kills'
         ? 'is-kill'
         : item.type === 'deaths'
           ? 'is-death'
           : item.type === 'bomb_plants'
             ? 'is-plant'
-            : isUtilFailed
-              ? 'is-util-failed'
-              : 'is-util';
+            : utilTier
+              ? `is-tier-${utilTier}`
+              : isUtilFailed
+                ? 'is-util-failed'
+                : 'is-util';
       const baseLabel = item.type === 'utility'
-        ? `${formatUtilitySubtypeLabel(utilSub, isFa)}${isUtilFailed ? ' (×)' : ''}`
+        ? utilTier
+          ? `${formatUtilitySubtypeLabel(utilSub, isFa)} · ${formatUtilityTierLabel(utilTier, isFa)}`
+          : `${formatUtilitySubtypeLabel(utilSub, isFa)}${isUtilFailed ? ' (×)' : ''}`
         : (typeLabels[item.type] || item.type);
       const titleText = w > 1 ? `${baseLabel} ×${w}` : baseLabel;
       const metaParts = [];
@@ -2714,7 +3091,7 @@
       if (who) metaParts.push(who);
       else if (pt.weapon) metaParts.push(pt.weapon);
       const roundBadge = pt.round_number ? `<span class="cs2-radar-stack-popover__round tnum">R${escHtml(String(pt.round_number))}</span>` : '';
-      const dotColorStyle = utilSub && !isUtilFailed && UTILITY_SUBTYPE_STYLE[utilSub]?.stroke
+      const dotColorStyle = utilSub && !utilTier && !isUtilFailed && UTILITY_SUBTYPE_STYLE[utilSub]?.stroke
         ? ` style="background:${escHtml(UTILITY_SUBTYPE_STYLE[utilSub].stroke)}"`
         : '';
       return `<button type="button" class="cs2-radar-stack-popover__item${isActive ? ' is-active' : ''}" data-fs-stack-idx="${listIdx}">
@@ -2751,7 +3128,9 @@
       const pt = selectedEvent.point;
       const meta = typeMeta[selectedEvent.type] || typeMeta.kills;
       const utilSub = selectedEvent.type === 'utility' ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : null;
-      const isUtilFailed = selectedEvent.type === 'utility' && Boolean(pt.failed || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= Math.max(1, Number(pt.count) || 1)));
+      const utilTier = selectedEvent.type === 'utility' ? normalizeUtilityImpactTier(pt.utility_impact_tier) : null;
+      const isUtilFailed = selectedEvent.type === 'utility' && Boolean(pt.failed || utilTier === 'wasted_failed' || (Number(pt.failed_count) > 0 && Number(pt.failed_count) >= Math.max(1, Number(pt.count) || 1)));
+      const modelCReasons = utilTier ? sanitizeReasonTags(pt.reason_tags) : [];
       const rows = [];
       if (pt.area_callout) rows.push([isFa ? 'زون' : 'Callout Zone', pt.area_callout, true]);
       if (pt.round_number) rows.push([isFa ? 'راند' : 'Round', `R${pt.round_number}`, true]);
@@ -2778,12 +3157,34 @@
       }
       if (pt.weapon) rows.push([isFa ? 'سلاح' : 'Weapon', pt.weapon, true]);
       if (utilSub) rows.push([isFa ? 'نوع یوتیلیتی' : 'Utility Type', formatUtilitySubtypeLabel(utilSub, isFa), !isFa]);
-      if (isUtilFailed) rows.push([isFa ? 'نتیجه یوتیلیتی' : 'Utility Outcome', `${L.utilFailed} — ${describeUtilityFailureReason(pt, L)}`, false]);
+      if (utilTier) {
+        const scVal = utilTier !== 'neutral_insufficient' && toFinite(pt.utility_score) !== null
+          ? `${Math.round(toFinite(pt.utility_score))} / 100`
+          : '—';
+        rows.push([L.utilScoreLabel, scVal, true]);
+        if (pt.utility_confidence) rows.push([L.utilConfidenceLabel, formatUtilityConfidenceLabel(pt.utility_confidence, isFa), false]);
+        if (pt.evidence?.delay_sec != null && Number(pt.evidence.delay_sec) > 0) {
+          rows.push([isFa ? 'تأخیر ایجادشده' : 'Delay Caused', `${Number(pt.evidence.delay_sec).toFixed(1)} s`, true]);
+        }
+        if (pt.evidence?.enemy_nearby_count != null && Number(pt.evidence.enemy_nearby_count) > 0) {
+          rows.push([isFa ? 'حریفان نزدیک' : 'Nearby Enemies', `${Math.round(Number(pt.evidence.enemy_nearby_count))}`, true]);
+        }
+      } else if (isUtilFailed) {
+        rows.push([isFa ? 'نتیجه یوتیلیتی' : 'Utility Outcome', `${L.utilFailed} — ${describeUtilityFailureReason(pt, L)}`, false]);
+      }
       if (pt.enemies_blinded != null) rows.push([isFa ? 'دشمن فلش‌شده' : 'Enemies Blinded', `${pt.enemies_blinded}`, true]);
       if (pt.teammates_blinded != null && pt.teammates_blinded > 0) rows.push([isFa ? 'هم‌تیمی فلش‌شده' : 'Teammates Blinded', `${pt.teammates_blinded}`, true]);
       if (pt.damage != null && (pt.damage > 0 || selectedEvent.type === 'utility')) rows.push([isFa ? 'دمیج' : 'Damage', `${pt.damage}`, true]);
       if (pt.count > 1) rows.push([isFa ? 'تعداد در این نقطه' : 'Stacked Events', `×${pt.count}`, true]);
       rows.push([isFa ? 'مختصات رادار' : 'Coordinates', `${Math.round(pt.radar_x)}, ${Math.round(pt.radar_y)}`, true]);
+
+      const modelCReasonsHtml = modelCReasons.length
+        ? `<div class="cs2-radar-fs__reasons" aria-label="${escHtml(L.utilReasonsLabel)}">
+            ${modelCReasons.map((tag) => `<span class="cs2-radar-fs__reason-chip">${escHtml(formatUtilityReasonTag(tag, isFa))}</span>`).join('')}
+          </div>`
+        : (utilTier === 'neutral_insufficient'
+            ? `<p class="cs2-radar-fs__reasons-note">${escHtml(L.utilNoScoreNote)}</p>`
+            : '');
 
       const clusterMembers = Array.isArray(pt.members) && pt.members.length > 1 ? pt.members : null;
       const palette = CLUSTER_VECTOR_PALETTE[selectedEvent.type] || CLUSTER_VECTOR_PALETTE.kills;
@@ -2929,7 +3330,7 @@
 
       return `<aside class="cs2-radar-fs__side" aria-label="${escHtml(isFa ? 'جزئیات رویداد' : 'Event details')}">
         <div class="cs2-radar-fs__side-head">
-          <span class="cs2-radar-fs__badge ${isUtilFailed ? 'is-util-failed' : meta.cls}">${escHtml(isUtilFailed ? `${formatUtilitySubtypeLabel(utilSub, isFa)} · ${L.utilFailed}` : (isFa ? meta.fa : meta.en))}</span>
+          <span class="cs2-radar-fs__badge ${utilTier ? `is-tier-${escHtml(utilTier)}` : (isUtilFailed ? 'is-util-failed' : meta.cls)}">${escHtml(utilTier ? `${formatUtilitySubtypeLabel(utilSub, isFa)} · ${formatUtilityTierLabel(utilTier, isFa)}` : (isUtilFailed ? `${formatUtilitySubtypeLabel(utilSub, isFa)} · ${L.utilFailed}` : (isFa ? meta.fa : meta.en)))}</span>
           <button type="button" class="cs2-radar-clear-btn" data-fs-action="clear-event">${escHtml(isFa ? 'بستن' : 'Close')}</button>
         </div>
         <div class="cs2-radar-fs__side-title">
@@ -2940,6 +3341,7 @@
         <dl class="cs2-radar-fs__dl">
           ${rows.map(([k, v, ltr]) => `<div><dt>${escHtml(k)}</dt><dd class="${ltr ? 'dir-ltr' : ''}">${escHtml(v)}</dd></div>`).join('')}
         </dl>
+        ${modelCReasonsHtml}
         ${stackHtml}
         ${(lineupSaveHtml || hasCoach) ? `
           <div class="cs2-radar-fs__actions">
@@ -3046,6 +3448,702 @@
     const order = { plant: 0, defuse: 1, explode: 2, kill: 3 };
     out.sort((a, b) => a.tick - b.tick || (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
     return out;
+  }
+
+  const REPLAY_CRITICAL_MOMENT_KINDS = Object.freeze([
+    'mistake',
+    'utility_fail',
+    'swing',
+    'clutch',
+    'tactical_denial',
+    'untraded_death',
+  ]);
+
+  const REPLAY_CRITICAL_KIND_META = Object.freeze({
+    mistake: Object.freeze({
+      kind: 'mistake',
+      bucket: 'mistake',
+      cssClass: 'is-cm-mistake',
+      color: '#fb7185',
+      fa: 'خطا',
+      en: 'Mistake',
+      i18nKey: 'criticalMoments.kindMistake',
+    }),
+    utility_fail: Object.freeze({
+      kind: 'utility_fail',
+      bucket: 'mistake',
+      cssClass: 'is-cm-utility-fail',
+      color: '#f43f5e',
+      fa: 'یوتیلیتی ناموفق',
+      en: 'Failed Utility',
+      i18nKey: 'criticalMoments.kindUtilityFail',
+    }),
+    swing: Object.freeze({
+      kind: 'swing',
+      bucket: 'swing',
+      cssClass: 'is-cm-swing',
+      color: '#facc15',
+      fa: 'نوسان کلیدی',
+      en: 'Key Swing',
+      i18nKey: 'criticalMoments.kindSwing',
+    }),
+    clutch: Object.freeze({
+      kind: 'clutch',
+      bucket: 'swing',
+      cssClass: 'is-cm-clutch',
+      color: '#c084fc',
+      fa: 'کلاچ',
+      en: 'Clutch',
+      i18nKey: 'criticalMoments.kindClutch',
+    }),
+    tactical_denial: Object.freeze({
+      kind: 'tactical_denial',
+      bucket: 'tactical_denial',
+      cssClass: 'is-cm-tactical-denial',
+      color: '#2dd4bf',
+      fa: 'مهار تاکتیکی',
+      en: 'Tactical Denial',
+      i18nKey: 'criticalMoments.kindTacticalDenial',
+    }),
+    untraded_death: Object.freeze({
+      kind: 'untraded_death',
+      bucket: 'untraded_death',
+      cssClass: 'is-cm-untraded-death',
+      color: '#fb923c',
+      fa: 'مرگ بدون ترید',
+      en: 'Untraded Death',
+      i18nKey: 'criticalMoments.kindUntradedDeath',
+    }),
+  });
+
+  function resolveCriticalMomentsList(deepDocOrList, overviewDoc = null) {
+    if (Array.isArray(deepDocOrList)) {
+      return { hasCriticalMomentsData: true, isLegacyFallback: false, items: deepDocOrList };
+    }
+    const deepArr = deepDocOrList && typeof deepDocOrList === 'object' && Array.isArray(deepDocOrList.critical_moments)
+      ? deepDocOrList.critical_moments
+      : null;
+    if (deepArr) {
+      return { hasCriticalMomentsData: true, isLegacyFallback: false, items: deepArr };
+    }
+    const ovArr = overviewDoc && typeof overviewDoc === 'object' && Array.isArray(overviewDoc.critical_moments)
+      ? overviewDoc.critical_moments
+      : null;
+    if (ovArr) {
+      return { hasCriticalMomentsData: true, isLegacyFallback: false, items: ovArr };
+    }
+    return { hasCriticalMomentsData: false, isLegacyFallback: true, items: [] };
+  }
+
+  function formatCriticalMomentSummary(moment, isFa = false) {
+    if (!moment || typeof moment !== 'object') return '';
+    const key = String(moment.summary_key || moment.summaryKey || '').trim();
+    const params = (moment.summary_params && typeof moment.summary_params === 'object' && !Array.isArray(moment.summary_params))
+      ? moment.summary_params
+      : (moment.summaryParams && typeof moment.summaryParams === 'object' ? moment.summaryParams : {});
+    const i18nRef = globalRef?.CS2I18n;
+    if (key && i18nRef && typeof i18nRef.t === 'function') {
+      const translated = i18nRef.t(key, params, '__MISSING__');
+      if (translated && translated !== '__MISSING__' && translated !== key) {
+        return String(translated);
+      }
+      if (key.startsWith('criticalMoments.mistake_')) {
+        const rawCode = String(params.code || key.slice('criticalMoments.mistake_'.length) || '').replace(/_/g, ' ').trim();
+        const generic = i18nRef.t('criticalMoments.mistakeGeneric', { code: rawCode || 'Tactical' }, '');
+        if (generic && generic !== 'criticalMoments.mistakeGeneric') return String(generic);
+      }
+    }
+    const kind = REPLAY_CRITICAL_KIND_META[moment.kind] ? moment.kind : 'mistake';
+    const meta = REPLAY_CRITICAL_KIND_META[kind];
+    if (kind === 'swing') {
+      const delta = params.delta_pct != null ? Number(params.delta_pct) : moment.evidence_refs?.win_prob_delta_pct;
+      if (Number.isFinite(Number(delta))) {
+        const dStr = `${Number(delta) > 0 ? '+' : ''}${Number(delta)}%`;
+        return isFa ? `نوسان کلیدی احتمال برد (${dStr})` : `Key win-prob swing (${dStr})`;
+      }
+    }
+    if (kind === 'clutch' && params.situation) {
+      return isFa ? `کلاچ ${params.situation}` : `Clutch ${params.situation}`;
+    }
+    if (kind === 'tactical_denial') {
+      const delay = params.delay_sec != null ? Number(params.delay_sec) : null;
+      return delay != null && Number.isFinite(delay)
+        ? (isFa ? `مهار تاکتیکی · تأخیر ${delay}ثانیه` : `Tactical denial · ${delay}s delay`)
+        : (isFa ? meta.fa : meta.en);
+    }
+    if (kind === 'untraded_death') {
+      const el = params.elapsed_sec != null ? Number(params.elapsed_sec) : toFinite(moment.sec);
+      return el != null && Number.isFinite(el)
+        ? (isFa ? `مرگ بدون ترید (${el}ثانیه)` : `Untraded death (${el}s)`)
+        : (isFa ? meta.fa : meta.en);
+    }
+    if (kind === 'mistake') {
+      const code = String(params.code || moment.evidence_refs?.mistake_code || '').replace(/_/g, ' ').trim();
+      if (code) return isFa ? `خطا: ${code}` : `Mistake: ${code}`;
+    }
+    return isFa ? meta.fa : meta.en;
+  }
+
+  function extractReplayCriticalMomentsForRound(deepDocOrList, roundNumber, startTick, endTick, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const overviewDoc = opts.overviewDoc || null;
+    const isFa = Boolean(opts.isFa);
+    const tickRate = Number.isFinite(Number(opts.tickRate)) && Number(opts.tickRate) > 0
+      ? Number(opts.tickRate)
+      : DEFAULT_REPLAY_TICK_RATE;
+    const resolved = resolveCriticalMomentsList(deepDocOrList, overviewDoc);
+    if (!resolved.hasCriticalMomentsData) {
+      return {
+        hasCriticalMomentsData: false,
+        isLegacyFallback: true,
+        totalMatchMoments: 0,
+        moments: [],
+      };
+    }
+    const targetRn = toFinite(roundNumber);
+    const sTick = Number.isFinite(Number(startTick)) ? Number(startTick) : 0;
+    const eTick = Number.isFinite(Number(endTick)) ? Number(endTick) : sTick;
+    const span = Math.max(0, eTick - sTick);
+    const durationSec = Number.isFinite(Number(opts.durationSec)) && Number(opts.durationSec) > 0
+      ? Number(opts.durationSec)
+      : (span > 0 && tickRate > 0 ? span / tickRate : 0);
+    const i18nRef = globalRef?.CS2I18n;
+
+    const moments = [];
+    for (let i = 0; i < resolved.items.length; i += 1) {
+      const cm = resolved.items[i];
+      if (!cm || typeof cm !== 'object') continue;
+      const rn = toFinite(cm.round_number ?? cm.roundNumber);
+      if (targetRn !== null && rn !== targetRn) continue;
+
+      const rawTick = toFinite(cm.tick);
+      const rawSec = toFinite(cm.sec);
+      let resolvedTick = rawTick !== null && rawTick >= 0 ? Math.round(rawTick) : null;
+      if (resolvedTick === null && rawSec !== null && rawSec >= 0 && tickRate > 0 && Number.isFinite(sTick)) {
+        resolvedTick = Math.round(sTick + rawSec * tickRate);
+      }
+
+      let ratio = null;
+      if (resolvedTick !== null && span > 0) {
+        ratio = Math.max(0, Math.min(1, (resolvedTick - sTick) / span));
+      } else if (rawSec !== null && rawSec >= 0 && durationSec > 0) {
+        ratio = Math.max(0, Math.min(1, rawSec / durationSec));
+      }
+      if (ratio === null || !Number.isFinite(ratio)) continue;
+
+      const rawKind = String(cm.kind || 'mistake').trim().toLowerCase();
+      const meta = REPLAY_CRITICAL_KIND_META[rawKind] || REPLAY_CRITICAL_KIND_META.mistake;
+      const sevRaw = String(cm.severity || 'medium').trim().toLowerCase();
+      const severity = sevRaw === 'high' || sevRaw === 'low' ? sevRaw : 'medium';
+      const kindLabel = i18nRef && typeof i18nRef.t === 'function'
+        ? i18nRef.t(meta.i18nKey, undefined, isFa ? meta.fa : meta.en)
+        : (isFa ? meta.fa : meta.en);
+      const summaryText = formatCriticalMomentSummary(cm, isFa);
+      const callout = cm.callout ? String(cm.callout).trim().slice(0, 64) : '';
+      const id = String(cm.id || `cm_r${rn ?? 0}_${meta.kind}_${resolvedTick ?? Math.round(ratio * 1000)}_${i}`).slice(0, 96);
+
+      moments.push({
+        id,
+        roundNumber: rn,
+        tick: resolvedTick,
+        sec: rawSec !== null && rawSec >= 0 ? Math.round(rawSec * 10) / 10 : (resolvedTick !== null && tickRate > 0 ? Math.round(((resolvedTick - sTick) / tickRate) * 10) / 10 : null),
+        ratio: Math.round(ratio * 10000) / 10000,
+        kind: meta.kind,
+        bucket: meta.bucket,
+        cssClass: meta.cssClass,
+        color: meta.color,
+        severity,
+        callout,
+        playerId: cm.player_id ? String(cm.player_id) : null,
+        side: cm.side === 'CT' || cm.side === 'T' ? cm.side : null,
+        summaryKey: cm.summary_key ? String(cm.summary_key) : null,
+        summaryParams: cm.summary_params && typeof cm.summary_params === 'object' ? cm.summary_params : {},
+        confidence: cm.confidence === 'high' || cm.confidence === 'low' ? cm.confidence : 'medium',
+        score: toFinite(cm.score),
+        evidenceRefs: cm.evidence_refs && typeof cm.evidence_refs === 'object' ? cm.evidence_refs : {},
+        kindLabel,
+        label: summaryText || kindLabel,
+      });
+    }
+
+    moments.sort((a, b) => {
+      const ta = a.tick != null ? a.tick : Number.MAX_SAFE_INTEGER;
+      const tb = b.tick != null ? b.tick : Number.MAX_SAFE_INTEGER;
+      if (ta !== tb) return ta - tb;
+      if (a.ratio !== b.ratio) return a.ratio - b.ratio;
+      return a.id.localeCompare(b.id);
+    });
+
+    return {
+      hasCriticalMomentsData: true,
+      isLegacyFallback: false,
+      totalMatchMoments: resolved.items.length,
+      moments,
+    };
+  }
+
+  const REPLAY_AUTO_PAUSE_STORAGE_KEY = 'cs2_replay_auto_pause_critical';
+
+  function loadReplayAutoPausePreference(defaultVal = true, storageObj = null) {
+    try {
+      const st = storageObj || (typeof localStorage !== 'undefined' ? localStorage : null);
+      if (!st || typeof st.getItem !== 'function') return Boolean(defaultVal);
+      const raw = st.getItem(REPLAY_AUTO_PAUSE_STORAGE_KEY);
+      if (raw === null || raw === undefined || raw === '') return Boolean(defaultVal);
+      const norm = String(raw).trim().toLowerCase();
+      if (norm === '0' || norm === 'false' || norm === 'off') return false;
+      if (norm === '1' || norm === 'true' || norm === 'on') return true;
+      return Boolean(defaultVal);
+    } catch {
+      return Boolean(defaultVal);
+    }
+  }
+
+  function saveReplayAutoPausePreference(enabled, storageObj = null) {
+    const cleanBool = Boolean(enabled);
+    try {
+      const st = storageObj || (typeof localStorage !== 'undefined' ? localStorage : null);
+      if (st && typeof st.setItem === 'function') {
+        st.setItem(REPLAY_AUTO_PAUSE_STORAGE_KEY, cleanBool ? '1' : '0');
+      }
+    } catch {
+      // Ignore storage quota/private mode errors safely
+    }
+    return cleanBool;
+  }
+
+  function findAdjacentCriticalMoment(moments, currentTick, direction = 'next', toleranceTicks = 8) {
+    const list = Array.isArray(moments) ? moments : [];
+    if (!list.length) return null;
+    const cur = Number.isFinite(Number(currentTick)) ? Number(currentTick) : 0;
+    const tol = Math.max(0, Number(toleranceTicks) || 0);
+    if (direction === 'prev') {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const m = list[i];
+        if (m && m.tick != null && Number.isFinite(Number(m.tick)) && Number(m.tick) < cur - tol) {
+          return m;
+        }
+      }
+      return null;
+    }
+    for (let i = 0; i < list.length; i += 1) {
+      const m = list[i];
+      if (m && m.tick != null && Number.isFinite(Number(m.tick)) && Number(m.tick) > cur + tol) {
+        return m;
+      }
+    }
+    return null;
+  }
+
+  function formatPauseCardNumber(val, isFa) {
+    if (val === null || val === undefined || val === '') return '';
+    const s = String(val);
+    return isFa ? s.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]) : s;
+  }
+
+  function buildCriticalMomentPauseCardModel(moment, opts = {}) {
+    if (!moment || typeof moment !== 'object') return null;
+    const isFa = opts.isFa !== undefined ? Boolean(opts.isFa) : getLocale() === 'fa';
+    const rawKind = String(moment.kind || 'mistake').trim().toLowerCase();
+    const meta = REPLAY_CRITICAL_KIND_META[rawKind] || REPLAY_CRITICAL_KIND_META.mistake;
+    const i18nRef = globalRef?.CS2I18n;
+    const tr = (key, params, fallback) => {
+      if (i18nRef && typeof i18nRef.t === 'function') {
+        const out = i18nRef.t(key, params || {}, '__MISSING__');
+        if (out && out !== '__MISSING__' && out !== key) return String(out);
+      }
+      return formatLabelTpl(fallback, params || {});
+    };
+
+    const roundNumber = toFinite(moment.roundNumber ?? moment.round_number ?? opts.roundNumber);
+    const tick = toFinite(moment.tick);
+    const sec = toFinite(moment.sec ?? opts.elapsedSec);
+    const clockStr = sec != null && sec >= 0 ? formatReplayClock(sec) : '0:00';
+    const callout = String(moment.callout || '').trim().slice(0, 64);
+    const ev = (moment.evidenceRefs && typeof moment.evidenceRefs === 'object' && !Array.isArray(moment.evidenceRefs))
+      ? moment.evidenceRefs
+      : (moment.evidence_refs && typeof moment.evidence_refs === 'object' && !Array.isArray(moment.evidence_refs) ? moment.evidence_refs : {});
+    const sp = (moment.summaryParams && typeof moment.summaryParams === 'object' && !Array.isArray(moment.summaryParams))
+      ? moment.summaryParams
+      : (moment.summary_params && typeof moment.summary_params === 'object' && !Array.isArray(moment.summary_params) ? moment.summary_params : {});
+
+    const kindLabel = moment.kindLabel || tr(meta.i18nKey, null, isFa ? meta.fa : meta.en);
+    const summary = String(moment.label || formatCriticalMomentSummary(moment, isFa) || kindLabel).trim();
+
+    const confRaw = String(moment.confidence || ev.confidence || 'medium').trim().toLowerCase();
+    const conf = confRaw === 'high' || confRaw === 'low' ? confRaw : 'medium';
+    const confLabel = formatUtilityConfidenceLabel(conf, isFa);
+
+    const utilityScore = toFinite(moment.score ?? ev.utility_score);
+    const utilityTier = normalizeUtilityImpactTier(ev.utility_impact_tier);
+    const rawTags = sanitizeReasonTags(ev.reason_tags).map((tag) => formatUtilityReasonTag(tag, isFa)).filter(Boolean);
+
+    const ovRound = opts.overviewRound && typeof opts.overviewRound === 'object' ? opts.overviewRound : null;
+    const outcomeReason = String(ev.round_outcome_reason || ovRound?.round_outcome_reason || '').trim().toLowerCase();
+
+    const detailParts = [];
+    const mistakeCode = String(ev.mistake_code || sp.code || '').trim();
+    if (mistakeCode) detailParts.push(mistakeCode.replace(/_/g, ' '));
+    if (sp.utility_type || ev.utility_type) {
+      detailParts.push(formatUtilitySubtypeLabel(normalizeUtilitySubtype(sp.utility_type || ev.utility_type), isFa));
+    }
+    if (rawTags.length) detailParts.push(rawTags.slice(0, 2).join(isFa ? '، ' : ', '));
+    if (ev.buy_tier) detailParts.push(String(ev.buy_tier).replace(/_/g, ' '));
+    if (toFinite(ev.time_left_sec) != null) {
+      detailParts.push(isFa ? `${formatPauseCardNumber(Math.round(Number(ev.time_left_sec)), true)} ثانیه مانده` : `${Math.round(Number(ev.time_left_sec))}s left`);
+    }
+    if (ev.man_diff != null && Number.isFinite(Number(ev.man_diff))) {
+      const md = Number(ev.man_diff);
+      detailParts.push(md === 0 ? (isFa ? 'نفرات برابر' : 'Even players') : `${md > 0 ? '+' : ''}${md}`);
+    }
+    if (toFinite(sp.delay_sec ?? ev.delay_sec) != null) {
+      const dSec = Math.round(Number(sp.delay_sec ?? ev.delay_sec) * 10) / 10;
+      detailParts.push(isFa ? `${formatPauseCardNumber(dSec, true)} ثانیه تأخیر` : `${dSec}s delay`);
+    }
+    if (toFinite(ev.teammate_nearest_m) != null) {
+      const distM = Math.round(Number(ev.teammate_nearest_m));
+      detailParts.push(isFa ? `نزدیک‌ترین هم‌تیمی ${formatPauseCardNumber(distM, true)}متر` : `nearest teammate ${distM}m`);
+    }
+    if (sp.situation) detailParts.push(String(sp.situation));
+    if (toFinite(sp.delta_pct ?? ev.win_prob_delta_pct) != null) {
+      const dp = Math.round(Number(sp.delta_pct ?? ev.win_prob_delta_pct) * 10) / 10;
+      detailParts.push(`${dp > 0 ? '+' : ''}${dp}%`);
+    }
+    if (outcomeReason) detailParts.push(outcomeReason.replace(/_/g, ' '));
+    const detailStr = Array.from(new Set(detailParts.filter(Boolean))).slice(0, 3).join(' · ') || (callout || kindLabel);
+
+    let cause = '';
+    if (meta.kind === 'mistake') {
+      cause = tr('radarReplay.pauseCardCauseMistake', { detail: detailStr }, isFa ? 'خطای تاکتیکی ثبت‌شده در زمینهٔ راند ({detail}).' : 'Tactical mistake flagged in round context ({detail}).');
+    } else if (meta.kind === 'utility_fail') {
+      cause = tr('radarReplay.pauseCardCauseUtilityFail', { detail: detailStr }, isFa ? 'یوتیلیتی بدون اثر مطلوب طبق Model C ({detail}).' : 'Low-impact utility classified by Model C ({detail}).');
+    } else if (meta.kind === 'tactical_denial') {
+      cause = tr('radarReplay.pauseCardCauseDenial', { detail: detailStr }, isFa ? 'مهار فضا یا توقف زمان‌بندی حریف ({detail}).' : 'Choke denial or enemy push delayed ({detail}).');
+    } else if (meta.kind === 'untraded_death') {
+      cause = tr('radarReplay.pauseCardCauseUntraded', { detail: detailStr }, isFa ? 'مرگ بدون امکان ترید هم‌تیمی در پنجرهٔ راند ({detail}).' : 'Untraded death outside teammate support window ({detail}).');
+    } else if (meta.kind === 'clutch') {
+      cause = tr('radarReplay.pauseCardCauseClutch', { detail: detailStr }, isFa ? 'موقعیت کلاچ تعیین‌کننده در نتیجهٔ راند ({detail}).' : 'Decisive clutch duel affecting round outcome ({detail}).');
+    } else if (meta.kind === 'swing') {
+      cause = tr('radarReplay.pauseCardCauseSwing', { detail: detailStr }, isFa ? 'چرخش محسوس احتمال برد راند ({detail}).' : 'Significant round win-probability swing ({detail}).');
+    } else {
+      cause = tr('radarReplay.pauseCardCauseFallback', { detail: detailStr }, isFa ? 'لحظهٔ حساس ثبت‌شده روی نقشهٔ راند.' : 'Critical tactical moment captured on this round.');
+    }
+
+    const metaItems = [];
+    const clockLocalized = formatPauseCardNumber(clockStr, isFa);
+    if (roundNumber != null) {
+      metaItems.push(
+        tr(
+          'radarReplay.pauseCardRoundMeta',
+          { round: formatPauseCardNumber(roundNumber, isFa), time: clockLocalized },
+          isFa ? `راند ${formatPauseCardNumber(roundNumber, true)} · ${clockLocalized}` : `Round ${roundNumber} · ${clockStr}`
+        )
+      );
+    } else {
+      metaItems.push(clockLocalized);
+    }
+    if (callout) metaItems.push(callout);
+    metaItems.push(tr('radarReplay.pauseCardConfidence', { conf: confLabel }, isFa ? `اطمینان: ${confLabel}` : `Confidence: ${confLabel}`));
+    if (meta.kind === 'utility_fail' || meta.kind === 'tactical_denial' || utilityTier || utilityScore != null) {
+      if (utilityTier === 'neutral_insufficient' || utilityScore == null) {
+        metaItems.push(tr('radarReplay.pauseCardModelCInsufficient', null, isFa ? 'Model C: شواهد مکانی ناکافی (null)' : 'Model C: Insufficient spatial evidence (null)'));
+      } else {
+        const sTxt = formatPauseCardNumber(Math.round(utilityScore), isFa);
+        metaItems.push(tr('radarReplay.pauseCardModelC', { score: sTxt }, isFa ? `Model C: ${sTxt}/100` : `Model C: ${sTxt}/100`));
+      }
+    }
+
+    const title = callout ? `${kindLabel} · ${callout}` : kindLabel;
+
+    return {
+      id: String(moment.id || `cm_r${roundNumber ?? 0}_${tick ?? 0}`),
+      kind: meta.kind,
+      kindLabel,
+      cssClass: moment.cssClass || meta.cssClass,
+      color: moment.color || meta.color,
+      severity: moment.severity === 'high' || moment.severity === 'low' ? moment.severity : 'medium',
+      confidence: conf,
+      confidenceLabel: confLabel,
+      utilityScore: utilityTier === 'neutral_insufficient' ? null : utilityScore,
+      utilityTier,
+      roundNumber,
+      tick,
+      sec,
+      clockStr,
+      callout,
+      title,
+      summary,
+      cause,
+      causeLabel: tr('radarReplay.pauseCardCauseLabel', null, isFa ? 'علت تاکتیکی (فاز ۳):' : 'Tactical cause (Phase 3):'),
+      metaItems,
+    };
+  }
+
+  function buildCriticalMomentCoachQuery(moment, dataset, frameOrCtx = {}, opts = {}) {
+    if (!moment || typeof moment !== 'object') return null;
+    const isFa = opts.isFa !== undefined
+      ? Boolean(opts.isFa)
+      : (opts.locale === 'en' ? false : (opts.locale === 'fa' ? true : getLocale() === 'fa'));
+    const locale = isFa ? 'fa' : 'en';
+    const model = buildCriticalMomentPauseCardModel(moment, {
+      isFa,
+      roundNumber: frameOrCtx?.roundNumber ?? opts.roundNumber,
+      elapsedSec: frameOrCtx?.elapsedSec ?? opts.elapsedSec,
+      overviewRound: opts.overviewRound || null,
+    });
+    if (!model) return null;
+
+    const mapKey = normalizeMapKey(opts.mapName || dataset?.mapKey || dataset?.mapLabel || '') || '';
+    const mapLabel = String(dataset?.mapLabel || mapKey || 'Map').trim();
+    const ev = (moment.evidenceRefs && typeof moment.evidenceRefs === 'object') ? moment.evidenceRefs : (moment.evidence_refs || {});
+    const sp = (moment.summaryParams && typeof moment.summaryParams === 'object') ? moment.summaryParams : (moment.summary_params || {});
+    const rawEvents = Array.isArray(opts.rawRound?.events) ? opts.rawRound.events : [];
+    const targetTick = model.tick != null ? model.tick : toFinite(frameOrCtx?.tick);
+    const nearbyEvents = [];
+    for (let i = 0; i < rawEvents.length && nearbyEvents.length < 4; i += 1) {
+      const rev = rawEvents[i];
+      if (!rev || typeof rev !== 'object') continue;
+      const evTick = toFinite(rev.tick);
+      if (targetTick != null && evTick != null && Math.abs(evTick - targetTick) > 256) continue;
+      const kindStr = String(rev.type || rev.event || '').trim().toLowerCase();
+      if (!kindStr) continue;
+      nearbyEvents.push({
+        event_id: rev.event_id ? String(rev.event_id) : null,
+        type: kindStr,
+        tick: evTick,
+        sec: toFinite(rev.sec ?? rev.elapsed_seconds),
+        callout: rev.callout || rev.area_callout || model.callout || null,
+        player_id: rev.player_id || rev.attacker_id || rev.victim_id || null,
+        side: rev.side === 'CT' || rev.side === 'T' ? rev.side : null,
+      });
+    }
+
+    const focusPlayerId = moment.playerId || moment.player_id || opts.focusPlayerId || dataset?.focusPlayerId || null;
+    const mistakeCodeRaw = ev.mistake_code || sp.code || null;
+    const coachSceneContext = {
+      schema_version: '6.0.0',
+      source_page: 'replay_2d',
+      matchId: dataset?.matchId || opts.matchId || null,
+      roundNumber: model.roundNumber,
+      tick: model.tick,
+      sec: model.sec,
+      eventId: ev.event_id ? String(ev.event_id) : model.id,
+      mistakeCode: mistakeCodeRaw ? String(mistakeCodeRaw).toUpperCase() : null,
+      focusPlayerId: focusPlayerId ? String(focusPlayerId) : null,
+      mapName: mapKey || String(dataset?.mapLabel || '') || null,
+      callout: model.callout || null,
+      utilityImpactTier: model.utilityTier || null,
+      roundOutcomeReason: ev.round_outcome_reason || opts.overviewRound?.round_outcome_reason || null,
+      criticalMomentId: model.id,
+      nearbyEvents,
+      locale,
+    };
+
+    const radarFocus = {
+      mode: 'single',
+      mapKey,
+      mapName: mapLabel,
+      areaCallout: model.callout || mapLabel,
+      deckLevel: 'all',
+      focusScope: 'player',
+      activeLayers: ['kills', 'deaths', 'bomb_plants', 'utility'],
+      eventFocus: model.kind,
+      roundNumber: model.roundNumber,
+      tick: model.tick,
+      criticalMomentId: model.id,
+    };
+
+    const rTxt = model.roundNumber != null ? `R${model.roundNumber}` : 'Round';
+    const calloutPart = model.callout ? ` @ ${model.callout}` : '';
+    const prompt = isFa
+      ? `لحظهٔ حساس ${rTxt} (${model.clockStr}${calloutPart}) در نقشهٔ ${mapLabel} را عمیق تحلیل کن: «${model.summary}» | علت فاز ۳: «${model.cause}». بر اساس داده‌های واقعی همین راند (اقتصاد، زمان، فاصلهٔ هم‌تیمی و Model C)، خطای اصلی چه بود و جای‌گیری یا یوتیلیتی اصلاحی دقیق چیست؟`
+      : `Analyze critical moment ${rTxt} (${model.clockStr}${calloutPart}) on ${mapLabel}: "${model.summary}" | Phase 3 cause: "${model.cause}". Using verified match telemetry (economy, timer, teammate distance, Model C), explain why this swung the round and give the exact positioning or utility adjustment.`;
+    const displayText = isFa
+      ? `تحلیل عمیق ${rTxt} (${model.clockStr}${calloutPart}): ${model.kindLabel}`
+      : `Deep Analysis ${rTxt} (${model.clockStr}${calloutPart}): ${model.kindLabel}`;
+
+    return {
+      prompt: prompt.slice(0, 880),
+      displayText,
+      radarFocus,
+      coachSceneContext,
+    };
+  }
+
+  function buildCriticalMomentStratDraft(moment, dataset, frame = null, opts = {}) {
+    if (!moment || typeof moment !== 'object') return null;
+    const isFa = opts.isFa !== undefined ? Boolean(opts.isFa) : getLocale() === 'fa';
+    const mapKey = normalizeMapKey(opts.mapName || dataset?.mapKey || dataset?.mapLabel || 'mirage') || 'de_mirage';
+    const mapSlug = mapKey.replace(/^de_/, '') || 'mirage';
+    const model = buildCriticalMomentPauseCardModel(moment, {
+      isFa,
+      roundNumber: frame?.roundNumber ?? opts.roundNumber,
+      elapsedSec: frame?.elapsedSec ?? opts.elapsedSec,
+      overviewRound: opts.overviewRound || null,
+    });
+    if (!model) return null;
+
+    const focusPlayerId = String(moment.playerId || moment.player_id || opts.focusPlayerId || dataset?.focusPlayerId || '').trim();
+    const framePlayers = Array.isArray(frame?.players) ? frame.players : [];
+    const alivePlayers = framePlayers.filter((p) => p && p.alive !== false && p.radarPos && Number.isFinite(Number(p.radarPos.radar_x)) && Number.isFinite(Number(p.radarPos.radar_y)));
+    const focalPlayer =
+      alivePlayers.find((p) => focusPlayerId && String(p.playerId) === focusPlayerId) ||
+      framePlayers.find((p) => focusPlayerId && String(p.playerId) === focusPlayerId && p.radarPos) ||
+      alivePlayers[0] ||
+      null;
+
+    const rawSide = String(moment.side || focalPlayer?.side || 'T').trim().toUpperCase();
+    const side = rawSide === 'CT' ? 'CT' : 'T';
+
+    const clampBoardPt = (v, fb = 512) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return fb;
+      return Math.max(24, Math.min(1000, Math.round(n * 10) / 10));
+    };
+
+    const calloutCenter = model.callout ? resolveCalloutCenterPixel(mapKey, model.callout) : null;
+    const anchorX = clampBoardPt(focalPlayer?.radarPos?.radar_x ?? calloutCenter?.radar_x, 512);
+    const anchorY = clampBoardPt(focalPlayer?.radarPos?.radar_y ?? calloutCenter?.radar_y, 512);
+    const elements = [];
+
+    const orderedPlayers = [];
+    if (focalPlayer && focalPlayer.radarPos) orderedPlayers.push(focalPlayer);
+    for (const p of alivePlayers) {
+      if (orderedPlayers.length >= 5) break;
+      if (p !== focalPlayer) orderedPlayers.push(p);
+    }
+    const sideCounts = { CT: 0, T: 0 };
+    for (const p of orderedPlayers) {
+      const px = clampBoardPt(p.radarPos?.radar_x, anchorX);
+      const py = clampBoardPt(p.radarPos?.radar_y, anchorY);
+      const pSide = p.side === 'CT' ? 'CT' : 'T';
+      sideCounts[pSide] = Math.min(5, sideCounts[pSide] + 1);
+      elements.push({
+        type: 'player',
+        x: px,
+        y: py,
+        label: `${pSide}${sideCounts[pSide]}`,
+      });
+    }
+    if (!elements.length) {
+      elements.push({
+        type: 'player',
+        x: anchorX,
+        y: anchorY,
+        label: `${side}1`,
+      });
+    }
+
+    const utilTargetX = clampBoardPt(calloutCenter?.radar_x ?? (anchorX > 512 ? anchorX - 68 : anchorX + 68), 512);
+    const utilTargetY = clampBoardPt(calloutCenter?.radar_y ?? (anchorY > 512 ? anchorY - 52 : anchorY + 52), 512);
+    const shiftX = anchorX > 512 ? -86 : 86;
+    const shiftY = anchorY > 512 ? -64 : 64;
+    const fixX2 = clampBoardPt(anchorX + shiftX);
+    const fixY2 = clampBoardPt(anchorY + shiftY);
+
+    if (model.kind === 'utility_fail' || model.kind === 'tactical_denial') {
+      const evSub = normalizeUtilitySubtype(moment.summaryParams?.utility_type || moment.evidenceRefs?.utility_type);
+      const stratUtil = evSub === 'flashbang' ? 'flash' : evSub === 'molotov_inc' ? 'molotov' : evSub === 'hegrenade' ? 'he' : 'smoke';
+      elements.push({
+        type: stratUtil,
+        x: utilTargetX,
+        y: utilTargetY,
+        label: model.callout ? model.callout.slice(0, 20) : (isFa ? 'هدف اصلاح' : 'Fix Spot'),
+      });
+      elements.push({
+        type: 'arrow',
+        x: anchorX,
+        y: anchorY,
+        x2: Math.hypot(utilTargetX - anchorX, utilTargetY - anchorY) >= 24 ? utilTargetX : fixX2,
+        y2: Math.hypot(utilTargetX - anchorX, utilTargetY - anchorY) >= 24 ? utilTargetY : fixY2,
+        label: isFa ? 'پرتاب اصلاحی' : 'Adjusted Line',
+      });
+    } else {
+      elements.push({
+        type: 'arrow',
+        x: anchorX,
+        y: anchorY,
+        x2: fixX2,
+        y2: fixY2,
+        label: isFa ? 'جابه‌جایی اصلاحی' : 'Reposition / Trade',
+      });
+      if (model.callout) {
+        elements.push({
+          type: 'smoke',
+          x: clampBoardPt((utilTargetX + fixX2) / 2),
+          y: clampBoardPt((utilTargetY + fixY2) / 2),
+          label: isFa ? 'کاور' : 'Cover',
+        });
+      }
+    }
+
+    const rTag = model.roundNumber != null ? `R${model.roundNumber}` : 'Replay';
+    const titleBase = model.callout ? `${rTag} · ${model.callout}` : `${rTag} · ${model.kindLabel}`;
+    const title = (isFa ? `اصلاح تاکتیکی ${titleBase}` : `Tactical Fix ${titleBase}`).slice(0, 96);
+    const notes = `${model.summary}\n${model.causeLabel} ${model.cause}`.slice(0, 580);
+
+    return {
+      mapSlug,
+      side,
+      title,
+      notes,
+      elements,
+      sourceContext: {
+        source_page: 'replay_2d',
+        matchId: dataset?.matchId || opts.matchId || null,
+        roundNumber: model.roundNumber,
+        tick: model.tick,
+        sec: model.sec,
+        criticalMomentId: model.id,
+        callout: model.callout || null,
+      },
+    };
+  }
+
+  function renderReplayCriticalPauseCardHtml(moment, opts = {}) {
+    if (!moment || typeof moment !== 'object' || opts.dismissed) return '';
+    const isFa = opts.isFa !== undefined ? Boolean(opts.isFa) : getLocale() === 'fa';
+    const model = buildCriticalMomentPauseCardModel(moment, { ...opts, isFa });
+    if (!model) return '';
+
+    const i18nRef = globalRef?.CS2I18n;
+    const tr = (key, fallback) => {
+      if (i18nRef && typeof i18nRef.t === 'function') {
+        const out = i18nRef.t(key, undefined, '__MISSING__');
+        if (out && out !== '__MISSING__' && out !== key) return String(out);
+      }
+      return fallback;
+    };
+
+    const cardAria = tr('radarReplay.pauseCardAria', isFa ? 'کارت توضیح لحظهٔ حساس بازپخش' : 'Replay critical moment summary card');
+    const closeLbl = tr('radarReplay.pauseCardClose', isFa ? 'بستن کارت لحظه' : 'Dismiss moment card');
+    const resumeLbl = tr('radarReplay.pauseCardResume', isFa ? 'ادامه پخش' : 'Resume Playback');
+    const coachLbl = tr('radarReplay.pauseCardCoach', isFa ? 'تحلیل عمیق مربی' : 'Deep Coach Analysis');
+    const stratLbl = tr('radarReplay.pauseCardStratBoard', isFa ? 'نمایش اصلاح روی تخته تاکتیک' : 'Show Fix on Strat Board');
+
+    const hasCoach = opts.hasCoach !== false;
+    const hasStratBoard = opts.hasStratBoard !== false;
+    const metaHtml = model.metaItems
+      .map((item) => `<span>${escHtml(item)}</span>`)
+      .join('<span class="cs2-radar-cm-card__sep" aria-hidden="true">·</span>');
+
+    return `<aside class="cs2-radar-cm-card ${escHtml(model.cssClass)}" data-fs-cm-card="${escHtml(model.id)}" data-cm-kind="${escHtml(model.kind)}" role="region" aria-label="${escHtml(cardAria)}" dir="${isFa ? 'rtl' : 'ltr'}">
+      <div class="cs2-radar-cm-card__head">
+        <div class="cs2-radar-cm-card__kind">
+          <i class="cs2-radar-replay-cm-swatch ${escHtml(model.cssClass)}" aria-hidden="true"></i>
+          <strong>${escHtml(model.kindLabel)}</strong>
+        </div>
+        <button type="button" class="cs2-radar-cm-card__close" data-fs-replay-action="dismiss-pause-card" title="${escHtml(closeLbl)}" aria-label="${escHtml(closeLbl)}">✕</button>
+      </div>
+      <div class="cs2-radar-cm-card__meta tnum">${metaHtml}</div>
+      <h4 class="cs2-radar-cm-card__title">${escHtml(model.summary)}</h4>
+      <p class="cs2-radar-cm-card__cause"><strong>${escHtml(model.causeLabel)}</strong> <span>${escHtml(model.cause)}</span></p>
+      <div class="cs2-radar-cm-card__actions">
+        <button type="button" class="cs2-radar-cm-card__btn is-primary" data-fs-replay-action="resume-from-card">${escHtml(resumeLbl)}</button>
+        <button type="button" class="cs2-radar-cm-card__btn is-secondary" data-fs-replay-action="ask-critical-moment"${hasCoach ? '' : ' disabled'}>${escHtml(coachLbl)}</button>
+        <button type="button" class="cs2-radar-cm-card__btn is-secondary" data-fs-replay-action="open-critical-strat"${hasStratBoard ? '' : ' disabled'}>${escHtml(stratLbl)}</button>
+      </div>
+    </aside>`;
   }
 
   function extractReplayCombatBurstRanges(round, startTick, endTick, options = {}) {
@@ -3508,6 +4606,10 @@
     const adaptiveHz = Boolean(opts.adaptiveHz);
     const isCombatBurst = Boolean(opts.isCombatBurst);
     const burstRanges = Array.isArray(opts.burstRanges) ? opts.burstRanges : [];
+    const criticalMoments = Array.isArray(opts.criticalMoments) ? opts.criticalMoments : [];
+    const criticalMeta = opts.criticalMomentsMeta && typeof opts.criticalMomentsMeta === 'object'
+      ? opts.criticalMomentsMeta
+      : { hasCriticalMomentsData: criticalMoments.length > 0, isLegacyFallback: criticalMoments.length === 0 };
     const winProbData = opts.winProbData && opts.winProbData.available ? opts.winProbData : null;
     const curWinProb = winProbData ? interpolateReplayWinProbAtRatio(winProbData, progress) : null;
     const noFramesLabel = isFa ? 'بدون فریم' : 'no frames';
@@ -3517,7 +4619,7 @@
     const fwdAria = isFa ? '۵ ثانیه جلو' : 'Forward 5 seconds';
     const scrubAria = isFa ? 'خط زمان راند' : 'Round timeline scrubber';
     const i18nRef = globalRef?.CS2I18n;
-    const tReplay = (key, fallback) => (i18nRef && typeof i18nRef.t === 'function' ? i18nRef.t(key, undefined, fallback) : fallback);
+    const tReplay = (key, fallback, params) => (i18nRef && typeof i18nRef.t === 'function' ? i18nRef.t(key, params, fallback) : formatLabelTpl(fallback, params || {}));
     const hzTitle = tReplay('radarReplay.adaptiveHzTitle', isFa ? 'نمونه‌برداری تطبیقی ۶۴ تیک در لحظهٔ درگیری داغ' : 'Adaptive 64Hz sampling during hot combat');
     const wpAria = tReplay('radarReplay.winProbLiveAria', isFa ? 'احتمال برد زندهٔ راند' : 'Live round win probability');
 
@@ -3543,6 +4645,66 @@
       const titleText = `${formatReplayClock(durationSec * (Number(m.ratio) || 0))} · ${m.label || m.kind}`;
       return `<i class="cs2-radar-replay-marker ${kindCls}${sideCls}" style="inset-inline-start:${pct}%" title="${escHtml(titleText)}"></i>`;
     }).join('');
+
+    const activeCriticalMomentId = opts.activeCriticalMoment?.id || opts.activeCriticalMomentId || null;
+    const cmMarkersHtml = criticalMoments.map((cm) => {
+      const pct = Math.max(0, Math.min(100, (Number(cm.ratio) || 0) * 100)).toFixed(2);
+      const meta = REPLAY_CRITICAL_KIND_META[cm.kind] || REPLAY_CRITICAL_KIND_META.mistake;
+      const cssCls = cm.cssClass || meta.cssClass;
+      const sevCls = cm.severity ? ` is-sev-${cm.severity}` : ' is-sev-medium';
+      const activeCls = activeCriticalMomentId && cm.id === activeCriticalMomentId ? ' is-active' : '';
+      const clockStr = formatReplayClock(cm.sec != null ? cm.sec : durationSec * (Number(cm.ratio) || 0));
+      const kindText = cm.kindLabel || (isFa ? meta.fa : meta.en);
+      const calloutPart = cm.callout ? ` @ ${cm.callout}` : '';
+      const summaryPart = cm.label && cm.label !== kindText ? ` — ${cm.label}` : '';
+      const jumpHint = hasReplayFrames
+        ? ` (${tReplay('radarReplay.criticalJumpHint', isFa ? 'برای پرش به {time} کلیک کنید' : 'Click to jump to {time}', { time: clockStr })})`
+        : '';
+      const titleText = `${clockStr} · ${kindText}${calloutPart}${summaryPart}${jumpHint}`;
+      return `<button type="button" class="cs2-radar-replay-cm-pin ${cssCls}${sevCls}${activeCls}" style="inset-inline-start:${pct}%" data-fs-cm-id="${escHtml(cm.id)}" data-fs-cm-kind="${escHtml(cm.kind)}" data-fs-cm-tick="${cm.tick != null ? escHtml(String(cm.tick)) : ''}" data-fs-cm-ratio="${Number(cm.ratio || 0).toFixed(4)}" title="${escHtml(titleText)}" aria-label="${escHtml(titleText)}"${hasReplayFrames ? '' : ' disabled'}></button>`;
+    }).join('');
+
+    const cmLegendStripHtml = (() => {
+      if (criticalMoments.length > 0) {
+        const legendBuckets = [
+          {
+            active: criticalMoments.some((m) => m.kind === 'mistake' || m.kind === 'utility_fail'),
+            cls: 'is-cm-mistake',
+            label: isFa ? 'خطا / یوتیلیتی ناموفق' : 'Mistake / Utility Fail',
+          },
+          {
+            active: criticalMoments.some((m) => m.kind === 'untraded_death'),
+            cls: 'is-cm-untraded-death',
+            label: isFa ? 'مرگ بدون ترید' : 'Untraded Death',
+          },
+          {
+            active: criticalMoments.some((m) => m.kind === 'swing' || m.kind === 'clutch'),
+            cls: 'is-cm-swing',
+            label: isFa ? 'نوسان کلیدی / کلاچ' : 'Key Swing / Clutch',
+          },
+          {
+            active: criticalMoments.some((m) => m.kind === 'tactical_denial'),
+            cls: 'is-cm-tactical-denial',
+            label: isFa ? 'مهار تاکتیکی' : 'Tactical Denial',
+          },
+        ].filter((b) => b.active);
+        const legendTitle = tReplay('radarReplay.criticalLegendLabel', isFa ? 'لحظات حساس' : 'Critical moments');
+        return `<div class="cs2-radar-replay-cm-strip" data-fs-cm-strip="1" data-fs-cm-count="${criticalMoments.length}" dir="${isFa ? 'rtl' : 'ltr'}">
+          <span class="cs2-radar-replay-cm-heading tnum">${escHtml(legendTitle)}: ${criticalMoments.length}</span>
+          ${legendBuckets.map((b) => `<span class="cs2-radar-replay-cm-legend-item"><i class="cs2-radar-replay-cm-swatch ${b.cls}" aria-hidden="true"></i><span>${escHtml(b.label)}</span></span>`).join('<span class="cs2-radar-replay-cm-sep" aria-hidden="true">·</span>')}
+        </div>`;
+      }
+      if (criticalMeta.isLegacyFallback) {
+        const legacyText = tReplay('radarReplay.criticalLegacyNotice', isFa ? 'دموی قدیمی: لحظات حساس ثبت نشده است' : 'Legacy demo: no critical moments recorded');
+        return `<div class="cs2-radar-replay-cm-strip is-legacy" data-fs-cm-strip="1" data-fs-cm-legacy="1" dir="${isFa ? 'rtl' : 'ltr'}">
+          <span class="cs2-radar-replay-cm-muted">${escHtml(legacyText)}</span>
+        </div>`;
+      }
+      const noneRoundText = tReplay('radarReplay.criticalNoneRound', isFa ? 'در این راند لحظهٔ حساسی ثبت نشده است' : 'No critical moments in this round');
+      return `<div class="cs2-radar-replay-cm-strip is-empty-round" data-fs-cm-strip="1" data-fs-cm-count="0" dir="${isFa ? 'rtl' : 'ltr'}">
+        <span class="cs2-radar-replay-cm-muted">${escHtml(noneRoundText)}</span>
+      </div>`;
+    })();
 
     const hzBadgeHtml = adaptiveHz
       ? `<span class="cs2-radar-replay-hz dir-ltr tnum${isCombatBurst ? ' is-active' : ''}" data-fs-replay-hz data-active="${isCombatBurst ? '1' : '0'}" title="${escHtml(hzTitle)}" aria-live="off">64Hz</span>`
@@ -3579,6 +4741,27 @@
         );
     const ghostBtnHtml = `<button type="button" class="cs2-radar-replay-ghost-btn dir-ltr${ghostEnabled ? ' is-active' : ''}" data-fs-replay-action="toggle-ghost" aria-pressed="${ghostEnabled ? 'true' : 'false'}" title="${escHtml(ghostBtnTitle)}"${ghostAvailable ? '' : ' disabled'}>${escHtml(ghostBtnText)}</button>`;
 
+    const autoPauseCritical = opts.autoPauseCritical !== false;
+    const hasRoundMoments = criticalMoments.length > 0;
+    const autoPauseLabel = autoPauseCritical
+      ? tReplay('radarReplay.autoPauseOn', isFa ? 'مکث خودکار: روشن' : 'Auto-pause: ON')
+      : tReplay('radarReplay.autoPauseOff', isFa ? 'مکث خودکار: خاموش' : 'Auto-pause: OFF');
+    const autoPauseTitle = tReplay(
+      'radarReplay.autoPauseTitle',
+      isFa ? 'مکث خودکار روی لحظات حساس هنگام پخش (صفر توکن هوش مصنوعی)' : 'Auto-pause on critical moments during playback (0 AI tokens)'
+    );
+    const prevMomentLabel = tReplay('radarReplay.prevCritical', isFa ? '‹ لحظهٔ قبل' : '‹ Prev Moment');
+    const nextMomentLabel = tReplay('radarReplay.nextCritical', isFa ? 'لحظهٔ بعد ›' : 'Next Moment ›');
+    const prevMomentTitle = tReplay('radarReplay.prevCriticalTitle', isFa ? 'پرش به لحظهٔ حساس قبلی در همین راند' : 'Jump to previous critical moment in this round');
+    const nextMomentTitle = tReplay('radarReplay.nextCriticalTitle', isFa ? 'پرش به لحظهٔ حساس بعدی در همین راند' : 'Jump to next critical moment in this round');
+    const canJumpPrev = hasReplayFrames && hasRoundMoments && Boolean(opts.canPrevCritical ?? true);
+    const canJumpNext = hasReplayFrames && hasRoundMoments && Boolean(opts.canNextCritical ?? true);
+    const criticalControlsHtml = `<div class="cs2-radar-replay-cm-controls" role="group" aria-label="${escHtml(tReplay('radarReplay.criticalLegendLabel', isFa ? 'لحظات حساس' : 'Critical moments'))}">
+      <button type="button" class="cs2-radar-replay-cm-auto-btn${autoPauseCritical ? ' is-active' : ''}" data-fs-replay-action="toggle-auto-pause" aria-pressed="${autoPauseCritical ? 'true' : 'false'}" title="${escHtml(autoPauseTitle)}">${escHtml(autoPauseLabel)}</button>
+      <button type="button" class="cs2-radar-replay-btn cs2-radar-replay-cm-nav-btn" data-fs-replay-action="prev-critical" title="${escHtml(prevMomentTitle)}" aria-label="${escHtml(prevMomentTitle)}"${canJumpPrev ? '' : ' disabled'}>${escHtml(prevMomentLabel)}</button>
+      <button type="button" class="cs2-radar-replay-btn cs2-radar-replay-cm-nav-btn" data-fs-replay-action="next-critical" title="${escHtml(nextMomentTitle)}" aria-label="${escHtml(nextMomentTitle)}"${canJumpNext ? '' : ' disabled'}>${escHtml(nextMomentLabel)}</button>
+    </div>`;
+
     const wpText = curWinProb ? formatReplayWinProbBadgeText(curWinProb) : '';
     const wpSideCls = curWinProb ? (curWinProb.ctProbPct >= curWinProb.tProbPct ? 'is-ct' : 'is-t') : '';
     const winProbWrapHtml = winProbData
@@ -3614,17 +4797,20 @@
           ${hzBadgeHtml}
           ${ghostBtnHtml}
         </div>
+        ${criticalControlsHtml}
         <div class="cs2-radar-replay-speed-seg dir-ltr" role="group" aria-label="${escHtml(isFa ? 'سرعت پخش' : 'Playback speed')}">
           ${speedButtonsHtml}
         </div>
       </div>
       <div class="cs2-radar-replay-timeline-row${winProbData ? ' has-winprob' : ''}" dir="ltr">
-        <div class="cs2-radar-replay-timeline" dir="ltr">
+        <div class="cs2-radar-replay-timeline${criticalMoments.length ? ' has-critical-moments' : ''}" dir="ltr">
           <div class="cs2-radar-replay-markers" aria-hidden="true">${burstBandsHtml}${markersHtml}</div>
+          ${cmMarkersHtml ? `<div class="cs2-radar-replay-cm-markers" role="group" aria-label="${escHtml(tReplay('radarReplay.criticalLegendLabel', isFa ? 'لحظات حساس' : 'Critical moments'))}" data-active-cm-id="${activeCriticalMomentId ? escHtml(activeCriticalMomentId) : ''}">${cmMarkersHtml}</div>` : ''}
           <input type="range" class="cs2-radar-replay-scrubber" data-fs-replay-scrubber min="0" max="1000" step="1" value="${sliderVal}" aria-label="${escHtml(scrubAria)}"${hasReplayFrames ? '' : ' disabled'} />
         </div>
         ${winProbWrapHtml}
       </div>
+      ${cmLegendStripHtml}
       ${emptyNoticeHtml}
     </div>`;
   }
@@ -3638,6 +4824,7 @@
     const L = defaultLabels();
     const counts = dataset.counts || { kills: 0, deaths: 0, bomb_plants: 0, utility: 0, total: 0 };
     const hasCoach = typeof callbacks.onAskCoach === 'function';
+    const hasStratBoard = typeof callbacks.onOpenStratBoard === 'function';
     const hasSaveLineup = typeof callbacks.onSaveLineup === 'function';
     const savedLineupKeys = new Set(Array.isArray(callbacks.savedLineupKeys) ? callbacks.savedLineupKeys.map((k) => String(k || '')) : []);
     const deepDoc = callbacks.deepDoc || callbacks.replayDoc || null;
@@ -3648,6 +4835,8 @@
     let replayEngine = externalReplayEngine;
     let ownsReplayEngine = false;
     let currentReplayFrame = null;
+    let dismissedPauseMomentId = null;
+    let lastPauseCardKey = '';
     let isScrubbing = false;
     let scale = 1;
     let tx = 0;
@@ -3726,6 +4915,7 @@
       return list.find((r) => Number(r?.round_number) === Number(roundNumber)) || null;
     };
 
+    let autoPauseCriticalEnabled = loadReplayAutoPausePreference(true);
     let ghostEnabled = Boolean(callbacks.initialGhostEnabled);
     let cachedGhostRound = null;
     let cachedGhostData = null;
@@ -3797,6 +4987,35 @@
           wpDot.setAttribute('cy', String(Math.round((100 - wp.ctProbPct) * 10) / 10));
         }
       }
+      const activeCmId = frame?.activeCriticalMoment?.id || null;
+      const cmPins = modal.querySelectorAll('[data-fs-cm-id]');
+      if (cmPins && cmPins.length) {
+        const curTick = Number(frame?.tick);
+        cmPins.forEach((pin) => {
+          const pId = pin.getAttribute('data-fs-cm-id');
+          const pinTick = Number(pin.getAttribute('data-fs-cm-tick'));
+          const pinRatio = Number(pin.getAttribute('data-fs-cm-ratio'));
+          const isActive = Boolean(activeCmId && pId === activeCmId);
+          const isNear = (Number.isFinite(curTick) && Number.isFinite(pinTick) && pinTick > 0)
+            ? Math.abs(curTick - pinTick) <= 96
+            : (Number.isFinite(pinRatio) && Math.abs(progressVal - pinRatio) <= 0.02);
+          pin.classList.toggle('is-active', isActive);
+          pin.classList.toggle('is-near', isNear);
+        });
+      }
+      const engMoments = replayEngine && typeof replayEngine.getCriticalMoments === 'function'
+        ? replayEngine.getCriticalMoments()
+        : [];
+      const curTickNum = Number(frame?.tick);
+      const hasFramesNow = Boolean(frame?.hasReplayFrames);
+      const prevBtn = modal.querySelector('[data-fs-replay-action="prev-critical"]');
+      if (prevBtn) {
+        prevBtn.disabled = !hasFramesNow || !findAdjacentCriticalMoment(engMoments, curTickNum, 'prev', 8);
+      }
+      const nextBtn = modal.querySelector('[data-fs-replay-action="next-critical"]');
+      if (nextBtn) {
+        nextBtn.disabled = !hasFramesNow || !findAdjacentCriticalMoment(engMoments, curTickNum, 'next', 8);
+      }
       const playBtn = modal.querySelector('[data-fs-replay-action="toggle-play"]');
       if (playBtn) {
         const isPlaying = Boolean(frame?.playing);
@@ -3805,6 +5024,38 @@
         playBtn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
         playBtn.setAttribute('aria-label', isPlaying ? (isFa ? 'توقف' : 'Pause') : (isFa ? 'پخش' : 'Play'));
       }
+      if (frame?.playing && dismissedPauseMomentId) {
+        dismissedPauseMomentId = null;
+      }
+      syncPauseCardDom(frame);
+    };
+
+    const syncPauseCardDom = (frame = currentReplayFrame) => {
+      const host = modal.querySelector('#cs2-fs-cm-card-host');
+      if (!host) return;
+      if (fsMode !== 'replay' || frame?.playing) {
+        if (lastPauseCardKey !== '') {
+          lastPauseCardKey = '';
+          host.innerHTML = '';
+        }
+        return;
+      }
+      const cm = frame?.activeCriticalMoment || null;
+      const dismissed = Boolean(cm && dismissedPauseMomentId && dismissedPauseMomentId === cm.id);
+      const nextKey = cm && !dismissed ? `${cm.id}:${isFa ? 'fa' : 'en'}:${hasCoach ? 1 : 0}:${hasStratBoard ? 1 : 0}` : '';
+      if (nextKey === lastPauseCardKey) return;
+      lastPauseCardKey = nextKey;
+      host.innerHTML = cm && !dismissed
+        ? renderReplayCriticalPauseCardHtml(cm, {
+            isFa,
+            roundNumber: frame?.roundNumber,
+            elapsedSec: frame?.elapsedSec,
+            overviewRound: getOverviewRoundObj(frame?.roundNumber),
+            hasCoach,
+            hasStratBoard,
+            dismissed: false,
+          })
+        : '';
     };
 
     const ensureReplayEngine = () => {
@@ -3813,6 +5064,7 @@
           roundNumber: callbacks.initialRoundNumber != null ? callbacks.initialRoundNumber : null,
           tickRate: callbacks.tickRate || deepDoc?.coordinate_system?.tick_rate || DEFAULT_REPLAY_TICK_RATE,
           overviewDoc,
+          autoPauseCritical: autoPauseCriticalEnabled,
           onFrame: (frame) => syncReplayFrameDom(frame),
         });
         ownsReplayEngine = true;
@@ -3823,6 +5075,9 @@
         }
       }
       if (replayEngine) {
+        if (typeof replayEngine.setAutoPauseCritical === 'function') {
+          replayEngine.setAutoPauseCritical(autoPauseCriticalEnabled);
+        }
         currentReplayFrame = replayEngine.sampleFrame();
       }
       return replayEngine;
@@ -3909,6 +5164,8 @@
         roundSel.onchange = () => {
           const eng = ensureReplayEngine();
           if (!eng) return;
+          dismissedPauseMomentId = null;
+          lastPauseCardKey = '';
           eng.loadRound(Number(roundSel.value));
           currentReplayFrame = eng.sampleFrame();
           renderFsChrome();
@@ -3963,6 +5220,15 @@
           ? extractReplayWinProbSparkline(rawRound, st.startTick, st.endTick, ovRound)
           : { available: false, points: [] };
         const gData = st ? getGhostDataForRound(st.roundNumber) : { available: false };
+        const cmBundle = st
+          ? extractReplayCriticalMomentsForRound(deepDoc, st.roundNumber, st.startTick, st.endTick, {
+              overviewDoc,
+              tickRate: st.tickRate,
+              durationSec: st.durationSec,
+              isFa,
+            })
+          : { hasCriticalMomentsData: false, isLegacyFallback: true, totalMatchMoments: 0, moments: [] };
+        const activeTickNow = currentReplayFrame?.tick ?? st?.currentTick ?? 0;
         replayBarHtml = renderReplayControllerBarHtml({
           isFa,
           rounds: roundsList,
@@ -3974,6 +5240,16 @@
           durationSec: currentReplayFrame?.durationSec ?? st?.durationSec ?? 0,
           progress: currentReplayFrame?.progress ?? st?.progress ?? 0,
           markers,
+          criticalMoments: cmBundle.moments,
+          criticalMomentsMeta: {
+            hasCriticalMomentsData: cmBundle.hasCriticalMomentsData,
+            isLegacyFallback: cmBundle.isLegacyFallback,
+            totalMatchMoments: cmBundle.totalMatchMoments,
+          },
+          autoPauseCritical: autoPauseCriticalEnabled,
+          activeCriticalMoment: currentReplayFrame?.activeCriticalMoment || null,
+          canPrevCritical: Boolean(findAdjacentCriticalMoment(cmBundle.moments, activeTickNow, 'prev', 8)),
+          canNextCritical: Boolean(findAdjacentCriticalMoment(cmBundle.moments, activeTickNow, 'next', 8)),
           adaptiveHz: Boolean(currentReplayFrame?.adaptiveHz ?? burstInfo.isAdaptive64Hz),
           isCombatBurst: Boolean(currentReplayFrame?.isCombatBurst),
           burstRanges: burstInfo.ranges,
@@ -4055,10 +5331,13 @@
                   })()
                 : renderRadarSvgMarkup(dataset, viewState, { quality: 'hd', selectedEvent })}
             </div>
+            ${isReplay ? '<div class="cs2-radar-cm-card-host" id="cs2-fs-cm-card-host"></div>' : ''}
           </div>
           ${sideHtml}
         </div>
         ${replayBarHtml}`;
+      lastPauseCardKey = '';
+      if (isReplay) syncPauseCardDom(currentReplayFrame);
       baseSize = computeBaseSize();
       applyTransform();
       wireStage();
@@ -4098,6 +5377,11 @@
           closeStackPopover();
           return;
         }
+        if (fsMode === 'replay' && !currentReplayFrame?.playing && currentReplayFrame?.activeCriticalMoment && dismissedPauseMomentId !== currentReplayFrame.activeCriticalMoment.id) {
+          dismissedPauseMomentId = currentReplayFrame.activeCriticalMoment.id;
+          syncPauseCardDom(currentReplayFrame);
+          return;
+        }
         if (lineupSaveUi.open) {
           lineupSaveUi.open = false;
           lineupSaveUi.error = '';
@@ -4118,6 +5402,7 @@
         ev.preventDefault();
         const eng = ensureReplayEngine();
         if (eng) {
+          dismissedPauseMomentId = null;
           eng.togglePlay();
           syncReplayFrameDom(eng.sampleFrame());
         }
@@ -4133,6 +5418,26 @@
         ev.preventDefault();
         const eng = ensureReplayEngine();
         if (eng) eng.stepSeconds(5);
+        return;
+      }
+      if (fsMode === 'replay' && ev.key === '[') {
+        ev.preventDefault();
+        const eng = ensureReplayEngine();
+        if (eng && typeof eng.jumpToPrevCriticalMoment === 'function') {
+          dismissedPauseMomentId = null;
+          eng.jumpToPrevCriticalMoment();
+          syncReplayFrameDom(eng.sampleFrame());
+        }
+        return;
+      }
+      if (fsMode === 'replay' && ev.key === ']') {
+        ev.preventDefault();
+        const eng = ensureReplayEngine();
+        if (eng && typeof eng.jumpToNextCriticalMoment === 'function') {
+          dismissedPauseMomentId = null;
+          eng.jumpToNextCriticalMoment();
+          syncReplayFrameDom(eng.sampleFrame());
+        }
         return;
       }
       if (ev.key === '+' || ev.key === '=') {
@@ -4152,14 +5457,14 @@
       if (!stage) return;
 
       stage.onwheel = (ev) => {
-        if (ev.target?.closest?.('.cs2-radar-stack-popover')) return;
+        if (ev.target?.closest?.('.cs2-radar-stack-popover') || ev.target?.closest?.('.cs2-radar-cm-card')) return;
         ev.preventDefault();
         const factor = ev.deltaY < 0 ? 1.18 : 1 / 1.18;
         zoomAt(factor, ev.clientX, ev.clientY);
       };
 
       stage.onpointerdown = (ev) => {
-        if (ev.target?.closest?.('.cs2-radar-stack-popover')) return;
+        if (ev.target?.closest?.('.cs2-radar-stack-popover') || ev.target?.closest?.('.cs2-radar-cm-card')) return;
         if (ev.button !== 0 && ev.pointerType === 'mouse') return;
         activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, captured: false });
         if (activePointers.size === 1) {
@@ -4221,7 +5526,7 @@
       stage.onpointercancel = endPointer;
 
       stage.ondblclick = (ev) => {
-        if (ev.target?.closest?.('.cs2-radar-stack-popover')) return;
+        if (ev.target?.closest?.('.cs2-radar-stack-popover') || ev.target?.closest?.('.cs2-radar-cm-card')) return;
         if (ev.target?.closest?.('.cs2-rm-pt')) return;
         if (scale > 1.2) {
           scale = 1;
@@ -4234,7 +5539,7 @@
       };
 
       stage.onclick = (ev) => {
-        if (ev.target?.closest?.('.cs2-radar-stack-popover')) return;
+        if (ev.target?.closest?.('.cs2-radar-stack-popover') || ev.target?.closest?.('.cs2-radar-cm-card')) return;
         if (didDrag) {
           didDrag = false;
           return;
@@ -4441,18 +5746,108 @@
         }
         return;
       }
+      const fsCmPin = target.closest('[data-fs-cm-id]');
+      if (fsCmPin && !fsCmPin.disabled) {
+        const eng = ensureReplayEngine();
+        if (eng) {
+          dismissedPauseMomentId = null;
+          const cmId = fsCmPin.getAttribute('data-fs-cm-id');
+          if (cmId && typeof eng.jumpToCriticalMomentById === 'function' && eng.jumpToCriticalMomentById(cmId)) {
+            syncReplayFrameDom(eng.sampleFrame());
+          } else {
+            const tickVal = Number(fsCmPin.getAttribute('data-fs-cm-tick'));
+            const ratioVal = Number(fsCmPin.getAttribute('data-fs-cm-ratio'));
+            eng.pause();
+            if (Number.isFinite(tickVal) && tickVal > 0) {
+              eng.seekTick(tickVal);
+            } else if (Number.isFinite(ratioVal)) {
+              eng.seekProgress(ratioVal);
+            }
+            syncReplayFrameDom(eng.sampleFrame());
+          }
+        }
+        return;
+      }
       const fsReplayAct = target.closest('[data-fs-replay-action]');
-      if (fsReplayAct) {
+      if (fsReplayAct && !fsReplayAct.disabled) {
         const eng = ensureReplayEngine();
         const rAct = fsReplayAct.getAttribute('data-fs-replay-action');
+        if (rAct === 'dismiss-pause-card') {
+          dismissedPauseMomentId = currentReplayFrame?.activeCriticalMoment?.id || '__dismissed';
+          syncPauseCardDom(currentReplayFrame);
+          return;
+        }
+        if (rAct === 'resume-from-card') {
+          dismissedPauseMomentId = null;
+          if (eng) {
+            eng.play();
+            syncReplayFrameDom(eng.sampleFrame());
+          }
+          return;
+        }
+        if (rAct === 'ask-critical-moment') {
+          const activeCm = currentReplayFrame?.activeCriticalMoment || eng?.getActiveCriticalMoment?.() || null;
+          if (activeCm && hasCoach) {
+            const q = buildCriticalMomentCoachQuery(activeCm, dataset, currentReplayFrame, {
+              locale: callbacks.locale || (isFa ? 'fa' : 'en'),
+              matchId: callbacks.matchId || dataset?.matchId || '',
+              focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+              rawRound: getRawRoundObj(currentReplayFrame?.roundNumber),
+              overviewRound: getOverviewRoundObj(currentReplayFrame?.roundNumber),
+            });
+            closeFs();
+            if (q) callbacks.onAskCoach(q);
+          }
+          return;
+        }
+        if (rAct === 'open-critical-strat') {
+          const activeCm = currentReplayFrame?.activeCriticalMoment || eng?.getActiveCriticalMoment?.() || null;
+          if (activeCm && hasStratBoard) {
+            const stratDraft = buildCriticalMomentStratDraft(activeCm, dataset, currentReplayFrame, {
+              isFa,
+              matchId: callbacks.matchId || dataset?.matchId || '',
+              focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+              overviewRound: getOverviewRoundObj(currentReplayFrame?.roundNumber),
+            });
+            closeFs();
+            if (stratDraft) callbacks.onOpenStratBoard(stratDraft, activeCm, currentReplayFrame);
+          }
+          return;
+        }
+        if (rAct === 'toggle-auto-pause') {
+          autoPauseCriticalEnabled = saveReplayAutoPausePreference(!autoPauseCriticalEnabled);
+          if (eng && typeof eng.setAutoPauseCritical === 'function') {
+            eng.setAutoPauseCritical(autoPauseCriticalEnabled);
+          }
+          const i18nRef = globalRef?.CS2I18n;
+          const lbl = autoPauseCriticalEnabled
+            ? (i18nRef && typeof i18nRef.t === 'function' ? i18nRef.t('radarReplay.autoPauseOn', undefined, isFa ? 'مکث خودکار: روشن' : 'Auto-pause: ON') : (isFa ? 'مکث خودکار: روشن' : 'Auto-pause: ON'))
+            : (i18nRef && typeof i18nRef.t === 'function' ? i18nRef.t('radarReplay.autoPauseOff', undefined, isFa ? 'مکث خودکار: خاموش' : 'Auto-pause: OFF') : (isFa ? 'مکث خودکار: خاموش' : 'Auto-pause: OFF'));
+          fsReplayAct.classList.toggle('is-active', autoPauseCriticalEnabled);
+          fsReplayAct.setAttribute('aria-pressed', autoPauseCriticalEnabled ? 'true' : 'false');
+          fsReplayAct.textContent = lbl;
+          if (eng) syncReplayFrameDom(eng.sampleFrame());
+          return;
+        }
         if (eng) {
           if (rAct === 'toggle-play') {
+            dismissedPauseMomentId = null;
             eng.togglePlay();
             syncReplayFrameDom(eng.sampleFrame());
           } else if (rAct === 'step-back') {
+            dismissedPauseMomentId = null;
             eng.stepSeconds(-5);
           } else if (rAct === 'step-forward') {
+            dismissedPauseMomentId = null;
             eng.stepSeconds(5);
+          } else if (rAct === 'prev-critical' && typeof eng.jumpToPrevCriticalMoment === 'function') {
+            dismissedPauseMomentId = null;
+            eng.jumpToPrevCriticalMoment();
+            syncReplayFrameDom(eng.sampleFrame());
+          } else if (rAct === 'next-critical' && typeof eng.jumpToNextCriticalMoment === 'function') {
+            dismissedPauseMomentId = null;
+            eng.jumpToNextCriticalMoment();
+            syncReplayFrameDom(eng.sampleFrame());
           } else if (rAct === 'toggle-ghost') {
             const gData = getGhostDataForRound(eng.getState().roundNumber);
             if (gData && gData.available) {
@@ -4498,6 +5893,17 @@
         eventStackPopover = null;
         if (selectedEvent && selectedEvent.type === 'utility') selectedEvent = null;
         renderFsChrome();
+        return;
+      }
+      const fsUtilTier = target.closest('[data-fs-util-tier]');
+      if (fsUtilTier) {
+        const tVal = fsUtilTier.getAttribute('data-fs-util-tier');
+        if (tVal === 'all' || UTILITY_TIER_ORDER.includes(tVal)) {
+          viewState.utilityTierFilter = tVal;
+          eventStackPopover = null;
+          if (selectedEvent && selectedEvent.type === 'utility') selectedEvent = null;
+          renderFsChrome();
+        }
         return;
       }
       const fsLevel = target.closest('[data-fs-level]');
@@ -4620,6 +6026,14 @@
         if (act === 'toggle-util-failed') {
           viewState.utilityFailedOnly = !viewState.utilityFailedOnly;
           notify();
+          return;
+        }
+        if (act === 'set-util-tier') {
+          const tVal = actionEl.dataset.utilTier;
+          if (tVal === 'all' || UTILITY_TIER_ORDER.includes(tVal)) {
+            viewState.utilityTierFilter = tVal;
+            notify();
+          }
           return;
         }
         if (act === 'set-level') {
@@ -5659,6 +7073,11 @@
     let activeUtility = [];
     let activeCombatBurst = { isAdaptive64Hz: false, ranges: [] };
     let activeWinProbData = { available: false, points: [] };
+    let activeCriticalMoments = [];
+    let autoPauseCritical = Boolean(opts.autoPauseCritical);
+    let triggeredMomentIds = new Set();
+    let activePausedMoment = null;
+    const onCriticalPauseCb = typeof opts.onCriticalPause === 'function' ? opts.onCriticalPause : null;
     const overviewRoundsList = opts.overviewDoc && Array.isArray(opts.overviewDoc.rounds)
       ? opts.overviewDoc.rounds
       : [];
@@ -5782,6 +7201,20 @@
       activeCombatBurst = extractReplayCombatBurstRanges(target, startTick, endTick, { adaptiveHz: docAdaptiveHint });
       const matchedOvRound = overviewRoundsList.find((r) => Number(r?.round_number) === activeRoundNumber) || null;
       activeWinProbData = extractReplayWinProbSparkline(target, startTick, endTick, matchedOvRound);
+      const cmBundle = extractReplayCriticalMomentsForRound(
+        isFullDoc ? deepDocOrRound : null,
+        activeRoundNumber,
+        startTick,
+        endTick,
+        {
+          overviewDoc: opts.overviewDoc || null,
+          tickRate,
+          isFa: opts.locale === 'fa',
+        }
+      );
+      activeCriticalMoments = cmBundle.moments;
+      triggeredMomentIds = new Set();
+      activePausedMoment = null;
       return getState();
     }
 
@@ -5796,6 +7229,9 @@
         tickRate,
         speed,
         playing,
+        autoPauseCritical,
+        activeCriticalMoment: activePausedMoment,
+        criticalMomentsCount: activeCriticalMoments.length,
         durationSec: tickRate > 0 ? Math.round((span / tickRate) * 100) / 100 : 0,
         elapsedSec: tickRate > 0 ? Math.round((elapsedTicks / tickRate) * 100) / 100 : 0,
         progress: span > 0 ? Math.max(0, Math.min(1, elapsedTicks / span)) : 0,
@@ -5852,6 +7288,9 @@
         progress: progressVal,
         speed,
         playing,
+        autoPauseCritical,
+        activeCriticalMoment: activePausedMoment,
+        criticalMomentsCount: activeCriticalMoments.length,
         hasReplayFrames: activePlayers.length > 0,
         adaptiveHz: Boolean(activeCombatBurst.isAdaptive64Hz),
         isCombatBurst,
@@ -5871,6 +7310,32 @@
       if (onFrameCb && !destroyed) onFrameCb(sampleFrame());
     }
 
+    function rearmMomentsAfterTick(tk) {
+      for (let i = 0; i < activeCriticalMoments.length; i += 1) {
+        const cm = activeCriticalMoments[i];
+        if (cm.tick != null && cm.tick > tk + 1) {
+          triggeredMomentIds.delete(cm.id);
+        }
+      }
+    }
+
+    function landOnCriticalMoment(moment) {
+      if (!moment || moment.tick == null) return null;
+      pause();
+      currentTick = Math.max(startTick, Math.min(endTick, Number(moment.tick)));
+      for (let i = 0; i < activeCriticalMoments.length; i += 1) {
+        const cm = activeCriticalMoments[i];
+        if (cm.tick != null && cm.tick <= currentTick + 1) {
+          triggeredMomentIds.add(cm.id);
+        } else {
+          triggeredMomentIds.delete(cm.id);
+        }
+      }
+      activePausedMoment = moment;
+      emitFrame();
+      return moment;
+    }
+
     function tickLoop(ts) {
       if (!playing || destroyed) return;
       const now = Number.isFinite(Number(ts)) ? Number(ts) : nowFn();
@@ -5880,7 +7345,31 @@
         const rawDtSec = Math.max(0, (now - lastTs) / 1000);
         const dtSec = Math.min(REPLAY_MAX_FRAME_DT_SEC, rawDtSec);
         lastTs = now;
-        currentTick += dtSec * tickRate * speed;
+        const prevTick = currentTick;
+        const nextTick = prevTick + dtSec * tickRate * speed;
+        if (autoPauseCritical && activeCriticalMoments.length > 0) {
+          let hitMoment = null;
+          for (let i = 0; i < activeCriticalMoments.length; i += 1) {
+            const cm = activeCriticalMoments[i];
+            if (!cm || cm.tick == null || triggeredMomentIds.has(cm.id)) continue;
+            if (cm.tick >= prevTick - 0.001 && cm.tick <= nextTick) {
+              hitMoment = cm;
+              break;
+            }
+          }
+          if (hitMoment) {
+            currentTick = Math.max(startTick, Math.min(endTick, Number(hitMoment.tick)));
+            triggeredMomentIds.add(hitMoment.id);
+            activePausedMoment = hitMoment;
+            playing = false;
+            stopRaf();
+            const pausedFrame = sampleFrame();
+            if (onCriticalPauseCb && !destroyed) onCriticalPauseCb(hitMoment, pausedFrame);
+            if (onFrameCb && !destroyed) onFrameCb(pausedFrame);
+            return;
+          }
+        }
+        currentTick = nextTick;
         if (currentTick >= endTick) {
           currentTick = endTick;
           playing = false;
@@ -5897,8 +7386,12 @@
 
     function play() {
       if (destroyed || !activePlayers.length) return getState();
-      if (currentTick >= endTick) currentTick = startTick;
+      if (currentTick >= endTick) {
+        currentTick = startTick;
+        triggeredMomentIds = new Set();
+      }
       if (playing) return getState();
+      activePausedMoment = null;
       playing = true;
       lastTs = nowFn();
       if (rafFn) {
@@ -5914,6 +7407,8 @@
     function seekTick(tick) {
       if (!Number.isFinite(Number(tick))) return getState();
       currentTick = Math.max(startTick, Math.min(endTick, Number(tick)));
+      activePausedMoment = null;
+      rearmMomentsAfterTick(currentTick);
       emitFrame();
       return getState();
     }
@@ -5945,11 +7440,48 @@
       return speed;
     }
 
+    function setAutoPauseCritical(enabled) {
+      autoPauseCritical = Boolean(enabled);
+      return autoPauseCritical;
+    }
+
+    function getAutoPauseCritical() {
+      return autoPauseCritical;
+    }
+
+    function getCriticalMoments() {
+      return activeCriticalMoments.slice();
+    }
+
+    function getActiveCriticalMoment() {
+      return activePausedMoment;
+    }
+
+    function jumpToPrevCriticalMoment() {
+      const prev = findAdjacentCriticalMoment(activeCriticalMoments, currentTick, 'prev', 8);
+      return prev ? landOnCriticalMoment(prev) : null;
+    }
+
+    function jumpToNextCriticalMoment() {
+      const next = findAdjacentCriticalMoment(activeCriticalMoments, currentTick, 'next', 8);
+      return next ? landOnCriticalMoment(next) : null;
+    }
+
+    function jumpToCriticalMomentById(id) {
+      const targetId = String(id || '').trim();
+      if (!targetId) return null;
+      const found = activeCriticalMoments.find((m) => m.id === targetId) || null;
+      return found ? landOnCriticalMoment(found) : null;
+    }
+
     function destroy() {
       destroyed = true;
       pause();
       activePlayers = [];
       activeUtility = [];
+      activeCriticalMoments = [];
+      activePausedMoment = null;
+      triggeredMomentIds = new Set();
       activeRound = null;
     }
 
@@ -5969,6 +7501,13 @@
       stepTicks,
       stepSeconds,
       setSpeed,
+      setAutoPauseCritical,
+      getAutoPauseCritical,
+      getCriticalMoments,
+      getActiveCriticalMoment,
+      jumpToPrevCriticalMoment,
+      jumpToNextCriticalMoment,
+      jumpToCriticalMomentById,
       destroy,
     };
   }
@@ -6825,6 +8364,19 @@
     formatReplayClock,
     formatReplayRoundLabel,
     extractReplayTimelineMarkers,
+    REPLAY_CRITICAL_MOMENT_KINDS,
+    REPLAY_CRITICAL_KIND_META,
+    REPLAY_AUTO_PAUSE_STORAGE_KEY,
+    resolveCriticalMomentsList,
+    formatCriticalMomentSummary,
+    extractReplayCriticalMomentsForRound,
+    loadReplayAutoPausePreference,
+    saveReplayAutoPausePreference,
+    findAdjacentCriticalMoment,
+    buildCriticalMomentPauseCardModel,
+    buildCriticalMomentCoachQuery,
+    buildCriticalMomentStratDraft,
+    renderReplayCriticalPauseCardHtml,
     extractReplayCombatBurstRanges,
     isTickInCombatBurst,
     extractReplayWinProbSparkline,
